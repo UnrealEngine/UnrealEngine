@@ -9,14 +9,15 @@
 // Core includes.
 #include "ProfilingDebugging/ABTesting.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/StringBuilder.h"
 
 #if ENABLE_ABTEST
 
 
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
-#define ABTEST_LOG(_FormatString_, ...) FPlatformMisc::LowLevelOutputDebugStringf(_FormatString_ TEXT("\n"), ##__VA_ARGS__)
+#define ABTEST_LOG(_FormatString_, ...) FPlatformMisc::LowLevelOutputDebugString(*WriteToString<128>(TUtf8StringBuilder<128>{}.Appendf(_FormatString_ "\n", ##__VA_ARGS__)))
 #else
-#define ABTEST_LOG(_FormatString_, ...) UE_LOG(LogConsoleResponse, Display, _FormatString_, ##__VA_ARGS__)
+#define ABTEST_LOG(_FormatString_, ...) UE_LOGF(LogConsoleResponse, Display, _FormatString_, ##__VA_ARGS__)
 #endif
 
 
@@ -82,7 +83,7 @@ void FABTest::StartFrameLog()
 	TotalFrames = 0;
 	Spikes = 0;
 	bFrameLog = true;
-	ABTEST_LOG(TEXT("Starting frame log."));
+	ABTEST_LOG("Starting frame log.");
 }
 
 void FABTest::FrameLogTick(double Delta)
@@ -98,7 +99,7 @@ void FABTest::FrameLogTick(double Delta)
 	}
 	if (TotalFrames > 0 && TotalFrames % 1000 == 0)
 	{
-		ABTEST_LOG(TEXT("%8d frames   %6.3fms/f    %8d spikes rejected "), TotalFrames, float(1000.0 * TotalTime / TotalFrames), Spikes);
+		ABTEST_LOG("%8d frames   %6.3fms/f    %8d spikes rejected ", TotalFrames, float(1000.0 * TotalTime / TotalFrames), Spikes);
 	}
 }
 
@@ -169,7 +170,7 @@ const TCHAR* FABTest::TickAndGetCommand()
 	}
 	else if (bABTestActive && LastGCFrame != GLastGCFrame && !bABScopeTestActive) // reject GC frames for whole game tests
 	{
-		ABTEST_LOG(TEXT("Rejecting abtest frame because of GC."));
+		ABTEST_LOG("Rejecting abtest frame because of GC.");
 		// Drop pending GPU samples for the same reason we reject the frame.
 		uint32 Discard;
 		while (PendingGPUSamples.Dequeue(Discard)) {}
@@ -296,21 +297,21 @@ const TCHAR* FABTest::TickAndGetCommand()
 						GPUResampleAccumulators, GPUResampleCount, NumResamples,
 						MeanA, MeanB, Diff, bAFaster, Noise);
 
-					ABTEST_LOG(TEXT("%s'%s' GPU counter:"), GPUPrefix, *ActiveGPUCounter.ToString());
-					ABTEST_LOG(TEXT("%s      %7.4fms  (%4d samples)  A = '%s'"), GPUPrefix, MeanA, GPUCounts[0], *ABTestCmds[0]);
-					ABTEST_LOG(TEXT("%s      %7.4fms  (%4d samples)  B = '%s'"), GPUPrefix, MeanB, GPUCounts[1], *ABTestCmds[1]);
+					ABTEST_LOG("%ls'%ls' GPU counter:", GPUPrefix, *ActiveGPUCounter.ToString());
+					ABTEST_LOG("%ls      %7.4fms  (%4d samples)  A = '%ls'", GPUPrefix, MeanA, GPUCounts[0], *ABTestCmds[0]);
+					ABTEST_LOG("%ls      %7.4fms  (%4d samples)  B = '%ls'", GPUPrefix, MeanB, GPUCounts[1], *ABTestCmds[1]);
 					if (bAFaster)
 					{
-						ABTEST_LOG(TEXT("%s      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), GPUPrefix, Diff, Noise);
+						ABTEST_LOG("%ls      A is %7.4fms faster than B;  %3.0f%% chance this is noise.", GPUPrefix, Diff, Noise);
 					}
 					else
 					{
-						ABTEST_LOG(TEXT("%s      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), GPUPrefix, Diff, Noise);
+						ABTEST_LOG("%ls      B is %7.4fms faster than A;  %3.0f%% chance this is noise.", GPUPrefix, Diff, Noise);
 					}
 				}
 				else
 				{
-					ABTEST_LOG(TEXT("%sNo GPU samples yet for '%s' (the pass may not have run, or both arms have not been sampled)."), GPUPrefix, *ActiveGPUCounter.ToString());
+					ABTEST_LOG("%lsNo GPU samples yet for '%ls' (the pass may not have run, or both arms have not been sampled).", GPUPrefix, *ActiveGPUCounter.ToString());
 				}
 
 				if (Counts[0] && Counts[1])
@@ -322,24 +323,24 @@ const TCHAR* FABTest::TickAndGetCommand()
 						ResampleAccumulators, ResampleCount, NumResamples,
 						MeanA, MeanB, Diff, bAFaster, Noise);
 
-					ABTEST_LOG(TEXT("%sframe time:"), FramePrefix);
-					ABTEST_LOG(TEXT("%s     %7.4fms  (%4d samples)  A"), FramePrefix, MeanA, Counts[0]);
-					ABTEST_LOG(TEXT("%s     %7.4fms  (%4d samples)  B"), FramePrefix, MeanB, Counts[1]);
+					ABTEST_LOG("%lsframe time:", FramePrefix);
+					ABTEST_LOG("%ls     %7.4fms  (%4d samples)  A", FramePrefix, MeanA, Counts[0]);
+					ABTEST_LOG("%ls     %7.4fms  (%4d samples)  B", FramePrefix, MeanB, Counts[1]);
 					if (bAFaster)
 					{
-						ABTEST_LOG(TEXT("%s      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), FramePrefix, Diff, Noise);
+						ABTEST_LOG("%ls      A is %7.4fms faster than B;  %3.0f%% chance this is noise.", FramePrefix, Diff, Noise);
 					}
 					else
 					{
-						ABTEST_LOG(TEXT("%s      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), FramePrefix, Diff, Noise);
+						ABTEST_LOG("%ls      B is %7.4fms faster than A;  %3.0f%% chance this is noise.", FramePrefix, Diff, Noise);
 					}
 				}
 				else
 				{
-					ABTEST_LOG(TEXT("%sNo frame samples?"), FramePrefix);
+					ABTEST_LOG("%lsNo frame samples?", FramePrefix);
 				}
 
-				ABTEST_LOG(TEXT("----------------"));
+				ABTEST_LOG("----------------");
 			}
 			else
 			{
@@ -353,22 +354,22 @@ const TCHAR* FABTest::TickAndGetCommand()
 						ResampleAccumulators, ResampleCount, NumResamples,
 						MeanA, MeanB, Diff, bAFaster, Noise);
 
-					ABTEST_LOG(TEXT("      %7.4fms  (%4d samples)  A = '%s'"), MeanA, Counts[0], *ABTestCmds[0]);
-					ABTEST_LOG(TEXT("      %7.4fms  (%4d samples)  B = '%s'"), MeanB, Counts[1], *ABTestCmds[1]);
+					ABTEST_LOG("      %7.4fms  (%4d samples)  A = '%ls'", MeanA, Counts[0], *ABTestCmds[0]);
+					ABTEST_LOG("      %7.4fms  (%4d samples)  B = '%ls'", MeanB, Counts[1], *ABTestCmds[1]);
 					if (bAFaster)
 					{
-						ABTEST_LOG(TEXT("      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), Diff, Noise);
+						ABTEST_LOG("      A is %7.4fms faster than B;  %3.0f%% chance this is noise.", Diff, Noise);
 					}
 					else
 					{
-						ABTEST_LOG(TEXT("      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), Diff, Noise);
+						ABTEST_LOG("      B is %7.4fms faster than A;  %3.0f%% chance this is noise.", Diff, Noise);
 					}
 
-					ABTEST_LOG(TEXT("----------------"));
+					ABTEST_LOG("----------------");
 				}
 				else
 				{
-					ABTEST_LOG(TEXT("No Samples?"));
+					ABTEST_LOG("No Samples?");
 				}
 			}
 			RemainingPrint = ReportNum;
@@ -451,10 +452,10 @@ void FABTest::ABTestCmdFunc(const TArray<FString>& Args)
 	}
 	else
 	{
-		ABTEST_LOG(TEXT("abtest command requires two (quoted) arguments or three args or 'stop' or 'scope'."));
-		ABTEST_LOG(TEXT("Example: abtest \"r.MyCVar 0\" \"r.MyCVar 1\""));
-		ABTEST_LOG(TEXT("Example: abtest r.MyCVar 0 1"));
-		ABTEST_LOG(TEXT("Optionally precede with `abtest.GPUCounter <stat-name>` to also report that named GPU stat's per-frame time alongside whole-frame walltime."));
+		ABTEST_LOG("abtest command requires two (quoted) arguments or three args or 'stop' or 'scope'.");
+		ABTEST_LOG("Example: abtest \"r.MyCVar 0\" \"r.MyCVar 1\"");
+		ABTEST_LOG("Example: abtest r.MyCVar 0 1");
+		ABTEST_LOG("Optionally precede with `abtest.GPUCounter <stat-name>` to also report that named GPU stat's per-frame time alongside whole-frame walltime.");
 		return;
 	}
 	Get().Start(ABTestCmds, false);
@@ -466,7 +467,7 @@ void FABTest::GPUCounterCmdFunc(const TArray<FString>& Args)
 
 	if (T.bABTestActive)
 	{
-		ABTEST_LOG(TEXT("Stop the active abtest before setting a GPU counter (`abtest stop` first)."));
+		ABTEST_LOG("Stop the active abtest before setting a GPU counter (`abtest stop` first).");
 		return;
 	}
 
@@ -483,30 +484,30 @@ void FABTest::GPUCounterCmdFunc(const TArray<FString>& Args)
 		T.ActiveGPUCounter = NAME_None;
 		if (bWasSet)
 		{
-			ABTEST_LOG(TEXT("GPU counter cleared."));
+			ABTEST_LOG("GPU counter cleared.");
 		}
 		else
 		{
-			ABTEST_LOG(TEXT("No GPU counter was set."));
+			ABTEST_LOG("No GPU counter was set.");
 		}
 		return;
 	}
 
 	if (Args.Num() != 1)
 	{
-		ABTEST_LOG(TEXT("abtest.GPUCounter requires one argument: the GPU stat display or stat name (e.g. 'TAA', 'BasePass'), or 'off'/'none' to clear."));
+		ABTEST_LOG("abtest.GPUCounter requires one argument: the GPU stat display or stat name (e.g. 'TAA', 'BasePass'), or 'off'/'none' to clear.");
 		return;
 	}
 
 	T.ActiveGPUCounter = FName(*Args[0]);
-	ABTEST_LOG(TEXT("Set GPU counter to '%s'. Run `abtest \"<cvar A>\" \"<cvar B>\"` to start a dual-reported A/B test. (If the name is wrong or the pass has not run, the report will show 'No GPU samples yet'.)"), *T.ActiveGPUCounter.ToString());
+	ABTEST_LOG("Set GPU counter to '%ls'. Run `abtest \"<cvar A>\" \"<cvar B>\"` to start a dual-reported A/B test. (If the name is wrong or the pass has not run, the report will show 'No GPU samples yet'.)", *T.ActiveGPUCounter.ToString());
 }
 
 void FABTest::Stop()
 {
 	if (bABTestActive)
 	{
-		ABTEST_LOG(TEXT("Running 'A' console command and stopping test."));
+		ABTEST_LOG("Running 'A' console command and stopping test.");
 		SwitchTest(0);
 		bABTestActive = false;
 		if (bGPUCounterInstalled)
@@ -520,7 +521,7 @@ void FABTest::Stop()
 	}
 	else if (bFrameLog)
 	{
-		ABTEST_LOG(TEXT("Stopping frame log."));
+		ABTEST_LOG("Stopping frame log.");
 		bFrameLog = false;
 	}
 	bABScopeTestActive = false;
@@ -579,7 +580,7 @@ void FABTest::Start(FString* InABTestCmds, bool bScopeTest)
 	// Scope-test wins over counter mode — the two are mutually exclusive.
 	if (bScopeTest && !ActiveGPUCounter.IsNone())
 	{
-		ABTEST_LOG(TEXT("Ignoring GPU counter '%s' for this scope test (mutually exclusive)."), *ActiveGPUCounter.ToString());
+		ABTEST_LOG("Ignoring GPU counter '%ls' for this scope test (mutually exclusive).", *ActiveGPUCounter.ToString());
 		bGPUCounterMode = false;
 	}
 	else if (!ActiveGPUCounter.IsNone() && SetGPUCounter.IsBound())
@@ -603,7 +604,7 @@ void FABTest::Start(FString* InABTestCmds, bool bScopeTest)
 		bGPUCounterMode = false;
 		if (!ActiveGPUCounter.IsNone() && !SetGPUCounter.IsBound())
 		{
-			ABTEST_LOG(TEXT("GPU counter '%s' set but RHI hook is not bound — running frame-time-only."), *ActiveGPUCounter.ToString());
+			ABTEST_LOG("GPU counter '%ls' set but RHI hook is not bound — running frame-time-only.", *ActiveGPUCounter.ToString());
 		}
 	}
 
@@ -611,11 +612,11 @@ void FABTest::Start(FString* InABTestCmds, bool bScopeTest)
 	SwitchTest(0);
 	if (bGPUCounterMode)
 	{
-		ABTEST_LOG(TEXT("abtest started with GPU counter '%s', A = '%s' and B = '%s'"), *ActiveGPUCounter.ToString(), *ABTestCmds[0], *ABTestCmds[1]);
+		ABTEST_LOG("abtest started with GPU counter '%ls', A = '%ls' and B = '%ls'", *ActiveGPUCounter.ToString(), *ABTestCmds[0], *ABTestCmds[1]);
 	}
 	else
 	{
-		ABTEST_LOG(TEXT("abtest started with A = '%s' and B = '%s'"), *ABTestCmds[0], *ABTestCmds[1]);
+		ABTEST_LOG("abtest started with A = '%ls' and B = '%ls'", *ABTestCmds[0], *ABTestCmds[1]);
 	}
 }
 

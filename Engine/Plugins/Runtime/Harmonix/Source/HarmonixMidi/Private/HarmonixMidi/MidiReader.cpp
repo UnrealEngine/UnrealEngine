@@ -17,7 +17,7 @@ const int32 kMidiChunkIDSize = 4;
 	{                                                                           \
 		if (!(expected))                                                        \
 		{                                                                       \
-			UE_LOG(LogMIDI, Error, __VA_ARGS__);                                \
+			UE_LOGF(LogMIDI, Error, __VA_ARGS__);                               \
 			State = EState::Failed;                                             \
 			return ret_val_on_fail;                                             \
 		}                                                                       \
@@ -28,7 +28,7 @@ const int32 kMidiChunkIDSize = 4;
 	{                                               \
 		if (!(expected))                            \
 		{                                           \
-			UE_LOG(LogMIDI, Error, __VA_ARGS__);    \
+			UE_LOGF(LogMIDI, Error, __VA_ARGS__);   \
 			State = EState::Failed;                 \
 			return;                                 \
 		}                                           \
@@ -295,7 +295,7 @@ void FStdMidiFileReader::ReadFileHeader()
 	FMidiChunkHeader Header(*Archive);
 
 	// Verify the MIDI header is properly formed.
-	MIDIREADER_EXPECT_WITH_ERROR(Header.GetID() == FMidiChunkID::kMThd && Header.GetLength() == 6, TEXT("%s: MIDI file header is corrupt"), *Filename);
+	MIDIREADER_EXPECT_WITH_ERROR(Header.GetID() == FMidiChunkID::kMThd && Header.GetLength() == 6, "%ls: MIDI file header is corrupt", *Filename);
 
 	// SMF format:
 	//   0: A single multi-channel track
@@ -303,15 +303,15 @@ void FStdMidiFileReader::ReadFileHeader()
 	//   2: 1 or more sequentially independent tracks
 	// we only support type 0 & 1.
 	*Archive << Format;
-	MIDIREADER_EXPECT_WITH_ERROR(Format == 1 || Format == 0, TEXT("%s: Only type 0 or 1 MIDI files are supported; this file is type %d"), *Filename, Format);
+	MIDIREADER_EXPECT_WITH_ERROR(Format == 1 || Format == 0, "%ls: Only type 0 or 1 MIDI files are supported; this file is type %d", *Filename, Format);
 
 	*Archive << NumTracks;
 
-	MIDIREADER_EXPECT_WITH_ERROR(NumTracks > 0, TEXT("%s: MIDI file has no tracks"), *Filename);
+	MIDIREADER_EXPECT_WITH_ERROR(NumTracks > 0, "%ls: MIDI file has no tracks", *Filename);
 
 	if (Format == 0)
 	{
-		MIDIREADER_EXPECT_WITH_ERROR(NumTracks == 1, TEXT("%s: Format 0 file expected only one track but found %d"), *Filename, NumTracks);
+		MIDIREADER_EXPECT_WITH_ERROR(NumTracks == 1, "%ls: Format 0 file expected only one track but found %d", *Filename, NumTracks);
 
 		// We are starting to read a format 0 midi file, so on the first pass
 		// over the one and only track in the file gather the conductor type events...
@@ -325,16 +325,16 @@ void FStdMidiFileReader::ReadFileHeader()
 		TrackFilteringMode = ETrackFilteringMode::None;
 	}
 
-	MIDIREADER_EXPECT_WITH_ERROR(Receiver->SetNumTracks(NumTracks), TEXT("%s: Failed to set the number of tracks (%d)"), *Filename, NumTracks);
+	MIDIREADER_EXPECT_WITH_ERROR(Receiver->SetNumTracks(NumTracks), "%ls: Failed to set the number of tracks (%d)", *Filename, NumTracks);
 
 	// Hi bit set on ticksPerQuarter indicates a SMPTE division.
 	// We don't support that.
 	int16 TicksPerQuarter;
 	*Archive << TicksPerQuarter;
-	MIDIREADER_EXPECT_WITH_ERROR((TicksPerQuarter & 0x8000) == 0, TEXT("%s: MIDI file uses SMPTE time division. This is not supported"), *Filename);
+	MIDIREADER_EXPECT_WITH_ERROR((TicksPerQuarter & 0x8000) == 0, "%ls: MIDI file uses SMPTE time division. This is not supported", *Filename);
 
 	// check for rational TicksPerQuarter...
-	MIDIREADER_EXPECT_WITH_ERROR((TicksPerQuarter % 48) == 0, TEXT("%s: MIDI file Ticks Per Quarter Note is not rational (%d). Must be divisible by 48"), *Filename, TicksPerQuarter);
+	MIDIREADER_EXPECT_WITH_ERROR((TicksPerQuarter % 48) == 0, "%ls: MIDI file Ticks Per Quarter Note is not rational (%d). Must be divisible by 48", *Filename, TicksPerQuarter);
 
 	TickConversionFactor = float(DestinationTicksPerQuarterNote) / (float)TicksPerQuarter;
 
@@ -352,19 +352,19 @@ void FStdMidiFileReader::ReadTrackHeader()
 
 	FMidiChunkHeader TrackHeader(*Archive);
 
-	MIDIREADER_EXPECT_WITH_ERROR(TrackHeader.GetID() == FMidiChunkID::kMTrk, TEXT("%s: MIDI track header for track %d is corrupt"), *Filename, CurrentTrackIndex + 1);
+	MIDIREADER_EXPECT_WITH_ERROR(TrackHeader.GetID() == FMidiChunkID::kMTrk, "%ls: MIDI track header for track %d is corrupt", *Filename, CurrentTrackIndex + 1);
 
 	// check for rational track data size...
 	MIDIREADER_EXPECT_WITH_ERROR((TrackHeader.GetLength() + (uint32)Archive->Tell()) <= (uint32)std::numeric_limits<int32>::max(),
-		TEXT("%s: MIDI track data length exceeds maximum length!"), *Filename);
+		"%ls: MIDI track data length exceeds maximum length!", *Filename);
 
 	TrackEndPos = int32(Archive->Tell() + TrackHeader.GetLength());
-	MIDIREADER_EXPECT_WITH_ERROR(TrackEndPos <= (int32)Archive->TotalSize(), TEXT("%s: MIDI track %d data length as recorded in the header exceeds the amount of data in the file!"), *Filename, CurrentTrackIndex + 1);
+	MIDIREADER_EXPECT_WITH_ERROR(TrackEndPos <= (int32)Archive->TotalSize(), "%ls: MIDI track %d data length as recorded in the header exceeds the amount of data in the file!", *Filename, CurrentTrackIndex + 1);
 
 	++CurrentTrackIndex; // update track num
 
 	// Let the midi receiver know that this is a new track.
-	MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnNewTrack(CurrentTrackIndex), TEXT("%s: Failed to create new Track (%d)"), *Filename, CurrentTrackIndex);
+	MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnNewTrack(CurrentTrackIndex), "%ls: Failed to create new Track (%d)", *Filename, CurrentTrackIndex);
 
 	// reset state for reading a new track
 	PrevStatus = 0;
@@ -384,7 +384,7 @@ void FStdMidiFileReader::ReadTrackHeader()
 			CurrentTrackName = TEXT("Track-0");
 		}
 
-		MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(0, CurrentTrackName, Harmonix::Midi::Constants::GMeta_TrackName), TEXT("%s: Failed to add track name to Track (%d)"), *Filename, CurrentTrackIndex);
+		MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(0, CurrentTrackName, Harmonix::Midi::Constants::GMeta_TrackName), "%ls: Failed to add track name to Track (%d)", *Filename, CurrentTrackIndex);
 	}
 
 	UE_LOGF(LogMIDI, VeryVerbose, "... Done reading track header. It contains %d bytes of midi events.", TrackHeader.GetLength());
@@ -451,7 +451,7 @@ void FStdMidiFileReader::ReadEvent()
 		Status = PrevStatus;
 	}
 
-	MIDIREADER_EXPECT_WITH_ERROR(Harmonix::Midi::Constants::IsStatus(Status), TEXT("%s (%s): Found invalid MIDI status byte (%d). MIDI data appears to be currupt."), *Filename, *CurrentTrackName, Status);
+	MIDIREADER_EXPECT_WITH_ERROR(Harmonix::Midi::Constants::IsStatus(Status), "%ls (%ls): Found invalid MIDI status byte (%d). MIDI data appears to be currupt.", *Filename, *CurrentTrackName, Status);
 
 	// Check if this is a system (ie, non-channel) message
 	if (Harmonix::Midi::Constants::IsSystem(Status))
@@ -600,7 +600,7 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 			UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got track name meta type but an empty string. Using a default track name...", Tick);
 		}
 		UE_LOGF(LogMIDI, VeryVerbose, "Got track name event... '%ls'", *CurrentTrackName);
-		MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(Tick, CurrentTrackName, Type), TEXT("%s (%s): Failed to add track name to Track"), *Filename, *CurrentTrackName);
+		MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(Tick, CurrentTrackName, Type), "%ls (%ls): Failed to add track name to Track", *Filename, *CurrentTrackName);
 		break;
 	case GMeta_Copyright:
 	case GMeta_Marker:
@@ -608,7 +608,7 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 		WorkingString = ReadText(Length);
 		if (TrackFilteringMode != ETrackFilteringMode::NonConductorEvents)
 		{
-			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(Tick, WorkingString, Type), TEXT("%s (%s): Failed to add copyright, marker, or cuepoint to Track"), *Filename, *CurrentTrackName);
+			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(Tick, WorkingString, Type), "%ls (%ls): Failed to add copyright, marker, or cuepoint to Track", *Filename, *CurrentTrackName);
 			UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got Copyright, Marker, or CuePoint event... '%ls'", Tick, *WorkingString);
 		}
 		break;
@@ -617,7 +617,7 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 		WorkingString = ReadText(Length);
 		if (TrackFilteringMode != ETrackFilteringMode::ConductorEvents)
 		{
-			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(Tick, WorkingString, Type), TEXT("%s (%s): Failed to add text or lyric to Track"), *Filename, *CurrentTrackName);
+			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnText(Tick, WorkingString, Type), "%ls (%ls): Failed to add text or lyric to Track", *Filename, *CurrentTrackName);
 			UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got Text or Lyric event... '%ls'", Tick, *WorkingString);
 		}
 		break;
@@ -632,7 +632,7 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 			int32 Tempo = (Byte1 << 16) + (Byte2 << 8) + Byte3;
 			if (TrackFilteringMode != ETrackFilteringMode::NonConductorEvents)
 			{
-				MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnTempo(Tick, Tempo), TEXT("%s (%s): Failed to add tempo to Track"), *Filename, *CurrentTrackName);
+				MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnTempo(Tick, Tempo), "%ls (%ls): Failed to add tempo to Track", *Filename, *CurrentTrackName);
 				UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got Tempo event... %f bpm", Tick, Harmonix::Midi::Constants::MidiTempoToBPM(Tempo));
 			}
 		}
@@ -640,12 +640,12 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 
 	case GMeta_EndOfTrack:
 		ProcessMidiList();  // in case there is anything left to send out.
-		MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnEndOfTrack(Tick), TEXT("%s (%s): Failed ending current track read"), *Filename, *CurrentTrackName);
+		MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnEndOfTrack(Tick), "%ls (%ls): Failed ending current track read", *Filename, *CurrentTrackName);
 		UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got End Of Trackevent.", Tick);
 		if (CurrentTrackIndex == NumTracks - 1)
 		{
 			State = EState::End;
-			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnAllTracksRead(), TEXT("%s: Failure telling MIDI reader all tracks are read"), *Filename);
+			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnAllTracksRead(), "%ls: Failure telling MIDI reader all tracks are read", *Filename);
 		}
 		else
 		{
@@ -662,13 +662,13 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 			uint8 Numerator, DenominatorExp;
 			*Archive << Numerator << DenominatorExp;
 
-			MIDIREADER_EXPECT_WITH_ERROR(DenominatorExp <= 6, TEXT("%s (%s): Time signature at %s has invalid denominator (2^%d); max is 64 (2^6)"), *Filename, *CurrentTrackName, *MidiTickFormat(Tick, BarMap.Get(), Midi::EMusicTimeStringFormat::Position), DenominatorExp);
+			MIDIREADER_EXPECT_WITH_ERROR(DenominatorExp <= 6, "%ls (%ls): Time signature at %ls has invalid denominator (2^%d); max is 64 (2^6)", *Filename, *CurrentTrackName, *MidiTickFormat(Tick, BarMap.Get(), Midi::EMusicTimeStringFormat::Position), DenominatorExp);
 
 			// time signature denominator is given as a power of 2
 			//  e.g. for 6/8 time, numerator=6 and denominator=3
 			int32 Denominator = int32(FMath::Pow(2.0f, DenominatorExp));
 
-			MIDIREADER_EXPECT_WITH_ERROR(Numerator != 0, TEXT("%s (%s): Time signature %d/%d at %s has invalid numerator (%d)"), *Filename, *CurrentTrackName, Numerator, Denominator,
+			MIDIREADER_EXPECT_WITH_ERROR(Numerator != 0, "%ls (%ls): Time signature %d/%d at %ls has invalid numerator (%d)", *Filename, *CurrentTrackName, Numerator, Denominator,
 				*MidiTickFormat(Tick, BarMap.Get(), Midi::EMusicTimeStringFormat::Position), Numerator);
 
 			if (TrackFilteringMode != ETrackFilteringMode::NonConductorEvents)
@@ -679,11 +679,11 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 				int32 BarIndex = BarMap->TickToBarIncludingCountIn(Tick);
 				UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got Time Signature Event. %d/%d", Tick, Numerator, Denominator);
 				MIDIREADER_EXPECT_WITH_ERROR(BarMap->AddTimeSignatureAtBarIncludingCountIn(BarIndex, Numerator, Denominator, true, false),
-					TEXT("%s (%s): Time signature %d/%d at %s overlaps or conflicts with nearby time signatures"),
+					"%ls (%ls): Time signature %d/%d at %ls overlaps or conflicts with nearby time signatures",
 					*Filename, *CurrentTrackName, Numerator, Denominator, *MidiTickFormat(Tick, BarMap.Get(), Midi::EMusicTimeStringFormat::Position));
 				// now the 'clients' view of the world...
 				MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnTimeSignature(Tick, Numerator, Denominator, false),
-					TEXT("%s (%s): Failed adding time signature change to MIDI (%d/%d)"), *Filename, *CurrentTrackName, Numerator, Denominator);
+					"%ls (%ls): Failed adding time signature change to MIDI (%d/%d)", *Filename, *CurrentTrackName, Numerator, Denominator);
 			}
 
 			// skip over next two bytes, "MIDI clocks per metronome click"
@@ -726,7 +726,7 @@ FString FStdMidiFileReader::ReadText(int32 Length)
 {
 	// make sure length is rational...
 	MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(Length >= 0 && Length <= kMaxSupportedMidiStringSize, FString(),
-		TEXT("%s (%s): %d byte long string found in MIDI data. Maximum supported string length is %d."), *Filename, *CurrentTrackName, Length, kMaxSupportedMidiStringSize);
+		"%ls (%ls): %d byte long string found in MIDI data. Maximum supported string length is %d.", *Filename, *CurrentTrackName, Length, kMaxSupportedMidiStringSize);
 
 	// make sure there are enough bytes in the file...
 	if (Length == 0 || FailIfBytesNotAvailableInTrackData(Length))
@@ -740,7 +740,7 @@ FString FStdMidiFileReader::ReadText(int32 Length)
 	{
 		unsigned char* AsLatin = (unsigned char*)FMemory::Malloc(Length + 2);
 		MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(AsLatin, FString(),
-			TEXT("%s (%s): Couldn't allocate memory for %d byte string."), *Filename, *CurrentTrackName, Length);
+			"%ls (%ls): Couldn't allocate memory for %d byte string.", *Filename, *CurrentTrackName, Length);
 
 		Archive->Serialize(AsLatin, Length);
 		// force some null terminators...
@@ -752,7 +752,7 @@ FString FStdMidiFileReader::ReadText(int32 Length)
 		{
 			FMemory::Free(AsLatin);
 			MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(false, FString(),
-				TEXT("%s (%s): Couldn't allocate memory for %d byte string."), *Filename, *CurrentTrackName, Length);
+				"%ls (%ls): Couldn't allocate memory for %d byte string.", *Filename, *CurrentTrackName, Length);
 		}
 		FMemory::Memset(AsUtf8, 0, Length * 2 + 2);
 		AsUtf8End = AsUtf8 + (Length * 2 + 2);
@@ -802,7 +802,7 @@ FString FStdMidiFileReader::ReadText(int32 Length)
 	{
 		AsUtf8 = (unsigned char*)FMemory::Malloc(Length + 2);
 		MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(AsUtf8, FString(),
-			TEXT("%s (%s): Couldn't allocate memory for %d byte string."), *Filename, *CurrentTrackName, Length);
+			"%ls (%ls): Couldn't allocate memory for %d byte string.", *Filename, *CurrentTrackName, Length);
 		Archive->Serialize(AsUtf8, Length);
 		// force some null terminators...
 		AsUtf8[Length] = 0;
@@ -813,7 +813,7 @@ FString FStdMidiFileReader::ReadText(int32 Length)
 	{
 		FMemory::Free(AsUtf8);
 		MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(false, FString(),
-			TEXT("%s: MIDI track %d ... Error reading string!"), *Filename, CurrentTrackIndex);
+			"%ls: MIDI track %d ... Error reading string!", *Filename, CurrentTrackIndex);
 	}
 
 	FString AsFString = StringCast<TCHAR>((const UTF8CHAR*)AsUtf8).Get();
@@ -839,7 +839,7 @@ void FStdMidiFileReader::ProcessMidiList()
 		for (auto& MidiItem : EventsOnSameTick)
 		{
 			MIDIREADER_EXPECT_WITH_ERROR(Receiver->OnMidiMessage(MidiListTick, MidiItem.Status, MidiItem.Data1, MidiItem.Data2),
-				TEXT("%s (%s): Failed to MIDI message to Track"), *Filename, *CurrentTrackName);
+				"%ls (%ls): Failed to MIDI message to Track", *Filename, *CurrentTrackName);
 
 			// state changed because SkipCurrentTrack was called. Stop processing.
 			if (State != EState::InTrack)
@@ -854,7 +854,7 @@ void FStdMidiFileReader::ProcessMidiList()
 bool FStdMidiFileReader::FailIfReadPositionIsPastTrackEnd()
 {
 	MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(Archive->Tell() < (int64)TrackEndPos, true,
-		TEXT("%s: MIDI track %d ... Finding events on track passed track data block! (ie missing 'end-of-track' event)"), *Filename, CurrentTrackIndex);
+		"%ls: MIDI track %d ... Finding events on track passed track data block! (ie missing 'end-of-track' event)", *Filename, CurrentTrackIndex);
 	return false; // no error
 }
 
@@ -862,7 +862,7 @@ bool FStdMidiFileReader::FailIfBytesNotAvailableInTrackData(int64 NumBytes)
 {
 	int64 BytesAvailable = (int64)TrackEndPos - Archive->Tell();
 	MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(BytesAvailable >= NumBytes, true,
-		TEXT("%s: MIDI track %d ... Track data underrun. Not enough bytes in track block."), *Filename, CurrentTrackIndex);
+		"%ls: MIDI track %d ... Track data underrun. Not enough bytes in track block.", *Filename, CurrentTrackIndex);
 	return false; // no error
 }
 

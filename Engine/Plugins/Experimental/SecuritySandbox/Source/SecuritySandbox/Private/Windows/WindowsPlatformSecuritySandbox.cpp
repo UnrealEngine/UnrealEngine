@@ -14,7 +14,7 @@
 #include "Windows/HideWindowsPlatformTypes.h"
 #pragma comment(lib, "windowsapp.lib")
 
-#define UE_LOG_WINAPIFAIL(Verbosity, ApiName) UE_LOG(LogSecuritySandbox, Verbosity, ApiName TEXT(" failed with %i"), GetLastError())
+#define UE_LOG_WINAPIFAIL(Verbosity, ApiName) UE_LOGF(LogSecuritySandbox, Verbosity, ApiName " failed with %i", GetLastError())
 
 struct SidContainer
 {
@@ -82,18 +82,18 @@ void FWindowsPlatformSecuritySandbox::SetLowIntegrityLevel()
 						}
 						else
 						{
-							UE_LOG_WINAPIFAIL(Warning, TEXT("SetTokenInformation"));
+							UE_LOG_WINAPIFAIL(Warning, "SetTokenInformation");
 						}
 					}
 					else
 					{
-						UE_LOG_WINAPIFAIL(Warning, TEXT("CreateWellKnownSid"));
+						UE_LOG_WINAPIFAIL(Warning, "CreateWellKnownSid");
 					}
 					CloseHandle(hProcessToken);
 				}
 				else
 				{
-					UE_LOG_WINAPIFAIL(Warning, TEXT("OpenProcessToken"));
+					UE_LOG_WINAPIFAIL(Warning, "OpenProcessToken");
 				}
 			}
 			else
@@ -151,7 +151,7 @@ void FWindowsPlatformSecuritySandbox::SetProcessMitigations()
 							}
 							else
 							{
-								UE_LOG_WINAPIFAIL(Warning, TEXT("SetProcessMitigationPolicy"));
+								UE_LOG_WINAPIFAIL(Warning, "SetProcessMitigationPolicy");
 							}
 						}
 						else
@@ -161,7 +161,7 @@ void FWindowsPlatformSecuritySandbox::SetProcessMitigations()
 					}
 					else
 					{
-						UE_LOG_WINAPIFAIL(Warning, TEXT("GetProcessMitigationPolicy"));
+						UE_LOG_WINAPIFAIL(Warning, "GetProcessMitigationPolicy");
 					}
 				}
 				else
@@ -211,7 +211,7 @@ void FWindowsPlatformSecuritySandbox::ApplyJobRestrictions()
 					}
 					else
 					{
-						UE_LOG_WINAPIFAIL(Warning, TEXT("SetInformationJobObject Basic"));
+						UE_LOG_WINAPIFAIL(Warning, "SetInformationJobObject Basic");
 					}
 				}
 
@@ -226,20 +226,20 @@ void FWindowsPlatformSecuritySandbox::ApplyJobRestrictions()
 					}
 					else
 					{
-						UE_LOG_WINAPIFAIL(Warning, TEXT("SetInformationJobObject UI"));
+						UE_LOG_WINAPIFAIL(Warning, "SetInformationJobObject UI");
 					}
 				}
 
 				// Irreversibly assign ourselves to the job object and close the handle.
 				if (!AssignProcessToJobObject(hJob, GetCurrentProcess()))
 				{
-					UE_LOG_WINAPIFAIL(Warning, TEXT("AssignProcessToJobObject"));
+					UE_LOG_WINAPIFAIL(Warning, "AssignProcessToJobObject");
 				}
 				CloseHandle(hJob);
 			}
 			else
 			{
-				UE_LOG_WINAPIFAIL(Warning, TEXT("CreateJobObject"));
+				UE_LOG_WINAPIFAIL(Warning, "CreateJobObject");
 			}
 		}
 		else

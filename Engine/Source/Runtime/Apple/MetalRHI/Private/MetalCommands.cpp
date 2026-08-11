@@ -60,7 +60,7 @@ MTL::PrimitiveType TranslatePrimitiveType(uint32 PrimitiveType)
 		case PT_LineList:		return MTL::PrimitiveTypeLine;
 		case PT_PointList:		return MTL::PrimitiveTypePoint;
 		default:
-			METAL_FATAL_ERROR(TEXT("Unsupported primitive type %d"), (int32)PrimitiveType);
+			METAL_FATAL_ERROR("Unsupported primitive type %d", (int32)PrimitiveType);
 			return MTL::PrimitiveTypeTriangle;
 	}
 }

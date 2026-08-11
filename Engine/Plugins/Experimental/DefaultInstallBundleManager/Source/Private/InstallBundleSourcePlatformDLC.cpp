@@ -17,9 +17,9 @@
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 
-#define LOG_SOURCE_DLC(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, TEXT("InstallBundleSourcePlatformDLC: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_DLC(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, "InstallBundleSourcePlatformDLC: " Format, ##__VA_ARGS__)
 
-#define LOG_SOURCE_DLC_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, TEXT("InstallBundleSourcePlatformDLC: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_DLC_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, "InstallBundleSourcePlatformDLC: " Format, ##__VA_ARGS__)
 
 namespace InstallBundleSourcePlatformDLCCVars
 {
@@ -107,7 +107,7 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformDLC::Init(TSharedRef<In
 	{
 		InitInfo.Error = UE::InstallBundleManager::InitConfigurationError(TEXT("PlatformDLC is unavailable. Attempting to fallback to next bundle source."));
 
-		LOG_SOURCE_DLC(Display, TEXT("%s"), *InitInfo.Error->CreateErrorMessage().ToString());
+		LOG_SOURCE_DLC(Display, "%ls", *InitInfo.Error->CreateErrorMessage().ToString());
 
 		InitInfo.bShouldUseFallbackSource = true;
 
@@ -129,7 +129,7 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 	// Handle retrying init if recoverable
 	if (InitState == EInstallBundleManagerInitState::Failed)
 	{
-		LOG_SOURCE_DLC(Warning, TEXT("Retrying initialization"));
+		LOG_SOURCE_DLC(Warning, "Retrying initialization");
 		InitState = EInstallBundleManagerInitState::NotInitialized;
 	}
 
@@ -162,7 +162,7 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 
 		// cache all DLCs
 		Context->DLCNames.Append( Context->PlatformDLC->GetAllDLCNames() );
-		LOG_SOURCE_DLC(Display, TEXT("Platform DLC has %d DLCs"), Context->DLCNames.Num() );
+		LOG_SOURCE_DLC(Display, "Platform DLC has %d DLCs", Context->DLCNames.Num() );
 
 		// create bundles & chunk data
 		TSet<FName> KnownDLCNames;
@@ -215,7 +215,7 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 			}
 			KnownDLCNames.Add(BundleInfo.DLCName);
 
-			LOG_SOURCE_DLC(Display, TEXT("Initialized DLC %s for bundle %s %s"), *PlatformDLCName, *BundleName.ToString(), (Context->DLCNames.Contains(BundleInfo.DLCName)) ? TEXT("") : TEXT("...not DLC!") );
+			LOG_SOURCE_DLC(Display, "Initialized DLC %ls for bundle %ls %s", *PlatformDLCName, *BundleName.ToString(), (Context->DLCNames.Contains(BundleInfo.DLCName)) ? "" : "...not DLC!" );
 		}
 
 		// collect pak search directories
@@ -264,19 +264,19 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 
 			for (const auto& BundleInfo : BundleInfoMap)
 			{
-				LOG_SOURCE_DLC(Display, TEXT("%32s -> %-32s"), *BundleInfo.Key.ToString(), *BundleInfo.Value.DLCName.ToString());
+				LOG_SOURCE_DLC(Display, "%32ls -> %-32ls", *BundleInfo.Key.ToString(), *BundleInfo.Value.DLCName.ToString());
 			}
-			LOG_SOURCE_DLC(Display, TEXT("Initialization completed - %d bundles, %d DLCs"), BundleInfoMap.Num(), DLCNames.Num() );
+			LOG_SOURCE_DLC(Display, "Initialization completed - %d bundles, %d DLCs", BundleInfoMap.Num(), DLCNames.Num() );
 			InitState = EInstallBundleManagerInitState::Succeeded;
 		}
 		else
 		{
-			LOG_SOURCE_DLC(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
+			LOG_SOURCE_DLC(Error, "Initialization Failed - %ls", *InitInfo.Error->CreateErrorMessage().ToString());
 			InitState = EInstallBundleManagerInitState::Failed;
 		}
 
 		const FString InitResultString = InitInfo.Error.IsSet() ? InitInfo.Error->CreateErrorMessage().ToString() : TEXT("OK");
-		LOG_SOURCE_DLC(Display, TEXT("Fire Init Analytic: %s"), *InitResultString);
+		LOG_SOURCE_DLC(Display, "Fire Init Analytic: %ls", *InitResultString);
 		InstallBundleManagerAnalytics::FireEvent_InitBundleSourcePlatformDLCComplete(AnalyticsProvider.Get(), InitResultString);
 
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
@@ -284,7 +284,7 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 
 	PlatformDLC->RegisterInitializationCallback([this, AsyncInit = MoveTemp(AsyncInit), OnAsyncInitComplete = MoveTemp(OnAsyncInitComplete)]() mutable
 	{
-		LOG_SOURCE_DLC(Display, TEXT("Platform DLC init succeeded"));
+		LOG_SOURCE_DLC(Display, "Platform DLC init succeeded");
 		InstallBundleUtil::StartInstallBundleAsyncIOTask(GeneralAsyncTasks, MoveTemp(AsyncInit), MoveTemp(OnAsyncInitComplete));
 	});
 }
@@ -406,29 +406,29 @@ EInstallBundleSourceBundleSkipReason FInstallBundleSourcePlatformDLC::GetBundleS
 
 void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContentBundleContext Context)
 {
-	LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Bundle %s"), *Context.BundleName.ToString());
+	LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Requesting Bundle %ls", *Context.BundleName.ToString());
 
 	// sanity check the request
 	bool bFailed = false;
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(Context.BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is unknown"), *Context.BundleName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is unknown", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if (!DLCNames.Contains(BundleInfo->DLCName))
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is not a known DLC"), *Context.BundleName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is not a known DLC", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if (ContentRequests.ContainsByPredicate([BundleName = Context.BundleName](const FDLCContentRequestRef& ContentRequest) { return ContentRequest->BundleName == BundleName; }))
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s install already in progress (DLC: %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls install already in progress (DLC: %ls)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
 	else if (IPlatformDLC::EState State = PlatformDLC->GetState(BundleInfo->DLCName); State == IPlatformDLC::EState::Mounted)
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle request %s finished. (DLC %s already installed)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString() );
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle request %ls finished. (DLC %ls already installed)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString() );
 
 		// send the completion callback immediately
 		FInstallBundleSourceUpdateContentResultInfo ResultInfo;
@@ -471,7 +471,7 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 		}
 		else
 		{
-			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s failed to start"), *Context.BundleName.ToString());
+			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls failed to start", *Context.BundleName.ToString());
 			bFailed = true;
 		}
 	}
@@ -489,7 +489,7 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 
 void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseContentBundleContext Context)
 {
-	LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Release Bundle %s"), *Context.BundleName.ToString());
+	LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Requesting Release Bundle %ls", *Context.BundleName.ToString());
 
 	bool bUninstallRequested = EnumHasAnyFlags(Context.Flags, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible);
 
@@ -498,27 +498,27 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(Context.BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is unknown"), *Context.BundleName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is unknown", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if (!DLCNames.Contains(BundleInfo->DLCName))
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is not DLC"), *Context.BundleName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is not DLC", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if ( ContentReleaseRequests.ContainsByPredicate( [BundleName = Context.BundleName](const FDLCContentReleaseRequestRef& ContentReleaseRequest) { return ContentReleaseRequest->BundleName == BundleName; } ))
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s removal already in progress (DLC: %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls removal already in progress (DLC: %ls)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
 	else if ( !bUninstallRequested && PlatformDLC->GetState(BundleInfo->DLCName) != IPlatformDLC::EState::Mounted)
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s is already released (DLC: %s is not mounted)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls is already released (DLC: %ls is not mounted)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
 	else if (bUninstallRequested && PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::NotInstalled)
 	{
-		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s is already released (DLC: %s is not installed)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
+		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls is already released (DLC: %ls is not installed)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 
 		FInstallBundleSourceReleaseContentResultInfo ResultInfo;
 		ResultInfo.BundleName = Context.BundleName;
@@ -540,7 +540,7 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 		else
 		{
 			bFailed = true;
-			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle remove %s failed (cannot unmount DLC %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
+			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle remove %ls failed (cannot unmount DLC %ls)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		}
 	}
 	else if (State == IPlatformDLC::EState::Unmounting)
@@ -564,7 +564,7 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 		else
 		{
 			bFailed = true;
-			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle remove %s failed (cannot uninstall DLC %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
+			LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle remove %ls failed (cannot uninstall DLC %ls)", *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		}
 	}
 
@@ -617,7 +617,7 @@ TOptional<FInstallBundleSourceProgress> FInstallBundleSourcePlatformDLC::GetBund
 
 void FInstallBundleSourcePlatformDLC::CompleteCancelledRequest(const FDLCContentRequestRef& Request)
 {
-	LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s cancelled"), *Request->BundleName.ToString());
+	LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle %ls cancelled", *Request->BundleName.ToString());
 
 	FInstallBundleSourceUpdateContentResultInfo ResultInfo;
 	ResultInfo.BundleName = Request->BundleName;
@@ -656,7 +656,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 				}
 				else if (bSuccess && Notification == IPlatformDLC::ENotification::Mounted)
 				{
-					LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle request %s succeeded"), *Request->BundleName.ToString() );
+					LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle request %ls succeeded", *Request->BundleName.ToString() );
 
 					// send the completion callback
 					FInstallBundleSourceUpdateContentResultInfo ResultInfo;
@@ -679,7 +679,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 
 				if (!bSuccess)
 				{
-					LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle request %s failed"), *Request->BundleName.ToString() );
+					LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle request %ls failed", *Request->BundleName.ToString() );
 
 					// send the failure callback
 					FInstallBundleSourceUpdateContentResultInfo ResultInfo;
@@ -714,7 +714,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 			}
 			else if (bSuccess && Notification == IPlatformDLC::ENotification::Unmounted)
 			{
-				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle unmount request %s finished"), *Request->BundleName.ToString() );
+				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle unmount request %ls finished", *Request->BundleName.ToString() );
 
 				// send the completion callback
 				FInstallBundleSourceReleaseContentResultInfo ResultInfo;
@@ -727,7 +727,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 			}
 			else if (bSuccess && Notification == IPlatformDLC::ENotification::Uninstalled)
 			{
-				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle uninstall request %s finished"), *Request->BundleName.ToString());
+				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle uninstall request %ls finished", *Request->BundleName.ToString());
 
 				// send the completion callback
 				FInstallBundleSourceReleaseContentResultInfo ResultInfo;
@@ -741,7 +741,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 
 			if (!bSuccess)
 			{
-				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle remove request %s failed"), *Request->BundleName.ToString());
+				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle remove request %ls failed", *Request->BundleName.ToString());
 
 				// send the failure callback
 				FInstallBundleSourceReleaseContentResultInfo ResultInfo;

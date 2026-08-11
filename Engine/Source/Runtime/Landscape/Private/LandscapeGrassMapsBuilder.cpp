@@ -24,10 +24,10 @@
 #define LOCTEXT_NAMESPACE "Landscape"
 
 #define GRASS_DEBUG_TRANSITION(StateRef, StageBefore, StageAfter) \
-	GRASS_DEBUG_LOG(TEXT("%s %s -> %s (after %d ticks) Pend:%d Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d"), \
+	GRASS_DEBUG_LOG("%ls %s -> %s (after %d ticks) Pend:%d Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d", \
 		StateRef.Component ? *StateRef.Component->GetName() : TEXT("<REMOVED>"), \
-		TEXT(#StageBefore), \
-		TEXT(#StageAfter), \
+		#StageBefore, \
+		#StageAfter, \
 		StateRef.TickCount, \
 		PendingCount, \
 		StreamingCount, \
@@ -497,7 +497,7 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 					if (bEvictWhenBeyondEvictionRange &&
 						State->IsBeyondEvictionRange(Cameras))
 					{
-						GRASS_DEBUG_LOG(TEXT("Evicting for being beyond eviction range"));
+						GRASS_DEBUG_LOG("Evicting for being beyond eviction range");
 						break; // cancel and evict
 					}
 
@@ -746,7 +746,7 @@ void FLandscapeGrassMapsBuilder::RegisterComponent(ULandscapeComponent* Componen
 	check(Component);
 	if (FComponentState* State = ComponentStates.FindRef(Component))
 	{
-		GRASS_DEBUG_LOG(TEXT("Re-Register %s (%d total)"), *Component->GetName(), ComponentStates.Num());
+		GRASS_DEBUG_LOG("Re-Register %ls (%d total)", *Component->GetName(), ComponentStates.Num());
 		State->Component = Component;
 		State->TickCount = 0;
 	}
@@ -757,7 +757,7 @@ void FLandscapeGrassMapsBuilder::RegisterComponent(ULandscapeComponent* Componen
 		ComponentStates.Add(Component, NewState);
 		PendingCount++;
 
-		GRASS_DEBUG_LOG(TEXT("Register %s (%d total)"), *Component->GetName(), ComponentStates.Num());
+		GRASS_DEBUG_LOG("Register %ls (%d total)", *Component->GetName(), ComponentStates.Num());
 
 		// immediately after a new registration, check if fast paths apply
 		if (!TryFastpathsFromPending(*NewState, /* bRecalculateHashes = */ false))
@@ -774,14 +774,14 @@ void FLandscapeGrassMapsBuilder::UnregisterComponent(const ULandscapeComponent* 
 	check(Component);
 	if (FComponentState* State = ComponentStates.FindRef(Component))
 	{
-		GRASS_DEBUG_LOG(TEXT("Unregister %s"), *Component->GetName());
+		GRASS_DEBUG_LOG("Unregister %ls", *Component->GetName());
 		State->Component = nullptr;				// we should no longer access the component, it may disappear
 		State->TickCount = 0;					// track how long since unregistered
 		// After ~2 ticks, Update will CancelAndEvict to clean up the remaining state
 	}
 	else
 	{
-		GRASS_DEBUG_LOG(TEXT("Unregister %s - NOT REGISTERED"), *Component->GetName());
+		GRASS_DEBUG_LOG("Unregister %ls - NOT REGISTERED", *Component->GetName());
 	}
 }
 
@@ -1431,7 +1431,7 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 
 	if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
 	{
-		GRASS_DEBUG_LOG(TEXT("Grass generation disabled for %s"), *Component->GetName());
+		GRASS_DEBUG_LOG("Grass generation disabled for %ls", *Component->GetName());
 		PendingToNotReady(State);
 		return true;
 	}
@@ -1441,7 +1441,7 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 		// if runtime grass generation is disabled, go straight to not ready
 		if (Component->GetLandscapeProxy()->GetDisableRuntimeGrassMapGeneration())
 		{
-			GRASS_DEBUG_LOG(TEXT("GrassMap Proxy DisableRuntimeGeneration for %s"), *Component->GetName());
+			GRASS_DEBUG_LOG("GrassMap Proxy DisableRuntimeGeneration for %ls", *Component->GetName());
 			PendingToNotReady(State);
 			return true;
 		}

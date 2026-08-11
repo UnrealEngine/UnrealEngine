@@ -1577,10 +1577,10 @@ void LogPostInvalidationItem(const FSlateInvalidationWidgetList& FastWidgetPathL
 #if UE_SLATE_WITH_INVALIDATIONWIDGETLIST_DEBUGGING
 
 #define UE_SLATE_LOG_ERROR_IF_FALSE(Test, FlagToReset, Message, ...) \
-	ensureAlwaysMsgf((Test), Message, ##__VA_ARGS__); \
+	ensureAlwaysMsgf((Test), TEXT(Message), ##__VA_ARGS__); \
 	if (!(Test)) \
 	{ \
-		UE_LOG(LogSlate, Error, Message, ##__VA_ARGS__); \
+		UE_LOGF(LogSlate, Error, Message, ##__VA_ARGS__); \
 		FlagToReset->Set(false, FlagToReset->GetFlags()); \
 		return; \
 	}
@@ -1597,7 +1597,7 @@ void VerifyWidgetList(TSharedRef<SWidget> RootWidget, FSlateInvalidationRootHand
 		UE_LOGF(LogSlate, Log, "**-- Invaliation Root List --**");
 		WidgetList.LogWidgetsList(true);
 
-		UE_SLATE_LOG_ERROR_IF_FALSE(false, CVarSlateInvalidationRootVerifyWidgetList, TEXT("The updated list doesn't match a newly created list."));
+		UE_SLATE_LOG_ERROR_IF_FALSE(false, CVarSlateInvalidationRootVerifyWidgetList, "The updated list doesn't match a newly created list.");
 	}
 }
 
@@ -1608,7 +1608,7 @@ void VerifyHittest(SWidget* InvalidationRootWidget, FSlateInvalidationWidgetList
 
 	UE_SLATE_LOG_ERROR_IF_FALSE(WidgetList.VerifySortOrder()
 		, CVarSlateInvalidationRootVerifyHittestGrid
-		, TEXT("The array's sort order for InvalidationRoot '%s' is not respected.")
+		, "The array's sort order for InvalidationRoot '%ls' is not respected."
 		, *FReflectionMetaData::GetWidgetPath(InvalidationRootWidget));
 
 	TArray<FHittestGrid::FWidgetSortData> WeakHittestGridSortDatas = HittestGrid->GetAllWidgetSortDatas();
@@ -1627,7 +1627,7 @@ void VerifyHittest(SWidget* InvalidationRootWidget, FSlateInvalidationWidgetList
 	for (const FHittestGrid::FWidgetSortData& Data : WeakHittestGridSortDatas)
 	{
 		TSharedPtr<SWidget> Widget = Data.WeakWidget.Pin();
-		UE_SLATE_LOG_ERROR_IF_FALSE(Widget, CVarSlateInvalidationRootVerifyHittestGrid, TEXT("A widget is invalid in the HittestGrid"));
+		UE_SLATE_LOG_ERROR_IF_FALSE(Widget, CVarSlateInvalidationRootVerifyHittestGrid, "A widget is invalid in the HittestGrid");
 
 		FHittestWidgetSortData SortData = { Widget.Get(), Data.PrimarySort, Data.SecondarySort };
 		HittestGridSortDatas.Add(MoveTemp(SortData));
@@ -1654,7 +1654,7 @@ void VerifyHittest(SWidget* InvalidationRootWidget, FSlateInvalidationWidgetList
 
 				UE_SLATE_LOG_ERROR_IF_FALSE(Widget.GetProxyHandle().GetWidgetSortOrder() == HittestGridSortDatas[FoundHittestIndex].SecondarySort
 					, CVarSlateInvalidationRootVerifyHittestGrid
-					, TEXT("The SecondarySort of widget '%s' doesn't match the SecondarySort inside the HittestGrid.")
+					, "The SecondarySort of widget '%ls' doesn't match the SecondarySort inside the HittestGrid."
 					, *FReflectionMetaData::GetWidgetPath(Widget));
 
 				LastWidget = &Widget;
@@ -1679,7 +1679,7 @@ void VerifyHittest(SWidget* InvalidationRootWidget, FSlateInvalidationWidgetList
 	{
 		UE_SLATE_LOG_ERROR_IF_FALSE(HittestGridSortData.Widget != nullptr
 			, CVarSlateInvalidationRootVerifyHittestGrid
-			, TEXT("A widget in the HittestGrid is invalid and shouldn't be in the HittestGrid."));
+			, "A widget in the HittestGrid is invalid and shouldn't be in the HittestGrid.");
 
 		if (!HittestGridSortData.Widget->GetProxyHandle().IsValid(HittestGridSortData.Widget))
 		{
@@ -1700,7 +1700,7 @@ void VerifyHittest(SWidget* InvalidationRootWidget, FSlateInvalidationWidgetList
 			{
 				UE_SLATE_LOG_ERROR_IF_FALSE(WidgetList.IsValidIndex(ParentWidetIndex) && EnumHasAllFlags(WidgetList[ParentWidetIndex].CurrentInvalidateReason, EInvalidateWidgetReason::ChildOrder)
 					, CVarSlateInvalidationRootVerifyHittestGrid
-					, TEXT("The parent widget doesn't have ChildOrder invalidation. The hittest grid has an invalid widget."));
+					, "The parent widget doesn't have ChildOrder invalidation. The hittest grid has an invalid widget.");
 			}
 		}
 	}
@@ -1723,13 +1723,13 @@ void VerifyWidgetVisibility(FSlateInvalidationWidgetList& WidgetList)
 						// Confirm that we have the correct parent
 						UE_SLATE_LOG_ERROR_IF_FALSE(WidgetList.IsValidIndex(InvalidationWidget.ParentIndex)
 							, CVarSlateInvalidationRootVerifyWidgetVisibility
-							, TEXT("Widget '%s' Parent index is invalid.")
+							, "Widget '%ls' Parent index is invalid."
 							, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 
 						const FSlateInvalidationWidgetList::InvalidationWidgetType& ParentInvalidationWidget = WidgetList[InvalidationWidget.ParentIndex];
 						UE_SLATE_LOG_ERROR_IF_FALSE(ParentWidget.Get() == ParentInvalidationWidget.GetWidget()
 							, CVarSlateInvalidationRootVerifyWidgetVisibility
-							, TEXT("Widget '%s' Parent is not '%s'.")
+							, "Widget '%ls' Parent is not '%ls'."
 							, *FReflectionMetaData::GetWidgetDebugInfo(Widget)
 							, *FReflectionMetaData::GetWidgetDebugInfo(ParentWidget.Get()));
 
@@ -1740,25 +1740,25 @@ void VerifyWidgetVisibility(FSlateInvalidationWidgetList& WidgetList)
 					{
 						UE_SLATE_LOG_ERROR_IF_FALSE(ParentWidget == nullptr || ParentWidget->Advanced_IsInvalidationRoot()
 							, CVarSlateInvalidationRootVerifyWidgetVisibility
-							, TEXT("Widget '%s' Parent is valid and is not an invalidation root.")
+							, "Widget '%ls' Parent is valid and is not an invalidation root."
 							, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 					}
 
 					UE_SLATE_LOG_ERROR_IF_FALSE(InvalidationWidget.Visibility.AreAncestorsVisible() == bParentIsVisible
 						, CVarSlateInvalidationRootVerifyWidgetVisibility
-						, TEXT("Widget '%s' AreAncestorsVisible flag is wrong.")
+						, "Widget '%ls' AreAncestorsVisible flag is wrong."
 						, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 					UE_SLATE_LOG_ERROR_IF_FALSE(InvalidationWidget.Visibility.IsVisible() == (bParentIsVisible && WidgetVisibility.IsVisible())
 						, CVarSlateInvalidationRootVerifyWidgetVisibility
-						, TEXT("Widget '%s' IsVisible flag is wrong.")
+						, "Widget '%ls' IsVisible flag is wrong."
 						, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 					UE_SLATE_LOG_ERROR_IF_FALSE(InvalidationWidget.Visibility.IsCollapsed() == bParentIsCollapsed || WidgetVisibility == EVisibility::Collapsed
 						, CVarSlateInvalidationRootVerifyWidgetVisibility
-						, TEXT("Widget '%s' IsCollapsed flag is wrong.")
+						, "Widget '%ls' IsCollapsed flag is wrong."
 						, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 					UE_SLATE_LOG_ERROR_IF_FALSE(InvalidationWidget.Visibility.IsCollapseIndirectly() == bParentIsCollapsed
 						, CVarSlateInvalidationRootVerifyWidgetVisibility
-						, TEXT("Widget '%s' IsCollapseIndirectly flag is wrong.")
+						, "Widget '%ls' IsCollapseIndirectly flag is wrong."
 						, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 				}
 				{
@@ -1766,7 +1766,7 @@ void VerifyWidgetVisibility(FSlateInvalidationWidgetList& WidgetList)
 					{
 						UE_SLATE_LOG_ERROR_IF_FALSE(!Widget->GetPersistentState().CachedElementHandle.HasCachedElements()
 							, CVarSlateInvalidationRootVerifyWidgetVisibility
-							, TEXT("Widget '%s' has cached element and is not visible.")
+							, "Widget '%ls' has cached element and is not visible."
 							, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 					}
 				}
@@ -1793,21 +1793,21 @@ void VerifyWidgetVolatile(FSlateInvalidationWidgetList& WidgetList, TArray<FSlat
 					const bool bIsVolatile = Widget.IsVolatile();
 					UE_SLATE_LOG_ERROR_IF_FALSE(bWasVolatile == bIsVolatile
 						, CVarSlateInvalidationRootVerifyWidgetVolatile
-						, TEXT("Widget '%s' volatily changed without an invalidation.")
+						, "Widget '%ls' volatily changed without an invalidation."
 						, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 				}
 
 				const TSharedPtr<const SWidget> ParentWidget = Widget.GetParentWidget();
 				UE_SLATE_LOG_ERROR_IF_FALSE(ParentWidget
 					, CVarSlateInvalidationRootVerifyWidgetVolatile
-					, TEXT("Parent widget of widget '%s' is invalid.")
+					, "Parent widget of widget '%ls' is invalid."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 
 				{
 					const bool bShouldBeVolatileIndirectly = ParentWidget->IsVolatileIndirectly() || ParentWidget->IsVolatile();
 					UE_SLATE_LOG_ERROR_IF_FALSE(Widget.IsVolatileIndirectly() == bShouldBeVolatileIndirectly
 					, CVarSlateInvalidationRootVerifyWidgetVolatile
-					, TEXT("Widget '%s' should be set as %s.")
+					, "Widget '%ls' should be set as %ls."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget)
 					, (bShouldBeVolatileIndirectly ? TEXT("volatile indirectly") : TEXT("not volatile indirectly")));
 				}
@@ -1816,7 +1816,7 @@ void VerifyWidgetVolatile(FSlateInvalidationWidgetList& WidgetList, TArray<FSlat
 				{
 					UE_SLATE_LOG_ERROR_IF_FALSE(Widget.HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsVolatilePaint)
 						, CVarSlateInvalidationRootVerifyWidgetVolatile
-						, TEXT("Widget '%s' is volatile but doesn't have the update flag NeedsVolatilePaint.")
+						, "Widget '%ls' is volatile but doesn't have the update flag NeedsVolatilePaint."
 						, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 
 					if (Widget.GetProxyHandle().IsValid(Widget))
@@ -1829,7 +1829,7 @@ void VerifyWidgetVolatile(FSlateInvalidationWidgetList& WidgetList, TArray<FSlat
 							});
 						UE_SLATE_LOG_ERROR_IF_FALSE(bIsContains || !bIsVisible
 							, CVarSlateInvalidationRootVerifyWidgetVolatile
-							, TEXT("Widget '%s' is volatile but is not in the update list.")
+							, "Widget '%ls' is volatile but is not in the update list."
 							, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 					}
 				}
@@ -1852,28 +1852,28 @@ void VerifyWidgetsUpdateList_BeforeProcessPreUpdate(const TSharedRef<SWidget>& R
 	{
 		UE_SLATE_LOG_ERROR_IF_FALSE(FastWidgetPathList->IsValidIndex(WidgetElement.GetWidgetIndex())
 			, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-			, TEXT("A WidgetIndex is invalid. The Widget can be invalid (because it's not been processed yet)."));
+			, "A WidgetIndex is invalid. The Widget can be invalid (because it's not been processed yet).");
 	}
 
 	UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPreUpdate->IsValidHeap_Debug()
 		, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-		, TEXT("The PreUpdate list need to stay a valid heap"));
+		, "The PreUpdate list need to stay a valid heap");
 
 	WidgetsNeedingPreUpdate->ForEachIndexes([FastWidgetPathList](const FSlateInvalidationWidgetPreHeap::FElement& Element)
 		{
 			UE_SLATE_LOG_ERROR_IF_FALSE(FastWidgetPathList->IsValidIndex(Element.GetWidgetIndex())
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("An element is not valid."));
+				, "An element is not valid.");
 			const FSlateInvalidationWidgetList::InvalidationWidgetType& InvalidationWidget = (*FastWidgetPathList)[Element.GetWidgetIndex()];
 			if (SWidget* Widget = (*FastWidgetPathList)[Element.GetWidgetIndex()].GetWidget())
 			{
 				UE_SLATE_LOG_ERROR_IF_FALSE(Widget->GetProxyHandle().GetWidgetSortOrder() == Element.GetWidgetSortOrder()
 					, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-					, TEXT("The sort order of the widget '%s' do not matches what is in the heap.")
+					, "The sort order of the widget '%ls' do not matches what is in the heap."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 				UE_SLATE_LOG_ERROR_IF_FALSE(Widget->GetProxyHandle().GetWidgetIndex() == Element.GetWidgetIndex()
 					, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-					, TEXT("The widget index of the widget '%s' do not matches what is in the heap.")
+					, "The widget index of the widget '%ls' do not matches what is in the heap."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 			}
 		});
@@ -1882,7 +1882,7 @@ void VerifyWidgetsUpdateList_BeforeProcessPreUpdate(const TSharedRef<SWidget>& R
 		{
 			UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPreUpdate->Contains_Debug(InvalidationWidget.Index) == InvalidationWidget.bContainedByWidgetPreHeap
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("Widget '%s' is or is not in the PreUpdate but the flag say otherwise.")
+				, "Widget '%ls' is or is not in the PreUpdate but the flag say otherwise."
 				, *FReflectionMetaData::GetWidgetDebugInfo(InvalidationWidget.GetWidget()));
 		});
 }
@@ -1896,7 +1896,7 @@ void VerifyWidgetsUpdateList_ProcessPrepassUpdate(FSlateInvalidationWidgetList* 
 			const SWidget* Widget = InvalidationWidget.GetWidget();
 			UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPostUpdate->Contains_Debug(Element.GetWidgetIndex())
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("Widget '%s' is in the WidgetsNeedingPrepassUpdate list but not in the WidgetsNeedingPostUpdate.")
+				, "Widget '%ls' is in the WidgetsNeedingPrepassUpdate list but not in the WidgetsNeedingPostUpdate."
 				, *FReflectionMetaData::GetWidgetDebugInfo(InvalidationWidget.GetWidget()));
 		});
 }
@@ -1914,23 +1914,23 @@ void VerifyWidgetsUpdateList_BeforeProcessPostUpdate(const TSharedRef<SWidget>& 
 
 	UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPostUpdate->IsValidHeap_Debug()
 		, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-		, TEXT("The PostUpdate list need to stay a valid heap"));
+		, "The PostUpdate list need to stay a valid heap");
 
 	// Widget in SWidget::Prepass may have added new widget.
 	//This is not desired, it will introduce a frame delay compare to slow path.
 	//UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPreUpdate->Num() == 0
 	//	, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-	//	, TEXT("The PreUpdate list should be empty"));
+	//	, "The PreUpdate list should be empty");
 
 	UE_SLATE_LOG_ERROR_IF_FALSE(FinalUpdateList.Num() == 0
 		, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-		, TEXT("The Final Update list should be empty."));
+		, "The Final Update list should be empty.");
 
 	WidgetsNeedingPostUpdate->ForEachIndexes([FastWidgetPathList](const FSlateInvalidationWidgetPreHeap::FElement& Element)
 		{
 			UE_SLATE_LOG_ERROR_IF_FALSE(FastWidgetPathList->IsValidIndex(Element.GetWidgetIndex())
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("An element is not valid."));
+				, "An element is not valid.");
 
 			const FSlateInvalidationWidgetList::InvalidationWidgetType& InvalidationWidget = (*FastWidgetPathList)[Element.GetWidgetIndex()];
 			const SWidget* Widget = InvalidationWidget.GetWidget();
@@ -1940,11 +1940,11 @@ void VerifyWidgetsUpdateList_BeforeProcessPostUpdate(const TSharedRef<SWidget>& 
 			{
 				UE_SLATE_LOG_ERROR_IF_FALSE(Widget->GetProxyHandle().GetWidgetSortOrder() == Element.GetWidgetSortOrder()
 					, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-					, TEXT("The sort order of the widget '%s' do not matches what is in the heap.")
+					, "The sort order of the widget '%ls' do not matches what is in the heap."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 				UE_SLATE_LOG_ERROR_IF_FALSE(Widget->GetProxyHandle().GetWidgetIndex() == Element.GetWidgetIndex()
 					, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-					, TEXT("The widget index of the widget '%s' do not matches what is in the heap.")
+					, "The widget index of the widget '%ls' do not matches what is in the heap."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 			}
 		});
@@ -1953,7 +1953,7 @@ void VerifyWidgetsUpdateList_BeforeProcessPostUpdate(const TSharedRef<SWidget>& 
 		{
 			UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPostUpdate->Contains_Debug(InvalidationWidget.Index) == InvalidationWidget.bContainedByWidgetPostHeap
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("Widget '%s' is or is not in the PostUpdate but the flag say otherwise.")
+				, "Widget '%ls' is or is not in the PostUpdate but the flag say otherwise."
 				, *FReflectionMetaData::GetWidgetDebugInfo(InvalidationWidget.GetWidget()));
 		});
 }
@@ -1971,7 +1971,7 @@ void VerifyWidgetsUpdateList_AfterProcessPostUpdate(const TSharedRef<SWidget>& R
 
 	UE_SLATE_LOG_ERROR_IF_FALSE(WidgetsNeedingPostUpdate->Num() == 0
 		, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-		, TEXT("The list of Post Update should already been processed."));
+		, "The list of Post Update should already been processed.");
 
 	for(const FSlateInvalidationWidgetHeapElement& WidgetElement : FinalUpdateList)
 	{
@@ -1984,11 +1984,11 @@ void VerifyWidgetsUpdateList_AfterProcessPostUpdate(const TSharedRef<SWidget>& R
 		{
 			UE_SLATE_LOG_ERROR_IF_FALSE(InvalidationWidget.CurrentInvalidateReason == EInvalidateWidgetReason::None
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("The widget '%s' is in the update list and it still has a Invalidation Reason.")
+				, "The widget '%ls' is in the update list and it still has a Invalidation Reason."
 				, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 			UE_SLATE_LOG_ERROR_IF_FALSE(Widget->HasAnyUpdateFlags(EWidgetUpdateFlags::AnyUpdate)
 				, CVarSlateInvalidationRootVerifyWidgetsUpdateList
-				, TEXT("The widget '%s' is in the update list but doesn't have an update flag set.")
+				, "The widget '%ls' is in the update list but doesn't have an update flag set."
 				, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 		}
 	}
@@ -2007,7 +2007,7 @@ void VerifySlateAttribute_AfterUpdate(const FSlateInvalidationWidgetList& FastWi
 	const bool bElementIndexListValid = FastWidgetPathList.VerifyElementIndexList();
 	UE_SLATE_LOG_ERROR_IF_FALSE(bElementIndexListValid
 		, CVarSlateInvalidationRootVerifySlateAttribute
-		, TEXT("The VerifySlateAttribute failed in post."));
+		, "The VerifySlateAttribute failed in post.");
 }
 
 void VerifyCachedElementDataList(const FSlateInvalidationRoot* InvalidationRoot)
@@ -2019,18 +2019,18 @@ void VerifyCachedElementDataList(const FSlateInvalidationRoot* InvalidationRoot)
 			const SWidget* WidgetPtr = CachedElementList->OwningWidget;
 			UE_SLATE_LOG_ERROR_IF_FALSE(WidgetPtr
 				, CVarSlateInvalidationRootVerifyCachedElementDataList
-				, TEXT("A widget is invalid and should not be cached."));
+				, "A widget is invalid and should not be cached.");
 			if (WidgetPtr)
 			{
 				UE_SLATE_LOG_ERROR_IF_FALSE(WidgetPtr->GetProxyHandle().IsValid(WidgetPtr)
 					, CVarSlateInvalidationRootVerifyCachedElementDataList
-					, TEXT("The widget '%s' proxy is invalid and should not be cached.")
+					, "The widget '%ls' proxy is invalid and should not be cached."
 					, *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 				UE_SLATE_LOG_ERROR_IF_FALSE((WidgetPtr->GetProxyHandle().GetWidgetVisibility(WidgetPtr).IsVisible()
 					|| WidgetPtr->GetProxyHandle().HasAllInvalidationReason(WidgetPtr, EInvalidateWidgetReason::Visibility)
 					|| CachedElementList->IsEmpty())
 					, CVarSlateInvalidationRootVerifyCachedElementDataList
-					, TEXT("The widget '%s' proxy is not visible and should not be cached.")
+					, "The widget '%ls' proxy is not visible and should not be cached."
 					, *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 			}
 		}

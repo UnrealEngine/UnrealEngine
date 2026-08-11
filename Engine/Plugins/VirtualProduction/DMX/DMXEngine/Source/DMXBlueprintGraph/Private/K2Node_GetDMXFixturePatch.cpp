@@ -178,7 +178,7 @@ UEdGraphPin* UK2Node_GetDMXFixturePatch::GetInputDMXFixturePatchPin() const
 	UEdGraphPin* Pin = FindPin(InputDMXFixturePatchPinName);
 	if (Pin == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No DMXFixturePatchPin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No DMXFixturePatchPin found");
 		return nullptr;
 	}
 	check(Pin->Direction == EGPD_Input);
@@ -191,7 +191,7 @@ UEdGraphPin* UK2Node_GetDMXFixturePatch::GetOutputDMXFixturePatchPin() const
 	UEdGraphPin* Pin = FindPin(OutputDMXFixturePatchPinName);
 	if (Pin == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No DMXFixturePatchPin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No DMXFixturePatchPin found");
 		return nullptr;
 	}
 	check(Pin->Direction == EGPD_Output);

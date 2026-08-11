@@ -1114,7 +1114,7 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 	const UWorld* World = GetWorld();
 	if (!CanEverRender() || !World || !SceneProxy)
 	{
-		GRASS_DEBUG_LOG(TEXT("GrassMap No SceneProxy for %s"), *GetName());
+		GRASS_DEBUG_LOG("GrassMap No SceneProxy for %ls", *GetName());
 		return false;
 	}
 
@@ -1122,7 +1122,7 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 	const int32 MatInstCount = GetCurrentRuntimeMaterialInstanceCount();
 	if (MatInstCount <= 0)
 	{
-		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialInstanceCount %d <= 0 for %s (%d dyn:%d inst:%d mob:%d)"),
+		GRASS_DEBUG_LOG("GrassMap MaterialInstanceCount %d <= 0 for %ls (%d dyn:%d inst:%d mob:%d)",
 			MatInstCount,
 			*GetName(),
 			GetLandscapeProxy()->bUseDynamicMaterialInstance ? 1 : 0,
@@ -1135,14 +1135,14 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 	UMaterialInterface* MaterialInterface = GetCurrentRuntimeMaterialInterface(0);
 	if (MaterialInterface == nullptr)
 	{
-		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialInterface NULL for %s"), *GetName());
+		GRASS_DEBUG_LOG("GrassMap MaterialInterface NULL for %ls", *GetName());
 		return false;
 	}
 
 	const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(World->GetShaderPlatform());
 	if (MaterialResource == nullptr)
 	{
-		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource NULL for %s (%s feature level %d)"), *GetName(), *MaterialInterface->GetName(), World->GetFeatureLevel());
+		GRASS_DEBUG_LOG("GrassMap MaterialResource NULL for %ls (%ls feature level %d)", *GetName(), *MaterialInterface->GetName(), World->GetFeatureLevel());
 		return false;
 	}
 
@@ -1153,7 +1153,7 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 	const FVertexFactoryType* LandscapeGrassVF = FindVertexFactoryType(FName(TEXT("FLandscapeFixedGridVertexFactory"), FNAME_Find));
 	if (!MaterialResource->HasShaders(ShaderTypes, LandscapeGrassVF))
 	{
-		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource does not have FixedGridVF for %s"), *GetName());
+		GRASS_DEBUG_LOG("GrassMap MaterialResource does not have FixedGridVF for %ls", *GetName());
 		return false;
 	}
 	return true;

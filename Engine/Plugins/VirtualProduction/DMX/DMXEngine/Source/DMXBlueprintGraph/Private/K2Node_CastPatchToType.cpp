@@ -625,7 +625,7 @@ UDMXEntityFixtureType* UDEPRECATED_K2Node_CastPatchToType::GetSelectedFixtureTyp
 	UEdGraphPin* InPin_FixtureTypeRef = FindPin(InputPinName_FixtureTypeRef);
 	if (InPin_FixtureTypeRef == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No FixtureTypePin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No FixtureTypePin found");
 		return nullptr;
 	}
 
@@ -655,7 +655,7 @@ FString UDEPRECATED_K2Node_CastPatchToType::GetFixturePatchValueAsString() const
 
 	if (FixturePatchPin == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No FixturePatchPin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No FixturePatchPin found");
 		return PatchRefString;
 	}
 

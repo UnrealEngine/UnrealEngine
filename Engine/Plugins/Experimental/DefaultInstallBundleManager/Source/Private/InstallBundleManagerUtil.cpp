@@ -63,7 +63,7 @@ namespace InstallBundleManagerUtil
 		}
 #endif // WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 
-		LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Can't make InstallBundleSourceType %.*s"), Type.GetName().Len(), Type.GetName().GetData());
+		LOG_INSTALL_BUNDLE_MAN(Fatal, "Can't make InstallBundleSourceType %.*ls", Type.GetName().Len(), Type.GetName().GetData());
 		return nullptr;
 	}
 
@@ -118,7 +118,7 @@ namespace InstallBundleManagerUtil
 			}
 			else
 			{
-				LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Unknown Bundle Prereq %s, ignoring"), *Prereq);
+				LOG_INSTALL_BUNDLE_MAN(Warning, "Unknown Bundle Prereq %ls, ignoring", *Prereq);
 			}
 		}
 
@@ -132,7 +132,7 @@ namespace InstallBundleManagerUtil
 			}
 			else
 			{
-				LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Unknown Bundle Priority %s, ignoring"), *PriorityString);
+				LOG_INSTALL_BUNDLE_MAN(Warning, "Unknown Bundle Priority %ls, ignoring", *PriorityString);
 			}
 		}
 
@@ -212,9 +212,9 @@ namespace InstallBundleManagerUtil
 		FNameBuilder BundleNameBuilder(Key.GetBundleName());
 		const TCHAR* BundleName = *BundleNameBuilder;
 
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("------------------------------------------------------"));
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("Bundle Request Stats - %s (%p)"), BundleName, Key.GetCookie());
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("Total Time %f"), RequestStats.GetElapsedTime());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "------------------------------------------------------");
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "Bundle Request Stats - %ls (%p)", BundleName, Key.GetCookie());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "Total Time %f", RequestStats.GetElapsedTime());
 
 		if (ensureAlways(!RequestStats.bOpen))
 		{
@@ -222,22 +222,22 @@ namespace InstallBundleManagerUtil
 			{
 				if (StatePair.Value.bOpen)
 				{
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("\tState %s did not finish, possibly canceled"), *StatePair.Key);
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "\tState %ls did not finish, possibly canceled", *StatePair.Key);
 				}
 				else
 				{
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("\tState %s: Time - %f"), *StatePair.Key, StatePair.Value.GetElapsedTime());
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("\tState %s: Size - %" UINT64_FMT), *StatePair.Key, StatePair.Value.DataSize);
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "\tState %ls: Time - %f", *StatePair.Key, StatePair.Value.GetElapsedTime());
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "\tState %ls: Size - %" UINT64_FMT, *StatePair.Key, StatePair.Value.DataSize);
 				}
 			}
 		}
 		else
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("Bundle Request %s did not finish"), BundleName);
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "Bundle Request %ls did not finish", BundleName);
 		}
 
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("End Bundle Request Stats - %s (%p)"), BundleName, Key.GetCookie());
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("------------------------------------------------------"));
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "End Bundle Request Stats - %ls (%p)", BundleName, Key.GetCookie());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "------------------------------------------------------");
 	}
 
 	FPersistentStatContainer::FPersistentStatContainer()
@@ -309,13 +309,13 @@ namespace InstallBundleManagerUtil
 
 	void FPersistentStatContainer::RemoveSessionStats(const FString& SessionName)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Cleaning Up PersistentStatTracking -- Session %s"), *SessionName);
+		LOG_INSTALL_BUNDLE_MAN(Display, "Cleaning Up PersistentStatTracking -- Session %ls", *SessionName);
 		InstallBundleUtil::PersistentStats::FPersistentStatContainerBase::RemoveSessionStats(SessionName);
 	}
 	
 	void FPersistentStatContainer::RemoveBundleStats(FName BundleName)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Cleaning Up PersistentStatTracking -- Bundle %s"), *BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN(Display, "Cleaning Up PersistentStatTracking -- Bundle %ls", *BundleName.ToString());
 		InstallBundleUtil::PersistentStats::FPersistentStatContainerBase::RemoveBundleStats(BundleName);
 	}
 

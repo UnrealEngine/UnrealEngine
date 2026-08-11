@@ -42,7 +42,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReplicationBridge)
 
-#define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOG(LogIris, Category, TEXT("RepBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
+#define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOGF(LogIris, Category, "RepBridge(%u)::" Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
 
 static bool bEnableFlushReliableRPCOnDestroy = true;
 static FAutoConsoleVariableRef CVarEnableFlushReliableRPCOnDestroy(
@@ -244,7 +244,7 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 
 	NetRefHandleManager->AttachInstanceProtocol(InternalReplicationIndex, InstanceProtocol, Instance);
-	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalAttachInstanceToNetHandle Attached: %s (0x%p) %s to (InternalIndex: %u)"), *Instance->GetName(), Instance, *RefHandle.ToString(), InternalReplicationIndex);
+	UE_LOG_REPLICATIONBRIDGE(Verbose, "InternalAttachInstanceToNetHandle Attached: %ls (0x%p) %ls to (InternalIndex: %u)", *Instance->GetName(), Instance, *RefHandle.ToString(), InternalReplicationIndex);
 
 	// Bind instance protocol to dirty state tracking
 	if (bBindInstanceProtocol)
@@ -261,7 +261,7 @@ void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::FIntern
 
 	if (FReplicationInstanceProtocol* InstanceProtocol = const_cast<FReplicationInstanceProtocol*>(NetRefHandleManager->DetachInstanceProtocol(InternalObjectIndex)))
 	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDetachInstanceFromNetHandle Detached: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
+		UE_LOG_REPLICATIONBRIDGE(Verbose, "InternalDetachInstanceFromNetHandle Detached: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
 
 		if (bUnBindInstanceProtocol && EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
 		{
@@ -294,7 +294,7 @@ void UReplicationBridge::InternalDestroyNetObject(UE::Net::FInternalNetRefIndex 
 
 void UReplicationBridge::InternalStartDestroyLocalObject(UE::Net::FInternalNetRefIndex InternalReplicationIndex, EEndReplicationFlags EndReplicationFlags)
 {
-	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalStartDestroyLocalObject for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalReplicationIndex), *LexToString(EndReplicationFlags));
+	UE_LOG_REPLICATIONBRIDGE(Verbose, "InternalStartDestroyLocalObject for %ls | EndReplicationFlags: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalReplicationIndex), *LexToString(EndReplicationFlags));
 
 	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId))
 	{
@@ -347,7 +347,7 @@ void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplica
 	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(Handle);
 	if (InternalReplicationIndex != InvalidInternalNetRefIndex)
 	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("DestroyLocalNetHandle for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
+		UE_LOG_REPLICATIONBRIDGE(Verbose, "DestroyLocalNetHandle for %ls | EndReplicationFlags: %ls", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
 		InternalStartDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
 		InternalFinishDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
 	}
@@ -449,7 +449,7 @@ void UReplicationBridge::InternalRequestAsyncStopReplication(UE::Net::FInternalN
 
 	if (ObjectInternalIndex != InvalidInternalNetRefIndex && NetRefHandleManager->IsScopableIndex(ObjectInternalIndex))
 	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("%hs: %s | EndFlags: %s"), __FUNCTION__, *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), ToCStr(LexToString(EndReplicationFlags)));
+		UE_LOG_REPLICATIONBRIDGE(Verbose, "%s: %ls | EndFlags: %ls", __FUNCTION__, *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), ToCStr(LexToString(EndReplicationFlags)));
 
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
 		AddPendingEndReplication(ObjectData.RefHandle, ObjectInternalIndex, EndReplicationFlags);
@@ -489,7 +489,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 
 		if (ObjectData.bPendingEndReplication)
 		{
-			UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("Ignoring EndReplication called on object already PendingEndReplication %s."), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
+			UE_LOG_REPLICATIONBRIDGE(Verbose, "Ignoring EndReplication called on object already PendingEndReplication %ls.", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
 			return;
 		}
 
@@ -711,7 +711,7 @@ bool UReplicationBridge::RestartOrStopObjectPendingAsyncStopReplication(FNetRefH
 	// We allow canceling StopReplication for objects that are marked for AsyncStopReplication
 	if (Index != INDEX_NONE && EnumHasAnyFlags(HandlesPendingEndReplication[Index].EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication))
 	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("RestartOrStopObjectPendingAsyncStopReplication: %s ForceStop: %u Flags:%s"), *PrintObjectFromNetRefHandle(Handle), bForceStopReplication ? 1U : 0U, *LexToString(HandlesPendingEndReplication[Index].EndReplicationFlags));
+		UE_LOG_REPLICATIONBRIDGE(Verbose, "RestartOrStopObjectPendingAsyncStopReplication: %ls ForceStop: %u Flags:%ls", *PrintObjectFromNetRefHandle(Handle), bForceStopReplication ? 1U : 0U, *LexToString(HandlesPendingEndReplication[Index].EndReplicationFlags));
 
 		const uint32 InternalObjectIndex = NetRefHandleManager->GetInternalIndex(HandlesPendingEndReplication[Index].Handle);
 		if (InternalObjectIndex != InvalidInternalNetRefIndex)
@@ -774,7 +774,7 @@ void UReplicationBridge::InternalFlushStateData(UE::Net::FNetSerializationContex
 		return;
 	}
 
-	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalFlushStateData Initiating flush for %s (InternalIndex: %u)"), *ObjectData.RefHandle.ToString(), InternalObjectIndex);
+	UE_LOG_REPLICATIONBRIDGE(Verbose, "InternalFlushStateData Initiating flush for %ls (InternalIndex: %u)", *ObjectData.RefHandle.ToString(), InternalObjectIndex);
 
 	if (ObjectData.InstanceProtocol)
 	{
@@ -862,7 +862,7 @@ void UReplicationBridge::InternalTearOff(FNetRefHandle Handle)
 	}
 
 	// Copy state data and tear off now
-	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("TearOff: %s"), *PrintObjectFromNetRefHandle(Handle));
+	UE_LOG_REPLICATIONBRIDGE(Verbose, "TearOff: %ls", *PrintObjectFromNetRefHandle(Handle));
 
 	// Force copy of final state data as we will detach the object after scope update
 	FChangeMaskCache ChangeMaskCache;

@@ -43,12 +43,12 @@
 #endif 
 
 #if UE_NET_ENABLE_DESCRIPTORBUILDER_LOG
-#	define UE_LOG_DESCRIPTORBUILDER(Log, Format, ...)  UE_LOG(LogIris, Log, Format, ##__VA_ARGS__)
+#	define UE_LOG_DESCRIPTORBUILDER(Log, Format, ...)  UE_LOGF(LogIris, Log, Format, ##__VA_ARGS__)
 #else
 #	define UE_LOG_DESCRIPTORBUILDER(...)
 #endif
 
-#define UE_LOG_DESCRIPTORBUILDER_WARNING(Format, ...)  UE_LOG(LogIris, Warning, Format, ##__VA_ARGS__)
+#define UE_LOG_DESCRIPTORBUILDER_WARNING(Format, ...)  UE_LOGF(LogIris, Warning, Format, ##__VA_ARGS__)
 
 namespace UE::Net::Private
 {
@@ -449,7 +449,7 @@ bool FPropertyReplicationStateDescriptorBuilder::ValidateStructPropertyDescripto
 			const SIZE_T PropertyOffset = Property->GetOffset_ForGC();
 			if ((PropertyOffset != CurrentExpectedOffset) && (PropertyOffset != PrevExpectedOffset))
 			{
-				UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("Found replicated struct %s that might contain members not covered by replication."), *(Struct->GetName()));
+				UE_LOG_DESCRIPTORBUILDER_WARNING("Found replicated struct %ls that might contain members not covered by replication.", *(Struct->GetName()));
 				return false;
 			}
 				
@@ -470,7 +470,7 @@ bool FPropertyReplicationStateDescriptorBuilder::ValidateStructPropertyDescripto
 
 	if (Struct->GetPropertiesSize() != CurrentExpectedOffset)
 	{
-		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("Found replicated struct %s that might contain members not covered by replication, Struct GetPropertiesSize(),%d accumulated size %" SIZE_T_FMT), *(Struct->GetName()), Struct->GetPropertiesSize(), CurrentExpectedOffset);
+		UE_LOG_DESCRIPTORBUILDER_WARNING("Found replicated struct %ls that might contain members not covered by replication, Struct GetPropertiesSize(),%d accumulated size %" SIZE_T_FMT, *(Struct->GetName()), Struct->GetPropertiesSize(), CurrentExpectedOffset);
 		return false;
 	}
 
@@ -540,11 +540,11 @@ void FPropertyReplicationStateDescriptorBuilder::ValidateIsFullyPushModelClassDe
 				}
 			}
 		}
-		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("%s"), Message.ToString());
+		UE_LOG_DESCRIPTORBUILDER_WARNING("%ls", Message.ToString());
 	}
 	else
 	{
-		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. No additional info."),
+		UE_LOG_DESCRIPTORBUILDER_WARNING("ReplicationStateDescriptor %ls for class %ls does not have the HasPushBasedDirtiness trait. No additional info.",
 			ToCStr(Descriptor->DebugName), *WriteToString<128>(Context.BuildParams.PathName ? Context.BuildParams.PathName->ToView() : TEXTVIEW("")));
 	}
 }
@@ -1351,7 +1351,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberFunctionDescriptors(
 		CurrentMemberFunctionDescriptor->Descriptor->AddRef();
 		++CurrentMemberFunctionDescriptor;
 
-		UE_LOG_DESCRIPTORBUILDER(Verbose, TEXT("FPropertyReplicationStateDescriptorBuilder::BuildMemberFunctionDescriptors AddingFunction %s"), ToCStr(MemberFunction.Function->GetName()));		
+		UE_LOG_DESCRIPTORBUILDER(Verbose, "FPropertyReplicationStateDescriptorBuilder::BuildMemberFunctionDescriptors AddingFunction %ls", ToCStr(MemberFunction.Function->GetName()));		
 	}
 
 	ensureMsgf(Context.MemberFunctionCache.Num() <= std::numeric_limits<uint16>::max(), TEXT("Function count cannot exceed %u. Building descriptor %s."), std::numeric_limits<uint16>::max(), ToCStr(Descriptor->DebugName));
@@ -2001,7 +2001,7 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 		UpperCaseNameForHash.ToUpperInline();
 		Descriptor->DescriptorIdentifier.Value = CityHash64WithSeed((const char*)UpperCaseNameForHash.GetCharArray().GetData(), sizeof(TCHAR) * UpperCaseNameForHash.GetCharArray().Num(), Seed);
 
-		UE_LOG_DESCRIPTORBUILDER(Verbose, TEXT("Generated identifier(0x%" UINT64_x_FMT ") From %s:%s"), Descriptor->DescriptorIdentifier.Value, *WriteToString<128>(PathLen ? BuildParams.PathName->ToView() : TEXTVIEW("")), *StateName);
+		UE_LOG_DESCRIPTORBUILDER(Verbose, "Generated identifier(0x%" UINT64_x_FMT ") From %ls:%ls", Descriptor->DescriptorIdentifier.Value, *WriteToString<128>(PathLen ? BuildParams.PathName->ToView() : TEXTVIEW("")), *StateName);
 
 		if (Descriptor->InternalSize && BuildParams.DefaultStateSourceData)
 		{
@@ -2013,7 +2013,7 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 			{
 				// Store the default state checksum for later use when verifying protocol
 				Descriptor->DescriptorIdentifier.DefaultStateHash = DefaultStateHash;
-				UE_LOG_DESCRIPTORBUILDER(Verbose, TEXT("DefaultStateHash for identifier (0x%" UINT64_x_FMT ") is 0x%" UINT64_x_FMT), Descriptor->DescriptorIdentifier.Value, Descriptor->DescriptorIdentifier.DefaultStateHash);
+				UE_LOG_DESCRIPTORBUILDER(Verbose, "DefaultStateHash for identifier (0x%" UINT64_x_FMT ") is 0x%" UINT64_x_FMT, Descriptor->DescriptorIdentifier.Value, Descriptor->DescriptorIdentifier.DefaultStateHash);
 			}
 		}
 
@@ -2311,7 +2311,7 @@ FRepTag FPropertyReplicationStateDescriptorBuilder::GetRepTagFromProperty(const 
 		}
 		else
 		{
-			UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("Found NetCullDistanceSquared property that is of type %s instead of a float. This prevents the property from being accessed by networking systems."), ToCStr(Class->GetFName().ToString()));
+			UE_LOG_DESCRIPTORBUILDER_WARNING("Found NetCullDistanceSquared property that is of type %ls instead of a float. This prevents the property from being accessed by networking systems.", ToCStr(Class->GetFName().ToString()));
 		}
 	}
 	//$IRIS TODO: Temp until proper RepTag support is added. 
@@ -2564,7 +2564,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 		if (bIsFastArraySerializer && !Parameters.EnableFastArrayHandling)
 		{
 			bIsFastArraySerializer = false;
-			UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("FReplicationStateDescriptorBuilder::CreateDescriptorForStruct Generating descriptor for FastArraySerializer as generic struct due to incompatible members. Struct is %s."), ToCStr(InStruct->GetName()));
+			UE_LOG_DESCRIPTORBUILDER_WARNING("FReplicationStateDescriptorBuilder::CreateDescriptorForStruct Generating descriptor for FastArraySerializer as generic struct due to incompatible members. Struct is %ls.", ToCStr(InStruct->GetName()));
 		}
 
 		bIsStructWithCustomSerialization = !bIsFastArraySerializer && EnumHasAnyFlags(ScriptStruct->StructFlags, EStructFlags(STRUCT_NetSerializeNative | STRUCT_NetDeltaSerializeNative));
@@ -2653,7 +2653,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 				// We do not support nested fast arrays
 				if (EnumHasAnyFlags(MemberProperty.Traits, EMemberPropertyTraits::IsFastArray))
 				{
-					UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("FReplicationStateDescriptorBuilder ::CreateDescriptorForStruct Skipping FastArraySerializer %s.%s of type %s in struct which is not supported."), ToCStr(InStruct->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
+					UE_LOG_DESCRIPTORBUILDER_WARNING("FReplicationStateDescriptorBuilder ::CreateDescriptorForStruct Skipping FastArraySerializer %ls.%ls of type %ls in struct which is not supported.", ToCStr(InStruct->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
 					continue;
 				}
 
@@ -2662,7 +2662,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 					// For FastArraySerializer we do not expect other properties than FastArrayItems unless explicitly allowed.
 					if (!Parameters.AllowFastArrayWithExtraReplicatedProperties)
 					{
-						UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("FReplicationStateDescriptorBuilder ::CreateDescriptorForStruct FastArraySerializerStructs can only hold a single replicated property derived from FastArraySerializerItem. Skipping property: %s.%s of type %s."), ToCStr(InStruct->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
+						UE_LOG_DESCRIPTORBUILDER_WARNING("FReplicationStateDescriptorBuilder ::CreateDescriptorForStruct FastArraySerializerStructs can only hold a single replicated property derived from FastArraySerializerItem. Skipping property: %ls.%ls of type %ls.", ToCStr(InStruct->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
 						continue;
 					}
 				}
@@ -2674,7 +2674,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 			}
 			else
 			{
-				UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("FReplicationStateDescriptorBuilder : Skipping unsupported struct member %s.%s of type %s."), ToCStr(InStruct->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
+				UE_LOG_DESCRIPTORBUILDER_WARNING("FReplicationStateDescriptorBuilder : Skipping unsupported struct member %ls.%ls of type %ls.", ToCStr(InStruct->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
 			}
 		}
 
@@ -2744,7 +2744,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 		}
 		else
 		{
-			UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("FPropertyReplicationStateDescriptorBuilder: Skipping unsupported function parameter %s.%s of type %s."), ToCStr(Function->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
+			UE_LOG_DESCRIPTORBUILDER_WARNING("FPropertyReplicationStateDescriptorBuilder: Skipping unsupported function parameter %ls.%ls of type %ls.", ToCStr(Function->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
 		}
 	}
 
@@ -2806,7 +2806,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	{
 		if (const FReplicationStateDescriptorRegistry::FDescriptors* Result = Parameters.DescriptorRegistry->Find(DefaultStateSource, InObjectClass))
 		{
-			UE_LOG_DESCRIPTORBUILDER(VeryVerbose, TEXT("Found existing descriptors for Class %s : DescriptorKey: %s ptr: 0x%p"), *InObjectClass->GetName(), *DefaultStateSource->GetPathName(), DefaultStateSource);
+			UE_LOG_DESCRIPTORBUILDER(VeryVerbose, "Found existing descriptors for Class %ls : DescriptorKey: %ls ptr: 0x%p", *InObjectClass->GetName(), *DefaultStateSource->GetPathName(), DefaultStateSource);
 			CreatedDescriptors.Insert(*Result, 0);
 			return CreatedDescriptors.Num();
 		}
@@ -2943,7 +2943,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 			}
 			else
 			{
-				UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("FPropertyReplicationStateDescriptorBuilder: Skipping unsupported property %s.%s of type %s."), ToCStr(InObjectClass->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
+				UE_LOG_DESCRIPTORBUILDER_WARNING("FPropertyReplicationStateDescriptorBuilder: Skipping unsupported property %ls.%ls of type %ls.", ToCStr(InObjectClass->GetName()), ToCStr(Property->GetName()), ToCStr(Property->GetCPPType()));
 			}
 		}
 	}
@@ -3094,7 +3094,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	// If we have a registry, register the created descriptors
 	if (bRegisterCreatedDescriptors && CreatedDescriptors.Num())
 	{
-		UE_LOG_DESCRIPTORBUILDER(VeryVerbose, TEXT("Registering descriptors for Class %s : DescriptorKey: %s ptr: 0x%p"), *InObjectClass->GetName(), *DefaultStateSource->GetPathName(), DefaultStateSource);
+		UE_LOG_DESCRIPTORBUILDER(VeryVerbose, "Registering descriptors for Class %ls : DescriptorKey: %ls ptr: 0x%p", *InObjectClass->GetName(), *DefaultStateSource->GetPathName(), DefaultStateSource);
 		Parameters.DescriptorRegistry->Register(DefaultStateSource, InObjectClass, CreatedDescriptors);
 	}
 	

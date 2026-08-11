@@ -24,7 +24,7 @@
 
 #define LOCTEXT_NAMESPACE "MegaMeshRuntimeCellTransformer"
 
-#define MEGAMESH_DEBUG_LOG(...) UE_LOG(LogMegaMeshEditor, Verbose, __VA_ARGS__)
+#define MEGAMESH_DEBUG_LOG(...) UE_LOGF(LogMegaMeshEditor, Verbose, __VA_ARGS__)
 
 namespace UE::MeshPartition
 {
@@ -47,7 +47,7 @@ void URuntimeCellTransformer::PreTransform(ULevel* InLevel)
 	UWorld* OuterWorld = Cell->GetOuterWorld();
 	const bool bInPIE = OuterWorld->IsPlayInEditor();
 
-	MEGAMESH_DEBUG_LOG(TEXT("%p PRE-Transforming Cell %p %s (%d Actors, PIE:%d) World: %p %s"), this, InLevel, *InLevel->GetName(), InLevel->Actors.Num(), bInPIE, OuterWorld, *OuterWorld->GetName());
+	MEGAMESH_DEBUG_LOG("%p PRE-Transforming Cell %p %ls (%d Actors, PIE:%d) World: %p %ls", this, InLevel, *InLevel->GetName(), InLevel->Actors.Num(), bInPIE, OuterWorld, *OuterWorld->GetName());
 	CellsPreTransformed++;
 
 	if (!WorldUpdater.IsValid())
@@ -81,7 +81,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 	UWorld* OuterWorld = Cell->GetOuterWorld();
 	const bool bIsPIE = OuterWorld->IsPlayInEditor();
 
-	MEGAMESH_DEBUG_LOG(TEXT("%p Transforming Cell %p %s (%d Actors, PIE:%d) World: %p %s"), this, InLevel, *InLevel->GetName(), InLevel->Actors.Num(), InLevel->GetWorld()->IsPlayInEditor(), OuterWorld, *OuterWorld->GetName());
+	MEGAMESH_DEBUG_LOG("%p Transforming Cell %p %ls (%d Actors, PIE:%d) World: %p %ls", this, InLevel, *InLevel->GetName(), InLevel->Actors.Num(), InLevel->GetWorld()->IsPlayInEditor(), OuterWorld, *OuterWorld->GetName());
 
 	const bool bStripOutOfDate = bIsPIE && CVarMeshPartitionPIEStripOutOfDate.GetValueOnGameThread();
 
@@ -111,7 +111,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 				{
 					if (bIsPIE && CompiledSection->IsPlaceholder() && (CompiledSection->GetBuildInfo().BuildKey == WorldUpdater->GetBuildKey()))
 					{
-						MEGAMESH_DEBUG_LOG(TEXT("    FOUND Placeholder %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    FOUND Placeholder %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						return false;
 					}
 
@@ -128,7 +128,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 				if (Status->bReuse)
 				{
 					// keep this compiled section, it should be reused
-					MEGAMESH_DEBUG_LOG(TEXT("    REUSING UpToDate %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+					MEGAMESH_DEBUG_LOG("    REUSING UpToDate %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 					MeshPartitionUpdater->ReusedCompiledSections++;
 					return false;
 				}
@@ -138,7 +138,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					if (!bIsPIE)
 					{
 						// in a cook, remove all placeholders
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING Placeholder for cook %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING Placeholder for cook %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
@@ -146,7 +146,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					{
 						// for PIE, remove any placeholders (if they were added for this PIE session they won't have a Status and are handled above)
 						check(CompiledSection->GetBuildInfo().BuildKey != WorldUpdater->GetBuildKey());
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING OLD Placeholder %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING OLD Placeholder %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
@@ -158,7 +158,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					if (Status->bNonTargetVariant)
 					{
 						// built for a non-target build variant
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING NonTargetVariant %.6s (%p %s) Variant:%s"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel(),
+						MEGAMESH_DEBUG_LOG("    REMOVING NonTargetVariant %.6ls (%p %ls) Variant:%ls", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel(),
 							*CompiledSection->GetBuildInfo().BuildVariantName.ToString());
 						MeshPartitionUpdater->RemovedNonTargetBuildVariant++;
 						return true;
@@ -167,7 +167,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					if (Status->bMismatchedModifiers)
 					{
 						// modifier set hash does not match any target group (set hash is derived from the original (non-PIE) modifier paths)
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING MismatchedModifiers %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING MismatchedModifiers %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
@@ -175,28 +175,28 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					if (Status->bIsDuplicate)
 					{
 						// is a duplicate of another compiled section (and this one should not be used)
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING Duplicate %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING Duplicate %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
 
 					if (!Status->bBuildVariantHashMatches)
 					{
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING BuildVariantHashFail %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING BuildVariantHashFail %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
 
 					if (!Status->bPackageHashMatches)
 					{
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING PackageHashFail %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING PackageHashFail %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
 
 					if (!Status->bClassHashMatches)
 					{
-						MEGAMESH_DEBUG_LOG(TEXT("    REMOVING ClassHashFail %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    REMOVING ClassHashFail %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						MeshPartitionUpdater->RemovedOutOfDate++;
 						return true;
 					}
@@ -230,11 +230,11 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 			// Remove any MegaMeshModifierActors
 			if (Actor->IsA<MeshPartition::AModifierActor>())
 			{
-				MEGAMESH_DEBUG_LOG(TEXT("    REMOVING MeshPartition::AModifierActor (%p %s)"), Actor.Get(), *Actor->GetActorNameOrLabel());
+				MEGAMESH_DEBUG_LOG("    REMOVING MeshPartition::AModifierActor (%p %ls)", Actor.Get(), *Actor->GetActorNameOrLabel());
 				return true;
 			}
 
-			MEGAMESH_DEBUG_LOG(TEXT("    KEEPING actor (%p %s)"), Actor.Get(), *Actor->GetActorNameOrLabel());
+			MEGAMESH_DEBUG_LOG("    KEEPING actor (%p %ls)", Actor.Get(), *Actor->GetActorNameOrLabel());
 
 			return false;
 		});
@@ -244,7 +244,7 @@ void URuntimeCellTransformer::PostTransform(ULevel* InLevel)
 {
 	check(InLevel);
 
-	MEGAMESH_DEBUG_LOG(TEXT("%p POST-Transforming Cell %p %s (%d Actors, PIE:%d) %d total cells transformed"), this, InLevel, *InLevel->GetName(), InLevel->Actors.Num(), InLevel->GetWorld()->IsPlayInEditor(), CellsTransformed);
+	MEGAMESH_DEBUG_LOG("%p POST-Transforming Cell %p %ls (%d Actors, PIE:%d) %d total cells transformed", this, InLevel, *InLevel->GetName(), InLevel->Actors.Num(), InLevel->GetWorld()->IsPlayInEditor(), CellsTransformed);
 
 	CellsPostTransformed++;
 

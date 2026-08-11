@@ -17,10 +17,10 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 // enables verbose debug spew
 //#define ENABLE_LANDSCAPE_PROVIDER_DEBUG_SPEW 1
 #ifdef ENABLE_LANDSCAPE_PROVIDER_DEBUG_SPEW
-#define PROVIDER_DEBUG_LOG(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
-#define PROVIDER_DEBUG_LOG_DETAIL(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
+#define PROVIDER_DEBUG_LOG(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
+#define PROVIDER_DEBUG_LOG_DETAIL(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
 #else
-#define PROVIDER_DEBUG_LOG(...) UE_LOG(LogLandscape, Verbose, __VA_ARGS__)
+#define PROVIDER_DEBUG_LOG(...) UE_LOGF(LogLandscape, Verbose, __VA_ARGS__)
 #define PROVIDER_DEBUG_LOG_DETAIL(...) do {} while(0)
 #endif // ENABLE_LANDSCAPE_PROVIDER_DEBUG_SPEW
 
@@ -81,7 +81,7 @@ bool FLandscapeTextureMipEdgeOverrideProvider::PollMips(const FTextureUpdateSync
 		// this heightmap is not yet registered and active -- we can't patch yet.
 		// not to worry though!  When it DOES register, it will fix all existing mips.
 		// (so this mip will be handled at that point)
-		PROVIDER_DEBUG_LOG_DETAIL(TEXT("---- PollMips Coord Mips (%d ... %d) -- NOT READY"), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+		PROVIDER_DEBUG_LOG_DETAIL("---- PollMips Coord Mips (%d ... %d) -- NOT READY", PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 		AdvanceTo(ETickState::Done, ETickThread::None);
 		return bSuccess;
 	}
@@ -101,7 +101,7 @@ bool FLandscapeTextureMipEdgeOverrideProvider::PollMips(const FTextureUpdateSync
 		PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
 	}
 
-	PROVIDER_DEBUG_LOG(TEXT("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED %d edges"), EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
+	PROVIDER_DEBUG_LOG("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED %d edges", EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
 
 	AdvanceTo(ETickState::Done, ETickThread::None);
 	return bSuccess;
@@ -800,7 +800,7 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 					PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
 				}
 
-				PROVIDER_DEBUG_LOG(TEXT("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED COMPRESSED %d edges"), EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
+				PROVIDER_DEBUG_LOG("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED COMPRESSED %d edges", EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
 			}
 		}
 	}

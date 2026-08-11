@@ -18,12 +18,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeEdgeFixup)
 #ifdef ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW
-#define FIXUP_DEBUG_LOG(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
-#define FIXUP_DEBUG_LOG_PATCH(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
-#define FIXUP_DEBUG_LOG_RENDER(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
-#define FIXUP_DEBUG_LOG_DETAIL(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
+#define FIXUP_DEBUG_LOG(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
+#define FIXUP_DEBUG_LOG_PATCH(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
+#define FIXUP_DEBUG_LOG_RENDER(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
+#define FIXUP_DEBUG_LOG_DETAIL(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
 #else
-#define FIXUP_DEBUG_LOG(...) UE_LOG(LogLandscape, Verbose, __VA_ARGS__)
+#define FIXUP_DEBUG_LOG(...) UE_LOGF(LogLandscape, Verbose, __VA_ARGS__)
 #define FIXUP_DEBUG_LOG_PATCH(...) do {} while(0)
 #define FIXUP_DEBUG_LOG_RENDER(...) do {} while(0)
 #define FIXUP_DEBUG_LOG_DETAIL(...) do {} while(0)
@@ -312,7 +312,7 @@ TSharedPtr<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateE
 	}
 	const FGuid TextureSourceID = ULandscapeTextureHash::GetHash(InHeightmap);
 
-	FIXUP_DEBUG_LOG_DETAIL(TEXT("    CaptureEdgeDataFromHeightmapSource_Internal %p (%s) - ID %s"), InHeightmap, *LandscapeGridScale.ToString(), *TextureSourceID.ToString());
+	FIXUP_DEBUG_LOG_DETAIL("    CaptureEdgeDataFromHeightmapSource_Internal %p (%ls) - ID %ls", InHeightmap, *LandscapeGridScale.ToString(), *TextureSourceID.ToString());
 
 	TArrayView64<FHeightmapTexel> TexelData((FHeightmapTexel*)MipData.GetData(), MipData.Num() / sizeof(FHeightmapTexel));
 	TSharedPtr<FHeightmapTextureEdgeSnapshot> NewEdgeSnapshot = MakeShared<FHeightmapTextureEdgeSnapshot>();
@@ -602,7 +602,7 @@ void FHeightmapTextureEdgeSnapshot::CaptureSingleEdgeDataAndComputeNormalsAndHas
 
 	uint32 OldInitialHash = InitialEdgeHashes[static_cast<int32>(EdgeOrCorner)];
 	uint32 OldSnapshotHash = SnapshotEdgeHashes[static_cast<int32>(EdgeOrCorner)];
-	FIXUP_DEBUG_LOG_DETAIL(TEXT("    - %s Hash i:%x s:%x --> i:%x s:%x"), *GetDirectionString(EdgeOrCorner), OldInitialHash, OldSnapshotHash, InitialHash, SnapshotHash);
+	FIXUP_DEBUG_LOG_DETAIL("    - %ls Hash i:%x s:%x --> i:%x s:%x", *GetDirectionString(EdgeOrCorner), OldInitialHash, OldSnapshotHash, InitialHash, SnapshotHash);
 
 	InitialEdgeHashes[static_cast<int32>(EdgeOrCorner)] = InitialHash;
 	SnapshotEdgeHashes[static_cast<int32>(EdgeOrCorner)] = SnapshotHash;
@@ -629,7 +629,7 @@ void FHeightmapTextureEdgeSnapshot::CaptureEdgeDataFromTextureData_Internal(cons
 			LandscapeGridScale);
 	}
 
-	FIXUP_DEBUG_LOG_DETAIL(TEXT("     CaptureEdgeDataFromTextureData_Internal --[%x %x %x %x %x %x %x %x | %x %x %x %x %x %x %x %x]--"),
+	FIXUP_DEBUG_LOG_DETAIL("     CaptureEdgeDataFromTextureData_Internal --[%x %x %x %x %x %x %x %x | %x %x %x %x %x %x %x %x]--",
 		SnapshotEdgeHashes[0], SnapshotEdgeHashes[1], SnapshotEdgeHashes[2], SnapshotEdgeHashes[3],
 		SnapshotEdgeHashes[4], SnapshotEdgeHashes[5], SnapshotEdgeHashes[6], SnapshotEdgeHashes[7],
 		InitialEdgeHashes[0], InitialEdgeHashes[1], InitialEdgeHashes[2], InitialEdgeHashes[3],
@@ -719,7 +719,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetHeightmapTexture(UTexture2D* InHeig
 		this->GPUEdgeHashes = EdgeSnapshot->InitialEdgeHashes;
 		this->GPUEdgeModifiedFlags = UE::Landscape::EEdgeFlags::None;
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("    Set Initial GPU Edge Hashes: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+		FIXUP_DEBUG_LOG_DETAIL("    Set Initial GPU Edge Hashes: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 			GPUEdgeHashes[0], GPUEdgeHashes[1], GPUEdgeHashes[2], GPUEdgeHashes[3], GPUEdgeHashes[4], GPUEdgeHashes[5], GPUEdgeHashes[6], GPUEdgeHashes[7]);
 	}
 	else
@@ -729,7 +729,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetHeightmapTexture(UTexture2D* InHeig
 
 		// do not modify GPUEdgeHashes here, it records the existing state of the GPU texture (it may have already been modified)
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("    Repeat EdgeFixup Setup : no change GPU: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x] CPU: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+		FIXUP_DEBUG_LOG_DETAIL("    Repeat EdgeFixup Setup : no change GPU: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x] CPU: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 			GPUEdgeHashes[0], GPUEdgeHashes[1], GPUEdgeHashes[2], GPUEdgeHashes[3], GPUEdgeHashes[4], GPUEdgeHashes[5], GPUEdgeHashes[6], GPUEdgeHashes[7],
 			EdgeSnapshot->SnapshotEdgeHashes[0], EdgeSnapshot->SnapshotEdgeHashes[1], EdgeSnapshot->SnapshotEdgeHashes[2], EdgeSnapshot->SnapshotEdgeHashes[3],
 			EdgeSnapshot->SnapshotEdgeHashes[4], EdgeSnapshot->SnapshotEdgeHashes[5], EdgeSnapshot->SnapshotEdgeHashes[6], EdgeSnapshot->SnapshotEdgeHashes[7]);
@@ -750,7 +750,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 			// deactivate the active component/group, add it to the disabled list
 			ActiveGroup->DisableAndUnmap(this);
 
-			FIXUP_DEBUG_LOG_DETAIL(TEXT("    DisableAndUnmap %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d"),
+			FIXUP_DEBUG_LOG_DETAIL("    DisableAndUnmap %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d",
 				ActiveComponent.Get(), GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
 				ActiveGroup->XYToEdgeFixupMap.Num(), ActiveGroup->AllRegisteredFixups.Num());
 		}
@@ -759,7 +759,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 			// unmap, don't flag as disabled
 			ActiveGroup->Unmap(this);
 
-			FIXUP_DEBUG_LOG_DETAIL(TEXT("    Unmap %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d"),
+			FIXUP_DEBUG_LOG_DETAIL("    Unmap %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d",
 				ActiveComponent.Get(), GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
 				ActiveGroup->XYToEdgeFixupMap.Num(), ActiveGroup->AllRegisteredFixups.Num());
 		}
@@ -776,7 +776,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 	{
 		InGroup->Map(this, InComponent);
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("    Map %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d "),
+		FIXUP_DEBUG_LOG_DETAIL("    Map %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d ",
 			InComponent, GroupCoord.X, GroupCoord.Y, InComponent->GetLandscapeProxy()->LODGroupKey, InGroup->LandscapeGroupKey, this,
 			InGroup->XYToEdgeFixupMap.Num(), InGroup->AllRegisteredFixups.Num());
 	}
@@ -793,7 +793,7 @@ void ULandscapeHeightmapTextureEdgeFixup::RequestEdgeTexturePatchingForNeighbors
 			// a change to an edge or corner always affects the neighbor in the given direction
 			if (ULandscapeHeightmapTextureEdgeFixup* Neighbor = ActiveGroup->GetNeighborEdgeFixup(GroupCoord, NeighborIndex))
 			{
-				FIXUP_DEBUG_LOG_DETAIL(TEXT("  %s Neighbor %p (%d,%d) flagged for edge texture patching"), 
+				FIXUP_DEBUG_LOG_DETAIL("  %ls Neighbor %p (%d,%d) flagged for edge texture patching", 
 					*GetDirectionString(NeighborIndex), Neighbor->ActiveComponent.Get(), Neighbor->GroupCoord.X, Neighbor->GroupCoord.Y);
 				check(ActiveGroup->AllRegisteredFixups.Contains(Neighbor));
 				check(Neighbor->bMapped);
@@ -967,7 +967,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 			FHeightmapTextureEdgeSnapshot* NeighborSnapshot = NeighborSnapshots.NeighborSnapshots[(int32)EdgeIndex];
 			if (NeighborSnapshot == nullptr)
 			{
-				FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Edge - no neighbor"), *GetDirectionString(EdgeIndex));
+				FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Edge - no neighbor", *GetDirectionString(EdgeIndex));
 				continue;
 			}
 
@@ -984,7 +984,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 
 				if (bInitialStateMatch)
 				{
-					FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Edge - initial state match"), *GetDirectionString(EdgeIndex));
+					FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Edge - initial state match", *GetDirectionString(EdgeIndex));
 					continue;
 				}
 			}
@@ -997,11 +997,11 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 
 			if (CombinedEdgeHash == GPUEdgeHash)
 			{
-				FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Edge - modified match (%x,%x) (== old %x)"), *GetDirectionString(EdgeIndex), LocalEdgeHash, NeighborEdgeHash, GPUEdgeHash);
+				FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Edge - modified match (%x,%x) (== old %x)", *GetDirectionString(EdgeIndex), LocalEdgeHash, NeighborEdgeHash, GPUEdgeHash);
 				continue;
 			}
 
-			FIXUP_DEBUG_LOG_PATCH(TEXT("  PATCHING %s Edge (hash %x | %x, new %x != old %x)"),
+			FIXUP_DEBUG_LOG_PATCH("  PATCHING %ls Edge (hash %x | %x, new %x != old %x)",
 				*GetDirectionString(EdgeIndex), LocalEdgeHash, NeighborEdgeHash, CombinedEdgeHash, GPUEdgeHash);
 			PatchTextureEdge_Internal(EdgeIndex);
 			PatchedEdgeCount++;
@@ -1021,7 +1021,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 			// don't patch a corner unless at least one neighbor exists
 			if (!EnumHasAnyFlags(CornersWithOneOrMoreNeighbors, CornerFlag))
 			{
-				FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Corner - no neighbors"), *GetDirectionString(CornerIndex));
+				FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Corner - no neighbors", *GetDirectionString(CornerIndex));
 				continue;
 			}
 
@@ -1049,7 +1049,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 
 				if (bInitialStateMatch)
 				{
-					FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Corner - initial state match"), *GetDirectionString(CornerIndex));
+					FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Corner - initial state match", *GetDirectionString(CornerIndex));
 					continue;
 				}
 			}
@@ -1062,7 +1062,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 
 			if (Blended.Data32 == GPUExisting.Data32)
 			{
-				FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Corner - exact match (%x == old %x)"), *GetDirectionString(CornerIndex), Blended.Data32, GPUExisting.Data32);
+				FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Corner - exact match (%x == old %x)", *GetDirectionString(CornerIndex), Blended.Data32, GPUExisting.Data32);
 				continue;
 			}
 
@@ -1073,11 +1073,11 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 				(abs(Blended.NormalX - (int32)GPUExisting.NormalX) <= 1) &&
 				(abs(Blended.NormalY - (int32)GPUExisting.NormalY) <= 1))
 			{
-				FIXUP_DEBUG_LOG_PATCH(TEXT("  nopatch  %s Corner - off-by-one match (%x ~ old %x)"), *GetDirectionString(CornerIndex), Blended.Data32, GPUExisting.Data32);
+				FIXUP_DEBUG_LOG_PATCH("  nopatch  %ls Corner - off-by-one match (%x ~ old %x)", *GetDirectionString(CornerIndex), Blended.Data32, GPUExisting.Data32);
 				continue;
 			}
 
-			FIXUP_DEBUG_LOG_PATCH(TEXT("  PATCHING %s Corner (new %x != old %x)"), *GetDirectionString(CornerIndex), Blended.Data32, GPUExisting.Data32);
+			FIXUP_DEBUG_LOG_PATCH("  PATCHING %ls Corner (new %x != old %x)", *GetDirectionString(CornerIndex), Blended.Data32, GPUExisting.Data32);
 			PatchTextureCorner_Internal(CornerIndex, Blended);
 			PatchedEdgeCount++;
 			GPUEdgeHashes[(int32)CornerIndex] = Blended.Data32;
@@ -1169,7 +1169,7 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdge_Internal(UE::Landscap
 						const uint32 SourcePitch = sizeof(UE::Landscape::FHeightmapTexel) * SrcWidth;
 						FUpdateTextureRegion2D UpdateRegion(DstStartX, DstStartY, SrcStartX, SrcStartY, SrcWidth, SrcHeight);
 
-						FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureEdge_Internal [UpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, EdgeIndex, MipIndex,
+						FIXUP_DEBUG_LOG_RENDER("    PatchTextureEdge_Internal [UpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]", HeightTextureResource, EdgeIndex, MipIndex,
 							UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.SrcX, UpdateRegion.SrcY, UpdateRegion.Width, UpdateRegion.Height);
 
 						RHICmdList.UpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Buffer);
@@ -1240,7 +1240,7 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureCorner_Internal(UE::Landsc
 
 				FUpdateTextureRegion2D UpdateRegion(DstStartX, DstStartY, SrcStartX, SrcStartY, SrcWidth, SrcHeight);
 
-				FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureCorner_Internal [UpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, CornerIndex, ResourceMipIndex,
+				FIXUP_DEBUG_LOG_RENDER("    PatchTextureCorner_Internal [UpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]", HeightTextureResource, CornerIndex, ResourceMipIndex,
 					UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.SrcX, UpdateRegion.SrcY, UpdateRegion.Width, UpdateRegion.Height);
 
 				RHICmdList.UpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Texel.Data);
@@ -1323,7 +1323,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdgesForSingleMip(int32 M
 				BlendEdgeData(*NeighborSnapshots.LocalSnapshot, EdgeIndex, MipIndex, *NeighborSnapshot, DestView);
 				PatchedEdges++;
 
-				FIXUP_DEBUG_LOG_RENDER(TEXT("    Patch Streamed Mip Edge:%s mip:%d len:%d"), *GetDirectionString(EdgeIndex), MipIndex, MipEdgeLength);
+				FIXUP_DEBUG_LOG_RENDER("    Patch Streamed Mip Edge:%ls mip:%d len:%d", *GetDirectionString(EdgeIndex), MipIndex, MipEdgeLength);
 			}
 		}
 	}
@@ -1353,7 +1353,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdgesForSingleMip(int32 M
 			BlendCornerData(Texel, CornerIndex, NeighborSnapshots);
 			PatchedEdges++;
 
-			FIXUP_DEBUG_LOG_RENDER(TEXT("    Patch Streamed Mip Corner:%s mip:%d len:%d"), *GetDirectionString(CornerIndex), MipIndex, MipEdgeLength);
+			FIXUP_DEBUG_LOG_RENDER("    Patch Streamed Mip Corner:%ls mip:%d len:%d", *GetDirectionString(CornerIndex), MipIndex, MipEdgeLength);
 		}
 	}
 
@@ -1388,7 +1388,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	FGuid HeightmapSourceID = ULandscapeTextureHash::GetHash(HeightmapTexture);
 	if (bForceUpdate || (HeightmapSourceID != EdgeSnapshot->TextureSourceID))
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %s --> %s) force:%d"), ActiveComponent.Get(), HeightmapTexture.Get(),
+		FIXUP_DEBUG_LOG_DETAIL("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %ls --> %ls) force:%d", ActiveComponent.Get(), HeightmapTexture.Get(),
 			*EdgeSnapshot->TextureSourceID.ToString(), *HeightmapSourceID.ToString(), bForceUpdate);
 			
 		// create a new edge data
@@ -1416,7 +1416,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 				GPUEdgeHashes = EdgeSnapshot->InitialEdgeHashes;
 				GPUEdgeModifiedFlags = EEdgeFlags::None;
 
-				FIXUP_DEBUG_LOG_DETAIL(TEXT("    Reset GPU Edge Hashes: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+				FIXUP_DEBUG_LOG_DETAIL("    Reset GPU Edge Hashes: [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 					GPUEdgeHashes[0], GPUEdgeHashes[1], GPUEdgeHashes[2], GPUEdgeHashes[3], GPUEdgeHashes[4], GPUEdgeHashes[5], GPUEdgeHashes[6], GPUEdgeHashes[7]);
 			}
 			if (bOutSuccess)
@@ -1427,7 +1427,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	}
 	else
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- SourceID matches (%s)"), ActiveComponent.Get(), HeightmapTexture.Get(), *EdgeSnapshot->TextureSourceID.ToString());
+		FIXUP_DEBUG_LOG_DETAIL("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- SourceID matches (%ls)", ActiveComponent.Get(), HeightmapTexture.Get(), *EdgeSnapshot->TextureSourceID.ToString());
 		if (bOutSuccess)
 		{
 			*bOutSuccess = true;
@@ -1451,16 +1451,16 @@ void ULandscapeHeightmapTextureEdgeFixup::Serialize(FArchive& Ar)
 		Ar << NewEdgeSnapshot.Get();
 		EdgeSnapshot = NewEdgeSnapshot;
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("Loaded EdgeFixup - Snapshot [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x] (ID: %s)"),
+		FIXUP_DEBUG_LOG_DETAIL("Loaded EdgeFixup - Snapshot [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x] (ID: %ls)",
 			EdgeSnapshot->SnapshotEdgeHashes[0], EdgeSnapshot->SnapshotEdgeHashes[1], EdgeSnapshot->SnapshotEdgeHashes[2], EdgeSnapshot->SnapshotEdgeHashes[3],
 			EdgeSnapshot->SnapshotEdgeHashes[4], EdgeSnapshot->SnapshotEdgeHashes[5], EdgeSnapshot->SnapshotEdgeHashes[6], EdgeSnapshot->SnapshotEdgeHashes[7],
 			*EdgeSnapshot->GetTextureSourceIDAsString());
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("                 - Initial [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+		FIXUP_DEBUG_LOG_DETAIL("                 - Initial [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 			EdgeSnapshot->InitialEdgeHashes[0], EdgeSnapshot->InitialEdgeHashes[1], EdgeSnapshot->InitialEdgeHashes[2], EdgeSnapshot->InitialEdgeHashes[3],
 			EdgeSnapshot->InitialEdgeHashes[4], EdgeSnapshot->InitialEdgeHashes[5], EdgeSnapshot->InitialEdgeHashes[6], EdgeSnapshot->InitialEdgeHashes[7]);
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("                 - GPU [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+		FIXUP_DEBUG_LOG_DETAIL("                 - GPU [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 			GPUEdgeHashes[0], GPUEdgeHashes[1], GPUEdgeHashes[2], GPUEdgeHashes[3],
 			GPUEdgeHashes[4], GPUEdgeHashes[5], GPUEdgeHashes[6], GPUEdgeHashes[7]);
 	}
@@ -1468,16 +1468,16 @@ void ULandscapeHeightmapTextureEdgeFixup::Serialize(FArchive& Ar)
 	{
 		Ar << EdgeSnapshot.Get();
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  Saved EdgeFixup - Snapshot [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x] (ID: %s)"),
+		FIXUP_DEBUG_LOG_DETAIL("  Saved EdgeFixup - Snapshot [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x] (ID: %ls)",
 			EdgeSnapshot->SnapshotEdgeHashes[0], EdgeSnapshot->SnapshotEdgeHashes[1], EdgeSnapshot->SnapshotEdgeHashes[2], EdgeSnapshot->SnapshotEdgeHashes[3],
 			EdgeSnapshot->SnapshotEdgeHashes[4], EdgeSnapshot->SnapshotEdgeHashes[5], EdgeSnapshot->SnapshotEdgeHashes[6], EdgeSnapshot->SnapshotEdgeHashes[7],
 			*EdgeSnapshot->GetTextureSourceIDAsString());
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("                  - Initial [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+		FIXUP_DEBUG_LOG_DETAIL("                  - Initial [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 			EdgeSnapshot->InitialEdgeHashes[0], EdgeSnapshot->InitialEdgeHashes[1], EdgeSnapshot->InitialEdgeHashes[2], EdgeSnapshot->InitialEdgeHashes[3],
 			EdgeSnapshot->InitialEdgeHashes[4], EdgeSnapshot->InitialEdgeHashes[5], EdgeSnapshot->InitialEdgeHashes[6], EdgeSnapshot->InitialEdgeHashes[7]);
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("                  - GPU [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]"),
+		FIXUP_DEBUG_LOG_DETAIL("                  - GPU [B:%x BR:%x R:%x TR:%x T:%x TL:%x L:%x BL:%x]",
 			GPUEdgeHashes[0], GPUEdgeHashes[1], GPUEdgeHashes[2], GPUEdgeHashes[3],
 			GPUEdgeHashes[4], GPUEdgeHashes[5], GPUEdgeHashes[6], GPUEdgeHashes[7]);
 	}
@@ -1507,15 +1507,15 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeHeightmapTextureEdgeFixup::FindOr
 		// create a new Fixup, and attach it to the texture via User Data (and as outer)
 		Fixup = NewObject<ULandscapeHeightmapTextureEdgeFixup>(InHeightmapTexture);	
 		InHeightmapTexture->AddAssetUserData(Fixup);
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  FindOrCreateFor texture %p -- CREATE FIXUP"), InHeightmapTexture);
+		FIXUP_DEBUG_LOG_DETAIL("  FindOrCreateFor texture %p -- CREATE FIXUP", InHeightmapTexture);
 	}
 	else if (Fixup)
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  FindOrCreateFor texture %p -- FOUND FIXUP"), InHeightmapTexture);
+		FIXUP_DEBUG_LOG_DETAIL("  FindOrCreateFor texture %p -- FOUND FIXUP", InHeightmapTexture);
 	}
 	else
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  FindOrCreateFor texture %p -- FAILED"), InHeightmapTexture);
+		FIXUP_DEBUG_LOG_DETAIL("  FindOrCreateFor texture %p -- FAILED", InHeightmapTexture);
 	}
 #endif // WITH_EDITORONLY_DATA
 	

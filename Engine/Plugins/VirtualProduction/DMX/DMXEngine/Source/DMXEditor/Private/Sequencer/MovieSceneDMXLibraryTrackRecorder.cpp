@@ -205,7 +205,7 @@ void UMovieSceneDMXLibraryTrackRecorder::RecordSampleImpl(const FQualifiedFrameT
 
 bool UMovieSceneDMXLibraryTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback)
 {
-	UE_LOG_DMXEDITOR(Warning, TEXT("Loading recorded file for DMX Library tracks is not supported."));
+	UE_LOG_DMXEDITOR(Warning, "Loading recorded file for DMX Library tracks is not supported.");
 	return false;
 }
 

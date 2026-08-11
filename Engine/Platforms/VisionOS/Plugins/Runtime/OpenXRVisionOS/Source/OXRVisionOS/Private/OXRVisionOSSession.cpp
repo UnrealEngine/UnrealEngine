@@ -31,8 +31,8 @@
 #define OXRVISIONOS_REPROJECTION_ANALYSIS 0
 
 // Helper macro for checking Api error codes. If the result of a function call is negative, causes a fatal log.
-#define FA_CHECK_F(code, format, ...) do { int32 Result; { Result = (code); } if (Result < 0) { UE_LOG(LogOXRVisionOS, Fatal, TEXT("%s failed with error code: 0x%08x") format, TEXT(#code), Result, ##__VA_ARGS__); } } while(false)
-#define FA_CHECK(code) FA_CHECK_F(code, TEXT(""))
+#define FA_CHECK_F(code, format, ...) do { int32 Result; { Result = (code); } if (Result < 0) { UE_LOGF(LogOXRVisionOS, Fatal, "%s failed with error code: 0x%08x" format, #code, Result, ##__VA_ARGS__); } } while(false)
+#define FA_CHECK(code) FA_CHECK_F(code, "")
 
 namespace OXRVisionOSCVars
 {

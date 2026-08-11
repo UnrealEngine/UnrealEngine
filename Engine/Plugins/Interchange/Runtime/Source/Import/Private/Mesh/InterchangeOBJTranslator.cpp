@@ -47,7 +47,7 @@ static FAutoConsoleVariableRef CCvarInterchangeEnableOBJLevelImport(
 #define INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Verbosity, Format, ...) \
 { \
 	static bool bLogged = false; \
-	UE_CLOG(!bLogged, LogInterchangeObjImport, Verbosity, Format, ##__VA_ARGS__); \
+	UE_CLOGF(!bLogged, LogInterchangeObjImport, Verbosity, Format, ##__VA_ARGS__); \
 	bLogged = true; \
 }
 /**
@@ -257,7 +257,7 @@ FBox FObjData::GetGroupBoundingBox(const FString& GroupName) const
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("FObjData::GetGroupBoundingBox: One or more Position index were invalid, skipping those position to compute the bounding box"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "FObjData::GetGroupBoundingBox: One or more Position index were invalid, skipping those position to compute the bounding box");
 		}
 	}
 
@@ -356,7 +356,7 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("FObjData::MakeMeshDescriptionForGroup: One or more vertex position index are not valid, skipping those vertex position"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "FObjData::MakeMeshDescriptionForGroup: One or more vertex position index are not valid, skipping those vertex position");
 		}
 		
 	}
@@ -647,7 +647,7 @@ namespace ObjParserUtils
 			// @todo: emit warning through Interchange results container
 			// @todo: get new API working through InterchangeManager (keyed multiple times on translator, pipeline, factory objects)
 			// We have a pointer to the Translator inside the FObjData, so we can get the results container from there.
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on v keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on v keyword");
 		}
 
 		return bSuccess;
@@ -663,7 +663,7 @@ namespace ObjParserUtils
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on vt keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on vt keyword");
 		}
 
 		return bSuccess;
@@ -679,7 +679,7 @@ namespace ObjParserUtils
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on vn keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on vn keyword");
 		}
 
 		return bSuccess;
@@ -740,7 +740,7 @@ namespace ObjParserUtils
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Too few vertices on f keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Too few vertices on f keyword");
 			return false;
 		}
 
@@ -754,12 +754,12 @@ namespace ObjParserUtils
 
 		if (MaterialName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing material name on usemtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing material name on usemtl keyword");
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on usemtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on usemtl keyword");
 		}
 
 		ObjData.CurrentMaterial = FString(MaterialName);
@@ -772,12 +772,12 @@ namespace ObjParserUtils
 		FStringView ObjectName = GetToken(Line);
 		if (ObjectName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing object name on o keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing object name on o keyword");
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on o keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on o keyword");
 		}
 
 		// Use Object Name as Current Group and if there is no Group underneath 
@@ -793,12 +793,12 @@ namespace ObjParserUtils
 		FStringView GroupName = GetToken(Line);
 		if (GroupName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing group name on g keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing group name on g keyword");
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on g keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on g keyword");
 		}
 
 		ObjData.CurrentGroup = GroupName;
@@ -854,12 +854,12 @@ namespace ObjParserUtils
 
 		if (MaterialName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing material name on newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing material name on newmtl keyword");
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on newmtl keyword");
 		}
 
 		ObjData.Materials.Add(FString(MaterialName));
@@ -885,14 +885,14 @@ namespace ObjParserUtils
 			}
 			else
 			{
-				INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
+				INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing newmtl keyword");
 				return false;
 			}
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on material property"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Unexpected extra arguments on material property");
 		}
 
 		return true;
@@ -904,7 +904,7 @@ namespace ObjParserUtils
 	{
 		if (Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword");
 		}
 
 		if (FObjData::FMaterialData* MaterialData = ObjData.Materials.Find(ObjData.MaterialBeingDefined))
@@ -913,7 +913,7 @@ namespace ObjParserUtils
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing newmtl keyword");
 			return false;
 		}
 
@@ -925,7 +925,7 @@ namespace ObjParserUtils
 	{
 		if (Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword");
 		}
 
 		if (FObjData::FMaterialData* MaterialData = ObjData.Materials.Find(ObjData.MaterialBeingDefined))
@@ -971,7 +971,7 @@ namespace ObjParserUtils
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing newmtl keyword");
 			return false;
 		}
 
@@ -1022,7 +1022,7 @@ namespace ObjParserUtils
 		FStringView MtlFilename = Line; // (instead of GetToken(Line);)
 		if (MtlFilename.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing filename on mtllib keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, "Interchange Obj translator: Missing filename on mtllib keyword");
 		}
 
 		// Parse the file referenced by the .obj

@@ -557,7 +557,7 @@ void FLiveLinkFaceConnectionIngest::OnConnectTimer()
 #define CHECK_LOG_RETURN(InCondition, InFormat, ...) \
 	if (!InCondition) \
 	{ \
-		UE_LOG(LogMetaHumanCaptureSource, Warning, InFormat, ##__VA_ARGS__); \
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, InFormat, ##__VA_ARGS__); \
 		Result = FMetaHumanCaptureError{EMetaHumanCaptureError::CommunicationError}; \
 		return; \
 	}
@@ -584,18 +584,18 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 			UE_LOGF(LogMetaHumanCaptureSource, Verbose, "Failed to connect to %ls.", *DeviceIPAddress);
 			return;
 		}
-		CHECK_LOG_RETURN(ControlMessenger.StartSession().IsValid(), TEXT("Failed to start session for the Control client. Note: Please ensure you are using compatible versions of LLF and UE"));
+		CHECK_LOG_RETURN(ControlMessenger.StartSession().IsValid(), "Failed to start session for the Control client. Note: Please ensure you are using compatible versions of LLF and UE");
 
-		CHECK_LOG_RETURN(ControlMessenger.SendRequest(FSubscribeRequest()).IsValid(), TEXT("Failed to subscribe to events for Control client."));
+		CHECK_LOG_RETURN(ControlMessenger.SendRequest(FSubscribeRequest()).IsValid(), "Failed to subscribe to events for Control client.");
 
 		TProtocolResult<FGetServerInformationResponse> GetServerInformationResult = ControlMessenger.GetServerInformation();
-		CHECK_LOG_RETURN(GetServerInformationResult.IsValid(), TEXT("Failed to fetch the Control server information"));
+		CHECK_LOG_RETURN(GetServerInformationResult.IsValid(), "Failed to fetch the Control server information");
 		FGetServerInformationResponse GetServerInformationResponse = GetServerInformationResult.ClaimResult();
 
 		ExportClient = MakeUnique<FExportClient>(DeviceIPAddress, GetServerInformationResponse.GetExportPort());
 
 		TProtocolResult<FGetStateResponse> GetStateResult = ControlMessenger.SendRequest(FGetStateRequest());
-		CHECK_LOG_RETURN(GetStateResult.IsValid(), TEXT("Failed to fetch the current state of the Control server"));
+		CHECK_LOG_RETURN(GetStateResult.IsValid(), "Failed to fetch the current state of the Control server");
 
 		FGetStateResponse GetStateResponse = GetStateResult.ClaimResult();
 		PublishEvent<FRecordingStatusChangedEvent>(GetStateResponse.IsRecording());
@@ -613,14 +613,14 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 	if (bIsConnectedLocal && InParams.bForceFetchingTakeList)
 	{
 		TProtocolResult<FGetTakeListResponse> TakeListRequestResult = ControlMessenger.SendRequest(FGetTakeListRequest());
-		CHECK_LOG_RETURN(TakeListRequestResult.IsValid(), TEXT("Failed to fetch the take list from the remote host."));
+		CHECK_LOG_RETURN(TakeListRequestResult.IsValid(), "Failed to fetch the take list from the remote host.");
 
 		FGetTakeListResponse TakeListResponse = TakeListRequestResult.ClaimResult();
 
 		FGetTakeMetadataRequest TakeMetadataRequest(TakeListResponse.GetNames());
 
 		TProtocolResult<FGetTakeMetadataResponse> TakeMetadataRequestResult = ControlMessenger.SendRequest(MoveTemp(TakeMetadataRequest));
-		CHECK_LOG_RETURN(TakeMetadataRequestResult.IsValid(), TEXT("Failed to fetch the take metadata from the remote host. Note: Please ensure you are using compatible versions of LLF and UE"));
+		CHECK_LOG_RETURN(TakeMetadataRequestResult.IsValid(), "Failed to fetch the take metadata from the remote host. Note: Please ensure you are using compatible versions of LLF and UE");
 
 		FGetTakeMetadataResponse TakeMetadataResponse = TakeMetadataRequestResult.ClaimResult();
 

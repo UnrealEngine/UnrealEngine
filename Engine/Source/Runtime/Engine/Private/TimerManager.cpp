@@ -74,7 +74,7 @@ static_assert(!UE_BUILD_SHIPPING);
 static unsigned GTimerManagerDebugNesting = 0;
 static const char * GTimerManagerDebugNestingIndentation = "                                ";
 #define UE_TIMER_MANAGER_DEBUG_LOG(MSG, ...) \
-	UE_LOG(LogEngine, Log, TEXT("%hs:%-4d %hs %hs " MSG), __FILE__, __LINE__, \
+	UE_LOGF(LogEngine, Log, "%s:%-4d %s %s " MSG, __FILE__, __LINE__, \
 		AutoRTFM::IsClosed() ? "[closed]" : "[open]  ", \
 		GTimerManagerDebugNestingIndentation + (32 - 2 * GTimerManagerDebugNesting), \
 		##__VA_ARGS__)
@@ -628,7 +628,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDelegate&& InDelegate, float InRate, const FTimerManagerTimerParameters& InTimerParameters)
 {
-	UE_TIMER_MANAGER_DEBUG_SCOPE("InternalSetTimer(InOutHandle: %s, InDelegate: %s)", *InOutHandle.ToString(), *InDelegate.ToString());
+	UE_TIMER_MANAGER_DEBUG_SCOPE("InternalSetTimer(InOutHandle: %ls, InDelegate: %ls)", *InOutHandle.ToString(), *InDelegate.ToString());
 
 	SCOPE_CYCLE_COUNTER(STAT_SetTimer);
 
@@ -723,7 +723,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& InDelegate)
 {
-	UE_TIMER_MANAGER_DEBUG_SCOPE("InternalSetTimerForNextTick(InDelegate: %s)", *InDelegate.ToString());
+	UE_TIMER_MANAGER_DEBUG_SCOPE("InternalSetTimerForNextTick(InDelegate: %ls)", *InDelegate.ToString());
 
 	SCOPE_CYCLE_COUNTER(STAT_SetTimerForNextTick);
 
@@ -782,13 +782,13 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 		PendingTimerSet.Add(NewTimerHandle);
 	}
 
-	UE_TIMER_MANAGER_DEBUG_LOG("NewTimerHandle: %s", *NewTimerHandle.ToString());
+	UE_TIMER_MANAGER_DEBUG_LOG("NewTimerHandle: %ls", *NewTimerHandle.ToString());
 	return NewTimerHandle;
 }
 
 void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 {
-	UE_TIMER_MANAGER_DEBUG_LOG("InternalClearTimer(InHandle: %s)", *InHandle.ToString());
+	UE_TIMER_MANAGER_DEBUG_LOG("InternalClearTimer(InHandle: %ls)", *InHandle.ToString());
 
 	SCOPE_CYCLE_COUNTER(STAT_ClearTimer);
 
@@ -963,7 +963,7 @@ float FTimerManager::InternalGetTimerRate(FTimerData const* const TimerData) con
 
 void FTimerManager::PauseTimer(FTimerHandle InHandle)
 {
-	UE_TIMER_MANAGER_DEBUG_SCOPE("PauseTimer(InHandle: %s)", *InHandle.ToString());
+	UE_TIMER_MANAGER_DEBUG_SCOPE("PauseTimer(InHandle: %ls)", *InHandle.ToString());
 
 	// not currently threadsafe
 	check(IsInGameThread());
@@ -1053,7 +1053,7 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 
 void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 {
-	UE_TIMER_MANAGER_DEBUG_SCOPE("UnPauseTimer(InHandle: %s)", *InHandle.ToString());
+	UE_TIMER_MANAGER_DEBUG_SCOPE("UnPauseTimer(InHandle: %ls)", *InHandle.ToString());
 
 	// not currently threadsafe
 	check(IsInGameThread());
@@ -1220,7 +1220,7 @@ void FTimerManager::Tick(float DeltaTime)
 
 		if (Top->Status == ETimerStatus::ActivePendingRemoval)
 		{
-			UE_TIMER_MANAGER_DEBUG_LOG("Removing top timer (%s) with status ActivePendingRemoval", *TopHandle.ToString());
+			UE_TIMER_MANAGER_DEBUG_LOG("Removing top timer (%ls) with status ActivePendingRemoval", *TopHandle.ToString());
 			ActiveTimerHeap.HeapPop(TopHandle, FTimerHeapOrder(Timers), EAllowShrinking::No);
 			RemoveTimer(TopHandle);
 			continue;
@@ -1296,7 +1296,7 @@ void FTimerManager::Tick(float DeltaTime)
 				}
 				if (bExecuteTransactionally)
 				{
-					UE_TIMER_MANAGER_DEBUG_SCOPE("ExecuteTransactional(%s, %s)", *CurrentlyExecutingTimer.ToString(), *Top->TimerDelegate.ToString());
+					UE_TIMER_MANAGER_DEBUG_SCOPE("ExecuteTransactional(%ls, %ls)", *CurrentlyExecutingTimer.ToString(), *Top->TimerDelegate.ToString());
 					UE::RemoteExecutor::ExecuteTransactional(WorkName, [this, &bShouldSkipCurrentTimerExecution, Handle = CurrentlyExecutingTimer]
 					{
 						UE_CLOGF(Handle != CurrentlyExecutingTimer, LogEngine, Warning,
@@ -1326,7 +1326,7 @@ void FTimerManager::Tick(float DeltaTime)
 				else
 #endif
 				{
-					UE_TIMER_MANAGER_DEBUG_SCOPE("Execute non-transactionally(%s, %s)", *CurrentlyExecutingTimer.ToString(), *Top->TimerDelegate.ToString());
+					UE_TIMER_MANAGER_DEBUG_SCOPE("Execute non-transactionally(%ls, %ls)", *CurrentlyExecutingTimer.ToString(), *Top->TimerDelegate.ToString());
 					checkf(!WillRemoveTimerAssert(CurrentlyExecutingTimer),
 						TEXT("RemoveTimer(Top = %p, CurrentlyExecutingTimer = %s) - due to fail before Execute()"),
 						Top, *CurrentlyExecutingTimer.ToString());
@@ -1391,7 +1391,7 @@ void FTimerManager::Tick(float DeltaTime)
 				}
 				else
 				{
-					UE_TIMER_MANAGER_DEBUG_LOG("Removing timer (%s) after execution", *CurrentlyExecutingTimer.ToString());
+					UE_TIMER_MANAGER_DEBUG_LOG("Removing timer (%ls) after execution", *CurrentlyExecutingTimer.ToString());
 					RemoveTimer(CurrentlyExecutingTimer);
 				}
 
@@ -1507,7 +1507,7 @@ FTimerHandle FTimerManager::AddTimer(FTimerData&& TimerData)
 
 void FTimerManager::AddObjectToTimers(FTimerHandle TimerHandle, const void *TimerIndicesByObjectKey)
 {
-	UE_TIMER_MANAGER_DEBUG_SCOPE("AddObjectToTimers(TimerHandle: %s, TimerIndicesByObjectKey: %p)", *TimerHandle.ToString(), TimerIndicesByObjectKey);
+	UE_TIMER_MANAGER_DEBUG_SCOPE("AddObjectToTimers(TimerHandle: %ls, TimerIndicesByObjectKey: %p)", *TimerHandle.ToString(), TimerIndicesByObjectKey);
 
 	checkSlow(TimerIndicesByObjectKey)
 	TSet<FTimerHandle>& HandleSet = ObjectToTimers.FindOrAdd(TimerIndicesByObjectKey);
@@ -1519,7 +1519,7 @@ void FTimerManager::AddObjectToTimers(FTimerHandle TimerHandle, const void *Time
 
 void FTimerManager::RemoveTimer(FTimerHandle Handle)
 {
-	UE_TIMER_MANAGER_DEBUG_SCOPE("RemoveTimer(Handle: %s)", *Handle.ToString());
+	UE_TIMER_MANAGER_DEBUG_SCOPE("RemoveTimer(Handle: %ls)", *Handle.ToString());
 
 	const FTimerData& Data = GetTimer(Handle);
 
@@ -1639,8 +1639,8 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 		{
 			const FTimerHandle Handle = It.Key;
 			FTransactionalTimer& TransactionalTimer = It.Value;
-			UE_TIMER_MANAGER_DEBUG_LOG("TransactionalTimer: {%s, Handle: %s, Status: %d}",
-				TransactionalTimer.NewData ? TEXT("with-data") : TEXT("no-data"),
+			UE_TIMER_MANAGER_DEBUG_LOG("TransactionalTimer: {%s, Handle: %ls, Status: %d}",
+				TransactionalTimer.NewData ? "with-data" : "no-data",
 				*Handle.ToString(), (int)TransactionalTimer.Status);
 
 			if (TransactionalTimer.NewData)

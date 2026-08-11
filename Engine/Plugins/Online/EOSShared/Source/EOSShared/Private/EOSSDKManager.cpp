@@ -1275,15 +1275,15 @@ bool FEOSSDKManager::Exec_Runtime(class UWorld* InWorld, const TCHAR* Cmd, FOutp
 	return true;
 }
 
-#define UE_LOG_EOSSDK_INFO(Format, ...) UE_LOG(LogEOSShared, Log, TEXT("%hs %*s" Format), __FUNCTION__, Indent * 2, TEXT(""), ##__VA_ARGS__)
+#define UE_LOG_EOSSDK_INFO(Format, ...) UE_LOGF(LogEOSShared, Log, "%s %*s" Format, __FUNCTION__, Indent * 2, "", ##__VA_ARGS__)
 
 void FEOSSDKManager::LogInfo(int32 Indent) const
 {
 	check(IsInGameThread());
 
-	UE_LOG_EOSSDK_INFO("ProductName=%s", *GetProductName());
-	UE_LOG_EOSSDK_INFO("ProductVersion=%s", *GetProductVersion());
-	UE_LOG_EOSSDK_INFO("CacheDirBase=%s", *GetCacheDirBase());
+	UE_LOG_EOSSDK_INFO("ProductName=%ls", *GetProductName());
+	UE_LOG_EOSSDK_INFO("ProductVersion=%ls", *GetProductVersion());
+	UE_LOG_EOSSDK_INFO("CacheDirBase=%ls", *GetCacheDirBase());
 	UE_LOG_EOSSDK_INFO("Platforms=%d", ActivePlatforms.Num());
 
 	TArray<EOS_HPlatform> ActivePlatformHandles;
@@ -1300,10 +1300,10 @@ void FEOSSDKManager::LogInfo(int32 Indent) const
 
 void FEOSSDKManager::LogPlatformInfo(const EOS_HPlatform Platform, int32 Indent) const
 {
-	UE_LOG_EOSSDK_INFO("ApplicationStatus=%s", LexToString(EOS_Platform_GetApplicationStatus(Platform)));
-	UE_LOG_EOSSDK_INFO("NetworkStatus=%s", LexToString(EOS_Platform_GetNetworkStatus(Platform)));
-	UE_LOG_EOSSDK_INFO("OverrideCountryCode=%s", *GetOverrideCountryCode(Platform));
-	UE_LOG_EOSSDK_INFO("OverrideLocaleCode=%s", *GetOverrideLocaleCode(Platform));
+	UE_LOG_EOSSDK_INFO("ApplicationStatus=%ls", LexToString(EOS_Platform_GetApplicationStatus(Platform)));
+	UE_LOG_EOSSDK_INFO("NetworkStatus=%ls", LexToString(EOS_Platform_GetNetworkStatus(Platform)));
+	UE_LOG_EOSSDK_INFO("OverrideCountryCode=%ls", *GetOverrideCountryCode(Platform));
+	UE_LOG_EOSSDK_INFO("OverrideLocaleCode=%ls", *GetOverrideLocaleCode(Platform));
 
 	EOS_Platform_GetDesktopCrossplayStatusOptions GetDesktopCrossplayStatusOptions;
 	GetDesktopCrossplayStatusOptions.ApiVersion = 1;
@@ -1313,13 +1313,13 @@ void FEOSSDKManager::LogPlatformInfo(const EOS_HPlatform Platform, int32 Indent)
 	EOS_EResult Result = EOS_Platform_GetDesktopCrossplayStatus(Platform, &GetDesktopCrossplayStatusOptions, &GetDesktopCrossplayStatusInfo);
 	if (Result == EOS_EResult::EOS_Success)
 	{
-		UE_LOG_EOSSDK_INFO("DesktopCrossplayStatusInfo Status=%s ServiceInitResult=%d",
+		UE_LOG_EOSSDK_INFO("DesktopCrossplayStatusInfo Status=%ls ServiceInitResult=%d",
 			LexToString(GetDesktopCrossplayStatusInfo.Status),
 			GetDesktopCrossplayStatusInfo.ServiceInitResult);
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("DesktopCrossplayStatusInfo (EOS_Platform_GetDesktopCrossplayStatus failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("DesktopCrossplayStatusInfo (EOS_Platform_GetDesktopCrossplayStatus failed: %ls)", *LexToString(Result));
 	}
 
 	const EOS_HAuth AuthHandle = EOS_Platform_GetAuthInterface(Platform);
@@ -1355,7 +1355,7 @@ void FEOSSDKManager::LogPlatformInfo(const EOS_HPlatform Platform, int32 Indent)
 void FEOSSDKManager::LogAuthInfo(const EOS_HPlatform Platform, const EOS_EpicAccountId LoggedInAccount, int32 Indent) const
 {
 	const EOS_HAuth AuthHandle = EOS_Platform_GetAuthInterface(Platform);
-	UE_LOG_EOSSDK_INFO("LoginStatus=%s", LexToString(EOS_Auth_GetLoginStatus(AuthHandle, LoggedInAccount)));
+	UE_LOG_EOSSDK_INFO("LoginStatus=%ls", LexToString(EOS_Auth_GetLoginStatus(AuthHandle, LoggedInAccount)));
 
 	EOS_Auth_CopyUserAuthTokenOptions CopyUserAuthTokenOptions;
 	CopyUserAuthTokenOptions.ApiVersion = 1;
@@ -1367,25 +1367,25 @@ void FEOSSDKManager::LogAuthInfo(const EOS_HPlatform Platform, const EOS_EpicAcc
 	{
 		UE_LOG_EOSSDK_INFO("AuthToken");
 		Indent++;
-		UE_LOG_EOSSDK_INFO("App=%s", UTF8_TO_TCHAR(AuthToken->App));
-		UE_LOG_EOSSDK_INFO("ClientId=%s", UTF8_TO_TCHAR(AuthToken->ClientId));
+		UE_LOG_EOSSDK_INFO("App=%s", AuthToken->App);
+		UE_LOG_EOSSDK_INFO("ClientId=%s", AuthToken->ClientId);
 #if !UE_BUILD_SHIPPING
-		UE_LOG_EOSSDK_INFO("AccessToken=%s", UTF8_TO_TCHAR(AuthToken->AccessToken));
+		UE_LOG_EOSSDK_INFO("AccessToken=%s", AuthToken->AccessToken);
 #endif // !UE_BUILD_SHIPPING
 		UE_LOG_EOSSDK_INFO("ExpiresIn=%f", AuthToken->ExpiresIn);
-		UE_LOG_EOSSDK_INFO("ExpiresAt=%s", UTF8_TO_TCHAR(AuthToken->ExpiresAt));
-		UE_LOG_EOSSDK_INFO("AuthType=%s", LexToString(AuthToken->AuthType));
+		UE_LOG_EOSSDK_INFO("ExpiresAt=%s", AuthToken->ExpiresAt);
+		UE_LOG_EOSSDK_INFO("AuthType=%ls", LexToString(AuthToken->AuthType));
 #if !UE_BUILD_SHIPPING
-		UE_LOG_EOSSDK_INFO("RefreshToken=%s", UTF8_TO_TCHAR(AuthToken->RefreshToken));
+		UE_LOG_EOSSDK_INFO("RefreshToken=%s", AuthToken->RefreshToken);
 #endif // !UE_BUILD_SHIPPING
 		UE_LOG_EOSSDK_INFO("RefreshExpiresIn=%f", AuthToken->RefreshExpiresIn);
-		UE_LOG_EOSSDK_INFO("RefreshExpiresAt=%s", UTF8_TO_TCHAR(AuthToken->RefreshExpiresAt));
+		UE_LOG_EOSSDK_INFO("RefreshExpiresAt=%s", AuthToken->RefreshExpiresAt);
 		Indent--;
 		EOS_Auth_Token_Release(AuthToken);
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("AuthToken (EOS_Auth_CopyUserAuthToken failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("AuthToken (EOS_Auth_CopyUserAuthToken failed: %ls)", *LexToString(Result));
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -1398,19 +1398,19 @@ void FEOSSDKManager::LogAuthInfo(const EOS_HPlatform Platform, const EOS_EpicAcc
 	Result = EOS_Auth_CopyIdToken(AuthHandle, &CopyIdTokenOptions, &IdToken);
 	if (Result == EOS_EResult::EOS_Success)
 	{
-		UE_LOG_EOSSDK_INFO("IdToken=%s", UTF8_TO_TCHAR(IdToken->JsonWebToken));
+		UE_LOG_EOSSDK_INFO("IdToken=%s", IdToken->JsonWebToken);
 		EOS_Auth_IdToken_Release(IdToken);
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("IdToken (EOS_Auth_CopyIdToken failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("IdToken (EOS_Auth_CopyIdToken failed: %ls)", *LexToString(Result));
 	}
 #endif // !UE_BUILD_SHIPPING
 }
 
 void FEOSSDKManager::LogUserInfo(const EOS_HPlatform Platform, const EOS_EpicAccountId LoggedInAccount, const EOS_EpicAccountId TargetAccount, int32 Indent) const
 {
-	UE_LOG_EOSSDK_INFO("EpicAccountId=%s", *LexToString(TargetAccount));
+	UE_LOG_EOSSDK_INFO("EpicAccountId=%ls", *LexToString(TargetAccount));
 
 	EOS_UserInfo_CopyUserInfoOptions CopyUserInfoOptions;
 	CopyUserInfoOptions.ApiVersion = 3;
@@ -1425,18 +1425,18 @@ void FEOSSDKManager::LogUserInfo(const EOS_HPlatform Platform, const EOS_EpicAcc
 	{
 		UE_LOG_EOSSDK_INFO("UserInfo");
 		Indent++;
-		UE_LOG_EOSSDK_INFO("Country=%s", UTF8_TO_TCHAR(UserInfo->Country));
-		UE_LOG_EOSSDK_INFO("DisplayName=%s", UTF8_TO_TCHAR(UserInfo->DisplayName));
-		UE_LOG_EOSSDK_INFO("PreferredLanguage=%s", UTF8_TO_TCHAR(UserInfo->PreferredLanguage));
-		UE_LOG_EOSSDK_INFO("Nickname=%s", UTF8_TO_TCHAR(UserInfo->Nickname));
-		UE_LOG_EOSSDK_INFO("DisplayNameSanitized=%s", UTF8_TO_TCHAR(UserInfo->DisplayNameSanitized));
+		UE_LOG_EOSSDK_INFO("Country=%s", UserInfo->Country);
+		UE_LOG_EOSSDK_INFO("DisplayName=%s", UserInfo->DisplayName);
+		UE_LOG_EOSSDK_INFO("PreferredLanguage=%s", UserInfo->PreferredLanguage);
+		UE_LOG_EOSSDK_INFO("Nickname=%s", UserInfo->Nickname);
+		UE_LOG_EOSSDK_INFO("DisplayNameSanitized=%s", UserInfo->DisplayNameSanitized);
 		Indent--;
 
 		EOS_UserInfo_Release(UserInfo);
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("UserInfo (EOS_UserInfo_CopyUserInfo failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("UserInfo (EOS_UserInfo_CopyUserInfo failed: %ls)", *LexToString(Result));
 	}
 
 	EOS_UserInfo_CopyBestDisplayNameOptions Options = {};
@@ -1465,16 +1465,16 @@ void FEOSSDKManager::LogUserInfo(const EOS_HPlatform Platform, const EOS_EpicAcc
 		Indent++;
 		UE_LOG_EOSSDK_INFO("BestDisplayName");
 		Indent++;
-		UE_LOG_EOSSDK_INFO("DisplayName=%hs", BestDisplayName->DisplayName);
-		UE_LOG_EOSSDK_INFO("DisplayNameSanitized=%hs", BestDisplayName->DisplayNameSanitized);
-		UE_LOG_EOSSDK_INFO("Nickname=%hs", BestDisplayName->Nickname);
+		UE_LOG_EOSSDK_INFO("DisplayName=%s", BestDisplayName->DisplayName);
+		UE_LOG_EOSSDK_INFO("DisplayNameSanitized=%s", BestDisplayName->DisplayNameSanitized);
+		UE_LOG_EOSSDK_INFO("Nickname=%s", BestDisplayName->Nickname);
 		Indent -= 2;
 
 		EOS_UserInfo_BestDisplayName_Release(BestDisplayName);
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("UserInfo (BestDisplayName retrieval failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("UserInfo (BestDisplayName retrieval failed: %ls)", *LexToString(Result));
 	}
 }
 
@@ -1505,18 +1505,18 @@ void FEOSSDKManager::LogPresenceInfo(const EOS_HPlatform Platform, const EOS_Epi
 	{
 		UE_LOG_EOSSDK_INFO("Presence");
 		Indent++;
-		UE_LOG_EOSSDK_INFO("Status=%s", LexToString(PresenceInfo->Status));
-		UE_LOG_EOSSDK_INFO("ProductId=%s", UTF8_TO_TCHAR(PresenceInfo->ProductId));
-		UE_LOG_EOSSDK_INFO("ProductName=%s", UTF8_TO_TCHAR(PresenceInfo->ProductName));
-		UE_LOG_EOSSDK_INFO("ProductVersion=%s", UTF8_TO_TCHAR(PresenceInfo->ProductVersion));
-		UE_LOG_EOSSDK_INFO("Platform=%s", UTF8_TO_TCHAR(PresenceInfo->Platform));
-		UE_LOG_EOSSDK_INFO("IntegratedPlatform=%s", UTF8_TO_TCHAR(PresenceInfo->IntegratedPlatform));
-		UE_LOG_EOSSDK_INFO("RichText=%s", UTF8_TO_TCHAR(PresenceInfo->RichText));
+		UE_LOG_EOSSDK_INFO("Status=%ls", LexToString(PresenceInfo->Status));
+		UE_LOG_EOSSDK_INFO("ProductId=%s", PresenceInfo->ProductId);
+		UE_LOG_EOSSDK_INFO("ProductName=%s", PresenceInfo->ProductName);
+		UE_LOG_EOSSDK_INFO("ProductVersion=%s", PresenceInfo->ProductVersion);
+		UE_LOG_EOSSDK_INFO("Platform=%s", PresenceInfo->Platform);
+		UE_LOG_EOSSDK_INFO("IntegratedPlatform=%s", PresenceInfo->IntegratedPlatform);
+		UE_LOG_EOSSDK_INFO("RichText=%s", PresenceInfo->RichText);
 		UE_LOG_EOSSDK_INFO("RecordsCount=%d", PresenceInfo->RecordsCount);
 		Indent++;
 		for (int32_t Index = 0; Index < PresenceInfo->RecordsCount; Index++)
 		{
-			UE_LOG_EOSSDK_INFO("Key=%s Value=%s", UTF8_TO_TCHAR(PresenceInfo->Records[Index].Key), UTF8_TO_TCHAR(PresenceInfo->Records[Index].Value));
+			UE_LOG_EOSSDK_INFO("Key=%s Value=%s", PresenceInfo->Records[Index].Key, PresenceInfo->Records[Index].Value);
 		}
 		Indent--;
 		Indent--;
@@ -1525,7 +1525,7 @@ void FEOSSDKManager::LogPresenceInfo(const EOS_HPlatform Platform, const EOS_Epi
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("Presence (EOS_Presence_CopyPresence failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("Presence (EOS_Presence_CopyPresence failed: %ls)", *LexToString(Result));
 	}
 }
 
@@ -1559,7 +1559,7 @@ void FEOSSDKManager::LogFriendsInfo(const EOS_HPlatform Platform, const EOS_Epic
 		GetStatusOptions.TargetUserId = FriendId;
 
 		const EOS_EFriendsStatus FriendStatus = EOS_Friends_GetStatus(FriendsHandle, &GetStatusOptions);
-		UE_LOG_EOSSDK_INFO("FriendStatus=%s", LexToString(FriendStatus));
+		UE_LOG_EOSSDK_INFO("FriendStatus=%ls", LexToString(FriendStatus));
 
 		LogUserInfo(Platform, LoggedInAccount, FriendId, Indent);
 		LogPresenceInfo(Platform, LoggedInAccount, FriendId, Indent);
@@ -1569,10 +1569,10 @@ void FEOSSDKManager::LogFriendsInfo(const EOS_HPlatform Platform, const EOS_Epic
 
 void FEOSSDKManager::LogConnectInfo(const EOS_HPlatform Platform, const EOS_ProductUserId LoggedInAccount, int32 Indent) const
 {
-	UE_LOG_EOSSDK_INFO("ProductUserId=%s", *LexToString(LoggedInAccount));
+	UE_LOG_EOSSDK_INFO("ProductUserId=%ls", *LexToString(LoggedInAccount));
 
 	const EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(Platform);
-	UE_LOG_EOSSDK_INFO("LoginStatus=%s", LexToString(EOS_Connect_GetLoginStatus(ConnectHandle, LoggedInAccount)));
+	UE_LOG_EOSSDK_INFO("LoginStatus=%ls", LexToString(EOS_Connect_GetLoginStatus(ConnectHandle, LoggedInAccount)));
 
 	EOS_EResult Result;
 
@@ -1586,12 +1586,12 @@ void FEOSSDKManager::LogConnectInfo(const EOS_HPlatform Platform, const EOS_Prod
 	Result = EOS_Connect_CopyIdToken(ConnectHandle, &CopyIdTokenOptions, &IdToken);
 	if (Result == EOS_EResult::EOS_Success)
 	{
-		UE_LOG_EOSSDK_INFO("IdToken=%s", UTF8_TO_TCHAR(IdToken->JsonWebToken));
+		UE_LOG_EOSSDK_INFO("IdToken=%s", IdToken->JsonWebToken);
 		EOS_Connect_IdToken_Release(IdToken);
 	}
 	else
 	{
-		UE_LOG_EOSSDK_INFO("IdToken (EOS_Connect_CopyIdToken failed: %s)", *LexToString(Result));
+		UE_LOG_EOSSDK_INFO("IdToken (EOS_Connect_CopyIdToken failed: %ls)", *LexToString(Result));
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -1620,9 +1620,9 @@ void FEOSSDKManager::LogConnectInfo(const EOS_HPlatform Platform, const EOS_Prod
 		{
 			UE_LOG_EOSSDK_INFO("ExternalAccountInfo");
 			Indent++;
-			UE_LOG_EOSSDK_INFO("DisplayName=%s", UTF8_TO_TCHAR(ExternalAccountInfo->DisplayName));
-			UE_LOG_EOSSDK_INFO("AccountId=%s", UTF8_TO_TCHAR(ExternalAccountInfo->AccountId));
-			UE_LOG_EOSSDK_INFO("AccountIdType=%s", LexToString(ExternalAccountInfo->AccountIdType));
+			UE_LOG_EOSSDK_INFO("DisplayName=%s", ExternalAccountInfo->DisplayName);
+			UE_LOG_EOSSDK_INFO("AccountId=%s", ExternalAccountInfo->AccountId);
+			UE_LOG_EOSSDK_INFO("AccountIdType=%ls", LexToString(ExternalAccountInfo->AccountIdType));
 			UE_LOG_EOSSDK_INFO("LastLoginTime=%lld", ExternalAccountInfo->LastLoginTime);
 			Indent--;
 
@@ -1630,7 +1630,7 @@ void FEOSSDKManager::LogConnectInfo(const EOS_HPlatform Platform, const EOS_Prod
 		}
 		else
 		{
-			UE_LOG_EOSSDK_INFO("ExternalAccountInfo (EOS_Connect_CopyProductUserExternalAccountByIndex failed: %s)", *LexToString(Result));
+			UE_LOG_EOSSDK_INFO("ExternalAccountInfo (EOS_Connect_CopyProductUserExternalAccountByIndex failed: %ls)", *LexToString(Result));
 		}
 
 		Indent--;

@@ -468,7 +468,7 @@ if ((ELogVerbosity::Type(ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask
 	(GAsyncLoading2_VerboseLogFilter == 2) || \
 	(GAsyncLoading2_VerboseLogFilter == 1 && GAsyncLoading2_VerbosePackageIds.Contains((PackageDesc).UPackageId))) \
 { \
-	UE_LOG(LogStreaming, Verbosity, LogDesc TEXT(": %s (0x%s) %s (0x%s) - ") Format, \
+	UE_LOGF(LogStreaming, Verbosity, LogDesc ": %ls (0x%ls) %ls (0x%ls) - " Format, \
 		*(PackageDesc).UPackageName.ToString(), \
 		*LexToString((PackageDesc).UPackageId), \
 		*(PackageDesc).PackagePathToLoad.GetPackageFName().ToString(), \
@@ -3019,8 +3019,8 @@ public:
 
 		UE_ASYNC_PACKAGE_CLOG(
 			!bIsInsideExportBuffer,
-			Error, *PackageDesc, TEXT("FExportArchive::InvalidPosition"),
-			TEXT("%s: Position %llu is outside of the current export buffer (%lld,%lld)."),
+			Error, *PackageDesc, "FExportArchive::InvalidPosition",
+			"%ls: Position %llu is outside of the current export buffer (%lld,%lld).",
 			Text,
 			BufferPosition,
 			ExportSerialOffset, ExportSerialOffset + ExportSerialSize);
@@ -3090,8 +3090,8 @@ public:
 
 	FORCENOINLINE void HandleBadExportIndex(int32 ExportIndex, UObject*& Object)
 	{
-		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Bad export index %d/%d."),
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, "ObjectSerializationError",
+			"%ls: Bad export index %d/%d.",
 			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), ExportIndex, HeaderData->ExportsView.Num());
 
 		Object = nullptr;
@@ -3099,24 +3099,24 @@ public:
 
 	FORCENOINLINE void HandleBadImportIndex(int32 ImportIndex, UObject*& Object)
 	{
-		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Bad import index %d/%d."),
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, "ObjectSerializationError",
+			"%ls: Bad import index %d/%d.",
 			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), ImportIndex, HeaderData->ImportMap.Num());
 		Object = nullptr;
 	}
 
 	FORCENOINLINE void HandleBadExportIndex(int32 CellExportIndex, Verse::VCell*& Cell)
 	{
-		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Bad cell export index %d/%d."),
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, "ObjectSerializationError",
+			"%ls: Bad cell export index %d/%d.",
 			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), CellExportIndex, HeaderData->CellExportsView.Num());
 		Cell = nullptr;
 	}
 
 	FORCENOINLINE void HandleBadImportIndex(int32 ImportIndex, Verse::VCell*& Cell)
 	{
-		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Bad import index %d/%d."),
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, "ObjectSerializationError",
+			"%ls: Bad import index %d/%d.",
 			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), ImportIndex, HeaderData->CellImportMap.Num());
 		Cell = nullptr;
 	}
@@ -3142,7 +3142,7 @@ public:
 				const FExportMapEntry& Export = HeaderData->ExportMap[ExportIndex];
 				FName ObjectName = HeaderData->NameMap.GetName(Export.ObjectName);
 				UE_ASYNC_PACKAGE_CLOG_VERBOSE(!Object, VeryVerbose, *PackageDesc,
-					TEXT("FExportArchive: Object"), TEXT("Export %s at index %d is null."),
+					"FExportArchive: Object", "Export %ls at index %d is null.",
 					*ObjectName.ToString(),
 					ExportIndex);
 #endif
@@ -3160,7 +3160,7 @@ public:
 				Object = ImportStore->GetImportObject(*HeaderData, GlobalIndex);
 
 				UE_ASYNC_PACKAGE_CLOG(!Object, Log, *PackageDesc,
-					TEXT("FExportArchive: Object"), TEXT("Import index %d is null (0x%llX - '%s')"),
+					"FExportArchive: Object", "Import index %d is null (0x%llX - '%ls')",
 					Index.ToImport(), GlobalIndex.Value(), *ImportStore->GetImportName(*HeaderData, GlobalIndex));
 			}
 			else
@@ -3239,8 +3239,8 @@ public:
 
 	FORCENOINLINE void HandleBadNameIndex(int32 NameIndex, FName& Name)
 	{
-		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Bad name index %d/%d."),
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, "ObjectSerializationError",
+			"%ls: Bad name index %d/%d.",
 			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), NameIndex, HeaderData->NameMap.Num());
 		Name = FName();
 		SetCriticalError();
@@ -6172,7 +6172,7 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 		return;
 	}
 
-	UE_ASYNC_PACKAGE_LOG(VeryVerbose, Package->Desc, TEXT("IncludePackageInSyncLoadContextRecursive"), TEXT("Setting SyncLoadContextId to %" UINT64_FMT), ContextId);
+	UE_ASYNC_PACKAGE_LOG(VeryVerbose, Package->Desc, "IncludePackageInSyncLoadContextRecursive", "Setting SyncLoadContextId to %" UINT64_FMT, ContextId);
 
 	Package->SyncLoadContextId = ContextId;
 
@@ -6387,8 +6387,8 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 
 				if (bInserted)
 				{
-					UE_ASYNC_PACKAGE_LOG(Verbose, PackageDesc, TEXT("CreateAsyncPackages: AddPackage"),
-						TEXT("Start loading package."));
+					UE_ASYNC_PACKAGE_LOG(Verbose, PackageDesc, "CreateAsyncPackages: AddPackage",
+						"Start loading package.");
 #if !UE_BUILD_SHIPPING
 					if (FileOpenLogWrapper)
 					{
@@ -6423,8 +6423,8 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 				}
 				else
 				{
-					UE_ASYNC_PACKAGE_LOG_VERBOSE(Verbose, PackageDesc, TEXT("CreateAsyncPackages: UpdatePackage"),
-						TEXT("Package is already being loaded."));
+					UE_ASYNC_PACKAGE_LOG_VERBOSE(Verbose, PackageDesc, "CreateAsyncPackages: UpdatePackage",
+						"Package is already being loaded.");
 					--PackagesWithRemainingWorkCounter;
 					TRACE_COUNTER_SET(AsyncLoadingPackagesWithRemainingWork, PackagesWithRemainingWorkCounter);
 				}
@@ -7364,8 +7364,8 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			}
 			else if (bIsNotInstalled)
 			{
-				UE_ASYNC_PACKAGE_LOG(Log, Desc, TEXT("ImportPackages: SkipPackage"),
-					TEXT("Skipping imported package %s (0x%s) because it or one of its dependencies is not installed"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
+				UE_ASYNC_PACKAGE_LOG(Log, Desc, "ImportPackages: SkipPackage",
+					"Skipping imported package %ls (0x%ls) because it or one of its dependencies is not installed", *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
 				ImportedPackageRef->SetIsNotInstalledPackage();
 				continue;
 			}
@@ -7373,8 +7373,8 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			{
 				if (!ImportedPackageRef->HasPackage()) // If we found a package it's not actually missing but we can't load it anyway
 				{
-					UE_ASYNC_PACKAGE_LOG(Log, Desc, TEXT("ImportPackages: SkipPackage"),
-						TEXT("Skipping non mounted imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
+					UE_ASYNC_PACKAGE_LOG(Log, Desc, "ImportPackages: SkipPackage",
+						"Skipping non mounted imported package %ls (0x%ls)", *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
 					if (!FLinkerLoad::IsKnownMissingPackage(ImportedPackageNameToLoad))
 					{
 						FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
@@ -7421,8 +7421,8 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 
 		if (bInserted)
 		{
-			UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("ImportPackages: AddPackage"),
-			TEXT("Start loading imported package with id '%s'"), *FormatPackageId(ImportedPackageId));
+			UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "ImportPackages: AddPackage",
+			"Start loading imported package with id '%ls'", *FormatPackageId(ImportedPackageId));
 			++AsyncLoadingThread.PackagesWithRemainingWorkCounter;
 			TRACE_COUNTER_SET(AsyncLoadingPackagesWithRemainingWork, AsyncLoadingThread.PackagesWithRemainingWorkCounter);
 
@@ -7438,8 +7438,8 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 		else
 		{
-			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("ImportPackages: UpdatePackage"),
-				TEXT("Imported package with id '%s' is already being loaded."), *FormatPackageId(ImportedPackageId));
+			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "ImportPackages: UpdatePackage",
+				"Imported package with id '%ls' is already being loaded.", *FormatPackageId(ImportedPackageId));
 
 			// also broadcast for already-in-flight imports, else later parents miss attribution (#11)
 			if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
@@ -7461,8 +7461,8 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 
 		if (PackageLoader != ImportedPackageLoader)
 		{
-			UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("ImportPackages: AddDependency"),
-				TEXT("Adding package dependency to %s import '%s'."), LexToString(ImportedPackageLoader), *ImportedPackage->Desc.UPackageName.ToString());
+			UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "ImportPackages: AddDependency",
+				"Adding package dependency to %ls import '%ls'.", LexToString(ImportedPackageLoader), *ImportedPackage->Desc.UPackageName.ToString());
 
 			// When importing a linker load package from a zen package or vice versa we need to wait for all the exports in the imported package to be created
 			// and serialized before we can start processing our own exports
@@ -7539,8 +7539,8 @@ void FAsyncPackage2::ImportPackagesRecursive(FAsyncLoadingThreadState2& ThreadSt
 		}
 	}
 
-	UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("ImportPackages: ImportsDone"),
-		TEXT("All imported packages are now being loaded."));
+	UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "ImportPackages: ImportsDone",
+		"All imported packages are now being loaded.");
 }
 
 void FAsyncPackage2::InitializeLinkerLoadState(const FLinkerInstancingContext* InstancingContext)
@@ -7660,8 +7660,8 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 			{
 				if (!Result.IsOk())
 				{
-					UE_ASYNC_PACKAGE_LOG(Warning, Desc, TEXT("StartBundleIoRequests: FailedRead"),
-						TEXT("Failed reading optional chunk for package: %s"), *Result.Status().ToString());
+					UE_ASYNC_PACKAGE_LOG(Warning, Desc, "StartBundleIoRequests: FailedRead",
+						"Failed reading optional chunk for package: %ls", *Result.Status().ToString());
 					LoadStatus = UE::AsyncPackage2::AsyncLoadingResultFromIoError(Result.Status().GetErrorCode());
 				}
 				int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_sub(1) - 1;
@@ -7698,8 +7698,8 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 			}
 			else
 			{
-				UE_ASYNC_PACKAGE_LOG(Warning, Desc, TEXT("StartBundleIoRequests: FailedRead"),
-					TEXT("Failed reading chunk for package: %s"), *Result.Status().ToString());
+				UE_ASYNC_PACKAGE_LOG(Warning, Desc, "StartBundleIoRequests: FailedRead",
+					"Failed reading chunk for package: %ls", *Result.Status().ToString());
 				LoadStatus = UE::AsyncPackage2::AsyncLoadingResultFromIoError(Result.Status().GetErrorCode());
 			}
 			int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.fetch_sub(1) - 1;
@@ -7974,7 +7974,7 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 		{
 			if (Object->HasAnyFlags(RF_NeedLoad))
 			{
-				UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("PreloadLinkerLoadExports"), TEXT("Preloading export %d: %s"), ExportIndex, *Object->GetPathName());
+				UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "PreloadLinkerLoadExports", "Preloading export %d: %ls", ExportIndex, *Object->GetPathName());
 				UE_TRACK_REFERENCING_PACKAGE_SCOPED(Object, PackageAccessTrackingOps::NAME_PreLoad);
 				LinkerLoadState->Linker->Preload(Object);
 			}
@@ -7983,7 +7983,7 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 		// The linker export table can be patched during reinstantiation/serialization. We need to adjust our own export table if needed.
 		if (ExportObject.Object != LinkerExport.Object)
 		{
-			UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("PreloadLinkerLoadExports"), TEXT("Patching export %d: %s -> %s"), ExportIndex, *GetPathNameSafe(ExportObject.Object), *GetPathNameSafe(LinkerExport.Object));
+			UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "PreloadLinkerLoadExports", "Patching export %d: %ls -> %ls", ExportIndex, *GetPathNameSafe(ExportObject.Object), *GetPathNameSafe(LinkerExport.Object));
 			ExportObject.Object = LinkerExport.Object;
 			ExportObject.bWasFoundInMemory = !!ExportObject.Object;
 			ExportObject.bExportLoadFailed = LinkerExport.bExportLoadFailed;
@@ -8080,12 +8080,12 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 				LinkerImport.SourceIndex = FromImportStore->GetLinkerIndex();
 				LinkerImport.SourceLinker = FromImportStore->GetLinker();
 
-				UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("ResolveLinkerLoadImports"), TEXT("Resolved import %d: %s"), ImportIndex, *FromImportStore->GetPathName());
+				UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "ResolveLinkerLoadImports", "Resolved import %d: %ls", ImportIndex, *FromImportStore->GetPathName());
 			}
 
 			if (FromImportStore == nullptr)
 			{
-				UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("ResolveLinkerLoadImports"), TEXT("Could not resolve import %d"), ImportIndex);
+				UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "ResolveLinkerLoadImports", "Could not resolve import %d", ImportIndex);
 			}
 		}
 	}
@@ -8264,7 +8264,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 			{
 				if (ExportObject.Object != LinkerExport.Object)
 				{
-					UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("ExecuteDeferredPostLoadLinkerLoadPackageExports"), TEXT("Patching export %d: %s -> %s"), ObjectIndex, *GetPathNameSafe(ExportObject.Object), *GetPathNameSafe(LinkerExport.Object));
+					UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "ExecuteDeferredPostLoadLinkerLoadPackageExports", "Patching export %d: %ls -> %ls", ObjectIndex, *GetPathNameSafe(ExportObject.Object), *GetPathNameSafe(LinkerExport.Object));
 					ExportObject.Object = LinkerExport.Object;
 					ExportObject.bWasFoundInMemory = !!LinkerExport.Object;
 				}
@@ -8669,7 +8669,7 @@ bool FAsyncPackage2::CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState
 
 	while (ProcessedExportBundlesCount < Data.TotalExportBundleCount)
 	{
-		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("CreateRuntimeExports"), TEXT("Beginning Creating Exports for runtime bundle %d"), ProcessedExportBundlesCount);
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "CreateRuntimeExports", "Beginning Creating Exports for runtime bundle %d", ProcessedExportBundlesCount);
 
 		bool bIsOptionalSegment = false;
 #if WITH_EDITOR
@@ -8748,7 +8748,7 @@ bool FAsyncPackage2::CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState
 
 		ExportBundleEntryIndex = 0;
 
-		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("CreateRuntimeExports"), TEXT("Finished Creating Exports for runtime bundle %d"), ProcessedExportBundlesCount);
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "CreateRuntimeExports", "Finished Creating Exports for runtime bundle %d", ProcessedExportBundlesCount);
 
 		if (++ProcessedExportBundlesCount == Data.TotalExportBundleCount)
 		{
@@ -8781,7 +8781,7 @@ bool FAsyncPackage2::PreloadRuntimeExports(FAsyncLoadingThreadState2& ThreadStat
 
 	while (ProcessedExportBundlesCount < Data.TotalExportBundleCount)
 	{
-		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("PreloadRuntimeExports"), TEXT("Beginning Preloads of runtime export bundle %d"), ProcessedExportBundlesCount);
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "PreloadRuntimeExports", "Beginning Preloads of runtime export bundle %d", ProcessedExportBundlesCount);
 
 		bool bIsOptionalSegment = false;
 #if WITH_EDITOR
@@ -8848,7 +8848,7 @@ bool FAsyncPackage2::PreloadRuntimeExports(FAsyncLoadingThreadState2& ThreadStat
 
 		ExportBundleEntryIndex = 0;
 
-		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("PreloadRuntimeExports"), TEXT("Finished Preloads of runtime export bundle %d"), ProcessedExportBundlesCount);
+		UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "PreloadRuntimeExports", "Finished Preloads of runtime export bundle %d", ProcessedExportBundlesCount);
 
 		if (++ProcessedExportBundlesCount == Data.TotalExportBundleCount)
 		{
@@ -9437,11 +9437,11 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	{
 		if (ExportObject.bExportLoadFailed)
 		{
-			UE_ASYNC_PACKAGE_LOG(Warning, Desc, TEXT("CreateExport"), TEXT("Skipped failed export %s"), *ObjectName.ToString());
+			UE_ASYNC_PACKAGE_LOG(Warning, Desc, "CreateExport", "Skipped failed export %ls", *ObjectName.ToString());
 		}
 		else
 		{
-			UE_ASYNC_PACKAGE_LOG_VERBOSE(Verbose, Desc, TEXT("CreateExport"), TEXT("Skipped filtered export %s"), *ObjectName.ToString());
+			UE_ASYNC_PACKAGE_LOG_VERBOSE(Verbose, Desc, "CreateExport", "Skipped filtered export %ls", *ObjectName.ToString());
 		}
 		return;
 	}
@@ -9462,13 +9462,13 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 
 	if (!LoadClass)
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find class object (0x%llX - '%s') for %s"), Export.ClassIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.ClassIndex), *ObjectName.ToString());
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, "CreateExport", "Could not find class object (0x%llX - '%ls') for %ls", Export.ClassIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.ClassIndex), *ObjectName.ToString());
 		ExportObject.bExportLoadFailed = true;
 		return;
 	}
 	if (!ThisParent)
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find outer (0x%llX - '%s') object for %s"), Export.OuterIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.OuterIndex), *ObjectName.ToString());
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, "CreateExport", "Could not find outer (0x%llX - '%ls') object for %ls", Export.OuterIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.OuterIndex), *ObjectName.ToString());
 		ExportObject.bExportLoadFailed = true;
 		return;
 	}
@@ -9478,7 +9478,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 		ExportObject.SuperObject = EventDrivenIndexToObject(Header, Export.SuperIndex, false);
 		if (!ExportObject.SuperObject)
 		{
-			UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find SuperStruct object (0x%llX - '%s') for %s"), Export.SuperIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.SuperIndex), *ObjectName.ToString());
+			UE_ASYNC_PACKAGE_LOG(Error, Desc, "CreateExport", "Could not find SuperStruct object (0x%llX - '%ls') for %ls", Export.SuperIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.SuperIndex), *ObjectName.ToString());
 			ExportObject.bExportLoadFailed = true;
 			return;
 		}
@@ -9488,7 +9488,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	ExportObject.TemplateObject = EventDrivenIndexToObject(Header, Export.TemplateIndex, true);
 	if (!ExportObject.TemplateObject)
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Could not find template object (0x%llX - '%s') for %s"), Export.TemplateIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.TemplateIndex), *ObjectName.ToString());
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, "CreateExport", "Could not find template object (0x%llX - '%ls') for %ls", Export.TemplateIndex.Value(), *GetNameFromPackageObjectIndex(Header, Export.TemplateIndex), *ObjectName.ToString());
 		ExportObject.bExportLoadFailed = true;
 		return;
 	}
@@ -9496,7 +9496,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	if ((Export.ObjectFlags & RF_ClassDefaultObject) == 0
 		&& !ExportObject.TemplateObject->IsA(LoadClass))
 	{
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("CreateExport"), TEXT("Export class type (%s) differs from the template object type (%s)"),
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, "CreateExport", "Export class type (%ls) differs from the template object type (%ls)",
 			*(LoadClass->GetFullName()),
 			*(ExportObject.TemplateObject->GetClass()->GetFullName()));
 		ExportObject.bExportLoadFailed = true;
@@ -9636,13 +9636,13 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 		FlagsToSet |= EInternalObjectFlags::LoaderImport;
 		ImportStore.StoreGlobalObject(Desc.UPackageId, Export.PublicExportHash, Object);
 
-		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("CreateExport"), TEXT("Created %s export %s. Tracked as %s:0x%llX"),
-			Object->HasAnyFlags(RF_Public) ? TEXT("public") : TEXT("private"), *Object->GetPathName(), *FormatPackageId(Desc.UPackageId), Export.PublicExportHash);
+		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "CreateExport", "Created %s export %ls. Tracked as %ls:0x%llX",
+			Object->HasAnyFlags(RF_Public) ? "public" : "private", *Object->GetPathName(), *FormatPackageId(Desc.UPackageId), Export.PublicExportHash);
 	}
 	else
 	{
-		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("CreateExport"), TEXT("Created %s export %s. Not tracked."),
-			Object->HasAnyFlags(RF_Public) ? TEXT("public") : TEXT("private"), *Object->GetPathName());
+		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "CreateExport", "Created %s export %ls. Not tracked.",
+			Object->HasAnyFlags(RF_Public) ? "public" : "private", *Object->GetPathName());
 	}
 	Object->SetInternalFlags(FlagsToSet);
 }
@@ -9664,18 +9664,18 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 	{
 		if (ExportObject.bExportLoadFailed)
 		{
-			UE_ASYNC_PACKAGE_LOG(Warning, Desc, TEXT("SerializeExport"),
-				TEXT("Skipped failed export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
+			UE_ASYNC_PACKAGE_LOG(Warning, Desc, "SerializeExport",
+				"Skipped failed export %ls", *Header.NameMap.GetName(Export.ObjectName).ToString());
 		}
 		else if (ExportObject.bFiltered)
 		{
-			UE_ASYNC_PACKAGE_LOG_VERBOSE(Verbose, Desc, TEXT("SerializeExport"),
-				TEXT("Skipped filtered export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
+			UE_ASYNC_PACKAGE_LOG_VERBOSE(Verbose, Desc, "SerializeExport",
+				"Skipped filtered export %ls", *Header.NameMap.GetName(Export.ObjectName).ToString());
 		}
 		else
 		{
-			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("SerializeExport"),
-				TEXT("Skipped nullptr object for export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
+			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "SerializeExport",
+				"Skipped nullptr object for export %ls", *Header.NameMap.GetName(Export.ObjectName).ToString());
 		}
 		return;
 	}
@@ -9685,8 +9685,8 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 	// race unless we are positive the serialization is completed.
 	if (Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire))
 	{
-		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("SerializeExport"),
-			TEXT("Skipped already serialized export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());
+		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "SerializeExport",
+			"Skipped already serialized export %ls", *Header.NameMap.GetName(Export.ObjectName).ToString());
 		return;
 	}
 
@@ -9772,15 +9772,15 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 		const uint64 SeekBytes = Export.CookedSerialSize - ReadBytes;
 		Ar->Seek(SeekBytes);
 		Ar->ClearError();
-		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Serialization error handled, %lld of %lld bytes was read, %lld bytes was seeked. The serialized object may be in a bad state."),
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, "ObjectSerializationError",
+			"%ls: Serialization error handled, %lld of %lld bytes was read, %lld bytes was seeked. The serialized object may be in a bad state.",
 			Object ? *Object->GetFullName() : TEXT("null"), ReadBytes, Export.CookedSerialSize, SeekBytes);
 	}
 	else
 	{
 		UE_ASYNC_PACKAGE_CLOG(
-			Export.CookedSerialSize != ReadBytes, Fatal, Desc, TEXT("ObjectSerializationError"),
-			TEXT("%s: Serial size mismatch: Expected read size %lld, Actual read size %lld"),
+			Export.CookedSerialSize != ReadBytes, Fatal, Desc, "ObjectSerializationError",
+			"%ls: Serial size mismatch: Expected read size %lld, Actual read size %lld",
 			Object ? *Object->GetFullName() : TEXT("null"), Export.CookedSerialSize, ReadBytes);
 	}
 
@@ -9801,7 +9801,7 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 		}
 	}
 
-	UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("SerializeExport"), TEXT("Serialized export %s"), *Object->GetPathName());
+	UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "SerializeExport", "Serialized export %ls", *Object->GetPathName());
 
 	// push stats so that we don't overflow number of tags per thread during blocking loading
 	LLM_PUSH_STATS_FOR_ASSET_TAGS();
@@ -11035,8 +11035,8 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 		for (FAsyncPackage2* Package : LocalCompletedAsyncPackages)
 		{
 			UE_ASYNC_PACKAGE_DEBUG(Package->Desc);
-			UE_ASYNC_PACKAGE_LOG(Verbose, Package->Desc, TEXT("GameThread: LoadCompleted"),
-				TEXT("All loading of package is done, and the async package and load request will be deleted."));
+			UE_ASYNC_PACKAGE_LOG(Verbose, Package->Desc, "GameThread: LoadCompleted",
+				"All loading of package is done, and the async package and load request will be deleted.");
 
 			check(Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::Complete);
 			Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::DeferredClearImportedPackages;
@@ -12263,7 +12263,7 @@ void FAsyncPackage2::CreatePackageNodes(const FAsyncLoadEventSpec* EventSpecs)
 FAsyncPackage2::~FAsyncPackage2()
 {
 	TRACE_LOADTIME_DESTROY_ASYNC_PACKAGE(this);
-	UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("AsyncThread: Deleted"), TEXT("Package deleted."));
+	UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "AsyncThread: Deleted", "Package deleted.");
 
 	FProgressCallbackEntry* Head = ProgressCallbacksHead.exchange(nullptr, std::memory_order_relaxed);
 	while (Head)
@@ -12543,8 +12543,8 @@ void FAsyncPackage2::CreateUPackage()
 		}
 		else if (ExistingPackage != LinkerRoot)
 		{
-			UE_ASYNC_PACKAGE_LOG(Warning, Desc, TEXT("CreateUPackage: ReplacePackage"),
-				TEXT("Replacing renamed package %s (0x%s) while being referenced by the loader, RefCount=%d"),
+			UE_ASYNC_PACKAGE_LOG(Warning, Desc, "CreateUPackage: ReplacePackage",
+				"Replacing renamed package %ls (0x%ls) while being referenced by the loader, RefCount=%d",
 				*ExistingPackage->GetName(), *LexToString(ExistingPackage->GetPackageId()),
 				PackageRef->GetPackageRefCount());
 
@@ -12554,13 +12554,13 @@ void FAsyncPackage2::CreateUPackage()
 
 	if (bCreatedLinkerRoot)
 	{
-		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("CreateUPackage: AddPackage"),
-			TEXT("New UPackage created."));
+		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "CreateUPackage: AddPackage",
+			"New UPackage created.");
 	}
 	else
 	{
-		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("CreateUPackage: UpdatePackage"),
-			TEXT("Existing UPackage updated."));
+		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, "CreateUPackage: UpdatePackage",
+			"Existing UPackage updated.");
 	}
 
 	UE_TRACE_PACKAGE_NAME(Desc.UPackageId, Desc.UPackageName);

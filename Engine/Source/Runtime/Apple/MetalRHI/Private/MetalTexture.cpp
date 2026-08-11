@@ -665,7 +665,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 			Texture = AllocateTexture(Device, this, NewCreateDesc, InPlacementHeap, InPlacementOffset);
 		}
 		
-		METAL_FATAL_ASSERT(Texture, TEXT("Failed to create texture, desc %s"), *NSStringToFString(CreateDesc.Desc->description()));
+		METAL_FATAL_ASSERT(Texture, "Failed to create texture, desc %ls", *NSStringToFString(CreateDesc.Desc->description()));
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
 		Texture->setLabel(DebugName);

@@ -14,7 +14,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataStreamManager)
 
-#define UE_LOG_DATASTREAM_CONN(Verbosity, Format, ...)  UE_LOG(LogIris, Verbosity, TEXT("DataStreamManager: R:%u :C%u ") Format, InitParameters.ReplicationSystemId, InitParameters.ConnectionId, ##__VA_ARGS__)
+#define UE_LOG_DATASTREAM_CONN(Verbosity, Format, ...)  UE_LOGF(LogIris, Verbosity, "DataStreamManager: R:%u :C%u " Format, InitParameters.ReplicationSystemId, InitParameters.ConnectionId, ##__VA_ARGS__)
 
 class UDataStreamManager::FImpl
 {
@@ -397,7 +397,7 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 				const EDataStreamState State = GetStreamState(StreamIt);
 				// Write state
 				ManagerStream.WriteBits((uint32)State, StreamStateBitCount);
-				UE_LOG_DATASTREAM_CONN(Verbose, TEXT("WriteStreamState for StreamIndex: %u, State: %s"), StreamIt, LexToString(State));
+				UE_LOG_DATASTREAM_CONN(Verbose, "WriteStreamState for StreamIndex: %u, State: %ls", StreamIt, LexToString(State));
 				switch (State)
 				{
 					case EDataStreamState::PendingCreate:
@@ -668,12 +668,12 @@ void UDataStreamManager::FImpl::SetStreamState(uint32 StreamIndex, EDataStreamSt
 		break;
 	};
 
-	UE_LOG_DATASTREAM_CONN(Verbose, TEXT("SetDataStreamState Reject: for StreamIndex: %u, CurrentState: %s, NewState: %s"), StreamIndex, LexToString(CurrentState), LexToString(NewState));
+	UE_LOG_DATASTREAM_CONN(Verbose, "SetDataStreamState Reject: for StreamIndex: %u, CurrentState: %ls, NewState: %ls", StreamIndex, LexToString(CurrentState), LexToString(NewState));
 	ensure(false);
 	return;
 
 AcceptStateChange:
-	UE_LOG_DATASTREAM_CONN(Verbose, TEXT("SetDataStreamState Accept: for StreamIndex: %u, CurrentState: %s, NewState: %s"), StreamIndex, LexToString(CurrentState), LexToString(NewState));
+	UE_LOG_DATASTREAM_CONN(Verbose, "SetDataStreamState Accept: for StreamIndex: %u, CurrentState: %ls, NewState: %ls", StreamIndex, LexToString(CurrentState), LexToString(NewState));
 	StreamState[StreamIndex] = NewState;
 	MarkStreamStateDirty(StreamIndex);
 	return;
@@ -686,7 +686,7 @@ void UDataStreamManager::FImpl::HandleReceivedStreamState(UE::Net::FNetSerializa
 
 	auto HandleUnexpectedState = [&CurrentState, &RecvdState, &StreamIndex, &Context, this]()
 	{
-		UE_LOG_DATASTREAM_CONN(Error, TEXT("Received invalid DataStream State: %s for StreamIndex: %u, while in State: %s"), LexToString(RecvdState), StreamIndex, LexToString(CurrentState));
+		UE_LOG_DATASTREAM_CONN(Error, "Received invalid DataStream State: %ls for StreamIndex: %u, while in State: %ls", LexToString(RecvdState), StreamIndex, LexToString(CurrentState));
 		Context.SetError(TEXT("Invalid DataStreamState"));
 		// Just for log attention
 		ensure(false);
@@ -760,7 +760,7 @@ void UDataStreamManager::FImpl::HandleReceivedStreamState(UE::Net::FNetSerializa
 				}
 				else
 				{
-					UE_LOG_DATASTREAM_CONN(Verbose, TEXT("Flushing DataStream StreamIndex: %u in State: %s"), StreamIndex, LexToString(CurrentState));
+					UE_LOG_DATASTREAM_CONN(Verbose, "Flushing DataStream StreamIndex: %u in State: %ls", StreamIndex, LexToString(CurrentState));
 					MarkStreamStateDirty(StreamIndex);
 				}
 			}
@@ -792,7 +792,7 @@ void UDataStreamManager::FImpl::HandleReceivedStreamState(UE::Net::FNetSerializa
 				else
 				{
 					// Trigger update of state machine as other side might still be flushing
-					UE_LOG_DATASTREAM_CONN(Verbose, TEXT("Flushing DataStream StreamIndex: %u in State: %s"), StreamIndex, LexToString(CurrentState));
+					UE_LOG_DATASTREAM_CONN(Verbose, "Flushing DataStream StreamIndex: %u in State: %ls", StreamIndex, LexToString(CurrentState));
 					MarkStreamStateDirty(StreamIndex);
 				}
 			}
@@ -879,7 +879,7 @@ void UDataStreamManager::FImpl::ReadData(UE::Net::FNetSerializationContext& Cont
 					return;
 				}
 
-				UE_LOG_DATASTREAM_CONN(Verbose, TEXT("ReadStreamState for StreamIndex: %u, State: %s"), StreamIt, LexToString(RcvdState));
+				UE_LOG_DATASTREAM_CONN(Verbose, "ReadStreamState for StreamIndex: %u, State: %ls", StreamIt, LexToString(RcvdState));
 				HandleReceivedStreamState(Context, StreamIt, RcvdState);
 			}
 		}
@@ -925,7 +925,7 @@ void UDataStreamManager::FImpl::ProcessPacketDeliveryStatus(UE::Net::EPacketDeli
 			// State transitions are driven explicitly, but if we drop a transition we must dirty the StreamState to trigger a write.			
 			if  (Status == UE::Net::EPacketDeliveryStatus::Lost)
 			{
-				UE_LOG_DATASTREAM_CONN(Verbose, TEXT("ProcessPacketDeliveryStatus Handle Lost DataStream State for StreamIndex: %u CurrentState: %s "), StreamIt, LexToString(StreamState[StreamIt]));
+				UE_LOG_DATASTREAM_CONN(Verbose, "ProcessPacketDeliveryStatus Handle Lost DataStream State for StreamIndex: %u CurrentState: %ls ", StreamIt, LexToString(StreamState[StreamIt]));
 
 				// Note: As we do not store actual lost state in record, we are pessimistic for pendingcreate/close
 				if (StreamState[StreamIt] == EDataStreamState::WaitOnCreateConfirmation)
@@ -988,19 +988,19 @@ void UDataStreamManager::FImpl::CloseStream(const FName StreamName)
 
 	if (!Definition)
 	{
-		UE_LOG_DATASTREAM_CONN(Warning, TEXT("UDataStreamManager::FImpl::CloseStream No DataStreamDefinition exists for name '%s' exists."), ToCStr(StreamName.GetPlainNameString()));
+		UE_LOG_DATASTREAM_CONN(Warning, "UDataStreamManager::FImpl::CloseStream No DataStreamDefinition exists for name '%ls' exists.", ToCStr(StreamName.GetPlainNameString()));
 		return;
 	}
 
 	if (!Definition->bDynamicCreate)
 	{
-		UE_LOG_DATASTREAM_CONN(Warning, TEXT("UDataStreamManager::FImpl::CloseStream cannot request DataStream'%s' to be closed as it is not marked as bDynamicCreate."), ToCStr(StreamName.GetPlainNameString()));
+		UE_LOG_DATASTREAM_CONN(Warning, "UDataStreamManager::FImpl::CloseStream cannot request DataStream'%ls' to be closed as it is not marked as bDynamicCreate.", ToCStr(StreamName.GetPlainNameString()));
 		return;
 	}
 
 	if (!Streams.ContainsByPredicate(FindStreamByName(StreamName)))
 	{
-		UE_LOG_DATASTREAM_CONN(Warning, TEXT("UDataStreamManager::FImpl::CloseStream No DataStream with name '%s' exists."), ToCStr(StreamName.GetPlainNameString()));
+		UE_LOG_DATASTREAM_CONN(Warning, "UDataStreamManager::FImpl::CloseStream No DataStream with name '%ls' exists.", ToCStr(StreamName.GetPlainNameString()));
 		return;
 	}
 
@@ -1078,7 +1078,7 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromDefinition(co
 		{
 			MarkStreamStateDirty(WantedStreamIndex);
 		}
-		UE_LOG_DATASTREAM_CONN(Verbose, TEXT("Created DataStream with name '%s' with streamindex: %d State:%s"), ToCStr(Definition.DataStreamName.ToString()), WantedStreamIndex, LexToString(StreamState[WantedStreamIndex]));
+		UE_LOG_DATASTREAM_CONN(Verbose, "Created DataStream with name '%ls' with streamindex: %d State:%ls", ToCStr(Definition.DataStreamName.ToString()), WantedStreamIndex, LexToString(StreamState[WantedStreamIndex]));
 	}
 	else
 	{
@@ -1086,7 +1086,7 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromDefinition(co
 		StreamSendStatus[WantedStreamIndex] = EDataStreamSendStatus::Pause;
 		StreamState[WantedStreamIndex] = EDataStreamState::Invalid;
 
-		UE_LOG_DATASTREAM_CONN(Verbose, TEXT("Registered DataStream with name '%s' with streamindex: %d State:%s"), ToCStr(Definition.DataStreamName.ToString()), WantedStreamIndex, LexToString(StreamState[WantedStreamIndex]));
+		UE_LOG_DATASTREAM_CONN(Verbose, "Registered DataStream with name '%ls' with streamindex: %d State:%ls", ToCStr(Definition.DataStreamName.ToString()), WantedStreamIndex, LexToString(StreamState[WantedStreamIndex]));
 	}
 
 	// Init stream
@@ -1099,7 +1099,7 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStream(const FName Stre
 {
 	if (Streams.ContainsByPredicate(FindStreamByName(StreamName)))
 	{
-		UE_LOG_DATASTREAM_CONN(Warning, TEXT("A DataStream with name '%s' already exists."), ToCStr(StreamName.GetPlainNameString()));
+		UE_LOG_DATASTREAM_CONN(Warning, "A DataStream with name '%ls' already exists.", ToCStr(StreamName.GetPlainNameString()));
 		return ECreateDataStreamResult::Error_Duplicate;
 	}
 	
@@ -1117,7 +1117,7 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromIndex(int32 S
 	const UDataStreamDefinitions* StreamDefinitions = GetDefault<UDataStreamDefinitions>();
 	if (!StreamDefinitions->bFixupComplete)
 	{
-		UE_LOG_DATASTREAM_CONN(Warning, TEXT("Cannot create datastream by index if DataStreamDefinitions are not FixedUp."));
+		UE_LOG_DATASTREAM_CONN(Warning, "Cannot create datastream by index if DataStreamDefinitions are not FixedUp.");
 		return ECreateDataStreamResult::Error_MissingDefinition;
 	}
 
@@ -1146,7 +1146,7 @@ void UDataStreamManager::FImpl::SetSendStatus(const FName StreamName, EDataStrea
 	const int32 Index = Streams.IndexOfByPredicate(FindStreamByName(StreamName));
 	if (Index == INDEX_NONE)
 	{
-		UE_LOG_DATASTREAM_CONN(Display, TEXT("Cannot set send status for DataStream '%s' that hasn't been created."), ToCStr(StreamName.GetPlainNameString()));
+		UE_LOG_DATASTREAM_CONN(Display, "Cannot set send status for DataStream '%ls' that hasn't been created.", ToCStr(StreamName.GetPlainNameString()));
 		return;
 	}
 
@@ -1158,7 +1158,7 @@ EDataStreamSendStatus UDataStreamManager::FImpl::GetSendStatus(const FName Strea
 	const int32 Index = Streams.IndexOfByPredicate(FindStreamByName(StreamName));
 	if (Index == INDEX_NONE)
 	{
-		UE_LOG_DATASTREAM_CONN(Display, TEXT("Cannot retrieve send status for DataStream '%s' that hasn't been created. Returning Pause."), ToCStr(StreamName.GetPlainNameString()));
+		UE_LOG_DATASTREAM_CONN(Display, "Cannot retrieve send status for DataStream '%ls' that hasn't been created. Returning Pause.", ToCStr(StreamName.GetPlainNameString()));
 		return EDataStreamSendStatus::Pause;
 	}
 

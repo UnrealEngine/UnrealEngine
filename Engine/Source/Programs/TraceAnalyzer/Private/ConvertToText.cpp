@@ -2004,7 +2004,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 	Input = OpenFile(TraceFileName, false);
 	if (Input < 0)
 	{
-		LogTraceAnalyzerError("Cannot open the input trace file ('%s')!", TraceFileName);
+		LogTraceAnalyzerError("Cannot open the input trace file ('%ls')!", TraceFileName);
 		return -2;
 	}
 
@@ -2016,7 +2016,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 			Output = OpenFile(OutputFileName, true);
 			if (Output < 0)
 			{
-				LogTraceAnalyzerError("Cannot open the output text file('%s')!", OutputFileName);
+				LogTraceAnalyzerError("Cannot open the output text file('%ls')!", OutputFileName);
 				CloseFile(Input);
 				return -3;
 			}
@@ -2043,7 +2043,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 		}
 		else
 		{
-			LogTraceAnalyzerWarning("Unknown cmd line argument '%s'!", ArgV[ArgIndex]);
+			LogTraceAnalyzerWarning("Unknown cmd line argument '%ls'!", ArgV[ArgIndex]);
 		}
 	}
 

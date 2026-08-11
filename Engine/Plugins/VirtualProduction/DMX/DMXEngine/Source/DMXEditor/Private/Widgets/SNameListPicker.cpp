@@ -130,7 +130,7 @@ TSharedRef<ITableRow> SNameListPicker::GenerateNameItemWidget(TSharedPtr<FName> 
 
 	if (!InItem.IsValid())
 	{
-		UE_LOG_DMXEDITOR(Warning, TEXT("InItem for GenerateProtocolItemWidget was null!"));
+		UE_LOG_DMXEDITOR(Warning, "InItem for GenerateProtocolItemWidget was null!");
 		RowTextBlock->SetText(LOCTEXT("NullComboBoxItemLabel", "Null Error"));
 		return TableRow;
 	}

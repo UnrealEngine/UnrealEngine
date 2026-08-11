@@ -48,14 +48,14 @@
 #include <cmath> // std::nextafter
 
 #if UE_NET_ENABLE_REPLICATIONWRITER_LOG
-#	define UE_LOG_REPWRITER(Verbosity, Format, ...)  UE_LOG(LogIris, Verbosity, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
+#	define UE_LOG_REPWRITER(Verbosity, Format, ...)  UE_LOGF(LogIris, Verbosity, "Conn: %u " Format, Parameters.ConnectionId, ##__VA_ARGS__)
 #else
 #	define UE_LOG_REPWRITER(...)
 #endif
 
-#define UE_LOG_REPWRITER_WARNING(Format, ...) UE_LOG(LogIris, Warning, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
-#define UE_LOG_REPWRITER_ERROR(Format, ...) UE_LOG(LogIris, Error, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
-#define UE_CLOG_REPLICATIONWRITER_WARNING(Condition, Format, ...)  UE_CLOG(Condition, LogIris, Warning, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
+#define UE_LOG_REPWRITER_WARNING(Format, ...) UE_LOGF(LogIris, Warning, "Conn: %u " Format, Parameters.ConnectionId, ##__VA_ARGS__)
+#define UE_LOG_REPWRITER_ERROR(Format, ...) UE_LOGF(LogIris, Error, "Conn: %u " Format, Parameters.ConnectionId, ##__VA_ARGS__)
+#define UE_CLOG_REPLICATIONWRITER_WARNING(Condition, Format, ...)  UE_CLOGF(Condition, LogIris, Warning, "Conn: %u " Format, Parameters.ConnectionId, ##__VA_ARGS__)
 
 #define UE_NET_ENFORCE_CREATION_DEPENDENCIES_ON_SERVER 0
 
@@ -315,7 +315,7 @@ bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInt
 	const bool bTargetObjectInScope = ObjectsInScope.GetBit(TargetIndex);
 	if (!bTargetObjectInScope && !Parameters.bAllowSendingAttachmentsToObjectsNotInScope)
 	{
-		UE_CLOG_REPLICATIONWRITER_WARNING(bWarnAboutDroppedAttachmentsToObjectsNotInScope, TEXT("Dropping %s attachment due to object ( InternalIndex: %u ) not in scope."), (EnumHasAnyFlags(InAttachments[0]->GetCreationInfo().Flags, ENetBlobFlags::Reliable) ? TEXT("reliable") : TEXT("unreliable")), TargetIndex);
+		UE_CLOG_REPLICATIONWRITER_WARNING(bWarnAboutDroppedAttachmentsToObjectsNotInScope, "Dropping %s attachment due to object ( InternalIndex: %u ) not in scope.", (EnumHasAnyFlags(InAttachments[0]->GetCreationInfo().Flags, ENetBlobFlags::Reliable) ? "reliable" : "unreliable"), TargetIndex);
 		return false;
 	}
 	
@@ -326,7 +326,7 @@ bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInt
 		const EReplicatedObjectState ReplicationState = GetReplicationInfo(TargetIndex).GetState();
 		if (ReplicationState < EReplicatedObjectState::WaitOnCreateConfirmation || ReplicationState >= EReplicatedObjectState::PendingDestroy)
 		{
-			UE_CLOG_REPLICATIONWRITER_WARNING(bWarnAboutDroppedAttachmentsToObjectsNotInScope, TEXT("Dropping attachment scheduled as ScheduleAsOOB due to object ( InternalIndex: %u ) not in replicated state."),  OwnerInternalIndex);
+			UE_CLOG_REPLICATIONWRITER_WARNING(bWarnAboutDroppedAttachmentsToObjectsNotInScope, "Dropping attachment scheduled as ScheduleAsOOB due to object ( InternalIndex: %u ) not in replicated state.",  OwnerInternalIndex);
 			return false;
 		}
 	}
@@ -373,7 +373,7 @@ void FReplicationWriter::SetState(uint32 InternalIndex, EReplicatedObjectState N
 	FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
 
 	const EReplicatedObjectState CurrentState = Info.GetState();
-	UE_LOG_REPWRITER(Verbose, TEXT("ReplicationWriter.SetState for ( InternalIndex: %u ) %s -> %s"), InternalIndex, LexToString(CurrentState), LexToString(NewState));
+	UE_LOG_REPWRITER(Verbose, "ReplicationWriter.SetState for ( InternalIndex: %u ) %ls -> %ls", InternalIndex, LexToString(CurrentState), LexToString(NewState));
 
 	switch (NewState)
 	{
@@ -620,7 +620,7 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 	// Currently we also do this for dependent objects to support objects with zero priority that should only replicate with parents
 	SchedulingPriorities[InternalIndex] = (Data.IsDependentObject() || Info.IsSubObject) ? 0.f : CreatePriority;
 
-	UE_LOG_REPWRITER(Verbose, TEXT("ReplicationWriter.StartReplication for ( InternalIndex: %u ) %s"), InternalIndex, ToCStr(Data.RefHandle.ToString()));
+	UE_LOG_REPWRITER(Verbose, "ReplicationWriter.StartReplication for ( InternalIndex: %u ) %ls", InternalIndex, ToCStr(Data.RefHandle.ToString()));
 	UE_CLOGF_IRISCREATIONFLOW(!Info.IsSubObject, !Info.IsDestructionInfo && UE::Net::CreationFlowLog::ShouldEmitForConnection(NetRefHandleManager->GetReplicatedObjectInstance(InternalIndex), ReplicationFiltering->GetOwningConnection(InternalIndex), Parameters.ConnectionId), Verbose, "[PendingCreate] ObjectInfo=%ls Conn=%d", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Parameters.ConnectionId);
 
 	ObjectsWithDirtyChanges.SetBit(InternalIndex);
@@ -663,7 +663,7 @@ void FReplicationWriter::StopReplication(uint32 InternalIndex)
 	// Explicitly remove from objects in scope since we might call StopReplication from outside ScopeUpdate
 	ObjectsInScope.ClearBit(InternalIndex);
 
-	UE_LOG_REPWRITER(Verbose, TEXT("ReplicationWriter.StopReplication for ( InternalIndex: %u )"), InternalIndex);
+	UE_LOG_REPWRITER(Verbose, "ReplicationWriter.StopReplication for ( InternalIndex: %u )", InternalIndex);
 	NetRefHandleManager->ReleaseNetObjectRef(InternalIndex);
 
 	Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
@@ -922,7 +922,7 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 		}
 		else
 		{
-			UE_LOG_REPWRITER(Verbose, TEXT("New object added to scope, Waiting to start replication for ( InternalIndex: %u ) currently in State: %s "), Index, LexToString(State));
+			UE_LOG_REPWRITER(Verbose, "New object added to scope, Waiting to start replication for ( InternalIndex: %u ) currently in State: %ls ", Index, LexToString(State));
 
 			ensureMsgf(!ObjectsWithDirtyChanges.GetBit(Index) , TEXT("New object added to scope, Waiting to start replication for ( InternalIndex: %u ) currently in State: %s "), Index, LexToString(State));
 			ensureMsgf(!Info.HasDirtyChangeMask, TEXT("New object added to scope, Waiting to start replication for ( InternalIndex: %u ) currently in State: %s "), Index, LexToString(State));
@@ -1034,7 +1034,7 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 
 				if ((OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy))
 				{
-					UE_LOG_REPWRITER(Verbose, TEXT("UpdateDirtyGlobalLifetimeConditionals for - %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(RootInternalObjectIndex)));
+					UE_LOG_REPWRITER(Verbose, "UpdateDirtyGlobalLifetimeConditionals for - %ls", ToCStr(NetRefHandleManager->PrintObjectFromIndex(RootInternalObjectIndex)));
 						
 					// Better safe than sorry, we do not want to dirty something going out of scope.
 					if (ObjectsInScope.GetBit(RootInternalObjectIndex))
@@ -1047,7 +1047,7 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 			}
 			else
 			{
-				UE_LOG_REPWRITER(Verbose, TEXT("UpdateDirtyGlobalLifetimeConditionals for - %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex)));
+				UE_LOG_REPWRITER(Verbose, "UpdateDirtyGlobalLifetimeConditionals for - %ls", ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex)));
 	
 				// Better safe than sorry, we do not want to dirty something going out of scope.
 				if (ObjectsInScope.GetBit(InternalObjectIndex))
@@ -1298,7 +1298,7 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 	
 	if (CurrentState == EReplicatedObjectState::Invalid)
 	{
-		UE_LOG_REPWRITER_WARNING(TEXT("FReplicationWriter::HandleDeliveredRecord - Warning Object ( InternalIndex: %u ) is invalid. DeliveredState %s WasDestroySubObject: %u"), InternalIndex, LexToString(DeliveredState), RecordInfo.WroteDestroySubObject)
+		UE_LOG_REPWRITER_WARNING("FReplicationWriter::HandleDeliveredRecord - Warning Object ( InternalIndex: %u ) is invalid. DeliveredState %ls WasDestroySubObject: %u", InternalIndex, LexToString(DeliveredState), RecordInfo.WroteDestroySubObject)
 		ensure(false);
 		return;
 	}
@@ -1310,14 +1310,14 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 
 		// Destroy old baseline
 		if (Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
-		{			
+		{
 			BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
-			UE_LOG_REPWRITER(VeryVerbose, TEXT("Destroyed old baseline %llu for ( InternalIndex: %u )"), Info.LastAckedBaselineIndex, InternalIndex);			
+			UE_LOG_REPWRITER(VeryVerbose, "Destroyed old baseline %llu for ( InternalIndex: %u )", Info.LastAckedBaselineIndex, InternalIndex);
 		}
 		Info.LastAckedBaselineIndex = RecordInfo.NewBaselineIndex;
 		Info.PendingBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 
-		UE_LOG_REPWRITER(VeryVerbose, TEXT("Acknowledged baseline %u for ( InternalIndex: %u )"), RecordInfo.NewBaselineIndex, InternalIndex);
+		UE_LOG_REPWRITER(VeryVerbose, "Acknowledged baseline %u for ( InternalIndex: %u )", RecordInfo.NewBaselineIndex, InternalIndex);
 	}
 
 	// Update state
@@ -1371,13 +1371,13 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 					// Tear-off is marked as a flush
 					if (Info.TearOff)
 					{
-						UE_LOG_REPWRITER(VeryVerbose, TEXT("ReplicationWriter::HandleDeliveredRecord for ( InternalIndex: %u ) Waiting for flush before tearoff"), InternalIndex);
+						UE_LOG_REPWRITER(VeryVerbose, "ReplicationWriter::HandleDeliveredRecord for ( InternalIndex: %u ) Waiting for flush before tearoff", InternalIndex);
 						SetState(InternalIndex, EReplicatedObjectState::WaitOnFlush);
 					}
 					// so are objects marked for destroy requiring flush
 					else if (ObjectsPendingDestroy.GetBit(InternalIndex))
 					{
-						UE_LOG_REPWRITER(VeryVerbose, TEXT("ReplicationWriter::HandleDeliveredRecord for ( InternalIndex: %u ) Waiting for flush before destroy"), InternalIndex);
+						UE_LOG_REPWRITER(VeryVerbose, "ReplicationWriter::HandleDeliveredRecord for ( InternalIndex: %u ) Waiting for flush before destroy", InternalIndex);
 						SetState(InternalIndex, EReplicatedObjectState::WaitOnFlush);
 					}
 				}
@@ -1915,13 +1915,13 @@ void FReplicationWriter::HandleDroppedRecord(const FReplicationRecord::FRecordIn
 
 	check(CurrentState != EReplicatedObjectState::Invalid);
 
-	UE_LOG_REPWRITER(VeryVerbose, TEXT("Handle dropped data for ( InternalIndex: %u ) %s, LostState %s, CurrentState is %s"), InternalIndex, ToCStr(NetRefHandleManager->GetReplicatedObjectData(InternalIndex).RefHandle.ToString()), LexToString(LostObjectState), LexToString(CurrentState));
+	UE_LOG_REPWRITER(VeryVerbose, "Handle dropped data for ( InternalIndex: %u ) %ls, LostState %ls, CurrentState is %ls", InternalIndex, ToCStr(NetRefHandleManager->GetReplicatedObjectData(InternalIndex).RefHandle.ToString()), LexToString(LostObjectState), LexToString(CurrentState));
 
 	// If we loose a baseline we must notify the BaselineManager and invalidate our pendingbaselineindex
 	if (RecordInfo.NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 	{
 		check(RecordInfo.NewBaselineIndex == Info.PendingBaselineIndex);
-		UE_LOG_REPWRITER(VeryVerbose, TEXT("Lost baseline %u for ( InternalIndex: %u )"), RecordInfo.NewBaselineIndex, InternalIndex);
+		UE_LOG_REPWRITER(VeryVerbose, "Lost baseline %u for ( InternalIndex: %u )", RecordInfo.NewBaselineIndex, InternalIndex);
 		
 		BaselineManager->LostBaseline(Parameters.ConnectionId, InternalIndex, RecordInfo.NewBaselineIndex);
 		Info.PendingBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
@@ -2415,7 +2415,7 @@ FReplicationWriter::FCannotSendInfo* FReplicationWriter::ShouldWarnIfCannotSend(
 #	define UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(Format, ...) \
 		if (FCannotSendInfo* CannotSendInfo = ShouldWarnIfCannotSend(Info, InternalIndex)) \
 		{ \
-			UE_LOG(LogIris, Warning, TEXT("Conn: %u Object %s Blocked from sending for %f seconds: ") Format, Parameters.ConnectionId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CannotSendInfo->StartCycles), ##__VA_ARGS__); \
+			UE_LOGF(LogIris, Warning, "Conn: %u Object %ls Blocked from sending for %f seconds: " Format, Parameters.ConnectionId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CannotSendInfo->StartCycles), ##__VA_ARGS__); \
 		}
 #else
 #	define UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(...)
@@ -2443,7 +2443,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				
 			if (PendingDestroyState != EReplicatedObjectState::Invalid)
 			{
-				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on previous instance %s to finish replication."), *NetRefHandleManager->PrintObjectFromIndex(PendingDestroyIndex));
+				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Waiting on previous instance %ls to finish replication.", *NetRefHandleManager->PrintObjectFromIndex(PendingDestroyIndex));
 				return false;
 			}				
 		}
@@ -2454,7 +2454,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 	// We also prevent objects from being transmitted if they are waiting on destroy/tear-off confirmation or cancelling destroy.
 	if (State == EReplicatedObjectState::WaitOnCreateConfirmation || State == EReplicatedObjectState::WaitOnDestroyConfirmation || State == EReplicatedObjectState::CancelPendingDestroy)
 	{
-		UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Due to State (%s)"), LexToString(State));
+		UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Due to State (%ls)", LexToString(State));
 		return false;
 	}
 
@@ -2463,7 +2463,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 	{
 		if (!Info.IsSubObject)
 		{
-			UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("IsActiveHugeObject"));
+			UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("IsActiveHugeObject");
 			return false;
 		}
 	}
@@ -2479,8 +2479,8 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 			const FReplicationInfo& DependencyReplicationInfo = GetReplicationInfo(InitDependencyIndex);
 			if (!(DependencyReplicationInfo.IsCreationConfirmed || (WriteContext.ObjectsWrittenThisPacket.GetBit(InitDependencyIndex) && !IsActiveHugeObject(InitDependencyIndex))))
 			{
-				UE_LOG_REPWRITER(VeryVerbose, TEXT("ReplicationWriter: Cannot send internal index (%u) due to waiting on initial dependency internal index (%d)"), InternalIndex, InitDependencyIndex);
-				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on init dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(InitDependencyIndex));
+				UE_LOG_REPWRITER(VeryVerbose, "ReplicationWriter: Cannot send internal index (%u) due to waiting on initial dependency internal index (%d)", InternalIndex, InitDependencyIndex);
+				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Waiting on init dependency %ls ", *NetRefHandleManager->PrintObjectFromIndex(InitDependencyIndex));
 
 				return false;
 			}
@@ -2494,7 +2494,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 		{
 			if (!CanSendObject(SubObjectInternalIndex))
 			{
-				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("SubObject %s cannot be sent"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex));
+				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("SubObject %ls cannot be sent", *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex));
 				return false;
 			}
 		}
@@ -2521,7 +2521,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				if (!CanSendObject(DependentInternalIndex))
 				{
 					UE_LOGF(LogIris, Verbose, "ReplicationWriter: Cannot send: %ls due to waiting on init dependency of: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
-					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on init dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
+					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Waiting on init dependency %ls ", *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 
 					return false;
 				}
@@ -2530,7 +2530,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				if ((DependentObjectInfo.SchedulingHint == EDependentObjectSchedulingHint::ScheduleBeforeParent) && ObjectsWithDirtyChanges.GetBit(DependentInternalIndex))
 				{
 					UE_LOGF(LogIris, Verbose, "ReplicationWriter: Cannot send: %ls due to waiting on ScheduleBefore dependency of: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
-					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on ScheduleBefore dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
+					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Waiting on ScheduleBefore dependency %ls ", *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 
 					return false;
 				}
@@ -2711,7 +2711,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		if (CreatedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 		{
 			UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
-			UE_LOG_REPWRITER(VeryVerbose, TEXT("Destroy cancelled baseline %u for ( InternalIndex: %u )"), CreatedBaselineIndex, InternalIndex);
+			UE_LOG_REPWRITER(VeryVerbose, "Destroy cancelled baseline %u for ( InternalIndex: %u )", CreatedBaselineIndex, InternalIndex);
 			BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, CreatedBaselineIndex);
 		}
 	};
@@ -2847,7 +2847,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 							ApplyFilterToChangeMask(OutBatchInfo.ParentInternalIndex, InternalIndex, Info, ObjectData.Protocol, ReplicatedObjectStateBuffer, bIsInitialState);
 						}
 
-						UE_LOG_REPWRITER(VeryVerbose, TEXT("Created new baseline %u for ( InternalIndex: %u )"), CreatedBaselineIndex, InternalIndex);
+						UE_LOG_REPWRITER(VeryVerbose, "Created new baseline %u for ( InternalIndex: %u )", CreatedBaselineIndex, InternalIndex);
 					}
 				}
 			}
@@ -2879,7 +2879,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 						if (!Info.NoInstanceProtocol)
 						{
 							Info.NoInstanceProtocol = 1U;
-							UE_LOG_REPWRITER_WARNING(TEXT("Failed to replicate ( InternalIndex: %u ) %s, ProtocolName: %s, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u"), InternalIndex, *NetRefHandle.ToString(), (ObjectData.Protocol ? ToCStr(ObjectData.Protocol->DebugName) : TEXT("nullptr")), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
+							UE_LOG_REPWRITER_WARNING("Failed to replicate ( InternalIndex: %u ) %ls, ProtocolName: %ls, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u", InternalIndex, *NetRefHandle.ToString(), (ObjectData.Protocol ? ToCStr(ObjectData.Protocol->DebugName) : TEXT("nullptr")), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
 						}
 						ensureMsgf(false, TEXT("Failed to replicate ( InternalIndex: %u ) %s, Protocol: nullptr, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u"), InternalIndex, *NetRefHandle.ToString(), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
 						return EWriteObjectStatus::NoInstanceProtocol;
@@ -2913,7 +2913,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 							if (!Info.NoInstanceProtocol)
 							{
 								Info.NoInstanceProtocol = 1U;
-								UE_LOG_REPWRITER_WARNING(TEXT("Failed to replicate ( InternalIndex: %u ) %s, ProtocolName: %s, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u"), InternalIndex, *NetRefHandle.ToString(), (ObjectData.Protocol ? ToCStr(ObjectData.Protocol->DebugName) : TEXT("nullptr")), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
+								UE_LOG_REPWRITER_WARNING("Failed to replicate ( InternalIndex: %u ) %ls, ProtocolName: %ls, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u", InternalIndex, *NetRefHandle.ToString(), (ObjectData.Protocol ? ToCStr(ObjectData.Protocol->DebugName) : TEXT("nullptr")), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
 							}
 							ensureMsgf(false, TEXT("Failed to replicate ( InternalIndex: %u ) %s, Protocol: nullptr, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u"), InternalIndex, *NetRefHandle.ToString(), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
 
@@ -3858,7 +3858,7 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 					const FReplicationInfo& DependencyReplicationInfo = GetReplicationInfo(InitDependencyIndex);
 					if (!(DependencyReplicationInfo.IsCreationConfirmed || (WriteContext.ObjectsWrittenThisPacket.GetBit(InitDependencyIndex) && !IsActiveHugeObject(InitDependencyIndex))))
 					{
-						UE_LOG_REPWRITER(VeryVerbose, TEXT("ReplicationWriter:Scheduling initial dependency of internal index (%u) dependency internal index (%d)"), InternalIndex, InitDependencyIndex);
+						UE_LOG_REPWRITER(VeryVerbose, "ReplicationWriter:Scheduling initial dependency of internal index (%u) dependency internal index (%d)", InternalIndex, InitDependencyIndex);
 						ScheduledInitialDependencies.Add(FExtraScheduleInfo(InitDependencyIndex));
 					}
 				}
@@ -3912,7 +3912,7 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 				const EWriteStatus Status = SendObjectFunction(ExtraScheduleInfo.InternalIndex, ExtraScheduleInfo.bAppendCreationDependencies);
 				if (Status == EWriteStatus::Abort)
 				{
-					UE_LOG_REPWRITER(VeryVerbose, TEXT("Aborted writing of additionally scheduled object: %s. Added back to the stack."), *NetRefHandleManager->PrintObjectFromIndex(ExtraScheduleInfo.InternalIndex));
+					UE_LOG_REPWRITER(VeryVerbose, "Aborted writing of additionally scheduled object: %ls. Added back to the stack.", *NetRefHandleManager->PrintObjectFromIndex(ExtraScheduleInfo.InternalIndex));
 
 					// If we fail, we put the object back on the pending send stack and try again in the next packet of the batch
 					// The reason for pop before using the index is that the SendObjectFunction will push new dependent objects on the stack
@@ -4036,7 +4036,7 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 			}
 			else
 			{
-				UE_LOG_REPWRITER(Verbose, TEXT("ReplicationWriter::HandleObjectBatchSuccess for ( InternalIndex: %u ) Waiting for flush before tearoff"), BatchObjectInfo.InternalIndex);
+				UE_LOG_REPWRITER(Verbose, "ReplicationWriter::HandleObjectBatchSuccess for ( InternalIndex: %u ) Waiting for flush before tearoff", BatchObjectInfo.InternalIndex);
 				SetState(BatchObjectInfo.InternalIndex, EReplicatedObjectState::WaitOnFlush);
 			}
 		}
@@ -4127,7 +4127,7 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 
 			if (UE_LOG_ACTIVE(LogIris, Verbose))
 			{
-				UE_LOG_REPWRITER(Verbose, TEXT("Blocked Object %s was sent after waiting for %f s"), *NetRefHandleManager->PrintObjectFromIndex(BatchObjectInfo.InternalIndex), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CannotSendInfo.StartCycles));
+				UE_LOG_REPWRITER(Verbose, "Blocked Object %ls was sent after waiting for %f s", *NetRefHandleManager->PrintObjectFromIndex(BatchObjectInfo.InternalIndex), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CannotSendInfo.StartCycles));
 			}
 		}
 #endif
@@ -4363,12 +4363,12 @@ void FReplicationWriter::EndWrite()
 		// See if we failed to write any objects
 		if (NumPendingAdditionallySchedule1dObjects)
 		{
-			UE_LOG_REPWRITER(VeryVerbose, TEXT("FReplicationWriter::EndWrite() Has %u more scheduled objects to write"), NumPendingAdditionallySchedule1dObjects);
+			UE_LOG_REPWRITER(VeryVerbose, "FReplicationWriter::EndWrite() Has %u more scheduled objects to write", NumPendingAdditionallySchedule1dObjects);
 		}
 		
 		if (NumPendingObjectsToWrite)
 		{
-			UE_LOG_REPWRITER(VeryVerbose, TEXT("FReplicationWriter::EndWrite() Has %u more objects with dirty data"), NumPendingObjectsToWrite);
+			UE_LOG_REPWRITER(VeryVerbose, "FReplicationWriter::EndWrite() Has %u more objects with dirty data", NumPendingObjectsToWrite);
 		}
 #endif
 

@@ -16,9 +16,9 @@
 #include "IPlatformFilePak.h"
 #include "Stats/Stats.h"
 
-#define LOG_SOURCE_CHUNKINSTALL(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, TEXT("InstallBundleSourcePlatformChunkInstall: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_CHUNKINSTALL(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, "InstallBundleSourcePlatformChunkInstall: " Format, ##__VA_ARGS__)
 
-#define LOG_SOURCE_CHUNKINSTALL_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, TEXT("InstallBundleSourcePlatformChunkInstall: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_CHUNKINSTALL_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, "InstallBundleSourcePlatformChunkInstall: " Format, ##__VA_ARGS__)
 
 
 
@@ -134,7 +134,7 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformChunkInstall::Init(TSha
 		InitInfo.Error = UE::InstallBundleManager::InitBuildMetaDataNotFound(TEXT("Platform chunk installer doesn't support bundles or this is not a packaged build, attempting to fallback to next bundle source."));
 		InitInfo.bShouldUseFallbackSource = true;
 
-		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("%s"), *InitInfo.Error->CreateErrorMessage().ToString());
+		LOG_SOURCE_CHUNKINSTALL(Display, "%ls", *InitInfo.Error->CreateErrorMessage().ToString());
 
 		return InitInfo;
 	}
@@ -151,7 +151,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 	// Handle retrying init if recoverable
 	if (InitState == EInstallBundleManagerInitState::Failed)
 	{
-		LOG_SOURCE_CHUNKINSTALL(Warning, TEXT("Retrying initialization"));
+		LOG_SOURCE_CHUNKINSTALL(Warning, "Retrying initialization");
 		InitState = EInstallBundleManagerInitState::NotInitialized;
 	}
 
@@ -194,7 +194,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		// cache all named chunks
 		Context->NamedChunks.Append( Context->PlatformChunkInstall->GetNamedChunksByType(ENamedChunkType::OnDemand) );
 		Context->NamedChunks.Append( Context->PlatformChunkInstall->GetNamedChunksByType(ENamedChunkType::Language) );
-		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Platform chunk install has %d named chunks"), Context->NamedChunks.Num() );
+		LOG_SOURCE_CHUNKINSTALL(Display, "Platform chunk install has %d named chunks", Context->NamedChunks.Num() );
 
 		// create bundles & chunk data
 		TSet<FName> KnownNamedChunks;
@@ -271,7 +271,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 				}
 			}
 
-			LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Initialized chunk %s (%d) for bundle %s %s"), *PlatformChunkName, PlatformChunkID, *BundleName.ToString(), (Context->NamedChunks.Contains(BundleInfo.NamedChunk)) ? TEXT("") : TEXT("...not named chunk!") );
+			LOG_SOURCE_CHUNKINSTALL(Display, "Initialized chunk %ls (%d) for bundle %ls %s", *PlatformChunkName, PlatformChunkID, *BundleName.ToString(), (Context->NamedChunks.Contains(BundleInfo.NamedChunk)) ? "" : "...not named chunk!" );
 		}
 
 		// collect pak search directories
@@ -342,19 +342,19 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 
 			for (const auto& BundleInfo : BundleInfoMap)
 			{
-				LOG_SOURCE_CHUNKINSTALL(Display, TEXT("%32s -> %-32s (%d file paths)"), *BundleInfo.Key.ToString(), *BundleInfo.Value.NamedChunk.ToString(), BundleInfo.Value.FilePaths.Num());
+				LOG_SOURCE_CHUNKINSTALL(Display, "%32ls -> %-32ls (%d file paths)", *BundleInfo.Key.ToString(), *BundleInfo.Value.NamedChunk.ToString(), BundleInfo.Value.FilePaths.Num());
 			}
-			LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Initialization completed - %d bundles, %d named chunks"), BundleInfoMap.Num(), NamedChunks.Num() );
+			LOG_SOURCE_CHUNKINSTALL(Display, "Initialization completed - %d bundles, %d named chunks", BundleInfoMap.Num(), NamedChunks.Num() );
 			InitState = EInstallBundleManagerInitState::Succeeded;
 		}
 		else
 		{
-			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
+			LOG_SOURCE_CHUNKINSTALL(Error, "Initialization Failed - %ls", *InitInfo.Error->CreateErrorMessage().ToString());
 			InitState = EInstallBundleManagerInitState::Failed;
 		}
 
 		const FString InitResultString = InitInfo.Error.IsSet() ? InitInfo.Error->CreateErrorMessage().ToString() : TEXT("OK");
-		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Fire Init Analytic: %s"), *InitResultString);
+		LOG_SOURCE_CHUNKINSTALL(Display, "Fire Init Analytic: %ls", *InitResultString);
 		InstallBundleManagerAnalytics::FireEvent_InitBundleSourcePlatformChunkInstallComplete(AnalyticsProvider.Get(), InitResultString);
 
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
@@ -367,13 +367,13 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		if (bSuccess)
 		{
 			// next start the async bundle initialize
-			LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Platform chunk installer init succeeded") );
+			LOG_SOURCE_CHUNKINSTALL(Display, "Platform chunk installer init succeeded" );
 			InstallBundleUtil::StartInstallBundleAsyncIOTask(GeneralAsyncTasks, MoveTemp(AsyncInit), MoveTemp(OnAsyncInitComplete));
 		}
 		else
 		{
 			Context->InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("platform chunk installer async init failed"));
-			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - %s"), *Context->InitError->CreateErrorMessage().ToString());
+			LOG_SOURCE_CHUNKINSTALL(Error, "Initialization Failed - %ls", *Context->InitError->CreateErrorMessage().ToString());
 			OnAsyncInitComplete();
 		}
 	};
@@ -491,7 +491,7 @@ EInstallBundleSourceBundleSkipReason FInstallBundleSourcePlatformChunkInstall::G
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_CHUNKINSTALL(Verbose, TEXT("Skipping Bundle %s - no equivalent platform named chunk - allowing anyway"), *BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL(Verbose, "Skipping Bundle %ls - no equivalent platform named chunk - allowing anyway", *BundleName.ToString());
 		return SkipReason;
 	}
 
@@ -502,7 +502,7 @@ EInstallBundleSourceBundleSkipReason FInstallBundleSourcePlatformChunkInstall::G
 	}
 	if (SkipLanguageBundlesIfNotForCurrentLocale && !PlatformChunkInstall->IsNamedChunkForCurrentLocale(BundleInfo->NamedChunk))
 	{
-		LOG_SOURCE_CHUNKINSTALL(Verbose, TEXT("Skipping Bundle %s - Locale not current"), *BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL(Verbose, "Skipping Bundle %ls - Locale not current", *BundleName.ToString());
 		SkipReason |= EInstallBundleSourceBundleSkipReason::LanguageNotCurrent;
 	}
 
@@ -512,29 +512,29 @@ EInstallBundleSourceBundleSkipReason FInstallBundleSourcePlatformChunkInstall::G
 
 void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpdateContentBundleContext Context)
 {
-	LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Bundle %s"), *Context.BundleName.ToString());
+	LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Requesting Bundle %ls", *Context.BundleName.ToString());
 
 	// sanity check the request
 	bool bFailed = false;
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(Context.BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is unknown"), *Context.BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is unknown", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if (!NamedChunks.Contains(BundleInfo->NamedChunk))
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is not named chunk"), *Context.BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is not named chunk", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if (ContentRequests.ContainsByPredicate([BundleName = Context.BundleName](const FContentRequestRef& ContentRequest) { return ContentRequest->BundleName == BundleName; }))
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s install already in progress (named chunk: %s)"), *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls install already in progress (named chunk: %ls)", *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
 		bFailed = true;
 	}
 	else if (PlatformChunkInstall->GetNamedChunkLocation(BundleInfo->NamedChunk) == EChunkLocation::LocalFast)
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle request %s finished. (named chunk %s already installed)"), *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString() );
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle request %ls finished. (named chunk %ls already installed)", *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString() );
 
 		// send the completion callback immediately
 		FInstallBundleSourceUpdateContentResultInfo ResultInfo;
@@ -568,7 +568,7 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 		}
 		else
 		{
-			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s failed to start"), *Context.BundleName.ToString());
+			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls failed to start", *Context.BundleName.ToString());
 			bFailed = true;
 		}
 	}
@@ -586,29 +586,29 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 
 void FInstallBundleSourcePlatformChunkInstall::RequestReleaseContent(FRequestReleaseContentBundleContext Context)
 {
-	LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Release Bundle %s"), *Context.BundleName.ToString());
+	LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Requesting Release Bundle %ls", *Context.BundleName.ToString());
 
 	// sanity check the request
 	bool bFailed = false;
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(Context.BundleName);
 	if (BundleInfo == nullptr)
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is unknown"), *Context.BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is unknown", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if (!NamedChunks.Contains(BundleInfo->NamedChunk))
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle %s is not named chunk"), *Context.BundleName.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is not named chunk", *Context.BundleName.ToString());
 		bFailed = true;
 	}
 	else if ( ContentReleaseRequests.ContainsByPredicate( [BundleName = Context.BundleName](const FContentReleaseRequestRef& ContentReleaseRequest) { return ContentReleaseRequest->BundleName == BundleName; } ))
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s removal already in progress (named chunk: %s)"), *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls removal already in progress (named chunk: %ls)", *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
 		bFailed = true;
 	}
 	else if (PlatformChunkInstall->GetNamedChunkLocation(BundleInfo->NamedChunk) == EChunkLocation::NotAvailable)
 	{
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s is already uninstalled (named chunk: %s)"), *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls is already uninstalled (named chunk: %ls)", *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
 
 		FInstallBundleSourceReleaseContentResultInfo ResultInfo;
 		ResultInfo.BundleName = Context.BundleName;
@@ -633,7 +633,7 @@ void FInstallBundleSourcePlatformChunkInstall::RequestReleaseContent(FRequestRel
 		}
 		else
 		{
-			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle remove %s failed"), *Context.BundleName.ToString());
+			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle remove %ls failed", *Context.BundleName.ToString());
 			bFailed = true;
 		}
 	}
@@ -665,7 +665,7 @@ void FInstallBundleSourcePlatformChunkInstall::CancelBundles(TArrayView<const FN
 			if (BundleInfo != nullptr)
 			{
 				bool bCancelled = PlatformChunkInstall->CancelNamedChunkInstall(BundleInfo->NamedChunk);
-				LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Named chunk %s cancellation for bundle %s returned %s"), *BundleInfo->NamedChunk.ToString(), *BundleName.ToString(), *LexToString(bCancelled) );
+				LOG_SOURCE_CHUNKINSTALL(Display, "Named chunk %ls cancellation for bundle %ls returned %ls", *BundleInfo->NamedChunk.ToString(), *BundleName.ToString(), *LexToString(bCancelled) );
 			}
 		}
 	}
@@ -701,7 +701,7 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 
 		if (Request->bCancelled)
 		{
-			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s cancelled"), *Request->BundleName.ToString());
+			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle %ls cancelled", *Request->BundleName.ToString());
 
 			FInstallBundleSourceUpdateContentResultInfo ResultInfo;
 			ResultInfo.BundleName = Request->BundleName;
@@ -711,7 +711,7 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 		}
 		else
 		{
-			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle request %s finished. IsInstalled: %s, Succeeded: %s"), *Request->BundleName.ToString(), *LexToString(Param.bIsInstalled), *LexToString(Param.bHasSucceeded) );
+			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle request %ls finished. IsInstalled: %ls, Succeeded: %ls", *Request->BundleName.ToString(), *LexToString(Param.bIsInstalled), *LexToString(Param.bHasSucceeded) );
 
 			// send the completion callback
 			FInstallBundleSourceUpdateContentResultInfo ResultInfo;
@@ -746,7 +746,7 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 			continue;
 		}
 
-		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle remove request %s finished. IsInstalled: %s, Succeeded: %s"), *Request->BundleName.ToString(), *LexToString(Param.bIsInstalled), *LexToString(Param.bHasSucceeded) );
+		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle remove request %ls finished. IsInstalled: %ls, Succeeded: %ls", *Request->BundleName.ToString(), *LexToString(Param.bIsInstalled), *LexToString(Param.bHasSucceeded) );
 
 		// send the completion callback
 		FInstallBundleSourceReleaseContentResultInfo ResultInfo;

@@ -10,9 +10,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Stats/Stats.h"
 
-#define LOG_SOURCE_PLATFORMBASE(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, TEXT("InstallBundleSourcePlatformBase: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_PLATFORMBASE(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, "InstallBundleSourcePlatformBase: " Format, ##__VA_ARGS__)
 
-#define LOG_SOURCE_PLATFORMBASE_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, TEXT("InstallBundleSourcePlatformBase: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_PLATFORMBASE_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, "InstallBundleSourcePlatformBase: " Format, ##__VA_ARGS__)
 
 
 FInstallBundleSourcePlatformBase::FInstallBundleSourcePlatformBase()
@@ -48,7 +48,7 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformBase::Init(
 		InitState = EInstallBundleManagerInitState::Failed;
 		InitInfo.Error = UE::InstallBundleManager::InitConfigurationError();
 
-		LOG_SOURCE_PLATFORMBASE(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
+		LOG_SOURCE_PLATFORMBASE(Error, "Initialization Failed - %ls", *InitInfo.Error->CreateErrorMessage().ToString());
 		return InitInfo;
 	}
 

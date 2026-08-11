@@ -15,12 +15,12 @@
 #endif 
 
 #if UE_NET_ENABLE_STRING_TOKEN_LOG
-#	define UE_LOG_STRINGTOKEN(Format, ...)  UE_LOG(LogNetToken, Verbose, Format, ##__VA_ARGS__)
+#	define UE_LOG_STRINGTOKEN(Format, ...)  UE_LOGF(LogNetToken, Verbose, Format, ##__VA_ARGS__)
 #else
 #	define UE_LOG_STRINGTOKEN(...)
 #endif
 
-#define UE_LOG_STRINGTOKEN_WARNING(Format, ...)  UE_LOG(LogNetToken, Warning, Format, ##__VA_ARGS__)
+#define UE_LOG_STRINGTOKEN_WARNING(Format, ...)  UE_LOGF(LogNetToken, Warning, Format, ##__VA_ARGS__)
 
 namespace UE::Net
 {
@@ -35,7 +35,7 @@ FNetToken FStringTokenStore::GetOrCreateToken(const TCHAR* Name, uint32 Length)
 		if (!Result.IsValid())		
 		{
 			Result = CreateAndStoreTokenForKey(Key);
-			UE_LOG_STRINGTOKEN(TEXT("FStringTokenStore::GetOrCreateToken - Created %s for %s"), *Result.ToString(), Name);
+			UE_LOG_STRINGTOKEN("FStringTokenStore::GetOrCreateToken - Created %ls for %ls", *Result.ToString(), Name);
 		}
 	}
 

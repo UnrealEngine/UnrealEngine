@@ -20,7 +20,7 @@
 	constexpr uint64 MaxErrorCount = 100; \
 	if (++ErrorCount <= MaxErrorCount) \
 	{ \
-		UE_LOG(LogTraceServices, Error, TEXT("[LoadTime] ") __VA_ARGS__); \
+		UE_LOGF(LogTraceServices, Error, "[LoadTime] " __VA_ARGS__); \
 		if (ErrorCount == MaxErrorCount) \
 		{ \
 			UE_LOGF(LogTraceServices, Error, "[LoadTime] Too many errors! Further LoadTime analysis errors will not be reported anymore."); \
@@ -34,7 +34,7 @@
 	constexpr uint64 MaxWarningCount = 100; \
 	if (++WarningCount <= MaxWarningCount) \
 	{ \
-		UE_LOG(LogTraceServices, Warning, TEXT("[LoadTime] ") __VA_ARGS__); \
+		UE_LOGF(LogTraceServices, Warning, "[LoadTime] " __VA_ARGS__); \
 		if (WarningCount == MaxWarningCount) \
 		{ \
 			UE_LOGF(LogTraceServices, Warning, "[LoadTime] Too many warnings! Further LoadTime analysis warnings will not be reported anymore."); \
@@ -46,7 +46,7 @@
 #define UE_LOAD_TIME_TRACE_ANALYSIS_WARNING_EX(...) //UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(__VA_ARGS__)
 
 // Macro to log the important "LoadTime" trace analysis stats.
-#define UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Severity, ...) { UE_LOG(LogTraceServices, Severity, TEXT("[LoadTime] ") __VA_ARGS__); }
+#define UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Severity, ...) { UE_LOGF(LogTraceServices, Severity, "[LoadTime] " __VA_ARGS__); }
 
 // Debug macro to log the name and parameters of "LoadTime" trace events analyzed.
 #define UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(...) //{ UE_LOG(LogTraceServices, Log, TEXT("[LoadTime] ") __VA_ARGS__); }
@@ -155,14 +155,14 @@ void FAsyncLoadingTraceAnalyzer::OnAnalysisEnd()
 {
 	if (ErrorCount > 0)
 	{
-		UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Error, TEXT("%llu errors, %llu warnings"), ErrorCount, WarningCount);
+		UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Error, "%llu errors, %llu warnings", ErrorCount, WarningCount);
 	}
 	else if (WarningCount > 0)
 	{
-		UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Warning, TEXT("%llu errors, %llu warnings"), ErrorCount, WarningCount);
+		UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Warning, "%llu errors, %llu warnings", ErrorCount, WarningCount);
 	}
 
-	UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Log, TEXT("Analysis completed (%d threads, %d active async packages, %d active requests + %d fake requests, %d active linkers, %d active batches, %d exports, %d classes)."),
+	UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Log, "Analysis completed (%d threads, %d active async packages, %d active requests + %d fake requests, %d active linkers, %d active batches, %d exports, %d classes).",
 		ThreadStatesMap.Num(),
 		ActiveAsyncPackagesMap.Num(),
 		ActiveRequestsMap.Num(),
@@ -251,12 +251,12 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			}
 			else
 			{
-				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown PackageInfo!"));
+				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown PackageInfo!");
 			}
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 		}
 		break;
 	}
@@ -275,7 +275,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			PackageInfo = AsyncPackage->PackageInfo;
 			if (!PackageInfo)
 			{
-				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown PackageInfo!"));
+				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown PackageInfo!");
 			}
 		}
 		else
@@ -289,7 +289,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 					Linker->PackageInfo = PackageInfo;
 					if (!PackageInfo)
 					{
-						UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown PackageInfo!"));
+						UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown PackageInfo!");
 					}
 				}
 				else
@@ -309,7 +309,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			}
 			else
 			{
-				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 			}
 		}
 
@@ -333,13 +333,13 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 
 		if (ThreadState.CpuScopeStackDepth <= 0)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndProcessSummary without Begin event!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndProcessSummary without Begin event!");
 			break;
 		}
 
 		if (ThreadState.GetCurrentScopeEventType() != LoadTimeProfilerObjectEventType_None)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndProcessSummary does not match the Begin event type!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndProcessSummary does not match the Begin event type!");
 			break;
 		}
 
@@ -392,7 +392,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			}
 			else
 			{
-				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 			}
 		}
 #if UE_LOAD_TIME_TRACE_ANALYSIS_BACKWARD_COMPATIBILITY
@@ -400,7 +400,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		{
 			if (!Linker->PackageInfo)
 			{
-				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown PackageInfo!"));
+				UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown PackageInfo!");
 				if (!UnknownPackageInfo)
 				{
 					UnknownPackageInfo = &LoadTimeProfilerProvider.CreatePackage();
@@ -414,7 +414,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 #endif // UE_LOAD_TIME_TRACE_ANALYSIS_BACKWARD_COMPATIBILITY
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 		}
 		ThreadState.EnterScope(Time, &Export, LoadTimeProfilerObjectEventType_Create);
 		Session.UpdateDurationSeconds(Time);
@@ -433,13 +433,13 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 
 		if (ThreadState.CpuScopeStackDepth <= 0)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndCreateExport without Begin event!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndCreateExport without Begin event!");
 			break;
 		}
 
 		if (ThreadState.GetCurrentScopeEventType() != LoadTimeProfilerObjectEventType_Create)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndCreateExport does not match the Begin event type!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndCreateExport does not match the Begin event type!");
 			break;
 		}
 
@@ -453,7 +453,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown export scope!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown export scope!");
 		}
 		ThreadState.LeaveScope(Time);
 		Session.UpdateDurationSeconds(Time);
@@ -505,13 +505,13 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 
 		if (ThreadState.CpuScopeStackDepth <= 0)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndSerializeExport without Begin event!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndSerializeExport without Begin event!");
 			break;
 		}
 
 		if (ThreadState.GetCurrentScopeEventType() != LoadTimeProfilerObjectEventType_Serialize)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndSerializeExport does not match the Begin event type!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndSerializeExport does not match the Begin event type!");
 			break;
 		}
 
@@ -545,7 +545,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Invalid PostLoad scope!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Invalid PostLoad scope!");
 		}
 		break;
 	}
@@ -601,13 +601,13 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 
 		if (ThreadState.CpuScopeStackDepth <= 0)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndPostLoadObject without Begin event!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndPostLoadObject without Begin event!");
 			break;
 		}
 
 		if (ThreadState.GetCurrentScopeEventType() != LoadTimeProfilerObjectEventType_PostLoad)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndPostLoadObject does not match the Begin event type!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndPostLoadObject does not match the Begin event type!");
 			break;
 		}
 
@@ -723,7 +723,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown Request!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown Request!");
 		}
 		break;
 	}
@@ -772,7 +772,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Invalid request group!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Invalid request group!");
 		}
 		break;
 	}
@@ -856,7 +856,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 		}
 		break;
 	}
@@ -895,7 +895,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown Linker!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown Linker!");
 		}
 		break;
 	}
@@ -963,7 +963,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		if (!AsyncPackageState)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 			break;
 		}
 
@@ -981,7 +981,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		if (!RequestState)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown Request!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown Request!");
 			break;
 		}
 
@@ -999,14 +999,14 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		FAsyncPackageState* AsyncPackageState = ActiveAsyncPackagesMap.FindRef(AsyncPackagePtr);
 		if (!AsyncPackageState)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown AsyncPackage!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown AsyncPackage!");
 			break;
 		}
 
 		FLinkerLoadState* LinkerState = ActiveLinkersMap.FindRef(LinkerPtr);
 		if (!LinkerState)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown Linker!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown Linker!");
 			break;
 		}
 
@@ -1068,7 +1068,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 		}
 		else
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING(TEXT("Unknown Batch!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_WARNING("Unknown Batch!");
 		}
 		break;
 	}
@@ -1117,14 +1117,14 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 
 		if (ThreadState.CpuScopeStackDepth <= 0)
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndObjectScope without Begin event!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndObjectScope without Begin event!");
 			break;
 		}
 
 #if 0 // debug
 		if (ThreadState.GetCurrentExportScopeEventType() != static_cast<ELoadTimeProfilerObjectEventType>(99)))
 		{
-			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR(TEXT("EndObjectScope does not match the Begin event type!"));
+			UE_LOAD_TIME_TRACE_ANALYSIS_ERROR("EndObjectScope does not match the Begin event type!");
 			break;
 		}
 #endif

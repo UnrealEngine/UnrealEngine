@@ -106,7 +106,7 @@ void FVersePredictsReplication::OnClientConnectionReady(AVersePredictsClientConn
 	if (!Client)
 	{
 		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(),
-			TEXT("OnClientConnectionReady: unknown connection %p; ignoring"), Connection);
+			"OnClientConnectionReady: unknown connection %p; ignoring", Connection);
 		return;
 	}
 
@@ -206,12 +206,12 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 		{
 			Uncompressed.SetNum(Writer.Tell(), EAllowShrinking::No);
 			int32 UncompressedSize = Uncompressed.Num();
-			PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("outgoing payload size: %d bytes"),
+			PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "outgoing payload size: %d bytes",
 				UncompressedSize);
 			const bool bCompressed = CompressIntoChunk(::MoveTemp(Uncompressed), Payload.Chunk);
 			if (bCompressed)
 			{
-				PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("\t compressed size: %d bytes (%d%% smaller)"),
+				PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "\t compressed size: %d bytes (%d%% smaller)",
 					Payload.Chunk.Data.Num(), int32(100 * (1.0 - Payload.Chunk.Data.Num() / float(UncompressedSize))));
 			}
 		}
@@ -248,7 +248,7 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 
 		if (!Uncompressed.IsEmpty())
 		{
-			PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("outgoing OOB size: %d bytes"),
+			PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "outgoing OOB size: %d bytes",
 				Uncompressed.Num());
 			CompressIntoChunk(::MoveTemp(Uncompressed), Payload.OOBChunk);
 		}
@@ -256,14 +256,14 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 
 	if (Payload.IsEmpty())
 	{
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("no data to send to %s; skipping"),
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "no data to send to %ls; skipping",
 			*DebugStr(Payload.Node));
 	}
 }
 
 void FVersePredictsReplication::ServerRemoveStaleClients()
 {
-	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("%hs"), __FUNCTION__);
+	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "%s", __FUNCTION__);
 
 	VersePredictsNet::FNodeSet DeadNodes;
 
@@ -275,7 +275,7 @@ void FVersePredictsReplication::ServerRemoveStaleClients()
 			continue;
 		}
 
-		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("apparently disconnected: %s"), *DebugStr(Node));
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "apparently disconnected: %ls", *DebugStr(Node));
 
 		DeadNodes.Add(Node);
 		for (auto MapIt = NodeByConnectionID.CreateIterator(); MapIt; ++MapIt)
@@ -308,7 +308,7 @@ void FVersePredictsReplication::ServerReplicateToClients()
 	check(TestEnv::GetTestMode() == TestEnv::ETestMode::ServerAndClient || AllClients.Num() <= 1);
 #endif
 
-	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("%hs"), __FUNCTION__);
+	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "%s", __FUNCTION__);
 
 	check(bReplicating);
 	bReplicating = false;
@@ -469,7 +469,7 @@ void FVersePredictsReplication::ServerWriteOneOutgoingPayloadChunk(FArchive& Net
 		VersePredictsNet::Config::ReplicationChunkSizeBytes - sizeof(VersePredictsNet::FChunkHeader);
 	static_assert(ChunkBudget > 0);
 
-	PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("send to %s (payload %d bytes remaining, oob %d bytes remaining)"),
+	PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "send to %ls (payload %d bytes remaining, oob %d bytes remaining)",
 		*DebugStr(Payload.Node), Payload.Chunk.Data.Num() - Payload.Chunk.Pos, Payload.OOBChunk.Data.Num() - Payload.OOBChunk.Pos);
 
 	WriteOneChunk(NetAr, Payload.Chunk, ChunkBudget);
@@ -576,7 +576,7 @@ void AVersePredictsClientConnection::TryRequestInitialSyncFromServer()
 		return;
 	}
 
-	PREDICTS_LOG(Verbose, NodeID(), TEXT("predicts-net-ready; telling server"));
+	PREDICTS_LOG(Verbose, NodeID(), "predicts-net-ready; telling server");
 	State = EState::Connected;
 	PredictsHooks::OnClientConnectionReady(NodeID(), this);
 	Server_OnClientConnectionReady();
@@ -617,14 +617,14 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 {
 	if (State == EState::Stale)
 	{
-		PREDICTS_LOG(VeryVerbose, NodeID(), TEXT("ignore server packet (stale connection)"));
+		PREDICTS_LOG(VeryVerbose, NodeID(), "ignore server packet (stale connection)");
 		return;
 	}
 
 #if !WITH_ENGINE
 	TGuardValue DebugNetModeGuard{TestEnv::NodeID, NodeID()};
 #endif
-	PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), TEXT("got packet from server (size = %d)"), Packet.Num());
+	PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "got packet from server (size = %d)", Packet.Num());
 
 	FMemoryReader PacketReader{Packet};
 	const bool bHaveCompletePayload = ReadOnePayloadChunk(PacketReader, PendingPayload);
@@ -633,7 +633,7 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 
 	if (bHaveCompleteOOB)
 	{
-		PREDICTS_LOG(VeryVerbose, NodeID(), TEXT("apply OOB data"));
+		PREDICTS_LOG(VeryVerbose, NodeID(), "apply OOB data");
 
 		TArray<uint8> OOBData = DecompressPayload(PendingOOBPayload);
 		PendingOOBPayload = {};
@@ -680,7 +680,7 @@ bool AVersePredictsClientConnection::ReadOnePayloadChunk(FArchive& NetAr, VerseP
 
 void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 {
-	PREDICTS_LOG_SCOPE(Verbose, NodeID(), TEXT("%hs"), __FUNCTION__);
+	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "%s", __FUNCTION__);
 
 	for (;;)
 	{
@@ -691,7 +691,7 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 				return;
 			}
 
-			PREDICTS_LOG(Verbose, NodeID(), TEXT("advancing payload queue (%d remaining)"),
+			PREDICTS_LOG(Verbose, NodeID(), "advancing payload queue (%d remaining)",
 				QueuedCompressedPayloads.Num());
 
 			VersePredictsNet::FChunk Compressed;
@@ -716,7 +716,7 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 
 void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 {
-	PREDICTS_LOG_SCOPE(Verbose, NodeID(), TEXT("ClientHandleNetUpdate"));
+	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "ClientHandleNetUpdate");
 	check(NodeID().IsClient());
 
 	FRepContext RepContext;
@@ -730,7 +730,7 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 
 	ClientRepContext.GetObjectField = [&](FVersePredictsID ObjectCellID, const FAnsiString& FieldName, VersePredictsNet::FValueRef& OutRef)
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), TEXT("get field %s.%hs"), *DebugStr(ObjectCellID), *FieldName);
+		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "get field %ls.%s", *DebugStr(ObjectCellID), *FieldName);
 
 		VersePredictsNet::FValueRef DestRef;
 		RepContext.GetObjectField(ObjectCellID, FieldName, DestRef);
@@ -791,11 +791,11 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 
 void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& RepContext)
 {
-	PREDICTS_LOG_SCOPE(Verbose, NodeID(), TEXT("ApplyPendingClientUpdate"));
+	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "ApplyPendingClientUpdate");
 
 	for (auto& [SelfID, PendingVars] : PendingClientUpdate.AllPredictsVars)
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), TEXT("commit fields of %s"), *DebugStr(SelfID));
+		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "commit fields of %ls", *DebugStr(SelfID));
 
 		for (auto& [FieldName, SrcRef] : PendingVars)
 		{
@@ -809,11 +809,11 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 				// during `ClientTryFixupMissingManagedObjectsInPendingUpdate` but then marked as
 				// garbage (eg. became irrelevant) before `ApplyPendingClientUpdate` (this function)
 				// had a chance to run.
-				PREDICTS_LOG(Verbose, NodeID(), TEXT("object was destroyed; skip writing fields"));
+				PREDICTS_LOG(Verbose, NodeID(), "object was destroyed; skip writing fields");
 				break;
 			}
 
-			PREDICTS_LOG(VeryVerbose, NodeID(), TEXT("commit `%hs`"), *FieldName);
+			PREDICTS_LOG(VeryVerbose, NodeID(), "commit `%s`", *FieldName);
 			DestRef.Prop->CopyCompleteValue(DestRef.Data, SrcRef.Data);
 		}
 
@@ -845,7 +845,7 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 	{
 		check(RepContext.ClientPostReplicationThunks);
 		TArray<TFunction<void()>> Thunks = ::MoveTemp(*RepContext.ClientPostReplicationThunks);
-		PREDICTS_LOG_SCOPE(Verbose, NodeID(), TEXT("running %d post-replication thunk(s)"), Thunks.Num());
+		PREDICTS_LOG_SCOPE(Verbose, NodeID(), "running %d post-replication thunk(s)", Thunks.Num());
 		for (TFunction<void()>& Thunk : Thunks)
 		{
 			Thunk();
@@ -887,14 +887,14 @@ void AVersePredictsClientConnection::Server_ReportRuntimeError_Implementation(
 	//       some configurable limit on client->server RPC's, beyond net.MaxConstructedPartialBunchSizeBytes.
 
 	PREDICTS_LOG(Verbose, NodeID(),
-		TEXT("got client runtime error report (CompressedSize=%d, UncompressedSize=%d)"),
+		"got client runtime error report (CompressedSize=%d, UncompressedSize=%d)",
 		CompressedPayload.Num(), UncompressedSize);
 
 
 	if (UncompressedSize <= 0)
 	{
 		PREDICTS_LOG(Warning, NodeID(),
-			TEXT("rejecting client runtime error report with invalid UncompressedSize=%d"), UncompressedSize);
+			"rejecting client runtime error report with invalid UncompressedSize=%d", UncompressedSize);
 		return;
 	}
 
@@ -902,7 +902,7 @@ void AVersePredictsClientConnection::Server_ReportRuntimeError_Implementation(
 	if (UncompressedSize > MaxUncompressedSize)
 	{
 		PREDICTS_LOG(Warning, NodeID(),
-			TEXT("rejecting client runtime error report (UncompressedSize=%d, Max=%d)"),
+			"rejecting client runtime error report (UncompressedSize=%d, Max=%d)",
 			UncompressedSize, MaxUncompressedSize);
 		return;
 	}
@@ -911,7 +911,7 @@ void AVersePredictsClientConnection::Server_ReportRuntimeError_Implementation(
 	if (!LZ4Decompress(CompressedPayload, UncompressedSize, Decompressed))
 	{
 		PREDICTS_LOG(Warning, NodeID(),
-			TEXT("rejecting malformed compressed client runtime error report (CompressedSize=%d, UncompressedSize=%d)"),
+			"rejecting malformed compressed client runtime error report (CompressedSize=%d, UncompressedSize=%d)",
 			CompressedPayload.Num(), UncompressedSize);
 		return;
 	}
@@ -922,7 +922,7 @@ void AVersePredictsClientConnection::Server_ReportRuntimeError_Implementation(
 		if (!PredictsSerializeClientErrorReport(Report, Reader) || !Reader.AtEnd())
 		{
 			PREDICTS_LOG(Warning, NodeID(),
-				TEXT("rejecting malformed client runtime error report payload (Size=%d)"), Decompressed.Num());
+				"rejecting malformed client runtime error report payload (Size=%d)", Decompressed.Num());
 			return;
 		}
 	}

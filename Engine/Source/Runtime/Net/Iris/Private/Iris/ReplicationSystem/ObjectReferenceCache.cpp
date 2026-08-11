@@ -56,8 +56,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogIrisReferences, Log, UE_NET_REFERENCECACHE_LOG_COMPILE_VERBOSITY);
 
-#define UE_LOG_REFERENCECACHE(Verbosity, Format, ...)  UE_LOG(LogIrisReferences, Verbosity, Format, ##__VA_ARGS__)
-#define UE_CLOG_REFERENCECACHE(Condition, Verbosity, Format, ...)  UE_CLOG(Condition, LogIrisReferences, Verbosity, Format, ##__VA_ARGS__)
+#define UE_LOG_REFERENCECACHE(Verbosity, Format, ...)  UE_LOGF(LogIrisReferences, Verbosity, Format, ##__VA_ARGS__)
+#define UE_CLOG_REFERENCECACHE(Condition, Verbosity, Format, ...)  UE_CLOGF(Condition, LogIrisReferences, Verbosity, Format, ##__VA_ARGS__)
 
 namespace UE::Net::Private
 {
@@ -316,7 +316,7 @@ FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObj
 	}
 	else
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT("FObjectReferenceCache::PreRegisterObjectReferenceHandle attempted to create new handle for object %s but this is not the reference authority (it's a client)."), *GetFullNameSafe(Object));
+		UE_LOG_REFERENCECACHE(Error, "FObjectReferenceCache::PreRegisterObjectReferenceHandle attempted to create new handle for object %ls but this is not the reference authority (it's a client).", *GetFullNameSafe(Object));
 		ensureMsgf(false, TEXT("FObjectReferenceCache::PreRegisterObjectReferenceHandle attempted to create new handle without having reference authority."));
 	}
 
@@ -386,7 +386,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 
 				if (bOuterChainValid)
 				{
-					UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Found existing %s for ObjectPath %s Object: %s (0x%p), OuterNetRefHandle: %s"),
+					UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::CreateObjectReferenceHandle Found existing %ls for ObjectPath %ls Object: %ls (0x%p), OuterNetRefHandle: %ls",
 					*CachedObject.NetRefHandle.ToString(), ToCStr(Object->GetPathName()), *GetNameSafe(Object), Object, *CachedObject.OuterNetRefHandle.ToString());
 					OutReference = MakeNetObjectReference(CachedObject);
 
@@ -394,7 +394,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 				}
 			}
 
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Removed %s from ObjectToNetReferenceHandle due to stale cache. Cached Object (0x%p).  New object %s (0x%p)"),
+			UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::CreateObjectReferenceHandle Removed %ls from ObjectToNetReferenceHandle due to stale cache. Cached Object (0x%p).  New object %ls (0x%p)",
 				*CachedObject.NetRefHandle.ToString(), CachedObject.ObjectKey, *GetNameSafe(Object), Object);
 
 			ObjectToNetReferenceHandle.Remove(CachedObject.ObjectKey);
@@ -403,7 +403,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 
 			if (RefHandle.IsStatic())
 			{
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle clearing stale cache for static handle %s. Cached Object (0x%p).  New object %s (0x%p)"),
+				UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::CreateObjectReferenceHandle clearing stale cache for static handle %ls. Cached Object (0x%p).  New object %ls (0x%p)",
 					*CachedObject.NetRefHandle.ToString(), CachedObject.ObjectKey, *GetNameSafe(Object), Object);
 
 				// Note we only cleanse the object reference
@@ -414,7 +414,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 			}
 			else
 			{
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle removing cache for handle %s. Cached Object (0x%p). New object %s (0x%p)"),
+				UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::CreateObjectReferenceHandle removing cache for handle %ls. Cached Object (0x%p). New object %ls (0x%p)",
 					*CachedObject.NetRefHandle.ToString(), CachedObject.ObjectKey, *GetNameSafe(Object), Object);
 
 				ReferenceHandleToCachedReference.Remove(RefHandle);
@@ -422,7 +422,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 		}
 		else
 		{
-			UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::CreateObjectReferenceInternal removed %s from ObjectToNetReferenceHandle due to mismatch with cache. Object %s (0x%p) "), *RefHandle.ToString(), *GetNameSafe(Object), Object);
+			UE_LOG_REFERENCECACHE(Warning, "ObjectReferenceCache::CreateObjectReferenceInternal removed %ls from ObjectToNetReferenceHandle due to mismatch with cache. Object %ls (0x%p) ", *RefHandle.ToString(), *GetNameSafe(Object), Object);
 			ObjectToNetReferenceHandle.Remove(Object);
 			RefHandlePtr = nullptr;
 		}
@@ -577,7 +577,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	}
 #endif
 	
-	UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Adding %s to ObjectToNetReferenceHandle and Cache for ObjectPath %s, Name: %s, Object (0x%p), OuterNetRefHandle: %s"), 
+	UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::CreateObjectReferenceHandle Adding %ls to ObjectToNetReferenceHandle and Cache for ObjectPath %ls, Name: %ls, Object (0x%p), OuterNetRefHandle: %ls", 
 		*CachedObject.NetRefHandle.ToString(), ToCStr(Object->GetPathName()), *GetNameSafe(Object), Object, *CachedObject.OuterNetRefHandle.ToString());
 
 	// Create reference
@@ -607,7 +607,7 @@ FNetRefHandle FObjectReferenceCache::GetObjectReferenceHandleFromObject(const UO
 		const FCachedNetObjectReference* CachedObjectPtr = ReferenceHandleToCachedReference.Find(*Reference);
 		if (CachedObjectPtr == nullptr)
 		{
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::GetObjectReferenceHandleFromObject removed %s from ObjectToNetReferenceHandle due to ReferenceHandleToCachedReference not holding the handle. For Object %s (0x%p) "), *Reference->ToString(), *GetNameSafe(Object), Object);
+			UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::GetObjectReferenceHandleFromObject removed %ls from ObjectToNetReferenceHandle due to ReferenceHandleToCachedReference not holding the handle. For Object %ls (0x%p) ", *Reference->ToString(), *GetNameSafe(Object), Object);
 			const_cast<TMap<const UObject*, FNetRefHandle>&>(ObjectToNetReferenceHandle).Remove(Object);
 			return FNetRefHandle::GetInvalid();
 		}
@@ -618,14 +618,14 @@ FNetRefHandle FObjectReferenceCache::GetObjectReferenceHandleFromObject(const UO
 		const UObject* ExistingObject = CachedObject.Object.Get(bEvenIfGarbage);
 		if (ExistingObject == Object)
 		{
-			UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::GetObjectReferenceHandleFromObject Found existing %s for Object %s, OuterNetRefHandle: %s"), *CachedObject.NetRefHandle.ToString(), ToCStr(Object->GetPathName()), *CachedObject.OuterNetRefHandle.ToString());
+			UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::GetObjectReferenceHandleFromObject Found existing %ls for Object %ls, OuterNetRefHandle: %ls", *CachedObject.NetRefHandle.ToString(), ToCStr(Object->GetPathName()), *CachedObject.OuterNetRefHandle.ToString());
 			
 			return *Reference;
 		}
 		else
 		{
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::Found %s cached RefHandle %s for object %s (0x%p) but cache was holding an invalid object."), 
-				CachedObject.Object.IsStale() ? TEXT("Stale") : TEXT("UnResolved"), *CachedObject.NetRefHandle.ToString(), *GetNameSafe(Object), Object);
+			UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::Found %s cached RefHandle %ls for object %ls (0x%p) but cache was holding an invalid object.", 
+				CachedObject.Object.IsStale() ? "Stale" : "UnResolved", *CachedObject.NetRefHandle.ToString(), *GetNameSafe(Object), Object);
 		}
 	}
 
@@ -639,7 +639,7 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 	check(IsValid(Object));
 	check(RefHandle.IsCompleteHandle());
 
-	UE_LOG_REFERENCECACHE(Verbose, TEXT("%hs: Binding Handle: %s to Object: %s (0x%p)" ), __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object);
+	UE_LOG_REFERENCECACHE(Verbose, "%s: Binding Handle: %ls to Object: %ls (0x%p)", __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object);
 #if UE_NET_VALIDATE_REFERENCECACHE
 	// Dynamic object might have been referenced before it gets replicated, then it will then already be registered (with a path relative to its outer)
 	if (FNetRefHandle* ExistingHandle = ObjectToNetReferenceHandle.Find(Object))
@@ -648,7 +648,7 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 		{
 			if (ExistingCachedObject->NetRefHandle != RefHandle)
 			{
-				UE_LOG_REFERENCECACHE(Warning, TEXT("%hs: Detected conflicting Ref %s: Received: %s, Object: %s (0x%p)"), __FUNCTION__, *ExistingCachedObject->NetRefHandle.ToString(),
+				UE_LOG_REFERENCECACHE(Warning, "%s: Detected conflicting Ref %ls: Received: %ls, Object: %ls (0x%p)", __FUNCTION__, *ExistingCachedObject->NetRefHandle.ToString(),
 									  *RefHandle.ToString(), *GetNameSafe(Object), Object);
 				ensure(false);
 			}
@@ -659,7 +659,7 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 	// The object could already be known as it has been exported as a reference prior to being replicated to this connection
 	if (FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle))
 	{
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("%hs: Updating handle:%s to Object: %s (0x%p). Previous ptr: (0x%p)"), __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object, CacheObjectPtr->ObjectKey);
+		UE_LOG_REFERENCECACHE(Verbose, "%s: Updating handle:%ls to Object: %ls (0x%p). Previous ptr: (0x%p)", __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object, CacheObjectPtr->ObjectKey);
 
 		// Patch-up object pointers
 		CacheObjectPtr->Object = MakeWeakObjectPtr(const_cast<UObject*>(Object));
@@ -676,7 +676,7 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 		CachedObject.NetRefHandle = RefHandle;
 		CachedObject.OuterNetRefHandle = FNetRefHandle::GetInvalid();
 
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("%hs: Adding new cache entry for: %s with Object: %s (0x%p)."), __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object);
+		UE_LOG_REFERENCECACHE(Verbose, "%s: Adding new cache entry for: %ls with Object: %ls (0x%p).", __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object);
 
 		ReferenceHandleToCachedReference.Add(RefHandle, CachedObject);
 	}
@@ -699,7 +699,7 @@ void FObjectReferenceCache::AddPreRegisteredReference(FNetRefHandle RefHandle, c
 	}
 	else
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT("FObjectReferenceCache::AddPreRegisteredReference attempted to associate handle %s with object %s on the reference authority (server)."), *RefHandle.ToString(), *GetFullNameSafe(Object));
+		UE_LOG_REFERENCECACHE(Error, "FObjectReferenceCache::AddPreRegisteredReference attempted to associate handle %ls with object %ls on the reference authority (server).", *RefHandle.ToString(), *GetFullNameSafe(Object));
 		ensureMsgf(false, TEXT("FObjectReferenceCache::AddPreRegisteredReference attempted to associate a handle with an object on the reference authority."));
 	}
 }
@@ -728,7 +728,7 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 				const FNetRefHandle ExistingRefHandle = ObjectIt.Value();
 				if (ExistingRefHandle == ExpectedRefHandle)
 				{
-					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s removed from ObjectToNetReferenceHandle Object: (0x%p)."), 
+					UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: %ls removed from ObjectToNetReferenceHandle Object: (0x%p).", 
 						*ExpectedRefHandle.ToString(), ObjectKeyToRemove);
 					ObjectIt.RemoveCurrent();
 				}
@@ -736,19 +736,19 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 				{
 					// If we have an existing handle associated with the Object that differs from the one stored in the cache it means that the client might have destroyed the instance without notifying the replication system
 					// and reused the instance, if that is the case we just leave the association as it is
-					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: ExistingReference %s != RefHandle being removed: %s, Object: %s (0x%p) "), 
+					UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: ExistingReference %ls != RefHandle being removed: %ls, Object: %ls (0x%p) ", 
 						*(ExistingRefHandle.ToString()), *ExpectedRefHandle.ToString(), *GetNameSafe(ObjectKeyToRemove), ObjectKeyToRemove);
 				}
 			}
 			else
 			{
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: %s (0x%p). Skipped removing since ObjectToNetReferenceHandle had no entry"), 
+				UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: %ls, Object: %ls (0x%p). Skipped removing since ObjectToNetReferenceHandle had no entry", 
 					*ExpectedRefHandle.ToString(), *GetNameSafe(ObjectKeyToRemove), ObjectKeyToRemove);
 			}
 		}
 	};
 
-	UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: %s (0x%p)"), *RefHandle.ToString(), *GetNameSafe(Object), Object);
+	UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: %ls, Object: %ls (0x%p)", *RefHandle.ToString(), *GetNameSafe(Object), Object);
 
 	// We create an iterator to avoid having to find the key twice
 	TMap<FNetRefHandle, FCachedNetObjectReference>::TKeyIterator It = ReferenceHandleToCachedReference.CreateKeyIterator(RefHandle);
@@ -779,7 +779,7 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 			{
 				if (FCachedNetObjectReference* SubObjectRef = ReferenceHandleToCachedReference.Find(SubRefHandle))
 				{
-					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s invalidating subref %s. Object: %s Pointer: %p"),
+					UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: %ls invalidating subref %ls. Object: %ls Pointer: %p",
 						*RefHandle.ToString(), *SubRefHandle.ToString(),
 						SubObjectRef->Object.Get() ? *SubObjectRef->Object->GetName() : TEXT("NULL"), SubObjectRef->ObjectKey);
 
@@ -797,7 +797,7 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 		// Keep the dynamic root present (invalidated) so an in-flight reference can still serialize; evict later when index is freed
 		if (!CachedItemToRemove.RelativePath.IsValid())
 		{
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: (0x%p). Invalidating cache and deferring eviction"),
+			UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: %ls, Object: (0x%p). Invalidating cache and deferring eviction",
 				*RefHandle.ToString(), Object);
 			CachedItemToRemove.ObjectKey = nullptr;
 			CachedItemToRemove.Object.Reset();
@@ -805,7 +805,7 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 		}
 		else
 		{
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: (0x%p). Clearing cache reference to (0x%p)"),
+			UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::RemoveReference: %ls, Object: (0x%p). Clearing cache reference to (0x%p)",
 				*RefHandle.ToString(), Object, CachedItemToRemove.ObjectKey);
 			CachedItemToRemove.ObjectKey = nullptr;
 			CachedItemToRemove.Object.Reset();
@@ -908,11 +908,11 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			FNetRefHandle* ExistingRefHandle = ObjectToNetReferenceHandle.Find(Object);
 			if (ExistingRefHandle && *ExistingRefHandle != RefHandle)
 			{
-				UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::ResolveObjectRefererenceHandle detected potential conflicting references: %s and %s"), *RefHandle.ToString(), *(ExistingRefHandle->ToString()));
+				UE_LOG_REFERENCECACHE(Warning, "ObjectReferenceCache::ResolveObjectRefererenceHandle detected potential conflicting references: %ls and %ls", *RefHandle.ToString(), *(ExistingRefHandle->ToString()));
 			}
 		}
 #endif
-		UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::ResolveObjectRefererenceHandle Found existing object for %s for Object: %s Pointer: 0x%p"), *RefHandle.ToString(), ToCStr(Object->GetPathName()), Object);
+		UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::ResolveObjectRefererenceHandle Found existing object for %ls for Object: %ls Pointer: 0x%p", *RefHandle.ToString(), ToCStr(Object->GetPathName()), Object);
 		return Object;
 	}
 
@@ -1038,7 +1038,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 					CacheObjectPtr->bIsPending = true;
 
 					StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, false, ResolveContext.ReplicationSystem);
-					UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("GetObjectFromRefHandle: Async loading package. Path: %s, %s"), *ObjectPath, *RefHandle.ToString());
+					UE_LOG_REFERENCECACHE(VeryVerbose, "GetObjectFromRefHandle: Async loading package. Path: %ls, %ls", *ObjectPath, *RefHandle.ToString());
 				}
 				else
 				{
@@ -1087,14 +1087,14 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 					{
 						CacheObjectPtr->bIsPending = true;
 						StartAsyncLoadingObject(*CacheObjectPtr, SoftPath, ResolveContext.AsyncLoadingPriority, RefHandle, ResolveContext.ReplicationSystem);
-						UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("GetObjectFromRefHandle: Async loading object. Path: %s, %s"), *SoftPath.ToString(), *RefHandle.ToString());
+						UE_LOG_REFERENCECACHE(VeryVerbose, "GetObjectFromRefHandle: Async loading object. Path: %ls, %ls", *SoftPath.ToString(), *RefHandle.ToString());
 					}
 					else
 					{
 						// Merge into existing request
 						PendingAsyncObjectLoadRequests[SoftPath].Merge(RefHandle);
 						CacheObjectPtr->bIsPending = true;
-						UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("GetObjectFromRefHandle: Already async loading object. Path: %s, %s"), *SoftPath.ToString(), *RefHandle.ToString());
+						UE_LOG_REFERENCECACHE(VeryVerbose, "GetObjectFromRefHandle: Already async loading object. Path: %ls, %ls", *SoftPath.ToString(), *RefHandle.ToString());
 					}
 					return nullptr;
 				}
@@ -1175,7 +1175,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 				else
 				{
 					// If package isn't fully loaded, load it now
-					UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::GetObjectFromRefHandle Blocking load of %s, %s"), ToCStr(ObjectPath), *RefHandle.ToString());
+					UE_LOG_REFERENCECACHE(Warning, "ObjectReferenceCache::GetObjectFromRefHandle Blocking load of %ls, %ls", ToCStr(ObjectPath), *RefHandle.ToString());
 					Object = LoadPackage(nullptr, ToCStr(ObjectPath), LOAD_None);
 				}
 			}
@@ -1189,7 +1189,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 	UObjectReplicationBridge* ReplicationBridge = ResolveContext.ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
 	if (Object && !ReplicationBridge->ObjectContainerHasFinishedLoading(Object))
 	{
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("GetObjectFromRefHandle: Forcing object to NULL since container is not loaded yet. Object: %s" ), *Object->GetFullName());
+		UE_LOG_REFERENCECACHE(Verbose, "GetObjectFromRefHandle: Forcing object to NULL since container is not loaded yet. Object: %ls", *Object->GetFullName());
 
 		return nullptr;
 	}
@@ -1207,7 +1207,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 
 	if (!IsValid(Object))
 	{
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("GetObjectFromRefHandle: Resolved object Pointer: %p that is not valid? FullPath: %s"), Object, ToCStr(FullPath(RefHandle, ResolveContext)));
+		UE_LOG_REFERENCECACHE(Verbose, "GetObjectFromRefHandle: Resolved object Pointer: %p that is not valid? FullPath: %ls", Object, ToCStr(FullPath(RefHandle, ResolveContext)));
 	}
 
 	CacheObjectPtr->Object = MakeWeakObjectPtr(Object);
@@ -1232,20 +1232,20 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			FCachedNetObjectReference& ExistingCachedObject = *ExistingCachedObjectPtr;
 			if (ExistingCachedObject.Object.IsStale())
 			{
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("Invalidating object for Stale Ref %s with %s as the object has been reused"), *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
+				UE_LOG_REFERENCECACHE(Verbose, "Invalidating object for Stale Ref %ls with %ls as the object has been reused", *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
 			}
 			else if (ExistingCachedObject.Object.HasSameIndexAndSerialNumber(CacheObjectPtr->Object))
 			{
 				bShouldAssign = CompleteRefHandle.GetId() > (*ExistingHandle).GetId();
 				if (bShouldAssign)
 				{
-					UE_LOG_REFERENCECACHE(Verbose, TEXT("Invalidating object for conflicting Ref %s with %s"), *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
+					UE_LOG_REFERENCECACHE(Verbose, "Invalidating object for conflicting Ref %ls with %ls", *ExistingCachedObject.NetRefHandle.ToString(), *CompleteRefHandle.ToString());
 				}
 			}
 		}
 		else
 		{
-			UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::ResolveObjectReferenceHandleInternal removed %s from ObjectToNetReferenceHandle due to mismatch with cache. Object %s (0x%p) "), *ExistingHandle->ToString(), *GetNameSafe(Object), Object);
+			UE_LOG_REFERENCECACHE(Warning, "ObjectReferenceCache::ResolveObjectReferenceHandleInternal removed %ls from ObjectToNetReferenceHandle due to mismatch with cache. Object %ls (0x%p) ", *ExistingHandle->ToString(), *GetNameSafe(Object), Object);
 			ObjectToNetReferenceHandle.Remove(Object);
 			ExistingHandle = nullptr;
 		}
@@ -1258,11 +1258,11 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		ObjectToNetReferenceHandle.Add(Object, CompleteRefHandle);
 		UE_NET_TRACE_NETHANDLE_CREATED(CompleteRefHandle, CreatePersistentNetDebugName(ResolvedToken), 0, IsAuthority() ? 1U : 0U);
 
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::ResolveObjectReferenceHandleInternal Adding %s Object %s (0x%p) to ObjectToNetReferenceHandle"),
+		UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::ResolveObjectReferenceHandleInternal Adding %ls Object %ls (0x%p) to ObjectToNetReferenceHandle",
 			*CompleteRefHandle.ToString(), *GetNameSafe(Object), Object);
 	}
 	
-	UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::ResolveObjectRefererenceHandle %s for ObjectPath: %s Object %s (0x%p)"), *RefHandle.ToString(), ToCStr(Object->GetPathName()), *GetNameSafe(Object), Object);
+	UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::ResolveObjectRefererenceHandle %ls for ObjectPath: %ls Object %ls (0x%p)", *RefHandle.ToString(), ToCStr(Object->GetPathName()), *GetNameSafe(Object), Object);
 
 	// Update our QueuedObjectReference if one exists.
 	UpdateTrackedQueuedBatchObjectReference(CompleteRefHandle, Object);
@@ -1308,7 +1308,7 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 
 				if (ResolvedObject == nullptr)
 				{
-					UE_LOG_REFERENCECACHE(Warning, TEXT("ResolveObjectReference Failed to resolve clientassigned ref: %s due to not finding object with relative path %s."), *Reference.ToString(), *ObjectPath);	
+					UE_LOG_REFERENCECACHE(Warning, "ResolveObjectReference Failed to resolve clientassigned ref: %ls due to not finding object with relative path %ls.", *Reference.ToString(), *ObjectPath);	
 				}
 			}
 			else
@@ -1327,13 +1327,13 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 
 				if (ResolvedObject == nullptr)
 				{
-					UE_LOG_REFERENCECACHE(Warning, TEXT("ResolveObjectReference Failed to resolve clientassigned ref: due to not finding object with path %s."), *ObjectPath);	
+					UE_LOG_REFERENCECACHE(Warning, "ResolveObjectReference Failed to resolve clientassigned ref: due to not finding object with path %ls.", *ObjectPath);	
 				}
 			}
 		}
 		else
 		{
-			UE_LOG_REFERENCECACHE(Warning, TEXT("ResolveObjectReference Failed to resolve clientassigned ref: %s due to missing token:"), *Reference.ToString());	
+			UE_LOG_REFERENCECACHE(Warning, "ResolveObjectReference Failed to resolve clientassigned ref: %ls due to missing token:", *Reference.ToString());	
 		}
 	}
 	else
@@ -1448,7 +1448,7 @@ void FObjectReferenceCache::OnInternalNetRefIndicesFreed(const TConstArrayView<F
 				for (FNetRefHandle SubRefHandle : SubReferences)
 				{
 					ReferenceHandleToCachedReference.Remove(SubRefHandle);
-					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::OnInternalNetRefIndicesFreed: Evicting invalidating subref %s.from cache"), *SubRefHandle.ToString());
+					UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::OnInternalNetRefIndicesFreed: Evicting invalidating subref %ls.from cache", *SubRefHandle.ToString());
 				}
 				if (SubReferences.Num())
 				{
@@ -1516,7 +1516,7 @@ FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const FStr
 		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 		ReferenceHandleToCachedReference.Add(RefHandle, CachedObject);
 	
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::GetOrCreateObjectReference(FromPath) Added cache for %s for Object: %s, OuterHandle %s OuterObject: %s (0x%p)"), 
+		UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::GetOrCreateObjectReference(FromPath) Added cache for %ls for Object: %ls, OuterHandle %ls OuterObject: %ls (0x%p)", 
 			*CachedObject.NetRefHandle.ToString(), ToCStr(ObjectPath), *CachedObject.OuterNetRefHandle.ToString(), *GetNameSafe(Outer), Outer);
 	}
 
@@ -1555,7 +1555,7 @@ void FObjectReferenceCache::WriteFullReferenceInternal(FNetSerializationContext&
 	// We always export if we do not have a ExportContext
 	const bool bMustExport = bHasPath && IsAuthority() && (!ExportContext || !ExportContext->IsExported(RefHandle));
 
-	UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::WriteFullReferenceInternal Auth: %u %s, Outer: %s Export: %u"), IsAuthority() ? 1U : 0U, *CachedObject->NetRefHandle.ToString(), *CachedObject->OuterNetRefHandle.ToString(), bMustExport ? 1U : 0U);
+	UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::WriteFullReferenceInternal Auth: %u %ls, Outer: %ls Export: %u", IsAuthority() ? 1U : 0U, *CachedObject->NetRefHandle.ToString(), *CachedObject->OuterNetRefHandle.ToString(), bMustExport ? 1U : 0U);
 
 	if (Writer->WriteBool(bMustExport))
 	{	
@@ -1583,7 +1583,7 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 
 	if (RecursionCount > INTERNAL_READ_REF_RECURSION_LIMIT) 
 	{
-		UE_LOG_REFERENCECACHE(Warning, TEXT("ReadFullReferenceInternal: Hit recursion limit."));
+		UE_LOG_REFERENCECACHE(Warning, "ReadFullReferenceInternal: Hit recursion limit.");
 		Context.SetError(GNetError_InternalError);
 		OutObjectRef = FNetObjectReference();
 
@@ -1603,13 +1603,13 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 	const bool bIsExported = Reader->ReadBool();
 	if (Reader->IsOverflown())
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReferenceInternal: Bitstream overflow"));
+		UE_LOG_REFERENCECACHE(Error, "ReadFullReferenceInternal: Bitstream overflow");
 		Context.SetError(GNetError_BitStreamOverflow);
 		OutObjectRef = FNetObjectReference();
 		return;
 	}
 
-	UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::ReadFullReferenceInternal Auth: %u %s, IsExported: %u"), IsAuthority() ? 1U : 0U, *NetRefHandle.ToString(), bIsExported ? 1U : 0U);
+	UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::ReadFullReferenceInternal Auth: %u %ls, IsExported: %u", IsAuthority() ? 1U : 0U, *NetRefHandle.ToString(), bIsExported ? 1U : 0U);
 
 	// For dynamic we assume no load, otherwise we will get it through export
 	uint8 bNoLoad = NetRefHandle.IsDynamic();
@@ -1625,7 +1625,7 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 		bNoLoad = Reader->ReadBits(1U) & 1;
 		if (Reader->IsOverflown())
 		{
-			UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReferenceInternal: Bitstream overflow"));
+			UE_LOG_REFERENCECACHE(Error, "ReadFullReferenceInternal: Bitstream overflow");
 			Context.SetError(GNetError_BitStreamOverflow);
 			OutObjectRef = FNetObjectReference();
 			return;
@@ -1643,7 +1643,7 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 
 	if (Reader->IsOverflown())
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReferenceInternal: Bitstream overflow"));
+		UE_LOG_REFERENCECACHE(Error, "ReadFullReferenceInternal: Bitstream overflow");
 		Context.SetError(GNetError_BitStreamOverflow);
 		OutObjectRef = FNetObjectReference();
 		return;
@@ -1668,7 +1668,7 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 	{
 		if (!(bIsExported || NetRefHandle.IsDynamic()))
 		{
-			UE_LOG_REFERENCECACHE(Error, TEXT("ObjectReferenceCache::ReadFullReferenceInternal Fail reading %s IsExported:%u"), *NetRefHandle.ToString(), bIsExported ? 1U : 0U);
+			UE_LOG_REFERENCECACHE(Error, "ObjectReferenceCache::ReadFullReferenceInternal Fail reading %ls IsExported:%u", *NetRefHandle.ToString(), bIsExported ? 1U : 0U);
 			Context.SetError(GNetError_InvalidNetHandle);
 			return;
 		}
@@ -1698,7 +1698,7 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 
 		ReferenceHandleToCachedReference.Add(NetRefHandle, CachedObject);
 
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::ReadFullReferenceInternal Added cache for %s for Object: %s, OuterHandle %s"),
+		UE_LOG_REFERENCECACHE(Verbose, "ObjectReferenceCache::ReadFullReferenceInternal Added cache for %ls for Object: %ls, OuterHandle %ls",
 			*CachedObject.NetRefHandle.ToString(), *RelativePath.ToString(), *OuterRef.GetRefHandle().ToString());
 
 		// We want to track references with a dynamic root so that we can purge them when the dynamic root is removed
@@ -1734,7 +1734,7 @@ void FObjectReferenceCache::ReadFullReference(FNetSerializationContext& Context,
 		// We expect a valid RelativePath
 		if (!RelativePath.IsValid())
 		{
-			UE_LOG_REFERENCECACHE(Error, TEXT("ReadFullReference: Invalid relative path"));
+			UE_LOG_REFERENCECACHE(Error, "ReadFullReference: Invalid relative path");
 			Context.SetError(GNetError_InvalidValue);
 		}
 
@@ -1840,7 +1840,7 @@ void FObjectReferenceCache::WriteReference(FNetSerializationContext& Context, FN
 		return;
 	}
 
-	UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::WriteReference Auth: %u %s"), IsAuthority() ? 1U : 0U, *RefHandle.ToString());
+	UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::WriteReference Auth: %u %ls", IsAuthority() ? 1U : 0U, *RefHandle.ToString());
 
 	checkSlow(Ref.CanBeExported() || RefHandle.IsDynamic());
 
@@ -1865,7 +1865,7 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 		// We expect a valid RelativePath
 		if (!RelativePath.IsValid())
 		{
-			UE_LOG_REFERENCECACHE(Error, TEXT("ReadReference: Invalid relative path"));
+			UE_LOG_REFERENCECACHE(Error, "ReadReference: Invalid relative path");
 			Context.SetError(GNetError_InvalidValue);
 		}
 
@@ -1886,7 +1886,7 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 
 	if (Reader->IsOverflown())
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT("ReadReference: Bitstream overflow"));
+		UE_LOG_REFERENCECACHE(Error, "ReadReference: Bitstream overflow");
 		Context.SetError(GNetError_BitStreamOverflow);
 		OutRef = FNetObjectReference();
 		return;
@@ -1910,7 +1910,7 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 	// and therefore forward an object reference that exists on another server.
 	if (bIsProxyConnection || ensureMsgf(NetRefHandle.IsDynamic() || ReferenceHandleToCachedReference.Find(NetRefHandle), TEXT("FObjectReferenceCache::ReadReference: Handle %s must already be known or be dynamic"), *NetRefHandle.ToString()))
 	{
-		UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::ReadReference Auth: %u %s"), IsAuthority() ? 1U : 0U, *NetRefHandle.ToString());
+		UE_LOG_REFERENCECACHE(VeryVerbose, "ObjectReferenceCache::ReadReference Auth: %u %ls", IsAuthority() ? 1U : 0U, *NetRefHandle.ToString());
 		OutRef = FNetObjectReference(NetRefHandle);
 	}
 	else
@@ -2055,7 +2055,7 @@ bool FObjectReferenceCache::ReadExports(const FNetRefHandle& NetObjectHandle, FN
 	if (!MustBeMappedExports)
 	{
 		Context.SetError(GNetError_InvalidValue);
-		UE_LOG_REFERENCECACHE(Error, TEXT("ReadExports: Null MustBeMappedExports"));
+		UE_LOG_REFERENCECACHE(Error, "ReadExports: Null MustBeMappedExports");
 		ensure(false);
 		return false;
 	}
@@ -2176,7 +2176,7 @@ void FObjectReferenceCache::ReadMustBeMappedExports(const FNetRefHandle& NetObje
 	if (!MustBeMappedExports)
 	{
 		Context.SetError(GNetError_InvalidValue);
-		UE_LOG_REFERENCECACHE(Error, TEXT("ReadMustBeMappedExports: Null MustBeMappedExports"));
+		UE_LOG_REFERENCECACHE(Error, "ReadMustBeMappedExports: Null MustBeMappedExports");
 		ensure(false);
 		return;
 	}
@@ -2318,12 +2318,12 @@ void FObjectReferenceCache::ValidateAsyncLoadingPackage(FCachedNetObjectReferenc
 
 	if (PendingLoadRequest.NetRefHandles.Last() != RefHandle)
 	{
-		UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ValidateAsyncLoadingPackage: Already async loading package with a different NetRefHandle. Path: %s, original RefHandle: %s, new RefHandle: %s"),
+		UE_LOG_REFERENCECACHE(VeryVerbose, "ValidateAsyncLoadingPackage: Already async loading package with a different NetRefHandle. Path: %ls, original RefHandle: %ls, new RefHandle: %ls",
 			*PackagePath.ToString(), *PendingLoadRequest.NetRefHandles.Last().ToString(), *RefHandle.ToString());
 	}
 	else
 	{
-		UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ValidateAsyncLoadingPackage: Already async loading package. Path: %s, RefHandle: %s"), *PackagePath.ToString(), *RefHandle.ToString());
+		UE_LOG_REFERENCECACHE(VeryVerbose, "ValidateAsyncLoadingPackage: Already async loading package. Path: %ls, RefHandle: %ls", *PackagePath.ToString(), *RefHandle.ToString());
 	}
 	
 //#if CSV_PROFILER
@@ -2438,7 +2438,7 @@ void FObjectReferenceCache::AsyncPackageCallback(const FName& PackageName, UPack
 			{
 				if (!CacheObject->bIsPending)
 				{
-					UE_LOG_REFERENCECACHE(Error, TEXT("AsyncPackageCallback: Package wasn't pending. Path: %s, RefHandle: %s"), *PackageName.ToString(), *RefHandleToProcess.ToString());
+					UE_LOG_REFERENCECACHE(Error, "AsyncPackageCallback: Package wasn't pending. Path: %ls, RefHandle: %ls", *PackageName.ToString(), *RefHandleToProcess.ToString());
 				}
 
 				CacheObject->bIsPending = false;
@@ -2446,7 +2446,7 @@ void FObjectReferenceCache::AsyncPackageCallback(const FName& PackageName, UPack
 				if (bIsBroken)
 				{
 					CacheObject->bIsBroken = true;
-					UE_LOG_REFERENCECACHE(Error, TEXT("AsyncPackageCallback: Package FAILED to load. Path: %s, RefHandle: %s"), *PackageName.ToString(), *RefHandleToProcess.ToString());
+					UE_LOG_REFERENCECACHE(Error, "AsyncPackageCallback: Package FAILED to load. Path: %ls, RefHandle: %ls", *PackageName.ToString(), *RefHandleToProcess.ToString());
 				}
 
 				// $TODO: Jira: UE-370863: Investigate if it is safe to resolve now to update CacheObject and mapping, or if it is best to wait until it is done as part of dispatching data.
@@ -2459,7 +2459,7 @@ void FObjectReferenceCache::AsyncPackageCallback(const FName& PackageName, UPack
 			}
 			else
 			{
-				UE_LOG_REFERENCECACHE(Error, TEXT("AsyncPackageCallback: Could not find NetRefHandle. Path: %s, RefHandle: %s"), *PackageName.ToString(), *RefHandleToProcess.ToString());
+				UE_LOG_REFERENCECACHE(Error, "AsyncPackageCallback: Could not find NetRefHandle. Path: %ls, RefHandle: %ls", *PackageName.ToString(), *RefHandleToProcess.ToString());
 			}
 		}
 
@@ -2486,14 +2486,14 @@ void FObjectReferenceCache::AsyncPackageCallback(const FName& PackageName, UPack
 	}
 	else
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT( "AsyncPackageCallback: Could not find package. Path: %s" ), *PackageName.ToString());
+		UE_LOG_REFERENCECACHE(Error, "AsyncPackageCallback: Could not find package. Path: %ls", *PackageName.ToString());
 	}
 }
 
 void FObjectReferenceCache::AsyncPackageForcedFailCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
 {
 #if UE_NET_OBJECTREFERENCECACHE_ASYNCLOAD_DEBUG
-	UE_LOG_REFERENCECACHE(Warning, TEXT("AsyncPackageCallback: Force fail async package load. Path: %s"), ToCStr(PackageName.ToString()));
+	UE_LOG_REFERENCECACHE(Warning, "AsyncPackageCallback: Force fail async package load. Path: %ls", ToCStr(PackageName.ToString()));
 
 	if (FPendingAsyncLoadRequest const* const PendingLoadRequest = PendingAsyncLoadRequests.Find(PackageName))
 	{
@@ -2594,7 +2594,7 @@ void FObjectReferenceCache::AsyncObjectCallback(const FSoftObjectPath& ObjectPat
 			{
 				if (!CacheObject->bIsPending)
 				{
-					UE_LOG_REFERENCECACHE(Error, TEXT("AsyncObjectCallback: Object wasn't pending. Path: %s, RefHandle: %s"), *ObjectPath.ToString(), *RefHandleToProcess.ToString());
+					UE_LOG_REFERENCECACHE(Error, "AsyncObjectCallback: Object wasn't pending. Path: %ls, RefHandle: %ls", *ObjectPath.ToString(), *RefHandleToProcess.ToString());
 				}
 
 				CacheObject->bIsPending = false;
@@ -2602,7 +2602,7 @@ void FObjectReferenceCache::AsyncObjectCallback(const FSoftObjectPath& ObjectPat
 				if (bIsBroken)
 				{
 					CacheObject->bIsBroken = true;
-					UE_LOG_REFERENCECACHE(Error, TEXT("AsyncObjectCallback: Object FAILED to load. Path: %s, RefHandle: %s"), *ObjectPath.ToString(), *RefHandleToProcess.ToString());
+					UE_LOG_REFERENCECACHE(Error, "AsyncObjectCallback: Object FAILED to load. Path: %ls, RefHandle: %ls", *ObjectPath.ToString(), *RefHandleToProcess.ToString());
 				}
 
 				// $TODO: Jira: UE-370863: Investigate if it is safe to resolve now to update CacheObject and mapping, or if it is best to wait until it is done as part of dispatching data.
@@ -2615,7 +2615,7 @@ void FObjectReferenceCache::AsyncObjectCallback(const FSoftObjectPath& ObjectPat
 			}
 			else
 			{
-				UE_LOG_REFERENCECACHE(Error, TEXT("AsyncObjectCallback: Could not find net ref handle. Path: %s, RefHandle: %s"), *ObjectPath.ToString(), *RefHandleToProcess.ToString());
+				UE_LOG_REFERENCECACHE(Error, "AsyncObjectCallback: Could not find net ref handle. Path: %ls, RefHandle: %ls", *ObjectPath.ToString(), *RefHandleToProcess.ToString());
 			}
 		}
 
@@ -2623,7 +2623,7 @@ void FObjectReferenceCache::AsyncObjectCallback(const FSoftObjectPath& ObjectPat
 	}
 	else
 	{
-		UE_LOG_REFERENCECACHE(Error, TEXT("AsyncObjectCallback: Could not find object. Path: %s"), *ObjectPath.ToString());
+		UE_LOG_REFERENCECACHE(Error, "AsyncObjectCallback: Could not find object. Path: %ls", *ObjectPath.ToString());
 	}
 }
 
@@ -2671,7 +2671,7 @@ void FObjectReferenceCache::AddReferencedObjects(FReferenceCollector& ReferenceC
 
 			if (!Ref.Object)
 			{
-				UE_LOG_REFERENCECACHE(Warning, TEXT("FObjectReferenceCache::CollectReferences: QueuedBatchObjectReference was killed by GC. %s"), *(It.Key.ToString()));
+				UE_LOG_REFERENCECACHE(Warning, "FObjectReferenceCache::CollectReferences: QueuedBatchObjectReference was killed by GC. %ls", *(It.Key.ToString()));
 			}			
 		}
 	}

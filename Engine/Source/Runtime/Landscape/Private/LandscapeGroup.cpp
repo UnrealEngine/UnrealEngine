@@ -14,10 +14,10 @@
 // enables verbose debug spew
 //#define ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW 1
 #ifdef ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW
-#define GROUP_DEBUG_LOG(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
-#define GROUP_DEBUG_LOG_DETAIL(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
+#define GROUP_DEBUG_LOG(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
+#define GROUP_DEBUG_LOG_DETAIL(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
 #else
-#define GROUP_DEBUG_LOG(...) UE_LOG(LogLandscape, Verbose, __VA_ARGS__)
+#define GROUP_DEBUG_LOG(...) UE_LOGF(LogLandscape, Verbose, __VA_ARGS__)
 #define GROUP_DEBUG_LOG_DETAIL(...) do {} while(0)
 #endif // ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW
 
@@ -81,7 +81,7 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 	if (Component->RegisteredEdgeFixup != nullptr)
 	{
 		// multiple registrations can happen in editor, ignore the extras
-		GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p RegisterComponent %p %d (%d,%d) -- AlreadyRegistered"), this, Component, Component->RegisteredEdgeFixup->bMapped, Component->RegisteredEdgeFixup->GroupCoord.X, Component->RegisteredEdgeFixup->GroupCoord.Y);
+		GROUP_DEBUG_LOG_DETAIL("Group %p RegisterComponent %p %d (%d,%d) -- AlreadyRegistered", this, Component, Component->RegisteredEdgeFixup->bMapped, Component->RegisteredEdgeFixup->GroupCoord.X, Component->RegisteredEdgeFixup->GroupCoord.Y);
 		return;
 	}
 
@@ -103,7 +103,7 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 		// and we can't register until the landscape actor has been registered and shared settings are fixed
 		// (we will re-register all streaming proxy components when the landscape actor gets registered,
 		// to handle any components that were skipped here)
-		GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p RegisterComponent %p -- WaitForActor (%d RegisteredFixups, %d NeedPatching, %d Mapped, %d Moved)"),
+		GROUP_DEBUG_LOG_DETAIL("Group %p RegisterComponent %p -- WaitForActor (%d RegisteredFixups, %d NeedPatching, %d Mapped, %d Moved)",
 			this, Component, AllRegisteredFixups.Num(), HeightmapsNeedingEdgeTexturePatching.Num(), XYToEdgeFixupMap.Num(), HeightmapsMoved.Num());
 		return;
 	}
@@ -146,12 +146,12 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 			FLandscapeGroup* ActiveGroup = EdgeFixup->ActiveGroup;
 			check(ActiveGroup != nullptr);
 
-			GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p RegisterComponent %p -- Use Existing EdgeFixup (Active Component %p, new component disabled: %d)"), this, Component, ActiveComponent, bIsDisabled);
+			GROUP_DEBUG_LOG_DETAIL("Group %p RegisterComponent %p -- Use Existing EdgeFixup (Active Component %p, new component disabled: %d)", this, Component, ActiveComponent, bIsDisabled);
 		}
 		else
 		{
 			// ensure texture user datas are installed
-			GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p RegisterComponent %p -- Activate EdgeFixup (%d RegisteredFixups, %d NeedPatching, %d Mapped, %d Moved)"),
+			GROUP_DEBUG_LOG_DETAIL("Group %p RegisterComponent %p -- Activate EdgeFixup (%d RegisteredFixups, %d NeedPatching, %d Mapped, %d Moved)",
 				this, Component, AllRegisteredFixups.Num(), HeightmapsNeedingEdgeTexturePatching.Num(), XYToEdgeFixupMap.Num(), HeightmapsMoved.Num());
 
 			const bool bShouldCompressHeightmap = false; // compress only happens at cook time, and once compressed it remains compressed
@@ -183,7 +183,7 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 	if (bIsDisabled)
 	{
 		// a disabled component is not set active on register, it must wait for the conflicting component to unregister first
-		GROUP_DEBUG_LOG_DETAIL(TEXT("  -- EdgeFixup Not Active (Disabled)"));
+		GROUP_DEBUG_LOG_DETAIL("  -- EdgeFixup Not Active (Disabled)");
 		check(EdgeFixup->HeightmapTexture == Heightmap);
 	}
 	else
@@ -192,7 +192,7 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 		EdgeFixup->SetActiveComponent(Component, this);
 		HeightmapTextureToActiveComponent.FindOrAdd(Heightmap) = Component;
 
-		GROUP_DEBUG_LOG_DETAIL(TEXT("  -- EdgeFixup Set %x Active At Coord (%d, %d)"), Component, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+		GROUP_DEBUG_LOG_DETAIL("  -- EdgeFixup Set %p Active At Coord (%d, %d)", Component, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 
 #if WITH_EDITOR
 		// Request an edge snapshot update, and initialize the GPU edge hashes from that.
@@ -222,7 +222,7 @@ void FLandscapeGroup::UnregisterComponent(ULandscapeComponent* Component)
 	ULandscapeHeightmapTextureEdgeFixup* EdgeFixup = Component->RegisteredEdgeFixup;
 	if (EdgeFixup == nullptr)
 	{
-		GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p UnregisterComponent %p -- Already Unregistered"), this, Component);
+		GROUP_DEBUG_LOG_DETAIL("Group %p UnregisterComponent %p -- Already Unregistered", this, Component);
 		return;
 	}
 	check(Component->RegisteredLandscapeGroup == this);
@@ -244,7 +244,7 @@ void FLandscapeGroup::UnregisterComponent(ULandscapeComponent* Component)
 		// the disabled component is just removed from the AllRegisteredFixups list.
 		// the disabled component remains on the DisabledComponents list,
 		// so that if it is re-registered it stay disabled if there is another active component
-		GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p UnregisterComponent %p %d (%d,%d) -- Was Disabled"), this, Component, EdgeFixup->bMapped, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+		GROUP_DEBUG_LOG_DETAIL("Group %p UnregisterComponent %p %d (%d,%d) -- Was Disabled", this, Component, EdgeFixup->bMapped, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 		check(EdgeFixup->ActiveComponent != Component);
 	}
 	else
@@ -265,7 +265,7 @@ void FLandscapeGroup::UnregisterComponent(ULandscapeComponent* Component)
 					FLandscapeGroup* DisabledGroup = DisabledComponent->RegisteredLandscapeGroup;
 					check(DisabledGroup != nullptr);
 
-					GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p UnregisterComponent %p %d (%d,%d) -- Reactivate Disabled Component %p"), this, Component, EdgeFixup->bMapped, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, DisabledComponent);
+					GROUP_DEBUG_LOG_DETAIL("Group %p UnregisterComponent %p %d (%d,%d) -- Reactivate Disabled Component %p", this, Component, EdgeFixup->bMapped, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, DisabledComponent);
 
 					const bool bDisableCurrentActive = false; // just unmap it
 					EdgeFixup->SetActiveComponent(DisabledComponent, DisabledGroup, bDisableCurrentActive);
@@ -279,7 +279,7 @@ void FLandscapeGroup::UnregisterComponent(ULandscapeComponent* Component)
 
 		if (!bReactivatedDisabled)
 		{
-			GROUP_DEBUG_LOG_DETAIL(TEXT("Group %p UnregisterComponent %p %d (%d,%d) -- Deactivating (%d RegisteredFixups, %d NeedSnapshot, %d Mapped, %d Moved)"),
+			GROUP_DEBUG_LOG_DETAIL("Group %p UnregisterComponent %p %d (%d,%d) -- Deactivating (%d RegisteredFixups, %d NeedSnapshot, %d Mapped, %d Moved)",
 				this, Component, EdgeFixup->bMapped, EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y,
 				AllRegisteredFixups.Num(), HeightmapsNeedingEdgeTexturePatching.Num(), XYToEdgeFixupMap.Num(), HeightmapsMoved.Num());
 
@@ -305,7 +305,7 @@ void FLandscapeGroup::OnTransformUpdated(ULandscapeComponent* Component)
 	{
 		// flag it as moved, so we can fix it on the next tick
 		// (this must be deferred so we can move all components simultaneously, and redefine the grid if necessary)
-		GROUP_DEBUG_LOG_DETAIL(TEXT("Group %x MOVE component %x"), this, Component);
+		GROUP_DEBUG_LOG_DETAIL("Group %p MOVE component %p", this, Component);
 		HeightmapsMoved.Add(EdgeFixup);
 	}
 }
@@ -411,7 +411,7 @@ FIntPoint FLandscapeGroup::Map(ULandscapeHeightmapTextureEdgeFixup* Fixup, ULand
 
 	if (bCanRedefineGrid)
 	{
-		GROUP_DEBUG_LOG_DETAIL(TEXT("Map REDEFINE GRID: %d existing, %d moved"), XYToEdgeFixupMap.Num(), HeightmapsMoved.Num());
+		GROUP_DEBUG_LOG_DETAIL("Map REDEFINE GRID: %d existing, %d moved", XYToEdgeFixupMap.Num(), HeightmapsMoved.Num());
 
 		// we will remap everything below, which will handle the moves.  Clear this early so recursive calls to Map don't trigger grid redefinition again
 		HeightmapsMoved.Empty();
@@ -573,7 +573,7 @@ void FLandscapeGroup::RegisterAllComponentsOnStreamingProxy(ALandscapeStreamingP
 	UWorld* World = StreamingProxy->GetWorld();
 	check(World);
 
-	GROUP_DEBUG_LOG_DETAIL(TEXT("Registering components for World %p %s (Scene: %p WorldType: %d NetMode: %d)"),
+	GROUP_DEBUG_LOG_DETAIL("Registering components for World %p %ls (Scene: %p WorldType: %d NetMode: %d)",
 		World, *World->GetName(), World->Scene, World->WorldType, World->GetNetMode());
 
 	// if world is not renderable, we don't need the landscape groups / edge patching
@@ -787,7 +787,7 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 			ALandscape* Landscape = EdgeFixup->ActiveComponent->GetLandscapeActor();
 			if (!Landscape || !Landscape->bGrassUpdateEnabled)
 			{
-				GROUP_DEBUG_LOG_DETAIL(TEXT("-- Snap Component %p (%d,%d) -------- PAUSED (editing or landscape unregistered)"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+				GROUP_DEBUG_LOG_DETAIL("-- Snap Component %p (%d,%d) -------- PAUSED (editing or landscape unregistered)", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 				continue;
 			}
 #endif // WITH_EDITORONLY_DATA
@@ -799,7 +799,7 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 				SnapshotsCaptured++;
 				SnapshotEdgesChanged += FPlatformMath::CountBits64((uint64)ChangedEdges);
 
-				GROUP_DEBUG_LOG_DETAIL(TEXT("-- Snap Component %p (%d,%d) -------- UPDATED, Changed edges: %s"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, *DirectionFlagsToString(ChangedEdges));
+				GROUP_DEBUG_LOG_DETAIL("-- Snap Component %p (%d,%d) -------- UPDATED, Changed edges: %ls", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, *DirectionFlagsToString(ChangedEdges));
 				if (ChangedEdges != EEdgeFlags::None)
 				{
 					// if any edges were changed -- queue it for texture edge patching
@@ -825,7 +825,7 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 #if WITH_EDITORONLY_DATA
 		if (FLandscapeEditLayerReadback::HasAnyGlobalWork())
 		{
-			GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch (All Components) -------- PAUSED (deferred while any readbacks pending)"));
+			GROUP_DEBUG_LOG_DETAIL("-- Patch (All Components) -------- PAUSED (deferred while any readbacks pending)");
 		}
 		else
 #endif
@@ -843,28 +843,28 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 				ALandscape* Landscape = EdgeFixup->ActiveComponent->GetLandscapeActor();
 				if (!Landscape || !Landscape->bGrassUpdateEnabled)
 				{
-					GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch Component %p (%d,%d) -------- PAUSED (editing or landscape unregistered)"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+					GROUP_DEBUG_LOG_DETAIL("-- Patch Component %p (%d,%d) -------- PAUSED (editing or landscape unregistered)", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 					continue;
 				}
 #endif // WITH_EDITORONLY_DATA
 
 				if (EdgeFixup->HeightmapTexture->HasPendingInitOrStreaming())
 				{
-					GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch Component %p (%d,%d) -------- PAUSED (pending)"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+					GROUP_DEBUG_LOG_DETAIL("-- Patch Component %p (%d,%d) -------- PAUSED (pending)", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 					continue;
 				}
 
 #if WITH_EDITOR
 				if (EdgeFixup->IsTextureEdgePatchingPaused())
 				{
-					GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch Component %p (%d,%d) -------- PAUSED (readback)"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+					GROUP_DEBUG_LOG_DETAIL("-- Patch Component %p (%d,%d) -------- PAUSED (readback)", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 					continue;
 				}
 
 				// wait til we are not using the default texture to apply edge patching
 				if (EdgeFixup->GetHeightmapTexture()->IsDefaultTexture())
 				{
-					GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch Component %p (%d,%d) -------- WAITING (texture load)"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
+					GROUP_DEBUG_LOG_DETAIL("-- Patch Component %p (%d,%d) -------- WAITING (texture load)", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y);
 					continue;
 				}
 #endif // WITH_EDITOR
@@ -878,14 +878,14 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 				EdgesPatched += PatchedEdgeCount;
 
 				It.RemoveCurrent();
-				GROUP_DEBUG_LOG_DETAIL(TEXT("-- Patch Component %p (%d,%d) -------- PATCHED %d edges"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, PatchedEdgeCount);
+				GROUP_DEBUG_LOG_DETAIL("-- Patch Component %p (%d,%d) -------- PATCHED %d edges", EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, PatchedEdgeCount);
 			}
 		}
 	}
 
 	if ((SnapshotsCaptured > 0) || (EdgesPatched > 0))
 	{
-		GROUP_DEBUG_LOG(TEXT("LandscapeGroup Tick [%d Snapshots Captured, %d edges changed) (%d edges patched on %d textures)"), SnapshotsCaptured, SnapshotEdgesChanged, EdgesPatched, TexturesPatched);
+		GROUP_DEBUG_LOG("LandscapeGroup Tick [%d Snapshots Captured, %d edges changed) (%d edges patched on %d textures)", SnapshotsCaptured, SnapshotEdgesChanged, EdgesPatched, TexturesPatched);
 	}
 }
 

@@ -21,7 +21,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCPSProtocolDevice, Log, All);
 #define CHECK_LOG_RETURN(InCondition, InFormat, ...) \
 	if (InCondition) \
 	{ \
-		UE_LOG(LogCPSProtocolDevice, Warning, InFormat, ##__VA_ARGS__); \
+		UE_LOGF(LogCPSProtocolDevice, Warning, InFormat, ##__VA_ARGS__); \
 		return; \
 	}
 
@@ -395,18 +395,18 @@ void FCPSDevice::ConnectControlClient(FEmpty)
 		return;
 	}
 
-	CHECK_LOG_RETURN(ControlMessenger.StartSession().HasError(), TEXT("Failed to start session for the Control client. Please ensure you are using compatible versions of LLF and UE"));
+	CHECK_LOG_RETURN(ControlMessenger.StartSession().HasError(), "Failed to start session for the Control client. Please ensure you are using compatible versions of LLF and UE");
 
-	CHECK_LOG_RETURN(ControlMessenger.SendRequest(FSubscribeRequest()).HasError(), TEXT("Failed to subscribe to events for Control client."));
+	CHECK_LOG_RETURN(ControlMessenger.SendRequest(FSubscribeRequest()).HasError(), "Failed to subscribe to events for Control client.");
 
 	TProtocolResult<FGetServerInformationResponse> GetServerInformationResult = ControlMessenger.GetServerInformation();
-	CHECK_LOG_RETURN(GetServerInformationResult.HasError(), TEXT("Failed to fetch the Control server information"));
+	CHECK_LOG_RETURN(GetServerInformationResult.HasError(), "Failed to fetch the Control server information");
 	FGetServerInformationResponse GetServerInformationResponse = GetServerInformationResult.StealValue();
 
 	ExportClient = MakeUnique<FExportClient>(DeviceIpAddress, GetServerInformationResponse.GetExportPort());
 
 	TProtocolResult<FGetStateResponse> GetStateResult = ControlMessenger.SendRequest(FGetStateRequest());
-	CHECK_LOG_RETURN(GetStateResult.HasError(), TEXT("Failed to fetch the current state of the Control server"));
+	CHECK_LOG_RETURN(GetStateResult.HasError(), "Failed to fetch the current state of the Control server");
 
 	FGetStateResponse GetStateResponse = GetStateResult.StealValue();
 	PublishEvent<FCPSStateEvent>(MoveTemp(GetStateResponse));

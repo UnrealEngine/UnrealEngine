@@ -19,7 +19,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIndexedCacheStorageManager, Display, All);
 DEFINE_LOG_CATEGORY(LogIndexedCacheStorageManager);
-#define LOG_ICS(Verbosity, STRING, ...) UE_LOG(LogIndexedCacheStorageManager, Verbosity, TEXT("%s: ") STRING, ANSI_TO_TCHAR(__FUNCTION__), ##__VA_ARGS__ )
+#define LOG_ICS(Verbosity, STRING, ...) UE_LOGF(LogIndexedCacheStorageManager, Verbosity, "%s: " STRING, __FUNCTION__, ##__VA_ARGS__ )
 
 namespace Experimental
 {
@@ -316,7 +316,7 @@ void FIndexedCacheStorageManager::EnsureEarlyStartupCache(const TArray<bool>& In
 	int32 EarlyStartupCacheIndex = GetStorageIndex(TEXT("EarlyStartupCache"));
 	if (EarlyStartupCacheIndex == 0)
 	{
-		LOG_ICS(Display, TEXT("No Storage named 'EarlyStartupCache' has been set. Skipping"));
+		LOG_ICS(Display, "No Storage named 'EarlyStartupCache' has been set. Skipping");
 		return;
 	}
 
@@ -324,7 +324,7 @@ void FIndexedCacheStorageManager::EnsureEarlyStartupCache(const TArray<bool>& In
 
 	if (CacheStorageAlreadyExists[EarlyStartupCacheIndex])
 	{
-		LOG_ICS(Error, TEXT("'EarlyStartupCache' entry already exists. Destroying it"));
+		LOG_ICS(Error, "'EarlyStartupCache' entry already exists. Destroying it");
 		DestroyCacheStorage(EarlyStartupCacheIndex);
 		CacheStorageAlreadyExists[EarlyStartupCacheIndex] = false;
 	}
@@ -370,7 +370,7 @@ void FIndexedCacheStorageManager::EnsureEarlyStartupCache(const TArray<bool>& In
 			IIndexedCacheStorage::Get().GetCacheStorageInfo(CacheStorageIndex, CacheStorageCurrentDataSize, CacheStorageCurrentJournalSize);
 			if (CacheStorageCurrentDataSize != CacheStorageNewDataSize || CacheStorageCurrentJournalSize != CacheStorageNewJournalSize)
 			{
-				LOG_ICS(Display, TEXT("Cache %d size mismatch: data: %llu vs %llu. journal: %llu vs %llu. Destroying cache"),  
+				LOG_ICS(Display, "Cache %d size mismatch: data: %llu vs %llu. journal: %llu vs %llu. Destroying cache",  
 					   CacheStorageIndex, CacheStorageCurrentDataSize, CacheStorageNewDataSize, CacheStorageCurrentJournalSize, CacheStorageNewJournalSize);
 
 				DestroyCacheStorage(CacheStorageIndex);
@@ -378,12 +378,12 @@ void FIndexedCacheStorageManager::EnsureEarlyStartupCache(const TArray<bool>& In
 			}
 			else
 			{
-				LOG_ICS(Display, TEXT("Cache %d up to date with %llu bytes. Skipping from grouped alloc"), CacheStorageIndex, CacheStorageCurrentDataSize);
+				LOG_ICS(Display, "Cache %d up to date with %llu bytes. Skipping from grouped alloc", CacheStorageIndex, CacheStorageCurrentDataSize);
 			}
 		}
 		else if (CacheStorageNewDataSize > 0)
 		{
-			LOG_ICS(Display, TEXT("Cache %d does not exist, adding %llu bytes"), CacheStorageIndex, CacheStorageNewDataSize);
+			LOG_ICS(Display, "Cache %d does not exist, adding %llu bytes", CacheStorageIndex, CacheStorageNewDataSize);
 			CacheStorageSizeForCommonAlloc = CacheStorageNewDataSize + CacheStorageNewJournalSize;
 		}
 
@@ -396,13 +396,13 @@ void FIndexedCacheStorageManager::EnsureEarlyStartupCache(const TArray<bool>& In
 
 	if (EarlyStartupCacheSize == 0)
 	{
-		LOG_ICS(Display, TEXT("All caches are up-to-date, skipping reservation"));
+		LOG_ICS(Display, "All caches are up-to-date, skipping reservation");
 		return;
 	}
 
 	if (NumCacheStorageInGroup <= 1)
 	{
-		LOG_ICS(Display, TEXT("Only one cache requested, skipping reservation"));
+		LOG_ICS(Display, "Only one cache requested, skipping reservation");
 		return;
 	}
 
@@ -420,7 +420,7 @@ void FIndexedCacheStorageManager::EnsureEarlyStartupCache(const TArray<bool>& In
 		EarlyStartupCacheSize = FMath::Max(EarlyStartupCacheSizeMetaData, EarlyStartupCacheSize);
 	}
 
-	LOG_ICS(Display, TEXT("Ensure %llu bytes through cache %d"), EarlyStartupCacheSize, EarlyStartupCacheIndex);
+	LOG_ICS(Display, "Ensure %llu bytes through cache %d", EarlyStartupCacheSize, EarlyStartupCacheIndex);
 	bool bCacheCreated = true;
 	while (true)
 	{

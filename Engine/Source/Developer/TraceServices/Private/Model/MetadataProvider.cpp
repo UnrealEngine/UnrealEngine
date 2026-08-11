@@ -5,7 +5,7 @@
 #include "Common/Utils.h"
 
 #define METADATA_PROVIDER_DEBUG_LOG(Thread, Fmt, ...) //{ if (Thread == 64108) { UE_LOG(LogTraceServices, Warning, Fmt, __VA_ARGS__); } }
-#define METADATA_PROVIDER_ERROR(ErrorCount, Fmt, ...) { if (++ErrorCount <= MaxLogMessagesPerErrorType) { UE_LOG(LogTraceServices, Error, Fmt, __VA_ARGS__); } }
+#define METADATA_PROVIDER_ERROR(ErrorCount, Fmt, ...) { if (++ErrorCount <= MaxLogMessagesPerErrorType) { UE_LOGF(LogTraceServices, Error, Fmt, __VA_ARGS__); } }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -225,7 +225,7 @@ void FMetadataProvider::InternalPushSavedStack(FMetadataThread& InMetadataThread
 
 		if (InMetadataThread.CurrentStack.Num() == MaxMetadataStackSize)
 		{
-			METADATA_PROVIDER_ERROR(PushSavedStackErrors, TEXT("[Meta] Cannot push saved metadata %u (from thread %u) to thread %u. Stack size is too large."), InSavedMetadataId, InSavedMetadataThread.ThreadId, InMetadataThread.ThreadId);
+			METADATA_PROVIDER_ERROR(PushSavedStackErrors, "[Meta] Cannot push saved metadata %u (from thread %u) to thread %u. Stack size is too large.", InSavedMetadataId, InSavedMetadataThread.ThreadId, InMetadataThread.ThreadId);
 			break;
 		}
 
@@ -253,7 +253,7 @@ void FMetadataProvider::PushScopedMetadata(uint32 InThreadId, uint16 InType, con
 
 	if (InSize > MaxMetadataSize)
 	{
-		METADATA_PROVIDER_ERROR(MetaScopeErrors, TEXT("[Meta] Cannot push metadata (thread %u, type %u, size %u). Data size is too large."), InThreadId, InType, InSize);
+		METADATA_PROVIDER_ERROR(MetaScopeErrors, "[Meta] Cannot push metadata (thread %u, type %u, size %u). Data size is too large.", InThreadId, InType, InSize);
 		return;
 	}
 
@@ -261,7 +261,7 @@ void FMetadataProvider::PushScopedMetadata(uint32 InThreadId, uint16 InType, con
 
 	if (MetadataThread.CurrentStack.Num() == MaxMetadataStackSize)
 	{
-		METADATA_PROVIDER_ERROR(MetaScopeErrors, TEXT("[Meta] Cannot push metadata (thread %u, type %u). Stack size is too large."), InThreadId, InType);
+		METADATA_PROVIDER_ERROR(MetaScopeErrors, "[Meta] Cannot push metadata (thread %u, type %u). Stack size is too large.", InThreadId, InType);
 		return;
 	}
 
@@ -281,7 +281,7 @@ void FMetadataProvider::PopScopedMetadata(uint32 InThreadId, uint16 InType)
 
 	if (MetadataThread.CurrentStack.Num() == 0)
 	{
-		METADATA_PROVIDER_ERROR(MetaScopeErrors, TEXT("[Meta] Cannot pop metadata (thread %u, type %u). Stack is empty."), InThreadId, uint32(InType));
+		METADATA_PROVIDER_ERROR(MetaScopeErrors, "[Meta] Cannot pop metadata (thread %u, type %u). Stack is empty.", InThreadId, uint32(InType));
 		return;
 	}
 
@@ -289,7 +289,7 @@ void FMetadataProvider::PopScopedMetadata(uint32 InThreadId, uint16 InType)
 
 	if (Top.StoreEntry.Type != InType)
 	{
-		METADATA_PROVIDER_ERROR(MetaScopeErrors, TEXT("[Meta] Cannot pop metadata (thread %u, type %u). Type mismatch."), InThreadId, uint32(InType));
+		METADATA_PROVIDER_ERROR(MetaScopeErrors, "[Meta] Cannot pop metadata (thread %u, type %u). Type mismatch.", InThreadId, uint32(InType));
 		return;
 	}
 
@@ -332,7 +332,7 @@ void FMetadataProvider::EndClearStackScope(uint32 InThreadId)
 	FMetadataThread& MetadataThread = GetOrAddThread(InThreadId);
 	if (MetadataThread.SavedMetadataStack.IsEmpty())
 	{
-		METADATA_PROVIDER_ERROR(ClearScopeErrors, TEXT("[Meta] Cannot end clear stack (thread %u). Clear scope stack is already empty."), InThreadId);
+		METADATA_PROVIDER_ERROR(ClearScopeErrors, "[Meta] Cannot end clear stack (thread %u). Clear scope stack is already empty.", InThreadId);
 		return;
 	}
 
@@ -355,7 +355,7 @@ void FMetadataProvider::EndClearStackScope(uint32 InThreadId)
 
 	if (SavedMetadataId >= MetadataThread.Metadata.Num())
 	{
-		METADATA_PROVIDER_ERROR(ClearScopeErrors, TEXT("[Meta] Cannot end clear stack (thread %u). Invalid saved metadata."), InThreadId);
+		METADATA_PROVIDER_ERROR(ClearScopeErrors, "[Meta] Cannot end clear stack (thread %u). Invalid saved metadata.", InThreadId);
 		return;
 	}
 
@@ -400,7 +400,7 @@ void FMetadataProvider::BeginRestoreSavedStackScope(uint32 InThreadId, uint32 In
 	const FMetadataSavedStackInfo* SavedStackInfo = SavedStackMap.Find(InSavedStackId);
 	if (!SavedStackInfo)
 	{
-		METADATA_PROVIDER_ERROR(RestoreScopeErrors, TEXT("[Meta] Cannot begin restore saved stack (thread %u, id %u). Invalid saved stack."), InThreadId, InSavedStackId);
+		METADATA_PROVIDER_ERROR(RestoreScopeErrors, "[Meta] Cannot begin restore saved stack (thread %u, id %u). Invalid saved stack.", InThreadId, InSavedStackId);
 		return;
 	}
 
@@ -414,7 +414,7 @@ void FMetadataProvider::BeginRestoreSavedStackScope(uint32 InThreadId, uint32 In
 
 	if (!SavedMetadataThread || SavedStackInfo->MetadataId >= SavedMetadataThread->Metadata.Num())
 	{
-		METADATA_PROVIDER_ERROR(RestoreScopeErrors, TEXT("[Meta] Cannot begin restore saved stack (thread %u, id %u). Invalid saved metadata."), InThreadId, InSavedStackId);
+		METADATA_PROVIDER_ERROR(RestoreScopeErrors, "[Meta] Cannot begin restore saved stack (thread %u, id %u). Invalid saved metadata.", InThreadId, InSavedStackId);
 		return;
 	}
 
@@ -434,7 +434,7 @@ void FMetadataProvider::EndRestoreSavedStackScope(uint32 InThreadId)
 	FMetadataThread& MetadataThread = GetOrAddThread(InThreadId);
 	if (MetadataThread.SavedMetadataStack.IsEmpty())
 	{
-		METADATA_PROVIDER_ERROR(RestoreScopeErrors, TEXT("[Meta] Cannot end restore saved stack (thread %u). Restore scope stack is already empty."), InThreadId);
+		METADATA_PROVIDER_ERROR(RestoreScopeErrors, "[Meta] Cannot end restore saved stack (thread %u). Restore scope stack is already empty.", InThreadId);
 		return;
 	}
 
@@ -455,7 +455,7 @@ void FMetadataProvider::EndRestoreSavedStackScope(uint32 InThreadId)
 
 	if (SavedMetadataId >= MetadataThread.Metadata.Num())
 	{
-		METADATA_PROVIDER_ERROR(ClearScopeErrors, TEXT("[Meta] Cannot end restore saved stack (thread %u). Invalid saved metadata."), InThreadId);
+		METADATA_PROVIDER_ERROR(ClearScopeErrors, "[Meta] Cannot end restore saved stack (thread %u). Invalid saved metadata.", InThreadId);
 		return;
 	}
 

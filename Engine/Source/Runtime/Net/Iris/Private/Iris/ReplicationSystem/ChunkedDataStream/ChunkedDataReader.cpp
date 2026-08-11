@@ -207,7 +207,7 @@ void FChunkedDataReader::AssemblePayloadsPendingAssembly(UE::Net::FNetSerializat
 
 					CurrentEntry->RemainingByteCount = ((CurrentChunk.PartCount - 1U) * FChunkedDataStreamParameters::ChunkSize) + CurrentChunk.PartByteCount;
 						
-					UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("AssemblePayloadsPendingAssembly Size: %u PartCount: %u IsExportPayload: %u"), CurrentEntry->RemainingByteCount, CurrentChunk.PartCount, CurrentChunk.bIsExportChunk);
+					UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "AssemblePayloadsPendingAssembly Size: %u PartCount: %u IsExportPayload: %u", CurrentEntry->RemainingByteCount, CurrentChunk.PartCount, CurrentChunk.bIsExportChunk);
 
 					if (CurrentUndispatchedPayloadBytes + CurrentEntry->RemainingByteCount > MaxUndispatchedPayloadBytes)
 					{
@@ -340,7 +340,7 @@ UChunkedDataStream::EDispatchResult FChunkedDataReader::DispatchReceivedPayload(
 		if (ObjectReferenceCache->ShouldAsyncLoad() && !TryResolveUnresolvedMustBeMappedReferences(Entry.References->MustBeMappedReferences, Entry.References->IrisAsyncLoadingPriority))
 		{
 			// Wait for async loading to complete if we have any mustbemapped entries
-			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Waiting for %d MustBeMapped references to be resolvable"), Entry.References->MustBeMappedReferences.Num());
+			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Waiting for %d MustBeMapped references to be resolvable", Entry.References->MustBeMappedReferences.Num());
 			return UChunkedDataStream::EDispatchResult::WaitingForMustBeMappedReferences;
 		}
 
@@ -361,7 +361,7 @@ UChunkedDataStream::EDispatchResult FChunkedDataReader::DispatchReceivedPayload(
 
 	if (Entry.Payload.Num())
 	{
-		UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Dispatching payload with %u bytes and %u potential exports"), Entry.Payload.Num(), PackageMapExports.References.Num());
+		UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Dispatching payload with %u bytes and %u potential exports", Entry.Payload.Num(), PackageMapExports.References.Num());
 		DispatchPayloadFunction(MakeConstArrayView(Entry.Payload));
 		CurrentUndispatchedPayloadBytes -= Entry.Payload.Num();
 	}
@@ -477,7 +477,7 @@ void FChunkedDataReader::ReadData(UE::Net::FNetSerializationContext& Context)
 		}
 #endif // UE_NET_TRACE_ENABLED
 
-		UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Deserialize Seq:%u (local:%u), Expected %u"), Seq, Chunk.SequenceNumber, ExpectedSeq);
+		UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Deserialize Seq:%u (local:%u), Expected %u", Seq, Chunk.SequenceNumber, ExpectedSeq);
 	}
 
 	// Assemble data chunks that we have received
@@ -489,7 +489,7 @@ void FChunkedDataReader::ReadData(UE::Net::FNetSerializationContext& Context)
 
 void FChunkedDataReader::SetError(const FString& InErrorMessage)
 {
-	UE_LOG_CHUNKEDDATASTREAM_CONN(Error, TEXT("FChunkedDataReader::ErrorEncountered() %s"), *InErrorMessage);
+	UE_LOG_CHUNKEDDATASTREAM_CONN(Error, "FChunkedDataReader::ErrorEncountered() %ls", *InErrorMessage);
 	if (!bHasError)
 	{
 		bHasError = true;

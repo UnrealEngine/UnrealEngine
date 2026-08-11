@@ -1780,7 +1780,7 @@ FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, 
 	}
 	
     METAL_DEBUG_OPTION(Device.ValidateIsInactiveBuffer(Buffer->GetMTLBuffer(), Buffer->GetRange()));
-	METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);
+	METAL_FATAL_ASSERT(Buffer, "Failed to create buffer of size %u and resource options %u", Size, (uint32)Options);
 	return Buffer;
 }
 

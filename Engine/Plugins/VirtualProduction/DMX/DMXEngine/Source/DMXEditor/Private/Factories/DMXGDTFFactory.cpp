@@ -65,7 +65,7 @@ UObject* UDMXGDTFFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, 
 
     if (!IFileManager::Get().FileExists(*InFilename))
     {
-        UE_LOG_DMXEDITOR(Error, TEXT("Failed to load file '%s'"), *InFilename)
+        UE_LOG_DMXEDITOR(Error, "Failed to load file '%ls'", *InFilename)
         return nullptr;
     }
 

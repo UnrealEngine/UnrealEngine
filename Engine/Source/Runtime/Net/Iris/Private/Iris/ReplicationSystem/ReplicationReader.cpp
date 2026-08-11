@@ -44,14 +44,14 @@
 #include "UObject/Class.h"
 
 #if UE_NET_ENABLE_REPLICATIONREADER_LOG
-#	define UE_LOG_REPLICATIONREADER(Format, ...)  UE_LOG(LogIris, Log, Format, ##__VA_ARGS__)
-#	define UE_LOG_REPLICATIONREADER_CONN(Format, ...)  UE_LOG(LogIris, Log, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
+#	define UE_LOG_REPLICATIONREADER(Format, ...)  UE_LOGF(LogIris, Log, Format, ##__VA_ARGS__)
+#	define UE_LOG_REPLICATIONREADER_CONN(Format, ...)  UE_LOGF(LogIris, Log, "Conn: %u " Format, Parameters.ConnectionId, ##__VA_ARGS__)
 #else
 #	define UE_LOG_REPLICATIONREADER(...)
 #	define UE_LOG_REPLICATIONREADER_CONN(Format, ...)
 #endif
 
-#define UE_LOG_REPLICATIONREADER_CONN_WARNING(Format, ...) UE_LOG(LogIris, Warning, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
+#define UE_LOG_REPLICATIONREADER_CONN_WARNING(Format, ...) UE_LOGF(LogIris, Warning, "Conn: %u " Format, Parameters.ConnectionId, ##__VA_ARGS__)
 
 CSV_DECLARE_CATEGORY_EXTERN(IrisClient);
 
@@ -1391,7 +1391,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		const bool bIsDeltaCompressed = Reader.ReadBool();
 		if (bIsDeltaCompressed)
 		{
-			UE_LOG_REPLICATIONREADER(TEXT("DeltaCompression is enabled for Handle %s"), *IncompleteHandle.ToString());
+			UE_LOG_REPLICATIONREADER("DeltaCompression is enabled for Handle %ls", *IncompleteHandle.ToString());
 			NewBaselineIndex = Reader.ReadBits(FDeltaCompressionBaselineManager::BaselineIndexBitCount);
 
 			// Validate BaselineIndex
@@ -1585,7 +1585,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			if (NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 			{
 				// This object uses delta compression, store the last received state as a baseline with the specified index
-				UE_LOG_REPLICATIONREADER(TEXT("Storing new baselineindex: %u for (:%u) Handle %s"), NewBaselineIndex, InternalIndex, *ObjectData.RefHandle.ToString());
+				UE_LOG_REPLICATIONREADER("Storing new baselineindex: %u for (:%u) Handle %ls", NewBaselineIndex, InternalIndex, *ObjectData.RefHandle.ToString());
 
 				check(NewBaselineIndex < FDeltaCompressionBaselineManager::MaxBaselineCount);
 				if (ObjectInfo->StoredBaselines[NewBaselineIndex])
@@ -2496,7 +2496,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferences()
 
 	if (NumHandlesPendingResolveLastUpdate != VisitedUnresolvedHandles.Num() || ObjectsWithAttachmentPendingResolve.Num() > 0)
 	{
-		UE_LOG_REPLICATIONREADER(TEXT("FReplicationReader::ResolveAndDispatchUnresolvedReferences NetHandles pending: %u Attachments pending: %u)"), VisitedUnresolvedHandles.Num(), ObjectsWithAttachmentPendingResolve.Num());
+		UE_LOG_REPLICATIONREADER("FReplicationReader::ResolveAndDispatchUnresolvedReferences NetHandles pending: %u Attachments pending: %u)", VisitedUnresolvedHandles.Num(), ObjectsWithAttachmentPendingResolve.Num());
 		NumHandlesPendingResolveLastUpdate = VisitedUnresolvedHandles.Num();
 	}
 }

@@ -22,12 +22,12 @@
 #endif
 
 #if UE_NET_ENABLE_PROTOCOLMANAGER_LOG
-#	define UE_LOG_PROTOCOLMANAGER(Log, Format, ...)  UE_LOG(LogIris, Log, Format, ##__VA_ARGS__)
+#	define UE_LOG_PROTOCOLMANAGER(Log, Format, ...)  UE_LOGF(LogIris, Log, Format, ##__VA_ARGS__)
 #else
 #	define UE_LOG_PROTOCOLMANAGER(...)
 #endif
 
-#define UE_LOG_PROTOCOLMANAGER_WARNING(Format, ...)  UE_LOG(LogIris, Warning, Format, ##__VA_ARGS__)
+#define UE_LOG_PROTOCOLMANAGER_WARNING(Format, ...)  UE_LOGF(LogIris, Warning, Format, ##__VA_ARGS__)
 
 namespace UE::Net::Private
 {
@@ -200,7 +200,7 @@ bool FReplicationProtocolManager::ValidateReplicationProtocol(const FReplication
 			if (!bIsSameDescriptor)
 			{
 				UE_LOG_PROTOCOLMANAGER_WARNING(
-					TEXT("FReplicationProtocolManager::ValidateReplicationProtocol for %s Descriptor Pointer mismatch %p != %p for index %u/%u named %s != %s identifier 0x%" UINT64_x_FMT " != 0x%" UINT64_x_FMT),
+					"FReplicationProtocolManager::ValidateReplicationProtocol for %ls Descriptor Pointer mismatch %p != %p for index %u/%u named %ls != %ls identifier 0x%" UINT64_x_FMT " != 0x%" UINT64_x_FMT,
 					ToCStr(Protocol->DebugName), Info.Descriptor, Protocol->ReplicationStateDescriptors[It], It, FragmentCount, ToCStr(Info.Descriptor->DebugName), ToCStr(Protocol->ReplicationStateDescriptors[It]->DebugName), 
 					Info.Descriptor->DescriptorIdentifier.Value, Protocol->ReplicationStateDescriptors[It]->DescriptorIdentifier.Value);
 
@@ -212,7 +212,7 @@ bool FReplicationProtocolManager::ValidateReplicationProtocol(const FReplication
 			{
 				
 				UE_LOG_PROTOCOLMANAGER_WARNING(
-					TEXT("FReplicationProtocolManager::ValidateReplicationProtocol for %s DescriptorIdentfier mismatch for index %u/%u named %s != %s identifier 0x%" UINT64_x_FMT " != 0x%" UINT64_x_FMT),
+					"FReplicationProtocolManager::ValidateReplicationProtocol for %ls DescriptorIdentfier mismatch for index %u/%u named %ls != %ls identifier 0x%" UINT64_x_FMT " != 0x%" UINT64_x_FMT,
 					ToCStr(Protocol->DebugName), It, FragmentCount, ToCStr(Info.Descriptor->DebugName), ToCStr(Protocol->ReplicationStateDescriptors[It]->DebugName), Info.Descriptor->DescriptorIdentifier.Value, Protocol->ReplicationStateDescriptors[It]->DescriptorIdentifier.Value);
 
 				ensure(Info.Descriptor->DescriptorIdentifier == Protocol->ReplicationStateDescriptors[It]->DescriptorIdentifier);
@@ -525,12 +525,12 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 		TStringBuilder<4096> StringBuilder;
 		FragmentListToString(StringBuilder, Fragments);
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Log);
-		UE_LOG_PROTOCOLMANAGER(Log, TEXT("FReplicationProtocolManager::CreateReplicationProtocol Created new protocol %s with ProtocolId:0x%x"), ToCStr(Protocol->DebugName), ProtocolId);
-		UE_LOG_PROTOCOLMANAGER(Log, TEXT("%s"), StringBuilder.ToString());
+		UE_LOG_PROTOCOLMANAGER(Log, "FReplicationProtocolManager::CreateReplicationProtocol Created new protocol %ls with ProtocolId:0x%x", ToCStr(Protocol->DebugName), ProtocolId);
+		UE_LOG_PROTOCOLMANAGER(Log, "%ls", StringBuilder.ToString());
 	}
 	else
 	{
-		UE_LOG_PROTOCOLMANAGER(Verbose, TEXT("FReplicationProtocolManager::CreateReplicationProtocol Created new protocol %s with ProtocolId:0x%x"), ToCStr(Protocol->DebugName), ProtocolId);	
+		UE_LOG_PROTOCOLMANAGER(Verbose, "FReplicationProtocolManager::CreateReplicationProtocol Created new protocol %ls with ProtocolId:0x%x", ToCStr(Protocol->DebugName), ProtocolId);	
 	}
 #endif
 
@@ -553,7 +553,7 @@ void FReplicationProtocolManager::InternalDestroyReplicationProtocol(const FRepl
 {
 	if (Protocol)
 	{
-		UE_LOG_PROTOCOLMANAGER(Verbose, TEXT("FReplicationProtocolManager::InternalDestroyReplicationProtocol Destroyed protocol %s with ProtocolId:0x%x"), ToCStr(Protocol->DebugName), Protocol->ProtocolIdentifier);
+		UE_LOG_PROTOCOLMANAGER(Verbose, "FReplicationProtocolManager::InternalDestroyReplicationProtocol Destroyed protocol %ls with ProtocolId:0x%x", ToCStr(Protocol->DebugName), Protocol->ProtocolIdentifier);
 
 		// Remove tracked descriptors
 		for (const FReplicationStateDescriptor* Descriptor : MakeArrayView(Protocol->ReplicationStateDescriptors, Protocol->ReplicationStateCount))

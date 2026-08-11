@@ -36,20 +36,20 @@ static FAutoConsoleCommand RequestBundleCommand(
 	TSharedPtr<IInstallBundleManager> InstallBundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 	if (InstallBundleManager == nullptr)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestBundle: InstallBundleManager not found!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "RequestBundle: InstallBundleManager not found!");
 	}
 	else if (InstallBundleManager->GetInitState() != EInstallBundleManagerInitState::Succeeded)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestBundle: InstallBundleManager not initialized!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "RequestBundle: InstallBundleManager not initialized!");
 	}
 	else if (Args.Num() == 0)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("RequestBundle: Usage:\n")
-							   TEXT("RequestBundle <BundleName>"));
+		LOG_INSTALL_BUNDLE_MAN(Display, "RequestBundle: Usage:\n"
+							   "RequestBundle <BundleName>");
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Requesting bundle %s"), *Args[0]);
+		LOG_INSTALL_BUNDLE_MAN(Warning, "Requesting bundle %ls", *Args[0]);
 		InstallBundleManager->RequestUpdateContent(FName(*Args[0]), EInstallBundleRequestFlags::Defaults);
 	}
 }),
@@ -63,29 +63,29 @@ static FAutoConsoleCommand RequestReleaseBundleCommand(
 	TSharedPtr<IInstallBundleManager> InstallBundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 	if (InstallBundleManager == nullptr)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestReleaseBundle: InstallBundleManager not found!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "RequestReleaseBundle: InstallBundleManager not found!");
 		return;
 	}
 	if (InstallBundleManager->GetInitState() != EInstallBundleManagerInitState::Succeeded)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestReleaseBundle: InstallBundleManager not initialized!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "RequestReleaseBundle: InstallBundleManager not initialized!");
 		return;
 	}
 	if (Args.Num() != 1)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("RequestReleaseBundle: Usage:\n")
-							   TEXT("RequestReleaseBundle <BundleName>"));
+		LOG_INSTALL_BUNDLE_MAN(Display, "RequestReleaseBundle: Usage:\n"
+							   "RequestReleaseBundle <BundleName>");
 		return;
 	}
 	TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> InstallState = InstallBundleManager->GetInstallStateSynchronous(FName(*Args[0]), false);
 	if (InstallState.HasValue())
 	{
-		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Requesting to uninstall bundle %s"), *Args[0]);
+		LOG_INSTALL_BUNDLE_MAN(Warning, "Requesting to uninstall bundle %ls", *Args[0]);
 		InstallBundleManager->RequestReleaseContent(FName(*Args[0]), EInstallBundleReleaseRequestFlags::ExplicitRemoveList | EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible);
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestBundle: InstallBundleManager not found!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "RequestBundle: InstallBundleManager not found!");
 	}
 }),
 ECVF_Cheat);
@@ -98,16 +98,16 @@ static FAutoConsoleCommand SetInstallBundleErrorSimulationCommands(
 	TSharedPtr<IInstallBundleManager> InstallBundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 	if (InstallBundleManager == nullptr)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("SetInstallBundleErrorSimulationCommands: InstallBundleManager not found!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "SetInstallBundleErrorSimulationCommands: InstallBundleManager not found!");
 	}
 	else if (InstallBundleManager->GetInitState() != EInstallBundleManagerInitState::Succeeded)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("SetInstallBundleErrorSimulationCommands: InstallBundleManager not initialized!"));
+		LOG_INSTALL_BUNDLE_MAN(Error, "SetInstallBundleErrorSimulationCommands: InstallBundleManager not initialized!");
 	}
 	else if (Args.Num() == 0)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("SetInstallBundleErrorSimulationCommands: Usage:\n")
-			TEXT("SetInstallBundleErrorSimulationCommands [-SimulateClientNotLatest, -SimulateContentNotLatest, -SimulateOnCellularNetwork, -SimulateOnLimitedDataNetwork, -SimulateLowDiskSpace_NoRoomForInstall, -SimulateLowDiskSpace_InstallFailure, -SimulateBuildMetaDataDownloadError, -SimulateRemoteBuildMetaDataNotFoundError, -SimulateBuildVerificationError]"));
+		LOG_INSTALL_BUNDLE_MAN(Display, "SetInstallBundleErrorSimulationCommands: Usage:\n"
+			"SetInstallBundleErrorSimulationCommands [-SimulateClientNotLatest, -SimulateContentNotLatest, -SimulateOnCellularNetwork, -SimulateOnLimitedDataNetwork, -SimulateLowDiskSpace_NoRoomForInstall, -SimulateLowDiskSpace_InstallFailure, -SimulateBuildMetaDataDownloadError, -SimulateRemoteBuildMetaDataNotFoundError, -SimulateBuildVerificationError]");
 	}
 	else
 	{
@@ -124,16 +124,16 @@ static FAutoConsoleCommand FlushInstallBundleCacheCommand(
 		TSharedPtr<IInstallBundleManager> InstallBundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 		if (InstallBundleManager == nullptr)
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("FlushInstallBundleCache: InstallBundleManager not found!"));
+			LOG_INSTALL_BUNDLE_MAN(Error, "FlushInstallBundleCache: InstallBundleManager not found!");
 		}
 		else if (InstallBundleManager->GetInitState() != EInstallBundleManagerInitState::Succeeded)
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("FlushInstallBundleCache: InstallBundleManager not initialized!"));
+			LOG_INSTALL_BUNDLE_MAN(Error, "FlushInstallBundleCache: InstallBundleManager not initialized!");
 		}
 		else
 		{
 			InstallBundleManager->FlushCache(FInstallBundleManagerFlushCacheCompleteDelegate::CreateLambda([]() {
-				LOG_INSTALL_BUNDLE_MAN(Log, TEXT("FlushInstallBundleCache: Cache flush complete!"));
+				LOG_INSTALL_BUNDLE_MAN(Log, "FlushInstallBundleCache: Cache flush complete!");
 			}));
 		}
 	}),
@@ -147,11 +147,11 @@ static FAutoConsoleCommand InstallBundleCacheStatsCommand(
 		TSharedPtr<IInstallBundleManager> InstallBundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 		if (InstallBundleManager == nullptr)
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("InstallBundleCacheStats: InstallBundleManager not found!"));
+			LOG_INSTALL_BUNDLE_MAN(Error, "InstallBundleCacheStats: InstallBundleManager not found!");
 		}
 		else if (InstallBundleManager->GetInitState() != EInstallBundleManagerInitState::Succeeded)
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("InstallBundleCacheStats: InstallBundleManager not initialized!"));
+			LOG_INSTALL_BUNDLE_MAN(Error, "InstallBundleCacheStats: InstallBundleManager not initialized!");
 		}
 		else if(Args.Num() > 0 && Args[0] == TEXT("CSV"))
 		{
@@ -284,7 +284,7 @@ TValueOrError<void, UE::UnifiedError::FError> FDefaultInstallBundleManager::Init
 
 	if (InitError.IsSet())
 	{
-		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Unrecoverable Initialization Failure - %s"), *InitError->CreateErrorMessage().ToString());
+		LOG_INSTALL_BUNDLE_MAN(Warning, "Unrecoverable Initialization Failure - %ls", *InitError->CreateErrorMessage().ToString());
 		bUnrecoverableInitError = true;
 		return MakeError(InitError.GetValue());
 	}
@@ -372,14 +372,14 @@ void FDefaultInstallBundleManager::TickInit()
 	{
 		if (InitError.IsSet())
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - %s"), *InitError->CreateErrorMessage().ToString());
+			LOG_INSTALL_BUNDLE_MAN(Error, "Initialization Failed - %ls", *InitError->CreateErrorMessage().ToString());
 			InitState = EInstallBundleManagerInitState::Failed;
 			InitCompleteDelegate.Broadcast(MakeError(InitError.GetValue()));
 		}
 		// Don't expect this case to happen but handling in case something regresses and InitError isn't set correclty
 		else
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - Unknown Error, InitError not set on InstallBundleManager before stopped."));
+			LOG_INSTALL_BUNDLE_MAN(Error, "Initialization Failed - Unknown Error, InitError not set on InstallBundleManager before stopped.");
 			InitState = EInstallBundleManagerInitState::Failed;
 			InitCompleteDelegate.Broadcast(MakeError(UE::InstallBundleManager::InitUnknownUnrecoverableError()));
 		}
@@ -451,7 +451,7 @@ void FDefaultInstallBundleManager::TickInit()
 
 			if (InitStep != EAsyncInitStep::None) // Don't spam this for unrecoverable errors
 			{
-				LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Retrying initialization after %hs - waited %f seconds"), InitError->GetErrorCodeString().GetData(), InitRetryTimeDeltaSeconds);
+				LOG_INSTALL_BUNDLE_MAN(Warning, "Retrying initialization after %s - waited %f seconds", InitError->GetErrorCodeString().GetData(), InitRetryTimeDeltaSeconds);
 			}
 
 			const double ConfigInitRetryTimeSecondsMin = GetConfigInitRetryTimeSecondsMin();
@@ -483,7 +483,7 @@ void FDefaultInstallBundleManager::TickInit()
 		switch (InitStep)
 		{
 		case EAsyncInitStep::None:
-			LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Trying to use init state None"));
+			LOG_INSTALL_BUNDLE_MAN(Fatal, "Trying to use init state None");
 			break;
 		case EAsyncInitStep::InitBundleSources:
 			InitError.Reset();
@@ -516,7 +516,7 @@ void FDefaultInstallBundleManager::TickInit()
 			InitCompleteDelegate.Broadcast(InitError.IsSet() ? FUnifiedErrorOrVoid(MakeError(InitError.GetValue())) : FUnifiedErrorOrVoid(MakeValue()));
 			break;
 		default:
-			LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Init Step %s"), LexToString(InitStep));
+			LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown Init Step %ls", LexToString(InitStep));
 			break;
 		}
 		bIsCurrentlyInAsyncInit = false;
@@ -899,7 +899,7 @@ void FDefaultInstallBundleManager::CheckPrereqLatestClient(FContentRequestRef Re
 		return;
 	}
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipped Checking Prereq latest client for Request %s, %s"), *BundleInfo.BundleNameString, *ReasonForPatchSkip);
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Skipped Checking Prereq latest client for Request %ls, %ls", *BundleInfo.BundleNameString, *ReasonForPatchSkip);
 
 	InstallBundleManagerAnalytics::FireEvent_BundleLatestClientCheckComplete(AnalyticsProvider.Get(),
 		BundleInfo.BundleNameString, true, ReasonForPatchSkip, true, false);
@@ -921,12 +921,12 @@ void FDefaultInstallBundleManager::HandlePatchInformationReceived(EInstallBundle
 
 	if (Result == EInstallBundleManagerPatchCheckResult::ClientPatchRequired)
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Failed Prereq latest client for Request %s"), *Request->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Failed Prereq latest client for Request %ls", *Request->BundleName.ToString());
 		Request->Result = EInstallBundleResult::FailedPrereqRequiresLatestClient;
 	}
 	else if (Result == EInstallBundleManagerPatchCheckResult::ContentPatchRequired)
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Failed Prereq latest content for Request %s"), *Request->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Failed Prereq latest content for Request %ls", *Request->BundleName.ToString());
 		Request->Result = EInstallBundleResult::FailedPrereqRequiresLatestContent;
 	}
 
@@ -962,7 +962,7 @@ void FDefaultInstallBundleManager::DetermineSteps(FContentRequestRef Request)
 		Request->Steps.Add(EContentRequestState::CleaningUp);
 		break;
 	default:
-		LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Bundle Status %s"), LexToString(GetBundleStatus(BundleInfo)));
+		LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown Bundle Status %ls", LexToString(GetBundleStatus(BundleInfo)));
 		break;
 	}
 
@@ -988,7 +988,7 @@ void FDefaultInstallBundleManager::AddRequestToInitialBatch(FContentRequestRef R
 		break;
 	}
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Verbose, TEXT("Adding Request %s to batch %s"), *BundleInfo.BundleNameString, LexToString(EContentRequestBatch::Cache));
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Verbose, "Adding Request %ls to batch %ls", *BundleInfo.BundleNameString, LexToString(EContentRequestBatch::Cache));
 	ContentRequests[InitialBatch].Emplace(MoveTemp(Request));
 }
 
@@ -1060,7 +1060,7 @@ void FDefaultInstallBundleManager::TryReserveCache(FContentRequestRef Request)
 
 	if (!bSuccess)
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Failed to reserve cache for Request %s"), *Request->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Failed to reserve cache for Request %ls", *Request->BundleName.ToString());
 
 		for (const TPair<FName, EInstallBundleCacheReserveResult>& Pair : ReserveResults)
 		{
@@ -1077,9 +1077,9 @@ void FDefaultInstallBundleManager::TryReserveCache(FContentRequestRef Request)
 				TSharedRef<FInstallBundleCache> Cache = BundleCaches.FindChecked(Pair.Key);
 				if (TOptional<FInstallBundleCacheBundleInfo> CacheBundleInfo = Cache->GetBundleInfo(Request->BundleName))
 				{
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("* Reserve attempt for request %s"), *Request->BundleName.ToString());
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("* \tfull size: %" UINT64_FMT), CacheBundleInfo->FullInstallSize)
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("* \tcurrent size: %" UINT64_FMT), CacheBundleInfo->CurrentInstallSize)
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "* Reserve attempt for request %ls", *Request->BundleName.ToString());
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "* \tfull size: %" UINT64_FMT, CacheBundleInfo->FullInstallSize)
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "* \tcurrent size: %" UINT64_FMT, CacheBundleInfo->CurrentInstallSize)
 				}
 			}
 		}
@@ -1114,7 +1114,7 @@ void FDefaultInstallBundleManager::TryReserveCache(FContentRequestRef Request)
 
 void FDefaultInstallBundleManager::RequestEviction(FCacheEvictionRequestorRef Requestor)
 {
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Requestor->GetLogVerbosityOverride(), Display, TEXT("Attempting to evict %i bundles for %s"), Requestor->BundlesToEvictFromSourcesMap.Num(), *Requestor->GetEvictionRequestorName());
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Requestor->GetLogVerbosityOverride(), Display, "Attempting to evict %i bundles for %ls", Requestor->BundlesToEvictFromSourcesMap.Num(), *Requestor->GetEvictionRequestorName());
 
 	for (const TPair<FName, TArray<FInstallBundleSourceType>>& Pair : Requestor->BundlesToEvictFromSourcesMap)
 	{
@@ -1203,7 +1203,7 @@ void FDefaultInstallBundleManager::CacheEvictionComplete(TSharedRef<IInstallBund
 
 	if (bHasContentRequest)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Verbose, TEXT("Evicted Bundle %s with result %s from %s. TimeStamp: %s"),
+		LOG_INSTALL_BUNDLE_MAN(Verbose, "Evicted Bundle %ls with result %ls from %ls. TimeStamp: %ls",
 			*InResultInfo.BundleName.ToString(), LexToString(InResultInfo.Result), LexToString(Source->GetSourceType()), *TimeStampBeforeEviction.ToString());
 
 		InstallBundleManagerAnalytics::FireEvent_BundleEvictedFromCache(AnalyticsProvider.Get(),
@@ -1215,7 +1215,7 @@ void FDefaultInstallBundleManager::CacheEvictionComplete(TSharedRef<IInstallBund
 	else
 	{
 		// Assume cache flush, don't send analytics
-		LOG_INSTALL_BUNDLE_MAN(Verbose, TEXT("Flushed Bundle %s with result %s from %s."),
+		LOG_INSTALL_BUNDLE_MAN(Verbose, "Flushed Bundle %ls with result %ls from %ls.",
 			*InResultInfo.BundleName.ToString(), LexToString(InResultInfo.Result), LexToString(Source->GetSourceType()));
 	}
 
@@ -1240,7 +1240,7 @@ void FDefaultInstallBundleManager::CacheEvictionComplete(TSharedRef<IInstallBund
 		return;
 	}
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Requestor->GetLogVerbosityOverride(), Display, TEXT("%s done waiting for all cache evictions!"), *Requestor->GetEvictionRequestorName());
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Requestor->GetLogVerbosityOverride(), Display, "%ls done waiting for all cache evictions!", *Requestor->GetEvictionRequestorName());
 
 	if (Requestor->GetEvictionRequestorType() == ECacheEvictionRequestorType::ContentRequest)
 	{
@@ -1329,7 +1329,7 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 		return;
 	}
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s done waiting for all bundle sources!"), *Request->BundleName.ToString());
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle %ls done waiting for all bundle sources!", *Request->BundleName.ToString());
 
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 	BundleInfo.ContentPaths = {};
@@ -1384,7 +1384,7 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 
 		if (Request->Result == EInstallBundleResult::OK && ResultInfo.Result != EInstallBundleResult::OK)
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s finished bundle sources with error %s"), *Request->BundleName.ToString(), LexToString(ResultInfo.Result));
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Bundle %ls finished bundle sources with error %ls", *Request->BundleName.ToString(), LexToString(ResultInfo.Result));
 
 			Request->Result = ResultInfo.Result;
 			Request->OptionalErrorText = MoveTemp(ResultInfo.OptionalErrorText);
@@ -1503,7 +1503,7 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 
 	if (EnumHasAnyFlags(Request->Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly))
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Updated Sources for Release Request %s"), *Request->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Skipping Updated Sources for Release Request %ls", *Request->BundleName.ToString());
 		Request->StepResult = EContentRequestStepResult::Done;
 		return;
 	}
@@ -1517,7 +1517,7 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 		const FIoStatus UnmountStatus = OnDemandIoStore->Unmount(Request->BundleName.ToString());
 		if (!UnmountStatus.IsOk())
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error, TEXT("Error unmounting ondemand toc for bundle '%s' : %s"), *BundleInfo.BundleNameString, *UnmountStatus.ToString());
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error, "Error unmounting ondemand toc for bundle '%ls' : %ls", *BundleInfo.BundleNameString, *UnmountStatus.ToString());
 
 			// Use as a catch-all for something going wrong with IOStore, might want to add another code for this
 			Request->Result = EInstallBundleReleaseResult::ManifestArchiveError;
@@ -1658,7 +1658,7 @@ void FDefaultInstallBundleManager::UpdateBundleSourceReleaseComplete(TSharedRef<
 
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Release of Bundle %s done waiting for all bundle sources!"), *BundleInfo.BundleNameString);
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Release of Bundle %ls done waiting for all bundle sources!", *BundleInfo.BundleNameString);
 
 	if (bContentWasRemoved)
 	{
@@ -1683,7 +1683,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 	if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount) && Request->OnDemandMountArgs.IsEmpty())
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Skipping Mounting Paks for Request %ls", *Request->BundleName.ToString());
 
 		Request->StepResult = EContentRequestStepResult::Done;
 		return;
@@ -1803,14 +1803,14 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	{
 		if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Skipping Mounting Paks for Request %ls", *Request->BundleName.ToString());
 
 			TRACE_END_REGION(*WriteToString<256>(TEXT("Mount "), FNameBuilder(Request->BundleName)));
 			Request->StepResult = EContentRequestStepResult::Done;
 			return;
 		}
 
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Mounting Paks for Request %ls", *BundleInfo.BundleNameString);
 		StatsBegin(Request->GetStatsKey(), EContentRequestState::Mounting);
 		StartMountPaksFunc();
 		return;
@@ -1828,7 +1828,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 		}
 	}
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting OnDemand Tocs for Request %s"), *BundleInfo.BundleNameString);
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Mounting OnDemand Tocs for Request %ls", *BundleInfo.BundleNameString);
 	StatsBegin(Request->GetStatsKey(), EContentRequestState::Mounting);
 
 	struct FOnDemandMountContext
@@ -1858,7 +1858,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 					{
 						FString StatusString = MountResult.Status.ToString();
 
-						LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Error mounting on demand toc for '%s' : %s"), *Request->BundleName.ToString(), *StatusString);
+						LOG_INSTALL_BUNDLE_MAN(Error, "Error mounting on demand toc for '%ls' : %ls", *Request->BundleName.ToString(), *StatusString);
 
 						FString ErrorCode = GetIoErrorText(MountResult.Status.GetErrorCode());
 						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
@@ -1879,7 +1879,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 				if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
 				{
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Skipping Mounting Paks for Request %ls", *Request->BundleName.ToString());
 
 					PinnedThis->StatsEnd(Request->GetStatsKey(), EContentRequestState::Mounting);
 					TRACE_END_REGION(*WriteToString<256>(TEXT("Mount "), FNameBuilder(Request->BundleName)));
@@ -1887,7 +1887,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 					return;
 				}
 
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Mounting Paks for Request %ls", *BundleInfo.BundleNameString);
 				StartMountPaksFunc();
 			});
 		}
@@ -1952,7 +1952,7 @@ bool FDefaultInstallBundleManager::MountPaksInList(TArrayView<TPair<FString, FPa
 	{
 		if (Args.Result.HasError())
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Error, TEXT("Failed to mount pak %s, error: %s"), Args.PakFilePath, *Args.Result.GetError().GetErrorMessage().ToString());
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Error, "Failed to mount pak %ls, error: %ls", Args.PakFilePath, *Args.Result.GetError().GetErrorMessage().ToString());
 
 			if (!OutResult.HasError())
 			{
@@ -1974,13 +1974,13 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Unmounting Paks for Release Request %s"), *BundleInfo.BundleNameString);
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Unmounting Paks for Release Request %ls", *BundleInfo.BundleNameString);
 
 	if (FCoreDelegates::OnUnmountPak.IsBound())
 	{
 		for (const TPair<FString, FPakMountOptions>& Pair : BundleInfo.ContentPaths.ContentPaths)
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Unmounting pak file: %s \n"), *Pair.Key);
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Unmounting pak file: %ls \n", *Pair.Key);
 			FCoreDelegates::OnUnmountPak.Execute(Pair.Key);
 		}
 	}
@@ -1993,7 +1993,7 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 			if (FIoStatus Status = IoStore->Unmount(Request->BundleName.ToString()); !Status.IsOk())
 			{
 				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error,
-					TEXT("Error unmounting ondemand toc for bundle '%s' : %s"),
+					"Error unmounting ondemand toc for bundle '%ls' : %ls",
 					*BundleInfo.BundleNameString, *Status.ToString());
 			}
 		}
@@ -2025,7 +2025,7 @@ void FDefaultInstallBundleManager::WaitForShaderCache(FContentRequestRef Request
 {
 	if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Waiting for PSO cache for Request %s"), *Request->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Skipping Waiting for PSO cache for Request %ls", *Request->BundleName.ToString());
 		Request->StepResult = EContentRequestStepResult::Done;
 		return;
 	}
@@ -2038,7 +2038,7 @@ void FDefaultInstallBundleManager::WaitForShaderCache(FContentRequestRef Request
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 	if (GetMustWaitForPSOCache(BundleInfo) && NumPrecompilesRemaining > 0)
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Waiting for PSO cache for %s"), *BundleInfo.BundleNameString);
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Waiting for PSO cache for %ls", *BundleInfo.BundleNameString);
 
 		Request->StepResult = EContentRequestStepResult::Waiting;
 
@@ -2048,7 +2048,7 @@ void FDefaultInstallBundleManager::WaitForShaderCache(FContentRequestRef Request
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("No PSO cache to wait on for %s"), *BundleInfo.BundleNameString);
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "No PSO cache to wait on for %ls", *BundleInfo.BundleNameString);
 
 		SetMustWaitForPSOCache(BundleInfo, 0); // Make sure we pass 0 to flag that there are no more shaders to wait on
 
@@ -2064,11 +2064,11 @@ void FDefaultInstallBundleManager::FinishRequest(FContentRequestRef Request)
 
 	if (Request->Result == EInstallBundleResult::OK || Request->Result == EInstallBundleResult::UserCancelledError)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Finishing Request %s with Result %s"), *Request->BundleName.ToString(), LexToString(Request->Result));
+		LOG_INSTALL_BUNDLE_MAN(Display, "Finishing Request %ls with Result %ls", *Request->BundleName.ToString(), LexToString(Request->Result));
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Finishing Request %s with Result %s"), *Request->BundleName.ToString(), LexToString(Request->Result));
+		LOG_INSTALL_BUNDLE_MAN(Warning, "Finishing Request %ls with Result %ls", *Request->BundleName.ToString(), LexToString(Request->Result));
 	}
 
 	if (Request->Result != EInstallBundleResult::OK)
@@ -2116,11 +2116,11 @@ void FDefaultInstallBundleManager::FinishRequest(FContentReleaseRequestRef Reque
 
 	if (Request->Result == EInstallBundleReleaseResult::OK || Request->Result == EInstallBundleReleaseResult::UserCancelledError)
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Finishing Release Request %s with Result %s"), *Request->BundleName.ToString(), LexToString(Request->Result));
+		LOG_INSTALL_BUNDLE_MAN(Display, "Finishing Release Request %ls with Result %ls", *Request->BundleName.ToString(), LexToString(Request->Result));
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Finishing Release Request %s with Result %s"), *Request->BundleName.ToString(), LexToString(Request->Result));
+		LOG_INSTALL_BUNDLE_MAN(Warning, "Finishing Release Request %ls with Result %ls", *Request->BundleName.ToString(), LexToString(Request->Result));
 	}
 
 	const bool bCallback = !Request->bIsCanceled || Request->bFinishWhenCanceled;
@@ -2233,7 +2233,7 @@ void FDefaultInstallBundleManager::TickContentRequests()
 			if (Request->iPrereq == INDEX_NONE)
 			{
 				StatsBegin(Request->GetStatsKey());
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Starting Request %s"), *Request->BundleName.ToString());
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Starting Request %ls", *Request->BundleName.ToString());
 			}
 
 			// Must satisfy all Prereqs before beginning update
@@ -2260,7 +2260,7 @@ void FDefaultInstallBundleManager::TickContentRequests()
 				Request->StepResult = EContentRequestStepResult::Waiting;
 				break;
 			default:
-				LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown or Invalid Bundle Prereq %s"), LexToString(Prereq));
+				LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown or Invalid Bundle Prereq %ls", LexToString(Prereq));
 				break;
 			}
 		}
@@ -2325,7 +2325,7 @@ void FDefaultInstallBundleManager::TickContentRequests()
 				Request->StepResult = EContentRequestStepResult::Waiting;
 				break;
 			default:
-				LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Request State for cache %s"), LexToString(State));
+				LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown Request State for cache %ls", LexToString(State));
 				break;
 			}
 		}
@@ -2349,7 +2349,7 @@ void FDefaultInstallBundleManager::TickContentRequests()
 		FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 		BundleInfo.bReleaseRequired = true;
 
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Verbose, TEXT("Moving Request %s from batch %s to batch %s"), *Request->BundleName.ToString(), LexToString(EContentRequestBatch::Cache), LexToString(EContentRequestBatch::Install));
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Verbose, "Moving Request %ls from batch %ls to batch %ls", *Request->BundleName.ToString(), LexToString(EContentRequestBatch::Cache), LexToString(EContentRequestBatch::Install));
 		ContentRequests[EContentRequestBatch::Install].Add(MoveTemp(Request));
 		ContentRequests[EContentRequestBatch::Cache].RemoveAt(ContentRequests[EContentRequestBatch::Cache].Num() - 1); //Invalidates Request
 	}
@@ -2423,13 +2423,13 @@ void FDefaultInstallBundleManager::TickContentRequests()
 					}
 				}
 
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Removing Request %s"), *Request->BundleName.ToString());
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Removing Request %ls", *Request->BundleName.ToString());
 				StatsMap->StatsReset(Request->GetStatsKey());
 				ContentRequests[EContentRequestBatch::Install].RemoveAtSwap(i); //Invalidates Request
 				bRequestComplete = true;
 				break;
 			default:
-				LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Request State for install %s"), LexToString(State));
+				LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown Request State for install %ls", LexToString(State));
 				break;
 			}
 		}
@@ -2460,7 +2460,7 @@ void FDefaultInstallBundleManager::DetermineSteps(FContentReleaseRequestRef Requ
 		break;
 
 	default:
-		LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Bundle Status %s"), LexToString(GetBundleStatus(BundleInfo)));
+		LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown Bundle Status %ls", LexToString(GetBundleStatus(BundleInfo)));
 		break;
 	}
 
@@ -2475,7 +2475,7 @@ void FDefaultInstallBundleManager::AddRequestToInitialBatch(FContentReleaseReque
 	// This is the only batch to add it to right now
 	EContentReleaseRequestBatch InitialBatch = EContentReleaseRequestBatch::Release;
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Adding Release Request %s to batch %s"), *BundleInfo.BundleNameString, LexToString(EContentReleaseRequestBatch::Release));
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Adding Release Request %ls to batch %ls", *BundleInfo.BundleNameString, LexToString(EContentReleaseRequestBatch::Release));
 	ContentReleaseRequests[InitialBatch].Emplace(MoveTemp(Request));
 }
 
@@ -2504,7 +2504,7 @@ void FDefaultInstallBundleManager::TickReleaseRequests()
 		{
 			if (Request->iPrereq == INDEX_NONE)
 			{
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Starting Release Request %s"), *Request->BundleName.ToString());
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Starting Release Request %ls", *Request->BundleName.ToString());
 			}
 
 			// Must satisfy all Prereqs before beginning update
@@ -2532,7 +2532,7 @@ void FDefaultInstallBundleManager::TickReleaseRequests()
 				bRequestComplete = true;
 				break;
 			default:
-				LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown or Invalid Bundle Release Prereq %s"), LexToString(Prereq));
+				LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown or Invalid Bundle Release Prereq %ls", LexToString(Prereq));
 				break;
 			}
 		}
@@ -2580,12 +2580,12 @@ void FDefaultInstallBundleManager::TickReleaseRequests()
 					EnumHasAnyFlags(Request->Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly),
 					LexToString(Request->Result));
 
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Removing Release Request %s"), *Request->BundleName.ToString());
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Removing Release Request %ls", *Request->BundleName.ToString());
 				ContentReleaseRequests[EContentReleaseRequestBatch::Release].RemoveAtSwap(i); //Invalidates Request
 				bRequestComplete = true;
 				break;
 			default:
-				LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Release Request State for Release %s"), LexToString(State));
+				LOG_INSTALL_BUNDLE_MAN(Fatal, "Unknown Release Request State for Release %ls", LexToString(State));
 				break;
 			}
 		}
@@ -2981,7 +2981,7 @@ void FDefaultInstallBundleManager::TickWaitForShaderCache()
 
 			if (Request->bIsCanceled)
 			{
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Canceled Waiting for PSO cache for %s"), *BundleInfo.BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Canceled Waiting for PSO cache for %ls", *BundleInfo.BundleNameString);
 				StatsEnd(Request->GetStatsKey(), EContentRequestState::WaitingForShaderCache);
 				PersistentTimingStatsEnd(Request, InstallBundleUtil::PersistentStats::ETimingStatNames::PSOTime_Real);
 				Request->StepResult = EContentRequestStepResult::Done;
@@ -2995,7 +2995,7 @@ void FDefaultInstallBundleManager::TickWaitForShaderCache()
 			}
 			else
 			{
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Done Waiting for PSO cache for %s"), *BundleInfo.BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Done Waiting for PSO cache for %ls", *BundleInfo.BundleNameString);
 
 				SetMustWaitForPSOCache(BundleInfo, 0); // Make sure we pass 0 to flag that there are no more shaders to wait on
 
@@ -3054,7 +3054,7 @@ TSet<FName> FDefaultInstallBundleManager::GetBundleDependencies(FName InBundleNa
 		{
 			if (!BundlesToLoad.Contains(SkippedBundle))
 			{
-				LOG_INSTALL_BUNDLE_MAN(Verbose, TEXT("Unknown Bundle dependency %s, skipping"), *SkippedBundle.ToString());
+				LOG_INSTALL_BUNDLE_MAN(Verbose, "Unknown Bundle dependency %ls, skipping", *SkippedBundle.ToString());
 				*bSkippedUnknownBundles = true;
 			}
 		}
@@ -3599,7 +3599,7 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 				if (!bNeedsCacheReserve && !BundleInfo->bContainsIoStoreOnDemandTocs)
 				{
 					RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::SkippedAlreadyUpdatedBundles;
-					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, TEXT("RequestUpdateContent Bundle %s  - Already Updated"), *BundleInfo->BundleNameString);
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, "RequestUpdateContent Bundle %ls  - Already Updated", *BundleInfo->BundleNameString);
 					bIsFinished = true;
 				}
 			}
@@ -3607,7 +3607,7 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 			else if (!GetMustWaitForPSOCache(*BundleInfo) && GetBundleStatus(*BundleInfo) == EBundleState::Mounted)
 			{
 				RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::SkippedAlreadyMountedBundles;
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, TEXT("RequestUpdateContent Bundle %s  - Already Mounted"), *BundleInfo->BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, "RequestUpdateContent Bundle %ls  - Already Mounted", *BundleInfo->BundleNameString);
 				bIsFinished = true;
 			}
 
@@ -3642,7 +3642,7 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 			continue;
 		}
 
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("Requesting Bundle %s"), *BundleInfo->BundleNameString);
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "Requesting Bundle %ls", *BundleInfo->BundleNameString);
 
 		// If there is an active Request with SkipMount and This request doesn't have skip mount
 		if (ActiveQueuedRequest &&
@@ -3968,7 +3968,7 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> FDefaultIn
 		return MakeError(EInstallBundleResult::InstallError);
 	}
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("RequestReleaseContent"));
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "RequestReleaseContent");
 
 	TSet<FName> BundlesToKeep = GatherBundlesForRequest(KeepNames, RetInfo.InfoFlags);
 	
@@ -3990,7 +3990,7 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> FDefaultIn
 
 	/*for (const FName& Name : BundlesToRelease)
 	{
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("BundlesToRelease Bundle %s"), *Name.ToString());
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "BundlesToRelease Bundle %ls", *Name.ToString());
 	}*/
 
 	for (const FName& BundleName : BundlesToRelease)
@@ -4030,7 +4030,7 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> FDefaultIn
 			if (EnumHasAnyFlags(Flags, EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly) && GetBundleStatus(*BundleInfo) != EBundleState::Mounted)
 			{
 				RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::SkippedAlreadyReleasedBundles;
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, TEXT("BundlesToRelease Bundle %s  - Already Unmounted"), *BundleInfo->BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, "BundlesToRelease Bundle %ls  - Already Unmounted", *BundleInfo->BundleNameString);
 				continue;
 			}
 
@@ -4055,14 +4055,14 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> FDefaultIn
 			if (bCanSkipRelease && !EnumHasAnyFlags(Flags, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible) && GetBundleStatus(*BundleInfo) != EBundleState::Mounted)
 			{
 				RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::SkippedAlreadyReleasedBundles;
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, TEXT("BundlesToRelease Bundle %s  - Already Released"), *BundleInfo->BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, "BundlesToRelease Bundle %ls  - Already Released", *BundleInfo->BundleNameString);
 				continue;
 			}
 
 			if (bCanSkipRelease && GetBundleStatus(*BundleInfo) == EBundleState::NotInstalled)
 			{
 				RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::SkippedAlreadyRemovedBundles;
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, TEXT("BundlesToRelease Bundle %s  - Already Removed"), *BundleInfo->BundleNameString);
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, "BundlesToRelease Bundle %ls  - Already Removed", *BundleInfo->BundleNameString);
 				continue;
 			}
 		}
@@ -4071,7 +4071,7 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> FDefaultIn
 		// here that are invalid or don't match the current locale.  While that make sense for install, it doesn't 
 		// for uninstall as we still want to clean up any stale data that may be lying around in these cases.
 
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("Requesting Release of Bundle %s"), *BundleInfo->BundleNameString);
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, "Requesting Release of Bundle %ls", *BundleInfo->BundleNameString);
 
 		if (ActiveQueuedRequest)
 		{
@@ -4301,7 +4301,7 @@ bool FDefaultInstallBundleManager::CancelUpdateContentInternal(TArrayView<const 
 					}
 				}
 
-				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Canceling Install Request %s Result: %s"),
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Canceling Install Request %ls Result: %ls",
 					*Request->BundleName.ToString(), LexToString(EInstallBundleResult::UserCancelledError));
 
 				Request->bIsCanceled = true;
@@ -4339,7 +4339,7 @@ bool FDefaultInstallBundleManager::CancelReleaseContentInternal(TArrayView<const
 				continue;
 			}
 
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Canceling Release Request %s Result: %s"),
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Canceling Release Request %ls Result: %ls",
 				*Request->BundleName.ToString(), LexToString(EInstallBundleResult::UserCancelledError));
 
 			Request->bIsCanceled = true;
@@ -4512,7 +4512,7 @@ TOptional<FInstallBundleProgress> FDefaultInstallBundleManager::GetBundleProgres
 
 void FDefaultInstallBundleManager::StartSessionPersistentStatTracking(const FString& SessionName, const TArray<FName>& RequiredBundles /* = TArray<FName>() */, const FString& ExpectedAnalyticsID /* = FString() */, bool bForceResetStatData /*= false */, const FInstallBundleCombinedContentState* State /*= nullptr*/)
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Attempting to Start Persistent Stat Tracking -- Session:%s"), *SessionName);
+	LOG_INSTALL_BUNDLE_MAN(Display, "Attempting to Start Persistent Stat Tracking -- Session:%ls", *SessionName);
 
 	if (ensureAlwaysMsgf((nullptr != State), TEXT("Default Install Bundle Manager expects to ALWAYS pass a FInstallBundleCombinedContentState into StartSessionPersistentStatTracking! Passed in a nullptr for session %s"), *SessionName))
 	{
@@ -4552,7 +4552,7 @@ void FDefaultInstallBundleManager::StartSessionPersistentStatTracking(const FStr
 				}
 				else
 				{
-					LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Could not start bundle persistent stat tracking with an accurate AnalyticsID! We could not find an entry for it in the IndividualBundleStates even though it was a required bundle to track! Starting with generic Analytics ID to hope for the best!"));
+					LOG_INSTALL_BUNDLE_MAN(Warning, "Could not start bundle persistent stat tracking with an accurate AnalyticsID! We could not find an entry for it in the IndividualBundleStates even though it was a required bundle to track! Starting with generic Analytics ID to hope for the best!");
 					StartBundlePersistentStatTracking(QueuedRequest);
 				}
 			}
@@ -4564,7 +4564,7 @@ void FDefaultInstallBundleManager::StartSessionPersistentStatTracking(const FStr
 	//We can end up calling this Start twice with the way FN handles data, so only actually run it if we haven't already added this session to the stat list or if we have previously stopped the session
 	if ((nullptr == FoundSessionStat) || !(FoundSessionStat->IsActive()))
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Starting PersistentStat Tracking -- Session:%s"), *SessionName);
+		LOG_INSTALL_BUNDLE_MAN(Display, "Starting PersistentStat Tracking -- Session:%ls", *SessionName);
 		PersistentStats->StartSessionPersistentStatTracking(SessionName, RequiredBundles, ExpectedAnalyticsID, bForceResetStatData);
 
 		//Start our expected active timers
@@ -4575,7 +4575,7 @@ void FDefaultInstallBundleManager::StartSessionPersistentStatTracking(const FStr
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("NOT Starting PersistentStat Tracking -- Session:%s as it was already active!"), *SessionName);
+		LOG_INSTALL_BUNDLE_MAN(Display, "NOT Starting PersistentStat Tracking -- Session:%ls as it was already active!", *SessionName);
 		//We already have a session with this name, but make sure we have all of these required bundles added
 		PersistentStats->AddRequiredBundlesForSession(SessionName, RequiredBundles);
 	}
@@ -4583,7 +4583,7 @@ void FDefaultInstallBundleManager::StartSessionPersistentStatTracking(const FStr
 
 void FDefaultInstallBundleManager::StopSessionPersistentStatTracking(const FString& SessionName)
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Stopping PersistentStat Tracking -- Session:%s"), *SessionName);
+	LOG_INSTALL_BUNDLE_MAN(Display, "Stopping PersistentStat Tracking -- Session:%ls", *SessionName);
 	PersistentStats->StopSessionPersistentStatTracking(SessionName);
 }
 
@@ -4597,12 +4597,12 @@ void FDefaultInstallBundleManager::StartBundlePersistentStatTracking(TSharedRef<
 		const InstallBundleUtil::PersistentStats::FBundlePersistentStats* FoundBundleStat = PersistentStats->GetBundleStat(ContentRequest->BundleName);
 		if ((nullptr == FoundBundleStat) || !FoundBundleStat->IsActive())
 		{
-			LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Starting PersistentStat Tracking -- BUNDLE:%s"), *ContentRequest->BundleName.ToString());
+			LOG_INSTALL_BUNDLE_MAN(Display, "Starting PersistentStat Tracking -- BUNDLE:%ls", *ContentRequest->BundleName.ToString());
 			PersistentStats->StartBundlePersistentStatTracking(ContentRequest->BundleName, ExpectedAnalyticsID, bForceResetStatData);
 		}
 		else
 		{
-			LOG_INSTALL_BUNDLE_MAN(Display, TEXT("NOT Starting PersistentStat Tracking -- BUNDLE:%s as it was already started"), *ContentRequest->BundleName.ToString());
+			LOG_INSTALL_BUNDLE_MAN(Display, "NOT Starting PersistentStat Tracking -- BUNDLE:%ls as it was already started", *ContentRequest->BundleName.ToString());
 		}
 	}
 }
@@ -4622,7 +4622,7 @@ void FDefaultInstallBundleManager::StopBundlePersistentStatTracking(TSharedRef<F
 	//Only bother calling Stop if this bundle supported tracking persistent bundle stats
 	if (EnumHasAnyFlags(ContentRequest->Flags, EInstallBundleRequestFlags::TrackPersistentBundleStats))
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Stopping PersistentStat Tracking -- BUNDLE:%s"), *ContentRequest->BundleName.ToString());
+		LOG_INSTALL_BUNDLE_MAN(Display, "Stopping PersistentStat Tracking -- BUNDLE:%ls", *ContentRequest->BundleName.ToString());
 		PersistentStats->StopBundlePersistentStatTracking(ContentRequest->BundleName);
 	}
 }
@@ -4631,7 +4631,7 @@ void FDefaultInstallBundleManager::PersistentTimingStatsBegin(TSharedRef<FConten
 {
 	if (EnumHasAnyFlags(ContentRequest->Flags, EInstallBundleRequestFlags::TrackPersistentBundleStats))
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Starting Persistent Timer -- BUNDLE:%s , Timer:%s"), *ContentRequest->BundleName.ToString(), *LexToString(TimerStatName));
+		LOG_INSTALL_BUNDLE_MAN(Display, "Starting Persistent Timer -- BUNDLE:%ls , Timer:%ls", *ContentRequest->BundleName.ToString(), *LexToString(TimerStatName));
 		PersistentStats->StartBundlePersistentStatTimer(ContentRequest->BundleName, TimerStatName);
 	}
 }
@@ -4640,7 +4640,7 @@ void FDefaultInstallBundleManager::PersistentTimingStatsEnd(TSharedRef<FContentR
 {
 	if (EnumHasAnyFlags(ContentRequest->Flags, EInstallBundleRequestFlags::TrackPersistentBundleStats))
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Stopping Persistent Timer -- BUNDLE:%s , Timer:%s"), *ContentRequest->BundleName.ToString(), *LexToString(TimerStatName));
+		LOG_INSTALL_BUNDLE_MAN(Display, "Stopping Persistent Timer -- BUNDLE:%ls , Timer:%ls", *ContentRequest->BundleName.ToString(), *LexToString(TimerStatName));
 		PersistentStats->StopBundlePersistentStatTimer(ContentRequest->BundleName, TimerStatName);
 	}
 }
@@ -4843,7 +4843,7 @@ TValueOrError<void, UE::UnifiedError::FError> FDefaultInstallBundleManager::Init
 
 								if (PersistentIndex != NewIndex)
 								{
-									LOG_INSTALL_BUNDLE_MAN(Verbose, TEXT("InstallBundleManager: bundle %s changed type index from %d to %d"), *BundleReport.BundleName.ToString(), PersistentIndex, NewIndex);
+									LOG_INSTALL_BUNDLE_MAN(Verbose, "InstallBundleManager: bundle %ls changed type index from %d to %d", *BundleReport.BundleName.ToString(), PersistentIndex, NewIndex);
 								}
 
 								// We blindly copy what comes in if there is no state set yet in the persistent data
@@ -4934,7 +4934,7 @@ TValueOrError<void, UE::UnifiedError::FError> FDefaultInstallBundleManager::Init
 					return MakeError(UE::InstallBundleManager::InitFailedToInitBundleSourceError(SourceType.GetNameStr(), ErrorList));
 				}
 
-				LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Failed to init bundle source %s, falling back to %s"), LexToString(Source->GetSourceType()), LexToString(FallbackSourceType));
+				LOG_INSTALL_BUNDLE_MAN(Display, "Failed to init bundle source %ls, falling back to %ls", LexToString(Source->GetSourceType()), LexToString(FallbackSourceType));
 
 				if (!SourcesToCreate.Contains(FallbackSourceType))
 				{
@@ -4990,7 +4990,7 @@ FInstallBundleSourceType FDefaultInstallBundleManager::FindFallbackSource(FInsta
 
 void FDefaultInstallBundleManager::AsyncInit_InitBundleSources()
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Initializing all bundle sources..."));
+	LOG_INSTALL_BUNDLE_MAN(Display, "Initializing all bundle sources...");
 
 	check(BundleSources.Num());
 
@@ -5028,7 +5028,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnBundleSourceInitComplete(TSharedR
 		FInstallBundleSourceType FallbackSourceType = FindFallbackSource(Source->GetSourceType());
 		if (FallbackSourceType != Source->GetSourceType())
 		{
-			LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Failed to init bundle source %s, falling back to %s"), LexToString(Source->GetSourceType()), LexToString(FallbackSourceType));
+			LOG_INSTALL_BUNDLE_MAN(Display, "Failed to init bundle source %ls, falling back to %ls", LexToString(Source->GetSourceType()), LexToString(FallbackSourceType));
 
 			// Defer deletion of the replaced source until it is safe to do so
 			BundleSourcesToDelete.Emplace(MoveTemp(BundleSources.FindChecked(Source->GetSourceType())));
@@ -5073,7 +5073,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnBundleSourceInitComplete(TSharedR
 		}
 #endif // DO_CHECK
 
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("All bundle sources done initializing"));
+		LOG_INSTALL_BUNDLE_MAN(Display, "All bundle sources done initializing");
 
 		bool bPerformClientPatchCheck = false;
 
@@ -5297,7 +5297,7 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 
 		BundleSourceCaches.Add(Source, CacheName);
 
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Using Bundle Cache %s for Bundle Source %s"), *CacheName.ToString(), LexToString(Source));
+		LOG_INSTALL_BUNDLE_MAN(Display, "Using Bundle Cache %ls for Bundle Source %ls", *CacheName.ToString(), LexToString(Source));
 	}
 
 	InitStepResult = EAsyncInitStepResult::Done;
@@ -5305,10 +5305,10 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 
 void FDefaultInstallBundleManager::AsyncInit_InitPersistentReportCache()
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Initializing persistent report cache..."));
+	LOG_INSTALL_BUNDLE_MAN(Display, "Initializing persistent report cache...");
 	InitStepResult = EAsyncInitStepResult::Waiting;
 	PersistentStateCache.Load(FInstallManagerBundleReportCacheDoneLoadingDelegate::CreateLambda([this]() {
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Persistent report cache context set to [%s]"), *PersistentState.ContextName.ToString());
+		LOG_INSTALL_BUNDLE_MAN(Display, "Persistent report cache context set to [%ls]", *PersistentState.ContextName.ToString());
 		PersistentState = PersistentStateCache.GetReport();
 		InitStepResult = EAsyncInitStepResult::Done;
 	}));
@@ -5316,7 +5316,7 @@ void FDefaultInstallBundleManager::AsyncInit_InitPersistentReportCache()
 
 void FDefaultInstallBundleManager::AsyncInit_QueryBundleInfo()
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Querying bundle sources for bundle info..."));
+	LOG_INSTALL_BUNDLE_MAN(Display, "Querying bundle sources for bundle info...");
 
 	check(BundleSources.Num());
 
@@ -5336,7 +5336,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnQueryBundleInfoComplete(TSharedRe
 	if (BundleSourceBundleInfoQueryResults.Num() != BundleSources.Num())
 		return;
 
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("All bundle source bundle info querys complete"));
+	LOG_INSTALL_BUNDLE_MAN(Display, "All bundle source bundle info querys complete");
 
 	// Manually set bIsCurrentlyInAsyncInit here because we are an arbitrary callback and there is no
 	// task or anything to do it for us
@@ -5478,7 +5478,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnQueryBundleInfoComplete(TSharedRe
 
 void FDefaultInstallBundleManager::AsyncInit_SetUpdateBundleInfoCallback()
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Setting bundle source callback to update bundle info..."));
+	LOG_INSTALL_BUNDLE_MAN(Display, "Setting bundle source callback to update bundle info...");
 
 	for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
 	{
@@ -5503,7 +5503,7 @@ void FDefaultInstallBundleManager::AsyncInit_FireInitAnlaytic(bool bCanRetry)
 {
 	if (!InitError.IsSet())
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Fire Init Analytic: %s"), LexToString(EInstallBundleManagerInitResult::OK));
+		LOG_INSTALL_BUNDLE_MAN(Display, "Fire Init Analytic: %ls", LexToString(EInstallBundleManagerInitResult::OK));
 
 		for (const TPair<FName, TSharedRef<FInstallBundleCache>>& Pair : BundleCaches)
 		{
@@ -5517,7 +5517,7 @@ void FDefaultInstallBundleManager::AsyncInit_FireInitAnlaytic(bool bCanRetry)
 	}
 	else
 	{
-		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Fire Init Analytic: %hs"), InitError->GetErrorCodeString().GetData());
+		LOG_INSTALL_BUNDLE_MAN(Display, "Fire Init Analytic: %s", InitError->GetErrorCodeString().GetData());
 
 		InstallBundleManagerAnalytics::FireEvent_InitBundleManagerComplete(AnalyticsProvider.Get(),
 																		   bCanRetry, FString(InitError->GetErrorCodeString()));
@@ -5555,7 +5555,7 @@ void FDefaultInstallBundleManager::LogStats(const InstallBundleUtil::FContentReq
 }
 
 void FDefaultInstallBundleManager::SetContext(FName NewContextName) {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Changing context to [%s]"), *NewContextName.ToString());
+	LOG_INSTALL_BUNDLE_MAN(Display, "Changing context to [%ls]", *NewContextName.ToString());
 
 	// Check prerequisites
 	checkf(InitState == EInstallBundleManagerInitState::Succeeded, TEXT("Init state must be set to Succeeded when setting a new context"));
@@ -5583,13 +5583,13 @@ void FDefaultInstallBundleManager::SetContext(FName NewContextName) {
 		// with this persistent state.
 		if (!bFoundTargetVersionMismatch)
 		{
-			LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Keep persistent state for context [%s]"), *ContextName.ToString());
+			LOG_INSTALL_BUNDLE_MAN(Display, "Keep persistent state for context [%ls]", *ContextName.ToString());
 			return;
 		}
 	}
 
 	// Rebuild the persistent state from scratch
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Resetting persistent state to context [%s]"), *ContextName.ToString());
+	LOG_INSTALL_BUNDLE_MAN(Display, "Resetting persistent state to context [%ls]", *ContextName.ToString());
 	PersistentState = {};
 	PersistentState.ContextName = ContextName;
 	PersistentState.SessionId = FGuid::NewGuid().ToString();

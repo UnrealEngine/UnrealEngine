@@ -94,7 +94,7 @@ DECLARE_CYCLE_STAT(TEXT("GPU Readback Lock"), STAT_NiagaraGPUReadbackLock, STATG
 #endif
 
 #if ENABLE_NIAGARA_INDIRECT_ARG_POOL_LOG
-#define INDIRECT_ARG_POOL_LOG(Format, ...) UE_LOG(LogNiagara, Log, TEXT("NIAGARA INDIRECT ARG POOL: ") TEXT(Format), __VA_ARGS__)
+#define INDIRECT_ARG_POOL_LOG(Format, ...) UE_LOGF(LogNiagara, Log, "NIAGARA INDIRECT ARG POOL: " Format, __VA_ARGS__)
 #else
 #define INDIRECT_ARG_POOL_LOG(Format, ...) do {} while(0)
 #endif

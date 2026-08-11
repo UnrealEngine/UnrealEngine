@@ -15,7 +15,7 @@
 #endif
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIrisChunkedDataStream, Log, UE_NET_CHUNKEDDATASTREAM_LOG_COMPILE_VERBOSITY);
-#define UE_LOG_CHUNKEDDATASTREAM_CONN(Verbosity, Format, ...)  UE_LOG(LogIrisChunkedDataStream, Verbosity, TEXT("ChunkedDataStream: R:%u :C%u ") Format, InitParams.ReplicationSystemId, InitParams.ConnectionId, ##__VA_ARGS__)
+#define UE_LOG_CHUNKEDDATASTREAM_CONN(Verbosity, Format, ...)  UE_LOGF(LogIrisChunkedDataStream, Verbosity, "ChunkedDataStream: R:%u :C%u " Format, InitParams.ReplicationSystemId, InitParams.ConnectionId, ##__VA_ARGS__)
 
 namespace UE::Net::Private
 {

@@ -32,7 +32,7 @@ struct FReportPythonGenerationIssue_Private
 };
 
 #define REPORT_PYTHON_GENERATION_ISSUE(Verbosity, Format, ...)	\
-	UE_LOG(LogPython, Verbosity, Format, ##__VA_ARGS__);		\
+	UE_LOGF(LogPython, Verbosity, Format, ##__VA_ARGS__);		\
 	FReportPythonGenerationIssue_Private::ConditionalBreak(ELogVerbosity::Verbosity);
 
 namespace PyGenUtil

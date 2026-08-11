@@ -313,7 +313,7 @@ void FMetalRHIBuffer::AllocateBuffer()
 		MTL::Buffer* BufferPtr = Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options);
 		Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
 
-		METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);
+		METAL_FATAL_ASSERT(Buffer, "Failed to create buffer of size %u and resource options %u", Size, (uint32)Options);
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
 		const bool bIsStatic = EnumHasAnyFlags(GetDesc().Usage, BUF_Static);
@@ -374,7 +374,7 @@ void FMetalRHIBuffer::AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, ERes
 	TransferBuffer = Device.CreatePooledBuffer(ArgsCPU);
 	check(TransferBuffer);
 	METAL_INC_DWORD_STAT_BY(MemAlloc, InSize, GetUsage());
-	METAL_FATAL_ASSERT(TransferBuffer, TEXT("Failed to create buffer of size %u and storage mode %u"), InSize, (uint32)MTL::StorageModeShared);
+	METAL_FATAL_ASSERT(TransferBuffer, "Failed to create buffer of size %u and storage mode %u", InSize, (uint32)MTL::StorageModeShared);
 }
 
 bool FMetalRHIBuffer::RequiresTransferBuffer()

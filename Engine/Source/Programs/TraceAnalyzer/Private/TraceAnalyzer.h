@@ -9,16 +9,16 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTraceAnalyzer, Log, All);
 
 #define LogTraceAnalyzerError(Format, ...) \
 	{ \
-		wprintf(L"Error: " Format "\n", ##__VA_ARGS__); \
-		UE_LOG(LogTraceAnalyzer, Error, TEXT(Format), ##__VA_ARGS__); \
+		printf("Error: " Format "\n", ##__VA_ARGS__); \
+		UE_LOGF(LogTraceAnalyzer, Error, Format, ##__VA_ARGS__); \
 	}
 #define LogTraceAnalyzerWarning(Format, ...) \
 	{ \
-		wprintf(L"Warning: " Format "\n", ##__VA_ARGS__); \
-		UE_LOG(LogTraceAnalyzer, Warning, TEXT(Format), ##__VA_ARGS__); \
+		printf("Warning: " Format "\n", ##__VA_ARGS__); \
+		UE_LOGF(LogTraceAnalyzer, Warning, Format, ##__VA_ARGS__); \
 	}
 #define LogTraceAnalyzerMessage(Format, ...) \
 	{ \
-		wprintf(L"" Format "\n", ##__VA_ARGS__); \
-		UE_LOG(LogTraceAnalyzer, Log, TEXT(Format), ##__VA_ARGS__); \
+		printf("" Format "\n", ##__VA_ARGS__); \
+		UE_LOGF(LogTraceAnalyzer, Log, Format, ##__VA_ARGS__); \
 	}

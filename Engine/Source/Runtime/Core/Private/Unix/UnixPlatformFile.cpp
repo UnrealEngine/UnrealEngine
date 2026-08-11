@@ -53,19 +53,8 @@ namespace
 		);
 	}
 
-	// Wrapper around UE_LOG to avoid infinite logging if the act of logging causes an error
+	// Wrapper around UE_LOGF to avoid infinite logging if the act of logging causes an error
 	#define UE_LOG_UNIX_FILE(Verbosity, Format, ...) \
-	{ \
-		if (!bLoggingError) \
-		{ \
-			bLoggingError = true;  \
-			UE_LOG(LogUnixPlatformFile, Verbosity, Format, ##__VA_ARGS__); \
-			bLoggingError = false; \
-		} \
-	}
-
-	// Wrapper around UE_LOG to avoid infinite logging if the act of logging causes an error
-	#define UE_LOGF_UNIX_FILE(Verbosity, Format, ...) \
 	{ \
 		if (!bLoggingError) \
 		{ \
@@ -955,7 +944,7 @@ public:
 			// log non-standard errors only
 			if (ENOENT != ErrNo)
 			{
-				UE_LOGF(LogUnixPlatformFile, Warning, "open('%ls', O_RDONLY | O_CLOEXEC) failed: errno=%d (%ls)", *Filename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogUnixPlatformFile, Warning, "open('%ls', O_RDONLY | O_CLOEXEC) failed: errno=%d (%s)", *Filename, ErrNo, strerror(ErrNo));
 			}
 			else
 			{
@@ -1200,7 +1189,7 @@ bool FUnixPlatformFile::DeleteFile(const TCHAR* Filename)
 	// removing mapped file is too dangerous
 	if (IntendedFilename != CaseSensitiveFilename)
 	{
-		UE_LOG_UNIX_FILE(Warning, TEXT("Could not find file '%s', deleting file '%s' instead (for consistency with the rest of file ops)"), *IntendedFilename, *CaseSensitiveFilename);
+		UE_LOG_UNIX_FILE(Warning, "Could not find file '%ls', deleting file '%ls' instead (for consistency with the rest of file ops)", *IntendedFilename, *CaseSensitiveFilename);
 	}
 	return unlink(TCHAR_TO_UTF8(*CaseSensitiveFilename)) == 0;
 }
@@ -1445,8 +1434,8 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 			if (ftruncate(Handle, 0) != 0)
 			{
 				int ErrNo = errno;
-				UE_LOG_UNIX_FILE(Warning, TEXT( "ftruncate() failed for '%s': errno=%d (%s)" ),
-												Filename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOG_UNIX_FILE(Warning, "ftruncate() failed for '%ls': errno=%d (%s)",
+					Filename, ErrNo, strerror(ErrNo));
 				close(Handle);
 				return nullptr;
 			}
@@ -1462,7 +1451,7 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 	}
 
 	const int ErrNo = errno;
-	UE_LOG_UNIX_FILE(Warning, TEXT( "open('%s', Flags=0x%08X) failed: errno=%d (%s)" ), *NormalizeFilename(Filename, true), Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+	UE_LOG_UNIX_FILE(Warning, "open('%ls', Flags=0x%08X) failed: errno=%d (%s)", *NormalizeFilename(Filename, true), Flags, ErrNo, strerror(ErrNo));
 	return nullptr;
 }
 
@@ -1506,8 +1495,8 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenM
 	if (Handle == -1)
 	{
 		const int ErrNo = errno;
-		FString ErrorStr = FString::Printf(TEXT("open('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
-		UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
+		FString ErrorStr = FString::Printf(TEXT("open('%s', Flags=0x%08X) failed: errno=%d (%hs)"), *NormalizedFilename, Flags, ErrNo, strerror(ErrNo));
+		UE_LOG_UNIX_FILE(Warning, "%ls", *ErrorStr);
 
 		return MakeError(MoveTemp(ErrorStr));
 	}
@@ -1518,8 +1507,8 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenM
 	if (StatResult == -1)
 	{
 		const int ErrNo = errno;
-		FString ErrorStr = FString::Printf(TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
-		UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
+		FString ErrorStr = FString::Printf(TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%hs)"), *NormalizedFilename, Flags, ErrNo, strerror(ErrNo));
+		UE_LOG_UNIX_FILE(Warning, "%ls", *ErrorStr);
 
 		close(Handle);
 		return MakeError(MoveTemp(ErrorStr));
@@ -1553,8 +1542,8 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenM
 			if (TruncResult == -1)
 			{
 				int ErrNo = errno;
-				FString ErrorStr = FString::Printf(TEXT("ftruncate() failed for '%s': errno=%d (%s)"), *NormalizedFilename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
-				UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
+				FString ErrorStr = FString::Printf(TEXT("ftruncate() failed for '%s': errno=%d (%hs)"), *NormalizedFilename, ErrNo, strerror(ErrNo));
+				UE_LOG_UNIX_FILE(Warning, "%ls", *ErrorStr);
 
 				close(Handle);
 				return MakeError(MoveTemp(ErrorStr));
@@ -1684,7 +1673,7 @@ bool FUnixPlatformFile::IterateDirectory(const TCHAR* Directory, FDirectoryVisit
 			else
 			{
 				int ErrNo = errno;
-				UE_LOGF(LogUnixPlatformFile, Warning, "Cannot determine whether '%ls' is a directory - d_type not supported and stat() failed with errno=%d (%ls)", *AbsoluteUnicodeName, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogUnixPlatformFile, Warning, "Cannot determine whether '%ls' is a directory - d_type not supported and stat() failed with errno=%d (%s)", *AbsoluteUnicodeName, ErrNo, strerror(ErrNo));
 			}
 		}
 
@@ -1782,7 +1771,7 @@ bool FUnixPlatformFile::CreateDirectoriesFromPath(const TCHAR* Path)
 					continue;
 				}
 
-				UE_LOGF_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", SubPath, ErrNo, strerror(ErrNo));
+				UE_LOG_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", SubPath, ErrNo, strerror(ErrNo));
 
 				FMemory::Free(DirPath);
 				FMemory::Free(SubPath);

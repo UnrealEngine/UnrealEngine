@@ -17,9 +17,9 @@
 #include "Misc/App.h"
 #include "Async/ParallelFor.h"
 
-#define LOG_SOURCE_BULK(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, TEXT("InstallBundleSourceBulk: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_BULK(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, "InstallBundleSourceBulk: " Format, ##__VA_ARGS__)
 
-#define LOG_SOURCE_BULK_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, TEXT("InstallBundleSourceBulk: ") Format, ##__VA_ARGS__)
+#define LOG_SOURCE_BULK_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, "InstallBundleSourceBulk: " Format, ##__VA_ARGS__)
 
 //Helper class used to load/save BulkBuildBundle information from/to disk
 class FBulkBuildBundleMapJsonInfo
@@ -195,13 +195,13 @@ void FInstallBundleSourceBulk::TickInit()
 
 			if(bRetryInit)
 			{
-				LOG_SOURCE_BULK(Warning, TEXT("Retrying initialization after %s"), *InitError->CreateErrorMessage().ToString());
+				LOG_SOURCE_BULK(Warning, "Retrying initialization after %ls", *InitError->CreateErrorMessage().ToString());
 				InitError.Reset();
 				bRetryInit = false;
 			}
 			else
 			{
-				LOG_SOURCE_BULK(Warning, TEXT("Initialization Failed - %s"), *InitError->CreateErrorMessage().ToString());
+				LOG_SOURCE_BULK(Warning, "Initialization Failed - %ls", *InitError->CreateErrorMessage().ToString());
 				InitState = EInstallBundleManagerInitState::Failed;
 				break;
 			}
@@ -215,7 +215,7 @@ void FInstallBundleSourceBulk::TickInit()
 		switch (InitStep)
 		{
 		case EAsyncInitStep::None:
-			LOG_SOURCE_BULK(Fatal, TEXT("Trying to use init state None"));
+			LOG_SOURCE_BULK(Fatal, "Trying to use init state None");
 			break;
 		case EAsyncInitStep::MakeBundlesForBulkBuild:
 			AsyncInit_MakeBundlesForBulkBuild();
@@ -225,7 +225,7 @@ void FInstallBundleSourceBulk::TickInit()
 			InitState = EInstallBundleManagerInitState::Succeeded;
 			break;
 		default:
-			LOG_SOURCE_BULK(Fatal, TEXT("Unknown Init Step %s"), LexToString(InitStep));
+			LOG_SOURCE_BULK(Fatal, "Unknown Init Step %ls", LexToString(InitStep));
 			break;
 		}
 	}
@@ -244,7 +244,7 @@ void FInstallBundleSourceBulk::TickInit()
 void FInstallBundleSourceBulk::AsyncInit_FireInitAnlaytic()
 {
 	const FString InitResultString = InitError.IsSet() ? InitError->CreateErrorMessage().ToString() : TEXT("OK");
-	LOG_SOURCE_BULK(Display, TEXT("Fire Init Analytic: %s"), *InitResultString);
+	LOG_SOURCE_BULK(Display, "Fire Init Analytic: %ls", *InitResultString);
 
 	InstallBundleManagerAnalytics::FireEvent_InitBundleSourceBulkComplete(AnalyticsProvider.Get(), InitResultString);
 
@@ -253,7 +253,7 @@ void FInstallBundleSourceBulk::AsyncInit_FireInitAnlaytic()
 
 void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 {
-	LOG_SOURCE_BULK(Display, TEXT("Making Bundles for Bulk Build"));
+	LOG_SOURCE_BULK(Display, "Making Bundles for Bulk Build");
 
 	InitStepResult = EAsyncInitStepResult::Waiting;
 
@@ -350,7 +350,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 			bDidLoadAllFilesFromMetadata = false;
 		}
 
-		LOG_SOURCE_BULK(Display, TEXT("Loaded %d Bundle Information from BulkBuildBundles Cache. %d Files Remaining."), BulkBuildBundles.Num(), FoundFiles->Num());
+		LOG_SOURCE_BULK(Display, "Loaded %d Bundle Information from BulkBuildBundles Cache. %d Files Remaining.", BulkBuildBundles.Num(), FoundFiles->Num());
 
 		TArray<FString> SectionNames;
 		const FConfigFile* InstallBundleConfig = GConfig->FindConfigFile(GInstallBundleIni);
@@ -375,12 +375,12 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 
 					if (!InstallBundleConfig->GetInt(*SectionA, TEXT("Order"), BundleAOrder))
 					{
-						LOG_SOURCE_BULK(Warning, TEXT("Bundle Section %s doesn't have an order"), *SectionA);
+						LOG_SOURCE_BULK(Warning, "Bundle Section %ls doesn't have an order", *SectionA);
 					}
 
 					if (!InstallBundleConfig->GetInt(*SectionB, TEXT("Order"), BundleBOrder))
 					{
-						LOG_SOURCE_BULK(Warning, TEXT("Bundle Section %s doesn't have an order"), *SectionB);
+						LOG_SOURCE_BULK(Warning, "Bundle Section %ls doesn't have an order", *SectionB);
 					}
 
 					return BundleAOrder < BundleBOrder;
@@ -513,7 +513,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 							continue;
 						}
 
-						LOG_SOURCE_BULK(Verbose, TEXT("Adding %s to Bundle %s"), *File, *BundleName);
+						LOG_SOURCE_BULK(Verbose, "Adding %ls to Bundle %ls", *File, *BundleName);
 
 						bMatches = SubsetSearchRegexPatterns.IsEmpty();
 						for (const FRegexPattern& Pattern : SubsetSearchRegexPatterns)
@@ -537,7 +537,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 						Data.bAnyMatches |= bMatches;
 						if (!bMatches)
 						{
-							LOG_SOURCE_BULK(Verbose, TEXT("Excluded %s from Bundle %s with subset %s"), *File, *BundleName, *BundleSubsets[iSubset]);
+							LOG_SOURCE_BULK(Verbose, "Excluded %ls from Bundle %ls with subset %ls", *File, *BundleName, *BundleSubsets[iSubset]);
 						}
 					}
 				}, ParallelFlags);
@@ -580,7 +580,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 			}
 		}*/
 
-		LOG_SOURCE_BULK(Display, TEXT("Finished Making Bundles for Bulk Build"));
+		LOG_SOURCE_BULK(Display, "Finished Making Bundles for Bulk Build");
 		InitStepResult = EAsyncInitStepResult::Done;
 	});
 }
@@ -611,7 +611,7 @@ void FInstallBundleSourceBulk::SerializeBulkBuildBundleMetadata(const TMap<FName
 	{
 		FStringView FilePath = FBulkBuildBundleMapJsonInfo::GetBulkBuildBundleInfoLocalCachedPath();
 		const bool bSuccess = JsonBulkBuildInfo.SaveToFile(FilePath);
-		LOG_SOURCE_BULK(Display, TEXT("Saving BulkBuildBundle Cache to %.*s . bSuccess:%s"), FilePath.Len(), FilePath.GetData(), *LexToString(bSuccess));
+		LOG_SOURCE_BULK(Display, "Saving BulkBuildBundle Cache to %.*ls . bSuccess:%ls", FilePath.Len(), FilePath.GetData(), *LexToString(bSuccess));
 	}
 }
 
@@ -708,7 +708,7 @@ void FInstallBundleSourceBulk::GetContentState(TArrayView<const FName> BundleNam
 		if(!BulkBuildBundles.Contains(BundleName))
 			continue;
 
-		LOG_SOURCE_BULK(Verbose, TEXT("Requesting Content State for %s"), *BundleName.ToString());
+		LOG_SOURCE_BULK(Verbose, "Requesting Content State for %ls", *BundleName.ToString());
 
 		FInstallBundleContentState& IndividualBundleState = State.IndividualBundleStates.Add(BundleName);
 		IndividualBundleState.State = GetBundleInstallState(BundleName);
@@ -727,7 +727,7 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 {
 	FNameBuilder BundleNameBuilder(Context.BundleName);
 
-	LOG_SOURCE_BULK_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Bundle %s"), BundleNameBuilder.ToString());
+	LOG_SOURCE_BULK_OVERRIDE(Context.LogVerbosityOverride, Display, "Requesting Bundle %ls", BundleNameBuilder.ToString());
 
 	InstallBundleUtil::FConfigMountOptions OnDemandMountOptions;
 	InstallBundleUtil::GetMountOptionsFromConfig(BundleNameBuilder, OnDemandMountOptions);

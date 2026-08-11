@@ -101,7 +101,7 @@ CSV_DEFINE_CATEGORY(ActorMigration, UE_WITH_REMOTE_OBJECT_HANDLE);
 #if UE_BUILD_SHIPPING
 #define DEBUG_CALLSPACE(Format, ...)
 #else
-#define DEBUG_CALLSPACE(Format, ...) UE_LOG(LogNet, VeryVerbose, Format, __VA_ARGS__);
+#define DEBUG_CALLSPACE(Format, ...) UE_LOGF(LogNet, VeryVerbose, Format, __VA_ARGS__);
 #endif
 
 #define LOCTEXT_NAMESPACE "Actor"
@@ -5547,14 +5547,14 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 	if (GAllowActorScriptExecutionInEditor)
 	{
 		// Call local, this global is only true when we know it's being called on an editor-placed object
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace ScriptExecutionInEditor: %s"), *Function->GetName());
+		DEBUG_CALLSPACE("GetFunctionCallspace ScriptExecutionInEditor: %ls", *Function->GetName());
 		return FunctionCallspace::Local;
 	}
 
 	if ((Function->FunctionFlags & FUNC_Static) || (GetWorld() == nullptr))
 	{
 		// Use the same logic as function libraries for static/CDO called functions, will try to use the global context to check authority only/cosmetic
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Static: %s"), *Function->GetName());
+		DEBUG_CALLSPACE("GetFunctionCallspace Static: %ls", *Function->GetName());
 
 		return GEngine->GetGlobalFunctionCallspace(Function, this, Stack);
 	}
@@ -5568,14 +5568,14 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 	{
 		// Never call remote on a pending kill actor. 
 		// We can call it local or absorb it depending on authority/role check above.
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace: IsPendingKill %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+		DEBUG_CALLSPACE("GetFunctionCallspace: IsPendingKill %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 		return Callspace;
 	}
 
 	if (Function->FunctionFlags & FUNC_NetRequest)
 	{
 		// Call remote
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace NetRequest: %s"), *Function->GetName());
+		DEBUG_CALLSPACE("GetFunctionCallspace NetRequest: %ls", *Function->GetName());
 		return FunctionCallspace::Remote;
 	}	
 	
@@ -5584,12 +5584,12 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 		if (Function->RPCId > 0)
 		{
 			// Call local
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace NetResponse Local: %s"), *Function->GetName());
+			DEBUG_CALLSPACE("GetFunctionCallspace NetResponse Local: %ls", *Function->GetName());
 			return FunctionCallspace::Local;
 		}
 
 		// Shouldn't happen, so skip call
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace NetResponse Absorbed: %s"), *Function->GetName());
+		DEBUG_CALLSPACE("GetFunctionCallspace NetResponse Absorbed: %ls", *Function->GetName());
 		return FunctionCallspace::Absorbed;
 	}
 
@@ -5600,7 +5600,7 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 		if (LocalRole < ROLE_Authority && (Function->FunctionFlags & FUNC_NetServer))
 		{
 			// Don't let clients call server functions (in edge cases where NetMode is standalone (net driver is null))
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace No Authority Server Call Absorbed: %s"), *Function->GetName());
+			DEBUG_CALLSPACE("GetFunctionCallspace No Authority Server Call Absorbed: %ls", *Function->GetName());
 			return FunctionCallspace::Absorbed;
 		}
 
@@ -5611,14 +5611,14 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 	// Dedicated servers don't care about "cosmetic" functions.
 	if (NetMode == NM_DedicatedServer && Function->HasAllFunctionFlags(FUNC_BlueprintCosmetic))
 	{
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Blueprint Cosmetic Absorbed: %s"), *Function->GetName());
+		DEBUG_CALLSPACE("GetFunctionCallspace Blueprint Cosmetic Absorbed: %ls", *Function->GetName());
 		return FunctionCallspace::Absorbed;
 	}
 
 	if (!(Function->FunctionFlags & FUNC_Net))
 	{
 		// Not a network function
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Not Net: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+		DEBUG_CALLSPACE("GetFunctionCallspace Not Net: %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 		return Callspace;
 	}
 	
@@ -5637,17 +5637,17 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 			// Server should execute locally and call remotely
 			if (RemoteRole != ROLE_None)
 			{
-				DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Multicast: %s"), *Function->GetName());
+				DEBUG_CALLSPACE("GetFunctionCallspace Multicast: %ls", *Function->GetName());
 				return (FunctionCallspace::Local | FunctionCallspace::Remote);
 			}
 
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Multicast NoRemoteRole: %s"), *Function->GetName());
+			DEBUG_CALLSPACE("GetFunctionCallspace Multicast NoRemoteRole: %ls", *Function->GetName());
 			return FunctionCallspace::Local;
 		}
 		else
 		{
 			// Client should only execute locally iff it is allowed to (function is not KismetAuthorityOnly)
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Multicast Client: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+			DEBUG_CALLSPACE("GetFunctionCallspace Multicast Client: %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 			return Callspace;
 		}
 	}
@@ -5660,21 +5660,21 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 		if (bIsServer && !(Function->FunctionFlags & FUNC_NetClient))
 		{
 			// don't replicate
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Server calling Server function: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+			DEBUG_CALLSPACE("GetFunctionCallspace Server calling Server function: %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 			return Callspace;
 		}
 		// if we aren't the server, and it's not a send-to-server function,
 		if (!bIsServer && !(Function->FunctionFlags & FUNC_NetServer))
 		{
 			// don't replicate
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Client calling Client function: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+			DEBUG_CALLSPACE("GetFunctionCallspace Client calling Client function: %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 			return Callspace;
 		}
 	}
 	else if (UE::Net::Private::FCoreNetContext::Get()->GetCurrentRemoteFunctionMode() == UE::Net::Private::ERemoteFunctionMode::Receiving)
 	{
 		// Received a function with FUNC_Net but not Client, Server, or Multicast (Remote specifier) - can be sent bi-directionally
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Received a Remote function, calling: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+		DEBUG_CALLSPACE("GetFunctionCallspace Received a Remote function, calling: %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 		return Callspace;
 	}
 
@@ -5691,7 +5691,7 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 				if (HasNetOwner())
 				{
 					// Network object with no owning player, we must absorb
-					DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Client without owner absorbed %s"), *Function->GetName());
+					DEBUG_CALLSPACE("GetFunctionCallspace Client without owner absorbed %ls", *Function->GetName());
 					return FunctionCallspace::Absorbed;
 				}
 
@@ -5703,20 +5703,20 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 				}
 
 				// Role authority object calling a client RPC locally (ie AI owned objects)
-				DEBUG_CALLSPACE(TEXT("GetFunctionCallspace authority non client owner %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+				DEBUG_CALLSPACE("GetFunctionCallspace authority non client owner %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 				return Callspace;
 			}
 			else if (Cast<ULocalPlayer>(ClientPlayer) != nullptr)
 			{
 				// This is a local player, call locally
-				DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Client local function: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));
+				DEBUG_CALLSPACE("GetFunctionCallspace Client local function: %ls %ls", *Function->GetName(), FunctionCallspace::ToString(Callspace));
 				return Callspace;
 			}
 		}
 		else if (!NetConnection->Driver || !NetConnection->Driver->World)
 		{
 			// NetDriver does not have a world, most likely shutting down
-			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace NetConnection with no driver or world absorbed: %s %s %s"),
+			DEBUG_CALLSPACE("GetFunctionCallspace NetConnection with no driver or world absorbed: %ls %ls %ls",
 				*Function->GetName(), 
 				NetConnection->Driver ? *NetConnection->Driver->GetName() : TEXT("NoNetDriver"),
 				NetConnection->Driver && NetConnection->Driver->World ? *NetConnection->Driver->World->GetName() : TEXT("NoWorld"));
@@ -5734,12 +5734,12 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 			UE_LOGF(LogNet, Warning, "Client is absorbing remote function %ls on actor %ls because RemoteRole is ROLE_None", *Function->GetName(), *GetName() );
 		}
 
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace RemoteRole None absorbed %s"), *Function->GetName());
+		DEBUG_CALLSPACE("GetFunctionCallspace RemoteRole None absorbed %ls", *Function->GetName());
 		return FunctionCallspace::Absorbed;
 	}
 
 	// Call remotely
-	DEBUG_CALLSPACE(TEXT("GetFunctionCallspace RemoteRole Remote %s"), *Function->GetName());
+	DEBUG_CALLSPACE("GetFunctionCallspace RemoteRole Remote %ls", *Function->GetName());
 	return FunctionCallspace::Remote;
 }
 

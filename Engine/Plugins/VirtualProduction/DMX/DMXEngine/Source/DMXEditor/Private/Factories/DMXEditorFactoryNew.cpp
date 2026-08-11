@@ -39,7 +39,7 @@ UObject * UDMXEditorFactoryNew::FactoryCreateNew(UClass * Class, UObject * InPar
 	}
 	else
 	{
-		UE_LOG_DMXEDITOR(Warning, TEXT("SupportedClass should be the same as New Object class"));
+		UE_LOG_DMXEDITOR(Warning, "SupportedClass should be the same as New Object class");
 	}
 
 	return DMXLibrary;

@@ -10,12 +10,12 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePredicts, Log, All);
 
 #define PREDICTS_LOG(Verbosity, Node, Format, ...)				\
-	UE_LOG(LogVersePredicts,									\
-		   Verbosity,											\
-		   TEXT("%s\t%s") Format,								\
-		   *DebugStr(Node),										\
-		   *FString::ChrN(GPredictsLogIndentSize, TEXT('\t')),	\
-		   ##__VA_ARGS__)
+	UE_LOGF(LogVersePredicts,									\
+		    Verbosity,											\
+		    "%ls\t%ls" Format,									\
+		    *DebugStr(Node),									\
+		    *FString::ChrN(GPredictsLogIndentSize, TEXT('\t')),	\
+		    ##__VA_ARGS__)
 
 #define PREDICTS_LOG_SCOPE(Verbosity, Node, Format, ...)	\
 	PREDICTS_LOG(Verbosity, Node, Format, ##__VA_ARGS__);	\

@@ -29,7 +29,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDebugRaycastCrash, All, All);
 #define ENABLE_RECAST_ASTAR_LOGGING 0
 #if ENABLE_RECAST_ASTAR_LOGGING
 	DEFINE_LOG_CATEGORY_STATIC(LogRecastAStar, Display, All);
-	#define UE_RECAST_ASTAR_LOG(Verbosity, Format, ...) UE_LOG(LogRecastAStar, Verbosity, Format, __VA_ARGS__)
+	#define UE_RECAST_ASTAR_LOG(Verbosity, Format, ...) UE_LOGF(LogRecastAStar, Verbosity, Format, __VA_ARGS__)
 #else
 	#define UE_RECAST_ASTAR_LOG(...)
 #endif
@@ -1662,7 +1662,7 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 	startNode->total = dtVdist(startPos, endPos) * H_SCALE;
 	startNode->id = startRef;
 	startNode->flags = DT_NODE_OPEN;
-	UE_RECAST_ASTAR_LOG(Display, TEXT("Start by pushing %lld"), startRef);
+	UE_RECAST_ASTAR_LOG(Display, "Start by pushing %lld", startRef);
 	m_openList->push(startNode);
 	m_queryNodes++;
 
@@ -1678,7 +1678,7 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 	{
 		// Remove node from open list and put it in closed list.
 		dtNode* bestNode = m_openList->pop();
-		UE_RECAST_ASTAR_LOG(Display, TEXT("   Pop %lld"), bestNode->id);
+		UE_RECAST_ASTAR_LOG(Display, "   Pop %lld", bestNode->id);
 		bestNode->flags &= ~DT_NODE_OPEN;
 		bestNode->flags |= DT_NODE_CLOSED;
 		
@@ -1726,7 +1726,7 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 				|| !filter->isValidLinkSide(link.side))
 				//@UE END
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Filtered %lld from %lld, isValidLinkSide %i"), neighbourRef, bestRef, filter->isValidLinkSide(link.side));
+				UE_RECAST_ASTAR_LOG(Display, "      Filtered %lld from %lld, isValidLinkSide %i", neighbourRef, bestRef, filter->isValidLinkSide(link.side));
 				continue;
 			}
 			
@@ -1738,7 +1738,7 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 			
 			if (!filter->passFilter(neighbourRef, neighbourTile, neighbourPoly) || !passLinkFilterByRef(neighbourTile, neighbourRef))
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Filtered %lld from %lld, filter->isVirtual %i, passFilter %i, passLinkFilterByRef %i"),
+				UE_RECAST_ASTAR_LOG(Display, "      Filtered %lld from %lld, filter->isVirtual %i, passFilter %i, passLinkFilterByRef %i",
 					neighbourRef, bestRef, filter->getIsVirtual(),
 					filter->passFilter(neighbourRef, neighbourTile, neighbourPoly), passLinkFilterByRef(neighbourTile, neighbourRef));
 				continue;
@@ -1747,14 +1747,14 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 			dtNode* neighbourNode = m_nodePool->getNode(neighbourRef);
 			if (!neighbourNode)
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Reach Limit %lld from %lld"), neighbourRef, bestRef);
+				UE_RECAST_ASTAR_LOG(Display, "      Reach Limit %lld from %lld", neighbourRef, bestRef);
 				status |= DT_OUT_OF_NODES;
 				continue;
 			}
 //@UE BEGIN
 			else if (shouldIgnoreClosedNodes && (neighbourNode->flags & DT_NODE_CLOSED) != 0)
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Skipping closed %lld from %lld"), neighbourRef, bestRef);
+				UE_RECAST_ASTAR_LOG(Display, "      Skipping closed %lld from %lld", neighbourRef, bestRef);
 				continue;
 			}
 //@UE END
@@ -1799,27 +1799,27 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 			// The node is already in open list and the new result is worse, skip.
 			if ((neighbourNode->flags & DT_NODE_OPEN) && total >= neighbourNode->total)
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Skipping new cost higher %lld from %lld cost %f total %f prev cost %f"), neighbourRef, bestRef, cost, total, neighbourNode->total);
+				UE_RECAST_ASTAR_LOG(Display, "      Skipping new cost higher %lld from %lld cost %f total %f prev cost %f", neighbourRef, bestRef, cost, total, neighbourNode->total);
 				continue;
 			}
 
 			// The node is already visited and process, and the new result is worse, skip.
 			if ((neighbourNode->flags & DT_NODE_CLOSED) && total >= neighbourNode->total)
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Skipping new cost higher %lld from %lld cost %f total %f prev cost %f"), neighbourRef, bestRef, cost, total, neighbourNode->total);
+				UE_RECAST_ASTAR_LOG(Display, "      Skipping new cost higher %lld from %lld cost %f total %f prev cost %f", neighbourRef, bestRef, cost, total, neighbourNode->total);
 				continue;
 			}
 
 			// Cost of current link is DT_UNWALKABLE_POLY_COST, skip.
 			if (curCost == DT_UNWALKABLE_POLY_COST)
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Skipping unwalkable poly %lld from %lld cost %f total %f prev cost %f"), neighbourRef, bestRef, cost, total, neighbourNode->total);
+				UE_RECAST_ASTAR_LOG(Display, "      Skipping unwalkable poly %lld from %lld cost %f total %f prev cost %f", neighbourRef, bestRef, cost, total, neighbourNode->total);
 				continue;
 			}
 
 			if (total > costLimit) //@UE
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("      Skipping reach cost limit poly %lld from %lld cost %f total %f prev cost %f limit %f"), neighbourRef, bestRef, cost, total, neighbourNode->total, costLimit);
+				UE_RECAST_ASTAR_LOG(Display, "      Skipping reach cost limit poly %lld from %lld cost %f total %f prev cost %f limit %f", neighbourRef, bestRef, cost, total, neighbourNode->total, costLimit);
 				continue;
 			}
 
@@ -1835,7 +1835,7 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 			{
 				// Already in open, update node location.
 				m_openList->modify(neighbourNode);
-				UE_RECAST_ASTAR_LOG(Display, TEXT("   Modifying %lld from %lld cost %f total %f"), neighbourRef, bestRef, cost, total);
+				UE_RECAST_ASTAR_LOG(Display, "   Modifying %lld from %lld cost %f total %f", neighbourRef, bestRef, cost, total);
 			}
 			else
 			{
@@ -1843,13 +1843,13 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 				neighbourNode->flags |= DT_NODE_OPEN;
 				m_openList->push(neighbourNode);
 				m_queryNodes++;
-				UE_RECAST_ASTAR_LOG(Display, TEXT("   Pushing %lld from %lld cost %f total %f"), neighbourRef, bestRef, cost, total);
+				UE_RECAST_ASTAR_LOG(Display, "   Pushing %lld from %lld cost %f total %f", neighbourRef, bestRef, cost, total);
 			}
 			
 			// Update nearest node to target so far.
 			if (heuristic < lastBestNodeCost)
 			{
-				UE_RECAST_ASTAR_LOG(Display, TEXT("New best path %lld from %lld new best heuristic %f prev best heuristic %f"), neighbourRef, bestRef, heuristic, lastBestNodeCost);
+				UE_RECAST_ASTAR_LOG(Display, "New best path %lld from %lld new best heuristic %f prev best heuristic %f", neighbourRef, bestRef, heuristic, lastBestNodeCost);
 				lastBestNodeCost = heuristic;
 				lastBestNode = neighbourNode;
 			}

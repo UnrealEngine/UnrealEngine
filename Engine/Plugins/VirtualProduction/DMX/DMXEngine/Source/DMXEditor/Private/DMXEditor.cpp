@@ -296,7 +296,7 @@ bool FDMXEditor::InvokeEditorTabFromEntityType(TSubclassOf<UDMXEntity> InEntityC
 	}
 	else
 	{
-		UE_LOG_DMXEDITOR(Error, TEXT("%S: Unimplemented Entity type. Can't set currect Tab."), __FUNCTION__);
+		UE_LOG_DMXEDITOR(Error, "%s: Unimplemented Entity type. Can't set currect Tab.", __FUNCTION__);
 	}
 
 	if (!TargetTabId.IsNone())
@@ -347,7 +347,7 @@ TSharedPtr<SDMXEntityEditor> FDMXEditor::GetEditorWidgetForEntityType(TSubclassO
 	}
 	else
 	{
-		UE_LOG_DMXEDITOR(Error, TEXT("%S not implemented for %s"), __FUNCTION__, *InEntityClass->GetFName().ToString());
+		UE_LOG_DMXEDITOR(Error, "%s not implemented for %ls", __FUNCTION__, *InEntityClass->GetFName().ToString());
 	}
 
 	return FixtureTypeEditor;

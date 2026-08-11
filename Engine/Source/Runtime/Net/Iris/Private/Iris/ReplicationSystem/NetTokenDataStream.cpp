@@ -23,12 +23,12 @@
 #endif 
 
 #if UE_NET_ENABLE_NETTOKEN_LOG
-#	define UE_LOG_NETTOKEN(Format, ...)  UE_LOG(LogIris, Log, Format, ##__VA_ARGS__)
+#	define UE_LOG_NETTOKEN(Format, ...)  UE_LOGF(LogIris, Log, Format, ##__VA_ARGS__)
 #else
 #	define UE_LOG_NETTOKEN(...)
 #endif
 
-#define UE_LOG_NETTOKEN_WARNING(Format, ...)  UE_LOG(LogIris, Warning, Format, ##__VA_ARGS__)
+#define UE_LOG_NETTOKEN_WARNING(Format, ...)  UE_LOGF(LogIris, Warning, Format, ##__VA_ARGS__)
 
 namespace UE::Net::Private
 {

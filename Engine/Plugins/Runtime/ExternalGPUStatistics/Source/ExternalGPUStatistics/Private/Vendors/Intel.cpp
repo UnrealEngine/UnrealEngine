@@ -11,7 +11,7 @@ do\
 {\
 	if (Result != Expected)\
 	{\
-		UE_LOG(LogRHI, Error, TEXT(FormatString), ##__VA_ARGS__);\
+		UE_LOGF(LogRHI, Error, FormatString, ##__VA_ARGS__);\
 		return false;\
 	}\
 }\

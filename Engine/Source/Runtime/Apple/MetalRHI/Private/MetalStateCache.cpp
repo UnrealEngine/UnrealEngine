@@ -696,12 +696,12 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 		{
 			if (!Device.SupportsFeature(EMetalFeaturesLayeredRendering))
 			{
-				METAL_FATAL_ASSERT(ArrayRenderLayers != 1, TEXT("Layered rendering is unsupported on this device (%d)."), ArrayRenderLayers);
+				METAL_FATAL_ASSERT(ArrayRenderLayers != 1, "Layered rendering is unsupported on this device (%d).", ArrayRenderLayers);
 			}
 #if PLATFORM_MAC
 			else
 			{
-				METAL_FATAL_ASSERT(ArrayTargets == BoundTargets, TEXT("All color render targets must be layered when performing multi-layered rendering under Metal (%d != %d)."), ArrayTargets, BoundTargets);
+				METAL_FATAL_ASSERT(ArrayTargets == BoundTargets, "All color render targets must be layered when performing multi-layered rendering under Metal (%d != %d).", ArrayTargets, BoundTargets);
 					RenderTargetArraySize = ArrayRenderLayers;
 					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
 			}
@@ -731,7 +731,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			}
 			if(!ArrayTargets && ArrayRenderLayers > 1)
 			{
-				METAL_FATAL_ASSERT(Device.SupportsFeature(EMetalFeaturesLayeredRendering), TEXT("Layered rendering is unsupported on this device (%d)."), ArrayRenderLayers);
+				METAL_FATAL_ASSERT(Device.SupportsFeature(EMetalFeaturesLayeredRendering), "Layered rendering is unsupported on this device (%d).", ArrayRenderLayers);
 #if PLATFORM_MAC
 					RenderTargetArraySize = ArrayRenderLayers;
 					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
@@ -2240,8 +2240,8 @@ void FMetalStateCache::SetRenderState(TEnc* CommandEncoder)
             
             if (DepthStencilState && RenderPassDesc.IsValid() && Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
             {
-                METAL_FATAL_ASSERT(DepthStencilState->bIsDepthWriteEnabled == false || (RenderPassDesc.GetDepthAttachment() && RenderPassDesc.GetDepthAttachment()->texture()) , TEXT("Attempting to set a depth-stencil state that writes depth but no depth texture is configured!\nState: %s\nRender Pass: %s"), *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc.GetDescription()));
-                METAL_FATAL_ASSERT(DepthStencilState->bIsStencilWriteEnabled == false || (RenderPassDesc.GetStencilAttachment() && RenderPassDesc.GetStencilAttachment()->texture()), TEXT("Attempting to set a depth-stencil state that writes stencil but no stencil texture is configured!\nState: %s\nRender Pass: %s"), *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc.GetDescription()));
+                METAL_FATAL_ASSERT(DepthStencilState->bIsDepthWriteEnabled == false || (RenderPassDesc.GetDepthAttachment() && RenderPassDesc.GetDepthAttachment()->texture()) , "Attempting to set a depth-stencil state that writes depth but no depth texture is configured!\nState: %ls\nRender Pass: %ls", *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc.GetDescription()));
+                METAL_FATAL_ASSERT(DepthStencilState->bIsStencilWriteEnabled == false || (RenderPassDesc.GetStencilAttachment() && RenderPassDesc.GetStencilAttachment()->texture()), "Attempting to set a depth-stencil state that writes stencil but no stencil texture is configured!\nState: %ls\nRender Pass: %ls", *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc.GetDescription()));
             }
             
 			CommandEncoder->SetDepthStencilState(DepthStencilState ? DepthStencilState->State : nullptr);

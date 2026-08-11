@@ -87,7 +87,7 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 
 	bool bResult = true;
 #define MIGRATE_SET_ERROR_RESULT_AND_RETURN(MSG, ...)	\
-	UE_LOG(LogConcert, Error, TEXT(MSG), __VA_ARGS__);	\
+	UE_LOGF(LogConcert, Error, MSG, __VA_ARGS__);		\
 	bResult = false;									\
 	return false
 
@@ -95,7 +95,7 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 	{
 		if (!DestDatabase.SetEndpoint(InEndpointData.EndpointId, InEndpointData.EndpointData))
 		{
-			MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set endpoint '%s' on database at '%s': %s", *InEndpointData.EndpointId.ToString(), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+			MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set endpoint '%ls' on database at '%ls': %ls", *InEndpointData.EndpointId.ToString(), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 		}
 		return true;
 	});
@@ -117,13 +117,13 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 				FConcertSyncConnectionActivity ConnectionActivity;
 				if (!InSourceDatabase.GetConnectionActivity(InActivityId, ConnectionActivity))
 				{
-					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get connection activity '%s' from database at '%s': %s", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get connection activity '%ls' from database at '%ls': %ls", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 				}
 				if (InDestSessionFilter.bIncludeIgnoredActivities || !ConnectionActivity.bIgnored)
 				{
 					if (!DestDatabase.SetConnectionActivity(ConnectionActivity))
 					{
-						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set connection activity '%s' on database at '%s': %s", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set connection activity '%ls' on database at '%ls': %ls", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 					}
 				}
 			}
@@ -134,13 +134,13 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 				FConcertSyncLockActivity LockActivity;
 				if (!InSourceDatabase.GetLockActivity(InActivityId, LockActivity))
 				{
-					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get lock activity '%s' from database at '%s': %s", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get lock activity '%ls' from database at '%ls': %ls", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 				}
 				if (InDestSessionFilter.bIncludeIgnoredActivities || !LockActivity.bIgnored)
 				{
 					if (!DestDatabase.SetLockActivity(LockActivity))
 					{
-						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set lock activity '%s' on database at '%s': %s", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set lock activity '%ls' on database at '%ls': %ls", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 					}
 				}
 			}
@@ -151,17 +151,17 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 				FConcertSyncTransactionActivity TransactionActivity;
 				if (!InSourceDatabase.GetActivity(InActivityId, TransactionActivity))
 				{
-					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get transaction activity '%s' from database at '%s': %s", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get transaction activity '%ls' from database at '%ls': %ls", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 				}
 				if ((InDestSessionFilter.bIncludeIgnoredActivities || !TransactionActivity.bIgnored) && ConcertSyncSessionDatabaseFilterUtil::TransactionEventPassesFilter(TransactionActivity.EventId, InDestSessionFilter, InSourceDatabase))
 				{
 					if (!InSourceDatabase.GetTransactionEvent(TransactionActivity.EventId, TransactionActivity.EventData, InDestSessionFilter.bMetaDataOnly))
 					{
-						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get transaction event '%s' from database at '%s': %s", *LexToString(TransactionActivity.EventId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get transaction event '%ls' from database at '%ls': %ls", *LexToString(TransactionActivity.EventId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 					}
 					if (!DestDatabase.SetTransactionActivity(TransactionActivity, InDestSessionFilter.bMetaDataOnly))
 					{
-						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set transaction activity '%s' on database at '%s': %s", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set transaction activity '%ls' on database at '%ls': %ls", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 					}
 				}
 			}
@@ -172,7 +172,7 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 				FConcertSyncActivity PackageActivityBasePart;
 				if (!InSourceDatabase.GetActivity(InActivityId, PackageActivityBasePart)) // This only fill up the part that is common to all activities.
 				{
-					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get package activity '%s' from database at '%s': %s", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get package activity '%ls' from database at '%ls': %ls", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 				}
 				if ((InDestSessionFilter.bIncludeIgnoredActivities || !PackageActivityBasePart.bIgnored) && ConcertSyncSessionDatabaseFilterUtil::PackageEventPassesFilter(PackageActivityBasePart.EventId, InDestSessionFilter, InSourceDatabase))
 				{
@@ -182,12 +182,12 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 						if (!InSourceDatabase.GetPackageEventMetaData(PackageActivityBasePart.EventId, PackageActivityEventPart.MetaData.PackageRevision, PackageActivityEventPart.MetaData.PackageInfo))
 						{
 							check(PackageActivityEventPart.PackageDataStream.DataAr == nullptr);
-							MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get package event '%s' from database at '%s': %s", *LexToString(PackageActivityBasePart.EventId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+							MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get package event '%ls' from database at '%ls': %ls", *LexToString(PackageActivityBasePart.EventId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 						}
 						// Merge the base part with the event part to reconstruct the package activity.
 						if (!DestDatabase.SetPackageActivity(PackageActivityBasePart, PackageActivityEventPart, InDestSessionFilter.bMetaDataOnly))
 						{
-							MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set package activity '%s' on database at '%s': %s", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+							MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set package activity '%ls' on database at '%ls': %ls", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 						}
 					}
 					else
@@ -204,7 +204,7 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 
 						if (!bSuccess)
 						{
-							MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get package event '%s' from database at '%s': %s", *LexToString(PackageActivityBasePart.EventId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+							MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get package event '%ls' from database at '%ls': %ls", *LexToString(PackageActivityBasePart.EventId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 						}
 					}
 				}
@@ -216,13 +216,13 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 				FConcertSyncReplicationActivity ReplicationActivity;
 				if (!InSourceDatabase.GetReplicationActivity(InActivityId, ReplicationActivity))
 				{
-					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get replication activity '%s' from database at '%s': %s", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
+					MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to get replication activity '%ls' from database at '%ls': %ls", *LexToString(InActivityId), *InSourceDatabase.GetFilename(), *InSourceDatabase.GetLastError());
 				}
 				if (InDestSessionFilter.bIncludeIgnoredActivities || !ReplicationActivity.bIgnored)
 				{
 					if (!DestDatabase.SetReplicationActivity(ReplicationActivity))
 					{
-						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set replication activity '%s' on database at '%s': %s", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+						MIGRATE_SET_ERROR_RESULT_AND_RETURN("Failed to set replication activity '%ls' on database at '%ls': %ls", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 					}
 				}
 			}

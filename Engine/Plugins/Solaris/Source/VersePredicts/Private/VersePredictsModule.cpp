@@ -80,7 +80,7 @@ struct FNodeState
 
 	~FNodeState()
 	{
-		PREDICTS_LOG(Verbose, NodeID, TEXT("\t... reset %d pending timers"), PendingTimers.Num());
+		PREDICTS_LOG(Verbose, NodeID, "\t... reset %d pending timers", PendingTimers.Num());
 		TSet<FVersePredictsTimer> Timers = ::MoveTemp(PendingTimers);
 		for (FVersePredictsTimer& Timer : Timers)
 		{
@@ -238,7 +238,7 @@ struct FNodeState
 
 	void AssociateObjectWithID(UObject* Obj, FVersePredictsID ObjectCellID)
 	{
-		PREDICTS_LOG(VeryVerbose, NodeID, TEXT("assoc %s with %s"), *DebugStr(ObjectCellID), *DebugStr(Obj));
+		PREDICTS_LOG(VeryVerbose, NodeID, "assoc %ls with %ls", *DebugStr(ObjectCellID), *DebugStr(Obj));
 
 		check(Obj);
 		check(ObjectCellID.Kind() == EPredictsKind::Object || ObjectCellID.Kind() == EPredictsKind::VObjectStub);
@@ -479,7 +479,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		static const TCHAR* StatusNames[] = {
 			TEXT("AlwaysRelevant"), TEXT("NeverRelevant"), TEXT("Pending"), TEXT("Tracked")
 		};
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("%s: iris relevancy status = %s"),
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "%ls: iris relevancy status = %ls",
 			*DebugStr(ObjectCellID), StatusNames[static_cast<uint8>(Info.Status)]);
 
 		switch (Info.Status)
@@ -567,7 +567,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, TEXT("AddReferencedObjects"));
+		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, "AddReferencedObjects");
 
 #if !WITH_ENGINE
 		if (_CachedRep)
@@ -582,7 +582,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	{
 		if (const FVersePredictsID* ExistingID = Node.IDFromObject.Find(Obj))
 		{
-			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("%s already registered"), *DebugStr(Obj));
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "%ls already registered", *DebugStr(Obj));
 			return *ExistingID;
 		}
 
@@ -637,7 +637,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 	void OnPlayerJoined(APlayerController* Player)
 	{
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("OnPlayerJoined: %s"), *DebugStr(Player));
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "OnPlayerJoined: %ls", *DebugStr(Player));
 		Rep()->OnPlayerJoined(Player);
 	}
 
@@ -725,7 +725,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			return;
 		}
 
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("%s: net relevancy of %s changed to %d"),
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "%ls: net relevancy of %ls changed to %d",
 			*DebugStr(ClientNode), *DebugStr(CellID), bRelevant);
 
 		NetRelevancy.SetRelevant(ClientNode.Value, Slot, bRelevant);
@@ -808,7 +808,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 #if WITH_VERSE_VM
 	void ConductCensus()
 	{
-		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("vvm gc: run census"));
+		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "vvm gc: run census");
 
 		TSet<FVersePredictsID> NewlyDeadIDs;
 		VObjectData.LockRW([&](FVObjectData& VObjectData)
@@ -819,14 +819,14 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 				if (!Verse::FHeap::IsMarked(VObj))
 				{
 					PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(),
-								 TEXT("found dead VObjectStub %s = %p"), *DebugStr(SelfID), *DebugStr(VObj));
+								 "found dead VObjectStub %ls = %p", *DebugStr(SelfID), *DebugStr(VObj));
 					NewlyDeadIDs.Add(SelfID);
 					It.RemoveCurrent();
 				}
 			}
 		});
 
-		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("found %d dead `VObjectStub`(s)"), NewlyDeadIDs.Num());
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "found %d dead `VObjectStub`(s)", NewlyDeadIDs.Num());
 		if (!NewlyDeadIDs.IsEmpty())
 		{
 			Node.CallAfterNextTick(0.1, [this, DeadIDs = ::MoveTemp(NewlyDeadIDs)]
@@ -857,7 +857,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 		if (_CachedRep)
 		{
-			PREDICTS_LOG(Verbose, Node.NodeID, TEXT("\t... reset replication %p"), _CachedRep.Get());
+			PREDICTS_LOG(Verbose, Node.NodeID, "\t... reset replication %p", _CachedRep.Get());
 			_CachedRep.Reset();
 		}
 	}
@@ -865,7 +865,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 #if !WITH_ENGINE
 	void DebugReplicateToClients()
 	{
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("DEBUG replicate to clients"));
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "DEBUG replicate to clients");
 
 		while (Node.RunPendingNextTickThunks())
 		{
@@ -888,7 +888,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 						DirtyCells.DirtyBits[NodeIdx][KindIdx].ForAllSetBits([&](uint32 Slot)
 						{
 							PREDICTS_LOG(Warning, FVersePredictsNode{NodeIdx},
-								TEXT("  lingering dirty bit: kind=%d slot=%u"), KindIdx, Slot);
+								"  lingering dirty bit: kind=%d slot=%u", KindIdx, Slot);
 						});
 					}
 				}
@@ -897,7 +897,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 					for (const auto& [VarName, Nodes] : Vars)
 					{
 						PREDICTS_LOG(Warning, FVersePredictsNode::Server(),
-							TEXT("  lingering DirtyField: %s.%hs"), *DebugStr(CellID), *VarName);
+							"  lingering DirtyField: %ls.%s", *DebugStr(CellID), *VarName);
 					}
 				}
 				check(false);
@@ -913,7 +913,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 	void OnClientConnectionReady(AVersePredictsClientConnection* Connection)
 	{
-		PREDICTS_LOG(Verbose, Node.NodeID, TEXT("connection ready: %s"), *DebugStr(Connection->NodeID()));
+		PREDICTS_LOG(Verbose, Node.NodeID, "connection ready: %ls", *DebugStr(Connection->NodeID()));
 
 		FVersePredictsNode ClientNode = Connection->NodeID();
 		for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
@@ -1010,7 +1010,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			return;
 		}
 
-		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("dirty %s[%hs]"),
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "dirty %ls[%s]",
 			*DebugStr(*ObjectCellID), *FieldName);
 
 		DirtyCells.MarkFieldDirty(*ObjectCellID, FieldNameAnsi, FVersePredictsNode::Server());
@@ -1022,7 +1022,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	{
 		RETURN_UNLESS(Node.Cells.Contains(FuncID) && FuncID.Kind() == EPredictsKind::Function);
 
-		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("ServerUnregisterPredictsFunc %s"),
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "ServerUnregisterPredictsFunc %ls",
 			*DebugStr(FuncID));
 
 		Node.RemoveCell(FuncID);
@@ -1036,12 +1036,12 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	{
 		if (!Function.IsValid())
 		{
-			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), TEXT("function !IsValid(); ignoring"));
+			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "function !IsValid(); ignoring");
 			return {};
 		}
 		if (!Function.CanBeCalledFromPredicts())
 		{
-			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), TEXT("function isn't a <predicts> function; ignoring"));
+			PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "function isn't a <predicts> function; ignoring");
 			return {};
 		}
 
@@ -1075,7 +1075,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		}
 		MarkCellDirtyFor(FVersePredictsNode::Server(), FuncID);
 
-		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("ServerRegisterPredictsFunc %s"),
+		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "ServerRegisterPredictsFunc %ls",
 			*DebugStr(FuncID));
 
 		ScheduleReplicationToClients();
@@ -1093,7 +1093,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 				SelfID = *MaybeSelfID;
 			}
 			check(SelfID.IsValid());
-			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("ServerFindObjectID of %s = %s"),
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "ServerFindObjectID of %ls = %ls",
 				*DebugStr(Obj), *DebugStr(SelfID));
 			return SelfID;
 		};
@@ -1202,7 +1202,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 	void PostReplication()
 	{
-		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("PostReplicationHook"));
+		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "PostReplicationHook");
 
 		DeadCells.Empty();
 
@@ -1237,7 +1237,7 @@ void FPredictsReachabilityCollector::ComputeReachability()
 		}
 		if (UObject* Obj = Server.Node.FindObjectWithID(ObjectID))
 		{
-			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), TEXT("root %s %s"),
+			PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "root %ls %ls",
 				*DebugStr(ObjectID), *DebugStr(Obj));
 			Worklist.Push({Obj, Clients});
 		}
@@ -1250,7 +1250,7 @@ void FPredictsReachabilityCollector::ComputeReachability()
 	}
 
 	PREDICTS_LOG(Verbose, FVersePredictsNode::Server(),
-		TEXT("%d reachable"), ReachablePerObject.Num());
+		"%d reachable", ReachablePerObject.Num());
 }
 
 void FPredictsReachabilityCollector::Visit(UObject* Object, FNodeSet IncomingClients)
@@ -1278,7 +1278,7 @@ void FPredictsReachabilityCollector::Visit(UObject* Object, FNodeSet IncomingCli
 		ReachablePerClient[ClientNode.Value].SetBit(Slot);
 	});
 
-	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("visit %s %s (%s)"),
+	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "visit %ls %ls (%ls)",
 		*DebugStr(CellID), *DebugStr(Object), *Object->GetClass()->GetName());
 
 	CurrentClients = AlreadyReachable;
@@ -1414,7 +1414,7 @@ void IVersePredictsModule::FServerState::ComputeReachability(const FNodeSet& All
 			  dirty data
 	 */
 
-	PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, TEXT("%hs"), __FUNCTION__);
+	PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, "%s", __FUNCTION__);
 
 #if WITH_ENGINE
 	static constexpr bool bUseReachability = true;
@@ -1483,7 +1483,7 @@ static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UOb
 
 	(*Class->ClassConstructor)(FObjectInitializer(Obj, nullptr, Options, &InstanceGraph));
 
-	PREDICTS_LOG(VeryVerbose, Node, TEXT("new shell: %s"), *DebugStr(Obj));
+	PREDICTS_LOG(VeryVerbose, Node, "new shell: %ls", *DebugStr(Obj));
 
 	return Obj;
 }
@@ -1690,38 +1690,38 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	}
 	bool IsValidObject(const UObject* Obj)
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, Node.NodeID, TEXT("IsValidObject (%s)"), *DebugStr(Obj));
+		PREDICTS_LOG_SCOPE(VeryVerbose, Node.NodeID, "IsValidObject (%ls)", *DebugStr(Obj));
 
 		if (!::IsValid(Obj))
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> invalid (::IsValid returned `false`)"));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (::IsValid returned `false`)");
 			return false;
 		}
 
 		const FVersePredictsID* ObjSelfID = Node.IDFromObject.Find(Obj);
 		if (!ObjSelfID)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (not a <predicts> object)"));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (not a <predicts> object)");
 			return true;
 		}
 
 		if (ObjSelfID->Kind() == EPredictsKind::VObjectStub)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (vobject stub)"));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (vobject stub)");
 			return true;
 		}
 
 		FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(*ObjSelfID));
 		if (!HeaderCell)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> invalid (stale object)"));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (stale object)");
 			return false;
 		}
 
 		const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
 		if (!Header.ManagedContext)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, not managed)"));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, not managed)");
 			return true;
 		}
 
@@ -1729,7 +1729,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		check(Handler);
 		if (!Handler->ClientIsObjectValid)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, managed, no ClientIsObjectValid impl)"));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, no ClientIsObjectValid impl)");
 			return true;
 		}
 
@@ -1742,18 +1742,18 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
 			if (!Handler->ClientIsObjectValid(Obj, Info))
 			{
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> invalid (<predicts> object, managed, ClientIsObjectValid() == `false`)"));
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (<predicts> object, managed, ClientIsObjectValid() == `false`)");
 				return false;
 			}
 		}
 
-		PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("-> valid (<predicts> object, managed, ClientIsObjectValid() == `true`)"));
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, ClientIsObjectValid() == `true`)");
 		return true;
 	}
 
 	void UnlinkObject(FVersePredictsID DeadID, UObject* MaybeObj)
 	{
-		PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("unlink %s (0x%p)"), *DebugStr(DeadID), MaybeObj);
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, "unlink %ls (0x%p)", *DebugStr(DeadID), MaybeObj);
 
 		if (UObject* Obj = MaybeObj)
 		{
@@ -1769,7 +1769,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	void UnlinkCell(FVersePredictsID DeadID)
 	{
-		PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("dead cell %s"), *DebugStr(DeadID));
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, "dead cell %ls", *DebugStr(DeadID));
 		switch (DeadID.Kind())
 		{
 		case EPredictsKind::Object:
@@ -1804,7 +1804,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	UObject* TryLoadObject(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID)
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, RepContext.ClientNode, TEXT("TryLoadObject %s"), *DebugStr(ObjectCellID));
+		PREDICTS_LOG_SCOPE(VeryVerbose, RepContext.ClientNode, "TryLoadObject %ls", *DebugStr(ObjectCellID));
 
 		if (UObject* Obj = Node.FindObjectWithID(ObjectCellID))
 		{
@@ -1875,7 +1875,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, TEXT("AddReferencedObjects"));
+		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, "AddReferencedObjects");
 
 		Collector.AllowEliminatingReferences(false);
 		ON_SCOPE_EXIT { Collector.AllowEliminatingReferences(true); };
@@ -1889,12 +1889,12 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				// nb: Obj is invalid (marked as garbage by UE) or no longer net-relevant, in which
 				//	   case keeping it alive might leak the object and its outer (eg. "world
 				//	   leaks"), so we skip it
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("skip %s"), *DebugStr(Obj));
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "skip %ls", *DebugStr(Obj));
 				DeadObjects.Add(Obj);
 				continue;
 			}
 
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("mark %s"), *DebugStr(Obj));
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "mark %ls", *DebugStr(Obj));
 			Collector.AddReferencedObject(Obj);
 		}
 
@@ -1954,7 +1954,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			}
 			if (!Func)
 			{
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("skip invocation of %s; wrong context or invalid Self"),
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "skip invocation of %ls; wrong context or invalid Self",
 					*DebugStr(FuncID));
 				continue;
 			}
@@ -1992,7 +1992,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	void AbortCurrentContext()
 	{
-		PREDICTS_LOG(Verbose, Node.NodeID, TEXT("ClientAbortCurrentPredictsContext() called"));
+		PREDICTS_LOG(Verbose, Node.NodeID, "ClientAbortCurrentPredictsContext() called");
 
 #if WITH_ENGINE
 		if (_CachedVerseScope && _CachedVerseScope->ShouldExecuteCodeWithThisScope())
@@ -2115,7 +2115,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				if (Obj == nullptr)
 				{
 					PREDICTS_LOG(Verbose, Node.NodeID,
-						TEXT("ClientSetObjectID skipped: target was freed before deferred thunk ran"));
+						"ClientSetObjectID skipped: target was freed before deferred thunk ran");
 					return;
 				}
 
@@ -2137,7 +2137,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				}
 
 				const FPredictsCell::FObjectHeader& Header = HeaderCell->ObjectHeader;
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, TEXT("calling ClientSetObjectID on %s"),
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "calling ClientSetObjectID on %ls",
 							 *DebugStr(Obj));
 				TArray<uint8> EmptyManagedID;
 				FVersePredictsManagedObjectClient Info{
@@ -2230,7 +2230,7 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 {
 	if (_Server)
 	{
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), TEXT("!!! ResetAllDataAndCallbacks"));
+		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "!!! ResetAllDataAndCallbacks");
 		_Server->Reset();
 		delete _Server;
 		_Server = nullptr;
@@ -2242,7 +2242,7 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 		{
 			continue;
 		}
-		PREDICTS_LOG(Verbose, FVersePredictsNode{NodeID}, TEXT("!!! ResetAllDataAndCallbacks"));
+		PREDICTS_LOG(Verbose, FVersePredictsNode{NodeID}, "!!! ResetAllDataAndCallbacks");
 		delete ClientPtr;
 	}
 	_Clients = {};
@@ -2325,7 +2325,7 @@ void IVersePredictsModule::ClientCancelTimer(FVersePredictsTimer& Timer)
 	}
 	if (!Timer.Node.IsClient())
 	{
-		PREDICTS_LOG(Warning, Timer.Node, TEXT("ignoring attempt to cancel a timer with a non-client Node"));
+		PREDICTS_LOG(Warning, Timer.Node, "ignoring attempt to cancel a timer with a non-client Node");
 		return;
 	}
 
@@ -2333,7 +2333,7 @@ void IVersePredictsModule::ClientCancelTimer(FVersePredictsTimer& Timer)
 
 	if (!Client)
 	{
-		PREDICTS_LOG(Warning, Timer.Node, TEXT("ignoring attempt to cancel a timer without a valid client state"));
+		PREDICTS_LOG(Warning, Timer.Node, "ignoring attempt to cancel a timer without a valid client state");
 		return;
 	}
 
@@ -2597,7 +2597,7 @@ void IVersePredictsModule::DebugNetModeOverrideServer()
 #if WITH_ENGINE
 	unimplemented();
 #else
-	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, TEXT("DEBUG NetModeOverrideServer()"));
+	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, "DEBUG NetModeOverrideServer()");
 	TestEnv::NodeID = FVersePredictsNode::Server();
 #endif
 }
@@ -2609,7 +2609,7 @@ void IVersePredictsModule::DebugNetModeOverrideClient(int32 ClientID)
 	unimplemented();
 #else
 	FVersePredictsNode ClientNode{ClientID};
-	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, TEXT("DEBUG NetModeOverrideClient(%s)"),
+	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, "DEBUG NetModeOverrideClient(%ls)",
 		*DebugStr(ClientNode));
 	TestEnv::NodeID = ClientNode;
 #endif
@@ -2836,7 +2836,7 @@ void PredictsHooks::PreReplication(VersePredictsNet::FReplicationContext& RepCon
 		return Module->NodeState(RepContext->CallerNode).FindObjectWithID(SelfID);
 	};
 
-	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, TEXT("PreReplicationHook"));
+	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, "PreReplicationHook");
 
 	if (RepContext.CallerNode.IsServer())
 	{

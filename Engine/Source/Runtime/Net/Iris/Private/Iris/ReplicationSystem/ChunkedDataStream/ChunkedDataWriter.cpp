@@ -76,7 +76,7 @@ bool FChunkedDataWriter::SplitPayload(FSendQueueEntry& SrcEntry, TConstArrayView
 
 	DataChunksPendingSend.Reserve(DataChunksPendingSend.Num() + int32(ChunkCount));
 
-	UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Split Payload %u Bytes into %u chunks"), SrcPayloadBytes, ChunkCount);
+	UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Split Payload %u Bytes into %u chunks", SrcPayloadBytes, ChunkCount);
 	
 	uint32 CurrentOffset = 0U;
 	for (uint32 ChunkIt = 0, ChunkEndIt = ChunkCount; ChunkIt != ChunkEndIt; ++ChunkIt)
@@ -221,7 +221,7 @@ bool FChunkedDataWriter::EnqueuePayload(const TSharedPtr<TArray64<uint8>>& Paylo
 
 	if (!bCanEnqueueData)
 	{
-		UE_LOG_CHUNKEDDATASTREAM_CONN(Warning, TEXT("EnqueuePayload SendBufferFull: Cannot enqueue payload with %u Bytes, CurrentBytesInSendQueue %u"), TotalPayloadByteCount, CurrentBytesInSendQueue);
+		UE_LOG_CHUNKEDDATASTREAM_CONN(Warning, "EnqueuePayload SendBufferFull: Cannot enqueue payload with %u Bytes, CurrentBytesInSendQueue %u", TotalPayloadByteCount, CurrentBytesInSendQueue);
 		return false;
 	}
 
@@ -229,7 +229,7 @@ bool FChunkedDataWriter::EnqueuePayload(const TSharedPtr<TArray64<uint8>>& Paylo
 	NewEntry->References = MoveTemp(Exports);
 	CurrentBytesInSendQueue += TotalPayloadByteCount;
 
-	UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("EnqueuePayload NewEntry %" INT64_FMT " Bytes, %u exports CurrentBytesInSendQueue %u"), Payload->Num(), PackageMapExports.References.Num(), CurrentBytesInSendQueue);
+	UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "EnqueuePayload NewEntry %" INT64_FMT " Bytes, %u exports CurrentBytesInSendQueue %u", Payload->Num(), PackageMapExports.References.Num(), CurrentBytesInSendQueue);
 
 	ResetExports();
 
@@ -369,7 +369,7 @@ UDataStream::EWriteResult FChunkedDataWriter::WriteData(UE::Net::FNetSerializati
 			}
 #endif // UE_NET_TRACE_ENABLED
 
-			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Serialized Seq:%u (local:%u)"), Seq, CurrentSeq);
+			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Serialized Seq:%u (local:%u)", Seq, CurrentSeq);
 
 		}
 
@@ -433,7 +433,7 @@ void FChunkedDataWriter::PopDeliveredChunks()
 		// If refcount is zero, we have delivered our payload and can treat exports as exported
 		if (SendQueueEntry->RefCount == 0U)
 		{
-			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Completed SendQueueEntry 0x%p"), SendQueueEntry);
+			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Completed SendQueueEntry 0x%p", SendQueueEntry);
 			// We need to explicitly acknowledge exports made through the huge object batch
 			if (SendQueueEntry->References)
 			{
@@ -459,7 +459,7 @@ void FChunkedDataWriter::ProcessPacketDeliveryStatus(UE::Net::EPacketDeliverySta
 			const uint32 LostSeq = DataChunksPendingAck.PopFrontValue();
 			ClearSequenceIsSent(LostSeq);
 			--RecordCount;
-			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Notified Dropped Seq %u"), LostSeq);
+			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Notified Dropped Seq %u", LostSeq);
 		}
 	}
 	else
@@ -470,7 +470,7 @@ void FChunkedDataWriter::ProcessPacketDeliveryStatus(UE::Net::EPacketDeliverySta
 			// Mark entries as not sent
 			SetSequenceIsAcked(DeliveredSeq);
 			--RecordCount;
-			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Notified Delivered Seq %u"), DeliveredSeq);
+			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, "Notified Delivered Seq %u", DeliveredSeq);
 		}
 		PopDeliveredChunks();
 	}

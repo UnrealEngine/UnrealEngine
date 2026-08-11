@@ -4,8 +4,8 @@
 #include "HarmonixMidi/MidiReader.h"
 #include "HarmonixMidi/MusicTimeSpecifier.h"
 
-#define _LOG_SONGMAP_WARNING(t,...) UE_LOG(LogMIDI,Warning,TEXT("%s (%s): " t), *Reader->GetFilename(), *Reader->GetCurrentTrackName(), ##__VA_ARGS__)
-#define _LOG_SONGMAP_ERROR(t,...) UE_LOG(LogMIDI,Error,TEXT("%s (%s): " t), *Reader->GetFilename(), *Reader->GetCurrentTrackName(), ##__VA_ARGS__)
+#define _LOG_SONGMAP_WARNING(t,...) UE_LOGF(LogMIDI,Warning,"%ls (%ls): " t, *Reader->GetFilename(), *Reader->GetCurrentTrackName(), ##__VA_ARGS__)
+#define _LOG_SONGMAP_ERROR(t,...) UE_LOGF(LogMIDI,Error,"%ls (%ls): " t, *Reader->GetFilename(), *Reader->GetCurrentTrackName(), ##__VA_ARGS__)
 
 FSongMapReceiver::FSongMapReceiver(FSongMaps* Maps)
 	: SongMaps(Maps)
@@ -82,7 +82,7 @@ bool FSongMapReceiver::OnMidiMessage(int32 Tick, uint8 Status, uint8 Data1, uint
 		// Don't allow beat tracks faster than 16th note denominators.
 		if ((Tick - LastBeatTick) < GTicksPerQuarterNoteInt / 4)
 		{
-			_LOG_SONGMAP_ERROR("Beat track cannot be faster than 16th notes; beats are less than %d ticks apart at %s", GTicksPerQuarterNoteInt / 4, *FmtTick(Tick));
+			_LOG_SONGMAP_ERROR("Beat track cannot be faster than 16th notes; beats are less than %d ticks apart at %ls", GTicksPerQuarterNoteInt / 4, *FmtTick(Tick));
 			bHaveBeatFailure = true;
 		}
 
@@ -90,7 +90,7 @@ bool FSongMapReceiver::OnMidiMessage(int32 Tick, uint8 Status, uint8 Data1, uint
 		if ((LastBeatType == EMidiNoteAssignments::StrongBeatPitch) &&
 			((EMidiNoteAssignments)Data1 == EMidiNoteAssignments::StrongBeatPitch))
 		{
-			_LOG_SONGMAP_ERROR("Two strong beats occur back to back at %s and %s", *FmtTick(LastBeatTick), *FmtTick(Tick));
+			_LOG_SONGMAP_ERROR("Two strong beats occur back to back at %ls and %ls", *FmtTick(LastBeatTick), *FmtTick(Tick));
 			bHaveBeatFailure = true;
 		}
 	}
@@ -143,7 +143,7 @@ bool FSongMapReceiver::OnTempo(int32 Tick, int32 Tempo)
 
 	if (!SongMaps->TempoMap.AddTempoInfoPoint(Tempo, Tick))
 	{
-		_LOG_SONGMAP_WARNING("Tempo marker at %s (%.f bpm) conflicts with other tempo markers", *FmtTick(Tick), (60000000.0f / Tempo));
+		_LOG_SONGMAP_WARNING("Tempo marker at %ls (%.f bpm) conflicts with other tempo markers", *FmtTick(Tick), (60000000.0f / Tempo));
 		return false;
 	}
 	return true;
@@ -156,7 +156,7 @@ bool FSongMapReceiver::OnTimeSignature(int32 Tick, int32 Numerator, int32 Denomi
 
 	if (!SongMaps->BarMap.AddTimeSignatureAtBarIncludingCountIn(BarIndex, Numerator, Denominator, true, FailOnError))
 	{
-		_LOG_SONGMAP_WARNING("Time signature %d/%d at %s overlaps or conflicts with nearby time signatures", Numerator, Denominator, *FmtTick(Tick));
+		_LOG_SONGMAP_WARNING("Time signature %d/%d at %ls overlaps or conflicts with nearby time signatures", Numerator, Denominator, *FmtTick(Tick));
 		return false;
 	}
 	return true;

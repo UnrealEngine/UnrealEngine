@@ -51,19 +51,19 @@ static inline const TCHAR* MassInlineTag(bool bInline)
 
 #if MASS_PROCESSING_QUEUE_LOGGING
 #define LOG_PROC_WORKER(Fmt, ...) \
-	UE_CLOG(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, TEXT("[Mass][FProcessorWorker][%s][TID=%u][%p][L%u] " Fmt), \
+	UE_CLOGF(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, "[Mass][FProcessorWorker][%ls][TID=%u][%p][L%u] " Fmt, \
 		MassThreadTag(bInlineExecution), FPlatformTLS::GetCurrentThreadId(), this, __LINE__, ##__VA_ARGS__) \
 
 #define LOG_PROC_WORKER_CHUNK(ChunkPtr, Fmt, ...) \
-	UE_CLOG(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, TEXT("[Mass][FProcessorWorker][%s][TID=%u][%p][Chunk=%p][SourceQuery=%p][L%u] " Fmt), \
+	UE_CLOGF(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, "[Mass][FProcessorWorker][%ls][TID=%u][%p][Chunk=%p][SourceQuery=%p][L%u] " Fmt, \
 		MassThreadTag(bInlineExecution), FPlatformTLS::GetCurrentThreadId(), this, ChunkPtr, ChunkPtr->Params.SourceQuery, __LINE__, ##__VA_ARGS__)
 
 #define LOG_CHUNK_WORKER(Fmt, ...) \
-	UE_CLOG(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, TEXT("[Mass][ChunkWorker][TID=%u][%p][L%u] " Fmt), \
+	UE_CLOGF(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, "[Mass][ChunkWorker][TID=%u][%p][L%u] " Fmt, \
 		FPlatformTLS::GetCurrentThreadId(), this, __LINE__, ##__VA_ARGS__)
 
 #define LOG_CHUNK_WORKER_CHUNK(ChunkPtr, Fmt, ...) \
-	UE_CLOG(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, TEXT("[Mass][ChunkWorker][TID=%u][%p][Chunk=%p][SourceQuery=%p][L%u] " Fmt), \
+	UE_CLOGF(UE::Mass::Tweakables::bFullLogging, LogMass, VeryVerbose, "[Mass][ChunkWorker][TID=%u][%p][Chunk=%p][SourceQuery=%p][L%u] " Fmt, \
 		FPlatformTLS::GetCurrentThreadId(), this, ChunkPtr, ChunkPtr->Params.SourceQuery, __LINE__, ##__VA_ARGS__)
 
 #else //MASS_PROCESSING_QUEUE_LOGGING
@@ -451,12 +451,12 @@ namespace UE::Mass
 		, CommandBuffer(OwningQueue.GetOrCreateCommandBuffer())
 	{
 		CHECK_THREAD_CONSISTENCY(bInlineExecution);
-		LOG_PROC_WORKER(TEXT("Creating FProcessorWorker (%p): bInlineExecution: %s"), this, bInlineExecution ? TEXT("true") : TEXT("false"));
+		LOG_PROC_WORKER("Creating FProcessorWorker (%p): bInlineExecution: %s", this, bInlineExecution ? "true" : "false");
 	}
 
 	FProcessorWorker::~FProcessorWorker()
 	{
-		LOG_PROC_WORKER(TEXT("Destroying FProcessorWorker"));
+		LOG_PROC_WORKER("Destroying FProcessorWorker");
 		Cleanup();
 	}
 
@@ -474,7 +474,7 @@ namespace UE::Mass
 		, Chunk(InChunk)
 		, bUseContextCommandBuffer(bInUseContextCommandBuffer)
 	{
-		LOG_CHUNK_WORKER(TEXT("Creating FChunkWorker"));
+		LOG_CHUNK_WORKER("Creating FChunkWorker");
 	}
 
 	FChunkWorker::~FChunkWorker()
@@ -502,7 +502,7 @@ namespace UE::Mass
 
 	void FChunkWorker::ExecuteChunk(bool bInlineExecution)
 	{
-		LOG_CHUNK_WORKER_CHUNK(Chunk, TEXT("ExecuteChunk"));
+		LOG_CHUNK_WORKER_CHUNK(Chunk, "ExecuteChunk");
 		check(Chunk);
 		CHECK_THREAD_CONSISTENCY(Chunk->QueryInfo->bChunksRequireGameThread);
 
@@ -516,7 +516,7 @@ namespace UE::Mass
 			{
 				SourceContext.Defer().ForceUpdateCurrentThreadID();
 			}
-			LOG_CHUNK_WORKER_CHUNK(Chunk, TEXT("Executing chunk serially"));
+			LOG_CHUNK_WORKER_CHUNK(Chunk, "Executing chunk serially");
 			Chunk->Params.Archetype->ExecutionFunctionForChunk(
 				SourceContext,
 				*Chunk->Params.ExecuteFunction,
@@ -526,7 +526,7 @@ namespace UE::Mass
 		}
 		else
 		{
-			LOG_CHUNK_WORKER_CHUNK(Chunk, TEXT("Executing chunk in parallel"));
+			LOG_CHUNK_WORKER_CHUNK(Chunk, "Executing chunk in parallel");
 
 			// need to create a local execution context for parallel execution
 			FMassExecutionContext LocalExecutionContext(SourceContext);
@@ -545,7 +545,7 @@ namespace UE::Mass
 			LocalExecutionContext.PopQuery(*Chunk->Params.SourceQuery);
 		}
 
-		LOG_CHUNK_WORKER_CHUNK(Chunk, TEXT("ExecuteChunk Complete, Reporting to OwningQueue"));
+		LOG_CHUNK_WORKER_CHUNK(Chunk, "ExecuteChunk Complete, Reporting to OwningQueue");
 		Chunk->OwningProcessorWorker->ChunkDone(Chunk);
 	}
 
@@ -570,8 +570,8 @@ namespace UE::Mass
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("UE::Mass::FProcessorWorker::ExecuteProcessor: %s"), *RunningProcessor->Processor->GetProcessorName()));
 
-		LOG_PROC_WORKER(TEXT("ExecuteProcessor: Processor=%s"), *RunningProcessor->Processor->GetProcessorName());
-		LOG_PROC_WORKER(TEXT("ExecuteProcessor: QueuedProcessor=%p"), RunningProcessor);
+		LOG_PROC_WORKER("ExecuteProcessor: Processor=%ls", *RunningProcessor->Processor->GetProcessorName());
+		LOG_PROC_WORKER("ExecuteProcessor: QueuedProcessor=%p", RunningProcessor);
 
 		if (!RunningProcessor->Processor->IsActive())
 		{
@@ -669,7 +669,7 @@ namespace UE::Mass
 
 		RunningProcessor->Processor->CallExecute(EntityManager, ProcessorExecutionContext);
 
-		LOG_PROC_WORKER(TEXT("ExecuteProcessor: Processor CallExecute complete. Proc=%p"), RunningProcessor);
+		LOG_PROC_WORKER("ExecuteProcessor: Processor CallExecute complete. Proc=%p", RunningProcessor);
 		check(ChunksRemaining.load() == 0);
 
 		FQueuedProcessor* CompletedProcessor = RunningProcessor;
@@ -689,7 +689,7 @@ namespace UE::Mass
 		// PreQueryCallback: the processor is about to run a query (gather chunks). Acquire both the
 		// query and global-chunk contention indices up front so chunk dispatch logic doesn't have to
 
-		LOG_PROC_WORKER(TEXT("WaitForQueryResources: Proc=%p"), RunningProcessor);
+		LOG_PROC_WORKER("WaitForQueryResources: Proc=%p", RunningProcessor);
 
 		const FQueryInfo& QueryInfo = RunningProcessor->GetCurrentQueryInfo();
 		// Release processor contention and acquire query contention.
@@ -706,12 +706,12 @@ namespace UE::Mass
 		{
 			GlobalChunkContentionIndex = INDEX_NONE;
 		}
-		LOG_PROC_WORKER(TEXT("WaitForQueryResources: Resources locked! Proc=%p"), RunningProcessor);
+		LOG_PROC_WORKER("WaitForQueryResources: Resources locked! Proc=%p", RunningProcessor);
 	}
 
 	void FProcessorWorker::ProcessChunks()
 	{
-		LOG_PROC_WORKER(TEXT("ProcessChunks: Proc=%p"), RunningProcessor);
+		LOG_PROC_WORKER("ProcessChunks: Proc=%p", RunningProcessor);
 		UE_MT_SCOPED_WRITE_ACCESS(RunningProcessor->ChunkQueueAccessDetector);
 
 		// Query body is done; release the query contention index. Global chunk contention stays
@@ -776,7 +776,7 @@ namespace UE::Mass
 		RunningProcessor->DispatchedChunkTasks.Reset();
 		RunningProcessor->ChunkQueue.Reset();
 
-		LOG_PROC_WORKER(TEXT("ProcessChunks: Chunks complete, waiting for main processor resource lock. Proc=%p"), RunningProcessor);
+		LOG_PROC_WORKER("ProcessChunks: Chunks complete, waiting for main processor resource lock. Proc=%p", RunningProcessor);
 
 		// Re-acquire processor contention, releasing the global chunk reservation if we took one.
 		if (GlobalChunkContentionIndex != INDEX_NONE)
@@ -872,7 +872,7 @@ namespace UE::Mass
 		++ChunksRemaining;
 		RunningProcessor->PendingChunkIndices.Add(Queue.Num() - 1);
 
-		LOG_PROC_WORKER_CHUNK(&QueuedChunk, TEXT("QueueChunk: Chunk queued. ChunksRemaining=%d Proc=%p"), ChunksRemaining.load(), RunningProcessor);
+		LOG_PROC_WORKER_CHUNK(&QueuedChunk, "QueueChunk: Chunk queued. ChunksRemaining=%d Proc=%p", ChunksRemaining.load(), RunningProcessor);
 	}
 
 	void FProcessorWorker::ExecuteChunkInline(FMassChunkProcessingQueueParams&& Params)
@@ -903,9 +903,9 @@ namespace UE::Mass
 		const int32 ChunksRemainingValue = --ChunksRemaining;
 
 		LOG_PROC_WORKER_CHUNK(InChunk,
-			TEXT("ChunkDone: ChunksRemaining=%d%s"),
+			"ChunkDone: ChunksRemaining=%d%s",
 			ChunksRemainingValue,
-			ChunksRemainingValue <= 0 ? TEXT(" (Triggering ChunksDone)") : TEXT(""));
+			ChunksRemainingValue <= 0 ? " (Triggering ChunksDone)" : "");
 	}
 
 	FQueuedChunk::FQueuedChunk(FProcessorWorker* InOwningProcessorWorker, FMassChunkProcessingQueueParams&& InParams)
@@ -928,7 +928,7 @@ namespace UE::Mass
 
 	void FProcessorWorker::AssignProcessor(FQueuedProcessor* QueuedProcessor)
 	{
-		LOG_PROC_WORKER(TEXT("Processor Assigned: Processor=%s"), *QueuedProcessor->Processor->GetProcessorName());
+		LOG_PROC_WORKER("Processor Assigned: Processor=%ls", *QueuedProcessor->Processor->GetProcessorName());
 		RunningProcessor = QueuedProcessor;
 
 		bInlineExecution |= RunningProcessor->bRequiresGameThread;

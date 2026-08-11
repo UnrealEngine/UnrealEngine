@@ -329,17 +329,17 @@ void FHttpRequestCommon::HandleRequestFailed()
 #define UE_HTTP_LOG_AS_WARNING_IF(Condition, Format, ...) \
 	if (Condition) \
 	{ \
-		UE_LOG(LogHttp, Warning, Format, ##__VA_ARGS__); \
+		UE_LOGF(LogHttp, Warning, Format, ##__VA_ARGS__); \
 	} \
 	else \
 	{ \
-		UE_LOG(LogHttp, Verbose, Format, ##__VA_ARGS__); \
+		UE_LOGF(LogHttp, Verbose, Format, ##__VA_ARGS__); \
 	}
 
 void FHttpRequestCommon::LogFailure() const
 {
 	const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);
-	UE_HTTP_LOG_AS_WARNING_IF(!bAborted && !FHttpModule::Get().GetHttpManager().ShouldDisableFailedLog(GetURL()), TEXT("%p %s %s completed with reason '%s' after %.2fs"), this, *GetVerb(), *GetURL(), LexToString(GetFailureReason()), ElapsedTime);
+	UE_HTTP_LOG_AS_WARNING_IF(!bAborted && !FHttpModule::Get().GetHttpManager().ShouldDisableFailedLog(GetURL()), "%p %ls %ls completed with reason '%ls' after %.2fs", this, *GetVerb(), *GetURL(), LexToString(GetFailureReason()), ElapsedTime);
 }
 
 void FHttpRequestCommon::SetStatus(EHttpRequestStatus::Type InCompletionStatus)
@@ -790,7 +790,7 @@ void FHttpRequestCommon::CloseRequestPayloadDefaultImpl()
 void FHttpRequestCommon::LogRequest() const
 {
 	bool bShouldLogDetails = FHttpModule::Get().GetHttpManager().ShouldInspect(GetURL());
-	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, TEXT("%p %s %s started from http thread"), this, *GetVerb(), *GetURL());
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, "%p %ls %ls started from http thread", this, *GetVerb(), *GetURL());
 
 	LogHeaders(RequestHeaders, bShouldLogDetails, false/*bIsResponse*/);
 	LogContent(bShouldLogDetails, *this, false/*bIsResponse*/);
@@ -799,7 +799,7 @@ void FHttpRequestCommon::LogRequest() const
 void FHttpRequestCommon::LogResponse(const TSharedPtr<FHttpResponseCommon>& InResponse) const
 {
 	bool bShouldLogDetails = FHttpModule::Get().GetHttpManager().ShouldInspect(GetURL());
-	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, TEXT("%p %s %s completed with code %d after %.2fs"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime);
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, "%p %ls %ls completed with code %d after %.2fs", this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime);
 
 	LogHeaders(InResponse->Headers, bShouldLogDetails, true/*bIsResponse*/);
 	LogContent(bShouldLogDetails, *InResponse, true/*bIsResponse*/);
@@ -813,9 +813,9 @@ void FHttpRequestCommon::LogHeaders(const TMap<FString, FString>& Headers, bool 
 			HeaderPair.Key.Contains(FHttpConstants::HEADER_AUTHORIZATION, ESearchCase::IgnoreCase) || 
 			HeaderPair.Key.Contains(TEXT("Set-Cookie"), ESearchCase::IgnoreCase);
 
-		UE_HTTP_LOG_AS_WARNING_IF(bShouldLogAsWarning, TEXT("%p %s Header %s:%s"), 
+		UE_HTTP_LOG_AS_WARNING_IF(bShouldLogAsWarning, "%p %s Header %ls:%ls", 
 			this,
-			bIsResponse ? TEXT("Response") : TEXT("Request"),
+			bIsResponse ? "Response" : "Request",
 			*HeaderPair.Key,
 			bIsSensitiveData ? TEXT("[REDACTED]") : *HeaderPair.Value);
 	}

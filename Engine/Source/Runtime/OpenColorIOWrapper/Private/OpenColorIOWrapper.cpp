@@ -31,10 +31,10 @@ THIRD_PARTY_INCLUDES_END
 	// NOTE: A string parameter must always be added to the format string since we automatically include the error message.
 	#define OCIO_EXCEPTION_HANDLING_CATCH(Verbosity, Format, ...) \
 		} catch (OCIO_NAMESPACE::Exception& Exc) { \
-			UE_LOG(LogOpenColorIOWrapper, Verbosity, Format, ##__VA_ARGS__, StringCast<TCHAR>(Exc.what()).Get()); \
+			UE_LOGF(LogOpenColorIOWrapper, Verbosity, Format, ##__VA_ARGS__, Exc.what()); \
 		}
 
-	#define OCIO_EXCEPTION_HANDLING_CATCH_ERROR() OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("%s"))
+	#define OCIO_EXCEPTION_HANDLING_CATCH_ERROR() OCIO_EXCEPTION_HANDLING_CATCH(Error, "%s")
 #endif
 
 namespace OpenColorIOWrapper
@@ -192,7 +192,7 @@ FOpenColorIOWrapperConfig::FOpenColorIOWrapperConfig(FStringView InFilePath, EAd
 
 		Pimpl->Config = NewConfig;
 	
-	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Could not create OCIO configuration file for %s. Error message: %s"), InFilePath.GetData());
+	OCIO_EXCEPTION_HANDLING_CATCH(Error, "Could not create OCIO configuration file for %ls. Error message: %s", InFilePath.GetData());
 }
 
 bool FOpenColorIOWrapperConfig::IsValid() const
@@ -553,7 +553,7 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
 				);
 			}
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s, %s]. Error message: %s"), InSourceColorSpace.GetData(), InDestinationColorSpace.GetData());
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, "Failed to create processor for [%ls, %ls]. Error message: %s", InSourceColorSpace.GetData(), InDestinationColorSpace.GetData());
 }
 
 FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
@@ -602,7 +602,7 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(
 				);
 			}
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s, %s, %s, %s]. Error message: %s"), InSourceColorSpace.GetData(), InDisplay.GetData(), InView.GetData(), (bInverseDirection ? TEXT("Inverse") : TEXT("Forward")));
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, "Failed to create processor for [%ls, %ls, %ls, %s]. Error message: %s", InSourceColorSpace.GetData(), InDisplay.GetData(), InView.GetData(), (bInverseDirection ? "Inverse" : "Forward"));
 }
 
 FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(const FOpenColorIOWrapperConfig* InConfig, FStringView InNamedTransform, bool bInverseDirection, const TMap<FString, FString>& InContextKeyValues)
@@ -625,7 +625,7 @@ FOpenColorIOWrapperProcessor::FOpenColorIOWrapperProcessor(const FOpenColorIOWra
 				static_cast<OCIO_NAMESPACE::TransformDirection>(bInverseDirection)
 			);
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to create processor for [%s]. Error message: %s"), InNamedTransform.GetData());
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, "Failed to create processor for [%ls]. Error message: %s", InNamedTransform.GetData());
 }
 
 FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWorkingColorSpace(const FOpenColorIOWrapperSourceColorSettings& InColorSettings)
@@ -1037,7 +1037,7 @@ bool FOpenColorIOWrapperProcessor::TransformColor(FLinearColor& InOutColor) cons
 
 			return true;
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform color. Error message: %s"));
+	OCIO_EXCEPTION_HANDLING_CATCH(Error, "Failed to transform color. Error message: %s");
 
 	return false;
 }
@@ -1076,7 +1076,7 @@ bool FOpenColorIOWrapperProcessor::TransformImage(const FImageView& InOutImage) 
 				UE_LOGF(LogOpenColorIOWrapper, Warning, "Unsupported texture format.");
 			}
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform image. Error message: %s"));
+	OCIO_EXCEPTION_HANDLING_CATCH(Error, "Failed to transform image. Error message: %s");
 
 	return false;
 }
@@ -1107,7 +1107,7 @@ bool FOpenColorIOWrapperProcessor::TransformImage(const FImageView& SrcImage, co
 				UE_LOGF(LogOpenColorIOWrapper, Warning, "Unsupported texture format(s).");
 			}
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform image. Error message: %s"));
+	OCIO_EXCEPTION_HANDLING_CATCH(Error, "Failed to transform image. Error message: %s");
 
 	return false;
 }
@@ -1147,7 +1147,7 @@ FOpenColorIOWrapperGPUProcessor::FOpenColorIOWrapperGPUProcessor(FOpenColorIOWra
 			GPUPimpl->Processor = GPUProcessor;
 			GPUPimpl->ShaderDescription = ShaderDescription;
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to fetch shader info for color transform. Error message: %s"));
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, "Failed to fetch shader info for color transform. Error message: %s");
 }
 
 bool FOpenColorIOWrapperGPUProcessor::IsValid() const
@@ -1208,7 +1208,7 @@ bool FOpenColorIOWrapperGPUProcessor::Get3DTexture(uint32 InIndex, FName& OutNam
 
 			return TextureName && OutEdgeLength > 0 && OutData;
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Log, TEXT("Failed to fetch 3d texture(s) info for color transform. Error message: %s"));
+	OCIO_EXCEPTION_HANDLING_CATCH(Log, "Failed to fetch 3d texture(s) info for color transform. Error message: %s");
 
 	return false;
 }
@@ -1251,7 +1251,7 @@ bool FOpenColorIOWrapperGPUProcessor::GetTexture(uint32 InIndex, FName& OutName,
 
 			return TextureName && OutWidth > 0 && OutHeight > 0 && OutData;
 		}
-	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to fetch texture(s) info for color transform. Error message: %s"));
+	OCIO_EXCEPTION_HANDLING_CATCH(Error, "Failed to fetch texture(s) info for color transform. Error message: %s");
 
 	return false;
 }

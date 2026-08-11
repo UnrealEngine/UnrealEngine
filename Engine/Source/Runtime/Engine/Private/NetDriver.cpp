@@ -403,7 +403,7 @@ namespace UE::Net
 #if UE_BUILD_SHIPPING
 #define DEBUG_REMOTEFUNCTION(Format, ...)
 #else
-#define DEBUG_REMOTEFUNCTION(Format, ...) UE_LOG(LogNet, VeryVerbose, Format, __VA_ARGS__);
+#define DEBUG_REMOTEFUNCTION(Format, ...) UE_LOGF(LogNet, VeryVerbose, Format, __VA_ARGS__);
 #endif
 
 // CVars
@@ -3010,7 +3010,7 @@ void UNetDriver::InternalProcessRemoteFunctionPrivate(
 	// If saturated and function is unimportant, skip it. Note unreliable multicasts are queued at the actor channel level so they are not gated here.
 	if (!(Function->FunctionFlags & FUNC_NetReliable) && (!(Function->FunctionFlags & FUNC_NetMulticast)) && (!Connection->IsNetReady()))
 	{
-		DEBUG_REMOTEFUNCTION(TEXT("Network saturated, not calling %s::%s"), *GetNameSafe(Actor), *GetNameSafe(Function));
+		DEBUG_REMOTEFUNCTION("Network saturated, not calling %ls::%ls", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return;
 	}
 
@@ -3024,20 +3024,20 @@ void UNetDriver::InternalProcessRemoteFunctionPrivate(
 	const EConnectionState ConnectionState = Connection->GetConnectionState();
 	if (ConnectionState == USOCK_Closing)
 	{
-		DEBUG_REMOTEFUNCTION(TEXT("Attempting to call RPC on a closing connection. Not calling %s::%s"), *GetNameSafe(Actor), *GetNameSafe(Function));
+		DEBUG_REMOTEFUNCTION("Attempting to call RPC on a closing connection. Not calling %ls::%ls", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return;
 	}
 
 	// Prevent RPC calls to closed connections
 	if (ConnectionState == USOCK_Closed)
 	{
-		DEBUG_REMOTEFUNCTION(TEXT("Attempting to call RPC on a closed connection. Not calling %s::%s"), *GetNameSafe(Actor), *GetNameSafe(Function));
+		DEBUG_REMOTEFUNCTION("Attempting to call RPC on a closed connection. Not calling %ls::%ls", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return;
 	}
 
 	if (World == nullptr)
 	{
-		DEBUG_REMOTEFUNCTION(TEXT("Attempting to call RPC with a null World on the net driver. Not calling %s::%s"), *GetNameSafe(Actor), *GetNameSafe(Function));
+		DEBUG_REMOTEFUNCTION("Attempting to call RPC with a null World on the net driver. Not calling %ls::%ls", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return;
 	}
 
@@ -3048,14 +3048,14 @@ void UNetDriver::InternalProcessRemoteFunctionPrivate(
 	const FClassNetCache* ClassCache = NetCache->GetClassNetCache( TargetObj->GetClass() );
 	if (!ClassCache)
 	{
-		DEBUG_REMOTEFUNCTION(TEXT("ClassNetCache empty, not calling %s::%s"), *GetNameSafe(Actor), *GetNameSafe(Function));
+		DEBUG_REMOTEFUNCTION("ClassNetCache empty, not calling %ls::%ls", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return;
 	}
 		
 	const FFieldNetCache* FieldCache = ClassCache->GetFromField(Function);
 	if (!FieldCache)
 	{
-		DEBUG_REMOTEFUNCTION(TEXT("FieldCache empty, not calling %s::%s"), *GetNameSafe(Actor), *GetNameSafe(Function));
+		DEBUG_REMOTEFUNCTION("FieldCache empty, not calling %ls::%ls", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return;
 	}
 
@@ -3161,7 +3161,7 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 	{
 		if (!bIsServer)
 		{
-			DEBUG_REMOTEFUNCTION(TEXT("Initial channel replication has not occurred, not calling %s::%s"), *GetFullNameSafe(TargetObj), *GetNameSafe(Function));
+			DEBUG_REMOTEFUNCTION("Initial channel replication has not occurred, not calling %ls::%ls", *GetFullNameSafe(TargetObj), *GetNameSafe(Function));
 			return;
 		}
 

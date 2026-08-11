@@ -727,7 +727,7 @@ void FGeneratedWrappedFieldTracker::RegisterPythonFieldName(const FString& InPyt
 			return OwnerStruct.IsValid() ? FString::Printf(TEXT("%s.%s"), *OwnerStruct.GetName(), *InField.GetName()) : InField.GetName();
 		};
 
-		REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("'%s' and '%s' have the same name (%s) when exposed to Python. Rename one of them using 'ScriptName' meta-data (or 'ScriptMethod' or 'ScriptConstant' for extension functions)."), *GetScopedFieldName(ExistingUnrealField), *GetScopedFieldName(InUnrealField), *InPythonFieldName);
+		REPORT_PYTHON_GENERATION_ISSUE(Warning, "'%ls' and '%ls' have the same name (%ls) when exposed to Python. Rename one of them using 'ScriptName' meta-data (or 'ScriptMethod' or 'ScriptConstant' for extension functions).", *GetScopedFieldName(ExistingUnrealField), *GetScopedFieldName(InUnrealField), *InPythonFieldName);
 	}
 }
 
@@ -2843,7 +2843,7 @@ bool GetFieldPythonNameFromMetaDataImpl(const FFieldVariant& InField, const FNam
 				{
 					const FString FieldPathName = InField.IsUObject() ? InField.Get<UField>()->GetPathName() : InField.Get<FField>()->GetPathName();
 
-					REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid '%s' meta-data value '%s': %s."), *FieldPathName, *InMetaDataKey.ToString(), *OutFieldName, *ValidationError.ToString());
+					REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid '%ls' meta-data value '%ls': %ls.", *FieldPathName, *InMetaDataKey.ToString(), *OutFieldName, *ValidationError.ToString());
 				}
 				
 			}
@@ -2890,7 +2890,7 @@ bool GetDeprecatedFieldPythonNamesFromMetaDataImpl(const FFieldVariant& InField,
 					FText ValidationError;
 					if (!IsValidName(FieldNamePart, &ValidationError))
 					{
-						REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid '%s' meta-data value '%s' (from '%s'): %s."), *FieldPathName, *InMetaDataKey.ToString(), *FieldNamePart, *FieldName, *ValidationError.ToString());
+						REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid '%ls' meta-data value '%ls' (from '%ls'): %ls.", *FieldPathName, *InMetaDataKey.ToString(), *FieldNamePart, *FieldName, *ValidationError.ToString());
 					}
 
 					FString DeprecatedFieldPathName = FieldPathName;
@@ -3158,7 +3158,7 @@ FString GetEnumEntryPythonName(const UEnum* InEnum, const int32 InEntryIndex)
 			FText ValidationError;
 			if (!IsValidName(EnumEntryName, &ValidationError))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid 'ScriptName' meta-data value '%s': %s."), *InEnum->GetPathName(), *EnumEntryName, *ValidationError.ToString());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid 'ScriptName' meta-data value '%ls': %ls.", *InEnum->GetPathName(), *EnumEntryName, *ValidationError.ToString());
 			}
 		}
 	}
@@ -3225,7 +3225,7 @@ TArray<FString> GetDeprecatedEnumEntryPythonNames(const UEnum* InEnum, const int
 				FText ValidationError;
 				if (!IsValidName(EnumEntryNamePart, &ValidationError))
 				{
-					REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid 'ScriptName' meta-data value '%s' (from '%s'): %s."), *InEnum->GetPathName(), *EnumEntryNamePart, *EnumEntryName, *ValidationError.ToString());
+					REPORT_PYTHON_GENERATION_ISSUE(Error, "'%ls' has an invalid 'ScriptName' meta-data value '%ls' (from '%ls'): %ls.", *InEnum->GetPathName(), *EnumEntryNamePart, *EnumEntryName, *ValidationError.ToString());
 				}
 
 				EnumEntryNamePart = PythonizeName(EnumEntryNamePart, EPythonizeNameCase::Upper);

@@ -13,12 +13,12 @@
 #define UE_NET_ENABLE_FNAME_TOKEN_LOG 1
 
 #if UE_NET_ENABLE_FNAME_TOKEN_LOG
-#	define UE_LOG_FNAMETOKEN(Format, ...)  UE_LOG(LogNetToken, Verbose, Format, ##__VA_ARGS__)
+#	define UE_LOG_FNAMETOKEN(Format, ...)  UE_LOGF(LogNetToken, Verbose, Format, ##__VA_ARGS__)
 #else
 #	define UE_LOG_FNAMETOKEN(...)
 #endif
 
-#define UE_LOG_FNAMETOKEN_WARNING(Format, ...)  UE_LOG(LogNetToken, Warning, Format, ##__VA_ARGS__)
+#define UE_LOG_FNAMETOKEN_WARNING(Format, ...)  UE_LOGF(LogNetToken, Warning, Format, ##__VA_ARGS__)
 
 namespace UE::Net
 {
@@ -37,7 +37,7 @@ FNetToken FNameTokenStore::GetOrCreateToken(FName Name)
 		{
 			const FNetToken NewToken = CreateAndStoreTokenForKey(Key);
 
-			UE_LOG_FNAMETOKEN(TEXT("FNameTokenStore::GetOrCreateToken - Created %s for %s"), *NewToken.ToString(), *Name.ToString());
+			UE_LOG_FNAMETOKEN("FNameTokenStore::GetOrCreateToken - Created %ls for %ls", *NewToken.ToString(), *Name.ToString());
 
 			return NewToken;
 		}
@@ -116,7 +116,7 @@ void FNameTokenStore::WriteTokenData(FNetSerializationContext& Context, FNetToke
 	UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameReadLock(NameTokenStoreMutex, SLT_ReadOnly));
 
 	UE_NET_TRACE_DYNAMIC_NAME_SCOPE(StoredFNames[TokenStoreKey.GetKeyIndex()], *Context.GetBitStreamWriter(), Context.GetTraceCollector(), ENetTraceVerbosity::VeryVerbose);
-	UE_LOG_FNAMETOKEN(TEXT("FNameTokenStore::WriteTokenData %s %s"), *(StoredTokens[TokenStoreKey.GetKeyIndex()].ToString()), *(StoredFNames[TokenStoreKey.GetKeyIndex()].ToString()));
+	UE_LOG_FNAMETOKEN("FNameTokenStore::WriteTokenData %ls %ls", *(StoredTokens[TokenStoreKey.GetKeyIndex()].ToString()), *(StoredFNames[TokenStoreKey.GetKeyIndex()].ToString()));
 	// $TODO: $IRIS: We can be a bit smarter here and utilize the string-number split of FNames to export less data.. JIRA: UE-221753
 	WriteString(Context.GetBitStreamWriter(), StoredFNames[TokenStoreKey.GetKeyIndex()].ToString());
 }
@@ -126,7 +126,7 @@ void FNameTokenStore::WriteTokenData(FArchive& Ar, FNetTokenStoreKey TokenStoreK
 	UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameReadLock(NameTokenStoreMutex, SLT_ReadOnly));
 
 	UE_NET_TRACE_DYNAMIC_NAME_SCOPE(StoredFNames[TokenStoreKey.GetKeyIndex()], static_cast<FNetBitWriter&>(Ar), GetTraceCollector(static_cast<FNetBitWriter&>(Ar)), ENetTraceVerbosity::VeryVerbose);
-	UE_LOG_FNAMETOKEN(TEXT("FNameTokenStore::WriteTokenData %s %s"), *(StoredTokens[TokenStoreKey.GetKeyIndex()].ToString()), *(StoredFNames[TokenStoreKey.GetKeyIndex()].ToString()));
+	UE_LOG_FNAMETOKEN("FNameTokenStore::WriteTokenData %ls %ls", *(StoredTokens[TokenStoreKey.GetKeyIndex()].ToString()), *(StoredFNames[TokenStoreKey.GetKeyIndex()].ToString()));
 	FName Name = StoredFNames[TokenStoreKey.GetKeyIndex()];
 	UPackageMap::StaticSerializeName(Ar, Name);
 }

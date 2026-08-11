@@ -88,7 +88,7 @@ private:
 
 void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 {
-	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), TEXT("%hs for %s"),
+	PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "%s for %ls",
 		__FUNCTION__, *DebugStr(RepContext.ClientNode));
 
 	FArchive& Ar = *RepContext.Ar;
@@ -98,13 +98,13 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 		for (FVersePredictsID CellID : *RepContext.DeadCells)
 		{
 			FVersePredictsID DeadID{CellID.AsDead()};
-			PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("%s"), *DebugStr(DeadID));
+			PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "%ls", *DebugStr(DeadID));
 			PredictsSerialize(DeadID, RepContext);
 		}
 	}
 
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("dirty cell(s)"));
+		PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "dirty cell(s)");
 
 		VersePredictsNet::FDirtyCells& DirtyCells = *RepContext.DirtyCells;
 		int32 ClientIdx = RepContext.ClientNode.Value;
@@ -121,7 +121,7 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 			{
 				DirtyCells.DirtyBits[ClientIdx][KindIdx].ClearBit(Slot);
 				FVersePredictsID CellID = RepContext.Cells->IDAt(Kind, Slot);
-				PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("%s"), *DebugStr(CellID));
+				PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "%ls", *DebugStr(CellID));
 
 				RepContext.bServerSerializedAnything = true;
 
@@ -227,7 +227,7 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 
 void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 {
-	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, TEXT("%hs"), __FUNCTION__);
+	PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, "%s", __FUNCTION__);
 
 	FArchive& Ar = *RepContext.Ar;
 
@@ -237,7 +237,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 
 		FVersePredictsID CellID;
 		PredictsSerialize(CellID, RepContext);
-		PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, TEXT("%s"), *DebugStr(CellID));
+		PREDICTS_LOG_SCOPE(Verbose, RepContext.CallerNode, "%ls", *DebugStr(CellID));
 
 		if (CellID.IsDead())
 		{
@@ -268,7 +268,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			UClass* LoadedClass = LoadObject<UVerseClass>(nullptr, *ClassPath);
 			if (!LoadedClass)
 			{
-				PREDICTS_LOG(Log, RepContext.CallerNode, TEXT("%s: not available, waiting (%s)"),
+				PREDICTS_LOG(Log, RepContext.CallerNode, "%ls: not available, waiting (%ls)",
 					*DebugStr(CellID), *ClassPath);
 				Ar.Seek(CellStartPos);
 				return;
@@ -294,7 +294,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			if (const bool* bRelevant = RepContext.ClientObjectRelevancy->Find(ObjectCellID);
 				bRelevant && !*bRelevant)
 			{
-				PREDICTS_LOG(Verbose, RepContext.CallerNode, TEXT("%s: irrelevant, skipping"),
+				PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: irrelevant, skipping",
 					*DebugStr(ObjectCellID));
 				break;
 			}
@@ -303,7 +303,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			if (!Obj)
 			{
 				PREDICTS_LOG(Log, RepContext.CallerNode,
-					TEXT("%s: not available, waiting (class=%s, nativectx=0x%08x)"),
+					"%ls: not available, waiting (class=%ls, nativectx=0x%08x)",
 					*DebugStr(ObjectCellID), *ClientClassDebugStr(RepContext, HeaderCell->ObjectHeader),
 					HeaderCell->ObjectHeader.ManagedContext);
 				Ar.Seek(CellStartPos);
@@ -311,7 +311,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			}
 			else
 			{
-				PREDICTS_LOG(VeryVerbose, RepContext.CallerNode, TEXT("%s: loaded"), *DebugStr(ObjectCellID));
+				PREDICTS_LOG(VeryVerbose, RepContext.CallerNode, "%ls: loaded", *DebugStr(ObjectCellID));
 			}
 		}
 		break;
@@ -325,7 +325,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			if (const bool* bNetRelevant = RepContext.ClientObjectRelevancy->Find(CellID);
 				bNetRelevant && !*bNetRelevant)
 			{
-				PREDICTS_LOG(Verbose, RepContext.CallerNode, TEXT("%s: irrelevant, skipping fields"),
+				PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: irrelevant, skipping fields",
 					*DebugStr(CellID));
 				Ar.Seek(SkipFieldsOffset);
 				break;
@@ -542,7 +542,7 @@ static void PredictsSerializeObjectRefSave(UObject* Obj, FRepContext& RepContext
 {
 	check(Obj);
 
-	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("ObjectRefSave: %s"), *DebugStr(Obj));
+	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "ObjectRefSave: %ls", *DebugStr(Obj));
 	FVersePredictsID ObjectCellID = RepContext.ServerFindObjectID(Obj);
 	PredictsSerialize(ObjectCellID, RepContext);
 
@@ -622,7 +622,7 @@ static void PredictsSerializeVRestValue(FValueRef& Value, FRepContext& RepContex
 
 static void PredictsSerializeVObjectStubSave(Verse::VObject* VObj, FRepContext& RepContext)
 {
-	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), TEXT("save: %s"), *DebugStr(VObj));
+	PREDICTS_LOG_SCOPE(VeryVerbose, FVersePredictsNode::Server(), "save: %ls", *DebugStr(VObj));
 	check(VObj);
 
 	{

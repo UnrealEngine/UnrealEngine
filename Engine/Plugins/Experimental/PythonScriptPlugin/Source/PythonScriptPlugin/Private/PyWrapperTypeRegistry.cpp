@@ -125,7 +125,7 @@ void SetMakeFunction(FPyWrapperStructMetaData& MetaData, UFunction* MakeFunc)
 
 	if (!bHasValidReturn)
 	{
-		REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("Struct '%s' is marked as 'HasNativeMake' but the function '%s' does not return the struct type. Python will use the generic make function to create a Python object of this type."), *MetaData.Struct->GetPathName(), *MetaData.MakeFunc.Func->GetPathName());
+		REPORT_PYTHON_GENERATION_ISSUE(Warning, "Struct '%ls' is marked as 'HasNativeMake' but the function '%ls' does not return the struct type. Python will use the generic make function to create a Python object of this type.", *MetaData.Struct->GetPathName(), *MetaData.MakeFunc.Func->GetPathName());
 		MetaData.MakeFunc.SetFunction(nullptr);
 		return;
 	}
@@ -153,7 +153,7 @@ void SetBreakFunction(FPyWrapperStructMetaData& MetaData, UFunction* BreakFunc)
 
 	if (!bHasValidInput)
 	{
-		REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("Struct '%s' is marked as 'HasNativeBreak' but the function '%s' does not have the struct type as its only input argument. Python will use the generic break function to convert a Python object of this type into a tuple."), *MetaData.Struct->GetPathName(), *MetaData.BreakFunc.Func->GetPathName());
+		REPORT_PYTHON_GENERATION_ISSUE(Warning, "Struct '%ls' is marked as 'HasNativeBreak' but the function '%ls' does not have the struct type as its only input argument. Python will use the generic break function to convert a Python object of this type into a tuple.", *MetaData.Struct->GetPathName(), *MetaData.BreakFunc.Func->GetPathName());
 		MetaData.BreakFunc.SetFunction(nullptr);
 	}
 };
@@ -880,11 +880,11 @@ FPyWrapperTypeRegistry::FPyWrapperTypeRegistry()
 	{
 		UnresolvedMakeFuncs.ForEach([](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedMakePair)
 		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Struct '%s' is marked as '%s' but the function '%s' could not be found."), *UnresolvedMakePair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeMakeMetaDataKey.ToString(), *UnresolvedMakePair.Key);
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Struct '%ls' is marked as '%ls' but the function '%ls' could not be found.", *UnresolvedMakePair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeMakeMetaDataKey.ToString(), *UnresolvedMakePair.Key);
 		});
 		UnresolvedBreakFuncs.ForEach([](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedBreakPair)
 		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Struct '%s' is marked as '%s' but the function '%s' could not be found."), *UnresolvedBreakPair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeBreakMetaDataKey.ToString(), *UnresolvedBreakPair.Key);
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Struct '%ls' is marked as '%ls' but the function '%ls' could not be found.", *UnresolvedBreakPair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeBreakMetaDataKey.ToString(), *UnresolvedBreakPair.Key);
 		});
 	});
 }
@@ -1430,7 +1430,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 						const UFunction* GetSetFunc = InClass->FindFunctionByName(*GetSetName);
 						if (!GetSetFunc)
 						{
-							REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Property '%s.%s' is marked as '%s' but the function '%s' could not be found."), *InClass->GetPathName(), *InProp->GetName(), *InKey.ToString(), *GetSetName);
+							REPORT_PYTHON_GENERATION_ISSUE(Error, "Property '%ls.%ls' is marked as '%ls' but the function '%ls' could not be found.", *InClass->GetPathName(), *InProp->GetName(), *InKey.ToString(), *GetSetName);
 						}
 						return GetSetFunc;
 					}
@@ -1480,7 +1480,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		// Only static functions can be hoisted onto other types
 		if (!InFunc->HasAnyFunctionFlags(FUNC_Static))
 		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Non-static function '%s.%s' is marked as 'ScriptMethod' but only static functions can be hoisted."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Non-static function '%ls.%ls' is marked as 'ScriptMethod' but only static functions can be hoisted.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 			return;
 		}
 
@@ -1506,14 +1506,14 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 				break; // This is properly placed, we want to only check the first property.
 			}
 
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethod' but doesn't contain a valid struct or object as its first argument.%s"), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), PropertyPossiblyMissingMacro ? TEXT(" UPARAM(ref) may be missing on the first argument.") : TEXT(""));
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethod' but doesn't contain a valid struct or object as its first argument.%s", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), PropertyPossiblyMissingMacro ? " UPARAM(ref) may be missing on the first argument." : "");
 			return;
 		}
 		if (const FObjectPropertyBase* SelfPropObj = CastField<FObjectPropertyBase>(SelfParam.ParamProp))
 		{
 			if (SelfPropObj->PropertyClass->IsChildOf(InFunc->GetOwnerClass()))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethod' but the object argument type (%s) is a child of the the class type of the static function. This is not allowed."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *SelfPropObj->PropertyClass->GetPathName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethod' but the object argument type (%ls) is a child of the the class type of the static function. This is not allowed.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *SelfPropObj->PropertyClass->GetPathName());
 				return;
 			}
 		}
@@ -1552,27 +1552,27 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		{
 			if (GeneratedWrappedDynamicMethod.SelfReturn.ParamProp)
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethodSelfReturn' but the 'self' argument is also marked as UPARAM(ref). This is not allowed."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodSelfReturn' but the 'self' argument is also marked as UPARAM(ref). This is not allowed.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 				return;
 			}
 			else if (GeneratedWrappedDynamicMethod.MethodFunc.OutputParams.Num() == 0 || !GeneratedWrappedDynamicMethod.MethodFunc.OutputParams[0].ParamProp->HasAnyPropertyFlags(CPF_ReturnParm))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethodSelfReturn' but has no return value."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodSelfReturn' but has no return value.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 				return;
 			}
 			else if (!SelfParam.ParamProp->IsA<FStructProperty>())
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethodSelfReturn' but the 'self' argument is not a struct."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodSelfReturn' but the 'self' argument is not a struct.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 				return;
 			}
 			else if (!GeneratedWrappedDynamicMethod.MethodFunc.OutputParams[0].ParamProp->IsA<FStructProperty>())
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethodSelfReturn' but the return value is not a struct."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodSelfReturn' but the return value is not a struct.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 				return;
 			}
 			else if (CastFieldChecked<const FStructProperty>(GeneratedWrappedDynamicMethod.MethodFunc.OutputParams[0].ParamProp)->Struct != CastFieldChecked<const FStructProperty>(SelfParam.ParamProp)->Struct)
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethodSelfReturn' but the return value is not the same type as the 'self' argument."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodSelfReturn' but the return value is not the same type as the 'self' argument.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 				return;
 			}
 			else
@@ -1587,7 +1587,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		{
 			if (!SelfParam.ParamProp->IsA<FStructProperty>())
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptMethodMutable' but the 'self' argument is not a struct."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodMutable' but the 'self' argument is not a struct.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 				return;
 			}
 			GeneratedWrappedDynamicMethod.SelfReturn = SelfParam;
@@ -1700,7 +1700,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		// Only static functions can be hoisted onto other types
 		if (!InFunc->HasAnyFunctionFlags(FUNC_Static))
 		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Non-static function '%s.%s' is marked as 'ScriptOperator' but only static functions can be hoisted."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Non-static function '%ls.%ls' is marked as 'ScriptOperator' but only static functions can be hoisted.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 			return;
 		}
 
@@ -1717,7 +1717,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 			PyGenUtil::FGeneratedWrappedOperatorSignature OpSignature;
 			if (!PyGenUtil::FGeneratedWrappedOperatorSignature::StringToSignature(*ScriptOperator, OpSignature))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptOperator' but uses an unknown operator type '%s'."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *ScriptOperator);
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptOperator' but uses an unknown operator type '%ls'.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *ScriptOperator);
 				continue;
 			}
 
@@ -1726,7 +1726,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 				FString SignatureError;
 				if (!OpFunc.SetFunction(InTypeMethod.MethodFunc, OpSignature, &SignatureError))
 				{
-					REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptOperator' but has an invalid signature for the '%s' operator: %s."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *ScriptOperator, *SignatureError);
+					REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptOperator' but has an invalid signature for the '%ls' operator: %ls.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *ScriptOperator, *SignatureError);
 					continue;
 				}
 			}
@@ -1755,7 +1755,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		// Only static functions can be constants
 		if (!InFunc->HasAnyFunctionFlags(FUNC_Static))
 		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Non-static function '%s.%s' is marked as 'ScriptConstant' but only static functions can be hoisted."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Non-static function '%ls.%ls' is marked as 'ScriptConstant' but only static functions can be hoisted.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 			return;
 		}
 
@@ -1771,7 +1771,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 			}
 			if (!HostType)
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptConstantHost' but the host '%s' could not be found."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *ConstantOwnerName);
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptConstantHost' but the host '%ls' could not be found.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *ConstantOwnerName);
 				return;
 			}
 		}
@@ -1779,7 +1779,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		{
 			if (HostClass->IsChildOf(InFunc->GetOwnerClass()))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptConstantHost' but the host type (%s) is a child of the class type of the static function. This is not allowed."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *HostClass->GetPathName());
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptConstantHost' but the host type (%ls) is a child of the class type of the static function. This is not allowed.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName(), *HostClass->GetPathName());
 				return;
 			}
 		}
@@ -1789,7 +1789,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		ConstantFunc.SetFunction(InFunc);
 		if (ConstantFunc.InputParams.Num() != 0 || ConstantFunc.OutputParams.Num() != 1)
 		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("Function '%s.%s' is marked as 'ScriptConstant' but has an invalid signature (it must return a value and take no arguments)."), *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptConstant' but has an invalid signature (it must return a value and take no arguments).", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
 			return;
 		}
 
@@ -2070,7 +2070,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 			const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonClassNamePair.Key;
 			if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("Deprecated class name '%s' conflicted with an existing type!"), *DeprecatedTypeRegistryName.ToString());
+				REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated class name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
 				continue;
 			}
 
@@ -2105,7 +2105,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 			}
 			else
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for deprecated class '%s'!"), *DeprecatedTypeRegistryName.ToString());
+				REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated class '%ls'!", *DeprecatedTypeRegistryName.ToString());
 			}
 		}
 
@@ -2113,7 +2113,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		return &GeneratedWrappedType->PyType;
 	}
 	
-	REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for class '%s'!"), *InClass->GetPathName());
+	REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for class '%ls'!", *InClass->GetPathName());
 	return nullptr;
 }
 
@@ -2392,7 +2392,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 			const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonStructNamePair.Key;
 			if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("Deprecated struct name '%s' conflicted with an existing type!"), *DeprecatedTypeRegistryName.ToString());
+				REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated struct name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
 				continue;
 			}
 
@@ -2427,7 +2427,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 			}
 			else
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for deprecated struct '%s'!"), *DeprecatedTypeRegistryName.ToString());
+				REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated struct '%ls'!", *DeprecatedTypeRegistryName.ToString());
 			}
 		}
 
@@ -2435,7 +2435,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		return &GeneratedWrappedType->PyType;
 	}
 
-	REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for struct '%s'!"), *InStruct->GetPathName());
+	REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for struct '%ls'!", *InStruct->GetPathName());
 	return nullptr;
 }
 
@@ -2593,7 +2593,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 				const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonEnumNamePair.Key;
 				if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
 				{
-					REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("Deprecated enum name '%s' conflicted with an existing type!"), *DeprecatedTypeRegistryName.ToString());
+					REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated enum name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
 					continue;
 				}
 
@@ -2629,7 +2629,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 				}
 				else
 				{
-					REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for deprecated enum '%s'!"), *DeprecatedTypeRegistryName.ToString());
+					REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated enum '%ls'!", *DeprecatedTypeRegistryName.ToString());
 				}
 			}
 		}
@@ -2638,7 +2638,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 		return &GeneratedWrappedType->PyType;
 	}
 
-	REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for enum '%s'!"), *InEnum->GetPathName());
+	REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for enum '%ls'!", *InEnum->GetPathName());
 	return nullptr;
 }
 
@@ -2848,7 +2848,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 		return &GeneratedWrappedType->PyType;
 	}
 
-	REPORT_PYTHON_GENERATION_ISSUE(Fatal, TEXT("Failed to generate Python glue code for delegate '%s'!"), *InDelegateSignature->GetPathName());
+	REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for delegate '%ls'!", *InDelegateSignature->GetPathName());
 	return nullptr;
 }
 
@@ -3531,7 +3531,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 				// PyGenUtil::ExtractFunctionParams is supposed to clear these invalid defaults, but this code still exists to detect any regressions in that logic
 				MethodArgsStr += PyGenUtil::PythonizeMethodParam(MethodParam, PythonizeMethodParamFlags | PyGenUtil::EPythonizeFlags::AddMissingDefaultValueEllipseWorkaround);
 
-				REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("The function '%s' is missing default values for param '%s'. All params after the first defaulted param '%s' (likely from meta-data) should be defaulted. The Python stub defaulted missing default values."), 
+				REPORT_PYTHON_GENERATION_ISSUE(Warning, "The function '%ls' is missing default values for param '%ls'. All params after the first defaulted param '%ls' (likely from meta-data) should be defaulted. The Python stub defaulted missing default values.", 
 					InTypeMethod.MethodFunc.Func != nullptr ? *InTypeMethod.MethodFunc.Func->GetPathName() : TEXT("Unknown"),
 					MethodParam.ParamProp != nullptr ? *MethodParam.ParamProp->GetName() : TEXT("Unknown"),
 					*FirstDefaultedParamName);
@@ -4162,7 +4162,7 @@ void FPyWrapperTypeRegistry::RegisterPythonTypeName(const FString& InPythonTypeN
 		{
 			if (bAlreadyExists && Value != InUnrealTypeName)
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Warning, TEXT("'%s' and '%s' have the same name (%s) when exposed to Python. Rename one of them using 'ScriptName' meta-data."), *Value.ToString(), *InUnrealTypeName.ToString(), *InPythonTypeName);
+				REPORT_PYTHON_GENERATION_ISSUE(Warning, "'%ls' and '%ls' have the same name (%ls) when exposed to Python. Rename one of them using 'ScriptName' meta-data.", *Value.ToString(), *InUnrealTypeName.ToString(), *InPythonTypeName);
 			}
 		}
 	);

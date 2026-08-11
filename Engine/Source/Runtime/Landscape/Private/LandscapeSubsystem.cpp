@@ -49,10 +49,10 @@
 // enables debug spew
 //#define ENABLE_LANDSCAPE_SUBSYSTEM_DEBUG_SPEW 1
 #ifdef ENABLE_LANDSCAPE_SUBSYSTEM_DEBUG_SPEW
-#define SUBSYSTEM_DEBUG_LOG(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
-#define SUBSYSTEM_DEBUG_LOG_REGISTER(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
+#define SUBSYSTEM_DEBUG_LOG(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
+#define SUBSYSTEM_DEBUG_LOG_REGISTER(...) UE_LOGF(LogLandscape, Warning, __VA_ARGS__)
 #else
-#define SUBSYSTEM_DEBUG_LOG(...) UE_LOG(LogLandscape, Verbose, __VA_ARGS__)
+#define SUBSYSTEM_DEBUG_LOG(...) UE_LOGF(LogLandscape, Verbose, __VA_ARGS__)
 #define SUBSYSTEM_DEBUG_LOG_REGISTER(...) do {} while(0)
 #endif // ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW
 
@@ -315,7 +315,7 @@ ULandscapeSubsystem::~ULandscapeSubsystem()
 void ULandscapeSubsystem::RegisterActor(ALandscapeProxy* Proxy)
 {
 	check(Proxy != nullptr);
-	SUBSYSTEM_DEBUG_LOG_REGISTER(TEXT("ULandscapeSubsystem::RegisterActor %p %s (%s) to subsystem %p in world %p (%s)"),
+	SUBSYSTEM_DEBUG_LOG_REGISTER("ULandscapeSubsystem::RegisterActor %p %ls (%ls) to subsystem %p in world %p (%ls)",
 		Proxy, *Proxy->GetFullName(), *Proxy->GetClass()->GetName(), this, GetWorld(), *GetWorld()->GetName());
 
  	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);
@@ -355,7 +355,7 @@ void ULandscapeSubsystem::RegisterActor(ALandscapeProxy* Proxy)
 void ULandscapeSubsystem::UnregisterActor(ALandscapeProxy* Proxy)
 {
 	check(Proxy != nullptr);
-	SUBSYSTEM_DEBUG_LOG_REGISTER(TEXT("ULandscapeSubsystem::UnregisterActor %p %s (%s) to subsystem %p in world %p (%s)"),
+	SUBSYSTEM_DEBUG_LOG_REGISTER("ULandscapeSubsystem::UnregisterActor %p %ls (%ls) to subsystem %p in world %p (%ls)",
 		Proxy, *Proxy->GetFullName(), *Proxy->GetClass()->GetName(), this, GetWorld(), *GetWorld()->GetName());
 
 	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);

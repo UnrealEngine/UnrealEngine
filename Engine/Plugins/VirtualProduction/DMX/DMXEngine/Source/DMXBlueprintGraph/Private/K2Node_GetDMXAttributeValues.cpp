@@ -372,7 +372,7 @@ UEdGraphPin* UK2Node_GetDMXAttributeValues::GetInputDMXFixturePatchPin() const
 	UEdGraphPin* Pin = FindPin(InputDMXFixturePatchPinName);
 	if (Pin == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No InputDMXFixturePatchPin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No InputDMXFixturePatchPin found");
 		return nullptr;
 	}
 
@@ -386,7 +386,7 @@ UEdGraphPin* UK2Node_GetDMXAttributeValues::GetOutputAttributesMapPin() const
 	UEdGraphPin* Pin = FindPin(OutputAttributesMapPinName);
 	if (Pin == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No OutputAttributesMapPin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No OutputAttributesMapPin found");
 		return nullptr;
 	}
 
@@ -400,7 +400,7 @@ UEdGraphPin* UK2Node_GetDMXAttributeValues::GetOutputIsSuccessPin() const
 	UEdGraphPin* Pin = FindPin(OutputIsSuccessPinName);
 	if (Pin == nullptr)
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Error, TEXT("No OutputIsSuccessPin found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Error, "No OutputIsSuccessPin found");
 		return nullptr;
 	}
 
@@ -448,7 +448,7 @@ void UK2Node_GetDMXAttributeValues::ExposeAttributes()
 	}
 	else
 	{
-		UE_LOG_DMXBLUEPRINTGRAPH(Verbose, TEXT("No active mode found"));
+		UE_LOG_DMXBLUEPRINTGRAPH(Verbose, "No active mode found");
 		return;
 	}
 

@@ -2007,11 +2007,11 @@ struct FLogThreadSafetyHelper
 #define LOG_THREADSAFETY_HELPER(EmitErrors, CategoryName, Format, ...) \
 	if(EmitErrors) \
 	{ \
-		UE_LOG(CategoryName, Error, Format, ##__VA_ARGS__); \
+		UE_LOGF(CategoryName, Error, Format, ##__VA_ARGS__); \
 	} \
 	else \
 	{ \
-		UE_LOG(CategoryName, Warning, Format, ##__VA_ARGS__); \
+		UE_LOGF(CategoryName, Warning, Format, ##__VA_ARGS__); \
 	}
 
 bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const UEdGraphNode* InNode, const UEdGraph* InSourceGraph, const TArray<FBlueprintCompiledStatement*>& InStatements, FCompilerResultsLog& InMessageLog, bool InbEmitErrors, TSet<const FBPTerminal*>* InThreadSafeObjectTerms)
@@ -2049,7 +2049,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 							else
 							{
 								LogHelper.Message(*GenericThreadSafetyErrorOneParam.ToString(), InNode);
-								LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, TEXT("Expression that accesses an instanced object context is not thread-safe"));
+								LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, "Expression that accesses an instanced object context is not thread-safe");
 							}
 							bIsThreadSafe = false;
 						}
@@ -2082,7 +2082,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 							else 
 							{
 								LogHelper.Message(*GenericThreadSafetyErrorOneParam.ToString(), InNode);
-								LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, TEXT("Expression that accesses non-private property '%s' is not thread-safe. This message can be disabled using bThreadSafetyStrictPrivateMemberChecks in Engine.ini"), *Context->AssociatedVarProperty->GetName());
+								LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, "Expression that accesses non-private property '%ls' is not thread-safe. This message can be disabled using bThreadSafetyStrictPrivateMemberChecks in Engine.ini", *Context->AssociatedVarProperty->GetName());
 							}
 						}
 
@@ -2194,7 +2194,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 				break;
 			case KCST_AssignmentOnPersistentFrame:
 				LogHelper.Message(*GenericThreadSafetyErrorOneParam.ToString(), InSourceGraph);
-				LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, TEXT("Persistent frame assignment is not supported in thread-safe function"));
+				LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, "Persistent frame assignment is not supported in thread-safe function");
 				bIsThreadSafe = false;
 				break;
 			case KCST_CastInterfaceToObj:
@@ -2215,7 +2215,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 			case KCST_InstrumentedTunnelEndOfThread:
 				// No way to test instrumentation right now, so this can potentially be removed
 				LogHelper.Message(*GenericThreadSafetyErrorOneParam.ToString(), InSourceGraph);
-				LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, TEXT("Instrumentation not supported in thread-safe function"));
+				LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, "Instrumentation not supported in thread-safe function");
 				bIsThreadSafe = false;
 				break;
 			case KCST_ArrayGetByRef:
@@ -2224,7 +2224,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 				break;
 			default:
 				LogHelper.Message(*GenericThreadSafetyErrorOneParam.ToString(), InSourceGraph);
-				LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, TEXT("Non-thread safe unknown statement type %d (from %s) used in thread-safe context %s"), (int32)Statement->Type, *InNode->GetName(), *InSourceGraph->GetName());
+				LOG_THREADSAFETY_HELPER(InbEmitErrors, LogBlueprint, "Non-thread safe unknown statement type %d (from %ls) used in thread-safe context %ls", (int32)Statement->Type, *InNode->GetName(), *InSourceGraph->GetName());
 				bIsThreadSafe = false;
 				break;
 		}
