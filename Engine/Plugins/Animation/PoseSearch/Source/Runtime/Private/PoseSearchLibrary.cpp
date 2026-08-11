@@ -757,8 +757,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		if (SearchIndexAsset && CurrentResultDatabase)
 		{
 			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
-			check(DatabaseAsset);
-			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
+			if (UAnimationAsset* AnimationAsset = DatabaseAsset ? Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()) : nullptr)
 			{
 				// Simulate the time step to get accurate root motion prediction for this frame.
 				FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity,FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
