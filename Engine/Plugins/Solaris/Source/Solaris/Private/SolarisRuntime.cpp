@@ -89,22 +89,10 @@ FSolarisRuntime::~FSolarisRuntime()
 
 UPackage* FSolarisRuntime::CreateUClassPackage(const TCHAR* UClassPackagePath)
 {
-	uint32 FlagsToClear = 0;
-	// TODO: (yiliang.siew) This is a stopgap measure to allow for references to be used between multiple libraries
-	// referencing Verse classes from different packages. What we actually want to do is have all access to asset
-	// referencing go through the Verse semantic analyzer (or at least some lightweight "accessibility checks only"
-	// version of it) to make sure that assets are actually allowed to be referenced in a given scenario, and encode the
-	// accessibility of each asset into its serialized cooked data somehow. This is currently overly-permissive since it
-	// will persist in the cooked data, rather than being context-sensitive to where the access is being requested from
-	// to this package.
-	if (ExternallyReferencablePackages.Contains(UClassPackagePath))
-	{
-		FlagsToClear = PKG_NotExternallyReferenceable;
-	}
-	return CreateNewUClassPackage(UClassPackagePath, FlagsToClear);
+	return CreateNewUClassPackage(UClassPackagePath);
 }
 
-UPackage* FSolarisRuntime::CreateNewUClassPackage(const TCHAR* UClassPackagePath, const uint32 PackageFlagsToClear)
+UPackage* FSolarisRuntime::CreateNewUClassPackage(const TCHAR* UClassPackagePath)
 {
 	// NOTE: (yiliang.siew) `CreatePackage` is poorly-named and actually does the equivalent of `FindOrCreatePackage`.
 	UPackage* Package = CreatePackage(UClassPackagePath);
@@ -134,13 +122,15 @@ UPackage* FSolarisRuntime::CreateNewUClassPackage(const TCHAR* UClassPackagePath
 	// escape hatch from this check - it's been/was generated during Verse compilation during the cook, so treat it as
 	// if the package is going to be available as cooked data for the current platform that the current plugin reading
 	// it is using.
-	// 
+	//
 	// This will work for both UEFN and the Unreal cases (and even in the future, when Multi-Product-Builds are
 	// implemented that make cooking multiple plugins in a single DLC more accessible for licensees), because when
 	// licensees want to cook a DLC with multiple plugins that contain Verse in them that have dependencies between each
 	// other, the cooker will still treat them as needing to be included in the final cook output.
 	Package->SetPackageFlags(PKG_RuntimeGenerated);
-	Package->ClearPackageFlags(PackageFlagsToClear);
+	// NOTE: (yiliang.siew) We are unconditionally setting all generated Verse packages to be externally referencable, since
+	// what enforces accessibility here is the separate validator.
+	Package->ClearPackageFlags(PKG_NotExternallyReferenceable);
 
 	return Package;
 }
@@ -274,16 +264,6 @@ void FSolarisRuntime::DeleteAllLinkTasks()
 #endif
 }
 #endif // WITH_VERSE_COMPILER
-
-void FSolarisRuntime::AddExternallyReferencablePackageToAllowList(FName PackageMountPoint)
-{
-	ExternallyReferencablePackages.Add(PackageMountPoint);
-}
-
-void FSolarisRuntime::RemoveExternallyReferencablePackageFromAllowList(FName PackageMountPoint)
-{
-	ExternallyReferencablePackages.Remove(PackageMountPoint);
-}
 
 UObject* FSolarisRuntime::GetInstantiationOuter() const
 {
