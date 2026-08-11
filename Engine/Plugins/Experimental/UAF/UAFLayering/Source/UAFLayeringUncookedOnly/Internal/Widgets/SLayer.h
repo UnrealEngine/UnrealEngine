@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "LayeringUncookedOnlyTypes.h"
 #include "SLayerStack.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -31,7 +32,7 @@ private:
 	const FSlateBrush* GetBackgroundBrush() const;
 	const FSlateBrush* GetBackgroundOverlayBrush() const;
 	
-	FSlateColor GetIndicatorColor() const;
+	FLayerIndicatorConfig GetIndicatorConfig() const;
 	FText GetLayerName() const;
 	bool IsSelected() const;
 	bool VerifyLayerName(const FText& Text, FText& OutErrorMessage) const;

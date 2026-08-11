@@ -2,14 +2,16 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
 #include "RigVMCompiler/RigVMCompiler.h"
+#include "Styling/SlateColor.h"
 #include "LayeringUncookedOnlyTypes.generated.h"
 
 class UAnimNextController;
 class UUAFLayer;
 class UUAFLayerStack;
 
-
+#define LOCTEXT_NAMESPACE "FUAFLayerTypes"
 
 UENUM(BlueprintType)
 enum class EUAFLayerState : uint8
@@ -21,6 +23,13 @@ enum class EUAFLayerState : uint8
 
 namespace UE::UAF::Layering
 {
+	// The color indicator shown on a layer along with the tooltip explaining it.
+	struct FLayerIndicatorConfig
+	{
+		FSlateColor Color = FSlateColor(FLinearColor::White);
+		FText ToolTip = LOCTEXT("ColorIndicatorTooltip", "The color indicator for this layer, signifying what operations this layer performs");
+	};
+
 	struct FLayerTraitCreationContext
 	{
 		FLayerTraitCreationContext(const FRigVMCompileSettings& InCompileSettings)
@@ -67,3 +76,6 @@ namespace UE::UAF::Layering
 		TObjectPtr<UUAFLayer> Layer = nullptr;
 	};
 }
+
+#undef LOCTEXT_NAMESPACE
+

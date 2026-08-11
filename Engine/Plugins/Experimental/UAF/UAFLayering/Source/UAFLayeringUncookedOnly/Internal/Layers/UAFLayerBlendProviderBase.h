@@ -41,8 +41,8 @@ public:
 	// Optional override of the containing layers background brush 
 	virtual const FSlateBrush* GetOverrideLayerBackground() const { return nullptr; };
 	
-	// Optional override of the containing layers indicator color
-	virtual bool GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const { return false; };
+	// Optional override of the outers layers color indicator, only used when the content provider does not override it.
+	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const { return false; };
 
 	// True if the owning layer should only cache its output instead of contributing it downstream.
 	virtual bool IsCacheOnly() const { return false; };

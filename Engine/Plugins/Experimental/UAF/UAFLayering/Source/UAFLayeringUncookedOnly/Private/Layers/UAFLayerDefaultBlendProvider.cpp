@@ -288,18 +288,21 @@ const FSlateBrush* FUAFDefaultBlendProvider::GetOverrideLayerBackground() const
 	}
 }
 
-bool FUAFDefaultBlendProvider::GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const
+bool FUAFDefaultBlendProvider::GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const
 {
 	switch (BlendMode)
 	{
 	case EUAFLayerBlendMode::Blend:
-		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.BlendIndicator");
+		OutIndicator.Color = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.BlendIndicator");
+		OutIndicator.ToolTip = LOCTEXT("BlendIndicatorTooltip", "This layer blends its pose over the result of the previous layer.");
 		return true;
 	case EUAFLayerBlendMode::Additive:
-		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator");
+		OutIndicator.Color = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator");
+		OutIndicator.ToolTip = LOCTEXT("AdditiveIndicatorTooltip", "This layer applies its pose additively on top of the result of the previous layer.");
 		return true;
 	case EUAFLayerBlendMode::CacheOnly:
-		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.CacheOnlyIndicator");
+		OutIndicator.Color = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.CacheOnlyIndicator");
+		OutIndicator.ToolTip = LOCTEXT("CacheOnlyIndicatorTooltip", "This layer only caches its pose instead of contributing it to the layer stack pose.");
 		return true;
 	case EUAFLayerBlendMode::MAX:
 	default:

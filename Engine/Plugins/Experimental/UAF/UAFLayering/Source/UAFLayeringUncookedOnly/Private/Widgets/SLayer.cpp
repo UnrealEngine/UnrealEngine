@@ -58,8 +58,14 @@ void SLayer::Construct(const FArguments& InArgs)
 						[
 							SNew(SBorder)
 							.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.WhiteBackground")))
-							.BorderBackgroundColor(this, &SLayer::GetIndicatorColor)
-							.ToolTipText(LOCTEXT("ColorIndicatorTooltip", "The color indicator for this layer, signifying what operations this layer performs"))
+							.BorderBackgroundColor_Lambda([this]() -> FSlateColor
+								{
+									return GetIndicatorConfig().Color;
+								})
+							.ToolTipText_Lambda([this]() -> FText
+								{
+									return GetIndicatorConfig().ToolTip;
+								})
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
@@ -509,20 +515,25 @@ void SLayer::ToggleAdvancedSettingExpansion()
 	}
 }
 
-FSlateColor SLayer::GetIndicatorColor() const
+FLayerIndicatorConfig SLayer::GetIndicatorConfig() const
 {
-	if (Layer.IsValid() && Layer->IsLayerBlendProviderValid())
+	FLayerIndicatorConfig Indicator;
+	if (Layer.IsValid())
 	{
-		FSlateColor OverrideColor;
-		if (Layer->GetLayerBlendProvider().Get().GetOverrideIndicatorColor(OverrideColor))
+		if (Layer->IsLayerContentProviderValid() && Layer->GetLayerContentProvider().Get().GetIndicatorConfigOverride(Indicator))
 		{
-			return OverrideColor;
+			return Indicator;
+		}
+
+		if (Layer->IsLayerBlendProviderValid() && Layer->GetLayerBlendProvider().Get().GetIndicatorConfigOverride(Indicator))
+		{
+			return Indicator;
 		}
 	}
-
-	return FSlateColor(FLinearColor::White);
-}
 	
+	return Indicator;
+}
+
 FText SLayer::GetLayerName() const
 {
 	if (Layer.IsValid())
