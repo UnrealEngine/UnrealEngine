@@ -35,6 +35,7 @@
 #include "Engine/OverlapResult.h"
 
 #include "TextureResource.h"
+#include "RenderUtils.h"
 #include "RHIGPUReadback.h"
 #include "ImageCore.h"
 #include "Containers/Ticker.h"
@@ -2103,11 +2104,32 @@ void UShallowWaterRiverComponent::Bake()
 	// normal texture is written out. Routes through the VT or non-VT path per bUseVirtualTextures.
 	if (bUseNormalMapVirtualTexture)
 	{
-		BakedWaterSurfaceNormalTexture = BakedWaterSurfaceNormalRT->ConstructTexture2D(this, "BakedWaterSurfaceNormalTexture", TextureObjectFlags);
+		// CTF_Compress only sets DeferCompression; CTF_SkipPostEdit would strand ConstructTexture's own edits mid-build.
+		const uint32 NormalTextureFlags = CTF_Compress | CTF_AllowMips;
 
-		if (bUseVirtualTextures)
+		BakedWaterSurfaceNormalTexture = BakedWaterSurfaceNormalRT->ConstructTexture2D(this, TEXT("BakedWaterSurfaceNormalTexture"), TextureObjectFlags, NormalTextureFlags);
+
+		if (ensure(BakedWaterSurfaceNormalTexture != nullptr))
 		{
-			InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
+			// One gated edit for compression + VT settings; a second cycle re-registers mid-postcompilation (see BuildPaintTexturesFromRTs).
+			FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceNormalTexture });
+			BakedWaterSurfaceNormalTexture->Modify();
+			BakedWaterSurfaceNormalTexture->PreEditChange(nullptr);
+
+			BakedWaterSurfaceNormalTexture->SRGB = false;
+			BakedWaterSurfaceNormalTexture->CompressionSettings = TC_Normalmap;
+
+			if (bUseVirtualTextures)
+			{
+				BakedWaterSurfaceNormalTexture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
+				BakedWaterSurfaceNormalTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+				BakedWaterSurfaceNormalTexture->VirtualTextureStreaming = true;
+			}
+
+			BakedWaterSurfaceNormalTexture->PostEditChange();
+			BakedWaterSurfaceNormalTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
+			BakedWaterSurfaceNormalTexture->BlockOnAnyAsyncBuild();
+			FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceNormalTexture });
 		}
 
 		RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);
