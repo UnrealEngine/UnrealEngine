@@ -495,7 +495,7 @@ FString FPaths::ProjectUserDir()
 FString FPaths::GetProductUserSettingsDir()
 {
 	const FString& SavedDirOverride = FPaths::GetSavedDirOverride();
-	const FString& UserSettingsProductName = SavedDirOverride.IsEmpty() ? FApp::GetEpicProductIdentifier() : SavedDirOverride;
+	const FString UserSettingsProductName = SavedDirOverride.IsEmpty() ? FApp::GetEpicProductIdentifier() : SavedDirOverride;
 	return FPaths::Combine(FPlatformProcess::UserSettingsDir(), UserSettingsProductName);
 }
 
