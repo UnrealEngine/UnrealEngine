@@ -849,5 +849,7 @@ UE_API const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType);
 UE_API const TCHAR* LexToString(UE::IoStore::EOnDemandInstallPressure Pressure);
 UE_API void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView String);
 ENUM_RANGE_BY_COUNT(UE::IoStore::EOnDemandInstallCasType, UE::IoStore::EOnDemandInstallCasType::Count);
+UE_API void LexFromString(UE::IoStore::EOnDemandInstallPressure& Pressure, FStringView String);
+ENUM_RANGE_BY_COUNT(UE::IoStore::EOnDemandInstallPressure, (int)UE::IoStore::EOnDemandInstallPressure::Critical+1);
 
 #undef UE_API

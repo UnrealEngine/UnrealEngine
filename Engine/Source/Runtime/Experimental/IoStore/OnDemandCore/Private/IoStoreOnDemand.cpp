@@ -66,6 +66,21 @@ void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView 
 	}
 }
 
+void LexFromString(UE::IoStore::EOnDemandInstallPressure& Pressure, FStringView String)
+{
+	using namespace UE::IoStore;
+
+	Pressure = EOnDemandInstallPressure::Normal;
+	for (EOnDemandInstallPressure Val : TEnumRange<EOnDemandInstallPressure>())
+	{
+		if (String == LexToString(Val))
+		{
+			Pressure = Val;
+			return;
+		}
+	}
+}
+
 namespace UE::IoStore
 {
 
