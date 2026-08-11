@@ -62,14 +62,14 @@ static FAutoConsoleVariableRef CVarValidateExecutionGraphsOnRegistration(
 	TEXT("Force a validation of the execution graph when nodes are added/removed."),
 	ECVF_Default);
 
-static int32 GIncrementalNodeInserts = 1;
+static int32 GIncrementalNodeInserts = 0;
 static FAutoConsoleVariableRef CVarGIncrementalNodeInserts(
 	TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"),
 	GIncrementalNodeInserts,
 	TEXT("Attempt to insert registered execution nodes incrementally in the graph, avoid rebuilding the graph for all Register/Unregister calls. Read once at manager creation; set via ini or command line."),
 	ECVF_Default);
 
-static int32 GIncrementalNodeRemovals = 1;
+static int32 GIncrementalNodeRemovals = 0;
 static FAutoConsoleVariableRef CVarIncrementalNodeRemovals(
 	TEXT("EntityFrameWork.Execution.IncrementalNodeRemovals"),
 	GIncrementalNodeRemovals,
