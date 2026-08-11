@@ -5164,6 +5164,15 @@ public:
 	void WarnAboutPotentialSyncLoadStall(FAsyncLoadingSyncLoadContext* SyncLoadContext);
 #if ALT2_DUMP_STATE_ON_HANG
 	void DumpThreadStacks();
+	void DumpLoaderState(FAsyncLoadingSyncLoadContext* SyncLoadContext, bool bDumpThreadStacks);
+
+	/** Exposes the stall-detector state dump on demand, for debugging live hangs and for automation tests. */
+	FAutoConsoleCommand DumpLoaderStateCommand
+	{
+		TEXT("s.LoaderDumpState"),
+		TEXT("Dumps the state of all in-flight async loading packages to the log."),
+		FConsoleCommandDelegate::CreateLambda([this] { DumpLoaderState(nullptr /*SyncLoadContext*/, false /*bDumpThreadStacks*/); })
+	};
 #endif
 
 	virtual int32 GetNumQueuedPackages() override
@@ -13169,49 +13178,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 						// are closer to the crash site since they are likely more relevant than the loader stats.
 						LoaderStats.DumpToLog();
 #if ALT2_DUMP_STATE_ON_HANG
-						{
-							if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
-							{
-								UE_LOGF(LogStreaming, Warning, "============ Currently executing nodes on stack =============");
-
-								int32 Index = 0;
-								for (FEventLoadNode2* Node : GameThreadState->CurrentlyExecutingEventNodeStack)
-								{
-									UE_LOGF(LogStreaming, Warning, "#%d: Package %ls executing node %ls", Index++, *Node->GetPackage()->Desc.UPackageName.ToString(), Node->GetSpec()->Name);
-								}
-
-								UE_LOGF(LogStreaming, Warning, "============");
-							}
-
-							if (SyncLoadContext)
-							{
-								for (FAsyncPackage2* Package : SyncLoadContext->GetRequestedPackages())
-								{
-									if (Package)
-									{
-										Package->DumpState();
-									}
-								}
-							}
-							else
-							{
-								// as_const to allow us to take the a shared lock when calling ForEach as DumpState will also take a shared lock
-								std::as_const(AsyncPackageLookup).ForEach(
-									[](auto& Pair)
-									{
-										if (FAsyncPackage2* Package = Pair.Value)
-										{
-											Package->DumpState();
-										}
-									}
-								);
-							}
-
-							if (GLoaderDumpThreadStacksOnHang)
-							{
-								DumpThreadStacks();
-							}
-						}
+						DumpLoaderState(SyncLoadContext, GLoaderDumpThreadStacksOnHang);
 #endif // ALT2_DUMP_STATE_ON_HANG
 						UE_LOGF(LogStreaming, Fatal, "Loading is stuck, flush will never finish");
 					}
@@ -13517,19 +13484,34 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 
 	auto VisitNodes = [](FEventLoadNode2& Node, TFunction<void(FEventLoadNode2*)> Visitor)
 		{
-			if (Node.DependenciesCount == 1)
+			// We must be sure dependencies are not being processed while we dump. As a result we wait for DependsOn() to finish updating 
+			// dependency information before proceeding (DependsOn is the only current locking user of bIsUpdatingDependencies and is guaranteed to finish).
+			// Importantly, ProcessDependencies() marks bIsDone=true before checking bIsUpdatingDependencies. ProcessDependencies can free dependency information
+			// so we must ensure we do not dump bIsDone nodes as they are no longer valid.
+			bool bExpected = false;
+			while (!Node.bIsUpdatingDependencies.compare_exchange_strong(bExpected, true))
 			{
-				Visitor(Node.SingleDependent);
+				bExpected = false;
 			}
-			else if (Node.DependenciesCount != 0)
+
+			if (!Node.bIsDone.load())
 			{
-				FEventLoadNode2** Current = Node.MultipleDependents;
-				FEventLoadNode2** End = Node.MultipleDependents + Node.DependenciesCount;
-				for (; Current < End; ++Current)
+				if (Node.DependenciesCount == 1)
 				{
-					Visitor(*Current);
+					Visitor(Node.SingleDependent);
+				}
+				else if (Node.DependenciesCount != 0)
+				{
+					FEventLoadNode2** Current = Node.MultipleDependents;
+					FEventLoadNode2** End = Node.MultipleDependents + Node.DependenciesCount;
+					for (; Current < End; ++Current)
+					{
+						Visitor(*Current);
+					}
 				}
 			}
+
+			Node.bIsUpdatingDependencies.store(false);
 		};
 
 	auto DumpNode = [&FormatPackage, &VisitNodes](TMultiMap<FEventLoadNode2*, FEventLoadNode2*>& MappedNodes, const TCHAR* Header, FEventLoadNode2& Node, int32 Indent)
@@ -13758,6 +13740,65 @@ void FAsyncLoadingThread2::DumpThreadStacks()
 	}
 
 	UE_LOGF(LogStreaming, Warning, "============");
+}
+
+void FAsyncLoadingThread2::DumpLoaderState(FAsyncLoadingSyncLoadContext* SyncLoadContext, bool bDumpThreadStacks)
+{
+	if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
+	{
+		UE_LOGF(LogStreaming, Warning, "============ Currently executing nodes on stack =============");
+
+		int32 Index = 0;
+		for (FEventLoadNode2* Node : GameThreadState->CurrentlyExecutingEventNodeStack)
+		{
+			UE_LOGF(LogStreaming, Warning, "#%d: Package %ls executing node %ls", Index++, *Node->GetPackage()->Desc.UPackageName.ToString(), Node->GetSpec()->Name);
+		}
+
+		UE_LOGF(LogStreaming, Warning, "============");
+	}
+
+	if (SyncLoadContext)
+	{
+		for (FAsyncPackage2* Package : SyncLoadContext->GetRequestedPackages())
+		{
+			if (Package)
+			{
+				Package->DumpState();
+			}
+		}
+	}
+	else
+	{
+		// Copy the async packages for dumping. While std::as_const lets us take the SharedLock version of ForEach
+		// we will still deadlock if the exclusive lock is held by another loading thread that might be block by 
+		// the flush we are currently dumping.
+		// In order to avoid use-after free of the copied packages, we AddRef while gathering (under lock) 
+		// and Release after we are done dumping.
+		TArray<FAsyncPackage2*> Packages;
+		std::as_const(AsyncPackageLookup).ForEach(
+			[&Packages](auto& Pair)
+			{
+				if (FAsyncPackage2* Package = Pair.Value)
+				{
+					if (Package->TryAddRef())
+					{
+						Packages.Add(Package);
+					}
+				}
+			}
+		);
+
+		for (FAsyncPackage2* Package : Packages)
+		{
+			Package->DumpState();
+			Package->Release();
+		}
+	}
+
+	if (bDumpThreadStacks)
+	{
+		DumpThreadStacks();
+	}
 }
 
 #endif // ALT2_DUMP_STATE_ON_HANG
