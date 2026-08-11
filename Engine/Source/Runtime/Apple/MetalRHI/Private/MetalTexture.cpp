@@ -559,7 +559,7 @@ static FMetalBufferPtr AllocateTextureBackingBuffer(FMetalDevice& Device, FMetal
 		const NS::UInteger Options = ((NS::UInteger)PlacementHeap->storageMode()) << MTL::ResourceStorageModeShift;
 
 		MTL::Buffer* PlacedBuffer = PlacementHeap->newBuffer(Layout.Length, (MTL::ResourceOptions)Options, PlacementOffset);
-		METAL_FATAL_ASSERT(PlacedBuffer, TEXT("Failed to place a %llu byte texture backing buffer at heap offset %llu."), (uint64)Layout.Length, PlacementOffset);
+		METAL_FATAL_ASSERT(PlacedBuffer, "Failed to place a %llu byte texture backing buffer at heap offset %llu.", (uint64)Layout.Length, PlacementOffset);
 
 		// FreePolicy::Owner releases the MTLBuffer object; the memory belongs to the heap.
 		return FMetalBufferPtr(new FMetalBuffer(PlacedBuffer, FMetalBuffer::FreePolicy::Owner));

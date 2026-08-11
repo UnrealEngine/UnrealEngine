@@ -29,7 +29,7 @@ FMetalTransientHeap::FMetalTransientHeap(const FInitializer& Initializer, FMetal
 
 	Heap = NS::TransferPtr(Device.GetDevice()->newHeap(HeapDesc.get()));
 
-	METAL_FATAL_ASSERT(Heap, TEXT("Failed to create a %llu byte transient heap."), Initializer.Size);
+	METAL_FATAL_ASSERT(Heap, "Failed to create a %llu byte transient heap.", Initializer.Size);
 
 	Device.GetCommandQueue(EMetalQueueType::Direct).MakeResourceResident(Heap.get());
 

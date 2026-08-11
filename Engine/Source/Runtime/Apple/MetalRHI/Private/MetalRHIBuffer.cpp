@@ -294,7 +294,7 @@ void FMetalRHIBuffer::AllocateBuffer()
 		const NS::UInteger PlacedOptions = (((NS::UInteger)Mode) << MTL::ResourceStorageModeShift);
 
 		MTL::Buffer* PlacedBuffer = PlacementHeap->newBuffer(AllocSize, (MTL::ResourceOptions)PlacedOptions, PlacementOffset);
-		METAL_FATAL_ASSERT(PlacedBuffer, TEXT("Failed to place a %u byte buffer at heap offset %llu"), AllocSize, PlacementOffset);
+		METAL_FATAL_ASSERT(PlacedBuffer, "Failed to place a %u byte buffer at heap offset %llu", AllocSize, PlacementOffset);
 
 		// FreePolicy::Owner releases the MTLBuffer object; the memory belongs to the heap.
 		Buffer = FMetalBufferPtr(new FMetalBuffer(PlacedBuffer, FMetalBuffer::FreePolicy::Owner));
