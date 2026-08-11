@@ -32,11 +32,7 @@ void UEditorConfigSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	AddSearchDirectory(ESearchDirectoryType::Engine, FPaths::Combine(FPaths::EngineConfigDir(), TEXT("Editor"))); // Engine
 	AddSearchDirectory(ESearchDirectoryType::Project, FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Editor"))); // ProjectName
-#ifdef UE_SAVED_DIR_OVERRIDE
-	AddSearchDirectory(ESearchDirectoryType::User, FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE)), TEXT("Editor"))); // AppData
-#else
-	AddSearchDirectory(ESearchDirectoryType::User, FPaths::Combine(FPlatformProcess::UserSettingsDir(), *FApp::GetEpicProductIdentifier(), TEXT("Editor"))); // AppData
-#endif
+	AddSearchDirectory(ESearchDirectoryType::User, FPaths::Combine(FPaths::GetProductUserSettingsDir(), TEXT("Editor"))); // AppData
 
 	for (const TPair<ESearchDirectoryType, FString>& Pair : EarlyRegistredSearchDirectories)
 	{

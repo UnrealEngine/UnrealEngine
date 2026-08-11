@@ -10,6 +10,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -44,6 +45,7 @@ struct FPaths::FStaticData
 	FString          GameProjectFilePath;
 
 	FString         UserDirArg;
+	FString         SavedDirOverride;
 	FString         GameSavedDir;
 	FString         EngineSavedDir;
 	FString         ShaderDir;
@@ -60,6 +62,7 @@ struct FPaths::FStaticData
 	FString			SourceConfigDir;
 
 	bool bUserDirArgInitialized                    = false;
+	bool bSavedDirOverrideInitialized              = false;
 	bool bGameSavedDirInitialized                  = false;
 	bool bEngineSavedDirInitialized                = false;
 	bool bShaderDirInitialized                     = false;
@@ -479,17 +482,21 @@ FString FPaths::ProjectUserDir()
 
 	if (ShouldSaveToUserDir())
 	{
-		// if defined, this will override both saveddirsuffix and enginesaveddirsuffix
-#ifdef UE_SAVED_DIR_OVERRIDE
-		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE))) + TEXT("/");
-#else
-		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName()) + TEXT("/");
-#endif
+		const FString& SavedDirOverride = FPaths::GetSavedDirOverride();
+		const FString UserProductName = SavedDirOverride.IsEmpty() ? FString(FApp::GetProjectName()) : SavedDirOverride;
+		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), UserProductName) + TEXT("/");
 	}
 	else
 	{
 		return FPaths::ProjectDir();
 	}
+}
+
+FString FPaths::GetProductUserSettingsDir()
+{
+	const FString& SavedDirOverride = FPaths::GetSavedDirOverride();
+	const FString& UserSettingsProductName = SavedDirOverride.IsEmpty() ? FApp::GetEpicProductIdentifier() : SavedDirOverride;
+	return FPaths::Combine(FPlatformProcess::UserSettingsDir(), UserSettingsProductName);
 }
 
 FString FPaths::ProjectContentDir()
@@ -2049,4 +2056,29 @@ const FString& FPaths::CustomShaderDirArgument()
 	}
 
 	return StaticData.ShaderDir;
+}
+
+const FString& FPaths::GetSavedDirOverride()
+{
+	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
+
+	if (!StaticData.bSavedDirOverrideInitialized)
+	{
+		const FAsciiSet ValidCharactersSet(VALID_SAVEDDIRSUFFIX_CHARACTERS);
+		FString SavedDirOverrideArg;
+		if (FParse::Value(FCommandLine::Get(), TEXT("-SavedDirOverride="), SavedDirOverrideArg) &&
+			FAsciiSet::HasOnly(SavedDirOverrideArg, ValidCharactersSet))
+		{
+			StaticData.SavedDirOverride = MoveTemp(SavedDirOverrideArg);
+		}
+#ifdef UE_SAVED_DIR_OVERRIDE
+		else
+		{
+			StaticData.SavedDirOverride = TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE));
+		}
+#endif
+		StaticData.bSavedDirOverrideInitialized = true;
+	}
+
+	return StaticData.SavedDirOverride;
 }

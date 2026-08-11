@@ -171,12 +171,7 @@ static TSharedPtr<FJsonObject> ConvertSectionToJson(const TArray<FString>& Secti
 static FString GetLayoutJsonFileName(const FString& InConfigFileName)
 {
 	const FString JsonFileName = FPaths::GetBaseFilename(InConfigFileName) + TEXT(".json");
-#ifdef UE_SAVED_DIR_OVERRIDE
-	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE)), TEXT("Editor"), JsonFileName);
-#else
-	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetEpicProductIdentifier(), TEXT("Editor"), JsonFileName);
-#endif
-	return UserSettingsPath;
+	return FPaths::Combine(FPaths::GetProductUserSettingsDir(), TEXT("Editor"), JsonFileName);
 }
 
 static TSharedPtr<FJsonObject> LoadJsonFile(const FString& InFileName)

@@ -274,6 +274,13 @@ public:
 	static CORE_API FString ProjectUserDir();
 
 	/**
+	 * Returns the root directory for user-specific settings files for the current product.
+	 * 
+	 * @return product's root user settings directory
+	 */
+	static CORE_API FString GetProductUserSettingsDir();
+
+	/**
 	 * Returns the content directory of the current game by looking at FApp::GetProjectName().
 	 *
 	 * @return content directory
@@ -766,6 +773,15 @@ private:
 
 	/** Returns, if any, the value of the -shaderworkingdir command line argument. This can be used to sandbox shader working files to a desired location */
 	static CORE_API const FString& CustomShaderDirArgument();
+
+	/**
+	 * Returns the SavedDir override name. Returned string is empty if no override is specified.
+	 * Resolves override in this order:
+	 *   1. -SavedDirOverride command-line argument.
+	 *   2. UE_SAVED_DIR_OVERRIDE macro.
+	 *   3. Empty string.
+	 */
+	static const FString& GetSavedDirOverride();
 };
 
 ENUM_CLASS_FLAGS(FPaths::EGetExtensionDirsFlags);
