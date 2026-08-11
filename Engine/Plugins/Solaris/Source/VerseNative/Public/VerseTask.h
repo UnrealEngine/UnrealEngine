@@ -10,7 +10,6 @@
 #include "UObject/Object.h"
 #include "VerseValue.h"
 #include "VerseRuntimeType.h"
-#include "VerseAwaitable.h"
 #include "VersePredictsContext.h"
 
 #if STATS
@@ -44,7 +43,7 @@ class task_group;
  */
 
 UCLASS(abstract, Verse = (name = "task", module = "Concurrency"))
-class task : public UObject VINTERFACES(verse::Iawaitable)
+class task : public UObject // Also implements non-native verse interface awaitable
 {
 	GENERATED_BODY()
 
@@ -76,21 +75,17 @@ public:
 
 private:
 	// Coroutine that waits for task to complete - see task.verse for comments
+	// This method implement the Await method on awaitable which isn't a native interface
 	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Await"))
-	VERSENATIVE_API FVerseResult AwaitInternal(TVerseCall<FVerseValue> Call);
+	VERSENATIVE_API FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call);
 
 	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Cancel"))
-	VERSENATIVE_API FVerseResult CancelInternal(TVerseCall<void> Call);
+	VERSENATIVE_API FVerseResult CancelImpl(TVerseCall<void> Call);
 
 public:
-	FVerseResult Await(TVerseCall<FVerseValue> Call)
-	{
-		return AwaitInternal(Call);
-	}
-
 	FVerseResult Cancel(TVerseCall<void> Call)
 	{
-		return CancelInternal(Call);
+		return CancelImpl(Call);
 	}
 
 	VERSENATIVE_API void Cancel();

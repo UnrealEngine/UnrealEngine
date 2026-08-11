@@ -16,5 +16,9 @@ class Uproperty_changed_interface : public UInterface
 class Iproperty_changed_interface : public IInterface
 {
 	GENERATED_BODY()
+
+public:
+	UFUNCTION(Verse = (verse_callable))
+	virtual void OnPropertyChangedFromVerse(verse::string const& PropertyName) = 0;
 };
 } // namespace verse

@@ -1193,28 +1193,39 @@ TArray<TArray<FUObjectGenerator::FCycle>> FUObjectGenerator::Plan()
 
 	for (FTaskInfo& TaskInfo : TaskInfos)
 	{
-		if (EnumHasAnyFlags(TaskInfo.Tasks, ETaskMask::Link))
-		{
-			// Structure functions are implicit assembly dependencies
-			for (UFunction* Function : TaskInfo.StructureFunctions)
-			{
-				const FTaskInfo* DependencyTaskInfo = Plan(Function, nullptr, nullptr, AddTask, Cycles);
-				// We propagate function reference flags to the structure.  This might not be required.
-				PropagateBlueprintReference(&TaskInfo, DependencyTaskInfo, ETaskMask::Link);
-			}
 
-			if (UStruct* AsStruct = Cast<UStruct>(TaskInfo.Object))
+		// We need to process this task info if it is marked for linking OR
+		// if it is a UHT native verse class.
+		bool bProcess = EnumHasAnyFlags(TaskInfo.Tasks, ETaskMask::Link);
+		if (!bProcess)
+		{
+			UVerseClass* AsVerseClass = Cast<UVerseClass>(TaskInfo.Object);
+			bProcess = AsVerseClass != nullptr && AsVerseClass->IsUHTNative();
+		}
+		if (!bProcess)
+		{
+			continue;
+		}
+
+		// Structure functions are implicit assembly dependencies
+		for (UFunction* Function : TaskInfo.StructureFunctions)
+		{
+			const FTaskInfo* DependencyTaskInfo = Plan(Function, nullptr, nullptr, AddTask, Cycles);
+			// We propagate function reference flags to the structure.  This might not be required.
+			PropagateBlueprintReference(&TaskInfo, DependencyTaskInfo, ETaskMask::Link);
+		}
+
+		if (UStruct* AsStruct = Cast<UStruct>(TaskInfo.Object))
+		{
+			// Initialize the functions to make sure that any structure they reference are also initialized
+			for (UField* Field = AsStruct->Children; Field != nullptr; Field = Field->Next)
 			{
-				// Initialize the functions to make sure that any structure they reference are also initialized
-				for (UField* Field = AsStruct->Children; Field != nullptr; Field = Field->Next)
+				if (int* FieldExisting = TaskInfoLookup.Find(Field))
 				{
-					if (int* FieldExisting = TaskInfoLookup.Find(Field))
-					{
-						FTaskInfo& FieldTaskInfo = TaskInfos[*FieldExisting];
-						// We propagate class to functions so that functions aren't initialized too soon
-						PropagateBlueprintReference(&FieldTaskInfo, &TaskInfo, ETaskMask::Link);
-						Plan(FieldTaskInfo, nullptr, nullptr, AddTask, Cycles);
-					}
+					FTaskInfo& FieldTaskInfo = TaskInfos[*FieldExisting];
+					// We propagate class to functions so that functions aren't initialized too soon
+					PropagateBlueprintReference(&FieldTaskInfo, &TaskInfo, ETaskMask::Link);
+					Plan(FieldTaskInfo, nullptr, nullptr, AddTask, Cycles);
 				}
 			}
 		}

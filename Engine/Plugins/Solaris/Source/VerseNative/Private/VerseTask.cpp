@@ -97,7 +97,7 @@ TOptional<EVerseTrue> task::Interrupted()
 
 
 //---------------------------------------------------------------------------------------
-FVerseResult task::AwaitInternal(TVerseCall<FVerseValue> Call)
+FVerseResult task::AwaitImpl(TVerseCall<FVerseValue> Call)
 {
 	FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
 
@@ -120,7 +120,7 @@ FVerseResult task::AwaitInternal(TVerseCall<FVerseValue> Call)
 
 
 //---------------------------------------------------------------------------------------
-FVerseResult task::CancelInternal(TVerseCall<void> Call)
+FVerseResult task::CancelImpl(TVerseCall<void> Call)
 {
 	FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
 

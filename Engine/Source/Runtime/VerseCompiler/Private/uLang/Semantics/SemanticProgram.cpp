@@ -371,23 +371,6 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
     return ReturnTypeType.PositiveType();
 }
 
-const CFunction* CSemanticProgram::GetAwaitableFunction() const
-{
-    return _awaitableFunction.Get();
-}
-
-const CClass* CSemanticProgram::GetAwaitableInterface() const
-{
-    const CFunction* AwaitableFunction = GetAwaitableFunction();
-    if (!AwaitableFunction)
-    {
-        return nullptr;
-    }
-    const CTypeBase& ReturnType = AwaitableFunction->_Signature.GetFunctionType()->GetReturnType();
-    const CTypeType& ReturnTypeType = ReturnType.GetNormalType().AsChecked<CTypeType>();
-    return &ReturnTypeType.PositiveType()->GetNormalType().AsChecked<CClass>();
-}
-
 const CClass* CSemanticProgram::GetLeaderboardClassDefinition() const
 {
     return _leaderboardClassDefinition.Get();

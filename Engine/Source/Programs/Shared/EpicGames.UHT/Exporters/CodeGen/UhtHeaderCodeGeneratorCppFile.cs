@@ -2886,7 +2886,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					// Filter to only native non-net functions for exporting
 					nativeFunctions.AddRange(functions.Instances.Where(x => x.FunctionFlags.HasExactFlags(EFunctionFlags.Native | EFunctionFlags.NetRequest, EFunctionFlags.Native)));
 					hasNativeFunctions = !nativeFunctions.IsEmpty;
-					hasVerseCallableFunctions = nativeFunctions.Instances.Any(x => x.IsVerseField && x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable));
+					hasVerseCallableFunctions = (classObj.ClassType == UhtClassType.Class || classObj.ClassType == UhtClassType.VModule) && 
+						nativeFunctions.Instances.Any(x => x.IsVerseField && x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable));
 					if (hasNativeFunctions)
 					{
 						using UhtMacroBlockEmitter blockEmitter = new(builder, nativeFunctions.SoleScope);

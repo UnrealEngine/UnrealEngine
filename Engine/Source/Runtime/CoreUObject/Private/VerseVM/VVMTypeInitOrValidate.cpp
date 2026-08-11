@@ -174,7 +174,9 @@ bool FInitOrValidateUVerseClass::AddInterface(UClass* InterfaceClass, EAddInterf
 {
 	UVerseClass* VerseClass = GetUVerseClass();
 
-	if (bIsValidating)
+	// We treat non-native interfaces as things needing to be added at verse compile time
+	UVerseClass* InterfaceVerseClass = CastChecked<UVerseClass>(InterfaceClass);
+	if (bIsValidating && InterfaceVerseClass->IsUHTNative())
 	{
 		if (Interfaces.Contains(InterfaceClass))
 		{
@@ -203,7 +205,6 @@ bool FInitOrValidateUVerseClass::AddInterface(UClass* InterfaceClass, EAddInterf
 
 		if (InterfaceType == EAddInterfaceType::Direct)
 		{
-			UVerseClass* InterfaceVerseClass = CastChecked<UVerseClass>(InterfaceClass);
 			check(!VerseClass->DirectInterfaces.Contains(InterfaceVerseClass));
 			VerseClass->DirectInterfaces.Emplace(CastChecked<UVerseClass>(InterfaceVerseClass));
 		}

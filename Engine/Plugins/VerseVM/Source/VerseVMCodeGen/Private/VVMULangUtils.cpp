@@ -62,7 +62,7 @@ void ImportAsResolve(
 	check(ParametricScope);
 
 #if WITH_VERSE_VM
-	// For the hybrid definitions (task, awaitable), we have to ignore @import_as
+	// For the hybrid definitions (task), we have to ignore @import_as
 	if (IsHybridNativeDefinition(Program, Definition))
 	{
 		ImportAs.Results = EImportAsResults::NA;
@@ -130,8 +130,25 @@ void ImportAsResolve(
 		EVersePackageType PackageType;
 		FString PackagePath = FString(Verse::Names::GetUPackagePath(VersePackageName, &PackageType));
 		uLang::UTF8Char ModuleSeparator = PackageType == EVersePackageType::VNI ? '_' : '-';
-		FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative));
-		ImportAs.ImportPath = bIsEnum ? FString::Format(TEXT("{0}.E{1}"), {PackagePath, ObjectName}) : FString::Format(TEXT("{0}.{1}"), {PackagePath, ObjectName});
+		if (bIsEnum)
+		{
+			FString ParentPath;
+			if (const uLang::CScope* ParentScope = ParametricScope->GetParentScope())
+			{
+				ParentPath = FULangConversionUtils::ULangStrToFString(ParentScope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative));
+				if (!ParentPath.IsEmpty())
+				{
+					ParentPath += '_';
+				}
+			}
+			FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopeName().AsStringView());
+			ImportAs.ImportPath = FString::Format(TEXT("{0}.{1}E{2}"), {PackagePath, ParentPath, ObjectName});
+		}
+		else
+		{
+			FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative));
+			ImportAs.ImportPath = FString::Format(TEXT("{0}.{1}"), {PackagePath, ObjectName});
+		}
 		bIsVNI = PackageType == EVersePackageType::VNI;
 	}
 
@@ -347,12 +364,6 @@ bool IsHybridNativeDefinition(const uLang::CSemanticProgram* Program, const uLan
 
 	const uLang::CClass* TaskClass = Program->GetTaskClass();
 	if (TaskClass != nullptr && Definition == TaskClass)
-	{
-		return true;
-	}
-
-	const uLang::CClass* AwaitableInterface = Program->GetAwaitableInterface();
-	if (Definition == AwaitableInterface)
 	{
 		return true;
 	}
