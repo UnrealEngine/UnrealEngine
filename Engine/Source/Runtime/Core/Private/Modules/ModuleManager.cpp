@@ -561,7 +561,7 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 	{
 		UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: already loaded library '%ls'", *LibraryToLoad);
 
-		return ExistingHandle;
+		return *ExistingHandle;
 	}
 
 	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
