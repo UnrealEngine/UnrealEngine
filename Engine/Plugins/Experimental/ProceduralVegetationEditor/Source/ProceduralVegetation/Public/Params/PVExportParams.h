@@ -57,10 +57,13 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	UPROPERTY(EditAnywhere, Category = "Mesh", Meta = (DisplayName = "Export Mesh Type", Tooltip="Export as Static Mesh or Skeletal Mesh.\n\nStaticMesh: no wind animation support. SkeletalMesh: includes bones for wind sway."))
 	EPVExportMeshType ExportMeshType = EPVExportMeshType::SkeletalMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Enable Nanite", Tooltip="Enable Nanite on the exported mesh."))
+	bool bEnableNanite = true;
+	
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (EditCondition="bEnableNanite", EditConditionHides, DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
 	bool bCreateNaniteFoliage = true;
 
-	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Nanite Shape Preservation Method", Tooltip="How Nanite preserves shape during simplification.\n\nVoxelize (default) is the standard Nanite shape-preservation algorithm. See Unreal's Nanite documentation for advanced options."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (EditCondition="bEnableNanite", EditConditionHides, DisplayName = "Nanite Shape Preservation Method", Tooltip="How Nanite preserves shape during simplification.\n\nVoxelize (default) is the standard Nanite shape-preservation algorithm. See Unreal's Nanite documentation for advanced options."))
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
 
 	UPROPERTY(EditAnywhere, Category = "Mesh | Collision", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::StaticMesh", EditConditionHides, Tooltip="Generate collision geometry for the static mesh.\n\nWhen on, builds a simplified collision shape. Useful for plants the player can collide with. Higher build time."))
