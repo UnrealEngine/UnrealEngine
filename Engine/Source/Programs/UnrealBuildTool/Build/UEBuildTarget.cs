@@ -14,6 +14,7 @@ using EpicGames.Core;
 using EpicGames.Core.Pools;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool.DependencyGraphs;
 
@@ -2935,6 +2936,14 @@ namespace UnrealBuildTool
 			internal required string TargetName;
 			internal required List<GenerateHeaderFunc> GenerateHeaderFuncs;
 			internal required bool bPrecompile;
+
+			/// <summary>
+			/// Span covering all the work for this target. Code gen runs on a thread that has no relation to
+			/// the target, so the span it should be traced under has to be passed in rather than picked up
+			/// from the current span.
+			/// </summary>
+			internal TelemetrySpan? CodeGenSpan;
+
 			internal Task? uhtRun;
 			internal Task? uhtTimestamp;
 			internal Task? vniRun;
@@ -2954,6 +2963,11 @@ namespace UnrealBuildTool
 
 			foreach (CodeGenContext context in contexts)
 			{
+				// Trace this target's code gen under the target it belongs to. The tasks started below capture
+				// the current span when they are created, so this also parents the spans they produce while
+				// running asynchronously.
+				using CurrentSpanScope spanScope = CurrentSpanScope.MakeCurrent(context.CodeGenSpan);
+
 				TargetMakefile makefile = context.Makefile;
 
 				foreach (GenerateHeaderFunc entry in context.GenerateHeaderFuncs)

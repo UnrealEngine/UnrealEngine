@@ -1216,6 +1216,7 @@ namespace UnrealBuildTool
 				}, helperCount);
 
 				UEBuildTarget.BuildContext?[] buildContexts = new UEBuildTarget.BuildContext?[descriptorCount];
+				UEBuildTarget.CodeGenContext?[] codeGenContexts = new UEBuildTarget.CodeGenContext?[descriptorCount];
 				TargetMakefile?[] makefiles = new TargetMakefile?[descriptorCount];
 				TelemetrySpan?[] targetTimelines = new TelemetrySpan?[descriptorCount];
 
@@ -1315,6 +1316,11 @@ namespace UnrealBuildTool
 									}
 								}
 
+								// This span covers all the work for this target descriptor and is ended once that work
+								// is done, which is long after this callback returns. Parallel2 runs several callbacks
+								// in sequence on the same thread, so the current span has to be restored on the way out
+								// or the next target's span would end up nested inside this one.
+								using CurrentSpanScope spanScope = CurrentSpanScope.SaveCurrent();
 								targetTimelines[index] = UbtTracer.StartActiveSpan($"{descriptor.Name} {descriptor.Platform} {descriptor.Configuration}");
 
 								List<UEBuildTarget.GenerateHeaderFunc> generatedHeaderFuncs = [];
@@ -1373,16 +1379,21 @@ namespace UnrealBuildTool
 									captureLogger.RenderTo(logger);
 								}
 
+								UEBuildTarget.CodeGenContext codeGenContext = new()
+								{
+									Descriptor = descriptor,
+									Makefile = makefile,
+									TargetName = buildTarget.TargetName,
+									GenerateHeaderFuncs = generatedHeaderFuncs,
+									bPrecompile = buildTarget.Rules.bPrecompile,
+									CodeGenSpan = targetTimelines[index],
+								};
+
+								codeGenContexts[index] = codeGenContext;
+
 								lock (contextsForCodeGen)
 								{
-									contextsForCodeGen.Add(new UEBuildTarget.CodeGenContext()
-									{
-										Descriptor = descriptor,
-										Makefile = makefile,
-										TargetName = buildTarget.TargetName,
-										GenerateHeaderFuncs = generatedHeaderFuncs,
-										bPrecompile = buildTarget.Rules.bPrecompile,
-									});
+									contextsForCodeGen.Add(codeGenContext);
 								}
 								makefiles[index] = makefile;
 							}, helperCount);
@@ -1421,8 +1432,13 @@ namespace UnrealBuildTool
 								int index = intermediateFolderGroup[passIt];
 								TargetDescriptor descriptor = descriptors[index];
 
+								// Keep tracing this target's work under its own span. This callback runs on a different
+								// thread than the one that started the span, so it has to be made current again.
+								using CurrentSpanScope spanScope = CurrentSpanScope.MakeCurrent(targetTimelines[index]);
+
 								TargetMakefile makefile = makefiles[index]!;
 								UEBuildTarget.BuildContext? buildContext = buildContexts[index];
+								Task? saveMakefileTask = null;
 
 								if (buildContext != null)
 								{
@@ -1451,6 +1467,7 @@ namespace UnrealBuildTool
 											using TelemetrySpan _ = UbtTracer.StartActiveSpan("SavingMakefile");
 											makefile.Save(makefileLocation!);
 										});
+										saveMakefileTask = saveTask;
 
 										if (!lastSaveMakefileTasks.TryAdd(makefileLocation, saveTask))
 										{
@@ -1483,7 +1500,13 @@ namespace UnrealBuildTool
 									}
 								}
 
-								targetTimelines[index]?.Dispose();
+								// The target's span can't be ended here. Code gen (UHT/VNI) and the makefile save were
+								// started under it and are still running, and ending a span while work is still being
+								// traced under it produces child spans that finish after their parent has finished.
+								lock (outTasks)
+								{
+									outTasks.Add(EndTimelineWhenWorkIsDone(targetTimelines[index], codeGenContexts[index], saveMakefileTask));
+								}
 							}, helperCount);
 
 							lastContextsForCodeGen = contextsForCodeGen;
@@ -1553,6 +1576,34 @@ namespace UnrealBuildTool
 			}
 
 			return outTargetsPasses;
+		}
+
+		/// <summary>
+		/// Ends the span covering all the work for a target descriptor, once that work has finished. Code gen
+		/// (UHT/VNI) and the makefile save are started while the makefile is being created but keep running
+		/// after the pass that started them has moved on, and a span has to outlive everything traced under it.
+		/// </summary>
+		/// <param name="timeline">Span covering all the work for the target descriptor.</param>
+		/// <param name="codeGenContext">Code gen context holding the code gen tasks started for the target.</param>
+		/// <param name="saveMakefileTask">Task saving the makefile for the target.</param>
+		/// <returns>Task that completes once the span has been ended. Must be waited on before the tracer provider is shut down.</returns>
+		private static Task EndTimelineWhenWorkIsDone(TelemetrySpan? timeline, UEBuildTarget.CodeGenContext? codeGenContext, Task? saveMakefileTask)
+		{
+			if (timeline == null)
+			{
+				return Task.CompletedTask;
+			}
+
+			Task?[] work = [codeGenContext?.uhtRun, codeGenContext?.uhtTimestamp, codeGenContext?.vniRun, saveMakefileTask];
+
+			return Task.WhenAll(work.OfType<Task>()).ContinueWith(completedWork =>
+			{
+				// Whoever waits for the code gen and makefile save tasks reports their failures, this only
+				// needs to observe them so they are not reported as unobserved task exceptions as well.
+				_ = completedWork.Exception;
+
+				timeline.Dispose();
+			}, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
 		}
 
 		/// <summary>
