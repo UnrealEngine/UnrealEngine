@@ -319,7 +319,43 @@ void FCurveVectorCustomization::MakeTransactional()
 
 void FCurveVectorCustomization::OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos)
 {
-	StructPropertyHandle->NotifyPostChange(EPropertyChangeType::Unspecified);
+	if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	StructPropertyHandle->NotifyPostChange(
+		bIsCurveChangeInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+}
+
+void FCurveVectorCustomization::SetOnCurveChangedIsInteractive(bool bInteractive)
+{
+	bIsCurveChangeInteractive = bInteractive;
+}
+
+bool FCurveVectorCustomization::HaveCurveAddressesChanged(const TArray<FRichCurveEditInfo>& CachedCurveEditInfos) const
+{
+	if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
+	{
+		return true;
+	}
+
+	TArray<void*> StructPtrs;
+	StructPropertyHandle->AccessRawData(StructPtrs);
+	if (StructPtrs.Num() != 1)
+	{
+		return true;
+	}
+
+	const FRuntimeVectorCurve* CurrentCurve = reinterpret_cast<const FRuntimeVectorCurve*>(StructPtrs[0]);
+	if (CurrentCurve == nullptr)
+	{
+		return true;
+	}
+	return CachedCurveEditInfos.Num() != 3
+		|| CachedCurveEditInfos[0].CurveToEdit != &CurrentCurve->VectorCurves[0]
+		|| CachedCurveEditInfos[1].CurveToEdit != &CurrentCurve->VectorCurves[1]
+		|| CachedCurveEditInfos[2].CurveToEdit != &CurrentCurve->VectorCurves[2];
 }
 
 bool FCurveVectorCustomization::IsValidCurve(FRichCurveEditInfo CurveInfo)

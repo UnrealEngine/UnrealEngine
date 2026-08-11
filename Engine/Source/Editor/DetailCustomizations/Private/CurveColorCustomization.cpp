@@ -316,7 +316,44 @@ void FCurveColorCustomization::MakeTransactional()
 
 void FCurveColorCustomization::OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos)
 {
-	StructPropertyHandle->NotifyPostChange(EPropertyChangeType::Unspecified);
+	if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	StructPropertyHandle->NotifyPostChange(
+		bIsCurveChangeInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+}
+
+void FCurveColorCustomization::SetOnCurveChangedIsInteractive(bool bInteractive)
+{
+	bIsCurveChangeInteractive = bInteractive;
+}
+
+bool FCurveColorCustomization::HaveCurveAddressesChanged(const TArray<FRichCurveEditInfo>& CachedCurveEditInfos) const
+{
+	if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
+	{
+		return true;
+	}
+
+	TArray<void*> StructPtrs;
+	StructPropertyHandle->AccessRawData(StructPtrs);
+	if (StructPtrs.Num() != 1)
+	{
+		return true;
+	}
+
+	const FRuntimeCurveLinearColor* CurrentCurve = reinterpret_cast<const FRuntimeCurveLinearColor*>(StructPtrs[0]);
+	if (CurrentCurve == nullptr)
+	{
+		return true;
+	}
+	return CachedCurveEditInfos.Num() != 4
+		|| CachedCurveEditInfos[0].CurveToEdit != &CurrentCurve->ColorCurves[0]
+		|| CachedCurveEditInfos[1].CurveToEdit != &CurrentCurve->ColorCurves[1]
+		|| CachedCurveEditInfos[2].CurveToEdit != &CurrentCurve->ColorCurves[2]
+		|| CachedCurveEditInfos[3].CurveToEdit != &CurrentCurve->ColorCurves[3];
 }
 
 FLinearColor FCurveColorCustomization::GetLinearColorValue(float InTime) const

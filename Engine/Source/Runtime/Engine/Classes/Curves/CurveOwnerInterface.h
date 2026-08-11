@@ -43,6 +43,9 @@ public:
 	/** Tell the curve owner that calls to OnCurveChanged are from an interactive drag **/
 	virtual void SetOnCurveChangedIsInteractive(bool bInteractive) { };
 
+	/** Returns whether the curves now live at different addresses than the cached edit infos. Returns true if unknown **/
+	virtual bool HaveCurveAddressesChanged(const TArray<FRichCurveEditInfo>& CachedCurveEditInfos) const { return true; }
+
 	/** Whether the curve represents a linear color */
 	virtual bool IsLinearColorCurve() const
 	{

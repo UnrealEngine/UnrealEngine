@@ -478,6 +478,7 @@ private:
 	void OnBeginSliderMovement(FText TransactionName);
 	void OnEndSliderMovement(float NewValue);
 	void OnEndSliderMovement(int32 NewValue);
+	void EndSliderMovement();
 
 	EVisibility GetCurveAreaVisibility() const;
 	EVisibility GetCurveSelectorVisibility() const;
@@ -654,6 +655,9 @@ private:
 
 	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 	void OnRootPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Returns whether the curves currently exposed by the owner have moved since the view models were built. */
+	bool HaveCurveAddressesChanged() const;
 
 	void HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 

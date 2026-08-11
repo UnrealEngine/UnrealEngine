@@ -47,6 +47,8 @@ public:
 	virtual TArray<const UObject*> GetOwners() const override;
 	virtual void MakeTransactional() override;
 	virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;
+	virtual void SetOnCurveChangedIsInteractive(bool bInteractive) override;
+	virtual bool HaveCurveAddressesChanged(const TArray<FRichCurveEditInfo>& CachedCurveEditInfos) const override;
 	virtual bool IsLinearColorCurve() const override { return true; }
 	virtual FLinearColor GetLinearColorValue(float InTime) const override;
 	virtual bool HasAnyAlphaKeys() const override;
@@ -145,4 +147,7 @@ private:
 
 	/** Size of the pop out Curve Editor window */
 	static const FVector2D DEFAULT_WINDOW_SIZE;
+
+	/** Whether the current curve change is part of an active drag interaction. */
+	bool bIsCurveChangeInteractive = false;
 };

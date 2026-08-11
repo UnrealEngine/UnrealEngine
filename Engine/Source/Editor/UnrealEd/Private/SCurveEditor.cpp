@@ -2341,19 +2341,32 @@ void SCurveEditor::OnBeginSliderMovement(FText TransactionName)
 {
 	bIsUsingSlider = true;
 
+	if (CurveOwner)
+	{
+		CurveOwner->SetOnCurveChangedIsInteractive(true);
+	}
+
 	GEditor->BeginTransaction(TransactionName);
 }
 
 void SCurveEditor::OnEndSliderMovement(float NewValue)
 {
-	bIsUsingSlider = false;
-
-	GEditor->EndTransaction();
+	EndSliderMovement();
 }
 
 void SCurveEditor::OnEndSliderMovement(int32 NewValue)
 {
+	EndSliderMovement();
+}
+
+void SCurveEditor::EndSliderMovement()
+{
 	bIsUsingSlider = false;
+
+	if (CurveOwner)
+	{
+		CurveOwner->SetOnCurveChangedIsInteractive(false);
+	}
 
 	GEditor->EndTransaction();
 }
@@ -3841,11 +3854,17 @@ void SCurveEditor::BeginDragTransaction()
 	if (CurveOwner)
 	{
 		CurveOwner->ModifyOwner();
+		CurveOwner->SetOnCurveChangedIsInteractive(true);
 	}
 }
 
 void SCurveEditor::EndDragTransaction()
 {
+	if (CurveOwner)
+	{
+		CurveOwner->SetOnCurveChangedIsInteractive(false);
+	}
+
 	if ( TransactionIndex >= 0 )
 	{
 		TArray<FRichCurveEditInfo> ChangedCurveEditInfos;
@@ -3865,7 +3884,7 @@ void SCurveEditor::EndDragTransaction()
 			}
 		}
 
-		if (ChangedCurveEditInfos.Num() && CurveOwner)
+		if (CurveOwner && ChangedCurveEditInfos.Num())
 		{
 			CurveOwner->OnCurveChanged(ChangedCurveEditInfos);
 		}
@@ -3933,6 +3952,22 @@ void SCurveEditor::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEven
 	}
 }
 
+bool SCurveEditor::HaveCurveAddressesChanged() const
+{
+	if (CurveOwner == nullptr)
+	{
+		return true;
+	}
+
+	TArray<FRichCurveEditInfo> CachedCurveEditInfos;
+	for (const TSharedPtr<FCurveViewModel>& CurveViewModel : CurveViewModels)
+	{
+		CachedCurveEditInfos.Add(CurveViewModel->CurveInfo);
+	}
+
+	return CurveOwner->HaveCurveAddressesChanged(CachedCurveEditInfos);
+}
+
 void SCurveEditor::OnRootPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (!bIsPendingRebuilt)
@@ -3942,12 +3977,24 @@ void SCurveEditor::OnRootPropertyChanged(const FPropertyChangedEvent& PropertyCh
 		// - Curve Data is wrapped by InstancedStruct in a Container, and we do undo/redo(will trigger emptying and refilling the container, causing address changed)
 		// - Curve Data is wrapped by InstancedStruct and InstancedStruct is being reset/replaced, causing actual memory address changed
 		// todo: should only rebuild when it's the InstanceStruct with ValueSet. But currently there is no way to detect if there is an InstanceStruct in the PropertyNode Hierarchy.
-		if (PropertyChangedEvent.ChangeType
-			& (EPropertyChangeType::ArrayAdd
-			| EPropertyChangeType::ArrayRemove
+		// Removal, reorder and reset can bind the editor to different data while leaving it at the same address,
+		// so an address comparison cannot detect them and they always rebuild.
+		const bool bMustRebuild = (PropertyChangedEvent.ChangeType
+			& (EPropertyChangeType::ArrayRemove
 			| EPropertyChangeType::ArrayClear
-			| EPropertyChangeType::ValueSet
-			| EPropertyChangeType::ResetToDefault))
+			| EPropertyChangeType::ArrayMove
+			| EPropertyChangeType::ResetToDefault)) != 0;
+
+		// Additions, duplication and value edits leave the editor bound to the same element, but can still relocate it;
+		// rebuild only when the cached addresses actually moved. Duplication before the bound element shifts its address,
+		// while duplication after it leaves the existing binding unchanged.
+		const bool bCurveAddressChanged = (PropertyChangedEvent.ChangeType
+			& (EPropertyChangeType::ArrayAdd
+			| EPropertyChangeType::Duplicate
+			| EPropertyChangeType::ValueSet)) != 0
+			&& HaveCurveAddressesChanged();
+
+		if (bMustRebuild || bCurveAddressChanged)
 		{
 			RefreshDetailsView();
 		}
