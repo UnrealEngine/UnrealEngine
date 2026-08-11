@@ -10,9 +10,9 @@
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/PlatformSplash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -21,6 +21,7 @@
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "PluginReferenceDescriptor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModularTestHub, Log, All);
 
@@ -292,7 +293,14 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 	// it lets hosted modules detect a hub without naming exes.
 	PreInitCommandLine += TEXT(" -ModularTestHubHost");
 
-	// Startup enablement (-EnablePlugins=) resolves during PreInit, before -MTFProject registers its search path; the env var is the discovery lever PreInit honors.
+	// The splash consumes the one foreground activation Windows grants a new process, leaving the main frame
+	// behind the launching shell; a game scope boots long enough to need the splash as its progress feedback.
+	if (RequestedGameName.IsEmpty())
+	{
+		PreInitCommandLine += TEXT(" -NoSplash");
+	}
+
+	// Startup enablement (-EnablePlugins=) resolves during PreInit; the env var is the discovery lever PreInit honors.
 	FString EarlyPluginDir;
 	if (FParse::Value(CommandLine, TEXT("-HubPluginDir="), EarlyPluginDir))
 	{
@@ -310,6 +318,8 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 
 	ON_SCOPE_EXIT
 	{
+		// Early returns reach here with the flag unset, and shutdown paths poll it to stop work.
+		RequestEngineExit(TEXT("ModularTestHub shutdown"));
 		GEngineLoop.Exit();
 	};
 
@@ -335,37 +345,45 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 		return 1;
 	}
 
-	Result = GEngineLoop.Init();
+	// The scope in the title is the only way to tell two hub windows apart on a taskbar.
+	const FText ScopeTitle = RequestedGameName.IsEmpty()
+		? NSLOCTEXT("ModularTestHub", "AppTitleEngine", "Modular Test Hub - Engine")
+		: FText::Format(NSLOCTEXT("ModularTestHub", "AppTitleProject", "Modular Test Hub - {0}"), FText::FromString(RequestedGameName));
 
-	if (Result != 0)
+	// Registered before EditorInit so the stock boot seeds the hub's root window instead of the level editor layout.
+	FModularTestHubMainFrame MainFrameProvider(ScopeTitle);
+
+	// The stock editor boot: every editor-global registration lands in the engine's own order.
+	Result = EditorInit(GEngineLoop);
+
+	// EditorInit returns 0 when the inner engine init fails; the exit request is the reliable failure signal.
+	// The failed boot never reaches the editor-global setup EditorExit tears down, so only a booted editor arms it.
+	if (Result != 0 || IsEngineExitRequested())
 	{
-		UE_LOGF(LogModularTestHub, Error, "EngineLoop Init failed (%d).", Result);
-		return Result;
+		UE_LOGF(LogModularTestHub, Error, "EditorInit failed (%d).", Result);
+		return Result != 0 ? Result : 1;
 	}
+
+	ON_SCOPE_EXIT
+	{
+		EditorExit();
+	};
 
 	if (GEditor != nullptr)
 	{
 		GEditor->SetMaxFPS(60);
+
+		// Showing the frame queued a deferred restore of the user's previously open asset editors; a test host wants none of that.
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->SetAutoRestoreAndDisableSavingOverride(false);
 	}
 
-	// EditorInit normally seeds the global mode manager; this boot skips EditorInit, and PIE scene
-	// registration and the main-frame close path both reach GLevelEditorModeTools.
-	CreateLevelEditorModeTools();
-
-	// Register the game's plugin dir before the Runner opens; the test-config registry builds on the first tab invoke.
-	FString TestProject;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-MTFProject="), TestProject))
+	// TraceInsights profiler managers re-enable the message log display whenever they initialize, which can land mid-run; the popup CVar wins over that, and failures surface in the run report.
+	if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
 	{
-		const FString TestProjectDir = TestProject.EndsWith(TEXT(".uproject")) ? FPaths::GetPath(TestProject) : FPaths::Combine(FPaths::RootDir(), TestProject);
-		const FString TestProjectPluginsDir = FPaths::Combine(TestProjectDir, TEXT("Plugins"));
-
-		IPluginManager::Get().AddPluginSearchPath(TestProjectPluginsDir, true);
-		UE_LOGF(LogModularTestHub, Display, "Discovering test plugins from '%ls'.", *TestProjectPluginsDir);
+		DisableMessageLogPopup->Set(true);
 	}
 
 	MountPluginsRequestedOnCommandLine();
-
-	FPlatformSplash::Hide();
 
 	// Without the Hub's own window the only windows left are the ones tests open, and closing those must not end the process.
 	if (FSlateApplication::IsInitialized() && !bCommandLineRunRequested)
@@ -377,26 +395,14 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 	}
 
 	// A live tab can mount plugins mid-run and re-register over the run's own filtered registration, so a command-line run gets no tab.
-	TUniquePtr<FModularTestHubMainFrame> MainFrameProvider;
 	if (bCommandLineRunRequested)
 	{
 		UE_LOGF(LogModularTestHub, Display, "Runner tab skipped for a command-line test run.");
 	}
-	else
+	else if (!MainFrameProvider.InstallRunnerTab().IsValid())
 	{
-		// The scope in the title is the only way to tell two hub windows apart on a taskbar.
-		const FText ScopeTitle = RequestedGameName.IsEmpty()
-			? NSLOCTEXT("ModularTestHub", "AppTitleEngine", "Modular Test Hub - Engine")
-			: FText::Format(NSLOCTEXT("ModularTestHub", "AppTitleProject", "Modular Test Hub - {0}"), FText::FromString(RequestedGameName));
-
-		// A provider-backed main frame seeds the root window without the LevelEditor, which makes
-		// IMainFrameModule::GetParentWindow() valid - the one dependency in-process PIE has on the editor frame.
-		MainFrameProvider = MakeUnique<FModularTestHubMainFrame>(ScopeTitle);
-		if (!MainFrameProvider->CreateFrameWithRunnerTab().IsValid())
-		{
-			UE_LOGF(LogModularTestHub, Error, "Main frame or runner tab failed to spawn; exiting.");
-			return 1;
-		}
+		UE_LOGF(LogModularTestHub, Error, "Main frame or runner tab failed to spawn; exiting.");
+		return 1;
 	}
 
 	TArray<FString> EnabledNames;

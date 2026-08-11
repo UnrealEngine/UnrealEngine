@@ -2,14 +2,11 @@
 
 #include "ModularTestHubMainFrame.h"
 
-#include "Editor.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/TabManager.h"
-#include "Interfaces/IMainFrameModule.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Logging/LogMacros.h"
-#include "Modules/ModuleManager.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWindow.h"
 
@@ -26,23 +23,12 @@ FModularTestHubMainFrame::~FModularTestHubMainFrame()
 	IModularFeatures::Get().UnregisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
 }
 
-TSharedPtr<SWindow> FModularTestHubMainFrame::CreateFrameWithRunnerTab()
+TSharedPtr<SWindow> FModularTestHubMainFrame::InstallRunnerTab()
 {
-	// The frame's show path asserts the LevelEditor module is loaded even though its tab never spawns here.
-	FModuleManager::Get().LoadModuleChecked(TEXT("LevelEditor"));
-
-	FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame").CreateDefaultMainFrame(false, false);
-
-	// Showing the frame queues a restore of the user's previously open asset editors; a test host wants none of that.
-	if (GEditor != nullptr)
-	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->SetAutoRestoreAndDisableSavingOverride(false);
-	}
-
 	const TSharedPtr<SWindow> RootWindow = FGlobalTabmanager::Get()->GetRootWindow();
 	if (!RootWindow.IsValid())
 	{
-		UE_LOGF(LogModularTestHubFrame, Error, "Main frame creation produced no root window.");
+		UE_LOGF(LogModularTestHubFrame, Error, "EditorInit produced no root window.");
 		return nullptr;
 	}
 
@@ -74,6 +60,12 @@ TSharedPtr<SWindow> FModularTestHubMainFrame::CreateFrameWithRunnerTab()
 
 	RootWindow->SetContent(Content.ToSharedRef());
 
+	// A game scope boots behind the launching shell (its splash spent the process's foreground grant), so signal readiness instead of stealing focus.
+	if (!FPlatformApplicationMisc::IsThisApplicationForeground())
+	{
+		RootWindow->DrawAttention(FWindowDrawAttentionParameters(EWindowDrawAttentionRequestType::UntilActivated));
+	}
+
 	return RootWindow;
 }
 
@@ -86,9 +78,20 @@ FMainFrameWindowOverrides FModularTestHubMainFrame::GetDesiredWindowConfiguratio
 {
 	FMainFrameWindowOverrides Overrides;
 	Overrides.WindowTitle = WindowTitle;
-	Overrides.WindowSize = FVector2D(1280.0f, 900.0f);
 	Overrides.bEmbedTitleAreaContent = false;
 	Overrides.bInitiallyMaximized = false;
+
+	// An unset position falls back to the editor's saved window placement, which was saved for a different window size.
+	Overrides.CenterRules = EAutoCenter::PreferredWorkArea;
+
+	FDisplayMetrics DisplayMetrics;
+	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+
+	// The window size is in Slate units and the platform scales it by DPI, so a fixed size overflows scaled displays.
+	const FPlatformRect& WorkArea = DisplayMetrics.PrimaryDisplayWorkAreaRect;
+	const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(static_cast<float>(WorkArea.Left), static_cast<float>(WorkArea.Top));
+	const float WindowHeight = ((WorkArea.Bottom - WorkArea.Top) / DPIScale) * 0.7f;
+	Overrides.WindowSize = FVector2D(WindowHeight * 1.4f, WindowHeight);
 
 	return Overrides;
 }

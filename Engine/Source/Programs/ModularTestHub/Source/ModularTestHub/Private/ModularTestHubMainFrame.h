@@ -8,7 +8,7 @@
 
 class SWindow;
 
-// Seeds the valid IMainFrameModule::GetParentWindow() PIE requires, loading the LevelEditor module but never its tab.
+// Registered before EditorInit so the stock editor boot seeds the hub's root window instead of the level editor layout.
 class FModularTestHubMainFrame : public IEditorMainFrameProvider
 {
 public:
@@ -19,7 +19,8 @@ public:
 	FModularTestHubMainFrame(const FModularTestHubMainFrame&) = delete;
 	FModularTestHubMainFrame& operator=(const FModularTestHubMainFrame&) = delete;
 
-	TSharedPtr<SWindow> CreateFrameWithRunnerTab();
+	// Docks the runner tab into the root window EditorInit created through this provider.
+	TSharedPtr<SWindow> InstallRunnerTab();
 
 	virtual bool IsRequestingMainFrameControl() const override;
 	virtual FMainFrameWindowOverrides GetDesiredWindowConfiguration() const override;
