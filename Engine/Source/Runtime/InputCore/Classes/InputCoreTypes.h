@@ -854,8 +854,20 @@ public:
 	/**
 	 * Retrieves the key mapped to the specified character code.
 	 * @param KeyCode	The key code to get the name for.
+ 	 * @param CharCode	The character code to fall back to when the key code is unknown.
 	 */
 	INPUTCORE_API FKey GetKeyFromCodes( const uint32 KeyCode, const uint32 CharCode ) const;
+
+	/**
+	 * Pure lookup that never mutates the key registry, so it is safe to call from any thread.
+	 * Returns EKeys::Invalid when no known key matches (unlike GetKeyFromCodes, which
+	 * synthesizes a key on the game thread).
+	 * 
+	 * @param KeyCode	The key code to get the key for.
+	 * @param CharCode	The character code to fall back to when the key code is unknown.
+	 */
+	INPUTCORE_API FKey FindKeyFromCodes(const uint32 KeyCode, const uint32 CharCode) const;
+
 	INPUTCORE_API void InitKeyMappings();
 private:
 	FInputKeyManager()

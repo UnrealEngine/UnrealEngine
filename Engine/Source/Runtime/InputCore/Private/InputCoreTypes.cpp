@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InputCoreTypes.h"
+#include "CoreGlobals.h"
 #include "UObject/UnrealType.h"
 #include "UObject/PropertyPortFlags.h"
 #include "HAL/PlatformInput.h"
@@ -1594,19 +1595,25 @@ void FInputKeyManager::InitKeyMappings()
  */
 FKey FInputKeyManager::GetKeyFromCodes( const uint32 KeyCode, const uint32 CharCode ) const
 {
-	const FKey* KeyPtr(KeyMapVirtualToEnum.Find(KeyCode));
-	if (KeyPtr == nullptr)
-	{
-		KeyPtr = KeyMapCharToEnum.Find(CharCode);
-	}
+	const FKey FoundKey = FindKeyFromCodes(KeyCode, CharCode);
 	// If we didn't find a FKey and the CharCode is not a control character (using 32/space as the start of that range),
 	// then we want to synthesize a new FKey for this unknown character so that key binding on non-qwerty keyboards works better
-	if (KeyPtr == nullptr && CharCode > 32)
-	{
+	if (FoundKey == EKeys::Invalid && CharCode > 32)
+	{		
 		FKey NewKey(*FString::Printf(TEXT("%s%d"), FKey::SyntheticCharPrefix, CharCode));
 		EKeys::AddKey(FKeyDetails(NewKey, FText::AsCultureInvariant(FString::Chr((TCHAR)CharCode)), FKeyDetails::NotBlueprintBindableKey | FKeyDetails::NotActionBindableKey));
 		const_cast<FInputKeyManager*>(this)->KeyMapCharToEnum.Add(CharCode, NewKey);
 		return NewKey;
+	}
+	return FoundKey;
+}
+
+FKey FInputKeyManager::FindKeyFromCodes(const uint32 KeyCode, const uint32 CharCode) const
+{
+	const FKey* KeyPtr(KeyMapVirtualToEnum.Find(KeyCode));
+	if (KeyPtr == nullptr)
+	{
+		KeyPtr = KeyMapCharToEnum.Find(CharCode);
 	}
 	return KeyPtr ? *KeyPtr : EKeys::Invalid;
 }
