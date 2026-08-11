@@ -240,7 +240,6 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 							{
 								FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
 								EntryItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
-								EntryItem->SetAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
 								OutItems.Add(Item);
 							}
 						}

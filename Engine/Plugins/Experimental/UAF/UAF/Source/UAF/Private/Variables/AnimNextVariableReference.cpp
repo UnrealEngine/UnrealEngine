@@ -48,6 +48,16 @@ FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, co
 	return FAnimNextVariableReference(InName, Guid, InObject);
 }
 
+FAnimNextVariableReference FAnimNextVariableReference::FromNameUnqualified(FName InName, const UObject* InObject)
+{
+	check(InObject && InName != NAME_None);
+#if WITH_EDITOR
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(InName), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *InName.ToString());
+#endif // WITH_EDITOR
+
+	return FAnimNextVariableReference(InName, FGuid(), InObject);
+}
+
 FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGuid, const UObject* InObject)
 	: Name(InName)
 	, Object(InObject)
@@ -214,7 +224,7 @@ const FProperty* FAnimNextVariableReference::ResolveProperty() const
 	{
 		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
 		{
-			if (const FPropertyBagPropertyDesc* NameDesc = Asset->GetVariableDefaults().FindPropertyDescByName(Name))
+			if (const FPropertyBagPropertyDesc* NameDesc = Asset->FindVariableDescByName(Name))
 			{
 				CachedProperty = NameDesc->CachedProperty;
 			}

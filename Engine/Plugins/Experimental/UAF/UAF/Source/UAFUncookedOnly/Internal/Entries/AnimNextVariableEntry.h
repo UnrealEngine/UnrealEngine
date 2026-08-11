@@ -28,7 +28,7 @@ namespace UE::UAF::Editor
 	class SAddVariablesDialog;
 	class FVariablesOutlinerHierarchy;
 	class SVariablesOutlinerValue;
-	class FVariableProxyCustomization;
+	class SVariablesOutlinerScope;
 	class FAnimNextEditorModule;
 	class SVariablesOutlinerEntryLabel;
 	class SVariablesOutlinerAssetLabel;
@@ -45,6 +45,7 @@ namespace UE::UAF::Tests
 	class FEditor_Variables;
 	class FVariables_UOLBindings;
 	class FVariables_UOLBindingsFailureFallback;
+	class FVariables_BoundNonInputCompile;
 	class FEditor_AnimGraph_Variables;
 	class FDataInterfaceCompile;
 	class FVariableReferenceTest;
@@ -54,6 +55,7 @@ namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
+	struct FVariableBagBuilder;
 	class FModule;
 }
 
@@ -72,6 +74,7 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
 	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
+	friend class UE::UAF::Tests::FVariables_BoundNonInputCompile;
 	friend class FAnimationAnimNextRuntimeTest_Variables;
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::FVariableBindingPropertyCustomization;
@@ -81,7 +84,7 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
 	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
 	friend struct UE::UAF::UncookedOnly::FUtils;
-	friend class UE::UAF::Editor::FVariableProxyCustomization;
+	friend struct UE::UAF::UncookedOnly::FVariableBagBuilder;
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
 	friend class UE::UAF::Editor::FAnimNextEditorModule;
 	friend struct FAnimNextSchemaAction_PromoteToVariable;
@@ -96,6 +99,7 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	friend class UE::UAF::Tests::FVariableReferenceTest;
 	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
 	friend class UE::UAF::Editor::SBindableValueDropTarget;
+	friend class UE::UAF::Editor::SVariablesOutlinerScope;
 	friend struct FAssetVariableTests;
 
 
@@ -103,7 +107,6 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -112,8 +115,6 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	// IAnimNextRigVMExportInterface interface
 	virtual FAnimNextParamType GetExportType() const override;
 	virtual FName GetExportName() const override;
-	virtual EAnimNextExportAccessSpecifier GetExportAccessSpecifier() const override;
-	virtual void SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo = true) override;
 
 	// UUAFRigVMAssetEntry interface
 	virtual FName GetEntryName() const override;
@@ -126,6 +127,8 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	virtual bool SetType(const FAnimNextParamType& InType, bool bSetupUndoRedo = true) override;
 	virtual FName GetVariableName() const override;
 	virtual void SetVariableName(FName InName, bool bSetupUndoRedo = true) override;
+	virtual EUAFVariableScope GetVariableScope() const override;
+	virtual bool SetVariableScope(EUAFVariableScope InScope, bool bSetupUndoRedo = true) override;
 	virtual bool SetDefaultValue(TConstArrayView<uint8> InValue, bool bSetupUndoRedo = true) override;
 	virtual bool SetDefaultValueFromString(const FString& InDefaultValue, bool bSetupUndoRedo = true) override;
 	virtual const FInstancedPropertyBag& GetPropertyBag() const override;
@@ -160,9 +163,9 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 		return SetDefaultValue(TConstArrayView<uint8>((uint8*)&InValue, sizeof(ValueType)), bSetupUndoRedo);
 	}
 
-	/** Access specifier - whether the variable is visible external to this asset */
+	/** Scope of this variable: external input, cross-asset internal, or asset-local */
 	UPROPERTY(EditAnywhere, Category = "Variable")
-	EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
 
 	/** Parameter name we reference */
 	UPROPERTY(VisibleAnywhere, Category = "Variable")

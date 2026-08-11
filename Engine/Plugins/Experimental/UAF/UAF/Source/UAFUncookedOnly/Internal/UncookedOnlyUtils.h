@@ -26,6 +26,7 @@ struct FAnimNextVariableBindingData;
 struct FEdGraphPinType;
 struct FWorkspaceOutlinerItemExports;
 struct FWorkspaceOutlinerItemExport;
+struct FInstancedPropertyBag;
 struct FRigVMGraphFunctionData;
 struct FRigVMCompileSettings;
 struct FRigVMGraphFunctionHeaderArray;
@@ -33,6 +34,7 @@ struct FGraphContextMenuBuilder;
 struct FRigVMFunction;
 struct FAnimNextFunctionReference;
 class UEdGraphPin;
+class UEdGraphNode;
 class UUAFSystem;
 class UUAFSystem_EditorData;
 class UAnimNextEdGraph;
@@ -62,12 +64,30 @@ extern UAFUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs
 
 struct FUAFVariableReferenceSite;
 
+// Gathers an asset's variable declarations once and builds the Internal/Local and Input property bags.
+// The builder holds views into both constructor arguments - build the bags within their lifetimes.
+struct FVariableBagBuilder
+{
+	UE_API FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext);
+
+	// Builds the bag backing Internal/Local-scope variable storage
+	UE_API FInstancedPropertyBag BuildVariableDefaults() const;
+
+	// Builds the bag declaring Input-scope variables and their default values
+	UE_API FInstancedPropertyBag BuildInputVariableDefaults() const;
+
+private:
+	TArray<FPropertyBagPropertyDesc> PropertyDescs;
+	TArray<TConstArrayView<uint8>> Values;
+	TArray<FPropertyBagPropertyDesc> InputPropertyDescs;
+	TArray<TConstArrayView<uint8>> InputValues;
+};
+
 struct FUtils
 {
 	static UE_API void CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext);
 
-	static UE_API FInstancedPropertyBag MakePropertyBagForEditorData(const UUAFRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext);
-	
+
 	static UE_API void CompileVariableBindings(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs);
 
 	static UE_API void RecreateVM(UUAFRigVMAsset* InAsset);
@@ -298,10 +318,22 @@ struct FUtils
 	// Generate a (asset reference) workspace export for the provided asset path
 	static UE_API FWorkspaceOutlinerItemExport MakeAssetReferenceExport(const FSoftObjectPath& ReferencedAssetPath, const FWorkspaceOutlinerItemExport& ParentExport, bool bShouldExpand = true);
 
-	static UE_API void GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables);
+	// Builds the external variable set from live editor data. bIncludeInputScope=false keeps the set
+	// aligned 1:1 with the compiled (Input-excluding) property bags.
+	static UE_API void GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables, bool bIncludeInputScope = false);
 
 	/** Parse a FAnimNextVariableReference from a pin's default value. Returns the parsed reference (may be None/invalid). */
 	static UE_API FAnimNextVariableReference ParseVariableReferenceFromPin(const UEdGraphPin* InPin);
+
+	// Moves a legacy FAnimNextVariableReference value from its orphaned pin onto the retyped
+	// live pin. Call from ReconstructNode. Returns true when a value moved.
+	static UE_API bool TryUpgradeLegacyVariableReferencePin(UEdGraphNode* InNode, FName InVariablePinName);
+
+	/**
+	 * True unless the reference resolves to a non-Input variable. Unloaded or unresolvable
+	 * references count as Input.
+	 */
+	static UE_API bool IsInputScopeVariable(const FAnimNextVariableReference& InReference);
 
 	/** Preload assets referenced by a variable reference pin. Call from PreloadRequiredAssets. */
 	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);
@@ -312,7 +344,7 @@ struct FUtils
 private:
 	static void SetNodeVariableReference(UUAFRigVMAssetEditorData* InEditorData, URigVMVariableNode* InNode, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
-	static void GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables);
+	static void GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables, bool bIncludeInputScope);
 
 	static UE_API void CompileVariableBindingsInternal(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs, bool bInThreadSafe);
 	

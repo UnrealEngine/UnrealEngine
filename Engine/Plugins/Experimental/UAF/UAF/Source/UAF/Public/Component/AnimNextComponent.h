@@ -10,10 +10,12 @@
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/TaskRunLocation.h"
+#include "Variables/UAFInputVariableReference.h"
 
 #include "AnimNextComponent.generated.h"
 
 struct FUAFSystemFactoryAsset;
+struct FUAFBoneTransformLabelBinding;
 
 namespace UE::Workspace
 {
@@ -25,7 +27,6 @@ class UUAFSystem;
 class UAbstractSkeletonSetBinding;
 class UAbstractSkeletonLabelBinding;
 struct AnimNextVariableReference;
-struct FUAFBoneTransformLabelBinding;
 // TODO: if a public API is implemented, the forward declaration of this struct would no longer be needed.
 struct FAnimMixerUtils;
 struct FUAFWeakSystemReference;
@@ -108,56 +109,77 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction, DeprecatedFunction, DeprecationMessage = "This function has been deprecated, please use Set Variable that takes a variable reference instead"))
 	UAF_API void BlueprintSetVariable(FName Name, int32 Value);
 
-	// Sets a system variable's value.
-	// @param    Variable The variable to set
+	// Sets an Input variable's value.
+	// @param    Variable The Input variable to set
 	// @param    Value    The value to set the variable to
 	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Set Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
-	UAF_API void BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value);
+	UAF_API void BlueprintSetVariableReference(const FUAFInputVariableReference& Variable, const int32& Value);
 
-	// Gets a system variable's value.
-	// @param    Variable The variable to get
+	// Gets an Input variable's value.
+	// @param    Variable The Input variable to get
 	// @param    Value    The return value of the variable
 	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Get Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
-	UAF_API void BlueprintGetVariableReference(const FAnimNextVariableReference& Variable, int32& Value);
-	
-	// Sets a system's (of FValueBundle type) variable.
-	// @param    Variable The variable to set
+	UAF_API void BlueprintGetVariableReference(const FUAFInputVariableReference& Variable, int32& Value);
+
+	// Binds an actor component as the input source for an Input variable of FValueBundle type.
+	// @param    Variable The Input variable to bind
 	// @param    Component    The component to use as input source
 	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Set Input Binding", meta = (AutoCreateRefTerm = "Variable, Component", UnsafeDuringActorConstruction))
-	UAF_API void BlueprintSetInputBinding(const FAnimNextVariableReference& Variable, UActorComponent* Component);
+	UAF_API void BlueprintSetInputBinding(const FUAFInputVariableReference& Variable, UActorComponent* Component);
 	
-	// Set a variable.
-	// @param    InVariable         The variable to set
+	// Set an Input variable.
+	// @param    InVariable         The Input variable to set
 	// @param    InValue            The value to set the variable to
 	// @return true if the variable was set correctly
 	template<typename ValueType>
-	bool SetVariable(const FAnimNextVariableReference& InVariable, const ValueType& InValue)
+	bool SetVariable(const FUAFInputVariableReference& InVariable, const ValueType& InValue)
 	{
 		return SetVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&InValue), sizeof(ValueType))) == EPropertyBagResult::Success;
 	}
 
-	// Get a variable.
-	// @param    InVariable         The variable to get
+	// Get an Input variable.
+	// @param    InVariable         The Input variable to get
 	// @param    OutValue           The return value of the variable
 	// @return true if the variable was gotten correctly
 	template <typename ValueType>
-	bool GetVariable(const FAnimNextVariableReference& InVariable, ValueType& OutValue)
+	bool GetVariable(const FUAFInputVariableReference& InVariable, ValueType& OutValue)
 	{
 		return GetVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&OutValue), sizeof(ValueType))) == EPropertyBagResult::Success;
 	}
 
-	// Accesses a variable for writing.
-	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access. 
-	// @param    InVariable         The variable to set
+	// Accesses an Input variable for writing.
+	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access.
+	// @param    InVariable         The Input variable to set
 	// @param    InFunction         The function used to modify the variable, called back immediately on the game thread if the variable exists.
 	// @return true if the variable was accessed successfully
 	template<typename ValueType>
-	bool WriteVariable(const FAnimNextVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction)
+	bool WriteVariable(const FUAFInputVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction)
 	{
 		return WriteVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TArrayView<uint8> InData)
 		{
 			InFunction(*reinterpret_cast<ValueType*>(InData.GetData()));
 		}) == EPropertyBagResult::Success;
+	}
+
+	template<typename ValueType>
+	UE_DEPRECATED(5.8, "External variable access reaches Input-scope variables only; use the FUAFInputVariableReference overload")
+	bool SetVariable(const FAnimNextVariableReference& InVariable, const ValueType& InValue)
+	{
+		return SetVariable(FUAFInputVariableReference(InVariable), InValue);
+	}
+
+	template <typename ValueType>
+	UE_DEPRECATED(5.8, "External variable access reaches Input-scope variables only; use the FUAFInputVariableReference overload")
+	bool GetVariable(const FAnimNextVariableReference& InVariable, ValueType& OutValue)
+	{
+		return GetVariable(FUAFInputVariableReference(InVariable), OutValue);
+	}
+
+	template<typename ValueType>
+	UE_DEPRECATED(5.8, "External variable access reaches Input-scope variables only; use the FUAFInputVariableReference overload")
+	bool WriteVariable(const FAnimNextVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction)
+	{
+		return WriteVariable(FUAFInputVariableReference(InVariable), InFunction);
 	}
 
 	// Read a bone-transform label's current world-space transform off the live system output pose. GT-safe. False if the system isn't live or the label can't resolve this frame.
@@ -285,17 +307,21 @@ private:
 	DECLARE_FUNCTION(execBlueprintSetVariableReference);
 	DECLARE_FUNCTION(execBlueprintGetVariableReference);
 
+	// Qualifies a name-only reference from the deprecated Set Variable node against the
+	// registered Input providers; fully-qualified references pass through unchanged
+	UAF_API FUAFInputVariableReference ResolveNameOnlyVariable(const FUAFInputVariableReference& InVariable) const;
+
 	// Sets the value of the specified variable
-	UAF_API EPropertyBagResult SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
+	UAF_API EPropertyBagResult SetVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
 
 	// Gets the value of the specified variable, expects OutNewValue to be correctly sized
-	UAF_API EPropertyBagResult GetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue);
+	UAF_API EPropertyBagResult GetVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue);
 	
 	// Accesses value of the specified variable for writing
-	UAF_API EPropertyBagResult WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
+	UAF_API EPropertyBagResult WriteVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 	// Accesses value of the specified variable for reading
-	UAF_API EPropertyBagResult ReadVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+	UAF_API EPropertyBagResult ReadVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
 
 	// Determine what skeletal mesh component to write to
 	USkeletalMeshComponent* DetermineSkeletalMeshComponent() const;
@@ -361,7 +387,11 @@ private:
 
 	// Owning reference to the registered system
 	UE::UAF::FSystemReference SystemReference;
-	
+
+	// Root input variable context for systems run by this component. Kept across system
+	// swaps so externally-written Input values survive; destroyed with the component.
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
+
 	// Cached mapping between publicly exposed FValueBundle variables and their currently bound actor-components
 	UPROPERTY(transient)
 	TMap<FAnimNextVariableReference, TWeakObjectPtr<UActorComponent>> InputToComponentMappings;

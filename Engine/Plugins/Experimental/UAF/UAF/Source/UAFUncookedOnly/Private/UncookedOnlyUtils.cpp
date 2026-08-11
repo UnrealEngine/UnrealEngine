@@ -86,7 +86,7 @@ void FUtils::RecreateVM(UUAFRigVMAsset* InAsset)
 	InAsset->RigVM = InAsset->VM; // Local serialization
 }
 
-FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext)
+FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext)
 {
 	ensureMsgf(InEditorData == InCompileContext.GetOwningAssetEditorData(), TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
 
@@ -94,7 +94,7 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 	{
 		FName Name;
 		FAnimNextParamType Type;
-		EAnimNextExportAccessSpecifier AccessSpecifier = EAnimNextExportAccessSpecifier::Private;
+		EUAFVariableScope Scope = EUAFVariableScope::Local;
 		TConstArrayView<uint8> Value;
 		EPropertyFlags PropertyFlags = CPF_NativeAccessSpecifierPrivate | CPF_Edit;
 		FGuid Guid;
@@ -105,10 +105,9 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 	TArray<FStructEntryInfo> StructEntryInfos;
 	const TArray<FAnimNextProgrammaticVariable>& ProgrammaticVariables = InCompileContext.GetProgrammaticVariables();
 	StructEntryInfos.Reserve(InEditorData->Entries.Num() + ProgrammaticVariables.Num());
-	int32 NumPublicVariables = 0;
 
-	UUAFRigVMAsset* Asset = GetAsset<UUAFRigVMAsset>(InEditorData);
-	auto AddVariable = [Asset, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags, FGuid InStableGUID)
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(InEditorData);
+	auto AddVariable = [Asset, InEditorData, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EUAFVariableScope InScope, TConstArrayView<uint8> InValue, EPropertyFlags InFlags, FGuid InStableGUID)
 	{
 		const FRigVMTemplateArgumentType RigVmArgumentType = InType.ToRigVMTemplateArgument();
 		if (!RigVmArgumentType.IsValid() || RigVmArgumentType.IsUnknownType())
@@ -130,16 +129,17 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 			return;
 		}
 
-		if(InAccess == EAnimNextExportAccessSpecifier::Public)
+		if(!InEditorData->CanDeclareVariableScope(InScope))
 		{
-			NumPublicVariables++;
+			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DisallowedVariableScopeFound", "@@ Variable '{0}' has scope '{1}' which is not allowed on this asset type"), FText::FromName(InName), FText::FromString(UEnum::GetValueAsString(InScope)));
+			return;
 		}
 
 		int32 Index = StructEntryInfos.Add(
 			{
 				InName,
 				FAnimNextParamType(InType.GetValueType(), InType.GetContainerType(), InType.GetValueTypeObject()),
-				InAccess,
+				InScope,
 				InValue,
 				InFlags,
 				InStableGUID
@@ -163,20 +163,35 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 				continue;
 			}
 
-			EPropertyFlags Flags = CPF_Edit;
-			if (VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private)
+			const EUAFVariableScope Scope = VariableEntry->GetVariableScope();
+
+			// Content can carry a real (locator-set) binding on a non-Input scope. An empty
+			// binding-type is not a functional binding. The variable still compiles as a plain
+			// variable, so the bag layout matches the live variable gathers.
+			const FAnimNextVariableBindingData* BindingData = VariableEntry->GetBinding().GetPtr<FAnimNextVariableBindingData>();
+			if(Scope != EUAFVariableScope::Input && BindingData != nullptr && BindingData->IsValid())
 			{
-				Flags |= CPF_NativeAccessSpecifierPrivate;
+				// A warning, not an error: an error would skip all bytecode generation and ship a no-op VM
+				// in cooked builds. The inert binding only costs that one variable its external feed.
+				InCompileContext.GetAssetCompileContext().Warning(Asset,
+					LOCTEXT("BindingRequiresInputScope", "@@ Variable '{0}' has a binding but is not Input scope. Bindings are only allowed on Input variables - set the variable's scope to Input, or clear the binding."),
+					FText::FromName(VariableEntry->GetExportName()));
+			}
+
+			EPropertyFlags Flags = CPF_Edit;
+			if (UE::UAF::IsCrossAssetVisible(Scope))
+			{
+				Flags |= CPF_NativeAccessSpecifierPublic;
 			}
 			else
 			{
-				Flags |= CPF_NativeAccessSpecifierPublic;
+				Flags |= CPF_NativeAccessSpecifierPrivate;
 			}
 
 			AddVariable(
 				VariableEntry->GetExportName(),
 				VarType,
-				VariableEntry->GetExportAccessSpecifier(),
+				Scope,
 				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VarType.GetSize()),
 				Flags,
 				VariableEntry->GetGuid());
@@ -188,9 +203,9 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 		AddVariable(
 			Variable.Name,
 			Variable.Type,
-			EAnimNextExportAccessSpecifier::Private,
+			Variable.Scope,
 			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
-			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate,
+			CPF_AdvancedDisplay | (UE::UAF::IsCrossAssetVisible(Variable.Scope) ? CPF_NativeAccessSpecifierPublic : CPF_NativeAccessSpecifierPrivate),
 			Variable.GetGuid()
 		);
 	}
@@ -208,29 +223,44 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 		}
 	});
 
-	FInstancedPropertyBag VariableDefaults;
+	// Partition into descs and values for batch bag creation. Input-scope variables
+	// compile into their own bag: their storage lives in the root input variable
+	// context, not in per-instance containers.
+	PropertyDescs.Reserve(StructEntryInfos.Num());
+	Values.Reserve(StructEntryInfos.Num());
 
-	if(StructEntryInfos.Num() > 0)
+	for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
 	{
-		// Build PropertyDescs and values to batch-create the property bag
-		TArray<FPropertyBagPropertyDesc> PropertyDescs;
-		PropertyDescs.Reserve(StructEntryInfos.Num());
-		TArray<TConstArrayView<uint8>> Values;
-		Values.Reserve(StructEntryInfos.Num());
+		const bool bIsInput = UE::UAF::IsExternallyAccessible(StructEntryInfo.Scope);
+		TArray<FPropertyBagPropertyDesc>& TargetDescs = bIsInput ? InputPropertyDescs : PropertyDescs;
+		TArray<TConstArrayView<uint8>>& TargetValues = bIsInput ? InputValues : Values;
 
-		for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
-		{
-			FPropertyBagPropertyDesc& Desc = PropertyDescs.Emplace_GetRef(StructEntryInfo.Name, StructEntryInfo.Type.ContainerType, StructEntryInfo.Type.ValueType, StructEntryInfo.Type.ValueTypeObject, StructEntryInfo.PropertyFlags);
-			Desc.ID = StructEntryInfo.Guid;
-			Values.Add(StructEntryInfo.Value);
-		}
+		FPropertyBagPropertyDesc& Desc = TargetDescs.Emplace_GetRef(StructEntryInfo.Name, StructEntryInfo.Type.GetContainerType(), StructEntryInfo.Type.GetValueType(), StructEntryInfo.Type.GetValueTypeObject(), StructEntryInfo.PropertyFlags);
+		Desc.ID = StructEntryInfo.Guid;
+		TargetValues.Add(StructEntryInfo.Value);
+	}
+}
 
-		// Create new property bags and migrate
-		EPropertyBagResult Result = VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
+FInstancedPropertyBag FVariableBagBuilder::BuildVariableDefaults() const
+{
+	FInstancedPropertyBag VariableDefaults;
+	if(PropertyDescs.Num() > 0)
+	{
+		const EPropertyBagResult Result = VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
 		check(Result == EPropertyBagResult::Success);
 	}
-
 	return VariableDefaults;
+}
+
+FInstancedPropertyBag FVariableBagBuilder::BuildInputVariableDefaults() const
+{
+	FInstancedPropertyBag InputVariableDefaults;
+	if(InputPropertyDescs.Num() > 0)
+	{
+		const EPropertyBagResult Result = InputVariableDefaults.ReplaceAllPropertiesAndValues(InputPropertyDescs, InputValues);
+		check(Result == EPropertyBagResult::Success);
+	}
+	return InputVariableDefaults;
 }
 
 void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext)
@@ -243,8 +273,22 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 	// TODO when we need support for this, the variables will have to be available for FUtils::GetExternalVariables as well to keep them in sync with property bag
 	//EditorData->OnPreCompileGetProgrammaticVariables(InSettings, OutCompileContext);
 
-	// Generate the internal property bag
-	InAsset->VariableDefaults = MakePropertyBagForEditorData(EditorData, OutCompileContext);
+	const FVariableBagBuilder BagBuilder(EditorData, OutCompileContext);
+	InAsset->VariableDefaults = BagBuilder.BuildVariableDefaults();
+	InAsset->InputVariableDefaults = BagBuilder.BuildInputVariableDefaults();
+	InAsset->RebuildVariableNameIndex();
+
+	// Record the declared scope of every variable (both bags) for runtime access checks
+	InAsset->VariableScopes.Reset();
+	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([InAsset](const UAnimNextVariableEntry* VariableEntry)
+	{
+		InAsset->VariableScopes.Add(VariableEntry->GetVariableName(), VariableEntry->GetVariableScope());
+		return true;
+	});
+	for (const FAnimNextProgrammaticVariable& Variable : OutCompileContext.GetProgrammaticVariables())
+	{
+		InAsset->VariableScopes.Add(Variable.GetVariableName(), Variable.Scope);
+	}
 
 	TSet<const UUAFRigVMAsset*> SharedVariableAssets;
 	TSet<const UScriptStruct*> SharedVariableStructs;
@@ -382,13 +426,19 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 		InAsset->ReferencedVariableRigVMAssets.Empty();
 	}
 
-	// Now rebuild combined the combined property bag we used for stable properties 
+	// Rebuild the combined property bags used for stable properties. Runtime reads only the
+	// referenced-input snapshot, so the external set matches this asset's bytecode regardless
+	// of provider compile state.
 	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(InSettings, OutCompileContext);
+	InAsset->ReferencedInputVariableDefaults = EditorData->GenerateReferencedInputPropertyBag(InSettings, OutCompileContext);
 
-	// Rebuild external variables
-	if (InAsset->CombinedPropertyBag.GetNumPropertiesInBag() > 0)
+	// Rebuild external variables. The external set appends Input-scope variables after the
+	// Internal/Local set. Get nodes can then bind to them even when the asset has no
+	// Internal/Local variables.
+	TArray<FRigVMExternalVariable> VMExternalVariables = InAsset->GetExternalVariablesImpl(false);
+	if (VMExternalVariables.Num() > 0)
 	{
-		InAsset->VM->SetExternalVariableDefs(InAsset->GetExternalVariablesImpl(false));
+		InAsset->VM->SetExternalVariableDefs(VMExternalVariables);
 	}
 	else
 	{
@@ -419,6 +469,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 				}
 			}
 		}
+
 	}
 
 	// Validate injection site
@@ -482,9 +533,12 @@ void SortByValuesArray(TArrayView<SortType> ToSort, TConstArrayView<ValueType> V
 	}
 }
 
-void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables)
+// Builds the external variable set from live editor data - the fallback when the compiled
+// property bags are stale. bIncludeInputScope adds Input-scope variables for load/edit-time
+// node repopulation. Leave it false to match the compiled (Input-excluding) property bags 1:1.
+void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables, bool bIncludeInputScope)
 {
-	GetInternalVariables(EditorData, OutVariables);
+	GetInternalVariables(EditorData, OutVariables, bIncludeInputScope);
 
 	TSet<const UScriptStruct*> ReferencedVariableStructs;
 	TSet<const UUAFRigVMAsset*> ReferencedSharedVariableAssets;
@@ -535,7 +589,7 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 	// Append each _sorted_ set of referenced shared asset variables
 	for (const UUAFRigVMAsset* ReferencedVariableAsset : ReferencedSharedVariableAssets)
 	{
-		GetInternalVariables(GetEditorData<const UUAFRigVMAssetEditorData>(ReferencedVariableAsset), OutVariables);
+		GetInternalVariables(GetEditorData<const UUAFRigVMAssetEditorData>(ReferencedVariableAsset), OutVariables, bIncludeInputScope);
 	}
 	
 	// Append each set of referenced shared struct variables, sorted by their property offset (can differ from its declaration)
@@ -546,6 +600,18 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		for (TFieldIterator<FProperty> It(ReferencedVariableStruct); It; ++It)
 		{
 			const FProperty* Property = *It;
+
+			// Validate before building the external variable: Make() asserts on member types with no
+			// RigVM representation (e.g. FText). The compiled-bag gather skips such members; this gather
+			// must skip the same set to keep the layouts aligned.
+			const FAnimNextParamType ParamType = FAnimNextParamType::FromProperty(Property);
+			const FRigVMTemplateArgumentType RigVMArgumentType = ParamType.ToRigVMTemplateArgument();
+			if (!RigVMArgumentType.IsValid() || RigVMArgumentType.IsUnknownType())
+			{
+				UE_LOGF(LogRigVM, Error, "%ls: Property '%ls' of type '%ls' is not valid.", *ReferencedVariableStruct->GetName(), *Property->GetName(), *Property->GetCPPType());
+				continue;
+			}
+
 			const FGuid Guid = IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Property->GetFName(), ReferencedVariableStruct);
 			const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Guid, Property, nullptr);
 			if (!Variable.IsValid(true))
@@ -575,14 +641,40 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 			OutVariables.Append(RigVMExternalVariables);
 		}
 	}
+
+	// Referenced sources can carry overlapping names. The compile keeps the first occurrence
+	// in the combined bag, so keep the first occurrence here too.
+	TSet<FName> SeenNames;
+	SeenNames.Reserve(OutVariables.Num());
+	for (int32 VariableIndex = 0; VariableIndex < OutVariables.Num(); )
+	{
+		bool bAlreadySeen = false;
+		SeenNames.Add(OutVariables[VariableIndex].GetName(), &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			OutVariables.RemoveAt(VariableIndex);
+		}
+		else
+		{
+			++VariableIndex;
+		}
+	}
 }
 
-void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables)
+void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables, bool bIncludeInputScope)
 {
 	TArray<TPair<FName, FAnimNextParamType>> VariableInfo;
 	TArray<FRigVMExternalVariable> AssetVariables;
-	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([AssetName = EditorData->GetAssetName(), &AssetVariables, &VariableInfo](const UAnimNextVariableEntry* Entry)
+	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([AssetName = EditorData->GetAssetName(), bIncludeInputScope, &AssetVariables, &VariableInfo](const UAnimNextVariableEntry* Entry)
 	{
+		// Input-scope variables live in the root input variable context, not the instance layout;
+		// exclude them to match the compiled property bags. bIncludeInputScope keeps them so Get
+		// nodes resolve during load/edit.
+		if (!bIncludeInputScope && UE::UAF::IsExternallyAccessible(Entry->GetVariableScope()))
+		{
+			return true;
+		}
+
 		const FAnimNextParamType& EntryType = Entry->GetType();
 
 		// Skip variables whose type object is missing - to prevent downstream breakage due to invalid type
@@ -592,7 +684,7 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 			return true;
 		}
 
-		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Entry->GetGuid(), Entry->GetVariableName(), EntryType.ToString(), const_cast<UObject*>(EntryType.GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
+		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Entry->GetGuid(), Entry->GetVariableName(), EntryType.ToString(), const_cast<UObject*>(EntryType.GetValueTypeObject()), UE::UAF::IsCrossAssetVisible(Entry->GetVariableScope()), false);
 		if (!Variable.IsValid(true))
 		{
 			UE_LOGF(LogRigVM, Error, "%ls: Property '%ls' of type '%ls' is not valid.", *AssetName, *Entry->GetName(), *Variable.GetExtendedCPPType().ToString());
@@ -612,6 +704,11 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		const FAnimNextGetVariableCompileContext GetVariableCompileContext = EditorData->GetVariableCompileContext(Settings, CompileContext);
 		for (const FAnimNextProgrammaticVariable& ProgrammaticVariable : GetVariableCompileContext.GetProgrammaticVariables())
 		{
+			if (!bIncludeInputScope && UE::UAF::IsExternallyAccessible(ProgrammaticVariable.Scope))
+			{
+				continue;
+			}
+
 			const FAnimNextParamType& VariableType = ProgrammaticVariable.GetType();
 			if (VariableType.RequiresTypeObject() && VariableType.GetValueTypeObject() == nullptr)
 			{
@@ -686,6 +783,13 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 		{
 			TConstStructView<FAnimNextVariableBindingData> Binding = InVariable->GetBinding();
 			if(!Binding.IsValid() || !Binding.Get<FAnimNextVariableBindingData>().IsValid())
+			{
+				return;
+			}
+
+			// A binding on a non-Input variable is inert; executing it would write a scope that forbids
+			// external feeds
+			if(InVariable->GetVariableScope() != EUAFVariableScope::Input)
 			{
 				return;
 			}
@@ -804,12 +908,12 @@ void FUtils::EnsureVariableIsPublic(UUAFRigVMAssetEditorData* InEditorData, FNam
 		return;
 	}
 
-	if (IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(InEditorData->FindEntry(InVariableName)))
+	if (IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(InEditorData->FindEntry(InVariableName)))
 	{
-		if (Export->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
+		if (!UE::UAF::IsCrossAssetVisible(Variable->GetVariableScope()))
 		{
 			FCompilationScope CompileScope(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), GetAsset(InEditorData));
-			Export->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public, bSetupUndoRedo);
+			Variable->SetVariableScope(EUAFVariableScope::Internal, bSetupUndoRedo);
 		}
 	}
 }
@@ -1707,9 +1811,13 @@ void FUtils::GetAssetVariableExports(const UUAFRigVMAssetEditorData* InEditorDat
 			const bool bReferencedVariableEntry = EnumHasAnyFlags(InFlags, EAnimNextExportedVariableFlags::Referenced);
 			// Only mark variable as declared when retrieving exports for the asset which actually contains it (non-recursive)
 			EAnimNextExportedVariableFlags Flags = bReferencedVariableEntry ? InFlags : EAnimNextExportedVariableFlags::Declared | InFlags;
-			if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+			if(UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope()))
 			{
 				Flags |= EAnimNextExportedVariableFlags::Public;
+			}
+			if(VariableEntry->GetVariableScope() == EUAFVariableScope::Input)
+			{
+				Flags |= EAnimNextExportedVariableFlags::Input;
 			}
 
 			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(VariableEntry->GetExportName(), VariableEntry->GetExportType(), VariableEntry->GetGuid(), Flags);
@@ -2123,7 +2231,7 @@ void FUtils::GetVariableNames(UUAFRigVMAssetEditorData* InEditorData, TArray<FNa
 	{
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
-			if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+			if(UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope()))
 			{
 				OutVariableNames.Add(Entry->GetEntryName());
 			}
@@ -2198,7 +2306,7 @@ void FUtils::DeleteVariable(UAnimNextVariableEntry* VariableEntry, bool bSetupUn
 		UUAFRigVMAssetEditorData* EditorData = GetEditorData<UUAFRigVMAssetEditorData>(OuterRigVMAsset);
 
 		// Replace reference across project for public variables
-		const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
+		const bool bIsPublicVariable = UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope());
 		if (bIsPublicVariable)
 		{
 			constexpr bool bForceLoadReferencingAssets = false;
@@ -2231,7 +2339,7 @@ void FUtils::RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName N
 		const FAnimNextSoftVariableReference ReplaceReference = FAnimNextSoftVariableReference::FromName(NewName, OuterRigVMAsset);
 		
 		// Replace reference across project for public variables
-		const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
+		const bool bIsPublicVariable = UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope());
 		if (bIsPublicVariable)
 		{
 			constexpr bool bForceLoadReferencingAssets = false;
@@ -2251,29 +2359,36 @@ UAnimNextVariableEntry* FUtils::MoveVariableToAsset(UAnimNextVariableEntry* Vari
 	{
 		if (UUAFRigVMAsset* CurrentOuter = VariableEntry->GetTypedOuter<UUAFRigVMAsset>())
 		{
-			FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_MoveVariableToAsset", "Modified Assets Move Variable"), MakeConstArrayView({ CurrentOuter, NewOuter }));
-
 			UUAFRigVMAssetEditorData* CurrentEditorData = GetEditorData(CurrentOuter);
 			UUAFRigVMAssetEditorData* NewEditorData = GetEditorData(NewOuter);
-						
+
+			// A scope the target cannot declare downgrades to the closest one it can
+			const EUAFVariableScope SourceScope = VariableEntry->GetVariableScope();
+			const EUAFVariableScope TargetScope = NewEditorData->GetClosestDeclarableVariableScope(SourceScope);
+
+			FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_MoveVariableToAsset", "Modified Assets Move Variable"), MakeConstArrayView({ CurrentOuter, NewOuter }));
+
 			FString DefaultValueString;
 			VariableEntry->GetDefaultValueString(DefaultValueString);
 
 			UAnimNextVariableEntry* NewEntry = NewEditorData->AddVariable(VariableEntry->GetVariableName(), VariableEntry->GetType(), DefaultValueString, bSetupUndoRedo, bPrintPythonCommands);
 			check(NewEntry);
 
-			TInstancedStruct<FAnimNextVariableBindingData> BindingCopy = VariableEntry->Binding.BindingData;
-			NewEntry->SetBinding(MoveTemp(BindingCopy));
+			// Set the scope before the binding; a binding is only accepted on an Input-scope variable
+			NewEntry->SetVariableScope(TargetScope, bSetupUndoRedo);
 
-			NewEntry->SetExportAccessSpecifier(NewOuter->IsA<UUAFSharedVariables>()
-				? EAnimNextExportAccessSpecifier::Public
-				: VariableEntry->GetExportAccessSpecifier());
+			// A downgraded variable loses its binding
+			if (TargetScope == SourceScope)
+			{
+				TInstancedStruct<FAnimNextVariableBindingData> BindingCopy = VariableEntry->Binding.BindingData;
+				NewEntry->SetBinding(MoveTemp(BindingCopy));
+			}
 
 			const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), CurrentOuter);
 			const FAnimNextSoftVariableReference ReplaceReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), NewOuter);
 
 			// Replace reference across project for public variables
-			const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
+			const bool bIsPublicVariable = UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope());
 			if (bIsPublicVariable)
 			{
 				constexpr bool bForceLoadReferencingAssets = false;
@@ -2312,7 +2427,7 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 		VariableEntry->SetType(NewType);
 
 		// Replace reference across project for public variables
-		const bool bIsAPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
+		const bool bIsAPublicVariable = UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope());
 		if (bIsAPublicVariable)
 		{
 			constexpr bool bForceLoadReferencingAssets = false;
@@ -2496,14 +2611,40 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 	const UObject* FindOuterObject = ReferenceToFind.GetObject();
 	const bool bReplacingWithNone = ReferenceToReplaceWith.IsNone();
 
+	const UUAFRigVMAsset* ThisAsset = GetAsset<UUAFRigVMAsset>(InEditorData);
+
+	// A cross-asset replacement target must be reachable from the referencing asset;
+	// promote a Local target so the replaced references resolve
+	if (!bReplacingWithNone && ReferenceToReplaceWith.GetObject() != nullptr && ReferenceToReplaceWith.GetObject() != ThisAsset)
+	{
+		if (UUAFRigVMAsset* ReplaceProviderAsset = const_cast<UUAFRigVMAsset*>(Cast<UUAFRigVMAsset>(ReferenceToReplaceWith.GetObject())))
+		{
+			EnsureVariableIsPublic(GetEditorData(ReplaceProviderAsset), ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
+		}
+	}
+
 	// Two pass iteration to prevent mutation during the loop
 	TArray<UE::UAF::UncookedOnly::FUAFVariableReferenceSite> MatchingSites;
 	InEditorData->ForEachVariableReference(
-		[ReferenceToFind, FindOuterObject, bReplacingWithNone, bForceReplace, ReferenceToReplaceWith, &MatchingSites](const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& Site)
+		[InEditorData, ThisAsset, ReferenceToFind, FindOuterObject, bReplacingWithNone, bForceReplace, ReferenceToReplaceWith, &MatchingSites](const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& Site)
 		{
 			const bool bNameMatches = Site.Reference.GetName() == ReferenceToFind.GetName();
-			const bool bObjectMatches = Site.Reference.GetObject() == FindOuterObject;
+			bool bObjectMatches = Site.Reference.GetObject() == FindOuterObject;
 			const bool bInvalidReplace = !bReplacingWithNone && !bForceReplace && !ReferenceToReplaceWith.IsValid();
+
+			// A plain (name-only) variable node reports this asset as its source, but can reference
+			// another asset's variable. When a cross-asset search names a variable this asset does not
+			// declare, treat the node as a match; the replace upgrades it to a fully qualified reference.
+			if (bNameMatches && !bObjectMatches && !bReplacingWithNone
+				&& Site.Reference.GetObject() == ThisAsset
+				&& ReferenceToReplaceWith.GetObject() != nullptr
+				&& ReferenceToReplaceWith.GetObject() != ThisAsset
+				&& Cast<const URigVMVariableNode>(Site.OwningObject) != nullptr
+				&& Cast<const UUAFSharedVariableNode>(Site.OwningObject) == nullptr
+				&& InEditorData->FindEntry(ReferenceToFind.GetName()) == nullptr)
+			{
+				bObjectMatches = true;
+			}
 
 			if (bNameMatches && bObjectMatches && !bInvalidReplace)
 			{
@@ -2647,8 +2788,69 @@ FAnimNextVariableReference FUtils::ParseVariableReferenceFromPin(const UEdGraphP
 	{
 		FAnimNextVariableReference::StaticStruct()->ImportText(*InPin->DefaultValue, &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
 	}
-	
+
 	return VariableReference;
+}
+
+bool FUtils::TryUpgradeLegacyVariableReferencePin(UEdGraphNode* InNode, FName InVariablePinName)
+{
+	if (InNode == nullptr)
+	{
+		return false;
+	}
+
+	// Reconstruction leaves two pins with this name: the live pin and the legacy orphan
+	UEdGraphPin* LivePin = nullptr;
+	UEdGraphPin* LegacyPin = nullptr;
+	for (UEdGraphPin* Pin : InNode->Pins)
+	{
+		if (Pin == nullptr || Pin->GetFName() != InVariablePinName || Pin->Direction != EGPD_Input)
+		{
+			continue;
+		}
+		(Pin->bOrphanedPin ? LegacyPin : LivePin) = Pin;
+	}
+
+	if (LivePin == nullptr || LegacyPin == nullptr)
+	{
+		return false;
+	}
+
+	// A live pin that already carries a reference is authored state - leave it
+	if (!ParseVariableReferenceFromPin(LivePin).IsNone() || ParseVariableReferenceFromPin(LegacyPin).IsNone())
+	{
+		return false;
+	}
+
+	InNode->Modify();
+	LivePin->Modify();
+	LivePin->DefaultValue = LegacyPin->DefaultValue;
+	LegacyPin->BreakAllPinLinks();
+	InNode->RemovePin(LegacyPin);
+	return true;
+}
+
+bool FUtils::IsInputScopeVariable(const FAnimNextVariableReference& InReference)
+{
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InReference.GetObject());
+	if (ProviderAsset == nullptr)
+	{
+		return true;
+	}
+
+	const UUAFRigVMAssetEditorData* ProviderEditorData = GetEditorData<const UUAFRigVMAssetEditorData>(ProviderAsset);
+	if (ProviderEditorData == nullptr)
+	{
+		return true;
+	}
+
+	const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(ProviderEditorData->FindEntry(InReference.GetName()));
+	if (VariableInterface == nullptr)
+	{
+		return true;
+	}
+
+	return VariableInterface->GetVariableScope() == EUAFVariableScope::Input;
 }
 
 void FUtils::PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin)

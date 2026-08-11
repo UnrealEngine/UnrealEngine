@@ -17,6 +17,7 @@ public:
 private:
 	//~ Begin UEdGraphNode Interface
 	UAFUNCOOKEDONLY_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
+	UAFUNCOOKEDONLY_API virtual void ReconstructNode() override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin UK2Node Interface

@@ -24,19 +24,19 @@ FName UAnimNextAnimationGraphEntry::GetExportName() const
 	return GraphName;
 }
 
-EAnimNextExportAccessSpecifier UAnimNextAnimationGraphEntry::GetExportAccessSpecifier() const
+EUAFVariableScope UAnimNextAnimationGraphEntry::GetExportScope() const
 {
 	return Access;
 }
 
-void UAnimNextAnimationGraphEntry::SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo)
+void UAnimNextAnimationGraphEntry::SetExportScope(EUAFVariableScope InScope, bool bSetupUndoRedo)
 {
 	if(bSetupUndoRedo)
 	{
 		Modify();
 	};
 
-	Access = InAccessSpecifier;
+	Access = InScope;
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAccessSpecifierChanged);
 }

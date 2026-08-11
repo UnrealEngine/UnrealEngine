@@ -5,6 +5,7 @@
 #include "MassCommonFragments.h"
 #include "Module/SystemReference.h"
 #include "UAF/UAFAssetData.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "MassUAFFragment.generated.h"
 
 
@@ -20,6 +21,10 @@ struct FMassUAFFragment : public FObjectWrapperFragment
 	TInstancedStruct<FUAFSystemFactoryAsset> Asset;
 
 	UE::UAF::FSystemReference SystemReference;
+
+	// Root input variable context for this entity's system. The fragment outlives system
+	// swaps, so externally-written Input values persist across them.
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
 };
 
 template<> 

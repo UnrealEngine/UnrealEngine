@@ -14,8 +14,10 @@
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMModel/RigVMController.h"
+#include "AnimNextExports.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SGraphPinVariableReference"
@@ -44,7 +46,8 @@ void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin
 		WeakFilterAsset = Asset;
 	}
 
-	check(CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get()) == FAnimNextVariableReference::StaticStruct());
+	// The graph pin factory assigns this widget to any FAnimNextVariableReference-derived pin.
+	check(CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get())->IsChildOf(FAnimNextVariableReference::StaticStruct()));
 	if (URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node))
 	{
 		ModelPin = RigVMEdGraphNode->GetModelPinFromPinPath(InPin->GetName());
@@ -79,7 +82,20 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		UpdateCachedData();
 	});
 
-	if (WeakFilterAsset.Get() != nullptr)
+	// External input references (e.g. the component Get/Set Variable nodes) reach only
+	// Input-scope variables.
+	const UScriptStruct* PinStruct = GraphPinObj != nullptr ? Cast<UScriptStruct>(GraphPinObj->PinType.PinSubCategoryObject.Get()) : nullptr;
+	const bool bInputVariablesOnly = PinStruct != nullptr && PinStruct->IsChildOf(FUAFInputVariableReference::StaticStruct());
+
+	if (bInputVariablesOnly)
+	{
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Input;
+			OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+		});
+	}
+	else if (WeakFilterAsset.Get() != nullptr)
 	{
 		Args.OnIsContextSensitive = FOnIsContextSensitive::CreateLambda([this]()
 		{
@@ -92,16 +108,18 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 
 		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
 		{
+			// Input-scope variables are selectable: Get nodes read them, and forbidden Set
+			// nodes are caught at compile.
+			OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+
 			// If we are context-sensitive and we have an asset, we allow private variable references from that asset
 			if (bIsContextSensitive && WeakFilterAsset.Get())
 			{
 				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
-				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
 			}
 			else
 			{
 				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
-				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
 			}
 		});
 	}

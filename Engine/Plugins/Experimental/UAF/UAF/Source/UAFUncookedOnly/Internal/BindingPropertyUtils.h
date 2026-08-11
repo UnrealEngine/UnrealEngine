@@ -35,6 +35,7 @@ namespace UE::UAF::UncookedOnly
 		FunctionNotCallableCrossAsset,
 		VariableNotFound,
 		VariableIncompatible,
+		VariableNotVisibleCrossAsset,
 		SubPropertyNotFound,
 	};
 

@@ -15,6 +15,7 @@ struct FUAFSystemFactoryAsset;
 class UUAFSystem;
 struct FAnimNextParamType;
 struct FAnimNextVariableReference;
+struct FUAFInputVariableReference;
 struct FAnimNextModuleInstance;
 enum class EAnimNextModuleInitMethod : uint8;
 enum class EPropertyBagResult : uint8;
@@ -38,6 +39,7 @@ enum class ESystemDependency : uint8;
 struct FModuleTaskContext;
 struct FInjectionRequest;
 struct FModuleEventTickFunction;
+struct FUAFInputVariableContext;
 class FAnimNextModuleImpl;
 class ISystemOutputAdapter;
 }
@@ -45,6 +47,8 @@ class ISystemOutputAdapter;
 namespace UE::UAF::Tests
 {
 class FSystemReference_Creation;
+class FSystem_WorldNotRetainedAfterTeardown;
+struct FUAFComponentVariableAccessTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
@@ -73,6 +77,8 @@ private:
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FAnimNextModuleImpl;
 	friend UE::UAF::Tests::FSystemReference_Creation;
+	friend UE::UAF::Tests::FSystem_WorldNotRetainedAfterTeardown;
+	friend UE::UAF::Tests::FUAFComponentVariableAccessTests;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
 	friend UEntitySkeletonModifierStackImpl;
@@ -86,8 +92,11 @@ private:
 
 	// Construct an owning handle to a system instance.
 	// Constructs a FAnimNextModuleInstance for use by worker threads.
-	// Should be called only from the game thread
-	UE_API FSystemReference(TConstStructView<FUAFSystemFactoryAsset> InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
+	// Should be called only from the game thread.
+	// InInputVariableContext must supply the host's root input variable context. The
+	// host owns it (one level above the system) so externally-written Input values
+	// survive system swaps and re-registration.
+	UE_API FSystemReference(TConstStructView<FUAFSystemFactoryAsset> InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod, TSharedPtr<UE::UAF::FUAFInputVariableContext> InInputVariableContext);
 
 	// Starts up system pool
 	static void Init();
@@ -194,35 +203,46 @@ private:
 	// @param	InDependency			The kind of dependency to remove
 	UE_API void RemoveSystemEventDependency(FName InSystemEventName, FUAFWeakSystemReference InOtherSystem, FName InOtherSystemEventName, UE::UAF::ESystemDependency InDependency) const;
 
-	// Set the value of the specified variable
+	// Set the value of the specified Input variable
 	// Can be called on any thread.
-	// @param	InVariable			The variable we want to set
+	// @param	InVariable			The Input variable we want to set
 	// @param	InType				The type of the variable we want to set
 	// @param	InData				The data to set the variable with
 	// @return see EPropertyBagResult
-	UE_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const;
+	UE_API EPropertyBagResult SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const;
 
-	// Accesses the variable of the specified name for writing.
-	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
-	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access.
+	// Accesses the Input variable of the specified name for writing.
+	// Intended for copy-free, in-place writing of larger data structures & arrays; use ReadVariable to read.
 	// Can be called on any thread.
-	// @param	InVariable			The variable we want to access
+	// @param	InVariable			The Input variable we want to access
 	// @param	InType				The type of the variable we want to access
 	// @param	InFunction			Function that will be called to allow modification of the variables
 	// @return see EPropertyBagResult
-	UE_API EPropertyBagResult WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
+	UE_API EPropertyBagResult WriteVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
 
-	// Access a variable's value for read only.
+	// Access an Input variable's value for read only.
 	// This performs non-recursive locks on the system instance to ensure that concurrent access is respected, so care must be taken calling this from
 	// animation worker tasks as deadlocks can occur.
-	// Type must match strictly, no conversions are performed.
+	// Compatible value types convert on read.
 	// Can be called on any thread.
-	// @param	InVariable			The variable to get the value of
+	// @param	InVariable			The Input variable to get the value of
 	// @param	InType				The type of the variable
 	// @param	InFunction			Function that will be called if no errors occur
 	// @return see EPropertyBagResult
-	UE_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
-	
+	UE_API EPropertyBagResult ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+
+	// Access an Internal- or Local-scope variable's value for read only, via the instance's live container storage.
+	// Never reaches Input-scope variables; use ReadVariable for those.
+	// Debug and test tooling only.
+	// Should be called only from the game thread, outside the system's update.
+	UE_API EPropertyBagResult DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+
+	// Accesses an Internal- or Local-scope variable for writing, in place in the instance's live container storage.
+	// Never reaches Input-scope variables; use SetVariable/WriteVariable for those.
+	// Debug and test tooling only.
+	// Should be called only from the game thread, outside the system's update.
+	UE_API EPropertyBagResult DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
+
 	// Access the supplied system component for reading.
 	// Can be called on any thread.
 	// @param	InFunction			Function that will be called to access the struct

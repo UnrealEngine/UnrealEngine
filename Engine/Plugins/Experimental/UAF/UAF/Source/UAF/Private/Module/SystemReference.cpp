@@ -138,7 +138,7 @@ FSystemReference::FSystemReference(FAnimNextModuleInstance& InInstance)
 {
 }
 
-FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> AssetData, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
+FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> AssetData, UObject* InObject, EAnimNextModuleInitMethod InitMethod, TSharedPtr<UE::UAF::FUAFInputVariableContext> InInputVariableContext)
 {
 	check(IsInGameThread() || IsInParallelGameThread());
 	{
@@ -146,9 +146,12 @@ FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> Asse
 
 		check(AssetData.Get().Validate());
 
+		// The host owns the input variable context; the module never creates it lazily.
+		check(InInputVariableContext.IsValid());
+
 		FUAFSystemFactoryParams FactoryParams;
 		const UUAFSystem* System = nullptr;
-		
+
 		// Special case for system assets, no need to create a new system
 		if (AssetData.GetScriptStruct()->IsChildOf<FUAFSystemFactoryAsset_System>())
 		{
@@ -173,6 +176,7 @@ FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> Asse
 			Instance = &Private::GetPool().SystemInstances.Get(Handle);
 		}
 		Ptr = TSharedPtr<FAnimNextModuleInstance>(Instance, FCustomSystemDeleter(Handle));
+		Instance->InputVariableContext = MoveTemp(InInputVariableContext);
 		Instance->Initialize(FactoryParams);
 	}
 }
@@ -471,35 +475,53 @@ void FSystemReference::RemoveSystemEventDependency(FName InSystemEventName, FUAF
 	RemoveDependency(OtherInstance->GetObject(), *TickFunction, InSystemEventName, InDependency);
 }
 
-EPropertyBagResult FSystemReference::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
+EPropertyBagResult FSystemReference::SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
 {
 	using namespace UE::UAF;
 	if (IsValid())
 	{
-		return Ptr->SetProxyVariable(InVariable, InType, InData);
-	}
-	return EPropertyBagResult::PropertyNotFound;
-}
-		
-EPropertyBagResult FSystemReference::WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
-{
-	using namespace UE::UAF;
-	if (IsValid())
-	{
-		return Ptr->WriteProxyVariable(InVariable, InType, InFunction);
+		return Ptr->SetInputVariable(InVariable, InType, InData);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
 
-EPropertyBagResult FSystemReference::ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+EPropertyBagResult FSystemReference::WriteVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+{
+	using namespace UE::UAF;
+	if (IsValid())
+	{
+		return Ptr->WriteInputVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult FSystemReference::ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
 {
 	if (IsValid())
 	{
-		return Ptr->ReadVariableFromExternal(InVariable, InType, InFunction);
+		return Ptr->ReadInputVariable(InVariable, InType, InFunction);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
 	
+EPropertyBagResult FSystemReference::DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->DebugReadInternalVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult FSystemReference::DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->DebugWriteInternalVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
 {
 	using namespace UE::UAF;

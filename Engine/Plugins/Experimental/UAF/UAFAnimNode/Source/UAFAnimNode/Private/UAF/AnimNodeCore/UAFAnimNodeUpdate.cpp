@@ -181,6 +181,19 @@ namespace UE::UAF
 		WeightStackTop = *WeightStackTop.PrevStackEntry;
 	}
 
+	void FUAFAnimGraphUpdateContext::PushVariablesOwner(FUAFAssetInstance* InVariablesOwner)
+	{
+		check(InVariablesOwner != nullptr);
+		VariablesOwnerStack.Push(VariablesOwner);
+		VariablesOwner = InVariablesOwner;
+	}
+
+	void FUAFAnimGraphUpdateContext::PopVariablesOwner()
+	{
+		checkf(!VariablesOwnerStack.IsEmpty(), TEXT("Attempting to pop a variables owner when none was pushed."));
+		VariablesOwner = VariablesOwnerStack.Pop(EAllowShrinking::No);
+	}
+
 	void FUAFAnimGraphUpdateContext::SetTargetPhase(float InTargetPhase)
 	{
 		ensure(!TargetPhase.IsSet());

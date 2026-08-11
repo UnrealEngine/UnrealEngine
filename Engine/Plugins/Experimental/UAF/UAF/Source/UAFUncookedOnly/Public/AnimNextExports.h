@@ -22,6 +22,8 @@ enum class EAnimNextExportedVariableFlags : uint32
 	Write = 0x04,
 	Declared = 0x08,
 	Referenced = 0x10,
+	// Variable is Input-scope: reachable from outside UAF; read-only inside UAF
+	Input = 0x20,
 	Max
 };
 

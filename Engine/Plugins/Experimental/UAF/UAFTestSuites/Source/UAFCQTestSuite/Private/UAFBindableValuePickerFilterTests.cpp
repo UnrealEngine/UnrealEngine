@@ -114,9 +114,7 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 		FirePropertyChangeChain(&Condition, TEXT("Value"));
 		ASSERT_THAT(IsTrue(Condition.CompareValue.GetEnumClass() == EnumA));
 
-		// Second pick: EnumB. This is the scenario that the user reported as broken
-		// -- the picker used to lock to EnumA; with the fix they can switch freely,
-		// which is simulated here by setting Value.EnumClass to EnumB and re-firing.
+		// Second pick: EnumB. The picker must not lock to the first-picked enum class.
 		Condition.Value.SetEnumClass(EnumB);
 		FirePropertyChangeChain(&Condition, TEXT("Value"));
 		ASSERT_THAT(IsTrue(Condition.CompareValue.GetEnumClass() == EnumB));

@@ -7,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
 #include "UncookedOnlyUtils.h"
+#include "UAFAssetRegistryDataVersion.h"
 #include "Param/ParamType.h"
 #include "Param/ParamUtils.h"
 #include "Param/ParamCompatibility.h"
@@ -103,12 +104,26 @@ void SVariablePicker::RefreshEntries()
 	EAnimNextExportedVariableFlags FlagExclusionFilter = Args.FlagExclusionFilter;
 	Args.OnGetIncludeExcludeFilter.ExecuteIfBound(FlagInclusionFilter, FlagExclusionFilter);
 
+	// When the filter requires the Input flag, registry data cached before
+	// VariableDeclarationExportsIncludeScope never carries it. Unloaded stale assets stay
+	// hidden until resaved - loading every stale asset here is too slow.
+	const bool bRequiresScopeFlags = EnumHasAnyFlags(FlagInclusionFilter, EAnimNextExportedVariableFlags::Input);
+
 	// Add variables exposed on assets
 	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
 	if(UncookedOnly::FUtils::GetExportsOfTypeFromAssetRegistry<FAnimNextVariableDeclarationData>(Exports))
 	{
-		for(const TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : Exports)
+		for(TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : Exports)
 		{
+			if (bRequiresScopeFlags && UncookedOnly::FUtils::GetAssetRegistryDataVersion(ExportPair.Key) < UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeScope)
+			{
+				FAnimNextAssetRegistryExports VersionedExports;
+				if (UncookedOnly::FUtils::GetAssetExportsAtVersion(ExportPair.Key, UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeScope, /*bLoadIfStale=*/ false, VersionedExports))
+				{
+					ExportPair.Value = MoveTemp(VersionedExports);
+				}
+			}
+
 			if(ExportPair.Value.Exports.Num() > 0)
 			{
 				// Add a placeholder struct for this asset's properties

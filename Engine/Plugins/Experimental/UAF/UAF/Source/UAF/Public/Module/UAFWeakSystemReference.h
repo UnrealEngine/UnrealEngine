@@ -13,6 +13,7 @@
 class UUAFSystem;
 class UUAFAnimGraph;
 struct FAnimNextModuleInstance;
+struct FUAFInputVariableReference;
 
 namespace UE::UAF
 {
@@ -66,35 +67,36 @@ struct FUAFWeakSystemReference
 	UE_API void QueueInputTraitEvent(TSharedPtr<FAnimNextTraitEvent> InEvent) const;
 
 	// Set the value of the specified variable.
-	// Note: Sets the proxy variables that will be deferred-transferred to the system on its next ExecuteBindings_WT call.
+	// The value is staged in the root input variable context's write buffer. Evaluation
+	// sees it when the module flushes inputs at the top of its next tick; external
+	// reads observe it immediately.
 	// Can be called on any thread.
-	// @param	InVariable			The variable we want to set
+	// @param	InVariable			The Input variable we want to set
 	// @param	InType				The type of the variable we want to set
 	// @param	InData				The data to set the variable with
 	// @return see EPropertyBagResult
-	UE_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const;
+	UE_API EPropertyBagResult SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const;
 
-	// Accesses the variable of the specified name for writing.
-	// Note: Sets the proxy variables that will be deferred-transferred to the system on its next ExecuteBindings_WT call.
-	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
+	// Accesses the Input variable of the specified name for writing.
 	// This is intended to allow for copy-free writing of larger data structures & arrays, rather than read access.
 	// Can be called on any thread.
 	// @param	InVariable			The variable we want to access
 	// @param	InType				The type of the variable we want to access
 	// @param	InFunction			Function that will be called to allow modification of the variables
 	// @return see EPropertyBagResult
-	UE_API EPropertyBagResult WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
+	UE_API EPropertyBagResult WriteVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
 
-	// Access a variable's value for read only.
-	// This performs non-recursive locks on the system instance to ensure that concurrent access is respected, so care must be taken calling this from
-	// animation worker tasks as deadlocks can occur.
-	// Type must match strictly, no conversions are performed.
+	// Access an Input variable's value for read only.
+	// Reads through the root input variable context under its shared mutex; no system
+	// instance lock is taken. Returns the pending written value if queued, else the live
+	// value, else the compiled default.
+	// Compatible value types convert on read.
 	// Can be called on any thread.
 	// @param	InVariable			The variable to get the value of
 	// @param	InType				The type of the variable
 	// @param	InFunction			Function that will be called if no errors occur
 	// @return see EPropertyBagResult
-	UE_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+	UE_API EPropertyBagResult ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
 
 	// Access the supplied system component for reading.
 	// Can be called on any thread.

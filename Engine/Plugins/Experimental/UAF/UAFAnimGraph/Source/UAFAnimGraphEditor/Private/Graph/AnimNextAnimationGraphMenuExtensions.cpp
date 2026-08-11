@@ -371,7 +371,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						FRigVMTrait_AnimNextPublicVariables NewTrait;
 						UUAFSharedVariables* Asset = CastChecked<UUAFSharedVariables>(InAssetData.GetAsset());
 						NewTrait.InternalAsset = Asset;
-						const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
+						const FInstancedPropertyBag& VariableDefaults = Asset->GetInternalVariableDefaults();
 						if (VariableDefaults.GetPropertyBagStruct())
 						{
 							TConstArrayView<FPropertyBagPropertyDesc> Descs = VariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();

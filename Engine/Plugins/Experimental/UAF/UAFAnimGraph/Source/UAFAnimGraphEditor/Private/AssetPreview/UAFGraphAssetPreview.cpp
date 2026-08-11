@@ -51,7 +51,7 @@ bool SUAFGraphAssetPreview::OnSameTypeAssetSelected(const FAssetData& InAssetDat
 		&& UAFSceneDescription->SkeletalMesh )
 	{
 		const UUAFSystem* Module = UAFComponent->GetSystemReference().GetSystem();
-		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Module), Graph));
+		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FUAFInputVariableReference::FromName("Graph", Module), Graph));
 		bAssetValidForPreview = true;
 	}
 

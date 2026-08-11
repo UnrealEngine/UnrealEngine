@@ -20,7 +20,11 @@
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
 #include "Common/UAFVariableDragDropContext.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFVariableScope.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GraphEditorSchemaActions)
@@ -273,6 +277,22 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 			UUAFRigVMAsset* UsingRigVMAsset = ParentGraph->GetTypedOuter<UUAFRigVMAsset>();
 			if (UsingRigVMAsset && UsingRigVMAsset != VariableOwningRigVMAsset)
 			{
+				if (UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
+				{
+					if (IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(VariableOwnerEditorData->FindEntry(InName)))
+					{
+						if (VariableInterface->GetVariableScope() == EUAFVariableScope::Input && !bIsGetter)
+						{
+							Controller->CancelUndoBracket();
+
+							FNotificationInfo Info(LOCTEXT("InputVariableSetRejected", "'Set' is not allowed on Input variables - they are read-only inside UAF (set from outside UAF).\nUse a 'Get' node, or change the variable's scope to Internal or Local."));
+							Info.ExpireDuration = 5.0f;
+							FSlateNotificationManager::Get().AddNotification(Info);
+							return nullptr;
+						}
+					}
+				}
+
 				UE::UAF::UncookedOnly::FUtils::EnsureVariableIsPublic(UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset), InName);
 				UE::UAF::UncookedOnly::FUtils::EnsureSharedVariableDependency(UE::UAF::UncookedOnly::FUtils::GetEditorData(UsingRigVMAsset), VariableOwningRigVMAsset);
 			}
@@ -348,18 +368,35 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						FCanExecuteAction()
 					));
 
-				Section.AddMenuEntry(
-					"SetVariable",
-					FText::Format(LOCTEXT("SetterFormat", "Set {0}"), FText::FromName(Context->Name)),
-					FText::Format(LOCTEXT("SetterTooltipFormat", "Adds a setter node for variable {0}"), FText::FromName(Context->Name)),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([AddNodeLambda, Context]
+				// Input-scope variables are read-only inside UAF.
+				bool bAllowSet = true;
+				if (!Context->SourceObjectPath.IsEmpty())
+				{
+					if (const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(Context->SourceObjectPath)))
+					{
+						if (const UUAFRigVMAssetEditorData* SourceEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SourceAsset))
 						{
-							AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, false);
-						}),
-						FCanExecuteAction()
-					));
+							const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(SourceEditorData->FindEntry(Context->Name));
+							bAllowSet = Variable == nullptr || Variable->GetVariableScope() != EUAFVariableScope::Input;
+						}
+					}
+				}
+
+				if (bAllowSet)
+				{
+					Section.AddMenuEntry(
+						"SetVariable",
+						FText::Format(LOCTEXT("SetterFormat", "Set {0}"), FText::FromName(Context->Name)),
+						FText::Format(LOCTEXT("SetterTooltipFormat", "Adds a setter node for variable {0}"), FText::FromName(Context->Name)),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateLambda([AddNodeLambda, Context]
+							{
+								AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, false);
+							}),
+							FCanExecuteAction()
+						));
+				}
 			}));
 		}
 

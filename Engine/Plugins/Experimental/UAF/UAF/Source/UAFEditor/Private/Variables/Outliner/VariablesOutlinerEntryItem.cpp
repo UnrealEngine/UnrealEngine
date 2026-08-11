@@ -14,6 +14,7 @@
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "AnimNextRigVMAssetEditorData.h"
 #include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerTreeItem"
@@ -155,41 +156,56 @@ bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 	return FUtils::IsValidParameterNameForEntry(WeakEntry.Get(), InNewName, OutErrorMessage);
 }
 
-void FVariablesOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const
+EUAFVariableScope FVariablesOutlinerEntryItem::GetVariableScope() const
 {
-	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
-	if(Export == nullptr)
+	if (const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntry.Get()))
+	{
+		return Variable->GetVariableScope();
+	}
+
+	return EUAFVariableScope::Local;
+}
+
+void FVariablesOutlinerEntryItem::SetVariableScope(EUAFVariableScope InScope) const
+{
+	UAnimNextVariableEntry* Entry = WeakEntry.Get();
+	IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(Entry);
+	if (Variable == nullptr || Variable->GetVariableScope() == InScope)
 	{
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
-	Export->SetExportAccessSpecifier(InSpecifier);
+	FScopedTransaction Transaction(LOCTEXT("SetVariableScopeTransaction", "Set Variable Scope"));
+	Variable->SetVariableScope(InScope);
 }
 
-EAnimNextExportAccessSpecifier FVariablesOutlinerEntryItem::GetAccessSpecifier() const
+TConstArrayView<EUAFVariableScope> FVariablesOutlinerEntryItem::GetAllowedScopes() const
 {
-	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
-	if(Export == nullptr)
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
 	{
-		return EAnimNextExportAccessSpecifier::Public;
-	}
-
-	return Export->GetExportAccessSpecifier();
-}
-
-bool FVariablesOutlinerEntryItem::CanSetAccessSpecifier() const
-{
-	if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
-	{
-		if (UUAFRigVMAsset* OuterAsset = Entry->GetTypedOuter<UUAFRigVMAsset>())
+		if (const UUAFRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
-			// Disable toggling public/private for pure UUAFSharedVariables objects				
-			return ExactCast<UUAFSharedVariables>(OuterAsset) == nullptr;	
+			return EditorData->GetAllowedVariableScopes();
 		}
 	}
 
-	return false;
+	return {};
+}
+
+FText FVariablesOutlinerEntryItem::GetScopeRestrictionTooltip() const
+{
+	const UAnimNextVariableEntry* Entry = WeakEntry.Get();
+	if (Entry != nullptr && Entry->GetBinding().IsValid())
+	{
+		return LOCTEXT("ScopeLockedByBindingTooltip", "This variable has a binding, which is only allowed on Input scope. Clear the binding to choose another scope.");
+	}
+
+	return FText::GetEmpty();
+}
+
+bool FVariablesOutlinerEntryItem::CanSetVariableScope() const
+{
+	return !IsReadOnly() && WeakEntry.IsValid() && GetAllowedScopes().Num() > 1;
 }
 
 FStringView FVariablesOutlinerEntryItem::GetCategoryPath() const

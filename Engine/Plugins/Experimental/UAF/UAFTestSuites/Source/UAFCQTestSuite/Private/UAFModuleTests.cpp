@@ -10,6 +10,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AnimNextTest.h"
 #include "Module/SystemReference.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/AnimNextModule.h"
@@ -633,7 +634,7 @@ bool FSystemReference_Creation::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 	// Needs a world context object, otherwise tick function creation fails.
-	FSystemReference SystemRef(FUAFSystemFactoryAsset_System(Asset), FUtils::GetWorld(), EAnimNextModuleInitMethod::None);
+	FSystemReference SystemRef(FUAFSystemFactoryAsset_System(Asset), FUtils::GetWorld(), EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
 	UE_RETURN_ON_ERROR(SystemRef.IsValid(), "FSystemReference_Creation -> Failed to create System");
 
 	const FTickFunction* TickFunction = SystemRef.FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);

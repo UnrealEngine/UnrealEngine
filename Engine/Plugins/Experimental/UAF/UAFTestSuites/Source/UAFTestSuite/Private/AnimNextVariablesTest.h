@@ -134,6 +134,20 @@ struct FAnimNextParamTypeTestStruct
 //	TArray<TSoftClassPtr<UObject>> SoftClassPtrArray;
 };
 
+// Mirrors native structs like FActorRecordedProperty: a supported member next to an FText
+// member, a type with no RigVM representation
+USTRUCT(BlueprintInternalUseOnly)
+struct FAnimNextUnsupportedMemberTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bEnabled = false;
+
+	UPROPERTY()
+	FText Label;
+};
+
 USTRUCT(meta=(ExecuteContext="FAnimNextExecuteContext", Hidden, DocumentationPolicy="None"))
 struct FAnimNextTests_TestBase : public FRigVMStructMutable
 {

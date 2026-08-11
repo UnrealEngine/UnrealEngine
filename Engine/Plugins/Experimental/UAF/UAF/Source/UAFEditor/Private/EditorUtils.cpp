@@ -483,10 +483,30 @@ bool FUtils::OpenFunctionInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceE
 		return false;
 	}
 
+	// Undo/redo can recreate the function while callers still hold the replaced node.
+	if (const IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (const FRigVMClient* Client = Host->GetRigVMClient())
+		{
+			if (URigVMFunctionLibrary* FunctionLibrary = Client->GetFunctionLibrary())
+			{
+				FunctionNode = FunctionLibrary->FindFunction(FunctionNode->GetFName());
+			}
+		}
+	}
+	if (FunctionNode == nullptr)
+	{
+		return false;
+	}
+
 	const UE::Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
 	const FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
 
 	UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
+	if (Asset == nullptr)
+	{
+		return false;
+	}
 	const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
 	const FWorkspaceOutlinerItemExport AssetExport = UE::UAF::UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
 	if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)

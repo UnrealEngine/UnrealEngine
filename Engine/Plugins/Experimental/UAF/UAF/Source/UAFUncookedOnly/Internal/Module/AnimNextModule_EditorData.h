@@ -56,10 +56,10 @@ private:
 	// UUAFRigVMAssetEditorData interface
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
 	virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
+	virtual TConstArrayView<EUAFVariableScope> GetAllowedVariableScopes() const override;
 	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
 	virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) override;
-	virtual void CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const override;
 
 private:
 	UPROPERTY()

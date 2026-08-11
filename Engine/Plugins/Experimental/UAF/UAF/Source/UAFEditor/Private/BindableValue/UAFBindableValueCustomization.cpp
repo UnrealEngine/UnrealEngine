@@ -916,13 +916,19 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetBindingTransaction", "Set Binding"));
 	
-		const UUAFSharedVariables* SourceVariableAsset = Cast<UUAFSharedVariables>(InBinding.SourceVariable.GetObject());
+		// Any cross-asset variable source needs promotion, not only shared-variables assets:
+		// a Local variable of a module/system picked (or dropped) here would otherwise bind
+		// but never resolve at runtime
+		const UUAFRigVMAsset* SourceVariableAsset = Cast<UUAFRigVMAsset>(InBinding.SourceVariable.GetObject());
 		if (SourceVariableAsset && CurrentRigVMAsset.IsValid() && SourceVariableAsset != CurrentRigVMAsset.Get())
 		{
 			// Promote variable to public if necessary
 			UncookedOnly::FUtils::EnsureVariableIsPublic(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SourceVariableAsset), InBinding.SourceVariable.GetName());
 			// Introduce shared variables reference if required
-			UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceVariableAsset);
+			if (const UUAFSharedVariables* SourceSharedVariables = Cast<UUAFSharedVariables>(SourceVariableAsset))
+			{
+				UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceSharedVariables);
+			}
 		}
 	
 		// Promote function to public if necessary

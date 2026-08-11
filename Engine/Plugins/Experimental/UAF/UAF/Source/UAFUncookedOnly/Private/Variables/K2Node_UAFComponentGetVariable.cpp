@@ -12,7 +12,9 @@
 #include "Component/AnimNextComponent.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
+#include "Logging/TokenizedMessage.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/VariableScopeInputFixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_UAFComponentGetVariable)
 
@@ -26,6 +28,11 @@ UK2Node_UAFComponentGetVariable::UK2Node_UAFComponentGetVariable()
 void UK2Node_UAFComponentGetVariable::ReconstructNode()
 {
 	Super::ReconstructNode();
+
+	if (UE::UAF::UncookedOnly::FUtils::TryUpgradeLegacyVariableReferencePin(this, TEXT("Variable")))
+	{
+		CachePinType();
+	}
 
 	PropagateCachedTypeToPin();
 }
@@ -104,6 +111,13 @@ void UK2Node_UAFComponentGetVariable::ValidateNodeDuringCompilation(FCompilerRes
 	const FAnimNextVariableReference VariableReference = UE::UAF::UncookedOnly::FUtils::ParseVariableReferenceFromPin(VariablePin);
 	if (VariableReference.IsValid())
 	{
+		// The lookup resolves any scope, so check Input scope explicitly.
+		if (!UE::UAF::UncookedOnly::FUtils::IsInputScopeVariable(VariableReference))
+		{
+			const TSharedRef<FTokenizedMessage> Message = MessageLog.Error(*FString::Printf(TEXT("@@ variable '%s' is not Input scope. Only Input-scope variables can be read through the UAF component; change its scope to Input, or remove this node."), *VariableReference.GetName().ToString()), this);
+			UE::UAF::UncookedOnly::FVariableScopeInputFixer::AddFixToken(Message, VariableReference);
+		}
+
 		const FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
 		const FAnimNextParamType PinType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin
 		const UE::UAF::FParamCompatibility Compatibility = UE::UAF::FParamUtils::GetCompatibility(Type, PinType);

@@ -220,6 +220,12 @@ void FAnimNextEditorModule::StartupModule()
 		"AnimNextVariableReference",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
 
+	// The Input-typed reference shares the variable picker; details-panel properties
+	// of this type get the same customization as the base reference
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFInputVariableReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
+
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"AnimNextFunctionReference",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextFunctionReferenceDetails>(); }));
@@ -702,6 +708,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextParamType");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFInputVariableReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFunctionReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
@@ -1216,20 +1223,26 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				}
 			}
 
-			TSharedRef<FAnimNextSchemaAction_Variable> SetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set);
-			TSharedRef<FAnimNextSchemaAction_Variable> GetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
-
-			if (!InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+			// Input-scope variables are read-only inside UAF: offer only a Get node, not Set.
+			TArray<TSharedRef<FAnimNextSchemaAction_Variable>, TInlineAllocator<2>> VariableActions;
+			if (VariableInfo.Scope != EUAFVariableScope::Input)
 			{
-				const FString VarPluginLabel = GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName());
-				SetAction->SecondaryLabel = VarPluginLabel;
-				GetAction->SecondaryLabel = VarPluginLabel;
+				VariableActions.Add(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
 			}
+			VariableActions.Add(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
 
 			if (!ProcessedVariables.Contains(VariableInfo))
 			{
-				InContextMenuBuilder.AddAction(MoveTemp(SetAction));
-				InContextMenuBuilder.AddAction(MoveTemp(GetAction));
+				const bool bShowPluginLabel = !InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>();
+				const FString VarPluginLabel = bShowPluginLabel ? GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName()) : FString();
+				for (TSharedRef<FAnimNextSchemaAction_Variable>& VariableAction : VariableActions)
+				{
+					if (bShowPluginLabel)
+					{
+						VariableAction->SecondaryLabel = VarPluginLabel;
+					}
+					InContextMenuBuilder.AddAction(MoveTemp(VariableAction));
+				}
 			}
 
 			ProcessedVariables.AddUnique(VariableInfo);
@@ -1253,7 +1266,9 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 						if (AssetEditorData != EditorData)
 						{
 							VariableInfoArray.Reset();
-							AssetEditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::All);
+							// Another asset's variables: only the cross-asset-visible ones are
+							// usable from this graph (a Local pick could only fail at compile)
+							AssetEditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
 							for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 							{
 								if (ProcessedVariables.Contains(VariableInfo))
@@ -1270,17 +1285,29 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 									}
 								}
 
-								TSharedRef<FAnimNextSchemaAction_Variable> SetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set);
+								// Input-scope variables are read-only inside UAF: offer only a Get node.
+								const bool bAllowSet = VariableInfo.Scope != EUAFVariableScope::Input;
 								TSharedRef<FAnimNextSchemaAction_Variable> GetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
+								TSharedPtr<FAnimNextSchemaAction_Variable> SetAction;
+								if (bAllowSet)
+								{
+									SetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set);
+								}
 
 								if (!InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>())
 								{
 									const FString VarPluginLabel = GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName());
-									SetAction->SecondaryLabel = VarPluginLabel;
 									GetAction->SecondaryLabel = VarPluginLabel;
+									if (SetAction.IsValid())
+									{
+										SetAction->SecondaryLabel = VarPluginLabel;
+									}
 								}
 
-								InContextMenuBuilder.AddAction(MoveTemp(SetAction));
+								if (SetAction.IsValid())
+								{
+									InContextMenuBuilder.AddAction(SetAction.ToSharedRef());
+								}
 								InContextMenuBuilder.AddAction(MoveTemp(GetAction));
 							}
 						}

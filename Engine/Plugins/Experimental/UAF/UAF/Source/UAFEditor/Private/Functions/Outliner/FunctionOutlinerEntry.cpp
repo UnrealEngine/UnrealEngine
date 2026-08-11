@@ -18,10 +18,10 @@ class SInlineEditableTextBlock;
 namespace UE::UAF::Editor
 {
 
-const FSceneOutlinerTreeItemType FFunctionsOutlinerEntryItem::Type(&FOutlinerEntryItem::Type);
+const FSceneOutlinerTreeItemType FFunctionsOutlinerEntryItem::Type(&FOutlinerAccessSpecifierItem::Type);
 
 FFunctionsOutlinerEntryItem::FFunctionsOutlinerEntryItem(const FItemData& ItemData)
-	: FOutlinerEntryItem(FFunctionsOutlinerEntryItem::Type, {ItemData.Asset, ItemData.SortValue}),
+	: FOutlinerAccessSpecifierItem(FFunctionsOutlinerEntryItem::Type, {ItemData.Asset, ItemData.SortValue}),
 		WeakLibraryNode(ItemData.LibraryNode)
 {
 	Flags.bIsExpanded = false;
@@ -145,18 +145,18 @@ FStringView FFunctionsOutlinerEntryItem::GetCategoryPath() const
 	return FStringView();
 }
 
-void FFunctionsOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const
+void FFunctionsOutlinerEntryItem::SetExportScope(const EUAFVariableScope& InScope) const
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
 	{
 		if (UUAFRigVMAssetEditorData* EditorData = Node->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
-			EditorData->MarkFunctionPublic(Node->GetFName(), InSpecifier == EAnimNextExportAccessSpecifier::Public);
+			EditorData->MarkFunctionPublic(Node->GetFName(), UE::UAF::IsCrossAssetVisible(InScope));
 		}
 	}
 }
 
-EAnimNextExportAccessSpecifier FFunctionsOutlinerEntryItem::GetAccessSpecifier() const
+EUAFVariableScope FFunctionsOutlinerEntryItem::GetExportScope() const
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
 	{
@@ -164,17 +164,17 @@ EAnimNextExportAccessSpecifier FFunctionsOutlinerEntryItem::GetAccessSpecifier()
 		{
 			if(EditorData->GetLocalFunctionLibrary()->IsFunctionPublic(Node->GetFName()))
 			{
-				return EAnimNextExportAccessSpecifier::Public;
+				return EUAFVariableScope::Internal;
 			}
 
-			return EAnimNextExportAccessSpecifier::Private;
+			return EUAFVariableScope::Local;
 		}
 	}
 
-	return EAnimNextExportAccessSpecifier::Private;
+	return EUAFVariableScope::Local;
 }
 
-bool FFunctionsOutlinerEntryItem::CanSetAccessSpecifier() const
+bool FFunctionsOutlinerEntryItem::CanSetExportScope() const
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
 	{

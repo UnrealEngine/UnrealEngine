@@ -9,6 +9,7 @@
 #include "RigVMRuntimeDataRegistry.h"
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
 #include "IAnimNextUncookedOnlyModule.h"
@@ -62,6 +63,68 @@ void UUAFRigVMAsset::Serialize(FArchive& Ar)
 	}
 }
 
+int32 UUAFRigVMAsset::GetVariableIndexByName(FName InVariableName) const
+{
+	if (const int32* FoundIndex = VariableNameToIndex.Find(InVariableName))
+	{
+		return *FoundIndex;
+	}
+	return INDEX_NONE;
+}
+
+const FPropertyBagPropertyDesc* UUAFRigVMAsset::FindVariableDescByName(FName InVariableName) const
+{
+	// Input-scope variables compile into a separate bag.
+	if (const FPropertyBagPropertyDesc* Desc = VariableDefaults.FindPropertyDescByName(InVariableName))
+	{
+		return Desc;
+	}
+	return InputVariableDefaults.FindPropertyDescByName(InVariableName);
+}
+
+void UUAFRigVMAsset::RebuildVariableNameIndex()
+{
+	VariableNameToIndex.Reset();
+	if (const UPropertyBag* PropertyBagStruct = VariableDefaults.GetPropertyBagStruct())
+	{
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBagStruct->GetPropertyDescs();
+		VariableNameToIndex.Reserve(Descs.Num());
+		for (int32 DescIndex = 0; DescIndex < Descs.Num(); ++DescIndex)
+		{
+			VariableNameToIndex.Add(Descs[DescIndex].Name, DescIndex);
+		}
+	}
+}
+
+EUAFVariableScope UUAFRigVMAsset::GetVariableScope(FName InVariableName) const
+{
+	if (const EUAFVariableScope* FoundScope = VariableScopes.Find(InVariableName))
+	{
+		return *FoundScope;
+	}
+	// Assets without scope data contain only Internal/Local variables; Internal matches
+	// their public variables.
+	return EUAFVariableScope::Internal;
+}
+
+void UUAFRigVMAsset::InitializeVariableScopesFromLegacyData()
+{
+	// Public -> Internal, Private -> Local; Input has no equivalent
+	if (!VariableScopes.IsEmpty())
+	{
+		return;
+	}
+
+	if (const UPropertyBag* PropertyBagStruct = VariableDefaults.GetPropertyBagStruct())
+	{
+		for (const FPropertyBagPropertyDesc& Desc : PropertyBagStruct->GetPropertyDescs())
+		{
+			const bool bCrossAssetVisible = Desc.CachedProperty != nullptr && Desc.CachedProperty->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic);
+			VariableScopes.Add(Desc.Name, bCrossAssetVisible ? EUAFVariableScope::Internal : EUAFVariableScope::Local);
+		}
+	}
+}
+
 void UUAFRigVMAsset::PostLoad()
 {
 	Super::PostLoad();
@@ -70,6 +133,10 @@ void UUAFRigVMAsset::PostLoad()
 	// External editor-side APIs assume that the editordata is also postloaded with the asset
 	EditorData->ConditionalPostLoad();
 #endif
+
+	InitializeVariableScopesFromLegacyData();
+
+	RebuildVariableNameIndex();
 
 	// In packaged builds, initialize the VM
 	// In editor, the VM will be recompiled and initialized at UUAFRigVMAssetEditorData::HandlePackageDone::RecompileVM
@@ -150,8 +217,9 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 	const bool bCompiledVariableDataOutOfDate = UncookedModule.DoesAssetVariablesRequireCompilation(this);
 	if (bCompiledVariableDataOutOfDate && bFallbackToBlueprint)
 	{
+		// GetExternalVariablesForAsset returns the full live view, Input variables
+		// included; do not also append the compiled input bag.
 		UncookedModule.GetExternalVariablesForAsset(this, ExternalVariables);
-		// Cannot rely on compiled property bag below as it might contain out-of-date information (e.g. removed or renamed variables, yet to be re-compiled)
 		return ExternalVariables;
 	}
 
@@ -159,27 +227,50 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 	check(!bCompiledVariableDataOutOfDate || !bFallbackToBlueprint);
 #endif // WITH_EDITOR
 
-	if(const UPropertyBag* PropertyBag = CombinedPropertyBag.GetPropertyBagStruct())
+	// RigVM external names must be unique, so the first bag to declare a name wins.
+	auto AppendFromBag = [&ExternalVariables, this](const FInstancedPropertyBag& InPropertyBag)
 	{
-		TConstArrayView<FPropertyBagPropertyDesc> VariableDescs = PropertyBag->GetPropertyDescs();
-		if(VariableDescs.Num() != 0)
+		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
+		if (PropertyBag == nullptr)
 		{
-			uint8* Container = const_cast<uint8*>(CombinedPropertyBag.GetValue().GetMemory());
-			ExternalVariables.Reserve(ExternalVariables.Num() + VariableDescs.Num());
-			for(const FPropertyBagPropertyDesc& Desc : VariableDescs)
-			{
-				const FProperty* Property = Desc.CachedProperty;
-				FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.ID, Property, Container);
-				if(!ExternalVariable.IsValid())
-				{
-					UE_LOGF(LogRigVM, Error, "%ls: Property '%ls' of type '%ls' is not supported.", *GetName(), *Property->GetName(), *Property->GetCPPType());
-					continue;
-				}
-
-				ExternalVariables.Add(ExternalVariable);
-			}
+			return;
 		}
-	}
+
+		TConstArrayView<FPropertyBagPropertyDesc> VariableDescs = PropertyBag->GetPropertyDescs();
+		if (VariableDescs.Num() == 0)
+		{
+			return;
+		}
+
+		// The container is the bag's default memory. Instance init binds Input externals
+		// to the input context's live storage.
+		uint8* Container = const_cast<uint8*>(InPropertyBag.GetValue().GetMemory());
+		ExternalVariables.Reserve(ExternalVariables.Num() + VariableDescs.Num());
+		for (const FPropertyBagPropertyDesc& Desc : VariableDescs)
+		{
+			if (ExternalVariables.ContainsByPredicate([&Desc](const FRigVMExternalVariable& InExisting){ return InExisting.GetName() == Desc.Name; }))
+			{
+				continue;
+			}
+
+			const FProperty* Property = Desc.CachedProperty;
+			FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.ID, Property, Container);
+			if (!ExternalVariable.IsValid())
+			{
+				UE_LOGF(LogRigVM, Error, "%ls: Property '%ls' of type '%ls' is not supported.", *GetName(), *Property->GetName(), *Property->GetCPPType());
+				continue;
+			}
+
+			ExternalVariables.Add(ExternalVariable);
+		}
+	};
+
+	AppendFromBag(CombinedPropertyBag);
+
+	// The VM re-syncs its external defs from here on every Initialize. The runtime binding
+	// walks the same bag order, so the appends and their order are a contract.
+	AppendFromBag(InputVariableDefaults);
+	AppendFromBag(ReferencedInputVariableDefaults);
 
 	return ExternalVariables;
 }

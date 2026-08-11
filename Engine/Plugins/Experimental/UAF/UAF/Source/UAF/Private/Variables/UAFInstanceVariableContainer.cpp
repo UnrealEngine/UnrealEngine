@@ -435,8 +435,8 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FAssetType>(InAsset);
-	NumVariables = InAsset->GetVariableDefaults().GetNumPropertiesInBag();
-	VariablesContainer.Set<FInstancedPropertyBag>(InAsset->GetVariableDefaults());
+	NumVariables = InAsset->GetInternalVariableDefaults().GetNumPropertiesInBag();
+	VariablesContainer.Set<FInstancedPropertyBag>(InAsset->GetInternalVariableDefaults());
 
 	Overrides = InOverrides;
 	OverridesIndex = InOverridesIndex;
@@ -480,8 +480,8 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	if (const UUAFRigVMAsset* AsAsset = Cast<const UUAFRigVMAsset>(InAsset))
 	{
 		AssetOrStructData.Set<FAssetType>(AsAsset);
-		NumVariables = AsAsset->GetVariableDefaults().GetNumPropertiesInBag();
-		VariablesContainer.Set<FInstancedPropertyBag>(AsAsset->GetVariableDefaults());
+		NumVariables = AsAsset->GetInternalVariableDefaults().GetNumPropertiesInBag();
+		VariablesContainer.Set<FInstancedPropertyBag>(AsAsset->GetInternalVariableDefaults());
 	}
 	else if (const UScriptStruct* AsStruct = Cast<const UScriptStruct>(InAsset))
 	{
@@ -734,6 +734,59 @@ FName FUAFInstanceVariableContainer::GetFName() const
 	return NAME_None;
 }
 
+const UObject* FUAFInstanceVariableContainer::GetSourceObject() const
+{
+	switch (AssetOrStructData.GetIndex())
+	{
+	case FAssetOrStructType::IndexOfType<FAssetType>():
+		return AssetOrStructData.Get<FAssetType>();
+	case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
+		return AssetOrStructData.Get<FRigVMAssetType>().GetObject();
+	case FAssetOrStructType::IndexOfType<FStructType>():
+		return AssetOrStructData.Get<FStructType>();
+	default:
+		return nullptr;
+	}
+}
+
+int32 FUAFInstanceVariableContainer::FindVariableIndex(FName InName) const
+{
+	switch (VariablesContainer.GetIndex())
+	{
+	case FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
+		{
+			const FInstancedPropertyBag& Variables = VariablesContainer.Get<FInstancedPropertyBag>();
+			if (const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct())
+			{
+				TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag->GetPropertyDescs();
+				for (int32 DescIndex = 0; DescIndex < Descs.Num(); ++DescIndex)
+				{
+					if (Descs[DescIndex].Name == InName)
+					{
+						return DescIndex;
+					}
+				}
+			}
+			break;
+		}
+	case FVariablesContainerType::IndexOfType<FInstancedStruct>():
+		{
+			TConstArrayView<UE::UAF::FStructDataCache::FPropertyInfo> Properties = StructDataCache->GetProperties();
+			for (int32 PropertyIndex = 0; PropertyIndex < Properties.Num(); ++PropertyIndex)
+			{
+				if (Properties[PropertyIndex].Property->GetFName() == InName)
+				{
+					return PropertyIndex;
+				}
+			}
+			break;
+		}
+	default:
+		break;
+	}
+	return INDEX_NONE;
+}
+
 EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
 	using namespace UE::UAF;
@@ -955,7 +1008,7 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 	case FAssetOrStructType::IndexOfType<FAssetType>():
 		{
 			const UUAFRigVMAsset* Asset = AssetOrStructData.Get<FAssetType>();
-			const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
+			const FInstancedPropertyBag& PropertyBag = Asset->GetInternalVariableDefaults();
 			checkf(Asset == PinnedOverrides->Collection[OverridesIndex].AssetOrStructData.Get<FAssetType>(), TEXT("Variable overrides asset does not match"));
 			TConstArrayView<FVariableOverrides::FOverride> OverridesView = PinnedOverrides->Collection[OverridesIndex].Overrides;
 			const int32 NumOverrides = OverridesView.Num();
@@ -1064,7 +1117,7 @@ void FUAFInstanceVariableContainer::Migrate()
 	case FAssetOrStructType::IndexOfType<FAssetType>():
 		{
 			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
-			PropertyBag.MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetVariableDefaults());
+			PropertyBag.MigrateToNewBagInstance(AssetOrStructData.Get<FAssetType>()->GetInternalVariableDefaults());
 			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}
@@ -1143,8 +1196,18 @@ void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<F
 					const FPropertyBagPropertyDesc& Desc = Descs[VariableIndex];
 					const FRigVMExternalVariableDef& Def = InVariableDefs[VariableIndex];
 
-					if (!ensure(Desc.CachedProperty->GetClass() == Def.GetProperty()->GetClass()))
+					// Verify the container slot matches the VM's external def by name and type. A skew
+					// otherwise binds the wrong variable's memory or crashes in VM init. In the editor
+					// a skew is transient: assets bind before their in-session compiles run, then
+					// rebind once compiled. A cooked build bakes the layouts together, so a skew is
+					// corrupt data.
+					const bool bSlotMatches = Desc.CachedProperty->GetClass() == Def.GetProperty()->GetClass() && Desc.Name == Def.GetName();
+#if !WITH_EDITOR
+					ensure(bSlotMatches);
+#endif
+					if (!bSlotMatches)
 					{
+						UE_LOGF(LogRigVM, Warning, "FUAFInstanceVariableContainer::GetRigVMMemoryForVariables: external def '%ls' does not match container variable '%ls' at index %d (name/type skew) - aborting external binding.", *Def.GetName().ToString(), *Desc.Name.ToString(), VariableIndex);
 						OutRuntimeData.Empty();
 						return;
 					}
@@ -1169,8 +1232,13 @@ void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<F
 				{
 					const FStructDataCache::FPropertyInfo& Property = Properties[VariableIndex];
 					const FRigVMExternalVariableDef& Def = InVariableDefs[VariableIndex];
-					if (!ensure(Property.Property->GetClass() == Def.GetProperty()->GetClass()))
+					const bool bSlotMatches = Property.Property->GetClass() == Def.GetProperty()->GetClass() && Property.Property->GetFName() == Def.GetName();
+#if !WITH_EDITOR
+					ensure(bSlotMatches);
+#endif
+					if (!bSlotMatches)
 					{
+						UE_LOGF(LogRigVM, Warning, "FUAFInstanceVariableContainer::GetRigVMMemoryForVariables: external def '%ls' does not match container struct property '%ls' at index %d (name/type skew) - aborting external binding.", *Def.GetName().ToString(), *Property.Property->GetFName().ToString(), VariableIndex);
 						OutRuntimeData.Empty();
 						return;
 					}

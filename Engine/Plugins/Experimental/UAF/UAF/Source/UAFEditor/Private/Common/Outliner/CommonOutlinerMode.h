@@ -5,6 +5,7 @@
 #include "IAnimNextRigVMExportInterface.h"
 #include "ISceneOutlinerMode.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "Variables/UAFVariableScope.h"
 
 class UUAFRigVMAssetEditorData;
 class UUAFRigVMAsset;
@@ -86,9 +87,9 @@ protected:
 	void SetOutlinerSelection(const FSceneOutlinerItemSelection& Selection) const;
 	void ResetOutlinerSelection() const;
 
-	void SetEntryExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier AnimNextExportAccessSpecifier) const;
+	void SetEntryExportScopesOnSelection(EUAFVariableScope InScope) const;
 	bool CanModifyEntryExport() const;
-	
+
 	void SetExpansionOnSelectedEntries(bool bExpand) const;
 	bool CanExpandEntries() const;
 	bool CanCollapseEntries() const;

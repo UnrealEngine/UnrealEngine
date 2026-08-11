@@ -9,11 +9,9 @@
 class IRigVMRuntimeAssetInterface;
 struct FRigVMExternalVariableRuntimeData;
 struct FRigVMExternalVariableDef;
-struct FUAFInstanceVariableContainerProxy;
 struct FAnimNextModuleInstance;
 struct FUAFAssetInstance;
 struct FUAFInstanceVariableData;
-struct FUAFInstanceVariableDataProxy;
 struct FAnimNextParamType;
 struct FUAFRigVMComponent;
 
@@ -23,6 +21,11 @@ namespace UE::UAF
 	struct FVariableOverrides;
 	struct FStructDataCache;
 	struct FUAFTrace;
+}
+
+namespace UE::UAF::Tests
+{
+	struct FInternalVariableRegistryTestFixture;
 }
 
 // A 'shared' variable container, either a user-defined FInstancedPropertyBag or a natively-defined struct wrapped in a FInstancedStruct
@@ -44,12 +47,11 @@ private:
 	friend FUAFInstanceVariableData;
 	friend FUAFAssetInstance;
 	friend FAnimNextModuleInstance;
-	friend FUAFInstanceVariableContainerProxy;
-	friend FUAFInstanceVariableDataProxy;
 	template<typename, ESPMode>
 	friend class SharedPointerInternals::TIntrusiveReferenceController;
 	friend UE::UAF::FUAFTrace;
 	friend FUAFRigVMComponent;
+	friend struct UE::UAF::Tests::FInternalVariableRegistryTestFixture;
 
 	// Construct from struct data, copying the defaults. Optional overrides provided.
 	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
@@ -86,6 +88,15 @@ private:
 
 	// Get the name of the underlying object (asset, struct etc) that this instance variable container is initialized from
 	FName GetFName() const;
+
+public:
+	// Get the asset/struct/interface object this container's variables come from, if any
+	const UObject* GetSourceObject() const;
+
+	// Find the index of a variable by name, INDEX_NONE if not present
+	int32 FindVariableIndex(FName InName) const;
+
+private:
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults.

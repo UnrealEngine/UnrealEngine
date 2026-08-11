@@ -141,18 +141,15 @@ public:
 	{
 		if(const UUAFSharedVariables* SharedVariables = Cast<UUAFSharedVariables>(Variable.GetObject()))
 		{
-			if (const UPropertyBag* PropertyBag =  SharedVariables->GetVariableDefaults().GetPropertyBagStruct())
+			if (const FPropertyBagPropertyDesc* Desc = SharedVariables->FindVariableDescByName(Variable.GetName()))
 			{
-				if (const FProperty* Property = PropertyBag->FindPropertyByName(Variable.GetName()))
+				if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Desc->CachedProperty))
 				{
-					if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-					{
-						return EnumProperty->GetEnum();
-					}
-					if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-					{
-						return ByteProperty->Enum;
-					}
+					return EnumProperty->GetEnum();
+				}
+				if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Desc->CachedProperty))
+				{
+					return ByteProperty->Enum;
 				}
 			}
 		}

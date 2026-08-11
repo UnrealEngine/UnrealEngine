@@ -13,6 +13,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFVariableScope.h"
 #include "BindingPropertyUtils.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
@@ -31,11 +32,14 @@ struct FAnimNextGetVariableCompileContext;
 struct FAnimNextGetGraphCompileContext;
 struct FAnimNextProcessGraphCompileContext;
 
+enum class EUAFVariableScope : uint8;
+
 namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
 	struct FUtilsPrivate;
+	struct FVariableBagBuilder;
 	class FCompilationScope;
 	struct Compilation;
 	class FModule;
@@ -64,7 +68,6 @@ namespace UE::UAF::Editor
 	class SVariablesView;
 	class FFunctionsOutlinerHierarchy;
 	class SAddVariablesDialog;
-	class FVariableProxyCustomization;
 	class FSharedVariablesEntryCustomization;
 	class FAnimNextAnimGraphEditorModule;
 	class FAnimNextFunctionReferenceDetails;
@@ -91,6 +94,9 @@ namespace UE::UAF::Tests
 	class FVariables;
 	class FVariables_UOLBindings;
 	class FVariables_UOLBindingsFailureFallback;
+	class FFunctions_UndoRedoFunctionCreation;
+	class FFunctions_UndoRedoFunctionOpenInWorkspace;
+	class FVariables_FindReplaceCrossAssetPlainNode;
 	class FDataInterfaceCompile;
 	struct FUAFSystemTests;
 }
@@ -230,6 +236,16 @@ public:
 	// Report an error to the user, typically used for scripting APIs
 	static UE_API void ReportError(const TCHAR* InMessage);
 
+	// Scopes that variables declared on this asset may use. Overrides gate on an exact class
+	// match; subclasses opt in with their own override.
+	UE_API virtual TConstArrayView<EUAFVariableScope> GetAllowedVariableScopes() const;
+
+	UE_API bool CanDeclareVariableScope(EUAFVariableScope InScope) const;
+
+	// The closest declarable scope: InScope when allowed, else the widest allowed scope no
+	// wider than InScope.
+	UE_API EUAFVariableScope GetClosestDeclarableVariableScope(EUAFVariableScope InScope) const;
+
 protected:
 	friend class SUAFDiff;
 	friend class UE::UAF::Editor::SRigVMAssetView;
@@ -237,6 +253,7 @@ protected:
 	friend class UE::UAF::Editor::SUAFCompilerResultsWidget;
 	friend struct UE::UAF::Editor::FUtils;
 	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend struct UE::UAF::UncookedOnly::FVariableBagBuilder;
 	friend struct UE::UAF::UncookedOnly::BindingPropertyUtils::Validation;
 	friend class UE::UAF::Editor::FAnimNextEditorModule;
 	friend class UE::UAF::Editor::FWorkspaceEditor;
@@ -252,6 +269,10 @@ protected:
 	friend class UE::UAF::Tests::FVariables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
 	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
+	friend class UE::UAF::Tests::FVariables_BoundNonInputCompile;
+	friend class UE::UAF::Tests::FFunctions_UndoRedoFunctionCreation;
+	friend class UE::UAF::Tests::FFunctions_UndoRedoFunctionOpenInWorkspace;
+	friend class UE::UAF::Tests::FVariables_FindReplaceCrossAssetPlainNode;
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::FAnimNextAssetItemDetails;
 	friend class UE::UAF::Editor::FAnimNextGraphItemDetails;
@@ -269,7 +290,6 @@ protected:
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
-	friend class UE::UAF::Editor::FVariableProxyCustomization;
 	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend class UUAFSharedVariablesEntry;
 	friend class UUAFTestBlueprintLibrary;
@@ -595,7 +615,7 @@ protected:
 		FName Name;
 		FAnimNextParamType Type;
 		const UObject* SourceObject = nullptr;
-		EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+		EUAFVariableScope Scope = EUAFVariableScope::Local;
 		const FProperty* Property = nullptr;
 		TConstArrayView<uint8> DefaultValue;
 		FGuid StableGuid;
@@ -610,7 +630,7 @@ protected:
 			return Name == Other.Name
 				&& Type == Other.Type
 				&& SourceObject == Other.SourceObject
-				&& Access == Other.Access
+				&& Scope == Other.Scope
 				&& StableGuid == Other.StableGuid;
 		}
 	};
@@ -642,6 +662,11 @@ protected:
 
 	// Clear the error info for all EdGraphNodes
 	UE_API void ClearErrorInfoForAllEdGraphs();
+
+	// Reports a compile error for each Set node writing a read-only Input-scope variable.
+	// InProgrammaticGraphs are extra compiler-only graphs (not in the client model set) to scan
+	// alongside this asset's models.
+	UE_API void ValidateInputVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const;
 
 	// Handle compiler reporting
 	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
@@ -704,6 +729,10 @@ protected:
 
 	// Generates a combined property bag consisting of all variables both internal and shared
 	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
+
+	// Generates a property bag of every referenced provider's Input-scope declarations, built
+	// from live editor data. The first declaration of a name wins; overlaps report a compile error.
+	UE_API FInstancedPropertyBag GenerateReferencedInputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
 
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();

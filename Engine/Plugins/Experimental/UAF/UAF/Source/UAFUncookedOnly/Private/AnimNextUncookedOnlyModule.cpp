@@ -6,10 +6,13 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Engine/Blueprint.h"
+#include "Module/AnimNextModule.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/UObjectIterator.h"
 #include "MessageLogModule.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "Variables/UniversalObjectLocatorBindingType.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyModule"
@@ -182,16 +185,20 @@ FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject
 
 void FModule::GetExternalVariablesForAsset(const UUAFRigVMAsset* InAsset, TArray<FRigVMExternalVariable>& OutVariables) const
 {
-	FUtils::GetExternalVariables(FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset), OutVariables);
+	// This is the fallback used when the compiled property bags are out of date. Source the full
+	// live view - including Input-scope variables - directly from editor data. Otherwise a variable
+	// migrated to Input during load (before the input bag is regenerated) would be missing here and
+	// its graph Get nodes would lose their pins during load-time repopulation.
+	FUtils::GetExternalVariables(FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset), OutVariables, /*bIncludeInputScope*/ true);
 }
 
 bool FModule::DoesAssetVariablesRequireCompilation(const UUAFRigVMAsset* InAsset) const
 {
 	UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
-	
+
 	const bool bNeedsCompilation = !EditorData->bIsCompiling && (EditorData->bVMRecompilationRequired || EditorData->bVMRecompilationRequested);
 	const bool bVariablesNotYetCompiled = EditorData->bIsCompiling && !EditorData->bHasCompiledVariables;
-	
+
 	return bNeedsCompilation || bVariablesNotYetCompiled;
 }
 #endif // WITH_EDITOR

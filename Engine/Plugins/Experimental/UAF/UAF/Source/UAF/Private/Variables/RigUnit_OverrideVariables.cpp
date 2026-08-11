@@ -112,7 +112,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 								FRigVMTrait_OverrideVariablesForAsset Trait;
 								Trait.Asset = Asset;
 
-								const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
+								const FInstancedPropertyBag& VariableDefaults = Asset->GetInternalVariableDefaults();
 								if (const UPropertyBag* PropertyBag = VariableDefaults.GetPropertyBagStruct())
 								{
 									const void* ContainerPtr = VariableDefaults.GetValue().GetMemory();
