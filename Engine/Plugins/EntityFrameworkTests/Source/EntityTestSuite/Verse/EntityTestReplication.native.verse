@@ -53,6 +53,9 @@ test_not_replicated_component<native><epic_internal> := class<final_super>(compo
 test_stable_entity<native><epic_internal> := class<concrete><unique><transacts>(entity){}
 
 @hide_in_editor
+test_scene_counter_component<native><epic_internal> := class<final_super>(component) {}
+
+@hide_in_editor
 test_base_replicated_component<native><epic_internal> := class<final_super>(component):
 	@replicated("")
 	var ReplicatedInt<native>:int = 0

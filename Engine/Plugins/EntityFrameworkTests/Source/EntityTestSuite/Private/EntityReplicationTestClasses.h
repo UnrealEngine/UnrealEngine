@@ -11,6 +11,7 @@
 #include "EntityTestSuite.test_component_dependency_init.gen.h"
 #include "EntityTestSuite.test_component_dependency_auto.gen.h"
 #include "EntityTestSuite.test_stable_entity.gen.h"
+#include "EntityTestSuite.test_scene_counter_component.gen.h"
 #include "EntityTestSuite.test_base_replicated_component.gen.h"
 #include "EntityTestSuite.test_dynamic_component.gen.h"
 #include "EntityTestSuite.test_stable_component.gen.h"
@@ -193,6 +194,22 @@ public:
 	}
 
 	bool bForceDynamic = false;
+};
+
+//------------------------------------------------------------------------
+
+/** Counter of scene adds/removals, for asserting the owning entity was not torn down and re-added. */
+class test_scene_counter_component : public component
+{
+	TEST_SCENE_COUNTER_COMPONENT_DEF();
+
+public:
+
+	virtual void OnAddedToSceneInternal() override;
+	virtual void OnRemovingFromSceneInternal() override;
+
+	uint32 AddedToSceneCount = 0;
+	uint32 RemovingFromSceneCount = 0;
 };
 
 //------------------------------------------------------------------------

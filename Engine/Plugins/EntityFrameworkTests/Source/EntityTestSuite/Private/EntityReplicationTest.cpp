@@ -16,6 +16,7 @@
 #include "SceneGraphNetAPI.h"
 #include "TransformEntityComponent.h"
 
+#include "Engine/Level.h"
 #include "Engine/PackageMapClient.h"
 
 #include "GameFramework/Pawn.h"
@@ -1642,6 +1643,15 @@ END_DEFINE_SPEC(FEntityReplication_RootEntities)
 		UE::Net::FTestWorlds* TestPtr = TestWorld.Get();
 		SetupNetTests.OnTestWorldCreated(*TestPtr);
 
+		// Instrument the client level entity with a scene-add counter at client map load, before
+		// the connection completes and the level entity's own creation header can arrive.
+		SetupNetTests.SetClientPostLoadMapFunctor([](UWorld* NewClientWorld, int32)
+		{
+			ALevelEntity* ActorLevelEntity = ALevelEntity::GetLevelEntityActor(NewClientWorld->PersistentLevel);
+			verse::level_entity* ClientLevelEntity = CastChecked<verse::level_entity>(ActorLevelEntity->GetLevelEntity());
+			ClientLevelEntity->CreateComponentNative<verse::test_scene_counter_component>();
+		});
+
 		// Connect a client
 		ClientId = TestWorld->ConnectNewClient();
 
@@ -1666,6 +1676,44 @@ END_DEFINE_SPEC(FEntityReplication_RootEntities)
 
 	Describe("Level Entities", [this]()
 	{
+		It("Creation header does not reattach a level entity already correctly parented", [this]()
+		{
+			ALevelEntity* ServerActorLevelEntity = ALevelEntity::GetLevelEntityActor(ServerContext.World->PersistentLevel);
+			ENTITY_TEST_NOT_NULL(TEXT("Server level entity exists"), ServerActorLevelEntity);
+
+			verse::level_entity* ServerLevelEntity = Cast<verse::level_entity>(ServerActorLevelEntity->GetLevelEntity());
+			ENTITY_TEST_NOT_NULL(TEXT("Server level_entity exists"), ServerLevelEntity);
+
+			// The precondition for the creation header to carry the parent at all. If this fails, the
+			// test is no longer covering the reattach-skip path in UNetEntityFactory::Instantiate.
+			ENTITY_TEST_TRUE(TEXT("Server level entity parent differs from its outer"), ServerLevelEntity->GetOuter() != ServerLevelEntity->GetParentNative());
+
+			ALevelEntity* ClientActorLevelEntity = ALevelEntity::GetLevelEntityActor(ClientContext.World->PersistentLevel);
+			ENTITY_TEST_NOT_NULL(TEXT("Client level entity exists"), ClientActorLevelEntity);
+
+			verse::level_entity* ClientLevelEntity = Cast<verse::level_entity>(ClientActorLevelEntity->GetLevelEntity());
+			ENTITY_TEST_NOT_NULL(TEXT("Client level_entity exists"), ClientLevelEntity);
+
+			// Installed by the post-load-map functor at client map load, before the connection completed.
+			verse::test_scene_counter_component* Counter = ClientLevelEntity->GetComponentByType<verse::test_scene_counter_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Client level entity carries the scene-add counter"), Counter);
+
+			TestWorld->TickAll(5);
+
+			{
+				verse::level_entity* ClientReplicatedLevelEntity = TestWorld->FindReplicatedObjectOnClient(ServerLevelEntity, ClientId);
+				ENTITY_TEST_NOT_NULL(TEXT("Client level entity should be replicated"), ClientReplicatedLevelEntity);
+
+				ENTITY_TEST_TRUE(TEXT("The creation header bound to the pre-attached client level entity"), ClientReplicatedLevelEntity == ClientLevelEntity);
+
+				ENTITY_TEST_TRUE(TEXT("Client level entity still parented to the root sim"), ClientLevelEntity->GetParentNative() == ClientSimulation);
+				ENTITY_TEST_TRUE(TEXT("Client level entity still simulating"), ClientLevelEntity->IsSimulating());
+
+				ENTITY_TEST_TRUE(TEXT("The creation header never removed the pre-attached level entity from the scene"), Counter->RemovingFromSceneCount == 0);
+				ENTITY_TEST_TRUE(TEXT("The creation header never re-added the pre-attached level entity to the scene"), Counter->AddedToSceneCount == 1);
+			}
+		});
+
 		It("Level Entity reparent Test", [this]()
 		{
 			ALevelEntity* ServerActorLevelEntity = ALevelEntity::GetLevelEntityActor(ServerContext.World->PersistentLevel);

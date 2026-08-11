@@ -14,6 +14,7 @@
 #include "EntityTestSuite.test_component_dependency_init.gen.ipp"
 #include "EntityTestSuite.test_component_dependency_auto.gen.ipp"
 #include "EntityTestSuite.test_stable_entity.gen.ipp"
+#include "EntityTestSuite.test_scene_counter_component.gen.ipp"
 #include "EntityTestSuite.test_base_replicated_component.gen.ipp"
 #include "EntityTestSuite.test_dynamic_component.gen.ipp"
 #include "EntityTestSuite.test_stable_component.gen.ipp"
@@ -195,6 +196,24 @@ void test_stable_entity::SetParentInternal(entity* InParent)
 	}
 
 	Super::SetParentInternal(InParent);
+}
+
+//------------------------------------------------------------------------
+
+TEST_SCENE_COUNTER_COMPONENT_IMPL()
+
+void test_scene_counter_component::OnAddedToSceneInternal()
+{
+	Super::OnAddedToSceneInternal();
+
+	++AddedToSceneCount;
+}
+
+void test_scene_counter_component::OnRemovingFromSceneInternal()
+{
+	Super::OnRemovingFromSceneInternal();
+
+	++RemovingFromSceneCount;
 }
 
 //------------------------------------------------------------------------
