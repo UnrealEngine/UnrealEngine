@@ -10,6 +10,7 @@
 #include "Containers/Map.h"
 #include "Containers/Array.h"
 #include "RHIFwd.h"
+#include "ScenePrivateBase.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphDefinitions.h"
 #include "SceneRendering.h"
@@ -819,6 +820,12 @@ public:
 	{
 		/** Information about visibility/occlusion states in past frames for individual primitives. */
 		TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs> PrimitiveOcclusionHistorySet;
+
+		/**
+		 * Cached element ids into PrimitiveOcclusionHistorySet, indexed by persistent primitive index
+		 * (SubQuery == 0 histories only), to avoid a hashed find per primitive per frame.
+		 */
+		TPrimitiveIdBasedArray<int32> HistoryElementIdCache;
 
 		/** The last occlusion query of last frame to test in the following frame to block the GPU. */
 		TArray<FRHIRenderQuery*, TInlineAllocator<FOcclusionQueryHelpers::MaxBufferedOcclusionFrames> > LastOcclusionQueryArray;

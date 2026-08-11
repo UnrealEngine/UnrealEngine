@@ -960,6 +960,10 @@ struct FGPUOcclusionState
 	bool bHZBOcclusion = false;
 	bool bUseRoundRobinOcclusion = false;
 	bool bAllowSubQueries = false;
+	bool bHistoryIdCacheEnabled = false;
+
+	/** Latched once per view (see FGPUOcclusion constructor) so all packets of a frame use the same period. */
+	int32 FeedbackVisibleTestPeriod = 1;
 };
 
 struct FOcclusionCullResult
@@ -1136,6 +1140,8 @@ protected:
 	FOcclusionFeedback& OcclusionFeedback;
 	TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
 
+	/** Cached element ids into PrimitiveOcclusionHistorySet (see FSceneViewState::FOcclusion::HistoryElementIdCache). */
+	TPrimitiveIdBasedArray<int32>& HistoryElementIdCache;
 	TArray<bool>* SubIsOccluded = nullptr;
 
 	const FScene& Scene;
@@ -1150,10 +1156,12 @@ protected:
 	const FGPUOcclusionState& OcclusionState;
 	const FVector ViewOrigin;
 	const uint32 OcclusionFrameCounter;
+	const int32 FeedbackVisibleTestPeriod;
 	const float PrimitiveProbablyVisibleTime;
 	const float CurrentRealTime;
 	const float NeverOcclusionTestDistanceSquared;
 	const bool bUseOcclusionFeedback;
+	const bool bHistoryIdCacheEnabled;
 	const bool bNewlyConsideredBBoxExpandActive;
 };
 

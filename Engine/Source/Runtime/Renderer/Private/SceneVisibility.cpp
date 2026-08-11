@@ -144,6 +144,24 @@ static FAutoConsoleVariableRef CVarOcclusionFeedback_Enable(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarOcclusionFeedbackVisibleTestPeriod(
+	TEXT("r.OcclusionFeedback.VisibleTestPeriod"),
+	1,
+	TEXT("Occlusion feedback only: re-test stably visible primitives every N frames (staggered by primitive id) instead of every frame.\n")
+	TEXT("Occluded primitives are still tested every frame, so objects can never pop in late; a primitive becoming occluded is drawn up to N-1 extra frames.\n")
+	TEXT(" 1: test every frame (default)\n")
+	TEXT(" 2-8: test stably visible primitives every N frames (clamped to 8)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarOcclusionHistoryIdCache(
+	TEXT("r.Visibility.OcclusionHistoryIdCache"),
+	true,
+	TEXT("Cache each primitive's element id into the occlusion history set to avoid a hashed find per primitive per frame.\n")
+	TEXT("Cached ids are validated on use, so this does not affect culling results."),
+	ECVF_RenderThreadSafe
+);
+
 static int32 GVisualizeOccludedPrimitives = 0;
 static FAutoConsoleVariableRef CVarVisualizeOccludedPrimitives(
 	TEXT("r.VisualizeOccludedPrimitives"),
@@ -2759,6 +2777,7 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, HZBOcclusionTests(ViewState.HZBOcclusionTests)
 	, OcclusionFeedback(ViewState.OcclusionFeedback)
 	, PrimitiveOcclusionHistorySet(ViewState.Occlusion.PrimitiveOcclusionHistorySet)
+	, HistoryElementIdCache(ViewState.Occlusion.HistoryElementIdCache)
 	, Scene(ViewPacket.Scene)
 #if WITH_EDITOR
 	, EditorSceneData(Scene.GetExtensionPtr<FEditorSceneDataExtension>())
@@ -2770,10 +2789,12 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, OcclusionState(InOcclusionState)
 	, ViewOrigin(View.ViewMatrices.GetViewOrigin())
 	, OcclusionFrameCounter(ViewState.OcclusionFrameCounter)
+	, FeedbackVisibleTestPeriod(InOcclusionState.FeedbackVisibleTestPeriod)
 	, PrimitiveProbablyVisibleTime(GEngine->PrimitiveProbablyVisibleTime)
 	, CurrentRealTime(View.Family->Time.GetRealTimeSeconds())
 	, NeverOcclusionTestDistanceSquared(GNeverOcclusionTestDistance* GNeverOcclusionTestDistance)
 	, bUseOcclusionFeedback(View.FeatureLevel == ERHIFeatureLevel::ES3_1 && OcclusionFeedback.IsInitialized())
+	, bHistoryIdCacheEnabled(InOcclusionState.bHistoryIdCacheEnabled)
 	, bNewlyConsideredBBoxExpandActive(
 		(GExpandNewlyOcclusionTestedBBoxesAmount > 0.0f || GExpandNewlyOcclusionTestedBBoxesScreenSpace > 0.0f) &&
 		GFramesToExpandNewlyOcclusionTestedBBoxes > 0 && GFramesNotOcclusionTestedToExpandBBoxes > 0)
@@ -2855,10 +2876,39 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 
 	for (int32 SubQuery = 0; SubQuery < NumSubQueries; SubQuery++)
 	{
-		FPrimitiveOcclusionHistory* PrimitiveOcclusionHistory = PrimitiveOcclusionHistorySet.Find(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
+		// Look up the primitive's occlusion history through the cached element id when possible.
+		// Cached ids are hints: a hit is validated against the element's key, 
+		// so stale ids (scene compaction, history trims, slot reuse) fallback to a find.
+		FPrimitiveOcclusionHistory* PrimitiveOcclusionHistory = nullptr;
+		const bool bUseHistoryIdCache = bHistoryIdCacheEnabled && !bSubQueries && HistoryElementIdCache.IsValidIndex(Index);
+		if (bUseHistoryIdCache)
+		{
+			const FSetElementId CachedId = FSetElementId::FromInteger(HistoryElementIdCache[Index]);
+			if (PrimitiveOcclusionHistorySet.IsValidId(CachedId))
+			{
+				FPrimitiveOcclusionHistory& Candidate = PrimitiveOcclusionHistorySet[CachedId];
+				if (Candidate.PrimitiveId == PrimitiveId && Candidate.CustomIndex == SubQuery)
+				{
+					PrimitiveOcclusionHistory = &Candidate;
+				}
+			}
+		}
+		if (!PrimitiveOcclusionHistory)
+		{
+			const FSetElementId FoundId = PrimitiveOcclusionHistorySet.FindId(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
+			if (FoundId.IsValidId())
+			{
+				PrimitiveOcclusionHistory = &PrimitiveOcclusionHistorySet[FoundId];
+				if (bUseHistoryIdCache)
+				{
+					HistoryElementIdCache[Index] = FoundId.AsInteger();
+				}
+			}
+		}
 
 		bool bIsOccluded = false;
 		bool bOcclusionStateIsDefinite = false;
+		bool bThrottleFeedbackTest = false;
 
 		if (!PrimitiveOcclusionHistory)
 		{
@@ -2875,8 +2925,44 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			{
 				if (bUseOcclusionFeedback)
 				{
-					bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
-					bOcclusionStateIsDefinite = true;
+					if (FeedbackVisibleTestPeriod > 1)
+					{
+						// Validate if the snapshot holds a real result for this primitive.
+						const uint32 SnapshotFrame = OcclusionFeedback.GetResultsFrameCounter();
+						if (PrimitiveOcclusionHistory->PendingOcclusionQueryFrames[SnapshotFrame % FOcclusionQueryHelpers::MaxBufferedOcclusionFrames] == SnapshotFrame)
+						{
+							bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
+							bOcclusionStateIsDefinite = true;
+						}
+						else if (!PrimitiveOcclusionHistory->WasOccludedLastFrame
+							&& OcclusionFrameCounter - PrimitiveOcclusionHistory->LastTestFrameNumber <= uint32(FeedbackVisibleTestPeriod))
+						{
+							// No result in the snapshot (submission throttled): carry the previous visible verdict forward.
+							// Occluded verdicts are never carried forward, so a missing result can never cull indefinitely.
+							bIsOccluded = PrimitiveOcclusionHistory->WasOccludedLastFrame;
+							bOcclusionStateIsDefinite = PrimitiveOcclusionHistory->OcclusionStateWasDefiniteLastFrame;
+						}
+						// Otherwise treat as visible and indefinite, like a missing query on the classic path.
+					}
+					else
+					{
+						bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
+						bOcclusionStateIsDefinite = true;
+					}
+
+					// Only stably visible primitives are throttled (re-tested every N frames, staggered by
+					// ComponentId, i.e. the local PrimitiveId); occluded ones are still tested every frame, so the
+					// worst case is N-1 frames of extra drawing, never a late pop-in, regardless of mobility.
+					if (FeedbackVisibleTestPeriod > 1
+						&& !bIsOccluded
+						&& bOcclusionStateIsDefinite
+						&& PrimitiveOcclusionHistory->OcclusionStateWasDefiniteLastFrame
+						&& !PrimitiveOcclusionHistory->WasOccludedLastFrame
+						&& PrimitiveOcclusionHistory->BecameEligibleForQueryCooldown == 0
+						&& (PrimitiveId.PrimIDValue + OcclusionFrameCounter) % uint32(FeedbackVisibleTestPeriod) != 0)
+					{
+						bThrottleFeedbackTest = true;
+					}
 				}
 				else if (OcclusionState.bHZBOcclusion)
 				{
@@ -2957,7 +3043,8 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			}
 		}
 
-		if (OcclusionState.bSubmitQueries)
+		// A throttled feedback test skips the submit block entirely (bounds load, distance math and batch entry).
+		if (OcclusionState.bSubmitQueries && !bThrottleFeedbackTest)
 		{
 			bool bSkipNewlyConsidered = false;
 
@@ -3044,6 +3131,12 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 
 				if (bUseOcclusionFeedback)
 				{
+					// Stamp the submission frame for the verdict read above, and null the paired query pointer so
+					// a later switch back to classic queries reads "tested, no result" instead of a stale query.
+					const uint32 QueryFrameIndex = OcclusionFrameCounter % FOcclusionQueryHelpers::MaxBufferedOcclusionFrames;
+					PrimitiveOcclusionHistory->PendingOcclusionQueryFrames[QueryFrameIndex] = OcclusionFrameCounter;
+					PrimitiveOcclusionHistory->PendingOcclusionQuery[QueryFrameIndex] = nullptr;
+
 					const FVector BoundOrigin = OcclusionBounds.Origin + View.ViewMatrices.GetPreViewTranslation();
 					const FVector BoundExtent = OcclusionBounds.BoxExtent;
 
@@ -3310,6 +3403,20 @@ FGPUOcclusion::FGPUOcclusion(FVisibilityViewPacket& InViewPacket)
 	{
 		// Round-robin occlusion culling involves reading frames that could be twice as stale as without round-robin
 		State.ReadBackLagTolerance = State.NumBufferedFrames * 2;
+	}
+
+	// Occlusion CVars are sampled once per frame into the state and shared by the serial and parallel paths.
+	State.FeedbackVisibleTestPeriod = FMath::Clamp(CVarOcclusionFeedbackVisibleTestPeriod.GetValueOnRenderThread(), 1, 8);
+	State.bHistoryIdCacheEnabled = CVarOcclusionHistoryIdCache.GetValueOnRenderThread();
+
+	TPrimitiveIdBasedArray<int32>& HistoryElementIdCache = ViewState.Occlusion.HistoryElementIdCache;
+	if (State.bHistoryIdCacheEnabled)
+	{
+		HistoryElementIdCache.PadToNum(Scene.GetMaxPersistentPrimitiveIndex(), INDEX_NONE);
+	}
+	else if (!HistoryElementIdCache.IsEmpty())
+	{
+		HistoryElementIdCache.Empty();
 	}
 }
 

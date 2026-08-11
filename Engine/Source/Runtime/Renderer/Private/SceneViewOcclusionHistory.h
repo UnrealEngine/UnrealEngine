@@ -175,9 +175,9 @@ public:
 	{
 		const int32 OldestQueryIndex = bNeedsScanOnRead ? ScanOldestNonStaleQueryIndex(FrameNumber, NumBufferedFrames, LagTolerance)
 														: FOcclusionQueryHelpers::GetQueryLookupIndex(FrameNumber, NumBufferedFrames);
-		const int32 LaggedFrames = FrameNumber - PendingOcclusionQueryFrames[OldestQueryIndex];
-		// Nenever read from queries are older than LagTolerance. They may have already been reused and will give incorrect results
-		if (OldestQueryIndex == -1 || !PendingOcclusionQuery[OldestQueryIndex] || LaggedFrames > LagTolerance)
+		// Never read from queries older than LagTolerance. They may have already been reused and will give incorrect results
+		if (OldestQueryIndex == -1 || !PendingOcclusionQuery[OldestQueryIndex]
+			|| int32(FrameNumber - PendingOcclusionQueryFrames[OldestQueryIndex]) > LagTolerance)
 		{
 			bOutGrouped = false;
 			return nullptr;
@@ -338,6 +338,10 @@ public:
 	inline bool IsOccluded(const FPrimitiveOcclusionHistoryKey& PrimitiveKey) const
 	{
 		return LatestOcclusionResults.Contains(PrimitiveKey);
+	}
+	inline uint32 GetResultsFrameCounter() const
+	{
+		return ResultsOcclusionFrameCounter;
 	}
 
 private:
