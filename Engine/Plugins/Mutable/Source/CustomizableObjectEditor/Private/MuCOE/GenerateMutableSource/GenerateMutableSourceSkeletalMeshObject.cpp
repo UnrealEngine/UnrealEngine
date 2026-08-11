@@ -4,10 +4,11 @@
 
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
-#include "GenerateMutableSourceSurface.h"
 #include "GenerateMutableSourceFloat.h"
+#include "GenerateMutableSourceBool.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
@@ -18,6 +19,7 @@
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -159,7 +161,7 @@ namespace UE::Mutable::Private
 
 			return Result;
 		}
-		
+	
 		Ptr<NodeSkeletalMeshObjectParameter> SkeletalMeshNode;
 		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(&Node))
 		{
@@ -181,7 +183,7 @@ namespace UE::Mutable::Private
 				NodeCast->Object = Result;
 
 				Result = NodeCast;
-			}
+		}
 		}
 		else
 		{
@@ -288,6 +290,49 @@ namespace UE::Mutable::Private
 	}
 
 	
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshObjectConditional> Result = new NodeSkeletalMeshObjectConditional();
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = Node.ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* OtherPin = FollowInputPin(*ConditionalInputPin))
+			{
+				Result->Condition = GenerateMutableSourceBool(OtherPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("SkeletalMeshObjectConditional_MissingCondition", "Unable to generate Skeletal Mesh Object conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = Node.TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				Result->True = GenerateMutableSourceSkeletalMeshObject(TruePin, GenerationContext, Options);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = Node.FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				Result->False = GenerateMutableSourceSkeletalMeshObject(FalsePin, GenerationContext, Options);
+			}
+		}
+
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMeshObject);
@@ -328,6 +373,10 @@ namespace UE::Mutable::Private
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
 		{
 			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
+		}
+		else if (UCONodeConditional* SkeletalMeshConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
+		{
+			Result = GenerateMutableSourceSkeletalMeshObjectConditional(*SkeletalMeshConditionalNode, GenerationContext, Options);
 		}
 		else
 		{

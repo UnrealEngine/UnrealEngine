@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+
 #include "MuT/CodeGenerator.h"
 
 #include "MuT/ASTOpConstantMatrix.h"
+#include "MuT/ASTOpConditional.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
+#include "MuT/NodeMatrixConditional.h"
 
 namespace UE::Mutable::Private
 {
@@ -40,7 +43,12 @@ namespace UE::Mutable::Private
 		{
 			const NodeMatrixParameter* Parameter = static_cast<const NodeMatrixParameter*>(Untyped.get());
 			GenerateMatrix_Parameter(Result, Options, Parameter);
-		}  
+		}
+		else if (Untyped->GetType() == NodeMatrixConditional::GetStaticType())
+		{
+			const NodeMatrixConditional* Conditional = static_cast<const NodeMatrixConditional*>(Untyped.get());
+			GenerateMatrix_Conditional(Result, Options, Conditional);
+		}
 
 		{
 			UE::TUniqueLock Lock(GeneratedMatrices.Mutex);
@@ -94,6 +102,47 @@ namespace UE::Mutable::Private
 				GenerateRange(rangeResult, Options, Typed->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
+		}
+
+		result.op = op;
+	}
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateMatrix_Conditional(FMatrixGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeMatrixConditional>& Typed)
+	{
+		const NodeMatrixConditional& node = *Typed;
+
+		Ptr<ASTOpConditional> op = new ASTOpConditional();
+		op->type = EOpType::MA_CONDITIONAL;
+
+		// Condition
+		if (node.Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, node.Condition);
+			op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Typed->GetMessageContext());
+		}
+
+		check(op->condition);
+
+		// Options
+		if (node.True)
+		{
+			FMatrixGenerationResult OptionResult;
+			GenerateMatrix(OptionResult, Options, node.True);
+			op->yes = OptionResult.op;
+		}
+
+		if (node.False)
+		{
+			FMatrixGenerationResult OptionResult;
+			GenerateMatrix(OptionResult, Options, node.False);
+			op->no = OptionResult.op;
 		}
 
 		result.op = op;

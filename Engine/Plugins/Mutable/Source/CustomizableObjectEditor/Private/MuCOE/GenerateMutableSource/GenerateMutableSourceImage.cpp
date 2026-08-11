@@ -38,7 +38,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSaturate.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
-#include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuT/NodeImageBinarise.h"
@@ -63,12 +62,15 @@
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageExternal.h"
 #include "MuT/NodeImageConvert.h"
+#include "MuT/NodeImageConditional.h"
 #include "MuT/NodeScalarConstant.h"
 
 #include "Interfaces/ITextureFormat.h"
 #include "Interfaces/ITextureFormatManagerModule.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -458,6 +460,109 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				return Result;
 			}
 		}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* TextureConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Texture))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConditional> ConditionalResult = new UE::Mutable::Private::NodeImageConditional();
+		Result = ConditionalResult;
+		
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = TextureConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Parameter = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TextureConditional_MissingCondition", "Unable to generate Texture conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = TextureConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceImage(TruePin, GenerationContext, ReferenceTextureSize);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TextureConditional_MissingTexture", "Unable to generate texture conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = TextureConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceImage(FalsePin, GenerationContext, ReferenceTextureSize);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TextureConditional_MissingTexture", "Unable to generate texture conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+	}
+	
+	else if (const UCONodeConditional* TexturePassthroughConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough))
+	{
+		// TODO: Implement Mutable core pass-through conditional nodes
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConditional> ConditionalResult = new UE::Mutable::Private::NodeImageConditional();
+		Result = ConditionalResult;
+		
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = TexturePassthroughConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Parameter = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TexturePassthroughConditional_MissingCondition", "Unable to generate Passthrough Texture conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = TexturePassthroughConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceImage(TruePin, GenerationContext, ReferenceTextureSize);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TexturePassthroughConditional_MissingTexture", "Unable to generate Passthrough Texture conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = TexturePassthroughConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceImage(FalsePin, GenerationContext, ReferenceTextureSize);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TexturePassthroughConditional_MissingTexture", "Unable to generate Passthrough Texture conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeTextureVariation* TypedNodeImageVar = Cast<const UCustomizableObjectNodeTextureVariation>(Node))

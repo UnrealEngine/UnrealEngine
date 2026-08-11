@@ -6,7 +6,6 @@
 #include "Engine/StaticMesh.h"
 #include "Modules/ModuleManager.h"
 #include "GPUSkinVertexFactory.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -24,9 +23,12 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeSurfaceSwitch.h"
+#include "MuT/NodeSurfaceConditional.h"
 #include "MuT/NodeSurfaceVariation.h"
 
 
@@ -339,6 +341,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 				return Result;
 			}
 		}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_MeshSection))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceConditional> ConditionalResult = new UE::Mutable::Private::NodeSurfaceConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("SurfaceConditional_MissingCondition", "Unable to generate Surface conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceSurface(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceSurface(FalsePin, GenerationContext);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))

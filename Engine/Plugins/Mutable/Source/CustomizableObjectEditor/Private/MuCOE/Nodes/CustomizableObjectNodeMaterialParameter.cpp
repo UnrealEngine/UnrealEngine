@@ -12,16 +12,3 @@ FName UCustomizableObjectNodeMaterialParameter::GetCategory() const
 	return UEdGraphSchema_CustomizableObject::PC_Material;
 }
 
-
-TSoftObjectPtr<UMaterialInterface> UCustomizableObjectNodeMaterialParameter::GetMaterial() const
-{
-	unimplemented(); // TODO Does not make sense
-	return nullptr;
-}
-
-
-UEdGraphPin* UCustomizableObjectNodeMaterialParameter::GetMaterialPin() const
-{
-	unimplemented(); // TODO Does not make sense
-	return nullptr;
-}

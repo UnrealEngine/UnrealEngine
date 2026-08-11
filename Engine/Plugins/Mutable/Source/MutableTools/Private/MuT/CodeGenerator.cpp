@@ -54,6 +54,7 @@
 #include "MuT/NodeColorConstant.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeComponentConditional.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageConstant.h"
@@ -578,6 +579,10 @@ namespace UE::Mutable::Private
 		{
 			GenerateComponent_Switch(InOptions, OutResult, static_cast<const NodeComponentSwitch*>(InUntypedNode));
 		}
+		else if (Type == NodeComponentConditional::GetStaticType())
+		{
+			GenerateComponent_Conditional(InOptions, OutResult, static_cast<const NodeComponentConditional*>(InUntypedNode));
+		}
 		else if (Type == NodeComponentVariation::GetStaticType())
 		{
 			GenerateComponent_Variation(InOptions, OutResult, static_cast<const NodeComponentVariation*>(InUntypedNode));
@@ -760,6 +765,57 @@ namespace UE::Mutable::Private
 			}
 
 			Op->Cases.Emplace(OptionIndex, Op, Branch);
+		}
+
+		Result.Op = Op;
+	}
+
+
+	void CodeGenerator::GenerateComponent_Conditional(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentConditional* Node)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(NodeComponentConditional);
+
+		Ptr<ASTOpConditional> Op = new ASTOpConditional();
+		Op->type = EOpType::IN_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, Node->Condition);
+			Op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			Op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(Op->condition);
+
+		// Options
+		if (Node->True)
+		{
+			FGenericGenerationResult BaseResult;
+			GenerateComponent(Options, BaseResult, Node->True.get());
+			Op->yes = BaseResult.Op;
+		}
+		else
+		{
+			// This argument is not required
+			Op->yes = Options.BaseInstance;
+		}
+
+		if (Node->False)
+		{
+			FGenericGenerationResult BaseResult;
+			GenerateComponent(Options, BaseResult, Node->False.get());
+			Op->no = BaseResult.Op;
+		}
+		else
+		{
+			// This argument is not required
+			Op->no = Options.BaseInstance;
 		}
 
 		Result.Op = Op;

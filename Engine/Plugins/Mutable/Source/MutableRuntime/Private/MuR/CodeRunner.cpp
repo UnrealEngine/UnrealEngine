@@ -321,7 +321,7 @@ namespace UE::Mutable::Private
 		{
 			return ExternalResourceProvider->GetLoadedObjectAsync(Id);
 		}
-		
+	
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
 	}
 
@@ -404,6 +404,9 @@ namespace UE::Mutable::Private
 			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
 			case EDataType::Material:		StoreMaterial( cat, LoadMaterial(rat) ); break;
 			case EDataType::SkeletalMesh:	StoreSkeletalMesh( cat, LoadSkeletalMesh(rat) ); break;
+			case EDataType::Matrix:				StoreMatrix( cat, LoadMatrix(rat) ); break;
+            case EDataType::InstancedStruct:	StoreInstancedStruct( cat, LoadInstancedStruct(rat) ); break;
+            case EDataType::LOD:				StoreLOD( cat, LoadLOD(rat) ); break;
 			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
             default:
                 // Not implemented
@@ -829,7 +832,7 @@ namespace UE::Mutable::Private
         					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
         				}
-
+						
         				StoreInstance( Item, Instance);
         				break;
         			}
@@ -840,7 +843,7 @@ namespace UE::Mutable::Private
 
         		break;
         	}
-
+        	
 		case EOpType::IN_ADDANIMCLASS:
         	{
         		MUTABLE_CPUPROFILER_SCOPE(IN_ADDANIMCLASS);
@@ -7098,6 +7101,8 @@ namespace UE::Mutable::Private
 		case EOpType::AC_CONDITIONAL:
 		case EOpType::LD_CONDITIONAL:
 		case EOpType::IS_CONDITIONAL:
+		case EOpType::MA_CONDITIONAL:
+		case EOpType::PR_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
 
@@ -7346,7 +7351,7 @@ namespace UE::Mutable::Private
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
 				USkeletalMesh* SkeletalMesh = Parameters.GetSkeletalMeshValue(Args.variable, Index.Get());
-	
+
 				StoreStrongObject(Item, TStrongObjectPtr<UObject>(SkeletalMesh));
 				break;
 			}
@@ -7401,7 +7406,7 @@ namespace UE::Mutable::Private
 				default:
 					unimplemented();
 				}
-
+        		
 				break;
 			}
 
@@ -7880,8 +7885,8 @@ namespace UE::Mutable::Private
 				else
 				{
 					// The non passtrough branch has been moved to a task. It should have been intercepted in IssueOp.
-					check(false);
-				}
+        		check(false);
+        	}
 
 				break;
         	}

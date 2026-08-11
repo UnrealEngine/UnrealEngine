@@ -28,6 +28,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeReroute.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
+#include "Nodes/CONodeConditional.h"
 #include "Nodes/CONodeRemoveMesh.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
@@ -804,6 +805,19 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*NodeTransformWithMesh->BaseMeshPin.Get()))
 		{
 			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
+		}
+	}
+
+	else if (const UCONodeConditional* NodeConditional = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Mesh))
+	{
+		if (const UEdGraphPin* ConnectedTruePin = FollowInputPin(*NodeConditional->TrueOptionPinReference.Get()))		
+		{
+			return FindMeshBaseSource(*ConnectedTruePin, bOnlyLookForStaticMesh, MacroContext);
+		}
+		
+		if (const UEdGraphPin* ConnectedFalsePin = FollowInputPin(*NodeConditional->FalseOptionPinReference.Get()))
+		{
+			return FindMeshBaseSource(*ConnectedFalsePin, bOnlyLookForStaticMesh, MacroContext);
 		}
 	}
 

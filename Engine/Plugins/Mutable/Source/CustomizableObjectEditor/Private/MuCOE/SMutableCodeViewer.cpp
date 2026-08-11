@@ -1466,6 +1466,8 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::MI_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::IS_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::SK_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::MA_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::PR_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::AC_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
 			{
@@ -1830,7 +1832,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				AddOpFunc(Address, Args.value, TEXT("value "), ChildIndex);
 				break;
 			}
-
+		
 		case UE::Mutable::Private::EOpType::AC_LINK:
 			{
 				uint32 ChildIndex = 0;
@@ -3494,6 +3496,9 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::CO_PARAMETER:
 	case UE::Mutable::Private::EOpType::PR_PARAMETER:
 	case UE::Mutable::Private::EOpType::ST_PARAMETER:
+	case UE::Mutable::Private::EOpType::ME_PARAMETER:
+	case UE::Mutable::Private::EOpType::MA_PARAMETER:
+	case UE::Mutable::Private::EOpType::IS_PARAMETER:
 	case UE::Mutable::Private::EOpType::AC_PARAMETER:
 	case UE::Mutable::Private::EOpType::OBJ_SKPARAMETER:
 	{

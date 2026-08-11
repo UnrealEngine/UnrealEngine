@@ -35,6 +35,7 @@
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
+#include "MuT/NodeBool.h"
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
@@ -42,6 +43,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
+
 
 class UCONodeComponentSkeletalMesh;
 class UCustomizableObjectNodeGroupProjectorParameter;
@@ -678,9 +680,12 @@ struct FMutableGraphGenerationContext
 
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
-
+	
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter>> GeneratedAnimClassParameters;
+
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolParameter>> GeneratedBoolParameters;
 	
 	struct FGeneratedCompositeDataTablesData
 	{

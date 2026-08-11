@@ -36,12 +36,15 @@
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialSwitch.h"
+#include "MuT/NodeMaterialConditional.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialParameter.h"
 #include "MuT/NodeMaterialModify.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshBreak_V2.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshObjectBreak.h"
@@ -567,6 +570,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					return Result;
 				}
 			}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Material))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConditional> ConditionalResult = new UE::Mutable::Private::NodeMaterialConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("MaterialConditional_MissingCondition", "Unable to generate Material conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceMaterial(TruePin, GenerationContext, MaterialOptions);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceMaterial(FalsePin, GenerationContext, MaterialOptions);
+			}
+		}
 	}
 
 	else if (const UCONodeMaterialVariation* TypedNodeMaterialVariation = Cast<UCONodeMaterialVariation>(Node))

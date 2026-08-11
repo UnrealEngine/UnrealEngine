@@ -29,6 +29,9 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarSwitch.h"
+#include "MuT/NodeScalarConditional.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
@@ -189,6 +192,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 
 			return SwitchNode;
 		}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Float))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarConditional> ConditionalResult = new UE::Mutable::Private::NodeScalarConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("FloatConditional_MissingCondition", "Unable to generate Float conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceFloat(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceFloat(FalsePin, GenerationContext);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeCurve* TypedNodeCurve = Cast<UCustomizableObjectNodeCurve>(Node))

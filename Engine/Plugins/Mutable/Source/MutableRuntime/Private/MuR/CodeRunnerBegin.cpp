@@ -267,20 +267,20 @@ namespace UE::Mutable::Private
 						
 						break;
 					}
-
-					
+				
 				case EDataType::ExtensionData:
-				case EDataType::Color:		
-				case EDataType::Projector:	
-				case EDataType::Mesh:		
-				case EDataType::Image:		
-				case EDataType::Layout:		
+				case EDataType::Color:
+				case EDataType::Projector:
+				case EDataType::Mesh:
+				case EDataType::Image:
+				case EDataType::Layout:
 				case EDataType::InstancedStruct:
 				case EDataType::SkeletalMesh:
 				case EDataType::AnimClass:
 				case EDataType::Instance:
 				case EDataType::String:
 				case EDataType::Material:
+				case EDataType::Matrix:
 				case EDataType::LOD:
 				case EDataType::StrongObject:
 					break;
@@ -351,6 +351,8 @@ namespace UE::Mutable::Private
 			case EOpType::MI_CONDITIONAL:
 			case EOpType::NU_CONDITIONAL:
 			case EOpType::SK_CONDITIONAL:
+			case EOpType::MA_CONDITIONAL:
+			case EOpType::PR_CONDITIONAL:
 			case EOpType::AC_CONDITIONAL:
 			case EOpType::IS_CONDITIONAL:
 				{
@@ -407,6 +409,7 @@ namespace UE::Mutable::Private
 								case EDataType::Material:
 								case EDataType::SkeletalMesh:
 								case EDataType::AnimClass:
+								case EDataType::Matrix:
 									StoreNone(Item);
 									break;
 
@@ -431,7 +434,7 @@ namespace UE::Mutable::Private
 				
 					break;
 				}
-		
+			
 			case EOpType::CO_SWITCH:
 			case EOpType::ED_SWITCH:
 			case EOpType::IM_SWITCH:
@@ -493,7 +496,7 @@ namespace UE::Mutable::Private
 									case EDataType::Mesh:			
 									case EDataType::Image:			
 									case EDataType::Layout:			
-									case EDataType::InstancedStruct:
+									case EDataType::InstancedStruct:			
 									case EDataType::Instance:
 									case EDataType::String:
 									case EDataType::Material:
@@ -501,7 +504,7 @@ namespace UE::Mutable::Private
 									case EDataType::AnimClass:
 										StoreNone(Item);
 										break;
-
+								
 									default:
 										unimplemented()
 									}
@@ -917,7 +920,7 @@ namespace UE::Mutable::Private
 						{
 							PushOp(FScheduledOpInline(Args.instance, Item));
 							PushOp(FScheduledOpInline(Args.value, Item, false));
-
+							
 							break;
 						}
 

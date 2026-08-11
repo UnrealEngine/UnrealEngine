@@ -50,6 +50,7 @@ namespace UE::Mutable::Private
 	class NodeImageObject;
 	class NodeSkeletalMeshObjectConvert;
 	class NodeSkeletalMeshObjectSwitch;
+	class NodeSkeletalMeshObjectConditional;
 	class NodeAnimClass;
 	class NodeAnimClassConstant;
 	class NodeAnimClassParameter;
@@ -58,6 +59,8 @@ namespace UE::Mutable::Private
 	class NodeAnimClassVariation;
 	class NodeSkeletalMeshConvert;
 	class NodeExternalSwitch;
+	class NodeExternalConditional;
+	class NodeComponentConditional;
 	extern TAutoConsoleVariable<bool> CVarAllowMulticompose;
 
 	class NodeImageConvert;
@@ -68,6 +71,7 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshModify;
 	class NodeSkeletalMeshVariation;
 	class NodeSkeletalMeshSwitch;
+	class NodeSkeletalMeshConditional;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 	class NodeMaterialSkeletalMeshObjectBreak;
@@ -81,6 +85,7 @@ namespace UE::Mutable::Private
 	class NodeColorFromScalars;
 	class NodeColorParameter;
 	class NodeColorSwitch;
+	class NodeColorConditional;
 	class NodeColorTable;
 	class NodeColorVariation;
 	class NodeColorToSRGB;
@@ -116,6 +121,7 @@ namespace UE::Mutable::Private
 	class NodeMaterialModify;
 	class NodeMaterialTable;
 	class NodeMaterialSwitch;
+	class NodeMaterialConditional;
 	class NodeMaterialVariation;
 	class NodeMaterialParameter;
 	class NodeMeshApplyPose;
@@ -130,6 +136,7 @@ namespace UE::Mutable::Private
 	class NodeMeshMorph;
 	class NodeMeshReshape;
 	class NodeMeshSwitch;
+	class NodeMeshConditional;
 	class NodeMeshTransform;
 	class NodeMeshVariation;
 	class NodeMeshSkeletalMeshObjectBreak;
@@ -140,6 +147,7 @@ namespace UE::Mutable::Private
 	class NodeScalarEnumParameter;
 	class NodeScalarParameter;
 	class NodeScalarSwitch;
+	class NodeScalarConditional;
 	class NodeScalarTable;
 	class NodeScalarVariation;
 	class NodeScalarMaterialBreak;
@@ -152,6 +160,8 @@ namespace UE::Mutable::Private
 	class NodeMatrix;
 	class NodeMatrixConstant;
 	class NodeMatrixParameter;
+	class NodeMatrixConditional;
+	class NodeProjectorConditional;
 	class NodeMeshTransformWithBone;
 	class NodeMeshTransformInMesh;
 	struct FObjectState;
@@ -472,6 +482,7 @@ namespace UE::Mutable::Private
 		void GenerateComponent(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponent*);
 		void GenerateComponent_New(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponentNew*);
 		void GenerateComponent_Switch(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponentSwitch*);
+		void GenerateComponent_Conditional(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponentConditional*);
 		void GenerateComponent_Variation(const FComponentGenerationOptions&, FGenericGenerationResult&, const NodeComponentVariation*);
 
         /** */
@@ -724,6 +735,7 @@ namespace UE::Mutable::Private
 		void GenerateMaterial(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const Ptr<const NodeMaterial>& node);
 		void GenerateMaterial_Constant(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConstant* node);
 		void GenerateMaterial_Switch(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialSwitch* node);
+		void GenerateMaterial_Conditional(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConditional* node);
 		void GenerateMaterial_Table(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialTable* node);
 		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
 		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
@@ -909,6 +921,7 @@ namespace UE::Mutable::Private
 		FMeshTask GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMakeMorph*);
         FMeshTask GenerateMesh_Fragment(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFragment*);
         FMeshTask GenerateMesh_Switch(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSwitch*);
+    	FMeshTask GenerateMesh_Conditional(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshConditional*);
         FMeshTask GenerateMesh_Transform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTransform*);
         FMeshTask GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipMorphPlane*);
         FMeshTask GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipWithMesh*);
@@ -953,6 +966,7 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMesh_Variation(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshVariation*);
 		void GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMorph*);
 		void GenerateSkeletalMesh_Reshape(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshReshape*);
+    	void GenerateSkeletalMesh_Conditional(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConditional*);
 		void GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshModify*);
 		void GenerateSkeletalMesh_Transform(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshTransform*);
 		void GenerateSkeletalMesh_TransformWithBone(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshTransformWithBone*);
@@ -981,6 +995,7 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
 		void GenerateSkeletalMeshObject_Reference(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectReference*);
     	void GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectSwitch*);
+    	void GenerateSkeletalMeshObject_Conditional(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConditional*);
 
     	//-----------------------------------------------------------------------------------------
     	// Anim Class
@@ -1112,6 +1127,7 @@ namespace UE::Mutable::Private
     	FExternalTask GenerateExternal_Operation(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode);
     	FExternalTask GenerateExternal_Parameter(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalParameter>& ExtensionNode);
     	FExternalTask GenerateExternal_Switch(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalSwitch>& ExtensionNode);
+    	FExternalTask GenerateExternal_Conditional(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalConditional>& ExternalNode);
     	Ptr<ASTOp> GenerateMissingExternalCode(const TCHAR* StrWhere, const void* ErrorContext);
     	
 		//-----------------------------------------------------------------------------------------
@@ -1128,6 +1144,7 @@ namespace UE::Mutable::Private
 		void GenerateExtensionData(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions&, const Ptr<const NodeExtensionData>&);
 		void GenerateExtensionData_Constant(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions&, const class NodeExtensionDataConstant*);
 		void GenerateExtensionData_Switch(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions&, const class NodeExtensionDataSwitch*);
+		void GenerateExtensionData_Conditional(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions&, const class NodeExtensionDataConditional*);
 		void GenerateExtensionData_Variation(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions&, const class NodeExtensionDataVariation*);
 		Ptr<ASTOp> GenerateMissingExtensionDataCode(const TCHAR* StrWhere, const void* ErrorContext);
 
@@ -1150,6 +1167,7 @@ namespace UE::Mutable::Private
         void GenerateProjector( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjector>& );
         void GenerateProjector_Constant( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorConstant>& );
         void GenerateProjector_Parameter( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorParameter>& );
+        void GenerateProjector_Conditional( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorConditional>& );
         void GenerateMissingProjectorCode( FProjectorGenerationResult&, const void* errorContext );
 
 		//-----------------------------------------------------------------------------------------
@@ -1193,6 +1211,7 @@ namespace UE::Mutable::Private
 		void GenerateScalar_Constant(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarConstant>&);
 		void GenerateScalar_Parameter(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarParameter>&);
 		void GenerateScalar_Switch(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarSwitch>&);
+		void GenerateScalar_Conditional(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarConditional>&);
 		void GenerateScalar_EnumParameter(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarEnumParameter>&);
 		void GenerateScalar_Curve(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarCurve>&);
 		void GenerateScalar_Arithmetic(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarArithmeticOperation>&);
@@ -1221,6 +1240,7 @@ namespace UE::Mutable::Private
 		void GenerateColor_Constant(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorConstant>&);
 		void GenerateColor_Parameter(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorParameter>&);
 		void GenerateColor_Switch(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorSwitch>&);
+		void GenerateColor_Conditional(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorConditional>&);
 		void GenerateColor_SampleImage(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorSampleImage>&);
 		void GenerateColor_FromScalars(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorFromScalars>&);
 		void GenerateColor_Arithmetic(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorArithmeticOperation>&);
@@ -1268,6 +1288,7 @@ namespace UE::Mutable::Private
     	void GenerateMatrix(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrix>&);
     	void GenerateMatrix_Constant(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConstant>&);
     	void GenerateMatrix_Parameter(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixParameter>&);
+    	void GenerateMatrix_Conditional(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConditional>&);
 
         //-----------------------------------------------------------------------------------------
         // Ranges

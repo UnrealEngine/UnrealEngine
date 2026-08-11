@@ -2,11 +2,17 @@
 
 #include "GenerateMutableSourceTransform.h"
 
+
+#include "GenerateMutableSourceBool.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GraphTraversal.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
+#include "MuT/NodeMatrixConditional.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -50,6 +56,46 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrix> GenerateMutableSourc
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeTransformParameter->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			TypedNodeTransformParameter->ParamUIMetadata,
 			EMutableParameterType::Transform));
+	}
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Transform))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrixConditional> ConditionalResult = new UE::Mutable::Private::NodeMatrixConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("TransformConditional_MissingCondition", "Unable to generate Transform conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceTransform(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceTransform(FalsePin, GenerationContext);
+			}
+		}
 	}
 	else
 	{

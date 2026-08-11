@@ -114,8 +114,10 @@
 #include "MuR/External/Operation.h"
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
+#include "Nodes/CONodeBoolParameter.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "Nodes/CONodeConditional.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
 #include "Nodes/CONodeRemoveMesh.h"
@@ -600,10 +602,10 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshObjectBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshObjectMake>(),
 		};
-
+			
 		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh_Object), GeneralGrouping, Filter);
 	}
-
+	
 	{
 		UCustomizableObjectNode* AnimClassTemplateNodes[]
 		{
@@ -619,7 +621,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
 		{
-		
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticMesh>(),
 		};
 			
@@ -754,6 +755,17 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material, GeneralGrouping, Filter);
 	}
 	
+	// bool
+	{
+		UCustomizableObjectNode* BoolTemplateNodes[] =
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolParameter>(),
+		};
+		
+		AddNewNodeCategoryActionsFiltered(BoolTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), GeneralGrouping, Filter);
+	}
+	
+	
 	if (EditorSettings->bEnableDeveloperOptions)
 	{
 		UCustomizableObjectNode* ExperimentalTemplateNodes[] =
@@ -813,15 +825,26 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 		for (const FName& PinCategory : PinTypes)
 		{
-			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
-			NodeSwitch->PinType = PinCategory;
+			// Switch
+			{
+				UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
+				NodeSwitch->PinType = PinCategory;
+				
+				const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+				AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			}
 			
-			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
-			
-			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			// Conditionals
+			{
+				UCONodeConditional* NodeConditional = ContextMenuBuilder.CreateTemplateNode<UCONodeConditional>();
+				NodeConditional->PinType = PinCategory;
+				
+				const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+				AddNewNodeActionFiltered(NodeConditional, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			}
 		}
 		
-		PinTypes.Append({  PC_Stack, PC_Modifier, PC_Projector, PC_GroupProjector, PC_PoseAsset, PC_Enum });
+		PinTypes.Append({  PC_Stack, PC_Modifier, PC_GroupProjector, PC_PoseAsset, PC_Enum });
 		
 		// Extensions
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -995,10 +1018,10 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(USkeletalMesh::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_SkeletalMesh, Color);
-			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color);
+			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color); 	
 			PinCategoryColors.Add(PC_SkeletalMesh_Object, Color);
 		}
-
+		
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UAnimBlueprint::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_AnimClass, Color);
@@ -1995,7 +2018,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(const FNa
 
 bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 {
-	return PinCategory == PC_Texture_Passthrough ||
+	return PinCategory == PC_Texture_Passthrough || 
 		PinCategory == PC_Texture_Object ||
 		PinCategory == PC_SkeletalMesh_Passthrough ||
 		PinCategory == PC_SkeletalMesh_Object ||

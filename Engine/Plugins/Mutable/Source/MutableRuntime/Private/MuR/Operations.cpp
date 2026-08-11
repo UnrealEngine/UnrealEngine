@@ -123,6 +123,10 @@ namespace UE::Mutable::Private
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
+		case EOpType::MA_CONDITIONAL:
+		case EOpType::PR_CONDITIONAL:
+		case EOpType::LD_CONDITIONAL:
+        case EOpType::IS_CONDITIONAL:
         {
 			FOperation::ConditionalArgs args = program.GetOpArgs<FOperation::ConditionalArgs>(at);
             f(args.condition );
@@ -800,7 +804,7 @@ namespace UE::Mutable::Private
         	f(args.Value );
         	break;
         }
-
+        	
         case EOpType::SK_NEW:
         {
         	FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
@@ -856,7 +860,7 @@ namespace UE::Mutable::Private
 		case EOpType::SK_MATERIALMODIFY:
 		{
 			FOperation::FSkeletalMeshMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(at);
-
+			
 			f(Args.SkeletalMesh);
 			f(Args.NewMaterial);
 

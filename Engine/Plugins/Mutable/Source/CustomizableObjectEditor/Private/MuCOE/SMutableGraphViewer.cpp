@@ -2,17 +2,9 @@
 
 #include "MuCOE/SMutableGraphViewer.h"
 
-#include "DesktopPlatformModule.h"
-#include "EditorDirectories.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "IDesktopPlatform.h"
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
-#include "MuCOE/CustomizableObjectEditorStyle.h"
-#include "MuCOE/SMutableCodeViewer.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "Widgets/Input/STextComboBox.h"
-#include "Widgets/Input/SNumericDropDown.h"
 #include "Widgets/Views/STreeView.h"
 #include "MuT/NodeColorConstant.h"
 #include "MuT/NodeColorFromScalars.h"
@@ -76,7 +68,24 @@
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
+#include "MuT/NodeSkeletalMeshConditional.h"
+#include "MuT/NodeColorConditional.h"
+#include "MuT/NodeComponentConditional.h"
+#include "MuT/NodeExtensionDataConditional.h"
+#include "MuT/NodeExternalConditional.h"
+#include "MuT/NodeImageConditional.h"
+#include "MuT/NodeImageConform.h"
+#include "MuT/NodeMaterialConditional.h"
+#include "MuT/NodeMeshConditional.h"
+#include "MuT/NodeMeshExternal.h"
+#include "MuT/NodeProjectorConditional.h"
+#include "MuT/NodeScalarConditional.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
+#include "MuT/NodeSkeletalMeshTransformWithBone.h"
+#include "MuT/NodeSurfaceConditional.h"
+#include "MuT/NodeMatrixConditional.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -111,6 +120,7 @@ static const char* MutableNodeNames[] =
 	"MeshMorph",
 	"MeshMakeMorph",
 	"MeshSwitch",
+	"MeshConditional",
 	"MeshFragment",
 	"MeshTransform",
 	"MeshClipMorphPlane",
@@ -172,6 +182,7 @@ static const char* MutableNodeNames[] =
 	"ColorFromScalars",
 	"ColorArithmeticOperation",
 	"ColorSwitch",
+	"ColorConditional",
 	"ColorVariation",
 	"ColorToSRGB",
 	"ColorExternal",
@@ -182,6 +193,7 @@ static const char* MutableNodeNames[] =
 	"ScalarEnumParameter",
 	"ScalarCurve",
 	"ScalarSwitch",
+	"ScalarConditional",
 	"ScalarArithmeticOperation",
 	"ScalarVariation",
 	"ScalarTable",
@@ -194,6 +206,7 @@ static const char* MutableNodeNames[] =
 	"Projector",
 	"ProjectorConstant",
 	"ProjectorParameter",
+	"ProjectorConditional",
 
 	"Range",
 	"RangeFromScalar",
@@ -206,6 +219,7 @@ static const char* MutableNodeNames[] =
 	"Surface",
 	"SurfaceNew",
 	"SurfaceSwitch",
+	"SurfaceConditional",
 	"SurfaceVariation",
 
 	"LOD",
@@ -218,6 +232,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshMorph",
 	"SkeletalMeshReshape",
 	"SkeletalMeshSwitch",
+	"SkeletalMeshConditional",
 	"SkeletalMeshVariation",
 	"SkeletalMeshTransform",
 	"SkeletalMeshTransformWithBone",
@@ -229,6 +244,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshObjectParameter",
 	"SkeletalMeshObjectReference",
 	"SkeletalMeshObjectSwitch",
+	"SkeletalMeshObjectConditional",
 
 	"AnimClass",
 	"AnimClassConstant",
@@ -240,6 +256,7 @@ static const char* MutableNodeNames[] =
 	"Component",
 	"ComponentNew",
 	"ComponentSwitch",
+	"ComponentConditional",
 	"ComponentVariation",
 
 	"Object",
@@ -262,20 +279,24 @@ static const char* MutableNodeNames[] =
 	"ExternalOperation",
 	"ExternalParameter",
 	"ExternalSwitch",
+	"ExternalConditional",
 	
 	"ExtensionData",
 	"ExtensionDataConstant",
 	"ExtensionDataSwitch",
+	"ExtensionDataConditional",
 	"ExtensionDataVariation",
 
 	"Matrix",
 	"MatrixConstant",
 	"MatrixParameter",
+	"MatrixConditional",
 
 	"Material",
 	"MaterialConstant",
 	"MaterialTable",
 	"MaterialSwitch",
+	"MaterialConditional",
 	"MaterialVariation",
 	"MaterialParameter",
 	"MaterialExternal",
@@ -681,12 +702,99 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeSkeletalMeshTransform->Source.get(), TEXT("SOURCE"));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshTransformWithBone::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSkeletalMeshTransformWithBone* NodeSkeletalMeshTransformWithBone = StaticCast<UE::Mutable::Private::NodeSkeletalMeshTransformWithBone*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshTransformWithBone->Source.get(), TEXT("SOURCE"));
+		AddChildFunc(NodeSkeletalMeshTransformWithBone->MatrixNode.get(), TEXT("MATRIX"));
+	}
+	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak::GetStaticType())
 	{
 		const UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak* NodeSkeletalMeshObjectBreak = StaticCast<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak*>(ParentNode);
-		AddChildFunc(NodeSkeletalMeshObjectBreak->SkeletalMeshObject.get(), TEXT("SKELETAL MESSH OBJECT"));
+		AddChildFunc(NodeSkeletalMeshObjectBreak->SkeletalMeshObject.get(), TEXT("SKELETAL MESH OBJECT"));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSkeletalMeshConditional* NodeSkeletalMeshConditional = StaticCast<UE::Mutable::Private::NodeSkeletalMeshConditional*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeSkeletalMeshConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeSkeletalMeshConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeColorConditional* NodeColorConditional = StaticCast<UE::Mutable::Private::NodeColorConditional*>(ParentNode);
+		AddChildFunc(NodeColorConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeColorConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeColorConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeComponentConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeComponentConditional* NodeComponentConditional = StaticCast<UE::Mutable::Private::NodeComponentConditional*>(ParentNode);
+		AddChildFunc(NodeComponentConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeComponentConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeComponentConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeExtensionDataConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeExtensionDataConditional* NodeExtensionDataConditional = StaticCast<UE::Mutable::Private::NodeExtensionDataConditional*>(ParentNode);
+		AddChildFunc(NodeExtensionDataConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeExtensionDataConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeExtensionDataConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeExternalConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeExternalConditional* NodeExternalConditional = StaticCast<UE::Mutable::Private::NodeExternalConditional*>(ParentNode);
+		AddChildFunc(NodeExternalConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeExternalConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeExternalConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialConditional* NodeMaterialConditional = StaticCast<UE::Mutable::Private::NodeMaterialConditional*>(ParentNode);
+		AddChildFunc(NodeMaterialConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeMaterialConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeMaterialConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeMeshConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMeshConditional* NodeMeshConditional = StaticCast<UE::Mutable::Private::NodeMeshConditional*>(ParentNode);
+		AddChildFunc(NodeMeshConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeMeshConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeMeshConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeScalarConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeScalarConditional* NodeScalarConditional = StaticCast<UE::Mutable::Private::NodeScalarConditional*>(ParentNode);
+		AddChildFunc(NodeScalarConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeScalarConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeScalarConditional->False.get(), TEXT("FALSE"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSkeletalMeshObjectConditional* NodeSkeletalMeshObjectConditional = StaticCast<UE::Mutable::Private::NodeSkeletalMeshObjectConditional*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshObjectConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeSkeletalMeshObjectConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeSkeletalMeshObjectConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSurfaceConditional* NodeSurfaceConditional = StaticCast<UE::Mutable::Private::NodeSurfaceConditional*>(ParentNode);
+		AddChildFunc(NodeSurfaceConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeSurfaceConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeSurfaceConditional->False.get(), TEXT("FALSE"));
+	}
+
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshConstant::GetStaticType())
 	{
 		UE::Mutable::Private::NodeMeshConstant* MeshConstantVar = StaticCast<UE::Mutable::Private::NodeMeshConstant*>(ParentNode);
@@ -822,6 +930,14 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ImagePlainColorVar->Color.get(), FString::Printf(TEXT("COLOR")));
 	}
 
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageConditional::GetStaticType())
+	{
+		UE::Mutable::Private::NodeImageConditional* ImageConditional = StaticCast<UE::Mutable::Private::NodeImageConditional*>(ParentNode);
+		AddChildFunc(ImageConditional->Parameter.get(), TEXT("CONDITION"));
+		AddChildFunc(ImageConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(ImageConditional->False.get(), TEXT("FALSE"));	
+	}
+
 	else if (ParentNodeType == UE::Mutable::Private::NodeLayout::GetStaticType())
 	{
 		// Nothing to show
@@ -909,6 +1025,13 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		// Nothing to show
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMatrixConditional::GetStaticType())
+	{
+		UE::Mutable::Private::NodeMatrixConditional* NodeMatrixConditional = StaticCast<UE::Mutable::Private::NodeMatrixConditional*>(ParentNode);
+		AddChildFunc(NodeMatrixConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeMatrixConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeMatrixConditional->False.get(), TEXT("FALSE"));
+	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeScalarCurve::GetStaticType())
 	{
@@ -935,6 +1058,14 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeProjectorConstant::GetStaticType())
 	{
 		// Nothing to show
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeProjectorConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeProjectorConditional* NodeProjectorConditional = StaticCast<UE::Mutable::Private::NodeProjectorConditional*>(ParentNode);
+		AddChildFunc(NodeProjectorConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeProjectorConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeProjectorConditional->False.get(), TEXT("FALSE"));
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeColorSwitch::GetStaticType())
@@ -969,6 +1100,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ImageMultilayerVar->Mask.get(), FString::Printf(TEXT("MASK")));
 		AddChildFunc(ImageMultilayerVar->Blended.get(), FString::Printf(TEXT("BLEND")));
 		AddChildFunc(ImageMultilayerVar->Range.get(), FString::Printf(TEXT("RANGE")));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageConform::GetStaticType())
+	{
+		UE::Mutable::Private::NodeImageConform* ImageConform = StaticCast<UE::Mutable::Private::NodeImageConform*>(ParentNode);
+		AddChildFunc(ImageConform->Source.get(), FString::Printf(TEXT("SOURCE")));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageTable::GetStaticType())
@@ -1037,6 +1174,20 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialConstant::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialConstant* NodeMaterialConstant = StaticCast<UE::Mutable::Private::NodeMaterialConstant*>(ParentNode);
+		for (TTuple<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>> ImageValue : NodeMaterialConstant->ImageValues)
+		{
+			AddChildFunc(ImageValue.Value.get(), FString::Printf(TEXT("IMAGE [%s] LAYER [%i]"), *ImageValue.Key.ParameterName.ToString(), ImageValue.Key.LayerIndex));
+		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialParameter::GetStaticType())
+	{
+		// Nothing to show
+	}
+	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshTransformWithBone::GetStaticType())
 	{
 		const UE::Mutable::Private::NodeMeshTransformWithBone* NodeMeshTransformWithBone = StaticCast<UE::Mutable::Private::NodeMeshTransformWithBone*>(ParentNode);
@@ -1084,12 +1235,46 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeImageConvert->ImageParameter.get(), TEXT("IMAGE PARAM"));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeBoolConstant::GetStaticType())
+	{
+		// Nothing to show 
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeBoolParameter::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolParameter* NodeBoolParameter = StaticCast<UE::Mutable::Private::NodeBoolParameter*>(ParentNode);
+		for (int32 RangeIndex = 0; RangeIndex < NodeBoolParameter->Ranges.Num(); RangeIndex++)
+		{
+			AddChildFunc(NodeBoolParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageObject::GetStaticType())
+	{
+		// Nothing to show 
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageObjectParameter::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeImageObjectParameter* NodeImageObjectParameter = StaticCast<UE::Mutable::Private::NodeImageObjectParameter*>(ParentNode);
+		for (int32 RangeIndex = 0; RangeIndex < NodeImageObjectParameter->Ranges.Num(); RangeIndex++)
+		{
+			AddChildFunc(NodeImageObjectParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeMeshExternal::GetStaticType())
+	{
+		// Nothing to show 
+	}
+	
 	else
 	{
-		UE_LOGF(LogMutable,Error, "The node of type %d has not been implemented, so its children won't be added to the tree.", int32(ParentNodeType->Type));
+		const FString NodeName = MutableNodeNames[int32(ParentNodeType->Type)];
+		UE_LOGF(LogMutable,Error, "The node of type %ls has not been implemented, so its children won't be added to the tree.", *NodeName);
 
 		// Add a placeholder to the tree
-		const FString Prefix =  FString::Printf(TEXT("[%d] NODE TYPE NOT IMPLEMENTED"), int32(ParentNodeType->Type));
+		const FString Prefix =  FString::Printf(TEXT("[%ls] NODE TYPE NOT IMPLEMENTED"), *NodeName);
 		AddChildFunc(nullptr, Prefix);
 	}
 #endif

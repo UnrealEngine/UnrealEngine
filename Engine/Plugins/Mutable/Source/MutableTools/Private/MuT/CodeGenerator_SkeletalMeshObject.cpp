@@ -14,6 +14,7 @@
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
 
 
 namespace UE::Mutable::Private
@@ -63,6 +64,10 @@ namespace UE::Mutable::Private
 			GenerateSkeletalMeshObject_Switch(Result, Options, static_cast<const NodeSkeletalMeshObjectSwitch*>(Node.get()));
 			break;
 			
+		case Node::EType::SkeletalMeshObjectConditional:
+			GenerateSkeletalMeshObject_Conditional(Result, Options, static_cast<const NodeSkeletalMeshObjectConditional*>(Node.get()));
+			break;
+
 	    default:
     		unimplemented();
     	}
@@ -257,5 +262,44 @@ namespace UE::Mutable::Private
 		}
 
 		Result.SkeletalMeshOp = SwitchOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMeshObject_Conditional(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::SK_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options.GenericOptions, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(ConditionalOp->condition);
+
+		// Options
+		if (Node->True)
+		{
+			FSkeletalMeshObjectGenerationResult OptionResult;
+			GenerateSkeletalMeshObject(OptionResult, Options, Node->True);
+			ConditionalOp->yes = OptionResult.SkeletalMeshOp;
+		}
+
+		if (Node->False)
+		{
+			FSkeletalMeshObjectGenerationResult OptionResult;
+			GenerateSkeletalMeshObject(OptionResult, Options, Node->False);
+			ConditionalOp->no = OptionResult.SkeletalMeshOp;
+		}
+
+		Result.SkeletalMeshOp = ConditionalOp;
 	}
 }

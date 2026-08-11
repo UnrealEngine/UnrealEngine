@@ -34,6 +34,7 @@
 #include "MuT/NodeScalarMaterialBreak.h"
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeScalarSwitch.h"
+#include "MuT/NodeScalarConditional.h"
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/Table.h"
@@ -80,6 +81,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeScalarSwitch* Switch = static_cast<const NodeScalarSwitch*>(Untyped.get());
 			GenerateScalar_Switch(result, Options, Switch);
+		}
+		else if (Untyped->GetType() == NodeScalarConditional::GetStaticType())
+		{
+			const NodeScalarConditional* Conditional = static_cast<const NodeScalarConditional*>(Untyped.get());
+			GenerateScalar_Conditional(result, Options, Conditional);
 		}
 		else if (Untyped->GetType() == NodeScalarEnumParameter::GetStaticType())
 		{
@@ -282,6 +288,48 @@ namespace UE::Mutable::Private
 				branch = GenerateMissingScalarCode(TEXT("Switch option"), 1.0f, Typed->GetMessageContext());
 			}
 			op->Cases.Emplace((int16_t)t, op, branch);
+		}
+
+		result.op = op;
+	}
+
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateScalar_Conditional(FScalarGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeScalarConditional>& Typed)
+	{
+		const NodeScalarConditional& node = *Typed;
+
+		Ptr<ASTOpConditional> op = new ASTOpConditional();
+		op->type = EOpType::SC_CONDITIONAL;
+
+		// Condition
+		if (node.Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, node.Condition);
+			op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Typed->GetMessageContext());
+		}
+
+		check(op->condition);
+
+		// Options
+		if (node.True)
+		{
+			FScalarGenerationResult OptionResult;
+			GenerateScalar(OptionResult, Options, node.True.get());
+			op->yes = OptionResult.op;
+		}
+
+		if (node.False)
+		{
+			FScalarGenerationResult OptionResult;
+			GenerateScalar(OptionResult, Options, node.False.get());
+			op->no = OptionResult.op;
 		}
 
 		result.op = op;

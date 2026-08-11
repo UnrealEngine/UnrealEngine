@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
+#include "MuR/ManagedPointer.h"
 #include "MuT/AST.h"
 #include "MuT/Compiler.h"
 #include "MuT/Node.h"
@@ -13,11 +15,6 @@
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeLOD.h"
 #include "MuT/NodeSurfaceModifier.h"
-#include "MuT/NodeSurfaceModifierMeshClipDeform.h"
-#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
-#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
-#include "MuT/NodeSurfaceModifierMeshClipWithUVMask.h"
-#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeSurfaceNew.h"
@@ -26,15 +23,18 @@
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ErrorLog.h"
-#include "Async/Mutex.h"
-
-#include "MuR/ManagedPointer.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
 
 namespace UE::Mutable::Private
 {
+	class NodeMaterialConditional;
+	class NodeSurfaceConditional;
+	class NodeComponentConditional;
+	class NodeSkeletalMeshConditional;
+	class NodeSkeletalMeshObjectConditional;
 	class NodeMaterialVariation;
 	class NodeMaterialSwitch;
 	class NodeMaterialSkeletalMeshBreak;
@@ -45,7 +45,6 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshObjectSwitch;
 	class NodeSkeletalMeshTransform;
 	class NodeSkeletalMeshTransformWithBone;
-	class NodeSkeletalMeshModify;
 	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class FLayout;
 	class NodeSkeletalMeshMerge;
@@ -153,20 +152,22 @@ namespace UE::Mutable::Private
         void Generate(TSharedPtr<FErrorLog>, const Node* Root, bool bIgnoreStates, class CodeGenerator*);
 
 	private:
-
 		void Generate_Generic(const Node*);
 		void Generate_SurfaceModifier(const NodeSurfaceModifier*);
 		void Generate_SurfaceNew(const NodeSurfaceNew*);
 		void Generate_SurfaceSwitch(const NodeSurfaceSwitch*);
+		void Generate_SurfaceConditional(const NodeSurfaceConditional*);
 		void Generate_SurfaceVariation(const NodeSurfaceVariation*);
 		void Generate_ComponentNew(const NodeComponentNew*);
 		void Generate_ModifierSkeletalMeshMerge(const NodeModifierSkeletalMeshMerge*);
 		void Generate_ComponentSwitch(const NodeComponentSwitch*);
 		void Generate_ComponentVariation(const NodeComponentVariation*);
+		void Generate_ComponentConditional(const NodeComponentConditional* InNode);
 		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
 		void Generate_SkeletalMeshConvert(const NodeSkeletalMeshConvert*);
 		void Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge*);
 		void Generate_SkeletalMeshSwitch(const NodeSkeletalMeshSwitch*);
+		void Generate_SkeletalMeshConditional(const NodeSkeletalMeshConditional*);
 		void Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation*);
 		void Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform*);
 		void Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph*);
@@ -179,11 +180,13 @@ namespace UE::Mutable::Private
 		void Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert*);
 		void Generate_SkeletalMeshObjectCast(const NodeSkeletalMeshObjectCast*);
 		void Generate_SkeletalMeshObjectSwitch(const NodeSkeletalMeshObjectSwitch*);
+		void Generate_SkeletalMeshObjectConditional(const NodeSkeletalMeshObjectConditional* InNode);
 		void Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh*);
 		void Generate_MaterialModify(const NodeMaterialModify*);
 		void Generate_MaterialSwitch(const NodeMaterialSwitch*);
 		void Generate_MaterialVariation(const NodeMaterialVariation*);
 		void Generate_MaterialSkeletalMeshBreak(const NodeMaterialSkeletalMeshBreak*);
+		void Generate_MaterialConditional(const NodeMaterialConditional* InNode);
 
 		void AddSkeletalMeshDataForNode(const NodeSkeletalMesh*);
 

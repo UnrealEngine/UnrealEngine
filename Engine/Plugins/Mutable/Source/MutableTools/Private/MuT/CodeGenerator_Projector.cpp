@@ -2,20 +2,17 @@
 
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
-#include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
-#include "MuR/Types.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConstantProjector.h"
+#include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeProjector.h"
-#include "MuT/NodeRange.h"
+#include "MuT/NodeProjectorConditional.h"
 
 
 namespace UE::Mutable::Private
@@ -52,6 +49,10 @@ namespace UE::Mutable::Private
 		else if (Untyped->GetType() == NodeProjectorParameter::GetStaticType() )
 		{
 			GenerateProjector_Parameter(OutResult, Options, static_cast<const NodeProjectorParameter*>(Untyped.get()));
+		}
+		else if (Untyped->GetType() == NodeProjectorConditional::GetStaticType() )
+		{
+			GenerateProjector_Conditional(OutResult, Options, static_cast<const NodeProjectorConditional*>(Untyped.get()));
 		}
 		else
 		{
@@ -138,6 +139,57 @@ namespace UE::Mutable::Private
 
 		const FProjector& Projector = op->Parameter.DefaultValue.Get<FParamProjectorType>();
 		OutResult.type = Projector.type;
+		OutResult.op = op;
+	}
+
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateProjector_Conditional(FProjectorGenerationResult& OutResult, const FGenericGenerationOptions& Options,
+		const Ptr<const NodeProjectorConditional>& Node)
+	{
+		Ptr<ASTOpConditional> op = new ASTOpConditional();
+		op->type = EOpType::PR_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, Node->Condition);
+			op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(op->condition);
+
+		// This type will be computed using the TRUE and FALSE branches using for it the less restrictive (the one that requires the most geometry to exist)
+		OutResult.type = EProjectorType::Planar;
+
+		// Options
+		if (Node->True)
+		{
+			FProjectorGenerationResult OptionResult;
+			GenerateProjector(OptionResult, Options, Node->True);
+			op->yes = OptionResult.op;
+			OutResult.type = OptionResult.type;
+		}
+
+		if (Node->False)
+		{
+			FProjectorGenerationResult OptionResult;
+			GenerateProjector(OptionResult, Options, Node->False);
+			op->no = OptionResult.op;
+
+			// Wrapping type is the less restrictive type of projector. We can only update the outType to be less restrictive, and not the other way around.
+			if (OutResult.type != EProjectorType::Wrapping)
+			{
+				OutResult.type = OptionResult.type;
+			}
+		}
+
 		OutResult.op = op;
 	}
 

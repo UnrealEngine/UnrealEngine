@@ -229,6 +229,7 @@ namespace UE::Mutable::Private
 
 		TEXT("PR_CONSTANT"),
 		TEXT("PR_PARAMETER"),
+    	TEXT("PR_CONDITIONAL"),
 
 		TEXT("IM_CONSTANT"),
 		TEXT("IM_PARAMETER"),
@@ -345,6 +346,7 @@ namespace UE::Mutable::Private
 
 		TEXT("MA_CONSTANT"),
 		TEXT("MA_PARAMETER"),
+    	TEXT("MA_CONDITIONAL"),
 	
 		TEXT("ED_CONSTANT"),
 		TEXT("ED_CONDITIONAL"),

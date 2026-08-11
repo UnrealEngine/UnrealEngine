@@ -171,6 +171,9 @@ namespace UE::Mutable::Private
         
 		PR_PARAMETER,
 
+        /** Select one value or the other depending on a boolean input */
+		PR_CONDITIONAL,
+
 
         //-----------------------------------------------------------------------------------------
         // Image operations
@@ -552,6 +555,9 @@ namespace UE::Mutable::Private
         /** User parameter */
     	MA_PARAMETER,
    
+        /** Select one value or the other depending on a boolean input */
+    	MA_CONDITIONAL,
+
     	//-----------------------------------------------------------------------------------------
 	    // ExtensionData operations
 	    //-----------------------------------------------------------------------------------------
@@ -712,9 +718,9 @@ namespace UE::Mutable::Private
         uint8 OpSk = static_cast<uint8>(((OpType >= EOpType::SK_RANGE_BEGIN) & (OpType < EOpType::SK_RANGE_END)) 
                 ? EDataType::SkeletalMesh : EDataType::None);
     	
-    	uint8 OpLd = static_cast<uint8>(((OpType >= EOpType::LD_RANGE_BEGIN) & (OpType < EOpType::LD_RANGE_END))
+    	uint8 OpLd = static_cast<uint8>(((OpType >= EOpType::LD_RANGE_BEGIN) & (OpType < EOpType::LD_RANGE_END)) 
 			? EDataType::LOD : EDataType::None);
-
+    	
     	uint8 OpAc = static_cast<uint8>(((OpType >= EOpType::AC_RANGE_BEGIN) & (OpType < EOpType::AC_RANGE_END))
 			? EDataType::AnimClass : EDataType::None);
 
@@ -1806,6 +1812,8 @@ namespace UE::Mutable::Private
 		case EDataType::AnimClass: return EOpType::AC_CONDITIONAL;
 		case EDataType::LOD: return EOpType::LD_CONDITIONAL;
 		case EDataType::Material: return EOpType::MI_CONDITIONAL;
+		case EDataType::Matrix: return EOpType::MA_CONDITIONAL;
+		case EDataType::Projector: return EOpType::PR_CONDITIONAL;
 
 		default:
 			check(false);

@@ -6,8 +6,6 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceAnimClass.h"
 
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
@@ -15,7 +13,6 @@
 #include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentVariation.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
@@ -23,12 +20,14 @@
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeComponentConditional.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeSurfaceNew.h"
 
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 
 
@@ -82,7 +81,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 				
 				GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
 			}
-
+			
 			const UEdGraphPin* AnimClassPin = NodeComponentMesh->AnimClassPin.Get();
 			if (AnimClassPin)
 			{
@@ -239,6 +238,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 					return Result;
 				}
 			}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Component))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentConditional> ConditionalResult = new UE::Mutable::Private::NodeComponentConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ComponentConditional_MissingCondition", "Unable to generate Component conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceComponent(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceComponent(FalsePin, GenerationContext);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeComponentVariation* TypedNodeVar = Cast<UCustomizableObjectNodeComponentVariation>(Node))

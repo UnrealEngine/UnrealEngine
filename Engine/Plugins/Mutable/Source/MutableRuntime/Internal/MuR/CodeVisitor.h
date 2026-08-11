@@ -234,6 +234,8 @@ namespace UE::Mutable::Private
             case EOpType::SK_CONDITIONAL:
             case EOpType::AC_CONDITIONAL:
             case EOpType::LD_CONDITIONAL:
+            case EOpType::MA_CONDITIONAL:
+            case EOpType::PR_CONDITIONAL:
             case EOpType::IS_CONDITIONAL:
             	{
             		FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Address);

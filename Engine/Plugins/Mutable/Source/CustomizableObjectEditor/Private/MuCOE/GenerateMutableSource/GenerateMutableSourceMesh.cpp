@@ -9,6 +9,7 @@
 #include "AnimGraphNode_RigidBody.h"
 #include "ClothConfigBase.h"
 #include "ClothingAsset.h"
+#include "GenerateMutableSourceBool.h"
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceImage.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
@@ -40,7 +41,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
@@ -54,20 +54,20 @@
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuR/ConvertData.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Hash/CityHash.h"
 #include "PackedNormal.h"
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/Nodes/CONodeTransformWithBone.h"
-#include "MuCO/CustomizableObjectInstanceAssetUserData.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeRemoveMesh.h"
 #include "MuCOE/Nodes/CONodeTransformInMesh.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuT/NodeBool.h"
 #include "MuT/NodeMeshClipWithMesh.h"
+#include "MuT/NodeMeshConditional.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransform.h"
@@ -1969,6 +1969,52 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 }
 
 
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, const FMutableSourceMeshData& BaseMeshData, const bool bLinkedToExtendMaterial,
+	const bool bOnlyConnectedLOD)
+{
+	// Create a new compiled node that has:
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConditional> Result = new UE::Mutable::Private::NodeMeshConditional();
+
+	// Condition branch
+	{
+		UEdGraphPin* ConditionalInputPin = Node.ConditionPinReference.Get();
+		check(ConditionalInputPin);
+		if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+		{
+			Result->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MeshConditional_MissingCondition", "Unable to generate Mesh conditional node. Required Conditional connection not found.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+		}
+	}
+		
+	// True option
+	{
+		UEdGraphPin* TrueOptionPin = Node.TrueOptionPinReference.Get();
+		check(TrueOptionPin);
+		if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+		{
+			Result->True = GenerateMutableSourceMesh(TruePin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+		}
+	}
+		
+	// false option
+	{
+		UEdGraphPin* FalseOptionPin = Node.FalseOptionPinReference.Get();
+		check(FalseOptionPin);
+		if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+		{
+			Result->False = GenerateMutableSourceMesh(FalsePin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+		}
+	}
+		
+	return Result;
+};
+
+
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	FMutableGraphGenerationContext& GenerationContext,
 	const FMutableSourceMeshData& BaseMeshData,
@@ -2896,7 +2942,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext, bNeedsCast);
 		}
 		else if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeRef = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
-		{
+	{
 			MeshInterface = TypedNodeRef;
 			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectReference(*TypedNodeRef, GenerationContext, bNeedsCast);
 		}
@@ -3056,6 +3102,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
 	}
 
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Mesh))
+	{
+		Result = GenerateMutableMeshConditional(*ConditionalNode, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+	}
+	
 	else
 	{
 		GenerationContext.Log(LOCTEXT("UnimplementedMeshNode", "Mesh node type not implemented yet."), Node);

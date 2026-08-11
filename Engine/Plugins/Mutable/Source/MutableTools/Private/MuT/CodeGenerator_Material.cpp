@@ -29,6 +29,7 @@
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSwitch.h"
+#include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialParameter.h"
@@ -79,6 +80,10 @@ namespace UE::Mutable::Private
 		
 		case Node::EType::MaterialSwitch:
 			GenerateMaterial_Switch(InOptions, Result, static_cast<const NodeMaterialSwitch*>(Node));
+			break;
+
+		case Node::EType::MaterialConditional:
+			GenerateMaterial_Conditional(InOptions, Result, static_cast<const NodeMaterialConditional*>(Node));
 			break;
 
 		case Node::EType::MaterialVariation:
@@ -205,6 +210,45 @@ namespace UE::Mutable::Private
 		}
 
 		Result.op = SwitchOp;
+	}
+
+
+	void CodeGenerator::GenerateMaterial_Conditional(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::MI_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options.GenericOptions, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(ConditionalOp->condition);
+
+		// Options
+		if (Node->True)
+		{
+			FMaterialGenerationResult OptionResult;
+			GenerateMaterial(Options, OptionResult, Node->True);
+			ConditionalOp->yes = OptionResult.op;
+		}
+
+		if (Node->False)
+		{
+			FMaterialGenerationResult OptionResult;
+			GenerateMaterial(Options, OptionResult, Node->False);
+			ConditionalOp->no = OptionResult.op;
+		}
+
+		Result.op = ConditionalOp;
 	}
 
 
@@ -626,7 +670,7 @@ namespace UE::Mutable::Private
 			else if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::Pack) //-V547
 			{
 				if (LayoutIndex >= MeshResults.GeneratedLayouts.Num() ||
-					LayoutIndex >= MeshResults.LayoutOps.Num())
+					LayoutIndex >= MeshResults.LayoutOps.Num() )
 				{
 					ErrorLog->Add("Missing layout in object, or its parent.", ELMT_ERROR, ErrorContext);
 				}

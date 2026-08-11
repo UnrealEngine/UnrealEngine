@@ -4,9 +4,14 @@
 
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
 #include "MuR/Parameters.h"
+#include "MuT/NodeProjectorConditional.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -131,6 +136,57 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjector> GenerateMutableSo
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			TypedNodeParam->ParamUIMetadata,
 			EMutableParameterType::Projector));
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Projector))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjectorConditional> ConditionalResult = new UE::Mutable::Private::NodeProjectorConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* OtherPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(OtherPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ProjectorConditional_MissingCondition", "Unable to generate Projector conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceProjector(TruePin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ProjectorConditional_MissingProjector", "Unable to generate Projector conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceProjector(FalsePin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ProjectorConditional_MissingProjector", "Unable to generate Projector conditional node. Required connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
 	}
 
 	else

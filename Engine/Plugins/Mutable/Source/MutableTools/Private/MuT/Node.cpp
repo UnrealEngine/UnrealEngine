@@ -10,14 +10,17 @@
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeComponentConditional.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeLOD.h"
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceSwitch.h"
+#include "MuT/NodeSurfaceConditional.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeExtensionData.h"
 #include "MuT/NodeExtensionDataConstant.h"
+#include "MuT/NodeExtensionDataConditional.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageTable.h"
 #include "MuT/NodeImageObjectParameter.h"
@@ -46,6 +49,7 @@
 #include "MuT/NodeBool.h"
 #include "MuT/NodeColor.h"
 #include "MuT/NodeColorSwitch.h"
+#include "MuT/NodeColorConditional.h"
 #include "MuT/NodeColorVariation.h"
 #include "MuT/NodeColorConstant.h"
 #include "MuT/NodeColorParameter.h"
@@ -56,6 +60,7 @@
 #include "MuT/NodeColorToSRGB.h"
 #include "MuT/NodeColorMaterialBreak.h"
 #include "MuT/NodeScalarSwitch.h"
+#include "MuT/NodeScalarConditional.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
@@ -74,6 +79,7 @@
 #include "MuT/NodeMeshApplyPose.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshSwitch.h"
+#include "MuT/NodeMeshConditional.h"
 #include "MuT/NodeMeshReshape.h"
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshFormat.h"
@@ -89,6 +95,7 @@
 #include "MuT/NodeMatrix.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
+#include "MuT/NodeMatrixConditional.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
@@ -97,8 +104,10 @@
 #include "MuT/NodeExternalOperation.h"
 #include "MuT/NodeExternalParameter.h"
 #include "MuT/NodeExternalSwitch.h"
+#include "MuT/NodeExternalConditional.h"
 #include "MuT/NodeImageExternal.h"
 #include "MuT/NodeProjector.h"
+#include "MuT/NodeProjectorConditional.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeMaterial.h"
@@ -108,6 +117,7 @@
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialSwitch.h"
+#include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialParameter.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
@@ -124,6 +134,7 @@
 #include "MuT/NodeMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshConditional.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
@@ -132,6 +143,7 @@
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
 #include "MuT/NodeAnimClass.h"
 #include "MuT/NodeAnimClassConstant.h"
 #include "MuT/NodeAnimClassParameter.h"
@@ -158,6 +170,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeComponent::StaticType = FNodeType(Node::EType::Component, Node::GetStaticType());
 	FNodeType NodeComponentNew::StaticType = FNodeType(Node::EType::ComponentNew, NodeComponent::GetStaticType());
 	FNodeType NodeComponentSwitch::StaticType = FNodeType(Node::EType::ComponentSwitch, NodeComponent::GetStaticType());
+	FNodeType NodeComponentConditional::StaticType = FNodeType(Node::EType::ComponentConditional, NodeComponent::GetStaticType());
 	FNodeType NodeComponentVariation::StaticType = FNodeType(Node::EType::ComponentVariation, NodeComponent::GetStaticType());
 
 	FNodeType NodeBool::StaticType = FNodeType(Node::EType::Bool, Node::GetStaticType());
@@ -168,6 +181,7 @@ namespace UE::Mutable::Private
 
 	FNodeType NodeScalar::StaticType = FNodeType(Node::EType::Scalar, Node::GetStaticType());
 	FNodeType NodeScalarSwitch::StaticType = FNodeType(Node::EType::ScalarSwitch, NodeScalar::GetStaticType());
+	FNodeType NodeScalarConditional::StaticType = FNodeType(Node::EType::ScalarConditional, NodeScalar::GetStaticType());
 	FNodeType NodeScalarConstant::StaticType = FNodeType(Node::EType::ScalarConstant, NodeScalar::GetStaticType());
 	FNodeType NodeScalarParameter::StaticType = FNodeType(Node::EType::ScalarParameter, NodeScalar::GetStaticType());
 	FNodeType NodeScalarVariation::StaticType = FNodeType(Node::EType::ScalarVariation, NodeScalar::GetStaticType());
@@ -180,12 +194,14 @@ namespace UE::Mutable::Private
 	FNodeType NodeSurface::StaticType = FNodeType(Node::EType::Surface, Node::GetStaticType());
 	FNodeType NodeSurfaceNew::StaticType = FNodeType(Node::EType::SurfaceNew, NodeSurface::GetStaticType());
 	FNodeType NodeSurfaceSwitch::StaticType = FNodeType(Node::EType::SurfaceSwitch, NodeSurface::GetStaticType());
+	FNodeType NodeSurfaceConditional::StaticType = FNodeType(Node::EType::SurfaceConditional, NodeSurface::GetStaticType());
 	FNodeType NodeSurfaceVariation::StaticType = FNodeType(Node::EType::SurfaceVariation, NodeSurface::GetStaticType());
 
 	FNodeType NodeExternal::StaticType = FNodeType(Node::EType::External, Node::GetStaticType());
 	FNodeType NodeExternalOperation::StaticType = FNodeType(Node::EType::ExternalOperation, NodeExternal::GetStaticType());
 	FNodeType NodeExternalParameter::StaticType = FNodeType(Node::EType::ExternalParameter, NodeExternal::GetStaticType());
 	FNodeType NodeExternalSwitch::StaticType = FNodeType(Node::EType::ExternalSwitch, NodeExternal::GetStaticType());
+	FNodeType NodeExternalConditional::StaticType = FNodeType(Node::EType::ExternalConditional, NodeExternal::GetStaticType());
 	
 	FNodeType NodeLOD::StaticType = FNodeType(Node::EType::LOD, Node::GetStaticType());
 
@@ -197,6 +213,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshMorph::StaticType = FNodeType(Node::EType::SkeletalMeshMorph, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshReshape::StaticType = FNodeType(Node::EType::SkeletalMeshReshape, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshSwitch::StaticType = FNodeType(Node::EType::SkeletalMeshSwitch, NodeSkeletalMesh::GetStaticType());
+	FNodeType NodeSkeletalMeshConditional::StaticType = FNodeType(Node::EType::SkeletalMeshConditional, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshVariation::StaticType = FNodeType(Node::EType::SkeletalMeshVariation, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshTransform::StaticType = FNodeType(Node::EType::SkeletalMeshTransform, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshTransformWithBone::StaticType = FNodeType(Node::EType::SkeletalMeshTransformWithBone, NodeSkeletalMesh::GetStaticType());
@@ -208,6 +225,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshObjectParameter::StaticType = FNodeType(Node::EType::SkeletalMeshObjectParameter, NodeSkeletalMeshObject::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectReference::StaticType = FNodeType(Node::EType::SkeletalMeshObjectReference, NodeSkeletalMeshObject::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectSwitch::StaticType = FNodeType(Node::EType::SkeletalMeshObjectSwitch, NodeSkeletalMeshObject::GetStaticType());
+	FNodeType NodeSkeletalMeshObjectConditional::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConditional, NodeSkeletalMeshObject::GetStaticType());
 
 	FNodeType NodeAnimClass::StaticType = FNodeType(Node::EType::AnimClass, Node::GetStaticType());
 	FNodeType NodeAnimClassConstant::StaticType = FNodeType(Node::EType::AnimClassConstant, NodeAnimClass::GetStaticType());
@@ -218,6 +236,7 @@ namespace UE::Mutable::Private
 
 	FNodeType NodeExtensionData::StaticType = FNodeType(Node::EType::ExtensionData, Node::GetStaticType());
 	FNodeType NodeExtensionDataConstant::StaticType = FNodeType(Node::EType::ExtensionDataConstant, NodeExtensionData::GetStaticType());
+	FNodeType NodeExtensionDataConditional::StaticType = FNodeType(Node::EType::ExtensionDataConditional, NodeExtensionData::GetStaticType());
 
 	FNodeType NodeImage::StaticType = FNodeType(Node::EType::Image, Node::GetStaticType());
 	FNodeType NodeImageConstant::StaticType = FNodeType(Node::EType::ImageConstant, NodeImage::GetStaticType());
@@ -254,6 +273,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeColorConstant::StaticType = FNodeType(Node::EType::ColorConstant, NodeColor::GetStaticType());
 	FNodeType NodeColorParameter::StaticType = FNodeType(Node::EType::ColorParameter, NodeColor::GetStaticType());
 	FNodeType NodeColorSwitch::StaticType = FNodeType(Node::EType::ColorSwitch, NodeColor::GetStaticType());
+	FNodeType NodeColorConditional::StaticType = FNodeType(Node::EType::ColorConditional, NodeColor::GetStaticType());
 	FNodeType NodeColorVariation::StaticType = FNodeType(Node::EType::ColorVariation, NodeColor::GetStaticType());
 	FNodeType NodeColorTable::StaticType = FNodeType(Node::EType::ColorTable, NodeColor::GetStaticType());
 	FNodeType NodeColorArithmeticOperation::StaticType = FNodeType(Node::EType::ColorArithmeticOperation, NodeColor::GetStaticType());
@@ -276,6 +296,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMeshApplyPose::StaticType = FNodeType(Node::EType::MeshApplyPose, NodeMesh::GetStaticType());
 	FNodeType NodeMeshTransform::StaticType = FNodeType(Node::EType::MeshTransform, NodeMesh::GetStaticType());
 	FNodeType NodeMeshSwitch::StaticType = FNodeType(Node::EType::MeshSwitch, NodeMesh::GetStaticType());
+	FNodeType NodeMeshConditional::StaticType = FNodeType(Node::EType::MeshConditional, NodeMesh::GetStaticType());
 	FNodeType NodeMeshReshape::StaticType = FNodeType(Node::EType::MeshReshape, NodeMesh::GetStaticType());
 	FNodeType NodeMeshMorph::StaticType = FNodeType(Node::EType::MeshMorph, NodeMesh::GetStaticType());
 	FNodeType NodeMeshFormat::StaticType = FNodeType(Node::EType::MeshFormat, NodeMesh::GetStaticType());
@@ -298,6 +319,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMatrix::StaticType = FNodeType(Node::EType::Matrix, Node::GetStaticType());
 	FNodeType NodeMatrixConstant::StaticType = FNodeType(Node::EType::MatrixConstant, Node::GetStaticType());
 	FNodeType NodeMatrixParameter::StaticType = FNodeType(Node::EType::MatrixParameter, Node::GetStaticType());
+	FNodeType NodeMatrixConditional::StaticType = FNodeType(Node::EType::MatrixConditional, NodeMatrix::GetStaticType());
 
 	FNodeType NodeString::StaticType = FNodeType(Node::EType::String, Node::GetStaticType());
 	FNodeType NodeStringConstant::StaticType = FNodeType(Node::EType::StringConstant, NodeString::GetStaticType());
@@ -306,6 +328,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeProjector::StaticType = FNodeType(Node::EType::Projector, Node::GetStaticType());
 	FNodeType NodeProjectorConstant::StaticType = FNodeType(Node::EType::ProjectorConstant, NodeProjector::GetStaticType());
 	FNodeType NodeProjectorParameter::StaticType = FNodeType(Node::EType::ProjectorParameter, NodeProjector::GetStaticType());
+	FNodeType NodeProjectorConditional::StaticType = FNodeType(Node::EType::ProjectorConditional, NodeProjector::GetStaticType());
 
 	FNodeType NodeRange::StaticType = FNodeType(Node::EType::Range, Node::GetStaticType());
 	FNodeType NodeRangeFromScalar::StaticType = FNodeType(Node::EType::RangeFromScalar, NodeRange::GetStaticType());
@@ -314,6 +337,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMaterialConstant::StaticType = FNodeType(Node::EType::MaterialConstant, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialTable::StaticType = FNodeType(Node::EType::MaterialTable, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialSwitch::StaticType = FNodeType(Node::EType::MaterialSwitch, NodeMaterial::GetStaticType());
+	FNodeType NodeMaterialConditional::StaticType = FNodeType(Node::EType::MaterialConditional, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialVariation::StaticType = FNodeType(Node::EType::MaterialVariation, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialParameter::StaticType = FNodeType(Node::EType::MaterialParameter, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialExternal::StaticType = FNodeType(Node::EType::MaterialExternal, NodeMaterial::GetStaticType());

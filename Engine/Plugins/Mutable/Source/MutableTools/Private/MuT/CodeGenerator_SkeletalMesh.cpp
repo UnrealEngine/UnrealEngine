@@ -3,6 +3,8 @@
 #include "CodeGenerator.h"
 
 #include "MuT/ASTOpConditional.h"
+#include "ASTOpBoolEqualIntConst.h"
+#include "ASTOpConstantBool.h"
 #include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
 #include "MuT/ASTOpSkeletalMeshMorph.h"
@@ -19,6 +21,7 @@
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshConditional.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
@@ -94,6 +97,10 @@ namespace UE::Mutable::Private
 			
 		case Node::EType::SkeletalMeshReshape:
 			GenerateSkeletalMesh_Reshape(Result, Options, static_cast<const NodeSkeletalMeshReshape*>(Node.get()));
+			break;
+
+	    case Node::EType::SkeletalMeshConditional:
+			GenerateSkeletalMesh_Conditional(Result, Options, static_cast<const NodeSkeletalMeshConditional*>(Node.get()));
 			break;
 
 		default:
@@ -278,6 +285,49 @@ namespace UE::Mutable::Private
 		SkeletalMeshReshapeOp->PhysicsToDeform = Node->PhysicsToDeform;
 
 		Result.SkeletalMeshOp = SkeletalMeshReshapeOp;
+	}
+
+	
+	void CodeGenerator::GenerateSkeletalMesh_Conditional(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options,
+		const NodeSkeletalMeshConditional* Node)
+	{
+    	Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+    	ConditionalOp->type = EOpType::SK_CONDITIONAL;
+    	
+    	// Prepare the condition
+    	CodeGenerator::FGenericGenerationOptions BoolOptions;
+    	CodeGenerator::FBoolGenerationResult BoolResult;
+    	if (Node->Condition)
+    	{
+    		GenerateBool(BoolResult, BoolOptions, Node->Condition);
+    		ConditionalOp->condition = BoolResult.op;
+    	}
+    	else
+    	{
+    		// This argument is required
+		    Ptr<ASTOp> Condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+    		ConditionalOp->condition = Condition;
+    	}
+
+    	check(ConditionalOp->condition);
+    	
+    	if (const NodeSkeletalMesh* True = Node->True.get())
+    	{
+    		FSkeletalMeshGenerationResult TrueSkeletalMeshResult;
+    		GenerateSkeletalMesh(TrueSkeletalMeshResult, Options, True);
+    		
+    		ConditionalOp->yes = TrueSkeletalMeshResult.SkeletalMeshOp;
+    	}
+		
+    	if (const NodeSkeletalMesh* False = Node->False.get())
+    	{
+    		FSkeletalMeshGenerationResult FalseSkeletalMeshResult;
+    		GenerateSkeletalMesh(FalseSkeletalMeshResult, Options, False);
+    		
+    		ConditionalOp->no = FalseSkeletalMeshResult.SkeletalMeshOp;
+    	}
+    	
+    	Result.SkeletalMeshOp = ConditionalOp;
 	}
 
 	void CodeGenerator::GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshModify* Node)

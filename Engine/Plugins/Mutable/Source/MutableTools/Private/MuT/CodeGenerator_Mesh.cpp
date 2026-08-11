@@ -47,6 +47,7 @@
 #include "MuT/NodeMeshClipDeform.h"
 #include "MuT/NodeMeshClipMorphPlane.h"
 #include "MuT/NodeMeshClipWithMesh.h"
+#include "MuT/NodeMeshConditional.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshFormat.h"
@@ -98,6 +99,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshMakeMorph: Result = GenerateMesh_MakeMorph(StaticOptions, InOptions, static_cast<const NodeMeshMakeMorph*>(Node)); break;
 		case Node::EType::MeshFragment: Result = GenerateMesh_Fragment(StaticOptions, InOptions, static_cast<const NodeMeshFragment*>(Node)); break;
 		case Node::EType::MeshSwitch: Result = GenerateMesh_Switch(StaticOptions, InOptions, static_cast<const NodeMeshSwitch*>(Node)); break;
+		case Node::EType::MeshConditional: Result = GenerateMesh_Conditional(StaticOptions, InOptions, static_cast<const NodeMeshConditional*>(Node)); break;
 		case Node::EType::MeshTransform: Result = GenerateMesh_Transform(StaticOptions, InOptions, static_cast<const NodeMeshTransform*>(Node)); break;
 		case Node::EType::MeshClipMorphPlane: Result = GenerateMesh_ClipMorphPlane(StaticOptions, InOptions, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
 		case Node::EType::MeshClipWithMesh: Result = GenerateMesh_ClipWithMesh(StaticOptions, InOptions, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
@@ -405,6 +407,95 @@ namespace UE::Mutable::Private
 				return Result;
 			},
 			OptionTasks
+		);
+    }
+	
+	
+	FMeshTask CodeGenerator::GenerateMesh_Conditional(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConditional* Node )
+    {
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::ME_CONDITIONAL;
+		
+		// Prepare the condition
+		if (Node->Condition)
+		{
+			FGenericGenerationOptions BoolOptions;
+			FBoolGenerationResult BoolResult;
+			GenerateBool(BoolResult, BoolOptions, Node->Condition);
+			ConditionalOp->condition = BoolResult.op;
+		}
+		else
+		{
+			// This argument is required
+			Ptr<ASTOp> Condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+			ConditionalOp->condition = Condition;
+		}
+		
+		// TODO:  --------------------------------------------------------------------------------------------------------------------------------- //
+		// With the current approach (as we do with the switch) we do only get the layout data from the first valid connection, however, that makes no 
+		// sense.
+		// Each branch should act independently from each other (as each case should do the same in a switch node) so no extra data, specially 
+		// non-ASTOps.
+		// ---------------------------------------------------------------------------------------------------------------------------------------- //
+
+		FMeshTask TrueOptionTask = GenerateMesh(StaticOptions, InOptions, Node->True);
+
+		// The False branch must reuse the True branch's layouts so both branches share the same layout block ids.
+		// A conditional feeds a single surface that packs its textures against one layout, so - exactly like the
+		// cases of a switch - whichever branch is selected at runtime must be compatible with that layout.
+		FMeshOptionsTask FalseOptions = InOptions;
+		if (Node->True)
+		{
+			FalseOptions = UE::Tasks::Launch(TEXT("MutableMeshConditionalOptions"),
+				[InOptions, TrueOptionTask]() mutable
+				{
+					FMeshGenerationDynamicOptions Opts = InOptions.GetResult();
+					Opts.OverrideLayouts = TrueOptionTask.GetResult().GeneratedLayouts;
+					return Opts;
+				},
+				UE::Tasks::Prerequisites(InOptions, TrueOptionTask)
+			);
+		}
+
+		FMeshTask FalseOptionTask = GenerateMesh(StaticOptions, FalseOptions, Node->False);
+
+		return UE::Tasks::Launch(TEXT("MutableMeshConditional"),
+			[ConditionalOp, TrueOptionTask, FalseOptionTask]() mutable
+			{
+				check(ConditionalOp->condition);
+
+				const FMeshGenerationResult& TrueOptionTaskResult = TrueOptionTask.GetResult();
+				const FMeshGenerationResult& FalseOptionTaskResult = FalseOptionTask.GetResult();
+				
+				FMeshGenerationResult Result;
+				
+				// Get the LayoutData from the true branch and if not connected from the false branch
+				if (TrueOptionTaskResult.MeshOp.get() != nullptr)
+				{
+					Result = TrueOptionTaskResult;
+				}
+				else if (FalseOptionTaskResult.MeshOp.get() != nullptr)
+				{
+					Result = FalseOptionTaskResult;
+				}
+				
+				ConditionalOp->yes = TrueOptionTaskResult.MeshOp;
+				ConditionalOp->no = FalseOptionTaskResult.MeshOp;
+				
+				Result.MeshOp = ConditionalOp;
+				
+				// The BaseMeshOp of the Result will be evaluated from the BaseMeshOp of the True and False branches.
+				// This conditional is equivalent to the one in MeshOp but, in this case, it points to the BaseMeshOp instead of the OP
+				Ptr<ASTOpConditional> BaseMeshConditional = new ASTOpConditional();
+				BaseMeshConditional->type      = EOpType::ME_CONDITIONAL;
+				BaseMeshConditional->condition = ConditionalOp->condition.Child;
+				BaseMeshConditional->yes       = TrueOptionTaskResult.BaseMeshOp;
+				BaseMeshConditional->no        = FalseOptionTaskResult.BaseMeshOp;
+				Result.BaseMeshOp = BaseMeshConditional;
+
+				return Result;
+			},
+			UE::Tasks::Prerequisites(TrueOptionTask, FalseOptionTask)
 		);
     }
 

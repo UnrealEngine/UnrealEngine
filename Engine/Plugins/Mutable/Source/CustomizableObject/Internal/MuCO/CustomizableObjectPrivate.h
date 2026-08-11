@@ -1371,7 +1371,7 @@ enum class ECustomizableObjectVersions : int32
 	FixAddedSKMMakeNodesInReshapeOps,
 
 	IM_CONFORM,
-	
+
 	AnimClass,
 
 	OBJ_LOAD,
@@ -1380,6 +1380,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	AC_CONSTANT,
 
+	AddedConditionalOPTypes,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
