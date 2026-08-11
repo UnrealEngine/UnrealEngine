@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AnimNodes/UAFInputValueNode.h"
+#include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 
+#include "Engine/SkeletalMesh.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
@@ -14,12 +15,16 @@
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
 #include "UAFAssetInstance.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInputValueNode)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFUseExternalPoseNode)
 
 namespace UE::UAF
 {
 
-void FUAFInputValueAnimOp::ConvertLODPoseToValueBundle(
+// ---------------------------------------------------------------------------
+// FUAFUseExternalPoseAnimOp
+// ---------------------------------------------------------------------------
+
+void FUAFUseExternalPoseAnimOp::ConvertLODPoseToValueBundle(
 	const FAnimNextGraphLODPose& InputPose,
 	const TReferencePose<FDefaultAllocator, FDefaultSetAllocator>* TargetRefPose,
 	FPoseValueBundleStack& OutValueBundle)
@@ -31,7 +36,6 @@ void FUAFInputValueAnimOp::ConvertLODPoseToValueBundle(
 	const bool bNeedsRemap = SourceRefPose != nullptr && TargetRefPose != nullptr
 		&& FRemapPoseDataPool::NeedsRemapping(*SourceRefPose, *TargetRefPose);
 
-	// The pose we'll actually convert which is either the source directly or a remapped copy.
 	const FLODPoseHeap* PoseToConvert = &SourcePose;
 	FLODPoseHeap RemappedPose;
 
@@ -49,17 +53,13 @@ void FUAFInputValueAnimOp::ConvertLODPoseToValueBundle(
 	ConvertCurves(InputPose.Curves, Pose);
 }
 
-// ---------------------------------------------------------------------------
-// FUAFInputValueAnimOp
-// ---------------------------------------------------------------------------
-
-FUAFInputValueAnimOp::FUAFInputValueAnimOp()
+FUAFUseExternalPoseAnimOp::FUAFUseExternalPoseAnimOp()
 	: FUAFAnimOp(0, 1)
 {
-	InitializeAs<FUAFInputValueAnimOp>();
+	InitializeAs<FUAFUseExternalPoseAnimOp>();
 }
 
-void FUAFInputValueAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
+void FUAFUseExternalPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 {
 	const FAttributeNamedSetPtr& NamedSet = Evaluator.GetActiveEvaluationContext().GetNamedSet();
 
@@ -86,35 +86,65 @@ void FUAFInputValueAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 }
 
 // ---------------------------------------------------------------------------
-// FUAFInputValueNodeDesc
+// FUAFUseExternalPoseNodeDesc
 // ---------------------------------------------------------------------------
 
-FUAFAnimNodePtr FUAFInputValueNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+FUAFAnimNodePtr FUAFUseExternalPoseNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeAnimNode<FUAFInputValueNode>(Context, *this);
+	return MakeAnimNode<FUAFUseExternalPoseNode>(Context, *this);
 }
 
 // ---------------------------------------------------------------------------
-// FUAFInputValueNode
+// FUAFUseExternalPoseNode
 // ---------------------------------------------------------------------------
 
-FUAFInputValueNode::FUAFInputValueNode(FUAFAnimGraphUpdateContext& Context, const FUAFInputValueNodeDesc& InData)
+FUAFUseExternalPoseNode::FUAFUseExternalPoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFUseExternalPoseNodeDesc& InData)
 	: FUAFAnimNode(Context)
 {
-	InitializeAs<FUAFInputValueNode>(Context);
+	InitializeAs<FUAFUseExternalPoseNode>(Context);
 
-	VariableReference = InData.Input;
+	VariableReference = InData.InputPose;
 
-	InputValueOp.SetDebugOwner(this);
-	SetPostAnimOp(&InputValueOp);
+	ExternalPoseOp.SetDebugOwner(this);
+
+	// A single method authored on the node, an unset method means plain remapping
+	TUniquePtr<FUAFAnimOp> InitialRetargetOp;
+	if (const FUAFRetargetMethodDesc* MethodDesc = InData.RetargetMethod.GetPtr())
+	{
+		InitialRetargetOp = MethodDesc->CreateOp(&SourceRefPose);
+	}
+
+	// A null op selects the plain remapping path
+	ApplyRetargetMethodOp(MoveTemp(InitialRetargetOp));
 }
 
-void FUAFInputValueNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+void FUAFUseExternalPoseNode::ApplyRetargetMethodOp(TUniquePtr<FUAFAnimOp>&& Op)
+{
+	RetargetMethodOp = MoveTemp(Op);
+
+	if (RetargetMethodOp.IsValid())
+	{
+		// Chain the method op behind the input op
+		RetargetMethodOp->SetDebugOwner(this);
+		PostAnimOps.Reset();
+		PostAnimOps.Add(&ExternalPoseOp);
+		PostAnimOps.Add(RetargetMethodOp.Get());
+		PostAnimOpsView = FUAFAnimOpArrayView::Make(PostAnimOps);
+		SetPostAnimOp(&PostAnimOpsView);
+	}
+	else
+	{
+		SetPostAnimOp(&ExternalPoseOp);
+	}
+}
+
+void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	// Clear cached pointers each frame, only valid for one evaluation cycle
-	InputValueOp.CachedBundle = nullptr;
-	InputValueOp.CachedLODPose = nullptr;
-	InputValueOp.TargetRefPose = nullptr;
+	ExternalPoseOp.CachedBundle = nullptr;
+	ExternalPoseOp.CachedLODPose = nullptr;
+	ExternalPoseOp.TargetRefPose = nullptr;
+	SourceRefPose = nullptr;
 
 	FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 	if (!VariablesOwner || VariableReference.IsNone())
@@ -131,7 +161,7 @@ void FUAFInputValueNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			const FAnimNextGraphReferencePose& GraphRefPose = OutputComponent->GetRefPose();
 			if (GraphRefPose.ReferencePose.IsValid())
 			{
-				InputValueOp.TargetRefPose = &GraphRefPose.ReferencePose.GetRef<TReferencePose<FDefaultAllocator, FDefaultSetAllocator>>();
+				ExternalPoseOp.TargetRefPose = &GraphRefPose.ReferencePose.GetRef<TReferencePose<FDefaultAllocator, FDefaultSetAllocator>>();
 			}
 		}
 	}
@@ -148,7 +178,7 @@ void FUAFInputValueNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			{
 				if (!ValueBundle->IsEmpty())
 				{
-					InputValueOp.CachedBundle = ValueBundle;
+					ExternalPoseOp.CachedBundle = ValueBundle;
 					return;
 				}
 			}
@@ -158,22 +188,28 @@ void FUAFInputValueNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			{
 				if (LODPose->LODPose.IsValid())
 				{
-					InputValueOp.CachedLODPose = LODPose;
+					ExternalPoseOp.CachedLODPose = LODPose;
 				}
 			}
 		}
 	});
+
+	// Retargeting (when enabled) works against the source skeleton's bind pose
+	if (ExternalPoseOp.CachedLODPose != nullptr)
+	{
+		SourceRefPose = ExternalPoseOp.CachedLODPose->LODPose.RefPose;
+	}
 }
 
 #if UAF_TRACE_ENABLED
-FString FUAFInputValueNode::GetDebugName() const
+FString FUAFUseExternalPoseNode::GetDebugName() const
 {
-	return FString::Printf(TEXT("InputValue: %s"), *VariableReference.GetName().ToString());
+	return FString::Printf(TEXT("UseExternalPose: %s"), *VariableReference.GetName().ToString());
 }
 
-UStruct* FUAFInputValueNode::GetDebugStruct() const
+UStruct* FUAFUseExternalPoseNode::GetDebugStruct() const
 {
-	return FUAFInputValueNodeDesc::StaticStruct();
+	return FUAFUseExternalPoseNodeDesc::StaticStruct();
 }
 #endif
 

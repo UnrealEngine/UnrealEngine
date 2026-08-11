@@ -24,7 +24,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/UAFControlRigNode.h"
-#include "UAF/AnimNodes/UAFInputValueNode.h"
+#include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAFControlRigAssetData.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 
@@ -114,8 +114,8 @@ void UEntityControlRigBaseImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::m
 		TInstancedStruct<FUAFAnimNodeDesc> BaseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>();
 		FUAFControlRigDesc& ControlRigDesc = BaseNode.GetMutable<FUAFControlRigDesc>();
 		ControlRigDesc.SetControlRigReference(ControlRigReference);
-		TInstancedStruct<FUAFAnimNodeDesc> InputNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFInputValueNodeDesc>();
-		InputNode.GetMutable<FUAFInputValueNodeDesc>().Input = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		TInstancedStruct<FUAFAnimNodeDesc> InputNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUseExternalPoseNodeDesc>();
+		InputNode.GetMutable<FUAFUseExternalPoseNodeDesc>().InputPose = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 		ControlRigDesc.Input = FUAFAnimNodeDescEx::Make(InputNode, {});
 
 		// Use the control-rig asset (not the plain anim-node one) so the rig's RigVM variables are exposed as public

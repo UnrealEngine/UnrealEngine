@@ -15,7 +15,7 @@
 #include "UAF/UAFAssetData.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
-#include "UAF/AnimNodes/UAFInputValueNode.h"
+#include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Mass/EntitySkeletonModifierSystemFragment.h"
@@ -109,15 +109,15 @@ void UEntitySkeletonEasingModifierImpl::EnsureUAFDataPresent(TInterfaceInstance<
 		// The easing entry is always a two-way blend of the incoming pose with the target's output (read via the
 		// BlendTargetPose variable), driven by the eased Weight. The target runs as its own system on its own fragment, so
 		// the host is identical regardless of target type.
-		TInstancedStruct<FUAFAnimNodeDesc> BlendTargetNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFInputValueNodeDesc>();
-		BlendTargetNode.GetMutable<FUAFInputValueNodeDesc>().Input = FUAFRunAnimNodeData::GetBlendTargetPoseVariableReference();
+		TInstancedStruct<FUAFAnimNodeDesc> BlendTargetNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUseExternalPoseNodeDesc>();
+		BlendTargetNode.GetMutable<FUAFUseExternalPoseNodeDesc>().InputPose = FUAFRunAnimNodeData::GetBlendTargetPoseVariableReference();
 
 		// Build the easing blend node: a two-way blend cross-fading the input pose (InputA) with InTargetNode (InputB),
 		// driven by the Weight variable. The caller wraps it in the appropriate entry-system asset.
 		auto MakeEasingBlendNode = [](const UE::UAF::FUAFAnimNodeDescEx& InTargetNode)
 		{
-			TInstancedStruct<FUAFAnimNodeDesc> InputPoseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFInputValueNodeDesc>();
-			InputPoseNode.GetMutable<FUAFInputValueNodeDesc>().Input = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+			TInstancedStruct<FUAFAnimNodeDesc> InputPoseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUseExternalPoseNodeDesc>();
+			InputPoseNode.GetMutable<FUAFUseExternalPoseNodeDesc>().InputPose = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 
 			TInstancedStruct<FUAFAnimNodeDesc> BlendNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTwoWayBlendDesc>();
 			FUAFTwoWayBlendDesc& Blend = BlendNode.GetMutable<FUAFTwoWayBlendDesc>();
