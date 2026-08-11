@@ -76,6 +76,10 @@ public:
 #endif // WITH_EDITORONLY_DATA
 #endif // WITH_VERSE_COMPILER
 
+	/// @note Do not rely on this as it is a temporary HACK.
+	virtual void AddExternallyReferencablePackageToAllowList(FName PackageMountPoint) override;
+	virtual void RemoveExternallyReferencablePackageFromAllowList(FName PackageMountPoint) override;
+
 	virtual UObject* GetInstantiationOuter() const override;
 	virtual EObjectFlags GetInstantiationFlags() const override;
 	AUTORTFM_DISABLE virtual void ReleasePackage(FName VersePackageName) override;
@@ -181,7 +185,7 @@ private:
 		Verse::EDebugCallstackOptions Options,
 		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry);
 #endif
-	UPackage* CreateNewUClassPackage(const TCHAR* UClassPackagePath);
+	UPackage* CreateNewUClassPackage(const TCHAR* UClassPackagePath, const uint32 PackageFlagsToClear);
 	AUTORTFM_DISABLE void OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath);
 
 	void EnsureCompiledPackageRegistryExists();
@@ -245,6 +249,9 @@ private:
 	TMap<FString, TWeakObjectPtr<UVerseClass>> ActiveDeadClasses;
 #endif // WITH_EDITORONLY_DATA
 #endif // WITH_VERSE_COMPILER
+
+	/// @note Do not rely on this as it is a temporary HACK.
+	TSet<FName> ExternallyReferencablePackages;
 
 	friend struct FCompiledPackageRegistry;
 };

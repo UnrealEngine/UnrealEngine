@@ -112,6 +112,10 @@ public:
 
 	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const = 0;
 
+	/// @note Do not rely on this as it is a temporary HACK.
+	virtual void AddExternallyReferencablePackageToAllowList(FName PackageMountPoint) = 0;
+	virtual void RemoveExternallyReferencablePackageFromAllowList(FName PackageMountPoint) = 0;
+
 	virtual UObject* GetInstantiationOuter() const = 0;
 	virtual EObjectFlags GetInstantiationFlags() const = 0;
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ReleasePackage(FName VersePackageName) = 0;
