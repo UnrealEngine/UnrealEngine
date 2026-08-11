@@ -217,16 +217,32 @@ void SWindowTitleBar::MakeTitleBarContentWidgets( TSharedPtr< SWidget >& OutLeft
 			.Padding(FMargin(0, 3.0f, 0, 0))
 #endif // PLATFORM_MAC
 			.Expose(WindowMenuSlot);
-
-		// Default everything to use the small icon unless specifically set to use the large icon.
-		SetAllowMenuBar(false);
 	}
 	else
 	{
 		WindowMenuSlot = nullptr;
 
-		OutLeftContent = SNew(SSpacer);
+#if !PLATFORM_MAC
+		if (ShowAppIcon)
+		{
+			OutLeftContent = SNew(SBox)
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Top)
+				.Padding(FMargin(0, 0, 0, 4.0f))
+				[
+					SAssignNew(AppIconWidget, SAppIconWidget)
+					.IconColorAndOpacity(this, &SWindowTitleBar::GetWindowTitleContentColor)
+				];
+		}
+		else
+#endif //!PLATFORM_MAC
+		{
+			OutLeftContent = SNew(SSpacer);
+		}
 	}
+
+	// Default everything to use the small icon unless specifically set to use the large icon.
+	SetAllowMenuBar(false);
 
 	if (bHasWindowButtons)
 	{
