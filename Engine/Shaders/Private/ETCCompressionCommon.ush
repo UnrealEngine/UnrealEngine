@@ -7,12 +7,15 @@
 
 #pragma once
 
-#include "GammaCorrectionCommon.ush"
-
 #define BLOCK_MODE_INDIVIDUAL				0
 #define BLOCK_MODE_DIFFERENTIAL				1u
 #define NUM_RGB_TABLES 8
 #define NUM_ALPHA_TABLES 16
+
+float3 EtcLinearToSrgb(float3 lin)
+{
+	return min(lin * 12.92f, pow(max(lin, 0.00313067f), 1.0f / 2.4f) * 1.055f - 0.055f);
+}
 
 float EtcLuminance(in float3 c)
 {
@@ -128,7 +131,7 @@ uint EtcSelectRGBTableIndex(float LuminanceR)
 	return 7u;
 }
 
-uint2 CompressBlock_ETC1S(in float3 Block[16], bool bSRGB, bool bCoCg)
+uint2 CompressBlock_ETC1S(in float3 Block[16], bool bCoCg)
 {
 	// ETC1S: differential with color delta=0
 	uint FlipBit = 0u;
@@ -145,19 +148,17 @@ uint2 CompressBlock_ETC1S(in float3 Block[16], bool bSRGB, bool bCoCg)
 	}
 	BaseColorAvg = BaseColorAvg / 16.f;
 		
-	float3 BaseColor = (bSRGB ? LinearToSrgb(BaseColorAvg) : BaseColorAvg);
-	
 	uint ColorBits = 0u;
 	if (bCoCg)
 	{
 		float CoCgScale = EtcGetYCoCgScale(BaseColorMin.xy, BaseColorMax.xy);
-		EtcApplyYCoCgScale(BaseColor.xy, CoCgScale);
-		ColorBits = EtcPackColorBits(BaseColor);
+		EtcApplyYCoCgScale(BaseColorAvg.xy, CoCgScale);
+		ColorBits = EtcPackColorBits(BaseColorAvg);
 		ColorBits |= (((uint)CoCgScale - 1) << 19u);
 	}
 	else
 	{
-		ColorBits = EtcPackColorBits(BaseColor);
+		ColorBits = EtcPackColorBits(BaseColorAvg);
 	}
 
 	float LumMin = EtcLuminance(BaseColorMin);
@@ -177,16 +178,20 @@ uint2 CompressBlock_ETC1S(in float3 Block[16], bool bSRGB, bool bCoCg)
 
 uint2 CompressBlock_ETC2_SRGB(in float3 Block[16])
 {
-	const bool bSRGB = true;
+	float3 WorkingBlock[16];
+	for (int i = 0; i < 16; ++i)
+	{
+		WorkingBlock[i] = EtcLinearToSrgb(Block[i]);
+	}
+
 	const bool bCoCg = false;
-	return CompressBlock_ETC1S(Block, bSRGB, bCoCg);
+	return CompressBlock_ETC1S(WorkingBlock, bCoCg);
 }
 
 uint2 CompressBlock_ETC2_RGB(in float3 Block[16])
 {
-	const bool bSRGB = false;
 	const bool bCoCg = false;
-	return CompressBlock_ETC1S(Block, bSRGB, bCoCg);
+	return CompressBlock_ETC1S(Block, bCoCg);
 }
 
 void SelectAlphaMod(in float SourceAlpha, in float EncodedAlpha, int IndexInTable, inout int SelectedIndex, inout float MinDif)
@@ -312,9 +317,8 @@ uint4 CompressBlock_ETC2_YCoCg(in float3 BlockRGB[16])
 		BlockY[i] = YCoCg.x;
 	}
 
-	const bool bSRGB = false;
 	const bool bCoCg = true;
-	uint2 CompressedRGB = CompressBlock_ETC1S(BlockRGB, bSRGB, bCoCg);
+	uint2 CompressedRGB = CompressBlock_ETC1S(BlockRGB, bCoCg);
 	uint2 CompressedAlpha = CompressBlock_ETC2_Alpha(BlockY);
 	return uint4(CompressedAlpha, CompressedRGB);
 }
