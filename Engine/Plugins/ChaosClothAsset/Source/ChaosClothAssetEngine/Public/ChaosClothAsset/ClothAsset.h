@@ -64,7 +64,6 @@ public:
 	}
 	UE_API virtual const TCHAR* GetDerivedDataVersion() const override;
 	UE_API virtual void PrepareMeshModel() override;
-	UE_API virtual bool ShouldStripRenderData() const override;
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual FSkeletalMeshModel* GetImportedModel() const override
@@ -181,6 +180,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
 	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
 	UE_API virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const override;
+	UE_API virtual bool ShouldStripRenderData() const override;
 #endif
 	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
 	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
