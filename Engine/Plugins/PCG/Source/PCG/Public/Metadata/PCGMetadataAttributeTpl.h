@@ -400,7 +400,7 @@ public:
 		{
 			TArray<PCGMetadataValueKey> OutValueKeys;
 			const bool bSuccess = FindValues(MakeConstArrayView(&InValue, 1), OutValueKeys);
-			return bSuccess && !OutValueKeys.IsEmpty() ? OutValueKeys[0] : PCGDefaultValueKey;
+			return bSuccess && !OutValueKeys.IsEmpty() ? OutValueKeys[0] : PCGNotFoundValueKey;
 		}
 		else
 		{

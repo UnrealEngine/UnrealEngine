@@ -630,6 +630,14 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::A
 
 		PCGMetadataValueKey FoundKey2 = Attr->FindValue(FString(TEXT("World")));
 		REQUIRE_EQUAL(FoundKey2, Key2);
+
+		// A missing value must come back as PCGNotFoundValueKey.
+		PCGMetadataValueKey MissingKey = Attr->FindValue(FString(TEXT("NeverAdded")));
+		REQUIRE_EQUAL(MissingKey, PCGNotFoundValueKey);
+
+		// The default value comes back as PCGDefaultValueKey.
+		PCGMetadataValueKey DefaultKey = Attr->FindValue(FString(TEXT("Default")));
+		REQUIRE_EQUAL(DefaultKey, PCGDefaultValueKey);
 	}
 
 	SECTION("FSoftObjectPath - compressed, FindValue should work")
