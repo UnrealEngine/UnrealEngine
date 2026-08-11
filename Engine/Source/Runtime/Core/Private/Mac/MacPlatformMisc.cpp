@@ -654,6 +654,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 		if (!PropertyMatchDict)
 		{
 			UE_LOGF(LogMac, Warning, "GetMacAddress failed - can't create CoreFoundation mutable dictionary!");
+			CFRelease(MatchingDict);
 			return Result;
 		}
 
@@ -681,6 +682,8 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 				Result.AddZeroed(kIOEthernetAddressSize);
 				CFDataGetBytes((CFDataRef)MACAddressAsCFData, CFRangeMake(0, kIOEthernetAddressSize), Result.GetData());
 				CFRelease(MACAddressAsCFData);
+				IOObjectRelease(ControllerService);
+				IOObjectRelease(InterfaceService);
 				break;
 			}
 			IOObjectRelease(ControllerService);
@@ -692,6 +695,9 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 	return Result;
 }
 
+// Status set via RequestExitWithStatus, honored by the forced-exit path below.
+static TOptional<uint8> GOverriddenReturnCode;
+
 void FMacPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 {
 	UE_LOGF(LogMac, Log,  "FPlatformMisc::RequestExit(%i, %ls)", Force,
@@ -701,10 +707,10 @@ void FMacPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 	{
 		FCoreDelegates::GetApplicationWillTerminateDelegate().Broadcast();
 	}
-	
+
 	notify_cancel(GMacAppInfo.PowerSourceNotification);
 	GMacAppInfo.PowerSourceNotification = 0;
-	
+
 	if( Force )
 	{
 		// Make sure the log is flushed.
@@ -714,14 +720,27 @@ void FMacPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 		}
 
 
-		// Exit immediately, by request.
-		_Exit(GIsCriticalError ? 3 : 0);
+		// Exit immediately, by request. Honor a status set via RequestExitWithStatus.
+		_Exit(GOverriddenReturnCode.Get(GIsCriticalError ? 3 : 0));
 	}
 	else
 	{
 		// Tell the platform specific code we want to exit cleanly from the main loop.
 		RequestEngineExit(TEXT("Mac RequestExit"));
 	}
+}
+
+void FMacPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite)
+{
+	// Store the override only when forcing: RequestExit consumes it immediately via _Exit, so it can't
+	// go stale. Storing it for a non-forced exit would be useless (that path returns through
+	// MacProgramDelegate, which discards the code) and would poison a later unrelated forced exit -
+	// e.g. a subsequent critical-error RequestExit would report this code instead of 3.
+	if (Force)
+	{
+		GOverriddenReturnCode = ReturnCode;
+	}
+	return FMacPlatformMisc::RequestExit(Force, CallSite);
 }
 
 CORE_API TFunction<EAppReturnType::Type(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption)> MessageBoxExtCallback;

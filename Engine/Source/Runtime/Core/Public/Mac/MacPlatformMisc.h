@@ -40,6 +40,7 @@ struct FMacPlatformMisc : public FApplePlatformMisc
 	static CORE_API TArray<uint8> GetMacAddress();
 
 	static CORE_API void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
+	static CORE_API void RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite = nullptr);
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool CommandLineCommands();
 	static CORE_API int32 NumberOfCores();
