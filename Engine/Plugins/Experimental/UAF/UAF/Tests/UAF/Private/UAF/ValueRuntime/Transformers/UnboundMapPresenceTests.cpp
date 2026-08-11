@@ -6,7 +6,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "TransformerTestUtil.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/Transformers/Accumulate.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
@@ -89,7 +89,7 @@ namespace UE::UAF::Tests
 	{
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
-		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
+		TValueOrError<TStrongObjectPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
 			{
 				// Not terribly clean, we cast away the 'const' to modify the skeleton
 				FReferenceSkeleton& RefSkeleton = const_cast<FReferenceSkeleton&>(Skeleton->GetReferenceSkeleton());
@@ -102,13 +102,13 @@ namespace UE::UAF::Tests
 
 		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		TStrongObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 		const FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
 		SetBinding->AddBoneToSet(TEXT("Root"), SetAGuid);
 
-		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
-		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));
+		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
+		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
 		REQUIRE_MESSAGE("SetA should be valid", SetA.IsValid());
 
 		// Unbound maps are keyed by name alone, so they do not need to be declared in the set
