@@ -216,6 +216,13 @@ FValue FTestCacheStore::FindValue(const FCacheKey& Key) const
 {
 	if (const FValue* Value = ValueMap.Find(Key))
 	{
+		if (!Value->HasData())
+		{
+			if (FCompressedBuffer Content = FindContent(Value->GetRawHash(), Value->GetRawSize()))
+			{
+				return FValue(MoveTemp(Content));
+			}
+		}
 		return *Value;
 	}
 	return {};
@@ -383,16 +390,19 @@ void FTestCacheStore::Get(
 			FCacheRecordBuilder RecordBuilder(Request.Key);
 
 			const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
-			if (const FRecord* Record = RecordMap.Find(Request.Key))
+			if (RecordMap.Contains(Request.Key))
 			{
 				Status = EStatus::Ok;
 
-				if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta) && Record->Meta)
+				FCbObject Meta;
+				const TConstArrayView<FValueWithId> Values = FindRecord(Request.Key, &Meta);
+
+				if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta) && Meta)
 				{
-					RecordBuilder.SetMeta(CopyTemp(Record->Meta));
+					RecordBuilder.SetMeta(MoveTemp(Meta));
 				}
 
-				for (const FValueWithId& Value : Record->Values)
+				for (const FValueWithId& Value : Values)
 				{
 					const ECachePolicy ValuePolicy = Request.Policy.GetValuePolicy(Value.GetId());
 					if (!EnumHasAnyFlags(CacheStorePolicy, ValuePolicy & ECachePolicy::Query))

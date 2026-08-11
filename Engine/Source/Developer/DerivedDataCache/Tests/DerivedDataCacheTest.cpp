@@ -861,6 +861,52 @@ TEST_CASE("DerivedData::Cache::LocalRemoteFlags", "[DerivedData]")
 	}
 }
 
+TEST_CASE("DerivedData::Cache::RecoverValueData", "[DerivedData]")
+{
+	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
+	CAPTURE(CacheToTest.Name);
+	TUniquePtr<ICacheEx> Cache(CacheToTest.Create());
+	ICacheStoreOwner& StoreOwner = Cache->GetCacheStoreOwner();
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueId Id1 = FValueId::FromName("1");
+	const FValueWithId Value0(Id0, CreateTestValue(0x50));
+	const FValueWithId Value1(Id1, CreateTestValue(0x51));
+	const FCacheKey KeyA{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({60, 61, 62}))};
+	const FCacheKey KeyB{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({63, 64, 65}))};
+
+	SECTION("Value data written under a different key is recovered from a later store")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		Store0->AddRecord(KeyA, {Value0, Value1.RemoveData()});
+		Store1->AddRecord(KeyA, {Value0, Value1.RemoveData()});
+		Store1->AddRecord(KeyB, {Value1});
+		REQUIRE(Store1->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+		REQUIRE(!Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+
+		FRequestOwner Owner(EPriority::Blocking);
+		EStatus Status = EStatus::Error;
+		Cache->Get({{{TEXTVIEW("RecoverAcrossKeys")}, KeyA, ECachePolicy::Default, 12345}}, Owner,
+			[&Status](FCacheGetResponse&& Response)
+			{
+				CHECK(Response.UserData == 12345);
+				CHECK(Response.Record.GetValues().Num() == 2);
+				CHECK(Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));
+				Status = Response.Status;
+			});
+		Owner.Wait();
+
+		CHECK(Status == EStatus::Ok);
+
+		CHECK(Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+		CHECK(Algo::AllOf(Store0->FindRecord(KeyA), &FValue::HasData));
+	}
+}
+
 namespace ReplayTest
 {
 
