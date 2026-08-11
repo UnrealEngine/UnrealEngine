@@ -396,15 +396,23 @@ public:
 
 	FScriptTypedElementInternalDataPtr& operator=(const FScriptTypedElementInternalDataPtr& Other)
 	{
-		ControlBlock = Other.ControlBlock;
-		IncrementCount();
+		if (this != &Other)
+		{
+			DecrementCount();
+			ControlBlock = Other.ControlBlock;
+			IncrementCount();
+		}
 		return *this;
 	}
 
 	FScriptTypedElementInternalDataPtr& operator=(FScriptTypedElementInternalDataPtr&& Other)
 	{
-		ControlBlock = Other.ControlBlock;
-		Other.ControlBlock = nullptr;
+		if (this != &Other)
+		{
+			DecrementCount();
+			ControlBlock = Other.ControlBlock;
+			Other.ControlBlock = nullptr;
+		}
 		return *this;
 	}
 
@@ -421,6 +429,11 @@ public:
 	bool IsSet() const
 	{
 		return ControlBlock && ControlBlock->Data;
+	}
+
+	bool IsExplicitlyNull() const
+	{
+		return ControlBlock == nullptr;
 	}
 
 	void Release()
@@ -477,7 +490,7 @@ protected:
 		}
 	}
 
-	FScriptTypedElementInternalDataPtr(FTypedElementInternalData& InternalData)
+	explicit FScriptTypedElementInternalDataPtr(FTypedElementInternalData& InternalData)
 		: ControlBlock(new FScriptTypedElementInternalDataControlBlock(InternalData))
 	{
 		IncrementCount();
@@ -509,23 +522,61 @@ protected:
 	FScriptTypedElementInternalDataControlBlock* ControlBlock = nullptr;
 };
 
-class FScriptTypedElementInternalDataOwner : public FScriptTypedElementInternalDataPtr
+/**
+ * Owns the control block for an element, and invalidates every weak reference to it on destruction.
+ */
+class FScriptTypedElementInternalDataOwner 
+	// Intentional private inheritance so we can't accidentally break things through the base class (e.g. by calling Release)
+	: private FScriptTypedElementInternalDataPtr
 {
 public:
 
-	FScriptTypedElementInternalDataOwner(FTypedElementInternalData& InInternalData)
+	explicit FScriptTypedElementInternalDataOwner(FTypedElementInternalData& InInternalData)
 		: FScriptTypedElementInternalDataPtr(InInternalData)
 	{
-		ControlBlock = new FScriptTypedElementInternalDataControlBlock(InInternalData);
-		IncrementCount();
 	}
 
-	// Tell all the weak reference that the data they point to is no longer valid
+	// There is exactly one owner per element, so the owner is move-only.
+	FScriptTypedElementInternalDataOwner(const FScriptTypedElementInternalDataOwner&) = delete;
+	FScriptTypedElementInternalDataOwner& operator=(const FScriptTypedElementInternalDataOwner&) = delete;
+
+	FScriptTypedElementInternalDataOwner(FScriptTypedElementInternalDataOwner&&) = default;
+
+	// Cannot be defaulted like the move constructor above since we have to invalidate the block we abandon
+	FScriptTypedElementInternalDataOwner& operator=(FScriptTypedElementInternalDataOwner&& Other)
+	{
+		if (this != &Other)
+		{
+			Invalidate();
+			FScriptTypedElementInternalDataPtr::operator=(MoveTemp(Other));
+		}
+		return *this;
+	}
+
 	~FScriptTypedElementInternalDataOwner()
 	{
-		ControlBlock->Data = nullptr;
-		DecrementCount();
-		ControlBlock = nullptr;
+		Invalidate();
+	}
+
+	/**
+	 * Acquire a weak reference to the owned element.
+	 */
+	FScriptTypedElementInternalDataPtr MakeWeakPtr() const
+	{
+		return *this;
+	}
+
+private:
+	// Tell all the weak reference that the data they point to is no longer valid.
+	void Invalidate()
+	{
+		// Null check to guard against move
+		if (ControlBlock)
+		{
+			ControlBlock->Data = nullptr;
+			DecrementCount();
+			ControlBlock = nullptr;
+		}
 	}
 };
 
@@ -560,12 +611,12 @@ public:
 		uint32 Hash = GetTypeHash(InElementId);
 		if (FScriptTypedElementInternalDataOwner* ScriptElementInternalData  = ScriptInternalDataMap.FindByHash(Hash, InElementId))
 		{
-			return *ScriptElementInternalData;
+			return ScriptElementInternalData->MakeWeakPtr();
 		}
 
 		UE::TReadScopeLock InternalDataLock(InternalDataRW);
 		checkSlow(InternalDataArray.IsValidIndex(InElementId));
-		return ScriptInternalDataMap.EmplaceByHash(Hash,InElementId, InternalDataArray[InElementId]);
+		return ScriptInternalDataMap.EmplaceByHash(Hash,InElementId, InternalDataArray[InElementId]).MakeWeakPtr();
 	}
 
 	void DisableScriptHandlesForElement(const FTypedHandleElementId InElementId)
@@ -652,12 +703,12 @@ public:
 		uint32 Hash = GetTypeHash(InElementId);
 		if (FScriptTypedElementInternalDataOwner* ScriptElementInternalData = ScriptInternalDataMap.FindByHash(Hash, InElementId))
 		{
-			return *ScriptElementInternalData;
+			return ScriptElementInternalData->MakeWeakPtr();
 		}
 
 		UE::TReadScopeLock InternalDataLock(InternalDataRW);
 		const int32 Index = ElementIdToArrayIndex.FindChecked(InElementId);
-		return ScriptInternalDataMap.EmplaceByHash(Hash, InElementId, InternalDataArray[Index]);
+		return ScriptInternalDataMap.EmplaceByHash(Hash, InElementId, InternalDataArray[Index]).MakeWeakPtr();
 	}
 
 	void DisableScriptHandlesForElement(const FTypedHandleElementId InElementId)

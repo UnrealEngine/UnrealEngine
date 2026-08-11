@@ -201,12 +201,35 @@ bool FTypedElementRegistrySmokeTest::RunTest(const FString& Parameters)
 	ElementList.Reset();
 
 
-	// Test the weak handles 
+	// Test the weak handles
 	FScriptTypedElementHandle ScriptHandleTyped = Registry->CreateScriptHandle(TypedElement1.GetId());
 	check(ScriptHandleTyped.IsSet());
+	check(!ScriptHandleTyped.IsExplicitlyNull());
 
 	FScriptTypedElementHandle ScriptHandleUntyped = Registry->CreateScriptHandle(UntypedElement1.GetId());
 	check(ScriptHandleUntyped.IsSet());
+	check(!ScriptHandleUntyped.IsExplicitlyNull());
+
+	check(FScriptTypedElementHandle().IsExplicitlyNull());
+
+	// Test copies and moves
+	FScriptTypedElementHandle ScriptHandleTypedCopy = ScriptHandleTyped;
+	check(ScriptHandleTypedCopy.IsSet());
+	check(!ScriptHandleTypedCopy.IsExplicitlyNull());
+
+	FScriptTypedElementHandle ScriptHandleTypedMoved = MoveTemp(ScriptHandleTypedCopy);
+	check(ScriptHandleTypedMoved.IsSet());
+	check(!ScriptHandleTypedMoved.IsExplicitlyNull());
+	check(ScriptHandleTypedCopy.IsExplicitlyNull());
+	check(!ScriptHandleTypedCopy.IsSet());
+
+	// Assigning a null handle over a valid one makes it explicitly null again
+	ScriptHandleTypedMoved = FScriptTypedElementHandle();
+	check(ScriptHandleTypedMoved.IsExplicitlyNull());
+
+	// Assigning a valid handle over a null one clears the explicitly-null state
+	ScriptHandleTypedMoved = ScriptHandleTyped;
+	check(!ScriptHandleTypedMoved.IsExplicitlyNull());
 
 	Registry->DestroyElement(TypedElement1);
 	Registry->DestroyElement(TypedElement2);
@@ -218,6 +241,22 @@ bool FTypedElementRegistrySmokeTest::RunTest(const FString& Parameters)
 
 	check(!ScriptHandleTyped.IsSet());
 	check(!ScriptHandleUntyped.IsSet());
+
+	// Stale handles (element destroyed) are not the same as explicitly-null handles
+	check(!ScriptHandleTyped.IsExplicitlyNull());
+	check(!ScriptHandleUntyped.IsExplicitlyNull());
+
+	// Copies of a stale handle remain stale rather than becoming explicitly null
+	FScriptTypedElementHandle ScriptHandleTypedStaleCopy = ScriptHandleTyped;
+	check(!ScriptHandleTypedStaleCopy.IsSet());
+	check(!ScriptHandleTypedStaleCopy.IsExplicitlyNull());
+	ScriptHandleTypedStaleCopy.Release();
+	check(ScriptHandleTypedStaleCopy.IsExplicitlyNull());
+
+	ScriptHandleTyped.Release();
+	ScriptHandleUntyped.Release();
+	check(ScriptHandleTyped.IsExplicitlyNull());
+	check(ScriptHandleUntyped.IsExplicitlyNull());
 
 	// Verify that there were no leaks
 	Registry->ProcessDeferredElementsToDestroy();

@@ -618,7 +618,10 @@ using FTypedElementOwner = TTypedElementOwner<void>;
  * This type is the standard way that an element is passed through to interfaces for a script (Blueprint or Python), and also the type that is stored in the script element lists.
  * C++ code may choose to use TTypedElement instead, which is a combination of an element handle and its associated element interface.
  *
- * Note: This type shouldn't be used in the engine code as it come with a performance and memory overhead that we want to avoid when compare to the native handles (FTypedElementHandle).
+ * NOTE: When compared to the native handles (FTypedElementHandle) this type comes with a performance and memory overhead and is
+ *  not thread safe. So, the native handles should be preferred when possible in native code (i.e. whenever we can reliably clean
+ *  up existing handles before they are released). Also, despite it being a USTRUCT, this type is not set up to be a UPROPERTY, e.g.
+ *  it would probably at least need WithIdenticalViaEquality to be properly compared as a UPROPERTY.
  */
 USTRUCT(BlueprintType)
 struct FScriptTypedElementHandle
@@ -628,27 +631,10 @@ public:
 
 	FScriptTypedElementHandle() = default;
 
-	FScriptTypedElementHandle(const FScriptTypedElementHandle& InOther)
-		: InternalData(InOther.InternalData)
-	{
-	}
-
-	FScriptTypedElementHandle(FScriptTypedElementHandle&& InOther)
-		: InternalData(MoveTemp(InOther.InternalData))
-	{
-	}
-
-	FScriptTypedElementHandle& operator=(const FScriptTypedElementHandle& InOther)
-	{
-		InternalData = InOther.InternalData;
-		return *this;
-	}
-
-	FScriptTypedElementHandle& operator=(FScriptTypedElementHandle&& InOther)
-	{
-		InternalData = MoveTemp(InOther.InternalData);
-		return *this;
-	}
+	FScriptTypedElementHandle(const FScriptTypedElementHandle&) = default;
+	FScriptTypedElementHandle(FScriptTypedElementHandle&&) = default;
+	FScriptTypedElementHandle& operator=(const FScriptTypedElementHandle&) = default;
+	FScriptTypedElementHandle& operator=(FScriptTypedElementHandle&&) = default;
 
 	inline bool operator==(const FScriptTypedElementHandle& InOther) const
 	{
@@ -670,6 +656,19 @@ public:
 		return InternalData.IsSet();
 	}
 
+	/**
+	 * Returns true if this handle does not point to a valid or stale element. Returns false if this handle
+	 *  points to a valid element (i.e. IsSet() returns true), or if this handle points to an element that
+	 *  has been destroyed (i.e. the handle is stale, and IsSet would return false).
+	 * This state is reset back to true when calling Release, assigning a null handle, or moving from this
+	 *  handle. Also note that "assigning a null handle" could happen if your code gets a null handle from
+	 *  CreateScriptHandle or by some other programming error, so code should guard against that if needed.
+	 */
+	inline bool IsExplicitlyNull() const
+	{
+		return InternalData.IsExplicitlyNull();
+	}
+
 	inline void Release()
 	{
 		InternalData.Release();
@@ -677,7 +676,7 @@ public:
 
 	inline void Private_Initialize(FScriptTypedElementInternalDataPtr&& InInternalData)
 	{
-		InternalData = InInternalData;
+		InternalData = MoveTemp(InInternalData);
 	}
 
 	inline const FTypedElementId& GetId() const

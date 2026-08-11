@@ -347,7 +347,8 @@ public:
 	TYPEDELEMENTFRAMEWORK_API FString RegistredElementTypesAndInterfacesToString() const;
 
 	/**
-	 * Create a script handle. This should only be use for the script exposure apis.
+	 * Create a script handle. This should primarily be used for the script exposure apis due to associated
+	 *  overhead (see comment in FScriptTypedElementHandle)
 	 */
 	inline FScriptTypedElementHandle CreateScriptHandle(const FTypedElementId& InElementId)
 	{
