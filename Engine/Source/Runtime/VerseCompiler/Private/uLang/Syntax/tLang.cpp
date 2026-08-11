@@ -1113,20 +1113,10 @@ namespace Verse
 
                     PrintElement(IfClause.GetChildren()[ConditionalIdx]);
 
-                    if (ConditionalIdx != ConditionalChildCount - 1)
+                    if (ConditionalIdx != ConditionalChildCount - 1 && !HasTrailingNewLine(os))
                     {
-                        if (bIsVerticalForm)
-                        {
-                            if (os.LastByte() != '\n') {
-                                os.Append(Separator);
-                                os.Append(' ');
-                            }
-                        }
-                        else
-                        {
-                            os.Append(Separator);
-                            os.Append(' ');
-                        }
+                        os.Append(Separator);
+                        os.Append(' ');
                     }
                 }
 
