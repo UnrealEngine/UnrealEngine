@@ -141,21 +141,22 @@ struct FLandscapeTargetListInfo
 		return nullptr;
 	}
 
+	// Returns nullptr if the target layers map has no entry for this layer.
 	const FLandscapeTargetLayerSettings* GetTargetLayerSettings() const
 	{
 		if (TargetType == ELandscapeToolTargetType::Weightmap)
 		{
 			check(LayerInfoObj.IsValid());
-			ALandscapeProxy* Proxy = LandscapeInfo->GetLandscapeProxy();
+
+			const ALandscapeProxy* Proxy = LandscapeInfo->GetLandscapeProxy();
 			check(Proxy != nullptr);
-			const FName* TargetLayerName = Proxy->GetTargetLayers().FindKey(FLandscapeTargetLayerSettings(LayerInfoObj.Get()));
-			if (TargetLayerName)
+
+			for (const auto& [Key, Value] : Proxy->GetTargetLayers())
 			{
-				return Proxy->GetTargetLayers().Find(*TargetLayerName);
-			}
-			else
-			{
-				return &Proxy->AddTargetLayer(LayerInfoObj->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfoObj.Get()));
+				if (Value.LayerInfoObj == LayerInfoObj)
+				{
+					return &Value;
+				}
 			}
 		}
 		return nullptr;
@@ -168,8 +169,7 @@ struct FLandscapeTargetListInfo
 		if (TargetType == ELandscapeToolTargetType::Weightmap)
 		{
 			const FLandscapeTargetLayerSettings* EditorLayerSettings = GetTargetLayerSettings();
-			check(EditorLayerSettings);
-			return EditorLayerSettings->ReimportLayerFilePath;
+			return EditorLayerSettings ? EditorLayerSettings->ReimportLayerFilePath : FString();
 		}
 		else //if (TargetType == ELandscapeToolTargetType::Heightmap)
 		{

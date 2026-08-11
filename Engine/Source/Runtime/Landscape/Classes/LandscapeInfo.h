@@ -101,7 +101,11 @@ struct FLandscapeInfoLayerSettings
 	LANDSCAPE_API FName GetLayerName() const;
 
 #if WITH_EDITORONLY_DATA
+	// Returns nullptr if the target layers map has no entry for this layer.
+	LANDSCAPE_API const FLandscapeTargetLayerSettings* GetTargetLayerSettingsPtr() const;
+	UE_DEPRECATED(5.8, "GetTargetLayerSettings now returns a const pointer. Use GetTargetLayerSettingsPtr() and handle the nullptr case.")
 	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings() const;
+	LANDSCAPE_API FString GetReimportLayerFilePath() const;
 #endif // WITH_EDITORONLY_DATA
 };
 
@@ -276,6 +280,9 @@ public:
 	LANDSCAPE_API void UpdateAllAddCollisions();
 	LANDSCAPE_API void UpdateAddCollision(FIntPoint LandscapeKey);
 
+	// Returns nullptr if there are no corresponding layer settings
+	LANDSCAPE_API const FLandscapeTargetLayerSettings* GetTargetLayerSettingsPtr(const ULandscapeLayerInfoObject* LayerInfo) const;
+	UE_DEPRECATED(5.8, "GetTargetLayerSettings now returns a const pointer. Use GetTargetLayerSettings(const ULandscapeLayerInfoObject*) and handle the nullptr case.")
 	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) const;
 
 	LANDSCAPE_API void CreateTargetLayerSettingsFor(ULandscapeLayerInfoObject* LayerInfo);

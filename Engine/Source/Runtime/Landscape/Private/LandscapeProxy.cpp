@@ -20,7 +20,7 @@
 FLandscapeImportLayerInfo::FLandscapeImportLayerInfo(const FLandscapeInfoLayerSettings& InLayerSettings)
 	: LayerName(InLayerSettings.GetLayerName())
 	, LayerInfo(InLayerSettings.LayerInfoObj)
-	, SourceFilePath(InLayerSettings.GetTargetLayerSettings().ReimportLayerFilePath)
+	, SourceFilePath(InLayerSettings.GetReimportLayerFilePath())
 {
 }
 

@@ -4485,27 +4485,53 @@ FName FLandscapeInfoLayerSettings::GetLayerName() const
 	return LayerName;
 }
 
-const FLandscapeTargetLayerSettings& FLandscapeInfoLayerSettings::GetTargetLayerSettings() const
+const FLandscapeTargetLayerSettings* FLandscapeInfoLayerSettings::GetTargetLayerSettingsPtr() const
 {
 	check(LayerInfoObj);
 
-	ULandscapeInfo* LandscapeInfo = Owner->GetLandscapeInfo();
-	return LandscapeInfo->GetTargetLayerSettings(LayerInfoObj);
+	const ULandscapeInfo* LandscapeInfo = Owner->GetLandscapeInfo();
+	return LandscapeInfo->GetTargetLayerSettingsPtr(LayerInfoObj);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+const FLandscapeTargetLayerSettings& FLandscapeInfoLayerSettings::GetTargetLayerSettings() const
+{
+	const FLandscapeTargetLayerSettings* Result = GetTargetLayerSettingsPtr();
+	check(Result != nullptr);
+	return *Result;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FString FLandscapeInfoLayerSettings::GetReimportLayerFilePath() const
+{
+	const FLandscapeTargetLayerSettings* TargetLayerSettings = GetTargetLayerSettingsPtr();
+	return TargetLayerSettings ? TargetLayerSettings->ReimportLayerFilePath : FString();
+}
+
+const FLandscapeTargetLayerSettings* ULandscapeInfo::GetTargetLayerSettingsPtr(const ULandscapeLayerInfoObject* LayerInfo) const
+{
+	if (const ALandscapeProxy* Proxy = GetLandscapeProxy())
+	{
+		for (const auto& [Key, Value] : Proxy->GetTargetLayers())
+		{
+			if (Value.LayerInfoObj == LayerInfo)
+			{
+				return &Value;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FLandscapeTargetLayerSettings& ULandscapeInfo::GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) const
 {
-	ALandscapeProxy* Proxy = GetLandscapeProxy();
-	const FName* LayerName = Proxy->GetTargetLayers().FindKey(FLandscapeTargetLayerSettings(LayerInfo));
-	if (LayerName)
-	{
-		return *Proxy->GetTargetLayers().Find(*LayerName);
-	}
-	else
-	{
-		return Proxy->AddTargetLayer(LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfo));
-	}
+	const FLandscapeTargetLayerSettings* Result = GetTargetLayerSettingsPtr(static_cast<const ULandscapeLayerInfoObject*>(LayerInfo));
+	check(Result != nullptr);
+	return *Result;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ULandscapeInfo::CreateTargetLayerSettingsFor(ULandscapeLayerInfoObject* LayerInfo)
 {
