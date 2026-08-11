@@ -1653,80 +1653,17 @@ namespace uba
 				SampleStallWork();
 			#endif
 
-			// This thread is a recv thread, the only place this connection's incoming traffic makes
-			// progress - keepalives, store segments, cancellations and disconnect detection included.
-			// If every created worker is pinned (send backpressure to a dead peer, waiting on another
-			// client's data, lock convoy), waiting here unbounded makes worker exhaustion an absorbing
-			// state: nothing can detect the dead peers that would release the pinned workers, and the
-			// whole build freezes until some external timeout fires. Grow the pool past m_maxWorkerCount
-			// instead - an extra worker is just a parked thread, and one is enough to break the cycle.
-			Worker* worker = nullptr;
-			while (true)
-			{
-				if (req.ev.IsSet(10*1000))
-				{
-					worker = req.worker;
-					break;
-				}
-
-				lock.Enter();
-				if (req.worker) // Raced PushWorkerNoLock; request was already unlinked and assigned
-				{
-					lock.Leave();
-					worker = req.worker;
-					break;
-				}
-
-				PopWorkerRequest* prevNode = nullptr;
-				for (PopWorkerRequest* reqIt = m_firstRequest; reqIt != &req; reqIt = reqIt->next)
-					prevNode = reqIt;
-				(prevNode ? prevNode->next : m_firstRequest) = req.next;
-				if (m_lastRequest == &req)
-					m_lastRequest = prevNode;
-				req.next = nullptr;
-
-				if (!m_workersEnabled)
-				{
-					lock.Leave();
-					break;
-				}
-
-				if (m_createdWorkerCount >= m_maxWorkerCount * 2) // Emergency growth cap
-				{
-					if (!m_firstRequest)
-						m_firstRequest = &req;
-					else
-						m_lastRequest->next = &req;
-					m_lastRequest = &req;
-					u32 stallDepth = m_workerStallDepth;
-					lock.Leave();
-					static Atomic<u64> lastCapLogTime;
-					u64 lastLog = lastCapLogTime.load();
-					u64 now = GetTime();
-					if (TimeToMs(now - lastLog) > 60 * 1000 && lastCapLogTime.compare_exchange_strong(lastLog, now))
-						m_logger.Warning(TC("All %u workers (emergency growth cap reached) busy with %u messages waiting. Server is not making progress - report to uba devs"), m_createdWorkerCount, stallDepth);
-					continue;
-				}
-
-				worker = new Worker();
-				worker->Start(*this);
-				++m_createdWorkerCount;
-				u32 createdCount = m_createdWorkerCount;
-				u32 stallDepth = m_workerStallDepth;
-				if (m_firstActiveWorker)
-					m_firstActiveWorker->m_prevWorker = worker;
-				worker->m_nextWorker = m_firstActiveWorker;
-				m_firstActiveWorker = worker;
-				worker->m_inUse = true;
-				lock.Leave();
-				m_logger.Warning(TC("All %u workers busy for 10+ seconds with %u messages waiting. Created emergency worker (%u total) to keep connections alive"), m_maxWorkerCount, stallDepth, createdCount);
-				break;
-			}
+			// TODO: We should log something here
+			//if (!req.ev.IsSet(20*1000))
+			//{
+				//m_logger.Info(TC("Waited 20 seconds for available worker. This should not happen!"));
+				req.ev.IsSet();
+			//}
 
 			--m_workerStallDepth;
 
-			if (worker)
-				return worker;
+			if (req.worker)
+				return req.worker;
 		}
 	}
 
