@@ -16,6 +16,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 
 static FString GWorldPartitionExportStreamingCellsCSVDir;
 static FAutoConsoleVariableRef CVarWorldPartitionExportStreamingCellsCSVDir(
@@ -32,25 +34,57 @@ static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 		return;
 	}
 
-	const UWorld* World = WorldPartition->GetWorld();
+	TRACE_CPUPROFILER_EVENT_SCOPE(WriteCookStreamingCellsCsv);
 
-	FStreamingDescriptor Descriptor;
-	if (!FStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
-	{
-		UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: no streaming descriptor for '%ls'; CSV not written.", *GetPathNameSafe(World));
-		return;
-	}
+	const UWorld* World = WorldPartition->GetWorld();
 
 	// Long package name, sanitized: short World->GetName() collides across maps/plugins sharing a name.
 	const FString WorldName = World ? FPaths::MakeValidFileName(World->GetPackage()->GetName(), TEXT('_')) : TEXT("World");
 	const FString CsvPath = GWorldPartitionExportStreamingCellsCSVDir / (WorldName + TEXT("_cells.csv"));
-	if (TUniquePtr<FArchive> Csv{ IFileManager::Get().CreateFileWriter(*CsvPath) })
+
+	UE_SCOPED_TIMER(*FString::Printf(TEXT("Streaming cells export for '%s'"), *GetPathNameSafe(World)), LogWorldPartition, Display);
+
+	FStreamingDescriptor Descriptor;
 	{
-		Descriptor.WriteStreamingCellsCsv(*Csv);
+		UE_SCOPED_TIMER(TEXT("Streaming cells export: build descriptor"), LogWorldPartition, Display);
+
+		if (!FStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
+		{
+			UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: no streaming descriptor for '%ls'; CSV not written.", *GetPathNameSafe(World));
+			return;
+		}
 	}
-	else
+
+	TUniquePtr<FArchive> Csv{ IFileManager::Get().CreateFileWriter(*CsvPath) };
+	if (!Csv)
 	{
 		UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: could not create '%ls'.", *CsvPath);
+		return;
+	}
+
+	Descriptor.WriteStreamingCellsCsv(*Csv);
+	const int64 CsvBytes = Csv->Tell();
+	if (!Csv->Close())
+	{
+		UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: failed writing '%ls'.", *CsvPath);
+		return;
+	}
+
+	if (UE_LOG_ACTIVE(LogWorldPartition, Display))
+	{
+		int32 NumCells = 0;
+		int32 NumActorEntries = 0;
+		for (const FStreamingDescriptor::FStreamingGrid& Grid : Descriptor.StreamingGrids)
+		{
+			NumCells += Grid.StreamingCells.Num();
+			for (const FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
+			{
+				NumActorEntries += Cell.Actors.Num();
+			}
+		}
+
+		UE_LOGF(LogWorldPartition, Display, "Streaming cells export: wrote '%ls' - %d grid(s), %d cell(s), %d actor entries, %.1f KiB.",
+			*CsvPath, Descriptor.StreamingGrids.Num(), NumCells, NumActorEntries, CsvBytes / 1024.0);
 	}
 }
 
