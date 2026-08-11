@@ -72,6 +72,10 @@ th.chk, td.chk { width: 24px; }
 input[type=checkbox] { accent-color: var(--sent); }
 @keyframes valueflash { 0%, 60% { color: var(--sent); } 100% { } }
 .flash { animation: valueflash 1.4s ease-out; }
+#errtable a { color: var(--sent); text-decoration: none; }
+#errtable a:hover { text-decoration: underline; }
+@keyframes rowflash { 0%, 60% { background: rgba(57,135,229,0.18); } 100% { } }
+tr.hilite td { animation: rowflash 2.5s ease-out; }
 </style>
 </head>
 <body>
@@ -442,6 +446,7 @@ function renderClients(clients) {
   const newPrev = new Map();
   for (const c of sorted) {
     const tr = document.createElement('tr');
+    tr.dataset.cid = c.id; // jump target for client links in the errors table
     if (!c.active) tr.className = 'old';
     appendCheckbox(tr, selClients, c.id, updateClientsBulk);
 
@@ -552,6 +557,7 @@ R"UBAHTML(function renderBuckets(buckets) {
   const newPrev = new Map();
   for (const b of sorted) {
     const tr = document.createElement('tr');
+    tr.dataset.bidx = b.index; // jump target for bucket links in the errors table (log lines use the bucket index)
     appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
     const lastMaint = b.inMaintenance ? 'running now' : (b.lastMaintenanceMs ? fmtDur(b.lastMaintenanceMs) + ' ago' : 'never');
     const expirationReduced = b.expirationS && globalExpirationS && b.expirationS < globalExpirationS;
@@ -860,6 +866,47 @@ async function pollMaintenance() {
 }
 $('maintcount').onchange = () => pollMaintenance();
 
+// Reveal a collapsed section, refresh it and flash the row matching sel. Used by the client/bucket
+// links in the errors table. Clients fall off the history window, so retry with the largest one
+function revealSec(k) {
+  if (secVisible(k)) return;
+  secHidden.delete(k);
+  localStorage.setItem('ubaSecHidden', JSON.stringify([...secHidden]));
+  document.querySelectorAll('h2[data-sec="' + k + '"]').forEach(applySec);
+}
+async function jumpToRow(sec, pollFn, sel) {
+  revealSec(sec);
+  await pollFn();
+  let tr = document.querySelector(sel);
+  if (!tr && sec === 'clients' && $('histcount').value !== '200') {
+    $('histcount').value = '200';
+    await pollFn();
+    tr = document.querySelector(sel);
+  }
+  if (!tr) return;
+  tr.scrollIntoView({ block: 'center' });
+  tr.classList.add('hilite');
+}
+function appendLinkedMessage(tr, text) { // linkifies "Client 42" / "bucket 7" to their table rows
+  const td = document.createElement('td');
+  const re = /\b([Cc]lient|[Bb]ucket) (\d+)\b/g;
+  let last = 0;
+  for (let m; (m = re.exec(text));) {
+    td.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.textContent = m[0];
+    a.href = 'javascript:;';
+    const id = m[2];
+    if (m[1].toLowerCase() === 'client')
+      a.onclick = () => jumpToRow('clients', pollClients, '#clientstable tbody tr[data-cid="' + id + '"]');
+    else
+      a.onclick = () => jumpToRow('buckets', pollBuckets, '#bucketstable tbody tr[data-bidx="' + id + '"]');
+    td.appendChild(a);
+    last = m.index + m[0].length;
+  }
+  td.appendChild(document.createTextNode(text.slice(last)));
+  tr.appendChild(td);
+}
 function renderErrors(rows) {
   const tbody = $('errtable').querySelector('tbody');
   tbody.innerHTML = '';
@@ -867,7 +914,8 @@ function renderErrors(rows) {
   for (const r of rows) {
     const tr = document.createElement('tr');
     if (r.error) tr.style.color = '#e66';
-    appendCells(tr, [['num', fmtWhen(r.agoMs)], ['', r.error ? 'Error' : 'Warning'], ['', r.text]]);
+    appendCells(tr, [['num', fmtWhen(r.agoMs)], ['', r.error ? 'Error' : 'Warning']]);
+    appendLinkedMessage(tr, r.text);
     tbody.appendChild(tr);
   }
 }
