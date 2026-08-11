@@ -130,6 +130,12 @@ namespace Metasound
 #endif
 		}
 
+		/** Two literals are equal when they hold the same type and the same value. Literals holding
+		 * different types are never equal, even when their values would compare equal after conversion.
+		 */
+		friend UE_API bool operator==(const FLiteral& InLHS, const FLiteral& InRHS);
+		friend UE_API bool operator!=(const FLiteral& InLHS, const FLiteral& InRHS);
+
 	private:
 #if METASOUND_DEBUG_LITERALS
 

@@ -71,6 +71,41 @@ namespace Metasound
 		}
 	}
 
+	bool operator==(const FLiteral& InLHS, const FLiteral& InRHS)
+	{
+		// Literals holding different types are never equal. Checking here also means the visitor below only
+		// has to handle the case where both literals hold the same alternative.
+		if (InLHS.Value.GetIndex() != InRHS.Value.GetIndex())
+		{
+			return false;
+		}
+
+		return ::Visit([&InRHS](const auto& InLHSValue) -> bool
+			{
+				using FValueType = std::decay_t<decltype(InLHSValue)>;
+
+				if constexpr (std::is_same_v<FValueType, FLiteral::FNone> || std::is_same_v<FValueType, FLiteral::FInvalid>)
+				{
+					// These alternatives carry no value, so matching types is all that is required.
+					return true;
+				}
+				else if constexpr (std::is_same_v<FValueType, TArray<FLiteral::FNone>>)
+				{
+					// FNone elements are all equivalent, so only the number of them can differ.
+					return InLHSValue.Num() == InRHS.Value.Get<FValueType>().Num();
+				}
+				else
+				{
+					return InLHSValue == InRHS.Value.Get<FValueType>();
+				}
+			}, InLHS.Value);
+	}
+
+	bool operator!=(const FLiteral& InLHS, const FLiteral& InRHS)
+	{
+		return !(InLHS == InRHS);
+	}
+
 	bool FLiteral::IsValid() const
 	{
 		return GetType() != ELiteralType::Invalid;
