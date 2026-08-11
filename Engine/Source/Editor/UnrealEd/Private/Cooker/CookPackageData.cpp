@@ -33,6 +33,7 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -2481,7 +2482,11 @@ FPackageData* FPackageDatas::TryAddPackageDataByPackageName(const FName& Package
 		}
 	}
 
-	FName FileName = LookupFileNameOnDisk(PackageName, bRequireExists, bCreateAsMap);
+	// The PackageName we were handed may not match the capitalization of the package as it exists on disk; this can
+	// happen e.g. for package names that come from an incremental cook's oplog dependencies. Look up the correct
+	// capitalization from disk so that the FPackageData is constructed with the on-disk capitalization.
+	FName CorrectCasePackageName;
+	FName FileName = LookupFileNameOnDisk(PackageName, bRequireExists, bCreateAsMap, &CorrectCasePackageName);
 	if (FileName.IsNone())
 	{
 		// This will happen if PackageName does not exist on disk
@@ -2494,7 +2499,7 @@ FPackageData* FPackageDatas::TryAddPackageDataByPackageName(const FName& Package
 			*PackageName.ToString(), *(*FileNameToPackageData.Find(FileName))->GetPackageName().ToString(),
 			*FileName.ToString());
 	}
-	return &CreatePackageData(PackageName, FileName);
+	return &CreatePackageData(CorrectCasePackageName, FileName);
 }
 
 FPackageData& FPackageDatas::AddPackageDataByPackageNameChecked(const FName& PackageName, bool bRequireExists,
@@ -2630,11 +2635,21 @@ bool FPackageDatas::TryGetNamesByFlexName(FName PackageOrFileName, FName* OutPac
 	return true;
 }
 
-FName FPackageDatas::LookupFileNameOnDisk(FName PackageName, bool bRequireExists, bool bCreateAsMap)
+FName FPackageDatas::LookupFileNameOnDisk(FName PackageName, bool bRequireExists, bool bCreateAsMap,
+	FName* OutCorrectCasePackageName)
 {
-	FString FilenameOnDisk;
-	if (TryLookupFileNameOnDisk(PackageName, FilenameOnDisk))
+	if (OutCorrectCasePackageName)
 	{
+		// Default to the input PackageName; corrected below if the package was found on disk.
+		*OutCorrectCasePackageName = PackageName;
+	}
+
+	FString FilenameOnDisk;
+	FName CorrectCasePackageName;
+	bool bFoundFileName = false;
+	if (TryLookupFileNameOnDisk(PackageName, FilenameOnDisk, CorrectCasePackageName))
+	{
+		bFoundFileName = true;
 	}
 	else if (!bRequireExists)
 	{
@@ -2651,10 +2666,16 @@ FName FPackageDatas::LookupFileNameOnDisk(FName PackageName, bool bRequireExists
 	}
 	FilenameOnDisk = FPaths::ConvertRelativePathToFull(FilenameOnDisk);
 	FPaths::MakeStandardFilename(FilenameOnDisk);
+
+	if (OutCorrectCasePackageName && bFoundFileName)
+	{
+		*OutCorrectCasePackageName = CorrectCasePackageName;
+	}
+
 	return FName(FilenameOnDisk);
 }
 
-bool FPackageDatas::TryLookupFileNameOnDisk(FName PackageName, FString& OutFileName)
+bool FPackageDatas::TryLookupFileNameOnDisk(FName PackageName, FString& OutFileName, FName& OutCorrectCasePackageName)
 {
 	FString PackageNameStr = PackageName.ToString();
 
@@ -2673,6 +2694,7 @@ bool FPackageDatas::TryLookupFileNameOnDisk(FName PackageName, FString& OutFileN
 					*PackageNameStr);
 				return false;
 			}
+			OutCorrectCasePackageName = PackageName;
 			return true;
 		}
 		// else, the cooker could be responding to a NotifyUObjectCreated() event, and the object hasn't
@@ -2683,17 +2705,50 @@ bool FPackageDatas::TryLookupFileNameOnDisk(FName PackageName, FString& OutFileN
 
 	if (!AssetRegistry)
 	{
-		return FPackageName::DoesPackageExist(PackageNameStr, &OutFileName, false /* InAllowTextFormats */);
+		// bMatchCaseOnDisk so that OutFileName uses the capitalization that exists on disk rather than the
+		// capitalization of the PackageName we were given.
+		FPackagePath PackagePath;
+		if (!FPackagePath::TryFromPackageName(PackageName, PackagePath))
+		{
+			return false;
+		}
+		FPackagePath FoundPackagePath;
+		if (!FPackageName::DoesPackageExist(PackagePath, true /* bMatchCaseOnDisk */, &FoundPackagePath)
+			|| FPackageName::IsTextPackageExtension(FoundPackagePath.GetHeaderExtension()))
+		{
+			return false;
+		}
+		OutFileName = FoundPackagePath.GetLocalFullPath();
+		OutCorrectCasePackageName = FoundPackagePath.GetPackageFName();
+		if (OutCorrectCasePackageName != PackageName) // Case insensitive compare
+		{
+			OutCorrectCasePackageName = PackageName;
+		}
+		return true;
 	}
 	else
 	{
+		// Request the on-disk capitalization of the package name from the AssetRegistry and build OutFileName from
+		// it, so that OutFileName uses the capitalization that exists on disk rather than the capitalization of the
+		// PackageName we were given.
+		FString CorrectCasePackageNameStr;
 		FString PackageExtension;
-		if (!AssetRegistry->DoesPackageExistOnDisk(PackageName, nullptr, &PackageExtension))
+		if (!AssetRegistry->DoesPackageExistOnDisk(PackageName, &CorrectCasePackageNameStr, &PackageExtension))
 		{
 			return false;
 		}
 
-		return FPackageName::TryConvertLongPackageNameToFilename(PackageNameStr, OutFileName, PackageExtension);
+		if (!FPackageName::TryConvertLongPackageNameToFilename(CorrectCasePackageNameStr, OutFileName,
+			PackageExtension))
+		{
+			return false;
+		}
+		OutCorrectCasePackageName = FName(CorrectCasePackageNameStr);
+		if (OutCorrectCasePackageName != PackageName) // Case insensitive compare
+		{
+			OutCorrectCasePackageName = PackageName;
+		}
+		return true;
 	}
 }
 

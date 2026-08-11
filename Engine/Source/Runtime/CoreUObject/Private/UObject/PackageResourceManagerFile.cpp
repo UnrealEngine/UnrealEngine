@@ -328,6 +328,7 @@ bool FPackageResourceManagerFile::TryMatchCaseOnDisk(const FPackagePath& Package
 				UE_LOGF(LogPackageName, Verbose,
 					"TryMatchCaseOnDisk: Unexpected non-matching LocalPath \"%ls\" found when searching for PackagePath \"%ls\". Case will not be normalized.",
 					*FilenameOnDisk, *PackagePath.GetLocalFullPath());
+				*OutPackagePath = PackagePath;
 			}
 			OutPackagePath->SetHeaderExtension(ExtensionOnDisk, PackagePath.GetCustomExtension());
 		}

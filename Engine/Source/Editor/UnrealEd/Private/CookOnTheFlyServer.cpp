@@ -12938,13 +12938,17 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 				FPackageData* ExistingPackageData = PackageDatas->FindPackageDataByPackageName(PackageName);
 				if (ExistingPackageData)
 				{
+					PackageData.PackageName = ExistingPackageData->GetPackageName(); // Might differ in capitalization
 					PackageData.NormalizedFileName = ExistingPackageData->GetFileName();
 					return;
 				}
 
-				FName PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, true /* bRequireExists */);
+				FName CorrectCasePackageName;
+				FName PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, true /* bRequireExists */,
+					false /* bCreateAsMap */, &CorrectCasePackageName);
 				if (!PackageFileName.IsNone())
 				{
+					PackageData.PackageName = CorrectCasePackageName;
 					PackageData.NormalizedFileName = PackageFileName;
 					return;
 				}
@@ -12959,10 +12963,11 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 				else if (!bGeneratedPackage || IsCookingDLC())
 				{
 					const bool bContainsMap = !!(RegistryData.PackageFlags & PKG_ContainsMap);
-					PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName,
-						false /* bRequireExists */, bContainsMap);
+					PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, false /* bRequireExists */,
+						bContainsMap, &CorrectCasePackageName);
 					if (!PackageFileName.IsNone())
 					{
+						PackageData.PackageName = CorrectCasePackageName;
 						PackageData.NormalizedFileName = PackageFileName;
 					}
 				}

@@ -1389,10 +1389,14 @@ public:
 	 *                       If false, returns the filename it would have so long as the package path is mounted.
 	 * @param bCreateAsMap Only used if bRequireExists is false and the path does not exist. If true
 	 *                     the extension is set to .umap, if false, it is set to .uasset.
+	 * @param OutCorrectCasePackageName If non-null, set to the PackageName using the capitalization that exists on
+	 *                     disk. If the package was not found on disk, or the on-disk filename does not convert back
+	 *                     to the same package name, it is set to the input PackageName.
 	 * @return The FPaths::MakeStandardFilename format of the localpath for the packagename, or NAME_None if
 	 *         it does not exist.
 	 */
-	static FName LookupFileNameOnDisk(FName PackageName, bool bRequireExists = true, bool bCreateAsMap = false);
+	static FName LookupFileNameOnDisk(FName PackageName, bool bRequireExists = true, bool bCreateAsMap = false,
+		FName* OutCorrectCasePackageName = nullptr);
 	/** Normalize the given FileName for use in looking up the cached data associated with the FileName. */
 	static FName GetStandardFileName(FName FileName);
 	/** Normalize the given FileName for use in looking up the cached data associated with the FileName. */
@@ -1477,8 +1481,12 @@ private:
 	/** Called from within ExistenceLock, enumerate all created PackageDatas. */
 	template <typename CallbackType>
 	void EnumeratePackageDatasWithinLock(CallbackType&& Callback);
-	/** Return whether a filename exists for the package on disk, and return it, unnormalized. */
-	static bool TryLookupFileNameOnDisk(FName PackageName, FString& OutFileName);
+	/**
+	 * Return whether a filename exists for the package on disk, and return it, unnormalized.
+	 * OutCorrectCasePackageName is set equal to PackageName's value as a string, but corrected in capitalization to
+	 * match the disk capitalization. It is unmodified if return value is false.
+	 */
+	static bool TryLookupFileNameOnDisk(FName PackageName, FString& OutFileName, FName& OutCorrectCasePackageName);
 	/** Return the corresponding PackageName if the normalized filename exists on disk. */
 	static FName LookupPackageNameOnDisk(FName NormalizedFileName, bool bExactMatchRequired, FName& FoundFileName);
 
