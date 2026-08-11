@@ -8,6 +8,7 @@
 #include "ModularRig.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_DynamicHierarchy)
 
@@ -46,6 +47,39 @@ bool FRigUnit_DynamicHierarchyBase::IsValidToRunInContext(
 
 	return true;
 }
+
+#if WITH_EDITOR
+
+TArray<const UStruct*> FRigUnit_DynamicHierarchyBaseMutable::GetUnitStructsForSpawning()
+{
+	TArray<const UStruct*> Structs;
+
+	for (TObjectIterator<UScriptStruct> StructIterator; StructIterator; ++StructIterator)
+	{
+		if (!StructIterator->IsChildOf(FRigUnit_DynamicHierarchyBaseMutable::StaticStruct()))
+		{
+			continue;
+		}
+
+		if (StructIterator->HasMetaData(FRigVMStruct::AbstractMetaName))
+		{
+			continue;
+		}
+
+		FStructOnScope StructOnScope(*StructIterator);
+		const FRigUnit_DynamicHierarchyBaseMutable* Instance =
+			reinterpret_cast<const FRigUnit_DynamicHierarchyBaseMutable*>(StructOnScope.GetStructMemory());
+		if (!Instance->CanSpawnElements())
+		{
+			continue;
+		}
+		Structs.Add(*StructIterator);
+	}
+
+	return Structs;
+}
+
+#endif
 
 FRigUnit_AddParent_Execute()
 {
