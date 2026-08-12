@@ -1599,18 +1599,23 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			return false;
 		}
 
-		if (PermutationVector.Get<FTessellationDim>() || PermutationVector.Get<FPatchesDim>())
+		if (PermutationVector.Get<FTessellationDim>())
 		{
+			if (!PermutationVector.Get<FVertexProgrammableDim>())
+			{
+				// Tessellation implies vertex programmable (see FNaniteMaterialShader::IsVertexProgrammable)
+				return false;
+			}
+
 			// TODO Don't compile useless shaders for default material
 			if (!Parameters.MaterialParameters.bIsDefaultMaterial && !Parameters.MaterialParameters.bIsTessellationEnabled)
 			{
 				return false;
 			}
 		}
-
-		if (PermutationVector.Get<FTessellationDim>() && !PermutationVector.Get<FVertexProgrammableDim>())
+		else if (PermutationVector.Get<FPatchesDim>())
 		{
-			// Tessellation implies vertex programmable (see FNaniteMaterialShader::IsVertexProgrammable)
+			// Patch rasterizer implies tessellation
 			return false;
 		}
 
