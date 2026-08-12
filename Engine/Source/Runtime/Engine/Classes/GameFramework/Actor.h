@@ -4764,6 +4764,7 @@ private:
 	friend class UEngine;
 	friend class UExternalActorsCommandlet;
 	friend class UWorldPartitionConvertCommandlet;
+	friend class UChildActorComponent;
 };
 
 struct FSetActorReplicates
