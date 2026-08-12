@@ -7286,11 +7286,6 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		{
 			Texture = Cast<UTexture>(Material->GetMatDefaultTextureAtIdx(TextureExpression->GetTextureIndex()));
 		}
-
-		if (!Texture)
-		{
-			return Errorf(TEXT("Unable to resolve texture reference %d for material %s."), TextureReferenceIndex, *Material->GetFriendlyName());
-		}
 	}
 
 	TextureAddress StaticAddressX = TA_Wrap;
