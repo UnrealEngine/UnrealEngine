@@ -167,10 +167,10 @@ namespace uba
 
 		ReaderWriterLock m_memoryLock;
 		const u8* m_memory = nullptr;
-		u32 m_memorySize = 0;
+		Atomic<u32> m_memorySize = 0; // Readers cross threads without taking m_memoryLock; needs real acquire/release, not just x86 TSO (weakly-ordered ARM hosts torn-read this)
 
 		const u8* m_overlayMemory = nullptr;
-		u32 m_overlaySize = 0;
+		Atomic<u32> m_overlaySize = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -235,15 +235,17 @@ namespace uba
 
 	void DirectoryTable::ParseDirectoryTableNoLock(DirTableSize size)
 	{
-		if (size.main > m_memorySize)
+		u32 mainSize = m_memorySize.load(std::memory_order_acquire);
+		if (size.main > mainSize)
 		{
-			ParseDirectoryTableNoLock(m_memory, m_memorySize, size.main, 0);
-			m_memorySize = size.main;
+			ParseDirectoryTableNoLock(m_memory, mainSize, size.main, 0);
+			m_memorySize.store(size.main, std::memory_order_release);
 		}
-		if (size.overlay > m_overlaySize)
+		u32 overlaySize = m_overlaySize.load(std::memory_order_acquire);
+		if (size.overlay > overlaySize)
 		{
-			ParseDirectoryTableNoLock(m_overlayMemory, m_overlaySize, size.overlay, OverlayTableFlag);
-			m_overlaySize = size.overlay;
+			ParseDirectoryTableNoLock(m_overlayMemory, overlaySize, size.overlay, OverlayTableFlag);
+			m_overlaySize.store(size.overlay, std::memory_order_release);
 		}
 	}
 
@@ -257,6 +259,7 @@ namespace uba
 				break;
 			UBA_ASSERTF(pos < to, TC("Should never read past size (pos: %llu, size: %u)"), pos, to);
 			u64 storageSize = reader.Read7BitEncoded();
+			UBA_ASSERTF(pos + storageSize <= to, TC("Dirtable record overruns parse range (pos: %llu, storageSize: %llu, to: %u) - torn write?"), pos, storageSize, to);
 			StringKey dirKey = reader.ReadStringKey();
 			Directory& dir = m_lookup.try_emplace(dirKey, m_memoryBlock).first->second; // Note that this is allowed to overwrite
 			u32& tableOffset = isOverlayFlag ? dir.latestOverlayOffset : dir.latestOffset;
