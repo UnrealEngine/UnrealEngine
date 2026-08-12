@@ -1411,7 +1411,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 		auto PrimitiveFlagsCompactRW = Scene->PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
 		auto VisibilityIdsRW = Scene->PrimitiveData.VisibilityIds.GetWriteView();
 		auto OcclusionFlagsRW = Scene->PrimitiveData.OcclusionFlags.GetWriteView();
-		auto OcclusionBoundsRW = Scene->PrimitiveData.OcclusionBounds.GetWriteView();
+		auto CustomOcclusionBoundsRW = Scene->PrimitiveData.CustomOcclusionBounds.GetWriteView();
 		auto ComponentIdsRW = Scene->PrimitiveData.PrimitiveComponentIds.GetWriteView();
 		auto PrimitiveSceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
 
@@ -1442,16 +1442,10 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 			UpdatePrimitiveOcclusionFlags(*Scene, ScenePrimitiveId, PrimitiveSceneProxies, OcclusionFlagsRW);
 
 			// Store occlusion bounds.
-			FBoxSphereBounds OcclusionBounds = BoxSphereBounds;
 			if (Proxy->HasCustomOcclusionBounds())
 			{
-				OcclusionBounds = Proxy->GetCustomOcclusionBounds();
+				CustomOcclusionBoundsRW[ScenePrimitiveId] = Proxy->GetCustomOcclusionBounds();
 			}
-			OcclusionBounds.BoxExtent.X = OcclusionBounds.BoxExtent.X + OCCLUSION_SLOP;
-			OcclusionBounds.BoxExtent.Y = OcclusionBounds.BoxExtent.Y + OCCLUSION_SLOP;
-			OcclusionBounds.BoxExtent.Z = OcclusionBounds.BoxExtent.Z + OCCLUSION_SLOP;
-			OcclusionBounds.SphereRadius = OcclusionBounds.SphereRadius + OCCLUSION_SLOP;
-			OcclusionBoundsRW[ScenePrimitiveId] = OcclusionBounds;
 
 			// Store the component.
 			ComponentIdsRW[ScenePrimitiveId] = SceneInfo->PrimitiveComponentId;

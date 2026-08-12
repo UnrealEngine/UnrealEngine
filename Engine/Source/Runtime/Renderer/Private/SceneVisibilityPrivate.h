@@ -1152,7 +1152,9 @@ protected:
 	const FScenePrimitiveData::TReadViewDirect<uint8> PrimitiveOcclusionFlags;
 	const FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
 	const FScenePrimitiveData::TReadViewDirect<FPrimitiveComponentId> PrimitiveComponentIds;
-	const FScenePrimitiveData::TReadViewDirect<FBoxSphereBounds> PrimitiveOcclusionBounds;
+	const FScenePrimitiveData::TReadViewSparse<FBoxSphereBounds> PrimitiveCustomOcclusionBounds;
+	const FScenePrimitiveData::TReadViewSparse<float> CustomOcclusionBoundsSlacks;
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveBounds> PrimitiveBounds;
 	const FGPUOcclusionState& OcclusionState;
 	const FVector ViewOrigin;
 	const uint32 OcclusionFrameCounter;

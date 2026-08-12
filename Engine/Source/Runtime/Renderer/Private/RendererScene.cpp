@@ -199,16 +199,6 @@ static TAutoConsoleVariable<int32> CVarVisibilityLocalLightPrimitiveInteraction(
 	ECVF_RenderThreadSafe
 );
 
-bool GSafeCullDistanceUpdate = true;
-static FAutoConsoleVariableRef CVarSafeCullDistanceUpdate(
-	TEXT("r.Render.SafeCullDistanceUpdate"),
-	GSafeCullDistanceUpdate,
-	TEXT("Update primitive cull distances before static meshes are added to the scene.\n")
-	TEXT("0: Update while static meshes are potentially asynchronously being added\n")
-	TEXT("1: Force update before static meshes are added\n"),
-	ECVF_RenderThreadSafe
-);
-
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer MotionBlurStartFrame"), STAT_FDeferredShadingSceneRenderer_MotionBlurStartFrame, STATGROUP_SceneRendering);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDistanceCullFadeUniformShaderParameters, "PrimitiveFade");
@@ -4186,11 +4176,11 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 
 	// Primitive occlusion bounds
 	{
-		auto OcclusionBoundsRW = PrimitiveData.OcclusionBounds.GetWriteView();
-		for (FBoxSphereBounds& OcclusionBounds : OcclusionBoundsRW)
+		auto CustomOcclusionBoundsRW = PrimitiveData.CustomOcclusionBounds.GetWriteView();
+		for (FBoxSphereBounds& CustomOcclusionBounds : CustomOcclusionBoundsRW)
 		{
-			OcclusionBounds.Origin += InOffset;
-	}
+			CustomOcclusionBounds.Origin += InOffset;
+		}
 	}
 	
 	// Precomputed light volumes & indirect lighting cache invalidation
@@ -5524,6 +5514,20 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		FPrimitiveSceneInfo::AddToScene(this);
 	}
 
+	auto UpdatedOcclusionBoundsSlacks = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOcclusionBoundsSlacksData>();
+	if (!UpdatedOcclusionBoundsSlacks.IsEmpty())
+	{
+		auto CustomOcclusionBoundsSlacksRW = PrimitiveData.CustomOcclusionBoundsSlacks.GetWriteView();
+		for (const auto& OccSlackDelta : UpdatedOcclusionBoundsSlacks)
+		{
+			const FPrimitiveSceneInfo* SceneInfo = OccSlackDelta.SceneInfo;
+			FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
+			float Delta = OccSlackDelta.Payload.Value;
+			// TODO: remove when Delta is 0.0f
+			CustomOcclusionBoundsSlacksRW[ScenePrimitiveId] = Delta;
+		}
+	}
+
 	LevelCommandExtension.OnPostSceneUpdate();
 
 	SceneUpdateChangeSetStorage.AddedPrimitiveIds.Reserve(AddedPrimitiveSceneInfos.Num());
@@ -5572,7 +5576,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
 
-	auto UpdateCullDistances = [&UpdatedInstanceCullDistance]()
 	{
 		for (const auto& CullDistance : UpdatedInstanceCullDistance)
 		{
@@ -5582,11 +5585,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		
 			SceneProxy->SetInstanceCullDistance_RenderThread(StartCullDistance, EndCullDistance);
 		}
-	};
-
-	if (GSafeCullDistanceUpdate)
-	{
-		UpdateCullDistances();
 	}
 
 	UE::Tasks::FTask AddStaticMeshesTask = GraphBuilder.AddCommandListSetupTask(
@@ -5816,37 +5814,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
 	{
 		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);
-	}
-
-	auto UpdatedOcclusionBoundsSlacks = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOcclusionBoundsSlacksData>();
-
-
-	if (!UpdatedOcclusionBoundsSlacks.IsEmpty())
-	{
-		auto OcclusionBoundsRW = PrimitiveData.OcclusionBounds.GetWriteView();
-		for (const auto& OccSlackDelta : UpdatedOcclusionBoundsSlacks)
-		{
-			const FPrimitiveSceneProxy* SceneProxy = OccSlackDelta.SceneInfo->Proxy;
-			const FPrimitiveSceneInfo* SceneInfo = OccSlackDelta.SceneInfo;
-			float Delta = OccSlackDelta.Payload.Value;
-
-			FBoxSphereBounds NewOccBounds;
-			if (SceneProxy->HasCustomOcclusionBounds())
-			{
-				NewOccBounds = SceneProxy->GetCustomOcclusionBounds();
-			}
-			else
-			{
-				NewOccBounds = SceneProxy->GetBounds();
-			}
-
-			OcclusionBoundsRW[SceneInfo->GetPersistentIndex()] = NewOccBounds.ExpandBy(OCCLUSION_SLOP + Delta);
-		}
-	}
-
-	if (!GSafeCullDistanceUpdate)
-	{
-		UpdateCullDistances();
 	}
 
 	if (Parameters.Callbacks.PostStaticMeshUpdate)

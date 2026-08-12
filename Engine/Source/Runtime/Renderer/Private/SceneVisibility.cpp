@@ -2785,7 +2785,9 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, PrimitiveOcclusionFlags(Scene.PrimitiveData.OcclusionFlags.GetReadView())
 	, PrimitiveSceneProxies(Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView())
 	, PrimitiveComponentIds(Scene.PrimitiveData.PrimitiveComponentIds.GetReadView())
-	, PrimitiveOcclusionBounds(Scene.PrimitiveData.OcclusionBounds.GetReadView())
+	, PrimitiveCustomOcclusionBounds(Scene.PrimitiveData.CustomOcclusionBounds.GetReadView())
+	, CustomOcclusionBoundsSlacks(Scene.PrimitiveData.CustomOcclusionBoundsSlacks.GetReadView())
+	, PrimitiveBounds(Scene.PrimitiveData.PrimitiveBounds.GetReadView())
 	, OcclusionState(InOcclusionState)
 	, ViewOrigin(View.ViewMatrices.GetViewOrigin())
 	, OcclusionFrameCounter(ViewState.OcclusionFrameCounter)
@@ -3037,7 +3039,8 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 
 				if (GVisualizeOccludedPrimitives == 1 && bIsOccluded)
 				{
-					const FBoxSphereBounds& Bounds = bSubQueries ? (*SubBounds)[SubQuery] : PrimitiveOcclusionBounds[Index];
+					const FBoxSphereBounds& Bounds = bSubQueries ? (*SubBounds)[SubQuery] 
+						: (PrimitiveCustomOcclusionBounds.Contains(Index) ? PrimitiveCustomOcclusionBounds[Index] : PrimitiveBounds[Index].BoxSphereBounds);
 					Visitor.AddVisualizeQuery(Bounds.GetBox(), FColor(50, 255, 50));
 				}
 			}
@@ -3063,16 +3066,19 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 				}
 			}
 
-			const FBoxSphereBounds UnexpandedOcclusionBounds = (bSubQueries ? (*SubBounds)[SubQuery] : PrimitiveOcclusionBounds[Index]);
-
+			const FBoxSphereBounds UnexpandedOcclusionBounds = bSubQueries ? (*SubBounds)[SubQuery] 
+						: (PrimitiveCustomOcclusionBounds.Contains(Index) ? PrimitiveCustomOcclusionBounds[Index] : PrimitiveBounds[Index].BoxSphereBounds);
+				
 			// Print unexpanded bounding boxes in green if not already visualized by GVisualizeOccludedPrimitives
 			if (GVisualizePrimitiveBBoxes == 2 && !(GVisualizeOccludedPrimitives == 1 && bIsOccluded))
 			{
 				Visitor.AddVisualizeQuery(UnexpandedOcclusionBounds.GetBox(), FColor(0, 155, 0));
 			}
 
+			const float Slop = OCCLUSION_SLOP + (CustomOcclusionBoundsSlacks.Contains(Index) ? CustomOcclusionBoundsSlacks[Index] : 0.0f);
 			// scale occlusion bounds by GExpand*TestedBBoxesAmount in world space
-			FBoxSphereBounds WorldSpaceExpandedOcclusionBounds = UnexpandedOcclusionBounds;
+			FBoxSphereBounds WorldSpaceExpandedOcclusionBounds = UnexpandedOcclusionBounds.ExpandBy(Slop);
+
 			if (GExpandAllTestedBBoxesAmount > 0.0f || GExpandNewlyOcclusionTestedBBoxesAmount > 0.0f)
 			{
 				WorldSpaceExpandedOcclusionBounds = WorldSpaceExpandedOcclusionBounds.ExpandBy(GExpandAllTestedBBoxesAmount + (bSkipNewlyConsidered ? GExpandNewlyOcclusionTestedBBoxesAmount : 0.0));
@@ -3720,7 +3726,8 @@ static int32 PrecomputedOcclusionCull(FVisibilityViewPacket& ViewPacket, FPrimit
 
 		const auto OcclusionFlags = Scene.PrimitiveData.OcclusionFlags.GetReadView();
 		const auto VisibilityIds = Scene.PrimitiveData.VisibilityIds.GetReadView();
-		const auto OcclusionBounds = Scene.PrimitiveData.OcclusionBounds.GetReadView();
+		const auto CustomOcclusionBounds = Scene.PrimitiveData.CustomOcclusionBounds.GetReadView();
+		const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
 
 		uint8 PrecomputedVisibilityFlags = EOcclusionFlags::CanBeOccluded | EOcclusionFlags::HasPrecomputedVisibility;
 
@@ -3735,7 +3742,7 @@ static int32 PrecomputedOcclusionCull(FVisibilityViewPacket& ViewPacket, FPrimit
 				{
 					if (GVisualizeOccludedPrimitives)
 					{
-						const FBoxSphereBounds& Bounds = OcclusionBounds[ScenePrimitiveId];
+						const FBoxSphereBounds& Bounds = CustomOcclusionBounds.Contains(ScenePrimitiveId) ? CustomOcclusionBounds[ScenePrimitiveId] : PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds;
 						DrawWireBox(&ViewPacket.ViewElementPDI, Bounds.GetBox(), FColor(100, 50, 50), SDPG_Foreground);
 					}
 

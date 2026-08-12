@@ -79,7 +79,9 @@ public:
 	TDataArrayDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
 	TDataArrayDirect<FMatrix> Transforms;
 	TDataArrayDirect<FPrimitiveBounds> PrimitiveBounds;
-	TDataArrayDirect<FBoxSphereBounds> OcclusionBounds;
+	/** Occlusion bounds used only when custom, otherwise use PrimitiveBounds + CustomOcclusionBoundsSlacks */
+	TDataArraySparse<FBoxSphereBounds> CustomOcclusionBounds;
+	TDataArraySparse<float>	CustomOcclusionBoundsSlacks;
 	/** See EOcclusionFlags. */
 	TDataArrayDirect<uint8> OcclusionFlags;
 	TDataArrayDirect<FPrimitiveFlagsCompact> PrimitiveFlagsCompact;
