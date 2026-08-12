@@ -17,6 +17,7 @@
 #if WITH_VERSE_BPVM
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseRuntimeType.h"
+#include "VerseTuple.h"
 #endif
 #include "VerseNativeCVars.h"
 #include "VersePredictsContext.h"
@@ -2781,7 +2782,7 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 	FMemory::Memzero(Buffer, Function->ParmsSize);
 	_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 
-	if (Argument.IsInitialized())
+	if (Argument.IsInitialized() && !Argument.Is<verse::tuple<>>())
 	{
 		void* ArgDest = Buffer + ArgProperty->GetOffset_ForUFunction();
 		if (CastField<FVerseDynamicProperty>(ArgProperty))
