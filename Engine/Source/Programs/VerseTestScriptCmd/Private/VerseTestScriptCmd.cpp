@@ -2735,9 +2735,9 @@ void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
             if (OutExpectedRuntimeError.IsSet())
             {
                 BuildContext._Diagnostics->AppendGlitch(
-                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                  CUTF8String("%s may name at most one expected runtime diagnostic.",
-                                              MacroName.AsCString())),
+                    SGlitchResult(
+                        EDiagnostic::ErrSemantic_Internal,
+                        CUTF8String("%s may name at most one expected runtime diagnostic.", MacroName.AsCString())),
                     SGlitchLocus(&*Option));
             }
             OutExpectedRuntimeError = Diagnostic;
@@ -2762,9 +2762,9 @@ void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
 
         BuildContext._Diagnostics->AppendGlitch(
             SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                            CUTF8String("'%s' is not a known %s option or runtime diagnostic name.",
-                                        OptionName.AsCString(),
-                                        MacroName.AsCString())),
+                          CUTF8String("'%s' is not a known %s option or runtime diagnostic name.",
+                                      OptionName.AsCString(),
+                                      MacroName.AsCString())),
             SGlitchLocus(&*Option));
     }
 }
@@ -5870,9 +5870,9 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
 
                 if (!GState.LastRuntimeError.IsSet())
                 {
-                    ReportError(GState.Asserts[AssertIndex]._Locus,
-                                CUTF8String("Expected runtime error %s but none was reported.", ExpectedName)
-                                    .AsCString());
+                    ReportError(
+                        GState.Asserts[AssertIndex]._Locus,
+                        CUTF8String("Expected runtime error %s but none was reported.", ExpectedName).AsCString());
                     bResultIsUnexpected = true;
                 }
                 else if (GState.LastRuntimeError->Diagnostic != *ExpectedRuntimeError)
