@@ -203,6 +203,10 @@ namespace UE::Editor::AssetData
 
 	void STedsAssetPickerView::SetThumbnailSize(EThumbnailSize NewSize)
 	{
+		if (CurrentThumbnailSize == NewSize)
+		{
+			return;
+		}
 		CurrentThumbnailSize = NewSize;
 
 		// Persist the size for this picker instance so it survives recreation.
@@ -211,7 +215,7 @@ namespace UE::Editor::AssetData
 			UTedsPickerConfig::Get()->SetThumbnailSize(SaveSettingsName, NewSize);
 		}
 
-		// Mutate the existing columns in place; the thumbnail cell widgets read these each layout, so the viewer picks up the new size without being rebuilt.
+		// Mutate the existing columns in place; the thumbnail cell widgets read these each layout.
 		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
 		if (Storage->IsRowAvailable(ViewerRow))
 		{
@@ -227,6 +231,9 @@ namespace UE::Editor::AssetData
 			{
 				PaddingColumn->Padding = TedsAssetDataHelper::ThumbnailSizeToPadding(NewSize);
 			}
+
+			// Trigger a List Refresh on the table viewer because sizes have changed.
+			TableViewer->RequestListRefresh();
 		}
 	}
 
