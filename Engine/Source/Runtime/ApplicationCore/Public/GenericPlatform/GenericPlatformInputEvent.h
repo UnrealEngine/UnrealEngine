@@ -69,9 +69,9 @@ struct FInputEventKeyUp
 
 struct FInputEventMouseDown
 {
-	TSharedPtr<FGenericWindow> Window;
-	EMouseButtons::Type        Button = EMouseButtons::Invalid;
-	TOptional<FVector2D>       CursorPos;
+	TWeakPtr<FGenericWindow> Window;
+	EMouseButtons::Type      Button = EMouseButtons::Invalid;
+	TOptional<FVector2D>     CursorPos;
 };
 
 struct FInputEventMouseUp
@@ -82,9 +82,9 @@ struct FInputEventMouseUp
 
 struct FInputEventMouseDoubleClick
 {
-	TSharedPtr<FGenericWindow> Window;
-	EMouseButtons::Type        Button = EMouseButtons::Invalid;
-	TOptional<FVector2D>       CursorPos;
+	TWeakPtr<FGenericWindow> Window;
+	EMouseButtons::Type      Button = EMouseButtons::Invalid;
+	TOptional<FVector2D>     CursorPos;
 };
 
 struct FInputEventMouseWheel
@@ -169,8 +169,8 @@ enum class ETouchEventPhase : uint8
 
 struct FInputEventTouch
 {
-	ETouchEventPhase           Phase        = ETouchEventPhase::Started;
-	TSharedPtr<FGenericWindow> Window;        // set only for the Started phase; null for Moved/Ended/ForceChanged/FirstMove
+	ETouchEventPhase         Phase        = ETouchEventPhase::Started;
+	TWeakPtr<FGenericWindow> Window;        // set only for the Started phase (null for the rest), and even then may have expired by drain time - see FGenericPlatformInputEvent
 	FVector2D                  Location     = FVector2D::ZeroVector;
 	float                      Force        = 0.0f;
 	int32                      TouchIndex   = 0;
@@ -223,17 +223,15 @@ using FInputEventPayload = TVariant<
  *
  * A value of 0u means uninitialized.
  *
- * Thread-safety invariant for TSharedPtr<FGenericWindow> payloads (FInputEventMouseDown,
- * FInputEventTouch, etc.): the game-thread Slate owns the canonical strong ref to every
- * FGenericWindow. A consumer running off the game thread must NOT be the last holder of an
- * event containing a window pointer when it drops it — destroying FGenericWindow off the game
- * thread touches HWND state that is thread-affine to the game thread on Windows.
- *
- * This is NOT automatic in general: it holds today only because the sole registered consumer
- * (FGameThreadInputEventConsumer) drains on the game thread, where the canonical strong ref also
- * lives, so it is never the last off-thread holder. Any future consumer that drains off the
- * game thread must drain or forward window-carrying payloads promptly (and let the game thread
- * release them) rather than holding them long-term.
+ * Window references (FInputEventMouseDown, FInputEventMouseDoubleClick, FInputEventTouch) are
+ * WEAK, because destroying an FGenericWindow off the game thread touches HWND state that is
+ * thread-affine to the game thread on Windows. Weak storage removes the passive hazard only:
+ * queued events and consumer queues never own a window, so holding or dropping them on any
+ * thread cannot run the window's destructor. Pin() reintroduces ownership, so pin only on the
+ * game thread, where the canonical strong refs (Slate) live - nothing enforces this, and a pin
+ * held on another thread becomes the last reference if the game thread drops the window
+ * mid-pin. A failed pin means the window died between enqueue and drain, making the event
+ * equivalent to one that never carried a window; forward the null pin.
  */
 struct FGenericPlatformInputEvent
 {

@@ -46,11 +46,11 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		{
 			if (Payload.CursorPos.IsSet())
 			{
-				Handler.OnMouseDown(Payload.Window, Payload.Button, Payload.CursorPos.GetValue());
+				Handler.OnMouseDown(Payload.Window.Pin(), Payload.Button, Payload.CursorPos.GetValue());
 			}
 			else
 			{
-				Handler.OnMouseDown(Payload.Window, Payload.Button);
+				Handler.OnMouseDown(Payload.Window.Pin(), Payload.Button);
 			}
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseUp>)
@@ -68,11 +68,11 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		{
 			if (Payload.CursorPos.IsSet())
 			{
-				Handler.OnMouseDoubleClick(Payload.Window, Payload.Button, Payload.CursorPos.GetValue());
+				Handler.OnMouseDoubleClick(Payload.Window.Pin(), Payload.Button, Payload.CursorPos.GetValue());
 			}
 			else
 			{
-				Handler.OnMouseDoubleClick(Payload.Window, Payload.Button);
+				Handler.OnMouseDoubleClick(Payload.Window.Pin(), Payload.Button);
 			}
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMouseWheel>)
@@ -145,7 +145,7 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 			switch (Payload.Phase)
 			{
 			case ETouchEventPhase::Started:
-				Handler.OnTouchStarted(Payload.Window, Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnTouchStarted(Payload.Window.Pin(), Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::Moved:
 				Handler.OnTouchMoved(Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
