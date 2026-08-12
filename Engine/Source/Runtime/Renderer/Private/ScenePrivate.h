@@ -543,8 +543,6 @@ public:
 #endif
 
 	// Indexed by packed primitive index
-	TBitArray<> PrimitivesNeedingStaticMeshUpdate;
-	// Indexed by packed primitive index
 	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
 
 	TArray<int32> PersistentToPackedIndexMap;
@@ -1369,15 +1367,14 @@ public:
 		return CacheMeshDrawCommandsTask;
 	}
 
-	void WaitForCacheNaniteMaterialBinsTask()
+	/**
+	 * Must be waited on before reading a material proxy's cached uniform expressions (e.g. its uniform buffer).
+	 * TODO: model the uniform expression caches as a SceneData::TResource instead, so tasks declare the
+	 * read/write and pick the dependency up automatically rather than passing this handle around.
+	 */
+	const UE::Tasks::FTask& GetUpdateUniformExpressionsTask() const
 	{
-		CSV_SCOPED_SET_WAIT_STAT(CacheNaniteMaterialBins);
-		CacheNaniteMaterialBinsTask.Wait();
-	}
-
-	const UE::Tasks::FTask& GetCacheNaniteMaterialBinsTask() const
-	{
-		return CacheNaniteMaterialBinsTask;
+		return UpdateUniformExpressionsTask;
 	}
 
 #if RHI_RAYTRACING
@@ -1561,7 +1558,7 @@ private:
 	UE::Tasks::FTask GPUSkinUpdateTask;
 	UE::Tasks::FTask GPUSkinCacheTask;
 	UE::Tasks::FTask CacheMeshDrawCommandsTask;
-	UE::Tasks::FTask CacheNaniteMaterialBinsTask;
+	UE::Tasks::FTask UpdateUniformExpressionsTask;
 #if RHI_RAYTRACING
 	UE::Tasks::FTask CacheRayTracingPrimitivesTask;
 #endif

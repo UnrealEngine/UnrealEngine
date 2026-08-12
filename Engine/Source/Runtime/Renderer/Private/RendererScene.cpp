@@ -241,6 +241,8 @@ public:
 	FScenePrimitiveDataRenderer PrimitiveData;
 };
 
+extern bool MobileRequiresStaticMeshUpdateOnLocalLightChange(const FStaticShaderPlatform Platform);
+
 /**
  * Holds the info to update SpeedTree wind per unique tree object in the scene, instead of per instance
  */
@@ -695,7 +697,6 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingDatas.Num());
 	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingGroupIds.Num());
 #endif
-	check(PackedToPersistentIndexMap.Num() == PrimitivesNeedingStaticMeshUpdate.Num());
 	check(PackedToPersistentIndexMap.Num() == PrimitivesNeedingUniformBufferUpdate.Num());
 
 #if UE_BUILD_DEBUG
@@ -4639,7 +4640,7 @@ struct FSceneUpdateChangeSetStorage
 		return PreUpdateChangeSet;
 	}
 
-	const FScenePostUpdateChangeSet& GetPostUpdateSet() 
+	const FScenePostUpdateChangeSet& GetPostUpdateSet()
 	{
 		PostUpdateChangeSet.AddedPrimitiveIds = TConstArrayView<FPersistentPrimitiveIndex>(AddedPrimitiveIds);
 		PostUpdateChangeSet.AddedPrimitiveSceneInfos = TConstArrayView<FPrimitiveSceneInfo*>(AddedPrimitiveSceneInfos);
@@ -4778,7 +4779,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, SkeletalMeshSubmitData->GetSkinCacheTask(), GPUSkinCachePipeline);
 	}
 
-	UE::Tasks::FTask UpdateUniformExpressionsTask;
+	UpdateUniformExpressionsTask = {};
 	FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(GraphBuilder.RHICmdList, EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMaterialUniformExpressions) ? &UpdateUniformExpressionsTask : nullptr);
 
 	RDG_EVENT_SCOPE(GraphBuilder, "UpdateAllPrimitiveSceneInfos");
@@ -4865,7 +4866,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	auto UpdatedInstances = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCommand>();
 	auto UpdatedTransforms = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateTransformCommand>();
-	auto UpdatedInstanceCullDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCullDistanceData>();
 	RemovedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
 	
 	AddedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
@@ -4946,7 +4946,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
-							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
 							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
 
 							SourceIndex = DestIndex;
@@ -4975,7 +4974,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				checkf(RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex >= PackedToPersistentIndexMap.Num() - RemovedLocalPrimitiveSceneInfos.Num(), TEXT("Removed item should be at the end"));
 
 				// Set the PackedIndex member to invalid.
-				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the 
+				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the
 				// PrimitiveOctreeIndex.  Since the elements have already been swapped, this will cause an invalid change to PrimitiveOctreeIndex.
 				// Setting the packed index to INDEX_NONE prevents this from happening.
 				PrimitiveSceneInfo->PackedIndex = INDEX_NONE;
@@ -4992,7 +4991,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveRayTracingDatas.RemoveAt(SourceIndex, RemoveCount);
 			PrimitiveRayTracingGroupIds.RemoveAt(SourceIndex, RemoveCount);
 			#endif
-			PrimitivesNeedingStaticMeshUpdate.RemoveAt(SourceIndex, RemoveCount);
 			PrimitivesNeedingUniformBufferUpdate.RemoveAt(SourceIndex, RemoveCount);
 
 			CheckPrimitiveArrays();
@@ -5079,7 +5077,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		{
 			PrimitiveData.PendingAddStaticMeshes.MarkDirty(PersistentIndex);
 			SceneInfosWithStaticDrawListUpdate.Push(SceneInfo);
-			PrimitivesNeedingStaticMeshUpdate[SceneInfo->PackedIndex] = false;
 			return true;
 		}
 		return false;
@@ -5152,7 +5149,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveRayTracingDatas.Reserve(PrimitiveRayTracingDatas.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveRayTracingGroupIds.Reserve(PrimitiveRayTracingGroupIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#endif
-			PrimitivesNeedingStaticMeshUpdate.Reserve(PrimitivesNeedingStaticMeshUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitivesNeedingUniformBufferUpdate.Reserve(PrimitivesNeedingUniformBufferUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		}
 
@@ -5190,7 +5186,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitiveRayTracingDatas.AddZeroed();
 					PrimitiveRayTracingGroupIds.Add(Experimental::FHashElementId());
 				#endif
-					PrimitivesNeedingStaticMeshUpdate.Add(false);
 					PrimitivesNeedingUniformBufferUpdate.Add(true);
 
 					const int32 SourceIndex = PackedToPersistentIndexMap.Num();
@@ -5284,7 +5279,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
-							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
 							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
 						}
 					}
@@ -5572,11 +5566,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
-	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
-
-	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
-
 	{
+		auto UpdatedInstanceCullDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCullDistanceData>();
 		for (const auto& CullDistance : UpdatedInstanceCullDistance)
 		{
 			FPrimitiveSceneProxy* SceneProxy = CullDistance.SceneInfo->Proxy;
@@ -5587,6 +5578,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
+	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
+
+	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
+
+	// The primitives queued for a static mesh rebuild this update; the ones appended by the update pass below keep
+	// their existing static meshes and only rebuild the cached state derived from them.
 	UE::Tasks::FTask AddStaticMeshesTask = GraphBuilder.AddCommandListSetupTask(
 		[this, AddStaticMeshes = CopyTemp(SceneInfosWithStaticDrawListUpdate)]
 			(FRHICommandListBase& RHICmdList) mutable
@@ -5606,7 +5603,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	{
-		SCOPED_NAMED_EVENT(UpdateStaticMeshes, FColor::Emerald);
+		SCOPED_NAMED_EVENT(MarkStaticMeshUpdates, FColor::Emerald);
+
 		const bool bLastFrameShouldRenderSkylightInBasePass = bCachedShouldRenderSkylightInBasePass;
 		bCachedShouldRenderSkylightInBasePass = ShouldRenderSkylightInBasePass(false);
 
@@ -5643,91 +5641,110 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 		if (bScenesPrimitivesNeedStaticMeshElementUpdate || CachedDefaultBasePassDepthStencilAccess != DefaultBasePassDepthStencilAccess)
 		{
-			// Mark all primitives as needing an update
-			PrimitivesNeedingStaticMeshUpdate.Init(true, PrimitivesNeedingStaticMeshUpdate.Num());
+			PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkAllDirty();
 
 			bScenesPrimitivesNeedStaticMeshElementUpdate = false;
 			CachedDefaultBasePassDepthStencilAccess = DefaultBasePassDepthStencilAccess;
 		}
+	}
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfosWithStaticDrawListUpdate)
+	{
+		auto LPITaskParameters = PrimitiveData.MakeParameters()
+			.Read(PrimitiveData.SceneInfos)
+			.Read(PrimitiveData.PendingAddToScene);
+
+		if (MobileRequiresStaticMeshUpdateOnLocalLightChange(GetShaderPlatform()))
 		{
-			PrimitivesNeedingStaticMeshUpdate[PrimitiveSceneInfo->PackedIndex] = false;
+			// Only on this path can interaction creation reach RequestStaticMeshUpdate.
+			LPITaskParameters.Write(PrimitiveData.PrimitivesNeedingStaticMeshUpdate);
 		}
 
-		Nanite::FMaterialsSceneExtension* NaniteMaterials = GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
-		for (TConstSetBitIterator<> BitIt(PrimitivesNeedingStaticMeshUpdate); BitIt; ++BitIt)
+		CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
 		{
-			const int32 Index = BitIt.GetIndex();
-			const FPersistentPrimitiveIndex PersistentIndex = PackedToPersistentIndexMap[Index];
-			FPrimitiveSceneInfo* Primitive = PrimitiveData.SceneInfos[PersistentIndex];
+			SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
+
+			bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
+
+			auto Filter = PrimitiveData.MakeFilter()
+				.Dirty(PrimitiveData.PendingAddToScene);
+
+			for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
+			{
+				FPrimitiveSceneInfo& PrimitiveSceneInfo = GetPrimitiveSceneInfoChecked(Id);
+				FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo.Proxy;
+				if (Proxy->GetLightingChannelMask() != 0)
+				{
+					// Don't create LPIs for Nanite
+					// TODO: reformulate as part of the Filter
+					if (bSkipNaniteLPIs && Proxy->IsNaniteMesh())
+					{
+						continue;
+					}
+
+					const FBoxSphereBounds& Bounds = Proxy->GetBounds();
+					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(&PrimitiveSceneInfo);
+
+					if (DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
+					{
+						// Find local lights that affect the primitive in the light octree.
+						LocalShadowCastingLightOctree.FindElementsWithBoundsTest(Bounds.GetBox(), [&PrimitiveSceneInfoCompact](const FLightSceneInfoCompact& LightSceneInfoCompact)
+						{
+							LightSceneInfoCompact.LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
+						});
+					}
+					// Also loop through non-local (directional) shadow-casting lights
+					for (auto LightID : DirectionalShadowCastingLightIDs)
+					{
+						const FLightSceneInfoCompact& LightSceneInfoCompact = Lights[LightID];
+						LightSceneInfoCompact.LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
+					}
+				}
+			}
+
+		});
+	}
+
+	// TODO: Move to a task
+	// Allows us to write (lock) the dirty masks below.
+	// Note: only actually waits on the LPI task if it has a write dependency on PrimitivesNeedingStaticMeshUpdate.
+	SceneData::Wait(PrimitiveData.MakeParameters()
+		.Write(PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
+		.Write(PrimitiveData.PendingAddStaticMeshes));
+
+	// The LPI task was the last legal marker; from here on a mark is too late to be seen this update, so it
+	// asserts at its own call site rather than being dropped by the end of update reset.
+	PrimitiveData.PendingAddStaticMeshes.LockDirty();
+	PrimitiveData.PrimitivesNeedingStaticMeshUpdate.LockDirty();
+
+	{
+		SCOPED_NAMED_EVENT(UpdateStaticMeshes, FColor::Emerald);
+
+		const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
+		auto Filter = PrimitiveData.MakeFilter()
+						.Dirty(PrimitiveData.PrimitivesNeedingStaticMeshUpdate);
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+		{
+			// Already queued for a rebuild by QueueAddStaticMeshes, which dropped the cached commands at that point.
+			if (PrimitiveData.PendingAddStaticMeshes.IsDirty(ScenePrimitiveId))
+			{
+				continue;
+			}
+
+			FPrimitiveSceneInfo* Primitive = SceneInfos[ScenePrimitiveId];
 
 			Primitive->RemoveCachedMeshDrawCommands();
-			if (NaniteMaterials)
-			{
-				NaniteMaterials->RemoveCachedNaniteMaterialBins(Primitive);
-			}
 		#if RHI_RAYTRACING
 			Primitive->RemoveCachedRayTracingPrimitives();
 			if (RayTracingSceneExtension != nullptr)
 			{
-				RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PersistentIndex);
+				RayTracingSceneExtension->CachedRayTracingData.MarkDirty(ScenePrimitiveId);
 			}
-		#endif // RHI_RAYTRACING
+		#endif
 			SceneInfosWithStaticDrawListUpdate.Emplace(Primitive);
-			PrimitivesNeedingStaticMeshUpdate[Index] = false;
 		}
 	}
 
-	{
-	auto LPITaskParameters = PrimitiveData.MakeParameters()
-		.Read(PrimitiveData.SceneInfos)
-		.Read(PrimitiveData.PendingAddToScene);
-	// LPI creation needs to launch after the static mesh update as it can call RequestStaticMeshUpdate() which modifies PrimitivesNeedingStaticMeshUpdate.
-	CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
-	{
-		SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
-
-		bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
-
-		auto Filter = PrimitiveData.MakeFilter()
-			.Dirty(PrimitiveData.PendingAddToScene);
-
-		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
-		{
-			FPrimitiveSceneInfo& PrimitiveSceneInfo = GetPrimitiveSceneInfoChecked(Id);
-			FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo.Proxy;
-			if (Proxy->GetLightingChannelMask() != 0)
-			{
-				// Don't create LPIs for Nanite
-				// TODO: reformulate as part of the Filter
-				if (bSkipNaniteLPIs && Proxy->IsNaniteMesh())
-				{
-					continue;
-				}
-
-				const FBoxSphereBounds& Bounds = Proxy->GetBounds();
-				const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(&PrimitiveSceneInfo);
-
-				if(DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
-				{
-					// Find local lights that affect the primitive in the light octree.
-					LocalShadowCastingLightOctree.FindElementsWithBoundsTest(Bounds.GetBox(), [&PrimitiveSceneInfoCompact](const FLightSceneInfoCompact& LightSceneInfoCompact)
-					{
-						LightSceneInfoCompact.LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
-					});
-				}
-				// Also loop through non-local (directional) shadow-casting lights
-				for (auto LightID : DirectionalShadowCastingLightIDs)
-				{
-					const FLightSceneInfoCompact& LightSceneInfoCompact = Lights[LightID];
-					LightSceneInfoCompact.LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
-				}
-			}			
-		}
-
-	});
-			}
+	SceneExtensionsUpdaters.PostStaticMeshUpdate(GraphBuilder);
 
 #if RHI_RAYTRACING
 	if (IsRayTracingEnabled(GetShaderPlatform()))
@@ -5758,12 +5775,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			FPrimitiveSceneInfo::CacheMeshDrawCommands(this, SceneInfosWithStaticDrawListUpdate);
 
 		});
-
-		if (Nanite::FMaterialsSceneExtension* NaniteMaterials = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-		{
-			CacheNaniteMaterialBinsTask = NaniteMaterials->CacheNaniteMaterialBins(
-				GraphBuilder, SceneInfosWithStaticDrawListUpdate, AddStaticMeshesTask, bAsyncCacheMeshDrawCommands);
-		}
 	}
 
 #if RHI_RAYTRACING
@@ -5806,11 +5817,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		PrimitivesNeedingUniformBufferUpdate[Item.SceneInfo->PackedIndex] = true;
 	}
 
-	if (auto NaniteMaterialsUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<Nanite::FMaterialsSceneExtension::FUpdater>())
-	{
-		NaniteMaterialsUpdater->PostCacheNaniteMaterialBins(GraphBuilder, SceneInfosWithStaticDrawListUpdate);
-	}
-	
 	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
 	{
 		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);

@@ -2265,13 +2265,15 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		.Read(Scene->PrimitiveData.PrimitiveBounds)
 		.Write(Scene->GetExtension<FLumenSceneExtension>().PrimitiveGroupIndices);
 
+	UE::Tasks::FTask CacheNaniteMaterialBinsTask;
 	if (const Nanite::FMaterialsSceneExtension* NaniteMaterialSceneExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
 	{
 		Parameters.Read(NaniteMaterialSceneExtension->GetPrimitiveBins());
+		CacheNaniteMaterialBinsTask = NaniteMaterialSceneExtension->GetCacheMaterialBinsTask();
 	}
 
 	FrameTemporaries.UpdateSceneTask = SceneData::AddSetupTask(GraphBuilder, Parameters,
-		{ .Prerequisites = { Scene->GetCacheMeshDrawCommandsTask(), Scene->GetCacheNaniteMaterialBinsTask() }, .Priority = UE::Tasks::ETaskPriority::High },
+		{ .Prerequisites = { Scene->GetCacheMeshDrawCommandsTask(), CacheNaniteMaterialBinsTask }, .Priority = UE::Tasks::ETaskPriority::High },
 		[this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, SceneAddOpsReadbackData, SceneRemoveOpsReadbackData, bHasOrthographicView]
 	{
 		SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_BeginUpdateLumenSceneTasks, FColor::Emerald);

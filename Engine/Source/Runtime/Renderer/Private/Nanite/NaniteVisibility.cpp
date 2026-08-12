@@ -2,6 +2,7 @@
 
 #include "NaniteVisibility.h"
 #include "NaniteMaterials.h"
+#include "NaniteMaterialsSceneExtension.h"
 #include "NaniteSceneProxy.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -384,7 +385,7 @@ FNaniteVisibilityQuery* FNaniteVisibility::BeginVisibilityQuery(
 		PerformNaniteVisibility(PrimitiveReferences, VisibilityQuery);
 		VisibilityQuery->Finish();
 
-	}, MakeArrayView({ Scene.GetCacheNaniteMaterialBinsTask(), PrerequisiteTask }), UE::Tasks::ETaskPriority::Normal, ExtendedTaskPriority);
+	}, MakeArrayView({ Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetCacheMaterialBinsTask(), PrerequisiteTask }), UE::Tasks::ETaskPriority::Normal, ExtendedTaskPriority);
 
 	{
 		UE::TUniqueLock Lock(Mutex);

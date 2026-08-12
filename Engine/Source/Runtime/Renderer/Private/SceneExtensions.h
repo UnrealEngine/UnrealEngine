@@ -61,6 +61,14 @@ public:
 	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) {}
 
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) {}
+
+	/**
+	 * Called once the set of primitives rebuilding their static mesh state this update is final: the static mesh
+	 * dirty marks (PendingAddStaticMeshes, PrimitivesNeedingStaticMeshUpdate) are locked.
+	 * This is the point to launch work that rebuilds cached per-primitive state from that set.
+	 */
+	virtual void PostStaticMeshUpdate(FRDGBuilder& GraphBuilder) {}
+
 	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) {}
 };
 
@@ -77,7 +85,7 @@ public:
 	/**
 	 * Called before LaunchVisibilityTasks to allow scene extensions to prepare data for use during these steps.
 	 * Note that because of the visibility tasks being launched as early as possible, this can happen before the end of FScene::Update, 
-	 * Notably, it happens (when done early) _after_ SceneExtensionsUpdaters.PostSceneUpdate and _before_ GPU-Scene update, in the callback Parameters.Callbacks.PostStaticMeshUpdate. 
+	 * Notably, it happens (when done early) _after_ SceneExtensionsUpdaters.PostStaticMeshUpdate and _before_ GPU-Scene update, in the callback Parameters.Callbacks.PostStaticMeshUpdate. 
 	 * Thus, you can always rely on the updaters to have processed scene updates, but nothing after that sequencing point.
 	 */
 	virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) {}
@@ -259,6 +267,11 @@ public:
 	void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 	{
 		for (auto Updater : Updaters) { Updater->PostSceneUpdate(GraphBuilder, ChangeSet); }
+	}
+
+	void PostStaticMeshUpdate(FRDGBuilder& GraphBuilder)
+	{
+		for (auto Updater : Updaters) { Updater->PostStaticMeshUpdate(GraphBuilder); }
 	}
 
 	void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)

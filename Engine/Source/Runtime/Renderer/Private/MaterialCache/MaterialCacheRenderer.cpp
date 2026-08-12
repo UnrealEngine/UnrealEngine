@@ -1444,7 +1444,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	checkf(Collection.Pages.Num() <= NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS, TEXT("Pending support for > 128 pages per frame"));
 
 	// Wait for all bins to finish
-	Renderer->Scene->WaitForCacheNaniteMaterialBinsTask();
+	Renderer->Scene->GetExtension<Nanite::FMaterialsSceneExtension>().WaitForCacheMaterialBinsTask();
 
 	// TODO[MP]: With the layering, we probably don't need this
 	Nanite::BuildShadingCommands(

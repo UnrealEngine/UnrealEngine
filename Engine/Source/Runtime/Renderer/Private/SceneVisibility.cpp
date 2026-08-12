@@ -2370,12 +2370,14 @@ void FComputeAndMarkRelevance::Finalize()
 		// Finalize Nanite materials
 		if (TaskData.bAddNaniteRelevance)
 		{
+			Nanite::FMaterialsSceneExtension& NaniteMaterials = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
+
 			// This needs to complete before InitViews runs so that combined primitive/material relevance has been computed for Nanite
-			Scene.WaitForCacheNaniteMaterialBinsTask();
+			NaniteMaterials.WaitForCacheMaterialBinsTask();
 
 			FViewInfo& WriteView = View;
 			{
-				const FNaniteShadingPipelines& ShadingPipelines = Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetShadingPipelines(ENaniteMeshPass::BasePass);
+				const FNaniteShadingPipelines& ShadingPipelines = NaniteMaterials.GetShadingPipelines(ENaniteMeshPass::BasePass);
 				const FPrimitiveViewRelevance& CombinedRelevance = ShadingPipelines.CombinedRelevance;
 
 				WriteView.ShadingModelMaskInView |= CombinedRelevance.ShadingModelMask;

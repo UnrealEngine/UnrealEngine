@@ -1448,6 +1448,8 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 	TRACE_CPUPROFILER_EVENT_SCOPE(InitNaniteRaster);
 
 	auto& NaniteMaterials = Scene->GetExtension<Nanite::FMaterialsSceneExtension>();
+	NaniteMaterials.WaitForCacheMaterialBinsTask();
+
 	NaniteRasterResults.AddDefaulted(InViews.Num());
 	if (InNaniteBasePassVisibility.Query != nullptr)
 	{
@@ -2485,8 +2487,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		{
-			Scene->WaitForCacheNaniteMaterialBinsTask();
-
 			if (bNaniteEnabled && InViews.Num() > 0)
 			{
 				RenderNanite(GraphBuilder, InViews, LocalSceneTextures, bIsEarlyDepthComplete, InNaniteBasePassVisibility, NaniteRasterResults, PrimaryNaniteViews, FirstStageDepthBuffer);

@@ -60,17 +60,17 @@ public:
 		virtual void End();
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-		
-		void PostCacheNaniteMaterialBins(
-			FRDGBuilder& GraphBuilder,
-			const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate
-		);
+		virtual void PostStaticMeshUpdate(FRDGBuilder& GraphBuilder) override;
 
 	private:
+		/** Reallocates and uploads the material slot data of the primitives in MaterialUpdateList. */
+		void UpdateMaterialBuffer(FRDGBuilder& GraphBuilder);
+
 		FMaterialsSceneExtension* SceneData = nullptr;
 		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TConstArrayView<FPrimitiveSceneInfo*> MaterialUpdateList;
+		TArray<FPrimitiveSceneInfo*, FSceneRenderingArrayAllocator> MaterialUpdateList;
 		TArray<int32, FSceneRenderingArrayAllocator> DirtyPrimitiveList;
+		const bool bAsyncCacheMaterialBins = false;
 		const bool bEnableAsync = true;
 		bool bForceFullUpload = false;
 		bool bDefragging = false;
@@ -134,23 +134,30 @@ public:
 	bool GetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex) const;
 	void SetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex, bool bValue);
 
+	/** The task that caches the bins this update; consumers that read bins or pipelines must wait on it. */
+	const UE::Tasks::FTask& GetCacheMaterialBinsTask() const { return TaskHandles[CacheMaterialBinsTask]; }
+	void WaitForCacheMaterialBinsTask() const;
+
+private:
+	using FPrimitiveBinsWriteView = FScenePrimitiveData::TWriteViewSparse<FMaterialsPrimitiveBins>;
+
 	/** Constructs Nanite raster and shading bin information for unique material instances found within the scene. */
-	void CacheNaniteMaterialBins(const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
+	void CacheNaniteMaterialBins(TConstArrayView<FPrimitiveSceneInfo*> SceneInfos);
 
 	/** Launches CacheNaniteMaterialBins as an RDG setup task. */
 	UE::Tasks::FTask CacheNaniteMaterialBins(
 		FRDGBuilder& GraphBuilder,
-		const TArrayView<FPrimitiveSceneInfo*>& SceneInfos,
-		const UE::Tasks::FTask& PrerequisiteTask,
+		TConstArrayView<FPrimitiveSceneInfo*> SceneInfos,
+		const UE::Tasks::FTask& UpdateUniformExpressionsTask,
 		bool bAsync
 	);
 
 	/** Removes Nanite raster and shading bin information for a primitive from the scene. */
-	void RemoveCachedNaniteMaterialBins(FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
-private:
 	enum ETask : uint32
 	{
+		CacheMaterialBinsTask,
 		FreeBufferSpaceTask,
 		InitPrimitiveDataTask,
 		AllocMaterialBufferTask,

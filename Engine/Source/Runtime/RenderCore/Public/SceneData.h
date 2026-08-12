@@ -169,6 +169,14 @@ struct TChunkBitMask
 	static constexpr int32  BitInWord(int32 Bit)  { return Bit & (int32)BitInWordMask; }
 	static constexpr uint64 BitMaskFor(int32 Bit) { return 1ULL << BitInWord(Bit); }
 
+	TChunkBitMask() = default;
+	TChunkBitMask(const TChunkBitMask&) = default;
+	TChunkBitMask& operator=(const TChunkBitMask&) = default;
+
+	/** Not movable by default (NumBits would need clearing) */
+	TChunkBitMask(TChunkBitMask&&) = delete;
+	TChunkBitMask& operator=(TChunkBitMask&&) = delete;
+
 	TArray<uint64, AllocatorType> Words;
 	int32 NumBits = 0;
 
@@ -418,6 +426,14 @@ template <typename AllocatorType = FDefaultAllocator>
 class THierarchicalDirtyMask
 {
 public:
+	THierarchicalDirtyMask() = default;
+	THierarchicalDirtyMask(const THierarchicalDirtyMask&) = default;
+	THierarchicalDirtyMask& operator=(const THierarchicalDirtyMask&) = default;
+
+	/** Not movable by default (Count needs clearing) */
+	THierarchicalDirtyMask(THierarchicalDirtyMask&&) = delete;
+	THierarchicalDirtyMask& operator=(THierarchicalDirtyMask&&) = delete;
+
 	bool  IsEmpty() const     { return Count == 0; }
 	int32 GetCount() const    { return Count; }
 
@@ -438,6 +454,19 @@ public:
 			Bits.SetBit(Bit);
 			ChunkSummary.SetBit(FChunkBitMask::WordIndex(Bit));
 			++Count;
+		}
+	}
+
+	/** ORs a whole word into one chunk, keeping the summary and count exact. PadToNum must already cover the chunk. */
+	void SetChunkWord(int32 ChunkIndex, uint64 Word)
+	{
+		uint64& DestWord = Bits.Words[ChunkIndex];
+		const uint64 AddedBits = Word & ~DestWord;
+		if (AddedBits != 0ULL)
+		{
+			DestWord |= AddedBits;
+			ChunkSummary.SetBit(ChunkIndex);
+			Count += (int32)FPlatformMath::CountBits64(AddedBits);
 		}
 	}
 
@@ -724,12 +753,31 @@ public:
 
 	int32 GetRegistrationId() const { return RegistrationId; }
 
+	const TCHAR* GetDataTypeName() const { return DataTypeName; }
+
+	/**
+	 * True once this array's dirty marks have been locked for the rest of the update. They can still be read;
+	 * marking is an error until the dirty state is reset, so a consumer cannot miss a mark made behind its back.
+	 */
+	bool IsDirtyLocked() const { return bDirtyLocked; }
+
 	/** Dependency-tracking resource ID, in the owning dependency manager's ID space. Defined after FBaseDataManager. */
 	int32 GetResourceId() const;
+
+	FBaseDataManager& GetManager() const { return Manager; }
+
+protected:
+	void SetDirtyLocked() { bDirtyLocked = true; }
+	void ClearDirtyLocked() { bDirtyLocked = false; }
+
+	friend FBaseDataManager;
+	template <typename InDataTraitsType> 
+	friend class TDataManager;
 
 	FBaseDataManager& Manager;
 	int32 RegistrationId = INDEX_NONE;
 	const TCHAR* DataTypeName = TEXT("");
+	bool bDirtyLocked = false;
 
 #if SCENE_DATA_DEBUG_ACCESS_RACES_DYNAMIC
 private:
@@ -772,6 +820,7 @@ public:
 	RENDERCORE_API void BeginWrite(uint32 DebugId);
 	RENDERCORE_API void EndWrite(uint32 DebugId);
 #else // !SCENE_DATA_DEBUG_ACCESS_RACES_DYNAMIC
+public:
 	SCENE_DATA_FORCEINLINE void BeginRead(uint32 /*DebugId*/) const {}
 	SCENE_DATA_FORCEINLINE void EndRead(uint32 /*DebugId*/) const {}
 	SCENE_DATA_FORCEINLINE void BeginWrite(uint32 /*DebugId*/) {}
@@ -857,6 +906,18 @@ public:
 		{
 			DirtyMasks[MemberId].PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
 			DirtyMasks[MemberId].SetBit(ElementIndex);
+		}
+
+		void MarkAllDirty(int32 MemberId)
+		{
+			FHierarchicalDirtyMask& Mask = DirtyMasks[MemberId];
+			Mask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
+
+			const FChunkBitMask& AllocatedMask = Owner->GetAllocatedIdMask();
+			for (int32 ChunkIndex = 0; ChunkIndex < Mask.GetBits().NumChunks(); ++ChunkIndex)
+			{
+				Mask.SetChunkWord(ChunkIndex, AllocatedMask.GetChunkWord(ChunkIndex));
+			}
 		}
 
 		bool IsDirty(int32 MemberId, int32 ElementIndex) const
@@ -1006,7 +1067,15 @@ public:
 
 	void MarkDirty(typename FDataManager::FId Id)
 	{
+		checkf(!IsDirtyLocked(), TEXT("The dirty marks for %s are locked for the rest of this update; this mark would be discarded by the end of update reset without any consumer seeing it."), GetDataTypeName());
 		DataManager.MarkDirty(GetRegistrationId(), Id);
+	}
+
+	/** Marks every allocated ID dirty, for the cases where a global input invalidates all elements at once. */
+	void MarkAllDirty()
+	{
+		checkf(!IsDirtyLocked(), TEXT("The dirty marks for %s are locked for the rest of this update; these marks would be discarded by the end of update reset without any consumer seeing them."), GetDataTypeName());
+		DataManager.MarkAllDirty(GetRegistrationId());
 	}
 
 	bool IsDirty(FDataManager::FId Id) const
@@ -1022,6 +1091,20 @@ public:
 	bool AreAnyDirty() const
 	{
 		return DataManager.AreAnyDirty(GetRegistrationId());
+	}
+
+	/**
+	 * Closes this array's dirty marks to further marking for the rest of the update; they can still be read. A
+	 * consumer locks before reading, so a mark that would arrive too late to be seen asserts at its call site
+	 * instead of being discarded by the end of update reset. Released with the dirty state at end of update.
+	 */
+	void LockDirty()
+	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		// Locking closes the dirty marks to other writers, so it needs the same write rights that marking does.
+		FBaseAccessContext::FWriteScope Scope(DataManager.ResolveAccessContext(), GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
+#endif
+		SetDirtyLocked();
 	}
 
 	/**
@@ -1760,9 +1843,11 @@ struct TDataArray<void, EMapping::DirtyFlag, ManagerType> : public TBaseDataArra
 {
 	static constexpr EMapping SceneDataMapping = EMapping::DirtyFlag;
 	using TBaseDataArray<ManagerType>::MarkDirty;
+	using TBaseDataArray<ManagerType>::MarkAllDirty;
 
-	explicit TDataArray(ManagerType& InDataManager)
-		: TBaseDataArray<ManagerType>(InDataManager, TEXT("DirtyFlag"))
+	// The name is only used in diagnostics; pass one where telling these apart matters (e.g. the dirty-lock assert).
+	explicit TDataArray(ManagerType& InDataManager, const TCHAR* InDataTypeName = TEXT("DirtyFlag"))
+		: TBaseDataArray<ManagerType>(InDataManager, InDataTypeName)
 	{}
 
 protected:
@@ -2552,6 +2637,15 @@ public:
 			return *this;
 		}
 
+		/** Existence term for sparse arrays: only IDs with an allocated element (ANDed with the other terms). */
+		template <typename DataType>
+		FFilter& All(const TDataArray<DataType, EMapping::Sparse>& Array)
+		{
+			// Untracked sparse mask: no ChunkSummary available, so TFilteredIdView cannot narrow the chunk scan.
+			AllItems.Emplace(FItem{ &Array.GetValidMask(), nullptr });
+			return *this;
+		}
+
 		FFilter& Dirty(const TBaseDataArray<FDataManager>& Array)
 		{
 			// Only valid in the update stage (launch-time stage for async task bodies)
@@ -2676,11 +2770,19 @@ public:
 				AddTrackedToAny(SceneData.DirtyState.DeletedMask);
 			}
 			check(!(Filter.IsOnlyDeleted() && Filter.IsIncludeDeleted()));
-			if (Filter.IsOnlyDeleted() && !SceneData.DirtyState.DeletedMask.IsEmpty())
+			if (Filter.IsOnlyDeleted())
 			{
 				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData) == EProcessingStage::PreUpdate);
-				All.Add(&SceneData.DirtyState.DeletedMask.GetBits());
-				AllSummaries.Add(&SceneData.DirtyState.DeletedMask.GetChunkSummary());
+				if (SceneData.DirtyState.DeletedMask.IsEmpty())
+				{
+					// An empty AND term empties the whole set; it must not silently drop out and widen it.
+					bIsEmptySet = true;
+				}
+				else
+				{
+					All.Add(&SceneData.DirtyState.DeletedMask.GetBits());
+					AllSummaries.Add(&SceneData.DirtyState.DeletedMask.GetChunkSummary());
+				}
 			}
 
 			for (const typename FFilter::FItem& Item : Filter.GetAnyItems())
@@ -2714,8 +2816,9 @@ public:
 			}
 
 			// None of what was asked for has any changes
-			bIsEmptySet = (!bHasAnyTerm && (!Filter.GetAnyItems().IsEmpty() || Filter.IsIncludeAdded() || Filter.IsIncludeDeleted()))
-				||		  (All.IsEmpty() && (!Filter.GetAllItems().IsEmpty() || Filter.IsOnlyDeleted()));
+			bIsEmptySet = bIsEmptySet
+				|| (!bHasAnyTerm && (!Filter.GetAnyItems().IsEmpty() || Filter.IsIncludeAdded() || Filter.IsIncludeDeleted()))
+				|| (All.IsEmpty() && !Filter.GetAllItems().IsEmpty());
 
 			if (!bIsEmptySet && NumChunks > 0)
 			{
@@ -2867,6 +2970,11 @@ public:
 		DirtyState.MarkDirty(MemberId, IdToIndex(ElementId));
 	}
 
+	void MarkAllDirty(int32 MemberId)
+	{
+		DirtyState.MarkAllDirty(MemberId);
+	}
+
 	bool IsDirty(int32 MemberId, FId ElementId) const
 	{
 		check(ElementId.IsValid());
@@ -2958,7 +3066,7 @@ public:
 	requires std::is_base_of_v<FBaseDataArray, ArrayType>
 	FParameters& Read(const ArrayType& DataArray, EAccessFlags Flags = EAccessFlags::Default)
 	{
-		CheckSameDomain(DataArray.Manager.GetDependencyManager());
+		CheckSameDomain(DataArray.GetManager().GetDependencyManager());
 		ReadDependencies.Emplace(DataArray.GetResourceId(), Flags);
 		AddManager<typename ArrayType::FDataManager>(DataArray.DataManager);
 		return *this;
@@ -2968,7 +3076,7 @@ public:
 	requires std::is_base_of_v<FBaseDataArray, ArrayType>
 	FParameters& Write(ArrayType& DataArray, EAccessFlags Flags = EAccessFlags::Default)
 	{
-		CheckSameDomain(DataArray.Manager.GetDependencyManager());
+		CheckSameDomain(DataArray.GetManager().GetDependencyManager());
 		WriteDependencies.Emplace(DataArray.GetResourceId(), Flags);
 		AddManager<typename ArrayType::FDataManager>(DataArray.DataManager);
 		return *this;
@@ -3102,20 +3210,27 @@ namespace Detail
 		return Task;
 	}
 
+	/**
+	 * Creates the child access contexts a task body needs and returns the handle its wrapper must enter, so that
+	 * the task sees the declared read/write rights. Prerequisites may be extended with the accesses waited on.
+	 */
+	inline FTaskAccessHandle PrepareTaskAccess(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, const TCHAR* DebugName)
+	{
+		FExternalAccessContextContainer* ArenaContexts = Params.DependencyManager.ChildContextStorage.Create<FExternalAccessContextContainer>();
+		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, *ArenaContexts, DebugName);
+		return FTaskAccessHandle{ ArenaContexts, (uint16)(BaseContext->GetContextId() & 0xFFFFu) };
+	}
+
 	template <typename TaskLambdaType>
 	inline auto AddProcessingTaskImpl(FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda, FParameters& Params)
 	{
 		using FResult = std::invoke_result_t<TaskLambdaType>;
 
 		TArray<UE::Tasks::FTask> Prerequisites = MoveTemp(OptArgs.Prerequisites);
-		bool bIsRunningAsync = (ShouldUseParallelRendererTasks() || FDependencyManager::bForceParallelTasks) && OptArgs.bCondition;
+		const bool bIsRunningAsync = (ShouldUseParallelRendererTasks() || FDependencyManager::bForceParallelTasks) && OptArgs.bCondition;
+		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, OptArgs.DebugName);
 
-		FDependencyManager& Dep = Params.DependencyManager;
-		FExternalAccessContextContainer* ArenaContexts = Dep.ChildContextStorage.Create<FExternalAccessContextContainer>();
-		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, *ArenaContexts, OptArgs.DebugName);
-
-		const FTaskAccessHandle AccessHandle{ ArenaContexts, (uint16)(BaseContext->GetContextId() & 0xFFFFu) };
-
+		// Unlike the RDG setup tasks, this one is launched directly and so has to tag itself.
 		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle]() mutable -> FResult
 		{
 			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
@@ -3124,7 +3239,7 @@ namespace Detail
 		};
 
 		auto Task = LaunchOrRun(MoveTemp(Wrapper), bIsRunningAsync, MoveTemp(Prerequisites), OptArgs);
-		Dep.OnTaskLaunched(Task);
+		Params.DependencyManager.OnTaskLaunched(Task);
 		return Task;
 	}
 
@@ -3132,12 +3247,7 @@ namespace Detail
 	inline UE::Tasks::FTask AddSetupTaskImpl(FRDGBuilder& GraphBuilder, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda, FParameters& Params)
 	{
 		TArray<UE::Tasks::FTask> Prerequisites = MoveTemp(OptArgs.Prerequisites);
-
-		FDependencyManager& Dep = Params.DependencyManager;
-		FExternalAccessContextContainer* ArenaContexts = Dep.ChildContextStorage.Create<FExternalAccessContextContainer>();
-		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, OptArgs.bCondition, Prerequisites, *ArenaContexts, OptArgs.DebugName);
-
-		const FTaskAccessHandle AccessHandle{ ArenaContexts, (uint16)(BaseContext->GetContextId() & 0xFFFFu) };
+		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, OptArgs.bCondition, Prerequisites, OptArgs.DebugName);
 
 		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle]() mutable
 		{
@@ -3146,7 +3256,25 @@ namespace Detail
 		};
 
 		UE::Tasks::FTask Task = GraphBuilder.AddSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, OptArgs.bCondition);
-		Dep.OnTaskLaunched(Task);
+		Params.DependencyManager.OnTaskLaunched(Task);
+		return Task;
+	}
+
+	template <typename TaskLambdaType>
+	inline UE::Tasks::FTask AddCommandListSetupTaskImpl(FRDGBuilder& GraphBuilder, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda, FParameters& Params)
+	{
+		TArray<UE::Tasks::FTask> Prerequisites = MoveTemp(OptArgs.Prerequisites);
+		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, OptArgs.bCondition, Prerequisites, OptArgs.DebugName);
+
+		// RDG hands the body an FRHICommandList&, which also binds a body declared to take the base type.
+		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle](FRHICommandList& RHICmdList) mutable
+		{
+			FTaskAccessScope AccessScope(AccessHandle);
+			InnerLambda(RHICmdList);
+		};
+
+		UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, OptArgs.bCondition);
+		Params.DependencyManager.OnTaskLaunched(Task);
 		return Task;
 	}
 }
@@ -3174,6 +3302,19 @@ template <typename TaskLambdaType>
 inline UE::Tasks::FTask AddSetupTask(FRDGBuilder& GraphBuilder, FParameters& Params, TaskLambdaType&& TaskLambda)
 {
 	return AddSetupTask(GraphBuilder, Params, FOptionalTaskArgs{}, MoveTemp(TaskLambda));
+}
+
+/** As AddSetupTask, for a body that needs a command list; it is passed an FRHICommandList&. */
+template <typename TaskLambdaType>
+inline UE::Tasks::FTask AddCommandListSetupTask(FRDGBuilder& GraphBuilder, FParameters& Params, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda)
+{
+	return Detail::AddCommandListSetupTaskImpl(GraphBuilder, MoveTemp(OptArgs), MoveTemp(TaskLambda), Params);
+}
+
+template <typename TaskLambdaType>
+inline UE::Tasks::FTask AddCommandListSetupTask(FRDGBuilder& GraphBuilder, FParameters& Params, TaskLambdaType&& TaskLambda)
+{
+	return AddCommandListSetupTask(GraphBuilder, Params, FOptionalTaskArgs{}, MoveTemp(TaskLambda));
 }
 
 inline void Wait(FParameters& Params)
@@ -3208,6 +3349,7 @@ inline void TDataManager<InDataTraitsType>::EndUpdate()
 		{
 			FBaseAccessContext::FWriteScope Scope(AccessContext, Array->GetResourceId());
 			Array->CommitCoWWrites();
+			Array->ClearDirtyLocked();
 		}
 		DirtyState.Reset();
 	});

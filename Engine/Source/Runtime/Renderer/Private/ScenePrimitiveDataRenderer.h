@@ -72,6 +72,9 @@ public:
 	FDataArrayDirty PendingAddToScene;
 	// Marked if changed by FScene::UpdatePrimitivesIsDrawn_RenderThread (runs between scene updates).
 	FDataArrayDirty IsDrawnChanged;
+	// Primitives whose cached static mesh state (draw commands, Nanite bins, ray tracing) must be rebuilt.
+	// The marks are locked partway through the scene update, once the consumers start reading them.
+	FDataArrayDirty PrimitivesNeedingStaticMeshUpdate;
 
 	// Core per-primitive data, keyed by persistent primitive index. The packed sort order lives only in
 	// FScene::PackedToPersistentIndexMap; iteration over these arrays is guided by the allocated-id mask.

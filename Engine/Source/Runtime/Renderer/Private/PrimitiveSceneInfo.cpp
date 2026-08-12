@@ -48,7 +48,6 @@
 #include "IndirectLightingSceneExtension.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
-#include "Nanite/NaniteMaterialsSceneExtension.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RayTracingSceneExtension.h"
@@ -1500,10 +1499,6 @@ void FPrimitiveSceneInfo::RemoveStaticMeshes()
 	StaticMeshes.Empty();
 	StaticMeshRelevances.Empty();
 	RemoveCachedMeshDrawCommands();
-	if (Nanite::FMaterialsSceneExtension* NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-	{
-		NaniteMaterials->RemoveCachedNaniteMaterialBins(this);
-	}
 #if RHI_RAYTRACING
 	RemoveCachedRayTracingPrimitives();
 #endif
@@ -1532,11 +1527,6 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 
 	if (bUpdateStaticDrawLists)
 	{
-		if (IsIndexValid()) // PackedIndex
-		{
-			Scene->PrimitivesNeedingStaticMeshUpdate[PackedIndex] = false;
-		}
-
 		RemoveStaticMeshes();
 	}
 }
@@ -1549,15 +1539,9 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 	for (int32 Index = 0; Index < SceneInfos.Num(); Index++)
 	{
 		FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
-		Scene->PrimitivesNeedingStaticMeshUpdate[SceneInfo->PackedIndex] = true;
+		Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkDirty(SceneInfo->GetPersistentIndex());
 
-		{
-			SceneInfo->RemoveCachedMeshDrawCommands();
-			if (Nanite::FMaterialsSceneExtension* NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-			{
-				NaniteMaterials->RemoveCachedNaniteMaterialBins(SceneInfo);
-			}
-		}
+		SceneInfo->RemoveCachedMeshDrawCommands();
 
 #if RHI_RAYTRACING
 		{
@@ -1614,7 +1598,7 @@ void FPrimitiveSceneInfo::RequestStaticMeshUpdate()
 	// Set a flag which causes InitViews to update the static meshes the next time the primitive is visible.
 	if (IsIndexValid()) // PackedIndex
 	{
-		Scene->PrimitivesNeedingStaticMeshUpdate[PackedIndex] = true;
+		Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.MarkDirty(GetPersistentIndex());
 	}
 }
 

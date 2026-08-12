@@ -76,6 +76,12 @@ static FAutoConsoleVariableRef CVarNaniteCacheMaterialBinsParallel(
 	TEXT("Enable parallel caching of raster and shading bins for Nanite materials. 0=disabled, 1=enabled (default)"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarNaniteCacheMaterialBinsAsync(
+	TEXT("r.Nanite.CacheMaterialBinsAsync"),
+	true,
+	TEXT("Whether to cache raster and shading bins for Nanite materials in an async task."),
+	ECVF_RenderThreadSafe);
+
 extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationDirectional;
 extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationLocal;
 static bool ShouldForceNaniteDisplacementFallback()
@@ -352,7 +358,7 @@ static void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* Primitiv
 	}
 }
 
-void FMaterialsSceneExtension::CacheNaniteMaterialBins(const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
+void FMaterialsSceneExtension::CacheNaniteMaterialBins(TConstArrayView<FPrimitiveSceneInfo*> SceneInfos)
 {
 	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_CacheNaniteMaterialBins, FColor::Emerald);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FPrimitiveSceneInfo_CacheNaniteMaterialBins);
@@ -409,8 +415,8 @@ void FMaterialsSceneExtension::CacheNaniteMaterialBins(const TArrayView<FPrimiti
 
 UE::Tasks::FTask FMaterialsSceneExtension::CacheNaniteMaterialBins(
 	FRDGBuilder& GraphBuilder,
-	const TArrayView<FPrimitiveSceneInfo*>& SceneInfos,
-	const UE::Tasks::FTask& PrerequisiteTask,
+	TConstArrayView<FPrimitiveSceneInfo*> SceneInfos,
+	const UE::Tasks::FTask& UpdateUniformExpressionsTask,
 	bool bAsync)
 {
 	auto Params = Scene.PrimitiveData.MakeParameters()
@@ -423,74 +429,71 @@ UE::Tasks::FTask FMaterialsSceneExtension::CacheNaniteMaterialBins(
 			.Read(IndirectLightingExtension->GetAllocationsArray());
 	}
 
+	// Loading a shading pipeline copies the material's uniform buffer out of its uniform expression cache.
 	return ::SceneData::AddSetupTask(GraphBuilder, Params,
-		{ .Prerequisites = { PrerequisiteTask }, .bCondition = bAsync },
+		{ .Prerequisites = { UpdateUniformExpressionsTask }, .bCondition = bAsync },
 		[this, SceneInfos]
 	{
 		CacheNaniteMaterialBins(SceneInfos);
 	});
 }
 
-void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveSceneInfo* PrimitiveSceneInfo)
+void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
 {
-	checkSlow(IsInRenderingThread());
+	// The callers filter on registration, only Nanite primitives register bins.
+	check(BinsView.Contains(ScenePrimitiveId));
+	check(PrimitiveSceneInfo->Proxy->IsNaniteMesh());
 
-	if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+	const bool bRenderCustomDepth = GetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId);
+
+	// Unregister each bin from the pipelines/visibility, then reset the entry.
+	Nanite::FMaterialsPrimitiveBins& Bins = BinsView[ScenePrimitiveId];
+
+	for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
 	{
-		return;
-	}
+		ENaniteMeshPass::Type MeshPassType = (ENaniteMeshPass::Type)MeshPassIndex;
+		FNaniteRasterPipelines& PassRasterPipelines = GetRasterPipelines(MeshPassType);
+		FNaniteShadingPipelines& PassShadingPipelines = GetShadingPipelines(MeshPassType);
+		FNaniteVisibility& PassVisibility = GetVisibility(MeshPassType);
 
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_RemoveCachedNaniteMaterialBins);
-
-	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	const bool bRenderCustomDepth = GetNaniteRasterBinsRenderCustomDepth(PersistentPrimitiveIndex);
-
-	// Acquire a write view over the per-primitive bin storage; unregister each bin from the pipelines/visibility, then reset the entry.
-	auto BinsView = PrimitiveBins.GetWriteView();
-	if (BinsView.Contains(PersistentPrimitiveIndex))
-	{
-		Nanite::FMaterialsPrimitiveBins& Bins = BinsView[PersistentPrimitiveIndex];
-
-		for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
+		TArray<FNaniteRasterBin>& NanitePassRasterBins = Bins.RasterBins[MeshPassIndex];
+		for (int32 RasterBinIndex = 0; RasterBinIndex < NanitePassRasterBins.Num(); ++RasterBinIndex)
 		{
-			ENaniteMeshPass::Type MeshPassType = (ENaniteMeshPass::Type)MeshPassIndex;
-			FNaniteRasterPipelines& PassRasterPipelines = GetRasterPipelines(MeshPassType);
-			FNaniteShadingPipelines& PassShadingPipelines = GetShadingPipelines(MeshPassType);
-			FNaniteVisibility& PassVisibility = GetVisibility(MeshPassType);
-
-			TArray<FNaniteRasterBin>& NanitePassRasterBins = Bins.RasterBins[MeshPassIndex];
-			for (int32 RasterBinIndex = 0; RasterBinIndex < NanitePassRasterBins.Num(); ++RasterBinIndex)
+			const FNaniteRasterBin& RasterBin = NanitePassRasterBins[RasterBinIndex];
+			if (MeshPassType == ENaniteMeshPass::BasePass && bRenderCustomDepth)
 			{
-				const FNaniteRasterBin& RasterBin = NanitePassRasterBins[RasterBinIndex];
-				if (MeshPassType == ENaniteMeshPass::BasePass && bRenderCustomDepth)
-				{
-					// need to unregister these bins for custom pass first
-					PassRasterPipelines.UnregisterBinForCustomPass(RasterBin.BinIndex);
-				}
-				PassRasterPipelines.Unregister(RasterBin);
+				// need to unregister these bins for custom pass first
+				PassRasterPipelines.UnregisterBinForCustomPass(RasterBin.BinIndex);
 			}
-
-			TArray<FNaniteShadingBin>& NanitePassShadingBins = Bins.ShadingBins[MeshPassIndex];
-			for (int32 ShadingBinIndex = 0; ShadingBinIndex < NanitePassShadingBins.Num(); ++ShadingBinIndex)
-			{
-				const FNaniteShadingBin& ShadingBin = NanitePassShadingBins[ShadingBinIndex];
-				PassShadingPipelines.Unregister(ShadingBin);
-			}
-
-			// Need to rebuild the shading commands list
-			PassShadingPipelines.bBuildCommands = true;
-
-			PassVisibility.RemoveReferences(PrimitiveSceneInfo);
-
-			NanitePassRasterBins.Reset();
-			NanitePassShadingBins.Reset();
-			Bins.MaterialSlots[MeshPassIndex].Reset();
+			PassRasterPipelines.Unregister(RasterBin);
 		}
+
+		TArray<FNaniteShadingBin>& NanitePassShadingBins = Bins.ShadingBins[MeshPassIndex];
+		for (int32 ShadingBinIndex = 0; ShadingBinIndex < NanitePassShadingBins.Num(); ++ShadingBinIndex)
+		{
+			const FNaniteShadingBin& ShadingBin = NanitePassShadingBins[ShadingBinIndex];
+			PassShadingPipelines.Unregister(ShadingBin);
+		}
+
+		// Need to rebuild the shading commands list
+		PassShadingPipelines.bBuildCommands = true;
+
+		PassVisibility.RemoveReferences(PrimitiveSceneInfo);
+
+		NanitePassRasterBins.Reset();
+		NanitePassShadingBins.Reset();
+		Bins.MaterialSlots[MeshPassIndex].Reset();
 	}
 
 	// Primitive doesn't care about pending static mesh updates anymore
 	ClearPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
-	SetNaniteRasterBinsRenderCustomDepth(PersistentPrimitiveIndex, false);
+	SetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId, false);
+}
+
+void FMaterialsSceneExtension::WaitForCacheMaterialBinsTask() const
+{
+	CSV_SCOPED_SET_WAIT_STAT(CacheNaniteMaterialBins);
+	TaskHandles[CacheMaterialBinsTask].Wait();
 }
 
 ISceneExtensionUpdater* FMaterialsSceneExtension::CreateUpdater()
@@ -802,6 +805,8 @@ FMaterialsSceneExtension::FMaterialBuffers::FMaterialBuffers() :
 
 FMaterialsSceneExtension::FUpdater::FUpdater(FMaterialsSceneExtension& InSceneData) :
 	SceneData(&InSceneData),
+	// Caching the bins creates shader pipelines, which is only safe off the render thread on some RHIs.
+	bAsyncCacheMaterialBins(CVarNaniteCacheMaterialBinsAsync.GetValueOnRenderThread() && GRHISupportsMultithreadedShaderCreation),
 	bEnableAsync(CVarNaniteMaterialBufferAsyncUpdates.GetValueOnRenderThread())
 {
 }
@@ -819,6 +824,26 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 	// This keeps the upload entries from growing unbounded and prevents any undefined behavior caused by any
 	// updates that overlap primitives.
 	SceneData->FinishMaterialBufferUpload(GraphBuilder);
+
+	{
+		check(IsInRenderingThread());
+
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_RemoveCachedNaniteMaterialBins);
+
+		FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
+		const auto SceneInfos = ScenePrimitiveData.SceneInfos.GetReadView();
+		FPrimitiveBinsWriteView BinsView = SceneData->PrimitiveBins.GetWriteView();
+
+		// Only the deleted primitives that actually registered bins.
+		auto Filter = ScenePrimitiveData.MakeFilter()
+			.OnlyDeleted()
+			.All(SceneData->PrimitiveBins);
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
+		{
+			SceneData->RemoveCachedNaniteMaterialBins(BinsView, ScenePrimitiveId, SceneInfos[ScenePrimitiveId]);
+		}
+	}
 
 	// Update whether or not we are enabled based on in Nanite is enabled
 	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
@@ -989,18 +1014,56 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 #endif
 }
 
-void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
-	FRDGBuilder& GraphBuilder,
-	const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate)
+void FMaterialsSceneExtension::FUpdater::PostStaticMeshUpdate(FRDGBuilder& GraphBuilder)
 {
-	if (!SceneData->IsEnabled())
+	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
+
+
 	{
-		return;
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_RemoveCachedNaniteMaterialBins);
+
+		// Unregistering the old bins mutates the pipelines and visibility maps, so it stays on the render thread.
+		const auto SceneInfos = ScenePrimitiveData.SceneInfos.GetReadView();
+		FPrimitiveBinsWriteView BinsView = SceneData->PrimitiveBins.GetWriteView();
+
+		// Anything queued to (re)build its static meshes this update has to rebuild its bins with them. The marks are locked by FScene before this hook, so this is the complete set.
+		auto Filter = ScenePrimitiveData.MakeFilter()
+			.Dirty(ScenePrimitiveData.PendingAddStaticMeshes)
+			.Dirty(ScenePrimitiveData.PrimitivesNeedingStaticMeshUpdate);
+
+		auto IdView = ScenePrimitiveData.GetIdView(Filter);
+		MaterialUpdateList.Reserve(IdView.GetUpperBoundCount());
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+		{
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
+			if (BinsView.Contains(ScenePrimitiveId))
+			{
+				SceneData->RemoveCachedNaniteMaterialBins(BinsView, ScenePrimitiveId, PrimitiveSceneInfo);
+				MaterialUpdateList.Add(PrimitiveSceneInfo);
+			}
+			else if (PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+			{
+				// Not registered yet: nothing to remove, but the bins still need their first cache.
+				MaterialUpdateList.Add(PrimitiveSceneInfo);
+			}
+		}
 	}
 
-	// Again, caching because we can assume the lifetime of this list lives as long as the graph builder
-	MaterialUpdateList = SceneInfosWithStaticDrawListUpdate;
+	if (MaterialUpdateList.Num() > 0)
+	{
+		SceneData->TaskHandles[CacheMaterialBinsTask] = SceneData->CacheNaniteMaterialBins(
+			GraphBuilder, MaterialUpdateList, SceneData->Scene.GetUpdateUniformExpressionsTask(), bAsyncCacheMaterialBins);
+	}
 
+	if (SceneData->IsEnabled())
+	{
+		UpdateMaterialBuffer(GraphBuilder);
+	}
+}
+
+void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& GraphBuilder)
+{
 	// Gets the information needed from the primitive for material slot data and allocates the appropriate space in the buffer
 	// for the primitive's material info
 	auto AllocSpaceForPrimitive = [this](FPrimitiveData& Data)
