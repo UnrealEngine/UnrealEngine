@@ -634,6 +634,38 @@ void FShaderCompileThreadRunnable::PushCompletedJobsToManager()
 	}
 }
 
+// Free space of the volume containing Path, formatted for diagnostics; walks up to the closest existing ancestor
+static FString GetFreeDiskSpaceString(const FString& Path)
+{
+	uint64 TotalDiskSpace = 0;
+	uint64 FreeDiskSpace = 0;
+	bool bDiskSpaceKnown = false;
+	FString QueryPath = Path;
+	while (!bDiskSpaceKnown && !QueryPath.IsEmpty())
+	{
+		bDiskSpaceKnown = FPlatformMisc::GetDiskTotalAndFreeSpace(QueryPath, TotalDiskSpace, FreeDiskSpace);
+		if (!bDiskSpaceKnown)
+		{
+			FString ParentPath = FPaths::GetPath(QueryPath);
+			if (ParentPath == QueryPath)
+			{
+				break;
+			}
+			QueryPath = MoveTemp(ParentPath);
+		}
+	}
+	return bDiskSpaceKnown
+		? FString::Printf(TEXT("%llu MB of %llu MB"), FreeDiskSpace / (1024ull * 1024ull), TotalDiskSpace / (1024ull * 1024ull))
+		: FString(TEXT("unknown"));
+}
+
+// Fatal logging is routed through the error output device and loses the category, so emit under our category first
+static void FatalTransferFileError(const FString& Message)
+{
+	UE_LOGF(LogShaderCompilers, Error, "%ls", *Message);
+	UE_LOGF(LogShaderCompilers, Fatal, "%ls", *Message);
+}
+
 void FShaderCompileThreadRunnable::WriteNewTasks()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderCompiler.WriteNewTasks);
@@ -686,10 +718,11 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 			FArchive* TransferFile = nullptr;
 
 			int32 RetryCount = 0;
-			// Retry over the next two seconds if we can't write out the input file
+			uint32 LastErrorCode = 0;
+			// Retry for up to two seconds if we can't write out the input file
 			// Anti-virus and indexing applications can interfere and cause this write to fail
 			//@todo - switch to shared memory or some other method without these unpredictable hazards
-			while (TransferFile == nullptr && RetryCount < 2000)
+			while (TransferFile == nullptr && RetryCount < 200)
 			{
 				if (RetryCount > 0)
 				{
@@ -699,22 +732,76 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 				RetryCount++;
 				if (TransferFile == nullptr)
 				{
-					UE_LOGF(LogShaderCompilers, Warning, "Could not create the shader compiler transfer file '%ls', retrying...", *TransferFileName);
+					LastErrorCode = FPlatformMisc::GetLastError();
+					// Log periodically rather than on every attempt
+					if (RetryCount == 1 || (RetryCount % 100) == 0)
+					{
+						TCHAR ErrorMessage[512];
+						FPlatformMisc::GetSystemErrorMessage(ErrorMessage, UE_ARRAY_COUNT(ErrorMessage), LastErrorCode);
+						UE_LOGF(LogShaderCompilers, Warning, "Could not create the shader compiler transfer file '%ls' (attempt %d, OS error %u: %ls), retrying...", *TransferFileName, RetryCount, LastErrorCode, ErrorMessage);
+					}
+				}
+				else if (RetryCount > 1)
+				{
+					UE_LOGF(LogShaderCompilers, Display, "Created the shader compiler transfer file '%ls' after %d attempts.", *TransferFileName, RetryCount);
 				}
 			}
 			if (TransferFile == nullptr)
 			{
-				UE_LOGF(LogShaderCompilers, Fatal, "Could not create the shader compiler transfer file '%ls'.", *TransferFileName);
+				// If the worker directory is missing, the error of interest is why it can't be created
+				FString DirectoryStatus = TEXT("exists");
+				if (!IFileManager::Get().DirectoryExists(*WorkingDirectory))
+				{
+					if (IFileManager::Get().MakeDirectory(*WorkingDirectory, true))
+					{
+						// CreateFileWriter creates missing directories itself, so the directory becoming creatable means
+						// conditions have changed since the last attempt; try once more before treating this as fatal
+						TransferFile = IFileManager::Get().CreateFileWriter(*TransferFileName, FILEWRITE_EvenIfReadOnly);
+						RetryCount++;
+						if (TransferFile != nullptr)
+						{
+							UE_LOGF(LogShaderCompilers, Display, "Created the shader compiler transfer file '%ls' after creating the missing worker directory.", *TransferFileName);
+						}
+						else
+						{
+							LastErrorCode = FPlatformMisc::GetLastError();
+						}
+						DirectoryStatus = TEXT("was missing but could be created now");
+					}
+					else
+					{
+						const uint32 DirErrorCode = FPlatformMisc::GetLastError();
+						TCHAR DirErrorMessage[512];
+						FPlatformMisc::GetSystemErrorMessage(DirErrorMessage, UE_ARRAY_COUNT(DirErrorMessage), DirErrorCode);
+						DirectoryStatus = FString::Printf(TEXT("could not be created (OS error %u: %ls)"), DirErrorCode, DirErrorMessage);
+					}
+				}
+
+				if (TransferFile == nullptr)
+				{
+					TCHAR ErrorMessage[512];
+					FPlatformMisc::GetSystemErrorMessage(ErrorMessage, UE_ARRAY_COUNT(ErrorMessage), LastErrorCode);
+
+					FatalTransferFileError(FString::Printf(
+						TEXT("Could not create the shader compiler transfer file '%s' after %d attempts (OS error %u: %s). Worker directory %s. Free disk space: %s. ")
+						TEXT("Common causes: the disk is full, anti-virus software is blocking the directory, or the user lacks write permission."),
+						*TransferFileName, RetryCount, LastErrorCode, ErrorMessage,
+						*DirectoryStatus,
+						*GetFreeDiskSpaceString(WorkingDirectory)));
+				}
 			}
 			check(TransferFile);
 
 			GShaderCompilerStats->RegisterJobBatch(CurrentWorkerInfo.QueuedJobs.Num(), FShaderCompilerStats::EExecutionType::Local);
 			if (!FShaderCompileWorkerUtil::WriteTasks(CurrentWorkerInfo.QueuedJobs, *TransferFile))
 			{
-				uint64 TotalDiskSpace = 0;
-				uint64 FreeDiskSpace = 0;
-				FPlatformMisc::GetDiskTotalAndFreeSpace(TransferFileName, TotalDiskSpace, FreeDiskSpace);
-				UE_LOGF(LogShaderCompilers, Error, "Could not write the shader compiler transfer filename to '%ls' (Free Disk Space: %llu.", *TransferFileName, FreeDiskSpace);
+				delete TransferFile;
+				TransferFile = nullptr;
+				// Remove the incomplete file; renaming it for the worker would hand it corrupt input
+				IFileManager::Get().Delete(*TransferFileName);
+				FatalTransferFileError(FString::Printf(
+					TEXT("Could not write the shader compiler transfer file '%s'. Free disk space: %s. The most common cause is the disk being full."),
+					*TransferFileName, *GetFreeDiskSpaceString(WorkingDirectory)));
 			}
 			delete TransferFile;
 
@@ -739,10 +826,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 			FString ProperTransferFileName = FPaths::Combine(WorkingDirectory, GWorkerInputFilename);
 			if (!IFileManager::Get().Move(*ProperTransferFileName, *TransferFileName))
 			{
-				uint64 TotalDiskSpace = 0;
-				uint64 FreeDiskSpace = 0;
-				FPlatformMisc::GetDiskTotalAndFreeSpace(TransferFileName, TotalDiskSpace, FreeDiskSpace);
-				UE_LOGF(LogShaderCompilers, Error, "Could not rename the shader compiler transfer filename to '%ls' from '%ls' (Free Disk Space: %llu).", *ProperTransferFileName, *TransferFileName, FreeDiskSpace);
+				UE_LOGF(LogShaderCompilers, Error, "Could not rename the shader compiler transfer file to '%ls' from '%ls' (Free disk space: %ls).", *ProperTransferFileName, *TransferFileName, *GetFreeDiskSpaceString(WorkingDirectory));
 			}
 		}
 	};
