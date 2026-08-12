@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class ModularTestVerse : ModuleRules
+{
+	public ModularTestVerse(ReadOnlyTargetRules Target) : base(Target)
+	{
+		SetupVerse("/UnrealEngine.com/ModularTestVerse", VerseScope.InternalAPI);
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"ModularTestFramework",
+			"VerseNative",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"ModularTestRunner",
+			"Solaris",
+			"SolarisLoadCompiler",
+			"Projects",
+			"uLangCore",
+		});
+	}
+}

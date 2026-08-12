@@ -1,0 +1,39 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"FriendlyName": "ModularTestVerse Tests",
+	"Description": "Companion test plugin for ModularTestVerse. Acceptance tests for UMTFVerseTaskOps using a real verse coroutine.",
+	"Category": "Testing",
+	"CanContainVerse": true,
+	"VersePath": "/UnrealEngine.com/ModularTestVerseTests",
+	"VerseScope": "InternalAPI",
+	"EnabledByDefault": false,
+	"ExplicitlyLoaded": true,
+	"TestPlugin": true,
+	"Modules": [
+		{
+			"Name": "ModularTestVerseTests",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModularTestVerse",
+			"Enabled": true
+		},
+		{
+			"Name": "ModularTestFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "Solaris",
+			"Enabled": true
+		},
+		{
+			"Name": "Verse",
+			"Enabled": true
+		}
+	]
+}

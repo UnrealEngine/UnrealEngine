@@ -1,0 +1,50 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "VerseModularTest.h"
+#include "VerseInteropTypes.h"
+#include "VerseCoroutine.h"
+#include "ModularTestVerse.modular_test_base.gen.h"
+#include "ModularTestVerse.verse_modular_test.gen.h"
+
+#define UE_API MODULARTESTVERSE_API
+
+namespace verse
+{
+	class verse_modular_test : public UVerseModularTest
+	{
+		VERSE_MODULAR_TEST_DEF();
+
+	public:
+		void UE_API AssertTrue(verse::string const& What, bool Condition);
+		void UE_API AssertFalse(verse::string const& What, bool Condition);
+		TOptional<EVerseTrue> UE_API RequireTrue(verse::string const& What, bool Condition);
+		void UE_API MarkExpectedFailure(verse::string const& Reason);
+		void UE_API AddMessage(verse::string const& Message);
+		void UE_API AddWarning(verse::string const& Message);
+
+		static void UE_API AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+		void UE_API RunTest_Implementation(UModularTestSuite* Suite) override;
+		bool UE_API IsTestComplete_Implementation() override;
+		void UE_API Setup_Implementation(UModularTestSuite* Suite) override;
+		bool UE_API IsSetupComplete_Implementation() override;
+		void UE_API Teardown_Implementation(UModularTestSuite* Suite) override;
+		bool UE_API IsTeardownComplete_Implementation() override;
+
+	protected:
+		// Suite reference cached during phase calls. VNI methods called from
+		// Verse don't receive the suite as a parameter, so subclasses use
+		// this to access GetTestWorld(), etc.
+		UE_API UModularTestSuite* GetCachedSuite() const;
+
+	private:
+		TWeakObjectPtr<UModularTestSuite> CachedSuite;
+		FVerseTask SetupTask;
+		FVerseTask RunTestTask;
+		FVerseTask TeardownTask;
+	};
+}
+
+#undef UE_API
