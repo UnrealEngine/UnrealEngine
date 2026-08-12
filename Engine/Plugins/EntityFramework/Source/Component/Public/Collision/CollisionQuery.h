@@ -104,6 +104,40 @@ namespace verse
 		FVTransform SourceGlobalTransform;
 		TNonNullPtr<verse::component> TargetComponent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TNonNullPtr<verse::collision_element> TargetVolume{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+		// TODO: The Hash and comparison operator are for use in TSet but they only use the
+		// component and volume pointers and are not general purpose. Can we specialize just for 
+		// our TSet use case? (See rigid_body_component event dispatch)
+		friend uint32 GetTypeHash(const overlap_hit& Hit)
+		{
+			uint32 Hash = 0;
+			if (Hit.SourceComponent.IsSet())
+			{
+				Hash = ::HashCombine(Hash, ::PointerHash(Hit.SourceComponent.GetValue().Get()));
+			}
+			if (Hit.TargetComponent.IsInitialized())
+			{
+				Hash = ::HashCombine(Hash, ::PointerHash(Hit.TargetComponent.Get()));
+			}
+			if (Hit.SourceVolume.IsInitialized())
+			{
+				Hash = ::HashCombine(Hash, ::PointerHash(Hit.SourceVolume.Get()));
+			}
+			if (Hit.TargetVolume.IsInitialized())
+			{
+				Hash = ::HashCombine(Hash, ::PointerHash(Hit.TargetVolume.Get()));
+			}
+			return Hash;
+		}
+
+		friend bool operator==(const overlap_hit& L, const overlap_hit& R)
+		{
+			return (L.SourceComponent == R.SourceComponent)
+				&& (L.SourceVolume == R.SourceVolume)
+				&& (L.TargetComponent == R.TargetComponent)
+				&& (L.TargetVolume == R.TargetVolume)
+				;
+		}
 	};
 
 	struct sweep_hit
@@ -166,40 +200,6 @@ namespace verse
 		verse::collision_volume_pair CollisionVolumes;
 		TArray<verse::contact_point> ContactPoints;
 	};
-
-	// TODO: The Hash and comparison operator are for use in TSet but they only use the
-	// component and volume pointers and are not general purpose. Can we specialize just for 
-	// our TSet use case? (See rigid_body_component event dispatch)
-	inline uint32 GetTypeHash(const overlap_hit& Hit)
-	{
-		uint32 Hash = 0;
-		if (Hit.SourceComponent.IsSet())
-		{
-			Hash = HashCombine(Hash, PointerHash(Hit.SourceComponent.GetValue().Get()));
-		}
-		if (Hit.TargetComponent.IsInitialized())
-		{
-			Hash = HashCombine(Hash, PointerHash(Hit.TargetComponent.Get()));
-		}
-		if (Hit.SourceVolume.IsInitialized())
-		{
-			Hash = HashCombine(Hash, PointerHash(Hit.SourceVolume.Get()));
-		}
-		if (Hit.TargetVolume.IsInitialized())
-		{
-			Hash = HashCombine(Hash, PointerHash(Hit.TargetVolume.Get()));
-		}
-		return Hash;
-	}
-
-	inline bool operator==(const overlap_hit& L, const overlap_hit& R)
-	{
-		return (L.SourceComponent == R.SourceComponent)
-			&& (L.SourceVolume == R.SourceVolume)
-			&& (L.TargetComponent == R.TargetComponent)
-			&& (L.TargetVolume == R.TargetVolume)
-			;
-	}
 
 	// One hit per target mesh_part the result resolves to, each with its own TargetMeshHit; a single
 	// hit with the part unset when none applies. See
