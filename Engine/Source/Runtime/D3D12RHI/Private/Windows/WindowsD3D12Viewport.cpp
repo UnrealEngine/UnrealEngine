@@ -24,6 +24,17 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+static int32 GD3D12MaximumFrameLatency = 0;
+static FAutoConsoleVariableRef CVarD3D12MaximumFrameLatency(
+	TEXT("r.D3D12.MaximumFrameLatency"),
+	GD3D12MaximumFrameLatency,
+	TEXT("Maximum number of frames that can be queued to the swap chain, enforced by creating the swap chain with a frame-latency waitable object and waiting on it before each present.\n")
+	TEXT("<= 0: DXGI default queue depth and present blocking behavior (default 0)\n")
+	TEXT("1-16: queue depth applied at swap chain creation; values above 16 are clamped (DXGI limit).\n")
+	TEXT("Not applied when the swap chain is created by an external provider."),
+	ECVF_ReadOnly
+);
+
 FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, uint32 InNumBackBuffers)
 	: FD3D12AdapterChild(InParent)
 	, WindowHandle(InWindowHandle)
@@ -111,6 +122,28 @@ void FD3D12Viewport::Init()
 			SwapChainFlags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
 		}
 
+		// Any previously acquired handle belongs to a chain this creation replaces
+		if (FrameLatencyWaitableObject)
+		{
+			CloseHandle(FrameLatencyWaitableObject);
+			FrameLatencyWaitableObject = nullptr;
+		}
+
+		// DXGI rejects maximum frame latencies above 16 with E_INVALIDARG
+		const int32 MaximumFrameLatency = FMath::Clamp(GD3D12MaximumFrameLatency, 0, 16);
+		// An external provider owns its swap chain's creation flags and latency management; a chain
+		// carrying the waitable flag that nobody waits on has NO latency limit at all, so the
+		// waitable path is only taken when this code both creates the chain and services the wait
+		bFrameLatencyWaitableObject = MaximumFrameLatency > 0 && DXGISwapchainProvider == nullptr;
+		if (bFrameLatencyWaitableObject)
+		{
+			SwapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+		}
+		else if (MaximumFrameLatency > 0)
+		{
+			UE_LOGF(LogD3D12RHI, Warning, "r.D3D12.MaximumFrameLatency not applied: swap chain is created by an external provider");
+		}
+
 		DXGI_SWAP_CHAIN_DESC1 SwapChainDesc1{};
 
 		SwapChainDesc1.Width       = SizeX;
@@ -166,6 +199,21 @@ void FD3D12Viewport::Init()
 		if (SwapChain1)
 		{
 			SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain2.GetInitReference()));
+			if (bFrameLatencyWaitableObject)
+			{
+				if (SwapChain2)
+				{
+					VERIFYD3D12RESULT(SwapChain2->SetMaximumFrameLatency(MaximumFrameLatency));
+					FrameLatencyWaitableObject = SwapChain2->GetFrameLatencyWaitableObject();
+					UE_LOGF(LogD3D12RHI, Log, "Swap chain created with frame-latency waitable object, maximum frame latency %d", MaximumFrameLatency);
+				}
+				else
+				{
+					// The flag is latched on the chain and cannot be removed by ResizeBuffers; with
+					// no handle to wait on, the present queue is unbounded until recreation
+					UE_LOGF(LogD3D12RHI, Error, "IDXGISwapChain2 unavailable on a swap chain created with the frame-latency waitable flag; present queue is unbounded");
+				}
+			}
 #if DXGI_MAX_SWAPCHAIN_INTERFACE >= 3
 			SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain3.GetInitReference()));
 #endif
@@ -204,6 +252,12 @@ void FD3D12Viewport::FinalDestroyInternal()
 		FRHIFrameFlipStatTrackingRunnable::Release();
 	}
 #endif
+
+	if (FrameLatencyWaitableObject)
+	{
+		CloseHandle(FrameLatencyWaitableObject);
+		FrameLatencyWaitableObject = nullptr;
+	}
 }
 
 void FD3D12Viewport::ClearPresentQueue()
@@ -301,6 +355,10 @@ void FD3D12Viewport::ResizeInternal()
 	{
 		SwapChainFlags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
 	}
+	if (bFrameLatencyWaitableObject)
+	{
+		SwapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+	}
 
 #if WITH_MGPU
 	if (GNumExplicitGPUsForRendering > 1)
@@ -389,6 +447,12 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 	{
 		// Ignore time spent waiting in Present. This function blocks based on GPU progress and space in the swap chain.
 		FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForGPUPresent);
+
+		if (FrameLatencyWaitableObject)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(D3D12_FrameLatencyWait);
+			WaitForSingleObject(FrameLatencyWaitableObject, INFINITE);
+		}
 
 		HRESULT PresentHR;
 		{

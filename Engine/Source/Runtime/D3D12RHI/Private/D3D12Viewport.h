@@ -228,6 +228,11 @@ private:
 	bool bFullscreenLost = false;
 	bool bIsValid = true;
 	bool bAllowTearing = true;
+	// Latched at swap chain creation; DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT cannot be added or removed by ResizeBuffers
+	bool bFrameLatencyWaitableObject = false;
+	// The latency limit is only enforced by waiting on this handle. Produced by the swap chain and
+	// only valid for the chain instance that produced it; closed when replaced and on viewport destroy
+	void* FrameLatencyWaitableObject = nullptr;
 	bool bNeedSwapChain = false;
 	bool bLastFramePresented = true;
 	bool bResizeInProgress = false;
