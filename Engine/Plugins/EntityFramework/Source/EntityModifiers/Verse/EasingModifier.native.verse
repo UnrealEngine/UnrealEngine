@@ -40,11 +40,11 @@ easeable<public> := interface<epic_internal>(cancelable):
 
     @doc("Trigger an ease-out.\n{
          }Triggering an ease-out again when already easing-out, or when fully eased-out has no effect")
-    EaseOut<epic_internal>()<transacts>:void
+    EaseOut<public>()<transacts>:void
 
     @doc("Trigger an ease-out. If an easing_window is provided here, then it will override any previously provided window.\n{
          }Triggering an ease-out again when already easing-out, or when fully eased-out has no effect")
-    EaseOut<epic_internal>(EaseOutWindow:easing_window)<transacts>:void
+    EaseOut<public>(EaseOutWindow:easing_window)<transacts>:void
 
     @doc("Event that gets called when an ease in is started.")
     EaseInEvent<epic_internal>:listenable()
