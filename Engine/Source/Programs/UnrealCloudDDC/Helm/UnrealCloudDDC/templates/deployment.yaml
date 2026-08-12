@@ -91,7 +91,7 @@ spec:
         {{- end }}
         {{- if .Values.enableDataStoreOtelTrace }}
         - name: OTEL_TRACE_DATASTORE_REQUESTS
-          value: true
+          value: "true"
         {{- end }}
         {{- if .Values.env }}
         {{- include "common.tplvalues.render" ( dict "value" .Values.env "context" $ ) | nindent 8 }}
