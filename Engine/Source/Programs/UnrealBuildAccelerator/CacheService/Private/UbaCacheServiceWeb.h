@@ -147,15 +147,17 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 </table>
 <div id="maintempty">No maintenance yet</div>
 
-<h2 data-sec="buckets">Buckets <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
+<h2 data-sec="buckets">Buckets <select id="bucketscount" class="act" title="Rows to show, applied after sorting - sort by Retention and show Top 50 to get a split-priority list"><option value="50" selected>Top 50</option><option value="100">Top 100</option><option value="500">Top 500</option><option value="0">All</option></select> <label class="act" title="Only buckets with a warning: caskey table over max size, entries sacrificed by the overflow squeeze in the last day, full maintenance starved, or expiration enforced below configured"><input type="checkbox" id="bucketsproblems">problems</label> <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
+<div id="bucketsagg" class="legend"></div>
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. No orange = just a hot bucket, nothing sacrificed">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. No orange = just a hot bucket, nothing sacrificed">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
+<div id="bucketsshown" class="legend" style="display:none"></div>
 <div id="bucketsempty">No buckets</div>
 
 )UBAHTML"
@@ -550,12 +552,30 @@ R"UBAHTML(function renderBuckets(buckets) {
   for (const key of [...selBuckets])
     if (!buckets.some(b => b.id === key))
       selBuckets.delete(key);
-  const sorted = sortRows('bucketstable', buckets);
+  const isSqueezed = b => b.squeezeCount && b.squeezeMs < 86400000;
+  const isProblem = b => b.overCap || isSqueezed(b) || b.fullWantedForMs || (b.expirationS && globalExpirationS && b.expirationS < globalExpirationS);
+  let tKeys = 0, tEntries = 0, tEntrySize = 0, tOverCap = 0, tSqueezed = 0, tStarved = 0;
+  for (const b of buckets) {
+    tKeys += b.keys; tEntries += b.entries; tEntrySize += b.entrySize;
+    if (b.overCap) ++tOverCap;
+    if (isSqueezed(b)) ++tSqueezed;
+    if (b.fullWantedForMs) ++tStarved;
+  }
+  $('bucketsagg').textContent = buckets.length + ' buckets · ' + fmtCount(tKeys) + ' keys · ' + fmtCount(tEntries) + ' entries · ' + fmtBytes(tEntrySize) + ' entry data · ' +
+    tOverCap + ' over cap · ' + tSqueezed + ' squeezed (24h) · ' + tStarved + ' waiting on full maintenance';
+  const rows = $('bucketsproblems').checked ? buckets.filter(isProblem) : buckets;
+  const sorted = sortRows('bucketstable', rows);
+  const maxRows = parseInt($('bucketscount').value);
+  const shown = maxRows ? sorted.slice(0, maxRows) : sorted;
   const tbody = $('bucketstable').querySelector('tbody');
   tbody.innerHTML = '';
   $('bucketsempty').style.display = buckets.length ? 'none' : 'block';
+  const shownDiv = $('bucketsshown');
+  shownDiv.style.display = shown.length < buckets.length ? 'block' : 'none';
+  if (shown.length < buckets.length)
+    shownDiv.textContent = 'showing ' + shown.length + ' of ' + buckets.length + ($('bucketsproblems').checked ? ' (' + rows.length + ' with problems)' : '');
   const newPrev = new Map();
-  for (const b of sorted) {
+  for (const b of shown) {
     const tr = document.createElement('tr');
     tr.dataset.bidx = b.index; // jump target for bucket links in the errors table (log lines use the bucket index)
     appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
@@ -568,10 +588,16 @@ R"UBAHTML(function renderBuckets(buckets) {
     if (squeezed)
       retention += ' (trimmed ' + fmtCount(b.squeezeCount) + ')';
     const expirationReduced = b.expirationS && globalExpirationS && b.expirationS < globalExpirationS;
+    let lastClient = b.lastClient || '—', clientLink = null;
+    if (b.lastClientName) {
+      const m = b.lastClientName.match(/^(https?:\/\/\S+)\s+\((.+)\)\s*$/); // UbaVisualizer convention: "url (name)" collapses to a link labeled name
+      if (m) { clientLink = m[1]; lastClient = m[2]; }
+      else lastClient = b.lastClientName;
+    }
     const vals = [
       b.index, b.id + ' (' + (Number(b.id) % 4294967296) + ')', b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
-      fmtDur(b.lastUsedMs) + ' ago', lastMaint, retention, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, b.lastClient || '—',
+      fmtDur(b.lastUsedMs) + ' ago', lastMaint, retention, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, lastClient,
       fmtBytes(b.storedBytes || 0), fmtBytes(b.largestEntryBytes || 0)
     ];
     appendCells(tr, [
@@ -583,6 +609,13 @@ R"UBAHTML(function renderBuckets(buckets) {
     if (expirationReduced) tr.cells[14].style.color = 'var(--warning)'; // cell 0 is the checkbox
     if (fullStarved && b.overCap) tr.cells[12].style.color = 'var(--warning)'; // waiting to save is routine; waiting while over capacity is the warning
     if (squeezed) tr.cells[13].style.color = 'var(--warning)';
+    if (clientLink) {
+      const td = tr.cells[16];
+      td.textContent = '';
+      const a = document.createElement('a');
+      a.href = clientLink; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = lastClient;
+      td.appendChild(a);
+    }
     if (b.inMaintenance) tr.style.opacity = '0.6';
     appendButton(tr, 'Maintain', async () => { await fetch('/api/bucket/maintenance?' + b.id); pollBuckets(); });
     appendButton(tr, 'Download', () => {
@@ -611,6 +644,9 @@ $('clientsall').onchange = () => {
 initSort('bucketstable', () => renderBuckets(lastBuckets));
 initSort('clientstable', () => renderClients(lastClients));
 initSort('mainttable', () => renderMaintenance(lastMaintenance));
+
+$('bucketscount').onchange = () => renderBuckets(lastBuckets);
+$('bucketsproblems').onchange = () => renderBuckets(lastBuckets);
 
 $('timemode').onchange = () => {
   timeMode = $('timemode').value;
@@ -890,6 +926,12 @@ async function jumpToRow(sec, pollFn, sel) {
   if (!tr && sec === 'clients' && $('histcount').value !== '200') {
     $('histcount').value = '200';
     await pollFn();
+    tr = document.querySelector(sel);
+  }
+  if (!tr && sec === 'buckets' && ($('bucketscount').value !== '0' || $('bucketsproblems').checked)) {
+    $('bucketscount').value = '0'; // target may be sliced away or filtered out; widen and retry
+    $('bucketsproblems').checked = false;
+    renderBuckets(lastBuckets);
     tr = document.querySelector(sel);
   }
   if (!tr) return;

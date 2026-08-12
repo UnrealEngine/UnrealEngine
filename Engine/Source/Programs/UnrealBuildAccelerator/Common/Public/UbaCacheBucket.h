@@ -47,6 +47,8 @@ namespace uba
 		Atomic<u32> addsSinceMaintenance = 0;
 		Atomic<u32> overwrittenSinceMaintenance = 0; // Entries erased at store time because same inputs produced new outputs
 		Atomic<u32> lastClientId = 0; // Last client that touched the bucket; shown on the web page to backtrack what populates what
+		Futex lastClientHintLock;
+		TString lastClientHint; // Hint (name) of the last client that registered; guarded by lastClientHintLock
 		Atomic<u64> storedCasBytes = 0; // Output cas bytes published into this bucket since boot (compressed sizes)
 		Atomic<u64> storedCasBytesSinceMaintenance = 0;
 		Atomic<u64> largestEntryCasBytes = 0; // Largest single entry (sum of its output cas bytes) since boot

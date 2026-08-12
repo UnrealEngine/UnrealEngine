@@ -94,7 +94,7 @@ namespace uba
 		bool RunMaintenanceInternal(const Function<bool()>& shouldExit, bool allowSave);
 		bool RunBucketMaintenance(Bucket& bucket, bool allowSave, bool forceAllSteps);
 		void QueueBucketMaintenance(Bucket& bucket, bool highPriority = false);
-		bool BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime);
+		bool BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime, u64 forceDeletedCasSize);
 		void RebuildBucketCasRefs(Bucket& bucket); // Parallel refcount rebuild after bucket deserialize
 		CasKey GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset);
 		bool AddCacheEntryRefs(Bucket& bucket, CacheEntries& cacheEntries, CacheEntry& entry, u32 clientId);
@@ -113,7 +113,7 @@ namespace uba
 
 		ConnectionBucket& GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion = nullptr);
 		Bucket& GetBucket(BinaryReader& reader, const tchar* reason);
-		Bucket& GetBucket(u64 id, const tchar* reason, bool addCommon = true);
+		Bucket& GetBucket(u64 id, const tchar* reason, bool addCommon = true, bool stampUse = true);
 		void RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize);
 		u32 GetMaintenanceWorkerCount();
 		u32 GetBucketWorkerCount();
@@ -203,7 +203,8 @@ namespace uba
 		UnorderedSet<CasKey> m_zeroRefCasCandidates; // two-sweep gc of unreferenced cas; only touched by service loop
 		u64 m_nextStorageGcTime = 0;
 		u64 m_nextEvictionTime = 0;
-		u32 m_lastSweepBucketIndex = ~0u; // round-robin position for the one-bucket-per-poll sweep
+		u32 m_lastSweepBucketIndex = ~0u; // round-robin position for the sweep
+		u32 m_nextBucketIndex = 0;
 		u64 m_nextSaveTime = 0;
 		Atomic<u32> m_bucketsInMaintenance;
 

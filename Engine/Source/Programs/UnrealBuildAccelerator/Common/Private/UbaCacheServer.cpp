@@ -344,7 +344,7 @@ namespace uba
 			u32 bucketCount = reader.ReadU32();
 			while (bucketCount--)
 			{
-				Bucket& bucket = GetBucket(reader.ReadU64(), TC("Loading"));
+				Bucket& bucket = GetBucket(reader.ReadU64(), TC("Loading"), true, false);
 				if (bucket.Load(m_logger, reader, databaseVersion, stats))
 					RebuildBucketCasRefs(bucket);
 			}
@@ -360,7 +360,7 @@ namespace uba
 					u64 id;
 					if (!keyName.Parse(id))
 						return;
-					GetBucket(id, TC("Loading"), false);
+					GetBucket(id, TC("Loading"), false, false);
 				});
 
 			Futex toDeleteLock;
@@ -965,9 +965,11 @@ namespace uba
 		m_forceDeletedCas.insert(m_forceDeletedCas.end(), keys.begin(), keys.end());
 	}
 
-	bool CacheServer::BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime)
+	bool CacheServer::BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime, u64 forceDeletedCasSize)
 	{
-		// Maintenance must have something to do. The callers guarantee the bucket has zero active clients
+		// Maintenance must have something to do. The callers guarantee the bucket has zero active clients.
+		// forceDeletedCasSize is passed in (callers read it once under m_forceDeletedCasLock) so the sweep
+		// doesn't take the lock per bucket; a stale cursor read just delays that bucket one poll
 		if (bucket.forceMaintenance) // Explicitly requested from web
 			return true;
 		if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize) // Overflowing; wants a compaction opportunity
@@ -980,11 +982,8 @@ namespace uba
 			if (secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds)
 				return true;
 		}
-		{
-			SCOPED_FUTEX(m_forceDeletedCasLock, lock); // Cas was force-deleted (eviction/bad cas); entries referencing it must be dropped so space can be reclaimed
-			if (bucket.forceDeletedCursor < m_forceDeletedCas.size())
-				return true;
-		}
+		if (bucket.forceDeletedCursor < forceDeletedCasSize) // Cas was force-deleted (eviction/bad cas); entries referencing it must be dropped so space can be reclaimed
+			return true;
 		if (bucket.addsSinceMaintenance) // Modified since last run; new entries need an expire/compact/save pass
 			return true;
 		if (bucket.needsSave) // Left dirty by a run that lacked exclusivity; wants a save opportunity. Self-clears on the first exclusive run; while clients camp on the bucket the sweep's interval check paces retries
@@ -1802,20 +1801,47 @@ namespace uba
 			// live passes on busy buckets) by queueing a few buckets per poll, round-robin by bucket index.
 			// While a force-deleted broadcast is pending the budget is raised - those runs are mostly cheap
 			// early-outs and entries pointing at deleted cas serve failed fetches until consumed
-			u32 sweepBudget = 1;
+			u64 forceDeletedCasSize = 0;
 			{
 				SCOPED_FUTEX(m_forceDeletedCasLock, lock);
-				if (!m_forceDeletedCas.empty())
-					sweepBudget = 8;
+				forceDeletedCasSize = m_forceDeletedCas.size();
 			}
 			Vector<std::pair<u32, Bucket*>> sweepCandidates; // round-robin distance, bucket
+			Vector<u64> retireIds;
+			bool anyOverflowing = false;
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
+			// One bucket per poll per 500 buckets: steady-state demand is ~buckets/interval runs per second and a
+			// fixed budget of one saturates around 3600 buckets, growing the backlog forever
+			u32 sweepBudget = Max<u32>(1, u32(m_buckets.size() / 500));
+			if (forceDeletedCasSize)
+				sweepBudget *= 8; // mostly cheap early-outs, and the shared list cannot trim until EVERY bucket has consumed the wave
 			for (auto& kv : m_buckets)
 			{
 				Bucket& bucket = kv.second;
+				if (m_bucketCasTableMaxSize)
+					anyOverflowing |= bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize;
 				if (bucket.isRunningMaintenance || bucket.maintenanceQueued)
 					continue;
-				if (!BucketNeedsMaintenance(bucket, nowFileTime))
+				if (!bucket.activeUseCount && !bucket.needsSave)
+				{
+					// Retire dead buckets - with per-branch buckets they accumulate as branches die. Empty (expiration
+					// drained the entries), clean and untouched for a full interval. The idle grace doubles as the
+					// use-after-free guard for erasing outside the forced path: GetBucket stamps lastFetchedTime under
+					// m_bucketsLock, so any in-flight Bucket reference is far more recent than this (message handlers
+					// live at most the 10 min client timeout), and queued/running maintenance is excluded above
+					u64 lastTouch = Max(Max(bucket.lastUsedTime.load(), bucket.lastFetchedTime.load()), bucket.lastSavedTime.load()); // saved-time fallback so buckets loaded and never touched (dead branches) still age out
+					u64 idleSeconds = m_creationTime + lastTouch < nowFileTime ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastTouch)) : 0; // stamps can land between the nowFileTime capture and the lock; an unguarded subtraction would wrap and retire a just-touched bucket
+					if (retireIds.size() < 10 && lastTouch && idleSeconds > Max<u64>(m_bucketMaintenanceIntervalSeconds, 1800)) // capped per poll: a backlog of dead buckets (first deploy) must not spend seconds erasing under m_bucketsLock
+					{
+						SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, entryLock);
+						if (bucket.m_cacheEntryLookup.empty())
+						{
+							retireIds.push_back(kv.first);
+							continue;
+						}
+					}
+				}
+				if (!BucketNeedsMaintenance(bucket, nowFileTime, forceDeletedCasSize))
 					continue;
 				bool canRun = bucket.activeUseCount == 0;
 				if (!canRun)
@@ -1824,9 +1850,7 @@ namespace uba
 					// The lock-free delete pass can run anyway. A pending force-deleted broadcast is consumed right away
 					// (a busy bucket lagging would hold the trim of the shared list hostage); other live-pass work
 					// (expiry, adds) is paced by the interval. Compaction always waits for an idle moment
-					SCOPED_FUTEX(m_forceDeletedCasLock, lock);
-					canRun = bucket.forceDeletedCursor < m_forceDeletedCas.size();
-					lock.Leave();
+					canRun = bucket.forceDeletedCursor < forceDeletedCasSize;
 					if (!canRun)
 					{
 						u64 lastMaintenance = bucket.lastMaintenanceTime;
@@ -1867,6 +1891,15 @@ namespace uba
 					QueueBucketMaintenance(*sweepCandidates[i].second);
 				}
 			}
+			for (u64 id : retireIds)
+			{
+				auto findIt = m_buckets.find(id);
+				StringBuffer<MaxPath> bucketsFile(m_rootDir);
+				bucketsFile.EnsureEndsWithSlash().Append(TCV("buckets")).EnsureEndsWithSlash().AppendValue(id);
+				DeleteFileW(bucketsFile.data); // under m_bucketsLock so a concurrent recreate of the same id cannot save before the stale file is gone; the per-poll cap bounds the hold time
+				m_logger.Info(TC("Bucket %u (%llu) retired (empty and idle)"), findIt->second.index, id);
+				m_buckets.erase(findIt);
+			}
 			// Trim the consumed prefix of the force-deleted list (still under m_bucketsLock; same lock order as
 			// BucketNeedsMaintenance). Under continuous eviction the list never becomes fully consumed - new waves
 			// keep appending - so trim whatever every bucket is already past and rebase the cursors
@@ -1891,14 +1924,10 @@ namespace uba
 					}
 				}
 			}
-			// Recompute overflow status (web page); RunBucketMaintenance sets it when giving up but only maintenance can shrink tables
-			if (m_bucketIsOverflowing && m_bucketCasTableMaxSize)
-			{
-				bool anyOverflowing = false;
-				for (auto& kv : m_buckets)
-					anyOverflowing |= kv.second.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize;
-				m_bucketIsOverflowing = anyOverflowing;
-			}
+			// Clear overflow status (web page) when no table is over the max anymore; RunBucketMaintenance sets it when
+			// giving up and only maintenance can shrink tables. anyOverflowing was computed in the sweep walk above
+			if (m_bucketIsOverflowing && m_bucketCasTableMaxSize && !anyOverflowing)
+				m_bucketIsOverflowing = false;
 			bucketsLock.Leave();
 
 			// Periodic save of cas table and db file
@@ -2954,12 +2983,18 @@ namespace uba
 		m_connections.erase(it);
 
 		u64 nowFileTime = GetSystemTimeAsFileTime();
+		u64 forceDeletedCasSize = 0;
+		{
+			SCOPED_FUTEX(m_forceDeletedCasLock, forceDeletedLock);
+			forceDeletedCasSize = m_forceDeletedCas.size();
+		}
 		for (Bucket* bucket : c.usedBuckets)
 		{
+			bucket->lastFetchedTime = nowFileTime - m_creationTime; // stamped BEFORE the decrement: a registration held idle for hours has a stale stamp, and the retire sweep may otherwise erase the bucket between the decrement and the reads below
 			u32 count = --bucket->activeUseCount;
 			if (count)
 				continue;
-			if (BucketNeedsMaintenance(*bucket, nowFileTime))
+			if (BucketNeedsMaintenance(*bucket, nowFileTime, forceDeletedCasSize))
 				QueueBucketMaintenance(*bucket, true); // high priority - hot buckets rarely reach zero clients so don't let the idle window slip away behind other work
 		}
 		u64 activeCount = m_connections.size();
@@ -3020,17 +3055,19 @@ namespace uba
 		
 	}
 
-	CacheServer::Bucket& CacheServer::GetBucket(u64 id, const tchar* reason, bool addCommon)
+	CacheServer::Bucket& CacheServer::GetBucket(u64 id, const tchar* reason, bool addCommon, bool stampUse)
 	{
 		u32 bucketVersion = u32(id >> 35u);
 		SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 		auto insres = m_buckets.try_emplace(id, id, bucketVersion);
 		auto& bucket = insres.first->second;
+		if (stampUse) // false only while loading; a boot stamp would make every bucket look freshly used
+			bucket.lastFetchedTime = GetSystemTimeAsFileTime() - m_creationTime; // under m_bucketsLock; keeps the reference safe from the retire sweep for a full idle grace
 		if (!insres.second)
 			return bucket;
 		if (addCommon)
 			bucket.m_pathTable.AddCommonStringSegments();
-		bucket.index = u32(m_buckets.size() - 1);
+		bucket.index = m_nextBucketIndex++; // not map size; retired buckets leave holes and reused indices would alias logs, web rows and the sweep round-robin
 		m_logger.Info(TC("Bucket %u created with id %llu and version %u (%s)"), bucket.index, id, bucketVersion, reason);
 		return bucket;
 	}
@@ -3043,7 +3080,14 @@ namespace uba
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto& conn = m_connections[clientId];
 		if (conn.usedBuckets.insert(&bucket).second)
+		{
 			++bucket.activeUseCount; // Registered before leaving connections lock so a disconnect always decrements symmetrically
+			if (!conn.hint.empty())
+			{
+				SCOPED_FUTEX(bucket.lastClientHintLock, hintLock);
+				bucket.lastClientHint = conn.hint;
+			}
+		}
 		lock.Leave();
 
 		// Stall here (without holding the connections lock!) until any running maintenance on this bucket finishes.
@@ -3579,6 +3623,7 @@ namespace uba
 			u64 largestEntryCasBytes = 0;
 			u32 used = 0;
 			u32 lastClientId = 0;
+			TString lastClientHint;
 			bool inMaintenance = false;
 			bool overCap = false;
 		};
@@ -3602,6 +3647,10 @@ namespace uba
 			snap.index = bucket.index;
 			snap.used = bucket.activeUseCount;
 			snap.lastClientId = bucket.lastClientId;
+			{
+				SCOPED_FUTEX(bucket.lastClientHintLock, hintLock);
+				snap.lastClientHint = bucket.lastClientHint;
+			}
 			snap.lastFullMaintenanceAgoMs = agoMs(bucket.lastFullMaintenanceTime);
 			snap.fullWantedForMs = agoMs(bucket.fullMaintenanceWantedSince);
 			snap.squeezeAgoMs = agoMs(bucket.lastSqueezeTime);
@@ -3646,7 +3695,15 @@ namespace uba
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
 			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
-			AppendJson(out, ",\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"retentionMs\":%llu,\"squeezeMs\":%llu,\"squeezeCount\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s,\"overCap\":%s}", (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.retentionMs, (unsigned long long)snap.squeezeAgoMs, (unsigned long long)snap.squeezeCount, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false", snap.overCap ? "true" : "false");
+			AppendJson(out, ",\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"retentionMs\":%llu,\"squeezeMs\":%llu,\"squeezeCount\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s,\"overCap\":%s", (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.retentionMs, (unsigned long long)snap.squeezeAgoMs, (unsigned long long)snap.squeezeCount, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false", snap.overCap ? "true" : "false");
+			char hintUtf8[1024];
+			StringBuffer<512> hintBuf;
+			hintBuf.Append(snap.lastClientHint.c_str(), Min<u64>(snap.lastClientHint.size(), 511));
+			if (!hintBuf.Parse(hintUtf8, sizeof(hintUtf8)))
+				hintUtf8[0] = 0;
+			AppendJson(out, ",\"lastClientName\":\"");
+			AppendJsonEscaped(out, hintUtf8);
+			AppendJson(out, "\"}");
 			isFirst = false;
 		}
 		AppendJson(out, "]}");
