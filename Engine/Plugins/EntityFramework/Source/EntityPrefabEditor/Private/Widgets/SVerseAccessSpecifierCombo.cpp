@@ -54,6 +54,7 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 	// Select the option matching the row's current value so the dropdown highlights it
 	// when opened. If no option matches (e.g. Unspecified), leave the selection unset.
 	TSharedPtr<EVerseAccessLevel> InitialSelection = FindOptionForCurrentValue();
+	LastObservedValue = GetCurrentValue();
 
 	ChildSlot
 	[
@@ -78,6 +79,7 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 			SAssignNew(ComboBox, SComboBox<TSharedPtr<EVerseAccessLevel>>)
 			.OptionsSource(&Options)
 			.InitiallySelectedItem(InitialSelection)
+			.ReselectionTriggersOnSelectionChanged(true)
 			.OnGenerateWidget(this, &SVerseAccessSpecifierCombo::OnGenerateOptionWidget)
 			.OnSelectionChanged(this, &SVerseAccessSpecifierCombo::OnComboSelectionChanged)
 			[
@@ -89,16 +91,36 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 	];
 }
 
-void SVerseAccessSpecifierCombo::RefreshFromStorage()
+void SVerseAccessSpecifierCombo::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// Anything could potentially change the access columns and there are no events to indicate they changed, so polling
+	// is the only way to notice.
+	const TOptional<EVerseAccessLevel> CurrentValue = GetCurrentValue();
+	if (CurrentValue == LastObservedValue)
+	{
+		return;
+	}
+
+	// SComboBox::OnSelectionChanged_Internal closes the menu on any non-navigation selection
+	// change, so reconciling while the user has it open would slam it shut under them. The next
+	// tick after it closes picks the change up.
+	if (ComboBox.IsValid() && ComboBox->IsOpen())
+	{
+		return;
+	}
+
+	LastObservedValue = CurrentValue;
+	RefreshSelectedItem();
+}
+
+void SVerseAccessSpecifierCombo::RefreshSelectedItem()
 {
 	if (!ComboBox.IsValid())
 	{
 		return;
 	}
-	// Re-resolve the selected item from TEDS. The label is bound to GetSelectionLabel so the
-	// visible text refreshes implicitly, but SComboBox's selected-item highlight only updates
-	// when SetSelectedItem is called. Without this, the dropdown's check mark goes stale after
-	// undo / redo even though the label reads correctly.
 	ComboBox->SetSelectedItem(FindOptionForCurrentValue());
 }
 

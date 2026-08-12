@@ -12,15 +12,16 @@
 #include "VVMVerseAccessSpecifier.generated.h"
 
 /** Mirrors uLang::SAccessLevel::EKind — sync enforced by static_assert in VVMVerseAccessSpecifier.cpp. */
+// DisplayName is the Verse specifier keyword, so editor UI matches uLang::SAccessLevel::KindAsCString.
 UENUM()
 enum class EVerseAccessLevel : uint8
 {
-	Public = 0,       // Unrestricted access
-	Internal = 1,     // Access limited to the current module (verse default)
-	Protected = 2,    // Access limited to the current class and subclasses
-	Private = 3,      // Access limited to the current class
-	Scoped = 4,       // Access limited to a code-specified list of modules
-	EpicInternal = 5, // Access limited to Epic code
+	Public = 0 UMETA(DisplayName = "public"),              // Unrestricted access
+	Internal = 1 UMETA(DisplayName = "internal"),          // Access limited to the current module (verse default)
+	Protected = 2 UMETA(DisplayName = "protected"),        // Access limited to the current class and subclasses
+	Private = 3 UMETA(DisplayName = "private"),            // Access limited to the current class
+	Scoped = 4 UMETA(DisplayName = "scoped"),              // Access limited to a code-specified list of modules
+	EpicInternal = 5 UMETA(DisplayName = "epic_internal"), // Access limited to Epic code
 };
 
 /**

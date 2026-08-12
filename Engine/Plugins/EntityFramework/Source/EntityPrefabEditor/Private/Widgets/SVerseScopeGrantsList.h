@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "DataStorage/Handles.h"
+#include "Layout/Geometry.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -29,7 +30,11 @@ struct TWidgetTypeTraits<SVerseScopeGrantsList>
 	static constexpr bool SupportsInvalidation() { return true; }
 };
 
-/** VerseRow is resolved once at Construct and cached; the widget assumes the row outlives it. */
+/**
+ * Editor for the scope grants on a TEDS verse path row, one row per granted path.
+ *
+ * VerseRow is resolved once at Construct and cached; the widget assumes the row outlives it.
+ */
 class SVerseScopeGrantsList : public SCompoundWidget
 {
 public:
@@ -55,13 +60,9 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/**
-	 * Re-reads the grant relation set from TEDS and rebuilds every row in EntryRowsBox to
-	 * reflect it. Called from the toolkit's PostUndo / PostRedo after the transaction annotation
-	 * has already restored TEDS state. Destroys focus / in-progress typing in SSuggestionTextBox;
-	 * that is acceptable for the undo path since the user explicitly asked for the state to roll back.
-	 */
-	void RefreshFromStorageAndRebuild();
+	//~ Begin SWidget interface
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget interface
 
 private:
 	struct FGrantEntry
@@ -73,10 +74,7 @@ private:
 		TSharedPtr<SWidget> RowWidget;
 	};
 
-	void RefreshFromStorage();
-	/** Full rebuild: clears EntryRowsBox and re-creates a slot for every entry. Called once
-	 *  from Construct after RefreshFromStorage. Not used for incremental add/delete. */
-	void RebuildAllEntrySlots();
+	void ReconcileEntriesWithStorage();
 	/** Adds a single slot to EntryRowsBox for one entry. Used by AppendEmptyEntry so existing
 	 *  entries' SSuggestionTextBox state (focus, in-progress typing, suggestion popup) survives. */
 	void AppendEntrySlot(TSharedRef<FGrantEntry> Entry);

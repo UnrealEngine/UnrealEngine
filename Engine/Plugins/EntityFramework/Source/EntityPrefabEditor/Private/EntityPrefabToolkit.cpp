@@ -3192,7 +3192,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.Padding(LabelContentPadding)
 									[
 										SNew(STextBlock)
-										.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "Access"))
+										.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "access"))
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]
@@ -3214,7 +3214,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.VAlign(VAlign_Center)
 									.Padding(ValueContentPadding)
 									[
-										SAssignNew(ReadAccessCombo, SVerseAccessSpecifierCombo)
+										SNew(SVerseAccessSpecifierCombo)
 										.Storage(DataStorage)
 										.VerseRow(VerseRow)
 										.Verb(EVerseAccessSpecifierComboVerb::Read)
@@ -3257,7 +3257,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.VAlign(VAlign_Center)
 									.Padding(ValueContentPadding)
 									[
-										SAssignNew(ReadScopeGrants, SVerseScopeGrantsList)
+										SNew(SVerseScopeGrantsList)
 										.Storage(DataStorage)
 										.VerseRow(VerseRow)
 										.Verb(EVerseAccessSpecifierComboVerb::Read)
@@ -3283,7 +3283,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.Padding(LabelContentPadding)
 									[
 										SNew(STextBlock)
-										.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "Construct Access"))
+										.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "construct access"))
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]
@@ -3305,7 +3305,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.VAlign(VAlign_Center)
 									.Padding(ValueContentPadding)
 									[
-										SAssignNew(ConstructAccessCombo, SVerseAccessSpecifierCombo)
+										SNew(SVerseAccessSpecifierCombo)
 										.Storage(DataStorage)
 										.VerseRow(VerseRow)
 										.Verb(EVerseAccessSpecifierComboVerb::Construct)
@@ -3348,7 +3348,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.VAlign(VAlign_Center)
 									.Padding(ValueContentPadding)
 									[
-										SAssignNew(ConstructScopeGrants, SVerseScopeGrantsList)
+										SNew(SVerseScopeGrantsList)
 										.Storage(DataStorage)
 										.VerseRow(VerseRow)
 										.Verb(EVerseAccessSpecifierComboVerb::Construct)
@@ -4145,23 +4145,6 @@ void FEntityPrefabToolkit::PostUndo(bool bSuccess)
 	FSelfRegisteringEditorUndoClient::PostUndo(bSuccess);
 
 	bSelectionDirty = true;
-
-	if (ReadAccessCombo.IsValid())
-	{
-		ReadAccessCombo->RefreshFromStorage();
-	}
-	if (ConstructAccessCombo.IsValid())
-	{
-		ConstructAccessCombo->RefreshFromStorage();
-	}
-	if (ReadScopeGrants.IsValid())
-	{
-		ReadScopeGrants->RefreshFromStorageAndRebuild();
-	}
-	if (ConstructScopeGrants.IsValid())
-	{
-		ConstructScopeGrants->RefreshFromStorageAndRebuild();
-	}
 }
 
 void FEntityPrefabToolkit::PostRedo(bool bSuccess)
@@ -4169,23 +4152,6 @@ void FEntityPrefabToolkit::PostRedo(bool bSuccess)
 	FSelfRegisteringEditorUndoClient::PostRedo(bSuccess);
 
 	bSelectionDirty = true;
-
-	if (ReadAccessCombo.IsValid())
-	{
-		ReadAccessCombo->RefreshFromStorage();
-	}
-	if (ConstructAccessCombo.IsValid())
-	{
-		ConstructAccessCombo->RefreshFromStorage();
-	}
-	if (ReadScopeGrants.IsValid())
-	{
-		ReadScopeGrants->RefreshFromStorageAndRebuild();
-	}
-	if (ConstructScopeGrants.IsValid())
-	{
-		ConstructScopeGrants->RefreshFromStorageAndRebuild();
-	}
 }
 
 FText FEntityPrefabToolkit::GetTabSuffix() const

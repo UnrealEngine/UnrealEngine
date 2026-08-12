@@ -5,6 +5,7 @@
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "Containers/Array.h"
 #include "DataStorage/Handles.h"
+#include "Layout/Geometry.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -55,6 +56,10 @@ struct TWidgetTypeTraits<SVerseAccessSpecifierCombo>
  * embed SVerseScopeGrantsList in their own layout (e.g. a separate panel row) and use
  * ReadAccessValue() to gate its visibility against the current column value.
  *
+ * TEDS is the source of truth and other writers (VPR sync, undo) mutate the column in place
+ * without notifying anyone, so the widget re-reads it every tick rather than relying on an
+ * external refresh call. See Tick.
+ *
  * The widget assumes Storage and VerseRow outlive the widget. VerseRow is resolved once
  * at construction and cached; it is not re-read per-frame.
  */
@@ -93,14 +98,9 @@ public:
 		RowHandle VerseRow,
 		EVerseAccessSpecifierComboVerb Verb);
 
-	/**
-	 * Re-resolves the dropdown's selected item from the current TEDS value. The label text
-	 * is bound to GetSelectionLabel and refreshes implicitly each tick, but SComboBox's
-	 * selected-item highlight (the check next to a dropdown row) only updates when something
-	 * calls SetSelectedItem. PostUndo / PostRedo must invoke this after the transaction
-	 * annotation has restored TEDS state so the highlight matches what the label shows.
-	 */
-	void RefreshFromStorage();
+	//~ Begin SWidget interface
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget interface
 
 private:
 	TOptional<EVerseAccessLevel> GetCurrentValue() const;
@@ -108,8 +108,13 @@ private:
 
 	/** Returns the Options entry whose value equals the row's current column value, or null
 	 *  when the current value does not appear in Options (e.g. Unspecified). Shared between
-	 *  Construct (initial selection seed) and RefreshFromStorage (post-undo refresh). */
+	 *  Construct (initial selection seed) and Tick (reconcile against TEDS). */
 	TSharedPtr<EVerseAccessLevel> FindOptionForCurrentValue() const;
+
+	/** Points SComboBox's cached selected item at the row's current TEDS value. SComboBox drops
+	 *  OnSelectionChanged for a pick equal to that cache, so letting it drift leaves one dropdown
+	 *  entry inert; it also drives the check mark shown next to the selected row. */
+	void RefreshSelectedItem();
 
 	/** True when the row or one of its VersePathChildOf ancestors carries FVersePathEpicInternalTag. */
 	bool ScopeAllowsEpicInternal() const;
@@ -124,6 +129,11 @@ private:
 	RowHandle VerseRow = UE::Editor::DataStorage::InvalidRowHandle;
 	EVerseAccessSpecifierComboVerb Verb = EVerseAccessSpecifierComboVerb::Read;
 	TWeakObjectPtr<UEntityPrefab> WeakPrefab;
+
+	/** Column value as of the last reconcile, so Tick can skip the work when nothing moved.
+	 *  Unset both when the column is absent and before the first read, which is the same
+	 *  state the widget would show for a row that has no column. */
+	TOptional<EVerseAccessLevel> LastObservedValue;
 
 	TArray<TSharedPtr<EVerseAccessLevel>> Options;
 
