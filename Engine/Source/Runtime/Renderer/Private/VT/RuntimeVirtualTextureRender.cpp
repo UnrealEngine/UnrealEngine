@@ -860,7 +860,10 @@ namespace RuntimeVirtualTexture
 
 		static FRHIBlendState* GetBlendState(uint8 OutputAttributeMask)
 		{
-			return TStaticBlendState< CW_RED, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One >::GetRHI();
+			FRHIBlendState* BlendDisplacement = TStaticBlendState< CW_RED, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One >::GetRHI();
+			FRHIBlendState* NoWrite = TStaticBlendState< CW_NONE >::GetRHI();
+			const bool bOutputDisplacement = (OutputAttributeMask & (1 << (uint32)(ERuntimeVirtualTextureAttributeType::Displacement))) != 0;
+			return bOutputDisplacement ? BlendDisplacement : NoWrite;
 		}
 	};
 
@@ -1269,7 +1272,9 @@ namespace RuntimeVirtualTexture
 			case ERuntimeVirtualTextureMaterialType::Displacement:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_G16, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture0"));
+					// Default/null displacement is 0.5f, the middle of the [0,1] range.
+					const FClearValueBinding ClearValueBindingGrey(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_G16, ClearValueBindingGrey, RTCreateFlags, PageCount), TEXT("RenderTexture0"));
 				}
 				if (bCompressPass)
 				{
