@@ -3298,7 +3298,7 @@ namespace uba
 
 				++foundCount;
 				StringBuffer<> logStr;
-				logStr.Appendf(TC("File %s found in directory table at offset %u of %u while searching for matches for %s (File size %llu attr %u)"), path.data, dirOffset, dirTable.m_memorySize, searchString.data, info.size, info.attributes);
+				logStr.Appendf(TC("File %s found in directory table at offset %u of %u while searching for matches for %s (File size %llu attr %u)"), path.data, dirOffset, dirTable.m_memorySize.load(), searchString.data, info.size, info.attributes);
 				process.LogLine(false, logStr.data, logType);
 
 				StringKey fileNameKey = ToStringKey(path);

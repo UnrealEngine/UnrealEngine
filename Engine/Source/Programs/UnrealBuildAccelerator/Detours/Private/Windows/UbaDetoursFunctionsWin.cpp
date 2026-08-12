@@ -1394,7 +1394,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 			g_directoryTable->m_memory = directoryTableMem;
 			g_directoryTable->m_memoryBlock.name = TC("DirSnapshotMem");
 			g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
-			DEBUG_LOG(L"Using dir table snapshot with size %u", g_directoryTable->m_memorySize);
+			DEBUG_LOG(L"Using dir table snapshot with size %u", g_directoryTable->m_memorySize.load());
 		}
 		else
 		{

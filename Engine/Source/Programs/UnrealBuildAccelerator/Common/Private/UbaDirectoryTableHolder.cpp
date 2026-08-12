@@ -1356,7 +1356,7 @@ namespace uba
 		u64 newSize = AlignUp(neededSize, u64(1024*1024));
 		if (newSize > DirTableMaxSize)
 		{
-			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMaxSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
+			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMaxSize need to be increased (Size: %llu)"), dirTable.m_memorySize.load());
 		}
 
 		u64 toCommit = newSize - m_directoryTableMemCommitted;
