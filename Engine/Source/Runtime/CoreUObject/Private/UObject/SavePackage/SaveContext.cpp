@@ -9,6 +9,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Serialization/PackageWriter.h"
+#include "String/Find.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -320,6 +321,48 @@ bool FSaveContext::IsTransient(TObjectPtr<UObject> InObject, UE::SavePackageUtil
 	return false;
 }
 
+namespace UE::SavePackageUtilities
+{
+
+/**
+ * Tests the GetName() of the given object and all of its Outers (except for its package) for invalid characters
+ * that prevent us from representing it as a SoftObjectPath. If it finds one, returns the nearest Outer that has
+ * a valid path (possibly the outermost package, guaranteed not null), and provides the object with the bad name.
+ * If it doesn't find one, OutNearestValidOuter is set to the input Object.
+ * 
+ * Due to lack of validation during object creation and save, some UObjects can have invalid names that can
+ * not be represented as SoftObjectPaths. We require SoftObjectPath representation for CookImportChecker imports.
+ * If any of the imports have such an invalid path, we report an import of their outer instead.
+ */
+static void FindInvalidObjectNameForImport(UObject* Object, UObject*& OutNearestValidOuter, UObject*& OutInvalidWitness)
+{
+	check(Object);
+	OutNearestValidOuter = Object;
+	OutInvalidWitness = nullptr;
+
+	for (UObject* Current = Object; Current;)
+	{
+		UObject* Next = Current->GetOuter();
+		if (!Next)
+		{
+			// Don't check the OuterMost name for validity; (1) PackageNames can have some extra characters not in
+			// ObjectNames, and (2) we don't want to skip checking ContentIsMissingFromCook on the entire Package.
+			break;
+		}
+		// This FindFirstOfAnyChar is equivalent to FName::IsValidXName(".:"), but is a bit cheaper.
+		// We can't handle . and : in an object name because that makes the SoftObjectPath ambiguous. None of the other
+		// characters from INVALID_OBJECTNAME_CHARACTERS are currently a problem for CookImportChecker.
+		if (UE::String::FindFirstOfAnyChar(WriteToString<256>(Current->GetFName()), { '.', ':' }) != INDEX_NONE)
+		{
+			OutInvalidWitness = OutInvalidWitness ? OutInvalidWitness : Current;
+			OutNearestValidOuter = Next;
+		}
+		Current = Next;
+	}
+}
+
+} // namespace UE::SavePackageUtilities
+
 FSavePackageResultStruct FSaveContext::GetFinalResult()
 {
 	if (Result != ESavePackageResult::Success)
@@ -369,14 +412,31 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 			ResultData.Exports.Add(Export);
 		}
 
-		ResultData.Imports.Reserve(GetImports().Num());
+		// GetImports is already a TSet, but we may add non-unique elements due to FindInvalidObjectNameForImport
+		TSet<UObject*> UniqueImports;
+		UniqueImports.Reserve(GetImports().Num());
 		for (TObjectPtr<UObject> ImportPtr : GetImports())
 		{
 			UObject* Import = ImportPtr.Get();
 			check(Import);
-			ResultData.Imports.Add(Import);
+			UObject* ValidImport;
+			UObject* InvalidWitness;
+			UE::SavePackageUtilities::FindInvalidObjectNameForImport(Import, ValidImport, InvalidWitness);
+			check(ValidImport);
+			if (ValidImport != Import)
+			{
+				check(InvalidWitness);
+				UE_LOGF(LogSavePackage, Display,
+					"InvalidImportObjectName: Package %ls has an import of object '%ls' %lswith invalid characters in its leafname '%ls'. "
+					"We will not test this object for Content is Missing from Cook errors, and will instead test its outer: '%ls'.",
+					*Package->GetName(), *Import->GetPathName(),
+					InvalidWitness == Import ? TEXT("") : TEXT("which has an outer "),
+					*InvalidWitness->GetName(), *ValidImport->GetPathName());
+			}
+			UniqueImports.Add(ValidImport);
 		}
 
+		ResultData.Imports = UniqueImports.Array();
 		ResultData.PreloadDependencies = MoveTemp(GetPreloadDependencies());
 	}
 #endif
