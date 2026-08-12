@@ -221,7 +221,7 @@ namespace EpicGames.UHT.Types
 		{
 			builder.Append("sizeof(").Append(CppTypeText).Append("), ");
 
-			if (Outer == context.OuterStruct)
+			if (Outer == context.OuterStruct && context.LegacyMode == UhtLegacyMode.NotLegacyProperty)
 			{
 				builder.Append($"sizeof({context.OuterIdentifier}), &{identifier.MakeStatics()}_SetBit, ");
 			}
@@ -247,7 +247,7 @@ namespace EpicGames.UHT.Types
 		{
 			builder.Append("(int32)sizeof(").Append(CppTypeText).Append("), ");
 			builder.Append(IsNativeBool ? "true, " : "false, ");
-			if (Outer == context.OuterStruct)
+			if (Outer == context.OuterStruct && context.LegacyMode == UhtLegacyMode.NotLegacyProperty)
 			{
 				builder.Append($"&{identifier.MakeStatics()}_SetBit, ");
 			}
@@ -321,7 +321,7 @@ namespace EpicGames.UHT.Types
 
 		private StringBuilder AppendSetBit(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			if (Outer == context.OuterStruct)
+			if (Outer == context.OuterStruct && context.LegacyMode == UhtLegacyMode.NotLegacyProperty)
 			{
 				builder.AppendTabs(tabs).Append($"static void {identifier}_SetBit(void* Obj)\r\n");
 				builder.AppendTabs(tabs).Append("{\r\n");

@@ -677,6 +677,29 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
+	/// When generating the code for a property, this represents which form of the property
+	/// is being generated.  This relates to the UhtVerseValueEmitMode value
+	/// </summary>
+	public enum UhtLegacyMode
+	{
+
+		/// <summary>
+		/// A property that isn't a legacy property is being emitted
+		/// </summary>
+		NotLegacyProperty,
+
+		/// <summary>
+		/// The wrapping VRestValue is being emitted
+		/// </summary>
+		LegacyRestValue,
+
+		/// <summary>
+		/// The wrapped legacy property is being emitted
+		/// </summary>
+		LegacyProperty,
+	}
+
+	/// <summary>
 	/// Property member context provides extra context when formatting the member declaration and definitions.
 	/// </summary>
 	public interface IUhtPropertyMemberContext : IUhtObjectLinker
@@ -692,9 +715,9 @@ namespace EpicGames.UHT.Types
 		public UhtCppIdentifier OuterIdentifier { get; }
 
 		/// <summary>
-		/// If true, we are generating the legacy version of the property
+		/// The legacy mode
 		/// </summary>
-		public bool IsLegacy { get; }
+		public UhtLegacyMode LegacyMode { get; }
 
 		/// <summary>
 		/// Return the hash code for a given object
@@ -1681,7 +1704,7 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendParamsDefStart(StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs,
 			string paramsStructName, string paramsGenFlags, bool appendOffset)
 		{
-			EPropertyFlags propertyFlags = property.Outer is not UhtProperty && context.IsLegacy ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
+			EPropertyFlags propertyFlags = property.Outer == context.OuterStruct && context.LegacyMode != UhtLegacyMode.LegacyProperty ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
 			builder
 				.AppendTabs(tabs)
 				.Append($"const UECodeGen_Private::{paramsStructName} {identifier.MakeStatics()} = {{ ")
@@ -1735,7 +1758,7 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendParamsDefEnd(StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			return builder
-				.AppendMetaDataParams(context.IsLegacy ? property.MetaData : null, identifier)
+				.AppendMetaDataParams(context.LegacyMode != UhtLegacyMode.LegacyProperty ? property.MetaData : null, identifier)
 				.Append(" };")
 				.AppendObjectHashes(property, context)
 				.Append("\r\n");
@@ -1909,7 +1932,7 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendConstInitDefStart(StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, 
 			Action<StringBuilder>? outerFunc, string? offset, int tabs, string engineClassName)
 		{
-			EPropertyFlags propertyFlags = property.Outer is not UhtProperty && context.IsLegacy ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
+			EPropertyFlags propertyFlags = property.Outer == context.OuterStruct && context.LegacyMode != UhtLegacyMode.LegacyProperty ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
 			string? typePrefix = property.HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = property.HasGetterOrSetter ? ">" : null;
 			builder.AppendTabs(tabs)
@@ -1956,7 +1979,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Only properties inside UhtStruct have a next property - properties inside other properties do not 
-			if (property.Outer is not UhtProperty && context.IsLegacy)
+			if (property.Outer == context.OuterStruct && context.LegacyMode != UhtLegacyMode.LegacyProperty)
 			{
 				ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> nexts = context.GetNextProperties();
 				builder.Append(".NextProperty = ");
@@ -1994,7 +2017,7 @@ namespace EpicGames.UHT.Types
 			}
 			builder.Append(".ElementSize = 0, "); // At present this is overridden by properties with reference to cpp type info. In future this can be used to provide size for e.g. optional properties by referencing inner property type.
 
-			if (!context.IsLegacy || property.MetaData.IsEmpty())
+			if (context.LegacyMode == UhtLegacyMode.LegacyProperty || property.MetaData.IsEmpty())
 			{
 				builder.Append("IF_WITH_METADATA(.MetaData = {},)");
 			}

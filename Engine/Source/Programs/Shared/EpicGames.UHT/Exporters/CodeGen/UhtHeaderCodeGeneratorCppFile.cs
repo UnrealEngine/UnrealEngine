@@ -1680,7 +1680,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendPropertiesDecl(StringBuilder builder, UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
 		{
-			using UhtCodeBlockComment block = new(builder, context.OuterStruct, "constinit property declarations");
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
 				using UhtConditionalMacroBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
@@ -1700,13 +1699,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.AppendLine("#if WITH_VERSE_VM");
 							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
 							{
-								context.IsLegacy = false;
+								context.LegacyMode = UhtLegacyMode.LegacyProperty;
 								builder.AppendConstInitDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-								context.IsLegacy = true;
 							}
+							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 							UhtProperty.AppendConstInitDecl(builder, property, identifier, tabs, "VRestValueProperty");
 							builder.AppendLine("#else");
 						}
+						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
 						builder.AppendConstInitDecl(property, context, identifier, tabs);
 						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
@@ -1738,13 +1738,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.AppendLine("#if WITH_VERSE_VM");
 							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
 							{
-								context.IsLegacy = false;
+								context.LegacyMode = UhtLegacyMode.LegacyProperty;
 								builder.AppendParamsDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-								context.IsLegacy = true;
 							}
+							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 							UhtProperty.AppendParamsDecl(builder, identifier, tabs, "FVerseValuePropertyParams");
 							builder.AppendLine("#else");
 						}
+						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
 						builder.AppendParamsDecl(property, context, identifier, tabs);
 						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
@@ -1765,7 +1766,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder;
 			}
 
-			using UhtCodeBlockComment block = new(builder, context.OuterStruct, "Property Definitions");
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
 				using UhtConditionalMacroBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
@@ -1779,23 +1779,25 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.AppendLine("#if WITH_VERSE_VM");
 						if (emitMode == UhtVerseValueEmitMode.WithLegacy)
 						{
-							context.IsLegacy = false;
+							context.LegacyMode = UhtLegacyMode.LegacyProperty;
 							builder.AppendConstInitDef(property, context, identifier.AppendSuffix("_Legacy"), (builder) => property.AppendConstInitPtr(builder, identifier, tabs, ""), "0", tabs);
-							context.IsLegacy = true;
+							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 							UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
-							context.IsLegacy = false;
+							context.LegacyMode = UhtLegacyMode.LegacyProperty;
 							property.AppendConstInitPtr(builder, identifier.AppendSuffix("_Legacy"), 0, ", ");
-							context.IsLegacy = true;
+							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 							UhtProperty.AppendConstInitDefEnd(builder, property, context);
 						}
 						else
 						{
+							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 							UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
 							builder.Append("nullptr, ");
 							UhtProperty.AppendConstInitDefEnd(builder, property, context);
 						}
 						builder.AppendLine("#else");
 					}
+					context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
 					builder.AppendConstInitDef(property, context, identifier, null, null, tabs);
 					if (emitMode != UhtVerseValueEmitMode.AsIs)
 					{
@@ -1818,19 +1820,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.AppendLine("#if WITH_VERSE_VM");
 							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
 							{
-								context.IsLegacy = false;
+								context.LegacyMode = UhtLegacyMode.LegacyProperty;
 								builder.AppendParamsDef(property, context, identifier.AppendSuffix("_Legacy"), "0", tabs);
-								context.IsLegacy = true;
+								context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 								UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseLegacyValue", true);
 								UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
 							}
 							else
 							{
+								context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 								UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseValue", true);
 								UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
 							}
 							builder.AppendLine("#else");
 						}
+						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
 						builder.AppendParamsDef(property, context, identifier, null, tabs);
 						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{
@@ -1849,13 +1853,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.AppendLine("#if WITH_VERSE_VM");
 							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
 							{
-								context.IsLegacy = false;
+								context.LegacyMode = UhtLegacyMode.LegacyProperty;
 								builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
-								context.IsLegacy = true;
 							}
+							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
 							UhtProperty.AppendParamsPtr(builder, identifier, tabs + 1);
 							builder.AppendLine("#else");
 						}
+						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
 						builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1);
 						if (emitMode != UhtVerseValueEmitMode.AsIs)
 						{

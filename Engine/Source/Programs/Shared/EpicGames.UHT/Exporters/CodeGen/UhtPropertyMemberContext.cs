@@ -38,7 +38,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		public UhtCppIdentifier OuterIdentifier => _outerIdentifier;
 
-		public bool IsLegacy { get; set; } = true;
+		public UhtLegacyMode LegacyMode { get; set; } = UhtLegacyMode.NotLegacyProperty;
 
 		public bool IsCrossModuleRef(UhtObject obj) => _linker.IsCrossModuleRef(obj);
 
