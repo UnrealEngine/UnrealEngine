@@ -312,7 +312,7 @@ void UDeformableSKMClothingAssetBase::OnModelChanged()
 		TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingBindings;
 		UE::Chaos::Deformable::Private::UnbindClothingAndBackup(*SkeletalMesh, *this, ClothingBindings);
 		UE::Chaos::Deformable::Private::RestoreClothingFromBackup(*SkeletalMesh, *this, ClothingBindings);
-		SkeletalMesh->InvalidateDeriveDataCacheGUID();  // The DDC key only changes with the ClothingAsset GUID, but a model change still requires a mesh rebuild
+		SkeletalMesh->InvalidateDeriveDataCacheGUID();  // Force the render data to rebuild
 	}
 
 	// Invalidate the transient simulation model.

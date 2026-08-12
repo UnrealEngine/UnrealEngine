@@ -164,6 +164,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return AssetGuid;
 	}
 
+	/**
+	 * Guid folded into a bound skeletal mesh's derived data key,
+	 * so a change to this clothing data re-keys its render data instead of colliding.
+	 * The default invalid guid contributes nothing, leaving other clothing unchanged.
+	 */
+	virtual FGuid GetRenderDataKeyGuid() const
+	{
+		return FGuid();
+	}
+
 protected:
 
 	/** The asset factory should have access, as it will assign the asset guid when building assets */

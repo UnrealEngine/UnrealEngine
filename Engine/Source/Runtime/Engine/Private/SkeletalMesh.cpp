@@ -255,6 +255,46 @@ FSkeletalMeshClothBuildParams::FSkeletalMeshClothBuildParams()
 }
 
 #if WITH_EDITOR
+// Fold each bound section's cloth render data guid into the derived data key in section order
+static void AppendClothingRenderDataToDDCKey(const USkeletalMesh& SkeletalMesh, FString& OutKeySuffix)
+{
+	// Map each clothing asset's binding guid to its render data guid
+	TMap<FGuid, FGuid> BindingToRenderDataGuid;
+	for (const UClothingAssetBase* const ClothingAsset : SkeletalMesh.GetMeshClothingAssets())
+	{
+		if (ClothingAsset)
+		{
+			if (const FGuid RenderDataKeyGuid = ClothingAsset->GetRenderDataKeyGuid(); RenderDataKeyGuid.IsValid())
+			{
+				BindingToRenderDataGuid.Add(ClothingAsset->GetAssetGuid(), RenderDataKeyGuid);
+			}
+		}
+	}
+	if (BindingToRenderDataGuid.IsEmpty())
+	{
+		return;
+	}
+
+	// Append each bound section's LOD index, section index, and render data guid, so moving a cloth to another section re-keys
+	const TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMesh.GetImportedModel()->LODModels;
+	for (int32 LODIndex = 0; LODIndex < LODModels.Num(); ++LODIndex)
+	{
+		const FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			if (Section.ClothingData.AssetGuid.IsValid())
+			{
+				if (const FGuid* const RenderDataKeyGuid = BindingToRenderDataGuid.Find(Section.ClothingData.AssetGuid))
+				{
+					OutKeySuffix += FString::Printf(TEXT("%d_%d_"), LODIndex, SectionIndex);
+					OutKeySuffix += RenderDataKeyGuid->ToString(EGuidFormats::Digits);
+				}
+			}
+		}
+	}
+}
+
 FScopedSkeletalMeshPostEditChange::FScopedSkeletalMeshPostEditChange(USkeletalMesh* InSkeletalMesh, bool InbCallPostEditChange /*= true*/, bool InbReregisterComponents /*= true*/)
 {
 	SkeletalMesh = nullptr;
@@ -6024,6 +6064,8 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	KeySuffix += TmpPartialKeySuffix;
 	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
 	KeySuffix += TmpPartialKeySuffix;
+
+	AppendClothingRenderDataToDDCKey(*this, KeySuffix);
 
 	//Add the max gpu bone per section (deprecated, kept for DDC key backward compatibility)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

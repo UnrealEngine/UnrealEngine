@@ -68,6 +68,7 @@ private:
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
 	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;
 #endif  // #if WITH_EDITOR
+	virtual FGuid GetRenderDataKeyGuid() const override;
 	//~ End UClothingAssetBase Interface
 
 	//~ Begin UObject Interface

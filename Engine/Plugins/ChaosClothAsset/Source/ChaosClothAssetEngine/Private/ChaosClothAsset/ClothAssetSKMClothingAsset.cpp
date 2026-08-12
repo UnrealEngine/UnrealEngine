@@ -97,6 +97,17 @@ void UChaosClothAssetSKMClothingAsset::RebuildTransientSimulationModel(const USk
 	}
 }
 
+FGuid UChaosClothAssetSKMClothingAsset::GetRenderDataKeyGuid() const
+{
+	// Rolls whenever the cloth simulation model is rebuilt, so bound meshes re-key on a cloth change
+	const int32 ClothSimulationModelIndex = GetSimulationModelIndex();
+	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
+	{
+		return Asset->GetAssetGuid(ClothSimulationModelIndex);
+	}
+	return FGuid();
+}
+
 #if WITH_EDITOR
 void UChaosClothAssetSKMClothingAsset::SetAsset(const UChaosClothAssetBase* InAsset)
 {
