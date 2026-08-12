@@ -249,14 +249,28 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Try to launch a local process, and produce a friendly error message if it fails.
+		/// Takes ownership of <paramref name="LocalProcess"/> and disposes it before returning; callers must not
+		/// wrap it in their own using block or access it (including StartInfo) after calling this.
 		/// </summary>
-		public static int RunLocalProcess(Process LocalProcess)
+		public static int RunLocalProcess(Process LocalProcess, TimeSpan? Timeout = null)
 		{
 			int ExitCode = -1;
 
 			// release all process resources
 			using (LocalProcess)
 			{
+				// validate before starting the process, so a bad Timeout can't leave an orphaned child running
+				int TimeoutMilliseconds = 0;
+				if (Timeout.HasValue)
+				{
+					double TotalMilliseconds = Timeout.Value.TotalMilliseconds;
+					if (TotalMilliseconds < 0.0 || TotalMilliseconds > int.MaxValue)
+					{
+						throw new ArgumentOutOfRangeException(nameof(Timeout), Timeout.Value, "Timeout must be between zero and int.MaxValue milliseconds.");
+					}
+					TimeoutMilliseconds = (int)TotalMilliseconds;
+				}
+
 				LocalProcess.StartInfo.UseShellExecute = false;
 				LocalProcess.StartInfo.RedirectStandardOutput = true;
 				LocalProcess.StartInfo.RedirectStandardError = true;
@@ -267,10 +281,33 @@ namespace UnrealBuildTool
 					LocalProcess.Start();
 					LocalProcess.BeginOutputReadLine();
 					LocalProcess.BeginErrorReadLine();
-					LocalProcess.WaitForExit();
+					if (Timeout.HasValue)
+					{
+						if (!LocalProcess.WaitForExit(TimeoutMilliseconds))
+						{
+							LocalProcess.Kill(entireProcessTree: true);
+							throw new BuildException("Process did not exit within {0}, killed: {1} {2}", Timeout.Value, LocalProcess.StartInfo.FileName, LocalProcess.StartInfo.Arguments);
+						}
+
+						// The bounded overload above only waits for the process handle to signal; it doesn't
+						// guarantee the async stdout/stderr readers have drained. The parameterless WaitForExit()
+						// does that, but blocks until the redirected pipes hit EOF, which can hang forever if an
+						// orphaned descendant (e.g. actool under a wedged CoreSimulatorService) inherited the
+						// write ends. Run it on a worker thread so the drain itself stays bounded by Timeout.
+						// LocalProcess has already exited at this point, so there's nothing left of it to kill;
+						// an orphaned descendant that's still holding the pipe open isn't reachable through it.
+						if (!Task.Run(() => LocalProcess.WaitForExit()).Wait(Timeout.Value))
+						{
+							throw new BuildException("Process exited but output streams did not close within {0}, likely an orphaned child: {1} {2}", Timeout.Value, LocalProcess.StartInfo.FileName, LocalProcess.StartInfo.Arguments);
+						}
+					}
+					else
+					{
+						LocalProcess.WaitForExit();
+					}
 					ExitCode = LocalProcess.ExitCode;
 				}
-				catch (Exception ex)
+				catch (Exception ex) when (ex is not BuildException)
 				{
 					throw new BuildException(ex, "Failed to start local process for action (\"{0}\"): {1} {2}", ex.Message, LocalProcess.StartInfo.FileName, LocalProcess.StartInfo.Arguments);
 				}

@@ -163,14 +163,42 @@ namespace UnrealBuildTool
 					FileReference.Delete(OutputFile);
 				}
 
-				// Run the process locally
-				using (Process Process = new Process())
+				// Run the process locally. Utils.RunLocalProcess takes ownership of the Process and disposes it
+				// internally, so nothing here may touch it (not even StartInfo) once that call returns.
+				// Resolve everything that can throw BEFORE constructing the Process, so a failure here can't
+				// leak an undisposed instance.
+				string ProcessFileName = "/usr/bin/xcrun";
+				string ProcessArguments = IOSToolChain.GetAssetCatalogArgs(Platform, ResourcesDir.FullName, OutputFile.Directory.FullName);
+
+				Process Process = new Process();
+				Process.StartInfo.FileName = ProcessFileName;
+				Process.StartInfo.Arguments = ProcessArguments;
+				Process.StartInfo.UseShellExecute = false;
+
+				// capture actool's stdout/stderr so a real compile failure (bad icon dimensions, missing
+				// Contents.json, unsupported idiom, etc.) has actionable diagnostics, not just an exit code
+				StringBuilder CapturedOutput = new StringBuilder();
+				DataReceivedEventHandler OnOutput = (Sender, Args) =>
 				{
-					Process.StartInfo.FileName = "/usr/bin/xcrun";
-					Process.StartInfo.Arguments = IOSToolChain.GetAssetCatalogArgs(Platform, ResourcesDir.FullName, OutputFile.Directory.FullName);
-					;
-					Process.StartInfo.UseShellExecute = false;
-					Utils.RunLocalProcess(Process);
+					if (Args.Data != null)
+					{
+						Logger.LogInformation("{Output}", Args.Data);
+						lock (CapturedOutput)
+						{
+							CapturedOutput.AppendLine(Args.Data);
+						}
+					}
+				};
+				Process.OutputDataReceived += OnOutput;
+				Process.ErrorDataReceived += OnOutput;
+
+				// actool can hang forever if CoreSimulatorService is wedged on the host (resolving device idioms
+				// for the asset catalog kickstarts it via XPC); bound it so a bad Mac fails the build instead of
+				// hanging the farm node indefinitely.
+				int ExitCode = Utils.RunLocalProcess(Process, TimeSpan.FromMinutes(5));
+				if (ExitCode != 0)
+				{
+					throw new BuildException("Failed to generate the asset catalog (exit code {0}): {1} {2}\n{3}", ExitCode, ProcessFileName, ProcessArguments, CapturedOutput.ToString());
 				}
 			}
 		}
