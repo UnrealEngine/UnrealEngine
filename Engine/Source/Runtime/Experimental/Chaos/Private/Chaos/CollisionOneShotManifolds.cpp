@@ -685,7 +685,7 @@ namespace Chaos
 		template<typename ConvexImplicitType>
 		void CheckPlaneIndex(const int32 PlaneIndex, const ConvexImplicitType& Convex, const FVec3 X, const FVec3 N, const FReal MaxDistance, const int32 VertexIndex)
 		{
-			CHAOS_COLLISIONERROR_CLOG(PlaneIndex == INDEX_NONE, TEXT("SelectContactPlane: Invalid PlaneIndex %d, X: [%f, %f, %f], N: [%f, %f, %f], MaxDistance: %f, VertexIndex: %d\n%s"), PlaneIndex, X.X, X.Y, X.Z, N.X, N.Y, N.Z, MaxDistance, VertexIndex, *Convex.ToString());
+			CHAOS_COLLISIONERROR_CLOGF(PlaneIndex == INDEX_NONE, "SelectContactPlane: Invalid PlaneIndex %d, X: [%f, %f, %f], N: [%f, %f, %f], MaxDistance: %f, VertexIndex: %d\n%ls", PlaneIndex, X.X, X.Y, X.Z, N.X, N.Y, N.Z, MaxDistance, VertexIndex, *Convex.ToString());
 			CHAOS_COLLISIONERROR_ENSURE(PlaneIndex != INDEX_NONE);
 		}
 
@@ -811,7 +811,7 @@ namespace Chaos
 		template<typename ConvexImplicitType>
 		bool CheckVertexIndex(const ConvexImplicitType& Convex, const int32 VertexIndex)
 		{
-			CHAOS_COLLISIONERROR_CLOG(VertexIndex == INDEX_NONE, TEXT("GJKContactPointMargin invalid vertex index %d %s"), VertexIndex, *Convex.ToString());
+			CHAOS_COLLISIONERROR_CLOGF(VertexIndex == INDEX_NONE, "GJKContactPointMargin invalid vertex index %d %ls", VertexIndex, *Convex.ToString());
 			CHAOS_COLLISIONERROR_ENSURE(VertexIndex != INDEX_NONE);
 			return VertexIndex != INDEX_NONE;
 		}

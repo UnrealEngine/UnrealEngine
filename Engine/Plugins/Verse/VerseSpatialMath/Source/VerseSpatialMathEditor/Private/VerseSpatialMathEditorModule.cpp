@@ -17,7 +17,7 @@ public:
 
 	virtual void StartupModule() override
 	{
-		VERSE_LOG(Verbose, TEXT("FVerseSpatialMathEditorModule::StartupModule"));
+		VERSE_LOGF(Verbose, "FVerseSpatialMathEditorModule::StartupModule");
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		RegisteredCustomPropertyLayoutName = StaticStruct<FVTransform>()->GetFName();
@@ -29,7 +29,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		VERSE_LOG(Verbose, TEXT("FVerseSpatialMathEditorModule::ShutdownModule"));
+		VERSE_LOGF(Verbose, "FVerseSpatialMathEditorModule::ShutdownModule");
 
 		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 		{

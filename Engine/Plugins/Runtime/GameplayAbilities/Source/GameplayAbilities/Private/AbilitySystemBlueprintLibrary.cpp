@@ -60,9 +60,9 @@ FGameplayTagChangedEventWrapperSpec::~FGameplayTagChangedEventWrapperSpec()
 		UAbilitySystemComponent* AbilitySystemComponent = AbilitySystemComponentWk.Get();
 		if (IsValid(AbilitySystemComponent))
 		{
-			ABILITY_LOG(
+			ABILITY_LOGF(
 				Error, 
-				TEXT("~FGameplayTagChangedEventWrapperSpec: our bound spec is being destroyed but we still have %d delegate bindings bound to the ASC on '%s'! Please cache off the Bound delegate handle and unbind it when finished."),
+				"~FGameplayTagChangedEventWrapperSpec: our bound spec is being destroyed but we still have %d delegate bindings bound to the ASC on '%ls'! Please cache off the Bound delegate handle and unbind it when finished.",
 				RemainingDelegateBindingsCount,
 				*GetNameSafe(AbilitySystemComponent->GetOwner()));
 		}
@@ -99,7 +99,7 @@ void UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(AActor* Actor, FGa
 		}
 		else
 		{
-			ABILITY_LOG(Error, TEXT("UAbilitySystemBlueprintLibrary::SendGameplayEventToActor: Invalid ability system component retrieved from Actor %s. EventTag was %s"), *Actor->GetName(), *EventTag.ToString());
+			ABILITY_LOGF(Error, "UAbilitySystemBlueprintLibrary::SendGameplayEventToActor: Invalid ability system component retrieved from Actor %ls. EventTag was %ls", *Actor->GetName(), *EventTag.ToString());
 		}
 	}
 }
@@ -484,7 +484,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::MakeSpecHandle(UGamepl
 	const FString InstigatorName = InInstigator ? InInstigator->GetActorNameOrLabel() : TEXT("None");
 	const FString CauserName = InEffectCauser ? InEffectCauser->GetActorNameOrLabel() : TEXT("None");
 
-	ABILITY_LOG(Warning, TEXT("[%hs] called with null GameplayEffect. Instigator: %s, Causer: %s"), __func__, *InstigatorName, *CauserName);
+	ABILITY_LOGF(Warning, "[%s] called with null GameplayEffect. Instigator: %ls, Causer: %ls", __func__, *InstigatorName, *CauserName);
 	
 	return FGameplayEffectSpecHandle();
 }
@@ -499,7 +499,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::MakeSpecHandleByClass(
 		return FGameplayEffectSpecHandle(new FGameplayEffectSpec(GameplayEffectCDO, FGameplayEffectContextHandle(EffectContext), Level));
 	}
 
-	ABILITY_LOG(Warning, TEXT("%hs was called with invalid GameplayEffect"), __func__);
+	ABILITY_LOGF(Warning, "%s was called with invalid GameplayEffect", __func__);
 	return FGameplayEffectSpecHandle();
 }
 
@@ -854,7 +854,7 @@ FTransform UAbilitySystemBlueprintLibrary::GetInstigatorTransform(FGameplayCuePa
 		return InstigatorActor->GetTransform();
 	}
 
-	ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::GetInstigatorTransform called on GameplayCue with no valid instigator"));
+	ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::GetInstigatorTransform called on GameplayCue with no valid instigator");
 	return FTransform::Identity;
 }
 
@@ -995,7 +995,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AssignSetByCallerMagni
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AssignSetByCallerMagnitude called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AssignSetByCallerMagnitude called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1010,7 +1010,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AssignTagSetByCallerMa
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AssignSetByCallerTagMagnitude called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AssignSetByCallerTagMagnitude called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1025,7 +1025,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::SetDuration(FGameplayE
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::SetDuration called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::SetDuration called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1040,7 +1040,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddGrantedTag(FGamepla
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AddGrantedTag called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AddGrantedTag called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1055,7 +1055,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddGrantedTags(FGamepl
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AddGrantedTags called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AddGrantedTags called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1081,7 +1081,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddAssetTag(FGameplayE
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AddEffectTag called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AddEffectTag called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1096,7 +1096,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddAssetTags(FGameplay
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AddEffectTags called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AddEffectTags called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1123,7 +1123,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AddLinkedGameplayEffectSpec called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AddLinkedGameplayEffectSpec called with invalid SpecHandle");
 	}
 
 	return SpecHandle;
@@ -1145,7 +1145,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemBlueprintLibrary::AddLinkedGameplayEffectSpec called with invalid SpecHandle"));
+		ABILITY_LOGF(Warning, "UAbilitySystemBlueprintLibrary::AddLinkedGameplayEffectSpec called with invalid SpecHandle");
 	}
 
 	return LinkedSpecHandle;
@@ -1162,7 +1162,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::SetStackCount(FGamepla
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("%s called with invalid SpecHandle"), ANSI_TO_TCHAR(__func__));
+		ABILITY_LOGF(Warning, "%s called with invalid SpecHandle", __func__);
 	}
 	return SpecHandle;
 }
@@ -1176,7 +1176,7 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::SetStackCountToMax(FGa
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("%s called with invalid SpecHandle"), ANSI_TO_TCHAR(__func__));
+		ABILITY_LOGF(Warning, "%s called with invalid SpecHandle", __func__);
 	}
 	return SpecHandle;
 }
@@ -1189,7 +1189,7 @@ FGameplayEffectContextHandle UAbilitySystemBlueprintLibrary::GetEffectContext(FG
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("%s called with invalid SpecHandle"), ANSI_TO_TCHAR(__func__));
+		ABILITY_LOGF(Warning, "%s called with invalid SpecHandle", __func__);
 	}
 
 	return FGameplayEffectContextHandle();
@@ -1205,7 +1205,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("%s called with invalid SpecHandle"), ANSI_TO_TCHAR(__func__));
+		ABILITY_LOGF(Warning, "%s called with invalid SpecHandle", __func__);
 	}
 
 	TArray<FGameplayEffectSpecHandle> Handles;
@@ -1405,7 +1405,7 @@ bool UAbilitySystemBlueprintLibrary::IsDurationGameplayEffectSpecHandle(FGamepla
 		return Handle.Data->Def->DurationPolicy != EGameplayEffectDurationType::Instant;
 	}
 
-	ABILITY_LOG(Warning, TEXT("IsDurationGameplayEffectSpecHandle called on invalid handle"));
+	ABILITY_LOGF(Warning, "IsDurationGameplayEffectSpecHandle called on invalid handle");
 	return false;
 }
 
@@ -1416,7 +1416,7 @@ EGameplayEffectDurationType UAbilitySystemBlueprintLibrary::GetDurationPolicyFro
 		return Handle.Data->Def->DurationPolicy;
 	}
 
-	ABILITY_LOG(Warning, TEXT("GetDurationPolicyFromGameplayEffectSpecHandle called on invalid handle"));
+	ABILITY_LOGF(Warning, "GetDurationPolicyFromGameplayEffectSpecHandle called on invalid handle");
 	return EGameplayEffectDurationType::Instant;
 }
 
@@ -1460,7 +1460,7 @@ const UGameplayEffect* UAbilitySystemBlueprintLibrary::GetGameplayEffectFromActi
 		return ASC->GetGameplayEffectCDO(ActiveHandle);
 	}
 
-	ABILITY_LOG(Error, TEXT("GetGameplayAbilityFromSpecHandle() called with an invalid Active Gameplay Effect Handle"));
+	ABILITY_LOGF(Error, "GetGameplayAbilityFromSpecHandle() called with an invalid Active Gameplay Effect Handle");
 
 	return nullptr;
 }
@@ -1492,7 +1492,7 @@ const UGameplayAbility* UAbilitySystemBlueprintLibrary::GetGameplayAbilityFromSp
 	// validate the ASC
 	if (!AbilitySystem)
 	{
-		ABILITY_LOG(Error, TEXT("GetGameplayAbilityFromSpecHandle() called with an invalid Ability System Component"));
+		ABILITY_LOGF(Error, "GetGameplayAbilityFromSpecHandle() called with an invalid Ability System Component");
 
 		bIsInstance = false;
 		return nullptr;
@@ -1502,7 +1502,7 @@ const UGameplayAbility* UAbilitySystemBlueprintLibrary::GetGameplayAbilityFromSp
 	FGameplayAbilitySpec* AbilitySpec = AbilitySystem->FindAbilitySpecFromHandle(AbilitySpecHandle);
 	if (!AbilitySpec)
 	{
-		ABILITY_LOG(Error, TEXT("GetGameplayAbilityFromSpecHandle() Ability Spec not found on passed Ability System Component"));
+		ABILITY_LOGF(Error, "GetGameplayAbilityFromSpecHandle() Ability Spec not found on passed Ability System Component");
 
 		bIsInstance = false;
 		return nullptr;

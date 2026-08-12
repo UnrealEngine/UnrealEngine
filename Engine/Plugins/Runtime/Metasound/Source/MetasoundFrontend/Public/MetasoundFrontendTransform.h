@@ -19,7 +19,8 @@ struct FMetaSoundFrontendDocumentBuilder;
 struct FMetaSoundFrontendPresetTemplate;
 
 
-#define	METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::bVersioningLoggingEnabled) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
+#define	METASOUND_VERSIONING_LOGF(Verbosity, Format, ...) if (DocumentTransform::bVersioningLoggingEnabled) { UE_LOGF(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
+#define	METASOUND_VERSIONING_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "METASOUND_VERSIONING_LOG has been deprecated, please use METASOUND_VERSIONING_LOGF instead.") if (DocumentTransform::bVersioningLoggingEnabled) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
 
 namespace Metasound::Frontend
 {

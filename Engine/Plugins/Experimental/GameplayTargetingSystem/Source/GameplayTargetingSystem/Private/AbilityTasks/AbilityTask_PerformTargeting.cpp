@@ -25,7 +25,7 @@ void UAbilityTask_PerformTargeting::Activate()
 
 			if (bPerformAsync)
 			{
-				TARGETING_LOG(Verbose, TEXT("Starting async targeting ability task"));
+				TARGETING_LOGF(Verbose, "Starting async targeting ability task");
 
 				FTargetingAsyncTaskData& AsyncTaskData = FTargetingAsyncTaskData::FindOrAdd(TargetingHandle);
 				AsyncTaskData.bReleaseOnCompletion = true;
@@ -34,7 +34,7 @@ void UAbilityTask_PerformTargeting::Activate()
 			}
 			else
 			{
-				TARGETING_LOG(Verbose, TEXT("Starting immediate targeting ability task"));
+				TARGETING_LOGF(Verbose, "Starting immediate targeting ability task");
 
 				FTargetingImmediateTaskData& ImmeidateTaskData = FTargetingImmediateTaskData::FindOrAdd(TargetingHandle);
 				ImmeidateTaskData.bReleaseOnCompletion = true;
@@ -47,7 +47,7 @@ void UAbilityTask_PerformTargeting::Activate()
 	}
 	else
 	{
-		TARGETING_LOG(Error, TEXT("%s called with an invalid source actor!"), ANSI_TO_TCHAR(__FUNCTION__));
+		TARGETING_LOGF(Error, "%s called with an invalid source actor!", __FUNCTION__);
 		EndTask();
 	}
 }

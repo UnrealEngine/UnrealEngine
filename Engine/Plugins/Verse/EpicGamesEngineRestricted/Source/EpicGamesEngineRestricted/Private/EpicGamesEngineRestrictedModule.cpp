@@ -18,14 +18,14 @@ public:
 
 void FEpicGamesEngineRestrictedModule::StartupModule()
 {
-	EPICGAMESENGINERESTRICTED_LOG(Verbose, TEXT("EpicGamesEngineRestricted: StartupModule"));
+	EPICGAMESENGINERESTRICTED_LOGF(Verbose, "EpicGamesEngineRestricted: StartupModule");
 
 	AttribHandler.RegisterHandlerForAttributes();
 }
 
 void FEpicGamesEngineRestrictedModule::ShutdownModule()
 {
-	EPICGAMESENGINERESTRICTED_LOG(Verbose, TEXT("EpicGamesEngineRestricted: ShutdownModule"));
+	EPICGAMESENGINERESTRICTED_LOGF(Verbose, "EpicGamesEngineRestricted: ShutdownModule");
 }
 
 IEpicGamesEngineRestrictedModule& IEpicGamesEngineRestrictedModule::Get()

@@ -322,7 +322,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	const bool bIsNetActor = ULevel::IsNetActor(Actor);
 	if (!bIsNetActor)
 	{
-		UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("Actor %s doesn't have a NetRole."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, VeryVerbose, "Actor %ls doesn't have a NetRole.", ToCStr(GetFullNameSafe(Actor)));
 		return FNetRefHandle::GetInvalid();
 	}
 
@@ -330,51 +330,51 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	{
 		if (Actor->GetLocalRole() != ROLE_Authority)
 		{
-			UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("Actor %s NetRole isn't Authority."), ToCStr(GetFullNameSafe(Actor)));
+			UE_LOGF_BRIDGEID(LogIris, VeryVerbose, "Actor %ls NetRole isn't Authority.", ToCStr(GetFullNameSafe(Actor)));
 			return FNetRefHandle::GetInvalid();
 		}
 	}
 
 	if (Actor->IsActorBeingDestroyed() || !IsValid(Actor) || Actor->IsUnreachable())
 	{
-		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Actor %s is being destroyed or unreachable and can't be replicated."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, Verbose, "Actor %ls is being destroyed or unreachable and can't be replicated.", ToCStr(GetFullNameSafe(Actor)));
 		return FNetRefHandle::GetInvalid();
 	}
 
 	if (!Actor->GetIsReplicated())
 	{
-		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Actor %s is not supposed to be replicated."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, Verbose, "Actor %ls is not supposed to be replicated.", ToCStr(GetFullNameSafe(Actor)));
 		return FNetRefHandle::GetInvalid();
 	}
 
 	if (Actor->GetTearOff())
 	{
-		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Actor %s is torn off and should not be replicated."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, Verbose, "Actor %ls is torn off and should not be replicated.", ToCStr(GetFullNameSafe(Actor)));
 		return FNetRefHandle::GetInvalid();
 	}
 
 	if (!Actor->IsActorInitialized())
 	{
-		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("Actor %s is not initialized and won't be replicated."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, Warning, "Actor %ls is not initialized and won't be replicated.", ToCStr(GetFullNameSafe(Actor)));
 		return FNetRefHandle::GetInvalid();
 	}
 
 	if (!ensureMsgf(Actor->HasActorBegunPlay() || Actor->IsActorBeginningPlay(), TEXT("Actor %s hasn't begun or isn't beginning play in OnReplicationStartedForIris."), ToCStr(GetFullNameSafe(Actor))))
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Actor %s hasn't begun or isn't beginning play in OnReplicationStartedForIris."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Actor %ls hasn't begun or isn't beginning play in OnReplicationStartedForIris.", ToCStr(GetFullNameSafe(Actor)));
 		return FNetRefHandle::GetInvalid();
 	}
 
 	if (!NetDriver)
 	{
-		UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("There's no NetDriver so nothing can be replicated."));
+		UE_LOGF_BRIDGEID(LogIris, VeryVerbose, "There's no NetDriver so nothing can be replicated.");
 		return FNetRefHandle::GetInvalid();
 	}
 
 
 	if (!NetDriver->ShouldReplicateActor(Actor))
 	{
-		UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("Actor %s doesn't want to replicate with NetDriver %s."), ToCStr(GetFullNameSafe(Actor)), ToCStr(NetDriver->GetName()));
+		UE_LOGF_BRIDGEID(LogIris, VeryVerbose, "Actor %ls doesn't want to replicate with NetDriver %ls.", ToCStr(GetFullNameSafe(Actor)), ToCStr(NetDriver->GetName()));
 		return FNetRefHandle::GetInvalid();
 	}
 
@@ -397,7 +397,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	{
 		// Ensure the first time to get attention!
 		ensureMsgf(false, TEXT("Actor %s does not replicate subobjects using the registered SubObjectsLists, SubObjects will not replicate properly"), ToCStr(GetFullNameSafe(Actor)));
-		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("Actor %s does not replicate subobjects using the registered SubObjectsLists, SubObjects will not replicate properly"), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF_BRIDGEID(LogIris, Warning, "Actor %ls does not replicate subobjects using the registered SubObjectsLists, SubObjects will not replicate properly", ToCStr(GetFullNameSafe(Actor)));
 	}
 
 	FActorReplicationParams ActorParams;
@@ -535,7 +535,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingComponent(FNetR
 
 		if (!SubObject->IsUsingRegisteredSubObjectList())
 		{
-			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("ActorComponent %s does not replicate subobjects using the registered SubObjectsLists, SubObjects might not replicate properly."), ToCStr(GetFullNameSafe(SubObject)));
+			UE_LOGF_BRIDGEID(LogIris, Warning, "ActorComponent %ls does not replicate subobjects using the registered SubObjectsLists, SubObjects might not replicate properly.", ToCStr(GetFullNameSafe(SubObject)));
 		}
 
 		if (RepComponentInfo == nullptr || RepComponentInfo->NetCondition == ELifetimeCondition::COND_Never)
@@ -1285,7 +1285,7 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 		return;
 	}
 
-	UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("ActorChangedLevel: Actor %s from PreviousLevel %s"), *GetFullNameSafe(Actor), *GetFullNameSafe(PreviousLevel));
+	UE_LOGF_BRIDGEID(LogIris, Verbose, "ActorChangedLevel: Actor %ls from PreviousLevel %ls", *GetFullNameSafe(Actor), *GetFullNameSafe(PreviousLevel));
 
 	if (!UE::Net::Private::ShouldIncludeRootObjectInLevelGroups(Actor))
 	{
@@ -1302,12 +1302,12 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 		UE::Net::FNetObjectGroupHandle PreviousContainerGroup = GetContainerGroup(PreviousLevel);
 		if (GetReplicationSystem()->IsInGroup(PreviousContainerGroup, ActorRefHandle))
 		{
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("ActorChangedLevel: removing %s from GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousContainerGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
+			UE_LOGF_BRIDGEID(LogIris, Verbose, "ActorChangedLevel: removing %ls from GroupIndex: %u PreviousLevel: %ls", *ActorRefHandle.ToString(), PreviousContainerGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
 			GetReplicationSystem()->RemoveFromGroup(PreviousContainerGroup, ActorRefHandle);
 		}
 		else if (PreviousContainerGroup.IsValid())
 		{
-			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("ActorChangedLevel: %s not found in GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousContainerGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
+			UE_LOGF_BRIDGEID(LogIris, Warning, "ActorChangedLevel: %ls not found in GroupIndex: %u PreviousLevel: %ls", *ActorRefHandle.ToString(), PreviousContainerGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
 		}
 	}
 
@@ -1365,7 +1365,7 @@ void UEngineReplicationBridge::AddRootObjectToContainerGroup(const UObject* Root
 
 				LevelGroup = CreateContainerGroup(Level, *LevelGroupPackageUniqueName);
 
-				UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Created new GroupIndex: %u for Level: %s using Package Unique Name: %s"), LevelGroup.GetGroupIndex(), ToCStr(PackageName), ToCStr(LevelGroupPackageUniqueName));
+				UE_LOGF_BRIDGEID(LogIris, Verbose, "Created new GroupIndex: %u for Level: %ls using Package Unique Name: %ls", LevelGroup.GetGroupIndex(), ToCStr(PackageName), ToCStr(LevelGroupPackageUniqueName));
 
 				// Update the filtering status of the group based on current level visibility for all connections
 				NetDriver->UpdateGroupFilterStatusForLevel(Level, LevelGroup);
@@ -1374,7 +1374,7 @@ void UEngineReplicationBridge::AddRootObjectToContainerGroup(const UObject* Root
 			const UE::Net::FNetRefHandle RootObjectRefHandle = GetReplicatedRefHandle(RootObject);
 
 			// Add object to group
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Added %s to GroupIndex: %u Level: %s"), *RootObjectRefHandle.ToString(), LevelGroup.GetGroupIndex(), ToCStr(PackageName));
+			UE_LOGF_BRIDGEID(LogIris, Verbose, "Added %ls to GroupIndex: %u Level: %ls", *RootObjectRefHandle.ToString(), LevelGroup.GetGroupIndex(), ToCStr(PackageName));
 			GetReplicationSystem()->AddToGroup(LevelGroup, RootObjectRefHandle);
 		}
 	}
@@ -1387,13 +1387,13 @@ void UEngineReplicationBridge::AddRootObjectToContainerGroup(const UObject* Root
 			const FName ContainerName = Package->GetFName();
 			ContainerGroup = CreateContainerGroup(Package, ContainerName);
 
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Created new GroupIndex: %u for Level: %s using Package Unique Name: %s"), ContainerGroup.GetGroupIndex(), ToCStr(ContainerName.ToString()), ToCStr(ContainerName.ToString()));
+			UE_LOGF_BRIDGEID(LogIris, Verbose, "Created new GroupIndex: %u for Level: %ls using Package Unique Name: %ls", ContainerGroup.GetGroupIndex(), ToCStr(ContainerName.ToString()), ToCStr(ContainerName.ToString()));
 		}
 
 		const UE::Net::FNetRefHandle RootObjectRefHandle = GetReplicatedRefHandle(RootObject);
 
 		// Add object to group
-		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Added %s to GroupIndex: %u Container: %s"), *RootObjectRefHandle.ToString(), ContainerGroup.GetGroupIndex(), ToCStr(Package->GetPackage()->GetName()));
+		UE_LOGF_BRIDGEID(LogIris, Verbose, "Added %ls to GroupIndex: %u Container: %ls", *RootObjectRefHandle.ToString(), ContainerGroup.GetGroupIndex(), ToCStr(Package->GetPackage()->GetName()));
 		GetReplicationSystem()->AddToGroup(ContainerGroup, RootObjectRefHandle);
 	}
 	else

@@ -276,7 +276,7 @@ UMapBuildDataRegistry* FStaticLightingBuildContext::GetOrCreateRegistryForActor(
 		Registry = GetLightingStorageLevel(Level)->GetOrCreateMapBuildData();
 	}
 	
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Creating/Returning Registry %s for Actor %s, %s"), *Registry->GetFullName(), *Actor->GetActorNameOrLabel(), *Actor->GetFullName());
+	UE_LOGF_MAPBUILDDATA(Log, "Creating/Returning Registry %ls for Actor %ls, %ls", *Registry->GetFullName(), *Actor->GetActorNameOrLabel(), *Actor->GetFullName());
 
 	return Registry;
 }

@@ -55,7 +55,7 @@ FGameplayEffectCustomExecutionParameters::FGameplayEffectCustomExecutionParamete
 		}
 		else
 		{
-			ABILITY_LOG(Warning, TEXT("Attempted to apply a scoped modifier from %s's %s magnitude calculation that could not be properly calculated. Some attributes necessary for the calculation were missing."), *InOwningSpec.Def->GetName(), *CurScopedMod.CapturedAttribute.ToSimpleString());
+			ABILITY_LOGF(Warning, "Attempted to apply a scoped modifier from %ls's %ls magnitude calculation that could not be properly calculated. Some attributes necessary for the calculation were missing.", *InOwningSpec.Def->GetName(), *CurScopedMod.CapturedAttribute.ToSimpleString());
 		}
 	}
 }

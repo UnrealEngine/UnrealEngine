@@ -984,7 +984,7 @@ TSharedRef<ITableRow> SGameplayCueEditorImpl::OnGenerateWidgetForGameplayCueList
 				ParentClass = Cast<UClass>(Obj);
 				if (ParentClass == nullptr)
 				{
-					ABILITY_LOG(Warning, TEXT("Unable to resolve object for parent GC notify: %s"), *Item->ParentGameplayCueNotifyObj.ToString());
+					ABILITY_LOGF(Warning, "Unable to resolve object for parent GC notify: %ls", *Item->ParentGameplayCueNotifyObj.ToString());
 				}
 			}
 

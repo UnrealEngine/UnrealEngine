@@ -225,7 +225,7 @@ void AGameplayCueNotify_Actor::HandleGameplayCue(AActor* MyTarget, EGameplayCueE
 
 	if (Parameters.MatchedTagName.IsValid() == false)
 	{
-		ABILITY_LOG(Warning, TEXT("GameplayCue parameter is none for %s"), *GetNameSafe(this));
+		ABILITY_LOGF(Warning, "GameplayCue parameter is none for %ls", *GetNameSafe(this));
 	}
 
 	// Handle multiple event gating
@@ -237,7 +237,7 @@ void AGameplayCueNotify_Actor::HandleGameplayCue(AActor* MyTarget, EGameplayCueE
 
 		if (EventType == EGameplayCueEvent::WhileActive && !bAllowMultipleWhileActiveEvents && bHasHandledWhileActiveEvent)
 		{
-			ABILITY_LOG(Log, TEXT("GameplayCue Notify %s WhileActive already handled, skipping this one."), *GetName());
+			ABILITY_LOGF(Log, "GameplayCue Notify %ls WhileActive already handled, skipping this one.", *GetName());
 			return;
 		}
 
@@ -307,7 +307,7 @@ void AGameplayCueNotify_Actor::HandleGameplayCue(AActor* MyTarget, EGameplayCueE
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("Null Target called for event %d on GameplayCueNotifyActor %s"), (int32)EventType, *GetName() );
+		ABILITY_LOGF(Warning, "Null Target called for event %d on GameplayCueNotifyActor %ls", (int32)EventType, *GetName() );
 		if (EventType == EGameplayCueEvent::Removed)
 		{
 			// Make sure the removed event is handled so that we don't leak GC notify actors
@@ -409,7 +409,7 @@ bool AGameplayCueNotify_Actor::Recycle()
 			// May be too spammy, but want to call visibility to this. Maybe make this editor only?
 			if (Timeline->IsPlaying() && WarnIfTimelineIsStillRunning)
 			{
-				ABILITY_LOG(Warning, TEXT("GameplayCueNotify_Actor %s had active timelines when it was recycled."), *GetName());
+				ABILITY_LOGF(Warning, "GameplayCueNotify_Actor %ls had active timelines when it was recycled.", *GetName());
 			}
 
 			Timeline->SetPlaybackPosition(0.f, false, false);
@@ -425,7 +425,7 @@ bool AGameplayCueNotify_Actor::Recycle()
 		if (MyWorld->GetLatentActionManager().GetNumActionsForObject(this) && WarnIfLatentActionIsStillRunning)
 		{
 			// May be too spammy, but want ot call visibility to this. Maybe make this editor only?
-			ABILITY_LOG(Warning, TEXT("GameplayCueNotify_Actor %s has active latent actions (Delays, etc) when it was recycled."), *GetName());
+			ABILITY_LOGF(Warning, "GameplayCueNotify_Actor %ls has active latent actions (Delays, etc) when it was recycled.", *GetName());
 		}
 
 		// End latent actions

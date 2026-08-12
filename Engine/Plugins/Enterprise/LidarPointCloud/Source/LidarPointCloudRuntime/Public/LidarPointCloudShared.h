@@ -8,9 +8,12 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogLidarPointCloud, Log, All);
 DECLARE_STATS_GROUP(TEXT("Lidar Point Cloud"), STATGROUP_LidarPointCloud, STATCAT_Advanced);
 
-#define PC_LOG(Format, ...) UE_LOG(LogLidarPointCloud, Log, TEXT(Format), ##__VA_ARGS__)
-#define PC_WARNING(Format, ...) UE_LOG(LogLidarPointCloud, Warning, TEXT(Format), ##__VA_ARGS__)
-#define PC_ERROR(Format, ...) UE_LOG(LogLidarPointCloud, Error, TEXT(Format), ##__VA_ARGS__)
+#define PC_LOGF(Format, ...) UE_LOGF(LogLidarPointCloud, Log, Format, ##__VA_ARGS__)
+#define PC_LOG(Format, ...) UE_DEPRECATED_MACRO(6.0, "PC_LOG has been deprecated, please use PC_LOGF instead.") UE_LOG(LogLidarPointCloud, Log, TEXT(Format), ##__VA_ARGS__)
+#define PC_WARNINGF(Format, ...) UE_LOGF(LogLidarPointCloud, Warning, Format, ##__VA_ARGS__)
+#define PC_WARNING(Format, ...) UE_DEPRECATED_MACRO(6.0, "PC_WARNING has been deprecated, please use PC_WARNINGF instead.") UE_LOG(LogLidarPointCloud, Warning, TEXT(Format), ##__VA_ARGS__)
+#define PC_ERRORF(Format, ...) UE_LOGF(LogLidarPointCloud, Error, Format, ##__VA_ARGS__)
+#define PC_ERROR(Format, ...) UE_DEPRECATED_MACRO(6.0, "PC_ERROR has been deprecated, please use PC_ERRORF instead.") UE_LOG(LogLidarPointCloud, Error, TEXT(Format), ##__VA_ARGS__)
 
 #pragma pack(push)
 #pragma pack(1)
@@ -504,7 +507,7 @@ struct FBenchmarkTimer
 	static void Log(FString Text, uint8 Decimal = 2)
 	{
 		const double SplitTime = Split(Decimal);
-		PC_LOG("%s: %f ms", *Text, SplitTime);
+		PC_LOGF("%ls: %f ms", *Text, SplitTime);
 	}
 
 private:
@@ -547,7 +550,7 @@ public:
 			}
 			else
 			{
-				PC_LOG("%s: %f ms", *Label, Delta);
+				PC_LOGF("%ls: %f ms", *Label, Delta);
 			}
 		}
 	}

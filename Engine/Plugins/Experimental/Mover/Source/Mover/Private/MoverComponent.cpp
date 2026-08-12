@@ -1164,7 +1164,7 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 	// Mover Gameplay Tag Logging
 	const FString DebugActorName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(GetOwner()), GetOwner() && GetOwner()->GetWorld() ? *GetOwner()->GetWorld()->GetOutermost()->GetName() : TEXT("null"));
 	const FString DebugActorRole = GetOwner() ? UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()) : FString(TEXT("null"));
-	MOVER_TAG_LOG(LogMover, "[GT:RollbackNotify] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | FromFrame=%d FromTimeMs=%.3f",
+	MOVER_TAG_LOGF(LogMover, "[GT:RollbackNotify] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | FromFrame=%d FromTimeMs=%.3f",
 		*DebugActorName, *DebugActorRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true,
 		CachedLastSimTickTimeStep.ServerFrame, CachedLastSimTickTimeStep.BaseSimTimeMs);
 

@@ -17,7 +17,7 @@ public:
 
 void FVerseColorsEditorModule::StartupModule()
 {
-	VERSE_LOG(Verbose, TEXT("VerseColorsEditor: StartupModule"));
+	VERSE_LOGF(Verbose, "VerseColorsEditor: StartupModule");
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomPropertyTypeLayout(FName("Colors_color"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseColorStructCustomization::MakeColorInstance));
@@ -26,7 +26,7 @@ void FVerseColorsEditorModule::StartupModule()
 
 void FVerseColorsEditorModule::ShutdownModule()
 {
-	VERSE_LOG(Verbose, TEXT("VerseColorsEditor: ShutdownModule"));
+	VERSE_LOGF(Verbose, "VerseColorsEditor: ShutdownModule");
 
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{

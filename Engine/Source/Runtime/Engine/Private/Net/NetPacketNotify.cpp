@@ -92,7 +92,7 @@ void FNetPacketNotify::SetWaitForSequenceHistoryFlush()
 	{
 		++FlushSeq;
 	}
-	UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::SetWaitForSequenceHistoryFlush - Wait for ack of next OutSeq: %u"), FlushSeq.Get());
+	UE_LOGF_PACKET_NOTIFY_WARNING("FNetPacketNotify::SetWaitForSequenceHistoryFlush - Wait for ack of next OutSeq: %u", FlushSeq.Get());
 	WaitingForFlushSeqAck = FlushSeq;
 }
 
@@ -105,7 +105,7 @@ void FNetPacketNotify::AckSeq(SequenceNumberT AckedSeq, bool IsAck)
 
 		const bool bReportAcked = InAckSeq == AckedSeq ? IsAck : false;
 
-		UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::AckSeq - AckedSeq: %u, IsAck %u, AckHistorySize: %d"), InAckSeq.Get(), bReportAcked ? 1u : 0u, GetCurrentSequenceHistoryLength());
+		UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::AckSeq - AckedSeq: %u, IsAck %u, AckHistorySize: %d", InAckSeq.Get(), bReportAcked ? 1u : 0u, GetCurrentSequenceHistoryLength());
 
 		InSeqHistory.AddDeliveryStatus(bReportAcked);
 	}
@@ -132,14 +132,14 @@ FNetPacketNotify::SequenceNumberT::DifferenceT FNetPacketNotify::InternalUpdate(
 				InSeq = NewInSeqToAck;
 				AckSeq(NewInSeqToAck, false);
 
-				UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Waiting for sequence history flush - Rejected: %u Last InAckSeq: %u"), NotificationData.Seq.Get(), InAckSeq.Get());
+				UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::Update - Waiting for sequence history flush - Rejected: %u Last InAckSeq: %u", NotificationData.Seq.Get(), InAckSeq.Get());
 			}
 		}
 		else
 		{
 			// We can reset if we have no previous acks and then can safely synthesize nacks on the receiving end
 			const SequenceNumberT NewInAckSeqAck(NotificationData.Seq.Get() - 1);
-			UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::Reset SequenceHistory - As it is empty. New InAckSeqAck: %u Old: %u"), NewInAckSeqAck.Get(), InAckSeqAck.Get());
+			UE_LOGF_PACKET_NOTIFY_WARNING("FNetPacketNotify::Reset SequenceHistory - As it is empty. New InAckSeqAck: %u Old: %u", NewInAckSeqAck.Get(), InAckSeqAck.Get());
 			InAckSeqAck = NewInAckSeqAck;
 			InSeqHistory.Reset();			
 		}
@@ -150,7 +150,7 @@ FNetPacketNotify::SequenceNumberT::DifferenceT FNetPacketNotify::InternalUpdate(
 
 	if (IsWaitingForSequenceHistoryFlush())
 	{
-		UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Waiting for sequence history flush - Ignoring current InSeq: %u Last acked InSeq: %u"), NotificationData.Seq.Get(), InAckSeq.Get());
+		UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::Update - Waiting for sequence history flush - Ignoring current InSeq: %u Last acked InSeq: %u", NotificationData.Seq.Get(), InAckSeq.Get());
 	}
 
 	return InSeqDelta;
@@ -242,7 +242,7 @@ bool FNetPacketNotify::WriteHeader(FBitWriter& Writer, bool bRefresh)
 	uint16 AckedHistorySeq = InAckSeq.Get();
 	Writer << AckedHistorySeq;
 
-	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::WriteHeader - Seq %u, AckedSeq %u bReFresh %u bWaitingForSequenceHistoryFlush %u AckedHistorySeq %u HistorySizeInWords %" SIZE_T_FMT), Seq, AckedSeq, bRefresh ? 1u : 0u, bIsWaitingForSequenceHistoryFlush ? 1u : 0u, AckedHistorySeq, WrittenHistoryWordCount);
+	UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::WriteHeader - Seq %u, AckedSeq %u bReFresh %u bWaitingForSequenceHistoryFlush %u AckedHistorySeq %u HistorySizeInWords %" SIZE_T_FMT, Seq, AckedSeq, bRefresh ? 1u : 0u, bIsWaitingForSequenceHistoryFlush ? 1u : 0u, AckedHistorySeq, WrittenHistoryWordCount);
 
 	return true;
 }
@@ -276,7 +276,7 @@ bool FNetPacketNotify::ReadHeader(FNotificationHeader& Data, FBitReader& Reader)
 	Reader << AckedHistorySeq;
 	Data.AckedHistorySeq = SequenceNumberT(AckedHistorySeq);
 
-	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ReadHeader - Seq %u, AckedSeq %u RemoteWaitingForFlush %u AckedHistorySeq %u HistorySizeInWords %" SIZE_T_FMT), Data.Seq.Get(), Data.AckedSeq.Get(), Data.bRemoteIsWaitingForHistoryReset ? 1U : 0U, Data.AckedHistorySeq.Get(), Data.HistoryWordCount);
+	UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::ReadHeader - Seq %u, AckedSeq %u RemoteWaitingForFlush %u AckedHistorySeq %u HistorySizeInWords %" SIZE_T_FMT, Data.Seq.Get(), Data.AckedSeq.Get(), Data.bRemoteIsWaitingForHistoryReset ? 1U : 0U, Data.AckedHistorySeq.Get(), Data.HistoryWordCount);
 
 	return Reader.IsError() == false;
 }

@@ -36,7 +36,7 @@ private:
 
 void FVerseTagsModule::StartupModule()
 {
-	VERSETAGS_LOG(Verbose, TEXT("VerseTags: StartupModule"));
+	VERSETAGS_LOGF(Verbose, "VerseTags: StartupModule");
 
 #if WITH_EDITOR
 	ensure(!TagRegistrationHandler.IsValid());
@@ -48,7 +48,7 @@ void FVerseTagsModule::StartupModule()
 
 void FVerseTagsModule::ShutdownModule()
 {
-	VERSETAGS_LOG(Verbose, TEXT("VerseTags: ShutdownModule"));
+	VERSETAGS_LOGF(Verbose, "VerseTags: ShutdownModule");
 
 #if WITH_EDITOR
 	// Protect against edge cases where manager may have been destroyed externally (e.g. shutdown executable flow)

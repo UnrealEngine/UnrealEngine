@@ -25,9 +25,11 @@ inline const int32 NO_COUNT = INT_MAX;
 // To get AStar Graph tracing, enable this define
 #define ENABLE_GRAPH_ASTAR_LOGGING 0
 #if ENABLE_GRAPH_ASTAR_LOGGING
-	#define UE_GRAPH_ASTAR_LOG(Verbosity, Format, ...) UE_LOG(LogAStar, Verbosity, Format, __VA_ARGS__)
+	#define UE_GRAPH_ASTAR_LOGF(Verbosity, Format, ...) UE_LOGF(LogAStar, Verbosity, Format, __VA_ARGS__)
+	#define UE_GRAPH_ASTAR_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_GRAPH_ASTAR_LOG has been deprecated, please use UE_GRAPH_ASTAR_LOGF instead.") UE_LOG(LogAStar, Verbosity, Format, __VA_ARGS__)
 #else
-	#define UE_GRAPH_ASTAR_LOG(...)
+	#define UE_GRAPH_ASTAR_LOGF(...)
+	#define UE_GRAPH_ASTAR_LOG(...) UE_DEPRECATED_MACRO(6.0, "UE_GRAPH_ASTAR_LOG has been deprecated, please use UE_GRAPH_ASTAR_LOGF instead.")
 #endif
 
 /**
@@ -374,7 +376,7 @@ struct FGraphAStar
 		const int32 ConsideredNodeIndex = OpenList.PopIndex();
 		FSearchNode& ConsideredNodeUnsafe = NodePool[ConsideredNodeIndex];
 		ConsideredNodeUnsafe.MarkClosed();
-		UE_GRAPH_ASTAR_LOG(Display, TEXT(" Best node %i (end node %i)"), ConsideredNodeUnsafe.NodeRef, EndNode.NodeRef);
+		UE_GRAPH_ASTAR_LOGF(Display, " Best node %i (end node %i)", ConsideredNodeUnsafe.NodeRef, EndNode.NodeRef);
 
 		// We're there, store and move to result composition
 		if (bIsBound && (ConsideredNodeUnsafe.NodeRef == EndNode.NodeRef))
@@ -388,7 +390,7 @@ struct FGraphAStar
 
 		// consider every neighbor of BestNode
 		const int32 NeighbourCount = GetNeighbourCountV2(Graph, ConsideredNodeUnsafe);
-		UE_GRAPH_ASTAR_LOG(Display, TEXT(" Found %i neighbor"), NeighbourCount);
+		UE_GRAPH_ASTAR_LOGF(Display, " Found %i neighbor", NeighbourCount);
 
 		for (int32 NeighbourNodeIndex = 0; NeighbourNodeIndex < NeighbourCount; ++NeighbourNodeIndex)
 		{
@@ -414,7 +416,7 @@ struct FGraphAStar
 				|| NeighbourRef == NodePool[ConsideredNodeIndex].NodeRef
 				|| Filter.IsTraversalAllowed(NodePool[ConsideredNodeIndex].NodeRef, NeighbourRef) == false)
 			{
-				UE_GRAPH_ASTAR_LOG(Display, TEXT("    Filtered %lld from %lld"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef);
+				UE_GRAPH_ASTAR_LOGF(Display, "    Filtered %lld from %lld", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef);
 				continue;
 			}
 
@@ -426,7 +428,7 @@ struct FGraphAStar
 				ExistingNeighbourNode = NodePool.Find(NeighbourRef);
 				if (!ExistingNeighbourNode)
 				{
-					UE_GRAPH_ASTAR_LOG(Display, TEXT("    Reach Limit %lld from %lld"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef);
+					UE_GRAPH_ASTAR_LOGF(Display, "    Reach Limit %lld from %lld", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef);
 					continue;
 				}
 			}
@@ -435,7 +437,7 @@ struct FGraphAStar
 			// check condition to avoid search of closed nodes even if they could have lower cost
 			if (ShouldIgnoreClosedNodes(Filter) && NeighbourNode.IsClosed())
 			{
-				UE_GRAPH_ASTAR_LOG(Display, TEXT("    Skipping closed %lld from %lld"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef);
+				UE_GRAPH_ASTAR_LOGF(Display, "    Skipping closed %lld from %lld", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef);
 				continue;
 			}
 
@@ -449,7 +451,7 @@ struct FGraphAStar
 			// check against cost limit
 			if (HasExceededCostLimit(Filter, NewTotalCost))
 			{
-				UE_GRAPH_ASTAR_LOG(Display, TEXT("    Skipping reach cost limit %lld from %lld cost %f total %f prev cost %f limit %f"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost, NeighbourNode.TotalCost, GetCostLimit(Filter));
+				UE_GRAPH_ASTAR_LOGF(Display, "    Skipping reach cost limit %lld from %lld cost %f total %f prev cost %f limit %f", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost, NeighbourNode.TotalCost, GetCostLimit(Filter));
 				continue;
 			}
 
@@ -457,7 +459,7 @@ struct FGraphAStar
 			if (NewTotalCost >= NeighbourNode.TotalCost)
 			{
 				// if not, skip
-				UE_GRAPH_ASTAR_LOG(Display, TEXT("    Skipping new cost higher %lld from %lld cost %f total %f prev cost %f"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost, NeighbourNode.TotalCost);
+				UE_GRAPH_ASTAR_LOGF(Display, "    Skipping new cost higher %lld from %lld cost %f total %f prev cost %f", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost, NeighbourNode.TotalCost);
 				continue;
 			}
 
@@ -470,12 +472,12 @@ struct FGraphAStar
 
 			if (NeighbourNode.IsOpened() == false)
 			{
-			    UE_GRAPH_ASTAR_LOG(Display, TEXT("    Pushing %lld from %lld cost %f total %f"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost);
+			    UE_GRAPH_ASTAR_LOGF(Display, "    Pushing %lld from %lld cost %f total %f", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost);
 				OpenList.Push(NeighbourNode);
 			}
 			else
 			{
-			    UE_GRAPH_ASTAR_LOG(Display, TEXT("    Modifying %lld from %lld cost %f total %f"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost);
+			    UE_GRAPH_ASTAR_LOGF(Display, "    Modifying %lld from %lld cost %f total %f", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewTraversalCost, NewTotalCost);
 				OpenList.Modify(NeighbourNode);
 			}
 
@@ -486,7 +488,7 @@ struct FGraphAStar
 			// will be the one estimated-closest to the goal
 			if (NewHeuristicCost < OutBestNodeCost)
 			{
-				UE_GRAPH_ASTAR_LOG(Display, TEXT("    New best path %lld from %lld new best heuristic %f prev best heuristic %f"), (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewHeuristicCost, OutBestNodeCost);
+				UE_GRAPH_ASTAR_LOGF(Display, "    New best path %lld from %lld new best heuristic %f prev best heuristic %f", (uint64)NeighbourRef, (uint64)NodePool[ConsideredNodeIndex].NodeRef, NewHeuristicCost, OutBestNodeCost);
 				OutBestNodeCost = NewHeuristicCost;
 				OutBestNodeIndex = NeighbourNode.SearchNodeIndex;
 			}
@@ -503,8 +505,8 @@ struct FGraphAStar
 	template<typename TQueryFilter, typename TResultPathInfo = TArray<FGraphNodeRef> >
 	EGraphAStarResult FindPath(const FSearchNode& StartNode, const FSearchNode& EndNode, const TQueryFilter& Filter, TResultPathInfo& OutPath)
 	{
-		UE_GRAPH_ASTAR_LOG(Display, TEXT(""));
-		UE_GRAPH_ASTAR_LOG(Display, TEXT("Starting FindPath request..."));
+		UE_GRAPH_ASTAR_LOGF(Display, "");
+		UE_GRAPH_ASTAR_LOGF(Display, "Starting FindPath request...");
 
 		if (!Graph.IsValidRef(StartNode.NodeRef) || (ShouldFailOnInvalidEndNode(Filter) && !Graph.IsValidRef(EndNode.NodeRef)))
 		{
@@ -513,7 +515,7 @@ struct FGraphAStar
 
 		if (StartNode.NodeRef == EndNode.NodeRef)
 		{
-			UE_GRAPH_ASTAR_LOG(Display, TEXT("Storing path result (length=1)..."));
+			UE_GRAPH_ASTAR_LOGF(Display, "Storing path result (length=1)...");
 			OutPath.Reset(1);
         	OutPath.AddZeroed(1);
 
@@ -521,7 +523,7 @@ struct FGraphAStar
 			InitialNode.TraversalCost = 0;
 			InitialNode.TotalCost = 0;
 
-			UE_GRAPH_ASTAR_LOG(Display, TEXT("  NodeRef %i"), InitialNode.NodeRef);
+			UE_GRAPH_ASTAR_LOGF(Display, "  NodeRef %i", InitialNode.NodeRef);
 			SetPathInfo(OutPath, 0, InitialNode);
 			return SearchSuccess;
 		}
@@ -590,12 +592,12 @@ struct FGraphAStar
 			OutPath.AddZeroed(PathLength);
 
 			// store the path
-			UE_GRAPH_ASTAR_LOG(Display, TEXT("Storing path result (length=%i)..."), PathLength);
+			UE_GRAPH_ASTAR_LOGF(Display, "Storing path result (length=%i)...", PathLength);
 			SearchNodeIndex = BestNodeIndex;
 			int32 ResultNodeIndex = PathLength - 1;
 			do
 			{
-				UE_GRAPH_ASTAR_LOG(Display, TEXT("  NodeRef %i"), NodePool[SearchNodeIndex].NodeRef);
+				UE_GRAPH_ASTAR_LOGF(Display, "  NodeRef %i", NodePool[SearchNodeIndex].NodeRef);
 				SetPathInfo(OutPath, ResultNodeIndex--, NodePool[SearchNodeIndex]);
 				SearchNodeIndex = NodePool[SearchNodeIndex].ParentNodeIndex;
 			} while (ResultNodeIndex >= 0);

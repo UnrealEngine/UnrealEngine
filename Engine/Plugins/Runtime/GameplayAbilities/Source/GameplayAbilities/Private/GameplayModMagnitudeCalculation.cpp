@@ -32,12 +32,12 @@ bool UGameplayModMagnitudeCalculation::GetCapturedAttributeMagnitude(const FGame
 	const FGameplayEffectAttributeCaptureSpec* CaptureSpec = Spec.CapturedRelevantAttributes.FindCaptureSpecByDefinition(Def, true);
 	if (CaptureSpec == nullptr)
 	{
-		ABILITY_LOG(Error, TEXT("GetCapturedAttributeMagnitude unable to get capture spec."));
+		ABILITY_LOGF(Error, "GetCapturedAttributeMagnitude unable to get capture spec.");
 		return false;
 	}
 	if (CaptureSpec->AttemptCalculateAttributeMagnitude(EvaluationParameters, Magnitude) == false)
 	{
-		ABILITY_LOG(Error, TEXT("GetCapturedAttributeMagnitude unable to calculate attribute magnitude."));
+		ABILITY_LOGF(Error, "GetCapturedAttributeMagnitude unable to calculate attribute magnitude.");
 		return false;
 	}
 

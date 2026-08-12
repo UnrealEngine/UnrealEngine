@@ -26,12 +26,12 @@ private:
 
 void FVersePrintModule::StartupModule()
 {
-	VERSE_LOG(Verbose, TEXT("VersePrint: StartupModule"));
+	VERSE_LOGF(Verbose, "VersePrint: StartupModule");
 }
 
 void FVersePrintModule::ShutdownModule()
 {
-	VERSE_LOG(Verbose, TEXT("VersePrint: ShutdownModule"));
+	VERSE_LOGF(Verbose, "VersePrint: ShutdownModule");
 }
 
 void FVersePrintModule::Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color)

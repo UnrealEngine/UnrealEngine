@@ -444,7 +444,7 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::SetActiveGameplayEffectInhi
 	FActiveGameplayEffect* ActiveGE = ActiveGameplayEffects.GetActiveGameplayEffect(ActiveGEHandle);
 	if (!ActiveGE)
 	{
-		ABILITY_LOG(Error, TEXT("%s received bad Active GameplayEffect Handle: %s"), ANSI_TO_TCHAR(__func__), *ActiveGEHandle.ToString());
+		ABILITY_LOGF(Error, "%s received bad Active GameplayEffect Handle: %ls", __func__, *ActiveGEHandle.ToString());
 		return FActiveGameplayEffectHandle();
 	}
 
@@ -690,13 +690,13 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::BP_ApplyGameplayEffectToTar
 {
 	if (Target == nullptr)
 	{
-		ABILITY_LOG(Log, TEXT("UAbilitySystemComponent::BP_ApplyGameplayEffectToTarget called with null Target. %s. Context: %s"), *GetFullName(), *Context.ToString());
+		ABILITY_LOGF(Log, "UAbilitySystemComponent::BP_ApplyGameplayEffectToTarget called with null Target. %ls. Context: %ls", *GetFullName(), *Context.ToString());
 		return FActiveGameplayEffectHandle();
 	}
 
 	if (GameplayEffectClass == nullptr)
 	{
-		ABILITY_LOG(Error, TEXT("UAbilitySystemComponent::BP_ApplyGameplayEffectToTarget called with null GameplayEffectClass. %s. Context: %s"), *GetFullName(), *Context.ToString());
+		ABILITY_LOGF(Error, "UAbilitySystemComponent::BP_ApplyGameplayEffectToTarget called with null GameplayEffectClass. %ls. Context: %ls", *GetFullName(), *Context.ToString());
 		return FActiveGameplayEffectHandle();
 	}
 
@@ -744,7 +744,7 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectToSelf(c
 {
 	if (GameplayEffect == nullptr)
 	{
-		ABILITY_LOG(Error, TEXT("UAbilitySystemComponent::ApplyGameplayEffectToSelf called by Instigator %s with a null GameplayEffect."), *EffectContext.ToString());
+		ABILITY_LOGF(Error, "UAbilitySystemComponent::ApplyGameplayEffectToSelf called by Instigator %ls with a null GameplayEffect.", *EffectContext.ToString());
 		return FActiveGameplayEffectHandle();
 	}
 
@@ -1246,7 +1246,7 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectSpecToSe
 	// Check if the Spec definition is valid
 	if (Spec.Def == nullptr)
 	{
-		ABILITY_LOG(Verbose, TEXT("UAbilitySystemComponent::ApplyGameplayEffectSpecToSelf called with a Null effect definition"));
+		ABILITY_LOGF(Verbose, "UAbilitySystemComponent::ApplyGameplayEffectSpecToSelf called with a Null effect definition");
 		return FActiveGameplayEffectHandle();
 	}
 
@@ -1294,7 +1294,7 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectSpecToSe
 	{
 		if (!Mod.Attribute.IsValid())
 		{
-			ABILITY_LOG(Warning, TEXT("%s has a null modifier attribute."), *Spec.Def->GetPathName());
+			ABILITY_LOGF(Warning, "%ls has a null modifier attribute.", *Spec.Def->GetPathName());
 			return FActiveGameplayEffectHandle();
 		}
 	}
@@ -1692,7 +1692,7 @@ void UAbilitySystemComponent::InvokeGameplayCueEvent(const FGameplayEffectSpecFo
 
 	if (!Spec.Def)
 	{
-		ABILITY_LOG(Warning, TEXT("InvokeGameplayCueEvent Actor %s that has no gameplay effect!"), ActorAvatar ? *ActorAvatar->GetName() : TEXT("nullptr"));
+		ABILITY_LOGF(Warning, "InvokeGameplayCueEvent Actor %ls that has no gameplay effect!", ActorAvatar ? *ActorAvatar->GetName() : TEXT("nullptr"));
 		return;
 	}
 	
@@ -2252,7 +2252,7 @@ void UAbilitySystemComponent::OnPredictiveGameplayCueCatchup(FGameplayTag Tag)
 
 void UAbilitySystemComponent::PrintAllGameplayEffects() const
 {
-	ABILITY_LOG(Log, TEXT("Owner: %s. Avatar: %s"), *GetOwner()->GetName(), *AbilityActorInfo->AvatarActor->GetName());
+	ABILITY_LOGF(Log, "Owner: %ls. Avatar: %ls", *GetOwner()->GetName(), *AbilityActorInfo->AvatarActor->GetName());
 	ActiveGameplayEffects.PrintAllGameplayEffects();
 }
 
@@ -2455,22 +2455,22 @@ void UAbilitySystemComponent::OnRep_ClientDebugString()
 {
 	const TArray<FString>& LocalClientStrings = GetClientDebugStrings();
 
-	ABILITY_LOG(Display, TEXT(" "));
-	ABILITY_LOG(Display, TEXT("Received Client AbilitySystem Debug information: (%d lines)"), LocalClientStrings.Num());
+	ABILITY_LOGF(Display, " ");
+	ABILITY_LOGF(Display, "Received Client AbilitySystem Debug information: (%d lines)", LocalClientStrings.Num());
 	for (const FString& Str : LocalClientStrings)
 	{
-		ABILITY_LOG(Display, TEXT("%s"), *Str);
+		ABILITY_LOGF(Display, "%ls", *Str);
 	}
 }
 void UAbilitySystemComponent::OnRep_ServerDebugString()
 {
 	const TArray<FString>& LocalServerStrings = GetClientDebugStrings();
 
-	ABILITY_LOG(Display, TEXT(" "));
-	ABILITY_LOG(Display, TEXT("Server AbilitySystem Debug information: (%d lines)"), LocalServerStrings.Num());
+	ABILITY_LOGF(Display, " ");
+	ABILITY_LOGF(Display, "Server AbilitySystem Debug information: (%d lines)", LocalServerStrings.Num());
 	for (const FString& Str : LocalServerStrings)
 	{
-		ABILITY_LOG(Display, TEXT("%s"), *Str);
+		ABILITY_LOGF(Display, "%ls", *Str);
 	}
 }
 
@@ -2530,11 +2530,11 @@ bool UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Validate(const
 void UAbilitySystemComponent::ServerPrintDebug_RequestWithStrings_Implementation(const TArray<FString>& Strings)
 {
 #if WITH_SERVER_CODE && !UE_BUILD_SHIPPING
-	ABILITY_LOG(Display, TEXT(" "));
-	ABILITY_LOG(Display, TEXT("Received Client AbilitySystem Debug information: "));
+	ABILITY_LOGF(Display, " ");
+	ABILITY_LOGF(Display, "Received Client AbilitySystem Debug information: ");
 	for (const FString& Str : Strings)
 	{
-		ABILITY_LOG(Display, TEXT("%s"), *Str);
+		ABILITY_LOGF(Display, "%ls", *Str);
 	}
 
 	SetClientDebugStrings(TArray<FString>(Strings));
@@ -2578,11 +2578,11 @@ void UAbilitySystemComponent::ClientPrintDebug_Response_Implementation(const TAr
 }
 void UAbilitySystemComponent::OnClientPrintDebug_Response(const TArray<FString>& Strings, int32 GameFlags)
 {
-	ABILITY_LOG(Display, TEXT(" "));
-	ABILITY_LOG(Display, TEXT("Server State: "));
+	ABILITY_LOGF(Display, " ");
+	ABILITY_LOGF(Display, "Server State: ");
 	for (const FString& Str : Strings)
 	{
-		ABILITY_LOG(Display, TEXT("%s"), *Str);
+		ABILITY_LOGF(Display, "%ls", *Str);
 	}
 
 
@@ -2639,7 +2639,7 @@ void UAbilitySystemComponent::DebugLine(FAbilitySystemComponentDebugInfo& Info, 
 			LogStr += TEXT(" ");
 		}
 		LogStr += Str;
-		ABILITY_LOG(Warning, TEXT("%s"), *LogStr);
+		ABILITY_LOGF(Warning, "%ls", *LogStr);
 	}
 
 	if (Info.Accumulate)
@@ -2702,7 +2702,7 @@ static void SetDebugCategory(const TArray<FString>& Args, UWorld* InWorld)
 {
 	if (Args.Num() < 1)
 	{
-		ABILITY_LOG(Error, TEXT("Missing category name parameter. Usage: AbilitySystem.Debug.SetCategory <CategoryName>"))
+		ABILITY_LOGF(Error, "Missing category name parameter. Usage: AbilitySystem.Debug.SetCategory <CategoryName>")
 		return;
 	}
 
@@ -2719,7 +2719,7 @@ static void SetDebugCategory(const TArray<FString>& Args, UWorld* InWorld)
 		}
 	}
 
-	ABILITY_LOG(Error, TEXT("Unable to match category name parameter [%s]. Usage: AbilitySystem.Debug.SetCategory <CategoryName>"), *Args[0]);
+	ABILITY_LOGF(Error, "Unable to match category name parameter [%ls]. Usage: AbilitySystem.Debug.SetCategory <CategoryName>", *Args[0]);
 }
 
 UAbilitySystemComponent* GetDebugTarget(FASCDebugTargetInfo* Info)
@@ -2860,7 +2860,7 @@ void UAbilitySystemComponent::PrintDebug()
 	// Store our local strings in the global debug array. Wait for server to respond with its strings.
 	if (UAbilitySystemGlobals::Get().AbilitySystemDebugStrings.Num() > 0)
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilitySystemComponent::PrintDebug called while AbilitySystemDebugStrings was not empty. Still waiting for server response from a previous call?"));
+		ABILITY_LOGF(Warning, "UAbilitySystemComponent::PrintDebug called while AbilitySystemDebugStrings was not empty. Still waiting for server response from a previous call?");
 	}
 		
 	UAbilitySystemGlobals::Get().AbilitySystemDebugStrings = DebugInfo.Strings;
@@ -3471,7 +3471,7 @@ void UAbilitySystemComponent::RemoveSpawnedAttribute(UAttributeSet* AttributeSet
 		UAttributeSet::GetAttributesFromSetClass(AttributeSet->GetClass(), Attributes);
 		for (const FGameplayAttribute& Attribute : Attributes)
 		{
-			ABILITY_LOG(Log, TEXT("Cleaning up aggregator for attribute '%s' due to RemoveSpawnedAttribute removing attribute set '%s'"), *Attribute.GetName(), *AttributeSet->GetName());
+			ABILITY_LOGF(Log, "Cleaning up aggregator for attribute '%ls' due to RemoveSpawnedAttribute removing attribute set '%ls'", *Attribute.GetName(), *AttributeSet->GetName());
 			ActiveGameplayEffects.CleanupAttributeAggregator(Attribute);
 		}
 
@@ -3569,7 +3569,7 @@ void UAbilitySystemComponent::OnRep_SpawnedAttributes(const TArray<UAttributeSet
 				// Remove any aggregators for all the attributes in it.
 				for (const FGameplayAttribute& Attribute : Attributes)
 				{
-					ABILITY_LOG(Log, TEXT("Cleaning up aggregator for attribute '%s' due to OnRep_SpawnedAttributes detecting removal of '%s' without replacement"), *Attribute.GetName(), *PreviousAttributeSet->GetName());
+					ABILITY_LOGF(Log, "Cleaning up aggregator for attribute '%ls' due to OnRep_SpawnedAttributes detecting removal of '%ls' without replacement", *Attribute.GetName(), *PreviousAttributeSet->GetName());
 					ActiveGameplayEffects.CleanupAttributeAggregator(Attribute);
 				}
 			}
@@ -3579,7 +3579,7 @@ void UAbilitySystemComponent::OnRep_SpawnedAttributes(const TArray<UAttributeSet
 				UAttributeSet* NewAttributeSet = NewAttributeSetClasses[AttributeSetClass];
 				for (const FGameplayAttribute& Attribute : Attributes)
 				{
-					ABILITY_LOG(Log, TEXT("Keeping aggregator for attribute '%s' due to OnRep_SpawnedAttributes detecting replacement '%s' for '%s'"), *Attribute.GetName(), *NewAttributeSet->GetName(), *PreviousAttributeSet->GetName());
+					ABILITY_LOGF(Log, "Keeping aggregator for attribute '%ls' due to OnRep_SpawnedAttributes detecting replacement '%ls' for '%ls'", *Attribute.GetName(), *NewAttributeSet->GetName(), *PreviousAttributeSet->GetName());
 
 					// Since we're replacing the attribute set with the server replicated one, give it a chance to do setup on the 
 					// existing aggregator like metadata and binding to its delegates. However, only do this for non-system attributes, 

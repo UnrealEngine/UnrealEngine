@@ -110,7 +110,7 @@ FEOSVoiceChatUser::~FEOSVoiceChatUser()
 #pragma region IVoiceChatUser
 void FEOSVoiceChatUser::SetSetting(const FString& Name, const FString& Value)
 {
-	EOSVOICECHATUSER_LOG(Verbose, TEXT("SetSetting - %s - Parameter: %s"), *Name, *Value);
+	EOSVOICECHATUSER_LOGF(Verbose, "SetSetting - %ls - Parameter: %ls", *Name, *Value);
 
 	if (Name.Equals(TEXT("HardwareAEC"), ESearchCase::IgnoreCase))
 	{
@@ -155,7 +155,7 @@ FString FEOSVoiceChatUser::GetSetting(const FString& Name)
 
 void FEOSVoiceChatUser::SetAudioInputVolume(float InVolume)
 {
-	EOSVOICECHATUSER_LOG(Verbose, TEXT("SetAudioInputVolume %f"), InVolume);
+	EOSVOICECHATUSER_LOGF(Verbose, "SetAudioInputVolume %f", InVolume);
 
 	InVolume = FMath::Clamp(InVolume, 0.0f, 2.0f);
 
@@ -169,7 +169,7 @@ void FEOSVoiceChatUser::SetAudioInputVolume(float InVolume)
 
 void FEOSVoiceChatUser::SetAudioOutputVolume(float InVolume)
 {
-	EOSVOICECHATUSER_LOG(Verbose, TEXT("SetAudioOutputVolume %f"), InVolume);
+	EOSVOICECHATUSER_LOGF(Verbose, "SetAudioOutputVolume %f", InVolume);
 
 	InVolume = FMath::Clamp(InVolume, 0.0f, 2.0f);
 
@@ -193,7 +193,7 @@ float FEOSVoiceChatUser::GetAudioOutputVolume() const
 
 void FEOSVoiceChatUser::SetAudioInputDeviceMuted(bool bIsMuted)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetAudioInputDeviceMuted %s"), *LexToString(bIsMuted));
+	EOSVOICECHATUSER_LOGF(Log, "SetAudioInputDeviceMuted %ls", *LexToString(bIsMuted));
 
 	if (AudioInputOptions.bMuted != bIsMuted)
 	{
@@ -205,7 +205,7 @@ void FEOSVoiceChatUser::SetAudioInputDeviceMuted(bool bIsMuted)
 
 void FEOSVoiceChatUser::SetAudioOutputDeviceMuted(bool bIsMuted)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetAudioOutputDeviceMuted %s"), *LexToString(bIsMuted));
+	EOSVOICECHATUSER_LOGF(Log, "SetAudioOutputDeviceMuted %ls", *LexToString(bIsMuted));
 
 	if (AudioOutputOptions.bMuted != bIsMuted)
 	{
@@ -237,7 +237,7 @@ TArray<FVoiceChatDeviceInfo> FEOSVoiceChatUser::GetAvailableOutputDeviceInfos() 
 
 void FEOSVoiceChatUser::SetInputDeviceId(const FString& InputDeviceId)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetInputDeviceId [%s]"), *InputDeviceId);
+	EOSVOICECHATUSER_LOGF(Log, "SetInputDeviceId [%ls]", *InputDeviceId);
 	
 	AudioInputOptions.SpecificDeviceInfo.Reset();
 
@@ -254,14 +254,14 @@ void FEOSVoiceChatUser::SetInputDeviceId(const FString& InputDeviceId)
 	}
 
 	const FVoiceChatDeviceInfo& EffectiveDevice = GetInputDeviceInfo();
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetInputDeviceId effective device Id=[%s] DisplayName=[%s]"), *EffectiveDevice.Id, *EffectiveDevice.DisplayName);
+	EOSVOICECHATUSER_LOGF(Log, "SetInputDeviceId effective device Id=[%ls] DisplayName=[%ls]", *EffectiveDevice.Id, *EffectiveDevice.DisplayName);
 
 	ApplyAudioInputOptions();
 }
 
 void FEOSVoiceChatUser::SetOutputDeviceId(const FString& OutputDeviceId)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetOutputDeviceId [%s]"), *OutputDeviceId);
+	EOSVOICECHATUSER_LOGF(Log, "SetOutputDeviceId [%ls]", *OutputDeviceId);
 
 	AudioOutputOptions.SpecificDeviceInfo.Reset();
 
@@ -278,7 +278,7 @@ void FEOSVoiceChatUser::SetOutputDeviceId(const FString& OutputDeviceId)
 	}
 
 	const FVoiceChatDeviceInfo& EffectiveDevice = GetOutputDeviceInfo();
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetOutputDeviceId effective device Id=[%s] DisplayName=[%s]"), *EffectiveDevice.Id, *EffectiveDevice.DisplayName);
+	EOSVOICECHATUSER_LOGF(Log, "SetOutputDeviceId effective device Id=[%ls] DisplayName=[%ls]", *EffectiveDevice.Id, *EffectiveDevice.DisplayName);
 
 	ApplyAudioOutputOptions();
 }
@@ -370,7 +370,7 @@ void FEOSVoiceChatUser::Login(FPlatformUserId PlatformId, const FString& PlayerN
 
 	if (!Result.IsSuccess())
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("Login PlayerName:%s %s"), *PlayerName, *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Warning, "Login PlayerName:%ls %ls", *PlayerName, *LexToString(Result));
 		LoginCompleteDelegate.ExecuteIfBound(PlayerName, Result);
 		return;
 	}
@@ -394,7 +394,7 @@ void FEOSVoiceChatUser::Login(FPlatformUserId PlatformId, const FString& PlayerN
 	else
 	{
 		Result = VoiceChat::Errors::InvalidArgument(TEXT("PlayerName->ProductUserId conversion failed"));
-		EOSVOICECHATUSER_LOG(Warning, TEXT("Login PlayerName:%s %s"), *PlayerName, *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Warning, "Login PlayerName:%ls %ls", *PlayerName, *LexToString(Result));
 
 		LoginCompleteDelegate.ExecuteIfBound(PlayerName, Result);
 	}
@@ -420,7 +420,7 @@ void FEOSVoiceChatUser::Logout(const FOnVoiceChatLogoutCompleteDelegate& Delegat
 
 	if (!Result.IsSuccess())
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("Logout %s"), *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Warning, "Logout %ls", *LexToString(Result));
 		Delegate.ExecuteIfBound(FString(), Result);
 		return;
 	}
@@ -447,7 +447,7 @@ void FEOSVoiceChatUser::BlockPlayers(const TArray<FString>& PlayerNames)
 {
 	if (IsLoggedIn())
 	{
-		EOSVOICECHATUSER_LOG(Log, TEXT("BlockPlayers PlayerNames=[%s]"), *FString::Join(PlayerNames, TEXT(", ")));
+		EOSVOICECHATUSER_LOGF(Log, "BlockPlayers PlayerNames=[%ls]", *FString::Join(PlayerNames, TEXT(", ")));
 
 		for (const FString& PlayerName : PlayerNames)
 		{
@@ -469,7 +469,7 @@ void FEOSVoiceChatUser::BlockPlayers(const TArray<FString>& PlayerNames)
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("BlockPlayers called while logged out"));
+		EOSVOICECHATUSER_LOGF(Warning, "BlockPlayers called while logged out");
 	}
 }
 
@@ -477,7 +477,7 @@ void FEOSVoiceChatUser::UnblockPlayers(const TArray<FString>& PlayerNames)
 {
 	if (IsLoggedIn())
 	{
-		EOSVOICECHATUSER_LOG(Log, TEXT("UnblockPlayers PlayerNames=[%s]"), *FString::Join(PlayerNames, TEXT(", ")));
+		EOSVOICECHATUSER_LOGF(Log, "UnblockPlayers PlayerNames=[%ls]", *FString::Join(PlayerNames, TEXT(", ")));
 
 		for (const FString& PlayerName : PlayerNames)
 		{
@@ -499,7 +499,7 @@ void FEOSVoiceChatUser::UnblockPlayers(const TArray<FString>& PlayerNames)
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("UnblockPlayers called while logged out"));
+		EOSVOICECHATUSER_LOGF(Warning, "UnblockPlayers called while logged out");
 	}
 }
 
@@ -599,7 +599,7 @@ void FEOSVoiceChatUser::JoinChannel(const FString& ChannelName, const FString& C
 
 	if (!Result.IsSuccess())
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("JoinChannel ChannelName:%s %s"), *ChannelName, *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Warning, "JoinChannel ChannelName:%ls %ls", *ChannelName, *LexToString(Result));
 		Delegate.ExecuteIfBound(ChannelName, Result);
 		return;
 	}
@@ -634,14 +634,14 @@ void FEOSVoiceChatUser::LeaveChannel(const FString& ChannelName, const FOnVoiceC
 		}
 		else if (ChannelSession.IsLobbySession())
 		{
-			EOSVOICECHATUSER_LOG(Error, TEXT("LeaveChannel ChannelName: lobby rooms can only be removed with RemoveLobbyRoom."));
+			EOSVOICECHATUSER_LOGF(Error, "LeaveChannel ChannelName: lobby rooms can only be removed with RemoveLobbyRoom.");
 			Result = VoiceChat::Errors::NotPermitted();
 		}
 	}
 
 	if (!Result.IsSuccess())
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("LeaveChannel ChannelName:%s %s"), *ChannelName, *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Warning, "LeaveChannel ChannelName:%ls %ls", *ChannelName, *LexToString(Result));
 		Delegate.ExecuteIfBound(ChannelName, Result);
 		return;
 	}
@@ -690,15 +690,15 @@ void FEOSVoiceChatUser::SetPlayerMuted(const FString& PlayerName, bool bAudioMut
 {
 	if (!IsLoggedIn())
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("SetPlayerMuted called while logged out"));
+		EOSVOICECHATUSER_LOGF(Warning, "SetPlayerMuted called while logged out");
 		return;
 	}
 
 	FGlobalParticipant& GlobalParticipant = GetGlobalParticipant(PlayerName);
 	const bool bAudioMutedChanged = GlobalParticipant.bAudioMuted != bAudioMuted;
 
-	EOSVOICECHATUSER_CLOG(bAudioMutedChanged, Log, TEXT("SetPlayerMuted PlayerName=[%s] bAudioMuted=[%s]"), *PlayerName, *LexToString(bAudioMuted));
-	EOSVOICECHATUSER_CLOG(!bAudioMutedChanged, Verbose, TEXT("SetPlayerMuted PlayerName=[%s] bAudioMuted=[%s] (No change)"), *PlayerName, *LexToString(bAudioMuted));
+	EOSVOICECHATUSER_CLOGF(bAudioMutedChanged, Log, "SetPlayerMuted PlayerName=[%ls] bAudioMuted=[%ls]", *PlayerName, *LexToString(bAudioMuted));
+	EOSVOICECHATUSER_CLOGF(!bAudioMutedChanged, Verbose, "SetPlayerMuted PlayerName=[%ls] bAudioMuted=[%ls] (No change)", *PlayerName, *LexToString(bAudioMuted));
 
 	if (bAudioMutedChanged)
 	{
@@ -712,7 +712,7 @@ bool FEOSVoiceChatUser::IsPlayerMuted(const FString& PlayerName) const
 {
 	if (!IsLoggedIn())
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("IsPlayerMuted called while logged out"));
+		EOSVOICECHATUSER_LOGF(Warning, "IsPlayerMuted called while logged out");
 		return false;
 	}
 
@@ -727,8 +727,8 @@ void FEOSVoiceChatUser::SetChannelPlayerMuted(const FString& ChannelName, const 
 		{
 			const bool bMutedInChannelChanged = ChannelParticipant->bMutedInChannel != bAudioMuted;
 
-			EOSVOICECHATUSER_CLOG(bMutedInChannelChanged, Log, TEXT("SetChannelPlayerMuted PlayerName=[%s] bMutedInChannel=[%s]"), *PlayerName, *LexToString(bAudioMuted));
-			EOSVOICECHATUSER_CLOG(!bMutedInChannelChanged, Verbose, TEXT("SetChannelPlayerMuted PlayerName=[%s] bMutedInChannel=[%s] (No change)"), *PlayerName, *LexToString(bAudioMuted));
+			EOSVOICECHATUSER_CLOGF(bMutedInChannelChanged, Log, "SetChannelPlayerMuted PlayerName=[%ls] bMutedInChannel=[%ls]", *PlayerName, *LexToString(bAudioMuted));
+			EOSVOICECHATUSER_CLOGF(!bMutedInChannelChanged, Verbose, "SetChannelPlayerMuted PlayerName=[%ls] bMutedInChannel=[%ls] (No change)", *PlayerName, *LexToString(bAudioMuted));
 
 			if (bMutedInChannelChanged)
 			{
@@ -756,7 +756,7 @@ bool FEOSVoiceChatUser::IsChannelPlayerMuted(const FString& ChannelName, const F
 
 void FEOSVoiceChatUser::SetPlayerVolume(const FString& PlayerName, float Volume)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("SetPlayerVolume PlayerName=[%s] Volume=[%s]"), *PlayerName, *LexToString(Volume));
+	EOSVOICECHATUSER_LOGF(Log, "SetPlayerVolume PlayerName=[%ls] Volume=[%ls]", *PlayerName, *LexToString(Volume));
 
 	FGlobalParticipant& GlobalParticipant = GetGlobalParticipant(PlayerName);
 	GlobalParticipant.Volume = FMath::Clamp(Volume, 0.0f, 2.0f);
@@ -907,7 +907,7 @@ bool FEOSVoiceChatUser::AddLobbyRoom(const FString& LobbyId)
 {
 	if (!GetLobbyInterface())
 	{
-		EOSVOICECHATUSER_LOG(Error, TEXT("AddLobbyRoom Lobby interface invalid."));
+		EOSVOICECHATUSER_LOGF(Error, "AddLobbyRoom Lobby interface invalid.");
 		return false;
 	}
 
@@ -966,7 +966,7 @@ bool FEOSVoiceChatUser::AddLobbyRoom(const FString& LobbyId)
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("EOS_Lobby_IsLobbyRTCRoomConnected failed error=%s"), *LexToString(EosResult));
+			EOSVOICECHATUSER_LOGF(Warning, "EOS_Lobby_IsLobbyRTCRoomConnected failed error=%ls", *LexToString(EosResult));
 		}
 
 		OnVoiceChatChannelJoinedDelegate.Broadcast(ChannelSession.ChannelName);
@@ -981,7 +981,7 @@ bool FEOSVoiceChatUser::AddLobbyRoom(const FString& LobbyId)
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("EOS_Lobby_GetLobbyRTCRoomName failed error=%s"), *LexToString(EosResult));
+		EOSVOICECHATUSER_LOGF(Warning, "EOS_Lobby_GetLobbyRTCRoomName failed error=%ls", *LexToString(EosResult));
 	}
 
 	return false;
@@ -991,7 +991,7 @@ bool FEOSVoiceChatUser::RemoveLobbyRoom(const FString& LobbyId)
 {
 	if (!GetLobbyInterface())
 	{
-		EOSVOICECHATUSER_LOG(Error, TEXT("RemoveLobbyRoom Lobby interface invalid."));
+		EOSVOICECHATUSER_LOGF(Error, "RemoveLobbyRoom Lobby interface invalid.");
 		return false;
 	}
 
@@ -1011,7 +1011,7 @@ bool FEOSVoiceChatUser::RemoveLobbyRoom(const FString& LobbyId)
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("RemoveLobbyRoom LobbyId=[%s] not found"), *LobbyId);
+		EOSVOICECHATUSER_LOGF(Warning, "RemoveLobbyRoom LobbyId=[%ls] not found", *LobbyId);
 	}
 
 	return false;
@@ -1031,7 +1031,7 @@ void FEOSVoiceChatUser::RtcRegisterUser(const FString& UserId, const FOnVoiceCha
 	const EOS_EResult EosResult = EOS_RTCAudio_RegisterPlatformAudioUser(EOS_RTC_GetAudioInterface(GetRtcInterface()), &Options);
 	if (EosResult != EOS_EResult::EOS_Success)
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("RtcRegisterUser failed: %s"), *LexToString(EosResult));
+		EOSVOICECHATUSER_LOGF(Warning, "RtcRegisterUser failed: %ls", *LexToString(EosResult));
 	}
 
 	Delegate.ExecuteIfBound(EosResult);
@@ -1051,7 +1051,7 @@ void FEOSVoiceChatUser::RtcUnregisterUser(const FString& UserId, const FOnVoiceC
 	const EOS_EResult EosResult = EOS_RTCAudio_UnregisterPlatformAudioUser(EOS_RTC_GetAudioInterface(GetRtcInterface()), &Options);
 	if (EosResult != EOS_EResult::EOS_Success)
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("RtcUnregisterUser failed: %s"), *LexToString(EosResult));
+		EOSVOICECHATUSER_LOGF(Warning, "RtcUnregisterUser failed: %ls", *LexToString(EosResult));
 	}
 
 	Delegate.ExecuteIfBound(EosResult);
@@ -1154,7 +1154,7 @@ void FEOSVoiceChatUser::ApplyAudioInputOptions()
 		const EOS_EResult EosResult = EOS_RTCAudio_SetAudioInputSettings(EOS_RTC_GetAudioInterface(GetRtcInterface()), &Options);
 		if (EosResult != EOS_EResult::EOS_Success)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("ApplyAudioInputOptions failed: %s"), *LexToString(EosResult));
+			EOSVOICECHATUSER_LOGF(Warning, "ApplyAudioInputOptions failed: %ls", *LexToString(EosResult));
 		}
 	}
 }
@@ -1179,14 +1179,14 @@ void FEOSVoiceChatUser::ApplyAudioOutputOptions()
 		const EOS_EResult EosResult = EOS_RTCAudio_SetAudioOutputSettings(EOS_RTC_GetAudioInterface(GetRtcInterface()), &Options);
 		if (EosResult != EOS_EResult::EOS_Success)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("ApplyAudioOutputOptions failed: %s"), *LexToString(EosResult));
+			EOSVOICECHATUSER_LOGF(Warning, "ApplyAudioOutputOptions failed: %ls", *LexToString(EosResult));
 		}
 	}
 }
 
 void FEOSVoiceChatUser::ApplyPlayerBlock(const FGlobalParticipant& GlobalParticipant, const FChannelSession& ChannelSession, FChannelParticipant& ChannelParticipant)
 {
-	EOSVOICECHATUSER_LOG(Verbose, TEXT("ApplyPlayerBlock ChannelName=[%s] PlayerName=[%s] bBlocked=%s"), *ChannelSession.ChannelName, *GlobalParticipant.PlayerName, *LexToString(GlobalParticipant.bBlocked));
+	EOSVOICECHATUSER_LOGF(Verbose, "ApplyPlayerBlock ChannelName=[%ls] PlayerName=[%ls] bBlocked=%ls", *ChannelSession.ChannelName, *GlobalParticipant.PlayerName, *LexToString(GlobalParticipant.bBlocked));
 
 	const FTCHARToUTF8 Utf8RoomName(*ChannelSession.ChannelName);
 	const EOS_ProductUserId ParticipantId = EOSProductUserIdFromString(*GlobalParticipant.PlayerName);
@@ -1243,7 +1243,7 @@ void FEOSVoiceChatUser::ApplyPlayerReceivingOptions(const FGlobalParticipant& Gl
 	check(IsLoggedIn());
 
 	ChannelParticipant.bAudioDisabled = GlobalParticipant.bAudioMuted || ChannelSession.bIsNotListening || ChannelParticipant.bMutedInChannel;
-	EOSVOICECHATUSER_LOG(Verbose, TEXT("ApplyPlayerReceivingOptions ChannelName=[%s] PlayerName=[%s] bAudioMuted=[%s]"), *ChannelSession.ChannelName, *GlobalParticipant.PlayerName, *LexToString(GlobalParticipant.bAudioMuted));
+	EOSVOICECHATUSER_LOGF(Verbose, "ApplyPlayerReceivingOptions ChannelName=[%ls] PlayerName=[%ls] bAudioMuted=[%ls]", *ChannelSession.ChannelName, *GlobalParticipant.PlayerName, *LexToString(GlobalParticipant.bAudioMuted));
 
 	const FTCHARToUTF8 Utf8RoomName(*ChannelSession.ChannelName);
 	const EOS_ProductUserId ParticipantId = EOSProductUserIdFromString(*GlobalParticipant.PlayerName);
@@ -1328,7 +1328,7 @@ void FEOSVoiceChatUser::BindLoginCallbacks()
 		LoginSession.OnLobbyChannelConnectionChangedNotificationId = EOS_Lobby_AddNotifyRTCRoomConnectionChanged(GetLobbyInterface(), &Options, this, &FEOSVoiceChatUser::OnLobbyChannelConnectionChangedStatic);
 		if (LoginSession.OnLobbyChannelConnectionChangedNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindLoginCallbacks EOS_Lobby_AddNotifyRTCRoomConnectionChanged failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindLoginCallbacks EOS_Lobby_AddNotifyRTCRoomConnectionChanged failed");
 		}
 	}
 }
@@ -1344,7 +1344,7 @@ void FEOSVoiceChatUser::UnbindLoginCallbacks()
 
 void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("BindChannelCallbacks ChannelName=[%s]"), *ChannelSession.ChannelName);
+	EOSVOICECHATUSER_LOGF(Log, "BindChannelCallbacks ChannelName=[%ls]", *ChannelSession.ChannelName);
 
 	const FTCHARToUTF8 Utf8RoomName(*ChannelSession.ChannelName);
 	const FTCHARToUTF8 Utf8LobbyId(*ChannelSession.LobbyId);
@@ -1360,7 +1360,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnChannelDisconnectedNotificationId = EOS_RTC_AddNotifyDisconnected(GetRtcInterface(), &DisconnectedOptions, this, &FEOSVoiceChatUser::OnChannelDisconnectedStatic);
 		if (ChannelSession.OnChannelDisconnectedNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTC_AddNotifyDisconnected failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTC_AddNotifyDisconnected failed");
 		}
 	}
 
@@ -1374,7 +1374,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnParticipantStatusChangedNotificationId = EOS_RTC_AddNotifyParticipantStatusChanged(GetRtcInterface(), &ParticipantStatusChangedOptions, this, &FEOSVoiceChatUser::OnChannelParticipantStatusChangedStatic);
 		if (ChannelSession.OnParticipantStatusChangedNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTC_AddNotifyParticipantStatusChanged failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTC_AddNotifyParticipantStatusChanged failed");
 		}
 	}
 
@@ -1388,7 +1388,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnParticipantAudioUpdatedNotificationId = EOS_RTCAudio_AddNotifyParticipantUpdated(EOS_RTC_GetAudioInterface(GetRtcInterface()), &ParticipantAudioUpdatedOptions, this, &FEOSVoiceChatUser::OnChannelParticipantAudioUpdatedStatic);
 		if (ChannelSession.OnParticipantAudioUpdatedNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyParticipantUpdated failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyParticipantUpdated failed");
 		}
 	}
 
@@ -1408,7 +1408,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnAudioBeforeSendNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeSend(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeSendOptions, Callback.Get(), Callback->GetCallbackPtr());
 		if (ChannelSession.OnAudioBeforeSendNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeSend failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeSend failed");
 		}
 		else
 		{
@@ -1427,7 +1427,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnMixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelMixedAudioBeforeRenderStatic);
 		if (ChannelSession.OnMixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Mixed) failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Mixed) failed");
 		}
 	}
 	
@@ -1442,7 +1442,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnUnmixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRenderStatic);
 		if (ChannelSession.OnUnmixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Unmixed) failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Unmixed) failed");
 		}
 	}
 
@@ -1456,14 +1456,14 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		ChannelSession.OnAudioInputStateNotificationId = EOS_RTCAudio_AddNotifyAudioInputState(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioInputStateOptions, this, &FEOSVoiceChatUser::OnChannelAudioInputStateStatic);
 		if (ChannelSession.OnAudioInputStateNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioInputState failed"));
+			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioInputState failed");
 		}
 	}
 }
 
 void FEOSVoiceChatUser::UnbindChannelCallbacks(FChannelSession& ChannelSession)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("UnbindChannelCallbacks ChannelName=[%s]"), *ChannelSession.ChannelName);
+	EOSVOICECHATUSER_LOGF(Log, "UnbindChannelCallbacks ChannelName=[%ls]", *ChannelSession.ChannelName);
 
 	if (ChannelSession.OnChannelDisconnectedNotificationId != EOS_INVALID_NOTIFICATIONID)
 	{
@@ -1595,7 +1595,7 @@ void FEOSVoiceChatUser::LogoutInternal(const FOnVoiceChatLogoutCompleteDelegate&
 				{
 					if (!LambdaResult.IsSuccess())
 					{
-						EOSVOICECHATUSER_LOG(Warning, TEXT("LogoutInternal LeaveChannelInternal ChannelName=[%s] %s"), *ChannelName, *LexToString(LambdaResult));
+						EOSVOICECHATUSER_LOGF(Warning, "LogoutInternal LeaveChannelInternal ChannelName=[%ls] %ls", *ChannelName, *LexToString(LambdaResult));
 						LoginSession.LogoutState->Result = LambdaResult;
 					}
 					LoginSession.LogoutState->ChannelNamesExpectingCallback.Remove(ChannelName);
@@ -1703,7 +1703,7 @@ void FEOSVoiceChatUser::OnJoinRoom(const EOS_RTC_JoinRoomCallbackInfo* CallbackI
 		{
 			if (Result.IsSuccess())
 			{
-				EOSVOICECHATUSER_LOG(Log, TEXT("OnJoinRoom ChannelName=[%s] Result=[%s] RoomOptions=[%s]"),
+				EOSVOICECHATUSER_LOGF(Log, "OnJoinRoom ChannelName=[%ls] Result=[%ls] RoomOptions=[%ls]",
 					*ChannelName,
 					*LexToString(Result),
 					*FString::JoinBy(TArrayView<const EOS_RTC_Option>(CallbackInfo->RoomOptions, CallbackInfo->RoomOptionsCount), TEXT(", "), UE_PROJECTION(LexToString))
@@ -1721,7 +1721,7 @@ void FEOSVoiceChatUser::OnJoinRoom(const EOS_RTC_JoinRoomCallbackInfo* CallbackI
 			}
 			else
 			{
-				EOSVOICECHATUSER_LOG(Warning, TEXT("OnJoinRoom ChannelName=[%s] Result=[%s]"), *ChannelName, *LexToString(Result));
+				EOSVOICECHATUSER_LOGF(Warning, "OnJoinRoom ChannelName=[%ls] Result=[%ls]", *ChannelName, *LexToString(Result));
 
 				ChannelSession->JoinState = EChannelJoinState::NotJoined;
 
@@ -1732,16 +1732,16 @@ void FEOSVoiceChatUser::OnJoinRoom(const EOS_RTC_JoinRoomCallbackInfo* CallbackI
 		else if (ChannelSession->JoinState == EChannelJoinState::Leaving)
 		{
 			// We've already called LeaveRoom to "cancel" the JoinRoom, so we're expecting a callback for that.
-			EOSVOICECHATUSER_LOG(Log, TEXT("OnJoinRoom ChannelName=[%s] Result=[%s] Ignoring due to State=Leaving"), *ChannelName, *LexToString(Result));
+			EOSVOICECHATUSER_LOGF(Log, "OnJoinRoom ChannelName=[%ls] Result=[%ls] Ignoring due to State=Leaving", *ChannelName, *LexToString(Result));
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnJoinRoom ChannelName=[%s] Result=[%s] Unexpected State=%s"), *ChannelName, *LexToString(Result), LexToString(ChannelSession->JoinState));
+			EOSVOICECHATUSER_LOGF(Warning, "OnJoinRoom ChannelName=[%ls] Result=[%ls] Unexpected State=%ls", *ChannelName, *LexToString(Result), LexToString(ChannelSession->JoinState));
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnJoinRoom ChannelName=[%s] not found"), *ChannelName);
+		EOSVOICECHATUSER_LOGF(Warning, "OnJoinRoom ChannelName=[%ls] not found", *ChannelName);
 	}
 }
 
@@ -1774,11 +1774,11 @@ void FEOSVoiceChatUser::OnLeaveRoom(const EOS_RTC_LeaveRoomCallbackInfo* Callbac
 
 	if (Result.IsSuccess())
 	{
-		EOSVOICECHATUSER_LOG(Log, TEXT("OnLeaveRoom ChannelName=[%s] Result=[%s]"), *ChannelName, *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Log, "OnLeaveRoom ChannelName=[%ls] Result=[%ls]", *ChannelName, *LexToString(Result));
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnLeaveRoom ChannelName=[%s] Result=[%s]"), *ChannelName, *LexToString(Result));
+		EOSVOICECHATUSER_LOGF(Warning, "OnLeaveRoom ChannelName=[%ls] Result=[%ls]", *ChannelName, *LexToString(Result));
 	}
 
 	if (FChannelSession* ChannelSession = LoginSession.ChannelSessions.Find(ChannelName))
@@ -1800,7 +1800,7 @@ void FEOSVoiceChatUser::OnLeaveRoom(const EOS_RTC_LeaveRoomCallbackInfo* Callbac
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnLeaveRoom ChannelName=[%s] unexpected, not in Leaving state"), *ChannelName);
+			EOSVOICECHATUSER_LOGF(Warning, "OnLeaveRoom ChannelName=[%ls] unexpected, not in Leaving state", *ChannelName);
 		}
 
 		if (Result.IsSuccess())
@@ -1813,7 +1813,7 @@ void FEOSVoiceChatUser::OnLeaveRoom(const EOS_RTC_LeaveRoomCallbackInfo* Callbac
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnLeaveRoom ChannelName=[%s] not found"), *ChannelName);
+		EOSVOICECHATUSER_LOGF(Warning, "OnLeaveRoom ChannelName=[%ls] not found", *ChannelName);
 	}
 }
 
@@ -1845,11 +1845,11 @@ void FEOSVoiceChatUser::OnBlockParticipant(const EOS_RTC_BlockParticipantCallbac
 
 	if (CallbackInfo->ResultCode == EOS_EResult::EOS_Success || CallbackInfo->ResultCode == EOS_EResult::EOS_NoChange)
 	{
-		EOSVOICECHATUSER_LOG(Log, TEXT("OnBlockUser ChannelName=[%s] PlayerName=[%s] Block=[%s] Success"), *ChannelName, *PlayerName, *LexToString(CallbackInfo->bBlocked));
+		EOSVOICECHATUSER_LOGF(Log, "OnBlockUser ChannelName=[%ls] PlayerName=[%ls] Block=[%ls] Success", *ChannelName, *PlayerName, *LexToString(CallbackInfo->bBlocked));
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnBlockUser ChannelName=[%s] PlayerName=[%s] Block=[%s] failed error=[%s]"), *ChannelName, *PlayerName, *LexToString(CallbackInfo->bBlocked), *LexToString(CallbackInfo->ResultCode));
+		EOSVOICECHATUSER_LOGF(Warning, "OnBlockUser ChannelName=[%ls] PlayerName=[%ls] Block=[%ls] failed error=[%ls]", *ChannelName, *PlayerName, *LexToString(CallbackInfo->bBlocked), *LexToString(CallbackInfo->ResultCode));
 	}
 }
 
@@ -1885,7 +1885,7 @@ void FEOSVoiceChatUser::OnUpdateParticipantVolume(const EOS_RTCAudio_UpdateParti
 
 	if (ResultCode == EOS_EResult::EOS_Success)
 	{
-		EOSVOICECHATUSER_LOG(VeryVerbose, TEXT("OnUpdateParticipantVolume ChannelName=[%s] PlayerName=[%s] Success"), *ChannelName, *PlayerName);
+		EOSVOICECHATUSER_LOGF(VeryVerbose, "OnUpdateParticipantVolume ChannelName=[%ls] PlayerName=[%ls] Success", *ChannelName, *PlayerName);
 		FChannelSession& ChannelSession = GetChannelSession(ChannelName);
 		if (FChannelParticipant* ChannelParticipant = ChannelSession.Participants.Find(PlayerName))
 		{
@@ -1894,12 +1894,12 @@ void FEOSVoiceChatUser::OnUpdateParticipantVolume(const EOS_RTCAudio_UpdateParti
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnUpdateParticipantVolume ChannelName=[%s] PlayerName=[%s] failed to find player in channel."), *ChannelName, *PlayerName);
+			EOSVOICECHATUSER_LOGF(Warning, "OnUpdateParticipantVolume ChannelName=[%ls] PlayerName=[%ls] failed to find player in channel.", *ChannelName, *PlayerName);
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnUpdateParticipantVolume ChannelName=[%s] PlayerName=[%s] failed error=[%s]"), *ChannelName, *PlayerName, *LexToString(ResultCode));
+		EOSVOICECHATUSER_LOGF(Warning, "OnUpdateParticipantVolume ChannelName=[%ls] PlayerName=[%ls] failed error=[%ls]", *ChannelName, *PlayerName, *LexToString(ResultCode));
 	}
 }
 
@@ -1932,7 +1932,7 @@ void FEOSVoiceChatUser::OnUpdateReceivingAudio(const EOS_RTCAudio_UpdateReceivin
 
 	if (ResultCode == EOS_EResult::EOS_Success)
 	{
-		EOSVOICECHATUSER_LOG(VeryVerbose, TEXT("OnUpdateReceiving ChannelName=[%s] PlayerName=[%s] Success"), *ChannelName, *PlayerName);
+		EOSVOICECHATUSER_LOGF(VeryVerbose, "OnUpdateReceiving ChannelName=[%ls] PlayerName=[%ls] Success", *ChannelName, *PlayerName);
 
 		// UpdateReceiving is called once prior to JoinRoom to set the default receiving state, in which case PlayerName is empty
 		if (!PlayerName.IsEmpty())
@@ -1945,13 +1945,13 @@ void FEOSVoiceChatUser::OnUpdateReceivingAudio(const EOS_RTCAudio_UpdateReceivin
 			}
 			else
 			{
-				EOSVOICECHATUSER_LOG(Warning, TEXT("OnUpdateReceiving ChannelName=[%s] PlayerName=[%s] failed to find player in channel."), *ChannelName, *PlayerName);
+				EOSVOICECHATUSER_LOGF(Warning, "OnUpdateReceiving ChannelName=[%ls] PlayerName=[%ls] failed to find player in channel.", *ChannelName, *PlayerName);
 			}
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnUpdateReceiving ChannelName=[%s] PlayerName=[%s] failed error=[%s]"), *ChannelName, *PlayerName, *LexToString(ResultCode));
+		EOSVOICECHATUSER_LOGF(Warning, "OnUpdateReceiving ChannelName=[%ls] PlayerName=[%ls] failed error=[%ls]", *ChannelName, *PlayerName, *LexToString(ResultCode));
 	}
 }
 
@@ -1962,7 +1962,7 @@ void FEOSVoiceChatUser::OnUpdateSendingAudio(const EOS_RTCAudio_UpdateSendingCal
 
 	if (CallbackInfo->ResultCode == EOS_EResult::EOS_Success)
 	{
-		EOSVOICECHATUSER_LOG(VeryVerbose, TEXT("OnUpdateSending ChannelName=[%s] Success"), *ChannelName);
+		EOSVOICECHATUSER_LOGF(VeryVerbose, "OnUpdateSending ChannelName=[%ls] Success", *ChannelName);
 
 		if (IsLoggedIn())
 		{
@@ -1985,19 +1985,19 @@ void FEOSVoiceChatUser::OnUpdateSendingAudio(const EOS_RTCAudio_UpdateSendingCal
 					else
 					{
 						// Not a warning as the first call to UpdateSending is before JoinRoom, so before the local participant is added...
-						EOSVOICECHATUSER_LOG(Verbose, TEXT("OnUpdateSending ChannelName=[%s] PlayerName=[%s] not found"), *ChannelName, *ChannelSession->PlayerName);
+						EOSVOICECHATUSER_LOGF(Verbose, "OnUpdateSending ChannelName=[%ls] PlayerName=[%ls] not found", *ChannelName, *ChannelSession->PlayerName);
 					}
 				}
 			}
 			else
 			{
-				EOSVOICECHATUSER_LOG(Warning, TEXT("OnUpdateSending ChannelName=[%s] not found"), *ChannelName);
+				EOSVOICECHATUSER_LOGF(Warning, "OnUpdateSending ChannelName=[%ls] not found", *ChannelName);
 			}
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnUpdateSending ChannelName=[%s] failed error=[%s]"), *ChannelName, *LexToString(CallbackInfo->ResultCode));
+		EOSVOICECHATUSER_LOGF(Warning, "OnUpdateSending ChannelName=[%ls] failed error=[%ls]", *ChannelName, *LexToString(CallbackInfo->ResultCode));
 	}
 }
 
@@ -2025,13 +2025,13 @@ void FEOSVoiceChatUser::OnChannelDisconnected(const EOS_RTC_DisconnectedCallback
 	FString ChannelName = UTF8_TO_TCHAR(CallbackInfo->RoomName);
 	FVoiceChatResult Result = ResultFromEOSResult(CallbackInfo->ResultCode);
 
-	EOSVOICECHATUSER_LOG(Log, TEXT("OnChannelDisconnected ChannelName=[%s] Result=[%s]"), *ChannelName, *LexToString(Result));
+	EOSVOICECHATUSER_LOGF(Log, "OnChannelDisconnected ChannelName=[%ls] Result=[%ls]", *ChannelName, *LexToString(Result));
 
 	if (FChannelSession* ChannelSession = LoginSession.ChannelSessions.Find(ChannelName))
 	{
 		if (ChannelSession->JoinState == EChannelJoinState::Leaving)
 		{
-			EOSVOICECHATUSER_LOG(Verbose, TEXT("OnChannelDisconnected ChannelName=[%s] State=Leaving waiting for LeaveRoom callback"), *ChannelName);
+			EOSVOICECHATUSER_LOGF(Verbose, "OnChannelDisconnected ChannelName=[%ls] State=Leaving waiting for LeaveRoom callback", *ChannelName);
 		}
 		else
 		{
@@ -2044,7 +2044,7 @@ void FEOSVoiceChatUser::OnChannelDisconnected(const EOS_RTC_DisconnectedCallback
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelDisconnected ChannelName=[%s] not found"), *ChannelName);
+		EOSVOICECHATUSER_LOGF(Warning, "OnChannelDisconnected ChannelName=[%ls] not found", *ChannelName);
 	}
 }
 
@@ -2076,11 +2076,11 @@ void FEOSVoiceChatUser::OnLobbyChannelConnectionChanged(const EOS_Lobby_RTCRoomC
 
 	if (LocalUserId != LoginSession.LocalUserProductUserId)
 	{
-		EOSVOICECHATUSER_LOG(VeryVerbose, TEXT("OnLobbyChannelConnectionChanged LocalUserId=[%s] LobbyId=[%s] bIsConnected=[%s] Reason=[%s] Skipping notification for other user"),
+		EOSVOICECHATUSER_LOGF(VeryVerbose, "OnLobbyChannelConnectionChanged LocalUserId=[%ls] LobbyId=[%ls] bIsConnected=[%ls] Reason=[%ls] Skipping notification for other user",
 			*LexToString(LocalUserId), *LobbyId, *LexToString(bIsConnected), *LexToString(Reason));
 	}
 
-	EOSVOICECHATUSER_LOG(Log, TEXT("OnLobbyChannelConnectionChanged LobbyId=[%s] bIsConnected=[%s] Reason=[%s]"), *LobbyId, *LexToString(bIsConnected), *LexToString(Reason));
+	EOSVOICECHATUSER_LOGF(Log, "OnLobbyChannelConnectionChanged LobbyId=[%ls] bIsConnected=[%ls] Reason=[%ls]", *LobbyId, *LexToString(bIsConnected), *LexToString(Reason));
 
 	if (FString* ChannelName = LoginSession.LobbyIdToChannelName.Find(LobbyId))
 	{
@@ -2094,7 +2094,7 @@ void FEOSVoiceChatUser::OnLobbyChannelConnectionChanged(const EOS_Lobby_RTCRoomC
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnLobbyChannelConnectionChanged LobbyId=[%s] not found"), *LobbyId);
+		EOSVOICECHATUSER_LOGF(Warning, "OnLobbyChannelConnectionChanged LobbyId=[%ls] not found", *LobbyId);
 	}
 }
 
@@ -2130,7 +2130,7 @@ void FEOSVoiceChatUser::OnChannelParticipantStatusChanged(const EOS_RTC_Particip
 		{
 			if (PlayerName != ChannelSession->PlayerName)
 			{
-				EOSVOICECHATUSER_LOG(Verbose, TEXT("OnChannelParticipantJoined ChannelName=[%s] PlayerName=[%s]"), *ChannelName, *PlayerName);
+				EOSVOICECHATUSER_LOGF(Verbose, "OnChannelParticipantJoined ChannelName=[%ls] PlayerName=[%ls]", *ChannelName, *PlayerName);
 
 				const FGlobalParticipant& GlobalParticipant = GetGlobalParticipant(PlayerName);
 				FChannelParticipant& ChannelParticipant = ChannelSession->Participants.Add(PlayerName);
@@ -2153,12 +2153,12 @@ void FEOSVoiceChatUser::OnChannelParticipantStatusChanged(const EOS_RTC_Particip
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelParticipantJoined ChannelName=[%s] not found"), *ChannelName);
+			EOSVOICECHATUSER_LOGF(Warning, "OnChannelParticipantJoined ChannelName=[%ls] not found", *ChannelName);
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Verbose, TEXT("OnChannelParticipantLeft ChannelName=[%s] PlayerName=[%s]"), *ChannelName, *PlayerName);
+		EOSVOICECHATUSER_LOGF(Verbose, "OnChannelParticipantLeft ChannelName=[%ls] PlayerName=[%ls]", *ChannelName, *PlayerName);
 
 		if (FChannelSession* ChannelSession = LoginSession.ChannelSessions.Find(ChannelName))
 		{
@@ -2167,7 +2167,7 @@ void FEOSVoiceChatUser::OnChannelParticipantStatusChanged(const EOS_RTC_Particip
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelParticipantLeft ChannelName=[%s] not found"), *ChannelName);
+			EOSVOICECHATUSER_LOGF(Warning, "OnChannelParticipantLeft ChannelName=[%ls] not found", *ChannelName);
 		}
 	}
 }
@@ -2207,7 +2207,7 @@ void FEOSVoiceChatUser::OnChannelParticipantAudioUpdated(const EOS_RTCAudio_Part
 		{
 			if (ChannelParticipant->bTalking != bTalking)
 			{
-				EOSVOICECHATUSER_LOG(VeryVerbose, TEXT("OnChannelParticipantAudioUpdated ChannelName=[%s] PlayerName=[%s] bTalking=[%s]"), *ChannelName, *PlayerName, *LexToString(bTalking));
+				EOSVOICECHATUSER_LOGF(VeryVerbose, "OnChannelParticipantAudioUpdated ChannelName=[%ls] PlayerName=[%ls] bTalking=[%ls]", *ChannelName, *PlayerName, *LexToString(bTalking));
 				ChannelParticipant->bTalking = bTalking;
 
 				FGlobalParticipant& GlobalParticipant = GetGlobalParticipant(PlayerName);
@@ -2223,19 +2223,19 @@ void FEOSVoiceChatUser::OnChannelParticipantAudioUpdated(const EOS_RTCAudio_Part
 
 			if (!ChannelParticipant->AudioStatus.IsSet() || ChannelParticipant->AudioStatus.GetValue() != AudioStatus)
 			{
-				EOSVOICECHATUSER_LOG(VeryVerbose, TEXT("OnChannelParticipantAudioUpdated ChannelName=[%s] PlayerName=[%s] AudioStatus=[%s]"), *ChannelName, *PlayerName, *LexToString(AudioStatus));
+				EOSVOICECHATUSER_LOGF(VeryVerbose, "OnChannelParticipantAudioUpdated ChannelName=[%ls] PlayerName=[%ls] AudioStatus=[%ls]", *ChannelName, *PlayerName, *LexToString(AudioStatus));
 				ChannelParticipant->AudioStatus.Emplace(AudioStatus);
 				FEOSVoiceChatDelegates::OnAudioStatusChanged.Broadcast(LoginSession.PlayerName, ChannelSession->ChannelName, PlayerName, AudioStatus);
 			}
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelParticipantAudioUpdated ChannelName=[%s] PlayerName=[%s] not found"), *ChannelName, *PlayerName);
+			EOSVOICECHATUSER_LOGF(Warning, "OnChannelParticipantAudioUpdated ChannelName=[%ls] PlayerName=[%ls] not found", *ChannelName, *PlayerName);
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelParticipantAudioUpdated ChannelName=[%s] not found"), *ChannelName);
+		EOSVOICECHATUSER_LOGF(Warning, "OnChannelParticipantAudioUpdated ChannelName=[%ls] not found", *ChannelName);
 	}
 }
 
@@ -2277,12 +2277,12 @@ void FEOSVoiceChatUser::OnChannelAudioBeforeSend(const EOS_RTCAudio_AudioBeforeS
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelAudioBeforeRender Error Frames=nullptr"));
+			EOSVOICECHATUSER_LOGF(Warning, "OnChannelAudioBeforeRender Error Frames=nullptr");
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelAudioBeforeRender Error Buffer=nullptr"));
+		EOSVOICECHATUSER_LOGF(Warning, "OnChannelAudioBeforeRender Error Buffer=nullptr");
 	}
 }
 
@@ -2342,12 +2342,12 @@ void FEOSVoiceChatUser::OnChannelMixedAudioBeforeRender(const EOS_RTCAudio_Audio
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelMixedAudioBeforeRender Error Frames=nullptr"));
+			EOSVOICECHATUSER_LOGF(Warning, "OnChannelMixedAudioBeforeRender Error Frames=nullptr");
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelMixedAudioBeforeRender Error Buffer=nullptr"));
+		EOSVOICECHATUSER_LOGF(Warning, "OnChannelMixedAudioBeforeRender Error Buffer=nullptr");
 	}
 }
 
@@ -2369,12 +2369,12 @@ void FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRender(const EOS_RTCAudio_Aud
 		}
 		else
 		{
-			EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelUnmixedAudioBeforeRender Error Frames=nullptr"));
+			EOSVOICECHATUSER_LOGF(Warning, "OnChannelUnmixedAudioBeforeRender Error Frames=nullptr");
 		}
 	}
 	else
 	{
-		EOSVOICECHATUSER_LOG(Warning, TEXT("OnChannelUnmixedAudioBeforeRender Error Buffer=nullptr"));
+		EOSVOICECHATUSER_LOGF(Warning, "OnChannelUnmixedAudioBeforeRender Error Buffer=nullptr");
 	}
 }
 
@@ -2399,7 +2399,7 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelAudioInputStateStatic(const EOS_RTCAud
 
 void FEOSVoiceChatUser::OnChannelAudioInputState(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo)
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("OnChannelAudioInputState ChannelName=[%s] State=[%s]"), UTF8_TO_TCHAR(CallbackInfo->RoomName), LexToString(CallbackInfo->Status));
+	EOSVOICECHATUSER_LOGF(Log, "OnChannelAudioInputState ChannelName=[%s] State=[%ls]", CallbackInfo->RoomName, LexToString(CallbackInfo->Status));
 
 	FEOSVoiceChatDelegates::OnAudioInputDeviceStatusChanged.Broadcast(LoginSession.PlayerName, CallbackInfo->Status);
 }
@@ -2607,7 +2607,7 @@ bool FEOSVoiceChatUser::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& A
 			FPlatformUserId FirstUser = FPlatformMisc::GetPlatformUserForUserIndex(0);
 			Login(FirstUser, PlayerName, Token, FOnVoiceChatLoginCompleteDelegate::CreateLambda([this, &Ar](const FString& LoggedInPlayerName, const FVoiceChatResult& Result)
 			{
-				EOSVOICECHATUSER_LOG(Display, TEXT("EOS LOGIN playername:%s result:%s"), *LoggedInPlayerName, *LexToString(Result));
+				EOSVOICECHATUSER_LOGF(Display, "EOS LOGIN playername:%ls result:%ls", *LoggedInPlayerName, *LexToString(Result));
 			}));
 			return true;
 		}
@@ -2616,7 +2616,7 @@ bool FEOSVoiceChatUser::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& A
 	{
 		Logout(FOnVoiceChatLogoutCompleteDelegate::CreateLambda([this, &Ar](const FString& PlayerName, const FVoiceChatResult& Result)
 		{
-			EOSVOICECHATUSER_LOG(Display, TEXT("EOS LOGOUT playername:%s result:%s"), *PlayerName, *LexToString(Result));
+			EOSVOICECHATUSER_LOGF(Display, "EOS LOGOUT playername:%ls result:%ls", *PlayerName, *LexToString(Result));
 		}));
 		return true;
 	}
@@ -2646,7 +2646,7 @@ bool FEOSVoiceChatUser::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& A
 
 				JoinChannel(ChannelName, Token, ChannelType, FOnVoiceChatChannelJoinCompleteDelegate::CreateLambda([this, &Ar](const FString& JoinedChannelName, const FVoiceChatResult& Result)
 				{
-					EOSVOICECHATUSER_LOG(Display, TEXT("EOS CHANNEL JOIN channelname:%s result:%s"), *JoinedChannelName, *LexToString(Result));
+					EOSVOICECHATUSER_LOGF(Display, "EOS CHANNEL JOIN channelname:%ls result:%ls", *JoinedChannelName, *LexToString(Result));
 				}), Channel3dProperties);
 				return true;
 			}
@@ -2658,7 +2658,7 @@ bool FEOSVoiceChatUser::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& A
 			{
 				LeaveChannel(ChannelName, FOnVoiceChatChannelLeaveCompleteDelegate::CreateLambda([this, &Ar](const FString& LeftChannelName, const FVoiceChatResult& Result)
 				{
-					EOSVOICECHATUSER_LOG(Display, TEXT("EOS CHANNEL LEAVE channelname:%s result:%s"), *LeftChannelName, *LexToString(Result));
+					EOSVOICECHATUSER_LOGF(Display, "EOS CHANNEL LEAVE channelname:%ls result:%ls", *LeftChannelName, *LexToString(Result));
 				}));
 				return true;
 			}

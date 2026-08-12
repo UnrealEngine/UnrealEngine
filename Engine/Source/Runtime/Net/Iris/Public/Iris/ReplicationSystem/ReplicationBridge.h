@@ -68,7 +68,8 @@ namespace UE::Net
 	typedef TArray<FNetDependencyInfo, TInlineAllocator<32> > FNetDependencyInfoArray;
 }
 
-#define UE_LOG_BRIDGEID(Category, Verbosity, Format, ...)  UE_LOG(Category, Verbosity, TEXT("RepBridge(%u)::") Format, GetReplicationSystem()->GetId(), ##__VA_ARGS__)
+#define UE_LOGF_BRIDGEID(Category, Verbosity, Format, ...)  UE_LOGF(Category, Verbosity, "RepBridge(%u)::" Format, GetReplicationSystem()->GetId(), ##__VA_ARGS__)
+#define UE_LOG_BRIDGEID(Category, Verbosity, Format, ...)  UE_DEPRECATED_MACRO(6.0, "UE_LOG_BRIDGEID has been deprecated, please use UE_LOGF_BRIDGEID instead.") UE_LOG(Category, Verbosity, TEXT("RepBridge(%u)::") Format, GetReplicationSystem()->GetId(), ##__VA_ARGS__)
 
 struct FReplicationBridgeSerializationContext
 {

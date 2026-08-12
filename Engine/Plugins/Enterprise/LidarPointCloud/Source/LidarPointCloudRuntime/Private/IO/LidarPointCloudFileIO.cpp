@@ -145,7 +145,7 @@ bool FLidarPointCloudFileIOHandler::ValidateImportSettings(TSharedPtr<FLidarPoin
 		}
 		else if (!IsSettingsUIDSupported(ImportSettings->GetUID()))
 		{
-			PC_ERROR("Provided type of ImportSettings does not match the selected importer. Aborting.");
+			PC_ERRORF("Provided type of ImportSettings does not match the selected importer. Aborting.");
 			ImportSettings = nullptr;
 		}
 	}
@@ -176,7 +176,7 @@ bool ULidarPointCloudFileIO::Import(const FString& Filename, TSharedPtr<FLidarPo
 	}
 	else
 	{
-		PC_ERROR("No registered importer found for file: %s", *Filename);
+		PC_ERRORF("No registered importer found for file: %ls", *Filename);
 	}
 
 	if (!bSuccess)

@@ -32,7 +32,7 @@ public:
 
 void FVerseColorsModule::StartupModule()
 {
-	VERSE_LOG(Verbose, TEXT("VerseColors: StartupModule"));
+	VERSE_LOGF(Verbose, "VerseColors: StartupModule");
 
 #if WITH_ENGINE
 	UE::MovieScene::FMovieSceneTracksComponentTypes::Get()->Color.PropertyTraits.AddDynamicType(UE::MovieScene::TDynamicVariantTraits<verse::color, UE::MovieScene::FIntermediateColor>(StaticStruct<verse::color>()));
@@ -41,7 +41,7 @@ void FVerseColorsModule::StartupModule()
 
 void FVerseColorsModule::ShutdownModule()
 {
-	VERSE_LOG(Verbose, TEXT("VerseColors: ShutdownModule"));
+	VERSE_LOGF(Verbose, "VerseColors: ShutdownModule");
 }
 
 IVerseColorsModule& IVerseColorsModule::Get()

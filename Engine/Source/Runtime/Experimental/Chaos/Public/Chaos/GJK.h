@@ -21,9 +21,11 @@
 #define CHAOS_COLLISIONERROR_ENSURE_ENABLED		((!UE_BUILD_TEST && !UE_BUILD_SHIPPING) && 1)
 
 #if CHAOS_COLLISIONERROR_LOG_ENABLED
-#define CHAOS_COLLISIONERROR_CLOG(Condition, Fmt, ...) UE_CLOG((Condition), LogChaos, Error, Fmt, __VA_ARGS__)
+#define CHAOS_COLLISIONERROR_CLOGF(Condition, Fmt, ...) UE_CLOGF((Condition), LogChaos, Error, Fmt, __VA_ARGS__)
+#define CHAOS_COLLISIONERROR_CLOG(Condition, Fmt, ...) UE_DEPRECATED_MACRO(6.0, "CHAOS_COLLISIONERROR_CLOG has been deprecated, please use CHAOS_COLLISIONERROR_CLOGF instead.") UE_CLOG((Condition), LogChaos, Error, Fmt, __VA_ARGS__)
 #else
-#define CHAOS_COLLISIONERROR_CLOG(Condition, Fmt, ...)
+#define CHAOS_COLLISIONERROR_CLOGF(Condition, Fmt, ...)
+#define CHAOS_COLLISIONERROR_CLOG(Condition, Fmt, ...) UE_DEPRECATED_MACRO(6.0, "CHAOS_COLLISIONERROR_CLOG has been deprecated, please use CHAOS_COLLISIONERROR_CLOGF instead.")
 #endif
 
 #if CHAOS_COLLISIONERROR_ENSURE_ENABLED
@@ -143,7 +145,7 @@ namespace Chaos
 		const int32 MaxIterations = 32;
 		const bool bLimitExceeded = (NumIterations >= MaxIterations);
 
-		CHAOS_COLLISIONERROR_CLOG(bLimitExceeded, TEXT("GJK hit iteration limit with shapes:\n    A: %s\n    B: %s"), *A.ToString(), *B.ToString());
+		CHAOS_COLLISIONERROR_CLOGF(bLimitExceeded, "GJK hit iteration limit with shapes:\n    A: %ls\n    B: %ls", *A.ToString(), *B.ToString());
 		CHAOS_COLLISIONERROR_ENSURE(!bLimitExceeded);
 
 		return bLimitExceeded;
@@ -1135,7 +1137,7 @@ namespace Chaos
 			T NewDistance = V.Size();
 
 			// If we hit this error, we probably have a degenerate simplex that is not being detected in SimplexFindClosestToOrigin2
-			CHAOS_COLLISIONERROR_CLOG(V.ContainsNaN(), TEXT("SimplexFindClosestToOrigin2 NaN, NumVerts: %d, Simplex: [[%f, %f, %f], [%f %f %f], [%f %f %f], [%f %f %f]]"), 
+			CHAOS_COLLISIONERROR_CLOGF(V.ContainsNaN(), "SimplexFindClosestToOrigin2 NaN, NumVerts: %d, Simplex: [[%f, %f, %f], [%f %f %f], [%f %f %f], [%f %f %f]]", 
 				NumVerts, Simplex[0].X, Simplex[0].Y, Simplex[0].Z, Simplex[1].X, Simplex[1].Y, Simplex[1].Z, Simplex[2].X, Simplex[2].Y, Simplex[2].Z, Simplex[3].X, Simplex[3].Y, Simplex[3].Z);
 			CHAOS_COLLISIONERROR_ENSURE(!V.ContainsNaN());
 

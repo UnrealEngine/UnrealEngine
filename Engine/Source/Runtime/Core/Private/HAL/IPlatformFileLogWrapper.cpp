@@ -85,7 +85,7 @@ FLoggedFileHandle::~FLoggedFileHandle()
 #if !UE_BUILD_SHIPPING
 	PlatformFile.OnHandleClosed(Filename);
 #endif
-	FILE_LOG(LogPlatformFile, Log, TEXT("Close %s"), *Filename);
+	FILE_LOGF(LogPlatformFile, Log, "Close %ls", *Filename);
 }
 
 FOpenMappedResult FLoggedPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)

@@ -92,7 +92,7 @@ UAbilityTask::UAbilityTask(const FObjectInitializer& ObjectInitializer)
 		{
 			bExceededAbilityTaskMaxCount = true;
 
-			ABILITY_LOG(Warning, TEXT("Way too many AbilityTasks are currently active! %d. %s"), GlobalAbilityTaskCount, *GetClass()->GetName());
+			ABILITY_LOGF(Warning, "Way too many AbilityTasks are currently active! %d. %ls", GlobalAbilityTaskCount, *GetClass()->GetName());
 
 			// Auto dump the counts if we hit the limit
 			if (AbilityTaskCVars::AbilityTaskRecordingType >= AbilityTaskConstants::DebugMinValueToEnableRecording)
@@ -259,7 +259,7 @@ bool UAbilityTask::ShouldBroadcastAbilityTaskDelegates() const
 
 	if (!ShouldBroadcast && AbilityTaskWarnIfBroadcastSuppress)
 	{
-		ABILITY_LOG(Warning, TEXT("Suppressing ability task %s broadcast"), *GetDebugString());
+		ABILITY_LOGF(Warning, "Suppressing ability task %ls broadcast", *GetDebugString());
 	}
 
 	return ShouldBroadcast;
@@ -420,7 +420,7 @@ void DebugPrintAbilityTasksByClass()
 		int32 LogElementCount = 0;
 
 		int32 AccumulatedAbilityTasks = 0;
-		ABILITY_LOG(Display, TEXT("Logging global UAbilityTask counts (showing top %d results):"), NumberOfTopResultsToShow);
+		ABILITY_LOGF(Display, "Logging global UAbilityTask counts (showing top %d results):", NumberOfTopResultsToShow);
 		StaticAbilityTasksByClass.ValueSort(TGreater<int32>());
 		for (const TPair<const UClass*, int32>& Pair : StaticAbilityTasksByClass)
 		{
@@ -428,7 +428,7 @@ void DebugPrintAbilityTasksByClass()
 			if (LogElementCount < LogElementMax)
 			{
 				FString SafeName = GetNameSafe(Pair.Key);
-				ABILITY_LOG(Display, TEXT("- Class '%s': %d"), *SafeName, Pair.Value);
+				ABILITY_LOGF(Display, "- Class '%ls': %d", *SafeName, Pair.Value);
 
 				++LogElementCount;
 			}
@@ -441,13 +441,13 @@ void DebugPrintAbilityTasksByClass()
 		{
 			// It's possible to allocate AbilityTasks before AbilityTaskCVars::AbilityTaskRecordingType was set to enabled, even if set via command line.
 			// However, if this value increases during play, there is an issue.
-			ABILITY_LOG(Display, TEXT("- Unknown (allocated before recording): %d"), UnaccountedAbilityTasks);
+			ABILITY_LOGF(Display, "- Unknown (allocated before recording): %d", UnaccountedAbilityTasks);
 		}
 
 		if (AbilityTaskCVars::bRecordAbilityTaskSourceAbilityCounts)
 		{
 			LogElementCount = 0;
-			ABILITY_LOG(Display, TEXT("UAbilityTask counts per Ability Class (showing top %d results):"), NumberOfTopResultsToShow);
+			ABILITY_LOGF(Display, "UAbilityTask counts per Ability Class (showing top %d results):", NumberOfTopResultsToShow);
 			StaticAbilityTasksByAbilityClass.ValueSort(TGreater<int32>());
 			for (const TPair<const UClass*, int32>& Pair : StaticAbilityTasksByAbilityClass)
 			{
@@ -458,17 +458,17 @@ void DebugPrintAbilityTasksByClass()
 				}
 
 				FString SafeName = GetNameSafe(Pair.Key);
-				ABILITY_LOG(Display, TEXT("- Ability Class '%s': %d"), *SafeName, Pair.Value);
+				ABILITY_LOGF(Display, "- Ability Class '%ls': %d", *SafeName, Pair.Value);
 
 				++LogElementCount;
 			}
 		}
 
-		ABILITY_LOG(Display, TEXT("Total AbilityTask count: %d"), GlobalAbilityTaskCount);
+		ABILITY_LOGF(Display, "Total AbilityTask count: %d", GlobalAbilityTaskCount);
 	}
 	else
 	{
-		ABILITY_LOG(Display, TEXT("Recording of UAbilityTask counts is disabled! Enable 'AbilitySystem.AbilityTask.Debug.RecordingEnabled' (1 for non-shipping builds, 2 for all builds) to turn on recording."))
+		ABILITY_LOGF(Display, "Recording of UAbilityTask counts is disabled! Enable 'AbilitySystem.AbilityTask.Debug.RecordingEnabled' (1 for non-shipping builds, 2 for all builds) to turn on recording.")
 	}
 }
 

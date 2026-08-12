@@ -487,7 +487,7 @@ namespace UE::ChaosMover
 				Event->Context.bIsCausedByRollback = bIsCausedByRollback;
 
 				// Mover Gameplay Tag Logging
-				MOVER_TAG_LOG(LogChaosMover, "[WT:TagDiff] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d Tag=%s Change=Added",
+				MOVER_TAG_LOGF(LogChaosMover, "[WT:TagDiff] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d Tag=%ls Change=Added",
 					*SimStrongObjPtr->DebugOwnerName, *SimStrongObjPtr->DebugOwnerRole, TimeStep.ServerFrame, (int32)TimeStep.bIsResimulating, (int32)bIsCausedByRollback, *Tag.ToString());
 
 				SimStrongObjPtr->AddEvent(Event);
@@ -502,7 +502,7 @@ namespace UE::ChaosMover
 				Event->Context.bIsCausedByRollback = bIsCausedByRollback;
 
 				// Mover Gameplay Tag Logging
-				MOVER_TAG_LOG(LogChaosMover, "[WT:TagDiff] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d Tag=%s Change=Removed",
+				MOVER_TAG_LOGF(LogChaosMover, "[WT:TagDiff] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d Tag=%ls Change=Removed",
 					*SimStrongObjPtr->DebugOwnerName, *SimStrongObjPtr->DebugOwnerRole, TimeStep.ServerFrame, (int32)TimeStep.bIsResimulating, (int32)bIsCausedByRollback, *Tag.ToString());
 
 				SimStrongObjPtr->AddEvent(Event);
@@ -510,7 +510,7 @@ namespace UE::ChaosMover
 		}
 
 		// Mover Gameplay Tag Logging
-		MOVER_TAG_LOG(LogChaosMover, "[WT:TagDiffState] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d OldTags=[%s] NewTags=[%s]",
+		MOVER_TAG_LOGF(LogChaosMover, "[WT:TagDiffState] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d OldTags=[%ls] NewTags=[%ls]",
 			*SimStrongObjPtr->DebugOwnerName, *SimStrongObjPtr->DebugOwnerRole, TimeStep.ServerFrame, (int32)TimeStep.bIsResimulating, (int32)bIsCausedByRollback,
 			*OldTags.ToStringSimple(), *NewTags.ToStringSimple());
 	}
@@ -940,7 +940,7 @@ namespace UE::ChaosMover
 		{
 			if (TStrongObjectPtr<UChaosMoverSimulation> DbgSim = Simulation.Pin())
 			{
-				MOVER_TAG_LOG(LogChaosMover, "[WT:RollbackTagDiff] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | OldTags=[%s] AuthTags=[%s]",
+				MOVER_TAG_LOGF(LogChaosMover, "[WT:RollbackTagDiff] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | OldTags=[%ls] AuthTags=[%ls]",
 					*DbgSim->DebugOwnerName, *DbgSim->DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true, *OldTags.ToStringSimple(), *NewSimTags.ToStringSimple());
 			}
 		}

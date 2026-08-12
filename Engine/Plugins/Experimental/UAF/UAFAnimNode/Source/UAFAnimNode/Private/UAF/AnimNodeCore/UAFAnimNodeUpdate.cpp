@@ -600,7 +600,7 @@ namespace UE::UAF
 					ClusterEntry->Cluster = Cluster;
 					ClusterEntry->bIsCluster = true;
 
-					UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Creating cluster"), Cluster);
+					UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] Creating cluster", Cluster);
 				}
 
 				FUAFAnimNodeCluster::Add(*Cluster, *CurrentNode);
@@ -668,7 +668,7 @@ namespace UE::UAF
 			FUAFAnimNode* CurrentNode)
 		{
 			using namespace Private;
-			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PreUpdate node (%s)"), CurrentNode, *CurrentNode->GetDebugName());
+			UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] PreUpdate node (%ls)", CurrentNode, *CurrentNode->GetDebugName());
 
 			FUAFAnimGraphUpdateContext& UpdateContext = TraversalContext.UpdateContext;
 
@@ -780,7 +780,7 @@ namespace UE::UAF
 			FUAFAnimNodeCluster* Cluster)
 		{
 			using namespace Private;
-			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PreUpdate cluster"), Cluster);
+			UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] PreUpdate cluster", Cluster);
 
 			FUAFAnimGraphUpdateContext& UpdateContext = TraversalContext.UpdateContext;
 
@@ -810,7 +810,7 @@ namespace UE::UAF
 					checkf(AnimNode->PreUpdateCounter == AnimNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 #endif
 
-					UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PreUpdate cluster node [0x%p] (%s)"), Cluster, AnimNode, *AnimNode->GetDebugName());
+					UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] PreUpdate cluster node [0x%p] (%ls)", Cluster, AnimNode, *AnimNode->GetDebugName());
 					UAF_TRACE_ANIMNODE(UpdateContext, AnimNode);
 
 					// Call PreUpdate before our children have the chance to update
@@ -885,7 +885,7 @@ namespace UE::UAF
 			Private::FUAFUpdateTraversalContext& TraversalContext,
 			FUAFAnimNode* CurrentNode)
 		{
-			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PostUpdate node (%s)"), CurrentNode, *CurrentNode->GetDebugName());
+			UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] PostUpdate node (%ls)", CurrentNode, *CurrentNode->GetDebugName());
 
 			// We've already visited this node once, time to post-update
 			CurrentNode->PostUpdate(TraversalContext.UpdateContext);
@@ -915,7 +915,7 @@ namespace UE::UAF
 			FUAFAnimNodeCluster* Cluster)
 		{
 			using namespace Private;
-			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PostUpdate cluster"), Cluster);
+			UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] PostUpdate cluster", Cluster);
 
 			// Prefetch our PostAnimOp pointers
 			FPlatformMisc::Prefetch(&Cluster->AnimOps[FUAFAnimNodeCluster::POST_ANIM_OP_INDEX][0]);
@@ -943,7 +943,7 @@ namespace UE::UAF
 
 				FUAFAnimNode* AnimNode = Cluster->Nodes[NodeIndex];
 
-				UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PostUpdate cluster node [0x%p] (%s)"), Cluster, AnimNode, *AnimNode->GetDebugName());
+				UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] PostUpdate cluster node [0x%p] (%ls)", Cluster, AnimNode, *AnimNode->GetDebugName());
 
 				// We've already visited this node once, time to post-update
 				AnimNode->PostUpdate(UpdateContext);

@@ -157,7 +157,7 @@ URigHierarchy::URigHierarchy()
 , ElementKeyRedirector(nullptr)
 , ElementBeingDestroyed(nullptr)
 {
-	COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
+	COW_TRACEF("Created topo=0x%p owner=%ls", RigHierarchyTopology.Get(), *GetPathName());
 	Reset();
 #if WITH_EDITOR
 	TraceFrames(CVarControlRigHierarchyTraceOnSpawn->GetInt());
@@ -927,7 +927,7 @@ void URigHierarchy::Reset(const FRigHierarchyElementsInfo& InElementsInfo)
 			RigHierarchyTopology->ReleaseSharedInstance();
 		}
 		RigHierarchyTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
-		COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
+		COW_TRACEF("Created topo=0x%p owner=%ls", RigHierarchyTopology.Get(), *GetPathName());
 		RigHierarchyTopology->Initialize(InElementsInfo);
 	}
 
@@ -954,7 +954,7 @@ void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 					RigHierarchyTopology->ReleaseSharedInstance();
 				}
 				RigHierarchyTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
-				COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
+				COW_TRACEF("Created topo=0x%p owner=%ls", RigHierarchyTopology.Get(), *GetPathName());
 			}
 			// else: leave the shared topology alone; caller is about to drop our reference (Empty()/BeginDestroy path).
 		}
@@ -4914,7 +4914,7 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 			const int32 OldRefsBefore = RigHierarchyTopology.GetSharedReferenceCount();
 			RigHierarchyTopology->ReleaseSharedInstance();
 			RigHierarchyTopology = MoveTemp(NewTopology);
-			COW_TRACE("Privatized oldTopo=0x%p newTopo=0x%p oldRefsAfter=%d owner=%s",
+			COW_TRACEF("Privatized oldTopo=0x%p newTopo=0x%p oldRefsAfter=%d owner=%ls",
 				OldTopo,
 				RigHierarchyTopology.Get(),
 				OldRefsBefore - 1,
@@ -4936,7 +4936,7 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 		RigHierarchyTopology->ReleaseSharedInstance();
 		RigHierarchyTopology = InHierarchy->RigHierarchyTopology;
 		RigHierarchyTopology->AcquireSharedInstance();
-		COW_TRACE("Shared topo=0x%p refs=%d from=%s to=%s",
+		COW_TRACEF("Shared topo=0x%p refs=%d from=%ls to=%ls",
 			RigHierarchyTopology.Get(),
 			RigHierarchyTopology.GetSharedReferenceCount(),
 			*InHierarchy->GetPathName(),
@@ -7882,7 +7882,7 @@ bool URigHierarchy::RemoveElement(FRigBaseElement* InElement)
 		}
 
 		HierarchyTopology.RemoveElement(InElement);
-		COW_TRACE("Mutated topo=0x%p op=Remove key=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=Remove key=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*RemovedKey.ToString(),
 			*GetPathName());
@@ -8125,7 +8125,7 @@ bool URigHierarchy::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParen
 
 	if (bSuccess)
 	{
-		COW_TRACE("Mutated topo=0x%p op=Reparent key=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=Reparent key=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*InChild->GetKey().ToString(),
 			*GetPathName());
@@ -8245,7 +8245,7 @@ bool URigHierarchy::RemoveParent(FRigBaseElement* InChild, FRigBaseElement* InPa
 
 	if (bSuccess)
 	{
-		COW_TRACE("Mutated topo=0x%p op=Unparent key=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=Unparent key=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*InChild->GetKey().ToString(),
 			*GetPathName());
@@ -8588,7 +8588,7 @@ bool URigHierarchy::RenameElement(FRigBaseElement* InElement, const FName& InNam
 		}
 
 		const FRigElementKey NewKey = InElement->GetKey();
-		COW_TRACE("Mutated topo=0x%p op=Rename oldKey=%s newKey=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=Rename oldKey=%ls newKey=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*OldKey.ToString(),
 			*NewKey.ToString(),
@@ -8733,7 +8733,7 @@ bool URigHierarchy::ReorderElement(FRigBaseElement* InElement, int32 InIndex)
 			Element->Index = GlobalIndex;
 			GetElementIndexLookupMutable().FindOrAdd(Element->Key) = GlobalIndex;
 		}
-		COW_TRACE("Mutated topo=0x%p op=Reorder key=%s newLocalIndex=%d owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=Reorder key=%ls newLocalIndex=%d owner=%ls",
 			RigHierarchyTopology.Get(),
 			*InElement->GetKey().ToString(),
 			InIndex,
@@ -8876,7 +8876,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 
 	TMap<FRigComponentKey, int32>& ComponentIndexLookup = GetComponentIndexLookup();
 	ComponentIndexLookup.Add(Component->GetKey(), Component->GetIndexInHierarchy());
-	COW_TRACE("Mutated topo=0x%p op=AddComponent key=%s owner=%s",
+	COW_TRACEF("Mutated topo=0x%p op=AddComponent key=%ls owner=%ls",
 		RigHierarchyTopology.Get(),
 		*Component->GetKey().ToString(),
 		*GetPathName());
@@ -8900,7 +8900,7 @@ void URigHierarchy::DestroyComponent(FRigBaseComponent*& InComponent)
 	check(TopologyComponent->GetIndexInHierarchy() == ComponentIndexInHierarchy);
 
 	check(HierarchyTopology.DestroyComponent(TopologyComponent) == true);
-	COW_TRACE("Mutated topo=0x%p op=RemoveComponent key=%s owner=%s",
+	COW_TRACEF("Mutated topo=0x%p op=RemoveComponent key=%ls owner=%ls",
 		RigHierarchyTopology.Get(),
 		*RemovedKey.ToString(),
 		*GetPathName());
@@ -8996,7 +8996,7 @@ bool URigHierarchy::RenameComponent(FRigBaseComponent* InComponent, const FName&
 
 		ComponentIndexLookup.Remove(OldKey);
 		ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
-		COW_TRACE("Mutated topo=0x%p op=RenameComponent oldKey=%s newKey=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=RenameComponent oldKey=%ls newKey=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*OldKey.ToString(),
 			*NewKey.ToString(),
@@ -9070,7 +9070,7 @@ bool URigHierarchy::ReparentComponent(FRigBaseComponent* InComponent, FRigBaseEl
 
 		ComponentIndexLookup.Remove(OldKey);
 		ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
-		COW_TRACE("Mutated topo=0x%p op=ReparentComponent oldKey=%s newKey=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=ReparentComponent oldKey=%ls newKey=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*OldKey.ToString(),
 			*NewKey.ToString(),

@@ -19,7 +19,7 @@ void FTargetingRequestHandle::Reset()
 
 bool FTargetingRequestHandle::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	TARGETING_LOG(Fatal, TEXT("FTargetingRequestHandle::NetSerialize should not be called!"));
+	TARGETING_LOGF(Fatal, "FTargetingRequestHandle::NetSerialize should not be called!");
 	return false;
 }
 

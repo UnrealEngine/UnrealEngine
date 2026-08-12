@@ -8,4 +8,5 @@ DECLARE_STATS_GROUP(TEXT("TargetingSystem"), STATGROUP_TargetingSystem, STATCAT_
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTargetingSystem, Log, All);
 
-#define TARGETING_LOG(Verbosity, Format, ...) UE_LOG(LogTargetingSystem, Verbosity, Format, ##__VA_ARGS__)
+#define TARGETING_LOGF(Verbosity, Format, ...) UE_LOGF(LogTargetingSystem, Verbosity, Format, ##__VA_ARGS__)
+#define TARGETING_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "TARGETING_LOG has been deprecated, please use TARGETING_LOGF instead.") UE_LOG(LogTargetingSystem, Verbosity, Format, ##__VA_ARGS__)

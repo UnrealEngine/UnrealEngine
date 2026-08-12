@@ -143,7 +143,7 @@ bool UGameplayAbility::CallRemoteFunction(UFunction* Function, void* Parameters,
 	// Make sure we are not invalid when being called
 	if (!IsValidChecked(this))
 	{
-		ABILITY_LOG(Warning, TEXT("%s:CallRemoteFunction called while 'this' was invalid. Skipping the rest of the code."), *GetPathName());
+		ABILITY_LOGF(Warning, "%ls:CallRemoteFunction called while 'this' was invalid. Skipping the rest of the code.", *GetPathName());
 		return false;
 	}
 
@@ -218,7 +218,7 @@ bool UGameplayAbility::IsActive() const
 	// this should not be called on NonInstanced warn about it, Should call IsActive on the ability spec instead
 	if (GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::NonInstanced)
 	{
-		ABILITY_LOG(Warning, TEXT("UGameplayAbility::IsActive() called on %s NonInstanced ability, call IsActive on the Ability Spec instead"), *GetName());
+		ABILITY_LOGF(Warning, "UGameplayAbility::IsActive() called on %ls NonInstanced ability, call IsActive on the Ability Spec instead", *GetName());
 	}
 
 	// NonInstanced and Instanced-Per-Execution abilities are by definition active unless they are pending kill
@@ -479,7 +479,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromHandle(Handle);
 	if (!Spec)
 	{
-		ABILITY_LOG(Warning, TEXT("CanActivateAbility %s failed, called with invalid Handle"), *GetName());
+		ABILITY_LOGF(Warning, "CanActivateAbility %ls failed, called with invalid Handle", *GetName());
 		return false;
 	}
 
@@ -581,7 +581,7 @@ bool UGameplayAbility::ShouldAbilityRespondToEvent(const FGameplayAbilityActorIn
 	{
 		if (K2_ShouldAbilityRespondToEvent(*ActorInfo, *Payload) == false)
 		{
-			ABILITY_LOG(Log, TEXT("ShouldAbilityRespondToEvent %s failed, blueprint refused"), *GetName());
+			ABILITY_LOGF(Log, "ShouldAbilityRespondToEvent %ls failed, blueprint refused", *GetName());
 			return false;
 		}
 	}
@@ -662,7 +662,7 @@ bool UGameplayAbility::CommitCheck(const FGameplayAbilitySpecHandle Handle, cons
 	// Ensure that the ability spec is even valid before trying to process the commit
 	if (!bValidHandle || !bValidActorInfoPieces || !bValidSpecFound)
 	{
-		ABILITY_LOG(Warning, TEXT("UGameplayAbility::CommitCheck provided an invalid handle or actor info or couldn't find ability spec: %s Handle Valid: %d ActorInfo Valid: %d Spec Not Found: %d"), *GetName(), bValidHandle, bValidActorInfoPieces, bValidSpecFound);
+		ABILITY_LOGF(Warning, "UGameplayAbility::CommitCheck provided an invalid handle or actor info or couldn't find ability spec: %ls Handle Valid: %d ActorInfo Valid: %d Spec Not Found: %d", *GetName(), bValidHandle, bValidActorInfoPieces, bValidSpecFound);
 		return false;
 	}
 
@@ -1002,7 +1002,7 @@ void UGameplayAbility::PreActivate(const FGameplayAbilitySpecHandle Handle, cons
 	FGameplayAbilitySpec* Spec = Comp->FindAbilitySpecFromHandle(Handle);
 	if (!Spec)
 	{
-		ABILITY_LOG(Warning, TEXT("PreActivate called with a valid handle but no matching ability spec was found. Handle: %s ASC: %s. AvatarActor: %s"), *Handle.ToString(), *(Comp->GetPathName()), *GetNameSafe(Comp->GetAvatarActor_Direct()));
+		ABILITY_LOGF(Warning, "PreActivate called with a valid handle but no matching ability spec was found. Handle: %ls ASC: %ls. AvatarActor: %ls", *Handle.ToString(), *(Comp->GetPathName()), *GetNameSafe(Comp->GetAvatarActor_Direct()));
 		return;
 	}
 
@@ -1013,7 +1013,7 @@ void UGameplayAbility::PreActivate(const FGameplayAbilitySpecHandle Handle, cons
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("PreActivate %s called when the Spec->ActiveCount (%d) >= UINT8_MAX"), *GetName(), (int32)Spec->ActiveCount)
+		ABILITY_LOGF(Warning, "PreActivate %ls called when the Spec->ActiveCount (%d) >= UINT8_MAX", *GetName(), (int32)Spec->ActiveCount)
 	}
 }
 
@@ -1358,7 +1358,7 @@ FGameplayEffectSpecHandle UGameplayAbility::MakeOutgoingGameplayEffectSpec(const
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (UE::AbilitySystem::Private::AbilitySystemShowMakeOutgoingGameplayEffectSpecs && HasAuthority(&ActivationInfo) == false)
 	{
-		ABILITY_LOG(Warning, TEXT("%s, MakeOutgoingGameplayEffectSpec: %s"), *AbilitySystemComponent->GetFullName(),  *GameplayEffectClass->GetName()); 
+		ABILITY_LOGF(Warning, "%ls, MakeOutgoingGameplayEffectSpec: %ls", *AbilitySystemComponent->GetFullName(),  *GameplayEffectClass->GetName()); 
 	}
 #endif
 
@@ -1825,7 +1825,7 @@ int32 UGameplayAbility::GetAbilityLevel(FGameplayAbilitySpecHandle Handle, const
 	}
 
 	// An ability was probably removed/ungranted then something came in and ask about its level. Caller should have detected this earlier.
-	ABILITY_LOG(Warning, TEXT("UGameplayAbility::GetAbilityLevel. Invalid AbilitySpecHandle %s for Ability %s. Returning level 1."), *Handle.ToString(), *GetNameSafe(this));
+	ABILITY_LOGF(Warning, "UGameplayAbility::GetAbilityLevel. Invalid AbilitySpecHandle %ls for Ability %ls. Returning level 1.", *Handle.ToString(), *GetNameSafe(this));
 	return 1;
 }
 
@@ -2033,7 +2033,7 @@ FActiveGameplayEffectHandle UGameplayAbility::BP_ApplyGameplayEffectToOwner(TSub
 		return ApplyGameplayEffectToOwner(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, GameplayEffect, GameplayEffectLevel, Stacks);
 	}
 
-	ABILITY_LOG(Error, TEXT("BP_ApplyGameplayEffectToOwner called on ability %s with no GameplayEffectClass."), *GetName());
+	ABILITY_LOGF(Error, "BP_ApplyGameplayEffectToOwner called on ability %ls with no GameplayEffectClass.", *GetName());
 	return FActiveGameplayEffectHandle();
 }
 
@@ -2102,7 +2102,7 @@ TArray<FActiveGameplayEffectHandle> UGameplayAbility::ApplyGameplayEffectToTarge
 
 	if (GameplayEffectClass == nullptr)
 	{
-		ABILITY_LOG(Error, TEXT("ApplyGameplayEffectToTarget called on ability %s with no GameplayEffect."), *GetName());
+		ABILITY_LOGF(Error, "ApplyGameplayEffectToTarget called on ability %ls with no GameplayEffect.", *GetName());
 	}
 	else if (HasAuthorityOrPredictionKey(ActorInfo, &ActivationInfo))
 	{
@@ -2116,7 +2116,7 @@ TArray<FActiveGameplayEffectHandle> UGameplayAbility::ApplyGameplayEffectToTarge
 		}
 		else
 		{
-			ABILITY_LOG(Warning, TEXT("UGameplayAbility::ApplyGameplayEffectToTarget failed to create valid spec handle. Ability: %s"), *GetPathName());
+			ABILITY_LOGF(Warning, "UGameplayAbility::ApplyGameplayEffectToTarget failed to create valid spec handle. Ability: %ls", *GetPathName());
 		}
 	}
 
@@ -2143,7 +2143,7 @@ TArray<FActiveGameplayEffectHandle> UGameplayAbility::ApplyGameplayEffectSpecToT
 			}
 			else
 			{
-				ABILITY_LOG(Warning, TEXT("UGameplayAbility::ApplyGameplayEffectSpecToTarget invalid target data passed in. Ability: %s"), *GetPathName());
+				ABILITY_LOGF(Warning, "UGameplayAbility::ApplyGameplayEffectSpecToTarget invalid target data passed in. Ability: %ls", *GetPathName());
 			}
 		}
 	}
@@ -2260,7 +2260,7 @@ void UGameplayAbility::SetRemoteInstanceHasEnded()
 			// We have a task that is waiting for player input, but the remote player has ended the ability, so it will not send the input.
 			// Kill the ability to avoid getting stuck active.
 			
-			ABILITY_LOG(Log, TEXT("Ability %s is force cancelling because Task %s is waiting on remote player input and the  remote player has just ended the ability."), *GetName(), *Task->GetDebugString());
+			ABILITY_LOGF(Log, "Ability %ls is force cancelling because Task %ls is waiting on remote player input and the  remote player has just ended the ability.", *GetName(), *Task->GetDebugString());
 			AbilitySystemComponent->ForceCancelAbilityDueToReplication(this);
 			break;
 		}
@@ -2288,7 +2288,7 @@ void UGameplayAbility::NotifyAvatarDestroyed()
 		{
 			// We have a task waiting on some Avatar state but the avatar is destroyed, so force end the ability to avoid getting stuck on.
 			
-			ABILITY_LOG(Log, TEXT("Ability %s is force cancelling because Task %s is waiting on avatar data avatar has been destroyed."), *GetName(), *Task->GetDebugString());
+			ABILITY_LOGF(Log, "Ability %ls is force cancelling because Task %ls is waiting on avatar data avatar has been destroyed.", *GetName(), *Task->GetDebugString());
 			AbilitySystemComponent->ForceCancelAbilityDueToReplication(this);
 			break;
 		}
@@ -2302,7 +2302,7 @@ void UGameplayAbility::NotifyAbilityTaskWaitingOnPlayerData(class UAbilityTask* 
 	{
 		if (RemoteInstanceEnded)
 		{
-			ABILITY_LOG(Log, TEXT("Ability %s is force cancelling because Task %s has started after the remote player has ended the ability."), *GetName(), *AbilityTask->GetDebugString());
+			ABILITY_LOGF(Log, "Ability %ls is force cancelling because Task %ls has started after the remote player has ended the ability.", *GetName(), *AbilityTask->GetDebugString());
 			AbilitySystemComponent->ForceCancelAbilityDueToReplication(this);
 		}
 	}
@@ -2312,7 +2312,7 @@ void UGameplayAbility::NotifyAbilityTaskWaitingOnAvatar(class UAbilityTask* Abil
 {
 	if (CurrentActorInfo && CurrentActorInfo->AvatarActor.IsValid() == false)
 	{
-		ABILITY_LOG(Log, TEXT("Ability %s is force cancelling because Task %s has started while there is no valid AvatarActor"), *GetName(), *AbilityTask->GetDebugString());
+		ABILITY_LOGF(Log, "Ability %ls is force cancelling because Task %ls has started while there is no valid AvatarActor", *GetName(), *AbilityTask->GetDebugString());
 
 		if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponentFromActorInfo_Ensured())
 		{

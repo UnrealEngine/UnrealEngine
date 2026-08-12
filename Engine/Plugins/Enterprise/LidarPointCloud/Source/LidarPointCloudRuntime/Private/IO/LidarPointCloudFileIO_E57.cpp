@@ -169,7 +169,7 @@ bool ULidarPointCloudFileIO_E57::HandleImport(const FString& Filename, TSharedPt
 	FE57Wrapper Reader;
 	if (!Reader.OpenFile(Filename))
 	{
-		PC_ERROR("ULidarPointCloudFileIO_E57: Cannot create reader for file: '%s'", *Filename);
+		PC_ERRORF("ULidarPointCloudFileIO_E57: Cannot create reader for file: '%ls'", *Filename);
 		return false;
 	}
 
@@ -177,7 +177,7 @@ bool ULidarPointCloudFileIO_E57::HandleImport(const FString& Filename, TSharedPt
 
 	if (TotalPointsToRead < 1)
 	{
-		PC_ERROR("ULidarPointCloudFileIO_E57: Incorrect number of points: %lld", TotalPointsToRead);
+		PC_ERRORF("ULidarPointCloudFileIO_E57: Incorrect number of points: %lld", TotalPointsToRead);
 		return false;
 	}
 

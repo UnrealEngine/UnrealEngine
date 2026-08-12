@@ -38,7 +38,7 @@ namespace EntityContainer
 		}
 		else
 		{
-			ENTITYREGISTRY_LOG(Warning, TEXT("Expecting object (%s) to have a valid class."), *Object->GetName());
+			ENTITYREGISTRY_LOGF(Warning, "Expecting object (%ls) to have a valid class.", *Object->GetName());
 		}
 	}
 }
@@ -47,13 +47,13 @@ UEntityContainer::~UEntityContainer()
 {
 	if (EntityTypeToEntitiesMap.IsEmpty() == false)
 	{
-		ENTITYREGISTRY_LOG(Display, TEXT("Expecting no registered entities at this point, clearing the registered elements."));
+		ENTITYREGISTRY_LOGF(Display, "Expecting no registered entities at this point, clearing the registered elements.");
 		EntityTypeToEntitiesMap.Empty();
 	}
 
 	if (ComponentTypeToEntitiesMap.IsEmpty() == false)
 	{
-		ENTITYREGISTRY_LOG(Display, TEXT("Expecting no registered entities at this point, clearing the registered elements."));
+		ENTITYREGISTRY_LOGF(Display, "Expecting no registered entities at this point, clearing the registered elements.");
 		ComponentTypeToEntitiesMap.Empty();
 	}
 }

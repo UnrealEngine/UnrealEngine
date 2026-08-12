@@ -10,12 +10,22 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogEOSVoiceChat, Log, All);
 
-#define EOSVOICECHATUSER_LOG(EOSVoiceChatLogLevel, EOSVoiceChatFormatStr, ...) \
+#define EOSVOICECHATUSER_LOGF(EOSVoiceChatLogLevel, EOSVoiceChatFormatStr, ...) \
+{ \
+	UE_LOGF(LogEOSVoiceChat, EOSVoiceChatLogLevel, "[%p] " EOSVoiceChatFormatStr, (void*)this, ##__VA_ARGS__); \
+}
+
+#define EOSVOICECHATUSER_LOG(EOSVoiceChatLogLevel, EOSVoiceChatFormatStr, ...) UE_DEPRECATED_MACRO(6.0, "EOSVOICECHATUSER_LOG has been deprecated, please use EOSVOICECHATUSER_LOGF instead.") \
 { \
 	UE_LOG(LogEOSVoiceChat, EOSVoiceChatLogLevel, TEXT("[%p] ") EOSVoiceChatFormatStr, (void*)this, ##__VA_ARGS__); \
 }
 
-#define EOSVOICECHATUSER_CLOG(Condition, EOSVoiceChatLogLevel, EOSVoiceChatFormatStr, ...) \
+#define EOSVOICECHATUSER_CLOGF(Condition, EOSVoiceChatLogLevel, EOSVoiceChatFormatStr, ...) \
+{ \
+	UE_CLOGF(Condition, LogEOSVoiceChat, EOSVoiceChatLogLevel, "[%p] " EOSVoiceChatFormatStr, (void*)this, ##__VA_ARGS__); \
+}
+
+#define EOSVOICECHATUSER_CLOG(Condition, EOSVoiceChatLogLevel, EOSVoiceChatFormatStr, ...) UE_DEPRECATED_MACRO(6.0, "EOSVOICECHATUSER_CLOG has been deprecated, please use EOSVOICECHATUSER_CLOGF instead.") \
 { \
 	UE_CLOG(Condition, LogEOSVoiceChat, EOSVoiceChatLogLevel, TEXT("[%p] ") EOSVoiceChatFormatStr, (void*)this, ##__VA_ARGS__); \
 }

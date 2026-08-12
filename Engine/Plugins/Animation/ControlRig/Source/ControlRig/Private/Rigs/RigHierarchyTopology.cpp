@@ -12,7 +12,7 @@ FRigHierarchyTopology::FRigHierarchyTopology()
 
 FRigHierarchyTopology::~FRigHierarchyTopology()
 {
-	COW_TRACE("Destroyed topo=0x%p", this);
+	COW_TRACEF("Destroyed topo=0x%p", this);
 	Empty();
 }
 

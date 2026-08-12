@@ -73,7 +73,7 @@ void UAsyncAction_PerformTargeting::Activate()
 			FTargetingSourceContext SourceContext;
 			SourceContext.SourceActor = SourceActor;
 
-			TARGETING_LOG(Verbose, TEXT("Source Actor: %s"), *GetNameSafe(SourceContext.SourceActor));
+			TARGETING_LOGF(Verbose, "Source Actor: %ls", *GetNameSafe(SourceContext.SourceActor));
 
 			TargetingHandle = UTargetingSubsystem::MakeTargetRequestHandle(TargetingPreset, SourceContext);
 
@@ -81,7 +81,7 @@ void UAsyncAction_PerformTargeting::Activate()
 
 			FTargetingRequestDelegate Delegate = FTargetingRequestDelegate::CreateWeakLambda(this, [this](FTargetingRequestHandle InTargetingHandle)
 				{
-					TARGETING_LOG(Verbose, TEXT("Entering request lambda"));
+					TARGETING_LOGF(Verbose, "Entering request lambda");
 
 					Targeted.Broadcast(InTargetingHandle);
 					SetReadyToDestroy();
@@ -89,7 +89,7 @@ void UAsyncAction_PerformTargeting::Activate()
 
 			if (bUseAsyncTargeting)
 			{
-				TARGETING_LOG(Verbose, TEXT("Starting async targeting"));
+				TARGETING_LOGF(Verbose, "Starting async targeting");
 
 				FTargetingAsyncTaskData& AsyncTaskData = FTargetingAsyncTaskData::FindOrAdd(TargetingHandle);
 				AsyncTaskData.bReleaseOnCompletion = true;
@@ -98,7 +98,7 @@ void UAsyncAction_PerformTargeting::Activate()
 			}
 			else
 			{
-				TARGETING_LOG(Verbose, TEXT("Starting immediate targeting"));
+				TARGETING_LOGF(Verbose, "Starting immediate targeting");
 
 				FTargetingImmediateTaskData& ImmediateTaskData = FTargetingImmediateTaskData::FindOrAdd(TargetingHandle);
 				ImmediateTaskData.bReleaseOnCompletion = true;

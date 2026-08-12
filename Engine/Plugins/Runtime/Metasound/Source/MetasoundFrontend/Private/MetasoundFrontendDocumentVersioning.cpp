@@ -49,9 +49,9 @@ namespace Metasound::Frontend
 			bool bFoundTargetInterface = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceVersion.Name, TargetInterfaceVersion);
 			if (!bFoundTargetInterface)
 			{
-				METASOUND_VERSIONING_LOG(Warning,
-					TEXT("Could not check for interface updates. Target interface is not registered [InterfaceVersion:%s] when attempting to update root graph of asset (%s). "
-						"Ensure that the module which registers the interface has been loaded before the asset is loaded."),
+				METASOUND_VERSIONING_LOGF(Warning,
+					"Could not check for interface updates. Target interface is not registered [InterfaceVersion:%ls] when attempting to update root graph of asset (%ls). "
+					"Ensure that the module which registers the interface has been loaded before the asset is loaded.",
 					*InterfaceVersion.ToString(),
 					*Builder.GetDebugName());
 				return { };
@@ -118,7 +118,7 @@ namespace Metasound::Frontend
 #else
 				const FString AssetName = *Metadata.GetClassName().ToString();
 #endif // !WITH_EDITOR
-				METASOUND_VERSIONING_LOG(Display, TEXT("Asset '%s' interface '%s' updated: '%s' --> '%s'"),
+				METASOUND_VERSIONING_LOGF(Display, "Asset '%ls' interface '%ls' updated: '%ls' --> '%ls'",
 					*AssetName,
 					*InterfaceVersion.Name.ToString(),
 					*InterfaceVersion.Number.ToString(),
@@ -193,7 +193,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (bUpdated)
 				{
-					METASOUND_VERSIONING_LOG(Display, TEXT("Migrated Class Interface paged input defaults for MetaSound '%s'"), *OutBuilder.GetDebugName());
+					METASOUND_VERSIONING_LOGF(Display, "Migrated Class Interface paged input defaults for MetaSound '%ls'", *OutBuilder.GetDebugName());
 				}
 
 				struct FMigratePageGraphs : public FMetasoundFrontendGraphClass::IPropertyVersionTransform
@@ -215,7 +215,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						{
 							Pages.Add(MoveTemp(OutClass.Graph));
 							OutClass.Graph = { };
-							METASOUND_VERSIONING_LOG(Display, TEXT("Migrated Class Interface paged graph for MetaSound '%s'"), *PageGraphMS.GetPathName());
+							METASOUND_VERSIONING_LOGF(Display, "Migrated Class Interface paged graph for MetaSound '%ls'", *PageGraphMS.GetPathName());
 							return true;
 						}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -258,7 +258,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 										*Graph.PageID.ToString());
 									NewNodeID = FDocumentIDGenerator::Get().CreateNodeID(NodeIDDoc);
 									Node.UpdateID(NewNodeID);
-									METASOUND_VERSIONING_LOG(Display, TEXT("Found node (in '%s': page %s) with zero ID. Updating to '%s'"),
+									METASOUND_VERSIONING_LOGF(Display, "Found node (in '%ls': page %ls) with zero ID. Updating to '%ls'",
 										*NodeIDMS.GetPathName(),
 										*Graph.PageID.ToString(),
 										*NewNodeID.ToString())
@@ -432,7 +432,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 	#else
-				METASOUND_VERSIONING_LOG(Error, TEXT("Asset '%s' at '%s' must be saved with editor enabled in order to version document to target version '%s'."), *Name.ToString(), *Path, *GetTargetVersion().ToString());
+				METASOUND_VERSIONING_LOGF(Error, "Asset '%ls' at '%ls' must be saved with editor enabled in order to version document to target version '%ls'.", *Name.ToString(), *Path, *GetTargetVersion().ToString());
 	#endif // !WITH_EDITOR
 			}
 		};
@@ -467,7 +467,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Metadata.SetDisplayName(FText::FromString(Name.ToString()));
 				InDocument->GetRootGraph()->SetGraphMetadata(Metadata);
 	#else
-				METASOUND_VERSIONING_LOG(Error, TEXT("Asset '%s' at '%s' must be saved with editor enabled in order to version document to target version '%s'."), *Name.ToString(), *Path, *GetTargetVersion().ToString());
+				METASOUND_VERSIONING_LOGF(Error, "Asset '%ls' at '%ls' must be saved with editor enabled in order to version document to target version '%ls'.", *Name.ToString(), *Path, *GetTargetVersion().ToString());
 	#endif // !WITH_EDITOR
 			}
 		};
@@ -549,14 +549,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (const FMetasoundFrontendInterface* Interface = FindMostSimilarInterfaceSupportingEnvironment(RootGraph, Dependencies, Subgraphs, CandidateInterfaces))
 					{
-						METASOUND_VERSIONING_LOG(Display, TEXT("Assigned interface [InterfaceVersion:%s] to document [RootGraphClassName:%s]"),
+						METASOUND_VERSIONING_LOGF(Display, "Assigned interface [InterfaceVersion:%ls] to document [RootGraphClassName:%ls]",
 							*Interface->Metadata.Version.ToString(), *RootGraph.Metadata.GetClassName().ToString());
 
 						InDocument->AddInterfaceVersion(Interface->Metadata.Version);
 					}
 					else
 					{
-						METASOUND_VERSIONING_LOG(Warning, TEXT("Failed to find interface for document [RootGraphClassName:%s]"),
+						METASOUND_VERSIONING_LOGF(Warning, "Failed to find interface for document [RootGraphClassName:%ls]",
 							*RootGraph.Metadata.GetClassName().ToString());
 					}
 				}
@@ -594,7 +594,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					InDocument->GetRootGraph()->SetGraphMetadata(NewMetadata);
 				}
 	#else
-				METASOUND_VERSIONING_LOG(Error, TEXT("Asset '%s' at '%s' must be saved with editor enabled in order to version document to target version '%s'."), *Name.ToString(), *Path, *GetTargetVersion().ToString());
+				METASOUND_VERSIONING_LOGF(Error, "Asset '%ls' at '%ls' must be saved with editor enabled in order to version document to target version '%ls'.", *Name.ToString(), *Path, *GetTargetVersion().ToString());
 	#endif // !WITH_EDITOR
 			}
 		};
@@ -670,7 +670,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				InDocument->GetRootGraph()->IterateNodes(RenameTransform, EMetasoundFrontendClassType::Input);
 				InDocument->GetRootGraph()->IterateNodes(RenameTransform, EMetasoundFrontendClassType::Output);
 	#else
-				METASOUND_VERSIONING_LOG(Error, TEXT("Asset '%s' at '%s' must be saved with editor enabled in order to version document to target version '%s'."), *Name.ToString(), *Path, *GetTargetVersion().ToString());
+				METASOUND_VERSIONING_LOGF(Error, "Asset '%ls' at '%ls' must be saved with editor enabled in order to version document to target version '%ls'.", *Name.ToString(), *Path, *GetTargetVersion().ToString());
 	#endif // !WITH_EDITOR
 			}
 		};
@@ -761,7 +761,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				InDocument->SetRootGraphClass(MoveTemp(RootGraphClass));
 	#else
-			METASOUND_VERSIONING_LOG(Error, TEXT("Asset '%s' at '%s' must be saved with editor enabled in order to version document to target version '%s'."), *Name.ToString(), *Path, *GetTargetVersion().ToString());
+			METASOUND_VERSIONING_LOGF(Error, "Asset '%ls' at '%ls' must be saved with editor enabled in order to version document to target version '%ls'.", *Name.ToString(), *Path, *GetTargetVersion().ToString());
 	#endif // !WITH_EDITOR
 			}
 		};
@@ -795,7 +795,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				RootGraphClass.Metadata.SetDisplayName(FText());
 				InDocument->SetRootGraphClass(MoveTemp(RootGraphClass));
 	#else
-				METASOUND_VERSIONING_LOG(Error, TEXT("Asset '%s' at '%s' must be saved with editor enabled in order to version document to target version '%s'."), *Name.ToString(), *Path, *GetTargetVersion().ToString());
+				METASOUND_VERSIONING_LOGF(Error, "Asset '%ls' at '%ls' must be saved with editor enabled in order to version document to target version '%ls'.", *Name.ToString(), *Path, *GetTargetVersion().ToString());
 	#endif // !WITH_EDITOR
 			}
 		};
@@ -877,7 +877,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					if (DocumentTransform::GetVersioningLoggingEnabled())
 					{
-						METASOUND_VERSIONING_LOG(Display, TEXT("Resave recommended: Asset '%s' at '%s' skipped migrated editor data/creation of input template nodes during cook to target document version '%s'."), *Name.ToString(), *Path->ToString(), *GetTargetVersion().ToString());
+						METASOUND_VERSIONING_LOGF(Display, "Resave recommended: Asset '%ls' at '%ls' skipped migrated editor data/creation of input template nodes during cook to target document version '%ls'.", *Name.ToString(), *Path->ToString(), *GetTargetVersion().ToString());
 					}
 				}
 				else
@@ -887,7 +887,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// consistent throughout process.
 					// FMigratePagePropertiesTransform().Transform(OutBuilder);
 					OutBuilder.GetMetasoundAsset().MigrateEditorGraph(OutBuilder);
-					METASOUND_VERSIONING_LOG(Display, TEXT("Resave recommended: Asset '%s' at '%s' successfully migrated editor data in target document version '%s'."), *Name.ToString(), *Path->ToString(), *GetTargetVersion().ToString());
+					METASOUND_VERSIONING_LOGF(Display, "Resave recommended: Asset '%ls' at '%ls' successfully migrated editor data in target document version '%ls'.", *Name.ToString(), *Path->ToString(), *GetTargetVersion().ToString());
 				}
 			}
 		};
@@ -1092,7 +1092,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (ReferencedAssets.Num() != 1)
 					{
-						METASOUND_VERSIONING_LOG(Warning, TEXT("More than one asset reference found when migrating preset to configuration for asset '%s'"), *Builder.GetDebugName());
+						METASOUND_VERSIONING_LOGF(Warning, "More than one asset reference found when migrating preset to configuration for asset '%ls'", *Builder.GetDebugName());
 					}
 
 					for (FMetasoundAssetBase* RefAsset : ReferencedAssets)
@@ -1109,7 +1109,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 
-				METASOUND_VERSIONING_LOG(Error, TEXT("Failed to find MetaSound parent for preset with key '%s' on asset '%s'"), *NodeAssetKey.ToString(), *Builder.GetDebugName());
+				METASOUND_VERSIONING_LOGF(Error, "Failed to find MetaSound parent for preset with key '%ls' on asset '%ls'", *NodeAssetKey.ToString(), *Builder.GetDebugName());
 				return { };
 			}
 
@@ -1267,9 +1267,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// prior to the asset being loaded and registered properly.
 		if (const FMetaSoundFrontendDocumentBuilder* ExistingBuilder = IDocumentBuilderRegistry::GetChecked().FindBuilder(ClassName, AssetPath))
 		{
-			METASOUND_VERSIONING_LOG(Warning,
-				TEXT("Existing builder for asset '%s' currently active prior to launching MetaSound versioning. Forcing builder to finish. "
-				"This indicates a system is erroneously initializing a builder prior to completing versioning."), *ExistingBuilder->GetDebugName());
+			METASOUND_VERSIONING_LOGF(Warning,
+				"Existing builder for asset '%ls' currently active prior to launching MetaSound versioning. Forcing builder to finish. "
+				"This indicates a system is erroneously initializing a builder prior to completing versioning.", *ExistingBuilder->GetDebugName());
 			IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName, AssetPath);
 		}
 
@@ -1321,7 +1321,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							{
 								if (Object->HasAnyInternalFlags(EInternalObjectFlags::Async))
 								{
-									METASOUND_VERSIONING_LOG(Verbose, TEXT("Clearing object '%s' async flag (object likely generated while MetaSound versioning)"), *Object->GetName());
+									METASOUND_VERSIONING_LOGF(Verbose, "Clearing object '%ls' async flag (object likely generated while MetaSound versioning)", *Object->GetName());
 									Object->ClearInternalFlags(EInternalObjectFlags::Async);
 								}
 							});
@@ -1432,7 +1432,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (bWasUpdated)
 			{
 				const FMetasoundFrontendVersionNumber& NewVersionNumber = DocBuilder.GetConstDocumentChecked().Metadata.Version.Number;
-				METASOUND_VERSIONING_LOG(Verbose, TEXT("MetaSound at '%s' Document Versioned: '%s' --> '%s'"), *Path, *InitVersionNumber.ToString(), *NewVersionNumber.ToString());
+				METASOUND_VERSIONING_LOGF(Verbose, "MetaSound at '%ls' Document Versioned: '%ls' --> '%ls'", *Path, *InitVersionNumber.ToString(), *NewVersionNumber.ToString());
 			}
 		}
 
@@ -1466,12 +1466,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
-							METASOUND_VERSIONING_LOG(Verbose, TEXT("Skipping wait for %s to versioning reference in async task: no task executing"), *InMetaSound.GetFullName());
+							METASOUND_VERSIONING_LOGF(Verbose, "Skipping wait for %ls to versioning reference in async task: no task executing", *InMetaSound.GetFullName());
 							continue;
 						}
 					}
 
-					METASOUND_VERSIONING_LOG(Verbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
+					METASOUND_VERSIONING_LOGF(Verbose, "Waiting for %ls to finish versioning on async task...", *InMetaSound.GetFullName());
 					TaskToWaitFor.Wait();
 				}
 			}
@@ -1501,12 +1501,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				METASOUND_VERSIONING_LOG(Verbose, TEXT("Skipping wait for %s to version on async task: no task executing"), *InMetaSound.GetFullName());
+				METASOUND_VERSIONING_LOGF(Verbose, "Skipping wait for %ls to version on async task: no task executing", *InMetaSound.GetFullName());
 				return;
 			}
 		}
 
-		METASOUND_VERSIONING_LOG(Verbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
+		METASOUND_VERSIONING_LOGF(Verbose, "Waiting for %ls to finish versioning on async task...", *InMetaSound.GetFullName());
 		TaskToWaitFor.Wait();
 	}
 } // namespace Metasound::Frontend

@@ -29,7 +29,7 @@ void UAbilityTask_WaitVelocityChange::TickTask(float DeltaTime)
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilityTask_WaitVelocityChange ticked without a valid movement component. ending."));
+		ABILITY_LOGF(Warning, "UAbilityTask_WaitVelocityChange ticked without a valid movement component. ending.");
 		EndTask();
 	}
 }

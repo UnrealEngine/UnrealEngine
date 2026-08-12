@@ -36,7 +36,7 @@ FVerseTagKey AddTag(TNonNullPtr<entity> InEntity, TNonNullPtr<tag> Tag)
 		}
 	}
 
-	VERSE_TAG_COMPONENT_LOG(Error, TEXT("%hs: '%s(0x%p)' cannot add a tag when not in a valid state.'"), __FUNCTION__, *InEntity->GetName(), InEntity.Get());
+	VERSE_TAG_COMPONENT_LOGF(Error, "%s: '%ls(0x%p)' cannot add a tag when not in a valid state.'", __FUNCTION__, *InEntity->GetName(), InEntity.Get());
 
 	return FVerseTagKey();
 }
@@ -204,7 +204,7 @@ TInterfaceInstance<has_tags> AsHasTags(const TNonNullPtr<entity> InEntity)
 		}
 	}
 
-	VERSE_TAG_COMPONENT_LOG(Error, TEXT("%hs: '%s(0x%p)' cannot interpret entity as has_tags when not in a valid state.'"), __FUNCTION__, *InEntity->GetName(), InEntity.Get());
+	VERSE_TAG_COMPONENT_LOGF(Error, "%s: '%ls(0x%p)' cannot interpret entity as has_tags when not in a valid state.'", __FUNCTION__, *InEntity->GetName(), InEntity.Get());
 
 	return TInterfaceInstance<has_tags>(EDefaultConstructNonNullPtr::UnsafeDoNotUse);
 }

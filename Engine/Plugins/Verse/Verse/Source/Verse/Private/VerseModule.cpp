@@ -26,7 +26,7 @@ private:
 
 void FVerseModule::StartupModule()
 {
-	VERSE_LOG(Verbose, TEXT("Verse: StartupModule"));
+	VERSE_LOGF(Verbose, "Verse: StartupModule");
 
 	verse::LocalizationTypes::RegisterTypes();
 	verse::Verse::InitializeTransactionTime();
@@ -35,7 +35,7 @@ void FVerseModule::StartupModule()
 
 void FVerseModule::ShutdownModule()
 {
-	VERSE_LOG(Verbose, TEXT("Verse: ShutdownModule"));
+	VERSE_LOGF(Verbose, "Verse: ShutdownModule");
 
 	verse::LocalizationTypes::UnregisterTypes();
 	verse::Verse::ShutdownTransactionTime();

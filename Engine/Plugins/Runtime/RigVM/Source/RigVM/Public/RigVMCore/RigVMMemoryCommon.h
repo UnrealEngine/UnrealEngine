@@ -25,9 +25,11 @@ class FArchive;
 
 #if DEBUG_RIGVMMEMORY
 	RIGVM_API DECLARE_LOG_CATEGORY_EXTERN(LogRigVMMemory, Log, All);
-	#define UE_LOG_RIGVMMEMORY(Format, ...) UE_LOG(LogRigVMMemory, Display, (Format), ##__VA_ARGS__)
+	#define UE_LOGF_RIGVMMEMORY(Format, ...) UE_LOGF(LogRigVMMemory, Display, (Format), ##__VA_ARGS__)
+	#define UE_LOG_RIGVMMEMORY(Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_RIGVMMEMORY has been deprecated, please use UE_LOGF_RIGVMMEMORY instead.") UE_LOG(LogRigVMMemory, Display, (Format), ##__VA_ARGS__)
 #else
-	#define UE_LOG_RIGVMMEMORY(Format, ...)
+	#define UE_LOGF_RIGVMMEMORY(Format, ...)
+	#define UE_LOG_RIGVMMEMORY(Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_RIGVMMEMORY has been deprecated, please use UE_LOGF_RIGVMMEMORY instead.")
 #endif
 
 // The ERigVMMemoryType maps to memory container index in RigVM through

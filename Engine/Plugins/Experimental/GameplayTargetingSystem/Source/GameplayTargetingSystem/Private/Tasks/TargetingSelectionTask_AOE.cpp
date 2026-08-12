@@ -95,7 +95,7 @@ void UTargetingSelectionTask_AOE::ExecuteImmediateTrace(const FTargetingRequestH
 			}
 			else
 			{
-				TARGETING_LOG(Warning, TEXT("UTargetingSelectionTask_AOE::Execute - Failed to find a collision component w/ tag [%s] for a SourceComponent ShapeType."), *ComponentTag.ToString());
+				TARGETING_LOGF(Warning, "UTargetingSelectionTask_AOE::Execute - Failed to find a collision component w/ tag [%ls] for a SourceComponent ShapeType.", *ComponentTag.ToString());
 			}
 		}
 		else

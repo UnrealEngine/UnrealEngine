@@ -25,7 +25,7 @@
 {																																						\
 	if (!ensure(IsInstantiated()))																														\
 	{																																					\
-		ABILITY_LOG(Error, TEXT("%s: " #FunctionName " cannot be called on a non-instanced ability. Check the instancing policy."), *GetPathName());	\
+		ABILITY_LOGF(Error, "%ls: " #FunctionName " cannot be called on a non-instanced ability. Check the instancing policy.", *GetPathName());		\
 		return ReturnValue;																																\
 	}																																					\
 }

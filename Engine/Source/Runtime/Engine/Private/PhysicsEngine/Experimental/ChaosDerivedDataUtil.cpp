@@ -175,8 +175,8 @@ namespace Chaos
 			}
 		}
 
-		CHAOS_CLOG(NumDiscardedTriangles_Welded > 0, LogChaos, Warning, TEXT("Discarded %d welded triangles when cooking trimesh."), NumDiscardedTriangles_Welded);
-		CHAOS_CLOG(NumDiscardedTriangles_Area > 0, LogChaos, Warning, TEXT("Discarded %d small triangles when cooking trimesh."), NumDiscardedTriangles_Area);
+		CHAOS_CLOGF(NumDiscardedTriangles_Welded > 0, LogChaos, Warning, "Discarded %d welded triangles when cooking trimesh.", NumDiscardedTriangles_Welded);
+		CHAOS_CLOGF(NumDiscardedTriangles_Area > 0, LogChaos, Warning, "Discarded %d small triangles when cooking trimesh.", NumDiscardedTriangles_Area);
 
 		InOutVertices = LocalUniqueVerts;
 		InOutIndices = LocalUniqueIndices;

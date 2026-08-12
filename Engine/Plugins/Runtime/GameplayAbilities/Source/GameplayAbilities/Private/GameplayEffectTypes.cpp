@@ -190,7 +190,7 @@ bool FGameplayEffectContext::CanActorReferenceBeReplicated(const AActor* Actor)
 	// Optionally trigger warning if we are trying to replicate a reference to an object that never will be resolvable on receiving end
 	if (UE::Private::bWarnIfTryingToReplicateNotSupportedActorReference && (!bCanDynamicReferenceBeReplicated && bIsSupportedForNetWorking))
 	{
-		ABILITY_LOG(Warning, TEXT("Attempted to replicate a reference to dynamically spawned object that is set to not replicate %s."), *(Actor->GetName()));
+		ABILITY_LOGF(Warning, "Attempted to replicate a reference to dynamically spawned object that is set to not replicate %ls.", *(Actor->GetName()));
 	}
 #endif
 
@@ -449,12 +449,12 @@ bool FGameplayEffectContextHandle::NetSerialize(FArchive& Ar, class UPackageMap*
 				//	1) we have to manually crawl through the topmost struct's fields since we don't have a FStructProperty for it (just the UScriptProperty)
 				//	2) if there are any UStructProperties in the topmost struct's fields, we will assert in FStructProperty::NetSerializeItem.
 
-				ABILITY_LOG(Fatal, TEXT("FGameplayEffectContextHandle::NetSerialize called on data struct %s without a native NetSerialize"), *ScriptStruct->GetName());
+				ABILITY_LOGF(Fatal, "FGameplayEffectContextHandle::NetSerialize called on data struct %ls without a native NetSerialize", *ScriptStruct->GetName());
 			}
 		}
 		else if (ScriptStruct.IsError())
 		{
-			ABILITY_LOG(Error, TEXT("FGameplayEffectContextHandle::NetSerialize: Bad ScriptStruct serialized, can't recover."));
+			ABILITY_LOGF(Error, "FGameplayEffectContextHandle::NetSerialize: Bad ScriptStruct serialized, can't recover.");
 			Ar.SetError();
 			Data.Reset();
 			bOutSuccess = false;
@@ -795,12 +795,12 @@ bool FGameplayTagCountContainer::UpdateExplicitTags(const FGameplayTag& Tag, con
 			// We're attempting to predict a replicated tag on a client but they already have potentially non-replicated tags
 			if (Owner && Owner->GetOwnerRole() != ROLE_Authority && TagCountItem.ReplicationState == EGameplayTagReplicationState::None)
 			{
-				ABILITY_LOG(Warning, TEXT("Attempting to predict %s tag addition, but potentially non-replicated tag already exists"), *Tag.ToString());
+				ABILITY_LOGF(Warning, "Attempting to predict %ls tag addition, but potentially non-replicated tag already exists", *Tag.ToString());
 			}
 			// We're changing the rep state of an existing tag on the server
 			else if (Owner && Owner->GetOwnerRole() == ROLE_Authority && TagCountItem.ReplicationState > EGameplayTagReplicationState::None)
 			{
-				ABILITY_LOG(Warning, TEXT("Trying to change existing tag \"%s\" replication state from \"%s\" to \"%s\""), *Tag.ToString(), *UEnum::GetDisplayValueAsText(TagCountItem.ReplicationState).ToString(), *UEnum::GetDisplayValueAsText(TagRepState).ToString());
+				ABILITY_LOGF(Warning, "Trying to change existing tag \"%ls\" replication state from \"%ls\" to \"%ls\"", *Tag.ToString(), *UEnum::GetDisplayValueAsText(TagCountItem.ReplicationState).ToString(), *UEnum::GetDisplayValueAsText(TagRepState).ToString());
 			}
 
 			// Promote our rep state to the higher level
@@ -837,7 +837,7 @@ bool FGameplayTagCountContainer::UpdateExplicitTags(const FGameplayTag& Tag, con
 	}
 	else
 	{
-		ABILITY_LOG(Verbose, TEXT("Attempted to remove tag: %s from tag count container, but it is not explicitly in the container!"), *Tag.ToString());
+		ABILITY_LOGF(Verbose, "Attempted to remove tag: %ls from tag count container, but it is not explicitly in the container!", *Tag.ToString());
 		return false;
 	}
 
@@ -959,7 +959,7 @@ EDataValidationResult FGameplayTagBlueprintPropertyMap::IsDataValid(const UObjec
 	UClass* OwnerClass = ((Owner != nullptr) ? Owner->GetClass() : nullptr);
 	if (!OwnerClass)
 	{
-		ABILITY_LOG(Error, TEXT("FGameplayTagBlueprintPropertyMap: IsDataValid() called with an invalid Owner."));
+		ABILITY_LOGF(Error, "FGameplayTagBlueprintPropertyMap: IsDataValid() called with an invalid Owner.");
 		return EDataValidationResult::Invalid;
 	}
 
@@ -998,13 +998,13 @@ void FGameplayTagBlueprintPropertyMap::Initialize(UObject* Owner, UAbilitySystem
 	UClass* OwnerClass = (Owner ? Owner->GetClass() : nullptr);
 	if (!OwnerClass)
 	{
-		ABILITY_LOG(Error, TEXT("FGameplayTagBlueprintPropertyMap: Initialize() called with an invalid Owner."));
+		ABILITY_LOGF(Error, "FGameplayTagBlueprintPropertyMap: Initialize() called with an invalid Owner.");
 		return;
 	}
 
 	if (!ASC)
 	{
-		ABILITY_LOG(Error, TEXT("FGameplayTagBlueprintPropertyMap: Initialize() called with an invalid AbilitySystemComponent."));
+		ABILITY_LOGF(Error, "FGameplayTagBlueprintPropertyMap: Initialize() called with an invalid AbilitySystemComponent.");
 		return;
 	}
 
@@ -1041,7 +1041,7 @@ void FGameplayTagBlueprintPropertyMap::Initialize(UObject* Owner, UAbilitySystem
 		}
 
 		// Entry was invalid.  Remove it from the array.
-		ABILITY_LOG(Error, TEXT("FGameplayTagBlueprintPropertyMap: Removing invalid GameplayTagBlueprintPropertyMapping [Index: %d, Tag:%s, Property:%s] for [%s]."),
+		ABILITY_LOGF(Error, "FGameplayTagBlueprintPropertyMap: Removing invalid GameplayTagBlueprintPropertyMapping [Index: %d, Tag:%ls, Property:%ls] for [%ls].",
 			MappingIndex, *Mapping.TagToMap.ToString(), *Mapping.PropertyName.ToString(), *GetNameSafe(Owner));
 
 		PropertyMappings.RemoveAtSwap(MappingIndex, EAllowShrinking::No);
@@ -1072,21 +1072,21 @@ void FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback(const FGameplayT
 {
 	if (!RegisteredOwner.IsValid() || !CachedOwner.IsValid())
 	{
-		ABILITY_LOG(Warning, TEXT("FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback called with corrupted RegisteredOwner or corrupted CachedOwner!"));
+		ABILITY_LOGF(Warning, "FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback called with corrupted RegisteredOwner or corrupted CachedOwner!");
 		return;
 	}
 	
 	// If the index and serial don't match with registered owner, the memory might be trashed so abort
 	if (!ensure(RegisteredOwner.HasSameIndexAndSerialNumber(CachedOwner)))
 	{
-		ABILITY_LOG(Error, TEXT("FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback called with corrupted Owner!"));
+		ABILITY_LOGF(Error, "FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback called with corrupted Owner!");
 		return;
 	}
 
 	UObject* Owner = CachedOwner.Get();
 	if (!Owner)
 	{
-		ABILITY_LOG(Warning, TEXT("FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback has an invalid Owner."));
+		ABILITY_LOGF(Warning, "FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback has an invalid Owner.");
 		return;
 	}
 
@@ -1117,14 +1117,14 @@ void FGameplayTagBlueprintPropertyMap::ApplyCurrentTags()
 	UObject* Owner = CachedOwner.Get();
 	if (!Owner)
 	{
-		ABILITY_LOG(Warning, TEXT("FGameplayTagBlueprintPropertyMap::ApplyCurrentTags called with an invalid Owner."));
+		ABILITY_LOGF(Warning, "FGameplayTagBlueprintPropertyMap::ApplyCurrentTags called with an invalid Owner.");
 		return;
 	}
 
 	UAbilitySystemComponent* ASC = CachedASC.Get();
 	if (!ASC)
 	{
-		ABILITY_LOG(Warning, TEXT("FGameplayTagBlueprintPropertyMap::ApplyCurrentTags called with an invalid AbilitySystemComponent."));
+		ABILITY_LOGF(Warning, "FGameplayTagBlueprintPropertyMap::ApplyCurrentTags called with an invalid AbilitySystemComponent.");
 		return;
 	}
 
@@ -1248,17 +1248,17 @@ void FActiveGameplayEffectsContainer::PrintAllGameplayEffects() const
 
 void FActiveGameplayEffect::PrintAll() const
 {
-	ABILITY_LOG(Log, TEXT("Handle: %s"), *Handle.ToString());
-	ABILITY_LOG(Log, TEXT("StartWorldTime: %.2f"), StartWorldTime);
+	ABILITY_LOGF(Log, "Handle: %ls", *Handle.ToString());
+	ABILITY_LOGF(Log, "StartWorldTime: %.2f", StartWorldTime);
 	Spec.PrintAll();
 }
 
 void FGameplayEffectSpec::PrintAll() const
 {
-	ABILITY_LOG(Log, TEXT("Def: %s"), *Def->GetName());
-	ABILITY_LOG(Log, TEXT("Duration: %.2f"), GetDuration());
-	ABILITY_LOG(Log, TEXT("Period: %.2f"), GetPeriod());
-	ABILITY_LOG(Log, TEXT("Modifiers:"));
+	ABILITY_LOGF(Log, "Def: %ls", *Def->GetName());
+	ABILITY_LOGF(Log, "Duration: %.2f", GetDuration());
+	ABILITY_LOGF(Log, "Period: %.2f", GetPeriod());
+	ABILITY_LOGF(Log, "Modifiers:");
 }
 
 FString FGameplayEffectSpec::ToSimpleString() const
@@ -1316,7 +1316,7 @@ FGameplayEffectSpecHandle::FGameplayEffectSpecHandle(FGameplayEffectSpec* DataPt
 
 bool FGameplayEffectSpecHandle::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	ABILITY_LOG(Fatal, TEXT("FGameplayEffectSpecHandle should not be NetSerialized"));
+	ABILITY_LOGF(Fatal, "FGameplayEffectSpecHandle should not be NetSerialized");
 	return false;
 }
 
@@ -1621,7 +1621,7 @@ void FMinimalReplicationTagCountMap::RemoveTag(const FGameplayTag& Tag)
 	}
 	else
 	{
-		ABILITY_LOG(Error, TEXT("FMinimalReplicationTagCountMap::RemoveTag called on Tag %s that wasn't in the tag map."), *Tag.ToString());
+		ABILITY_LOGF(Error, "FMinimalReplicationTagCountMap::RemoveTag called on Tag %ls that wasn't in the tag map.", *Tag.ToString());
 	}
 }
 
@@ -1639,7 +1639,7 @@ bool FMinimalReplicationTagCountMap::NetSerialize(FArchive& Ar, class UPackageMa
 		if (Count > MaxCount)
 		{
 #if UE_BUILD_SHIPPING
-			ABILITY_LOG(Error, TEXT("FMinimalReplicationTagCountMap has too many tags (%d) when the limit is %d. This will cause tags to not replicate. See FMinimalReplicationTagCountMap::NetSerialize"), TagMap.Num(), MaxCount);
+			ABILITY_LOGF(Error, "FMinimalReplicationTagCountMap has too many tags (%d) when the limit is %d. This will cause tags to not replicate. See FMinimalReplicationTagCountMap::NetSerialize", TagMap.Num(), MaxCount);
 #else
 			TArray<FGameplayTag> TagKeys;
 			TagMap.GetKeys(TagKeys);
@@ -1658,7 +1658,7 @@ bool FMinimalReplicationTagCountMap::NetSerialize(FArchive& Ar, class UPackageMa
 				TagKeys[TagIndex].GetTagName().AppendString(TagsString);
 			}
 
-			ABILITY_LOG(Error, TEXT("FMinimalReplicationTagCountMap has too many tags (%d) when the limit is %d. This will cause tags to not replicate. See FMinimalReplicationTagCountMap::NetSerialize\nTagMap tags: %s"), TagMap.Num(), MaxCount, *TagsString);
+			ABILITY_LOGF(Error, "FMinimalReplicationTagCountMap has too many tags (%d) when the limit is %d. This will cause tags to not replicate. See FMinimalReplicationTagCountMap::NetSerialize\nTagMap tags: %ls", TagMap.Num(), MaxCount, *TagsString);
 #endif	
 
 			//clamp the count

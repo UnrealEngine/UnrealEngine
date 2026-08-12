@@ -293,14 +293,14 @@ FGameplayAbilitySpecHandle UAbilitySystemComponent::GiveAbility(const FGameplayA
 {
 	if (!IsValid(Spec.Ability))
 	{
-		ABILITY_LOG(Error, TEXT("GiveAbility called with an invalid Ability Class."));
+		ABILITY_LOGF(Error, "GiveAbility called with an invalid Ability Class.");
 
 		return FGameplayAbilitySpecHandle();
 	}
 
 	if (!IsOwnerActorAuthoritative())
 	{
-		ABILITY_LOG(Error, TEXT("GiveAbility called on ability %s on the client, not allowed!"), *Spec.Ability->GetName());
+		ABILITY_LOGF(Error, "GiveAbility called on ability %ls on the client, not allowed!", *Spec.Ability->GetName());
 
 		return FGameplayAbilitySpecHandle();
 	}
@@ -334,21 +334,21 @@ FGameplayAbilitySpecHandle UAbilitySystemComponent::GiveAbilityAndActivateOnce(F
 {
 	if (!IsValid(Spec.Ability))
 	{
-		ABILITY_LOG(Error, TEXT("GiveAbilityAndActivateOnce called with an invalid Ability Class."));
+		ABILITY_LOGF(Error, "GiveAbilityAndActivateOnce called with an invalid Ability Class.");
 
 		return FGameplayAbilitySpecHandle();
 	}
 
 	if (Spec.Ability->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::NonInstanced || Spec.Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalOnly)
 	{
-		ABILITY_LOG(Error, TEXT("GiveAbilityAndActivateOnce called on ability %s that is non instanced or won't execute on server, not allowed!"), *Spec.Ability->GetName());
+		ABILITY_LOGF(Error, "GiveAbilityAndActivateOnce called on ability %ls that is non instanced or won't execute on server, not allowed!", *Spec.Ability->GetName());
 
 		return FGameplayAbilitySpecHandle();
 	}
 
 	if (!IsOwnerActorAuthoritative())
 	{
-		ABILITY_LOG(Error, TEXT("GiveAbilityAndActivateOnce called on ability %s on the client, not allowed!"), *Spec.Ability->GetName());
+		ABILITY_LOGF(Error, "GiveAbilityAndActivateOnce called on ability %ls on the client, not allowed!", *Spec.Ability->GetName());
 
 		return FGameplayAbilitySpecHandle();
 	}
@@ -392,7 +392,7 @@ FGameplayAbilitySpecHandle UAbilitySystemComponent::K2_GiveAbility(TSubclassOf<U
 	// validate the class
 	if (!IsValid(AbilitySpec.Ability))
 	{
-		ABILITY_LOG(Error, TEXT("K2_GiveAbility() called with an invalid Ability Class."));
+		ABILITY_LOGF(Error, "K2_GiveAbility() called with an invalid Ability Class.");
 
 		return FGameplayAbilitySpecHandle();
 	}
@@ -409,7 +409,7 @@ FGameplayAbilitySpecHandle UAbilitySystemComponent::K2_GiveAbilityAndActivateOnc
 	// validate the class
 	if (!IsValid(AbilitySpec.Ability))
 	{
-		ABILITY_LOG(Error, TEXT("K2_GiveAbilityAndActivateOnce() called with an invalid Ability Class."));
+		ABILITY_LOGF(Error, "K2_GiveAbilityAndActivateOnce() called with an invalid Ability Class.");
 
 		return FGameplayAbilitySpecHandle();
 	}
@@ -446,7 +446,7 @@ void UAbilitySystemComponent::ClearAllAbilities()
 
 	if (!IsOwnerActorAuthoritative())
 	{
-		ABILITY_LOG(Error, TEXT("Attempted to call ClearAllAbilities() without authority."));
+		ABILITY_LOGF(Error, "Attempted to call ClearAllAbilities() without authority.");
 
 		return;
 	}
@@ -496,7 +496,7 @@ void UAbilitySystemComponent::ClearAbility(const FGameplayAbilitySpecHandle& Han
 {
 	if (!IsOwnerActorAuthoritative())
 	{
-		ABILITY_LOG(Error, TEXT("Attempted to call ClearAbility() on the client. This is not allowed!"));
+		ABILITY_LOGF(Error, "Attempted to call ClearAbility() on the client. This is not allowed!");
 
 		return;
 	}
@@ -660,7 +660,7 @@ void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
 
 				if (Instance->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerExecution)
 				{
-					ABILITY_LOG(Error, TEXT("%s was InActive, yet still instanced during OnRemove"), *Instance->GetName());
+					ABILITY_LOGF(Error, "%ls was InActive, yet still instanced during OnRemove", *Instance->GetName());
 					MarkAbilityAsGarbage(Instance);
 				}
 			}
@@ -860,11 +860,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (bIsPendingAdd)
 				{
-					ABILITY_LOG(Verbose, TEXT("Skipped clearing AssignedHandle %s from GE %s / %s, as it is pending being added."), *AbilitySpec.AssignedHandle.ToString(), *ActiveGE.GetDebugString(), *ActiveGE.Handle.ToString());
+					ABILITY_LOGF(Verbose, "Skipped clearing AssignedHandle %ls from GE %ls / %ls, as it is pending being added.", *AbilitySpec.AssignedHandle.ToString(), *ActiveGE.GetDebugString(), *ActiveGE.Handle.ToString());
 					continue;
 				}
 
-				ABILITY_LOG(Verbose, TEXT("::CheckForClearedAbilities is clearing AssignedHandle %s from GE %s / %s"), *AbilitySpec.AssignedHandle.ToString(), *ActiveGE.GetDebugString(), *ActiveGE.Handle.ToString() );
+				ABILITY_LOGF(Verbose, "::CheckForClearedAbilities is clearing AssignedHandle %ls from GE %ls / %ls", *AbilitySpec.AssignedHandle.ToString(), *ActiveGE.GetDebugString(), *ActiveGE.Handle.ToString() );
 				AbilitySpec.AssignedHandle = FGameplayAbilitySpecHandle();
 			}
 		}
@@ -889,7 +889,7 @@ void UAbilitySystemComponent::DecrementAbilityListLock()
 			// we could support this by keeping a chronological list of pending add/remove/clear-all actions and executing them in order.
 			if (AbilityPendingAdds.Num() > 0)
 			{
-				ABILITY_LOG(Warning, TEXT("GiveAbility and ClearAllAbilities were both called within an ability scope lock. Prioritizing clear all abilities by ignoring pending adds."));
+				ABILITY_LOGF(Warning, "GiveAbility and ClearAllAbilities were both called within an ability scope lock. Prioritizing clear all abilities by ignoring pending adds.");
 				AbilityPendingAdds.Reset();
 			}
 
@@ -1060,7 +1060,7 @@ FGameplayAbilitySpec UAbilitySystemComponent::BuildAbilitySpecFromClass(TSubclas
 	// validate the class
 	if (!ensure(AbilityClass))
 	{
-		ABILITY_LOG(Error, TEXT("BuildAbilitySpecFromClass called with an invalid Ability Class."));
+		ABILITY_LOGF(Error, "BuildAbilitySpecFromClass called with an invalid Ability Class.");
 
 		return FGameplayAbilitySpec();
 	}
@@ -1257,7 +1257,7 @@ void UAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHandle Hand
 	Spec = FindAbilitySpecFromHandle(Handle);
 	if (!Spec)
 	{
-		ABILITY_LOG(Error, TEXT("%hs(%s): %s lost its active handle halfway through the function."), __func__, *GetNameSafe(Ability), *Handle.ToString());
+		ABILITY_LOGF(Error, "%s(%ls): %ls lost its active handle halfway through the function.", __func__, *GetNameSafe(Ability), *Handle.ToString());
 		return;
 	}
 
@@ -1607,7 +1607,7 @@ bool UAbilitySystemComponent::TryActivateAbility(FGameplayAbilitySpecHandle Abil
 	FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityToActivate);
 	if (!Spec)
 	{
-		ABILITY_LOG(Warning, TEXT("TryActivateAbility called with invalid Handle"));
+		ABILITY_LOGF(Warning, "TryActivateAbility called with invalid Handle");
 		return false;
 	}
 
@@ -1621,7 +1621,7 @@ bool UAbilitySystemComponent::TryActivateAbility(FGameplayAbilitySpecHandle Abil
 
 	if (!Ability)
 	{
-		ABILITY_LOG(Warning, TEXT("TryActivateAbility called with invalid Ability"));
+		ABILITY_LOGF(Warning, "TryActivateAbility called with invalid Ability");
 		return false;
 	}
 
@@ -1653,7 +1653,7 @@ bool UAbilitySystemComponent::TryActivateAbility(FGameplayAbilitySpecHandle Abil
 			return true;
 		}
 
-		ABILITY_LOG(Log, TEXT("Can't activate LocalOnly or LocalPredicted ability %s when not local."), *Ability->GetName());
+		ABILITY_LOGF(Log, "Can't activate LocalOnly or LocalPredicted ability %ls when not local.", *Ability->GetName());
 		return false;
 	}
 
@@ -1675,7 +1675,7 @@ bool UAbilitySystemComponent::TryActivateAbility(FGameplayAbilitySpecHandle Abil
 			}
 		}
 
-		ABILITY_LOG(Log, TEXT("Can't activate ServerOnly or ServerInitiated ability %s when not the server."), *Ability->GetName());
+		ABILITY_LOGF(Log, "Can't activate ServerOnly or ServerInitiated ability %ls when not the server.", *Ability->GetName());
 		return false;
 	}
 
@@ -1709,14 +1709,14 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 
 	if (Handle.IsValid() == false)
 	{
-		ABILITY_LOG(Warning, TEXT("InternalTryActivateAbility called with invalid Handle! ASC: %s. AvatarActor: %s"), *GetPathName(), *GetNameSafe(GetAvatarActor_Direct()));
+		ABILITY_LOGF(Warning, "InternalTryActivateAbility called with invalid Handle! ASC: %ls. AvatarActor: %ls", *GetPathName(), *GetNameSafe(GetAvatarActor_Direct()));
 		return false;
 	}
 
 	FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(Handle);
 	if (!Spec)
 	{
-		ABILITY_LOG(Warning, TEXT("InternalTryActivateAbility called with a valid handle but no matching ability was found. Handle: %s ASC: %s. AvatarActor: %s"), *Handle.ToString(), *GetPathName(), *GetNameSafe(GetAvatarActor_Direct()));
+		ABILITY_LOGF(Warning, "InternalTryActivateAbility called with a valid handle but no matching ability was found. Handle: %ls ASC: %ls. AvatarActor: %ls", *Handle.ToString(), *GetPathName(), *GetNameSafe(GetAvatarActor_Direct()));
 		return false;
 	}
 
@@ -1756,7 +1756,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 
 	if (!Ability)
 	{
-		ABILITY_LOG(Warning, TEXT("InternalTryActivateAbility called with invalid Ability"));
+		ABILITY_LOGF(Warning, "InternalTryActivateAbility called with invalid Ability");
 		return false;
 	}
 
@@ -1957,7 +1957,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				ABILITY_LOG(Error, TEXT("InternalTryActivateAbility called on ability %s that is InstancedPerExecution and Replicated. This is an invalid configuration."), *Ability->GetName() );
+				ABILITY_LOGF(Error, "InternalTryActivateAbility called on ability %ls that is InstancedPerExecution and Replicated. This is an invalid configuration.", *Ability->GetName() );
 			}
 		}
 		else
@@ -2288,11 +2288,11 @@ void UAbilitySystemComponent::ClientActivateAbilityFailed_Implementation(FGamepl
 	FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(Handle);
 	if (Spec == nullptr)
 	{
-		ABILITY_LOG(Display, TEXT("ClientActivateAbilityFailed_Implementation. PredictionKey: %d Ability: Could not find!"), PredictionKey);
+		ABILITY_LOGF(Display, "ClientActivateAbilityFailed_Implementation. PredictionKey: %d Ability: Could not find!", PredictionKey);
 		return;
 	}
 
-	ABILITY_LOG(Display, TEXT("ClientActivateAbilityFailed_Implementation. PredictionKey :%d Ability: %s"), PredictionKey, *GetNameSafe(Spec->Ability));
+	ABILITY_LOGF(Display, "ClientActivateAbilityFailed_Implementation. PredictionKey :%d Ability: %ls", PredictionKey, *GetNameSafe(Spec->Ability));
 	
 	if (ClientActivateAbilityFailedPrintDebugThreshhold > 0)
 	{
@@ -2305,7 +2305,7 @@ void UAbilitySystemComponent::ClientActivateAbilityFailed_Implementation(FGamepl
 		
 		if (++ClientActivateAbilityFailedCountRecent > ClientActivateAbilityFailedPrintDebugThreshhold)
 		{
-			ABILITY_LOG(Display, TEXT("Threshold hit! Printing debug information"));
+			ABILITY_LOGF(Display, "Threshold hit! Printing debug information");
 			PrintDebug();
 			ClientActivateAbilityFailedCountRecent = 0;
 			ClientActivateAbilityFailedStartTime = 0.f;
@@ -2354,7 +2354,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (ActivationInfo && ActivationInfo->ActivationMode == EGameplayAbilityActivationMode::Predicting)
 		{
 			// It is possible to have this happen under bad network conditions. (Reliable Confirm/Reject RPC is lost, but separate property bunch makes it through before the reliable resend happens)
-			ABILITY_LOG(Display, TEXT("%hs. Ability %s caught up to PredictionKey %d but instance is still active and in predicting state."), __func__, *GetNameSafe(Spec->Ability), PredictionKey);
+			ABILITY_LOGF(Display, "%s. Ability %ls caught up to PredictionKey %d but instance is still active and in predicting state.", __func__, *GetNameSafe(Spec->Ability), PredictionKey);
 		}
 	}
 }
@@ -2432,7 +2432,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (!found)
 			{
-				ABILITY_LOG(Verbose, TEXT("Ability %s was confirmed by server but no longer exists on client (replication key: %s)"), *AbilityToActivate->GetName(), *PredictionKey.ToString());
+				ABILITY_LOGF(Verbose, "Ability %ls was confirmed by server but no longer exists on client (replication key: %ls)", *AbilityToActivate->GetName(), *PredictionKey.ToString());
 			}
 		}
 	}
@@ -2458,7 +2458,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (!InstancedAbility)
 			{
-				ABILITY_LOG(Warning, TEXT("Ability %s cannot be activated on the client because it's missing a primary instance!"), *AbilityToActivate->GetName());
+				ABILITY_LOGF(Warning, "Ability %ls cannot be activated on the client because it's missing a primary instance!", *AbilityToActivate->GetName());
 				return;
 			}
 			InstancedAbility->CallActivateAbility(Handle, AbilityActorInfo.Get(), ActivationInfo, nullptr, TriggerEventData.EventTag.IsValid() ? &TriggerEventData : nullptr);
@@ -2539,7 +2539,7 @@ void UAbilitySystemComponent::SetUserAbilityActivationInhibited(bool NewInhibit)
 		if (NewInhibit && UserAbilityActivationInhibited)
 		{
 			// This could cause problems if two sources try to inhibit ability activation, it is not clear when the ability should be uninhibited
-			ABILITY_LOG(Warning, TEXT("Call to SetUserAbilityActivationInhibited(true) when UserAbilityActivationInhibited was already true"));
+			ABILITY_LOGF(Warning, "Call to SetUserAbilityActivationInhibited(true) when UserAbilityActivationInhibited was already true");
 		}
 
 		UserAbilityActivationInhibited = NewInhibit;
@@ -3242,7 +3242,7 @@ void UAbilitySystemComponent::AnimMontage_UpdateReplicatedData(FGameplayAbilityR
 			int32 NextSectionID = AnimInstance->Montage_GetNextSectionID(LocalAnimMontageInfo.AnimMontage, CurrentSectionID);
 			if (NextSectionID >= (256 - 1))
 			{
-				ABILITY_LOG( Error, TEXT("AnimMontage_UpdateReplicatedData. NextSectionID = %d.  RepAnimMontageInfo.Position: %.2f, CurrentSectionID: %d. LocalAnimMontageInfo.AnimMontage %s"), 
+				ABILITY_LOGF( Error, "AnimMontage_UpdateReplicatedData. NextSectionID = %d.  RepAnimMontageInfo.Position: %.2f, CurrentSectionID: %d. LocalAnimMontageInfo.AnimMontage %ls", 
 					NextSectionID, OutRepAnimMontageInfo.Position, CurrentSectionID, *GetNameSafe(LocalAnimMontageInfo.AnimMontage) );
 				ensure(NextSectionID < (256 - 1));
 			}
@@ -3312,8 +3312,8 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 		bool DebugMontage = (CVar && CVar->GetValueOnGameThread() == 1);
 		if (DebugMontage)
 		{
-			ABILITY_LOG( Warning, TEXT("\n\nOnRep_ReplicatedAnimMontage, %s"), *GetNameSafe(this));
-			ABILITY_LOG( Warning, TEXT("\tAnimMontage: %s\n\tPlayRate: %f\n\tPosition: %f\n\tBlendTime: %f\n\tNextSectionID: %d\n\tIsStopped: %d\n\tPlayInstanceId: %d"),
+			ABILITY_LOGF( Warning, "\n\nOnRep_ReplicatedAnimMontage, %ls", *GetNameSafe(this));
+			ABILITY_LOGF( Warning, "\tAnimMontage: %ls\n\tPlayRate: %f\n\tPosition: %f\n\tBlendTime: %f\n\tNextSectionID: %d\n\tIsStopped: %d\n\tPlayInstanceId: %d",
 				*GetNameSafe(ConstRepAnimMontageInfo.Animation),
 				ConstRepAnimMontageInfo.PlayRate,
 				ConstRepAnimMontageInfo.Position,
@@ -3321,7 +3321,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 				ConstRepAnimMontageInfo.NextSectionID,
 				ConstRepAnimMontageInfo.IsStopped,
 				ConstRepAnimMontageInfo.PlayInstanceId);
-			ABILITY_LOG( Warning, TEXT("\tLocalAnimMontageInfo.AnimMontage: %s\n\tPosition: %f"),
+			ABILITY_LOGF( Warning, "\tLocalAnimMontageInfo.AnimMontage: %ls\n\tPosition: %f",
 				*GetNameSafe(LocalAnimMontageInfo.AnimMontage), AnimInstance->Montage_GetPosition(LocalAnimMontageInfo.AnimMontage));
 		}
 
@@ -3371,7 +3371,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 
 			if (LocalAnimMontageInfo.AnimMontage == nullptr)
 			{ 
-				ABILITY_LOG(Warning, TEXT("OnRep_ReplicatedAnimMontage: PlayMontageSimulated failed. Name: %s, Animation: %s"), *GetNameSafe(this), *GetNameSafe(ConstRepAnimMontageInfo.Animation));
+				ABILITY_LOGF(Warning, "OnRep_ReplicatedAnimMontage: PlayMontageSimulated failed. Name: %ls, Animation: %ls", *GetNameSafe(this), *GetNameSafe(ConstRepAnimMontageInfo.Animation));
 				return;
 			}
 
@@ -3407,7 +3407,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					if( NextSectionID != RepNextSectionID )
 					{
 						AnimInstance->Montage_SetNextSection(LocalAnimMontageInfo.AnimMontage->GetSectionName(RepSectionID), LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID), LocalAnimMontageInfo.AnimMontage);
-						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting NextSection of %s to %s"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID).ToString()); 
+						ABILITY_LOGF(Verbose, "OnRep_ReplicatedAnimMontage: Setting NextSection of %ls to %ls", *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID).ToString()); 
 					}
 
 					// Make sure we haven't received that update too late and the client hasn't already jumped to another section. 
@@ -3417,7 +3417,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 						// Client is in a wrong section, teleport it into the beginning of the right section
 						const float SectionStartTime = LocalAnimMontageInfo.AnimMontage->GetAnimCompositeSection(RepSectionID).GetTime();
 						AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, SectionStartTime);
-						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting Section Start Position of %s to %.3f"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), SectionStartTime); 
+						ABILITY_LOGF(Verbose, "OnRep_ReplicatedAnimMontage: Setting Section Start Position of %ls to %.3f", *GetNameSafe(LocalAnimMontageInfo.AnimMontage), SectionStartTime); 
 					}
 				}
 
@@ -3450,7 +3450,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					// as it computes deltas to maintain smoothness, and to handle anim notifies automatically.
 					// Forcing the position here is not a good way to do replication syncing for animations. -jwf
 					AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, ConstRepAnimMontageInfo.Position);
-					ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting Position of %s to %.3f"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), ConstRepAnimMontageInfo.Position); 
+					ABILITY_LOGF(Verbose, "OnRep_ReplicatedAnimMontage: Setting Position of %ls to %.3f", *GetNameSafe(LocalAnimMontageInfo.AnimMontage), ConstRepAnimMontageInfo.Position); 
 				}
 			}
 			// Update current and next section if not replicating position
@@ -3467,13 +3467,13 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					CurrentSectionName = LocalAnimMontageInfo.AnimMontage->GetSectionName(RepSectionIdToPlay);
 					if (CurrentSectionName != NAME_None)
 					{
-						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: %s jumping to section %s"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *CurrentSectionName.ToString());
+						ABILITY_LOGF(Verbose, "OnRep_ReplicatedAnimMontage: %ls jumping to section %ls", *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *CurrentSectionName.ToString());
 						AnimInstance->Montage_JumpToSection(CurrentSectionName);
 						CurrentSectionID = RepSectionIdToPlay;
 					}
 					else
 					{
-						ABILITY_LOG(Warning, TEXT("OnRep_ReplicatedAnimMontage: Failed to replicate current section due to invalid name. Name: %s, Section ID: %i"), 
+						ABILITY_LOGF(Warning, "OnRep_ReplicatedAnimMontage: Failed to replicate current section due to invalid name. Name: %ls, Section ID: %i", 
 						*GetNameSafe(this), 
 						CurrentSectionID);
 					}
@@ -3495,7 +3495,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 						}
 						else
 						{
-							ABILITY_LOG(Warning, TEXT("OnRep_ReplicatedAnimMontage: Failed to replicate next section due to invalid name. Name: %s, Current Section ID: %i, Next Section ID: %i"), 
+							ABILITY_LOGF(Warning, "OnRep_ReplicatedAnimMontage: Failed to replicate next section due to invalid name. Name: %ls, Current Section ID: %i, Next Section ID: %i", 
 							*GetNameSafe(this), 
 							CurrentSectionID, 
 							RepNextSectionID);
@@ -4023,7 +4023,7 @@ void UAbilitySystemComponent::ServerSetReplicatedTargetData_Implementation(FGame
 		if (Spec && Spec->Ability)
 		{
 			// Can happen under normal circumstances if ServerForceClientTargetData is hit
-			ABILITY_LOG(Display, TEXT("Ability %s is overriding pending replicated target data."), *Spec->Ability->GetName());
+			ABILITY_LOGF(Display, "Ability %ls is overriding pending replicated target data.", *Spec->Ability->GetName());
 		}
 	}
 
@@ -4220,7 +4220,7 @@ void UAbilitySystemComponent::BeginServerAbilityRPCBatch(FGameplayAbilitySpecHan
 	if (FServerAbilityRPCBatch* ExistingBatchData = LocalServerAbilityRPCBatchData.FindByKey(AbilityHandle))
 	{
 		FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityHandle);
-		ABILITY_LOG(Warning, TEXT("::BeginServerAbilityRPCBatch called when there is already a batch started for ability (%s)"), Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
+		ABILITY_LOGF(Warning, "::BeginServerAbilityRPCBatch called when there is already a batch started for ability (%ls)", Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
 		return;
 	}
 	
@@ -4242,7 +4242,7 @@ void UAbilitySystemComponent::EndServerAbilityRPCBatch(FGameplayAbilitySpecHandl
 		{
 			if (ThisBatch.PredictionKey.IsValidKey() == false)
 			{
-				ABILITY_LOG(Warning, TEXT("::EndServerAbilityRPCBatch was started but has an invalid prediction key. Handle: %s. PredictionKey: %s."), *ThisBatch.AbilitySpecHandle.ToString(), *ThisBatch.PredictionKey.ToString());
+				ABILITY_LOGF(Warning, "::EndServerAbilityRPCBatch was started but has an invalid prediction key. Handle: %ls. PredictionKey: %ls.", *ThisBatch.AbilitySpecHandle.ToString(), *ThisBatch.PredictionKey.ToString());
 			}
 
 			ServerAbilityRPCBatch(ThisBatch);
@@ -4253,7 +4253,7 @@ void UAbilitySystemComponent::EndServerAbilityRPCBatch(FGameplayAbilitySpecHandl
 	else
 	{
 		FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityHandle);
-		ABILITY_LOG(Warning, TEXT("::EndServerAbilityRPCBatch called on ability %s when no batch has been started."), Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
+		ABILITY_LOGF(Warning, "::EndServerAbilityRPCBatch called on ability %ls when no batch has been started.", Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
 	}
 }
 
@@ -4267,7 +4267,7 @@ void UAbilitySystemComponent::CallServerTryActivateAbility(FGameplayAbilitySpecH
 		if (ExistingBatchData->Started)
 		{
 			FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityHandle);
-			ABILITY_LOG(Warning, TEXT("::CallServerTryActivateAbility called multiple times for ability (%s) during a single batch."), Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
+			ABILITY_LOGF(Warning, "::CallServerTryActivateAbility called multiple times for ability (%ls) during a single batch.", Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
 			return;
 		}
 
@@ -4302,7 +4302,7 @@ void UAbilitySystemComponent::CallServerSetReplicatedTargetData(FGameplayAbility
 		if (ExistingBatchData->PredictionKey.IsValidKey() == false)
 		{
 			FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityHandle);
-			ABILITY_LOG(Warning, TEXT("::CallServerSetReplicatedTargetData called for ability (%s) when the prediction key is not valid."), Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
+			ABILITY_LOGF(Warning, "::CallServerSetReplicatedTargetData called for ability (%ls) when the prediction key is not valid.", Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
 		}
 
 

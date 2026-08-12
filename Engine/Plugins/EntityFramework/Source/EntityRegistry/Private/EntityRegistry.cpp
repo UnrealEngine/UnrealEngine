@@ -28,7 +28,7 @@ namespace EntityRegistry
 		// Users seems to have found a way to pass in a null for the entity type, let's shield the code
 		if (EntityType.IsNullUnsafeDoNotUse())
 		{
-			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid EntityType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			ENTITYREGISTRY_SERVER_ONLY_LOGF(Error, "Invalid EntityType(null) passed in to %s from entity:(%ls)", __FUNCTION__, *InEntity->GetName());
 			return Results;
 		}
 
@@ -57,7 +57,7 @@ namespace EntityRegistry
 		// Users seems to have found a way to pass in a null for the component type, let's shield the code
 		if (ComponentType.IsNullUnsafeDoNotUse())
 		{
-			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			ENTITYREGISTRY_SERVER_ONLY_LOGF(Error, "Invalid ComponentType(null) passed in to %s from entity:(%ls)", __FUNCTION__, *InEntity->GetName());
 			return Results;
 		}
 
@@ -86,7 +86,7 @@ namespace EntityRegistry
 		// Users seems to have found a way to pass in a null for the component type, let's shield the code
 		if (ComponentType.IsNullUnsafeDoNotUse())
 		{
-			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			ENTITYREGISTRY_SERVER_ONLY_LOGF(Error, "Invalid ComponentType(null) passed in to %s from entity:(%ls)", __FUNCTION__, *InEntity->GetName());
 			return Results;
 		}
 
@@ -119,7 +119,7 @@ namespace EntityRegistry
 		// Users seems to have found a way to pass in a null for the entity type, let's shield the code
 		if (EntityType.IsNullUnsafeDoNotUse())
 		{
-			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid EntityType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			ENTITYREGISTRY_SERVER_ONLY_LOGF(Error, "Invalid EntityType(null) passed in to %s from entity:(%ls)", __FUNCTION__, *InEntity->GetName());
 			return Results;
 		}
 
@@ -144,7 +144,7 @@ namespace EntityRegistry
 		// Users seems to have found a way to pass in a null for the component type, let's shield the code
 		if (ComponentType.IsNullUnsafeDoNotUse())
 		{
-			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			ENTITYREGISTRY_SERVER_ONLY_LOGF(Error, "Invalid ComponentType(null) passed in to %s from entity:(%ls)", __FUNCTION__, *InEntity->GetName());
 			return Results;
 		}
 
@@ -169,7 +169,7 @@ namespace EntityRegistry
 		// Users seems to have found a way to pass in a null for the component type, let's shield the code
 		if (ComponentType.IsNullUnsafeDoNotUse())
 		{
-			ENTITYREGISTRY_SERVER_ONLY_LOG(Error, TEXT("Invalid ComponentType(null) passed in to %hs from entity:(%s)"), __FUNCTION__, *InEntity->GetName());
+			ENTITYREGISTRY_SERVER_ONLY_LOGF(Error, "Invalid ComponentType(null) passed in to %s from entity:(%ls)", __FUNCTION__, *InEntity->GetName());
 			return Results;
 		}
 
@@ -198,7 +198,7 @@ namespace EntityRegistry
 		// serialized data would trip the garbage-object cast checks in FEntitySerializedDataAccess.
 		if (!IsValid(InEntity.Get()))
 		{
-			ENTITYREGISTRY_LOG(Verbose, TEXT("Skipping descendant traversal of garbage entity (%s)"), *GetFullNameSafe(InEntity.Get()));
+			ENTITYREGISTRY_LOGF(Verbose, "Skipping descendant traversal of garbage entity (%ls)", *GetFullNameSafe(InEntity.Get()));
 			return;
 		}
 
@@ -217,7 +217,7 @@ namespace EntityRegistry
 		// See TraverseDescendantEntityHierarchy: queries rooted at a garbage entity must yield no results.
 		if (!IsValid(InEntity.Get()))
 		{
-			ENTITYREGISTRY_LOG(Verbose, TEXT("Skipping ancestor traversal of garbage entity (%s)"), *GetFullNameSafe(InEntity.Get()));
+			ENTITYREGISTRY_LOGF(Verbose, "Skipping ancestor traversal of garbage entity (%ls)", *GetFullNameSafe(InEntity.Get()));
 			return;
 		}
 
@@ -384,7 +384,7 @@ void UEntityRegistry::RegisterInternal(TNonNullPtr<verse::entity> Entity)
 
 	if (!EntityRegistry::IsEntityRegisterable(Entity))
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Log, TEXT("Entity %s is not valid for registration since it either is in an invalid state or has no parent entity."), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Log, "Entity %ls is not valid for registration since it either is in an invalid state or has no parent entity.", *Entity->GetName());
 		return;
 	}
 
@@ -394,7 +394,7 @@ void UEntityRegistry::RegisterInternal(TNonNullPtr<verse::entity> Entity)
 	}
 	else
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Warning, TEXT("Found no entity_registry_component when trying to register entity %s."), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Warning, "Found no entity_registry_component when trying to register entity %ls.", *Entity->GetName());
 	}
 }
 
@@ -402,7 +402,7 @@ void UEntityRegistry::UnregisterInternal(TNonNullPtr<verse::entity> Entity)
 {
 	if (!EntityRegistry::IsEntityRegisterable(Entity))
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Log, TEXT("Entity %s is not valid for unregistration since it either is in an invalid state or has no parent entity."), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Log, "Entity %ls is not valid for unregistration since it either is in an invalid state or has no parent entity.", *Entity->GetName());
 		return;
 	}
 
@@ -412,7 +412,7 @@ void UEntityRegistry::UnregisterInternal(TNonNullPtr<verse::entity> Entity)
 	}
 	else
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Warning, TEXT("Found no entity_registry_component when trying to unregister entity %s."), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Warning, "Found no entity_registry_component when trying to unregister entity %ls.", *Entity->GetName());
 	}
 }
 
@@ -420,7 +420,7 @@ void UEntityRegistry::RegisterInternal(TNonNullPtr<verse::component> Component, 
 {
 	if (!EntityRegistry::IsEntityRegisterable(Entity))
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Log, TEXT("Entity %s is not valid for registration since it either is in an invalid state or has no parent entity."), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Log, "Entity %ls is not valid for registration since it either is in an invalid state or has no parent entity.", *Entity->GetName());
 		return;
 	}
 
@@ -430,7 +430,7 @@ void UEntityRegistry::RegisterInternal(TNonNullPtr<verse::component> Component, 
 	}
 	else
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Warning, TEXT("Found no entity_registry_component when trying to register component %s for entity %s."), *Component->GetName(), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Warning, "Found no entity_registry_component when trying to register component %ls for entity %ls.", *Component->GetName(), *Entity->GetName());
 	}
 }
 
@@ -438,7 +438,7 @@ void UEntityRegistry::UnregisterInternal(TNonNullPtr<verse::component> Component
 {
 	if (!EntityRegistry::IsEntityRegisterable(Entity))
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Log, TEXT("Entity %s is not valid for unregistration since it either is in an invalid state or has no parent entity."), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Log, "Entity %ls is not valid for unregistration since it either is in an invalid state or has no parent entity.", *Entity->GetName());
 		return;
 	}
 
@@ -448,7 +448,7 @@ void UEntityRegistry::UnregisterInternal(TNonNullPtr<verse::component> Component
 	}
 	else
 	{
-		ENTITYREGISTRY_SERVER_ONLY_LOG(Warning, TEXT("Found no entity_registry_component when trying to unregister component %s for entity %s."), *Component->GetName(), *Entity->GetName());
+		ENTITYREGISTRY_SERVER_ONLY_LOGF(Warning, "Found no entity_registry_component when trying to unregister component %ls for entity %ls.", *Component->GetName(), *Entity->GetName());
 	}
 }
 

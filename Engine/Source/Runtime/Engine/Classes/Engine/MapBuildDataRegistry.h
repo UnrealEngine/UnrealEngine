@@ -28,9 +28,11 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMapBuildDataRegistry, Log, All);
 #define UE_LOG_MAPBUILDATA_ENABLED 0
 
 #if UE_LOG_MAPBUILDATA_ENABLED
-#define UE_LOG_MAPBUILDDATA(...) UE_LOG(LogMapBuildDataRegistry, __VA_ARGS__)
+#define UE_LOGF_MAPBUILDDATA(...) UE_LOGF(LogMapBuildDataRegistry, __VA_ARGS__)
+#define UE_LOG_MAPBUILDDATA(...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_MAPBUILDDATA has been deprecated, please use UE_LOGF_MAPBUILDDATA instead.") UE_LOG(LogMapBuildDataRegistry, __VA_ARGS__)
 #else
-#define UE_LOG_MAPBUILDDATA(...) 
+#define UE_LOGF_MAPBUILDDATA(...)
+#define UE_LOG_MAPBUILDDATA(...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_MAPBUILDDATA has been deprecated, please use UE_LOGF_MAPBUILDDATA instead.")
 #endif
 
 struct FPerInstanceLightmapData

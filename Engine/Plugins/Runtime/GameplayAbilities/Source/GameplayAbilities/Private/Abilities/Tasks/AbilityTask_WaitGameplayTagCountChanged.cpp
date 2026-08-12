@@ -16,7 +16,7 @@ UAbilityTask_WaitGameplayTagCountChanged* UAbilityTask_WaitGameplayTagCountChang
 		MyObj->OptionalExternalTarget = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InOptionalExternalTarget);
 		if (!MyObj->OptionalExternalTarget)
 		{
-			ABILITY_LOG(Warning, TEXT("%s: Passed OptionalExternalTarget's AbilitySystemComponent is nullptr! Will not be able to register for gameplay tag event with Tag = %s. Will instead register event with the AbilitySystemComponent this task's owner (%s)."), *MyObj->GetName(), *Tag.GetTagName().ToString(), *GetNameSafe(MyObj->GetOwnerActor()));
+			ABILITY_LOGF(Warning, "%ls: Passed OptionalExternalTarget's AbilitySystemComponent is nullptr! Will not be able to register for gameplay tag event with Tag = %ls. Will instead register event with the AbilitySystemComponent this task's owner (%ls).", *MyObj->GetName(), *Tag.GetTagName().ToString(), *GetNameSafe(MyObj->GetOwnerActor()));
 		}
 	}
 

@@ -19,12 +19,12 @@ public:
 
 void FVerseExperimentalModule::StartupModule()
 {
-	VERSEEXPERIMENTAL_LOG(Verbose, TEXT("VerseExperimental: StartupModule"));
+	VERSEEXPERIMENTAL_LOGF(Verbose, "VerseExperimental: StartupModule");
 }
 
 void FVerseExperimentalModule::ShutdownModule()
 {
-	VERSEEXPERIMENTAL_LOG(Verbose, TEXT("VerseExperimental: ShutdownModule"));
+	VERSEEXPERIMENTAL_LOGF(Verbose, "VerseExperimental: ShutdownModule");
 }
 
 IVerseExperimentalModule& IVerseExperimentalModule::Get()

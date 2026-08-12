@@ -58,7 +58,7 @@ void tag_query_manager_component::OnUninitializingInternal()
 {
 	if (TaggedObjectsMap.Num() > 0)
 	{
-		VERSE_TAG_COMPONENT_LOG(Warning, TEXT("Expecting zero registered objects at this point, but there are still %d registered in %s. Clearing out remaining registrations."), TaggedObjectsMap.Num(), *GetFullName());
+		VERSE_TAG_COMPONENT_LOGF(Warning, "Expecting zero registered objects at this point, but there are still %d registered in %ls. Clearing out remaining registrations.", TaggedObjectsMap.Num(), *GetFullName());
 
 		TaggedObjectsMap.Empty();
 	}
@@ -74,7 +74,7 @@ void tag_query_manager_component::RegisterObject(tag_component* TaggedObject)
 		return;
 	}
 
-	VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Starting to register object %s"), *TaggedObject->GetFullName());
+	VERSE_TAG_COMPONENT_LOGF(Verbose, "Starting to register object %ls", *TaggedObject->GetFullName());
 
 	TSet<FVerseTagTypeInfo> UniqueTagTypes;
 	for (auto It = TaggedObject->CreateTypeInfoIterator(); It; ++It)
@@ -94,13 +94,13 @@ void tag_query_manager_component::RegisterObject(tag_component* TaggedObject)
 	{
 		if (T.IsValid())
 		{
-			VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Registering object %s for tag type %s."), *TaggedObject->GetFullName(), *T.GetInternalType()->GetFullName());
+			VERSE_TAG_COMPONENT_LOGF(Verbose, "Registering object %ls for tag type %ls.", *TaggedObject->GetFullName(), *T.GetInternalType()->GetFullName());
 
 			TaggedObjectsMap.Add(T, TaggedObject);
 		}
 		else
 		{
-			VERSE_TAG_COMPONENT_LOG(Warning, TEXT("%s contains an invalid tag, has the tag class been unloaded too early?"), *TaggedObject->GetFullName());
+			VERSE_TAG_COMPONENT_LOGF(Warning, "%ls contains an invalid tag, has the tag class been unloaded too early?", *TaggedObject->GetFullName());
 		}
 	}
 #endif
@@ -114,7 +114,7 @@ void tag_query_manager_component::UnregisterObject(tag_component* TaggedObject)
 		return;
 	}
 
-	VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Starting to unregister object %s"), *TaggedObject->GetFullName());
+	VERSE_TAG_COMPONENT_LOGF(Verbose, "Starting to unregister object %ls", *TaggedObject->GetFullName());
 
 	TSet<FVerseTagTypeInfo> UniqueTagTypes;
 	for (auto It = TaggedObject->CreateTypeInfoIterator(); It; ++It)
@@ -134,7 +134,7 @@ void tag_query_manager_component::UnregisterObject(tag_component* TaggedObject)
 	{
 		if (T.IsValid())
 		{
-			VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Unregistering object %s for tag type %s."), *TaggedObject->GetFullName(), *T.GetInternalType()->GetFullName());
+			VERSE_TAG_COMPONENT_LOGF(Verbose, "Unregistering object %ls for tag type %ls.", *TaggedObject->GetFullName(), *T.GetInternalType()->GetFullName());
 
 			TaggedObjectsMap.Remove(T, TaggedObject);
 			if (TaggedObjectsMap.Num(T) == 0)
@@ -144,7 +144,7 @@ void tag_query_manager_component::UnregisterObject(tag_component* TaggedObject)
 		}
 		else
 		{
-			VERSE_TAG_COMPONENT_LOG(Warning, TEXT("%s contains an invalid tag, has the tag class been unloaded too early?"), *TaggedObject->GetFullName());
+			VERSE_TAG_COMPONENT_LOGF(Warning, "%ls contains an invalid tag, has the tag class been unloaded too early?", *TaggedObject->GetFullName());
 		}
 	}
 #endif
@@ -155,7 +155,7 @@ TArray<TNonNullPtr<entity>> tag_query_manager_component::FindEntitiesWithTag(cas
 	TArray<TWeakObjectPtr<tag_component>> ObjectsWithTag;
 	TaggedObjectsMap.MultiFind(FVerseTagTypeInfo(TagType.AsUEClassChecked()), ObjectsWithTag);
 
-	VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Found %d objects with tag type %s."), ObjectsWithTag.Num(), *TagType.AsUEClassChecked()->GetFullName());
+	VERSE_TAG_COMPONENT_LOGF(Verbose, "Found %d objects with tag type %ls.", ObjectsWithTag.Num(), *TagType.AsUEClassChecked()->GetFullName());
 
 	TArray<TNonNullPtr<entity>> Results;
 	Results.Reserve(ObjectsWithTag.Num());
@@ -167,7 +167,7 @@ TArray<TNonNullPtr<entity>> tag_query_manager_component::FindEntitiesWithTag(cas
 			continue;
 		}
 
-		VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Found object %s has tag type %s."), *Object->GetFullName(), *TagType.AsUEClassChecked()->GetFullName());
+		VERSE_TAG_COMPONENT_LOGF(Verbose, "Found object %ls has tag type %ls.", *Object->GetFullName(), *TagType.AsUEClassChecked()->GetFullName());
 
 		Results.AddUnique(Object->GetEntity());
 	}
@@ -182,7 +182,7 @@ tag_query_manager_component* tag_query_manager_component::GetForEntity(entity* I
 		return SimulationEntity->GetComponentByType<tag_query_manager_component>();
 	}
 
-	VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Found no simulation_entity for entity %s."), *InEntity->GetFullName());
+	VERSE_TAG_COMPONENT_LOGF(Verbose, "Found no simulation_entity for entity %ls.", *InEntity->GetFullName());
 
 	return nullptr;
 }
@@ -194,7 +194,7 @@ tag_query_manager_component* tag_query_manager_component::GetOrCreateForEntity(e
 		return SimulationEntity->GetOrCreateComponentByType<tag_query_manager_component>();
 	}
 
-	VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Found no simulation_entity for entity %s."), *InEntity->GetFullName());
+	VERSE_TAG_COMPONENT_LOGF(Verbose, "Found no simulation_entity for entity %ls.", *InEntity->GetFullName());
 
 	return nullptr;
 }

@@ -91,7 +91,7 @@ float FAggregatorModChannel::EvaluateWithBase(float InlineBaseValue, const FAggr
 
 	if (FMath::IsNearlyZero(Division))
 	{
-		ABILITY_LOG(Warning, TEXT("Division summation was 0.0f in FAggregatorModChannel."));
+		ABILITY_LOGF(Warning, "Division summation was 0.0f in FAggregatorModChannel.");
 		Division = 1.f;
 	}
 
@@ -118,7 +118,7 @@ bool FAggregatorModChannel::ReverseEvaluate(float FinalValue, const FAggregatorE
 
 	if (FMath::IsNearlyZero(Division))
 	{
-		ABILITY_LOG(Warning, TEXT("Division summation was 0.0f in FAggregatorModChannel."));
+		ABILITY_LOGF(Warning, "Division summation was 0.0f in FAggregatorModChannel.");
 		Division = 1.f;
 	}
 
@@ -613,7 +613,7 @@ void FAggregator::BroadcastOnDirty()
 		// This call will at least update the backing uproperty values so that they don't get stale. We will still skip dependant attribute magnitudes and potential game code listening for attribute changes!
 		OnDirtyRecursive.Broadcast(this);
 		
-		ABILITY_LOG(Warning, TEXT("FAggregator detected cyclic attribute dependencies. We are skipping a recursive dirty call. Its possible the resulting attribute values are not what you expect!"));
+		ABILITY_LOGF(Warning, "FAggregator detected cyclic attribute dependencies. We are skipping a recursive dirty call. Its possible the resulting attribute values are not what you expect!");
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		// Additional, slow, debugging that will print all aggregator/attributes that are currently dirty

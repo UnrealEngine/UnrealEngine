@@ -125,7 +125,7 @@ void FIOSEOSVoiceChat::EnableVoiceChat(bool bEnable)
 
 void FIOSEOSVoiceChat::HandleApplicationHasEnteredForeground()
 {
-	EOSVOICECHATUSER_LOG(Log, TEXT("OnApplicationHasEnteredForegoundDelegate"));
+	EOSVOICECHATUSER_LOGF(Log, "OnApplicationHasEnteredForegoundDelegate");
 
 	// HandleAudioRouteChanged is not getting called when a route change happens in the background. Update voice chat settings here to handle this case
 	UpdateVoiceChatSettings();
@@ -133,7 +133,7 @@ void FIOSEOSVoiceChat::HandleApplicationHasEnteredForeground()
 
 void FIOSEOSVoiceChat::HandleAudioRouteChanged(bool)
 {
-	EOSVOICECHATUSER_LOG(Verbose, TEXT("Audio route changed"));
+	EOSVOICECHATUSER_LOGF(Verbose, "Audio route changed");
 	UpdateVoiceChatSettings();
 }
 
@@ -155,7 +155,7 @@ void FIOSEOSVoiceChat::UpdateVoiceChatSettings()
 
 	if (VoiceChatEnableCount > 0)
 	{
-		EOSVOICECHATUSER_LOG(Verbose, TEXT("%s AEC"), bEnableAEC ? TEXT("Enabling") : TEXT("Disabling"));
+		EOSVOICECHATUSER_LOGF(Verbose, "%s AEC", bEnableAEC ? "Enabling" : "Disabling");
 		SendAECSettingToUsers(bEnableAEC);
 	}
 }

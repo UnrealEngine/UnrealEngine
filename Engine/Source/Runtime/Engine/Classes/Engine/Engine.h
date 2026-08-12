@@ -2385,7 +2385,7 @@ public:
 	/** Called by internal engine systems after a travel failure has occurred */
 	void BroadcastTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString = TEXT(""))
 	{
-		UE_LOGSTATUS(Warning, TEXT("Travel failed, type: %s, reason: \"%s\""), *UEnum::GetValueAsString(FailureType), *ErrorString);
+		UE_LOGSTATUSF(Warning, "Travel failed, type: %ls, reason: \"%ls\"", *UEnum::GetValueAsString(FailureType), *ErrorString);
 		TravelFailureEvent.Broadcast(InWorld, FailureType, ErrorString);
 	}
 

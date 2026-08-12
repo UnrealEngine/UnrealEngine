@@ -576,7 +576,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 	Ar << RegisterOffsets;
 
 #if DEBUG_RIGVMMEMORY
-	UE_LOG_RIGVMMEMORY(TEXT("%d Memory - Begin Loading..."), (int32)GetMemoryType());
+	UE_LOGF_RIGVMMEMORY("%d Memory - Begin Loading...", (int32)GetMemoryType());
 #endif
 
 	bEncounteredErrorDuringLoad = false;
@@ -928,7 +928,7 @@ int32 FRigVMMemoryContainer::Allocate(const FName& InNewName, int32 InElementSiz
 #if DEBUG_RIGVMMEMORY
 	if (NewRegister.ElementCount > 0)
 	{
-		UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Allocated %04d bytes at %04d (%s)."), (int32)GetMemoryType(), Registers.Num(), NewRegister.GetAllocatedBytes(), (int32)reinterpret_cast<long long>(&Data[NewRegister.ByteIndex]), *NewRegister.Name.ToString());
+		UE_LOGF_RIGVMMEMORY("%d.%04d: Allocated %04d bytes at %04d (%ls).", (int32)GetMemoryType(), Registers.Num(), NewRegister.GetAllocatedBytes(), (int32)reinterpret_cast<long long>(&Data[NewRegister.ByteIndex]), *NewRegister.Name.ToString());
 	}
 #endif
 
@@ -1027,7 +1027,7 @@ bool FRigVMMemoryContainer::Construct(int32 InRegisterIndex, int32 InElementInde
 					{
 						ScriptStruct->InitializeStruct(DataPtr, ElementCount);
 #if DEBUG_RIGVMMEMORY
-						UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Initialized struct, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, ElementCount * ScriptStruct->GetStructureSize(), (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+						UE_LOGF_RIGVMMEMORY("%d.%04d: Initialized struct, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, ElementCount * ScriptStruct->GetStructureSize(), (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 					}
 				}
@@ -1038,7 +1038,7 @@ bool FRigVMMemoryContainer::Construct(int32 InRegisterIndex, int32 InElementInde
 				FString* DataPtr = (FString*)(NestedDataPtr + ElementIndex * Register.ElementSize);
 				RigVMInitialize<FString>(DataPtr, ElementCount);
 #if DEBUG_RIGVMMEMORY
-				UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Initialized string, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+				UE_LOGF_RIGVMMEMORY("%d.%04d: Initialized string, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 				break;
 			}
@@ -1047,7 +1047,7 @@ bool FRigVMMemoryContainer::Construct(int32 InRegisterIndex, int32 InElementInde
 				FName* DataPtr = (FName*)(NestedDataPtr + ElementIndex * Register.ElementSize);
 				RigVMInitialize<FName>(DataPtr, ElementCount);
 #if DEBUG_RIGVMMEMORY
-				UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Initialized name, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+				UE_LOGF_RIGVMMEMORY("%d.%04d: Initialized name, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 				break;
 			}
@@ -1136,14 +1136,14 @@ bool FRigVMMemoryContainer::Destroy(int32 InRegisterIndex, int32 InElementIndex,
 					{
 						FMemory::Memzero(DataPtr, Register.ElementSize * ElementCount);
 #if DEBUG_RIGVMMEMORY
-						UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Zeroed struct, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, Register.ElementSize * ElementCount, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+						UE_LOGF_RIGVMMEMORY("%d.%04d: Zeroed struct, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, Register.ElementSize * ElementCount, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 					}
 					else
 					{
 						ScriptStruct->DestroyStruct(DataPtr, ElementCount);
 #if DEBUG_RIGVMMEMORY
-						UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Destroyed struct, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, ScriptStruct->GetStructureSize() * ElementCount, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+						UE_LOGF_RIGVMMEMORY("%d.%04d: Destroyed struct, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, ScriptStruct->GetStructureSize() * ElementCount, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 					}
 				}
@@ -1151,7 +1151,7 @@ bool FRigVMMemoryContainer::Destroy(int32 InRegisterIndex, int32 InElementIndex,
 				{
 					FMemory::Memzero(DataPtr, Register.ElementSize * ElementCount);
 #if DEBUG_RIGVMMEMORY
-					UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Zeroed struct, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, Register.ElementSize * ElementCount, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+					UE_LOGF_RIGVMMEMORY("%d.%04d: Zeroed struct, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, Register.ElementSize * ElementCount, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 				}
 				break;
@@ -1161,7 +1161,7 @@ bool FRigVMMemoryContainer::Destroy(int32 InRegisterIndex, int32 InElementIndex,
 				FString* DataPtr = (FString*)(NestedDataPtr + ElementIndex * Register.ElementSize);
 				RigVMDestroy<FString>(DataPtr, ElementCount);
 #if DEBUG_RIGVMMEMORY
-				UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Destroyed string, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+				UE_LOGF_RIGVMMEMORY("%d.%04d: Destroyed string, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 				break;
 			}
@@ -1170,7 +1170,7 @@ bool FRigVMMemoryContainer::Destroy(int32 InRegisterIndex, int32 InElementIndex,
 				FName* DataPtr = (FName*)(NestedDataPtr + ElementIndex * Register.ElementSize);
 				RigVMDestroy<FName>(DataPtr, ElementCount);
 #if DEBUG_RIGVMMEMORY
-				UE_LOG_RIGVMMEMORY(TEXT("%d.%04d: Destroyed name, %04d bytes at %04d (%s)."), (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
+				UE_LOGF_RIGVMMEMORY("%d.%04d: Destroyed name, %04d bytes at %04d (%ls).", (int32)GetMemoryType(), InRegisterIndex, ElementCount * Register.ElementSize, (int32)reinterpret_cast<long long>(DataPtr), *Register.Name.ToString());
 #endif
 				break;
 			}

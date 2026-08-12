@@ -18,7 +18,7 @@ void UAbilityAsync_WaitGameplayTagCountChanged::Activate()
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("%s: AbilitySystemComponent is nullptr! Could not register for gameplay tag event with Tag = %s."), *GetName(), *Tag.GetTagName().ToString());
+		ABILITY_LOGF(Warning, "%ls: AbilitySystemComponent is nullptr! Could not register for gameplay tag event with Tag = %ls.", *GetName(), *Tag.GetTagName().ToString());
 		EndAction();
 	}
 }

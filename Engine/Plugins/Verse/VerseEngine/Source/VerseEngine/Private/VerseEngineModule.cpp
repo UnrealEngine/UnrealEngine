@@ -15,12 +15,12 @@ public:
 
 void FVerseEngineModule::StartupModule()
 {
-	VERSEENGINE_LOG(Verbose, TEXT("VerseEngine: StartupModule"));
+	VERSEENGINE_LOGF(Verbose, "VerseEngine: StartupModule");
 }
 
 void FVerseEngineModule::ShutdownModule()
 {
-	VERSEENGINE_LOG(Verbose, TEXT("VerseEngine: ShutdownModule"));
+	VERSEENGINE_LOGF(Verbose, "VerseEngine: ShutdownModule");
 }
 
 IVerseEngineModule& IVerseEngineModule::Get()

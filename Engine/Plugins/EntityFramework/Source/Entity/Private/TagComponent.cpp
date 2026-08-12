@@ -54,7 +54,7 @@ void tag_component::AddTag(TNonNullPtr<tag> Tag, FVerseTagKey& KeyOut)
 	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
 	{
 		KeyOut = FTagComponentEditorUtil::AddCDOTagOfType(this, Tag->GetTagTypeInfo());
-		VERSE_TAG_COMPONENT_LOG(Log, TEXT("Input tag instance thrown away, using tag CDO while authoring Entity data."))
+		VERSE_TAG_COMPONENT_LOGF(Log, "Input tag instance thrown away, using tag CDO while authoring Entity data.")
 	}
 	else
 #endif
@@ -76,7 +76,7 @@ TOptional<EVerseTrue> tag_component::RemoveTag(const FVerseTagKey& Key)
 #if WITH_EDITOR
 	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
 	{
-		VERSE_TAG_COMPONENT_LOG(Error, TEXT("Calling RemoveTag on a tag_component is not supported while authoring Entity data."));
+		VERSE_TAG_COMPONENT_LOGF(Error, "Calling RemoveTag on a tag_component is not supported while authoring Entity data.");
 	}
 	else
 #endif
@@ -124,7 +124,7 @@ TOptional<EVerseTrue> tag_component::RemoveAllTagsExcept(castable_subtype<tag> t
 #if WITH_EDITOR
 	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
 	{
-		VERSE_TAG_COMPONENT_LOG(Error, TEXT("Calling RemoveAllTagsExcept on a tag_component is not supported while authoring Entity data."));
+		VERSE_TAG_COMPONENT_LOGF(Error, "Calling RemoveAllTagsExcept on a tag_component is not supported while authoring Entity data.");
 	}
 	else
 #endif
@@ -147,7 +147,7 @@ TOptional<EVerseTrue> tag_component::RemoveAllTagsExcept(TArray<castable_subtype
 #if WITH_EDITOR
 	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
 	{
-		VERSE_TAG_COMPONENT_LOG(Error, TEXT("Calling RemoveAllTagsExcept on a tag_component is not supported while authoring Entity data."));
+		VERSE_TAG_COMPONENT_LOGF(Error, "Calling RemoveAllTagsExcept on a tag_component is not supported while authoring Entity data.");
 	}
 	else
 #endif
@@ -221,7 +221,7 @@ void tag_component::AddToQuerySystem()
 			}
 			else
 			{
-				VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Found no tag_query_manager_component."));
+				VERSE_TAG_COMPONENT_LOGF(Verbose, "Found no tag_query_manager_component.");
 			}
 		}
 	}
@@ -239,7 +239,7 @@ void tag_component::RemoveFromQuerySystem()
 		}
 		else
 		{
-			VERSE_TAG_COMPONENT_LOG(Verbose, TEXT("Found no tag_query_manager_component."));
+			VERSE_TAG_COMPONENT_LOGF(Verbose, "Found no tag_query_manager_component.");
 		}
 	}
 }
@@ -257,7 +257,7 @@ void tag_component::AddTags(FVerseTagTypeInfoContainer& TagTypeInfos)
 		}
 		else
 		{
-			VERSE_TAG_COMPONENT_LOG(Warning, TEXT("%s is a tag that is not valid or instantiable, has the tag class been unloaded too early?"), *T.ToString());
+			VERSE_TAG_COMPONENT_LOGF(Warning, "%ls is a tag that is not valid or instantiable, has the tag class been unloaded too early?", *T.ToString());
 		}
 	}
 }

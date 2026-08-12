@@ -208,7 +208,7 @@ bool FGameplayAbilityTargetDataHandle::NetSerialize(FArchive& Ar, class UPackage
 		Data.SetNum(DataNum);
 		if (DataNum > 32)
 		{
-			ABILITY_LOG(Warning, TEXT("FGameplayAbilityTargetDataHandle::NetSerialize received with large DataNum: %d"), DataNum);
+			ABILITY_LOGF(Warning, "FGameplayAbilityTargetDataHandle::NetSerialize received with large DataNum: %d", DataNum);
 		}
 	}
 
@@ -249,7 +249,7 @@ bool FGameplayAbilityTargetDataHandle::NetSerialize(FArchive& Ar, class UPackage
 				//	1) we have to manually crawl through the topmost struct's fields since we don't have a FStructProperty for it (just the UScriptProperty)
 				//	2) if there are any UStructProperties in the topmost struct's fields, we will assert in FStructProperty::NetSerializeItem.
 
-				ABILITY_LOG(Fatal, TEXT("FGameplayAbilityTargetDataHandle::NetSerialize called on data struct %s without a native NetSerialize"), *ScriptStruct->GetName());
+				ABILITY_LOGF(Fatal, "FGameplayAbilityTargetDataHandle::NetSerialize called on data struct %ls without a native NetSerialize", *ScriptStruct->GetName());
 
 				for (TFieldIterator<FProperty> It(ScriptStruct.Get()); It; ++It)
 				{
@@ -266,7 +266,7 @@ bool FGameplayAbilityTargetDataHandle::NetSerialize(FArchive& Ar, class UPackage
 		}
 		else if (ScriptStruct.IsError())
 		{
-			ABILITY_LOG(Error, TEXT("FGameplayAbilityTargetDataHandle::NetSerialize: Bad ScriptStruct serialized, can't recover."));
+			ABILITY_LOGF(Error, "FGameplayAbilityTargetDataHandle::NetSerialize: Bad ScriptStruct serialized, can't recover.");
 			Ar.SetError();
 			break;
 		}

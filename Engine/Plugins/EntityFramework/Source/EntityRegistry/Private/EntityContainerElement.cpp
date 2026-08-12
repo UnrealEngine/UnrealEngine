@@ -25,7 +25,7 @@ void FEntityContainerElement::RemoveEntity(TNotNull<verse::entity*> Entity)
 	{
 		// Reachable when a component is unregistered from a container that never registered it, for
 		// instance when its entity was reparented across a registry boundary between the two calls.
-		ENTITYREGISTRY_LOG(Verbose, TEXT("Entity %s was not registered in this element, nothing to remove."), *Entity->GetName());
+		ENTITYREGISTRY_LOGF(Verbose, "Entity %ls was not registered in this element, nothing to remove.", *Entity->GetName());
 		return;
 	}
 

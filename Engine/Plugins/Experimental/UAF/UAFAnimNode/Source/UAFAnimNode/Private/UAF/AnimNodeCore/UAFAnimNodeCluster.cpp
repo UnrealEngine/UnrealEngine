@@ -14,7 +14,7 @@ namespace UE::UAF
 		FUAFAnimNodeCluster* Cluster = Node.ClusterHandle.GetCluster();
 
 		// Node is the root, free our cluster
-		UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Released by root node [0x%p, %s]"), Cluster, &Node, *Node.GetDebugName());
+		UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] Released by root node [0x%p, %ls]", Cluster, &Node, *Node.GetDebugName());
 
 		// Clear the cluster pointer for our evicted nodes
 		for (uint32 EvictedNodeIndex = 0; EvictedNodeIndex < Cluster->NumNodes; ++EvictedNodeIndex)
@@ -42,7 +42,7 @@ namespace UE::UAF
 			return;
 		}
 
-		UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Truncated by topology change from node [0x%p, %s]"), Cluster, &Node, *Node.GetDebugName());
+		UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] Truncated by topology change from node [0x%p, %ls]", Cluster, &Node, *Node.GetDebugName());
 
 		// Clear the cluster pointer for our evicted nodes
 		for (uint32 EvictedNodeIndex = NewNumNodes; EvictedNodeIndex < OldNumNodes; ++EvictedNodeIndex)
@@ -77,7 +77,7 @@ namespace UE::UAF
 		checkf(!Node.ClusterHandle.IsValid(), TEXT("Node already belongs to a cluster."));
 		checkf(!Cluster.bIsFinal, TEXT("Cannot add a node to a cluster marked as final."));
 
-		UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Adding node [0x%p, %s]"), &Cluster, &Node, *Node.GetDebugName());
+		UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] Adding node [0x%p, %ls]", &Cluster, &Node, *Node.GetDebugName());
 
 		const uint32 NodeIndex = Cluster.NumNodes++;
 		const uint16 NodeBit = 1 << NodeIndex;
@@ -123,7 +123,7 @@ namespace UE::UAF
 		FUAFAnimNodeCluster* Cluster = Node.ClusterHandle.GetCluster();
 		const uint32 NodeIndex = Node.ClusterHandle.GetNodeIndex();
 
-		UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Setting PreAnimOp [0x%p] for node [0x%p, %s]"), Cluster, AnimOp, &Node, *Node.GetDebugName());
+		UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] Setting PreAnimOp [0x%p] for node [0x%p, %ls]", Cluster, AnimOp, &Node, *Node.GetDebugName());
 
 		const uint16 NodeBit = 1 << NodeIndex;
 		if (Cluster->HasAnimOpBitset[PRE_ANIM_OP_INDEX] & NodeBit)
@@ -177,7 +177,7 @@ namespace UE::UAF
 		FUAFAnimNodeCluster* Cluster = Node.ClusterHandle.GetCluster();
 		const uint32 NodeIndex = Node.ClusterHandle.GetNodeIndex();
 
-		UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Setting PostAnimOp [0x%p] for node [0x%p, %s]"), Cluster, AnimOp, &Node, *Node.GetDebugName());
+		UE_UAF_ANIM_NODE_CLUSTER_LOGF(Display, "[0x%p] Setting PostAnimOp [0x%p] for node [0x%p, %ls]", Cluster, AnimOp, &Node, *Node.GetDebugName());
 
 		// PostAnimOp bitset is reversed
 		const uint16 NodeBit = 1 << (Cluster->NumNodes - NodeIndex - 1);

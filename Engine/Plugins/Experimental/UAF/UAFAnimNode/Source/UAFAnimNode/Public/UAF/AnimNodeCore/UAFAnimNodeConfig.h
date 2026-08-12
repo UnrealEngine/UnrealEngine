@@ -29,10 +29,14 @@ namespace UE::UAF
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUAFAnimNodeCluster, Display, All);
 
-#define UE_UAF_ANIM_NODE_CLUSTER_LOG(Verbosity, Format, ...) \
+#define UE_UAF_ANIM_NODE_CLUSTER_LOGF(Verbosity, Format, ...) \
+	UE_LOGF(LogUAFAnimNodeCluster, Verbosity, (Format), ##__VA_ARGS__)
+
+#define UE_UAF_ANIM_NODE_CLUSTER_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_UAF_ANIM_NODE_CLUSTER_LOG has been deprecated, please use UE_UAF_ANIM_NODE_CLUSTER_LOGF instead.") \
 	UE_LOG(LogUAFAnimNodeCluster, Verbosity, (Format), ##__VA_ARGS__)
 #else
-#define UE_UAF_ANIM_NODE_CLUSTER_LOG(Verbosity, Format, ...)
+#define UE_UAF_ANIM_NODE_CLUSTER_LOGF(Verbosity, Format, ...)
+#define UE_UAF_ANIM_NODE_CLUSTER_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_UAF_ANIM_NODE_CLUSTER_LOG has been deprecated, please use UE_UAF_ANIM_NODE_CLUSTER_LOGF instead.")
 #endif
 
 #undef UE_API

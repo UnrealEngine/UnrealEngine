@@ -119,7 +119,7 @@ void UAbilityTask_ApplyRootMotionJumpForce::SharedInitAndApply()
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilityTask_ApplyRootMotionJumpForce called in Ability %s with null MovementComponent; Task Instance Name %s."), 
+		ABILITY_LOGF(Warning, "UAbilityTask_ApplyRootMotionJumpForce called in Ability %ls with null MovementComponent; Task Instance Name %ls.", 
 			Ability ? *Ability->GetName() : TEXT("NULL"), 
 			*InstanceName.ToString());
 	}

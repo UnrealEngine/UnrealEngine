@@ -91,7 +91,7 @@ void UGameplayCueNotify_Static::HandleGameplayCue(AActor* MyTarget, EGameplayCue
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("Null Target"));
+		ABILITY_LOGF(Warning, "Null Target");
 	}
 }
 

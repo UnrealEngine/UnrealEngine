@@ -498,7 +498,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAS(const FString& Filename, FLidar
 	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Filename));
 	if (!Reader)
 	{
-		PC_ERROR("LiDAR LAS Importer: Cannot create reader for file: '%s'", *Filename);
+		PC_ERRORF("LiDAR LAS Importer: Cannot create reader for file: '%ls'", *Filename);
 		return false;
 	}
 
@@ -506,7 +506,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAS(const FString& Filename, FLidar
 
 	if (TotalSize < 227)
 	{
-		PC_ERROR("LiDAR LAS Importer: Incorrect file size: %lld", TotalSize);
+		PC_ERRORF("LiDAR LAS Importer: Incorrect file size: %lld", TotalSize);
 		return false;
 	}
 
@@ -515,7 +515,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAS(const FString& Filename, FLidar
 
 	if (!Header.IsValid())
 	{
-		PC_ERROR("LiDAR LAS Importer: Incorrect header");
+		PC_ERRORF("LiDAR LAS Importer: Incorrect header");
 		return false;
 	}
 
@@ -523,7 +523,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAS(const FString& Filename, FLidar
 
 	if (TotalPointsToRead < 1)
 	{
-		PC_ERROR("LiDAR LAS Importer: Incorrect number of points: %lld", TotalPointsToRead);
+		PC_ERRORF("LiDAR LAS Importer: Incorrect number of points: %lld", TotalPointsToRead);
 		return false;
 	}
 
@@ -735,7 +735,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAZ(const FString& Filename, FLidar
 	FLASZipWrapper& LASZipWrapper = LASZipWrappers[0];
 	if (!LASZipWrapper.OpenFile(Filename, FLASZipWrapper::Reader))
 	{
-		PC_ERROR("LiDAR LAZ Importer: Cannot create reader for file: '%s'", *Filename);
+		PC_ERRORF("LiDAR LAZ Importer: Cannot create reader for file: '%ls'", *Filename);
 		return false;
 	}
 
@@ -744,7 +744,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAZ(const FString& Filename, FLidar
 
 	if (!Header.IsValid())
 	{
-		PC_ERROR("LiDAR LAZ Importer: Incorrect header");
+		PC_ERRORF("LiDAR LAZ Importer: Incorrect header");
 		return false;
 	}
 
@@ -752,7 +752,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAZ(const FString& Filename, FLidar
 
 	if (TotalPointsToRead < 1)
 	{
-		PC_ERROR("LiDAR LAZ Importer: Incorrect number of points: %lld", TotalPointsToRead);
+		PC_ERRORF("LiDAR LAZ Importer: Incorrect number of points: %lld", TotalPointsToRead);
 		return false;
 	}
 

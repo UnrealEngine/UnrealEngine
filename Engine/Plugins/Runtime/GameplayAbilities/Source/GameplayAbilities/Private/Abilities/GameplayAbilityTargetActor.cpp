@@ -90,7 +90,7 @@ void AGameplayAbilityTargetActor::ConfirmTargeting()
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("AGameplayAbilityTargetActor::ConfirmTargeting called with null Ability/ASC! Actor %s"), *GetName());
+		ABILITY_LOGF(Warning, "AGameplayAbilityTargetActor::ConfirmTargeting called with null Ability/ASC! Actor %ls", *GetName());
 	}
 
 	if (IsConfirmTargetingAllowed())
@@ -114,7 +114,7 @@ void AGameplayAbilityTargetActor::CancelTargeting()
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("AGameplayAbilityTargetActor::CancelTargeting called with null ASC! Actor %s"), *GetName());
+		ABILITY_LOGF(Warning, "AGameplayAbilityTargetActor::CancelTargeting called with null ASC! Actor %ls", *GetName());
 	}
 
 	CanceledDelegate.Broadcast(FGameplayAbilityTargetDataHandle());

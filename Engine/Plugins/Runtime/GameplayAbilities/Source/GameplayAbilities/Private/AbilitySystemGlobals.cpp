@@ -621,7 +621,7 @@ UGameplayCueManager* UAbilitySystemGlobals::GetGameplayCueManager()
 			GlobalGameplayCueManager = LoadObject<UGameplayCueManager>(nullptr, *DeveloperSettings->GlobalGameplayCueManagerName.ToString(), nullptr, LOAD_None, nullptr);
 			if (GlobalGameplayCueManager == nullptr)
 			{
-				ABILITY_LOG(Error, TEXT("Unable to Load GameplayCueManager %s"), *DeveloperSettings->GlobalGameplayCueManagerName.ToString() );
+				ABILITY_LOGF(Error, "Unable to Load GameplayCueManager %ls", *DeveloperSettings->GlobalGameplayCueManagerName.ToString() );
 			}
 		}
 		
@@ -646,7 +646,7 @@ UGameplayCueManager* UAbilitySystemGlobals::GetGameplayCueManager()
 		if (GetGameplayCueNotifyPaths().IsEmpty())
 		{
 			AddGameplayCueNotifyPath(TEXT("/Game"));
-			ABILITY_LOG(Warning, TEXT("No GameplayCueNotifyPaths were specified in DefaultGame.ini under [/Script/GameplayAbilities.AbilitySystemGlobals]. Falling back to using all of /Game/. This may be slow on large projects. Consider specifying which paths are to be searched."));
+			ABILITY_LOGF(Warning, "No GameplayCueNotifyPaths were specified in DefaultGame.ini under [/Script/GameplayAbilities.AbilitySystemGlobals]. Falling back to using all of /Game/. This may be slow on large projects. Consider specifying which paths are to be searched.");
 		}
 		
 		if (GlobalGameplayCueManager->ShouldAsyncLoadObjectLibrariesAtStart())
@@ -782,7 +782,7 @@ void FNetSerializeScriptStructCache::RemoveInPackages(TConstArrayView<UPackage*>
 	{
 		if (Packages.Contains(It->GetPackage()))
 		{
-			ABILITY_LOG(Verbose, TEXT("FNetSerializeScriptStructCache::RemoveInPackages: removed %s"), *It->GetName());
+			ABILITY_LOGF(Verbose, "FNetSerializeScriptStructCache::RemoveInPackages: removed %ls", *It->GetName());
 			It.RemoveCurrent();
 		}
 	}
@@ -805,7 +805,7 @@ bool FNetSerializeScriptStructCache::NetSerialize(FArchive& Ar, UScriptStruct*& 
 			Ar.SerializeBits(&b, 8);
 			return true;
 		}
-		ABILITY_LOG(Error, TEXT("Could not find %s in ScriptStructCache"), *GetNameSafe(Struct));
+		ABILITY_LOGF(Error, "Could not find %ls in ScriptStructCache", *GetNameSafe(Struct));
 		return false;
 	}
 	else
@@ -818,7 +818,7 @@ bool FNetSerializeScriptStructCache::NetSerialize(FArchive& Ar, UScriptStruct*& 
 			return true;
 		}
 
-		ABILITY_LOG(Error, TEXT("Could not find script struct at idx %d"), b);
+		ABILITY_LOGF(Error, "Could not find script struct at idx %d", b);
 		return false;
 	}
 }

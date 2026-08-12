@@ -150,7 +150,7 @@ void UGameplayCueManager::HandleGameplayCue(AActor* TargetActor, FGameplayTag Ga
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		if (AssetRegistryModule.Get().IsGathering())
 		{
-			ABILITY_LOG(Warning, TEXT("Waiting for AR scan in HandleGameplayCue..."));
+			ABILITY_LOGF(Warning, "Waiting for AR scan in HandleGameplayCue...");
 			// This will trigger the callback to InitializeRuntimeObjectLibrary via OnKnownGathersComplete
 			AssetRegistryModule.Get().WaitForCompletion();
 		}
@@ -220,7 +220,7 @@ void UGameplayCueManager::RouteGameplayCue(AActor* TargetActor, FGameplayTag Gam
 		FString DebugStr = FString::Printf(TEXT("[%s] %s - %s"), *GetNameSafe(TargetActor), *GameplayCueTag.ToString(), *EGameplayCueEventToString(EventType) );
 		FColor DebugColor = EventType == EGameplayCueEvent::Removed ? FColor::Red : FColor::Green;
 		DrawDebugString(TargetActor->GetWorld(), FVector(0.f, 0.f, -10.0f * static_cast<int>(EventType)), DebugStr, TargetActor, DebugColor, DisplayGameplayCueDuration);
-		ABILITY_LOG(Display, TEXT("%s"), *DebugStr);
+		ABILITY_LOGF(Display, "%ls", *DebugStr);
 	}
 #endif // ENABLE_DRAW_DEBUG
 
@@ -342,12 +342,12 @@ bool UGameplayCueManager::HandleMissingGameplayCue(UGameplayCueSet* OwningSet, s
 
 		if (CueData.LoadedGameplayCueClass)
 		{
-			ABILITY_LOG(Display, TEXT("GameplayCueNotify %s was not loaded when GameplayCue was invoked, did synchronous load."), *CueData.GameplayCueNotifyObj.ToString());
+			ABILITY_LOGF(Display, "GameplayCueNotify %ls was not loaded when GameplayCue was invoked, did synchronous load.", *CueData.GameplayCueNotifyObj.ToString());
 			return true;
 		}
 		else
 		{
-			ABILITY_LOG(Warning, TEXT("Late load of GameplayCueNotify %s failed!"), *CueData.GameplayCueNotifyObj.ToString());
+			ABILITY_LOGF(Warning, "Late load of GameplayCueNotify %ls failed!", *CueData.GameplayCueNotifyObj.ToString());
 		}
 	}
 	else if (ShouldAsyncLoadMissingGameplayCues())
@@ -356,7 +356,7 @@ bool UGameplayCueManager::HandleMissingGameplayCue(UGameplayCueSet* OwningSet, s
 		const FAsyncLoadPendingGameplayCue PendingCue(TWeakObjectPtr<UGameplayCueSet>(OwningSet), CueData.GameplayCueTag, MakeWeakObjectPtr(TargetActor), EventType, Parameters);
 		if (bStartAsyncLoad)
 		{
-			ABILITY_LOG(Display, TEXT("Deferred gameplay cue with tag '%s' and event type '%d' until GCN class '%s' is loaded (started async loading)."), *CueData.GameplayCueTag.ToString(), int32(EventType), *CueData.GameplayCueNotifyObj.ToString());
+			ABILITY_LOGF(Display, "Deferred gameplay cue with tag '%ls' and event type '%d' until GCN class '%ls' is loaded (started async loading).", *CueData.GameplayCueTag.ToString(), int32(EventType), *CueData.GameplayCueNotifyObj.ToString());
 
 			// Cache the cue parameters to call it when the GCN class finishes async loading
 			TArray<FAsyncLoadPendingGameplayCue>& PendingEvents = AsyncLoadPendingGameplayCues.Add(CueData.GameplayCueNotifyObj);
@@ -367,7 +367,7 @@ bool UGameplayCueManager::HandleMissingGameplayCue(UGameplayCueSet* OwningSet, s
 		}
 		else
 		{
-			ABILITY_LOG(Display, TEXT("Deferred gameplay cue with tag '%s' and event type '%d' until GCN class '%s' finishes async loading (already loading)."), *CueData.GameplayCueTag.ToString(), int32(EventType), *CueData.GameplayCueNotifyObj.ToString());
+			ABILITY_LOGF(Display, "Deferred gameplay cue with tag '%ls' and event type '%d' until GCN class '%ls' finishes async loading (already loading).", *CueData.GameplayCueTag.ToString(), int32(EventType), *CueData.GameplayCueNotifyObj.ToString());
 
 			// Cache the cue parameters to call it when the GCN class finishes async loading
 			AsyncLoadPendingGameplayCues[CueData.GameplayCueNotifyObj].Add(PendingCue);
@@ -381,7 +381,7 @@ void UGameplayCueManager::OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedNo
 	if (!LoadedNotifyClass.ResolveObject())
 	{
 		// Load failed
-		ABILITY_LOG(Warning, TEXT("Late load of GameplayCueNotify %s failed!"), *LoadedNotifyClass.ToString());
+		ABILITY_LOGF(Warning, "Late load of GameplayCueNotify %ls failed!", *LoadedNotifyClass.ToString());
 		return;
 	}
 
@@ -392,7 +392,7 @@ void UGameplayCueManager::OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedNo
 		TArray<FAsyncLoadPendingGameplayCue> PendingEventsCopy = MoveTemp(AsyncLoadPendingGameplayCues[LoadedNotifyClass]);
 		AsyncLoadPendingGameplayCues.Remove(LoadedNotifyClass);
 
-		ABILITY_LOG(Display, TEXT("Finished async loading GameplayCueNotify class '%s'. Executing %d deferred gameplay cues."), *LoadedNotifyClass.ToString(), PendingEventsCopy.Num());
+		ABILITY_LOGF(Display, "Finished async loading GameplayCueNotify class '%ls'. Executing %d deferred gameplay cues.", *LoadedNotifyClass.ToString(), PendingEventsCopy.Num());
 
 		// Call all pending cues for the GCN class that finished loading
 		for (const FAsyncLoadPendingGameplayCue& PendingEvent : PendingEventsCopy)
@@ -416,12 +416,12 @@ void UGameplayCueManager::OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedNo
 				// Don't handle gameplay cues for worlds that are tearing down
 				if (!GetWorld() || GetWorld()->bIsTearingDown)
 				{
-					ABILITY_LOG(Verbose, TEXT("Skipping deferred gameplay cue due to invalid world. GCN class: %s | GameplayCueTag: %s | EventType: %d"), *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
+					ABILITY_LOGF(Verbose, "Skipping deferred gameplay cue due to invalid world. GCN class: %ls | GameplayCueTag: %ls | EventType: %d", *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
 					continue;
 				}
 
 				// Objects are still valid, re-execute cue
-				ABILITY_LOG(Verbose, TEXT("Executing deferred gameplay cue. GCN class: %s | GameplayCueTag: %s | EventType: %d"), *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
+				ABILITY_LOGF(Verbose, "Executing deferred gameplay cue. GCN class: %ls | GameplayCueTag: %ls | EventType: %d", *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
 				PendingEvent.OwningSet->HandleGameplayCue(PendingEvent.TargetActor.Get(), PendingEvent.GameplayCueTag, PendingEvent.EventType, PendingEvent.Parameters);
 
 				CurrentWorld = nullptr;
@@ -659,7 +659,7 @@ void UGameplayCueManager::InitializeRuntimeObjectLibrary()
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	if (AssetRegistryModule.Get().IsGathering() && ShouldDeferScanningRuntimeLibraries())
 	{
-		ABILITY_LOG(Display, TEXT("Asset registry still gathering. Deferring InitializeRuntimeObjectLibrary."));
+		ABILITY_LOGF(Display, "Asset registry still gathering. Deferring InitializeRuntimeObjectLibrary.");
 		if (!AssetRegistryModule.Get().OnKnownGathersComplete().IsBoundToObject(this))
 		{
 			AssetRegistryModule.Get().OnKnownGathersComplete().AddUObject(this, &UGameplayCueManager::InitializeRuntimeObjectLibrary);
@@ -667,7 +667,7 @@ void UGameplayCueManager::InitializeRuntimeObjectLibrary()
 		return;
 	}
 
-	ABILITY_LOG(Display, TEXT("Processing InitializeRuntimeObjectLibrary."))
+	ABILITY_LOGF(Display, "Processing InitializeRuntimeObjectLibrary.")
 
 	AssetRegistryModule.Get().OnKnownGathersComplete().RemoveAll(this);
 
@@ -951,7 +951,7 @@ void UGameplayCueManager::BuildCuesToAddToGlobalSet(TConstArrayView<FAssetData> 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (CVarGameplyCueAddToGlobalSetDebug->GetString().IsEmpty() == false && FoundGameplayTag.ToString().Contains(CVarGameplyCueAddToGlobalSetDebug->GetString()))
 		{
-			ABILITY_LOG(Display, TEXT("Adding Tag %s to GlobalSet"), *FoundGameplayTag.ToString());
+			ABILITY_LOGF(Display, "Adding Tag %ls to GlobalSet", *FoundGameplayTag.ToString());
 		}
 #endif
 
@@ -971,11 +971,11 @@ void UGameplayCueManager::BuildCuesToAddToGlobalSet(TConstArrayView<FAssetData> 
 			const FString GeneratedClassTag = Data.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
 			if (GeneratedClassTag.IsEmpty())
 			{
-				ABILITY_LOG(Warning, TEXT("Unable to find GeneratedClass value for AssetData %s"), *Data.GetObjectPathString());
+				ABILITY_LOGF(Warning, "Unable to find GeneratedClass value for AssetData %ls", *Data.GetObjectPathString());
 				continue;
 			}
 
-			ABILITY_LOG(Log, TEXT("GameplayCueManager Found: %s / %s"), *FoundGameplayTag.ToString(), *GeneratedClassTag);
+			ABILITY_LOGF(Log, "GameplayCueManager Found: %ls / %ls", *FoundGameplayTag.ToString(), *GeneratedClassTag);
 
 			FGameplayTag  GameplayCueTag = Manager.RequestGameplayTag(FoundGameplayTag, false);
 			if (GameplayCueTag.IsValid())
@@ -986,7 +986,7 @@ void UGameplayCueManager::BuildCuesToAddToGlobalSet(TConstArrayView<FAssetData> 
 				bool bFixedUpRef = StringRef.FixupCoreRedirects();
 				if (bFixedUpRef)
 				{
-					ABILITY_LOG(Log, TEXT("GameplayCueManager Redirected: %s -> %s"), *GeneratedClassTag, *StringRef.ToString());
+					ABILITY_LOGF(Log, "GameplayCueManager Redirected: %ls -> %ls", *GeneratedClassTag, *StringRef.ToString());
 				}
 
 				OutCuesToAdd.Add(FGameplayCueReferencePair(GameplayCueTag, StringRef));
@@ -1002,7 +1002,7 @@ void UGameplayCueManager::BuildCuesToAddToGlobalSet(TConstArrayView<FAssetData> 
 				static TSet<FName> WarnedTags;
 				if (WarnedTags.Contains(FoundGameplayTag) == false)
 				{
-					ABILITY_LOG(Warning, TEXT("Found GameplayCue tag %s in asset %s but there is no corresponding tag in the GameplayTagManager."), *FoundGameplayTag.ToString(), *Data.PackageName.ToString());
+					ABILITY_LOGF(Warning, "Found GameplayCue tag %ls in asset %ls but there is no corresponding tag in the GameplayTagManager.", *FoundGameplayTag.ToString(), *Data.PackageName.ToString());
 					WarnedTags.Add(FoundGameplayTag);
 				}
 			}
@@ -1042,7 +1042,7 @@ void UGameplayCueManager::CheckForTooManyRPCs(FName FuncName, const FGameplayCue
 									if (CallInfo.Calls > MaxRPCs)
 									{
 										const FString Instigator = EffectContext ? EffectContext->ToString() : TEXT("None");
-										ABILITY_LOG(Warning, TEXT("Attempted to fire %s when no more RPCs are allowed this net update. Max:%d Cue:%s Instigator:%s Component:%s"), *FuncName.ToString(), MaxRPCs, *CueID, *Instigator, *GetPathNameSafe(PendingCue.OwningComponent));
+										ABILITY_LOGF(Warning, "Attempted to fire %ls when no more RPCs are allowed this net update. Max:%d Cue:%ls Instigator:%ls Component:%ls", *FuncName.ToString(), MaxRPCs, *CueID, *Instigator, *GetPathNameSafe(PendingCue.OwningComponent));
 									
 										// Returning here to only log once per offending RPC.
 										return;
@@ -1215,11 +1215,11 @@ bool UGameplayCueManager::VerifyNotifyAssetIsInValidPath(FString Path)
 		FString MessageTry = FString::Printf(TEXT("Warning: Invalid GameplayCue Path %s"), *Path);
 		MessageTry += TEXT("\n\nGameplayCue Notifies should only be saved in the following folders:");
 
-		ABILITY_LOG(Warning, TEXT("Warning: Invalid GameplayCuePath: %s"), *Path);
-		ABILITY_LOG(Warning, TEXT("Valid Paths: "));
+		ABILITY_LOGF(Warning, "Warning: Invalid GameplayCuePath: %ls", *Path);
+		ABILITY_LOGF(Warning, "Valid Paths: ");
 		for (FString& str: GetValidGameplayCuePaths())
 		{
-			ABILITY_LOG(Warning, TEXT("  %s"), *str);
+			ABILITY_LOGF(Warning, "  %ls", *str);
 			MessageTry += FString::Printf(TEXT("\n  %s"), *str);
 		}
 
@@ -1263,9 +1263,9 @@ void UGameplayCueManager::PrintLoadedGameplayCueNotifyClasses()
 {
 	for (UClass* NotifyClass : LoadedGameplayCueNotifyClasses)
 	{
-		ABILITY_LOG(Display, TEXT("%s"), *GetNameSafe(NotifyClass));
+		ABILITY_LOGF(Display, "%ls", *GetNameSafe(NotifyClass));
 	}
-	ABILITY_LOG(Display, TEXT("%d total classes"), LoadedGameplayCueNotifyClasses.Num());
+	ABILITY_LOGF(Display, "%d total classes", LoadedGameplayCueNotifyClasses.Num());
 }
 
 static void	PrintGameplayCueNotifyMapConsoleCommandFunc(UWorld* InWorld)
@@ -1365,7 +1365,7 @@ void UGameplayCueManager::InvokeGameplayCueAddedAndWhileActive_FromSpec(UAbility
 		}
 		else
 		{
-			ABILITY_LOG(Warning, TEXT("No actual gameplay cue tags found in GameplayEffect %s (despite it having entries in its gameplay cue list!"), *Spec.Def->GetName());
+			ABILITY_LOGF(Warning, "No actual gameplay cue tags found in GameplayEffect %ls (despite it having entries in its gameplay cue list!", *Spec.Def->GetName());
 
 		}
 	}
@@ -1381,7 +1381,7 @@ void UGameplayCueManager::InvokeGameplayCueExecuted_FromSpec(UAbilitySystemCompo
 	if (Spec.Def->GameplayCues.Num() == 0)
 	{
 		// This spec doesn't have any GCs, so early out
-		ABILITY_LOG(Verbose, TEXT("No GCs in this Spec, so early out: %s"), *Spec.Def->GetName());
+		ABILITY_LOGF(Verbose, "No GCs in this Spec, so early out: %ls", *Spec.Def->GetName());
 		return;
 	}
 
@@ -1402,7 +1402,7 @@ void UGameplayCueManager::InvokeGameplayCueExecuted_FromSpec(UAbilitySystemCompo
 		PullGameplayCueTagsFromSpec(Spec, PendingCue.GameplayCueTags);
 		if (PendingCue.GameplayCueTags.Num() == 0)
 		{
-			ABILITY_LOG(Warning, TEXT("GE %s has GameplayCues but not valid GameplayCue tag."), *Spec.Def->GetName());			
+			ABILITY_LOGF(Warning, "GE %ls has GameplayCues but not valid GameplayCue tag.", *Spec.Def->GetName());			
 			return;
 		}
 		
@@ -1499,7 +1499,7 @@ void UGameplayCueManager::EndGameplayCueSendContext()
 	}
 	else if (GameplayCueSendContextCount < 0)
 	{
-		ABILITY_LOG(Warning, TEXT("UGameplayCueManager::EndGameplayCueSendContext called too many times! Negative context count"));
+		ABILITY_LOGF(Warning, "UGameplayCueManager::EndGameplayCueSendContext called too many times! Negative context count");
 	}
 }
 
@@ -1678,7 +1678,7 @@ void UGameplayCueManager::UpdatePreallocation(UWorld* World)
 
 			if (LogGameplayCueActorSpawning)
 			{
-				ABILITY_LOG(Warning, TEXT("Prespawning GC %s"), *GetNameSafe(CDO));
+				ABILITY_LOGF(Warning, "Prespawning GC %ls", *GetNameSafe(CDO));
 			}
 
 			PrespawnedInstance->bInRecycleQueue = true;
@@ -1724,7 +1724,7 @@ void UGameplayCueManager::OnPostWorldCleanup(UWorld* World, bool bSessionEnded, 
 			continue;
 		}
 		
-		ABILITY_LOG(Verbose, TEXT("UGameplayCueManager::OnPostWorldCleanup %s Removing PreallocationInfoList_Internal element %d"), *GetNameSafe(World), idx);
+		ABILITY_LOGF(Verbose, "UGameplayCueManager::OnPostWorldCleanup %ls Removing PreallocationInfoList_Internal element %d", *GetNameSafe(World), idx);
 
 		// Spit out some debug information to help us track down memory issues
 		constexpr bool bWarnOnActiveActors = true;
@@ -1755,7 +1755,7 @@ void UGameplayCueManager::DumpPreallocationStats(const FPreallocationInfo& Preal
 				const TArray<AGameplayCueNotify_Actor*>& List = It.Value.Actors;
 				if (List.Num() > CDO->NumPreallocatedInstances)
 				{
-					ABILITY_LOG(Display, TEXT("  GameplayCueNotify Class '%s' was used simultaneously %d times. The CDO default is only %d preallocated instances."), *ThisClass->GetName(), List.Num(), CDO->NumPreallocatedInstances);
+					ABILITY_LOGF(Display, "  GameplayCueNotify Class '%ls' was used simultaneously %d times. The CDO default is only %d preallocated instances.", *ThisClass->GetName(), List.Num(), CDO->NumPreallocatedInstances);
 				}
 
 				if (bWarnOnActiveActors)

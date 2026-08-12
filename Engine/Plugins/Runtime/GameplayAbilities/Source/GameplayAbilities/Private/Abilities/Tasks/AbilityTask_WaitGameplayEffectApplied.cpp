@@ -34,13 +34,13 @@ void UAbilityTask_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbil
 	// Check tag queries if the ability task was created using with tag requirement params.
 	if (!SourceTagRequirements.RequirementsMet(*SpecApplied.CapturedSourceTags.GetAggregatedTags()))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, SourceTagRequirements not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *SourceTagRequirements.ToString());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, SourceTagRequirements not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *SourceTagRequirements.ToString());
 		return;
 	}
 
 	if (!TargetTagRequirements.RequirementsMet(*SpecApplied.CapturedTargetTags.GetAggregatedTags()))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, TargetTagRequirements not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *TargetTagRequirements.ToString());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, TargetTagRequirements not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *TargetTagRequirements.ToString());
 		return;
 	}
 
@@ -48,7 +48,7 @@ void UAbilityTask_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbil
 	SpecApplied.GetAllAssetTags(AllAssetTags);
 	if (!AssetTagRequirements.RequirementsMet(AllAssetTags))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, AssetTagRequirements not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *AssetTagRequirements.ToString());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, AssetTagRequirements not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *AssetTagRequirements.ToString());
 		return;
 	}
 
@@ -56,32 +56,32 @@ void UAbilityTask_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbil
 	SpecApplied.GetAllGrantedTags(AllGrantedTags);
 	if (!GrantedTagRequirements.RequirementsMet(AllGrantedTags))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, GrantedTagRequirements not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *GrantedTagRequirements.ToString());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, GrantedTagRequirements not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *GrantedTagRequirements.ToString());
 		return;
 	}
 
 	// Check tag queries if the ability task was created using with tag query params.
 	if (!SourceTagQuery.IsEmpty() && !SourceTagQuery.Matches(*SpecApplied.CapturedSourceTags.GetAggregatedTags()))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, SourceTagQuery not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *SourceTagQuery.GetDescription());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, SourceTagQuery not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *SourceTagQuery.GetDescription());
 		return;
 	}
 
 	if (!TargetTagQuery.IsEmpty() && !TargetTagQuery.Matches(*SpecApplied.CapturedTargetTags.GetAggregatedTags()))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, TargetTagQuery not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *TargetTagQuery.GetDescription());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, TargetTagQuery not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *TargetTagQuery.GetDescription());
 		return;
 	}
 
 	if (!AssetTagQuery.IsEmpty() && !AssetTagQuery.Matches(AllAssetTags))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, AssetTagQuery not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *AssetTagQuery.GetDescription());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, AssetTagQuery not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *AssetTagQuery.GetDescription());
 		return;
 	}
 
 	if (!GrantedTagQuery.IsEmpty() && !GrantedTagQuery.Matches(AllGrantedTags))
 	{
-		ABILITY_LOG(Verbose, TEXT("WaitGameplayEffectApplied in Ability '%s': Not triggering for Applied Spec: %s, GrantedTagQuery not passed: %s"), *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *GrantedTagQuery.GetDescription());
+		ABILITY_LOGF(Verbose, "WaitGameplayEffectApplied in Ability '%ls': Not triggering for Applied Spec: %ls, GrantedTagQuery not passed: %ls", *GetNameSafe(Ability), *SpecApplied.ToSimpleString(), *GrantedTagQuery.GetDescription());
 		return;
 	}
 
@@ -91,12 +91,12 @@ void UAbilityTask_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbil
 	const TSubclassOf<UGameplayEffect> EffectClass = SpecApplied.Def ? SpecApplied.Def->GetClass() : nullptr;
 	if (BroadcastingEffectStack.Contains(EffectClass))
 	{
-		ABILITY_LOG(Error, TEXT("WaitGameplayEffectApplied in Ability '%s': recursive application of '%s' detected. This could cause an infinite loop, ignoring broadcast. Current stack: %s"), *GetNameSafe(Ability), *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
+		ABILITY_LOGF(Error, "WaitGameplayEffectApplied in Ability '%ls': recursive application of '%ls' detected. This could cause an infinite loop, ignoring broadcast. Current stack: %ls", *GetNameSafe(Ability), *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
 		return;
 	}
 	else if (UE_LOG_ACTIVE(LogAbilitySystem, VeryVerbose) && !BroadcastingEffectStack.IsEmpty())
 	{
-		ABILITY_LOG(VeryVerbose, TEXT("WaitGameplayEffectApplied in Ability '%s': application of '%s' causes no recursion. Current stack: %s"), *GetNameSafe(Ability), *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
+		ABILITY_LOGF(VeryVerbose, "WaitGameplayEffectApplied in Ability '%ls': application of '%ls' causes no recursion. Current stack: %ls", *GetNameSafe(Ability), *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
 	}
 	
 	FGameplayEffectSpecHandle	SpecHandle(new FGameplayEffectSpec(SpecApplied));

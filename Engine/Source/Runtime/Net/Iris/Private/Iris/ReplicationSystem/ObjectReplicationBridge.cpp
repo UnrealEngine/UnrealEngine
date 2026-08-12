@@ -938,7 +938,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObj
 	}
 	else
 	{
-		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("%hs: Unknown NetObjectFactory (Id: %u)"), __FUNCTION__, NetFactoryId); 
+		UE_LOGF_BRIDGEID(LogIris, Warning, "%s: Unknown NetObjectFactory (Id: %u)", __FUNCTION__, NetFactoryId); 
 		return FNetRefHandle::GetInvalid();
 	}
 }
@@ -1327,7 +1327,7 @@ bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeS
 		//	    before being sent.  We should add a trait and a NetObjectFactory::UpdateCachedData to do so.
 
 		UNetObjectFactory* Factory = GetNetFactory(Header->GetNetFactoryId());
-		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("WriteNetRefHandleCreationInfo (cached) for %s : Factory: %s (id:%u) Header: %s"), *Handle.ToString(), *GetNameSafe(Factory), Header->GetNetFactoryId(), *Header->ToString());
+		UE_LOGF_BRIDGEID(LogIris, Verbose, "WriteNetRefHandleCreationInfo (cached) for %ls : Factory: %ls (id:%u) Header: %ls", *Handle.ToString(), *GetNameSafe(Factory), Header->GetNetFactoryId(), *Header->ToString());
 		return Factory->WriteHeader(Handle, Context.SerializationContext, Header);
 	}
 
@@ -1352,7 +1352,7 @@ bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeS
 		return false;
 	}
 
-	UE_LOG_BRIDGEID(LogIris, VeryVerbose, TEXT("WriteNetRefHandleCreationInfo (new) for %s : Factory: %s (id:%u) Header: %s"), *Handle.ToString(), *GetNameSafe(Factory), FactoryId, *Header->ToString());
+	UE_LOGF_BRIDGEID(LogIris, VeryVerbose, "WriteNetRefHandleCreationInfo (new) for %ls : Factory: %ls (id:%u) Header: %ls", *Handle.ToString(), *GetNameSafe(Factory), FactoryId, *Header->ToString());
 
 	return Factory->WriteHeader(Handle, Context.SerializationContext, Header.Get());
 }
@@ -1371,7 +1371,7 @@ bool UObjectReplicationBridge::CacheNetRefHandleCreationInfo(FNetRefHandle Handl
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
 	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("CacheNetRefHandleCreationInfo cannot cache creation info for %s: no internal index assigned to it"), *Handle.ToString());
+		UE_LOGF_BRIDGEID(LogIris, Error, "CacheNetRefHandleCreationInfo cannot cache creation info for %ls: no internal index assigned to it", *Handle.ToString());
 		ensureMsgf(false, TEXT("CacheNetRefHandleCreationInfo cannot cache creation info for %s: no internal index assigned to it"), *Handle.ToString());
 		return false;
 	}
@@ -1594,11 +1594,11 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	{
 		if (RootObjectOfSubObject.IsValid())
 		{
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("CreateNetRefHandleFromRemote: SubObject: %s of RootObject: %s using header: %s"), *WantedNetHandle.ToString(), *RootObjectOfSubObject.ToString(), ToCStr(Header->ToString()));
+			UE_LOGF_BRIDGEID(LogIris, Verbose, "CreateNetRefHandleFromRemote: SubObject: %ls of RootObject: %ls using header: %ls", *WantedNetHandle.ToString(), *RootObjectOfSubObject.ToString(), ToCStr(Header->ToString()));
 		}
 		else
 		{
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("CreateNetRefHandleFromRemote: RootObject: %s using header: %s"), *WantedNetHandle.ToString(), ToCStr(Header->ToString()));
+			UE_LOGF_BRIDGEID(LogIris, Verbose, "CreateNetRefHandleFromRemote: RootObject: %ls using header: %ls", *WantedNetHandle.ToString(), ToCStr(Header->ToString()));
 		}
 	}
 	
@@ -1617,7 +1617,7 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		const FNetRefHandle CompleteLookupNetHandle = NetRefHandleManager->MakeNetRefHandle(WantedNetHandle.GetId(), GetReplicationSystem()->GetId());
 		if (UObject* ExistingObject = GetObjectReferenceCache()->GetObjectFromReferenceHandle(CompleteLookupNetHandle))
 		{
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("CreateNetRefHandleFromRemote: Reusing existing object found in the object reference cache: Object: %s NetHandle: %s"), *GetNameSafe(ExistingObject), *CompleteLookupNetHandle.ToString());
+			UE_LOGF_BRIDGEID(LogIris, Verbose, "CreateNetRefHandleFromRemote: Reusing existing object found in the object reference cache: Object: %ls NetHandle: %ls", *GetNameSafe(ExistingObject), *CompleteLookupNetHandle.ToString());
 
 			Result = { .Instance = ExistingObject };
 		}
@@ -1635,11 +1635,11 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		{
 			if (RootObjectOfSubObject.IsValid())
 			{
-				UE_LOG_BRIDGEID(LogIris, Warning, TEXT("CreateNetRefHandleFromRemote: Failed to instantiate SubObject NetHandle: %s of %s using header: %s"), *WantedNetHandle.ToString(), *PrintObjectFromNetRefHandle(RootObjectOfSubObject), ToCStr(Header->ToString()));
+				UE_LOGF_BRIDGEID(LogIris, Warning, "CreateNetRefHandleFromRemote: Failed to instantiate SubObject NetHandle: %ls of %ls using header: %ls", *WantedNetHandle.ToString(), *PrintObjectFromNetRefHandle(RootObjectOfSubObject), ToCStr(Header->ToString()));
 			}
 			else
 			{
-				UE_LOG_BRIDGEID(LogIris, Warning, TEXT("CreateNetRefHandleFromRemote: Failed to instantiate RootObject NetHandle: %s using header: %s"), *WantedNetHandle.ToString(), ToCStr(Header->ToString()));
+				UE_LOGF_BRIDGEID(LogIris, Warning, "CreateNetRefHandleFromRemote: Failed to instantiate RootObject NetHandle: %ls using header: %ls", *WantedNetHandle.ToString(), ToCStr(Header->ToString()));
 			}
 		}
 
@@ -1729,7 +1729,7 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 
 	if (!ReplicationProtocol)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Protocol mismatch prevents binding %s to instanced object %s (Template: %s)."), *WantedNetHandle.ToString(), *GetNameSafe(InstancePtr), *GetPathNameSafe(TemplateKey));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Protocol mismatch prevents binding %ls to instanced object %ls (Template: %ls).", *WantedNetHandle.ToString(), *GetNameSafe(InstancePtr), *GetPathNameSafe(TemplateKey));
 
 		TArray<uint8> CDOStateBytes;
 		bool bLogCDOState = !bSendCDOStateOnProtocolMismatch;
@@ -2434,7 +2434,7 @@ void UObjectReplicationBridge::UpdateRootObjectWorldInfo(const FUpdateWorldInfoC
 			// If it's the first warning or it's set to warn on every update
 			if (!bAlreadyWarned || GInvalidLocationWarnings == 3)
 			{
-				UE_LOG_BRIDGEID(LogIris, Warning, TEXT("RootObject %s has a location %s that is out of bounds."), 
+				UE_LOGF_BRIDGEID(LogIris, Warning, "RootObject %ls has a location %ls that is out of bounds.", 
 					ToCStr(NetRefHandleManager->PrintObjectFromIndex(UpdateContext.ObjectIndex)), *WorldInfo.WorldLocation.ToCompactString());
 				bAlreadyWarned = true;
 			}
@@ -2901,17 +2901,17 @@ void UObjectReplicationBridge::SetClassDynamicFilterConfig(FName ClassPathName, 
 		{
 			if (OldFilterInfo->FilterHandle != FilterHandle)
 			{
-				UE_LOG_BRIDGEID(LogIrisFilterConfig, Log, TEXT("SetClassDynamicFilterConfig assigned %s to use filter %s (Profile %s). Previously using filter %s."),
+				UE_LOGF_BRIDGEID(LogIrisFilterConfig, Log, "SetClassDynamicFilterConfig assigned %ls to use filter %ls (Profile %ls). Previously using filter %ls.",
 					*ClassPathName.ToString(), *(ReplicationSystem->GetFilterName(FilterHandle).ToString()), *FilterProfile.ToString(), *(ReplicationSystem->GetFilterName(OldFilterInfo->FilterHandle).ToString()));
 			}
 			else
 			{
-				UE_LOG_BRIDGEID(LogIrisFilterConfig, Log, TEXT("SetClassDynamicFilterConfig assigned %s to use filter %s but the class was already assigned to this filter."), *ClassPathName.ToString(), *(ReplicationSystem->GetFilterName(FilterHandle).ToString()));
+				UE_LOGF_BRIDGEID(LogIrisFilterConfig, Log, "SetClassDynamicFilterConfig assigned %ls to use filter %ls but the class was already assigned to this filter.", *ClassPathName.ToString(), *(ReplicationSystem->GetFilterName(FilterHandle).ToString()));
 			}
 		}
 		else
 		{
-			UE_LOG_BRIDGEID(LogIrisFilterConfig, Log, TEXT("SetClassDynamicFilterConfig assigned %s to use filter %s (Profile %s)."), *ClassPathName.ToString(), *(ReplicationSystem->GetFilterName(FilterHandle).ToString()), *FilterProfile.ToString());
+			UE_LOGF_BRIDGEID(LogIrisFilterConfig, Log, "SetClassDynamicFilterConfig assigned %ls to use filter %ls (Profile %ls).", *ClassPathName.ToString(), *(ReplicationSystem->GetFilterName(FilterHandle).ToString()), *FilterProfile.ToString());
 		}
 	}
 
@@ -3307,14 +3307,14 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnProtocolMismatchReported from Connection:%s for %s. But object has no InternalIndex."), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString());
+		UE_LOGF_BRIDGEID(LogIris, Warning, "OnProtocolMismatchReported from Connection:%ls for %ls. But object has no InternalIndex.", *PrintConnectionInfo(ConnectionId), *RefHandle.ToString());
 		return;
 	}
 
 	UObject* ObjInstance = NetRefHandleManager->GetReplicatedObjectInstance(ObjectInternalIndex);
 	UObject* ObjArchetype = ObjInstance ? ObjInstance->GetArchetype() : nullptr;
 
-	UE_LOG_BRIDGEID(LogIris, Error, TEXT("OnProtocolMismatchReported from client:%s when instancing %s. CDO:%s ReplicatedObject:%s NetObject:%s"), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString(), *GetPathNameSafe(ObjArchetype), *GetNameSafe(ObjInstance), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex));
+	UE_LOGF_BRIDGEID(LogIris, Error, "OnProtocolMismatchReported from client:%ls when instancing %ls. CDO:%ls ReplicatedObject:%ls NetObject:%ls", *PrintConnectionInfo(ConnectionId), *RefHandle.ToString(), *GetPathNameSafe(ObjArchetype), *GetNameSafe(ObjInstance), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex));
 
 	if (UE_LOG_ACTIVE(LogIris, Error))
 	{
@@ -3322,14 +3322,14 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 		const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol;
 		if (!InstanceProtocol)
 		{
-			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnProtocolMismatchReported from Connection:%s for %s. But object %s has no InstanceProtocol."), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString(), *GetNameSafe(ObjInstance));
+			UE_LOGF_BRIDGEID(LogIris, Warning, "OnProtocolMismatchReported from Connection:%ls for %ls. But object %ls has no InstanceProtocol.", *PrintConnectionInfo(ConnectionId), *RefHandle.ToString(), *GetNameSafe(ObjInstance));
 			return;
 		}
 
 		const FReplicationProtocol* Protocol = ObjectData.Protocol;
 		if (!Protocol)
 		{
-			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnProtocolMismatchReported from Connection:%s for %s. But object %s has no Protocol."), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString(), *GetNameSafe(ObjInstance));
+			UE_LOGF_BRIDGEID(LogIris, Warning, "OnProtocolMismatchReported from Connection:%ls for %ls. But object %ls has no Protocol.", *PrintConnectionInfo(ConnectionId), *RefHandle.ToString(), *GetNameSafe(ObjInstance));
 			return;
 		}
 
@@ -3419,11 +3419,11 @@ void UObjectReplicationBridge::OnErrorBitstreamCorrupted(FNetRefHandle RefHandle
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Bitstream corruption from unmapped handle: %s. Reported by client: %s."), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Bitstream corruption from unmapped handle: %ls. Reported by client: %ls.", *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
 	else
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Bitstream corruption from object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Bitstream corruption from object: %ls. Reported by client: %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
 	}
 
 	ensureMsgf(false, TEXT("Bitstream corruption reported with %s. Look at the log for important information on the object tied to the handle."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
@@ -3437,18 +3437,18 @@ void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHan
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicate unmapped handle: %s. Reported by client: %s."), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Client cannot replicate unmapped handle: %ls. Reported by client: %ls.", *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
 	else
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicate object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Client cannot replicate object: %ls. Reported by client: %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
 
 		// TODO: Tell RepWriter the creation failed
 	}
 
 	if (!ClientDiagnosticMessage.IsEmpty())
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client could not instantiate %s. Reason: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *ClientDiagnosticMessage);
+		UE_LOGF_BRIDGEID(LogIris, Error, "Client could not instantiate %ls. Reason: %ls", *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *ClientDiagnosticMessage);
 	}
 
 	ensureMsgf(false, TEXT("Client could not instantiate %s, replication disabled. %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), ClientDiagnosticMessage.IsEmpty() ? TEXT("Reason unknown.") : TEXT("Look at the log for the client diagnostic message."));
@@ -3472,16 +3472,16 @@ void UObjectReplicationBridge::OnErrorBlockedByAsyncLoading(FNetRefHandle RefHan
 
 	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Replication Blocked by AsyncLoading for unmapped handle: %s. Client: %s"), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Replication Blocked by AsyncLoading for unmapped handle: %ls. Client: %ls", *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
 	else
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Replication Blocked by AsyncLoading for: %s. Client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Replication Blocked by AsyncLoading for: %ls. Client: %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
 	}
 	
 	for (FNetRefHandle MustBeMappedRef : MustBeMappedRefs)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("AsyncLoading reference: %s | PathName: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(MustBeMappedRef), GetObjectReferenceCache()->GetObjectRelativePath(MustBeMappedRef, ReplicationSystem));
+		UE_LOGF_BRIDGEID(LogIris, Error, "AsyncLoading reference: %ls | PathName: %ls", *NetRefHandleManager->PrintObjectFromNetRefHandle(MustBeMappedRef), GetObjectReferenceCache()->GetObjectRelativePath(MustBeMappedRef, ReplicationSystem));
 	}
 		
 	ensureMsgf(false, TEXT("Blocked by AsyncLoading error: Replication blocked for %s due to %d unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), MustBeMappedRefs.Num());
@@ -3507,16 +3507,16 @@ void UObjectReplicationBridge::OnErrorBlockedByParents(FNetRefHandle RefHandle, 
 	
 	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot spawn unmapped object: %s. Reported by client: %s"), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Client cannot spawn unmapped object: %ls. Reported by client: %ls", *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
 	}
 	else
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot spawn object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Client cannot spawn object: %ls. Reported by client: %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
 	}
 
 	for (FNetRefHandle BlockedParent : BlockedParents)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Missing Creation Dependency Parent: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(BlockedParent));
+		UE_LOGF_BRIDGEID(LogIris, Error, "Missing Creation Dependency Parent: %ls", *NetRefHandleManager->PrintObjectFromNetRefHandle(BlockedParent));
 	}
 		
 	ensureMsgf(false, TEXT("Client cannot spawn: %s. Blocked by %d missing Parents."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), BlockedParents.Num());

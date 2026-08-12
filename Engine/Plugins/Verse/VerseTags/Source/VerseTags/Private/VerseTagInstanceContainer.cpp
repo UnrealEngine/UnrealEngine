@@ -43,7 +43,7 @@ bool FVerseTagInstanceContainer::RemoveAllTags(verse::castable_subtype<verse::ta
 			 continue;
 		}
 		
-		VERSETAGS_LOG(Warning, TEXT("Removing nullptr tag from a %s, this should never happen."), *FVerseTagInstanceContainer::StaticStruct()->GetPathName());
+		VERSETAGS_LOGF(Warning, "Removing nullptr tag from a %ls, this should never happen.", *FVerseTagInstanceContainer::StaticStruct()->GetPathName());
 
 		++NumNullptrsRemoved;
 		It.RemoveCurrent();
@@ -70,7 +70,7 @@ bool FVerseTagInstanceContainer::RemoveAllTagsExcept(verse::castable_subtype<ver
 			continue;
 		}
 
-		VERSETAGS_LOG(Warning, TEXT("Removing nullptr tag from a %s, this should never happen."), *FVerseTagInstanceContainer::StaticStruct()->GetPathName());
+		VERSETAGS_LOGF(Warning, "Removing nullptr tag from a %ls, this should never happen.", *FVerseTagInstanceContainer::StaticStruct()->GetPathName());
 
 		++NumNullptrsRemoved;
 		It.RemoveCurrent();
@@ -107,7 +107,7 @@ bool FVerseTagInstanceContainer::RemoveAllTagsExcept(const TArray<verse::castabl
 			continue;
 		}
 
-		VERSETAGS_LOG(Warning, TEXT("Removing nullptr tag from a %s, this should never happen."), *FVerseTagInstanceContainer::StaticStruct()->GetPathName());
+		VERSETAGS_LOGF(Warning, "Removing nullptr tag from a %ls, this should never happen.", *FVerseTagInstanceContainer::StaticStruct()->GetPathName());
 
 		++NumNullptrsRemoved;
 		It.RemoveCurrent();
@@ -343,7 +343,7 @@ void FVerseTagInstanceContainerEditorUtil::DispatchPostEditTagsChange(TNonNullPt
 
 			default:
 			{
-				VERSETAGS_LOG(Error, TEXT("Unknown MapOperation %d."), MapOperation);
+				VERSETAGS_LOGF(Error, "Unknown MapOperation %d.", MapOperation);
 			}
 		}
 

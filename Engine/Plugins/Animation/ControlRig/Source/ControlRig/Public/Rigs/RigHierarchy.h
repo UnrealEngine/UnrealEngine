@@ -44,7 +44,14 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRigCOW, Log, All);
 extern UE_API TAutoConsoleVariable<int32> CVarControlRigHierarchyCOWTrace;
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-#define COW_TRACE(Format, ...) \
+#define COW_TRACEF(Format, ...) \
+	do { \
+		if (CVarControlRigHierarchyCOWTrace.GetValueOnAnyThread() != 0) \
+		{ \
+			UE_LOGF(LogControlRigCOW, Log, "COW " Format, ##__VA_ARGS__); \
+		} \
+	} while (0)
+#define COW_TRACE(Format, ...) UE_DEPRECATED_MACRO(6.0, "COW_TRACE has been deprecated, please use COW_TRACEF instead.") \
 	do { \
 		if (CVarControlRigHierarchyCOWTrace.GetValueOnAnyThread() != 0) \
 		{ \
@@ -52,7 +59,8 @@ extern UE_API TAutoConsoleVariable<int32> CVarControlRigHierarchyCOWTrace;
 		} \
 	} while (0)
 #else
-#define COW_TRACE(Format, ...) do { } while (0)
+#define COW_TRACEF(Format, ...) do { } while (0)
+#define COW_TRACE(Format, ...) UE_DEPRECATED_MACRO(6.0, "COW_TRACE has been deprecated, please use COW_TRACEF instead.") do { } while (0)
 #endif
 
 LLM_DECLARE_TAG_API(ControlRig,             CONTROLRIG_API);
@@ -6106,7 +6114,7 @@ private:
 	{
 		checkf(IsTopologyExclusivelyOwned(), TEXT("Topology is shared -- a caller in the call tree is missing CopyTopologyOnWriteIfRequired() before mutating the hierarchy."));
 		const int32 ElementIndex = RigHierarchyTopology->AddElement(NewElement, InParentKey);
-		COW_TRACE("Mutated topo=0x%p op=Add key=%s owner=%s",
+		COW_TRACEF("Mutated topo=0x%p op=Add key=%ls owner=%ls",
 			RigHierarchyTopology.Get(),
 			*NewElement->GetKey().ToString(),
 			*GetPathName());

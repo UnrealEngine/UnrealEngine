@@ -646,14 +646,14 @@ void UBodySetup::FinishCreatingPhysicsMeshes_Chaos(TArray<Chaos::FConvexPtr>& Co
 				if(ConvexElem.GetChaosConvexMesh()->IsPerformanceWarning())
 				{
 					const FString& PerformanceString = ConvexElem.GetChaosConvexMesh()->PerformanceWarningAndSimplifaction();
-					CHAOS_LOG(LogPhysics, Warning, TEXT("TConvex Name:%s, Element [%d], %s"), *FullName, ElementIndex, *PerformanceString);
+					CHAOS_LOGF(LogPhysics, Warning, "TConvex Name:%ls, Element [%d], %ls", *FullName, ElementIndex, *PerformanceString);
 				}
 			}
 			else
 			{
 				if(ElementIndex >= ConvexImplicits.Num())
 				{
-					CHAOS_LOG(LogPhysics, Warning, TEXT("InReader.ConvexImplicitObjects.Num() [%d], AggGeom.ConvexElems.Num() [%d]"),
+					CHAOS_LOGF(LogPhysics, Warning, "InReader.ConvexImplicitObjects.Num() [%d], AggGeom.ConvexElems.Num() [%d]",
 						   ConvexImplicits.Num(), AggGeom.ConvexElems.Num());
 				}
 				UE_LOGF(LogPhysics, Warning, "TConvex Name:%ls, Element [%d] has no Geometry", *FullName, ElementIndex);

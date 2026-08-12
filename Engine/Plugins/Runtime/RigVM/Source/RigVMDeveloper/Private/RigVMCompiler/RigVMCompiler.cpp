@@ -2237,7 +2237,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		}
 	}
 
-	UE_LOG_RIGVMMEMORY(TEXT("RigVMCompiler: Begin '%s'..."), *InGraph->GetPathName());
+	UE_LOGF_RIGVMMEMORY("RigVMCompiler: Begin '%ls'...", *InGraph->GetPathName());
 
 	// convert the compiled functions into callables. this inlines the callables at the beginning of the bytecode.
 	// the order of callables should be in reverse order of dependency - so the leaves of the dependency tree are first.

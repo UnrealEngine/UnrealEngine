@@ -2010,7 +2010,7 @@ void FLidarPointCloudOctree::Initialize(const FVector3f& InExtent)
 	const bool bValidExtent = InExtent.X > 0 && InExtent.Y > 0 && InExtent.Z > 0;
 	if (!bValidExtent)
 	{
-		PC_ERROR("Provided bounds are incorrect: %s", *InExtent.ToString());
+		PC_ERRORF("Provided bounds are incorrect: %ls", *InExtent.ToString());
 		return;
 	}
 

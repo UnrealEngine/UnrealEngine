@@ -59,7 +59,7 @@ void UAbilityAsync_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbi
 	SpecApplied.GetAllAssetTags(AllAssetTags);
 	if (!AssetTagRequirements.RequirementsMet(AllAssetTags))
 	{
-		ABILITY_LOG(Verbose, TEXT("AbilityAsync_WaitGameplayEffectApplied: Not triggering for Applied Spec: %s, AssetTagRequirements not passed: %s"), *SpecApplied.ToSimpleString(), *AssetTagRequirements.ToString());
+		ABILITY_LOGF(Verbose, "AbilityAsync_WaitGameplayEffectApplied: Not triggering for Applied Spec: %ls, AssetTagRequirements not passed: %ls", *SpecApplied.ToSimpleString(), *AssetTagRequirements.ToString());
 		return;
 	}
 
@@ -67,7 +67,7 @@ void UAbilityAsync_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbi
 	SpecApplied.GetAllGrantedTags(AllGrantedTags);
 	if (!GrantedTagRequirements.RequirementsMet(AllGrantedTags))
 	{
-		ABILITY_LOG(Verbose, TEXT("AbilityAsync_WaitGameplayEffectApplied: Not triggering for Applied Spec: %s, GrantedTagRequirements not passed: %s"), *SpecApplied.ToSimpleString(), *GrantedTagRequirements.ToString());
+		ABILITY_LOGF(Verbose, "AbilityAsync_WaitGameplayEffectApplied: Not triggering for Applied Spec: %ls, GrantedTagRequirements not passed: %ls", *SpecApplied.ToSimpleString(), *GrantedTagRequirements.ToString());
 		return;
 	}
 
@@ -77,12 +77,12 @@ void UAbilityAsync_WaitGameplayEffectApplied::OnApplyGameplayEffectCallback(UAbi
 	const TSubclassOf<UGameplayEffect> EffectClass = SpecApplied.Def ? SpecApplied.Def->GetClass() : nullptr;
 	if (BroadcastingEffectStack.Contains(EffectClass))
 	{
-		ABILITY_LOG(Error, TEXT("AbilityAsync_WaitGameplayEffectApplied: recursive application of '%s' detected. This could cause an infinite loop, ignoring broadcast. Current stack: %s"), *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
+		ABILITY_LOGF(Error, "AbilityAsync_WaitGameplayEffectApplied: recursive application of '%ls' detected. This could cause an infinite loop, ignoring broadcast. Current stack: %ls", *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
 		return;
 	}
 	else if (UE_LOG_ACTIVE(LogAbilitySystem, VeryVerbose) && !BroadcastingEffectStack.IsEmpty())
 	{
-		ABILITY_LOG(VeryVerbose, TEXT("AbilityAsync_WaitGameplayEffectApplied: application of '%s' causes no recursion. Current stack: %s"), *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
+		ABILITY_LOGF(VeryVerbose, "AbilityAsync_WaitGameplayEffectApplied: application of '%ls' causes no recursion. Current stack: %ls", *GetNameSafe(EffectClass), *GetBroadcastingEffectStackString());
 	}
 
 	FGameplayEffectSpecHandle SpecHandle(new FGameplayEffectSpec(SpecApplied));

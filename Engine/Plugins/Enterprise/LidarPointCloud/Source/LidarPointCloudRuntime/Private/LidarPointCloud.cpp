@@ -743,7 +743,7 @@ void ULidarPointCloud::BuildCollision(TFunction<void(bool)> CompletionCallback)
 {
 	if (bCollisionBuildInProgress)
 	{
-		PC_ERROR("Another collision operation already in progress.");
+		PC_ERRORF("Another collision operation already in progress.");
 		if(CompletionCallback)
 		{
 			CompletionCallback(false);
@@ -792,7 +792,7 @@ void ULidarPointCloud::RemoveCollision()
 {
 	if (bCollisionBuildInProgress)
 	{
-		PC_ERROR("Another collision operation already in progress.");
+		PC_ERRORF("Another collision operation already in progress.");
 		return;
 	}
 
@@ -830,7 +830,7 @@ void ULidarPointCloud::Reimport(const FLidarPointCloudAsyncParameters& AsyncPara
 
 		if (!Lock.IsLocked())
 		{
-			PC_ERROR("Cannot reimport the asset - data is currently being used.");
+			PC_ERRORF("Cannot reimport the asset - data is currently being used.");
 			return;
 		}
 
@@ -858,7 +858,7 @@ void ULidarPointCloud::Reimport(const FLidarPointCloudAsyncParameters& AsyncPara
 			// If the file supports concurrent insertion, we can stream the data in chunks and perform async insertion at the same time
 			if (ULidarPointCloudFileIO::FileSupportsConcurrentInsertion(SourcePath.FilePath))
 			{
-				PC_LOG("Using Concurrent Insertion");
+				PC_LOGF("Using Concurrent Insertion");
 
 				ImportResults = FLidarPointCloudImportResults(&bAsyncCancelled,
 				[this, Notification, AsyncParameters](float Progress)
@@ -981,7 +981,7 @@ void ULidarPointCloud::Reimport(const FLidarPointCloudAsyncParameters& AsyncPara
 
 			if(!bSuccess)
 			{
-				PC_ERROR("Point Cloud importing failed or cancelled.");
+				PC_ERRORF("Point Cloud importing failed or cancelled.");
 			}
 		};
 
@@ -996,7 +996,7 @@ void ULidarPointCloud::Reimport(const FLidarPointCloudAsyncParameters& AsyncPara
 	}
 	else
 	{
-		PC_ERROR("Reimport failed, provided source path '%s' could not be found.", *SourcePath.FilePath);
+		PC_ERRORF("Reimport failed, provided source path '%ls' could not be found.", *SourcePath.FilePath);
 
 		if (AsyncParameters.CompletionCallback)
 		{
@@ -1209,7 +1209,7 @@ bool ULidarPointCloud::SetData_Internal(T Points, const int64& Count, TFunction<
 
 	if (!bSuccess)
 	{
-		PC_ERROR("Setting Point Cloud data failed.");
+		PC_ERRORF("Setting Point Cloud data failed.");
 	}
 
 	return bSuccess;
@@ -1353,7 +1353,7 @@ void ULidarPointCloud::CalculateNormals(TArray64<FLidarPointCloudPoint*>* Points
 
 	if (!Lock.IsLocked())
 	{
-		PC_ERROR("Cannot calculate normals for the asset - data is currently being used.");
+		PC_ERRORF("Cannot calculate normals for the asset - data is currently being used.");
 		return;
 	}
 

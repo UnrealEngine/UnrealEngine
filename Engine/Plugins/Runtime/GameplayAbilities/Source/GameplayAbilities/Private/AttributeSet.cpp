@@ -265,7 +265,7 @@ void FGameplayAttribute::PostSerialize(const FArchive& Ar)
 				// Verbose log any applied redirectors
 				FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
 				const FString AssetName = (LoadContext && LoadContext->SerializedObject) ? LoadContext->SerializedObject->GetPathName() : TEXT("Unknown Object");
-				ABILITY_LOG(Verbose, TEXT("FGameplayAttribute::PostSerialize redirected an attribute '%s' -> '%s'. (Asset: %s)"), *PathName, *RedirectedPathName, *AssetName);
+				ABILITY_LOGF(Verbose, "FGameplayAttribute::PostSerialize redirected an attribute '%ls' -> '%ls'. (Asset: %ls)", *PathName, *RedirectedPathName, *AssetName);
 			}
 		}
 
@@ -294,7 +294,7 @@ void FGameplayAttribute::PostSerialize(const FArchive& Ar)
 				FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
 				const FString AssetName = (LoadContext && LoadContext->SerializedObject) ? LoadContext->SerializedObject->GetPathName() : TEXT("Unknown Object");
 				const FString OwnerName = AttributeOwner ? AttributeOwner->GetName() : TEXT("NONE");
-				ABILITY_LOG(Warning, TEXT("FGameplayAttribute::PostSerialize called on an invalid attribute with owner %s and name %s. (Asset: %s)"), *OwnerName, *AttributeName, *AssetName);
+				ABILITY_LOGF(Warning, "FGameplayAttribute::PostSerialize called on an invalid attribute with owner %ls and name %ls. (Asset: %ls)", *OwnerName, *AttributeName, *AssetName);
 			}
 		}
 	}
@@ -601,7 +601,7 @@ void FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData(const TArray<UC
 
 			if (!ensure(!ClassName.IsEmpty() && !SetName.IsEmpty() && !AttributeName.IsEmpty()))
 			{
-				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to parse row %s in %s"), *RowName, *CurTable->GetName());
+				ABILITY_LOGF(Verbose, "FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to parse row %ls in %ls", *RowName, *CurTable->GetName());
 				continue;
 			}
 
@@ -611,7 +611,7 @@ void FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData(const TArray<UC
 			if (!Set)
 			{
 				// This is ok, we may have rows in here that don't correspond directly to attributes
-				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match AttributeSet from %s (row: %s)"), *SetName, *RowName);
+				ABILITY_LOGF(Verbose, "FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match AttributeSet from %ls (row: %ls)", *SetName, *RowName);
 				continue;
 			}
 
@@ -619,12 +619,12 @@ void FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData(const TArray<UC
 			FProperty* Property = FindFProperty<FProperty>(*Set, *AttributeName);
 			if (!Property)
 			{
-				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %s (row: %s): Property not found"), *AttributeName, *RowName);
+				ABILITY_LOGF(Verbose, "FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %ls (row: %ls): Property not found", *AttributeName, *RowName);
 				continue;
 			}
 			else if (!FGameplayAttribute::IsSupportedProperty(Property))
 			{
-				ABILITY_LOG(Verbose, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %s (row: %s): Property type '%s' incompatible. Must be FGameplayAttributeData or a floating point type."), *AttributeName, *RowName, *Property->GetClass()->GetName());
+				ABILITY_LOGF(Verbose, "FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData Unable to match Attribute from %ls (row: %ls): Property type '%ls' incompatible. Must be FGameplayAttributeData or a floating point type.", *AttributeName, *RowName, *Property->GetClass()->GetName());
 				continue;
 			}
 
@@ -642,7 +642,7 @@ void FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData(const TArray<UC
 			// Only log these as warnings, as they're not deal breakers.
 			if (FirstLevel != 1)
 			{
-				ABILITY_LOG(Warning, TEXT("FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData First level should be 1"));
+				ABILITY_LOGF(Warning, "FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData First level should be 1");
 				continue;
 			}
 
@@ -657,7 +657,7 @@ void FAttributeSetInitterDiscreteLevels::PreloadAttributeSetData(const TArray<UC
 				FAttributeDefaultValueList* DefaultDataList = SetDefaults.DataMap.Find(Set);
 				if (DefaultDataList == nullptr)
 				{
-					ABILITY_LOG(Verbose, TEXT("Initializing new default set for %s[%d]. PropertySize: %d.. DefaultSize: %d"), *Set->GetName(), Level, Set->GetPropertiesSize(), UAttributeSet::StaticClass()->GetPropertiesSize());
+					ABILITY_LOGF(Verbose, "Initializing new default set for %ls[%d]. PropertySize: %d.. DefaultSize: %d", *Set->GetName(), Level, Set->GetPropertiesSize(), UAttributeSet::StaticClass()->GetPropertiesSize());
 
 					DefaultDataList = &SetDefaults.DataMap.Add(Set);
 				}
@@ -679,11 +679,11 @@ void FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults(UAbilitySystem
 	const FAttributeSetDefaultsCollection* Collection = Defaults.Find(GroupName);
 	if (!Collection)
 	{
-		ABILITY_LOG(Warning, TEXT("Unable to find DefaultAttributeSet Group %s. Falling back to Defaults"), *GroupName.ToString());
+		ABILITY_LOGF(Warning, "Unable to find DefaultAttributeSet Group %ls. Falling back to Defaults", *GroupName.ToString());
 		Collection = Defaults.Find(FName(TEXT("Default")));
 		if (!Collection)
 		{
-			ABILITY_LOG(Error, TEXT("FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults Default DefaultAttributeSet not found! Skipping Initialization"));
+			ABILITY_LOGF(Error, "FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults Default DefaultAttributeSet not found! Skipping Initialization");
 			return;
 		}
 	}
@@ -691,7 +691,7 @@ void FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults(UAbilitySystem
 	if (!Collection->LevelData.IsValidIndex(Level - 1))
 	{
 		// We could eventually extrapolate values outside of the max defined levels
-		ABILITY_LOG(Warning, TEXT("Attribute defaults for Level %d are not defined! Skipping"), Level);
+		ABILITY_LOGF(Warning, "Attribute defaults for Level %d are not defined! Skipping", Level);
 		return;
 	}
 
@@ -705,7 +705,7 @@ void FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults(UAbilitySystem
 		const FAttributeDefaultValueList* DefaultDataList = SetDefaults.DataMap.Find(Set->GetClass());
 		if (DefaultDataList)
 		{
-			ABILITY_LOG(Log, TEXT("Initializing Set %s"), *Set->GetName());
+			ABILITY_LOGF(Log, "Initializing Set %ls", *Set->GetName());
 
 			for (auto& DataPair : DefaultDataList->List)
 			{
@@ -730,11 +730,11 @@ void FAttributeSetInitterDiscreteLevels::ApplyAttributeDefault(UAbilitySystemCom
 	const FAttributeSetDefaultsCollection* Collection = Defaults.Find(GroupName);
 	if (!Collection)
 	{
-		ABILITY_LOG(Warning, TEXT("Unable to find DefaultAttributeSet Group %s. Falling back to Defaults"), *GroupName.ToString());
+		ABILITY_LOGF(Warning, "Unable to find DefaultAttributeSet Group %ls. Falling back to Defaults", *GroupName.ToString());
 		Collection = Defaults.Find(FName(TEXT("Default")));
 		if (!Collection)
 		{
-			ABILITY_LOG(Error, TEXT("FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults Default DefaultAttributeSet not found! Skipping Initialization"));
+			ABILITY_LOGF(Error, "FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults Default DefaultAttributeSet not found! Skipping Initialization");
 			return;
 		}
 	}
@@ -742,7 +742,7 @@ void FAttributeSetInitterDiscreteLevels::ApplyAttributeDefault(UAbilitySystemCom
 	if (!Collection->LevelData.IsValidIndex(Level - 1))
 	{
 		// We could eventually extrapolate values outside of the max defined levels
-		ABILITY_LOG(Warning, TEXT("Attribute defaults for Level %d are not defined! Skipping"), Level);
+		ABILITY_LOGF(Warning, "Attribute defaults for Level %d are not defined! Skipping", Level);
 		return;
 	}
 
@@ -757,7 +757,7 @@ void FAttributeSetInitterDiscreteLevels::ApplyAttributeDefault(UAbilitySystemCom
 		const FAttributeDefaultValueList* DefaultDataList = SetDefaults.DataMap.Find(Set->GetClass());
 		if (DefaultDataList)
 		{
-			ABILITY_LOG(Log, TEXT("Initializing Set %s"), *Set->GetName());
+			ABILITY_LOGF(Log, "Initializing Set %ls", *Set->GetName());
 
 			for (auto& DataPair : DefaultDataList->List)
 			{
@@ -781,7 +781,7 @@ TArray<float> FAttributeSetInitterDiscreteLevels::GetAttributeSetValues(UClass* 
 	const FAttributeSetDefaultsCollection* Collection = Defaults.Find(GroupName);
 	if (!Collection)
 	{
-		ABILITY_LOG(Error, TEXT("FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults Default DefaultAttributeSet not found! Skipping Initialization"));
+		ABILITY_LOGF(Error, "FAttributeSetInitterDiscreteLevels::InitAttributeSetDefaults Default DefaultAttributeSet not found! Skipping Initialization");
 		return TArray<float>();
 	}
 

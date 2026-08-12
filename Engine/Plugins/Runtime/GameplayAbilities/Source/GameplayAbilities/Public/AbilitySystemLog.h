@@ -20,7 +20,12 @@ GAMEPLAYABILITIES_API DECLARE_LOG_CATEGORY_EXTERN(LogGameplayEffects, Display, A
 #if NO_LOGGING || !PLATFORM_DESKTOP
 
 // Without logging enabled we pass ability system through to UE_LOG which only handles Fatal verbosity in NO_LOGGING
-#define ABILITY_LOG(Verbosity, Format, ...) \
+#define ABILITY_LOGF(Verbosity, Format, ...) \
+{ \
+	UE_LOGF(LogAbilitySystem, Verbosity, Format, ##__VA_ARGS__); \
+}
+
+#define ABILITY_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "ABILITY_LOG has been deprecated, please use ABILITY_LOGF instead.") \
 { \
 	UE_LOG(LogAbilitySystem, Verbosity, Format, ##__VA_ARGS__); \
 }
@@ -34,7 +39,12 @@ GAMEPLAYABILITIES_API DECLARE_LOG_CATEGORY_EXTERN(LogGameplayEffects, Display, A
 
 #else
 
-#define ABILITY_LOG(Verbosity, Format, ...) \
+#define ABILITY_LOGF(Verbosity, Format, ...) \
+{ \
+	UE_LOGF(LogAbilitySystem, Verbosity, Format, ##__VA_ARGS__); \
+}
+
+#define ABILITY_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "ABILITY_LOG has been deprecated, please use ABILITY_LOGF instead.") \
 { \
 	UE_LOG(LogAbilitySystem, Verbosity, Format, ##__VA_ARGS__); \
 }

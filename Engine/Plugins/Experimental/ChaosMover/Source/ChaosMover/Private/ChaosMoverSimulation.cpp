@@ -638,7 +638,7 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationRollback);
 
 	// Mover Gameplay Tag Logging
-	MOVER_TAG_LOG(LogChaosMover, "[WT:RollbackTrigger] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | rolling back to this frame",
+	MOVER_TAG_LOGF(LogChaosMover, "[WT:RollbackTrigger] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | rolling back to this frame",
 		*DebugOwnerName, *DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true);
 
 	// Rollback blackboard on the first frame of resimulation
@@ -649,7 +649,7 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	ConsumeEvents();
 
 	// Mover Gameplay Tag Logging
-	MOVER_TAG_LOG(LogChaosMover, "[WT:EventBufClear] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | in-flight Events cleared",
+	MOVER_TAG_LOGF(LogChaosMover, "[WT:EventBufClear] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | in-flight Events cleared",
 		*DebugOwnerName, *DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true);
 
 

@@ -166,17 +166,17 @@ void UAbilityTask_PlayMontageAndWait::Activate()
 		}
 		else
 		{
-			ABILITY_LOG(Warning, TEXT("UAbilityTask_PlayMontageAndWait call to PlayMontage failed!"));
+			ABILITY_LOGF(Warning, "UAbilityTask_PlayMontageAndWait call to PlayMontage failed!");
 		}
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilityTask_PlayMontageAndWait called on invalid AbilitySystemComponent"));
+		ABILITY_LOGF(Warning, "UAbilityTask_PlayMontageAndWait called on invalid AbilitySystemComponent");
 	}
 
 	if (!bPlayedMontage)
 	{
-		ABILITY_LOG(Warning, TEXT("UAbilityTask_PlayMontageAndWait called in Ability %s failed to play montage %s; Task Instance Name %s."), *Ability->GetName(), *GetNameSafe(MontageToPlay),*InstanceName.ToString());
+		ABILITY_LOGF(Warning, "UAbilityTask_PlayMontageAndWait called in Ability %ls failed to play montage %ls; Task Instance Name %ls.", *Ability->GetName(), *GetNameSafe(MontageToPlay),*InstanceName.ToString());
 		if (ShouldBroadcastAbilityTaskDelegates())
 		{
 			OnCancelled.Broadcast();

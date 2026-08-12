@@ -146,7 +146,7 @@ bool FGameplayAbilityActorInfo::IsNetAuthority() const
 	}
 
 	// This rarely happens during shutdown cases for reasons that aren't quite clear
-	ABILITY_LOG(Warning, TEXT("IsNetAuthority called when OwnerActor was invalid. Returning false. AbilitySystemComponent: %s"), *GetNameSafe(AbilitySystemComponent.Get()));
+	ABILITY_LOGF(Warning, "IsNetAuthority called when OwnerActor was invalid. Returning false. AbilitySystemComponent: %ls", *GetNameSafe(AbilitySystemComponent.Get()));
 	return false;
 }
 
@@ -471,13 +471,13 @@ void FGameplayAbilityReplicatedDataContainer::Remove(const FGameplayAbilitySpecH
 
 void FGameplayAbilityReplicatedDataContainer::PrintDebug()
 {
-	ABILITY_LOG(Warning, TEXT("============================="));
+	ABILITY_LOGF(Warning, "=============================");
 	for (auto& Pair : InUseData)
 	{
-		ABILITY_LOG(Warning, TEXT("  %s. %d"), *Pair.Key.AbilityHandle.ToString(), Pair.Key.PredictionKeyAtCreation);
+		ABILITY_LOGF(Warning, "  %ls. %d", *Pair.Key.AbilityHandle.ToString(), Pair.Key.PredictionKeyAtCreation);
 	}
 
-	ABILITY_LOG(Warning, TEXT("In Use Size: %d Free Size: %d"), InUseData.Num(), FreeData.Num());
-	ABILITY_LOG(Warning, TEXT("============================="));
+	ABILITY_LOGF(Warning, "In Use Size: %d Free Size: %d", InUseData.Num(), FreeData.Num());
+	ABILITY_LOGF(Warning, "=============================");
 }
 

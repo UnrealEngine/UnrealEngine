@@ -46,7 +46,7 @@ const AActor* TagQueryUtils::GetActorFromActiveVerseExecutionContentScope()
 
 	if (!Actor)
 	{ 
-		VERSETAGS_LOG(Error, TEXT("%s - Failed to obtain Actor from Active Verse Execution Content Scope"), ANSI_TO_TCHAR(__FUNCTION__));
+		VERSETAGS_LOGF(Error, "%s - Failed to obtain Actor from Active Verse Execution Content Scope", __FUNCTION__);
 	}
 
 	return Actor;

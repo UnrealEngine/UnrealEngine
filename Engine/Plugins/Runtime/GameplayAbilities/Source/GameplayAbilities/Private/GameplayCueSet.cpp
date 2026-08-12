@@ -116,10 +116,10 @@ void UGameplayCueSet::AddCues(const TArray<FGameplayCueReferencePair>& CuesToAdd
 					ExistingData.GameplayCueNotifyObj.ToString(ExistingCueName);
 					if (AddingCueName.ToView() != ExistingCueName.ToView())
 					{
-						ABILITY_LOG(Warning, 
-							TEXT("Multiple gameplay cues are triggered using tag '%s'. ")
-							TEXT("No two gameplay cues may be triggered by the same tag. ")
-							TEXT("Cue '%s' and '%s' are triggered on this tag. Skipping."), 
+						ABILITY_LOGF(Warning, 
+							"Multiple gameplay cues are triggered using tag '%ls'. "
+							"No two gameplay cues may be triggered by the same tag. "
+							"Cue '%ls' and '%ls' are triggered on this tag. Skipping.", 
 							*GameplayCueTag.ToString(), 
 							*ExistingCueName, 
 							*AddingCueName);
@@ -274,15 +274,15 @@ void UGameplayCueSet::PrintCues() const
 		const int32* idx = GameplayCueDataMap.Find(ThisGameplayCueTag);
 		if (!idx)
 		{
-			ABILITY_LOG(Warning, TEXT("   %s -> index not found"), *ThisGameplayCueTag.ToString());
+			ABILITY_LOGF(Warning, "   %ls -> index not found", *ThisGameplayCueTag.ToString());
 		}
 		else if (*idx != INDEX_NONE)
 		{
-			ABILITY_LOG(Warning, TEXT("   %s -> %d"), *ThisGameplayCueTag.ToString(), *idx);
+			ABILITY_LOGF(Warning, "   %ls -> %d", *ThisGameplayCueTag.ToString(), *idx);
 		}
 		else
 		{
-			ABILITY_LOG(Warning, TEXT("   %s -> unmapped"), *ThisGameplayCueTag.ToString());
+			ABILITY_LOGF(Warning, "   %ls -> unmapped", *ThisGameplayCueTag.ToString());
 		}
 	}
 }

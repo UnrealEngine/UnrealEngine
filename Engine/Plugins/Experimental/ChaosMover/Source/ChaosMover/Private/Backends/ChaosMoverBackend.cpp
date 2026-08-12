@@ -1110,7 +1110,7 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 		}
 
 		// Mover Gameplay Tag Logging
-		MOVER_TAG_LOG(LogChaosMover, "[GT:Consume] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsFirstResim=%d | EventsInRecord=%d",
+		MOVER_TAG_LOGF(LogChaosMover, "[GT:Consume] Actor=%ls Role=%ls Frame=%d TimeMs=%.3f IsResim=%d IsFirstResim=%d | EventsInRecord=%d",
 			*Simulation->DebugOwnerName, *Simulation->DebugOwnerRole, TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, (int32)TimeStep.bIsResimulating, (int32)TimeStep.bIsFirstResimFrame, 0);
 	}
 }
@@ -1126,7 +1126,7 @@ void UChaosMoverBackendComponent::OnSimulationRollback(const FMoverSyncState& Ne
 	SimOutputRecord.PruneEventsFromFrame(NewBaseTimeStep.ServerFrame);
 
 	// Mover Gameplay Tag Logging
-	MOVER_TAG_LOG(LogChaosMover, "[GT:SimRecordPrune] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | pruned events with ServerFrame>=%d",
+	MOVER_TAG_LOGF(LogChaosMover, "[GT:SimRecordPrune] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | pruned events with ServerFrame>=%d",
 		*Simulation->DebugOwnerName, *Simulation->DebugOwnerRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true, NewBaseTimeStep.ServerFrame);
 }
 
@@ -1159,7 +1159,7 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 	const double AtBaseTimeMs = ResultsTimeInMs - Solver->GetAsyncDeltaTime() * 1000.0;
 
 	// Mover Gameplay Tag Logging
-	MOVER_TAG_LOG(LogChaosMover, "[GT:Finalize] Actor=%s Role=%s AtTimeMs=%.3f", *SimOutputRecord.DebugOwnerName, *Simulation->DebugOwnerRole, AtBaseTimeMs);
+	MOVER_TAG_LOGF(LogChaosMover, "[GT:Finalize] Actor=%ls Role=%ls AtTimeMs=%.3f", *SimOutputRecord.DebugOwnerName, *Simulation->DebugOwnerRole, AtBaseTimeMs);
 
 	SimOutputRecord.CreateInterpolatedResult(AtBaseTimeMs, /*OUT*/ TimeStep, /*OUT*/ InterpolatedOutput);
 

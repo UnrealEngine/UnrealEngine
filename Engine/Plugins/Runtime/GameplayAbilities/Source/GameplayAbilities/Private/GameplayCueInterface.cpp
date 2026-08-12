@@ -611,7 +611,7 @@ bool FMinimalGameplayCueReplicationProxy::NetSerialize(FArchive& Ar, class UPack
 			{
 				Str += Tag.ToString() + TEXT(" ");
 			}
-			ABILITY_LOG(Warning, TEXT("Too many tags in ReplicatedTags on %s. %d total: %s. Dropping"), *GetPathNameSafe(Owner), NumElements, *Str);
+			ABILITY_LOGF(Warning, "Too many tags in ReplicatedTags on %ls. %d total: %ls. Dropping", *GetPathNameSafe(Owner), NumElements, *Str);
 			NumElements = MaxNum;
 			ReplicatedTags.SetNum(NumElements);
 		}

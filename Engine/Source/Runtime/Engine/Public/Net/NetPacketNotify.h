@@ -17,12 +17,15 @@
 #endif 
 
 #if UE_NET_ENABLE_PACKET_NOTIFY_LOG
-#	define UE_LOG_PACKET_NOTIFY(Format, ...)  UE_LOG(LogNetTraffic, Verbose, Format, ##__VA_ARGS__)
+#	define UE_LOGF_PACKET_NOTIFY(Format, ...)  UE_LOGF(LogNetTraffic, Verbose, Format, ##__VA_ARGS__)
+#	define UE_LOG_PACKET_NOTIFY(Format, ...)  UE_DEPRECATED_MACRO(6.0, "UE_LOG_PACKET_NOTIFY has been deprecated, please use UE_LOGF_PACKET_NOTIFY instead.") UE_LOG(LogNetTraffic, Verbose, Format, ##__VA_ARGS__)
 #else
-#	define UE_LOG_PACKET_NOTIFY(...)
+#	define UE_LOGF_PACKET_NOTIFY(...)
+#	define UE_LOG_PACKET_NOTIFY(...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_PACKET_NOTIFY has been deprecated, please use UE_LOGF_PACKET_NOTIFY instead.")
 #endif
 
-#define UE_LOG_PACKET_NOTIFY_WARNING(Format, ...)  UE_LOG(LogNetTraffic, Warning, Format, ##__VA_ARGS__)
+#define UE_LOGF_PACKET_NOTIFY_WARNING(Format, ...)  UE_LOGF(LogNetTraffic, Warning, Format, ##__VA_ARGS__)
+#define UE_LOG_PACKET_NOTIFY_WARNING(Format, ...)  UE_DEPRECATED_MACRO(6.0, "UE_LOG_PACKET_NOTIFY_WARNING has been deprecated, please use UE_LOGF_PACKET_NOTIFY_WARNING instead.") UE_LOG(LogNetTraffic, Warning, Format, ##__VA_ARGS__)
 
 struct FBitWriter;
 struct FBitReader;
@@ -198,7 +201,7 @@ FNetPacketNotify::SequenceNumberT::DifferenceT FNetPacketNotify::Update(const FN
 
 	if (InSeqDelta > 0)
 	{
-		UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Seq %u, InSeq %u"), NotificationData.Seq.Get(), InSeq.Get());
+		UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::Update - Seq %u, InSeq %u", NotificationData.Seq.Get(), InSeq.Get());
 	
 		ProcessReceivedAcks(NotificationData, InFunc);
 
@@ -217,7 +220,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 	{
 		// Total ack count including implicit naks
 		SequenceNumberT::DifferenceT AckCount = SequenceNumberT::Diff(NotificationData.AckedSeq, OutAckSeq);
-		UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks - AckedSeq: %u, OutAckSeq: %u AckCount: %u RemoteWaitingForFlush: %u"), NotificationData.AckedSeq.Get(), OutAckSeq.Get(), AckCount, NotificationData.bRemoteIsWaitingForHistoryReset ? 1U : 0U);
+		UE_LOGF_PACKET_NOTIFY("Notification::ProcessReceivedAcks - AckedSeq: %u, OutAckSeq: %u AckCount: %u RemoteWaitingForFlush: %u", NotificationData.AckedSeq.Get(), OutAckSeq.Get(), AckCount, NotificationData.bRemoteIsWaitingForHistoryReset ? 1U : 0U);
 
 		// Update InAckSeqAck used to track the needed number of bits to transmit our ack history
 		// Note: As we might reset sequence history we need to check if we already have advanced the InAckSeqAck
@@ -225,7 +228,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 			const SequenceNumberT NewInAckSeqAck = UpdateInAckSeqAck(AckCount, NotificationData.AckedSeq);
 			if (NewInAckSeqAck > InAckSeqAck)
 			{
-				UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ProcessReceivedAcks - Advance InAckSeqAck: %u"), NewInAckSeqAck.Get());
+				UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::ProcessReceivedAcks - Advance InAckSeqAck: %u", NewInAckSeqAck.Get());
 				InAckSeqAck = NewInAckSeqAck;
 			}
 		}
@@ -245,7 +248,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 		if (AckCount > HistoryBits)
 		{
 			MissingAckCount = AckCount - HistoryBits;
-			UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ProcessReceivedAcks - Missed Acks: AckedSeq: %u, OutAckSeq: %u, FirstMissingSeq: %u Count: %u"), NotificationData.AckedSeq.Get(), OutAckSeq.Get(), CurrentAck.Get(), MissingAckCount);
+			UE_LOGF_PACKET_NOTIFY("FNetPacketNotify::ProcessReceivedAcks - Missed Acks: AckedSeq: %u, OutAckSeq: %u, FirstMissingSeq: %u Count: %u", NotificationData.AckedSeq.Get(), OutAckSeq.Get(), CurrentAck.Get(), MissingAckCount);
 		}
 
 		if (NotificationData.bRemoteIsWaitingForHistoryReset)
@@ -273,7 +276,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 
 					const uint32 AckIndex = AckCountInHistory;
 
-					UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u"), CurrentAck.Get(), NotificationData.History.IsDelivered(AckIndex) ? 1u : 0u, AckIndex);
+					UE_LOGF_PACKET_NOTIFY("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u", CurrentAck.Get(), NotificationData.History.IsDelivered(AckIndex) ? 1u : 0u, AckIndex);
 					InFunc(CurrentAck, NotificationData.History.IsDelivered(AckIndex));
 					++CurrentAck;
 				}
@@ -303,7 +306,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 			while (AckCount > 0)
 			{
 				--AckCount;
-				UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u"), CurrentAck.Get(), NotificationData.History.IsDelivered(AckCount) ? 1u : 0u, AckCount);
+				UE_LOGF_PACKET_NOTIFY("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u", CurrentAck.Get(), NotificationData.History.IsDelivered(AckCount) ? 1u : 0u, AckCount);
 				InFunc(CurrentAck, NotificationData.History.IsDelivered(AckCount));
 				++CurrentAck;
 			}
@@ -312,7 +315,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 		// Reset history if we are done with reset of sequence history.
 		if (IsWaitingForSequenceHistoryFlush() && NotificationData.AckedSeq >= WaitingForFlushSeqAck)
 		{
-			UE_LOG_PACKET_NOTIFY(TEXT("ClearIsWaitingForSequenceHistoryFlush %u"), NotificationData.AckedSeq.Get());
+			UE_LOGF_PACKET_NOTIFY("ClearIsWaitingForSequenceHistoryFlush %u", NotificationData.AckedSeq.Get());
 			InSeqHistory.Reset();
 			WaitingForFlushSeqAck = NotificationData.AckedSeq;
 		}

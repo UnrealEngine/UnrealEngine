@@ -47,7 +47,7 @@ public:
 
 void FVerseAssetsEditorModule::StartupModule()
 {
-	VERSE_LOG(Verbose, TEXT("VerseAssetsEditor: StartupModule"));
+	VERSE_LOGF(Verbose, "VerseAssetsEditor: StartupModule");
 
 	FPropertyInterfaceEditorStyle::Get();
 
@@ -68,7 +68,7 @@ void FVerseAssetsEditorModule::StartupModule()
 
 void FVerseAssetsEditorModule::ShutdownModule()
 {
-	VERSE_LOG(Verbose, TEXT("VerseAssetsEditor: ShutdownModule"));
+	VERSE_LOGF(Verbose, "VerseAssetsEditor: ShutdownModule");
 
 	FVerseCompileToolbar::Unregister();
 

@@ -79,7 +79,7 @@ namespace Metasound
 				const bool bFromInterfaceFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 				if (!ensureAlways(bFromInterfaceFound))
 				{
-					METASOUND_VERSIONING_LOG(Error, TEXT("Failed to find interface '%s' to remove"), *Version.ToString());
+					METASOUND_VERSIONING_LOGF(Error, "Failed to find interface '%ls' to remove", *Version.ToString());
 				}
 				return Interface;
 			});
@@ -90,7 +90,7 @@ namespace Metasound
 				const bool bToInterfaceFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 				if (!ensureAlways(bToInterfaceFound))
 				{
-					METASOUND_VERSIONING_LOG(Error, TEXT("Failed to find interface '%s' to add"), *Version.ToString());
+					METASOUND_VERSIONING_LOGF(Error, "Failed to find interface '%ls' to add", *Version.ToString());
 				}
 				return Interface;
 			});
@@ -661,14 +661,14 @@ namespace Metasound
 						FString AutoUpdateReasonLog;
 						if (ProcessMinorVersionUpdate(InOutBuilderToTransform, CurrentNodeClassKey, RegistryClassKey, NodeID, PageID, &AutoUpdateReasonLog))
 						{
-							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': %s"), *DebugAssetPath, *CurrentNodeClassKey.ToString(), *AutoUpdateReasonLog);
+							METASOUND_VERSIONING_LOGF(Display, "Auto-Updating '%ls' node class '%ls': %ls", *DebugAssetPath, *CurrentNodeClassKey.ToString(), *AutoUpdateReasonLog);
 							bUpdated = true;
 							bDidEdit |= true;
 							CurrentNodeClassKey = RegistryClassKey;
 						}
 						if (ProcessMajorVersionUpdate(InOutBuilderToTransform, CurrentNodeClassKey, NodeID, PageID, /*NewRegistryKey*/CurrentNodeClassKey))
 						{
-							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': Custom autoapplied major version update"), *DebugAssetPath, *CurrentNodeClassKey.ToString());
+							METASOUND_VERSIONING_LOGF(Display, "Auto-Updating '%ls' node class '%ls': Custom autoapplied major version update", *DebugAssetPath, *CurrentNodeClassKey.ToString());
 							bUpdated = true;
 							bDidEdit |= true;
 						}
@@ -678,7 +678,7 @@ namespace Metasound
 					FMetaSoundClassInfo RegistryClassInfo;
 					if (!ISearchEngine::Get().FindRegisteredClass(CurrentNodeClassKey.ClassName, CurrentNodeClassKey.Version.Major, RegistryClassInfo))
 					{
-						METASOUND_VERSIONING_LOG(Error, TEXT("Failure Auto-Updating '%s': Final node class '%s' does not exist in the registry"), *DebugAssetPath, *CurrentNodeClassKey.ToString());
+						METASOUND_VERSIONING_LOGF(Error, "Failure Auto-Updating '%ls': Final node class '%ls' does not exist in the registry", *DebugAssetPath, *CurrentNodeClassKey.ToString());
 					}
 					bDidEdit |= bUpdated;
 				}	

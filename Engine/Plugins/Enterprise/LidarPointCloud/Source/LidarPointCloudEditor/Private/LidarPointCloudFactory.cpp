@@ -51,7 +51,7 @@ UObject* ULidarPointCloudFactory::FactoryCreateFile(UClass* InClass, UObject* In
 	{
 		if (!ImportSettings->IsFileCompatible(Filename))
 		{
-			PC_WARNING("Inconsistent header information between files - batch import cancelled.");
+			PC_WARNINGF("Inconsistent header information between files - batch import cancelled.");
 			bImportingAll = false;
 		}
 		else
@@ -128,7 +128,7 @@ EReimportResult::Type ULidarPointCloudFactory::Reimport(UObject* Obj)
 		}
 		else
 		{
-			PC_ERROR("Cannot reimport, source path is incorrect.");
+			PC_ERRORF("Cannot reimport, source path is incorrect.");
 		}
 
 		if (bSuccess)

@@ -178,11 +178,11 @@ void UTagRegistrationHandler::Shutdown()
 
 void UTagRegistrationHandler::GatherAndRegisterTags()
 {
-	VERSETAGS_LOG(Verbose, TEXT("%s: Removing ALL registered tags"), ANSI_TO_TCHAR(__FUNCTION__));
+	VERSETAGS_LOGF(Verbose, "%s: Removing ALL registered tags", __FUNCTION__);
 
 	RootTags.Empty();
 
-	VERSETAGS_LOG(Verbose, TEXT("%s: Begin Manual tag gather and registration"), ANSI_TO_TCHAR(__FUNCTION__));
+	VERSETAGS_LOGF(Verbose, "%s: Begin Manual tag gather and registration", __FUNCTION__);
 
 	// #JIRA FORT-476576
 	// Fairly brute force for now. We could have CDOs Reg/Unreg here on Creation/Destruction and maintain our own local list for processing
@@ -247,7 +247,7 @@ void UTagRegistrationHandler::GatherAndRegisterTags()
 		}
 	}
 
-	VERSETAGS_LOG(Verbose, TEXT("%s: End Manual tag gather and registration"), ANSI_TO_TCHAR(__FUNCTION__));
+	VERSETAGS_LOGF(Verbose, "%s: End Manual tag gather and registration", __FUNCTION__);
 
 	OnRootTagsGathered.Broadcast(RootTags);
 }
@@ -282,7 +282,7 @@ void UTagRegistrationHandler::Tick(float DeltaTime)
 
 	bGatherAndRegisterTagsNextFrame = false;
 
-	VERSETAGS_LOG(Verbose, TEXT("%s: Calling GatherAndRegisterTags due to plugins being loaded/deactivated"), ANSI_TO_TCHAR(__FUNCTION__));
+	VERSETAGS_LOGF(Verbose, "%s: Calling GatherAndRegisterTags due to plugins being loaded/deactivated", __FUNCTION__);
 	GatherAndRegisterTags();
 }
 
@@ -296,7 +296,7 @@ void UTagRegistrationHandler::OnScriptCompileStarted(const TSharedRef<FSolBuildR
 {
 	if (TagRegistrationCVars::ForceRegatherOnScriptRecompile == 1)
 	{
-		VERSETAGS_LOG(Verbose, TEXT("%s: Removing ALL registered tags"), ANSI_TO_TCHAR(__FUNCTION__));
+		VERSETAGS_LOGF(Verbose, "%s: Removing ALL registered tags", __FUNCTION__);
 		RootTags.Empty();
 	}
 }
@@ -307,7 +307,7 @@ void UTagRegistrationHandler::OnScriptCompileCompleted(const TSharedRef<FSolBuil
 {
 	if (TagRegistrationCVars::ForceRegatherOnScriptRecompile == 1)
 	{
-		VERSETAGS_LOG(Verbose, TEXT("%s: ForceRegatherOnScriptRecompile 1 - Triggering GatherAndRegisterTags"), ANSI_TO_TCHAR(__FUNCTION__));
+		VERSETAGS_LOGF(Verbose, "%s: ForceRegatherOnScriptRecompile 1 - Triggering GatherAndRegisterTags", __FUNCTION__);
 
 		// Run next frame rather than immediately to work around the fact that a failed compile, may actually still invoke roll back after this call... (destroying classes on the way)
 		bGatherAndRegisterTagsNextFrame = true;

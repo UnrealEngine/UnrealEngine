@@ -7,7 +7,12 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogVerseSimulation, Log, All);
 
 // Helper macro for ease of VerseSimulation-based logging
-#define VERSESIMULATION_LOG(Verbosity, Format, ...) \
+#define VERSESIMULATION_LOGF(Verbosity, Format, ...) \
+{ \
+	UE_LOGF(LogVerseSimulation, Verbosity, Format, ##__VA_ARGS__); \
+}
+
+#define VERSESIMULATION_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "VERSESIMULATION_LOG has been deprecated, please use VERSESIMULATION_LOGF instead.") \
 { \
 	UE_LOG(LogVerseSimulation, Verbosity, Format, ##__VA_ARGS__); \
 }

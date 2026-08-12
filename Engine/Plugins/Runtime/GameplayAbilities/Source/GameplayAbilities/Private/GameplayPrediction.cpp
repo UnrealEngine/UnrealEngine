@@ -417,7 +417,7 @@ FScopedPredictionWindow::FScopedPredictionWindow(UAbilitySystemComponent* InAbil
 	// Original ensure has been left in to catch other cases of invalid Owner ASCs
 	if ((!InAbilitySystemComponent) || (InAbilitySystemComponent->IsBeingDestroyed()) || (!IsValidChecked(InAbilitySystemComponent) || InAbilitySystemComponent->IsUnreachable()))
 	{
-		ABILITY_LOG(Verbose, TEXT("FScopedPredictionWindow() aborting due to Owner (ASC) being null, destroyed or pending kill / unreachable"));
+		ABILITY_LOGF(Verbose, "FScopedPredictionWindow() aborting due to Owner (ASC) being null, destroyed or pending kill / unreachable");
 		return;
 	}
 
@@ -596,7 +596,7 @@ void FReplicatedPredictionKeyItem::OnRep(const FReplicatedPredictionKeyMap& InAr
 	using namespace UE::AbilitySystem::Private;
 
 	// If either of these logs are set to Verbose, log on one (and only one) of them.
-	ABILITY_LOG(Verbose, TEXT("FReplicatedPredictionKeyItem::OnRep %s"), *PredictionKey.ToString());
+	ABILITY_LOGF(Verbose, "FReplicatedPredictionKeyItem::OnRep %ls", *PredictionKey.ToString());
 	if (!UE_LOG_ACTIVE(LogAbilitySystem, Verbose))
 	{
 		UE_LOGF(LogPredictionKey, Verbose, "FReplicatedPredictionKeyItem::OnRep %ls", *PredictionKey.ToString());

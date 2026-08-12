@@ -150,11 +150,11 @@ bool FScalableFloat::EvaluateCurveAtLevel(float& OutValue, const FRealCurve*& Ou
 				if (RegistryType.IsValid())
 				{
 					// This can happen if the data registry hasn't loaded yet so don't warn by default
-					ABILITY_LOG(Verbose, TEXT("FScalableFloat could not find curve for DataRegistryId %s:%s (%s)."), *RegistryType.ToString(), *Curve.RowName.ToString(), *ContextString);
+					ABILITY_LOGF(Verbose, "FScalableFloat could not find curve for DataRegistryId %ls:%ls (%ls).", *RegistryType.ToString(), *Curve.RowName.ToString(), *ContextString);
 				}
 				else
 				{
-					ABILITY_LOG(Warning, TEXT("FScalableFloat has no CurveTable or DataRegistry for row %s (%s)."), *Curve.RowName.ToString(), *ContextString);
+					ABILITY_LOGF(Warning, "FScalableFloat has no CurveTable or DataRegistry for row %ls (%ls).", *Curve.RowName.ToString(), *ContextString);
 				}
 			}
 
@@ -167,11 +167,11 @@ bool FScalableFloat::EvaluateCurveAtLevel(float& OutValue, const FRealCurve*& Ou
 		// These cases are errors, but fallback to no curve case for compatibility
 		if (RegistryType.IsValid())
 		{
-			ABILITY_LOG(Warning, TEXT("FScalableFloat has no row for DataRegistry %s (%s)."), *RegistryType.ToString(), *ContextString);
+			ABILITY_LOGF(Warning, "FScalableFloat has no row for DataRegistry %ls (%ls).", *RegistryType.ToString(), *ContextString);
 		}
 		else if (Curve.CurveTable)
 		{
-			ABILITY_LOG(Warning, TEXT("FScalableFloat has no row for CurveTable %s (%s)."), *Curve.CurveTable->GetPathName(), *ContextString);
+			ABILITY_LOGF(Warning, "FScalableFloat has no row for CurveTable %ls (%ls).", *Curve.CurveTable->GetPathName(), *ContextString);
 		}
 	}
 
@@ -477,7 +477,7 @@ static void	FindInvalidScalableFloats(const TArray<FString>& Args, bool ShowCoef
 		if (FindClassesWithScalableFloat_r(Args, ThisClass, ThisClass))
 		{
 			ClassesWithScalableFloats.Add(ThisClass);
-			ABILITY_LOG(Warning, TEXT("Class has scalable float: %s"), *ThisClass->GetName());
+			ABILITY_LOGF(Warning, "Class has scalable float: %ls", *ThisClass->GetName());
 		}
 	}
 
@@ -497,7 +497,7 @@ static void	FindInvalidScalableFloats(const TArray<FString>& Args, bool ShowCoef
 			ObjLibrary->LoadAssetsFromAssetData();
 			ObjLibrary->GetAssetDataList(AssetDataList);
 
-			ABILITY_LOG( Warning, TEXT("Found: %d %s assets."), AssetDataList.Num(), *ThisClass->GetName());
+			ABILITY_LOGF( Warning, "Found: %d %ls assets.", AssetDataList.Num(), *ThisClass->GetName());
 		}
 
 
@@ -520,28 +520,28 @@ static void	FindInvalidScalableFloats(const TArray<FString>& Args, bool ShowCoef
 	}
 
 
-	ABILITY_LOG( Error, TEXT(""));
-	ABILITY_LOG( Error, TEXT(""));
+	ABILITY_LOGF( Error, "");
+	ABILITY_LOGF( Error, "");
 
 	if (ShowCoeffecients == false)
 	{
 
 		for ( FBadScalableFloat& BadFoo : GCurrentBadScalableFloatList)
 		{
-			ABILITY_LOG( Error, TEXT(", %s, %s, %s,"), *BadFoo.Asset->GetFullName(), *BadFoo.Property->GetFullName(), *BadFoo.String );
+			ABILITY_LOGF( Error, ", %ls, %ls, %ls,", *BadFoo.Asset->GetFullName(), *BadFoo.Property->GetFullName(), *BadFoo.String );
 
 		}
 
-		ABILITY_LOG( Error, TEXT(""));
-		ABILITY_LOG( Error, TEXT("%d Errors total"), GCurrentBadScalableFloatList.Num() );
+		ABILITY_LOGF( Error, "");
+		ABILITY_LOGF( Error, "%d Errors total", GCurrentBadScalableFloatList.Num() );
 	}
 	else
 	{
-		ABILITY_LOG( Error, TEXT("Non 1 coefficients: "));
+		ABILITY_LOGF( Error, "Non 1 coefficients: ");
 
 		for ( FBadScalableFloat& BadFoo : GCurrentNaughtyScalableFloatList)
 		{
-			ABILITY_LOG( Error, TEXT(", %s, %s, %s"), *BadFoo.Asset->GetFullName(), *BadFoo.Property->GetFullName(), *BadFoo.String );
+			ABILITY_LOGF( Error, ", %ls, %ls, %ls", *BadFoo.Asset->GetFullName(), *BadFoo.Property->GetFullName(), *BadFoo.String );
 
 		}
 	}

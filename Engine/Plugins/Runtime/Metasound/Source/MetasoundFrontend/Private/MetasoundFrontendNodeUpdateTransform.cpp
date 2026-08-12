@@ -63,13 +63,13 @@ namespace Metasound::Frontend
 
 			for (const FVertexNameAndType& InputPin : DisconnectedInputs)
 			{
-				METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s' to '%s': Previously connected input '%s' with data type '%s' no longer exists or was otherwise disconnected when replacing the node."),
+				METASOUND_VERSIONING_LOGF(Display, "Auto-Updating '%ls' node class '%ls' to '%ls': Previously connected input '%ls' with data type '%ls' no longer exists or was otherwise disconnected when replacing the node.",
 					*DebugAssetPath, *OldNodeClassKey.ToString(), *NewNodeClassKey.ToString(), *InputPin.Get<0>().ToString(), *InputPin.Get<1>().ToString());
 			}
 
 			for (const FVertexNameAndType& OutputPin : DisconnectedOutputs)
 			{
-				METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s' to '%s': Previously connected output '%s' with data type '%s' no longer exists or was otherwise disconnected when replacing the node."),
+				METASOUND_VERSIONING_LOGF(Display, "Auto-Updating '%ls' node class '%ls' to '%ls': Previously connected output '%ls' with data type '%ls' no longer exists or was otherwise disconnected when replacing the node.",
 					*DebugAssetPath,  *OldNodeClassKey.ToString(), *NewNodeClassKey.ToString(), *OutputPin.Get<0>().ToString(), *OutputPin.Get<1>().ToString());
 			}
 		}

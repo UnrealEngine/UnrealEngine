@@ -13,7 +13,8 @@
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogGlobalStatus, Verbose, All);
 
 
-#define UE_LOGSTATUS(Verbosity, STRING, ...) UE_LOG(LogGlobalStatus, Verbosity, TEXT("%s ") STRING, ANSI_TO_TCHAR(__FUNCTION__), ##__VA_ARGS__ )
+#define UE_LOGSTATUSF(Verbosity, STRING, ...) UE_LOGF(LogGlobalStatus, Verbosity, "%s " STRING, __FUNCTION__, ##__VA_ARGS__ )
+#define UE_LOGSTATUS(Verbosity, STRING, ...) UE_DEPRECATED_MACRO(6.0, "UE_LOGSTATUS has been deprecated, please use UE_LOGSTATUSF instead.") UE_LOG(LogGlobalStatus, Verbosity, TEXT("%s ") STRING, ANSI_TO_TCHAR(__FUNCTION__), ##__VA_ARGS__ )
 /* UE_LOGFMTSTATUS 
  * can only be used as such will cause compilation errors if not specifying format arguments completely
  * UE_LOGFMTSTATUS(Log, "format string {FormatArgument1} {FormatArguement2}", ("FormatArgument1", FormatArgument1Value), ("FormatArgument2", FormatArgument2Value));

@@ -616,15 +616,15 @@ void UMapBuildDataRegistry::Serialize(FArchive& Ar)
 
 #if UE_LOG_MAPBUILDATA_ENABLED 
 
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Loaded Registry %s"), *GetFullName());
+	UE_LOGF_MAPBUILDDATA(Log, "Loaded Registry %ls", *GetFullName());
 	for (auto& It : MeshBuildData)
 	{
-		UE_LOG_MAPBUILDDATA(Log, TEXT("    => Mesh GUID : %s"), *It.Key.ToString());
+		UE_LOGF_MAPBUILDDATA(Log, "    => Mesh GUID : %ls", *It.Key.ToString());
 	}
 
 	for (auto& It : LightBuildData)
 	{
-		UE_LOG_MAPBUILDDATA(Log, TEXT("    => Light GUID : %s"), *It.Key.ToString());
+		UE_LOGF_MAPBUILDDATA(Log, "    => Light GUID : %ls", *It.Key.ToString());
 	}
 #endif
 }
@@ -739,7 +739,7 @@ FMeshMapBuildData& UMapBuildDataRegistry::AllocateMeshBuildData(const FGuid& Mes
 	check(MeshId.IsValid());
 	check(!bSetupResourceClusters);
 
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Allocating MeshBuildData in Registry %s for Guid: %s"), *GetFullName(), *MeshId.ToString());
+	UE_LOGF_MAPBUILDDATA(Log, "Allocating MeshBuildData in Registry %ls for Guid: %ls", *GetFullName(), *MeshId.ToString());
 
 	if (bMarkDirty)
 	{
@@ -760,7 +760,7 @@ const FMeshMapBuildData* UMapBuildDataRegistry::GetMeshBuildData(FGuid MeshId) c
 		return nullptr;
 	}
 
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Finding MeshBuildData (%p) in Registry %s for Guid: %s"), FoundData, *GetFullName(), *MeshId.ToString());
+	UE_LOGF_MAPBUILDDATA(Log, "Finding MeshBuildData (%p) in Registry %ls for Guid: %ls", FoundData, *GetFullName(), *MeshId.ToString());
 	return FoundData;
 }
 
@@ -773,7 +773,7 @@ FMeshMapBuildData* UMapBuildDataRegistry::GetMeshBuildData(FGuid MeshId)
 		return nullptr;
 	}
 
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Finding MeshBuildData (%p) in Registry %s for Guid: %s"), FoundData, *GetFullName(), *MeshId.ToString());
+	UE_LOGF_MAPBUILDDATA(Log, "Finding MeshBuildData (%p) in Registry %ls for Guid: %ls", FoundData, *GetFullName(), *MeshId.ToString());
 	return FoundData;
 }
 
@@ -887,20 +887,20 @@ FLightComponentMapBuildData& UMapBuildDataRegistry::FindOrAllocateLightBuildData
 		MarkPackageDirty();
 	}
 
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Allocating LightBuildData in Registry %s for Guid: %s"), *GetFullName(), *LightId.ToString());
+	UE_LOGF_MAPBUILDDATA(Log, "Allocating LightBuildData in Registry %ls for Guid: %ls", *GetFullName(), *LightId.ToString());
 
 	return LightBuildData.FindOrAdd(LightId);
 }
 
 const FLightComponentMapBuildData* UMapBuildDataRegistry::GetLightBuildData(FGuid LightId) const
 {
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Finding LightBuildData (%p) in Registry %s for Guid: %s"), LightBuildData.Find(LightId), *GetFullName(), *LightId.ToString());
+	UE_LOGF_MAPBUILDDATA(Log, "Finding LightBuildData (%p) in Registry %ls for Guid: %ls", LightBuildData.Find(LightId), *GetFullName(), *LightId.ToString());
 	return LightBuildData.Find(LightId);
 }
 
 FLightComponentMapBuildData* UMapBuildDataRegistry::GetLightBuildData(FGuid LightId)
 {
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Finding LightBuildData (%p) in Registry %s for Guid: %s"), LightBuildData.Find(LightId), *GetFullName(), *LightId.ToString());
+	UE_LOGF_MAPBUILDDATA(Log, "Finding LightBuildData (%p) in Registry %ls for Guid: %ls", LightBuildData.Find(LightId), *GetFullName(), *LightId.ToString());
 	return LightBuildData.Find(LightId);
 }
 
@@ -1402,7 +1402,7 @@ UMapBuildDataRegistry* UMapBuildDataRegistry::Get(const AActor* Actor)
 		Registry = Get(OwnerLevel, World);
 	}
 
-	UE_LOG_MAPBUILDDATA(Log, TEXT("Returning Registry %s for Actor %s, %s"), *Registry->GetFullName(), *Actor->GetActorNameOrLabel(), *Actor->GetFullName());
+	UE_LOGF_MAPBUILDDATA(Log, "Returning Registry %ls for Actor %ls, %ls", *Registry->GetFullName(), *Actor->GetActorNameOrLabel(), *Actor->GetFullName());
 	return Registry;
 }
 

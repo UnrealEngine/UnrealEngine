@@ -194,7 +194,7 @@ void UTargetingSubsystem::Tick(float DeltaTime)
 	const int32 NumRequests = AsyncTargetingRequests.Num();
 	{
 		bTickingAsycnRequests = true;
-		TARGETING_LOG(Verbose, TEXT("UTargetingSubsystem::Tick - Starting to Process %d requests"), NumRequests);
+		TARGETING_LOGF(Verbose, "UTargetingSubsystem::Tick - Starting to Process %d requests", NumRequests);
 
 		float TimeLeft = TargetingSystemCVars::MaxAsyncTickTime;
 		for (int32 RequestIterator = 0; RequestIterator < NumRequests; ++RequestIterator)
@@ -202,19 +202,19 @@ void UTargetingSubsystem::Tick(float DeltaTime)
 			const double StepStartTime = FPlatformTime::Seconds();
 
 			FTargetingRequestHandle& TargetingHandle = AsyncTargetingRequests[RequestIterator];
-			TARGETING_LOG(Verbose, TEXT("UTargetingSubsystem::Tick - Started Processing Async Request [%d] with Handle [%d]"), RequestIterator, TargetingHandle.Handle);
+			TARGETING_LOGF(Verbose, "UTargetingSubsystem::Tick - Started Processing Async Request [%d] with Handle [%d]", RequestIterator, TargetingHandle.Handle);
 
 			ProcessTargetingRequestTasks(TargetingHandle, TimeLeft);
 
 			if (TargetingSystemCVars::bUseAsyncTargetingTimeSlicing)
 			{
 				const double StepDuration = (FPlatformTime::Seconds() - StepStartTime);
-				TARGETING_LOG(VeryVerbose, TEXT("UTargetingSubsystem::Tick - Finished Processing Async Request [%d] in [%f] seconds."), RequestIterator, StepDuration);
+				TARGETING_LOGF(VeryVerbose, "UTargetingSubsystem::Tick - Finished Processing Async Request [%d] in [%f] seconds.", RequestIterator, StepDuration);
 
 				TimeLeft -= StepDuration;
 				if (TimeLeft <= 0.0f)
 				{
-					TARGETING_LOG(VeryVerbose, TEXT("UTargetingSubsystem::Tick - Over alloted time, skipping remaining targeting requets this frame."));
+					TARGETING_LOGF(VeryVerbose, "UTargetingSubsystem::Tick - Over alloted time, skipping remaining targeting requets this frame.");
 					break;
 				}
 			}
@@ -265,7 +265,7 @@ void UTargetingSubsystem::Tick(float DeltaTime)
 					}
 					else
 					{
-						TARGETING_LOG(Error, TEXT("[%s] - No Async Task Data for Handle [%d]"), ANSI_TO_TCHAR(__FUNCTION__), TargetingHandle.Handle)
+						TARGETING_LOGF(Error, "[%s] - No Async Task Data for Handle [%d]", __FUNCTION__, TargetingHandle.Handle)
 
 						UTargetingSubsystem::ReleaseTargetRequestHandle(TargetingHandle);
 					}
@@ -315,11 +315,11 @@ FTargetingRequestHandle UTargetingSubsystem::MakeTargetRequestHandle(const UTarg
 		const FTargetingTaskSet*& TaskSet = FTargetingTaskSet::FindOrAdd(Handle);
 		TaskSet = TargetingPreset->GetTargetingTaskSet();
 
-		TARGETING_LOG(Verbose, TEXT("UTargetingSubsystem::MakeTargetRequestHandle - [%s] is Adding TaskSet [0x%08" UPTRINT_x_FMT "] for Handle [%d]"), *GetNameSafe(TargetingPreset), TaskSet, Handle.Handle);
+		TARGETING_LOGF(Verbose, "UTargetingSubsystem::MakeTargetRequestHandle - [%ls] is Adding TaskSet [0x%08" UPTRINT_x_FMT "] for Handle [%d]", *GetNameSafe(TargetingPreset), TaskSet, Handle.Handle);
 	}
 	else
 	{
-		TARGETING_LOG(Warning, TEXT("UTargetingSubsystem::MakeTargetRequestHandle - NULL TargetingPreset, no tasks will be setup for the targeting handle [%d]"), Handle.Handle);
+		TARGETING_LOGF(Warning, "UTargetingSubsystem::MakeTargetRequestHandle - NULL TargetingPreset, no tasks will be setup for the targeting handle [%d]", Handle.Handle);
 	}
 
 	// store the source context
@@ -344,7 +344,7 @@ void UTargetingSubsystem::ReleaseTargetRequestHandle(FTargetingRequestHandle& Ha
 #endif // ENABLE_DRAW_DEBUG
 
 	FTargetingRequestHandle::GetReleaseHandleDelegate().Broadcast(CachedHandle);
-	TARGETING_LOG(Verbose, TEXT("%s: - Releasigng Handle [%d]"), ANSI_TO_TCHAR(__FUNCTION__), CachedHandle.Handle);
+	TARGETING_LOGF(Verbose, "%s: - Releasigng Handle [%d]", __FUNCTION__, CachedHandle.Handle);
 }
 
 void UTargetingSubsystem::ExecuteTargetingRequestWithHandle(FTargetingRequestHandle TargetingHandle, FTargetingRequestDelegate CompletionDelegate, FTargetingRequestDynamicDelegate CompletionDynamicDelegate)
@@ -575,7 +575,7 @@ void UTargetingSubsystem::ProcessTargetingRequestTasks(FTargetingRequestHandle& 
 	{
 		if (const FTargetingTaskSet** PtrToTaskSet = FTargetingTaskSet::Find(TargetingHandle))
 		{
-			TARGETING_LOG(Verbose, TEXT("UTargetingSubsystem::ProcessTargetingRequestTasks - Processing TaskSet [0x%08" UPTRINT_x_FMT "] for Handle [%d]"), (*PtrToTaskSet), TargetingHandle.Handle);
+			TARGETING_LOGF(Verbose, "UTargetingSubsystem::ProcessTargetingRequestTasks - Processing TaskSet [0x%08" UPTRINT_x_FMT "] for Handle [%d]", (*PtrToTaskSet), TargetingHandle.Handle);
 			if (const FTargetingTaskSet* TaskSet = (*PtrToTaskSet))
 			{
 				bool bRequestComplete = false;
@@ -586,11 +586,11 @@ void UTargetingSubsystem::ProcessTargetingRequestTasks(FTargetingRequestHandle& 
 				{
 					const double StepStartTime = FPlatformTime::Seconds();
 
-					TARGETING_LOG(VeryVerbose, TEXT("UTargetingSubsystem::ProcessTargetingRequestTasks - Processing Async Index [%d] of [%d] for Handle [%d]"), CurrentTaskIndex, NumTasks, TargetingHandle.Handle);
+					TARGETING_LOGF(VeryVerbose, "UTargetingSubsystem::ProcessTargetingRequestTasks - Processing Async Index [%d] of [%d] for Handle [%d]", CurrentTaskIndex, NumTasks, TargetingHandle.Handle);
 
 					if (UTargetingTask* Task = TaskSet->Tasks[CurrentTaskIndex])
 					{
-						TARGETING_LOG(VeryVerbose, TEXT("UTargetingSubsystem::ProcessTargetingRequestTasks - Started Processing Task [%s]"), *(GetNameSafe(Task)));
+						TARGETING_LOGF(VeryVerbose, "UTargetingSubsystem::ProcessTargetingRequestTasks - Started Processing Task [%ls]", *(GetNameSafe(Task)));
 
 						if (AsyncStateData->CurrentAsyncTaskState == ETargetingTaskAsyncState::Unitialized)
 						{
@@ -606,7 +606,7 @@ void UTargetingSubsystem::ProcessTargetingRequestTasks(FTargetingRequestHandle& 
 						// until it is done
 						if (AsyncStateData->CurrentAsyncTaskState == ETargetingTaskAsyncState::Executing)
 						{
-							TARGETING_LOG(VeryVerbose, TEXT("UTargetingSubsystem::ProcessTargetingRequestTasks - Waiting on Task [%s] to finish."), *(GetNameSafe(Task)));
+							TARGETING_LOGF(VeryVerbose, "UTargetingSubsystem::ProcessTargetingRequestTasks - Waiting on Task [%ls] to finish.", *(GetNameSafe(Task)));
 							break;
 						}
 
@@ -627,7 +627,7 @@ void UTargetingSubsystem::ProcessTargetingRequestTasks(FTargetingRequestHandle& 
 							if (TargetingSystemCVars::bUseAsyncTargetingTimeSlicing)
 							{
 								const double StepDuration = (FPlatformTime::Seconds() - StepStartTime);
-								TARGETING_LOG(VeryVerbose, TEXT("UTargetingSubsystem::ProcessTargetingRequestTasks - Finished Processing Task [%s] in [%f] seconds."), *(GetNameSafe(Task)), StepDuration);
+								TARGETING_LOGF(VeryVerbose, "UTargetingSubsystem::ProcessTargetingRequestTasks - Finished Processing Task [%ls] in [%f] seconds.", *(GetNameSafe(Task)), StepDuration);
 
 								TimeLeft -= StepDuration;
 								if (TimeLeft <= 0.0f)
@@ -639,7 +639,7 @@ void UTargetingSubsystem::ProcessTargetingRequestTasks(FTargetingRequestHandle& 
 					}
 					else
 					{
-						TARGETING_LOG(Warning, TEXT("UTargetingSubsystem::ProcessTargetingRequestTasks - Encountered an empty Task, skipping."));
+						TARGETING_LOGF(Warning, "UTargetingSubsystem::ProcessTargetingRequestTasks - Encountered an empty Task, skipping.");
 						++CurrentTaskIndex;
 						if (CurrentTaskIndex >= NumTasks)
 						{
@@ -985,7 +985,7 @@ void UTargetingSubsystem::DebugLine(struct FTargetingDebugInfo& Info, FString St
 			LogStr += TEXT(" ");
 		}
 		LogStr += Str;
-		TARGETING_LOG(Warning, TEXT("%s"), *LogStr);
+		TARGETING_LOGF(Warning, "%ls", *LogStr);
 	}
 }
 

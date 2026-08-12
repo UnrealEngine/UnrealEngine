@@ -225,7 +225,7 @@ void UPendingNetGame::TravelCompleted(UEngine* Engine, FWorldContext& Context)
 	Context.PendingNetGame->SendJoin();
 	Context.PendingNetGame->NetDriver = NULL;
 
-	UE_LOGSTATUS(Log, TEXT("Pending net game travel completed"));
+	UE_LOGSTATUSF(Log, "Pending net game travel completed");
 }
 
 EAcceptConnection::Type UPendingNetGame::NotifyAcceptingConnection()
