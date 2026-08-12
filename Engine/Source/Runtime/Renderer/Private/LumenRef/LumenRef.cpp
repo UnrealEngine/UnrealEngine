@@ -1,0 +1,598 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LumenRef.h"
+#include "LumenRefInternal.h"
+#include "LumenRefWorldCache.h"
+#include "DeferredShadingRenderer.h"
+#include "SceneTextures.h"
+#include "ScreenSpaceDenoise.h"
+#include "Nanite/NaniteRayTracing.h"
+#include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenTracingUtils.h"
+#include "RenderUtils.h"
+#include "Lumen/LumenHardwareRayTracingCommon.h"
+#include "ScenePrivate.h"
+#include "SceneViewState.h"
+#include "PostProcess/PostProcessEyeAdaptation.h"
+
+static TAutoConsoleVariable<bool> CVarLumenRefSupported(
+	TEXT("r.LumenRef.Supported"),
+	false,
+	TEXT("Whether LumenRef is supported at all for the project, regardless of platform. This can be used to avoid compiling LumenRef shaders."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefAllowed(
+	TEXT("r.LumenRef.Allowed"),
+	true,
+	TEXT("Whether the LumenRef allowed by scalability and device profiles."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefDirectLighting(
+	TEXT("r.LumenRef.DirectLighting"),
+	false,
+	TEXT("Whether LumenRef should handle direct lighting."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefIndirectLighting(
+	TEXT("r.LumenRef.IndirectLighting"),
+	true,
+	TEXT("Whether LumenRef should handle indirect lighting."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefAsyncCompute(
+	TEXT("r.LumenRef.AsyncCompute"),
+	false,
+	TEXT("Whether to run LumenRef passes on the async compute pipe."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenRefMaxBounces(
+	TEXT("r.LumenRef.MaxBounces"),
+	2,
+	TEXT("Max number of bounces before path is terminated."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefMaxTraceDistance(
+	TEXT("r.LumenRef.MaxTraceDistance"),
+	1e5f,
+	TEXT("Max distance of world space traces."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefMaxRayIntensity(
+	TEXT("r.LumenRef.MaxRayIntensity"),
+	40.0f,
+	TEXT("Clamps the maximum ray lighting intensity (PreExposure relative). Lower values reduce fireflies, but remove interesting bright features."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefGBufferRayBias(
+	TEXT("r.LumenRef.GBufferRayBias"),
+	0.5f,
+	TEXT("Constant bias for rays traced from the GBuffer (rasterized geometry). Increasing it reduces self-shadowing artifacts but can increase leaking."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefGBufferRayNormalBias(
+	TEXT("r.LumenRef.GBufferRayNormalBias"),
+	0.25f,
+	TEXT("Normal bias for rays traced from the GBuffer (rasterized geometry). Increasing it reduces self-shadowing artifacts but can increase leaking."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefRayHitRayBias(
+	TEXT("r.LumenRef.RayHitRayBias"),
+	0.1f,
+	TEXT("Constant bias for rays traced from the RT geometry hit. Increasing it reduces self-shadowing artifacts but can increase leaking."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefRayHitRayNormalBias(
+	TEXT("r.LumenRef.RayHitRayNormalBias"),
+	0.05f,
+	TEXT("Normal bias for rays traced from the RT geometry hit. Increasing it reduces self-shadowing artifacts but can increase leaking."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefScreenTraces(
+	TEXT("r.LumenRef.ScreenTraces"),
+	true,
+	TEXT("Whether to trace screen space to fix mismatches between GBuffer and RT scene representation."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefScreenTracesPullbackBias(
+	TEXT("r.LumenRef.ScreenTraces.PullbackBias"),
+	10.0f,
+	TEXT("How far to pull back before continuing a ray using hardware ray tracing. This helps with mismatches between raster and RT representation where screen trace moved ray into the RT representation."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefScreenTracesMaxDistance(
+	TEXT("r.LumenRef.ScreenTraces.MaxDistance"),
+	100.0f,
+	TEXT("Max distance in world space for screen space tracing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefScreenTraceRelativeDepthThreshold(
+	TEXT("r.LumenRef.ScreenTraces.RelativeDepthThickness"),
+	0.005f,
+	TEXT("Determines depth thickness of objects hit by screen tracing, as a relative depth threshold."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRefScreenTracesHitDepthThreshold(
+	TEXT("r.LumenRef.ScreenTraces.HitDepthThreshold"),
+	20.0f,
+	TEXT("Max world space distance between the ray depth and the scene depth at the screen trace hit point. Hits above this threshold are rejected and the ray continues using hardware ray tracing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenRefScreenTracesMaxIterations(
+	TEXT("r.LumenRef.ScreenTraces.MaxIterations"),
+	50,
+	TEXT("Max iterations for screen tracing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenRefLightingDataFormat(
+	TEXT("r.LumenRef.LightingDataFormat"),
+	0,
+	TEXT("Data format for surfaces storing lighting information (e.g. radiance, irradiance).\n")
+	TEXT("0 - Float_R11G11B10 (fast default)\n")
+	TEXT("1 - Float16_RGBA (slow but higher precision, mostly for testing)\n")
+	TEXT("2 - Float32_RGBA (reference for testing)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenRefFixedFrameIndex(
+	TEXT("r.LumenRef.FixedFrameIndex"),
+	-1,
+	TEXT("Whether to override View.StateFrameIndex for debugging."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefDebug(
+	TEXT("r.LumenRef.Debug"),
+	false,
+	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenRefDebugCursorX(
+	TEXT("r.LumenRef.Debug.CursorX"),
+	-1,
+	TEXT("Override default debug visualization cursor position."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenRefDebugCursorY(
+	TEXT("r.LumenRef.Debug.CursorY"),
+	-1,
+	TEXT("Override default debug visualization cursor position."),
+	ECVF_RenderThreadSafe
+);
+
+namespace LumenRef
+{
+	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
+	{
+		return CVarLumenRefSupported.GetValueOnAnyThread()
+			&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
+			&& RHISupportsWaveOperations(ShaderPlatform)
+			&& RHISupportsRayTracing(ShaderPlatform);
+	}
+
+	bool IsEnabled(const FViewInfo& View)
+	{
+		return CVarLumenRefSupported.GetValueOnRenderThread()
+			&& CVarLumenRefAllowed.GetValueOnRenderThread()
+			&& IsRayTracingEnabled()
+			&& GRHISupportsRayTracingShaders
+			&& View.IsRayTracingAllowedForView();
+	}
+
+	bool IsEnabledForDirectLighting(const FViewInfo& View)
+	{
+		return IsEnabled(View) && CVarLumenRefDirectLighting.GetValueOnRenderThread();
+	}
+
+	bool IsEnabledForIndirectLighting(const FViewInfo& View)
+	{
+		return IsEnabled(View) && CVarLumenRefIndirectLighting.GetValueOnRenderThread();
+	}
+
+	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
+	{
+		return GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch
+			&& GSupportsEfficientAsyncCompute
+			&& CVarLumenRefAsyncCompute.GetValueOnRenderThread();
+	}
+
+	bool IsUsingRayTracingLightingGrid(const FViewInfo& View)
+	{
+		return IsEnabled(View);
+	}
+
+	uint32 GetStateFrameIndex(FSceneViewState* ViewState)
+	{
+		uint32 StateFrameIndex = ViewState ? ViewState->GetFrameIndex() : 0;
+
+		if (CVarLumenRefFixedFrameIndex.GetValueOnRenderThread() >= 0)
+		{
+			StateFrameIndex = CVarLumenRefFixedFrameIndex.GetValueOnRenderThread();
+		}
+
+		if (StochasticLighting::IsStateFrameIndexOverridden())
+		{
+			StateFrameIndex = StochasticLighting::GetStateFrameIndex(ViewState);
+		}
+
+		return StateFrameIndex;
+	}
+
+	EPixelFormat GetLightingDataFormat()
+	{
+		if (CVarLumenRefLightingDataFormat.GetValueOnRenderThread() == 2)
+		{
+			return PF_A32B32G32R32F;
+		}
+		else if (CVarLumenRefLightingDataFormat.GetValueOnRenderThread() == 1)
+		{
+			return PF_FloatRGBA;
+		}
+		else
+		{
+			return PF_FloatR11G11B10;
+		}
+	}
+
+	bool UseScreenTraces()
+	{
+		return 
+			CVarLumenRefScreenTraces.GetValueOnRenderThread() 
+			&& CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
+	}
+
+	bool IsUsingClosestHZB(const FViewInfo& View)
+	{
+		if (!IsEnabled(View))
+		{
+			return false;
+		}
+
+		return UseScreenTraces();
+	}
+}
+
+class FLumenRefPathResolveCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FLumenRefPathResolveCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenRefPathResolveCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenRefWorldCacheData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathRadiance)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathThroughput)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathWorldCacheEntryIndex)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr uint32 ThreadGroupSize = 8;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return LumenRef::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLumenRefPathResolveCS, "/Engine/Private/LumenRef/LumenRefPathResolve.usf", "LumenRefPathResolveCS", SF_Compute);
+
+#if RHI_RAYTRACING
+
+class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
+{
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenRefInitialSampling)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWPathRadiance)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWPathThroughput)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathWorldCacheEntryIndex)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenRefWorldCacheData)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
+		SHADER_PARAMETER(float, ScreenTraceMaxIterations)
+		SHADER_PARAMETER(float, ScreenTraceRelativeDepthThickness)
+		SHADER_PARAMETER(float, ScreenTraceMaxTraceDistance)
+		SHADER_PARAMETER(float, ScreenTracePullbackBias)
+		SHADER_PARAMETER(float, ScreenTraceHitDepthThreshold)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		return LumenRef::ShouldCompileShaders(Parameters.Platform)
+			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+	}
+
+	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
+	{
+		return ERayTracingPayloadType::RayTracingMaterial;
+	}
+};
+
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefInitialSampling, /*bUseInlineRayTracingInRGS*/ true);
+
+IMPLEMENT_GLOBAL_SHADER(FLumenRefInitialSamplingRGS, "/Engine/Private/LumenRef/LumenRefInitialSampling.usf", "LumenRefInitialSamplingRGS", SF_RayGen);
+
+void LumenRef::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+{
+	if (LumenRef::IsEnabled(View))
+	{
+		FLumenRefInitialSamplingRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenRefInitialSamplingRGS::FDebugMode>(CVarLumenRefDebug.GetValueOnRenderThread());
+		PermutationVector = FLumenRefInitialSamplingRGS::MakePermutationVector(PermutationVector, View);
+		PermutationVector = FLumenRefInitialSamplingRGS::RemapPermutation(PermutationVector);
+
+		TShaderRef<FLumenRefInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefInitialSamplingRGS>(PermutationVector);
+
+		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
+	}
+}
+
+#endif // RHI_RAYTRACING
+
+TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FSceneTextures& SceneTextures)
+{
+	bool bEnabledForAnyView = false;
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+		if (IsEnabled(View))
+		{
+			bEnabledForAnyView = true;
+			break;
+		}
+	}
+
+	TSharedPtr<FLumenRefFrameTemporaries> FrameTemporaries(new FLumenRefFrameTemporaries);
+
+	if (bEnabledForAnyView)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			FLumenRefViewContext& ViewContext = FrameTemporaries->ViewContexts.AddDefaulted_GetRef();
+
+			const FViewInfo& View = Views[ViewIndex];
+			if (IsEnabled(View))
+			{
+				FLumenRefParameters& LumenRefParameters = ViewContext.LumenRefParameters;
+				{
+					LumenRefParameters.ViewUniformBuffer = View.ViewUniformBuffer;
+					LumenRefParameters.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+					LumenRefParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
+					LumenRefParameters.SceneTexturesStruct = CreateSceneTextureUniformBuffer(
+						GraphBuilder,
+						&SceneTextures,
+						View.GetFeatureLevel(),
+						ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers);
+					LumenRefParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+
+					FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+					LumenRefParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+					LumenRefParameters.LumenRefFrameIndex = LumenRef::GetStateFrameIndex(View.ViewState);
+					LumenRefParameters.LumenRefDirectLighting = CVarLumenRefDirectLighting.GetValueOnRenderThread() ? 1 : 0;
+					LumenRefParameters.LumenRefIndirectLighting = CVarLumenRefIndirectLighting.GetValueOnRenderThread() ? 1 : 0;
+					LumenRefParameters.LumenRefScreenTraces = LumenRef::UseScreenTraces() ? 1 : 0;
+					LumenRefParameters.LumenRefMaxBounces = FMath::Clamp(CVarLumenRefMaxBounces.GetValueOnRenderThread(), 0, 16);
+					LumenRefParameters.LumenRefMaxTraceDistance = CVarLumenRefMaxTraceDistance.GetValueOnRenderThread();
+					LumenRefParameters.MaxRayIntensity = CVarLumenRefMaxRayIntensity.GetValueOnRenderThread();
+					LumenRefParameters.LumenRefCachedLightingPreExposure = EyeAdaptation::GetCachedLightingPreExposure();
+					LumenRefParameters.LumenRefOneOverCachedLightingPreExposure = 1.0f / LumenRefParameters.LumenRefCachedLightingPreExposure;
+
+					if (CVarLumenRefDebug.GetValueOnRenderThread() || LumenRefWorldCache::IsDebugEnabled(View))
+					{
+						ShaderPrint::SetEnabled(true);
+						ShaderPrint::RequestSpaceForLines(1024u);
+						ShaderPrint::RequestSpaceForTriangles(1024u);
+						ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, LumenRefParameters.ShaderPrintUniformBuffer);
+					}
+
+					LumenRefParameters.DebugCursorPosition.X = CVarLumenRefDebugCursorX.GetValueOnRenderThread();
+					LumenRefParameters.DebugCursorPosition.Y = CVarLumenRefDebugCursorY.GetValueOnRenderThread();
+
+					// If editor is disabled then we don't have a valid cursor position and have to force it to the center of the screen
+					if (!GIsEditor && (LumenRefParameters.DebugCursorPosition.X < 0 || LumenRefParameters.DebugCursorPosition.Y < 0))
+					{
+						LumenRefParameters.DebugCursorPosition.X = View.ViewRect.Min.X + View.ViewRect.Width() / 2;
+						LumenRefParameters.DebugCursorPosition.Y = View.ViewRect.Min.Y + View.ViewRect.Height() / 2;
+					}
+				}
+			}
+		}
+	}
+
+	return FrameTemporaries;
+}
+
+void LumenRef::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenRefRayTracingParameters& RayTracingParameters)
+{
+#if RHI_RAYTRACING
+	checkf(View.HasRayTracingScene(), TEXT("TLAS does not exist. Verify that LumenRef is handled in AnyRayTracingPassEnabled()"));
+	RayTracingParameters.TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
+	RayTracingParameters.FarFieldTLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::FarField);
+	RayTracingParameters.HitGroupData = View.LumenHardwareRayTracingHitDataBuffer ? GraphBuilder.CreateSRV(View.LumenHardwareRayTracingHitDataBuffer) : nullptr;
+	RayTracingParameters.LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
+	RayTracingParameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
+	RayTracingParameters.NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	RayTracingParameters.RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
+	RayTracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
+	RayTracingParameters.LightGridParameters = View.RayTracingLightGridUniformBuffer;
+	RayTracingParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	RayTracingParameters.GBufferRayBias.X = CVarLumenRefGBufferRayBias.GetValueOnRenderThread();
+	RayTracingParameters.GBufferRayBias.Y = CVarLumenRefGBufferRayNormalBias.GetValueOnRenderThread();
+	RayTracingParameters.RayHitRayBias.X = CVarLumenRefRayHitRayBias.GetValueOnRenderThread();
+	RayTracingParameters.RayHitRayBias.Y = CVarLumenRefRayHitRayNormalBias.GetValueOnRenderThread();
+#endif
+}
+
+DECLARE_GPU_STAT(LumenRef);
+
+void FDeferredShadingSceneRenderer::RenderLumenRef(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	int32 ViewIndex,
+	const FSceneTextures& SceneTextures,
+	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
+	ERDGPassFlags ComputePassFlags)
+{
+	if (!LumenRef::IsEnabled(View))
+	{
+		return;
+	}
+
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenRef, "LumenRef");
+
+	FLumenRefViewContext& ViewContext = LumenRefFrameTemporaries->ViewContexts[ViewIndex];
+
+	#if RHI_RAYTRACING
+	{
+		LumenRefWorldCache::InitFrameTemporaries(GraphBuilder, View, ViewContext, ComputePassFlags);
+
+		FRDGTextureRef PathRadiance = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("LumenRef.PathRadiance"));
+
+		FRDGTextureRef PathThroughput = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("LumenRef.PathThroughput"));
+
+		FRDGTextureRef PathWorldCacheEntryIndex = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("LumenRef.PathWorldCacheEntryIndex"));
+
+		{
+			FLumenRefInitialSampling::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefInitialSampling::FParameters>();
+
+			PassParameters->RWPathRadiance = GraphBuilder.CreateUAV(PathRadiance);
+			PassParameters->RWPathThroughput = GraphBuilder.CreateUAV(PathThroughput);
+			PassParameters->RWPathWorldCacheEntryIndex = GraphBuilder.CreateUAV(PathWorldCacheEntryIndex);
+			LumenRef::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
+			PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+
+			// World Cache
+			PassParameters->LumenRefWorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
+			PassParameters->RWLumenRefWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
+			PassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
+			PassParameters->RWLumenRefWorldCacheData = GraphBuilder.CreateUAV(ViewContext.WorldCacheData);
+
+			// Screen tracing
+			const float RelativeDepthThickness = CVarLumenRefScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+			PassParameters->ScreenTraceMaxIterations = CVarLumenRefScreenTracesMaxIterations.GetValueOnRenderThread();
+			PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
+			PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
+			PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
+			PassParameters->ScreenTraceHitDepthThreshold = FMath::Max(CVarLumenRefScreenTracesHitDepthThreshold.GetValueOnRenderThread(), 0.0f);
+			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
+
+			FLumenRefInitialSampling::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenRefInitialSampling::FDebugMode>(CVarLumenRefDebug.GetValueOnRenderThread());
+			PermutationVector = FLumenRefInitialSampling::RemapPermutation(PermutationVector);
+
+			const FIntPoint DispatchResolution = View.ViewRect.Size();
+
+			FLumenRefInitialSamplingRGS::AddLumenRefRayTracingDispatch(
+				GraphBuilder,
+				RDG_EVENT_NAME("InitialSampling"),
+				View,
+				PermutationVector,
+				PassParameters,
+				DispatchResolution,
+				/*bUseMinimalPayload*/ false,
+				ComputePassFlags);
+		}
+
+		LumenRefWorldCache::Update(GraphBuilder, View, ViewContext, ComputePassFlags);
+
+		{
+			FLumenRefPathResolveCS::FParameters* ResolvePassParameters = GraphBuilder.AllocParameters<FLumenRefPathResolveCS::FParameters>();
+
+			ResolvePassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+			ResolvePassParameters->LumenRefWorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
+			ResolvePassParameters->RWLumenRefWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
+			ResolvePassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
+			ResolvePassParameters->RWLumenRefWorldCacheData = GraphBuilder.CreateUAV(ViewContext.WorldCacheData);
+			ResolvePassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting);
+			ResolvePassParameters->PathRadiance = PathRadiance;
+			ResolvePassParameters->PathThroughput = PathThroughput;
+			ResolvePassParameters->PathWorldCacheEntryIndex = PathWorldCacheEntryIndex;
+			ResolvePassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
+
+			TShaderMapRef<FLumenRefPathResolveCS> ComputeShader(View.ShaderMap);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("Resolve"),
+				ComputePassFlags,
+				ComputeShader,
+				ResolvePassParameters,
+				FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FLumenRefPathResolveCS::ThreadGroupSize));
+		}
+	}
+	#endif
+}
+

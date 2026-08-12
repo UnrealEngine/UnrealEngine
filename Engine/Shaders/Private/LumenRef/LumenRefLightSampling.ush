@@ -1,0 +1,269 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "../RayTracing/RayTracingCapsuleLight.ush"
+#include "../RayTracing/RayTracingSphereLight.ush"
+#include "../RayTracing/RayTracingRectLight.ush"
+#include "../RayTracing/RayTracingDirectionalLight.ush"
+#include "../ReflectionEnvironmentShared.ush"
+
+bool GenerateShadowRay(
+	FLightShaderParameters LightParameters,
+	bool bSpotLight,
+	bool bRectLight,
+	bool bDirLight,
+	float3 TranslatedWorldPosition,
+	float3 WorldNormal,
+	float2 RandSample,
+	out float3 RayOrigin,
+	out float3 RayDirection,
+	out float RayTMin,
+	out float RayTMax)
+{
+	float RayPdf = 0.0;
+	if (bRectLight)
+	{
+		return GenerateRectLightOcclusionRay(
+			LightParameters,
+			TranslatedWorldPosition, WorldNormal,
+			RandSample,
+			/* out */ RayOrigin,
+			/* out */ RayDirection,
+			/* out */ RayTMin,
+			/* out */ RayTMax,
+			/* out */ RayPdf);
+	}
+	else if (bDirLight)
+	{
+		GenerateDirectionalLightOcclusionRay(
+			LightParameters,
+			TranslatedWorldPosition, WorldNormal,
+			RandSample,
+			/* out */ RayOrigin,
+			/* out */ RayDirection,
+			/* out */ RayTMin,
+			/* out */ RayTMax);
+
+		return true;
+	}
+	else
+	{
+		// point or spot light
+		if (LightParameters.SourceLength > 0.0)
+		{
+			return GenerateCapsuleLightOcclusionRayWithSolidAngleSampling(
+				LightParameters,
+				TranslatedWorldPosition, WorldNormal,
+				RandSample,
+				/* out */ RayOrigin,
+				/* out */ RayDirection,
+				/* out */ RayTMin,
+				/* out */ RayTMax,
+				/* out */ RayPdf);
+		}
+		return GenerateSphereLightOcclusionRayWithSolidAngleSampling(
+			LightParameters,
+			TranslatedWorldPosition, WorldNormal,
+			RandSample,
+			/* out */ RayOrigin,
+			/* out */ RayDirection,
+			/* out */ RayTMin,
+			/* out */ RayTMax,
+			/* out */ RayPdf);
+	}
+}
+
+float3 SampleSky(float3 Direction)
+{
+	float3 SkyRadiance = 0.0;
+
+	if (ReflectionStruct.SkyLightParameters.y > 0)
+	{
+		float SkyAverageBrightness = 1.0;
+		SkyRadiance = GetSkyLightReflection(Direction, /*Roughness*/ 0.0, SkyAverageBrightness);
+	}
+
+	return SkyRadiance;
+}
+
+void ApplyRayBias(inout FRayDesc Ray, float3 GeometryNormal, float2 RayBias)
+{
+	Ray.TMin = max(Ray.TMin, RayBias.x);
+	Ray.Origin += GeometryNormal * (1.0 - saturate(dot(GeometryNormal, Ray.Direction))) * RayBias.y;
+}
+
+struct FLightSampler
+{
+	uint LightIndex;
+	float LightWeight; // Pack?
+	float LightIndexRandom;
+	float WeightSum;
+};
+
+float2 RayHitRayBias;
+float2 GBufferRayBias;
+
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
+	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
+#endif
+
+float3 SampleDirectLighting(
+	in RaytracingAccelerationStructure TLAS,
+	in RaytracingAccelerationStructure FarFieldTLAS,
+	bool bGBufferRay,
+	float3 ViewDirection,
+	float3 TranslatedWorldPosition,
+	float3 GeometryWorldNormal,
+	FGBufferData GBufferData,
+	inout FRandomSequence RandSequence)
+{
+	float3 CameraVector = -ViewDirection;
+
+	FCulledLightList CullData = FCulledLightList::Create(TranslatedWorldPosition);
+	const uint NumLightsInGridCell = min(CullData.GetNumLights(), 16); //#LUMEN_REF_TODO: fix light grid and remove this min
+
+	FLightSampler LightSampler;
+	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;
+	LightSampler.LightWeight = 0.0;
+	LightSampler.LightIndexRandom = RandSequence.Get1D();
+	LightSampler.WeightSum = 0.0;
+
+	for (uint GridLightIndex = 0; GridLightIndex < NumLightsInGridCell; ++GridLightIndex)
+	{
+		uint Lit = 0;
+		uint LightIndex = CullData.GetLightIndex(GridLightIndex, Lit);
+
+		uint LightType = 0;
+		uint LightMissShaderIndex = 0;
+		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType, LightMissShaderIndex);
+
+		float AmbientOcclusion = 1.0;
+		float4 LightAttenuation = 1.0;
+		float Dither = 0.5;
+		uint2 ScreenCoord = 0;
+		float SurfaceShadow = 1.0;
+	
+		FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
+			TranslatedWorldPosition,
+			CameraVector,
+			GBufferData,
+			AmbientOcclusion,
+			LightData,
+			LightAttenuation,
+			Dither,
+			ScreenCoord,
+			SurfaceShadow);
+
+		float SampleWeight = SplitLighting.LightingLuminance;
+
+		if (SampleWeight > 0.0)
+		{
+			float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
+			LightSampler.WeightSum += SampleWeight;
+
+			if (LightSampler.LightIndexRandom < Tau)
+			{
+				LightSampler.LightIndexRandom /= Tau;
+			}
+			else
+			{
+				// Select this sample
+				LightSampler.LightIndex = LightIndex;
+				LightSampler.LightWeight = SampleWeight;
+				LightSampler.LightIndexRandom = (LightSampler.LightIndexRandom - Tau) / (1.0 - Tau);
+			}
+
+			LightSampler.LightIndexRandom = clamp(LightSampler.LightIndexRandom, 0, 0.9999);
+		}
+	}
+
+	float3 DirectLighting = 0.0;
+
+	if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
+	{
+		uint LightType = 0;
+		uint LightMissShaderIndex = 0;
+		const FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType, LightMissShaderIndex);
+		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
+
+		float2 LightSampleUV = RandSequence.Get2D();
+
+		float3 Unused;
+		float Unused2;
+		float3 LightSampleTraceDirection;
+		float LightSampleTraceDistance;
+
+		bool bValid = GenerateShadowRay(
+			LightParameters,
+			LightData.bSpotLight,
+			LightData.bRectLight,
+			!LightData.bRadialLight,
+			TranslatedWorldPosition,
+			float3(0, 0, 0),
+			LightSampleUV,
+			Unused,
+			LightSampleTraceDirection,
+			Unused2,
+			LightSampleTraceDistance);
+
+		if (!bValid)
+		{
+			float3 ToLight = LightParameters.TranslatedWorldPosition - TranslatedWorldPosition;
+			LightSampleTraceDistance = length(ToLight);
+			LightSampleTraceDirection = ToLight * rcp(LightSampleTraceDistance);
+		}
+
+		FRayDesc Ray = (FRayDesc)0;
+		Ray.Origin = TranslatedWorldPosition;
+		Ray.Direction = LightSampleTraceDirection;
+		Ray.TMin = 0.0;
+		Ray.TMax = LightSampleTraceDistance;
+
+		ApplyRayBias(Ray, GeometryWorldNormal, bGBufferRay ? GBufferRayBias : RayHitRayBias);
+
+		FRayCone RayCone = (FRayCone)0;
+
+		FRayTracedLightingContext RayContext = CreateRayTracedLightingContext(
+			RayCone,
+			uint2(0, 0),
+			0,
+			RAY_FLAG_NONE,
+			LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+			/*bMeshSectionVisibilityTest*/ true);
+
+		RayContext.bAcceptFirstHitAndEndSearch = true;
+		RayContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
+		RayContext.bIsShadowRay = true;
+
+		#if LUMEN_HARDWARE_INLINE_RAYTRACING
+		{
+			RayContext.HitGroupData = HitGroupData;
+			RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
+			RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+		}
+		#endif
+
+		FLumenMinimalRayResult TraceResult = TraceLumenMinimalRay(TLAS, Ray, RayContext);
+
+		if (!TraceResult.bHit)
+		{
+			float AmbientOcclusion = 1.0;
+			float4 LightAttenuation = 1.0;
+			float Dither = 0.5;
+			uint2 ScreenCoord = 0;
+			float SurfaceShadow = 1.0;
+
+			FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
+				TranslatedWorldPosition, CameraVector, GBufferData, AmbientOcclusion,
+				LightData, LightAttenuation, Dither, ScreenCoord,
+				SurfaceShadow);
+
+			DirectLighting += (SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * (LightSampler.WeightSum / LightSampler.LightWeight);
+		}
+	}
+
+	return DirectLighting;
+}

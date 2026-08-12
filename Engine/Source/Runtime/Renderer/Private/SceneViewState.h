@@ -17,6 +17,7 @@
 #include "Substrate/Substrate.h"
 #include "Lumen/LumenViewState.h"
 #include "MegaLights/MegaLightsViewState.h"
+#include "LumenRef/LumenRefViewState.h"
 #include "StochasticLighting/StochasticLightingViewState.h"
 #include "TranslucentLightingViewState.h"
 #include "VolumetricRenderTargetViewStateData.h"
@@ -333,6 +334,7 @@ public:
 
 	FLumenViewState Lumen;
 	FMegaLightsViewState MegaLights;
+	FLumenRefViewState LumenRef;
 
 	// Shared by Lumen and Mega Lights
 	FStochasticLightingViewState StochasticLighting;

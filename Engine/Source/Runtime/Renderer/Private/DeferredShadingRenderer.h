@@ -99,6 +99,7 @@ struct FRayTracingPickingFeedback;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
 struct FMegaLightsFrameTemporaries;
+class FLumenRefFrameTemporaries;
 class FLightSceneInfo;
 struct FSortedLightSetSceneInfo;
 class FVirtualShadowMapUniformParameters;
@@ -469,7 +470,8 @@ private:
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
-			if (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen)
+			if (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen
+				&& GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenRef)
 			{
 				bAnyViewHasGIMethodSupportingDFAO = true;
 			}
@@ -621,6 +623,7 @@ private:
 		FSceneTextures& SceneTextures,
 		FInstanceCullingManager& InstanceCullingManager,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 		FDynamicShadowsTaskData* DynamicShadowsTaskData,
 		FRDGTextureRef LightingChannelsTexture,
 		FAsyncLumenIndirectLightingOutputs& Outputs);
@@ -630,6 +633,7 @@ private:
 		FRDGBuilder& GraphBuilder,
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
+		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		bool bCompositeRegularLumenOnly,
 		bool bIsVisualizePass,
@@ -698,6 +702,14 @@ private:
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 		class FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 		class FLumenUpsampleParameters& UpsampleParameters,
+		ERDGPassFlags ComputePassFlags);
+
+	void RenderLumenRef(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		int32 ViewIndex,
+		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 		ERDGPassFlags ComputePassFlags);
 
 	FSSDSignalTextures RenderLumenScreenProbeGather(
