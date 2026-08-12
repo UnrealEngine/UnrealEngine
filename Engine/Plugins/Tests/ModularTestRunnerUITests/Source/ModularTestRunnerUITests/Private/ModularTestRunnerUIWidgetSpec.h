@@ -140,6 +140,7 @@ public:
 	static FString GetManifestGroupLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
 	static TArray<FString> GetManifestGroupRowNames(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
 	static TArray<FString> GetManifestRowDetailTexts(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
+	static FString GetManifestRowInlineDetailText(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
 	static bool IsManifestRowExpanded(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
 	static FString GetManifestGroupProgressText(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
 	static FString GetManifestGroupRollupText(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);

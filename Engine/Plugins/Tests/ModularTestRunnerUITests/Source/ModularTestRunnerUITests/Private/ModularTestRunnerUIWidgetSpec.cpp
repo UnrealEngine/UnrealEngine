@@ -557,6 +557,11 @@ TArray<FString> FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(const
 	return DetailTexts;
 }
 
+FString FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey)
+{
+	return SModularTestRunTabs::ComputeRowInlineDetailText(Tabs.RunTabEntries[EntryIndex], BroadcastKey);
+}
+
 bool FModularTestRunTabsTestAccessor::IsManifestRowExpanded(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey)
 {
 	const TSharedPtr<SModularTestRunTabs::FManifestTreeItem> RowItem = FindManifestRowItem(Tabs, EntryIndex, BroadcastKey);
@@ -5184,6 +5189,356 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Tabs->RouteTestState(PassState);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("A quiet pass hangs nothing under its row"), FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, PassingKey).Num(), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_SkipReasonReadsInlineAndHangsUnderItsRow"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString SkippedKey = TEXT("ModularTest.Plugin.Suite.SkippedTest");
+			const FString CascadeKey = TEXT("ModularTest.Plugin.Suite.CascadeSkippedTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow SkippedRow;
+			SkippedRow.BroadcastKey = SkippedKey;
+			SkippedRow.RegisteredPath = SkippedKey;
+			SkippedRow.DisplayName = TEXT("SkippedTest");
+			SkippedRow.SuiteDisplayName = TEXT("Suite");
+			SkippedRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(SkippedRow);
+
+			ModularTestRunnerUICore::FRunManifestRow CascadeRow = SkippedRow;
+			CascadeRow.BroadcastKey = CascadeKey;
+			CascadeRow.RegisteredPath = CascadeKey;
+			CascadeRow.DisplayName = TEXT("CascadeSkippedTest");
+			Manifest.Rows.Add(CascadeRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState SkipState;
+			SkipState.BroadcastKey = SkippedKey;
+			SkipState.Status = EAutomationState::Skipped;
+			SkipState.Entries.Add(FTestLogMessage{ TEXT("Skipped: requires MultiProcess backend"), EAutomationEventType::Info });
+			Tabs->RouteTestState(SkipState);
+
+			const FModularTestRunRowState* RowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, SkippedKey);
+			TEST_REQUIRE_TRUE(TEXT("The skip completion mints row state"), RowState != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The marker's reason lands on the row state"), RowState->SkipReason, TEXT("requires MultiProcess backend"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The skipped row reads its reason inline"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, SkippedKey), TEXT("requires MultiProcess backend"));
+
+			const TArray<FString> SkipDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, SkippedKey);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The skip hangs its marker entry under the row"), SkipDetails.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The detail leaf carries the full marker"), SkipDetails[0], TEXT("Skipped: requires MultiProcess backend"));
+			TEST_ASSERT_FALSE(TEXT("A skip stays collapsed instead of opening like a failure"), FModularTestRunTabsTestAccessor::IsManifestRowExpanded(*Tabs, 0, SkippedKey));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The completion appended its log group"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The log line says why"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0).Text, TEXT("SkippedTest: Skipped - requires MultiProcess backend (0.00s)"));
+
+			ModularTestRunnerUICore::FRunTestState CascadeState;
+			CascadeState.BroadcastKey = CascadeKey;
+			CascadeState.Status = EAutomationState::Skipped;
+			CascadeState.Entries.Add(FTestLogMessage{ TEXT("Skipped: prerequisite for 'Suite' unsatisfied"), EAutomationEventType::Warning });
+			Tabs->RouteTestState(CascadeState);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A Warning-typed cascade marker still yields its reason"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, CascadeKey), TEXT("prerequisite for 'Suite' unsatisfied"));
+		});
+
+		It(TEXT("Widget_RunTabs_LaterPassClearsTheSkipReasonAndItsPage"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString SkippedKey = TEXT("ModularTest.Plugin.Suite.SkippedTest");
+			const FString BareKey = TEXT("ModularTest.Plugin.Suite.BareSkipTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow SkippedRow;
+			SkippedRow.BroadcastKey = SkippedKey;
+			SkippedRow.RegisteredPath = SkippedKey;
+			SkippedRow.DisplayName = TEXT("SkippedTest");
+			SkippedRow.SuiteDisplayName = TEXT("Suite");
+			SkippedRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(SkippedRow);
+
+			ModularTestRunnerUICore::FRunManifestRow BareRow = SkippedRow;
+			BareRow.BroadcastKey = BareKey;
+			BareRow.RegisteredPath = BareKey;
+			BareRow.DisplayName = TEXT("BareSkipTest");
+			Manifest.Rows.Add(BareRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState ReasonedSkip;
+			ReasonedSkip.BroadcastKey = SkippedKey;
+			ReasonedSkip.Status = EAutomationState::Skipped;
+			ReasonedSkip.Entries.Add(FTestLogMessage{ TEXT("Skipped: requires MultiProcess backend"), EAutomationEventType::Info });
+			Tabs->RouteTestState(ReasonedSkip);
+
+			// The suite gate can lift between passes, so the same row skips with a reason and then runs clean.
+			ModularTestRunnerUICore::FRunTestState CleanPass;
+			CleanPass.BroadcastKey = SkippedKey;
+			CleanPass.Status = EAutomationState::Success;
+			Tabs->RouteTestState(CleanPass);
+
+			const FModularTestRunRowState* RowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, SkippedKey);
+			TEST_REQUIRE_TRUE(TEXT("The completions minted row state"), RowState != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("A clean pass resolves the row out of Skipped"), (int32)RowState->MergedStatus, (int32)EAutomationState::Success);
+			TEST_ASSERT_TRUE(TEXT("The resolving pass clears the reason"), RowState->SkipReason.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("The resolving pass shows nothing inline"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, SkippedKey).IsEmpty());
+			TEST_ASSERT_EQUAL_INT(TEXT("The resolving pass takes the skip page with it"), FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, SkippedKey).Num(), 0);
+
+			ModularTestRunnerUICore::FRunTestState FirstReasoned;
+			FirstReasoned.BroadcastKey = BareKey;
+			FirstReasoned.Status = EAutomationState::Skipped;
+			FirstReasoned.Entries.Add(FTestLogMessage{ TEXT("Skipped: pool exhausted"), EAutomationEventType::Info });
+			Tabs->RouteTestState(FirstReasoned);
+
+			ModularTestRunnerUICore::FRunTestState BareSkip;
+			BareSkip.BroadcastKey = BareKey;
+			BareSkip.Status = EAutomationState::Skipped;
+			BareSkip.Entries.Add(FTestLogMessage{ TEXT("Skipped"), EAutomationEventType::Info });
+			Tabs->RouteTestState(BareSkip);
+
+			TEST_ASSERT_TRUE(TEXT("A bare skip does not keep the earlier pass's reason"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, BareKey).IsEmpty());
+			TEST_ASSERT_EQUAL_INT(TEXT("A bare skip takes the reasoned page with it"), FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, BareKey).Num(), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_SkipPageCarriesTheMarkerOnAnEntryHeavyRow"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString SkippedKey = TEXT("ModularTest.Plugin.Suite.SkippedTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow SkippedRow;
+			SkippedRow.BroadcastKey = SkippedKey;
+			SkippedRow.RegisteredPath = SkippedKey;
+			SkippedRow.DisplayName = TEXT("SkippedTest");
+			SkippedRow.SuiteDisplayName = TEXT("Suite");
+			SkippedRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(SkippedRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			// The executor appends the marker after the test's own entries, past the detail page's head slice.
+			ModularTestRunnerUICore::FRunTestState SkipState;
+			SkipState.BroadcastKey = SkippedKey;
+			SkipState.Status = EAutomationState::Skipped;
+			for (int32 EntryIndex = 0; EntryIndex < 12; ++EntryIndex)
+			{
+				SkipState.Entries.Add(FTestLogMessage{ FString::Printf(TEXT("entry %d"), EntryIndex), EAutomationEventType::Info });
+			}
+			SkipState.Entries.Add(FTestLogMessage{ TEXT("Skipped: requires MultiProcess backend"), EAutomationEventType::Info });
+			Tabs->RouteTestState(SkipState);
+
+			const TArray<FString> SkipDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, SkippedKey);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The skip page is the marker alone"), SkipDetails.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The marker survives an entry-heavy completion"), SkipDetails[0], TEXT("Skipped: requires MultiProcess backend"));
+		});
+
+		It(TEXT("Widget_RunTabs_BareSkipStaysQuiet"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString SkippedKey = TEXT("ModularTest.Plugin.Suite.SkippedTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow SkippedRow;
+			SkippedRow.BroadcastKey = SkippedKey;
+			SkippedRow.RegisteredPath = SkippedKey;
+			SkippedRow.DisplayName = TEXT("SkippedTest");
+			SkippedRow.SuiteDisplayName = TEXT("Suite");
+			SkippedRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(SkippedRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState SkipState;
+			SkipState.BroadcastKey = SkippedKey;
+			SkipState.Status = EAutomationState::Skipped;
+			SkipState.Entries.Add(FTestLogMessage{ TEXT("Skipped"), EAutomationEventType::Info });
+			Tabs->RouteTestState(SkipState);
+
+			const FModularTestRunRowState* RowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, SkippedKey);
+			TEST_REQUIRE_TRUE(TEXT("The skip completion mints row state"), RowState != nullptr);
+			TEST_ASSERT_TRUE(TEXT("A bare marker yields no reason"), RowState->SkipReason.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("A reasonless skip shows nothing inline"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, SkippedKey).IsEmpty());
+			TEST_ASSERT_EQUAL_INT(TEXT("A reasonless skip hangs nothing under its row"), FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, SkippedKey).Num(), 0);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The completion appended its log group"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The log line stays the plain skip"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0).Text, TEXT("SkippedTest: Skipped (0.00s)"));
+		});
+
+		It(TEXT("Widget_RunTabs_SkipReasonBeatsTheLifecycleNuanceWord"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString SetupKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow SetupRow;
+			SetupRow.BroadcastKey = SetupKey;
+			SetupRow.RegisteredPath = SetupKey;
+			SetupRow.DisplayName = TEXT("SuiteSetup");
+			SetupRow.SuiteDisplayName = TEXT("Suite");
+			SetupRow.PluginName = TEXT("Plugin");
+			SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
+			Manifest.Rows.Add(SetupRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			FModularTestPhaseEvent PhaseSkipped;
+			PhaseSkipped.Type = EModularTestPhaseEventType::PhaseCompleted;
+			PhaseSkipped.PluginName = TEXT("Plugin");
+			PhaseSkipped.SuiteDisplayName = TEXT("Suite");
+			PhaseSkipped.PhaseDisplayName = TEXT("SuiteSetup");
+			PhaseSkipped.Outcome = EModularTestPhaseOutcome::Skipped;
+			Tabs->RoutePhaseEvent(PhaseSkipped);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("Before the completion arrives the row reads the bare nuance word"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, SetupKey), TEXT("skipped"));
+
+			ModularTestRunnerUICore::FRunTestState SkipState;
+			SkipState.BroadcastKey = SetupKey;
+			SkipState.Status = EAutomationState::Skipped;
+			SkipState.Entries.Add(FTestLogMessage{ TEXT("Skipped: backend cannot host this suite"), EAutomationEventType::Info });
+			Tabs->RouteTestState(SkipState);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The completion's reason replaces the nuance word"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, SetupKey), TEXT("backend cannot host this suite"));
+
+			Tabs->RoutePhaseEvent(PhaseSkipped);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A late nuance word never clobbers the reason"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, SetupKey), TEXT("backend cannot host this suite"));
+		});
+
+		It(TEXT("Widget_RunTabs_FailureKeepsItsExcerptOverALaterSkip"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString FailingKey = TEXT("ModularTest.Plugin.Suite.FailingTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow FailingRow;
+			FailingRow.BroadcastKey = FailingKey;
+			FailingRow.RegisteredPath = FailingKey;
+			FailingRow.DisplayName = TEXT("FailingTest");
+			FailingRow.SuiteDisplayName = TEXT("Suite");
+			FailingRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(FailingRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState FailState;
+			FailState.BroadcastKey = FailingKey;
+			FailState.Status = EAutomationState::Fail;
+			FailState.Entries.Add(FTestLogMessage{ TEXT("assertion blew up"), EAutomationEventType::Error });
+			Tabs->RouteTestState(FailState);
+
+			ModularTestRunnerUICore::FRunTestState SkipState;
+			SkipState.BroadcastKey = FailingKey;
+			SkipState.Status = EAutomationState::Skipped;
+			SkipState.Entries.Add(FTestLogMessage{ TEXT("Skipped: late skip request"), EAutomationEventType::Info });
+			Tabs->RouteTestState(SkipState);
+
+			const FModularTestRunRowState* RowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, FailingKey);
+			TEST_REQUIRE_TRUE(TEXT("The completions minted row state"), RowState != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("The failure stays the merged truth"), (int32)RowState->MergedStatus, (int32)EAutomationState::Fail);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The row keeps leading with its error excerpt"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, FailingKey), TEXT("assertion blew up"));
+
+			const TArray<FString> FailDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, FailingKey);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The error page stays hanging under the row"), FailDetails.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The skip page never replaces the failure's entries"), FailDetails[0], TEXT("assertion blew up"));
+		});
+
+		It(TEXT("Widget_RunTabs_AllSkippedGroupRollsUpItsCount"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString FirstKey = TEXT("ModularTest.Plugin.Suite.FirstTest");
+			const FString SecondKey = TEXT("ModularTest.Plugin.Suite.SecondTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow FirstRow;
+			FirstRow.BroadcastKey = FirstKey;
+			FirstRow.RegisteredPath = FirstKey;
+			FirstRow.DisplayName = TEXT("FirstTest");
+			FirstRow.SuiteDisplayName = TEXT("Suite");
+			FirstRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(FirstRow);
+
+			ModularTestRunnerUICore::FRunManifestRow SecondRow = FirstRow;
+			SecondRow.BroadcastKey = SecondKey;
+			SecondRow.RegisteredPath = SecondKey;
+			SecondRow.DisplayName = TEXT("SecondTest");
+			Manifest.Rows.Add(SecondRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState FirstSkip;
+			FirstSkip.BroadcastKey = FirstKey;
+			FirstSkip.Status = EAutomationState::Skipped;
+			Tabs->RouteTestState(FirstSkip);
+
+			ModularTestRunnerUICore::FRunTestState SecondSkip;
+			SecondSkip.BroadcastKey = SecondKey;
+			SecondSkip.Status = EAutomationState::Skipped;
+			Tabs->RouteTestState(SecondSkip);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A fully skipped group says so folded"), FModularTestRunTabsTestAccessor::GetManifestGroupRollupText(*Tabs, 0, 0), TEXT("2 skipped"));
+
+			ModularTestRunnerUICore::FRunTestState SecondFail;
+			SecondFail.BroadcastKey = SecondKey;
+			SecondFail.Status = EAutomationState::Fail;
+			Tabs->RouteTestState(SecondFail);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A failure outranks the skip count"), FModularTestRunTabsTestAccessor::GetManifestGroupRollupText(*Tabs, 0, 0), TEXT("1 failed"));
 		});
 
 		It(TEXT("Widget_RunTabs_MilestonesHangUnderTheirLifecycleRow"), [this]()

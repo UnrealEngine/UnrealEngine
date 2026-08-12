@@ -110,6 +110,40 @@ namespace ModularTestRunTabs::Private
 		return Outcome == EModularTestPhaseOutcome::Skipped ? TEXT("skipped") : nullptr;
 	}
 
+	constexpr TCHAR SkipMarkerPrefix[] = TEXT("Skipped: ");
+
+	// Mirrors the executor's skip marker convention: appended last, and a cascade from a failed phase types it Warning.
+	// The reverse scan keeps a test-authored "Skipped: " line from shadowing the executor's marker.
+	FString ExtractSkipReason(const TArray<FTestLogMessage>& Entries)
+	{
+		for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
+		{
+			const FTestLogMessage& Entry = Entries[EntryIndex];
+			const bool bMarkerType = Entry.Type == EAutomationEventType::Info || Entry.Type == EAutomationEventType::Warning;
+
+			if (bMarkerType && Entry.Text.StartsWith(SkipMarkerPrefix))
+			{
+				return Entry.Text.Mid(UE_ARRAY_COUNT(SkipMarkerPrefix) - 1);
+			}
+		}
+
+		return FString();
+	}
+
+	FString MakeInlineExcerpt(const FString& Text, int32 MaxChars)
+	{
+		FString Excerpt = Text;
+		Excerpt.ReplaceInline(TEXT("\r"), TEXT(""));
+		Excerpt.ReplaceInline(TEXT("\n"), TEXT(" "));
+
+		if (Excerpt.Len() > MaxChars)
+		{
+			Excerpt = Excerpt.Left(FMath::Max(MaxChars - 3, 0)) + TEXT("...");
+		}
+
+		return Excerpt;
+	}
+
 	EAutomationState MapOutcomeToStatus(EModularTestPhaseOutcome Outcome)
 	{
 		switch (Outcome)
@@ -555,7 +589,40 @@ FString SModularTestRunTabs::ComputeGroupRollupText(const FRunTabEntryRef& Entry
 		return FString::Printf(TEXT("%d failed"), GroupTally->Failed);
 	}
 
-	return GroupTally->Warned > 0 ? FString::Printf(TEXT("%d warn"), GroupTally->Warned) : FString();
+	if (GroupTally->Warned > 0)
+	{
+		return FString::Printf(TEXT("%d warn"), GroupTally->Warned);
+	}
+
+	return GroupTally->Skipped > 0 ? FString::Printf(TEXT("%d skipped"), GroupTally->Skipped) : FString();
+}
+
+// A failing row leads with its first error; a skipped row leads with its reason; otherwise the phase outcome detail reads.
+FString SModularTestRunTabs::ComputeRowInlineDetailText(const FRunTabEntryRef& Entry, const FString& BroadcastKey)
+{
+	const FModularTestRunRowState* RowState = Entry->RowStates.Find(BroadcastKey);
+
+	if (!RowState)
+	{
+		return FString();
+	}
+
+	if (RowState->MergedStatus == EAutomationState::Fail)
+	{
+		const FString Excerpt = ModularTestRunnerUICore::MakeFirstErrorExcerpt(RowState->Entries, ModularTestRunTabs::Private::RowErrorExcerptMaxChars);
+
+		if (!Excerpt.IsEmpty())
+		{
+			return Excerpt;
+		}
+	}
+
+	if (RowState->MergedStatus == EAutomationState::Skipped && !RowState->SkipReason.IsEmpty())
+	{
+		return ModularTestRunTabs::Private::MakeInlineExcerpt(RowState->SkipReason, ModularTestRunTabs::Private::RowErrorExcerptMaxChars);
+	}
+
+	return RowState->DetailText;
 }
 
 void SModularTestRunTabs::OnTreeSearchTextChanged(const FText& NewText, FRunTabEntryRef Entry)
@@ -1044,7 +1111,13 @@ TSharedRef<ITableRow> SModularTestRunTabs::OnGenerateManifestRow(TSharedPtr<FMan
 
 					const FModularTestRunGroupTally* GroupTally = Entry->CachedGroupTallies.Find(Item->GroupKey);
 
-					return GroupTally && GroupTally->Failed > 0 ? FSlateColor(FStyleColors::Error) : FSlateColor(FStyleColors::Warning);
+					if (GroupTally && GroupTally->Failed > 0)
+					{
+						return FSlateColor(FStyleColors::Error);
+					}
+
+					// A skip is deliberate, so a skip-only rollup reads subdued; yellow belongs to warnings alone.
+					return GroupTally && GroupTally->Warned > 0 ? FSlateColor(FStyleColors::Warning) : FSlateColor::UseSubduedForeground();
 				})
 			];
 		}
@@ -1191,38 +1264,15 @@ TSharedRef<ITableRow> SModularTestRunTabs::OnGenerateManifestRow(TSharedPtr<FMan
 		.Text_Lambda([Entry]() { return FText::FromString(ModularTestRunnerUICore::FormatLiveRowElapsed(Entry->LiveSnapshot.PhaseDisplayName, Entry->LiveSnapshot.PhaseStartSeconds, FPlatformTime::Seconds())); })
 	];
 
-	// A failing row leads with its first error; rows whose completion carried no entries fall back to the phase outcome detail.
-	const auto MakeRowDetailText = [Entry, BroadcastKey]() -> FString
-	{
-		const FModularTestRunRowState* RowState = Entry->RowStates.Find(BroadcastKey);
-
-		if (!RowState)
-		{
-			return FString();
-		}
-
-		if (RowState->MergedStatus == EAutomationState::Fail)
-		{
-			const FString Excerpt = ModularTestRunnerUICore::MakeFirstErrorExcerpt(RowState->Entries, ModularTestRunTabs::Private::RowErrorExcerptMaxChars);
-
-			if (!Excerpt.IsEmpty())
-			{
-				return Excerpt;
-			}
-		}
-
-		return RowState->DetailText;
-	};
-
 	RowBox->AddSlot()
 	.FillWidth(1.f)
 	.VAlign(VAlign_Center)
 	.Padding(8.f, 0.f, 0.f, 0.f)
 	[
 		SNew(STextBlock)
-		.Text_Lambda([MakeRowDetailText]()
+		.Text_Lambda([Entry, BroadcastKey]()
 		{
-			return FText::FromString(MakeRowDetailText());
+			return FText::FromString(ComputeRowInlineDetailText(Entry, BroadcastKey));
 		})
 		.ColorAndOpacity_Lambda([Entry, BroadcastKey]()
 		{
@@ -1711,6 +1761,10 @@ const FModularTestRunTabTally& SModularTestRunTabs::ResolveRunTabTally(const FRu
 				{
 					++GroupTally.Failed;
 				}
+				else if (RowState->MergedStatus == EAutomationState::Skipped)
+				{
+					++GroupTally.Skipped;
+				}
 				else if (RowState->bHasWarnings)
 				{
 					++GroupTally.Warned;
@@ -1929,25 +1983,35 @@ void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTest
 		RowState.Entries = State.Entries;
 	}
 
+	FString SkipReason;
+	if (State.Status == EAutomationState::Skipped)
+	{
+		SkipReason = ModularTestRunTabs::Private::ExtractSkipReason(State.Entries);
+	}
+
+	// The reason holds only while the row still reads Skipped; a bare skip or a resolving pass must not keep a stale one.
+	const bool bHadSkipReason = !RowState.SkipReason.IsEmpty();
+	RowState.SkipReason = RowState.MergedStatus == EAutomationState::Skipped ? SkipReason : FString();
+
 	// Only dispatched rows carry keys, so the key map lookup is complete.
 	const TSharedPtr<FManifestTreeItem> RowItem = LiveEntry->TreeItemsByBroadcastKey.FindRef(State.BroadcastKey);
 	const FString RowDisplayName = RowItem.IsValid() ? LiveEntry->Manifest.Rows[RowItem->RowIndex].DisplayName : State.BroadcastKey;
 
-	const TCHAR* StatusLabel = TEXT("Success");
+	FString StatusLabel = TEXT("Success");
 	if (State.Status == EAutomationState::Fail)
 	{
 		StatusLabel = TEXT("Fail");
 	}
 	else if (State.Status == EAutomationState::Skipped)
 	{
-		StatusLabel = TEXT("Skipped");
+		StatusLabel = SkipReason.IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped - %ls"), *SkipReason);
 	}
 
 	const TSharedPtr<FModularTestRunLogNode> GroupNode = MakeShared<FModularTestRunLogNode>();
 	GroupNode->TimeStamp = FDateTime::Now().ToString(TEXT("%H:%M:%S"));
 	GroupNode->Severity = State.Status == EAutomationState::Fail ? EAutomationEventType::Error : (State.bHasWarnings ? EAutomationEventType::Warning : EAutomationEventType::Info);
 	GroupNode->Kind = ModularTestRunTabs::Private::ClassifyCompletion(State.Status, State.bHasWarnings);
-	GroupNode->Text = FString::Printf(TEXT("%ls: %ls (%.2fs)"), *RowDisplayName, StatusLabel, State.DurationSeconds);
+	GroupNode->Text = FString::Printf(TEXT("%ls: %ls (%.2fs)"), *RowDisplayName, *StatusLabel, State.DurationSeconds);
 	GroupNode->BroadcastKey = State.BroadcastKey;
 
 	// Failures open so their entries read at a glance; passes fold to keep the stream scannable.
@@ -1979,6 +2043,7 @@ void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTest
 	}
 
 	// The tree owns failure reading, so a loud completion hangs its entry page under the row that produced it.
+	const bool bHangSkipPage = !RowState.SkipReason.IsEmpty();
 	if (RowItem.IsValid() && (State.Status == EAutomationState::Fail || State.bHasWarnings))
 	{
 		SetRowDetailPage(LiveEntry.ToSharedRef(), RowItem, GroupNode->Children, State.Entries.Num());
@@ -1992,6 +2057,22 @@ void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTest
 				ManifestTree->SetItemExpansion(RowItem, true);
 			}
 		}
+	}
+	else if (RowItem.IsValid() && bHangSkipPage)
+	{
+		// The marker alone: the executor appends it last, and the head-sliced entry page would cut the one line that matters.
+		const TSharedPtr<FModularTestRunLogNode> MarkerNode = MakeShared<FModularTestRunLogNode>();
+		MarkerNode->TimeStamp = GroupNode->TimeStamp;
+		MarkerNode->Kind = GroupNode->Kind;
+		MarkerNode->Text = FString::Printf(TEXT("Skipped: %ls"), *RowState.SkipReason);
+		MarkerNode->BroadcastKey = State.BroadcastKey;
+
+		SetRowDetailPage(LiveEntry.ToSharedRef(), RowItem, { MarkerNode }, 1);
+	}
+	else if (RowItem.IsValid() && bHadSkipReason)
+	{
+		// A resolving pass takes the stale skip page with it; the glyph and the page must not disagree.
+		SetRowDetailPage(LiveEntry.ToSharedRef(), RowItem, {}, 0);
 	}
 
 	AppendLogNode(LiveEntry.ToSharedRef(), GroupNode);

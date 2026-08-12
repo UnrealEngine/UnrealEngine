@@ -41,6 +41,9 @@ struct FModularTestRunRowState
 	// Executor outcome nuance the automation completion cannot carry, e.g. a timed-out suite setup.
 	FString DetailText;
 
+	// The skip marker's reason; renders only while the merged status stays Skipped.
+	FString SkipReason;
+
 	TArray<FTestLogMessage> Entries;
 };
 
@@ -88,6 +91,7 @@ struct FModularTestRunGroupTally
 	int32 CompletedInPass = 0;
 	int32 Failed = 0;
 	int32 Warned = 0;
+	int32 Skipped = 0;
 };
 
 class SModularTestRunTabs : public SCompoundWidget
@@ -259,6 +263,7 @@ private:
 	static void AppendRowDetailChild(const FRunTabEntryRef& Entry, const TSharedPtr<FManifestTreeItem>& RowItem, const TSharedPtr<FModularTestRunLogNode>& Node);
 	MODULARTESTRUNNERUI_API static FString ComputeGroupProgressText(const FRunTabEntryRef& Entry, const FManifestTreeItem& Group);
 	MODULARTESTRUNNERUI_API static FString ComputeGroupRollupText(const FRunTabEntryRef& Entry, const FManifestTreeItem& Group);
+	MODULARTESTRUNNERUI_API static FString ComputeRowInlineDetailText(const FRunTabEntryRef& Entry, const FString& BroadcastKey);
 	static void RefreshManifestTreeFilter(const FRunTabEntryRef& Entry);
 	static bool IsLensActive(const FRunTabEntry& Entry);
 	static bool IsProblemRowState(const FModularTestRunRowState* RowState);
