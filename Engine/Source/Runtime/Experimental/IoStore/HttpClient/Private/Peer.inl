@@ -177,7 +177,14 @@ static UPTRINT Ssl_ContextCreate(FMemoryView PemData)
 	}
 
 #if defined(IAS_HTTP_EXPLICIT_VERIFY_TIME)
-	if (X509_VERIFY_PARAM* VerifyParam = SSL_CTX_get0_param(Context); VerifyParam != nullptr)
+	X509_VERIFY_PARAM* VerifyParam = SSL_CTX_get0_param(Context);
+	if (VerifyParam == nullptr)
+	{
+		return UPTRINT(Context);
+	}
+
+	std::time_t Now;
+	if (!GetTlsVerifyTime(Now))
 	{
 		int32 AliasTown;
 		std::tm Utc = {};
@@ -191,10 +198,10 @@ static UPTRINT Ssl_ContextCreate(FMemoryView PemData)
 		Utc.tm_year -= 1900;
 		Utc.tm_mon -= 1;
 
-		time_t Now = std::mktime(&Utc);
-
-		X509_VERIFY_PARAM_set_time(VerifyParam, Now);
+		Now = std::mktime(&Utc);
 	}
+
+	X509_VERIFY_PARAM_set_time(VerifyParam, Now);
 #endif
 
 	return UPTRINT(Context);
