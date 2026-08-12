@@ -4574,6 +4574,9 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 	TSharedFuture<FString> Future = Completion->GetFuture().Share();
 	CommandQueue.Enqueue(FCsvCaptureCommand(ECsvCommandType::Stop, GCsvProfilerFrameNumber, Completion, Future));
 
+	const FString CsvIdString = CsvGUID.ToString();
+	UE_LOGF(LogCsvProfiler, Display, "Capture stop queued. CSV ID: %ls", *CsvIdString);
+
 	return Future;
 }
 
