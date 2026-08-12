@@ -187,7 +187,7 @@ R"UBAHTML(<h2 data-sec="settings">Settings</h2>
 )UBAHTML" // MSVC C2026: single string literal max ~16kb; adjacent literals concatenate
 R"UBAHTML('use strict';
 const $ = id => document.getElementById(id);
-const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["stalls","maint","buckets"]'));
+const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["stalls","maint","buckets","errors"]'));
 const secVisible = k => !secHidden.has(k);
 
 function fmtBytes(b) {
@@ -283,8 +283,8 @@ function render(s) {
     const fill = s.details.casCapacityBytes ? Math.round(100 * s.details.casTotalBytes / s.details.casCapacityBytes) : 0;
     $('cascount').textContent = fmtCount(s.details.casCount) + ' files, ' + fill + '% of ' + fmtBytes(s.details.casCapacityBytes);
     $('cassize').style.color = fill >= 90 ? 'var(--critical)' : '';
-    $('buckets').textContent = s.details.bucketCount + ' buckets · ' + (s.expirationTimeSeconds ? 'expire after ' + fmtDur(s.expirationTimeSeconds * 1000) : 'never expire');
-    globalExpirationS = s.expirationTimeSeconds || 0;
+    $('buckets').textContent = s.details.bucketCount + ' buckets';
+    globalExpirationS = s.expirationTimeSeconds || 0; // still needed: reduced-expiration highlight in the buckets table compares against it
   } else {
     $('cassize').textContent = '—';
     $('cascount').textContent = '';
@@ -408,6 +408,7 @@ let prevClientVals = new Map();
 let prevBucketVals = new Map();
 let prevMaintVals = new Map();
 let lastBuckets = [];
+let lastBucketsJson = { total: 0, filtered: 0, agg: { keys: 0, entries: 0, entrySize: 0, overCap: 0, squeezed: 0, starved: 0 }, buckets: [] };
 
 function appendCheckbox(tr, set, key, updateFn) {
   const td = document.createElement('td');
@@ -511,7 +512,7 @@ function renderClients(clients) {
 let globalExpirationS = 0; // configured expiration from status; buckets forced below it get a highlighted Expiration cell
 
 const sortState = {
-  bucketstable: { key: 'index', dir: 1 },
+  bucketstable: { key: 'lastUsedMs', dir: 1 }, // most recently used first; the server sorts and truncates, this state feeds the query
   clientstable: { key: null, dir: 1 },
   mainttable: { key: null, dir: 1 }
 };
@@ -547,33 +548,24 @@ function initSort(tableId, rerender) {
 }
 
 )UBAHTML"
-R"UBAHTML(function renderBuckets(buckets) {
-  lastBuckets = buckets;
+R"UBAHTML(function renderBuckets(j) { // {total, filtered, agg, buckets} - server already filtered, sorted and truncated
+  lastBucketsJson = j;
+  const shown = j.buckets;
+  lastBuckets = shown;
   for (const key of [...selBuckets])
-    if (!buckets.some(b => b.id === key))
+    if (!shown.some(b => b.id === key))
       selBuckets.delete(key);
-  const isSqueezed = b => b.squeezeCount && b.squeezeMs < 86400000;
-  const isProblem = b => b.overCap || isSqueezed(b) || b.fullWantedForMs || (b.expirationS && globalExpirationS && b.expirationS < globalExpirationS);
-  let tKeys = 0, tEntries = 0, tEntrySize = 0, tOverCap = 0, tSqueezed = 0, tStarved = 0;
-  for (const b of buckets) {
-    tKeys += b.keys; tEntries += b.entries; tEntrySize += b.entrySize;
-    if (b.overCap) ++tOverCap;
-    if (isSqueezed(b)) ++tSqueezed;
-    if (b.fullWantedForMs) ++tStarved;
-  }
-  $('bucketsagg').textContent = buckets.length + ' buckets · ' + fmtCount(tKeys) + ' keys · ' + fmtCount(tEntries) + ' entries · ' + fmtBytes(tEntrySize) + ' entry data · ' +
-    tOverCap + ' over cap · ' + tSqueezed + ' squeezed (24h) · ' + tStarved + ' waiting on full maintenance';
-  const rows = $('bucketsproblems').checked ? buckets.filter(isProblem) : buckets;
-  const sorted = sortRows('bucketstable', rows);
-  const maxRows = parseInt($('bucketscount').value);
-  const shown = maxRows ? sorted.slice(0, maxRows) : sorted;
+  const a = j.agg;
+  $('bucketsagg').textContent = j.total + ' buckets · ' + fmtCount(a.keys) + ' keys · ' + fmtCount(a.entries) + ' entries · ' + fmtBytes(a.entrySize) + ' entry data · ' +
+    a.overCap + ' over cap · ' + a.squeezed + ' squeezed (24h) · ' + a.starved + ' waiting on full maintenance';
+  sortRows('bucketstable', []); // header arrows only; row order comes from the server
   const tbody = $('bucketstable').querySelector('tbody');
   tbody.innerHTML = '';
-  $('bucketsempty').style.display = buckets.length ? 'none' : 'block';
+  $('bucketsempty').style.display = j.total ? 'none' : 'block';
   const shownDiv = $('bucketsshown');
-  shownDiv.style.display = shown.length < buckets.length ? 'block' : 'none';
-  if (shown.length < buckets.length)
-    shownDiv.textContent = 'showing ' + shown.length + ' of ' + buckets.length + ($('bucketsproblems').checked ? ' (' + rows.length + ' with problems)' : '');
+  shownDiv.style.display = shown.length < j.total ? 'block' : 'none';
+  if (shown.length < j.total)
+    shownDiv.textContent = 'showing ' + shown.length + ' of ' + j.total + ($('bucketsproblems').checked ? ' (' + j.filtered + ' with problems)' : '');
   const newPrev = new Map();
   for (const b of shown) {
     const tr = document.createElement('tr');
@@ -641,12 +633,12 @@ $('clientsall').onchange = () => {
   renderClients(lastClients);
 };
 
-initSort('bucketstable', () => renderBuckets(lastBuckets));
+initSort('bucketstable', () => pollBuckets()); // sort lives server-side; a header click refetches
 initSort('clientstable', () => renderClients(lastClients));
 initSort('mainttable', () => renderMaintenance(lastMaintenance));
 
-$('bucketscount').onchange = () => renderBuckets(lastBuckets);
-$('bucketsproblems').onchange = () => renderBuckets(lastBuckets);
+$('bucketscount').onchange = () => pollBuckets();
+$('bucketsproblems').onchange = () => pollBuckets();
 
 $('timemode').onchange = () => {
   timeMode = $('timemode').value;
@@ -657,7 +649,7 @@ $('timemode').onchange = () => {
 $('bucketsall').onchange = () => {
   if ($('bucketsall').checked) lastBuckets.forEach(b => selBuckets.add(b.id));
   else selBuckets.clear();
-  renderBuckets(lastBuckets);
+  renderBuckets(lastBucketsJson);
 };
 
 $('clientsbulk').onclick = async () => {
@@ -898,8 +890,9 @@ $('histcount').onchange = () => pollClients();
 async function pollBuckets() {
   if (!secVisible('buckets')) return;
   try {
-    const j = await (await fetch('/api/buckets')).json();
-    if (!j.maintenance) renderBuckets(j.buckets);
+    const st = sortState.bucketstable;
+    const j = await (await fetch('/api/buckets?count=' + $('bucketscount').value + '&sort=' + (st.key || 'lastUsedMs') + '&dir=' + st.dir + '&problems=' + ($('bucketsproblems').checked ? 1 : 0))).json();
+    if (!j.maintenance) renderBuckets(j);
   } catch (e) {}
 }
 async function pollMaintenance() {
@@ -929,9 +922,9 @@ async function jumpToRow(sec, pollFn, sel) {
     tr = document.querySelector(sel);
   }
   if (!tr && sec === 'buckets' && ($('bucketscount').value !== '0' || $('bucketsproblems').checked)) {
-    $('bucketscount').value = '0'; // target may be sliced away or filtered out; widen and retry
+    $('bucketscount').value = '0'; // target may be truncated or filtered out server-side; widen and refetch
     $('bucketsproblems').checked = false;
-    renderBuckets(lastBuckets);
+    await pollFn();
     tr = document.querySelector(sel);
   }
   if (!tr) return;

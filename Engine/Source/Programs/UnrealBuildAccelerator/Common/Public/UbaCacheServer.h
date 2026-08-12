@@ -78,7 +78,7 @@ namespace uba
 
 		void WriteStatusJson(Vector<char>& out, bool includeStallDiagnostics = false); // true also enables+reports stall sampling (web page requests it only while its table shows)
 		void WriteClientsJson(Vector<char>& out, u32 maxHistory);
-		void WriteBucketsJson(Vector<char>& out);
+		void WriteBucketsJson(Vector<char>& out, u32 maxCount, const char* sortKey, bool descending, bool problemsOnly); // sorts/filters/truncates server-side; 5000 buckets must not ship 1MB json per poll
 		void WriteMaintenanceJson(Vector<char>& out, u32 maxCount);
 		void DisconnectClient(u32 clientId);
 		void RemoveClientHistory(u32 clientId);

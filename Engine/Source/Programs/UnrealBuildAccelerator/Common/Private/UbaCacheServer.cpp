@@ -3598,7 +3598,7 @@ namespace uba
 		AppendJson(out, "],\"totalHistory\":%llu}", (unsigned long long)totalHistory);
 	}
 
-	void CacheServer::WriteBucketsJson(Vector<char>& out)
+	void CacheServer::WriteBucketsJson(Vector<char>& out, u32 maxCount, const char* sortKey, bool descending, bool problemsOnly)
 	{
 		struct BucketSnap
 		{
@@ -3688,7 +3688,65 @@ namespace uba
 		}
 		bucketsLock.Leave();
 
-		AppendJson(out, "{\"maintenance\":false,\"buckets\":[");
+		u64 aggKeys = 0, aggEntries = 0, aggEntrySize = 0, aggOverCap = 0, aggSqueezed = 0, aggStarved = 0;
+		for (auto& snap : bucketSnaps)
+		{
+			aggKeys += snap.keys; aggEntries += snap.entries; aggEntrySize += snap.entrySize;
+			aggOverCap += snap.overCap ? 1 : 0;
+			aggSqueezed += (snap.squeezeCount && snap.squeezeAgoMs < 24*60*60*1000ull) ? 1 : 0;
+			aggStarved += snap.fullWantedForMs ? 1 : 0;
+		}
+		u64 total = bucketSnaps.size();
+		if (problemsOnly)
+			bucketSnaps.erase(std::remove_if(bucketSnaps.begin(), bucketSnaps.end(), [&](const BucketSnap& s)
+				{
+					bool squeezed = s.squeezeCount && s.squeezeAgoMs < 24*60*60*1000ull;
+					bool expirationReduced = s.lastExpirationSeconds && m_expirationTimeSeconds && s.lastExpirationSeconds < m_expirationTimeSeconds;
+					return !(s.overCap || squeezed || s.fullWantedForMs || expirationReduced);
+				}), bucketSnaps.end());
+		u64 filtered = bucketSnaps.size();
+
+		using SnapGetter = u64 (*)(const BucketSnap&);
+		struct KeyMap { const char* name; SnapGetter get; };
+		static constexpr KeyMap keyMap[] = {
+			{ "index", [](const BucketSnap& s) -> u64 { return s.index; } },
+			{ "id", [](const BucketSnap& s) -> u64 { return s.id; } },
+			{ "version", [](const BucketSnap& s) -> u64 { return s.version; } },
+			{ "keys", [](const BucketSnap& s) -> u64 { return s.keys; } },
+			{ "entries", [](const BucketSnap& s) -> u64 { return s.entries; } },
+			{ "entrySize", [](const BucketSnap& s) -> u64 { return s.entrySize; } },
+			{ "pathCount", [](const BucketSnap& s) -> u64 { return s.pathCount; } },
+			{ "pathSize", [](const BucketSnap& s) -> u64 { return s.pathSize; } },
+			{ "keyCount", [](const BucketSnap& s) -> u64 { return s.keyCount; } },
+			{ "keySize", [](const BucketSnap& s) -> u64 { return s.keySize; } },
+			{ "lastUsedMs", [](const BucketSnap& s) -> u64 { return s.lastUsedAgoMs; } },
+			{ "lastFullMaintenanceMs", [](const BucketSnap& s) -> u64 { return s.lastFullMaintenanceAgoMs; } },
+			{ "retentionMs", [](const BucketSnap& s) -> u64 { return s.retentionMs; } },
+			{ "expirationS", [](const BucketSnap& s) -> u64 { return s.lastExpirationSeconds; } },
+			{ "used", [](const BucketSnap& s) -> u64 { return s.used; } },
+			{ "lastClient", [](const BucketSnap& s) -> u64 { return s.lastClientId; } },
+			{ "storedBytes", [](const BucketSnap& s) -> u64 { return s.storedCasBytes; } },
+			{ "largestEntryBytes", [](const BucketSnap& s) -> u64 { return s.largestEntryCasBytes; } },
+		};
+		SnapGetter getter = keyMap[10].get; // lastUsedMs; also the fallback for unknown keys
+		if (sortKey)
+			for (auto& km : keyMap)
+				if (strcmp(sortKey, km.name) == 0)
+				{
+					getter = km.get;
+					break;
+				}
+		std::sort(bucketSnaps.begin(), bucketSnaps.end(), [&](const BucketSnap& a, const BucketSnap& b)
+			{
+				u64 va = getter(a), vb = getter(b);
+				if (va != vb) return descending ? va > vb : va < vb;
+				return a.index < b.index; // deterministic tiebreak so equal rows don't swap between polls
+			});
+		if (maxCount && bucketSnaps.size() > maxCount)
+			bucketSnaps.resize(maxCount);
+
+		AppendJson(out, "{\"maintenance\":false,\"total\":%llu,\"filtered\":%llu,\"agg\":{\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu,\"overCap\":%llu,\"squeezed\":%llu,\"starved\":%llu},\"buckets\":[",
+			(unsigned long long)total, (unsigned long long)filtered, (unsigned long long)aggKeys, (unsigned long long)aggEntries, (unsigned long long)aggEntrySize, (unsigned long long)aggOverCap, (unsigned long long)aggSqueezed, (unsigned long long)aggStarved);
 		bool isFirst = true;
 		for (auto& snap : bucketSnaps)
 		{

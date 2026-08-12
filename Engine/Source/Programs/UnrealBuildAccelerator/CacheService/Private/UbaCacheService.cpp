@@ -813,8 +813,24 @@ namespace uba
 				}
 				if (strcmp(path, "/api/buckets") == 0)
 				{
+					u32 maxCount = 0; // 0 = all
+					int dir = 1;
+					char sortKey[32] = "lastUsedMs";
+					const char* s;
+					if ((s = strstr(query, "count=")) != nullptr)
+						maxCount = u32(strtoul(s + 6, nullptr, 10));
+					if ((s = strstr(query, "dir=")) != nullptr)
+						dir = atoi(s + 4);
+					if ((s = strstr(query, "sort=")) != nullptr)
+					{
+						s += 5;
+						size_t n = Min(strcspn(s, "&"), sizeof(sortKey) - 1);
+						memcpy(sortKey, s, n);
+						sortKey[n] = 0;
+					}
+					bool problemsOnly = strstr(query, "problems=1") != nullptr;
 					response.SetContentType("application/json");
-					cacheServer.WriteBucketsJson(response.body);
+					cacheServer.WriteBucketsJson(response.body, maxCount, sortKey, dir < 0, problemsOnly);
 					return;
 				}
 				if (strcmp(path, "/api/maintenance") == 0)
