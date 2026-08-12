@@ -17,16 +17,16 @@
 #if VERIFY_DISREGARD_GC_ASSUMPTIONS
 
 /** Verifies Disregard for GC assumptions */
-void VerifyGCAssumptions();
+AUTORTFM_DISABLE void VerifyGCAssumptions();
 
 /** Verifies GC Cluster assumptions */
-void VerifyClustersAssumptions();
+AUTORTFM_DISABLE void VerifyClustersAssumptions();
 
 /** Verifies Object and Internal flag mirroring assumptions */
-void VerifyObjectFlags();
+AUTORTFM_DISABLE void VerifyObjectFlags();
 
 /** Verifies Reachability assumptions */
-void VerifyNoUnreachableObjects(int32 NumUnreachable);
+AUTORTFM_DISABLE void VerifyNoUnreachableObjects(int32 NumUnreachable);
 
 #endif // VERIFY_DISREGARD_GC_ASSUMPTIONS
 

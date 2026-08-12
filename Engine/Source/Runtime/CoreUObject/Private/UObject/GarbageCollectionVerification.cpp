@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "UObject/GarbageCollectionVerification.h"
+
+#include "AutoRTFM.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "HAL/ThreadSafeBool.h"
@@ -24,6 +26,7 @@
 #include "Async/ParallelFor.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/FastReferenceCollector.h"
+
 #include <atomic>
 
 /*-----------------------------------------------------------------------------
@@ -64,7 +67,7 @@ static FAutoConsoleVariableRef CVarVerifyGCAssumptionsChance (
 /**
  * Finds only direct references of objects passed to the TFastReferenceCollector and verifies if they meet Disregard for GC assumptions
  */
-class FDisregardSetReferenceProcessor : public FSimpleReferenceProcessorBase
+class AUTORTFM_DISABLE FDisregardSetReferenceProcessor : public FSimpleReferenceProcessorBase
 {
 	FThreadSafeCounter NumErrors;
 
@@ -122,7 +125,7 @@ public:
 	}
 };
 
-void VerifyGCAssumptions()
+AUTORTFM_DISABLE void VerifyGCAssumptions()
 {	
 	int32 MaxNumberOfObjects = GUObjectArray.GetObjectArrayNumPermanent();
 
@@ -159,7 +162,7 @@ void VerifyGCAssumptions()
 /**
 * Finds only direct references of objects passed to the TFastReferenceCollector and verifies if they meet GC Cluster assumptions
 */
-class FClusterVerifyReferenceProcessor : public FSimpleReferenceProcessorBase
+class AUTORTFM_DISABLE FClusterVerifyReferenceProcessor : public FSimpleReferenceProcessorBase
 {
 	FThreadSafeCounter NumErrors;
 	UObject* CurrentObject;
@@ -338,7 +341,7 @@ public:
 #endif
 };
 
-void VerifyClustersAssumptions()
+AUTORTFM_DISABLE void VerifyClustersAssumptions()
 {
 	int32 MaxNumberOfClusters = GUObjectClusters.GetClustersUnsafe().Num();
 	int32 NumThreads = GetNumCollectReferenceWorkers();
@@ -386,7 +389,7 @@ void VerifyClustersAssumptions()
 	UE_CLOGF(NumErrors.GetValue() > 0, LogGarbage, Fatal, "Encountered %d object(s) breaking GC Clusters assumptions. Please check log for details.", NumErrors.GetValue());
 }
 
-void VerifyObjectFlags()
+AUTORTFM_DISABLE void VerifyObjectFlags()
 {
 	using namespace UE::GC::Private;
 
@@ -446,7 +449,7 @@ void VerifyObjectFlags()
 /**
 * Finds only direct references of objects passed to the TFastReferenceCollector and verifies if they ae reachable or not
 */
-class FUnreachableReferenceProcessor : public FSimpleReferenceProcessorBase
+class AUTORTFM_DISABLE FUnreachableReferenceProcessor : public FSimpleReferenceProcessorBase
 {
 	int32 NumErrors = 0;
 
@@ -514,7 +517,7 @@ public:
 	}
 };
 
-void VerifyNoUnreachableObjects(int32 NumUnreachable)
+AUTORTFM_DISABLE void VerifyNoUnreachableObjects(int32 NumUnreachable)
 {
 	using namespace UE::GC::Private;
 
