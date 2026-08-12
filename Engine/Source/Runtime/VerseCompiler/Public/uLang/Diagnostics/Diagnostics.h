@@ -35,6 +35,7 @@ enum class EBuildEvent
     PersistentExternalWriteWeakMapDefinition,
     PhaseStarted,
     PhaseCompleted,
+    DeprecatedTypeMarker,
 };
 
 struct SBuildEventInfo
@@ -63,7 +64,7 @@ struct SBuildEventInfo
 
     ~SBuildEventInfo()
     {
-        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::UseOfDeprecatedDefinition, EBuildEvent::UseOfDiscontinuedDefinition, EBuildEvent::MissingEntitlement, EBuildEvent::ExportedMetadata>)
+        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::UseOfDeprecatedDefinition, EBuildEvent::UseOfDiscontinuedDefinition, EBuildEvent::MissingEntitlement, EBuildEvent::ExportedMetadata, EBuildEvent::DeprecatedTypeMarker>)
         {
             String.~CUTF8String();
         }
@@ -141,6 +142,80 @@ struct SExportedMetadata
     }
 };
 
+/// A @deprecated/@discontinued type definition (class/struct/interface/enum), recorded as the
+/// definition is analyzed. Consumers join these against reflected UE types for the serialized-usage
+/// telemetry; the naming inputs are carried raw - deriving the reflected type's cooked name from
+/// them is the consumer's concern.
+struct SDeprecatedTypeMarker
+{
+    CUTF8String PackageName;           ///< Name of the defining package.
+    CUTF8String PackageRelativePath;   ///< Parametric-type scope path, '/'-separated, package-relative.
+    CUTF8String QualifiedName;         ///< Telemetry identity (MakeQualifiedNameForUsageTelemetry).
+    bool bPackageAllowsNative = false; ///< The compilation unit allows native types (a cooked-name input).
+    bool bDiscontinued = false;        ///< The DiscontinuedAtFNVersion cutoff is reached for the defining package.
+
+    bool operator==(const SDeprecatedTypeMarker& Other) const
+    {
+        return PackageName == Other.PackageName
+            && PackageRelativePath == Other.PackageRelativePath
+            && QualifiedName == Other.QualifiedName
+            && bPackageAllowsNative == Other.bPackageAllowsNative
+            && bDiscontinued == Other.bDiscontinued;
+    }
+
+    /// Serialize to a pipe-delimited string for real-time event broadcasting only (the build-event
+    /// channel carries only uint32 or CUTF8String; see SExportedMetadata::ToEventString). Fields are
+    /// not escaped: the scope-path and qualified-name fields are joined Verse identifiers (the lexer
+    /// rejects '|') and package names are mount/file names where '|' is likewise invalid.
+    CUTF8String ToEventString() const
+    {
+        return CUTF8String("%s|%s|%s|%c|%c",
+            PackageName.AsCString(),
+            PackageRelativePath.AsCString(),
+            QualifiedName.AsCString(),
+            bPackageAllowsNative ? '1' : '0',
+            bDiscontinued ? '1' : '0');
+    }
+
+    /// Inverse of ToEventString. Returns empty on any format mismatch - producer/consumer drift or a
+    /// field violating the no-'|' expectation above; if it ever fires in practice, treat as a bug.
+    static TOptional<SDeprecatedTypeMarker> FromEventString(const CUTF8StringView Payload)
+    {
+        const UTF8Char* const Data = Payload.Data();
+        const int32_t Len = Payload.ByteLen();
+        int32_t Sep[4];
+        int32_t NumFound = 0;
+        for (int32_t I = 0; I < Len; ++I)
+        {
+            if (Data[I] == '|')
+            {
+                if (NumFound >= 4)
+                {
+                    return {};
+                }
+                Sep[NumFound++] = I;
+            }
+        }
+        if (NumFound != 4)
+        {
+            return {};
+        }
+        const CUTF8StringView AllowsNative(Data + Sep[2] + 1, Data + Sep[3]);
+        const CUTF8StringView Discontinued(Data + Sep[3] + 1, Data + Len);
+        if ((AllowsNative != "0" && AllowsNative != "1") || (Discontinued != "0" && Discontinued != "1"))
+        {
+            return {};
+        }
+        SDeprecatedTypeMarker Result;
+        Result.PackageName          = CUTF8String(CUTF8StringView(Data,              Data + Sep[0]));
+        Result.PackageRelativePath  = CUTF8String(CUTF8StringView(Data + Sep[0] + 1, Data + Sep[1]));
+        Result.QualifiedName        = CUTF8String(CUTF8StringView(Data + Sep[1] + 1, Data + Sep[2]));
+        Result.bPackageAllowsNative = AllowsNative == "1";
+        Result.bDiscontinued        = Discontinued == "1";
+        return Result;
+    }
+};
+
 /// Various statistics for a given build that can be used in analytics.
 struct SBuildStatistics
 {
@@ -155,6 +230,7 @@ struct SBuildStatistics
     TArray<CUTF8String> UsesOfDiscontinuedDefinitions;
     TArray<CUTF8String> MissingEntitlements;
     TArray<SExportedMetadata> ExportedMetadata;
+    TArray<SDeprecatedTypeMarker> DeprecatedTypeMarkers;
 };
 
 // Accumulated issues for full set of compilation passes
@@ -280,6 +356,15 @@ public:
                 _Statistics.ExportedMetadata.Emplace(Entry);
             }
         }
+
+        for (const SDeprecatedTypeMarker& Marker : Other._Statistics.DeprecatedTypeMarkers)
+        {
+            if (!_Statistics.DeprecatedTypeMarkers.ContainsByPredicate([&Marker](const SDeprecatedTypeMarker& Existing) { return Existing == Marker; }))
+            {
+                _OnBuildStatisticEvent.Broadcast({EBuildEvent::DeprecatedTypeMarker, Marker.ToEventString()});
+                _Statistics.DeprecatedTypeMarkers.Emplace(Marker);
+            }
+        }
     }
 
     void AppendPersistentWeakMap()
@@ -349,6 +434,15 @@ public:
         {
             _OnBuildStatisticEvent.Broadcast({EBuildEvent::ExportedMetadata, Entry.ToEventString()});
             _Statistics.ExportedMetadata.Emplace(Move(Entry));
+        }
+    }
+
+    void AppendDeprecatedTypeMarker(SDeprecatedTypeMarker Marker)
+    {
+        if (!_Statistics.DeprecatedTypeMarkers.ContainsByPredicate([&Marker](const SDeprecatedTypeMarker& Existing) { return Existing == Marker; }))
+        {
+            _OnBuildStatisticEvent.Broadcast({EBuildEvent::DeprecatedTypeMarker, Marker.ToEventString()});
+            _Statistics.DeprecatedTypeMarkers.Emplace(Move(Marker));
         }
     }
 

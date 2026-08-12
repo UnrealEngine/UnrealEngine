@@ -58,6 +58,15 @@ struct FBuildStatistics
 				FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Entry.Value)),
 				FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Entry.SourceFilePath))});
 		}
+		DeprecatedTypeMarkers.Reserve(Other.DeprecatedTypeMarkers.Num());
+		for (const uLang::SDeprecatedTypeMarker& Marker : Other.DeprecatedTypeMarkers)
+		{
+			DeprecatedTypeMarkers.Add({FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.PackageName)),
+				FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.PackageRelativePath)),
+				FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.QualifiedName)),
+				Marker.bPackageAllowsNative,
+				Marker.bDiscontinued});
+		}
 	}
 
 	uint32 NumPersistentWeakMaps = 0;
@@ -82,6 +91,17 @@ struct FBuildStatistics
 		FUtf8String SourceFilePath;
 	};
 	TArray<FExportedMetadataEntry> ExportedMetadata;
+
+	/// Mirror of uLang::SDeprecatedTypeMarker; see its documentation.
+	struct FDeprecatedTypeMarkerEntry
+	{
+		FUtf8String PackageName;
+		FUtf8String PackageRelativePath;
+		FUtf8String QualifiedName;
+		bool bPackageAllowsNative = false;
+		bool bDiscontinued = false;
+	};
+	TArray<FDeprecatedTypeMarkerEntry> DeprecatedTypeMarkers;
 };
 
 struct FDiagnosticInfo

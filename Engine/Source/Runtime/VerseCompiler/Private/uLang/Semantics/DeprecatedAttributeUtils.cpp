@@ -4,13 +4,23 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Semantics/Attributable.h"
+#include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/IntegerLiteralParser.h"
 #include "uLang/Semantics/SemanticProgram.h"
+#include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Syntax/VstNode.h"
 
 namespace uLang
 {
+
+CUTF8String MakeQualifiedNameForUsageTelemetry(const CDefinition& Definition)
+{
+	return CUTF8String(
+		"%s/%s",
+		Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+		Definition.AsNameCString());
+}
 
 TOptional<uint64_t> GetDeprecatedAttributeDiscontinuedAtFNVersion(
 	const CAttributable& Attributable,
@@ -119,6 +129,27 @@ TOptional<uint64_t> GetDeprecatedAttributeDiscontinuedAtFNVersion(
 		}
 	}
 	return {};
+}
+
+EDeprecatedUsageStatus ClassifyDeprecatedUsageForTelemetry(
+	const CDefinition& Definition,
+	const CSemanticProgram& Program,
+	uint64_t UploadedAtFNVersion)
+{
+	// Mirrors the analyzer's ValidateDefinitionUseOrOverride: the accessibility root avoids the
+	// GetAttributes ensure on parametric instantiations, GetDeprecatedSource covers propagation.
+	const CDefinition& AttrRoot = Definition.GetDefinitionAccessibilityRoot();
+	const CDefinition* DeprecatedSource = AttrRoot.GetDeprecatedSource();
+	if (!DeprecatedSource)
+	{
+		return EDeprecatedUsageStatus::None;
+	}
+
+	// The cutoff lives on whichever definition actually carries the attribute - the leaf when directly
+	// marked, the enclosing container otherwise.
+	const TOptional<uint64_t> CutoffVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), Program);
+	const bool bIsAtOrAboveCutoff = CutoffVersion.IsSet() && UploadedAtFNVersion >= CutoffVersion.GetValue();
+	return bIsAtOrAboveCutoff ? EDeprecatedUsageStatus::Discontinued : EDeprecatedUsageStatus::Deprecated;
 }
 
 } // namespace uLang

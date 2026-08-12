@@ -7,6 +7,8 @@
 #include "SolarisLoadCompilerModule.h"
 #include "VerseExportMetadataLogging.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogSolBuildResults, Log, All);
+
 FSolBuildResults::FSolBuildResults(ISolarisLoadCompilerModule& InCompiler, int32 InBuildId, ESolBuildRequestType InBuildRequestType, ESolBuildRequestSync InBuildRequestSync)
 	: Compiler(&InCompiler)
 	, Runtime(InCompiler.GetWorkingRuntime())
@@ -97,6 +99,29 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 		{
 			UE_LOGF(LogVerseExportMetadata, Warning,
 				"[SolBuildResults] ExportedMetadata event malformed (FromEventString returned empty): payload='%ls'",
+				*FString(FULangConversionUtils::ULangStrToFUtf8StringView(EventInfo.String)));
+		}
+		break;
+	}
+	case uLang::EBuildEvent::DeprecatedTypeMarker:
+	{
+		// Decode via the canonical inverse of SDeprecatedTypeMarker::ToEventString. The scope-path and
+		// qualified-name fields are joined Verse identifiers (the lexer rejects '|') and package names
+		// are mount/file names where '|' is likewise invalid, so an empty result here is
+		// producer/consumer format drift -- treat that as a bug and warn loudly.
+		if (uLang::TOptional<uLang::SDeprecatedTypeMarker> Parsed = uLang::SDeprecatedTypeMarker::FromEventString(EventInfo.String.ToStringView()))
+		{
+			Verse::FBuildStatistics::FDeprecatedTypeMarkerEntry Entry;
+			Entry.PackageName          = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->PackageName));
+			Entry.PackageRelativePath  = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->PackageRelativePath));
+			Entry.QualifiedName        = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->QualifiedName));
+			Entry.bPackageAllowsNative = Parsed->bPackageAllowsNative;
+			Entry.bDiscontinued        = Parsed->bDiscontinued;
+			BuildStatistics.DeprecatedTypeMarkers.Emplace(MoveTemp(Entry));
+		}
+		else
+		{
+			UE_LOGF(LogSolBuildResults, Warning, "DeprecatedTypeMarker event malformed (FromEventString returned empty): payload='%ls'",
 				*FString(FULangConversionUtils::ULangStrToFUtf8StringView(EventInfo.String)));
 		}
 		break;

@@ -4804,6 +4804,39 @@ private:
         ULANG_UNREACHABLE();
     };
 
+    //-------------------------------------------------------------------------------------------------
+
+    /// Record a class/struct/interface/enum whose use counts as @deprecated/@discontinued into the
+    /// build statistics, for the serialized-asset usage telemetry. Runs from the definition's
+    /// Deferred_ValidateAttributes task, after attribute propagation and with _Context._Package
+    /// restored to the defining package.
+    void RecordDeprecatedTypeMarker(const CLogicalScope& TypeScope)
+    {
+        const CAstPackage* Package = _Context._Package;
+        // Compat-constraint packages are compile-only shadows of previously published packages: same
+        // Verse paths, no UE types, and their (older) attributes must not override the live classification.
+        if (!Package || Package->_Role == ConstraintPackageRole)
+        {
+            return;
+        }
+        const CDefinition* Definition = TypeScope.ScopeAsDefinition();
+        if (!Definition)
+        {
+            return;
+        }
+        const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsageForTelemetry(*Definition, *_Program, Package->_UploadedAtFNVersion);
+        if (Status == EDeprecatedUsageStatus::None)
+        {
+            return;
+        }
+        _Diagnostics->AppendDeprecatedTypeMarker(
+            {Package->_Name,
+             TypeScope.GetParametricTypeScope().GetScopePath('/', CScope::EPathMode::PackageRelative),
+             MakeQualifiedNameForUsageTelemetry(*Definition),
+             Package->_CompilationUnit ? Package->_CompilationUnit->IsAllowNative() : Package->_bAllowNative,
+             Status == EDeprecatedUsageStatus::Discontinued});
+    }
+
     TSRef<CExpressionBase> AnalyzeMacroCall_Class(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs, EClassKind ClassKind)
     {
         const bool bIsInterface = ClassKind == EClassKind::Interface;
@@ -5611,6 +5644,8 @@ private:
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, Kind]
             {
+                RecordDeprecatedTypeMarker(*Class);
+
                 ValidateCastability(DefinitionAst, Class);
 
                 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -6045,6 +6080,8 @@ private:
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class]
             {
+                RecordDeprecatedTypeMarker(*Class);
+
                 bool bClassIsConcrete = Class->IsExplicitlyConcrete();
                 bool bClassIsPersistable = Class->IsPersistable();
 
@@ -6265,6 +6302,8 @@ private:
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Enumeration]
                 {
+                    RecordDeprecatedTypeMarker(Enumeration);
+
                     if (Enumeration.IsPersistable())
                     {
                         if (const CModule* ParentModule = Enumeration.GetModule())

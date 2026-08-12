@@ -8,6 +8,7 @@
 #include "ISolarisModule.h"
 #include "SolBuildResults.h"
 #include "Async/Future.h"
+#include "UObject/TopLevelAssetPath.h"
 
 struct FSolBuildResults;
 struct FVerseProjectContainer;
@@ -122,6 +123,56 @@ public:
 
 	/** Notify the module upon discovering a use of an experimental feature. */
 	virtual void NotifyUseOfExperimentalFeature() = 0;
+
+	/**
+	 * Notify the module upon discovering a use of a @deprecated definition that originates from
+	 * outside Verse source - e.g. a serialized reference (placed asset/level) to a @deprecated
+	 * Verse class. QualifiedDefinitionName is the fully-qualified Verse name of the definition.
+	 */
+	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) = 0;
+
+	/**
+	 * As NotifyUseOfDeprecatedFeature, but for a @deprecated definition whose DiscontinuedAtFNVersion cutoff
+	 * has been reached (i.e. it is discontinued, not merely deprecated; see
+	 * FDeprecatedVerseTypeUsageMarker::bDiscontinued for the version the cutoff is compared against).
+	 * Originates from outside Verse source - e.g. a serialized reference to a discontinued Verse type.
+	 * QualifiedDefinitionName is the fully-qualified Verse name.
+	 */
+	virtual void NotifyUseOfDiscontinuedFeature(FUtf8String QualifiedDefinitionName) = 0;
+
+	/** Classification of a @deprecated/@discontinued Verse type definition, for the serialized-usage telemetry. */
+	struct FDeprecatedVerseTypeUsageMarker
+	{
+		/** True when the definition's @deprecated DiscontinuedAtFNVersion cutoff has been reached for the
+		    defining package's UploadedAtFNVersion. Deliberate: a platform type whose published digest
+		    carries a reached cutoff reports as discontinued immediately, regardless of the referencing
+		    project's pinned version. (The Verse-source telemetry path instead resolves the cutoff against
+		    the referencing package's version, mirroring the compiler's warn-vs-error behavior.) */
+		bool bDiscontinued = false;
+
+		/** The canonical Verse identity (uLang::MakeQualifiedNameForUsageTelemetry) to report to telemetry. */
+		FUtf8String QualifiedDefinitionName;
+	};
+
+	/**
+	 * Looks up whether the reflected Verse type at the given path (FTopLevelAssetPath of its UPackage name
+	 * + object name) was generated from a @deprecated/@discontinued definition.
+	 *
+	 * VM-agnostic: markers are recorded by the semantic analyzer (shared by both Verse VMs) as each type
+	 * definition is compiled, keyed by the type's predicted cooked name, so lookups also work for types
+	 * loaded from cooked packages. Propagation-aware, and digest-loaded platform definitions are covered.
+	 *
+	 * Returns null for non-deprecated types (or before any Verse build); the pointer is only valid until
+	 * the next Verse build.
+	 */
+	virtual const FDeprecatedVerseTypeUsageMarker* FindDeprecatedVerseTypeUsageMarker(const FTopLevelAssetPath& ReflectedTypePath) = 0;
+
+	/**
+	 * Visit every marker in the same build-accumulated set FindDeprecatedVerseTypeUsageMarker consults,
+	 * keyed by predicted reflected-type path. For tests/tooling that verify the predicted paths against the
+	 * types codegen actually produced; the scan itself should use the point lookup.
+	 */
+	virtual void ForEachDeprecatedVerseTypeUsageMarker(TFunctionRef<void(const FTopLevelAssetPath& ReflectedTypePath, const FDeprecatedVerseTypeUsageMarker& Marker)> Visitor) = 0;
 
 	/** Suppress the given set of diagnostics during subsequent builds */
 	virtual void SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes) = 0;

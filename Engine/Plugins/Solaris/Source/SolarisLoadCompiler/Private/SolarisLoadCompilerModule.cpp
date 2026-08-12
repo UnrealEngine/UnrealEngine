@@ -138,6 +138,10 @@ private:
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& ProjectName) override;
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& ProjectName) override;
 	virtual void NotifyUseOfExperimentalFeature() override;
+	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) override;
+	virtual void NotifyUseOfDiscontinuedFeature(FUtf8String QualifiedDefinitionName) override;
+	virtual const FDeprecatedVerseTypeUsageMarker* FindDeprecatedVerseTypeUsageMarker(const FTopLevelAssetPath& ReflectedTypePath) override;
+	virtual void ForEachDeprecatedVerseTypeUsageMarker(TFunctionRef<void(const FTopLevelAssetPath& ReflectedTypePath, const FDeprecatedVerseTypeUsageMarker& Marker)> Visitor) override;
 	virtual void SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes) override;
 	virtual bool IsDiagnosticSuppressed(uint16 ReferenceCode) const override;
 	//~ End ISolarisLoadCompilerModule interface
@@ -158,6 +162,7 @@ private:
 	AUTORTFM_DISABLE TSharedPtr<FSolBuildResults> RunRecompileIncremental();
 	AUTORTFM_DISABLE void RunRecompileAll(const TArray<FString>& Args);
 	const TCHAR* GetCurrentProjectName() const;
+	void IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults);
 
 	FString CurrentProjectName;
 
@@ -193,8 +198,31 @@ private:
 	FOnExportedMetadataReady ExportedMetadataReady_Delegate;
 	
 	bool bLinkOnLoadComplete = false;
-	/// This is set from outside of a Verse compile - it's indicating if there is anything in the level that makes use of an experimental definition.
+	/// Set from outside a Verse compile: something in the level uses an experimental definition.
 	bool bUsesNonVerseExperimentalDefinition = false;
+
+	/// Serialized (non-Verse) @deprecated/@discontinued usage: asset/level references to such a Verse type,
+	/// reported via NotifyUseOf{Deprecated,Discontinued}Feature and read live (via `this`) at cook-finished.
+	bool bUsesSerializedDeprecatedDefinition = false;
+	TSet<FUtf8String> UsedSerializedDeprecatedDefinitions;
+	bool bUsesSerializedDiscontinuedDefinition = false;
+	TSet<FUtf8String> UsedSerializedDiscontinuedDefinitions;
+
+	/// Verse-source usage, unioned across every build in the cook: each build's BuildStatistics only covers what
+	/// it compiled, so capturing a single build undercounts (a trailing no-op build would zero it). Read live too.
+	TSet<FUtf8String> AccumulatedVerseDeprecatedDefinitions;
+	TSet<FUtf8String> AccumulatedVerseDiscontinuedDefinitions;
+
+	/// Predicted-cooked-name -> classification for every @deprecated/@discontinued Verse type definition
+	/// (user, digest and external packages alike), recorded by the semantic analyzer as definitions are
+	/// compiled and unioned across builds: an incremental build's statistics only cover the packages it
+	/// recompiled, so replacing would drop markers for untouched packages. Ingestion runs for every build
+	/// (editor save-time scans need the markers too, not just cooks); the map stays bounded by the
+	/// deprecated type surface, so per-session growth is negligible.
+	TMap<FTopLevelAssetPath, FDeprecatedVerseTypeUsageMarker> DeprecatedVerseTypeUsageMarkers;
+	// Lifetime: the sets above (and bUsesNonVerseExperimentalDefinition / DLCPluginMounted) are never reset - the
+	// design assumes one cook per process (content worker / DLC commandlet), matching experimental. (FORT-910320.)
+
 	// `true` if and only if DLCNAME command-line flag is specified AND a
 	// plugin matching that name has been mounted.
 	FString DLCPluginMounted;
@@ -224,6 +252,9 @@ struct FSolBuildResultsFactory
 
 	~FSolBuildResultsFactory()
 	{
+		// Union this build's deprecated-type markers before anyone reacts to the completed build.
+		Compiler.IngestDeprecatedVerseTypeUsageMarkers(*BuildResults);
+
 		// Inform our listeners that the build has finished
 		if (Compiler.ActiveResults)
 		{
@@ -783,6 +814,13 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 	{
 		return;
 	}
+	// Union this build's Verse-source deprecated/discontinued usage into the cook-wide accumulators before
+	// (re)registering the cook-finished lambda below. The lambda reads the accumulators live, so usage from
+	// every build in the cook is preserved even though each FSolBuildResults only sees the packages it
+	// compiled. Set-union is idempotent, so the extra calls from NotifyUseOf*Feature (which pass
+	// GetLastResults()) are harmless.
+	AccumulatedVerseDeprecatedDefinitions.Append(BuildResults->BuildStatistics.UsedDeprecatedDefinitions);
+	AccumulatedVerseDiscontinuedDefinitions.Append(BuildResults->BuildStatistics.UsedDiscontinuedDefinitions);
 	// Defer writing out the compile diagnostics metadata file until cooking is complete.
 	// This give things other than Verse compilation a chance to call FSolarisLoadCompiler::NotifyUseOfExperimentalFeature.
 	if (CookFinishedHandle.IsValid())
@@ -797,8 +835,6 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 		 NumPersistentExternalWriteWeakMaps = BuildResults->BuildStatistics.NumPersistentExternalWriteWeakMaps,
 		 NumEntitlementSubclasses = BuildResults->BuildStatistics.NumEntitlementSubclasses,
 		 UsedExperimentalDefinitions = BuildResults->BuildStatistics.UsedExperimentalDefinitions,
-		 UsedDeprecatedDefinitions = BuildResults->BuildStatistics.UsedDeprecatedDefinitions,
-		 UsedDiscontinuedDefinitions = BuildResults->BuildStatistics.UsedDiscontinuedDefinitions,
 		 NumPackagesCompiled = BuildResults->NumPackagesCompiled]
 		(UE::Cook::ICookInfo& CookInfo)
 		{
@@ -843,18 +879,40 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 				Writer.String(*UsedExperimentalDefinition, UsedExperimentalDefinition.Len());
 			}
 			Writer.EndArray();
+			Writer.Key(UTF8TEXT("bUsesDeprecatedDefinition"));
+			Writer.Bool(bUsesSerializedDeprecatedDefinition || !AccumulatedVerseDeprecatedDefinitions.IsEmpty());
+			Writer.Key(UTF8TEXT("bUsesSerializedDeprecatedDefinition"));
+			Writer.Bool(bUsesSerializedDeprecatedDefinition);
 			Writer.Key(UTF8TEXT("usedVerseDeprecatedDefinitions"));
 			Writer.StartArray();
-			for (const FUtf8String& UsedDeprecatedDefinition : UsedDeprecatedDefinitions)
+			for (const FUtf8String& UsedDeprecatedDefinition : AccumulatedVerseDeprecatedDefinitions)
 			{
 				Writer.String(*UsedDeprecatedDefinition, UsedDeprecatedDefinition.Len());
 			}
 			Writer.EndArray();
+			Writer.Key(UTF8TEXT("usedSerializedDeprecatedDefinitions"));
+			Writer.StartArray();
+			for (const FUtf8String& UsedSerializedDeprecatedDefinition : UsedSerializedDeprecatedDefinitions)
+			{
+				Writer.String(*UsedSerializedDeprecatedDefinition, UsedSerializedDeprecatedDefinition.Len());
+			}
+			Writer.EndArray();
+			Writer.Key(UTF8TEXT("bUsesDiscontinuedDefinition"));
+			Writer.Bool(bUsesSerializedDiscontinuedDefinition || !AccumulatedVerseDiscontinuedDefinitions.IsEmpty());
+			Writer.Key(UTF8TEXT("bUsesSerializedDiscontinuedDefinition"));
+			Writer.Bool(bUsesSerializedDiscontinuedDefinition);
 			Writer.Key(UTF8TEXT("usedVerseDiscontinuedDefinitions"));
 			Writer.StartArray();
-			for (const FUtf8String& UsedDiscontinuedDefinition : UsedDiscontinuedDefinitions)
+			for (const FUtf8String& UsedDiscontinuedDefinition : AccumulatedVerseDiscontinuedDefinitions)
 			{
 				Writer.String(*UsedDiscontinuedDefinition, UsedDiscontinuedDefinition.Len());
+			}
+			Writer.EndArray();
+			Writer.Key(UTF8TEXT("usedSerializedDiscontinuedDefinitions"));
+			Writer.StartArray();
+			for (const FUtf8String& UsedSerializedDiscontinuedDefinition : UsedSerializedDiscontinuedDefinitions)
+			{
+				Writer.String(*UsedSerializedDiscontinuedDefinition, UsedSerializedDiscontinuedDefinition.Len());
 			}
 			Writer.EndArray();
 			Writer.EndObject();
@@ -1319,6 +1377,84 @@ void FSolarisLoadCompilerModule::NotifyUseOfExperimentalFeature()
 	}
 }
 
+void FSolarisLoadCompilerModule::NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName)
+{
+	// Re-dump the diagnostics the first time we transition to "uses a non-Verse @deprecated definition"
+	// so the file gets written even when no Verse package was compiled (mirrors the experimental case).
+	// The name set + bool are read live (via `this`) by the deferred cook-finished lambda, so subsequent
+	// names recorded after that first dump are still emitted without re-dumping.
+	const bool bShouldDumpCompileDiagnostics = !bUsesSerializedDeprecatedDefinition;
+	bUsesSerializedDeprecatedDefinition = true;
+	UsedSerializedDeprecatedDefinitions.Add(MoveTemp(QualifiedDefinitionName));
+	if (bShouldDumpCompileDiagnostics)
+	{
+		DumpCompileDiagnostics(GetLastResults());
+	}
+}
+
+void FSolarisLoadCompilerModule::NotifyUseOfDiscontinuedFeature(FUtf8String QualifiedDefinitionName)
+{
+	// Mirrors NotifyUseOfDeprecatedFeature; see its comment. Routed to the discontinued bucket because the
+	// caller determined the DiscontinuedAtFNVersion cutoff has been reached for this cook.
+	const bool bShouldDumpCompileDiagnostics = !bUsesSerializedDiscontinuedDefinition;
+	bUsesSerializedDiscontinuedDefinition = true;
+	UsedSerializedDiscontinuedDefinitions.Add(MoveTemp(QualifiedDefinitionName));
+	if (bShouldDumpCompileDiagnostics)
+	{
+		DumpCompileDiagnostics(GetLastResults());
+	}
+}
+
+const ISolarisLoadCompilerModule::FDeprecatedVerseTypeUsageMarker* FSolarisLoadCompilerModule::FindDeprecatedVerseTypeUsageMarker(const FTopLevelAssetPath& ReflectedTypePath)
+{
+	return DeprecatedVerseTypeUsageMarkers.Find(ReflectedTypePath);
+}
+
+void FSolarisLoadCompilerModule::ForEachDeprecatedVerseTypeUsageMarker(TFunctionRef<void(const FTopLevelAssetPath& ReflectedTypePath, const FDeprecatedVerseTypeUsageMarker& Marker)> Visitor)
+{
+	for (const TPair<FTopLevelAssetPath, FDeprecatedVerseTypeUsageMarker>& Marker : DeprecatedVerseTypeUsageMarkers)
+	{
+		Visitor(Marker.Key, Marker.Value);
+	}
+}
+
+void FSolarisLoadCompilerModule::IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults)
+{
+	for (const Verse::FBuildStatistics::FDeprecatedTypeMarkerEntry& Entry : BuildResults.BuildStatistics.DeprecatedTypeMarkers)
+	{
+		const FString UPackagePath{Verse::Names::GetUPackagePath(FUtf8StringView{Entry.PackageName})};
+		if (UPackagePath.Len() >= NAME_SIZE)
+		{
+			// Codegen skips such packages entirely (linker glitch), so no UE type exists to mark.
+			continue;
+		}
+		// The module segments of a reflected type's name are joined with '_' for allow-native packages
+		// and '-' otherwise, in both VMs: native types are C++ identifiers (which cannot contain '-')
+		// and cooked content types use '-' (see FVerseSemanticTypeQuery::GetAssetName,
+		// VClass::GetOrCreateNativeType).
+		const TCHAR Separator = Entry.bPackageAllowsNative ? TEXT('_') : TEXT('-');
+		// Past the separator, both backends derive the object name identically: the package-relative
+		// scope path, collapsing a parametric class to its parametric-function scope.
+		FString ObjectName{Entry.PackageRelativePath};
+		ObjectName.ReplaceCharInline(TEXT('/'), Separator);
+		if (ObjectName.IsEmpty() || ObjectName.Len() >= NAME_SIZE)
+		{
+			continue;
+		}
+		UE_LOGF(LogSolLoadCompiler, Verbose, "Deprecated-type marker: %ls.%ls (%ls)",
+			*UPackagePath, *ObjectName,
+			Entry.bDiscontinued ? TEXT("Discontinued") : TEXT("Deprecated"));
+		DeprecatedVerseTypeUsageMarkers.Add(
+			FTopLevelAssetPath(FName(*UPackagePath), FName(*ObjectName)),
+			FDeprecatedVerseTypeUsageMarker{Entry.bDiscontinued, Entry.QualifiedName});
+	}
+	// An empty set here is indistinguishable from "nothing deprecated is referenced" in the telemetry
+	// output, so log every build: a zero marker count in a cook log where deprecations exist is the
+	// signature of an undercount bug.
+	UE_LOGF(LogSolLoadCompiler, Display, "Deprecated-type usage markers after build %d: %d from this build, %d total",
+		BuildResults.BuildId, BuildResults.BuildStatistics.DeprecatedTypeMarkers.Num(), DeprecatedVerseTypeUsageMarkers.Num());
+}
+
 void FSolarisLoadCompilerModule::SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes)
 {
 	BuildDiagnosticsToSuppress = MoveTemp(ReferenceCodes);
@@ -1461,6 +1597,23 @@ private:
 	}
 
 	virtual void NotifyUseOfExperimentalFeature() override
+	{
+	}
+
+	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) override
+	{
+	}
+
+	virtual void NotifyUseOfDiscontinuedFeature(FUtf8String QualifiedDefinitionName) override
+	{
+	}
+
+	virtual const FDeprecatedVerseTypeUsageMarker* FindDeprecatedVerseTypeUsageMarker(const FTopLevelAssetPath& ReflectedTypePath) override
+	{
+		return nullptr;
+	}
+
+	virtual void ForEachDeprecatedVerseTypeUsageMarker(TFunctionRef<void(const FTopLevelAssetPath& ReflectedTypePath, const FDeprecatedVerseTypeUsageMarker& Marker)> Visitor) override
 	{
 	}
 

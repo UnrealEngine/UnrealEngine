@@ -573,6 +573,15 @@ assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDef
             @deprecated{Message := "Use NewX instead.", DiscontinuedAtFNVersion := 2000}
             X:?c=false
 
+# Exactly at the cutoff already counts as discontinued (the comparison is >=)
+assert_valid(?ExpectUseOfDeprecatedDefinition:=false, ?ExpectUseOfDiscontinuedDefinition:=true):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2000):
+        snippet:
+            @deprecated{Message := "Use d instead.", DiscontinuedAtFNVersion := 2000}
+            c := class<computes>{}
+            @deprecated{Message := "Use NewX instead.", DiscontinuedAtFNVersion := 2000}
+            X:?c=false
+
 # Non-user-scope packages are not tracked: a PublicAPI package referencing a
 # @deprecated definition from another PublicAPI package emits no telemetry.
 assert_valid(?ExpectUseOfDeprecatedDefinition:=false, ?ExpectUseOfDiscontinuedDefinition:=false):

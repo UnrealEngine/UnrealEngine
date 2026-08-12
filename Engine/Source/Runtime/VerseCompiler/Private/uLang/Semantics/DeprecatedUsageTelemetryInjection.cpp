@@ -18,31 +18,17 @@ void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 	const CDefinition& Definition,
 	CDiagnostics& Diagnostics) const
 {
-	// Mirror the analyzer's ValidateDefinitionUseOrOverride: walk to the accessibility
-	// root (so parametric instantiations don't trip the GetAttributes ensure), then use
-	// GetDeprecatedSource so uses of definitions that live inside a @deprecated container
-	// are recorded the same way the analyzer warns about them. Reading IsDeprecated
-	// directly would miss propagation cases (member of a @deprecated module/class/etc.).
-	const CDefinition& AttrRoot = Definition.GetDefinitionAccessibilityRoot();
-	const CDefinition* DeprecatedSource = AttrRoot.GetDeprecatedSource();
-	if (!DeprecatedSource)
+	// Shared propagation-aware classification and identity, so this Verse-source path and the
+	// serialized-asset detection always agree on both the split and the key for the same API.
+	const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsageForTelemetry(
+		Definition, Program, static_cast<uint64_t>(Package._UploadedAtFNVersion));
+	if (Status == EDeprecatedUsageStatus::None)
 	{
 		return;
 	}
 
-	CUTF8String QualifiedName(
-		"%s/%s",
-		Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
-		Definition.AsNameCString());
-
-	// Payload (DiscontinuedAtFNVersion, Message) lives on whichever definition actually
-	// carries the @deprecated attribute - that's the leaf when it's directly marked, the
-	// enclosing container otherwise. Same source the analyzer reads when constructing the
-	// warning text, so the telemetry routing matches the warning routing.
-	const TOptional<uint64_t> CutoffVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), Program);
-	const bool bIsAtOrAboveCutoff = CutoffVersion.IsSet()
-		&& static_cast<uint64_t>(Package._UploadedAtFNVersion) >= CutoffVersion.GetValue();
-	if (bIsAtOrAboveCutoff)
+	CUTF8String QualifiedName = MakeQualifiedNameForUsageTelemetry(Definition);
+	if (Status == EDeprecatedUsageStatus::Discontinued)
 	{
 		Diagnostics.AppendUseOfDiscontinuedDefinition(Move(QualifiedName));
 	}
