@@ -1,56 +1,72 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TestNetSerializerFixture.h"
+#include "TestSoftPathNetSerializerFixture.h"
 #include "Iris/Serialization/SoftObjectNetSerializers.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/ReplicationSystem/ReplicatedTestObject.h"
 #include "UObject/SoftObjectPtr.h"
-#include "UObject/StrongObjectPtr.h"
-
-namespace UE::Net
-{
-
-FTestMessage& operator<<(FTestMessage& Message, const FSoftObjectPtr& SoftObjectPtr)
-{
-	return Message << SoftObjectPtr.ToString();
-}
-
-}
 
 namespace UE::Net::Private
 {
 
-static FTestMessage& PrintSoftObjectNetSerializerConfig(FTestMessage& Message, const FNetSerializerConfig& InConfig)
-{
-	return Message;
-}
-
-class FTestSoftObjectNetSerializer : public TTestNetSerializerFixture<PrintSoftObjectNetSerializerConfig, FSoftObjectPtr>
+class FTestSoftObjectNetSerializer : public TTestSoftPathNetSerializerFixture<FSoftObjectPtr>
 {
 public:
-	FTestSoftObjectNetSerializer() : Super(UE_NET_GET_SERIALIZER(FSoftObjectNetSerializer)) {}
+	FTestSoftObjectNetSerializer() : Super(UE_NET_GET_SERIALIZER(FSoftObjectNetSerializer), SerializerConfig) {}
 
-	void TestIsEqual();
-	void TestValidate();
-	void TestQuantize();
-	void TestSerialize();
-	void TestCloneDynamicState();
+	void TestQuantizedIsEqualComparesObjectReferences();
+	void TestQuantizeSwitchesBetweenObjectAndPath();
 
 protected:
-	virtual void SetUp() override;
-	virtual void TearDown() override;
+	typedef TTestSoftPathNetSerializerFixture<FSoftObjectPtr> Super;
 
-	void SetUpTestValues();
+	virtual void SetUpTestValues() override;
+	virtual FSoftObjectPtr MakeValue(const FString& PathString) const override { return FSoftObjectPtr(FSoftObjectPath(PathString)); }
 
-	typedef TTestNetSerializerFixture<PrintSoftObjectNetSerializerConfig, FSoftObjectPtr> Super;
-
-	TArray<FSoftObjectPtr> TestValues;
-	TArray<TStrongObjectPtr<UObject>> CreatedObjects;
-
-	// Serializer
-	static FSoftObjectNetSerializerConfig SerializerConfig;
+	static const FSoftObjectNetSerializerConfig SerializerConfig;
 };
 
-FSoftObjectNetSerializerConfig FTestSoftObjectNetSerializer::SerializerConfig;
+const FSoftObjectNetSerializerConfig FTestSoftObjectNetSerializer::SerializerConfig;
+
+void FTestSoftObjectNetSerializer::SetUpTestValues()
+{
+	TestValues.Add(FSoftObjectPtr());
+	// A value with a subobject path is followed by one without so the subpath allocation is reused and then released.
+	TestValues.Add(FSoftObjectPtr(FSoftObjectPath(TEXT("/Script/NonExistingPlugin.NonExistingClass:NonExistingInstance"))));
+	TestValues.Add(FSoftObjectPtr(FSoftObjectPath(TEXT("/Script/NonExistingPlugin.NonExistingClass"))));
+
+	// Non-stably named objects take the object reference path and are covered by the dedicated tests below.
+}
+
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestQuantize)
+{
+	TestQuantize();
+}
+
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestCloneDynamicState)
+{
+	TestCloneDynamicState();
+}
+
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestFreeDynamicState)
+{
+	TestFreeDynamicState();
+}
+
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestSerialize)
+{
+	TestSerialize();
+}
+
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestRoundtripSerialize)
+{
+	TestRoundtripSerialize();
+}
+
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestSerializeDelta)
+{
+	TestSerializeDelta();
+}
 
 UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestIsEqual)
 {
@@ -62,121 +78,72 @@ UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestValidate)
 	TestValidate();
 }
 
-UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestQuantize)
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestAssetPathIsTokenized)
 {
-	TestQuantize();
+	TestAssetPathIsTokenized();
 }
 
-UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestSerialize)
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestQuantizedEqualIgnoresTokenAuthority)
 {
-	TestSerialize();
+	TestQuantizedEqualIgnoresTokenAuthority();
 }
 
-UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestCloneDynamicState)
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestQuantizedIsEqualComparesObjectReferences)
 {
-	TestCloneDynamicState();
+	TestQuantizedIsEqualComparesObjectReferences();
 }
 
-void FTestSoftObjectNetSerializer::SetUp()
+UE_NET_TEST_FIXTURE(FTestSoftObjectNetSerializer, TestQuantizeSwitchesBetweenObjectAndPath)
 {
-	Super::SetUp();
+	TestQuantizeSwitchesBetweenObjectAndPath();
+}
 
-	if (TestValues.Num() == 0)
+void FTestSoftObjectNetSerializer::TestQuantizedIsEqualComparesObjectReferences()
+{
+	UTestReplicatedIrisObject* Object0 = Server->CreateObject<UTestReplicatedIrisObject>();
+	UTestReplicatedIrisObject* Object1 = Server->CreateObject<UTestReplicatedIrisObject>();
+	UE_NET_ASSERT_FALSE(Object0->IsFullNameStableForNetworking());
+
+	const FSoftObjectPtr Value0(Object0);
+	const FSoftObjectPtr Value1(Object1);
+
+	FNetExportContext::FBatchExports CurrentPacketBatchExports;
+	FNetExports::FExportScope ExportScope = NetExports.MakeExportScope(ServerNetSerializationContext, CurrentPacketBatchExports);
+
+	Quantize(ServerNetSerializationContext, Value0, StateBuffer0);
+	ON_SCOPE_EXIT { FreeDynamicState(ServerNetSerializationContext, StateBuffer0); };
+	Quantize(ServerNetSerializationContext, Value1, StateBuffer1);
+	ON_SCOPE_EXIT { FreeDynamicState(ServerNetSerializationContext, StateBuffer1); };
+	Quantize(ServerNetSerializationContext, Value0, StateBuffer2);
+	ON_SCOPE_EXIT { FreeDynamicState(ServerNetSerializationContext, StateBuffer2); };
+
+	// The quantized states hold object references rather than paths, so that is what has to be compared.
+	UE_NET_ASSERT_TRUE(IsQuantizedEqual(ServerNetSerializationContext, StateBuffer0, StateBuffer2));
+	UE_NET_ASSERT_FALSE(IsQuantizedEqual(ServerNetSerializationContext, StateBuffer0, StateBuffer1));
+}
+
+void FTestSoftObjectNetSerializer::TestQuantizeSwitchesBetweenObjectAndPath()
+{
+	UTestReplicatedIrisObject* Object = Server->CreateObject<UTestReplicatedIrisObject>();
+
+	const FSoftObjectPtr ObjectValue(Object);
+	const FSoftObjectPtr PathValue(FSoftObjectPath(TEXT("/Script/NonExistingPlugin.NonExistingClass:NonExistingInstance")));
+
+	FNetExportContext::FBatchExports CurrentPacketBatchExports;
+	FNetExports::FExportScope ExportScope = NetExports.MakeExportScope(ServerNetSerializationContext, CurrentPacketBatchExports);
+
+	ON_SCOPE_EXIT { FreeDynamicState(ServerNetSerializationContext, StateBuffer0); };
+
+	// Quantizing in place has to release the path allocation when switching to an object and rebuild it when switching back.
+	const FSoftObjectPtr ValueSequence[] = {PathValue, ObjectValue, PathValue, ObjectValue};
+	for (const FSoftObjectPtr& Value : ValueSequence)
 	{
-		SetUpTestValues();
-	}
-}
+		Quantize(ServerNetSerializationContext, Value, StateBuffer0);
+		UE_NET_ASSERT_FALSE(ServerNetSerializationContext.HasErrorOrOverflow());
 
-void FTestSoftObjectNetSerializer::TearDown()
-{
-	CreatedObjects.Reset();
-	TestValues.Reset();
-
-	Super::TearDown();
-}
-
-void FTestSoftObjectNetSerializer::SetUpTestValues()
-{
-	TestValues.Add(FSoftObjectPtr());
-	TestValues.Add(FSoftObjectPtr(FSoftObjectPath(TEXT("/Script/NonExistingPlugin.NonExistingClass:NonExistingInstance"))));
-
-	// Non-stably named objects are tested in TestObjectNetSerializer.cpp.
-}
-
-void FTestSoftObjectNetSerializer::TestValidate()
-{
-	{
-		TArray<bool> ExpectedResults;
-		ExpectedResults.Init(true, TestValues.Num());
-
-		const bool bSuccess = Super::TestValidate(TestValues.GetData(), ExpectedResults.GetData(), TestValues.Num(), SerializerConfig);
-		if (!bSuccess)
-		{
-			return;
-		}
-	}
-}
-
-void FTestSoftObjectNetSerializer::TestIsEqual()
-{
-	const int32 TestValueCount = TestValues.Num();
-
-	TArray<FSoftObjectPtr> CompareValues[2];
-	TArray<bool> ExpectedResults[2];
-
-	CompareValues[0] = TestValues;
-	ExpectedResults[0].Init(true, TestValueCount);
-
-	CompareValues[1].Reserve(TestValueCount);
-	ExpectedResults[1].Reserve(TestValueCount);
-	for (const FSoftObjectPtr& Value : TestValues)
-	{
-		const int32 ValueIndex = static_cast<int32>(&Value - TestValues.GetData());
-		const int32 NextValueIndex = (ValueIndex + 1U) % TestValueCount;
-		CompareValues[1].Add(TestValues[NextValueIndex]);
-		ExpectedResults[1].Add(TestValues[ValueIndex] == TestValues[NextValueIndex]);
-	}
-
-	// Do two rounds of testing per config, one where we compare each value with itself and one where we compare against another value.
-	for (SIZE_T TestRoundIt : {0, 1})
-	{
-		// Do both quantized and regular compares
-		for (const bool bQuantizedCompare : {true, false})
-		{
-			const bool bSuccess = Super::TestIsEqual(TestValues.GetData(), CompareValues[TestRoundIt].GetData(), ExpectedResults[TestRoundIt].GetData(), TestValueCount, SerializerConfig, bQuantizedCompare);
-			if (!bSuccess)
-			{
-				return;
-			}
-		}
-	}
-}
-
-void FTestSoftObjectNetSerializer::TestQuantize()
-{
-	const bool bSuccess = Super::TestQuantize(TestValues.GetData(), TestValues.Num(), SerializerConfig);
-	if (!bSuccess)
-	{
-		return;
-	}
-}
-
-void FTestSoftObjectNetSerializer::TestSerialize()
-{
-	constexpr bool bQuantizedCompare = false;
-	const bool bSuccess = Super::TestSerialize(TestValues.GetData(), TestValues.GetData(), TestValues.Num(), SerializerConfig, bQuantizedCompare);
-	if (!bSuccess)
-	{
-		return;
-	}
-}
-
-void FTestSoftObjectNetSerializer::TestCloneDynamicState()
-{
-	const bool bSuccess = Super::TestCloneDynamicState(TestValues.GetData(), TestValues.Num(), SerializerConfig);
-	if (!bSuccess)
-	{
-		return;
+		FSoftObjectPtr DequantizedValue;
+		Dequantize(ServerNetSerializationContext, StateBuffer0, DequantizedValue);
+		UE_NET_ASSERT_TRUE(IsEqual(ServerNetSerializationContext, Value, DequantizedValue));
 	}
 }
 

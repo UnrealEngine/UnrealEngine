@@ -2,23 +2,88 @@
 
 #include "Iris/Serialization/SoftObjectNetSerializers.h"
 #include "Iris/Core/NetObjectReference.h"
+#include "Iris/ReplicationSystem/NameTokenStore.h"
+#include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/InternalNetSerializer.h"
+#include "Iris/Serialization/NetBitStreamReader.h"
+#include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/NetExportContext.h"
 #include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 #include "Iris/Serialization/QuantizedObjectReference.h"
 #include "Iris/Serialization/StringNetSerializerUtils.h"
 #include "Templates/IsPODType.h"
 #include "UObject/SoftObjectPtr.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoftObjectNetSerializers)
 
+namespace UE::Net::Private
+{
+
+// Zeroed memory represents a null FSoftObjectPath.
+struct FSoftObjectPathNetSerializerQuantizedType
+{
+	// Invalid tokens mean there is no asset path.
+	FNetToken PackageNameToken;
+	FNetToken AssetNameToken;
+	FStringNetSerializerBase::QuantizedType SubPath;
+};
+
+}
+
+template<> struct TIsPODType<UE::Net::Private::FSoftObjectPathNetSerializerQuantizedType> { enum { Value = true }; };
+
+static_assert(sizeof(UE::Net::Private::FSoftObjectPathNetSerializerQuantizedType) == 24U, "Unexpected padding in quantized soft object path");
+
+namespace UE::Net::Private
+{
+
+/**
+ * Shared implementation for the FSoftObjectPath based serializers.
+ *
+ * A FSoftObjectPath is a package FName plus an asset FName, and an optional subobject path. Instead of flattening the
+ * asset path into a string for every replicated value the two FNames are registered in the NetTokenStore, so a repeated
+ * path costs a token reference rather than the full text. Subobject paths keep the plain string encoding and are only
+ * present on the wire when non-empty.
+ */
+struct FSoftObjectPathNetSerializerBase : public FStringNetSerializerBase
+{
+	// Traits
+	static constexpr bool bHasDynamicState = true;
+
+	// Types
+	typedef FSoftObjectPathNetSerializerQuantizedType FQuantizedType;
+	typedef FQuantizedType QuantizedType;
+
+	static void Serialize(FNetSerializationContext&, const FNetSerializeArgs& Args);
+	static void Deserialize(FNetSerializationContext&, const FNetDeserializeArgs& Args);
+
+	static void CloneDynamicState(FNetSerializationContext&, const FNetCloneDynamicStateArgs&);
+	static void FreeDynamicState(FNetSerializationContext&, const FNetFreeDynamicStateArgs&);
+
+protected:
+	typedef FStringNetSerializerBase StringBase;
+
+	static void QuantizePath(FNetSerializationContext&, const FNetQuantizeArgs&, const FSoftObjectPath& Source);
+	static void DequantizePath(FNetSerializationContext&, const FNetDequantizeArgs&, FSoftObjectPath& Target);
+
+	static bool IsQuantizedEqual(FNetSerializationContext&, const FNetIsEqualArgs&);
+	static bool ValidatePath(FNetSerializationContext&, const FNetValidateArgs&, const FSoftObjectPath& Source);
+
+private:
+	static bool AreNameTokensEqual(FNetSerializationContext&, FNetToken Token0, FNetToken Token1);
+	static FName ResolveNameToken(FNetSerializationContext&, FNetToken);
+};
+
+}
 
 namespace UE::Net
 {
 
 struct FFSoftObjectNetSerializerQuantizedData
 {
-	Private::FStringNetSerializerBase::QuantizedType Path;
+	Private::FSoftObjectPathNetSerializerBase::QuantizedType Path;
 	FQuantizedObjectReference ObjectReference;
 	bool bIsObject;
 	uint8 Padding[7];
@@ -31,7 +96,7 @@ template<> struct TIsPODType<UE::Net::FFSoftObjectNetSerializerQuantizedData> { 
 namespace UE::Net
 {
 
-struct FSoftObjectNetSerializer : public Private::FStringNetSerializerBase
+struct FSoftObjectNetSerializer : public Private::FSoftObjectPathNetSerializerBase
 {
 	// Version
 	static const uint32 Version = 0;
@@ -65,14 +130,14 @@ struct FSoftObjectNetSerializer : public Private::FStringNetSerializerBase
 	static void CollectNetReferences(FNetSerializationContext&, const FNetCollectReferencesArgs&);
 
 private:
-	typedef Private::FStringNetSerializerBase Super;
+	typedef Private::FSoftObjectPathNetSerializerBase Super;
 
 	inline static const FNetSerializer* ObjectNetSerializer = &UE_NET_GET_SERIALIZER(FObjectNetSerializer);
 	inline static const FNetSerializerConfig* ObjectNetSerializerConfig = UE_NET_GET_SERIALIZER_DEFAULT_CONFIG(FObjectNetSerializer);
 };
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FSoftObjectNetSerializer);
 
-struct FSoftObjectPathNetSerializer : public Private::FStringNetSerializerBase
+struct FSoftObjectPathNetSerializer : public Private::FSoftObjectPathNetSerializerBase
 {
 	// Version
 	static const uint32 Version = 0;
@@ -92,7 +157,7 @@ struct FSoftObjectPathNetSerializer : public Private::FStringNetSerializerBase
 };
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FSoftObjectPathNetSerializer);
 
-struct FSoftClassPathNetSerializer : public Private::FStringNetSerializerBase
+struct FSoftClassPathNetSerializer : public Private::FSoftObjectPathNetSerializerBase
 {
 	// Version
 	static const uint32 Version = 0;
@@ -112,6 +177,220 @@ struct FSoftClassPathNetSerializer : public Private::FStringNetSerializerBase
 };
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FSoftClassPathNetSerializer);
 const FSoftClassPathNetSerializer::ConfigType FSoftClassPathNetSerializer::DefaultConfig;
+
+}
+
+namespace UE::Net::Private
+{
+
+// FSoftObjectPathNetSerializerBase
+void FSoftObjectPathNetSerializerBase::Serialize(FNetSerializationContext& Context, const FNetSerializeArgs& Args)
+{
+	// NetTokens are connection specific and must not be baked into the default state.
+	if (Context.IsInitializingDefaultState())
+	{
+		return;
+	}
+
+	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
+
+	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+	const bool bHasAssetPath = Value.PackageNameToken.IsValid() || Value.AssetNameToken.IsValid();
+	if (Writer->WriteBool(bHasAssetPath))
+	{
+		FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+		TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context, Value.PackageNameToken);
+		TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context, Value.AssetNameToken);
+
+		FNetTokenStore::AppendExport(Context, Value.PackageNameToken);
+		FNetTokenStore::AppendExport(Context, Value.AssetNameToken);
+	}
+
+	if (Writer->WriteBool(Value.SubPath.ElementCount > 0))
+	{
+		FNetSerializeArgs SubPathArgs = Args;
+		SubPathArgs.NetSerializerConfig = 0;
+		SubPathArgs.Source = reinterpret_cast<NetSerializerValuePointer>(&Value.SubPath);
+		StringBase::Serialize(Context, SubPathArgs);
+	}
+}
+
+void FSoftObjectPathNetSerializerBase::Deserialize(FNetSerializationContext& Context, const FNetDeserializeArgs& Args)
+{
+	if (Context.IsInitializingDefaultState())
+	{
+		return;
+	}
+
+	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
+
+	FNetToken PackageNameToken;
+	FNetToken AssetNameToken;
+	if (Reader->ReadBool())
+	{
+		FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+		PackageNameToken = TokenStore->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
+		AssetNameToken = TokenStore->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
+	}
+
+	const bool bHasSubPath = Reader->ReadBool();
+	if (Reader->IsOverflown())
+	{
+		return;
+	}
+
+	Target.PackageNameToken = PackageNameToken;
+	Target.AssetNameToken = AssetNameToken;
+
+	if (bHasSubPath)
+	{
+		FNetDeserializeArgs SubPathArgs = Args;
+		SubPathArgs.NetSerializerConfig = 0;
+		SubPathArgs.Target = reinterpret_cast<NetSerializerValuePointer>(&Target.SubPath);
+		StringBase::Deserialize(Context, SubPathArgs);
+	}
+	else
+	{
+		// An absent subpath must leave the canonical empty string behind.
+		FNetFreeDynamicStateArgs FreeArgs = {};
+		FreeArgs.Source = reinterpret_cast<NetSerializerValuePointer>(&Target.SubPath);
+		StringBase::FreeDynamicState(Context, FreeArgs);
+	}
+}
+
+void FSoftObjectPathNetSerializerBase::CloneDynamicState(FNetSerializationContext& Context, const FNetCloneDynamicStateArgs& Args)
+{
+	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
+	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	Target = Source;
+
+	FNetCloneDynamicStateArgs CloneArgs = Args;
+	CloneArgs.NetSerializerConfig = 0;
+	CloneArgs.Source = NetSerializerValuePointer(&Source.SubPath);
+	CloneArgs.Target = NetSerializerValuePointer(&Target.SubPath);
+	StringBase::CloneDynamicState(Context, CloneArgs);
+}
+
+void FSoftObjectPathNetSerializerBase::FreeDynamicState(FNetSerializationContext& Context, const FNetFreeDynamicStateArgs& Args)
+{
+	QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Source);
+
+	FNetFreeDynamicStateArgs FreeArgs = Args;
+	FreeArgs.NetSerializerConfig = 0;
+	FreeArgs.Source = NetSerializerValuePointer(&Value.SubPath);
+	StringBase::FreeDynamicState(Context, FreeArgs);
+}
+
+void FSoftObjectPathNetSerializerBase::QuantizePath(FNetSerializationContext& Context, const FNetQuantizeArgs& Args, const FSoftObjectPath& Source)
+{
+	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	const FTopLevelAssetPath AssetPath = Source.GetAssetPath();
+	const FName PackageName = AssetPath.GetPackageName();
+	const FName AssetName = AssetPath.GetAssetName();
+	// Both names are none for a null path.
+	const bool bHasAssetPath = !PackageName.IsNone() || !AssetName.IsNone();
+
+	FNetToken PackageNameToken;
+	FNetToken AssetNameToken;
+	if (bHasAssetPath)
+	{
+		FNameTokenStore* NameTokenStore = Context.GetNetTokenStore()->GetDataStore<FNameTokenStore>();
+		PackageNameToken = NameTokenStore->GetOrCreateToken(PackageName);
+		AssetNameToken = NameTokenStore->GetOrCreateToken(AssetName);
+		if (!PackageNameToken.IsValid() || !AssetNameToken.IsValid()) [[unlikely]]
+		{
+			PackageNameToken = FNetToken();
+			AssetNameToken = FNetToken();
+		}
+	}
+
+	// Quantized in place so any existing allocation is reused rather than leaked.
+	FNetQuantizeArgs SubPathArgs = Args;
+	SubPathArgs.NetSerializerConfig = 0;
+	SubPathArgs.Source = 0;
+	SubPathArgs.Target = reinterpret_cast<NetSerializerValuePointer>(&Target.SubPath);
+	StringBase::Quantize(Context, SubPathArgs, FString(Source.GetSubPathUtf8String()));
+
+	Target.PackageNameToken = PackageNameToken;
+	Target.AssetNameToken = AssetNameToken;
+}
+
+void FSoftObjectPathNetSerializerBase::DequantizePath(FNetSerializationContext& Context, const FNetDequantizeArgs& Args, FSoftObjectPath& Target)
+{
+	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
+
+	// An invalid token resolves to none.
+	const FName PackageName = ResolveNameToken(Context, Source.PackageNameToken);
+	const FName AssetName = ResolveNameToken(Context, Source.AssetNameToken);
+
+	FString SubPathString;
+	FNetDequantizeArgs SubPathArgs = Args;
+	SubPathArgs.NetSerializerConfig = 0;
+	SubPathArgs.Source = reinterpret_cast<NetSerializerValuePointer>(&Source.SubPath);
+	SubPathArgs.Target = 0;
+	StringBase::Dequantize(Context, SubPathArgs, SubPathString);
+
+	// A null FTopLevelAssetPath and an empty subpath assign a null path.
+	Target.SetPath(FTopLevelAssetPath(PackageName, AssetName), FUtf8String(MoveTemp(SubPathString)));
+}
+
+bool FSoftObjectPathNetSerializerBase::IsQuantizedEqual(FNetSerializationContext& Context, const FNetIsEqualArgs& Args)
+{
+	const QuantizedType& Value0 = *reinterpret_cast<const QuantizedType*>(Args.Source0);
+	const QuantizedType& Value1 = *reinterpret_cast<const QuantizedType*>(Args.Source1);
+
+	if (!AreNameTokensEqual(Context, Value0.PackageNameToken, Value1.PackageNameToken) ||
+		!AreNameTokensEqual(Context, Value0.AssetNameToken, Value1.AssetNameToken))
+	{
+		return false;
+	}
+
+	FNetIsEqualArgs SubPathArgs = Args;
+	SubPathArgs.NetSerializerConfig = 0;
+	SubPathArgs.Source0 = reinterpret_cast<NetSerializerValuePointer>(&Value0.SubPath);
+	SubPathArgs.Source1 = reinterpret_cast<NetSerializerValuePointer>(&Value1.SubPath);
+	return StringBase::IsQuantizedEqual(Context, SubPathArgs);
+}
+
+bool FSoftObjectPathNetSerializerBase::ValidatePath(FNetSerializationContext& Context, const FNetValidateArgs& Args, const FSoftObjectPath& Source)
+{
+	// The asset path is replicated as FName tokens, so only the subobject path is constrained by the string encoding.
+	FNetValidateArgs SubPathArgs = Args;
+	SubPathArgs.NetSerializerConfig = 0;
+	return StringBase::Validate(Context, SubPathArgs, FString(Source.GetSubPathUtf8String()));
+}
+
+bool FSoftObjectPathNetSerializerBase::AreNameTokensEqual(FNetSerializationContext& Context, FNetToken Token0, FNetToken Token1)
+{
+	if (Token0 == Token1)
+	{
+		return true;
+	}
+
+	// A locally assigned token and an authority assigned one can name the same FName, so they must be resolved to compare.
+	if (Token0.IsAssignedByAuthority() != Token1.IsAssignedByAuthority())
+	{
+		return ResolveNameToken(Context, Token0) == ResolveNameToken(Context, Token1);
+	}
+
+	return false;
+}
+
+FName FSoftObjectPathNetSerializerBase::ResolveNameToken(FNetSerializationContext& Context, FNetToken NetToken)
+{
+	FInternalNetSerializationContext* InternalContext = Context.GetInternalContext();
+	FNameTokenStore* NameTokenStore = Context.GetNetTokenStore()->GetDataStore<FNameTokenStore>();
+	return NameTokenStore->ResolveToken(NetToken, InternalContext->ResolveContext.RemoteNetTokenStoreState);
+}
+
+}
+
+namespace UE::Net
+{
 
 // FSoftObjectNetSerializer
 void FSoftObjectNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
@@ -142,13 +421,14 @@ void FSoftObjectNetSerializer::Quantize(FNetSerializationContext& Context, const
 	}
 	else
 	{
-		const FSoftObjectPath& SoftObjectPath = Source.GetUniqueID();
-		const FString& SoftObjectPathString = SoftObjectPath.ToString();
+		// Reuse memory.
+		TempValue.Path = Target.Path;
 
 		FNetQuantizeArgs QuantizeArgs = Args;
+		QuantizeArgs.NetSerializerConfig = 0;
 		QuantizeArgs.Source = 0;
 		QuantizeArgs.Target = reinterpret_cast<NetSerializerValuePointer>(&TempValue.Path);
-		FStringNetSerializerBase::Quantize(Context, QuantizeArgs, SoftObjectPathString);
+		Super::QuantizePath(Context, QuantizeArgs, Source.GetUniqueID());
 	}
 
 	Target = TempValue;
@@ -168,17 +448,19 @@ void FSoftObjectNetSerializer::Dequantize(FNetSerializationContext& Context, con
 		DequantizeArgs.Source = reinterpret_cast<NetSerializerValuePointer>(&Source.ObjectReference);
 		DequantizeArgs.Target = reinterpret_cast<NetSerializerValuePointer>(&Object);
 		ObjectNetSerializer->Dequantize(Context, DequantizeArgs);
-		
-		// This will release any previous weak object and create the unique ID as well. 
+
+		// This will release any previous weak object and create the unique ID as well.
 		Target = Object;
 	}
 	else
 	{
-		FString SoftObjectPathString;
-		Super::Dequantize(Context, Args, SoftObjectPathString);
+		FNetDequantizeArgs DequantizeArgs = Args;
+		DequantizeArgs.NetSerializerConfig = 0;
+		DequantizeArgs.Source = reinterpret_cast<NetSerializerValuePointer>(&Source.Path);
+		DequantizeArgs.Target = 0;
 
 		Target.ResetWeakPtr();
-		Target.GetUniqueID().SetPath(MoveTemp(SoftObjectPathString));
+		Super::DequantizePath(Context, DequantizeArgs, Target.GetUniqueID());
 	}
 
 	Target.GetUniqueID().FixupForPIE();
@@ -267,16 +549,17 @@ bool FSoftObjectNetSerializer::IsEqual(FNetSerializationContext& Context, const 
 		{
 			FNetIsEqualArgs EqualArgs = Args;
 			EqualArgs.NetSerializerConfig = ObjectNetSerializerConfig;
-			EqualArgs.Source0 = reinterpret_cast<NetSerializerValuePointer>(&Source0.Path);
-			EqualArgs.Source1 = reinterpret_cast<NetSerializerValuePointer>(&Source1.Path);
+			EqualArgs.Source0 = reinterpret_cast<NetSerializerValuePointer>(&Source0.ObjectReference);
+			EqualArgs.Source1 = reinterpret_cast<NetSerializerValuePointer>(&Source1.ObjectReference);
 			return ObjectNetSerializer->IsEqual(Context, EqualArgs);
 		}
 		else
 		{
 			FNetIsEqualArgs EqualArgs = Args;
+			EqualArgs.NetSerializerConfig = 0;
 			EqualArgs.Source0 = reinterpret_cast<NetSerializerValuePointer>(&Source0.Path);
 			EqualArgs.Source1 = reinterpret_cast<NetSerializerValuePointer>(&Source1.Path);
-			return Super::IsQuantizedEqual(Context, Args);
+			return Super::IsQuantizedEqual(Context, EqualArgs);
 		}
 	}
 	else
@@ -285,8 +568,7 @@ bool FSoftObjectNetSerializer::IsEqual(FNetSerializationContext& Context, const 
 		const SourceType& Source1 = *reinterpret_cast<const SourceType*>(Args.Source1);
 		const FString& SoftObjectPathString0 = Source0.GetUniqueID().ToString();
 		const FString& SoftObjectPathString1 = Source1.GetUniqueID().ToString();
-		// Might not need case sensitive string compare, but not having it would require the quantization to
-		// transform the string to lowercase first.
+		// Case sensitive, unlike the quantized comparison, which folds the asset path's case via FName.
 		return SoftObjectPathString0.Equals(SoftObjectPathString1, ESearchCase::CaseSensitive);
 	}
 }
@@ -294,9 +576,7 @@ bool FSoftObjectNetSerializer::IsEqual(FNetSerializationContext& Context, const 
 bool FSoftObjectNetSerializer::Validate(FNetSerializationContext& Context, const FNetValidateArgs& Args)
 {
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
-	const FSoftObjectPath& SoftObjectPath = Source.GetUniqueID();
-	const FString& SoftObjectPathString = SoftObjectPath.ToString();
-	return FStringNetSerializerBase::Validate(Context, Args, SoftObjectPathString);
+	return Super::ValidatePath(Context, Args, Source.GetUniqueID());
 }
 
 void FSoftObjectNetSerializer::CloneDynamicState(FNetSerializationContext& Context, const FNetCloneDynamicStateArgs& Args)
@@ -346,17 +626,13 @@ void FSoftObjectNetSerializer::CollectNetReferences(FNetSerializationContext&, c
 void FSoftObjectPathNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
 {
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
-	const FString& SoftObjectPathString = Source.ToString();
-	return FStringNetSerializerBase::Quantize(Context, Args, SoftObjectPathString);
+	return QuantizePath(Context, Args, Source);
 }
 
 void FSoftObjectPathNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
-	FString SoftObjectPathString;
-	FStringNetSerializerBase::Dequantize(Context, Args, SoftObjectPathString);
-
 	SourceType& Target = *reinterpret_cast<SourceType*>(Args.Target);
-	Target.SetPath(SoftObjectPathString);
+	DequantizePath(Context, Args, Target);
 }
 
 bool FSoftObjectPathNetSerializer::IsEqual(FNetSerializationContext& Context, const FNetIsEqualArgs& Args)
@@ -378,25 +654,20 @@ bool FSoftObjectPathNetSerializer::IsEqual(FNetSerializationContext& Context, co
 bool FSoftObjectPathNetSerializer::Validate(FNetSerializationContext& Context, const FNetValidateArgs& Args)
 {
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
-	const FString& SoftObjectPathString = Source.ToString();
-	return FStringNetSerializerBase::Validate(Context, Args, SoftObjectPathString);
+	return ValidatePath(Context, Args, Source);
 }
 
 // FSoftClassPathNetSerializer
 void FSoftClassPathNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
 {
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
-	const FString& SoftClassPathString = Source.ToString();
-	return FStringNetSerializerBase::Quantize(Context, Args, SoftClassPathString);
+	return QuantizePath(Context, Args, Source);
 }
 
 void FSoftClassPathNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
-	FString SoftClassPathString;
-	FStringNetSerializerBase::Dequantize(Context, Args, SoftClassPathString);
-
 	SourceType& Target = *reinterpret_cast<SourceType*>(Args.Target);
-	Target.SetPath(SoftClassPathString);
+	DequantizePath(Context, Args, Target);
 }
 
 bool FSoftClassPathNetSerializer::IsEqual(FNetSerializationContext& Context, const FNetIsEqualArgs& Args)
@@ -418,9 +689,7 @@ bool FSoftClassPathNetSerializer::IsEqual(FNetSerializationContext& Context, con
 bool FSoftClassPathNetSerializer::Validate(FNetSerializationContext& Context, const FNetValidateArgs& Args)
 {
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
-	const FString& SoftClassPathString0 = Source.ToString();
-	return Private::FStringNetSerializerBase::Validate(Context, Args, SoftClassPathString0);
+	return ValidatePath(Context, Args, Source);
 }
 
 }
-
