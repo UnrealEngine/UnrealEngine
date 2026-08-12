@@ -1216,9 +1216,8 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 		Telemetry.AllocatorErrors = TelemetryAllocatorErrors;
 		Telemetry.bInGameplay = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay);
 	}
-
-	static IConsoleVariable* UseDLBWManagerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("iax.UseDLBWManager"));
-	Telemetry.bEnforcing = UseDLBWManagerCVar ? UseDLBWManagerCVar->GetBool() : false;
+	
+	Telemetry.bEnforcing = HasValueEnforcementPassed();
 	Telemetry.RolloutPercentage = DefinedConfig.RolloutPercentage;
 	Telemetry.BandwidthPercentage = DefinedConfig.BandwidthProportionToUse;
 	Telemetry.MinGameplayReserveKbps = MinReservedGameplayBandwidthKbps;
