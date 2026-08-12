@@ -25,6 +25,7 @@
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
 #include "Tests/AutomationCommon.h"
+#include "TransformEntityComponent.h"
 
 #define TEST_NAME_ROOT "System.Engine.SceneGraph.Mass"
 
@@ -35,6 +36,7 @@
 // The TransformPublication scenarios cover the other deferral: marking an entity dirty and publishing its FTransformFragment are separate steps,
 // with LegacyPathPublishesInline covering the SceneGraph.Mass.DeferTransformPublication rollback.
 // The PendingDestroy scenario covers the teardown gating: element removals no-op between MarkMassEntityPendingDestroy and DestroyMassEntity.
+// LateComponentAddBuildsEntity covers the reentrance gating: a contribution made while adding components to an in-scene entity must still build the Mass entity.
 namespace SceneGraphMassTests
 {
 
@@ -239,6 +241,36 @@ bool FSceneGraphMassSyncCreationTest::RunTest(const FString& Parameters)
 	UTEST_TRUE(TEXT("The initial transform value is applied"), Fragment->GetTransform().Equals(Fixture.InitialTransform));
 	UTEST_EQUAL(TEXT("The signal raised from the creation observer is delivered exactly once by the build"), MidBuildSignalCount, 1);
 	UTEST_EQUAL(TEXT("The mid-build signal is delivered after the initial values are applied"), LocationAtDelivery, Fixture.InitialTransform.GetLocation());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A component added to an entity already in the scene contributes during NotifyInitialized,
+// where the reentrance state hides IsInScene() from the late-creation branch.
+// The add itself must consume the accumulated state and build the Mass entity.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLateComponentAddTest, TEST_NAME_ROOT ".LateComponentAddBuildsEntity", WorldTestFlags)
+bool FSceneGraphMassLateComponentAddTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	// CreateEntityNative scene-adds immediately, so the child reaches the scene componentless: its own AddedToScene pass finds no accumulated state and leaves none behind.
+	verse::entity* Child = Fixture.RootEntity->CreateEntityNative<verse::entity>();
+	UTEST_NOT_NULL(TEXT("The componentless child is created"), Child);
+	UTEST_TRUE(TEXT("The componentless child is in the scene"), Child->IsInScene());
+	UTEST_FALSE(TEXT("The componentless child has no Mass entity"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+
+	verse::transform_component* TransformComponent = NewObject<verse::transform_component>(Child, NAME_None, RF_Transient);
+	UTEST_TRUE(TEXT("Adding a transform component to the in-scene entity succeeds"), Child->AddComponentsNative({ TransformComponent }));
+
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The contribution made during the add builds the Mass entity"), View.IsValid());
+	UTEST_NOT_NULL(TEXT("The transform fragment contributed during the add is present"), View.GetFragmentDataPtr<FTransformFragment>());
 	return true;
 }
 

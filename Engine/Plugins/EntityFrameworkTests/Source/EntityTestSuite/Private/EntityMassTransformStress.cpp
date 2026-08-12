@@ -210,11 +210,6 @@ static verse::transform_component* CreateStressEntityUnder(TNotNull<verse::entit
 	}
 
 	OutEntity->AddComponentsNative(ComponentsToAdd);
-
-	// Adding components while the entity is already in the scene leaves their Mass contribution pending
-	// (the reentrance state during AddComponent defeats the late-creation branch in GetOrCreateState),
-	// so touch the state again now that the add completed, which advances the aggregator to the owning entity's current state.
-	UE::SceneGraphAPI::Mass::GetOrCreateMassState(OutEntity);
 	return TransformComponent;
 }
 

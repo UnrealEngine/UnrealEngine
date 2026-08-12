@@ -3151,10 +3151,14 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 
 	if (bShouldNotifyAddedToScene)
 	{
-		// This will limit the newly added component to AddedToScene 
+		// This will limit the newly added component to AddedToScene
 		// and the rest of the notification for the newly added components will also be handled in the next phase
 		NotificationStateForReentrance = EEntityNotificationState::AddingToScene;
 		TNotNull<UWorld*> WorldRef = GetWorldChecked();
+
+		// Consume the contributions accumulated during NotifyInitialized, mirroring AddedToScene, so live-mutations observe a valid Mass entity handle.
+		UE::SceneGraphAPI::Mass::EnsureMassEntityCreated(this);
+
 		for (TNotNull<component*> NewComponent : NewComponents)
 		{
 			NewComponent->NotifyAddedToScene(WorldRef);
@@ -3456,10 +3460,13 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 		{
 			TNotNull<UWorld*> WorldRef = GetWorldChecked();
 
-			// This will limit the newly added component to AddedToScene 
+			// This will limit the newly added component to AddedToScene
 			// and the rest of the notification for the newly added components will also be handled in the next phase
 			NotificationStateForReentrance = EEntityNotificationState::AddingToScene;
-	
+
+			// Same consume point as AddComponentsInternal: build the Mass entity from any accumulated contributions before the AddedToScene notifications.
+			UE::SceneGraphAPI::Mass::EnsureMassEntityCreated(this);
+
 			ComponentToSync->NotifyAddedToScene(GetWorldChecked());
 	
 			// Entities and components could have been added as a result of the previous NotifyInitialized
