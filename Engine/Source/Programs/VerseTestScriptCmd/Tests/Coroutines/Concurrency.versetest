@@ -1532,6 +1532,8 @@ TestRollbackNativeDefer(Task:task(void))<suspends>:int=
     # Roll back the resume, then run the defer again for task termination.
     Err()
 
+# Expects no particular diagnostic: with AutoRTFM active, the resume carrying Err() is rolled back, so it never
+# commits. With AutoRTFM disabled, there is no rollback and it raises ErrorRequested.
 assert_runtime_error:
     Task := spawn{NextTick()}
     spawn{TestRollbackNativeDefer(Task)}

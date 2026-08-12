@@ -46,6 +46,7 @@ enum class ERuntimeDiagnostic : uint16_t
 #define VISIT_DIAGNOSTIC(Severity, EnumName, Description) EnumName,
 	VERSE_RUNTIME_GLITCH_ENUM_DIAGNOSTICS(VISIT_DIAGNOSTIC)
 #undef VISIT_DIAGNOSTIC
+	DiagnosticCount
 };
 
 enum class ERuntimeDiagnosticSeverity : uint8_t

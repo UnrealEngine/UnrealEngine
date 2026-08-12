@@ -7,7 +7,7 @@ RaiseRuntimeErrorForCallstackTest()<computes><decides>:void =
     Err("Runtime error for callstack test")
 
 # Step 1: raise a runtime error and capture its callstack.
-assert_runtime_error:
+assert_runtime_error("ErrorRequested"):
     RaiseRuntimeErrorForCallstackTest[]
 
 # Step 2: verify that the runtime error's callstack is correct.

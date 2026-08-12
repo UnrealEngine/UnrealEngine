@@ -124,6 +124,11 @@ enum class EAssertType
 struct SAssert
 {
     uLang::TArray<uLang::CUTF8String> _AssertOptions;
+
+    // The diagnostic the runtime error must match, from the name in the option clause. Unset means any
+    // runtime error satisfies the assert.
+    ::TOptional<Verse::ERuntimeDiagnostic> _ExpectedRuntimeError;
+
     EAssertType _AssertType;
     Verse::SLocus _Locus;
 
@@ -143,6 +148,43 @@ struct SRuntimeErrorInfo
 {
     Verse::ERuntimeDiagnostic Diagnostic;
     FString Message;
+};
+
+// Resolves the diagnostic name an assert may name to its `ERuntimeDiagnostic` value. Names are written
+// without the `ErrRuntime_` prefix most enumerators carry; `ErrorRequested` and `WarningRequested` have no
+// prefix and are spelled in full.
+::TOptional<Verse::ERuntimeDiagnostic> FindRuntimeDiagnosticByName(const uLang::CUTF8String& Name)
+{
+    const uLang::CUTF8StringView Prefix("ErrRuntime_");
+    for (uint16_t Index = 0; Index < uint16_t(Verse::ERuntimeDiagnostic::DiagnosticCount); ++Index)
+    {
+        uLang::CUTF8StringView DiagnosticName(
+            Verse::GetRuntimeDiagnosticInfo(Verse::ERuntimeDiagnostic(Index)).Name);
+        if (DiagnosticName.StartsWith(Prefix))
+        {
+            DiagnosticName = DiagnosticName.SubViewTrimBegin(Prefix.ByteLen());
+        }
+        if (Name == DiagnosticName)
+        {
+            return Verse::ERuntimeDiagnostic(Index);
+        }
+    }
+    return NullOpt;
+}
+
+// The limiters an assert may switch on for the duration of its body, named alongside its expected
+// diagnostics in the same option clause.
+struct SAssertOption
+{
+    const char* Name;
+    void (*Apply)(bool bState);
+};
+
+constexpr SAssertOption GAssertOptions[] = {
+    {"AllComputationLimits", &VerseComputationLimitControl::SetComputationLimits},
+    {"LoopIterationLimit", &VerseComputationLimitControl::SetLoopIterationLimit},
+    {"RecursionLimit", &VerseComputationLimitControl::SetRecursionLimit},
+    {"HangTimeLimit", &VerseComputationLimitControl::SetHangTimeLimit},
 };
 
 struct SState
@@ -1161,6 +1203,7 @@ void ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNo
 void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
                         const CUTF8String& MacroName,
                         TArray<CUTF8String>& OutAssertOptions,
+                        ::TOptional<Verse::ERuntimeDiagnostic>& OutExpectedRuntimeError,
                         const SBuildContext& BuildContext);
 
 // Scan the source text of an `assert_bytecode` block for `CHECK:` directives written in Verse line comments,
@@ -1604,9 +1647,10 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
 
     // Validate the macro has a single clause containing 1+ children.
     TArray<uLang::CUTF8String> AssertOptions;
+    ::TOptional<Verse::ERuntimeDiagnostic> ExpectedRuntimeError;
     if (MacroNode.GetChildCount() == 3)
     {
-        ParseAssertOptions(MacroNode, MacroName, AssertOptions, BuildContext);
+        ParseAssertOptions(MacroNode, MacroName, AssertOptions, ExpectedRuntimeError, BuildContext);
     }
     else if (MacroNode.GetChildCount() != 2)
     {
@@ -1691,6 +1735,7 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
             AssertType = EAssertType::AssertSuccessOrRuntimeError;
         }
         GState.Asserts.Add(SAssert{AssertOptions,
+                                   ExpectedRuntimeError,
                                    AssertType,
                                    MacroNode.Whence(),
                                    ParentPackageName,
@@ -2667,6 +2712,7 @@ SClauseToStringResult ClauseToStringView(CUTF8StringView const& Source, Verse::V
 void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
                         const CUTF8String& MacroName,
                         TArray<CUTF8String>& OutAssertOptions,
+                        ::TOptional<Verse::ERuntimeDiagnostic>& OutExpectedRuntimeError,
                         const SBuildContext& BuildContext)
 {
     using Verse::SLocus;
@@ -2679,11 +2725,47 @@ void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
                               "assert 'option' clause must only contain literal strings."),
                 SGlitchLocus(&MacroNode));
+            continue;
         }
-        else
+
+        const CUTF8String OptionName = Option->As<StringLiteral>().GetStringValue();
+
+        if (const ::TOptional<Verse::ERuntimeDiagnostic> Diagnostic = FindRuntimeDiagnosticByName(OptionName))
         {
-            OutAssertOptions.Add(Option->As<StringLiteral>().GetStringValue());
+            if (OutExpectedRuntimeError.IsSet())
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                  CUTF8String("%s may name at most one expected runtime diagnostic.",
+                                              MacroName.AsCString())),
+                    SGlitchLocus(&*Option));
+            }
+            OutExpectedRuntimeError = Diagnostic;
+            continue;
         }
+
+        bool bFoundOption = false;
+        for (const SAssertOption& KnownOption : GAssertOptions)
+        {
+            if (OptionName == CUTF8StringView(KnownOption.Name))
+            {
+                bFoundOption = true;
+                break;
+            }
+        }
+
+        if (bFoundOption)
+        {
+            OutAssertOptions.Add(OptionName);
+            continue;
+        }
+
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                            CUTF8String("'%s' is not a known %s option or runtime diagnostic name.",
+                                        OptionName.AsCString(),
+                                        MacroName.AsCString())),
+            SGlitchLocus(&*Option));
     }
 }
 
@@ -5473,26 +5555,13 @@ void ProcessAssertOptions(const TArray<uLang::CUTF8String>& AssertOptions, const
 {
     for (const uLang::CUTF8String& AssertOption : AssertOptions)
     {
-        if (AssertOption == "AllComputationLimits")
+        for (const SAssertOption& Option : GAssertOptions)
         {
-            VerseComputationLimitControl::SetComputationLimits(bState);
-        }
-        else if (AssertOption == "LoopIterationLimit")
-        {
-            VerseComputationLimitControl::SetLoopIterationLimit(bState);
-        }
-        else if (AssertOption == "RecursionLimit")
-        {
-            VerseComputationLimitControl::SetRecursionLimit(bState);
-        }
-        else if (AssertOption == "HangTimeLimit")
-        {
-            VerseComputationLimitControl::SetHangTimeLimit(bState);
-        }
-        else
-        {
-            ULANG_ASSERTF(
-                false, "Unknown assert option string passed in. This should have thrown a glitch during compilation!");
+            if (AssertOption == uLang::CUTF8StringView(Option.Name))
+            {
+                Option.Apply(bState);
+                break;
+            }
         }
     }
 }
@@ -5787,10 +5856,37 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                           "Software Transactional Memory is out of sync after runtime error: %s",
                           SourceFilePath.AsCString());
 
+            const ::TOptional<Verse::ERuntimeDiagnostic> ExpectedRuntimeError =
+                GState.Asserts[AssertIndex]._ExpectedRuntimeError;
+
             if (WrappedResult.IsSet())
             {
                 ReportError(GState.Asserts[AssertIndex]._Locus, "Expected runtime error but got a result.");
                 bResultIsUnexpected = true;
+            }
+            else if (ExpectedRuntimeError.IsSet())
+            {
+                const char* ExpectedName = Verse::GetRuntimeDiagnosticInfo(*ExpectedRuntimeError).Name;
+
+                if (!GState.LastRuntimeError.IsSet())
+                {
+                    ReportError(GState.Asserts[AssertIndex]._Locus,
+                                CUTF8String("Expected runtime error %s but none was reported.", ExpectedName)
+                                    .AsCString());
+                    bResultIsUnexpected = true;
+                }
+                else if (GState.LastRuntimeError->Diagnostic != *ExpectedRuntimeError)
+                {
+                    const Verse::SRuntimeDiagnosticInfo& Actual =
+                        Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
+                    ReportError(GState.Asserts[AssertIndex]._Locus,
+                                CUTF8String("Expected runtime error %s but got %s: %ls",
+                                            ExpectedName,
+                                            Actual.Name,
+                                            *GState.LastRuntimeError->Message)
+                                    .AsCString());
+                    bResultIsUnexpected = true;
+                }
             }
             break;
         }
@@ -5809,11 +5905,11 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                 {
                     const Verse::SRuntimeDiagnosticInfo& Info =
                         Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
-                    ReportError(
-                        GState.Asserts[AssertIndex]._Locus,
-                        TCHAR_TO_UTF8(*FString::Printf(TEXT("Expected result but encountered runtime error: %hs (%s)"),
-                                                       Info.Name,
-                                                       *GState.LastRuntimeError->Message)));
+                    ReportError(GState.Asserts[AssertIndex]._Locus,
+                                CUTF8String("Expected result but encountered runtime error: %s (%ls)",
+                                            Info.Name,
+                                            *GState.LastRuntimeError->Message)
+                                    .AsCString());
                 }
                 else
                 {

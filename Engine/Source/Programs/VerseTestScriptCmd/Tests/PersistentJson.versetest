@@ -64,7 +64,7 @@ assert:
     X.Contents = Y.Contents
 
 # Ensure new VM errors if BigInts are serialized
-assert_runtime_error:
+assert_runtime_error(bp_vm_only{"MathIntrinsicCallFailure"}; verse_vm_only{"IntegerBoundsExceeded"}):
     var X:int = 1
     for (I := 1..63):
         set X *= 2

@@ -34,7 +34,7 @@ CauseRuntimeErrorAsync()<suspends> : int =
     R
 
 # verify that a runtime error in a function unwinds the execution stack
-assert_runtime_error:
+assert_runtime_error("ErrorRequested"):
     CoroUtils.ResetThenLogEvent("A")
     CoroUtils.SuppressNextReset()
     NestedCauseErr()
@@ -54,7 +54,7 @@ assert:
     # could have happened above.
 
 # verify that a runtime error propagates out of an async task
-assert_runtime_error:
+assert_runtime_error("ErrorRequested"):
     CoroUtils.ResetThenLogEvent("A")
     CoroUtils.SuppressNextReset()
     spawn { CauseRuntimeErrorAsync() }
@@ -88,15 +88,18 @@ ErrorFromVerseVM()<suspends>:int =
 Foo()<suspends>:void={CausesInfiniteLoop()}
 Bar()<suspends>:void={Foo()}
 
-assert_runtime_error("LoopIterationLimit", "HangTimeLimit"):
+# BPVM names no particular diagnostic: spawning a task per iteration puts the UObject budget in a race with the
+# script time limit, so it reports MemoryLimitExceeded in some runs and InfiniteLoop in others.
+# TODO(SOL-9699): VVM reports Internal for the computation limit; it should be ComputationLimitExceeded.
+assert_runtime_error(bp_vm_only{"LoopIterationLimit", "HangTimeLimit"}; verse_vm_only{"Internal", "LoopIterationLimit", "HangTimeLimit"}):
     spawn{Bar()}
     CoroUtils.Tick(1)
 
 CausesRuntimeError():void={Err()}
-assert_runtime_error:
+assert_runtime_error("ErrorRequested"):
     CausesRuntimeError()
 
-assert_runtime_error:
+assert_runtime_error("ErrorRequested"):
     if:
         Err("Testing rollback within a failure context for SOL-7560")
         true = true
@@ -109,7 +112,7 @@ d := class:
     block:
         set Y = c{ X := option{CauseErr()} }
 
-assert_runtime_error:
+assert_runtime_error("ErrorRequested"):
     CoroUtils.ResetThenLogEvent("A")
     CoroUtils.SuppressNextReset()
     D:d = d{}
