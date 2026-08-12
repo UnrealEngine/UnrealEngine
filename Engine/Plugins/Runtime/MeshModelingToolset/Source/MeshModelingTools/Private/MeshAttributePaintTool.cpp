@@ -10,6 +10,7 @@
 #include "Selection/StoredMeshSelectionUtil.h" // GetCurrentGeometrySelectionForTarget
 #include "Selections/GeometrySelectionUtil.h"
 #include "Selections/MeshConnectedComponents.h"
+#include "HAL/IConsoleManager.h"
 
 #include "MeshDescription.h"
 
@@ -37,6 +38,13 @@ namespace
 #else
 	static EAsyncExecution AttributePaintToolAsyncExecTarget = EAsyncExecution::ThreadPool;
 #endif
+
+	static bool ShouldSwapSmoothInvertModifiers()
+	{
+		// CVar registered by the vertex sculpt tool
+		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("modeling.Sculpting.SwapSmoothInvertModifiers"));
+		return CVar != nullptr && CVar->GetBool();
+	}
 }
 
 class FMeshDescriptionVertexAttributeAdapter : public IMeshVertexAttributeAdapter
@@ -523,6 +531,10 @@ void UMeshAttributePaintTool::OnBeginDrag(const FRay& WorldRay)
 	PreviewBrushROI.Reset();
 	bInRemoveStroke = GetCtrlToggle();
 	bInSmoothStroke = GetShiftToggle();
+	if (ShouldSwapSmoothInvertModifiers())
+	{
+		Swap(bInRemoveStroke, bInSmoothStroke);
+	}
 	BeginChange();
 	StartStamp = UBaseBrushTool::LastBrushStamp;
 	LastStamp = StartStamp;
