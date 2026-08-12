@@ -16,7 +16,7 @@ static bool GVerseHangDetectionExcludeOverhead = true;
 
 static void OnVerseHangDetectionThresholdChanged()
 {
-	UE_LOGF(LogVerseVM, Log, "Verse hang detection threshold changed to '%f'", GVerseHangDetectionThresholdSeconds);
+	UE_LOGF(LogVerseVM, Verbose, "Verse hang detection threshold changed to '%f'", GVerseHangDetectionThresholdSeconds);
 }
 
 static FAutoConsoleVariableRef CVarVerseHangDetectionThreshold(
