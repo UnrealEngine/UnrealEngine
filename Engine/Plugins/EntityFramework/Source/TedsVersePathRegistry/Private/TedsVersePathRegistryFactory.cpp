@@ -168,12 +168,15 @@ void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 				if (Writer && DataStorage)
 				{
 					Writer->PerformInitialSync(*DataStorage);
+					VersePathRowsSyncedEvent.Broadcast();
 					VprUpdatedHandle = FVersePathRegistry::Get().OnRegistryUpdated().AddLambda(
 						[this](const FRegistryEvents& Events)
 						{
 							if (Writer && DataStorage)
 							{
 								Writer->OnVprAppended(*DataStorage, Events);
+								// Rows for this package are interned now, so subscribers can resolve paths to rows.
+								VersePathRowsSyncedEvent.Broadcast();
 							}
 						});
 				}
