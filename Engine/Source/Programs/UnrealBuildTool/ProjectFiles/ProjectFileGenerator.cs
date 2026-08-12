@@ -3522,6 +3522,34 @@ namespace UnrealBuildTool
 				}
 			});
 
+			// when using bMakeProjectPerTarget, the name of the on-disk project file will be named after the target's Name
+			// property. This can conflict if, say, a game has a target that uses the same name as an Engine project, since both
+			// will generate projects with the same name. This looks for conflicts, and lower down in this function, will
+			// use the .Target.cs filename instead of the target's Name property, for the project name (as seen on disk and in the
+			// solution).
+			Dictionary<FileReference, string> PerTargetProjectNames = new();
+			if (bMakeProjectPerTarget)
+			{
+				// for each project, remember the name to use below (either TargetRules.Name or TargetInfo.TargetName), after grouping by Name
+				foreach (IGrouping<string, FileReference> Group in TargetInfos.ToLookup(x => x.Value.TargetRulesObject.Name, x => x.Key, StringComparer.OrdinalIgnoreCase))
+				{
+					bool bNameIsUnique = Group.Count() == 1;
+					foreach (FileReference TargetFile in Group)
+					{
+						PerTargetProjectNames[TargetFile] = bNameIsUnique ? Group.Key : TargetInfos[TargetFile].TargetName;
+					}
+				}
+
+				// an edge case can happen that we will error out on, where using the filename can also conflict, but we don't support that, so throw)
+				//   Engine/A.Target.cs / Name = A
+				//   Engine/B.Target.cs / Name = A
+				//   Lyra/B.Target.cs / Name = B
+				foreach (IGrouping<string, FileReference> Collision in PerTargetProjectNames.ToLookup(x => x.Value, x => x.Key, StringComparer.OrdinalIgnoreCase).Where(x => x.Count() > 1))
+				{
+					throw new BuildException("Multiple targets would generate the project file {0}: {1}. Target files must have distinct base names, and a TargetRules.Name override must not collide with another target's file base name.", GetProjectLocation(Collision.Key), String.Join(", ", Collision));
+				}
+			}
+
 			// Second step
 			foreach (FileReference TargetFilePath in AllTargetsExceptSubTargets)
 			{
@@ -3547,7 +3575,7 @@ namespace UnrealBuildTool
 
 				if (bMakeProjectPerTarget)
 				{
-					ProjectFilePath = GetProjectLocation(TargetRulesObject.Name);
+					ProjectFilePath = GetProjectLocation(PerTargetProjectNames[TargetFilePath]);
 				}
 				else
 				{
@@ -3677,7 +3705,8 @@ namespace UnrealBuildTool
 				{
 					if (ExistingProjectTarget.TargetRules!.Type == TargetRulesObject.Type)
 					{
-						throw new BuildException("Not expecting project {0} to already have a target rules of with configuration name {1} ({2}) while trying to add: {3}", ProjectFilePath, TargetRulesObject.Type.ToString(), ExistingProjectTarget.TargetRules.ToString(), TargetRulesObject.ToString());
+						// Include both target files: the rules type names alone do not identify which .Target.cs files collided.
+						throw new BuildException("Not expecting project {0} to already have a target rules of with configuration name {1} ({2}, from {3}) while trying to add: {4} (from {5})", ProjectFilePath, TargetRulesObject.Type.ToString(), ExistingProjectTarget.TargetRules.ToString(), (ExistingProjectTarget as ProjectTarget)?.TargetFilePath?.ToString() ?? "unknown target file", TargetRulesObject.ToString(), TargetFilePath);
 					}
 
 					// Not expecting to have both a game and a program in the same project.  These would alias because we share the project and solution configuration names (just because it makes sense to)
