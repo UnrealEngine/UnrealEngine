@@ -14,6 +14,7 @@
 #include "ShaderPermutationUtils.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "Nanite/NaniteFixupChunk.h"
+#include "Nanite/NaniteQualityScaling.h"
 #include "Nanite/NaniteOrderedScatterUpdater.h"
 #include "Nanite/NaniteStreamingShared.h"
 #include "Nanite/NaniteReadbackManager.h"
@@ -542,42 +543,6 @@ public:
 	}
 private:
 	TArray<uint32> DepthHistogram;
-};
-
-class FQualityScalingManager
-{
-public:
-	float Update(float StreamingPoolPercentage)
-	{
-		const float MinPercentage = FMath::Clamp(GNaniteStreamingQualityScaleMinPoolPercentage, 10.0f, 100.0f);
-		const float MaxPercentage = FMath::Clamp(GNaniteStreamingQualityScaleMaxPoolPercentage, MinPercentage, 100.0f);
-
-		const bool bOverBudget = (StreamingPoolPercentage > MaxPercentage);
-		const bool bUnderBudget = (StreamingPoolPercentage < MinPercentage);
-
-		OverBudgetCounter = bOverBudget ? (OverBudgetCounter + 1u) : 0u;
-		UnderBudgetCounter = bUnderBudget ? (UnderBudgetCounter + 1u) : 0u;
-
-		if (OverBudgetCounter >= 2u)
-		{
-			// Ignore single frames that could be because of temporary disocclusion.
-			// When we are over budget for more than on frame, adjust quality down rapidly.
-			Scale *= 0.97f;
-		}
-		else if (UnderBudgetCounter >= 30u)
-		{
-			// If we are under budget, slowly start increasing quality again.
-			Scale *= 1.01f;
-		}
-
-		const float MinScale = FMath::Clamp(GNaniteStreamingQualityScaleMinQuality, 0.1f, 1.0f);
-		Scale = FMath::Clamp(Scale, MinScale, 1.0f);
-		return Scale;
-	}
-private:
-	float Scale = 1.0f;
-	uint32 OverBudgetCounter = 0u;
-	uint32 UnderBudgetCounter = 0u;
 };
 
 FStreamingManager::FStreamingManager()
@@ -3391,7 +3356,13 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 	StatVisibleSetSize = NumUniqueRequests;
 
 	StatStreamingPoolPercentage = MaxStreamingPages ? NumUniqueRequests / float(MaxStreamingPages) * 100.0f : 0.0f;
-	QualityScaleFactor = QualityScalingManager->Update(StatStreamingPoolPercentage);
+
+	FQualityScalingSettings QualityScaleSettings;
+	QualityScaleSettings.LowThresholdPercentage = GNaniteStreamingQualityScaleMinPoolPercentage;
+	QualityScaleSettings.HighThresholdPercentage = GNaniteStreamingQualityScaleMaxPoolPercentage;
+	QualityScaleSettings.MinScale = FMath::Clamp(GNaniteStreamingQualityScaleMinQuality, 0.1f, 1.0f);
+
+	QualityScaleFactor = QualityScalingManager->Update(StatStreamingPoolPercentage, QualityScaleSettings);
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_Heapify);
@@ -3406,16 +3377,19 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 			const uint32 RegisteredPageIndex = VirtualPage.RegisteredPageIndex;
 			MoveToEndOfLRUList(RegisteredPageIndex, VirtualPage.bReferencedInRayTracing);
 
-			// Request CLASes to be built if the page is referenced in ray tracing and hasn't been requested yet.
-			if (GNaniteRayTracingDemandDrivenCLAS && VirtualPage.bReferencedInRayTracing)
+			if (VirtualPage.bReferencedInRayTracing)
 			{
 				const uint32 ResidentPageIndex = ResidentVirtualPages[VirtualPageIndex].ResidentPageIndex;
 				if (ResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
 				{
 					FResidentPage& ResidentPage = ResidentPages[ResidentPageIndex];
-					if (ResidentPage.ClasState == EClasState::None)
+					const uint32 NumClusters = ResidentPageFixupChunks[ResidentPageIndex]->Header.NumClusters;
+
+					NumRequestedClustersRayTracing += NumClusters;
+
+					// Request CLASes to be built if the page hasn't been requested yet.
+					if (GNaniteRayTracingDemandDrivenCLAS && ResidentPage.ClasState == EClasState::None)
 					{
-						const uint32 NumClusters = ResidentPageFixupChunks[ResidentPageIndex]->Header.NumClusters;
 						InstalledPages.Add(FPageInfo{ ResidentPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID });
 						ResidentPage.ClasState = EClasState::Requested;
 
@@ -3513,6 +3487,7 @@ void FStreamingManager::AsyncUpdate()
 		}
 
 		NumRequestedPagesRayTracing = 0;
+		NumRequestedClustersRayTracing = 0;
 
 		RequestedRegisteredPages.Reset();
 		RequestedNewPages.Reset();

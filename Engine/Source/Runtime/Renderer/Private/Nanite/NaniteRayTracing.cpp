@@ -221,6 +221,34 @@ static TAutoConsoleVariable<int32> CVarNaniteRayTracingMaxPageInstallBatchSize(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarNaniteRayTracingCLASQualityScaling(
+	TEXT("r.RayTracing.Nanite.CLAS.QualityScaling"),
+	true,
+	TEXT("Automatically scale ray tracing LOD when the CLAS pool cannot satisfy demand."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNaniteRayTracingCLASQualityScalingMinScale(
+	TEXT("r.RayTracing.Nanite.CLAS.QualityScaling.MinScale"),
+	0.3f,
+	TEXT("Quality scaling will never go below this limit. 1.0 disables any scaling."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNaniteRayTracingCLASQualityScalingLowThresholdPercentage(
+	TEXT("r.RayTracing.Nanite.CLAS.QualityScaling.LowThresholdPercentage"),
+	70.0f,
+	TEXT("Adjust quality up whenever the CLAS pool load percentage goes below this threshold."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNaniteRayTracingCLASQualityScalingHighThresholdPercentage(
+	TEXT("r.RayTracing.Nanite.CLAS.QualityScaling.HighThresholdPercentage"),
+	85.0f,
+	TEXT("Adjust quality down whenever the CLAS pool load percentage goes above this threshold."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarNaniteRayTracingDebug(
 	TEXT("r.RayTracing.Nanite.Debug"),
 	false,
@@ -244,6 +272,11 @@ static TAutoConsoleVariable<int32> CVarNaniteRayTracingDebugVerificationLevel(
 );
 #endif // DO_CHECK
 
+static float GetCLASQualityScalingMinScale()
+{
+	return FMath::Clamp(CVarNaniteRayTracingCLASQualityScalingMinScale.GetValueOnRenderThread(), 0.01f, 1.0f);
+}
+
 DECLARE_GPU_STAT(NaniteRayTracing);
 
 DECLARE_STATS_GROUP(TEXT("Nanite RayTracing"), STATGROUP_NaniteRayTracing, STATCAT_Advanced);
@@ -259,6 +292,7 @@ DECLARE_MEMORY_STAT(TEXT("Staging Auxiliary Data Buffer"), STAT_NaniteRayTracing
 
 DECLARE_MEMORY_STAT(TEXT("CLAS Allocated Size"), STAT_NaniteRayTracingCLASAllocatedSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("CLAS Required Size"), STAT_NaniteRayTracingCLASRequiredSize, STATGROUP_NaniteRayTracing);
+DECLARE_MEMORY_STAT(TEXT("CLAS Requested Size"), STAT_NaniteRayTracingCLASRequestedSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("CLAS Buffer Size"), STAT_NaniteRayTracingCLASBufferSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("Staging Size"), STAT_NaniteRayTracingStagingSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("Scratch Size"), STAT_NaniteRayTracingScratchSize, STATGROUP_NaniteRayTracing);
@@ -266,6 +300,7 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Builds"), STAT_NaniteRayTracingCLASBuilds,
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Allocation Failures"), STAT_NaniteRayTracingCLASAllocationFailures, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Budget Deferrals"), STAT_NaniteRayTracingCLASBudgetDeferrals, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Reclaimed"), STAT_NaniteRayTracingCLASReclaimed, STATGROUP_NaniteRayTracing);
+DECLARE_FLOAT_COUNTER_STAT(TEXT("CLAS Quality Scale"), STAT_NaniteRayTracingCLASQualityScale, STATGROUP_NaniteRayTracing);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Builds"), STAT_NaniteRayTracingBLASBuilds, STATGROUP_NaniteRayTracing);
 
@@ -833,6 +868,9 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, StatsBuffer)
 
 			SHADER_PARAMETER(uint32, ShowHistograms)
+
+			SHADER_PARAMETER(float, QualityScale)
+			SHADER_PARAMETER(float, MinQualityScale)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
@@ -1510,8 +1548,8 @@ namespace Nanite
 		float LODScaleFactor = FMath::Exp2(-CVarNaniteRayTracingLodBias.GetValueOnRenderThread());
 		float LODScaleFactorOffscreen = FMath::Exp2(-CVarNaniteRayTracingOffscreenLodBias.GetValueOnRenderThread());
 
-		LODScaleFactor *= Nanite::GStreamingManager.GetQualityScaleFactor();
-		LODScaleFactorOffscreen *= Nanite::GStreamingManager.GetQualityScaleFactor();
+		LODScaleFactor *= Nanite::GStreamingManager.GetQualityScaleFactor() * QualityScaleFactor;
+		LODScaleFactorOffscreen *= Nanite::GStreamingManager.GetQualityScaleFactor() * QualityScaleFactor;
 
 		float MaxPixelsPerEdgeMultipler = 1.0f / LODScaleFactor;
 		float MaxPixelsPerEdgeMultiplerOffscreen = 1.0f / LODScaleFactorOffscreen;
@@ -2202,6 +2240,7 @@ namespace Nanite
 			CLASPoolBlockSize = 0;
 			CLASPoolNumBlocks = 0;
 			CLASNumRequiredBlocks = 0;
+			CLASNumRootClusters = 0;
 			CLASNumBlocksAllocated = 0;
 			CLASNumPagesAllocated = 0;
 			CLASNumReservedBlocksInFlight = 0;
@@ -2304,12 +2343,16 @@ namespace Nanite
 		PagesPendingCLASBuild.Reset();
 		PagesFailedAllocation.Reset();
 		CLASNumRequiredBlocks = 0;
+		CLASNumRootClusters = 0;
 		CLASNumBlocksAllocated = 0;
 		CLASNumPagesAllocated = 0;
 		CLASNumClustersInRequiredBlocks = 0;
 		NumPagesDeferredForCLASBudget = 0;
 		MaxDeferredPageBlocks = 0;
 		CLASNumDeferredClusters = 0;
+
+		QualityScalingManager.Reset();
+		QualityScaleFactor = 1.0f;
 
 		// CLASPoolNumBlocks can change here, so allow a page to warn again against the new pool.
 		EstimatedPageBlocksHighWaterMark = 0;
@@ -2875,6 +2918,8 @@ namespace Nanite
 		PageDataUploadBuffer.Init(GraphBuilder, PagesPendingAdd.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
 		CLASDataUploadBuffer.Init(GraphBuilder, NumInstalledClusters, sizeof(FNaniteRayTracingASData), false, TEXT("NaniteRayTracing.CLASDataUploadBuffer"));
 
+		const uint32 MaxStreamingPages = Nanite::GStreamingManager.GetMaxStreamingPages();
+
 		for (const FPageInfo& PageInfo : PagesPendingAdd)
 		{
 			check(!PageDataMap.Contains(PageInfo.GPUPageIndex));
@@ -2883,6 +2928,9 @@ namespace Nanite
 			PageData.BaseCLASDataIndex = CLASDataAllocator.Allocate(PageInfo.NumClusters);
 			PageData.NumClusters = PageInfo.NumClusters;
 			PageData.RuntimeResourceID = PageInfo.RuntimeResourceID;
+			PageData.bIsRootPage = PageInfo.GPUPageIndex >= MaxStreamingPages;
+
+			CLASNumRootClusters += PageData.bIsRootPage ? PageData.NumClusters : 0;
 
 			// Bump the slot generation so any in-flight CLAS readback from a prior install of this slot is rejected.
 			{
@@ -2991,6 +3039,7 @@ namespace Nanite
 
 			CLASNumClustersInRequiredBlocks -= (PageData.NumRequiredBlocks > 0) ? PageData.NumClusters : 0;
 			CLASNumRequiredBlocks -= PageData.NumRequiredBlocks;
+			CLASNumRootClusters -= PageData.bIsRootPage ? PageData.NumClusters : 0;
 			CLASNumBlocksAllocated -= PageData.NumAllocatedBlocks;
 			if (PageData.NumAllocatedBlocks > 0)
 			{
@@ -3379,8 +3428,7 @@ namespace Nanite
 		// Estimate how many pages to reclaim to free the number of blocks we need for pages pending add/build.
 		// TODO: Better integrate with GStreamingManager so we don't need to do this estimate.
 		const uint32 NumBlocksToReclaim = FMath::Max(0, -PendingBlocksBalance);
-		const uint32 AverageBlocksPerPage = CLASNumPagesAllocated > 0 ? CLASNumBlocksAllocated / CLASNumPagesAllocated : 1;
-		const uint32 NumPagesToReclaim = FMath::DivideAndRoundUp(NumBlocksToReclaim, FMath::Max(AverageBlocksPerPage, 1u));
+		const uint32 NumPagesToReclaim = FMath::DivideAndRoundUp(NumBlocksToReclaim, GetAverageBlocksPerPage());
 
 		// Reclaim stale CLAS (resident pages no longer referenced by ray tracing) to make room for new CLAS.
 		const uint32 NumReclaimed = Nanite::GStreamingManager.ReclaimRayTracingClas(GraphBuilder, NumPagesToReclaim);
@@ -3399,6 +3447,49 @@ namespace Nanite
 		}
 	}
 
+	uint32 FRayTracingManager::GetAverageBlocksPerPage() const
+	{
+		// Derived from actual allocations, so it converges on the true average as builds land.
+		return CLASNumPagesAllocated > 0 ? FMath::Max(1u, CLASNumBlocksAllocated / CLASNumPagesAllocated) : 1u;
+	}
+
+	void FRayTracingManager::UpdateRayTracingQualityScale()
+	{
+		const bool bQualityScaling = CVarNaniteRayTracingCLASQualityScaling.GetValueOnRenderThread() && Nanite::GStreamingManager.IsRayTracingClasDemandDriven();
+
+		if (!bQualityScaling)
+		{
+			// Reset the manager while it's disabled so enabling it mid-session starts from full detail.
+			QualityScalingManager.Reset();
+			QualityScaleFactor = 1.0f;
+			SET_FLOAT_STAT(STAT_NaniteRayTracingCLASQualityScale, QualityScaleFactor);
+			return;
+		}
+
+		// Until at least one CLAS build has reported back we can't get a good estimate for converting number of clusters to number of blocks.
+		// Hold the current scale until real build results exist.
+		if (CLASNumClustersInRequiredBlocks == 0)
+		{
+			SET_FLOAT_STAT(STAT_NaniteRayTracingCLASQualityScale, QualityScaleFactor);
+			return;
+		}
+
+		const uint32 DesiredClusters = CLASNumRootClusters + Nanite::GStreamingManager.GetNumRequestedClustersRayTracing();
+		const uint32 DesiredBlocks = GetEstimatedNumBlocksForClusters(DesiredClusters);
+		const float DemandPercentage = CLASPoolNumBlocks > 0u ? (DesiredBlocks / float(CLASPoolNumBlocks)) * 100.0f : 0.0f;
+
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequestedSize, uint64(DesiredBlocks) * CLASPoolBlockSize);
+
+		FQualityScalingSettings Settings;
+		Settings.LowThresholdPercentage = CVarNaniteRayTracingCLASQualityScalingLowThresholdPercentage.GetValueOnRenderThread();
+		Settings.HighThresholdPercentage = CVarNaniteRayTracingCLASQualityScalingHighThresholdPercentage.GetValueOnRenderThread();
+		Settings.MinScale = GetCLASQualityScalingMinScale();
+
+		QualityScaleFactor = QualityScalingManager.Update(DemandPercentage, Settings);
+
+		SET_FLOAT_STAT(STAT_NaniteRayTracingCLASQualityScale, QualityScaleFactor);
+	}
+
 	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
@@ -3414,6 +3505,10 @@ namespace Nanite
 		ProcessPagesPendingCLASBuild(GraphBuilder);
 
 		EnqueueCLASAllocatorReadback(GraphBuilder);
+
+		// Must run after ProcessPagesPendingAdd/Remove which maintain the root cluster count,
+		// and after ProcessReadbackResults which refreshes the cluster to block ratio the demand estimate is built from.
+		UpdateRayTracingQualityScale();
 
 #if DO_CHECK
 		const int32 VerificationLevel = CVarNaniteRayTracingDebugVerificationLevel.GetValueOnRenderThread();
@@ -3981,6 +4076,9 @@ namespace Nanite
 			PassParameters->StatsBuffer = GraphBuilder.CreateSRV(StatsBufferRDG ? StatsBufferRDG : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0u));
 
 			PassParameters->ShowHistograms = bShowHistograms ? 1 : 0;
+
+			PassParameters->QualityScale = QualityScaleFactor;
+			PassParameters->MinQualityScale = GetCLASQualityScalingMinScale();
 
 			FNaniteRayTracingDebugCS::FPermutationDomain PermutationVector;
 

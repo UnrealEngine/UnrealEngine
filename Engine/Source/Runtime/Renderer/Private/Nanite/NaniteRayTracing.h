@@ -11,6 +11,7 @@
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
+#include "Nanite/NaniteQualityScaling.h"
 #include "Rendering/NaniteResources.h"
 
 #include "MeshPassProcessor.h"
@@ -163,6 +164,7 @@ namespace Nanite
 		void ProcessPagesPendingCLASBuild(FRDGBuilder& GraphBuilder);
 		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
+		void UpdateRayTracingQualityScale();
 		void ReclaimCLASIfNeeded(FRDGBuilder& GraphBuilder);
 		void EnqueueCLASAllocatorReadback(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
@@ -173,6 +175,7 @@ namespace Nanite
 		uint32 GetMaxPageInstallBatchSize() const;
 
 		uint32 GetEstimatedNumBlocksForClusters(uint32 NumClusters) const;
+		uint32 GetAverageBlocksPerPage() const;
 
 		struct FInternalData
 		{
@@ -274,6 +277,8 @@ namespace Nanite
 		uint32 CLASNumPagesAllocated = 0;
 		uint32 CLASNumClustersInRequiredBlocks = 0;
 
+		uint32 CLASNumRootClusters = 0;
+
 		// Sum of blocks reserved by builds that have been dispatched but whose allocation result has not landed.
 		uint32 CLASNumReservedBlocksInFlight = 0;
 
@@ -284,6 +289,9 @@ namespace Nanite
 		uint32 MaxDeferredPageBlocks = 0;
 		uint32 CLASNumDeferredClusters = 0;
 		uint32 EstimatedPageBlocksHighWaterMark = 0;
+
+		FQualityScalingManager QualityScalingManager;
+		float QualityScaleFactor = 1.0f;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASStagingBuffer;
 
@@ -301,6 +309,8 @@ namespace Nanite
 			uint32 NumAllocatedBlocks = 0;	// blocks currently held; 0 while the CLAS allocation has failed or not completed
 			uint32 NumRequiredBlocks = 0;	// blocks the page needs; valid even when the allocation failed
 			uint32 NumReservedBlocks = 0;	// blocks reserved at dispatch, released when the allocation result lands
+
+			bool bIsRootPage = false;
 		};
 
 		TMap<uint32, FPageData> PageDataMap;
