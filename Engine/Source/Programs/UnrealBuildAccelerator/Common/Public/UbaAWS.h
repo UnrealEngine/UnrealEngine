@@ -64,6 +64,10 @@ namespace uba
 
 		bool QueryToken(Logger& logger, const tchar* rootDir)
 		{
+			if (m_queryTokenCalled)
+				return m_provider != nullptr;
+			m_queryTokenCalled = true;
+
 			for (auto& provider : g_providers)
 			{
 				if (IsNotCloud(logger, rootDir, provider.name))
@@ -258,6 +262,7 @@ namespace uba
 		TString m_availabilityZone;
 		std::string m_tokenString;
 		const Provider* m_provider = nullptr;
+		bool m_queryTokenCalled = false;
 		bool m_isSpot = false;
 		bool m_isAutoscaling = false;
 	};
