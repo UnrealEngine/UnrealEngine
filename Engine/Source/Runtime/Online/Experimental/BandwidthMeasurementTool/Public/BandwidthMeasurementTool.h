@@ -33,6 +33,17 @@ public:
 
 	// --- API Functions ---
 
+	// Returns true if the Tool is ready to perform Measurements
+	UE_API bool IsConfigured();
+
+	// Returns true if enabled via CVar
+	UE_API bool IsGloballyEnabled();
+
+	// Needs to be called by implementing code during startup to prepare BWMT for use
+	UE_API void PerformInitialConfiguration();
+
+	UE_API void SetDownloadingAllowed(const bool bCanDownload);
+
 	// Assign to call back function to report when measurement is complete
 	UE_API void RegisterForCompletedMeasurement(TFunction<void(uint64)>&& FunctionPtr);
 
@@ -75,6 +86,12 @@ private:
 
 	// Singleton instance pointer
 	static TUniquePtr<FBandwidthMeasurementTool> Instance;
+
+	// If the BWMT has all configuration setup completed and is ready to perform a Measurement
+	std::atomic<bool> bIsConfigured = false;
+
+	// If the network type and settings allow downloads, we can perform a Measurement
+	std::atomic<bool> bIsDownloadingAllowed = false;
 
 	// Queue of fixed size for history average
 	TArray<uint64> RequestMemoryThroughputHistory;

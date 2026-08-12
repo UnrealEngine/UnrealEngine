@@ -125,6 +125,22 @@ FBandwidthMeasurementTool::~FBandwidthMeasurementTool()
 
 void FBandwidthMeasurementTool::Initialize()
 {
+	//Module::Initialize is too early, we want to wait until the Cvars and hotfixes are applied later on.
+	bIsConfigured = false;
+}
+
+bool FBandwidthMeasurementTool::IsConfigured()
+{
+	return bIsConfigured;
+}
+
+bool FBandwidthMeasurementTool::IsGloballyEnabled()
+{
+	return BWMT::GEnableMeasurementTool;
+}
+
+void FBandwidthMeasurementTool::PerformInitialConfiguration()
+{
 	FString MeasurementUrl;
 	GConfig->GetString(TEXT("BandwidthMeasurementTool"), TEXT("MeasurementUrl"), MeasurementUrl, GEngineIni);
 	BWMT::CVarBWMTMeasurementURL->Set(*MeasurementUrl, ECVF_SetByCode);
@@ -132,13 +148,19 @@ void FBandwidthMeasurementTool::Initialize()
 	if (!EnableChangedDelegate.IsValid())
 	{
 		EnableChangedDelegate = BWMT::CVarBWMTEnableMeasurementTool->OnChangedDelegate().AddLambda([this](IConsoleVariable* Var)
+		{
+			if (Var->GetBool())
 			{
-				if (Var->GetBool())
-				{
-					BeginMeasurement();
-				}
-			});
+				BeginMeasurement();
+			}
+		});
 	}
+	bIsConfigured = true;
+}
+
+void FBandwidthMeasurementTool::SetDownloadingAllowed(const bool bCanDownload)
+{
+	bIsDownloadingAllowed = bCanDownload;
 }
 
 void FBandwidthMeasurementTool::Shutdown()
@@ -168,6 +190,18 @@ float FBandwidthMeasurementTool::GetTimeNeededForMeasurement() const
 
 void FBandwidthMeasurementTool::BeginMeasurement()
 {
+	if (!bIsConfigured)
+	{
+		UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement attempted when MeasurementTool is not configured yet. No Measurement will be performed.");
+		return;
+	}
+
+	if (!bIsDownloadingAllowed)
+	{
+		UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement attempted when Downloading is not permitted (e.g No Cellular Downloads). No Measurement will be performed.");
+		return;
+	}
+
 	if (IsBandwidthBeingMeasured() || !BWMT::GEnableMeasurementTool)
 	{
 		// We already have a measurement being performed
