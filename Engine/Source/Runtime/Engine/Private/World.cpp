@@ -756,18 +756,84 @@ void FWorldSubsystemCollection::OnSubsystemAdded(TNonNullPtr<USubsystem> Subsyst
 	UWorldSubsystem* WorldSubsystem = CastChecked<UWorldSubsystem>(Subsystem.Get());
 	UWorld* World = CastChecked<UWorld>(GetOuter());
 
-	//run relevant functions we may have missed if we are initialized after the world has set up
-	if (!WorldSubsystem->HasCalledPostInitialize() && World->bIsWorldInitialized)
+	// Loading a dynamic library with dynamic subsystems is not allowed while a world is being torn down.
+	checkf(!World->bIsTearingDown && !World->IsBeingCleanedUp(),
+		TEXT("Subsystem %s was added to world %s during its teardown. Loading modules with world subsystems during world teardown is not supported."),
+		*WorldSubsystem->GetName(), *World->GetName());
+
+	if (PostInitializeState == EDispatchState::Dispatched && !WorldSubsystem->HasCalledPostInitialize())
 	{
 		WorldSubsystem->PostInitialize();
 		WorldSubsystem->EnsureHasCalledPostInitialize();
 	}
 
-	if (!WorldSubsystem->HasCalledBeginPlay() && World->HasBegunPlay())
+	if (ComponentsUpdatedState == EDispatchState::Dispatched)
+	{
+		WorldSubsystem->OnWorldComponentsUpdated(*World);
+	}
+
+	if (BeginPlayState == EDispatchState::Dispatched && !WorldSubsystem->HasCalledBeginPlay())
 	{
 		WorldSubsystem->OnWorldBeginPlay(*World);
 		WorldSubsystem->EnsureHasCalledBeginPlay();
 	}
+}
+
+void FWorldSubsystemCollection::ResetDispatchState()
+{
+	PostInitializeState = EDispatchState::NotDispatched;
+	ComponentsUpdatedState = EDispatchState::NotDispatched;
+	BeginPlayState = EDispatchState::NotDispatched;
+}
+
+void FWorldSubsystemCollection::DispatchPostInitialize()
+{
+	PostInitializeState = EDispatchState::Dispatching;
+	ForEachSubsystem([](UWorldSubsystem* WorldSubsystem)
+	{
+		WorldSubsystem->PostInitialize();
+		WorldSubsystem->EnsureHasCalledPostInitialize();
+	});
+	PostInitializeState = EDispatchState::Dispatched;
+}
+
+void FWorldSubsystemCollection::DispatchOnWorldBeginPlay(UWorld& World)
+{
+	BeginPlayState = EDispatchState::Dispatching;
+	ForEachSubsystem([&World](UWorldSubsystem* WorldSubsystem)
+	{
+		WorldSubsystem->OnWorldBeginPlay(World);
+		WorldSubsystem->EnsureHasCalledBeginPlay();
+	});
+	BeginPlayState = EDispatchState::Dispatched;
+}
+
+void FWorldSubsystemCollection::DispatchOnWorldComponentsUpdated(UWorld& World)
+{
+	ComponentsUpdatedState = EDispatchState::Dispatching;
+	ForEachSubsystem([&World](UWorldSubsystem* WorldSubsystem)
+	{
+		WorldSubsystem->OnWorldComponentsUpdated(World);
+	});
+	ComponentsUpdatedState = EDispatchState::Dispatched;
+}
+
+void FWorldSubsystemCollection::OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem)
+{
+	UWorldSubsystem* WorldSubsystem = CastChecked<UWorldSubsystem>(Subsystem.Get());
+	UWorld* World = CastChecked<UWorld>(GetOuter());
+
+	if (World->HasBegunPlay())
+	{
+		WorldSubsystem->OnWorldEndPlay(*World);
+	}
+
+	if (World->bIsWorldInitialized && !World->IsBeingCleanedUp())
+	{
+		WorldSubsystem->PreDeinitialize();
+	}
+
+	Super::OnPreRemoveSubsystem(Subsystem);
 }
 
 
@@ -3022,10 +3088,7 @@ void UWorld::UpdateWorldComponents(bool bRerunConstructionScripts, bool bCurrent
 		}
 	}
 
-	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
-	{
-		WorldSubsystem->OnWorldComponentsUpdated(*this);
-	});
+	SubsystemCollection.DispatchOnWorldComponentsUpdated(*this);
 
 	UpdateCullDistanceVolumes();
 }
@@ -6168,11 +6231,7 @@ void UWorld::BeginPlay()
 	FAssetCompilingManager::Get().ProcessAsyncTasks();
 #endif
 
-	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
-	{
-		WorldSubsystem->OnWorldBeginPlay(*this);
-		WorldSubsystem->EnsureHasCalledBeginPlay();
-	});
+	SubsystemCollection.DispatchOnWorldBeginPlay(*this);
 
 	AGameModeBase* const GameMode = GetAuthGameMode();
 	if (GameMode)
@@ -10633,6 +10692,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UWorld::InitializeSubsystems()
 {
 	check(!SubsystemCollection.IsInitialized());
+	SubsystemCollection.ResetDispatchState();
 	SubsystemCollection.Initialize(this);
 }
 
@@ -10640,11 +10700,7 @@ void UWorld::PostInitializeSubsystems()
 {
 	check(bIsWorldInitialized);
 
-	SubsystemCollection.ForEachSubsystem([](UWorldSubsystem* WorldSubsystem)
-	{
-		WorldSubsystem->PostInitialize();
-		WorldSubsystem->EnsureHasCalledPostInitialize();
-	});
+	SubsystemCollection.DispatchPostInitialize();
 }
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE

@@ -19,7 +19,7 @@
 class UWorld;
 class UModel;
 class UClass;
-class UDynamicSubsystem;
+class USubsystem;
 class FViewport;
 class FEditorModeTools;
 class FEditorViewportClientBase;
@@ -251,9 +251,9 @@ public:
 	/**
 	 * GEditor->GetEditorSubsystemBase(SubsystemClass). SubsystemClass is a UEditorSubsystem subclass;
 	 * UEditorSubsystem lives in the EditorSubsystem module, so it is expressed through its Engine-side
-	 * base UDynamicSubsystem. Callers Cast the result.
+	 * base USubsystem. Callers Cast the result.
 	 */
-	virtual UDynamicSubsystem* GetEditorSubsystem(TSubclassOf<UDynamicSubsystem> SubsystemClass) const = 0;
+	virtual USubsystem* GetEditorSubsystem(TSubclassOf<USubsystem> SubsystemClass) const = 0;
 
 	// --- InteractiveToolsContext hierarchy access (UnrealEd-owned UModeManager/UEditorInteractiveToolsContext) ---
 

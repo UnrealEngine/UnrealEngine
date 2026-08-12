@@ -160,6 +160,24 @@ private:
 	TWeakObjectPtr<UWorld>					World;
 };
 
+class FLocalPlayerSubsystemCollection : public FObjectSubsystemCollection<ULocalPlayerSubsystem>
+{
+public:
+	using Super = FObjectSubsystemCollection<ULocalPlayerSubsystem>;
+
+	ENGINE_API FLocalPlayerSubsystemCollection();
+	ENGINE_API virtual ~FLocalPlayerSubsystemCollection();
+
+	/** Notify all subsystems, including any added during the notification, that the player controller changed */
+	ENGINE_API void NotifyPlayerControllerChanged(APlayerController* NewPlayerController);
+
+private:
+	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) override;
+
+	/** Guards against subsystems added during NotifyPlayerControllerChanged receiving the notification twice */
+	bool bNotifyingPlayerControllerChanged = false;
+};
+
 /**
  *	Each player that is active on the current client/listen server has a LocalPlayer.
  *	It stays active across maps, and there may be several spawned in the case of splitscreen/coop.
@@ -267,7 +285,7 @@ private:
 	/** Event called when the outer player controller changes */
 	FOnPlayerControllerChanged OnPlayerControllerChangedEvent;
 
-	FObjectSubsystemCollection<ULocalPlayerSubsystem> SubsystemCollection;
+	FLocalPlayerSubsystemCollection SubsystemCollection;
 
 public:
 	// UObject interface
