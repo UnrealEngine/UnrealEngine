@@ -2222,29 +2222,26 @@ struct MIR::Internal::FModuleAnalyzer
 
 		CompilationOutput.NumUsedCustomInterpolatorScalars = Module->Statistics.NumUsedVertexInterpolatorFloatRegisters;
 
-		// Mesh UVs plus user vertex interpolators (packed two scalars per float2 entry) must fit in 16 float2 TexCoord entries.
-		// Same budget as the MaxNumScalars check in FHLSLMaterialTranslator::TranslateMaterial, but the base term differs. 
-		// MIR packs user interpolators above the mesh UVs of both stages (see UserInterpolatorBaseEntry in MIRToHLSLTranslator.cpp).
-		// Legacy packs above the pixel stage UVs only.
+		// Interpolated mesh UVs plus user vertex interpolators (packed two scalars per float2 entry) must fit in 16
+		// float2 entries, the same budget as the MaxNumScalars check in FHLSLMaterialTranslator::TranslateMaterial.
+		// Only what crosses the VS->PS boundary counts: a UV channel read solely by the vertex graph claims no
+		// interpolant slot, and the vertex stage holds the interpolator block in its own storage
+		// (see GetUserVertexInterpolatorInterpolantBaseEntry in MIRToHLSLTranslator.cpp).
 		{
 			const int32 NumUserInterpEntries = FMath::DivideAndRoundUp(Module->Statistics.NumUsedVertexInterpolatorFloatRegisters, 2);
 
-			// Without user interpolators the array crossing the VS->PS boundary only holds the interpolated UV channels, which cannot exceed the budget on their own.
-			// EmitTexCoord rejects UV indices >= 8, so both texcoord statistics are at most 8.
-			const int32 UserInterpolatorBaseEntry = NumUserInterpEntries > 0
-				? FMath::Max(Module->Statistics.NumVertexTexCoords, Module->Statistics.NumInterpolatedTexCoords)
-				: Module->Statistics.NumInterpolatedTexCoords;
+			// EmitTexCoord rejects UV indices >= 8, so the texcoord statistics are at most 8.
+			const int32 UserInterpolatorBaseEntry = Module->Statistics.NumInterpolatedTexCoords;
 			const int32 TotalEntries = UserInterpolatorBaseEntry + NumUserInterpEntries;
 			const int32 MaxEntries = 8 * 2;
 			if (TotalEntries > MaxEntries)
 			{
-				Module->AddError(nullptr, FString::Printf(TEXT("Maximum number of vertex interpolators exceeded. (%d / %d float2 entries) (mesh UVs: %d entries [%d pixel, %d vertex stage], custom interpolators: %d entries [%d scalars])"),
+				Module->AddError(nullptr, FString::Printf(TEXT("Maximum number of vertex interpolators exceeded. (%d / %d float2 entries) (interpolated mesh UVs: %d, custom interpolators: %d entries [%d scalars]). The vertex stage reads up to %d UV channels, but only channels the pixel stage also reads consume an entry."),
 					TotalEntries, MaxEntries,
 					UserInterpolatorBaseEntry,
-					Module->Statistics.NumInterpolatedTexCoords,
-					Module->Statistics.NumVertexTexCoords,
 					NumUserInterpEntries,
-					Module->Statistics.NumUsedVertexInterpolatorFloatRegisters));
+					Module->Statistics.NumUsedVertexInterpolatorFloatRegisters,
+					Module->Statistics.NumVertexTexCoords));
 			}
 		}
 
