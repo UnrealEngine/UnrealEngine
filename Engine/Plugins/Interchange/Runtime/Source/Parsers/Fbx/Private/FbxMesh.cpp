@@ -13,10 +13,6 @@
 #include "InterchangeResultsContainer.h"
 #include "MeshDescription.h"
 #if WITH_ENGINE
-// InterchangeImportPresetUtilities.h lives in the Interchange Engine runtime module, which engine-less
-// Program targets (e.g. InterchangeWorker) do not have include paths for; its only use in this file is
-// inside WITH_ENGINE as well.
-#include "InterchangeImportPresetUtilities.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #endif
 #include "Misc/FileHelper.h"
@@ -26,6 +22,7 @@
 #include "StaticMeshAttributes.h"
 
 #if WITH_ENGINE
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeProjectSettings.h"
 #endif
 #define LOCTEXT_NAMESPACE "InterchangeFbxMesh"
@@ -621,7 +618,6 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 
 #if WITH_ENGINE
 	//Get the default hard/smooth edges from the project settings
-	const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 	bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing = UE::Interchange::FPresetAssetUtilities::GetStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing();
 #endif
 
