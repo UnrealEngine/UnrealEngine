@@ -4155,6 +4155,8 @@ const ILeafRangeBinding& GetVerseStringLeafBinding()
 //		FAttenuationSubmixSendSettings is just a FSoundSubmixSendInfoBase but has a different 
 //		default constructor that matters in sparse delta serialization.
 //		UObjects are never instantiated during serialization so can be safely simplified.
+//		Structs with native serializers should be kept.
+//		Custom bound classes like UClass and UFunction should also be kept.
 //
 // These heuristics might need more tuning
 const UStruct* SkipEmptyBases(const UStruct* In)
@@ -4168,8 +4170,17 @@ const UStruct* SkipEmptyBases(const UStruct* In)
 			{
 				return In;
 			}
+			if (Struct->StructFlags & STRUCT_SerializeNative)
+			{
+				return In;
+			}
 		}
-
+		// todo: optimize this, see ShouldBind comments
+		FBindId Id = GUE.Names.IndexBindId(IndexType(In));
+		if (GUE.Customs.FindStruct(Id))
+		{
+			return In;
+		}
 		return FirstOwner;
 	}
 	return In;
@@ -4610,7 +4621,8 @@ bool ShouldBind(const UStruct* Struct)
 		return true;
 	}
 	// Just as we need to include custom serialize structs without properties for BindMembers and GetSuperToBind,
-	// we also need to include all custom bound structs.
+	// we also need to include all custom bound structs that lacks the WithSerialize type trait (FPropertyBagContainerTypes)
+	// and all custom bound classes (they don't have any trait or reflection info like WithSerialize for structs).
 	// temp: for now it is enough to check for the global common structs, but re-indexing every time is wasteful.
 	// todo: optimize and simplify and check for structs where the custom binding may not exist yet,
 	// probably needs a type trait...
@@ -5430,6 +5442,7 @@ struct FNessBindingScope
 	const FStructProperty DefaultStructProperty{FFieldVariant{}, FName{}};
 	const FClassProperty DefaultClassProperty{FFieldVariant{}, FName{}};
 	const FObjectProperty DefaultObjectProperty{FFieldVariant{}, FName{}};	// FObjectPropertyBase is abstract in client config
+	const FSoftClassProperty DefaultSoftClassProperty{FFieldVariant{}, FName{}};
 
 	FNessBindingScope()
 	{
@@ -5450,7 +5463,7 @@ struct FNessBindingScope
 		GUE.Defaults.BindStatic(GUE.Properties.ClassProperty, &DefaultClassProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.ObjectPropertyBase, &DefaultObjectProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.InterfaceProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUE.Properties.SoftClassProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.SoftClassProperty, &DefaultSoftClassProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.DelegateProperty, &DefaultProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.MulticastDelegateProperty, &DefaultProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.FieldPathProperty, &DefaultProperty);

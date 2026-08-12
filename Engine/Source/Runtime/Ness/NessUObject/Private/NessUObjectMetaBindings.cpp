@@ -308,9 +308,9 @@ FSoftClassPropertyBinding::FSoftClassPropertyBinding(TPropertySpecifier<NumMembe
 	Spec.Members[M::MetaClass] = GUE.Structs.ObjectPtr;
 }
 
-void FSoftClassPropertyBinding::Save(FMemberBuilder& Dst, const FSoftClassProperty& Src, const FSoftClassProperty*, const FSaveContext& Ctx) const
+void FSoftClassPropertyBinding::Save(FMemberBuilder& Dst, const FSoftClassProperty& Src, const FSoftClassProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, GUE.Properties.SoftObjectProperty, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.SoftObjectProperty, Ctx);
 	Dst.AddStruct(MemberIds[M::MetaClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUE.Structs.ObjectPtr, Ctx));
 }
 

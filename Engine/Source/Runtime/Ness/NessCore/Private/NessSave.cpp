@@ -194,6 +194,9 @@ FBuiltStruct* SaveStructDelta(const void* Struct, BaselineType Base, FBindId Id,
 template<typename ContextType>
 FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx);
 
+template<typename ContextType>
+const FStructDeclaration& SaveStructDeltaIfDiff(FMemberBuilder& Out, const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx);
+
 //////////////////////////////////////////////////////////////////////////
 
 template<typename ContextType>
@@ -207,7 +210,7 @@ const FStructDeclaration& SaveSuperStructDelta(FMemberBuilder& Out, const void* 
 {
 	FValidBaseline SuperBase = static_cast<FValidBaseline>(Base.Super());
 	check(SuperBase.Get());
-	return SaveStructDelta(Out, Struct, SuperBase, SuperId, Ctx);
+	return SaveStructDeltaIfDiff(Out, Struct, SuperBase, SuperId, Ctx);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -431,9 +434,8 @@ FBuiltStruct* SaveStructDelta(const void* Struct, BaselineType Base, FBindId Id,
 }
 
 template<typename ContextType>
-FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
+const FStructDeclaration& SaveStructDeltaIfDiff(FMemberBuilder& Out, const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
 {
-	FMemberBuilder Out;
 	const FStructDeclaration* Declaration;
 	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
 	{
@@ -456,7 +458,15 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBi
 			SaveSchemaBoundStructDelta<EMemberPresence::AllowSparse>(Out, Struct, Base, Schema, *Declaration, Ctx);
 		}
 	}
-	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Schemas.GetDebug());
+	return *Declaration;
+}
+
+template<typename ContextType>
+FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
+{
+	FMemberBuilder Out;
+	const FStructDeclaration& Declaration = SaveStructDeltaIfDiff(Out, Struct, Base, Id, Ctx);
+	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
 }
 
 //////////////////////////////////////////////////////////////////////////
