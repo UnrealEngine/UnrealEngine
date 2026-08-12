@@ -1190,6 +1190,7 @@ namespace UE::Mutable::Private
 		void GenerateBool_Parameter(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolParameter>&);
 		void GenerateBool_Not(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolNot>&);
 		void GenerateBool_And(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolAnd>&);
+    	void GenerateBool_Or(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolOr>&);
 
 		//-----------------------------------------------------------------------------------------
 		// Scalars

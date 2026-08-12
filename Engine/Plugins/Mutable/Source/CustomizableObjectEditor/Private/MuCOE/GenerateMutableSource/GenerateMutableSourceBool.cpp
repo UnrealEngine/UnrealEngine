@@ -4,8 +4,12 @@
 
 #include "GenerateMutableSource.h"
 #include "EdGraph/EdGraphPin.h"
+#include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeBoolConstant.h"
 #include "MuCOE/Nodes/CONodeBoolParameter.h"
+#include "MuCOE/Nodes/CONodeBoolAnd.h"
+#include "MuCOE/Nodes/CONodeBoolNot.h"
+#include "MuCOE/Nodes/CONodeBoolOr.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeBool.h"
 
@@ -47,6 +51,71 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 }
 
 
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolNot(const UCONodeBoolNot& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	const UEdGraphPin* InputPin = Node.InputBoolPinReference.Get();
+	check(InputPin);
+	
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolNot> NotNode = new UE::Mutable::Private::NodeBoolNot();
+	if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+	{
+		NotNode->Source = GenerateMutableSourceBool(ConnectedPin, GenerationContext);
+	}
+	
+	return NotNode;
+}
+
+
+template <
+	typename BoolComparisonNodeType
+UE_REQUIRES(
+		std::is_base_of_v<UE::Mutable::Private::NodeBool, BoolComparisonNodeType> &&												// must be a bool node
+		std::is_same_v<decltype(BoolComparisonNodeType::A), UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool>> &&			// must expose a 'Ptr<NodeBool> A' member
+		std::is_same_v<decltype(BoolComparisonNodeType::B), UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool>>				// must expose a 'Ptr<NodeBool> B' member
+	)
+>
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolComparison(const FEdGraphPinReference& NodeInputPin, FMutableGraphGenerationContext& GenerationContext)
+{
+	const UEdGraphPin* InputPin = NodeInputPin.Get();
+	check(InputPin);
+
+	UE::Mutable::Private::Ptr<BoolComparisonNodeType> ToPopulateNode = new BoolComparisonNodeType();
+
+	UE::Mutable::Private::Ptr<BoolComparisonNodeType> Result = ToPopulateNode;
+
+	for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*InputPin))
+	{
+		if (!ToPopulateNode->A)
+		{
+			ToPopulateNode->A = GenerateMutableSourceBool(ConnectedPin, GenerationContext);
+			continue;
+		}
+
+		if (!ToPopulateNode->B)
+		{
+			ToPopulateNode->B = GenerateMutableSourceBool(ConnectedPin, GenerationContext);
+			continue;
+		}
+
+		// A and B are set, it is time to replace B with the new entry using Op(B, C)
+		check(ToPopulateNode->A && ToPopulateNode->B);
+
+		// Both inputs are set, it is time to add a new node to replace B so B turns to be Op(B, C) where C is the new input to be processed
+		UE::Mutable::Private::Ptr<BoolComparisonNodeType> ReplacementNode = new BoolComparisonNodeType();
+		ReplacementNode->A = ToPopulateNode->B;												// the A will be the current B option already set
+		ReplacementNode->B = GenerateMutableSourceBool(ConnectedPin, GenerationContext);	// the B will be the new (C)
+
+		// Now replace from the original node the B option as now the ReplacementNode will take care of that side of the operation
+		ToPopulateNode->B = ReplacementNode;
+
+		// Set the current node so is the next to be populated when processing D
+		ToPopulateNode = ReplacementNode;
+	}
+
+	return Result;
+}
+
+
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBool(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)	
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceBool);
@@ -77,6 +146,18 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	else if (const UCONodeBoolConstant* BoolConstant = Cast<UCONodeBoolConstant>(Node))
 	{
 		Result = GenerateMutableSourceBoolConstant(*BoolConstant, GenerationContext);
+	}
+	else if (const UCONodeBoolAnd* BoolAnd = Cast<UCONodeBoolAnd>(Node))
+	{
+		Result = GenerateMutableSourceBoolComparison<UE::Mutable::Private::NodeBoolAnd>(BoolAnd->InputBoolPinReference, GenerationContext);
+	}
+	else if (const UCONodeBoolOr* BoolOr = Cast<UCONodeBoolOr>(Node))
+	{
+		Result = GenerateMutableSourceBoolComparison<UE::Mutable::Private::NodeBoolOr>(BoolOr->InputBoolPinReference, GenerationContext);
+	}
+	else if (const UCONodeBoolNot* BoolNotNode = Cast<UCONodeBoolNot>(Node))
+	{
+		Result = GenerateMutableSourceBoolNot(*BoolNotNode, GenerationContext);
 	}
 	else
 	{

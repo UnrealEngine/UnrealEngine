@@ -172,6 +172,7 @@ static const char* MutableNodeNames[] =
 	"BoolParameter",
 	"BoolNot",
 	"BoolAnd",
+	"BoolOr",
 
 	"Color",
 	"ColorConstant",
@@ -1247,6 +1248,26 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		{
 			AddChildFunc(NodeBoolParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeBoolAnd::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolAnd* NodeBoolAnd = StaticCast<UE::Mutable::Private::NodeBoolAnd*>(ParentNode);
+		AddChildFunc(NodeBoolAnd->A.get(), FString::Printf(TEXT("A")));
+		AddChildFunc(NodeBoolAnd->B.get(), FString::Printf(TEXT("B")));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeBoolOr::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolOr* NodeBoolOr = StaticCast<UE::Mutable::Private::NodeBoolOr*>(ParentNode);
+		AddChildFunc(NodeBoolOr->A.get(), FString::Printf(TEXT("A")));
+		AddChildFunc(NodeBoolOr->B.get(), FString::Printf(TEXT("B")));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeBoolNot::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolNot* NodeBoolNot = StaticCast<UE::Mutable::Private::NodeBoolNot*>(ParentNode);
+		AddChildFunc(NodeBoolNot->Source.get(), FString::Printf(TEXT("SOURCE")));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageObject::GetStaticType())

@@ -140,6 +140,29 @@ namespace UE::Mutable::Private
 	};
 
 
+	/** */
+	class NodeBoolOr : public NodeBool
+	{
+	public:
+		Ptr<NodeBool> A;
+		Ptr<NodeBool> B;
+		
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeBoolOr() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
 }
 
 #undef UE_API

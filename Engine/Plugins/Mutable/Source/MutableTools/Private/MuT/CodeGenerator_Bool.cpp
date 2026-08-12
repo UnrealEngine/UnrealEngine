@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Operations.h"
-#include "MuR/Parameters.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
@@ -12,10 +10,10 @@
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpBoolAnd.h"
+#include "MuT/ASTOpBoolOr.h"
 #include "MuT/ASTOpBoolNot.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/NodeBool.h"
-#include "MuT/NodeRange.h"
 
 
 namespace UE::Mutable::Private
@@ -63,6 +61,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeBoolAnd* From = static_cast<const NodeBoolAnd*>(Untyped.get());
 			GenerateBool_And(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolOr::GetStaticType())
+		{
+			const NodeBoolOr* From = static_cast<const NodeBoolOr*>(Untyped.get());
+			GenerateBool_Or(Result, Options, From);
 		}
 		else
 		{
@@ -144,6 +147,21 @@ namespace UE::Mutable::Private
 	void CodeGenerator::GenerateBool_And(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolAnd>& Node)
 	{
 		Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd;
+
+		FBoolGenerationResult ChildResult;
+		GenerateBool(ChildResult, Options, Node->A);
+		op->A = ChildResult.op;
+
+		GenerateBool(ChildResult, Options, Node->B);
+		op->B = ChildResult.op;
+
+		result.op = op;
+	}
+	
+	
+	void CodeGenerator::GenerateBool_Or(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolOr>& Node)
+	{
+		Ptr<ASTOpBoolOr> op = new ASTOpBoolOr;
 
 		FBoolGenerationResult ChildResult;
 		GenerateBool(ChildResult, Options, Node->A);

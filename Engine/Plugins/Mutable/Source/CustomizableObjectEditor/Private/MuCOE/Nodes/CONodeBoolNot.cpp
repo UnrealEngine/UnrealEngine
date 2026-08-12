@@ -1,0 +1,41 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CONodeBoolNot.h"
+
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeBoolNot)
+
+#define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
+
+
+FText UCONodeBoolNot::GetNodeTitle(ENodeTitleType::Type TitleType) const
+{
+	return LOCTEXT("NodeBoolNot_NodeTitle", "Bool NOT");
+}
+
+
+FLinearColor UCONodeBoolNot::GetNodeTitleColor() const
+{
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Bool);
+}
+
+
+FText UCONodeBoolNot::GetTooltipText() const
+{
+	return LOCTEXT("NodeBoolNot_NodeTooltip", "Returns the ivnerse of the input bool value. True becomes false and false becomes true.");
+}
+
+
+void UCONodeBoolNot::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+{
+	Super::AllocateDefaultPins(RemapPins);
+	
+	// Inputs
+	InputBoolPinReference = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Bool);
+	
+	// Output
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Bool);
+}
+
+#undef LOCTEXT_NAMESPACE
