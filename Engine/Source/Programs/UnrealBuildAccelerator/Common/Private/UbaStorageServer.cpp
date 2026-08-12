@@ -4,6 +4,7 @@
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkServer.h"
 #include "UbaTrace.h"
 
@@ -411,9 +412,9 @@ namespace uba
 				if (kv.second.casEntry != &casEntry)
 					continue;
 				ActiveStore& as = kv.second;
-				return m_logger.Error(TC("Client %u waited more than 12 minutes for file %s (%s) to be written by client %u (Written %llu/%llu)"), connectionInfo.GetId(), CasKeyString(key).str, hint, as.clientId, as.totalWritten.load(), as.fileSize);
+				return m_logger.Logf(IoStallLogType(LogEntryType_Error), TC("Client %u waited more than 12 minutes for file %s (%s) to be written by client %u (Written %llu/%llu)%s"), connectionInfo.GetId(), CasKeyString(key).str, hint, as.clientId, as.totalWritten.load(), as.fileSize, IoStallLogSuffix()).ToFalse();
 			}
-			return m_logger.Error(TC("Client %u waited more than 12 minutes for file %s (%s) to be written but there are no active writes. This should not be possible!"), connectionInfo.GetId(), CasKeyString(key).str, hint);
+			return m_logger.Logf(IoStallLogType(LogEntryType_Error), TC("Client %u waited more than 12 minutes for file %s (%s) to be written but there are no active writes. This should not be possible!%s"), connectionInfo.GetId(), CasKeyString(key).str, hint, IoStallLogSuffix()).ToFalse();
 		}
 	}
 
@@ -592,10 +593,7 @@ namespace uba
 					{
 						u64 timeSpentMs = TimeToMs(GetTime() - timeoutStartTime);
 						if (timeSpentMs > 8 * 60 * 1000)
-						{
-							// Took more than 5 minutes to respond
-							m_logger.Warning(TC("Took more than 8 minutes to respond to FetchBegin to client %u (Hang code %u, cas %s, hint %s)"), connectionInfo.GetId(), todoRemoveMeIndex, CasKeyString(casKey).str, hint.data);
-						}
+							m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Took more than 8 minutes to respond to FetchBegin to client %u (Hang code %u, cas %s, hint %s)%s"), connectionInfo.GetId(), todoRemoveMeIndex, CasKeyString(casKey).str, hint.data, IoStallLogSuffix());
 					});
 
 				u8 recvFlags = reader.ReadByte();

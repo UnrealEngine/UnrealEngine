@@ -118,7 +118,7 @@ namespace uba
 	bool ReadFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, void* b, u64 bufferLen)
 	{
 		auto& stats = KernelStats::GetCurrent();
-		ExtendedTimerScope ts(stats.readFile);
+		ExtendedTimerScope ts(stats.readFile, TC("ReadFile"), fileName);
 		u8* buffer = (u8*)b;
 		u64 readLeft = bufferLen;
 		u64 firstZeroReadTime = 0;
@@ -158,7 +158,7 @@ namespace uba
 	bool WriteFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, const void* b, u64 bufferLen)
 	{
 		auto& stats = KernelStats::GetCurrent();
-		ExtendedTimerScope ts(stats.writeFile);
+		ExtendedTimerScope ts(stats.writeFile, TC("WriteFile"), fileName);
 		const u8* buffer = (const u8*)b;
 		u64 writeLeft = bufferLen;
 		while (writeLeft)
@@ -413,7 +413,7 @@ namespace uba
 
 	bool SetEndOfFile(Logger& logger, const tchar* fileName, FileHandle handle, u64 size)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo);
+		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo, TC("SetEndOfFile"), fileName);
 #if PLATFORM_WINDOWS
 		FILE_END_OF_FILE_INFO info;
 		info.EndOfFile = ToLargeInteger(size);
@@ -635,7 +635,7 @@ namespace uba
 
 	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().createFile);
+		ExtendedTimerScope ts(KernelStats::GetCurrent().createFile, TC("CreateFile"), fileName);
 	#if PLATFORM_WINDOWS
 		MAKE_LONG_FILENAME(fileName);
 		return (FileHandle)(u64)::CreateFileW(fileName, desiredAccess, shareMode, NULL, createDisp, flagsAndAttributes, NULL);
@@ -712,7 +712,7 @@ namespace uba
 
 	bool CloseFile(const tchar* fileName, FileHandle h)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().closeFile);
+		ExtendedTimerScope ts(KernelStats::GetCurrent().closeFile, TC("CloseFile"), fileName);
 		if (h == InvalidFileHandle)
 			return true;
 
@@ -795,6 +795,7 @@ namespace uba
 
 	bool DeleteFileW(const tchar* fileName)
 	{
+		ExtendedTimerScope ts(KernelStats::GetCurrent().deleteFile, TC("DeleteFile"), fileName);
 #if PLATFORM_WINDOWS
 		MAKE_LONG_FILENAME(fileName);
 		if (::DeleteFileW(fileName))
@@ -832,7 +833,7 @@ namespace uba
 
 	bool CopyFileW(const tchar* existingFileName, const tchar* newFileName, bool bFailIfExists, u8* scratch, u64 scratchSize)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().copyFile);
+		ExtendedTimerScope ts(KernelStats::GetCurrent().copyFile, TC("CopyFile"), newFileName);
 #if PLATFORM_WINDOWS
 		MAKE_LONG_FILENAME(existingFileName);
 		MAKE_LONG_FILENAME(newFileName);
@@ -945,6 +946,7 @@ namespace uba
 
 	bool MoveFileExW(const tchar* existingFileName, const tchar* newFileName, u32 dwFlags)
 	{
+		ExtendedTimerScope ts(KernelStats::GetCurrent().moveFile, TC("MoveFile"), newFileName);
 #if PLATFORM_WINDOWS
 		MAKE_LONG_FILENAME(existingFileName);
 		MAKE_LONG_FILENAME(newFileName);

@@ -6,6 +6,7 @@
 #include "UbaCacheClient.h"
 #include "UbaConfig.h"
 #include "UbaCoordinatorWrapper.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkBackendQuic.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
@@ -355,11 +356,13 @@ extern "C"
 		fixedRootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 		info.rootDir = fixedRootDir.data;
 		Cloud cloud;
-		if (!info.zone || !*info.zone)
 		{
 			ExportsDowngradedLogger downgradedLogger(info.writer, TC("Cloud"));
-			if (cloud.QueryAvailabilityZone(downgradedLogger, info.rootDir))
-				info.zone = cloud.GetAvailabilityZone();
+			if (cloud.QueryToken(downgradedLogger, info.rootDir))
+				GetIoStallDetector().Start(); // Cloud storage can hold single ios for minutes; watch for it
+			if (!info.zone || !*info.zone)
+				if (cloud.QueryAvailabilityZone(downgradedLogger, info.rootDir))
+					info.zone = cloud.GetAvailabilityZone();
 		}
 
 		StringBuffer<256> zoneTemp;

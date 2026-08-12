@@ -8,6 +8,7 @@
 #include "UbaConfig.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkMessage.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaRootPaths.h"
@@ -1668,7 +1669,7 @@ namespace uba
 		for (Entry& e : entries)
 		{
 			if (!e.done.IsSet(timeOutTimeMs)) // This should not be possible
-				m_logger.Error(TC("FetchCompactTable timed out after 20 minutes getting async message response. This timeout will cause a crash."));
+				m_logger.Error(TC("FetchCompactTable timed out after 20 minutes getting async message response. This timeout will cause a crash.%s"), IoStallLogSuffix());
 			if (!e.message.ProcessAsyncResults(e.reader))
 				success = false;
 

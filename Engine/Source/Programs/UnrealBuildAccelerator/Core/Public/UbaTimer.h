@@ -61,11 +61,32 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct ExtendedTimerScope 
+	// Tracking of in-flight kernel filesystem calls so a watchdog (IoStallDetector) can spot calls
+	// held for minutes by stalled storage (aws/ebs brownouts). Lock-free and tls-free: a scope claims
+	// a free entry with one cas and releases it with one store. Nested scopes claim separate entries;
+	// the watchdog reports the oldest. If all entries are busy the call goes untracked - during a real
+	// stall the stuck calls keep their entries, which is exactly what the watchdog needs to see.
+	struct IoTrackEntry;
+	class StringBufferBase;
+	IoTrackEntry* IoTrackClaim(const tchar* op, const tchar* name, u64 start);
+	void IoTrackRelease(IoTrackEntry* entry);
+	u64 IoTrackGetOldest(StringBufferBase& outDesc); // Returns start time of oldest in-flight tracked call (0 if none) and writes "op(name)" to outDesc
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct ExtendedTimerScope
 	{
-		ExtendedTimerScope(ExtendedTimer& t) : timer(t), start(GetTime()) { ++timer.count; }
+		ExtendedTimerScope(ExtendedTimer& t, const tchar* op = nullptr, const tchar* name = nullptr)
+		:	timer(t)
+		,	start(GetTime())
+		{
+			++timer.count;
+			ioTrack = op ? IoTrackClaim(op, name, start) : nullptr;
+		}
 		~ExtendedTimerScope()
 		{
+			if (ioTrack)
+				IoTrackRelease(ioTrack);
 			u64 t = GetTime() - start;
 			timer.time += t;
 			u64 prev = timer.longest.load();
@@ -73,6 +94,7 @@ namespace uba
 		}
 		ExtendedTimer& timer;
 		u64 start;
+		IoTrackEntry* ioTrack;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

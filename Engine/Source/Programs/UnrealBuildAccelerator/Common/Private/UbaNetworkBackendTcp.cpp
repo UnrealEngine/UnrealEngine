@@ -8,6 +8,7 @@
 #include "UbaEvent.h"
 #include "UbaFile.h"
 #include "UbaHash.h"
+#include "UbaIoStallDetector.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
@@ -1285,7 +1286,7 @@ namespace uba
 					logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
 				if (timeoutCounter < 6*10) // Loop for 10 minutes
 					continue;
-				logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
+				logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %llu (%s)%s"), socket.internal, hint, IoStallLogSuffix());
 				return false;
 			}
 			if (res < 0)
@@ -1638,7 +1639,7 @@ namespace uba
 								break;
 							return false;
 						}
-						connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint);
+						connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)%s"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint, IoStallLogSuffix());
 						return false;
 					}
 					if (res < 0)

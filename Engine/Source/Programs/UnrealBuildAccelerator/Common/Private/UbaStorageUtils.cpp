@@ -3,6 +3,7 @@
 #include "UbaStorageUtils.h"
 #include "UbaCompressedFileHeader.h"
 #include "UbaFileMapping.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkMessage.h"
 #include "UbaStorage.h"
 #include "UbaFileAccessor.h"
@@ -265,7 +266,7 @@ namespace uba
 			Entry& entry = entries[i];
 			if (!entry.done.IsSet(timeOutTimeMs))
 			{
-				logger.Error(TC("SendBatchMessages timed out after 20 minutes getting async message response (%u/%u) This timeout will cause a crash. Received %llu bytes so far. FetchId: %u (%s)"), i, inFlightCount, responseSize, fetchId, hint);
+				logger.Logf(IoStallLogType(LogEntryType_Error), TC("SendBatchMessages timed out after 20 minutes getting async message response (%u/%u) This timeout will cause a crash. Received %llu bytes so far. FetchId: %u (%s)%s"), i, inFlightCount, responseSize, fetchId, hint, IoStallLogSuffix());
 				timeOutTimeMs = 10;
 			}
 			if (!entry.message.ProcessAsyncResults(entry.reader))

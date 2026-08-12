@@ -4,6 +4,7 @@
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkMessage.h"
 #include "UbaProcess.h"
@@ -2004,7 +2005,7 @@ namespace uba
 		{
 			reportPing = true;
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Took more than %u seconds to send/receive ping%s"), timeoutSeconds, (m_pingTimeoutSecondsPrintCallstacks ? TC(". Printing callstacks") : TC("")));
+			logger.Info(TC("Took more than %u seconds to send/receive ping%s%s"), timeoutSeconds, IoStallLogSuffix(), (m_pingTimeoutSecondsPrintCallstacks ? TC(". Printing callstacks") : TC("")));
 			if (m_pingTimeoutSecondsPrintCallstacks)
 				PrintAllCallstacks(logger);
 			m_client.ValidateNetwork(logger, true);
@@ -2021,7 +2022,7 @@ namespace uba
 		if (reportPing)
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Ping finished after %s (%u)"), TimeToText(GetTime() - time).str, msg.GetError());
+			logger.Info(TC("Ping finished after %s (%u)%s"), TimeToText(GetTime() - time).str, msg.GetError(), IoStallLogSuffix());
 		}
 
 		if (!asyncRes || msg.GetError())

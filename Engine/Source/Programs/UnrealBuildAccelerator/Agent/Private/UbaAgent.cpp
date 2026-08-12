@@ -4,6 +4,7 @@
 #include "UbaAWS.h"
 #include "UbaConfig.h"
 #include "UbaDirectoryIterator.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkBackendMemory.h"
 #include "UbaNetworkBackendQuic.h"
 #include "UbaNetworkBackendTcp.h"
@@ -838,7 +839,8 @@ namespace uba
 		{
 			DirectoryCache dirCache;
 			dirCache.CreateDirectory(logger, g_rootDir.data);
-			cloud.QueryInformation(logger, extraInfo, g_rootDir.data);
+			if (cloud.QueryInformation(logger, extraInfo, g_rootDir.data))
+				GetIoStallDetector().Start(); // Cloud storage can hold single ios for minutes; watch for it
 			if (zone.IsEmpty())
 				zone.Append(cloud.GetAvailabilityZone());
 		}
