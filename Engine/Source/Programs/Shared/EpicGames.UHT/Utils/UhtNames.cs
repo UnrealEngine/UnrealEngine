@@ -55,7 +55,6 @@ namespace EpicGames.UHT.Utils
 		public const string Name = "Name";
 		public const string NativeConst = "NativeConst";
 		public const string NativeConstTemplateArg = "NativeConstTemplateArg";
-		public const string NeedsCookRequiresInstanceData = "NeedsCookRequiresInstanceData";
 		public const string NoGetter = "NoGetter";
 		public const string ObjectInitializerConstructorDeclared = "ObjectInitializerConstructorDeclared";
 		public const string Output = "Output";

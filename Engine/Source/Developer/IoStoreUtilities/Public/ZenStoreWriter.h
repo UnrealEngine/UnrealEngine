@@ -102,12 +102,6 @@ public:
 		return Result;
 	}
 
-	virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
-		TMap<FString, FString>& OutObjectPathToClassPath) const override
-	{
-		return Cooker ? Cooker->InternalTryReadClassesOfExportsInUnloadedPackage(PackageName, OutObjectPathToClassPath) : false;
-	}
-
 	virtual FCookCapabilities GetCookCapabilities() const override
 	{
 		FCookCapabilities Result;

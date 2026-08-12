@@ -98,7 +98,7 @@ public:
 	}
 };
 
-UCLASS(abstract, customconstructor, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(abstract, customconstructor, MinimalAPI)
 class UDistributionFloat : public UDistribution
 {
 	GENERATED_UCLASS_BODY()

@@ -30,7 +30,6 @@ class IPackageWriter;
 class ITargetPlatform;
 enum class ESavePackageResult;
 enum class ESaveRealm : uint32;
-namespace UE::SavePackageUtilities { struct FSoftObjectStatus; }
 struct FIoHash;
 
 // Save Time trace
@@ -186,8 +185,6 @@ struct FTargetPlatformCapabilities
 	bool bClientOnly = false;
 	bool bServerOnly = false;
 	bool bAllowsEditorObjects = true;
-
-	explicit FTargetPlatformCapabilities(const ITargetPlatform* TargetPlatform);
 };
 
 /**
@@ -255,15 +252,6 @@ bool IsEditorOnlyObjectInternal(const UObject* InObject, EEditorOnlyObjectFlags 
 
 void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* HarvestReferencesFrom);
 
-#if WITH_EDITOR
-/**
- * Finds the class of the target of a soft object path for cook classification and sets it (and its availability flags)
- * on InOutStatus. The SaveContext's SoftObjectStatusCache might be modified during this function; if so, InOutStatus
- * is recalculated.
- */
-void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Path, FSoftObjectStatus*& InOutStatus);
-#endif
-
 } // namespace UE::SavePackageUtilities
 
 #if ENABLE_COOK_STATS
@@ -283,8 +271,6 @@ struct FSavePackageStats
 	static double SerializeBulkDataTimeSec;
 	static double AsyncWriteTimeSec;
 	static double MBWritten;
-	/** Time spent reading package headers of soft object paths to calculate their NeedsCook value. */
-	static double SoftObjectPathPackageReaderTimeSec;
 	static TMap<FName, FArchiveDiffStats> PackageDiffStats;
 	static int32 NumberOfDifferentPackages;
 	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats;

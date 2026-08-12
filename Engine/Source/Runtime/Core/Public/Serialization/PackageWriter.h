@@ -338,8 +338,6 @@ public:
 	virtual void WriteFileOnCookDirector(const FWriteFileData& FileData, FMD5& AccumulatedHash,
 		const TRefCountPtr<FPackageHashes>& PackageHashes, IPackageWriter::EWriteOptions WriteOptions) = 0;
 	virtual UE::Cook::ICookSandbox* GetCookSandbox() = 0;
-	virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
-		TMap<FString, FString>& OutObjectPathToClassPath) const = 0;
 
 protected:
 	~ICookerInterface() = default;
@@ -406,16 +404,6 @@ public:
 	virtual ICookedPackageWriter* AsCookedPackageWriter() override
 	{
 		return this;
-	}
-
-	/**
-	 * Read from disk the class of every export in the given package, for SoftObjectPath NeedsCook calculations.
-	 * This is an internal API; it may be changed without deprecation.
-	 */
-	virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
-		TMap<FString, FString>& OutObjectPathToClassPath) const
-	{
-		return false;
 	}
 
 	struct FReferencedPluginsInfo

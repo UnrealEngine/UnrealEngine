@@ -41,7 +41,6 @@
 
 #if WITH_EDITOR
 #include "Cooker/BuildResultDependenciesMap.h"
-#include "UObject/SoftObjectPath.h"
 #endif
 
 #include "Package.generated.h"
@@ -126,43 +125,7 @@ struct FPreloadDependency
 	bool bTargetIsSerialize;
 };
 
-#if WITH_EDITOR
-
-/** Flags describing an object imported by a package being cook-saved. @see FSavePackageImport. */
-enum class EImportedObjectFlags : uint8
-{
-	None = 0,
-	/** A hard (linker) import. When not set the entry is a soft object path reference. */
-	HardReference = 1 << 0,
-	/**
-	 * The target's package is a script/compiled-in package, which is never cooked. Precomputed here so consumers do
-	 * not need the target UObject (HasAnyPackageFlags(PKG_CompiledIn)) or a package-name lookup (FPackageName::
-	 * IsScriptPackage) to test it.
-	 */
-	IsScriptPackage = 1 << 1,
-	/**
-	 * Only relevant to SoftReferences, always true for HardReferences.
-	 * If true, the cooker should report a Content is Missing from Cook issue if the object or its package is not in
-	 * the cook output.
-	 */
-	ReportToCookImportChecker = 1 << 2,
-};
-ENUM_CLASS_FLAGS(EImportedObjectFlags);
-
-/**
- * An object that is imported (hard or soft) by a package that was cook-saved, identified by its object path and with
- * flags describing some properties about the import.
- */
-struct FSavePackageImport
-{
-	FSoftObjectPath Path;
-	EImportedObjectFlags Flags = EImportedObjectFlags::None;
-};
-
-#endif
-
-} // namespace UE::SavePackageUtilities
-
+}
 /**
 * Struct returned from save package, contains the enum as well as extra data about what was written
 */
@@ -191,12 +154,10 @@ struct FSavePackageResultStruct
 	TArray<UE::Cook::FCookDependency> CookDependencies;
 	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
 
-	UE_DEPRECATED(6.0, "Use AllImports instead, Imports is now always unpopulated.")
+	/** Only populated during cook saves. */
 	TArray<UObject*> Imports;
 	/** Only populated during cook saves. */
 	TArray<UObject*> Exports;
-	/** Only populated during cook saves. All hard or soft imports from this package. */
-	TArray<UE::SavePackageUtilities::FSavePackageImport> AllImports;
 	/**
 	 * Only populated during cook saves. The list of object dependencies from exports in this package to
 	 * other objects, either imports or exports, and also specifying which stage of the source object and which stage

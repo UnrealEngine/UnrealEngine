@@ -143,7 +143,7 @@ public:
 };
 
 
-UCLASS(abstract, customconstructor, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(abstract, customconstructor, MinimalAPI)
 class UDistributionVector : public UDistribution
 {
 	GENERATED_UCLASS_BODY()

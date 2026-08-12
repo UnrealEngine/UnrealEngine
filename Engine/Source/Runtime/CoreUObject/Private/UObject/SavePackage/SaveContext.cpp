@@ -30,18 +30,6 @@ TArray<ESaveRealm> FSaveContext::GetHarvestedRealmsToSave()
 	return HarvestedContextsToSave;
 }
 
-UE::SavePackageUtilities::FTargetPlatformCapabilities::FTargetPlatformCapabilities(const ITargetPlatform* TargetPlatform)
-{
-#if WITH_ENGINE
-	if (TargetPlatform)
-	{
-		bAllowsEditorObjects = TargetPlatform->AllowsEditorObjects();
-		bServerOnly = TargetPlatform->IsServerOnly();
-		bClientOnly = TargetPlatform->IsClientOnly();
-	}
-#endif // WITH_ENGINE
-}
-
 FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& InSaveArgs)
 	: Package(InPackage)
 	, Asset(InAsset)
@@ -50,7 +38,6 @@ FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* I
 	, PackageWriter(InSaveArgs.SavePackageContext ? InSaveArgs.SavePackageContext->PackageWriter : nullptr)
 	, ObjectSavePackageSerializeContext(ObjectSaveContext)
 	, ArchiveSavePackageData(ObjectSavePackageSerializeContext, nullptr, nullptr)
-	, TargetCapabilities(InSaveArgs.GetTargetPlatform())
 	, Legacy_GameRealmExcludedObjectMarks(Legacy_GetExcludedObjectMarksForGameRealm(SaveArgs.GetTargetPlatform()))
 {
 	// Assumptions & checks
@@ -83,6 +70,14 @@ FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* I
 
 	const ITargetPlatform* TargetPlatform = SaveArgs.GetTargetPlatform();
 	bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(TargetPlatform);
+	if (TargetPlatform)
+	{
+#if WITH_ENGINE
+		TargetCapabilities.bAllowsEditorObjects = TargetPlatform->AllowsEditorObjects();
+		TargetCapabilities.bServerOnly = TargetPlatform->IsServerOnly();
+		TargetCapabilities.bClientOnly = TargetPlatform->IsClientOnly();
+#endif // WITH_ENGINE
+	}
 	bTextFormat = FString(Filename).EndsWith(FPackageName::GetTextAssetPackageExtension()) || FString(Filename).EndsWith(FPackageName::GetTextMapPackageExtension());
 	static const IConsoleVariable* ProcessPrestreamingRequests = IConsoleManager::Get().FindConsoleVariable(TEXT("s.ProcessPrestreamingRequests"));
 	if (ProcessPrestreamingRequests)
@@ -327,8 +322,6 @@ bool FSaveContext::IsTransient(TObjectPtr<UObject> InObject, UE::SavePackageUtil
 
 FSavePackageResultStruct FSaveContext::GetFinalResult()
 {
-	using namespace UE::SavePackageUtilities;
-
 	if (Result != ESavePackageResult::Success)
 	{
 		return Result;
@@ -376,75 +369,12 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 			ResultData.Exports.Add(Export);
 		}
 
-		// Merge hard imports and bRequestCookOfTarget soft object path references into a single AllImports list,
-		// identified by object path so soft targets need not be loaded. IsScriptPackage is precomputed so consumers do
-		// not need the UObject or a package-name lookup. A target that is both a hard import and a soft reference is
-		// recorded once, as a hard reference.
-		const TSet<TObjectPtr<UObject>>& HardImports = GetImports();
-		ResultData.AllImports.Reserve(HardImports.Num() + SoftObjectStatusCache.Num());
-		TMap<FSoftObjectPath, EImportedObjectFlags> AllImportsMap;
-		AllImportsMap.Reserve(HardImports.Num() * 2 + SoftObjectStatusCache.Num());
-
-		// Add all HardImports to AllImportsMap and (immediately) to ResultData.AllImports,
-		// we can do this because they do not have duplicates in the map.
-		for (TObjectPtr<UObject> ImportPtr : HardImports)
+		ResultData.Imports.Reserve(GetImports().Num());
+		for (TObjectPtr<UObject> ImportPtr : GetImports())
 		{
 			UObject* Import = ImportPtr.Get();
 			check(Import);
-			EImportedObjectFlags Flags = EImportedObjectFlags::HardReference | EImportedObjectFlags::ReportToCookImportChecker;
-			if (Import->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn))
-			{
-				Flags |= EImportedObjectFlags::IsScriptPackage;
-			}
-			FSoftObjectPath Path(Import);
-			ResultData.AllImports.Add(FSavePackageImport{ Path, Flags });
-			AllImportsMap.Add(Path, Flags);
-
-			// Adding the element to AllImportsMap blocks us from adding the element as a SoftImport below.
-			// Also block adding the element's package as a SoftImport.
-			FSoftObjectPath PackagePath = FSoftObjectPath(FTopLevelAssetPath(Path.GetLongPackageFName(), NAME_None));
-			AllImportsMap.Add(PackagePath, Flags);
-		}
-
-		// SoftObjectPaths map themselves to their package, so may have duplicates. Accumulate their flags
-		// into AllImportsMap.
-		for (const TPair<FSoftObjectPath, FSoftObjectStatus>& SoftPair : SoftObjectStatusCache)
-		{
-			if (!SoftPair.Value.bRequestCookOfTarget)
-			{
-				continue; // Culled from the cook because it is !NeedsCookForTarget object
-			}
-
-			// For cook imports of SoftObjectPaths, we currently only track the import of their top-level package; we do
-			// this to avoid the cost of adding the imports to the CookImportChecker, and we don't yet need the per-object
-			// information for anything since the runtime loader can handle SoftObjectPaths that are missing.
-			// 
-			// If this changes, you also need to change the "block adding the element's package as a SoftImport" above.
-			FSoftObjectPath SoftPath = FSoftObjectPath(FTopLevelAssetPath(SoftPair.Key.GetLongPackageFName(), NAME_None));
-
-			EImportedObjectFlags& ExistingFlags = AllImportsMap.FindOrAdd(SoftPath, EImportedObjectFlags::None);
-			if (EnumHasAnyFlags(ExistingFlags, EImportedObjectFlags::HardReference))
-			{
-				continue; // Already a hard import; ignore the soft reference to the same object.
-			}
-
-			if (FPackageName::IsScriptPackage(WriteToString<256>(SoftPath.GetLongPackageFName())))
-			{
-				ExistingFlags |= EImportedObjectFlags::IsScriptPackage;
-			}
-			if (SoftPair.Value.bReportToCookImportChecker)
-			{
-				ExistingFlags |= EImportedObjectFlags::ReportToCookImportChecker;
-			}
-		}
-
-		// Write the accumulated SoftImports into ResultData.AllImports.
-		for (const TPair<FSoftObjectPath, EImportedObjectFlags>& AllImportPair : AllImportsMap)
-		{
-			if (!EnumHasAnyFlags(AllImportPair.Value, EImportedObjectFlags::HardReference))
-			{
-				ResultData.AllImports.Add(FSavePackageImport{ AllImportPair.Key, AllImportPair.Value });
-			}
+			ResultData.Imports.Add(Import);
 		}
 
 		ResultData.PreloadDependencies = MoveTemp(GetPreloadDependencies());
@@ -543,13 +473,6 @@ bool FSaveContext::RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* O
 	{
 	case ESaveRealm::Game:
 	{
-		if (Object && Object->HasAnyFlags(RF_ClassDefaultObject))
-		{
-			// CDOs must be included if and only if their classes are, so do not exclude them; defer exclusion to
-			// their outer and class.
-			return true;
-		}
-
 		const ITargetPlatform* TargetPlatform = GetTargetPlatform();
 		if (!TargetPlatform)
 		{
@@ -678,28 +601,6 @@ void FSaveContext::AddExportedClassesToDependencies()
 		}
 	}
 #endif // WITH_EDITOR
-}
-
-TArray<FSoftObjectPath> FSaveContext::GetSoftObjectPathList(ESaveRealm SaveRealm) const
-{
-	using namespace UE::SavePackageUtilities;
-	SaveRealm = (SaveRealm == ESaveRealm::None) ? CurrentHarvestingRealm : SaveRealm;
-	if (SaveRealm == ESaveRealm::None)
-	{
-		return TArray<FSoftObjectPath>();
-	}
-
-	TArray<FSoftObjectPath> Included;
-	Included.Reserve(SoftObjectStatusCache.Num());
-	for (const TPair<FSoftObjectPath, FSoftObjectStatus>& Pair : SoftObjectStatusCache)
-	{
-		const FSoftObjectStatus& Status = Pair.Value;
-		if (Status.IsIncludedInRealm(SaveRealm))
-		{
-			Included.Add(Pair.Key);
-		}
-	}
-	return Included;
 }
 
 const TCHAR* LexToString(ESaveableStatus Status)

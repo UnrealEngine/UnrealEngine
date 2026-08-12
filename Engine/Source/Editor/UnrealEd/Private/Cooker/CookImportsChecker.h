@@ -16,7 +16,6 @@ class FCbFieldView;
 class FCbWriter;
 class UCookOnTheFlyServer;
 namespace UE { class FLogRecord; }
-namespace UE::SavePackageUtilities { struct FSavePackageImport; }
 
 struct FEDLCookCheckerThreadState;
 
@@ -64,8 +63,8 @@ public:
 	bool TryLoad(const FCbFieldView& Field);
 	void Reset();
 
-	static FImportsCheckerData FromObjectLists(TConstArrayView<UObject*> Exports,
-		TConstArrayView<UE::SavePackageUtilities::FSavePackageImport> Imports, FName OwnerPackageName);
+	static FImportsCheckerData FromObjectLists(TConstArrayView<UObject*> Exports, TConstArrayView<UObject*> Imports,
+		TConstArrayView<FSoftObjectPath> SoftImports, FName OwnerPackageName);
 
 private:
 	/**

@@ -175,11 +175,6 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		{
 			return nullptr;
 		}
-		virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
-			TMap<FString, FString>& OutObjectPathToClassPath) const override
-		{
-			return false;
-		}
 	};
 	FCookerInterface CookerInterface;
 

@@ -10,7 +10,7 @@
 
 class FTextureResource;
 
-UCLASS(hidecategories=Object, NeedsCookRequiresInstanceData, MinimalAPI)
+UCLASS(hidecategories=Object, MinimalAPI)
 class UTextureCube : public UTexture
 {
 	GENERATED_UCLASS_BODY()

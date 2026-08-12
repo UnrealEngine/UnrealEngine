@@ -32,9 +32,6 @@ struct FSavePackageResultStruct;
 namespace UE::Cook
 {
 
-/** Read from disk the class of every export in the given package, for SoftObjectPath NeedsCook calculations. */
-bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FString, FString>& OutObjectPathToClassPath);
-
 /** Local parameters and helper functions used by SaveCookedPackage */
 class FSaveCookedPackageContext
 {
