@@ -165,8 +165,8 @@ FVersePathRegistry::~FVersePathRegistry()
 const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath,
 	uint32& OutContextIndex, uint32& OutTargetIndex) const
 {
-	const uint32* ContextIndex = PathToPathDataIndex.FindByHash(GetTypeHash(ContextVersePath), ContextVersePath);
-	const uint32* TargetIndex = PathToPathDataIndex.FindByHash(GetTypeHash(TargetVersePath), TargetVersePath);
+	const uint32* ContextIndex = PathToPathDataIndex.FindByHash(GetTypeHashHelper(ContextVersePath), ContextVersePath);
+	const uint32* TargetIndex = PathToPathDataIndex.FindByHash(GetTypeHashHelper(TargetVersePath), TargetVersePath);
 	if (!ContextIndex)
 	{
 		UE_LOGFMT(LogVersePathRegistry, Warning, "Context path {VersePath} does not exist in the Verse Path Registry.", ContextVersePath.ToString());
@@ -559,7 +559,7 @@ bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, 
 bool FVersePathRegistry::TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const
 {
 	UE::TReadScopeLock _(Lock);
-	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHash(VersePath), VersePath);
+	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHashHelper(VersePath), VersePath);
 	if (!Index)
 	{
 		return false;
@@ -752,7 +752,7 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent,
 			RemovedHandlesToPath.Add(ParentHandle, UE::Core::FStrongVersePath(ParentPath));
 		}
 	}
-	PathToPathDataIndex.RemoveByHash(GetTypeHash(ParentPath), ParentPath);
+	PathToPathDataIndex.RemoveByHash(GetTypeHashHelper(ParentPath), ParentPath);
 	FreeHandleNoLock(Parent);
 
 	// Take a copy as we will be mutating ParentToChildren as we recurse
@@ -1603,7 +1603,7 @@ void FRegistryBuilder::BuildHierarchy()
 		}
 		else
 		{
-			const uint32 Hash = GetTypeHash(ParentId.AsInteger());
+			const uint32 Hash = GetTypeHashHelper(ParentId.AsInteger());
 			TSet<FSetElementId, FSetElementIdFuncs>* Children = ParentToChildren.FindByHash(Hash, ParentId);
 			if (!Children)
 			{

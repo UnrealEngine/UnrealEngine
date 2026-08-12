@@ -75,7 +75,7 @@ struct UE_INTERNAL FPathHandle
 
 	[[nodiscard]] friend uint32 GetTypeHash(FPathHandle Handle)
 	{
-		return HashCombine(GetTypeHash(Handle.Index), GetTypeHash(Handle.Generation));
+		return HashCombine(GetTypeHashHelper(Handle.Index), GetTypeHashHelper(Handle.Generation));
 	}
 
 	[[nodiscard]] bool IsNull() const;
@@ -454,7 +454,7 @@ private:
 
 		static uint32 GetKeyHash(const UE::Core::FWeakVersePath Key)
 		{
-			return GetTypeHash(Key);
+			return GetTypeHashHelper(Key);
 		}
 	};
 
@@ -472,7 +472,7 @@ private:
 
 		static uint32 GetKeyHash(FSetElementId Key)
 		{
-			return GetTypeHash(Key.AsInteger());
+			return GetTypeHashHelper(Key.AsInteger());
 		}
 	};
 
@@ -490,7 +490,7 @@ private:
 
 		static uint32 GetKeyHash(FSetElementId Key)
 		{
-			return GetTypeHash(Key.AsInteger());
+			return GetTypeHashHelper(Key.AsInteger());
 		}
 	};
 
@@ -537,7 +537,7 @@ inline int32 FVersePathRegistry::Num() const
 
 inline FPathHandle FVersePathRegistry::FindPathNoLock(const UE::Core::FWeakVersePath VersePath) const
 {
-	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHash(VersePath), VersePath);
+	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHashHelper(VersePath), VersePath);
 	if (Index)
 	{
 		return { *Index, PathDatas[*Index].Generation };
@@ -602,7 +602,7 @@ inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 
 inline bool FRegistryBuilder::Find(const UE::Core::FWeakVersePath VersePath, FPathDesc& OutPathDesc) const
 {
-	if (const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHash(VersePath), VersePath))
+	if (const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHashHelper(VersePath), VersePath))
 	{
 		OutPathDesc = *PathDesc;
 		return true;
@@ -612,14 +612,14 @@ inline bool FRegistryBuilder::Find(const UE::Core::FWeakVersePath VersePath, FPa
 
 inline const FRegistryBuilder::FPathDesc& FRegistryBuilder::FindChecked(const UE::Core::FWeakVersePath VersePath) const
 {
-	const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHash(VersePath), VersePath);
+	const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHashHelper(VersePath), VersePath);
 	check(PathDesc);
 	return *PathDesc;
 }
 
 inline bool FRegistryBuilder::Contains(const UE::Core::FWeakVersePath VersePath) const
 {
-	return PathDescs.ContainsByHash(GetTypeHash(VersePath), VersePath);
+	return PathDescs.ContainsByHash(GetTypeHashHelper(VersePath), VersePath);
 }
 
 inline void FRegistryBuilder::Reserve(const int32 Num)
