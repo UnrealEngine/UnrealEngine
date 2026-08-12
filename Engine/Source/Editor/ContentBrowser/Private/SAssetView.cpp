@@ -2544,7 +2544,13 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 
 			if (bAllowFocusOnSync && bPendingFocusOnSync)
 			{
-				FocusList();
+				// Delay the focus change until next Core Tick as this might adjust the visibility through FindPathToWidget
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(SharedThis(this),
+				[this](float)
+				{
+					FocusList();
+					return false;
+				}));
 			}
 		}
 	}
