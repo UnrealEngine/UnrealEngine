@@ -390,6 +390,12 @@ private:
 	 */
 	void ResetActiveSessions();
 
+	/**
+	 * Drains the tracked sessions while the UScriptStructs behind their FInstancedStruct payloads are still alive.
+	 * Bound to FCoreDelegates::OnEnginePreExit: the bridges unregister at UnloadModulesAtShutdown, which runs after AppPreExit's final purge has freed those structs.
+	 */
+	void OnEnginePreExit();
+
 	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 	void ShutdownMessagingSystem();
 	void BroadcastSupportedMessageTypes();

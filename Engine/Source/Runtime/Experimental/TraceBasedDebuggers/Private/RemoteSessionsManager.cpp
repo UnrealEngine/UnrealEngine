@@ -11,7 +11,9 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "SessionInfo.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RemoteSessionsManager)
 
@@ -134,6 +136,8 @@ FRemoteSessionsManager::FRemoteSessionsManager()
 {
 	RegisterBuiltInMessageTypes();
 	Initialize();
+
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FRemoteSessionsManager::OnEnginePreExit);
 }
 
 FRemoteSessionsManager::~FRemoteSessionsManager()
@@ -340,10 +344,21 @@ void FRemoteSessionsManager::Initialize()
 	bInitialized = true;
 }
 
+void FRemoteSessionsManager::OnEnginePreExit()
+{
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+
+	// Release the session objects while the UScriptStructs behind their FInstancedStruct payloads are still alive:
+	// AppPreExit's final purge frees those structs before the bridges unregister at UnloadModulesAtShutdown.
+	ResetActiveSessions();
+}
+
 void FRemoteSessionsManager::Shutdown()
 {
 	bInitialized = false;
 	ShutdownMessagingSystem();
+
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 
 	if (TickHandle.IsValid())
 	{
@@ -369,9 +384,9 @@ void FRemoteSessionsManager::UnregisterExternalHandler(TSharedRef<IRemoteSession
 		ReInitializeMessagingSystem(MessageBus);
 	}
 
-	// This manager is kept alive by static engine-editor bridge singletons that are only destroyed during teardown, after UObject system shutdown.
-	// The last handler unregistering (i.e., module shutdown) is the last safe point to release the session objects and their FInstancedStruct payloads.
-	if (Handlers.IsEmpty())
+	// Engine exit drains from OnEnginePreExit instead: this path runs after AppPreExit's purge has freed the payload UScriptStructs.
+	// Reset here only for module unloads with the UObject system still alive.
+	if (Handlers.IsEmpty() && UObjectInitialized())
 	{
 		ResetActiveSessions();
 	}
