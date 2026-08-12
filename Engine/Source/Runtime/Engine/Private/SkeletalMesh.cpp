@@ -275,19 +275,18 @@ static void AppendClothingRenderDataToDDCKey(const USkeletalMesh& SkeletalMesh, 
 		return;
 	}
 
-	// Append each bound section's LOD index, section index, and render data guid, so moving a cloth to another section re-keys
+	// Append each bound section's LOD index, imported section index, and render data guid, so moving a cloth to another section re-keys.
+	// Bone chunking makes the section order platform dependent, so the imported section index identifies the section.
 	const TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMesh.GetImportedModel()->LODModels;
 	for (int32 LODIndex = 0; LODIndex < LODModels.Num(); ++LODIndex)
 	{
-		const FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];
-		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		for (const FSkelMeshSection& Section : LODModels[LODIndex].Sections)
 		{
-			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-			if (Section.ClothingData.AssetGuid.IsValid())
+			if (Section.ChunkedParentSectionIndex == INDEX_NONE && Section.ClothingData.AssetGuid.IsValid())  // Only parent sections own a cloth binding
 			{
 				if (const FGuid* const RenderDataKeyGuid = BindingToRenderDataGuid.Find(Section.ClothingData.AssetGuid))
 				{
-					OutKeySuffix += FString::Printf(TEXT("%d_%d_"), LODIndex, SectionIndex);
+					OutKeySuffix += FString::Printf(TEXT("%d_%d_"), LODIndex, Section.OriginalDataSectionIndex);
 					OutKeySuffix += RenderDataKeyGuid->ToString(EGuidFormats::Digits);
 				}
 			}
