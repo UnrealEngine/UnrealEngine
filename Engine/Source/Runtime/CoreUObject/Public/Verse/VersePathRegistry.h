@@ -38,9 +38,9 @@ enum class UE_INTERNAL EPathKind : uint8
 	Data,
 	Alias,
 
-	Count
+	Count 
 };
-ASSETREGISTRY_API const TCHAR* LexToString(EPathKind Kind);
+COREUOBJECT_API const TCHAR* LexToString(EPathKind Kind);
 
 enum class UE_INTERNAL EFlags : uint8
 {
@@ -53,13 +53,13 @@ enum class UE_INTERNAL EFlags : uint8
 	Count = 4
 };
 ENUM_CLASS_FLAGS(EFlags);
-ASSETREGISTRY_API const TCHAR* LexToString(EFlags Flags);
+COREUOBJECT_API const TCHAR* LexToString(EFlags Flags);
 
 struct UE_INTERNAL FPathHandle
 {
 	// Todo: Pack path type in the generation
 	static constexpr uint32 GenerationMask = ~0u;
-	ASSETREGISTRY_API static const FPathHandle Null;
+	COREUOBJECT_API static const FPathHandle Null;
 
 	uint32 Index = 0;
 	uint32 Generation = 0;
@@ -126,8 +126,8 @@ struct UE_INTERNAL FRegistryEvents
 	// This map does not include paths whose FPathData FPathHandle members have changed.
 	TMap<FPathHandle, FPathHandle> UpdatedPaths;
 
-	[[nodiscard]] ASSETREGISTRY_API int32 Num() const;
-	ASSETREGISTRY_API void Reset();
+	[[nodiscard]] COREUOBJECT_API int32 Num() const;
+	COREUOBJECT_API void Reset();
 };
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistryEvents&);
 
@@ -148,7 +148,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistry
 */
 class UE_INTERNAL FVersePathRegistry
 {
-	ASSETREGISTRY_API FVersePathRegistry();
+	COREUOBJECT_API FVersePathRegistry();
 
 public:
 	FVersePathRegistry(const FVersePathRegistry&) = delete;
@@ -157,8 +157,8 @@ public:
 	FVersePathRegistry& operator=(FVersePathRegistry&&) = delete;
 
 	/** Returns singleton instance to the global registry. */
-	ASSETREGISTRY_API static FVersePathRegistry& Get();
-	ASSETREGISTRY_API ~FVersePathRegistry();
+	COREUOBJECT_API static FVersePathRegistry& Get();
+	COREUOBJECT_API ~FVersePathRegistry();
 
 	/**
 	 * Broadcasts the changes to the registry after each call to FVersePathRegistry::Append().
@@ -170,45 +170,45 @@ public:
 	* Determines if the type at the target path is constructable from within the context path.
 	* If either the context or target are not registered, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanConstruct(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
+	[[nodiscard]] COREUOBJECT_API bool CanConstruct(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
 
 	/**
 	* Determines if the type at the target path is constructable from within the context path.
 	* If either the context or target handles are invalid, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanConstruct(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
+	[[nodiscard]] COREUOBJECT_API bool CanConstruct(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/**
 	* Determines if the target path is readable from the context path.
 	* If either the context or target are not registered, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanRead(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
+	[[nodiscard]] COREUOBJECT_API bool CanRead(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
 	/**
 	* Determines if the target path is readable from the context path.
 	* If either the context or target handles are invalid, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanRead(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
+	[[nodiscard]] COREUOBJECT_API bool CanRead(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/** 
 	* Determines if the target path is writable from the context path. 
 	* If either the context or target are not registered, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
+	[[nodiscard]] COREUOBJECT_API bool CanWrite(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
 
 	/**
 	* Determines if the target path is writable from the context path.
 	* If either the context or target handles are invalid, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
+	[[nodiscard]] COREUOBJECT_API bool CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/** Returns a copy of the registered FPathData for the provided path. If the path is not registered, false is returned. */
-	ASSETREGISTRY_API bool TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const;
+	COREUOBJECT_API bool TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const;
 
 	/** Returns a copy of the registered FPathData for the provided handle. If the handle is not valid, false is returned. */
-	ASSETREGISTRY_API bool TryGetPathData(const FPathHandle Handle, FPathData& OutPathData) const;
+	COREUOBJECT_API bool TryGetPathData(const FPathHandle Handle, FPathData& OutPathData) const;
 
 	/** Returns handle for the provided verse path. Otherwise FPathHandle::Null is returned. */
-	[[nodiscard]] ASSETREGISTRY_API FPathHandle FindPath(const UE::Core::FWeakVersePath VersePath) const;
+	[[nodiscard]] COREUOBJECT_API FPathHandle FindPath(const UE::Core::FWeakVersePath VersePath) const;
 
 	/** Returns whether the provided handle is valid for use in the registry. */
 	[[nodiscard]] bool IsValidHandle(FPathHandle Handle) const;
@@ -221,26 +221,26 @@ public:
 	* all paths are dumped. Provided paths can optionally specify if child paths should also be dumped (default, true).
 	* An archive can be provided to write the results to the archive rather than to the console.
 	*/
-	ASSETREGISTRY_API void Dump(const FStringView DumpPath = {}, bool bPrintChildren = true, TUniquePtr<FArchive> Ar = nullptr) const;
+	COREUOBJECT_API void Dump(const FStringView DumpPath = {}, bool bPrintChildren = true, TUniquePtr<FArchive> Ar = nullptr) const;
 
 	/** Removes all registered paths */
-	ASSETREGISTRY_API void Empty();
+	COREUOBJECT_API void Empty();
 
 	/**
 	 * Invokes Visitor(FPathHandle, const FPathData&) for every path currently registered in the registry.
 	 * The visitor is called under a read lock, so it must not perform any write operations on the registry.
 	 */
-	ASSETREGISTRY_API void ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const;
+	COREUOBJECT_API void ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const;
 
 	/**
 	* Declares a verse-path root whose scopes have Epic-internal capability.
 	* Paths registered at or under the root get EFlags::EpicInternalScope.
 	* Declare roots before registering their paths.
 	*/
-	ASSETREGISTRY_API void DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath);
+	COREUOBJECT_API void DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath);
 
 	/** Adds path data for FromHandle and all its registered descendants to ToBuilder */
-	ASSETREGISTRY_API void Export(FPathHandle FromHandle, FRegistryBuilder& ToBuilder) const;
+	COREUOBJECT_API void Export(FPathHandle FromHandle, FRegistryBuilder& ToBuilder) const;
 
 private:
 	friend class ::FSolarisIde;
@@ -257,7 +257,7 @@ private:
 	// append to existing nodes in the registry by referring to those paths via FPathHandle directly. Overwritten paths are 
 	// marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
 	// in the FRegistryEvents as well.
-	ASSETREGISTRY_API void Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
+	COREUOBJECT_API void Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
 
 	// End registry writing methods
 	/////////////////////////////////
@@ -394,10 +394,10 @@ public:
 	};
 
 	FRegistryBuilder() = delete;
-	ASSETREGISTRY_API explicit FRegistryBuilder(const FStringView InPackageName);
+	COREUOBJECT_API explicit FRegistryBuilder(const FStringView InPackageName);
 
 	/** Registers a path description with the builder. Overwrites any previously registered description with the same path.*/
-	ASSETREGISTRY_API bool RegisterPath(const FPathDesc& PathDesc);
+	COREUOBJECT_API bool RegisterPath(const FPathDesc& PathDesc);
 
 	/** Returns true and populates OutPathDesc if the provided verse path has been registered. */
 	bool Find(const UE::Core::FWeakVersePath VersePath, FPathDesc& OutPathDesc) const;
@@ -422,7 +422,7 @@ public:
 	/** Sets the package name of the registry builder, indicating the source package used to generate the builder paths. */
 	void SetPackageName(const FString& InPackageName);
 
-	ASSETREGISTRY_API FArchive& Serialize(FArchive& Ar);
+	COREUOBJECT_API FArchive& Serialize(FArchive& Ar);
 
 	template<typename ArchiveT>
 	friend auto operator <<(ArchiveT& Ar, FRegistryBuilder& Builder)

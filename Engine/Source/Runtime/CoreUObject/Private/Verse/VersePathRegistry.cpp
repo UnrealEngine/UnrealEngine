@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Verse/VersePathRegistry.h"
+#include "Verse/VersePathRegistry.h" 
 
-#include "AssetRegistryPrivate.h"
 #include "Async/ParallelFor.h"
 #include "Containers/StringFwd.h"
 #include "HAL/FileManager.h"
