@@ -79,6 +79,17 @@ void FAnimNode_LayeredBoneBlend::UpdateCachedBoneData(const FBoneContainer& Requ
 		return;
 	}
 
+	if (Skeleton == nullptr)
+	{
+		const int32 NumRequiredBones = RequiredBones.GetBoneIndicesArray().Num();
+		DesiredBoneBlendWeights.Reset(NumRequiredBones);
+		DesiredBoneBlendWeights.AddZeroed(NumRequiredBones);
+		CurrentBoneBlendWeights.Reset(NumRequiredBones);
+		CurrentBoneBlendWeights.AddZeroed(NumRequiredBones);
+		CurvePoseSourceIndices.Empty();
+		return;
+	}
+
 	if (!ArePerBoneBlendWeightsValid(Skeleton))
 	{
 		RebuildPerBoneBlendWeights(Skeleton);
