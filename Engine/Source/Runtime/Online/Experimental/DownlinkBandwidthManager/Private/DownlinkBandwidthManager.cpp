@@ -38,11 +38,11 @@ namespace DLBW
 		ECVF_Default);
 
 	/// Console Variables to determine Manager behavior
-	int32 GDefaultBandwidthToAllocate = 300000; // 300 Mbps
+	int32 GDefaultBandwidthToAllocate = 4000; // 4 Mbps as low bandwidth fallback if Measurement Tool is off or Cellular Downloads are disabled
 	static FAutoConsoleVariableRef CVarDLBWDefaultBandwidthToAllocate(
 		TEXT("net.DLBW.DefaultBandwidth"),
 		GDefaultBandwidthToAllocate,
-		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average American home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
+		TEXT("Default value to use for bandwidth cap distribution in Kbps. Set as low bandwidth fallback if no bandwidth measurement was done."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarDLBWPriorityWeightExponent(
