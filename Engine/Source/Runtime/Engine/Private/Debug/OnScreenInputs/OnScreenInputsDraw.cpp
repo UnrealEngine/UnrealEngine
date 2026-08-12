@@ -18,13 +18,13 @@ void CircleOutline(
 	const FVector2f& PixelCenter, float PixelRadius,
 	const FLinearColor& Color, float Thickness, int32 Segments)
 {
-	Segments = FMath::Max(Segments, 3);
+	const int32 SegmentCount = FMath::Max(Segments, 3);
 
 	TArray<FVector2f> Points;
-	Points.Reserve(Segments + 1);
-	for (int32 i = 0; i <= Segments; ++i)
+	Points.Reserve(SegmentCount + 1);
+	for (int32 i = 0; i <= SegmentCount; ++i)
 	{
-		const float Theta = (static_cast<float>(i) / Segments) * (2.f * UE_PI);
+		const float Theta = (static_cast<float>(i) / SegmentCount) * (2.f * UE_PI);
 		Points.Add(FVector2f(
 			PixelCenter.X + FMath::Cos(Theta) * PixelRadius,
 			PixelCenter.Y + FMath::Sin(Theta) * PixelRadius));
