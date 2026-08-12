@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "CoreGlobals.h"
 #include "Misc/Parse.h"
@@ -14,20 +15,33 @@
 #include "Misc/ScopeLock.h"
 #include "HAL/FeedbackContextAnsi.h"
 #include "Misc/OutputDeviceConsole.h"
+#include "Templates/TypeCompatibleBytes.h"
 
 TCHAR FGenericPlatformOutputDevices::CachedAbsoluteFilename[FGenericPlatformOutputDevices::AbsoluteFileNameMaxLength] = { 0 };
-FCriticalSection FGenericPlatformOutputDevices::LogFilenameLock;
+
+// Constructed in place on first use and intentionally never destroyed: crash reporting
+// resolves the log filename under this lock, and can run during static destruction.
+static FCriticalSection& GetLogFilenameLock()
+{
+	static TTypeCompatibleBytes<FCriticalSection> Storage;
+	static FCriticalSection* Singleton = new(Storage.GetTypedPtr()) FCriticalSection();
+	return *Singleton;
+}
 
 void FGenericPlatformOutputDevices::SetupOutputDevices()
 {
 	check(GLog);
 
 	ResetCachedAbsoluteFilename();
-	
+
+	// Constructed here, rather than on first use, so that once output devices are set up the crash
+	// handler is not the first to construct it; only attached when the command line allows it.
+	FOutputDevice* DefaultLogDevice = FPlatformOutputDevices::GetLog();
+
 	// Add the default log device (typically file) unless the commandline says otherwise.
 	if (!FParse::Param(FCommandLine::Get(), TEXT("NODEFAULTLOG")))
 	{
-		GLog->AddOutputDevice(FPlatformOutputDevices::GetLog());
+		GLog->AddOutputDevice(DefaultLogDevice);
 	}
 
 	TArray<FOutputDevice*> ChannelFileOverrides;
@@ -62,19 +76,19 @@ void FGenericPlatformOutputDevices::SetupOutputDevices()
 
 void FGenericPlatformOutputDevices::ResetCachedAbsoluteFilename()
 {
-	FScopeLock ScopeLock(&LogFilenameLock);
+	FScopeLock ScopeLock(&GetLogFilenameLock());
 	CachedAbsoluteFilename[0] = TEXT('\0');
 }
 
 void FGenericPlatformOutputDevices::OnLogFileOpened(const TCHAR* Pathname)
 {
-	FScopeLock ScopeLock(&LogFilenameLock); // This function can be called on any thread, the first that serialize a log and lazily create the log file.
+	FScopeLock ScopeLock(&GetLogFilenameLock()); // This function can be called on any thread, the first that serialize a log and lazily create the log file.
 	FCString::Strncpy(CachedAbsoluteFilename, Pathname, UE_ARRAY_COUNT(CachedAbsoluteFilename));
 }
 
 FString FGenericPlatformOutputDevices::GetAbsoluteLogFilename()
 {
-	FScopeLock ScopeLock(&LogFilenameLock);
+	FScopeLock ScopeLock(&GetLogFilenameLock());
 
 	if (CachedAbsoluteFilename[0] == 0)
 	{
@@ -134,7 +148,7 @@ FString FGenericPlatformOutputDevices::GetAbsoluteLogFilename()
 
 class FOutputDevice* FGenericPlatformOutputDevices::GetLog()
 {
-	static struct FLogOutputDeviceInitializer
+	struct FLogOutputDeviceInitializer
 	{
 		TUniquePtr<FOutputDevice> LogDevice;
 		FLogOutputDeviceInitializer()
@@ -164,10 +178,14 @@ class FOutputDevice* FGenericPlatformOutputDevices::GetLog()
 				});
 			}
 		}
+	};
 
-	} Singleton;
+	// Constructed in place on first use and intentionally never destroyed, so that crash
+	// reporting can copy the log during static destruction.
+	static TTypeCompatibleBytes<FLogOutputDeviceInitializer> Storage;
+	static FLogOutputDeviceInitializer* Singleton = new(Storage.GetTypedPtr()) FLogOutputDeviceInitializer();
 
-	return Singleton.LogDevice.Get();
+	return Singleton->LogDevice.Get();
 }
 
 void FGenericPlatformOutputDevices::GetPerChannelFileOverrides(TArray<FOutputDevice*>& OutputDevices)
@@ -204,12 +222,18 @@ void FGenericPlatformOutputDevices::GetPerChannelFileOverrides(TArray<FOutputDev
 
 FOutputDeviceError* FGenericPlatformOutputDevices::GetError()
 {
-	static FOutputDeviceAnsiError Singleton;
-	return &Singleton;
+	// Constructed in place on first use and intentionally never destroyed: crash handlers
+	// call HandleError on this device, and can run during static destruction.
+	static TTypeCompatibleBytes<FOutputDeviceAnsiError> Storage;
+	static FOutputDeviceAnsiError* Singleton = new(Storage.GetTypedPtr()) FOutputDeviceAnsiError();
+	return Singleton;
 }
 
 FFeedbackContext* FGenericPlatformOutputDevices::GetFeedbackContext()
 {
-	static FFeedbackContextAnsi Singleton;
-	return &Singleton;
+	// Constructed in place on first use and intentionally never destroyed: crash handlers
+	// flush this context, and can run during static destruction.
+	static TTypeCompatibleBytes<FFeedbackContextAnsi> Storage;
+	static FFeedbackContextAnsi* Singleton = new(Storage.GetTypedPtr()) FFeedbackContextAnsi();
+	return Singleton;
 }

@@ -23,7 +23,13 @@ class FThreadManager
 	FCriticalSection ThreadsCritical;
 
 	using FThreads = TMap<uint32, FRunnableThread*, TInlineSetAllocator<256>>;
-	/** List of thread objects to be ticked. */
+	/**
+	 * List of thread objects to be ticked. ~FRunnableThread always unregisters itself, including
+	 * during static destruction (the singleton is immortal), so the list never retains a pointer to
+	 * a freed thread. It can still hold one that is mid-destruction: unregistration runs in the base
+	 * destructor, so as at any other time owners must destroy a registered thread only once nothing
+	 * can reach it through this list. Ticking in single-threaded environments relies on that.
+	 */
 	FThreads Threads;
 
 	/* Helper variable for catching unexpected modification of the thread map/list. */
@@ -32,10 +38,18 @@ class FThreadManager
 	bool CheckThreadListSafeToContinueIteration();
 	void OnThreadListModified();
 
+	/**
+	 * Constructed only by Get() and never destroyed: the fork-handler binding AddThread makes in
+	 * forking processes is never removed, which is only safe for the immortal singleton. The private
+	 * constructor and destructor, deleted copies, and absence of friends make other instances
+	 * unrepresentable.
+	 */
+	FThreadManager();
+	~FThreadManager() = default;
+
 public:
 
-	FThreadManager();
-	~FThreadManager();
+	UE_NONCOPYABLE(FThreadManager)
 
 	/**
 	* Used internally to add a new thread object.
@@ -72,13 +86,16 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FThreadEvent, const uint32 /*ThreadId*/, class FRunnableThread* /*Thread*/, EThreadEventType /*EventType*/);
 	FThreadEvent& OnThreadEvent();
 
-	/** Get the number of registered threads */
+	/** Get the number of registered threads. */
 	int32 NumThreads() const { return Threads.Num(); }
 
 	/** Ticks all fake threads and their runnable objects. */
 	CORE_API void Tick();
 
-	/** Returns the name of a thread given its TLS id */
+	/**
+	 * Returns the name of a thread given its TLS id. The game and render thread ids short-circuit to
+	 * their canonical names; any other id that is not registered returns an empty string.
+	 */
 	CORE_API static const FString& GetThreadName(uint32 ThreadId);
 
 #if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
@@ -92,6 +109,7 @@ public:
 		FProgramCountersArray ProgramCounters;
 	};
 
+	/** Gathers every thread's stack backtrace, heap-allocating the output array; ForEachThreadStackBackTrace is the allocation-free variant used on the crashing path. */
 	CORE_API void GetAllThreadStackBackTraces(TArray<FThreadStackBackTrace>& StackTraces);
 
 	/*
@@ -110,8 +128,9 @@ public:
 #endif
 
 	/**
-	 * Enumerate each thread.
-	 *
+	 * Enumerate each thread. The list never holds a freed entry (see Threads), but the callback can
+	 * race with a registered thread's owner destroying it, so a caller needs the same owner-lifetime
+	 * guarantee ticking has for anything it dereferences.
 	 */
 	CORE_API void ForEachThread(TFunction<void(uint32 ThreadId, FRunnableThread* Thread)> Func);
 
@@ -122,14 +141,16 @@ public:
 	 */
 	static CORE_API FThreadManager& Get();
 
+	/**
+	 * Returns a list of registered forkable threads. Used for pre-fork validation and, in the forked
+	 * child, conversion to real threads. The returned pointers are owned by their creators and are
+	 * only valid while those threads are alive.
+	 */
+	TArray<FRunnableThread*> GetForkableThreads();
+
 private:
 
-	friend class FForkProcessHelper;
-
-	/** Returns a list of registered forkable threads  */
-	CORE_API TArray<FRunnableThread*> GetForkableThreads();
-
-	/** Returns internal name of a the thread given its TLS id */
+	/** Returns the name of a registered thread given its TLS id, or the empty fallback if the id is not registered */
 	CORE_API const FString& GetThreadNameInternal(uint32 ThreadId);
 
 	/** Notification that the parent is about to fork */
