@@ -651,7 +651,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		DataStorage->RegisterQuery(
 			Select()
 			.Where()
-			.None(DataStorage->GetTableInfo(ActorComponentTableName).IdTag)
+			.None(DataStorage->GetTableInfo(ActorComponentTableName).DerivativeTag)
 			.Compile()),
 		true,
 		true

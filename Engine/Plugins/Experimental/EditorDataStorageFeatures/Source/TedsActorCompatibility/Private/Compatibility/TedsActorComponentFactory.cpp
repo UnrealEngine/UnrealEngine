@@ -151,7 +151,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					}
 				})
 				.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-				.From(ActorComponentTableName)
+				.From(ActorComponentTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 				.Where()
 					.All<FTypedElementSyncFromWorldTag>()
 				.Compile());
@@ -176,7 +176,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					}
 				}
 			)
-			.From(ActorComponentTableName)
+			.From(ActorComponentTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 			.Where()
 				.All<FTypedElementSyncFromWorldTag>()
 			.Compile());
@@ -198,7 +198,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					}
 				}
 			)
-			.From(ActorComponentTableName)
+			.From(ActorComponentTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 			.Where()
 				.All<FTypedElementSyncFromWorldTag>()
 			.Compile());

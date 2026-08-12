@@ -62,7 +62,7 @@ void UActorUIDisplayDataStorageFactory::RegisterSyncActorHideRowFromUITagQuery(U
 					}
 				}
 			})
-		.From(ActorComponentTableName)
+		.From(ActorComponentTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
