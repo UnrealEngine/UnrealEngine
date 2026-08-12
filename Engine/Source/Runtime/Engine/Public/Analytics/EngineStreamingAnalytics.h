@@ -37,11 +37,15 @@ namespace UE::Analytics::Streaming
 	 */
 	struct FStreamingQualityMetrics
 	{
-		double AvgSatisfaction = 1.0;	// time-weighted mean of (1 - wantingRatio) over the session (0-1); start at satisfied - assume fully streamed 0th case
-		double TimeInBadSec = 0.0;		// seconds spent with wantingRatio above the "bad" threshold (Analytics.Streaming.BadThreshold)
-		double TotalTimeSec = 0.0;		// total accrued seconds (denominator: bad ratio = TimeInBadSec / TotalTimeSec)
-		double TimeToStableSec = -1.0;	// duration of the most recent CONFIRMED stabilization (-1 until the first); re-measured on each re-entry
-		bool bConverged = true;			// whether wantingRatio is currently in a confirmed stable stretch (re-entrant); ; start at converged - assume fully streamed 0th case
+		double AvgSatisfaction = 1.0;			// time-weighted mean of (1 - wantingRatio) over the session (0-1); start at satisfied - assume fully streamed 0th case
+		double TimeInBadSec = 0.0;				// seconds spent with wantingRatio above the "bad" threshold (Analytics.Streaming.BadThreshold)
+		double TimeInBadWithin1MipSec = 0.0;	// seconds where the fraction MORE than 1 mip short exceeded the bad threshold; nested inside TimeInBadSec
+		double TimeInBadWithin2MipSec = 0.0;	// seconds where the fraction MORE than 2 mip short exceeded the bad threshold; nested inside TimeInBadWithin1MipSec
+		double TotalTimeSec = 0.0;				// total accrued seconds (denominator: bad ratio = TimeInBadSec / TotalTimeSec)
+		double TimeToStableSec = -1.0;			// duration of the most recent CONFIRMED stabilization (-1 until the first); re-measured on each re-entry
+		bool bConverged = true;					// whether wantingRatio is currently in a confirmed stable stretch (re-entrant); ; start at converged - assume fully streamed 0th case
+		double AvgTimeToStabilizationSec = 0.0;	// average duration time to stabilization in seconds.
+		int32 StabilizationCount = 0;			// number of stabilizations in session. 
 
 		static constexpr int32 NumHistBuckets = 6;
 

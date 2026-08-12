@@ -68,7 +68,7 @@ namespace UE::Analytics::Streaming
 		TEXT("Analytics.Streaming.BadThreshold"),
 		0.05f,
 		TEXT("Wanting ratio above which streaming is considered \"bad\" (lagging too far behind demand).\n")
-		TEXT("Time spent above this threshold accrues into the session time-in-bad accumulator."),
+		TEXT("Time spent above this threshold accrues into the session time-in-bad accumulators."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsStableMinTracked(
@@ -174,11 +174,11 @@ namespace UE::Analytics::Streaming
 	/**
 	 * Accrues time spent above the "bad" wanting threshold.
 	 */
-	static void AccumulateTimeInBad(FStreamingQualityMetrics& Metrics, float WantingRatio, double DeltaSeconds, float BadThreshold)
+	static void AccumulateTimeInBad(double& TimeInBadSec, float WantingRatio, double DeltaSeconds, float BadThreshold)
 	{
 		if (WantingRatio > BadThreshold)
 		{
-			Metrics.TimeInBadSec += DeltaSeconds;
+			TimeInBadSec += DeltaSeconds;
 		}
 	}
 
@@ -214,6 +214,8 @@ namespace UE::Analytics::Streaming
 				Metrics.bConverged = true;
 				const double Duration = Clock.StableEnteredSeconds - Clock.UnstableSinceSeconds;
 				Metrics.TimeToStableSec = Duration;
+				++Metrics.StabilizationCount;
+				Metrics.AvgTimeToStabilizationSec += (Duration - Metrics.AvgTimeToStabilizationSec) / static_cast<double>(Metrics.StabilizationCount);
 				++Metrics.NumStabilizationsByDuration[BucketIndexForValue(static_cast<float>(Duration), FStreamingQualityMetrics::StabilizationDurationBandEdgesSec)];
 			}
 		}
@@ -250,9 +252,9 @@ namespace UE::Analytics::Streaming
 
 		// The same measure at three tiers: how much of the working set is below wanted, one mip short, two mips short.
 		const float InvTracked = 1.f / static_cast<float>(R.NumTracked);
-		const float WantingRatio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumAtWanted)) * InvTracked;
-		const float Within1Ratio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumWithin1)) * InvTracked;
-		const float Within2Ratio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumWithin2)) * InvTracked;
+		const float WantingRatio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumAtWanted)) * InvTracked;	// >= ratio of 1 mip short
+		const float Within1Ratio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumWithin1)) * InvTracked;	// >= ratio of 2 mips short
+		const float Within2Ratio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumWithin2)) * InvTracked;	// >= ratio of 3 mips short
 
 		// First sample: establish the epoch (and the first unstable stretch), no delta to fold yet.
 		if (Clock.LastSampleSeconds < 0.0)
@@ -271,7 +273,9 @@ namespace UE::Analytics::Streaming
 		FStreamingQualityMetrics& Metrics = Stats.Metrics;
 
 		AccumulateAvgSatisfaction(Clock, Metrics, WantingRatio, Dt);
-		AccumulateTimeInBad(Metrics, WantingRatio, Dt, Config.BadThreshold);
+		AccumulateTimeInBad(Metrics.TimeInBadSec, WantingRatio, Dt, Config.BadThreshold);
+		AccumulateTimeInBad(Metrics.TimeInBadWithin1MipSec, Within1Ratio, Dt, Config.BadThreshold);
+		AccumulateTimeInBad(Metrics.TimeInBadWithin2MipSec, Within2Ratio, Dt, Config.BadThreshold);
 		UpdateTimeToStable(Clock, Metrics, WantingRatio, NowSeconds, R.NumTracked, Config);
 
 		AccumulateTierTime(Metrics.TimeInWantingSec, WantingRatio, Dt);
