@@ -55,6 +55,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAssetEditorToolkit, Log, All);
 TWeakPtr< IToolkitHost > FAssetEditorToolkit::PreviousWorldCentricToolkitHostForNewAssetEditor;
 TSharedPtr<FExtensibilityManager> FAssetEditorToolkit::SharedMenuExtensibilityManager;
 TSharedPtr<FExtensibilityManager> FAssetEditorToolkit::SharedToolBarExtensibilityManager;
+FOnGetAssetEditorNotification FAssetEditorToolkit::OnGetAssetEditorNotification;
 
 const FName FAssetEditorToolkit::DefaultAssetEditorToolBarName("AssetEditor.DefaultToolBar");
 const FName FAssetEditorToolkit::ReadOnlyMenuProfileName("AssetEditor.ReadOnlyMenuProfile");
@@ -333,6 +334,9 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 	}
 	
 	PostInitAssetEditor();
+
+	// Allow a project contribute a persistent asset editor notification
+	RefreshAssetEditorNotificationBar();
 
 	// NOTE: Currently, the AssetEditorSubsystem will keep a hard reference to our object as we're editing it
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->NotifyAssetsOpened( ObjectPtrDecay(EditingObjects), this );
@@ -1718,6 +1722,25 @@ void FAssetEditorToolkit::SetMenuOverlay( TSharedRef<SWidget> Widget )
 	{
 		StandaloneHostPtr->SetMenuOverlay(Widget);
 	}
+}
+
+void FAssetEditorToolkit::RefreshAssetEditorNotificationBar()
+{
+	TSharedPtr<SStandaloneAssetEditorToolkitHost> StandaloneHostPtr = StandaloneHost.Pin();
+	if (!StandaloneHostPtr.IsValid())
+	{
+		// World-centric / non-standalone hosts have no notification-bar slot; nothing to do.
+		return;
+	}
+
+	TOptional<FAssetEditorNotification> Notification;
+	if (OnGetAssetEditorNotification.IsBound())
+	{
+		const bool bReadOnly = GetOpenMethod() != EAssetOpenMethod::Edit;
+		Notification = OnGetAssetEditorNotification.Execute(ObjectPtrDecay(EditingObjects), bReadOnly);
+	}
+
+	StandaloneHostPtr->SetNotificationBar(Notification);
 }
 
 void FAssetEditorToolkit::AddToolbarWidget(TSharedRef<SWidget> Widget)

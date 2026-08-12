@@ -97,6 +97,12 @@ public:
 	void SetToolbar(TSharedPtr<SWidget> Toolbar);
 
 	/**
+	 * Sets (or clears) the persistent notification bar shown above the asset editor content.
+	 * Pass an unset optional to remove the bar.
+	 */
+	void SetNotificationBar(const TOptional<struct FAssetEditorNotification>& Notification);
+
+	/**
 	 * Registers a drawer for the asset editor status bar
 	 */
 	void RegisterDrawer(struct FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
@@ -114,6 +120,11 @@ public:
 	void UnbindEditorCloseRequestFromHostTab();
 
 private:
+	/**
+	* Collapses the custom asset notification bar.
+	*/
+	FReply OnDismissNotificationBar();
+
 	void OnTabClosed(TSharedRef<SDockTab> TabClosed);
 	void OnTabRelocated();
 
@@ -164,6 +175,9 @@ private:
 	FOnActiveViewportChanged OnActiveViewportChangedDelegate;
 
 	SVerticalBox::FSlot* ToolbarSlot;
+
+	/** Widget holding the persistent notification bar above the editor content. */
+	TSharedPtr<SBox> NotificationBarWidgetContent;
 
 	TObjectPtr<UTypedElementCommonActions> CommonActions;
 };

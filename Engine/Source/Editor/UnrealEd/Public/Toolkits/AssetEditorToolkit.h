@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Logging/TokenizedMessage.h"
 #include "Widgets/SWidget.h"
 #include "UObject/GCObject.h"
 #include "Framework/Docking/TabManager.h"
@@ -35,6 +36,24 @@ namespace UE::Editor::Toolbars
 
 DECLARE_DELEGATE_RetVal( bool, FRequestAssetEditorClose );
 DECLARE_DELEGATE_RetVal( void, FAssetEditorClosing);
+
+/**
+ * A notification to display in the persistent bar at the top of an asset editor.
+ */
+struct FAssetEditorNotification
+{
+	/** Severity controls the bar's icon and color. */
+	EMessageSeverity::Type Severity = EMessageSeverity::Warning;
+
+	/** The message shown in the bar. */
+	FText Message;
+};
+
+/**
+ * Generic extension point allowing a game/project module to contribute a persistent
+ * notification bar to *any* asset editor without per-editor-type code.
+ */
+DECLARE_DELEGATE_RetVal_TwoParams( TOptional<FAssetEditorNotification>, FOnGetAssetEditorNotification, const TArray<UObject*>& /* EditedObjects */, const bool /* bReadOnly */);
 
 
 /**
@@ -123,6 +142,14 @@ public:
 
 	/** Default constructor */
 	UNREALED_API FAssetEditorToolkit();
+
+	/**
+	 * Generic, project-bindable hook for contributing a persistent notification bar to any
+	 * asset editor. Bind once at editor startup (e.g. from a game editor module's StartupModule).
+	 * Queried after PostInitAssetEditor with the objects being edited; return an unset optional
+	 * to show no bar. See FAssetEditorNotification.
+	 */
+	static UNREALED_API FOnGetAssetEditorNotification OnGetAssetEditorNotification;
 
 	/**
 	 * Initializes this asset editor.  Called immediately after construction.
@@ -500,6 +527,13 @@ private:
 
 	/** Initialize the base level customizations for read only mode and register the profile */
 	void InitializeReadOnlyMenuProfiles();
+
+	/**
+	 * Queries OnGetAssetEditorNotification and, if a notification is returned, pushes a persistent
+	 * warning/info/error bar into the standalone toolkit host above the editor content. No-op when
+	 * the delegate is unbound, returns nothing, or there is no standalone host (e.g. world-centric).
+	 */
+	void RefreshAssetEditorNotificationBar();
 
 private:
 	/**

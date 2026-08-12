@@ -1,16 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Toolkits/SStandaloneAssetEditorToolkitHost.h"
+#include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SButton.h"
 #include "UObject/Package.h"
 #include "StatusBarService.h"
 #include "ToolMenus.h"
@@ -77,6 +82,7 @@ void SStandaloneAssetEditorToolkitHost::SetupInitialContent( const TSharedRef<FT
 	HostTabPtr = InHostTab;
 
 	MenuOverlayWidgetContent = SNew(SBox);
+	NotificationBarWidgetContent = SNew(SBox);
 
 	RestoreFromLayout(DefaultLayout);
 	GenerateMenus(bCreateDefaultStandaloneMenu);
@@ -202,11 +208,15 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 
 	TSharedRef<SWidget> AssetEditorContent = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
-		.Padding(FMargin(0.0f, 0.0f, 0.0f, 2.0f))
 		.AutoHeight()
 		.Expose(ToolbarSlot)
 		+ SVerticalBox::Slot()
-		.Padding(4.f, 2.f, 4.f, 0.f)
+		.AutoHeight()
+		[
+			NotificationBarWidgetContent.ToSharedRef()
+		]
+		+ SVerticalBox::Slot()
+		.Padding(4.f, 4.f, 4.f, 0.f)
 		.FillHeight(1.0f)
 		[
 			RestoredUI.ToSharedRef()
@@ -287,6 +297,82 @@ void SStandaloneAssetEditorToolkitHost::SetToolbar(TSharedPtr<SWidget> Toolbar)
 			SNullWidget::NullWidget
 		];
 	}
+}
+
+void SStandaloneAssetEditorToolkitHost::SetNotificationBar(const TOptional<FAssetEditorNotification>& Notification)
+{
+	if (!NotificationBarWidgetContent)
+	{
+		return;
+	}
+
+	if (!Notification.IsSet() || Notification->Message.IsEmpty())
+	{
+		NotificationBarWidgetContent->SetContent(SNullWidget::NullWidget);
+		return;
+	}
+
+	// Map severity to an icon + accent color. Error/Warning use the alert triangle; anything else is info.
+	const FSlateColor AccentColor =
+		(Notification->Severity == EMessageSeverity::Error)   ? FStyleColors::Error :
+		(Notification->Severity == EMessageSeverity::Warning) ? FStyleColors::Warning :
+		                                                        FStyleColors::AccentBlue;
+
+	const FName IconName =
+		(Notification->Severity == EMessageSeverity::Error)   ? TEXT("Icons.ErrorWithColor") :
+		(Notification->Severity == EMessageSeverity::Warning) ? TEXT("Icons.WarningWithColor") :
+		                                                        TEXT("Icons.InfoWithColor");
+
+	NotificationBarWidgetContent->SetContent(
+		SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+		.BorderBackgroundColor(AccentColor)
+		.Padding(FMargin(8.0f, 4.0f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush(IconName))
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Notification->Message)
+				.AutoWrapText(true)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("DismissNotification", "Dismiss"))
+				.ContentPadding(FMargin(2.f))
+				.OnClicked(this, &SStandaloneAssetEditorToolkitHost::OnDismissNotificationBar)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.X"))
+					.DesiredSizeOverride(FVector2D(12.f, 12.f))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+
+		]
+	);
+}
+
+FReply SStandaloneAssetEditorToolkitHost::OnDismissNotificationBar()
+{
+	NotificationBarWidgetContent->SetVisibility(EVisibility::Collapsed);
+	
+	return FReply::Handled();
 }
 
 void SStandaloneAssetEditorToolkitHost::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex)
