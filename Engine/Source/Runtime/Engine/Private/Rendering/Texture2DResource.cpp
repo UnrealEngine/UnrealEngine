@@ -30,17 +30,7 @@ static TAutoConsoleVariable<int32> CVarForceHighestMipOnUITexturesEnabled(
 FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FStreamableRenderResourceState& InState)
 	: FStreamableTextureResource(InOwner, InOwner->GetPlatformData(), InState, true)
 {
-	// Retrieve initial mip data.
-	MipData.AddZeroed(State.MaxNumLODs);
-	MipDataSize.AddZeroed(State.MaxNumLODs);
-
-	int32 AssetFirstMipToLoad = State.LODCountToAssetFirstLODIdx(State.NumRequestedLODs);	// takes lod bias into account
-	int32 LocalFirstMipToLoad = State.LODCountToFirstLODIdx(State.NumRequestedLODs);		// ignores bias
-	InOwner->GetInitialMipData(
-		AssetFirstMipToLoad,
-		TArrayView<void*>(MipData).RightChop(LocalFirstMipToLoad),
-		TArrayView<int64>(MipDataSize).RightChop(LocalFirstMipToLoad));
-
+	InitRHIMipData.AcquireMipData(InOwner, this, InState);
 	CacheSamplerStateInitializer(InOwner);
 }
 
@@ -57,17 +47,6 @@ FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FTexture2DReso
  */
 FTexture2DResource::~FTexture2DResource()
 {
-	// Make sure we're not leaking memory if InitRHI has never been called.
-	for( int32 MipIndex=0; MipIndex<MipData.Num(); MipIndex++ )
-	{
-		// free any mip data that was copied 
-		if( MipData[MipIndex] )
-		{
-			FMemory::Free( MipData[MipIndex] );
-		}
-		MipData[MipIndex] = NULL;
-		MipDataSize[MipIndex] = 0;
-	}
 }
 
 void FTexture2DResource::CacheSamplerStateInitializer(const UTexture2D* InOwner)
@@ -103,7 +82,6 @@ void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 {
 	const int32 RequestedMipIdx = State.RequestedFirstLODIdx();
 	const FTexture2DMipMap* RequestedMip = GetPlatformMip(RequestedMipIdx);
-
 	const FString Name = TextureName.ToString();
 
 	FRHITextureCreateDesc Desc =
@@ -115,22 +93,7 @@ void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 		.SetOwnerName(GetOwnerName());
 
 	TextureRHI = RHICmdList.CreateTexture(Desc);
-
-	// Read the resident mip-levels into the RHI texture.
-	for (int32 RHIMipIdx = 0; RHIMipIdx < State.NumRequestedLODs; ++RHIMipIdx)
-	{
-		const int32 ResourceMipIdx = RHIMipIdx + RequestedMipIdx;
-		if (MipData[ResourceMipIdx])
-		{
-			uint32 DestPitch = -1;
-			uint64 Size = ~0ULL;
-			void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(TextureRHI, RHIMipIdx, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
-			//check(Size != ~0ULL);
-
-			GetData(ResourceMipIdx, TheMipData, DestPitch, Size);
-			RHICmdList.GetAsImmediate().UnlockTexture2D(TextureRHI, RHIMipIdx, false);
-		}
-	}
+	InitRHIMipData.ApplyPostInitState(RHICmdList, State, TextureRHI);
 }
 
 void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
@@ -153,20 +116,7 @@ void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHI
 	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipInMemory(TextureRHI, CurrentFirstMip);
 	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipVisible(TextureRHI, CurrentFirstMip);
 
-	// Read the resident mip-levels into the RHI texture.
-	for( int32 MipIndex=CurrentFirstMip; MipIndex < State.MaxNumLODs; MipIndex++ )
-	{
-		if ( MipData[MipIndex] != NULL )
-		{
-			uint32 DestPitch = -1;
-			uint64 Size = ~0ULL;
-			void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(TextureRHI, MipIndex, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
-			//check(Size != ~0ULL);
-
-			GetData( MipIndex, TheMipData, DestPitch, Size);
-			RHICmdList.GetAsImmediate().UnlockTexture2D(TextureRHI, MipIndex, false);
-		}
-	}
+	InitRHIMipData.ApplyPostInitState(RHICmdList, State, TextureRHI);
 }
 
 uint64 FTexture2DResource::GetPlatformMipsSize(uint32 NumMips) const
@@ -242,79 +192,156 @@ void FTexture2DResource::WarnRequiresTightPackedMip(int32 SizeX,int32 SizeY,EPix
 	}
 }
 
-/**
- * Writes the data for a single mip-level into a destination buffer.
- *
- * @param MipIndex		Index of the mip-level to read.
- * @param Dest			Address of the destination buffer to receive the mip-level's data.
- * @param DestPitch		Number of bytes per row
- * @param DestSize		Number of bytes locked by RHILockTexture2D.
- */
-void FTexture2DResource::GetData( uint32 MipIndex, void* Dest, uint32 DestPitch, uint64 DestSize )
+FTexture2DResource::FMipData::FMipData() = default;
+FTexture2DResource::FMipData::FMipData(FMipData&&) = default;
+FTexture2DResource::FMipData::~FMipData()
 {
-	const FTexture2DMipMap& MipMap = *GetPlatformMip(MipIndex);
-	check( MipData[MipIndex] != nullptr );
-	
+	// Make sure we're not leaking memory if InitRHI has never been called.
+	ReleaseMipData();
+}
+
+void FTexture2DResource::FMipData::AcquireMipData(UTexture2D* InOwner, FTexture2DResource* InResource, const FStreamableRenderResourceState& InState)
+{
+	ReleaseMipData();
+
+	TextureName = InResource->TextureName;
+
+	// Retrieve initial mip data.
+	Data.AddZeroed(InState.MaxNumLODs);
+	MipSizeInfo.SetNum(InState.MaxNumLODs);
+	PixelFormat = InResource->GetPixelFormat();
+
+	int32 AssetFirstMipToLoad = InState.LODCountToAssetFirstLODIdx(InState.NumRequestedLODs);	// takes lod bias into account
+	int32 LocalFirstMipToLoad = InState.LODCountToFirstLODIdx(InState.NumRequestedLODs);		// ignores bias
+
+	TArray<int64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> DataSize;
+	DataSize.AddZeroed(InState.MaxNumLODs);
+	InOwner->GetInitialMipData(
+		AssetFirstMipToLoad,
+		TArrayView<void*>(Data).RightChop(LocalFirstMipToLoad),
+		TArrayView<int64>(DataSize).RightChop(LocalFirstMipToLoad));
+
+
+	// Copy the mip size data and the allocated data size
+	for (int32 MipIndex = 0; MipIndex < InState.MaxNumLODs; ++MipIndex)
+	{
+		const FTexture2DMipMap& MipMap = *InResource->GetPlatformMip(MipIndex);
+		FMipSizeInfo& MipSizeInfoRef = MipSizeInfo[MipIndex];
+		MipSizeInfoRef.SizeX = MipMap.SizeX;
+		MipSizeInfoRef.SizeY = MipMap.SizeY;
+		MipSizeInfoRef.DataSize = DataSize[MipIndex];
+	}
+}
+
+void FTexture2DResource::FMipData::ReleaseMipData()
+{
+	for (void* DataAllocation : Data)
+	{
+		// free any mip data that was copied 
+		FMemory::Free(DataAllocation);
+	}
+	Data.Reset();
+	MipSizeInfo.Reset();
+	PixelFormat = EPixelFormat::PF_Unknown;
+}
+
+void FTexture2DResource::FMipData::FreeMip(int32 MipIndex)
+{
+	if (!ensure(Data.IsValidIndex(MipIndex)))
+	{
+		return;
+	}
+
+	void*& DataAllocation = Data[MipIndex];
+	FMemory::Free(DataAllocation);
+	DataAllocation = nullptr;
+}
+
+void FTexture2DResource::FMipData::ApplyPostInitState(FRHICommandListBase& RHICmdList, const FStreamableRenderResourceState& InPostInitState, const FTextureRHIRef& InTextureRHI)
+{
+	const int32 RequestedMipIdx = InPostInitState.RequestedFirstLODIdx();
+	int32 RHIMipOffset = InTextureRHI->GetDesc().NumMips - InPostInitState.NumRequestedLODs;
+
+	// Read the resident mip-levels into the RHI texture.
+	for (int32 RHIMipIdx = 0; RHIMipIdx < InPostInitState.NumRequestedLODs; ++RHIMipIdx)
+	{
+		const int32 ResourceMipIdx = RHIMipIdx + RequestedMipIdx;
+		if (Data[ResourceMipIdx])
+		{
+			uint32 DestPitch = -1;
+			uint64 Size = ~0ULL;
+			void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(InTextureRHI, RHIMipIdx + RHIMipOffset, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
+			//check(Size != ~0ULL);
+
+			GetData(ResourceMipIdx, TheMipData, DestPitch, Size);
+			RHICmdList.GetAsImmediate().UnlockTexture2D(InTextureRHI, RHIMipIdx + RHIMipOffset, false);
+		}
+	}
+}
+
+void FTexture2DResource::FMipData::GetData(uint32 MipIndex, void* Dest, uint32 DestPitch, uint64 DestSize)
+{
+	check(Data.IsValidIndex(MipIndex) && Data.Num() == MipSizeInfo.Num() && Data[MipIndex] != nullptr);
+	const FMipData::FMipSizeInfo& SizeInfo = MipSizeInfo[MipIndex];
+
 	uint32 SrcPitch;
-	uint32 EffectiveSize = CalculateTightPackedMipSize(MipMap.SizeX,MipMap.SizeY,PixelFormat,SrcPitch);
+	uint32 EffectiveSize = CalculateTightPackedMipSize(SizeInfo.SizeX, SizeInfo.SizeY, PixelFormat, SrcPitch);
 
-	int64 DataSize = MipDataSize[MipIndex];
+	int64 DataSize = SizeInfo.DataSize;
 
-	UE_LOGF(LogTextureUpload,Verbose,"Size: %dx%d , EffectiveSize=%d BulkDataSize=%lld , SrcPitch=%d DestPitch=%d Format=%d, DestSize=%lld",
-		MipMap.SizeX,MipMap.SizeY,
-		EffectiveSize,DataSize,
-		SrcPitch,DestPitch, PixelFormat, DestSize);
+	UE_LOGF(LogTextureUpload, Verbose, "Size: %dx%d , EffectiveSize=%d BulkDataSize=%lld , SrcPitch=%d DestPitch=%d Format=%d, DestSize=%lld",
+		SizeInfo.SizeX, SizeInfo.SizeY,
+		EffectiveSize, DataSize,
+		SrcPitch, DestPitch, PixelFormat, DestSize);
 
 	if ((uint64)DataSize > DestSize)
 	{
 		UE_LOGF(LogTextureUpload, Warning, "DestSize is reported smaller than BulkDataSize in upload! Either RHI is reporting wrong sizes or we are stomping memory! Size: %dx%d, EffectiveSize=%d, BulkDataSize=%lld, SrcPitch=%d, DestPitch=%d, Format=%d, DestSize=%lld",
-			MipMap.SizeX,MipMap.SizeY,
-			EffectiveSize,DataSize,
-			SrcPitch,DestPitch, PixelFormat, DestSize);
-		DataSize  = DestSize; // don't overwrite memory
+			SizeInfo.SizeX, SizeInfo.SizeY,
+			EffectiveSize, DataSize,
+			SrcPitch, DestPitch, PixelFormat, DestSize);
+		DataSize = DestSize; // don't overwrite memory
 	}
 
 	// for platforms that returned 0 pitch from Lock, we need to just use the bulk data directly, never do 
 	// runtime block size checking, conversion, or the like
 	if (DestPitch == 0)
 	{
-		FMemory::Memcpy(Dest, MipData[MipIndex], DataSize);
+		FMemory::Memcpy(Dest, Data[MipIndex], DataSize);
 	}
 	else
 	{
-		#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
 		// in Editor, Mip doesn't come from BulkData, it may be null
-		// MipData[] was set from Editor data
-		// would be nice to check MipData[MipIndex] size ! but it's not stored
+		// Data[] was set from Editor data
+		// would be nice to check Data[MipIndex] size ! but it's not stored
 		if (DataSize == 0)
 		{
 			DataSize = EffectiveSize;
 		}
-		#endif
+#endif
 
-	#if !WITH_EDITORONLY_DATA
+#if !WITH_EDITORONLY_DATA
 		// only checking when !WITH_EDITORONLY_DATA ? because in Editor BulkDataSize == 0 , so not possible to check
-		checkf((int64)EffectiveSize == DataSize, 
+		checkf((int64)EffectiveSize == DataSize,
 			TEXT("Texture '%s', mip %d, has a DataSize [%lld] that doesn't match calculated size [%d]. Texture size %dx%d, format %d"),
-			*TextureName.ToString(), MipIndex, DataSize, EffectiveSize, GetSizeX(), GetSizeY(), (int32)PixelFormat);
-	#endif
+			*TextureName.ToString(), MipIndex, DataSize, EffectiveSize, MipSizeInfo[0].SizeX, MipSizeInfo[0].SizeY, (int32)PixelFormat);
+#endif
 
 		// for platforms that returned 0 pitch from Lock, we need to just use the bulk data directly, never do 
 		// runtime block size checking, conversion, or the like
-		if (DestPitch == 0 || DestPitch == SrcPitch )
+		if (DestPitch == 0 || DestPitch == SrcPitch)
 		{
 			// checking Dest size before we memcpy would be nice!
-			FMemory::Memcpy(Dest, MipData[MipIndex], DataSize);
+			FMemory::Memcpy(Dest, Data[MipIndex], DataSize);
 		}
 		else
 		{
 			// Copy the texture data.
-			CopyTextureData2D(MipData[MipIndex],Dest,MipMap.SizeY,PixelFormat,SrcPitch,DestPitch);
+			CopyTextureData2D(Data[MipIndex], Dest, SizeInfo.SizeY, PixelFormat, SrcPitch, DestPitch);
 		}
 	}
-	
+
 	// Free data retrieved via GetCopy inside constructor.
-	FMemory::Free(MipData[MipIndex]);
-	MipData[MipIndex] = NULL;
-	MipDataSize[MipIndex] = 0;
+	FreeMip(MipIndex);
 }

@@ -93,6 +93,9 @@ public:
 	TMap<FString, FTexturePlatformData*> CookedPlatformData;
 #endif
 
+private:
+	FTextureMipDataProvider* AllocateCustomMipDataProvider();
+	FTextureMipDataProvider* AllocateDefaultMipDataProvider(bool bHighPrio);
 protected:
 
 	/** Helper to manage the current pending update following a call to StreamIn() or StreamOut(). */
@@ -147,6 +150,9 @@ public:
 	ENGINE_API virtual bool StreamOut(int32 NewMipCount) final override;
 	ENGINE_API virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) final override;
 	//~ End UStreamableRenderAsset Interface
+
+	UE_EXPERIMENTAL(6.0, "This feature might be removed without warning, not for production use")
+	ENGINE_API void ReloadTexture(bool bHighPrio);
 
 	/** Trivial accessors. */
 	ENGINE_API int32 GetSizeX() const;

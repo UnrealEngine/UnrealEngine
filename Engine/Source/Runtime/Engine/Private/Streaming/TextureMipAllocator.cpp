@@ -18,6 +18,16 @@ FTextureMipAllocator::FTextureMipAllocator(UTexture* Texture, ETickState InTickS
 {
 }
 
+FTextureMipAllocator::FTextureMipAllocator(const FStreamableRenderResourceState& OverrideResourceState, ETickState InTickState, ETickThread InTickThread)
+	: ResourceState(OverrideResourceState)
+	, CurrentFirstLODIdx(OverrideResourceState.ResidentFirstLODIdx())
+	, PendingFirstLODIdx(OverrideResourceState.RequestedFirstLODIdx())
+	, NextTickState(InTickState)
+	, NextTickThread(InTickThread)
+{
+
+}
+
 FTextureMipAllocator::FTextureMipAllocator(const FTextureMipAllocator&) = default;
 FTextureMipAllocator::FTextureMipAllocator(FTextureMipAllocator&&) = default;
 FTextureMipAllocator::~FTextureMipAllocator() = default;

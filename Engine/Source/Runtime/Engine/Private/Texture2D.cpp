@@ -35,6 +35,7 @@
 #include "Streaming/Texture2DMipAllocator_AsyncCreate.h"
 #include "Streaming/Texture2DMipAllocator_AsyncReallocate.h"
 #include "Streaming/Texture2DMipAllocator_Virtual.h"
+#include "Streaming/Texture2DMipAllocator_Reload.h"
 #include "Streaming/Texture2DMipDataProvider_DDC.h"
 #include "Streaming/Texture2DMipDataProvider_IO.h"
 #include "Engine/TextureMipDataProviderFactory.h"
@@ -1987,23 +1988,8 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 	FTexture2DResource* Texture2DResource = TextureResource ? TextureResource->GetTexture2DResource() : nullptr;
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamIn(NewMipCount) && ensure(Texture2DResource))
 	{
-		FTextureMipDataProvider* CustomMipDataProvider = nullptr;
-		if (GUseGenericStreamingPath != 2)
-		{
-			for (UAssetUserData* UserData : AssetUserData)
-			{
-				UTextureMipDataProviderFactory* CustomMipDataProviderFactory = Cast<UTextureMipDataProviderFactory>(UserData);
-				if (CustomMipDataProviderFactory)
-				{
-					CustomMipDataProvider = CustomMipDataProviderFactory->AllocateMipDataProvider(this);
-					if (CustomMipDataProvider)
-					{
-						break;
-					}
-				}
-			}
-		}
-
+		FTextureMipDataProvider* CustomMipDataProvider = AllocateCustomMipDataProvider();
+		
 		if (!CustomMipDataProvider && GUseGenericStreamingPath != 1)
 		{
 			const auto HasDerivedData = [](UTexture2D* Texture) -> bool
@@ -2070,19 +2056,7 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 		else // Generic path
 		{
 			FTextureMipAllocator* MipAllocator = nullptr;
-			FTextureMipDataProvider* DefaultMipDataProvider = nullptr;
-
-	#if WITH_EDITORONLY_DATA
-			if (FPlatformProperties::HasEditorOnlyData() && !GetOutermost()->bIsCookedForEditor && !GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
-			{
-				DefaultMipDataProvider = new FTexture2DMipDataProvider_DDC(this);
-			}
-			else 
-#endif
-			{
-				DefaultMipDataProvider = new FTexture2DMipDataProvider_IO(this, bHighPrio);
-			}
-
+			
 			if (Texture2DResource && Texture2DResource->bUsePartiallyResidentMips)
 			{
 				MipAllocator = new FTexture2DMipAllocator_Virtual(this);
@@ -2096,7 +2070,7 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 				MipAllocator = new FTexture2DMipAllocator_AsyncReallocate(this);
 			}
 
-			PendingUpdate = new FTextureStreamIn(this, MipAllocator, CustomMipDataProvider, DefaultMipDataProvider);
+			PendingUpdate = new FTextureStreamIn(this, MipAllocator, CustomMipDataProvider, AllocateDefaultMipDataProvider(bHighPrio));
 		}
 		return !PendingUpdate->IsCancelled();
 	}
@@ -2139,6 +2113,127 @@ bool UTexture2D::StreamOut(int32 NewMipCount)
 		return !PendingUpdate->IsCancelled();
 	}
 	return false;
+}
+
+void UTexture2D::ReloadTexture(bool bHighPrio)
+{
+	check(IsInGameThread());
+	FTextureResource* TextureResource = GetResource();
+	FTexture2DResource* Texture2DResource = TextureResource ? TextureResource->GetTexture2DResource() : nullptr;
+
+	// Texture resource has not been created yet, or is not a Texture2D
+	if (!Texture2DResource)
+	{
+		return;
+	}
+
+	// Texture resource is still a proxied resource and hasn't loaded yet
+	if (Texture2DResource->IsProxy())
+	{
+		return;
+	}
+
+	if (HasPendingInitOrStreaming())
+	{
+		WaitForPendingInitOrStreaming();
+	}
+
+	FTexturePlatformData* PlatformData = GetPlatformData();
+	if (!PlatformData)
+	{
+		return;
+	}
+
+	int32 NumMips = FMath::Min3<int32>(PlatformData->Mips.Num(), GMaxTextureMipCount, FStreamableRenderResourceState::MAX_LOD_COUNT);
+#if !PLATFORM_SUPPORTS_TEXTURE_STREAMING // eg, Android
+	NumMips = MobileReduceLoadedMips(NumMips);
+#endif
+
+	// Determine the post init state so that we can re-apply the non-streaming mips
+	FStreamableRenderResourceState PostInitState;
+	if (UTextureAllMipDataProviderFactory* ProviderFactory = GetAllMipProvider())
+	{
+		// All Mip Providers get to control the initial streaming state
+		PostInitState = ProviderFactory->GetResourcePostInitState(this, !bTemporarilyDisableStreaming);
+	}
+	else
+	{
+		PostInitState = GetResourcePostInitState(PlatformData, !bTemporarilyDisableStreaming, 0, NumMips);
+	}
+
+	bool bStreamingUpdate = false;
+	if (IsStreamable())
+	{
+		FStreamableRenderResourceState StreamingState = GetStreamableResourceState();
+		FStreamableRenderResourceState PostStreamState = StreamingState;
+
+		PostStreamState.NumResidentLODs = PostInitState.NumResidentLODs;
+
+		if(PostStreamState.IsValidForStreamingRequest())
+		{
+			FTexture2DResource::FMipData MipData;
+			MipData.AcquireMipData(this, Texture2DResource, PostInitState);
+
+			CachedSRRState = PostStreamState;
+
+			FTextureMipAllocator* MipAllocator = new FTexture2DMipAllocator_Reload(PostInitState, PostStreamState, MoveTemp(MipData));
+			PendingUpdate = new FTextureStreamIn(this, MipAllocator, AllocateCustomMipDataProvider(), AllocateDefaultMipDataProvider(bHighPrio));
+
+			CachedSRRState = StreamingState;
+			bStreamingUpdate = true;
+		}
+	}
+	
+	if (!bStreamingUpdate)
+	{
+		FTexture2DResource::FMipData MipData;
+		MipData.AcquireMipData(this, Texture2DResource, PostInitState);
+
+		ENQUEUE_RENDER_COMMAND(ReloadTexture)(
+			[Texture2DResource, MipData(MoveTemp(MipData)), PostInitState](FRHICommandList& RHICmdList) mutable
+			{
+				if (FRHITexture* Texture2DRHI = Texture2DResource->GetTexture2DRHI())
+				{
+					MipData.ApplyPostInitState(RHICmdList, PostInitState, Texture2DRHI);
+				}
+			});
+	}
+}
+
+FTextureMipDataProvider* UTexture2D::AllocateCustomMipDataProvider()
+{
+	FTextureMipDataProvider* CustomMipDataProvider = nullptr;
+	if (GUseGenericStreamingPath != 2)
+	{
+		for (UAssetUserData* UserData : AssetUserData)
+		{
+			UTextureMipDataProviderFactory* CustomMipDataProviderFactory = Cast<UTextureMipDataProviderFactory>(UserData);
+			if (CustomMipDataProviderFactory)
+			{
+				CustomMipDataProvider = CustomMipDataProviderFactory->AllocateMipDataProvider(this);
+				if (CustomMipDataProvider)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	return CustomMipDataProvider;
+}
+
+FTextureMipDataProvider* UTexture2D::AllocateDefaultMipDataProvider(bool bHighPrio)
+{
+#if WITH_EDITORONLY_DATA
+	if (FPlatformProperties::HasEditorOnlyData() && !GetOutermost()->bIsCookedForEditor && !GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
+	{
+		return new FTexture2DMipDataProvider_DDC(this);
+	}
+	else
+#endif
+	{
+		return new FTexture2DMipDataProvider_IO(this, bHighPrio);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -50,6 +50,7 @@ public:
 	static void WarnRequiresTightPackedMip(int32 SizeX,int32 SizeY,EPixelFormat PixelFormat,uint32 Pitch);
 
 private:
+
 	/**
 	 * Make this Texture2DResource Proxy another one.
 	 *
@@ -61,23 +62,56 @@ private:
 	virtual void CreateTexture(FRHICommandListBase& RHICmdList) final override;
 	virtual void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) final override;
 
+	struct FMipData
+	{
+		FMipData();
+		FMipData(const FMipData&) = delete;
+		FMipData(FMipData&&);
+		FMipData& operator=(const FMipData&) = delete;
+		FMipData& operator=(FMipData&&) = delete;
+		~FMipData();
+
+		void AcquireMipData(UTexture2D* InOwner, FTexture2DResource* InResource, const FStreamableRenderResourceState& InState);
+		void ReleaseMipData();
+		void FreeMip(int32 MipIndex);
+
+		/**
+		* Uses the post init state to write lock and write each mip with the mip data stored by this struct.
+		* @param RHICmdList			RHI command list to queue commands
+		* @param InPostInitState	The post init state that the texture is expected have applied
+		* @param InTextureRHI		The texture to write data to
+		*/
+		void ApplyPostInitState(FRHICommandListBase& RHICmdList, const FStreamableRenderResourceState& InPostInitState, const FTextureRHIRef& InTextureRHI);
+
+		/**
+		* Writes the data for a single mip-level into a destination buffer.
+		* @param MipIndex	The index of the mip-level to read.
+		* @param Dest		The address of the destination buffer to receive the mip-level's data.
+		* @param DestPitch	Number of bytes per row
+		*/
+		void GetData(uint32 MipIndex, void* Dest, uint32 DestPitch, uint64 DestSize);
+
+		struct FMipSizeInfo
+		{
+			uint16 SizeX = 0;
+			uint16 SizeY = 0;
+			int64 DataSize = 0;
+		};
+		TArray<void*, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > Data;
+		TArray<FMipSizeInfo, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > MipSizeInfo;
+		EPixelFormat PixelFormat = PF_Unknown;
+		FName TextureName;
+	};
+
 	/** Texture streaming command classes that need to be friends in order to call Update/FinalizeMipCount.	*/
 	friend class UTexture2D;
 	friend class FTexture2DUpdate;
 	friend class FTexture2DMipAllocator_Virtual;
+	friend class FTexture2DMipAllocator_Reload;
 
 	/** Another resource being proxied by this one. */
 	const FTexture2DResource* const ProxiedResource = nullptr;
 
 	/** Local copy/ cache of mip data between creation and first call to InitRHI.							*/
-	TArray<void*, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > MipData;
-	TArray<int64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > MipDataSize;
-
-	/**
-	 * Writes the data for a single mip-level into a destination buffer.
-	 * @param MipIndex	The index of the mip-level to read.
-	 * @param Dest		The address of the destination buffer to receive the mip-level's data.
-	 * @param DestPitch	Number of bytes per row
-	 */
-	void GetData( uint32 MipIndex,void* Dest,uint32 DestPitch, uint64 DestSize );
+	FMipData InitRHIMipData;
 };

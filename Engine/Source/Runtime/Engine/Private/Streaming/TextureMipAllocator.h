@@ -35,6 +35,7 @@ public:
 
 	// Constructor, defining the first tick step and thread.
 	FTextureMipAllocator(UTexture* Texture, ETickState InTickState, ETickThread InTickThread);
+	FTextureMipAllocator(const FStreamableRenderResourceState& OverrideResourceState, ETickState InTickState, ETickThread InTickThread);
 	FTextureMipAllocator(const FTextureMipAllocator&);
 	FTextureMipAllocator(FTextureMipAllocator&&);
 	virtual ~FTextureMipAllocator();
