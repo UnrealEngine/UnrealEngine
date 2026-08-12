@@ -123,7 +123,10 @@ namespace UE::MVVM::Private
 		Condition->PostEditChangeChainProperty(ChainEvent);
 	}
 
-	bool FindPropertyChainFromPath(UStruct* InStruct, const FString& Path, TArray<FProperty*>& OutChain, FString& OutError)
+	// Resolves a dotted path into a chain of fields, where each field is either an FProperty or a
+	// UFunction. Property lookup is tried first, a UFunction (e.g. a widget setter like UListView::BP_SetListItems) is only
+	// accepted as the final segment, because MVVM cannot chain through a function's return value.
+	bool FindFieldChainFromPath(UStruct* InStruct, const FString& Path, TArray<UE::MVVM::FMVVMConstFieldVariant>& OutChain, FString& OutError)
 	{
 		OutChain.Reset();
 
@@ -132,59 +135,97 @@ namespace UE::MVVM::Private
 
 		UStruct* CurrentStruct = InStruct;
 
-		for (const FString& Segment : Segments)
+		for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
 		{
+			const FString& Segment = Segments[SegmentIndex];
 			if (!CurrentStruct)
 			{
 				OutChain.Reset();
 				return false;
 			}
 
-			FProperty* Found = CurrentStruct->FindPropertyByName(FName(*Segment));
-			if (!Found)
+			// 1) Property first
+			if (FProperty* FoundProperty = CurrentStruct->FindPropertyByName(FName(*Segment)))
 			{
-				if (Segment.Contains(":"))
+				OutChain.Emplace(FoundProperty);
+
+				if (FStructProperty* StructProp = CastField<FStructProperty>(FoundProperty))
 				{
-					FString LeftStr;
-					FString RightStr;
-					Segment.Split(":", &LeftStr, &RightStr);
-					OutError = FString::Printf(TEXT("Cannot find property '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Segment, *RightStr);
+					CurrentStruct = StructProp->Struct;
 				}
-				else if (Path.Contains(":"))
+				else if (FObjectProperty* ObjProp = CastField<FObjectProperty>(FoundProperty))
 				{
-					FString LeftStr;
-					FString RightStr;
-					Path.Split(":", &LeftStr, &RightStr);
-					OutError = FString::Printf(TEXT("Cannot parse path '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Path, *RightStr);
+					CurrentStruct = ObjProp->PropertyClass;
 				}
 				else
 				{
-					TArray<FString> Fields;
-					for (TFieldIterator<FProperty> It(CurrentStruct, EFieldIterationFlags::IncludeSuper); It; ++It)
-					{
-						FProperty* Property = *It;
-						Fields.Add(Property->GetName());
-					}
-					OutError = FString::Printf(TEXT("Cannot find property '%s'. Valid alternatives: %s"), *Segment, *FString::Join(Fields, TEXT(", ")));
+					CurrentStruct = nullptr; // leaf
 				}
-				OutChain.Reset();
-				return false;
+				continue;
 			}
 
-			OutChain.Add(Found);
+			// 2) Then a UFunction - only valid on a UClass, and only as the last segment.
+			if (UClass* CurrentClass = Cast<UClass>(CurrentStruct))
+			{
+				if (UFunction* FoundFunction = CurrentClass->FindFunctionByName(FName(*Segment)))
+				{
+					const bool bIsLastSegment = (SegmentIndex == Segments.Num() - 1);
+					if (!bIsLastSegment)
+					{
+						OutError = FString::Printf(TEXT("Field '%s' is a function, so it must be the last segment of the path '%s'."), *Segment, *Path);
+						OutChain.Reset();
+						return false;
+					}
 
-			if (FStructProperty* StructProp = CastField<FStructProperty>(Found))
-			{
-				CurrentStruct = StructProp->Struct;
+					OutChain.Emplace(FoundFunction);
+					CurrentStruct = nullptr; // leaf
+					continue;
+				}
 			}
-			else if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Found))
+
+			// 3) Not found
+			if (Segment.Contains(":"))
 			{
-				CurrentStruct = ObjProp->PropertyClass;
+				FString LeftStr;
+				FString RightStr;
+				Segment.Split(":", &LeftStr, &RightStr);
+				OutError = FString::Printf(TEXT("Cannot find field '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Segment, *RightStr);
+			}
+			else if (Path.Contains(":"))
+			{
+				FString LeftStr;
+				FString RightStr;
+				Path.Split(":", &LeftStr, &RightStr);
+				OutError = FString::Printf(TEXT("Cannot parse path '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Path, *RightStr);
 			}
 			else
 			{
-				CurrentStruct = nullptr; // leaf
+				TArray<FString> PropertyNames;
+				for (TFieldIterator<FProperty> It(CurrentStruct, EFieldIterationFlags::IncludeSuper); It; ++It)
+				{
+					PropertyNames.Add(It->GetName());
+				}
+
+				TArray<FString> FunctionNames;
+				if (const UClass* CurrentClass = Cast<UClass>(CurrentStruct))
+				{
+					for (TFieldIterator<UFunction> It(CurrentClass, EFieldIterationFlags::IncludeSuper); It; ++It)
+					{
+						if (It->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintPure))
+						{
+							FunctionNames.Add(It->GetName());
+						}
+					}
+				}
+
+				OutError = FString::Printf(TEXT("Cannot find field '%s'. Valid properties: %s. Valid functions: %s"),
+					*Segment,
+					*FString::Join(PropertyNames, TEXT(", ")),
+					FunctionNames.IsEmpty() ? TEXT("(none)") : *FString::Join(FunctionNames, TEXT(", ")));
 			}
+
+			OutChain.Reset();
+			return false;
 		}
 
 		return !OutChain.IsEmpty();
@@ -728,8 +769,8 @@ FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlue
 		// A freshly created/uncompiled blueprint may not have a GeneratedClass yet.
 		UClass* SelfClass = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
 
-		TArray<FProperty*> PropertyChain;
-		if (!UE::MVVM::Private::FindPropertyChainFromPath(SelfClass, PropertyPath, PropertyChain, OutError))
+		TArray<UE::MVVM::FMVVMConstFieldVariant> FieldChain;
+		if (!UE::MVVM::Private::FindFieldChainFromPath(SelfClass, PropertyPath, FieldChain, OutError))
 		{
 			if (OutError.IsEmpty())
 			{
@@ -741,17 +782,17 @@ FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlue
 		// Get path to Widget Blueprint property
 		FMVVMBlueprintPropertyPath BlueprintPropertyPath;
 		BlueprintPropertyPath.SetSelfContext();
-		for (FProperty* Property : PropertyChain)
+		for (const UE::MVVM::FMVVMConstFieldVariant& Field : FieldChain)
 		{
-			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, Field);
 		}
 		return BlueprintPropertyPath;
 	}
 
 	if (UWidget* Widget = Cast<UWidget>(Context))
 	{
-		TArray<FProperty*> PropertyChain;
-		if (!UE::MVVM::Private::FindPropertyChainFromPath(Widget->GetClass(), PropertyPath, PropertyChain, OutError))
+		TArray<UE::MVVM::FMVVMConstFieldVariant> FieldChain;
+		if (!UE::MVVM::Private::FindFieldChainFromPath(Widget->GetClass(), PropertyPath, FieldChain, OutError))
 		{
 			if (OutError.IsEmpty())
 			{
@@ -763,17 +804,17 @@ FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlue
 		// Get path to Widget property
 		FMVVMBlueprintPropertyPath BlueprintPropertyPath;
 		BlueprintPropertyPath.SetWidgetName(Widget->GetFName());
-		for (FProperty* Property : PropertyChain)
+		for (const UE::MVVM::FMVVMConstFieldVariant& Field : FieldChain)
 		{
-			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, Field);
 		}
 		return BlueprintPropertyPath;
 	}
 
 	if (UClass* ViewModelClass = Cast<UClass>(Context))
 	{
-		TArray<FProperty*> PropertyChain;
-		if (!UE::MVVM::Private::FindPropertyChainFromPath(ViewModelClass, PropertyPath, PropertyChain, OutError))
+		TArray<UE::MVVM::FMVVMConstFieldVariant> FieldChain;
+		if (!UE::MVVM::Private::FindFieldChainFromPath(ViewModelClass, PropertyPath, FieldChain, OutError))
 		{
 			if (OutError.IsEmpty())
 			{
@@ -808,9 +849,9 @@ FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlue
 
 		FMVVMBlueprintPropertyPath BlueprintPropertyPath;
 		BlueprintPropertyPath.SetViewModelId(ViewModelId);
-		for (FProperty* Property : PropertyChain)
+		for (const UE::MVVM::FMVVMConstFieldVariant& Field : FieldChain)
 		{
-			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, Field);
 		}
 		return BlueprintPropertyPath;
 	}
