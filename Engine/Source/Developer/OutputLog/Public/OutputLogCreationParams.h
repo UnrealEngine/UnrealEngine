@@ -18,7 +18,10 @@ enum class EOutputLogSettingsMenuFlags
 	SkipOpenSourceButton = 0x04,
 
 	/** Skip the button which opens the log in a text editor */
-	SkipOpenInExternalEditorButton = 0x08	
+	SkipOpenInExternalEditorButton = 0x08,
+
+	/** Skip the button which copies the log file path to the clipboard */
+	SkipCopyLogFilePathButton = 0x10
 };
 ENUM_CLASS_FLAGS(EOutputLogSettingsMenuFlags)
 

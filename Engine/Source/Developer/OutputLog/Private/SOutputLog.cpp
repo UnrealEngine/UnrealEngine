@@ -31,6 +31,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/CoreDelegates.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/FileManager.h"
 #include "Widgets/Input/SButton.h"
@@ -1301,6 +1302,7 @@ namespace
 
 	const FName SettingsBrowseLogDirectoryEntryName("BrowseLogDirectory");
 	const FName SettingsOpenLogExternalEntryName("OpenLogExternal");
+	const FName SettingsCopyLogFilePathEntryName("CopyLogFilePath");
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -2240,6 +2242,7 @@ void SOutputLog::RegisterSettingsMenu()
 
 		RegisterSettingsMenu_BrowseLogs(Section);
 		RegisterSettingsMenu_OpenLogExternal(Section);
+		RegisterSettingsMenu_CopyLogFilePath(Section);
 	}
 }
 
@@ -2371,6 +2374,24 @@ void SOutputLog::RegisterSettingsMenu_OpenLogExternal(FToolMenuSection& InSectio
 	);
 }
 
+// static
+void SOutputLog::RegisterSettingsMenu_CopyLogFilePath(FToolMenuSection& InSection)
+{
+	InSection.AddMenuEntry(
+		SettingsCopyLogFilePathEntryName,
+		LOCTEXT("CopyLogFilePath", "Copy Log File Path"),
+		LOCTEXT("CopyLogFilePathTooltip", "Copies the absolute path of the Output Log file to the clipboard."),
+		FSlateIcon(FOutputLogStyle::Get().GetStyleSetName(), "OutputLog.CopyLogFilePath"),
+		FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& InContext)
+			{
+				if (TSharedPtr<SOutputLog> This = GetWidgetFromContext(InContext); ensure(This))
+				{
+					This->CopyLogFilePathToClipboard();
+				}
+			})
+	);
+}
+
 FName SOutputLog::GetSettingsMenuProfileForFlags(EOutputLogSettingsMenuFlags InFlags)
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
@@ -2389,8 +2410,9 @@ FName SOutputLog::GetSettingsMenuProfileForFlags(EOutputLogSettingsMenuFlags InF
 		const bool bSupportClearOnPie = !EnumHasAnyFlags(InFlags, EOutputLogSettingsMenuFlags::SkipClearOnPie);
 		const bool bSupportBrowseLocation = !EnumHasAnyFlags(InFlags, EOutputLogSettingsMenuFlags::SkipOpenSourceButton);
 		const bool bSupportExternalEditor = !EnumHasAnyFlags(InFlags, EOutputLogSettingsMenuFlags::SkipOpenInExternalEditorButton);
+		const bool bSupportCopyLogFilePath = !EnumHasAnyFlags(InFlags, EOutputLogSettingsMenuFlags::SkipCopyLogFilePathButton);
 
-		const bool bNeedsSeparator = (bSupportWordWrapping || bSupportClearOnPie) && (bSupportBrowseLocation || bSupportExternalEditor);
+		const bool bNeedsSeparator = (bSupportWordWrapping || bSupportClearOnPie) && (bSupportBrowseLocation || bSupportExternalEditor || bSupportCopyLogFilePath);
 
 		if (!bSupportWordWrapping)
 		{
@@ -2415,6 +2437,11 @@ FName SOutputLog::GetSettingsMenuProfileForFlags(EOutputLogSettingsMenuFlags InF
 		if (!bSupportExternalEditor)
 		{
 			FlagsProfile->AddEntry(SettingsOpenLogExternalEntryName)->Visibility = ECustomizedToolMenuVisibility::Hidden;
+		}
+
+		if (!bSupportCopyLogFilePath)
+		{
+			FlagsProfile->AddEntry(SettingsCopyLogFilePathEntryName)->Visibility = ECustomizedToolMenuVisibility::Hidden;
 		}
 	}
 
@@ -2512,6 +2539,16 @@ void SOutputLog::OpenLogFileInExternalEditor()
 	}
 
 	FPlatformProcess::LaunchFileInDefaultExternalApplication(*Path, NULL, ELaunchVerb::Open);
+}
+
+void SOutputLog::CopyLogFilePathToClipboard()
+{
+	FString LogFilePath = FPaths::ConvertRelativePathToFull(FGenericPlatformOutputDevices::GetAbsoluteLogFilename());
+	FPaths::MakePlatformFilename(LogFilePath);
+	if (!LogFilePath.IsEmpty())
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*LogFilePath);
+	}
 }
 
 FReply SOutputLog::OnDockInLayoutClicked()

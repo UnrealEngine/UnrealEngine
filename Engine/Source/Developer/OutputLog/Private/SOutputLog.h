@@ -534,6 +534,7 @@ private:
 	static void RegisterSettingsMenu_ClearOnPIE(FToolMenuSection& InSection);
 	static void RegisterSettingsMenu_BrowseLogs(FToolMenuSection& InSection);
 	static void RegisterSettingsMenu_OpenLogExternal(FToolMenuSection& InSection);
+	static void RegisterSettingsMenu_CopyLogFilePath(FToolMenuSection& InSection);
 	FName GetSettingsMenuProfileForFlags(EOutputLogSettingsMenuFlags InFlags);
 	TSharedRef<SWidget> GetSettingsMenuContent(FName InMenuProfileName);
 
@@ -542,6 +543,9 @@ private:
 	void OpenLogFileInExplorer();
 
 	void OpenLogFileInExternalEditor();
+
+	/** Copies the absolute path of the log file backing this Output Log to the clipboard. */
+	void CopyLogFilePathToClipboard();
 
 	FReply OnDockInLayoutClicked();
 
