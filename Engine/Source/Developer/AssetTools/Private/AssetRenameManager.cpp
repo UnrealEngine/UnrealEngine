@@ -1277,8 +1277,11 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 					bSomethingFailed = (SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), PackagesToCheckOut) != ECommandResult::Succeeded);
 					if (!bSomethingFailed)
 					{
-						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: was not not able to auto checkout.");
 						PackagesToCheckOut.Empty();
+					}
+					else
+					{
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: was not able to auto checkout.");
 					}
 				}
 			}
