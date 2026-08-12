@@ -64,7 +64,7 @@ namespace AutomationTool
 				|| FileName.EndsWith("buildid.txt", StringComparison.InvariantCultureIgnoreCase);
 		}
 
-		BuildManifest AddBuildProductsFromManifest(FileReference ManifestFile)
+		BuildManifest AddBuildProductsFromManifest(FileReference ManifestFile, bool SkipBuild = false)
 		{
 			if (!FileReference.Exists(ManifestFile))
 			{
@@ -76,6 +76,12 @@ namespace AutomationTool
 			{
 				if (!CommandUtils.FileExists_NoExceptions(Item) && !CommandUtils.DirectoryExists_NoExceptions(Item))
 				{
+					// With -SkipBuild UBT writes the target receipts (.target/.modules/.version) but never compiles
+					// the binaries the manifest lists, so their absence is expected - skip them rather than failing.
+					if (SkipBuild)
+					{
+						continue;
+					}
 					throw new UnrealBuildException($"AddBuildProductsFromManifest: {Item} was in manifest \"{ManifestFile}\" but could not be found.");
 				}
 				AddBuildProduct(Item);
@@ -203,7 +209,7 @@ namespace AutomationTool
 				for (int Idx = 0; Idx < Targets.Count; Idx++)
 				{
 					FileReference ManifestFile = ManifestFiles[Idx];
-					BuildManifest Manifest = AddBuildProductsFromManifest(ManifestFile);
+					BuildManifest Manifest = AddBuildProductsFromManifest(ManifestFile, SkipBuild);
 					CommandUtils.DeleteFile(ManifestFile);
 					TargetToManifest?.Add(Targets[Idx], Manifest);
 				}
