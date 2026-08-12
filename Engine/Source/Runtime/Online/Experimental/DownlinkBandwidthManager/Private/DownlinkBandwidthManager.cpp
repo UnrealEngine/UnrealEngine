@@ -122,48 +122,48 @@ namespace DLBW
 		TEXT("If true, bandwidth provided to services will NOT be reduced during gameplay. Only for debug purposes so that we can directly specify the bandwidth used by services, in LIVE we would always want to use the Reserve budget."),
 		ECVF_Default);
 
-	// Soft Threshold Percentage to trigger ramping for padding
-	static float GGameplayQualityPaddingSoftThreshold = 0.02f;
-	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPaddingSoftThreshold(
-		TEXT("net.DLBW.GameplayProtectionSoftThreshold"),
-		GGameplayQualityPaddingSoftThreshold,
-		TEXT("A percentage threshold to trigger additional padding for Gameplay networking bandwidth protection. This value is a percentage to be compared against an internal score, and should Score >= Threshold then the padding will be applied and service bandwidth reduced."),
+	// Soft Packet Loss Threshold Percentage to trigger ramping for padding
+	static float GGameplayQualityPacketLossSoftThreshold = 0.02f;
+	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPacketLossSoftThreshold(
+		TEXT("net.DLBW.GameplayPacketLossSoftThreshold"),
+		GGameplayQualityPacketLossSoftThreshold,
+		TEXT("A 0-1 value to trigger additional padding for Gameplay networking bandwidth protection. This value is a proportion of packet loss to be compared against an internal score, and should Score >= Threshold then the padding will be applied and service bandwidth reduced."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 		{
 			bDefinedConfigNeedsUpdating = true;
 		}),
 		ECVF_Default);
 
-	// Hard Threshold Percentage to trigger ramping for padding
-	static float GGameplayQualityPaddingHardThreshold = 0.05f;
-	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPaddingHardThreshold(
-		TEXT("net.DLBW.GameplayProtectionHardThreshold"),
-		GGameplayQualityPaddingHardThreshold,
-		TEXT("A percentage threshold compared against an internal scoring of network performance, should Score >= Threshold then service bandwidth is hard zero'd and recovered once the score reduces."),
+	// Hard Packet Loss Threshold Percentage to trigger ramping for padding
+	static float GGameplayQualityPacketLossHardThreshold = 0.05f;
+	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPacketLossHardThreshold(
+		TEXT("net.DLBW.GameplayPacketLossHardThreshold"),
+		GGameplayQualityPacketLossHardThreshold,
+		TEXT("A 0-1 threshold compared against an internal scoring of packet loss, should Score >= Threshold then service bandwidth is hard zero'd and recovered once the score reduces."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 		{
 			bDefinedConfigNeedsUpdating = true;
 		}),
 		ECVF_Default);
 
-	// Soft Threshold Percentage to trigger ramping for padding. TODO: Implement logic for latency thresholds
-	static float GGameplayQualityPaddingLatencySoftThresholdPct = 5.0f;
-	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPaddingLatencySoftThresholdPct(
-		TEXT("net.DLBW.GameplayProtectionLatencySoftThresholdPct"),
-		GGameplayQualityPaddingLatencySoftThresholdPct,
-		TEXT("Gameplay protection logic starts kicking in at this latency threshold"),
+	// Soft Ping Variance Threshold to trigger ramping for padding. 
+	static float GGameplayQualityPingVarianceSoftThreshold = 0.05f;
+	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPingVarianceSoftThreshold(
+		TEXT("net.DLBW.GameplayProtectionLatencySoftThreshold"),
+		GGameplayQualityPingVarianceSoftThreshold,
+		TEXT("A 0-1 value to trigger additional padding for Gameplay networking bandwidth protection. This value is a proportion of latency to be compared against an internal score, and should Score >= Threshold then the padding will be applied and service bandwidth reduced."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 		{
 			bDefinedConfigNeedsUpdating = true;
 		}),
 		ECVF_Default);
 
-	// Hard Threshold Percentage to trigger ramping for padding. TODO: Implement logic for latency thresholds
-	static float GGameplayQualityPaddingLatencyHardThresholdPct = 15.0f;
-	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPaddingLatencyHardThresholdPct(
-		TEXT("net.DLBW.GameplayProtectionLatencyHardThresholdPct"),
-		GGameplayQualityPaddingLatencyHardThresholdPct,
-		TEXT("Gameplay protection logic is at maximum at this latency threshold"),
+	// Hard Ping Variance Threshold Percentage to trigger ramping for padding. 
+	static float GGameplayQualityPingVarianceHardThreshold = 0.15f;
+	static FAutoConsoleVariableRef CVarDLBWGameplayQualityPingVarianceHardThreshold(
+		TEXT("net.DLBW.GameplayProtectionLatencyHardThreshold"),
+		GGameplayQualityPingVarianceHardThreshold,
+		TEXT("A 0-1 threshold compared against an internal scoring of latency, should Score >= Threshold then service bandwidth is hard zero'd and recovered once the score reduces."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 		{
 			bDefinedConfigNeedsUpdating = true;
@@ -205,12 +205,25 @@ namespace DLBW
 		}),
 		ECVF_Default);
 
-	// Time in seconds to recover from gameplay protection padding
-	static float GSimulateGameplayProtectionPacketLossPercentage = 0.0f;
-	static FAutoConsoleVariableRef CVarDLBWSimulateGameplayProtectionPacketLossPercentage(
+	static float GSimulateGameplayProtectionPacketLossProportion = 0.0f;
+	static FAutoConsoleVariableRef CVarDLBWSimulateGameplayProtectionPacketLossProportion(
 		TEXT("net.DLBW.SimulatedPacketLoss"),
-		GSimulateGameplayProtectionPacketLossPercentage,
+		GSimulateGameplayProtectionPacketLossProportion,
 		TEXT("A 0-1 percentage. When this value is not 0, then game traffic scoring collection is halted and the simulated value is fed in its place."),
+		ECVF_Default);
+
+	static float GSimulateGameplayProtectionPingVarianceAvg = 0.0f;
+	static FAutoConsoleVariableRef CVarDLBWSimulateGameplayProtectionPingVarianceAvg(
+		TEXT("net.DLBW.SimulatedPingVarianceAvg"),
+		GSimulateGameplayProtectionPingVarianceAvg,
+		TEXT("An estimate of ping variance in milliseconds. When this value and net.DLBW.SimulatedBaselinePing are not 0, then game traffic scoring collection is halted and the simulated value is fed in its place."),
+		ECVF_Default);
+
+	static float GSimulateGameplayProtectionBaselinePing = 0.0f;
+	static FAutoConsoleVariableRef CVarDLBWSimulateGameplayProtectionPingVarianceBaseline(
+		TEXT("net.DLBW.SimulatedBaselinePing"),
+		GSimulateGameplayProtectionBaselinePing,
+		TEXT("An estimate of the baseline ping in milliseconds. When this value and net.DLBW.SimulatedPingVarianceAvg are not 0, then game traffic scoring collection is halted and the simulated value is fed in its place."),
 		ECVF_Default);
 
 	// Command to print logging information
@@ -310,10 +323,10 @@ void FDownlinkBandwidthManager::UpdateDefinedConfigFromCVars()
 	DefinedConfig.RolloutPercentage = FMath::Clamp(DLBW::GRolloutPercentage, 0, 100);
 	DefinedConfig.PriorityWeightExponent = DLBW::CVarDLBWPriorityWeightExponent.GetValueOnAnyThread();
 	DefinedConfig.EnableAdditionalGameplayProtection = DLBW::GEnableAdditionalGameplayProtection;
-	DefinedConfig.GameplayQualityPaddingLossLower = DLBW::GGameplayQualityPaddingSoftThreshold;
-	DefinedConfig.GameplayQualityPaddingLossUpper = DLBW::GGameplayQualityPaddingHardThreshold;
-	DefinedConfig.GameplayQualityPaddingLatencyLower = DLBW::GGameplayQualityPaddingLatencySoftThresholdPct;
-	DefinedConfig.GameplayQualityPaddingLatencyUpper = DLBW::GGameplayQualityPaddingLatencyHardThresholdPct;
+	DefinedConfig.GameplayQualityPaddingLossLower = DLBW::GGameplayQualityPacketLossSoftThreshold;
+	DefinedConfig.GameplayQualityPaddingLossUpper = DLBW::GGameplayQualityPacketLossHardThreshold;
+	DefinedConfig.GameplayQualityPaddingLatencyLower = DLBW::GGameplayQualityPingVarianceSoftThreshold;
+	DefinedConfig.GameplayQualityPaddingLatencyUpper = DLBW::GGameplayQualityPingVarianceHardThreshold;
 	DefinedConfig.GameplayProtectionRecoveryTimeInSeconds = DLBW::GGameplayProtectionRecoveryTimeInSeconds;
 	DefinedConfig.GameplayQualityPaddingStepExp = DLBW::GGameplayQualityPaddingStepExp;
 
@@ -454,13 +467,17 @@ void FDownlinkBandwidthManager::Shutdown()
 	PriorityBucketMapping.Empty();
 }
 
-void FDownlinkBandwidthManager::RecordPacketLossPercentage(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring)
+void FDownlinkBandwidthManager::RecordGameplayBandwidthProtectionScoring(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring)
 {
 	UE::BandwidthManager::FGameplayBandwidthProtectionScoring SimulationScore = NewGameplayBandwidthScoring;
-	SimulationScore.PacketLossPercentage = DLBW::GSimulateGameplayProtectionPacketLossPercentage;
+	SimulationScore.PacketLossProportion = DLBW::GSimulateGameplayProtectionPacketLossProportion;
+	SimulationScore.AveragePingVarianceMS = DLBW::GSimulateGameplayProtectionPingVarianceAvg;
+	SimulationScore.BaselinePingMS = DLBW::GSimulateGameplayProtectionBaselinePing;
 
-	// if DLBW::GSimulateGameplayProtectionPacketLossPercentage is set, then we want to use simulated data for testing
-	CurrentGameplayNetworkingScore = (DLBW::GSimulateGameplayProtectionPacketLossPercentage > 0.0f) ? SimulationScore : NewGameplayBandwidthScoring;
+	const bool bIsSimulatingLatency = DLBW::GSimulateGameplayProtectionPingVarianceAvg > 0.0f && DLBW::GSimulateGameplayProtectionBaselinePing > 0.0f;
+	const bool bShouldUseSimulationValue = DLBW::GSimulateGameplayProtectionPacketLossProportion > 0.0f || bIsSimulatingLatency;
+
+	CurrentGameplayNetworkingScore = (bShouldUseSimulationValue) ? SimulationScore : NewGameplayBandwidthScoring;
 }
 
 void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
@@ -651,24 +668,50 @@ void FDownlinkBandwidthManager::ChangeServicePriority(const UE::BandwidthManager
 	}
 }
 
-float FDownlinkBandwidthManager::CalculateGameplayDegradationPercentageScore() const
+float FDownlinkBandwidthManager::ScorePacketLossAccordingToThresholds() const
 {
-	// Should have more complexity later on as values get added
-	return CurrentGameplayNetworkingScore.PacketLossPercentage;
+	const TRange<float> PercentageRange{ 0.0f, 1.0f };
+	const TRange<float> ThresholdRange{ DefinedConfig.GameplayQualityPaddingLossLower, DefinedConfig.GameplayQualityPaddingLossUpper };
+
+	return FMath::GetMappedRangeValueClamped<float>(ThresholdRange, PercentageRange, CurrentGameplayNetworkingScore.PacketLossProportion);
 }
 
-int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
+float FDownlinkBandwidthManager::ScoreLatencyAccordingToThresholds() const
+{
+	const float LowestBaselineInMS = CurrentGameplayNetworkingScore.BaselinePingMS * DefinedConfig.GameplayQualityPaddingLatencyLower;
+	const float UpperBaselineInMS = CurrentGameplayNetworkingScore.BaselinePingMS * DefinedConfig.GameplayQualityPaddingLatencyUpper;
+	const TRange<float> ThresholdRange{ LowestBaselineInMS, UpperBaselineInMS };
+	const TRange<float> PercentageRange{ 0.0f, 1.0f };
+
+	return FMath::GetMappedRangeValueClamped<float>(ThresholdRange, PercentageRange, CurrentGameplayNetworkingScore.AveragePingVarianceMS);
+}
+
+float FDownlinkBandwidthManager::CalculateGameplayDegradationScore() const
+{
+	const float PacketLossScore = ScorePacketLossAccordingToThresholds();
+	const float LatencyScore = ScoreLatencyAccordingToThresholds();
+
+	return FMath::Max(LatencyScore, PacketLossScore);
+}
+
+void FDownlinkBandwidthManager::EvaluateGameplayNetworkingPerformance()
 {
 	int32 AvailableBandwidthKbps = FMath::Abs(CapKbps);
 	int32 ReservedGameplayBandwidthInKbpsToUse = (!DLBW::GDisableGameplayReserveBudget) ? ReservedGameplayBandwidthKbps : 0;
 	if (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay && DefinedConfig.EnableAdditionalGameplayProtection)
 	{
 		// We are in gameplay and should apply the gameplay padding values
-		float AverageGameplayDegradationScore = CalculateGameplayDegradationPercentageScore();
+		float AverageGameplayDegradationScore = CalculateGameplayDegradationScore();
 		int32 NetDriverReducedAvailableBandwidth = AvailableBandwidthKbps - ReservedGameplayBandwidthInKbpsToUse;
 
-		// Determines if additional reduction is needed
-		if (AverageGameplayDegradationScore >= DefinedConfig.GameplayQualityPaddingLossLower && AverageGameplayDegradationScore < DefinedConfig.GameplayQualityPaddingLossUpper)
+		// Determines if additional reduction is needed:
+		// CalculateGameplayDegradationPercentageScore can only return a score 
+		// from 0-1 to represent the percentage range in the performance scoring.
+		// This means we will denote the following:
+		// 0% - There is no padding needed, so we are either at 0 or ramping to 0 padding
+		// 0.1-99% - We have surpassed a lower threshold and will begin ramping padding according to that percentage
+		// 100% - This means we have reached a hard threshold and padding should be maximized
+		if (AverageGameplayDegradationScore > 0.0f && AverageGameplayDegradationScore < 1.0f)
 		{
 			// Value needs a reset since we are reducing again
 			if (GameplayPaddingReductionStartTime != 0.0f)
@@ -676,12 +719,9 @@ int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
 				GameplayPaddingReductionStartTime = 0.0f;
 			}
 
-			// Range Map average between soft and hard cap and utilize inversion of interpolation so we get a lower to higher reduction as packet loss increases
-			float BlendingPercentage = (AverageGameplayDegradationScore - DefinedConfig.GameplayQualityPaddingLossLower) / (DefinedConfig.GameplayQualityPaddingLossUpper - DefinedConfig.GameplayQualityPaddingLossLower);
-			BlendingPercentage = FMath::Clamp(BlendingPercentage, 0.0f, 1.0f);
-			GameplayBandwidthQualityPaddingKbps = NetDriverReducedAvailableBandwidth - FMath::InterpEaseOut<int32>(NetDriverReducedAvailableBandwidth, 0, BlendingPercentage, static_cast<float>(DefinedConfig.GameplayQualityPaddingStepExp));
+			GameplayBandwidthQualityPaddingKbps = NetDriverReducedAvailableBandwidth - FMath::InterpEaseOut<int32>(NetDriverReducedAvailableBandwidth, 0, AverageGameplayDegradationScore, static_cast<float>(DefinedConfig.GameplayQualityPaddingStepExp));
 		}
-		else if (AverageGameplayDegradationScore >= DefinedConfig.GameplayQualityPaddingLossUpper)
+		else if (FMath::IsNearlyEqual(AverageGameplayDegradationScore, 1.0f))
 		{
 			// Value needs a reset since we are reducing again
 			if (GameplayPaddingReductionStartTime != 0.0f)
@@ -715,6 +755,14 @@ int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
 		// or DLBW::GEnableAdditionalGameplayProtection == false
 		GameplayBandwidthQualityPaddingKbps = 0;
 	}
+}
+
+int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
+{
+	EvaluateGameplayNetworkingPerformance();
+
+	int32 AvailableBandwidthKbps = FMath::Abs(CapKbps);
+	int32 ReservedGameplayBandwidthInKbpsToUse = (!DLBW::GDisableGameplayReserveBudget) ? ReservedGameplayBandwidthKbps : 0;
 
 	int32 ReductionToUse = 0;
 	if (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay)
@@ -1105,13 +1153,19 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 	PrintMsg = FString::Printf(TEXT("Additional Gameplay Padding State : %ls"), (DefinedConfig.EnableAdditionalGameplayProtection) ? TEXT("True") : TEXT("False"));
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-	PrintMsg = FString::Printf(TEXT("Gameplay Protection Soft Threshold : %.2f"), DefinedConfig.GameplayQualityPaddingLossLower * 100.0f);
+	PrintMsg = FString::Printf(TEXT("Gameplay Packet Loss Soft Threshold : %.2f"), DefinedConfig.GameplayQualityPaddingLossLower * 100.0f);
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-	PrintMsg = FString::Printf(TEXT("Gameplay Protection Hard Threshold : %.2f"), DefinedConfig.GameplayQualityPaddingLossUpper * 100.0f);
+	PrintMsg = FString::Printf(TEXT("Gameplay Packet Loss Hard Threshold : %.2f"), DefinedConfig.GameplayQualityPaddingLossUpper * 100.0f);
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-	PrintMsg = FString::Printf(TEXT("Current Gameplay Protection Score: %.2f"), CalculateGameplayDegradationPercentageScore() * 100.0f);
+	PrintMsg = FString::Printf(TEXT("Gameplay Latency Soft Threshold : %.2f"), DefinedConfig.GameplayQualityPaddingLatencyLower * 100.0f);
+	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+
+	PrintMsg = FString::Printf(TEXT("Gameplay Latency Hard Threshold : %.2f"), DefinedConfig.GameplayQualityPaddingLatencyUpper * 100.0f);
+	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+
+	PrintMsg = FString::Printf(TEXT("Current Gameplay Protection Score: %.2f"), CalculateGameplayDegradationScore() * 100.0f);
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = FString::Printf(TEXT("Current Gameplay Protection Padding Kbps: %i"), GameplayBandwidthQualityPaddingKbps);
@@ -1223,9 +1277,12 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 	Telemetry.MinGameplayReserveKbps = MinReservedGameplayBandwidthKbps;
 	
 	Telemetry.bIsGameplayProtectionEnabled = DefinedConfig.EnableAdditionalGameplayProtection;
-	Telemetry.GameplayProtectionSoftPercentage = DefinedConfig.GameplayQualityPaddingLossLower * 100.0f;
-	Telemetry.GameplayProtectionHardPercentage = DefinedConfig.GameplayQualityPaddingLossUpper * 100.0f;
-	Telemetry.AverageGameplayNetworkingScorePercentage = CalculateGameplayDegradationPercentageScore() * 100.0f;
+	Telemetry.PacketLossSoftPercentage = DefinedConfig.GameplayQualityPaddingLossLower * 100.0f;
+	Telemetry.PacketLossHardPercentage = DefinedConfig.GameplayQualityPaddingLossUpper * 100.0f;
+	Telemetry.PingVarianceSoftPercentage = DefinedConfig.GameplayQualityPaddingLatencyLower * 100.0f;
+	Telemetry.PingVarianceHardPercentage = DefinedConfig.GameplayQualityPaddingLatencyUpper * 100.0f;
+
+	Telemetry.AverageGameplayNetworkingScorePercentage = CalculateGameplayDegradationScore() * 100.0f;
 	Telemetry.AdditionalGameplayBandwidthPaddingKbps = GameplayBandwidthQualityPaddingKbps;
 
 	if (LastMeasurementTimeSec > 0.0)

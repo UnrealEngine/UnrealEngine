@@ -67,7 +67,9 @@ namespace UE::BandwidthManager
 	// Structure that is a collection of networking performance data to score and determine if additional gameplay padding is needed
 	struct FGameplayBandwidthProtectionScoring
 	{
-		float PacketLossPercentage = 0.0f;
+		float PacketLossProportion = 0.0f;
+		float BaselinePingMS = 0.0f;
+		float AveragePingVarianceMS = 0.0f;
 	};
 
 	struct FPriorityBucket
@@ -155,8 +157,10 @@ struct FBandwidthAllocatorTelemetry
 
 	// Gameplay Protection Metrics
 	bool bIsGameplayProtectionEnabled = false;
-	float GameplayProtectionSoftPercentage = 0.0f;
-	float GameplayProtectionHardPercentage = 0.0f;
+	float PacketLossSoftPercentage = 0.0f;
+	float PacketLossHardPercentage = 0.0f;
+	float PingVarianceSoftPercentage = 0.0f;
+	float PingVarianceHardPercentage = 0.0f;
 	float AverageGameplayNetworkingScorePercentage = 0.0f;
 	int32 AdditionalGameplayBandwidthPaddingKbps = 0;
 
@@ -259,7 +263,7 @@ public:
 	void TrackAllocationErrors() { TelemetryAllocatorErrors++; };
 
 	// Adds a scoring series to the protection scoring history to be averaged and compared against internal thresholds to apply additional gameplay bandwidth padding
-	UE_API void RecordPacketLossPercentage(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring);
+	UE_API void RecordGameplayBandwidthProtectionScoring(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring);
 
 	// Query to find the Service handle assigned, by service name
 	UE::BandwidthManager::FServiceHandleID GetServiceHandleByName(const FString& ServiceName);
@@ -328,7 +332,17 @@ private:
 	// Broadcast function for CVarSubscriptionDelegate that can be called without exposure
 	friend void BroadcastCVarSubscription();
 
-	float CalculateGameplayDegradationPercentageScore() const;
+	// Determines the preferred degradation score metric to use for gameplay protection, value will be 0-1
+	float CalculateGameplayDegradationScore() const;
+
+	// Calculates the amount of gameplay protection padding to reserve from bandwidth
+	void EvaluateGameplayNetworkingPerformance();
+
+	// Maps Packet loss to thresholds for scoring
+	float ScorePacketLossAccordingToThresholds() const;
+
+	// Maps Ping Variance to thresholds for scoring
+	float ScoreLatencyAccordingToThresholds() const;
 
 	// Singleton instance pointer
 	static TUniquePtr<FDownlinkBandwidthManager> Instance;

@@ -5528,14 +5528,6 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 	const bool bIsClient = IsNetMode(NM_Client);
 	const bool bIsLocallyControlled = IsLocalPlayerController();
 
-	if (bIsClient && bIsLocallyControlled && NetConnection)
-	{
-		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-		UE::BandwidthManager::FGameplayBandwidthProtectionScoring PlayerNetworkScoring;
-		PlayerNetworkScoring.PacketLossPercentage = NetConnection->GetInLossPercentage().GetAvgLossPercentage();
-		DBManager.RecordPacketLossPercentage(PlayerNetworkScoring);
-	}
-
 	if ((GetRemoteRole() == ROLE_AutonomousProxy) && !bIsClient && !bIsLocallyControlled)
 	{
 		// force physics update for clients that aren't sending movement updates in a timely manner 
