@@ -293,6 +293,22 @@ void UShallowWaterRiverComponent::PostLoad()
 		}
 		BakedWaterSurfaceNormalTexture = nullptr;
 	}
+
+	// Legacy bakes stored signed XYZ in an uncompressed RGBA16F normal texture, but the material now decodes 0-1
+	// encoded XY via UnpackNormalMap and would double-transform them. Transcode instead of forcing a re-bake.
+	// Deferred like the split-layout migration: texture builds are unsafe inside the async-loading PostLoad flush.
+	if (BakedWaterSurfaceNormalTexture != nullptr && BakedWaterSurfaceNormalTexture->CompressionSettings != TC_Normalmap)
+	{
+		TWeakObjectPtr<UShallowWaterRiverComponent> WeakThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float) -> bool
+		{
+			if (UShallowWaterRiverComponent* StrongThis = WeakThis.Get())
+			{
+				StrongThis->MigrateBakedNormalTextureEncoding();
+			}
+			return false; // one-shot
+		}));
+	}
 #endif
 
 	// ensure all baked textures are virtual for backwards compatibility
@@ -1925,6 +1941,70 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	FinalizeBakedTexture(BakedWaterSurfaceTexture, TC_VectorDisplacementmap, bUseVirtualTextures);
 }
 
+void UShallowWaterRiverComponent::ApplyBakedNormalTextureSettings(UTexture2D* Texture)
+{
+	// One gated edit for compression + VT settings; a second cycle re-registers mid-postcompilation (see BuildPaintTexturesFromRTs).
+	FTextureCompilingManager::Get().FinishCompilation({ Texture });
+	Texture->Modify();
+	Texture->PreEditChange(nullptr);
+
+	Texture->SRGB = false;
+	Texture->CompressionSettings = TC_Normalmap;
+
+	if (bUseVirtualTextures)
+	{
+		Texture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
+		Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+		Texture->VirtualTextureStreaming = true;
+	}
+
+	Texture->PostEditChange();
+	Texture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
+	Texture->BlockOnAnyAsyncBuild();
+	FTextureCompilingManager::Get().FinishCompilation({ Texture });
+}
+
+void UShallowWaterRiverComponent::MigrateBakedNormalTextureEncoding()
+{
+	// TC_Normalmap is the marker for the current encoding: legacy bakes left CompressionSettings at TC_Default,
+	// which on the float source resolved to uncompressed RGBA16F and so stored signed XYZ verbatim.
+	if (BakedWaterSurfaceNormalTexture == nullptr || BakedWaterSurfaceNormalTexture->CompressionSettings == TC_Normalmap)
+	{
+		return;
+	}
+
+	FImage SourceImage;
+	if (!BakedWaterSurfaceNormalTexture->Source.IsValid() || !BakedWaterSurfaceNormalTexture->Source.GetMipImage(SourceImage, 0))
+	{
+		UE_LOGF(LogShallowWater, Warning, "%ls has a legacy baked water surface normal texture with no readable Source to transcode - please re-bake.", *GetName());
+		return;
+	}
+
+	FImage LinearImage;
+	SourceImage.CopyTo(LinearImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+	const TArrayView64<FLinearColor> Pixels = LinearImage.AsRGBA32F();
+
+	// Only XY survive: BC5 drops the third channel and UnpackNormalMap rebuilds Z as sqrt(1 - x^2 - y^2), which is
+	// the same value for the upward-facing normals a water surface produces. Saturated because the legacy source is
+	// unbounded float, and anything outside [-1,1] would otherwise wrap into a valid-looking encoded value.
+	TArray<FFloat16Color> Encoded;
+	Encoded.SetNumUninitialized(Pixels.Num());
+	for (int64 Index = 0; Index < Pixels.Num(); ++Index)
+	{
+		const FLinearColor& Normal = Pixels[Index];
+		FFloat16Color& Out = Encoded[Index];
+		Out.R = FMath::Clamp(Normal.R * 0.5f + 0.5f, 0.f, 1.f);
+		Out.G = FMath::Clamp(Normal.G * 0.5f + 0.5f, 0.f, 1.f);
+		Out.B = 0.f;
+		Out.A = 1.f;
+	}
+
+	BakedWaterSurfaceNormalTexture->Source.Init(LinearImage.SizeX, LinearImage.SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(Encoded.GetData()));
+	ApplyBakedNormalTextureSettings(BakedWaterSurfaceNormalTexture);
+
+	UE_LOGF(LogShallowWater, Log, "%ls: transcoded a legacy signed-XYZ baked water surface normal texture to encoded XY (BC5).", *GetName());
+}
+
 void UShallowWaterRiverComponent::MigrateBakedTexturesToSplitLayout()
 {
 	// Only migrate a real legacy-format bake: the old single RGBA16F surface texture is present but the new
@@ -2111,25 +2191,7 @@ void UShallowWaterRiverComponent::Bake()
 
 		if (ensure(BakedWaterSurfaceNormalTexture != nullptr))
 		{
-			// One gated edit for compression + VT settings; a second cycle re-registers mid-postcompilation (see BuildPaintTexturesFromRTs).
-			FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceNormalTexture });
-			BakedWaterSurfaceNormalTexture->Modify();
-			BakedWaterSurfaceNormalTexture->PreEditChange(nullptr);
-
-			BakedWaterSurfaceNormalTexture->SRGB = false;
-			BakedWaterSurfaceNormalTexture->CompressionSettings = TC_Normalmap;
-
-			if (bUseVirtualTextures)
-			{
-				BakedWaterSurfaceNormalTexture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
-				BakedWaterSurfaceNormalTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
-				BakedWaterSurfaceNormalTexture->VirtualTextureStreaming = true;
-			}
-
-			BakedWaterSurfaceNormalTexture->PostEditChange();
-			BakedWaterSurfaceNormalTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
-			BakedWaterSurfaceNormalTexture->BlockOnAnyAsyncBuild();
-			FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceNormalTexture });
+			ApplyBakedNormalTextureSettings(BakedWaterSurfaceNormalTexture);
 		}
 
 		RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);

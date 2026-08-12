@@ -556,6 +556,14 @@ private:
 	 *  re-deriving from the serialized sparse sim data (+ legacy foam texture Source). No re-bake / no VT readback. */
 	void MigrateBakedTexturesToSplitLayout();
 
+	/** Apply the baked normal texture's final settings (linear, BC5, and the VT trio under bUseVirtualTextures) in a
+	 *  single gated edit. Shared by Bake() and the legacy normal-encoding migration. */
+	void ApplyBakedNormalTextureSettings(UTexture2D* Texture);
+
+	/** Transcode a legacy baked normal texture - uncompressed RGBA16F holding signed world-space XYZ - into the
+	 *  0-1 encoded XY that BC5 and UnpackNormalMap expect, reusing its editor Source. No re-bake needed. */
+	void MigrateBakedNormalTextureEncoding();
+
 	/** Rebuild the baked input-paint textures (SimPaintTexture, and MaterialPaintTexture + its non-VT
 	 *  MaterialPaintSeedTexture companion) from the given working canvases, applying the same SRGB/compression/VT
 	 *  settings as a bake. When bUseVirtualTextures is set, MaterialPaintTexture is re-virtualized. A null canvas
