@@ -81,17 +81,13 @@ assert:
 # Test an infinite loop called from a nested EnterVM's (and a VerseVM originating runtime error)
 NoopSuspend()<suspends>:void={}
 CausesInfiniteLoop()<suspends>:void={loop{NoopSuspend()}}
-ErrorFromVerseVM()<suspends>:int =
-    CoroUtils.WaitTicks(1)
-    CausesInfiniteLoop()
-    return 1
 Foo()<suspends>:void={CausesInfiniteLoop()}
 Bar()<suspends>:void={Foo()}
 
-# BPVM names no particular diagnostic: spawning a task per iteration puts the UObject budget in a race with the
-# script time limit, so it reports MemoryLimitExceeded in some runs and InfiniteLoop in others.
+# On BPVM, this infinite loop allocates a task per allocation, and exhausts our pool of UObjects.
+# VVM does not allocate a UObject per iteration, and only stops when the watchdog decides it has timed out.
 # TODO(SOL-9699): VVM reports Internal for the computation limit; it should be ComputationLimitExceeded.
-assert_runtime_error(bp_vm_only{"LoopIterationLimit", "HangTimeLimit"}; verse_vm_only{"Internal", "LoopIterationLimit", "HangTimeLimit"}):
+assert_runtime_error(bp_vm_only{"MemoryLimitExceeded", "UObjectLimit"}; verse_vm_only{"Internal", "LoopIterationLimit", "HangTimeLimit"}):
     spawn{Bar()}
     CoroUtils.Tick(1)
 

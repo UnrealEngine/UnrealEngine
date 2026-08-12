@@ -13,12 +13,9 @@ InfiniteLoopWithFakeSuspend()<suspends>:void=loop{FakeSuspend()}
 a := class:
     x:int
 
-# The asserts below name no particular diagnostic. The UObject budget and the script time limit race, so the same
-# assert reports MemoryLimitExceeded in some runs and InfiniteLoop ('Computation timed out') in
-# others; naming either makes the test flaky. Pinning it down needs a way to lower the UObject
-# budget, which verse::CanAllocateUObjects() does not currently expose.
+# `UObjectLimit` reduces the maximum-UObject cap, so we can reliably OOM before hitting the timeout.
 
-assert_runtime_error("LoopIterationLimit", "HangTimeLimit"):
+assert_runtime_error("MemoryLimitExceeded", "UObjectLimit"):
     spawn{InfiniteLoopWithFakeSuspend()}
 
 InfiniteLoopWithSubtasks()<suspends>:void=
@@ -27,7 +24,7 @@ InfiniteLoopWithSubtasks()<suspends>:void=
             WaitTicks(1)
             FakeSuspend()
 
-assert_runtime_error("LoopIterationLimit", "HangTimeLimit"):
+assert_runtime_error("MemoryLimitExceeded", "UObjectLimit"):
     spawn{InfiniteLoopWithSubtasks()}
 
 TestA()<transacts>:a=a{x:=200}
@@ -43,7 +40,7 @@ InfiniteLoopWithSubtasksAndClassInstantiations()<suspends>:void=
             FooTestA()
             FakeSuspend()
 
-assert_runtime_error("LoopIterationLimit", "HangTimeLimit"):
+assert_runtime_error("MemoryLimitExceeded", "UObjectLimit"):
     spawn{InfiniteLoopWithSubtasksAndClassInstantiations()}
     
 }

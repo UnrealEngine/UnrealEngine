@@ -691,16 +691,22 @@ void UE::UObjectArrayPrivate::FailMaxUObjectCountExceeded(const int32 MaxUObject
 	UE_LOGF(LogUObjectArray, Fatal, "Maximum number of UObjects (%d) exceeded when trying to add %d object(s), make sure you update MaxObjectsInGame/MaxObjectsInEditor/MaxObjectsInProgram in project settings.", MaxUObjects, NewUObjectCount);
 }
 
+// NOTE: This is an arbitrary limit. If we have less than ~10k `UObject`s available for allocation left
+// we're probably in a bad spot anyway. This just makes sure that there is some slack available before the
+// limit gets hit.
+static int32 GVerseRequiredUObjectHeadroom = 10 * 1024;
+static FAutoConsoleVariableRef CVarVerseRequiredUObjectHeadroom(
+	TEXT("verse.RequiredUObjectHeadroom"),
+	GVerseRequiredUObjectHeadroom,
+	TEXT("`UObject` headroom Verse requires before it raises a memory limit runtime error."),
+	ECVF_Default);
+
 bool verse::CanAllocateUObjects()
 {
-	// NOTE: This is an arbitrary limit. If we have less than ~10k `UObject`s available for allocation left
-	// we're probably in a bad spot anyway. This just makes sure that there is some slack available before the
-	// limit gets hit.
-	// (The `FName` space requirement of 5MB, out of a maximum of 1GB, is chosen to match the ratio of 10k to
-	// the default maximum of 2M `UObject`s. It is checked separately because we have observed islands running
-	// out of `FName` space before hitting this `UObject` limit.)
-	static constexpr int32 MinAvailableObjectCount = 10 * 1024;
+	// The `FName` space requirement of 5MB, out of a maximum of 1GB, is chosen to match the ratio of the
+	// default `UObject` headroom to the default maximum of 2M `UObject`s. It is checked separately because we
+	// have observed islands running out of `FName` space before hitting this `UObject` limit.
 	static constexpr int32 MinAvailableNameEntrySize = 5 * 1024 * 1024;
-	return GUObjectArray.GetObjectArrayEstimatedAvailable() >= MinAvailableObjectCount &&
+	return GUObjectArray.GetObjectArrayEstimatedAvailable() >= GVerseRequiredUObjectHeadroom &&
 		FName::GetNameEntryMemoryEstimatedAvailable() >= MinAvailableNameEntrySize;
 }

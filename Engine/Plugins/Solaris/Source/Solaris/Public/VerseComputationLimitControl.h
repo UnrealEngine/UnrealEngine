@@ -4,6 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "UObject/Script.h"
+#include "UObject/UObjectArray.h"
 
 namespace VerseComputationLimitControl
 {
@@ -68,6 +69,29 @@ inline void SetHangTimeLimit(const bool bState)
 		HangDetectionDuringDebuggingCVar->Set(false);
 		// some arbitrarily high limit that no code will hit unless in an infinte loop / stuck
 		HangDetectionThresholdCVar->Set(10000000.0f);
+	}
+}
+
+inline void SetUObjectLimit(const bool bState)
+{
+	static IConsoleVariable* RequiredUObjectHeadroomCVar =
+		IConsoleManager::Get().FindConsoleVariable(TEXT("verse.RequiredUObjectHeadroom"));
+	if (!RequiredUObjectHeadroomCVar)
+	{
+		ensureMsgf(false, TEXT("verse.RequiredUObjectHeadroom console variable not found. Did its name change?"));
+		return;
+	}
+
+	if (bState)
+	{
+		// Leave room for a small number of allocations, so a test can exhaust the UObject limit more quickly.
+		constexpr int32 RemainingAllocations = 16 * 1024;
+		const int32 Tightened = GUObjectArray.GetObjectArrayEstimatedAvailable() - RemainingAllocations;
+		RequiredUObjectHeadroomCVar->Set(FMath::Max(Tightened, RequiredUObjectHeadroomCVar->GetInt()));
+	}
+	else
+	{
+		RequiredUObjectHeadroomCVar->Set(*RequiredUObjectHeadroomCVar->GetDefaultValue());
 	}
 }
 

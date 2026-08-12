@@ -185,6 +185,7 @@ constexpr SAssertOption GAssertOptions[] = {
     {"LoopIterationLimit", &VerseComputationLimitControl::SetLoopIterationLimit},
     {"RecursionLimit", &VerseComputationLimitControl::SetRecursionLimit},
     {"HangTimeLimit", &VerseComputationLimitControl::SetHangTimeLimit},
+    {"UObjectLimit", &VerseComputationLimitControl::SetUObjectLimit},
 };
 
 struct SState
