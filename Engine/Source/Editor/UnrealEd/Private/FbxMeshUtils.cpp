@@ -1,46 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FbxMeshUtils.h"
-#include "EngineDefines.h"
-#include "Misc/Paths.h"
-#include "UObject/Package.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/SkinnedAssetCommon.h"
-#include "Factories/FbxAssetImportData.h"
-#include "Factories/FbxSkeletalMeshImportData.h"
-#include "Factories/FbxStaticMeshImportData.h"
-#include "Factories/FbxImportUI.h"
-#include "Engine/StaticMesh.h"
-#include "EditorDirectories.h"
-#include "Framework/Application/SlateApplication.h"
-#include "MeshDescription.h"
-#include "Misc/MessageDialog.h"
-#include "ComponentReregisterContext.h"
-#include "Logging/TokenizedMessage.h"
-#include "FbxImporter.h"
-#include "StaticMeshResources.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Rendering/SkeletalMeshModel.h"
-#include "EditorFramework/AssetImportData.h"
-#include "DesktopPlatformModule.h"
-#include "Editor.h"
-#include "ImportUtils/SkeletalMeshImportUtils.h"
-#include "ImportUtils/StaticMeshImportUtils.h"
 
 #include "Async/Async.h"
+#include "ClothingAsset.h"
+#include "DesktopPlatformModule.h"
+#include "Editor.h"
+#include "EditorDirectories.h"
+#include "EditorFramework/AssetImportData.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Engine/StaticMesh.h"
+#include "Factories/FbxImportUI.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
+#include "Factories/FbxStaticMeshImportData.h"
+#include "FbxImporter.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "ImportUtils/SkeletalMeshImportUtils.h"
+#include "ImportUtils/StaticMeshImportUtils.h"
 #include "InterchangeAssetImportData.h"
+#include "InterchangeFilePickerBase.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeManager.h"
 #include "InterchangeMeshUtilities.h"
-#include "InterchangeProjectSettings.h"
-
-#include "Misc/FbxErrors.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
-
-#include "ClothingAsset.h"
-#include "SkinWeightsUtilities.h"
 #include "LODUtilities.h"
+#include "Logging/TokenizedMessage.h"
+#include "MeshDescription.h"
+#include "Misc/FbxErrors.h"
+#include "Misc/MessageDialog.h"
+#include "Misc/Paths.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "SkinWeightsUtilities.h"
 #include "StaticMeshOperations.h"
+#include "StaticMeshResources.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogExportMeshUtils, Log, All);
 
@@ -1015,12 +1009,11 @@ namespace FbxMeshUtils
 		{
 			//Pop a file picker that join both interchange and other format
 			//Ask the user for a file path
-			const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 			UInterchangeFilePickerBase* FilePicker = nullptr;
 
 			//In runtime we do not have any pipeline configurator
 #if WITH_EDITORONLY_DATA
-			TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = InterchangeProjectSettings->FilePickerClass;
+			TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = UE::Interchange::FPresetAssetUtilities::GetFilePickerClass();
 			if (FilePickerClass.IsLoaded())
 			{
 				UClass* FilePickerClassLoaded = FilePickerClass.LoadSynchronous();

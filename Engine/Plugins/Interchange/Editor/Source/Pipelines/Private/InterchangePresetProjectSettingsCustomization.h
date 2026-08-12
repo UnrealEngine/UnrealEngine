@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "IDetailCustomization.h"
 #include "InterchangePresetProjectSettings.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/Views/SListView.h"
 
-class FInterchangePresetSettingsCustomization : public IDetailCustomization
+class FInterchangePresetSettingsCustomization : public IDetailCustomization, public FSelfRegisteringEditorUndoClient
 {
 public:
 
@@ -17,10 +18,19 @@ public:
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
+
 private:
 
 	// This function avoid calling an expensive and unresponsive ForceRefreshDetails on the DetailLayoutBuilder
 	void RefreshProfileBar();
+
+	// Rebuilds the cached widgets from the current settings state (shared by config reload and undo/redo).
+	void RefreshWidgets();
 
 	// Refreshes the cached widgets when the settings object is reloaded from config (e.g. Reset to Defaults).
 	void HandleSettingsReloaded();

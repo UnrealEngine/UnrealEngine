@@ -2,21 +2,18 @@
 
 #include "InterchangeImportPresetUtilities.h"
 
-#include "InterchangeAssetImportData.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeImportPresetAsset.h"
-#include "InterchangeManager.h"
 #include "InterchangePipelineConfigurationBase.h"
 #include "InterchangePipelineBase.h"
+#include "InterchangeProjectSettings.h"
+#include "InterchangePresetProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
 #include "InterchangeTranslatorBase.h"
 
-#include "AssetRegistry/AssetDataTagMap.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "JsonObjectConverter.h"
-#include "Serialization/LargeMemoryReader.h"
-#include "Serialization/LargeMemoryWriter.h"
 
 static const TCHAR* PipelinePropsKey = TEXT("PipelineProps");
 static const TCHAR* TranslatorSettingsPropsKey = TEXT("TranslatorSettingsProps");
@@ -383,5 +380,56 @@ namespace UE::Interchange
 		}
 
 		return DefaultPresetDisplayName;
+	}
+
+		
+	bool FPresetAssetUtilities::IsImportPresetEnable()
+	{
+		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.ImportPreset.Enable"));
+		return CVar && CVar->GetBool();
+	}
+
+	TSoftClassPtr<UInterchangePipelineConfigurationBase> FPresetAssetUtilities::GetImportDialogClass(bool bImportScene)
+	{
+		TSoftClassPtr<UInterchangePipelineConfigurationBase> ImportDialogClass;
+		if (IsImportPresetEnable())
+		{
+			const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+			ImportDialogClass = bImportScene ? PresetProjectSettings->SceneImportDialogClass : PresetProjectSettings->AssetImportDialogClass;
+		}
+		else
+		{
+			ImportDialogClass = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportScene).ImportDialogClass;
+		}
+
+		return ImportDialogClass;
+	}
+
+	TSoftClassPtr<UInterchangeFilePickerBase> FPresetAssetUtilities::GetFilePickerClass()
+	{
+		return IsImportPresetEnable() ?
+			GetDefault<UInterchangePresetProjectSettings>()->FilePickerClass :
+			GetDefault<UInterchangeProjectSettings>()->FilePickerClass;
+	}
+
+	TSoftClassPtr<UInterchangePipelineBase> FPresetAssetUtilities::GetGenericPipelineClass()
+	{
+		return IsImportPresetEnable() ?
+			GetDefault<UInterchangePresetProjectSettings>()->GenericPipelineClass:
+			GetDefault<UInterchangeProjectSettings>()->GenericPipelineClass;
+	}
+
+	const FSoftObjectPath& FPresetAssetUtilities::GetConverterDefaultPipeline()
+	{
+		return IsImportPresetEnable() ?
+			GetDefault<UInterchangePresetProjectSettings>()->ConverterDefaultPipeline:
+			GetDefault<UInterchangeProjectSettings>()->ConverterDefaultPipeline;
+	}
+
+	bool FPresetAssetUtilities::GetStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing()
+	{
+		return IsImportPresetEnable() ?
+			GetDefault<UInterchangePresetProjectSettings>()->bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing:
+			GetDefault<UInterchangeProjectSettings>()->bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing;
 	}
 }

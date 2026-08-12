@@ -20,6 +20,7 @@
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
 #include "InterchangeAnalyticsHandlerBase.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangePresetProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
@@ -1995,7 +1996,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	//In runtime we do not have any pipeline configurator
 #if WITH_EDITORONLY_DATA
-	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = InterchangeImportSettings.ImportDialogClass;
+	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = UE::Interchange::FPresetAssetUtilities::GetImportDialogClass(bImportScene);
 
 	if (ImportDialogClass.IsLoaded())
 	{

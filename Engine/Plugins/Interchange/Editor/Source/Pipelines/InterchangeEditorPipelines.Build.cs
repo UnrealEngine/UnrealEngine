@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"BlueprintGraph",
 					"EngineAssetDefinitions",
+					"EditorFramework",
 					"InputCore",
 					"InterchangeEditor",
 					"InterchangePipelines",

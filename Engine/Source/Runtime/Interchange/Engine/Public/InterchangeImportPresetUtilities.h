@@ -2,17 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "InterchangePipelineConfigurationBase.h"
 #include "InterchangePipelineUtilities.h"
 
-#include "AssetRegistry/AssetData.h"
-#include "Templates/SubclassOf.h"
 #include "UObject/SoftObjectPath.h"
 
 #define UE_API INTERCHANGEENGINE_API
 
+class UInterchangeFilePickerBase;
 class UInterchangePipelineBase;
 class UInterchangeTranslatorBase;
 class UInterchangeTranslatorSettings;
@@ -61,6 +58,15 @@ namespace UE::Interchange
 		 * @return the DisplayName of the default preset asset to use by default for the given translator.
 		 */
 		UE_API static FString GetPresetAssetsFromTranslator(const UInterchangeTranslatorBase& Translator, bool bIsSceneImport, TArray<FAssetData>& DefaultPresets, TArray<FAssetData>& EditablePresets);
+
+		/** The following functions are here to allow the transition from UInterchangeProjectSettings to UInterchangePresetProjectSettings and should be removed once the latter takes precedence */
+		UE_API static bool IsImportPresetEnable();
+		UE_API static TSoftClassPtr<UInterchangePipelineConfigurationBase> GetImportDialogClass(bool bImportScene);
+		UE_API static TSoftClassPtr<UInterchangeFilePickerBase> GetFilePickerClass();
+		UE_API static TSoftClassPtr <UInterchangePipelineBase> GetGenericPipelineClass();
+		UE_API static const FSoftObjectPath& GetConverterDefaultPipeline();
+		UE_API static bool GetStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing();
+		/***/
 
 	private:
 		static FString PresetCacheRootDir;

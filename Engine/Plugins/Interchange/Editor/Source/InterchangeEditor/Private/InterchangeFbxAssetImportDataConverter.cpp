@@ -2,7 +2,6 @@
 #include "InterchangeFbxAssetImportDataConverter.h"
 
 #include "Animation/AnimSequence.h"
-#include "Animation/Skeleton.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/SkeletalMesh.h"
@@ -25,7 +24,7 @@
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeGenericTexturePipeline.h"
-#include "InterchangeProjectSettings.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeManager.h"
@@ -38,14 +37,12 @@ namespace UE::Interchange::Private
 	//Create a generic asset pipeline, use the one from the project settings if its valid
 	UInterchangeGenericAssetsPipeline* GetDefaultGenericAssetPipelineForConvertion(UObject* Outer)
 	{
+		using namespace UE::Interchange;
 		//Create a generic asset pipeline, use the one from the project settings if its valid
 		UInterchangeGenericAssetsPipeline* GenericAssetPipeline = nullptr;
-		if (const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>())
+		if (UInterchangeGenericAssetsPipeline* ConvertDefaultPipelineAsset = Cast<UInterchangeGenericAssetsPipeline>(FPresetAssetUtilities::GetConverterDefaultPipeline().TryLoad()))
 		{
-			if (UInterchangeGenericAssetsPipeline* ConvertDefaultPipelineAsset = Cast<UInterchangeGenericAssetsPipeline>(InterchangeProjectSettings->ConverterDefaultPipeline.TryLoad()))
-			{
-				GenericAssetPipeline = DuplicateObject<UInterchangeGenericAssetsPipeline>(ConvertDefaultPipelineAsset, Outer);
-			}
+			GenericAssetPipeline = DuplicateObject<UInterchangeGenericAssetsPipeline>(ConvertDefaultPipelineAsset, Outer);
 		}
 
 		if (!GenericAssetPipeline)

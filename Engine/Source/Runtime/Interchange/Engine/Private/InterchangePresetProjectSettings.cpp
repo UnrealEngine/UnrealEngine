@@ -60,6 +60,12 @@ FName UInterchangePresetProjectSettings::GetContainerName() const
 	return TEXT("Project");
 }
 
+void UInterchangePresetProjectSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UInterchangePresetProjectSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 {
 	Super::PostReloadConfig(PropertyThatWasLoaded);

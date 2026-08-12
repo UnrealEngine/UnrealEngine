@@ -16,14 +16,12 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "Factories/Factory.h"
-#include "Factories/FbxSceneImportFactory.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Polys.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Editor.h"
 #include "MeshBudgetProjectSettings.h"
-#include "Modules/ModuleManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #include "StaticMeshResources.h"
@@ -33,14 +31,13 @@
 #include "FbxImporter.h"
 #include "GeomFitUtils.h"
 #include "ImportUtils/StaticMeshImportUtils.h"
-#include "InterchangeProjectSettings.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/FbxErrors.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
-#include "Settings/EditorExperimentalSettings.h"
 
 #define LOCTEXT_NAMESPACE "FbxStaticMeshImport"
 
@@ -403,8 +400,7 @@ bool UnFbx::FFbxImporter::BuildStaticMeshFromGeometry(FbxNode* Node, UStaticMesh
 	}
 	
 	//Get the default hard/smooth edges from the project settings
-	const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
-	const bool bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing = InterchangeProjectSettings->bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing;
+	const bool bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing = UE::Interchange::FPresetAssetUtilities::GetStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing();
 
 	//
 	// create materials

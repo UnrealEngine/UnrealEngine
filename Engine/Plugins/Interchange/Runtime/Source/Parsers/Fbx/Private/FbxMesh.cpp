@@ -3,13 +3,13 @@
 #include "FbxMesh.h"
 
 #include "CoreMinimal.h"
-#include "FbxAnimation.h"
 #include "FbxAPI.h"
 #include "FbxConvert.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeFbxParserLog.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResultsContainer.h"
 #include "MeshDescription.h"
@@ -619,7 +619,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 #if WITH_ENGINE
 	//Get the default hard/smooth edges from the project settings
 	const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
-	bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing = InterchangeProjectSettings->bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing;
+	bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing = UE::Interchange::FPresetAssetUtilities::GetStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing();
 #endif
 
 	//Get the base layer of the mesh

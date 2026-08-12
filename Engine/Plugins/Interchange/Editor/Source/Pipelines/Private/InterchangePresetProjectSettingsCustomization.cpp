@@ -7,8 +7,10 @@
 #include "DetailWidgetRow.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InterchangeImportPresetAsset.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "Styling/SegmentedControlStyle.h"
 #include "Styling/StyleColors.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
@@ -25,14 +27,43 @@
 
 namespace
 {
+	// Persist a config object to the correct .ini, mirroring FSettingsSection::Save so edits land in the same
+	// file the settings editor would use. 
+	void SaveSettingsConfig(UObject* Object)
+	{
+		if (!Object)
+		{
+			return;
+		}
+
+		UClass* Class = Object->GetClass();
+		if (Class->HasAnyClassFlags(CLASS_DefaultConfig))
+		{
+			Object->TryUpdateDefaultConfigFile();
+		}
+		else if (Class->HasAnyClassFlags(CLASS_GlobalUserConfig))
+		{
+			Object->UpdateGlobalUserConfigFile();
+		}
+		else if (Class->HasAnyClassFlags(CLASS_ProjectUserConfig))
+		{
+			Object->UpdateProjectUserConfigFile();
+		}
+		else
+		{
+			Object->SaveConfig();
+		}
+	}
+
 	// Notifies a Profiles-array change through its property handle so the settings editor changes persists into
-	// the correct .ini file (with source control, analytics and undo)	
+	// the correct .ini file (with source control, analytics and undo)
 	struct FScopeNotifyProfileChange
 	{
 	public:
 		template<typename Predicate>
-		FScopeNotifyProfileChange(TSharedPtr<IPropertyHandle> Handle, Predicate&& Pred)
-			: Handle{ Handle }
+		FScopeNotifyProfileChange(TSharedPtr<IPropertyHandle> Handle, Predicate&& Pred, const FText& TransactionDescription = NSLOCTEXT("InterchangePresetSettings", "EditPresetSettings", "Edit Interchange Preset Settings"))
+			: Transaction{ TransactionDescription } // Without an open transaction the settings object's Modify() records nothing, so edits are not undoable.
+			, Handle{ Handle }
 		{
 			if (ensure(Handle.IsValid()))
 			{
@@ -46,46 +77,23 @@ namespace
 		{
 			if (Handle.IsValid())
 			{
-				// Notify will fire a PostEditChangeProperty
-				// Refresh any details views bound to the handle
-				// Integrate with the transaction buffer (undo/redo)
+				// Notify will fire a PostEditChangeProperty and refresh any details views bound to the handle.
 				Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
 				Handle->NotifyFinishedChangingProperties();
 
 				// Unlike NotifiyPostChange above we need to replicate the code in FSettingsSection::Save
 				// to ensure that everything is serialized in the correct .ini file
-				// Theoretically we could only call SaveConfig, but to be thorough and in case the class flag changes
-				// We want to handle all the cases
 				TArray<UObject*> OuterObjects;
 				Handle->GetOuterObjects(OuterObjects);
 				for (UObject* Object : OuterObjects)
 				{
-					if (!Object)
-					{
-						continue;
-					}
-
-					UClass* Class = Object->GetClass();
-					if (Class->HasAnyClassFlags(CLASS_DefaultConfig))
-					{
-						Object->TryUpdateDefaultConfigFile();
-					}
-					else if (Class->HasAnyClassFlags(CLASS_GlobalUserConfig))
-					{
-						Object->UpdateGlobalUserConfigFile();
-					}
-					else if (Class->HasAnyClassFlags(CLASS_ProjectUserConfig))
-					{
-						Object->UpdateProjectUserConfigFile();
-					}
-					else
-					{
-						Object->SaveConfig();
-					}
+					SaveSettingsConfig(Object);
 				}
 			}
 		}
 	private:
+		// Must be declared first to be constructed first (opens the Transaction) and destroyed last (commits it)
+		FScopedTransaction Transaction;
 		TSharedPtr<IPropertyHandle> Handle;
 	};
 }
@@ -143,12 +151,12 @@ void FInterchangePresetSettingsCustomization::CustomizeDetails(IDetailLayoutBuil
 
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Import Preset Per Group"));
 
-	Category.AddCustomRow(FText::GetEmpty())
+	Category.AddCustomRow(NSLOCTEXT("InterchangePresetSettings", "ProfileBarFilterString", "Interchange Preset Profile Profiles Import Preset Per Group Default"))
 		[
 			BuildProfileBar()
 		];
 
-	Category.AddCustomRow(FText::FromString("Preset Assets"))
+	Category.AddCustomRow(NSLOCTEXT("InterchangePresetSettings", "PresetAssetsFilterString", "Interchange Preset Assets Profile Import Preset Per Group Show Dialog On"))
 		[
 			SNew(SVerticalBox)
 
@@ -176,12 +184,53 @@ void FInterchangePresetSettingsCustomization::HandleSettingsReloaded()
 	SettingsCDO->DefaultProfile.ProfileName = TEXT("Default");
 	SettingsCDO->SetActiveProfile();
 
-	// Rebuild our cached widgets so they reflect the new data immediately.
+	RefreshWidgets();
+}
+
+void FInterchangePresetSettingsCustomization::RefreshWidgets()
+{
+	// Rebuild our cached widgets so they reflect the current settings state immediately.
 	RefreshProfileBar();
 	if (PresetWidget.IsValid())
 	{
 		PresetWidget->Refresh();
 	}
+}
+
+bool FInterchangePresetSettingsCustomization::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	for (const TPair<UObject*, FTransactionObjectEvent>& ObjectContext : TransactionObjectContexts)
+	{
+		if (ObjectContext.Key == SettingsCDO)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FInterchangePresetSettingsCustomization::PostUndo(bool bSuccess)
+{
+	if (!bSuccess || !SettingsCDO)
+	{
+		return;
+	}
+
+	// The transactor reverts SettingsCDO in memory but never touches the .ini, so re-save it here to keep disk
+	// in sync with the undone/redone state. Without this the change reappears on the next editor launch or on
+	// any PostReloadConfig, because the previously saved .ini still holds the pre-undo values.
+	SaveSettingsConfig(SettingsCDO);
+
+	// The transactor has already restored SettingsCDO (including ActiveProfileIndex), so unlike a config
+	// reload we must NOT call SetActiveProfile() here - just rebuild the cached widgets. SDetailsView only
+	// invalidates standard property nodes on undo, so our custom rows would otherwise show stale data.
+	RefreshWidgets();
+}
+
+void FInterchangePresetSettingsCustomization::PostRedo(bool bSuccess)
+{
+	PostUndo(bSuccess);
 }
 
 TSharedRef<SWidget> FInterchangePresetSettingsCustomization::BuildProfileBar()
@@ -707,7 +756,8 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 												{
 													SettingsCDO->Modify();
 													Assets.RemoveAt(Item->Index);
-												});
+												},
+												NSLOCTEXT("InterchangePresetSettings", "RemovePresetAsset", "Remove Preset Asset"));
 												Refresh();
 											}
 
@@ -908,7 +958,8 @@ void SInterchangePresetList::OnAddClicked()
 	{
 		SettingsCDO->Modify();
 		SettingsCDO->GetActiveProfile().PresetAssets.AddDefaulted();
-	});
+	},
+	NSLOCTEXT("InterchangePresetSettings", "AddPresetAsset", "Add Preset Asset"));
 
 	// A freshly added preset has no asset assigned (empty name), so an active search filter would hide
 	// it. Clear the filter so the new row is visible at the top of the list.
@@ -939,7 +990,8 @@ void SInterchangePresetList::OnEmptyClicked()
 	{
 		SettingsCDO->Modify();
 		Assets.Empty();
-	});
+	},
+	NSLOCTEXT("InterchangePresetSettings", "RemoveAllPresetAssets", "Remove All Preset Assets"));
 	Refresh();
 }
 

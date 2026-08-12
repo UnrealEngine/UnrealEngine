@@ -15,18 +15,14 @@
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "Factories/FbxFactory.h"
-#include "Factories/FbxAnimSequenceImportData.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
-#include "Factories/FbxStaticMeshImportData.h"
 #include "Factories/FbxTextureImportData.h"
 #include "Factories/FbxImportUI.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "ObjectTools.h"
 #include "AssetImportTask.h"
 #include "FbxImporter.h"
 #include "ScopedTransaction.h"
 
-#include "ComponentReregisterContext.h"
 #include "Rendering/SkinWeightProfile.h"
 
 #include "IDesktopPlatform.h"
@@ -35,10 +31,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeFilePickerBase.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangeManager.h"
-#include "InterchangeProjectSettings.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 
@@ -122,11 +117,10 @@ bool FSkinWeightsUtilities::ImportAlternateSkinWeight(USkeletalMesh* SkeletalMes
 		}
 
 		UE::Interchange::FScopedSourceData ScopedSourceData(AbsoluteFilePath);
-		const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 		FImportAssetParameters ImportAssetParameters;
 		ImportAssetParameters.bIsAutomated = true; // From the InterchangeManager point of view, this is considered an automated import
 
-		if (const UClass* GenericPipelineClass = InterchangeProjectSettings->GenericPipelineClass.LoadSynchronous())
+		if (const UClass* GenericPipelineClass = UE::Interchange::FPresetAssetUtilities::GetGenericPipelineClass().LoadSynchronous())
 		{
 			UInterchangePipelineBase* GenericPipeline = nullptr;
 			if (SelectedInterchangeAssetImportData)
@@ -504,12 +498,11 @@ FString FSkinWeightsUtilities::PickSkinWeightPath(int32 LODIndex, USkeletalMesh*
 		}
 
 		//Ask the user for a file path
-		const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 		UInterchangeFilePickerBase* FilePicker = nullptr;
 
 		//In runtime we do not have any pipeline configurator
 #if WITH_EDITORONLY_DATA
-		TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = InterchangeProjectSettings->FilePickerClass;
+		TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = UE::Interchange::FPresetAssetUtilities::GetFilePickerClass();
 		if (FilePickerClass.IsLoaded())
 		{
 			UClass* FilePickerClassLoaded = FilePickerClass.LoadSynchronous();

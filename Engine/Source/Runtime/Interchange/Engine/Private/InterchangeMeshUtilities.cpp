@@ -15,6 +15,7 @@
 #include "InterchangeFilePickerBase.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeManager.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangePresetProjectSettings.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
@@ -137,12 +138,11 @@ bool UInterchangeMeshUtilities::ShowMeshFilePicker(FString& OutFilename, const F
 {
 	//Pop a file picker that join both interchange and other format
 	//Ask the user for a file path
-	const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 	UInterchangeFilePickerBase* FilePicker = nullptr;
 
 	//In runtime we do not have any pipeline configurator
 #if WITH_EDITORONLY_DATA
-	TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = InterchangeProjectSettings->FilePickerClass;
+	TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = UE::Interchange::FPresetAssetUtilities::GetFilePickerClass();
 	if (FilePickerClass.IsLoaded())
 	{
 		UClass* FilePickerClassLoaded = FilePickerClass.LoadSynchronous();
@@ -176,19 +176,10 @@ TFuture<bool> UInterchangeMeshUtilities::ImportCustomLod(UObject* MeshObject, co
 	return InternalImportCustomLod(Promise, MeshObject, LodIndex, SourceData, bAsync);
 }
 
-namespace
-{
-	bool IsImportPresetEnable()
-	{
-		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.ImportPreset.Enable"));
-		return CVar && CVar->GetBool();
-	}
-}
-
 void UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(UStaticMesh& StaticMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params)
 {
 #if WITH_EDITOR
-	if (!IsImportPresetEnable())
+	if (!UE::Interchange::FPresetAssetUtilities::IsImportPresetEnable())
 	{
 		return;
 	}
@@ -215,7 +206,7 @@ void UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(UStaticMesh& Static
 
 void UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(USkeletalMesh& SkeletalMesh, const UInterchangeFactoryBase::FImportAssetObjectParams& Params)
 {
-	if (!IsImportPresetEnable())
+	if (!UE::Interchange::FPresetAssetUtilities::IsImportPresetEnable())
 	{
 		return;
 	}
@@ -338,9 +329,8 @@ TFuture<bool> UInterchangeMeshUtilities::InternalImportCustomLod(TSharedPtr<TPro
 	{
 		//Create import data
 		InterchangeAssetImportData = NewObject<UInterchangeAssetImportData>();
-		const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 
-		if (const UClass* GenericPipelineClass = InterchangeProjectSettings->GenericPipelineClass.LoadSynchronous())
+		if (const UClass* GenericPipelineClass = UE::Interchange::FPresetAssetUtilities::GetGenericPipelineClass().LoadSynchronous())
 		{
 			if (UInterchangePipelineBase* GenericPipeline = NewObject<UInterchangePipelineBase>(GetTransientPackage(), GenericPipelineClass))
 			{
@@ -492,9 +482,8 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 	{
 		//Create import data
 		InterchangeAssetImportData = NewObject<UInterchangeAssetImportData>();
-		const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
 
-		if (const UClass* GenericPipelineClass = InterchangeProjectSettings->GenericPipelineClass.LoadSynchronous())
+		if (const UClass* GenericPipelineClass = UE::Interchange::FPresetAssetUtilities::GetGenericPipelineClass().LoadSynchronous())
 		{
 			if (UInterchangePipelineBase* GenericPipeline = NewObject<UInterchangePipelineBase>(GetTransientPackage(), GenericPipelineClass))
 			{

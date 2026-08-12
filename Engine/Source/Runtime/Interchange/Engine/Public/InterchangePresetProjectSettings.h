@@ -80,6 +80,8 @@ public:
 
 	virtual FName GetContainerName() const override;
 
+	virtual void PostInitProperties() override;
+
 	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 
 	/**
