@@ -847,6 +847,13 @@ static inline uint32& IncrChecked(uint32& RefCount)
 	return RefCount;
 }
 
+static inline uint32 IncrChecked(std::atomic<uint32>& RefCount)
+{
+	uint32 NewCount = RefCount.fetch_add(1, std::memory_order_relaxed) + 1;
+	check(NewCount != 0);
+	return NewCount;
+}
+
 class FPathStringTable
 {
 public:
@@ -905,7 +912,7 @@ public:
 	{
 		FPathRecord& GlobalRootRecord = FindOrAddRecord(InvalidVersePathHandle, InvalidVersePathHandle, u8"");
 		check(GlobalRootRecord.Handle == GlobalVersePathRootHandle);
-		++GlobalRootRecord.RefCount;
+		GlobalRootRecord.RefCount.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	[[nodiscard]]
@@ -914,6 +921,11 @@ public:
 		Parse::FParser Parser;
 		if (Parse::TExpected<Parse::FPath*> Parsed = Parser.ParsePath(Path))
 		{
+			if (FReadScopeLock ReadLock(Lock); FPathRecord* Record = FindRecord(Parsed.Get()))
+			{
+				IncrChecked(Record->RefCount);
+				return Record->Handle;
+			}
 			FWriteScopeLock WriteLock(Lock);
 			FPathRecord& Record = FindOrAddRecord(Parsed.Get());
 			IncrChecked(Record.RefCount);
@@ -932,16 +944,22 @@ public:
 	{
 		if (ValidatePathComponents(Parent, Nested, TerminalElement))
 		{
-			FWriteScopeLock WriteLock(Lock);
-			if (const FPathRecord* ParentRecord = GetRecord(Parent);
-				ParentRecord && (!Nested || GetRecord(Nested)))
+			FUtf8StringView ElementID = TerminalElement;
+			TUtf8StringBuilder<128> Canonicalized;
+			if (Parent == GlobalVersePathRootHandle)
 			{
-				FUtf8StringView ElementID = TerminalElement;
-				TUtf8StringBuilder<128> Canonicalized;
-				if (!ParentRecord->Parent)
+				ElementID = ToLower(Canonicalized, TerminalElement).ToView();
+			}
+			if (FReadScopeLock ReadLock(Lock); GetRecord(Parent) && (!Nested || GetRecord(Nested)))
+			{
+				if (FPathRecord* Record = FindRecord(Parent, Nested, ElementID))
 				{
-					ElementID = ToLower(Canonicalized, TerminalElement).ToView();
+					IncrChecked(Record->RefCount);
+					return Record->Handle;
 				}
+			}
+			if (FWriteScopeLock WriteLock(Lock); GetRecord(Parent) && (!Nested || GetRecord(Nested)))
+			{
 				FPathRecord& Record = FindOrAddRecord(Parent, Nested, ElementID);
 				IncrChecked(Record.RefCount);
 				return Record.Handle;
@@ -955,7 +973,7 @@ public:
 	{
 		if (Handle)
 		{
-			FWriteScopeLock WriteLock(Lock);
+			FReadScopeLock ReadLock(Lock);
 			if (FPathRecord* Record = GetRecord(Handle))
 			{
 				IncrChecked(Record->RefCount);
@@ -969,6 +987,14 @@ public:
 	{
 		if (Handle)
 		{
+			if (FReadScopeLock ReadLock(Lock); FPathRecord* Record = GetRecord(Handle))
+			{
+				if (Record->RefCount.fetch_sub(1, std::memory_order_acq_rel) - 1 != 0)
+				{
+					return;
+				}
+				Record->RefCount.fetch_add(1, std::memory_order_relaxed);
+			}
 			FWriteScopeLock WriteLock(Lock);
 			ReleaseInternal(Handle);
 		}
@@ -1054,6 +1080,11 @@ public:
 	FVersePathBlob::FData BuildBlob(TArrayView<const FStrongVersePath> Paths) const
 	{
 		using FBlobData = FVersePathBlob::FData;
+
+		if (Paths.IsEmpty())
+		{
+			return FBlobData {};
+		}
 
 		struct FHelper : FBlobData
 		{
@@ -1243,8 +1274,24 @@ public:
 private:
 	struct FPathRecord
 	{
+		struct RelaxedAtomicUint : std::atomic<uint32>
+		{
+			using std::atomic<uint32>::atomic;
+
+			RelaxedAtomicUint(const RelaxedAtomicUint& Other)
+				: std::atomic<uint32> { Other.load(std::memory_order_relaxed) }
+			{
+			}
+
+			RelaxedAtomicUint& operator =(const RelaxedAtomicUint& Other)
+			{
+				this->store(Other.load(std::memory_order_relaxed));
+				return *this;
+			}
+		};
+
 		FWeakVersePath Handle = InvalidVersePathHandle;
-		uint32 RefCount = 0;
+		RelaxedAtomicUint RefCount { 0 };
 		uint32 Hash = 0;
 		int32 Length = 0;
 		FWeakVersePath Parent = InvalidVersePathHandle;
@@ -1252,6 +1299,7 @@ private:
 		FUtf8StringView TerminalElement {};
 	};
 
+	[[nodiscard]]
 	static bool CheckElementFormat(FWeakVersePath Parent, FUtf8StringView ElementID)
 	{
 		Lex::FScanner Scanner { ElementID };
@@ -1297,6 +1345,7 @@ private:
 		}
 	}
 
+	[[nodiscard]]
 	static bool ValidatePathComponents(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView ElementID)
 	{
 		return Parent && CheckElementFormat(Parent, ElementID)
@@ -1330,9 +1379,9 @@ private:
 		}
 	}
 
-	FPathRecord& FindOrAddRecord(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	[[nodiscard]]
+	static uint32 GetHash(const FPathRecord* ParentRecord, const FPathRecord* NestedRecord, FUtf8StringView TerminalElement)
 	{
-		FPathRecord *ParentRecord = GetRecord(Parent), *NestedRecord = GetRecord(Nested);
 		uint32 Hash = 0;
 		if (ParentRecord)
 		{
@@ -1342,8 +1391,12 @@ private:
 		{
 			Hash = HashCombineFast(Hash, NestedRecord->Hash);
 		}
-		Hash = HashCombineFast(Hash, UE::HashStringFNV1a32(TerminalElement));
+		return HashCombineFast(Hash, UE::HashStringFNV1a32(TerminalElement));
+	}
 
+	[[nodiscard]]
+	FPathRecord* FindRecord(uint32 Hash, FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	{
 		for (auto Iterator = PathMap.CreateConstKeyIterator(Hash); Iterator; ++Iterator)
 		{
 			if (FPathRecord* Record = GetRecord(Iterator.Value()))
@@ -1352,13 +1405,35 @@ private:
 					Record->Nested == Nested &&
 					Record->TerminalElement.Equals(TerminalElement, ESearchCase::CaseSensitive))
 				{
-					return *Record;
+					return Record;
 				}
 			}
 		}
+		return nullptr;
+	}
+
+	[[nodiscard]]
+	FPathRecord* FindRecord(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	{
+		const FPathRecord *ParentRecord = GetRecord(Parent), *NestedRecord = GetRecord(Nested);
+		uint32 Hash = GetHash(ParentRecord, NestedRecord, TerminalElement);
+
+		return FindRecord(Hash, Parent, Nested, TerminalElement);
+	}
+
+	[[nodiscard]]
+	FPathRecord& FindOrAddRecord(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	{
+		FPathRecord *ParentRecord = GetRecord(Parent), *NestedRecord = GetRecord(Nested);
+		uint32 Hash = GetHash(ParentRecord, NestedRecord, TerminalElement);
+
+		if (FPathRecord* Record = FindRecord(Hash, Parent, Nested, TerminalElement))
+		{
+			return *Record;
+		}
 
 		FPathRecord& Record = AllocateRecord();
-		Record.RefCount = 0;
+		Record.RefCount.store(0, std::memory_order_relaxed);
 		Record.Hash = Hash;
 		Record.Length = TerminalElement.Len() + (Parent ? 0 : 1); // +1 for root elements' terminal "/" (special case)
 		Record.Parent = Parent;
@@ -1379,32 +1454,70 @@ private:
 		return Record;
 	}
 
+	static FUtf8StringBuilderBase& Canonicalize(FUtf8StringBuilderBase& Builder, const Parse::FDomainElement& Domain)
+	{
+		if (Domain.User.IsEmpty())
+		{
+			ToLower(Builder, Domain.Domain);
+		}
+		else
+		{
+			FUtf8StringView DomainView { Domain.User.GetData(), int32(Domain.Domain.GetData() - Domain.User.GetData()) + Domain.Domain.Len() };
+			ToLower(Builder, DomainView);
+		}
+		return Builder;
+	}
+
+	[[nodiscard]]
+	FPathRecord* FindRecord(const Parse::FPath* Root)
+	{
+		if (Root->Domain)
+		{
+			TUtf8StringBuilder<128> DomainString;
+			Canonicalize(DomainString, *Root->Domain);
+			FPathRecord* TerminalRecord = FindRecord(GlobalVersePathRootHandle, InvalidVersePathHandle, DomainString.ToView());
+			for (const Parse::FSubpathElement* Element = Root->Domain->Next; TerminalRecord && Element; Element = Element->Next)
+			{
+				FWeakVersePath Parent = TerminalRecord->Handle;
+				FWeakVersePath Nested = InvalidVersePathHandle;
+				if (Element->RefPath)
+				{
+					if (const FPathRecord* NestedRecord = FindRecord(Element->RefPath))
+					{
+						Nested = NestedRecord->Handle;
+					}
+					else
+					{
+						return nullptr;
+					}
+				}
+				TerminalRecord = FindRecord(Parent, Nested, Element->Identifier);
+			}
+			return TerminalRecord;
+		}
+		else
+		{
+			return GetRecord(GlobalVersePathRootHandle);
+		}
+	}
+
 	[[nodiscard]]
 	FPathRecord& FindOrAddRecord(const Parse::FPath* Root)
 	{
 		if (Root->Domain)
 		{
 			TUtf8StringBuilder<128> DomainString;
-			if (Root->Domain->User.IsEmpty())
-			{
-				ToLower(DomainString, Root->Domain->Domain);
-			}
-			else
-			{
-				FUtf8StringView DomainView { Root->Domain->User.GetData(), int32(Root->Domain->Domain.GetData() - Root->Domain->User.GetData()) + Root->Domain->Domain.Len() };
-				ToLower(DomainString, DomainView);
-			}
+			Canonicalize(DomainString, *Root->Domain);
 			FPathRecord* TerminalRecord = &FindOrAddRecord(GlobalVersePathRootHandle, InvalidVersePathHandle, DomainString.ToView());
-			FWeakVersePath Parent = TerminalRecord->Handle;
 			for (const Parse::FSubpathElement* Element = Root->Domain->Next; Element; Element = Element->Next)
 			{
+				FWeakVersePath Parent = TerminalRecord->Handle;
 				FWeakVersePath Nested = InvalidVersePathHandle;
 				if (Element->RefPath)
 				{
 					Nested = FindOrAddRecord(Element->RefPath).Handle;
 				}
 				TerminalRecord = &FindOrAddRecord(Parent, Nested, Element->Identifier);
-				Parent = TerminalRecord->Handle;
 			}
 			return *TerminalRecord;
 		}
@@ -1418,7 +1531,7 @@ private:
 	{
 		if (FPathRecord* Record = GetRecord(Handle))
 		{
-			if (--Record->RefCount == 0)
+			if (Record->RefCount.fetch_sub(1, std::memory_order_relaxed) - 1 == 0)
 			{
 				check(Record->Handle != GlobalVersePathRootHandle);
 				PathMap.RemoveSingle(Record->Hash, Record->Handle);
