@@ -90,7 +90,7 @@ public:
 		FRHIGPUMask VisibleNodes,
 		const FD3D12ResourceInitConfig& InInitConfig,
 		const FString& Name,
-		EResourceAllocationStrategy InAllocationStrategy,
+		ERHIResourceAllocationStrategy InAllocationStrategy,
 		uint32 MaxSizeForPooling,
 		uint32 InMaxBlockSize,
 		uint32 InMinBlockSize,
@@ -122,7 +122,7 @@ public:
 	inline uint32 GetTotalSizeUsed() const { return TotalSizeUsed; }
 	inline uint64 GetAllocationOffsetInBytes(const FD3D12BuddyAllocatorPrivateData& AllocatorPrivateData) const { return uint64(AllocatorPrivateData.Offset) * MinBlockSize; }
 
-	inline FD3D12Heap* GetBackingHeap() { check(AllocationStrategy == EResourceAllocationStrategy::kPlacedResource); return BackingHeap.GetReference(); }
+	inline FD3D12Heap* GetBackingHeap() { check(AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource); return BackingHeap.GetReference(); }
 
 	inline bool IsOwner(FD3D12ResourceLocation& ResourceLocation)
 	{
@@ -133,7 +133,7 @@ protected:
 
 	const uint32 MaxBlockSize;
 	const uint32 MinBlockSize;
-	const EResourceAllocationStrategy AllocationStrategy;
+	const ERHIResourceAllocationStrategy AllocationStrategy;
 
 	TRefCountPtr<FD3D12Resource> BackingResource;
 	TRefCountPtr<FD3D12Heap> BackingHeap;
@@ -202,7 +202,7 @@ public:
 		FRHIGPUMask VisibleNodes,
 		const FD3D12ResourceInitConfig& InInitConfig,
 		const FString& Name,
-		EResourceAllocationStrategy InAllocationStrategy,
+		ERHIResourceAllocationStrategy InAllocationStrategy,
 		uint32 InMaxAllocationSize,
 		uint32 InDefaultPoolSize,
 		uint32 InMinBlockSize,
@@ -211,7 +211,7 @@ public:
 		uint16 InOverFlowPoolsCount);
 	~FD3D12MultiBuddyAllocator();
 
-	const EResourceAllocationStrategy GetAllocationStrategy() const { return AllocationStrategy; }
+	const ERHIResourceAllocationStrategy GetAllocationStrategy() const { return AllocationStrategy; }
 
 	bool TryAllocate(uint32 SizeInBytes, uint32 Alignment, FD3D12ResourceLocation& ResourceLocation);
 
@@ -235,7 +235,7 @@ protected:
 	void NewAllocatorAsyncAllocate();
 
 
-	const EResourceAllocationStrategy AllocationStrategy;
+	const ERHIResourceAllocationStrategy AllocationStrategy;
 	const uint32 MinBlockSize;
 	const uint32 DefaultPoolSize;
 
@@ -306,7 +306,7 @@ public:
 	void UpdateMemoryStats(uint32& IOMemoryAllocated, uint32& IOMemoryUsed, uint32& IOMemoryFree, uint32& IOMemoryEndFree, uint32& IOAlignmentWaste, uint32& IOAllocatedPageCount, uint32& IOFullPageCount);
 
 	static FD3D12ResourceInitConfig GetResourceAllocatorInitConfig(D3D12_HEAP_TYPE InHeapType, D3D12_RESOURCE_FLAGS InResourceFlags, EBufferUsageFlags InBufferUsage);
-	static EResourceAllocationStrategy GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment);
+	static ERHIResourceAllocationStrategy GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment);
 
 private:
 	FD3D12MultiBuddyAllocator* Allocator;

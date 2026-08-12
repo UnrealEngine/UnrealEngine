@@ -248,7 +248,7 @@ FD3D12BuddyAllocator::FD3D12BuddyAllocator(FD3D12Device* ParentDevice,
 	FRHIGPUMask VisibleNodes,
 	const FD3D12ResourceInitConfig& InInitConfig,
 	const FString& Name,
-	EResourceAllocationStrategy InAllocationStrategy,
+	ERHIResourceAllocationStrategy InAllocationStrategy,
 	uint32 MaxSizeForPooling,
 	uint32 InMaxBlockSize,
 	uint32 InMinBlockSize,
@@ -263,7 +263,7 @@ FD3D12BuddyAllocator::FD3D12BuddyAllocator(FD3D12Device* ParentDevice,
 	, HeapFullMessageDisplayed(false)
 {
 #if UE_MEMORY_TRACE_ENABLED
-	TraceHeapId = MemoryTrace_HeapSpec(InTraceParentHeapId, AllocationStrategy == EResourceAllocationStrategy::kPlacedResource ? TEXT("BuddyAllocator (PlacedResource)") : TEXT("BuddyAllocator (ManualSubAllocation)"));
+	TraceHeapId = MemoryTrace_HeapSpec(InTraceParentHeapId, AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource ? TEXT("BuddyAllocator (PlacedResource)") : TEXT("BuddyAllocator (ManualSubAllocation)"));
 #endif
 	// maxBlockSize should be evenly dividable by MinBlockSize and  
 	// maxBlockSize / MinBlockSize should be a power of two  
@@ -280,7 +280,7 @@ void FD3D12BuddyAllocator::Initialize()
 	FD3D12Device* Device = GetParentDevice();
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
 
-	if (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource)
+	if (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource)
 	{
 		D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(InitConfig.HeapType);
 		HeapProps.CreationNodeMask = GetGPUMask().GetNative();
@@ -506,7 +506,7 @@ void FD3D12BuddyAllocator::Allocate(uint32 SizeInBytes, uint32 Alignment, FD3D12
 	ResourceLocation.SetAllocator((FD3D12BaseAllocatorType*)this);
 	ResourceLocation.SetSize(SizeInBytes);
 
-	if (AllocationStrategy == EResourceAllocationStrategy::kManualSubAllocation)
+	if (AllocationStrategy == ERHIResourceAllocationStrategy::ManualSubAllocation)
 	{
 		ResourceLocation.SetOffsetFromBaseOfResource(AlignedOffsetFromResourceBase);
 		ResourceLocation.SetResource(BackingResource);
@@ -610,7 +610,7 @@ void FD3D12BuddyAllocator::DeallocateInternal(RetiredBlock& Block)
 	
 	TotalSizeUsed -= Size;
 
-	if (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource)
+	if (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource)
 	{
 		// Release the resource
 		check(Block.PlacedResource != nullptr);
@@ -658,7 +658,7 @@ void FD3D12BuddyAllocator::ReleaseAllResources()
 #endif
 
 #if UE_MEMORY_TRACE_ENABLED
-	if (AllocationStrategy != EResourceAllocationStrategy::kPlacedResource)
+	if (AllocationStrategy != ERHIResourceAllocationStrategy::PlacedResource)
 	{
 		// Free memory & heap to match alloc operations
 		D3D12_GPU_VIRTUAL_ADDRESS GPUAddress = BackingResource ? BackingResource->GetGPUVirtualAddress() : 0;
@@ -778,7 +778,7 @@ FD3D12MultiBuddyAllocator::FD3D12MultiBuddyAllocator(FD3D12Device* ParentDevice,
 	FRHIGPUMask VisibleNodes,
 	const FD3D12ResourceInitConfig& InInitConfig,
 	const FString& Name,
-	EResourceAllocationStrategy InAllocationStrategy,
+	ERHIResourceAllocationStrategy InAllocationStrategy,
 	uint32 InMaxAllocationSize,
 	uint32 InDefaultPoolSize,
 	uint32 InMinBlockSize,
@@ -1048,7 +1048,7 @@ FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD
 		, GetVisibilityMask()
 		, FD3D12ResourceInitConfig::CreateUpload()
 		, TEXT("Small Block Multi Buddy Allocator")
-		, EResourceAllocationStrategy::kManualSubAllocation
+		, ERHIResourceAllocationStrategy::ManualSubAllocation
 		, GD3D12UploadHeapSmallBlockMaxAllocationSize
 		, GD3D12UploadHeapSmallBlockPoolSize
 		, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT
@@ -1061,7 +1061,7 @@ FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD
 		, GetVisibilityMask()
 		, FD3D12ResourceInitConfig::CreateUpload()
 		, TEXT("Big Block Pool Allocator")
-		, EResourceAllocationStrategy::kManualSubAllocation
+		, ERHIResourceAllocationStrategy::ManualSubAllocation
 		, GD3D12UploadHeapBigBlockPoolSize
 		, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT
 		, GD3D12UploadHeapBigBlockMaxAllocationSize
@@ -1076,7 +1076,7 @@ FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD
 		, GetVisibilityMask()
 		, FD3D12ResourceInitConfig::CreateUpload()
 		, TEXT("Fast Constant Page Multi Buddy Allocator")
-		, EResourceAllocationStrategy::kManualSubAllocation
+		, ERHIResourceAllocationStrategy::ManualSubAllocation
 		, GD3D12FastConstantAllocatorPageSize * 64
 		, GD3D12UploadHeapSmallBlockPoolSize
 		, GD3D12FastConstantAllocatorPageSize
@@ -1234,11 +1234,11 @@ FD3D12ResourceInitConfig FD3D12DefaultBufferPool::GetResourceAllocatorInitConfig
 }
 
 
-EResourceAllocationStrategy FD3D12DefaultBufferPool::GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment)
+ERHIResourceAllocationStrategy FD3D12DefaultBufferPool::GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment)
 {
 	if (Alignment > kD3D12ManualSubAllocationAlignment)
 	{
-		return EResourceAllocationStrategy::kPlacedResource;
+		return ERHIResourceAllocationStrategy::PlacedResource;
 	}
 
 	// Does the resource need state tracking and transitions
@@ -1249,7 +1249,7 @@ EResourceAllocationStrategy FD3D12DefaultBufferPool::GetResourceAllocationStrate
 	}
 
 	// multi state resource need to placed because each allocation can be in a different state
-	return (ResourceStateMode == ED3D12ResourceStateMode::MultiState) ? EResourceAllocationStrategy::kPlacedResource : EResourceAllocationStrategy::kManualSubAllocation;
+	return (ResourceStateMode == ED3D12ResourceStateMode::MultiState) ? ERHIResourceAllocationStrategy::PlacedResource : ERHIResourceAllocationStrategy::ManualSubAllocation;
 }
 
 
@@ -1269,7 +1269,7 @@ FD3D12DefaultBufferPool::FD3D12DefaultBufferPool(FD3D12Device* InParent, FD3D12M
 bool FD3D12DefaultBufferPool::SupportsAllocation(D3D12_HEAP_TYPE InHeapType, D3D12_RESOURCE_FLAGS InResourceFlags, EBufferUsageFlags InBufferUsage, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment) const
 {
 	FD3D12ResourceInitConfig InitConfig = GetResourceAllocatorInitConfig(InHeapType, InResourceFlags, InBufferUsage);
-	EResourceAllocationStrategy AllocationStrategy = GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
+	ERHIResourceAllocationStrategy AllocationStrategy = GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
 	return (Allocator->GetInitConfig() == InitConfig && Allocator->GetAllocationStrategy() == AllocationStrategy);
 }
 
@@ -1328,7 +1328,7 @@ void FD3D12DefaultBufferPool::AllocDefaultResource(
 
 	if (PoolResource)
 	{
-		const bool bPlacedResource = (Allocator->GetAllocationStrategy() == EResourceAllocationStrategy::kPlacedResource);
+		const bool bPlacedResource = (Allocator->GetAllocationStrategy() == ERHIResourceAllocationStrategy::PlacedResource);
 
 		// Ensure we're allocating from the correct pool
 		if (bPlacedResource)
@@ -1427,9 +1427,9 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 #if USE_BUFFER_POOL_ALLOCATOR
 
 	const FString Name(L"D3D12 Pool Allocator");
-	EResourceAllocationStrategy AllocationStrategy = FD3D12PoolAllocator::GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
+	ERHIResourceAllocationStrategy AllocationStrategy = FD3D12PoolAllocator::GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
 	uint64 PoolSize = InHeapType == D3D12_HEAP_TYPE_READBACK ? READBACK_BUFFER_POOL_DEFAULT_POOL_SIZE : BUFFER_POOL_DEFAULT_POOL_SIZE;
-	uint64 PoolAlignment = (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource) ? MIN_PLACED_RESOURCE_SIZE : kD3D12ManualSubAllocationAlignment;
+	uint64 PoolAlignment = (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource) ? MIN_PLACED_RESOURCE_SIZE : kD3D12ManualSubAllocationAlignment;
 	uint64 MaxAllocationSize = InHeapType == D3D12_HEAP_TYPE_READBACK ? READBACK_BUFFER_POOL_MAX_ALLOC_SIZE : BUFFER_POOL_DEFAULT_POOL_MAX_ALLOC_SIZE;
 	FRHIMemoryPool::EFreeListOrder FreeListOrder = FRHIMemoryPool::EFreeListOrder::SortBySize;
 
@@ -1460,10 +1460,10 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 
 #else // USE_BUFFER_POOL_ALLOCATOR
 
-	EResourceAllocationStrategy AllocationStrategy = FD3D12DefaultBufferPool::GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
+	ERHIResourceAllocationStrategy AllocationStrategy = FD3D12DefaultBufferPool::GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
 
 	// if placed then 64KB alignment required :(
-	uint32 MinBlockSize = (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource) ? MIN_PLACED_RESOURCE_SIZE : 16;
+	uint32 MinBlockSize = (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource) ? MIN_PLACED_RESOURCE_SIZE : 16;
 
 	const FString Name(L"Default Buffer Multi Buddy Allocator");
 	FD3D12MultiBuddyAllocator* Allocator = new FD3D12MultiBuddyAllocator(Device,
@@ -1490,8 +1490,8 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 
 bool FD3D12DefaultBufferAllocator::IsPlacedResource(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment)
 {
-	EResourceAllocationStrategy AllocationStrategy = FD3D12BufferPool::GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
-	return (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource);
+	ERHIResourceAllocationStrategy AllocationStrategy = FD3D12BufferPool::GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
+	return (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource);
 }
 
 
@@ -1765,7 +1765,7 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 	SharedInitConfig.ResourceFlags = D3D12_RESOURCE_FLAG_NONE;
 	SharedInitConfig.InitialD3D12Access = ED3D12Access::Common;
 
-	EResourceAllocationStrategy AllocationStrategy = EResourceAllocationStrategy::kPlacedResource;
+	ERHIResourceAllocationStrategy AllocationStrategy = ERHIResourceAllocationStrategy::PlacedResource;
 	FRHIMemoryPool::EFreeListOrder FreeListOrder = FRHIMemoryPool::EFreeListOrder::SortBySize;
 
 	{
@@ -1951,7 +1951,7 @@ FD3D12TextureAllocator::FD3D12TextureAllocator(FD3D12Device* Device,
 			ED3D12Access::GenericRead,
 		},
 		Name,
-		EResourceAllocationStrategy::kPlacedResource,
+		ERHIResourceAllocationStrategy::PlacedResource,
 		D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
 		HeapSize,
 		D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT,

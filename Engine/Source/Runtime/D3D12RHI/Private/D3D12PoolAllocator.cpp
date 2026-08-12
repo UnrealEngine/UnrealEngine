@@ -15,7 +15,7 @@ FD3D12MemoryPool::FD3D12MemoryPool(
 		, FRHIGPUMask VisibleNodes
 		, const FD3D12ResourceInitConfig& InInitConfig
 		, const FString& InName
-		, EResourceAllocationStrategy InAllocationStrategy
+		, ERHIResourceAllocationStrategy InAllocationStrategy
 		, int16 InPoolIndex
 		, uint64 InPoolSize
 		, uint32 InPoolAlignment
@@ -32,7 +32,7 @@ FD3D12MemoryPool::FD3D12MemoryPool(
 	, LastUsedFrameFence(0)
 {
 #if UE_MEMORY_TRACE_ENABLED
-	TraceHeapId = MemoryTrace_HeapSpec(InTraceParentHeapId, AllocationStrategy == EResourceAllocationStrategy::kPlacedResource ? TEXT("D3D12MemoryPool (PlacedResource)") : TEXT("D3D12MemoryPool (ManualSubAllocation)"));
+	TraceHeapId = MemoryTrace_HeapSpec(InTraceParentHeapId, AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource ? TEXT("D3D12MemoryPool (PlacedResource)") : TEXT("D3D12MemoryPool (ManualSubAllocation)"));
 #endif
 }
 
@@ -52,7 +52,7 @@ void FD3D12MemoryPool::Init()
 	FD3D12Device* Device = GetParentDevice();
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
 
-	if (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource)
+	if (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource)
 	{
 		// Alignment should be either 4K or 64K for places resources
 		check(PoolAlignment == D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT || PoolAlignment == D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
@@ -148,7 +148,7 @@ void FD3D12MemoryPool::Init()
 	{
 		for (uint32 GPUIndex : GetGPUMask())
 		{
-			ID3D12Pageable* HeapResource = AllocationStrategy == EResourceAllocationStrategy::kPlacedResource
+			ID3D12Pageable* HeapResource = AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource
 				? BackingHeap->GetHeap()
 				: BackingResource->GetPageable();
 			const D3D12_RESIDENCY_PRIORITY HeapPriority = D3D12_RESIDENCY_PRIORITY_HIGH;
@@ -228,11 +228,11 @@ FD3D12ResourceInitConfig FD3D12PoolAllocator::GetResourceAllocatorInitConfig(D3D
 	return InitConfig;
 }
 
-EResourceAllocationStrategy FD3D12PoolAllocator::GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment)
+ERHIResourceAllocationStrategy FD3D12PoolAllocator::GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment)
 {
 	if (Alignment > kD3D12ManualSubAllocationAlignment)
 	{
-		return EResourceAllocationStrategy::kPlacedResource;
+		return ERHIResourceAllocationStrategy::PlacedResource;
 	}
 
 	// Does the resource need state tracking and transitions
@@ -243,12 +243,12 @@ EResourceAllocationStrategy FD3D12PoolAllocator::GetResourceAllocationStrategy(D
 	}
 
 	// multi state resource need to placed because each allocation can be in a different state
-	return (ResourceStateMode == ED3D12ResourceStateMode::MultiState) ? EResourceAllocationStrategy::kPlacedResource : EResourceAllocationStrategy::kManualSubAllocation;
+	return (ResourceStateMode == ED3D12ResourceStateMode::MultiState) ? ERHIResourceAllocationStrategy::PlacedResource : ERHIResourceAllocationStrategy::ManualSubAllocation;
 }
 
 
 FD3D12PoolAllocator::FD3D12PoolAllocator(FD3D12Device* ParentDevice, FRHIGPUMask VisibleNodes, const FD3D12ResourceInitConfig& InInitConfig, const FString& InName,
-	EResourceAllocationStrategy InAllocationStrategy, uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool bInDefragEnabled, HeapId InTraceParentHeapId, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount) :
+	ERHIResourceAllocationStrategy InAllocationStrategy, uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool bInDefragEnabled, HeapId InTraceParentHeapId, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount) :
 	FRHIPoolAllocator(InDefaultPoolSize, InPoolAlignment, InMaxAllocationSize, InFreeListOrder, bInDefragEnabled, InPoolAllocationStrategy, InOverFlowPoolsCount),
 	FD3D12DeviceChild(ParentDevice), 
 	FD3D12MultiNodeGPUObject(ParentDevice->GetGPUMask(), VisibleNodes), 
@@ -279,10 +279,10 @@ bool FD3D12PoolAllocator::SupportsAllocation(D3D12_HEAP_TYPE InHeapType, D3D12_R
 #endif
 
 	FD3D12ResourceInitConfig InInitConfig = GetResourceAllocatorInitConfig(InHeapType, InResourceFlags, InBufferUsage);
-	EResourceAllocationStrategy InAllocationStrategy = GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
+	ERHIResourceAllocationStrategy InAllocationStrategy = GetResourceAllocationStrategy(InResourceFlags, InResourceStateMode, Alignment);
 
 	// Don't check the resource flags & states for places resource but only the heap flags
-	if (InAllocationStrategy == EResourceAllocationStrategy::kPlacedResource && AllocationStrategy == InAllocationStrategy)
+	if (InAllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource && AllocationStrategy == InAllocationStrategy)
 	{
 		return (InitConfig.HeapType == InInitConfig.HeapType && InitConfig.HeapFlags == InInitConfig.HeapFlags);
 	}
@@ -372,7 +372,7 @@ void FD3D12PoolAllocator::AllocateResource(
 	const bool bSharedResource = EnumHasAnyFlags(InDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
 	
 	bool bPoolResource = InSize <= MaxAllocationSize && !bSharedResource;
-	bool bPlacedResource = bPoolResource && (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource);
+	bool bPlacedResource = bPoolResource && (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource);
 	if (bPlacedResource)
 	{
 		// Make sure that we can satisfy the alignment requirements. If not, we have to fall back to a committed resource. This can happen for MSAA targets,
@@ -427,7 +427,7 @@ void FD3D12PoolAllocator::AllocateResource(
 
 		AllocationData.SetOwner(&ResourceLocation);
 
-		if (AllocationStrategy == EResourceAllocationStrategy::kManualSubAllocation)
+		if (AllocationStrategy == ERHIResourceAllocationStrategy::ManualSubAllocation)
 		{
 			FD3D12Resource* BackingResource = GetBackingResource(ResourceLocation);
 
@@ -760,7 +760,7 @@ bool FD3D12PoolAllocator::HandleDefragRequest(FRHIContextArray const& Contexts, 
 		.DstOffset            = static_cast<uint32>(Owner->GetOffsetFromBaseOfResource()),
 		.Size		          = InSourceBlock->GetSize(),
 		.CopyType	          =
-			(AllocationStrategy == EResourceAllocationStrategy::kManualSubAllocation) ?
+			(AllocationStrategy == ERHIResourceAllocationStrategy::ManualSubAllocation) ?
 							FD3D12VRAMCopyOperation::ECopyType::BufferRegion :
 							FD3D12VRAMCopyOperation::ECopyType::Resource,
 	};
@@ -802,7 +802,7 @@ void FD3D12PoolAllocator::CleanUpAllocations(uint64 InFrameLag, bool bForceFree)
 				AllocationDataPool.Add(Operation.AllocationData);
 
 				// Free placed resource if created
-				if (AllocationStrategy == EResourceAllocationStrategy::kPlacedResource)
+				if (AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource)
 				{
 					// Release the resource
 					check(Operation.PlacedResource != nullptr);
@@ -933,7 +933,7 @@ void FD3D12PoolAllocator::UpdateAllocationTracking(FD3D12ResourceLocation& InAll
 
 	// Track only when tracking all resources is set
 	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();
-	if (InitConfig.HeapType == D3D12_HEAP_TYPE_DEFAULT && AllocationStrategy == EResourceAllocationStrategy::kPlacedResource && Adapter->IsTrackingAllAllocations())
+	if (InitConfig.HeapType == D3D12_HEAP_TYPE_DEFAULT && AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource && Adapter->IsTrackingAllAllocations())
 	{
 		if (InAllocationType == EAllocationType::Allocate)
 		{

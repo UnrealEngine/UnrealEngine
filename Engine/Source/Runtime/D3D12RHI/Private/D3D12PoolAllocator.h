@@ -4,21 +4,6 @@
 #include "RHIPoolAllocator.h"
 #include "D3D12Resources.h"
 
-enum class EResourceAllocationStrategy
-{
-	// This strategy uses Placed Resources to sub-allocate a buffer out of an underlying ID3D12Heap.
-	// The benefit of this is that each buffer can have it's own resource state and can be treated
-	// as any other buffer. The downside of this strategy is the API limitation which enforces
-	// the minimum buffer size to 64k leading to large internal fragmentation in the allocator
-	kPlacedResource,
-	// The alternative is to manually sub-allocate out of a single large buffer which allows block
-	// allocation granularity down to 1 byte. However, this strategy is only really valid for buffers which
-	// will be treated as read-only after their creation (i.e. most Index and Vertex buffers). This 
-	// is because the underlying resource can only have one state at a time.
-	kManualSubAllocation
-};
-
-
 // All data required to create a pool
 struct FD3D12ResourceInitConfig
 {
@@ -89,15 +74,15 @@ public:
 
 	// Constructor
 	FD3D12MemoryPool(FD3D12Device* ParentDevice, FRHIGPUMask VisibleNodes, const FD3D12ResourceInitConfig& InInitConfig, const FString& Name,
-		EResourceAllocationStrategy InAllocationStrategy, int16 InPoolIndex, uint64 InPoolSize, uint32 InPoolAlignment, ERHIPoolResourceTypes InSupportedResourceTypes, EFreeListOrder InFreeListOrder, HeapId InTraceParentHeapId);
+		ERHIResourceAllocationStrategy InAllocationStrategy, int16 InPoolIndex, uint64 InPoolSize, uint32 InPoolAlignment, ERHIPoolResourceTypes InSupportedResourceTypes, EFreeListOrder InFreeListOrder, HeapId InTraceParentHeapId);
 	virtual ~FD3D12MemoryPool();
 
 	// Setup/Shutdown
 	virtual void Init() override;
 	virtual void Destroy() override;
 
-	FD3D12Resource* GetBackingResource() { check(AllocationStrategy == EResourceAllocationStrategy::kManualSubAllocation); return BackingResource.GetReference(); }
-	FD3D12Heap* GetBackingHeap() { check(AllocationStrategy == EResourceAllocationStrategy::kPlacedResource); return BackingHeap.GetReference(); }
+	FD3D12Resource* GetBackingResource() { check(AllocationStrategy == ERHIResourceAllocationStrategy::ManualSubAllocation); return BackingResource.GetReference(); }
+	FD3D12Heap* GetBackingHeap() { check(AllocationStrategy == ERHIResourceAllocationStrategy::PlacedResource); return BackingHeap.GetReference(); }
 
 	uint64 GetLastUsedFrameFence() const { return LastUsedFrameFence; }
 	void UpdateLastUsedFrameFence(uint64 InFrameFence) { LastUsedFrameFence = FMath::Max(LastUsedFrameFence, InFrameFence); }
@@ -106,9 +91,9 @@ protected:
 
 	const FD3D12ResourceInitConfig InitConfig;
 	const FString Name;
-	EResourceAllocationStrategy AllocationStrategy;
+	ERHIResourceAllocationStrategy AllocationStrategy;
 
-	// Actual D3D resource - either resource or heap (see EResourceAllocationStrategy)
+	// Actual D3D resource - either resource or heap (see ERHIResourceAllocationStrategy)
 	TRefCountPtr<FD3D12Resource> BackingResource;
 	TRefCountPtr<FD3D12Heap> BackingHeap;
 
@@ -132,7 +117,7 @@ public:
 
 	// Constructor
 	FD3D12PoolAllocator(FD3D12Device* ParentDevice, FRHIGPUMask VisibleNodes, const FD3D12ResourceInitConfig& InInitConfig, const FString& InName,
-		EResourceAllocationStrategy InAllocationStrategy, uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool bInDefragEnabled, HeapId InTraceParentHeapId, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount);
+		ERHIResourceAllocationStrategy InAllocationStrategy, uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool bInDefragEnabled, HeapId InTraceParentHeapId, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount);
 	~FD3D12PoolAllocator();
 	
 	// Function names currently have to match with FD3D12DefaultBufferPool until we can make full replacement of the allocator
@@ -168,14 +153,14 @@ public:
 	void TransferOwnership(FD3D12ResourceLocation& InSource, FD3D12ResourceLocation& InDest);
 	bool IsOwner(FD3D12ResourceLocation& ResourceLocation) const { return ResourceLocation.GetPoolAllocator() == this; }
 
-	EResourceAllocationStrategy GetAllocationStrategy() const { return AllocationStrategy; }
+	ERHIResourceAllocationStrategy GetAllocationStrategy() const { return AllocationStrategy; }
 	FD3D12Resource* GetBackingResource(FD3D12ResourceLocation& InResourceLocation) const;
 	FD3D12HeapAndOffset GetBackingHeapAndAllocationOffsetInBytes(FD3D12ResourceLocation& InResourceLocation) const;
 	FD3D12HeapAndOffset GetBackingHeapAndAllocationOffsetInBytes(const FRHIPoolAllocationData& InAllocationData) const;
 	uint64 GetPendingDeleteRequestSize() const { return PendingDeleteRequestSize; }
 
 	static FD3D12ResourceInitConfig GetResourceAllocatorInitConfig(D3D12_HEAP_TYPE InHeapType, D3D12_RESOURCE_FLAGS InResourceFlags, EBufferUsageFlags InBufferUsage);
-	static EResourceAllocationStrategy GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment);
+	static ERHIResourceAllocationStrategy GetResourceAllocationStrategy(D3D12_RESOURCE_FLAGS InResourceFlags, ED3D12ResourceStateMode InResourceStateMode, uint32 Alignment);
 	
 protected:
 
@@ -221,7 +206,7 @@ protected:
 
 	const FD3D12ResourceInitConfig InitConfig;
 	const FString Name;
-	EResourceAllocationStrategy AllocationStrategy;
+	ERHIResourceAllocationStrategy AllocationStrategy;
 
 	// All operations which need to happen on specific frame fences
 	TArray<FrameFencedAllocationData> FrameFencedOperations;

@@ -1554,7 +1554,7 @@ bool FD3D12ResourceLocation::OnAllocationMoved(
 	const bool bMemoryTrace = bTrackingAllAllocations || GPUVirtualAddress != 0;
 
 	// If sub allocated and not placed only update the internal data
-	if (NewAllocator->GetAllocationStrategy() == EResourceAllocationStrategy::kManualSubAllocation)
+	if (NewAllocator->GetAllocationStrategy() == ERHIResourceAllocationStrategy::ManualSubAllocation)
 	{
 		check(!CurrentResource->IsPlacedResource());
 		D3D12_GPU_VIRTUAL_ADDRESS OldGPUAddress = GPUVirtualAddress;
@@ -1670,7 +1670,7 @@ void FD3D12ResourceLocation::UnlockPoolData()
 bool FD3D12ResourceLocation::IsStandaloneOrPooledPlacedResource() const
 {
 	bool bStandalone = Type == ResourceLocationType::eStandAlone;
-	bool bPoolPlacedResource = (!bStandalone && AllocatorType == AT_Pool) ? PoolAllocator->GetAllocationStrategy() == EResourceAllocationStrategy::kPlacedResource : false;
+	bool bPoolPlacedResource = (!bStandalone && AllocatorType == AT_Pool) ? PoolAllocator->GetAllocationStrategy() == ERHIResourceAllocationStrategy::PlacedResource : false;
 	return bStandalone || bPoolPlacedResource;
 }
 

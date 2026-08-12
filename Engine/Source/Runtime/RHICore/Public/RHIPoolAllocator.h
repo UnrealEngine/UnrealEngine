@@ -32,6 +32,21 @@ enum class ERHIPoolResourceTypes
 };
 
 /**
+@brief How a pool provides backing memory for its allocations
+**/
+enum class ERHIResourceAllocationStrategy
+{
+	// The pool owns a heap and each allocation is a placed native resource at an offset. Each
+	// allocation can carry its own resource state, at the cost of the API's placement alignment
+	// (64 KB on D3D12) causing internal fragmentation.
+	PlacedResource,
+	// The pool owns one large resource and allocations are byte ranges within it, allowing much
+	// finer granularity. Only valid for resources that share the backing resource's state -
+	// typically read-only buffers.
+	ManualSubAllocation
+};
+
+/**
 @brief Type of allocation strategy
 **/
 enum class ERHIPoolAllocationStrategy
