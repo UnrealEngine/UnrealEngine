@@ -102,7 +102,7 @@ FText UCONodeSkeletalMeshBreak_V2::GetAddPinButtonText() const
 
 FText UCONodeSkeletalMeshBreak_V2::GetAddPinButtonTooltipText() const
 {
-	return LOCTEXT("CustomizableObjectNode_AddPinButton_Tooltip", "Add a Material Pin to get the Material from the provided Material Slot name.");
+	return LOCTEXT("NodeSkeletalMeshBreak_AddPinButton_Tooltip", "Add a Material Pin to get the Material from the provided Material Slot name.");
 }
 
 
