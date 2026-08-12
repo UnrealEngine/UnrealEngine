@@ -49,12 +49,8 @@ class FVisualizeCSMOverlayPS : public FGlobalShader
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToDepthUV)
 		SHADER_PARAMETER(FVector4f, CascadeAlphaFractions)
 		SHADER_PARAMETER(FVector4f, FarCascadeAlphaFractions)
-		SHADER_PARAMETER(FVector3f, FrozenTranslatedViewOrigin)
-		SHADER_PARAMETER(FVector3f, FrozenViewForward)
-		SHADER_PARAMETER(FVector4f, FrozenSplitFarValues)
-		SHADER_PARAMETER(FVector4f, FarFrozenSplitFarValues)
-		SHADER_PARAMETER_ARRAY(FMatrix44f, LiveToFrozenClipMatrices, [4])
-		SHADER_PARAMETER_ARRAY(FMatrix44f, LiveToFrozenFarClipMatrices, [4])
+		SHADER_PARAMETER_ARRAY(FMatrix44f, FarTranslatedWorldToShadowMatrix, [4])
+		SHADER_PARAMETER_ARRAY(FVector4f, FarShadowmapMinMax, [4])
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -71,197 +67,148 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeCSMOverlay");
 
 	FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
-	FVector4f CascadeAlphaFractions(1.0f, 1.0f, 1.0f, 1.0f);
-	FVector4f FarCascadeAlphaFractions(1.0f, 1.0f, 1.0f, 1.0f);
-
-	struct FCSMFrozenCascadeEntry
-	{
-		float      FrozenSplitFar                  = 0.0f;
-		FVector    ViewOrigin                      = FVector::ZeroVector;
-		FVector    ViewForward                     = FVector::ZeroVector;
-		FVector    PreShadowTranslation            = FVector::ZeroVector;
-		FMatrix44f TranslatedWorldToClipInnerMatrix = FMatrix44f::Identity;
-	};
-	TStaticArray<FCSMFrozenCascadeEntry, 4> FrozenCascadeEntries;
-	TStaticArray<FCSMFrozenCascadeEntry, 4> FrozenFarCascadeEntries;
-
-	if (Scene && CVarCSMShadowDepthReuse.GetValueOnRenderThread())
-	{
-		const int32 StaticInterval = FMath::Max(1, CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread());
-		// Far cascades fade on the interval the renderer actually uses for their static pass: FarInterval when set (>=0), otherwise the near Interval
-		const int32 FarIntervalCVar = CVarCSMShadowDepthReuseFarInterval.GetValueOnRenderThread();
-		const int32 FarInterval = FMath::Max(1, FarIntervalCVar >= 0 ? FarIntervalCVar : CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread());
-		const uint32 CurrentFrame = Scene->GetFrameNumberRenderThread();
-
-		const FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
-		const TMap<FLightSceneId, TArray<FCSMDepthReuse>>& AllDepthReuseData = CSMExt.GetAllCSMDepthReuseData();
-
-		if (Scene->DirectionalLights.Num() > 0)
-		{
-			const FLightSceneId LightId = Scene->DirectionalLights[0]->Id;
-			const TArray<FCSMDepthReuse>* DepthReuseArrayPtr = AllDepthReuseData.Find(LightId);
-
-			if (DepthReuseArrayPtr && VisibleLightInfos.IsValidIndex(LightId))
-			{
-				const TArray<FCSMDepthReuse>& DepthReuseArray = *DepthReuseArrayPtr;
-
-				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
-				{
-					if (!ShadowInfo->IsWholeSceneDirectionalShadow()
-						|| ShadowInfo->HasVirtualShadowMap()
-						|| !ShadowInfo->bAllocated
-						|| ShadowInfo->CascadeSettings.bFarShadowCascade
-						|| ShadowInfo->bIsDynamicOnly)
-					{
-						continue;
-					}
-
-					const int32 CascadeIdx = ShadowInfo->CascadeSettings.ShadowSplitIndex;
-					if (CascadeIdx < 0 || CascadeIdx >= 4)
-					{
-						continue;
-					}
-
-					const int32 ReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
-					if (!DepthReuseArray.IsValidIndex(ReuseIndex))
-					{
-						continue;
-					}
-
-					const FCSMDepthReuse& DepthReuse = DepthReuseArray[ReuseIndex];
-					if (!DepthReuse.PreviousAtlas.IsValid() || DepthReuse.FrozenSplitFar <= 0.0f)
-					{
-						continue;
-					}
-
-					FrozenCascadeEntries[CascadeIdx].FrozenSplitFar                   = DepthReuse.FrozenSplitFar;
-					FrozenCascadeEntries[CascadeIdx].ViewOrigin                       = DepthReuse.FrozenViewOrigin;
-					FrozenCascadeEntries[CascadeIdx].ViewForward                      = DepthReuse.FrozenViewForward;
-					FrozenCascadeEntries[CascadeIdx].PreShadowTranslation             = DepthReuse.PreShadowTranslation;
-					FrozenCascadeEntries[CascadeIdx].TranslatedWorldToClipInnerMatrix = DepthReuse.TranslatedWorldToClipInnerMatrix;
-
-					if (StaticInterval > 1)
-					{
-						// Alpha fade: 1.0 = just rendered, 0.0 = about to re-render (i.e stale).
-						const uint32 FrameAge        = CurrentFrame - DepthReuse.PreviousRenderDepthFrameNumber;
-						const uint32 FramesUsed      = FrameAge % (uint32)StaticInterval;
-						const uint32 FramesRemaining = (uint32)StaticInterval - FramesUsed;
-						CascadeAlphaFractions[CascadeIdx] = float(FramesRemaining - 1) / float(StaticInterval - 1);
-					}
-				}
-			}
-
-			if (DepthReuseArrayPtr && VisibleLightInfos.IsValidIndex(LightId))
-			{
-				const TArray<FCSMDepthReuse>& DepthReuseArray = *DepthReuseArrayPtr;
-
-				int32 FarShadowSplitIndexBase = MAX_int32;
-				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
-				{
-					if (ShadowInfo->IsWholeSceneDirectionalShadow()
-						&& !ShadowInfo->HasVirtualShadowMap()
-						&& ShadowInfo->bAllocated
-						&& ShadowInfo->CascadeSettings.bFarShadowCascade
-						&& !ShadowInfo->bIsDynamicOnly)
-					{
-						FarShadowSplitIndexBase = FMath::Min(FarShadowSplitIndexBase, ShadowInfo->CascadeSettings.ShadowSplitIndex);
-					}
-				}
-
-				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
-				{
-					if (ShadowInfo->IsWholeSceneDirectionalShadow()
-						&& !ShadowInfo->HasVirtualShadowMap()
-						&& ShadowInfo->bAllocated
-						&& ShadowInfo->CascadeSettings.bFarShadowCascade
-						&& !ShadowInfo->bIsDynamicOnly)
-					{
-						const int32 FarIdx = ShadowInfo->CascadeSettings.ShadowSplitIndex - FarShadowSplitIndexBase;
-						if (FarIdx < 0 || FarIdx >= 4)
-						{
-							continue;
-						}
-						const int32 ReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
-						if (!DepthReuseArray.IsValidIndex(ReuseIndex))
-						{
-							continue;
-						}
-						const FCSMDepthReuse& DepthReuse = DepthReuseArray[ReuseIndex];
-						if (!DepthReuse.PreviousAtlas.IsValid() || DepthReuse.FrozenSplitFar <= 0.0f)
-						{
-							continue;
-						}
-
-						FrozenFarCascadeEntries[FarIdx].FrozenSplitFar                   = DepthReuse.FrozenSplitFar;
-						FrozenFarCascadeEntries[FarIdx].ViewOrigin                       = DepthReuse.FrozenViewOrigin;
-						FrozenFarCascadeEntries[FarIdx].ViewForward                      = DepthReuse.FrozenViewForward;
-						FrozenFarCascadeEntries[FarIdx].PreShadowTranslation             = DepthReuse.PreShadowTranslation;
-						FrozenFarCascadeEntries[FarIdx].TranslatedWorldToClipInnerMatrix = DepthReuse.TranslatedWorldToClipInnerMatrix;
-
-						if (FarInterval > 1)
-						{
-							// Alpha fade: 1.0 = just rendered, 0.0 = about to re-render (i.e stale)
-							const uint32 FrameAge        = CurrentFrame - DepthReuse.PreviousRenderDepthFrameNumber;
-							const uint32 FramesUsed      = FrameAge % (uint32)FarInterval;
-							const uint32 FramesRemaining = (uint32)FarInterval - FramesUsed;
-							FarCascadeAlphaFractions[FarIdx] = float(FramesRemaining - 1) / float(FarInterval - 1);
-						}
-					}
-				}
-			}
-		}
-	}
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		const FViewInfo& View = Views[ViewIndex];
 
-		FVector3f FrozenTranslatedViewOrigin(0.0f);
-		FVector3f FrozenViewFwd(0.0f);
-		FVector4f FrozenSplitFarValues(0.0f, 0.0f, 0.0f, 0.0f);
-		FVector4f FarFrozenSplitFarValues(0.0f, 0.0f, 0.0f, 0.0f);
-		FMatrix44f LiveToFrozenClipMatrices[4]    = { FMatrix44f::Identity, FMatrix44f::Identity, FMatrix44f::Identity, FMatrix44f::Identity };
-		FMatrix44f LiveToFrozenFarClipMatrices[4] = { FMatrix44f::Identity, FMatrix44f::Identity, FMatrix44f::Identity, FMatrix44f::Identity };
+		// Gather this view's cascades into the dense slot mapping the shader indexes with - LightGridInjection compacts populated slots down
+		// (CompactNearCascadeSlots / CompactFarCascadeSlots), so alpha, matrices and end-depths must all agree on that same numbering.
+		// Bounds must stay tied to the same constants that compaction walks, or the two produce different dense numbering.
+		static_assert(GMaxForwardShadowCascades <= 4 && GMaxForwardFarShadowCascades <= 4, "Overlay packs cascade slots into FVector4f / [4] shader arrays");
+		const FProjectedShadowInfo* NearCascades[GMaxForwardShadowCascades] = {};
+		const FProjectedShadowInfo* FarCascades[GMaxForwardFarShadowCascades] = {};
+		// Must be the light the light grid picked, not DirectionalLights[0] - the shader classifies against that light's ForwardDirLightShadowStruct.
+		const FLightSceneProxy* SelectedProxy = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy;
+		const FLightSceneInfo* SelectedLightInfo = SelectedProxy ? SelectedProxy->GetLightSceneInfo() : nullptr;
+		if (Scene && SelectedLightInfo)
 		{
-			const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
-			bool bHasFrozenOrigin = false;
-
-			auto BuildLiveToFrozenClip = [&PreViewTranslation](const FCSMFrozenCascadeEntry& Entry)
+			const FLightSceneId LightId = SelectedLightInfo->Id;
+			if (VisibleLightInfos.IsValidIndex(LightId))
 			{
-				const FVector TranslationDelta = Entry.PreShadowTranslation - PreViewTranslation;
-				return FMatrix44f(FTranslationMatrix(TranslationDelta) * FMatrix(Entry.TranslatedWorldToClipInnerMatrix));
-			};
-
-			for (int32 CascadeIdx = 0; CascadeIdx < 4; ++CascadeIdx)
-			{
-				const FCSMFrozenCascadeEntry& Entry = FrozenCascadeEntries[CascadeIdx];
-				if (Entry.FrozenSplitFar > 0.0f)
+				const FViewInfo* DependentSceneView = IStereoRendering::IsAPrimaryView(View) ? &View : View.GetPrimaryView();
+				auto ViewMatches = [DependentSceneView, &View](const FProjectedShadowInfo* ShadowInfo)
 				{
-					if (!bHasFrozenOrigin)
+					return !ShadowInfo->DependentView || ShadowInfo->DependentView == DependentSceneView || ShadowInfo->DependentView == &View;
+				};
+
+				int32 FarShadowSplitIndexBase = MAX_int32;
+				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
+				{
+					if (ShadowInfo->IsSampledFarShadowCascade() && ViewMatches(ShadowInfo))
 					{
-						FrozenTranslatedViewOrigin = FVector3f(Entry.ViewOrigin + PreViewTranslation);
-						FrozenViewFwd              = FVector3f(Entry.ViewForward);
-						bHasFrozenOrigin           = true;
+						FarShadowSplitIndexBase = FMath::Min(FarShadowSplitIndexBase, ShadowInfo->CascadeSettings.ShadowSplitIndex);
 					}
-					FrozenSplitFarValues[CascadeIdx] = Entry.FrozenSplitFar;
-					LiveToFrozenClipMatrices[CascadeIdx] = BuildLiveToFrozenClip(Entry);
+				}
+
+				const FProjectedShadowInfo* NearBySlot[GMaxForwardShadowCascades] = {};
+				const FProjectedShadowInfo* FarBySlot[GMaxForwardFarShadowCascades] = {};
+				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
+				{
+					if (!ViewMatches(ShadowInfo) || !ShadowInfo->IsWholeSceneDirectionalShadow() || ShadowInfo->HasVirtualShadowMap()
+						|| !ShadowInfo->bAllocated || ShadowInfo->bIsDynamicOnly)
+					{
+						continue;
+					}
+					const bool bFar = ShadowInfo->CascadeSettings.bFarShadowCascade;
+					if (bFar && FarShadowSplitIndexBase == MAX_int32)
+					{
+						continue;
+					}
+
+					const int32 Slot = bFar ? (ShadowInfo->CascadeSettings.ShadowSplitIndex - FarShadowSplitIndexBase) : ShadowInfo->CascadeSettings.ShadowSplitIndex;
+					const int32 SlotCount = bFar ? GMaxForwardFarShadowCascades : GMaxForwardShadowCascades;
+					if (Slot >= 0 && Slot < SlotCount)
+					{
+						(bFar ? FarBySlot : NearBySlot)[Slot] = ShadowInfo;
+					}
+				}
+
+				int32 OutSlot = 0;
+				for (int32 Slot = 0; Slot < GMaxForwardShadowCascades; ++Slot)
+				{
+					if (NearBySlot[Slot])
+					{
+						NearCascades[OutSlot++] = NearBySlot[Slot];
+					}
+				}
+
+				OutSlot = 0;
+				for (int32 Slot = 0; Slot < GMaxForwardFarShadowCascades; ++Slot)
+				{
+					if (FarBySlot[Slot])
+					{
+						FarCascades[OutSlot++] = FarBySlot[Slot];
+					}
 				}
 			}
+		}
 
-			for (int32 FarCascadeIdx = 0; FarCascadeIdx < 4; ++FarCascadeIdx)
+		// Validity-mode reuse shows steady half alpha with a one-frame full-alpha pop on re-render; interval mode fades toward the next re-render.
+		FVector4f CascadeAlphaFractions(1.0f, 1.0f, 1.0f, 1.0f);
+		FVector4f FarCascadeAlphaFractions(1.0f, 1.0f, 1.0f, 1.0f);
+		if (Scene && CVarCSMShadowDepthReuse.GetValueOnRenderThread())
+		{
+			const uint32 CurrentFrame = Scene->GetFrameNumberRenderThread();
+			const int32 NearInterval = FMath::Max(1, CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread());
+			// Far cascades fade on the interval the renderer actually uses for their static pass: FarInterval when set (>=0), otherwise the near Interval.
+			const int32 FarIntervalCVar = CVarCSMShadowDepthReuseFarInterval.GetValueOnRenderThread();
+			const int32 FarInterval = FMath::Max(1, FarIntervalCVar >= 0 ? FarIntervalCVar : CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread());
+			const FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+
+			auto ComputeAlpha = [&CSMExt, CurrentFrame](const FProjectedShadowInfo* ShadowInfo, int32 Interval, float& OutAlpha)
 			{
-				const FCSMFrozenCascadeEntry& Entry = FrozenFarCascadeEntries[FarCascadeIdx];
-				if (Entry.FrozenSplitFar > 0.0f)
+				const TArray<FCSMDepthReuse>* DepthReuseArray = CSMExt.GetCSMDepthReuseData(ShadowInfo->GetLightSceneInfo().Id);
+				const int32 ReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
+				if (!DepthReuseArray || !DepthReuseArray->IsValidIndex(ReuseIndex))
 				{
-					// Fall back to far cascade frozen view if no CSM cascade was frozen yet.
-					if (!bHasFrozenOrigin)
-					{
-						FrozenTranslatedViewOrigin = FVector3f(Entry.ViewOrigin + PreViewTranslation);
-						FrozenViewFwd              = FVector3f(Entry.ViewForward);
-						bHasFrozenOrigin           = true;
-					}
-					FarFrozenSplitFarValues[FarCascadeIdx]    = Entry.FrozenSplitFar;
-					LiveToFrozenFarClipMatrices[FarCascadeIdx] = BuildLiveToFrozenClip(Entry);
+					return;
+				}
+				const FCSMDepthReuse& DepthReuse = (*DepthReuseArray)[ReuseIndex];
+				if (!DepthReuse.PreviousAtlas.IsValid() || DepthReuse.FrozenSplitFar <= 0.0f)
+				{
+					return;
+				}
+				if (ShadowInfo->IsCSMValidityReuseEligible())
+				{
+					OutAlpha = (DepthReuse.PreviousRenderDepthFrameNumber == CurrentFrame) ? 1.0f : 0.5f;
+				}
+				else if (Interval > 1)
+				{
+					const uint32 FramesUsed = (CurrentFrame - DepthReuse.PreviousRenderDepthFrameNumber) % (uint32)Interval;
+					const uint32 FramesRemaining = (uint32)Interval - FramesUsed;
+					OutAlpha = float(FramesRemaining - 1) / float(Interval - 1);
+				}
+			};
+
+			for (int32 Slot = 0; Slot < GMaxForwardShadowCascades; ++Slot)
+			{
+				if (NearCascades[Slot]) { ComputeAlpha(NearCascades[Slot], NearInterval, CascadeAlphaFractions[Slot]); }
+			}
+			for (int32 Slot = 0; Slot < GMaxForwardFarShadowCascades; ++Slot)
+			{
+				if (FarCascades[Slot]) { ComputeAlpha(FarCascades[Slot], FarInterval, FarCascadeAlphaFractions[Slot]); }
+			}
+		}
+
+		// The desktop forward UB only carries near-cascade matrices, so the overlay plumbs the far ones itself to classify against them.
+		FMatrix44f FarTranslatedWorldToShadowMatrix[GMaxForwardFarShadowCascades];
+		FVector4f FarShadowmapMinMax[GMaxForwardFarShadowCascades];
+		for (int32 Slot = 0; Slot < GMaxForwardFarShadowCascades; ++Slot)
+		{
+			FarTranslatedWorldToShadowMatrix[Slot] = FMatrix44f::Identity;
+			FarShadowmapMinMax[Slot] = FVector4f(0, 0, 0, 0);
+		}
+		{
+			const FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
+			for (int32 Slot = 0; Slot < GMaxForwardFarShadowCascades; ++Slot)
+			{
+				if (const FProjectedShadowInfo* ShadowInfo = FarCascades[Slot])
+				{
+					FVector4f MinMax(0, 0, 0, 0);
+					const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrix(MinMax);
+					FarTranslatedWorldToShadowMatrix[Slot] = FMatrix44f(TranslatedWorldToWorld * WorldToShadow);
+					FarShadowmapMinMax[Slot] = MinMax;
 				}
 			}
 		}
@@ -281,14 +228,10 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 			FScreenTransform::ETextureBasis::TextureUV);
 		PassParameters->CascadeAlphaFractions      = CascadeAlphaFractions;
 		PassParameters->FarCascadeAlphaFractions   = FarCascadeAlphaFractions;
-		PassParameters->FrozenTranslatedViewOrigin = FrozenTranslatedViewOrigin;
-		PassParameters->FrozenViewForward          = FrozenViewFwd;
-		PassParameters->FrozenSplitFarValues       = FrozenSplitFarValues;
-		PassParameters->FarFrozenSplitFarValues    = FarFrozenSplitFarValues;
-		for (int32 K = 0; K < 4; ++K)
+		for (int32 K = 0; K < GMaxForwardFarShadowCascades; ++K)
 		{
-			PassParameters->LiveToFrozenClipMatrices[K]    = LiveToFrozenClipMatrices[K];
-			PassParameters->LiveToFrozenFarClipMatrices[K] = LiveToFrozenFarClipMatrices[K];
+			PassParameters->FarTranslatedWorldToShadowMatrix[K] = FarTranslatedWorldToShadowMatrix[K];
+			PassParameters->FarShadowmapMinMax[K]               = FarShadowmapMinMax[K];
 		}
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
 

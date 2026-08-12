@@ -1077,6 +1077,73 @@ FLinearColor GetSimpleLightColor(const FViewInfo& View, const FSimpleLightEntry&
 	return SimpleLight.Color * FLightRenderParameters::GetLightExposureScale(View.GetLastEyeAdaptationExposure(), SimpleLight.InverseExposureBlend);
 }
 
+// Bounds the end-depth slots only: those are FVector4f, unlike the matrix / MinMax arrays which are sized by their own SHADER_PARAMETER_ARRAY.
+static_assert(GMaxForwardShadowCascades <= 4 && GMaxForwardFarShadowCascades <= 4, "end-depth slots are indexed through an FVector4f");
+
+// The shader selects a cascade by counting "SceneDepth >= end", which yields a dense index. Slide populated slots down so that index is
+// always valid even if a lower cascade was filtered out, and reset the unused tail to the MAX_FLT sentinel so it can't inflate the count.
+static uint32 CompactNearCascadeSlots(FForwardDirectionalLightShadowMapParameters& Params, uint32 PopulatedCascadeMask)
+{
+	uint32 OutSlot = 0;
+	for (int32 Slot = 0; Slot < GMaxForwardShadowCascades; ++Slot)
+	{
+		if ((PopulatedCascadeMask & (1u << Slot)) == 0)
+		{
+			continue;
+		}
+		if (OutSlot != (uint32)Slot)
+		{
+			Params.DirectionalLightTranslatedWorldToShadowMatrix[OutSlot] = Params.DirectionalLightTranslatedWorldToShadowMatrix[Slot];
+			Params.DirectionalLightShadowmapMinMax[OutSlot] = Params.DirectionalLightShadowmapMinMax[Slot];
+			Params.CascadeEndDepths[OutSlot] = Params.CascadeEndDepths[Slot];
+		}
+		++OutSlot;
+	}
+	for (uint32 Slot = OutSlot; Slot < (uint32)GMaxForwardShadowCascades; ++Slot)
+	{
+		Params.CascadeEndDepths[Slot] = MAX_FLT;
+	}
+	return OutSlot;
+}
+
+static uint32 CompactFarCascadeSlots(FForwardDirectionalLightShadowMapParameters& Params, uint32 PopulatedFarCascadeMask)
+{
+	uint32 OutSlot = 0;
+	for (int32 Slot = 0; Slot < GMaxForwardFarShadowCascades; ++Slot)
+	{
+		if ((PopulatedFarCascadeMask & (1u << Slot)) == 0)
+		{
+			continue;
+		}
+		if (OutSlot != (uint32)Slot)
+		{
+			Params.FarShadowEndDepths[OutSlot] = Params.FarShadowEndDepths[Slot];
+		}
+		++OutSlot;
+	}
+	for (uint32 Slot = OutSlot; Slot < (uint32)GMaxForwardFarShadowCascades; ++Slot)
+	{
+		Params.FarShadowEndDepths[Slot] = MAX_FLT;
+	}
+	return OutSlot;
+}
+
+// Force non-decreasing end depths so GetForwardLightingCascadeIndex (a count of "SceneDepth >= end") stays a valid selector;
+// per-cascade reprojection under validity-mode reuse can break monotonicity. MAX_FLT (unused-slot sentinel) entries are skipped.
+static float MakeCascadeEndDepthsMonotonic(FVector4f& EndDepths, int32 NumSlots, float MinEndDepth = 0.0f)
+{
+	float LastValid = MinEndDepth;
+	for (int32 i = 0; i < NumSlots; ++i)
+	{
+		if (EndDepths[i] < MAX_FLT)
+		{
+			EndDepths[i] = FMath::Max(EndDepths[i], LastValid);
+			LastValid = EndDepths[i];
+		}
+	}
+	return LastValid;
+}
+
 FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, FComputeLightGridArray<FForwardLightUniformParameters*>& PerViewForwardLightUniformParameters, FComputeLightGridArray<FForwardDirectionalLightShadowMapParameters*>& PerViewForwardDirLightShadowParameters)
 {
 	FComputeLightGridOutput Result = {};
@@ -1562,6 +1629,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 								DirLightShadowParameters->FarShadowEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
 
 								int32 FarShadowSplitIndexBase = MAX_int32;
+								uint32 PopulatedCascadeMask = 0;
+								uint32 PopulatedFarCascadeMask = 0;
+								const FProjectedShadowInfo* Slot0Shadow = nullptr;
+
 								for (const FProjectedShadowInfo* ShadowInfo : DirectionalLightShadowInfos)
 								{
 									if (ShadowInfo->DependentView)
@@ -1571,7 +1642,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 											continue;
 										}
 									}
-									if (ShadowInfo->CascadeSettings.bFarShadowCascade)
+									if (ShadowInfo->IsSampledFarShadowCascade())
 									{
 										FarShadowSplitIndexBase = FMath::Min(FarShadowSplitIndexBase, ShadowInfo->CascadeSettings.ShadowSplitIndex);
 									}
@@ -1590,49 +1661,48 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 									const int32 CascadeIndex = ShadowInfo->CascadeSettings.ShadowSplitIndex;
 
-									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && !ShadowInfo->CascadeSettings.bFarShadowCascade && CascadeIndex < GMaxForwardShadowCascades)
+									// Skip split dynamic-only passes: only the static pass carries the atlas mapping the forward path should sample.
+									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && !ShadowInfo->CascadeSettings.bFarShadowCascade && CascadeIndex >= 0 && CascadeIndex < GMaxForwardShadowCascades && !ShadowInfo->bIsDynamicOnly)
 									{
-										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrix(DirLightShadowParameters->DirectionalLightShadowmapMinMax[CascadeIndex]);
+										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrixForCurrentView(DirLightShadowParameters->DirectionalLightShadowmapMinMax[CascadeIndex], Scene);
 										const FMatrix44f TranslatedWorldToShadow = FMatrix44f(TranslatedWorldToWorld * WorldToShadow);
 
-										DirLightShadowParameters->NumDirectionalLightCascades++;
+										PopulatedCascadeMask |= (1u << CascadeIndex);
 										DirLightShadowParameters->DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex] = TranslatedWorldToShadow;
-										float CascadeSplitFar = ShadowInfo->CascadeSettings.SplitFar;
-										if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
-										{
-											const FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
-											const int32 DepthReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
-											const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ShadowInfo->GetLightSceneInfo().Id, DepthReuseIndex);
-											if (CSMDepthReuse && CSMDepthReuse->bHasEverRendered
-												&& !ShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
-												&& !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
-											{
-												const FVector CurOrigin   = FVector(View.ViewMatrices.GetViewOrigin());
-												const float   DepthOffset = FVector::DotProduct(CurOrigin - CSMDepthReuse->FrozenViewOrigin, CSMDepthReuse->FrozenViewForward);
-												CascadeSplitFar = FMath::Max(0.0f, CSMDepthReuse->FrozenSplitFar - DepthOffset);
-											}
-										}
-										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = CascadeSplitFar;
+										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = ShadowInfo->GetSplitFarForCurrentView(Scene, View);
 
-										if (CascadeIndex == 0)
+										// Lowest cascade index, not iteration order, since compaction puts that one in slot 0. <= to match the last-wins matrix writes above.
+										if (Slot0Shadow == nullptr || CascadeIndex <= Slot0Shadow->CascadeSettings.ShadowSplitIndex)
 										{
-											DirLightShadowParameters->DirectionalLightShadowmapAtlas = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
-											DirLightShadowParameters->DirectionalLightDepthBias = ShadowInfo->GetShaderDepthBias();
-											FVector2D AtlasSize = DirLightShadowParameters->DirectionalLightShadowmapAtlas->Desc.Extent;
-											DirLightShadowParameters->DirectionalLightShadowmapAtlasBufferSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+											Slot0Shadow = ShadowInfo;
 										}
 									}
-									else if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && ShadowInfo->CascadeSettings.bFarShadowCascade)
+									else if (ShadowInfo->IsSampledFarShadowCascade())
 									{
 										// Far shadow cascade - fill per-slot end depth for the overlay visualisation.
 										const int32 FarIdx = CascadeIndex - FarShadowSplitIndexBase;
 										if (FarIdx >= 0 && FarIdx < GMaxForwardFarShadowCascades)
 										{
-											DirLightShadowParameters->FarShadowEndDepths[FarIdx] = ShadowInfo->CascadeSettings.SplitFar;
-											DirLightShadowParameters->NumFarShadowCascades = FMath::Max<uint32>(DirLightShadowParameters->NumFarShadowCascades, FarIdx + 1);
+											DirLightShadowParameters->FarShadowEndDepths[FarIdx] = ShadowInfo->GetSplitFarForCurrentView(Scene, View);
+											PopulatedFarCascadeMask |= (1u << FarIdx);
 										}
 									}
 								}
+
+								// Atlas / depth bias come from whichever cascade compaction places in slot 0.
+								if (Slot0Shadow != nullptr)
+								{
+									DirLightShadowParameters->DirectionalLightShadowmapAtlas = GraphBuilder.RegisterExternalTexture(Slot0Shadow->RenderTargets.DepthTarget);
+									DirLightShadowParameters->DirectionalLightDepthBias = Slot0Shadow->GetShaderDepthBias();
+									const FVector2D AtlasSize = DirLightShadowParameters->DirectionalLightShadowmapAtlas->Desc.Extent;
+									DirLightShadowParameters->DirectionalLightShadowmapAtlasBufferSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+								}
+
+								DirLightShadowParameters->NumDirectionalLightCascades = CompactNearCascadeSlots(*DirLightShadowParameters, PopulatedCascadeMask);
+								DirLightShadowParameters->NumFarShadowCascades = CompactFarCascadeSlots(*DirLightShadowParameters, PopulatedFarCascadeMask);
+
+								const float LastNearEnd = MakeCascadeEndDepthsMonotonic(DirLightShadowParameters->CascadeEndDepths, GMaxForwardShadowCascades);
+								MakeCascadeEndDepthsMonotonic(DirLightShadowParameters->FarShadowEndDepths, GMaxForwardFarShadowCascades, LastNearEnd);
 							}
 
 							const FStaticShadowDepthMap* StaticShadowDepthMap = LightSceneInfo->Proxy->GetStaticShadowDepthMap();

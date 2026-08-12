@@ -14,8 +14,9 @@ struct FMinimalSceneTextures;
 #if WITH_DEBUG_VIEW_MODES
 bool IsVisualizeCSMOverlayEnabled(EShaderPlatform Platform);
 
-// Renders a fullscreen overlay coloring pixels by which CSM cascade they fall into
-// An alpha fade is used to indicate depth-reuse staleness
+// Renders a fullscreen overlay coloring pixels by which CSM cascade they fall into.
+// Interval mode: alpha fades from full to zero over the reuse interval to indicate staleness.
+// Validity mode: alpha is a two-state value - full for one frame on re-render, then a steady ~50% while reused.
 void RenderVisualizeCSMOverlay(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,

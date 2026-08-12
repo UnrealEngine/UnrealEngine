@@ -495,8 +495,15 @@ public:
 	/** Whether this shadow represents the dynamic-only region of a split cascade. */
 	uint32 bIsDynamicOnly : 1;
 
-	/** For split cascades, stores the densely-packed index into CSMDepthReuseData for interval calculations. */
+	/** Latched once per frame by UpdateCSMDepthReuseDecision: this cascade skips its depth raster and reuses frozen depth. Read this rather
+	 *  than re-deriving, since RenderDepth rewrites the state the decision comes from and re-deriving mid-frame flips the answer. */
+	uint32 bCSMDepthReusedThisFrame : 1;
+
+	/** Densely-packed slot key into CSMDepthReuseData for this cascade; negative falls back to CascadeSettings.ShadowSplitIndex. */
 	int32 CSMShadowDepthReuseIndex;
+
+	float CSMReuseRenderedRadius = 0.0f;
+	float CSMReuseNeededRadius = 0.0f;
 
 	EShadowMeshSelection MeshSelectionMask = EShadowMeshSelection::All;
 
@@ -812,7 +819,10 @@ public:
 	FMatrix GetScreenToShadowMatrix(const FSceneView& View, uint32 TileOffsetX, uint32 TileOffsetY, uint32 TileResolutionX, uint32 TileResolutionY) const;
 
 	/** Returns a matrix that transforms a world space position into shadow space. */
-	FMatrix GetWorldToShadowMatrix(FVector4f& ShadowmapMinMax, const FIntPoint* ShadowBufferResolutionOverride = nullptr) const;
+	FMatrix GetWorldToShadowMatrix(FVector4f& ShadowmapMinMax, const FIntPoint* ShadowBufferResolutionOverride = nullptr, const FCSMDepthReuse* FrozenOverride = nullptr) const;
+
+	/** Consumers running before RenderDepth's restore must use this. */
+	FMatrix GetWorldToShadowMatrixForCurrentView(FVector4f& ShadowmapMinMax, const FScene* Scene) const;
 
 	/** Returns the resolution of the shadow buffer used for this shadow, based on the shadow's type. */
 	FIntPoint GetShadowBufferResolution() const
@@ -918,8 +928,23 @@ public:
 		return CascadeSettings.ShadowSplitIndex;
 	}
 
-	/** Determine if a CSM cascade should call RenderDepth this frame based on heuristic. */
-	bool ShouldCSMRenderDepthThisFrame(const FScene* Scene, const FCSMDepthReuse* CSMDepthReuse) const;
+	/** Evaluates the reuse decision and latches it into bCSMDepthReusedThisFrame. Call after atlas allocation, before any depth pass. */
+	void UpdateCSMDepthReuseDecision(const FScene* Scene);
+
+	/** True when reuse is enabled and this is a directional, uncached, non-VSM cascade with a split index in [0, 32). */
+	bool IsCSMDepthReuseCandidate() const;
+
+	/** SplitFar matching the depth this cascade will actually be sampled against: the frozen value (reprojected into this view where possible)
+	 *  while reuse is skipping the re-render, otherwise the live CascadeSettings.SplitFar. Requires r.Shadow.CSMShadowDepthReuse. */
+	float GetSplitFarForCurrentView(const FScene* Scene, const FViewInfo& View) const;
+
+	/** True when this cascade opts into validity-based reuse. Not a prediction of the outcome: ShouldRenderDepthThisFrame has
+	 *  several earlier short-circuits that can force a re-render (or forced reuse) without ever consulting the validity tests. */
+	bool IsCSMValidityReuseEligible() const;
+
+	/** An allocated, non-VSM, non-dynamic-only whole-scene directional far cascade. Callers add their own DependentView and slot-range
+	 *  checks. Every site deriving a far slot index must use this, or the mappings disagree. */
+	bool IsSampledFarShadowCascade() const;
 
 private:
 	// 0 if Setup...() wasn't called yet
@@ -1853,9 +1878,10 @@ uint32 GetNumViewDependentWholeSceneShadows(const FLightSceneInfo& LightSceneInf
 
 bool GetViewDependentWholeSceneProjectedShadowInitializer(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FWholeSceneProjectedShadowInitializer& OutInitializer);
 
-FSphere GetShadowSplitBounds(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings);
+// FootprintExpansion trades cascade texel density for a guard band that reuse can survive camera movement within.
+FSphere GetShadowSplitBounds(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings, float FootprintExpansion = 1.0f);
 
-FSphere GetShadowSplitBoundsDepthRange(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings);
+FSphere GetShadowSplitBoundsDepthRange(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings, float FootprintExpansion = 1.0f);
 
 FVector2D GetDirectionalLightDistanceFadeParameters(const FLightSceneInfo& LightSceneInfo, ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades);
 

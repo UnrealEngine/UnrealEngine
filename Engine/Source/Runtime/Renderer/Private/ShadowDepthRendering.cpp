@@ -1229,15 +1229,18 @@ void FProjectedShadowInfo::RenderDepth(
 
 	FScene* Scene = SceneRenderer->Scene;
 
-	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && bDirectionalLight && CascadeSettings.ShadowSplitIndex >= 0)
+	if (IsCSMDepthReuseCandidate())
 	{
 		FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
 		int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
 		const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
 
-		if (!ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse))
+		if (CSMDepthReuse != nullptr)
 		{
-			if (CSMDepthReuse->bHasEverRendered)
+			// Mark the slot live so the LRU sweep in RemoveExpiredCacheEntries doesn't release an atlas still mapped to a cascade.
+			CSMExt.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex).LastUsedTime = SceneRenderer->ViewFamily.Time.GetRealTimeSeconds();
+
+			if (bCSMDepthReusedThisFrame)
 			{
 				// This cascade is reusing last frame's depth.
 				// Restore previous transforms from last time renderdepth was successful and skip rendering.
@@ -1378,7 +1381,7 @@ void FProjectedShadowInfo::RenderDepth(
 #endif
 
 	// Successful renderdepth! Store CSM unified atlas for reuse
-	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && bDirectionalLight && CascadeSettings.ShadowSplitIndex >= 0)
+	if (IsCSMDepthReuseCandidate())
 	{
 		FShadowMapRenderTargetsRefCounted* AtlasRenderTarget = nullptr;
 		for (const FSortedShadowMapAtlas& ShadowMapAtlas : SceneRenderer->SortedShadowsForShadowDepthPass.ShadowMapAtlases)
@@ -1411,14 +1414,28 @@ void FProjectedShadowInfo::RenderDepth(
 			CSMDepthReuseRef.FrozenFadePlaneLength = CascadeSettings.FadePlaneLength;
 			CSMDepthReuseRef.X = X;
 			CSMDepthReuseRef.Y = Y;
+			CSMDepthReuseRef.ResolutionX = ResolutionX;
+			CSMDepthReuseRef.ResolutionY = ResolutionY;
+			CSMDepthReuseRef.BorderSize = BorderSize;
+			CSMDepthReuseRef.FrozenRenderedRadius = CSMReuseRenderedRadius;
+			// Normalized for the cosine test in the validity branch; interval mode ignores it.
+			CSMDepthReuseRef.FrozenLightDirection = GetLightSceneInfo().Proxy->GetDirection().GetSafeNormal();
+			CSMDepthReuseRef.StateIndex = GetCSMDepthReuseStateIndex();
+			CSMDepthReuseRef.LastUsedTime = SceneRenderer->ViewFamily.Time.GetRealTimeSeconds();
+			// Stable key rather than the view pointer - this struct outlives per-frame FViewInfos.
+			CSMDepthReuseRef.FrozenViewKey = DependentView ? DependentView->GetViewKey() : 0;
 			if (DependentView != nullptr)
 			{
 				CSMDepthReuseRef.FrozenViewOrigin = FVector(DependentView->ViewMatrices.GetViewOrigin());
 				CSMDepthReuseRef.FrozenViewForward = DependentView->GetViewDirection();
 			}
-
-			CSMExt.NotifyCSMDepthRendered(GetLightSceneInfo().Id);
 		}
+	}
+
+	// Outside the reuse gate: the capture flow has to see every CSM depth render, including cached cascades that can never be reuse candidates.
+	if (IsWholeSceneDirectionalShadow() && !HasVirtualShadowMap())
+	{
+		Scene->GetExtension<FCSMSceneExtension>().NotifyCSMDepthRendered(GetLightSceneInfo().Id);
 	}
 }
 
@@ -1616,23 +1633,7 @@ static void UpdateCurrentFrameHZB(FLightSceneInfo& LightSceneInfo, const FPersis
 // Serialize tasks that touch the persistent shadow map.
 static UE::Tasks::FPipe GPersistentShadowsPipe(UE_SOURCE_LOCATION);
 
-/*
- *	True when this cascade is reusing last frame's CSM depth and should skip the depth raster
- *	this frame. Caller looks up CSMDepthReuse via FCSMSceneExtension::GetCSMDepthReuse and passes
- *	it in — two callsites need the pointer for other reasons (PreviousAtlas check) and would
- *	otherwise double-look up.
- */
-static bool IsCSMCascadeDepthReused(
-	const FScene* Scene,
-	const FProjectedShadowInfo* ProjectedShadowInfo,
-	const FCSMDepthReuse* CSMDepthReuse)
-{
-	return CSMDepthReuse != nullptr
-		&& CSMDepthReuse->bHasEverRendered
-		&& !ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse);
-}
 
-// Returns nanite views setup task
 static void RenderShadowDepthAtlasNanite(
 	FRDGBuilder& GraphBuilder,
 	ERHIFeatureLevel::Type FeatureLevel,
@@ -1652,14 +1653,6 @@ static void RenderShadowDepthAtlasNanite(
 	auto& MovableShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 	auto& OtherShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 
-	/*
-	 *	Mirror the FProjectedShadowInfo::RenderDepth freeze when bCSMReuseEnabled. The non-Nanite path
-	 *	honors ShouldCSMRenderDepthThisFrame and short-circuits to the restore-and-return path when
-	 *	the cascade should reuse cached depth. Skip cascades that should reuse depth.
-	 */
-	const bool bCSMReuseEnabled = CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0;
-	FCSMSceneExtension* CSMExt = bCSMReuseEnabled ? &Scene.GetExtension<FCSMSceneExtension>() : nullptr;
-
 	for (int32 ShadowIndex = 0; ShadowIndex < ShadowMapAtlas.Shadows.Num(); ShadowIndex++)
 	{
 		FProjectedShadowInfo* ProjectedShadowInfo = ShadowMapAtlas.Shadows[ShadowIndex];
@@ -1669,16 +1662,10 @@ static void RenderShadowDepthAtlasNanite(
 			continue;
 		}
 
-		/*
-		 *	Skip Nanite shadow rasterization for cascades that the non-Nanite path reused.
-		 */
-		if (CSMExt && ProjectedShadowInfo->bDirectionalLight && ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex >= 0)
+		// Skip Nanite shadow rasterization for cascades that the non-Nanite path reused.
+		if (ProjectedShadowInfo->bCSMDepthReusedThisFrame)
 		{
-			const FCSMDepthReuse* CSMDepthReuse = CSMExt->GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
-			if (IsCSMCascadeDepthReused(&Scene, ProjectedShadowInfo, CSMDepthReuse))
-			{
-				continue;
-			}
+			continue;
 		}
 
 		if (ProjectedShadowInfo->CacheMode == SDCM_StaticPrimitivesOnly)
@@ -1959,7 +1946,7 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 						bNewAtlas = false;
 					}
 
-					if (IsCSMCascadeDepthReused(Scene, ProjectedShadowInfo, CSMDepthReuse))
+					if (ProjectedShadowInfo->bCSMDepthReusedThisFrame)
 					{
 						bHasReusedCascades = true;
 					}
@@ -1974,9 +1961,7 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 				{
 					if (ProjectedShadowInfo->bDirectionalLight)
 					{
-						const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
-
-						if (!IsCSMCascadeDepthReused(Scene, ProjectedShadowInfo, CSMDepthReuse))
+						if (!ProjectedShadowInfo->bCSMDepthReusedThisFrame)
 						{
 							AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture, ProjectedShadowInfo);
 						}

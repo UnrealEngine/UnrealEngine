@@ -1941,9 +1941,15 @@ FMatrix FProjectedShadowInfo::GetScreenToShadowMatrix(const FSceneView& View, ui
 	return ScreenToShadow;
 }
 
-FMatrix FProjectedShadowInfo::GetWorldToShadowMatrix(FVector4f& ShadowmapMinMax, const FIntPoint* ShadowBufferResolutionOverride) const
+FMatrix FProjectedShadowInfo::GetWorldToShadowMatrix(FVector4f& ShadowmapMinMax, const FIntPoint* ShadowBufferResolutionOverride, const FCSMDepthReuse* FrozenOverride) const
 {
 	FIntPoint ShadowBufferResolution = ( ShadowBufferResolutionOverride ) ? *ShadowBufferResolutionOverride : GetShadowBufferResolution();
+
+	// FrozenOverride supplies the capture's translation, clip matrix and tile origin, for consumers running before RenderDepth restores them.
+	const FVector SrcPreShadowTranslation = FrozenOverride ? FrozenOverride->PreShadowTranslation : PreShadowTranslation;
+	const FMatrix44f SrcTranslatedWorldToClipInner = FrozenOverride ? FrozenOverride->TranslatedWorldToClipInnerMatrix : TranslatedWorldToClipInnerMatrix;
+	const uint32 SrcX = FrozenOverride ? FrozenOverride->X : X;
+	const uint32 SrcY = FrozenOverride ? FrozenOverride->Y : Y;
 
 	const float InvBufferResolutionX = 1.0f / (float)ShadowBufferResolution.X;
 	const float ShadowResolutionFractionX = 0.5f * (float)ResolutionX * InvBufferResolutionX;
@@ -1952,10 +1958,10 @@ FMatrix FProjectedShadowInfo::GetWorldToShadowMatrix(FVector4f& ShadowmapMinMax,
 
 	const FMatrix WorldToShadowMatrix =
 		// Translate to the origin of the shadow's translated world space
-		FTranslationMatrix(PreShadowTranslation) *
+		FTranslationMatrix(SrcPreShadowTranslation) *
 		// Transform into the shadow's post projection space
 		// This has to be the same transform used to render the shadow depths
-		FMatrix(TranslatedWorldToClipInnerMatrix) *
+		FMatrix(SrcTranslatedWorldToClipInner) *
 		// Scale and translate x and y to be texture coordinates into the ShadowInfo's rectangle in the shadow depth buffer
 		// Normalize z by MaxSubjectDepth, as was done when writing shadow depths
 		FMatrix(
@@ -1963,18 +1969,18 @@ FMatrix FProjectedShadowInfo::GetWorldToShadowMatrix(FVector4f& ShadowmapMinMax,
 			FPlane(0,						 -ShadowResolutionFractionY,0,									0),
 			FPlane(0,						0,							InvMaxSubjectDepth,	0),
 			FPlane(
-				(X + BorderSize) * InvBufferResolutionX + ShadowResolutionFractionX,
-				(Y + BorderSize) * InvBufferResolutionY + ShadowResolutionFractionY,
+				(SrcX + BorderSize) * InvBufferResolutionX + ShadowResolutionFractionX,
+				(SrcY + BorderSize) * InvBufferResolutionY + ShadowResolutionFractionY,
 				0,
 				1
 			)
 		);
 
 	ShadowmapMinMax = FVector4f(
-		(X + BorderSize) * InvBufferResolutionX, 
-		(Y + BorderSize) * InvBufferResolutionY,
-		(X + BorderSize * 2 + ResolutionX) * InvBufferResolutionX, 
-		(Y + BorderSize * 2 + ResolutionY) * InvBufferResolutionY);
+		(SrcX + BorderSize) * InvBufferResolutionX,
+		(SrcY + BorderSize) * InvBufferResolutionY,
+		(SrcX + BorderSize * 2 + ResolutionX) * InvBufferResolutionX,
+		(SrcY + BorderSize * 2 + ResolutionY) * InvBufferResolutionY);
 
 	return WorldToShadowMatrix;
 }

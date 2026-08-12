@@ -14,13 +14,23 @@ class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 class FSceneUniformBuffer;
 
-// CSM shadow depth reuse CVars (defined in ShadowSetup.cpp)
+// Layout generation counter, atomic and callable from any thread. FCSMDepthReuse::StateIndex records it at capture and IsCaptureStale compares.
+// Nothing bumps it for scene-content changes, so in validity mode a new static caster can stay missing unless MaxReuseFrames is set.
+extern int32 GetCSMDepthReuseStateIndex();
+extern void BumpCSMDepthReuseStateIndex();
+
+// CSM shadow depth reuse CVars (defined in CSMSceneExtension.cpp)
 extern TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseFarInterval;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseValidityMode;
+extern TAutoConsoleVariable<float> CVarCSMShadowDepthReuseFrustumExpansion;
+extern TAutoConsoleVariable<float> CVarCSMShadowDepthReuseFarFrustumExpansion;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseMaxReuseFrames;
+extern TAutoConsoleVariable<float> CVarCSMShadowDepthReuseLightMoveThreshold;
 
 /**
  * Cached shadow map data for whole-scene shadows (CSM, point, spot).
@@ -76,6 +86,31 @@ public:
 };
 
 /**
+ * This frame's cascade state, supplied by the caller so FCSMDepthReuse can judge its own capture without reading back from FProjectedShadowInfo.
+ */
+struct FCSMDepthReuseFrameState
+{
+	const IPooledRenderTarget* AtlasDepthTarget = nullptr;
+	FVector ViewOrigin = FVector::ZeroVector;
+	FVector LightDirection = FVector::ZeroVector;
+	FVector PreShadowTranslation = FVector::ZeroVector;
+	double NeededRadius = 0.0;
+	uint32 CurrentFrameNumber = 0;
+	uint32 ViewKey = 0;
+	uint32 X = 0;
+	uint32 Y = 0;
+	uint32 ResolutionX = 0;
+	uint32 ResolutionY = 0;
+	uint32 BorderSize = 0;
+	int32 ShadowSplitIndex = INDEX_NONE;
+	bool bHasDependentView = false;
+	bool bShadowDepthFrozen = false;
+	bool bValidityEligible = false;
+	bool bIsDynamicOnly = false;
+	bool bFarShadowCascade = false;
+};
+
+/**
  * Per-cascade depth reuse data for CSM shadow depth amortization.
  */
 class FCSMDepthReuse
@@ -91,25 +126,56 @@ public:
 	FVector PreShadowTranslation;
 	uint32 X;
 	uint32 Y;
+	// Part of the UV mapping the frozen depth was rasterized with, so a change invalidates the capture.
+	uint32 ResolutionX;
+	uint32 ResolutionY;
+	uint32 BorderSize;
 	float FrozenSplitFar;
 	float FrozenSplitNear;
 	float FrozenFadePlaneOffset;
 	float FrozenFadePlaneLength;
 	FVector FrozenViewOrigin;
 	FVector FrozenViewForward;
+	float FrozenRenderedRadius;
+	FVector FrozenLightDirection;
+	int32 StateIndex;
+	// Real time this slot last had a cascade's depth pass mapped to it; drives the LRU release of slots the layout has orphaned.
+	float LastUsedTime;
+	// Capturing view's FSceneView::GetViewKey() - stable, unlike a pointer, since this struct outlives per-frame FViewInfos. 0 = no view state.
+	// Slots are keyed by cascade, not view, so split-screen views alternate on one slot and invalidate each other: reuse is off there.
+	uint32 FrozenViewKey;
 
 	FCSMDepthReuse()
 		: bHasEverRendered(false)
 		, PreviousRenderDepthFrameNumber(0)
+		, TranslatedWorldToClipInnerMatrix(FMatrix44f::Identity)
+		, TranslatedWorldToClipOuterMatrix(FMatrix44f::Identity)
+		, MaxSubjectZ(0.0f)
+		, MinSubjectZ(0.0f)
+		, PreShadowTranslation(FVector::ZeroVector)
 		, X(0)
 		, Y(0)
+		, ResolutionX(0)
+		, ResolutionY(0)
+		, BorderSize(0)
 		, FrozenSplitFar(0.0f)
 		, FrozenSplitNear(0.0f)
 		, FrozenFadePlaneOffset(0.0f)
 		, FrozenFadePlaneLength(0.0f)
 		, FrozenViewOrigin(FVector::ZeroVector)
 		, FrozenViewForward(FVector::ZeroVector)
+		, FrozenRenderedRadius(0.0f)
+		, FrozenLightDirection(FVector::ZeroVector)
+		, StateIndex(0)
+		, LastUsedTime(0.0f)
+		, FrozenViewKey(0)
 	{}
+
+	/** True when a capture exists but no longer matches this frame's state index, atlas, tile or view. False when nothing is captured yet. */
+	bool IsCaptureStale(const FCSMDepthReuseFrameState& Current) const;
+
+	/** Only valid before RenderDepth overwrites the capture this decision reads. */
+	bool ShouldRenderDepthThisFrame(const FCSMDepthReuseFrameState& Current) const;
 };
 
 /**
@@ -137,6 +203,9 @@ public:
 	 */
 	int64 GetCachedWholeSceneShadowMapsSize() const;
 
+	/** Pooled render-target memory pinned by depth-reuse atlases, deduped by target. Reported separately from the static shadow cache. */
+	int64 GetCSMDepthReuseAtlasesSize() const;
+
 	/**
 	 * Cached shadow map accessors. All const-qualified since the underlying data is mutable cache state.
 	 */
@@ -153,11 +222,6 @@ public:
 	const FCSMDepthReuse* GetCSMDepthReuse(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
 	TMap<FLightSceneId, TArray<FCSMDepthReuse>>& GetAllCSMDepthReuseData() const { return CSMDepthReuseData; }
 
-	/**
-	 * Per-light tracking of previous dynamic cascade mask for invalidation on change.
-	 */
-	int32* GetPreviousDynamicCascadeMask(FLightSceneId LightId) const;
-	void SetPreviousDynamicCascadeMask(FLightSceneId LightId, int32 Mask) const;
 
 	const FShadowDepthCaptureView* GetCapturedView(FLightSceneId LightId) const;
 	bool IsShadowDepthFrozen(FLightSceneId LightId) const;
@@ -188,9 +252,9 @@ private:
 	/** Map from light id to per-cascade depth reuse data. Mutable as this is cache state modified during rendering. */
 	mutable TMap<FLightSceneId, TArray<FCSMDepthReuse>> CSMDepthReuseData;
 
-	/** Map from light id to the previously applied dynamic cascade mask, for invalidation on change. */
-	mutable TMap<FLightSceneId, int32> PreviousDynamicCascadeMaskPerLight;
-
 	/** Mutable: render-thread accessors mutate cache state through const member functions. */
 	mutable TMap<FLightSceneId, FShadowDepthCaptureState> CapturedViewStatePerLight;
+
+	/** StateIndex seen at the last sweep, so a layout-cvar change can drop cached maps once rather than per light. */
+	mutable int32 LastSweptStateIndex = 0;
 };

@@ -455,29 +455,52 @@ void SetupMobileDirectionalLightUniformParameters(
 			static_assert(MAX_MOBILE_SHADOWCASCADES <= 4, "more than 4 cascades not supported by the shader and uniform buffer");
 
 			const int32 NumShadowsToCopy = DirectionalLightShadowInfos.Num();
-			int32_t OutShadowIndex = 0;
-			for (int32 i = 0; i < NumShadowsToCopy && OutShadowIndex < SceneView.MaxShadowCascades; ++i)
+			const int32 MaxSlots = FMath::Min<int32>(SceneView.MaxShadowCascades, MAX_MOBILE_SHADOWCASCADES);
+
+			TArray<const FProjectedShadowInfo*, TInlineAllocator<MAX_MOBILE_SHADOWCASCADES>> SlotShadows;
+			for (int32 i = 0; i < NumShadowsToCopy; ++i)
 			{
 				const FProjectedShadowInfo* ShadowInfo = DirectionalLightShadowInfos[i];
 
 				const FViewInfo* DependentSceneView = IStereoRendering::IsAPrimaryView(SceneView) ? &SceneView : SceneView.GetPrimaryView();
-				if (ShadowInfo->ShadowDepthView && !ShadowInfo->bRayTracedDistanceField && ShadowInfo->CacheMode != SDCM_StaticPrimitivesOnly && ShadowInfo->DependentView == DependentSceneView)
+				// Accepted cost: under .SeparateDynamic (off by default) movable primitives cast no CSM shadow in split cascades on mobile.
+				if (ShadowInfo->ShadowDepthView && !ShadowInfo->bRayTracedDistanceField && ShadowInfo->CacheMode != SDCM_StaticPrimitivesOnly && ShadowInfo->DependentView == DependentSceneView && !ShadowInfo->bIsDynamicOnly)
 				{
-					if (OutShadowIndex == 0)
-					{
-						const FIntPoint ShadowBufferResolution = ShadowInfo->GetShadowBufferResolution();
-						const FVector4f ShadowBufferSizeValue((float)ShadowBufferResolution.X, (float)ShadowBufferResolution.Y, 1.0f / (float)ShadowBufferResolution.X, 1.0f / (float)ShadowBufferResolution.Y);
-
-						Params.DirectionalLightShadowTexture = ShadowInfo->RenderTargets.DepthTarget->GetRHI();
-						Params.DirectionalLightDirectionAndShadowTransition.W = 1.0f / ShadowInfo->ComputeTransitionSize();
-						Params.DirectionalLightShadowSize = ShadowBufferSizeValue;
-					}
-					Params.DirectionalLightScreenToShadow[OutShadowIndex] = FMatrix44f(ShadowInfo->GetScreenToShadowMatrix(SceneView));		// LWC_TODO: Precision loss?
-					Params.DirectionalLightShadowDistances[OutShadowIndex] = ShadowInfo->CascadeSettings.SplitFar;
-					Params.DirectionalLightShadowDepthRange[OutShadowIndex] = ShadowInfo->MaxSubjectZ;										// TODO: Depth range is not MaxSubjectZ - MinSubjectZ as on the non-mobile it seems?
-					Params.DirectionalLightNumCascades++;
-					OutShadowIndex++;
+					SlotShadows.Add(ShadowInfo);
 				}
+			}
+
+			// The shader picks a slot by counting SceneDepth >= Distances[i], so slots must ascend by split index whatever order the array held.
+			SlotShadows.Sort([](const FProjectedShadowInfo& A, const FProjectedShadowInfo& B)
+			{
+				return A.CascadeSettings.ShadowSplitIndex < B.CascadeSettings.ShadowSplitIndex;
+			});
+
+			const int32 NumSlots = FMath::Min(SlotShadows.Num(), MaxSlots);
+			for (int32 Slot = 0; Slot < NumSlots; ++Slot)
+			{
+				const FProjectedShadowInfo* ShadowInfo = SlotShadows[Slot];
+
+				if (Slot == 0)
+				{
+					const FIntPoint ShadowBufferResolution = ShadowInfo->GetShadowBufferResolution();
+					const FVector4f ShadowBufferSizeValue((float)ShadowBufferResolution.X, (float)ShadowBufferResolution.Y, 1.0f / (float)ShadowBufferResolution.X, 1.0f / (float)ShadowBufferResolution.Y);
+
+					Params.DirectionalLightShadowTexture = ShadowInfo->RenderTargets.DepthTarget->GetRHI();
+					Params.DirectionalLightDirectionAndShadowTransition.W = 1.0f / ShadowInfo->ComputeTransitionSize();
+					Params.DirectionalLightShadowSize = ShadowBufferSizeValue;
+				}
+
+				Params.DirectionalLightScreenToShadow[Slot] = FMatrix44f(ShadowInfo->GetScreenToShadowMatrix(SceneView));		// LWC_TODO: Precision loss?
+				Params.DirectionalLightShadowDistances[Slot] = ShadowInfo->GetSplitFarForCurrentView(&Scene, SceneView);
+				Params.DirectionalLightShadowDepthRange[Slot] = ShadowInfo->MaxSubjectZ;										// TODO: Depth range is not MaxSubjectZ - MinSubjectZ as on the non-mobile it seems?
+				Params.DirectionalLightNumCascades++;
+			}
+
+			// Per-cascade reprojection can break monotonicity in validity mode; clamp so the count-based selector still works.
+			for (int32 Slot = 1; Slot < NumSlots; ++Slot)
+			{
+				Params.DirectionalLightShadowDistances[Slot] = FMath::Max(Params.DirectionalLightShadowDistances[Slot], Params.DirectionalLightShadowDistances[Slot - 1]);
 			}
 		}
 
