@@ -14,6 +14,9 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	FCommandLine::Append(TEXT(" -nullrhi -unattended -LogCmds=\"global Fatal, LogMass Log, LogMassEntity Log\""));
 
+	// We need to re-process the command line because of the Append above to have it take affect
+	FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
+
 	FPlatformMisc::EngineDir();
 
 	InitAll(true, true);
