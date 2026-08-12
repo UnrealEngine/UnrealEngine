@@ -34,9 +34,6 @@ public class NNEOnnxruntime : ModuleRules
 
 			SharedLibFileName = "libonnxruntime.so.1.24";
 			string SharedLibFileNameWithoutVersion = "libonnxruntime.so";
-			
-			PublicDelayLoadDLLs.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
-			PublicDelayLoadDLLs.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));
 
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));

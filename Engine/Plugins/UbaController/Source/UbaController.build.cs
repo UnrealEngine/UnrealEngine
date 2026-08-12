@@ -61,7 +61,6 @@ public class UbaController : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			PublicDelayLoadDLLs.Add(Path.Combine(UbaBinariesPath, "libUbaHost.so"));
 			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "libUbaHost.so"));
 			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "libUbaDetours.so"));
 			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "UbaAgent"));

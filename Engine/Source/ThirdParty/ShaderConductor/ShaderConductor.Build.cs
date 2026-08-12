@@ -64,7 +64,6 @@ public class ShaderConductor : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
         {
-			PublicDelayLoadDLLs.Add(FullPath);
 			RuntimeDependencies.Add(FullPath);
 			PublicAdditionalLibraries.Add(FullPath);
 		}

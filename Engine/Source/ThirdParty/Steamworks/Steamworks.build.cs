@@ -84,7 +84,6 @@ public class Steamworks : ModuleRules
 			else
 			{
 				LibraryPath += "linux64/libsteam_api.so";
-				PublicDelayLoadDLLs.Add(LibraryPath);
 			}
 
 			SteamBinariesDir += Target.Architecture.LinuxName;
