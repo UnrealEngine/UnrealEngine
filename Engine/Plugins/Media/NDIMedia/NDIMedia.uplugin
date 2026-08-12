@@ -14,25 +14,25 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"EnabledByDefault": false,
-	"SupportedTargetPlatforms": [ "Win64", "Mac", "Linux" ],
+	"SupportedTargetPlatforms": [ "Win64", "Mac" ],
 	"Modules": [
 		{
 			"Name": "NDIMedia",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		},
 		{
 			"Name": "NDIMediaEditor",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		},
 		{
 			"Name": "NDIMediaRendering",
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		}
 	],
 	"Plugins": [
