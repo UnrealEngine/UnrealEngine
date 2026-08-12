@@ -91,7 +91,7 @@ static const TCHAR* GVulkanPipelineBinaryCacheNames[] =
 static_assert(UE_ARRAY_COUNT(GVulkanPipelineBinaryCacheNames) == (int32)EVulkanPipelineBinaryCacheType::Count, "Cache name table out of sync with EVulkanPipelineBinaryCacheType!");
 
 static constexpr uint32 GVulkanPipelineBinaryCacheMagic = 0x42504B56; // 'VKPB'
-static constexpr uint32 GVulkanPipelineBinaryCacheVersion = 1;
+static constexpr uint32 GVulkanPipelineBinaryCacheVersion = 2;  // v2: binaries are stored deduplicated, entries reference them by key
 
 FVulkanPipelineBinaryCacheManager::FVulkanPipelineBinaryCacheManager(FVulkanDevice& InDevice)
 	: Device(InDevice)
@@ -277,17 +277,19 @@ void FVulkanPipelineBinaryCacheManager::LoadCacheFile(EVulkanPipelineBinaryCache
 	{
 		UE_LOGF(LogVulkanRHI, Warning, "FVulkanPipelineBinaryCacheManager: discarding invalid cache file '%ls'", *Filename);
 		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
-		for (const auto& Pair : Cache.Entries)
+		for (const auto& Pair : Cache.Binaries)
 		{
-			TotalCacheSize -= Pair.Value->TotalSize;
+			TotalCacheSize -= Pair.Value->GetSize();
 		}
+		Cache.Binaries.Empty();
 		Cache.Entries.Empty();
 	};
 
 	uint32 Magic = 0;
 	uint32 Version = 0;
+	uint32 BinaryCount = 0;
 	uint32 EntryCount = 0;
-	Ar << Magic << Version << EntryCount;
+	Ar << Magic << Version << BinaryCount << EntryCount;
 	if (Ar.IsError() || (Magic != GVulkanPipelineBinaryCacheMagic) || (Version != GVulkanPipelineBinaryCacheVersion))
 	{
 		DiscardCache();
@@ -295,11 +297,44 @@ void FVulkanPipelineBinaryCacheManager::LoadCacheFile(EVulkanPipelineBinaryCache
 	}
 
 	uint64 LoadedBytes = 0;
+	for (uint32 BinaryIndex = 0; BinaryIndex < BinaryCount; ++BinaryIndex)
+	{
+		TUniquePtr<FBinaryBlob> Blob = MakeUnique<FBinaryBlob>();
+		uint64 DataSize = 0;
+		Ar << Blob->BinaryKey.KeySize;
+		if (Ar.IsError() || (Blob->BinaryKey.KeySize > VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR))
+		{
+			DiscardCache();
+			return;
+		}
+		Ar.Serialize(Blob->BinaryKey.Key, Blob->BinaryKey.KeySize);
+		Ar << DataSize;
+		if (Ar.IsError() || (DataSize > (uint64)FileData.Num()))
+		{
+			DiscardCache();
+			return;
+		}
+		Blob->Data.SetNumUninitialized(DataSize);
+		Ar.Serialize(Blob->Data.GetData(), DataSize);
+		if (Ar.IsError())
+		{
+			DiscardCache();
+			return;
+		}
+
+		LoadedBytes += Blob->GetSize();
+		TotalCacheSize += Blob->GetSize();
+
+		const FPipelineKey BinaryKey = Blob->BinaryKey;
+		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
+		Cache.Binaries.Add(BinaryKey, MoveTemp(Blob));
+	}
+
 	for (uint32 EntryIndex = 0; EntryIndex < EntryCount; ++EntryIndex)
 	{
 		FPipelineKey PipelineKey;
 		uint64 LastUsedTicks = 0;
-		uint32 BinaryCount = 0;
+		uint32 ReferencedBinaryCount = 0;
 		Ar << PipelineKey.KeySize;
 		if (Ar.IsError() || (PipelineKey.KeySize > VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR))
 		{
@@ -307,8 +342,8 @@ void FVulkanPipelineBinaryCacheManager::LoadCacheFile(EVulkanPipelineBinaryCache
 			return;
 		}
 		Ar.Serialize(PipelineKey.Key, PipelineKey.KeySize);
-		Ar << LastUsedTicks << BinaryCount;
-		if (Ar.IsError())
+		Ar << LastUsedTicks << ReferencedBinaryCount;
+		if (Ar.IsError() || ((uint64)ReferencedBinaryCount * sizeof(FPipelineKey::KeySize) > (uint64)FileData.Num()))
 		{
 			DiscardCache();
 			return;
@@ -316,26 +351,16 @@ void FVulkanPipelineBinaryCacheManager::LoadCacheFile(EVulkanPipelineBinaryCache
 
 		TUniquePtr<FCacheEntry> Entry = MakeUnique<FCacheEntry>();
 		Entry->LastUsedTicks = LastUsedTicks;
-		Entry->Binaries.SetNum(BinaryCount);
-		for (FBinaryBlob& Blob : Entry->Binaries)
+		Entry->ReferencedBinaries.SetNum(ReferencedBinaryCount);
+		for (FPipelineKey& BinaryKey : Entry->ReferencedBinaries)
 		{
-			uint64 DataSize = 0;
-			Ar << Blob.BinaryKey.KeySize;
-			if (Ar.IsError() || (Blob.BinaryKey.KeySize > VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR))
+			Ar << BinaryKey.KeySize;
+			if (Ar.IsError() || (BinaryKey.KeySize > VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR))
 			{
 				DiscardCache();
 				return;
 			}
-			Ar.Serialize(Blob.BinaryKey.Key, Blob.BinaryKey.KeySize);
-			Ar << DataSize;
-			if (Ar.IsError() || (DataSize > (uint64)FileData.Num()))
-			{
-				DiscardCache();
-				return;
-			}
-			Blob.Data.SetNumUninitialized(DataSize);
-			Ar.Serialize(Blob.Data.GetData(), DataSize);
-			Entry->TotalSize += Blob.BinaryKey.KeySize + DataSize;
+			Ar.Serialize(BinaryKey.Key, BinaryKey.KeySize);
 		}
 		if (Ar.IsError())
 		{
@@ -343,14 +368,48 @@ void FVulkanPipelineBinaryCacheManager::LoadCacheFile(EVulkanPipelineBinaryCache
 			return;
 		}
 
-		LoadedBytes += Entry->TotalSize;
-		TotalCacheSize += Entry->TotalSize;
-
-		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
-		Cache.Entries.Add(PipelineKey, MoveTemp(Entry));
+		bool bResolvedAllBinaries = true;
+		{
+			FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
+			for (const FPipelineKey& BinaryKey : Entry->ReferencedBinaries)
+			{
+				if (TUniquePtr<FBinaryBlob>* FoundBlob = Cache.Binaries.Find(BinaryKey))
+				{
+					++(*FoundBlob)->NumReferences;
+				}
+				else
+				{
+					bResolvedAllBinaries = false;
+					break;
+				}
+			}
+			if (bResolvedAllBinaries)
+			{
+				Cache.Entries.Add(PipelineKey, MoveTemp(Entry));
+			}
+		}
+		if (!bResolvedAllBinaries)
+		{
+			DiscardCache();
+			return;
+		}
 	}
 
-	UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineBinaryCacheManager: loaded %d entries (%llu bytes) from '%ls'", EntryCount, LoadedBytes, *Filename);
+	// Drop blobs the file did not pair with any entry so they can't linger unreferenced
+	{
+		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
+		for (auto It = Cache.Binaries.CreateIterator(); It; ++It)
+		{
+			if (It->Value->NumReferences == 0)
+			{
+				TotalCacheSize -= It->Value->GetSize();
+				LoadedBytes -= It->Value->GetSize();
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineBinaryCacheManager: loaded %d entries referencing %d binaries from '%ls' (%.2f MiB)", EntryCount, BinaryCount, *Filename, (float)LoadedBytes / (1024.0f*1024.0f));
 }
 
 void FVulkanPipelineBinaryCacheManager::SaveCacheFile(EVulkanPipelineBinaryCacheType CacheType)
@@ -363,29 +422,42 @@ void FVulkanPipelineBinaryCacheManager::SaveCacheFile(EVulkanPipelineBinaryCache
 	TArray<uint8> FileData;
 	FMemoryWriter Ar(FileData);
 	uint32 EntryCount = 0;
+	uint32 BinaryCount = 0;
+	uint64 UniqueBytes = 0;
+	uint64 ReferencedBytes = 0;
 	{
 		FRWScopeLock ReadLock(Cache.Lock, SLT_ReadOnly);
 		EntryCount = Cache.Entries.Num();
+		BinaryCount = Cache.Binaries.Num();
 
 		uint32 Magic = GVulkanPipelineBinaryCacheMagic;
 		uint32 Version = GVulkanPipelineBinaryCacheVersion;
-		Ar << Magic << Version << EntryCount;
+		Ar << Magic << Version << BinaryCount << EntryCount;
+
+		for (auto& Pair : Cache.Binaries)
+		{
+			FBinaryBlob& Blob = *Pair.Value;
+			UniqueBytes += Blob.GetSize();
+			ReferencedBytes += Blob.GetSize() * Blob.NumReferences;
+			uint64 DataSize = Blob.Data.Num();
+			Ar << Blob.BinaryKey.KeySize;
+			Ar.Serialize(Blob.BinaryKey.Key, Blob.BinaryKey.KeySize);
+			Ar << DataSize;
+			Ar.Serialize(Blob.Data.GetData(), DataSize);
+		}
 
 		for (auto& Pair : Cache.Entries)
 		{
 			FPipelineKey PipelineKey = Pair.Key;
 			uint64 LastUsedTicks = Pair.Value->LastUsedTicks.load(std::memory_order_relaxed);
-			uint32 BinaryCount = Pair.Value->Binaries.Num();
+			uint32 ReferencedBinaryCount = Pair.Value->ReferencedBinaries.Num();
 			Ar << PipelineKey.KeySize;
 			Ar.Serialize(PipelineKey.Key, PipelineKey.KeySize);
-			Ar << LastUsedTicks << BinaryCount;
-			for (FBinaryBlob& Blob : Pair.Value->Binaries)
+			Ar << LastUsedTicks << ReferencedBinaryCount;
+			for (FPipelineKey& BinaryKey : Pair.Value->ReferencedBinaries)
 			{
-				uint64 DataSize = Blob.Data.Num();
-				Ar << Blob.BinaryKey.KeySize;
-				Ar.Serialize(Blob.BinaryKey.Key, Blob.BinaryKey.KeySize);
-				Ar << DataSize;
-				Ar.Serialize(Blob.Data.GetData(), DataSize);
+				Ar << BinaryKey.KeySize;
+				Ar.Serialize(BinaryKey.Key, BinaryKey.KeySize);
 			}
 		}
 	}
@@ -394,7 +466,13 @@ void FVulkanPipelineBinaryCacheManager::SaveCacheFile(EVulkanPipelineBinaryCache
 	const FString TempFilename = Filename + TEXT(".tmp");
 	if (FFileHelper::SaveArrayToFile(FileData, *TempFilename) && IFileManager::Get().Move(*Filename, *TempFilename))
 	{
-		UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineBinaryCacheManager: saved %d entries (%d bytes) to '%ls'", EntryCount, FileData.Num(), *Filename);
+		auto BytesToMiB = [](uint64 Bytes)
+		{
+			return (float)Bytes / (1024.0f * 1024.0f);
+		};
+
+		UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineBinaryCacheManager: saved %d entries referencing %d binaries to '%ls' (FileSize=%.2f MiB, UniqueBlobs=%.2f MiB, ReferencedBlobs=%.2f MiB)",
+			EntryCount, BinaryCount, *Filename, BytesToMiB(FileData.Num()), BytesToMiB(UniqueBytes), BytesToMiB(ReferencedBytes));
 	}
 	else
 	{
@@ -458,7 +536,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::FindPipeline(EVulkanPipelineBinary
 		if (const TUniquePtr<FCacheEntry>* FoundEntry = Cache.Entries.Find(PipelineKey))
 		{
 			// Not verified on purpose: rejected binaries fall back to a recapture below
-			const VkPipeline Pipeline = CreateFromBinaries(**FoundEntry, CreateInfo, ShaderRefs);
+			const VkPipeline Pipeline = CreateFromBinaries(Cache, **FoundEntry, CreateInfo, ShaderRefs);
 			if (Pipeline != VK_NULL_HANDLE)
 			{
 				(*FoundEntry)->LastUsedTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
@@ -477,7 +555,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::FindPipeline(EVulkanPipelineBinary
 		TUniquePtr<FCacheEntry> RemovedEntry;
 		if (Cache.Entries.RemoveAndCopyValue(PipelineKey, RemovedEntry))
 		{
-			TotalCacheSize -= RemovedEntry->TotalSize;
+			ReleaseBinaryReferences(Cache, *RemovedEntry);
 			Cache.bDirty = true;
 		}
 	}
@@ -730,9 +808,9 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateGraphicsPipelineLibrary(EVul
 }
 
 template <typename TPipelineCreateInfo>
-VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCacheEntry& Entry, TPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs)
+VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCache& Cache, const FCacheEntry& Entry, TPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs)
 {
-	const int32 BinaryCount = Entry.Binaries.Num();
+	const int32 BinaryCount = Entry.ReferencedBinaries.Num();
 
 	TArray<VkPipelineBinaryKeyKHR, TInlineAllocator<8>> BinaryKeys;
 	TArray<VkPipelineBinaryDataKHR, TInlineAllocator<8>> BinaryDatas;
@@ -740,7 +818,13 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCacheEnt
 	BinaryDatas.SetNum(BinaryCount);
 	for (int32 BinaryIndex = 0; BinaryIndex < BinaryCount; ++BinaryIndex)
 	{
-		const FBinaryBlob& Blob = Entry.Binaries[BinaryIndex];
+		const TUniquePtr<FBinaryBlob>* FoundBlob = Cache.Binaries.Find(Entry.ReferencedBinaries[BinaryIndex]);
+		if (!ensure(FoundBlob))
+		{
+			// A missing blob invalidates the entry, the caller removes and recaptures it
+			return VK_NULL_HANDLE;
+		}
+		const FBinaryBlob& Blob = **FoundBlob;
 		ZeroVulkanStruct(BinaryKeys[BinaryIndex], VK_STRUCTURE_TYPE_PIPELINE_BINARY_KEY_KHR);
 		BinaryKeys[BinaryIndex].keySize = Blob.BinaryKey.KeySize;
 		FMemory::Memcpy(BinaryKeys[BinaryIndex].key, Blob.BinaryKey.Key, Blob.BinaryKey.KeySize);
@@ -871,14 +955,13 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateAndCapture(FCache& Cache, co
 		return OutPipeline;
 	}
 
-	TUniquePtr<FCacheEntry> Entry = MakeUnique<FCacheEntry>();
-	Entry->LastUsedTicks = FDateTime::UtcNow().GetTicks();
-	Entry->Binaries.SetNum(BinaryHandles.Num());
+	TArray<TUniquePtr<FBinaryBlob>, TInlineAllocator<8>> ExtractedBlobs;
+	ExtractedBlobs.Reserve(BinaryHandles.Num());
 
 	bool bExtracted = true;
 	for (int32 BinaryIndex = 0; BinaryIndex < BinaryHandles.Num(); ++BinaryIndex)
 	{
-		FBinaryBlob& Blob = Entry->Binaries[BinaryIndex];
+		TUniquePtr<FBinaryBlob> Blob = MakeUnique<FBinaryBlob>();
 
 		const VkPipelineBinaryDataInfoKHR DataInfo = {
 			.sType = VK_STRUCTURE_TYPE_PIPELINE_BINARY_DATA_INFO_KHR,
@@ -895,14 +978,14 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateAndCapture(FCache& Cache, co
 			bExtracted = false;
 			break;
 		}
-		Blob.Data.SetNumUninitialized(DataSize);
-		if (VulkanRHI::vkGetPipelineBinaryDataKHR(Device.GetHandle(), &DataInfo, &BinaryKey, &DataSize, Blob.Data.GetData()) != VK_SUCCESS)
+		Blob->Data.SetNumUninitialized(DataSize);
+		if (VulkanRHI::vkGetPipelineBinaryDataKHR(Device.GetHandle(), &DataInfo, &BinaryKey, &DataSize, Blob->Data.GetData()) != VK_SUCCESS)
 		{
 			bExtracted = false;
 			break;
 		}
-		Blob.BinaryKey = FPipelineKey(BinaryKey);
-		Entry->TotalSize += Blob.BinaryKey.KeySize + Blob.Data.Num();
+		Blob->BinaryKey = FPipelineKey(BinaryKey);
+		ExtractedBlobs.Add(MoveTemp(Blob));
 	}
 
 	for (VkPipelineBinaryKHR BinaryHandle : BinaryHandles)
@@ -912,13 +995,31 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateAndCapture(FCache& Cache, co
 
 	if (bExtracted)
 	{
-		const uint64 EntrySize = Entry->TotalSize;
+		const uint64 NowTicks = FDateTime::UtcNow().GetTicks();
 		{
 			FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
 			if (!Cache.Entries.Contains(PipelineKey))
 			{
+				TUniquePtr<FCacheEntry> Entry = MakeUnique<FCacheEntry>();
+				Entry->LastUsedTicks = NowTicks;
+				Entry->ReferencedBinaries.Reserve(ExtractedBlobs.Num());
+				for (TUniquePtr<FBinaryBlob>& Blob : ExtractedBlobs)
+				{
+					const FPipelineKey BinaryKey = Blob->BinaryKey;
+					Entry->ReferencedBinaries.Add(BinaryKey);
+					if (TUniquePtr<FBinaryBlob>* ExistingBlob = Cache.Binaries.Find(BinaryKey))
+					{
+						// Duplicate of a blob another pipeline already stores, keep the shared copy
+						++(*ExistingBlob)->NumReferences;
+					}
+					else
+					{
+						Blob->NumReferences = 1;
+						TotalCacheSize += Blob->GetSize();
+						Cache.Binaries.Add(BinaryKey, MoveTemp(Blob));
+					}
+				}
 				Cache.Entries.Add(PipelineKey, MoveTemp(Entry));
-				TotalCacheSize += EntrySize;
 				Cache.bDirty = true;
 			}
 		}
@@ -973,7 +1074,7 @@ void FVulkanPipelineBinaryCacheManager::EvictLeastRecentlyUsed()
 		TUniquePtr<FCacheEntry> RemovedEntry;
 		if (Cache.Entries.RemoveAndCopyValue(Candidate.PipelineKey, RemovedEntry))
 		{
-			TotalCacheSize -= RemovedEntry->TotalSize;
+			ReleaseBinaryReferences(Cache, *RemovedEntry);
 			Cache.bDirty = true;
 			++EvictedCount;
 			INC_DWORD_STAT(STAT_VulkanPipelineBinaryCacheEvictions);
@@ -981,6 +1082,21 @@ void FVulkanPipelineBinaryCacheManager::EvictLeastRecentlyUsed()
 	}
 
 	UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineBinaryCacheManager: evicted %d entries, cache size now %llu bytes", EvictedCount, TotalCacheSize.load());
+}
+
+// Drops one reference per binary used by the entry, freeing blobs that reach zero references.
+// The cache's write lock must be held.
+void FVulkanPipelineBinaryCacheManager::ReleaseBinaryReferences(FCache& Cache, const FCacheEntry& Entry)
+{
+	for (const FPipelineKey& BinaryKey : Entry.ReferencedBinaries)
+	{
+		TUniquePtr<FBinaryBlob>* FoundBlob = Cache.Binaries.Find(BinaryKey);
+		if (ensure(FoundBlob && ((*FoundBlob)->NumReferences > 0)) && (--(*FoundBlob)->NumReferences == 0))
+		{
+			TotalCacheSize -= (*FoundBlob)->GetSize();
+			Cache.Binaries.Remove(BinaryKey);
+		}
+	}
 }
 
 
@@ -1535,7 +1651,13 @@ VkPipeline FVulkanPipelineBinaryCacheManager::LinkComputePipeline(FVulkanCompute
 			.flags = InCreateInfo.flags | Device.GetBindlessDescriptorManager()->GetPipelineCreateFlag()
 	};
 	InCreateInfo.flags = 0;
+
+	// Add flags to pNext and remove them when we're done
 	AddToPNext(InCreateInfo, Flags2CreateInfo);
+	ON_SCOPE_EXIT
+	{
+		InCreateInfo.pNext = Flags2CreateInfo.pNext;
+	};
 
 	if (!IsCacheTypeEnabled(EVulkanPipelineBinaryCacheType::ComputePipeline))
 	{
@@ -1565,5 +1687,6 @@ VkPipeline FVulkanPipelineBinaryCacheManager::LinkComputePipeline(FVulkanCompute
 	INC_DWORD_STAT(STAT_VulkanPipelineBinaryCacheMisses);
 
 	FCache& Cache = Caches[(int32)EVulkanPipelineBinaryCacheType::ComputePipeline];
-	return CreateAndCapture(Cache, PipelineKey, InCreateInfo, Flags2CreateInfo, ShaderView);
+	const VkPipeline ReturnHandle = CreateAndCapture(Cache, PipelineKey, InCreateInfo, Flags2CreateInfo, ShaderView);
+	return ReturnHandle;
 }

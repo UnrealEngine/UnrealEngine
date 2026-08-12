@@ -96,17 +96,24 @@ private:
 	{
 		FPipelineKey BinaryKey;
 		TArray<uint8> Data;
+		uint32 NumReferences = 0;  // how many cache entries reference this blob, guarded by the owning cache's lock
+
+		uint64 GetSize() const
+		{
+			return BinaryKey.KeySize + (uint64)Data.Num();
+		}
 	};
 
 	struct FCacheEntry
 	{
-		TArray<FBinaryBlob> Binaries;
+		TArray<FPipelineKey> ReferencedBinaries;
 		std::atomic<uint64> LastUsedTicks{ 0 };
-		uint64 TotalSize = 0;
 	};
 
 	struct FCache
 	{
+		// Binary blobs are deduplicated between entries and freed when their last reference goes away
+		TMap<FPipelineKey, TUniquePtr<FBinaryBlob>> Binaries;
 		TMap<FPipelineKey, TUniquePtr<FCacheEntry>> Entries;
 		FRWLock Lock;
 		std::atomic<bool> bDirty{ false };
@@ -116,7 +123,7 @@ private:
 	void CreateSpecializedGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
 
 	template <typename TPipelineCreateInfo>
-	VkPipeline CreateFromBinaries(const FCacheEntry& Entry, TPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+	VkPipeline CreateFromBinaries(const FCache& Cache, const FCacheEntry& Entry, TPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
 	template <typename TPipelineCreateInfo>
 	VkPipeline CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, TPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
 	template <typename TPipelineCreateInfo>
@@ -132,6 +139,7 @@ private:
 	void LoadCacheFile(EVulkanPipelineBinaryCacheType CacheType);
 	void SaveCacheFile(EVulkanPipelineBinaryCacheType CacheType);
 	void EvictLeastRecentlyUsed();
+	void ReleaseBinaryReferences(FCache& Cache, const FCacheEntry& Entry);
 
 	FVulkanDevice& Device;
 	FCache Caches[(int32)EVulkanPipelineBinaryCacheType::Count];
