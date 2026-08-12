@@ -48,6 +48,8 @@ struct FDisplayInformation
 {
 	FIntRect DesktopCoordinates = FIntRect(0, 0, 0, 0);
 	bool bHDRSupported = false;
+	/** Internal panel: the luminance values below track the OS brightness setting rather than fixed panel capability. */
+	bool bInternalPanel = false;
 	float MinimumLuminanceInNits = 0.f;
 	float MaximumLuminanceInNits = UE_BT1886_WHITE_NITS;
 	float MaximumFullFrameLuminanceInNits = UE_BT1886_WHITE_NITS;

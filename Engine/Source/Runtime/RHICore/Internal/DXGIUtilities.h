@@ -30,6 +30,11 @@ namespace UE::DXGIUtilities
 	RHICORE_API const TCHAR* GetFormatString(DXGI_FORMAT Format);
 	RHICORE_API HRESULT GetD3DMemoryStats(IDXGIAdapter* Adapter, FRHIMemoryStats& OutStats);
 
+#if PLATFORM_WINDOWS
+	/** Returns whether the GDI display name (DXGI_OUTPUT_DESC::DeviceName) maps to an internal panel, whose reported luminance values track the OS brightness setting. */
+	RHICORE_API bool IsInternalDisplayOutput(const wchar_t* GdiDeviceName);
+#endif
+
 	inline DXGI_FORMAT FindSharedResourceFormat(DXGI_FORMAT InFormat, bool bSRGB)
 	{
 		if (bSRGB)

@@ -2578,6 +2578,7 @@ ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& C
 			}
 			DrawLine(TEXT("Display:"), FString::Printf(TEXT("#%d of %d (%s)"), BestDisplay, DisplayList.Num(),
 				DisplayList[BestDisplay].bHDRSupported ? TEXT("HDR capable") : TEXT("SDR")));
+			DrawLine(TEXT("Panel:"), DisplayList[BestDisplay].bInternalPanel ? TEXT("Internal") : TEXT("External"));
 		}
 	}
 

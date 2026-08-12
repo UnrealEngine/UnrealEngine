@@ -330,6 +330,55 @@ void FRHIFrameFlipStatTrackingRunnable::Stop()
 	bRun = false;
 }
 
+bool UE::DXGIUtilities::IsInternalDisplayOutput(const wchar_t* GdiDeviceName)
+{
+	UINT32 PathCount = 0;
+	TArray<DISPLAYCONFIG_PATH_INFO> Paths;
+	LONG Result;
+
+	do
+	{
+		constexpr UINT32 Flags = QDC_ONLY_ACTIVE_PATHS | QDC_VIRTUAL_MODE_AWARE;
+		UINT32 ModeCount = 0;
+		Result = GetDisplayConfigBufferSizes(Flags, &PathCount, &ModeCount);
+		if (Result != ERROR_SUCCESS)
+		{
+			return false;
+		}
+
+		TArray<DISPLAYCONFIG_MODE_INFO> Modes;
+		Paths.SetNum(PathCount);
+		Modes.SetNum(ModeCount);
+		Result = QueryDisplayConfig(Flags, &PathCount, Paths.GetData(), &ModeCount, Modes.GetData(), nullptr);
+	} while (Result == ERROR_INSUFFICIENT_BUFFER);
+
+	if (Result != ERROR_SUCCESS)
+	{
+		return false;
+	}
+
+	for (UINT32 PathIndex = 0; PathIndex < PathCount; ++PathIndex)
+	{
+		const DISPLAYCONFIG_PATH_INFO& Path = Paths[PathIndex];
+
+		DISPLAYCONFIG_SOURCE_DEVICE_NAME SourceName = {};
+		SourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+		SourceName.header.size = sizeof(SourceName);
+		SourceName.header.adapterId = Path.sourceInfo.adapterId;
+		SourceName.header.id = Path.sourceInfo.id;
+		if (DisplayConfigGetDeviceInfo(&SourceName.header) == ERROR_SUCCESS &&
+			FCString::Strcmp(GdiDeviceName, SourceName.viewGdiDeviceName) == 0)
+		{
+			// The docs deprecate INTERNAL in favor of the embedded values, but drivers still commonly report it.
+			return Path.targetInfo.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL ||
+				Path.targetInfo.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED ||
+				Path.targetInfo.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
+		}
+	}
+
+	return false;
+}
+
 #endif // PLATFORM_WINDOWS
 
 #endif // PLATFORM_MICROSOFT

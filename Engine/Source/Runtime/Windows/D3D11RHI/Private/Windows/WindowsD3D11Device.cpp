@@ -485,6 +485,7 @@ bool FD3D11DynamicRHI::SetupDisplayHDRMetaData()
 
 				FDisplayInformation& DisplayInformation = DisplayList.Emplace_GetRef();
 				DisplayInformation.bHDRSupported = bDisplaySupportsHDROutput;
+				DisplayInformation.bInternalPanel = UE::DXGIUtilities::IsInternalDisplayOutput(OutputDesc.DeviceName);
 				const RECT& DisplayCoords = OutputDesc.DesktopCoordinates;
 				DisplayInformation.DesktopCoordinates = FIntRect(DisplayCoords.left, DisplayCoords.top, DisplayCoords.right, DisplayCoords.bottom);
 				DisplayInformation.MinimumLuminanceInNits = OutputDesc.MinLuminance;
