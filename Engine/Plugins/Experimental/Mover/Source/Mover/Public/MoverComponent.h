@@ -539,6 +539,10 @@ public:	// Queries
 	UFUNCTION(BlueprintPure, Category = Mover)
 	MOVER_API FName GetMovementModeName() const;
 
+	// Returns how long the current movement mode has been active, in simulation time seconds. Returns 0 if a change to a different mode has been queued. See @GetNextMovementModeName to peek at the queued mode name. 
+	UFUNCTION(BlueprintPure, Category = Mover)
+	MOVER_API float GetCurrentMovementModeTime() const;
+
 	// Gets the name of the next movement mode, if a change is queued. Returns the current mode name otherwise.
 	UFUNCTION(BlueprintPure, Category = Mover)
 	MOVER_API virtual FName GetNextMovementModeName() const;

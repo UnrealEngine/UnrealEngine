@@ -2539,6 +2539,24 @@ FName UMoverComponent::GetMovementModeName() const
 	return MoverSyncStateDoubleBuffer.GetReadable().MovementMode;
 }
 
+float UMoverComponent::GetCurrentMovementModeTime() const
+{
+	const FName NextModeName = Simulation ? Simulation->GetNextModeName() : NAME_None;
+	if (NextModeName != NAME_None && NextModeName != GetMovementModeName())
+	{
+		return 0.0f;
+	}
+
+	FMovementModeChangeRecord ModeChangeRecord;
+	if (!RollbackBlackboardExternalWrapper.TryGet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord))
+	{
+		return FMath::Max(0.0f, static_cast<float>(CachedLastSimTickTimeStep.BaseSimTimeMs / 1000.0));
+	}
+
+	const double ElapsedTimeMs = CachedLastSimTickTimeStep.BaseSimTimeMs - ModeChangeRecord.SimTimeMs;
+	return FMath::Max(0.0f, static_cast<float>(ElapsedTimeMs / 1000.0));
+}
+
 FName UMoverComponent::GetNextMovementModeName() const
 {
 	if (Simulation)

@@ -30,6 +30,7 @@ protected:
 
 		// State
 		FString MovementModeName;
+		float CurrentMovementModeTime;
 		FString MovementBaseInfo;
 		FVector Velocity;
 		FVector MoveIntent;

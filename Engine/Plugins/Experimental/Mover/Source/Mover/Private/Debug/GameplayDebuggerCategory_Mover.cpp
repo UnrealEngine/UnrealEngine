@@ -104,6 +104,7 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 
 	// Set defaults for info that may not be available
 	DataPack.MovementModeName = FString("invalid");
+	DataPack.CurrentMovementModeTime = 0.0f;
 	DataPack.MovementBaseInfo = FString("invalid");
 	DataPack.Velocity = FVector::ZeroVector;
 	DataPack.MoveIntent = FVector::ZeroVector;
@@ -121,6 +122,7 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 		UPrimitiveComponent* MovementBaseComp = MyMoverComponent->GetMovementBase();
 
 		DataPack.MovementModeName = MyMoverComponent->GetMovementModeName().ToString();
+		DataPack.CurrentMovementModeTime = MyMoverComponent->GetCurrentMovementModeTime();
 		DataPack.MovementBaseInfo = MovementBaseComp ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(MovementBaseComp->GetOwner()), *MovementBaseComp->GetName()) : FString();
 		DataPack.MoveIntent = MyMoverComponent->GetMovementIntent();
 		DataPack.Velocity = MyMoverComponent->GetVelocity();
@@ -187,10 +189,11 @@ void FGameplayDebuggerCategory_Mover::DrawData(APlayerController* OwnerPC, FGame
 		DrawInWorldInfo(*FocusedActor, CanvasContext);
 	}
 	
-	CanvasContext.Printf(TEXT("{yellow}%s\n{grey}Local Role: {white}%s\n{grey}Mode: {white}%s\n{grey}Velocity: {white}%s\n{grey}Speed: {white}%.2f"),
+	CanvasContext.Printf(TEXT("{yellow}%s\n{grey}Local Role: {white}%s\n{grey}Mode: {white}%s\n{grey}Mode Time: {white}%.2fs\n{grey}Velocity: {white}%s\n{grey}Speed: {white}%.2f"),
 		*DataPack.PawnName,
 		*DataPack.LocalRole,
 		*DataPack.MovementModeName,
+		DataPack.CurrentMovementModeTime,
 		*DataPack.Velocity.ToString(),
 		 DataPack.Velocity.Length()
 		);
@@ -343,6 +346,7 @@ void FGameplayDebuggerCategory_Mover::FRepData::Serialize(FArchive& Ar)
 	Ar << PawnName;
 	Ar << LocalRole;
 	Ar << MovementModeName;
+	Ar << CurrentMovementModeTime;
 	Ar << MovementBaseInfo;
 	Ar << Velocity;
 	Ar << MoveIntent;
