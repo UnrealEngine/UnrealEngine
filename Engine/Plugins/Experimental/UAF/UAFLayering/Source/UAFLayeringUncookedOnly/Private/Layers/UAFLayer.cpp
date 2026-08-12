@@ -7,6 +7,7 @@
 #include "UAF/AnimNodes/UAFCachePoseNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
+#include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Widgets/SLayer.h"
@@ -23,10 +24,89 @@ UUAFLayer::UUAFLayer()
 	SetLayerBlendProvider(TInstancedStruct<FUAFDefaultBlendProvider>::Make());
 }
 
+bool UUAFLayer::VerifyValidContentProviderType(FText& OutErrorMessage) const
+{
+	if (LayerContentProvider.IsValid())
+	{
+		const bool bIsBaseLayer = IsA<UUAFBaseLayer>();
+		switch (LayerContentProvider.Get().GetSupportedLayers())
+		{
+		case UE::UAF::Layering::ESupportedLayers::BaseLayerOnly:
+			{
+				if (!bIsBaseLayer)
+				{
+					OutErrorMessage =  FText::Format(LOCTEXT("ContentProviderBaseLayerOnly", "Layer [{0}] uses the [{1}] content provider, which is only supported on the base layer of a layer stack."), 
+						FText::FromName(LayerName), LayerContentProvider.GetScriptStruct()->GetDisplayNameText());
+					return false;
+				}
+				break;
+			}	
+		case UE::UAF::Layering::ESupportedLayers::AllLayersExceptBase:
+			{
+				if (bIsBaseLayer)
+				{
+					OutErrorMessage =  FText::Format(LOCTEXT("ContentProviderNotOnBaseLayer", "Layer [{0}] uses the [{1}] content provider, which is not supported on the base layer of a layer stack."), 
+						FText::FromName(LayerName), LayerContentProvider.GetScriptStruct()->GetDisplayNameText());
+					return false;
+				}
+				break;
+			}
+		case UE::UAF::Layering::ESupportedLayers::AllLayers:
+		default:
+			break;
+		}
+	}
+	
+	return true;
+}
+
+bool UUAFLayer::VerifyValidBlendProviderType(FText& OutErrorMessage) const
+{
+	if (LayerBlendProvider.IsValid())
+	{
+		const bool bIsBaseLayer = IsA<UUAFBaseLayer>();
+		switch (LayerBlendProvider.Get().GetSupportedLayers())
+		{
+		case UE::UAF::Layering::ESupportedLayers::BaseLayerOnly:
+			{
+				if (!bIsBaseLayer)
+				{
+					OutErrorMessage =  FText::Format(LOCTEXT("BlendProviderBaseLayerOnly", "Layer [{0}] uses the [{1}] blend provider, which is only supported on the base layer of a layer stack."), 
+						FText::FromName(LayerName), LayerBlendProvider.GetScriptStruct()->GetDisplayNameText());
+					return false;
+				}
+				break;
+			}	
+		case UE::UAF::Layering::ESupportedLayers::AllLayersExceptBase:
+			{
+				if (bIsBaseLayer)
+				{
+					OutErrorMessage =  FText::Format(LOCTEXT("BlendProviderNotOnBaseLayer", "Layer [{0}] uses the [{1}] blend provider, which is not supported on the base layer of a layer stack."), 
+						FText::FromName(LayerName), LayerBlendProvider.GetScriptStruct()->GetDisplayNameText());
+					return false;
+				}
+				break;
+			}
+		case UE::UAF::Layering::ESupportedLayers::AllLayers:
+		default:
+			break;
+		}
+	}
+	
+	return true;
+}
+
 URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.Layer = this;
-	
+
+	FText PlacementError;
+	if (!VerifyValidContentProviderType(PlacementError) || !VerifyValidBlendProviderType(PlacementError))
+	{
+		LayerCreationContext.CompileSettings.ReportError(PlacementError.ToString());
+		return nullptr;
+	}
+
 	// Create layer content traits
 	URigVMPin* ContentOutputPin = LayerContentProvider.IsValid() ? LayerContentProvider.GetMutable().CreateLayerContentTrait(LayerCreationContext) : nullptr;
 	if (ContentOutputPin == nullptr)
@@ -55,6 +135,13 @@ URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTra
 bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
 	using namespace UE::UAF;
+
+	FText PlacementError;
+	if (!VerifyValidContentProviderType(PlacementError))
+	{
+		LayerCreationContext.CompileSettings.ReportError(PlacementError.ToString());
+		return false;
+	}
 
 	if (LayerContentProvider.IsValid())
 	{
@@ -100,6 +187,13 @@ bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAn
 
 bool UUAFLayer::CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData)
 {
+	FText PlacementError;
+	if (!VerifyValidBlendProviderType(PlacementError))
+	{
+		LayerCreationContext.CompileSettings.ReportError(PlacementError.ToString());
+		return false;
+	}
+
 	if (LayerBlendProvider.IsValid() && LayerContentProvider.IsValid())
 	{
 		if (LayerBlendProvider.GetMutable().CreateLayerBlendAnimNodeDesc(LayerCreationContext, OutAnimNodeData))

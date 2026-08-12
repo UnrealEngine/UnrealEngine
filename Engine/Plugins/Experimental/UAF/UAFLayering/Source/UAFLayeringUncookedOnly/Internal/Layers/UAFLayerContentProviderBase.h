@@ -37,6 +37,9 @@ public:
 	// Content provider overrides get priority over blend provider overrides.
 	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const { return false; };
 
+	// Which layers of the stack this provider may be placed on.
+	virtual UE::UAF::Layering::ESupportedLayers GetSupportedLayers() const { return UE::UAF::Layering::ESupportedLayers::AllLayers; };
+
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const {};
 #endif

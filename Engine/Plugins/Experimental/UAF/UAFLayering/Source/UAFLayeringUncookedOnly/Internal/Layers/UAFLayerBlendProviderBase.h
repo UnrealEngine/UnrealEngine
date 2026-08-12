@@ -44,6 +44,9 @@ public:
 	// Optional override of the outers layers color indicator, only used when the content provider does not override it.
 	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const { return false; };
 
+	// Which layers of the stack this provider may be placed on.
+	virtual UE::UAF::Layering::ESupportedLayers GetSupportedLayers() const { return UE::UAF::Layering::ESupportedLayers::AllLayers; };
+
 	// True if the owning layer should only cache its output instead of contributing it downstream.
 	virtual bool IsCacheOnly() const { return false; };
 

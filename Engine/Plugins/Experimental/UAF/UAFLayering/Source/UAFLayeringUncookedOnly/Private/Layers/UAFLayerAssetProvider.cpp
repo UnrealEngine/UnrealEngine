@@ -10,10 +10,15 @@
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "UAFAnimNodeDescFactory.h"
+#include "UAFLayeringStyle.h"
 #include "UAFLayeringUtils.h"
+#include "UAFLayerStack_EditorData.h"
+#include "UncookedOnlyUtils.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
+#include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFLayer.h"
+#include "Layers/UAFNestedInputProvider.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "TraitCore/Trait.h"
@@ -157,6 +162,38 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 				.OnObjectChanged_Raw(this, &FUAFLayerAssetProvider::OnLayerAssetSelectionChanged)
 				.ThumbnailPool(MakeShared<FAssetThumbnailPool>(1))
 		];
+}
+
+bool FUAFLayerAssetProvider::GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const
+{
+	// If the content of this layer is a nested layer stack that uses this layers stack output as input we want to override the indicator
+	const UUAFLayerStack* NestedLayerStack = Cast<UUAFLayerStack>(LayerAsset);
+	if (NestedLayerStack == nullptr)
+	{
+		return false;
+	}
+
+	const UUAFLayerStack_EditorData* NestedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(NestedLayerStack);
+	if (NestedEditorData == nullptr)
+	{
+		return false;
+	}
+
+	// Only the base layer is considered: it is the one that consumes the pose this layer hands to the nested stack.
+	UUAFBaseLayer* NestedBaseLayer = NestedEditorData->GetBaseLayer();
+	if (NestedBaseLayer == nullptr || !NestedBaseLayer->IsLayerContentProviderValid())
+	{
+		return false;
+	}
+
+	if (NestedBaseLayer->GetLayerContentProvider().GetScriptStruct() != FUAFNestedInputProvider::StaticStruct())
+	{
+		return false;
+	}
+
+	OutIndicator.Color = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.NestedInputIndicator");
+	OutIndicator.ToolTip = LOCTEXT("NestedInputIndicatorTooltip", "The layer stack in this layer uses the output pose of the previous layer in this stack as base layer input.");
+	return true;
 }
 
 bool FUAFLayerAssetProvider::IsObjectOwningLayerStack(const FSoftObjectPath& InObjectPath) const

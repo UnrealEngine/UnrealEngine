@@ -16,6 +16,7 @@
 #include "SAssetDropTarget.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "ScopedTransaction.h"
+#include "Layers/LayeringEditorUtils.h"
 #include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
@@ -25,12 +26,41 @@
 #include "Widgets/Layout/SBox.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "StructUtils/InstancedStruct.h"
 #include "StructViewerModule.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerStackWidget"
 
 namespace UE::UAF::Layering
 {
+
+bool FLayerProviderStructFilter::IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>)
+{
+	if (InStruct == nullptr || BaseStruct == nullptr || InStruct == BaseStruct
+		|| !InStruct->IsChildOf(BaseStruct)
+		|| InStruct->HasMetaData(TEXT("Hidden")))
+	{
+		return false;
+	}
+	
+	if (InStruct->IsChildOf(FUAFLayerContentProviderBase::StaticStruct()))
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> ContentProvider;
+		ContentProvider.InitializeAsScriptStruct(InStruct);
+
+		return LayeringEditor::FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(ContentProvider.Get().GetSupportedLayers(), bIsBaseLayer);
+	}
+
+	if (InStruct->IsChildOf(FUAFLayerBlendProviderBase::StaticStruct()))
+	{
+		TInstancedStruct<FUAFLayerBlendProviderBase> BlendProvider;
+		BlendProvider.InitializeAsScriptStruct(InStruct);
+
+		return LayeringEditor::FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(BlendProvider.Get().GetSupportedLayers(), bIsBaseLayer);
+	}
+
+	return true;
+}
 
 void SLayerStack::Construct(const FArguments& InArgs)
 {
@@ -465,9 +495,9 @@ TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("ContentProviderTypeLabel", "Content Type"),
 		LOCTEXT("ContentProviderTypeTooltip", "Changes the content provider type of this layer."),
-		FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder)
+		FNewMenuDelegate::CreateLambda([this, bIsBaseLayer](FMenuBuilder& SubMenuBuilder)
 		{
-			const TSharedRef<SWidget> StructViewer = CreateProviderStructViewer(FUAFLayerContentProviderBase::StaticStruct(), /*bContentProvider=*/true);
+			const TSharedRef<SWidget> StructViewer = CreateProviderStructViewer(FUAFLayerContentProviderBase::StaticStruct(), /*bContentProvider=*/true, bIsBaseLayer);
 			SubMenuBuilder.AddWidget(StructViewer, FText::GetEmpty(), /*bNoIndent=*/true);
 		}));
 
@@ -477,9 +507,9 @@ TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("BlendProviderTypeLabel", "Blend Type"),
 			LOCTEXT("BlendProviderTypeTooltip", "Changes the blend provider type of this layer."),
-			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder)
+			FNewMenuDelegate::CreateLambda([this, bIsBaseLayer](FMenuBuilder& SubMenuBuilder)
 			{
-				const TSharedRef<SWidget> StructViewer = CreateProviderStructViewer(FUAFLayerBlendProviderBase::StaticStruct(), /*bContentProvider=*/false);
+				const TSharedRef<SWidget> StructViewer = CreateProviderStructViewer(FUAFLayerBlendProviderBase::StaticStruct(), /*bContentProvider=*/false, bIsBaseLayer);
 				SubMenuBuilder.AddWidget(StructViewer, FText::GetEmpty(), /*bNoIndent=*/true);
 			}));
 	}
@@ -489,10 +519,11 @@ TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> SLayerStack::CreateProviderStructViewer(const UScriptStruct* BaseStruct, bool bContentProvider) const
+TSharedRef<SWidget> SLayerStack::CreateProviderStructViewer(const UScriptStruct* BaseStruct, bool bContentProvider, bool bIsBaseLayer) const
 {
 	const TSharedRef<FLayerProviderStructFilter> Filter = MakeShared<FLayerProviderStructFilter>();
 	Filter->BaseStruct = BaseStruct;
+	Filter->bIsBaseLayer = bIsBaseLayer;
 
 	FStructViewerInitializationOptions Options;
 	Options.Mode = EStructViewerMode::StructPicker;
