@@ -173,6 +173,9 @@ static void DrawTranslucentBox(UCanvas* Canvas, FVector2D Min, FVector2D Size, f
 
 static constexpr int32 NumHorizontalGridLines = 3;
 
+/** The threshold (as a 0-1 percent) that needs to be met before we shrink the width of the panel. */
+static constexpr float BoxWidthShrinkThreshold = 0.90f;
+
 struct FGraphData
 {
 	/** Stabilized throughput samples, newest first. Index 0 is drawn at the rightmost slot. */
@@ -789,7 +792,15 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	}
 
 	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
-	const float BoxWidth = MaxTextWidth + Padding * 2.0f;
+
+	// Grow to fit new content immediately, but only shrink once it is meaningfully narrower (see BoxWidthShrinkThreshold).
+	const float DesiredBoxWidth = MaxTextWidth + Padding * 2.0f;
+	if (DesiredBoxWidth > StableBoxWidth || DesiredBoxWidth < StableBoxWidth * BoxWidthShrinkThreshold)
+	{
+		StableBoxWidth = DesiredBoxWidth;
+	}
+	const float BoxWidth = StableBoxWidth;
+
 	const float BoxHeight = GIaxHudShowDataRate
 		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + Padding
 		: Padding + TotalTextHeight + Padding;

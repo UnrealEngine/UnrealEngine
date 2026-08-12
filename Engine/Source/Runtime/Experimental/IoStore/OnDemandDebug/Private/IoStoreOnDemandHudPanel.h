@@ -67,6 +67,9 @@ private:
 
 	/** False until the first poll seeds LastRecvSampleMarker, so the pre-existing backlog is not treated as a catch-up burst. */
 	bool bHasThroughputBaseline = false;
+
+	/** Tracks a stable width for the panel that may be a bit wider than the panel strictly needs so we avoid frequent and distracting resizing. */
+	float StableBoxWidth = 0.0f;
 };
 
 } // namespace UE::IoStore
