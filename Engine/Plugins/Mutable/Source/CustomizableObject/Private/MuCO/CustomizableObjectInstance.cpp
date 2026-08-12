@@ -51,6 +51,7 @@
 
 #include "MuR/MutableEditorLogger.h"
 #include "MuR/PassthroughObject.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)
 
@@ -1699,7 +1700,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		{
 			for (FSkeletalMeshLODRenderData& LODResource : RenderData->LODRenderData)
 			{
-				UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
+				UE::Mutable::Private::SkeletalMeshConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 			}
 		}
 		
@@ -3253,7 +3254,7 @@ void BuildOrCopyClothingData(
 		}
 
 		FSkeletalMeshLODRenderData& RenderLOD = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
-		UnrealConversionUtils::ClothVertexBuffers(RenderLOD, *LOD->Mesh);
+		UE::Mutable::Private::SkeletalMeshConversionUtils::ClothVertexBuffers(RenderLOD, *LOD->Mesh);
 	}
 	
 	// Other Data
@@ -3422,7 +3423,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		}
 		
 		// Set RenderSections
-		const bool bWasRenderSectionsSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
+		const bool bWasRenderSectionsSetupSuccessful = UE::Mutable::Private::SkeletalMeshConversionUtils::SetupRenderSections(
 			LODResource,
 			LOD->Mesh.Get(),
 			SkeletalMesh->GetRefSkeleton(),
@@ -3453,7 +3454,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		if (LODResource.bStreamedDataInlined) // Non-streamable LOD
 		{
 			// Copy Vertices
-			UnrealConversionUtils::CopyMutableVertexBuffers(
+			UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableVertexBuffers(
 				LODResource,
 				LOD->Mesh.Get(),
 				SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess);
@@ -3469,14 +3470,14 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 
 			// Copy indices.
 			bool bMarkRenderStateDirty = false;
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, LOD->Mesh.Get(), bMarkRenderStateDirty))
+			if (!UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableIndexBuffers(LODResource, LOD->Mesh.Get(), bMarkRenderStateDirty))
 			{
 				// End with failure
 				return false;
 			}
 
 			// Copy SkinWeightProfiles
-			UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(
+			UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableSkinWeightProfilesBuffers(
 				LODResource,
 				*SkeletalMesh,
 				LODIndex,
@@ -3485,13 +3486,13 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		else // Streamable LOD 
 		{
 			// Init VertexBuffers for streaming
-			UnrealConversionUtils::InitVertexBuffersWithDummyData(
+			UE::Mutable::Private::SkeletalMeshConversionUtils::InitVertexBuffersWithDummyData(
 				LODResource,
 				LOD->Mesh.Get(),
 				SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess);
 
 			// Init IndexBuffers for streaming
-			UnrealConversionUtils::InitIndexBuffersWithDummyData(LODResource, LOD->Mesh.Get());
+			UE::Mutable::Private::SkeletalMeshConversionUtils::InitIndexBuffersWithDummyData(LODResource, LOD->Mesh.Get());
 		}
 
 		if (LODResource.StaticVertexBuffers.ColorVertexBuffer.GetNumVertices())

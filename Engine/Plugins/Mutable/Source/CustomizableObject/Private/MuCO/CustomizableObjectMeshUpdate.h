@@ -7,10 +7,9 @@ CustomizableObjectMeshUpdate.h: Helpers to stream in skeletal mesh LODs.
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MuCO/CustomizableObjectPrivate.h"
-#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "Streaming/SkeletalMeshUpdate.h"
 
+#include "MuR/MutableTaskGraph.h"
 #include "MuR/System.h"
 #include "MuR/Mesh.h"
 
@@ -42,6 +41,9 @@ struct FMutableMeshUpdateContext
 	int32 PendingFirstLODIdx = INDEX_NONE;
 
 	int32 AssetLODBias = 0;
+
+	/** Value to pass as bClearRoms when ending the update. */
+	bool bClearWorkingMemoryOnUpdateEnd = true;
 };
 
 extern template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
@@ -54,9 +56,18 @@ extern template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
 class FCustomizableObjectMeshStreamIn : public FSkeletalMeshStreamIn
 {
 public:
+	/** @param bInClearWorkingMemoryOnUpdateEnd Value to pass as bClearRoms when ending the update.
+	  *
+	  * This is policy owned by the CustomizableObject system and is passed in so that the stream in
+	  * itself only depends on the Mutable Runtime.
+	  *
+	  * Note that streaming LODs in is not gated on Mutable being enabled: once a SkeletalMesh has been
+	  * created its LOD updates must keep working. Disabling Mutable guards the initial instance update
+	  * instead, in UCustomizableObjectSystem::EnqueueUpdateSkeletalMesh. */
 	FCustomizableObjectMeshStreamIn(
 		const UCustomizableObjectSkeletalMesh* InMesh,
-		EThreadType CreateResourcesThread);
+		EThreadType CreateResourcesThread,
+		bool bInClearWorkingMemoryOnUpdateEnd);
 
 	void OnUpdateMeshFinished();
 

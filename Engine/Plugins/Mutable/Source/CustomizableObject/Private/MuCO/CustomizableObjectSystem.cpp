@@ -18,6 +18,7 @@
 #include "MuR/Model.h"
 #include "MuR/Settings.h"
 #include "MuR/Material.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ContentStreaming.h"
@@ -142,22 +143,10 @@ TAutoConsoleVariable<bool> CVarMutableLogObjectMemoryOnUpdate(
 	ECVF_Scalability);
 #endif
 
-TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap(
-	TEXT("mutable.rollback.FixLowPriorityTasksOverlap"),
-	true,
-	TEXT("If true, use code that fixes the Low Priority Tasks overlap."));
-
 TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading(
 	TEXT("Mutable.EnableLoadingAssetsWithHighPriority"),
 	true,
 	TEXT("If enabled, the request to load additional assets will have high priority."));
-
-TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates (
-	TEXT("Mutable.Rollback.ReuseProgramCacheBetweenUpdates"),
-	true,
-	TEXT("If set to true, the program cache will be kept untouched between calls to the BeginUpdate_mutableThread. If set to false, then the LiveInstance program cache will be fully cleared between calls to the mentioned method."),	
-	ECVF_Default
-);
 
 /** How often update the on screen warnings (seconds). */
 constexpr float OnScreenWarningsTickerTime = 5.0f;
@@ -583,6 +572,10 @@ void UCustomizableObjectSystem::InitSystem()
 	Private->MutableSystem = MakeShared<UE::Mutable::Private::FSystem>(Settings);
 	check(Private->MutableSystem);
 
+	// Let Mutable Runtime schedule work on the Mutable Thread. This is the only FSystem with a task
+	// graph: it is the only one pumped from the Game Thread, in UCustomizableObjectSystemPrivate::Tick.
+	Private->MutableSystem->SetTaskGraph(Private->MutableTaskGraph);
+
 	Private->Streamer = MakeShared<FUnrealMutableModelBulkReader>();
 	check(Private->Streamer != nullptr);
 	Private->MutableSystem->SetStreamingInterface(Private->Streamer);
@@ -608,14 +601,22 @@ void UCustomizableObjectSystem::BeginDestroy()
 		FTSTicker::RemoveTicker(Private->TickWarningsDelegateHandle);
 #endif // !UE_SERVER
 		
+		// Stop accepting new work, then drain whatever is already in flight.
+		Private->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(false, false);
+
+		// Detach MutableTaskGraph from the FSystem to prevent scheduling more work. 
+		if (Private->MutableSystem)
+		{
+			Private->MutableSystem->SetTaskGraph(nullptr);
+		}
+
 		// Complete pending task graph tasks
-		Private->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);
 		check(Private->Streamer);
-		Private->MutableTaskGraph.AddMutableThreadTask(TEXT("EndStream"), [Streamer = Private->Streamer]()
+		Private->MutableTaskGraph->AddMutableThreadTask(TEXT("EndStream"), [Streamer = Private->Streamer]()
 			{
 				Streamer->EndStreaming();
 			});
-		Private->MutableTaskGraph.WaitForMutableTasks();
+		Private->MutableTaskGraph->WaitForMutableTasks();
 
 		// Clear the ongoing operation
 		Private->CurrentMutableOperation = nullptr;
@@ -734,7 +735,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	{
 		SystemPrivate->CurrentMutableOperation = nullptr;
 		
-		SystemPrivate->LastUpdateMutableTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		SystemPrivate->LastUpdateMutableTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 			TEXT("Task_Mutable_EndUpdate"),
 			[LiveInstance = Context->LiveInstance, MutableSystem = SystemPrivate->MutableSystem]()
 			{
@@ -827,14 +828,14 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	{
 		if (SystemPrivate && Context->bLowPriorityTasksBlocked)
 		{
-			SystemPrivate->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
+			SystemPrivate->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, false);
 		}
 	}
 	else
 	{
 		if (SystemPrivate)
 		{
-			SystemPrivate->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
+			SystemPrivate->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, false);
 		}
 	}
 	
@@ -1554,7 +1555,7 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 		check(GetPrivate() != nullptr);
 		if (GetPrivate()->Streamer)
 		{
-			UE::Tasks::FTask Task = Private->MutableTaskGraph.AddMutableThreadTask(TEXT("EndStream"), [InObject, Streamer = GetPrivate()->Streamer]()
+			UE::Tasks::FTask Task = Private->MutableTaskGraph->AddMutableThreadTask(TEXT("EndStream"), [InObject, Streamer = GetPrivate()->Streamer]()
 				{
 					Streamer->CancelStreamingForObject(InObject);
 				});
@@ -1786,7 +1787,7 @@ namespace impl
 				check(LOD->Mesh->MorphDataBuffer.Num());
 
 				TArray<FMorphTargetLODModel> MorphTargets;
-				ReconstructMorphTargetsFromMeshCompressedData(*LOD->Mesh, MorphTargets, UE::Mutable::Private::EMorphUsageFlags::RealTime);
+				UE::Mutable::Private::SkeletalMeshConversionUtils::ReconstructMorphTargetsFromMeshCompressedData(*LOD->Mesh, MorphTargets, UE::Mutable::Private::EMorphUsageFlags::RealTime);
 
 				const UE::Mutable::Private::FMeshMorph& Morph = LOD->Mesh->Morph;
 
@@ -2456,7 +2457,7 @@ namespace impl
 			MutableSystem->EndUpdate(LiveInstance.ToSharedRef(), bClearRoms, bFreeCache);
 		}
 		
-		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, true);
+		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, true);
 	}
 	
 	
@@ -2632,7 +2633,7 @@ namespace impl
 		
 		// Next Task: Callbacks
 		//-------------------------------------------------------------
-		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
+		SystemPrivate->MutableTaskGraph->AddGameThreadTask(
 			TEXT("Task_Game_Callbacks"),
 			[OperationData](float RemainingTime)
 			{
@@ -2795,7 +2796,7 @@ namespace impl
 			SystemPrivate->Streamer->PrepareStreamingForObject(Operation->Object.Get());			
 
 			Operation->bLowPriorityTasksBlocked = true;
-			SystemPrivate->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);
+			SystemPrivate->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(false, false);
 
 			const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = SystemPrivate->MutableSystem;
 			
@@ -2875,7 +2876,7 @@ namespace impl
 						UE::Tasks::FTaskEvent Event { UE_SOURCE_LOCATION };
 						Prerequisites.Add(Event);
 
-						SystemPrivate->MutableTaskGraph.AddGameThreadTask(TEXT("FinishMeshCompilation"), 
+						SystemPrivate->MutableTaskGraph->AddGameThreadTask(TEXT("FinishMeshCompilation"), 
 						[
 							Event, 
 							SkeletalMesh = TStrongObjectPtr(SkeletalMesh)
@@ -2915,7 +2916,7 @@ namespace impl
 		}
 #endif
 				
-		UE::Tasks::FTask Mutable_GetSkeletalMeshesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_GetSkeletalMeshesTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetSkeletalMeshes"),
 		[Operation]()
 		{
@@ -2923,7 +2924,7 @@ namespace impl
 		},
 		{ Prerequisites});
 		
-		UE::Tasks::FTask Mutable_GetLODsTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_GetLODsTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetLODs"),
 		[Operation]()
 		{
@@ -2931,7 +2932,7 @@ namespace impl
 		},
 		{ Mutable_GetSkeletalMeshesTask });
 
-		UE::Tasks::FTask Mutable_GetSurfacesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_GetSurfacesTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetSurfaces"),
 		[Operation]()
 		{
@@ -2939,7 +2940,7 @@ namespace impl
 		},
 		{ Mutable_GetLODsTask });
 		
-		UE::Tasks::FTask Mutable_GetMaterialsTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_GetMaterialsTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetMaterials"),
 		[Operation]()
 		{
@@ -2947,7 +2948,7 @@ namespace impl
 		},
 		{ Mutable_GetSurfacesTask });
 
-		UE::Tasks::FTask Mutable_PrepareSkeletonDataTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_PrepareSkeletonDataTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_PrepareSkeletonData"),
 		[Operation]()
 		{
@@ -2955,7 +2956,7 @@ namespace impl
 		},
 		{ Mutable_GetMaterialsTask });
 
-		UE::Tasks::FTask Mutable_UpdateParameterRelevancy = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_UpdateParameterRelevancy = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_UpdateParameterRelevancy"),
 		[Operation]()
 		{
@@ -2963,7 +2964,7 @@ namespace impl
 		},
 		{Mutable_PrepareSkeletonDataTask});
 		
-		UE::Tasks::FTask Mutable_GetImageDescriptors_Task = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_GetImageDescriptors_Task = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetImageDescriptors"),
 		[Operation]()
 		{
@@ -2971,7 +2972,7 @@ namespace impl
 		},
 		{Mutable_UpdateParameterRelevancy});	
 
-		UE::Tasks::FTask Mutable_GetImagesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_GetImagesTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetImages"),
 		[Operation]()
 		{
@@ -2979,7 +2980,7 @@ namespace impl
 		},
 		{Mutable_GetImageDescriptors_Task});
 
-		UE::Tasks::FTask Mutable_PrepareTextures = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		UE::Tasks::FTask Mutable_PrepareTextures = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_PrepareTextures"),
 		[Operation]()
 		{
@@ -2993,7 +2994,7 @@ namespace impl
 
 		// Next-next Task: Convert Resources
 		//-------------------------------------------------------------
-		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
+		SystemPrivate->MutableTaskGraph->AddGameThreadTask(
 		TEXT("Task_Game_ConvertResources"),
 		[Operation](float RemainingTime)
 		{
@@ -3091,7 +3092,7 @@ void UCustomizableObjectSystemPrivate::MainTick(const bool bBlocking)
 	if (IsEngineExitRequested())
 	{	
 		// TODO BEGIN. Remove once UE-281921  
-		MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
+		MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, false);
 		// TODO END
 
 		return;
@@ -3103,7 +3104,7 @@ void UCustomizableObjectSystemPrivate::MainTick(const bool bBlocking)
 		UpdateTick(bBlocking);
 	}
 
-	MutableTaskGraph.Tick();
+	MutableTaskGraph->Tick();
 
 	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 	{
@@ -3139,7 +3140,7 @@ int32 UCustomizableObjectSystemPrivate::GetRemainingWork() const
 		RemainingWork += CurrentMutableOperation.IsValid() + PendingInstanceUpdates;
 	}
 	
-	RemainingWork += MutableTaskGraph.GetRemainingWork();
+	RemainingWork += MutableTaskGraph->GetRemainingWork();
 
 	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 	{
@@ -3717,7 +3718,7 @@ void UCustomizableObjectSystemPrivate::StartUpdate(const TSharedRef<FUpdateConte
 
 	CurrentMutableOperation = Context;
 
-	MutableTaskGraph.AddGameThreadTask(
+	MutableTaskGraph->AddGameThreadTask(
 		TEXT("Task_Game_StartUpdate"),
 		[Context](float RemainingTime)
 		{
@@ -3827,170 +3828,6 @@ void UCustomizableObjectSystemPrivate::LogUpdateMessage(const FString& Message, 
 		TSharedRef<FTokenizedMessage> LogMessage = FTokenizedMessage::Create(MessageSeverity, FText::FromString(Message));
 		LogMessage->SetIndentationLevel(MessageSeverity == EMessageSeverity::Info ? 0 : 1);
 		Instance->GetPrivate()->UpdateLogger->LogMessage(LogMessage);
-	}
-}
-
-int32 CalculateMorphNumVertices(TConstArrayView<uint32> MorphHeadersDataView)
-{
-	using namespace UE::MorphTargetVertexCodec;
-
-	if (MorphHeadersDataView.Num() == 0)
-	{
-		return 0;
-	}
-
-	int32 NumBatches = MorphHeadersDataView.Num() / UE::MorphTargetVertexCodec::NumBatchHeaderDwords;
-
-	int32 NumMorphVertices = 0;
-	for (int32 BatchHeaderIndex = 0; BatchHeaderIndex < NumBatches; ++BatchHeaderIndex)
-	{
-		TConstArrayView<uint32> BatchHeaderData(
-			MorphHeadersDataView.GetData() + BatchHeaderIndex * UE::MorphTargetVertexCodec::NumBatchHeaderDwords,
-			UE::MorphTargetVertexCodec::NumBatchHeaderDwords);
-
-		FDeltaBatchHeader BatchHeader;
-		ReadHeader(BatchHeader, BatchHeaderData);
-
-		NumMorphVertices += BatchHeader.NumElements;
-	}
-
-	return NumMorphVertices;
-}
-
-#if !WITH_EDITOR
-void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetCompressedLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter)
-{
-	MUTABLE_CPUPROFILER_SCOPE(ReconstructMorphTargetsFromMeshCompressedData_ToCompressed);
-	
-	using namespace UE::MorphTargetVertexCodec;
-
-	const int32 NumMorphs = Mesh.Morph.Names.Num();
-	OutMorphTargets.SetNum(NumMorphs);
-
-	for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
-	{
-		if (EnumHasAnyFlags(Mesh.Morph.UsageFlagsPerMorph[MorphIndex], UsageFilter))
-		{
-			const float PositionPrecision = Mesh.Morph.PositionPrecision;
-			const float TangentZPrecision = Mesh.Morph.TangentZPrecision;
-			
-			OutMorphTargets[MorphIndex].PositionPrecision = PositionPrecision;
-			OutMorphTargets[MorphIndex].TangentPrecision = TangentZPrecision;
-			
-			const uint32 BatchStartOffset = Mesh.Morph.BatchStartOffsetPerMorph[MorphIndex];
-			const uint32 MorphNumBatches  = Mesh.Morph.BatchesPerMorph[MorphIndex];
-
-			OutMorphTargets[MorphIndex].PackedDeltaHeaders.SetNumUninitialized(MorphNumBatches);
-
-			int32 MorphDeltaDataBeginInDwords = 0;
-			int32 MorphDeltaDataEndInDwords = 0;
-
-			if (MorphNumBatches > 0)
-			{
-				// Get the Offset value for the morph target first batch.
-				MorphDeltaDataBeginInDwords = Mesh.MorphDataBuffer[BatchStartOffset * NumBatchHeaderDwords] / sizeof(uint32);
-
-				for (uint32 BatchHeaderIndex = 0; BatchHeaderIndex < MorphNumBatches; ++BatchHeaderIndex)
-				{
-					TConstArrayView<uint32> BatchHeaderData(
-							&Mesh.MorphDataBuffer[(BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords], 
-							NumBatchHeaderDwords);
-
-					FDeltaBatchHeader& Header = OutMorphTargets[MorphIndex].PackedDeltaHeaders[BatchHeaderIndex];
-					ReadHeader(Header, BatchHeaderData);
-				}	
-
-				MorphDeltaDataEndInDwords = 
-						OutMorphTargets[MorphIndex].PackedDeltaHeaders.Last().DataOffset / sizeof(uint32) +
-						CalculateBatchDwords(OutMorphTargets[MorphIndex].PackedDeltaHeaders.Last()); 
-
-				// Fixup header offset.
-				for (uint32 BatchHeaderIndex = 0; BatchHeaderIndex < MorphNumBatches; ++BatchHeaderIndex)
-				{
-					FDeltaBatchHeader& Header = OutMorphTargets[MorphIndex].PackedDeltaHeaders[BatchHeaderIndex];
-					Header.DataOffset -= MorphDeltaDataBeginInDwords * sizeof(uint32);
-				}	
-			}
-
-			OutMorphTargets[MorphIndex].PackedDeltaData.SetNumUninitialized(MorphDeltaDataEndInDwords - MorphDeltaDataBeginInDwords);
-			FMemory::Memcpy(
-					OutMorphTargets[MorphIndex].PackedDeltaData.GetData(),
-					Mesh.MorphDataBuffer.GetData() + MorphDeltaDataBeginInDwords,
-					(MorphDeltaDataEndInDwords - MorphDeltaDataBeginInDwords) * sizeof(uint32));
-		}
-	}
-}
-#endif
-
-void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter)
-{
-	MUTABLE_CPUPROFILER_SCOPE(ReconstructMorphTargetsFromMeshCompressedData_ToUncompressed);
-	
-	using namespace UE::MorphTargetVertexCodec;
-
-	const int32 NumMorphs = Mesh.Morph.Names.Num();
-	OutMorphTargets.SetNum(NumMorphs);
-
-	for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
-	{
-		if (EnumHasAnyFlags(Mesh.Morph.UsageFlagsPerMorph[MorphIndex], UsageFilter))
-		{
-			OutMorphTargets[MorphIndex].SectionIndices = Mesh.Morph.SurfacesInUsePerMorph[MorphIndex];
-
-			const float PositionPrecision = Mesh.Morph.PositionPrecision;
-			const float TangentZPrecision = Mesh.Morph.TangentZPrecision;
-			
-			const int32 BatchStartOffset = Mesh.Morph.BatchStartOffsetPerMorph[MorphIndex];
-			const int32 MorphNumBatches  = Mesh.Morph.BatchesPerMorph[MorphIndex];
-
-			check((BatchStartOffset + MorphNumBatches)*NumBatchHeaderDwords <= (uint32)Mesh.MorphDataBuffer.Num());
-			TConstArrayView<uint32> MorphHeadersView = TConstArrayView<uint32>(
-				Mesh.MorphDataBuffer.GetData() + BatchStartOffset * NumBatchHeaderDwords,
-				MorphNumBatches * NumBatchHeaderDwords);
-
-			int32 NumMorphVertices = CalculateMorphNumVertices(MorphHeadersView);
-			
-			OutMorphTargets[MorphIndex].Vertices.SetNumUninitialized(NumMorphVertices);
-			OutMorphTargets[MorphIndex].NumVertices = NumMorphVertices;
-			
-			TConstArrayView<uint32> MorphDataBufferView = Mesh.MorphDataBuffer;
-
-			int32 MorphVertexIndex = 0;
-			for (int32 BatchHeaderIndex = 0; BatchHeaderIndex < MorphNumBatches; ++BatchHeaderIndex)
-			{
-				check((BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords + NumBatchHeaderDwords <= (uint32)MorphDataBufferView.Num());
-				TConstArrayView<uint32> BatchHeaderData(
-						MorphDataBufferView.GetData() + (BatchStartOffset + BatchHeaderIndex) * NumBatchHeaderDwords, 
-						NumBatchHeaderDwords);
-
-				FDeltaBatchHeader BatchHeader;
-				ReadHeader(BatchHeader, BatchHeaderData);
-
-				if (BatchHeader.NumElements == 0)
-				{
-					continue;
-				}
-
-				TArray<FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize>> QuantizedDeltas;
-				QuantizedDeltas.SetNumUninitialized(BatchHeader.NumElements);
-
-				const uint32 BatchSizeInDwords = CalculateBatchDwords(BatchHeader); 
-
-				check(BatchHeader.DataOffset / sizeof(uint32) + BatchSizeInDwords <= (uint32)MorphDataBufferView.Num());
-				TConstArrayView<uint32> Data(
-						MorphDataBufferView.GetData() + (BatchHeader.DataOffset / sizeof(uint32)), 
-						BatchSizeInDwords);
-
-				ReadQuantizedDeltas(QuantizedDeltas, BatchHeader, Data);
-				for (FQuantizedDelta& QuantizedDelta : QuantizedDeltas)
-				{
-					FMorphTargetDelta& Delta = OutMorphTargets[MorphIndex].Vertices[MorphVertexIndex++];
-					DequantizeDelta(Delta, BatchHeader.bTangents, QuantizedDelta, Mesh.Morph.PositionPrecision, Mesh.Morph.TangentZPrecision);
-				}
-			}
-		
-			check(MorphVertexIndex == NumMorphVertices);
-		}
 	}
 }
 

@@ -29,7 +29,9 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 				"GeometryCore",
-				"TraceLog", 
+				"TraceLog",
+				"RenderCore",
+				"RHI",
 				}
 			);
 		}

@@ -50,6 +50,7 @@
 #include "MuT/NodeMeshVariation.h"
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuR/ConvertData.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkeletalMeshSocket.h"

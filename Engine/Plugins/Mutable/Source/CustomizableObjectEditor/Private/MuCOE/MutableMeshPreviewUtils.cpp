@@ -12,6 +12,7 @@
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/OpMeshFormat.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCO/CustomizableObject.h"
 #include "UObject/Package.h"
@@ -51,7 +52,7 @@ namespace MutableMeshPreviewUtils
 
 				// Contingency to avoid mismatches between the ideal semantic indices on the provided mutable mesh against the
 				// ones that should be .
-				int TextureSemanticIndices[UE::Mutable::Private::MeshBufferUtils::MaxTexCordChannelCount] = {-1,-1,-1,-1};
+				int TextureSemanticIndices[MAX_TEXCOORDS] = {-1,-1,-1,-1};
 				
 				// Vertex buffers
 				const int32 MutableMeshBuffersCount = OriginVertexBuffers.GetBufferCount();
@@ -391,7 +392,7 @@ namespace MutableMeshPreviewUtils
 			
 			// Load buffer data found on the mutable model onto the out skeletal mesh
 			// It includes vertex and index buffers
-			const bool bWasSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
+			const bool bWasSetupSuccessful = UE::Mutable::Private::SkeletalMeshConversionUtils::SetupRenderSections(
 				LODResource,
 				InMutableMesh,
 				OutSkeletalMesh->GetRefSkeleton(),
@@ -403,7 +404,7 @@ namespace MutableMeshPreviewUtils
 				return false;
 			}
 			
-			UnrealConversionUtils::CopyMutableVertexBuffers(
+			UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableVertexBuffers(
 				LODResource,
 				InMutableMesh,
 				false); 
@@ -434,7 +435,7 @@ namespace MutableMeshPreviewUtils
 
 			// Copy index buffers or fail to generate the mesh
 			bool bMarkRenderStateDirty = false;
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, bMarkRenderStateDirty))
+			if (!UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, bMarkRenderStateDirty))
 			{
 				return false;
 			}

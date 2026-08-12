@@ -13,6 +13,7 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ScopeLock.h"
 #include "MuR/CodeRunner.h"
 #include "MuR/CodeVisitor.h"
 #include "MuR/AnimClass.h"
@@ -34,6 +35,14 @@
 #include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(System)
+
+
+TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates (
+	TEXT("Mutable.Rollback.ReuseProgramCacheBetweenUpdates"),
+	true,
+	TEXT("If set to true, the program cache will be kept untouched between calls to the BeginUpdate_mutableThread. If set to false, then the LiveInstance program cache will be fully cleared between calls to the mentioned method."),
+	ECVF_Default
+);
 
 
 DECLARE_STATS_GROUP(TEXT("MutableCore"), STATGROUP_MutableCore, STATCAT_Advanced);
@@ -101,6 +110,25 @@ namespace UE::Mutable::Private
        
         StreamInterface = InInterface;
     }
+
+
+	void FSystem::SetTaskGraph(const TSharedPtr<FMutableTaskGraph>& InTaskGraph)
+	{
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+
+		FScopeLock Lock(&TaskGraphLock);
+
+		TaskGraph = InTaskGraph;
+	}
+
+
+	TSharedPtr<FMutableTaskGraph> FSystem::GetTaskGraph() const
+	{
+		// Locked against SetTaskGraph.
+		FScopeLock Lock(&TaskGraphLock);
+
+		return TaskGraph;
+	}
 
 
 	void FSystem::SetWorkingMemoryBytes(uint64 InBytes)

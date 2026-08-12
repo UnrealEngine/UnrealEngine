@@ -406,7 +406,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 				{
 					if (CVarEnableParallelUpdates.GetValueOnAnyThread())
 					{
-						CustomizableObjectSystem->MutableTaskGraph.AddImageStreamingTask(
+						CustomizableObjectSystem->MutableTaskGraph->AddImageStreamingTask(
 							TEXT("Mutable_MipUpdate"),
 							[OperationData = OperationData]()
 							{
@@ -415,7 +415,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 					}
 					else
 					{
-						OperationData->MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
+						OperationData->MutableTaskId = CustomizableObjectSystem->MutableTaskGraph->AddMutableThreadTaskLowPriority(
 							TEXT("Mutable_MipUpdate"),
 							[OperationData = OperationData]()
 							{
@@ -583,7 +583,7 @@ void FMutableTextureMipDataProvider::CancelAsyncTasks()
 		}
 		if (UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance())
 		{
-			System->GetPrivate()->MutableTaskGraph.CancelMutableThreadTaskLowPriority(OperationData->MutableTaskId);
+			System->GetPrivate()->MutableTaskGraph->CancelMutableThreadTaskLowPriority(OperationData->MutableTaskId);
 		}
 	}
 }

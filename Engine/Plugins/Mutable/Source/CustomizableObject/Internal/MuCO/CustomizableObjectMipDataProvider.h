@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CustomizableObjectSystemPrivate.h"
-#include "MuCO/FMutableTaskGraph.h"
+#include "MuR/MutableTaskGraph.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/TextureMipDataProviderFactory.h"
 #include "MuR/Image.h"

@@ -20,7 +20,7 @@
 #include "MuR/Material.h"
 #include "MuR/ResourceID.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "MuCO/FMutableTaskGraph.h"
+#include "MuR/MutableTaskGraph.h"
 #include "ContentStreaming.h"
 #include "Animation/MorphTarget.h"
 #include "MuCO/MutableStreamableManager.h"
@@ -58,17 +58,7 @@ struct FMutableImageReference
 	TArray<int32> ConstantImagesNeededToGenerate;
 };
 
-/** 
- * Reconstruct the final Morph Targets using the mesh compressed morphs.
- * @param Mesh Mesh containing the compressed data.
- * @param OutMorphTargets Resulting Morph Targets LOD models filtered by usage.
- * @param UsageFilter Usage filter applied to the OutMorphTargets.
- */
-void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter);
 
-#if !WITH_EDITOR
-void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetCompressedLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter);
-#endif
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
 
@@ -515,8 +505,11 @@ public:
 	/** See UCustomizableObjectInstance::IsUpdating. */
 	bool IsUpdating(const UCustomizableObjectInstance& Instance) const;
 
-	/** Mutable TaskGraph system (Mutable Thread). */
-	FMutableTaskGraph MutableTaskGraph;
+	/** Mutable TaskGraph system (Mutable Thread).
+	 * Owned here, and shared with MutableSystem so that Mutable Runtime code can schedule work without
+	 * reaching back into this module.
+	 */
+	TSharedRef<FMutableTaskGraph> MutableTaskGraph = MakeShared<FMutableTaskGraph>();
 
 	/** Last Mutable task from the previous update. The next update can not start until this task has been completed. */
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();

@@ -553,7 +553,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 		{
 			UE::Tasks::FTaskEvent SkeletalMeshCompilationFinishedEvent{TEXT("SkeletalMeshCompilationFinishedEvent")};
 
-			UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph.
+			UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph->
 			AddStandaloneGameThreadTask(TEXT("FinishSkeletalMeshCompilationGameThreadTask"),
 			[
 				StrongObject, 
@@ -583,7 +583,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 	// ReadyMeshEvent mutates when the object needs to wait for compilation, only in editor builds. 
 	UE::Tasks::FTask ReadyMeshEvent = LoadCompletedEvent;
 
-	FMutableTaskGraph& MutableTaskGraph = UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
+	FMutableTaskGraph& MutableTaskGraph = *UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
 	MutableTaskGraph.AddStandaloneGameThreadTask(TEXT("LoadObjectGameThreadTask"),
 		[Result, LoadCompletedEvent, Id, Path = SoftObject->ToSoftObjectPath()](float) mutable
 		{

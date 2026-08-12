@@ -16,18 +16,11 @@
 
 void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const int32 ComponentIndex, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
 {
-	UCustomizableObject& CustomizableObject = *InOperationData->Object;
-	
-	// Debug info
-	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
-
 	// Init properties
 	check(InOperationData->LiveInstance.IsValid());
 	MeshContext = MakeShared<FMutableMeshContext>(InOperationData->LiveInstance.ToSharedRef());
 
-
 	// This must run in the mutable thread.
-	check(UCustomizableObjectSystem::IsCreated());
 	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
 
 	const TSharedRef<FInstanceUpdateData::FComponent>& Component = InOperationData->InstanceUpdateData.Components[ComponentIndex];
@@ -68,7 +61,10 @@ bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio
 			? FRenderAssetUpdate::TT_Async
 			: FRenderAssetUpdate::TT_Render;
 
-		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, CreateResourcesThread);
+		PendingUpdate = new FCustomizableObjectMeshStreamIn(
+			this,
+			CreateResourcesThread,
+			UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd());
 
 		return !PendingUpdate->IsCancelled();
 	}

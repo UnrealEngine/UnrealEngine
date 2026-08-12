@@ -2,14 +2,20 @@
 
 #pragma once
 
-#include "MuR/System.h" // For the MUTABLE_USE_NEW_TASKGRAPH define
-
 #include "Tasks/Task.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Queue.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+
+#define UE_API MUTABLERUNTIME_API
 
 
-extern TAutoConsoleVariable<bool> CVarEnableParallelUpdates;
+UE_API extern TAutoConsoleVariable<bool> CVarEnableParallelUpdates;
+
+/** If true, use code that fixes the Low Priority Tasks overlap. */
+UE_API extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
 
 /** Mutable Tasks System.
  *
@@ -29,7 +35,7 @@ extern TAutoConsoleVariable<bool> CVarEnableParallelUpdates;
  *
  * - A Low Priority task will not be launched if one of the follow conditions is true (in order):
  *     1. There is a task Low Priority task running.
- *     2. Flag bLaunchMutableTaskLowPriority is false.
+ *     2. Flag bAllowLaunchMutableTaskLowPriority is false.
  *     3. There is a Normal Priority task running (unless time limit).
  */
 class FMutableTaskGraph
@@ -53,42 +59,41 @@ class FMutableTaskGraph
 	};
 	
 public:
-	~FMutableTaskGraph();
+	UE_API ~FMutableTaskGraph();
 
-	void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
-	void AddStandaloneGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	UE_API void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	UE_API void AddStandaloneGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
 	/** Create and launch a task on the Mutable Thread with Normal priority. */
-	UE::Tasks::FTask AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	UE_API UE::Tasks::FTask AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 
-	UE::Tasks::FTask AddGenerationTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	UE_API UE::Tasks::FTask AddGenerationTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 
-	UE::Tasks::FTask AddImageStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	UE_API UE::Tasks::FTask AddImageStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 
-	UE::Tasks::FTask AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	UE_API UE::Tasks::FTask AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
 	/** Create and launch a task on the Mutable Thread with Low priority. */
-	uint32 AddMutableThreadTaskLowPriority(const TCHAR* DebugName, TFunction<void()>&& TaskBody);
+	UE_API uint32 AddMutableThreadTaskLowPriority(const TCHAR* DebugName, TFunction<void()>&& TaskBody);
 
 	/** Cancel, if not already launched, a Mutable Thread with Low priority. 
 	  * Return true if the task has been canceled before launching it.
 	  * Return false if not found or running. */
-	bool CancelMutableThreadTaskLowPriority(uint32 Id);
+	UE_API bool CancelMutableThreadTaskLowPriority(uint32 Id);
 	
 	/** Wait for all Mutable Thread tasks. */
-	void WaitForMutableTasks();
-
-	/** Wait for the launched low-priority task if it matches the TaskID. */
-	void WaitForLaunchedLowPriorityTask(uint32 TaskID);
+	UE_API void WaitForMutableTasks();
 
 	/** Allow or disallow launching Mutable Tasks with Low priority.
 	 @param bFromMutableTask true if called from a Mutable Task. */
-	void AllowLaunchingMutableTaskLowPriority(bool bAllow, bool bFromMutableTask);
+	UE_API void AllowLaunchingMutableTaskLowPriority(bool bAllow, bool bFromMutableTask);
 
-	/** Returns the number of remaining tasks. */
-	void Tick();
+	UE_API void Tick();
 	
-	int32 GetRemainingWork() const;
+	/** Returns the number of remaining tasks. */
+	UE_API int32 GetRemainingWork() const;
+
+private:
 
 	/** A Mutable Task Low Priority will only be launched if:
 	 * - No other low priority task is running.
@@ -99,15 +104,11 @@ public:
 
 	void TryLaunchGameThreadTask();
 
-private:
-
 	/** Returns true if some work has executed. */
 	bool TryLaunchNextStandaloneGameThreadTask(double RemainingTime);
 
 	/** Returns true if some work has executed. */
 	bool TryLaunchNextGameThreadTask(double RemainingTime);
-
-public:
 
 	/** Return true if the task is completed (or is no longer valid). */
 	bool IsTaskCompleted(const UE::Tasks::FTask& Task) const;
@@ -157,4 +158,6 @@ private:
 	/** Monotonic counter that increments every tick */
 	uint32 TickId = 0;
 };
+
+#undef UE_API
 

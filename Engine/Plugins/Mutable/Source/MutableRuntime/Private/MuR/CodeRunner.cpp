@@ -57,6 +57,7 @@
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
 #include "MuR/External/TextureAdapter.h"
@@ -321,7 +322,7 @@ namespace UE::Mutable::Private
 		{
 			return ExternalResourceProvider->GetLoadedObjectAsync(Id);
 		}
-	
+		
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
 	}
 
@@ -7603,7 +7604,7 @@ namespace UE::Mutable::Private
 
 								TManagedPtr<FMesh> Result = CreateMesh(FinalMeshSize);
 
-								MergeLODMeshesForConversion(Result.Get(), LOD.Meshes, bInitialGeneration);
+								SkeletalMeshConversionUtils::MergeLODMeshesForConversion(Result.Get(), LOD.Meshes, bInitialGeneration);
 
 								LOD.Meshes.SetNum(1);
 								LOD.Meshes[0] = Result;

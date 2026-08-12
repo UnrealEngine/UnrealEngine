@@ -17,9 +17,6 @@ namespace  MeshBufferUtils
 {
 	// VERTEX BUFFERS
 
-	/** Determines the max amount of channels that can inhabit a Texture Coordinate buffer. */
-	constexpr int32 MaxTexCordChannelCount = 4;
-
 	/**
 	 * Sets up all the channels that ought to be part of the Vertex Position Buffer of the Mutable mesh owning the provided MeshBufferSet
 	 * @param InCurrentVertexBuffer Index of the Vertex Buffer being set up inside the OutTargetVertexBuffers.

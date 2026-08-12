@@ -1,14 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCO/FMutableTaskGraph.h"
+#include "MuR/MutableTaskGraph.h"
 
-#include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectSystem.h"
+#include "MuR/MutableRuntimeModule.h"
 #include "MuR/MutableTrace.h"
-
-
-#define UE_MUTABLE_THREAD_REQUEST_LOCK TEXT("Mutable Thread Request Lock")
-#define UE_MUTABLE_THREAD_LOCK TEXT("Mutable Thread Lock")
 
 
 constexpr LowLevelTasks::ETaskPriority TASKGRAPH_PRIORITY = LowLevelTasks::ETaskPriority::BackgroundHigh;
@@ -36,6 +31,11 @@ TAutoConsoleVariable<bool> CVarEnableParallelUpdates(
 	true,
 	TEXT("Allow initial generation, Mips and LODs to be run in parallel."),
 	ECVF_Scalability);
+
+TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap(
+	TEXT("mutable.rollback.FixLowPriorityTasksOverlap"),
+	true,
+	TEXT("If true, use code that fixes the Low Priority Tasks overlap."));
 
 
 bool FMutableTaskGraph::FGameThreadTask::AreDependenciesComplete() const
@@ -194,26 +194,6 @@ void FMutableTaskGraph::WaitForMutableTasks()
 }
 
 
-void FMutableTaskGraph::WaitForLaunchedLowPriorityTask(uint32 TaskID)
-{
-	UE::Tasks::FTask Task;
-
-	{
-		FScopeLock Lock(&MutableTaskLock);
-
-		if (LastMutableTaskLowPriorityID == TaskID)
-		{
-			Task = LastMutableTaskLowPriority;
-		}
-	}
-
-	if (Task.IsValid())
-	{
-		Task.Wait();
-	}
-}
-
-
 void FMutableTaskGraph::TryLaunchMutableTaskLowPriority(bool bFromMutableTask)
 {
 	MUTABLE_CPUPROFILER_SCOPE(TryLaunchMutableTaskLowPriority)
@@ -304,7 +284,7 @@ void FMutableTaskGraph::TryLaunchMutableTaskLowPriority(bool bFromMutableTask)
 
 	if (bTimeLimit)
 	{
-		UE_LOGF(LogMutable, Verbose, "Low Priority Mutable Task launched due to time limit (%f)! Waited for: %f", TimeLimit, TimeElapsed)
+		UE_LOGF(LogMutableCore, Verbose, "Low Priority Mutable Task launched due to time limit (%f)! Waited for: %f", TimeLimit, TimeElapsed)
 	}
 }
 

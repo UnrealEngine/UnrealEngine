@@ -38,10 +38,6 @@ extern TAutoConsoleVariable<bool> CVarRollbackFixModelDiskStreamerDataRace;
 
 extern TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources;
 
-extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
-
-extern TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates;
-
 
 UENUM(BlueprintType)
 enum class ECustomizableObjectOptimizationLevel : uint8

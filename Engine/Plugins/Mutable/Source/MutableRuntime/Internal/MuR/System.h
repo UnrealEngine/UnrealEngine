@@ -17,6 +17,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/MutableEditorLogger.h"
+#include "MuR/MutableTaskGraph.h"
 #include "MuR/ProgramCache.h"
 
 #include "SkeletalMesh.h"
@@ -36,6 +37,12 @@ class UTexture;
 class USkeletalMesh;
 
 #define UE_API MUTABLERUNTIME_API
+
+
+/** If true, the program cache is kept untouched between calls to BeginUpdate_MutableThread. If false, the
+ * LiveInstance program cache is fully cleared between calls to that method.
+ */
+UE_API extern TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates;
 
 
 /** If set to 1, this enables some expensive Unreal Insights traces, but can lead to 5x slower mutable operation.
@@ -317,6 +324,14 @@ namespace UE::Mutable::Private
         //! Set a new provider for model data. 
         UE_API void SetStreamingInterface(const TSharedPtr<FModelReader>& );
 
+		/** Set the task graph used to schedule Mutable work, or detach the current one by passing null. */
+		UE_API void SetTaskGraph(const TSharedPtr<FMutableTaskGraph>& InTaskGraph);
+
+		/** Returns a shared pointer of the task graph used to schedule Mutable work. Callers must
+		 * handle null instead of assuming a task graph is always available.
+		 */
+		UE_API TSharedPtr<FMutableTaskGraph> GetTaskGraph() const;
+
         /** Set the working memory limit, overrding any set in the settings when the system was created.
          * Refer to Settings::SetWorkingMemoryBudget for more information.
 		 */
@@ -431,6 +446,12 @@ namespace UE::Mutable::Private
 
         //! Data streaming interface, if any.
 		TSharedPtr<FModelReader> StreamInterface;
+
+		/** Task graph used to schedule Mutable work, if any. See SetTaskGraph.
+		 * Guarded because it can be detached from the Game Thread while another thread is reading it.
+		 */
+		mutable FCriticalSection TaskGraphLock;
+		TSharedPtr<FMutableTaskGraph> TaskGraph;
 		
 		FWorkingMemoryManager WorkingMemoryManager;
 
