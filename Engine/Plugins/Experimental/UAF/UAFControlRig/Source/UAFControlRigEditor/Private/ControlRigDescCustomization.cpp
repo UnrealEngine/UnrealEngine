@@ -41,6 +41,9 @@ namespace UE::UAF::Editor
 			return;
 		}
 
+		// If this desc loaded before its ControlRig asset, its cached data is still stale.
+		ControlRigDesc->ConditionalRefresh();
+
 		OnObjectsReinstancedHandle = ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigDescCustomization::OnObjectsReinstanced);
 
 		if (TSharedPtr<IPropertyHandle> ControlRigRefHandle = InPropertyHandle->GetChildHandle(FName("ControlRigReference")))

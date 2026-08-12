@@ -11,6 +11,10 @@
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimOps/UAFControlRigAnimOp.h"
 
+#if WITH_EDITORONLY_DATA
+#include "Containers/Ticker.h"
+#endif
+
 #include "UAFControlRigNode.generated.h"
 
 #define UE_API UAFCONTROLRIG_API
@@ -26,6 +30,11 @@ namespace UE::UAF
 	 * FUAFControlRigDesc
 	 *
 	 * Anim node to apply and run a Control Rig asset.
+	 * 
+	 * CRITICAL NOTE: To handle a ControlRig asset that isn't yet loaded in the editor, we defer the refresh (see below).
+	 *                It means that while this type can be safely copied and moved, it cannot be trivially relocated via
+	 *                memcpy. DO NOT USE THIS TYPE INSIDE A TArray OR TMap OR A SIMILAR UE CONTAINER!
+	 *                Instead, wrap the type with TInstancedStruct<FUAFControlRigDesc>.
 	 */
 	USTRUCT(DisplayName = "Control Rig")
 	struct FUAFControlRigDesc : public FUAFAnimNodeDesc
@@ -81,6 +90,10 @@ namespace UE::UAF
 		UE_API virtual FName GetAssetPropertyName() const override;
 
 #if WITH_EDITORONLY_DATA
+		// Rebuilds our cached data if an earlier refresh had to be deferred because the ControlRig asset
+		// wasn't loaded yet. Game thread only, and safe to call when nothing is pending.
+		UE_API void ConditionalRefresh();
+
 		// StructOps API
 		UE_API void PostSerialize(const FArchive& Ar);
 		UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
@@ -88,7 +101,8 @@ namespace UE::UAF
 
 	private:
 #if WITH_EDITORONLY_DATA
-		// Rebuilds the property bindings for external variables and exposed controls
+		// Rebuilds the property bindings for external variables and exposed controls, arming a deferred
+		// retry if the rebuild cannot run yet
 		UE_API void Refresh();
 #endif
 
@@ -111,6 +125,66 @@ namespace UE::UAF
 		// Holds our default binding values
 		UPROPERTY()
 		FInstancedPropertyBag InputDefaults;
+
+#if WITH_EDITORONLY_DATA
+		/**
+		 * FDeferredRefresh
+		 *
+		 * Keeps a deferred refresh of the owning desc pending on the core ticker, for as long as that desc's
+		 * ControlRig asset isn't loaded yet.
+		 *
+		 * RigVM and the UAF editor data defer their own post-load work through
+		 * FCoreUObjectDelegates::OnEndLoadPackage (see UUAFRigVMAssetEditorData::HandlePackageDone). We
+		 * cannot: those are UObjects with a lifetime to bind to, whereas a desc is a struct whose
+		 * PostSerialize can run on the async loading thread, where registering a multicast delegate is not
+		 * safe. FTSTicker can be requested from any thread, always ticks on the game thread, and also covers
+		 * duplication and paste, which never end-load a package.
+		 *
+		 * A pending refresh is also what marks the owning desc's cached data stale, so there is no separate
+		 * flag to keep in step with the registration.
+		 *
+		 * Nested and private because GetOwner() assumes this type only ever exists as the DeferredRefresh
+		 * member of a FUAFControlRigDesc. Any other use of it would compile and then walk off an address
+		 * that isn't a desc.
+		 */
+		struct FDeferredRefresh
+		{
+			FDeferredRefresh() = default;
+
+			// A ticker is bound to a single address, so it is never shared with, nor transferred to, another
+			// desc. These reproduce the source's pending state at our own address instead
+			UE_API FDeferredRefresh(const FDeferredRefresh& Other);
+			UE_API FDeferredRefresh(FDeferredRefresh&& Other);
+			UE_API FDeferredRefresh& operator=(const FDeferredRefresh& Other);
+			UE_API FDeferredRefresh& operator=(FDeferredRefresh&& Other);
+			UE_API ~FDeferredRefresh();
+
+			// Requests a refresh to run on the game thread (via core ticker)
+			// Callable from any thread, though not concurrently on the same instance.
+			// A no-op if a refresh is already pending
+			void Request();
+
+			// Cancels a pending refresh. Blocks until the refresh returns if it is executing on another thread
+			void Cancel();
+
+			// Whether or not a refresh is pending
+			bool IsPending() const;
+
+		private:
+			// Recovers the desc that owns this member from our own address. Only valid once that desc is
+			// fully constructed, which is why the copy and move operations read Other rather than the owner
+			FUAFControlRigDesc& GetOwner();
+
+			bool Tick(float DeltaTime);
+
+			FTSTicker::FDelegateHandle TickerHandle;
+		};
+
+		// If we load this struct before the ControlRig asset, we cannot refresh our properties. When that
+		// happens, this retries on the game thread until it can, and having a refresh pending is our single
+		// source of truth for "our cached data is stale".
+		FDeferredRefresh DeferredRefresh;
+#endif
 
 		friend class FUAFControlRig;
 		friend Editor::FControlRigDescCustomization;

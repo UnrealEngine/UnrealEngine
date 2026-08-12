@@ -6,6 +6,7 @@
 #include "AnimNextControlRigVariableProvider.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "ControlRigObjectBinding.h"
+#include "ControlRigRuntimeAsset.h"
 #include "UAFControlRigUtils.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "RigVMRuntimeAsset.h"
@@ -17,6 +18,10 @@
 #include "ControlRigBlueprintLegacy.h" // to get the preview skeleton
 #endif
 
+#if WITH_EDITORONLY_DATA
+#include "Containers/Ticker.h"
+#endif
+
 namespace UE::UAF
 {
 	namespace Private
@@ -25,6 +30,34 @@ namespace UE::UAF
 		{
 			FUAFAssetInstance* RootAsset = Context.GetVariablesOwner();
 			return RootAsset != nullptr ? RootAsset->GetRootInstance() : nullptr;
+		}
+
+		static bool IsControlRigLoaded(const FControlRigAssetStrongReference& ControlRigAssetReference)
+		{
+			if (UClass* BlueprintClass = ControlRigAssetReference.GetBlueprintClass())
+			{
+				if (BlueprintClass->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+				{
+					return false;
+				}
+			}
+
+			if (UControlRigRuntimeAsset* ControlRig = ControlRigAssetReference.GetControlRigAsset())
+			{
+				if (ControlRig->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+				{
+					return false;
+				}
+			}
+
+			// We are fully loaded or we don't have a valid reference
+			return true;
+		}
+
+		static bool CanRefresh(const FControlRigAssetStrongReference& ControlRigAssetReference)
+		{
+			// We can refresh our data if we are on the game thread and our ControlRig is fully loaded
+			return IsInGameThread() && IsControlRigLoaded(ControlRigAssetReference);
 		}
 	}
 
@@ -163,6 +196,11 @@ namespace UE::UAF
 		UControlRig* ControlRig = nullptr;
 		if (ControlRigAssetReference.IsValid())
 		{
+			if (!ensureMsgf(Private::IsControlRigLoaded(ControlRigAssetReference), TEXT("Attempting to create a ControlRig instance from a reference that isn't fully loaded.")))
+			{
+				return nullptr;
+			}
+
 			bool bSuccess = false;
 			// Let's make sure the GC isn't running when we try to create a new Control Rig 
 			// or when setting the bindable object as GetDataSourceRegistry might create a new object
@@ -625,6 +663,15 @@ namespace UE::UAF
 
 	void FUAFControlRigDesc::Refresh()
 	{
+		// Request a deferred refresh if we are unable to do so now
+		if (!Private::CanRefresh(ControlRigReference))
+		{
+			DeferredRefresh.Request();
+			return;
+		}
+
+		DeferredRefresh.Cancel();
+
 		ExposedPropertyVariableNames.Empty();
 		ExposedPropertyControlNames.Empty();
 		ExposedPropertyControlTypes.Empty();
@@ -886,6 +933,122 @@ namespace UE::UAF
 #endif
 
 #if WITH_EDITORONLY_DATA
+	FUAFControlRigDesc::FDeferredRefresh::FDeferredRefresh(const FDeferredRefresh& Other)
+	{
+		if (Other.IsPending())
+		{
+			Request();
+		}
+	}
+
+	FUAFControlRigDesc::FDeferredRefresh::FDeferredRefresh(FDeferredRefresh&& Other)
+	{
+		if (Other.IsPending())
+		{
+			Request();
+			Other.Cancel();
+		}
+	}
+
+	FUAFControlRigDesc::FDeferredRefresh& FUAFControlRigDesc::FDeferredRefresh::operator=(const FDeferredRefresh& Other)
+	{
+		if (&Other != this)
+		{
+			if (Other.IsPending())
+			{
+				Request();
+			}
+			else
+			{
+				Cancel();
+			}
+		}
+
+		return *this;
+	}
+
+	FUAFControlRigDesc::FDeferredRefresh& FUAFControlRigDesc::FDeferredRefresh::operator=(FDeferredRefresh&& Other)
+	{
+		if (&Other != this)
+		{
+			if (Other.IsPending())
+			{
+				Request();
+				Other.Cancel();
+			}
+			else
+			{
+				Cancel();
+			}
+		}
+
+		return *this;
+	}
+
+	FUAFControlRigDesc::FDeferredRefresh::~FDeferredRefresh()
+	{
+		Cancel();
+	}
+
+	bool FUAFControlRigDesc::FDeferredRefresh::IsPending() const
+	{
+		return TickerHandle.IsValid();
+	}
+
+	void FUAFControlRigDesc::FDeferredRefresh::Request()
+	{
+		if (IsPending())
+		{
+			return;	// Already pending
+		}
+
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDeferredRefresh::Tick));
+	}
+
+	void FUAFControlRigDesc::FDeferredRefresh::Cancel()
+	{
+		if (TickerHandle.IsValid())
+		{
+			// Blocks until the refresh returns if it is executing on another thread, which is what lets
+			// the destructor guarantee the ticker can never reach a destroyed desc
+			FTSTicker::RemoveTicker(TickerHandle);
+			TickerHandle.Reset();
+		}
+	}
+
+	FUAFControlRigDesc& FUAFControlRigDesc::FDeferredRefresh::GetOwner()
+	{
+		static constexpr SIZE_T OwnerOffset = STRUCT_OFFSET(FUAFControlRigDesc, DeferredRefresh);
+		return *reinterpret_cast<FUAFControlRigDesc*>(reinterpret_cast<uint8*>(this) - OwnerOffset);
+	}
+
+	bool FUAFControlRigDesc::FDeferredRefresh::Tick(float DeltaTime)
+	{
+		check(IsInGameThread());
+
+		FUAFControlRigDesc& Owner = GetOwner();
+		if (Private::CanRefresh(Owner.ControlRigReference))
+		{
+			Owner.Refresh();
+
+			// We refreshed, we are done
+			return false;
+		}
+
+		// Not yet fully loaded, try again next frame
+		return true;
+	}
+
+	void FUAFControlRigDesc::ConditionalRefresh()
+	{
+		check(IsInGameThread());
+
+		if (DeferredRefresh.IsPending())
+		{
+			Refresh();
+		}
+	}
+
 	void FUAFControlRigDesc::PostSerialize(const FArchive& Ar)
 	{
 		if (Ar.IsLoading())
