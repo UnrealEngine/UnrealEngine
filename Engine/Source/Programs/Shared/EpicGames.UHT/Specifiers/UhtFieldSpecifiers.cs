@@ -56,16 +56,19 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			// Generate the engine name.  Verse forces a 'E' prefix on enum names...
-			string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName!}" : fieldObj.VerseName!;
-			if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
-			{
-				engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
-			}
 			if (fieldObj is UhtClass classObj && classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule))
 			{
-				engineName += "_Root";
+				fieldObj.EngineName = "_Root";
 			}
-			fieldObj.EngineName = engineName;
+			else
+			{
+				string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName!}" : fieldObj.VerseName!;
+				if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
+				{
+					engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
+				}
+				fieldObj.EngineName = engineName;
+			}
 
 			// Create the outer object for the field
 			using BorrowStringBuilder borrowBuilder = new(StringBuilderCache.Small);

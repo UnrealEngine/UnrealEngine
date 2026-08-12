@@ -2477,5 +2477,23 @@ namespace EpicGames.UHT.Types
 				}
 			}
 		}
+
+		/// <inheritdoc/>
+		protected override void AppendVerseMyScope(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
+		{
+			if (!ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule))
+			{
+				base.AppendVerseMyScope(builder, mode, isTopLevel);
+			}
+		}
+
+		/// <inheritdoc/>
+		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
+		{
+			if (!ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule))
+			{
+				base.AppendVerseName(builder, mode);
+			}
+		}
 	}
 }
