@@ -451,6 +451,21 @@ ZenSharedEvent::~ZenSharedEvent()
 	Close();
 }
 
+#if PLATFORM_UNIX || PLATFORM_MAC
+static key_t GetEventIpcKey(const struct stat& IpcStat)
+{
+	// Must match zenserver's NamedEvent key derivation (zencore thread.cpp,
+	// zenserver >= 5.8.19). Unlike ftok(), this keeps the full inode width to
+	// avoid key collisions between unrelated events.
+	key_t IpcKey = key_t((uint64(IpcStat.st_ino) ^ (uint64(IpcStat.st_dev) << 24)) & 0x7fffffff);
+	if (IpcKey == 0)
+	{
+		IpcKey = 1; // 0 is IPC_PRIVATE
+	}
+	return IpcKey;
+}
+#endif
+
 bool ZenSharedEvent::Create()
 {
 #if PLATFORM_WINDOWS
@@ -478,9 +493,9 @@ bool ZenSharedEvent::Create()
 	}
 	fchmod(m_Fd, 0666);
 
-	// Use the file path to generate an IPC key
-	key_t IpcKey = ftok(*EventPath, 1);
-	if (IpcKey < 0)
+	// Use the backing file's identity to generate an IPC key
+	struct stat IpcStat;
+	if (fstat(m_Fd, &IpcStat) < 0)
 	{
 		int LastError = errno;
 		close(m_Fd);
@@ -488,6 +503,7 @@ bool ZenSharedEvent::Create()
 		UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
 		return false;
 	}
+	key_t IpcKey = GetEventIpcKey(IpcStat);
 
 	// Use the key to create/open the semaphore
 	m_Semaphore = semget(IpcKey, 1, 0600 | IPC_CREAT);
@@ -536,13 +552,17 @@ bool ZenSharedEvent::Exists() const
 	}
 #elif PLATFORM_UNIX || PLATFORM_MAC
 	FAnsiString EventPath = GetEventPath();
-	key_t IpcKey = ftok(*EventPath, 1);
-	if (IpcKey < 0)
+	struct stat IpcStat;
+	if (stat(*EventPath, &IpcStat) < 0)
 	{
 		int LastError = errno;
-		UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
+		if (LastError != ENOENT)
+		{
+			UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
+		}
 		return false;
 	}
+	key_t IpcKey = GetEventIpcKey(IpcStat);
 	int Semaphore = semget(IpcKey, 1, 0400);
 	if (Semaphore < 0)
 	{
@@ -577,13 +597,17 @@ bool ZenSharedEvent::Open()
 	check(m_Fd == -1);
 	check(m_Semaphore == -1);
 	FAnsiString EventPath = GetEventPath();
-	key_t IpcKey = ftok(*EventPath, 1);
-	if (IpcKey < 0)
+	struct stat IpcStat;
+	if (stat(*EventPath, &IpcStat) < 0)
 	{
 		int LastError = errno;
-		UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
+		if (LastError != ENOENT)
+		{
+			UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
+		}
 		return false;
 	}
+	key_t IpcKey = GetEventIpcKey(IpcStat);
 	m_Semaphore = semget(IpcKey, 1, 0600);
 	if (m_Semaphore < 0)
 	{
