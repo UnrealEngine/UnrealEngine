@@ -3,7 +3,7 @@
 #include "BodyIntersectIKOp.h"
 
 #include "IKRigObjectVersion.h"
-#include "PhysicsBodyHelpers.h"
+#include "RelativeBodyPhysicsHelpers.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -143,7 +143,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 			continue;
 		}
 		
-		const FKAggregateGeom* GoalAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, IKGoal->BoneName);
+		const FKAggregateGeom* GoalAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(PhysicsAsset, IKGoal->BoneName);
 		if (!GoalAggGeom)
 		{
 			continue;
@@ -173,7 +173,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 						FTransform RelativeTfm = OutTargetGlobalPose[TargetParentBoneIdx].GetRelativeTransform(TargetBoneTfm);
 						FTransform ParentBoneTfm = RelativeTfm*CompShapeTfm;
 						ParentBoneTfm.AddToTranslation(GoalDelta);
-						const FKAggregateGeom* ParentAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, ParentBoneName);
+						const FKAggregateGeom* ParentAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(PhysicsAsset, ParentBoneName);
 						if (ParentAggGeom)
 						{
 							int32 ParentCollisionIdx = PhysicsAsset->FindBodyIndex(ParentBoneName);
@@ -245,7 +245,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 				continue;
 			}
 			
-			const FKAggregateGeom* GoalAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, IKGoal->BoneName);
+			const FKAggregateGeom* GoalAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(PhysicsAsset, IKGoal->BoneName);
 			if (!GoalAggGeom)
 			{
 				continue;
@@ -487,8 +487,8 @@ void FPoleVectorChainIntersector::ApplyIntersectRotation(
 		// TODO: Should we copy these settings into the struct?
 		const FIKPoleVectorIntersectSettings& BodySettings = Settings->PoleVectorIntersectSettings[SettingsIdx];
 
-		const FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
-		double BodyRadius = FPhysShapeUtils::CalcShapeSmallRadius(BodyShape) * BodySettings.SphereScale;
+		const FKShapeElem* BodyShape = FRelativeBodyPhysHelpers::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
+		double BodyRadius = FRelativeBodyPhysHelpers::CalcShapeMinRadius(BodyShape) * BodySettings.SphereScale;
 		if (FMath::IsNearlyZero(BodyRadius))
 		{
 			continue;
@@ -554,8 +554,8 @@ void FPoleVectorChainIntersector::ApplyIntersectRotation(
 			
 			const FIKPoleVectorIntersectSettings& BodySettings = Settings->PoleVectorIntersectSettings[SettingsIdx];
 
-			const FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
-			double BodyRadius = FPhysShapeUtils::CalcShapeSmallRadius(BodyShape) * BodySettings.SphereScale;
+			const FKShapeElem* BodyShape = FRelativeBodyPhysHelpers::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
+			double BodyRadius = FRelativeBodyPhysHelpers::CalcShapeMinRadius(BodyShape) * BodySettings.SphereScale;
 			if (FMath::IsNearlyZero(BodyRadius))
 			{
 				continue;
@@ -595,7 +595,7 @@ FVector FPoleVectorChainIntersector::GetIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BoneIdx];
-		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, BodyName);
+		const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(PhysicsAsset, BodyName);
 		if (!BodyAggGeom)
 		{
 			continue;
@@ -768,7 +768,7 @@ FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BodyPoseIdx];
-		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, BodyName);
+		const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(PhysicsAsset, BodyName);
 		if (!BodyAggGeom)
 		{
 			continue;
@@ -826,7 +826,7 @@ FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BodyPoseIdx];
-		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(PhysicsAsset, BodyName);
+		const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(PhysicsAsset, BodyName);
 		if (!BodyAggGeom)
 		{
 			continue;
@@ -914,7 +914,7 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 	{
 		const TTuple<FName, FTransform>& IntersectBody = DebugDrawInfo.TargetIntersectTfms[i];
 		const FName BodyName = IntersectBody.Get<0>();
-		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(Settings.TargetPhysicsAssetOverride, BodyName);
+		const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(Settings.TargetPhysicsAssetOverride, BodyName);
 		if (!BodyAggGeom)
 		{
 			continue;
@@ -941,7 +941,7 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 	for (const TTuple<FName, FTransform>& GoalIntersectShape : DebugDrawInfo.GoalIntersectTfms)
 	{
 		const FName BodyName = GoalIntersectShape.Get<0>();
-		const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(Settings.TargetPhysicsAssetOverride, BodyName);
+		const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(Settings.TargetPhysicsAssetOverride, BodyName);
 		if (!BodyAggGeom)
 		{
 			continue;

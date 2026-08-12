@@ -3,7 +3,6 @@
 #include "RelativeIKOp.h"
 
 #include "RelativeBodyAttribDataHelper.h"
-#include "PhysicsBodyHelpers.h"
 #include "RelativeBodyPhysicsHelpers.h"
 #include "RelativeBodyTransform.h"
 #include "RelativeBodyVolumeHelpers.h"
@@ -1142,6 +1141,10 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
 					{
 						const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
+						if (!CollisionProxyAggGeom)
+						{
+							continue;
+						}
 						for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 						{
 							FName BodyName = Settings.IntersectBodies[j];
@@ -1159,7 +1162,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							}
 		
 							FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
-							const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
+							const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
 							if (!BodyAggGeom)
 							{
 								continue;
@@ -1177,7 +1180,11 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				}
 				else if (TargetCollisionBodyIdx != INDEX_NONE)
 				{
-					const FKAggregateGeom* CollisionProxyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, TargetBoneName);
+					const FKAggregateGeom* CollisionProxyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(TargetIntersectPhysicsAsset, TargetBoneName);
+					if (!CollisionProxyAggGeom)
+					{
+						continue;
+					}
 					
 					FTransform UpdateTfm = CollisionProxyTfm;
 					for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
@@ -1203,7 +1210,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 						}
 			
 						FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
-						const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
+						const FKAggregateGeom* BodyAggGeom = FRelativeBodyPhysHelpers::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
 						if (!BodyAggGeom)
 						{
 							continue;

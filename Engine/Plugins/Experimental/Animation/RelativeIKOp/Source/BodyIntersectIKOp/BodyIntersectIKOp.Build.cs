@@ -44,7 +44,8 @@ namespace UnrealBuildTool.Rules
 				"StaticMeshDescription",
 				"SkeletalMeshDescription",
 				"Renderer",
-				"IKRig"
+				"IKRig",
+				"RelativeBodyAnimInfo"
 				}
 				);
 
