@@ -7,6 +7,22 @@
 
 namespace UE::UAF::LayeringEditor
 {
+	bool FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(const Layering::ESupportedLayers SupportedLayers, const bool bIsBaseLayer)
+	{
+		switch (SupportedLayers)
+		{
+		case Layering::ESupportedLayers::BaseLayerOnly:
+			return bIsBaseLayer;
+
+		case Layering::ESupportedLayers::AllLayersExceptBase:
+			return !bIsBaseLayer;
+
+		case Layering::ESupportedLayers::AllLayers:
+		default:
+			return true;
+		}
+	}
+
 	FText FUAFLayeringEditorUtils::GetAdditiveCounterpartLabel(const EUAFMakeDynamicAdditivePoseRole LayerRole)
 	{
 		return LayerRole == EUAFMakeDynamicAdditivePoseRole::Source

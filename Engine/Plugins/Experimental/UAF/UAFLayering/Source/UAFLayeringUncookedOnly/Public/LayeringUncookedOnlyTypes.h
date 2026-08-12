@@ -30,6 +30,17 @@ namespace UE::UAF::Layering
 		FText ToolTip = LOCTEXT("ColorIndicatorTooltip", "The color indicator for this layer, signifying what operations this layer performs");
 	};
 
+	// Which layers of a stack a provider may be placed on.
+	enum class ESupportedLayers : uint8
+	{
+		// The provider is allowed on any layer.
+		AllLayers,
+		// The provider is only allowed on the base layer.
+		BaseLayerOnly,
+		// The provider is allowed on any layer but the base layer.
+		AllLayersExceptBase
+	};
+	
 	struct FLayerTraitCreationContext
 	{
 		FLayerTraitCreationContext(const FRigVMCompileSettings& InCompileSettings)

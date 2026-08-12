@@ -27,13 +27,10 @@ class FLayerProviderStructFilter : public IStructViewerFilter
 {
 public:
 	const UScriptStruct* BaseStruct = nullptr;
+	
+	bool bIsBaseLayer = false;
 
-	virtual bool IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>) override
-	{
-		return InStruct && BaseStruct && InStruct != BaseStruct
-			&& InStruct->IsChildOf(BaseStruct)
-			&& !InStruct->HasMetaData(TEXT("Hidden"));
-	}
+	virtual bool IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>) override;
 
 	virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions&, const FSoftObjectPath&, TSharedRef<FStructViewerFilterFuncs>) override
 	{
@@ -64,8 +61,8 @@ private:
 	void OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const;
 	void CacheLayersForList();
 
-	// Builds a struct viewer widget for picking a layer provider type. 
-	TSharedRef<SWidget> CreateProviderStructViewer(const UScriptStruct* BaseStruct, bool bContentProvider) const;
+	// Builds a struct viewer widget for picking a layer provider type.
+	TSharedRef<SWidget> CreateProviderStructViewer(const UScriptStruct* BaseStruct, bool bContentProvider, bool bIsBaseLayer) const;
 	
 	// Applies a picked provider struct to the currently selected layer
 	void OnProviderStructPicked(const UScriptStruct* PickedStruct, bool bContentProvider) const;

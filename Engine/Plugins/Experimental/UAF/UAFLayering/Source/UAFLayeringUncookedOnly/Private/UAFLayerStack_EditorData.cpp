@@ -263,6 +263,11 @@ TArray<TObjectPtr<UUAFLayer>> UUAFLayerStack_EditorData::GetAllLayers() const
 	return MoveTemp(AllLayers);
 }
 
+UUAFBaseLayer* UUAFLayerStack_EditorData::GetBaseLayer() const
+{
+	return BaseLayer;
+}
+
 void UUAFLayerStack_EditorData::MoveLayerUp(const TNonNullPtr<UUAFLayer> LayerToMove)
 {
 	const int32 SourceLayerIndex = Layers.Find(LayerToMove);

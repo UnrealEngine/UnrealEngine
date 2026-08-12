@@ -27,18 +27,18 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("Layer.Colors.BlendIndicator", FSlateColor(FColor(112, 214, 255)));
 	Set("Layer.Colors.AdditiveIndicator", FSlateColor(FColor(255, 112, 166)));
 	Set("Layer.Colors.CacheOnlyIndicator", FSlateColor(FLinearColor(0.1f, 0.1f, 0.1f)));
+	Set("Layer.Colors.NestedInputIndicator", FSlateColor(FColor(77, 20, 110)));
 	
 	Set("LayerStack.OuterBorder", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 25.0f));
 	Set("LayerStack.InnerBorder", new FSlateRoundedBoxBrush(FStyleColors::Background.GetSpecifiedColor(), 10.0f));
 	Set("Layer.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 10.0f));
 	Set("Layer.DisabledBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), 10.0f));
-	
+	Set("Layer.ContentBoxBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), 0.0f, FStyleColors::InputOutline.GetSpecifiedColor(), 1.0f));
+
 	Set("Layer.WhiteBackground", new FSlateRoundedBoxBrush(FLinearColor::White, 5.0f));
 	Set("Layer.AdvancedSettingsBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), FVector4(0.0f, 0.0f, 10.0f, 10.0f))); //. X = Top Left, Y = Top Right, Z = Bottom Right, W = Bottom Left
 	Set("Layer.SelectedLayer", new FSlateRoundedBoxBrush(FLinearColor(0.5f, 0.3f, 0.8f), 5.0f));
 	Set("Layer.DraggedLayerBackground", new FSlateBoxBrush(NAME_None,FMargin(10.0f, 10.0f), FStyleColors::Recessed.GetSpecifiedColor()));
-	
-	Set("LayerStack.MiddleBackground", new FSlateRoundedBoxBrush(FStyleColors::AccentGray.GetSpecifiedColor(), 10.0f));
 	
 	Set("LayerStack.ListView", FTableViewStyle()
 	.SetBackgroundBrush(FSlateNoResource()));
@@ -88,6 +88,7 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	{
 		SetContentRoot(LayeringPluginContentDir);
 		Set("Layer.AdditivePoseIconSmall", new IMAGE_BRUSH_SVG("Slate/AdditivePoseIcon", Icon16x16));
+		Set("Layer.NestedLayerPoseIconSmall", new IMAGE_BRUSH_SVG("Slate/AnimNestedLayers", Icon32x32));
 		SetContentRoot(EngineEditorSlateDir);
 	}
 	

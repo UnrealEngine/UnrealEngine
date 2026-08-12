@@ -90,7 +90,13 @@ public:
 #endif
 	
 protected:
-	// True when LayerCachedPoseName is bound or has a non-empty constant value. 
+	// True when the used content provider is allowed on this layer based on GetSupportedLayers() of the provider.
+	bool VerifyValidContentProviderType(FText& OutErrorMessage) const;
+
+	// True when the used blend provider is allowed on this layer based on GetSupportedLayers() of the provider.
+	bool VerifyValidBlendProviderType(FText& OutErrorMessage) const;
+
+	// True when LayerCachedPoseName is bound or has a non-empty constant value.
 	// Signals that the content node should be wrapped with a CachePose modifier on compile.
 	bool RequiresCachedPoseModifier() const;
 

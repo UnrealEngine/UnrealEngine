@@ -61,9 +61,12 @@ public:
 	// Gets the index for the given layer, either including the base layer or excluding it
 	int32 GetIndexForLayer(const TNonNullPtr<UUAFLayer> InLayer, const UE::UAF::Layering::EBaseLayerInclusion IncludeBaseLayer = UE::UAF::Layering::EBaseLayerInclusion::Include) const;
 	
-	// Gets all layers including the base layer 
+	// Gets all layers including the base layer
 	TArray<TObjectPtr<UUAFLayer>> GetAllLayers() const;
-	
+
+	// Gets the base layer of this layer stack
+	UUAFBaseLayer* GetBaseLayer() const;
+
 	// Checks if the given layer is the base layer of this layer stack
 	bool IsBaseLayer(const TNonNullPtr<UUAFLayer> InLayer) const;
 	
