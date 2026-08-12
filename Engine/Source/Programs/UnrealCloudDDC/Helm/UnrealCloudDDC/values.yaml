@@ -362,6 +362,12 @@ fetchBlobsFromPeerPods: false
 ## This is a bit pessimistic as config changes can be dynamically reloaded but its inconsistent
 restartPodOnConfigMapChange: false
 
+
+## enableDataStoreOtelTrace
+## Set this to enable the data store otel tracing, this is very high volume so only enable this if you need it and 
+## are okay with the large volume of APM data 
+enableDataStoreOtelTrace : false
+
 ## Nginx configuration
 nginx:
 
