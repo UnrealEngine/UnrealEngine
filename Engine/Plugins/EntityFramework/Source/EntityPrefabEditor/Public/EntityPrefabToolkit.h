@@ -33,6 +33,8 @@ class UAssetEditor;
 class IStructureDetailsView;
 class FTabManager;
 class FEntityPrefabEditorViewportClient;
+class SVerseAccessSpecifierCombo;
+class SVerseScopeGrantsList;
 class UTypedElementSelectionSet;
 class UViewportInteractionsBehaviorSource;
 
@@ -325,6 +327,18 @@ private:
 	FDelegateHandle OnPackageSavedHandle;
 
 	bool bComponentSelectionValid = true;
+
+	/** Class Settings widgets. Captured at SpawnTab_ClassSettings so PostUndo / PostRedo can
+	 *  reach into them and re-read TEDS after the transaction annotation restores state.
+	 *  The combos' label text auto-refreshes through GetSelectionLabel each tick, but the
+	 *  SComboBox selected-item highlight only updates when SetSelectedItem is called, so the
+	 *  combos are captured so PostUndo can refresh the combo's selected-item highlight via
+	 *  RefreshFromStorage. The grants lists need a full rebuild after undo to reflect added
+	 *  or removed relations. */
+	TSharedPtr<SVerseAccessSpecifierCombo> ReadAccessCombo;
+	TSharedPtr<SVerseAccessSpecifierCombo> ConstructAccessCombo;
+	TSharedPtr<SVerseScopeGrantsList> ReadScopeGrants;
+	TSharedPtr<SVerseScopeGrantsList> ConstructScopeGrants;
 };
 
 #undef UE_API

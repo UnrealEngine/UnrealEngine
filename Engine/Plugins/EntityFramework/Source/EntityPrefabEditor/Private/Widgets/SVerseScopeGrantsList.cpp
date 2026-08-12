@@ -91,66 +91,55 @@ void SVerseScopeGrantsList::Construct(const FArguments& InArgs)
 		]
 	];
 
-	ReconcileEntriesWithStorage();
+	RefreshFromStorage();
+	RebuildAllEntrySlots();
 }
 
-void SVerseScopeGrantsList::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SVerseScopeGrantsList::RefreshFromStorageAndRebuild()
 {
-	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-
-	// Grant relations are created and destroyed by VPR sync and by undo so polling is the only way to notice. 
-	// The toolkit collapses this widget unless the access level is Scoped and Slate does not tick collapsed widgets, so no cost in
-	// the common case.
-	ReconcileEntriesWithStorage();
+	RefreshFromStorage();
+	RebuildAllEntrySlots();
 }
 
-void SVerseScopeGrantsList::ReconcileEntriesWithStorage()
+void SVerseScopeGrantsList::RefreshFromStorage()
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (GrantRelation == InvalidRelationTypeHandle || !Storage->IsRowAvailable(VerseRow))
+	Entries.Reset();
+
+	if (!Storage->IsRowAvailable(VerseRow))
 	{
 		return;
 	}
 
-	TArray<RowHandle, TInlineAllocator<8>> GranteeRows;
-	Storage->ForEachRelationObject(GrantRelation, VerseRow, [&GranteeRows](RowHandle Grantee)
+	if (GrantRelation == InvalidRelationTypeHandle)
 	{
-		GranteeRows.AddUnique(Grantee);
-	});
-
-	for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
-	{
-		const TSharedPtr<FGrantEntry>& Entry = Entries[EntryIndex];
-		if (!Entry.IsValid())
-		{
-			Entries.RemoveAt(EntryIndex);
-			continue;
-		}
-		if (Entry->GranteeRow == InvalidRowHandle || GranteeRows.Contains(Entry->GranteeRow))
-		{
-			continue;
-		}
-		RemoveEntrySlot(Entry.ToSharedRef());
-		Entries.RemoveAt(EntryIndex);
+		return;
 	}
 
-	for (const RowHandle Grantee : GranteeRows)
+	Storage->ForEachRelationObject(GrantRelation, VerseRow, [this](RowHandle Grantee)
 	{
-		const bool bAlreadyShown = Entries.ContainsByPredicate(
-			[Grantee](const TSharedPtr<FGrantEntry>& Entry)
-			{
-				return Entry.IsValid() && Entry->GranteeRow == Grantee;
-			});
-		if (bAlreadyShown)
-		{
-			continue;
-		}
-
-		TSharedRef<FGrantEntry> Entry = MakeShared<FGrantEntry>();
+		TSharedPtr<FGrantEntry> Entry = MakeShared<FGrantEntry>();
 		Entry->GranteeRow = Grantee;
-		Entries.Add(Entry);
-		AppendEntrySlot(Entry);
+		Entries.Add(MoveTemp(Entry));
+	});
+}
+
+void SVerseScopeGrantsList::RebuildAllEntrySlots()
+{
+	if (!EntryRowsBox.IsValid())
+	{
+		return;
+	}
+
+	EntryRowsBox->ClearChildren();
+
+	for (const TSharedPtr<FGrantEntry>& Entry : Entries)
+	{
+		if (Entry.IsValid())
+		{
+			AppendEntrySlot(Entry.ToSharedRef());
+		}
 	}
 }
 
