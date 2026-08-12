@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
 #include "IO/IoDispatcher.h"
+#include "Misc/AESCTR.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/Paths.h"
@@ -212,7 +213,7 @@ void FIoDirectoryIndexWriter::SetFileUserData(uint32 InFileEntryIndex, uint32 In
 	FileEntries[InFileEntryIndex].UserData = InUserData;
 }
 
-void FIoDirectoryIndexWriter::Flush(TArray<uint8>& OutBuffer, FAES::FAESKey EncryptionKey)
+void FIoDirectoryIndexWriter::Flush(TArray<uint8>& OutBuffer, FAES::FAESKey EncryptionKey, EIoEncryptionMethod InMethod, FIoStoreEncryptionIV* OutIV)
 {
 	TArray<FString> StringTable;
 	StringTable.Reserve(Strings.Num());
@@ -249,7 +250,23 @@ void FIoDirectoryIndexWriter::Flush(TArray<uint8>& OutBuffer, FAES::FAESKey Encr
 			}
 		}
 
-		FAES::EncryptData(OutBuffer.GetData(), OutBuffer.Num(), EncryptionKey);
+		if (InMethod == EIoEncryptionMethod::AES_CTR)
+		{
+			checkf(OutIV != nullptr, TEXT("AES_CTR requires somewhere to return the directory index IV"));
+
+			*OutIV = FIoStoreEncryptionIV::FromKeyedContentHash(EncryptionKey, OutBuffer.GetData(), OutBuffer.Num());
+
+			uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+			OutIV->ToCounterBlock(CounterBlock);
+
+			UE::Crypto::FAES_CTR::Encrypt(TArrayView64<uint8>(OutBuffer.GetData(), OutBuffer.Num()), EncryptionKey,
+				TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+		}
+		else
+		{
+			FAES::EncryptData(OutBuffer.GetData(), OutBuffer.Num(), EncryptionKey);
+		}
 	}
 }
 
@@ -319,7 +336,7 @@ uint32 FIoDirectoryIndexWriter::AddFile(const FStringView& FileName, uint32 Dire
 class FIoDirectoryIndexReaderImpl
 {
 public:
-	FIoStatus Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey)
+	FIoStatus Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey, FIoBlockCipherParams InCipher)
 	{
 		if (InBuffer.Num() == 0)
 		{
@@ -328,8 +345,27 @@ public:
 
 		if (InDecryptionKey.IsValid())
 		{
-			TArray<uint8, TInlineAllocator<2048>> Bytes(InBuffer); // temp buffer for dencryption
-			FAES::DecryptData(Bytes.GetData(), Bytes.Num(), InDecryptionKey);
+			TArray<uint8, TInlineAllocator<2048>> Bytes(InBuffer);
+
+			if (InCipher.Method == EIoEncryptionMethod::AES_CTR)
+			{
+				if (InCipher.IV == nullptr)
+				{
+					return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("AES_CTR directory index requires the IV from the container's TOC IV section"));
+				}
+
+				uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+				InCipher.IV->ToCounterBlock(CounterBlock);
+
+				UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(Bytes.GetData(), Bytes.Num()), InDecryptionKey,
+					TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+			}
+			else
+			{
+				FAES::DecryptData(Bytes.GetData(), Bytes.Num(), InDecryptionKey);
+			}
+
 			FMemoryReaderView Ar(MakeArrayView<const uint8>(Bytes.GetData(), Bytes.Num()));
 			Ar << DirectoryIndex;
 		}
@@ -471,9 +507,9 @@ FIoDirectoryIndexReader::~FIoDirectoryIndexReader()
 	delete Impl;
 }
 
-FIoStatus FIoDirectoryIndexReader::Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey)
+FIoStatus FIoDirectoryIndexReader::Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey, FIoBlockCipherParams InCipher)
 {
-	return Impl->Initialize(InBuffer, InDecryptionKey);
+	return Impl->Initialize(InBuffer, InDecryptionKey, InCipher);
 }
 
 const FString& FIoDirectoryIndexReader::GetMountPoint() const

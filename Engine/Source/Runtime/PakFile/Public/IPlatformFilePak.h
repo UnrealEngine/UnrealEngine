@@ -20,6 +20,7 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
+#include "IO/IoEncryption.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/BigInt.h"
@@ -133,7 +134,10 @@ struct FPakChunkSignatureCheckFailedData
 };
 /** Delegate for allowing a game to restrict the accessing of non-pak files */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FFilenameSecurityDelegate, const TCHAR* /*InFilename*/);
+
+UE_DEPRECATED("6.0", "FPakCustomEncryptionDelegate only supports ECB mode and is being removed")
 DECLARE_DELEGATE_ThreeParams(FPakCustomEncryptionDelegate, uint8* /*InData*/, uint32 /*InDataSize*/, FGuid /*InEncryptionKeyGuid*/);
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FPakChunkSignatureCheckFailedHandler, const FPakChunkSignatureCheckFailedData&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FPakPrincipalSignatureTableCheckFailureHandler, const FString&);
 /** Delegate which allows a project to configure Index Pruning.  This is a delegate instead of a config file because config files are loaded after the first PakFiles */
@@ -175,6 +179,7 @@ struct FPakInfo
 		PakFile_Version_Utf8PakDirectory = 12,
 		PakFile_Version_SortedDirectoryIndex = 13, // FullDirectoryIndex stored as a flat FPakFlatDirectoryIndex.
 		PakFile_Version_PakchunkIndex = 14, // PakchunkIndex stored in the trailer so it doesn't have to be derived from the filename.
+		PakFile_Version_EncryptionMethod = 15, // EncryptionMethod recorded in the trailer, plus the index IV. Older paks are AES-ECB by definition.
 
 
 		PakFile_Version_Last,
@@ -200,6 +205,12 @@ struct FPakInfo
 	TArray<FName> CompressionMethods;
 	/** ID of the chunk this pak file is part of. INDEX_NONE if this isn't a pak chunk or was written before PakFile_Version_PakchunkIndex. */
 	int32 PakchunkIndex;
+	/** Encrytion Method for this pak. Defaults to ECB for backwards compatibility. Only used if FPakEntry::Flag_Encrypted set */
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::AES;
+	/** IV's for encrypted indicies */
+	FIoStoreEncryptionIV IndexIV;
+	FIoStoreEncryptionIV PathHashIndexIV;
+	FIoStoreEncryptionIV FullDirectoryIndexIV;
 
 	/**
 	 * Constructor.
@@ -228,6 +239,7 @@ struct FPakInfo
 		if (InVersion >= PakFile_Version_FNameBasedCompressionMethod) Size += CompressionMethodNameLen * MaxNumCompressionMethods;
 		if (InVersion >= PakFile_Version_FrozenIndex && InVersion < PakFile_Version_PathHashIndex) Size += sizeof(bool);
 		if (InVersion >= PakFile_Version_PakchunkIndex) Size += sizeof(PakchunkIndex);
+		if (InVersion >= PakFile_Version_EncryptionMethod) Size += sizeof(uint8) + 3 * FIoStoreEncryptionIV::SizeInBytes;
 
 		return Size;
 	}
@@ -339,6 +351,23 @@ struct FPakInfo
 		{
 			Ar << PakchunkIndex;
 		}
+
+		// A pak written before this version leaves EncryptionMethod at AES (i.e. ECB) for backwards compatibility
+		if (Version >= PakFile_Version_EncryptionMethod)
+		{
+			uint8 EncryptionMethodValue = static_cast<uint8>(EncryptionMethod);
+
+			Ar << EncryptionMethodValue;
+
+			if (Ar.IsLoading())
+			{
+				EncryptionMethod = static_cast<EIoEncryptionMethod>(EncryptionMethodValue);
+			}
+
+			Ar.Serialize(IndexIV.Bytes, FIoStoreEncryptionIV::SizeInBytes);
+			Ar.Serialize(PathHashIndexIV.Bytes, FIoStoreEncryptionIV::SizeInBytes);
+			Ar.Serialize(FullDirectoryIndexIV.Bytes, FIoStoreEncryptionIV::SizeInBytes);
+		}
 	}
 
 	int32 GetCompressionMethodIndex(FName CompressionMethod)
@@ -439,6 +468,8 @@ struct FPakEntry
 	uint8 Flags;
 	/** Flag is set to true when FileHeader has been checked against PakHeader. It is not serialized. */
 	mutable bool  Verified;
+	/** IV for this entry, when the pak's cipher stores one. Not serialized by this struct. */
+	FIoStoreEncryptionIV EncryptionIV;
 
 	/**
 	 * Constructor.
@@ -504,6 +535,7 @@ struct FPakEntry
 		// Offset are only in the Index and so are not compared
 		// Hash is only in the payload and so are not compared
 		// Verified is only in the payload and is mutable and so is not compared
+		// EncryptionIV is only in the Index and so is not compared
 		return Size == B.Size &&
 			UncompressedSize == B.UncompressedSize &&
 			CompressionMethodIndex == B.CompressionMethodIndex &&
@@ -523,6 +555,7 @@ struct FPakEntry
 		CompressionMethodIndex = 0;
 		Flags = Flag_None;
 		Verified = false;
+		EncryptionIV = FIoStoreEncryptionIV();
 	}
 
 	/**
@@ -1694,8 +1727,8 @@ private:
 	/* Legacy index loading function for PakFiles saved before FPakInfo::PakFile_Version_PathHashIndex */
 	bool LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap);
 
-	/* Helper function for LoadIndexInternal; each array of Index bytes read from the file needs to be independently decrypted and checked for corruption */
-	bool DecryptAndValidateIndex(FArchive& Reader, TArray<uint8>& IndexData, FSHAHash& InExpectedHash, FSHAHash& OutActualHash);
+	/* Helper function for LoadIndexInternal; each array of Index bytes read from the file needs to be independently decrypted and checked for corruption. */
+	bool DecryptAndValidateIndex(FArchive& Reader, TArray<uint8>& IndexData, const FIoStoreEncryptionIV& InIV, FSHAHash& InExpectedHash, FSHAHash& OutActualHash);
 
 	/* Manually add a file to a pak file */
 	void AddSpecialFile(const FPakEntry& Entry, const FString& Filename);
@@ -1806,7 +1839,7 @@ public:
 		return Size;
 	}
 
-	static inline void DecryptBlock(void* Data, int64 Size, const FGuid& EncryptionKeyGuid)
+	static inline void DecryptBlock(void* Data, int64 Size, const FGuid& EncryptionKeyGuid, const FIoBlockCipherParams& Cipher = FIoBlockCipherParams(), uint64 OffsetInEncryptionUnit = 0)
 	{
 		// Nothing needs to be done here
 	}
@@ -1846,6 +1879,7 @@ public:
 	void Serialize(int64 DesiredPosition, void* V, int64 Length) const
 	{
 		FGuid EncryptionKeyGuid = PakFile.GetInfo().EncryptionKeyGuid;
+		const FIoBlockCipherParams Cipher{ PakFile.GetInfo().EncryptionMethod, &PakEntry.EncryptionIV };
 		const constexpr int64 Alignment = (int64)EncryptionPolicy::Alignment;
 		const constexpr int64 AlignmentMask = ~(Alignment - 1);
 		uint8 TempBuffer[Alignment];
@@ -1857,7 +1891,7 @@ public:
 			int64 CopySize = FMath::Min(Alignment - Offset, Length);
 			PakReader->Seek(OffsetToFile + Start);
 			PakReader->Serialize(TempBuffer, Alignment);
-			EncryptionPolicy::DecryptBlock(TempBuffer, Alignment, EncryptionKeyGuid);
+			EncryptionPolicy::DecryptBlock(TempBuffer, Alignment, EncryptionKeyGuid, Cipher, Start);
 			FMemory::Memcpy(V, TempBuffer + Offset, CopySize);
 			V = (void*)((uint8*)V + CopySize);
 			DesiredPosition += CopySize;
@@ -1868,17 +1902,17 @@ public:
 		{
 			PakReader->Seek(OffsetToFile + DesiredPosition);
 		}
-		
+
 		int64 CopySize = Length & AlignmentMask;
 		PakReader->Serialize(V, CopySize);
-		EncryptionPolicy::DecryptBlock(V, CopySize, EncryptionKeyGuid);
+		EncryptionPolicy::DecryptBlock(V, CopySize, EncryptionKeyGuid, Cipher, DesiredPosition);
 		Length -= CopySize;
 		V = (void*)((uint8*)V + CopySize);
 
 		if (Length > 0)
 		{
 			PakReader->Serialize(TempBuffer, Alignment);
-			EncryptionPolicy::DecryptBlock(TempBuffer, Alignment, EncryptionKeyGuid);
+			EncryptionPolicy::DecryptBlock(TempBuffer, Alignment, EncryptionKeyGuid, Cipher, DesiredPosition + CopySize);
 			FMemory::Memcpy(V, TempBuffer, Length);
 		}
 	}
@@ -2725,8 +2759,10 @@ public:
 	// Access static delegate for loose file security
 	PAKFILE_API static FFilenameSecurityDelegate& GetFilenameSecurityDelegate();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Access static delegate for custom encryption
 	PAKFILE_API static FPakCustomEncryptionDelegate& GetPakCustomEncryptionDelegate();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FPakSigningFailureHandlerData
 	{

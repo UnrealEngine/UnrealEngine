@@ -10,6 +10,7 @@ struct FNamedAESKey
 	FString Name;
 	FGuid Guid;
 	FAES::FAESKey Key;
+	FString EncryptionMethod;
 
 	bool IsValid() const
 	{

@@ -21,6 +21,7 @@
 #include "IO/IoContainerMeta.h"
 #include "IO/IoDirectoryIndex.h"
 #include "Memory/SharedBuffer.h"
+#include "Misc/AESCTR.h"
 #include "Misc/Compression.h"
 #include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
@@ -64,6 +65,9 @@ struct FChunkBlock
 
 	/** Hash of the block data as it would be found on disk - this includes encryption alignment padding */
 	FIoHash DiskHash;
+
+	/** InitializationVector for encryption (currently in use by AES CTR) */
+	FIoStoreEncryptionIV IV;
 };
 
 struct FIoStoreWriteQueueEntry
@@ -733,6 +737,11 @@ public:
 	FSHAHash& AddBlockSignatureEntry()
 	{
 		return Toc.ChunkBlockSignatures.AddDefaulted_GetRef();
+	}
+
+	FIoStoreEncryptionIV& AddBlockEncryptionIVEntry()
+	{
+		return Toc.EncryptionIVs.AddDefaulted_GetRef();
 	}
 
 	uint8 AddCompressionMethodEntry(FName CompressionMethod)
@@ -1757,6 +1766,7 @@ private:
 		TargetToc.ChunkMetas.SetNum(ChunksNum);
 		TargetToc.CompressionBlocks.SetNum(SourceToc.CompressionBlocks.Num());
 		TargetToc.ChunkBlockSignatures.SetNum(SourceToc.ChunkBlockSignatures.Num());
+		TargetToc.EncryptionIVs.SetNum(SourceToc.EncryptionIVs.Num());
 		TargetToc.CompressionMethods = SourceToc.CompressionMethods;
 		TargetToc.DirectoryIndexBuffer = SourceToc.DirectoryIndexBuffer;
 		TargetToc.SourceHashes = SourceToc.SourceHashes;
@@ -1820,6 +1830,11 @@ private:
 				if (SourceBlockIndex < SourceToc.ChunkBlockSignatures.Num())
 				{
 					TargetToc.ChunkBlockSignatures[TargetBlockIndex] = SourceToc.ChunkBlockSignatures[SourceBlockIndex];
+				}
+
+				if (SourceBlockIndex < SourceToc.EncryptionIVs.Num())
+				{
+					TargetToc.EncryptionIVs[TargetBlockIndex] = SourceToc.EncryptionIVs[SourceBlockIndex];
 				}
 
 				UncompressedSize += SourceBlock.GetUncompressedSize();
@@ -2987,9 +3002,17 @@ public:
 				++TocEntryIndex;
 			}
 
+			FIoStoreEncryptionIV* DirectoryIndexIV = nullptr;
+
+			if (ContainerSettings.IsEncryptedWithCTR())
+			{
+				DirectoryIndexIV = &TocBuilder.AddBlockEncryptionIVEntry();
+			}
+
 			DirectoryIndexWriter.Flush(
 				TocResource.DirectoryIndexBuffer,
-				ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionKey : FAES::FAESKey());
+				ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionKey : FAES::FAESKey(),
+				ContainerSettings.EncryptionMethod, DirectoryIndexIV);
 		}
 
 		if (WriterContext->GetSettings().bContainerMetaEnabled)
@@ -3617,7 +3640,20 @@ private:
 
 			if (ContainerSettings.IsEncrypted())
 			{
-				FAES::EncryptData(Block.IoBuffer->Data(), static_cast<uint32>(Block.DiskSize), ContainerSettings.EncryptionKey);
+				if (ContainerSettings.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+				{
+					uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+					Block.IV = FIoStoreEncryptionIV::FromKeyedContentHash(ContainerSettings.EncryptionKey, Block.IoBuffer->Data(), Block.DiskSize);
+					Block.IV.ToCounterBlock(CounterBlock);
+
+					UE::Crypto::FAES_CTR::Encrypt(TArrayView64<uint8>(Block.IoBuffer->Data(), static_cast<int64>(Block.DiskSize)),
+									ContainerSettings.EncryptionKey, TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+				}
+				else
+				{
+					FAES::EncryptData(Block.IoBuffer->Data(), static_cast<uint32>(Block.DiskSize), ContainerSettings.EncryptionKey);
+				}
 			}
 
 			if (ContainerSettings.IsSigned())
@@ -3768,6 +3804,11 @@ private:
 			BlockEntry.SetCompressedSize(uint32(ChunkBlock.CompressedSize));
 			BlockEntry.SetUncompressedSize(uint32(ChunkBlock.UncompressedSize));
 			BlockEntry.SetCompressionMethodIndex(TocBuilder.AddCompressionMethodEntry(ChunkBlock.CompressionMethod));
+
+			if (ContainerSettings.IsEncryptedWithCTR())
+			{
+				TocBuilder.AddBlockEncryptionIVEntry() = ChunkBlock.IV;
+			}
 
 			// We do this here so that we get the total size of data excluding the encryption alignment
 			TotalEntryCompressedSize += ChunkBlock.CompressedSize;

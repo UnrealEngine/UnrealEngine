@@ -21,6 +21,7 @@
 #include "HAL/FileManagerGeneric.h"
 #include "SignedArchiveReader.h"
 #include "Misc/AES.h"
+#include "Misc/AESCTR.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "Async/AsyncFileHandle.h"
 #include "Templates/Greater.h"
@@ -442,20 +443,48 @@ DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("PakCache Decrypt Time"), STAT_PakCache_Decr
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("PakCache Async Decrypts (Compressed Path)"), STAT_PakCache_CompressedDecrypts, STATGROUP_PakFile);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("PakCache Async Decrypts (Uncompressed Path)"), STAT_PakCache_UncompressedDecrypts, STATGROUP_PakFile);
 
-void DecryptData(uint8* InData, uint64 InDataSize, FGuid InEncryptionKeyGuid)
+/**
+ * Decrypts InDataSize bytes, starting InOffsetInEncryptionUnit bytes into the unit.
+ *
+ * A pak's encryption unit is a whole entry payload, not a fixed size block.
+ */
+void DecryptData(uint8* InData, uint64 InDataSize, FGuid InEncryptionKeyGuid, const FIoBlockCipherParams& InCipher, uint64 InOffsetInEncryptionUnit)
 {
 	uint32 DataSize = IntCastChecked<uint32>(InDataSize);
-	if (FPakPlatformFile::GetPakCustomEncryptionDelegate().IsBound())
+	const bool bCustomHandlerApplies = InCipher.Method == EIoEncryptionMethod::AES && FPakPlatformFile::GetPakCustomEncryptionDelegate().IsBound();
+
+	// Deprecated, but kept for backwards compatibility with ECB
+	if (bCustomHandlerApplies)
 	{
 		FPakPlatformFile::GetPakCustomEncryptionDelegate().Execute(InData, DataSize, InEncryptionKeyGuid);
 	}
 	else
 	{
 		SCOPE_SECONDS_ACCUMULATOR(STAT_PakCache_DecryptTime);
+
 		FAES::FAESKey Key;
+
 		FPakPlatformFile::GetPakEncryptionKey(Key, InEncryptionKeyGuid);
+
 		check(Key.IsValid());
-		FAES::DecryptData(InData, DataSize, Key);
+
+		if (InCipher.Method == EIoEncryptionMethod::AES_CTR)
+		{
+			// The counter advances one step per 16 bytes, so a slice can only start on a block boundary.
+			check(IsAligned(InOffsetInEncryptionUnit, FAES::AESBlockSize));
+			check(InCipher.IV != nullptr);
+
+			uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+			InCipher.IV->ToCounterBlock(CounterBlock, IntCastChecked<uint32>(InOffsetInEncryptionUnit / FAES::AESBlockSize));
+
+			UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(InData, static_cast<int64>(DataSize)), Key,
+				TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+		}
+		else
+		{
+			FAES::DecryptData(InData, DataSize, Key);
+		}
 	}
 }
 
@@ -2823,14 +2852,22 @@ class FPakEncryptedReadRequest : public FPakReadRequestBase
 	int64 OriginalOffset;
 	int64 OriginalSize;
 	FGuid EncryptionKeyGuid;
+	EIoEncryptionMethod EncryptionMethod;
+	FIoStoreEncryptionIV EncryptionIV;
+	int64 OffsetInEncryptionUnit;
 
 public:
 
-	FPakEncryptedReadRequest(FPakFile* InActualPakFile, FName InPakFile, int64 PakFileSize, FAsyncFileCallBack* CompleteCallback, int64 InPakFileStartOffset, int64 InFileOffset, int64 InBytesToRead, EAsyncIOPriorityAndFlags InPriorityAndFlags, uint8* UserSuppliedMemory, const FGuid& InEncryptionKeyGuid, bool bInInternalRequest = false, FCachedAsyncBlock* InBlockPtr = nullptr)
+	FPakEncryptedReadRequest(FPakFile* InActualPakFile, FName InPakFile, int64 PakFileSize, FAsyncFileCallBack* CompleteCallback, int64 InPakFileStartOffset, int64 InFileOffset,
+					int64 InBytesToRead, EAsyncIOPriorityAndFlags InPriorityAndFlags, uint8* UserSuppliedMemory, const FGuid& InEncryptionKeyGuid,
+					EIoEncryptionMethod InEncryptionMethod, const FIoStoreEncryptionIV& InEncryptionIV, bool bInInternalRequest = false, FCachedAsyncBlock* InBlockPtr = nullptr)
 		: FPakReadRequestBase(InPakFile, PakFileSize, CompleteCallback, InPakFileStartOffset + InFileOffset, InBytesToRead, InPriorityAndFlags, UserSuppliedMemory, bInInternalRequest, InBlockPtr)
 		, OriginalOffset(InPakFileStartOffset + InFileOffset)
 		, OriginalSize(InBytesToRead)
 		, EncryptionKeyGuid(InEncryptionKeyGuid)
+		, EncryptionMethod(InEncryptionMethod)
+		, EncryptionIV(InEncryptionIV)
+		, OffsetInEncryptionUnit(AlignDown(InFileOffset, FAES::AESBlockSize))
 	{
 		Offset = InPakFileStartOffset + AlignDown(InFileOffset, FAES::AESBlockSize);
 		BytesToRead = Align(InFileOffset + InBytesToRead, FAES::AESBlockSize) - AlignDown(InFileOffset, FAES::AESBlockSize);
@@ -2889,17 +2926,19 @@ public:
 				check(Memory);
 				INC_DWORD_STAT(STAT_PakCache_UncompressedDecrypts);
 
+				const FIoBlockCipherParams Cipher{ EncryptionMethod, &EncryptionIV };
+
 				if (OversizedBuffer)
 				{
 					check(IsAligned(BytesToRead, FAES::AESBlockSize));
-					DecryptData(OversizedBuffer, BytesToRead, EncryptionKeyGuid);
+					DecryptData(OversizedBuffer, BytesToRead, EncryptionKeyGuid, Cipher, OffsetInEncryptionUnit);
 					FMemory::Memcpy(Memory, OversizedBuffer + (OriginalOffset - Offset), OriginalSize);
 					FMemory::Free(OversizedBuffer);
 				}
 				else
 				{
 					check(IsAligned(OriginalSize, FAES::AESBlockSize));
-					DecryptData(Memory, OriginalSize, EncryptionKeyGuid);
+					DecryptData(Memory, OriginalSize, EncryptionKeyGuid, Cipher, OffsetInEncryptionUnit);
 				}
 			}
 		}
@@ -3270,8 +3309,19 @@ class FPakAsyncReadFileHandle final : public IAsyncReadFileHandle
 	FName CompressionMethod;
 	int64 CompressedChunkOffset;
 	FGuid EncryptionKeyGuid;
+	EIoEncryptionMethod EncryptionMethod;
 
 	TMap<FCachedAsyncBlock*, FPakProcessedReadRequest*> OutstandingCancelMapBlock;
+
+	/**
+	 * Offset of a compression block in the encryption unit
+	 */
+	uint64 GetBlockOffsetInEncryptionUnit(int32 BlockIndex) const
+	{
+		check(FileEntry.CompressionBlocks.IsValidIndex(BlockIndex));
+
+		return static_cast<uint64>(FileEntry.CompressionBlocks[BlockIndex].CompressedStart - FileEntry.CompressionBlocks[0].CompressedStart);
+	}
 
 	FCachedAsyncBlock& GetBlock(int32 Index)
 	{
@@ -3293,6 +3343,7 @@ public:
 		, NumLiveRawRequests(0)
 		, CompressedChunkOffset(0)
 		, EncryptionKeyGuid(InPakFile->GetInfo().EncryptionKeyGuid)
+		, EncryptionMethod(InPakFile->GetInfo().EncryptionMethod)
 	{
 		OffsetInPak = FileEntry.Offset + FileEntry.GetSerializedSize(InPakFile->GetInfo().Version);
 		UncompressedFileSize = FileEntry.UncompressedSize;
@@ -3379,7 +3430,7 @@ public:
 			if (FileEntry.IsEncrypted())
 			{
 				// Note that the lifetime of FPakEncryptedReadRequest is within our lifetime, so we can send the raw pointer in
-				return new FPakEncryptedReadRequest(ActualPakFile, PakFile, PakFileSize, CompleteCallback, OffsetInPak, Offset, BytesToRead, PriorityAndFlags, UserSuppliedMemory, EncryptionKeyGuid);
+				return new FPakEncryptedReadRequest(ActualPakFile, PakFile, PakFileSize, CompleteCallback, OffsetInPak, Offset, BytesToRead, PriorityAndFlags, UserSuppliedMemory, EncryptionKeyGuid, EncryptionMethod, FileEntry.EncryptionIV);
 			}
 			else
 			{
@@ -3505,11 +3556,13 @@ public:
 #endif
 
 
+			const FIoBlockCipherParams Cipher{ EncryptionMethod, &FileEntry.EncryptionIV };
+
 			if (FileEntry.IsEncrypted())
 			{
 				INC_DWORD_STAT(STAT_PakCache_CompressedDecrypts);
 				check(IsAligned(Block.RawSize, FAES::AESBlockSize));
-				DecryptData(Block.Raw, Block.RawSize, EncryptionKeyGuid);
+				DecryptData(Block.Raw, Block.RawSize, EncryptionKeyGuid, Cipher, GetBlockOffsetInEncryptionUnit(Block.BlockIndex));
 			}
 
 			check(Block.ProcessedSize > 0);
@@ -3569,7 +3622,7 @@ public:
 
 				if (FileEntry.IsEncrypted())
 				{
-					DecryptData(TempBuffer, Block.RawSize, EncryptionKeyGuid);
+					DecryptData(TempBuffer, Block.RawSize, EncryptionKeyGuid, Cipher, GetBlockOffsetInEncryptionUnit(Block.BlockIndex));
 				}
 				if (FMemory::Memcmp(TempBuffer, Block.Raw, Block.DecompressionRawSize) != 0)
 				{
@@ -4047,10 +4100,10 @@ public:
 		return Align(Size, Alignment);
 	}
 
-	static FORCEINLINE void DecryptBlock(void* Data, int64 Size, const FGuid& EncryptionKeyGuid)
+	static FORCEINLINE void DecryptBlock(void* Data, int64 Size, const FGuid& EncryptionKeyGuid, const FIoBlockCipherParams& Cipher, uint64 OffsetInEncryptionUnit)
 	{
 		INC_DWORD_STAT(STAT_PakCache_SyncDecrypts);
-		DecryptData((uint8*)Data, Size, EncryptionKeyGuid);
+		DecryptData((uint8*)Data, Size, EncryptionKeyGuid, Cipher, OffsetInEncryptionUnit);
 	}
 };
 
@@ -4178,12 +4231,14 @@ public:
 		int64				CopyOffset;
 		int64				CopyLength;
 		FGuid				EncryptionKeyGuid;
+		FIoBlockCipherParams		Cipher;
+		uint64				OffsetInEncryptionUnit = 0;
 
 		void DoWork()
 		{
 			// Decrypt and Uncompress from memory to memory.
 			int64 EncryptionSize = EncryptionPolicy::AlignReadRequest(CompressedSize);
-			EncryptionPolicy::DecryptBlock(CompressedBuffer, EncryptionSize, EncryptionKeyGuid);
+			EncryptionPolicy::DecryptBlock(CompressedBuffer, EncryptionSize, EncryptionKeyGuid, Cipher, OffsetInEncryptionUnit);
 			FCompression::UncompressMemory(CompressionFormat, UncompressedBuffer, UncompressedSize, CompressedBuffer, CompressedSize);
 			if (CopyOut)
 			{
@@ -4307,6 +4362,8 @@ public:
 
 				FPakUncompressTask& TaskDetails = UncompressTask.GetTask();
 				TaskDetails.EncryptionKeyGuid = PakFile.GetInfo().EncryptionKeyGuid;
+				TaskDetails.Cipher = FIoBlockCipherParams{ PakFile.GetInfo().EncryptionMethod, &PakEntry.EncryptionIV };
+				TaskDetails.OffsetInEncryptionUnit = static_cast<uint64>(Block.CompressedStart - PakEntry.CompressionBlocks[0].CompressedStart);
 
 				if (DirectCopyStart == 0 && Length >= CompressionBlockSize)
 				{
@@ -5303,11 +5360,13 @@ FFilenameSecurityDelegate& FPakPlatformFile::GetFilenameSecurityDelegate()
 	return Delegate;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FPakCustomEncryptionDelegate& FPakPlatformFile::GetPakCustomEncryptionDelegate()
 {
 	static FPakCustomEncryptionDelegate Delegate;
 	return Delegate;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FPakPlatformFile::FPakSigningFailureHandlerData& FPakPlatformFile::GetPakSigningFailureHandlerData()
 {

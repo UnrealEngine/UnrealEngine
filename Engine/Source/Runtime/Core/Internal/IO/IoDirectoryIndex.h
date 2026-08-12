@@ -9,6 +9,7 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "IO/IoChunkEncoding.h"
 #include "Misc/AES.h"
 
 class FArchive;
@@ -56,9 +57,13 @@ public:
 	CORE_API uint32 AddFile(const FStringView& InFileName);
 	CORE_API void SetFileUserData(uint32 InFileEntryIndex, uint32 InUserData);
 
-	// Flush() can be called only once, because afterwards contents of Strings member
-	// will be empty as all strings have been moved away
-	CORE_API void Flush(TArray<uint8>& OutBuffer, FAES::FAESKey InEncryptionKey);
+	/**
+	 * Flush() can be called only once, because afterwards contents of Strings member will be empty as all strings have been moved away
+	 *
+	 * InMethod defaults to ECB, but for CTR mode OutIV must be specified and stored by the caller.
+	 */
+	CORE_API void Flush(TArray<uint8>& OutBuffer, FAES::FAESKey InEncryptionKey, EIoEncryptionMethod InMethod=EIoEncryptionMethod::AES,
+				FIoStoreEncryptionIV* OutIV=nullptr);
 
 private:
 	uint32 GetDirectory(uint32 DirectoryName, uint32 Parent);

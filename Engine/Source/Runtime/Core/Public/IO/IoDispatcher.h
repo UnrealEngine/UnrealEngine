@@ -21,6 +21,7 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoDispatcherPriority.h"
+#include "IO/IoEncryption.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
 #include "Logging/LogMacros.h"
@@ -424,7 +425,7 @@ class FIoDirectoryIndexReader
 public:
 	CORE_API FIoDirectoryIndexReader();
 	CORE_API ~FIoDirectoryIndexReader();
-	CORE_API FIoStatus Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey);
+	CORE_API FIoStatus Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey, FIoBlockCipherParams InCipher = FIoBlockCipherParams());
 
 	CORE_API const FString& GetMountPoint() const;
 	CORE_API FIoDirectoryIndexHandle GetChildDirectory(FIoDirectoryIndexHandle Directory) const;
@@ -466,6 +467,10 @@ struct FIoContainerSettings
 	EIoContainerFlags ContainerFlags = EIoContainerFlags::None;
 	FGuid EncryptionKeyGuid;
 	FAES::FAESKey EncryptionKey;
+
+	/** Cipher to encrypt this container with, defaults to AES-ECB. Only meaningful when ContainerFlags says Encrypted */
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::AES;
+
 	FRSAKeyHandle SigningKey;
 	bool bGenerateDiffPatch = false;
 
@@ -477,6 +482,11 @@ struct FIoContainerSettings
 	bool IsEncrypted() const
 	{
 		return !!(ContainerFlags & EIoContainerFlags::Encrypted);
+	}
+
+	bool IsEncryptedWithCTR() const
+	{
+		return IsEncrypted() && EncryptionMethod == EIoEncryptionMethod::AES_CTR;
 	}
 
 	bool IsSigned() const
@@ -588,6 +598,7 @@ public:
 	CORE_API uint32 GetVersion() const;
 	CORE_API EIoContainerFlags GetContainerFlags() const;
 	CORE_API FGuid GetEncryptionKeyGuid() const;
+	CORE_API EIoEncryptionMethod GetEncryptionMethod() const;
 	CORE_API int32 GetChunkCount() const;
 	CORE_API FString GetContainerName() const; // The container name is the base filename of ContainerPath, e.g. "global".
 

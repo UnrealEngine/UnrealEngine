@@ -25,7 +25,7 @@ struct FAES_CTR
 	 */
 	static CORE_API void Encrypt(TArrayView64<uint8> Data, const FAES::FAESKey& Key, TConstArrayView64<uint8> InitializationVector);
 
-	void Decrypt(TArrayView64<uint8> Data, const FAES::FAESKey& Key, TConstArrayView64<uint8> InitializationVector)
+	static void Decrypt(TArrayView64<uint8> Data, const FAES::FAESKey& Key, TConstArrayView64<uint8> InitializationVector)
 	{
 		Encrypt(Data, Key, InitializationVector);
 	}

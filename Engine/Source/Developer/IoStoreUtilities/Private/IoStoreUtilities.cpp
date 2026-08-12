@@ -1950,7 +1950,7 @@ TArray<TUniquePtr<FIoStoreReader>> CreatePatchSourceReaders(const TArray<FString
 	return Readers;
 }
 
-static void InitializeContainerTargetsAndPackages(
+static bool InitializeContainerTargetsAndPackages(
 	const FIoStoreArguments& Arguments,
 	TArray<FCookedPackage*>& Packages,
 	FPackageNameMap& PackageNameMap,
@@ -2405,6 +2405,20 @@ static void InitializeContainerTargetsAndPackages(
 			FGuid::Parse(ContainerSource.EncryptionKeyOverrideGuid, ContainerTarget->EncryptionKeyGuid);
 		}
 
+		if (!ContainerSource.EncryptionMethodOverride.IsEmpty() && !LexTryParseString(ContainerTarget->EncryptionMethod, *ContainerSource.EncryptionMethodOverride))
+		{
+			UE_LOGF(LogIoStore, Error, "Unrecognized encryption method '%ls' for container '%ls'", *ContainerSource.EncryptionMethodOverride,
+				*ContainerSource.Name.ToString());
+
+			return false;
+		}
+
+		if (EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::OnDemand) && ContainerTarget->EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+		{
+			UE_LOGF(LogIoStore, Error, "AES-CTR is not yet supported for on-demand containers ('%ls').", *ContainerSource.Name.ToString());
+			return false;
+		}
+
 		ContainerTarget->PatchSourceReaders = CreatePatchSourceReaders(ContainerSource.PatchSourceContainerFiles, Arguments);
 
 		{
@@ -2539,6 +2553,8 @@ static void InitializeContainerTargetsAndPackages(
 	{
 		return A->GlobalPackageId < B->GlobalPackageId;
 	});
+
+	return true;
 };
 
 struct FDetectDuplicatesStats
@@ -5510,7 +5526,11 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	UE_LOGF(LogIoStore, Display, "Creating container targets...");
 	{
 		IOSTORE_CPU_SCOPE(CreateContainerTargets);
-		InitializeContainerTargetsAndPackages(Arguments, Packages, PackageNameMap, PackageIdMap, ContainerTargets);
+
+		if (!InitializeContainerTargetsAndPackages(Arguments, Packages, PackageNameMap, PackageIdMap, ContainerTargets))
+		{
+			return -1;
+		}
 	}
 
 	TUniquePtr<FIoStoreWriterContext> IoStoreWriterContext;
@@ -5573,6 +5593,35 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 					{
 						ContainerSettings.EncryptionKeyGuid = ContainerTarget->EncryptionKeyGuid;
 						ContainerSettings.EncryptionKey = Key->Key;
+						ContainerSettings.EncryptionMethod = ContainerTarget->EncryptionMethod;
+
+						if (ContainerSettings.EncryptionMethod == EIoEncryptionMethod::None)
+						{
+							UE_LOGF(LogIoStore, Error, "Container '%ls' is encrypted but its encryption method is %ls.",
+								*ContainerTarget->Name.ToString(), LexToString(EIoEncryptionMethod::None));
+							return -1;
+						}
+
+						// Since unspecified EncryptionMethod = ECB, cross-reference multiple EncryptionMethod sources for consistency
+						EIoEncryptionMethod ExpectedMethod = EIoEncryptionMethod::AES;
+						const bool bKeyChainStatesMethod = !Key->EncryptionMethod.IsEmpty();
+
+						if (bKeyChainStatesMethod && !LexTryParseString(ExpectedMethod, *Key->EncryptionMethod))
+						{
+							UE_LOGF(LogIoStore, Error, "Unrecognized encryption method '%ls' in the keychain for key '%ls'",
+								*Key->EncryptionMethod, *Key->Name);
+
+							return -1;
+						}
+
+						if (bKeyChainStatesMethod && ContainerSettings.EncryptionMethod != ExpectedMethod)
+						{
+							UE_LOGF(LogIoStore, Error, "Container '%ls' is being written with %ls but the keychain records %ls for key '%ls'.",
+								*ContainerTarget->Name.ToString(), LexToString(ContainerSettings.EncryptionMethod), LexToString(ExpectedMethod),
+								*Key->Name);
+
+							return -1;
+						}
 					}
 					else
 					{
@@ -6446,6 +6495,7 @@ bool DumpIoStoreContainerInfo(const TCHAR* InContainerFilename, const FKeyChain&
 	if (bIsEncrypted)
 	{
 		UE_LOGF(LogIoStore, Display, "    EncryptionKeyGuid: %ls", *Reader->GetEncryptionKeyGuid().ToString());
+		UE_LOGF(LogIoStore, Display, "    EncryptionMethod: %ls", LexToString(Reader->GetEncryptionMethod()));
 	}
 	bool bIsCompressed = EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Compressed);
 	UE_LOGF(LogIoStore, Display, "    Compressed: %d", bIsCompressed);
@@ -6497,6 +6547,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		if (EnumHasAnyFlags(TargetContainerFlags, EIoContainerFlags::Encrypted))
 		{
 			ContainerSettings.ContainerFlags |= EIoContainerFlags::Encrypted;
+			ContainerSettings.EncryptionMethod = TargetReader->GetEncryptionMethod();
 			const FNamedAESKey* Key = Arguments.KeyChain.GetEncryptionKeys().Find(TargetReader->GetEncryptionKeyGuid());
 			if (!Key)
 			{
@@ -9587,6 +9638,7 @@ bool SignIoStoreContainer(const TCHAR* InContainerFilename, const FRSAKeyHandle 
 	ContainerSettings.ContainerId = TocResource.Header.ContainerId;
 	ContainerSettings.ContainerFlags = TocResource.Header.ContainerFlags | EIoContainerFlags::Signed;
 	ContainerSettings.EncryptionKeyGuid = TocResource.Header.EncryptionKeyGuid;
+	ContainerSettings.EncryptionMethod = TocResource.Header.EncryptionMethod;
 	ContainerSettings.SigningKey = InSigningKey;
 
 	TIoStatusOr<uint64> WriteStatus = FIoStoreTocResource::Write(*TempOutputPath, TocResource, TocResource.Header.CompressionBlockSize, TocResource.Header.PartitionSize, ContainerSettings);
@@ -10266,6 +10318,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 					return false;
 				}
 				FParse::Value(*Command, TEXT("EncryptionKeyOverrideGuid="), ContainerSpec.EncryptionKeyOverrideGuid);
+				FParse::Value(*Command, TEXT("EncryptionMethodOverride="), ContainerSpec.EncryptionMethodOverride);
 			}
 		}
 	}
@@ -10767,6 +10820,10 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			if (ContainerSpec.EncryptionKeyOverrideGuid.IsEmpty() && !ContainerChunk.EncryptionKeyGuid.IsEmpty())
 			{
 				ContainerSpec.EncryptionKeyOverrideGuid = ContainerChunk.EncryptionKeyGuid;
+			}
+			if (ContainerSpec.EncryptionMethodOverride.IsEmpty() && !ContainerChunk.EncryptionMethod.IsEmpty())
+			{
+				ContainerSpec.EncryptionMethodOverride = ContainerChunk.EncryptionMethod;
 			}
 
 			ContainerSpec.SourceFiles.Reserve(ContainerSpec.SourceFiles.Num() + ContainerChunk.Files.Num());

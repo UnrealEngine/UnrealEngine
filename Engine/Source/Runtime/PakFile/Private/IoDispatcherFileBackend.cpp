@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoDispatcherFileBackend.h"
+#include "Misc/AESCTR.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeRWLock.h"
@@ -770,6 +771,8 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 	ContainerFile.CompressionBlocks		= MoveTemp(TocResource.CompressionBlocks);
 	ContainerFile.ContainerFlags		= TocResource.Header.ContainerFlags;
 	ContainerFile.EncryptionKeyGuid		= TocResource.Header.EncryptionKeyGuid;
+	ContainerFile.EncryptionMethod		= TocResource.Header.EncryptionMethod;
+	ContainerFile.EncryptionIVs			= MoveTemp(TocResource.EncryptionIVs);
 	ContainerFile.BlockSignatureTable	= MoveTemp(TocResource.ChunkBlockSignatures);
 	ContainerFile.ContainerInstanceId	= ++GlobalContainerInstanceId;
 
@@ -972,7 +975,19 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bRe
 			}
 			if (bEncrypted)
 			{
-				FAES::DecryptData(BlockData, uint32(BlockSize), ContainerFile.EncryptionKey);
+				if (ContainerFile.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+				{
+					uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+					ContainerFile.EncryptionIVs[CompressedBlockIndex].ToCounterBlock(CounterBlock);
+
+					UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(BlockData, static_cast<int64>(BlockSize)), ContainerFile.EncryptionKey,
+						TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+				}
+				else
+				{
+					FAES::DecryptData(BlockData, uint32(BlockSize), ContainerFile.EncryptionKey);
+				}
 			}
 			BlockData += BlockSize;
 		}
@@ -1753,7 +1768,21 @@ void FFileIoStore::ScatterBlock(FFileIoStoreCompressedBlock* CompressedBlock, bo
 
 		if (CompressedBlock->EncryptionKey.IsValid())
 		{
-			FAES::DecryptData(CompressedBuffer, CompressedBlock->RawSize, CompressedBlock->EncryptionKey);
+			if (CompressedBlock->Cipher.Method == EIoEncryptionMethod::AES_CTR)
+			{
+				check(CompressedBlock->Cipher.IV != nullptr);
+
+				uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+				CompressedBlock->Cipher.IV->ToCounterBlock(CounterBlock);
+
+				UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(CompressedBuffer, static_cast<int64>(CompressedBlock->RawSize)), CompressedBlock->EncryptionKey,
+					TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+			}
+			else
+			{
+				FAES::DecryptData(CompressedBuffer, CompressedBlock->RawSize, CompressedBlock->EncryptionKey);
+			}
 		}
 		uint8* UncompressedBuffer;
 		if (CompressedBlock->CompressionMethod.IsNone())
@@ -2223,6 +2252,11 @@ void FFileIoStore::ReadBlocks(FFileIoStoreResolvedRequest& ResolvedRequest)
 		if (bCompressedBlockWasAdded)
 		{
 			CompressedBlock->EncryptionKey = ContainerFile->EncryptionKey;
+			if (ContainerFile->EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+			{
+				CompressedBlock->Cipher.Method	= EIoEncryptionMethod::AES_CTR;
+				CompressedBlock->Cipher.IV		= &ContainerFile->EncryptionIVs[CompressedBlockIndex];
+			}
 			const FIoStoreTocCompressedBlockEntry& CompressionBlockEntry = ContainerFile->CompressionBlocks[CompressedBlockIndex];
 			CompressedBlock->UncompressedSize = CompressionBlockEntry.GetUncompressedSize();
 			CompressedBlock->CompressedSize = CompressionBlockEntry.GetCompressedSize();

@@ -161,6 +161,7 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 			Container.Name = FString::Printf(TEXT("pakchunk%u"), Container.ContainerChunkId);
 		}
 		Container.EncryptionKeyGuid = FString(ChunkObj["encguid"].AsString());
+		Container.EncryptionMethod = FString(ChunkObj["encmode"].AsString());
 		Container.Path = FString(ChunkObj["path"].AsString());
 		Container.bOnDemand = ChunkObj["ondemand"].AsBool(false);
 		Container.bIsIAD = ChunkObj["iad"].AsBool(false);

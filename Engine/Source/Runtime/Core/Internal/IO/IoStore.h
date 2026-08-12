@@ -7,8 +7,10 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "HAL/Platform.h"
 #include "HAL/UnrealMemory.h"
+#include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoDispatcher.h"
+#include "IO/IoEncryption.h"
 #include "IO/IoOffsetLength.h"
 #include "Logging/LogMacros.h"
 #include "Misc/EnumClassFlags.h"
@@ -34,6 +36,7 @@ enum class EIoStoreTocVersion : uint8
 	RemovedOnDemandMetaData,
 	ReplaceIoChunkHashWithIoHash,
 	AddedSourceHashes,
+	ContainerEncryptionMethod,
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1
 };
@@ -61,13 +64,15 @@ struct FIoStoreTocHeader
 	FIoContainerId ContainerId;
 	FGuid	EncryptionKeyGuid;
 	EIoContainerFlags ContainerFlags;
-	uint8	Reserved3 = 0;
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::None;
 	uint16	Reserved4 = 0;
 	uint32	TocChunkPerfectHashSeedsCount = 0;
 	uint64	PartitionSize = 0;
 	uint32	TocChunksWithoutPerfectHashCount = 0;
 	uint32	TocSourceHashCount = 0;
-	uint64	Reserved8[5] = { 0 };
+	uint32	EncryptionIVCount = 0;
+	uint32	Reserved8 = 0;
+	uint64	Reserved9[4] = { 0 };
 
 	void MakeMagic()
 	{
@@ -284,6 +289,7 @@ struct FIoStoreTocResourceView
 	TConstArrayView<int32> ChunkPerfectHashSeeds;
 	TConstArrayView<int32> ChunkIndicesWithoutPerfectHash;
 	TConstArrayView<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
+	TConstArrayView<FIoStoreEncryptionIV> EncryptionIVs;
 
 	TArray<FName> CompressionMethods;
 	FSHAHash SignatureHash;
@@ -292,6 +298,16 @@ struct FIoStoreTocResourceView
 	TConstArrayView<FIoStoreTocEntryMeta> ChunkMetas;
 	TArray<FIoStoreTocEntryMeta> LegacyChunkMetas; // For Version < EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash otherwise empty
 	TConstArrayView<FIoStoreTocSourceHashEntry> SourceHashes;
+
+	const FIoStoreEncryptionIV& GetBlockIV(int32 BlockIndex) const
+	{
+		return EncryptionIVs[BlockIndex];
+	}
+
+	const FIoStoreEncryptionIV& GetDirectoryIndexIV() const
+	{
+		return EncryptionIVs.Last();
+	}
 
 	[[nodiscard]] CORE_API static FIoStatus Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocResourceStorage);
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
@@ -316,6 +332,9 @@ struct FIoStoreTocResource
 
 	TArray<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
 
+	/** One IV per Compression Block and +1 for Directory Index. Empty when EncryptionMode does not use an IV */
+	TArray<FIoStoreEncryptionIV> EncryptionIVs;
+
 	TArray<FName> CompressionMethods;
 
 	FSHAHash SignatureHash;
@@ -327,6 +346,16 @@ struct FIoStoreTocResource
 	TArray<FIoStoreTocEntryMeta> ChunkMetas;
 
 	TArray<FIoStoreTocSourceHashEntry> SourceHashes;
+
+	const FIoStoreEncryptionIV& GetBlockIV(int32 BlockIndex) const
+	{
+		return EncryptionIVs[BlockIndex];
+	}
+
+	const FIoStoreEncryptionIV& GetDirectoryIndexIV() const
+	{
+		return EncryptionIVs.Last();
+	}
 
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
 
@@ -340,7 +369,7 @@ struct FIoStoreTocResource
 };
 
 /**
- * This is the next level up from FIoStoreTocResource - it loads the toc but also resolves the directory index so you get 
+ * This is the next level up from FIoStoreTocResource - it loads the toc but also resolves the directory index so you get
  * filenames. If you don't need that, use FIoStoreTocResource.
 */
 class IIoStoreTocReader

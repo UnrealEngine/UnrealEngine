@@ -26,7 +26,7 @@ LLM_DEFINE_TAG(PakSharedReaders);
 
 int32	GetPakchunkIndexFromPakFile(const FString&);
 bool	ShouldCheckPak();
-void	DecryptData(uint8*, uint64, FGuid);
+void	DecryptData(uint8*, uint64, FGuid, const FIoBlockCipherParams&, uint64);
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 bool FPakFile::bSomePakNeedsPruning = false;
@@ -408,6 +408,39 @@ void FPakFile::LoadIndex(FArchive& Reader)
 	}
 }
 
+/** Checks the offsets AES-CTR readers seek by: each block's distance from block 0 within the entry. */
+static bool ArePakEntryCompressionBlockOffsetsValid(const FPakEntry& PakEntry)
+{
+	if (!PakEntry.IsEncrypted() || PakEntry.CompressionBlocks.Num() == 0)
+	{
+		return true;
+	}
+
+	const int64 FirstBlockStart = PakEntry.CompressionBlocks[0].CompressedStart;
+
+	if (FirstBlockStart < 0)
+	{
+		return false;
+	}
+
+	for (const FPakCompressedBlock& Block : PakEntry.CompressionBlocks)
+	{
+		if (Block.CompressedStart < FirstBlockStart)
+		{
+			return false;
+		}
+
+		const int64 OffsetInEncryptionUnit = Block.CompressedStart - FirstBlockStart;
+
+		if (!IsAligned(OffsetInEncryptionUnit, FAES::AESBlockSize))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap,
 	FDirectoryTreeIndex& OutDirectoryTree, FDirectoryIndex& OutPrunedDirectoryTMap,
 	FDirectoryTreeIndex& OutPrunedDirectoryTree, bool bStoreDirectoryTMap, bool bStoreDirectoryTree)
@@ -440,7 +473,7 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 	FSHAHash ComputedHash;
 	{
 		SCOPED_BOOT_TIMING("PakFile_HashPrimaryIndex");
-		if (!DecryptAndValidateIndex(Reader, PrimaryIndexData, Info.IndexHash, ComputedHash))
+		if (!DecryptAndValidateIndex(Reader, PrimaryIndexData, Info.IndexIV, Info.IndexHash, ComputedHash))
 		{
 			UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
 			UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
@@ -525,6 +558,25 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 		{
 			FileEntries[FileIndex].Serialize(PrimaryIndexReader, Info.Version);
 		}
+
+		if (EncryptionMethodNeedsStoredIVs(Info.EncryptionMethod))
+		{
+			for (int32 FileIndex = 0; FileIndex < FilesNum; ++FileIndex)
+			{
+				PrimaryIndexReader.Serialize(FileEntries[FileIndex].EncryptionIV.Bytes, FIoStoreEncryptionIV::SizeInBytes);
+			}
+
+			for (int32 FileIndex = 0; FileIndex < FilesNum; ++FileIndex)
+			{
+				if (!ArePakEntryCompressionBlockOffsetsValid(FileEntries[FileIndex]))
+				{
+					UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
+					UE_LOGF(LogPakFile, Log, " Entry %d of %d has misaligned compression block offsets.", FileIndex, FilesNum);
+
+					return false;
+				}
+			}
+		}
 	}
 
 	// Decide which SecondaryIndex(es) to load
@@ -592,7 +644,7 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 
 		{
 			SCOPED_BOOT_TIMING("PakFile_HashPathHashIndex");
-			if (!DecryptAndValidateIndex(Reader, PathHashIndexData, PathHashIndexHash, ComputedHash))
+			if (!DecryptAndValidateIndex(Reader, PathHashIndexData, Info.PathHashIndexIV, PathHashIndexHash, ComputedHash))
 			{
 				UE_LOGF(LogPakFile, Log, "Corrupt pak PathHashIndex detected!");
 				UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
@@ -653,7 +705,7 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 
 		{
 			SCOPED_BOOT_TIMING("PakFile_HashDirectoryIndex");
-			if (!DecryptAndValidateIndex(Reader, FullDirectoryIndexData, FullDirectoryIndexHash, ComputedHash))
+			if (!DecryptAndValidateIndex(Reader, FullDirectoryIndexData, Info.FullDirectoryIndexIV, FullDirectoryIndexHash, ComputedHash))
 			{
 				UE_LOGF(LogPakFile, Log, "Corrupt pak FullDirectoryIndex detected!");
 				UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
@@ -1320,7 +1372,7 @@ bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTM
 	Reader.Serialize(IndexData.GetData(), Info.IndexSize);
 
 	FSHAHash ComputedHash;
-	if (!DecryptAndValidateIndex(Reader, IndexData, Info.IndexHash, ComputedHash))
+	if (!DecryptAndValidateIndex(Reader, IndexData, Info.IndexIV, Info.IndexHash, ComputedHash))
 	{
 		UE_LOGF(LogPakFile, Log, "Corrupt pak index detected!");
 		UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
@@ -1405,15 +1457,15 @@ bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTM
 	return true;
 }
 
-bool FPakFile::DecryptAndValidateIndex(FArchive& Reader, TArray<uint8>& IndexData, FSHAHash& InExpectedHash, FSHAHash& OutActualHash)
+bool FPakFile::DecryptAndValidateIndex(FArchive& Reader, TArray<uint8>& IndexData, const FIoStoreEncryptionIV& InIV, FSHAHash& InExpectedHash, FSHAHash& OutActualHash)
 {
-	// Decrypt if necessary
 	if (Info.bEncryptedIndex)
 	{
-		DecryptData(IndexData.GetData(), IndexData.Num(), Info.EncryptionKeyGuid);
+		const FIoBlockCipherParams Cipher{ Info.EncryptionMethod, &InIV };
+
+		DecryptData(IndexData.GetData(), IndexData.Num(), Info.EncryptionKeyGuid, Cipher, 0);
 	}
 
-	// Check SHA1 value.
 	FSHA1::HashBuffer(IndexData.GetData(), IndexData.Num(), OutActualHash.Hash);
 	return InExpectedHash == OutActualHash;
 }
@@ -1907,6 +1959,7 @@ FPakFile::EFindResult FPakFile::GetPakEntry(const FPakEntryLocation& PakEntryLoc
 			if (EncodedOffset >= 0)
 			{
 				check(EncodedOffset < EncodedPakEntries.Num());
+
 				DecodePakEntry(EncodedPakEntries.GetData() + EncodedOffset, *OutEntry, Info);
 			}
 			else
@@ -2217,6 +2270,11 @@ bool FPakFile::EncodePakEntry(FArchive& Ar, const FPakEntry& InPakEntry, const F
 		Ar << PakEntry.UncompressedSize;
 	}
 
+	if (EncryptionMethodNeedsStoredIVs(InInfo.EncryptionMethod) && PakEntry.IsEncrypted())
+	{
+		Ar.Serialize(PakEntry.EncryptionIV.Bytes, FIoStoreEncryptionIV::SizeInBytes);
+	}
+
 	// Any additional data is for compressed file data.
 	if (PakEntry.CompressionMethodIndex != 0)
 	{
@@ -2303,6 +2361,19 @@ void FPakFile::DecodePakEntry(const uint8* SourcePtr, FPakEntry& OutEntry, const
 		SourcePtr += sizeof(int64);
 	}
 
+	const bool bIsEncrypted = (Value & (1 << 22)) != 0;
+
+	// Read encryption IV's
+	if (EncryptionMethodNeedsStoredIVs(InInfo.EncryptionMethod) && bIsEncrypted)
+	{
+		FMemory::Memcpy(OutEntry.EncryptionIV.Bytes, SourcePtr, FIoStoreEncryptionIV::SizeInBytes);
+		SourcePtr += FIoStoreEncryptionIV::SizeInBytes;
+	}
+	else
+	{
+		OutEntry.EncryptionIV = FIoStoreEncryptionIV();
+	}
+
 	// Fill in the Size.
 	if (OutEntry.CompressionMethodIndex != 0)
 	{
@@ -2327,7 +2398,7 @@ void FPakFile::DecodePakEntry(const uint8* SourcePtr, FPakEntry& OutEntry, const
 	}
 
 	// Filter the encrypted flag.
-	OutEntry.SetEncrypted((Value & (1 << 22)) != 0);
+	OutEntry.SetEncrypted(bIsEncrypted);
 
 	// This should clear out any excess CompressionBlocks that may be valid in the user's
 	// passed in entry.

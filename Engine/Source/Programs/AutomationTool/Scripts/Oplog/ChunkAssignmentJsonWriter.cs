@@ -78,6 +78,7 @@ namespace AutomationScripts.Oplog
 						ContainerChunkId  = (int)GetLong(chunkElement, "ContainerChunkId"),
 						Name              = GetString(chunkElement, "Name"),
 						EncryptionKeyGuid = GetString(chunkElement, "EncryptionKeyGuid"),
+						EncryptionMethod  = GetString(chunkElement, "EncryptionMethod"),
 						Path              = GetString(chunkElement, "Path"),
 						IsOnDemand        = GetBool(chunkElement, "IsOnDemand"),
 						IsSigned          = GetBool(chunkElement, "IsSigned"),

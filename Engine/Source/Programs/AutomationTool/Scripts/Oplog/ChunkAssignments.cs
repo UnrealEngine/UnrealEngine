@@ -73,6 +73,8 @@ namespace AutomationScripts.Oplog
 
 		public string? EncryptionKeyGuid { get; set; }
 
+		public string? EncryptionMethod { get; set; }
+
 		public string? Path { get; set; }
 
 		public bool IsOnDemand { get; set; }
@@ -106,6 +108,7 @@ namespace AutomationScripts.Oplog
 				ContainerChunkId = (int)chunkObj["id"].AsInt64(),
 				Name = chunkObj["name"].AsString(),
 				EncryptionKeyGuid = chunkObj["encguid"].AsString(),
+				EncryptionMethod = ReadOptionalString(chunkObj, "encmode"),
 				Path = ReadOptionalString(chunkObj, "path"),
 				IsOnDemand = chunkObj.Find("ondemand").AsBool(false),
 				IsIAD = chunkObj.Find("iad").AsBool(false),
@@ -192,6 +195,10 @@ namespace AutomationScripts.Oplog
 			if (!string.IsNullOrEmpty(EncryptionKeyGuid))
 			{
 				Writer.WriteString("encguid", EncryptionKeyGuid);
+			}
+			if (!string.IsNullOrEmpty(EncryptionMethod))
+			{
+				Writer.WriteString("encmode", EncryptionMethod);
 			}
 			if (!string.IsNullOrEmpty(Path))
 			{

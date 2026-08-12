@@ -47,6 +47,7 @@ struct FContainerChunk
 	uint32	ContainerChunkId = MAX_uint32;
 	FString Name;
 	FString EncryptionKeyGuid;
+	FString EncryptionMethod;
 	FString Path;
 	bool	bOnDemand = false;
 	bool	bIsIAD = false;

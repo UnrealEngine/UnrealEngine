@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -75,7 +76,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Wrapper class for a 128 bit AES encryption key
+		/// Wrapper class for an AES encryption key
 		/// </summary>
 		public class EncryptionKey
 		{
@@ -88,9 +89,14 @@ namespace UnrealBuildTool
 			/// </summary>
 			public string? Guid { get; set; }
 			/// <summary>
-			/// AES key
+			/// Encryption key
 			/// </summary>
 			public byte[]? Key { get; set; }
+			/// <summary>
+			/// Encryption method (defaults to AES i.e. ECB)
+			/// </summary>
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public string? Mode { get; set; }
 			/// <summary>
 			/// Determine if this key is valid
 			/// </summary>
@@ -358,28 +364,32 @@ namespace UnrealBuildTool
 				{
 					foreach (string KeySource in SecondaryEncryptionKeyStrings)
 					{
+						Regex Search = new Regex("\\(Guid=(?\'Guid\'.*),Name=\\\"(?\'Name\'.*)\\\",Key=\\\"(?\'Key\'.*)\\\"\\)");
+						Match Match = Search.Match(KeySource);
+
+						if (!Match.Success)
+						{
+							Logger.LogError("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", KeySource);
+							continue;
+						}
+
 						EncryptionKey NewKey = new EncryptionKey();
 						SecondaryEncryptionKeys.Add(NewKey);
 
-						Regex Search = new Regex("\\(Guid=(?\'Guid\'.*),Name=\\\"(?\'Name\'.*)\\\",Key=\\\"(?\'Key\'.*)\\\"\\)");
-						Match Match = Search.Match(KeySource);
-						if (Match.Success)
+						foreach (string GroupName in Search.GetGroupNames())
 						{
-							foreach (string GroupName in Search.GetGroupNames())
+							string Value = Match.Groups[GroupName].Value;
+							if (GroupName == "Guid")
 							{
-								string Value = Match.Groups[GroupName].Value;
-								if (GroupName == "Guid")
-								{
-									NewKey.Guid = Value;
-								}
-								else if (GroupName == "Name")
-								{
-									NewKey.Name = Value;
-								}
-								else if (GroupName == "Key")
-								{
-									NewKey.Key = System.Convert.FromBase64String(Value);
-								}
+								NewKey.Guid = Value;
+							}
+							else if (GroupName == "Name")
+							{
+								NewKey.Name = Value;
+							}
+							else if (GroupName == "Key")
+							{
+								NewKey.Key = System.Convert.FromBase64String(Value);
 							}
 						}
 					}

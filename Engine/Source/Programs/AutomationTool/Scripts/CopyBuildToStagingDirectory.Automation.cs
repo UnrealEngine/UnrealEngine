@@ -343,7 +343,7 @@ namespace AutomationScripts
 			return CmdLine.ToString();
 		}
 
-		static private string GetPakFileSpecificUnrealPakArguments(Dictionary<string, string> UnrealPakResponseFile, FileReference OutputLocation, string AdditionalOptions, bool Compressed, bool RehydrateAssets,  EncryptionAndSigning.CryptoSettings CryptoSettings, String PatchSourceContentPath, string EncryptionKeyGuid, HashSet<string> FileExtensionsToSkipCompression, HashSet<string> FileExtensionsToSkipEncryption, int PakchunkIndex = -1)
+		static private string GetPakFileSpecificUnrealPakArguments(Dictionary<string, string> UnrealPakResponseFile, FileReference OutputLocation, string AdditionalOptions, bool Compressed, bool RehydrateAssets,  EncryptionAndSigning.CryptoSettings CryptoSettings, String PatchSourceContentPath, string EncryptionKeyGuid, HashSet<string> FileExtensionsToSkipCompression, HashSet<string> FileExtensionsToSkipEncryption, int PakchunkIndex = -1, string EncryptionMethod = null)
 		{
 			StringBuilder CmdLine = new StringBuilder(MakePathSafeToUseWithCommandLine(OutputLocation.FullName));
 
@@ -374,6 +374,8 @@ namespace AutomationScripts
 				{
 					CmdLine.AppendFormat(" -EncryptionKeyOverrideGuid={0}", EncryptionKeyGuid);
 				}
+
+				CmdLine.AppendFormat(" -EncryptionMethod={0}", string.IsNullOrEmpty(EncryptionMethod) ? "AES" : EncryptionMethod);
 			}
 
 			return CmdLine.ToString();
@@ -417,7 +419,8 @@ namespace AutomationScripts
 			bool bGenerateDiffPatch,
 			bool bIsDLC,
 			HashSet<string> FileExtensionsToSkipCompression,
-			HashSet<string> FileExtensionsToSkipEncryption)
+			HashSet<string> FileExtensionsToSkipEncryption,
+			string EncryptionMethod = null)
 		{
 			StringBuilder CmdLine = new StringBuilder();
 			CmdLine.AppendFormat("-Output={0}", MakePathSafeToUseWithCommandLine(Path.ChangeExtension(PakOutputLocation.FullName, ".utoc")));
@@ -460,6 +463,10 @@ namespace AutomationScripts
 				if (!string.IsNullOrEmpty(EncryptionKeyGuid))
 				{
 					CmdLine.AppendFormat(" -EncryptionKeyOverrideGuid={0}", EncryptionKeyGuid);
+				}
+				if (!string.IsNullOrEmpty(EncryptionMethod))
+				{
+					CmdLine.AppendFormat(" -EncryptionMethodOverride={0}", EncryptionMethod);
 				}
 				if (CryptoSettings.bDataCryptoRequired && CryptoSettings.bEnablePakSigning && CryptoSettings.SigningKey.IsValid())
 				{
@@ -3093,6 +3100,9 @@ namespace AutomationScripts
 			// Encryption key
 			public string EncryptionKeyGuid;
 
+			// Encryption method
+			public string EncryptionMethod;
+
 			// List of allowed chunk names when generating on demand chunk(s) 
 			public List<Regex> OnDemandAllowedChunkFilters;
 
@@ -3281,6 +3291,7 @@ namespace AutomationScripts
 				PakRulesConfig.TryGetValue(SectionName, "bDisabled", out PakRules.bDisabled);
 				PakRulesConfig.TryGetValue(SectionName, "bOnDemand", out PakRules.bOnDemand);
 				PakRulesConfig.TryGetValue(SectionName, "EncryptionKeyGuid", out PakRules.EncryptionKeyGuid);
+				PakRulesConfig.TryGetValue(SectionName, "EncryptionMethod", out PakRules.EncryptionMethod);
 				string PakString;
 				PakRulesConfig.TryGetValue(SectionName, "OverridePaks", out PakString);
 
@@ -3854,6 +3865,11 @@ namespace AutomationScripts
 			public string EncryptionKeyGuid;
 
 			/// <summary>
+			/// Encryption method for this pak file (e.g. AES, AES_CTR). Empty treated as AES-ECB.
+			/// </summary>
+			public string EncryptionMethod;
+
+			/// <summary>
 			/// True when this pak file's content originates from the oplog ChunkAssignment op.
 			/// In that case the IoStore container is emitted by the commandlet directly from
 			/// the oplog, so the per-container IoStore response file is not generated.
@@ -3890,8 +3906,10 @@ namespace AutomationScripts
 				bool bFromOplog = false,
 				bool bIsEarlyPak = false,
 				int PakchunkIndex = -1,
-				bool bIsIAD = false)
+				bool bIsIAD = false,
+				string EncryptionMethod = null)
 			{
+				this.EncryptionMethod = EncryptionMethod;
 				this.PakName = PakName;
 				this.PakchunkIndex = PakchunkIndex;
 				this.UnrealPakResponseFile = UnrealPakResponseFile;
@@ -4750,7 +4768,8 @@ namespace AutomationScripts
 								bGenerateDiffPatch,
 								Params.HasDLCName,
 								FileExtensionsToSkipCompressionInPaks,
-								FileExtensionsToSkipEncryptionInPaks));
+								FileExtensionsToSkipEncryptionInPaks,
+								Params.SkipEncryption ? null : PakParams.EncryptionMethod));
 						}
 
 						if (!PakParams.bStageLoose)
@@ -4772,7 +4791,8 @@ namespace AutomationScripts
 								Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
 								FileExtensionsToSkipCompressionInPaks,
 								FileExtensionsToSkipEncryptionInPaks,
-								PakParams.PakchunkIndex));
+								PakParams.PakchunkIndex,
+								PakParams.EncryptionMethod));
 						}
 						LogNames.Add(OutputLocation.GetFileNameWithoutExtension());
 					}
@@ -5600,6 +5620,7 @@ namespace AutomationScripts
 			public bool bCompressed;
 			public string EncryptionKeyGuid;
 			public string RequestedEncryptionKeyGuid;
+			public string EncryptionMethod;
 
 			// Allow the per-chunk bCompressed flag to be used instead of the global parameter
 			public bool bAllowPerChunkCompression;
@@ -5634,6 +5655,7 @@ namespace AutomationScripts
 				ChunkDefinition NewChunk = new ChunkDefinition(ModifiedChunkName);
 				NewChunk.RequestedEncryptionKeyGuid = OriginalChunk.RequestedEncryptionKeyGuid;
 				NewChunk.EncryptionKeyGuid = OriginalChunk.EncryptionKeyGuid;
+				NewChunk.EncryptionMethod = OriginalChunk.EncryptionMethod;
 				ChunkSet.TryAdd(ModifiedChunkName, NewChunk);
 			}
 		}
@@ -5746,7 +5768,42 @@ namespace AutomationScripts
 						bIsIAD = chunk.IsIAD,
 						bCompressed = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, CompressedChunkWildcards),
 						bAllowPerChunkCompression = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, AllowPerChunkCompressionWildcards),
+						EncryptionMethod = chunk.EncryptionMethod,
 					};
+
+					// Cross-reference specified encryption method against keychain, for consistency
+					if (!string.IsNullOrEmpty(chunk.EncryptionMethod))
+					{
+						EncryptionAndSigning.EncryptionKey? TargetKey = null;
+
+						if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid) && PakCryptoSettings.SecondaryEncryptionKeys != null)
+						{
+							foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
+							{
+								if (string.Compare(Key.Guid, chunk.EncryptionKeyGuid, StringComparison.OrdinalIgnoreCase) == 0)
+								{
+									TargetKey = Key;
+									break;
+								}
+							}
+						}
+						// Specifying the primary encryption key not yet supported
+						//else if (string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
+						//{
+						//	TargetKey = PakCryptoSettings.EncryptionKey;
+						//}
+
+						if (TargetKey != null)
+						{
+							if (!string.IsNullOrEmpty(TargetKey.Mode) && !string.Equals(TargetKey.Mode, chunk.EncryptionMethod, StringComparison.OrdinalIgnoreCase))
+							{
+								throw new AutomationException("Encryption method conflict for key '{0}': chunk '{1}' asks for {2} but another chunk already set {3}.",
+									TargetKey.Name ?? TargetKey.Guid, ChunkName, chunk.EncryptionMethod, TargetKey.Mode);
+							}
+
+							TargetKey.Mode = chunk.EncryptionMethod;
+						}
+					}
 
 					if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
 					{
@@ -5961,6 +6018,7 @@ namespace AutomationScripts
 						Chunk.bStageLoose = Rule.bStageLoose;
 						Chunk.bCompressed = !Rule.bStageLoose;
 						Chunk.EncryptionKeyGuid = bIsEncryptionKeyValid ? Rule.EncryptionKeyGuid : null;
+						Chunk.EncryptionMethod = bIsEncryptionKeyValid ? Rule.EncryptionMethod : null;
 						Chunk.bExcludeFromPaks = Rule.bExcludeFromPaks;
 						ChunkDefinitions.Add(Chunk);
 					}
@@ -6262,7 +6320,8 @@ namespace AutomationScripts
 					Chunk.bFromOplog,
 					Chunk.bIsEarlyPak,
 					Chunk.PakchunkIndex,
-					Chunk.bIsIAD));
+					Chunk.bIsIAD,
+					Chunk.EncryptionMethod));
 			}
 
 			CreatePaks(Params, SC, PakInputs, PakCryptoSettings);

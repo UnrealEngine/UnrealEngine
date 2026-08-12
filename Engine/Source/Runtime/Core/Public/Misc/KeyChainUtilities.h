@@ -241,6 +241,7 @@ namespace KeyChainUtilities
 				FGuid::Parse(SecondaryEncryptionKeyObject->GetStringField(TEXT("Guid")), NewKey.Guid);
 				NewKey.Name = SecondaryEncryptionKeyObject->GetStringField(TEXT("Name"));
 				FString KeyBase64 = SecondaryEncryptionKeyObject->GetStringField(TEXT("Key"));
+				SecondaryEncryptionKeyObject->TryGetStringField(TEXT("Mode"), NewKey.EncryptionMethod);
 
 				TArray<uint8> Key;
 				FBase64::Decode(KeyBase64, Key);

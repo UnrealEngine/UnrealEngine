@@ -10,14 +10,14 @@ namespace AutomationScripts.Oplog
 	/// <summary>
 	/// Reader-side counterpart to <c>ChunkAssignmentJsonWriter.WriteOp</c>. The op key is
 	/// <c>"ChunkAssignment"</c>; the attachment payload is a CbObject containing a
-	/// <c>chunks</c> array of <c>{ id, name?, encguid?, path?, ondemand?, signed?,
+	/// <c>chunks</c> array of <c>{ id, name?, encguid?, encmode?, path?, ondemand?, signed?,
 	/// encrypt_index?, files: [ { id?, pkg?, ufs?, path?, size? } ] }</c>.
 	/// <c>id</c> on the file is the <see cref="CbObjectId"/> from the cook oplog's packagedata
 	/// / bulkdata; <c>pkg</c> (package name) and <c>ufs</c> (UFS path) are written for every
 	/// file so the entry is self-describing, while <c>path</c> (on-disk FilePath) is written
 	/// only for files that have no CbObjectId. The container-level
-	/// <c>path</c>/<c>ondemand</c>/<c>signed</c>/<c>encrypt_index</c> fields are consumed by
-	/// the IoStore container generator (see <c>FChunkAssignment::FromOplog</c>).
+	/// <c>path</c>/<c>ondemand</c>/<c>signed</c>/<c>encrypt_index</c>/<c>encmode</c> fields are
+	/// consumed by the IoStore container generator (see <c>FChunkAssignment::FromOplog</c>).
 	/// </summary>
 	[OplogEntry("ChunkAssignmentOp")]
 	public sealed class ChunkAssignmentOp : OplogEntry

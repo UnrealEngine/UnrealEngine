@@ -5,6 +5,7 @@
 #include "IO/IoDispatcherPriority.h"
 #include "IO/IoStatus.h"
 #include "IO/IoBuffer.h"
+#include "IO/IoChunkEncoding.h"
 #include "Logging/LogMacros.h"
 #include "Math/NumericLimits.h"
 #include "Memory/MemoryFwd.h"
@@ -106,6 +107,7 @@ public:
 		FName		CompressionMethod		= NAME_None;
 		FMemoryView	EncryptionKey;
 		FMemoryView	BlockHash;
+		FIoBlockCipherParams Cipher;
 	};
 
 	using FScatterParamsArray = TArray<FScatterParams, TInlineAllocator<4>>;
@@ -145,6 +147,7 @@ public:
 	 *	@param	CompressionMethod		Method used to compress the block data.
 	 *	@param	EncryptionKey			Optional memory view to the encryption key.
 	 *	@param	BlockHash				Optional memory view to the block hash for signature check.
+	 *	@param	Cipher					Cipher for this block. Defaults to AES-ECB
 	 */
 	void Scatter(
 		uint64 BlockFileOffset,
@@ -156,7 +159,8 @@ public:
 		uint64 DestinationOffset,
 		FName CompressionMethod,
 		FMemoryView EncryptionKey,
-		FMemoryView BlockHash)
+		FMemoryView BlockHash,
+		FIoBlockCipherParams Cipher = FIoBlockCipherParams())
 	{
 		Params.Add(FScatterParams
 		{
@@ -169,7 +173,8 @@ public:
 			.BlockIndex				= BlockIndex,
 			.CompressionMethod		= CompressionMethod,
 			.EncryptionKey			= EncryptionKey,
-			.BlockHash				= BlockHash
+			.BlockHash				= BlockHash,
+			.Cipher					= Cipher
 		});
 	}
 

@@ -61,6 +61,8 @@ struct FFileIoStoreContainerFile
 	FString FilePath;
 	FGuid EncryptionKeyGuid;
 	FAES::FAESKey EncryptionKey;
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::None;
+	TConstArrayView<FIoStoreEncryptionIV> EncryptionIVs;
 	EIoContainerFlags ContainerFlags;
 	TConstArrayView<FSHAHash> BlockSignatureTable;
 	TArray<FFileIoStoreContainerFilePartition> Partitions;
@@ -83,6 +85,8 @@ struct FFileIoStoreContainerFile
 		FilePath.Empty();
 		EncryptionKeyGuid = FGuid();
 		EncryptionKey = FAES::FAESKey();
+		EncryptionMethod = EIoEncryptionMethod::None;
+		EncryptionIVs = TConstArrayView<FIoStoreEncryptionIV>();
 		ContainerFlags = EIoContainerFlags::None;
 		BlockSignatureTable = TConstArrayView<FSHAHash>();
 		Partitions.Empty();
@@ -144,6 +148,7 @@ struct FFileIoStoreCompressedBlock
 	FFileIoStoreCompressionContext* CompressionContext = nullptr;
 	uint8* CompressedDataBuffer = nullptr;
 	FAES::FAESKey EncryptionKey;
+	FIoBlockCipherParams Cipher;
 	TConstArrayView<FSHAHash> BlockSignatureTable;
 	const FSHAHash* SignatureHash = nullptr;
 	bool bFailed = false;

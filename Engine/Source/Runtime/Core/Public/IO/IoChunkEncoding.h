@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IO/IoEncryption.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
 #include "Memory/MemoryView.h"
@@ -13,13 +14,6 @@ class FIoBuffer;
 struct FIoHash;
 
 using FIoBlockHash = uint32;
-
-/** I/O chunk encryption method. */
-enum class EIoEncryptionMethod : uint8
-{
-	None	= 0,
-	AES 	= (1 << 0)
-};
 
 /** Defines how the I/O chunk gets encoded into a set of compressed and encrypted block(s). */
 struct FIoChunkEncodingParams
@@ -38,6 +32,12 @@ struct FIoChunkDecodingParams
 	uint64 EncodedOffset = 0;
 	TConstArrayView<uint32> EncodedBlockSize;
 	TConstArrayView<FIoBlockHash> BlockHash;
+
+	/** Only applies when EncryptionKey is not empty */
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::AES;
+
+	/** One IV per entry in EncodedBlockSize, when IV-requiring encryption algorithm is active. */
+	TConstArrayView<FIoStoreEncryptionIV> BlockIVs;
 };
 
 /** Additional options for FIoChunkEncoding::Decode calls */
@@ -62,6 +62,7 @@ struct FIoChunkBlockDecodingParams
 	FMemoryView					BlockHash;
 	FName						CompressionFormat;
 	EIoSignatureHashFunction	HashFunction = EIoSignatureHashFunction::Sha1;
+	FIoBlockCipherParams		Cipher;
 };
 
 /** Holds the result from decoding a single I/O store chunk block. */

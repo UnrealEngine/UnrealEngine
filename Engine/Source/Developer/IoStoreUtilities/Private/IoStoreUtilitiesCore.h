@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Compression/OodleDataCompression.h"
 #include "CookedPackageStore.h"
+#include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoContainerHeader.h"
@@ -53,6 +54,7 @@ struct FContainerSourceSpec
 	FString							PatchTargetFile;
 	TArray<FString>					PatchSourceContainerFiles;
 	FString							EncryptionKeyOverrideGuid;
+	FString							EncryptionMethodOverride;
 	bool							bGenerateDiffPatch = false;
 	bool							bOnDemand = false;
 	// Chunk assigner flagged this container as Individual Asset Download (IAD) content.
@@ -320,6 +322,7 @@ struct FContainerTargetSpec
 	FName Name;
 	uint32 ContainerChunkId = MAX_uint32;
 	FGuid EncryptionKeyGuid;
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::AES;
 	FString OutputPath;
 	FString OptionalSegmentOutputPath;
 	FString StageLooseFileRootPath;

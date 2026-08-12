@@ -6,6 +6,7 @@
 #include "Math/BigInt.h"
 #include "SignedArchiveWriter.h"
 #include "Misc/AES.h"
+#include "Misc/AESCTR.h"
 #include "Templates/UniquePtr.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
@@ -572,6 +573,8 @@ struct FPakCommandLineParameters
 	bool bRequiresRehydration; // One or more files to be added to the pak file are virtualized and require rehydration.
 
 	int32 PakchunkIndex; // Chunk id to record in the pak trailer. INDEX_NONE means derive it from the output filename.
+
+	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::AES;
 };
 
 struct FPakInputPair
@@ -1040,7 +1043,53 @@ bool FCompressedFileBuffer::EndCompressFileToWorkingBuffer(const FPakInputPair& 
 	return true;
 }
 
-bool PrepareCopyFileToPak(const FString& InMountPoint, const FPakInputPair& InFile, const FCompressedFileBuffer& UncompressedFile, FPakEntryPair& OutNewEntry, uint8*& OutDataToWrite, int64& OutSizeToWrite, const FKeyChain& InKeyChain, TArray<FFileRegion>* OutFileRegions)
+/**
+ * Encrypts one pak encryption unit in place - a whole entry payload, or the whole index.
+ *
+ * A pak's unit is the entire buffer rather than a fixed-size block, so the counter always starts at zero here.
+ * Readers that want a slice of a unit resume the counter from the slice's offset instead.
+ */
+static void EncryptPakEncryptionUnit(uint8* InData, int64 InPaddedSize, EIoEncryptionMethod InMethod, const FAES::FAESKey& InKey, FIoStoreEncryptionIV& OutIV)
+{
+	check(IsAligned(InPaddedSize, FAES::AESBlockSize));
+
+	if (InMethod == EIoEncryptionMethod::AES_CTR)
+	{
+		OutIV = FIoStoreEncryptionIV::FromKeyedContentHash(InKey, InData, InPaddedSize);
+
+		uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+		OutIV.ToCounterBlock(CounterBlock);
+		UE::Crypto::FAES_CTR::Encrypt(TArrayView64<uint8>(InData, InPaddedSize), InKey, TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+	}
+	else
+	{
+		OutIV = FIoStoreEncryptionIV();
+		FAES::EncryptData(InData, InPaddedSize, InKey);
+	}
+}
+
+/**
+ * Decrypts InSize bytes, starting InOffsetInEncryptionUnit bytes into the unit. That offset must be a multiple of FAES::AESBlockSize.
+ */
+static void DecryptPakEncryptionUnitSlice(uint8* InData, int64 InSize, uint64 InOffsetInEncryptionUnit, EIoEncryptionMethod InMethod, const FIoStoreEncryptionIV& InIV, const FAES::FAESKey& InKey)
+{
+	if (InMethod == EIoEncryptionMethod::AES_CTR)
+	{
+		check(IsAligned(InOffsetInEncryptionUnit, FAES::AESBlockSize));
+
+		uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+		InIV.ToCounterBlock(CounterBlock, IntCastChecked<uint32>(InOffsetInEncryptionUnit / FAES::AESBlockSize));
+		UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(InData, InSize), InKey, TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+	}
+	else
+	{
+		FAES::DecryptData(InData, InSize, InKey);
+	}
+}
+
+bool PrepareCopyFileToPak(const FString& InMountPoint, const FPakInfo& Info, const FPakInputPair& InFile, const FCompressedFileBuffer& UncompressedFile, FPakEntryPair& OutNewEntry, uint8*& OutDataToWrite, int64& OutSizeToWrite, const FKeyChain& InKeyChain, TArray<FFileRegion>* OutFileRegions)
 {
 	const int64 FileSize = UncompressedFile.OriginalSize;
 	const int64 PaddedEncryptedFileSize = Align(FileSize, FAES::AESBlockSize); 
@@ -1075,7 +1124,7 @@ bool PrepareCopyFileToPak(const FString& InMountPoint, const FPakInputPair& InFi
 
 			//Encrypt the buffer before writing it to disk
 			check(InKeyChain.GetPrincipalEncryptionKey());
-			FAES::EncryptData(UncompressedBuffer, PaddedEncryptedFileSize, InKeyChain.GetPrincipalEncryptionKey()->Key);
+			EncryptPakEncryptionUnit(UncompressedBuffer, PaddedEncryptedFileSize, Info.EncryptionMethod, InKeyChain.GetPrincipalEncryptionKey()->Key, OutNewEntry.Info.EncryptionIV);
 			// Update the size to be written
 			OutSizeToWrite = PaddedEncryptedFileSize;
 			OutNewEntry.Info.SetEncrypted( true );
@@ -1127,7 +1176,8 @@ bool PrepareCopyCompressedFileToPak(const FString& InMountPoint, FPakInfo& Info,
 	if (InFile.bNeedEncryption)
 	{
 		check(InKeyChain.GetPrincipalEncryptionKey());
-		FAES::EncryptData(CompressedFile.CompressedBuffer.Get(), CompressedFile.TotalCompressedSize, InKeyChain.GetPrincipalEncryptionKey()->Key);
+		EncryptPakEncryptionUnit(CompressedFile.CompressedBuffer.Get(), CompressedFile.TotalCompressedSize, Info.EncryptionMethod,
+			InKeyChain.GetPrincipalEncryptionKey()->Key, OutNewEntry.Info.EncryptionIV);
 	}
 
 	//Hash the final buffer thats written
@@ -1291,7 +1341,7 @@ void ProcessCommonCommandLine(const TCHAR* CmdLine, FPakCommandLineParameters& C
 	FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), CmdLineParameters.ProjectStoreFilename);
 }
 
-void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FString>& NonOptionArguments, TArray<FPakInputPair>& Entries, FPakCommandLineParameters& CmdLineParameters)
+bool ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FString>& NonOptionArguments, TArray<FPakInputPair>& Entries, FPakCommandLineParameters& CmdLineParameters)
 {
 	FString ResponseFile;
 	if (FParse::Value(CmdLine, TEXT("-create="), ResponseFile))
@@ -1301,6 +1351,17 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 
 		// Per-pak chunk id for the trailer. Required for named chunks, whose ids can't be parsed from the filename in this process.
 		FParse::Value(CmdLine, TEXT("-pakchunkindex="), CmdLineParameters.PakchunkIndex);
+
+		FString EncryptionMethodName;
+
+		// Per-pak cipher. Absent leaves it at AES-ECB.
+		if (FParse::Value(CmdLine, TEXT("-encryptionmethod="), EncryptionMethodName) && !LexTryParseString(CmdLineParameters.EncryptionMethod, *EncryptionMethodName))
+		{
+			UE_LOGF(LogPakFile, Error, "Unrecognized -encryptionmethod=%ls. Expected %ls or %ls.", *EncryptionMethodName, LexToString(EIoEncryptionMethod::AES),
+				LexToString(EIoEncryptionMethod::AES_CTR));
+
+			return false;
+		}
 
 		bool bCompress = FParse::Param(CmdLine, TEXT("compress"));
 		if ( bCompress )
@@ -1481,12 +1542,14 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 			Entries.Add(Input);
 		}
 	}
+
+	return true;
 }
 
-void ProcessCommandLine(const TCHAR* CmdLine, const TArray<FString>& NonOptionArguments, TArray<FPakInputPair>& Entries, FPakCommandLineParameters& CmdLineParameters)
+bool ProcessCommandLine(const TCHAR* CmdLine, const TArray<FString>& NonOptionArguments, TArray<FPakInputPair>& Entries, FPakCommandLineParameters& CmdLineParameters)
 {
 	ProcessCommonCommandLine(CmdLine, CmdLineParameters);
-	ProcessPakFileSpecificCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters);
+	return ProcessPakFileSpecificCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters);
 }
 
 bool InitializeVirtualizationSystem()
@@ -1699,13 +1762,14 @@ bool BufferedCopyFile(FArchive& Dest, FArchive& Source, const FPakFile& PakFile,
 		const int64 SizeToCopy = FMath::Min(BufferSize, RemainingSizeToCopy);
 		// If file is encrypted so we need to account for padding
 		int64 SizeToRead = Entry.IsEncrypted() ? Align(SizeToCopy,FAES::AESBlockSize) : SizeToCopy;
+		const uint64 OffsetInEncryptionUnit = static_cast<uint64>(Entry.Size - RemainingSizeToCopy);
 
 		Source.Serialize(Buffer,SizeToRead);
 		if (Entry.IsEncrypted())
 		{
 			const FNamedAESKey* Key = InKeyChain.GetPrincipalEncryptionKey();
 			check(Key);
-			FAES::DecryptData((uint8*)Buffer, SizeToRead, Key->Key);
+			DecryptPakEncryptionUnitSlice((uint8*)Buffer, SizeToRead, OffsetInEncryptionUnit, PakFile.GetInfo().EncryptionMethod, Entry.EncryptionIV, Key->Key);
 		}
 		Dest.Serialize(Buffer, SizeToCopy);
 		RemainingSizeToCopy -= SizeToRead;
@@ -1755,7 +1819,10 @@ bool UncompressCopyFile(FArchive& Dest, FArchive& Source, const FPakEntry& Entry
 				Key = InKeyChain.GetPrincipalEncryptionKey();
 			}
 			check(Key);
-			FAES::DecryptData(PersistentBuffer, SizeToRead, Key->Key);
+
+			const uint64 OffsetInEncryptionUnit = static_cast<uint64>(Entry.CompressionBlocks[BlockIndex].CompressedStart - Entry.CompressionBlocks[0].CompressedStart);
+
+			DecryptPakEncryptionUnitSlice(PersistentBuffer, SizeToRead, OffsetInEncryptionUnit, PakFile.GetInfo().EncryptionMethod, Entry.EncryptionIV, Key->Key);
 		}
 
 		if (!FCompression::UncompressMemory(EntryCompressionMethod, UncompressedBuffer, IntCastChecked<int32>(UncompressedBlockSize), PersistentBuffer, IntCastChecked<int32>(CompressedBlockSize)))
@@ -2048,14 +2115,14 @@ public:
 	}
 
 	/** The caller has populated this->SecondaryIndexData using GetSecondaryWriter().  We now calculate the size, encrypt, and hash, and store the Offset,Size,Hash in the PrimaryIndex */
-	void FinalizeAndRecordOffset(int64 OffsetInPakFile, const TFunction<void(TArray<uint8> & IndexData, FSHAHash & OutHash)>& FinalizeIndexBlock)
+	void FinalizeAndRecordOffset(int64 OffsetInPakFile, FIoStoreEncryptionIV& OutIV, const TFunction<void(TArray<uint8> & IndexData, FSHAHash & OutHash, FIoStoreEncryptionIV & OutIV)>& FinalizeIndexBlock)
 	{
 		if (!bShouldWrite)
 		{
 			return;
 		}
 
-		FinalizeIndexBlock(SecondaryIndexData, SecondaryHash);
+		FinalizeIndexBlock(SecondaryIndexData, SecondaryHash, OutIV);
 		SecondarySize = SecondaryIndexData.Num();
 		OffsetToSecondaryInPakFile = OffsetInPakFile;
 
@@ -2337,6 +2404,38 @@ bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInput
 
 	OutputPakFile->Info.bEncryptedIndex = (InKeyChain.GetPrincipalEncryptionKey() && CmdLineParameters.EncryptIndex);
 	OutputPakFile->Info.EncryptionKeyGuid = InKeyChain.GetPrincipalEncryptionKey() ? InKeyChain.GetPrincipalEncryptionKey()->Guid : FGuid();
+
+	// Cross reference EncryptionMethod against Mode specified in Crypto.json, for consistency
+	if (const FNamedAESKey* PrincipalKey = InKeyChain.GetPrincipalEncryptionKey())
+	{
+		if (CmdLineParameters.EncryptionMethod == EIoEncryptionMethod::None)
+		{
+			UE_LOGF(LogPakFile, Error, "'%ls' has an encryption key but its encryption method is %ls.", Filename, LexToString(EIoEncryptionMethod::None));
+
+			return false;
+		}
+
+		if (!PrincipalKey->EncryptionMethod.IsEmpty())
+		{
+			EIoEncryptionMethod KeyChainMethod = EIoEncryptionMethod::AES;
+
+			if (!LexTryParseString(KeyChainMethod, *PrincipalKey->EncryptionMethod))
+			{
+				UE_LOGF(LogPakFile, Error, "Encryption key '%ls' names an unrecognized encryption method '%ls'.", *PrincipalKey->Name, *PrincipalKey->EncryptionMethod);
+				return false;
+			}
+
+			if (KeyChainMethod != CmdLineParameters.EncryptionMethod)
+			{
+				UE_LOGF(LogPakFile, Error, "Encryption method mismatch writing '%ls': the key chain says %ls but the command line says %ls.", Filename,
+					LexToString(KeyChainMethod), LexToString(CmdLineParameters.EncryptionMethod));
+
+				return false;
+			}
+		}
+	}
+
+	OutputPakFile->Info.EncryptionMethod = CmdLineParameters.EncryptionMethod;
 
 	OutputPakFile->Info.PakchunkIndex = (InPakchunkIndex != INDEX_NONE)
 		? InPakchunkIndex
@@ -2698,7 +2797,7 @@ void FPakWriterContext::WriterThreadFunc()
 		}
 		else
 		{
-			OutputEntry->bCopiedToPak = PrepareCopyFileToPak(OutputEntry->PakFile->MountPoint, OutputEntry->InputPair, CompressedFileBuffer, NewEntry, DataToWrite, SizeToWrite, OutputEntry->PakFile->KeyChain, CmdLineParameters.bFileRegions ? &CurrentFileRegions : nullptr);
+			OutputEntry->bCopiedToPak = PrepareCopyFileToPak(OutputEntry->PakFile->MountPoint, OutputEntry->PakFile->Info, OutputEntry->InputPair, CompressedFileBuffer, NewEntry, DataToWrite, SizeToWrite, OutputEntry->PakFile->KeyChain, CmdLineParameters.bFileRegions ? &CurrentFileRegions : nullptr);
 		}
 
 		int64 TotalSizeToWrite = SizeToWrite + NewEntry.Info.GetSerializedSize(FPakInfo::PakFile_Version_Latest);
@@ -3131,7 +3230,8 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 			}
 		}
 	};
-	auto FinalizeIndexBlock = [&PakHandle, &Footer, &FinalizeIndexBlockSize](TArray<uint8>& IndexData, FSHAHash& OutHash)
+
+	auto FinalizeIndexBlock = [&PakHandle, &Footer, &FinalizeIndexBlockSize](TArray<uint8>& IndexData, FSHAHash& OutHash, FIoStoreEncryptionIV& OutIV)
 	{
 		FinalizeIndexBlockSize(IndexData);
 
@@ -3140,7 +3240,9 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 		if (Footer.Info.bEncryptedIndex)
 		{
 			check(Footer.KeyChain && Footer.KeyChain->GetPrincipalEncryptionKey() && Footer.TotalEncryptedDataSize);
-			FAES::EncryptData(IndexData.GetData(), IndexData.Num(), Footer.KeyChain->GetPrincipalEncryptionKey()->Key);
+
+			EncryptPakEncryptionUnit(IndexData.GetData(), IndexData.Num(), Footer.Info.EncryptionMethod, Footer.KeyChain->GetPrincipalEncryptionKey()->Key, OutIV);
+
 			*Footer.TotalEncryptedDataSize += IndexData.Num();
 		}
 	};
@@ -3215,6 +3317,14 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 			PakEntry.Serialize(PrimaryIndexWriter, FPakInfo::PakFile_Version_Latest);
 		}
 
+		if (EncryptionMethodNeedsStoredIVs(Footer.Info.EncryptionMethod))
+		{
+			for (FPakEntry& PakEntry : NonEncodableEntries)
+			{
+				PrimaryIndexWriter.Serialize(PakEntry.EncryptionIV.Bytes, FIoStoreEncryptionIV::SizeInBytes);
+			}
+		}
+
 		// Finalize the size of the PrimaryIndex (it may change due to alignment padding) because we need the size to know the offset of the SecondaryIndexes which come after it in the PakFile.
 		// Do not encrypt and hash it yet, because we still need to replace placeholder data in it for the Offset,Size,Hash of each SecondaryIndex
 		FinalizeIndexBlockSize(PrimaryIndexData);
@@ -3227,7 +3337,7 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 				SecondaryWriter << PathHashIndex;
 				FPakFile::SaveIndexInternal_DirectoryIndex(SecondaryWriter, PrunedDirectoryIndex);
 			}
-			PathHashIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num(), FinalizeIndexBlock);
+			PathHashIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num(), Footer.Info.PathHashIndexIV, FinalizeIndexBlock);
 		}
 
 		// Write FullDirectoryIndex bytes
@@ -3245,11 +3355,11 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 					FPakFile::SaveIndexInternal_DirectoryIndex(SecondaryWriter, DirectoryIndex);
 				}
 			}
-			FullDirectoryIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num() + PathHashIndexData.Num(), FinalizeIndexBlock);
+			FullDirectoryIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num() + PathHashIndexData.Num(), Footer.Info.FullDirectoryIndexIV, FinalizeIndexBlock);
 		}
 
 		// Encrypt and Hash the PrimaryIndex now that we have filled in the SecondaryIndex information
-		FinalizeIndexBlock(PrimaryIndexData, Footer.Info.IndexHash);
+		FinalizeIndexBlock(PrimaryIndexData, Footer.Info.IndexHash, Footer.Info.IndexIV);
 	}
 
 	// Write the bytes for each Index into the PakFile
@@ -3976,7 +4086,10 @@ bool ShowCompressionBlockCRCs( const TCHAR* InPakFileName, TArray<int64>& InOffs
 			{
 				const FNamedAESKey* Key = InKeyChain.GetPrincipalEncryptionKey();
 				check(Key);
-				FAES::DecryptData(PersistentBuffer, SizeToRead, Key->Key);
+
+				const uint64 OffsetInEncryptionUnit = static_cast<uint64>(Entry->CompressionBlocks[BlockIndex].CompressedStart - Entry->CompressionBlocks[0].CompressedStart);
+
+				DecryptPakEncryptionUnitSlice(PersistentBuffer, SizeToRead, OffsetInEncryptionUnit, PakFile.GetInfo().EncryptionMethod, Entry->EncryptionIV, Key->Key);
 			}
 
 			// adapted from FPakAsyncReadFileHandle::RawReadCallback
@@ -5911,7 +6024,11 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		TArray<FPakInputPair> Entries;
 		FPakCommandLineParameters CmdLineParameters;
-		ProcessCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters);
+
+		if (!ProcessCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters))
+		{
+			return false;
+		}
 
 		if (NonOptionArguments.Num() != 1)
 		{
@@ -6137,8 +6254,12 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		TArray<FPakInputPair> Entries;
 		FPakCommandLineParameters CmdLineParameters;
-		ProcessCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters);
-	
+
+		if (!ProcessCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters))
+		{
+			return false;
+		}
+
 		if (NonOptionArguments.Num() != 2)
 		{
 			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -Extract <PakFile> <OutputPath> [-responsefile=<outputresponsefilename> -order=<outputordermap>]");
@@ -6352,7 +6473,11 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 		TArray<FPakInputPair> Entries;
 		FPakCommandLineParameters CmdLineParameters;
-		ProcessCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters);
+
+		if (!ProcessCommandLine(CmdLine, NonOptionArguments, Entries, CmdLineParameters))
+		{
+			return false;
+		}
 
 		// Find all the input pak files
 		FString InputDir = FPaths::GetPath(*NonOptionArguments[0]);
@@ -6558,8 +6683,13 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			// List of all items to add to pak file
 			TArray<FPakInputPair> Entries;			
 			FPakCommandLineParameters CmdLineParameters = CommonCmdLineParameters;
-			ProcessPakFileSpecificCommandLine(*CreatePakCommand, NonOptionArgumentsForPakFile, Entries, CmdLineParameters);
-			
+
+			if (!ProcessPakFileSpecificCommandLine(*CreatePakCommand, NonOptionArgumentsForPakFile, Entries, CmdLineParameters))
+			{
+				bResult = false;
+				break;
+			}
+
 			if (CmdLineParameters.bRequiresRehydration)
 			{
 				if (!InitializeVirtualizationSystem())

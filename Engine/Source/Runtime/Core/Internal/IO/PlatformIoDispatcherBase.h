@@ -103,6 +103,7 @@ struct FIoEncodedBlockRequest
 	FScatterTargets					ScatterTargets;
 	FMemoryView						EncryptionKey;
 	FMemoryView						BlockHash;
+	FIoBlockCipherParams			Cipher;
 	FIoBlockKey						BlockKey;
 	FIoEncodedBlockRequest*			Next = nullptr;
 	void*							EncodedData = nullptr;

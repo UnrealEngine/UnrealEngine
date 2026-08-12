@@ -1006,8 +1006,9 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ScatterGather(FIoScatterGatherRequ
 			}
 
 			BlockRequest.FileOffset				= ScatterParams.BlockFileOffset;
-			BlockRequest.EncryptionKey			= ScatterParams.EncryptionKey; 
-			BlockRequest.BlockHash				= ScatterParams.BlockHash; 
+			BlockRequest.EncryptionKey			= ScatterParams.EncryptionKey;
+			BlockRequest.BlockHash				= ScatterParams.BlockHash;
+			BlockRequest.Cipher					= ScatterParams.Cipher;
 			BlockRequest.BlockCompressedSize	= ScatterParams.BlockCompressedSize;
 			BlockRequest.BlockUncompressedSize	= ScatterParams.BlockUncompresedSize; 
 			BlockRequest.CompressionMethod		= ScatterParams.CompressionMethod;
@@ -1341,11 +1342,12 @@ void FPlatformIoDispatcherBase::EnqueueBlockToDecode(FIoEncodedBlockRequest& Enc
 	FIoChunkBlockDecoder::Get().Enqueue(
 		FIoChunkBlockDecodeRequest
 		{
-			.Params = FIoChunkBlockDecodingParams 
+			.Params = FIoChunkBlockDecodingParams
 			{
 				.EncryptionKey		= EncodedBlockRequest.EncryptionKey,
 				.BlockHash			= EncodedBlockRequest.BlockHash,
 				.CompressionFormat	= EncodedBlockRequest.CompressionMethod,
+				.Cipher				= EncodedBlockRequest.Cipher,
 			},
 			.EncodedBlock			= FMutableMemoryView(EncodedBlockRequest.EncodedData, EncodedBlockRequest.BlockCompressedSize),
 			.DecodedBlock			= FMutableMemoryView(EncodedBlockRequest.DecodedData, EncodedBlockRequest.BlockUncompressedSize),
@@ -1519,11 +1521,12 @@ bool FPlatformIoDispatcherBase::ProcessBlocksToDecode()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(IoDispatcherDecodeBlock);
 				const FIoChunkBlockDecodeResult Result = FIoChunkEncoding::DecodeBlock(
-					FIoChunkBlockDecodingParams 
+					FIoChunkBlockDecodingParams
 					{
 						.EncryptionKey		= EncodedBlockRequest->EncryptionKey,
 						.BlockHash			= EncodedBlockRequest->BlockHash,
 						.CompressionFormat	= EncodedBlockRequest->CompressionMethod,
+						.Cipher				= EncodedBlockRequest->Cipher,
 					},
 					FMutableMemoryView(EncodedBlockRequest->EncodedData, EncodedBlockRequest->BlockCompressedSize),
 					FMutableMemoryView(EncodedBlockRequest->DecodedData, EncodedBlockRequest->BlockUncompressedSize));

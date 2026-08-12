@@ -4,11 +4,89 @@
 
 #include "Async/ParallelFor.h"
 #include "Containers/ArrayView.h"
+#include "Hash/Blake3.h"
 #include "IO/IoDispatcher.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AES.h"
+#include "Misc/AESCTR.h"
+#include "Misc/CString.h"
 #include "Misc/Compression.h"
 #include <atomic>
+
+////////////////////////////////////////////////////////////////////////////////
+const TCHAR* LexToString(EIoEncryptionMethod Method, bool* bOutIsKnownMethod)
+{
+	if (bOutIsKnownMethod != nullptr)
+	{
+		*bOutIsKnownMethod = true;
+	}
+
+	switch (Method)
+	{
+	case EIoEncryptionMethod::None:		return TEXT("None");
+	case EIoEncryptionMethod::AES:		return TEXT("AES");
+	case EIoEncryptionMethod::AES_CTR:	return TEXT("AES_CTR");
+	default:							break;
+	}
+
+	if (bOutIsKnownMethod != nullptr)
+	{
+		*bOutIsKnownMethod = false;
+	}
+
+	return TEXT("Unknown");
+}
+
+bool LexTryParseString(EIoEncryptionMethod& OutMethod, const TCHAR* Buffer)
+{
+	if (Buffer == nullptr)
+	{
+		return false;
+	}
+
+	if (FCString::Stricmp(Buffer, LexToString(EIoEncryptionMethod::None)) == 0)
+	{
+		OutMethod = EIoEncryptionMethod::None;
+		return true;
+	}
+
+	if (FCString::Stricmp(Buffer, LexToString(EIoEncryptionMethod::AES)) == 0)
+	{
+		OutMethod = EIoEncryptionMethod::AES;
+		return true;
+	}
+
+	if (FCString::Stricmp(Buffer, LexToString(EIoEncryptionMethod::AES_CTR)) == 0)
+	{
+		OutMethod = EIoEncryptionMethod::AES_CTR;
+		return true;
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FIoStoreEncryptionIV FIoStoreEncryptionIV::FromKeyedContentHash(const FAES::FAESKey& InKey, const void* InData, uint64 InDataSize)
+{
+	// Prevent collision with any other use of same key as hash input
+	static const ANSICHAR DomainSeparator[] = "UE.IoStoreEncryptionIV.v1";
+	FBlake3 Hash;
+
+	check(InKey.IsValid());
+
+	Hash.Update(DomainSeparator, sizeof(DomainSeparator));
+	Hash.Update(InKey.Key, FAES::FAESKey::KeySize);
+	Hash.Update(InData, InDataSize);
+
+	const FBlake3Hash Digest = Hash.Finalize();
+	FIoStoreEncryptionIV IV;
+
+	static_assert(sizeof(FBlake3Hash::ByteArray) >= FIoStoreEncryptionIV::SizeInBytes, "BLAKE3 digest must be at least as large as a stored IV");
+
+	FMemory::Memcpy(IV.Bytes, Digest.GetBytes(), FIoStoreEncryptionIV::SizeInBytes);
+
+	return IV;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FIoChunkEncoding::FHeader::IsValid() const
@@ -263,6 +341,11 @@ bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView 
 	const uint32 FirstBlockIndex = uint32(RawOffset / BlockSize);
 	const uint32 LastBlockIndex = uint32((RawOffset + OutRawData.GetSize() - 1) / BlockSize);
 
+	if (AESKey.IsValid() && EncryptionMethodNeedsStoredIVs(Params.EncryptionMethod) && Params.BlockIVs.Num() != EncodedBlockSize.Num())
+	{
+		return false;
+	}
+
 	uint64 RawBlockOffset = RawOffset % BlockSize;
 
 	uint64 EncodedOffset = 0;
@@ -316,8 +399,20 @@ bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView 
 		{
 			check(BlockView.GetSize() <= DecryptedScratchBufferSize);
 			FMemory::Memcpy(DecryptedBlockBuffer.Get(), BlockView.GetData(), BlockView.GetSize());
-			
-			FAES::DecryptData(DecryptedBlockBuffer.Get(), BlockView.GetSize(), AESKey);
+
+			if (Params.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+			{
+				uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+				Params.BlockIVs[BlockIndex].ToCounterBlock(CounterBlock);
+
+				UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(DecryptedBlockBuffer.Get(), static_cast<int64>(BlockView.GetSize())), AESKey,
+					TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+			}
+			else
+			{
+				FAES::DecryptData(DecryptedBlockBuffer.Get(), BlockView.GetSize(), AESKey);
+			}
 
 			BlockView = MakeMemoryView(DecryptedBlockBuffer.Get(), BlockView.GetSize());
 		}
@@ -385,7 +480,28 @@ FIoChunkBlockDecodeResult FIoChunkEncoding::DecodeBlock(const FIoChunkBlockDecod
 	{
 		FAES::FAESKey AESKey;
 		FMutableMemoryView(AESKey.Key, FAES::FAESKey::KeySize).CopyFrom(Params.EncryptionKey);
-		FAES::DecryptData((uint8*)EncodedBlock.GetData(), AlignedEncodedSize, AESKey);
+
+		if (Params.Cipher.Method == EIoEncryptionMethod::AES_CTR)
+		{
+			if (Params.Cipher.IV == nullptr)
+			{
+				return FIoChunkBlockDecodeResult
+				{
+					.ErrorCode = EIoErrorCode::InvalidParameter
+				};
+			}
+
+			uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+			Params.Cipher.IV->ToCounterBlock(CounterBlock);
+
+			UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>((uint8*)EncodedBlock.GetData(), AlignedEncodedSize), AESKey,
+				TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+		}
+		else
+		{
+			FAES::DecryptData((uint8*)EncodedBlock.GetData(), AlignedEncodedSize, AESKey);
+		}
 	}
 
 	if (Params.CompressionFormat.IsNone())

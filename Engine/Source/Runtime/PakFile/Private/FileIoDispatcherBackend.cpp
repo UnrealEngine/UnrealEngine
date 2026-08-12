@@ -170,6 +170,8 @@ struct FContainer
 	TArray<FName>										CompressionMethods;
 	TConstArrayView<FIoStoreTocCompressedBlockEntry>	CompressionBlocks;
 	TConstArrayView<FSHAHash>							CompressionBlockHashes;
+	EIoEncryptionMethod									EncryptionMethod = EIoEncryptionMethod::None;
+	TConstArrayView<FIoStoreEncryptionIV>				EncryptionIVs;
 	FString												BaseFilePath;
 	FIoContainerId										ContainerId;
 	uint64												PartitionSize = 0;
@@ -226,6 +228,8 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 	Container->CompressionBlockSize		= TocView.Header.CompressionBlockSize;
 	Container->CompressionBlocks		= MoveTemp(TocView.CompressionBlocks);
 	Container->CompressionBlockHashes	= MoveTemp(TocView.ChunkBlockSignatures);
+	Container->EncryptionMethod			= TocView.Header.EncryptionMethod;
+	Container->EncryptionIVs			= MoveTemp(TocView.EncryptionIVs);
 	Container->ContainerFlags			= TocView.Header.ContainerFlags;
 	Container->ContainerId				= TocView.Header.ContainerId;
 	Container->MountOrder				= MountOrder;
@@ -381,6 +385,12 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 		Params.BlockSize			= uint32(Container->CompressionBlockSize);
 		Params.TotalRawSize			= OffsetAndLength->GetLength();
 		Params.EncodedBlockSize		= BlockSizes;
+		Params.EncryptionMethod		= Container->EncryptionMethod;
+
+		if (EncryptionMethodNeedsStoredIVs(Container->EncryptionMethod))
+		{
+			Params.BlockIVs = Container->EncryptionIVs.Slice(FirstBlock, BlockSizes.Num());
+		}
 
 		if (FIoChunkEncoding::Decode(Params, EncodedBlocks.GetView(), DecodedChunk.GetMutableView()) == false)
 		{
@@ -981,6 +991,15 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				BlockHash				= MakeMemoryView(ShaHash.Hash, sizeof(ShaHash.Hash));
 			}
 
+			// Defaults to AES-ECB
+			FIoBlockCipherParams Cipher;
+
+			if (Container.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+			{
+				Cipher.Method	= EIoEncryptionMethod::AES_CTR;
+				Cipher.IV		= &Container.EncryptionIVs[BlockIndex];
+			}
+
 			ScatterGather.Scatter(
 				BlockFileOffset, 
 				BlockIndex,
@@ -991,7 +1010,8 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				DstOffset,
 				CompressionMethod,
 				EncryptionKey,
-				BlockHash);
+				BlockHash,
+				Cipher);
 
 			BlockFileOffset				+= BlockFileSize;
 			RequestRemainingBytes		-= ScatterSize; 

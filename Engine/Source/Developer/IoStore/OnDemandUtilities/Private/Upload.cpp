@@ -57,6 +57,12 @@ FIoStatus LoadContainers(
 			continue;
 		}
 
+		if (MaybeReader->GetEncryptionMethod() == EIoEncryptionMethod::AES_CTR)
+		{
+			return FIoStatusBuilder(EIoErrorCode::InvalidParameter)
+				<< TEXT("Container '") << FilePath << TEXT("' uses AES-CTR, which is not yet supported on the on-demand path.");
+		}
+
 		FContainerData& Container	= OutContainers.Add_GetRef(FContainerData());
 		Container.FilePath			= FilePath;
 		Container.Name				= FPaths::GetBaseFilename(FilePath);

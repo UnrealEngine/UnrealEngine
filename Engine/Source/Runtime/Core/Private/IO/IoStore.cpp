@@ -10,6 +10,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoDirectoryIndex.h"
+#include "Misc/AESCTR.h"
 #include "Misc/Compression.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
@@ -188,7 +189,15 @@ public:
 		if (EnumHasAnyFlags(Toc.Header.ContainerFlags, EIoContainerFlags::Indexed) &&
 			Toc.DirectoryIndexBuffer.Num() > 0)
 		{
-			FIoStatus DirectoryIndexStatus = DirectoryIndexReader.Initialize(Toc.DirectoryIndexBuffer, DecryptionKey);
+			FIoBlockCipherParams DirectoryIndexCipher;
+
+			if (Toc.Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+			{
+				DirectoryIndexCipher.Method = EIoEncryptionMethod::AES_CTR;
+				DirectoryIndexCipher.IV = &Toc.GetDirectoryIndexIV();
+			}
+
+			FIoStatus DirectoryIndexStatus = DirectoryIndexReader.Initialize(Toc.DirectoryIndexBuffer, DecryptionKey, DirectoryIndexCipher);
 			if (!DirectoryIndexStatus.IsOk())
 			{
 				return DirectoryIndexStatus;
@@ -520,6 +529,11 @@ public:
 		return TocReader.GetTocResource().Header.EncryptionKeyGuid;
 	}
 
+	EIoEncryptionMethod GetEncryptionMethod() const
+	{
+		return TocReader.GetTocResource().Header.EncryptionMethod;
+	}
+
 	FString GetContainerName() const
 	{
 		return FPaths::GetBaseFilename(ContainerPath);
@@ -652,7 +666,7 @@ public:
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(Decrypt);
 							check(CompressedSource + RawSize <= State->CompressedBuffer.GetData() + State->CompressedSize);
-							FAES::DecryptData(CompressedSource, RawSize, TocReader.GetDecryptionKey());
+							DecryptBlock(CompressedSource, RawSize, BlockIndex);
 						}
 						if (CompressionMethod.IsNone())
 						{
@@ -817,7 +831,7 @@ public:
 			if (EnumHasAnyFlags(TocResource.Header.ContainerFlags, EIoContainerFlags::Encrypted))
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Decrypt);
-				FAES::DecryptData(CompressedBuffers[OurBufferIndex].GetData(), RawSize, TocReader.GetDecryptionKey());
+				DecryptBlock(CompressedBuffers[OurBufferIndex].GetData(), RawSize, BlockIndex);
 			}
 
 			FName CompressionMethod = TocResource.CompressionMethods[CompressionBlock.GetCompressionMethodIndex()];
@@ -952,7 +966,7 @@ public:
 			{
 				FIoStoreCompressedBlockInfo& OutputBlock = Result.Blocks[BlockIndex - FirstBlockIndex];
 				uint8* Buffer = OutputBuffer + OutputBlock.OffsetInBuffer;
-				FAES::DecryptData(Buffer, OutputBlock.AlignedSize, TocReader.GetDecryptionKey());
+				DecryptBlock(Buffer, OutputBlock.AlignedSize, BlockIndex);
 			}
 		}
 		return Result;
@@ -1063,6 +1077,28 @@ public:
 private:
 
 
+	/**
+	 * Decrypts one compression block in place
+	 */
+	void DecryptBlock(uint8* Data, uint64 Size, int32 BlockIndex) const
+	{
+		const FIoStoreTocResourceView& Toc = TocReader.GetTocResource();
+
+		if (Toc.Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+		{
+			uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+			Toc.GetBlockIV(BlockIndex).ToCounterBlock(CounterBlock);
+
+			UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(Data, static_cast<int64>(Size)), TocReader.GetDecryptionKey(),
+				TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+		}
+		else
+		{
+			FAES::DecryptData(Data, Size, TocReader.GetDecryptionKey());
+		}
+	}
+
 	FIoStoreTocReader TocReader;
 	TArray<TUniquePtr<FContainerFileAccess>> ContainerFileAccessors;
 	FString ContainerPath;
@@ -1101,6 +1137,11 @@ EIoContainerFlags FIoStoreReader::GetContainerFlags() const
 FGuid FIoStoreReader::GetEncryptionKeyGuid() const
 {
 	return Impl->GetEncryptionKeyGuid();
+}
+
+EIoEncryptionMethod FIoStoreReader::GetEncryptionMethod() const
+{
+	return Impl->GetEncryptionMethod();
 }
 
 int32 FIoStoreReader::GetChunkCount() const
@@ -1362,6 +1403,12 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Too new TOC header version while reading '") << TocFilePath << TEXT("'");
 	}
 
+	if (Header.Version < static_cast<uint8>(EIoStoreTocVersion::ContainerEncryptionMethod))
+	{
+		Header.EncryptionMethod = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Encrypted) ? EIoEncryptionMethod::AES : EIoEncryptionMethod::None;
+		Header.EncryptionIVCount = 0;
+	}
+
 	// Chunk IDs
 	OutTocResource.ChunkIds = TocStorage.ChopView<FIoChunkId>(Header.TocEntryCount);
 
@@ -1391,6 +1438,27 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 
 	// Compression blocks
 	OutTocResource.CompressionBlocks = TocStorage.ChopView<FIoStoreTocCompressedBlockEntry>(Header.TocCompressedBlockEntryCount);
+
+	// Encryption IVs, one per compression block plus one for the directory index
+	{
+		// The directory index is its own encryption unit, so it only contributes an IV when the container has one.
+		const uint64 DirectoryIndexIVCount = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) ? 1 : 0;
+		const uint64 ExpectedIVCount = EncryptionMethodNeedsStoredIVs(Header.EncryptionMethod) ?
+						uint64(Header.TocCompressedBlockEntryCount) + DirectoryIndexIVCount : 0;
+
+		if (uint64(Header.EncryptionIVCount) != ExpectedIVCount)
+		{
+			return FIoStatus(EIoErrorCode::CorruptToc, FString::Printf(
+				TEXT("TOC has %u encryption IVs but %s over %u compression blocks needs %" UINT64_FMT ", while reading '%s'"),
+				Header.EncryptionIVCount, LexToString(Header.EncryptionMethod),
+				Header.TocCompressedBlockEntryCount, ExpectedIVCount, TocFilePath));
+		}
+
+		if (Header.EncryptionIVCount > 0)
+		{
+			OutTocResource.EncryptionIVs = TocStorage.ChopView<FIoStoreEncryptionIV>(Header.EncryptionIVCount);
+		}
+	}
 
 	// Compression methods
 	{
@@ -1509,6 +1577,7 @@ FIoStoreTocResource FIoStoreTocResource::BuildResourceFromMappedView(const FIoSt
 	Resource.ChunkPerfectHashSeeds = View.ChunkPerfectHashSeeds;
 	Resource.ChunkIndicesWithoutPerfectHash = View.ChunkIndicesWithoutPerfectHash;
 	Resource.CompressionBlocks = View.CompressionBlocks;
+	Resource.EncryptionIVs = View.EncryptionIVs;
 
 	Resource.CompressionMethods = View.CompressionMethods;
 	Resource.SignatureHash = View.SignatureHash;
@@ -1570,6 +1639,18 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of chunk meta data"));
 	}
 
+	const EIoEncryptionMethod EncryptionMethod = ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionMethod : EIoEncryptionMethod::None;
+	const int32 DirectoryIndexIVCount = ContainerSettings.IsIndexed() ? 1 : 0;
+	const int32 ExpectedIVCount = EncryptionMethodNeedsStoredIVs(EncryptionMethod) ? TocResource.CompressionBlocks.Num() + DirectoryIndexIVCount : 0;
+
+	if (TocResource.EncryptionIVs.Num() != ExpectedIVCount)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, FString::Printf(
+			TEXT("TOC has %d encryption IVs but %s over %d compression blocks needs %d (one per block, plus %d for the directory index)"),
+			TocResource.EncryptionIVs.Num(), LexToString(EncryptionMethod),
+			TocResource.CompressionBlocks.Num(), ExpectedIVCount, DirectoryIndexIVCount));
+	}
+
 	// Readers find a source hash by binary searching on chunk ID and only look when the chunk is
 	// flagged as having one, so both of those have to hold before the container is written.
 	if (!Algo::IsSortedBy(TocResource.SourceHashes, &FIoStoreTocSourceHashEntry::ChunkId))
@@ -1625,6 +1706,8 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	TocHeader.ContainerId = ContainerSettings.ContainerId;
 	TocHeader.EncryptionKeyGuid = ContainerSettings.EncryptionKeyGuid;
 	TocHeader.ContainerFlags = ContainerSettings.ContainerFlags;
+	TocHeader.EncryptionMethod = EncryptionMethod;
+	TocHeader.EncryptionIVCount = TocResource.EncryptionIVs.Num();
 	if (TocHeader.TocEntryCount == 0)
 	{
 		TocHeader.PartitionCount = 0;
@@ -1678,6 +1761,12 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	if (!WriteArray(TocFileHandle.Get(), TocResource.CompressionBlocks))
 	{
 		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk block entries.")));
+	}
+
+	// Encryption IVs
+	if (!WriteArray(TocFileHandle.Get(), TocResource.EncryptionIVs))
+	{
+		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write encryption IVs.")));
 	}
 
 	// Compression methods
@@ -1765,6 +1854,7 @@ FIoStoreTocResourceView FIoStoreTocResource::AsView() const
 	Result.ChunkPerfectHashSeeds = ChunkPerfectHashSeeds;
 	Result.ChunkIndicesWithoutPerfectHash = ChunkIndicesWithoutPerfectHash;
 	Result.CompressionBlocks = CompressionBlocks;
+	Result.EncryptionIVs = EncryptionIVs;
 	Result.CompressionMethods = CompressionMethods;
 	Result.SignatureHash = SignatureHash;
 	Result.ChunkBlockSignatures = ChunkBlockSignatures;
