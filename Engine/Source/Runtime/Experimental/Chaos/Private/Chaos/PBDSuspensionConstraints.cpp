@@ -4,6 +4,7 @@
 #include "Chaos/Collision/PBDCollisionSolver.h"
 #include "Chaos/Island/IslandManager.h"
 #include "Chaos/DebugDrawQueue.h"
+#include "ChaosLog.h"
 
 bool bChaos_Suspension_Spring_Enabled = true;
 FAutoConsoleVariableRef CVarChaosSuspensionSpringEnabled(TEXT("p.Chaos.Suspension.Spring.Enabled"), bChaos_Suspension_Spring_Enabled, TEXT("Enable/Disable Spring part of suspension constraint"));
@@ -165,6 +166,13 @@ namespace Chaos
 	{
 		if (GroundParticles.IsValidIndex(ConstraintIndex))
 		{
+			if (InGroundParticle != nullptr && InGroundParticle == ConstrainedParticles[ConstraintIndex])
+			{
+				UE_LOG(LogChaos, Warning, TEXT("Rejected suspension ground particle: same as the vehicle particle (%s)."),
+					*InGroundParticle->GetDebugName());
+				InGroundParticle = nullptr;
+			}
+
 			if (GroundParticles[ConstraintIndex] != InGroundParticle)
 			{
 				if (FConstraintContainerHandle* Constraint = GetConstraintHandle(ConstraintIndex))
@@ -182,7 +190,7 @@ namespace Chaos
 		for (FPBDSuspensionConstraintHandle* Constraint : GetConstraints())
 		{
 			const bool bIsInGraph = Constraint->IsInConstraintGraph();
-			const bool bShouldBeInGraph = Constraint->IsEnabled();
+			const bool bShouldBeInGraph = Constraint->IsEnabled() && (Constraint->GetVehicleParticle() != Constraint->GetGroundParticle());
 			const bool bShouldUpdateGraph = Constraint->HasGroundParticleChanged();
 
 			if (bShouldBeInGraph && !bIsInGraph)

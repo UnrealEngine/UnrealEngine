@@ -15,6 +15,7 @@
 #include "Chaos/PhysicsObjectInternal.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsSolver.h"
+#include "ChaosLog.h"
 
 namespace Chaos
 {
@@ -120,12 +121,21 @@ void FSuspensionConstraintPhysicsProxy::UpdateTargetOnPhysicsThread(FPBDRigidsSo
 		SuspensionConstraints.GetSettings(Constraint_PT->GetConstraintIndex()).Enabled = Enabled;
 
 		FGeometryParticleHandle* GroundParticle = nullptr;
-		if (GroundProxy)
+		if (GroundProxy && GroundProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
 		{
-			if (GroundProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+			if (const FPhysicsObjectHandle GroundPhysicsObject = ((FSingleParticlePhysicsProxy*)GroundProxy)->GetPhysicsObject())
 			{
-				GroundParticle = ((FSingleParticlePhysicsProxy*)GroundProxy)->GetHandle_LowLevel();
+				// Root-resolve, same as the vehicle particle in InitializeOnPhysicsThread, so that a ground hit on a
+				// different actor fused into the vehicle's own cluster union is also caught as a self-reference below.
+				GroundParticle = GroundPhysicsObject->GetRootParticle<Chaos::EThreadContext::Internal>();
 			}
+		}
+
+		if (GroundParticle && GroundParticle == Constraint_PT->GetVehicleParticle())
+		{
+			UE_LOG(LogChaos, Warning, TEXT("Rejected suspension ground particle: resolves to the vehicle particle (%s)."),
+				*GroundParticle->GetDebugName());
+			GroundParticle = nullptr;
 		}
 
 		SuspensionConstraints.SetGroundParticle(Constraint_PT->GetConstraintIndex(), GroundParticle);
