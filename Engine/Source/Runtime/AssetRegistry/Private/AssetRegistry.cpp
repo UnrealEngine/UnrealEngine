@@ -3371,26 +3371,6 @@ bool UAssetRegistryImpl::DoesPackageExistOnDisk(FName PackageName, FString* OutC
 			UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 			AssetPackageData = GuardedData.GetState().GetAssetPackageData(PackageName, CorrectCasePackageName);
 		}
-		const static bool bVerifyNegativeResults = FParse::Param(FCommandLine::Get(), TEXT("AssetRegistryValidatePackageExists"));
-		if (bVerifyNegativeResults && !AssetPackageData)
-		{
-			// Note, the 'internal' version of DoesPackageExist must be used to avoid re-entering the AssetRegistry's lock resulting in deadlock
-			FPackagePath PackagePath;
-			if (FPackageName::InternalDoesPackageExistEx(PackageNameStr, FPackageName::EPackageLocationFilter::Any, 
-				false /*bMatchCaseOnDisk*/, &PackagePath) != FPackageName::EPackageLocationFilter::None)
-			{
-				UE_LOGF(LogAssetRegistry, Warning, "Package %ls exists on disk but does not exist in the AssetRegistry", *PackageNameStr);
-				if (OutCorrectCasePackageName)
-				{
-					*OutCorrectCasePackageName = PackagePath.GetLocalFullPath();
-				}
-				if (OutExtension)
-				{
-					*OutExtension = PackagePath.GetExtensionString(EPackageSegment::Header);
-				}
-				return true;
-			}
-		}
 
 		if (!AssetPackageData)
 		{
