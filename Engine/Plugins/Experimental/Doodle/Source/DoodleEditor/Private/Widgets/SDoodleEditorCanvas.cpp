@@ -77,7 +77,7 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 				{
 					MoveSelectionTransaction.Reset();
 				}))
-			.OnModifyScene(this, &SEditorCanvas::OnModifyScene)
+			.OnModifyScene(this, &SEditorCanvas::ModifyScene, /*bTransact*/true)
 			.SizeMode(InArgs._SizeMode)
 		]
 		// Toolbox Overlay
@@ -125,6 +125,19 @@ const FDoodleScene* SEditorCanvas::GetScene() const
 		return &SceneObject->GetScene();
 	}
 	return nullptr;
+}
+
+void SEditorCanvas::ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact)
+{
+	if (SceneObject)
+	{
+		FScopedTransaction Transaction(InDescription, bInTransact);
+		SceneObject->Modify();
+		if (!InFunc(SceneObject->GetSceneMutable()))
+		{
+			Transaction.Cancel();
+		}
+	}
 }
 
 TSharedPtr<SSlateCanvas> SEditorCanvas::GetDrawCanvas() const
@@ -330,19 +343,6 @@ void SEditorCanvas::BindBrushCommands(const FEditorCommands& InCommands)
 	MapBrushSize(InCommands.BrushSmall , Private::BrushSizeSmall);
 	MapBrushSize(InCommands.BrushMedium, Private::BrushSizeMedium);
 	MapBrushSize(InCommands.BrushLarge , Private::BrushSizeLarge);
-}
-
-void SEditorCanvas::OnModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc)
-{
-	if (SceneObject)
-	{
-		FScopedTransaction Transaction(InDescription);
-		SceneObject->Modify();
-		if (!InFunc(SceneObject->GetSceneMutable()))
-		{
-			Transaction.Cancel();
-		}
-	}
 }
 
 void SEditorCanvas::ResetScene()

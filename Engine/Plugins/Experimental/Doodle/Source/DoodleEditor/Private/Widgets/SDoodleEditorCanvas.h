@@ -47,6 +47,9 @@ public:
 	/** Get the scene from the scene object */
 	const FDoodleScene* GetScene() const;
 
+	/** Modifies the scene with the given description and whether it should transact. */
+	void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
+
 	/** Gets the draw canvas widget (SSlateCanvas) */
 	TSharedPtr<SSlateCanvas> GetDrawCanvas() const;
 
@@ -73,9 +76,6 @@ private:
 	void BindAreaDrawToolCommands(const FEditorCommands& InCommands);
 	void BindFreeDrawToolCommands(const FEditorCommands& InCommands);
 	void BindBrushCommands(const FEditorCommands& InCommands);
-
-	/** Called when the inner scene elements canvas is modifying the scene. */
-	void OnModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc);
 
 	/** Called to reset the drawings */
 	void ResetScene();

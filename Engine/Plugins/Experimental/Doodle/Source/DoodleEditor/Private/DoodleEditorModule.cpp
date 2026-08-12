@@ -4,7 +4,10 @@
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorStyle.h"
 #include "DoodleEditorToolboxNames.h"
+#include "Editor.h"
+#include "EditorState/EditorStateSubsystem.h"
 #include "Framework/Docking/TabManager.h"
+#include "LevelEditor/DoodleLevelEditorState.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenu.h"
@@ -42,10 +45,31 @@ void FEditorModule::StartupModule()
 
 	ToolboxViewportExtension = MakeShared<FToolboxViewportExtension>();
 	ToolboxViewportExtension->Startup();
+
+	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda(
+		[this](double)
+		{
+			RegisterEditorStateTypes();
+		});
+	EditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModule::UnregisterEditorStateTypes);
+
+	// If editor is already initialized, register types immediately
+	if (GEditor)
+	{
+		RegisterEditorStateTypes();
+	}
 }
 
 void FEditorModule::ShutdownModule()
 {
+	UnregisterEditorStateTypes();
+
+	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
+	EditorInitializedHandle.Reset();
+
+	FEditorDelegates::OnEditorPreExit.Remove(EditorPreExitHandle);
+	EditorPreExitHandle.Reset();
+
 	ToolboxViewportExtension->ShutDown();
 	ToolboxViewportExtension.Reset();
 
@@ -117,6 +141,24 @@ void FEditorModule::UnregisterDebugCanvasTab()
 void FEditorModule::OpenDebugCanvasTab()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(FTabId(Private::DebugCanvasTabId));
+}
+
+void FEditorModule::RegisterEditorStateTypes()
+{
+	if (!bEditorStateTypesRegistered)
+	{
+		UEditorStateSubsystem::RegisterEditorStateType<UDoodleLevelEditorState>();
+		bEditorStateTypesRegistered = true;
+	}
+}
+
+void FEditorModule::UnregisterEditorStateTypes()
+{
+	if (bEditorStateTypesRegistered)
+	{
+		UEditorStateSubsystem::UnregisterEditorStateType<UDoodleLevelEditorState>();
+		bEditorStateTypesRegistered = false;
+	}
 }
 
 } // UE::Doodle

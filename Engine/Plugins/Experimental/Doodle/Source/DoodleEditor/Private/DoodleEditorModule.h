@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 
@@ -22,6 +23,11 @@ public:
     virtual void ShutdownModule() override;
     //~ End IModuleInterface
 
+    TSharedPtr<FEditorViewportIntegration> GetEditorViewportIntegration() const
+    {
+        return EditorViewportIntegration;
+    }
+
 private:
     void RegisterConsoleCommands();
     void UnregisterConsoleCommands();
@@ -31,6 +37,9 @@ private:
 
     void OpenDebugCanvasTab();
 
+    void RegisterEditorStateTypes();
+    void UnregisterEditorStateTypes();
+
     /** Handles integrating the doodle editor canvas in editor viewports */
     TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration;
 
@@ -39,6 +48,15 @@ private:
 
     /** Registered console commands */
     TArray<IConsoleObject*> ConsoleCommands;
+
+    /** Handle to when the editor is initialized */
+    FDelegateHandle EditorInitializedHandle;
+
+    /** Handle to when the editor is about to exit */
+    FDelegateHandle EditorPreExitHandle;
+
+    /** Determines whether the Level Editor State Types are registered */
+    bool bEditorStateTypesRegistered = false;
 };
 
 } // UE::Doodle

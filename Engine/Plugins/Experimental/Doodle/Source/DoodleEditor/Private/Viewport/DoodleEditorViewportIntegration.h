@@ -4,7 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/ObjectKey.h"
+#include "UObject/GCObject.h"
+#include "UObject/ObjectPtr.h"
 
 class FName;
 class FUICommandList;
@@ -17,13 +18,11 @@ namespace UE::Doodle
 class SEditorCanvas;
 
 /** Adds the ability for the doodle editor canvas to be summoned as an overlay in the editor viewport */
-class FEditorViewportIntegration : public TSharedFromThis<FEditorViewportIntegration>
+class FEditorViewportIntegration : public TSharedFromThis<FEditorViewportIntegration>, public FGCObject
 {
-	/** Struct describing an active canvas and its context viewport */
+	/** Struct describing an active canvas and the viewport it lives in */
 	struct FActiveCanvas
 	{
-		/** Context object for the viewport */
-		FObjectKey ViewportContext;
 		/** Viewport the canvas lives in */
 		TWeakPtr<SEditorViewport> ViewportWeak;
 		/** Canvas widget that is added */
@@ -40,6 +39,17 @@ public:
 	/** Close all active canvases */
 	void CloseAllActiveCanvases();
 
+	/** Finds the canvas associated with a viewport, if any. */
+	TSharedPtr<SEditorCanvas> FindCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const;
+
+	/** Opens the doodle canvas in the given viewport. Returns the already open canvas, if any */
+	TSharedPtr<SEditorCanvas> OpenCanvas(TSharedPtr<SEditorViewport> InEditorViewport);
+
+	//~ Begin FGCObject
+	virtual FString GetReferencerName() const override;
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+	//~ End FGCObject
+
 private:
 	/** Makes context-sensitive command list for the open doodle canvas command */
 	TSharedRef<FUICommandList> MakeCommandList(UUnrealEdViewportToolbarContext* InContext);
@@ -47,17 +57,26 @@ private:
 	/** Toggle opens the doodle canvas */
 	void ToggleOpenCanvas(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak);
 
-	/** Finds the active doodle canvas opened in the given context */
-	const FActiveCanvas* FindActiveCanvas(FObjectKey InContext) const;
+	/** Creates the doodle canvas for the given context and adds it as a viewport overlay */
+	TSharedRef<SEditorCanvas> OpenCanvas(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext);
 
-	/** Closes the canvas in the given context. Needs to match the active canvas */
-	void CloseCanvas(FObjectKey InContext, TSharedRef<SEditorCanvas> InCanvas);
+	/** Finds the active doodle canvas opened in the given editor viewport */
+	const FActiveCanvas* FindActiveCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const;
+
+	/** Closes the active canvas (if any) in the given viewport */
+	void CloseCanvas(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorCanvas> InCanvas);
 
 	/** Removes all the stale entries from ActiveCanvases */
 	void CleanupStaleActiveCanvases();
 
+	/** Stops referencing the owned contexts that no longer belong to an active canvas */
+	void RemoveUnreferencedOwnedContexts();
+
 	/** All the active canvases in the session */
 	TArray<FActiveCanvas> ActiveCanvases;
+
+	/** Contexts we created ourselves. Referenced here to keep them from being collected */
+	TArray<TObjectPtr<UUnrealEdViewportToolbarContext>> OwnedContexts;
 };
 
 } // UE::Doodle

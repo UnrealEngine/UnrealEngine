@@ -10,6 +10,7 @@
 #include "SEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/SDoodleEditorCanvas.h"
 
@@ -117,10 +118,41 @@ void FEditorViewportIntegration::CloseAllActiveCanvases()
 	{
 		if (TSharedPtr<SEditorCanvas> CanvasWidget = ActiveCanvas.CanvasWeak.Pin())
 		{
-			CloseCanvas(ActiveCanvas.ViewportContext, CanvasWidget.ToSharedRef());	
+			CloseCanvas(ActiveCanvas.ViewportWeak.Pin(), CanvasWidget.ToSharedRef());
 		}
 	}
 	ActiveCanvases.Empty();
+	OwnedContexts.Empty();
+}
+
+TSharedPtr<SEditorCanvas> FEditorViewportIntegration::FindCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const
+{
+	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(InEditorViewport))
+	{
+		return ActiveCanvas->CanvasWeak.Pin();
+	}
+	return nullptr;
+}
+
+TSharedPtr<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedPtr<SEditorViewport> InEditorViewport)
+{
+	if (!InEditorViewport.IsValid())
+	{
+		return nullptr;
+	}
+
+	CleanupStaleActiveCanvases();
+
+	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(InEditorViewport))
+	{
+		return ActiveCanvas->CanvasWeak.Pin();
+	}
+
+	// Make a viewport context this integration owns to open the canvas
+	UUnrealEdViewportToolbarContext* const Context = UE::UnrealEd::CreateViewportToolbarDefaultContext(InEditorViewport);
+	check(Context);
+	OwnedContexts.Add(Context);
+	return OpenCanvas(InEditorViewport.ToSharedRef(), Context);
 }
 
 TSharedRef<FUICommandList> FEditorViewportIntegration::MakeCommandList(UUnrealEdViewportToolbarContext* InContext)
@@ -130,9 +162,10 @@ TSharedRef<FUICommandList> FEditorViewportIntegration::MakeCommandList(UUnrealEd
 	CommandList->MapAction(FEditorCommands::Get().ToggleOpenDoodleCanvas
 		, FExecuteAction::CreateSP(this, &FEditorViewportIntegration::ToggleOpenCanvas, TWeakObjectPtr<UUnrealEdViewportToolbarContext>(InContext))
 		, FCanExecuteAction()
-		, FIsActionChecked::CreateSPLambda(this, [this, Context=FObjectKey(InContext)]()->bool
+		, FIsActionChecked::CreateSPLambda(this,
+			[this, ViewportWeak=InContext->Viewport]()->bool
 			{
-				return !!FindActiveCanvas(Context);
+				return !!FindActiveCanvas(ViewportWeak.Pin());
 			}));
 
 	return CommandList;
@@ -145,46 +178,66 @@ void FEditorViewportIntegration::ToggleOpenCanvas(TWeakObjectPtr<UUnrealEdViewpo
 	{
 		return;
 	}
-
 	CleanupStaleActiveCanvases();
 
-	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(Context))
+	const TSharedPtr<SEditorViewport> Viewport = Context->Viewport.Pin();
+	if (!Viewport.IsValid())
+	{
+		return;
+	}
+
+	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(Viewport))
 	{
 		if (TSharedPtr<SEditorCanvas> CanvasWidget = ActiveCanvas->CanvasWeak.Pin())
 		{
-			CloseCanvas(ActiveCanvas->ViewportContext, CanvasWidget.ToSharedRef());
+			CloseCanvas(ActiveCanvas->ViewportWeak.Pin(), CanvasWidget.ToSharedRef());
 		}
 	}
-	else if (const TSharedPtr<SEditorViewport> Viewport = Context->Viewport.Pin())
+	else
 	{
-		const TSharedRef<SEditorCanvas> Canvas = SNew(SEditorCanvas)
-			.ContextObjects({ Context })
-			.SizeMode_Static(&Private::GetViewportSizeMode, TWeakPtr<SEditorViewport>(Viewport))
-			.OnRequestExit(TDelegate<void(TSharedRef<SEditorCanvas>)>::CreateSPLambda(this,
-				[this, ContextKey=FObjectKey(Context)](TSharedRef<SEditorCanvas> InCanvas)
-				{
-					CloseCanvas(ContextKey, InCanvas);
-				}));
-
-		ActiveCanvases.Add({
-			.ViewportContext = Context,
-			.ViewportWeak = Viewport,
-			.CanvasWeak = Canvas,
-		});
-
-		constexpr int32 ZOrder = INDEX_NONE;
-		Viewport->AddOverlayWidget(Canvas, ZOrder);
+		OpenCanvas(Viewport.ToSharedRef(), Context);
 	}
 }
 
-const FEditorViewportIntegration::FActiveCanvas* FEditorViewportIntegration::FindActiveCanvas(FObjectKey InContext) const
+TSharedRef<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext)
 {
-	return Algo::FindBy(ActiveCanvases, InContext, &FActiveCanvas::ViewportContext);
+	const TSharedRef<SEditorCanvas> Canvas = SNew(SEditorCanvas)
+		.ContextObjects({ InContext })
+		.SizeMode_Static(&Private::GetViewportSizeMode, TWeakPtr<SEditorViewport>(InEditorViewport))
+		.OnRequestExit(TDelegate<void(TSharedRef<SEditorCanvas>)>::CreateSPLambda(this,
+			[this, ViewportWeak=InContext->Viewport](TSharedRef<SEditorCanvas> InCanvas)
+			{
+				CloseCanvas(ViewportWeak.Pin(), InCanvas);
+			}));
+
+	ActiveCanvases.Add({
+		.ViewportWeak = InEditorViewport,
+		.CanvasWeak = Canvas,
+	});
+
+	constexpr int32 ZOrder = INDEX_NONE;
+	InEditorViewport->AddOverlayWidget(Canvas, ZOrder);
+
+	return Canvas;
 }
 
-void FEditorViewportIntegration::CloseCanvas(FObjectKey InContext, TSharedRef<SEditorCanvas> InCanvas)
+const FEditorViewportIntegration::FActiveCanvas* FEditorViewportIntegration::FindActiveCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const
 {
-	const int32 ActiveCanvasIndex = Algo::IndexOfBy(ActiveCanvases, InContext, &FActiveCanvas::ViewportContext);
+	if (!InEditorViewport.IsValid())
+	{
+		return nullptr;
+	}
+	return Algo::FindBy(ActiveCanvases, InEditorViewport, &FActiveCanvas::ViewportWeak);
+}
+
+void FEditorViewportIntegration::CloseCanvas(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorCanvas> InCanvas)
+{
+	if (!InEditorViewport.IsValid())
+	{
+		return;
+	}
+
+	const int32 ActiveCanvasIndex = Algo::IndexOfBy(ActiveCanvases, InEditorViewport, &FActiveCanvas::ViewportWeak);
 	if (ActiveCanvasIndex == INDEX_NONE)
 	{
 		return;
@@ -199,6 +252,7 @@ void FEditorViewportIntegration::CloseCanvas(FObjectKey InContext, TSharedRef<SE
 	}
 
 	ActiveCanvases.RemoveAt(ActiveCanvasIndex);
+	RemoveUnreferencedOwnedContexts();
 }
 
 void FEditorViewportIntegration::CleanupStaleActiveCanvases()
@@ -208,6 +262,27 @@ void FEditorViewportIntegration::CleanupStaleActiveCanvases()
 		{
 			return !InActiveCanvas.ViewportWeak.IsValid() || !InActiveCanvas.CanvasWeak.IsValid();
 		});
+
+	RemoveUnreferencedOwnedContexts();
+}
+
+void FEditorViewportIntegration::RemoveUnreferencedOwnedContexts()
+{
+	OwnedContexts.RemoveAll(
+		[this](UUnrealEdViewportToolbarContext* InContext)
+		{
+			return !InContext || !FindActiveCanvas(InContext->Viewport.Pin());
+		});
+}
+
+FString FEditorViewportIntegration::GetReferencerName() const
+{
+	return TEXT("UE::Doodle::FEditorViewportIntegration");
+}
+
+void FEditorViewportIntegration::AddReferencedObjects(FReferenceCollector& InCollector)
+{
+	InCollector.AddReferencedObjects(OwnedContexts);
 }
 
 } // UE::Doodle
