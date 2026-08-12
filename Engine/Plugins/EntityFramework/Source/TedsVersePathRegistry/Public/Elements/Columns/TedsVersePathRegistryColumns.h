@@ -182,33 +182,6 @@ struct FVersePathRegistryHandleColumn final : public FEditorDataStorageColumn
 	uint32 Generation = 0;
 };
 
-//
-// Module-level instance data
-//
-
-// These live on the value side, not on the Verse path rows above: a module-level instance gets an ICompatibilityProvider UObject row, and it 
-// has a relation setup with the verse path row as the object and the value row as the subject. This mirrors entity field rows.
-
-// Present on the value row of a Verse module-level instance. 
-USTRUCT(meta = (DisplayName = "Verse module-level instance", Hidden))
-struct FVerseModuleInstanceTag : public FEditorDataStorageTag
-{
-	GENERATED_BODY()
-};
-
-// Column on the value (subject) row that contains a link to the field (object) row. Added to value rows who have been registered with 
-// TEDS Compatibility but the rows are reserved because of the delayed registration. TEDS Relations currently does not support reserved rows,
-// so we run a processor that creates the relation once the value row has been assigned to a table.
-// Mirrors FVerseFieldPendingReinstancingColumn in TedsVerseEntityFields
-USTRUCT(meta = (DisplayName = "Verse module instance pending link", Hidden))
-struct FVerseModuleInstancePendingLinkColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FTedsRowHandle FieldRow;
-};
-
 // True for any row that represents a Verse class or interface. Both kinds carry the
 // matching FVersePathKind*Tag via their per-kind table's schema.
 inline bool IsVerseClassOrInterfaceRow(

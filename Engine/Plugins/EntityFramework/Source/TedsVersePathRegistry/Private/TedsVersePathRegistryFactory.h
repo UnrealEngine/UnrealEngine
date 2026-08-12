@@ -19,11 +19,6 @@ namespace UE::Editor::DataStorage
 	class IVerseAccessSpecifierProvider;
 }
 
-/**
- * Broadcast after Verse path rows have been written to TEDS and interned into VersePathMappingDomain, so subscribers may resolve a path to its row immediately.
- */
-DECLARE_MULTICAST_DELEGATE(FOnVersePathRowsSynced);
-
 UCLASS()
 class UTedsVersePathRegistryFactory final
 	: public UEditorDataStorageFactory
@@ -48,8 +43,6 @@ public:
 	//~ End UEditorDataStorageFactory
 
 	UE::Editor::DataStorage::IVerseAccessSpecifierProvider& GetAccessProvider() const;
-
-	FOnVersePathRowsSynced& OnVersePathRowsSynced() { return VersePathRowsSyncedEvent; }
 
 private:
 	class FAccessProviderImpl;
@@ -78,9 +71,6 @@ private:
 
 	// Handle for the OnRegistryUpdated delegate bound in PostRegister. Cleared in PreShutdown.
 	FDelegateHandle VprUpdatedHandle;
-
-	// Broadcast after each write of Verse path rows into TEDS. See OnVersePathRowsSynced().
-	FOnVersePathRowsSynced VersePathRowsSyncedEvent;
 
 	// Set in PreRegister, cleared in PreShutdown.
 	ICoreProvider* DataStorage = nullptr;
