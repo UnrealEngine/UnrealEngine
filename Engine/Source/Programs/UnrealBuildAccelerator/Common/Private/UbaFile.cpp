@@ -958,7 +958,33 @@ namespace uba
 			SetLastError(ERROR_SUCCESS);
 			return true;
 		}
+		if (errno == ENOENT)
+		{
+			SetLastError(ERROR_FILE_NOT_FOUND);
+			return false;
+		}
+		if (errno == EACCES || errno == EPERM || errno == EBUSY)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return false;
+		}
+		if (errno == EXDEV)
+		{
+			SetLastError(ERROR_NOT_SAME_DEVICE);
+			return false;
+		}
+		if (errno == ENOTDIR)
+		{
+			SetLastError(ERROR_PATH_NOT_FOUND);
+			return false;
+		}
+		if (errno == EISDIR || errno == ENOTEMPTY || errno == EEXIST)
+		{
+			SetLastError(ERROR_DIR_NOT_EMPTY);
+			return false;
+		}
 		UBA_ASSERTF(false, TC("MoveFileExW error handling not implemented (%s to %s): %s"), existingFileName, newFileName, strerror(errno));
+		//SetLastError(ERROR_GEN_FAILURE);
 		return false;
 #endif
 	}
