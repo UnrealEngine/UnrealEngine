@@ -151,6 +151,7 @@ extern "C"
 	UBA_API void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld = false);
 	UBA_API void SessionServer_RegisterCustomService(uba::SessionServer* server, SessionServer_CustomServiceFunction* function, void* userData = nullptr);
 	UBA_API void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to);
+	UBA_API void SessionServer_RegisterCrossOsArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to, uba::u8 os, uba::u8 arch);
 	UBA_API void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server);
 	UBA_API void SessionServer_AddInfo(uba::SessionServer* server, const uba::tchar* info);
 	UBA_API uba::Trace* SessionServer_GetTrace(uba::SessionServer* server);
@@ -170,6 +171,14 @@ extern "C"
 	UBA_API uba::u32 Scheduler_EnqueueProcess3(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API uba::u32 Scheduler_EnqueueProcess4(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API uba::u32 Scheduler_EnqueueProcess5(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage);
+	// crossCapabilities holds one bit per machine kind this process has binaries for, in the layout
+	// 1u << ((os - 1) * <ProcessorArchitecture count excluding Any> + (arch - 1)) over the uba::OperatingSystem
+	// and uba::ProcessorArchitecture values. Bits outside that layout are dropped here, so a set made only of them
+	// behaves as zero, which in turn behaves like Scheduler_EnqueueProcess5 with both bools false.
+	// A non-zero set must include a machine kind the host itself can launch, which on a mac is either architecture;
+	// the enqueue asserts when it does not and then adds them anyway, so a malformed set degrades in shipping
+	// rather than stranding the process.
+	UBA_API uba::u32 Scheduler_EnqueueProcess6(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, uba::u8 crossCapabilities, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API void Scheduler_SetMaxLocalProcessors(uba::Scheduler* scheduler, uba::u32 maxLocalProcessors);
 	UBA_API void Scheduler_Stop(uba::Scheduler* scheduler);
 	UBA_API void Scheduler_Cancel(uba::Scheduler* scheduler);
@@ -180,6 +189,9 @@ extern "C"
 	UBA_API void Scheduler_SetPredictedMemoryCallback(uba::Scheduler* scheduler, ProcessHandle_PredictedMemoryCallback* predictedMemory);
 	UBA_API float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler);
 	UBA_API void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
+	// outCrossArchAndPlatform is already counted in outCrossArchitecture, outCrossPlatform and outTotal, so summing
+	// the buckets over-counts it.
+	UBA_API void Scheduler_GetProcessWeightThatCanRunRemotelyNow3(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
 	UBA_API void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow);
 
 	// Cache

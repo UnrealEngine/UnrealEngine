@@ -300,6 +300,7 @@ namespace uba
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_EnsureBinaryFile, writer);
 			writer.WriteBool(IsLinux);
 			writer.WriteBool(IsRunningArm());
+			writer.WriteByte((u8)HostOperatingSystem);
 			writer.WriteString(fileName);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(applicationDir);
@@ -1559,6 +1560,7 @@ namespace uba
 		writer.WriteU32(SessionNetworkVersion);
 		writer.WriteBool(IsRunningArm());
 		writer.WriteBool(IsLinux);
+		writer.WriteByte((u8)HostOperatingSystem);
 
 		CasKey keys[2];
 		if (m_useBinariesAsVersion)
@@ -1649,8 +1651,13 @@ namespace uba
 		if (m_downloadDetoursLib)
 		{
 			for (u32 i=0; i!=isArm+1; ++i)
+			{
+				// A host with no library for this kind sends CasKeyZero, which is expected for the x64 row of a non-windows arm64 helper
+				if (detoursBinaryKey[i] == CasKeyZero)
+					continue;
 				if (!downloadBinary(detoursFile[i], detoursBinaryKey[i], AsView(UBA_DETOURS_LIBRARY), i))
 					return;
+			}
 		}
 		else
 		{
@@ -1658,31 +1665,36 @@ namespace uba
 			detoursFile[isArm].EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
 		}
 
+		constexpr u32 hostOsIndex = u32(HostOperatingSystem);
 		for (u32 i=0; i!=isArm+1; ++i)
 		{
 			#if PLATFORM_WINDOWS
 			char dll[1024];
 			detoursFile[i].Parse(dll, sizeof_array(dll));
-			m_detoursLibrary[IsLinux][i] = dll;
+			m_detoursLibrary[hostOsIndex][i] = dll;
 			#else
-			m_detoursLibrary[IsLinux][i] = detoursFile[i].data;
+			m_detoursLibrary[hostOsIndex][i] = detoursFile[i].data;
 			#endif
 		}
 
 
-		#if PLATFORM_LINUX
+		// The host writes these for its own platform, not ours, so a non-linux client still has to consume them or every field below decodes at the wrong offset
 		if (isServerLinux)
 		{
 			CasKey stubBinaryKey[2];
 			stubBinaryKey[0] = reader.ReadCasKey();
 			if (isArm)
 				stubBinaryKey[1] = reader.ReadCasKey();
+
+			#if PLATFORM_LINUX
 			// Allow these to fail for now. Stub also only exists for x64
 			for (u32 i=0; i!=isArm+1; ++i)
 				if (downloadBinary(detoursFile[i].Clear(), stubBinaryKey[i], AsView("UbaStaticStub.bin"), i))
 					m_stubBinary[i] = detoursFile[i].data;
+			#else
+			(void)stubBinaryKey;
+			#endif
 		}
-		#endif
 
 		bool resetCas = reader.ReadBool();
 		if (resetCas)
@@ -2038,7 +2050,7 @@ namespace uba
 				{
 					BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
 					StackBinaryWriter<SendMaxSize> stackWriter;
-					GetSymbols(UBA_AGENT_EXECUTABLE, IsLinux, IsArmBinary, stackReader, stackWriter);
+					GetSymbols(UBA_AGENT_EXECUTABLE, IsLinux, IsHostArm, stackReader, stackWriter);
 					BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
 					TString infoString = resultReader.ReadString();
 					m_logger.Info(TC("%s%s"), cs.desc.c_str(), infoString.c_str());

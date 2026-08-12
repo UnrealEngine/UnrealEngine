@@ -615,7 +615,7 @@ namespace uba
 
 		StringBuffer<128> cpuStr(TC("CPU"));
 		if (IsRunningArm())
-			cpuStr.Append(TCV("[Arm]"));
+			cpuStr.Append(TCV("[Arm64]"));
 		cpuStr.Append(':');
 		if (cpuGroupCount != 1)
 			cpuStr.AppendValue(cpuGroupCount).Append('x');

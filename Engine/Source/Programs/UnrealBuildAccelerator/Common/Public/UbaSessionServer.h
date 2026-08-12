@@ -25,7 +25,10 @@ namespace uba
 		// weight is the expected core usage of the process. If processes are multithreaded it makes sense to increase weight. As an example, in UnrealBuildTool we see cl.exe as 1.5 and clang.exe as 1.0
 		// knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end. knownInputsCount is the number of strings in the memory block
 		// strings should be absolute or relative to working dir.
-		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool canCrossArchitecture = false, bool canCrossPlatform = false);
+		// crossCapabilities is the set of helper kinds a caller has registered mappings for. Zero means the caller uses an older api and registered none,
+		// in which case the two bools above are used instead. A non-zero set replaces whatever those bools were passed as, has the host's own kind added
+		// to it, and is enforced again when a helper asks for work: one whose kind is not in the set is refused the process outright.
+		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool canCrossArchitecture = false, bool canCrossPlatform = false, CrossCapabilities crossCapabilities = 0);
 
 		// Will kick off a local process with the same startInfo as the one provided to start the process with id matching raceAgainstRemoteProcessId
 		// This can be useful if there are free local cores and we know local machine is faster or network connection to remote is slow
@@ -45,7 +48,7 @@ namespace uba
 		bool GetCasKeyFromTrackedInputs(CasKey& out, const tchar* fileName, const tchar* workingDir, const u8* data, u32 dataLen);
 
 		// Callback that will be called when a client is asking for processes to run. All remotes frequently ask for processes to run if they have free process slots
-		using RemoteProcessAvailableCallback = Function<void(bool isCrossArchitecture, bool isCrossPlatform)>;
+		using RemoteProcessAvailableCallback = Function<void(OperatingSystem os, ProcessorArchitecture arch)>;
 		void SetRemoteProcessSlotAvailableEvent(const RemoteProcessAvailableCallback& remoteProcessSlotAvailableEvent);
 
 		// Callback that is called when process is returned. This could be because a client unexpectedly disconnected or is running out of memory
@@ -86,8 +89,10 @@ namespace uba
 		void RegisterNetworkTrafficProvider(u64 key, const NetworkTrafficProvider& provider);
 		void UnregisterNetworkTrafficProvider(u64 key);
 
-		// Register mappings for cross architecture helpers (helpers with different architecture will use the mapping)
-		bool RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
+		// Register mappings for cross architecture helpers. os/arch describe the helper 'to' runs on.
+		// from == to registers a binary that already runs there, such as a universal Mach-O.
+		// Any matches every helper kind, so name the pair unless a wildcard is what you want.
+		bool RegisterCrossArchitectureMapping(const tchar* from, const tchar* to, OperatingSystem os = OperatingSystem::Any, ProcessorArchitecture arch = ProcessorArchitecture::Any);
 
 		void SetOuterScheduler(Scheduler* scheduler);
 		Scheduler* GetOuterScheduler();
@@ -96,6 +101,18 @@ namespace uba
 
 		ProcessHandle GetNewestLocalProcess();
 		bool WasEverConnected();
+
+		// Machine kind of the helper a remote process was dispatched to. False for local or not-yet-dispatched processes.
+		bool GetProcessMachineKind(const Process& process, OperatingSystem& outOs, ProcessorArchitecture& outArch);
+
+		// True if a helper of this kind has a binary to launch for this application, natively or through a registered
+		// cross mapping. A relative application is resolved against the host search path first, as dispatch does.
+		// Fails open if that resolve fails, so a tool the build has not produced yet is not written off for the
+		// session. A mapping that resolves to a missing file still memoizes false until a mapping registers.
+		bool CanHelperRunApplication(const tchar* application, const tchar* workingDir, OperatingSystem os, ProcessorArchitecture arch);
+
+		// Bumped when a cross mapping is registered, so callers can invalidate memoized CanHelperRunApplication answers.
+		u64 GetCrossArchitectureMappingsGeneration() const { return m_crossArchitectureMappingsGeneration; }
 
 	protected:
 		struct ClientSession;
@@ -139,6 +156,8 @@ namespace uba
 
 		void WriteRemoteEnvironmentVariables(BinaryWriter& writer);
 		bool InitializeNameToHashTable();
+		bool TryGetCrossArchitecturePath(StringBufferBase& out, const tchar* path, OperatingSystem os, ProcessorArchitecture arch);
+		bool TryGetCrossArchitectureExecutable(StringBufferBase& out, const tchar* application, OperatingSystem os, ProcessorArchitecture arch);
 
 
 		NetworkServer& m_server;
@@ -170,7 +189,7 @@ namespace uba
 		u32 m_connectionCount = 0;
 
 		Futex m_binKeysLock;
-		CasKey m_detoursBinaryKey[2][2]; // [platform][isarm]
+		CasKey m_detoursBinaryKey[u32(LastOperatingSystem) + 1][2]; // [OperatingSystem][isarm]
 		CasKey m_agentBinaryKey[2]; // [isarm]
 		#if PLATFORM_LINUX
 		CasKey m_stubBinaryKey[2]; // [isarm]
@@ -197,8 +216,8 @@ namespace uba
 			bool abort = false;
 			bool crashdump = false;
 			bool hasNotification = false;
-			bool isArm = false;
-			bool isLinux = false; // Only used for non-linux
+			bool isArm = false; // Reported by the helper via IsRunningArm, which is the machine's arch on windows and the agent binary's elsewhere
+			OperatingSystem os = OperatingSystem::Any;
 			bool remoteExecutionEnabled = true;
 		};
 		Vector<ClientSession*> m_clientSessions;
@@ -222,15 +241,23 @@ namespace uba
 		Futex m_fillUpOneAtTheTimeLock;
 
 		Futex m_applicationDataLock;
-		struct ApplicationData { Futex lock; Vector<u8> bytes; };
+		// bytes can hold cross mapped paths, so they are only valid for the mapping generation that built them
+		struct ApplicationData { Futex lock; Vector<u8> bytes; u64 crossGeneration = 0; };
 		UnorderedMap<StringKey, ApplicationData> m_applicationData;
 
 		struct NetworkTrafficProviderRec { u64 key; NetworkTrafficProvider provider; };
 		Vector<NetworkTrafficProviderRec> m_providers;
 
 		ReaderWriterLock m_crossArchitectureMappingsLock;
-		struct CrossArchitectureMapping { TString from; TString to; };
+		struct CrossArchitectureMapping { TString from; TString to; OperatingSystem os = OperatingSystem::Any; ProcessorArchitecture arch = ProcessorArchitecture::Any; };
 		Vector<CrossArchitectureMapping> m_crossArchitectureMappings;
+
+		// Memoizes the mapping lookup and file system test, otherwise repeated for every helper poll. Registration
+		// runs while helpers poll, so a lookup that raced one drops its answer instead of caching a stale miss.
+		Futex m_crossArchitectureExecutablesLock;
+		UnorderedMap<StringKey, TString> m_crossArchitectureExecutables; // Key covers (application, os, arch). Empty value means the helper can't run it
+
+		Atomic<u64> m_crossArchitectureMappingsGeneration = 0;
 
 		bool m_remoteLogEnabled = false;
 		bool m_remoteTraceEnabled = false;

@@ -330,7 +330,7 @@ namespace uba
 		MemoryBlock m_nameToHashTableMem;
 
 		FixedSizeFileMappingAllocator m_processCommunicationAllocator;
-		std::string m_detoursLibrary[2][2]; // [nonlinux/linux][x64/arm64]
+		std::string m_detoursLibrary[u32(LastOperatingSystem) + 1][2]; // [OperatingSystem][x64/arm64]
 
 		#if PLATFORM_LINUX
 		TString m_stubBinary[2]; // [x64/arm64]

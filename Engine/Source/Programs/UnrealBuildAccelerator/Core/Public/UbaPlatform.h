@@ -225,4 +225,100 @@ namespace uba
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
 #endif // PLATFORM_WINDOWS
+
+	// The architecture this binary was built for. IsRunningArm() reports the machine's, but only on windows.
+	// Not IsArmBinary, which is windows-only and would report x64 on arm macs and linux.
+	inline constexpr bool IsHostArm = PLATFORM_CPU_ARM_FAMILY != 0;
+
+	inline constexpr ProcessorArchitecture LastProcessorArchitecture = ProcessorArchitecture::Arm64;
+
+	inline constexpr OperatingSystem HostOperatingSystem = IsWindows ? OperatingSystem::Windows : (IsLinux ? OperatingSystem::Linux : OperatingSystem::Mac);
+	inline constexpr ProcessorArchitecture HostProcessorArchitecture = IsHostArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;
+
+	// Unknown values become Any, which Matches treats as a wildcard, so callers must resolve Any before matching
+	inline constexpr OperatingSystem ToOperatingSystem(u8 value) { return value <= u8(LastOperatingSystem) ? OperatingSystem(value) : OperatingSystem::Any; }
+	inline constexpr ProcessorArchitecture ToProcessorArchitecture(u8 value) { return value <= u8(LastProcessorArchitecture) ? ProcessorArchitecture(value) : ProcessorArchitecture::Any; }
+
+	inline constexpr bool Matches(OperatingSystem a, OperatingSystem b) { return a == OperatingSystem::Any || b == OperatingSystem::Any || a == b; }
+	inline constexpr bool Matches(ProcessorArchitecture a, ProcessorArchitecture b) { return a == ProcessorArchitecture::Any || b == ProcessorArchitecture::Any || a == b; }
+
+	// Mach-O is universal, so a Mac helper launches the host's own paths whatever its architecture
+	inline constexpr bool CanRunHostBinaries(OperatingSystem os, ProcessorArchitecture arch)
+	{
+		return os == HostOperatingSystem && (arch == HostProcessorArchitecture || IsMac);
+	}
+
+	inline constexpr const tchar* LexToString(OperatingSystem os)
+	{
+		switch (os)
+		{
+		case OperatingSystem::Windows: return TC("Windows");
+		case OperatingSystem::Linux: return TC("Linux");
+		case OperatingSystem::Mac: return TC("Mac");
+		default: return TC("Any");
+		}
+	}
+
+	inline constexpr const tchar* LexToString(ProcessorArchitecture arch)
+	{
+		switch (arch)
+		{
+		case ProcessorArchitecture::X64: return TC("x64");
+		case ProcessorArchitecture::Arm64: return TC("arm64");
+		default: return TC("Any");
+		}
+	}
+
+	inline constexpr u32 CrossCapabilityArchCount = u32(LastProcessorArchitecture);
+	inline constexpr u32 CrossCapabilityBitCount = u32(LastOperatingSystem) * CrossCapabilityArchCount;
+	static_assert(CrossCapabilityBitCount <= sizeof(CrossCapabilities) * 8, "CrossCapabilities is too narrow for the OperatingSystem/ProcessorArchitecture enums");
+	inline constexpr CrossCapabilities AllCrossCapabilities = CrossCapabilities((1u << CrossCapabilityBitCount) - 1);
+
+	// Any is a concrete "no kind" here rather than the wildcard Matches treats it as, so it yields no bit at all
+	inline constexpr CrossCapabilities MakeCrossCapability(OperatingSystem os, ProcessorArchitecture arch)
+	{
+		if (os == OperatingSystem::Any || arch == ProcessorArchitecture::Any)
+			return 0;
+		return CrossCapabilities(1u << ((u32(os) - 1) * CrossCapabilityArchCount + (u32(arch) - 1)));
+	}
+	inline constexpr bool HasCrossCapability(CrossCapabilities caps, OperatingSystem os, ProcessorArchitecture arch)
+	{
+		CrossCapabilities bit = MakeCrossCapability(os, arch);
+		return bit != 0 && (caps & bit) != 0;
+	}
+
+	// Every kind CanRunHostBinaries accepts, which on a mac is both architectures rather than just the host's
+	inline constexpr CrossCapabilities MakeHostCrossCapabilities()
+	{
+		CrossCapabilities caps = 0;
+		for (u32 arch = 1; arch <= u32(LastProcessorArchitecture); ++arch)
+			if (CanRunHostBinaries(HostOperatingSystem, ProcessorArchitecture(arch)))
+				caps |= MakeCrossCapability(HostOperatingSystem, ProcessorArchitecture(arch));
+		return caps;
+	}
+	inline constexpr CrossCapabilities HostCrossCapabilities = MakeHostCrossCapabilities();
+
+	// Both predicates scan every os, so a set differing on both axes at once reports true for both. That is
+	// deliberate: such a helper only polls the both-axes queue, and a one-axis answer would strand the set.
+	inline constexpr bool HasCrossArchitectureCapability(CrossCapabilities caps)
+	{
+		for (u32 os = 1; os <= u32(LastOperatingSystem); ++os)
+			for (u32 arch = 1; arch <= u32(LastProcessorArchitecture); ++arch)
+			{
+				// Same test the helper is classified by in PopProcessNoLock, or the two disagree about a universal Mac helper
+				if (ProcessorArchitecture(arch) == HostProcessorArchitecture || CanRunHostBinaries(OperatingSystem(os), ProcessorArchitecture(arch)))
+					continue;
+				if (HasCrossCapability(caps, OperatingSystem(os), ProcessorArchitecture(arch)))
+					return true;
+			}
+		return false;
+	}
+	inline constexpr bool HasCrossPlatformCapability(CrossCapabilities caps)
+	{
+		for (u32 os = 1; os <= u32(LastOperatingSystem); ++os)
+			for (u32 arch = 1; arch <= u32(LastProcessorArchitecture); ++arch)
+				if (OperatingSystem(os) != HostOperatingSystem && HasCrossCapability(caps, OperatingSystem(os), ProcessorArchitecture(arch)))
+					return true;
+		return false;
+	}
 }

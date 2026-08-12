@@ -67,6 +67,7 @@ namespace uba
 		bool canExecuteRemotely = true; // If true, this process can run on other machines, if false it will always be executed locally
 		bool canCrossArchitecture = false; // If true, this process can run on other architecture
 		bool canCrossPlatform = false; // If true, this process can run on other platform.
+		CrossCapabilities crossCapabilities = 0; // Machine kinds this process has binaries for, and a non-zero set must include one the host itself can launch or the enqueue asserts. Ignored when canExecuteRemotely is false. Supersedes the two bools above. Zero skips the per-entry filter, but a helper that cannot launch the host's own binaries still needs a registered mapping.
 
 		const void* knownInputs = nullptr; // knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end.
 		u32 knownInputsBytes = 0; // knownInputsBytes is the total size in bytes of knownInputs
@@ -158,6 +159,8 @@ namespace uba
 		
 		u32 GetProcessCountThatCanRunRemotelyNow();
 		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
+		// outCrossArchAndPlatform is the subset that can do both at once, and each of the three figures above includes it.
+		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
 
 	private:
 		struct CacheFetchInfo;
@@ -206,6 +209,7 @@ namespace uba
 		ProcessQueue& GetReadyToRunQueue(ProcessEntry& entry);
 		void AddToQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 PopFromQueue(ProcessQueue& queue);
+		u32 PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch);
 		ProcessEntry* PeekFromQueue(ProcessQueue& queue);
 		void EraseFromQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 GetQueueCount(ProcessQueue& queue);
@@ -217,12 +221,12 @@ namespace uba
 		void SkipAllQueued();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
-		void RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform);
+		void RemoteSlotAvailable(OperatingSystem os, ProcessorArchitecture arch);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
-		u32 PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent);
+		u32 PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent);
 		bool RunCacheQuery();
-		bool RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform);
+		bool RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch);
 		bool RaceRemoteProcess();
 		bool HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs);
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
@@ -249,21 +253,26 @@ namespace uba
 		void SaveMemTrackTable();
 		UBA_NOINLINE void ThreadMemoryCheckLoop();
 
+		// EnqueueSuspendedProcess sets only a few of these, so the rest need initializers here
 		struct ProcessEntry
 		{
-			ProcessStartInfo2* info;
-			ProcessLink* firstDependent;
-			u32 dependencyCount;
-			u32 speculativeDependencyCount;
-			CacheStatus cacheStatus;
-			RunStatus runStatus;
-			StatsState statsState;
-			Category category;
-			bool shouldSkip;
-			bool canDetour;
+			ProcessStartInfo2* info = nullptr;
+			ProcessLink* firstDependent = nullptr;
+			u32 dependencyCount = 0;
+			u32 speculativeDependencyCount = 0;
+			CacheStatus cacheStatus = CacheStatus_Failed;
+			RunStatus runStatus = RunStatus_QueuedForRun;
+			StatsState statsState = StatsState_None;
+			Category category = Category_Local;
+			CrossCapabilities crossCapabilities = 0;
+			CrossCapabilities unrunnableCaps = 0; // Kinds a pop already found no launchable binary for, so a rescan is a bit test
+			bool shouldSkip = false;
+			bool canDetour = false;
 		};
 
 		struct ProcessQueue : Set<u32> { Futex lock; };
+
+		bool IsReachableByHelper(const ProcessEntry& entry) const;
 
 		SessionServer& m_session;
 		u32 m_maxLocalProcessors;
@@ -272,6 +281,8 @@ namespace uba
 
 		Futex m_processEntriesLock;
 		Vector<ProcessEntry> m_processEntries;
+		u64 m_crossArchitectureGeneration = 0; // Guarded by m_processEntriesLock
+		CrossCapabilities m_requestedHelperCaps = 0; // Kinds that have asked for work. Guarded by m_processEntriesLock
 
 		ProcessQueue m_readyToTestCache;
 		ProcessQueue m_readyToDownloadCache;

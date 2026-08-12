@@ -127,9 +127,14 @@ namespace uba
 		Atomic<bool> m_cancelled = false;
 		bool m_canCrossArchitecture = false;
 		bool m_canCrossPlatform = false;
+		CrossCapabilities m_crossCapabilities = 0;
 		bool m_isIdle = false;
 		u32 m_clientId = ~0u;
 		u32 m_sessionId = 0;
+		// Kind of the helper this is dequeued to. GetProcessMachineKind reads these without the session lock,
+		// so m_arch is the atomic that publishes m_os, and Any means not dequeued.
+		OperatingSystem m_os = OperatingSystem::Any;
+		Atomic<ProcessorArchitecture> m_arch = ProcessorArchitecture::Any;
 		u64 m_startTime = 0;
 		TString m_executingHost;
 
@@ -166,16 +171,16 @@ namespace uba
 		if (isUbtPath)
 			dir.Resize(dir.count - 7); // Remove native and slash
 		const tchar* archPath[2] = { TC("x64"), TC("arm64") };
-		if (!dir.EndsWith(archPath[IsArmBinary]))
+		if (!dir.EndsWith(archPath[IsHostArm]))
 			return reportError ? logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architectures, can't figure out matching x64/arm64 folder"), dir.data) : false;
-		dir.Resize(dir.count - TStrlen(archPath[IsArmBinary])).Append(archPath[!IsArmBinary]);
+		dir.Resize(dir.count - TStrlen(archPath[IsHostArm])).Append(archPath[!IsHostArm]);
 		if (isUbtPath)
 			dir.Append(PathSeparator).Append(TCV("native"));
 		return true;
 	}
 
 #if !PLATFORM_LINUX
-	bool GetLinuxDir(Logger& logger, StringBufferBase& dir, bool reportError)
+	bool GetLinuxDir(Logger& logger, StringBufferBase& dir, bool reportError, bool arm64 = false)
 	{
 		// UBT has the path win-x64/native or win-arm64/native
 		bool isUbtPath = dir.EndsWith(TCV("native"));
@@ -185,7 +190,7 @@ namespace uba
 			const tchar* pos = nullptr;
 			if (!dir.Contains(runtimesDir, true, &pos))
 				return false;
-			dir.Resize(pos - dir.data + 10).Append(TCV("linux-x64")).Append(PathSeparator).Append(TCV("native"));
+			dir.Resize(pos - dir.data + 10).Append(arm64 ? TCV("linux-arm64") : TCV("linux-x64")).Append(PathSeparator).Append(TCV("native"));
 		}
 		else
 		{
@@ -193,7 +198,7 @@ namespace uba
 			const tchar* pos = nullptr;
 			if (!dir.Contains(platformStr, true, &pos))
 				return false;
-			dir.Resize(pos - dir.data + 1).Append(TCV("Linux")).Append(PathSeparator).Append(TCV("UnrealBuildAccelerator"));
+			dir.Resize(pos - dir.data + 1).Append(arm64 ? TCV("LinuxArm64") : TCV("Linux")).Append(PathSeparator).Append(TCV("UnrealBuildAccelerator"));
 		}
 		return true;
 	}
@@ -268,30 +273,55 @@ namespace uba
 		
 		char temp[1024];
 
+		// Entries left empty here refuse the matching helper at connect, so every path must exist before being registered
 		#if !PLATFORM_LINUX
-		StringBuffer<512> detoursFileLinux;
-		detoursFileLinux.AppendDir(detoursFile);
-		if (GetLinuxDir(m_logger, detoursFileLinux, false))
+		for (bool linuxArm : {false, true})
 		{
-			detoursFileLinux.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY_LINUX).Parse(temp, sizeof_array(temp));
-			m_detoursLibrary[true][false] = temp;
+			StringBuffer<512> detoursFileLinux;
+			detoursFileLinux.AppendDir(detoursFile);
+			if (!GetLinuxDir(m_logger, detoursFileLinux, false, linuxArm))
+				continue;
+			detoursFileLinux.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY_LINUX);
+			if (!FileExists(m_logger, detoursFileLinux.data))
+				continue;
+			detoursFileLinux.Parse(temp, sizeof_array(temp));
+			m_detoursLibrary[u32(OperatingSystem::Linux)][linuxArm] = temp;
 		}
 		#endif
+
+		constexpr u32 hostOsIndex = u32(HostOperatingSystem);
 
 		#if PLATFORM_WINDOWS
 		detoursFile.Parse(temp, sizeof_array(temp));
-		m_detoursLibrary[IsLinux][IsArmBinary] = temp;
+		m_detoursLibrary[hostOsIndex][IsHostArm] = temp;
 		if (GetCrossArchitectureDir(m_logger, detoursFile.Resize(dirLength), false))
 		{
-			detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY).Parse(temp, sizeof_array(temp));
-			m_detoursLibrary[IsLinux][!IsArmBinary] = temp;
+			detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
+			if (FileExists(m_logger, detoursFile.data))
+			{
+				detoursFile.Parse(temp, sizeof_array(temp));
+				m_detoursLibrary[hostOsIndex][!IsHostArm] = temp;
+			}
 		}
 		#else
-		m_detoursLibrary[IsLinux][IsArmBinary] = detoursFile.data;
+		m_detoursLibrary[hostOsIndex][IsHostArm] = detoursFile.data;
+		if constexpr (IsMac) // Mac binaries are universal, so the host's own library serves helpers of either architecture
+			m_detoursLibrary[hostOsIndex][!IsHostArm] = detoursFile.data;
+		else
+		{
+			StringBuffer<512> detoursFileCross;
+			detoursFileCross.Append(detoursFile.data, dirLength);
+			if (GetCrossArchitectureDir(m_logger, detoursFileCross, false))
+			{
+				detoursFileCross.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
+				if (FileExists(m_logger, detoursFileCross.data))
+					m_detoursLibrary[hostOsIndex][!IsHostArm] = detoursFileCross.data;
+			}
+		}
 		#endif
 
 		#if PLATFORM_LINUX
-		m_stubBinary[IsArmBinary] = detoursFile.Resize(dirLength).Append(PathSeparator).Append(TCV("UbaStaticStub.bin")).ToString();
+		m_stubBinary[IsHostArm] = detoursFile.Resize(dirLength).Append(PathSeparator).Append(TCV("UbaStaticStub.bin")).ToString();
 		#endif
 
 		m_trace.SetThreadUpdateCallback([this]() { TraceSessionUpdate(); }, info.traceIntervalMs);
@@ -447,7 +477,7 @@ namespace uba
 		return racingProcess;
 	}
 
-	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool canCrossArchitecture, bool canCrossPlatform)
+	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool canCrossArchitecture, bool canCrossPlatform, CrossCapabilities crossCapabilities)
 	{
 		//TrackWorkScope tws(m_trace, AsView(TC("RunProcessRemote")), ColorWork);
 
@@ -469,8 +499,19 @@ namespace uba
 		#endif
 
 		remoteProcess->m_startInfo.rules = rules;
+		// The bools are all the older api provides, so they only stand in when there is no set
+		if (crossCapabilities)
+		{
+			// A set, not one bit: on a mac either architecture launches the host's own paths, and
+			// HandleProcessAvailable refuses a helper whose bit is missing
+			crossCapabilities |= HostCrossCapabilities;
+			canCrossArchitecture = HasCrossArchitectureCapability(crossCapabilities);
+			canCrossPlatform = HasCrossPlatformCapability(crossCapabilities);
+		}
+
 		remoteProcess->m_canCrossArchitecture = canCrossArchitecture;
 		remoteProcess->m_canCrossPlatform = canCrossPlatform;
+		remoteProcess->m_crossCapabilities = crossCapabilities;
 
 		if (knownInputsCount)
 		{
@@ -813,14 +854,137 @@ namespace uba
 		}
 	}
 
-	bool SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
+	bool SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to, OperatingSystem os, ProcessorArchitecture arch)
 	{
 		if (!IsAbsolutePath(from))
 			return m_logger.Error(TC("Must register absolute paths for cross mapping (%s)"), from);
 		if (!IsAbsolutePath(to))
 			return m_logger.Error(TC("Must register absolute paths for cross mapping (%s)"), to);
-		m_crossArchitectureMappings.emplace_back(CrossArchitectureMapping{from, to});
+		// A trailing separator would defeat the boundary test in TryGetCrossArchitecturePath
+		auto WithoutTrailingSeparator = [](const tchar* path)
+			{
+				u64 len = TStrlen(path);
+				while (len && (path[len - 1] == PathSeparator || path[len - 1] == NonPathSeparator))
+					--len;
+				return TString(path, len);
+			};
+
+		TString fromPath = WithoutTrailingSeparator(from);
+		TString toPath = WithoutTrailingSeparator(to);
+
+		// A posix root reduces to nothing, and "C:\" reduces to "C:", which is still a prefix of every path on that drive
+		auto IsRoot = [](const TString& path)
+			{
+				return path.empty() || (!TStrchr(path.c_str(), PathSeparator) && !TStrchr(path.c_str(), NonPathSeparator));
+			};
+
+		if (IsRoot(fromPath) || IsRoot(toPath))
+			return m_logger.Error(TC("Can't register a root as a cross mapping (%s -> %s)"), from, to);
+
+		// Mappings then memo, never the other way around. Lookups only ever hold one of the two.
+		SCOPED_WRITE_LOCK(m_crossArchitectureMappingsLock, lock);
+		for (auto& mapping : m_crossArchitectureMappings)
+			if (mapping.os == os && mapping.arch == arch && Equals(mapping.from.c_str(), fromPath.c_str()) && Equals(mapping.to.c_str(), toPath.c_str()))
+				return true; // Re-registering would invalidate the memo for no change
+		m_crossArchitectureMappings.emplace_back(CrossArchitectureMapping{std::move(fromPath), std::move(toPath), os, arch});
+
+		SCOPED_FUTEX(m_crossArchitectureExecutablesLock, cacheLock);
+		m_crossArchitectureExecutables.clear();
+		++m_crossArchitectureMappingsGeneration;
 		return true;
+	}
+
+	bool SessionServer::TryGetCrossArchitecturePath(StringBufferBase& out, const tchar* path, OperatingSystem os, ProcessorArchitecture arch)
+	{
+		// Prefix must land on a separator, otherwise ".../Clang/bin" also matches ".../Clang/binlinux".
+		auto CoversPath = [path](const TString& prefix)
+			{
+				if (!StartsWith(path, prefix.c_str())) // Case insensitive, matching what the untagged lookup did
+					return false;
+				tchar following = path[prefix.size()];
+				return following == 0 || following == PathSeparator || following == NonPathSeparator;
+			};
+
+		SCOPED_READ_LOCK(m_crossArchitectureMappingsLock, lock);
+		const CrossArchitectureMapping* best = nullptr;
+		for (auto& mapping : m_crossArchitectureMappings)
+			if (Matches(mapping.os, os) && Matches(mapping.arch, arch) && CoversPath(mapping.from))
+				if (!best || mapping.from.size() > best->from.size())
+					best = &mapping;
+		if (!best)
+			return false;
+		out.Clear().Append(best->to).Append(path + best->from.size());
+		return true;
+	}
+
+	bool SessionServer::TryGetCrossArchitectureExecutable(StringBufferBase& out, const tchar* application, OperatingSystem os, ProcessorArchitecture arch)
+	{
+		out.Clear();
+
+		if (CanRunHostBinaries(os, arch))
+			return true;
+
+		// Mappings match on path prefix, so an unresolved name can't be answered either way
+		if (!IsAbsolutePath(application))
+			return true;
+
+		StringBuffer<MaxPath*2> lookupStr;
+		lookupStr.Append(application).Append('#').AppendValue(u32(os)).Append('#').AppendValue(u32(arch));
+		if constexpr (CaseInsensitiveFs)
+			lookupStr.MakeLower();
+		StringKey applicationKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
+
+		u64 generation;
+		{
+			SCOPED_FUTEX(m_crossArchitectureExecutablesLock, cacheLock);
+			auto findIt = m_crossArchitectureExecutables.find(applicationKey);
+			if (findIt != m_crossArchitectureExecutables.end())
+			{
+				if (findIt->second.empty())
+					return false;
+				out.Append(findIt->second);
+				return true;
+			}
+			generation = m_crossArchitectureMappingsGeneration;
+		}
+
+		bool canRun = true;
+		if (!TryGetCrossArchitecturePath(out, application, os, arch))
+		{
+			m_logger.Detail(TC("No cross architecture mapping for %s on %s/%s helpers"), application, LexToString(os), LexToString(arch));
+			canRun = false;
+		}
+		else if (!FileExists(m_logger, out.data))
+		{
+			m_logger.Info(TC("Couldn't find cross architecture executable %s"), out.data);
+			canRun = false;
+		}
+
+		SCOPED_FUTEX(m_crossArchitectureExecutablesLock, cacheLock);
+		if (generation == m_crossArchitectureMappingsGeneration)
+			m_crossArchitectureExecutables.try_emplace(applicationKey, canRun ? TString(out.data, out.count) : TString());
+		if (!canRun)
+			out.Clear();
+		return canRun;
+	}
+
+	bool SessionServer::CanHelperRunApplication(const tchar* application, const tchar* workingDir, OperatingSystem os, ProcessorArchitecture arch)
+	{
+		// Ahead of the resolve below, which a helper that needs no mapping would otherwise pay for nothing
+		if (CanRunHostBinaries(os, arch))
+			return true;
+
+		// Dispatch resolves before looking for a mapping, so the answer has to use the same absolute path
+		StringBuffer<> resolved;
+		if (!IsAbsolutePath(application))
+		{
+			if (!m_searchPathCache.SearchPathForFile(m_logger, resolved, ToView(application), ToView(workingDir), {}))
+				return true;
+			application = resolved.data;
+		}
+
+		StringBuffer<> applicationOverride;
+		return TryGetCrossArchitectureExecutable(applicationOverride, application, os, arch);
 	}
 
 	void SessionServer::SetOuterScheduler(Scheduler* scheduler)
@@ -900,6 +1064,7 @@ namespace uba
 
 			remoteProcess->m_clientId = ~0u;
 			remoteProcess->m_sessionId = 0;
+			remoteProcess->m_arch = ProcessorArchitecture::Any;
 
 			SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 			if (m_remoteProcessReturnedEvent)
@@ -980,15 +1145,20 @@ namespace uba
 		u32 clientVersion = reader.ReadU32();
 		bool isClientArm = false;
 		bool isClientLinux = false;
+		OperatingSystem clientOs = OperatingSystem::Any;
 		if (clientVersion >= 36)
 			isClientArm = reader.ReadBool();
 		if (clientVersion >= 49)
 			isClientLinux = reader.ReadBool();
+		if (clientVersion >= 57)
+			clientOs = ToOperatingSystem(reader.ReadByte());
 
 		m_logger.Detail(TC("Client session %s connected (Id: %u, Uid: %s%s)"), name.data, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str, (isClientArm ? TC(", IsArm: true") : TC("")));
 
 		CasKey clientAgentKey = reader.ReadCasKey();
 		CasKey clientDetoursKey = reader.ReadCasKey();(void)clientDetoursKey;
+
+		u32 clientOsIndex = u32(clientOs != OperatingSystem::Any ? clientOs : (isClientLinux ? OperatingSystem::Linux : HostOperatingSystem));
 
 		CasKey detoursBinaryKey[2];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];
@@ -1001,8 +1171,8 @@ namespace uba
 		{
 			SCOPED_FUTEX(m_binKeysLock, lock);
 
-			detoursBinaryKey[0] = m_detoursBinaryKey[isClientLinux][0];
-			detoursBinaryKey[1] = m_detoursBinaryKey[isClientLinux][1];
+			detoursBinaryKey[0] = m_detoursBinaryKey[clientOsIndex][0];
+			detoursBinaryKey[1] = m_detoursBinaryKey[clientOsIndex][1];
 
 			StringBuffer<> temp;
 			bool deferCreation = true;
@@ -1012,10 +1182,12 @@ namespace uba
 			{
 				if (detoursBinaryKey[i] != CasKeyZero)
 					continue;
-				temp.Clear().Append(m_detoursLibrary[isClientLinux][i].c_str());
+				temp.Clear().Append(m_detoursLibrary[clientOsIndex][i].c_str());
+				if (temp.IsEmpty()) // Host has no library for this kind of helper
+					continue;
 				if (!m_storage.StoreCasFile(detoursBinaryKey[i], temp.data, CasKeyZero, deferCreation) || detoursBinaryKey[i] == CasKeyZero)
 					return m_logger.Error(TC("Failed to create cas for %s"), temp.data);
-				m_detoursBinaryKey[isClientLinux][i] = detoursBinaryKey[i];
+				m_detoursBinaryKey[clientOsIndex][i] = detoursBinaryKey[i];
 			}
 
 			#if PLATFORM_LINUX
@@ -1038,7 +1210,7 @@ namespace uba
 				StringBuffer<> agentDir;
 				if (!GetDirectoryOfCurrentModule(m_logger, agentDir))
 					return false;
-				if (IsArmBinary != isClientArm)
+				if (IsHostArm != isClientArm)
 					if (!GetCrossArchitectureDir(m_logger, agentDir, true))
 						return false;
 				UBA_ASSERT(IsWindows);
@@ -1059,7 +1231,15 @@ namespace uba
 		StringBuffer<> tempBuffer;
 		auto& disconnectResponse = tempBuffer;
 
-		if (binAsVersion && clientAgentKey != agentBinaryKey)
+		// A windows arm64 helper launches x64 binaries under emulation and needs that row too. Elsewhere an
+		// arm64 helper can only launch arm64, so demanding x64 would refuse a helper that is perfectly usable.
+		bool needsX64Library = !isClientArm || clientOsIndex == u32(OperatingSystem::Windows);
+		if ((needsX64Library && detoursBinaryKey[0] == CasKeyZero) || (isClientArm && detoursBinaryKey[1] == CasKeyZero))
+		{
+			m_logger.Warning(TC("No detours library for %s %s helpers on this host. Disconnecting %s"), LexToString(OperatingSystem(clientOsIndex)), isClientArm ? TC("arm64") : TC("x64"), name.data);
+			disconnectResponse.Appendf(TC("Host has no detours library for this machine kind. Disconnecting..."));
+		}
+		else if (binAsVersion && clientAgentKey != agentBinaryKey)
 		{
 			m_logger.Warning(TC("UbaAgent binaries mismatch. Disconnecting %s"), name.data);
 			disconnectResponse.Appendf(TC("UbaAgent binaries mismatch. Disconnecting..."));
@@ -1107,7 +1287,7 @@ namespace uba
 		session.processSlotCount = processSlotCount;
 		session.dedicated = dedicated;
 		session.isArm = isClientArm;
-		session.isLinux = isClientLinux;
+		session.os = clientOs != OperatingSystem::Any ? clientOs : (isClientLinux ? OperatingSystem::Linux : HostOperatingSystem);
 		session.memAvail = memAvail;
 		session.memTotal = memTotal;
 		session.cpuLoad = cpuLoad;
@@ -1117,9 +1297,9 @@ namespace uba
 		if (!InitializeNameToHashTable())
 			return false;
 
-		writer.WriteCasKey(m_detoursBinaryKey[isClientLinux][0]);
+		writer.WriteCasKey(m_detoursBinaryKey[clientOsIndex][0]);
 		if (isClientArm)
-			writer.WriteCasKey(m_detoursBinaryKey[isClientLinux][1]);
+			writer.WriteCasKey(m_detoursBinaryKey[clientOsIndex][1]);
 
 		#if PLATFORM_LINUX
 		writer.WriteCasKey(m_stubBinaryKey[0]);
@@ -1154,6 +1334,9 @@ namespace uba
 	{
 		bool isClientLinux = reader.ReadBool();
 		bool isClientArm = reader.ReadBool();
+		OperatingSystem clientOs = ToOperatingSystem(reader.ReadByte());
+		if (clientOs == OperatingSystem::Any) // Same fallback as HandleConnect, Any would match every mapping below
+			clientOs = isClientLinux ? OperatingSystem::Linux : HostOperatingSystem;
 
 		StringBuffer<MaxPath> fileName;
 		reader.ReadString(fileName);
@@ -1163,6 +1346,8 @@ namespace uba
 
 		StringBuffer<MaxPath*4> lookupStr;
 		lookupStr.Append(fileName).Append(applicationDir).Append(workingDir).Append('#');
+		// Remapped per helper kind, so it cannot be shared between them
+		lookupStr.AppendValue(u32(clientOs)).Append('#').AppendValue(u32(isClientArm)).Append('#');
 		lookupStr.MakeLower();
 		StringKey lookupKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
 
@@ -1172,6 +1357,12 @@ namespace uba
 		lock.Leave();
 
 		SCOPED_FUTEX(data.lock, lock2);
+
+		// Sampled before the lookups below, so a mapping that registers while they run is not counted as included
+		u64 crossGeneration = GetCrossArchitectureMappingsGeneration();
+		if (data.crossGeneration != crossGeneration)
+			data.bytes.clear();
+
 		if (!data.bytes.empty())
 		{
 			writer.WriteBytes(data.bytes.data(), data.bytes.size());
@@ -1185,20 +1376,16 @@ namespace uba
 		CasKey casKey = CasKeyZero;
 		StringBuffer<> absoluteFile;
 
-		bool isCross = isClientLinux != IsLinux || isClientArm != IsArmBinary;
+		ProcessorArchitecture clientArch = isClientArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;
+		bool isCross = !CanRunHostBinaries(clientOs, clientArch);
 
-		auto FixCrossArchitecture = [this, isCross](StringBuffer<>& absoluteFile)
+		auto FixCrossArchitecture = [this, isCross, clientOs, clientArch](StringBuffer<>& absoluteFile)
 			{
 				if (!isCross)
 					return;
-				for (auto& mapping : m_crossArchitectureMappings)
-					if (absoluteFile.StartsWith(mapping.from.c_str()))
-					{
-						StringBuffer<> temp;
-						temp.Append(absoluteFile.data + mapping.from.size());
-						absoluteFile.Clear().Append(mapping.to).Append(temp);
-						break;
-					}
+				StringBuffer<> crossPath;
+				if (TryGetCrossArchitecturePath(crossPath, absoluteFile.data, clientOs, clientArch))
+					absoluteFile.Clear().Append(crossPath);
 			};
 
 
@@ -1272,6 +1459,7 @@ namespace uba
 		u64 bytesSize = writer.GetPosition() - startPos;
 		data.bytes.resize(bytesSize);
 		memcpy(data.bytes.data(), writer.GetData() + startPos, bytesSize);
+		data.crossGeneration = crossGeneration;
 
 		return true;
 	}
@@ -1845,8 +2033,9 @@ namespace uba
 		auto processesLostRace = std::move(session.processesLostRace);
 		sessionsLock.Leave();
 
-		bool isClientCrossPlatform = IsLinux != session.isLinux;
-		bool isClientCrossArchitecture = IsArmBinary != session.isArm;
+		ProcessorArchitecture clientArch = session.isArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;
+		bool isClientCrossPlatform = HostOperatingSystem != session.os;
+		bool isClientCrossArchitecture = IsHostArm != session.isArm;
 
 		u32 weight32 = reader.ReadU32();
 		float availableWeight = *(float*)&weight32;
@@ -1873,9 +2062,25 @@ namespace uba
 			if (process == nullptr)
 				break;
 
-			auto returnProcess = [&]()
+			// Must undo everything DequeueProcess did, or a helper refused every poll drains
+			// m_availableRemoteSlotCount until it wraps and starts disabling healthy sessions
+			auto returnProcess = [this, &session, process]()
 				{
-					m_queuedRemoteProcesses.push_front({process});
+					ProcessHandle h(process); // The active set holds the only reference, so the erase below would delete it
+					SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, returnLock);
+					// A cancel can beat us here and already credited the slot; requeueing it then strands the process
+					if (!m_activeRemoteProcesses.erase(process))
+						return;
+					--session.usedSlotCount;
+					if (session.enabled)
+						++m_availableRemoteSlotCount;
+					process->m_executingHost.clear();
+					process->m_clientId = ~0u;
+					process->m_sessionId = 0;
+					process->m_arch = ProcessorArchitecture::Any;
+					m_queuedRemoteProcesses.push_front(h);
+					returnLock.Leave();
+
 					SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 					if (m_remoteProcessReturnedEvent)
 						m_remoteProcessReturnedEvent(*process);
@@ -1899,9 +2104,21 @@ namespace uba
 
 			StringBuffer<> applicationOverride;
 
-			if (isClientCrossArchitecture || isClientCrossPlatform)
+			// DequeueProcess applies no machine kind filter, so a caller that named its kinds is enforced here rather
+			// than left to whether a mapping happens to resolve
+			CrossCapabilities crossCapabilities = process->m_crossCapabilities;
+			if (crossCapabilities && !HasCrossCapability(crossCapabilities, session.os, clientArch))
 			{
-				if ((!process->m_canCrossArchitecture && isClientCrossArchitecture) || (!process->m_canCrossPlatform && isClientCrossPlatform))
+				returnProcess();
+				break;
+			}
+
+			// Same test as PopProcessNoLock and HandleEnsureBinaryFile, or those hand this a universal Mac helper the guard below refuses on every poll
+			bool isCrossArchitecture = isClientCrossArchitecture && !CanRunHostBinaries(session.os, clientArch);
+
+			if (isCrossArchitecture || isClientCrossPlatform)
+			{
+				if ((!process->m_canCrossArchitecture && isCrossArchitecture) || (!process->m_canCrossPlatform && isClientCrossPlatform))
 				{
 					// There is a risk cross architecture client dequeues another client's process that is not cross architecture
 					// and in that case we just have to return it and try again later.. (break out)
@@ -1909,24 +2126,11 @@ namespace uba
 					break;
 				}
 
-				for (auto& mapping : m_crossArchitectureMappings)
-					if (StartsWith(startInfo.application, mapping.from.c_str()))
-					{
-						applicationOverride.Append(mapping.to).Append(startInfo.application + mapping.from.size());
-						break;
-					}
-
-				if (applicationOverride.count)
+				// The canCross flags above are per-axis, so passing both does not imply a binary for a client that differs in both
+				if (!TryGetCrossArchitectureExecutable(applicationOverride, startInfo.application, session.os, clientArch))
 				{
-					//m_logger.Info(TC("Couldn't find cross architecture mapping for %s"), startInfo.application);
-					//returnProcess();
-					//break;
-					if (!FileExists(m_logger, applicationOverride.data))
-					{
-						m_logger.Info(TC("Couldn't find cross architecture executable %s"), applicationOverride.data);
-						returnProcess();
-						break;
-					}
+					returnProcess();
+					break;
 				}
 
 				#if UBA_TEST_LINUX_HELPING_WINDOWS // PLATFORM_WINDOWS
@@ -2210,6 +2414,7 @@ namespace uba
 		process->m_executingHost.clear();
 		process->m_clientId = ~0u;
 		process->m_sessionId = 0;
+		process->m_arch = ProcessorArchitecture::Any;
 
 		m_trace.ProcessReturned(process->m_processId, reason);
 		m_queuedRemoteProcesses.push_front(h);
@@ -2646,6 +2851,8 @@ namespace uba
 
 				process->m_clientId = clientId;
 				process->m_sessionId = sessionId;
+				process->m_os = session.os;
+				process->m_arch = session.isArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;
 				process->m_executingHost = session.name;
 				process->m_startTime = GetTime();
 				UBA_ASSERT(!process->m_cancelled);
@@ -2657,9 +2864,25 @@ namespace uba
 			if (hasCalledCallback)
 				return nullptr;
 
-			m_remoteProcessSlotAvailableEvent(IsArmBinary != session.isArm, IsLinux != session.isLinux);
+			m_remoteProcessSlotAvailableEvent(session.os, session.isArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64);
 			hasCalledCallback = true;
 		}
+	}
+
+	bool SessionServer::GetProcessMachineKind(const Process& process, OperatingSystem& outOs, ProcessorArchitecture& outArch)
+	{
+		if (!process.IsRemote())
+			return false;
+
+		// Taking m_remoteProcessAndSessionLock here would deadlock: the caller holds the process' m_exitedLock,
+		// and the disconnect and returned-process paths take those two in the opposite order.
+		auto& remoteProcess = (const RemoteProcess&)process;
+		ProcessorArchitecture arch = remoteProcess.m_arch;
+		if (arch == ProcessorArchitecture::Any)
+			return false;
+		outOs = remoteProcess.m_os;
+		outArch = arch;
+		return true;
 	}
 
 	void SessionServer::OnCancelled(RemoteProcess* process)
@@ -2685,7 +2908,8 @@ namespace uba
 			UBA_ASSERT(sessionIndex < m_clientSessions.size());
 			ClientSession& session = *m_clientSessions[sessionIndex];
 			--session.usedSlotCount;
-			
+			if (session.enabled)
+				++m_availableRemoteSlotCount;
 			m_activeRemoteProcesses.erase(process);
 
 			{
@@ -2737,6 +2961,7 @@ namespace uba
 
 		process.m_clientId = ~0u;
 		process.m_sessionId = 0;
+		process.m_arch = ProcessorArchitecture::Any;
 		process.m_server = nullptr;
 
 		m_trace.ProcessReturned(processId, TCV("race lost"));
@@ -3221,13 +3446,25 @@ namespace uba
 		bool isClientLinux = reader.ReadBool();
 		bool isClientArm = reader.ReadBool();
 
-		if (IsLinux != isClientLinux)
+		// isClientLinux can't separate a mac helper from a windows one, so prefer the kind reported at connect
+		OperatingSystem clientOs = isClientLinux ? OperatingSystem::Linux : HostOperatingSystem;
+		{
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+			for (auto sptr : m_clientSessions)
+				if (sptr->clientId == connectionInfo.GetId())
+				{
+					clientOs = sptr->os;
+					break;
+				}
+		}
+
+		if (clientOs != HostOperatingSystem)
 		{
 			writer.WriteString(TC("Can't resolve callstack on cross platforms"));
 			return true;
 		}
 
-		if (IsArmBinary != isClientArm)
+		if (IsHostArm != isClientArm)
 		{
 			writer.WriteString(TC("Can't resolve callstack on cross architectures"));
 			return true;

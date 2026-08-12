@@ -3674,7 +3674,8 @@ namespace uba
 		StringBuffer<256> detoursLibPath;
 		StringBuffer<256> alternativeLibPath;
 
-		detoursLibPath.Append(m_detoursLibrary[IsLinux][IsArmBinary].c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
+		if (const tchar* lastSeparator = detoursLibPath.Append(m_detoursLibrary[u32(HostOperatingSystem)][IsHostArm].c_str()).Last(PathSeparator))
+			detoursLibPath.Resize(lastSeparator - detoursLibPath.data);
 		GetAlternativeUbaPath(m_logger, alternativeLibPath, detoursLibPath, IsArmBinary);
 
 		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };
@@ -4312,7 +4313,7 @@ namespace uba
 		SCOPED_FUTEX(casLock, lock3);
 
 		if (!FileExists(m_logger, temp.data))
-			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, m_stubBinary[IsArmBinary]))
+			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, m_stubBinary[IsHostArm]))
 				return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
 
 		binary.key = key;

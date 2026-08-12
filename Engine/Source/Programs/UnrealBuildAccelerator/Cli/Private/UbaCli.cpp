@@ -829,7 +829,7 @@ namespace uba
 			if (!config.LoadFromFile(logger, configFile.c_str()))
 				logger.Warning(TC(" Failed to read config file %s"), configFile.c_str());
 
-		if constexpr (!IsArmBinary)
+		if constexpr (!IsHostArm)
 			if (IsRunningArm())
 				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 

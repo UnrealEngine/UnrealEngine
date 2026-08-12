@@ -129,7 +129,9 @@ namespace uba
 		}();
 		return isArm;
 		#else
-		return IsArmBinary;
+		// No wow64 equivalent here, so this falls back to the arch the binary was built for. An x64 build under
+		// Rosetta reports x64 on an arm mac.
+		return PLATFORM_CPU_ARM_FAMILY != 0;
 		#endif
 	}
 

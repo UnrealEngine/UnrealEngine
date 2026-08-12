@@ -254,7 +254,7 @@ extern "C"
 	{
 		using namespace uba;
 
-		if constexpr (!IsArmBinary)
+		if constexpr (!IsHostArm)
 			if (IsRunningArm())
 				LoggerWithWriter(writer, TC("")).Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
@@ -549,7 +549,8 @@ extern "C"
 	}
 	void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData)
 	{
-		server->SetRemoteProcessSlotAvailableEvent([available, userData](bool isCrossArchitecture, bool isCrossPlatform) { available(userData, isCrossArchitecture); });
+		// Existing export, so the bool stays the architecture axis alone, with the universal Mac exemption PopProcessNoLock applies
+		server->SetRemoteProcessSlotAvailableEvent([available, userData](uba::OperatingSystem os, uba::ProcessorArchitecture arch) { available(userData, arch != uba::HostProcessorArchitecture && !uba::CanRunHostBinaries(os, arch)); });
 	}
 	void SessionServer_SetRemoteProcessReturned(uba::SessionServer* server, SessionServer_RemoteProcessReturnedCallback* returned, void* userData)
 	{
@@ -681,6 +682,19 @@ extern "C"
 	void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to)
 	{
 		server->RegisterCrossArchitectureMapping(from, to);
+	}
+
+	void SessionServer_RegisterCrossOsArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to, uba::u8 os, uba::u8 arch)
+	{
+		using namespace uba;
+		// Zero and out of range both become Any, which matches every helper kind instead of the one the caller named
+		if (os == 0 || arch == 0 || os > u8(LastOperatingSystem) || arch > u8(LastProcessorArchitecture))
+		{
+			// Dropping it silently leaves helpers refused for the rest of the session with nothing in the log
+			LoggerWithWriter(server->GetLogWriter()).Error(TC("Can't register cross mapping %s -> %s for unknown machine kind (os %u, arch %u)"), from, to, os, arch);
+			return;
+		}
+		server->RegisterCrossArchitectureMapping(from, to, ToOperatingSystem(os), ToProcessorArchitecture(arch));
 	}
 
 	void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server)
@@ -886,6 +900,25 @@ extern "C"
 		return scheduler->EnqueueProcess(epi);
 	}
 
+	uba::u32 Scheduler_EnqueueProcess6(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, uba::u8 crossCapabilities, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage)
+	{
+		uba::EnqueueProcessInfo epi(info);
+		// Undefined bits would survive into a set the host's own bit is then added to, tripping the enqueue assert
+		epi.crossCapabilities = crossCapabilities & uba::AllCrossCapabilities;
+		epi.weight = weight;
+		epi.dependencies = dependencies;
+		epi.dependencyCount = dependencyCount;
+		epi.knownInputs = knownInputs;
+		epi.knownInputsBytes = knownInputsBytes;
+		epi.knownInputsCount = knownInputsCount;
+		epi.canDetour = canDetour;
+		epi.canExecuteRemotely = canExecuteRemotely;
+		epi.cacheBucketId = cacheBucket;
+		epi.memoryGroupId = memoryGroup;
+		epi.predictedMemoryUsage = predictedMemoryUsage;
+		return scheduler->EnqueueProcess(epi);
+	}
+
 	void Scheduler_SetMaxLocalProcessors(uba::Scheduler* scheduler, uba::u32 maxLocalProcessors)
 	{
 		scheduler->SetMaxLocalProcessors(maxLocalProcessors);
@@ -940,6 +973,11 @@ extern "C"
 	void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
 	{
 		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform);
+	}
+
+	void Scheduler_GetProcessWeightThatCanRunRemotelyNow3(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
+		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform, outCrossArchAndPlatform);
 	}
 
 	void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow)

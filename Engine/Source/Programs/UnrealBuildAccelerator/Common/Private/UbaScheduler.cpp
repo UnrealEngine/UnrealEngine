@@ -295,7 +295,7 @@ namespace uba
 	void Scheduler::Start()
 	{
 		m_session.SetRemoteProcessReturnedEvent([this](Process& process) { ProcessReturned(process, false); });
-		m_session.SetRemoteProcessSlotAvailableEvent([this](bool isCrossArchitecture, bool isCrossPlatform) { RemoteSlotAvailable(isCrossArchitecture, isCrossPlatform); });
+		m_session.SetRemoteProcessSlotAvailableEvent([this](OperatingSystem os, ProcessorArchitecture arch) { RemoteSlotAvailable(os, arch); });
 
 		if (!m_cacheClients.empty())
 			m_cacheWorkManager = new WorkManagerImpl(m_maxParallelCacheQueries, TC("UbaSchedCach"));
@@ -441,6 +441,18 @@ namespace uba
 			return Category_Remote;
 		};
 
+		CrossCapabilities crossCapabilities = canExecuteRemotely ? info.crossCapabilities : 0;
+		UBA_ASSERTF(!crossCapabilities || (crossCapabilities & HostCrossCapabilities), TC("crossCapabilities 0x%x does not include a machine kind this host can launch"), crossCapabilities);
+
+		// The bools are all the older api provides, so they only stand in when there is no set
+		if (crossCapabilities)
+		{
+			// A set, not one bit: on a mac either architecture launches the host's own paths, and both
+			// PopFromQueueForHelper and dispatch refuse a helper whose bit is missing
+			crossCapabilities |= HostCrossCapabilities;
+			canCrossArchitecture = HasCrossArchitectureCapability(crossCapabilities);
+			canCrossPlatform = HasCrossPlatformCapability(crossCapabilities);
+		}
 
 		ProcessEntry entry;
 		entry.info = info2;
@@ -451,6 +463,7 @@ namespace uba
 		entry.cacheStatus = useCache ? CacheStatus_QueuedForTest : CacheStatus_Failed;
 		entry.statsState = StatsState_None;
 		entry.category = GetCapabilityCategory(canExecuteRemotely, canCrossArchitecture, canCrossPlatform);
+		entry.crossCapabilities = crossCapabilities;
 		entry.canDetour = canDetour;
 		entry.shouldSkip = false;
 		return entry;
@@ -489,6 +502,82 @@ namespace uba
 		u32 entryIndex = *it;
 		queue.erase(it);
 		return entryIndex;
+	}
+
+	bool Scheduler::IsReachableByHelper(const ProcessEntry& entry) const
+	{
+		// An older api entry declares nothing, so every kind that asked is a candidate until a pop records it cannot run it
+		CrossCapabilities caps = entry.crossCapabilities ? entry.crossCapabilities : AllCrossCapabilities;
+		return (caps & m_requestedHelperCaps & ~entry.unrunnableCaps) != 0;
+	}
+
+	u32 Scheduler::PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch)
+	{
+		// Every non-empty capability set includes the host's own kind, so nothing here is filterable
+		if (os == HostOperatingSystem && arch == HostProcessorArchitecture)
+			return PopFromQueue(queue);
+
+		CrossCapabilities helperBit = MakeCrossCapability(os, arch);
+
+		// Read before any lookup below, so a mapping registered mid-scan is picked up by the next call rather than
+		// leaving the misses recorded here permanent
+		u64 generation = m_session.GetCrossArchitectureMappingsGeneration();
+		if (generation != m_crossArchitectureGeneration)
+		{
+			for (ProcessEntry& entry : m_processEntries)
+				entry.unrunnableCaps = 0;
+			m_crossArchitectureGeneration = generation;
+		}
+
+		// A universal helper launches the host's own paths, so nothing has to resolve for it whatever the entry declares
+		bool needsMapping = !CanRunHostBinaries(os, arch);
+
+		for (u32 searchFrom = 0;;)
+		{
+			u32 entryIndex = ~0u;
+			ProcessStartInfo2* info = nullptr;
+			{
+				SCOPED_FUTEX(queue.lock, l);
+				for (auto it = queue.lower_bound(searchFrom); it != queue.end(); ++it)
+				{
+					ProcessEntry& entry = m_processEntries[*it];
+
+					// Older api entries carry no capabilities, so their queue placement stays authoritative
+					CrossCapabilities caps = entry.crossCapabilities;
+					if (caps != 0 && (caps & helperBit) == 0)
+						continue;
+					if ((entry.unrunnableCaps & helperBit) != 0)
+						continue;
+
+					entryIndex = *it;
+					info = entry.info;
+					if (!info)
+					{
+						queue.erase(it);
+						return entryIndex;
+					}
+					break;
+				}
+				if (entryIndex == ~0u)
+					return ~0u;
+			}
+
+			// Capabilities say an alternative exists, not that this host can point the helper at one. Offering it
+			// anyway gets it refused at dispatch and handed straight back into this queue, on every poll.
+			// Hits the file system, so it stays outside queue.lock.
+			if (!needsMapping || m_session.CanHelperRunApplication(info->application, info->workingDir, os, arch))
+			{
+				SCOPED_FUTEX(queue.lock, l);
+				if (queue.erase(entryIndex))
+					return entryIndex;
+			}
+			else
+			{
+				m_processEntries[entryIndex].unrunnableCaps |= helperBit;
+			}
+
+			searchFrom = entryIndex + 1;
+		}
 	}
 
 	Scheduler::ProcessEntry* Scheduler::PeekFromQueue(ProcessQueue& queue)
@@ -928,9 +1017,16 @@ namespace uba
 
 	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
 	{
+		float crossArchAndPlatform;
+		GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform, crossArchAndPlatform);
+	}
+
+	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
 		outTotal = 0;
 		outCrossArchitecture = 0;
 		outCrossPlatform = 0;
+		outCrossArchAndPlatform = 0;
 		if (m_session.IsRemoteExecutionDisabled())
 			return;
 		// Stats are atomic — no lock needed.
@@ -944,6 +1040,7 @@ namespace uba
 		                     + archAndPlatformWeight;
 		outCrossArchitecture += archAndPlatformWeight;
 		outCrossPlatform     += archAndPlatformWeight;
+		outCrossArchAndPlatform = archAndPlatformWeight;
 	}
 
 	void Scheduler::ThreadLoop()
@@ -984,7 +1081,7 @@ namespace uba
 			while (RunCacheQuery())
 				;
 
-			while (RunQueuedProcess(true, false, false))
+			while (RunQueuedProcess(true, HostOperatingSystem, HostProcessorArchitecture))
 				;
 
 			if (m_traceDetails)
@@ -1187,9 +1284,9 @@ namespace uba
 		m_updateThreadWakeup.Set();
 	}
 
-	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform)
+	void Scheduler::RemoteSlotAvailable(OperatingSystem os, ProcessorArchitecture arch)
 	{
-		if (RunQueuedProcess(false, isCrossArchitecture, isCrossPlatform))
+		if (RunQueuedProcess(false, os, arch))
 			return;
 		if (!m_allowDisableRemoteExecution)
 			return;
@@ -1321,7 +1418,7 @@ namespace uba
 			}, TC("UbaScheRemFin"));
 	}
 
-	u32 Scheduler::PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent)
+	u32 Scheduler::PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent)
 	{
 		outShouldSleep = false;
 		outMemoryBlocked = false;
@@ -1356,30 +1453,37 @@ namespace uba
 
 		if (!isLocal)
 		{
+			// Legacy entries nobody marked cross architecture are unreachable for a helper classified as cross
+			bool isCrossArchitecture = arch != HostProcessorArchitecture && !CanRunHostBinaries(os, arch);
+			bool isCrossPlatform = os != HostOperatingSystem;
+
+			auto pop = [&](ProcessQueue& queue) { return returnEntry(PopFromQueueForHelper(queue, os, arch)); };
+
+			// Terminal on purpose: a single-axis queue holds nothing a helper differing in both can run
 			if (isCrossArchitecture && isCrossPlatform)
-				return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+				return pop(m_readyToRunCrossArchAndPlatform);
 
 			if (isCrossArchitecture)
 			{
-				u32 index = returnEntry(PopFromQueue(m_readyToRunCrossArchitecture));
+				u32 index = pop(m_readyToRunCrossArchitecture);
 				if (index != ~0u) return index;
-				return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+				return pop(m_readyToRunCrossArchAndPlatform);
 			}
 
 			if (isCrossPlatform)
 			{
-				u32 index = returnEntry(PopFromQueue(m_readyToRunCrossPlatform));
+				u32 index = pop(m_readyToRunCrossPlatform);
 				if (index != ~0u) return index;
-				return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+				return pop(m_readyToRunCrossArchAndPlatform);
 			}
 
-			u32 index = returnEntry(PopFromQueue(m_readyToRunRemote));
+			u32 index = pop(m_readyToRunRemote);
 			if (index != ~0u) return index;
-			index = returnEntry(PopFromQueue(m_readyToRunCrossArchitecture));
+			index = pop(m_readyToRunCrossArchitecture);
 			if (index != ~0u) return index;
-			index = returnEntry(PopFromQueue(m_readyToRunCrossPlatform));
+			index = pop(m_readyToRunCrossPlatform);
 			if (index != ~0u) return index;
-			return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
+			return pop(m_readyToRunCrossArchAndPlatform);
 		}
 
 		if (!m_maxLocalProcessors)
@@ -1417,21 +1521,25 @@ namespace uba
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunLocal)) // Check local only first
 					if (canRun(entry))
 						return PopFromQueue(m_readyToRunLocal);
-				if (!m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest)) // If force remote but we've had cross system requests we let local machine pop non-cross system queue
-					if (ProcessEntry* entry = PeekFromQueue(m_readyToRunRemote))
+				// Force remote must still yield an entry no requesting helper kind can cover, or nothing ever runs it
+				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunRemote))
+					if (!m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest) || !IsReachableByHelper(*entry)) // If force remote but we've had cross system requests we let local machine pop non-cross system queue
 						if (canRun(entry))
 							return PopFromQueue(m_readyToRunRemote);
-				if (m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest))
-					return ~0u;
+				// The cross queues need the same escape hatch, and a helper only ever polls the one matching its own kind
+				bool forceRemoteBlocks = m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest);
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchitecture))
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunCrossArchitecture);
+					if (!forceRemoteBlocks || !IsReachableByHelper(*entry))
+						if (canRun(entry))
+							return PopFromQueue(m_readyToRunCrossArchitecture);
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossPlatform))
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunCrossPlatform);
+					if (!forceRemoteBlocks || !IsReachableByHelper(*entry))
+						if (canRun(entry))
+							return PopFromQueue(m_readyToRunCrossPlatform);
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchAndPlatform))
-					if (canRun(entry))
-						return PopFromQueue(m_readyToRunCrossArchAndPlatform);
+					if (!forceRemoteBlocks || !IsReachableByHelper(*entry))
+						if (canRun(entry))
+							return PopFromQueue(m_readyToRunCrossArchAndPlatform);
 				return ~0u;
 			};
 
@@ -1702,7 +1810,7 @@ namespace uba
 		return true;
 	}
 
-	bool Scheduler::RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform)
+	bool Scheduler::RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch)
 	{
 		while (true)
 		{
@@ -1711,15 +1819,18 @@ namespace uba
 
 			if (!isLocal)
 			{
-				if (isCrossArchitecture || isCrossPlatform)
+				// Must agree with PopProcessNoLock, or force remote lets the host drain a queue these helpers serve
+				if (!CanRunHostBinaries(os, arch))
 					m_hadCrossSystemRequest = true;
 				else
 					m_hadMatchingSystemRequest = true;
+
+				m_requestedHelperCaps |= MakeCrossCapability(os, arch);
 			}
 			bool shouldSleep;
 			bool memoryBlocked;
 			ProcessLink* skipFirstDependent = nullptr;
-			u32 indexToRun = PopProcessNoLock(isLocal, isCrossArchitecture, isCrossPlatform, prevStatus, false, shouldSleep, memoryBlocked, skipFirstDependent);
+			u32 indexToRun = PopProcessNoLock(isLocal, os, arch, prevStatus, false, shouldSleep, memoryBlocked, skipFirstDependent);
 			if (indexToRun == ~0u)
 			{
 				lock.Leave();
@@ -1750,8 +1861,11 @@ namespace uba
 			auto info = processEntry.info;
 			bool canDetour = processEntry.canDetour && !m_forceNative;
 			bool wasSkipped = processEntry.runStatus == RunStatus_Skipped;
+			// m_processEntries can realloc on an enqueue, so nothing may read through the reference past lock.Leave()
+			const Category entryCategory = processEntry.category;
+			const CrossCapabilities entryCaps = processEntry.crossCapabilities;
 			UBA_ASSERTF(processEntry.cacheStatus == CacheStatus_Failed, TC("cacheStatus: %u, runStatus: %u"), u32(processEntry.cacheStatus), u32(processEntry.runStatus));
-			const Category runningCategory = GetRunningCategory(isLocal, isCrossArchitecture, isCrossPlatform);
+			const Category runningCategory = GetRunningCategory(isLocal, !CanRunHostBinaries(os, arch) && arch != HostProcessorArchitecture, os != HostOperatingSystem);
 
 			if (!wasSkipped && !m_cancelled)
 			{
@@ -1816,9 +1930,9 @@ namespace uba
 				m_session.RunProcess(si, true, canDetour);
 			else
 			{
-				bool canCrossArch = processEntry.category == Category_RemoteCrossArch || processEntry.category == Category_RemoteCrossArchAndPlatform;
-				bool canCrossPlatform = processEntry.category == Category_RemoteCrossPlatform || processEntry.category == Category_RemoteCrossArchAndPlatform;
-				m_session.RunProcessRemote(si, info->weight, info->knownInputs, info->knownInputsCount, canCrossArch, canCrossPlatform);
+				bool canCrossArch = entryCategory == Category_RemoteCrossArch || entryCategory == Category_RemoteCrossArchAndPlatform;
+				bool canCrossPlatform = entryCategory == Category_RemoteCrossPlatform || entryCategory == Category_RemoteCrossArchAndPlatform;
+				m_session.RunProcessRemote(si, info->weight, info->knownInputs, info->knownInputsCount, canCrossArch, canCrossPlatform, entryCaps);
 			}
 			return true;
 		}
@@ -1895,6 +2009,12 @@ namespace uba
 
 		bool isLocal = !process.IsRemote();
 
+		// Failing to identify the helper means its session is gone, so let it exit rather than guessing the host's own kind
+		OperatingSystem os = HostOperatingSystem;
+		ProcessorArchitecture arch = HostProcessorArchitecture;
+		if (!isLocal && !m_session.GetProcessMachineKind(process, os, arch))
+			return false;
+
 		bool forReuse = true;
 
 		ExitProcess(*ei, process, prevExitCode, false, forReuse);
@@ -1926,7 +2046,7 @@ namespace uba
 			RunStatus prevStatus;
 			ProcessLink* skipFirstDependent = nullptr;
 			SCOPED_FUTEX(m_processEntriesLock, lock);
-			u32 indexToRun = PopProcessNoLock(isLocal, false, false, prevStatus, forReuse, shouldSleep, memoryBlocked, skipFirstDependent);
+			u32 indexToRun = PopProcessNoLock(isLocal, os, arch, prevStatus, forReuse, shouldSleep, memoryBlocked, skipFirstDependent);
 			if (indexToRun == ~0u)
 			{
 				u64 usedTimeMs = TimeToMs(GetTime() - startTime);

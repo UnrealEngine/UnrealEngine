@@ -1533,11 +1533,14 @@ namespace uba
 		writer.WriteU32(process.m_startInfo.rules->index);
 
 	#if PLATFORM_WINDOWS
-		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][process.m_isArmBinary];
-		u32 detoursLibLen = u32(detoursLib.size());
+		// m_isArmBinary is not resolved until InternalCreateProcess runs, so this is always the x64 row, which an arm64 host can be missing
+		const char* detoursLib = m_session.m_detoursLibrary[u32(HostOperatingSystem)][process.m_isArmBinary].c_str();
+		if (!*detoursLib)
+			detoursLib = UBA_DETOURS_LIBRARY_ANSI;
+		u32 detoursLibLen = u32(strlen(detoursLib));
 		UBA_ASSERT(detoursLibLen < 1024);
 		writer.WriteU32(detoursLibLen);
-		writer.WriteBytes(detoursLib.data(), detoursLibLen);
+		writer.WriteBytes(detoursLib, detoursLibLen);
 	
 		if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
 		{
@@ -1549,7 +1552,7 @@ namespace uba
 		}
 		writer.WriteU32(0);
 	#else
-		auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		auto& t = m_session.m_detoursLibrary[u32(HostOperatingSystem)][IsHostArm];
 		writer.WriteString(StringView(t.data(), u32(t.size())).GetPath()); // detours lib
 		writer.WriteString(process.m_startInfo.applicationStr); // If shebang we need to provide this
 	#endif
@@ -2281,7 +2284,7 @@ namespace uba
 					allowCustomAllocator = false;
 			}
 
-			const char* detoursLib = m_session.m_detoursLibrary[IsLinux][m_isArmBinary].c_str();
+			const char* detoursLib = m_session.m_detoursLibrary[u32(HostOperatingSystem)][m_isArmBinary].c_str();
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
@@ -2820,7 +2823,7 @@ namespace uba
 
 			if (m_detourEnabled)
 			{
-				auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+				auto& t = m_session.m_detoursLibrary[u32(HostOperatingSystem)][IsHostArm];
 				StringView detoursLib(t.data(), u32(t.size()));
 
 				if (detoursLib.count)
