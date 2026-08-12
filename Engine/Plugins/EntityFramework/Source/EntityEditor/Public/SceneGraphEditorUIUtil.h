@@ -16,6 +16,7 @@ class UToolMenu;
 class SLayeredImage;
 class UTypedElementSelectionSet;
 struct FTypedElementSelectionOptions;
+class FEditorModeTools;
 
 // TODO: This is a place to put scene graph and entity helper functions that directly interact with Editor UI
 // If a helper function does not interact with any UI systems, it should go in SceneGraphEditorUtil or SceneGraphUtil
@@ -61,14 +62,19 @@ namespace UE::SceneGraphEditorUIUtil
 		TArrayView<const TNotNull<const verse::entity*>> InFailedEntities,
 		const FText& InOperationName);
 
-	/*
+	/**
 	 * Add an "Attach To" submenu to InSection that shows an entity picker for reparenting. SelectedEntities
 	 *  is expected to have entities from the same UWorld. Candidates for attachment will be other entities
 	 *  in the same world that are not in the subtree of any selected entities.
+	 * 
+	 * @param InSection Menu section to add this menu to
+	 * @param SelectedEntities Selected entities to attach to parent entity chosen via this menu.
+	 * @param InPickerModeTools ModeManager, used to start the viewport picker using the eyedropper icon. Optional; if it's not used or not valid, the eyedropper button will not appear
 	 */
 	ENTITYEDITOR_API void AddAttachToEntitySubMenu(
 		FToolMenuSection& InSection,
-		TArrayView<const TNotNull<verse::entity*>> SelectedEntities);
+		TArrayView<const TNotNull<verse::entity*>> SelectedEntities,
+		TWeakPtr<FEditorModeTools> InPickerModeTools = nullptr);
 	
 	/** Adds override operation menu entries like Reset Prefab to the given section if the selection allows it. */
 	ENTITYEDITOR_API void AddEntityOverrideOperationsMenuOptions(FToolMenuSection& Section, TConstArrayView<TNotNull<verse::entity*>> Selection);

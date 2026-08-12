@@ -31,6 +31,11 @@ public class TedsEverythingPicker : ModuleRules
 					"TedsQueryStack",
 					"TedsTableViewer",
 					"TedsTypeInfo",
+					"UnrealEd",
+					"EditorFramework",
+					"InputCore",
+					"InteractiveToolsFramework",
+					"EditorInteractiveToolsFramework",
 				});
 		}
 	}

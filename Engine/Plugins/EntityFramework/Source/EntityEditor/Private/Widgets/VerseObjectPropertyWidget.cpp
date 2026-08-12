@@ -126,6 +126,7 @@ namespace UE::Editor::DataStorage::Private
 		// Asset drag/drop onto the combo button (assign an existing object that derives from the verse class).
 		bool OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const;
 		void OnAssetDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> InAssets);
+		TWeakPtr<FEditorModeTools> GetPickerModeTools() const;
 	};
 
 	// Picker for non-entity verse-class properties: instance (type list) view only.
@@ -483,6 +484,8 @@ namespace UE::Editor::DataStorage::Private
 			.QueryStack(AccessSpecifierFilterNode)
 			.HierarchyHandle(ObjectHierarchy)
 			.SearchingEnabled(true)
+			.ShowViewportPicker(true)
+			.PickerModeTools(GetPickerModeTools())
 			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this,
 				&SVerseEntityPropertyWidget::OnReferenceSelected));
 	}
@@ -538,6 +541,15 @@ namespace UE::Editor::DataStorage::Private
 				SetObjectValue(AssetObject);
 			}
 		}
+	}
+
+	TWeakPtr<FEditorModeTools> SVerseEntityPropertyWidget::GetPickerModeTools() const
+	{
+		if (const FEditorModeToolsScope* ModeToolsScope = DataStorage->GetScopeData<FEditorModeToolsScope>(GetConstructionScope()))
+		{
+			return ModeToolsScope->ModeTools;
+		}
+		return nullptr;
 	}
 
 	//

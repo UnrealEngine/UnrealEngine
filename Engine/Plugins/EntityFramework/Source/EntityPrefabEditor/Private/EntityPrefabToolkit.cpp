@@ -2424,6 +2424,7 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		FEditingVerseScopeStack ScopeStack;
 		ScopeStack.Stack.Add(MoveTemp(PrefabEntry));
 		DataStorage->SetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow, MoveTemp(ScopeStack));
+		DataStorage->SetScopeData<FEditorModeToolsScope>(PrefabEditorScopeRow, FEditorModeToolsScope{ .ModeTools = GetEditorModeManager().AsWeak()});
 	}
 
 	if(UE::Editor::DataStorage::AreEditorDataStorageFeaturesEnabled())

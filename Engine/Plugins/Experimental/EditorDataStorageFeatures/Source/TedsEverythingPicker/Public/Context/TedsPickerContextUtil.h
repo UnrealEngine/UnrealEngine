@@ -12,6 +12,8 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+class FEditorModeTools;
+
 #define UE_API TEDSEVERYTHINGPICKER_API
 
 namespace UE::Editor::DataStorage
@@ -38,6 +40,7 @@ namespace UE::Editor::DataStorage::Picker
 			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
+			, _ShowViewportPicker(false)
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query)
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
@@ -49,6 +52,8 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose) // Advanced: Widget purpose used to construct cell widgets.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips) // If true, each row builds an SRowToolTip and cell widgets suppress their own tooltips.
 			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData) // Advanced: per-column widget metadata forwarded to constructed cell widgets.
+			SLATE_ARGUMENT(bool, ShowViewportPicker) // If true and PickerModeTools is valid, shows an eyedropper button that picks a row by clicking its object in the viewport.
+			SLATE_ARGUMENT(TWeakPtr<FEditorModeTools>, PickerModeTools) // Mode manager the viewport pick runs in. Required to show viewport picker eyedropper button.
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);

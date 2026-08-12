@@ -17,12 +17,19 @@
 #include "Widgets/SEverythingPicker.h"
 #include "Widgets/STedsSearchBox.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SBoxPanel.h"
+
 #include "TedsHierarchyNode.h"
 #include "TedsRowArrayNode.h"
 #include "TedsQueryNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowMergeNode.h"
 #include "TedsRowFilterNode.h"
+#include "EditorModeTedsViewportPicker.h"
 
 #define LOCTEXT_NAMESPACE "TedsPickerContextUtil"
 
@@ -66,6 +73,9 @@ namespace UE::Editor::DataStorage::Picker
 			FinalNode = InArgs._QueryStack;
 		}
 
+		// Determines rows that eyedropper can pick, purposefully does not include search filtering
+		TSharedPtr<QueryStack::IRowNode> EyedropperPickableNode = FinalNode;
+
 		// Append a search node on the end
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
 		TSharedPtr<SBox> SearchBoxContainer = SNew(SBox);
@@ -96,6 +106,18 @@ namespace UE::Editor::DataStorage::Picker
 			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
 
 		ReferenceView->ExpandAll();
+
+		// The viewport eyedropper requires ShowViewportPicker to be passed in as true and a valid PickerModeTools to be passed in; otherwise the button is hidden.
+		const bool bShowViewportPicker = InArgs._ShowViewportPicker && InArgs._PickerModeTools.IsValid();
+		// Filters what the eyedropper can validly select based on the same filter as the everything picker query stack besides the search filtering.
+		TFunction<bool(RowHandle)> FilterEyedropper = [EyedropperPickableNode](RowHandle Row)
+			{
+				return EyedropperPickableNode->GetRows().Contains(Row);
+			};
+		TFunction<void(RowHandle)> OnObjectRowSelected = [OnSelectionChanged = InArgs._OnSelectionChanged](RowHandle PickedRow)
+			{
+				OnSelectionChanged.ExecuteIfBound(PickedRow, ESelectInfo::OnMouseClick);
+			};
 		
 		ChildSlot
 			[
@@ -104,7 +126,35 @@ namespace UE::Editor::DataStorage::Picker
 				.AutoHeight()
 				.Padding(4.0f, 4.0f)
 				[
-					SearchBoxContainer.ToSharedRef()
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						[
+							SearchBoxContainer.ToSharedRef()
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
+							// Eye-dropper: pick a row by clicking its object in the viewport. Uses the same
+							// row-pickability filter as the list except for the search filter.
+							SNew(SButton)
+								.Visibility(bShowViewportPicker ? EVisibility::Visible : EVisibility::Collapsed)
+								.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								.ToolTipText(LOCTEXT("ViewportPickerToolTip", "Pick an object by clicking it in the viewport"))
+								.OnClicked_Lambda([ModeTools = InArgs._PickerModeTools, FilterEyedropper, OnObjectRowSelected]()
+									{
+										FSlateApplication::Get().DismissAllMenus();
+										BeginTedsViewportPickingMode(ModeTools.Pin().Get(), FilterEyedropper, OnObjectRowSelected);
+										return FReply::Handled();
+									})
+								[
+									SNew(SImage)
+										.Image(FAppStyle::GetBrush("Icons.EyeDropper"))
+										.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+						]
 				]
 				+ SVerticalBox::Slot()
 				[

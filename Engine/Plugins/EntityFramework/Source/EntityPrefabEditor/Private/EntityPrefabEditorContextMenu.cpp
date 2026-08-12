@@ -14,6 +14,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Columns/EntityIdentificationColumns.h"
+#include "EditorModeManager.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "EntityContextMenu.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
@@ -260,7 +261,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 
 			if (!SelectedEntities.IsEmpty())
 			{
-				UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(EntitySection, SelectedEntities);
+				UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(EntitySection, SelectedEntities, Toolkit->GetEditorModeManager().AsWeak());
 			}
 		}
 

@@ -383,7 +383,7 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	//  active even when actor proxies were used, we would need to add a proxy sync below).
 	if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
-		UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(EntitySection, SelectedEntities);
+		UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(EntitySection, SelectedEntities, GLevelEditorModeTools().AsWeak());
 
 		EntitySection.AddMenuEntry(
 		"DetachEntities",

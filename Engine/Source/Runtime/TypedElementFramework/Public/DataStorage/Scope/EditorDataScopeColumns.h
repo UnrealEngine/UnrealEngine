@@ -5,6 +5,8 @@
 
 #include "EditorDataScopeColumns.generated.h"
 
+class FEditorModeTools;
+
 /**
  * Tag applied to all scope rows created via AddScopeRow.
  * Used to identify Editor Scope Tree rows in the TEDS debugger.
@@ -61,6 +63,18 @@ struct FScopeRowSourceInfo : public FEditorDataStorageColumn
 
 	uint64 Callstack[MaxCallstackDepth] = {};
 	int32 CallstackDepth = 0;
+};
+
+/**
+ * The mode manager for the editor that created this scope row. Read by descendant widgets that need to drive a
+ * viewport interaction (e.g. the TEDS viewport picker eyedropper).
+ */
+USTRUCT(meta = (DisplayName = "Editor Mode Tools Scope"))
+struct FEditorModeToolsScope : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TWeakPtr<FEditorModeTools> ModeTools;
 };
 
 namespace UE::Editor::DataStorage

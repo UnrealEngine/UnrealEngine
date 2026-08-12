@@ -317,6 +317,7 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 			Storage->SetParentScope(LevelEditorRootScopeRow, GetCurrentScope());
 			LevelEditorScopeRow = Storage->AddScopeRow(TEXT("Level Editor"));
 			Storage->SetParentScope(LevelEditorScopeRow, LevelEditorRootScopeRow);
+			Storage->SetScopeData<FEditorModeToolsScope>(LevelEditorScopeRow, FEditorModeToolsScope{ .ModeTools = GetEditorModeManager().AsWeak()});
 		}
 	}
 	FEditorDelegates::MapChange.AddRaw(this, &SLevelEditor::HandleEditorMapChange);

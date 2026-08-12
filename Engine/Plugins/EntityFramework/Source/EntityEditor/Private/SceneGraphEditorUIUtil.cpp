@@ -470,14 +470,15 @@ void UE::SceneGraphEditorUIUtil::NotifyOfFailedExport(TArrayView<const TNotNull<
 
 void UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(
 	FToolMenuSection& InSection,
-	TArrayView<const TNotNull<verse::entity*>> SelectedEntities)
+	TArrayView<const TNotNull<verse::entity*>> SelectedEntities,
+	TWeakPtr<FEditorModeTools> InPickerModeTools)
 {
 	if (SelectedEntities.IsEmpty())
 	{
 		return;
 	}
 
-	// Get copy of input for lambdas below. Seems unlikely that things would be GC'd while submenu is open, 
+	// Get copy of input for lambdas below. Seems unlikely that things would be GC'd while submenu/eyedropper is open, 
 	//  but we'll be safe and use weak pointers
 	TSharedRef<TArray<TWeakObjectPtr<verse::entity>>> WeakSelectedEntities = MakeShared<TArray<TWeakObjectPtr<verse::entity>>>();
 	WeakSelectedEntities->Append(SelectedEntities);
@@ -489,7 +490,7 @@ void UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(
 		LOCTEXT("AttachToEntityMenu_Title", "Attach To"),
 		LOCTEXT("AttachToEntityMenu_Tooltip", "Attach the selected entities to another entity as children."),
 		// The menu will use SEverythingPicker to show options
-		FNewToolMenuDelegate::CreateLambda([WeakSelectedEntities, TargetWorld](UToolMenu* SubMenu)
+		FNewToolMenuDelegate::CreateLambda([InPickerModeTools, WeakSelectedEntities, TargetWorld](UToolMenu* SubMenu)
 		{
 			using namespace UE::Editor::DataStorage;
 			using namespace UE::Editor::DataStorage::Queries;
@@ -592,6 +593,8 @@ void UE::SceneGraphEditorUIUtil::AddAttachToEntitySubMenu(
 					.QueryStack(FilterNode)
 					.HierarchyHandle(Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 					.SearchingEnabled(true)
+					.ShowViewportPicker(true)
+					.PickerModeTools(InPickerModeTools)
 
 					// On click, perform the parenting
 					.OnSelectionChanged(FOnSelectionChanged::CreateLambda(
