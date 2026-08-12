@@ -78,7 +78,8 @@ namespace EpicGames.UHT.Parsers
 					using UhtMessageContext tokenContext = new(ScopeName);
 					// Parse the specifiers
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, classObj.MetaData);
-					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(topScope.TokenReader, specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Class));
+					UhtSpecifierTable specifierTable = parentScope.Session.GetSpecifierTable(classObj.ClassType == UhtClassType.Class ? UhtTableNames.Class : UhtTableNames.VModule);
+					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(topScope.TokenReader, specifierContext, ScopeName, specifierTable);
 					specifiers.ParseSpecifiers();
 					classObj.PrologLineNumber = topScope.TokenReader.InputLine;
 					classObj.ClassFlags |= EClassFlags.Native;
