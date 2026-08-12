@@ -278,6 +278,9 @@ struct FRHIGlobals
 	/** true if the RHI supports unordered access view format aliasing */
 	bool SupportsUAVFormatAliasing = false;
 
+	/** true if enhanced barriers are the active barrier implementation (D3D12) */
+	bool EnhancedBarriersActive = false;
+
 	/** true if the RHI supports texture views (data aliasing) */
 	bool SupportsTextureViews = true;
 

@@ -1306,6 +1306,17 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 			}
 			UE_LOGF(LogD3D12RHI, Log, "        Chosen Barrier Implementation: %ls", Barriers->GetImplementationName());
 
+			// With both implementations compiled in, the preference always matches one of them;
+			// otherwise the factory created the only compiled implementation regardless of preference
+#if D3D12RHI_SUPPORTS_ENHANCED_BARRIERS
+#if D3D12RHI_SUPPORTS_LEGACY_BARRIERS
+			if (PreferredBarrierImplType == ED3D12BarrierImplementationType::Enhanced)
+#endif
+			{
+				GRHIGlobals.EnhancedBarriersActive = true;
+			}
+#endif
+
 			GRHITransitionPrivateData_SizeInBytes = Barriers->GetTransitionDataSizeBytes();
 			GRHITransitionPrivateData_AlignInBytes = Barriers->GetTransitionDataAlignmentBytes();
 			Barriers->ConfigureDevice(RootDevice, bWithD3DDebug);
