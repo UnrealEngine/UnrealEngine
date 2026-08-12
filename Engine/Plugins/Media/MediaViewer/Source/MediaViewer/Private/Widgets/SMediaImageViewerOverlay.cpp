@@ -286,22 +286,12 @@ void SMediaImageViewerOverlay::Tick(const FGeometry& InAllottedGeometry, const d
 {
 	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
 
-	if (bScaleToFit)
+	// Asking is the test. Gating on a size of its own let this consume the one-shot on an image ScaleToFit
+	// then declined to fit - and turn away a 1x1 or 2x2 texture it would have fitted happily, leaving that
+	// one unfitted for the life of the widget. @see SMediaImageViewerOverlay::ScaleToFit
+	if (bScaleToFit && ScaleToFit(/* Use transform lock */ false))
 	{
-		const FVector2D LocalSize = Delegates->GetViewerSize.Execute();
-
-		if (FMath::IsNearlyZero(LocalSize.X) || FMath::IsNearlyZero(LocalSize.Y))
-		{
-			return;
-		}
-
-		TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
-
-		if (ImageViewer.IsValid() && ImageViewer->GetInfo().Size.X > 2)
-		{
-			ScaleToFit(/* Use transform lock */ false);
-			bScaleToFit = false;
-		}
+		bScaleToFit = false;
 	}
 }
 
@@ -485,9 +475,16 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.IncreaseMipLevel, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::IncreaseMipLevel));
 	CommandList->MapAction(Commands.DecreaseMipLevel, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::DecreaseMipLevel));
 
+	// Through a lambda because the command discards what ScaleToFit reports, which a direct bind cannot.
 	CommandList->MapAction(
-		Commands.ScaleToFit, 
-		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleToFit, /* Use transform lock */ true)
+		Commands.ScaleToFit,
+		FExecuteAction::CreateSPLambda(
+			this,
+			[this]()
+			{
+				ScaleToFit(/* Use transform lock */ true);
+			}
+		)
 	);
 
 	CommandList->MapAction(Commands.Scale12,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 0.125f));
@@ -893,25 +890,35 @@ void SMediaImageViewerOverlay::MultiplyScale(float InMultiple)
 	SetScale(GetScale() * InMultiple);
 }
 
-void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
+bool SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 {
 	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
-		return;
+		return false;
 	}
-
-	SetOffset(FVector::ZeroVector);
 
 	const FVector2D LocalSize = Delegates->GetViewerSize.Execute();
 
 	if (FMath::IsNearlyZero(LocalSize.X) || FMath::IsNearlyZero(LocalSize.Y))
 	{
-		return;
+		return false;
 	}
 
 	const FIntPoint& ImageSize = ImageViewer->GetInfo().Size;
+
+	// A viewer whose image has no size yet, such as a viewport one still waiting for its viewport to
+	// be given a size, has nothing to fit to. @see FViewportImageViewer::CreateBrush
+	if (ImageSize.X <= 0 || ImageSize.Y <= 0)
+	{
+		return false;
+	}
+
+	// Recentring is part of fitting, so it waits until there is something to fit to. Tick asks on every
+	// frame until one of these succeeds, and moving the image on the way to reporting that it did not
+	// would drag a viewer the user had panned back to centre while it waited.
+	SetOffset(FVector::ZeroVector);
 
 	const float ScaleX = LocalSize.X / static_cast<float>(ImageSize.X);
 	const float ScaleY = LocalSize.Y / static_cast<float>(ImageSize.Y);
@@ -938,6 +945,8 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 			SetScale(ScaleY);
 		}
 	}
+
+	return true;
 }
 
 ECheckBoxState SMediaImageViewerOverlay::IsAutoFilteringEnabled() const

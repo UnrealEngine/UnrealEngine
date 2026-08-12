@@ -68,8 +68,13 @@ public:
 	/** Zooms the view in or out and maintains the cursor in the same relative position. */
 	void MultiplyScaleAroundCursor(float InMultipler);
 	
-	/** Scales the image to fit the viewer. */
-	void ScaleToFit(bool bInUseTransformLock);
+	/**
+	 * Scales the image to fit the viewer.
+	 *
+	 * @return Whether there was anything to fit. A caller fitting the image once has to ask again rather
+	 *         than counting a false as the time it happened.
+	 */
+	bool ScaleToFit(bool bInUseTransformLock);
 
 	/** Either mirror this viewer or all viewers if transforms are locked. */
 	void Try_Mirror(EMediaImageMirrorPlane InPlane);
