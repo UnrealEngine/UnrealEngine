@@ -648,11 +648,26 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 		bool UseWaterInfoTexture = GSWUseWaterInfoTexture == 1;
 		ShallowWaterNiagaraSimulation->SetVariableBool(FName("UseWaterInfoTexture"), UseWaterInfoTexture);
 		if (UseWaterInfoTexture)
-		{			
+		{
 			TryGetOrWaitForWaterInfoTextureFromWaterBody(BestWaterBody.Get());
 		}
 	}
-	
+	else if (GSWUseWaterInfoTexture == 1 && BestWaterBody.IsValid())
+	{
+		// With local only tessellation the water info texture covers a sliding window that re-centers on the
+		// view rather than the whole zone, so the framing the sim samples with goes stale as the player moves.
+		if (const UWaterBodyComponent* WaterBodyComponent = BestWaterBody->GetWaterBodyComponent())
+		{
+			if (AWaterZone* WaterZone = WaterBodyComponent->GetWaterZone())
+			{
+				if (WaterZone->IsLocalOnlyTessellationEnabled())
+				{
+					SetSimParametersForWaterZone(WaterZone);
+				}
+			}
+		}
+	}
+
 #if ENABLE_DRAW_DEBUG
 	if (GSWDrawWaterSurfaceProjection)
 	{
@@ -1298,18 +1313,25 @@ TArray<APawn*> UShallowWaterSubsystem::GetPawnsInRange(const FVector ObservingLo
 
 void UShallowWaterSubsystem::SetSimParametersForWaterZone(AWaterZone *WaterZone)
 {
-	// The following index assume that there is no split screen support and will request the position of the first player's water view.
-	const int32 PlayerIndex = 0;
-	FVector ZoneLocation;
-	WaterZone->GetDynamicWaterInfoCenter(PlayerIndex, ZoneLocation);
-
 	const FVector2D ZoneExtent = FVector2D(WaterZone->GetDynamicWaterInfoExtent());
 	const FVector2D WaterHeightExtents = FVector2D(WaterZone->GetWaterHeightExtents());
 	const float GroundZMin = WaterZone->GetGroundZMin();
 
-	ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WaterZoneLocation"), FVector2D(ZoneLocation));
+	// Independent of the water info center, so push these before the center is resolved below.
 	ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WaterZoneExtent"), ZoneExtent);
 	ShallowWaterNiagaraSimulation->SetVariableInt(FName("WaterZoneIdx"), WaterZone->GetWaterZoneIndex());
+
+	// The following index assume that there is no split screen support and will request the position of the first player's water view.
+	const int32 PlayerIndex = 0;
+	FVector ZoneLocation;
+	if (!WaterZone->GetDynamicWaterInfoCenter(PlayerIndex, ZoneLocation) && WaterZone->IsLocalOnlyTessellationEnabled())
+	{
+		// The out location falls back to the zone actor location when no view is registered, which is not where the
+		// local tessellation window sits. Leave WaterZoneLocation for a later refresh rather than push a bad center.
+		return;
+	}
+
+	ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WaterZoneLocation"), FVector2D(ZoneLocation));
 }
 
 bool UShallowWaterSubsystem::TryGetOrWaitForWaterInfoTextureFromWaterBody(AWaterBody *CurrentWaterBody)
