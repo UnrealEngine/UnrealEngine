@@ -293,11 +293,6 @@ float2 GenerateRandom(uint2 InReflectionTracingCoord)
 	return E;
 }
 
-float LinearStep(float Edge0, float Edge1, float X)
-{
-	return saturate((X - Edge0) / (Edge1 - Edge0));
-}
-
 [numthreads(REFLECTION_THREADGROUP_SIZE_1D, 1, 1)]
 void ReflectionGenerateRaysCS(
 	uint GroupId : SV_GroupID,

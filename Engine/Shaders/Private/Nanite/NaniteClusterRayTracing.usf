@@ -1074,11 +1074,6 @@ uint ShowHistograms;
 float QualityScale;
 float MinQualityScale;
 
-float LinearStep(float Edge0, float Edge1, float X)
-{
-	return saturate((X - Edge0) / (Edge1 - Edge0));
-}
-
 void PrintSizeMBAndPercent(inout FShaderPrintContext Context, float SizeBytes, float BufferSizeBytes)
 {
 	float Fraction = (BufferSizeBytes > 0.0f) ? max(SizeBytes / BufferSizeBytes, 0.0f) : 0.0f;

@@ -2170,6 +2170,19 @@ uint ZOrder3DEncode(uint3 Coord, const uint SizeLog2)
     return Index;
 }
 
+// smoothstep(), but linear
+float LinearStep(float Edge0, float Edge1, float X)
+{
+	return saturate((X - Edge0) / (Edge1 - Edge0));
+}
+
+#if PLATFORM_SUPPORTS_REAL_TYPES && !FORCE_FLOATS
+half LinearStep(half Edge0, half Edge1, half X)
+{
+	return saturate((X - Edge0) / (Edge1 - Edge0));
+}
+#endif
+
 uint RoundUpToPowerOfTwo(uint Val)
 {
 	return Val > 1 ? 1u << (firstbithigh(Val - 1) + 1) : 1;
