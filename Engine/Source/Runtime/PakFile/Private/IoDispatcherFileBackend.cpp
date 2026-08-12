@@ -30,6 +30,7 @@
 #include "IO/IoDispatcherFilesystemStats.h"
 #include "Serialization/MemoryReader.h"
 #include "FileCache/FileCache.h"
+#include "IoStoreSharedMappedFileRegion.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
@@ -58,10 +59,10 @@ TAtomic<uint32> FFileIoStoreReader::GlobalContainerInstanceId{ 0 };
 class FMappedFileProxy final : public IMappedFileHandle
 {
 public:
-	FMappedFileProxy(IMappedFileHandle* InSharedMappedFileHandle, uint64 InSize, uint64 InPartitionSize)
+	FMappedFileProxy(TSharedPtr<IMappedFileHandle> InSharedMappedFileHandle, uint64 InSize, uint64 InPartitionSize)
 		: IMappedFileHandle(InSize)
 		, PartitionSize(InPartitionSize)
-		, SharedMappedFileHandle(InSharedMappedFileHandle)
+		, SharedMappedFileHandle(MoveTemp(InSharedMappedFileHandle))
 	{
 	}
 
@@ -74,11 +75,25 @@ public:
 		{
 			Offset %= PartitionSize;
 		}
-		return SharedMappedFileHandle != nullptr ? SharedMappedFileHandle->MapRegion(Offset, BytesToMap, Flags) : nullptr;
+
+		if (!SharedMappedFileHandle.IsValid())
+		{
+			return nullptr;
+		}
+
+		TUniquePtr<IMappedFileRegion> Region(SharedMappedFileHandle->MapRegion(Offset, BytesToMap, Flags));
+		if (!Region.IsValid())
+		{
+			return nullptr;
+		}
+
+		// The region must keep the shared handle alive by itself: it outlives this proxy, and the
+		// partition that owns the handle is destroyed when the container is unmounted.
+		return new UE::IoStore::Private::FSharedMappedFileRegion(SharedMappedFileHandle, MoveTemp(Region));
 	}
 private:
 	uint64 PartitionSize;
-	IMappedFileHandle* SharedMappedFileHandle;
+	TSharedPtr<IMappedFileHandle> SharedMappedFileHandle;
 };
 
 void FFileIoStoreBufferAllocator::Initialize(uint64 InMemorySize, uint64 InBufferSize, uint32 InBufferAlignment)
@@ -656,32 +671,28 @@ int32 FFileIoStoreRequestQueue::HandleContainerUnmounted(const FFileIoStoreConta
 FFileIoStoreContainerFilePartition::~FFileIoStoreContainerFilePartition()
 {
 	UE::TUniqueLock Lock(MappedFileHandleMutex);
-	delete MappedFileHandle.load(std::memory_order_relaxed);
+	// Dropping our reference does not necessarily close the handle: regions mapped out of this
+	// partition hold their own references and can outlive the container being unmounted.
+	MappedFileHandle.Reset();
 }
 
-IMappedFileHandle* FFileIoStoreContainerFilePartition::BorrowMappedFileHandle()
+TSharedPtr<IMappedFileHandle> FFileIoStoreContainerFilePartition::BorrowMappedFileHandle()
 {
-	IMappedFileHandle* Handle = MappedFileHandle.load(std::memory_order_acquire);
-	if (UNLIKELY(Handle == nullptr))
+	UE::TUniqueLock Lock(MappedFileHandleMutex);
+	if (UNLIKELY(!MappedFileHandle.IsValid()))
 	{
-		UE::TUniqueLock Lock(MappedFileHandleMutex);
-		Handle = MappedFileHandle.load(std::memory_order_relaxed);
-		if (UNLIKELY(Handle == nullptr))
+		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+		FOpenMappedResult Result = Ipf.OpenMappedEx2(*FilePath);
+		if (!Result.HasError())
 		{
-			IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-			FOpenMappedResult Result = Ipf.OpenMappedEx2(*FilePath);
-			if (!Result.HasError())
-			{
-				Handle = Result.StealValue().Release();
-				MappedFileHandle.store(Handle, std::memory_order_release);
-			}
-			else
-			{
-				UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls", *FilePath);
-			}
+			MappedFileHandle = MakeShareable(Result.StealValue().Release());
+		}
+		else
+		{
+			UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls", *FilePath);
 		}
 	}
-	return Handle;
+	return MappedFileHandle;
 }
 
 FFileIoStoreReader::FFileIoStoreReader(IPlatformFileIoStore& InPlatformImpl, FFileIoStoreStats& InStats)
@@ -891,7 +902,7 @@ TUniquePtr<IMappedFileHandle> FFileIoStoreReader::GetMappedContainerFileHandle(u
 	check(!bClosed);
 	int32 PartitionIndex = int32(TocOffset / ContainerFile.PartitionSize);
 	FFileIoStoreContainerFilePartition& Partition = ContainerFile.Partitions[PartitionIndex];
-	IMappedFileHandle* MappedFileHandle = nullptr;
+	TSharedPtr<IMappedFileHandle> MappedFileHandle;
 	// Can't map encrypted files, compression should be disabled for bulk data when memory mapping is required
 	if (!EnumHasAnyFlags(ContainerFile.ContainerFlags, EIoContainerFlags::Encrypted))
 	{
@@ -899,7 +910,7 @@ TUniquePtr<IMappedFileHandle> FFileIoStoreReader::GetMappedContainerFileHandle(u
 	}
 
 	check(Partition.FileSize > 0);
-	return TUniquePtr<IMappedFileHandle>(new FMappedFileProxy(MappedFileHandle, Partition.FileSize, ContainerFile.PartitionSize));
+	return TUniquePtr<IMappedFileHandle>(new FMappedFileProxy(MoveTemp(MappedFileHandle), Partition.FileSize, ContainerFile.PartitionSize));
 }
 
 TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bReadSoftRefs) const

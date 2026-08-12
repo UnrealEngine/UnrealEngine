@@ -4002,8 +4002,8 @@ class FMappedRegionPakProxy final : public IMappedFileRegion
 	TUniquePtr<IMappedFileRegion> LowerLevel;
 
 public:
-	FMappedRegionPakProxy(TSharedPtr<IMappedFileHandle> InParent, TUniquePtr<IMappedFileRegion> InLowerLevel, const FString& InDebugFilename, size_t InDebugOffsetIntoFile)
-		: IMappedFileRegion(InLowerLevel->GetMappedPtr(), InLowerLevel->GetMappedSize(), InDebugFilename, InDebugOffsetIntoFile)
+	FMappedRegionPakProxy(TSharedPtr<IMappedFileHandle> InParent, TUniquePtr<IMappedFileRegion> InLowerLevel)
+		: IMappedFileRegion(InLowerLevel->GetMappedPtr(), InLowerLevel->GetMappedSize())
 		, Parent(InParent)
 		, LowerLevel(MoveTemp(InLowerLevel))
 	{
@@ -4020,14 +4020,12 @@ class FMappedFilePakProxy final : public IMappedFileHandle
 	TSharedPtr<IMappedFileHandle> LowerLevel;
 	int64 OffsetInPak;
 	int64 PakSize;
-	FString DebugFilename;
 public:
-	FMappedFilePakProxy(TSharedPtr<IMappedFileHandle> InLowerLevel, int64 InOffset, int64 InSize, int64 InPakSize, const TCHAR* InDebugFilename)
+	FMappedFilePakProxy(TSharedPtr<IMappedFileHandle> InLowerLevel, int64 InOffset, int64 InSize, int64 InPakSize)
 		: IMappedFileHandle(InSize)
 		, LowerLevel(MoveTemp(InLowerLevel))
 		, OffsetInPak(InOffset)
 		, PakSize(InPakSize)
-		, DebugFilename(InDebugFilename)
 	{
 		check(PakSize >= 0);
 	}
@@ -4040,7 +4038,12 @@ public:
 		//check(Offset + BytesToMap <= GetFileSize()); // don't map zero bytes and don't map off the end of the (virtual) file
 		//check(Offset + OffsetInPak + BytesToMap <= PakSize); // don't map zero bytes and don't map off the end of the (real) file
 		TUniquePtr<IMappedFileRegion> LowerLevelMappedRegion = TUniquePtr<IMappedFileRegion>(LowerLevel->MapRegion(Offset + OffsetInPak, BytesToMap, Flags));
-		return new FMappedRegionPakProxy(LowerLevel, MoveTemp(LowerLevelMappedRegion), DebugFilename, Offset + OffsetInPak);
+		if (!LowerLevelMappedRegion.IsValid())
+		{
+			return nullptr;
+		}
+
+		return new FMappedRegionPakProxy(LowerLevel, MoveTemp(LowerLevelMappedRegion));
 	}
 };
 
@@ -4764,7 +4767,7 @@ MSVC_PRAGMA(warning(disable : 6001))
 			PakEntry->MappedFileHandle = TSharedPtr<IMappedFileHandle>(Result.StealValue().Release());
 		}
 
-		return MakeValue(new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize(), Filename));
+		return MakeValue(new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize()));
 	}
 	if (pThis->IsNonPakFilenameAllowed(Filename))
 	{

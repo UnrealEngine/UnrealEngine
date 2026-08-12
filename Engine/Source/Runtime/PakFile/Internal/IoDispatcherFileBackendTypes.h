@@ -9,6 +9,7 @@
 #include "Async/MappedFileHandle.h"
 #include "Async/Mutex.h"
 #include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointer.h"
 
 #include <atomic>
 
@@ -34,9 +35,13 @@ struct FFileIoStoreContainerFilePartition
 	FFileIoStoreContainerFilePartition& operator=(FFileIoStoreContainerFilePartition&&) = delete;
 	FFileIoStoreContainerFilePartition& operator=(const FFileIoStoreContainerFilePartition&) = delete;
 
-	// This will lazily map the file, if needed. It is thread-safe to borrow
-	// handles, but their lifetimes are tied to this partition.
-	IMappedFileHandle* BorrowMappedFileHandle();
+	// This will lazily map the file, if needed. It is thread-safe to borrow handles.
+	// The returned handle is shared and can outlive this partition, which is destroyed by an
+	// unmount: it is closed only once the last reference is dropped. Regions do not take a
+	// reference by themselves - map through FMappedFileProxy, whose regions wrap the result in
+	// FSharedMappedFileRegion and keep the handle alive. A region mapped directly off this handle
+	// must not outlive the borrowed reference.
+	TSharedPtr<IMappedFileHandle> BorrowMappedFileHandle();
 
 	FString FilePath;
 	uint64 FileHandle = 0;
@@ -44,8 +49,8 @@ struct FFileIoStoreContainerFilePartition
 	uint32 ContainerFileIndex = 0;
 	std::atomic<int32> StartedReadRequestsCount = 0;
 
-private:	
-	std::atomic<IMappedFileHandle*> MappedFileHandle = nullptr;
+private:
+	TSharedPtr<IMappedFileHandle> MappedFileHandle;
 	UE::FMutex MappedFileHandleMutex;
 };
 

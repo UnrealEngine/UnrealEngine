@@ -27,6 +27,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "IoStoreSharedMappedFileRegion.h"
 #include "Serialization/MemoryReader.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -53,9 +54,9 @@ class FMappedFileProxy final
 	: public IMappedFileHandle
 {
 public:
-	FMappedFileProxy(IMappedFileHandle* InSharedMappedFileHandle, uint64 InFileSize, int64 InBlockOffset)
+	FMappedFileProxy(TSharedPtr<IMappedFileHandle> InSharedMappedFileHandle, uint64 InFileSize, int64 InBlockOffset)
 		: IMappedFileHandle(InFileSize)
-		, SharedMappedFileHandle(InSharedMappedFileHandle)
+		, SharedMappedFileHandle(MoveTemp(InSharedMappedFileHandle))
 		, BlockOffset(InBlockOffset)
 	{
 	}
@@ -64,10 +65,24 @@ public:
 
 	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
-		return SharedMappedFileHandle != nullptr ? SharedMappedFileHandle->MapRegion(BlockOffset + Offset, BytesToMap, Flags) : nullptr;
+		if (!SharedMappedFileHandle.IsValid())
+		{
+			return nullptr;
+		}
+
+		const int64 OffsetInPartition = BlockOffset + Offset;
+		TUniquePtr<IMappedFileRegion> Region(SharedMappedFileHandle->MapRegion(OffsetInPartition, BytesToMap, Flags));
+		if (!Region.IsValid())
+		{
+			return nullptr;
+		}
+
+		// The region must keep the shared handle alive by itself: it outlives this proxy, and the
+		// partition that owns the handle is destroyed when the container is unmounted.
+		return new UE::IoStore::Private::FSharedMappedFileRegion(SharedMappedFileHandle, MoveTemp(Region));
 	}
 private:
-	IMappedFileHandle* SharedMappedFileHandle;
+	TSharedPtr<IMappedFileHandle> SharedMappedFileHandle;
 	const int64 BlockOffset;
 };
 
@@ -153,7 +168,9 @@ struct FContainerPartition
 	FString							Filename;
 	FIoFileHandle					FileHandle;
 	uint64							FileSize = 0;
-	TUniquePtr<IMappedFileHandle>	MappedFileHandle;
+	// Shared rather than unique: regions mapped out of this handle hold their own references and
+	// can outlive the partition, which is destroyed when the container is unmounted.
+	TSharedPtr<IMappedFileHandle>	MappedFileHandle;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1159,7 +1176,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 		if (FOpenMappedResult Result = Ipf.OpenMappedEx2(*Partition.Filename); !Result.HasError())
 		{
-			Partition.MappedFileHandle = Result.StealValue();
+			Partition.MappedFileHandle = MakeShareable(Result.StealValue().Release());
 		}
 		else
 		{
@@ -1173,12 +1190,17 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 		return FIoStatus(EIoErrorCode::FileOpenFailed);
 	}
 
-	IMappedFileHandle& MappedFileHandle = *Partition.MappedFileHandle.Get(); 
-	if (IMappedFileRegion* MappedFileRegion = MappedFileHandle.MapRegion(BlockOffsetInPartition + Options.GetOffset(), ResolvedSize))
+	// Map through the proxy so the returned region holds a reference to the shared handle.
+	TUniquePtr<IMappedFileHandle> MappedFileHandleProxy = MakeUnique<FMappedFileProxy>(
+		Partition.MappedFileHandle,
+		Partition.MappedFileHandle->GetFileSize(),
+		IntCastChecked<int64>(BlockOffsetInPartition));
+
+	if (IMappedFileRegion* MappedFileRegion = MappedFileHandleProxy->MapRegion(IntCastChecked<int64>(Options.GetOffset()), ResolvedSize))
 	{
 		return FIoMappedRegion
 		{
-			.MappedFileHandle	= new FMappedFileProxy(Partition.MappedFileHandle.Get(), MappedFileHandle.GetFileSize(), IntCastChecked<int64>(BlockOffsetInPartition)),
+			.MappedFileHandle	= MappedFileHandleProxy.Release(),
 			.MappedFileRegion	= MappedFileRegion
 		};
 	}

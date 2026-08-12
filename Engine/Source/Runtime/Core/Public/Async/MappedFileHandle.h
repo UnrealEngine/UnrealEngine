@@ -17,8 +17,6 @@ class IMappedFileRegion
 {
 	const uint8* MappedPtr;
 	size_t MappedSize;
-	FString DebugFilename;
-	size_t DebugOffsetRelativeToFile;
 
 	UE_FORCEINLINE_HINT void CheckInvariants()
 	{
@@ -27,11 +25,9 @@ class IMappedFileRegion
 
 public:
 
-	inline IMappedFileRegion(const uint8* InMappedPtr, size_t InMappedSize, const FString& InDebugFilename, size_t InDebugOffsetRelativeToFile)
+	inline IMappedFileRegion(const uint8* InMappedPtr, size_t InMappedSize)
 		: MappedPtr(InMappedPtr)
 		, MappedSize(InMappedSize)
-		, DebugFilename(InDebugFilename)
-		, DebugOffsetRelativeToFile(InDebugOffsetRelativeToFile)
 	{
 		CheckInvariants();
 		INC_DWORD_STAT(STAT_MappedFileRegions);

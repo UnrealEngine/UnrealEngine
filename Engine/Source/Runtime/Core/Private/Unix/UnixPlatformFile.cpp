@@ -997,8 +997,8 @@ public:
 	class FUnixMappedFileHandle* Parent;
 	const uint8* AlignedPtr;
 	uint64 AlignedSize;
-	FUnixMappedFileRegion(const uint8* InMappedPtr, const uint8* InAlignedPtr, size_t InMappedSize, uint64 InAlignedSize, const FString& InDebugFilename, size_t InDebugOffsetIntoFile, FUnixMappedFileHandle* InParent)
-		: IMappedFileRegion(InMappedPtr, InMappedSize, InDebugFilename, InDebugOffsetIntoFile)
+	FUnixMappedFileRegion(const uint8* InMappedPtr, const uint8* InAlignedPtr, size_t InMappedSize, uint64 InAlignedSize, FUnixMappedFileHandle* InParent)
+		: IMappedFileRegion(InMappedPtr, InMappedSize)
 		, Parent(InParent)
 		, AlignedPtr(InAlignedPtr)
 		, AlignedSize(InAlignedSize)
@@ -1071,7 +1071,7 @@ public:
 
 		// create a mapping for this range
 		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
-		FUnixMappedFileRegion* Result = new FUnixMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, Filename, Offset, this);
+		FUnixMappedFileRegion* Result = new FUnixMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, this);
 		NumOutstandingRegions.fetch_add(1, std::memory_order_relaxed);
 		return Result;
 	}

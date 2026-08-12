@@ -987,8 +987,8 @@ class FMappedFileRegionWindows final : public IMappedFileRegion
 	const uint8* AlignedMappedPtr;
 	size_t AlignedMappedSize;
 public:
-	FMappedFileRegionWindows(const uint8* InMappedPtr, const uint8* InAlignedMappedPtr, size_t InMappedSize, size_t InAlignedMappedSize, const FString& InDebugFilename, size_t InDebugOffsetRelativeToFile, class FMappedFileHandleWindows* InParent)
-		: IMappedFileRegion(InMappedPtr, InMappedSize, InDebugFilename, InDebugOffsetRelativeToFile)
+	FMappedFileRegionWindows(const uint8* InMappedPtr, const uint8* InAlignedMappedPtr, size_t InMappedSize, size_t InAlignedMappedSize, class FMappedFileHandleWindows* InParent)
+		: IMappedFileRegion(InMappedPtr, InMappedSize)
 		, Parent(InParent)
 		, AlignedMappedPtr(InAlignedMappedPtr)
 		, AlignedMappedSize(InAlignedMappedSize)
@@ -1084,7 +1084,7 @@ public:
 			return nullptr;
 		}
 		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
-		FMappedFileRegionWindows* Result = new FMappedFileRegionWindows(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, DebugFilename, Offset, this);
+		FMappedFileRegionWindows* Result = new FMappedFileRegionWindows(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, this);
 		NumOutstandingRegions.fetch_add(1, std::memory_order_relaxed);
 		return Result;
 	}

@@ -402,8 +402,8 @@ public:
 	const uint8* AlignedPtr;
 	uint64 AlignedSize;
 	
-	FMappedFileRegion(const uint8* InMappedPtr, const uint8* InAlignedPtr, size_t InMappedSize, uint64 InAlignedSize, const FString& InDebugFilename, size_t InDebugOffsetIntoFile, class FMappedFileHandle* InParent)
-		: IMappedFileRegion(InMappedPtr, InMappedSize, InDebugFilename, InDebugOffsetIntoFile)
+	FMappedFileRegion(const uint8* InMappedPtr, const uint8* InAlignedPtr, size_t InMappedSize, uint64 InAlignedSize, class FMappedFileHandle* InParent)
+		: IMappedFileRegion(InMappedPtr, InMappedSize)
 		, Parent(InParent)
 		, AlignedPtr(InAlignedPtr)
 		, AlignedSize(InAlignedSize)
@@ -500,7 +500,7 @@ public:
 
 		// create a mapping for this range
 		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
-		FMappedFileRegion* Result = new FMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, Filename, Offset, this);
+		FMappedFileRegion* Result = new FMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, this);
 
 		NumOutstandingRegions.fetch_add(1, std::memory_order_relaxed);
 
