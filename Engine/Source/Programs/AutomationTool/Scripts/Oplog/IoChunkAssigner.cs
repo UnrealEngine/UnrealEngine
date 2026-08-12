@@ -184,7 +184,7 @@ namespace AutomationScripts.Oplog
 				{
 					ChunkId = packageFileInfo.ChunkId,
 					PackageName = packageName,
-					UfsPath = UfsPrefix + packageFileInfo.Filename,
+					UfsPath = packageFileInfo.Filename,
 					Size = packageFileInfo.Size
 				});
 			}
@@ -298,8 +298,6 @@ namespace AutomationScripts.Oplog
 		// -----------------------------------------------------------------------------
 		// Utility Methods
 		// -----------------------------------------------------------------------------
-
-		private const string UfsPrefix = "../../../";
 
 		private const int NotFound = -1;
 
@@ -452,7 +450,7 @@ namespace AutomationScripts.Oplog
 			{
 				ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, payloadChunkId.MultiOutputIndexEnabled, cookedIndex.Value, payloadChunkId.IoChunkType).AsObjectId,
 				PackageName = packageName,
-				UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, cookedIndex.Extension + GetBulkDataExtension(payloadChunkId.IoChunkType))
+				UfsPath = Path.ChangeExtension(packageFileInfo.Filename, cookedIndex.Extension + GetBulkDataExtension(payloadChunkId.IoChunkType))
 			};
 		}
 

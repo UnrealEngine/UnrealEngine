@@ -194,6 +194,11 @@ namespace AutomationScripts.Oplog
 			// ---- Assign packages to chunks ----
 			ChunkAssignments assignments = assigner.AssignChunks(entries, TargetPlatform, Receipt);
 
+			// ---- Bring every UfsPath onto the mount relative form the directory index needs ----
+			// Done here rather than in each assigner so a new assigner cannot forget it, and so no container
+			// can end up with a mix of prefixed and unprefixed entries.
+			assignments.ApplyUfsPathPrefix();
+
 			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
 
 			// ---- Emit GameFeatureVersePaths.bin during pak ----

@@ -347,6 +347,28 @@ namespace AutomationScripts.Oplog
 		public List<ContainerChunk> ContainerChunks { get; init; } = new List<ContainerChunk>();
 
 		/// <summary>
+		/// The standard prefix for a ufs path.
+		/// </summary>
+		public const string UfsPathPrefix = "../../../";
+
+		/// <summary>
+		/// Make sure that every ufs path in every container starts with the Ufs prefix.
+		/// </summary>
+		public void ApplyUfsPathPrefix()
+		{
+			foreach (ContainerChunk container in ContainerChunks)
+			{
+				Parallel.ForEach(container.Files, file =>
+				{
+					if (!string.IsNullOrEmpty(file.UfsPath) && !file.UfsPath!.StartsWith(UfsPathPrefix, StringComparison.Ordinal))
+					{
+						file.UfsPath = UfsPathPrefix + file.UfsPath;
+					}
+				});
+			}
+		}
+
+		/// <summary>
 		/// Stamps every <see cref="ContainerChunkFile"/> with its per-file
 		/// <see cref="ContainerChunkFile.Compress"/> / <see cref="ContainerChunkFile.Encrypt"/> /
 		/// <see cref="ContainerChunkFile.Rehydrate"/> flags using the same global-packaging-setting
