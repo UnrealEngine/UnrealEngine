@@ -286,11 +286,18 @@ public:
 		{
 			if (TotalSize < 0)
 			{
-				return FString::Printf(TEXT("Category %s: %.3f MiB (%" INT64_FMT ") / unlimited used"), *CategoryName, (float)UsedSize / 1024.f / 1024.f, UsedSize);
+				if (TotalOptionalSize <= 0)
+				{
+					return FString::Printf(TEXT("Category %s: %.3f MiB (%" INT64_FMT ") / unlimited used"), *CategoryName, (float)UsedSize / 1024.f / 1024.f, UsedSize);
+				}
+				else
+				{
+					return FString::Printf(TEXT("Category %s: %.3f MiB (%" INT64_FMT ") / %.3f MiB used (soft limit)"), *CategoryName, (float)UsedSize / 1024.f / 1024.f, UsedSize, (float)TotalOptionalSize / 1024.f / 1024.f);
+				}
 			}
 			else
 			{
-				return FString::Printf(TEXT("Category %s: %.3f MiB (%" INT64_FMT ") / %.3f MiB used"), *CategoryName, (float)UsedSize / 1024.f / 1024.f, UsedSize, (float)TotalSize / 1024.f / 1024.f);
+				return FString::Printf(TEXT("Category %s: %.3f MiB (%" INT64_FMT ") / %.3f MiB used (hard limit)"), *CategoryName, (float)UsedSize / 1024.f / 1024.f, UsedSize, (float)TotalSize / 1024.f / 1024.f);
 			}
 		}
 
