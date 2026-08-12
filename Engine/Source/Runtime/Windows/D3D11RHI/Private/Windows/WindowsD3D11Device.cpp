@@ -401,15 +401,16 @@ static UE::Color::FColorSpace MakeColorSpaceFromDXGI(const DXGI_OUTPUT_DESC1& Ou
 		FVector2d(OutputDesc.WhitePoint[0], OutputDesc.WhitePoint[1]));
 }
 
-bool FD3D11DynamicRHI::SetupDisplayHDRMetaData()
+bool FD3D11DynamicRHI::SetupDisplayHDRMetaData(bool bForceRefresh)
 {
 	check(GetDevice());
 
 	TRefCountPtr<IDXGIAdapter> DXGIAdapter = Adapter.DXGIAdapter;
 
-	if (DXGIFactory1.IsValid() && !DXGIFactory1->IsCurrent())
+	// Brightness changes on integrated panels rescale the reported luminance without making the factory stale, so display change handling forces re-enumeration.
+	if (bForceRefresh || (DXGIFactory1.IsValid() && !DXGIFactory1->IsCurrent()))
 	{
-		if (!DXGIFactoryForDisplayList.IsValid() || !DXGIFactoryForDisplayList->IsCurrent())
+		if (bForceRefresh || !DXGIFactoryForDisplayList.IsValid() || !DXGIFactoryForDisplayList->IsCurrent())
 		{
 			SafeCreateDXGIFactory(DXGIFactoryForDisplayList.GetInitReference(), GRHIGlobals.IsDebugLayerEnabled);
 		}
@@ -515,7 +516,7 @@ extern void HDRSettingChangedSinkCallback();
 void FD3D11DynamicRHI::RHIHandleDisplayChange()
 {
 	RHIBlockUntilGPUIdle();
-	GRHISupportsHDROutput = SetupDisplayHDRMetaData();
+	GRHISupportsHDROutput = SetupDisplayHDRMetaData(/*bForceRefresh*/ true);
 	// make sure CVars are being updated properly
 	HDRSettingChangedSinkCallback();
 }

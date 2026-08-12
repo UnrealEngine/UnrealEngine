@@ -544,6 +544,9 @@ public:
 	/** Finds the Slate window associated with the given OS window handle, or null if none. */
 	APPLICATIONCORE_API TSharedPtr<FWindowsWindow> FindWindowByHWND(HWND HandleToFind) const;
 
+	/** Keeps the monitor brightness change notification registered against a live window. */
+	void UpdateBrightnessChangeRegistration();
+
 private:
 
 	static APPLICATIONCORE_API const FIntPoint MinimizedWindowPosition;
@@ -553,6 +556,12 @@ private:
 	bool bMinimized;
 
 	HWND CaptureWindowHandle;
+
+	/** Registration for monitor brightness change power setting notifications. */
+	HPOWERNOTIFY BrightnessChangeNotificationHandle = nullptr;
+
+	/** Window the brightness change notification is registered against. */
+	HWND BrightnessChangeNotificationWindowHandle = nullptr;
 
 	bool bIsMouseAttached;
 

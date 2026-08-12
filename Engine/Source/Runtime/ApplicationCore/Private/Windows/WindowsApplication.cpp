@@ -1125,6 +1125,12 @@ bool FWindowsApplication::RegisterClass( const HINSTANCE HInstance, const HICON 
 
 FWindowsApplication::~FWindowsApplication()
 {
+	if (BrightnessChangeNotificationHandle != nullptr)
+	{
+		::UnregisterPowerSettingNotification(BrightnessChangeNotificationHandle);
+		BrightnessChangeNotificationHandle = nullptr;
+	}
+
 	// Detach while this application's members are still alive: the device is co-owned by the base class's
 	// ExternalInputDevices array, which is destroyed after them, so its destructor cannot do this itself.
 	if (MessageInputDevice.IsValid())
@@ -1155,6 +1161,7 @@ void FWindowsApplication::InitializeWindow( const TSharedRef< FGenericWindow >& 
 
 	Windows.Add( Window );
 	Window->Initialize( this, InDefinition, InstanceHandle, ParentWindow, bShowImmediately );
+	UpdateBrightnessChangeRegistration();
 
 #if !USING_ADDRESS_SANITISER
 	// Disabled under AddressSanitizer as otherwise AddresSanitizer catches an issue in the cleanup code
@@ -1168,6 +1175,34 @@ void FWindowsApplication::InitializeWindow( const TSharedRef< FGenericWindow >& 
 		return true;
 	}();
 #endif
+}
+
+void FWindowsApplication::UpdateBrightnessChangeRegistration()
+{
+	// Brightness notifications are only delivered to an explicitly registered window, so the registration follows the first live window.
+	const HWND TargetWindowHandle = Windows.IsEmpty() ? nullptr : Windows[0]->GetHWnd();
+	if (TargetWindowHandle == BrightnessChangeNotificationWindowHandle)
+	{
+		return;
+	}
+
+	if (BrightnessChangeNotificationHandle != nullptr)
+	{
+		::UnregisterPowerSettingNotification(BrightnessChangeNotificationHandle);
+		BrightnessChangeNotificationHandle = nullptr;
+	}
+
+	BrightnessChangeNotificationWindowHandle = nullptr;
+	if (TargetWindowHandle != nullptr)
+	{
+		BrightnessChangeNotificationHandle = ::RegisterPowerSettingNotification(TargetWindowHandle, &GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
+		if (BrightnessChangeNotificationHandle != nullptr)
+		{
+			BrightnessChangeNotificationWindowHandle = TargetWindowHandle;
+		}
+		UE_LOGF(LogWindowsDesktop, Verbose, "Brightness change notification registration on window %p: %s",
+			TargetWindowHandle, BrightnessChangeNotificationHandle != nullptr ? "succeeded" : "failed");
+	}
 }
 
 void FWindowsApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
@@ -2437,6 +2472,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		case WM_DESTROY:
 			{
 				Windows.Remove( CurrentNativeEventWindow );
+				if (hwnd == BrightnessChangeNotificationWindowHandle)
+				{
+					UpdateBrightnessChangeRegistration();
+				}
 #if WITH_ACCESSIBILITY && UE_WINDOWS_USING_UIA
 				// Tell UIA that the window no longer exists so that it can release some resources
 				if (GetAccessibleMessageHandler()->ApplicationIsAccessible())
@@ -2590,6 +2629,26 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				FDisplayMetrics DisplayMetrics;
 				FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 				BroadcastDisplayMetricsChanged(DisplayMetrics);
+			}
+			break;
+
+		case WM_POWERBROADCAST:
+			{
+				if (wParam == PBT_POWERSETTINGCHANGE)
+				{
+					const POWERBROADCAST_SETTING* BroadcastSetting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lParam);
+					if (BroadcastSetting != nullptr && BroadcastSetting->PowerSetting == GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS)
+					{
+						const uint32 BrightnessValue = BroadcastSetting->DataLength >= sizeof(DWORD) ? *reinterpret_cast<const DWORD*>(BroadcastSetting->Data) : 0;
+						UE_LOGF(LogWindowsDesktop, Verbose, "Brightness change notification: %u", BrightnessValue);
+
+						// Brightness can change the luminance range reported for integrated panels, so run the
+						// display change path to re-query cached HDR display information.
+						FDisplayMetrics DisplayMetrics;
+						FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+						BroadcastDisplayMetricsChanged(DisplayMetrics);
+					}
+				}
 			}
 			break;
 

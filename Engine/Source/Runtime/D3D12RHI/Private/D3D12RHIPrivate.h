@@ -658,7 +658,7 @@ public:
 		return CreateD3D12Buffer(nullptr, CreateDesc, ResourceAllocator);
 	}
 
-	bool SetupDisplayHDRMetaData();
+	bool SetupDisplayHDRMetaData(bool bForceRefresh = false);
 
 protected:
 

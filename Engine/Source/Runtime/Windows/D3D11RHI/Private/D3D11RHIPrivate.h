@@ -780,7 +780,7 @@ protected:
 	D3D11RHI_API void EnableUAVOverlap();
 	D3D11RHI_API void DisableUAVOverlap();
 
-	D3D11RHI_API bool SetupDisplayHDRMetaData();
+	D3D11RHI_API bool SetupDisplayHDRMetaData(bool bForceRefresh = false);
 
 	D3D11RHI_API void UpdateMemoryStats();
 };

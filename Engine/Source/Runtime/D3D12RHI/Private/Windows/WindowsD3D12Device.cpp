@@ -564,7 +564,7 @@ static UE::Color::FColorSpace MakeColorSpaceFromDXGI(const DXGI_OUTPUT_DESC1& Ou
 		FVector2d(OutputDesc.WhitePoint[0], OutputDesc.WhitePoint[1]));
 }
 
-bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
+bool FD3D12DynamicRHI::SetupDisplayHDRMetaData(bool bForceRefresh)
 {
 	// Determines if any displays support HDR
 	check(HasAdapter());
@@ -573,13 +573,14 @@ bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 
 	FD3D12Adapter& CurrentAdapter = *ChosenAdapter.Get();
 	DXGIAdapters.Add(CurrentAdapter.GetAdapter());
-	const bool bStaleAdapters = CurrentAdapter.GetDXGIFactory2() && !CurrentAdapter.GetDXGIFactory2()->IsCurrent();
+	// Brightness changes on integrated panels rescale the reported luminance without making the factory stale, so display change handling forces re-enumeration.
+	const bool bStaleAdapters = bForceRefresh || (CurrentAdapter.GetDXGIFactory2() && !CurrentAdapter.GetDXGIFactory2()->IsCurrent());
 
 #if PLATFORM_WINDOWS
-	// if we found that the list of adapters is stale (changed windows HDR setting), try to update it with the new list
+	// if the adapter list is stale (changed windows HDR setting) or a refresh was forced, update it with the new list
 	if (bStaleAdapters)
 	{
-		if (!DXGIFactoryForDisplayList.IsValid() || !DXGIFactoryForDisplayList->IsCurrent())
+		if (bForceRefresh || !DXGIFactoryForDisplayList.IsValid() || !DXGIFactoryForDisplayList->IsCurrent())
 		{
 			FD3D12Adapter::CreateDXGIFactory(DXGIFactoryForDisplayList, false);
 		}
@@ -662,7 +663,7 @@ bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 void FD3D12DynamicRHI::RHIHandleDisplayChange()
 {
 	RHIBlockUntilGPUIdle();
-	GRHISupportsHDROutput = SetupDisplayHDRMetaData();
+	GRHISupportsHDROutput = SetupDisplayHDRMetaData(/*bForceRefresh*/ true);
 #if WITH_ENGINE
 	// make sure CVars are being updated properly
 	extern void HDRSettingChangedSinkCallback();
