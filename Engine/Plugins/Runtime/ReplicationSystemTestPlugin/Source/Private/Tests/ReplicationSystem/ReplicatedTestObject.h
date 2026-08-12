@@ -47,6 +47,9 @@ public:
 	/** Called when this object was reported to its root object's factory as a net-initialized subobject. */
 	virtual void OnPostInitSubObjects() {}
 
+	/** Called on the client instance when the factory net-initializes it, for root objects and subobjects alike. */
+	virtual void OnNetInit() {}
+
 	/** Cached NetRefHandle to simplify testing. DO NOT use this for multi-system tests. */
 	UE::Net::FNetRefHandle NetRefHandle;
 
@@ -355,7 +358,7 @@ public:
 
 protected:
 	UFUNCTION()
-	void OnRep_IntD();
+	virtual void OnRep_IntD();
 
 public:
 	TArray<TStrongObjectPtr<UTestReplicatedIrisPropertyComponent>> Components;

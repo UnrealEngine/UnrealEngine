@@ -2,6 +2,7 @@
 
 #include "ReplicatedTestObjectFactory.h"
 #include "ReplicatedTestObject.h"
+#include "ReplicatedTestObjectWithCallbackOrder.h"
 
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
@@ -37,7 +38,8 @@ FString FReplicationTestCreationHeader::ToString() const
 									"NumDynamicComponentsToSpawn=%u"
 									"NumConnectionFilteredComponentsToSpawn=%u"
 									"NumObjectReferenceComponentsToSpawn=%u"
-									"bForceFailCreationRemoteInstance=%u"),
+									"bForceFailCreationRemoteInstance=%u"
+									"bAlwaysNetInitSubObjectsBeforeRoot=%u"),
 									GetProtocolId(),
 									*ArchetypeOrStableName,
 									*DynamicObjectOuterReference.ToString(),
@@ -46,7 +48,8 @@ FString FReplicationTestCreationHeader::ToString() const
 									NumDynamicComponentsToSpawn,
 									NumConnectionFilteredComponentsToSpawn,
 									NumObjectReferenceComponentsToSpawn,
-									bForceFailCreateRemoteInstance);
+									bForceFailCreateRemoteInstance,
+									bAlwaysNetInitSubObjectsBeforeRoot);
 	}
 }
 
@@ -56,6 +59,7 @@ bool FReplicationTestCreationHeader::Serialize(const FCreationHeaderContext& Con
 
 	WriteString(&Writer, ArchetypeOrStableName);
 	Writer.WriteBool(bForceFailCreateRemoteInstance);
+	Writer.WriteBool(bAlwaysNetInitSubObjectsBeforeRoot);
 	if (!Writer.WriteBool(bIsStable))
 	{
 		WriteFullNetObjectReference(Context.Serialization, DynamicObjectOuterReference);
@@ -75,6 +79,7 @@ bool FReplicationTestCreationHeader::Deserialize(const FCreationHeaderContext& C
 
 	ReadString(&Reader, this->ArchetypeOrStableName);
 	this->bForceFailCreateRemoteInstance = Reader.ReadBool();
+	this->bAlwaysNetInitSubObjectsBeforeRoot = Reader.ReadBool();
 	this->bIsStable = Reader.ReadBool();
 	if (!this->bIsStable)
 	{
@@ -141,6 +146,11 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UReplicatedTestObjectFactory::Crea
 	if (const UReplicatedTestObject* ReplicatedTestObject = Cast<UReplicatedTestObject>(Object))
 	{
 		Header->bForceFailCreateRemoteInstance = ReplicatedTestObject->bForceFailToInstantiateOnRemote;
+	}
+
+	if (const UTestReplicatedObjectWithCallbackOrder* CallbackOrderObject = Cast<UTestReplicatedObjectWithCallbackOrder>(Object))
+	{
+		Header->bAlwaysNetInitSubObjectsBeforeRoot = CallbackOrderObject->bAlwaysNetInitSubObjectsBeforeRoot;
 	}
 
 	if (const UTestReplicatedIrisObject* TestReplicatedIrisObject = Cast<UTestReplicatedIrisObject>(Object))
@@ -255,6 +265,12 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		{
 			InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
 		}
+		if (UTestReplicatedObjectWithCallbackOrder* CallbackOrderObject = Cast<UTestReplicatedObjectWithCallbackOrder>(CreatedObject))
+		{
+			CallbackOrderObject->bAlwaysNetInitSubObjectsBeforeRoot = Header->bAlwaysNetInitSubObjectsBeforeRoot;
+			InstantiateResult.Flags |= CallbackOrderObject->bAlwaysNetInitSubObjectsBeforeRoot ? EReplicationBridgeCreateNetRefHandleResultFlags::AlwaysNetInitSubObjectsBeforeRoot : EReplicationBridgeCreateNetRefHandleResultFlags::None;
+		}
+
 		return InstantiateResult;
 	}
 }
@@ -264,6 +280,7 @@ void UReplicatedTestObjectFactory::PostInit(const FPostInitContext& Context)
 	UReplicatedTestObject* Instance = CastChecked<UReplicatedTestObject>(Context.Instance);
 
 	Instance->NetRefHandle = Context.Handle;
+	Instance->OnNetInit();
 }
 
 void UReplicatedTestObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)

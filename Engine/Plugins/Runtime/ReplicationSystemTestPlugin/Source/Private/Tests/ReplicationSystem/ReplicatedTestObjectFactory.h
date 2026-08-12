@@ -25,6 +25,9 @@ public:
 	bool bForceFailCreateRemoteInstance = false;
 	bool bIsStable = false;
 
+	/** Carries UTestReplicatedObjectWithCallbackOrder::bAlwaysNetInitSubObjectsBeforeRoot to the client, where the factory turns it into a creation flag. */
+	bool bAlwaysNetInitSubObjectsBeforeRoot = false;
+
 	virtual FString ToString() const override;
 
 	bool Serialize(const FCreationHeaderContext& Context) const;
@@ -97,6 +100,9 @@ public:
 
 	/** Every PostInitSubObjects callback this factory received, in call order. Only recorded after SetRecordPostInitSubObjectsCalls. */
 	TArray<FPostInitSubObjectsCall> PostInitSubObjectsCalls;
+
+	/** Hands out the order stamps UTestReplicatedObjectWithCallbackOrder records, so a root object and its subobjects share one sequence. */
+	int32 CallbackOrderCounter = 0;
 
 protected:
 

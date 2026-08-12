@@ -44,6 +44,8 @@ enum class EReplicationBridgeCreateNetRefHandleResultFlags : uint32
 	ShouldCallSubObjectCreatedFromReplication = AllowDestroyInstanceFromRemote << 1U,
 	/** Bind the static netrefhandle to an object. Needed when the object wasn't found via ResolveObjectReference */
 	BindStaticObjectInReferenceCache = ShouldCallSubObjectCreatedFromReplication << 1U,
+	/** Only useful on a root object, this flag ensures that newly instantiated subobjects all have their PostInit callbacks triggered before the root object and before any other user callbacks like OnReps and RPCs */
+	AlwaysNetInitSubObjectsBeforeRoot = BindStaticObjectInReferenceCache << 1U,
 };
 ENUM_CLASS_FLAGS(EReplicationBridgeCreateNetRefHandleResultFlags);
 

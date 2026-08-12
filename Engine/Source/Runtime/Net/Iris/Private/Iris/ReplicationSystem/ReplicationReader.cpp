@@ -1439,6 +1439,13 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		// Cache the creation flags given by the factory
 		ObjectData.bAllowDestroyInstanceFromRemote = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote);
 		bShouldCallSubObjectCreatedFromReplication = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication);
+		ObjectData.bAlwaysNetInitSubObjectsBeforeRoot = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AlwaysNetInitSubObjectsBeforeRoot);
+
+		// Subobjects always inherit the NetInit ordering flag from the root object
+		if (bIsSubObject && RootObjectInternalIndex != InvalidInternalNetRefIndex)
+		{
+			ObjectData.bAlwaysNetInitSubObjectsBeforeRoot = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectInternalIndex).bAlwaysNetInitSubObjectsBeforeRoot;
+		}
 		
 		FReplicatedObjectInfo& ObjectInfo = StartReplication(InternalIndex);
 
@@ -2153,23 +2160,48 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			}
 		}
 
-		// When all received states have been applied we invoke PostNetReceive and RepNotifies
-		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
+		// Only the root object decides when he wants user call to occur. Subobjects follow it's trait
+		const bool bDelayUserCallbacks = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootInternalIndex).bAlwaysNetInitSubObjectsBeforeRoot;
+
+		auto CallOnReps = [&]()
 		{
-			FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
-
-			if (Info.bHasState && PostDispatchObjectInfo.DequantizeAndApplyContext)
+			for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
 			{
-				Context.SetIsInitState(Info.bIsInitialState);
-				FDequantizeAndApplyHelper::CallPostNetReceive(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
-				FDequantizeAndApplyHelper::CallRepNotifies(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+				FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
 
-				//TODO: Reset Context.SetIsInitState ?
+				if (Info.bHasState && PostDispatchObjectInfo.DequantizeAndApplyContext)
+				{
+					Context.SetIsInitState(Info.bIsInitialState);
+					FDequantizeAndApplyHelper::CallPostNetReceive(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+					FDequantizeAndApplyHelper::CallRepNotifies(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+
+					//TODO: Reset Context.SetIsInitState ?
+				}
 			}
+		};
+
+		auto CallRPCs = [&](const FPostDispatchObjectInfo& PostDispatchObjectInfo)
+		{
+			const FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
+			if (Info.bHasAttachments)
+			{
+				// If we haven't dispatched reliable attachments for this object then do so now in addition to unreliable attachments.
+				const ENetObjectAttachmentDispatchFlags AttachmentDispatchFlags = ENetObjectAttachmentDispatchFlags::Unreliable | (PostDispatchObjectInfo.AttachmentDispatchedFlags ^ ENetObjectAttachmentDispatchFlags::Reliable);
+				Context.SetIsInitState(Info.bIsInitialState);
+				ResolveAndDispatchAttachments(Context, PostDispatchObjectInfo.ReplicationInfo, AttachmentDispatchFlags);
+			}
+		};
+
+		if (bDelayUserCallbacks == false)
+		{
+			// When all received states have been applied we invoke PostNetReceive and RepNotifies
+			CallOnReps();
 		}
 
 		// Keeps track of subobjects that are net-initialized
 		TArray<FInternalNetRefIndex, TInlineAllocator<16>> InitializedSubObjectIndexes;
+
+		bool bCallRootObjectPostInit = false;
 
 		// In the last pass, find new subobjects and call NetInit followed by RPCs
 		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
@@ -2179,33 +2211,55 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			// Track new subobjects
 			if (Info.bHasState && Info.bIsInitialState)
 			{
-				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(Info.InternalIndex);
+				const bool bIsSubObject = NetRefHandleManager->GetReplicatedObjectDataNoCheck(Info.InternalIndex).IsSubObject();
 
-				if (ObjectData.IsSubObject())
+				if (bIsSubObject)
 				{
 					InitializedSubObjectIndexes.Add(Info.InternalIndex);
+
+					FBridgeSerialization::PostApplyInitialState(ReplicationBridge, Info.InternalIndex);
+				}
+				else
+				{
+					// When AlwaysNetInitSubObjectsBeforeRoot is set, we can only call the RootObject's PostInit after its subobjects
+					if (bDelayUserCallbacks)
+					{
+						bCallRootObjectPostInit = true;
+					}
+					else
+					{
+						FBridgeSerialization::PostApplyInitialState(ReplicationBridge, Info.InternalIndex);
+					}
 				}
 			}
 
-			// Call NetInit
-			if (Info.bHasState && Info.bIsInitialState)
+			if (bDelayUserCallbacks == false)
 			{
-				FBridgeSerialization::PostApplyInitialState(ReplicationBridge, Info.InternalIndex);
-			}
-
-			// Dispatch RPC's here. The RPCs that have unresolvable references will be enqueued for later resolving
-			if (Info.bHasAttachments)
-			{
-				// If we haven't dispatched reliable attachments for this object then do so now in addition to unreliable attachments.
-				const ENetObjectAttachmentDispatchFlags AttachmentDispatchFlags = ENetObjectAttachmentDispatchFlags::Unreliable | (PostDispatchObjectInfo.AttachmentDispatchedFlags ^ ENetObjectAttachmentDispatchFlags::Reliable);
-				Context.SetIsInitState(Info.bIsInitialState);
-				ResolveAndDispatchAttachments(Context, PostDispatchObjectInfo.ReplicationInfo, AttachmentDispatchFlags);
+				// Dispatch RPC's here. The RPCs that have unresolvable references will be enqueued for later resolving
+				CallRPCs(PostDispatchObjectInfo);
 			}
 		}
 
+		// Tell root object about all the net-initialized subobjects
 		if (!InitializedSubObjectIndexes.IsEmpty())
 		{
 			FBridgeSerialization::PostNetInitializedSubObjects(ReplicationBridge, RootInternalIndex, MakeArrayView(InitializedSubObjectIndexes));
+		}
+
+		if (bDelayUserCallbacks)
+		{
+			if (bCallRootObjectPostInit)
+			{
+				FBridgeSerialization::PostApplyInitialState(ReplicationBridge, RootInternalIndex);
+			}
+
+			// Now trigger OnReps since all NetInit have been called
+			CallOnReps();
+
+			for (const FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
+			{
+				CallRPCs(PostDispatchObjectInfo);
+			}
 		}
 
 		// Cleanup temporary state data

@@ -104,23 +104,29 @@ public:
 		FInternalNetRefIndex SubObjectParentIndex = InvalidInternalNetRefIndex;
 
 		/** SubObjects only: Determine if child subobjects should replicate before or after parent */
-		uint16 bReplicateChildSubObjectsAfterParent : 1U = 0;
-		uint16 bShouldPropagateChangedStates : 1U = 0;
-		uint16 bTearOff : 1U = 0;
-		uint16 bFlush : 1U = 0;
-		uint16 bIsDependentObject : 1U = 0;
-		uint16 bHasDependentObjects : 1U = 0;
-		uint16 bAllowDestroyInstanceFromRemote : 1U = 0;
-		uint16 bNeedsFullCopyAndQuantize : 1U = 0;
-		uint16 bWantsFullPoll : 1U = 0;
-		uint16 bIsAsyncStopping : 1U = 0;
+		uint32 bReplicateChildSubObjectsAfterParent : 1U = 0;
+
+		uint32 bShouldPropagateChangedStates : 1U = 0;
+		uint32 bTearOff : 1U = 0;
+		uint32 bFlush : 1U = 0;
+		uint32 bIsDependentObject : 1U = 0;
+		uint32 bHasDependentObjects : 1U = 0;
+		uint32 bAllowDestroyInstanceFromRemote : 1U = 0;
+		uint32 bNeedsFullCopyAndQuantize : 1U = 0;
+		uint32 bWantsFullPoll : 1U = 0;
+		uint32 bIsAsyncStopping : 1U = 0;
+
 		/** Set to true when the object had StopReplication called directly on it */
-		uint16 bPendingEndReplication : 1U = 0;
-		uint16 bHasCachedCreationInfo : 1U = 0;
-		uint16 bIsDebugObject : 1U = 0;
-		uint16 bNetObjectIsPendingDestroy : 1U = 0;
-		uint16 bIsDestructionInfo : 1U = 0;
-		uint16 bIsLocal : 1U = 0;
+		uint32 bPendingEndReplication : 1U = 0;
+
+		uint32 bHasCachedCreationInfo : 1U = 0;
+		uint32 bIsDebugObject : 1U = 0;
+		uint32 bNetObjectIsPendingDestroy : 1U = 0;
+		uint32 bIsDestructionInfo : 1U = 0;
+		uint32 bIsLocal : 1U = 0;
+
+		/** When set the object will call NetInit on every subobject before it's own NetInit and any other user callbacks (OnReps, RPCs, etc.) */
+		uint32 bAlwaysNetInitSubObjectsBeforeRoot : 1U = 0; 
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
