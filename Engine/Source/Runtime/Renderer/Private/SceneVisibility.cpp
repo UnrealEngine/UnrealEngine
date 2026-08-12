@@ -5695,7 +5695,11 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 	// While the value may not be perfectly in sync when we render other view families, this is ok as this
 	// invalidation mechanism is only used for interactive rendering where we expect to be constantly drawing the scene.
 	// Therefore it is acceptable for some view families to be a frame or so behind others.
-	uint32 CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter.Load();
+	uint32 CurrentPathTracingInvalidationCounter = 0;
+	{
+		UE::TScopeLock Lock(Scene->PathTracingInvalidationMutex);
+		CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter;
+	}
 
 	for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
 	{

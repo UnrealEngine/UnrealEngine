@@ -2858,7 +2858,7 @@ void FScene::InvalidatePathTracedOutput(PathTracing::EInvalidateReason Invalidat
 #if RHI_RAYTRACING
 	if (PathTracing::IsOutputInvalidateAllowed(InvalidateReason))
 	{
-		// NOTE: this is an atomic, so this function is ok to call from any thread
+		UE::TScopeLock Lock(PathTracingInvalidationMutex);
 		++PathTracingInvalidationCounter;
 	}
 #endif
