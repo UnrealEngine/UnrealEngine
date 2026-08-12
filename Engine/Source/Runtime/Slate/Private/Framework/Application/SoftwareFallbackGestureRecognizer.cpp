@@ -166,9 +166,12 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 
 		if (!bTwoFingerActive)
 		{
-			// Transition into two-finger: end any in-progress single-finger gesture and suppress it.
-			EndActiveSingleFinger(MessageHandler, PlatformUser, DeviceId);
-			SingleFingerState = ESingleFingerState::Suppressed;
+			// A pan already under way keeps its own finger, as iOS pan does.
+			if (SingleFingerState != ESingleFingerState::Panning)
+			{
+				EndActiveSingleFinger(MessageHandler, PlatformUser, DeviceId);
+				SingleFingerState = ESingleFingerState::Suppressed;
+			}
 
 			bTwoFingerActive = true;
 			TwoFingerIndexA = ActiveIndices[0];
@@ -241,14 +244,21 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 		PinchCumulativeScale = 1.0;
 		TwoFingerIndexA = INDEX_NONE;
 		TwoFingerIndexB = INDEX_NONE;
-		// Don't start a single-finger gesture from the leftover finger; wait for a full lift.
-		SingleFingerState = ESingleFingerState::Suppressed;
+		// Don't start a single-finger gesture from the leftover finger; wait for a full lift. A pan
+		// that survived the two-finger gesture keeps its own.
+		if (SingleFingerState != ESingleFingerState::Panning)
+		{
+			SingleFingerState = ESingleFingerState::Suppressed;
+		}
 	}
 
-	// 4) Single-finger gestures (exactly one finger down and not suppressed by a prior two-finger gesture).
-	if (!bTwoFingerActive && ActiveCount == 1 && SingleFingerState != ESingleFingerState::Suppressed)
+	// 4) Single-finger gestures, plus a pan that carried through a two-finger gesture.
+	const bool bPanLatched = SingleFingerState == ESingleFingerState::Panning
+		&& SingleFingerIndex != INDEX_NONE
+		&& TouchPoints[SingleFingerIndex].bActive;
+	if (bPanLatched || (!bTwoFingerActive && ActiveCount == 1 && SingleFingerState != ESingleFingerState::Suppressed))
 	{
-		const int32 Index = ActiveIndices[0];
+		const int32 Index = bPanLatched ? SingleFingerIndex : ActiveIndices[0];
 		FTouchPoint& Touch = TouchPoints[Index];
 
 		if (SingleFingerState == ESingleFingerState::None)
@@ -270,6 +280,8 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 					// onScroll distanceX/Y): dragging right/down yields negative deltas.
 					EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Pan, EGesturePhase::Started, PanLastLocation - Touch.CurrentLocation);
 					PanLastLocation = Touch.CurrentLocation;
+					PanStartLocation = Touch.CurrentLocation;
+					PanStartTime = CurrentTime;
 				}
 				else if ((CurrentTime - Touch.StartTime) >= LongPressSeconds)
 				{
@@ -284,7 +296,21 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 				break;
 
 			case ESingleFingerState::LongPressing:
-				EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::LongPress, EGesturePhase::Update, Touch.CurrentLocation);
+				if (Touch.bMovedBeyondTap)
+				{
+					// Escalate rather than treat the long press as terminal, so a drag out of it can
+					// still pan and flick as it does on iOS.
+					EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::LongPress, EGesturePhase::Ended, FVector2D::ZeroVector);
+					SingleFingerState = ESingleFingerState::Panning;
+					EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::Pan, EGesturePhase::Started, PanLastLocation - Touch.CurrentLocation);
+					PanLastLocation = Touch.CurrentLocation;
+					PanStartLocation = Touch.CurrentLocation;
+					PanStartTime = CurrentTime;
+				}
+				else
+				{
+					EmitGesture(MessageHandler, PlatformUser, DeviceId, EGestureEvent::LongPress, EGesturePhase::Update, Touch.CurrentLocation);
+				}
 				break;
 
 			default:
@@ -305,9 +331,9 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 		const bool bWasSingleFingerPrimary = (Index == SingleFingerIndex);
 		if (bWasSingleFingerPrimary && SingleFingerState == ESingleFingerState::Panning)
 		{
-			// A fast pan release is a Flick (one-shot); always end the pan afterwards.
-			const double Duration = Touch.EndTime - Touch.StartTime;
-			const FVector2D Travel = Touch.CurrentLocation - Touch.StartLocation;
+			// A fast pan release is a Flick (one-shot).
+			const double Duration = Touch.EndTime - PanStartTime;
+			const FVector2D Travel = Touch.CurrentLocation - PanStartLocation;
 			const double Speed = Travel.Size() / FMath::Max(Duration, UE_DOUBLE_KINDA_SMALL_NUMBER);
 			if (Duration < FlickMaxSeconds && Travel.SizeSquared() > FlickMinTravelSquared && Speed > FlickMinSpeed)
 			{
@@ -335,20 +361,18 @@ void FSoftwareFallbackGestureRecognizer::GenerateGestures(FGenericApplicationMes
 
 		if (bWasSingleFingerPrimary)
 		{
-			SingleFingerState = ESingleFingerState::None;
+			SingleFingerState = (ActiveCount > 0) ? ESingleFingerState::Suppressed : ESingleFingerState::None;
 			SingleFingerIndex = INDEX_NONE;
 		}
 
 		ResetTouch(Index);
 	}
 
-	// 6) Once every finger is up, clear suppression so the next touch starts fresh.
+	// 6) Once every finger is up, the next touch starts fresh. Flushing here keeps a release lost to
+	// a recycled touch slot from stranding an unfinished gesture.
 	if (ActiveCount == 0)
 	{
-		if (SingleFingerState == ESingleFingerState::Suppressed)
-		{
-			SingleFingerState = ESingleFingerState::None;
-		}
-		SingleFingerIndex = INDEX_NONE;
+		EndActiveSingleFinger(MessageHandler, PlatformUser, DeviceId);
+		SingleFingerState = ESingleFingerState::None;
 	}
 }

@@ -70,7 +70,7 @@ private:
 		Tracking,      // touch down, not yet classified as Pan/LongPress
 		Panning,
 		LongPressing,
-		Suppressed,    // a two-finger gesture took over; ignore single-finger until all fingers lift
+		Suppressed,    // ignore single-finger input until every finger lifts
 	};
 
 	void EmitGesture(FGenericApplicationMessageHandler& MessageHandler, FPlatformUserId PlatformUser, FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase Phase, const FVector2D& Delta) const;
@@ -82,6 +82,9 @@ private:
 	ESingleFingerState SingleFingerState = ESingleFingerState::None;
 	int32 SingleFingerIndex = INDEX_NONE;
 	FVector2D PanLastLocation = FVector2D::ZeroVector;
+	/** Flick is judged from here, so a preceding LongPress doesn't disqualify it. */
+	FVector2D PanStartLocation = FVector2D::ZeroVector;
+	double PanStartTime = 0.0;
 
 	bool bTwoFingerActive = false;
 	int32 TwoFingerIndexA = INDEX_NONE;
