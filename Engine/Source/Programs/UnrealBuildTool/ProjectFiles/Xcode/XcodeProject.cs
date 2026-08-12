@@ -1263,8 +1263,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					throw new BuildException($"Unhandled target type {Type}");
 			}
 
-			// set up names
-			UnrealTargetName = UnrealData.TargetRules.Name;
+			// set up names. This is passed to UBT, which resolves targets by their .Target.cs file base name, so it has to be
+			// the original name - TargetRules.Name can be overridden to another target's name and would then build that one.
+			UnrealTargetName = UnrealData.TargetRules.OriginalName;
 			Name = OverrideName ?? (UnrealData.XcodeProjectName + ConfigName);
 		}
 
