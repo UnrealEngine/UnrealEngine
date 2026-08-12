@@ -2492,7 +2492,24 @@ FEdGraphPinType UBlueprintEditorLibrary::GetStructType(const UScriptStruct* Stru
 	Result.PinSubCategoryObject = const_cast<UScriptStruct*>(StructType);
 	return Result;
 }
-	
+
+FEdGraphPinType UBlueprintEditorLibrary::GetEnumType(const UEnum* EnumType)
+{
+	if (EnumType == nullptr || !UEdGraphSchema_K2::IsAllowableBlueprintVariableType(EnumType))
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Enum type: %ls not allowed, defaulting to int", EnumType ? *EnumType->GetPathName() : TEXT("null"));
+		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
+	}
+
+	FEdGraphPinType Result;
+	// Enum-typed variables/params are byte pins whose subcategory object is the UEnum
+	// (PC_Enum is only for literal enum pins, not variables/params).
+	Result.PinCategory = UEdGraphSchema_K2::PC_Byte;
+	// the enum here is notionally const, and via PinSubCategoryObject should be extremely rare if they exist:
+	Result.PinSubCategoryObject = const_cast<UEnum*>(EnumType);
+	return Result;
+}
+
 FEdGraphPinType UBlueprintEditorLibrary::GetClassReferenceType(const UClass* ClassType)
 {
 	if(	ClassType == nullptr || 

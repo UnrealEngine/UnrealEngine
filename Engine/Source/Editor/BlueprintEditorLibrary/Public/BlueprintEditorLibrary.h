@@ -739,7 +739,11 @@ public:
 	/** @return a pintype for the provided struct - returns 'int' type if invalid struct is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetStructType(const UScriptStruct* StructType);
-	
+
+	/** @return a pintype for the provided enum - returns 'int' type if invalid enum is provided */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API FEdGraphPinType GetEnumType(const UEnum* EnumType);
+
 	/** @return a class reference pintype for the provided class - returns 'int' type if invalid class is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetClassReferenceType(const UClass* ClassType);
