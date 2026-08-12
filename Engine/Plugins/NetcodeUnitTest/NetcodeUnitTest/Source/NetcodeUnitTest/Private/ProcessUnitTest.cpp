@@ -78,7 +78,7 @@ TWeakPtr<FUnitTestProcess> UProcessUnitTest::StartUnitTestProcess(FString Path, 
 
 	verify(FPlatformProcess::CreatePipe(ReturnVal->ReadPipe, ReturnVal->WritePipe));
 
-	UNIT_LOG(ELogType::StatusImportant, TEXT("Starting process '%s' with parameters: %s"), *Path, *InCommandline);
+	UNIT_LOGF(ELogType::StatusImportant, "Starting process '%ls' with parameters: %ls", *Path, *InCommandline);
 
 	ReturnVal->ProcessHandle = FPlatformProcess::CreateProc(*Path, *InCommandline, true, bMinimized, false, &ReturnVal->ProcessID,
 															0, NULL, ReturnVal->WritePipe);
@@ -92,7 +92,7 @@ TWeakPtr<FUnitTestProcess> UProcessUnitTest::StartUnitTestProcess(FString Path, 
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to start process: %s (%s)"), *Path, *InCommandline);
+		UNIT_LOGF(ELogType::StatusFailure, "Failed to start process: %ls (%ls)", *Path, *InCommandline);
 	}
 
 	return ReturnVal;
@@ -110,7 +110,7 @@ TWeakPtr<FUnitTestProcess> UProcessUnitTest::StartUEUnitTestProcess(FString InCo
 	{
 		TargetExecutable = TargetExecutable.Replace(TEXT("Game"), TEXT("Server"));
 
-		UNIT_LOG(, TEXT("Targeting server process '%s'. If this fails, make sure you compiled Development Server and cooked it in UnrealFrontend."),
+		UNIT_LOGF(, "Targeting server process '%ls'. If this fails, make sure you compiled Development Server and cooked it in UnrealFrontend.",
 					*TargetExecutable);
 	}
 
@@ -141,8 +141,8 @@ void UProcessUnitTest::ShutdownUnitTestProcess(TSharedPtr<FUnitTestProcess> InHa
 	{
 		FString LogMsg = FString::Printf(TEXT("Shutting down process '%s'."), *InHandle->ProcessTag);
 
-		UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 
 		// @todo #JohnBHighPri: Restore 'true' here, once the issue where killing child processes sometimes kills all processes,
@@ -169,8 +169,8 @@ void UProcessUnitTest::PrintUnitTestProcessErrors(TSharedPtr<FUnitTestProcess> I
 {
 	FString LogMsg = FString::Printf(TEXT("Detected a crash in process '%s':"), *InHandle->ProcessTag);
 
-	UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-	UNIT_STATUS_LOG(ELogType::StatusImportant, TEXT("%s (click 'Advanced Summary' for more detail)"), *LogMsg);
+	UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+	UNIT_STATUS_LOGF(ELogType::StatusImportant, "%ls (click 'Advanced Summary' for more detail)", *LogMsg);
 
 
 	uint32 CallstackCount = 0;
@@ -210,9 +210,9 @@ void UProcessUnitTest::PrintUnitTestProcessErrors(TSharedPtr<FUnitTestProcess> I
 		}
 
 		// For the current unit-test log window, all entries are marked 'StatusImportant'
-		UNIT_LOG(CurLogType | ELogType::StatusImportant, TEXT("%s"), *CurErrorLine.Line);
+		UNIT_LOGF(CurLogType | ELogType::StatusImportant, "%ls", *CurErrorLine.Line);
 
-		UNIT_STATUS_LOG(CurLogType, TEXT("%s"), *CurErrorLine.Line);
+		UNIT_STATUS_LOGF(CurLogType, "%ls", *CurErrorLine.Line);
 	}
 }
 
@@ -374,8 +374,8 @@ void UProcessUnitTest::PostUnitTick(float DeltaTime)
 		{
 			FString LogMsg = FString::Printf(TEXT("Process '%s' has finished."), *CurHandle->ProcessTag);
 
-			UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-			UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+			UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 			HandlesPendingShutdown.Add(CurHandle);
 		}
@@ -731,17 +731,17 @@ bool UProcessUnitTest::IsBlockingProcessPresent(bool bLogIfFound/*=false*/)
 			ProcString += CurProc;
 		}
 
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Detected blocking child process '%s'."), *ProcString);
+		UNIT_LOGF(ELogType::StatusImportant, "Detected blocking child process '%ls'.", *ProcString);
 
 
 		// Longstanding source of issues, with running unit tests - haven't found a good fully-automated solution yet
 		if (BlockingProcNames.Contains(TEXT("ShaderCompileWorker")))
 		{
-			UNIT_LOG(ELogType::StatusImportant,
-					TEXT("Recommend generating shaders separately before running unit tests, to avoid bugs and unit test failure."));
+			UNIT_LOGF(ELogType::StatusImportant,
+					"Recommend generating shaders separately before running unit tests, to avoid bugs and unit test failure.");
 
-			UNIT_LOG(ELogType::StatusImportant,
-					TEXT("One way to do this (takes a long time), is through: UnrealEditor-Cmd YourGame -run=DerivedDataCache -fill"));
+			UNIT_LOGF(ELogType::StatusImportant,
+					"One way to do this (takes a long time), is through: UnrealEditor-Cmd YourGame -run=DerivedDataCache -fill");
 		}
 	}
 

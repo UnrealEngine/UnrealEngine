@@ -101,16 +101,16 @@ bool UMinimalClient::Connect(FMinClientParms Parms, FMinClientHooks Hooks)
 		{
 			FString LogMsg = TEXT("Failed to create minimal client connection");
 
-			UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-			UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+			UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 		}
 	}
 	else
 	{
 		FString LogMsg = TEXT("Failed to create unit test world");
 
-		UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 	}
 
 	return bSuccess;
@@ -284,7 +284,7 @@ bool UMinimalClient::SendRawBunch(FOutBunch& Bunch, bool bAllowPartial/*=false*/
 				NewBunch->SetDebugString(FString::Printf(TEXT("Partial[%d]: %s"), SendBunches.Num(), *Bunch.GetDebugString()));
 			}
 
-			UNIT_LOG(, TEXT("SendRawBunch: Split oversized bunch (%lli bits) into '%i' partial packets."), BunchNumBits,
+			UNIT_LOGF(, "SendRawBunch: Split oversized bunch (%lli bits) into '%i' partial packets.", BunchNumBits,
 						SendBunches.Num());
 		}
 		else
@@ -377,24 +377,24 @@ bool UMinimalClient::SendRPCChecked(UObject* Target, const TCHAR* FunctionName, 
 				}
 				else
 				{
-					UNIT_LOG(ELogType::StatusFailure,
-								TEXT("Failed to send RPC '%s', network saturated (QueuedBits: %i, SendBuffer.Num: %i)."),
+					UNIT_LOGF(ELogType::StatusFailure,
+								"Failed to send RPC '%ls', network saturated (QueuedBits: %i, SendBuffer.Num: %i).",
 								FunctionName, UnitConn->QueuedBits, UnitConn->SendBuffer.GetNumBits());
-					UNIT_LOG(ELogType::StatusFailure, TEXT("     '%s' parameters: %s"), FunctionName, *FuncParms);
+					UNIT_LOGF(ELogType::StatusFailure, "     '%ls' parameters: %ls", FunctionName, *FuncParms);
 				}
 			}
 #endif
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to send RPC '%s', mismatched parameters: '%i' vs '%i' (%i - %i)."),
+			UNIT_LOGF(ELogType::StatusFailure, "Failed to send RPC '%ls', mismatched parameters: '%i' vs '%i' (%i - %i).",
 						FunctionName, TargetFunc->ParmsSize, ParmsSize + ParmsSizeCorrection, ParmsSize, -ParmsSizeCorrection);
-			UNIT_LOG(ELogType::StatusFailure, TEXT("     '%s' parameters: %s"), FunctionName, *FuncParms);
+			UNIT_LOGF(ELogType::StatusFailure, "     '%ls' parameters: %ls", FunctionName, *FuncParms);
 		}
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to send RPC, could not find RPC: %s"), FunctionName);
+		UNIT_LOGF(ELogType::StatusFailure, "Failed to send RPC, could not find RPC: %ls", FunctionName);
 	}
 
 	bSuccess = PostSendRPC(FunctionName, Target);
@@ -412,7 +412,7 @@ bool UMinimalClient::SendRPCChecked(UObject* Target, FFuncReflection& FuncRefl)
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to send RPC '%s', function reflection failed."), FuncRefl.FunctionName);
+		UNIT_LOGF(ELogType::StatusFailure, "Failed to send RPC '%ls', function reflection failed.", FuncRefl.FunctionName);
 	}
 
 	return bSuccess;
@@ -546,8 +546,8 @@ bool UMinimalClient::PostSendRPC(FString RPCName, UObject* Target/*=nullptr*/)
 			}
 		}
 
-		UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 		RPCFailureDel.Execute();
 
@@ -665,7 +665,7 @@ bool UMinimalClient::ConnectMinimalClient()
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to replace PackageMapClass, minimal client connection failed."));
+			UNIT_LOGF(ELogType::StatusFailure, "Failed to replace PackageMapClass, minimal client connection failed.");
 		}
 
 		if (bSuccess)
@@ -681,8 +681,8 @@ bool UMinimalClient::ConnectMinimalClient()
 
 			FString LogMsg = FString::Printf(TEXT("Successfully created minimal client connection to IP '%s'"), *ConnectAddress);
 
-			UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-			UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+			UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 
 #if !UE_BUILD_SHIPPING
@@ -709,13 +709,13 @@ bool UMinimalClient::ConnectMinimalClient()
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to kickoff connect to IP '%s', error: %s"), *ConnectAddress,
+			UNIT_LOGF(ELogType::StatusFailure, "Failed to kickoff connect to IP '%ls', error: %ls", *ConnectAddress,
 							*ConnectionError);
 		}
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to create an instance of the unit test net driver"));
+		UNIT_LOGF(ELogType::StatusFailure, "Failed to create an instance of the unit test net driver");
 	}
 
 	return bSuccess;
@@ -787,25 +787,25 @@ void UMinimalClient::CreateNetDriver()
 			}
 			else
 			{
-				UNIT_LOG(ELogType::StatusWarning,
-								TEXT("CreateNetDriver: No LevelCollection found for created world, may block replication."));
+				UNIT_LOGF(ELogType::StatusWarning,
+								"CreateNetDriver: No LevelCollection found for created world, may block replication.");
 			}
 
-			UNIT_LOG(, TEXT("CreateNetDriver: Created named net driver: %s, NetDriverName: %s, for World: %s"),
+			UNIT_LOGF(, "CreateNetDriver: Created named net driver: %ls, NetDriverName: %ls, for World: %ls",
 							*UnitNetDriver->GetFullName(), *UnitNetDriver->NetDriverName.ToString(), *UnitWorld->GetFullName());
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusFailure, TEXT("CreateNetDriver: CreateNamedNetDriver failed"));
+			UNIT_LOGF(ELogType::StatusFailure, "CreateNetDriver: CreateNamedNetDriver failed");
 		}
 	}
 	else if (GameEngine == nullptr)
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("CreateNetDriver: GameEngine is nullptr"));
+		UNIT_LOGF(ELogType::StatusFailure, "CreateNetDriver: GameEngine is nullptr");
 	}
 	else //if (UnitWorld == nullptr)
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("CreateNetDriver: UnitWorld is nullptr"));
+		UNIT_LOGF(ELogType::StatusFailure, "CreateNetDriver: UnitWorld is nullptr");
 	}
 }
 
@@ -899,7 +899,7 @@ void UMinimalClient::SendInitialJoin()
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to kickoff connection, could not create control channel bunch."));
+		UNIT_LOGF(ELogType::StatusFailure, "Failed to kickoff connection, could not create control channel bunch.");
 	}
 }
 
@@ -916,7 +916,7 @@ void UMinimalClient::WriteControlLogin(FOutBunch* ControlChanBunch)
 	//					Problem is, this will require retesting UT and such.
 	FString ConnectURL = UUnitTest::UnitEnv->GetDefaultClientConnectURL() + URLOptions;
 
-	UNIT_LOG(, TEXT("Sending NMT_Login with parameters: ClientResponse: %s, ConnectURL: %s, UID: %s, OnlinePlatformName: %s"),
+	UNIT_LOGF(, "Sending NMT_Login with parameters: ClientResponse: %ls, ConnectURL: %ls, UID: %ls, OnlinePlatformName: %ls",
 							*BlankStr, *ConnectURL, *JoinUID, *OnlinePlatformName);
 
 	*ControlChanBunch << MessageType;
@@ -939,7 +939,7 @@ void UMinimalClient::NotifySocketSend(void* Data, int32 Count, bool& bBlockSend)
 {
 	if (!!(MinClientFlags & EMinClientFlags::DumpSendRaw))
 	{
-		UNIT_LOG(ELogType::StatusDebug, TEXT("NotifySocketSend: Packet dump:"));
+		UNIT_LOGF(ELogType::StatusDebug, "NotifySocketSend: Packet dump:");
 
 		UNIT_LOG_BEGIN(this, ELogType::StatusDebug | ELogType::StyleMonospace);
 		NUTDebug::LogHexDump((const uint8*)Data, Count, true, true);
@@ -965,7 +965,7 @@ void UMinimalClient::NotifyReceivedRawPacket(void* Data, int32 Count, bool& bBlo
 
 		if (!!(MinClientFlags & EMinClientFlags::DumpReceivedRaw))
 		{
-			UNIT_LOG(ELogType::StatusDebug, TEXT("NotifyReceivedRawPacket: Packet dump:"));
+			UNIT_LOGF(ELogType::StatusDebug, "NotifyReceivedRawPacket: Packet dump:");
 
 			UNIT_LOG_BEGIN(this, ELogType::StatusDebug | ELogType::StyleMonospace);
 			NUTDebug::LogHexDump((const uint8*)Data, Count, true, true);
@@ -1020,11 +1020,11 @@ void UMinimalClient::NotifyReceiveRPC(AActor* Actor, UFunction* Function, void* 
 	{
 		FString FuncParms = NUTUtilRefl::FunctionParmsToString(Function, Parameters);
 
-		UNIT_LOG(, TEXT("Blocking receive RPC '%s' for actor '%s'"), *FuncName, *Actor->GetFullName());
+		UNIT_LOGF(, "Blocking receive RPC '%ls' for actor '%ls'", *FuncName, *Actor->GetFullName());
 
 		if (FuncParms.Len() > 0)
 		{
-			UNIT_LOG(, TEXT("     '%s' parameters: %s"), *FuncName, *FuncParms);
+			UNIT_LOGF(, "     '%ls' parameters: %ls", *FuncName, *FuncParms);
 		}
 	}
 
@@ -1033,11 +1033,11 @@ void UMinimalClient::NotifyReceiveRPC(AActor* Actor, UFunction* Function, void* 
 	{
 		FString FuncParms = NUTUtilRefl::FunctionParmsToString(Function, Parameters);
 
-		UNIT_LOG(ELogType::StatusDebug, TEXT("Received RPC '%s' for actor '%s'"), *FuncName, *Actor->GetFullName());
+		UNIT_LOGF(ELogType::StatusDebug, "Received RPC '%ls' for actor '%ls'", *FuncName, *Actor->GetFullName());
 
 		if (FuncParms.Len() > 0)
 		{
-			UNIT_LOG(, TEXT("     '%s' parameters: %s"), *FuncName, *FuncParms);
+			UNIT_LOGF(, "     '%ls' parameters: %ls", *FuncName, *FuncParms);
 		}
 	}
 
@@ -1058,7 +1058,7 @@ void UMinimalClient::NotifySendRPC(AActor* Actor, UFunction* Function, void* Par
 	{
 		if (!!(MinClientFlags & EMinClientFlags::DumpSendRPC))
 		{
-			UNIT_LOG(ELogType::StatusDebug, TEXT("Send RPC '%s' for actor '%s' (SubObject '%s')"), *Function->GetName(),
+			UNIT_LOGF(ELogType::StatusDebug, "Send RPC '%ls' for actor '%ls' (SubObject '%ls')", *Function->GetName(),
 						*Actor->GetFullName(), (SubObject != NULL ? *SubObject->GetFullName() : TEXT("nullptr")));
 		}
 	}
@@ -1066,7 +1066,7 @@ void UMinimalClient::NotifySendRPC(AActor* Actor, UFunction* Function, void* Par
 	{
 		if (!(MinClientFlags & EMinClientFlags::SendRPCs))
 		{
-			UNIT_LOG(, TEXT("Blocking send RPC '%s' in actor '%s' (SubObject '%s')"), *Function->GetName(),
+			UNIT_LOGF(, "Blocking send RPC '%ls' in actor '%ls' (SubObject '%ls')", *Function->GetName(),
 						*Actor->GetFullName(), (SubObject != NULL ? *SubObject->GetFullName() : TEXT("nullptr")));
 		}
 	}

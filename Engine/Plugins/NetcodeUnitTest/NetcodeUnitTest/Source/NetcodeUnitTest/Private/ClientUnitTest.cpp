@@ -101,7 +101,7 @@ void UClientUnitTest::NotifyControlMessage(FInBunch& Bunch, uint8 MessageType)
 {
 	if (!!(UnitTestFlags & EUnitTestFlags::DumpControlMessages))
 	{
-		UNIT_LOG(ELogType::StatusDebug, TEXT("NotifyControlMessage: MessageType: %i (%s), Data Length: %lli (%lli), Raw Data:"), MessageType,
+		UNIT_LOGF(ELogType::StatusDebug, "NotifyControlMessage: MessageType: %i (%ls), Data Length: %lli (%lli), Raw Data:", MessageType,
 					(FNetControlMessageInfo::IsRegistered(MessageType) ? FNetControlMessageInfo::GetName(MessageType) :
 					TEXT("UNKNOWN")), Bunch.GetBytesLeft(), Bunch.GetBitsLeft());
 
@@ -245,7 +245,7 @@ void UClientUnitTest::NotifyNetworkFailure(ENetworkFailure::Type FailureType, co
 {
 	if (!!(UnitTestFlags & EUnitTestFlags::AutoReconnect))
 	{
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Detected minimal client disconnect when AutoReconnect is enabled. Reconnecting."));
+		UNIT_LOGF(ELogType::StatusImportant, "Detected minimal client disconnect when AutoReconnect is enabled. Reconnecting.");
 
 		TriggerAutoReconnect();
 	}
@@ -265,8 +265,8 @@ void UClientUnitTest::NotifyNetworkFailure(ENetworkFailure::Type FailureType, co
 
 					ELogType CurLogType = GIsAutomationTesting ? ELogType::None : ELogType::StatusWarning;
 
-					UNIT_LOG(CurLogType, TEXT("%s"), *LogMsg);
-					UNIT_STATUS_LOG(CurLogType | ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+					UNIT_LOGF(CurLogType, "%ls", *LogMsg);
+					UNIT_STATUS_LOGF(CurLogType | ELogType::StatusVerbose, "%ls", *LogMsg);
 
 					bPendingNetworkFailure = true;
 				}
@@ -274,8 +274,8 @@ void UClientUnitTest::NotifyNetworkFailure(ENetworkFailure::Type FailureType, co
 				{
 					LogMsg += TEXT(", marking unit test as needing update.");
 
-					UNIT_LOG(ELogType::StatusFailure | ELogType::StyleBold, TEXT("%s"), *LogMsg);
-					UNIT_STATUS_LOG(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, TEXT("%s"), *LogMsg);
+					UNIT_LOGF(ELogType::StatusFailure | ELogType::StyleBold, "%ls", *LogMsg);
+					UNIT_STATUS_LOGF(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, "%ls", *LogMsg);
 
 					VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 				}
@@ -284,8 +284,8 @@ void UClientUnitTest::NotifyNetworkFailure(ENetworkFailure::Type FailureType, co
 			{
 				LogMsg += TEXT(".");
 
-				UNIT_LOG(ELogType::StatusWarning, TEXT("%s"), *LogMsg);
-				UNIT_STATUS_LOG(ELogType::StatusWarning | ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+				UNIT_LOGF(ELogType::StatusWarning, "%ls", *LogMsg);
+				UNIT_STATUS_LOGF(ELogType::StatusWarning | ELogType::StatusVerbose, "%ls", *LogMsg);
 			}
 		}
 
@@ -348,7 +348,7 @@ void UClientUnitTest::NotifyReceiveRPC(AActor* Actor, UFunction* Function, void*
 	{
 		if (FuncName == TEXT("ClientRestart"))
 		{
-			UNIT_LOG(ELogType::StatusImportant, TEXT("Got ClientRestart"));
+			UNIT_LOGF(ELogType::StatusImportant, "Got ClientRestart");
 
 			// Trigger the event directly here, and block execution in the original code, so we can execute code post-ProcessEvent
 			Actor->UObject::ProcessEvent(Function, Parameters);
@@ -373,7 +373,7 @@ void UClientUnitTest::NotifyReceiveRPC(AActor* Actor, UFunction* Function, void*
 				FString LogMsg = TEXT("Pawn was not set, sending ServerCheckClientPossession request");
 
 				ResetTimeout(LogMsg);
-				UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
+				UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
 
 				UnitPC->ServerCheckClientPossession();
 			}
@@ -462,8 +462,8 @@ void UClientUnitTest::NotifyProcessLog(TWeakPtr<FUnitTestProcess> InProcess, con
 							UnitTaskState |= EUnitTaskFlags::BlockMinClient;
 						}
 
-						UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-						UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+						UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+						UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 						if (!bBlockingProcess && !bBlockingTask)
 						{
@@ -532,8 +532,8 @@ void UClientUnitTest::NotifyProcessFinished(TWeakPtr<FUnitTestProcess> InProcess
 			{
 				FString LogMsg = TEXT("Server process has finished, cleaning up minimal client.");
 
-				UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-				UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+				UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+				UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 
 				// Immediately cleanup the minimal client (don't wait for end-of-life cleanup in CleanupUnitTest)
@@ -560,8 +560,8 @@ void UClientUnitTest::NotifyProcessFinished(TWeakPtr<FUnitTestProcess> InProcess
 			// If either the client/server finished, process the error
 			if (bProcessError)
 			{
-				UNIT_LOG(ELogType::StatusFailure | ELogType::StyleBold, TEXT("%s"), *UpdateMsg);
-				UNIT_STATUS_LOG(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, TEXT("%s"), *UpdateMsg);
+				UNIT_LOGF(ELogType::StatusFailure | ELogType::StyleBold, "%ls", *UpdateMsg);
+				UNIT_STATUS_LOGF(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, "%ls", *UpdateMsg);
 
 				VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 			}
@@ -583,11 +583,11 @@ void UClientUnitTest::NotifySuspendRequest()
 			{
 				NotifyProcessSuspendState(ServerHandle, ESuspendState::Suspended);
 
-				UNIT_LOG(, TEXT("Sent suspend request to server (may take time to execute, if server is still starting)."));
+				UNIT_LOGF(, "Sent suspend request to server (may take time to execute, if server is still starting).");
 			}
 			else
 			{
-				UNIT_LOG(, TEXT("Failed to send suspend request to server"));
+				UNIT_LOGF(, "Failed to send suspend request to server");
 			}
 		}
 		// Resume request
@@ -604,25 +604,25 @@ void UClientUnitTest::NotifySuspendRequest()
 					int32 ResumeVal = 1;
 					ResumePipe.WriteInt32(ResumeVal); //-V530
 
-					UNIT_LOG(, TEXT("Sent resume request to server."));
+					UNIT_LOGF(, "Sent resume request to server.");
 
 					NotifyProcessSuspendState(ServerHandle, ESuspendState::Active);
 				}
 				else
 				{
-					UNIT_LOG(, TEXT("WARNING: Resume pipe not ready for read/write (server still starting?)."));
+					UNIT_LOGF(, "WARNING: Resume pipe not ready for read/write (server still starting?).");
 				}
 
 				ResumePipe.Destroy();
 			}
 			else
 			{
-				UNIT_LOG(, TEXT("Failed to create named pipe, for sending resume request (server still starting?)."));
+				UNIT_LOGF(, "Failed to create named pipe, for sending resume request (server still starting?).");
 			}
 		}
 	}
 #else
-	UNIT_LOG(ELogType::StatusImportant, TEXT("Suspend/Resume is only supported in Windows."));
+	UNIT_LOGF(ELogType::StatusImportant, "Suspend/Resume is only supported in Windows.");
 #endif
 }
 
@@ -661,20 +661,20 @@ bool UClientUnitTest::NotifyConsoleCommandRequest(FString CommandContext, FStrin
 
 			if (SendNUTControl(ENUTControlCommand::Command_NoResult, Command))
 			{
-				UNIT_LOG(ELogType::OriginConsole, TEXT("Sent command '%s' to server."), *Command);
+				UNIT_LOGF(ELogType::OriginConsole, "Sent command '%ls' to server.", *Command);
 
 				bHandled = true;
 			}
 			else
 			{
-				UNIT_LOG(ELogType::OriginConsole, TEXT("Failed to send console command '%s' to server."), *Command);
+				UNIT_LOGF(ELogType::OriginConsole, "Failed to send console command '%ls' to server.", *Command);
 			}
 		}
 		else if (CommandContext == TEXT("Client"))
 		{
 			// @todo #JohnBFeature
 
-			UNIT_LOG(ELogType::OriginConsole, TEXT("Client console commands not yet implemented"));
+			UNIT_LOGF(ELogType::OriginConsole, "Client console commands not yet implemented");
 		}
 	}
 
@@ -724,8 +724,8 @@ bool UClientUnitTest::SendNUTControl(ENUTControlCommand CommandType, FString Com
 		{
 			FString LogMsg = TEXT("Failed to create control channel bunch.");
 
-			UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-			UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+			UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 		}
 	}
 
@@ -757,8 +757,8 @@ bool UClientUnitTest::SendUnitRPCChecked_Internal(UObject* Target, FString RPCNa
 	{
 		const TCHAR* LogMsg = TEXT("SendUnitRPCChecked: UnitNUTActor not set.");
 
-		UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), LogMsg);
+		UNIT_LOGF(ELogType::StatusFailure, "%ls", LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", LogMsg);
 	}
 
 	bSuccess = MinClient->PostSendRPC(RPCName, UnitNUTActor.Get());
@@ -799,7 +799,7 @@ bool UClientUnitTest::ValidateUnitTestSettings(bool bCDOCheck/*=false*/)
 	// You can't hook ProcessEvent or block RPCs in shipping builds, as the main engine hook is not available in shipping; soft-fail
 	if (!!(UnitTestFlags & EUnitTestFlags::NotifyProcessEvent) || !(MinClientFlags & EMinClientFlags::NotifyProcessNetEvent))
 	{
-		UNIT_LOG(ELogType::StatusFailure | ELogType::StyleBold, TEXT("Unit tests run in shipping mode, can't hook ProcessEvent."));
+		UNIT_LOGF(ELogType::StatusFailure | ELogType::StyleBold, "Unit tests run in shipping mode, can't hook ProcessEvent.");
 
 		bSuccess = false;
 	}
@@ -956,8 +956,8 @@ bool UClientUnitTest::ExecuteUnitTest()
 			{
 				FString LogMsg = TEXT("Delaying server startup due to blocking process");
 
-				UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-				UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+				UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+				UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 				bBlockingServerDelay = true;
 			}
@@ -972,8 +972,8 @@ bool UClientUnitTest::ExecuteUnitTest()
 				{
 					FString LogMsg = TEXT("Delaying client startup due to blocking process");
 
-					UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-					UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+					UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+					UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 					bBlockingClientDelay = true;
 				}
@@ -995,8 +995,8 @@ bool UClientUnitTest::ExecuteUnitTest()
 	{
 		FString LogMsg = TEXT("Failed to validate unit test settings/environment");
 
-		UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 	}
 
 	return bSuccess;
@@ -1108,8 +1108,8 @@ bool UClientUnitTest::ConnectMinimalClient(const TCHAR* InNetID/*=nullptr*/)
 #else
 			FString LogMsg = TEXT("Require ProcessEvent hook, but current build configuration does not support it.");
 
-			UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-			UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+			UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 			bSuccess = false;
 #endif
@@ -1121,8 +1121,8 @@ bool UClientUnitTest::ConnectMinimalClient(const TCHAR* InNetID/*=nullptr*/)
 	{
 		FString LogMsg = TEXT("Failed to connect minimal client.");
 
-		UNIT_LOG(ELogType::StatusFailure, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusFailure, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 	}
 
 	return bSuccess;
@@ -1148,7 +1148,7 @@ void UClientUnitTest::CleanupMinimalClient()
 
 void UClientUnitTest::TriggerAutoReconnect()
 {
-	UNIT_LOG(ELogType::StatusImportant, TEXT("Performing Auto-Reconnect."))
+	UNIT_LOGF(ELogType::StatusImportant, "Performing Auto-Reconnect.")
 
 	CleanupMinimalClient();
 	ConnectMinimalClient();
@@ -1161,8 +1161,8 @@ void UClientUnitTest::StartUnitTestServer()
 	{
 		FString LogMsg = TEXT("Unit test launching a server");
 
-		UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 		// Determine the new server ports
 		int32 ServerPort = 0;
@@ -1218,7 +1218,7 @@ void UClientUnitTest::StartUnitTestServer()
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("ERROR: Server process already started."));
+		UNIT_LOGF(ELogType::StatusFailure, "ERROR: Server process already started.");
 	}
 }
 
@@ -1286,8 +1286,8 @@ TWeakPtr<FUnitTestProcess> UClientUnitTest::StartUnitTestClient(FString ConnectI
 
 	FString LogMsg = TEXT("Unit test launching a client");
 
-	UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
-	UNIT_STATUS_LOG(ELogType::StatusVerbose, TEXT("%s"), *LogMsg);
+	UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
+	UNIT_STATUS_LOGF(ELogType::StatusVerbose, "%ls", *LogMsg);
 
 	FString ClientParameters = ConstructClientParameters(ConnectIP);
 
@@ -1351,8 +1351,8 @@ void UClientUnitTest::PrintUnitTestProcessErrors(TSharedPtr<FUnitTestProcess> In
 
 		STATUS_SET_COLOR(FLinearColor(1.0, 1.0, 0.0));
 
-		UNIT_LOG(ELogType::StatusWarning, TEXT("%s"), *LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusWarning, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusWarning, "%ls", *LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusWarning, "%ls", *LogMsg);
 
 		STATUS_RESET_COLOR();
 	}
@@ -1438,8 +1438,8 @@ void UClientUnitTest::UnitTick(float DeltaTime)
 	{
 		const TCHAR* LogMsg = TEXT("Handling pending disconnect, marking unit test as needing update.");
 
-		UNIT_LOG(ELogType::StatusFailure | ELogType::StyleBold, TEXT("%s"), LogMsg);
-		UNIT_STATUS_LOG(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, TEXT("%s"), LogMsg);
+		UNIT_LOGF(ELogType::StatusFailure | ELogType::StyleBold, "%ls", LogMsg);
+		UNIT_STATUS_LOGF(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, "%ls", LogMsg);
 
 		VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 
@@ -1484,7 +1484,7 @@ void UClientUnitTest::LogComplete()
 			CurRequirement = (EUnitTestFlags)((uint32)CurRequirement << 1);
 		}
 
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to meet unit test requirements: %s"), *UnmetStr);
+		UNIT_LOGF(ELogType::StatusFailure, "Failed to meet unit test requirements: %ls", *UnmetStr);
 	}
 }
 

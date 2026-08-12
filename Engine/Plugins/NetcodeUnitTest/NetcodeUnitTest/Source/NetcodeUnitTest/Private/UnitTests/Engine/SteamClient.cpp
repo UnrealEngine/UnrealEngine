@@ -36,7 +36,7 @@ bool USteamClient::ValidateUnitTestSettings(bool bCDOCheck)
 
 	if (bSuccess && FParse::Param(FCommandLine::Get(), TEXT("-NoSteam")))
 	{
-		UNIT_LOG(ELogType::StatusFailure | ELogType::StyleBold, TEXT("Unit test can't run with Steam disabled."));
+		UNIT_LOGF(ELogType::StatusFailure | ELogType::StyleBold, "Unit test can't run with Steam disabled.");
 
 		bSuccess = false;
 	}

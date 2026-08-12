@@ -42,14 +42,14 @@ void UIPClient::ExecuteClientUnitTest()
 {
 	if (bDetectedNetDriver)
 	{
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Unit test ready - sending connection test log."));
+		UNIT_LOGF(ELogType::StatusImportant, "Unit test ready - sending connection test log.");
 
 		// Very basic test, just use a control channel message to trigger a log, to verify connect success (at a basic net driver level)
 		SendNUTControl(ENUTControlCommand::Command_NoResult, ConnectSuccessMsg);
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Failed to detect correct net driver."));
+		UNIT_LOGF(ELogType::StatusImportant, "Failed to detect correct net driver.");
 
 		VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 	}

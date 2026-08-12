@@ -168,12 +168,12 @@ bool UUnitTest::UTStartUnitTest()
 
 	if (bWorkInProgress)
 	{
-		UNIT_LOG(ELogType::StatusWarning, TEXT("WARNING: Unit test marked as 'work in progress', not included in automated tests."));
+		UNIT_LOGF(ELogType::StatusWarning, "WARNING: Unit test marked as 'work in progress', not included in automated tests.");
 	}
 
 	if (bObsolete)
 	{
-		UNIT_LOG(ELogType::StatusError, TEXT("Unit test marked as 'obsolete', and will most likely fail."))
+		UNIT_LOGF(ELogType::StatusError, "Unit test marked as 'obsolete', and will most likely fail.")
 	}
 
 	if (UnitEnv != nullptr)
@@ -210,7 +210,7 @@ void UUnitTest::AbortUnitTest()
 {
 	bAborted = true;
 
-	UNIT_LOG(ELogType::StatusWarning, TEXT("Aborting unit test execution"));
+	UNIT_LOGF(ELogType::StatusWarning, "Aborting unit test execution");
 
 	EndUnitTest();
 }
@@ -223,7 +223,7 @@ void UUnitTest::EndUnitTest()
 		LastExecutionTime = (float)(FPlatformTime::Seconds() - StartTime);
 		SaveConfig();
 
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Execution time: %f seconds"), LastExecutionTime);
+		UNIT_LOGF(ELogType::StatusImportant, "Execution time: %f seconds", LastExecutionTime);
 	}
 
 	// If we aborted, and this is the first run, wipe any stats that were written
@@ -293,11 +293,11 @@ void UUnitTest::ResetUnitTest(EUnitTestResetStage ResetStage/*=EUniTestResetStag
 	{
 		if (ResetStage > EUnitTestResetStage::FullReset)
 		{
-			UNIT_LOG(ELogType::StatusWarning, TEXT("Resetting unit test to stage '%s'."), *GetUnitTestResetStageName(ResetStage));
+			UNIT_LOGF(ELogType::StatusWarning, "Resetting unit test to stage '%ls'.", *GetUnitTestResetStageName(ResetStage));
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusWarning, TEXT("Resetting unit test."));
+			UNIT_LOGF(ELogType::StatusWarning, "Resetting unit test.");
 		}
 
 
@@ -305,7 +305,7 @@ void UUnitTest::ResetUnitTest(EUnitTestResetStage ResetStage/*=EUniTestResetStag
 	}
 	else
 	{
-		UNIT_LOG(ELogType::StatusWarning, TEXT("Unit test does not support resetting."))
+		UNIT_LOGF(ELogType::StatusWarning, "Unit test does not support resetting.")
 	}
 }
 
@@ -459,8 +459,8 @@ bool UUnitTest::NotifyConsoleCommandRequest(FString CommandContext, FString Comm
 	{
 		bHandled = true;
 
-		UNIT_LOG(ELogType::OriginConsole,
-					TEXT("Can't execute command '%s', it's in the 'bad commands' list (i.e. probably crashes)"), *Command);
+		UNIT_LOGF(ELogType::OriginConsole,
+					"Can't execute command '%ls', it's in the 'bad commands' list (i.e. probably crashes)", *Command);
 	}
 
 	if (!bHandled)
@@ -494,7 +494,7 @@ void UUnitTest::UnitTick(float DeltaTime)
 		{
 			FString Msg = FString::Printf(TEXT("UnitTask '%s' has completed."), *CurTask->GetName());
 
-			UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *Msg);
+			UNIT_LOGF(ELogType::StatusImportant, "%ls", *Msg);
 
 			ResetTimeout(Msg);
 
@@ -538,7 +538,7 @@ void UUnitTest::UnitTick(float DeltaTime)
 				{
 					FString Msg = FString::Printf(TEXT("Starting UnitTask: '%s'."), *CurTask->GetName());
 
-					UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *Msg);
+					UNIT_LOGF(ELogType::StatusImportant, "%ls", *Msg);
 
 					ResetTimeout(Msg);
 
@@ -579,14 +579,14 @@ void UUnitTest::PostUnitTick(float DeltaTime)
 			FString UpdateMsg = FString::Printf(TEXT("Unit test timed out after '%f' seconds - marking unit test as needing update."),
 													TimeSinceLastReset);
 
-			UNIT_LOG(ELogType::StatusFailure | ELogType::StyleBold, TEXT("%s"), *UpdateMsg);
-			UNIT_STATUS_LOG(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, TEXT("%s"), *UpdateMsg);
+			UNIT_LOGF(ELogType::StatusFailure | ELogType::StyleBold, "%ls", *UpdateMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusFailure | ELogType::StatusVerbose | ELogType::StyleBold, "%ls", *UpdateMsg);
 
 
 			UpdateMsg = FString::Printf(TEXT("Last event to reset the timeout timer: '%s'"), *LastTimeoutResetEvent);
 
-			UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *UpdateMsg);
-			UNIT_STATUS_LOG(ELogType::StatusImportant | ELogType::StatusVerbose, TEXT("%s"), *UpdateMsg);
+			UNIT_LOGF(ELogType::StatusImportant, "%ls", *UpdateMsg);
+			UNIT_STATUS_LOGF(ELogType::StatusImportant | ELogType::StatusVerbose, "%ls", *UpdateMsg);
 
 
 			VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
@@ -637,7 +637,7 @@ void UUnitTest::UnblockEvents(EUnitTaskFlags ReadyEvents)
 
 void UUnitTest::NotifyUnitTaskFailure(UUnitTask* InTask, FString Reason)
 {
-	UNIT_LOG(ELogType::StatusFailure, TEXT("UnitTask '%s' failed execution - reason: %s"), *InTask->GetName(), *Reason);
+	UNIT_LOGF(ELogType::StatusFailure, "UnitTask '%ls' failed execution - reason: %ls", *InTask->GetName(), *Reason);
 
 	VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 }
@@ -646,19 +646,19 @@ void UUnitTest::LogComplete()
 {
 	if (VerificationState == EUnitTestVerification::VerifiedNotFixed)
 	{
-		UNIT_LOG(ELogType::StatusFailure, TEXT("Unit test verified as NOT FIXED"));
+		UNIT_LOGF(ELogType::StatusFailure, "Unit test verified as NOT FIXED");
 	}
 	else if (VerificationState == EUnitTestVerification::VerifiedFixed)
 	{
-		UNIT_LOG(ELogType::StatusSuccess, TEXT("Unit test verified as FIXED"));
+		UNIT_LOGF(ELogType::StatusSuccess, "Unit test verified as FIXED");
 	}
 	else if (VerificationState == EUnitTestVerification::VerifiedUnreliable)
 	{
-		UNIT_LOG(ELogType::StatusWarning, TEXT("Unit test verified as UNRELIABLE"));
+		UNIT_LOGF(ELogType::StatusWarning, "Unit test verified as UNRELIABLE");
 	}
 	else if (VerificationState == EUnitTestVerification::VerifiedNeedsUpdate)
 	{
-		UNIT_LOG(ELogType::StatusWarning | ELogType::StyleBold, TEXT("Unit test NEEDS UPDATE"));
+		UNIT_LOGF(ELogType::StatusWarning | ELogType::StyleBold, "Unit test NEEDS UPDATE");
 	}
 	else
 	{

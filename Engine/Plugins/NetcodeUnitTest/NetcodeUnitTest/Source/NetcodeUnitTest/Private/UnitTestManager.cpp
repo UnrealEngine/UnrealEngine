@@ -333,16 +333,16 @@ bool UUnitTestManager::QueueUnitTest(UClass* UnitTestClass, bool bRequeued/*=fal
 					PendingUnitTests.Add(UnitTestClass);
 					bSuccess = true;
 
-					STATUS_LOG(ELogType::StatusImportant, TEXT("Successfully queued unit test '%s' for execution."), *UnitTestName);
+					STATUS_LOGF(ELogType::StatusImportant, "Successfully queued unit test '%ls' for execution.", *UnitTestName);
 				}
 				else
 				{
-					STATUS_LOG(ELogType::StatusError, TEXT("Failed to validate unit test '%s' for execution."), *UnitTestName);
+					STATUS_LOGF(ELogType::StatusError, "Failed to validate unit test '%ls' for execution.", *UnitTestName);
 				}
 			}
 			else
 			{
-				STATUS_LOG(, TEXT("Unit test '%s' is already queued or active"), *UnitTestName);
+				STATUS_LOGF(, "Unit test '%ls' is already queued or active", *UnitTestName);
 			}
 		}
 		else
@@ -364,14 +364,14 @@ bool UUnitTestManager::QueueUnitTest(UClass* UnitTestClass, bool bRequeued/*=fal
 
 			STATUS_SET_COLOR(FLinearColor(1.f, 1.f, 0.f));
 
-			STATUS_LOG(ELogType::StatusWarning | ELogType::StyleBold, TEXT("%s"), *LogMsg);
+			STATUS_LOGF(ELogType::StatusWarning | ELogType::StyleBold, "%ls", *LogMsg);
 
 			STATUS_RESET_COLOR();
 		}
 	}
 	else if (!bValidUnitTestClass)
 	{
-		STATUS_LOG(ELogType::StatusError | ELogType::StyleBold, TEXT("Class '%s' is not a valid unit test class"),
+		STATUS_LOGF(ELogType::StatusError | ELogType::StyleBold, "Class '%ls' is not a valid unit test class",
 						(UnitTestClass != nullptr ? *UnitTestClass->GetName() : TEXT("")));
 	}
 	else if (UUnitTest::UnitEnv == nullptr)
@@ -387,8 +387,8 @@ bool UUnitTestManager::QueueUnitTest(UClass* UnitTestClass, bool bRequeued/*=fal
 			StatusType |= ELogType::StatusError;
 		}
 
-		STATUS_LOG(StatusType,
-				TEXT("No unit test environment found (need to load unit test environment module for this game '%s', or create it)."),
+		STATUS_LOGF(StatusType,
+				"No unit test environment found (need to load unit test environment module for this game '%ls', or create it).",
 				FApp::GetProjectName());
 	}
 
@@ -461,23 +461,23 @@ void UUnitTestManager::PollUnitTestQueue()
 
 					if (CurUnitTest->StartUnitTest())
 					{
-						STATUS_LOG(ELogType::StatusImportant, TEXT("Started unit test '%s'"), *CurUnitTest->GetUnitTestName());
+						STATUS_LOGF(ELogType::StatusImportant, "Started unit test '%ls'", *CurUnitTest->GetUnitTestName());
 					}
 					else
 					{
-						STATUS_LOG(ELogType::StatusError | ELogType::StyleBold, TEXT("Failed to kickoff unit test '%s'"),
+						STATUS_LOGF(ELogType::StatusError | ELogType::StyleBold, "Failed to kickoff unit test '%ls'",
 										*CurUnitTestDefault->GetUnitTestName());
 					}
 				}
 				else
 				{
-					STATUS_LOG(ELogType::StatusError | ELogType::StyleBold, TEXT("Failed to construct unit test: %s"),
+					STATUS_LOGF(ELogType::StatusError | ELogType::StyleBold, "Failed to construct unit test: %ls",
 									*CurUnitTestDefault->GetUnitTestName());
 				}
 			}
 			else
 			{
-				STATUS_LOG(ELogType::StatusError | ELogType::StyleBold, TEXT("Failed to find default object for unit test class '%s'"),
+				STATUS_LOGF(ELogType::StatusError | ELogType::StyleBold, "Failed to find default object for unit test class '%ls'",
 								*CurUnitTestClass->GetName());
 			}
 
@@ -656,7 +656,7 @@ void UUnitTestManager::NotifyUnitTestComplete(UUnitTest* InUnitTest, bool bAbort
 {
 	if (bAborted)
 	{
-		STATUS_LOG(ELogType::StatusWarning, TEXT("Aborted unit test '%s'"), *InUnitTest->GetUnitTestName());
+		STATUS_LOGF(ELogType::StatusWarning, "Aborted unit test '%ls'", *InUnitTest->GetUnitTestName());
 
 		if (InUnitTest->IsFirstTimeStats())
 		{
@@ -853,21 +853,21 @@ void UUnitTestManager::DumpStatus(bool bForce/*=false*/)
 
 		SIZE_T TotalMemoryUsage = 0;
 
-		STATUS_LOG(, TEXT(""));
-		STATUS_LOG(ELogType::StyleUnderline, TEXT("Unit test status:"))
-		STATUS_LOG(, TEXT("- Number of active unit tests: %i"), ActiveUnitTests.Num());
+		STATUS_LOGF(, "");
+		STATUS_LOGF(ELogType::StyleUnderline, "Unit test status:")
+		STATUS_LOGF(, "- Number of active unit tests: %i", ActiveUnitTests.Num());
 
 		for (UUnitTest* CurUnitTest : ActiveUnitTests)
 		{
 			TotalMemoryUsage += CurUnitTest->CurrentMemoryUsage;
 
-			STATUS_LOG(, TEXT("     - (%s) %s (Memory usage: %lluMB)"), *CurUnitTest->GetUnitTestType(), *CurUnitTest->GetUnitTestName(),
+			STATUS_LOGF(, "     - (%ls) %ls (Memory usage: %lluMB)", *CurUnitTest->GetUnitTestType(), *CurUnitTest->GetUnitTestName(),
 					(CurUnitTest->CurrentMemoryUsage / 1048576));
 		}
 
-		STATUS_LOG(, TEXT("- Total unit test memory usage: %zuMB"), (TotalMemoryUsage / 1048576));
+		STATUS_LOGF(, "- Total unit test memory usage: %zuMB", (TotalMemoryUsage / 1048576));
 
-		STATUS_LOG(, TEXT("- Number of pending unit tests: %i"), PendingUnitTests.Num());
+		STATUS_LOGF(, "- Number of pending unit tests: %i", PendingUnitTests.Num());
 
 		for (UClass* CurClass : PendingUnitTests)
 		{
@@ -875,11 +875,11 @@ void UUnitTestManager::DumpStatus(bool bForce/*=false*/)
 
 			if (CurUnitTest != NULL)
 			{
-				STATUS_LOG(, TEXT("     - (%s) %s"), *CurUnitTest->GetUnitTestType(), *CurUnitTest->GetUnitTestName());
+				STATUS_LOGF(, "     - (%ls) %ls", *CurUnitTest->GetUnitTestType(), *CurUnitTest->GetUnitTestName());
 			}
 		}
 
-		STATUS_LOG(, TEXT(""));
+		STATUS_LOGF(, "");
 
 
 		STATUS_RESET_COLOR();
@@ -887,7 +887,7 @@ void UUnitTestManager::DumpStatus(bool bForce/*=false*/)
 }
 
 // @todo #JohnB: This static analysis warning can't be removed with check(InUnitTest != nullptr),
-//					because STATUS_LOG_OBJ has InUnitTest != nullptr checks, which confuse the static analysis.
+//					because STATUS_LOGF_OBJ has InUnitTest != nullptr checks, which confuse the static analysis.
 #if USING_CODE_ANALYSIS
 	MSVC_PRAGMA(warning(push))
 	MSVC_PRAGMA(warning(disable : 6011))
@@ -903,12 +903,12 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 
 	if (!bFinalSummary)
 	{
-		STATUS_LOG_OBJ(InUnitTest, ELogType::StatusImportant,	TEXT("Unit test '%s' completed:"), *InUnitTest->GetUnitTestName());
+		STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusImportant,	"Unit test '%ls' completed:", *InUnitTest->GetUnitTestName());
 	}
 
-	STATUS_LOG_OBJ(InUnitTest, ELogType::StatusImportant,	TEXT("  - Result: %s"),
+	STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusImportant,	"  - Result: %ls",
 					(bUnfinished ? TEXT("Aborted/Unfinished") : *VerificationStateEnum->GetNameStringByValue((int64)UnitTestResult)));
-	STATUS_LOG_OBJ(InUnitTest, ELogType::StatusVerbose,	TEXT("  - Execution Time: %f"), InUnitTest->LastExecutionTime);
+	STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusVerbose,	"  - Execution Time: %f", InUnitTest->LastExecutionTime);
 
 
 	auto PrintShortList =
@@ -936,16 +936,16 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 
 			if (bMultiLineList)
 			{
-				STATUS_LOG_OBJ(InUnitTest, ELogType::StatusVerbose, TEXT("  - %s:"), *ListDesc);
+				STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusVerbose, "  - %ls:", *ListDesc);
 
 				for (auto CurEntry : ListSource)
 				{
-					STATUS_LOG_OBJ(InUnitTest, ELogType::StatusVerbose, TEXT("    - %s"), *CurEntry);
+					STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusVerbose, "    - %ls", *CurEntry);
 				}
 			}
 			else
 			{
-				STATUS_LOG_OBJ(InUnitTest, ELogType::StatusVerbose, TEXT("  - %s: %s"), *ListDesc, *ListStr);
+				STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusVerbose, "  - %ls: %ls", *ListDesc, *ListStr);
 			}
 		};
 
@@ -966,13 +966,13 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 
 	if (bUnfinished)
 	{
-		STATUS_LOG_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag | ELogType::StyleBold,
-						TEXT("  - WARNING: Unit test was aborted and could not be successfully run."))
+		STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag | ELogType::StyleBold,
+						"  - WARNING: Unit test was aborted and could not be successfully run.")
 	}
 	else if (ExpectedResult == EUnitTestVerification::Unverified)
 	{
-		STATUS_LOG_OBJ(InUnitTest, ELogType::StatusError | StatusAutomationFlag | ELogType::StyleBold,
-						TEXT("  - Unit test does not have 'ExpectedResult' set"));
+		STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusError | StatusAutomationFlag | ELogType::StyleBold,
+						"  - Unit test does not have 'ExpectedResult' set");
 	}
 	else
 	{
@@ -980,8 +980,8 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 		{
 			STATUS_SET_COLOR(FLinearColor(0.f, 1.f, 0.f));
 
-			STATUS_LOG_OBJ(InUnitTest, ELogType::StatusSuccess | StatusAutomationFlag,
-							TEXT("  - Unit test issue has been fixed."));
+			STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusSuccess | StatusAutomationFlag,
+							"  - Unit test issue has been fixed.");
 
 			STATUS_RESET_COLOR();
 		}
@@ -993,19 +993,19 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 			{
 				if (UnitTestResult == EUnitTestVerification::VerifiedNeedsUpdate)
 				{
-					STATUS_LOG_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag | ELogType::StyleBold,
-								TEXT("  - WARNING: Unit test returned 'needs update' as its result."))
+					STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag | ELogType::StyleBold,
+								"  - WARNING: Unit test returned 'needs update' as its result.")
 				}
 				else
 				{
-					STATUS_LOG_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag | ELogType::StyleBold,
-									TEXT("  - Unit test did not return expected result - unit test needs an update."));
+					STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag | ELogType::StyleBold,
+									"  - Unit test did not return expected result - unit test needs an update.");
 				}
 
 				if (InUnitTest->bUnreliable || UnitTestResult == EUnitTestVerification::VerifiedUnreliable)
 				{
-					STATUS_LOG_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag,
-								TEXT("  - NOTE: Unit test marked 'unreliable' - may need multiple runs to get expected result."));
+					STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusWarning | StatusAutomationFlag,
+								"  - NOTE: Unit test marked 'unreliable' - may need multiple runs to get expected result.");
 				}
 			}
 			// For when the unit test is expected to be unreliable
@@ -1013,8 +1013,8 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 			{
 				STATUS_SET_COLOR(FLinearColor(1.f, 1.f, 0.f));
 
-				STATUS_LOG_OBJ(InUnitTest, StatusAutomationFlag,
-							TEXT("  - NOTE: Unit test expected to be unreliable - multiple runs may not change result/outcome."));
+				STATUS_LOGF_OBJ(InUnitTest, StatusAutomationFlag,
+							"  - NOTE: Unit test expected to be unreliable - multiple runs may not change result/outcome.");
 
 				STATUS_RESET_COLOR();
 			}
@@ -1024,15 +1024,15 @@ void UUnitTestManager::PrintUnitTestResult(UUnitTest* InUnitTest, bool bFinalSum
 			{
 				if (ExpectedResult == EUnitTestVerification::VerifiedFixed)
 				{
-					STATUS_LOG_OBJ(InUnitTest, ELogType::StatusError | StatusAutomationFlag | ELogType::StyleBold,
-									TEXT("  - Unit test issue is no longer fixed."));
+					STATUS_LOGF_OBJ(InUnitTest, ELogType::StatusError | StatusAutomationFlag | ELogType::StyleBold,
+									"  - Unit test issue is no longer fixed.");
 				}
 				else
 				{
 					STATUS_SET_COLOR(FLinearColor(1.f, 0.f, 0.f));
 
-					STATUS_LOG_OBJ(InUnitTest, StatusAutomationFlag,
-									TEXT("  - Unit test issue has NOT been fixed."));
+					STATUS_LOGF_OBJ(InUnitTest, StatusAutomationFlag,
+									"  - Unit test issue has NOT been fixed.");
 
 					STATUS_RESET_COLOR();
 				}
@@ -1048,24 +1048,24 @@ void UUnitTestManager::PrintFinalSummary()
 {
 	// @todo #JohnBFeatureUI: Add some extra stats eventually, such as overall time taken etc.
 
-	STATUS_LOG(ELogType::StatusImportant, TEXT(""));
-	STATUS_LOG(ELogType::StatusImportant, TEXT(""));
-	STATUS_LOG(ELogType::StatusImportant | ELogType::StatusAutomation | ELogType::StyleBold,
-				TEXT("----------------------------------------------------------------FINAL UNIT TEST SUMMARY")
-				TEXT("----------------------------------------------------------------"));
-	STATUS_LOG(ELogType::StatusImportant, TEXT(""));
-	STATUS_LOG(ELogType::StatusImportant, TEXT(""));
+	STATUS_LOGF(ELogType::StatusImportant, "");
+	STATUS_LOGF(ELogType::StatusImportant, "");
+	STATUS_LOGF(ELogType::StatusImportant | ELogType::StatusAutomation | ELogType::StyleBold,
+				"----------------------------------------------------------------FINAL UNIT TEST SUMMARY"
+				"----------------------------------------------------------------");
+	STATUS_LOGF(ELogType::StatusImportant, "");
+	STATUS_LOGF(ELogType::StatusImportant, "");
 
 
 	// First print the unsupported unit tests
 	for (auto It = UnsupportedUnitTests.CreateConstIterator(); It; ++It)
 	{
-		STATUS_LOG(ELogType::StatusWarning | ELogType::StatusAutomation | ELogType::StyleBold, TEXT("%s: %s"), *It.Key(), *It.Value());
+		STATUS_LOGF(ELogType::StatusWarning | ELogType::StatusAutomation | ELogType::StyleBold, "%ls: %ls", *It.Key(), *It.Value());
 	}
 
 	if (UnsupportedUnitTests.Num() > 0)
 	{
-		STATUS_LOG(ELogType::StatusImportant, TEXT(""));
+		STATUS_LOGF(ELogType::StatusImportant, "");
 	}
 
 	UnsupportedUnitTests.Empty();
@@ -1139,21 +1139,21 @@ void UUnitTestManager::PrintFinalSummary()
 
 		if (bUnitTestCompleted)
 		{
-			STATUS_LOG(ELogType::StatusWarning | ELogType::StyleBold, TEXT("%s"), *AbortMsg);
+			STATUS_LOGF(ELogType::StatusWarning | ELogType::StyleBold, "%ls", *AbortMsg);
 		}
 		else
 		{
 			AbortMsg += TEXT(" Failed to successfully retry unit test after aborting.");
 
-			STATUS_LOG(ELogType::StatusWarning | ELogType::StyleBold | ELogType::StyleItalic, TEXT("%s"), *AbortMsg);
+			STATUS_LOGF(ELogType::StatusWarning | ELogType::StyleBold | ELogType::StyleItalic, "%ls", *AbortMsg);
 		}
 	}
 
 
 	if (AbortList.Num() > 0 || UnfinishedUnitTests.Num() > 0)
 	{
-		STATUS_LOG(ELogType::StatusImportant, TEXT(""));
-		STATUS_LOG(ELogType::StatusImportant, TEXT(""));
+		STATUS_LOGF(ELogType::StatusImportant, "");
+		STATUS_LOGF(ELogType::StatusImportant, "");
 	}
 
 	// Now print the completed and unfinished unit tests, which have more detailed information
@@ -1164,8 +1164,8 @@ void UUnitTestManager::PrintFinalSummary()
 			{
 				STATUS_SET_COLOR(FLinearColor(0.25f, 0.25f, 0.25f));
 
-				STATUS_LOG(ELogType::StatusImportant | ELogType::StatusAutomation | ELogType::StyleBold | ELogType::StyleUnderline,
-							TEXT("%s:"), *CurUnitTest->GetUnitTestName());
+				STATUS_LOGF(ELogType::StatusImportant | ELogType::StatusAutomation | ELogType::StyleBold | ELogType::StyleUnderline,
+							"%ls:", *CurUnitTest->GetUnitTestName());
 
 				STATUS_RESET_COLOR();
 
@@ -1184,20 +1184,20 @@ void UUnitTestManager::PrintFinalSummary()
 
 				if (bHistoryContainsImportant)
 				{
-					STATUS_LOG(ELogType::StatusImportant, TEXT("  - Log summary:"));
+					STATUS_LOGF(ELogType::StatusImportant, "  - Log summary:");
 				}
 				else
 				{
-					STATUS_LOG(ELogType::StatusVerbose, TEXT("  - Log summary:"));
+					STATUS_LOGF(ELogType::StatusVerbose, "  - Log summary:");
 				}
 
 				for (auto CurStatusLog : CurUnitTest->StatusLogSummary)
 				{
-					STATUS_LOG(CurStatusLog->LogType, TEXT("      %s"), *CurStatusLog->LogLine);
+					STATUS_LOGF(CurStatusLog->LogType, "      %ls", *CurStatusLog->LogLine);
 				}
 
 
-				STATUS_LOG(ELogType::StatusImportant, TEXT(""));
+				STATUS_LOGF(ELogType::StatusImportant, "");
 			}
 		};
 
@@ -1256,7 +1256,7 @@ void UUnitTestManager::OpenStatusWindow()
 				{
 					bool bSuccess = false;
 
-					// @todo #JohnBReview: Revisit this - doesn't STATUS_LOG on its own (>not< STATUS_LOG_BASE),
+					// @todo #JohnBReview: Revisit this - doesn't STATUS_LOGF on its own (>not< STATUS_LOGF_BASE),
 					//				already output to log? Don't think the extra code here is needed.
 
 					// Need an output device redirector, to send console command log output to both GLog and unit test status log,
@@ -1269,7 +1269,7 @@ void UUnitTestManager::OpenStatusWindow()
 						{
 							FString LogLine = FOutputDeviceHelper::FormatLogLine(Verbosity, Category, V);
 
-							STATUS_LOG_BASE(ELogType::OriginConsole, TEXT("%s"), *LogLine);
+							STATUS_LOGF_BASE(ELogType::OriginConsole, "%ls", *LogLine);
 						});
 
 
@@ -1369,8 +1369,8 @@ void UUnitTestManager::Tick(float DeltaTime)
 	{
 		SIZE_T MemOvershoot = UsedPhysicalMem - MaxPhysicalMem;
 
-		STATUS_LOG(ELogType::StatusImportant | ELogType::StyleBold | ELogType::StyleItalic,
-						TEXT("Unit test system memory limit exceeded (Used: %lluMB, Limit: %lluMB), closing some unit tests"),
+		STATUS_LOGF(ELogType::StatusImportant | ELogType::StyleBold | ELogType::StyleItalic,
+						"Unit test system memory limit exceeded (Used: %lluMB, Limit: %lluMB), closing some unit tests",
 							(UsedPhysicalMem / 1048576), (MaxPhysicalMem / 1048576));
 
 
@@ -1413,8 +1413,8 @@ void UUnitTestManager::Tick(float DeltaTime)
 
 					if (CloseCount >= MaxAutoCloseCount)
 					{
-						STATUS_LOG(ELogType::StatusWarning | ELogType::StyleBold,
-									TEXT("Unit Test '%s' was aborted more than the maximum of '%i' times, and can't be re-queued."),
+						STATUS_LOGF(ELogType::StatusWarning | ELogType::StyleBold,
+									"Unit Test '%ls' was aborted more than the maximum of '%i' times, and can't be re-queued.",
 									*GetDefault<UUnitTest>(UnitTestClass)->GetUnitTestName(), MaxAutoCloseCount);
 
 						bAllowRequeue = false;
@@ -1517,8 +1517,8 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 
 		if (!NUTGlobals.UnitTestModules.Contains(CurModuleName))
 		{
-			STATUS_LOG(ELogType::StatusWarning,
-					TEXT("Unit Test Package '%s' does not implement FNUTModuleInterface! This is required for Hot Reload support."),
+			STATUS_LOGF(ELogType::StatusWarning,
+					"Unit Test Package '%ls' does not implement FNUTModuleInterface! This is required for Hot Reload support.",
 					*CurModuleName);
 		}
 	}
@@ -1631,11 +1631,11 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 
 				if (RestartUnitTest->StartUnitTest())
 				{
-					STATUS_LOG(ELogType::StatusImportant, TEXT("Started unit test '%s'"), *RestartUnitTest->GetUnitTestName());
+					STATUS_LOGF(ELogType::StatusImportant, "Started unit test '%ls'", *RestartUnitTest->GetUnitTestName());
 				}
 				else
 				{
-					STATUS_LOG(ELogType::StatusError | ELogType::StyleBold, TEXT("Failed to kickoff unit test '%s'"),
+					STATUS_LOGF(ELogType::StatusError | ELogType::StyleBold, "Failed to kickoff unit test '%ls'",
 									*RestartUnitTest->GetUnitTestName());
 				}
 			}

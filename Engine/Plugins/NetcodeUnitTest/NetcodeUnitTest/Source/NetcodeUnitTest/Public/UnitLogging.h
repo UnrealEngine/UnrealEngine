@@ -3,6 +3,7 @@
 #pragma once
 
 // Includes
+#include "Containers/Utf8String.h"
 #include "Misc/EnumClassFlags.h"
 #include "Styling/SlateColor.h"
 
@@ -48,11 +49,11 @@ enum class ELogType : uint32
 	Client				= 0x00000200,					// Log from a client instance (displayed in 'Client' tab)
 
 
-	/** What class of unit test status log this is (UNIT_LOG vs UNIT_STATUS_LOG/STATUS_LOG) */
+	/** What class of unit test status log this is (UNIT_LOGF vs UNIT_STATUS_LOGF/STATUS_LOGF) */
 	GlobalStatus		= 0x00000400,					// Status placed within the overall status window
 	UnitStatus			= 0x00000800,					// Status placed within the unit test window
 
-	/** Status log modifiers (used with the UNIT_LOG and UNIT_STATUS_LOG/STATUS_LOG macro's) */
+	/** Status log modifiers (used with the UNIT_LOGF and UNIT_STATUS_LOGF/STATUS_LOGF macro's) */
 	StatusImportant		= 0x00001000,					// An important status event (displayed in the 'Summary' tab)
 	StatusSuccess		= 0x00002000 | StatusImportant,	// Success event status
 	StatusWarning		= 0x00004000 | StatusImportant,	// Warning event status
@@ -89,7 +90,7 @@ ENUM_CLASS_FLAGS(ELogType);
 /** Used by to aid in hooking log messages triggered by unit tests */
 extern NETCODEUNITTEST_API FUnitLogInterface*	GActiveLogInterface;
 
-/** The current ELogType flag modifiers, associated with a UNIT_LOG or UNIT_STATUS_LOG/STATUS_LOG call */
+/** The current ELogType flag modifiers, associated with a UNIT_LOGF or UNIT_STATUS_LOGF/STATUS_LOGF call */
 extern NETCODEUNITTEST_API ELogType				GActiveLogTypeFlags;
 
 // @todo #JohnB: See if this needs updating
@@ -142,7 +143,39 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
  * @param UnitLogTypeFlags	(Optional) The additional ELogFlags flags, to be applied to this log
  * @param Format			The format of the log message
  */
-#define UNIT_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+#define UNIT_LOGF_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+	UNIT_LOG_BEGIN(UnitLogObj, UnitLogTypeFlags); \
+		if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusError) == ELogType::StatusError) \
+		{ \
+			UE_LOGF(LogUnitTest, Error, Format, ##__VA_ARGS__); \
+		} \
+		else if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusWarning) == ELogType::StatusWarning) \
+		{ \
+			UE_LOGF(LogUnitTest, Warning, Format, ##__VA_ARGS__); \
+		} \
+		else \
+		{ \
+			UE_LOGF(LogUnitTest, Log, Format, ##__VA_ARGS__); \
+		} \
+	UNIT_LOG_END(); \
+	UNIT_LOG_VOID_START(); \
+	if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusError) == ELogType::StatusError) \
+	{ \
+		UUnitTest* UnitTestRef = UnitLogObj != nullptr ? UnitLogObj->GetUnitTest() : nullptr; \
+		UE_LOGF(LogUnitTest, Error, "%ls: %hs", (UnitTestRef != nullptr ? *(UnitTestRef->GetUnitTestName()) : TEXT("nullptr")), \
+				*FUtf8String::Printf(Format, ##__VA_ARGS__)); \
+	} \
+	else if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusWarning) == ELogType::StatusWarning) \
+	{ \
+		UUnitTest* UnitTestRef = UnitLogObj != nullptr ? UnitLogObj->GetUnitTest() : nullptr; \
+		UE_LOGF(LogUnitTest, Warning, "%ls: %hs", (UnitTestRef != nullptr ? *(UnitTestRef->GetUnitTestName()) : TEXT("nullptr")), \
+				*FUtf8String::Printf(Format, ##__VA_ARGS__)); \
+	} \
+	UNIT_LOG_VOID_END();
+
+// Private wide-format implementation for the deprecated UNIT_LOG_OBJ/UNIT_LOG macros below - do not use directly.
+// The deprecated macros call this, instead of each other, so that one call site only emits one deprecation message.
+#define UE_PRIVATE_UNIT_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
 	UNIT_LOG_BEGIN(UnitLogObj, UnitLogTypeFlags); \
 		if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusError) == ELogType::StatusError) \
 		{ \
@@ -172,17 +205,28 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 	} \
 	UNIT_LOG_VOID_END();
 
+#define UNIT_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+	UE_DEPRECATED_MACRO(6.0, "UNIT_LOG_OBJ has been deprecated, please use UNIT_LOGF_OBJ instead.") \
+	UE_PRIVATE_UNIT_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
 
 // More-concise version of the above macro
 
+#define UNIT_LOGF(UnitLogTypeFlags, Format, ...) \
+	UNIT_LOGF_OBJ(this, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
 #define UNIT_LOG(UnitLogTypeFlags, Format, ...) \
-	UNIT_LOG_OBJ(this, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+	UE_DEPRECATED_MACRO(6.0, "UNIT_LOG has been deprecated, please use UNIT_LOGF instead.") \
+	UE_PRIVATE_UNIT_LOG_OBJ(this, UnitLogTypeFlags, Format, ##__VA_ARGS__)
 
 
 /**
  * Special log macro, for messages that should be printed to the unit test status window
+ *
+ * NOTE: This only ever hands 'Format' to FOutputDevice::Logf, which accepts either a TCHAR or a UTF8CHAR
+ *       format string, so the deprecated wide STATUS_LOG_BASE below shares this body instead of copying it.
  */
-#define STATUS_LOG_BASE(UnitLogTypeFlags, Format, ...) \
+#define STATUS_LOGF_BASE(UnitLogTypeFlags, Format, ...) \
 	{ \
 		GActiveLogTypeFlags = ELogType::GlobalStatus | OptionalFlags(UnitLogTypeFlags); \
 		UUnitTestManager* Manager = UUnitTestManager::Get(); \
@@ -198,7 +242,55 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 		GActiveLogTypeFlags = ELogType::None; \
 	}
 
-#define STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+#define STATUS_LOG_BASE(UnitLogTypeFlags, Format, ...) \
+	UE_DEPRECATED_MACRO(6.0, "STATUS_LOG_BASE has been deprecated, please use STATUS_LOGF_BASE instead.") \
+	STATUS_LOGF_BASE(UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
+#define STATUS_LOGF_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+	{ \
+		auto StatusLogWrap = [&](FUnitLogInterface* InUnitLogObj) \
+			{ \
+				GActiveLogTypeFlags = ELogType::GlobalStatus | OptionalFlags(UnitLogTypeFlags); \
+				UUnitTest* SourceUnitTest = InUnitLogObj != nullptr ? InUnitLogObj->GetUnitTest() : nullptr; \
+				UNIT_EVENT_CLEAR; \
+				if ((GActiveLogTypeFlags & ELogType::StatusError) == ELogType::StatusError) \
+				{ \
+					if (SourceUnitTest != nullptr) \
+					{ \
+						UE_LOGF(LogUnitTest, Error, "%ls: %hs", *SourceUnitTest->GetUnitTestName(), \
+								*FUtf8String::Printf(Format, ##__VA_ARGS__)); \
+					} \
+					else \
+					{ \
+						UE_LOGF(LogUnitTest, Error, Format, ##__VA_ARGS__) \
+					} \
+				} \
+				else if ((GActiveLogTypeFlags & ELogType::StatusWarning) == ELogType::StatusWarning) \
+				{ \
+					if (SourceUnitTest != nullptr) \
+					{ \
+						UE_LOGF(LogUnitTest, Warning, "%ls: %hs", *SourceUnitTest->GetUnitTestName(), \
+								*FUtf8String::Printf(Format, ##__VA_ARGS__)); \
+					} \
+					else \
+					{ \
+						UE_LOGF(LogUnitTest, Warning, Format, ##__VA_ARGS__) \
+					} \
+				} \
+				else \
+				{ \
+					UE_LOGF(LogUnitTest, Log, Format, ##__VA_ARGS__) \
+				} \
+				UNIT_EVENT_RESTORE; \
+				STATUS_LOGF_BASE(UnitLogTypeFlags, Format, ##__VA_ARGS__) \
+				GActiveLogTypeFlags = ELogType::None; \
+			}; \
+		\
+		StatusLogWrap(UnitLogObj); \
+	}
+
+// Private wide-format implementation for the deprecated STATUS_LOG_OBJ/STATUS_LOG macros below - do not use directly.
+#define UE_PRIVATE_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
 	{ \
 		auto StatusLogWrap = [&](FUnitLogInterface* InUnitLogObj) \
 			{ \
@@ -234,25 +326,47 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 					UE_LOG(LogUnitTest, Log, Format, ##__VA_ARGS__) \
 				} \
 				UNIT_EVENT_RESTORE; \
-				STATUS_LOG_BASE(UnitLogTypeFlags, Format, ##__VA_ARGS__) \
+				STATUS_LOGF_BASE(UnitLogTypeFlags, Format, ##__VA_ARGS__) \
 				GActiveLogTypeFlags = ELogType::None; \
 			}; \
 		\
 		StatusLogWrap(UnitLogObj); \
 	}
 
-#define STATUS_LOG(UnitLogTypeFlags, Format, ...) STATUS_LOG_OBJ(nullptr, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+#define STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+	UE_DEPRECATED_MACRO(6.0, "STATUS_LOG_OBJ has been deprecated, please use STATUS_LOGF_OBJ instead.") \
+	UE_PRIVATE_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
+#define STATUS_LOGF(UnitLogTypeFlags, Format, ...) STATUS_LOGF_OBJ(nullptr, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
+#define STATUS_LOG(UnitLogTypeFlags, Format, ...) \
+	UE_DEPRECATED_MACRO(6.0, "STATUS_LOG has been deprecated, please use STATUS_LOGF instead.") \
+	UE_PRIVATE_STATUS_LOG_OBJ(nullptr, UnitLogTypeFlags, Format, ##__VA_ARGS__)
 
 /**
  * Version of the above, for unit test status window entries, which are from specific unit tests
  */
-#define UNIT_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+#define UNIT_STATUS_LOGF_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
 	UNIT_LOG_BEGIN(UnitLogObj, UnitLogTypeFlags); \
-	STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ##__VA_ARGS__) \
+	STATUS_LOGF_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ##__VA_ARGS__) \
 	UNIT_LOG_END();
 
+// Private wide-format implementation for the deprecated UNIT_STATUS_LOG_OBJ/UNIT_STATUS_LOG macros - do not use directly.
+#define UE_PRIVATE_UNIT_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+	UNIT_LOG_BEGIN(UnitLogObj, UnitLogTypeFlags); \
+	UE_PRIVATE_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ##__VA_ARGS__) \
+	UNIT_LOG_END();
+
+#define UNIT_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ...) \
+	UE_DEPRECATED_MACRO(6.0, "UNIT_STATUS_LOG_OBJ has been deprecated, please use UNIT_STATUS_LOGF_OBJ instead.") \
+	UE_PRIVATE_UNIT_STATUS_LOG_OBJ(UnitLogObj, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
+#define UNIT_STATUS_LOGF(UnitLogTypeFlags, Format, ...) \
+	UNIT_STATUS_LOGF_OBJ(this, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+
 #define UNIT_STATUS_LOG(UnitLogTypeFlags, Format, ...) \
-	UNIT_STATUS_LOG_OBJ(this, UnitLogTypeFlags, Format, ##__VA_ARGS__)
+	UE_DEPRECATED_MACRO(6.0, "UNIT_STATUS_LOG has been deprecated, please use UNIT_STATUS_LOGF instead.") \
+	UE_PRIVATE_UNIT_STATUS_LOG_OBJ(this, UnitLogTypeFlags, Format, ##__VA_ARGS__)
 
 
 /**
@@ -299,7 +413,7 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 
 
 /**
- * Implements an interface for using the UNIT_LOG etc. macros above, within a class
+ * Implements an interface for using the UNIT_LOGF etc. macros above, within a class
  */
 class NETCODEUNITTEST_API FUnitLogInterface
 {
@@ -397,13 +511,13 @@ public:
 
 protected:
 	// @todo #JohnB: Convert to pointer, to eliminate extra package dependency.
-	/** Overrides the colour of UNIT_LOG log messages */
+	/** Overrides the colour of UNIT_LOGF log messages */
 	FSlateColor LogColor;
 };
 
 
 /**
- * Implements a UNIT_LOG interface, which redirects to another unit log interface (e.g. redirect MinimalClient UNIT_LOG's to a UnitTest)
+ * Implements a UNIT_LOGF interface, which redirects to another unit log interface (e.g. redirect MinimalClient UNIT_LOGF's to a UnitTest)
  */
 class FUnitLogRedirect : public FUnitLogInterface
 {

@@ -68,8 +68,8 @@ void UUTT61_DebugReplicateData::NotifyAllowNetActor(UClass* ActorClass, bool bAc
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusFailure | ELogType::StatusWarning | ELogType::StyleBold,
-						TEXT("WARNING: Unit test broken. Could not find class 'GameplayDebuggingReplicator'."));
+			UNIT_LOGF(ELogType::StatusFailure | ELogType::StatusWarning | ELogType::StyleBold,
+						"WARNING: Unit test broken. Could not find class 'GameplayDebuggingReplicator'.");
 
 			VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 		}
@@ -97,8 +97,8 @@ void UUTT61_DebugReplicateData::NotifyNetActor(UActorChannel* ActorChannel, AAct
 		}
 		else
 		{
-			UNIT_LOG(ELogType::StatusFailure | ELogType::StatusWarning | ELogType::StyleBold,
-						TEXT("WARNING: Unit test broken. Could not find class 'GameplayDebuggingReplicator'."));
+			UNIT_LOGF(ELogType::StatusFailure | ELogType::StatusWarning | ELogType::StyleBold,
+						"WARNING: Unit test broken. Could not find class 'GameplayDebuggingReplicator'.");
 
 			VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 		}
@@ -113,7 +113,7 @@ void UUTT61_DebugReplicateData::ExecuteClientUnitTest()
 		FString LogMsg = TEXT("Sending GameplayDebuggingReplicator summon command");
 
 		ResetTimeout(LogMsg);
-		UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
 
 
 		FString Cmd = TEXT("GameplayDebugger.GameplayDebuggingReplicator -ForceBeginPlay -GameplayDebuggerHack");
@@ -121,7 +121,7 @@ void UUTT61_DebugReplicateData::ExecuteClientUnitTest()
 
 		if (!bSuccess)
 		{
-			UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to send summon command - marking unit test as needing update."));
+			UNIT_LOGF(ELogType::StatusFailure, "Failed to send summon command - marking unit test as needing update.");
 
 			VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 		}
@@ -132,7 +132,7 @@ void UUTT61_DebugReplicateData::ExecuteClientUnitTest()
 		FString LogMsg = TEXT("Found replicator - executing exploit");
 
 		ResetTimeout(LogMsg);
-		UNIT_LOG(ELogType::StatusImportant, TEXT("%s"), *LogMsg);
+		UNIT_LOGF(ELogType::StatusImportant, "%ls", *LogMsg);
 
 		struct ServerReplicateMessageParms
 		{

@@ -234,11 +234,11 @@ public:
 			{
 				if (Instance.LastWrittenFrame == INDEX_NONE)
 				{
-					UE_NP_TRACE_SYSTEM_FAULT("No valid frames for interpolation. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
+					UE_NP_TRACE_SYSTEM_FAULTF("No valid frames for interpolation. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
 					continue;
 				}
 
-				UE_NP_TRACE_SYSTEM_FAULT("Invalid interpolation frames. Copying old content forward. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
+				UE_NP_TRACE_SYSTEM_FAULTF("Invalid interpolation frames. Copying old content forward. LastWrittenFrame: %d. ToFrame: %d", Instance.LastWrittenFrame, ToFrame);
 				if (Instance.LastWrittenFrame < FromFrame)
 				{
 					CopyFrameData(Instance.LastWrittenFrame, FromFrame, Frames, Instance);

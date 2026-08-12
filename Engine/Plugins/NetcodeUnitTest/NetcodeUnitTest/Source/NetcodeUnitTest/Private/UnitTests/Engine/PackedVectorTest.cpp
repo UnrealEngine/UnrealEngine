@@ -370,7 +370,7 @@ void UPackedVectorTest::VerifyTestResults(const TMap<FString,bool>& TestResults)
 	// Verify the results
 	for (TMap<FString, bool>::TConstIterator It(TestResults); It; ++It)
 	{
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Test '%s' returned: %s"), *It.Key(), (It.Value() ? TEXT("Success") : TEXT("FAIL")));
+		UNIT_LOGF(ELogType::StatusImportant, "Test '%ls' returned: %ls", *It.Key(), (It.Value() ? TEXT("Success") : TEXT("FAIL")));
 
 		if (!It.Value())
 		{

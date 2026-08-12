@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Utf8String.h"
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -1023,15 +1024,15 @@ public:
 #	define  UE_EQS_DBGMSG(Condition, Format, ...) \
 					if (Condition) \
 					{ \
-						Instance.ItemDetails[CurrentItem].FailedDescription = FString::Printf(Format, ##__VA_ARGS__); \
+						Instance.ItemDetails[CurrentItem].FailedDescription = *FUtf8String::Printf(Format, ##__VA_ARGS__); \
 					}
 
 #	define UE_EQS_LOG(CategoryName, Verbosity, Format, ...) \
-					UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); \
+					UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); \
 					UE_EQS_DBGMSG(true, Format, ##__VA_ARGS__); 
 #else
 #	define UE_EQS_DBGMSG(Condition, Format, ...)
-#	define UE_EQS_LOG(CategoryName, Verbosity, Format, ...) UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); 
+#	define UE_EQS_LOG(CategoryName, Verbosity, Format, ...) UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); 
 #endif
 
 	/** describe for logging purposes what the query spent time on */
@@ -1117,26 +1118,26 @@ public:
 				{
 					case EEnvTestFilterType::Maximum:
 						bPassedTest = (Score <= FilterMax);
-						UE_EQS_DBGMSG(!bPassedTest, TEXT("Value %f is above maximum value set to %f"), Score, FilterMax);
+						UE_EQS_DBGMSG(!bPassedTest, "Value %f is above maximum value set to %f", Score, FilterMax);
 						break;
 
 					case EEnvTestFilterType::Minimum:
 						bPassedTest = (Score >= FilterMin);
-						UE_EQS_DBGMSG(!bPassedTest, TEXT("Value %f is below minimum value set to %f"), Score, FilterMin);
+						UE_EQS_DBGMSG(!bPassedTest, "Value %f is below minimum value set to %f", Score, FilterMin);
 						break;
 
 					case EEnvTestFilterType::Range:
 						bPassedTest = (Score >= FilterMin) && (Score <= FilterMax);
-						UE_EQS_DBGMSG(!bPassedTest, TEXT("Value %f is out of range set to (%f, %f)"), Score, FilterMin, FilterMax);
+						UE_EQS_DBGMSG(!bPassedTest, "Value %f is out of range set to (%f, %f)", Score, FilterMin, FilterMax);
 						break;
 
 					case EEnvTestFilterType::Match:
-						UE_EQS_LOG(LogEQS, Error, TEXT("Filtering Type set to 'Match' for floating point test.  Will consider test as failed in all cases."));
+						UE_EQS_LOG(LogEQS, Error, "Filtering Type set to 'Match' for floating point test.  Will consider test as failed in all cases.");
 						bPassedTest = false;
 						break;
 
 					default:
-						UE_EQS_LOG(LogEQS, Error, TEXT("Filtering Type set to invalid value for floating point test.  Will consider test as failed in all cases."));
+						UE_EQS_LOG(LogEQS, Error, "Filtering Type set to invalid value for floating point test.  Will consider test as failed in all cases.");
 						bPassedTest = false;
 						break;
 				}
@@ -1166,26 +1167,26 @@ public:
 			{
 				case EEnvTestFilterType::Match:
 					bPassedTest = (bScore == bExpected);
-					UE_EQS_DBGMSG(!bPassedTest, TEXT("Boolean score doesn't match (expected %s and got %s)"), bExpected ? TEXT("TRUE") : TEXT("FALSE"), bScore ? TEXT("TRUE") : TEXT("FALSE"));
+					UE_EQS_DBGMSG(!bPassedTest, "Boolean score doesn't match (expected %ls and got %ls)", bExpected ? TEXT("TRUE") : TEXT("FALSE"), bScore ? TEXT("TRUE") : TEXT("FALSE"));
 					break;
 
 				case EEnvTestFilterType::Maximum:
-					UE_EQS_LOG(LogEQS, Error, TEXT("Filtering Type set to 'Maximum' for boolean test.  Will consider test as failed in all cases."));
+					UE_EQS_LOG(LogEQS, Error, "Filtering Type set to 'Maximum' for boolean test.  Will consider test as failed in all cases.");
 					bPassedTest = false;
 					break;
 
 				case EEnvTestFilterType::Minimum:
-					UE_EQS_LOG(LogEQS, Error, TEXT("Filtering Type set to 'Minimum' for boolean test.  Will consider test as failed in all cases."));
+					UE_EQS_LOG(LogEQS, Error, "Filtering Type set to 'Minimum' for boolean test.  Will consider test as failed in all cases.");
 					bPassedTest = false;
 					break;
 
 				case EEnvTestFilterType::Range:
-					UE_EQS_LOG(LogEQS, Error, TEXT("Filtering Type set to 'Range' for boolean test.  Will consider test as failed in all cases."));
+					UE_EQS_LOG(LogEQS, Error, "Filtering Type set to 'Range' for boolean test.  Will consider test as failed in all cases.");
 					bPassedTest = false;
 					break;
 
 				default:
-					UE_EQS_LOG(LogEQS, Error, TEXT("Filtering Type set to invalid value for boolean test.  Will consider test as failed in all cases."));
+					UE_EQS_LOG(LogEQS, Error, "Filtering Type set to invalid value for boolean test.  Will consider test as failed in all cases.");
 					bPassedTest = false;
 					break;
 			}

@@ -66,7 +66,7 @@ bool UPacketLimitTest::ValidateUnitTestSettings(bool bCDOCheck)
 	bool bReturnVal = Super::ValidateUnitTestSettings(bCDOCheck);
 
 #if UE_BUILD_SHIPPING
-	UNIT_LOG(ELogType::StatusFailure, TEXT("The 'PacketLimitTest' unit test, can only be run in non-shipping mode."));
+	UNIT_LOGF(ELogType::StatusFailure, "The 'PacketLimitTest' unit test, can only be run in non-shipping mode.");
 
 	bReturnVal = false;
 #endif
@@ -188,7 +188,7 @@ void UUnitTestNetConnection::ValidateSendBuffer()
 				}
 				else
 				{
-					UNIT_LOG(ELogType::StatusFailure, TEXT("CreateChannelBunch failed - marking unit test as needing update."));
+					UNIT_LOGF(ELogType::StatusFailure, "CreateChannelBunch failed - marking unit test as needing update.");
 
 					VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 				}
@@ -201,12 +201,12 @@ void UUnitTestNetConnection::ValidateSendBuffer()
 					{
 						bPacketAtLimit = true;
 
-						UNIT_LOG(ELogType::StatusSuccess, TEXT("Detected successful bunch overflow. Moving to next test."));
+						UNIT_LOGF(ELogType::StatusSuccess, "Detected successful bunch overflow. Moving to next test.");
 						NextTestStage();
 					}
 					else
 					{
-						UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to detect bunch overflow, when one was expected."));
+						UNIT_LOGF(ELogType::StatusFailure, "Failed to detect bunch overflow, when one was expected.");
 						VerificationState = EUnitTestVerification::VerifiedNeedsUpdate;
 					}
 
@@ -251,7 +251,7 @@ void UUnitTestNetConnection::ValidateSendBuffer()
 
 		if (!bPacketAtLimit)
 		{
-			UNIT_LOG(ELogType::StatusFailure, TEXT("Failed to send packet - reached packet testing iteration limit."));
+			UNIT_LOGF(ELogType::StatusFailure, "Failed to send packet - reached packet testing iteration limit.");
 			VerificationState = EUnitTestVerification::VerifiedUnreliable;
 		}
 	}
@@ -265,7 +265,7 @@ void UPacketLimitTest::NotifySocketSendRawPacket(void* Data, int32 Count, bool& 
 	{
 		if (Count == TargetSocketSendSize)
 		{
-			UNIT_LOG(, TEXT("Packet passed size filter of '%i' bytes."), TargetSocketSendSize);
+			UNIT_LOGF(, "Packet passed size filter of '%i' bytes.", TargetSocketSendSize);
 		}
 		else if (!bBlockSend)
 		{
@@ -298,7 +298,7 @@ void UPacketLimitTest::NotifyProcessLog(TWeakPtr<FUnitTestProcess> InProcess, co
 
 				if (bPacketReceived)
 				{
-					UNIT_LOG(ELogType::StatusSuccess, TEXT("Detected successful packet send at limit. Moving to next test."));
+					UNIT_LOGF(ELogType::StatusSuccess, "Detected successful packet send at limit. Moving to next test.");
 					bMoveToNextStage = true;
 				}
 			}
@@ -308,7 +308,7 @@ void UPacketLimitTest::NotifyProcessLog(TWeakPtr<FUnitTestProcess> InProcess, co
 
 				if (bPacketOverflow)
 				{
-					UNIT_LOG(ELogType::StatusSuccess, TEXT("Detected successful packet overflow. Moving to next test."));
+					UNIT_LOGF(ELogType::StatusSuccess, "Detected successful packet overflow. Moving to next test.");
 					bMoveToNextStage = true;
 				}
 			}
@@ -318,7 +318,7 @@ void UPacketLimitTest::NotifyProcessLog(TWeakPtr<FUnitTestProcess> InProcess, co
 
 				if (bBadControlMsg)
 				{
-					UNIT_LOG(ELogType::StatusSuccess, TEXT("Detected successful bunch send at limit. Moving to next test."));
+					UNIT_LOGF(ELogType::StatusSuccess, "Detected successful bunch send at limit. Moving to next test.");
 					bMoveToNextStage = true;
 				}
 			}
@@ -326,10 +326,10 @@ void UPacketLimitTest::NotifyProcessLog(TWeakPtr<FUnitTestProcess> InProcess, co
 
 			if (bUnexpectedResult)
 			{
-				UNIT_LOG(ELogType::StatusFailure, TEXT("Detected unexpected log result for test stage '%s'."),
+				UNIT_LOGF(ELogType::StatusFailure, "Detected unexpected log result for test stage '%ls'.",
 							*GetLimitTestStageName(TestStage));
 
-				UNIT_LOG(ELogType::StatusFailure, TEXT("Values: bPacketOverflow: %i, bPacketReceived: %i, bBadControlMsg: %i"),
+				UNIT_LOGF(ELogType::StatusFailure, "Values: bPacketOverflow: %i, bPacketReceived: %i, bBadControlMsg: %i",
 							(int32)bPacketOverflow, (int32)bPacketReceived, (int32)bBadControlMsg);
 			}
 		}
@@ -347,13 +347,13 @@ void UPacketLimitTest::NextTestStage()
 
 	if (TestStage >= ELimitTestStage::LTS_MAX)
 	{
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Testing complete."));
+		UNIT_LOGF(ELogType::StatusImportant, "Testing complete.");
 
 		VerificationState = EUnitTestVerification::VerifiedFixed;
 	}
 	else
 	{
-		UNIT_LOG(, TEXT("Advancing TestStage to: %s"), *GetLimitTestStageName(TestStage));
+		UNIT_LOGF(, "Advancing TestStage to: %ls", *GetLimitTestStageName(TestStage));
 
 		TriggerAutoReconnect();
 	}

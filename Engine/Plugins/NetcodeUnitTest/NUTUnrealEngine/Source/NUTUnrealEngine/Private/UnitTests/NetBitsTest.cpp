@@ -278,7 +278,7 @@ bool UNetBitsTest::ExecuteUnitTest()
 
 				Writer.SerializeInt(WriteValue, MaxValue);
 
-				UNIT_LOG(, TEXT("Max: %u, Write: %u, NumBits: %u"), MaxValue, WriteValue, Writer.GetNumBits());
+				UNIT_LOGF(, "Max: %u, Write: %u, NumBits: %u", MaxValue, WriteValue, Writer.GetNumBits());
 
 
 				FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
@@ -289,11 +289,11 @@ bool UNetBitsTest::ExecuteUnitTest()
 
 				if (ReadValue == WriteValue)
 				{
-					UNIT_LOG(, TEXT("Match"));
+					UNIT_LOGF(, "Match");
 				}
 				else
 				{
-					UNIT_LOG(, TEXT("FAILED MATCH"));
+					UNIT_LOGF(, "FAILED MATCH");
 				}
 			}
 		}
@@ -316,14 +316,14 @@ bool UNetBitsTest::ExecuteUnitTest()
 			}
 		}
 
-		UNIT_LOG(, TEXT("MaxBits: %lli"), MaxBits);
+		UNIT_LOGF(, "MaxBits: %lli", MaxBits);
 	}
 
 
 	// @todo #JohnB: Remove or incorporate properly - size check
 #if 0
 	{
-		UNIT_LOG(, TEXT("SerializeIntMax test"));
+		UNIT_LOGF(, "SerializeIntMax test");
 
 		for (uint32 WriteValue=0; WriteValue<=MAX_PACKET_SIZE; WriteValue++)
 		{
@@ -331,7 +331,7 @@ bool UNetBitsTest::ExecuteUnitTest()
 
 			Writer.SerializeIntMax(WriteValue, MAX_PACKET_SIZE);
 
-			UNIT_LOG(, TEXT("Write: %u, NumBits: %u"), WriteValue, Writer.GetNumBits());
+			UNIT_LOGF(, "Write: %u, NumBits: %u", WriteValue, Writer.GetNumBits());
 
 
 			FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
@@ -342,11 +342,11 @@ bool UNetBitsTest::ExecuteUnitTest()
 
 			if (ReadValue == WriteValue)
 			{
-				UNIT_LOG(, TEXT("Match"));
+				UNIT_LOGF(, "Match");
 			}
 			else
 			{
-				UNIT_LOG(, TEXT("FAILED MATCH"));
+				UNIT_LOGF(, "FAILED MATCH");
 			}
 		}
 	}
@@ -362,7 +362,7 @@ bool UNetBitsTest::ExecuteUnitTest()
 	// Verify the results
 	for (TMap<FString, bool>::TConstIterator It(TestResults); It; ++It)
 	{
-		UNIT_LOG(ELogType::StatusImportant, TEXT("Test '%s' returned: %s"), *It.Key(), (It.Value() ? TEXT("Success") : TEXT("FAIL")));
+		UNIT_LOGF(ELogType::StatusImportant, "Test '%ls' returned: %ls", *It.Key(), (It.Value() ? TEXT("Success") : TEXT("FAIL")));
 
 		if (!It.Value())
 		{
