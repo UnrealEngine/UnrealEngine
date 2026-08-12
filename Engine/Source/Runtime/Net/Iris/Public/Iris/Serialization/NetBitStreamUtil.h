@@ -141,6 +141,32 @@ IRISCORE_API void WritePackedUint16(FNetBitStreamWriter* Writer, uint16 Value);
 /** Read a uint16 that was written using WritePackedUint16 */
 IRISCORE_API uint16 ReadPackedUint16(FNetBitStreamReader* Reader);
 
+/**
+ * Write the low 7 bits of each character, dropping any higher bits. Writes no length prefix.
+ */
+template<typename CharType>
+inline void WriteAsciiChars(FNetBitStreamWriter* Writer, const CharType* Chars, uint32 Count)
+{
+	for (uint32 CharIt = 0; CharIt != Count; ++CharIt)
+	{
+		Writer->WriteBits(static_cast<uint32>(Chars[CharIt]) & 0x7FU, 7U);
+	}
+}
+
+/**
+ * Read Count characters written by WriteAsciiChars. Does not NUL-terminate.
+ *
+ * Reading past the end of the stream is not reported in band; it pads OutChars with NULs and overflows Reader.
+ */
+template<typename CharType>
+inline void ReadAsciiChars(FNetBitStreamReader* Reader, CharType* OutChars, uint32 Count)
+{
+	for (uint32 CharIt = 0; CharIt != Count; ++CharIt)
+	{
+		OutChars[CharIt] = static_cast<CharType>(Reader->ReadBits(7U));
+	}
+}
+
 /** Read an UTF8-like encoded string into a FString. It must've been written by WriteString(). */
 IRISCORE_API void ReadString(FNetBitStreamReader* Reader, FString& OutString);
 

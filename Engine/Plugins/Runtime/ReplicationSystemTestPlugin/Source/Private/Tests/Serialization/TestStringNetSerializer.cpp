@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestNetSerializerFixture.h"
+#include "Iris/Serialization/NetBitStreamUtil.h"
+#include "Iris/Serialization/NetErrorContext.h"
 #include "Iris/Serialization/StringNetSerializers.h"
 #include "Containers/StringConv.h"
 
@@ -25,6 +27,11 @@ public:
 
 	void TestIllFormedStringIsEqual();
 	void TestIllFormedStringSerialize();
+
+	void TestASCIIStringUsesSevenBitsPerCharacter();
+	void TestNonASCIIStringIsSerializedAsWholeBytes();
+	void TestAllASCIICharactersRoundTrip();
+	void TestDeserializeRejectsTooLargeByteCount();
 
 protected:
 	typedef TTestNetSerializerFixture<PrintStringNetSerializerConfig, FString> Super;
@@ -144,6 +151,26 @@ UE_NET_TEST_FIXTURE(FTestStringNetSerializer, TestIllFormedStringIsEqual)
 UE_NET_TEST_FIXTURE(FTestStringNetSerializer, TestIllFormedStringSerialize)
 {
 	TestIllFormedStringSerialize();
+}
+
+UE_NET_TEST_FIXTURE(FTestStringNetSerializer, TestASCIIStringUsesSevenBitsPerCharacter)
+{
+	TestASCIIStringUsesSevenBitsPerCharacter();
+}
+
+UE_NET_TEST_FIXTURE(FTestStringNetSerializer, TestNonASCIIStringIsSerializedAsWholeBytes)
+{
+	TestNonASCIIStringIsSerializedAsWholeBytes();
+}
+
+UE_NET_TEST_FIXTURE(FTestStringNetSerializer, TestAllASCIICharactersRoundTrip)
+{
+	TestAllASCIICharactersRoundTrip();
+}
+
+UE_NET_TEST_FIXTURE(FTestStringNetSerializer, TestDeserializeRejectsTooLargeByteCount)
+{
+	TestDeserializeRejectsTooLargeByteCount();
 }
 
 void FTestStringNetSerializer::SetUp()
@@ -329,6 +356,83 @@ void FTestStringNetSerializer::TestIllFormedStringSerialize()
 			FreeArgs.Source = NetSerializerValuePointer(QuantizedStateBuffer[1]);
 			Serializer.FreeDynamicState(Context, FreeArgs);
 		}
+	}
+}
+
+void FTestStringNetSerializer::TestASCIIStringUsesSevenBitsPerCharacter()
+{
+	const FString ASCIIString(TEXT("Just a regular ASCII string"));
+
+	const bool bSuccess = Super::Serialize(SerializerConfig, NetSerializerValuePointer(&ASCIIString));
+	UE_NET_ASSERT_TRUE(bSuccess);
+
+	// Read the header back instead of recomputing its size, so this stays independent of how the length is packed.
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	UE_NET_ASSERT_FALSE(Reader.ReadBool());
+	UE_NET_ASSERT_EQ(ReadPackedUint32(&Reader), static_cast<uint32>(ASCIIString.Len()));
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+
+	const uint32 PayloadBitCount = Writer.GetPosBits() - Reader.GetPosBits();
+	UE_NET_ASSERT_EQ(PayloadBitCount, 7U * static_cast<uint32>(ASCIIString.Len()));
+}
+
+void FTestStringNetSerializer::TestNonASCIIStringIsSerializedAsWholeBytes()
+{
+	// Smiling face with open mouth and tightly-closed eyes, four of circles, euro, copyright
+	const FString WideString(FUTF8ToTCHAR("\xf0\x9f\x98\x86\xf0\x9f\x80\x9c\xe2\x82\xac\xc2\xa9").Get());
+
+	const bool bSuccess = Super::Serialize(SerializerConfig, NetSerializerValuePointer(&WideString));
+	UE_NET_ASSERT_TRUE(bSuccess);
+
+	// The encoded payload is a byte stream. Packing it 7 bits at a time would corrupt it.
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	UE_NET_ASSERT_TRUE(Reader.ReadBool());
+	const uint32 EncodedByteCount = ReadPackedUint32(&Reader);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+	UE_NET_ASSERT_GT(EncodedByteCount, 0U);
+
+	const uint32 PayloadBitCount = Writer.GetPosBits() - Reader.GetPosBits();
+	UE_NET_ASSERT_EQ(PayloadBitCount, 8U * EncodedByteCount);
+}
+
+void FTestStringNetSerializer::TestAllASCIICharactersRoundTrip()
+{
+	// NUL is excluded. It can't appear in an FString without terminating it early.
+	FString ASCIIString;
+	for (TCHAR Char = 1; Char < 128; ++Char)
+	{
+		ASCIIString.AppendChar(Char);
+	}
+
+	constexpr bool bQuantizedCompare = false;
+	const bool bSuccess = Super::TestSerialize(&ASCIIString, &ASCIIString, 1, SerializerConfig, bQuantizedCompare);
+	UE_NET_ASSERT_TRUE(bSuccess);
+}
+
+void FTestStringNetSerializer::TestDeserializeRejectsTooLargeByteCount()
+{
+	// 65535 is rejected as well, since adding the terminator overflows the uint16 element count.
+	for (const uint32 ByteCount : {65535U, 65536U})
+	{
+		Writer.InitBytes(BitStreamBuffer, sizeof(BitStreamBuffer));
+		Writer.WriteBits(0U, 1U);
+		WritePackedUint32(&Writer, ByteCount);
+		Writer.CommitWrites();
+		UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+		// A reader per case: InitBits() doesn't clear the overflow that raising the error sets.
+		FNetBitStreamReader CaseReader;
+		CaseReader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+		FNetSerializationContext CaseContext(&CaseReader, &Writer);
+
+		// The length is rejected before any of the payload is read, so there's no need to write one.
+		FNetDeserializeArgs DeserializeArgs;
+		DeserializeArgs.Version = SerializerVersionOverride;
+		DeserializeArgs.NetSerializerConfig = &SerializerConfig;
+		DeserializeArgs.Target = NetSerializerValuePointer(QuantizedBuffer[1]);
+		Serializer.Deserialize(CaseContext, DeserializeArgs);
+
+		UE_NET_ASSERT_TRUE_MSG(CaseContext.GetError() == GNetError_ArraySizeTooLarge, FString::Printf(TEXT("Expected a byte count of %u to be rejected."), ByteCount));
 	}
 }
 

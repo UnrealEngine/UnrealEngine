@@ -83,6 +83,200 @@ UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestWideString)
 	UE_NET_ASSERT_EQ(String, WideString);
 }
 
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestAsciiCharsUseSevenBitsEach)
+{
+	const TCHAR Chars[] = TEXT("Hello, ASCII!");
+	constexpr uint32 CharCount = UE_ARRAY_COUNT(Chars) - 1U;
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteAsciiChars(&Writer, Chars, CharCount);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+	UE_NET_ASSERT_EQ(Writer.GetPosBits(), 7U * CharCount);
+
+	TCHAR ReadChars[CharCount] = {};
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	ReadAsciiChars(&Reader, ReadChars, CharCount);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+	UE_NET_ASSERT_EQ(FString::ConstructFromPtrSize(ReadChars, CharCount), FString::ConstructFromPtrSize(Chars, CharCount));
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestWriteAsciiCharsDropsHighBit)
+{
+	// Out of range on purpose: the high bits must not leak into the characters that follow.
+	constexpr uint32 CharCount = 40;
+	uint8 Chars[CharCount];
+	for (uint32 CharIt = 0; CharIt != CharCount; ++CharIt)
+	{
+		Chars[CharIt] = static_cast<uint8>(('A' + CharIt % 26) | 0x80);
+	}
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteAsciiChars(&Writer, Chars, CharCount);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+	UE_NET_ASSERT_EQ(Writer.GetPosBits(), 7U * CharCount);
+
+	uint8 ReadChars[CharCount] = {};
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	ReadAsciiChars(&Reader, ReadChars, CharCount);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+	for (uint32 CharIt = 0; CharIt != CharCount; ++CharIt)
+	{
+		UE_NET_ASSERT_EQ(static_cast<uint32>(ReadChars[CharIt]), static_cast<uint32>('A' + CharIt % 26));
+	}
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestReadAsciiCharsOverflowsOnTruncatedStream)
+{
+	const TCHAR Chars[] = TEXT("abcd");
+	constexpr uint32 CharCount = UE_ARRAY_COUNT(Chars) - 1U;
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteAsciiChars(&Writer, Chars, CharCount);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+	TCHAR ReadChars[CharCount];
+	for (TCHAR& ReadChar : ReadChars)
+	{
+		ReadChar = TCHAR('?');
+	}
+
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits() - 1U);
+	ReadAsciiChars(&Reader, ReadChars, CharCount);
+	UE_NET_ASSERT_TRUE(Reader.IsOverflown());
+	UE_NET_ASSERT_EQ(FString::ConstructFromPtrSize(ReadChars, CharCount - 1U), FString::ConstructFromPtrSize(Chars, CharCount - 1U));
+	UE_NET_ASSERT_EQ(static_cast<uint32>(ReadChars[CharCount - 1U]), 0U);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestASCIIStringUsesSevenBitsPerCharacter)
+{
+	const FString ASCIIString(TEXT("An ASCII string"));
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteString(&Writer, ASCIIString);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+	// Reading the header rather than recomputing its size keeps this independent of how the length is packed.
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	UE_NET_ASSERT_FALSE(Reader.ReadBool());
+	UE_NET_ASSERT_EQ(static_cast<uint32>(ReadPackedUint16(&Reader)), static_cast<uint32>(ASCIIString.Len()));
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+
+	const uint32 PayloadBitCount = Writer.GetPosBits() - Reader.GetPosBits();
+	UE_NET_ASSERT_EQ(PayloadBitCount, 7U * static_cast<uint32>(ASCIIString.Len()));
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestAllASCIICharactersRoundTrip)
+{
+	// NUL is excluded; it would terminate the FString early.
+	FString ASCIIString;
+	for (TCHAR Char = 1; Char < 128; ++Char)
+	{
+		ASCIIString.AppendChar(Char);
+	}
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteString(&Writer, ASCIIString);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+	FString String;
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	ReadString(&Reader, String);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+	UE_NET_ASSERT_EQ(String, ASCIIString);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestNonASCIIStringIsWrittenAsWholeBytes)
+{
+	const FString WideString(UTF8_TO_TCHAR("\xf0\x9f\x98\x86\xf0\x9f\x80\x9c\xe2\x82\xac\xc2\xa9"));
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteString(&Writer, WideString);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+	// The encoded payload is a byte stream. Packing it 7 bits at a time would corrupt it.
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	UE_NET_ASSERT_TRUE(Reader.ReadBool());
+	const uint32 EncodedByteCount = ReadPackedUint16(&Reader);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+	UE_NET_ASSERT_GT(EncodedByteCount, 0U);
+
+	const uint32 PayloadBitCount = Writer.GetPosBits() - Reader.GetPosBits();
+	UE_NET_ASSERT_EQ(PayloadBitCount, 8U * EncodedByteCount);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestTruncatedASCIIStringClearsOutString)
+{
+	const FString ASCIIString(TEXT("An ASCII string"));
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	WriteString(&Writer, ASCIIString);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+	// The out parameter is cleared even when the read fails.
+	FString String(TEXT("Contents from a previous read"));
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits() - 1U);
+	{
+		// Suppress Iris internal error, since we're intentionally causing one.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogSerialization, ELogVerbosity::Fatal);
+		ReadString(&Reader, String);
+	}
+
+	UE_NET_ASSERT_TRUE(Reader.IsOverflown());
+	UE_NET_ASSERT_TRUE(String.IsEmpty());
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestUnencodableStringWritesPackedLength)
+{
+	// Short enough to pass the character count check, but the encoded form overflows the 16 bit length.
+	constexpr int32 CharCount = 30000;
+	FString TooLongWhenEncodedString;
+	TooLongWhenEncodedString.Reserve(CharCount);
+	for (int32 CharIt = 0; CharIt != CharCount; ++CharIt)
+	{
+		TooLongWhenEncodedString.AppendChar(TCHAR(0x20AC));
+	}
+
+	constexpr uint32 SentinelBitCount = 6U;
+	constexpr uint32 Sentinel = 0x2AU;
+
+	Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+	{
+		// Suppress Iris internal error, since we're intentionally causing one.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogSerialization, ELogVerbosity::Fatal);
+		WriteString(&Writer, TooLongWhenEncodedString);
+	}
+
+	Writer.WriteBits(Sentinel, SentinelBitCount);
+	Writer.CommitWrites();
+	UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+
+	// One flag bit plus a packed zero length, which ReadPackedUint16 reads as nine bits.
+	UE_NET_ASSERT_EQ(Writer.GetPosBits(), 1U + 9U + SentinelBitCount);
+
+	FString String;
+	Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+	ReadString(&Reader, String);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+	UE_NET_ASSERT_TRUE(String.IsEmpty());
+	UE_NET_ASSERT_EQ(Reader.ReadBits(SentinelBitCount), Sentinel);
+	UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+}
+
 UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestTooLongStringWritesEmptyString)
 {
 	constexpr int32 VeryLongStringLength = 77777;

@@ -204,7 +204,7 @@ void WriteString(FNetBitStreamWriter* Writer, FStringView StringView)
 		if (!bEncodingSuccess || OutEncodedLength > 65535U)
 		{
 			UE_LOGF(LogSerialization, Error, "String to write is invalid or too long.");
-			Writer->WriteBits(0, 16);
+			WritePackedUint16(Writer, 0);
 			return;
 		}
 
@@ -219,10 +219,7 @@ void WriteString(FNetBitStreamWriter* Writer, FStringView StringView)
 			return;
 		}
 
-		for (TCHAR Char : StringView)
-		{
-			Writer->WriteBits(static_cast<uint32>(Char) & 0x7FU, 7);
-		}
+		WriteAsciiChars(Writer, StringView.GetData(), StringViewLength);
 	}
 }
 
@@ -236,6 +233,9 @@ void ReadString(FNetBitStreamReader* Reader, FString& OutString)
 	using Codec = Private::FStringNetSerializerUtils::TStringCodec<TCHAR>;
 	constexpr uint32 SizeAlignment = 4;
 	constexpr uint32 StackAllocatedBufferSize = 1024;
+
+	// Ensure callers don't get stale content even if they fail to check the IsOverflown() signal.
+	OutString.Reset();
 
 	const bool bIsEncoded = Reader->ReadBool();
 	const uint32 Length = ReadPackedUint16(Reader);
@@ -281,17 +281,17 @@ void ReadString(FNetBitStreamReader* Reader, FString& OutString)
 	}
 	else
 	{
-		OutString.Reset(Length);
-		for (uint32 Index = 0; Index < Length; ++Index)
-		{
-			OutString.AppendChar(static_cast<FString::ElementType>(Reader->ReadBits(7)));
-		}
+		TArray<FString::ElementType, TInlineAllocator<StackAllocatedBufferSize>> Chars;
+		Chars.SetNumUninitialized(Length);
+		ReadAsciiChars(Reader, Chars.GetData(), Length);
 
 		if (Reader->IsOverflown())
 		{
 			UE_LOGF(LogSerialization, Error, "Received truncated ASCII string.");
 			return;
 		}
+
+		OutString = FString::ConstructFromPtrSize(Chars.GetData(), Length);
 	}
 }
 

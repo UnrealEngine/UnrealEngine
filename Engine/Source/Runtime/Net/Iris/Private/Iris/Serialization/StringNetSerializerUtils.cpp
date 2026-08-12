@@ -25,10 +25,19 @@ void FStringNetSerializerBase::Serialize(FNetSerializationContext& Context, cons
 
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
 	Writer->WriteBits(Value.bIsEncoded, 1U);
-	WritePackedUint32(Writer, (Value.ElementCount > 0 ? Value.ElementCount - 1 : 0));
-	if (Value.ElementCount > 0)
+	const uint32 ByteCount = (Value.ElementCount > 0 ? Value.ElementCount - 1U : 0U);
+	WritePackedUint32(Writer, ByteCount);
+	if (ByteCount > 0)
 	{
-		Writer->WriteBitStream(static_cast<uint32*>(Value.ElementStorage), 0U, (Value.ElementCount - 1U) * 8U);
+		if (Value.bIsEncoded)
+		{
+			Writer->WriteBitStream(static_cast<uint32*>(Value.ElementStorage), 0U, ByteCount * 8U);
+		}
+		else
+		{
+			// Entire string is 7-bit ASCII
+			WriteAsciiChars(Writer, static_cast<const uint8*>(Value.ElementStorage), ByteCount);
+		}
 	}
 }
 
@@ -39,7 +48,8 @@ void FStringNetSerializerBase::Deserialize(FNetSerializationContext& Context, co
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
 	const bool bIsEncoded = Reader->ReadBool();
 	const uint32 NewElementCount = ReadPackedUint32(Reader);
-	if ((NewElementCount > 65535U) | (bIsEncoded & (NewElementCount == 0)))
+	// Reject 65535 too: AdjustArraySize() adds the terminator and narrows to uint16, so it would wrap to 0 and free the storage.
+	if ((NewElementCount >= 65535U) | (bIsEncoded & (NewElementCount == 0)))
 	{
 		Context.SetError(GNetError_ArraySizeTooLarge);
 		return;
@@ -49,10 +59,18 @@ void FStringNetSerializerBase::Deserialize(FNetSerializationContext& Context, co
 	FStringNetSerializerUtils::AdjustArraySize<QuantizedType, uint8>(Context, Target, static_cast<uint16>(NewElementCount > 0 ? NewElementCount + 1 : 0));
 	if (NewElementCount > 0)
 	{
-		Reader->ReadBitStream(static_cast<uint32*>(Target.ElementStorage), NewElementCount*8U);
+		uint8* TargetString = static_cast<uint8*>(Target.ElementStorage);
+		if (bIsEncoded)
+		{
+			Reader->ReadBitStream(static_cast<uint32*>(Target.ElementStorage), NewElementCount*8U);
+		}
+		else
+		{
+			ReadAsciiChars(Reader, TargetString, NewElementCount);
+		}
 		// Note that we've allocated space for terminating character.
-		static_cast<uint8*>(Target.ElementStorage)[NewElementCount] = 0;
-		if (bIsEncoded && !FStringNetSerializerUtils::TStringCodec<TCHAR>::IsValidEncoding(static_cast<uint8*>(Target.ElementStorage), NewElementCount))
+		TargetString[NewElementCount] = 0;
+		if (bIsEncoded && !FStringNetSerializerUtils::TStringCodec<TCHAR>::IsValidEncoding(TargetString, NewElementCount))
 		{
 			Context.SetError(GNetError_CorruptString);
 			return;
