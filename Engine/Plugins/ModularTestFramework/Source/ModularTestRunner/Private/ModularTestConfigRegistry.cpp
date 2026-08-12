@@ -101,6 +101,9 @@ void FModularTestConfigRegistry::HookPluginManager()
 	PluginManager.OnNewPluginCreated().AddRaw(this, &FModularTestConfigRegistry::OnPluginEvent);
 	PluginManager.OnPluginEdited().AddRaw(this, &FModularTestConfigRegistry::OnPluginEvent);
 
+	// A plugin mounted after startup fires neither of the above; game feature mounts only broadcast this one.
+	PluginManager.OnNewPluginMounted().AddRaw(this, &FModularTestConfigRegistry::OnPluginEvent);
+
 	bPluginHooksActive = true;
 }
 
@@ -120,6 +123,7 @@ void FModularTestConfigRegistry::UnhookPluginManager()
 	IPluginManager& PluginManager = IPluginManager::Get();
 	PluginManager.OnNewPluginCreated().RemoveAll(this);
 	PluginManager.OnPluginEdited().RemoveAll(this);
+	PluginManager.OnNewPluginMounted().RemoveAll(this);
 
 	bPluginHooksActive = false;
 }

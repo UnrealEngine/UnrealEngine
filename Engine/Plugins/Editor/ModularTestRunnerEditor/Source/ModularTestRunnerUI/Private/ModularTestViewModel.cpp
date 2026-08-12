@@ -447,6 +447,9 @@ void FModularTestViewModel::Refresh(bool bResetCheckDefaults)
 	// A member, not a local, because the rebuild can complete async via RegisterMountedUnion.
 	bResetCheckDefaultsOnRebuild = bResetCheckDefaults;
 
+	// Refresh is the user asking for a re-scan, so it re-reads descriptors instead of serving whatever the registry cached.
+	FModularTestConfigRegistry::Get().Invalidate();
+
 	ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
 
 	ResetMountingItems();
