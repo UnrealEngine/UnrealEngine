@@ -28,17 +28,17 @@ RUN wget https://repo.mongodb.org/apt/debian/dists/bookworm/mongodb-org/7.0/main
 COPY Directory.Packages.props Directory.Packages.props
 COPY Engine/Binaries/DotNET/EpicGames.Perforce.Native/ Binaries/DotNET/EpicGames.Perforce.Native/
 COPY Engine/Source/Programs/Shared/ ./Source/Programs/Shared/
-COPY Engine/Source/Programs/Horde/* Source/Programs/Horde/
+COPY Engine/Source/Programs/Horde/.editorconfig Engine/Source/Programs/Horde/Directory.Build.props Engine/Source/Programs/Horde/FullAnalysis.globalconfig Source/Programs/Horde/
 COPY Engine/Source/Programs/Horde/Plugins/ Source/Programs/Horde/Plugins/
 COPY Engine/Source/Programs/Horde/HordeServer/ Source/Programs/Horde/HordeServer/
 COPY Engine/Source/Programs/Horde/HordeServer.Shared/ Source/Programs/Horde/HordeServer.Shared/
 
 # Restore all the C# projects
-RUN dotnet restore Source/Programs/Horde/HordeServer/HordeServer.csproj -p:WithHordeStorage=false
+RUN dotnet restore Source/Programs/Horde/HordeServer/HordeServer.csproj
 
 # Build the server
 ARG msbuild_args
-RUN dotnet publish Source/Programs/Horde/HordeServer/HordeServer.csproj -c Release -o out -p:WithHordeStorage=false $msbuild_args
+RUN dotnet publish Source/Programs/Horde/HordeServer/HordeServer.csproj -c Release -o out $msbuild_args
 
 # Copy test dependencies
 COPY Engine/Source/Programs/Horde/Drivers/JobDriver/ Source/Programs/Horde/Drivers/JobDriver/
@@ -55,7 +55,9 @@ RUN bash Source/Programs/Horde/Scripts/test.sh
 RUN rm -rf /app/out/runtimes/osx* && \
     rm -rf /app/out/runtimes/win* && \
     rm -rf /app/out/runtimes/linux-arm* && \
-    rm -rf /app/out/runtimes/linux/native/libgrpc_csharp_ext.x86.so
+    rm -rf /app/out/runtimes/linux/native/libgrpc_csharp_ext.x86.so && \
+    # Keep HordeServer.xml since the server serves it as Swagger API documentation
+    find /app/out -maxdepth 1 -name '*.xml' ! -name 'HordeServer.xml' -delete
 
 
 # Placeholder stage that's used to produce smaller output (only specific files from build-env stage is copied)

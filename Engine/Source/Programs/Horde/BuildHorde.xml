@@ -26,6 +26,10 @@
 	<Property Name="InformationalVersion" Value="$(InformationalVersion)-PF-$(PreflightChange)" If="'$(PreflightChange)' != ''"/>
 	<Property Name="VersionArguments" Value="/p:Version=$(Version).0 /p:InformationalVersion=$(InformationalVersion)"/>
 
+	<Option Name="FullAnalysis" Restrict="true|false" DefaultValue="false" Description="Whether to enable the expensive interprocedural security analyzers and package vulnerability auditing"/>
+	<Property Name="AnalyzerArgs" Value="-p:RunAnalyzersDuringBuild=true -p:EnforceCodeStyleInBuild=true -p:GenerateDocumentationFile=true"/>
+	<Property Name="AnalyzerArgs" Value="$(AnalyzerArgs) -p:FullAnalysis=true -p:NuGetAudit=true -p:NuGetAuditLevel=critical" If="$(FullAnalysis)"/>
+
 	<Property Name="DotNetRootPath" Value="$(RootDir)/Engine/Binaries/ThirdParty/DotNet/10.0"/>
 	<Property Name="DotNetPath" Value=""/>
 	<Property Name="DotNetPath" Value="$(DotNetRootPath)/win-x64/dotnet.exe" If="$(HostPlatform) == 'Win64' And $(HostArchitecture) == 'X64'"/>
@@ -46,17 +50,14 @@
 		Engine/Source/Programs/UnrealBuildTool/Matchers/...
 	</Property>
 
-	<Agent Name="HordeServer Analyze" Type="Linux;Win64_Docker">
+	<Agent Name="HordeServer Checks" Type="Linux;Win64_Docker">
 		<Node Name="Check Documentation">
 			<CheckMarkdown Files="$(RootDir)/Engine/Source/Programs/Horde/README.md;$(RootDir)/Engine/Source/Programs/Horde/Docs/..."/>
 		</Node>
 
-		<Node Name="Analyze HordeServer" Requires="Check Documentation">
-			<DotNet Arguments="build &quot;$(RootDir)/Engine/Source/Programs/Horde/HordeServer/HordeServer.csproj&quot; /p:Configuration=Analyze $(VersionArguments)" DotNetPath="$(DotNetPath)"/>
-			<DotNet Arguments="build &quot;$(RootDir)/Engine/Source/Programs/Horde/HordeServer.Tests/HordeServer.Tests.csproj&quot; /p:Configuration=Analyze $(VersionArguments)" DotNetPath="$(DotNetPath)"/>
-		</Node>
-
-		<Node Name="Check HordeServer Licenses" Requires="Analyze HordeServer">
+		<Node Name="Check HordeServer Licenses">
+			<!-- Restore so that the license check can list transitive packages; the analyze node that used to do this is gone -->
+			<DotNet Arguments="restore &quot;$(RootDir)/Engine/Source/Programs/Horde/HordeServer/HordeServer.csproj&quot;" DotNetPath="$(DotNetPath)"/>
 			<Property Name="IgnorePackages">
 				NETStandard.Library@2.0.0
 				Serilog.Enrichers.OpenTracing@0.0.2
@@ -79,12 +80,12 @@
 			<Tag Files="$(StagePaths)" Except=".../.vs/...;.../.git/...;.../bin/...;.../obj/..." With="#InputFiles"/>
 
 			<!-- Build the Docker image and publish it -->
-			<Docker-Build BaseDir="" Files="#InputFiles" Tag="horde-server-bare" DockerFile="Engine/Source/Programs/Horde/HordeServer/Dockerfile" Arguments="--build-arg msbuild_args=&quot;$(VersionArguments)&quot;"/>
+			<Docker-Build BaseDir="" Files="#InputFiles" Tag="horde-server-bare" DockerFile="Engine/Source/Programs/Horde/HordeServer/Dockerfile" Arguments="--build-arg msbuild_args=&quot;$(VersionArguments) $(AnalyzerArgs)&quot;"/>
 		</Node>
 
 		<Node Name="Test HordeServer Code Coverage">
 			<Tag Files="$(StagePaths)" Except=".../.vs/...;.../.git/...;.../bin/...;.../obj/..." With="#InputFiles"/>
-			<Docker-Build BaseDir="" Files="#InputFiles" Tag="hordeserver-codecov" UseBuildKit="true" Target="build-env-output" Output="type=local,dest=/tmp/docker-output" DockerFile="Engine/Source/Programs/Horde/HordeServer/Dockerfile" Arguments="--build-arg msbuild_args=&quot;$(VersionArguments)&quot; --build-arg code_coverage=&quot;true&quot;" />
+			<Docker-Build BaseDir="" Files="#InputFiles" Tag="hordeserver-codecov" UseBuildKit="true" Target="build-env-output" Output="type=local,dest=/tmp/docker-output" DockerFile="Engine/Source/Programs/Horde/HordeServer/Dockerfile" Arguments="--build-arg msbuild_args=&quot;$(VersionArguments) $(AnalyzerArgs)&quot; --build-arg code_coverage=&quot;true&quot;" />
 			<Copy From="/tmp/docker-output/dotcover-report.zip" To="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/dotcover-report.zip" />
 		</Node>
 
