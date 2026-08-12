@@ -39,22 +39,19 @@ void SBuildProgressWidget::Construct( const FArguments& InArgs )
 			]
 			+ SVerticalBox::Slot()
 			.VAlign(VAlign_Top)
+			.AutoHeight()
 			.Padding(10.0f, 2.0f)
 			[
-				SNew( SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew( STextBlock )
-					.Text( this, &SBuildProgressWidget::OnGetBuildTimeText )
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(10.0f, 0, 10.0f, 7.0f)
-				[
-					SNew( STextBlock )
-					.Text( this, &SBuildProgressWidget::OnGetProgressText )
-				]
+				SNew( STextBlock )
+				.Text( this, &SBuildProgressWidget::OnGetBuildTimeText )
+			]
+			+ SVerticalBox::Slot()
+			.VAlign(VAlign_Top)
+			.AutoHeight()
+			.Padding(10.0f, 0, 10.0f, 7.0f)
+			[
+				SNew( STextBlock )
+				.Text( this, &SBuildProgressWidget::OnGetProgressText )
 			]
 			+SVerticalBox::Slot()
 			.HAlign(HAlign_Fill)
@@ -82,16 +79,12 @@ void SBuildProgressWidget::Construct( const FArguments& InArgs )
 				SNew(SButton)
 				.TextStyle(FAppStyle::Get(), "DialogButtonText")
 				.Text( NSLOCTEXT("BuildProgress", "StopBuildButtonLabel", "Stop Build") )
+				.IsEnabled( this, &SBuildProgressWidget::CanCancelBuild )
+				.ToolTipText( this, &SBuildProgressWidget::OnGetStopBuildToolTipText )
 				.OnClicked( this, &SBuildProgressWidget::OnStopBuild )
 			]
 		]
 	];
-
-	// Reset progress indicators
-	BuildStartTime = -1;
-	bStoppingBuild = false;
-	SetBuildStatusText( FText::GetEmpty() );
-	SetBuildProgressPercent( 0, 100 );
 }
 
 FText SBuildProgressWidget::OnGetProgressText() const
@@ -116,8 +109,28 @@ void SBuildProgressWidget::UpdateProgressText()
 
 FText SBuildProgressWidget::OnGetBuildTimeText() const
 {
-	// Only show a percentage if there is something interesting to report
-	return BuildStatusTime; 
+	// Extrapolating from a sliver of the work gives absurd figures: 1 part in 10000 after 5 seconds reads as 13 hours.
+	// Requiring a whole percent as well keeps the first estimate shown within a plausible range.
+	constexpr double MinSecondsBeforeEstimate = 5.;
+	constexpr double MinFractionBeforeEstimate = 0.01;
+
+	const FTimespan Elapsed = GetElapsedBuildTime();
+	const FText ElapsedText = FText::AsTimespan( Elapsed );
+
+	// Callers are not required to keep the numerator within the denominator, and an overshoot would render as a
+	// negative remaining time, so it takes the unadorned elapsed text below.
+	const bool bCanEstimate = ProgressNumerator > 0 && ProgressNumerator < ProgressDenominator
+		&& static_cast<double>( ProgressNumerator ) / ProgressDenominator >= MinFractionBeforeEstimate
+		&& Elapsed.GetTotalSeconds() >= MinSecondsBeforeEstimate;
+
+	if( bCanEstimate )
+	{
+		const double RemainingSeconds = Elapsed.GetTotalSeconds() * ( ProgressDenominator - ProgressNumerator ) / ProgressNumerator;
+		const FText RemainingText = FText::AsTimespan( FTimespan::FromSeconds( RemainingSeconds ) );
+		return FText::Format( NSLOCTEXT("BuildProgress", "ElapsedAndRemainingFormat", "Elapsed {0}, ~{1} remaining"), ElapsedText, RemainingText );
+	}
+
+	return FText::Format( NSLOCTEXT("BuildProgress", "ElapsedFormat", "Elapsed {0}"), ElapsedText );
 }
 
 TOptional<float> SBuildProgressWidget::OnGetProgressFraction() const
@@ -140,21 +153,18 @@ void SBuildProgressWidget::SetBuildType(EBuildType InBuildType)
 	BuildType = InBuildType;
 }
 
-FText SBuildProgressWidget::BuildElapsedTimeText() const
+FTimespan SBuildProgressWidget::GetElapsedBuildTime() const
 {
-	// Display elapsed build time.
-	return FText::AsTimespan( FDateTime::Now() - BuildStartTime );
+	return FDateTime::Now() - BuildStartTime;
 }
 
-void SBuildProgressWidget::UpdateTime()
+FText SBuildProgressWidget::BuildElapsedTimeText() const
 {
-	BuildStatusTime = BuildElapsedTimeText();
+	return FText::AsTimespan( GetElapsedBuildTime() );
 }
 
 void SBuildProgressWidget::SetBuildStatusText( const FText& StatusText )
 {
-	UpdateTime();
-	
 	// Only update the text if we haven't canceled the build.
 	if( !bStoppingBuild )
 	{
@@ -165,8 +175,6 @@ void SBuildProgressWidget::SetBuildStatusText( const FText& StatusText )
 
 void SBuildProgressWidget::SetBuildProgressPercent( int32 InProgressNumerator, int32 InProgressDenominator )
 {
-	UpdateTime();
-
 	// Only update the progress bar if we haven't canceled the build.
 	if( !bStoppingBuild )
 	{
@@ -179,6 +187,20 @@ void SBuildProgressWidget::SetBuildProgressPercent( int32 InProgressNumerator, i
 void SBuildProgressWidget::MarkBuildStartTime()
 {
 	BuildStartTime = FDateTime::Now();
+}
+
+bool SBuildProgressWidget::CanCancelBuild() const
+{
+	// Nothing under NavigationSystem reads GetMapBuildCancelled, and feeding input to its wait loop would let fresh
+	// dirty tiles keep that loop from draining.
+	return BuildType != BUILDTYPE_Paths;
+}
+
+FText SBuildProgressWidget::OnGetStopBuildToolTipText() const
+{
+	return CanCancelBuild()
+		? FText::GetEmpty()
+		: NSLOCTEXT("BuildProgress", "StopBuildUnavailableToolTip", "Navigation builds cannot be canceled.");
 }
 
 FReply SBuildProgressWidget::OnStopBuild()

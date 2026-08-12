@@ -423,7 +423,7 @@ const int32 SSlowTaskWidget::FixedPaddingH;;
 const int32 SSlowTaskWidget::MainBarHeight;
 const int32 SSlowTaskWidget::SecondaryBarHeight;
 
-static void TickSlate(TSharedPtr<SWindow> SlowTaskWindow)
+static void TickSlate(TSharedPtr<SWindow> SlowTaskWindow, ESlateTickType TickType = ESlateTickType::All)
 {
 	// Avoid re-entrancy by ticking the active modal window again. This can happen if the slow task window is open and a sibling modal window is open as well.  We only tick slate if we are the active modal window or a child of the active modal window
 	if( SlowTaskWindow.IsValid() && ( FSlateApplication::Get().GetActiveModalWindow() == SlowTaskWindow || SlowTaskWindow->IsDescendantOf( FSlateApplication::Get().GetActiveModalWindow() ) ) )
@@ -432,7 +432,7 @@ static void TickSlate(TSharedPtr<SWindow> SlowTaskWindow)
 		bool bIsTicking = FSlateApplication::Get().IsTicking();
 
 		// Tick Slate application
-		FSlateApplication::Get().Tick();
+		FSlateApplication::Get().Tick(TickType);
 
 		// End frame so frame fence number gets incremented
 		if (!bIsTicking && GIsRHIInitialized)
@@ -628,8 +628,15 @@ void FFeedbackContextEditor::ProgressReported( const float TotalProgressInterp, 
 				BuildProgressWidget->SetBuildStatusText(DisplayMessage);
 			}
 
-			BuildProgressWidget->SetBuildProgressPercent(static_cast<int32>(TotalProgressInterp * 100), 100);
-			TickSlate(BuildProgressWindow.Pin());
+			// SBuildProgressWidget::OnGetProgressFraction treats a zero numerator as "no fraction available" and draws a
+			// marquee, so whole-percent steps leave the bar indeterminate for the entire first percent of a build.
+			constexpr int32 ProgressSteps = 10000;
+			BuildProgressWidget->SetBuildProgressPercent(static_cast<int32>(TotalProgressInterp * ProgressSteps), ProgressSteps);
+
+			// A build that cannot be cancelled must not be fed input: UNavigationSystemV1::Build waits for its tile
+			// queue to drain, and tiles dirtied by that input would keep it from ever draining.
+			const ESlateTickType TickType = BuildProgressWidget->CanCancelBuild() ? ESlateTickType::All : ESlateTickType::TimeAndWidgets;
+			TickSlate(BuildProgressWindow.Pin(), TickType);
 		}
 		else if (SlowTaskWindow.IsValid())
 		{

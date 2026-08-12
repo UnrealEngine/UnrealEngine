@@ -21,6 +21,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Logging/MessageLog.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "NavAreas/NavArea.h"
@@ -28,6 +29,7 @@
 #include "NavAreas/NavArea_Obstacle.h"
 #include "NavAreas/NavAreaMeta_SwitchByAgent.h"
 #include "NavFilters/NavigationQueryFilter.h"
+#include "NavigationBuildProgress.h"
 #include "NavigationDataHandler.h"
 #include "NavigationInvokerComponent.h"
 #include "NavigationObjectRepository.h"
@@ -186,6 +188,106 @@ namespace FNavigationSystem
 
 namespace UE::Navigation::Private
 {
+
+TFunction<void()> GOnBlockingBuildIteration;
+
+/**
+ * Reports tile progress into the editor's build progress UI while UNavigationSystemV1::Build blocks the game thread.
+ */
+class FBlockingBuildProgressScope final
+{
+public:
+	FBlockingBuildProgressScope(const UNavigationSystemV1* InNavSystem, const bool bInActive)
+		: NavSystem(InNavSystem)
+		, bActive(bInActive && InNavSystem != nullptr)
+	{
+		if (!bActive)
+		{
+			return;
+		}
+
+		// ShowProgressDialog is false so this never opens a second window. Progress still reaches the Build Status
+		// dialog FEditorBuildUtils already opened, and goes nowhere when there is none.
+		GWarn->BeginSlowTask(NSLOCTEXT("NavigationSystem", "BuildingNavigation", "Building navigation..."), /*ShowProgressDialog=*/false);
+
+		// Widget ticks still run while the build blocks, so restore rather than clear: an inner scope started from
+		// there must not silence the outer one when it ends.
+		PreviousCallback = MoveTemp(GOnBlockingBuildIteration);
+		GOnBlockingBuildIteration = [this]() { Report(); };
+	}
+
+	~FBlockingBuildProgressScope()
+	{
+		if (!bActive)
+		{
+			return;
+		}
+
+		GOnBlockingBuildIteration = MoveTemp(PreviousCallback);
+		GWarn->EndSlowTask();
+	}
+
+	UE_NONCOPYABLE(FBlockingBuildProgressScope)
+
+private:
+	void Report()
+	{
+		const int32 TilesRemaining = NavSystem->GetNumRemainingBuildTasks();
+		const bool bFinalReport = TilesRemaining == 0;
+
+		// Nothing was ever queued, so there is no progress to describe.
+		if (bFinalReport && TotalTiles == 0)
+		{
+			return;
+		}
+
+		// RequestUpdateUI throttles the repaint but not the FText below, and with bDoFullyAsyncNavDataGathering the
+		// caller loops once per tile. TotalTiles is still 0 on the first call, which always reports.
+		constexpr double MinSecondsBetweenReports = 0.1;
+		const double Now = FPlatformTime::Seconds();
+		if (!bFinalReport && TotalTiles > 0 && Now - LastReportSeconds < MinSecondsBetweenReports)
+		{
+			return;
+		}
+
+		LastReportSeconds = Now;
+
+		// A drop in the queue is taken as work completed, which over-credits when CancelBuild or UnregisterNavData
+		// drops it instead. Deriving completed from the total would be worse: it falls every time the queue grows.
+		if (TilesRemaining < LastTilesRemaining)
+		{
+			CompletedTiles += LastTilesRemaining - TilesRemaining;
+		}
+
+		LastTilesRemaining = TilesRemaining;
+
+		// The total covers what is done plus what is left and never shrinks, since a shrinking total would read as
+		// finished while tiles are still queued.
+		TotalTiles = FMath::Max(TotalTiles, CompletedTiles + TilesRemaining);
+
+		const FText StatusText = FText::Format(NSLOCTEXT("NavigationSystem", "BuildingNavigationTiles", "Building navigation: {0} / {1} tiles")
+			, FText::AsNumber(CompletedTiles), FText::AsNumber(TotalTiles));
+
+		// UpdateUI is throttled to 5 Hz across the process, so the last report forces it. Otherwise the bar can stop
+		// short of 100% and hold that while the dialog stays open for the rest of the build.
+		if (bFinalReport)
+		{
+			GWarn->StatusForceUpdate(CompletedTiles, TotalTiles, StatusText);
+		}
+		else
+		{
+			GWarn->StatusUpdate(CompletedTiles, TotalTiles, StatusText);
+		}
+	}
+
+	const UNavigationSystemV1* NavSystem = nullptr;
+	TFunction<void()> PreviousCallback;
+	double LastReportSeconds = 0.;
+	int32 CompletedTiles = 0;
+	int32 LastTilesRemaining = 0;
+	int32 TotalTiles = 0;
+	bool bActive = false;
+};
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdNavDirtyAreaAroundPlayer(
 	TEXT("ai.debug.nav.DirtyAreaAroundPlayer"),
@@ -4490,15 +4592,24 @@ void UNavigationSystemV1::Build()
 		DirtyTilesInBuildBounds();
 	}
 
-	// and now iterate through all registered and just start building them
-	RebuildAll();
+	// Only an editor build has a progress dialog to report into.
+	const bool bReportBuildProgress = FNavigationSystem::IsEditorRunMode(OperationMode);
 
-	// Block until build is finished
-	for (ANavigationData* NavData : NavDataSet)
 	{
-		if (NavData)
+		// Encloses RebuildAll as well as the loop below: ANavigationData::RebuildAll is virtual, and an override that
+		// waits for its own completion finishes the whole build before the loop is reached.
+		UE::Navigation::Private::FBlockingBuildProgressScope ProgressScope(this, bReportBuildProgress);
+
+		// and now iterate through all registered and just start building them
+		RebuildAll();
+
+		// Block until build is finished
+		for (ANavigationData* NavData : NavDataSet)
 		{
-			NavData->EnsureBuildCompletion();
+			if (NavData)
+			{
+				NavData->EnsureBuildCompletion();
+			}
 		}
 	}
 

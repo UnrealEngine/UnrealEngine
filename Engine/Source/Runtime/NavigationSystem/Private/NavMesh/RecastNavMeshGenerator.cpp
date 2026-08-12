@@ -17,6 +17,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/Engine.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
+#include "NavigationBuildProgress.h"
 #include "NavigationSystem.h"
 #include "FramePro/FrameProProfiler.h"
 #include "NavMesh/RecastVersion.h"
@@ -6736,6 +6737,13 @@ void FRecastNavMeshGenerator::EnsureBuildCompletion()
 		for (TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
 		{
 			Element.AsyncTask->EnsureCompletion();
+		}
+
+		// This loop owns the game thread until the build ends, so progress can only be reported from inside it.
+		// The local keeps the callable alive if anything reassigns the global while this call is on the stack.
+		if (TFunction<void()> BuildIterationCallback = UE::Navigation::Private::GOnBlockingBuildIteration)
+		{
+			BuildIterationCallback();
 		}
 	}
 	while (GetNumRemaningBuildTasks() > 0);

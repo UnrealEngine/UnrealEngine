@@ -71,11 +71,6 @@ public:
 	 */
 	void SetBuildType(EBuildType InBuildType);
 	
-	/**
-	 * Updates the label displaying the current time.
-	 */
-	void UpdateTime();
-	
 	void UpdateProgressText();
 
 	/**
@@ -88,35 +83,34 @@ public:
 	/**
 	 * Sets the build progress bar percentage.
 	 *
-	 *	@param ProgressNumerator		Numerator for the progress meter (its current value).
-	 *	@param ProgressDenominitator	Denominiator for the progress meter (its range).
+	 *	@param InProgressNumerator		Numerator for the progress meter (its current value).
+	 *	@param InProgressDenominator	Denominator for the progress meter (its range).
 	 */
 	void SetBuildProgressPercent( int32 InProgressNumerator, int32 InProgressDenominator );
 
-	/**
-	 * Records the application time in seconds; used in display of elapsed build time.
-	 */
 	void MarkBuildStartTime();
 
-	/**
-	 * Assembles the text containing the elapsed build time.
-	 */
+	/** The elapsed build time on its own, with no label or estimate around it. */
 	FText BuildElapsedTimeText() const;
 
+	/** False for BUILDTYPE_Paths only, whose wait loop neither polls GetMapBuildCancelled nor tolerates a message pump. */
+	bool CanCancelBuild() const;
+
 private:
+	/** The one place elapsed time is computed, so nothing can measure it from a different point. */
+	FTimespan GetElapsedBuildTime() const;
+
+	/** Empty unless the button is disabled, when it gives the reason. */
+	FText OnGetStopBuildToolTipText() const;
+
 	/**
 	 * Callback for the Stop Build button, stops the current build.
 	 */
 	FReply OnStopBuild();
 
-	/** Progress numerator */
-	int32 ProgressNumerator;
-
-	/** Progress denominator */
-	int32 ProgressDenominator;
-
-	/** Displays the elapsed time for the build */
-	FText BuildStatusTime;
+	/** Numerator and denominator of the progress fraction. OnGetProgressFraction draws a marquee unless both are above zero. */
+	int32 ProgressNumerator = 0;
+	int32 ProgressDenominator = 0;
 
 	/** Displays some status info about the build. */
 	FText BuildStatusText;
@@ -124,16 +118,10 @@ private:
 	FText ProgressStatusText;
 
 	/** The stop build button has been pressed*/
-	bool			bStoppingBuild;
+	bool bStoppingBuild = false;
 
-	/** Application time in seconds at which the build began. */
-	FDateTime BuildStartTime;
+	FDateTime BuildStartTime = FDateTime::Now();
 
 	/** The type of build that is currently occurring. */
-	EBuildType		BuildType;
-
-	/** The warning/error/critical error counts. */
-	int32				WarningCount;
-	int32				ErrorCount;
-	int32				CriticalErrorCount;
+	EBuildType BuildType = BUILDTYPE_Unknown;
 };
