@@ -158,8 +158,7 @@ struct SRuntimeErrorInfo
     const uLang::CUTF8StringView Prefix("ErrRuntime_");
     for (uint16_t Index = 0; Index < uint16_t(Verse::ERuntimeDiagnostic::DiagnosticCount); ++Index)
     {
-        uLang::CUTF8StringView DiagnosticName(
-            Verse::GetRuntimeDiagnosticInfo(Verse::ERuntimeDiagnostic(Index)).Name);
+        uLang::CUTF8StringView DiagnosticName(Verse::GetRuntimeDiagnosticInfo(Verse::ERuntimeDiagnostic(Index)).Name);
         if (DiagnosticName.StartsWith(Prefix))
         {
             DiagnosticName = DiagnosticName.SubViewTrimBegin(Prefix.ByteLen());
