@@ -544,6 +544,8 @@ static FString GPluginBaseIniContents;
  */
 static bool LoadConfigFileWrapper(const TCHAR* IniFile, FString& Contents, bool bIsOverride = false)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadConfigFileWrapper);
+
 	const TCHAR* LastSlash = FCString::Strrchr(IniFile, '/');
 	if (LastSlash == nullptr)
 	{
