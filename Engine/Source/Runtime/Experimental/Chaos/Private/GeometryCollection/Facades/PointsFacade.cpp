@@ -181,6 +181,8 @@ namespace GeometryCollection::Facades
 	{
 		if (ensure(MutableCollection))
 		{
+			DefineSchema();
+
 			const int32 NumNewPoints = InPoints.Num();
 
 			if (IsValid())
@@ -205,6 +207,8 @@ namespace GeometryCollection::Facades
 	{
 		if (ensure(MutableCollection))
 		{
+			DefineSchema();
+
 			const int32 NumNewPoints = InPoints.Num();
 
 			if (IsValid())
@@ -229,10 +233,10 @@ namespace GeometryCollection::Facades
 	{
 		if (ensure(MutableCollection))
 		{
-			if (IsValid())
+			if (InPointsFacade.IsValid())
 			{
-				if (InPointsFacade.ConstCollection.HasGroup(FPointsFacade::PointsGroup) &&
-					InPointsFacade.ConstCollection.HasAttribute(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup))
+				DefineSchema();
+				if (IsValid())
 				{
 					MutableCollection->Append(InPointsFacade.ConstCollection);
 				}
