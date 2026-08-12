@@ -530,7 +530,7 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 		const EInputActionAccumulationBehavior AccumulationBehavior = ActionData.GetSourceAction()->AccumulationBehavior;
 
 		// Combine values for active events only, selecting the input with the greatest magnitude for each component in each tick.
-		if(ModifiedValue.GetMagnitudeSq())
+		if(ModifiedValue.GetMagnitudeSq() != 0.f)
 		{
 			const int32 NumComponents = FMath::Max(1, int32(ValueType));
 			FVector Modified = ModifiedValue.Get<FVector>();
@@ -1277,7 +1277,7 @@ void UEnhancedPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>
 	const UWorld* World = GetWorld();
 	// If there is no world, then add 1/60 to the last frame time to try and recover at least some
 	// semblance of real time passing. 
-	float CurrentTime = World ? World->GetRealTimeSeconds() : LastFrameTime + (1.0f / 60.0f);
+	float CurrentTime = World ? static_cast<float>(World->GetRealTimeSeconds()) : LastFrameTime + (1.0f / 60.0f);
 	
 	// Reset action instance timers where necessary post delegate calls
 	for (TPair<TObjectPtr<const UInputAction>, FInputActionInstance>& ActionPair : ActionInstanceData)
@@ -1328,7 +1328,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 	const UWorld* World = GetWorld();
 	// If there is no world, then add 1/60 to the last frame time to try and recover at least some
 	// semblance of real time passing. 
-	float CurrentTime = World ? World->GetRealTimeSeconds() : LastFrameTime + (1.0f / 60.0f);
+	float CurrentTime = World ? static_cast<float>(World->GetRealTimeSeconds()) : LastFrameTime + (1.0f / 60.0f);
 	RealTimeDeltaSeconds = CurrentTime - LastFrameTime;
 	
 	// Use non-dilated delta time for processing

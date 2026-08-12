@@ -352,7 +352,7 @@ ETriggerState UInputTriggerPulse::UpdateState_Implementation(const UEnhancedPlay
 		if (TriggerLimit == 0 || TriggerCount < TriggerLimit)
 		{
 			// Trigger when HeldDuration exceeds the interval threshold, optionally trigger on initial actuation
-			if (HeldDuration > (Interval * (bTriggerOnStart ? TriggerCount : TriggerCount + 1)))
+			if (HeldDuration > (Interval * static_cast<float>(bTriggerOnStart ? TriggerCount : TriggerCount + 1)))
 			{
 				++TriggerCount;
 				State = ETriggerState::Triggered;

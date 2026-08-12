@@ -244,7 +244,7 @@ public:
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Trigger Settings")
 	bool bAffectedByTimeDilation = false;
 
-	virtual FString GetDebugState() const override { return HeldDuration ? FString::Printf(TEXT("Held:%.2f"), HeldDuration) : FString(); }
+	virtual FString GetDebugState() const override { return HeldDuration != 0.f ? FString::Printf(TEXT("Held:%.2f"), HeldDuration) : FString(); }
 };
 
 
@@ -337,7 +337,7 @@ public:
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Trigger Settings")
 	bool bIsOneShot = false;
 
-	virtual FString GetDebugState() const override { return HeldDuration ? FString::Printf(TEXT("Hold:%.2f/%.2f"), HeldDuration, HoldTimeThreshold) : FString(); }
+	virtual FString GetDebugState() const override { return HeldDuration != 0.f ? FString::Printf(TEXT("Hold:%.2f/%.2f"), HeldDuration, HoldTimeThreshold) : FString(); }
 };
 
 /** UInputTriggerHoldAndRelease
@@ -480,7 +480,7 @@ public:
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Trigger Settings", meta = (ClampMin = "0"))
 	int32 TriggerLimit = 0;
 
-	virtual FString GetDebugState() const override { return HeldDuration ? FString::Printf(TEXT("Triggers:%d/%d, Interval:%.2f/%.2f"), TriggerCount, TriggerLimit, (HeldDuration/(Interval*(TriggerCount+1))), Interval) : FString(); }
+	virtual FString GetDebugState() const override { return HeldDuration != 0.f ? FString::Printf(TEXT("Triggers:%d/%d, Interval:%.2f/%.2f"), TriggerCount, TriggerLimit, (HeldDuration/(Interval*static_cast<float>(TriggerCount+1))), Interval) : FString(); }
 };
 
 

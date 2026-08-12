@@ -174,7 +174,7 @@ void FEnhancedInputWorldProcessor::ProcessAccumulatedPointerInput(float DeltaTim
 		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
 			EKeys::MouseX,
 			IE_Axis,
-			CachedCursorDelta.X,
+			static_cast<float>(CachedCursorDelta.X),
 			NumCursorSamplesThisFrame.X,
 			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 
@@ -188,7 +188,7 @@ void FEnhancedInputWorldProcessor::ProcessAccumulatedPointerInput(float DeltaTim
 		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
 			EKeys::MouseY,
 			IE_Axis,
-			CachedCursorDelta.Y,
+			static_cast<float>(CachedCursorDelta.Y),
 			NumCursorSamplesThisFrame.Y,
 			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 

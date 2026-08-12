@@ -9,6 +9,8 @@ namespace UnrealBuildTool.Rules
 			// Uncomment this line to make for easier debugging
 	        //OptimizeCode = CodeOptimization.Never;
 	        
+	        CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+	        
 			PublicDependencyModuleNames.AddRange([
 				"GameplayTags",
 			]);

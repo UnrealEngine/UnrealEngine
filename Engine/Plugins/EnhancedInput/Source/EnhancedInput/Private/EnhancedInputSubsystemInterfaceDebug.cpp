@@ -340,7 +340,7 @@ void IEnhancedInputSubsystemInterface::ShowMappingContextDebugInfo(UCanvas* Canv
 					FInputActionValue RawValue(FInputActionValue::GetValueTypeFromKey(Mapping.Key), KeyState ? KeyState->RawValue : FVector::ZeroVector);
 
 					// Show raw key value if non-zero
-					Output += Mapping.Key.GetDisplayName().ToString() + (!KeyOwner && RawValue.GetMagnitudeSq() ? " - ( " + RawValue.ToString() + " ) - " : " - ");
+					Output += Mapping.Key.GetDisplayName().ToString() + (!KeyOwner && RawValue.GetMagnitudeSq() != 0.f ? " - ( " + RawValue.ToString() + " ) - " : " - ");
 
 					auto AnyChords = [](const UInputTrigger* Trigger) { return Cast<const UInputTriggerChordAction>(Trigger) != nullptr; };
 					bool bHasChords = UEnhancedPlayerInput::HasTriggerWith(AnyChords, Mapping.Triggers) || UEnhancedPlayerInput::HasTriggerWith(AnyChords, Mapping.Action->Triggers);
@@ -499,7 +499,7 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 		const FVector2D VisPad(16.f, 4.f);	// TODO: Use '+' char width?
 		const FVector2D DrawSize(64, bIs1D ? 16 : 64); // Squash modifier representations vertically if they're 1D
 
-		int32 FinalYPos = DisplayDebugManager.GetYPos() + DrawSize.Y + VisPad.Y * 2.f + DisplayDebugManager.GetMaxCharHeight();
+		float FinalYPos = static_cast<float>(DisplayDebugManager.GetYPos() + DrawSize.Y + VisPad.Y * 2.f + DisplayDebugManager.GetMaxCharHeight());
 		FVector2D VisScreenPos(VisPad.X + DisplayDebugManager.GetXPos(), VisPad.Y + DisplayDebugManager.GetYPos());
 
 		auto DrawStringAt = [&DisplayDebugManager](const FString& String, float x, float y) {
@@ -522,12 +522,12 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 			}
 			float Width, Height;
 			Canvas->TextSize(GEngine->GetSmallFont(), VisName, Width, Height);
-			DrawStringAt(VisName, VisScreenPos.X + (DrawSize.X - Width) / 2, VisScreenPos.Y + DrawSize.Y);
+			DrawStringAt(VisName, static_cast<float>(VisScreenPos.X + (DrawSize.X - Width) / 2), static_cast<float>(VisScreenPos.Y + DrawSize.Y));
 
 			if (PreSeperator.Len())
 			{
 				Canvas->TextSize(GEngine->GetSmallFont(), PreSeperator, Width, Height);
-				DrawStringAt(PreSeperator, VisScreenPos.X - VisPad.X / 2 - Width / 2, VisScreenPos.Y + DrawSize.Y / 2 - Height / 2);
+				DrawStringAt(PreSeperator, static_cast<float>(VisScreenPos.X - VisPad.X / 2 - Width / 2), static_cast<float>(VisScreenPos.Y + DrawSize.Y / 2 - Height / 2));
 			}
 
 			VisScreenPos.X += DrawSize.X + VisPad.X;
@@ -537,14 +537,14 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 
 
 		static TArray<FVector> RunningSampleData;
-		RunningSampleData.SetNumUninitialized(VisSize.X * VisSize.Y, EAllowShrinking::No);
+		RunningSampleData.SetNumUninitialized(static_cast<int32>(VisSize.X * VisSize.Y), EAllowShrinking::No);
 
 		// Reset running data to initial values
 		for (int32 y = 0; y < VisSize.Y; ++y)
 		{
 			for (int32 x = 0; x < VisSize.X; ++x)
 			{
-				RunningSampleData[x + y * VisSize.X] = BuildSampleOffset(x, y);
+				RunningSampleData[x + y * static_cast<int32>(VisSize.X)] = BuildSampleOffset(x, y);
 			}
 		}
 
@@ -558,7 +558,7 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 				for (int32 x = 0; x < VisSize.X; ++x)
 				{
 					FVector SampleOffset = BuildSampleOffset(x, y);
-					FVector Result = SampleData[x + y * VisSize.X];
+					FVector Result = SampleData[x + y * static_cast<int32>(VisSize.X)];
 
 					if (const UInputModifier* Modifier = Cast<const UInputModifier>(Owner))
 					{
@@ -580,7 +580,7 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 			Params.CompressionSettings = TC_EditorIcon;
 			// FImageUtils::CreateTexture2D will return null and throw a fatal error unless we have WITH_EDITOR
 #if WITH_EDITOR
-			return FImageUtils::CreateTexture2D(VisSize.X, VisSize.Y, ColorData, IEnhancedInputModule::Get().GetLibrary(), FString(), EObjectFlags::RF_NoFlags, Params);
+			return FImageUtils::CreateTexture2D(static_cast<int32>(VisSize.X), static_cast<int32>(VisSize.Y), ColorData, IEnhancedInputModule::Get().GetLibrary(), FString(), EObjectFlags::RF_NoFlags, Params);
 #else 
 			return nullptr;
 #endif
@@ -596,7 +596,7 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 			if (!Visualization)	// TODO: Running sample calculation requires we always step into this unless all visualizations are already valid
 			{
 				static TArray<FVector> SampleData;
-				SampleData.Reserve(VisSize.X * VisSize.Y);
+				SampleData.Reserve(static_cast<int32>(VisSize.X * VisSize.Y));
 				SampleData.Reset();
 				// Take copies of each modifier to do the sampling, so as not to corrupt internal state.
 				UInputModifier* SampleModifier = DuplicateObject<UInputModifier>(Modifier, GetTransientPackage());
@@ -613,7 +613,7 @@ void IEnhancedInputSubsystemInterface::ShowDebugActionModifiers(UCanvas* Canvas,
 						SampleData.Add(Result);
 
 						// Update running result
-						FVector& RunningResult = RunningSampleData[x + y * VisSize.X];
+						FVector& RunningResult = RunningSampleData[x + y * static_cast<int32>(VisSize.X)];
 						RunningResult = RunningSampleModifier->ModifyRaw(PlayerInput, FInputActionValue(Action->ValueType, RunningResult), DeltaTime).Get<FVector>();
 
 					}

@@ -206,36 +206,36 @@ FInputActionValue UInputModifierDeadZone::ModifyRaw_Implementation(const UEnhanc
 	switch (Type)
 	{
 	case EDeadZoneType::Axial:
-		NewValue.X = DeadZoneLambda(NewValue.X);
-		NewValue.Y = DeadZoneLambda(NewValue.Y);
-		NewValue.Z = DeadZoneLambda(NewValue.Z);
+		NewValue.X = DeadZoneLambda(static_cast<float>(NewValue.X));
+		NewValue.Y = DeadZoneLambda(static_cast<float>(NewValue.Y));
+		NewValue.Z = DeadZoneLambda(static_cast<float>(NewValue.Z));
 		break;
 	case EDeadZoneType::Radial:
 		if (ValueType == EInputActionValueType::Axis3D)
 		{
-			NewValue = NewValue.GetSafeNormal() * DeadZoneLambda(NewValue.Size());
+			NewValue = NewValue.GetSafeNormal() * DeadZoneLambda(static_cast<float>(NewValue.Size()));
 		}
 		else if (ValueType == EInputActionValueType::Axis2D)
 		{
-			NewValue = NewValue.GetSafeNormal2D() * DeadZoneLambda(NewValue.Size2D());
+			NewValue = NewValue.GetSafeNormal2D() * DeadZoneLambda(static_cast<float>(NewValue.Size2D()));
 		}
 		else
 		{
-			NewValue.X = DeadZoneLambda(NewValue.X);
+			NewValue.X = DeadZoneLambda(static_cast<float>(NewValue.X));
 		}
 		break;
 	case EDeadZoneType::UnscaledRadial:
 		if (ValueType == EInputActionValueType::Axis3D)
 		{
-			NewValue = NewValue.GetSafeNormal() * UnscaledDeadZoneLambda(NewValue.Size());
+			NewValue = NewValue.GetSafeNormal() * UnscaledDeadZoneLambda(static_cast<float>(NewValue.Size()));
 		}
 		else if (ValueType == EInputActionValueType::Axis2D)
 		{
-			NewValue = NewValue.GetSafeNormal2D() * UnscaledDeadZoneLambda(NewValue.Size2D());
+			NewValue = NewValue.GetSafeNormal2D() * UnscaledDeadZoneLambda(static_cast<float>(NewValue.Size2D()));
 		}
 		else
 		{
-			NewValue.X = UnscaledDeadZoneLambda(NewValue.X);
+			NewValue.X = UnscaledDeadZoneLambda(static_cast<float>(NewValue.X));
 		}
 		break;
 	}
@@ -284,13 +284,13 @@ FInputActionValue UInputModifierSmooth::ModifyRaw_Implementation(const UEnhanced
 		if (Samples > 0 && TotalSampleTime > 0.0f)
 		{
 			// this is seconds/sample
-			const float AxisSamplingTime = TotalSampleTime / Samples;
+			const float AxisSamplingTime = TotalSampleTime / static_cast<float>(Samples);
 			check(AxisSamplingTime > 0.0f);
 
-			if (CurrentValue.GetMagnitudeSq() && SampleCount > 0)
+			if (CurrentValue.GetMagnitudeSq() != 0.f && SampleCount > 0)
 			{
 				ZeroTime = 0.0f;
-				if (AverageValue.GetMagnitudeSq())
+				if (AverageValue.GetMagnitudeSq() != 0.f)
 				{
 					// this isn't the first tick with non-zero mouse movement
 					if (DeltaTime < AxisSamplingTime * (SampleCount + 1))
@@ -371,14 +371,14 @@ FInputActionValue UInputModifierResponseCurveUser::ModifyRaw_Implementation(cons
 	switch (CurrentValue.GetValueType())
 	{
 	case EInputActionValueType::Axis3D:
-		ResponseValue.Z = ResponseZ ? ResponseZ->GetFloatValue(ResponseValue.Z) : 0.0f;
+		ResponseValue.Z = ResponseZ ? ResponseZ->GetFloatValue(static_cast<float>(ResponseValue.Z)) : 0.0f;
 		//[[fallthrough]];
 	case EInputActionValueType::Axis2D:
-		ResponseValue.Y = ResponseY ? ResponseY->GetFloatValue(ResponseValue.Y) : 0.0f;
+		ResponseValue.Y = ResponseY ? ResponseY->GetFloatValue(static_cast<float>(ResponseValue.Y)) : 0.0f;
 		//[[fallthrough]];
 	case EInputActionValueType::Axis1D:
 	case EInputActionValueType::Boolean:
-		ResponseValue.X = ResponseX ? ResponseX->GetFloatValue(ResponseValue.X) : 0.0f;
+		ResponseValue.X = ResponseX ? ResponseX->GetFloatValue(static_cast<float>(ResponseValue.X)) : 0.0f;
 		break;
 	}
 	return ResponseValue;
@@ -461,8 +461,8 @@ FLinearColor UInputModifierToWorldSpace::GetVisualizationColor_Implementation(FI
 	// Draw arrows at the ends for aesthetics
 	const float ArrowStart = 0.8f;
 	const float ArrowOffset = 1.f - (1.f - ArrowStart) * 0.5f;
-	const float ArrowX = Sample.Y <= -ArrowStart ? ArrowOffset + Sample.Y : (Sample.Y >= 0.95f ? -CrossSize : 0.f);	// At -ve end
-	const float ArrowY = Sample.X >= ArrowStart ? ArrowOffset - Sample.X : (Sample.X <= -0.95f ? -CrossSize : 0.f);	// At +ve end
+	const float ArrowX = Sample.Y <= -ArrowStart ? static_cast<float>(ArrowOffset + Sample.Y) : (Sample.Y >= 0.95f ? -CrossSize : 0.f);	// At -ve end
+	const float ArrowY = Sample.X >= ArrowStart ? static_cast<float>(ArrowOffset - Sample.X) : (Sample.X <= -0.95f ? -CrossSize : 0.f);	// At +ve end
 	return FLinearColor(FMath::Abs(Sample.X) <= CrossSize + ArrowX ? 1.f : 0.f, FMath::Abs(Sample.Y) <= CrossSize + ArrowY ? 1.f : 0.f, 0.f);
 }
 

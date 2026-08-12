@@ -106,7 +106,7 @@ public:
 	inline T Get() const { static_assert(sizeof(T) == 0, "Unsupported conversion for type"); }
 
 	// Read only index based value accessor, doesn't care about type. Expect 0 when accessing unused components.
-	float operator[](int32 Index) const { return Value[Index]; }
+	float operator[](int32 Index) const { return static_cast<float>(Value[Index]); }
 
 	bool IsNonZero(float Tolerance = KINDA_SMALL_NUMBER) const { return Value.SizeSquared() >= Tolerance * Tolerance; }
 
@@ -145,11 +145,11 @@ public:
 		{
 		case EInputActionValueType::Boolean:
 		case EInputActionValueType::Axis1D:
-			return Value.X * Value.X;
+			return static_cast<float>(Value.X * Value.X);
 		case EInputActionValueType::Axis2D:
-			return Value.SizeSquared2D();
+			return static_cast<float>(Value.SizeSquared2D());
 		case EInputActionValueType::Axis3D:
-			return Value.SizeSquared();
+			return static_cast<float>(Value.SizeSquared());
 		}
 
 		checkf(false, TEXT("Unsupported value type for input action value!"));
@@ -162,11 +162,11 @@ public:
 		{
 		case EInputActionValueType::Boolean:
 		case EInputActionValueType::Axis1D:
-			return Value.X;
+			return static_cast<float>(Value.X);
 		case EInputActionValueType::Axis2D:
-			return Value.Size2D();
+			return static_cast<float>(Value.Size2D());
 		case EInputActionValueType::Axis3D:
-			return Value.Size();
+			return static_cast<float>(Value.Size());
 		}
 
 		checkf(false, TEXT("Unsupported value type for input action value!"));
@@ -211,7 +211,7 @@ inline bool FInputActionValue::Get() const
 template<>
 inline FInputActionValue::Axis1D FInputActionValue::Get() const
 {
-	return Value.X;
+	return static_cast<Axis1D>(Value.X);
 }
 
 template<>
