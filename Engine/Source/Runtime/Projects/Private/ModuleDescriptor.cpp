@@ -12,6 +12,8 @@
 
 #define LOCTEXT_NAMESPACE "ModuleDescriptor"
 
+DEFINE_LOG_CATEGORY_STATIC(LogModuleDescriptor, Log, All);
+
 namespace ModuleDescriptor
 {
 	FString GetModuleKey(const FModuleDescriptor& Module)
@@ -825,6 +827,13 @@ void FModuleDescriptor::UnloadModulesForPhase(ELoadingPhase::Type LoadingPhase, 
 
 		if (!Module->SupportsDynamicReloading())
 		{
+#if UE_MERGED_MODULES && !UE_BUILD_SHIPPING
+			if (bAllowUnloadCode && !bSkipUnload)
+			{
+				UE_LOGF(LogModuleDescriptor, Fatal, "Cannot unload module '%ls': it does not support dynamic unloading.", *Descriptor.Name.ToString());
+			}
+#endif // UE_MERGED_MODULES && !UE_BUILD_SHIPPING
+
 			OutErrors.Add(Descriptor.Name, EModuleUnloadResult::UnloadNotSupported);
 			continue;
 		}
