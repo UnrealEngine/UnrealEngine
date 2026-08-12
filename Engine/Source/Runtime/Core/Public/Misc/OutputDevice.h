@@ -133,6 +133,15 @@ template<> COREUOBJECT_API UEnum* StaticEnum<ELogTimes::Type>();
 
 class FName;
 
+namespace UE::Logging::Private
+{
+	template <typename FmtType>
+	constexpr bool IsTCharFormat_V = TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value;
+
+	template <typename FmtType>
+	constexpr bool IsUtf8Format_V = TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithUTF8CHAR>::Value;
+}
+
 // An output device.
 class FOutputDevice
 {
@@ -234,39 +243,75 @@ private:
 	CORE_API void VARARGS LogfImpl(ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
 	CORE_API void VARARGS CategorizedLogfImpl(const FName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
 
+	// Narrow-format counterparts to the functions above. They cannot simply be overloads
+	// of them: on targets where TCHAR is UTF8CHAR the signatures would be identical.
+	CORE_API void Utf8LogImpl(const UTF8CHAR* S);
+	CORE_API void VARARGS Utf8LogfImpl(const UTF8CHAR* Fmt, ...);
+	CORE_API void VARARGS Utf8LogfImpl(ELogVerbosity::Type Verbosity, const UTF8CHAR* Fmt, ...);
+	CORE_API void VARARGS Utf8CategorizedLogfImpl(const FName& Category, ELogVerbosity::Type Verbosity, const UTF8CHAR* Fmt, ...);
+
 public:
 	template <typename FmtType>
-	void Logf(const FmtType& Fmt)
+	UE_REWRITE void Logf(const FmtType& Fmt)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
-		return Log((const TCHAR*)Fmt);
+		static_assert(UE::Logging::Private::IsTCharFormat_V<FmtType> || UE::Logging::Private::IsUtf8Format_V<FmtType>, "Formatting string must be a TCHAR or UTF8CHAR array.");
+
+		if constexpr (UE::Logging::Private::IsTCharFormat_V<FmtType>)
+		{
+			return Log((const TCHAR*)Fmt);
+		}
+		else
+		{
+			return Utf8LogImpl((const UTF8CHAR*)Fmt);
+		}
 	}
 
 	template <typename FmtType, typename... Types>
-	inline void Logf(const FmtType& Fmt, Types... Args)
+	UE_REWRITE void Logf(const FmtType& Fmt, Types... Args)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert(UE::Logging::Private::IsTCharFormat_V<FmtType> || UE::Logging::Private::IsUtf8Format_V<FmtType>, "Formatting string must be a TCHAR or UTF8CHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FOutputDevice::Logf");
 
-		LogfImpl((const TCHAR*)Fmt, Args...);
+		if constexpr (UE::Logging::Private::IsTCharFormat_V<FmtType>)
+		{
+			LogfImpl((const TCHAR*)Fmt, Args...);
+		}
+		else
+		{
+			Utf8LogfImpl((const UTF8CHAR*)Fmt, Args...);
+		}
 	}
 
 	template <typename FmtType, typename... Types>
-	inline void Logf(ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
+	UE_REWRITE void Logf(ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert(UE::Logging::Private::IsTCharFormat_V<FmtType> || UE::Logging::Private::IsUtf8Format_V<FmtType>, "Formatting string must be a TCHAR or UTF8CHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FOutputDevice::Logf");
 
-		LogfImpl(Verbosity, (const TCHAR*)Fmt, Args...);
+		if constexpr (UE::Logging::Private::IsTCharFormat_V<FmtType>)
+		{
+			LogfImpl(Verbosity, (const TCHAR*)Fmt, Args...);
+		}
+		else
+		{
+			Utf8LogfImpl(Verbosity, (const UTF8CHAR*)Fmt, Args...);
+		}
 	}
 
 	template <typename FmtType, typename... Types>
-	inline void CategorizedLogf(const FName& Category, ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
+	UE_REWRITE void CategorizedLogf(const FName& Category, ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert(UE::Logging::Private::IsTCharFormat_V<FmtType> || UE::Logging::Private::IsUtf8Format_V<FmtType>, "Formatting string must be a TCHAR or UTF8CHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FOutputDevice::CategorizedLogf");
 
-		CategorizedLogfImpl(Category, Verbosity, (const TCHAR*)Fmt, Args...);
+		if constexpr (UE::Logging::Private::IsTCharFormat_V<FmtType>)
+		{
+			CategorizedLogfImpl(Category, Verbosity, (const TCHAR*)Fmt, Args...);
+		}
+		else
+		{
+			Utf8CategorizedLogfImpl(Category, Verbosity, (const UTF8CHAR*)Fmt, Args...);
+		}
 	}
 
 protected:
@@ -275,6 +320,3 @@ protected:
 	/** Whether to output a line-terminator after each log call... */
 	bool bAutoEmitLineTerminator;
 };
-
-
-

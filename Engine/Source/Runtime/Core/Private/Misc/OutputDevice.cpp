@@ -61,6 +61,11 @@ void FOutputDevice::Log( const FText& T )
 	FScopedCategoryAndVerbosityOverride::FOverride* TLS = FScopedCategoryAndVerbosityOverride::GetTLSCurrent();
 	Serialize( *T.ToString(), TLS->Verbosity, TLS->Category );
 }
+void FOutputDevice::Utf8LogImpl( const UTF8CHAR* Str )
+{
+	FScopedCategoryAndVerbosityOverride::FOverride* TLS = FScopedCategoryAndVerbosityOverride::GetTLSCurrent();
+	Serialize( StringCast<TCHAR, 512>(Str).Get(), TLS->Verbosity, TLS->Category );
+}
 /*-----------------------------------------------------------------------------
 	Formatted printing and messages.
 -----------------------------------------------------------------------------*/
@@ -79,6 +84,41 @@ FORCENOINLINE void FOutputDevice::LogfImpl(const TCHAR* Fmt, ...)
 {
 	FScopedCategoryAndVerbosityOverride::FOverride* TLS = FScopedCategoryAndVerbosityOverride::GetTLSCurrent();
 	GROWABLE_LOGF(Serialize(Buffer, TLS->Verbosity, TLS->Category))
+}
+
+static auto FormatUtf8LogV(const UTF8CHAR* Fmt, va_list Args)
+{
+	constexpr int DefaultBufferSize = 512;
+	TUtf8StringBuilder<DefaultBufferSize> Utf8Buffer;
+	return WriteToString<DefaultBufferSize>(Utf8Buffer.AppendV(Fmt, Args));
+}
+
+FORCENOINLINE void FOutputDevice::Utf8CategorizedLogfImpl(const FName& Category, ELogVerbosity::Type Verbosity, const UTF8CHAR* Fmt, ...)
+{
+	va_list Args;
+	va_start(Args, Fmt);
+	auto Buffer = FormatUtf8LogV(Fmt, Args);
+	va_end(Args);
+	Serialize(*Buffer, Verbosity, Category);
+}
+
+FORCENOINLINE void FOutputDevice::Utf8LogfImpl(ELogVerbosity::Type Verbosity, const UTF8CHAR* Fmt, ...)
+{
+	va_list Args;
+	va_start(Args, Fmt);
+	auto Buffer = FormatUtf8LogV(Fmt, Args);
+	va_end(Args);
+	Serialize(*Buffer, Verbosity, NAME_None);
+}
+
+FORCENOINLINE void FOutputDevice::Utf8LogfImpl(const UTF8CHAR* Fmt, ...)
+{
+	va_list Args;
+	va_start(Args, Fmt);
+	auto Buffer = FormatUtf8LogV(Fmt, Args);
+	va_end(Args);
+	FScopedCategoryAndVerbosityOverride::FOverride* TLS = FScopedCategoryAndVerbosityOverride::GetTLSCurrent();
+	Serialize(*Buffer, TLS->Verbosity, TLS->Category);
 }
 
 void FOutputDevice::SerializeRecord(const UE::FLogRecord& Record)
