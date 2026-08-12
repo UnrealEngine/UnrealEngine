@@ -91,7 +91,10 @@ protected:
 	UE_API virtual AsyncInt				BindArgs_All(JobRunInfo RunInfo);
 	UE_API virtual AsyncInt				UnbindArgs_All(JobRunInfo RunInfo);
 
-	typedef std::function			<AsyncJobArgResultPtr(JobRunInfo, BlobTransformPtr, int32, int32)> Bind_Unbind_Func;
+	/// Pointer to member rather than std::function: the target is always a Job member and the callable gets
+	/// captured into an async continuation, which the Clang static analyzer cannot reason about and reports
+	/// as core.StackAddressEscape. A member pointer is a trivially copyable scalar, so there is nothing to track.
+	typedef AsyncJobArgResultPtr		(Job::*Bind_Unbind_Func)(JobRunInfo, BlobTransformPtr, int32, int32);
 	UE_API virtual AsyncInt				Bind_Or_Unbind_All_Generic(JobRunInfo NewRunInfo, Bind_Unbind_Func BFunc);
 
 	UE_API virtual AsyncJobResultPtr		RunTile(JobRunInfo RunInfo, int32 RowId, int32 ColId);

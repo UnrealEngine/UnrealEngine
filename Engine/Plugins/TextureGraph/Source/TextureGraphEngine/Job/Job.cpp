@@ -118,7 +118,7 @@ AsyncInt Job::Bind_Or_Unbind_All_Generic(JobRunInfo InRunInfo, Bind_Unbind_Func 
 			{
 				if (TileInvalidationMatrix[RowId][ColId])
 				{
-					Promises.push_back(BFunc(InRunInfo, TileResults[RowId][ColId]->Transform, RowId, ColId));
+					Promises.push_back((this->*BFunc)(InRunInfo, TileResults[RowId][ColId]->Transform, RowId, ColId));
 				}
 			}
 		}
@@ -143,7 +143,7 @@ AsyncInt Job::Bind_Or_Unbind_All_Generic(JobRunInfo InRunInfo, Bind_Unbind_Func 
 	{
 		return cti::make_continuable<int32>([this, BFunc, This = this](auto&& promise)
 		{
-			BFunc(RunInfo, Transform, -1, -1).then([this, FWD_PROMISE(promise), This](JobArgResultPtr) mutable
+			(this->*BFunc)(RunInfo, Transform, -1, -1).then([this, FWD_PROMISE(promise), This](JobArgResultPtr) mutable
 			{
 				UE_LOGF(LogJob, VeryVerbose, "Returning bind/unbind promise (single): %llu.%ls", This->RunInfo.Batch->BatchId, *This->Transform->GetName());
 				promise.set_value(1);
@@ -158,16 +158,12 @@ AsyncInt Job::Bind_Or_Unbind_All_Generic(JobRunInfo InRunInfo, Bind_Unbind_Func 
 
 AsyncInt Job::BindArgs_All(JobRunInfo InRunInfo)
 {
-	using namespace std::placeholders;
-	Bind_Unbind_Func BFunc = std::bind(&Job::BindArgs, this, _1, _2, _3, _4);
-	return Bind_Or_Unbind_All_Generic(InRunInfo, BFunc);
+	return Bind_Or_Unbind_All_Generic(InRunInfo, &Job::BindArgs);
 }
 
 AsyncInt Job::UnbindArgs_All(JobRunInfo InRunInfo)
 {
-	using namespace std::placeholders;
-	Bind_Unbind_Func BFunc = std::bind(&Job::UnbindArgs, this, _1, _2, _3, _4);
-	return Bind_Or_Unbind_All_Generic(InRunInfo, BFunc);
+	return Bind_Or_Unbind_All_Generic(InRunInfo, &Job::UnbindArgs);
 }
 
 //////////////////////////////////////////////////////////////////////////
