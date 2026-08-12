@@ -16,7 +16,8 @@ struct FRelativeBodyVolumeHelpers
 		FRelativeBodyVolumeShape& OutShape,
 		const UPhysicsAsset* PhysAsset,
 		FName BoneName,
-		int32 ShapeIdx);
+		int32 ShapeIdx,
+		bool bBoxAsEllipsoid = false);
 
 	// Support point on a bone-space volume shape, in the given component-space direction.
 	static RELATIVEBODYANIMINFO_API FVector ComputeSupportPoint(

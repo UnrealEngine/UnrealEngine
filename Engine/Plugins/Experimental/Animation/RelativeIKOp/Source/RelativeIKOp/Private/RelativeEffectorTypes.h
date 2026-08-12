@@ -7,27 +7,15 @@
 
 #include "RelativeEffectorTypes.generated.h"
 
-// A bone + source/target volume pair, used for both movable effectors and fixed tracking volumes
+// A bone + runtime weight used for both movable effectors and fixed tracking volumes
 USTRUCT(BlueprintType)
-struct FRelativeBodyVolumeEntry
+struct FRelativeNodeSettingEntry
 {
 	GENERATED_BODY()
-
-	// Display name for this entry
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Name", meta = (ReinitializeOnEdit, NotOverrideable))
-	FName Label;
 
 	// Bone on the SOURCE skeleton
 	UPROPERTY(EditAnywhere, Category = "Bones", meta = (ReinitializeOnEdit, NotOverrideable))
 	FBoneReference SourceBone;
-	
-	// Volume shape on the SOURCE skeleton
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes", meta = (NotOverrideable))
-	FRelativeBodyVolumeShape SourceVolume;
-
-	// Volume shape on the TARGET skeleton
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes", meta = (NotOverrideable))
-	FRelativeBodyVolumeShape TargetVolume;
 
 	// Per-node weight modifier
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
@@ -52,4 +40,21 @@ struct FEffectorEffectorEdge
 	// Per-edge weight modifier
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edge", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
+};
+
+// Runtime volume representation per-node
+// TODO: Eventually move this to settings and store from phys asset on property reinit ()
+USTRUCT()
+struct FRelativeBodyVolumeData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FRelativeBodyVolumeShape SourceVolume;
+	
+	UPROPERTY()
+	FRelativeBodyVolumeShape TargetVolume;
+	
+	// HACK: Keep track of invalid volumes so that we can drop runtime weight to 0
+	bool bValid = false;
 };

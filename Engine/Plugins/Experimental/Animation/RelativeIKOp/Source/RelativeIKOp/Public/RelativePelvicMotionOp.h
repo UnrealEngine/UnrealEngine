@@ -32,8 +32,12 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif //WITH_EDITOR
 
+	// Source physics asset for retargeting relative body pair vertices
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Volumes", meta=(ReinitializeOnEdit))
+	TObjectPtr<UPhysicsAsset> SourcePhysicsAssetOverride;
+	
 	// Target mesh physics asset for retargeting relative body pair vertices
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Volumes", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
 
 	// Physics body source -> target name mapping
@@ -41,8 +45,8 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	TMap<FName,FName> BodyMapping;
 	
 	// Volumes to track for pelvic motion (pelvis must be included)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tracking Nodes", meta=(ReinitializeOnEdit, TitleProperty="Label"))
-	TArray<FRelativeBodyVolumeEntry> TrackingVolumes;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tracking Nodes", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
+	TArray<FRelativeNodeSettingEntry> TrackingVolumes;
 
 	// Attach (prop) bones whose relationships can contribute to pelvic motion.
 	// NOTE: unlike relative ik, these bones are not pinned by the op.
@@ -182,6 +186,8 @@ private:
 	void InitializePinData(const FIKRetargetProcessor& Processor);
 	// Initialize runtime-based graph from tracking/pelvic volumes
 	void InitializeRuntimeGraph(const FIKRetargetProcessor& Processor);
+	// Initialize (currently only runtime) volume entries (NOTE: Must be after graph init)
+	void InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor);
 	
 	// Setup pin bone transforms for pins that are relative ik targets
 	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
@@ -203,8 +209,8 @@ private:
 	// Apply (user) node weights
 	void ApplyNodeWeights(const FRelativeBodyGraphData& GraphData);
 	
-	// Get runtime volume entry from node index (just check it's not longer than list)
-	const FRelativeBodyVolumeEntry* GetRuntimeVolumeEntry(int32 NodeIdx) const;
+	// Get runtime settings entry from node index (just check it's not longer than list)
+	const FRelativeNodeSettingEntry* GetRuntimeSettingEntry(int32 NodeIdx) const;
 	
 	// Possibly drop weight on floor node if it's upside down
 	void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
@@ -282,6 +288,7 @@ private:
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
+	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
 	
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;

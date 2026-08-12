@@ -14,7 +14,8 @@ bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
 	FRelativeBodyVolumeShape& OutShape,
 	const UPhysicsAsset* PhysAsset,
 	FName BoneName,
-	int32 ShapeIdx)
+	int32 ShapeIdx,
+	bool bBoxAsEllipsoid)
 {
 	const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(PhysAsset, BoneName, ShapeIdx);
 	if (!ShapeElem)
@@ -33,7 +34,7 @@ bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
 			const FKBoxElem* BoxElem = static_cast<const FKBoxElem*>(ShapeElem);
 			// FKBoxElem::X/Y/Z are FULL box dimensions (see GetScaledVolume: X*Y*Z with no factor of 8).
 			OutShape.Radius = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z) * 0.5;
-			OutShape.ShapeType = ERelativeBodyVolumeShapeType::Box;
+			OutShape.ShapeType = (bBoxAsEllipsoid) ? ERelativeBodyVolumeShapeType::Ellipsoid : ERelativeBodyVolumeShapeType::Box;
 			return true;
 		}
 	case EAggCollisionShape::Sphere:

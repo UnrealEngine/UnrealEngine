@@ -57,9 +57,10 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	bIsInitialized = false;
 	
 	TargetPhysicsAsset = Settings.TargetPhysicsAssetOverride;
-	if (!TargetPhysicsAsset)
+	if (!Settings.SourcePhysicsAssetOverride || !Settings.TargetPhysicsAssetOverride)
 	{
-		InLog.LogWarning( FText::Format(LOCTEXT("MissingPhysicsAssets", "{0}: Target Physics Asset must be specified. "), FText::FromName(GetName())));
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("MissingPhysicsAssets", "{0}: Both Source and Target Physics Assets must be specified. "), FText::FromName(GetName())));
 		return false;
 	}
 	
@@ -76,7 +77,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	
 	// TODO: Could auto-add pelvic bone, but then we have to have a separate interface for the settings?
 	// Verify that the pelvic bone is in our list of tracking volumes
-	if (!Settings.TrackingVolumes.FindByPredicate([SourcePelvisBone](const FRelativeBodyVolumeEntry& Entry){return Entry.SourceBone.BoneName == SourcePelvisBone;}))
+	if (!Settings.TrackingVolumes.FindByPredicate([SourcePelvisBone](const FRelativeNodeSettingEntry& Entry){return Entry.SourceBone.BoneName == SourcePelvisBone;}))
 	{
 		InLog.LogWarning(FText::Format(LOCTEXT("MissingPelvicEntry", "{0}: No entry for pelvis bone in Tracking Volumes: {1}"), FText::FromName(GetName()), FText::FromName(SourcePelvisBone)));
 		return false;
@@ -88,6 +89,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	InitializePinData(InProcessor);
 	// Initialize runtime/floor graph
 	InitializeRuntimeGraph(InProcessor);
+	InitializeRuntimeVolumes(InProcessor);
 	
 	// TODO: Remove old cache data
 	ResetNotifyCache();
@@ -403,7 +405,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 	RelEdgeNodes.Reset(2*GuessEdgeNum);
 	
 	// Add all tracking (non-moving relative to animation volumes)
-	for (const FRelativeBodyVolumeEntry& TrackingVolume : Settings.TrackingVolumes)
+	for (const FRelativeNodeSettingEntry& TrackingVolume : Settings.TrackingVolumes)
 	{
 		RelNodes.Add({
 			TrackingVolume.SourceBone.BoneName,
@@ -429,6 +431,32 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 		RelEdgeNodes.Add({static_cast<int8>(TrackingNodeIdx), true});
 		RelEdgeNodes.Add({static_cast<int8>(FloorNodeIdx), false});
 		RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
+	}
+}
+
+void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor)
+{
+	RuntimeVolumes.Init({}, RuntimeGraphData.Nodes.Num());
+	for (int32 NodeIdx = 0; NodeIdx < RuntimeGraphData.Nodes.Num(); ++NodeIdx)
+	{
+		FName SourceBoneName = RuntimeGraphData.Nodes[NodeIdx].BoneName;
+		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
+		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
+		{
+			continue;
+		}
+		
+		if (!FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(RuntimeVolumes[NodeIdx].SourceVolume, Settings.SourcePhysicsAssetOverride, SourceBoneName, 0, true))
+		{
+			continue;
+		}
+		
+		if (!FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(RuntimeVolumes[NodeIdx].TargetVolume, Settings.TargetPhysicsAssetOverride, TargetBoneName, 0, true))
+		{
+			continue;
+		}
+		
+		RuntimeVolumes[NodeIdx].bValid = true;
 	}
 }
 
@@ -549,22 +577,28 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			}
 			else
 			{
+				NodeFrameData[NodeIdx].Weight = 0.0;
 				// TODO: Potentially just make different setup for runtime graph nodes
-				const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx);
+				const FRelativeNodeSettingEntry* EntryPtr = GetRuntimeSettingEntry(NodeIdx);
 				if (!ensure(EntryPtr != nullptr))
 				{
 					continue;
 				}
 				
+				if (!RuntimeVolumes.IsValidIndex(NodeIdx) || !RuntimeVolumes[NodeIdx].bValid)
+				{
+					continue;
+				}
+				
 				// Set up here so we don't need to redo this later
-				const FVector Ss = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(EntryPtr->SourceVolume);
-				const FVector Ts = FRelativeBodyVolumeHelpers::GetVolumeTranslation(EntryPtr->SourceVolume);
-				const FQuat Rs = FRelativeBodyVolumeHelpers::GetVolumeRotation(EntryPtr->SourceVolume);
+				const FVector Ss = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(RuntimeVolumes[NodeIdx].SourceVolume);
+				const FVector Ts = FRelativeBodyVolumeHelpers::GetVolumeTranslation(RuntimeVolumes[NodeIdx].SourceVolume);
+				const FQuat Rs = FRelativeBodyVolumeHelpers::GetVolumeRotation(RuntimeVolumes[NodeIdx].SourceVolume);
 				NodeFrameData[NodeIdx].SourceOffsetTfm = FTransform(Rs, Ts, Ss);
 
-				const FVector St = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(EntryPtr->TargetVolume);
-				const FVector Tt = FRelativeBodyVolumeHelpers::GetVolumeTranslation(EntryPtr->TargetVolume);
-				const FQuat Rt = FRelativeBodyVolumeHelpers::GetVolumeRotation(EntryPtr->TargetVolume);
+				const FVector St = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(RuntimeVolumes[NodeIdx].TargetVolume);
+				const FVector Tt = FRelativeBodyVolumeHelpers::GetVolumeTranslation(RuntimeVolumes[NodeIdx].TargetVolume);
+				const FQuat Rt = FRelativeBodyVolumeHelpers::GetVolumeRotation(RuntimeVolumes[NodeIdx].TargetVolume);
 				NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(Rt, Tt, St);
 				
 				// Also set pull weight over if we're looking at runtime data
@@ -702,16 +736,11 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		}
 
 		const FTransform& SourceBoneTfmA = SourcePose[SourceBoneIdxA];
-		const FRelativeBodyVolumeEntry* VolPtrA = GetRuntimeVolumeEntry(NodeIdxA);
-		if (!VolPtrA)
-		{
-			continue;
-		}
 		
 		// Volume query needs shape data scaled to match the already-source-scaled bone positions — scaling
 		// the shape (rather than the bone transform) is what correctly generalizes to fixed/non-animated
 		// nodes like Floor, which never went through the engine's source-scale-with-pivot pass at all.
-		const FRelativeBodyVolumeShape& VolShapeA = VolPtrA->SourceVolume;
+		const FRelativeBodyVolumeShape& VolShapeA = RuntimeVolumes[NodeIdxA].SourceVolume;
 		const FRelativeBodyVolumeShape ScaledShapeA{
 			VolShapeA.ShapeType,
 			VolShapeA.Offset*SourceScale,
@@ -757,7 +786,7 @@ void FIKRetargetRelativePelvicMotionOp::ApplyNodeWeights(const FRelativeBodyGrap
 }
 
 
-const FRelativeBodyVolumeEntry* FIKRetargetRelativePelvicMotionOp::GetRuntimeVolumeEntry(int32 NodeIdx) const
+const FRelativeNodeSettingEntry* FIKRetargetRelativePelvicMotionOp::GetRuntimeSettingEntry(int32 NodeIdx) const
 {
 	// Return just the index in tracking volumes (can be past end if it's the floor node but that shouldn't happen anyway)
 	if (!Settings.TrackingVolumes.IsValidIndex(NodeIdx))
@@ -992,9 +1021,9 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 				RetargetTfm.ScaleTranslation(SourceScale);
 				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(SourceShape, TargetPhysicsAsset, TargetBone, 0);
 			}
-			else if (const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx))
+			else if (RuntimeVolumes.IsValidIndex(NodeIdx) && RuntimeVolumes[NodeIdx].bValid)
 			{
-				SourceShape = EntryPtr->SourceVolume;
+				SourceShape = RuntimeVolumes[NodeIdx].SourceVolume;
 			}
 
 			if (bResolvedShape)
@@ -1015,9 +1044,9 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 			{
 				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(TargetShape, TargetPhysicsAsset, TargetBone, 0);
 			}
-			else if (const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx))
+			else if (RuntimeVolumes.IsValidIndex(NodeIdx) && RuntimeVolumes[NodeIdx].bValid)
 			{
-				TargetShape = EntryPtr->TargetVolume;
+				TargetShape = RuntimeVolumes[NodeIdx].TargetVolume;
 			}
 
 			if (bResolvedShape)

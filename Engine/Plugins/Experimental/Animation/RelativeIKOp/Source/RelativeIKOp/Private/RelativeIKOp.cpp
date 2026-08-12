@@ -44,7 +44,7 @@ void FIKRetargetRelativeIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpS
 USkeleton* FIKRetargetRelativeIKOpSettings::GetSkeleton(const FName InPropertyName)
 {
 	// TODO: This is a little misleading this will hit on ANY prop named sourcebone
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FRelativeBodyVolumeEntry, SourceBone))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FRelativeNodeSettingEntry, SourceBone))
 	{
 		return const_cast<USkeleton*>(SourceSkeletonAsset);
 	}
@@ -84,14 +84,14 @@ bool FIKRetargetRelativeIKOp::Initialize(
 		return false;
 	}
 	
-	TargetPhysicsAsset = Settings.TargetPhysicsAssetOverride;
-
-	if (!TargetPhysicsAsset)
+	if (!Settings.SourcePhysicsAssetOverride || !Settings.TargetPhysicsAssetOverride)
 	{
 		InLog.LogWarning( FText::Format(
 		LOCTEXT("MissingPhysicsAssets", "{0}: Both Source and Target Physics Assets must be specified. "), FText::FromName(GetName())));
 		return false;
 	}
+	
+	TargetPhysicsAsset = Settings.TargetPhysicsAssetOverride;
 
 	InitializeBoneChainInfo(InProcessor, ParentRigOp);
 	InitializeSkelInfo(InSourceSkeleton, InTargetSkeleton);
@@ -102,8 +102,11 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	// Set up runtime graph data and set up runtime frame edge alloc size (doesn't change)
 	InitializeRuntimeGraph(InProcessor, ParentRigOp);
 	
+	// Set up (runtime) volume data
+	InitializeRuntimeVolumes(InProcessor);
+	
 	// TODO: Remove old cache data
-	ResetNotifyCache();
+	// ResetNotifyCache();
 	
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
@@ -467,7 +470,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	MakeEndEffectorChainPair(SourceEffectorChainMap, Processor, ParentRigOp, ERetargetSourceOrTarget::Source);
 	
 	// Add all tracking (non-moving relative to animation volumes)
-	for (const FRelativeBodyVolumeEntry& TrackingVolume : Settings.TrackingVolumes)
+	for (const FRelativeNodeSettingEntry& TrackingVolume : Settings.TrackingVolumes)
 	{
 		// const FVector S = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(TrackingVolume.SourceVolume);
 		// const FVector T = FRelativeBodyVolumeHelpers::GetVolumeTranslation(TrackingVolume.SourceVolume);
@@ -486,7 +489,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	// TODO: Make bone settings target-oriented and get generalized mapping/detail panels in
 	// Add all effectors (moveable target nodes)
 	// NOTE: In order to keep topology consistent w/ settings we always add a node regardless of whether it'll actually be a target
-	for (const FRelativeBodyVolumeEntry& Effector : Settings.EffectorVolumes)
+	for (const FRelativeNodeSettingEntry& Effector : Settings.EffectorVolumes)
 	{
 		const FName SourceBoneName = Effector.SourceBone.BoneName;
 		const bool bIsAttach = Settings.PinPropBones.ContainsByPredicate([SourceBoneName](const FPinBoneSettings& Pin){return (SourceBoneName == Pin.SourceBone.BoneName);});
@@ -494,9 +497,9 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 
 		RelNodes.Add({
 			Effector.SourceBone.BoneName,
-				FTransform::Identity,
-				!bIsAttach && !bIsGoal,
-				bIsAttach,
+			FTransform::Identity,
+			!bIsAttach && !bIsGoal,
+			bIsAttach,
 			false
 		});
 	}
@@ -557,8 +560,8 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		
 		const FName EffA = EffectorEdge.EffectorA;
 		const FName EffB = EffectorEdge.EffectorB;
-		int32 EffectorIdxA = Settings.EffectorVolumes.IndexOfByPredicate([EffA](const FRelativeBodyVolumeEntry& Entry){return (Entry.Label == EffA);});
-		int32 EffectorIdxB = Settings.EffectorVolumes.IndexOfByPredicate([EffB](const FRelativeBodyVolumeEntry& Entry){return (Entry.Label == EffB);});
+		int32 EffectorIdxA = Settings.EffectorVolumes.IndexOfByPredicate([EffA](const FRelativeNodeSettingEntry& Entry){return (Entry.SourceBone == EffA);});
+		int32 EffectorIdxB = Settings.EffectorVolumes.IndexOfByPredicate([EffB](const FRelativeNodeSettingEntry& Entry){return (Entry.SourceBone == EffB);});
 		
 		if (EffectorIdxA == INDEX_NONE || EffectorIdxB == INDEX_NONE)
 		{
@@ -577,6 +580,32 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		// Index of edge we're about to add
 		EffectorEdgeToGraphEdge[EffEdgeIdx] = RelEdges.Num();
 		AddRelEdge(NodeIdxA, NodeIdxB);
+	}
+}
+
+void FIKRetargetRelativeIKOp::InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor)
+{
+	RuntimeVolumes.Init({}, RuntimeGraphData.Nodes.Num());
+	for (int32 NodeIdx = 0; NodeIdx < RuntimeGraphData.Nodes.Num(); ++NodeIdx)
+	{
+		FName SourceBoneName = RuntimeGraphData.Nodes[NodeIdx].BoneName;
+		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
+		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
+		{
+			continue;
+		}
+		
+		if (!FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(RuntimeVolumes[NodeIdx].SourceVolume, Settings.SourcePhysicsAssetOverride, SourceBoneName, 0, true))
+		{
+			continue;
+		}
+		
+		if (!FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(RuntimeVolumes[NodeIdx].TargetVolume, Settings.TargetPhysicsAssetOverride, TargetBoneName, 0, true))
+		{
+			continue;
+		}
+		
+		RuntimeVolumes[NodeIdx].bValid = true;
 	}
 }
 
@@ -677,7 +706,7 @@ void FIKRetargetRelativeIKOp::ApplyEdgeWeights(const FRelativeBodyGraphData& Gra
 // 	}
 // }
 
-const FRelativeBodyVolumeEntry* FIKRetargetRelativeIKOp::GetRuntimeVolumeEntry(int32 NodeIdx) const
+const FRelativeNodeSettingEntry* FIKRetargetRelativeIKOp::GetRuntimeSettingEntry(int32 NodeIdx) const
 {
 	// Same NodeIdx arithmetic as InitializeRuntimeGraph: tracking-first, then effectors.
 	const int32 EffectorIdx = NodeIdx - Settings.TrackingVolumes.Num();
@@ -757,26 +786,31 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			}
 			else
 			{
-				// TODO: Potentially just make different setup for runtime graph nodes
-				const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx);
+				NodeFrameData[NodeIdx].Weight = 0.0;
+				const FRelativeNodeSettingEntry* EntryPtr = GetRuntimeSettingEntry(NodeIdx);
 				if (!ensure(EntryPtr != nullptr))
 				{
 					continue;
 				}
 				
+				if (!RuntimeVolumes.IsValidIndex(NodeIdx) || !RuntimeVolumes[NodeIdx].bValid)
+				{
+					continue;
+				}
+				
 				// Set up here so we don't need to redo this later
-				const FVector Ss = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(EntryPtr->SourceVolume);
-				const FVector Ts = FRelativeBodyVolumeHelpers::GetVolumeTranslation(EntryPtr->SourceVolume);
-				const FQuat Rs = FRelativeBodyVolumeHelpers::GetVolumeRotation(EntryPtr->SourceVolume);
+				const FVector Ss = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(RuntimeVolumes[NodeIdx].SourceVolume);
+				const FVector Ts = FRelativeBodyVolumeHelpers::GetVolumeTranslation(RuntimeVolumes[NodeIdx].SourceVolume);
+				const FQuat Rs = FRelativeBodyVolumeHelpers::GetVolumeRotation(RuntimeVolumes[NodeIdx].SourceVolume);
 				NodeFrameData[NodeIdx].SourceOffsetTfm = FTransform(Rs, Ts, Ss);
 
-				const FVector St = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(EntryPtr->TargetVolume);
-				const FVector Tt = FRelativeBodyVolumeHelpers::GetVolumeTranslation(EntryPtr->TargetVolume);
-				const FQuat Rt = FRelativeBodyVolumeHelpers::GetVolumeRotation(EntryPtr->TargetVolume);
+				const FVector St = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(RuntimeVolumes[NodeIdx].TargetVolume);
+				const FVector Tt = FRelativeBodyVolumeHelpers::GetVolumeTranslation(RuntimeVolumes[NodeIdx].TargetVolume);
+				const FQuat Rt = FRelativeBodyVolumeHelpers::GetVolumeRotation(RuntimeVolumes[NodeIdx].TargetVolume);
 				NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(Rt, Tt, St);
 				
 				// Also set pull weight over if we're looking at runtime data
-				NodeFrameData[NodeIdx].Weight = EntryPtr->Weight; 
+				NodeFrameData[NodeIdx].Weight = EntryPtr->Weight;
 			}
 		}
 		else
@@ -1280,16 +1314,9 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 
 		const FTransform& SourceBoneTfmA = SourcePose[SourceBoneIdxA];
 		const FTransform& SourceBoneTfmB = SourcePose[SourceBoneIdxB];
-
-		const FRelativeBodyVolumeEntry* VolPtrA = GetRuntimeVolumeEntry(NodeIdxA);
-		const FRelativeBodyVolumeEntry* VolPtrB = GetRuntimeVolumeEntry(NodeIdxB);
-		if (!VolPtrA || !VolPtrB)
-		{
-			continue;
-		}
 		
-		const FRelativeBodyVolumeShape& VolShapeA = VolPtrA->SourceVolume;
-		const FRelativeBodyVolumeShape& VolShapeB = VolPtrB->SourceVolume;
+		const FRelativeBodyVolumeShape& VolShapeA = RuntimeVolumes[NodeIdxA].SourceVolume;
+		const FRelativeBodyVolumeShape& VolShapeB = RuntimeVolumes[NodeIdxB].SourceVolume;
 
 		// Reject based on max spheres/threshold dist
 		// TODO: Verify how useful this actually is in profiling
@@ -1606,9 +1633,9 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 				RetargetTfm.ScaleTranslation(SourceScale);
 				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(SourceShape, Settings.TargetPhysicsAssetOverride, TargetBone, 0);
 			}
-			else if (const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx))
+			else if (RuntimeVolumes.IsValidIndex(NodeIdx) && RuntimeVolumes[NodeIdx].bValid)
 			{
-				SourceShape = EntryPtr->SourceVolume;
+				SourceShape = RuntimeVolumes[NodeIdx].SourceVolume;
 			}
 
 			if (bResolvedShape)
@@ -1629,9 +1656,9 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 			{
 				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(TargetShape, Settings.TargetPhysicsAssetOverride, TargetBone, 0);
 			}
-			else if (const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx))
+			else if (RuntimeVolumes.IsValidIndex(NodeIdx) && RuntimeVolumes[NodeIdx].bValid)
 			{
-				TargetShape = EntryPtr->TargetVolume;
+				TargetShape = RuntimeVolumes[NodeIdx].TargetVolume;
 			}
 
 			if (bResolvedShape)

@@ -57,12 +57,12 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	TMap<FName,FName> BodyMapping;
 	
 	// Moving effector node volumes list (source/target)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effector Nodes", meta=(ReinitializeOnEdit, TitleProperty="Label"))
-	TArray<FRelativeBodyVolumeEntry> EffectorVolumes;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effector Nodes", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
+	TArray<FRelativeNodeSettingEntry> EffectorVolumes;
 	
 	// Static tracking node volumes list (source/target)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tracking Nodes", meta=(ReinitializeOnEdit, TitleProperty="Label"))
-	TArray<FRelativeBodyVolumeEntry> TrackingVolumes;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tracking Nodes", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
+	TArray<FRelativeNodeSettingEntry> TrackingVolumes;
 	
 	// Effector-effector edges list (e.g. hand-hand)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edges", meta=(ReinitializeOnEdit, TitleProperty="{EffectorA} -> {EffectorB}"))
@@ -288,6 +288,8 @@ private:
 	void InitializePinData(const FIKRetargetProcessor& Processor);
 	// Initialize runtime-based graph from effector/tracking volumes
 	void InitializeRuntimeGraph(const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp);
+	// Initialize (currently only runtime) volume entries (NOTE: Must be after graph init)
+	void InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor);
 	
 	// Setup pin bone transforms for pins that are relative ik targets
 	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
@@ -312,9 +314,9 @@ private:
 	
 	// Compute runtime nearest (or approximation) for all graph edges
 	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale);
-
+	
 	// Runtime graph node build order is tracking-first, then effectors (see InitializeRuntimeGraph) — this resolves NodeIdx back to its settings entry
-	const FRelativeBodyVolumeEntry* GetRuntimeVolumeEntry(int32 NodeIdx) const;
+	const FRelativeNodeSettingEntry* GetRuntimeSettingEntry(int32 NodeIdx) const;
 
 	// Update IK goal targets from pose overlay
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
@@ -398,8 +400,7 @@ private:
 #endif
 	
 private:
-	
-	// TObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
+	// TODO: Get rid of this and use volumes for everything
 	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
 	
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;
@@ -424,6 +425,7 @@ private:
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
+	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
 	// Convenience mapping to pass effector-effector edge weights to real edges per-frame
 	TArray<int32> EffectorEdgeToGraphEdge;
 	
