@@ -17,12 +17,7 @@
  * collection initialization time.
  */
 UCLASS(Abstract, MinimalAPI)
-class UEngineSubsystem : public USubsystem
+class UEngineSubsystem : public UDynamicSubsystem
 {
 	GENERATED_BODY()
-
-public:
-	//~ Begin USubsystem Interface
-	virtual bool ShouldRequireModuleLoadedForCreation() const override { return true; }
-	//~ End USubsystem Interface
 };

@@ -1043,7 +1043,7 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
-TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames, TArray<FName>* OutPackageNames)
+static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames, TArray<FName>* OutPackageNames = nullptr)
 {
 	TArray<UPackage*> Packages;
 

@@ -7,6 +7,7 @@
 #include "UObject/GCObject.h"
 
 class USubsystem;
+class UDynamicSubsystem;
 
 struct FSubsystemCollectionInitialization;
 

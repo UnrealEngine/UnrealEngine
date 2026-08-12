@@ -216,9 +216,9 @@ public:
 	virtual UE::Widget::EWidgetMode GetLevelEditorWidgetMode() const override { return GLevelEditorModeTools().GetWidgetMode(); }
 	virtual void SetLevelEditorWidgetMode(UE::Widget::EWidgetMode InWidgetMode) override { GLevelEditorModeTools().SetWidgetMode(InWidgetMode); }
 
-	virtual USubsystem* GetEditorSubsystem(TSubclassOf<USubsystem> SubsystemClass) const override
+	virtual UDynamicSubsystem* GetEditorSubsystem(TSubclassOf<UDynamicSubsystem> SubsystemClass) const override
 	{
-		// The interface expresses the class through USubsystem (Engine-reachable base) since
+		// The interface expresses the class through UDynamicSubsystem (Engine-reachable base) since
 		// UEditorSubsystem lives in the EditorSubsystem module; narrow it back before forwarding.
 		const TSubclassOf<UEditorSubsystem> EditorSubsystemClass(*SubsystemClass);
 		return EditorSubsystemClass ? GEditor->GetEditorSubsystemBase(EditorSubsystemClass) : nullptr;

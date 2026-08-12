@@ -37,17 +37,13 @@ protected:
  * Base class for auto instanced and initialized systems that share the lifetime of the audio device
  */
 UCLASS(Abstract, MinimalAPI)
-class UAudioEngineSubsystem : public USubsystem
+class UAudioEngineSubsystem : public UDynamicSubsystem
 {
 	GENERATED_BODY()
 
 public:
 
 	ENGINE_API UAudioEngineSubsystem();
-
-	//~ Begin USubsystem Interface
-	virtual bool ShouldRequireModuleLoadedForCreation() const override { return true; }
-	//~ End USubsystem Interface
 
 	/**
 	 * Override to get an update call during AudioDevice::Update

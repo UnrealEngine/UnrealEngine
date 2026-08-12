@@ -55,14 +55,6 @@ public:
 	 */
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const { return true; }
 
-	/**
-	 * Override to allow a subsystem in a monolithic module to only initialize with its module.
-	 *
-	 * When true, classes in the collection are only created while their owning module is loaded.
-	 * This should only be needed in some rare cases to mirror the behavior previously defined by UDynamicSubsystem.
-	 */
-	virtual bool ShouldRequireModuleLoadedForCreation() const { return false; }
-
 	/** Implement this for initialization of instances of the system */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) {}
 
@@ -77,8 +69,15 @@ private:
 	FSubsystemCollectionBase* InternalOwningSubsystem = nullptr;
 };
 
+/** 
+ * Dynamic Subsystems auto populate/depopulate existing collections when modules are loaded and unloaded.
+ * This abstract base class is used for singletons like UEngineSubsystem that are automatically created.
+ * 
+ * If instances of your subsystem aren't being created it maybe that the module they are in isn't being explicitly loaded,
+ * make sure there is a LoadModule("ModuleName") to load the module.
+ */
 UCLASS(Abstract, MinimalAPI)
-class UE_DEPRECATED(6.0, "Use USubsystem instead for identical functionality.") UDynamicSubsystem : public USubsystem
+class UDynamicSubsystem : public USubsystem
 {
 	GENERATED_BODY()
 };

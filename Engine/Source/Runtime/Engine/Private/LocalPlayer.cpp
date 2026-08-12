@@ -736,34 +736,6 @@ void ULocalPlayer::GetViewPoint(FMinimalViewInfo& OutViewInfo) const
 	OutViewInfo.DesiredFOV = OutViewInfo.FOV;
 }
 
-FLocalPlayerSubsystemCollection::FLocalPlayerSubsystemCollection() = default;
-FLocalPlayerSubsystemCollection::~FLocalPlayerSubsystemCollection() = default;
-
-void FLocalPlayerSubsystemCollection::NotifyPlayerControllerChanged(APlayerController* NewPlayerController)
-{
-	TGuardValue<bool> NotifyingGuard(bNotifyingPlayerControllerChanged, true);
-	
-	ForEachSubsystem([NewPlayerController](ULocalPlayerSubsystem* Subsystem){
-		Subsystem->PlayerControllerChanged(NewPlayerController);
-	});
-}
-
-void FLocalPlayerSubsystemCollection::OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem)
-{
-	Super::OnSubsystemAdded(Subsystem);
-
-	if (!bNotifyingPlayerControllerChanged)
-	{
-		ULocalPlayer* LocalPlayer = CastChecked<ULocalPlayer>(GetOuter());
-		APlayerController* CurrentController = LocalPlayer->PlayerController;
-		
-		if (IsValid(CurrentController))
-		{
-			CastChecked<ULocalPlayerSubsystem>(Subsystem.Get())->PlayerControllerChanged(CurrentController);
-		}
-	}
-}
-
 void ULocalPlayer::ReceivedPlayerController(APlayerController* NewController)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_LocalPlayer_HandlePlayerControllerChanged);
@@ -774,7 +746,9 @@ void ULocalPlayer::ReceivedPlayerController(APlayerController* NewController)
 	OnPlayerControllerChanged().Broadcast(NewController);
 
 	// Tell any local player subsystems
-	SubsystemCollection.NotifyPlayerControllerChanged(NewController);
+	SubsystemCollection.ForEachSubsystem([NewController](ULocalPlayerSubsystem* Subsystem){
+		Subsystem->PlayerControllerChanged(NewController);
+	});
 }
 
 bool ULocalPlayer::CalcSceneViewInitOptions(

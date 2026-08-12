@@ -8,7 +8,6 @@
 
 // IWYU pragma: begin_exports
 
-#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -546,15 +545,6 @@ COREUOBJECT_API bool UObjectInitialized();
  * Force a pending registrant to register now instead of in the natural order
  */
 COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease = true);
-
-/**
- * Returns the currently loaded class-owning packages for a list of modules names. For each module,
- * this can include the module script package, the owning plugin's script package and Verse VNI packages.
- *
- * @param	InModuleNames		Modules to find class packages for
- * @param	OutPackageNames		If non-null, receives the searched package names, including any that are not currently loaded
- */
-COREUOBJECT_API TArray<class UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames, TArray<FName>* OutPackageNames = nullptr);
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
