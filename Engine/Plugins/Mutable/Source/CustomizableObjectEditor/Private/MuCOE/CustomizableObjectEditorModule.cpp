@@ -2,7 +2,6 @@
 
 #include "MuCOE/CustomizableObjectEditorModule.h"
 
-#include "Animation/AnimBlueprint.h"
 #include "AssetToolsModule.h"
 #include "CustomizableObjectProjectSettings.h"
 #include "ISettingsModule.h"
@@ -1033,18 +1032,10 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 		
 		if (UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(&Node))
 		{
-			{
-				const FSoftObjectPath SoftObjectPath = SkeletalNode->AnimInstance.ToSoftObjectPath();
-				AddObjectSoft(SoftObjectPath);
-				VisitDependencies(SoftObjectPath, { UAnimBlueprint::StaticClass() }, false, AddObjectSoft);
-			}
-
-			{
-				const FSoftObjectPath SoftObjectPath = SkeletalNode->SkeletalMesh.ToSoftObjectPath();
-				AddObjectSoft(SoftObjectPath);
-				VisitDependencies(SoftObjectPath, { UPhysicsAsset::StaticClass(), USkeleton::StaticClass() }, false, AddObjectSoft);
-				VisitDependencies(SoftObjectPath, { UTexture::StaticClass() }, true, AddObjectSoft);
-			}
+			const FSoftObjectPath SoftObjectPath = SkeletalNode->SkeletalMesh.ToSoftObjectPath();
+			AddObjectSoft(SoftObjectPath);
+			VisitDependencies(SoftObjectPath, { UPhysicsAsset::StaticClass(), USkeleton::StaticClass() }, false, AddObjectSoft);
+			VisitDependencies(SoftObjectPath, { UTexture::StaticClass() }, true, AddObjectSoft);
 		}
 
 		else if (UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(&Node))

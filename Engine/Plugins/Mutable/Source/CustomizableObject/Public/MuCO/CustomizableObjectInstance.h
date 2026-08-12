@@ -738,7 +738,7 @@ public:
 
 	// ------------------------------------------------------------
 
-	/** Returns the animation BP for the parameter component and slot, gathered from all the meshes that compose this instance. */
+	/** Returns the animation BP for the parameter component and slot. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimBP(FName ComponentName, const FName& Slot) const;
 
@@ -752,12 +752,6 @@ public:
 
 	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
 
-	/** Check if the given UAnimInstance class requires to be fixed up. */
-	CUSTOMIZABLEOBJECT_API bool AnimInstanceNeedsFixup(TSubclassOf<UAnimInstance> AnimInstance) const;
-
-	/** Fix the given UAnimInstance instance. */
-	CUSTOMIZABLEOBJECT_API void AnimInstanceFixup(UAnimInstance* AnimInstance) const;
-	
 	/** See FCustomizableObjectInstanceDescriptor::SaveDescriptor. */
 	CUSTOMIZABLEOBJECT_API void SaveDescriptor(FArchive &CustomizableObjectDescriptor, bool bUseCompactDescriptor);
 

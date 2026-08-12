@@ -4,10 +4,8 @@
 
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
-#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
-#include "BoneControllers/AnimNode_RigidBody.h"
 #include "ClothConfig.h"
 #include "ClothingAsset.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
@@ -20,6 +18,7 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
@@ -1173,137 +1172,6 @@ namespace
 
 		return BodyAggGeom;
 	};
-
-	TObjectPtr<UPhysicsAsset> MakePhysicsAssetFromTemplateAndMutableBody(
-		const TSharedRef<FUpdateContextPrivate>& Context,
-		TObjectPtr<UPhysicsAsset> TemplateAsset,
-		const UE::Mutable::Private::FPhysicsBody* MutablePhysics,
-		int32 ComponentIndex)
-	{
-		check(TemplateAsset);
-		TObjectPtr<UPhysicsAsset> Result = NewObject<UPhysicsAsset>();
-
-		if (!Result)
-		{
-			return nullptr;
-		}
-
-		Result->SolverSettings = TemplateAsset->SolverSettings;
-		Result->SolverType = TemplateAsset->SolverType;
-
-		Result->bNotForDedicatedServer = TemplateAsset->bNotForDedicatedServer;
-
-		const TArray<FName>& BonesInUse = MutablePhysics->BodiesBoneNames;
-
-		const int32 PhysicsAssetBodySetupNum = TemplateAsset->SkeletalBodySetups.Num();
-		bool bTemplateBodyNotUsedFound = false;
-
-		TArray<uint8> UsageMap;
-		UsageMap.Init(1, PhysicsAssetBodySetupNum);
-
-		for (int32 BodySetupIndex = 0; BodySetupIndex < PhysicsAssetBodySetupNum; ++BodySetupIndex)
-		{
-			const TObjectPtr<USkeletalBodySetup>& BodySetup = TemplateAsset->SkeletalBodySetups[BodySetupIndex];
-
-			int32 MutableBodyIndex = BonesInUse.Find(BodySetup->BoneName);
-			if (MutableBodyIndex == INDEX_NONE)
-			{
-				bTemplateBodyNotUsedFound = true;
-				UsageMap[BodySetupIndex] = 0;
-				continue;
-			}
-
-			TObjectPtr<USkeletalBodySetup> NewBodySetup = NewObject<USkeletalBodySetup>(Result);
-			NewBodySetup->BodySetupGuid = FGuid::NewGuid();
-
-			// Copy Body properties 	
-			NewBodySetup->BoneName = BodySetup->BoneName;
-			NewBodySetup->PhysicsType = BodySetup->PhysicsType;
-			NewBodySetup->bConsiderForBounds = BodySetup->bConsiderForBounds;
-			NewBodySetup->bMeshCollideAll = BodySetup->bMeshCollideAll;
-			NewBodySetup->bDoubleSidedGeometry = BodySetup->bDoubleSidedGeometry;
-			NewBodySetup->bGenerateNonMirroredCollision = BodySetup->bGenerateNonMirroredCollision;
-			NewBodySetup->bSharedCookedData = BodySetup->bSharedCookedData;
-			NewBodySetup->bGenerateMirroredCollision = BodySetup->bGenerateMirroredCollision;
-			NewBodySetup->PhysMaterial = BodySetup->PhysMaterial;
-			NewBodySetup->CollisionReponse = BodySetup->CollisionReponse;
-			NewBodySetup->CollisionTraceFlag = BodySetup->CollisionTraceFlag;
-			NewBodySetup->DefaultInstance = BodySetup->DefaultInstance;
-			NewBodySetup->WalkableSlopeOverride = BodySetup->WalkableSlopeOverride;
-			NewBodySetup->BuildScale3D = BodySetup->BuildScale3D;
-			NewBodySetup->bSkipScaleFromAnimation = BodySetup->bSkipScaleFromAnimation;
-
-			// PhysicalAnimationProfiles can't be added with the current UPhysicsAsset API outside the editor.
-			// Don't populate them for now.	
-			//NewBodySetup->PhysicalAnimationData = BodySetup->PhysicalAnimationData;
-
-			NewBodySetup->AggGeom = MakeAggGeomFromMutablePhysics(MutableBodyIndex, MutablePhysics);
-
-			Result->SkeletalBodySetups.Add(NewBodySetup);
-		}
-
-		if (!bTemplateBodyNotUsedFound)
-		{
-			Result->CollisionDisableTable = TemplateAsset->CollisionDisableTable;
-
-			const int32 NumConstraints = TemplateAsset->ConstraintSetup.Num();
-			Result->ConstraintSetup.SetNum(NumConstraints);	
-	
-			for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
-			{
-				const TObjectPtr<UPhysicsConstraintTemplate>& TemplateConstraint = TemplateAsset->ConstraintSetup[ConstraintIndex];
-
-				if (!TemplateConstraint)
-				{
-					continue;
-				}
-
-				Result->ConstraintSetup[ConstraintIndex] = ClonePhysicsConstraintTemplate(TemplateConstraint, Result);
-			}
-		}
-		else
-		{
-			// Recreate the collision disable entry
-			Result->CollisionDisableTable.Reserve(TemplateAsset->CollisionDisableTable.Num());
-			for (const TPair<FRigidBodyIndexPair, bool>& CollisionDisableEntry : TemplateAsset->CollisionDisableTable)
-			{
-				const bool bIndex0Used = UsageMap[CollisionDisableEntry.Key.Indices[0]] > 0;
-				const bool bIndex1Used = UsageMap[CollisionDisableEntry.Key.Indices[1]] > 0;
-
-				if (bIndex0Used && bIndex1Used)
-				{
-					Result->CollisionDisableTable.Add(CollisionDisableEntry);
-				}
-			}
-
-			// Only add constraints that are part of the bones used for the mutable physics volumes description.
-			Result->ConstraintSetup.Reserve(TemplateAsset->ConstraintSetup.Num());
-			for (const TObjectPtr<UPhysicsConstraintTemplate>& Constraint : TemplateAsset->ConstraintSetup)
-			{
-				if (!Constraint)
-				{
-					continue;
-				}
-
-				const FName BoneA = Constraint->DefaultInstance.ConstraintBone1;
-				const FName BoneB = Constraint->DefaultInstance.ConstraintBone2;
-
-				if (BonesInUse.Find(BoneA) && BonesInUse.Find(BoneB))
-				{
-					Result->ConstraintSetup.AddDefaulted_GetRef() = ClonePhysicsConstraintTemplate(Constraint, Result);
-				}	
-			}
-		}
-
-		Result->UpdateBodySetupIndexMap();
-		Result->UpdateBoundsBodiesArray();
-
-#if WITH_EDITORONLY_DATA
-		Result->ConstraintProfiles = TemplateAsset->ConstraintProfiles;
-#endif
-
-		return Result;
-	}
 }
 
 
@@ -1802,46 +1670,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 				PhysicsAssetResult->SetPreviewMesh(SkeletalMesh, bMarkAsDirty);
 			}
 #endif
-		}
-
-		const int32 NumAdditionalPhysicsBodies = ComponentMesh->AdditionalPhysicsBodies.Num();
-		check(ComponentMesh->AdditionalPhysicsAssets.Num() == NumAdditionalPhysicsBodies)
-		for (int32 I = 0; I < NumAdditionalPhysicsBodies; ++I)
-		{
-			const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody>& AdditionalPhysicsBody = ComponentMesh->AdditionalPhysicsBodies[I];
-			TObjectPtr<UPhysicsAsset> PhysicsAssetTemplate = ComponentMesh->AdditionalPhysicsAssets[I].Get();
-			check(AdditionalPhysicsBody && PhysicsAssetTemplate);
-
-			if (!AdditionalPhysicsBody || !PhysicsAssetTemplate)
-			{
-				continue;
-			}
-
-			if (!AdditionalPhysicsBody->bBodiesModified)
-			{
-				continue;
-			}
-
-			const int32 PhysicsBodyExternalId = ComponentMesh->AdditionalPhysicsBodies[I]->CustomId;
-			
-			const FAnimBpOverridePhysicsAssetsInfo& Info = ModelResources.AnimBpOverridePhysiscAssetsInfo[PhysicsBodyExternalId];
-
-			// Make sure the AnimInstance class is loaded. It is expected to be already loaded at this point though. 
-			UClass* AnimInstanceClassLoaded = UE::Mutable::Private::LoadClass(Info.AnimInstanceClass);
-			TSubclassOf<UAnimInstance> AnimInstanceClass = TSubclassOf<UAnimInstance>(AnimInstanceClassLoaded);
-			if (!ensureAlways(AnimInstanceClass))
-			{
-				continue;
-			}
-
-			FAnimBpGeneratedPhysicsAssets& PhysicsAssetsUsedByAnimBp = AnimBpPhysicsAssets.FindOrAdd(AnimInstanceClass);
-
-			FAnimInstanceOverridePhysicsAsset& Entry =
-				PhysicsAssetsUsedByAnimBp.AnimInstancePropertyIndexAndPhysicsAssets.Emplace_GetRef();
-
-			Entry.PropertyIndex = Info.PropertyIndex;
-			Entry.PhysicsAsset = MakePhysicsAssetFromTemplateAndMutableBody(
-				Context, PhysicsAssetTemplate, AdditionalPhysicsBody.Get(), ComponentIndex);
 		}
 
 		// Add sockets from the SkeletalMesh of reference and from the MutableMesh
@@ -2884,43 +2712,8 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	
 	// Asset User Data
 	{
-		TMap<const UClass*, TArray<UAssetUserData*>> AssetUserDataByType; 
-		
-		// Hack. Get the Anim Slot data from the first LOD.
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-		{
-			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+		TMap<const UClass*, TArray<UAssetUserData*>> AssetUserDataByType;
 
-			if (!LOD->Mesh)
-			{
-				continue;
-			}
-			
-			if (LOD->Mesh->GameplayTags.Num() || LOD->Mesh->AnimationSlots.Num())
-			{
-				UCustomizableObjectInstanceUserData* AssetUserData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
-					
-				for (const FName& GameplayTag : LOD->Mesh->GameplayTags)
-				{
-					AssetUserData->AnimationGameplayTag.AddTag(FGameplayTag::RequestGameplayTag(GameplayTag, false));
-				}
-
-				for (const TPair<FName, UE::Mutable::Private::TPassthroughObjectPtr<UClass>>& Pair : LOD->Mesh->AnimationSlots)
-				{
-					FCustomizableObjectAnimationSlot Slot;
-					Slot.Name = Pair.Key;
-					Slot.AnimInstance = Pair.Value.Get();
-
-					AssetUserData->AnimationSlots.Add(Slot);
-				}	
-				
-				TArray<UAssetUserData*>& Result = AssetUserDataByType.FindOrAdd(AssetUserData->GetClass(), {});
-				Result.AddUnique(AssetUserData);
-			}
-
-			break;
-		}
-		
 		// Hack. Get the asset user data from the first LOD.
 		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
@@ -3750,8 +3543,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
 	TArray<FSoftObjectPath> AssetsToStream;
-
-	InstancePrivate->AnimBpPhysicsAssets.Reset();
 
 	Context->PassthroughObjectLoader->Load(ModelResources.PassthroughObjects, AssetsToStream);
 	CustomizableObjectInstanceInternal::CollectExternalTypeParameterAssets(Context->GetCapturedDescriptor(), Context->ExternalAssetsToLoad);
@@ -4809,96 +4600,6 @@ void UCustomizableObjectInstance::ForEachComponentAnimInstance(FName ComponentNa
 void UCustomizableObjectInstance::ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const
 {
 	UE::Mutable::Private::InternalForEachAnimInstance<>(GetPrivate(), ComponentName, Delegate);
-}
-
-
-bool UCustomizableObjectInstance::AnimInstanceNeedsFixup(TSubclassOf<UAnimInstance> AnimInstanceClass) const
-{
-	return PrivateData->AnimBpPhysicsAssets.Contains(AnimInstanceClass);
-}
-
-
-void UCustomizableObjectInstance::AnimInstanceFixup(UAnimInstance* InAnimInstance) const
-{
-	if (!InAnimInstance)
-	{
-		return;
-	}
-
-	TSubclassOf<UAnimInstance> AnimInstanceClass = InAnimInstance->GetClass();
-
-	const TArray<FAnimInstanceOverridePhysicsAsset>* AnimInstanceOverridePhysicsAssets = 
-			PrivateData->GetGeneratedPhysicsAssetsForAnimInstance(AnimInstanceClass);
-	
-	if (!AnimInstanceOverridePhysicsAssets)
-	{
-		return;
-	}
-
-	// Swap RigidBody anim nodes override physics assets with mutable generated ones.
-	if (UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstanceClass))
-	{
-		bool bPropertyMismatchFound = false;
-		const int32 AnimNodePropertiesNum = AnimClass->AnimNodeProperties.Num();
-
-		for (const FAnimInstanceOverridePhysicsAsset& PropIndexAndAsset : *AnimInstanceOverridePhysicsAssets)
-		{
-			check(PropIndexAndAsset.PropertyIndex >= 0);
-			if (PropIndexAndAsset.PropertyIndex >= AnimNodePropertiesNum)
-			{
-				bPropertyMismatchFound = true;
-				continue;
-			}
-
-			const int32 AnimNodePropIndex = PropIndexAndAsset.PropertyIndex;
-
-			FStructProperty* StructProperty = AnimClass->AnimNodeProperties[AnimNodePropIndex];
-
-			if (!ensure(StructProperty))
-			{
-				bPropertyMismatchFound = true;
-				continue;
-			}
-
-			const bool bIsRigidBodyNode = StructProperty->Struct->IsChildOf(FAnimNode_RigidBody::StaticStruct());
-
-			if (!bIsRigidBodyNode)
-			{
-				bPropertyMismatchFound = true;
-				continue;
-			}
-
-			FAnimNode_RigidBody* RbanNode = StructProperty->ContainerPtrToValuePtr<FAnimNode_RigidBody>(InAnimInstance);
-
-			if (!ensure(RbanNode))
-			{
-				bPropertyMismatchFound = true;
-				continue;
-			}
-
-			RbanNode->OverridePhysicsAsset = PropIndexAndAsset.PhysicsAsset;
-		}
-#if WITH_EDITOR
-		if (bPropertyMismatchFound)
-		{
-			UE_LOGF(LogMutable, Warning, "AnimBp %ls is not in sync with the data stored in the CO %ls. A CO recompilation may be needed.",
-				*AnimInstanceClass.Get()->GetName(), 
-				*GetCustomizableObject()->GetName());
-		}
-#endif
-	}
-}
-
-const TArray<FAnimInstanceOverridePhysicsAsset>* UCustomizableInstancePrivate::GetGeneratedPhysicsAssetsForAnimInstance(TSubclassOf<UAnimInstance> AnimInstanceClass) const
-{
-	const FAnimBpGeneratedPhysicsAssets* Found = AnimBpPhysicsAssets.Find(AnimInstanceClass);
-
-	if (!Found)
-	{
-		return nullptr;
-	}
-
-	return &Found->AnimInstancePropertyIndexAndPhysicsAssets;
 }
 
 

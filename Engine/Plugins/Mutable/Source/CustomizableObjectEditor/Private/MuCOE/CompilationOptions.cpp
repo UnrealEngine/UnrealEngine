@@ -23,7 +23,6 @@ FCompilationOptions GetCompilationOptions(const UCustomizableObject& Object)
 	Options.b16BitBoneWeightsEnabled = RootObjectPrivate->Is16BitBoneWeightsEnabled();
 	Options.bSkinWeightProfilesEnabled = RootObjectPrivate->IsAltSkinWeightProfilesEnabled();
 	Options.bPhysicsAssetMergeEnabled = RootObjectPrivate->IsPhysicsAssetMergeEnabled();
-	Options.bAnimBpPhysicsManipulationEnabled = RootObjectPrivate->IsEnabledAnimBpPhysicsAssetsManipulation();
 	Options.bUseLegacyLayouts = RootObjectPrivate->ShouldUseLegacyLayouts();
 
 	return Options;

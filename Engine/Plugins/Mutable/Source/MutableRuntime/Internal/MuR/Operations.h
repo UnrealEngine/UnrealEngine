@@ -1453,14 +1453,8 @@ namespace UE::Mutable::Private
             enum class EnumFlags : uint16
             {
 				None = 0,
-				HasGameplayTags = 1 << 0,
-				IsGameplayTagList = 1 << 1,
 				HasAssetUserData = 1 << 2,
             	IsAssetUserDataList = 1 << 4,
-            	HasAnimationSlots = 1 << 5,
-            	IsAnimationSlotList = 1 << 6,
-				HasAdditionalPhysicsAsset = 1 << 7,
-				IsAdditionalPhysicsAssetList = 1 << 8,
 				HasRealTimeMorphNames = 1 << 9,
 				IsRealTimeMorphNamesList = 1 << 10,	
 				HasSockets = 1 << 11,	
@@ -1502,16 +1496,12 @@ namespace UE::Mutable::Private
 			int8 SocketPriority;
             ADDRESS Source;
             PASSTHROUGH_ID SkeletonId;
-            NameOrUInt32ListIndex GameplayTags;
             PassthroughIDOrUInt32ListAddress AssetUserDataIds;
-        	NameOrUInt32ListIndex AnimSlotNames;
-        	PassthroughIDOrUInt32ListAddress AnimInstances;
 			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
-			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs
             StringAddressOrUInt32ListAddress RealTimeMorphNames;
 			SocketIdOrUInt32ListAddress Sockets;
         };
-        static_assert(sizeof(MeshAddMetadataArgs) == 44, "MeshAddMetadataArgs has an unexpected size.");
+        static_assert(sizeof(MeshAddMetadataArgs) == 28, "MeshAddMetadataArgs has an unexpected size.");
 
 		struct MeshSetMaterialSlotIdArgs
 		{

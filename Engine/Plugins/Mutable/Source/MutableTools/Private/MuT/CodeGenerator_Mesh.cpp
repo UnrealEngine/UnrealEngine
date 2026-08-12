@@ -846,41 +846,28 @@ namespace UE::Mutable::Private
 				}
 
 				// Separate metadata from the mesh
-				TArray<FName> GameplayTags;
 				TArray<PASSTHROUGH_ID> AssetUserDataIds;
-				TArray<TPair<FName, PASSTHROUGH_ID>> AnimationSlots;
 				PASSTHROUGH_ID SkeletonID = PASSTHROUGH_ID_INVALID;
 				const int8 BonePosePriority = NodeCopy->BonePosePriority;
 				TArray<FMeshSocket> Sockets;
 				const int8 SocketPriority = NodeCopy->SocketPriority;
 				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
-				TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetId;
 
-				const bool bMeshHasMetadata = 
+				const bool bMeshHasMetadata =
 					Mesh->SkeletonObjects.Num() > 0 ||
-					Mesh->GameplayTags.Num() ||
 					Mesh->AssetUserData.Num() ||
-					Mesh->AnimationSlots.Num() ||
 					BonePosePriority != 0 ||
 					Mesh->Sockets.Num() != 0 ||
 					(Mesh->Sockets.Num() && SocketPriority != 0) ||
-					Mesh->PhysicsAssets.Num() ||
-					Mesh->AdditionalPhysicsAssets.Num();
+					Mesh->PhysicsAssets.Num();
 
 				if (bMeshHasMetadata)
 				{
-					GameplayTags = Mesh->GameplayTags;
-
 					for (const TPassthroughObjectPtr<UAssetUserData>& AssetUserData : Mesh->AssetUserData)
 					{
 						AssetUserDataIds.AddUnique(AssetUserData.GetId());
 					}
-					
-					for (const TPair<FName, TPassthroughObjectPtr<UClass>>& AnimationSlot : Mesh->AnimationSlots)
-					{
-						AnimationSlots.Add({ AnimationSlot.Key, AnimationSlot.Value.GetId() });
-					}
-					
+
 					SkeletonID = Mesh->SkeletonObjects.IsEmpty() ? PASSTHROUGH_ID_INVALID : Mesh->SkeletonObjects[0].GetId();
 
 					if (Mesh->PhysicsAssets.Num())
@@ -889,19 +876,11 @@ namespace UE::Mutable::Private
 						PhysicsAssetId =  Mesh->PhysicsAssets[0].GetId();
 					}
 
-					for (const TPassthroughObjectPtr<UPhysicsAsset>& AdditionalPhysicsAsset : Mesh->AdditionalPhysicsAssets)
-					{
-						AdditionalPhysicsAssetId.Add(AdditionalPhysicsAsset.GetId());
-					}
-
 					TManagedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
-					MetadatalessMesh->GameplayTags.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->AssetUserData.SetNum(0, EAllowShrinking::No);
-					MetadatalessMesh->AnimationSlots.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->SkeletonObjects.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->PhysicsAssets.SetNum(0, EAllowShrinking::No);
-					MetadatalessMesh->AdditionalPhysicsAssets.SetNum(0, EAllowShrinking::No);
 
 					Exchange(Sockets, MetadatalessMesh->Sockets);
 
@@ -987,13 +966,9 @@ namespace UE::Mutable::Private
 				{
 					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 					AddMetadataOp->Source = LastMeshOp;
-					
-					AddMetadataOp->GameplayTags = MoveTemp(GameplayTags);
-					
+
 					AddMetadataOp->AssetUserDataIds = MoveTemp(AssetUserDataIds);
-					
-					AddMetadataOp->AnimationSlots = MoveTemp(AnimationSlots);
-					
+
 					AddMetadataOp->SkeletonId = SkeletonID;
 
 					AddMetadataOp->BonePosePriority = BonePosePriority;
@@ -1002,7 +977,6 @@ namespace UE::Mutable::Private
 					AddMetadataOp->SocketPriority = SocketPriority;
 
 					AddMetadataOp->PhysicsAssetId = PhysicsAssetId;
-					AddMetadataOp->AdditionalPhysicsAssetIds = MoveTemp(AdditionalPhysicsAssetId);
 
 					AddMetadataOp->RealTimeMorphNames = MoveTemp(RealTimeMorphNames);
 

@@ -68,7 +68,6 @@ class UMaterialInterface;
 class UObject;
 class UPhysicsAsset;
 class UTexture2D;
-struct FAnimBpOverridePhysicsAssetsInfo;
 struct FMutableGraphGenerationContext;
 struct FMutableParameterData;
 struct FMutableRefSkeletalMeshData;
@@ -560,9 +559,6 @@ struct FMutableCompilationContext
 	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
 
-	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
-
-	
 	/** Only Mesh Components (no passthrough). */
 	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
 
@@ -759,10 +755,6 @@ struct FMutableGraphGenerationContext
 			* TODO: Consider using the actual selection.
 			*/
 			const UCustomizableObjectNode* SkeletalMeshNode = nullptr;
-
-			FGameplayTagContainer GameplayTags;
-			FName AnimBPSlotName;
-			TSoftClassPtr<UAnimInstance> AnimInstance;
 
 			bool operator==(const FKey& OtherKey) const = default;
 		};

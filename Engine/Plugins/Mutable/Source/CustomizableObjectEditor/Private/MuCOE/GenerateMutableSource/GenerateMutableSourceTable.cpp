@@ -2,7 +2,6 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 
-#include "Animation/AnimInstance.h"
 #include "Animation/PoseAsset.h"
 #include "AssetRegistry/ARFilter.h"
 #include "DataTableUtils.h"
@@ -84,95 +83,10 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				return true;
 			}
 
-			// Getting Animation information (Anim Blueprints, Animation Slot and Anim Tags)
-			FString AnimBP, AnimSlot, GameplayTag, AnimBPAssetTag;
-			TableNode->GetAnimationColumns(ColumnName, AnimBP, AnimSlot, GameplayTag);
-
-			FName AnimBPSlotName;
-			if (!AnimSlot.IsEmpty())
-			{
-				if (uint8* AnimRowData = DataTablePtr->FindRowUnchecked(FName(*RowName)))
-				{
-					// Getting animation slot row value from data table
-					if (FProperty* AnimSlotProperty = TableNode->FindColumnProperty(FName(*AnimSlot)))
-					{
-						if (uint8* AnimSlotData = AnimSlotProperty->ContainerPtrToValuePtr<uint8>(AnimRowData, 0))
-						{
-							if (const FIntProperty* IntProperty = CastField<FIntProperty>(AnimSlotProperty))
-							{
-								FString Message = FString::Printf(
-									TEXT("The column with name [%s] for the Anim Slot property should be an FName instead of an Integer, it will be internally converted to FName but should probaly be converted in the table itself."), 
-									*AnimBP);
-								GenerationContext.Log(FText::FromString(Message), TableNode, EMessageSeverity::Info);
-
-								AnimBPSlotName = FName(FString::FromInt(IntProperty->GetPropertyValue(AnimSlotData)));
-							}
-							else if (const FNameProperty* NameProperty = CastField<FNameProperty>(AnimSlotProperty))
-							{
-								AnimBPSlotName = NameProperty->GetPropertyValue(AnimSlotData);
-							}
-						}
-					}
-				}
-			}
-			
-			TSoftClassPtr<UAnimInstance> AnimInstance;
-			if (!AnimBP.IsEmpty())
-			{
-				if (uint8* AnimRowData = DataTablePtr->FindRowUnchecked(FName(*RowName)))
-				{
-					// Getting animation instance soft class from data table
-					if (FProperty* AnimBPProperty = TableNode->FindColumnProperty(FName(*AnimBP)))
-					{
-						if (uint8* AnimBPData = AnimBPProperty->ContainerPtrToValuePtr<uint8>(AnimRowData, 0))
-						{
-							if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(AnimBPProperty))
-							{
-								AnimInstance = SoftClassProperty->GetPropertyValue(AnimBPData).ToSoftObjectPath();
-							}
-						}
-					}
-				}
-			}
-			
-			FGameplayTagContainer GameplayTags;
-			if (!GameplayTag.IsEmpty())
-			{
-				if (DataTablePtr)
-				{
-					uint8* GameplayRowData = DataTablePtr->FindRowUnchecked(FName(*RowName));
-
-					if (GameplayRowData)
-					{
-						// Getting animation tag row value from data table
-						if (FProperty* GameplayTagProperty = TableNode->FindColumnProperty(FName(*GameplayTag)))
-						{
-							uint8* GameplayTagData = GameplayTagProperty->ContainerPtrToValuePtr<uint8>(GameplayRowData, 0);
-
-							if (const FStructProperty* StructProperty = CastField<FStructProperty>(GameplayTagProperty))
-							{
-								if (StructProperty->Struct == TBaseStructure<FGameplayTagContainer>::Get())
-								{
-									if (GameplayTagData)
-									{
-										GameplayTags = *reinterpret_cast<FGameplayTagContainer*>(GameplayTagData);
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-			
-			// TODO: Add AnimBp physics to Tables.
-
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = SoftObject.ToSoftObjectPath();
 			Source.TableReferenceSkeletalMesh = ReferenceSkeletalMesh;
 			Source.OptionalMessageInfo = FString::Printf(TEXT(" SkeletalMesh from column [%s] row [%s]"), *ColumnName, *RowName);
-			Source.GameplayTags = GameplayTags;
-			Source.AnimBPSlotName = AnimBPSlotName;
-			Source.AnimInstance = AnimInstance;
 
 			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, Source.BaseLODIndex, Source.BaseSectionIndex, GenerationContext, TableNode, Source.bOnlyConnectedLOD);
 

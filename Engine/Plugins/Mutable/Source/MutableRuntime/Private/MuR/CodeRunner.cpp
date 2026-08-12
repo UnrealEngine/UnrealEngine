@@ -2570,22 +2570,6 @@ namespace UE::Mutable::Private
 
 					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
 
-					// Append Tags
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsGameplayTagList))
-					{
-						const TArray<uint32>& ConstantGameplayTagList = Program.ConstantUInt32Lists[OpArgs.GameplayTags.ListIndex];
-						Result->GameplayTags.Reserve(Result->GameplayTags.Num() + ConstantGameplayTagList.Num());
-
-						for (uint32 Index : ConstantGameplayTagList)
-						{
-							Result->GameplayTags.Add(Program.ConstantNames[Index]);
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasGameplayTags))
-					{
-						Result->GameplayTags.Add(Program.ConstantNames[OpArgs.GameplayTags.NameIndex]);
-					}
-					
 					// Asset User Data
 					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
 					{
@@ -2600,33 +2584,7 @@ namespace UE::Mutable::Private
 						check(OpArgs.AssetUserDataIds.PassthroughId != PASSTHROUGH_ID_INVALID);
 						Result->AssetUserData.Add(FindPassthrough<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
 					}
-					
-					// Animation Slots
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAnimationSlotList))
-					{
-						const TArray<uint32>& AnimSlotNames = Program.ConstantUInt32Lists[OpArgs.AnimSlotNames.ListIndex];
-						const TArray<uint32>& AnimInstances = Program.ConstantUInt32Lists[OpArgs.AnimInstances.ListAddress];
-						
-						for (int32 Index = 0; Index < AnimSlotNames.Num(); ++Index)
-						{
-							const FName& AnimationSlotName = Program.ConstantNames[AnimSlotNames[Index]];
 
-							PASSTHROUGH_ID AnimInstanceId = AnimInstances[Index];
-							check(AnimInstanceId != PASSTHROUGH_ID_INVALID);
-							TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(AnimInstanceId);
-							
-							Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAnimationSlots))
-					{
-						check(OpArgs.AnimInstances.PassthroughId != PASSTHROUGH_ID_INVALID);
-
-						const FName& AnimationSlotName = Program.ConstantNames[OpArgs.AnimSlotNames.NameIndex];
-						TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(OpArgs.AnimInstances.PassthroughId);
-						Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
-					}
-					
 					// Pose Priority
 					if (OpArgs.BonePosePriority != 0)
 					{
@@ -2664,24 +2622,6 @@ namespace UE::Mutable::Private
 					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
 					{
 						Result->PhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.PhysicsAssetId));
-					}
-
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
-						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.AdditionalPhysicsAssetsIds.ListAddress))
-					{
-						const TArray<uint32>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
-						Result->AdditionalPhysicsAssets.Reserve(Result->AdditionalPhysicsAssets.Num() + ConstantPassthroughIdList.Num());
-
-						for (uint32 PassthroughId : ConstantPassthroughIdList)
-						{
-							check(PassthroughId != PASSTHROUGH_ID_INVALID);
-							Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(PassthroughId));
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
-					{
-						check(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId != PASSTHROUGH_ID_INVALID);
-						Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId));
 					}
 
 					check(Result->Morph.Names.Num() == Result->Morph.UsageFlagsPerMorph.Num());

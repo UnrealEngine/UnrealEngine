@@ -189,9 +189,7 @@ namespace UE::Mutable::Private
 
 			// PhysicsMeshData
 			{
-				const EMeshCopyFlags PhysicsDataCopyFlags = 
-						EMeshCopyFlags::WithAdditionalPhysics |
-						EMeshCopyFlags::WithPhysicsBody;
+				const EMeshCopyFlags PhysicsDataCopyFlags = EMeshCopyFlags::WithPhysicsBody;
 
 				TManagedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
 

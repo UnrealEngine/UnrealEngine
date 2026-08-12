@@ -1620,24 +1620,6 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 
 				using OpEnumFlags = UE::Mutable::Private::FOperation::MeshAddMetadataArgs::EnumFlags;
 
-				int32 TagCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasGameplayTags) ? 1 : 0;
-				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsGameplayTagList) &&
-					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.GameplayTags.ListIndex)))
-				{
-					TagCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.GameplayTags.ListIndex) 
-							? InProgram.ConstantUInt32Lists[Args.GameplayTags.ListIndex].Num() 
-							: 0;
-				}
-
-				int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAnimationSlots) ? 1 : 0;
-				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAnimationSlotList) &&
-					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AnimSlotNames.ListIndex)))
-				{
-					ResourceCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.AnimSlotNames.ListIndex) 
-							? InProgram.ConstantUInt32Lists[Args.AnimSlotNames.ListIndex].Num() 
-							: 0;
-				}
-
 				int32 RealTimeMorphNamesCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasRealTimeMorphNames) ? 1 : 0;
 				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsRealTimeMorphNamesList) &&
 					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.RealTimeMorphNames.ListAddress)))
@@ -1650,13 +1632,6 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				const int32 SkeletonCount = Args.SkeletonId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
 				const int32 PhysicsAssetCount = Args.PhysicsAssetId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
 
-				int32 AdditionalPhysicsAssetCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAdditionalPhysicsAsset) ? 1 : 0;
-				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
-					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AdditionalPhysicsAssetsIds.ListAddress)))
-				{
-					AdditionalPhysicsAssetCount = InProgram.ConstantUInt32Lists[Args.AdditionalPhysicsAssetsIds.ListAddress].Num();
-				}
-			
 				int32 AssetUserDataCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAssetUserData) ? 1 : 0;
 				if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAssetUserDataList) &&
 					ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AssetUserDataIds.ListAddress)))
@@ -1664,8 +1639,8 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 					AssetUserDataCount = InProgram.ConstantUInt32Lists[Args.AssetUserDataIds.ListAddress].Num();
 				}
 
-				FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, %d RealTimeMorphs, %d Additional PhysicsAssets, and %d AssetUserData to"),
-					TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, RealTimeMorphNamesCount, AdditionalPhysicsAssetCount, AssetUserDataCount);
+				FString Caption = FString::Printf(TEXT("add %d Skeleton, %d PhysicsAsset, %d RealTimeMorphs, and %d AssetUserData to"),
+					SkeletonCount, PhysicsAssetCount, RealTimeMorphNamesCount, AssetUserDataCount);
 				AddOpFunc(Address, Args.Source, Caption, ChildIndex);
 
 				break;

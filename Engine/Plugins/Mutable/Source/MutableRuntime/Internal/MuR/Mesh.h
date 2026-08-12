@@ -279,7 +279,6 @@ namespace UE::Mutable::Private
 		WithSkeleton = 1 << 3,
 		WithPhysicsBody = 1 << 4,
 		WithFaceGroups = 1 << 5,
-		WithGameplayTags = 1 << 6,
 		WithVertexBuffers = 1 << 7,
 		WithIndexBuffers = 1 << 8,
 		WithSockets = 1 << 9,
@@ -288,12 +287,10 @@ namespace UE::Mutable::Private
 		WithPoses = 1 << 12,
 		WithBoneMap = 1 << 13,
 		WithSkeletonIDs = 1 << 14,
-		WithAdditionalPhysics = 1 << 15,
 		WithAssetUserData = 1 << 16,
 		WithMorphData = 1 << 17,
 		WithMorphMetaData = 1 << 18,
 		WithClothData = 1 << 19,
-		WithAnimSlots = 1 << 20,
 		WithSkinWeightProfileData = 1 << 21,
 		WithSkinWeightProfileMetaData = 1 << 22,
 
@@ -456,10 +453,6 @@ namespace UE::Mutable::Private
         UE_API void SetPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
 		UE_API TManagedPtr<const FPhysicsBody> GetPhysicsBody() const;
 
-		UE_API int32 AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
-		UE_API TManagedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
-		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
-    	
 		//!
 		UE_API int32 FindBonePoseByBoneIndex(int32 Index) const;
 		
@@ -549,27 +542,17 @@ namespace UE::Mutable::Private
 		 */
 		TManagedPtr<const FSkeleton> Skeleton;
 		TManagedPtr<const FPhysicsBody> PhysicsBody;
-    	
-		/** Additional physics bodies referenced by the mesh that don't merge. */
-		TArray<TManagedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
 
 		/** Physics assets referenced by the mesh to be merged. */
 		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
 
-		/** Additional physics assets referenced by the mesh that don't merge. */
-		TArray<TPassthroughObjectPtr<UPhysicsAsset>> AdditionalPhysicsAssets;
-
-		/** 
+		/**
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with
 		 * other meshes, so they need to be cloned and replaced if a modification is needed.
 		 */
-		TArray<TManagedPtr<const FLayout>> Layouts;		
-
-		TArray<FName> GameplayTags;
+		TArray<TManagedPtr<const FLayout>> Layouts;
 
 		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
-		
-    	TArray<TPair<FName, TPassthroughObjectPtr<UClass>>> AnimationSlots;
 
 		struct FBonePose
 		{
@@ -646,9 +629,7 @@ namespace UE::Mutable::Private
 				}
 			}
 			if (bEqual) bEqual = (AssetUserData == Other.AssetUserData);
-			if (bEqual) bEqual = (AnimationSlots == Other.AnimationSlots);
 			if (bEqual) bEqual = (Surfaces == Other.Surfaces);
-			if (bEqual) bEqual = (GameplayTags == Other.GameplayTags);
 			if (bEqual) bEqual = (SkeletonObjects == Other.SkeletonObjects);
 
 			for (int32 i = 0; bEqual && i < Layouts.Num(); ++i)
@@ -671,12 +652,6 @@ namespace UE::Mutable::Private
 			bEqual &= Sockets == Other.Sockets;
 
 			if (bEqual) bEqual = BoneMap == Other.BoneMap;
-
-			bEqual &= AdditionalPhysicsBodies.Num() == Other.AdditionalPhysicsBodies.Num();
-			for (int32 i = 0; bEqual && i < AdditionalPhysicsBodies.Num(); ++i)
-			{
-				bEqual &= *AdditionalPhysicsBodies[i] == *Other.AdditionalPhysicsBodies[i];
-			}
 
 			bEqual = bEqual && ClothSections == Other.ClothSections;
 			bEqual = bEqual && Morph == Other.Morph;

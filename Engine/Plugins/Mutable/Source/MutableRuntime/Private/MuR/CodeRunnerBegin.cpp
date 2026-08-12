@@ -1730,20 +1730,6 @@ namespace UE::Mutable::Private
 						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.PhysicsAssetId);
 					}
 
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList))
-					{
-						const TArray<PASSTHROUGH_ID>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
-						
-						for (uint32 PassthroughId : ConstantPassthroughIdList)
-						{
-							PassthroughObjectLoader->Add<UPhysicsAsset>(PassthroughId);
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
-					{
-						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId);
-					}
-
 					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
 					{
 						const TArray<PASSTHROUGH_ID>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AssetUserDataIds.ListAddress];
@@ -1757,21 +1743,7 @@ namespace UE::Mutable::Private
 					{
 						PassthroughObjectLoader->Add<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId);
 					}
-					
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAnimationSlotList))
-					{
-						const TArray<PASSTHROUGH_ID>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AnimInstances.ListAddress];
-						
-						for (uint32 PassthroughId : ConstantPassthroughIdList)
-						{
-							PassthroughObjectLoader->Add<UAnimInstance>(PassthroughId);
-						}
-					}
-					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAnimationSlots))
-					{
-						PassthroughObjectLoader->Add<UAnimInstance>(OpArgs.AnimInstances.PassthroughId);
-					}
-					
+
 					StoreNone(Item);
 					break;
 				}

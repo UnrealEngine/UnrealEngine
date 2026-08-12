@@ -22,7 +22,6 @@
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/ICookInfo.h"
 #include "Engine/SkeletalMesh.h"
-#include "Animation/AnimInstance.h"
 
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCache.h"
@@ -205,7 +204,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					{
 						MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(MeshData.Mesh)));
 						MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(MeshData.TableReferenceSkeletalMesh)));
-						MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadClass(MeshData.AnimInstance)));
 
 						UE::Tasks::FTask ConvertTask = ConvertSkeletalMeshToMutable(MeshConversionContext);
 						ConvertTask.Wait();
@@ -246,15 +244,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					AddReferencedStreamableRenderAsset(MeshData.Mesh);
 					AddReferencedStreamableRenderAsset(MeshData.TableReferenceSkeletalMesh);
 
-					if (UObject* Object = MeshData.AnimInstance.Get())
-					{
-						MeshConversionContext->ReferencedObjects.Add(TStrongObjectPtr<UObject>(Object));
-					}
-					else if (!MeshData.AnimInstance.IsNull())
-					{
-						AssetsToStream.Add(MeshData.AnimInstance.ToSoftObjectPath());
-					}
-
 					if (AssetsToStream.IsEmpty())
 					{
 						ConvertSkeletalMesh();
@@ -268,7 +257,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 							{
 								MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MeshConversionContext->Source.Mesh.Get()));
 								MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MeshConversionContext->Source.TableReferenceSkeletalMesh.Get()));
-								MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(MeshConversionContext->Source.AnimInstance.Get()));
 
 								ConvertSkeletalMesh();
 							};

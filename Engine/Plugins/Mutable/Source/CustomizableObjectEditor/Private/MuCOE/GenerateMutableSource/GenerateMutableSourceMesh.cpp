@@ -4,9 +4,6 @@
 
 #include "Algo/Count.h"
 #include "Animation/PoseAsset.h"
-#include "Animation/AnimBlueprintGeneratedClass.h"
-#include "Animation/AnimInstance.h"
-#include "AnimGraphNode_RigidBody.h"
 #include "ClothConfigBase.h"
 #include "ClothingAsset.h"
 #include "GenerateMutableSourceBool.h"
@@ -590,72 +587,6 @@ TArray<FName> GetUsedRealTimeMorphsNames(const FMutableSourceMeshData& SourceMes
 	return Result;
 }
 
-TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(const TSoftClassPtr<UAnimInstance>& AnimInstance)
-{
-	// TODO: Consider caching the result in the GenerationContext.
-	TArray<TTuple<UPhysicsAsset*, int32>> Result;
-
-	if (AnimInstance.IsNull())
-	{
-		return Result;
-	}
-
-	// TODO: Get Physics Asset using AssetRegistry
-	UClass* AnimInstanceClass = nullptr;
-	if (IsInGameThread())
-	{
-		AnimInstanceClass = UE::Mutable::Private::LoadClass(AnimInstance);
-	}
-	else
-	{
-		AnimInstanceClass = AnimInstance.Get();
-		check(AnimInstanceClass);
-	}
-
-	UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstanceClass);
-
-	if (AnimClass)
-	{
-		const int32 AnimNodePropertiesNum = AnimClass->AnimNodeProperties.Num();
-		for ( int32 PropertyIndex = 0; PropertyIndex < AnimNodePropertiesNum; ++PropertyIndex)
-		{
-			FStructProperty* StructProperty = AnimClass->AnimNodeProperties[PropertyIndex];
-
-			if (StructProperty->Struct->IsChildOf(FAnimNode_RigidBody::StaticStruct()))
-			{
-				FAnimNode_RigidBody* Rban = StructProperty->ContainerPtrToValuePtr<FAnimNode_RigidBody>(AnimInstanceClass->GetDefaultObject());
-			
-				if (Rban && Rban->OverridePhysicsAsset)
-				{
-					Result.Emplace(Rban->OverridePhysicsAsset, PropertyIndex);
-				}
-			}
-		}
-	}		
-
-	return Result;
-}
-
-TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(FMutableGraphGenerationContext& GenerationContext, const TSoftClassPtr<UAnimInstance>& AnimInstance)
-{
-	// TODO: Consider caching the result in the GenerationContext.
-	TArray<TTuple<UPhysicsAsset*, int32>> Result;
-
-	if (AnimInstance.IsNull())
-	{
-		return Result;
-	}
-
-	UClass* AnimInstanceClass = GenerationContext.LoadClass(AnimInstance);
-	if (AnimInstanceClass)
-	{
-		Result = GetPhysicsAssetsFromAnimInstance(AnimInstance);
-	}
-
-	return Result;
-}
-
-
 namespace UE::Mutable::Private
 {
 	UE::Tasks::FTask ConvertSkeletalMeshDefaultBuffers(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh, const FSkeletalMeshLODModel& LODModel, const FSkelMeshSection& MeshSection, TSharedPtr<FMutableConvertSkeletalMeshContext>& MeshContext)
@@ -975,21 +906,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		}
 	}
 	
-	const int32 NumGameplayTags = Source.GameplayTags.Num();
-	
-	TArray<FName> GameplayTags;
-	GameplayTags.Reserve(NumGameplayTags);
-	for (int32 Index = 0; Index < NumGameplayTags; ++Index)
-	{
-		GameplayTags.Add(Source.GameplayTags.GetByIndex(Index).GetTagName());
-	}
-	
-	MutableMesh->GameplayTags = GameplayTags;
-	if (UClass* AnimInstance = UE::Mutable::Private::LoadClass(Source.AnimInstance))
-	{
-		MutableMesh->AnimationSlots.Emplace(Source.AnimBPSlotName, Context.PassthroughObjectFactory.Add(*AnimInstance, false));
-	}
-
 	bool bBoneMapModified = false;
 	TArray<FBoneIndexType> BoneMap;
 
@@ -1340,35 +1256,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	// Set Bone Parenting usages. This has to be done after all primary usages are set.
 	UnrealConversionUtils::PropagateBoneUsageFlagsThroughMeshPose(*MutableMesh);
 
-	const bool bAnimPhysicsManipulationEnabled = Context.Options.bAnimBpPhysicsManipulationEnabled;
-
-	if (!bIgnorePhysics && !Source.AnimInstance.IsNull() && MutableMesh->GetSkeleton() && bAnimPhysicsManipulationEnabled)
-	{
-		using AnimPhysicsInfoType = TTuple<UPhysicsAsset*, int32>;
-		const TArray<AnimPhysicsInfoType> AnimPhysicsInfo = GetPhysicsAssetsFromAnimInstance(Source.AnimInstance);
-
-		for (const AnimPhysicsInfoType PropertyInfo : AnimPhysicsInfo)
-		{
-			UPhysicsAsset* const PropertyAsset = PropertyInfo.Get<UPhysicsAsset*>();
-			const int32 PropertyIndex = PropertyInfo.Get<int32>();
-
-			FAnimBpOverridePhysicsAssetsInfo Info;
-			{
-				Info.AnimInstanceClass = Source.AnimInstance;
-				Info.PropertyIndex = PropertyIndex;
-			}
-
-			const int32 PhysicsAssetId = Context.AnimBpOverridePhysicsAssetsInfo.AddUnique(Info);
-
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MutableBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(*PropertyAsset, *MutableMesh);
-
-			MutableBody->CustomId = PhysicsAssetId;
-
-			MutableMesh->AddAdditionalPhysicsBody(MutableBody);
-			MutableMesh->AdditionalPhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(*PropertyAsset, false));
-		}
-	}
-	
 	// Ensure Surface Data
 	UE::Mutable::Private::FMeshSurface& MeshSurface = MutableMesh->Surfaces.Emplace_GetRef();
 	MutableMesh->ClothSections.AddDefaulted();
@@ -1461,7 +1348,6 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMe
 
 		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(Source.Mesh)));
 		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadObject(Source.TableReferenceSkeletalMesh)));
-		MeshConversionContext->ReferencedObjects.Emplace(TStrongObjectPtr<UObject>(UE::Mutable::Private::LoadClass(Source.AnimInstance)));
 
 		UE::Tasks::FTask MeshConversionTask = ConvertSkeletalMeshToMutable(MeshConversionContext);
 		MeshConversionTask.Wait();
@@ -1655,7 +1541,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMutableSk
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
 	
-	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, GenerationContext.FromLOD, SectionIndexConnected, CurrentFlags, CurrentNode, Source.GameplayTags, Source.AnimBPSlotName, Source.AnimInstance};
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndexConnected, GenerationContext.CurrentLOD, GenerationContext.FromLOD, SectionIndexConnected, CurrentFlags, CurrentNode };
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
 	if (MutableMesh)
 	{
@@ -2062,10 +1948,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 			FMutableSourceMeshData Source = BaseMeshData;
 			Source.Mesh = TypedNodeSkel->SkeletalMesh;
-			Source.AnimInstance = TypedNodeSkel->AnimInstance;
-			Source.GameplayTags = TypedNodeSkel->AnimationGameplayTags;
-			Source.AnimBPSlotName = TypedNodeSkel->AnimBlueprintSlotName;
-			
+
 			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
 			MeshNode->Value = MutableMesh;
 			
@@ -3027,11 +2910,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		const bool bEnableRealTimeMorphTargets = GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled;
 		Source.bUseAllRealTimeMorphs = true; // TODO: Remove, this should be selected similarly to the constant case, meanwhile use all morphs from the Reference Mesh.
 		BreakNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, bEnableRealTimeMorphTargets, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
-
-		// For constants we also have:
-		// animbp instance?
-		// gameplay tags?
-
+		
 		Result = BreakNode;
 	}
 

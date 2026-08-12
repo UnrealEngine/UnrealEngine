@@ -1602,35 +1602,6 @@ namespace SkinWeightProfilesInternal
 
 				Result->SetPhysicsBody(MergedResultPhysicsBody);
 			}
-
-			// Additional physics bodies.
-			const int32 MaxAdditionalPhysicsResultNum = pFirst->AdditionalPhysicsBodies.Num() + pSecond->AdditionalPhysicsBodies.Num();
-
-			Result->AdditionalPhysicsBodies.Reserve(MaxAdditionalPhysicsResultNum);
-			Result->AdditionalPhysicsBodies.Append(pFirst->AdditionalPhysicsBodies);
-
-			Result->AdditionalPhysicsAssets.Reserve(MaxAdditionalPhysicsResultNum);
-			Result->AdditionalPhysicsAssets.Append(pFirst->AdditionalPhysicsAssets);
-			
-			// Not very many additional bodies expected, do a quadratic search to have unique bodies based on external id.
-			const int32 NumSecondAdditionalBodies = pSecond->AdditionalPhysicsBodies.Num();
-			check(pSecond->AdditionalPhysicsAssets.Num() == NumSecondAdditionalBodies);
-
-			for (int32 Index = 0; Index < NumSecondAdditionalBodies; ++Index)
-			{
-				const int32 CustomIdToMerge = pSecond->AdditionalPhysicsBodies[Index]->CustomId;
-
-				const TManagedPtr<const FPhysicsBody>* Found = pFirst->AdditionalPhysicsBodies.FindByPredicate(
-					[CustomIdToMerge](const TManagedPtr<const FPhysicsBody>& Body) { return CustomIdToMerge == Body->CustomId; });
-
-				// TODO: current usages do not expect collisions, but same Id collision with bodies modified in differnet ways
-				// may need to be contemplated at some point.
-				if (!Found)
-				{
-					Result->AdditionalPhysicsBodies.Add(pSecond->AdditionalPhysicsBodies[Index]);
-					Result->AdditionalPhysicsAssets.Add(pSecond->AdditionalPhysicsAssets[Index]);
-				}
-			}
 		}
 
 		// This affects both vertex IDs and layout block ids.
@@ -2028,14 +1999,6 @@ namespace SkinWeightProfilesInternal
 		}
 
 
-		// Tags
-		Result->GameplayTags = pFirst->GameplayTags;
-
-		for (const FName& SecondTag : pSecond->GameplayTags)
-		{
-			Result->GameplayTags.AddUnique(SecondTag);
-		}
-
 		// Streamed Resources
 		Result->AssetUserData = pFirst->AssetUserData;
 
@@ -2043,26 +2006,6 @@ namespace SkinWeightProfilesInternal
 		for (int32 Index = 0; Index < NumAsserUserData; ++Index)
 		{
 			Result->AssetUserData.AddUnique(pSecond->AssetUserData[Index]);
-		}
-	
-		// Animation slots
-		Result->AnimationSlots = pFirst->AnimationSlots;
-	
-		for (const TPair<FName, TPassthroughObjectPtr<UClass>>& Pair : pSecond->AnimationSlots)
-		{
-			const TPair<FName, TPassthroughObjectPtr<UClass>>* FindResult = Result->AnimationSlots.FindByPredicate([&](const TPair<FName, TPassthroughObjectPtr<UClass>>& Element)
-			{
-				return Element.Key == Pair.Key;
-			});
-			
-			if (!FindResult)
-			{
-				Result->AnimationSlots.Add(Pair);
-			}
-			else if (FindResult->Value != Pair.Value)
-			{
-				UE_LOGF(LogMutableCore, Warning, "Unable to merge AnimBP Slots. AnimBP Slot Name [%ls] already exists", *FindResult->Key.ToString());
-			}
 		}
 
 		// Mesh morphs
@@ -3336,32 +3279,6 @@ namespace SkinWeightProfilesInternal
 							Result->SetPhysicsBody(ResultPhysicsBody);
 						}
 					}
-
-					// Not very many additional bodies expected, do a quadratic search to have unique bodies based on external id.
-					check(Mesh->AdditionalPhysicsAssets.Num() == Mesh->AdditionalPhysicsBodies.Num());
-
-					const int32 NumOtherAdditionalBodies = Mesh->AdditionalPhysicsBodies.Num();
-					for (int32 Index = 0; Index < NumOtherAdditionalBodies; ++Index)
-					{
-						const int32 CustomIdToMerge = Mesh->AdditionalPhysicsBodies[Index]->CustomId;
-
-						const TManagedPtr<const FPhysicsBody>* Found = Result->AdditionalPhysicsBodies.FindByPredicate(
-							[CustomIdToMerge](const TManagedPtr<const FPhysicsBody>& Body) { return CustomIdToMerge == Body->CustomId; });
-
-						// TODO: current usages do not expect collisions, but same Id collision with bodies modified in different ways
-						// may need to be contemplated at some point.
-						if (!Found)
-						{
-							Result->AdditionalPhysicsBodies.Add(Mesh->AdditionalPhysicsBodies[Index]);
-							Result->AdditionalPhysicsAssets.Add(Mesh->AdditionalPhysicsAssets[Index]);
-						}
-					}
-				}
-
-				// Tags
-				for (const FName& SecondTag : Mesh->GameplayTags)
-				{
-					Result->GameplayTags.AddUnique(SecondTag);
 				}
 
 				// Streamed Resources
@@ -3369,24 +3286,6 @@ namespace SkinWeightProfilesInternal
 				for (int32 Index = 0; Index < NumAsserUserData; ++Index)
 				{
 					Result->AssetUserData.AddUnique(Mesh->AssetUserData[Index]);
-				}
-
-				// Animation slots
-				for (const TPair<FName, TPassthroughObjectPtr<UClass>>& Pair : Mesh->AnimationSlots)
-				{
-					const TPair<FName, TPassthroughObjectPtr<UClass>>* FindResult = Result->AnimationSlots.FindByPredicate([&](const TPair<FName, TPassthroughObjectPtr<UClass>>& Element)
-						{
-							return Element.Key == Pair.Key;
-						});
-
-					if (!FindResult)
-					{
-						Result->AnimationSlots.Add(Pair);
-					}
-					else if (FindResult->Value != Pair.Value)
-					{
-						UE_LOGF(LogMutableCore, Warning, "Unable to merge AnimBP Slots. AnimBP Slot Name [%ls] already exists", *FindResult->Key.ToString());
-					}
 				}
 			}
 		}

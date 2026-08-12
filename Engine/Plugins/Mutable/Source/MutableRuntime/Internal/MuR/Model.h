@@ -882,10 +882,8 @@ namespace UE::Mutable::Private
 						Result->ClothSections = MetaDataMesh->ClothSections;
 					}
 
-					Result->GameplayTags = MetaDataMesh->GameplayTags; 
 					Result->SkeletonObjects = MetaDataMesh->SkeletonObjects;
-					Result->AssetUserData = MetaDataMesh->AssetUserData; 
-					Result->AnimationSlots = MetaDataMesh->AnimationSlots; 
+					Result->AssetUserData = MetaDataMesh->AssetUserData;
 					Result->Morph = MetaDataMesh->Morph;
 				}
 			}

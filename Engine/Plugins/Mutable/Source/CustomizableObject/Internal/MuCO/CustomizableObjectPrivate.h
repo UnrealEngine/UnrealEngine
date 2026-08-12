@@ -389,25 +389,6 @@ struct FMutableRefSkeletalMeshData
 };
 
 
-USTRUCT()
-struct FAnimBpOverridePhysicsAssetsInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TSoftClassPtr<UAnimInstance> AnimInstanceClass;
-
-	UPROPERTY()
-	int32 PropertyIndex = -1;
-
-	CUSTOMIZABLEOBJECT_API bool operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info);
-#endif
-};
-
-
 // TODO: Optimize this struct
 USTRUCT()
 struct FMutableStreamableBlock
@@ -884,10 +865,6 @@ public:
 	/** UAnimBlueprint assets gathered from the SkeletalMesh, to be used in mesh generation in-game */
 	UPROPERTY()
 	TArray<TSoftClassPtr<UAnimInstance>> AnimBPs;
-
-	/** */
-	UPROPERTY()
-	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysiscAssetsInfo;
 
 	UPROPERTY()
 	TArray<FMutableModelImageProperties> ImageProperties;
@@ -1381,6 +1358,8 @@ enum class ECustomizableObjectVersions : int32
 	AC_CONSTANT,
 
 	AddedConditionalOPTypes,
+
+	RemoveMeshAnimationSlotsAndGameplayTags,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
@@ -1552,8 +1531,6 @@ public:
 	CUSTOMIZABLEOBJECT_API bool IsPhysicsAssetMergeEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool ShouldUseLegacyLayouts() const;
-	
-	CUSTOMIZABLEOBJECT_API bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
 #endif
 	
 	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;

@@ -1081,14 +1081,6 @@ bool UCustomizableObjectPrivate::ShouldUseLegacyLayouts() const
 {
 	return GetPublic()->bUseLegacyLayouts;
 }
-
-
-bool UCustomizableObjectPrivate::IsEnabledAnimBpPhysicsAssetsManipulation() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
-	return GetPublic()->bEnableAnimBpPhysicsAssetsManipulation;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 #endif
 
 
@@ -2955,7 +2947,6 @@ void SerializeCompilationOptionsForDDC(FArchive& Ar, FCompilationOptions& Option
 	Ar << Options.b16BitBoneWeightsEnabled;
 	Ar << Options.bSkinWeightProfilesEnabled;
 	Ar << Options.bPhysicsAssetMergeEnabled;
-	Ar << Options.bAnimBpPhysicsManipulationEnabled;
 	Ar << Options.ParamNamesToSelectedOptions;
 	Ar << Options.bUseLegacyLayouts;
 	Ar << Options.bIsForBaking;
@@ -3236,7 +3227,6 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->ReferenceSkeletalMeshesData;
 				Arch << ModelResources->PassthroughObjects;
 				Arch << ModelResources->AnimBPs;
-				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
 				Arch << ModelResources->ParameterUIDataMap;
 				Arch << ModelResources->StateUIDataMap;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
@@ -3280,13 +3270,6 @@ void UCustomizableObjectPrivate::LogMemory()
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-bool FAnimBpOverridePhysicsAssetsInfo::operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const
-{
-	return AnimInstanceClass == Rhs.AnimInstanceClass &&
-		PropertyIndex == Rhs.PropertyIndex;
-}
-
-
 bool FMutableModelImageProperties::operator!=(const FMutableModelImageProperties& Other) const
 {
 	return
@@ -3334,28 +3317,6 @@ uint32 GetTypeHash(const FTextureCache::FId& Key)
 
 
 #if WITH_EDITORONLY_DATA
-FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info)
-{
-	FString AnimInstanceClassPathString;
-
-	if (Ar.IsLoading())
-	{
-		Ar << AnimInstanceClassPathString;
-		Ar << Info.PropertyIndex;
-
-		Info.AnimInstanceClass = TSoftClassPtr<UAnimInstance>(AnimInstanceClassPathString);
-	}
-
-	if (Ar.IsSaving())
-	{
-		AnimInstanceClassPathString = Info.AnimInstanceClass.ToString();
-
-		Ar << AnimInstanceClassPathString;
-		Ar << Info.PropertyIndex;
-	}
-
-	return Ar;
-}
 
 
 FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data)

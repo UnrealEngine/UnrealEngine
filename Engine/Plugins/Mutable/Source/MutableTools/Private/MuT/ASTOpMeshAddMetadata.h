@@ -18,18 +18,11 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		/** Source mesh to add tags to. */
+		/** Source mesh to add metadata to. */
 		ASTChild Source;
 
-		/** Tags to add. */
-		TArray<FName> GameplayTags;
-	
 		TArray<PASSTHROUGH_ID> AssetUserDataIds;
 
-		TArray<TPair<FName, PASSTHROUGH_ID>> AnimationSlots;
-		
-		PASSTHROUGH_ID AnimInstanceId = PASSTHROUGH_ID_INVALID;
-		
 		/** SkeletonId to add. */
 		PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 
@@ -47,9 +40,6 @@ namespace UE::Mutable::Private
 		/** PhysicsAsset to add */
 		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 
-		/** Additional PhysicsAssets */
-		TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetIds;
-	
 		ASTOpMeshAddMetadata();
 		ASTOpMeshAddMetadata(const ASTOpMeshAddMetadata&) = delete;
 		virtual ~ASTOpMeshAddMetadata() override;

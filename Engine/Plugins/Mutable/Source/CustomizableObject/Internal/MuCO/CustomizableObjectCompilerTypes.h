@@ -62,10 +62,7 @@ struct FCompilationOptions
 
 	// Determines if the max grid size is determined solely by the Skeletal Mesh noded or if the Mesh Section and Material Modify nodes can alter it.
 	bool bUseLegacyLayouts = false;
-	
-	// Used to enable AnimBp override physics mainipualtion.  
-	bool bAnimBpPhysicsManipulationEnabled = false;
-	
+
 	/** Force a very big number on the mips to skip during compilation. Useful to debug special cooks of the data. */
 	bool bForceLargeLODBias = false;
 	int32 DebugBias = 0;

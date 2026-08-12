@@ -118,19 +118,9 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 		PhysicsAssets = From.PhysicsAssets;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithGameplayTags))
-	{
-		GameplayTags = From.GameplayTags;
-	}
-
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAssetUserData))
 	{
 		AssetUserData = From.AssetUserData;
-	}
-	
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAnimSlots))
-	{
-		AnimationSlots = From.AnimationSlots;
 	}
 
     // Copy the main buffers
@@ -178,11 +168,6 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeletonIDs))
 	{
 		SkeletonObjects = From.SkeletonObjects;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalPhysics))
-	{
-		AdditionalPhysicsBodies = From.AdditionalPhysicsBodies;
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphMetaData))
@@ -435,20 +420,6 @@ TManagedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
 void FMesh::SetPhysicsBody(const TManagedPtr<const FPhysicsBody>& InPhysicsBody)
 {
     PhysicsBody = InPhysicsBody;
-}
-
-
-int32 FMesh::AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>& Body)
-{
-	return AdditionalPhysicsBodies.Add(Body);
-}
-
-
-TManagedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
-{
-	check(AdditionalPhysicsBodies.IsValidIndex(Index));
-
-	return AdditionalPhysicsBodies[Index];
 }
 
 
@@ -1042,8 +1013,6 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << BonePoses;
 	Arch << BoneMap;
 
-	Arch << AdditionalPhysicsBodies;
-
 	Arch << MeshIDPrefix;
 	
 	Arch << ClothSections;
@@ -1072,8 +1041,6 @@ void FMesh::Unserialise(FInputArchive& Arch)
 
 	Arch >> BonePoses;
 	Arch >> BoneMap;
-
-	Arch >> AdditionalPhysicsBodies;
 
 	Arch >> MeshIDPrefix;
 	

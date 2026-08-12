@@ -96,29 +96,6 @@ struct FCustomizableInstanceComponentData
 };
 
 
-USTRUCT()
-struct FAnimInstanceOverridePhysicsAsset
-{
-	GENERATED_BODY()
-
-	UPROPERTY(Transient)
-	int32 PropertyIndex = 0;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UPhysicsAsset> PhysicsAsset;
-};
-
-
-USTRUCT()
-struct FAnimBpGeneratedPhysicsAssets
-{
-	GENERATED_BODY()
-
-	UPROPERTY(Transient)
-	TArray<FAnimInstanceOverridePhysicsAsset> AnimInstancePropertyIndexAndPhysicsAssets;
-};
-
-
 struct FMaterialReuseCacheKey
 {
 	TStrongObjectPtr<UMaterialInterface> MaterialTemplate;
@@ -214,8 +191,6 @@ public:
 	/** Only use as an emergency fallback! Set the reference SkeletalMesh unconditionally to all actors using this instance. It will hitch. */
 	UE_API void ForceSetReferenceSkeletalMesh() const;
 
-	UE_API const TArray<FAnimInstanceOverridePhysicsAsset>* GetGeneratedPhysicsAssetsForAnimInstance(TSubclassOf<UAnimInstance> AnimInstance) const;
-
 #if WITH_EDITORONLY_DATA
 	UE_API void RegenerateImportedModels(const TSharedRef<FUpdateContextPrivate>& OperationData);
 #endif
@@ -257,9 +232,6 @@ public:
 	
 	UPROPERTY(Transient)
 	TArray<FCustomizableInstanceComponentData> ComponentsData;
-
-	UPROPERTY(Transient, Category = Animation, editfixedsize, VisibleAnywhere)
-	TMap<TSubclassOf<UAnimInstance>, FAnimBpGeneratedPhysicsAssets> AnimBpPhysicsAssets;
 
 private:
 	ECOInstanceFlags InstanceFlagsPrivate = ECOInstanceFlags::ECONone;
