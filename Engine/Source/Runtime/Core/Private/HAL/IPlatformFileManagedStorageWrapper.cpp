@@ -342,6 +342,7 @@ void FPersistentStorageManager::FRootDirInfo::Init(TArrayView<const FPersistentS
 {
 	FString PersistentDownloadDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectPersistentDownloadDir());
 
+	uint64 CategoryTotals = 0;
 	for (const FPersistentStorageCategory& Category : InCategories)
 	{
 		for (const FString& Dir : Category.GetDirectories())
@@ -351,6 +352,20 @@ void FPersistentStorageManager::FRootDirInfo::Init(TArrayView<const FPersistentS
 				RootDirectories.Add(Dir);
 			}
 		}
+		
+		// Optional Quota can't be less then 0 so this always produces a valid result
+		CategoryTotals += FMath::Max(Category.GetCategoryQuota(), Category.GetCategoryOptionalQuota());
+	}
+
+	uint64 TotalDiskSpace = 0;
+	{
+		uint64 TotalDiskFreeSpace = 0; // unused
+		FPlatformMisc::GetDiskTotalAndFreeSpace(PersistentDownloadDir, TotalDiskSpace, TotalDiskFreeSpace);
+	}
+
+	if (!ensureMsgf(CategoryTotals <= TotalDiskSpace, TEXT("Peristent storage Quotas exceed available physical storage for %s"), *PersistentDownloadDir))
+	{
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "Peristent storage Quotas exceed available physical storage for %ls", *PersistentDownloadDir);
 	}
 
 	RootDirectories.Add(MoveTemp(PersistentDownloadDir));
