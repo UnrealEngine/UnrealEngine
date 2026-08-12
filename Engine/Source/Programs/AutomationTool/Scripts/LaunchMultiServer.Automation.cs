@@ -412,7 +412,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 					int NumBotsPerServer = (BotCount + ServerCount - 1) / ServerCount;
 
 					Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', AllGameServerAddresses)}. Roughly {NumBotsPerServer} per server.");
-					StartProcessesForClients(ProcessLaunchType.BotClient, AllGameServerAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerServer, BotCount);
+					StartProcessesForClients(ProcessLaunchType.BotClient, AllGameServerAddresses, $"{CommonArgs} -nullrhi -bot -onethread -nosound -unattended -nosplash", NumBotsPerServer, BotCount);
 				}
 			}
 
