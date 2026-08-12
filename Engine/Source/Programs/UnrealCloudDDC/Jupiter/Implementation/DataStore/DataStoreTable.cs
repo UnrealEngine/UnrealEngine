@@ -162,7 +162,15 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 
 	public async Task RunGarbageCollectionAsync(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
 	{
-		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
+		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
+		if (!partitions.TryGetValue(prefix, out DataStoreTablePartition<TObjectType>? partition))
+		{
+			// Nothing resident means there is no in-memory state that could reference a collected segment, but the
+			// segments themselves still need to age out - so GC the log directly.
+			await _tableLogService.GetLogFor(keyspace, _typeName, prefix).RunGarbageCollectionAsync(cancellationToken);
+			return;
+		}
+
 		await partition.RunGarbageCollectionAsync(cancellationToken);
 	}
 

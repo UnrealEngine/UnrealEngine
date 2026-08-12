@@ -1,0 +1,327 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Mime;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Serialization;
+using Jupiter.Common;
+using Jupiter.DataStore;
+using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Serilog;
+using Logger = Serilog.Core.Logger;
+
+namespace Jupiter.FunctionalTests.References
+{
+	/// <summary>
+	/// Covers the post-GC partition rebuild. Log GC deletes whole segments once they age out, so the resident state has
+	/// to drop any record whose only copy lived in a collected segment. That fixup must never take the partition out of
+	/// the hydrated state (which used to block every concurrent request on the full re-read) and must never lose a
+	/// write that landed while the rebuild was reading the log.
+	/// </summary>
+	[TestClass]
+	[DoNotParallelize]
+	public class DataStoreRebuildTests
+	{
+		private const string TestNamespaceName = "test-namespace-datastore-rebuild";
+		private const string TestBucket = "bucket";
+		private static readonly NamespaceId s_testNamespace = new NamespaceId(TestNamespaceName);
+
+		private TestServer? _server;
+		private HttpClient? _httpClient;
+		private string _rootDir = "";
+
+		private static KeyspaceId Keyspace => KeyspaceId.FromNamespace(s_testNamespace);
+
+		[TestInitialize]
+		public async Task SetupAsync()
+		{
+			// A literal root (rather than the $(ExecutableLocation) token the other DataStore tests use) so the test
+			// can locate and age individual segment files on disk.
+			_rootDir = Path.Combine(Path.GetTempPath(), "jupiter-datastore-rebuild", CbObjectId.NewObjectId().ToString());
+
+			IConfigurationRoot configuration = new ConfigurationBuilder()
+				.AddJsonFile("appsettings.Testing.json", true)
+				.AddInMemoryCollection(GetSettings())
+				.AddEnvironmentVariables()
+				.Build();
+
+			Logger logger = new LoggerConfiguration()
+				.ReadFrom.Configuration(configuration)
+				.CreateLogger();
+
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+
+			await host.StartAsync();
+			_server = host.GetTestServer();
+			_httpClient = _server.CreateClient();
+		}
+
+		[TestCleanup]
+		public void Cleanup()
+		{
+			// a leaked hook would fire inside an unrelated test's rebuild
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+		}
+
+		private IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		{
+			return new[]
+			{
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.DataStore.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Memory.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				// Filesystem-backed DataStore with the default (Disabled) event source means this test needs no Redis.
+				new KeyValuePair<string, string?>("UnrealCloudDDC:DataStoreImplementation", UnrealCloudDDCSettings.DataStoreImplementations.Filesystem.ToString()),
+				new KeyValuePair<string, string?>("DataStore:RootDir", _rootDir),
+				new KeyValuePair<string, string?>("DataStore:Enabled", bool.TrueString),
+				new KeyValuePair<string, string?>("DataStore:DehydrationEnabled", bool.TrueString),
+				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespaceName}"),
+				new KeyValuePair<string, string?>("S3:SiteBucketsPerStoragePool:default:test", $"tests-{TestNamespaceName}"),
+				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends
+			};
+		}
+
+		/// <summary>
+		/// Log GC must not pull a partition that was not resident back into memory. Before the fix the GC poll
+		/// materialized and fully hydrated every Ref prefix whose segments aged out, defeating lazy hydration.
+		/// </summary>
+		[TestMethod]
+		public async Task GarbageCollectionDoesNotHydrateDehydratedPartitionAsync()
+		{
+			await SubmitReferenceAsync(RefId.FromName("coldOne"), "first");
+			await FlushLogAsync();
+			await SubmitReferenceAsync(RefId.FromName("coldTwo"), "second");
+			await FlushLogAsync();
+
+			IDataStoreTableService tableService = _server!.Services.GetRequiredService<IDataStoreTableService>();
+
+			// evict so nothing is resident and no hydration has been started
+			await Task.Delay(100);
+			bool dehydrated = await tableService.DehydratePrefixIfIdleAsync(TableType.Ref, Keyspace, TestBucket, TimeSpan.FromMilliseconds(1.0), CancellationToken.None);
+			Assert.IsTrue(dehydrated, "an idle partition should be dehydrated");
+			Assert.IsFalse(tableService.IsPrefixHydrated(TableType.Ref, Keyspace, TestBucket));
+
+			// age a segment so GC actually collects something and reports that it did
+			Assert.AreEqual(1, AgeOutOldestSegments(1), "expected a closed segment to age out");
+			await tableService.RunGarbageCollectionAsync(TableType.Ref, Keyspace, TestBucket, CancellationToken.None);
+
+			Assert.IsFalse(tableService.IsPrefixHydrated(TableType.Ref, Keyspace, TestBucket),
+				"garbage collection must not hydrate a partition that was not resident");
+		}
+
+		/// <summary>
+		/// A resident partition stays hydrated for the whole rebuild, so no request ever blocks on it, and the records
+		/// held in surviving segments remain readable.
+		/// </summary>
+		[TestMethod]
+		public async Task RebuildKeepsPartitionHydratedAndPreservesSurvivingRecordsAsync()
+		{
+			RefId aging = RefId.FromName("agingRecord");
+			RefId surviving = RefId.FromName("survivingRecord");
+			const string SurvivingContents = "this record lives in a segment that is not collected";
+
+			await SubmitReferenceAsync(aging, "this record only exists in the collected segment");
+			await FlushLogAsync();
+			await SubmitReferenceAsync(surviving, SurvivingContents);
+			await FlushLogAsync();
+
+			IDataStoreTableService tableService = _server!.Services.GetRequiredService<IDataStoreTableService>();
+			Assert.IsTrue(tableService.IsPrefixHydrated(TableType.Ref, Keyspace, TestBucket), "partition should be resident after the writes");
+
+			Assert.AreEqual(1, AgeOutOldestSegments(1), "expected the oldest segment to age out");
+			await tableService.RunGarbageCollectionAsync(TableType.Ref, Keyspace, TestBucket, CancellationToken.None);
+
+			Assert.IsTrue(tableService.IsPrefixHydrated(TableType.Ref, Keyspace, TestBucket),
+				"the partition must never leave the hydrated state during a rebuild");
+			await VerifyReferenceAsync(surviving, SurvivingContents);
+		}
+
+		/// <summary>
+		/// The write window the dirty-key tracking exists for. The rebuild reads the log into a shadow store, so a
+		/// write that lands after that read cannot be in it - the segment file list is snapshotted once up front and
+		/// the open segment is skipped. Without the reconcile pass the swap would silently revert such a write.
+		/// </summary>
+		[TestMethod]
+		public async Task WritesDuringRebuildSurviveTheSwapAsync()
+		{
+			RefId updated = RefId.FromName("updatedDuringRebuild");
+			RefId created = RefId.FromName("createdDuringRebuild");
+			const string StaleContents = "the value the rebuild reads out of the log";
+			const string UpdatedContents = "the newer value written while the rebuild was running";
+			const string CreatedContents = "a record that did not exist when the rebuild started";
+
+			await SubmitReferenceAsync(updated, StaleContents);
+			await FlushLogAsync();
+			await SubmitReferenceAsync(RefId.FromName("agingRecord"), "collected");
+			await FlushLogAsync();
+
+			IDataStoreTableService tableService = _server!.Services.GetRequiredService<IDataStoreTableService>();
+			Assert.AreEqual(1, AgeOutOldestSegments(1), "expected the oldest segment to age out");
+
+			DataStoreRebuildTestHooks.BeforeSwapAsync = async () =>
+			{
+				// one shot: these writes themselves trigger no further rebuild, but do not re-enter regardless
+				DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+				await SubmitReferenceAsync(updated, UpdatedContents);
+				await SubmitReferenceAsync(created, CreatedContents);
+			};
+
+			await tableService.RunGarbageCollectionAsync(TableType.Ref, Keyspace, TestBucket, CancellationToken.None);
+
+			Assert.IsNull(DataStoreRebuildTestHooks.BeforeSwapAsync, "the rebuild should have run and invoked the hook");
+
+			// Without the dirty-key reconcile the swap publishes the shadow built purely from the log, reverting this
+			// to StaleContents and dropping `created` entirely.
+			await VerifyReferenceAsync(updated, UpdatedContents);
+			await VerifyReferenceAsync(created, CreatedContents);
+		}
+
+		/// <summary>
+		/// A rebuild must leave exactly the state a cold hydration of the same log would produce - nothing extra held
+		/// over from the old store, nothing dropped.
+		/// </summary>
+		[TestMethod]
+		public async Task RebuiltStateMatchesFreshHydrationAsync()
+		{
+			RefId[] keys =
+			{
+				RefId.FromName("recordOne"),
+				RefId.FromName("recordTwo"),
+				RefId.FromName("recordThree"),
+			};
+
+			await SubmitReferenceAsync(RefId.FromName("agingRecord"), "collected");
+			await FlushLogAsync();
+			foreach (RefId key in keys)
+			{
+				await SubmitReferenceAsync(key, $"contents of {key}");
+			}
+			await FlushLogAsync();
+
+			IDataStoreTableService tableService = _server!.Services.GetRequiredService<IDataStoreTableService>();
+			Assert.AreEqual(1, AgeOutOldestSegments(1), "expected the oldest segment to age out");
+			await tableService.RunGarbageCollectionAsync(TableType.Ref, Keyspace, TestBucket, CancellationToken.None);
+
+			HashSet<RefId> afterRebuild = await ReadPresentKeysAsync(keys);
+
+			// force a cold hydration of the same log and compare
+			await Task.Delay(100);
+			Assert.IsTrue(await tableService.DehydratePrefixIfIdleAsync(TableType.Ref, Keyspace, TestBucket, TimeSpan.FromMilliseconds(1.0), CancellationToken.None));
+			HashSet<RefId> afterFreshHydration = await ReadPresentKeysAsync(keys);
+
+			CollectionAssert.AreEquivalent(afterRebuild.ToList(), afterFreshHydration.ToList(),
+				"the rebuilt partition should hold exactly what a fresh hydration of the same log holds");
+			Assert.AreEqual(keys.Length, afterRebuild.Count, "every record in a surviving segment should still be present");
+		}
+
+		/// <summary>Which of <paramref name="keys"/> are currently readable.</summary>
+		private async Task<HashSet<RefId>> ReadPresentKeysAsync(IEnumerable<RefId> keys)
+		{
+			HashSet<RefId> present = new HashSet<RefId>();
+			foreach (RefId key in keys)
+			{
+				HttpResponseMessage response = await _httpClient!.GetAsync(new Uri($"api/v1/refs/{TestNamespaceName}/{TestBucket}/{key}.raw", UriKind.Relative));
+				if (response.StatusCode == HttpStatusCode.OK)
+				{
+					present.Add(key);
+					continue;
+				}
+
+				if (response.StatusCode != HttpStatusCode.NotFound)
+				{
+					throw new Exception("Unknown error when determining if key was present");
+				}
+			}
+
+			return present;
+		}
+
+		/// <summary>
+		/// Closes the current segment so its entries become readable by a rebuild's enumeration - which deliberately
+		/// skips the segment still open for writing.
+		/// </summary>
+		private async Task FlushLogAsync()
+		{
+			IDataStoreTableLogService logService = _server!.Services.GetRequiredService<IDataStoreTableLogService>();
+			await logService.GetLogFor(Keyspace, TableType.Ref, TestBucket).FlushAsync();
+		}
+
+		/// <summary>
+		/// Backdates the <paramref name="count"/> oldest closed segments past the GC cutoff so the next collection
+		/// deletes them (and therefore reports that it collected something).
+		/// </summary>
+		private int AgeOutOldestSegments(int count)
+		{
+			IDataStoreTableLogService logService = _server!.Services.GetRequiredService<IDataStoreTableLogService>();
+			FilesystemDataStoreTableLog log = (FilesystemDataStoreTableLog)logService.GetLogFor(Keyspace, TableType.Ref, TestBucket);
+			DirectoryInfo stateDirectory = log.GetStateDirectory();
+
+			Assert.IsTrue(stateDirectory.Exists, $"expected segment directory {stateDirectory.FullName} to exist");
+
+			FileInfo[] segments = stateDirectory.EnumerateFiles("*.bulk").OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
+			DateTime aged = DateTime.UtcNow.AddDays(-365);
+
+			int agedCount = 0;
+			foreach (FileInfo segment in segments.Take(count))
+			{
+				segment.LastWriteTimeUtc = aged;
+				agedCount++;
+			}
+
+			return agedCount;
+		}
+
+		private async Task SubmitReferenceAsync(RefId key, string objectContents)
+		{
+			byte[] data = Encoding.ASCII.GetBytes(objectContents);
+			BlobId objectHash = BlobId.FromBlob(data);
+
+			using HttpContent requestContent = new ByteArrayContent(data);
+			requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+			requestContent.Headers.Add(CommonHeaders.HashHeaderName, objectHash.ToString());
+
+			HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespaceName}/{TestBucket}/{key}", UriKind.Relative), requestContent);
+			await result.EnsureSuccessStatusCodeWithMessageAsync();
+		}
+
+		private async Task VerifyReferenceAsync(RefId key, string objectContents)
+		{
+			byte[] data = Encoding.ASCII.GetBytes(objectContents);
+			BlobId objectHash = BlobId.FromBlob(data);
+
+			HttpResponseMessage getResponse = await _httpClient!.GetAsync(new Uri($"api/v1/refs/{TestNamespaceName}/{TestBucket}/{key}.raw", UriKind.Relative));
+			await getResponse.EnsureSuccessStatusCodeWithMessageAsync();
+			await using MemoryStream ms = new MemoryStream();
+			await getResponse.Content.CopyToAsync(ms);
+
+			byte[] roundTrippedBuffer = ms.ToArray();
+			Assert.AreEqual(objectContents, Encoding.ASCII.GetString(roundTrippedBuffer));
+			Assert.AreEqual(objectHash, BlobId.FromBlob(roundTrippedBuffer));
+		}
+	}
+}
