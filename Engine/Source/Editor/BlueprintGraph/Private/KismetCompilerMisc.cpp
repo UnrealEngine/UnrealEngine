@@ -2069,7 +2069,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 				while(Context)
 				{
 					// Check for assignment only to private object variables
-					if(Context->AssociatedVarProperty && !FBlueprintEditorUtils::IsPropertyPrivate(InTerm->AssociatedVarProperty))
+					if(Context->AssociatedVarProperty && !FBlueprintEditorUtils::IsPropertyPrivate(Context->AssociatedVarProperty))
 					{
 						if(Context->Context == nullptr && Context->IsInstancedVarTerm() && Context->IsObjectContextType())
 						{
