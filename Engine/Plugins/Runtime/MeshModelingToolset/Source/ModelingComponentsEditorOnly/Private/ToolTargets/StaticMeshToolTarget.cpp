@@ -217,7 +217,7 @@ bool UStaticMeshReadOnlyToolTarget::CommitMaterialSetUpdate(UStaticMesh* StaticM
 		return false;
 	}
 
-	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))
+	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")) || StaticMeshIn->GetPathName().StartsWith(TEXT("/VerseEngineAssets/")))
 	{
 		UE_LOGF(LogTemp, Warning, "CANNOT MODIFY BUILT-IN ENGINE ASSET %ls", *StaticMeshIn->GetPathName());
 		return false;
@@ -410,7 +410,7 @@ void UStaticMeshToolTarget::CommitMeshDescription(UStaticMesh* StaticMeshIn, con
 		UE_LOGF(LogGeometry, Warning, "UStaticMeshToolTarget::CommitMeshDescription: invalid Target LOD, must specify explicit LOD");
 		return;
 	}
-	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))
+	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")) || StaticMeshIn->GetPathName().StartsWith(TEXT("/VerseEngineAssets/")))
 	{
 		DisplayCriticalWarningMessage(FString::Printf(TEXT("CANNOT MODIFY BUILT-IN ENGINE ASSET %s"), *StaticMeshIn->GetPathName()));
 		return;
@@ -579,7 +579,8 @@ bool UStaticMeshToolTargetFactory::CanWriteToSource(const UObject* SourceObject)
 {
 	if (const UStaticMesh* StaticMesh = GetValid(Cast<UStaticMesh>(SourceObject)))
 	{
-		return !StaticMesh->GetPathName().StartsWith(TEXT("/Engine/"));
+		const FString PathName = StaticMesh->GetPathName();
+		return !PathName.StartsWith(TEXT("/Engine/")) && !PathName.StartsWith(TEXT("/VerseEngineAssets/"));
 	}
 	return false;
 }

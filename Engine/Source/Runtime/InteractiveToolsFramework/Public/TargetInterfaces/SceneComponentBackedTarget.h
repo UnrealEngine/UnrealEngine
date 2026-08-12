@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
+#include "TargetInterfaces/SceneObjectTarget.h"
 
 #include "SceneComponentBackedTarget.generated.h"
 
@@ -13,12 +14,12 @@ class AActor;
 struct FHitResult;
 
 UINTERFACE(MinimalAPI)
-class USceneComponentBackedTarget : public UInterface
+class USceneComponentBackedTarget : public USceneObjectTarget
 {
 	GENERATED_BODY()
 };
 
-class ISceneComponentBackedTarget
+class ISceneComponentBackedTarget : public ISceneObjectTarget
 {
 	GENERATED_BODY()
 
@@ -29,17 +30,5 @@ public:
 
 	/** @return the Actor that owns this Component */
 	virtual AActor* GetOwnerActor() const = 0;
-
-	/**
-	 * Set the visibility of the Component associated with this Source (ie to hide during Tool usage)
-	 * @param bVisible desired visibility
-	 */
-	virtual void SetOwnerVisibility(bool bVisible) const = 0;
-
-	/**
-	 * @return the transform on this component
-	 * @todo Do we need to return a list of transforms here?
-	 */
-	virtual FTransform GetWorldTransform() const = 0;
 };
 

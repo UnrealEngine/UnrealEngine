@@ -25,6 +25,10 @@ namespace ToolBuilderUtil
 	INTERACTIVETOOLSFRAMEWORK_API
 	TArray<UActorComponent*> FindAllComponents(const FToolBuilderState& InputState, const TFunction<bool(UActorComponent*)>& Predicate);
 
+	/** All selected objects: includes all components that pass predicate found via FindAllComponents and any objects in SelectedNonActorObjects that pass predicate. */
+	INTERACTIVETOOLSFRAMEWORK_API
+	TArray<UObject*> FindAllObjects(const FToolBuilderState& InputState, const TFunction<bool(UObject*)>& Predicate);
+
 	// @todo not sure that actors with multiple components are handled properly...
 	/** Count number of components of given type. If Component selection is not empty, returns that count, otherwise counts in all selected Actors */
 	template<typename ComponentType>

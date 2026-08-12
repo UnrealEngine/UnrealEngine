@@ -39,7 +39,9 @@
 #include "TargetInterfaces/MaterialProvider.h"
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
-#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "TargetInterfaces/SceneObjectTarget.h"
+#include "TargetInterfaces/DynamicMeshCommitter.h"
+#include "TargetInterfaces/DynamicMeshProvider.h"
 #include "ToolActivities/PolyEditActivityContext.h"
 #include "ToolActivities/PolyEditExtrudeActivity.h"
 #include "ToolActivities/PolyEditExtrudeEdgeActivity.h"
@@ -440,6 +442,16 @@ void UEditMeshPolygonsToolBuilder::InitializeNewTool(USingleTargetWithSelectionT
 	}
 }
 
+const FToolTargetTypeRequirements& UEditMeshPolygonsToolBuilder::GetTargetRequirements() const
+{
+	static FToolTargetTypeRequirements TypeRequirements({
+		UMaterialProvider::StaticClass(),
+		UDynamicMeshCommitter::StaticClass(),
+		UDynamicMeshProvider::StaticClass(),
+		USceneObjectTarget::StaticClass()
+		});
+	return TypeRequirements;
+}
 
 bool UEditMeshPolygonsActionModeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {

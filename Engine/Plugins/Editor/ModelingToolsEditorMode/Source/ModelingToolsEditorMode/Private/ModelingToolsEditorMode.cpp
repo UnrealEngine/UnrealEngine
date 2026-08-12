@@ -337,6 +337,12 @@ void UModelingToolsEditorMode::Enter()
 		// This check for editability is pretty much the same as the filtering that happens for component outliner in
 		//  ShouldAddInstancedActorComponent inside SSCSEditor::BuildSubTreeForActorNode
 		const UActorComponent* ActorComp = Cast<UActorComponent>(InputObject);
+		// The editability check only applies to ActorComponents, it is not applied to other input object types (e.g. Scene Graph entities)
+		// TODO: Once we have concept of non-editability for entities, add logic to check for and filter on entity editability
+		if (ActorComp == nullptr)
+		{
+			return true;
+		}
 		const USceneComponent* SceneComp = Cast<USceneComponent>(ActorComp);
 		const USceneComponent* ParentSceneComp = SceneComp != nullptr ? SceneComp->GetAttachParent() : nullptr;
 		// Only consider the attach parent for the editability check if it's on the same actor, not for the actor-attached-to-actor case

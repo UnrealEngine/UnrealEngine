@@ -61,6 +61,8 @@ struct FToolBuilderState
 	TArray<AActor*> SelectedActors;
 	/** Current selected Components. May be empty or nullptr. */
 	TArray<UActorComponent*> SelectedComponents;
+	/** Currently selected Objects that are neither Actors nor ActorComponents,(e.g. Scene Graph entities). May be empty. */
+	TArray<UObject*> SelectedNonActorObjects;
 
 	UE_DEPRECATED(5.1, "This has moved to a context object. See IAssetEditorContextInterface")
 	TWeakObjectPtr<UTypedElementSelectionSet> TypedElementSelectionSet;

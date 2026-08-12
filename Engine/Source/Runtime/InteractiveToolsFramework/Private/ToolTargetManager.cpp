@@ -110,7 +110,7 @@ UToolTarget* UToolTargetManager::BuildTarget(UObject* SourceObject, const FToolT
 int32 UToolTargetManager::CountSelectedAndTargetable(const FToolBuilderState& SceneState, const FToolTargetTypeRequirements& TargetType) const
 {
 	return CountSelectedAndTargetableWithPredicate(SceneState, TargetType, 
-		// We currently only ever get components out of our scene state, so it is ok to
+		// We currently only call the predicate on actor components from our scene state, so it is ok to
 		//  use the predicate that takes an actor component
 		[](UActorComponent& Component) { return true; });
 }
@@ -173,11 +173,14 @@ int32 UToolTargetManager::CountSelectedAndTargetableWithPredicate(const FToolBui
 {
 	// Gather input objects
 	TArray<UObject*> InputObjects;
-	InputObjects.Append(ToolBuilderUtil::FindAllComponents(SceneState, [this, &ComponentPred](UActorComponent* Component)
+	InputObjects.Append(ToolBuilderUtil::FindAllObjects(SceneState, [this, &ComponentPred](UObject* Object)
 	{
-		return Component 
-			&& (!InputFilterFunction || InputFilterFunction(Component)) 
-			&& ComponentPred(*Component);
+		// All objects must pass the InputFilterFunction if assigned and all components must pass ComponentPred
+		// Currently, non-component objects are dependent on their factories instead of ComponentPred for gating.
+		UActorComponent* ComponentCastObject = Cast<UActorComponent>(Object);
+		return Object
+			&& (!InputFilterFunction || InputFilterFunction(Object))
+			&& (!ComponentCastObject || ComponentPred(*ComponentCastObject));
 	}));
 
 	int32 Count = 0;
@@ -204,15 +207,17 @@ UToolTarget* UToolTargetManager::BuildFirstSelectedTargetable(const FToolBuilder
 {
 	// Gather input objects
 	TArray<UObject*> InputObjects;
-	InputObjects.Append(ToolBuilderUtil::FindAllComponents(SceneState, [this](UActorComponent* Component)
+	InputObjects.Append(ToolBuilderUtil::FindAllObjects(SceneState, [this](UObject* Object)
 	{
-		return Component && (!InputFilterFunction || InputFilterFunction(Component));
+		return Object && (!InputFilterFunction || InputFilterFunction(Object));
 	}));
 
-	// InputObjects is in selection order and is not mutated here, so an input's index is its
-	// selection index. Pick the factory that would claim the earliest-selected input so that
+	// InputObjects' order is components and then non-actor objects, each group in selection order
+	// Pick the factory that would claim the earliest-selected input so that
 	// "first targetable" means first in selection order, not first in factory registration order.
 	// Ties (an input claimable by multiple factories) resolve to the earliest-registered factory.
+	// TODO: restore true combined selection order before any builder that accepts non-component
+	// targets is allowed more than one targetable input.
 	UToolTargetFactory* FirstFactory = nullptr;
 	int32 FirstIndex = MAX_int32;
 	TArray<bool> Used;
@@ -243,9 +248,9 @@ TArray<TObjectPtr<UToolTarget>> UToolTargetManager::BuildAllSelectedTargetable(c
 {
 	// Gather input objects
 	TArray<UObject*> InputObjects;
-	InputObjects.Append(ToolBuilderUtil::FindAllComponents(SceneState, [this](UActorComponent* Component)
+	InputObjects.Append(ToolBuilderUtil::FindAllObjects(SceneState, [this](UObject* Object)
 	{
-		return Component && (!InputFilterFunction || InputFilterFunction(Component));
+		return Object && (!InputFilterFunction || InputFilterFunction(Object));
 	}));
 
 	// Targets are built factory-by-factory (in factory registration order), but some tools

@@ -70,6 +70,7 @@
 
 // for editor selection queries
 #include "Selection.h"
+#include "Tools/AssetEditorContextInterface.h"
 
 #if ENABLE_STYLUS_SUPPORT
 #include "ModelingStylusInputHandler.h"
@@ -491,6 +492,21 @@ void FModelingToolsEditorModeToolkit::RegisterPalettes()
 			FText ExtensionName = Extensions[k]->GetExtensionName();
 			FText SectionName = Extensions[k]->GetToolSectionName();
 
+			TArray<TSharedPtr<FUICommandInfo>> PaletteItems;
+			FExtensionToolQueryInfo ExtensionQueryInfo;
+			ExtensionQueryInfo.bIsInfoQueryOnly = true;
+			TArray<FExtensionToolDescription> ToolSet;
+			Extensions[k]->GetExtensionTools(ExtensionQueryInfo, ToolSet);
+			// Extensions may contribute only tool targets. If no extension tools are provided, do not add to pallete.
+			if (ToolSet.IsEmpty())
+			{
+				continue;
+			}
+			for (const FExtensionToolDescription& ToolInfo : ToolSet)
+			{
+				PaletteItems.Add(ToolInfo.ToolCommand);
+			}
+
 			FModelingModeExtensionExtendedInfo ExtensionExtendedInfo;
 			bool bHasExtendedInfo = Extensions[k]->GetExtensionExtendedInfo(ExtensionExtendedInfo);
 
@@ -506,16 +522,6 @@ void FModelingToolsEditorModeToolkit::RegisterPalettes()
 				PaletteCommand = FModelingToolsManagerCommands::RegisterExtensionPaletteCommand(
 					FName(ExtensionName.ToString()),
 					SectionName, UseTooltipText, FSlateIcon());
-			}
-
-			TArray<TSharedPtr<FUICommandInfo>> PaletteItems;
-			FExtensionToolQueryInfo ExtensionQueryInfo;
-			ExtensionQueryInfo.bIsInfoQueryOnly = true;
-			TArray<FExtensionToolDescription> ToolSet;
-			Extensions[k]->GetExtensionTools(ExtensionQueryInfo, ToolSet);
-			for (const FExtensionToolDescription& ToolInfo : ToolSet)
-			{
-				PaletteItems.Add(ToolInfo.ToolCommand);
 			}
 
 			ToolkitBuilder->AddPalette(
@@ -2741,9 +2747,14 @@ bool FModelingToolsEditorModeToolkit::EngineAssetsSelected() const
 {
 	auto HasEngineAsset = [](UStaticMeshComponent* SMC) -> bool
 	{
-		UStaticMesh* StaticMesh = SMC->GetStaticMesh();
-		return StaticMesh && StaticMesh->GetPathName().StartsWith(TEXT("/Engine/"));
+		if (UStaticMesh* StaticMesh = SMC->GetStaticMesh())
+		{
+			FString PathName = StaticMesh->GetPathName();
+			return PathName.StartsWith(TEXT("/Engine/")) || PathName.StartsWith(TEXT("/VerseEngineAssets/"));
+		}
+		return false;
 	};
+
 	bool bFoundEngineAssets = false;
 	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
 	{
@@ -2753,14 +2764,21 @@ bool FModelingToolsEditorModeToolkit::EngineAssetsSelected() const
 			bFoundEngineAssets = bFoundEngineAssets || HasEngineAsset(SMC);
 		});
 	}
+	if (bFoundEngineAssets)
+	{
+		return true;
+	}
 	for (FSelectionIterator It(GEditor->GetSelectedComponentIterator()); It; ++It)
 	{
 		if (UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(*It))
 		{
-			bFoundEngineAssets = bFoundEngineAssets || HasEngineAsset(SMC);
+			if (HasEngineAsset(SMC))
+			{
+				return true;
+			}
 		}
 	}
-	return bFoundEngineAssets;
+	return false;
 }
 
 

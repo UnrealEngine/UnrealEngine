@@ -164,6 +164,18 @@ public:
 		StateOut.World = EditorModeManager->GetWorld();
 		EditorModeManager->GetSelectedActors()->GetSelectedObjects(StateOut.SelectedActors);
 		EditorModeManager->GetSelectedComponents()->GetSelectedObjects(StateOut.SelectedComponents);
+		// Includes any non-Actor or non-ActorComponent selected objects (e.g. Scene Graph entities)
+		if (const UTypedElementSelectionSet* SelectionSet = EditorModeManager->GetEditorSelectionSet())
+		{
+			SelectionSet->ForEachSelectedObject([&StateOut](UObject* Object)
+				{
+					if (Object && !Object->IsA<AActor>() && !Object->IsA<UActorComponent>())
+					{
+						StateOut.SelectedNonActorObjects.Add(Object);
+					}
+					return true;
+				});
+		}
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		StateOut.TypedElementSelectionSet = EditorModeManager->GetEditorSelectionSet();

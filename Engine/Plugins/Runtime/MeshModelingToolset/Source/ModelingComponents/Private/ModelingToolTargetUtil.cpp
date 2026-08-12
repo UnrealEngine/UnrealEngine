@@ -10,6 +10,7 @@
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "TargetInterfaces/AssetBackedTarget.h"
+#include "TargetInterfaces/SceneObjectTarget.h"
 #include "TargetInterfaces/SkeletalMeshBackedTarget.h"
 #include "TargetInterfaces/StaticMeshBackedTarget.h"
 #include "TargetInterfaces/DynamicMeshSource.h"
@@ -127,7 +128,7 @@ FString UE::ToolTarget::GetHumanReadableName(UToolTarget* Target)
 
 bool UE::ToolTarget::HideSourceObject(UToolTarget* Target)
 {
-	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
+	ISceneObjectTarget* TargetComponent = Cast<ISceneObjectTarget>(Target);
 	if (TargetComponent)
 	{
 		TargetComponent->SetOwnerVisibility(false);
@@ -139,7 +140,7 @@ bool UE::ToolTarget::HideSourceObject(UToolTarget* Target)
 
 bool UE::ToolTarget::ShowSourceObject(UToolTarget* Target)
 {
-	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
+	ISceneObjectTarget* TargetComponent = Cast<ISceneObjectTarget>(Target);
 	if (TargetComponent)
 	{
 		TargetComponent->SetOwnerVisibility(true);
@@ -165,7 +166,7 @@ bool UE::ToolTarget::SetSourceObjectVisible(UToolTarget* Target, bool bVisible)
 
 FTransform3d UE::ToolTarget::GetLocalToWorldTransform(UToolTarget* Target)
 {
-	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
+	ISceneObjectTarget* TargetComponent = Cast<ISceneObjectTarget>(Target);
 	if (TargetComponent)
 	{
 		return (FTransform3d)TargetComponent->GetWorldTransform();

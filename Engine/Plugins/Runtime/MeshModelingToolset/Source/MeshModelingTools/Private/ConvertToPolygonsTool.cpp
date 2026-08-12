@@ -17,6 +17,9 @@
 #include "DynamicMeshEditor.h"
 #include "DynamicSubmesh3.h"
 #include "MeshRegionBoundaryLoops.h"
+#include "TargetInterfaces/DynamicMeshCommitter.h"
+#include "TargetInterfaces/DynamicMeshProvider.h"
+#include "TargetInterfaces/SceneObjectTarget.h"
 #include "Util/ColorConstants.h"
 #include "Polygroups/PolygroupUtil.h"
 #include "Util/ColorConstants.h"
@@ -55,6 +58,17 @@ bool UConvertToPolygonsToolBuilder::CanBuildTool(const FToolBuilderState& SceneS
 	return USingleTargetWithSelectionToolBuilder::CanBuildTool(SceneState) &&
 		SceneState.TargetManager->CountSelectedAndTargetableWithPredicate(SceneState, GetTargetRequirements(),
 			[](UActorComponent& Component) { return !ToolBuilderUtil::IsVolume(Component); }) >= 1;
+}
+
+const FToolTargetTypeRequirements& UConvertToPolygonsToolBuilder::GetTargetRequirements() const
+{
+	static FToolTargetTypeRequirements TypeRequirements({
+		UMaterialProvider::StaticClass(),
+		UDynamicMeshCommitter::StaticClass(),
+		UDynamicMeshProvider::StaticClass(),
+		USceneObjectTarget::StaticClass()
+		});
+	return TypeRequirements;
 }
 
 class FConvertToPolygonsOp : public  FDynamicMeshOperator

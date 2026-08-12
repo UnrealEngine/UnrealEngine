@@ -351,7 +351,7 @@ bool UStaticMeshComponentToolTargetFactory::CanWriteToSource(const UObject* Sour
 	const UStaticMesh* StaticMesh = SourceToStaticMesh(Source);
 	if (StaticMesh)
 	{
-		return !StaticMesh->GetPathName().StartsWith(TEXT("/Engine/"));
+		return !StaticMesh->GetPathName().StartsWith(TEXT("/Engine/")) && !StaticMesh->GetPathName().StartsWith(TEXT("/VerseEngineAssets/"));
 	}
 	return false;
 }

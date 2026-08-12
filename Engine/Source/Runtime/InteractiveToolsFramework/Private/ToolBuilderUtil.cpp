@@ -83,6 +83,21 @@ TArray<UActorComponent*> ToolBuilderUtil::FindAllComponents(const FToolBuilderSt
 	}
 }
 
+TArray<UObject*> ToolBuilderUtil::FindAllObjects(const FToolBuilderState& InputState, const TFunction<bool(UObject*)>& Predicate)
+{
+	TArray<UObject*> FoundObjects;
+	FoundObjects.Append(FindAllComponents(InputState, [&Predicate](UActorComponent* Component) { return Predicate(Component); }));
+	// SelectedNonActorObjects contains only non-actor and non-actor-component objects so there should be no duplicates added here 
+	for (UObject* Object : InputState.SelectedNonActorObjects)
+	{
+		if (Object && Predicate(Object))
+		{
+			FoundObjects.Add(Object);
+		}
+	}
+	return FoundObjects;
+}
+
 
 void ToolBuilderUtil::EnumerateComponents(const FToolBuilderState& InputState, TFunctionRef<void(UActorComponent*)> ComponentFunc)
 {

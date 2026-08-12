@@ -35,6 +35,8 @@ public:
 	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
 	virtual bool RequiresInputSelection() const override { return false; }
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+protected:
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 

@@ -121,6 +121,10 @@
 		{
 			"Name": "EntityModifiers",
 			"Type": "Runtime"
+		},
+		{
+			"Name": "EntityInteractiveTools",
+			"Type": "Editor"
 		}
 	],
 	"Plugins": [
@@ -212,6 +216,16 @@
 		{
 			"Name": "UAFControlRig",
 			"Enabled": true
+		},
+		{
+			"Name": "MeshModelingToolset",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "ModelingToolsEditorMode",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		}
 	],
 	"IsExperimentalVersion": false
