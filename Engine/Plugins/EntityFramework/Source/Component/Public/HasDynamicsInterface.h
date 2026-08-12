@@ -4,6 +4,7 @@
 
 #include "SceneGraph.has_dynamics.gen.h"
 #include "SceneGraph.has_dynamics_impl.gen.h"
+#include "SpatialMath/Vector3.h"
 
 #define UE_API COMPONENT_API
 
