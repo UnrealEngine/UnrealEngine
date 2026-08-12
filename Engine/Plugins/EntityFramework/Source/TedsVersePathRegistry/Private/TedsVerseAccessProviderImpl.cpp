@@ -25,8 +25,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTedsVerseAccess, Log, All);
 
-using namespace UE::Editor::DataStorage;
-
 namespace
 {
 	// Verbose logging of access checks. Off by default; flip to 1 to trace every
@@ -43,8 +41,13 @@ namespace
 	// VersePathChildOf + FVersePathNameSegmentColumn (covers stub rows). Returns
 	// a row-id placeholder when no path can be derived. Output is normalized so
 	// it matches the key actually stored in VersePathMappingDomain.
-	FString DebugGetVersePathForRow(const ICoreProvider& Storage, RowHandle Row, RelationTypeHandle ChildOfRelation)
+	FString DebugGetVersePathForRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle Row,
+		UE::Editor::DataStorage::RelationTypeHandle ChildOfRelation)
 	{
+		using namespace UE::Editor::DataStorage;
+
 		if (Row == InvalidRowHandle)
 		{
 			return FString(TEXT("<invalid>"));
@@ -96,8 +99,10 @@ namespace
 		return FString(Builder);
 	}
 
-	const TCHAR* ResultToString(EAccessResult Result)
+	const TCHAR* ResultToString(UE::Editor::DataStorage::EAccessResult Result)
 	{
+		using namespace UE::Editor::DataStorage;
+
 		switch (Result)
 		{
 		case EAccessResult::Full: return TEXT("Full");
@@ -109,12 +114,14 @@ namespace
 
 	// Walk up via GetRelationObject(VersePathChildOf); returns the first row for which Predicate is true.
 	template <typename PredicateType>
-	RowHandle FindEnclosingRow(
-		const ICoreProvider& Storage,
-		RelationTypeHandle ChildOfRelation,
-		RowHandle Row,
+	UE::Editor::DataStorage::RowHandle FindEnclosingRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RelationTypeHandle ChildOfRelation,
+		UE::Editor::DataStorage::RowHandle Row,
 		PredicateType&& Predicate)
 	{
+		using namespace UE::Editor::DataStorage;
+
 		RowHandle Current = Row;
 		for (int32 Guard = 0; Current != InvalidRowHandle && Guard < 64; ++Guard)
 		{
@@ -159,7 +166,7 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FAccessProviderImpl(const FI
 {
 }
 
-RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::FindEnclosingModule(ICoreProvider& Storage, RowHandle Row) const
+UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::FindEnclosingModule(ICoreProvider& Storage, RowHandle Row) const
 {
 	return FindEnclosingRow(Storage, VersePathChildOfRelation, Row, [&Storage](RowHandle Candidate)
 		{
@@ -167,7 +174,7 @@ RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::FindEnclosingModul
 		});
 }
 
-RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::FindEnclosingScopeClass(ICoreProvider& Storage, RowHandle Row) const
+UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::FindEnclosingScopeClass(ICoreProvider& Storage, RowHandle Row) const
 {
 	return FindEnclosingRow(Storage, VersePathChildOfRelation, Row, [&Storage](RowHandle Candidate)
 		{
@@ -178,6 +185,8 @@ RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::FindEnclosingScope
 
 UE::Editor::DataStorage::RelationTypeHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::SelectGrantsRelation(EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	switch (Verb)
 	{
 	case EAccessVerb::Read: return VersePathGrantsReadAccessRelation;
@@ -194,6 +203,8 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 	EVerseAccessLevel Level,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	const bool bLog = GTedsVprAccessLogVerbose != 0;
 	const TCHAR* VerbStr = TEXT("?");
 	FString ScopeRowPath, TargetRowPath;
@@ -350,6 +361,8 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	RowHandle TargetRow,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (ScopeRow == InvalidRowHandle || TargetRow == InvalidRowHandle)
 	{
 		return false;
@@ -414,7 +427,7 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	return ResolveScopedAccess(Storage, ScopeRow, TargetRow, Level, Verb);
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle FieldRow,
@@ -463,6 +476,8 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 	RowHandle FieldRow,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (HasFieldAccessColumnForVerb(Storage, FieldRow, Verb))
 	{
 		return FFieldAccessSource{ FieldRow };
@@ -547,12 +562,14 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 	return FFieldAccessSource{};
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAccess(
+UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAccess(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle FieldRow,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	// Non-var fields are not writable at all. Var-ness describes the field being asked about, so it
 	// is read off FieldRow rather than off whatever row supplies the level, and it is checked first
 	// so a let-bound field costs no archetype resolution.
@@ -632,7 +649,7 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAcce
 		: EAccessResult::Hidden;
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckDeclaredType(
+UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckDeclaredType(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle FieldRow,
@@ -649,12 +666,14 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckDeclaredT
 	return EAccessResult::Full;
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle FieldRow,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	// VerseFieldValueOf direction: Value=Subject, Field=Object.
 	const RelationTypeHandle ValueRelation = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
 	const RowHandle ValueRow = Storage.GetRelationSubject(ValueRelation, FieldRow);
@@ -677,11 +696,13 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValu
 	return CheckTypeComposed(Storage, ScopeRow, ValueTypeRow, ValueVersePathRow, Verb);
 }
 
-RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveVersePathForTypeInfo(
+UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveVersePathForTypeInfo(
 	ICoreProvider& Storage,
 	RowHandle TypeInfoRow,
 	const TCHAR* DebugContext) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	// TypeInfo type-mapping-domain rows don't carry the FVerse*AccessColumn family -- those live
 	// on VPR-mirrored VersePath rows. Bridge via FTypeInfoVersePathColumn (stamped by
 	// TedsTypeInfoFactory) VersePathMappingDomain lookup. Returns InvalidRowHandle on any
@@ -709,7 +730,7 @@ RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveVersePathFo
 	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathStr));
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Combine(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Combine(
 	EAccessResult Phase2Declared, const FVerseAccessResult& Phase3Value)
 {
 	// Underlying enum order is Hidden(0) < Partial(1) < Full(2); pick the more restrictive.
@@ -761,13 +782,15 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::TypeAccessibleAtRow(
 	return ResolveScopedAccess(Storage, ScopeRow, TypeRow, Level, Verb);
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeComposed(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeComposed(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle TypeInfoRow,
 	RowHandle VersePathRow,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	// TypeInfo rows drive the ancestor walk (TypeInfo::ClassHierarchyName)
 	// while VersePath rows carry the FVerse{Read,Write,Constructor}AccessColumn data consulted by
 	// TypeAccessibleAtRow. There is no TEDS relation linking the two today, so callers are
@@ -864,12 +887,14 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckType
 	return FVerseAccessResult{};
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle TargetRow,
 	EAccessVerb Verb) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	const bool bLog = GTedsVprAccessLogVerbose != 0;
 	if (bLog)
 	{
@@ -958,13 +983,13 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	return FVerseAccessResult{};
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanRead(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanRead(
 	ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const
 {
 	return Dispatch(Storage, ScopeRow, TargetRow, EAccessVerb::Read);
 }
 
-FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanConstruct(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanConstruct(
 	ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const
 {
 	return Dispatch(Storage, ScopeRow, TargetRow, EAccessVerb::Construct);

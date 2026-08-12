@@ -9,8 +9,6 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "IVerseAccessSpecifierProvider.h"
 
-using namespace UE::Editor::DataStorage;
-
 namespace UE::Editor::DataStorage::VersePathRowUtils
 {
 	FStringView GetVersePathLastSegment(FStringView Path)

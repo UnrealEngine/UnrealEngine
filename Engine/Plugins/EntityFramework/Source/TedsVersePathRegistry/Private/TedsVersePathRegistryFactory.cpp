@@ -16,13 +16,10 @@
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
-using namespace UE::Editor::DataStorage;
-using namespace UE::VersePathRegistry;
-
 UTedsVersePathRegistryFactory::UTedsVersePathRegistryFactory() = default;
 UTedsVersePathRegistryFactory::~UTedsVersePathRegistryFactory() = default;
 
-IVerseAccessSpecifierProvider& UTedsVersePathRegistryFactory::GetAccessProvider() const
+UE::Editor::DataStorage::IVerseAccessSpecifierProvider& UTedsVersePathRegistryFactory::GetAccessProvider() const
 {
 	check(AccessProvider);
 	return *AccessProvider;
@@ -33,8 +30,12 @@ void UTedsVersePathRegistryFactory::PreRegister(ICoreProvider& InDataStorage)
 	DataStorage = &InDataStorage;
 }
 
-void UTedsVersePathRegistryFactory::RegisterTables(ICoreProvider& InDataStorage, ICompatibilityProvider& /*Compat*/)
+void UTedsVersePathRegistryFactory::RegisterTables(
+	ICoreProvider& InDataStorage,
+	UE::Editor::DataStorage::ICompatibilityProvider& /*Compat*/)
 {
+	using namespace UE::Editor::DataStorage;
+
 	VersePathTable = InDataStorage.RegisterTable<
 		FVersePathNameSegmentColumn,
 		FVersePathRegistryHandleColumn>(VersePathTableName);
@@ -74,6 +75,8 @@ void UTedsVersePathRegistryFactory::RegisterTables(ICoreProvider& InDataStorage,
 
 void UTedsVersePathRegistryFactory::RegisterHierarchies(ICoreProvider& InDataStorage)
 {
+	using namespace UE::Editor::DataStorage;
+
 	using EDP = FTedsRelationRoleTraits::EDestructionPolicy;
 
 	VersePathChildOfRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
@@ -134,6 +137,9 @@ void UTedsVersePathRegistryFactory::RegisterHierarchies(ICoreProvider& InDataSto
 
 void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::VersePathRegistry;
+
 	Writer = MakePimpl<FWriterImpl>(FWriterImpl::FInit{
 		.VersePathTable = VersePathTable,
 		.VersePathDomainTable = VersePathDomainTable,
@@ -168,12 +174,15 @@ void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 				if (Writer && DataStorage)
 				{
 					Writer->PerformInitialSync(*DataStorage);
+					VersePathRowsSyncedEvent.Broadcast();
 					VprUpdatedHandle = FVersePathRegistry::Get().OnRegistryUpdated().AddLambda(
 						[this](const FRegistryEvents& Events)
 						{
 							if (Writer && DataStorage)
 							{
 								Writer->OnVprAppended(*DataStorage, Events);
+								// Rows for this package are interned now, so subscribers can resolve paths to rows.
+								VersePathRowsSyncedEvent.Broadcast();
 							}
 						});
 				}
@@ -188,6 +197,9 @@ void UTedsVersePathRegistryFactory::RegisterQueries(ICoreProvider& /*InDataStora
 
 void UTedsVersePathRegistryFactory::PreShutdown(ICoreProvider& /*InDataStorage*/)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::VersePathRegistry;
+
 	if (InitialSyncTickerHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(InitialSyncTickerHandle);
@@ -216,8 +228,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogTedsVerseAccessProvider, Log, All);
 namespace
 {
 	// Format a single row's kind, tags, and access columns as a readable string.
-	FString FormatVersePathRowColumns(ICoreProvider& Storage, RowHandle Row)
+	FString FormatVersePathRowColumns(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle Row)
 	{
+		using namespace UE::Editor::DataStorage;
+
 		const TCHAR* Kind = TEXT("Unknown");
 		if (Storage.HasColumns<FVersePathKindDomainTag>(Row))
 		{
@@ -285,6 +301,8 @@ namespace
 			"  Prints the TEDS row for the given VersePath and each ancestor row, root first."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 			{
+				using namespace UE::Editor::DataStorage;
+
 				if (Args.IsEmpty())
 				{
 					UE_LOGF(LogTedsVersePathRegistry, Warning,
@@ -346,6 +364,8 @@ namespace
 			"  Prints whether the context path can read the target path."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 			{
+				using namespace UE::Editor::DataStorage;
+
 				if (Args.Num() < 2)
 				{
 					UE_LOGF(LogTedsVerseAccessProvider, Warning,

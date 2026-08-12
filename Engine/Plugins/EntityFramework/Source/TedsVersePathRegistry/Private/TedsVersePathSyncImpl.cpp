@@ -22,13 +22,12 @@ FAutoConsoleVariableRef CVarTedsVprLogPathInterning(
 	TEXT("If non-zero, the TedsVersePathRegistry sync layer logs every path interned into VersePathMappingDomain (source site, path string, length)."),
 	ECVF_Default);
 
-using namespace UE::Editor::DataStorage;
-using namespace UE::VersePathRegistry;
-
 namespace
 {
 	// Class-like discriminator used when reconstructing path separators from TEDS row data.
-	bool IsVerseClassOrInterfaceRow(ICoreProvider& Storage, RowHandle Row)
+	bool IsVerseClassOrInterfaceRow(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle Row)
 	{
 		return Storage.HasColumns<FVersePathKindClassTag>(Row)
 			|| Storage.HasColumns<FVersePathKindInterfaceTag>(Row);
@@ -38,7 +37,7 @@ namespace
 	// readers can't drift; see UE::Editor::DataStorage::NormalizeVersePathForLookup.
 	FString NormalizeVersePath(const FString& Path)
 	{
-		return NormalizeVersePathForLookup(Path);
+		return UE::Editor::DataStorage::NormalizeVersePathForLookup(Path);
 	}
 } // namespace
 
@@ -65,7 +64,7 @@ FString UTedsVersePathRegistryFactory::FWriterImpl::GetVersePathForRow(ICoreProv
 	return UE::Editor::DataStorage::GetVersePathStringForRow(Storage, Row);
 }
 
-TableHandle UTedsVersePathRegistryFactory::FWriterImpl::TableForKind(EPathKind Kind) const
+UE::Editor::DataStorage::TableHandle UTedsVersePathRegistryFactory::FWriterImpl::TableForKind(EPathKind Kind) const
 {
 	switch (Kind)
 	{
@@ -79,11 +78,13 @@ TableHandle UTedsVersePathRegistryFactory::FWriterImpl::TableForKind(EPathKind K
 	}
 }
 
-RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
+UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 	ICoreProvider& Storage,
 	const FPathData& PathData,
 	FPathHandle Handle)
 {
+	using namespace UE::Editor::DataStorage;
+
 	const FString VersePath(PathData.Path.ToString());
 	RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePath));
 	if (Row == InvalidRowHandle)
@@ -149,6 +150,8 @@ RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 void UTedsVersePathRegistryFactory::FWriterImpl::PopulateRowColumns(
 	ICoreProvider& Storage, RowHandle Row, const FPathData& PathData, FPathHandle Handle)
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (FVersePathNameSegmentColumn* Col = Storage.GetColumn<FVersePathNameSegmentColumn>(Row))
 	{
 		Col->NameSegment = FName(PathData.Path.GetElementID());
@@ -193,6 +196,9 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PopulateRowColumns(
 void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	ICoreProvider& Storage, RowHandle Row, const FPathData& PathData)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::VersePathRegistry;
+
 	if ((PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
 		&& !PathData.ClassSuper.IsNull())
 	{
@@ -291,6 +297,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 	ICoreProvider& Storage,
 	const TArray<TPair<RowHandle, FPathData>>& TouchedRows)
 {
+	using namespace UE::Editor::DataStorage;
+
 	// Ensures every ancestor of each touched row has a stub row and that the VersePathChildOf
 	// chain is fully connected; the walk itself lives in VersePathRowUtils.
 	for (const TPair<RowHandle, FPathData>& Pair : TouchedRows)
@@ -310,6 +318,9 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 
 void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvider& Storage)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::VersePathRegistry;
+
 	FVersePathRegistry& VPR = FVersePathRegistry::Get();
 
 	TArray<RowHandle> IsVarRows;
@@ -387,6 +398,9 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 	ICoreProvider& Storage, const FRegistryEvents& Events)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::VersePathRegistry;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended);
 
 	FVersePathRegistry& VPR = FVersePathRegistry::Get();
