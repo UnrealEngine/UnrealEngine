@@ -332,8 +332,7 @@ float3 ACESOutputTransform(
 	const float3x3 WCS_2_AP0,
 	float PeakLuminance,
 	Texture2D<float> ReachTable,
-	Texture2D<float> GamutTable,
-	Texture2D<float> GammaTable,
+	Texture2D<float4> GamutTable,
 	bool bScaleWhite,
 	float3x3 LIMIT_RGB_TO_XYZ,
 	float3x3 LIMIT_XYZ_TO_RGB,
@@ -349,8 +348,7 @@ float3 ACESOutputTransform(
 		EncodingColorSpace.RGBtoXYZ,
 		EncodingColorSpace.XYZtoRGB,
 		ReachTable,
-		GamutTable,
-		GammaTable
+		GamutTable
 	);
 
 	float3 ColorXYZ = outputTransform_fwd(Aces, PARAMS);
@@ -372,8 +370,7 @@ float3 ACESInvOutputTransform(
 	const float3x3 AP0_2_WCS,
 	float PeakLuminance,
 	Texture2D<float> ReachTable,
-	Texture2D<float> GamutTable,
-	Texture2D<float> GammaTable,
+	Texture2D<float4> GamutTable,
 	const bool bScaleWhite,
 	float3x3 LIMIT_RGB_TO_XYZ,
 	float3x3 LIMIT_XYZ_TO_RGB,
@@ -389,8 +386,7 @@ float3 ACESInvOutputTransform(
 		EncodingColorSpace.RGBtoXYZ,
 		EncodingColorSpace.XYZtoRGB,
 		ReachTable,
-		GamutTable,
-		GammaTable
+		GamutTable
 	);
 
 	if (bScaleWhite)

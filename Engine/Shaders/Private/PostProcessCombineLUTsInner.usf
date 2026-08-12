@@ -33,11 +33,9 @@ float ACESGamutCompression;
 
 // ACES 2.0
 Texture2D<float> ACESReachTable;
-Texture2D<float> ACESGamutTable;
-Texture2D<float> ACESGammaTable;
+Texture2D<float4> ACESGamutTable;
 Texture2D<float> ACESReachTableSDR;
-Texture2D<float> ACESGamutTableSDR;
-Texture2D<float> ACESGammaTableSDR;
+Texture2D<float4> ACESGamutTableSDR;
 uint bScaleWhite;
 uint bScaleWhiteSDR;
 
@@ -70,7 +68,6 @@ float3 ComputeOutputACES(
 		OutputMaxLuminance,
 		ACESReachTable,
 		ACESGamutTable,
-		ACESGammaTable,
 		bScaleWhite,
 		LimitingRgbToXYZ,
 		LimitingXYZToRgb,
@@ -93,7 +90,6 @@ float3 ComputeInvOutputACES(float3 ODTColor, float PeakLuminance, float3x3 Limit
 		PeakLuminance,
 		ACESReachTableSDR,
 		ACESGamutTableSDR,
-		ACESGammaTableSDR,
 		bScaleWhiteSDR,
 		LimitingRgbToXYZ,
 		LimitingXYZToRgb,

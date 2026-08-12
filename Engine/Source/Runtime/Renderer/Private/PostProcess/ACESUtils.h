@@ -42,8 +42,7 @@ namespace UE::Color::ACES
 	*								(per-view or shared), so callers reaching the same tables in one render
 	*								graph must agree on the parameters or use distinct caches.
 	* @param OutReachMTable			Reach M value table resource output.
-	* @param OutGamutCuspTable		Gamut cusp table resource output.
-	* @param OutUpperHullGammaTable	Upper hull gamma table resource output.
+	* @param OutGamutCuspTable		Packed gamut cusp and upper hull gamma table resource output.
 	*/
 	void GetTransformResources(
 		FRDGBuilder& GraphBuilder,
@@ -51,8 +50,7 @@ namespace UE::Color::ACES
 		const UE::Color::FColorSpace& LimitingColorSpace,
 		FTransformContexts* Contexts,
 		FRHIShaderResourceView*& OutReachMTable,
-		FRHIShaderResourceView*& OutGamutCuspTable,
-		FRHIShaderResourceView*& OutUpperHullGammaTable
+		FRHIShaderResourceView*& OutGamutCuspTable
 	);
 
 	/*
@@ -73,15 +71,13 @@ namespace UE::Color::ACES
 	*								(per-view or shared), so callers reaching the same tables in one render
 	*								graph must agree on the parameters or use distinct caches.
 	* @param OutReachMTable			Reach M value table resource output.
-	* @param OutGamutCuspTable		Gamut cusp table resource output.
-	* @param OutUpperHullGammaTable	Upper hull gamma table resource output.
+	* @param OutGamutCuspTable		Packed gamut cusp and upper hull gamma table resource output.
 	*/
 	void GetTransformResourcesSDR(
 		FRDGBuilder& GraphBuilder,
 		float InPeakLuminance,
 		FTransformContexts* Contexts,
 		FRHIShaderResourceView*& OutReachMTable,
-		FRHIShaderResourceView*& OutGamutCuspTable,
-		FRHIShaderResourceView*& OutUpperHullGammaTable
+		FRHIShaderResourceView*& OutGamutCuspTable
 	);
 } // namespace UE::Color::ACES

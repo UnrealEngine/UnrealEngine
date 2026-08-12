@@ -15,19 +15,17 @@
 
 // Gamut compression constants
 static const float smoothCusps = 0.12;
-static const float smoothM = 0.27;
 static const float cuspMidBlend = 1.3;
 
 static const float focusGainBlend = 0.3;
-static const float focusAdjustGain = 0.55;
 static const float focusDistance = 1.35;
 static const float focusDistanceScaling = 1.75;
 
 // Constant used in gamut mapping
 static const float compressionThreshold = 0.75;
 
-static const int tableSize = 360;       // add 1 extra entry at end that is to duplicate first entry for wrapped hue
-static const int additionalTableEntries = 2; // allots for extra entries to wrap the hues without special cases
+static const int tableSize = 360; // number of generated hue samples, excluding wrap entries
+static const int additionalTableEntries = 3; // one lower and two upper entries wrap hues without special cases
 static const int totalTableSize = tableSize + additionalTableEntries;
 static const int baseIndex = 1; // array index for smallest hue, which is not necessarily a 0.0 hue angle
 
@@ -90,11 +88,10 @@ struct ODTParams
     float3x3 OUTPUT_XYZ_TO_RGB;
     float3 XYZ_w_output;
 
-    float lowerHullGamma;
+    float lowerHullGammaInv;
 
     Texture2D<float> reach_table;
-    Texture2D<float> gamut_table;
-    Texture2D<float> gamma_table;
+    Texture2D<float4> gamut_table;
 };
 
 float wrap_to_360(float hue)
@@ -137,7 +134,8 @@ float3 post_adaptation_non_linear_response_compression_forward(float3 RGB, float
 
 float3 post_adaptation_non_linear_response_compression_inverse(float3 RGB, float F_L)
 {
-    float3 RGB_p = sign(RGB) * 100. / F_L * spow((27.13 * abs(RGB)) / (400. - abs(RGB)), 1.0 / 0.42);
+    const float3 Ra = min(abs(RGB) / 400., 0.99);
+    float3 RGB_p = sign(RGB) * 100. / F_L * spow((27.13 * Ra) / (1. - Ra), 1.0 / 0.42);
 
     return RGB_p;
 }
@@ -278,7 +276,8 @@ float Hellwig_J_to_Y(float J,
 
     float A = A_w * pow(abs(J) / 100., 1. / (surround * z));
 
-    return sign(J) * 100. / F_L * pow((27.13 * A) / (400.0 - A), 1. / 0.42);
+    const float A_limited = min(abs(A) / 400., 0.99);
+    return sign(J) * 100. / F_L * pow((27.13 * A_limited) / (1. - A_limited), 1. / 0.42);
 }
 
 float Y_to_Hellwig_J(float Y,
@@ -355,8 +354,7 @@ ODTParams init_ODTParams(
     float3x3 OUTPUT_RGB_TO_XYZ,
     float3x3 OUTPUT_XYZ_TO_RGB,
     Texture2D<float> reach_table,
-    Texture2D<float> gamut_table,
-    Texture2D<float> gamma_table
+    Texture2D<float4> gamut_table
 )
 {
     TSParams TSPARAMS = init_TSParams(peakLuminance);
@@ -385,7 +383,7 @@ ODTParams init_ODTParams(
 
     static const float3 RGB_w = float3(100., 100., 100.);
 
-    const float lowerHullGamma = 1.14 + 0.07 * log_peak;
+    const float lowerHullGammaInv = 1. / (1.14 + 0.07 * log_peak);
 
     // Limiting Primaries
     float3 XYZ_w_limit = mul(LIMIT_RGB_TO_XYZ, RGB_w);
@@ -426,11 +424,10 @@ ODTParams init_ODTParams(
         OUTPUT_XYZ_TO_RGB,
         XYZ_w_output,
 
-        lowerHullGamma, // lowerHullGamma
+        lowerHullGammaInv,
 
         reach_table,
-        gamut_table,
-        gamma_table
+        gamut_table
     };
 
     return ODTPARAMS;
@@ -504,10 +501,11 @@ float toe_inv(float x,
 float reachMFromTable(float h,
                       Texture2D<float> reach_table)
 {
-    int i_lo = hue_position_in_uniform_table(h, tableSize);
+    const float wrapped_hue = wrap_to_360(h);
+    int i_lo = hue_position_in_uniform_table(wrapped_hue, tableSize);
     int i_hi = next_position_in_table(i_lo, tableSize);
 
-    float t = (h - i_lo) / (i_hi - i_lo);
+    float t = wrapped_hue - base_hue_for_position(i_lo, tableSize);
 
     return lerp(reach_table.Load(int3(i_lo, 0, 0)), reach_table.Load(int3(i_hi, 0, 0)), t);
 }
@@ -631,18 +629,16 @@ int midpoint(int low, int high)
     return (low + high) / 2;
 }
 
-float2 cuspFromTable(float h, Texture2D<float> gamut_table)
+float3 gamutParametersFromTable(float h, Texture2D<float4> gamut_table)
 {
-    float3 lo;
-    float3 hi;
-
+    const float wrapped_hue = wrap_to_360(h);
     int low_i = 0;
     int high_i = baseIndex + tableSize; // allowed as we have an extra entry in the table
     int i = hue_position_in_uniform_table(h, tableSize) + baseIndex;
 
     while (low_i + 1 < high_i)
     {
-        if (h > gamut_table.Load(int3(2, i, 0)))
+        if (wrapped_hue > gamut_table.Load(int3(i, 0, 0)).w)
         {
             low_i = i;
         }
@@ -652,20 +648,12 @@ float2 cuspFromTable(float h, Texture2D<float> gamut_table)
         }
         i = midpoint(low_i, high_i);
     }
-    lo = float3(gamut_table.Load(int3(0, high_i - 1, 0)),
-        gamut_table.Load(int3(1, high_i - 1, 0)),
-        gamut_table.Load(int3(2, high_i - 1, 0)));
-    hi = float3(gamut_table.Load(int3(0, high_i, 0)),
-        gamut_table.Load(int3(1, high_i, 0)),
-        gamut_table.Load(int3(2, high_i, 0)));
 
-    float t = (h - lo[2]) / (hi[2] - lo[2]);
-    float cuspJ = lerp(lo[0], hi[0], t);
-    float cuspM = lerp(lo[1], hi[1], t);
-
-    float2 cuspJM = float2(cuspJ, cuspM);
-
-    return cuspJM;
+    const float4 lo = gamut_table.Load(int3(high_i - 1, 0, 0));
+    const float4 hi = gamut_table.Load(int3(high_i, 0, 0));
+    // TODO: Consider a 1e-6 denominator guard and saturating; OpenColorIO currently leaves this interpolation unguarded.
+    const float t = (wrapped_hue - lo.w) / (hi.w - lo.w);
+    return lerp(lo.xyz, hi.xyz, t);
 }
 
 
@@ -737,22 +725,6 @@ float3 XYZ_output_to_JMh(float3 XYZ,
     return JMh;
 }
 
-float hueDependentUpperHullGamma(float h,
-                                 Texture2D<float> gamma_table)
-{
-    uint3 gammaSize;// = uint3(totalTableSize, 1, 1);
-    gamma_table.GetDimensions(0, gammaSize.x, gammaSize.y, gammaSize.z);
-
-    const int i_lo = hue_position_in_uniform_table(h, tableSize) + baseIndex;
-    const int i_hi = next_position_in_table(i_lo, (int)gammaSize.x);
-
-    const float base_hue = base_hue_for_position(i_lo - baseIndex, tableSize);
-
-    const float t = wrap_to_360(h) - base_hue;
-
-    return lerp(gamma_table.Load(int3(i_lo, 0, 0)), gamma_table.Load(int3(i_hi, 0, 0)), t);
-}
-
 float getFocusGain(float J,
                    float cuspJ,
                    float limitJmax)
@@ -763,7 +735,8 @@ float getFocusGain(float J,
     {
         // Approximate inverse required above threshold
         float gain = (limitJmax - thr) / max(0.0001, limitJmax - J);
-        return pow(log10(gain), 1. / focusAdjustGain) + 1.;
+        float gain_adjustment = log10(gain);
+        return gain_adjustment * gain_adjustment + 1.;
     }
     else
     {
@@ -820,14 +793,13 @@ float3 findGamutBoundaryIntersection(float3 JMh_s,
                                        float J_focus,
                                        float J_max,
                                        float slope_gain,
-                                       float gamma_top,
-                                       float gamma_bottom)
+                                       float gamma_top_inv,
+                                       float gamma_bottom_inv)
 {
     float slope = 0.0;
 
     float s = max(0.000001, smoothCusps);
     float2 JM_cusp = JM_cusp_in;
-    JM_cusp[1] = JM_cusp_in[1] * (1.0 + smoothM * s); // M
 
     float J_intersect_source = solve_J_intersect(JMh_s[0],
                                                  JMh_s[1],
@@ -849,9 +821,9 @@ float3 findGamutBoundaryIntersection(float3 JMh_s,
         slope = (J_max - J_intersect_source) * (J_intersect_source - J_focus) / (J_focus * slope_gain);
     }
 
-    float M_boundary_lower = J_intersect_cusp * pow(J_intersect_source / J_intersect_cusp, 1. / gamma_bottom) / (JM_cusp[0] / JM_cusp[1] - slope);
+    float M_boundary_lower = J_intersect_cusp * pow(J_intersect_source / J_intersect_cusp, gamma_bottom_inv) / (JM_cusp[0] / JM_cusp[1] - slope);
 
-    float M_boundary_upper = JM_cusp[1] * (J_max - J_intersect_cusp) * pow((J_max - J_intersect_source) / (J_max - J_intersect_cusp), 1. / gamma_top) / (slope * JM_cusp[1] + J_max - JM_cusp[0]);
+    float M_boundary_upper = JM_cusp[1] * (J_max - J_intersect_cusp) * pow((J_max - J_intersect_source) / (J_max - J_intersect_cusp), gamma_top_inv) / (slope * JM_cusp[1] + J_max - JM_cusp[0]);
 
     float M_boundary = JM_cusp[1] * smin(M_boundary_lower / JM_cusp[1], M_boundary_upper / JM_cusp[1], s);
 
@@ -895,6 +867,7 @@ float3 getReachBoundary(float J,
 
 float3 compressGamut(float3 JMh,
                        ODTParams PARAMS,
+                       float3 GamutParameters,
                        float Jx,
                        bool _invert = false)
 {
@@ -903,14 +876,18 @@ float3 compressGamut(float3 JMh,
     float focusDist = PARAMS.focusDist;
     float model_gamma = PARAMS.model_gamma;
 
-    float2 project_from = float2(JMh[0], JMh[1]);
-    float2 JMcusp = cuspFromTable(JMh[2], PARAMS.gamut_table);
-
-    if (JMh[1] < 0.0001 || JMh[0] > limitJmax)
+    if (JMh[0] <= 0.0)
+    {
+        return float3(0.0, 0.0, JMh[2]);
+    }
+    if (JMh[1] <= 0.0 || JMh[0] > limitJmax)
     {
         float3 JMh_return = float3(JMh[0], 0.0, JMh[2]);
         return JMh_return;
     }
+
+    float2 project_from = float2(JMh[0], JMh[1]);
+    float2 JMcusp = GamutParameters.xy;
 
     // Calculate where the out of gamut color is projected to
     float focusJ = lerp(JMcusp[0], midJ, min(1., cuspMidBlend - (JMcusp[0] / limitJmax)));
@@ -918,16 +895,21 @@ float3 compressGamut(float3 JMh,
     float slope_gain = limitJmax * focusDist * getFocusGain(Jx, JMcusp[0], limitJmax);
 
     // Find gamut intersection
-    float gamma_top = hueDependentUpperHullGamma(JMh[2], PARAMS.gamma_table);
-    float gamma_bottom = PARAMS.lowerHullGamma;
+    float gamma_top_inv = GamutParameters.z;
+    float gamma_bottom_inv = PARAMS.lowerHullGammaInv;
 
     float3 boundaryReturn = findGamutBoundaryIntersection(JMh,
                                                             JMcusp,
                                                             focusJ,
                                                             limitJmax,
                                                             slope_gain,
-                                                            gamma_top,
-                                                            gamma_bottom);
+                                                            gamma_top_inv,
+                                                            gamma_bottom_inv);
+
+    if (boundaryReturn[1] <= 0.0)
+    {
+        return float3(JMh[0], 0.0, JMh[2]);
+    }
 
     float2 JMboundary = float2(boundaryReturn[0], boundaryReturn[1]);
     float2 project_to = float2(boundaryReturn[2], 0.0);
@@ -962,29 +944,34 @@ float3 gamutMap_fwd(float3 JMh,
                       ODTParams PARAMS
                     )
 {
-    return compressGamut(JMh, PARAMS, JMh[0], false);
+    const float3 GamutParameters = gamutParametersFromTable(JMh[2], PARAMS.gamut_table);
+    return compressGamut(JMh, PARAMS, GamutParameters, JMh[0], false);
 }
 
 float3 gamutMap_inv(float3 JMh,
                       ODTParams PARAMS)
 {
-    float2 JMcusp = cuspFromTable(JMh[2], PARAMS.gamut_table);
+    const float3 GamutParameters = gamutParametersFromTable(JMh[2], PARAMS.gamut_table);
+    float2 JMcusp = GamutParameters.xy;
     float Jx = JMh[0];
 
     // Analytic inverse below threshold
     if (Jx <= lerp(JMcusp[0], PARAMS.limitJmax, focusGainBlend))
         return compressGamut(JMh,
                              PARAMS,
+                             GamutParameters,
                              Jx,
                              true);
 
     // Approximation above threshold
     Jx = compressGamut(JMh,
                        PARAMS,
+                       GamutParameters,
                        Jx,
                        true)[0];
     return compressGamut(JMh,
                          PARAMS,
+                         GamutParameters,
                          Jx,
                          true);
 }

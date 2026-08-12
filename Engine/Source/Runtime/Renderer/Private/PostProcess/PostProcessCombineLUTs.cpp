@@ -209,11 +209,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(uint32, bScaleWhite)
 	SHADER_PARAMETER(uint32, bScaleWhiteSDR)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
+	SHADER_PARAMETER_SRV(Texture2D<float4>, ACESGamutTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTableSDR)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTableSDR)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTableSDR)
+	SHADER_PARAMETER_SRV(Texture2D<float4>, ACESGamutTableSDR)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
@@ -644,16 +642,14 @@ struct FCachedInnerLUTSettings
 			LimitingColorSpace,
 			TransformContexts,
 			Parameters.ACESTonemapParameters.ACESReachTable,
-			Parameters.ACESTonemapParameters.ACESGamutTable,
-			Parameters.ACESTonemapParameters.ACESGammaTable
+			Parameters.ACESTonemapParameters.ACESGamutTable
 		);
 		UE::Color::ACES::GetTransformResourcesSDR(
 			GraphBuilder,
 			TonemapperOutputDeviceParameters.OutputMaxLuminance,
 			TransformContexts,
 			Parameters.ACESTonemapParameters.ACESReachTableSDR,
-			Parameters.ACESTonemapParameters.ACESGamutTableSDR,
-			Parameters.ACESTonemapParameters.ACESGammaTableSDR
+			Parameters.ACESTonemapParameters.ACESGamutTableSDR
 		);
 
 		const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / UE_HDR_REFERENCE_WHITE_NITS;

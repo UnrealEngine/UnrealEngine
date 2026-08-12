@@ -15,9 +15,7 @@
 namespace UE::Color::ACES
 {
 /**
-* Source code adapted from OpenColorIO/src/OpenColorIO/ops/fixedfunction/ACES2 (v2.4.1)
-*
-* Copyright Contributors to the OpenColorIO Project.
+ * Copyright Contributors to the OpenColorIO Project.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -46,9 +44,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 constexpr int32 TABLE_SIZE = 360;
-constexpr int32 TABLE_ADDITION_ENTRIES = 2;
+constexpr int32 TABLE_ADDITION_ENTRIES = 3;
 constexpr int32 TABLE_TotalSize = TABLE_SIZE + TABLE_ADDITION_ENTRIES;
 constexpr int32 GAMUT_TABLE_BASE_INDEX = 1;
+constexpr int32 CuspCornerCount = 6;
+constexpr int32 TotalCornerCount = CuspCornerCount + 2;
+constexpr int32 MaxSortedCorners = 2 * CuspCornerCount;
+constexpr int32 GammaTestCount = 5;
+constexpr float ReachCuspTolerance = 1e-3f;
+constexpr float DisplayCuspTolerance = 1e-7f;
 
 constexpr float ReferenceLuminance = 100.f;
 constexpr float L_A = 100.f;
@@ -63,7 +67,6 @@ constexpr float SmoothCusps = 0.12f;
 constexpr float SmoothM = 0.27f;
 constexpr float CuspMidBlend = 1.3f;
 constexpr float FocusGainBlend = 0.3f;
-constexpr float FocusAdjustGain = 0.55f;
 constexpr float FocusDistance = 1.35f;
 constexpr float FocusDistanceScaling = 1.75f;
 constexpr float CompressionThreshold = 0.75f;
@@ -96,14 +99,25 @@ struct ToneScaleParams
 	float s_2;
 	float u_2;
 	float m_2;
+	float ForwardLimit;
 };
 
-struct Table3D
+struct FGamutTableEntry
+{
+	float CuspJ = 0.f;
+	float CuspM = 0.f;
+	float UpperHullGammaInv = 0.f;
+	float Hue = 0.f;
+};
+
+static_assert(sizeof(FGamutTableEntry) == sizeof(float) * 4);
+
+struct Table4D
 {
 	static constexpr int32 BaseIndex = GAMUT_TABLE_BASE_INDEX;
 	static constexpr int32 Size = TABLE_SIZE;
 	static constexpr int32 TotalSize = TABLE_TotalSize;
-	FVector3f Data[TABLE_TotalSize];
+	FGamutTableEntry Data[TABLE_TotalSize];
 };
 
 struct Table1D
@@ -123,7 +137,8 @@ float PanlrcForward(float Value, float F_L)
 
 float PanlrcInverse(float Value, float F_L)
 {
-	return FMath::CopySign(1.f, Value) * ReferenceLuminance / F_L * FMath::Pow((27.13f * FMath::Abs(Value) / (400.f - FMath::Abs(Value))), 1.f / 0.42f);
+	const float AbsValue = FMath::Min(FMath::Abs(Value) / 400.f, 0.99f);
+	return FMath::CopySign(1.f, Value) * ReferenceLuminance / F_L * FMath::Pow((27.13f * AbsValue) / (1.f - AbsValue), 1.f / 0.42f);
 }
 
 inline bool AnyBelowZero(const FVector3f& RGB)
@@ -143,29 +158,6 @@ float Y_to_J(float Y, const JMhParams& Params)
 {
 	float F_L_Y = FMath::Pow(Params.F_L * FMath::Abs(Y) / ReferenceLuminance, 0.42f);
 	return FMath::CopySign(1.f, Y) * ReferenceLuminance * FMath::Pow(((400.f * F_L_Y) / (27.13f + F_L_Y)) / Params.A_w_J, Surround[1] * Params.z);
-}
-
-float WrapTo360(float Hue)
-{
-	float Y = FMath::Fmod(Hue, 360.f);
-	if (Y < 0.f)
-	{
-		Y = Y + 360.f;
-	}
-
-	return Y;
-}
-
-int32 HuePositionInUniformTable(float Hue, int32 TableSize)
-{
-	const float WrappedHue = WrapTo360(Hue);
-
-	return int32(WrappedHue / 360.f * (float)TableSize);
-}
-
-int32 ClampToTableBounds(int32 Entry, int32 TableSize)
-{
-	return FMath::Min(TableSize - 1, FMath::Max(0, Entry));
 }
 
 float Smin(float a, float b, float s)
@@ -290,7 +282,8 @@ ToneScaleParams InitToneScaleParams(float PeakLuminance)
 		c_t,
 		s_2,
 		u_2,
-		m_2
+		m_2,
+		8.f * r_hit
 	};
 
 	return TonescaleParams;
@@ -350,36 +343,6 @@ Table1D MakeReachMTable(float PeakLuminance)
 	return GamutReachTable;
 }
 
-FVector3f HSV_to_RGB(const FVector3f& HSV)
-{
-	const float C = HSV[2] * HSV[1];
-	const float X = C * (1.f - FMath::Abs(FMath::Fmod(HSV[0] * 6.f, 2.f) - 1.f));
-	const float m = HSV[2] - C;
-
-	FVector3f RGB{};
-	if (HSV[0] < 1.f / 6.f) {
-		RGB = { C, X, 0.f };
-	}
-	else if (HSV[0] < 2. / 6.) {
-		RGB = { X, C, 0.f };
-	}
-	else if (HSV[0] < 3. / 6.) {
-		RGB = { 0.f, C, X };
-	}
-	else if (HSV[0] < 4. / 6.) {
-		RGB = { 0.f, X, C };
-	}
-	else if (HSV[0] < 5. / 6.) {
-		RGB = { X, 0.f, C };
-	}
-	else {
-		RGB = { C, 0.f, X };
-	}
-	RGB = RGB + m;
-
-	return RGB;
-}
-
 FVector3f RGB_to_JMh(const FVector3f& RGB, const JMhParams& Params)
 {
 	const FVector3f RGB_m = Params.MATRIX_RGB_to_CAM16.TransformVector(RGB);
@@ -406,87 +369,269 @@ FVector3f RGB_to_JMh(const FVector3f& RGB, const JMhParams& Params)
 	return { J, M, h };
 }
 
-Table3D MakeGamutTable(const FColorSpace& InLimitingColorSpace, float PeakLuminance)
+FVector3f GenerateUnitCubeCuspCorner(uint32 Corner)
 {
-	const JMhParams Params = InitJMhParams(InLimitingColorSpace);
-
-	Table3D GamutCuspTableUnsorted{};
-	for (int32 i = 0; i < GamutCuspTableUnsorted.Size; i++)
-	{
-		const float hNorm = (float)i / GamutCuspTableUnsorted.Size;
-		const FVector3f HSV = { hNorm, 1., 1. };
-		const FVector3f RGB = HSV_to_RGB(HSV);
-		const FVector3f ScaledRGB = (PeakLuminance / ReferenceLuminance) * RGB;
-		const FVector3f JMh = RGB_to_JMh(ScaledRGB, Params);
-
-		GamutCuspTableUnsorted.Data[i] = JMh;
-	}
-
-	int32 MinhIndex = 0;
-	for (int32 i = 0; i < GamutCuspTableUnsorted.Size; i++)
-	{
-		if (GamutCuspTableUnsorted.Data[i][2] < GamutCuspTableUnsorted.Data[MinhIndex][2])
-			MinhIndex = i;
-	}
-
-	Table3D GamutCuspTable{};
-	for (int32 i = 0; i < GamutCuspTableUnsorted.Size; i++)
-	{
-		GamutCuspTable.Data[i + GamutCuspTable.BaseIndex] = GamutCuspTableUnsorted.Data[(MinhIndex + i) % GamutCuspTableUnsorted.Size];
-	}
-
-	// Copy last populated entry to first empty spot
-	GamutCuspTable.Data[0] = GamutCuspTable.Data[GamutCuspTable.BaseIndex + GamutCuspTable.Size - 1];
-
-	// Copy first populated entry to last empty spot
-	GamutCuspTable.Data[GamutCuspTable.BaseIndex + GamutCuspTable.Size] = GamutCuspTable.Data[GamutCuspTable.BaseIndex];
-
-	// Wrap the hues, to maintain monotonicity. These entries will fall outside [0.0, 360.0]
-	GamutCuspTable.Data[0][2] = GamutCuspTable.Data[0][2] - 360.f;
-	GamutCuspTable.Data[GamutCuspTable.Size + 1][2] = GamutCuspTable.Data[GamutCuspTable.Size + 1][2] + 360.f;
-
-	return GamutCuspTable;
+	return {
+		float(((Corner + 1) % CuspCornerCount) < 3),
+		float(((Corner + 5) % CuspCornerCount) < 3),
+		float(((Corner + 3) % CuspCornerCount) < 3)
+	};
 }
 
-FVector2f CuspToTable(float h, const Table3D& Gt)
+void BuildLimitingCuspCornersTables(
+	FVector3f (&RGBCorners)[TotalCornerCount],
+	FVector3f (&JMhCorners)[TotalCornerCount],
+	const JMhParams& Params,
+	float PeakLuminance)
 {
-	int32 Idx_lo = 0;
-	int32 Idx_hi = Gt.BaseIndex + Gt.Size; // allowed as we have an extra entry in the table
-	int32 Idx = ClampToTableBounds(HuePositionInUniformTable(h, Gt.Size) + Gt.BaseIndex, Gt.TotalSize);
+	FVector3f TempRGBCorners[CuspCornerCount]{};
+	FVector3f TempJMhCorners[CuspCornerCount]{};
+	uint32 MinIndex = 0;
 
-	while (Idx_lo + 1 < Idx_hi)
+	for (uint32 Index = 0; Index < CuspCornerCount; ++Index)
 	{
-		if (h > Gt.Data[Idx][2])
+		TempRGBCorners[Index] = (PeakLuminance / ReferenceLuminance) * GenerateUnitCubeCuspCorner(Index);
+		TempJMhCorners[Index] = RGB_to_JMh(TempRGBCorners[Index], Params);
+		if (TempJMhCorners[Index][2] < TempJMhCorners[MinIndex][2])
 		{
-			Idx_lo = Idx;
+			MinIndex = Index;
+		}
+	}
+
+	for (uint32 Index = 0; Index < CuspCornerCount; ++Index)
+	{
+		RGBCorners[Index + 1] = TempRGBCorners[(Index + MinIndex) % CuspCornerCount];
+		JMhCorners[Index + 1] = TempJMhCorners[(Index + MinIndex) % CuspCornerCount];
+	}
+
+	RGBCorners[0] = RGBCorners[CuspCornerCount];
+	RGBCorners[CuspCornerCount + 1] = RGBCorners[1];
+	JMhCorners[0] = JMhCorners[CuspCornerCount];
+	JMhCorners[CuspCornerCount + 1] = JMhCorners[1];
+	JMhCorners[0][2] -= 360.f;
+	JMhCorners[CuspCornerCount + 1][2] += 360.f;
+}
+
+void FindReachCornersTable(
+	FVector3f (&JMhCorners)[TotalCornerCount],
+	const JMhParams& Params,
+	float LimitJ,
+	float MaximumSource)
+{
+	FVector3f TempJMhCorners[CuspCornerCount]{};
+	uint32 MinIndex = 0;
+
+	for (uint32 Index = 0; Index < CuspCornerCount; ++Index)
+	{
+		const FVector3f RGBVector = GenerateUnitCubeCuspCorner(Index);
+		float Lower = 0.f;
+		float Upper = MaximumSource;
+		while ((Upper - Lower) > ReachCuspTolerance)
+		{
+			const float Test = (Lower + Upper) * 0.5f;
+			const float J = RGB_to_JMh(Test * RGBVector, Params)[0];
+			if (J < LimitJ)
+			{
+				Lower = Test;
+			}
+			else
+			{
+				Upper = Test;
+			}
+		}
+
+		TempJMhCorners[Index] = RGB_to_JMh(Upper * RGBVector, Params);
+		if (TempJMhCorners[Index][2] < TempJMhCorners[MinIndex][2])
+		{
+			MinIndex = Index;
+		}
+	}
+
+	for (uint32 Index = 0; Index < CuspCornerCount; ++Index)
+	{
+		JMhCorners[Index + 1] = TempJMhCorners[(Index + MinIndex) % CuspCornerCount];
+	}
+
+	JMhCorners[0] = JMhCorners[CuspCornerCount];
+	JMhCorners[CuspCornerCount + 1] = JMhCorners[1];
+	JMhCorners[0][2] -= 360.f;
+	JMhCorners[CuspCornerCount + 1][2] += 360.f;
+}
+
+uint32 ExtractSortedCubeHues(
+	float (&SortedHues)[MaxSortedCorners],
+	const FVector3f (&ReachJMh)[TotalCornerCount],
+	const FVector3f (&DisplayJMh)[TotalCornerCount])
+{
+	uint32 OutputIndex = 0;
+	uint32 ReachIndex = 1;
+	uint32 DisplayIndex = 1;
+	while (ReachIndex < CuspCornerCount + 1 || DisplayIndex < CuspCornerCount + 1)
+	{
+		const float ReachHue = ReachJMh[ReachIndex][2];
+		const float DisplayHue = DisplayJMh[DisplayIndex][2];
+		if (ReachHue == DisplayHue)
+		{
+			SortedHues[OutputIndex] = ReachHue;
+			++ReachIndex;
+			++DisplayIndex;
+		}
+		else if (ReachHue < DisplayHue)
+		{
+			SortedHues[OutputIndex] = ReachHue;
+			++ReachIndex;
 		}
 		else
 		{
-			Idx_hi = Idx;
+			SortedHues[OutputIndex] = DisplayHue;
+			++DisplayIndex;
 		}
-		
-		Idx = ClampToTableBounds((Idx_lo + Idx_hi) / 2, Gt.TotalSize);
+		++OutputIndex;
+	}
+	return OutputIndex;
+}
+
+void BuildHueSampleInterval(uint32 Samples, float Lower, float Upper, Table1D& HueTable, uint32 Base)
+{
+	if (Samples == 0)
+	{
+		return;
+	}
+	const float Delta = (Upper - Lower) / float(Samples);
+	for (uint32 Index = 0; Index < Samples; ++Index)
+	{
+		HueTable.Data[Base + Index] = Lower + float(Index) * Delta;
+	}
+}
+
+void BuildHueTable(Table1D& HueTable, const float (&SortedHues)[MaxSortedCorners], uint32 UniqueHues)
+{
+	uint32 SamplesCount[2 * CuspCornerCount + 2]{};
+	uint32 LastIndex = MAX_uint32;
+	uint32 MinIndex = SortedHues[0] == 0.f ? 0 : 1;
+
+	for (uint32 HueIndex = 0; HueIndex < UniqueHues; ++HueIndex)
+	{
+		uint32 NominalIndex = FMath::Clamp(uint32(FMath::RoundToInt(SortedHues[HueIndex])), MinIndex, uint32(HueTable.Size - 1));
+		if (LastIndex == NominalIndex)
+		{
+			if (HueIndex > 1 && SamplesCount[HueIndex - 2] != SamplesCount[HueIndex - 1] - 1)
+			{
+				--SamplesCount[HueIndex - 1];
+			}
+			else
+			{
+				++NominalIndex;
+			}
+		}
+		SamplesCount[HueIndex] = FMath::Min(NominalIndex, uint32(HueTable.Size - 1));
+		LastIndex = MinIndex = NominalIndex;
 	}
 
-	Idx_hi = FMath::Max(1, Idx_hi);
+	uint32 TotalSamples = 0;
+	uint32 HueIndex = 0;
+	BuildHueSampleInterval(SamplesCount[HueIndex], 0.f, SortedHues[HueIndex], HueTable, TotalSamples + 1);
+	TotalSamples += SamplesCount[HueIndex];
+	for (++HueIndex; HueIndex < UniqueHues; ++HueIndex)
+	{
+		const uint32 Samples = SamplesCount[HueIndex] - SamplesCount[HueIndex - 1];
+		BuildHueSampleInterval(Samples, SortedHues[HueIndex - 1], SortedHues[HueIndex], HueTable, TotalSamples + 1);
+		TotalSamples += Samples;
+	}
+	BuildHueSampleInterval(HueTable.Size - TotalSamples, SortedHues[HueIndex - 1], 360.f, HueTable, TotalSamples + 1);
 
-	const FVector3f Lo{
-		Gt.Data[Idx_hi - 1][0],
-		Gt.Data[Idx_hi - 1][1],
-		Gt.Data[Idx_hi - 1][2]
-	};
+	HueTable.Data[0] = HueTable.Data[HueTable.Size] - 360.f;
+	HueTable.Data[HueTable.Size + 1] = HueTable.Data[1] + 360.f;
+	HueTable.Data[HueTable.Size + 2] = HueTable.Data[2] + 360.f;
+}
 
-	const FVector3f Hi{
-		Gt.Data[Idx_hi][0],
-		Gt.Data[Idx_hi][1],
-		Gt.Data[Idx_hi][2]
-	};
+FVector2f FindDisplayCuspForHue(
+	float Hue,
+	const FVector3f (&RGBCorners)[TotalCornerCount],
+	const FVector3f (&JMhCorners)[TotalCornerCount],
+	const JMhParams& Params,
+	FVector2f& Previous)
+{
+	uint32 UpperCorner = 1;
+	for (uint32 Index = UpperCorner; Index < TotalCornerCount; ++Index)
+	{
+		if (JMhCorners[Index][2] > Hue)
+		{
+			UpperCorner = Index;
+			break;
+		}
+	}
+	const uint32 LowerCorner = UpperCorner - 1;
+	if (JMhCorners[LowerCorner][2] == Hue)
+	{
+		return { JMhCorners[LowerCorner][0], JMhCorners[LowerCorner][1] };
+	}
 
-	const float t = (h - Lo[2]) / (Hi[2] - Lo[2]);
-	const float CuspJ = FMath::Lerp(Lo[0], Hi[0], t);
-	const float CuspM = FMath::Lerp(Lo[1], Hi[1], t);
+	const FVector3f CuspLower = RGBCorners[LowerCorner];
+	const FVector3f CuspUpper = RGBCorners[UpperCorner];
+	float LowerT = UpperCorner == uint32(Previous[0]) ? Previous[1] : 0.f;
+	float UpperT = 1.f;
+	while ((UpperT - LowerT) > DisplayCuspTolerance)
+	{
+		const float SampleT = (LowerT + UpperT) * 0.5f;
+		const FVector3f JMh = RGB_to_JMh(FMath::Lerp(CuspLower, CuspUpper, SampleT), Params);
+		if (JMh[2] < JMhCorners[LowerCorner][2])
+		{
+			UpperT = SampleT;
+		}
+		else if (JMh[2] >= JMhCorners[UpperCorner][2])
+		{
+			LowerT = SampleT;
+		}
+		else if (JMh[2] > Hue)
+		{
+			UpperT = SampleT;
+		}
+		else
+		{
+			LowerT = SampleT;
+		}
+	}
 
-	return FVector2f{ CuspJ, CuspM };
+	const float SampleT = (LowerT + UpperT) * 0.5f;
+	const FVector3f JMh = RGB_to_JMh(FMath::Lerp(CuspLower, CuspUpper, SampleT), Params);
+	Previous = { float(UpperCorner), SampleT };
+	return { JMh[0], JMh[1] };
+}
+
+Table4D MakeGamutTable(const FColorSpace& InLimitingColorSpace, float PeakLuminance)
+{
+	static const FColorSpace ColorSpaceAP0(EColorSpace::ACESAP0);
+	static const FColorSpace ColorSpaceAP1(EColorSpace::ACESAP1);
+	const JMhParams InputParams = InitJMhParams(ColorSpaceAP0);
+	const JMhParams ReachParams = InitJMhParams(ColorSpaceAP1);
+	const JMhParams LimitingParams = InitJMhParams(InLimitingColorSpace);
+	const ToneScaleParams ToneScale = InitToneScaleParams(PeakLuminance);
+
+	FVector3f ReachJMhCorners[TotalCornerCount]{};
+	FVector3f LimitingRGBCorners[TotalCornerCount]{};
+	FVector3f LimitingJMhCorners[TotalCornerCount]{};
+	float SortedHues[MaxSortedCorners]{};
+	FindReachCornersTable(ReachJMhCorners, ReachParams, Y_to_J(PeakLuminance, InputParams), ToneScale.ForwardLimit);
+	BuildLimitingCuspCornersTables(LimitingRGBCorners, LimitingJMhCorners, LimitingParams, PeakLuminance);
+	const uint32 UniqueHues = ExtractSortedCubeHues(SortedHues, ReachJMhCorners, LimitingJMhCorners);
+	Table1D HueTable{};
+	BuildHueTable(HueTable, SortedHues, UniqueHues);
+
+	Table4D GamutCuspTable{};
+	FVector2f Previous = { 0.f, 0.f };
+	for (int32 Index = GamutCuspTable.BaseIndex; Index < GamutCuspTable.BaseIndex + GamutCuspTable.Size; ++Index)
+	{
+		const float Hue = HueTable.Data[Index];
+		const FVector2f JM = FindDisplayCuspForHue(Hue, LimitingRGBCorners, LimitingJMhCorners, LimitingParams, Previous);
+		GamutCuspTable.Data[Index] = FGamutTableEntry{ JM[0], JM[1] * (1.f + SmoothM * SmoothCusps), 0.f, Hue };
+	}
+
+	GamutCuspTable.Data[0] = FGamutTableEntry{ GamutCuspTable.Data[GamutCuspTable.Size].CuspJ, GamutCuspTable.Data[GamutCuspTable.Size].CuspM, 0.f, HueTable.Data[0] };
+	GamutCuspTable.Data[GamutCuspTable.Size + 1] = FGamutTableEntry{ GamutCuspTable.Data[1].CuspJ, GamutCuspTable.Data[1].CuspM, 0.f, HueTable.Data[GamutCuspTable.Size + 1] };
+	GamutCuspTable.Data[GamutCuspTable.Size + 2] = FGamutTableEntry{ GamutCuspTable.Data[2].CuspJ, GamutCuspTable.Data[2].CuspM, 0.f, HueTable.Data[GamutCuspTable.Size + 2] };
+
+	return GamutCuspTable;
 }
 
 float GetFocusGain(float J, float CuspJ, float LimitJMax)
@@ -496,8 +641,9 @@ float GetFocusGain(float J, float CuspJ, float LimitJMax)
 	if (J > Thr)
 	{
 		// Approximate inverse required above threshold
-		float Gain = (LimitJMax - Thr) / FMath::Max(0.0001f, (LimitJMax - FMath::Min(LimitJMax, J)));
-		return FMath::Pow(log10(Gain), 1.f / FocusAdjustGain) + 1.f;
+		const float Gain = (LimitJMax - Thr) / FMath::Max(0.0001f, LimitJMax - J);
+		const float GainAdjustment = FMath::LogX(10.f, Gain);
+		return GainAdjustment * GainAdjustment + 1.f;
 	}
 	else
 	{
@@ -548,10 +694,7 @@ float SolveJIntersect(float J, float M, float FocusJ, float MaxJ, float SlopeGai
 FVector3f FindGamutBoundaryIntersection(const FVector3f& JMh_s, const FVector2f& JM_cusp_in, float J_focus, float J_max, float SlopeGain, float gamma_top, float gamma_bottom)
 {
 	constexpr float s = FMath::Max(0.000001f, SmoothCusps);
-	const FVector2f JM_cusp = {
-		JM_cusp_in[0],
-		JM_cusp_in[1] * (1.f + SmoothM * s)
-	};
+	const FVector2f JM_cusp = JM_cusp_in;
 
 	const float J_intersect_source = SolveJIntersect(JMh_s[0], JMh_s[1], J_focus, J_max, SlopeGain);
 	const float J_intersect_cusp = SolveJIntersect(JM_cusp[0], JM_cusp[1], J_focus, J_max, SlopeGain);
@@ -576,7 +719,7 @@ FVector3f FindGamutBoundaryIntersection(const FVector3f& JMh_s, const FVector2f&
 
 bool EvaluateGammaFit(
 	const FVector2f& JMcusp,
-	const FVector3f TestJMh[3],
+	const FVector3f TestJMh[GammaTestCount],
 	float TopGamma,
 	float PeakLuminance,
 	float LimitJMax,
@@ -587,7 +730,7 @@ bool EvaluateGammaFit(
 {
 	const float FocusJ = FMath::Lerp(JMcusp[0], Mid_J, FMath::Min(1.f, CuspMidBlend - (JMcusp[0] / LimitJMax)));
 
-	for (size_t TestIndex = 0; TestIndex < 3; TestIndex++)
+	for (int32 TestIndex = 0; TestIndex < GammaTestCount; ++TestIndex)
 	{
 		const float SlopeGain = LimitJMax * FocusDist * GetFocusGain(TestJMh[TestIndex][0], JMcusp[0], LimitJMax);
 		const FVector3f ApproxLimit = FindGamutBoundaryIntersection(TestJMh[TestIndex], JMcusp, FocusJ, LimitJMax, SlopeGain, TopGamma, LowerHullGamma);
@@ -604,8 +747,8 @@ bool EvaluateGammaFit(
 	return true;
 }
 
-Table1D MakeUpperHullGamma(
-	const Table3D& GamutCuspTable,
+void MakeUpperHullGamma(
+	Table4D& GamutCuspTable,
 	float PeakLuminance,
 	float LimitJMax,
 	float Mid_J,
@@ -613,21 +756,15 @@ Table1D MakeUpperHullGamma(
 	float LowerHullGamma,
 	const JMhParams& LimitJMhParams)
 {
-	const int32 TestCount = 3;
-	const float TestPositions[TestCount] = { 0.01f, 0.5f, 0.99f };
+	const float TestPositions[GammaTestCount] = { 0.01f, 0.1f, 0.5f, 0.8f, 0.99f };
 
-	Table1D GammaTable{};
-	Table1D GamutTopGamma{};
-
-	for (int32 Index = 0; Index < GammaTable.Size; Index++)
+	for (int32 Index = GamutCuspTable.BaseIndex; Index < GamutCuspTable.BaseIndex + GamutCuspTable.Size; ++Index)
 	{
-		GammaTable.Data[Index] = -1.f;
+		const float Hue = GamutCuspTable.Data[Index].Hue;
+		const FVector2f JMcusp = { GamutCuspTable.Data[Index].CuspJ, GamutCuspTable.Data[Index].CuspM };
 
-		const float Hue = (float)Index;
-		const FVector2f JMcusp = CuspToTable(Hue, GamutCuspTable);
-
-		FVector3f TestJMh[TestCount]{};
-		for (int32 TestIndex = 0; TestIndex < TestCount; TestIndex++)
+		FVector3f TestJMh[GammaTestCount]{};
+		for (int32 TestIndex = 0; TestIndex < GammaTestCount; ++TestIndex)
 		{
 			const float TestJ = JMcusp[0] + ((LimitJMax - JMcusp[0]) * TestPositions[TestIndex]);
 			TestJMh[TestIndex] = {
@@ -664,7 +801,6 @@ Table1D MakeUpperHullGamma(
 			if (bGammaFound)
 			{
 				High = TestGamma;
-				GammaTable.Data[Index] = High;
 			}
 			else
 			{
@@ -672,17 +808,12 @@ Table1D MakeUpperHullGamma(
 			}
 		}
 
-		// Duplicate gamma value to array, leaving empty entries at first and last position
-		GamutTopGamma.Data[Index + GamutTopGamma.BaseIndex] = GammaTable.Data[Index];
+		GamutCuspTable.Data[Index].UpperHullGammaInv = 1.f / High;
 	}
 
-	// Copy last populated entry to first empty spot
-	GamutTopGamma.Data[0] = GammaTable.Data[GammaTable.Size - 1];
-
-	// Copy first populated entry to last empty spot
-	GamutTopGamma.Data[GamutTopGamma.TotalSize - 1] = GammaTable.Data[0];
-
-	return GamutTopGamma;
+	GamutCuspTable.Data[0].UpperHullGammaInv = GamutCuspTable.Data[GamutCuspTable.Size].UpperHullGammaInv;
+	GamutCuspTable.Data[GamutCuspTable.Size + 1].UpperHullGammaInv = GamutCuspTable.Data[1].UpperHullGammaInv;
+	GamutCuspTable.Data[GamutCuspTable.Size + 2].UpperHullGammaInv = GamutCuspTable.Data[2].UpperHullGammaInv;
 }
 
 /* Base class for ACES 2.0 table texture resources. */
@@ -805,64 +936,18 @@ public:
 protected:
 	virtual void UpdateContents(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
 	{
-		Table3D GamutCuspTable = MakeGamutTable(InLimitingColorSpace, InPeakLuminance);
-		check(GetSizeY() == GamutCuspTable.TotalSize);
-		const FUpdateTextureRegion2D Region(0, 0, 0, 0, GetSizeX(), GetSizeY());
-
-		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, sizeof(FVector3f), (const uint8*)GamutCuspTable.Data);
-	}
-
-public:
-	virtual uint32 GetSizeX() const override
-	{
-		// Store JMh channels to separate texels.
-		return 3;
-	}
-
-	virtual uint32 GetSizeY() const override
-	{
-		return TABLE_TotalSize;
-	}
-
-	virtual EPixelFormat GetPixelFormat() const override
-	{
-		return PF_R32_FLOAT;
-	}
-};
-
-/* ACES 2.0 upper hull gamma. */
-class FUpperHullGammaTable : public FTextureLookupBase
-{
-public:
-	FUpperHullGammaTable()
-		: FTextureLookupBase(TEXT("ACES_UpperHullGammaTable"))
-	{
-	}
-
-	virtual ~FUpperHullGammaTable() = default;
-
-protected:
-	virtual void UpdateContents(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
-	{
-		static const FColorSpace ColorSpaceAP0 = FColorSpace(EColorSpace::ACESAP0);
-
-		Table3D GamutCuspTable = MakeGamutTable(InLimitingColorSpace, InPeakLuminance);
-
+		static const FColorSpace ColorSpaceAP0(EColorSpace::ACESAP0);
+		Table4D GamutCuspTable = MakeGamutTable(InLimitingColorSpace, InPeakLuminance);
 		const ToneScaleParams TsParams = InitToneScaleParams(InPeakLuminance);
 		const JMhParams InputJMhParams = InitJMhParams(ColorSpaceAP0);
-
-		float LimitJMax = Y_to_J(InPeakLuminance, InputJMhParams);
-		float Mid_J = Y_to_J(TsParams.c_t * 100.f, InputJMhParams);
-
-		// Calculated chroma compress variables
+		const float LimitJMax = Y_to_J(InPeakLuminance, InputJMhParams);
+		const float Mid_J = Y_to_J(TsParams.c_t * 100.f, InputJMhParams);
 		const float LogPeak = log10(TsParams.n / TsParams.n_r);
-		const float ModelGamma = 1.f / (Surround[1] * (1.48f + sqrt(Y_b / L_A)));
 		const float FocusDist = FocusDistance + FocusDistance * FocusDistanceScaling * LogPeak;
 		const float LowerHullGamma = 1.14f + 0.07f * LogPeak;
-
 		const JMhParams LimitJMhParams = InitJMhParams(InLimitingColorSpace);
 
-		Table1D UpperHullGammaTable = MakeUpperHullGamma(
+		MakeUpperHullGamma(
 			GamutCuspTable,
 			InPeakLuminance,
 			LimitJMax,
@@ -871,11 +956,10 @@ protected:
 			LowerHullGamma,
 			LimitJMhParams);
 
-		check(GetSizeX() == UpperHullGammaTable.TotalSize);
-		const uint32 DataSize = GetSizeX() * sizeof(float);
+		check(GetSizeX() == GamutCuspTable.TotalSize);
 		const FUpdateTextureRegion2D Region(0, 0, 0, 0, GetSizeX(), GetSizeY());
 
-		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, DataSize, (const uint8*)UpperHullGammaTable.Data);
+		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, GetSizeX() * sizeof(FGamutTableEntry), (const uint8*)GamutCuspTable.Data);
 	}
 
 public:
@@ -883,10 +967,10 @@ public:
 	{
 		return TABLE_TotalSize;
 	}
-	
+
 	virtual EPixelFormat GetPixelFormat() const override
 	{
-		return PF_R32_FLOAT;
+		return PF_A32B32G32R32F;
 	}
 };
 
@@ -896,7 +980,6 @@ struct AcesContext
 {
 	FTextureLookupBase* ReachMTable = nullptr;
 	FTextureLookupBase* GamutCuspTable = nullptr;
-	FTextureLookupBase* UpperHullGammaTable = nullptr;
 	float CachedPeakLuminance = 0.0f;
 	UE::Color::FColorSpace CachedLimitingColorSpace;
 };
@@ -909,7 +992,6 @@ static AcesContext MakeSharedAcesContext()
 	AcesContext Context;
 	Context.ReachMTable = new TGlobalResource<FReachMTable>;
 	Context.GamutCuspTable = new TGlobalResource<FGamutCuspTable>;
-	Context.UpperHullGammaTable = new TGlobalResource<FUpperHullGammaTable>;
 	return Context;
 }
 
@@ -924,17 +1006,15 @@ struct FTransformContexts
 	{
 		Context.ReachMTable = new FReachMTable;
 		Context.GamutCuspTable = new FGamutCuspTable;
-		Context.UpperHullGammaTable = new FUpperHullGammaTable;
 		ContextSDR.ReachMTable = new FReachMTable;
 		ContextSDR.GamutCuspTable = new FGamutCuspTable;
-		ContextSDR.UpperHullGammaTable = new FUpperHullGammaTable;
 	}
 
 	~FTransformContexts()
 	{
 		for (AcesContext* TableContext : { &Context, &ContextSDR })
 		{
-			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable, TableContext->UpperHullGammaTable })
+			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable })
 			{
 				delete Table;
 			}
@@ -948,7 +1028,7 @@ struct FTransformContexts
 	{
 		for (AcesContext* TableContext : { &Context, &ContextSDR })
 		{
-			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable, TableContext->UpperHullGammaTable })
+			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable })
 			{
 				Table->ReleaseRHI();
 			}
@@ -966,7 +1046,7 @@ uint64 GetTransformContextsGPUSizeBytes(const FTransformContexts& Contexts, bool
 	uint64 TotalSize = 0;
 	for (const AcesContext* TableContext : { &Contexts.Context, &Contexts.ContextSDR })
 	{
-		for (const FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable, TableContext->UpperHullGammaTable })
+		for (const FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable })
 		{
 			if (Table->TextureRHI.IsValid())
 			{
@@ -994,8 +1074,7 @@ static void GetTransformResourcesInternal(
 	const UE::Color::FColorSpace& LimitingColorSpace,
 	AcesContext* Context,
 	FRHIShaderResourceView*& OutReachMTable,
-	FRHIShaderResourceView*& OutGamutCuspTable,
-	FRHIShaderResourceView*& OutUpperHullGammaTable)
+	FRHIShaderResourceView*& OutGamutCuspTable)
 {
 	// A non-null context means ACES 2.0 is active; null means ACES 1.3, which binds placeholders.
 	if (Context)
@@ -1007,7 +1086,7 @@ static void GetTransformResourcesInternal(
 		// walk is benign: creation clears the content validity that gates the rebuild below, the out SRVs are
 		// re-fetched here before every use, and the init walk runs only during RHI initialization - never between
 		// a graph's record and execute - so no recorded pass can observe the replacement.
-		for (FTextureLookupBase* Table : { Context->ReachMTable, Context->GamutCuspTable, Context->UpperHullGammaTable })
+		for (FTextureLookupBase* Table : { Context->ReachMTable, Context->GamutCuspTable })
 		{
 			if (!Table->TextureRHI.IsValid())
 			{
@@ -1017,23 +1096,18 @@ static void GetTransformResourcesInternal(
 
 		if (!Context->ReachMTable->HasValidContents() ||
 			!Context->GamutCuspTable->HasValidContents() ||
-			!Context->UpperHullGammaTable->HasValidContents() ||
 			!FMath::IsNearlyEqual(Context->CachedPeakLuminance, InPeakLuminance) ||
 			(Context->CachedLimitingColorSpace != LimitingColorSpace))
 		{
 			FRHICommandListImmediate& RHICmdListImmediate = GraphBuilder.RHICmdList.GetAsImmediate();
-
 			Context->ReachMTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 			Context->GamutCuspTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
-			Context->UpperHullGammaTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 
 			Context->CachedPeakLuminance = InPeakLuminance;
 			Context->CachedLimitingColorSpace = LimitingColorSpace;
 		}
-
 		OutReachMTable = Context->ReachMTable->ShaderResourceViewRHI;
 		OutGamutCuspTable = Context->GamutCuspTable->ShaderResourceViewRHI;
-		OutUpperHullGammaTable = Context->UpperHullGammaTable->ShaderResourceViewRHI;
 	}
 	else
 	{
@@ -1041,11 +1115,10 @@ static void GetTransformResourcesInternal(
 
 		OutReachMTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
 		OutGamutCuspTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
-		OutUpperHullGammaTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
 	}
 }
 
-void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, const UE::Color::FColorSpace& LimitingColorSpace, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, const UE::Color::FColorSpace& LimitingColorSpace, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable)
 {
 	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 	AcesContext* Context = nullptr;
@@ -1059,10 +1132,10 @@ void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, con
 			Context = &SharedContext;
 		}
 	}
-	GetTransformResourcesInternal(GraphBuilder, InPeakLuminance, LimitingColorSpace, Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
+	GetTransformResourcesInternal(GraphBuilder, InPeakLuminance, LimitingColorSpace, Context, OutReachMTable, OutGamutCuspTable);
 }
 
-void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable)
 {
 	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 	AcesContext* Context = nullptr;
@@ -1077,8 +1150,7 @@ void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, 
 		}
 	}
 	// The inverse transform samples these tables at the peak it inverts: keep the clamp in sync with PostProcessCombineLUTsInner.usf.
-	GetTransformResourcesInternal(GraphBuilder, FMath::Min(UE_HDR_REFERENCE_WHITE_NITS, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
+	GetTransformResourcesInternal(GraphBuilder, FMath::Min(UE_HDR_REFERENCE_WHITE_NITS, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable);
 }
 
 }  // namespace UE::Color::ACES
-

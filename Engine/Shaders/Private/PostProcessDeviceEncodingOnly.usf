@@ -40,8 +40,7 @@ float ACESGamutCompression;
 
 // ACES 2.0
 Texture2D<float> ACESReachTable;
-Texture2D<float> ACESGamutTable;
-Texture2D<float> ACESGammaTable;
+Texture2D<float4> ACESGamutTable;
 uint bScaleWhite;
 
 uint GetOutputDevice()
@@ -117,7 +116,6 @@ float4 DeviceEncodingOnlyCommonPS(
 			OutputMaxLuminance,
 			ACESReachTable,
 			ACESGamutTable,
-			ACESGammaTable,
 			bScaleWhite,
 			LimitingColorSpace.RGBtoXYZ,
 			LimitingColorSpace.XYZtoRGB,
@@ -144,7 +142,6 @@ float4 DeviceEncodingOnlyCommonPS(
 			OutputMaxLuminance,
 			ACESReachTable,
 			ACESGamutTable,
-			ACESGammaTable,
 			bScaleWhite,
 			LimitingColorSpace.RGBtoXYZ,
 			LimitingColorSpace.XYZtoRGB,
@@ -225,5 +222,4 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	RWOutputTexture[PixelPos] = OutColor;
 }
 #endif
-
 

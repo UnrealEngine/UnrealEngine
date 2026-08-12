@@ -100,8 +100,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESGamutCompression)
 	SHADER_PARAMETER(uint32, bScaleWhite)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
-	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
+	SHADER_PARAMETER_SRV(Texture2D<float4>, ACESGamutTable)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingOnlyParameters, )
@@ -249,8 +248,7 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 		LimitingColorSpace,
 		TransformContexts,
 		CommonParameters.ACESTonemapParameters.ACESReachTable,
-		CommonParameters.ACESTonemapParameters.ACESGamutTable,
-		CommonParameters.ACESTonemapParameters.ACESGammaTable
+		CommonParameters.ACESTonemapParameters.ACESGamutTable
 	);
 
 	CommonParameters.ColorTexture = Inputs.SceneColor.Texture;
@@ -325,4 +323,3 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 
 	return MoveTemp(Output);
 }
-

@@ -12,10 +12,11 @@
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
 #include "RHICommandList.h"
-#include "SceneManagement.h"                  // FWorkingColorSpaceShaderParameters, GDefaultWorkingColorSpaceUniformBuffer
+#include "SceneManagement.h"                  // FWorkingColorSpaceShaderParameters
 #include "ColorManagement/ColorSpace.h"
 #include "PostProcess/ACESUtils.h"            // UE::Color::ACES::GetTransformResources
 #include "HAL/IConsoleManager.h"
+#include "HAL/UnrealMemory.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 
 namespace UE::Renderer::Private::ACES2Test
@@ -27,6 +28,21 @@ static constexpr int32 ThreadGroupSize = 64;
 // SDR sRGB configuration, matching the default CombineLUTs path (see GetTransformResourcesSDR).
 static constexpr float  SDRPeakLuminance = 100.0f;   // nits
 static constexpr uint32 OutputGamut_sRGB_D65 = 0;    // TONEMAPPER_GAMUT_sRGB_D65
+
+FWorkingColorSpaceShaderParameters MakeWorkingColorSpaceParameters(const UE::Color::FColorSpace& ColorSpace)
+{
+	using namespace UE::Color;
+	FWorkingColorSpaceShaderParameters Parameters;
+	FMemory::Memzero(Parameters);
+	Parameters.ToXYZ = Transpose<float>(ColorSpace.GetRgbToXYZ());
+	Parameters.FromXYZ = Transpose<float>(ColorSpace.GetXYZToRgb());
+	Parameters.ToAP1 = Transpose<float>(FColorSpaceTransform(ColorSpace, FColorSpace(EColorSpace::ACESAP1)));
+	Parameters.FromAP1 = Parameters.ToAP1.Inverse();
+	Parameters.ToAP0 = Transpose<float>(FColorSpaceTransform(ColorSpace, FColorSpace(EColorSpace::ACESAP0)));
+	Parameters.FromAP0 = Parameters.ToAP0.Inverse();
+	Parameters.bIsSRGB = ColorSpace.IsSRGB();
+	return Parameters;
+}
 
 /** Test-only compute shader that runs the production ACES 2.0 forward + inverse transforms. */
 class FACESOutputTransformTestCS : public FGlobalShader
@@ -43,8 +59,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FWorkingColorSpaceShaderParameters, WorkingColorSpace)
 		SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
-		SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
-		SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
+		SHADER_PARAMETER_SRV(Texture2D<float4>, ACESGamutTable)
 		SHADER_PARAMETER(FMatrix44f, LimitingRgbToXYZ)
 		SHADER_PARAMETER(FMatrix44f, LimitingXYZToRgb)
 		SHADER_PARAMETER(uint32, bScaleWhite)
@@ -157,8 +172,9 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 	const int32 NumDisplayColors = DisplayColors.Num();
 	const uint32 DisplayNumBytes = NumDisplayColors * sizeof(FVector4f);
 
-	// --- Limiting (display) color space = working color space for the SDR path (see GetTransformResourcesSDR). ---
-	const UE::Color::FColorSpace& LimitingColorSpace = UE::Color::FColorSpace::GetWorking();
+	// Use an explicit sRGB fixture so project-level working color-space settings cannot change this test.
+	const UE::Color::FColorSpace& LimitingColorSpace = UE::Color::FColorSpace::GetSRGB();
+	const FWorkingColorSpaceShaderParameters SDRWorkingColorSpaceParameters = MakeWorkingColorSpaceParameters(LimitingColorSpace);
 	const FMatrix44d& LimitingRgbToXYZ = LimitingColorSpace.GetRgbToXYZ();
 	const FMatrix44d& LimitingXYZToRgb = LimitingColorSpace.GetXYZToRgb();
 
@@ -176,13 +192,15 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 		[&](FRHICommandListImmediate& RHICmdList)
 		{
 			FRDGBuilder GraphBuilder(RHICmdList);
+			const TUniformBufferRef<FWorkingColorSpaceShaderParameters> WorkingColorSpaceUniformBuffer =
+				TUniformBufferRef<FWorkingColorSpaceShaderParameters>::CreateUniformBufferImmediate(
+					SDRWorkingColorSpaceParameters, UniformBuffer_SingleFrame);
 
-			// Generate the real ACES 2.0 tables (Reach / Gamut cusp / Upper-hull gamma).
+			// Generate the ACES 2.0 reach table and packed gamut table.
 			FRHIShaderResourceView* ReachTableSRV = nullptr;
 			FRHIShaderResourceView* GamutTableSRV = nullptr;
-			FRHIShaderResourceView* GammaTableSRV = nullptr;
 			UE::Color::ACES::GetTransformResources(GraphBuilder, SDRPeakLuminance, LimitingColorSpace, /*Contexts=*/ nullptr,
-				ReachTableSRV, GamutTableSRV, GammaTableSRV);
+				ReachTableSRV, GamutTableSRV);
 
 			// Input buffer (created + uploaded in one call).
 			FRDGBufferRef InputBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ACES2Test.Input"), InputColors);
@@ -195,10 +213,9 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 			FRDGBufferRef RoundTripBuffer = GraphBuilder.CreateBuffer(OutputDesc, TEXT("ACES2Test.OutRoundTrip"));
 
 			FACESOutputTransformTestCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FACESOutputTransformTestCS::FParameters>();
-			PassParameters->WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
+			PassParameters->WorkingColorSpace = WorkingColorSpaceUniformBuffer;
 			PassParameters->ACESReachTable = ReachTableSRV;
 			PassParameters->ACESGamutTable = GamutTableSRV;
-			PassParameters->ACESGammaTable = GammaTableSRV;
 			// Transposed to match the WorkingColorSpace convention (see FDefaultWorkingColorSpaceUniformBuffer::Update).
 			PassParameters->LimitingRgbToXYZ = UE::Color::Transpose<float>(LimitingRgbToXYZ);
 			PassParameters->LimitingXYZToRgb = UE::Color::Transpose<float>(LimitingXYZToRgb);
@@ -310,19 +327,18 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 
 	/**
 	 * Golden values: frozen regression baseline for the ACES 2.0 forward transform (display nits),
-	 * captured from a known-good run of the current ACES 2.0 math (see ACESUtils.cpp). These are
-	 * meant to detect math regressions (which shift outputs by whole nits), NOT to pin bit-exact GPU
-	 * results -- the tolerance is loose enough to tolerate cross-vendor float differences. If a
-	 * legitimate ACES change lands, re-capture from the "[ACES2 golden]" log lines below.
+	 * captured from a known-good run of the current ACES 2.0 math (see ACESUtils.cpp). The tight
+	 * tolerance detects small numerical drift; re-capture from the "[ACES2 golden]" log lines below
+	 * when a deliberate ACES or platform change moves the baseline.
 	 */
 	struct FGolden { int32 Index; FVector3f Expected; };
-	const float GoldenTolerance = 5e-2f;
+	const float GoldenTolerance = 1e-2f;
 	static const FGolden Goldens[] =
 	{
-		{ Idx_Gray018, FVector3f(9.999944f,  9.999951f,  9.999948f) },
-		{ Idx_Red10,   FVector3f(55.405067f, 0.881294f,  0.329701f) },
-		{ Idx_Green10, FVector3f(4.721551f,  51.437496f, 3.392059f) },
-		{ Idx_Blue10,  FVector3f(0.0f,       0.0f,       51.341431f) },
+		{ Idx_Gray018, FVector3f(9.999948f,  9.999952f,  9.999950f) },
+		{ Idx_Red10,   FVector3f(55.400829f, 0.882549f,  0.330281f) },
+		{ Idx_Green10, FVector3f(4.720865f,  51.437984f, 3.391520f) },
+		{ Idx_Blue10,  FVector3f(0.000001f,  0.0f,       51.340080f) },
 	};
 	for (const FGolden& G : Goldens)
 	{
@@ -349,7 +365,7 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 	/**
 	 * Scene round-trip, blue sRGB primary: its B channel only recovers to ~0.009, not RoundTripTolerance.
 	 * This appears to be an intrinsic non-invertibility of the ACES 2.0 output transform near the blue
-	 * primary rather than a bug in our implementation: the OpenColorIO 2.6 ACES 2.0 reference shows the
+	 * primary rather than a bug in our implementation: the OpenColorIO ACES 2.0 reference shows the
 	 * same ~0.0089 miss on a verified scene->SDR->scene round-trip. R and G still recover tightly, so
 	 * only B is widened. (The display round-trip below does not hit this -- see its note.)
 	 */
@@ -365,10 +381,10 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 	/**
 	 * Display round-trip (display -> scene -> display) recovers every display color tightly,
 	 * saturated primaries included -- no blue exception needed. Displayable colors are in the image
-	 * of the forward transform, so inverting then re-forwarding returns to them (the OpenColorIO 2.6
-	 * ACES 2.0 reference round-trips these to < 1e-4 normalized).
+	 * of the forward transform, so inverting then re-forwarding returns to them. OpenColorIO confirms
+	 * the same behavior; this fixed sRGB fixture uses a tighter threshold based on its known-good output.
 	 */
-	const float DisplayRoundTripTolerance = 5e-2f;   // nits
+	const float DisplayRoundTripTolerance = 2e-3f;   // nits
 	float MaxDisplayRoundTripError = 0.0f;
 	for (int32 i = 0; i < NumDisplayColors; ++i)
 	{
