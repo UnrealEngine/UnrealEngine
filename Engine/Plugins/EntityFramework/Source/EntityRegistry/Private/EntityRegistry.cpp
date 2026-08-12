@@ -8,6 +8,8 @@
 #include "EntityRegistryLogging.h"
 #include "GameFramework/Actor.h"
 #include "SimulationEntity.h"
+#include "UObject/Object.h"
+#include "UObject/UObjectBaseUtility.h"
 
 #include "EntityRegistry.gen.h"
 #include "EntityRegistry.gen.ipp"
@@ -191,6 +193,15 @@ namespace EntityRegistry
 
 	void TraverseDescendantEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor)
 	{
+		// Verse code can legitimately hold an entity reference across the entity's destruction (e.g. across
+		// a task suspension point). A query rooted at a garbage entity must yield no results; iterating its
+		// serialized data would trip the garbage-object cast checks in FEntitySerializedDataAccess.
+		if (!IsValid(InEntity.Get()))
+		{
+			ENTITYREGISTRY_LOG(Verbose, TEXT("Skipping descendant traversal of garbage entity (%s)"), *GetFullNameSafe(InEntity.Get()));
+			return;
+		}
+
 		PerEntityFunctor(InEntity);
 		if (UEntityRegistry::TryVisitDescendantEntityRegistryComponents(InEntity, PerEntityRegistryFunctor) == FForEachEntityHelper::EControlFlow::StepInto)
 		{
@@ -203,6 +214,13 @@ namespace EntityRegistry
 
 	void TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity> InEntity, TFunctionRef<void(TNonNullPtr<verse::entity>)> PerEntityFunctor)
 	{
+		// See TraverseDescendantEntityHierarchy: queries rooted at a garbage entity must yield no results.
+		if (!IsValid(InEntity.Get()))
+		{
+			ENTITYREGISTRY_LOG(Verbose, TEXT("Skipping ancestor traversal of garbage entity (%s)"), *GetFullNameSafe(InEntity.Get()));
+			return;
+		}
+
 		if (InEntity->GetParent().IsSet())
 		{
 			FForEachEntityHelper::ForEachAncestorEntity(InEntity, [&PerEntityFunctor](TNonNullPtr<verse::entity> AncestorEntity) {
