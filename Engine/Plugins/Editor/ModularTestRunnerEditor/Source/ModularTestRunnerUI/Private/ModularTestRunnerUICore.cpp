@@ -16,6 +16,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
+#include "MTFTestContext.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
 
@@ -1198,6 +1199,84 @@ namespace ModularTestRunnerUICore
 
 		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
 		return Plugin.GetMountState() == EPluginMountState::Mounted && !Plugin.GetChildren().IsEmpty();
+	}
+
+	FText GetItemAvailabilityToolTip(const FTestItemPtr& Item)
+	{
+		if (!Item.IsValid())
+		{
+			return FText::GetEmpty();
+		}
+
+		if (Item->GetType() == FTestItemBase::EItemType::Plugin)
+		{
+			const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
+
+			if (Plugin.GetMountState() == EPluginMountState::Mounted)
+			{
+				if (Plugin.GetChildren().IsEmpty())
+				{
+					return LOCTEXT("ItemToolTipNoTests", "No tests were discovered in this plugin.");
+				}
+
+				return FText::GetEmpty();
+			}
+
+			// In-flight and failed mount states: the row's status suffix and message log already narrate them.
+			if (Plugin.GetMountState() != EPluginMountState::Unmounted)
+			{
+				return FText::GetEmpty();
+			}
+
+			if (Plugin.GetLoadability() != EPluginLoadability::MountNow)
+			{
+				const FString& Reason = Plugin.GetLoadabilityReason();
+
+				if (!Reason.IsEmpty())
+				{
+					return FText::Format(LOCTEXT("ItemToolTipNotMountable", "This plugin cannot be mounted in this session: {0}"), FText::FromString(Reason));
+				}
+
+				return LOCTEXT("ItemToolTipNotMountableNoReason", "This plugin cannot be mounted in this session.");
+			}
+
+			return LOCTEXT("ItemToolTipNotMounted", "This plugin is not mounted; mount it to discover and run its tests.");
+		}
+
+		if (!Item->IsValid())
+		{
+			const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
+
+			if (Item->GetType() == FTestItemBase::EItemType::Test)
+			{
+				const FTestCaseItem& Test = static_cast<const FTestCaseItem&>(*Item);
+				const EMTFTestContext EffectiveContexts = Test.GetSuiteContext() & ProcessContexts;
+
+				if (EffectiveContexts == EMTFTestContext::None)
+				{
+					if (Test.GetSuiteContext() == EMTFTestContext::None)
+					{
+						return LOCTEXT("ItemToolTipSuiteNoContexts", "The owning suite declares no supported contexts, so nothing in it can run.");
+					}
+
+					return FText::Format(LOCTEXT("ItemToolTipSuiteMismatch", "The owning suite runs in the {0} context; this process provides {1}, so it cannot run here."),
+						FText::FromString(UE::MTF::ToString(Test.GetSuiteContext())), FText::FromString(UE::MTF::ToString(ProcessContexts)));
+				}
+
+				return FText::Format(LOCTEXT("ItemToolTipTestMismatch", "Runs in the {0} context; this suite and process provide {1}, so it cannot run here."),
+					FText::FromString(UE::MTF::ToString(Item->GetContext())), FText::FromString(UE::MTF::ToString(EffectiveContexts)));
+			}
+
+			return FText::Format(LOCTEXT("ItemToolTipContextMismatch", "Runs in the {0} context; this process provides {1}, so it cannot run here."),
+				FText::FromString(UE::MTF::ToString(Item->GetContext())), FText::FromString(UE::MTF::ToString(ProcessContexts)));
+		}
+
+		if (!Item->IsRunByDefault())
+		{
+			return LOCTEXT("ItemToolTipOptOut", "Opts out of default runs.");
+		}
+
+		return FText::GetEmpty();
 	}
 
 	TOptional<ECheckBoxState> ComputeAllItemsCheckState(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& PassesFilter)

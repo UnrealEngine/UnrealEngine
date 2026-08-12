@@ -232,6 +232,9 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API bool HasRunnableContent(const FTestItemPtr& Item);
 
+	// Item-intrinsic reason a row cannot run or is excluded from default runs; empty when nothing is wrong or the status suffix already names it.
+	MODULARTESTRUNNERUI_API FText GetItemAvailabilityToolTip(const FTestItemPtr& Item);
+
 	// Unset when no item is checkable, so the all-items checkbox has no state to reflect.
 	MODULARTESTRUNNERUI_API TOptional<ECheckBoxState> ComputeAllItemsCheckState(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& PassesFilter = {});
 

@@ -175,6 +175,7 @@ public:
 	MODULARTESTRUNNERUI_API virtual const TArray<FString>& GetTagTokens() const override;
 	FTestCaseDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
+	EMTFTestContext GetSuiteContext() const { return SuiteContext; }
 
 protected:
 	MODULARTESTRUNNERUI_API virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const override;

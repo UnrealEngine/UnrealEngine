@@ -655,6 +655,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 	return SNew(ModularTestRunnerWindow::Private::SModularTestRunnerRow, OwnerTable)
 	.CheckboxContent(CheckboxWidget)
 	.NameContent(NameBox)
+	.ToolTipText_Lambda([Item]() { return ModularTestRunnerUICore::GetItemAvailabilityToolTip(Item); })
 	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); });
 }
 
