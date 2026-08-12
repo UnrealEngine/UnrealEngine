@@ -1412,10 +1412,24 @@ namespace uba
 					SCOPED_FUTEX(proxyLock, lock);
 					if (proxyNetworkServer.load())
 					{
-						// Let's give the active fetches some time (60 seconds)
+						// Let's give the active fetches some time (60 seconds).. but only as long as they
+						// make progress - when upstream is gone they will never drain and every sibling
+						// agent waiting on us is stuck until we disconnect them
 						u32 waitCount = 60*10;
-						while (storageProxy && storageProxy->GetActiveFetchCount())
+						u32 lastActiveCount = ~0u;
+						u32 noProgressCount = 0;
+						while (storageProxy)
 						{
+							u32 activeCount = storageProxy->GetActiveFetchCount();
+							if (!activeCount)
+								break;
+							if (activeCount != lastActiveCount)
+							{
+								lastActiveCount = activeCount;
+								noProgressCount = 0;
+							}
+							else if (++noProgressCount == 5*10)
+								break;
 							Sleep(100);
 							if (!waitCount--)
 								break;

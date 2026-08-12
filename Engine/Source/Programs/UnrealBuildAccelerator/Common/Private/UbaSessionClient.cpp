@@ -2615,6 +2615,9 @@ namespace uba
 		};
 
 
+		// In-flight fetches can be waiting on a storage proxy whose upstream is as gone as our server; disconnect it first so FlushWork isn't hostage to the proxy's own timeouts (observed 60s+)
+		m_storage.StopProxy();
+
 		m_client.FlushWork();
 		m_logger.Detail(TC("Client work flushed"));
 

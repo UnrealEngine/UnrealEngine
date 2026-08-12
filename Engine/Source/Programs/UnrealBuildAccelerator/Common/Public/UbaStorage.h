@@ -44,6 +44,7 @@ namespace uba
 		virtual u64 GetStorageUsed() = 0;
 		virtual bool GetZone(StringBufferBase& out) = 0;
 		virtual bool HasProxy(u32 clientId) { return false; }
+		virtual void StopProxy() {}
 
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) = 0;
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) = 0;

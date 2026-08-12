@@ -50,7 +50,7 @@ namespace uba
 		bool Start();
 
 		bool IsUsingProxy();
-		void StopProxy();
+		virtual void StopProxy() override;
 
 		using DirVector = Vector<TString>;
 		bool PopulateCasFromDirs(const DirVector& directories, u32 workerCount, const Function<bool()>& shouldExit = {});
