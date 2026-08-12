@@ -833,6 +833,63 @@ namespace Gauntlet
 		}
 
 		/// <summary>
+		/// Caps concurrent adb/AFS subprocess spawns host-wide (UE-390756). Best-effort, not a guaranteed cap on
+		/// live subprocesses: it's held for the whole lifetime only when waiting on a killable process (Wait=true);
+		/// Wait=false acquires but releases right after spawn. RunAdbCommandNoWait/AdbScreenRecorder spawn
+		/// processes directly and never acquire it; SendAFSDisconnect's stop-all nests inside an already-held slot.
+		/// </summary>
+		private static readonly SemaphoreSlim AdbAndAFSSubprocessThrottle = new SemaphoreSlim(Math.Max(1, Globals.Params.ParseValue("Gauntlet.Android.MaxConcurrentAdbAFSCommands", 4)));
+
+		/// <summary>
+		/// Waits indefinitely for an AdbAndAFSSubprocessThrottle slot, logging every 5 min so a long wait is diagnosable rather than looking like a hung device.
+		/// </summary>
+		private static void WaitForAdbAndAFSSubprocessSlot(string CommandDescription)
+		{
+			int WaitedMinutes = 0;
+			while (!AdbAndAFSSubprocessThrottle.Wait(TimeSpan.FromMinutes(5)))
+			{
+				WaitedMinutes += 5;
+				Log.Warning("{0}: still waiting for an AdbAndAFSSubprocessThrottle slot after {1} min.", CommandDescription, WaitedMinutes);
+			}
+		}
+
+		/// <summary>
+		/// Kills a timed-out process; treats "already exited before the kill" as benign and warns on any other kill failure.
+		/// </summary>
+		private static void KillTimedOutProcess(System.Diagnostics.Process ProcessHandle, string Label)
+		{
+			try
+			{
+				ProcessHandle.Kill();
+				ProcessHandle.WaitForExit(15000);
+			}
+			catch (InvalidOperationException)
+			{
+				// Benign race: process already exited between the HasExited check and this call.
+				Log.Verbose("{0} had already exited by the time it was killed.", Label);
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("{0} threw killing a timed-out process: {1}", Label, Ex.Message);
+			}
+		}
+
+		/// <summary>
+		/// Reads IProcessResult.HasExited, treating a handle invalidated by a concurrent kill/dispose (InvalidOperationException) as exited.
+		/// </summary>
+		private static bool HasExitedSafe(IProcessResult Process)
+		{
+			try
+			{
+				return Process.HasExited;
+			}
+			catch (InvalidOperationException)
+			{
+				return true;
+			}
+		}
+
+		/// <summary>
 		/// Runs an ADB command at the global scope
 		/// </summary>
 		/// <param name="Args"></param>
@@ -852,22 +909,45 @@ namespace Gauntlet
 
 			IProcessResult Process;
 
-			using (bPauseErrorParsing ? new ScopedSuspendECErrorParsing() : null)
+			WaitForAdbAndAFSSubprocessSlot(string.Format("ADB Command 'adb {0}'", Args));
+			try
 			{
-				Process = AndroidPlatform.RunAdbCommand(null, null, Args, null, RunOptions);
-
-				if (Wait)
+				using (bPauseErrorParsing ? new ScopedSuspendECErrorParsing() : null)
 				{
-					Process.ProcessObject.WaitForExit(TimeoutSec * 1000);
+					Process = AndroidPlatform.RunAdbCommand(null, null, Args, null, RunOptions);
 
-					if (!Process.HasExited)
+					if (Wait)
 					{
-						Log.Info("ADB Command 'adb {Args}' timed out after {Timeout} sec.", Args, TimeoutSec);
+						// A concurrent Ctrl-C-triggered ProcessManager.KillAll() can null the handle; capture once and null-check explicitly.
+						System.Diagnostics.Process ProcessHandle = Process.ProcessObject;
+						if (ProcessHandle == null)
+						{
+							Log.Verbose("ADB Command 'adb {0}' process handle is no longer available (likely reaped by a concurrent shutdown/kill); skipping wait.", Args);
+							// Unwaited result would otherwise look like a successful no-op (default ExitCode 0) to every caller.
+							Process.ExitCode = -1;
+						}
+						else
+						{
+							ProcessHandle.WaitForExit(TimeoutSec * 1000);
 
-						Process.ProcessObject?.Kill();
-						Process.ProcessObject?.WaitForExit(15000);
+							if (!HasExitedSafe(Process))
+							{
+								Log.Info("ADB Command 'adb {Args}' timed out after {Timeout} sec.", Args, TimeoutSec);
+
+								KillTimedOutProcess(ProcessHandle, string.Format("ADB Command 'adb {0}'", Args));
+
+								if (!HasExitedSafe(Process))
+								{
+									Log.Warning("ADB Command 'adb {0}' is still running after a kill attempt. The returned result may reflect a still-running process.", Args);
+								}
+							}
+						}
 					}
 				}
+			}
+			finally
+			{
+				AdbAndAFSSubprocessThrottle.Release();
 			}
 
 			return Process;
@@ -916,25 +996,126 @@ namespace Gauntlet
 
 			IProcessResult Process;
 
-			using (bPauseErrorParsing ? new ScopedSuspendECErrorParsing() : null)
+			WaitForAdbAndAFSSubprocessSlot(string.Format("AFS Command 'UnrealAndroidFileTool {0}'", Args));
+			try
 			{
-				Process = AndroidPlatform.RunAFSCommand(null, null, Args, null, RunOptions);
-
-				if (Wait)
+				using (bPauseErrorParsing ? new ScopedSuspendECErrorParsing() : null)
 				{
-					Process.ProcessObject.WaitForExit(TimeoutSec * 1000);
+					Process = AndroidPlatform.RunAFSCommand(null, null, Args, null, RunOptions);
 
-					if (!Process.HasExited)
+					if (Wait)
 					{
-						Log.Info("AFS Command 'UnrealAndroidFileTool {Args}' timed out after {Timeout} sec.", Args, TimeoutSec);
+						// A concurrent Ctrl-C-triggered ProcessManager.KillAll() can null the handle; capture once and null-check explicitly.
+						System.Diagnostics.Process ProcessHandle = Process.ProcessObject;
+						if (ProcessHandle == null)
+						{
+							Log.Verbose("AFS Command 'UnrealAndroidFileTool {0}' process handle is no longer available (likely reaped by a concurrent shutdown/kill); skipping wait.", Args);
+							// Unwaited result would otherwise look like a successful no-op (default ExitCode 0) to every caller.
+							Process.ExitCode = -1;
+						}
+						else
+						{
+							ProcessHandle.WaitForExit(TimeoutSec * 1000);
 
-						Process.ProcessObject?.Kill();
-						Process.ProcessObject?.WaitForExit(15000);
+							if (!HasExitedSafe(Process))
+							{
+								Log.Info("AFS Command 'UnrealAndroidFileTool {Args}' timed out after {Timeout} sec.", Args, TimeoutSec);
+
+								// Tear down the device-side connection before killing our side, or its single-threaded
+								// accept loop stays stuck on the half-open socket and blocks the next AFS command (UE-390756).
+								SendAFSDisconnect(Args);
+
+								// SendAFSDisconnect's own wait/kill can take long enough for this process to have exited on its own by now.
+								if (!HasExitedSafe(Process))
+								{
+									KillTimedOutProcess(ProcessHandle, string.Format("AFS Command 'UnrealAndroidFileTool {0}'", Args));
+
+									if (!HasExitedSafe(Process))
+									{
+										Log.Warning("AFS Command 'UnrealAndroidFileTool {0}' is still running after a kill attempt. The returned result may reflect a still-running process.", Args);
+									}
+								}
+							}
+						}
 					}
 				}
 			}
+			finally
+			{
+				AdbAndAFSSubprocessThrottle.Release();
+			}
 
 			return Process;
+		}
+
+		/// <summary>
+		/// Best-effort request for the device to stop ALL AndroidFileServer receivers via "stop-all", so a
+		/// half-open connection from a killed, hung AFS process doesn't block the next AFS command. Can surface
+		/// as a failed/aborted operation in any other AFS command concurrently in flight against this device.
+		/// </summary>
+		private static void SendAFSDisconnect(string Args)
+		{
+			try
+			{
+				Match DeviceMatch = Regex.Match(Args ?? string.Empty, @"-s\s+(\S+)");
+				if (!DeviceMatch.Success)
+				{
+					// No serial means an unscoped "stop-all" could hit the wrong device on a multi-device host; skip rather than guess.
+					Log.Verbose("SendAFSDisconnect: no device serial found in '{0}', skipping AFS stop-all.", Args);
+					return;
+				}
+
+				string DeviceArg = string.Format("-s {0} ", DeviceMatch.Groups[1].Value);
+
+				// Token-less builds emit an empty -k (quoted "" or unquoted, where \S+ would grab the next verb) -
+				// detect both and omit -k, matching AFSCommonArg's convention.
+				Match PackageMatch = Regex.Match(Args, @"-p\s+""?([^""\s]+)""?");
+				string TokenValue = null;
+				if (!Regex.IsMatch(Args, @"-k\s{2,}"))
+				{
+					Match TokenMatch = Regex.Match(Args, @"-k\s+""([^""]*)""|-k\s+(\S+)");
+					if (TokenMatch.Success)
+					{
+						TokenValue = TokenMatch.Groups[1].Success ? TokenMatch.Groups[1].Value : TokenMatch.Groups[2].Value;
+					}
+				}
+				string AuthArgs = PackageMatch.Success
+					? string.Format("-p \"{0}\" ", PackageMatch.Groups[1].Value) + (string.IsNullOrEmpty(TokenValue) ? string.Empty : string.Format("-k \"{0}\" ", TokenValue))
+					: string.Empty;
+
+				IProcessResult StopAllProcess = AndroidPlatform.RunAFSCommand(null, null, DeviceArg + AuthArgs + "stop-all", null,
+					CommandUtils.ERunOptions.AppMustExist | CommandUtils.ERunOptions.NoWaitForExit | CommandUtils.ERunOptions.NoLoggingOfRunCommand);
+
+				// A concurrent Ctrl-C-triggered ProcessManager.KillAll() can null the handle; capture once and null-check explicitly.
+				System.Diagnostics.Process StopAllProcessHandle = StopAllProcess.ProcessObject;
+				if (StopAllProcessHandle == null)
+				{
+					Log.Verbose("SendAFSDisconnect: AFS stop-all for '{0}' process handle is no longer available (likely reaped by a concurrent shutdown/kill); skipping wait.", DeviceArg.Trim());
+					return;
+				}
+
+				StopAllProcessHandle.WaitForExit(15000);
+
+				if (!HasExitedSafe(StopAllProcess))
+				{
+					// NoWaitForExit means nothing else reaps this process, so it must be killed here or it leaks.
+					Log.Verbose("SendAFSDisconnect: AFS stop-all for '{0}' timed out after 15 sec, killing it.", DeviceArg.Trim());
+					KillTimedOutProcess(StopAllProcessHandle, string.Format("SendAFSDisconnect: AFS stop-all for '{0}'", DeviceArg.Trim()));
+
+					if (!HasExitedSafe(StopAllProcess))
+					{
+						Log.Warning("SendAFSDisconnect: AFS stop-all for '{0}' is still running after a kill attempt.", DeviceArg.Trim());
+					}
+				}
+				else if (StopAllProcess.ExitCode != 0)
+				{
+					Log.Warning("SendAFSDisconnect: AFS stop-all for '{0}' exited with code {1}.", DeviceArg.Trim(), StopAllProcess.ExitCode);
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("SendAFSDisconnect: failed to send AFS stop-all before kill: {0}", Ex.Message);
+			}
 		}
 
 		/// <summary> Best-effort: push one user-facing deploy line to the host hook (HostLogSink) at the given level.
