@@ -822,6 +822,19 @@ int32 FValue::GetUniformIndex() const
 	return INDEX_NONE;
 }
 
+int32 FValue::GetTextureReferenceIndex() const
+{
+	if (const MIR::FTextureUniform* Uniform = As<MIR::FTextureUniform>())
+	{
+		return Uniform->Analysis_TextureReferenceIndex;
+	}
+	if (const MIR::FSideEffect* SideEffect = As<MIR::FSideEffect>())
+	{
+		return SideEffect->PassthroughValue->GetTextureReferenceIndex();
+	}
+	return INDEX_NONE;
+}
+
 FInstruction* AsInstruction(FValue* Value)
 {
 	return Value && (Value->Kind > VK_InstructionBegin && Value->Kind < VK_InstructionEnd) ? static_cast<FInstruction*>(Value) : nullptr;

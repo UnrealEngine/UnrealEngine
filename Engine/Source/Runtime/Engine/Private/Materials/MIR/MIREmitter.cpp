@@ -1434,6 +1434,7 @@ static FValueRef EmitTextureUniformPrototype(FEmitter& Em, FName Name, UObject* 
 	Proto.Association = ParameterInfo.Association;
 	Proto.LayerIndex = ParameterInfo.Index;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
+	Proto.Analysis_TextureReferenceIndex = INDEX_NONE;
 	Proto.VTLayerIndex = VTLayerIndex;
 	Proto.VTPageTableIndex = VTPageTableIndex;
 	Proto.SetFlags(EValueFlags::Uniform);

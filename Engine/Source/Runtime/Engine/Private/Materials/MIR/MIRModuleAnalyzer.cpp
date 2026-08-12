@@ -788,10 +788,9 @@ struct MIR::Internal::FModuleAnalyzer
 			return INDEX_NONE;
 		}
 
-		// Layers are determined by the RVT asset and the stack is preallocated.
-		const int32 PreallocatedStackTextureIndex = Params.MaterialInterface->GetDefaultTextureIdx(VTUniform->Texture);
-		check(PreallocatedStackTextureIndex != INDEX_NONE);
-		return PreallocatedStackTextureIndex;
+		// Layers are determined by the RVT asset and the stack is preallocated. A texture missing from the
+		// referenced textures array is reported by TextureUniform_Analyze, so it's OK to degrade to INDEX_NONE here.
+		return GetTextureReferenceIndex(VTUniform->Texture);
 	}
 
 	// Fills FVTSourceBindingInfo from the virtual texture source value based on the source's ETypeKind.
@@ -962,9 +961,20 @@ struct MIR::Internal::FModuleAnalyzer
 		TextureRead->VTPageTable = VTStack.CanonicalRead;
 	}
 
+	// Returns the index of the given texture in the material's referenced-textures array.
+	// This is the index the texture streaming markup and FMaterialTextureInfo address textures by.
+	//
+	// TODO: this should *not* rely on MaterialInterface->GetDefaultTextureIdx, as this relies on CachedExpressionData
+	//       which should be removed entirely. Instead, we should determine it here directly.
+	int32 GetTextureReferenceIndex(UObject* TextureObject) const
+	{
+		return Params.MaterialInterface->GetDefaultTextureIdx(TextureObject);
+	}
+
 	int32 RegisterTextureUniform(
 		FName Name,
 		UObject* TextureObject,
+		int32 TextureReferenceIndex,
 		EMaterialValueType TextureValueType,
 		int32 VTLayerIndex,
 		EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter,
@@ -973,24 +983,20 @@ struct MIR::Internal::FModuleAnalyzer
 	{
 		check(VTLayerIndex <= UINT8_MAX);
 
-		// TODO: TextureIndex should *not* rely on MaterialInterface->GetDefaultTextureIdx, as this relies on CachedExpressionData which
-		//       should be removed entirely. Instead, we should investigate what this TextureIndex is, and instead determine it here directly.
-		FMaterialTextureParameterInfo TextureParameterInfo
+		const FMaterialTextureParameterInfo TextureParameterInfo
 		{
 			.ParameterInfo            = { Name, Association, LayerIndex },
-			.TextureIndex             = Params.MaterialInterface->GetDefaultTextureIdx(TextureObject),
+			.TextureIndex             = TextureReferenceIndex,
 			.SamplerSource            = SSM_FromTextureAsset,
 			.VirtualTextureLayerIndex = (uint8)VTLayerIndex,
 			.bResolvedHalfPrecision   = IsLDRSamplerType(InSamplerType) && !IsHDRTexture(TextureObject),
 		};
 
-		check(TextureParameterInfo.TextureIndex != INDEX_NONE);
-
 		const EMaterialTextureParameterType ParamType = TextureMaterialValueTypeToParameterType(TextureValueType);
 		return Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
 	}
 
-	int32 RegisterTextureExternalUniform(UTexture* TextureObject)
+	int32 RegisterTextureExternalUniform(UTexture* TextureObject, int32 TextureReferenceIndex)
 	{
 		// It should not be possible to have nullptr here as we fail before translation
 		check(TextureObject);
@@ -998,7 +1004,7 @@ struct MIR::Internal::FModuleAnalyzer
 		const FMaterialExternalTextureParameterInfo ExternalTextureInfo
 		{
 			.ExternalTextureGuid = TextureObject->GetExternalTextureGuid(),
-			.SourceTextureIndex = Params.MaterialInterface->GetDefaultTextureIdx(TextureObject),
+			.SourceTextureIndex = TextureReferenceIndex,
 		};
 
 		return Module->GetCompilationOutput().UniformExpressionSet.FindOrAddExternalTextureParameter(ExternalTextureInfo);
@@ -1088,15 +1094,24 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureUniform_Analyze(MIR::FTextureUniform* TextureUniform)
 	{
+		const int32 TextureReferenceIndex = GetTextureReferenceIndex(TextureUniform->Texture);
+		TextureUniform->Analysis_TextureReferenceIndex = TextureReferenceIndex;
+
+		if (TextureReferenceIndex == INDEX_NONE)
+		{
+			ReportError(TextureUniform, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(TextureUniform->Texture)));
+			return;
+		}
+
 		if (TextureUniform->Type.IsRuntimeVirtualTexture())
 		{
 			// RVT: layer index is baked by the asset. Forward SamplerType so RVT bindings get the same LDR/mediump classification as the sibling branches below
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, MCT_TextureVirtual, TextureUniform->VTLayerIndex, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
+			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, MCT_TextureVirtual, TextureUniform->VTLayerIndex, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 			return;
 		}
 		if (TextureUniform->Type.IsSparseVolumeTexture())
 		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, MCT_SparseVolumeTexture, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
+			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, MCT_SparseVolumeTexture, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 			return;
 		}
 
@@ -1110,11 +1125,11 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 		if (TextureValueType == MCT_TextureExternal)
 		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureExternalUniform(AssetTexture);
+			TextureUniform->Analysis_UniformIndex = RegisterTextureExternalUniform(AssetTexture, TextureReferenceIndex);
 		}
 		else
 		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
+			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, TextureValueType, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 		}
 	}
 
@@ -1309,6 +1324,12 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureUniform_AnalyzeInStage(MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
 	{
+		if (TextureUniform->Analysis_UniformIndex < 0)
+		{
+			// TextureUniform_Analyze reported an error and never registered this uniform.
+			return;
+		}
+
 		EMaterialTextureParameterType ParamType;
 		switch (TextureUniform->Type.GetKind())
 		{
@@ -1389,7 +1410,7 @@ struct MIR::Internal::FModuleAnalyzer
 			UniformExpressionSet.AddTextureShaderFrequencyMask(EMaterialTextureParameterType::Virtual, BindingInfo.TextureUniformIndex, FrequencyMask);
 		}
 
-		if (BindingInfo.PreknownLayerIndex != INDEX_NONE)
+		if (BindingInfo.PreknownLayerIndex != INDEX_NONE && BindingInfo.TextureUniformIndex != INDEX_NONE)
 		{
 			// RVT case: the layer index in the VT stack is pre-baked by the asset.
 			TextureRead->VTPageTableIndex = BindingInfo.PreknownPageTableIndex;

@@ -304,6 +304,9 @@ struct FValue : FValueAnalysisData
 	// Returns the uniform index if this value associated to this value if its a uniform (primitive, texture, etc). Returns INDEX_NONE otherwise.
 	int32 GetUniformIndex() const;
 
+	// Returns the referenced-texture index if this value is backed by a texture uniform. Returns INDEX_NONE otherwise.
+	int32 GetTextureReferenceIndex() const;
+
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
 	T* As() { return IsA(T::TypeKind) ? static_cast<T*>(this) : nullptr; }
@@ -515,6 +518,9 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 
 	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
 	int32 LayerIndex;
+
+	// Index of this texture in the material's referenced-textures array. Written during analysis.
+	int32 Analysis_TextureReferenceIndex;
 
 	// Index of this uniform in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;

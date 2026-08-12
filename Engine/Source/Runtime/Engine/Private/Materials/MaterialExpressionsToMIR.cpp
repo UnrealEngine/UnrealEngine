@@ -2318,6 +2318,20 @@ static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
 // and the DVSM_MaterialTextureScaleAccuracy view mode when TEX_COORD_SCALE_ANALYSIS is enabled in the shader.
 struct FTextureStreamingMarkup
 {
+	// Prints "<FunctionName>(Parameters, <Arg0>, <TextureReferenceIndex>)", where the index is that of the Arg(1) texture within the material's referenced-textures array.
+	// Emits nothing when the texture has no referenced-texture index, since there is then nothing the streaming build could attribute the sample to.
+	static void PrintStreamingMarkup(MIR::FExternPrinterHLSL& Printer, TCHAR const* FunctionName)
+	{
+		MIR::FValue const* Texture = Printer.Arg(1);
+		const int32 TextureReferenceIndex = Texture ? Texture->GetTextureReferenceIndex() : INDEX_NONE;
+		if (TextureReferenceIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		Printer << FunctionName << TEXT("(Parameters, ") << Printer.Arg(0) << TEXT(", ") << TextureReferenceIndex << TEXT(")");
+	}
+
 	// Emits MaterialStoreTexCoordScale().
 	struct FStoreTexCoordScaleExtern
 	{
@@ -2332,10 +2346,7 @@ struct FTextureStreamingMarkup
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
-			const MIR::FValue* Texture = Printer.Arg(1);
-			const int32 UniformIndex = Texture ? Texture->GetUniformIndex() : INDEX_NONE;
-			check(UniformIndex != INDEX_NONE);
-			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << UniformIndex << TEXT(")");
+			PrintStreamingMarkup(Printer, TEXT("MaterialStoreTexCoordScale"));
 		}
 	};
 
@@ -2353,10 +2364,7 @@ struct FTextureStreamingMarkup
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
-			const MIR::FValue* Texture = Printer.Arg(1);
-			const int32 UniformIndex = Texture ? Texture->GetUniformIndex() : INDEX_NONE;
-			check(UniformIndex != INDEX_NONE);
-			Printer << TEXT("MaterialStoreTexSample(Parameters, ") << Printer.Arg(0) << TEXT(", ") << UniformIndex << TEXT(")");
+			PrintStreamingMarkup(Printer, TEXT("MaterialStoreTexSample"));
 		}
 	};
 
