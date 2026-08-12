@@ -87,10 +87,6 @@ FAutoConsoleVariableRef CVarIrisAsyncLoadingFailAllLoads(TEXT("net.Iris.AsyncLoa
 static bool bIrisVerifyOuterForStaleDynamicReferences = true;
 FAutoConsoleVariableRef CVarIrisVerifyOuterForStaleDynamicReferences(TEXT("net.iris.VerifyOuterForStaleDynamicReferences"), bIrisVerifyOuterForStaleDynamicReferences, TEXT("If set, we will verify outer for when creationg stably named references of dynamic objects. Default is true."), ECVF_Default);
 
-// This is a temporary killswitch and can be removed once the fix has been verified
-static bool bIrisValidateCachedOutersForClientReferences = true;
-FAutoConsoleVariableRef CVarIrisValidateCachedOutersForClientReferences(TEXT("net.iris.ValidateCachedOutersForClientReferences"), bIrisValidateCachedOutersForClientReferences, TEXT("If set, clients validate that cached outers still match the live outer chain before creating relative references, and purge stale entries. Default is true."), ECVF_Default);
-
 /**
  * Don't allow infinite recursion of InternalLoadObject - an attacker could
  * send malicious packets that cause a stack overflow on the server.
@@ -468,21 +464,6 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 		{
 			if (FNetRefHandle* ReplicatedOuter = ObjectToNetReferenceHandle.Find(Outer))
 			{
-				if (bIrisValidateCachedOutersForClientReferences)
-				{
-					// Static handles don't remove themselves from the cache when they get unloaded (ex: by level streaming)
-					// So the ObjectToNetReferenceHandle cache must be validated against the ReferenceHandleToCachedReference to detect memory reuse collisions
-					const FNetRefHandle OuterRefHandle = *ReplicatedOuter;
-					const FCachedNetObjectReference* CachedOuterPtr = ReferenceHandleToCachedReference.Find(OuterRefHandle);
-					if (!CachedOuterPtr || !CachedOuterPtr->Object.HasSameIndexAndSerialNumber(MakeWeakObjectPtr(const_cast<UObject*>(Outer))))
-					{
-						UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceInternal Removing stale mapping to %s for Outer %s (0x%p)"), *OuterRefHandle.ToString(), *GetNameSafe(Outer), Outer);
-						// The Outer does not have a NetRefHandle locally cached yet. Instead its memory address was previously cached to a different object. Invalidate the cache and try to find another Outer with an assigned netrefhandle
-						ObjectToNetReferenceHandle.Remove(Outer);
-						continue;
-					}
-				}
-
 				FString RelativeObjectPath = Object->GetPathName(Outer);
 				constexpr bool bReading = false;
 				// The connection ID isn't used unless reading.
