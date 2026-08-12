@@ -483,7 +483,7 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 	case WM_SYSKEYUP:
 	case WM_KEYUP:
 		// "Disabled" windows (e.g. behind a modal) consume input without emitting it, but still keep the cached
-		// modifier state fresh since we may have just swallowed a modifier transition.
+		// key state fresh since we may have just swallowed a key transition.
 		if (!MessageHandler->ShouldProcessUserInputMessages(Window))
 		{
 			WindowsApplication.UpdateAllModifierKeyStates();
@@ -657,6 +657,14 @@ void FWindowsMessageInputDevice::ProcessKeyDown(WPARAM wParam, LPARAM lParam)
 	default:
 		// No translation needed
 		break;
+	}
+
+	// A key still held when the raw input keyboard unregisters repeats with the previous-state bit clear,
+	// since no legacy messages updated the queue state while raw input was active. Trust our own tracking
+	// so the transition does not surface a second key press.
+	if ((ActualKey < UE_ARRAY_COUNT(bRawKeyDown)) && bRawKeyDown[ActualKey])
+	{
+		bIsRepeat = true;
 	}
 
 	// Get the character code from the virtual key pressed. If 0, no translation from virtual key to character exists
@@ -1408,11 +1416,27 @@ void FWindowsMessageInputDevice::CheckForShiftUpEvents(int32 KeyCode)
 	if (WindowsApplication.GetModifierKeyState(ModifierKeyIndex) && ((::GetKeyState(KeyCode) & 0x8000) == 0))
 	{
 		WindowsApplication.SetModifierKeyState(ModifierKeyIndex, false);
+		bRawKeyDown[KeyCode] = false;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MessageHandler->OnKeyUp(KeyCode, 0, false);
+	}
+}
+
+void FWindowsMessageInputDevice::ClearStaleKeyDownTracking()
+{
+	// Only clear: the live state can already reflect a press whose keydown has not been processed yet and
+	// must classify as fresh. No key up is synthesized from this repair for the same reason - the live
+	// state can equally lead a genuine release still pending, which would then deliver twice. The shift-up
+	// poll may synthesize because queue-synchronized state cannot lead.
+	for (int32 KeyCode = 0; KeyCode < UE_ARRAY_COUNT(bRawKeyDown); ++KeyCode)
+	{
+		if (bRawKeyDown[KeyCode] && ((::GetAsyncKeyState(KeyCode) & 0x8000) == 0))
+		{
+			bRawKeyDown[KeyCode] = false;
+		}
 	}
 }
 

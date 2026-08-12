@@ -1226,6 +1226,13 @@ void FWindowsApplication::UpdateAllModifierKeyStates()
 	ModifierKeyState[EModifierKey::LeftAlt]			= (::GetAsyncKeyState(VK_LMENU) & 0x8000) != 0;
 	ModifierKeyState[EModifierKey::RightAlt]		= (::GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
 	ModifierKeyState[EModifierKey::CapsLock]		= (::GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+
+	// Callers refresh here because key messages may have been consumed or delivered elsewhere, which can
+	// also strand the input device's key-down tracking for a missed release, so repair that too.
+	if (MessageInputDevice.IsValid())
+	{
+		MessageInputDevice->ClearStaleKeyDownTracking();
+	}
 }
 
 static TSharedPtr< FWindowsWindow > FindWindowByHWND(const TArray< TSharedRef< FWindowsWindow > >& WindowsToSearch, HWND HandleToFind)

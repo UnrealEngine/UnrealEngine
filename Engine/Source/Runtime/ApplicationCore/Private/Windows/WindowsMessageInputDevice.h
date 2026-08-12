@@ -52,6 +52,13 @@ public:
 	 */
 	void DetachFromApplication();
 
+	/**
+	 * Clears key-down tracking for keys that are no longer physically held. Called whenever the application
+	 * refreshes modifier key state after input may have been missed, so a consumed release cannot leave its
+	 * tracking bit stuck.
+	 */
+	void ClearStaleKeyDownTracking();
+
 	//~ Begin IInputDevice interface
 	virtual void Tick(float DeltaTime) override {}
 	virtual void SendControllerEvents() override {}
