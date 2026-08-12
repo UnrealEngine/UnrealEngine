@@ -391,7 +391,7 @@ namespace verse {
 		verse::TPtr<bool> AffectedByLightingChannel2;
 		verse::TPtr<bool> VisibleInReflections;
 		verse::TPtr<Edetail_mode> DetailMode;
-		FDelegateHandle OnScalabilityChangedHandle;
+		static FDelegateHandle OnScalabilityChangedHandle;
 
 		// FN1 Internal Extensions END
 		/////////////////////////////////////////////////////////////////////////////////
@@ -415,7 +415,7 @@ namespace verse {
 		void RefreshDetailModeVisibility();
 
 		// Bound to Scalability::OnScalabilitySettingsChanged so quality slider changes propagate in real time
-		void OnScalabilitySettingsChanged(const Scalability::FQualityLevels& NewLevels);
+		static void OnScalabilitySettingsChanged(const Scalability::FQualityLevels& NewLevels);
 
 	};
 

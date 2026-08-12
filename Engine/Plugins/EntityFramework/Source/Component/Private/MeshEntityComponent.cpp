@@ -37,6 +37,7 @@
 #include "StaticMeshResources.h"
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/UObjectIterator.h"
 #include "VerseEvent.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
@@ -72,6 +73,7 @@ namespace verse {
 	}
 
 	static TMap<FName, mesh_component::FImplementationFactory> GMeshEntityComponentImplementationsMap;
+	FDelegateHandle mesh_component::OnScalabilityChangedHandle;
 
 	template<typename TFunc>
 	static void ForEachMaterialProperty(verse::mesh_component* InComponent, TFunc&& Visitor)
@@ -115,9 +117,11 @@ namespace verse {
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::OnInitializedInternal);
 
+		// TODO: This could be moved to any sort of global or world subsystem
+		// Also OnScalabilitySettingsChanged is not always called when detail mode changes, ScalabilityCVarsSinkCallback should have a delegate
 		if (!OnScalabilityChangedHandle.IsValid())
 		{
-			OnScalabilityChangedHandle = Scalability::OnScalabilitySettingsChanged.AddUObject(this, &mesh_component::OnScalabilitySettingsChanged);
+			OnScalabilityChangedHandle = Scalability::OnScalabilitySettingsChanged.AddStatic(&mesh_component::OnScalabilitySettingsChanged);
 		}
 
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
@@ -206,12 +210,6 @@ namespace verse {
 		if (Impl)
 		{
 			Impl->OnUninitializing();
-		}
-
-		if (OnScalabilityChangedHandle.IsValid())
-		{
-			Scalability::OnScalabilitySettingsChanged.Remove(OnScalabilityChangedHandle);
-			OnScalabilityChangedHandle.Reset();
 		}
 
 		check(!IsValid(RigidBodyImpl) || !RigidBodyImpl->IsInScene());
@@ -1560,7 +1558,14 @@ namespace verse {
 
 	void mesh_component::OnScalabilitySettingsChanged(const Scalability::FQualityLevels& /*NewLevels*/)
 	{
-		RefreshDetailModeVisibility();
+		for (TObjectIterator<mesh_component> It; It; ++It)
+		{ 
+			mesh_component* Component = *It;
+			if (IsValid(Component) && Component->IsInitialized())
+			{
+				Component->RefreshDetailModeVisibility();
+			}
+		}
 	}
 
 	// FN1 Internal Extensions END
