@@ -9,11 +9,14 @@
 #include "FbxInclude.h"
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeFbxParserLog.h"
-#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResultsContainer.h"
 #include "MeshDescription.h"
 #if WITH_ENGINE
+// InterchangeImportPresetUtilities.h lives in the Interchange Engine runtime module, which engine-less
+// Program targets (e.g. InterchangeWorker) do not have include paths for; its only use in this file is
+// inside WITH_ENGINE as well.
+#include "InterchangeImportPresetUtilities.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #endif
 #include "Misc/FileHelper.h"
