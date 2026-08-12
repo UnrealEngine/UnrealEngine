@@ -234,7 +234,7 @@ namespace EpicGame
 
 					// Off-network (e.g. VPN) machines have no epicgames.net interface. Multihome binds ALL sockets to
 					// this IP, so it must be routable: pick an interface with an IPv4 default gateway and skip tunnel/
-					// loopback adapters, else outbound traffic dies with "Network unreachable" (e.g. a Twingate tunnel).
+					// loopback adapters, else outbound traffic dies with "Network unreachable"
 					if (PreferredInterface == null)
 					{
 						PreferredInterface = ActiveInterfaces
@@ -265,10 +265,34 @@ namespace EpicGame
 				string ClientIP = string.IsNullOrEmpty(RequestedClientIP) ? LocalAddress.ToString() : RequestedClientIP;
 
 
+				// Split-tunnel VPN: the CGNAT 100.64.0.0/10 tunnel reaches gamedev/internal
+				// backends while the default-gateway interface reaches the public internet. No single source IP
+				// reaches both, so pinning curl via -multihomehttp breaks whichever half that interface can't
+				// route to. Under split-tunnel omit -multihomehttp and let the OS route HTTP per-destination
+				// (-multihome still binds the game socket to the LAN IP).
+				IPAddress CgnatTunnelAddress = ActiveInterfaces
+					.SelectMany(I => I.GetIPProperties().UnicastAddresses)
+					.Select(A => A.Address)
+					.Where(A => A.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+						&& A.GetAddressBytes()[0] == 100
+						&& A.GetAddressBytes()[1] >= 64 && A.GetAddressBytes()[1] <= 127)
+					.FirstOrDefault();
+				bool HasDefaultRouteInterface = ActiveInterfaces
+					.Any(I => I.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+						&& !G.Address.Equals(IPAddress.Any)));
+				bool SplitTunnel = CgnatTunnelAddress != null && HasDefaultRouteInterface;
+
+				if (SplitTunnel)
+				{
+					Log.Info(string.Format("Split-tunnel VPN detected (tunnel IP {0}); omitting -multihomehttp so curl routes HTTP per-destination (-multihome stays on the local IP).", CgnatTunnelAddress));
+				}
+
 				// Do we need to add the -multihome argument to bind to specific IP?
 				if (ConfigRole.RoleType.IsServer() && !RemoteServer && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIP)))
 				{
-					AppConfig.CommandLine += string.Format(" -multihome={0} -multihomehttp={0}", ServerIP);
+					AppConfig.CommandLine += SplitTunnel
+						? string.Format(" -multihome={0}", ServerIP)
+						: string.Format(" -multihome={0} -multihomehttp={0}", ServerIP);
 				}
 
 				// client too, but only desktop platforms
@@ -276,7 +300,9 @@ namespace EpicGame
 				{
 					if (ConfigRole.Platform == UnrealTargetPlatform.Win64 || ConfigRole.Platform == UnrealTargetPlatform.Mac)
 					{
-						AppConfig.CommandLine += string.Format(" -multihome={0} -multihomehttp={0}", ClientIP);
+						AppConfig.CommandLine += SplitTunnel
+							? string.Format(" -multihome={0}", ClientIP)
+							: string.Format(" -multihome={0} -multihomehttp={0}", ClientIP);
 					}
 				}
 

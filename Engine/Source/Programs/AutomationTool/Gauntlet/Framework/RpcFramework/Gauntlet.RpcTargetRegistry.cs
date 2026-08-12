@@ -614,6 +614,22 @@ namespace Gauntlet
 					.Where(A => A.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
 					.FirstOrDefault();
 
+				// Off-network (e.g. VPN) machines have no epicgames.net interface. This IP must be routable: pick an
+				// interface with an IPv4 default gateway and skip tunnel/loopback adapters, else it resolves to an
+				// unroutable address and outbound traffic dies with "Network unreachable" 
+				if (PreferredInterface == null)
+				{
+					PreferredInterface = ActiveInterfaces
+						.Where(I => I.NetworkInterfaceType != NetworkInterfaceType.Tunnel
+							&& I.NetworkInterfaceType != NetworkInterfaceType.Loopback
+							&& I.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+								&& !G.Address.Equals(IPAddress.Any)))
+						.SelectMany(I => I.GetIPProperties().UnicastAddresses)
+						.Where(A => A.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+							&& A.Address.GetAddressBytes()[0] != 169)
+						.FirstOrDefault();
+				}
+
 				if (PreferredInterface != null)
 				{
 					LocalAddress = PreferredInterface.Address;

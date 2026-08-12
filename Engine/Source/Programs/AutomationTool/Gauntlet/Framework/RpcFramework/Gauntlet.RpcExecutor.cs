@@ -166,14 +166,20 @@ namespace Gauntlet
 			try
 			{
 				IEnumerable<NetworkInterface> NetworkInterfaces = NetworkInterface.GetAllNetworkInterfaces()
-					.Where(ni => ni.OperationalStatus == OperationalStatus.Up &&
-								ni.NetworkInterfaceType != NetworkInterfaceType.Loopback);
+					.Where(ni => ni.OperationalStatus == OperationalStatus.Up
+								&& ni.NetworkInterfaceType != NetworkInterfaceType.Loopback
+								&& ni.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+					// Prefer a routable interface (one with an IPv4 default gateway), else on VPN we bind to an
+					// unroutable address and traffic dies with "Network unreachable".
+					.OrderByDescending(ni => ni.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == AddressFamily.InterNetwork
+								&& !G.Address.Equals(IPAddress.Any)));
 
 				foreach (var ni in NetworkInterfaces)
 				{
 					IPInterfaceProperties IpProperties = ni.GetIPProperties();
 					UnicastIPAddressInformation Ipv4Address = IpProperties.UnicastAddresses
-						.FirstOrDefault(ip => ip.Address.AddressFamily == AddressFamily.InterNetwork);
+						.FirstOrDefault(ip => ip.Address.AddressFamily == AddressFamily.InterNetwork
+								&& ip.Address.GetAddressBytes()[0] != 169);
 
 					if (Ipv4Address != null)
 					{
