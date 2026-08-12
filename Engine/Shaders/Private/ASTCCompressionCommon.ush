@@ -628,14 +628,14 @@ uint4 Compress_ASTC_RGB_6x6(in float4 BlockRGBA[36])
 	if (all(BlockMin == BlockMax))
 	{
 		uint ColorEndpointMode = 8; // LDR RGBA, direct
-		uint WeightQuantMethod = QUANT_4;
+		uint WeightQuantMethod = QUANT_2;
 		uint EndpointQuantMethod = QUANT_256;
-		uint WeightRange = 4u - 1u;
+		uint WeightRange = 2u - 1u;
 		uint EndpointRange = 256u - 1u;
 
 		uint PartitionCount = 1;
 
-		uint BlockMode = BuildBlockMode2(WeightQuantMethod, 4, 4);
+		uint BlockMode = BuildBlockMode2(WeightQuantMethod, 6, 6);
 		BlockMode |= (PartitionCount - 1) << 11;
 		BlockMode |= ColorEndpointMode << 13;
 		
