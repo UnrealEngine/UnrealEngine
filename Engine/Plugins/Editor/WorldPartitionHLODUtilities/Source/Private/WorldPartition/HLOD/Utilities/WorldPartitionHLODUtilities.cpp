@@ -9,6 +9,7 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/ContentBundle/ContentBundleActivationScope.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "HLOD/HLODHashCombine.h"
 #include "WorldPartition/HLOD/CustomHLODActor.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorExternalResources.h"
@@ -177,21 +178,21 @@ uint64 ComputeHLODActorUniqueHash(const UHLODLayer* HLODLayer, const FGuid CellG
 	{
 		const uint32 HLODLayerNameHash = FCrc::StrCrc32(*HLODLayer->GetName());
 		const uint32 CellGuidHash = GetTypeHash(CellGuid);
-		uint32 HLODActorHash32 = HashCombineFast(HLODLayerNameHash, CellGuidHash);
+		uint32 HLODActorHash32 = HLODPersistentHashCombine(HLODLayerNameHash, CellGuidHash);
 		if (HLODLayer->GetHLODActorClass() != AWorldPartitionHLOD::StaticClass())
 		{
 			const uint32 HLODActorClassHash = FCrc::StrCrc32(*HLODLayer->GetHLODActorClass()->GetPathName());
-			HLODActorHash32 = HashCombineFast(HLODActorHash32, HLODActorClassHash);
+			HLODActorHash32 = HLODPersistentHashCombine(HLODActorHash32, HLODActorClassHash);
 		}
 		if (bCustomHLOD)
 		{
 			static const FString CustomHLODText(TEXT("CustomHLOD"));
 			const uint32 CustomHLODTextHash = GetTypeHash(CustomHLODText);
-			HLODActorHash32 = HashCombineFast(HLODActorHash32, CustomHLODTextHash);
+			HLODActorHash32 = HLODPersistentHashCombine(HLODActorHash32, CustomHLODTextHash);
 		}
 		HLODActorHash = HLODActorHash32;
 	}
-	return HLODActorHash;			
+	return HLODActorHash;
 }
 
 TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLODCreationContext& InCreationContext, const FHLODCreationParams& InCreationParams, const TArray<IStreamingGenerationContext::FActorInstance>& InActors)

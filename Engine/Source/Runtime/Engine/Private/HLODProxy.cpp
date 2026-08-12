@@ -7,6 +7,7 @@
 #include "Engine/LODActor.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "HLOD/HLODHashCombine.h"
 #include "HLOD/HLODProxyDesc.h"
 #include "HLOD/HLODSetup.h"
 #include "Materials/Material.h"
@@ -668,7 +669,7 @@ FName UHLODProxy::GenerateKeyForActor(const ALODActor* LODActor, bool bMustUndoL
 		// Append all components CRCs
 		for (uint32 ComponentCRC : ComponentsCRCs)
 		{
-			CRC = HashCombineFast(CRC, ComponentCRC);
+			CRC = HLODPersistentHashCombine(CRC, ComponentCRC);
 		}
 
 		Key += TEXT("_");
