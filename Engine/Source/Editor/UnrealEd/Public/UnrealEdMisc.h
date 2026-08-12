@@ -247,6 +247,9 @@ public:
 	/** Delegate for (default) display name of UObject tokens. Can display the name of the actor if an object is/is part of one */
 	UNREALED_API FText OnGetDisplayName(const UObject* InObject, const bool bFullPath);
 
+	/** Delegate for (default) tooltip of UObject tokens. */
+	UNREALED_API FText OnGetObjectToolTip(const UObject* InObject);
+
 	/** Delegate for (default) message log message selection - selects the objects that the tokens refer to (if any) */
 	UNREALED_API void OnMessageSelectionChanged(TArray< TSharedRef<class FTokenizedMessage> >& Selection);
 
@@ -258,6 +261,9 @@ public:
 
 	/** Delegate used to get a display name for a message log FAssetData token  */
 	UNREALED_API FText OnGetAssetDataDisplayName(const FAssetData& InObject, const bool bFullPath);
+
+	/** Delegate for (default) tooltip of FAssetData tokens. */
+	UNREALED_API FText OnGetAssetDataToolTip(const FAssetData& InObject);
 
 	/** Delegate used on message log FAssetData token activation */
 	UNREALED_API void OnAssetDataTokenActivated(const TSharedRef<class IMessageToken>& Token);

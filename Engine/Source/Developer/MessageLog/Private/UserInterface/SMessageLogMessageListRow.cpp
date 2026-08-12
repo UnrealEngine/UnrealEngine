@@ -212,8 +212,8 @@ void SMessageLogMessageListRow::CreateMessage(const TSharedRef<SHorizontalBox>& 
 		const TSharedRef<FAssetDataToken> AssetDataToken = StaticCastSharedRef<FAssetDataToken>(InMessageToken);
 
 		IconBrushName = FName("Icons.Search");
-		RowContent = CreateHyperlink(InMessageToken, FAssetDataToken::DefaultOnGetAssetDisplayName().IsBound()
-			? FAssetDataToken::DefaultOnGetAssetDisplayName().Execute(AssetDataToken->GetAssetData(), true)
+		RowContent = CreateHyperlink(InMessageToken, FAssetDataToken::DefaultOnGetAssetToolTip().IsBound()
+			? FAssetDataToken::DefaultOnGetAssetToolTip().Execute(AssetDataToken->GetAssetData())
 			: InMessageToken->ToText());
 	}
 		break;
@@ -244,8 +244,8 @@ void SMessageLogMessageListRow::CreateMessage(const TSharedRef<SHorizontalBox>& 
 			Object = FindObject<UObject>(nullptr, *UObjectToken->GetOriginalObjectPathName());
 		}
 
-		RowContent = CreateHyperlink(InMessageToken, FUObjectToken::DefaultOnGetObjectDisplayName().IsBound()
-			? FUObjectToken::DefaultOnGetObjectDisplayName().Execute(Object, true)
+		RowContent = CreateHyperlink(InMessageToken, FUObjectToken::DefaultOnGetObjectToolTip().IsBound()
+			? FUObjectToken::DefaultOnGetObjectToolTip().Execute(Object)
 			: UObjectToken->ToText());
 	}
 		break;
@@ -424,7 +424,14 @@ void SMessageLogMessageListRow::CreateMessage(const TSharedRef<SHorizontalBox>& 
 		const TSharedRef<FActorToken> ActorToken = StaticCastSharedRef<FActorToken>(InMessageToken);
 
 		IconBrushName = FName("Icons.Search");
-		RowContent = CreateHyperlink(InMessageToken, ActorToken->ToText());
+
+		FText ActorToolTip = FText::AsCultureInvariant(ActorToken->GetActorPath());
+		if (ActorToken->GetActorGuid().IsValid())
+		{
+			ActorToolTip = FText::Format(LOCTEXT("ActorTokenToolTip", "{0}\nGUID: {1}"),
+				ActorToolTip, FText::AsCultureInvariant(ActorToken->GetActorGuid().ToString()));
+		}
+		RowContent = CreateHyperlink(InMessageToken, ActorToolTip);
 	}
 		break;
 

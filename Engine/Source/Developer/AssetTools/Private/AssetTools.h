@@ -12,6 +12,7 @@
 #include "Factories/Factory.h"
 #include "AssetTools.generated.h"
 
+class AActor;
 class FAssetFixUpRedirectors;
 class UToolMenu;
 class IClassTypeActions;
@@ -165,6 +166,7 @@ public:
 	virtual FString GetUserFacingPluginName(FStringView PluginName) const override;
 	virtual FString GetUserFacingLongPackagePath(FStringView LongPackagePath) const override;
 	virtual FString GetUserFacingLongPackageName(FName PackageName) const override;
+	virtual FString GetUserFacingLongPackageName(const FAssetData& AssetData) const override;
 	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const override;
 	virtual FString GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const override;
 	virtual TArray<FString> GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths) const override;
@@ -174,6 +176,12 @@ public:
 	virtual FString GetUserFacingPathName(const UObject& Object) const override;
 	virtual FString GetUserFacingFullName(const FAssetData& AssetData) const override;
 	virtual FString GetUserFacingPathName(const FAssetData& AssetData) const override;
+	virtual FText GetUserFacingName(const FAssetData& AssetData) const override;
+	virtual FText GetUserFacingName(const UObject& Object) const override;
+	virtual FText GetUserFacingToolTip(const FAssetData& AssetData) const override;
+	virtual FText GetUserFacingToolTip(const UObject& Object) const override;
+	virtual FString GetUserFacingOuterLongPackageName(const FAssetData& AssetData) const override;
+	virtual FString GetUserFacingOuterLongPackageName(const UObject& Object) const override;
 	virtual bool AllPassWritableFolderFilter(const TArray<FString>& InPaths) const override;
 	virtual void NotifyBlockedByWritableFolderFilter() const;
 	virtual bool IsNameAllowed(const FString& Name, FText* OutErrorMessage = nullptr) const override;
@@ -216,6 +224,15 @@ public:
 	static bool CanShowDialogs();
 private:
 	static FString GenerateAdvancedCopyDestinationPackageName(const FString& SourcePackage, const FString& SourcePath, const FString& DestinationFolder);
+
+	/** The Verse path when bShowingContentVersePath is set and there is one, otherwise the raw object path. */
+	FString GetUserFacingVersePathOrObjectPath(bool bShowingContentVersePath, const FAssetData& AssetData) const;
+	FString GetUserFacingVersePathOrObjectPath(bool bShowingContentVersePath, const UObject& Object) const;
+
+	/** Writes the "{path within package} ({outer Verse path})" display string. False when the caller should show the raw path instead. */
+	bool TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FName PackageName, FString& OutPath) const;
+	bool TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FSoftObjectPath& ObjectPath, FString& OutPath) const;
+	bool TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FAssetData& AssetData, FString& OutPath) const;
 
 	/** Checks to see if a package is marked for delete, then asks the user if they would like to check in the deleted file before they can continue. Returns true when it is safe to proceed. */
 	bool CheckForDeletedPackage(const UPackage* Package) const;

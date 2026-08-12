@@ -747,10 +747,12 @@ void FUnrealEdMisc::OnInit()
 	FMessageLog::OnMultiSelectActorEnd().BindRaw(this, &FUnrealEdMisc::OnMultiSelectActorFromMessageTokenEnd);
 	FUObjectToken::DefaultOnMessageTokenActivated().BindRaw(this, &FUnrealEdMisc::OnMessageTokenActivated);
 	FUObjectToken::DefaultOnGetObjectDisplayName().BindRaw(this, &FUnrealEdMisc::OnGetDisplayName);
+	FUObjectToken::DefaultOnGetObjectToolTip().BindRaw(this, &FUnrealEdMisc::OnGetObjectToolTip);
 	FAssetNameToken::OnGotoAsset().BindRaw(this, &FUnrealEdMisc::OnGotoAsset);
 	FActorToken::DefaultOnMessageTokenActivated().BindRaw(this, &FUnrealEdMisc::OnActorTokenActivated);
 	FAssetDataToken::DefaultOnMessageTokenActivated().BindRaw(this, &FUnrealEdMisc::OnAssetDataTokenActivated);
 	FAssetDataToken::DefaultOnGetAssetDisplayName().BindRaw(this, &FUnrealEdMisc::OnGetAssetDataDisplayName);
+	FAssetDataToken::DefaultOnGetAssetToolTip().BindRaw(this, &FUnrealEdMisc::OnGetAssetDataToolTip);
 
 	// Register to receive notification of new key bindings
 	OnUserDefinedChordChangedDelegateHandle = FInputBindingManager::Get().RegisterUserDefinedChordChanged(FOnUserDefinedChordChanged::FDelegate::CreateRaw( this, &FUnrealEdMisc::OnUserDefinedChordChanged ));
@@ -1345,8 +1347,12 @@ void FUnrealEdMisc::OnExit()
 	FMessageLog::OnMultiSelectActorEnd().Unbind();
 	FUObjectToken::DefaultOnMessageTokenActivated().Unbind();
 	FUObjectToken::DefaultOnGetObjectDisplayName().Unbind();
+	FUObjectToken::DefaultOnGetObjectToolTip().Unbind();
 	FAssetNameToken::OnGotoAsset().Unbind();
 	FActorToken::DefaultOnMessageTokenActivated().Unbind();
+	FAssetDataToken::DefaultOnMessageTokenActivated().Unbind();
+	FAssetDataToken::DefaultOnGetAssetDisplayName().Unbind();
+	FAssetDataToken::DefaultOnGetAssetToolTip().Unbind();
 
 	// Unregister message log UIs
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
@@ -1817,35 +1823,28 @@ void FUnrealEdMisc::OnMessageTokenActivated(const TSharedRef<IMessageToken>& Tok
 /** Delegate used to get a display name for a message log FAssetData token  */
 FText FUnrealEdMisc::OnGetAssetDataDisplayName(const FAssetData& InObject, const bool bFullPath)
 {
-	static FName NAME_ActorLabel("ActorLabel");
-	FString DisplayName;
-	TStringBuilder<FName::StringBufferSize> Buffer;
-	if (InObject.GetTagValue(NAME_ActorLabel, DisplayName) || 
-		InObject.GetTagValue(FPrimaryAssetId::PrimaryAssetDisplayNameTag, DisplayName))
-	{
-		Buffer << DisplayName << TEXT(" (");
-		InObject.AppendObjectPath(Buffer);
-		Buffer << TEXT(")");
-		return FText::FromStringView(Buffer.ToView());
-	}
-	
-	// Verse paths only exist for top level assets, so show the same value regardless of bFullPath;
-	// we will fall through if we have a subobject.
-	if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
-	{
-		UE::Core::FVersePath VersePath = InObject.GetVersePath();
-		if (VersePath.IsValid())
-		{
-			return FText::FromString(MoveTemp(VersePath).ToString());
-		}
-	}
-	
+	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+
 	if (bFullPath)
 	{
-		InObject.AppendObjectPath(Buffer);
-		return FText::FromStringView(Buffer.ToView());
+		return FText::AsCultureInvariant(AssetTools.GetUserFacingPathName(InObject));
 	}
-	return FText::FromName(InObject.PackageName);
+
+	// Show external objects as "{name} ({outermost package})" to avoid showing raw external object paths which can be difficult to read
+	if (!InObject.GetOptionalOuterPathName().IsNone())
+	{
+		return FText::Format(LOCTEXT("AssetDataDisplayNameWithOuter", "{0} ({1})"),
+			AssetTools.GetUserFacingName(InObject),
+			FText::AsCultureInvariant(AssetTools.GetUserFacingOuterLongPackageName(InObject)));
+	}
+
+	return FText::AsCultureInvariant(AssetTools.GetUserFacingLongPackageName(InObject));
+}
+
+/** Delegate used to get tooltip text for a message log FAssetData token */
+FText FUnrealEdMisc::OnGetAssetDataToolTip(const FAssetData& InObject)
+{
+	return FAssetToolsModule::GetModule().Get().GetUserFacingToolTip(InObject);
 }
 
 /** Delegate used on message log FAssetData token activation */
@@ -1997,51 +1996,24 @@ UNREALED_API void FUnrealEdMisc::OnMultiSelectActorFromMessageTokenEnd()
 
 FText FUnrealEdMisc::OnGetDisplayName(const UObject* InObject, const bool bFullPath)
 {
-	FText Name = LOCTEXT("DisplayNone", "<None>");
-
-	if (InObject != nullptr)
+	if (InObject == nullptr)
 	{
-		// Is this an object held by an actor?
-		const AActor* Actor = nullptr;
-		const UActorComponent* Component = Cast<UActorComponent>(InObject);
- 
-		if (Component != nullptr)
-		{
-			Actor = Cast<AActor>(Component->GetOuter());
-		}
- 
-		if (Actor != nullptr)
-		{
-			Name = FText::FromString( bFullPath ? Actor->GetPathName() : Actor->GetName() );
-		}
-		else if (InObject != nullptr)
-		{
-			if (bFullPath)
-			{
-				UE::Core::FVersePath VersePath;
-
-				if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
-				{
-					VersePath = InObject->GetVersePath();
-				}
-
-				if (VersePath.IsValid())
-				{
-					Name = FText::FromString(MoveTemp(VersePath).ToString());
-				}
-				else
-				{
-					Name = FText::FromString(InObject->GetPathName());
-				}
-			}
-			else
-			{
-				Name = FText::FromString(InObject->GetName());
-			}
-		}
+		return LOCTEXT("DisplayNone", "<None>");
 	}
 
-	return Name;
+	return bFullPath
+		? FText::AsCultureInvariant(FAssetToolsModule::GetModule().Get().GetUserFacingPathName(*InObject))
+		: FAssetToolsModule::GetModule().Get().GetUserFacingName(*InObject);
+}
+
+FText FUnrealEdMisc::OnGetObjectToolTip(const UObject* InObject)
+{
+	if (InObject == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+
+	return FAssetToolsModule::GetModule().Get().GetUserFacingToolTip(*InObject);
 }
 
 void FUnrealEdMisc::OnMessageSelectionChanged(TArray< TSharedRef<FTokenizedMessage> >& Selection)

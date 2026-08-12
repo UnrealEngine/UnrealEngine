@@ -6,6 +6,7 @@
 
 FOnMessageTokenActivated FAssetDataToken::DefaultMessageTokenActivated;
 FAssetDataToken::FOnGetDisplayName FAssetDataToken::DefaultGetAssetDisplayName;
+FAssetDataToken::FOnGetToolTip FAssetDataToken::DefaultGetAssetToolTip;
 
 TSharedRef<FAssetDataToken> FAssetDataToken::Create(const FAssetData& InAssetData, const FText& InLabelOverride)
 {

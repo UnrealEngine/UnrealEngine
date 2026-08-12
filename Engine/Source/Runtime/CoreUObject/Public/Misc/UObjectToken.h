@@ -56,6 +56,13 @@ public:
 		return DefaultGetObjectDisplayName;
 	}
 
+	/** Get the delegate for the object's tooltip text */
+	DECLARE_DELEGATE_RetVal_OneParam(FText, FOnGetToolTip, const UObject*);
+	static FOnGetToolTip& DefaultOnGetObjectToolTip()
+	{
+		return DefaultGetObjectToolTip;
+	}
+
 private:
 	/** Private constructor */
 	COREUOBJECT_API FUObjectToken( const UObject* InObject,  const FText& InLabelOverride );
@@ -71,4 +78,7 @@ private:
 
 	/** The default object name method, if any */
 	COREUOBJECT_API static FOnGetDisplayName DefaultGetObjectDisplayName;
+
+	/** The default method for getting tooltip text for objects, if any */
+	COREUOBJECT_API static FOnGetToolTip DefaultGetObjectToolTip;
 };

@@ -46,6 +46,13 @@ public:
 		return DefaultGetAssetDisplayName;
 	}
 
+	/** Get the delegate for the asset's tooltip text */
+	DECLARE_DELEGATE_RetVal_OneParam(FText, FOnGetToolTip, const FAssetData&);
+	static FOnGetToolTip& DefaultOnGetAssetToolTip()
+	{
+		return DefaultGetAssetToolTip;
+	}
+
 private:
 
 	/** The asset data this token was created for */
@@ -54,6 +61,9 @@ private:
 	/** The default activation method, if any. Usually populated by another module in the engine. */
 	COREUOBJECT_API static FOnMessageTokenActivated DefaultMessageTokenActivated;
 
-	/** The default method for getting a display name for assets, if any. Usually populated by another module in the ending. */
+	/** The default method for getting a display name for assets, if any. Usually populated by another module in the engine. */
 	COREUOBJECT_API static FOnGetDisplayName DefaultGetAssetDisplayName;
+
+	/** The default method for getting tooltip text for assets, if any. Usually populated by another module in the engine. */
+	COREUOBJECT_API static FOnGetToolTip DefaultGetAssetToolTip;
 };

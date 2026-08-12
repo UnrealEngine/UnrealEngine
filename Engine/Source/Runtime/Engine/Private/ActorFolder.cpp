@@ -85,42 +85,49 @@ void UActorFolder::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 FActorFolderDesc UActorFolder::GetAssetRegistryInfoFromPackage(FName ActorFolderPackageName)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	FActorFolderDesc ActorFolderDesc;
 	TArray<FAssetData> Assets;
 	AssetRegistry.GetAssetsByPackageName(ActorFolderPackageName, Assets, true);
 	check(Assets.Num() <= 1);
 	if (Assets.Num() == 1)
 	{
-		const FAssetData& Asset = Assets[0];
-		static const FTopLevelAssetPath NAME_ActorFolder(NAME_EnginePackage, TEXT("ActorFolder"));
-		check(Asset.AssetClassPath == NAME_ActorFolder);
-		{
-			FString Value;
-			if (Asset.GetTagValue(ActorFolder::NAME_FolderGuid, Value))
-			{
-				FGuid::Parse(Value, ActorFolderDesc.FolderGuid);
-			}
-			if (Asset.GetTagValue(ActorFolder::NAME_ParentFolderGuid, Value))
-			{
-				FGuid::Parse(Value, ActorFolderDesc.ParentFolderGuid);
-			}
-			if (Asset.GetTagValue(ActorFolder::NAME_FolderLabel, Value))
-			{
-				ActorFolderDesc.FolderLabel = Value;
-			}
-			if (Asset.GetTagValue(ActorFolder::NAME_FolderInitiallyExpanded, Value))
-			{
-				ActorFolderDesc.bFolderInitiallyExpanded = (Value == TEXT("1"));
-			}
-			if (Asset.GetTagValue(ActorFolder::NAME_FolderIsDeleted, Value))
-			{
-				ActorFolderDesc.bFolderIsDeleted = (Value == TEXT("1"));
-			}
-			if (Asset.GetTagValue(ActorFolder::NAME_OuterPackageName, Value))
-			{
-				ActorFolderDesc.OuterPackageName = Value;
-			}
-		}
+		return GetAssetRegistryInfoFromAssetData(Assets[0]);
+	}
+	return FActorFolderDesc();
+}
+
+FActorFolderDesc UActorFolder::GetAssetRegistryInfoFromAssetData(const FAssetData& Asset)
+{
+	FActorFolderDesc ActorFolderDesc;
+	static const FTopLevelAssetPath NAME_ActorFolder(NAME_EnginePackage, TEXT("ActorFolder"));
+	if (!ensureMsgf(Asset.AssetClassPath == NAME_ActorFolder, TEXT("Expected an ActorFolder, got %s"), *Asset.AssetClassPath.ToString()))
+	{
+		return ActorFolderDesc;
+	}
+
+	FString Value;
+	if (Asset.GetTagValue(ActorFolder::NAME_FolderGuid, Value))
+	{
+		FGuid::Parse(Value, ActorFolderDesc.FolderGuid);
+	}
+	if (Asset.GetTagValue(ActorFolder::NAME_ParentFolderGuid, Value))
+	{
+		FGuid::Parse(Value, ActorFolderDesc.ParentFolderGuid);
+	}
+	if (Asset.GetTagValue(ActorFolder::NAME_FolderLabel, Value))
+	{
+		ActorFolderDesc.FolderLabel = Value;
+	}
+	if (Asset.GetTagValue(ActorFolder::NAME_FolderInitiallyExpanded, Value))
+	{
+		ActorFolderDesc.bFolderInitiallyExpanded = (Value == TEXT("1"));
+	}
+	if (Asset.GetTagValue(ActorFolder::NAME_FolderIsDeleted, Value))
+	{
+		ActorFolderDesc.bFolderIsDeleted = (Value == TEXT("1"));
+	}
+	if (Asset.GetTagValue(ActorFolder::NAME_OuterPackageName, Value))
+	{
+		ActorFolderDesc.OuterPackageName = Value;
 	}
 	return ActorFolderDesc;
 }

@@ -11,6 +11,7 @@
 
 class ULevel;
 struct FActorFolderDesc;
+struct FAssetData;
 
 /**
  * This class is reserved for low-level Engine use, therefore relevant APIs are marked UE_INTERNAL.
@@ -28,6 +29,9 @@ public:
 
 	// Returns actor folder info stored in its package
 	UE_INTERNAL static ENGINE_API FActorFolderDesc GetAssetRegistryInfoFromPackage(FName PackageName);
+
+	// Returns actor folder info stored in the asset data's tags
+	UE_INTERNAL static ENGINE_API FActorFolderDesc GetAssetRegistryInfoFromAssetData(const FAssetData& Asset);
 	
 	//~ Begin UObject
 	UE_INTERNAL ENGINE_API virtual bool IsAsset() const override;

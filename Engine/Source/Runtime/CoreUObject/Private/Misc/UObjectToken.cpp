@@ -6,6 +6,7 @@
 FOnMessageTokenActivated FUObjectToken::DefaultMessageTokenActivated;
 
 FUObjectToken::FOnGetDisplayName FUObjectToken::DefaultGetObjectDisplayName;
+FUObjectToken::FOnGetToolTip FUObjectToken::DefaultGetObjectToolTip;
 
 FUObjectToken::FUObjectToken( const UObject* InObject,  const FText& InLabelOverride )
 	: ObjectBeingReferenced(InObject)

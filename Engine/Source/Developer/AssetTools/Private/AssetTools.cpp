@@ -14,6 +14,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/GCObjectScopeGuard.h"
+#include "UObject/PrimaryAssetId.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/Blueprint.h"
@@ -94,6 +95,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
+#include "WorldPartition/WorldPartitionActorDesc.h"
+#include "ActorFolder.h"
+#include "ActorFolderDesc.h"
+#include "GameFramework/Actor.h"
+#include "Components/ActorComponent.h"
 #include "UObject/NameTypes.h"
 #include "ExternalPackageHelper.h"
 #include "UObject/LinkerInstancingContext.h"
@@ -1332,6 +1338,120 @@ namespace UE::AssetTools::Private
 			MigrateLog.Notify(NotificationMessage, EMessageSeverity::Info);
 		}
 	};
+
+	// An object path that names a package rather than anything inside it
+	static bool IsPackageOnlyPath(const FSoftObjectPath& ObjectPath)
+	{
+		return ObjectPath.IsAsset() && ObjectPath.GetAssetFName().IsNone();
+	}
+
+	static UE::Core::FVersePath GetPackageVersePath(FName PackageName)
+	{
+		if (PackageName.IsNone())
+		{
+			return {};
+		}
+
+		TMap<FName, FAssetData> Assets;
+		UE::AssetRegistry::GetAssetForPackages(TConstArrayView<FName>(&PackageName, 1), Assets);
+		if (const FAssetData* AssetData = Assets.Find(PackageName))
+		{
+			return AssetData->GetVersePath();
+		}
+
+		return {};
+	}
+
+	static const AActor* GetUserFacingNamingActor(const UObject& Object)
+	{
+		const AActor* Actor = Cast<AActor>(&Object);
+		if (Actor)
+		{
+			return Actor;
+		}
+
+		if (const UActorComponent* Component = Cast<UActorComponent>(&Object))
+		{
+			return Component->GetOwner();
+		}
+
+		return nullptr;
+	}
+
+	static FString GetUserFacingNameString(const FAssetData& AssetData)
+	{
+		static const FName NAME_ActorLabel("ActorLabel");
+		FString TagValue;
+		if (AssetData.GetTagValue(NAME_ActorLabel, TagValue) && !TagValue.IsEmpty())
+		{
+			return TagValue;
+		}
+
+		if (AssetData.GetTagValue(FPrimaryAssetId::PrimaryAssetDisplayNameTag, TagValue) && !TagValue.IsEmpty())
+		{
+			return TagValue;
+		}
+
+		if (AssetData.AssetClassPath == UActorFolder::StaticClass()->GetClassPathName())
+		{
+			FString FolderDisplayName = UActorFolder::GetAssetRegistryInfoFromAssetData(AssetData).GetDisplayName();
+			if (!FolderDisplayName.IsEmpty())
+			{
+				return FolderDisplayName;
+			}
+		}
+
+		// Try slower descriptor parsing last
+		if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData))
+		{
+			return !ActorDesc->GetActorLabel().IsNone()
+				? ActorDesc->GetActorLabel().ToString()
+				: ActorDesc->GetDisplayClassName().ToString();
+		}
+
+		return AssetData.AssetName.ToString();
+	}
+
+	// Read identity off the live object instead of building an FAssetData for it
+	static FString GetUserFacingNameString(const UObject& Object, const AActor* NamingActor)
+	{
+		if (NamingActor)
+		{
+			return NamingActor->GetActorNameOrLabel();
+		}
+
+		if (const UActorFolder* ActorFolder = Cast<UActorFolder>(&Object))
+		{
+			const FString FolderDisplayName = ActorFolder->GetDisplayName();
+			if (!FolderDisplayName.IsEmpty())
+			{
+				return FolderDisplayName;
+			}
+		}
+
+		return Object.GetName();
+	}
+
+	static FString MakeUserFacingNameWithOuter(FStringView Name, FStringView OuterDisplayName)
+	{
+		TStringBuilder<256> Builder;
+		Builder.Append(Name);
+		Builder.Append(TEXT(" ("));
+		Builder.Append(OuterDisplayName);
+		Builder.AppendChar(TEXT(')'));
+		return Builder.ToString();
+	}
+
+	static FText MakeUserFacingPathAndGuidToolTip(const FString& ObjectPath, const FGuid& ObjectGuid)
+	{
+		if (ObjectGuid.IsValid())
+		{
+			return FText::Format(LOCTEXT("UserFacingPathAndGuidToolTip", "{0}\nGUID: {1}"),
+				FText::AsCultureInvariant(ObjectPath), FText::AsCultureInvariant(ObjectGuid.ToString()));
+		}
+
+		return FText::AsCultureInvariant(ObjectPath);
+	}
 }
 
 
@@ -6878,24 +6998,81 @@ FString UAssetToolsImpl::GetUserFacingLongPackagePath(FStringView LongPackagePat
 	return FString(LongPackagePath);
 }
 
+bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FName PackageName, FString& OutPath) const
+{
+	const UE::Core::FVersePath VersePath = UE::AssetTools::Private::GetPackageVersePath(PackageName);
+	if (!VersePath.IsValid())
+	{
+		return false;
+	}
+
+	// Everything below the package, e.g. "MyMap:PersistentLevel.Rock_UAID"
+	const FStringView PathWithinPackage = FPackageName::ObjectPathToPathWithinPackage(ObjectPath);
+
+	OutPath = UE::AssetTools::Private::MakeUserFacingNameWithOuter(PathWithinPackage, VersePath.AsStringView());
+	return true;
+}
+
+bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FSoftObjectPath& ObjectPath, FString& OutPath) const
+{
+	// No benefit to splitting up the object path if we're not showing Verse paths
+	// A top level asset identifies itself through its own Verse path
+	if (!bShowingContentVersePath || !ObjectPath.IsSubobject())
+	{
+		return false;
+	}
+
+	TStringBuilder<256> ObjectPathBuilder;
+	ObjectPath.AppendString(ObjectPathBuilder);
+
+	// An object path is rooted at the package holding its outermost object
+	return TryMakeUserFacingSubobjectPath(ObjectPathBuilder.ToView(), ObjectPath.GetLongPackageFName(), OutPath);
+}
+
+bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FAssetData& AssetData, FString& OutPath) const
+{
+	// No benefit to splitting up the object path if we're not showing Verse paths
+	// A top level asset identifies itself through its own Verse path
+	if (!bShowingContentVersePath || AssetData.IsTopLevelAsset())
+	{
+		return false;
+	}
+
+	TStringBuilder<256> ObjectPathBuilder;
+	AssetData.AppendObjectPath(ObjectPathBuilder);
+
+	// An object path is rooted at the package holding its outermost object
+	const FName PackageName(FPackageName::ObjectPathToPackageName(ObjectPathBuilder.ToView()));
+
+	return TryMakeUserFacingSubobjectPath(ObjectPathBuilder.ToView(), PackageName, OutPath);
+}
+
 FString UAssetToolsImpl::GetUserFacingLongPackageName(FName PackageName) const
 {
-	if (!PackageName.IsNone() && ShowingContentVersePath())
+	if (ShowingContentVersePath())
 	{
-		TMap<FName, FAssetData> Assets;
-		UE::AssetRegistry::GetAssetForPackages(TConstArrayView<FName>(&PackageName, 1), Assets);
-
-		if (const FAssetData* AssetData = Assets.Find(PackageName))
+		UE::Core::FVersePath VersePath = UE::AssetTools::Private::GetPackageVersePath(PackageName);
+		if (VersePath.IsValid())
 		{
-			UE::Core::FVersePath VersePath = AssetData->GetVersePath();
-			if (VersePath.IsValid())
-			{
-				return MoveTemp(VersePath).ToString();
-			}
+			return MoveTemp(VersePath).ToString();
 		}
 	}
 
 	return PackageName.ToString();
+}
+
+FString UAssetToolsImpl::GetUserFacingLongPackageName(const FAssetData& AssetData) const
+{
+	if (ShowingContentVersePath())
+	{
+		UE::Core::FVersePath VersePath = AssetData.GetVersePath();
+		if (VersePath.IsValid())
+		{
+			return MoveTemp(VersePath).ToString();
+		}
+	}
+
+	return AssetData.PackageName.ToString();
 }
 
 TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const
@@ -6907,36 +7084,30 @@ TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<F
 
 	TArray<FString> UserFacingPaths;
 	UserFacingPaths.Reserve(PackageNames.Num());
-	
-	if (ShowingContentVersePath())
-	{
-		TMap<FName, FAssetData> Assets;
-		UE::AssetRegistry::GetAssetForPackages(PackageNames, Assets);
 
+	if (!ShowingContentVersePath())
+	{
 		for (const FName& PackageName : PackageNames)
 		{
-			if (!PackageName.IsNone())
-			{
-				if (const FAssetData* AssetData = Assets.Find(PackageName))
-				{
-					UE::Core::FVersePath VersePath = AssetData->GetVersePath();
-					if (VersePath.IsValid())
-					{
-						UserFacingPaths.Add(MoveTemp(VersePath).ToString());
-						continue;
-					}
-				}
-			}
-
 			UserFacingPaths.Add(PackageName.ToString());
 		}
+
+		return UserFacingPaths;
 	}
-	else
+
+	// One query for the whole batch rather than one per name
+	TMap<FName, FAssetData> Assets;
+	UE::AssetRegistry::GetAssetForPackages(PackageNames, Assets);
+
+	for (const FName& PackageName : PackageNames)
 	{
-		for (const FName& PackageName : PackageNames)
+		UE::Core::FVersePath VersePath;
+		if (const FAssetData* AssetData = Assets.Find(PackageName))
 		{
-			UserFacingPaths.Add(PackageName.ToString());
+			VersePath = AssetData->GetVersePath();
 		}
+
+		UserFacingPaths.Add(VersePath.IsValid() ? MoveTemp(VersePath).ToString() : PackageName.ToString());
 	}
 
 	return UserFacingPaths;
@@ -6945,12 +7116,20 @@ TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<F
 FString UAssetToolsImpl::GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const
 {
 	// If the object path is just a package name, get the path for the package.
-	if (ObjectPath.IsAsset() && ObjectPath.GetAssetFName().IsNone())
+	if (UE::AssetTools::Private::IsPackageOnlyPath(ObjectPath))
 	{
 		return GetUserFacingLongPackageName(ObjectPath.GetLongPackageFName());
 	}
 
-	if (ShowingContentVersePath())
+	const bool bShowingContentVersePath = ShowingContentVersePath();
+
+	FString UserFacingPath;
+	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, ObjectPath, UserFacingPath))
+	{
+		return UserFacingPath;
+	}
+
+	if (bShowingContentVersePath)
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		FAssetData AssetData;
@@ -6974,66 +7153,75 @@ TArray<FString> UAssetToolsImpl::GetUserFacingObjectPaths(TConstArrayView<FSoftO
 		return {};
 	}
 
+	const bool bShowingContentVersePath = ShowingContentVersePath();
+
 	TArray<FString> UserFacingPaths;
 	UserFacingPaths.Reserve(ObjectPaths.Num());
 
-	if (ShowingContentVersePath())
+	if (!bShowingContentVersePath)
 	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-		// Get the primary asset for any object paths that are just package names.
-		TMap<FName, FAssetData> Assets;
+		for (const FSoftObjectPath& ObjectPath : ObjectPaths)
 		{
-			TArray<FName> PackageNames;
-
-			for (const FSoftObjectPath& ObjectPath : ObjectPaths)
-			{
-				if (ObjectPath.IsAsset() && ObjectPath.GetAssetFName().IsNone())
-				{
-					PackageNames.Add(ObjectPath.GetLongPackageFName());
-				}
-			}
-
-			if (!PackageNames.IsEmpty())
-			{
-				UE::AssetRegistry::GetAssetForPackages(PackageNames, Assets);
-			}
+			UserFacingPaths.Add(ObjectPath.ToString());
 		}
+
+		return UserFacingPaths;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+	// Get the primary asset for any object paths that are just package names.
+	TMap<FName, FAssetData> PackageAssets;
+	{
+		TArray<FName> PackageNames;
 
 		for (const FSoftObjectPath& ObjectPath : ObjectPaths)
 		{
-			UE::Core::FVersePath VersePath;
+			if (UE::AssetTools::Private::IsPackageOnlyPath(ObjectPath))
+			{
+				PackageNames.Add(ObjectPath.GetLongPackageFName());
+			}
+		}
 
-			// If the object path is just a package name, get the Verse path for the primary asset.
-			if (ObjectPath.IsAsset() && ObjectPath.GetAssetFName().IsNone())
-			{
-				if (const FAssetData* AssetData = Assets.Find(ObjectPath.GetLongPackageFName()))
-				{
-					VersePath = AssetData->GetVersePath();
-				}
-			}
-			else
-			{
-				FAssetData AssetData;
-				if (AssetRegistryModule.Get().TryGetAssetByObjectPath(ObjectPath, AssetData) == UE::AssetRegistry::EExists::Exists)
-				{
-					VersePath = AssetData.GetVersePath();
-				}
-			}
-
-			if (VersePath.IsValid())
-			{
-				UserFacingPaths.Add(MoveTemp(VersePath).ToString());
-			}
-			else
-			{
-				UserFacingPaths.Add(ObjectPath.ToString());
-			}
+		if (!PackageNames.IsEmpty())
+		{
+			UE::AssetRegistry::GetAssetForPackages(PackageNames, PackageAssets);
 		}
 	}
-	else
+
+	for (const FSoftObjectPath& ObjectPath : ObjectPaths)
 	{
-		for (const FSoftObjectPath& ObjectPath : ObjectPaths)
+		FString UserFacingPath;
+		if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, ObjectPath, UserFacingPath))
+		{
+			UserFacingPaths.Add(MoveTemp(UserFacingPath));
+			continue;
+		}
+
+		UE::Core::FVersePath VersePath;
+
+		// If the object path is just a package name, get the Verse path for the primary asset.
+		if (UE::AssetTools::Private::IsPackageOnlyPath(ObjectPath))
+		{
+			if (const FAssetData* AssetData = PackageAssets.Find(ObjectPath.GetLongPackageFName()))
+			{
+				VersePath = AssetData->GetVersePath();
+			}
+		}
+		else
+		{
+			FAssetData AssetData;
+			if (AssetRegistryModule.Get().TryGetAssetByObjectPath(ObjectPath, AssetData) == UE::AssetRegistry::EExists::Exists)
+			{
+				VersePath = AssetData.GetVersePath();
+			}
+		}
+
+		if (VersePath.IsValid())
+		{
+			UserFacingPaths.Add(MoveTemp(VersePath).ToString());
+		}
+		else
 		{
 			UserFacingPaths.Add(ObjectPath.ToString());
 		}
@@ -7074,27 +7262,67 @@ TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<c
 
 FString UAssetToolsImpl::GetUserFacingFullName(const UObject& Object) const
 {
+	// Matches UObject::GetFullName's "ClassName PathName" shape
 	TStringBuilder<256> StringBuilder;
-
-	if (ShowingContentVersePath())
-	{
-		const UE::Core::FVersePath VersePath = Object.GetVersePath();
-		if (VersePath.IsValid())
-		{
-			Object.GetClass()->GetFName().AppendString(StringBuilder);
-			StringBuilder.AppendChar(TEXT(' '));
-			StringBuilder.Append(VersePath.ToString());
-			return StringBuilder.ToString();
-		}
-	}
-
-	Object.GetFullName(StringBuilder);
+	Object.GetClass()->GetFName().AppendString(StringBuilder);
+	StringBuilder.AppendChar(TEXT(' '));
+	StringBuilder.Append(GetUserFacingPathName(Object));
 	return StringBuilder.ToString();
 }
 
 FString UAssetToolsImpl::GetUserFacingPathName(const UObject& Object) const
 {
-	if (ShowingContentVersePath())
+	const bool bShowingContentVersePath = ShowingContentVersePath();
+
+	FString UserFacingPath;
+	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, FSoftObjectPath(&Object), UserFacingPath))
+	{
+		return UserFacingPath;
+	}
+
+	return GetUserFacingVersePathOrObjectPath(bShowingContentVersePath, Object);
+}
+
+FString UAssetToolsImpl::GetUserFacingFullName(const FAssetData& AssetData) const
+{
+	// Matches FAssetData::GetFullName's "ClassPath ObjectPath" shape
+	TStringBuilder<256> StringBuilder;
+	AssetData.AssetClassPath.AppendString(StringBuilder);
+	StringBuilder.AppendChar(TEXT(' '));
+	StringBuilder.Append(GetUserFacingPathName(AssetData));
+	return StringBuilder.ToString();
+}
+
+FString UAssetToolsImpl::GetUserFacingPathName(const FAssetData& AssetData) const
+{
+	const bool bShowingContentVersePath = ShowingContentVersePath();
+
+	FString UserFacingPath;
+	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, AssetData, UserFacingPath))
+	{
+		return UserFacingPath;
+	}
+
+	return GetUserFacingVersePathOrObjectPath(bShowingContentVersePath, AssetData);
+}
+
+FString UAssetToolsImpl::GetUserFacingVersePathOrObjectPath(bool bShowingContentVersePath, const FAssetData& AssetData) const
+{
+	if (bShowingContentVersePath)
+	{
+		UE::Core::FVersePath VersePath = AssetData.GetVersePath();
+		if (VersePath.IsValid())
+		{
+			return MoveTemp(VersePath).ToString();
+		}
+	}
+
+	return AssetData.GetObjectPathString();
+}
+
+FString UAssetToolsImpl::GetUserFacingVersePathOrObjectPath(bool bShowingContentVersePath, const UObject& Object) const
+{
+	if (bShowingContentVersePath)
 	{
 		UE::Core::FVersePath VersePath = Object.GetVersePath();
 		if (VersePath.IsValid())
@@ -7106,38 +7334,61 @@ FString UAssetToolsImpl::GetUserFacingPathName(const UObject& Object) const
 	return Object.GetPathName();
 }
 
-FString UAssetToolsImpl::GetUserFacingFullName(const FAssetData& AssetData) const
+FText UAssetToolsImpl::GetUserFacingName(const FAssetData& AssetData) const
 {
-	TStringBuilder<256> StringBuilder;
-
-	if (ShowingContentVersePath())
-	{
-		const UE::Core::FVersePath VersePath = AssetData.GetVersePath();
-		if (VersePath.IsValid())
-		{
-			AssetData.AssetClassPath.AppendString(StringBuilder);
-			StringBuilder.AppendChar(TEXT(' '));
-			StringBuilder.Append(VersePath.ToString());
-			return StringBuilder.ToString();
-		}
-	}
-
-	AssetData.GetFullName(StringBuilder);
-	return StringBuilder.ToString();
+	return FText::AsCultureInvariant(UE::AssetTools::Private::GetUserFacingNameString(AssetData));
 }
 
-FString UAssetToolsImpl::GetUserFacingPathName(const FAssetData& AssetData) const
+FText UAssetToolsImpl::GetUserFacingName(const UObject& Object) const
 {
-	if (ShowingContentVersePath())
+	return FText::AsCultureInvariant(UE::AssetTools::Private::GetUserFacingNameString(Object, UE::AssetTools::Private::GetUserFacingNamingActor(Object)));
+}
+
+FText UAssetToolsImpl::GetUserFacingToolTip(const FAssetData& AssetData) const
+{
+	if (!AssetData.IsValid())
 	{
-		UE::Core::FVersePath VersePath = AssetData.GetVersePath();
-		if (VersePath.IsValid())
-		{
-			return MoveTemp(VersePath).ToString();
-		}
+		return FText::GetEmpty();
 	}
 
-	return AssetData.GetObjectPathString();
+	FGuid ObjectGuid;
+	if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData))
+	{
+		ObjectGuid = ActorDesc->GetGuid();
+	}
+
+	return UE::AssetTools::Private::MakeUserFacingPathAndGuidToolTip(GetUserFacingVersePathOrObjectPath(ShowingContentVersePath(), AssetData), ObjectGuid);
+}
+
+FText UAssetToolsImpl::GetUserFacingToolTip(const UObject& Object) const
+{
+	const AActor* NamingActor = UE::AssetTools::Private::GetUserFacingNamingActor(Object);
+	const FGuid ObjectGuid = NamingActor ? NamingActor->GetActorGuid() : FGuid();
+
+	return UE::AssetTools::Private::MakeUserFacingPathAndGuidToolTip(GetUserFacingVersePathOrObjectPath(ShowingContentVersePath(), Object), ObjectGuid);
+}
+
+FString UAssetToolsImpl::GetUserFacingOuterLongPackageName(const FAssetData& AssetData) const
+{
+	FName PackageName = AssetData.PackageName;
+
+	// An external object is stored in its own package, but its outer path is rooted at the package that owns it
+	const FName OuterPath = AssetData.GetOptionalOuterPathName();
+	if (!OuterPath.IsNone())
+	{
+		FNameBuilder OuterPathBuilder(OuterPath);
+		PackageName = FName(FPackageName::ObjectPathToPackageName(OuterPathBuilder.ToView()));
+	}
+
+	return GetUserFacingLongPackageName(PackageName);
+}
+
+FString UAssetToolsImpl::GetUserFacingOuterLongPackageName(const UObject& Object) const
+{
+	const UObject* OutermostObject = Object.GetOutermostObject();
+	const UPackage* OuterPackage = OutermostObject ? OutermostObject->GetPackage() : Object.GetPackage();
+
+	return GetUserFacingLongPackageName(*OuterPackage);
 }
 
 bool UAssetToolsImpl::AllPassWritableFolderFilter(const TArray<FString>& InPaths) const
