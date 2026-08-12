@@ -1112,7 +1112,7 @@ namespace HordeServer.Notifications.Sinks
 			}
 
 			string issueSummary = issue.UserSummary ?? issue.Summary;
-			string text = $"{workflow.TriagePrefix}{GetSeverityPrefix(issue.Severity)}Issue <{issueUrl}|{issue.Id}>: {issueSummary}{workflow.TriageSuffix}";
+			string text = $"{prefix}{GetSeverityPrefix(issue.Severity)}Issue <{issueUrl}|{issue.Id}>: {issueSummary}{workflow.TriageSuffix}";
 			bool closed = !spans.Any(x => x.NextSuccess == null && x.LastFailure.Annotations.WorkflowId != null);
 			if (closed) // Thread may be shared by multiple workflows
 			{
