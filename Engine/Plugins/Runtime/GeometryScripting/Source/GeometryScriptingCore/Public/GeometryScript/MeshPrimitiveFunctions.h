@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GeometryScript/GeometryScriptTypes.h"
+#include "GeometryScript/PolyPathFunctions.h"
 #include "MeshPrimitiveFunctions.generated.h"
 
 #define UE_API GEOMETRYSCRIPTINGCORE_API
@@ -96,6 +97,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bFillPartialRevolveEndcaps = true;
 };
+
+USTRUCT(BlueprintType)
+struct FGeometryScriptLoftOptions
+{
+	GENERATED_BODY()
+public:
+	/** If true, the loft connects the last curve to the first as a closed loop. If set, bCapped is ignored as there are no ends to cap. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bLoopAlongLoft = false;
+
+	/** If true, the two ends of the loft are triangulated. Ignored if curves are not closed, or bLoopAlongLoft is set. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "!bLoopAlongLoft"))
+	bool bCapped = true;
+
+	/**
+	 * Tolerance to correspond samples when curves have different sample counts (e.g. for Error Tolerance sampling).
+	 * We add matching cross-curve samples only where there is no sample within this tolerance (as a fraction of curve parameter space) to loft through.
+	 * Note that samples within the same curve are never merged.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0", UIMax = "0.1"))
+	float CorrespondenceTolerance = 0.01f;
+};
+
 
 USTRUCT(BlueprintType)
 struct FGeometryScriptVoronoiOptions
@@ -586,6 +610,50 @@ public:
 		float EndScale = 1.0f,
 		float RotationAngleDeg = 0.0f,
 		float MiterLimit = 1.0f,
+		UGeometryScriptDebug* Debug = nullptr);
+
+
+	/**
+	 * Lofts a surface through an ordered series of curves, connecting each curve to the next, and appends it to the Target Mesh.
+	 * Connects curve vertices 1:1 in order. Curves of differing vertex counts are resampled to matching sample counts first.
+	 *
+	 * If open and closed curves are mixed, the closed curves will be treated as open with a matching start/end vertex.
+	 *
+	 * @param LoftCurves the curves to loft through, in order. At least 2 are required, or 3 when Loop Along Loft is enabled.
+	 * @param LoftOptions controls looping, end caps, and how curves with differing vertex counts are reconciled
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Primitives", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	AppendLoftPolyPaths(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptPrimitiveOptions PrimitiveOptions,
+		FTransform Transform,
+		const TArray<FGeometryScriptPolyPath>& LoftCurves,
+		FGeometryScriptLoftOptions LoftOptions,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Samples an ordered series of Splines with SamplingOptions and lofts a surface through them, appending it to the Target Mesh.
+	 * Curves are connected by correspondences across the curve sample space, with automatic curve resampling in the Error Tolerance sampling case.
+	 *
+	 * If open and closed splines are mixed, closed splines (with FullSpline sample range) will be treated as open with a matching start/end point.
+	 * With a custom sample range, all splines are treated as open.
+	 *
+	 * Any custom sample range long enough to fully lap the Spline will be clamped to a single loop instead.
+	 *
+	 * @param Splines the splines to loft through, in order. At least 2 are required, or 3 when Loop Along Loft is enabled.
+	 * @param SamplingOptions how each of the Splines is sampled
+	 * @param LoftOptions controls looping, end caps, and how splines with differing sample counts are reconciled
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Primitives", meta=(ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	AppendLoftSplines(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptPrimitiveOptions PrimitiveOptions,
+		FTransform Transform,
+		const TArray<USplineComponent*>& Splines,
+		FGeometryScriptSplineSamplingOptions SamplingOptions,
+		FGeometryScriptLoftOptions LoftOptions,
 		UGeometryScriptDebug* Debug = nullptr);
 
 

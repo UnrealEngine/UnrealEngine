@@ -2,6 +2,10 @@
 
 #include "GeometryScript/MeshPrimitiveFunctions.h"
 
+#include "Components/SplineComponent.h"
+#include "GeometryScript/PolyPathFunctions.h"
+#include "SplineSamplingUtil.h"
+
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshTransforms.h"
@@ -16,6 +20,7 @@
 #include "Generators/DiscMeshGenerator.h"
 #include "Generators/SweepGenerator.h"
 #include "Generators/FlatTriangulationMeshGenerator.h"
+#include "Generators/LoftGenerator.h"
 #include "Generators/RevolveGenerator.h"
 #include "Generators/StairGenerator.h"
 #include "ConstrainedDelaunay2.h"
@@ -1154,6 +1159,325 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSweepPolygon(
 	SweepGen.Generate();
 
 	AppendPrimitive(TargetMesh, &SweepGen, Transform, PrimitiveOptions);
+	return TargetMesh;
+}
+
+
+
+
+static void ConfigureLoftGenerator(
+	FLoftGenerator& LoftGen,
+	const FGeometryScriptPrimitiveOptions& PrimitiveOptions,
+	const FGeometryScriptLoftOptions& LoftOptions,
+	bool bCurvesAreClosed)
+{
+	LoftGen.bLoftCurvesAreClosed = bCurvesAreClosed;
+	LoftGen.bLoopAlongLoft = LoftOptions.bLoopAlongLoft;
+	LoftGen.bPolygroupPerQuad = (PrimitiveOptions.PolygroupMode == EGeometryScriptPrimitivePolygroupMode::PerQuad);
+	LoftGen.Caps[0] = LoftGen.Caps[1] = LoftOptions.bCapped ? ECapType::FlatTriangulation : ECapType::None;
+}
+
+/**
+ * Clip the sampling range if it would lap the spline (ie if it would overlap itself)
+ */
+static FGeometryScriptSplineSamplingOptions ClampSamplingRangeToOnePass(const USplineComponent* Spline, const FGeometryScriptSplineSamplingOptions& SamplingOptions)
+{
+	FGeometryScriptSplineSamplingOptions Clamped = SamplingOptions;
+	float OnePass = 0;
+	switch (SamplingOptions.RangeMethod)
+	{
+	case EGeometryScriptEvaluateSplineRange::DistanceRange:
+		OnePass = Spline->GetSplineLength();
+		break;
+	case EGeometryScriptEvaluateSplineRange::TimeRange_ConstantSpeed:
+	case EGeometryScriptEvaluateSplineRange::TimeRange_VariableSpeed:
+		// Note users can set negative duration but Splines interpret it as equivalent to 0
+		OnePass = FMath::Max(Spline->Duration, 0.0f);
+		break;
+	default:
+		// The full spline is one pass by definition
+		return Clamped;
+	}
+	if (Clamped.RangeEnd - Clamped.RangeStart > OnePass)
+	{
+		Clamped.RangeEnd = Clamped.RangeStart + OnePass;
+	}
+	return Clamped;
+}
+
+/** Parameterize a curve by vertex index. */
+static void BuildIndexFractionParameters(int32 NumCurveVertices, bool bCurveIsClosed, TArray<double>& OutParameters)
+{
+	const int32 NumSegments = bCurveIsClosed ? NumCurveVertices : NumCurveVertices - 1;
+	OutParameters.Reset(NumCurveVertices);
+	for (int32 Idx = 0; Idx < NumCurveVertices; ++Idx)
+	{
+		OutParameters.Add((double)Idx / (double)NumSegments);
+	}
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendLoftPolyPaths(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptPrimitiveOptions PrimitiveOptions,
+	FTransform Transform,
+	const TArray<FGeometryScriptPolyPath>& LoftCurves,
+	FGeometryScriptLoftOptions LoftOptions,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftPolyPaths_NullMesh", "AppendLoftPolyPaths: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (LoftCurves.Num() < (LoftOptions.bLoopAlongLoft ? 3 : 2))
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftPolyPaths_TooFewCurves", "AppendLoftPolyPaths: LoftCurves requires at least 2 curves, or 3 when Loop Along Loft is enabled"));
+		return TargetMesh;
+	}
+
+	// Closed only when every curve is; in a mixed set each loop repeats its first vertex at its end, becoming an open curve
+	bool bEveryCurveIsClosed = true;
+	for (const FGeometryScriptPolyPath& LoftCurve : LoftCurves)
+	{
+		bEveryCurveIsClosed = bEveryCurveIsClosed && LoftCurve.bClosedLoop;
+	}
+	const bool bCurvesAreClosed = bEveryCurveIsClosed;
+	for (const FGeometryScriptPolyPath& LoftCurve : LoftCurves)
+	{
+		if (LoftCurve.Path.IsValid() == false || LoftCurve.Path->Num() < (LoftCurve.bClosedLoop ? 3 : 2))
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftPolyPaths_ShortCurve", "AppendLoftPolyPaths: Every closed curve requires at least 3 vertices, and every open curve at least 2"));
+			return TargetMesh;
+		}
+	}
+
+	TArray<int32> CurveVertexCounts;
+	CurveVertexCounts.Reserve(LoftCurves.Num());
+	bool bNeedsResampling = false;
+	for (const FGeometryScriptPolyPath& LoftCurve : LoftCurves)
+	{
+		const bool bOpenOutLoop = LoftCurve.bClosedLoop && !bCurvesAreClosed;
+		CurveVertexCounts.Add(LoftCurve.Path->Num() + (bOpenOutLoop ? 1 : 0));
+		bNeedsResampling = bNeedsResampling || (CurveVertexCounts.Last() != CurveVertexCounts[0]);
+	}
+
+	// Open out any loop that has to sit alongside open paths
+	TArray<TArray<FVector3d>> LoftCurvePoints;
+	LoftCurvePoints.SetNum(LoftCurves.Num());
+	for (int32 CurveIdx = 0; CurveIdx < LoftCurves.Num(); ++CurveIdx)
+	{
+		LoftCurvePoints[CurveIdx] = *LoftCurves[CurveIdx].Path;
+		if (CurveVertexCounts[CurveIdx] != LoftCurves[CurveIdx].Path->Num())
+		{
+			LoftCurvePoints[CurveIdx].Add(LoftCurvePoints[CurveIdx][0]);
+		}
+	}
+
+	FLoftGenerator LoftGen;
+	ConfigureLoftGenerator(LoftGen, PrimitiveOptions, LoftOptions, bCurvesAreClosed);
+
+	if (bNeedsResampling)
+	{
+		LoftGen.Curves.SetNum(LoftCurves.Num());
+		TArray<TArray<double>> CurveParameters;
+		CurveParameters.SetNum(LoftCurves.Num());
+		for (int32 CurveIdx = 0; CurveIdx < LoftCurves.Num(); ++CurveIdx)
+		{
+			BuildIndexFractionParameters(LoftCurvePoints[CurveIdx].Num(), bCurvesAreClosed, CurveParameters[CurveIdx]);
+		}
+		TArray<TArray<double>> CorrespondedParameters;
+		BuildCorrespondingCurveParameters(CurveParameters, (double)LoftOptions.CorrespondenceTolerance, CorrespondedParameters);
+		for (int32 CurveIdx = 0; CurveIdx < LoftCurves.Num(); ++CurveIdx)
+		{
+			ResampleCurveAtParameters(
+				LoftCurvePoints[CurveIdx], CurveParameters[CurveIdx], CorrespondedParameters[CurveIdx], bCurvesAreClosed, LoftGen.Curves[CurveIdx]);
+		}
+	}
+	else
+	{
+		LoftGen.Curves = MoveTemp(LoftCurvePoints);
+	}
+
+	if (LoftGen.ValidateCurves() == false)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftPolyPaths_CannotLoft", "AppendLoftPolyPaths: The LoftCurves do not have a matching number of vertices to loft through"));
+		return TargetMesh;
+	}
+
+	LoftGen.Generate();
+
+	AppendPrimitive(TargetMesh, &LoftGen, Transform, PrimitiveOptions);
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendLoftSplines(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptPrimitiveOptions PrimitiveOptions,
+	FTransform Transform,
+	const TArray<USplineComponent*>& Splines,
+	FGeometryScriptSplineSamplingOptions SamplingOptions,
+	FGeometryScriptLoftOptions LoftOptions,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_NullMesh", "AppendLoftSplines: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (Splines.Num() < (LoftOptions.bLoopAlongLoft ? 3 : 2))
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_TooFewSplines", "AppendLoftSplines: Splines requires at least 2 splines, or 3 when Loop Along Loft is enabled"));
+		return TargetMesh;
+	}
+	for (const USplineComponent* Spline : Splines)
+	{
+		if (Spline == nullptr)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_NullSpline", "AppendLoftSplines: Splines contains a Null spline"));
+			return TargetMesh;
+		}
+	}
+
+	// Closed only when the whole of every spline is sampled and every spline is a loop; otherwise the loops are sampled as open curves
+	const bool bUseFullSpline = (SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline);
+	bool bEverySplineIsALoop = true;
+	for (const USplineComponent* Spline : Splines)
+	{
+		bEverySplineIsALoop = bEverySplineIsALoop && Spline->IsClosedLoop();
+	}
+	const bool bCurvesAreClosed = bUseFullSpline && bEverySplineIsALoop;
+	const bool bOpenOutLoops = bUseFullSpline && !bEverySplineIsALoop;
+
+	// Only Error Tolerance gives each spline its own sample count; the uniform modes already sample every spline the same way
+	const bool bNeedsResampling = (SamplingOptions.SampleSpacing == EGeometryScriptSampleSpacing::ErrorTolerance);
+
+	const int32 MinCurveVertices = bCurvesAreClosed ? 3 : 2;
+	TArray<TArray<double>> SplineParameters;
+	TArray<TArray<FVector3d>> SplinePositions;
+	TArray<double> ParameterToKeyScale, FirstSampleKeys;
+	SplineParameters.SetNum(Splines.Num());
+	SplinePositions.SetNum(Splines.Num());
+	for (int32 SplineIdx = 0; SplineIdx < Splines.Num(); ++SplineIdx)
+	{
+		const USplineComponent* Spline = Splines[SplineIdx];
+		// Clamp full 'laps' separately for each spline, since the splines have may different lengths/durations
+		FGeometryScriptSplineSamplingOptions SplineOptions = ClampSamplingRangeToOnePass(Spline, SamplingOptions);
+		if (bOpenOutLoops && Spline->IsClosedLoop())
+		{
+			// Asking for the whole loop as a distance range samples its far end as well, landing the last sample back on the first
+			SplineOptions.RangeMethod = EGeometryScriptEvaluateSplineRange::DistanceRange;
+			SplineOptions.RangeStart = 0;
+			SplineOptions.RangeEnd = Spline->GetSplineLength();
+		}
+
+		if (bNeedsResampling == false)
+		{
+			UE::Private::SplineSampling::SampleSplinePositions(Spline, SplineOptions, SplinePositions[SplineIdx]);
+			// Splines with no length or duration can fail to produce enough samples to loft; otherwise uniform sampling will produce the expected matching sample counts
+			if (SplinePositions[SplineIdx].Num() < MinCurveVertices)
+			{
+				UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_TooFewSamples", "AppendLoftSplines: The SamplingOptions did not produce enough samples on every spline"));
+				return TargetMesh;
+			}
+			continue;
+		}
+
+		// For error-based sampling, always apply resampling
+		TArray<FVector3d> Positions_Unused;
+		TArray<double> Distances;
+		UE::Private::SplineSampling::ErrorBasedSampleInRange(Spline, SplineOptions, Positions_Unused, Distances);
+		if (Distances.Num() < MinCurveVertices)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_TooFewSamples", "AppendLoftSplines: The SamplingOptions did not produce enough samples on every spline"));
+			return TargetMesh;
+		}
+
+		// Correspond by fraction of the sampled span in spline key space, so control points line up where the splines share a segment count
+		const double NumSegments = FMath::Max(Spline->GetNumberOfSplineSegments(), 1);
+		TArray<double> Keys;
+		Keys.Reserve(Distances.Num());
+		for (double Distance : Distances)
+		{
+			Keys.Add(Spline->GetInputKeyValueAtDistanceAlongSpline((float)Distance));
+		}
+		// A range running off the end of a loop reports distances that wrap back into the spline, so walk the keys up past the end to keep them in order
+		for (int32 KeyIdx = 1; KeyIdx < Keys.Num(); ++KeyIdx)
+		{
+			while (Keys[KeyIdx] < Keys[KeyIdx - 1])
+			{
+				Keys[KeyIdx] += NumSegments;
+			}
+		}
+
+		// Closed loops span every segment, including the one closing back to the first sample; open paths span first sample to last
+		const double SampledSpan = bCurvesAreClosed ? NumSegments : (Keys.Last() - Keys[0]);
+		if (SampledSpan <= 0)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_EmptyRange", "AppendLoftSplines: The SamplingOptions cover an empty range of the spline"));
+			return TargetMesh;
+		}
+		FirstSampleKeys.Add(Keys[0]);
+		ParameterToKeyScale.Add(SampledSpan);
+
+		TArray<double>& Parameters = SplineParameters[SplineIdx];
+		Parameters.Reserve(Keys.Num());
+		for (double Key : Keys)
+		{
+			Parameters.Add((Key - Keys[0]) / SampledSpan);
+		}
+	}
+
+	FLoftGenerator LoftGen;
+	ConfigureLoftGenerator(LoftGen, PrimitiveOptions, LoftOptions, bCurvesAreClosed);
+
+	if (bNeedsResampling)
+	{
+		LoftGen.Curves.SetNum(Splines.Num());
+		// Each spline is evaluated at its own parameter for each shared column
+		TArray<TArray<double>> CorrespondedParameters;
+		BuildCorrespondingCurveParameters(SplineParameters, (double)LoftOptions.CorrespondenceTolerance, CorrespondedParameters);
+		for (int32 SplineIdx = 0; SplineIdx < Splines.Num(); ++SplineIdx)
+		{
+			const USplineComponent* Spline = Splines[SplineIdx];
+			const double NumSegments = FMath::Max(Spline->GetNumberOfSplineSegments(), 1);
+			TArray<FVector3d>& Curve = LoftGen.Curves[SplineIdx];
+			Curve.Reserve(CorrespondedParameters[SplineIdx].Num());
+			for (double Parameter : CorrespondedParameters[SplineIdx])
+			{
+				double Key = FirstSampleKeys[SplineIdx] + Parameter * ParameterToKeyScale[SplineIdx];
+				// Keys past the last segment came from a range that ran off the end of a loop, and wrap back round to its start
+				if (Spline->IsClosedLoop())
+				{
+					Key = FMath::Fmod(Key, NumSegments);
+					if (Key < 0)
+					{
+						Key += NumSegments;
+					}
+				}
+				else
+				{
+					Key = FMath::Clamp(Key, 0.0, NumSegments);
+				}
+				Curve.Add(Spline->GetLocationAtSplineInputKey((float)Key, SamplingOptions.CoordinateSpace));
+			}
+		}
+	}
+	else
+	{
+		LoftGen.Curves = MoveTemp(SplinePositions);
+	}
+
+	if (LoftGen.ValidateCurves() == false)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AppendLoftSplines_CannotLoft", "AppendLoftSplines: The Splines did not produce a matching number of samples to loft through"));
+		return TargetMesh;
+	}
+
+	LoftGen.Generate();
+
+	AppendPrimitive(TargetMesh, &LoftGen, Transform, PrimitiveOptions);
 	return TargetMesh;
 }
 

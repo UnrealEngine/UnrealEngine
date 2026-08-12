@@ -313,6 +313,18 @@ using namespace UE::Math;
 		return Sum;
 	}
 
+	/** Average of the vertex positions. Not weighted by segment length. */
+	template<typename RealType, typename VectorType>
+	VectorType VertexCentroid(const TArrayView<const VectorType>& Vertices)
+	{
+		VectorType Sum = VectorType::Zero();
+		for (const VectorType& Vertex : Vertices)
+		{
+			Sum += Vertex;
+		}
+		return Vertices.IsEmpty() ? Sum : Sum / (RealType)Vertices.Num();
+	}
+
 	template<typename RealType, typename VectorType>
 	int FindNearestIndex(const TArrayView<const VectorType>& Vertices, const VectorType& V)
 	{
