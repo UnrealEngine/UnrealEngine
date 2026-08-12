@@ -8,6 +8,7 @@
 #include "UObject/Interface.h"
 
 #include "SceneGraph.mesh_hit_data.gen.h"
+#include "SceneGraph.mesh_hit_cache.gen.h"
 #include "SceneGraph.collision_hit.gen.h"
 #include "SceneGraph.collision_volume_pair.gen.h"
 #include "SceneGraph.contact_point.gen.h"
@@ -37,12 +38,18 @@ namespace verse
 		COMPONENT_API mesh_hit_data();
 
 		// Verse API
-		// HitEntity is the entity of whatever component this end resolved to, mesh or not; the mesh
-		// fields are unset for a non-mesh end. Ends with no component at all - bare-volume queries and
-		// line traces - anchor on the simulation entity. See mesh_hit_data in CollisionQuery.native.verse.
-		TNonNullPtr<verse::entity> HitEntity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		// Unset when the end has no component, or none with an entity yet. Overlap and sweep sources are
+		// never unset - MakeSourceMeshHitData anchors those on the simulation entity instead.
+		TOptional<TNonNullPtr<verse::entity>> HitEntity;
 		TOptional<TNonNullPtr<verse::mesh_component>> HitMeshComponent;
 		TOptional<TNonNullPtr<verse::mesh_part>> HitMeshPart;
+	};
+
+	// Storage for the shared dummy handed out when SceneGraph.GenerateMeshHits is off. Empty by design: the
+	// dummy is a Verse-only field that Verse builds - see mesh_hit_cache in CollisionQuery.native.verse.
+	class mesh_hit_cache : public UObject
+	{
+		MESH_HIT_CACHE_DEF();
 	};
 
 	// Identity of one end of a hit - which entity, mesh_component and mesh_part - so the same hit
@@ -55,7 +62,8 @@ namespace verse
 	// event behaviour.
 	//
 	// HitEntity participates because HitMeshComponent is unset for non-mesh ends, which would otherwise
-	// all collapse onto one entry. For a mesh end it is derived from the component, so changes nothing.
+	// all collapse onto one entry. Nothing here prevents a fully unset key, which would collapse the same
+	// way; today's producers avoid it by only recording entity-guarded target ends.
 	template <typename ValueType>
 	struct TMeshHitDataIdentityKeyFuncs : TDefaultMapKeyFuncs<verse::mesh_hit_data, ValueType, false>
 	{
@@ -72,14 +80,13 @@ namespace verse
 		}
 
 	private:
-		// HitEntity is non-optional but can still be uninitialized on a default-constructed key.
+		// All three are optional on mesh_hit_data - unset for an end with no object, no mesh, or no
+		// resolvable part - so each reads as null when unset, including on a default-constructed key.
 		static const verse::entity* GetEntity(KeyInitType Key)
 		{
-			return Key.HitEntity.IsInitialized() ? Key.HitEntity.Get() : nullptr;
+			return Key.HitEntity.IsSet() ? Key.HitEntity.GetValue().Get() : nullptr;
 		}
 
-		// Both are optional on mesh_hit_data: the component is unset when the end of the hit has no
-		// mesh, and the part when no mesh_part could be resolved.
 		static const verse::mesh_component* GetMeshComponent(KeyInitType Key)
 		{
 			return Key.HitMeshComponent.IsSet() ? Key.HitMeshComponent.GetValue().Get() : nullptr;
@@ -209,12 +216,12 @@ namespace verse
 	// Either end may be a component that is not a mesh - an actor-backed entity resolves to its
 	// transform_component, and coronado_ball_component and modular_vehicle_component derive from
 	// component while dispatching collision events. Those ends name the entity with the mesh unset,
-	// which is why mesh_hit's mesh accessors are <decides>. Nothing is returned when a result resolves
-	// to no component, or to one with no entity yet.
+	// which is why mesh_hit's mesh accessors are <decides>. Nothing is returned when the hit target
+	// resolves to no component, or to one with no entity yet.
 	//
-	// SourceComponent feeds SourceMeshHit and the deprecated SourceComponent field. Null only for
-	// queries whose geometry is not an object - bare-volume queries and line traces - which anchor on
-	// the simulation entity.
+	// SourceComponent feeds SourceMeshHit and the deprecated SourceComponent field. The query converters
+	// anchor a null source - bare-volume queries and line traces - on the simulation entity;
+	// FromFCollidingData returns nothing instead, its source coming from a physics proxy.
 	//
 	// SourceMeshPart is supplied only for mesh_part has_collision callbacks; null everywhere else.
 	// OutTargetMeshHitData receives one entry per returned hit naming its target, since native code
@@ -227,7 +234,8 @@ namespace verse
 	// target comes from the mesh_hit_data recorded on enter, so an exit names the same target its enter
 	// did and nothing is read off a component that may since have been destroyed. TargetComponent is
 	// separate because the deprecated CollisionVolumes needs it and it is not recoverable from the
-	// recorded data for a non-mesh target. Unset when either end is gone or the Verse call fails.
+	// recorded data for a non-mesh target. Unset when either end is gone, the source has no entity, or
+	// the Verse call fails.
 	COMPONENT_API TOptional<collision_hit> MakeCollisionExitHit(component* SourceComponent, component* TargetComponent, const mesh_hit_data& TargetMeshHitData, mesh_part* SourceMeshPart = nullptr);
 }
 

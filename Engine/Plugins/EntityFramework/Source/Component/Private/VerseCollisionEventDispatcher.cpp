@@ -59,9 +59,9 @@ namespace verse
 			}
 
 			const mesh_hit_data& TargetMeshHitData = PreviousCollision.Key;
-			if (TargetMeshHitData.HitEntity.IsInitialized())
+			if (TargetMeshHitData.HitEntity.IsSet())
 			{
-				ReferencedObjects.Add(TargetMeshHitData.HitEntity.Get());
+				ReferencedObjects.Add(TargetMeshHitData.HitEntity.GetValue().Get());
 			}
 			if (TargetMeshHitData.HitMeshComponent.IsSet())
 			{

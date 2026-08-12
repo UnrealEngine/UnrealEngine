@@ -801,7 +801,7 @@ namespace verse
 					// Owner is the source mesh_part: this collision is reported through that part's
 					// own has_collision event, so SourceMeshHit should identify it. One hit comes back
 					// per target mesh_part that was hit. The other end need not be a mesh - see
-					// TryMakeMeshHitData - so it is tracked as whatever component it is.
+					// MakeMeshHitData - so it is tracked as whatever component it is.
 					TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
 					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, Owner, &HitTargetMeshHitData);
 
@@ -902,9 +902,9 @@ namespace verse
 
 		auto AddMeshHitData = [&ReferencedObjects](const mesh_hit_data& MeshHitData)
 		{
-			if (MeshHitData.HitEntity.IsInitialized())
+			if (MeshHitData.HitEntity.IsSet())
 			{
-				ReferencedObjects.Add(MeshHitData.HitEntity.Get());
+				ReferencedObjects.Add(MeshHitData.HitEntity.GetValue().Get());
 			}
 			if (MeshHitData.HitMeshComponent.IsSet())
 			{

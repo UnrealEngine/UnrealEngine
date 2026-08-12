@@ -708,9 +708,103 @@ namespace FEntityTest
 						TestEqual(*FString::Printf(TEXT("overlap_hit should reflect 2 mesh_hit object properties. Found: %s"), FoundProperties.ToString()), NumMeshHitObjectProperties, 2);
 					});
 
+				// With SceneGraph.GenerateMeshHits off, every end of every hit must share one mesh_hit and
+				// allocate none once warm. A regression here is silent - a per-hit dummy behaves identically
+				// and only costs allocations. Drives MakeCollisionExitHit directly: deterministic, no ticking.
+				It("SharedMeshHitWhenGenerationDisabled", [this]()
+					{
+						SERVER_SCOPE();
+
+						// mesh_hit is an opaque UObject handle natively, so the reflected property is the only way to
+						// compare what two calls produced - see OverlapHitReflectsMeshHitProperties.
+						TArray<const FObjectPropertyBase*> MeshHitProperties;
+						const UStruct* CollisionHitStruct = StaticStruct<verse::collision_hit>();
+						ENTITY_TEST_NOT_NULL(TEXT("collision_hit has no reflected UStruct"), CollisionHitStruct);
+						for (const FProperty* Property = CollisionHitStruct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
+						{
+							const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+							if (ObjectProperty != nullptr && Property->GetName().Contains(TEXT("MeshHit")))
+							{
+								MeshHitProperties.Add(ObjectProperty);
+							}
+						}
+						ENTITY_TEST_TRUE(TEXT("collision_hit should reflect 2 mesh_hit object properties"), MeshHitProperties.Num() == 2);
+
+						verse::transform_component* SourceComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::transform_component>(ServerEntity.Entity);
+						ENTITY_TEST_NOT_NULL(TEXT("Unable to create source transform_component"), SourceComponent);
+						verse::component* TargetComponent = ServerEntity.ReplicationComponent;
+						ENTITY_TEST_NOT_NULL(TEXT("Unable to find target component"), TargetComponent);
+
+						verse::mesh_hit_data TargetMeshHitData;
+						TargetMeshHitData.HitEntity = ServerEntity.Entity;
+
+						// Every distinct mesh_hit across N hits and both ends of each.
+						auto GatherMeshHits = [&](int32 NumHits, TSet<UObject*>& OutDistinct)
+						{
+							for (int32 HitIndex = 0; HitIndex < NumHits; ++HitIndex)
+							{
+								TOptional<verse::collision_hit> Hit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshHitData);
+								if (!Hit.IsSet())
+								{
+									AddError(TEXT("MakeCollisionExitHit returned nothing; the fixture is wrong, not the cvar"));
+									return;
+								}
+								for (const FObjectPropertyBase* MeshHitProperty : MeshHitProperties)
+								{
+									OutDistinct.Add(MeshHitProperty->GetObjectPropertyValue_InContainer(&Hit.GetValue()));
+								}
+							}
+						};
+
+						IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.GenerateMeshHits"));
+						ENTITY_TEST_NOT_NULL(TEXT("SceneGraph.GenerateMeshHits is not registered"), CVar);
+						// SetWithCurrentPriority, not Set: SetByCode is discarded when the cvar was console-set
+						// (-ExecCmds), and forcing ECVF_SetByConsole would leave it recorded that way for the rest
+						// of the process. Writing at its existing priority always lands without moving that bar.
+						const bool bPreviousValue = CVar->GetBool();
+						ON_SCOPE_EXIT{ CVar->SetWithCurrentPriority(bPreviousValue); };
+
+						// PropertyClass is the mesh_hit UClass, so counting instances needs no name lookup.
+						UClass* MeshHitClass = MeshHitProperties[0]->PropertyClass;
+						ENTITY_TEST_NOT_NULL(TEXT("mesh_hit property has no PropertyClass"), MeshHitClass);
+
+						constexpr int32 NumHits = 8;
+
+						CVar->SetWithCurrentPriority(false);
+
+						// First batch also warms the dummy, which may or may not already exist depending on what ran
+						// before. Counting from after it is what makes the steady-state claim order-independent.
+						TSet<UObject*> SharedMeshHits;
+						GatherMeshHits(NumHits, SharedMeshHits);
+
+						TArray<UObject*> BeforeObjects;
+						GetObjectsOfClass(MeshHitClass, BeforeObjects);
+						GatherMeshHits(NumHits, SharedMeshHits);
+						TArray<UObject*> AfterObjects;
+						GetObjectsOfClass(MeshHitClass, AfterObjects);
+
+						// Null-check first: GatherMeshHits does not filter, so an all-null set would also be one
+						// entry and would pass the identity check for the wrong reason.
+						TestFalse(TEXT("With generation off, the shared mesh_hit is not null"), SharedMeshHits.Contains(nullptr));
+						TestEqual(TEXT("With generation off, every end of every hit shares one mesh_hit"), SharedMeshHits.Num(), 1);
+						// The point of the cvar: steady state allocates nothing. A global count, so if it proves noisy -
+						// other systems allocating, GC timing - drop it rather than weaken the identity check.
+						TestEqual(TEXT("With generation off, no mesh_hit is allocated after the first"), AfterObjects.Num() - BeforeObjects.Num(), 0);
+
+						// No forced-GC check: CollectGarbage in this scope trips "Assertion failed: IsValidId(Id)"
+						// in CompactSet under any keep-flags - the entity registry cannot survive a collection
+						// while the fixture still holds entities.
+
+						// The inverse, so the test proves the gate does something rather than that the path is dead.
+						CVar->SetWithCurrentPriority(true);
+						TSet<UObject*> PerHitMeshHits;
+						GatherMeshHits(NumHits, PerHitMeshHits);
+						TestEqual(TEXT("With generation on, each end of each hit gets its own mesh_hit"), PerHitMeshHits.Num(), NumHits * MeshHitProperties.Num());
+					});
+
 				// Neither end of a hit has to be a mesh_component - see the note on the converters in
 				// CollisionQuery.h. The mesh_part has_collision path used to drop those ends by requiring
-				// Cast<mesh_component>; this pins the exit-builder contract, and TryMakeMeshHitData
+				// Cast<mesh_component>; this pins the exit-builder contract, and MakeMeshHitData
 				// behind it, so that cannot come back.
 				//
 				// In C++ rather than Verse because every physics fixture here is a mesh_component and

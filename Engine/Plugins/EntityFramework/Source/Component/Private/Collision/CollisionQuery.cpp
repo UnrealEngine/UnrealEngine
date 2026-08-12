@@ -23,6 +23,7 @@
 #include "Component.gen.h"
 
 #include "SceneGraph.mesh_hit_data.gen.ipp"
+#include "SceneGraph.mesh_hit_cache.gen.ipp"
 #include "SceneGraph.collision_hit.gen.ipp"
 #include "SceneGraph.collision_volume_pair.gen.ipp"
 #include "SceneGraph.contact_point.gen.ipp"
@@ -71,6 +72,41 @@ namespace verse
 		return DummyVolume;
 	}
 
+	bool bGenerateMeshHits = true;
+	FAutoConsoleVariableRef CVarGenerateMeshHits(
+		TEXT("SceneGraph.GenerateMeshHits"),
+		bGenerateMeshHits,
+		TEXT("When false, hits share one dummy mesh_hit instead of allocating a pair per hit. mesh_hit "
+			 "is a UObject today and the converters run per query result and per contact, so the pair "
+			 "is measurable on collision-heavy content that never reads the fields. Interim escape "
+			 "hatch until Verse classes are VCells and instantiation is cheap."));
+
+	// A <native> class needs its interop in exactly one TU, unlike the structs above. Mirrors
+	// COLLISION_VOLUME_INTERNAL_IMPL in CollisionVolume.cpp.
+	MESH_HIT_CACHE_IMPL();
+
+	// Unset means "build real hits"; set hands the factories the shared dummy. Pure storage - Verse builds
+	// and owns the dummy - so nothing here goes stale and there is no teardown hook. Lazily created, not at
+	// startup: the Verse class its `var` needs does not exist yet at module-init. Rooted, game thread only.
+	static mesh_hit_cache* SharedMeshHitCache = nullptr;
+
+	static TOptional<TNonNullPtr<mesh_hit_cache>> GetSharedMeshHitCache()
+	{
+		check(IsInGameThread());
+
+		if (bGenerateMeshHits)
+		{
+			return {};
+		}
+
+		if (!IsValid(SharedMeshHitCache))
+		{
+			SharedMeshHitCache = NewObject<mesh_hit_cache>();
+			SharedMeshHitCache->AddToRoot();
+		}
+		return TNonNullPtr<mesh_hit_cache>(SharedMeshHitCache);
+	}
+
 	// Resolves the target mesh_parts that a single query result should produce hits for. Returns
 	// empty when no part applies, in which case the caller emits one hit with the target mesh_part
 	// unset. ShapeIndex may be INDEX_NONE when the query did not report which shape was involved;
@@ -105,45 +141,34 @@ namespace verse
 
 	// Builds the mesh_hit_data for one end of a hit. The end need not be a mesh - see the note on the
 	// converters in CollisionQuery.h - in which case the entity is reported with the mesh fields unset.
-	// Fails only when there is no component at all, or it has no entity yet.
-	static bool TryMakeMeshHitData(component* Component, mesh_part* MeshPart, mesh_hit_data& OutMeshHitData)
+	// All fields stay unset when the entity does not resolve, so the mesh never travels without it.
+	static mesh_hit_data MakeMeshHitData(component* Component, mesh_part* MeshPart)
 	{
-		if (Component == nullptr)
-		{
-			return false;
-		}
+		mesh_hit_data OutMeshHitData;
 
-		entity* HitEntity = Component->GetEntity();
+		entity* HitEntity = Component ? Component->GetEntity() : nullptr;
 		if (HitEntity == nullptr)
 		{
-			// Reachable while a component is still being initialized; not a code bug.
-			UE_LOG(LogVerseCollision, Verbose, TEXT("Component '%s' in a hit result has no entity yet"), *Component->GetName());
-			return false;
+			// Everything stays unset: the mesh fields would name a component whose entity did not
+			// resolve, which callers substituting an entity would then carry alongside a different one.
+			return OutMeshHitData;
 		}
 
 		mesh_component* MeshComponent = Cast<mesh_component>(Component);
-
-		OutMeshHitData.HitEntity = HitEntity;
+		OutMeshHitData.HitEntity = TNonNullPtr<entity>(HitEntity);
 		OutMeshHitData.HitMeshComponent = (MeshComponent != nullptr) ? TOptional<TNonNullPtr<mesh_component>>(MeshComponent) : TOptional<TNonNullPtr<mesh_component>>();
 		// A mesh_part only means anything alongside its mesh_component.
 		OutMeshHitData.HitMeshPart = ((MeshComponent != nullptr) && (MeshPart != nullptr)) ? TOptional<TNonNullPtr<mesh_part>>(MeshPart) : TOptional<TNonNullPtr<mesh_part>>();
-		return true;
+		return OutMeshHitData;
 	}
 
 	// Builds the source mesh_hit_data and the deprecated SourceComponent together, so the two can never
 	// name different sources.
-	//
-	// Two cases have no usable source: bare-geometry queries, which have no source object, and a source
-	// component with no entity yet. Both anchor on the simulation entity - see mesh_hit_data.HitEntity
-	// in CollisionQuery.native.verse - and leave the deprecated SourceComponent unset rather than name
-	// a component the mesh_hit cannot.
-	//
-	// The simulation is reached via TargetEntity because a query only hits its own physics scene, and
-	// only in that fallback, since walking the entity chain is not free.
 	static mesh_hit_data MakeSourceMeshHitData(component* SourceComponent, mesh_part* SourceMeshPart, TNonNullPtr<entity> TargetEntity, TOptional<TNonNullPtr<component>>& OutVerseSourceComponent)
 	{
-		mesh_hit_data OutMeshHitData;
-		if (TryMakeMeshHitData(SourceComponent, SourceMeshPart, OutMeshHitData))
+		mesh_hit_data OutMeshHitData = MakeMeshHitData(SourceComponent, SourceMeshPart);
+
+		if (OutMeshHitData.HitEntity.IsSet())
 		{
 			OutVerseSourceComponent = SourceComponent;
 			return OutMeshHitData;
@@ -161,7 +186,7 @@ namespace verse
 
 	// Resolves the target of a hit to its entity, and to its mesh_component when it has one.
 	// OutHitMeshComponent is left null for a target that is not a mesh, which is a supported case -
-	// see TryMakeMeshHitData. Returns false only when there is no scenegraph target at all to report a
+	// see MakeMeshHitData. Returns false only when there is no scenegraph target at all to report a
 	// hit for.
 	static bool TryResolveHitTarget(component* HitComponent, mesh_component*& OutHitMeshComponent, TNonNullPtr<entity>& OutTargetEntity)
 	{
@@ -221,11 +246,7 @@ namespace verse
 		{
 			// Built from HitComponent rather than the mesh, so a non-mesh target still reports its
 			// entity with the mesh left unset.
-			mesh_hit_data TargetMeshHitData;
-			if (!TryMakeMeshHitData(HitComponent, TargetMeshPart, TargetMeshHitData))
-			{
-				return;
-			}
+			mesh_hit_data TargetMeshHitData = MakeMeshHitData(HitComponent, TargetMeshPart);
 
 			overlap_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
@@ -233,7 +254,7 @@ namespace verse
 			// valid. SourceVolume/TargetVolume are left as the placeholder volumes it supplies:
 			// volume contents never shipped, and the mesh_parts a hit refers to now travel in the
 			// mesh_hit pair.
-			if (SceneGraph::MakeOverlapHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, VerseSourceComponent, HitComponent, VerseSourceGlobalTransform, GetSharedDummyVolume(), GetSharedDummyVolume(), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeOverlapHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, VerseSourceComponent, HitComponent, VerseSourceGlobalTransform, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				// The out param is left untouched on failure, so drop the half-built hit rather than
 				// reporting one with null non-optional fields.
@@ -298,17 +319,13 @@ namespace verse
 		{
 			// Built from HitComponent rather than the mesh, so a non-mesh target still reports its
 			// entity with the mesh left unset.
-			mesh_hit_data TargetMeshHitData;
-			if (!TryMakeMeshHitData(HitComponent, TargetMeshPart, TargetMeshHitData))
-			{
-				return;
-			}
+			mesh_hit_data TargetMeshHitData = MakeMeshHitData(HitComponent, TargetMeshPart);
 
 			sweep_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
 			// Populates the new mesh_hit pair and the deprecated fields together, so both remain
 			// valid. SourceVolume/TargetVolume are left as the placeholder volumes it supplies.
-			if (SceneGraph::MakeSweepHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, VerseSourceComponent, HitComponent, VerseSourceStartGlobalTransform, VerseSourceHitTranslation, HitDistance, VerseContactPosition, VerseContactNormal, VerseContactFaceNormal, GetSharedDummyVolume(), GetSharedDummyVolume(), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeSweepHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, VerseSourceComponent, HitComponent, VerseSourceStartGlobalTransform, VerseSourceHitTranslation, HitDistance, VerseContactPosition, VerseContactNormal, VerseContactFaceNormal, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				OutHits.Pop();
 			}
@@ -344,7 +361,7 @@ namespace verse
 			return {};
 		}
 
-		if (!TargetMeshHitData.HitEntity.IsInitialized() || !IsValid(TargetMeshHitData.HitEntity.Get())
+		if (!TargetMeshHitData.HitEntity.IsSet() || !IsValid(TargetMeshHitData.HitEntity.GetValue().Get())
 			|| (TargetMeshHitData.HitMeshComponent.IsSet() && !IsValid(TargetMeshHitData.HitMeshComponent.GetValue().Get()))
 			|| (TargetMeshHitData.HitMeshPart.IsSet() && !IsValid(TargetMeshHitData.HitMeshPart.GetValue().Get())))
 		{
@@ -353,14 +370,17 @@ namespace verse
 		}
 
 		// Null SourceMeshPart for mesh_component-level exits, set for mesh_part ones, matching their enters.
-		mesh_hit_data SourceMeshHitData;
-		if (!TryMakeMeshHitData(SourceComponent, SourceMeshPart, SourceMeshHitData))
+		mesh_hit_data SourceMeshHitData = MakeMeshHitData(SourceComponent, SourceMeshPart);
+		if (!SourceMeshHitData.HitEntity.IsSet())
 		{
+			// FromFCollidingData drops the enter for a source with no entity, so emitting the exit would
+			// leave an exit with no matching enter.
+			UE_LOG(LogVerseCollision, Verbose, TEXT("Dropping collision exit: the source has no entity"));
 			return {};
 		}
 
 		collision_hit VerseHit;
-		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetSharedDummyVolume(), GetSharedDummyVolume(), VerseHit) != EVerseNativeCallResult::Valid)
+		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
 		{
 			// The out param is left untouched on failure, so the hit would be all-null.
 			return {};
@@ -412,9 +432,11 @@ namespace verse
 
 		// SourceMeshPart is only supplied when this collision is being reported for a mesh_part
 		// has_collision callback; mesh_component-level callbacks leave it null.
-		mesh_hit_data SourceMeshHitData;
-		if (!TryMakeMeshHitData(SourceComponent, SourceMeshPart, SourceMeshHitData))
+		mesh_hit_data SourceMeshHitData = MakeMeshHitData(SourceComponent, SourceMeshPart);
+		if (!SourceMeshHitData.HitEntity.IsSet())
 		{
+			// GetComponentFromPhysicsProxy returns null for a body with no scenegraph component, and
+			// MakeCollisionHit takes SourceComponent as a TNonNullPtr.
 			return OutHits;
 		}
 
@@ -427,18 +449,14 @@ namespace verse
 		{
 			// Built from TargetComponent rather than the mesh, so a non-mesh end still reports its
 			// entity with the mesh left unset.
-			mesh_hit_data TargetMeshHitData;
-			if (!TryMakeMeshHitData(TargetComponent, TargetMeshPart, TargetMeshHitData))
-			{
-				return;
-			}
+			mesh_hit_data TargetMeshHitData = MakeMeshHitData(TargetComponent, TargetMeshPart);
 
 			collision_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
 			// Populates the new mesh_hit pair and the deprecated CollisionVolumes together, so both
 			// remain valid. The volumes themselves are left as the placeholders it supplies: volume
 			// contents never shipped, and the mesh_part a hit refers to now travels in the mesh_hit pair.
-			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, ContactPoints, GetSharedDummyVolume(), GetSharedDummyVolume(), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, ContactPoints, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				OutHits.Pop();
 				return;
@@ -495,15 +513,6 @@ namespace verse
 
 namespace verse::SceneGraph
 {
-	TNonNullPtr<verse::entity> GetAccessibleEntity_Internal(TNonNullPtr<verse::entity> HitEntity)
-	{
-		// TODO: Determine accessibility. If Inaccessible, go up the chain of entity ownership
-		// until we've found an accessible entity. We should be guaranteed access to the simulation
-		// entity, so this function should be guaranteed to return... unless it's possible to have
-		// an inaccessible entity with no owner.
-		return HitEntity;
-	}
-
 	TOptional<TNonNullPtr<verse::entity>> GetHitEntity_Internal(TNonNullPtr<verse::entity> HitEntity)
 	{
 		// TODO: Determine accessibility

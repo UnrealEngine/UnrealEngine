@@ -14,9 +14,31 @@ MakeMeshHit<constructor><epic_internal>(MeshHitData:mesh_hit_data) := mesh_hit:
     HitMeshComponent := MeshHitData.HitMeshComponent
     HitMeshPart := MeshHitData.HitMeshPart
 
-# Native implemented accessor functions for mesh_hit which can evaluate accessibility
+# Holds the shared dummy mesh_hit handed out when SceneGraph.GenerateMeshHits is off; Verse fills it lazily.
+# Module scope is unavailable: a dummy constant needs an entity and so transacts (3512), a module-scope
+# `var` must be weak_map (V3502), and a <converges>-built holder has no UVerseClass yet.
 @available{MinUploadedAtFNVersion := 4300}
-GetAccessibleEntity_Internal<epic_internal><native>(HitEntity:entity)<reads>:entity
+mesh_hit_cache<epic_internal><native> := class<epic_internal>:
+
+    var DummyMeshHit<epic_internal>:?mesh_hit = false
+
+# Builds the dummy on first use. Every field is left unset, which is already a value this API produces
+# for an end with no object, so callers handle it.
+@experimental
+@available{MinUploadedAtFNVersion := 4300}
+GetOrMakeDummyMeshHit<epic_internal>(Cache:mesh_hit_cache):mesh_hit =
+    if (Existing := Cache.DummyMeshHit?):
+        Existing
+    else:
+        Dummy:mesh_hit := mesh_hit{}
+        set Cache.DummyMeshHit = option{Dummy}
+        Dummy
+
+# Native implemented accessor functions for mesh_hit which can evaluate accessibility
+#
+# GetAccessibleEntity is held back: it must return an entity, and an objectless end has none. Fabricating
+# one in Verse gains `no_rollback`, so every transactional caller fails 3512; doing it in native only hides
+# that, handing out a world-less entity that still accepts AddComponents.
 @available{MinUploadedAtFNVersion := 4300}
 GetHitEntity_Internal<epic_internal><native>(HitEntity:entity)<reads><decides>:entity
 @available{MinUploadedAtFNVersion := 4300}
@@ -26,19 +48,12 @@ GetHitMeshComponent_Internal<epic_internal><native>(HitMeshComponent:mesh_compon
 @available{MinUploadedAtFNVersion := 4300}
 GetHitMeshPart_Internal<epic_internal><native>(HitMeshPart:mesh_part)<reads><decides>:mesh_part
 
+# NOTE: This is implementation detail - please do not make public!
 @available{MinUploadedAtFNVersion := 4300}
 mesh_hit_data<epic_internal><native> := struct<epic_internal>:
 
     # The entity for this hit. Normally the entity owning the mesh_component that was hit.
-    #
-    # Non-optional so GetAccessibleEntity always has something to return, and so mesh_hit can later
-    # inherit a generic entity_handle that holds a non-optional entity.
-    #
-    # Two source-side cases store the simulation entity instead, to keep an anchor for accessibility:
-    # a query whose geometry is not an object (the deprecated bare-volume queries, and line traces such
-    # as rigid_body.FindLineTraceHit - which do not go away when collision_volume is retired), and a
-    # source component whose entity is not set yet.
-    HitEntity<public><native>:entity
+    HitEntity<public><native>:?entity
 
     # The mesh_component that was hit, when the thing that was hit is a mesh. Unset in two cases: an
     # end of the hit that is not a mesh_component at all - an entity fronting an actor with no mesh,
@@ -52,6 +67,8 @@ mesh_hit_data<epic_internal><native> := struct<epic_internal>:
     @available{MinUploadedAtFNVersion := 4300}
     HitMeshPart<public><native>:?mesh_part
 
+# NOTE: For optimization reasons, please do not make <native>!
+# In verse VM2, non-native verse classes can be backed by VCells which are more performant than UObjects.
 @doc("{
 }Common type used by sweep_hit, overlap_hit and collision_hit. {
 }Refers to a mesh_component and potentially mesh_part for an entity participating in some physics event. {
@@ -59,11 +76,8 @@ mesh_hit_data<epic_internal><native> := struct<epic_internal>:
 @available{MinUploadedAtFNVersion := 4300}
 mesh_hit<public> := class<computes><final><epic_internal>:
 
-    @doc("Returns entity for the mesh hit. If entity is not accessible, returns closest accessible parent.")
-    GetAccessibleEntity<public>()<reads>:entity = GetAccessibleEntity_Internal(HitEntity)
-
     @doc("Returns entity for the mesh hit. Fails if the entity is not accessible.")
-    GetHitEntity<public>()<reads><decides>:entity = GetHitEntity_Internal[HitEntity]
+    GetHitEntity<public>()<reads><decides>:entity = GetHitEntity_Internal[HitEntity?]
 
     @doc("{
     }Returns the component for the mesh hit. Fails if the caller cannot access the component, or if {
@@ -75,18 +89,18 @@ mesh_hit<public> := class<computes><final><epic_internal>:
     @available{MinUploadedAtFNVersion := 4300}
     GetMeshPart<epic_internal>()<reads><decides>:mesh_part = GetHitMeshPart_Internal[HitMeshPart?]
 
-    # The entity for this hit. Non-optional, and set to the simulation entity in the one case where
-    # there is no hit entity. See mesh_hit_data.HitEntity for the full explanation.
-    HitEntity<epic_internal>:entity
+    # The entity for this hit. Unset for an end with no object at all - the shared dummy, bare-volume
+    # queries and line traces. See mesh_hit_data.HitEntity.
+    HitEntity<epic_internal>:?entity = false
 
     # The mesh_component that was hit, when the thing that was hit is a mesh. See
     # mesh_hit_data.HitMeshComponent for when it is unset.
-    HitMeshComponent<epic_internal>:?mesh_component
+    HitMeshComponent<epic_internal>:?mesh_component = false
 
     # Optionally the mesh_part on the mesh_component which was hit
     @experimental
     @available{MinUploadedAtFNVersion := 4300}
-    HitMeshPart<epic_internal>:?mesh_part
+    HitMeshPart<epic_internal>:?mesh_part = false
 
 
 # The deprecated overlap_hit fields have no defaults, so this factory still has to supply them, and
@@ -98,7 +112,7 @@ mesh_hit<public> := class<computes><final><epic_internal>:
 @deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-MakeOverlapHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:?component, InTargetComponent:component, InSourceGlobalTransform:transform, InSourceVolume:collision_volume, InTargetVolume:collision_element):overlap_hit =
+MakeOverlapHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:?component, InTargetComponent:component, InSourceGlobalTransform:transform, InSourceVolume:collision_volume, InTargetVolume:collision_element, InMeshHitCache:?mesh_hit_cache):overlap_hit =
     overlap_hit:
         # Deprecated query-input fields. Passed in rather than derived so that existing callers
         # keep seeing exactly the values they saw before mesh_hit was introduced.
@@ -110,8 +124,8 @@ MakeOverlapHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, 
         # a path that runs per query result and per contact. Native supplies a pooled instance.
         SourceVolume := InSourceVolume
         TargetVolume := InTargetVolume
-        SourceMeshHit := MakeMeshHit(SourceMeshHitData)
-        TargetMeshHit := MakeMeshHit(TargetMeshHitData)
+        SourceMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(SourceMeshHitData)
+        TargetMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(TargetMeshHitData)
 
 @doc("{
 }The results of an overlap query. See entity.FindOverlapHits(). We will get one overlap_hit for {
@@ -154,7 +168,7 @@ overlap_hit<public><native> := struct<epic_internal>:
 @deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-MakeSweepHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:?component, InTargetComponent:component, InSourceStartGlobalTransform:transform, InSourceHitTranslation:vector3, InSourceHitDistance:float, InContactPosition:vector3, InContactNormal:vector3, InContactFaceNormal:vector3, InSourceVolume:collision_volume, InTargetVolume:collision_element):sweep_hit =
+MakeSweepHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:?component, InTargetComponent:component, InSourceStartGlobalTransform:transform, InSourceHitTranslation:vector3, InSourceHitDistance:float, InContactPosition:vector3, InContactNormal:vector3, InContactFaceNormal:vector3, InSourceVolume:collision_volume, InTargetVolume:collision_element, InMeshHitCache:?mesh_hit_cache):sweep_hit =
     sweep_hit:
         # Deprecated query-input fields. Passed in rather than derived so that existing callers
         # keep seeing exactly the values they saw before mesh_hit was introduced.
@@ -171,8 +185,8 @@ MakeSweepHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, Ta
         # they are passed in rather than constructed here.
         SourceVolume := InSourceVolume
         TargetVolume := InTargetVolume
-        SourceMeshHit := MakeMeshHit(SourceMeshHitData)
-        TargetMeshHit := MakeMeshHit(TargetMeshHitData)
+        SourceMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(SourceMeshHitData)
+        TargetMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(TargetMeshHitData)
 
 @doc("{
 }The results of a sweep query. See entity.FindSweepHits(). We will get one sweep_hit for {
@@ -257,15 +271,15 @@ collision_volume_pair<epic_internal><native> := struct<epic_internal>:
 @deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InSourceVolume:collision_element, InTargetVolume:collision_element):collision_hit =
+MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InSourceVolume:collision_element, InTargetVolume:collision_element, InMeshHitCache:?mesh_hit_cache):collision_hit =
     collision_hit:
         # NOTE: CollisionVolumes is deprecated but has no default, so it still has to be supplied.
         # The components are passed in rather than read from the mesh hit data, which holds them
         # optionally. The volumes have always been placeholder data in shipped releases, and are
         # passed in rather than constructed here - see MakeOverlapHit for why.
         CollisionVolumes := collision_volume_pair{SourceComponent := InSourceComponent, SourceVolume := InSourceVolume, TargetComponent := InTargetComponent, TargetVolume := InTargetVolume}
-        SourceMeshHit := MakeMeshHit(SourceMeshHitData)
-        TargetMeshHit := MakeMeshHit(TargetMeshHitData)
+        SourceMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(SourceMeshHitData)
+        TargetMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(TargetMeshHitData)
         ContactPoints := InContactPoints
 
 @available{MinUploadedAtFNVersion := 4300}
