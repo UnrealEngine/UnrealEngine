@@ -129,7 +129,8 @@ bool FTextProperty::Identical(TNotNull<const void*> A, const void* B, uint32 Por
 		return Identical_Implementation(ValueA, ValueB, PortFlags);
 	}
 
-	return FTextInspector::GetDisplayString(ValueA).IsEmpty();
+	// A string table reference keeps its table/key identity even when it resolves to an empty string
+	return !ValueA.IsFromStringTable() && FTextInspector::GetDisplayString(ValueA).IsEmpty();
 }
 
 void FTextProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
