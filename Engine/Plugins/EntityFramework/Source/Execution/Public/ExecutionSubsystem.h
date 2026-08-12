@@ -25,6 +25,7 @@ public:
 	// USubsystem Interface
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection);
 	UE_API virtual void Deinitialize();
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//	
 
 	FExecutionManager& GetManager()

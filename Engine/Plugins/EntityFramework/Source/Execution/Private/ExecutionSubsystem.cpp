@@ -22,6 +22,17 @@ void UExecutionSubsystem::Deinitialize()
 	FCoreDelegates::OnBeginFrame.Remove(ExecuteHandle);
 }
 
+void UExecutionSubsystem::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	// Handle memory tracking for execution manager here
+	if (SystemManager)
+	{
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(SystemManager->GetAllocatedSize());
+	}
+}
+
 UExecutionSubsystem::UExecutionSubsystem()
 {
 

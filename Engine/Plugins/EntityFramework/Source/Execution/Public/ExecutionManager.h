@@ -38,6 +38,11 @@ public:
 	{
 		return RunBefore.IsEmpty() && RunAfter.IsEmpty() && Signalables.IsEmpty();
 	}
+	
+	SIZE_T GetAllocatedSize() const
+	{
+		return RunBefore.GetAllocatedSize() + RunAfter.GetAllocatedSize() + Signalables.GetAllocatedSize();
+	}
 
 	ContainerType<T> RunBefore;	
 	ContainerType<T> RunAfter;
@@ -81,6 +86,7 @@ struct FUpdateNodeBase
 	virtual void Run(float DT) = 0;
 	UE_API virtual void ModifiedDependencies(FExecutionManager* Owner);	
 	virtual void DisableUpdate(const FUpdateConnector& Connector) = 0;
+	UE_API virtual SIZE_T GetAllocatedSize() const;
 
 	bool IsValid() { return Type != Invalid && Index != INDEX_NONE && !bPendingRemove; }
 
@@ -127,6 +133,7 @@ struct FUObjectUpdateNode : public FUpdateNodeBase
 	UE_API virtual void Run(float DT) override;
 	UE_API virtual void ModifiedDependencies(FExecutionManager* Owner) override;
 	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;
+	UE_API virtual SIZE_T GetAllocatedSize() const override;
 };
 
 struct FUpdateSyncNode : public FUpdateNodeBase
@@ -201,6 +208,11 @@ class TChunkedPool : public TChunkedArray<T>
 		(*this)[Index] = T();
 		FreeObjectIndices.Add(Index);
 	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return Base::GetAllocatedSize() + FreeObjectIndices.GetAllocatedSize();
+	}
 };
 
 class FIndexPool
@@ -231,6 +243,11 @@ class FIndexPool
 		void ReleaseIndex(uint32 InIndexToRelease)
 		{
 			FreeIndices.Add(InIndexToRelease);
+		}
+
+		SIZE_T GetAllocatedSize() const
+		{
+			return FreeIndices.GetAllocatedSize();
 		}
 
 };
@@ -388,6 +405,9 @@ public:
 	 * @return true if continuation wouldn't have executed anything, false otherwise
 	 */
 	UE_API bool ContinuationIsEmpty(FUpdateConnectorRef FromConnector);
+
+	/** Returns total memory used for tracking purposes */
+	UE_API SIZE_T GetAllocatedSize() const;
 
 	UE_API FExecutionManager();
 	UE_API ~FExecutionManager();

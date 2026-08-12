@@ -117,6 +117,15 @@ void FUpdateNodeBase::ModifiedDependencies(FExecutionManager* Owner)
 {
 }
 
+SIZE_T FUpdateNodeBase::GetAllocatedSize(void) const
+{
+	SIZE_T AllocatedSize = 0;
+#if UE_EXECUTION_NODES_NAMES
+	AllocatedSize = NodeName.GetAllocatedSize();
+#endif
+	return AllocatedSize + Dependencies.GetAllocatedSize();
+}
+
 template<typename T>
 void FUpdateNodeBase::ForAllOutgoing(T&& Function)
 {
@@ -272,6 +281,11 @@ void FUObjectUpdateNode::UpdateHash()
 void FUObjectUpdateNode::ModifiedDependencies(FExecutionManager* Owner)
 {
 	Owner->ObjectUpdateNodeModified(*this);
+}
+
+SIZE_T FUObjectUpdateNode::GetAllocatedSize(void) const
+{
+	return FUpdateNodeBase::GetAllocatedSize() + Objects.GetAllocatedSize();
 }
 
 //----------------------------------------------------------------------//
@@ -3366,6 +3380,35 @@ bool FExecutionManager::ContinuationIsEmpty(FUpdateConnectorRef FromConnector)
 	return false;
 }
 
+SIZE_T FExecutionManager::GetAllocatedSize() const
+{
+	SIZE_T AllocatedSize = sizeof(FExecutionManager) +
+		SubGraphs.GetAllocatedSize() +
+		SignaledGraphs.GetAllocatedSize() +
+		NonSignalableGraphs.GetAllocatedSize() +
+		SignaledConnectors.GetAllocatedSize() +
+		PendingOperations.GetAllocatedSize() +
+		PendingRemovals.GetAllocatedSize() +
+		ObjectUpdateNodes.GetAllocatedSize() +
+		IndexPool.GetAllocatedSize() +
+		UObjectUpdateNodes.GetAllocatedSize() +
+		UpdateNodes.GetAllocatedSize() +
+		SyncNodes.GetAllocatedSize() +
+		ContinuationNodes.GetAllocatedSize();
+
+	for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
+	{
+		AllocatedSize += (sizeof(FExecutionSubGraph) + Graph->Nodes.GetAllocatedSize() + Graph->UpdateNodeList.GetAllocatedSize() + Graph->SignaledNode.GetAllocatedSize());
+	}
+
+	FExecutionManager* MutableThis = const_cast<FExecutionManager*>(this);
+	MutableThis->ForAllNodes([&AllocatedSize](FUpdateNodeBase& Node)
+	{
+		AllocatedSize += Node.GetAllocatedSize();
+	});
+
+	return AllocatedSize;
+}
 
 bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 {
