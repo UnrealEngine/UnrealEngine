@@ -2,6 +2,8 @@
 #include "MaterialTranslator.h"
 #include "MaterialSharedPrivate.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
+#include "ComponentRecreateRenderStateContext.h"
 
 #if WITH_EDITOR
 
@@ -63,7 +65,9 @@ static void OnNewMaterialTranslatorCVarChanged()
 	const int32 CurrentMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
 	if (PreviousMode.Get(CurrentMode) != CurrentMode)
 	{
+		FGlobalComponentRecreateRenderStateContext Recreate;
 		UMaterial::AllMaterialsCacheResourceShadersForRendering();
+		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
 	}
 	PreviousMode = CurrentMode;
 }

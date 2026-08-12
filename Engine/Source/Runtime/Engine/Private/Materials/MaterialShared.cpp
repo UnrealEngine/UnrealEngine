@@ -149,7 +149,12 @@ static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
 	TEXT("Project-wide default profile the new material translator follows. Per-asset overrides take precedence.\n")
 	TEXT(" 0: Compatibility - reproduces the legacy translator's behavior for maximum backwards compatibility\n")
 	TEXT(" 1: Strict - deviates from the legacy translator for stricter, more correct semantics"),
-	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable* Variable){ UMaterial::AllMaterialsCacheResourceShadersForRendering(); }),
+	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable*)
+	{
+		FGlobalComponentRecreateRenderStateContext Recreate;
+		UMaterial::AllMaterialsCacheResourceShadersForRendering();
+		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
+	}),
 	ECVF_RenderThreadSafe);
 
 EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
