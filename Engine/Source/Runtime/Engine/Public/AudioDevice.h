@@ -1868,6 +1868,9 @@ private:
 	/** Releases a source whose WaveInstance pointer is stale, nulling it and tearing down the voice safely. */
 	void ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance);
 
+	/** Stops and deletes any wave instances still owned by an FActiveSound that is about to be deleted. */
+	void ReleaseOrphanedWaveInstances(FActiveSound& ActiveSound);
+
 	/** Check whether we should use attenuation settings */
 	bool ShouldUseAttenuation(const UWorld* World) const;
 

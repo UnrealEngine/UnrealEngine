@@ -4506,6 +4506,32 @@ void FAudioDevice::ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveI
 	FreeSources.AddUnique(Source);
 }
 
+void FAudioDevice::ReleaseOrphanedWaveInstances(FActiveSound& ActiveSound)
+{
+	// A wave instance outliving its owner leaves a dangling ActiveSound back-pointer that no
+	// pointer-keyed staleness check can see. Stop the voice and delete the instance while the
+	// owner is still alive, matching the stop-then-delete FActiveSound::Stop already does.
+	TArray<UPTRINT> ToDelete;
+	for (const TPair<UPTRINT, FWaveInstance*>& WaveInstanceIt : ActiveSound.GetWaveInstances())
+	{
+		if (FWaveInstance* WaveInstance = WaveInstanceIt.Value)
+		{
+			if (FSoundSource* Source = WaveInstanceSourceMap.FindRef(WaveInstance))
+			{
+				UE_LOGF(LogAudio, Warning, "Releasing voice for wave instance outliving its active sound '%ls'.", *ActiveSound.GetOwnerName());
+				ReleaseStaleSource(Source, WaveInstance);
+			}
+		}
+
+		ToDelete.Add(WaveInstanceIt.Key);
+	}
+
+	for (const UPTRINT WaveInstanceHash : ToDelete)
+	{
+		ActiveSound.RemoveWaveInstance(WaveInstanceHash);
+	}
+}
+
 void FAudioDevice::StopSources(TArray<FWaveInstance*>& WaveInstances, int32 FirstActiveIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAudioDevice_StopSources);
@@ -5836,6 +5862,7 @@ void FAudioDevice::ProcessingPendingActiveSoundStops(bool bForceDelete)
 				ActiveSound->ClearTransmitter();
 
 				NotifySubsystemsActiveSoundDeleting(*ActiveSound);
+				ReleaseOrphanedWaveInstances(*ActiveSound);
 				delete ActiveSound;
 			}
 		}
@@ -5910,6 +5937,7 @@ void FAudioDevice::ProcessingPendingActiveSoundStops(bool bForceDelete)
 				// MUST be done last to avoid risk of double delete.
 				PendingSoundsToStop.Remove(ActiveSound);
 
+				ReleaseOrphanedWaveInstances(*ActiveSound);
 				delete ActiveSound;
 			}
 			else
