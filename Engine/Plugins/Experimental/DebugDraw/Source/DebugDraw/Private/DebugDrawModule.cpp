@@ -105,14 +105,14 @@ namespace UE::DebugDraw::Private
 	static constexpr int32 GMinPoolCount = 1024;
 	static constexpr int32 GMaxLinesClamp = 64 * 1024 * 1024;
 	static constexpr int32 GMaxTrianglesClamp = 16 * 1024 * 1024;
-	// 4M points * 24 B/slot * 3 tiers ~= 288 MB cap.
+	// 4M points * 32 B/slot * 3 tiers ~= 384 MB cap.
 	static constexpr int32 GMaxPointsClamp = 4 * 1024 * 1024;
-	// 4M glyphs * 56 B/slot * 3 tiers ~= 700 MB cap. Realistic ceiling for a debug pool that should not eat scene memory.
+	// 4M glyphs * 64 B/slot * 3 tiers ~= 768 MB cap. Realistic ceiling for a debug pool that should not eat scene memory.
 	static constexpr int32 GMaxTextGlyphsClamp = 4 * 1024 * 1024;
 
 	// Defaults sized for headless / mobile / no-render footprint at module load:
-	//   64K lines x 32 B x 3 tiers ~= 6 MB, 16K triangles x 48 B x 3 tiers ~= 2.3 MB, 16K points x 24 B x 3 tiers ~= 1.2 MB.
-	//   ~9.5 MB resident before submissions (glyph pool adds ~2.6 MB more).
+	//   64K lines x 32 B x 3 tiers ~= 6 MB, 16K triangles x 48 B x 3 tiers ~= 2.3 MB, 16K points x 32 B x 3 tiers ~= 1.5 MB.
+	//   ~9.8 MB resident before submissions (glyph pool adds ~3 MB more).
 	// Auto-grows on overflow (next frame's resize bumps the cap to demand) and auto-shrinks after a sustained quiet
 	// window when UE.DebugDraw.AutoShrink is on, never below the value captured at module init (see GInitialMax*).
 	static int32 GMaxLines = 64 * 1024;
@@ -140,19 +140,19 @@ namespace UE::DebugDraw::Private
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
-	// Default 16K points per tier ~= 384 KB per tier ~= 1.2 MB across three tiers.
+	// Default 16K points per tier ~= 512 KB per tier ~= 1.5 MB across three tiers.
 	// One DrawDebugPoint / UE::DebugDraw::Point call is one record, so this is a generous ceiling in practice.
 	static int32 GMaxPoints = 16 * 1024;
 	static FAutoConsoleVariableRef CVarMaxPoints(
 		CVarNames::MaxPoints,
 		GMaxPoints,
 		TEXT("Maximum number of debug point sprites that can be submitted per frame.\n")
-		TEXT("Default 16K (~384 KB pool per tier).\n")
+		TEXT("Default 16K (~512 KB pool per tier).\n")
 		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; the resize lands at the frame's publish point, before the next frame's submissions.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
-	// Default 16K text glyphs per tier ~= 880 KB per tier ~= 2.6 MB across three tiers - same shape as triangle pool.
+	// Default 16K text glyphs per tier ~= 1 MB per tier ~= 3 MB across three tiers - same shape as triangle pool.
 	// One Text() call produces N glyph records; a 20-char label adds 20 records.
 	// Auto-grow on overflow up to GMaxTextGlyphsClamp; auto-shrink reclaims when sustained.
 	static int32 GMaxTextGlyphs = 16 * 1024;
@@ -160,7 +160,7 @@ namespace UE::DebugDraw::Private
 		CVarNames::TextMaxGlyphs,
 		GMaxTextGlyphs,
 		TEXT("Maximum number of debug text glyphs (one glyph = one character) that can be submitted per frame.\n")
-		TEXT("Default 16K (~880 KB pool per tier).\n")
+		TEXT("Default 16K (~1 MB pool per tier).\n")
 		TEXT("Each Text() call emits one record per character.\n")
 		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; the resize lands at the frame's publish point, before the next frame's submissions.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
@@ -1967,6 +1967,8 @@ namespace UE::DebugDraw
 		Out.Size = Size;
 		Out.PackedColor = PackColorR8G8B8A8(EffColor);
 		Out.Pad0 = 0;
+		Out.Pad1 = 0;
+		Out.Pad2 = 0;
 	}
 
 	void Triangle(const FVector& V0, const FVector& V1, const FVector& V2, const FColor& Color, const EDepthTest Depth)
@@ -2836,6 +2838,8 @@ namespace UE::DebugDraw
 				Slot.AtlasPage = L.AtlasPage;
 				Slot.Pad0 = 0;
 				Slot.Pad1 = 0;
+				Slot.Pad2 = 0;
+				Slot.Pad3 = 0;
 			}
 		});
 	}

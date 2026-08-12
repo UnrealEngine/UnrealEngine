@@ -417,7 +417,7 @@ namespace UE::DebugDraw::Private
 		});
 	}
 
-	// Index sort for text glyph records. Drops the per-swap cost from 56 B (full record) to 4 B (int32 index).
+	// Index sort for text glyph records. Drops the per-swap cost from 64 B (full record) to 4 B (int32 index).
 	// The caller then scatters records into the upload buffer in sorted order via a linear pass.
 	template <typename Comparator>
 	static void IndexSortGlyphs(
@@ -706,7 +706,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		}
 
 		// Text glyphs. WD-Tr above the threshold sorts (DistSq desc, AtlasPage asc) for correct alpha blend + page-bind clustering;
-		// everything else sorts by AtlasPage only. Index sort: 4 B per swap instead of 56 B.
+		// everything else sorts by AtlasPage only. Index sort: 4 B per swap instead of 64 B.
 		// The page-only sort is deterministic on the data, so its result (buffer + page ranges) is shared across families like the line / triangle uploads.
 		const TArray<FGpuTextGlyph>& Glyphs = FrameData.TextGlyphs[TierIdx];
 		if (Glyphs.Num() > 0)

@@ -21,6 +21,10 @@ struct FGpuTextGlyph
 	float2 UvMax;             // Atlas pixel coordinates (not normalized).
 	uint   PackedShadowColor; // R8G8B8A8; alpha 0 disables the shadow composite in the PS.
 	uint   AtlasPagePack;     // Low 8 bits = atlas page (unused on GPU; bound texture is implicit per draw); rest is padding.
+	// Pad2/Pad3 (named to match the CPU struct's tail pads) keep the element stride at 64, a 16-byte multiple as
+	// Metal SM5's std430 structured buffer layout requires (full rule at FGpuLine in DebugDrawInternal.h).
+	uint   Pad2;
+	uint   Pad3;
 };
 
 // Buffer / local-variable names avoid the bare 'Text' identifier in case any platform shader compiler reserves it.

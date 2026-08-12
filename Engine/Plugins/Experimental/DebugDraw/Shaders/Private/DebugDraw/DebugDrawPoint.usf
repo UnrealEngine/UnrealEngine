@@ -41,6 +41,11 @@ struct FGpuPoint
 	float  Size;        // Screen-space extent in pixels.
 	uint   PackedColor;
 	uint   Pad0;
+	// Pad1/Pad2 keep the element stride at 32, a 16-byte multiple: Metal SM5 lays structured buffers out as std430,
+	// which rounds the array stride up to the struct's 16-byte alignment while the CPU packs tightly, so a 24-byte
+	// element read garbage for every index past 0 (UE-391603). Full rule at FGpuLine in DebugDrawInternal.h.
+	uint   Pad1;
+	uint   Pad2;
 };
 
 StructuredBuffer<FGpuPoint> PointDataBuffer;

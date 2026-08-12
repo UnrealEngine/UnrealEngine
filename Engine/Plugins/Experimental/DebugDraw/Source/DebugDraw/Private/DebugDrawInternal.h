@@ -31,7 +31,10 @@ namespace UE::DebugDraw::Private
 	/**
 	 * GPU-side line record.
 	 * Layout must match the HLSL struct in DebugDrawLine.usf.
-	 * Tight-packed for StructuredBuffer access (32 bytes; 4-byte alignment is sufficient since StructuredBuffer access in HLSL has no element-alignment requirement, unlike cbuffer).
+	 * Element size MUST be a multiple of 16 bytes and every FVector3f member MUST start at a 16-byte-aligned offset: Metal SM5 compiles StructuredBuffer layouts as std430
+	 * (scalar block layout is SM6/raytracing-only, see bDisableScalarBlockLayout), which 16-aligns float3 members and rounds the array stride up to the struct's alignment,
+	 * while this CPU layout packs tightly. Any divergence strides the GPU read apart from the CPU write (UE-391603: the 24-byte FGpuPoint drew nothing past index 0 on
+	 * Metal SM5); D3D, consoles and Vulkan SM6 pack tightly and hide the mismatch.
 	 */
 	struct FGpuLine
 	{
@@ -46,7 +49,7 @@ namespace UE::DebugDraw::Private
 	 * GPU-side filled triangle record.
 	 * Layout must match the HLSL struct in DebugDrawTriangle.usf.
 	 * 48 bytes = three FVector3f + color + 8 bytes padding.
-	 * 4-byte alignment is sufficient for StructuredBuffer access; the 8-byte padding (Pad0/Pad1) only exists to keep the HLSL element stride at 48.
+	 * The interleaved padding (Pad0/Pad1) keeps V1 and V2 at 16-byte-aligned offsets and the stride at 48, as Metal SM5 requires (see FGpuLine).
 	 */
 	struct FGpuTriangle
 	{
@@ -135,8 +138,11 @@ namespace UE::DebugDraw::Private
 		float Size; // Screen-space extent in pixels.
 		uint32 PackedColor; // R8G8B8A8
 		uint32 Pad0;
+		// Pad1/Pad2 lift the stride from 24 to 32: Metal SM5's std430 layout strides non-16-multiple elements apart from this CPU packing, which dropped every sprite after index 0 (UE-391603, see FGpuLine).
+		uint32 Pad1;
+		uint32 Pad2;
 	};
-	static_assert(sizeof(FGpuPoint) == 24, "FGpuPoint must be 24 bytes to match HLSL layout.");
+	static_assert(sizeof(FGpuPoint) == 32, "FGpuPoint must be 32 bytes to match HLSL layout (16-byte-multiple stride required by Metal SM5).");
 
 	/**
 	 * Point submission pool. Parallel to FLinePool / FTrianglePool, including the threading contract: writer threads
@@ -173,8 +179,11 @@ namespace UE::DebugDraw::Private
 		uint8 AtlasPage;
 		uint8 Pad0;
 		uint16 Pad1;
+		// Pad2/Pad3 lift the stride from 56 to 64 for Metal SM5's std430 layout (same hazard as FGpuPoint, see FGpuLine).
+		uint32 Pad2;
+		uint32 Pad3;
 	};
-	static_assert(sizeof(FGpuTextGlyph) == 56, "FGpuTextGlyph must be 56 bytes to match HLSL layout.");
+	static_assert(sizeof(FGpuTextGlyph) == 64, "FGpuTextGlyph must be 64 bytes to match HLSL layout (16-byte-multiple stride required by Metal SM5).");
 
 	/**
 	 * Game-thread text glyph submission pool. Parallel to FLinePool / FTrianglePool. One fetch_add(NumGlyphs) per string
