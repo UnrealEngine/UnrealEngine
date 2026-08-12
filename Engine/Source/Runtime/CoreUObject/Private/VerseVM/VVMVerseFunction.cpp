@@ -104,6 +104,7 @@ void UVerseFunction::Serialize(FArchive& Ar)
 	}
 
 	Ar << AlternateName;
+	Ar << CoercedOriginalName;
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

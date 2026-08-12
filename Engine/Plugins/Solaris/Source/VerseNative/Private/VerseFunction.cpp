@@ -6,6 +6,7 @@
 #include "uLang/Common/Text/CppMangling.h"
 #include "ULangUEUtils.h"
 #include "VerseVM/VVMObjectPrinting.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseValue.h"
 
@@ -63,7 +64,23 @@ bool FVerseFunction::CanBeCalledFromPredicts() const
 	{
 		return false;
 	}
-	return Class->CanMemberFunctionBeCalledFromPredicts(GetFunctionName());
+	return Class->CanMemberFunctionBeCalledFromPredicts(CoercedOriginalFunctionName());
+}
+
+FName FVerseFunction::CoercedOriginalFunctionName() const
+{
+	UVerseClass* Class = CastChecked<UVerseClass>(SelfObject->GetClass());
+
+	FName CandidateName = GetFunctionName();
+	while (true)
+	{
+		UVerseFunction* Coercion = Cast<UVerseFunction>(Class->FindFunctionByName(CandidateName));
+		if (!Coercion || Coercion->CoercedOriginalName.IsNone())
+		{
+			return CandidateName;
+		}
+		CandidateName = Coercion->CoercedOriginalName;
+	}
 }
 
 #else

@@ -68,6 +68,8 @@ public:
 
 	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
 
+	FName CoercedOriginalName = {};
+
 	bool IsUHTNative()
 	{
 		return EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::UHTNative);

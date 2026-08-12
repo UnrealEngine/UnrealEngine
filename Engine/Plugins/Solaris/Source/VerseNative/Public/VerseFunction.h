@@ -602,6 +602,8 @@ struct FVerseFunction
 
 	VERSENATIVE_API bool CanBeCalledFromPredicts() const;
 
+	VERSENATIVE_API FName CoercedOriginalFunctionName() const;
+
 private:
 
 	FVerseFunction() = default;

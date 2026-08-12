@@ -254,35 +254,13 @@ struct FVersePredictsManagedObjectHandler
 	FString Name;
 };
 
-namespace VersePredictsPrivate
-{
-	VERSEPREDICTS_API void RunClientCall(FVersePredictsNode Node, TFunctionRef<void()> Body);
-}
-
 class FVersePredictsFunction
 {
 public:
 	FVersePredictsFunction() = default;
 	explicit FVersePredictsFunction(FVersePredictsNode Node, const FVerseFunction& Func);
 
-	template <typename... ArgTypes>
-	void Invoke(ArgTypes&&... Args)
-	{
-#if WITH_VERSE_BPVM
-		if (!(ensure(Node.IsClient()) && ensure(Func.IsValid())))
-		{
-			return;
-		}
-
-		VersePredictsPrivate::RunClientCall(Node, [&]
-		{
-			TVerseFunction<void(ArgTypes...)> F{Func};
-			F(verse::FExecutionContext::GetActiveContext(), ::Forward<ArgTypes>(Args)...);
-		});
-#else
-		PREDICTS_DIE("FVersePredictsFunction is not implemented on VerseVM clients.");
-#endif
-	}
+	VERSEPREDICTS_API void Invoke(const FVerseValue& Argument);
 
 private:
 	FVersePredictsNode Node;

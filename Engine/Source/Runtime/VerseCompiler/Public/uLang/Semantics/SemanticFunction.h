@@ -173,6 +173,8 @@ public:
 
     bool IsCoercion() const { return _CoercedOriginalFunction != nullptr; }
 
+    const CFunction* GetCoercedOriginalFunction() const { return _CoercedOriginalFunction; }
+
     void MarkCoercedOverride() { _bCoercedOverride = true; }
 
     bool IsCoercedOverride() const { return _bCoercedOverride; }

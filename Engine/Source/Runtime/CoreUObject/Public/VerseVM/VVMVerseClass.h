@@ -186,7 +186,6 @@ public:
 		, FunctionMangledNames(ConstEval)
 		, PredictsFunctionNames(ConstEval)
 		, PredictsVars(ConstEval)
-		, PredictsCoercedFunctions(ConstEval)
 		, PropertyMetadata(ConstEval)
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 		, PreviousPathName(ConstEval)
@@ -323,9 +322,6 @@ public:
 
 	UPROPERTY()
 	TMap<FAnsiString, FPredictsVarInfo> PredictsVars;
-
-	UPROPERTY()
-	TMap<FName, FName> PredictsCoercedFunctions;
 
 	UPROPERTY()
 	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;

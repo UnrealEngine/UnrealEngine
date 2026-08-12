@@ -329,7 +329,7 @@ bool VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugTryCallFunc(int6
 	{
 		return false;
 	}
-	Func->Invoke();
+	Func->Invoke(FVerseValue{FVerseValue::EConstruct::UninitializedValue});
 	return true;
 }
 

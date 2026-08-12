@@ -1931,14 +1931,6 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionForClass(const uLang::CFunc
 			if (UVerseClass* Class = Cast<UVerseClass>(OwningClassBindingData->UEObject))
 			{
 				Class->PredictsFunctionNames.Add(NewUEFunction->GetFName());
-
-				if (PredictsFunc != SemanticFunction)
-				{
-					FName OldName, NewName, NewNameCoerced;
-					GetMangledNamesForFunction(OldName, NewNameCoerced, PredictsFunc, OwningClassBindingData, Diagnostics);
-					GetMangledNamesForFunction(OldName, NewName, SemanticFunction, OwningClassBindingData, Diagnostics);
-					Class->PredictsCoercedFunctions.Add(NewNameCoerced, NewName);
-				}
 			}
 			else
 			{
@@ -2165,7 +2157,16 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionFromFunction(const uLang::C
 	{
 		NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::CanAccessEpicInternal;
 	}
-	
+
+	if (const uLang::CFunction* OriginalFunction = SemanticFunction->GetCoercedOriginalFunction())
+	{
+		FName OriginalOldName{};
+		FName OriginalNewName{};
+		GetMangledNamesForFunction(
+			OriginalOldName, OriginalNewName, OriginalFunction, OwningClassBindingData, Diagnostics);
+		NewFunction->CoercedOriginalName = OriginalNewName;
+	}
+
 	// If it's an async function, prepend parameters for the caller resume state.
 	// Note: these parameters need to be kept in sync with the signature UFunction generated for the FDelegateProperty of an async function type.
 	{

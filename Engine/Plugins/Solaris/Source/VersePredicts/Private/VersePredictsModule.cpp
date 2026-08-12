@@ -12,6 +12,12 @@
 #include "Serialization/MemoryWriter.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/Script.h"
+#include "UObject/UnrealType.h"
+#include "VerseVM/VVMVerseFunction.h"
+#if WITH_VERSE_BPVM
+#include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseRuntimeType.h"
+#endif
 #include "VerseNativeCVars.h"
 #include "VersePredictsContext.h"
 #include "VersePredictsLogging.h"
@@ -1061,7 +1067,13 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 		check(ObjectID.IsValid());
 
-		FAnsiString FuncNameStr = StringCast<ANSICHAR>(*Function.GetUFunctionName().ToString()).Get();
+#if WITH_VERSE_BPVM
+		// bpvm call sites pass argument-coercion functions; replicate the user-written function's name
+		const FName FuncName = Function.CoercedOriginalFunctionName();
+#else
+		const FName FuncName = Function.GetUFunctionName();
+#endif
+		FAnsiString FuncNameStr = StringCast<ANSICHAR>(*FuncName.ToString()).Get();
 		FNodeState::FInternedString InternedName = Node.InternString(FuncNameStr);
 
 		FVersePredictsID FuncID = Node.AllocateID(EPredictsKind::Function);
@@ -1919,22 +1931,18 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 
 		UVerseClass* VerseClass = CastChecked<UVerseClass>(Obj->GetClass());
-
-		// in bpvm, <predicts> functions are automatically coerced when passed as arguments (e.g.
-		// SomeEvent.Subscribe(MyPredictsFunc)), but vvm does not do this. as a result, bpvm clients
-		// receive uncoerced function names and must map them to their coerced equivalents to preserve
-		// the correct calling convention.
 		FName FuncName{StringCast<TCHAR>(*StringCellValue(Node.Cells, FuncVal.FuncNameStringID)).Get()};
-		if (const FName* ActualFuncName = VerseClass->PredictsCoercedFunctions.Find(FuncName))
+
+		if (VerseClass->CanMemberFunctionBeCalledFromPredicts(FuncName))
 		{
-			FuncName = *ActualFuncName;
+			return {FVersePredictsFunction{Node.NodeID, FVerseFunction{Obj, FuncName}}};
 		}
 
-		return {FVersePredictsFunction{Node.NodeID, FVerseFunction{Obj, FuncName}}};
 #else
 		unimplemented();
-		return NullOpt;
 #endif
+
+		return NullOpt;
 	}
 
 	void ForEachPredictsFuncInContext(
@@ -2372,25 +2380,6 @@ void IVersePredictsModule::ClientResetCircuitBreaker()
 	}
 }
 
-void VersePredictsPrivate::RunClientCall(FVersePredictsNode Node, TFunctionRef<void()> Body)
-{
-	RETURN_UNLESS(VersePredicts().IsRunnable());
-
-	IVersePredictsModule::FClientState* Client = VersePredicts()._Clients.Get(Node);
-	if (!Client)
-	{
-		return;
-	}
-	if (Client->IsCircuitBreakerTripped())
-	{
-		return;
-	}
-
-	verse::FScopedClientPredictsContext PredictsContext{Node};
-	verse::FContentScopeGuard ContentScopeGuard{Client->VerseScope().ToSharedRef()};
-	Body();
-}
-
 void IVersePredictsModule::ClientAbortCurrentPredictsContext()
 {
 	check(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
@@ -2748,6 +2737,71 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, const FVerseFunction& InFunc)
 	: Node{InNode}, Func{InFunc}
 {
+}
+
+void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
+{
+#if WITH_VERSE_BPVM
+	if (!(ensure(Node.IsClient()) && ensure(Func.IsValid())))
+	{
+		return;
+	}
+
+	RETURN_UNLESS(VersePredicts().IsRunnable());
+
+	IVersePredictsModule::FClientState* Client = VersePredicts()._Clients.Get(Node);
+	ENSURE_OR_RETURN(Client);
+	if (Client->IsCircuitBreakerTripped())
+	{
+		return;
+	}
+
+	TSharedRef<verse::FContentScope> Scope = Client->VerseScope().ToSharedRef();
+	if (!Scope->ShouldExecuteCodeWithThisScope())
+	{
+		return;
+	}
+
+	verse::FScopedClientPredictsContext PredictsContext{Node};
+	verse::FContentScopeGuard ContentScopeGuard{Scope};
+
+	UFunction* Function = Func.FindFunction();
+	if (!Function)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(
+			Verse::ERuntimeDiagnostic::ErrRuntime_Internal,
+			VERSE_FUNCTION_AMBIGUOUS_ERROR_TEXT);
+		return;
+	}
+
+	FProperty* ArgProperty = CastFieldChecked<FProperty>(Function->ChildProperties);
+	char* const Buffer =
+		static_cast<char*>(FMemory_Alloca_Aligned(Function->ParmsSize, ArgProperty->GetMinAlignment()));
+	ULANG_ASSERT(nullptr != Buffer);
+	FMemory::Memzero(Buffer, Function->ParmsSize);
+	_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+
+	if (Argument.IsInitialized())
+	{
+		void* ArgDest = Buffer + ArgProperty->GetOffset_ForUFunction();
+		if (CastField<FVerseDynamicProperty>(ArgProperty))
+		{
+			*static_cast<UE::FDynamicallyTypedValue*>(ArgDest) = Argument.GetDynamicallyTypedValue();
+		}
+		else
+		{
+			UE::Verse::FRuntimeType& ArgType = UE::Verse::GetRuntimeTypeFromProperty(ArgProperty);
+			ArgType.DestroyValue(ArgDest);
+			ArgType.InitializeValueFrom(
+				ArgDest, &Argument.GetDynamicallyTypedValue(), UE::Verse::FRuntimeTypeDynamic::Get());
+		}
+	}
+
+	_Verse_Private___::InvokeInternal(
+		verse::FExecutionContext::GetActiveContext(), Func.GetUObject(), Function, Buffer);
+#else
+	PREDICTS_DIE("FVersePredictsFunction is not implemented on VerseVM clients.");
+#endif
 }
 
 IVersePredictsModule& VersePredicts()

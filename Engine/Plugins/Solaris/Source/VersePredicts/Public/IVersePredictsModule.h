@@ -104,7 +104,7 @@ public:
  private:
 	friend struct VersePredictsCompilerIntrinsics;
 	friend class FVerseVMEngineEnvironment;
-	friend UE_API void VersePredictsPrivate::RunClientCall(FVersePredictsNode, TFunctionRef<void()>);
+	friend class FVersePredictsFunction;
 
 	bool IsRunnable(const UObject* WorldContext = nullptr) const;
 

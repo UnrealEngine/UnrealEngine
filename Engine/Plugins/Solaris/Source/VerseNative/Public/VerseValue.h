@@ -128,6 +128,8 @@ struct FVerseValue
 	void* GetDataPointer() { return Value.GetDataPointer(); }
 	const void* GetDataPointer() const { return Value.GetDataPointer(); }
 
+	const UE::FDynamicallyTypedValue& GetDynamicallyTypedValue() const { return Value; }
+
 	UE::Verse::FRuntimeType& GetType() const
 	{
 		check(IsInitialized());
