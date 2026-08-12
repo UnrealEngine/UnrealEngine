@@ -188,20 +188,26 @@ namespace UE::Interchange::ActorHelper
 	{
 		TArray<FString> ActorTargetNodes;
 		ActorFactoryNode->GetTargetNodeUids(ActorTargetNodes);
-		const UInterchangeSceneNode* SceneNode = ActorTargetNodes.IsEmpty() ? nullptr : Cast<UInterchangeSceneNode>(NodeContainer->GetNode(ActorTargetNodes[0]));
-		if (!SceneNode)
+		if (ActorTargetNodes.IsEmpty())
 		{
 			return nullptr;
 		}
+		const FString& TargetNodeUid = ActorTargetNodes[0];
 
-		// Prefer the factory node the mesh pipeline associated with this specific scene node. When meshes are baked per
+		// Prefer the factory node the mesh pipeline associated with this specific node. When meshes are baked per
 		// instance, one translated asset spawns several factory nodes and the asset's target list below always resolves
 		// to the first, so every instance would collapse onto a single baked mesh; the association keeps each instance
-		// pointing at its own.
-		const FString AssociatedFactoryNodeUid = NodeContainer->GetAssociatedFactoryNodeUid(SceneNode->GetUniqueID());
+		// pointing at its own. It also works for nodes that are not scene nodes, which the fallback below cannot handle.
+		const FString AssociatedFactoryNodeUid = NodeContainer->GetAssociatedFactoryNodeUid(TargetNodeUid);
 		if (const UInterchangeFactoryBaseNode* AssociatedFactoryNode = NodeContainer->GetFactoryNode(AssociatedFactoryNodeUid))
 		{
 			return AssociatedFactoryNode;
+		}
+
+		const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(TargetNodeUid));
+		if (!SceneNode)
+		{
+			return nullptr;
 		}
 
 		FString AssetInstanceUid;

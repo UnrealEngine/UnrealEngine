@@ -639,10 +639,10 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 						// => Primary use case is Level import, in which case the instances will be appled to the Instanced Static Mesh Component.
 						ProcessNode(AssetBaseNode, FMeshTransformTracker(), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 					}
+
+					BaseNodeContainer.SetAssociatedFactoryNodeUid(ISMComponentNode->GetUniqueID(), MeshFactoryNodeUid);
 				}
 			}
-
-			ISMComponentNode->AddTargetNodeUid(MeshFactoryNodeUid);
 		}
 		else
 		{
