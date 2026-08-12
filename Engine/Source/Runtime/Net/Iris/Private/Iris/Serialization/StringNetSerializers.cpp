@@ -174,7 +174,7 @@ void FNameNetSerializer::Deserialize(FNetSerializationContext& Context, const FN
 	else
 	{
 		const uint32 ENameNumber = Reader->ReadBits(BitCountNeededForEName);
-		if (!ShouldReplicateAsInteger(EName(ENameNumber), FName(EName(ENameNumber))))
+		if (ENameNumber > uint32(MAX_NETWORKED_HARDCODED_NAME))
 		{
 			Context.SetError(GNetError_BitStreamError);
 			return;
@@ -545,7 +545,7 @@ void FNameAsNetTokenNetSerializer::Deserialize(FNetSerializationContext& Context
 	else
 	{
 		const uint32 ENameNumber = Reader->ReadBits(BitCountNeededForEName);
-		if (!ShouldReplicateAsInteger(EName(ENameNumber), FName(EName(ENameNumber))))
+		if (ENameNumber > uint32(MAX_NETWORKED_HARDCODED_NAME))
 		{
 			Context.SetError(GNetError_BitStreamError);
 			return;
