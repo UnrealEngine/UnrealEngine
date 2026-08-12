@@ -28,6 +28,12 @@ public:
 		// Nothing to do, our Inner has the Cooker interface, we don't use it directly
 	}
 
+	virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
+		TMap<FString, FString>& OutObjectPathToClassPath) const override
+	{
+		return Inner->InternalTryReadClassesOfExportsInUnloadedPackage(PackageName, OutObjectPathToClassPath);
+	}
+
 	// IPackageWriter
 	virtual FCapabilities GetCapabilities() const override
 	{

@@ -8,7 +8,7 @@
 #include "PrimaryAssetLabel.generated.h"
 
 /** A seed file that is created to mark referenced assets as part of this primary asset */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, NeedsCookRequiresInstanceData)
 class UPrimaryAssetLabel : public UPrimaryDataAsset
 {
 	GENERATED_BODY()

@@ -33,6 +33,12 @@ public:
 		Cooker = CookerInterface;
 	}
 
+	virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
+		TMap<FString, FString>& OutObjectPathToClassPath) const override
+	{
+		return Cooker ? Cooker->InternalTryReadClassesOfExportsInUnloadedPackage(PackageName, OutObjectPathToClassPath) : false;
+	}
+
 	virtual FCapabilities GetCapabilities() const override
 	{
 		FCapabilities Result = Super::GetCapabilities();

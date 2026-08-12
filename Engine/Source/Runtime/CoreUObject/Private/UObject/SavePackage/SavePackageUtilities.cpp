@@ -19,10 +19,13 @@
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
+#include "ProfilingDebugging/CookStats.h"
 #include "SaveContext.h"
 #include "Serialization/ArchiveSavePackageDataBuffer.h"
 #include "Serialization/BulkData.h"
@@ -36,6 +39,7 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Class.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/GCScopeLock.h"
 #include "UObject/ImportExportCollector.h"
 #include "UObject/Linker.h"
@@ -70,6 +74,7 @@ double FSavePackageStats::SerializeExportsTimeSec = 0.0;
 double FSavePackageStats::SerializeBulkDataTimeSec = 0.0;
 double FSavePackageStats::AsyncWriteTimeSec = 0.0;
 double FSavePackageStats::MBWritten = 0.0;
+double FSavePackageStats::SoftObjectPathPackageReaderTimeSec = 0.0;
 TMap<FName, FArchiveDiffStats> FSavePackageStats::PackageDiffStats;
 int32 FSavePackageStats::NumberOfDifferentPackages= 0;
 
@@ -79,7 +84,7 @@ void FSavePackageStats::AddSavePackageStats(FCookStatsManager::AddStatFuncRef Ad
 {
 	// Don't use FCookStatsManager::CreateKeyValueArray because there's just too many arguments. Don't need to overburden the compiler here.
 	TArray<FCookStatsManager::StringKeyValue> StatsList;
-	StatsList.Empty(15);
+	StatsList.Empty(16);
 #define ADD_COOK_STAT(Name) StatsList.Emplace(TEXT(#Name), LexToString(Name))
 	ADD_COOK_STAT(NumPackagesSaved);
 	ADD_COOK_STAT(SavePackageTimeSec);
@@ -95,6 +100,7 @@ void FSavePackageStats::AddSavePackageStats(FCookStatsManager::AddStatFuncRef Ad
 	ADD_COOK_STAT(SerializeBulkDataTimeSec);
 	ADD_COOK_STAT(AsyncWriteTimeSec);
 	ADD_COOK_STAT(MBWritten);
+	ADD_COOK_STAT(SoftObjectPathPackageReaderTimeSec);
 
 	AddStat(TEXT("Package.Save"), StatsList);
 
@@ -349,13 +355,6 @@ bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object)
 		return false;
 	}
 
-	if (Object->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		// CDOs must be included if and only if their classes are, so do not exclude them from the GameRealm; defer
-		// exclusion to their outer and class.
-		return true;
-	}
-
 	if (Object->HasNonEditorOnlyReferences())
 	{
 		// Objects that report that they have non-editoronly-references are reported as used-in-game references
@@ -412,13 +411,6 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 		return false;
 	}
 	check(TargetPlatform);
-
-	if (Object->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		// CDOs must be included if and only if their classes are, so do not exclude them from the GameRealm; defer
-		// exclusion to their outer and class.
-		return true;
-	}
 
 	// For better performance, avoid calling virtual functions on the Object that we don't need.
 	// If we do need to call them, cache them in local variables.
@@ -1228,6 +1220,193 @@ bool IsEditorOnlyObjectInternal(const UObject* InObject, EEditorOnlyObjectFlags 
 } // namespace UE::SavePackageUtilities
 
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+namespace UE::SavePackageUtilities
+{
+
+/**
+ * Determines the package that actually owns the target of a soft object path. An object can be cooked in a different
+ * package than the one named in the path due to ExternalPackages. Queries the AssetRegistry for the AssetData of each
+ * object in the path, from the target object up to (and including) its top-level object, and returns the package of
+ * the lowest object that has an AssetRegistry entry. Defaults to the package named in soft object path if not found.
+ */
+static FName GetSoftPathOwningPackage(const FSoftObjectPath& Path)
+{
+	if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
+	{
+		for (FSoftObjectPath Candidate = Path;;)
+		{
+			FAssetData AssetData;
+			if (AssetRegistry->TryGetAssetByObjectPath(Candidate, AssetData) == UE::AssetRegistry::EExists::Exists
+				&& !AssetData.PackageName.IsNone())
+			{
+				return AssetData.PackageName;
+			}
+
+			// Trim the deepest subobject component (separated by '.' or ':') and try the parent; stop after the
+			// top-level object (empty subpath) has been queried.
+			if (Candidate.GetSubPathUtf8String().IsEmpty())
+			{
+				break;
+			}
+			const FString SubPath(Candidate.GetSubPathUtf8String());
+			int32 DotIndex = INDEX_NONE;
+			int32 ColonIndex = INDEX_NONE;
+			SubPath.FindLastChar(TEXT('.'), DotIndex);
+			SubPath.FindLastChar(TEXT(':'), ColonIndex);
+			const int32 SeparatorIndex = FMath::Max(DotIndex, ColonIndex);
+			const FString ParentSubPath = (SeparatorIndex != INDEX_NONE) ? SubPath.Left(SeparatorIndex) : FString();
+			Candidate = FSoftObjectPath(Candidate.GetAssetPath(), FUtf8String(ParentSubPath));
+		}
+	}
+
+	return Path.GetLongPackageFName();
+}
+
+void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Path, FSoftObjectStatus*& InOutStatus)
+{
+	check(InOutStatus); // Caller must provide the initial value
+	if (InOutStatus->bClassDataIsSet)
+	{
+		return;
+	}
+
+	COOK_STAT(FScopedDurationTimer ReaderTimer(FSavePackageStats::SoftObjectPathPackageReaderTimeSec));
+	if (!InOutStatus->bClassPathDataIsSet)
+	{
+		if (Path.GetLongPackageFName().IsNone())
+		{
+			InOutStatus->ClassPathOfTarget.Reset();
+			InOutStatus->bClassPathDataIsSet = true;
+			InOutStatus->ClassOfTarget = nullptr;
+			InOutStatus->bClassDataIsSet = true;
+			return;
+		}
+		else if (Path.GetAssetFName().IsNone())
+		{
+			// A package, so the class is UPackage
+			InOutStatus->ClassPathOfTarget = UPackage::StaticClass()->GetClassPathName();
+			InOutStatus->bClassPathDataIsSet = true;
+			InOutStatus->ClassOfTarget = UPackage::StaticClass();
+			InOutStatus->bClassDataIsSet = true;
+			return;
+		}
+		else
+		{
+			// When we have a cache miss on the class data for any object in a package, read the entire package and store
+			// class data on all of its exports, to avoid reading the package multiple times.
+			// Package reading is provided by ICookedPackageWriter::InternalTryReadClassesOfExportsInUnloadedPackage,
+			// because FPackageReader is not available in the CoreUObject module.
+			const FName OwningPackageName = GetSoftPathOwningPackage(Path);
+			ICookedPackageWriter* CookedWriter = SaveContext.GetPackageWriter()
+				? SaveContext.GetPackageWriter()->AsCookedPackageWriter() : nullptr;
+			if (!OwningPackageName.IsNone() && CookedWriter)
+			{
+				TMap<FString, FString> ExportClassPaths;
+				bool bRead = CookedWriter->InternalTryReadClassesOfExportsInUnloadedPackage(
+					OwningPackageName, ExportClassPaths);
+				if (bRead)
+				{
+					for (const TPair<FString, FString>& ExportPair : ExportClassPaths)
+					{
+						FSoftObjectStatus& ExportStatus = SaveContext.FindOrAddSoftObjectStatus(
+							FSoftObjectPath(ExportPair.Key));
+						if (!ExportStatus.bClassPathDataIsSet)
+						{
+							ExportStatus.ClassPathOfTarget = FTopLevelAssetPath(ExportPair.Value);
+							ExportStatus.bClassPathDataIsSet = true;
+						}
+					}
+				}
+			}
+
+			// InOutStatus is a pointer to internal data of the container, and we modified the container above with
+			// FindOrAddSoftObjectStatus, so recalculate InOutStatus.
+			InOutStatus = &SaveContext.FindOrAddSoftObjectStatus(Path);
+			if (!InOutStatus->bClassPathDataIsSet)
+			{
+				InOutStatus->ClassPathOfTarget.Reset();
+			}
+			InOutStatus->bClassPathDataIsSet = true;
+		}
+	}
+	const FTopLevelAssetPath& ClassPath = InOutStatus->ClassPathOfTarget;
+	if (ClassPath.IsNull())
+	{
+		InOutStatus->ClassOfTarget = nullptr;
+		InOutStatus->bClassDataIsSet = true;
+		return;
+	}
+
+	// Resolve the class from its cached class path. If the class is a native/script class it is already in memory;
+	// otherwise (e.g. a Blueprint-generated class) it is loaded here so its class default object can be queried.
+	// A redirector target's class is UObjectRedirector; do not follow redirector chains on disk in this version.
+	if (ClassPath == UObjectRedirector::StaticClass()->GetClassPathName())
+	{
+		InOutStatus->ClassOfTarget = nullptr;
+		InOutStatus->bClassDataIsSet = true;
+		return;
+	}
+
+	// Apply class-type CoreRedirects to the class path: the target package's export table may name a class that has
+	// since been renamed/redirected. Resolving the redirected name avoids a "Failed to find object" warning (and finds
+	// the class) when the original class no longer exists.
+	const FCoreRedirectObjectName RedirectedClassName = FCoreRedirects::GetRedirectedName(
+		ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(ClassPath));
+	const FString RedirectedClassPath = RedirectedClassName.ToString();
+
+	UClass* ResolvedClass = FindObject<UClass>(nullptr, *RedirectedClassPath);
+	if (!ResolvedClass)
+	{
+		// Silent: a soft reference can legitimately target a class that is not present in this cook (e.g. an editor-only
+		// or removed class); that is not an error here, it just leaves the reference unclassified.
+		ResolvedClass = LoadObject<UClass>(nullptr, *RedirectedClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (!ResolvedClass)
+	{
+		InOutStatus->ClassOfTarget = nullptr;
+		InOutStatus->bClassDataIsSet = true;
+		return;
+	}
+
+	InOutStatus->ClassOfTarget = ResolvedClass;
+	InOutStatus->bClassDataIsSet = true;
+}
+
+} // namespace UE::SavePackageUtilities
+
+namespace UE::Cook
+{
+
+const FName MD_NeedsCookRequiresInstanceData(TEXT("NeedsCookRequiresInstanceData"));
+
+} // namespace UE::Cook
+
+namespace UE::Cook::Private
+{
+
+bool DoesNeedsCookVaryForInstance(UClass* Class, UObject* Instance, const ITargetPlatform* TargetPlatform)
+{
+	if (!Class || !Instance || !TargetPlatform)
+	{
+		return false;
+	}
+	UObject* DefaultObject = Class->GetDefaultObject();
+	if (!DefaultObject)
+	{
+		return false;
+	}
+	UE::SavePackageUtilities::FTargetPlatformCapabilities TargetCapabilities(TargetPlatform);
+	// The class's cook-need is instance-specific if computing it on this instance disagrees with computing it on the
+	// class default object.
+	return UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(DefaultObject, TargetCapabilities, TargetPlatform)
+		!= UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Instance, TargetCapabilities, TargetPlatform);
+}
+
+} // namespace UE::Cook::Private
+
+#endif // WITH_EDITOR
 
 void FObjectImportSortHelper::SortImports(FLinkerSave* Linker)
 {

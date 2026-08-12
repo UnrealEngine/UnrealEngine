@@ -25,7 +25,7 @@ enum class EDataLayerLoadFilter : uint8
 	ServerOnly
 };
 
-UCLASS(BlueprintType, editinlinenew, MinimalAPI)
+UCLASS(BlueprintType, editinlinenew, NeedsCookRequiresInstanceData, MinimalAPI)
 class UDataLayerAsset : public UDataAsset
 {
 	GENERATED_UCLASS_BODY()

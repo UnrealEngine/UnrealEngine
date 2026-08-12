@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/PackageReader.h"
 #include "Async/InheritedGuardValue.h"
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Cooker/CookActivePackage.h"
@@ -39,6 +40,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/RedirectCollector.h"
 #include "Logging/LogMacros.h"
@@ -461,8 +463,54 @@ void UCookOnTheFlyServer::CommitUncookedPackage(UE::Cook::FSaveCookedPackageCont
 	Context.FinishPackage();
 }
 
+bool UCookOnTheFlyServer::InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
+	TMap<FString, FString>& OutObjectPathToClassPath) const
+{
+	return UE::Cook::InternalTryReadClassesOfExportsInUnloadedPackage(PackageName, OutObjectPathToClassPath);
+}
+
 namespace UE::Cook
 {
+
+bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FString, FString>& OutObjectPathToClassPath)
+{
+	if (PackageName.IsNone())
+	{
+		return false;
+	}
+	const FString PackageNameStr = PackageName.ToString();
+	// Pre-check the mount point: a soft reference can target a package under a root that is not mounted during cook
+	// (e.g. an editor-only content root). Calling DoesPackageExist on such a name logs a warning, so skip it here --
+	// an unmounted package cannot be read or cooked anyway.
+	if (FPackageName::GetPackageMountPoint(PackageNameStr).IsNone())
+	{
+		return false;
+	}
+	FString PackageFilename;
+	if (!FPackageName::DoesPackageExist(PackageNameStr, &PackageFilename))
+	{
+		return false;
+	}
+	FPackageReader Reader;
+	if (!Reader.OpenPackageFile(PackageNameStr, PackageFilename))
+	{
+		return false;
+	}
+	// ReadLinkerObjects maps each export/import object path to its class path, parsed from the package header.
+	TMap<FSoftObjectPath, FPackageReader::FObjectData> Exports;
+	TMap<FSoftObjectPath, FPackageReader::FObjectData> Imports;
+	TMap<FName, bool> SoftPackageReferences;
+	if (!Reader.ReadLinkerObjects(Exports, Imports, SoftPackageReferences))
+	{
+		return false;
+	}
+	OutObjectPathToClassPath.Reserve(Exports.Num());
+	for (const TPair<FSoftObjectPath, FPackageReader::FObjectData>& ExportPair : Exports)
+	{
+		OutObjectPathToClassPath.Add(ExportPair.Key.ToString(), ExportPair.Value.ClassPath.ToString());
+	}
+	return true;
+}
 
 FSaveCookedPackageContext::FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTFS, UE::Cook::FPackageData& InPackageData,
 	TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& InStackData,
@@ -956,16 +1004,8 @@ void FSaveCookedPackageContext::CalculateImportsCheckerData()
 {
 	if (HasSavePackageResult())
 	{
-		// Convert the SoftPackageReferences from the SavePackageResults into SoftObjectReferences. In the future
-		// we might receive an expanded list of SoftObjectPaths that include all of the objects within the package.
-		TArray<FSoftObjectPath> SoftObjectReferences;
-		SoftObjectReferences.Reserve(SavePackageResult.SoftPackageReferences.Num());
-		for (FName ReferencePackageName : SavePackageResult.SoftPackageReferences)
-		{
-			SoftObjectReferences.Add(FSoftObjectPath(FTopLevelAssetPath(ReferencePackageName, NAME_None)));
-		}
 		ImportsCheckerData = FImportsCheckerData::FromObjectLists(SavePackageResult.Exports,
-			SavePackageResult.Imports, SoftObjectReferences, Package->GetFName());
+			SavePackageResult.AllImports, Package->GetFName());
 	}
 	else
 	{
