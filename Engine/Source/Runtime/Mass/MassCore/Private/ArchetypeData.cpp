@@ -1927,15 +1927,33 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 
 	const int32 InitialOutEntitiesCount = OutEntitiesBeingMoved.Num();
 
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : Subchunks)
+	// Mutable iteration: the resolved length is written back into Subchunks,
+	// since the removal pass at the end of this function consumes these ranges
+	// directly and must not see the "Length == 0 means to the end of the chunk"
+	// encoding that CalculateRangeLength resolves here.
+	for (FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : Subchunks)
 	{
-		if (!ensureMsgf(EntityRange.IsSet() && EntityRange.Length >= 0, TEXT("We only expect to get valid EntityRanges at this point.")))
+		if (!ensureMsgf(EntityRange.IsSet() && Chunks.IsValidIndex(EntityRange.ChunkIndex) && EntityRange.Length >= 0
+			, TEXT("We only expect to get valid EntityRanges at this point.")))
 		{
+			// Zero the length so the removal pass skips this range as well.
+			EntityRange.Length = 0;
 			continue;
 		}
 
 		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
 		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		EntityRange.Length = FMath::Max(RangeLength, 0);
+
+		// Gathering ranges covers every chunk, empty ones included, and an empty
+		// chunk's entity array may not be allocated at all. A negative resolved
+		// length means the range starts past the chunk's current population,
+		// one symptom of a collection gone stale for this archetype.
+		if (RangeLength <= 0)
+		{
+			ensureMsgf(RangeLength == 0, TEXT("Entity range starting past the chunk's current population indicates a stale entity collection"));
+			continue;
+		}
 
 		// 0 - consider compacting new archetype to ensure larger empty spaces
 		// 1. find next free spot in the destination archetype
