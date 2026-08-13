@@ -135,8 +135,28 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		return NumMissingDependencyAssets;
 	};
 
+	auto ShouldSkipError = [&InAssetData](const FName PackageDependency, const FNameBuilder& PackageDependencyString)
+		{
+			if (PackageDependency == TransientName)
+			{
+				return true;
+			}
+
+			if (InAssetData.IsRedirector())
+			{
+				// Skip "does not exist" for redirectors that redirect to not-loaded plugins
+				const int32 SecondSlashIdx = PackageDependencyString.ToView().Find(TEXT("/"), 1);
+				if (SecondSlashIdx != INDEX_NONE && !FPackageName::MountPointExists(PackageDependencyString.ToView().Left(SecondSlashIdx + 1)))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		};
+
 	auto ValidateDependencies = 
-		[FixupRedirectedRefs, PackageFName, &InAssetData, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags,
+		[FixupRedirectedRefs, PackageFName, &ShouldSkipError, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags,
 			const FText& MissingRefMsg, const FText& MissingRefSuffix, 
 			const FText& UnsavedRefMsg, const FText& UnsavedRefSuffix, 
 			const bool bReportErrors = true)
@@ -165,7 +185,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 					const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
 					if (DependencyAssets.Num() == NumMissingDependencyAssets)
 					{
-						if (bReportErrors && PackageDependency != TransientName && !InAssetData.IsRedirector()) // Skip "does not exist" for redirectors as they may redirect to not-loaded plugins
+						if (bReportErrors && !ShouldSkipError(PackageDependency, PackageDependencyStr))
 						{
 							FText ErrorMsg = MissingRefMsg;
 							FText SuffixMsg = MissingRefSuffix;
