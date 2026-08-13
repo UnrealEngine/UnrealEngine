@@ -92,6 +92,13 @@ namespace UE::IoStore
 			TEXT("Allow missing dependencies when attempting to download assets, can cause silent failures.")
 			);
 
+		static bool bLogInstallRequests = false;
+		static FAutoConsoleVariableRef CVar_LogInstallRequests(
+			TEXT("iostore.LogInstallRequests"),
+			bLogInstallRequests,
+			TEXT("Log what each install request resolved and pinned: containers, packages, chunk counts per container, missing count, content and install sizes, and any chunk that was skipped rather than resolved.")
+			);
+
 		static bool bContentInstallerEnableHttpCancel = true;
 		static FAutoConsoleVariableRef CVar_ContentInstallerEnableHttpCancel(
 			TEXT("iostore.ContentInstallerEnableHttpCancel"),
@@ -429,6 +436,15 @@ void ResolveChunksToInstall(
 			{
 				check(EntryIndex != INDEX_NONE);
 				ResolvedChunks->Add(EntryIndex);
+			}
+			else if (UE::IoStore::CVars::bLogInstallRequests)
+			{
+				/** Unlike the package-chunk and shader-map paths this branch neither logs nor records the
+				  * chunk as missing, so an install that drops bulk data still reports success.
+				  */
+				UE_LOGF(LogIoStoreOnDemand, Warning, "Bulk data chunk not resolved for install. ChunkId='%ls' (%ls) PackageId='%ls' ExistsInIoDispatcher=%d",
+					*LexToString(ChunkId), *LexToString(ChunkType), *LexToString(PackageId),
+					FIoDispatcher::Get().DoesChunkExist(ChunkId) ? 1 : 0);
 			}
 		}
 	}
@@ -1147,6 +1163,32 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		InstallRequest.ResolvedChunks,
 		Missing);
 
+	if (UE::IoStore::CVars::bLogInstallRequests)
+	{
+		/** Per-container resolved counts: a container present but resolving 0 chunks is the interesting case. */
+		TStringBuilder<512> ResolvedPerContainer;
+		for (const FOnDemandChunkInfoList& ContainerChunks : InstallRequest.ResolvedChunks)
+		{
+			int32 ResolvedCount = 0;
+			for (auto It = ContainerChunks.begin(); It != ContainerChunks.end(); ++It)
+			{
+				++ResolvedCount;
+			}
+			ResolvedPerContainer << TEXT(" [") << ContainerChunks.SharedContainer->UniqueName() << TEXT(":") << ResolvedCount << TEXT("]");
+		}
+
+		UE_LOGF(LogIoStoreOnDemand, Log, "Install request resolved. Handle='%ls', MountId='%ls', TagSets=%d, Containers=%d, Packages=%d, Chunks=%d, Missing=%d, SoftReferences=%d, Resolved:%ls",
+			*LexToString(InstallRequest.Args.ContentHandle),
+			*InstallRequest.Args.MountId,
+			InstallRequest.Args.TagSets.Num(),
+			ContainersForInstallation.Num(),
+			PackageIdsToInstall.Num(),
+			InstallRequest.ResolvedChunks.ChunkCount(),
+			Missing.Num(),
+			bIncludeSoftReferences ? 1 : 0,
+			*ResolvedPerContainer);
+	}
+
 	// Check the other I/O backends for missing package chunks
 	if (Missing.IsEmpty() == false)
 	{
@@ -1240,6 +1282,15 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	InstallRequest.Progress.TotalInstallSize	= TotalInstallSize;
 	InstallRequest.Progress.CurrentInstallSize	= 0;
 
+	if (UE::IoStore::CVars::bLogInstallRequests)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Log, "Queued pinned. Handle='%ls' Chunks=%d ContentSize=%llu InstallSize=%llu",
+			*LexToString(InstallRequest.Args.ContentHandle),
+			InstallRequest.ResolvedChunks.ChunkCount(),
+			TotalContentSize,
+			TotalInstallSize);
+	}
+
 	if (TotalInstallSize == 0)
 	{
 		if (!IoStore.InstallCache->IsEagerDefragRequired(*InstallRequest.CacheHandle))
@@ -1306,6 +1357,16 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	InstallRequest.Progress.TotalContentSize = TotalContentSize;
 	InstallRequest.Progress.TotalInstallSize = TotalInstallSize;
 	InstallRequest.Progress.CurrentInstallSize = 0;
+
+	if (UE::IoStore::CVars::bLogInstallRequests)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Log, "Execute pinned. Handle='%ls' Chunks=%d ContentSize=%llu InstallSize=%llu ToDownload=%d",
+			*LexToString(InstallRequest.Args.ContentHandle),
+			InstallRequest.ResolvedChunks.ChunkCount(),
+			TotalContentSize,
+			TotalInstallSize,
+			InstallRequest.HttpRequestHandles.Num());
+	}
 
 	if (InstallRequest.HttpRequestHandles.IsEmpty())
 	{
