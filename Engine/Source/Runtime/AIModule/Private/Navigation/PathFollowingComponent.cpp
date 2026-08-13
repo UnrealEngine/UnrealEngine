@@ -900,32 +900,28 @@ void UPathFollowingComponent::SetDestinationActor(const AActor* InDestinationAct
 
 void UPathFollowingComponent::SetMoveSegment(int32 SegmentStartIndex)
 {
-	int32 EndSegmentIndex = SegmentStartIndex + 1;
+	const int32 EndSegmentIndex = SegmentStartIndex + 1;
 	const FNavigationPath* PathInstance = Path.Get();
 	if (PathInstance != nullptr && PathInstance->GetPathPoints().IsValidIndex(SegmentStartIndex) && PathInstance->GetPathPoints().IsValidIndex(EndSegmentIndex))
 	{
-		EndSegmentIndex = DetermineCurrentTargetPathPoint(SegmentStartIndex);
-
 		MoveSegmentStartIndex = SegmentStartIndex;
-		MoveSegmentEndIndex = EndSegmentIndex;
 		const FNavPathPoint& PathPt0 = PathInstance->GetPathPoints()[MoveSegmentStartIndex];
-		const FNavPathPoint& PathPt1 = PathInstance->GetPathPoints()[MoveSegmentEndIndex];
-
 		MoveSegmentStartRef = PathPt0.NodeRef;
-		MoveSegmentEndRef = PathPt1.NodeRef;
-		
-		CurrentDestination = PathInstance->GetPathPointLocation(MoveSegmentEndIndex);
 		const FVector SegmentStart = *PathInstance->GetPathPointLocation(MoveSegmentStartIndex);
-		FVector SegmentEnd = *CurrentDestination;
+
+		MoveSegmentEndIndex = DetermineCurrentTargetPathPoint(SegmentStartIndex);
+		CurrentDestination = PathInstance->GetPathPointLocation(MoveSegmentEndIndex);
 
 		// make sure we have a non-zero direction if still following a valid path
-		if (SegmentStart.Equals(SegmentEnd) && PathInstance->GetPathPoints().IsValidIndex(MoveSegmentEndIndex + 1))
+		if (SegmentStart.Equals(*CurrentDestination) && PathInstance->GetPathPoints().IsValidIndex(MoveSegmentEndIndex + 1))
 		{
-			MoveSegmentEndIndex++;
-
+			++MoveSegmentEndIndex;
 			CurrentDestination = PathInstance->GetPathPointLocation(MoveSegmentEndIndex);
-			SegmentEnd = *CurrentDestination;
 		}
+
+		const FNavPathPoint& PathPt1 = PathInstance->GetPathPoints()[MoveSegmentEndIndex];
+		MoveSegmentEndRef = PathPt1.NodeRef;
+		const FVector SegmentEnd = *CurrentDestination;
 
 		// Check if the next segment is a custom link and has the need to use its own custom reach conditions
 		if (PathPt1.CustomNavLinkId != FNavLinkId::Invalid)
