@@ -3885,7 +3885,7 @@ namespace Chaos
 			const int32 Offset = Solver->IsLegacySolver() ? ParticleRangeId : 0;
 			const TSet<int32>* const DebugFilterSet = Context.Filter.VertexSet.IsEmpty() ? nullptr : Cloth->GetVertexSetByName(Solver, Context.Filter.VertexSet);
 			const int32 GlobalParticleOffset = Solver->GetGlobalParticleOffset(ParticleRangeId);
-			if (const Softs::FXPBDVertexConstraints* const ClothVertexConstraints = ClothConstraints.GetClothVertexSpringConstraints().Get())
+			for (const TSharedPtr<Softs::FXPBDVertexConstraints>& ClothVertexConstraints : ClothConstraints.GetClothVertexSpringConstraintsArray())
 			{
 				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
 				const TArray<TVec2<int32>>& Constraints = ClothVertexConstraints->GetConstraints();
@@ -3913,7 +3913,7 @@ namespace Chaos
 					}
 				}
 			}
-			if (const Softs::FXPBDVertexFaceConstraints* const ClothVertexFaceConstraints = ClothConstraints.GetClothVertexFaceSpringConstraints().Get())
+			for (const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& ClothVertexFaceConstraints : ClothConstraints.GetClothVertexFaceSpringConstraintsArray())
 			{
 				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
 				const TArray<TVec4<int32>>& Constraints = ClothVertexFaceConstraints->GetConstraints();
@@ -3946,7 +3946,7 @@ namespace Chaos
 					}
 				}
 			}
-			if (const Softs::FXPBDFaceConstraints* const ClothFaceConstraints = ClothConstraints.GetClothFaceSpringConstraints().Get())
+			for (const TSharedPtr<Softs::FXPBDFaceConstraints>& ClothFaceConstraints : ClothConstraints.GetClothFaceSpringConstraintsArray())
 			{
 				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
 				const TArray<TVector<int32,6>>& Constraints = ClothFaceConstraints->GetConstraints();
@@ -3983,7 +3983,7 @@ namespace Chaos
 					}
 				}
 			}
-			if (const Softs::FPBDVertexFaceRepulsionConstraints* const RepulsionConstraints = ClothConstraints.GetRepulsionConstraints().Get())
+			for (const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& RepulsionConstraints : ClothConstraints.GetRepulsionConstraintsArray())
 			{
 				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
 				const TArray<TVec4<int32>>& Constraints = RepulsionConstraints->GetConstraints();

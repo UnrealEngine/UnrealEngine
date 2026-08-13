@@ -167,136 +167,6 @@ namespace UE::Chaos::ClothAsset::Private
 		return PropertyBounds;
 	}
 
-	static const TArray<FName> VertexSpringConstraintPropertyNames =
-	{
-		TEXT("VertexSpringExtensionStiffness"),
-		TEXT("VertexSpringCompressionStiffness"),
-		TEXT("VertexSpringDamping"),
-	};
-
-	static const TArray<FName> VertexFaceSpringConstraintPropertyNames =
-	{
-		TEXT("VertexFaceSpringExtensionStiffness"),
-		TEXT("VertexFaceSpringCompressionStiffness"),
-		TEXT("VertexFaceSpringDamping"),
-	};
-
-	static const TArray<FName> FaceSpringConstraintPropertyNames =
-	{
-		TEXT("FaceSpringExtensionStiffness"),
-		TEXT("FaceSpringCompressionStiffness"),
-		TEXT("FaceSpringDamping"),
-	};
-
-	static bool IsSpringConstraintProperty(const FName& PropertyKey)
-	{
-		return VertexSpringConstraintPropertyNames.Contains(PropertyKey) || VertexFaceSpringConstraintPropertyNames.Contains(PropertyKey) || FaceSpringConstraintPropertyNames.Contains(PropertyKey);
-	}
-
-	static void UpdateSpringConstraintWeights(
-		bool bAppendedCloth,
-		const ::Chaos::Softs::FEmbeddedSpringFacade& InSpringFacade,
-		::Chaos::Softs::FEmbeddedSpringFacade& OutSpringFacade,
-		const FConstraintMergeData& ConstraintMergeData,
-		const FVector2f& InPropertyBounds, const FVector2f& OutPropertyBounds,
-		const FVector2f& PropertyBounds, const FName& PropertyName)
-	{
-		if (PropertyBounds[0] == PropertyBounds[1])
-		{
-			// If the low high values of the merged property are the same we don't need to build a weight map
-			return;
-		}
-		using namespace ::Chaos::Softs;
-
-
-		TArrayView<float> WeightMap;
-		TConstArrayView<float> InWeightMap;
-		if (VertexSpringConstraintPropertyNames.Contains(PropertyName))
-		{
-			FEmbeddedSpringConstraintFacade OutConstraintFacade = OutSpringFacade.GetSpringConstraint(ConstraintMergeData.VertexSpringConstraintIndex);
-			check(ConstraintMergeData.OtherVertexSpringConstraintIndex != INDEX_NONE);
-			FEmbeddedSpringConstraintFacade InConstraintFacade = InSpringFacade.GetSpringConstraintConst(ConstraintMergeData.OtherVertexSpringConstraintIndex);
-
-			if (PropertyName == FName(TEXT("VertexSpringExtensionStiffness")))
-			{
-				WeightMap = OutConstraintFacade.GetExtensionStiffness();
-				InWeightMap = InConstraintFacade.GetExtensionStiffnessConst();
-			}
-			else if (PropertyName == FName(TEXT("VertexSpringCompressionStiffness")))
-			{
-				WeightMap = OutConstraintFacade.GetCompressionStiffness();
-				InWeightMap = InConstraintFacade.GetCompressionStiffnessConst();
-			}
-			else
-			{
-				check(PropertyName == FName(TEXT("VertexSpringDamping")));
-				WeightMap = OutConstraintFacade.GetDamping();
-				InWeightMap = InConstraintFacade.GetDampingConst();
-			}
-			const int32 InNumSprings = InConstraintFacade.GetNumSprings();
-			const int32 OutNumSprings = bAppendedCloth ? OutConstraintFacade.GetNumSprings() - InNumSprings : 0;
-			check(OutNumSprings >= 0);
-			FillWeightMap(WeightMap.Left(OutNumSprings), WeightMap.Left(OutNumSprings), PropertyBounds, OutPropertyBounds);
-			FillWeightMap(WeightMap.Right(InNumSprings), InWeightMap, PropertyBounds, InPropertyBounds);
-		}
-		else if (VertexFaceSpringConstraintPropertyNames.Contains(PropertyName))
-		{
-			FEmbeddedSpringConstraintFacade OutConstraintFacade = OutSpringFacade.GetSpringConstraint(ConstraintMergeData.VertexFaceSpringConstraintIndex);
-			check(ConstraintMergeData.OtherVertexFaceSpringConstraintIndex != INDEX_NONE);
-			FEmbeddedSpringConstraintFacade InConstraintFacade = InSpringFacade.GetSpringConstraintConst(ConstraintMergeData.OtherVertexFaceSpringConstraintIndex);
-
-			if (PropertyName == FName(TEXT("VertexFaceSpringExtensionStiffness")))
-			{
-				WeightMap = OutConstraintFacade.GetExtensionStiffness();
-				InWeightMap = InConstraintFacade.GetExtensionStiffnessConst();
-			}
-			else if (PropertyName == FName(TEXT("VertexFaceSpringCompressionStiffness")))
-			{
-				WeightMap = OutConstraintFacade.GetCompressionStiffness();
-				InWeightMap = InConstraintFacade.GetCompressionStiffnessConst();
-			}
-			else
-			{
-				check(PropertyName == FName(TEXT("VertexFaceSpringDamping")));
-				WeightMap = OutConstraintFacade.GetDamping();
-				InWeightMap = InConstraintFacade.GetDampingConst();
-			}
-			const int32 InNumSprings = InConstraintFacade.GetNumSprings();
-			const int32 OutNumSprings = bAppendedCloth ? OutConstraintFacade.GetNumSprings() - InNumSprings : 0;
-			check(OutNumSprings >= 0);
-			FillWeightMap(WeightMap.Left(OutNumSprings), WeightMap.Left(OutNumSprings), PropertyBounds, OutPropertyBounds);
-			FillWeightMap(WeightMap.Right(InNumSprings), InWeightMap, PropertyBounds, InPropertyBounds);
-		}
-		else
-		{
-			FEmbeddedSpringConstraintFacade OutConstraintFacade = OutSpringFacade.GetSpringConstraint(ConstraintMergeData.FaceSpringConstraintIndex);
-			check(ConstraintMergeData.OtherFaceSpringConstraintIndex != INDEX_NONE);
-			FEmbeddedSpringConstraintFacade InConstraintFacade = InSpringFacade.GetSpringConstraintConst(ConstraintMergeData.OtherFaceSpringConstraintIndex);
-
-			if (PropertyName == FName(TEXT("FaceSpringExtensionStiffness")))
-			{
-				WeightMap = OutConstraintFacade.GetExtensionStiffness();
-				InWeightMap = InConstraintFacade.GetExtensionStiffnessConst();
-			}
-			else if (PropertyName == FName(TEXT("FaceSpringCompressionStiffness")))
-			{
-				WeightMap = OutConstraintFacade.GetCompressionStiffness();
-				InWeightMap = InConstraintFacade.GetCompressionStiffnessConst();
-			}
-			else
-			{
-				check(PropertyName == FName(TEXT("FaceSpringDamping")));
-				WeightMap = OutConstraintFacade.GetDamping();
-				InWeightMap = InConstraintFacade.GetDampingConst();
-			}
-			const int32 InNumSprings = InConstraintFacade.GetNumSprings();
-			const int32 OutNumSprings = bAppendedCloth ? OutConstraintFacade.GetNumSprings() - InNumSprings : 0;
-			check(OutNumSprings >= 0);
-			FillWeightMap(WeightMap.Left(OutNumSprings), WeightMap.Left(OutNumSprings), PropertyBounds, OutPropertyBounds);
-			FillWeightMap(WeightMap.Right(InNumSprings), InWeightMap, PropertyBounds, InPropertyBounds);
-		}
-	}
-
 	static ::Chaos::Softs::ECollectionPropertyFlags MergePropertyFlags(
 		const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyFacade,
 			  ::Chaos::Softs::FCollectionPropertyMutableFacade& OutPropertyFacade,
@@ -351,10 +221,7 @@ namespace UE::Chaos::ClothAsset::Private
 		const FCollectionClothConstFacade& InClothFacade,
 			  FCollectionClothFacade& OutClothFacade,
 		const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyFacade,
-			  ::Chaos::Softs::FCollectionPropertyMutableFacade& OutPropertyFacade,
-		const ::Chaos::Softs::FEmbeddedSpringFacade& InSpringFacade,
-			  ::Chaos::Softs::FEmbeddedSpringFacade& OutSpringFacade,
-		const FConstraintMergeData& ConstraintMergeData)
+			  ::Chaos::Softs::FCollectionPropertyMutableFacade& OutPropertyFacade)
 	{
 		const int32 InNumInKeys = InPropertyFacade.Num();
 		TMap<FString,FMergedProperty> MergedPropertyMaps;
@@ -386,19 +253,12 @@ namespace UE::Chaos::ClothAsset::Private
 					OutPropertyFacade.SetFlags(OutKeyIndex, PropertyFlags);
 					OutPropertyFacade.SetWeightedFloatValue(OutKeyIndex, PropertyBounds);
 
-					if (IsSpringConstraintProperty(InPropertyKey))
-					{
-						UpdateSpringConstraintWeights(bAppendedCloth, InSpringFacade, OutSpringFacade, ConstraintMergeData, InPropertyBounds, OutPropertyBounds, PropertyBounds, InPropertyKey);
-					}
-					else
-					{
-						// We keep the string value to be the one in the output if defined
-						const FString WeightMapName = BuildWeightMaps(DataflowNode, bAppendedCloth, InClothFacade, OutClothFacade,
-							InPropertyBounds, OutPropertyBounds, PropertyBounds, InPropertyKey,
-							InPropertyFacade.GetStringValue(InKeyIndex), OutPropertyFacade.GetStringValue(OutKeyIndex), MergedPropertyMaps);
+					// We keep the string value to be the one in the output if defined
+					const FString WeightMapName = BuildWeightMaps(DataflowNode, bAppendedCloth, InClothFacade, OutClothFacade,
+						InPropertyBounds, OutPropertyBounds, PropertyBounds, InPropertyKey,
+						InPropertyFacade.GetStringValue(InKeyIndex), OutPropertyFacade.GetStringValue(OutKeyIndex), MergedPropertyMaps);
 
-						OutPropertyFacade.SetStringValue(OutKeyIndex, WeightMapName);
-					}
+					OutPropertyFacade.SetStringValue(OutKeyIndex, WeightMapName);
 					bOverrideProperty = false;
 				}
 			}
@@ -463,44 +323,15 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 		bAreAnyValid |= SelectionFacade.IsValid();
 
 		FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
-		Private::FConstraintMergeData ConstraintMergeData;
+		TMap<FString, int32> SpringConstraintIndicesByName;
 		if (SpringFacade.IsValid())
 		{
 			for (int32 ConstraintIndex = 0; ConstraintIndex < SpringFacade.GetNumSpringConstraints(); ++ConstraintIndex)
 			{
 				const FEmbeddedSpringConstraintFacade ConstraintFacade = SpringFacade.GetSpringConstraintConst(ConstraintIndex);
-				const FUintVector2 EndPoints = ConstraintFacade.GetConstraintEndPointNumIndices();
-				if (EndPoints == FUintVector2(1, 1))
-				{
-					checkf(ConstraintMergeData.VertexSpringConstraintIndex == INDEX_NONE, TEXT("Multiple vertex spring constraints found"));
-					ConstraintMergeData.VertexSpringConstraintIndex = ConstraintIndex;
-					bAreAnyValid = true;
-				}
-				else if (EndPoints == FUintVector2(1, 3))
-				{
-					const FString& ConstraintName = ConstraintFacade.GetConstraintName();
-					if (ConstraintName == TEXT("VertexFaceRepulsionConstraint"))
-					{
-						checkf(ConstraintMergeData.VertexFaceRepulsionConstraintIndex == INDEX_NONE, TEXT("Multiple vertex-face repulsion constraints found"));
-						ConstraintMergeData.VertexFaceRepulsionConstraintIndex = ConstraintIndex;
-					}
-					else
-					{
-						checkf(ConstraintMergeData.VertexFaceSpringConstraintIndex == INDEX_NONE, TEXT("Multiple vertex-face spring constraints found"));
-						ConstraintMergeData.VertexFaceSpringConstraintIndex = ConstraintIndex;
-					}
-					bAreAnyValid = true;
-				}
-				else if (EndPoints == FUintVector2(3, 3))
-				{
-					checkf(ConstraintMergeData.FaceSpringConstraintIndex == INDEX_NONE, TEXT("Multiple face spring constraints found"));
-					ConstraintMergeData.FaceSpringConstraintIndex = ConstraintIndex;
-					bAreAnyValid = true;
-				}
-				else
-				{
-					checkf(false, TEXT("Unexpected spring constraint type found with end points (%d, %d)"), EndPoints[0], EndPoints[1]);
-				}
+				checkf(!SpringConstraintIndicesByName.Contains(ConstraintFacade.GetConstraintName()), TEXT("Multiple spring constraint sets with the same name found"));
+				SpringConstraintIndicesByName.Add(ConstraintFacade.GetConstraintName(), ConstraintIndex);
+				bAreAnyValid = true;
 			}
 		}
 
@@ -585,97 +416,26 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 			}
 
 			// Append springs (with offsets)
-			ConstraintMergeData.ResetOtherData();
 			if (bAppendedCloth && OtherEmbeddedSpringFacade.IsValid())
 			{
 				for (int32 ConstraintIndex = 0; ConstraintIndex < OtherEmbeddedSpringFacade.GetNumSpringConstraints(); ++ConstraintIndex)
 				{
 					const FEmbeddedSpringConstraintFacade OtherConstraintFacade = OtherEmbeddedSpringFacade.GetSpringConstraintConst(ConstraintIndex);
-					const FUintVector2 EndPoints = OtherConstraintFacade.GetConstraintEndPointNumIndices();
-					if (EndPoints == FUintVector2(1, 1))
+					if (const int32* const ExistingConstraintIndex = SpringConstraintIndicesByName.Find(OtherConstraintFacade.GetConstraintName()))
 					{
-						checkf(ConstraintMergeData.OtherVertexSpringConstraintIndex == INDEX_NONE, TEXT("Multiple vertex spring constraints found"));
-						ConstraintMergeData.OtherVertexSpringConstraintIndex = ConstraintIndex;
-						if (ConstraintMergeData.VertexSpringConstraintIndex == INDEX_NONE)
-						{
-							// Create new constraint.
-							FEmbeddedSpringConstraintFacade NewConstraintFacade = SpringFacade.AddGetSpringConstraint();
-							NewConstraintFacade.Initialize(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-							ConstraintMergeData.VertexSpringConstraintIndex = NewConstraintFacade.GetConstraintIndex();
-						}
-						else
-						{
-							// Append to existing constraint
-							FEmbeddedSpringConstraintFacade ConstraintFacade = SpringFacade.GetSpringConstraint(ConstraintMergeData.VertexSpringConstraintIndex);
-							ConstraintFacade.Append(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-						}
-
-						bAreAnyValid = true;
-					}
-					else if (EndPoints == FUintVector2(1, 3))
-					{
-						const FString& ConstraintName = OtherConstraintFacade.GetConstraintName();
-						if (ConstraintName == TEXT("VertexFaceRepulsionConstraint"))
-						{
-							checkf(ConstraintMergeData.OtherVertexFaceRepulsionConstraintIndex == INDEX_NONE, TEXT("Multiple vertex-face repulsion constraints found"));
-							ConstraintMergeData.OtherVertexFaceRepulsionConstraintIndex = ConstraintIndex;
-							if (ConstraintMergeData.VertexFaceRepulsionConstraintIndex == INDEX_NONE)
-							{
-								// Create new constraint.
-								FEmbeddedSpringConstraintFacade NewConstraintFacade = SpringFacade.AddGetSpringConstraint();
-								NewConstraintFacade.Initialize(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-								ConstraintMergeData.VertexFaceRepulsionConstraintIndex = NewConstraintFacade.GetConstraintIndex();
-							}
-							else
-							{
-								// Append to existing constraint
-								FEmbeddedSpringConstraintFacade ConstraintFacade = SpringFacade.GetSpringConstraint(ConstraintMergeData.VertexFaceRepulsionConstraintIndex);
-								ConstraintFacade.Append(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-							}
-						}
-						else
-						{
-							checkf(ConstraintMergeData.OtherVertexFaceSpringConstraintIndex == INDEX_NONE, TEXT("Multiple vertex-face spring constraints found"));
-							ConstraintMergeData.OtherVertexFaceSpringConstraintIndex = ConstraintIndex;
-							if (ConstraintMergeData.VertexFaceSpringConstraintIndex == INDEX_NONE)
-							{
-								// Create new constraint.
-								FEmbeddedSpringConstraintFacade NewConstraintFacade = SpringFacade.AddGetSpringConstraint();
-								NewConstraintFacade.Initialize(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-								ConstraintMergeData.VertexFaceSpringConstraintIndex = NewConstraintFacade.GetConstraintIndex();
-							}
-							else
-							{
-								// Append to existing constraint
-								FEmbeddedSpringConstraintFacade ConstraintFacade = SpringFacade.GetSpringConstraint(ConstraintMergeData.VertexFaceSpringConstraintIndex);
-								ConstraintFacade.Append(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-							}
-						}
-						bAreAnyValid = true;
-					}
-					else if (EndPoints == FUintVector2(3, 3))
-					{
-						checkf(ConstraintMergeData.OtherFaceSpringConstraintIndex == INDEX_NONE, TEXT("Multiple face spring constraints found"));
-						ConstraintMergeData.OtherFaceSpringConstraintIndex = ConstraintIndex;
-						if (ConstraintMergeData.FaceSpringConstraintIndex == INDEX_NONE)
-						{
-							// Create new constraint.
-							FEmbeddedSpringConstraintFacade NewConstraintFacade = SpringFacade.AddGetSpringConstraint();
-							NewConstraintFacade.Initialize(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-							ConstraintMergeData.FaceSpringConstraintIndex = NewConstraintFacade.GetConstraintIndex();
-						}
-						else
-						{
-							// Append to existing constraint
-							FEmbeddedSpringConstraintFacade ConstraintFacade = SpringFacade.GetSpringConstraint(ConstraintMergeData.FaceSpringConstraintIndex);
-							ConstraintFacade.Append(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
-						}
-						bAreAnyValid = true;
+						// Append to the same-named existing constraint set.
+						FEmbeddedSpringConstraintFacade ConstraintFacade = SpringFacade.GetSpringConstraint(*ExistingConstraintIndex);
+						checkf(ConstraintFacade.GetConstraintEndPointNumIndices() == OtherConstraintFacade.GetConstraintEndPointNumIndices(), TEXT("Mismatched end point counts on same-named spring constraint sets"));
+						ConstraintFacade.Append(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
 					}
 					else
 					{
-						checkf(false, TEXT("Unexpected spring constraint type found with end points (%d, %d)"), EndPoints[0], EndPoints[1]);
+						// Create a new constraint set.
+						FEmbeddedSpringConstraintFacade NewConstraintFacade = SpringFacade.AddGetSpringConstraint();
+						NewConstraintFacade.Initialize(OtherConstraintFacade, GroupNameOffsets[ClothCollectionGroup::SimVertices3D]);
+						SpringConstraintIndicesByName.Add(OtherConstraintFacade.GetConstraintName(), NewConstraintFacade.GetConstraintIndex());
 					}
+					bAreAnyValid = true;
 				}
 			}
 
@@ -692,7 +452,7 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 				}
 				else
 				{
-					Private::AppendInputProperties(*this, bAppendedCloth, OtherClothFacade, ClothFacade, OtherPropertyFacade, PropertyFacade, OtherEmbeddedSpringFacade, SpringFacade, ConstraintMergeData);
+					Private::AppendInputProperties(*this, bAppendedCloth, OtherClothFacade, ClothFacade, OtherPropertyFacade, PropertyFacade);
 				}
 				bAreAnyValid = true;
 			}
@@ -993,7 +753,7 @@ void FChaosClothAssetMergeClothCollectionsNode::Evaluate(UE::Dataflow::FContext&
 				}
 				else
 				{
-					Private::AppendInputProperties(*this, bAppendedCloth, OtherClothFacade, ClothFacade, OtherPropertyFacade, PropertyFacade, OtherEmbeddedSpringFacade, SpringFacade, ConstraintMergeData);
+					Private::AppendInputProperties(*this, bAppendedCloth, OtherClothFacade, ClothFacade, OtherPropertyFacade, PropertyFacade);
 				}
 				bAreAnyValid = true;
 			}

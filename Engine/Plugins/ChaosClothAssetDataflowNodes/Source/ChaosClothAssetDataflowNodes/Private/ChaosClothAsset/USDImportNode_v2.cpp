@@ -483,9 +483,6 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 			SpringConstraintFacade.Initialize(
 				TConstArrayView<FIntVector2>(),
 				TConstArrayView<float>(),
-				TConstArrayView<float>(),
-				TConstArrayView<float>(),
-				TConstArrayView<float>(),
 				TEXT("VertexSpringConstraint"));
 
 			for (int32 ConstraintIndex = 0; ConstraintIndex < UsdClothDataSpringFacade.GetNumSpringConstraints(); ++ConstraintIndex)

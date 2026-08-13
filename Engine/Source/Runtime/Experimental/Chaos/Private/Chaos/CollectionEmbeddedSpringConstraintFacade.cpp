@@ -134,7 +134,9 @@ namespace Chaos::Softs
 
 	// Attributes
 	const FName FEmbeddedSpringBaseFacade::SpringLength(TEXT("SpringLength"));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FName FEmbeddedSpringBaseFacade::CompressionStiffness(TEXT("CompressionStiffness"));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const FName FEmbeddedSpringBaseFacade::SpringConstraintGroupName(TEXT("SpringConstraint"));
 	const FName FEmbeddedSpringBaseFacade::ConstraintStart(TEXT("ConstraintStart"));
@@ -142,6 +144,7 @@ namespace Chaos::Softs
 	const FName FEmbeddedSpringBaseFacade::ConstraintEndPointNumIndices(TEXT("ConstraintEndPointNumIndices"));
 	const FName FEmbeddedSpringBaseFacade::ConstraintName(TEXT("ConstraintName"));
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // CompressionStiffnessAttribute
 	FEmbeddedSpringBaseFacade::FEmbeddedSpringBaseFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
 		: FPositionTargetFacade(InCollection, InVerticesGroup)
 		, SpringLengthAttribute(InCollection, SpringLength, GroupName)
@@ -165,13 +168,34 @@ namespace Chaos::Softs
 		, ConstraintNameAttribute(InCollection, ConstraintName, SpringConstraintGroupName)
 	{
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FEmbeddedSpringBaseFacade::IsValid() const
 	{
 		return FPositionTargetFacade::IsValid()
-			&& SpringLengthAttribute.IsValid() && CompressionStiffnessAttribute.IsValid()
+			&& SpringLengthAttribute.IsValid()
 			&& ConstraintStartAttribute.IsValid() && ConstraintEndAttribute.IsValid()
 			&& ConstraintEndPointNumIndicesAttribute.IsValid() && ConstraintNameAttribute.IsValid();
+	}
+
+	FString FEmbeddedSpringBaseFacade::MakeConstraintSetName(const FString& BaseConstraintName, const FString& SetName)
+	{
+		return SetName.IsEmpty() ? BaseConstraintName : BaseConstraintName + TEXT("_") + SetName;
+	}
+
+	FString FEmbeddedSpringBaseFacade::GetConstraintSetNameSuffix(const FString& InConstraintName, const FString& BaseConstraintName)
+	{
+		if (!ensureMsgf(IsConstraintSetOfType(InConstraintName, BaseConstraintName),
+			TEXT("Constraint set name '%s' does not match base constraint name '%s'."), *InConstraintName, *BaseConstraintName))
+		{
+			return FString();
+		}
+		return InConstraintName.RightChop(BaseConstraintName.Len());
+	}
+
+	bool FEmbeddedSpringBaseFacade::IsConstraintSetOfType(const FString& InConstraintName, const FString& BaseConstraintName)
+	{
+		return InConstraintName == BaseConstraintName || InConstraintName.StartsWith(BaseConstraintName + TEXT("_"));
 	}
 
 	void FEmbeddedSpringBaseFacade::DefineSchema()
@@ -180,7 +204,6 @@ namespace Chaos::Softs
 		FPositionTargetFacade::DefineSchema();
 
 		SpringLengthAttribute.Add();
-		CompressionStiffnessAttribute.Add();
 
 		ConstraintStartAttribute.Add();
 		ConstraintEndAttribute.Add();
@@ -430,8 +453,7 @@ namespace Chaos::Softs
 		}
 	}
 
-	void FEmbeddedSpringConstraintFacade::Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
-		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight, const FString& InConstraintName)
+	void FEmbeddedSpringConstraintFacade::Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength, const FString& InConstraintName)
 	{
 		check(!IsConst());
 		Reset();
@@ -439,11 +461,10 @@ namespace Chaos::Softs
 		//~ Spring Constraint Group
 		SetConstraintEndPointNumIndices(FUintVector2(1, 1));
 		SetConstraintName(InConstraintName);
-		Append(EndPoints, InSpringLength, InExtensionStiffnessWeight, InCompressionStiffnessWeight, InDampingWeight);
+		Append(EndPoints, InSpringLength);
 	}
 
-	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<FIntVector2>&EndPoints, const TConstArrayView<float>&InSpringLength,
-		const TConstArrayView<float>&InExtensionStiffnessWeight, const TConstArrayView<float>&InCompressionStiffnessWeight, const TConstArrayView<float>&InDampingWeight)
+	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength)
 	{
 		if (GetConstraintEndPointNumIndices() != FUintVector2(1, 1))
 		{
@@ -461,9 +482,6 @@ namespace Chaos::Softs
 		TArrayView<TArray<float>> SourceWeightArray = GetSourceWeights().Right(InNumSprings);
 		TArrayView<TArray<float>> TargetWeightArray = GetTargetWeights().Right(InNumSprings);
 		TArrayView<float> SpringLengthArray = GetSpringLength().Right(InNumSprings);
-		TArrayView<float> ExtensionStiffnessArray = GetExtensionStiffness().Right(InNumSprings);
-		TArrayView<float> CompressionStiffnessArray = GetCompressionStiffness().Right(InNumSprings);
-		TArrayView<float> DampingArray = GetDamping().Right(InNumSprings);
 		for (int32 SpringIdx = 0; SpringIdx < InNumSprings; ++SpringIdx)
 		{
 			SourceIndexArray[SpringIdx] = { EndPoints[SpringIdx][0] };
@@ -471,16 +489,12 @@ namespace Chaos::Softs
 			SourceWeightArray[SpringIdx] = { 1.f };
 			TargetWeightArray[SpringIdx] = { 1.f };
 			SpringLengthArray[SpringIdx] = InSpringLength[SpringIdx];
-			ExtensionStiffnessArray[SpringIdx] = InExtensionStiffnessWeight.IsValidIndex(SpringIdx) ? InExtensionStiffnessWeight[SpringIdx] : 0.f;
-			CompressionStiffnessArray[SpringIdx] = InCompressionStiffnessWeight.IsValidIndex(SpringIdx) ? InCompressionStiffnessWeight[SpringIdx] : 0.f;
-			DampingArray[SpringIdx] = InDampingWeight.IsValidIndex(SpringIdx) ? InDampingWeight[SpringIdx] : 0.f;
 		}
 	}
 
 	void FEmbeddedSpringConstraintFacade::Initialize(const FUintVector2& EndPointNumIndices, const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
 		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
-		const TConstArrayView<float>& InSpringLength,
-		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight, const FString& InConstraintName)
+		const TConstArrayView<float>& InSpringLength, const FString& InConstraintName)
 	{
 		check(!IsConst());
 		Reset();
@@ -489,13 +503,12 @@ namespace Chaos::Softs
 		SetConstraintEndPointNumIndices(EndPointNumIndices);
 		SetConstraintName(InConstraintName);
 
-		Append(InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLength, InExtensionStiffnessWeight, InCompressionStiffnessWeight, InDampingWeight);
+		Append(InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLength);
 	}
 
 	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
 		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
-		const TConstArrayView<float>& InSpringLength,
-		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight)
+		const TConstArrayView<float>& InSpringLength)
 	{
 
 		const int32 OrigNumSprings = GetNumSprings();
@@ -508,17 +521,11 @@ namespace Chaos::Softs
 		check(InNumSprings == InSpringLength.Num());
 		SetNumSprings(OrigNumSprings + InNumSprings);
 		TArrayView<float> SpringLengthArray = GetSpringLength().Right(InNumSprings);
-		TArrayView<float> ExtensionStiffnessArray = GetExtensionStiffness().Right(InNumSprings);
-		TArrayView<float> CompressionStiffnessArray = GetCompressionStiffness().Right(InNumSprings);
-		TArrayView<float> DampingArray = GetDamping().Right(InNumSprings);
 		for (int32 SpringIdx = 0; SpringIdx < InNumSprings; ++SpringIdx)
 		{
 			SetIndicesAndWeights(SpringIdx + OrigNumSprings, TConstArrayView<int32>(InSourceIndices[SpringIdx]), TConstArrayView<float>(InSourceWeights[SpringIdx]),
 				TConstArrayView<int32>(InTargetIndices[SpringIdx]), TConstArrayView<float>(InTargetWeights[SpringIdx]));
 			SpringLengthArray[SpringIdx] = InSpringLength[SpringIdx];
-			ExtensionStiffnessArray[SpringIdx] = InExtensionStiffnessWeight.IsValidIndex(SpringIdx) ? InExtensionStiffnessWeight[SpringIdx] : 0.f;
-			CompressionStiffnessArray[SpringIdx] = InCompressionStiffnessWeight.IsValidIndex(SpringIdx) ? InCompressionStiffnessWeight[SpringIdx] : 0.f;
-			DampingArray[SpringIdx] = InDampingWeight.IsValidIndex(SpringIdx) ? InDampingWeight[SpringIdx] : 0.f;
 		}
 	}
 
@@ -539,9 +546,6 @@ namespace Chaos::Softs
 		Private::CopyArrayViewData(GetSourceWeights(), Other.GetSourceWeightsConst());
 		Private::CopyArrayViewData(GetTargetWeights(), Other.GetTargetWeightsConst());
 		Private::CopyArrayViewData(GetSpringLength(), Other.GetSpringLengthConst());
-		Private::CopyArrayViewData(GetExtensionStiffness(), Other.GetExtensionStiffnessConst());
-		Private::CopyArrayViewData(GetCompressionStiffness(), Other.GetCompressionStiffnessConst());
-		Private::CopyArrayViewData(GetDamping(), Other.GetDampingConst());
 	}
 
 	void FEmbeddedSpringConstraintFacade::Append(const FEmbeddedSpringConstraintFacade& Other, const int32 VertexOffset)
@@ -564,9 +568,6 @@ namespace Chaos::Softs
 		Private::CopyArrayViewData(TArrayView<TArray<float>>(GetSourceWeights().GetData() + OrigNumSprings, OtherNumSprings), Other.GetSourceWeightsConst());
 		Private::CopyArrayViewData(TArrayView<TArray<float>>(GetTargetWeights().GetData() + OrigNumSprings, OtherNumSprings), Other.GetTargetWeightsConst());
 		Private::CopyArrayViewData(TArrayView<float>(GetSpringLength().GetData() + OrigNumSprings, OtherNumSprings), Other.GetSpringLengthConst());
-		Private::CopyArrayViewData(TArrayView<float>(GetExtensionStiffness().GetData() + OrigNumSprings, OtherNumSprings), Other.GetExtensionStiffnessConst());
-		Private::CopyArrayViewData(TArrayView<float>(GetCompressionStiffness().GetData() + OrigNumSprings, OtherNumSprings), Other.GetCompressionStiffnessConst());
-		Private::CopyArrayViewData(TArrayView<float>(GetDamping().GetData() + OrigNumSprings, OtherNumSprings), Other.GetDampingConst());
 	}
 
 	TArrayView<float> FEmbeddedSpringConstraintFacade::GetSpringLength()
@@ -577,6 +578,43 @@ namespace Chaos::Softs
 	TConstArrayView<float> FEmbeddedSpringConstraintFacade::GetSpringLengthConst() const
 	{
 		return Private::GetConstArrayView(SpringLengthAttribute, ConstraintStartAttribute, ConstraintEndAttribute, ConstraintIndex);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	void FEmbeddedSpringConstraintFacade::Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight, const FString& InConstraintName)
+	{
+		ensureMsgf(InExtensionStiffnessWeight.IsEmpty() && InCompressionStiffnessWeight.IsEmpty() && InDampingWeight.IsEmpty(),
+			TEXT("Per-spring stiffness and damping weights are ignored; author stiffness weight maps on the config nodes instead."));
+		Initialize(EndPoints, InSpringLength, InConstraintName);
+	}
+
+	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight)
+	{
+		ensureMsgf(InExtensionStiffnessWeight.IsEmpty() && InCompressionStiffnessWeight.IsEmpty() && InDampingWeight.IsEmpty(),
+			TEXT("Per-spring stiffness and damping weights are ignored; author stiffness weight maps on the config nodes instead."));
+		Append(EndPoints, InSpringLength);
+	}
+
+	void FEmbeddedSpringConstraintFacade::Initialize(const FUintVector2& EndPointNumIndices, const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
+		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+		const TConstArrayView<float>& InSpringLength,
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight, const FString& InConstraintName)
+	{
+		ensureMsgf(InExtensionStiffnessWeight.IsEmpty() && InCompressionStiffnessWeight.IsEmpty() && InDampingWeight.IsEmpty(),
+			TEXT("Per-spring stiffness and damping weights are ignored; author stiffness weight maps on the config nodes instead."));
+		Initialize(EndPointNumIndices, InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLength, InConstraintName);
+	}
+
+	void FEmbeddedSpringConstraintFacade::Append(const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
+		const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+		const TConstArrayView<float>& InSpringLength,
+		const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight, const TConstArrayView<float>& InDampingWeight)
+	{
+		ensureMsgf(InExtensionStiffnessWeight.IsEmpty() && InCompressionStiffnessWeight.IsEmpty() && InDampingWeight.IsEmpty(),
+			TEXT("Per-spring stiffness and damping weights are ignored; author stiffness weight maps on the config nodes instead."));
+		Append(InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLength);
 	}
 
 	TArrayView<float> FEmbeddedSpringConstraintFacade::GetExtensionStiffness()
@@ -608,6 +646,7 @@ namespace Chaos::Softs
 	{
 		return Private::GetConstArrayView(DampingAttribute, ConstraintStartAttribute, ConstraintEndAttribute, ConstraintIndex);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArrayView<TArray<int32>> FEmbeddedSpringConstraintFacade::GetSourceIndex()
 	{
@@ -666,9 +705,6 @@ namespace Chaos::Softs
 		Hash = GetArrayHash(GetTargetIndexConst().GetData(), GetTargetIndexConst().Num(), Hash);
 		Hash = GetArrayHash(GetTargetWeightsConst().GetData(), GetTargetWeightsConst().Num(), Hash);
 		Hash = GetArrayHash(GetSpringLengthConst().GetData(), GetSpringLengthConst().Num(), Hash);
-		Hash = GetArrayHash(GetExtensionStiffnessConst().GetData(), GetExtensionStiffnessConst().Num(), Hash);
-		Hash = GetArrayHash(GetCompressionStiffnessConst().GetData(), GetCompressionStiffnessConst().Num(), Hash);
-		Hash = GetArrayHash(GetDampingConst().GetData(), GetDampingConst().Num(), Hash);
 		return Hash;
 	}
 

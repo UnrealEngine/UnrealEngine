@@ -7,6 +7,7 @@
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/SoftsSpring.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 
 namespace Chaos
 {
@@ -49,6 +50,7 @@ namespace Chaos::Softs
 		static constexpr int32 N = Source + Target;
 		static constexpr bool bCanUseISPC = INTEL_ISPC && TIsXPBDEmbeddedSpringSizePrecompiled<Source, Target>::Value;
 
+		/** The vertex maps are per-vertex weights in [0,1] averaged onto each spring to select within the corresponding low-high parameter range. */
 		TXPBDEmbeddedSpringConstraints(
 			const FSolverParticlesRange& Particles,
 			const TConstArrayView<TArray<int32>>& InSourceIndices,
@@ -56,9 +58,9 @@ namespace Chaos::Softs
 			const TConstArrayView<TArray<int32>>& InTargetIndices,
 			const TConstArrayView<TArray<FRealSingle>>& InTargetWeights,
 			const TConstArrayView<FRealSingle>& InSpringLengths,
-			const TConstArrayView<FRealSingle>& InExtensionStiffnessMultipliers,
-			const TConstArrayView<FRealSingle>& InCompressionStiffnessMultipliers,
-			const TConstArrayView<FRealSingle>& InDampingMultipliers,
+			const TConstArrayView<FRealSingle>& InExtensionStiffnessVertexMap,
+			const TConstArrayView<FRealSingle>& InCompressionStiffnessVertexMap,
+			const TConstArrayView<FRealSingle>& InDampingVertexMap,
 			const FSolverVec2& InExtensionStiffness,
 			const FSolverVec2& InCompressionStiffness,
 			const FSolverVec2& InDampingRatio);
@@ -103,7 +105,8 @@ namespace Chaos::Softs
 
 	private:
 
-		void InitColorAndRemap(const FSolverParticlesRange& Particles);
+		/** Average a per-vertex weight map into per-spring multipliers using the endpoint barycentric weights (empty result when the map size doesn't match the particle range). */
+		TArray<FRealSingle> ComputePerSpringMultipliers(const TConstArrayView<FRealSingle>& VertexWeightMap, const FSolverParticlesRange& Particles) const;
 
 #if INTEL_ISPC
 		void InitColor(const FSolverParticlesRange& Particles);
@@ -115,8 +118,6 @@ namespace Chaos::Softs
 		TArray<TVector<FSolverReal, N>> Weights; // Weights for Targets are -TargetWeight
 		TArray<FSolverReal> SpringLengths;
 
-		TArray<int32> OrigMapToReordered; // Constraints can be trimmed and reordered for coloring.
-
 		mutable TArray<FSolverReal> Lambdas;
 		mutable TArray<FSolverReal> LambdasDamping;
 		TArray<int32> ConstraintsPerColorStartIndex; // Constraints are ordered so each batch is contiguous. This is ColorNum + 1 length so it can be used as start and end.
@@ -127,17 +128,39 @@ namespace Chaos::Softs
 		FPBDFlatWeightMap DampingRatio;
 	};
 
+	/** Property key names for one embedded spring constraint set, derived from the set's constraint name. */
+	struct FEmbeddedSpringSetPropertyKeys
+	{
+		FName ExtensionStiffnessName;
+		FName CompressionStiffnessName;
+		FName DampingName;
+	};
+
 	class FXPBDVertexConstraints : public TXPBDEmbeddedSpringConstraints<1, 1>
 	{
 	public:
 		static constexpr FSolverReal DefaultStiffness = (FSolverReal)100.;
 		static constexpr FSolverReal DefaultDamping = (FSolverReal)1.;
 
+		/** Base constraint set name; a named set appends "_<SetName>" to it and to its property keys. */
+		static CHAOS_API const FString ConstraintNameBase;
+
+		static CHAOS_API bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName);
+
+		UE_DEPRECATED(6.0, "Use IsEnabled with the constraint set name instead.")
 		static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 		{
-			return IsVertexSpringExtensionStiffnessEnabled(PropertyCollection, false);
+			return IsEnabled(PropertyCollection, ConstraintNameBase);
 		}
 
+		CHAOS_API FXPBDVertexConstraints(
+			const FSolverParticlesRange& Particles,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade
+		);
+
+		UE_DEPRECATED(6.0, "Use the constructor taking WeightMaps instead.")
 		CHAOS_API FXPBDVertexConstraints(
 			const FSolverParticlesRange& Particles,
 			const FCollectionPropertyConstFacade& PropertyCollection,
@@ -145,11 +168,18 @@ namespace Chaos::Softs
 		);
 
 		CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection);
-	
+
 	private:
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexSpringExtensionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexSpringCompressionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexSpringDamping, float);
+		FXPBDVertexConstraints(
+			const FSolverParticlesRange& Particles,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade,
+			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
+
+		int32 ExtensionStiffnessIndex = INDEX_NONE;
+		int32 CompressionStiffnessIndex = INDEX_NONE;
+		int32 DampingIndex = INDEX_NONE;
 	};
 
 	class FXPBDVertexFaceConstraints : public TXPBDEmbeddedSpringConstraints<1, 3>
@@ -158,11 +188,25 @@ namespace Chaos::Softs
 		static constexpr FSolverReal DefaultStiffness = (FSolverReal)100.;
 		static constexpr FSolverReal DefaultDamping = (FSolverReal)1.;
 
+		/** Base constraint set name; a named set appends "_<SetName>" to it and to its property keys. */
+		static CHAOS_API const FString ConstraintNameBase;
+
+		static CHAOS_API bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName);
+
+		UE_DEPRECATED(6.0, "Use IsEnabled with the constraint set name instead.")
 		static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 		{
-			return IsVertexFaceSpringExtensionStiffnessEnabled(PropertyCollection, false);
+			return IsEnabled(PropertyCollection, ConstraintNameBase);
 		}
 
+		CHAOS_API FXPBDVertexFaceConstraints(
+			const FSolverParticlesRange& Particles,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade
+		);
+
+		UE_DEPRECATED(6.0, "Use the constructor taking WeightMaps instead.")
 		CHAOS_API FXPBDVertexFaceConstraints(
 			const FSolverParticlesRange& Particles,
 			const FCollectionPropertyConstFacade& PropertyCollection,
@@ -172,9 +216,16 @@ namespace Chaos::Softs
 		CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection);
 
 	private:
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexFaceSpringExtensionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexFaceSpringCompressionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexFaceSpringDamping, float);
+		FXPBDVertexFaceConstraints(
+			const FSolverParticlesRange& Particles,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade,
+			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
+
+		int32 ExtensionStiffnessIndex = INDEX_NONE;
+		int32 CompressionStiffnessIndex = INDEX_NONE;
+		int32 DampingIndex = INDEX_NONE;
 	};
 
 	class FXPBDFaceConstraints : public TXPBDEmbeddedSpringConstraints<3, 3>
@@ -183,11 +234,25 @@ namespace Chaos::Softs
 		static constexpr FSolverReal DefaultStiffness = (FSolverReal)100.;
 		static constexpr FSolverReal DefaultDamping = (FSolverReal)1.;
 
+		/** Base constraint set name; a named set appends "_<SetName>" to it and to its property keys. */
+		static CHAOS_API const FString ConstraintNameBase;
+
+		static CHAOS_API bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName);
+
+		UE_DEPRECATED(6.0, "Use IsEnabled with the constraint set name instead.")
 		static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 		{
-			return IsFaceSpringExtensionStiffnessEnabled(PropertyCollection, false);
+			return IsEnabled(PropertyCollection, ConstraintNameBase);
 		}
 
+		CHAOS_API FXPBDFaceConstraints(
+			const FSolverParticlesRange& Particles,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade
+		);
+
+		UE_DEPRECATED(6.0, "Use the constructor taking WeightMaps instead.")
 		CHAOS_API FXPBDFaceConstraints(
 			const FSolverParticlesRange& Particles,
 			const FCollectionPropertyConstFacade& PropertyCollection,
@@ -197,9 +262,16 @@ namespace Chaos::Softs
 		CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection);
 
 	private:
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(FaceSpringExtensionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(FaceSpringCompressionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(FaceSpringDamping, float);
+		FXPBDFaceConstraints(
+			const FSolverParticlesRange& Particles,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade,
+			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
+
+		int32 ExtensionStiffnessIndex = INDEX_NONE;
+		int32 CompressionStiffnessIndex = INDEX_NONE;
+		int32 DampingIndex = INDEX_NONE;
 	};
 }  // End namespace Chaos::Softs
 

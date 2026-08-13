@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "ChaosClothAsset/SimulationBaseConfigNode.h"
+#include "ChaosClothAsset/WeightedValue.h"
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "SimulationClothVertexSpringConfigNode.generated.h"
@@ -41,7 +42,109 @@ struct FChaosClothAssetSimulationClothVertexSpringConstructionSet
 
 /** Node for creating vertex-vertex constraints and setting their simulation properties.*/
 USTRUCT(Meta = (DataflowCloth, Experimental))
-struct FChaosClothAssetSimulationClothVertexSpringConfigNode final : public FChaosClothAssetSimulationBaseConfigNode
+struct FChaosClothAssetSimulationClothVertexSpringConfigNode_v2 final : public FChaosClothAssetSimulationBaseConfigNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetSimulationClothVertexSpringConfigNode_v2, "SimulationClothVertexSpringConfig", "Cloth", "Cloth Simulation Vertex Spring")
+
+public:
+
+	FChaosClothAssetSimulationClothVertexSpringConfigNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	//~ Begin FDataflowNode interface
+	virtual TArray<UE::Dataflow::FPin> AddPins() override;
+	virtual bool CanAddPin() const override
+	{
+		return true;
+	}
+	virtual bool CanRemovePin() const override
+	{
+		return ConstructionSets.Num() > NumInitialConstructionSets;
+	}
+	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const override;
+	virtual void OnPinRemoved(const UE::Dataflow::FPin& Pin) override;
+	virtual void PostSerialize(const FArchive& Ar) override;
+	//~ End FDataflowNode interface
+
+	//~ Begin FChaosClothAssetSimulationBaseConfigNode interface
+	virtual void AddProperties(FPropertyHelper& PropertyHelper) const override;
+	virtual void EvaluateClothCollection(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection) const override;
+	//~ End FChaosClothAssetSimulationBaseConfigNode interface
+
+	UE::Dataflow::TConnectionReference<FString> GetSourceConnectionReference(int32 Index) const;
+	UE::Dataflow::TConnectionReference<FString> GetTargetConnectionReference(int32 Index) const;
+
+	static constexpr int32 NumRequiredInputs = 4; // non-construction set inputs
+	static constexpr int32 NumInitialConstructionSets = 1;
+
+	void CreateConstraints(UE::Dataflow::FContext& Context);
+
+	struct FConstructionSetData
+	{
+		FName SourceSetName;
+		FName TargetSetName;
+		EChaosClothAssetClothVertexSpringConstructionMethod ConstructionMethod;
+	};
+	TArray<FConstructionSetData> GetConstructionSetData(UE::Dataflow::FContext& Context) const;
+
+	/**
+	 * Optional name of the constraint set this node contributes to.
+	 * Nodes sharing a set name append their springs into one set with shared stiffness properties (a warning is emitted when that happens),
+	 * while different names create fully independent sets with independent properties.
+	 * A named set registers its properties with an "_<SetName>" suffix, e.g. "VertexSpringExtensionStiffness_<SetName>", which is the name to use with the Cloth Asset Interactor.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Spring Properties")
+	FString ConstraintSetName;
+
+	/**
+	 * Extension Stiffness is the spring stiffness applied when the spring is currently longer than its rest length.
+	 * If a valid weight map is found with the given Weight Map name, the per-vertex weights are averaged over each spring's end points
+	 * to interpolate between the Low and High values, otherwise the Low value is used for all springs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Spring Properties", Meta = (UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "10000000", InteractorName = "VertexSpringExtensionStiffness"))
+	FChaosClothAssetWeightedValue VertexSpringExtensionStiffness = { true, 100.f, 100.f, TEXT("VertexSpringExtensionStiffness") };
+
+	/**
+	 * Compression Stiffness is the spring stiffness applied when the spring is currently shorter than its rest length.
+	 * If a valid weight map is found with the given Weight Map name, the per-vertex weights are averaged over each spring's end points
+	 * to interpolate between the Low and High values, otherwise the Low value is used for all springs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Spring Properties", Meta = (UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "10000000", InteractorName = "VertexSpringCompressionStiffness"))
+	FChaosClothAssetWeightedValue VertexSpringCompressionStiffness = { true, 100.f, 100.f, TEXT("VertexSpringCompressionStiffness") };
+
+	/**
+	 * This damping is relative to critical damping.
+	 * If a valid weight map is found with the given Weight Map name, the per-vertex weights are averaged over each spring's end points
+	 * to interpolate between the Low and High values, otherwise the Low value is used for all springs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Spring Properties", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "1000", InteractorName = "VertexSpringDamping"))
+	FChaosClothAssetWeightedValue VertexSpringDamping = { true, 0.f, 0.f, TEXT("VertexSpringDamping") };
+
+	/** Construction data for procedurally generating constraints.*/
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Cloth Vertex Spring Construction", Meta = (SkipInDisplayNameChain))
+	TArray<FChaosClothAssetSimulationClothVertexSpringConstructionSet> ConstructionSets;
+
+	/** Scale applied to the rest lengths of the springs. A value of 1 will preserve the distance in the rest collection. */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Spring Construction", Meta = (ClampMin = "0", UIMax = "10"))
+	float RestLengthScale = 1.f;
+
+	/** Click on this button to generate constraints from the construction data. */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Spring Construction", Meta = (DisplayName = "Generate Constraints"))
+	FDataflowFunctionProperty GenerateConstraints;
+
+	/** Raw constraint end point data. Modify at your own risk.*/
+	UPROPERTY(EditAnywhere, Category = "Advanced")
+	TArray<FIntVector2> ConstraintVertices;
+
+	/** Raw constraint rest length data. Modify at your own risk.*/
+	UPROPERTY(EditAnywhere, Category = "Advanced")
+	TArray<float> RestLengths;
+};
+
+/** Node for creating vertex-vertex constraints and setting their simulation properties.*/
+USTRUCT(Meta = (DataflowCloth, Deprecated = "6.0"))
+struct UE_DEPRECATED(6.0, "Use the newer version of this node instead.") FChaosClothAssetSimulationClothVertexSpringConfigNode final : public FChaosClothAssetSimulationBaseConfigNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetSimulationClothVertexSpringConfigNode, "SimulationClothVertexSpringConfig", "Cloth", "Cloth Simulation Vertex Spring")

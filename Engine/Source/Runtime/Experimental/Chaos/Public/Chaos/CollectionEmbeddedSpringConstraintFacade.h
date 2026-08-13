@@ -12,7 +12,8 @@ namespace Chaos::Softs
 	public:
 		// Group PositionTargets
 		static CHAOS_API const FName SpringLength;
-		static CHAOS_API const FName CompressionStiffness; // Base Stiffness is ExtensionStiffness
+		UE_DEPRECATED(6.0, "The per-spring CompressionStiffness attribute is no longer part of the embedded spring schema.")
+		static CHAOS_API const FName CompressionStiffness;
 
 		// Collections of springs
 		static CHAOS_API const FName SpringConstraintGroupName;
@@ -24,12 +25,26 @@ namespace Chaos::Softs
 		CHAOS_API FEmbeddedSpringBaseFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
 		CHAOS_API FEmbeddedSpringBaseFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FEmbeddedSpringBaseFacade(FEmbeddedSpringBaseFacade&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		CHAOS_API bool IsValid() const;
 		CHAOS_API void DefineSchema();
+
+		/** Build a constraint set name from a base name and an optional set name, e.g. ("VertexSpringConstraint", "Skirt") -> "VertexSpringConstraint_Skirt". */
+		static CHAOS_API FString MakeConstraintSetName(const FString& BaseConstraintName, const FString& SetName);
+
+		/** Return the set-name suffix of a constraint set name including its leading underscore, e.g. ("VertexSpringConstraint_Skirt", "VertexSpringConstraint") -> "_Skirt" (empty for the unnamed set). Names that are not of the given type ensure and return an empty suffix. */
+		static CHAOS_API FString GetConstraintSetNameSuffix(const FString& InConstraintName, const FString& BaseConstraintName);
+
+		/** Return whether a constraint set name is the given base name or one of its named sets, i.e. the base name plus an "_<SetName>" suffix. */
+		static CHAOS_API bool IsConstraintSetOfType(const FString& InConstraintName, const FString& BaseConstraintName);
 
 	protected:
 		//~ Group PositionTargets
 		TManagedArrayAccessor<float> SpringLengthAttribute;
+		UE_DEPRECATED(6.0, "The per-spring CompressionStiffness attribute is no longer part of the embedded spring schema; this accessor has no backing attribute.")
 		TManagedArrayAccessor<float> CompressionStiffnessAttribute;
 
 		//~ Spring Constraint Group
@@ -62,41 +77,57 @@ namespace Chaos::Softs
 
 		/** Initialize from a list of Vertex-Vertex springs.
 		 *  Spring Indices are VerticesGroup indices.
-		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
 		*/
+		CHAOS_API void Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength, const FString& InConstraintName = TEXT(""));
+
+		UE_DEPRECATED(6.0, "Per-spring stiffness and damping weights are no longer stored; author stiffness weight maps on the config nodes instead.")
 		CHAOS_API void Initialize(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
-			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>(), const FString& InConstraintName = TEXT(""));
+			const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(),
+			const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>(), const FString& InConstraintName = TEXT(""));
 
 		/** Append from a list of Vertex-Vertex springs. Only succeeds if existing EndPointNumIndices == (1,1)
 		 *  Spring Indices are VerticesGroup indices.
-		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
 		*/
-		CHAOS_API void Append(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
-			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>());
+		CHAOS_API void Append(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength);
 
-		/** Initialize from a list of springs. This is generic for any number of end point indices. If you have vertex-vertex constraints, use the Initialize method above which skips setting weights.
+		UE_DEPRECATED(6.0, "Per-spring stiffness and damping weights are no longer stored; author stiffness weight maps on the config nodes instead.")
+		CHAOS_API void Append(const TConstArrayView<FIntVector2>& EndPoints, const TConstArrayView<float>& InSpringLength,
+			const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(),
+			const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>());
+
+		/** Initialize from a list of springs. This is generic for any number of end point indices. If you have vertex-vertex constraints, use the simpler Initialize method above.
 		 *  Source Indices and Weights arrays are expected to be exactly EndPointNumIndices[0] long.
 		 *  Target Indices and Weights arrays are expected to be exactly EndPointNumIndices[1] long.
 		 *  Indices and Weights will be truncated or filled in with zeros if they aren't the expected length.
 		 *  Spring Indices are VerticesGroup indices.
-		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
 		*/
 		CHAOS_API void Initialize(const FUintVector2& EndPointNumIndices, const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
 			const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
-			const TConstArrayView<float>& InSpringLength,
-			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>(), const FString& InConstraintName = TEXT(""));
+			const TConstArrayView<float>& InSpringLength, const FString& InConstraintName = TEXT(""));
 
-		/** Append from a list of springs. This is generic for any number of end point indices. If you have vertex-vertex constraints, use the Append method above which skips setting weights.
+		UE_DEPRECATED(6.0, "Per-spring stiffness and damping weights are no longer stored; author stiffness weight maps on the config nodes instead.")
+		CHAOS_API void Initialize(const FUintVector2& EndPointNumIndices, const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
+			const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+			const TConstArrayView<float>& InSpringLength,
+			const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(),
+			const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>(), const FString& InConstraintName = TEXT(""));
+
+		/** Append from a list of springs. This is generic for any number of end point indices. If you have vertex-vertex constraints, use the simpler Append method above.
 		 *  Source Indices and Weights arrays are expected to be exactly EndPointNumIndices[0] long.
 		 *  Target Indices and Weights arrays are expected to be exactly EndPointNumIndices[1] long.
 		 *  Indices and Weights will be truncated or filled in with zeros if they aren't the expected length.
 		 *  Spring Indices are VerticesGroup indices.
-		 *  Stiffness and Damping weights are expected have a value in [0.f, 1.f]. They will be set to constant 0.f if not supplied.
 		*/
 		CHAOS_API void Append(const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
 			const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
+			const TConstArrayView<float>& InSpringLength);
+
+		UE_DEPRECATED(6.0, "Per-spring stiffness and damping weights are no longer stored; author stiffness weight maps on the config nodes instead.")
+		CHAOS_API void Append(const TConstArrayView<TArray<int32>>& InSourceIndices, const TConstArrayView<TArray<float>>& InSourceWeights,
+			const TConstArrayView<TArray<int32>>& InTargetIndices, const TConstArrayView<TArray<float>>& InTargetWeights,
 			const TConstArrayView<float>& InSpringLength,
-			const TConstArrayView<float>& InExtensionStiffnesWeight = TConstArrayView<float>(), const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(), const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>());
+			const TConstArrayView<float>& InExtensionStiffnessWeight, const TConstArrayView<float>& InCompressionStiffnessWeight = TConstArrayView<float>(),
+			const TConstArrayView<float>& InDampingWeight = TConstArrayView<float>());
 
 		//~ Spring Constraint Group
 		FUintVector2 GetConstraintEndPointNumIndices() const
@@ -117,11 +148,17 @@ namespace Chaos::Softs
 		//~ Group PositionTargets
 		CHAOS_API TArrayView<float> GetSpringLength();
 		CHAOS_API TConstArrayView<float> GetSpringLengthConst() const;
+		UE_DEPRECATED(6.0, "Per-spring stiffness weights are no longer used by the cloth solver; author stiffness weight maps on the config nodes instead.")
 		CHAOS_API TArrayView<float> GetExtensionStiffness();
+		UE_DEPRECATED(6.0, "Per-spring stiffness weights are no longer used by the cloth solver; author stiffness weight maps on the config nodes instead.")
 		CHAOS_API TConstArrayView<float> GetExtensionStiffnessConst() const;
+		UE_DEPRECATED(6.0, "The per-spring CompressionStiffness attribute is no longer part of the embedded spring schema; author compression weight maps on the config nodes instead.")
 		CHAOS_API TArrayView<float> GetCompressionStiffness();
+		UE_DEPRECATED(6.0, "The per-spring CompressionStiffness attribute is no longer part of the embedded spring schema; author compression weight maps on the config nodes instead.")
 		CHAOS_API TConstArrayView<float> GetCompressionStiffnessConst() const;
+		UE_DEPRECATED(6.0, "Per-spring damping weights are no longer used by the cloth solver; author damping weight maps on the config nodes instead.")
 		CHAOS_API TArrayView<float> GetDamping();
+		UE_DEPRECATED(6.0, "Per-spring damping weights are no longer used by the cloth solver; author damping weight maps on the config nodes instead.")
 		CHAOS_API TConstArrayView<float> GetDampingConst() const;
 		CHAOS_API TConstArrayView<TArray<int32>> GetSourceIndexConst() const;
 		CHAOS_API TConstArrayView<TArray<float>> GetSourceWeightsConst() const;

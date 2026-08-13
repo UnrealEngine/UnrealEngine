@@ -158,10 +158,18 @@ namespace Chaos
 		const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& GetSkinnedTriangleCollisionsConstraint() const { return SkinnedTriangleCollisionsConstraint; }
 		UE_DEPRECATED(5.8, "MultiResConstraints have been deprecated")
 		const TSharedPtr<Softs::FMultiResConstraints>& GetMultiResConstraints() const { static TSharedPtr<Softs::FMultiResConstraints> Dummy; return Dummy; }
-		const TSharedPtr<Softs::FXPBDVertexConstraints>& GetClothVertexSpringConstraints() const { return ClothVertexSpringConstraints; };
-		const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& GetClothVertexFaceSpringConstraints() const { return ClothVertexFaceSpringConstraints; }
-		const TSharedPtr<Softs::FXPBDFaceConstraints>& GetClothFaceSpringConstraints() const { return ClothFaceSpringConstraints; }
-		const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& GetRepulsionConstraints() const { return RepulsionConstraints; }
+		const TArray<TSharedPtr<Softs::FXPBDVertexConstraints>>& GetClothVertexSpringConstraintsArray() const { return ClothVertexSpringConstraints; };
+		const TArray<TSharedPtr<Softs::FXPBDVertexFaceConstraints>>& GetClothVertexFaceSpringConstraintsArray() const { return ClothVertexFaceSpringConstraints; }
+		const TArray<TSharedPtr<Softs::FXPBDFaceConstraints>>& GetClothFaceSpringConstraintsArray() const { return ClothFaceSpringConstraints; }
+		const TArray<TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>>& GetRepulsionConstraintsArray() const { return RepulsionConstraints; }
+		UE_DEPRECATED(6.0, "Cloth-cloth constraints are now stored per named constraint set; use GetClothVertexSpringConstraintsArray instead.")
+		const TSharedPtr<Softs::FXPBDVertexConstraints>& GetClothVertexSpringConstraints() const { static const TSharedPtr<Softs::FXPBDVertexConstraints> NullConstraint; return ClothVertexSpringConstraints.Num() > 0 ? ClothVertexSpringConstraints[0] : NullConstraint; };
+		UE_DEPRECATED(6.0, "Cloth-cloth constraints are now stored per named constraint set; use GetClothVertexFaceSpringConstraintsArray instead.")
+		const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& GetClothVertexFaceSpringConstraints() const { static const TSharedPtr<Softs::FXPBDVertexFaceConstraints> NullConstraint; return ClothVertexFaceSpringConstraints.Num() > 0 ? ClothVertexFaceSpringConstraints[0] : NullConstraint; }
+		UE_DEPRECATED(6.0, "Cloth-cloth constraints are now stored per named constraint set; use GetClothFaceSpringConstraintsArray instead.")
+		const TSharedPtr<Softs::FXPBDFaceConstraints>& GetClothFaceSpringConstraints() const { static const TSharedPtr<Softs::FXPBDFaceConstraints> NullConstraint; return ClothFaceSpringConstraints.Num() > 0 ? ClothFaceSpringConstraints[0] : NullConstraint; }
+		UE_DEPRECATED(6.0, "Cloth-cloth constraints are now stored per named constraint set; use GetRepulsionConstraintsArray instead.")
+		const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& GetRepulsionConstraints() const { static const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints> NullConstraint; return RepulsionConstraints.Num() > 0 ? RepulsionConstraints[0] : NullConstraint; }
 		// ---- End of debug functions ----
 
 	private:
@@ -234,6 +242,7 @@ namespace Chaos
 			const TArray<const FClothComplexColliders*>& ComplexColliders);
 		void CreateClothClothConstraints(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection);
 
 		void CreateForceBasedRules();
@@ -266,10 +275,10 @@ namespace Chaos
 		TSharedPtr<Softs::FExternalForces> ExternalForces;
 		TSharedPtr<Softs::FPBDSoftBodyCollisionConstraint> CollisionConstraint;
 		TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints> SkinnedTriangleCollisionsConstraint;
-		TSharedPtr<Softs::FXPBDVertexConstraints> ClothVertexSpringConstraints;
-		TSharedPtr<Softs::FXPBDVertexFaceConstraints> ClothVertexFaceSpringConstraints;
-		TSharedPtr<Softs::FXPBDFaceConstraints> ClothFaceSpringConstraints;
-		TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints> RepulsionConstraints;
+		TArray<TSharedPtr<Softs::FXPBDVertexConstraints>> ClothVertexSpringConstraints;
+		TArray<TSharedPtr<Softs::FXPBDVertexFaceConstraints>> ClothVertexFaceSpringConstraints;
+		TArray<TSharedPtr<Softs::FXPBDFaceConstraints>> ClothFaceSpringConstraints;
+		TArray<TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>> RepulsionConstraints;
 		//~ End Force-based solver only constraints
 
 		// Exactly one of these should be non-null

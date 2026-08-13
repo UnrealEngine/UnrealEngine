@@ -78,9 +78,15 @@ namespace Chaos::Softs
 	{
 	public:
 
+		/** Base constraint set name; a named set appends "_<SetName>" to it and to its property keys. */
+		static CHAOS_API const FString ConstraintNameBase;
+
+		static CHAOS_API bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName);
+
+		UE_DEPRECATED(6.0, "Use IsEnabled with the constraint set name instead.")
 		static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 		{
-			return IsVertexFaceRepulsionStiffnessEnabled(PropertyCollection, false);
+			return IsEnabled(PropertyCollection, ConstraintNameBase);
 		}
 
 		CHAOS_API FPBDVertexFaceRepulsionConstraints(
@@ -94,8 +100,11 @@ namespace Chaos::Softs
 		static TArray<TVector<int32, 4>> ExtractConstraintIndices(const FEmbeddedSpringConstraintFacade& SpringConstraintFacade);
 		static TArray<FSolverReal> ExtractVolumes(const FSolverParticlesRange& Particles, const FEmbeddedSpringConstraintFacade& SpringConstraintFacade);
 
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexFaceRepulsionStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(VertexFaceMaxRepulsionIters, int32);
+		static FName GetStiffnessPropertyKey(const FString& ConstraintName);
+		static FName GetMaxRepulsionItersPropertyKey(const FString& ConstraintName);
+
+		int32 StiffnessIndex = INDEX_NONE;
+		int32 MaxRepulsionItersIndex = INDEX_NONE;
 	};
 
 }  // End namespace Chaos::Softs

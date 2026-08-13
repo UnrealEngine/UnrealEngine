@@ -482,7 +482,7 @@ void FClothConstraints::AddRules(
 		CreateCollisionConstraint(ConfigProperties, MeshScale, WeightMaps, ComplexColliders);
 
 		// ClothCloth Springs
-		CreateClothClothConstraints(ConfigProperties, ManagedArrayCollection);
+		CreateClothClothConstraints(ConfigProperties, WeightMaps, ManagedArrayCollection);
 	}
 
 	// Commit rules to solver
@@ -1216,6 +1216,7 @@ void FClothConstraints::CreateCollisionConstraint(
 
 void FClothConstraints::CreateClothClothConstraints(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection)
 {
 	if (ManagedArrayCollection)
@@ -1230,76 +1231,64 @@ void FClothConstraints::CreateClothClothConstraints(
 				const FString& ConstraintName = SpringConstraintFacade.GetConstraintName();
 				if (EndPoints == FUintVector2(1, 1))
 				{
-					if (ConstraintName == TEXT("VertexSpringConstraint"))
+					if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FXPBDVertexConstraints::ConstraintNameBase))
 					{
-						if (Softs::FXPBDVertexConstraints::IsEnabled(ConfigProperties))
+						if (Softs::FXPBDVertexConstraints::IsEnabled(ConfigProperties, ConstraintName))
 						{
-							if (ensure(!ClothVertexSpringConstraints))
-							{
-
-								ClothVertexSpringConstraints = MakeShared<Softs::FXPBDVertexConstraints>(
-									Evolution->GetSoftBodyParticles(ParticleRangeId),
-									ConfigProperties,
-									SpringConstraintFacade
-								);
-								++NumConstraintInits;
-								++NumConstraintRules;
-							}
+							ClothVertexSpringConstraints.Emplace(MakeShared<Softs::FXPBDVertexConstraints>(
+								Evolution->GetSoftBodyParticles(ParticleRangeId),
+								WeightMaps,
+								ConfigProperties,
+								SpringConstraintFacade
+							));
+							++NumConstraintInits;
+							++NumConstraintRules;
 						}
 					}
 				}
 				else if (EndPoints == FUintVector2(1, 3))
 				{
-					if (ConstraintName == TEXT("VertexFaceSpringConstraint"))
+					if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FXPBDVertexFaceConstraints::ConstraintNameBase))
 					{
-						if (Softs::FXPBDVertexFaceConstraints::IsEnabled(ConfigProperties))
+						if (Softs::FXPBDVertexFaceConstraints::IsEnabled(ConfigProperties, ConstraintName))
 						{
-							if (ensure(!ClothVertexFaceSpringConstraints))
-							{
-
-								ClothVertexFaceSpringConstraints = MakeShared<Softs::FXPBDVertexFaceConstraints>(
-									Evolution->GetSoftBodyParticles(ParticleRangeId),
-									ConfigProperties,
-									SpringConstraintFacade
-								);
-								++NumConstraintInits;
-								++NumConstraintRules;
-							}
+							ClothVertexFaceSpringConstraints.Emplace(MakeShared<Softs::FXPBDVertexFaceConstraints>(
+								Evolution->GetSoftBodyParticles(ParticleRangeId),
+								WeightMaps,
+								ConfigProperties,
+								SpringConstraintFacade
+							));
+							++NumConstraintInits;
+							++NumConstraintRules;
 						}
 					}
-					else if (ConstraintName == TEXT("VertexFaceRepulsionConstraint"))
+					else if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FPBDVertexFaceRepulsionConstraints::ConstraintNameBase))
 					{
-						if (Softs::FPBDVertexFaceRepulsionConstraints::IsEnabled(ConfigProperties))
+						if (Softs::FPBDVertexFaceRepulsionConstraints::IsEnabled(ConfigProperties, ConstraintName))
 						{
-							if (ensure(!RepulsionConstraints))
-							{
-								RepulsionConstraints = MakeShared<Softs::FPBDVertexFaceRepulsionConstraints>(
-									Evolution->GetSoftBodyParticles(ParticleRangeId),
-									ConfigProperties,
-									SpringConstraintFacade
-								);
-								++NumPostCollisionConstraintRules;
-							}
+							RepulsionConstraints.Emplace(MakeShared<Softs::FPBDVertexFaceRepulsionConstraints>(
+								Evolution->GetSoftBodyParticles(ParticleRangeId),
+								ConfigProperties,
+								SpringConstraintFacade
+							));
+							++NumPostCollisionConstraintRules;
 						}
 					}
 				}
 				else if (EndPoints == FUintVector2(3, 3))
 				{
-					if (ConstraintName == TEXT("FaceSpringConstraint"))
+					if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FXPBDFaceConstraints::ConstraintNameBase))
 					{
-						if (Softs::FXPBDFaceConstraints::IsEnabled(ConfigProperties))
+						if (Softs::FXPBDFaceConstraints::IsEnabled(ConfigProperties, ConstraintName))
 						{
-							if (ensure(!ClothFaceSpringConstraints))
-							{
-
-								ClothFaceSpringConstraints = MakeShared<Softs::FXPBDFaceConstraints>(
-									Evolution->GetSoftBodyParticles(ParticleRangeId),
-									ConfigProperties,
-									SpringConstraintFacade
-								);
-								++NumConstraintInits;
-								++NumConstraintRules;
-							}
+							ClothFaceSpringConstraints.Emplace(MakeShared<Softs::FXPBDFaceConstraints>(
+								Evolution->GetSoftBodyParticles(ParticleRangeId),
+								WeightMaps,
+								ConfigProperties,
+								SpringConstraintFacade
+							));
+							++NumConstraintInits;
+							++NumConstraintRules;
 						}
 					}
 				}
@@ -1479,26 +1468,26 @@ void FClothConstraints::CreateForceBasedRules()
 		constexpr bool bPostCollisions = false;
 		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(BackstopConstraints.Get());
 	}
-	if (ClothVertexSpringConstraints)
+	for (const TSharedPtr<Softs::FXPBDVertexConstraints>& ClothVertexSpringConstraint : ClothVertexSpringConstraints)
 	{
 		constexpr bool bInitParticles = false;
-		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothVertexSpringConstraints.Get());
+		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothVertexSpringConstraint.Get());
 		constexpr bool bPostCollisions = false;
-		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothVertexSpringConstraints.Get());
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothVertexSpringConstraint.Get());
 	}
-	if (ClothVertexFaceSpringConstraints)
+	for (const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& ClothVertexFaceSpringConstraint : ClothVertexFaceSpringConstraints)
 	{
 		constexpr bool bInitParticles = false;
-		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothVertexFaceSpringConstraints.Get());
+		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothVertexFaceSpringConstraint.Get());
 		constexpr bool bPostCollisions = false;
-		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothVertexFaceSpringConstraints.Get());
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothVertexFaceSpringConstraint.Get());
 	}
-	if (ClothFaceSpringConstraints)
+	for (const TSharedPtr<Softs::FXPBDFaceConstraints>& ClothFaceSpringConstraint : ClothFaceSpringConstraints)
 	{
 		constexpr bool bInitParticles = false;
-		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothFaceSpringConstraints.Get());
+		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(ClothFaceSpringConstraint.Get());
 		constexpr bool bPostCollisions = false;
-		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothFaceSpringConstraints.Get());
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(ClothFaceSpringConstraint.Get());
 	}
 
 	if (CollisionConstraint)
@@ -1554,10 +1543,10 @@ void FClothConstraints::CreateForceBasedRules()
 		RuleCreator.AddUpdateLinearSystemRule_UpdateLinearSystem(SelfCollisionConstraints.Get());
 	}
 
-	if (RepulsionConstraints)
+	for (const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& RepulsionConstraint : RepulsionConstraints)
 	{
 		constexpr bool bPostCollisions = true;
-		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(RepulsionConstraints.Get());
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(RepulsionConstraint.Get());
 	}
 
 	if (SelfCollisionSphereConstraints)
@@ -2029,17 +2018,17 @@ void FClothConstraints::Update(
 	{
 		AnimDriveConstraints->SetProperties(ConfigProperties, WeightMaps);
 	}
-	if (ClothVertexSpringConstraints)
+	for (const TSharedPtr<Softs::FXPBDVertexConstraints>& ClothVertexSpringConstraint : ClothVertexSpringConstraints)
 	{
-		ClothVertexSpringConstraints->SetProperties(ConfigProperties);
+		ClothVertexSpringConstraint->SetProperties(ConfigProperties);
 	}
-	if (ClothVertexFaceSpringConstraints)
+	for (const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& ClothVertexFaceSpringConstraint : ClothVertexFaceSpringConstraints)
 	{
-		ClothVertexFaceSpringConstraints->SetProperties(ConfigProperties);
+		ClothVertexFaceSpringConstraint->SetProperties(ConfigProperties);
 	}
-	if (ClothFaceSpringConstraints)
+	for (const TSharedPtr<Softs::FXPBDFaceConstraints>& ClothFaceSpringConstraint : ClothFaceSpringConstraints)
 	{
-		ClothFaceSpringConstraints->SetProperties(ConfigProperties);
+		ClothFaceSpringConstraint->SetProperties(ConfigProperties);
 	}
 	bool bSelfCollisionInitCollidableSubMeshWillRebuild = false;
 	if (SelfCollisionInit)
@@ -2060,9 +2049,9 @@ void FClothConstraints::Update(
 	{
 		SelfCollisionSphereConstraints->SetProperties(ConfigProperties, VertexSets);
 	}
-	if (RepulsionConstraints)
+	for (const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& RepulsionConstraint : RepulsionConstraints)
 	{
-		RepulsionConstraints->SetProperties(ConfigProperties);
+		RepulsionConstraint->SetProperties(ConfigProperties);
 	}
 
 	bool bUsePointBasedWindModel = false;

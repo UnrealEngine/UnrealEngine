@@ -533,9 +533,6 @@ namespace UE::ClothSchemaHandler::Private
 							SpringConstraintFacade->Initialize(
 								TConstArrayView<FIntVector2>(),
 								TConstArrayView<float>(),
-								TConstArrayView<float>(),
-								TConstArrayView<float>(),
-								TConstArrayView<float>(),
 								TEXT("VertexSpringConstraint"));
 						}
 					}
@@ -1033,9 +1030,6 @@ namespace UE::ClothSchemaHandler::Private
 				FEmbeddedSpringConstraintFacade SpringConstraintFacade = SpringFacade.AddGetSpringConstraint();
 				SpringConstraintFacade.Initialize(
 					TConstArrayView<FIntVector2>(),
-					TConstArrayView<float>(),
-					TConstArrayView<float>(),
-					TConstArrayView<float>(),
 					TConstArrayView<float>(),
 					TEXT("VertexSpringConstraint")
 				);

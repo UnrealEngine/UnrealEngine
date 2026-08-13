@@ -734,9 +734,6 @@ namespace UE::Chaos::ClothAsset::Private
 							SpringConstraintFacade->Initialize(
 								TConstArrayView<FIntVector2>(),
 								TConstArrayView<float>(),
-								TConstArrayView<float>(),
-								TConstArrayView<float>(),
-								TConstArrayView<float>(),
 								TEXT("VertexSpringConstraint"));
 						}
 					}
@@ -2312,9 +2309,6 @@ bool FChaosClothAssetUSDImportNode_v3::ImportSimStaticMesh(const TSharedRef<FMan
 			FEmbeddedSpringConstraintFacade SpringConstraintFacade = SpringFacade.AddGetSpringConstraint();
 			SpringConstraintFacade.Initialize(
 				TConstArrayView<FIntVector2>(),
-				TConstArrayView<float>(),
-				TConstArrayView<float>(),
-				TConstArrayView<float>(),
 				TConstArrayView<float>(),
 				TEXT("VertexSpringConstraint"));
 

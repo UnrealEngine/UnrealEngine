@@ -185,6 +185,23 @@ namespace Chaos::Softs
 	}
 
 
+	const FString FPBDVertexFaceRepulsionConstraints::ConstraintNameBase = TEXT("VertexFaceRepulsionConstraint");
+
+	FName FPBDVertexFaceRepulsionConstraints::GetStiffnessPropertyKey(const FString& ConstraintName)
+	{
+		return FName(TEXT("VertexFaceRepulsionStiffness") + FEmbeddedSpringBaseFacade::GetConstraintSetNameSuffix(ConstraintName, ConstraintNameBase));
+	}
+
+	FName FPBDVertexFaceRepulsionConstraints::GetMaxRepulsionItersPropertyKey(const FString& ConstraintName)
+	{
+		return FName(TEXT("VertexFaceMaxRepulsionIters") + FEmbeddedSpringBaseFacade::GetConstraintSetNameSuffix(ConstraintName, ConstraintNameBase));
+	}
+
+	bool FPBDVertexFaceRepulsionConstraints::IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName)
+	{
+		return PropertyCollection.IsEnabled(GetStiffnessPropertyKey(ConstraintName), false);
+	}
+
 	FPBDVertexFaceRepulsionConstraints::FPBDVertexFaceRepulsionConstraints(
 		const FSolverParticlesRange& Particles,
 		const FCollectionPropertyConstFacade& PropertyCollection,
@@ -193,23 +210,27 @@ namespace Chaos::Softs
 			Particles
 			, ExtractConstraintIndices(SpringConstraintFacade)
 			, ExtractVolumes(Particles, SpringConstraintFacade)
-			, FMath::Clamp(GetVertexFaceRepulsionStiffness(PropertyCollection, DefaultStiffness), MinStiffness, MaxStiffness)
-			, FMath::Max(GetVertexFaceMaxRepulsionIters(PropertyCollection, 1), 1)
+			, FMath::Clamp(PropertyCollection.GetValue<float>(GetStiffnessPropertyKey(SpringConstraintFacade.GetConstraintName()), (float)DefaultStiffness), MinStiffness, MaxStiffness)
+			, FMath::Max(PropertyCollection.GetValue<int32>(GetMaxRepulsionItersPropertyKey(SpringConstraintFacade.GetConstraintName()), 1), 1)
 		)
-		, VertexFaceRepulsionStiffnessIndex(PropertyCollection)
-		, VertexFaceMaxRepulsionItersIndex(PropertyCollection)
+		, StiffnessIndex(PropertyCollection.GetKeyNameIndex(GetStiffnessPropertyKey(SpringConstraintFacade.GetConstraintName())))
+		, MaxRepulsionItersIndex(PropertyCollection.GetKeyNameIndex(GetMaxRepulsionItersPropertyKey(SpringConstraintFacade.GetConstraintName())))
 	{
 	}
 
 	void FPBDVertexFaceRepulsionConstraints::SetProperties(const FCollectionPropertyConstFacade& PropertyCollection)
 	{
-		if (IsVertexFaceRepulsionStiffnessMutable(PropertyCollection))
+		auto IsPropertyMutable = [&PropertyCollection](const int32 KeyIndex)
+			{
+				return KeyIndex != INDEX_NONE && PropertyCollection.IsAnimatable(KeyIndex) && PropertyCollection.IsDirty(KeyIndex);
+			};
+		if (IsPropertyMutable(StiffnessIndex))
 		{
-			Stiffness = FMath::Clamp(GetVertexFaceRepulsionStiffness(PropertyCollection), MinStiffness, MaxStiffness);
+			Stiffness = FMath::Clamp(PropertyCollection.GetValue<float>(StiffnessIndex), MinStiffness, MaxStiffness);
 		}
-		if (IsVertexFaceMaxRepulsionItersMutable(PropertyCollection))
+		if (IsPropertyMutable(MaxRepulsionItersIndex))
 		{
-			MaxNumIters = FMath::Max(GetVertexFaceMaxRepulsionIters(PropertyCollection), 1);
+			MaxNumIters = FMath::Max(PropertyCollection.GetValue<int32>(MaxRepulsionItersIndex), 1);
 		}
 	}
 
