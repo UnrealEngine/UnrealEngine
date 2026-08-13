@@ -5,6 +5,7 @@
 #include "Logging/SubmitToolLog.h"
 #include "Version/AppVersion.h"
 #include "AnalyticsEventAttribute.h"
+#include "CommandLine/CmdLineParameters.h"
 
 FStandAloneTelemetry::FStandAloneTelemetry(const FString& InUrl, const FGuid& InSessionID)
 {
@@ -45,7 +46,9 @@ void FStandAloneTelemetry::Start(const FString& InCurrentStream) const
 		TEXT("SubmitTool.StandAlone.Start"),
 		MakeAnalyticsEventAttributeArray(
 			TEXT("Version"), FAppVersion::GetVersion(),
-			TEXT("Stream"), InCurrentStream
+			TEXT("Stream"), InCurrentStream,
+			TEXT("Headless"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate),
+			TEXT("AutoSubmit"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::AutoSubmit)
 		)
 	);
 }

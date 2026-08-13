@@ -222,6 +222,17 @@ public:
 	bool CanPrintErrors() const;
 	void PrintErrorSummary() const;
 
+	TArray<FString> GetErrorMessages() const
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		return ErrorListCache;
+	}
+	TArray<FString> GetWarningMessages() const
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		return WarningListCache;
+	}
+
 	const FString GetValidationConfigId() const;
 
 	template<DerivedFromDefinition T>

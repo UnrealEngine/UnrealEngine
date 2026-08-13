@@ -210,6 +210,14 @@ bool FCmdLineParameters::ValidateParameters() const
 		}
 	}
 
+	FString HeadlessOnlyValue;
+	if (!Contains(FSubmitToolCmdLine::Validate)
+		&& (GetValue(FSubmitToolCmdLine::AcceptFailed, HeadlessOnlyValue) || GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue)))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' and '-%ls' require '-validate'.", *FSubmitToolCmdLine::AcceptFailed, *FSubmitToolCmdLine::EventsFile);
+		bIsValid = false;
+	}
+
 	return bIsValid;
 }
 

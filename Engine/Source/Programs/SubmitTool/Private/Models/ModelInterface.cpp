@@ -59,6 +59,12 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::EnableLocks, DynamicLockdown);
 	FixedLockdownIds.Append(MoveTemp(DynamicLockdown));
 
+	// Auto-submit-on-validation is a GUI affordance. In headless -validate the submit path is
+	// driven explicitly by HeadlessValidateLoop (with its -accept-failed gate), so the GUI
+	// checkbox path is disabled whenever -validate is present.
+	bSubmitOnSuccessfulValidation = FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::AutoSubmit)
+		&& !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
+
 	SourceControlService->InitializeParameters(Parameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
 	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"), ServiceProvider);
@@ -83,8 +89,10 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
 	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
-	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode)
+		|| FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate))
 	{
+		// No Slate application under -validate, so a real modal window cannot be shown.
 		ServiceProvider->RegisterService<IDialogService>(MakeShared<FNullDialogService>());
 	}
 	else
@@ -137,9 +145,11 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 	OnValidationFinishedHandle = ValidationService->OnTasksQueueFinished.Add(FOnTaskFinished::FDelegate::CreateLambda([this](bool bIsValid)
 		{
-			if (!MainTab.Pin()->GetParentWindow()->HasAnyUserFocusOrFocusedDescendants())
+			const TSharedPtr<SDockTab> Tab = MainTab.Pin();
+			const TSharedPtr<SWindow> TabWindow = Tab.IsValid() ? Tab->GetParentWindow() : nullptr;
+			if (TabWindow.IsValid() && !TabWindow->HasAnyUserFocusOrFocusedDescendants())
 			{
-				MainTab.Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
+				TabWindow->DrawAttention(FWindowDrawAttentionParameters());
 			}
 
 			if (bIsValid)
@@ -647,6 +657,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		}
 
 		TStringBuilder<1024> SubmitOverFailedValidatorsMessages;
+		TArray<TPair<FString, FString>> SubmitOverFailedValidators; // (name, id)
 
 		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 		{
@@ -664,6 +675,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					}
 
 					SubmitOverFailedValidatorsMessages << TEXT("- <RichTextBlock.Red>") << ValidatorPtr->GetValidatorName() << TEXT("</> - ") << ValidatorPtr->GetPopupMessageWhenFailedText() << TEXT("\n");
+					SubmitOverFailedValidators.Emplace(ValidatorPtr->GetValidatorName(), ValidatorPtr->GetValidatorNameId().ToString());
 				}
 			}
 		}
@@ -672,59 +684,78 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		{
 			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("This change has failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
 
-			TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
+			// With no Slate application this dialog cannot be built or answered; the headless branch
+			// below re-reads -accept-failed instead of relying on FNullDialogService's default answer.
+			if (FSlateApplication::IsInitialized())
+			{
+				TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
 
-			bool bConfirmedSubmission = false;
+				bool bConfirmedSubmission = false;
 
-			TSharedPtr<SHorizontalBox> ConfirmSubmission = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SCheckBox)
-					.IsChecked_Lambda([&bConfirmedSubmission]() { return bConfirmedSubmission ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-					.OnCheckStateChanged_Lambda([&bConfirmedSubmission](ECheckBoxState InNewState)
-						{
-							bConfirmedSubmission = InNewState == ECheckBoxState::Checked;
-						})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-					.IsFocusable(false)
-					.OnClicked_Lambda([&bConfirmedSubmission]() { bConfirmedSubmission = !bConfirmedSubmission; return FReply::Handled(); })
-					[
-						SNew(STextBlock)
-							.Justification(ETextJustify::Left)
-							.MinDesiredWidth(60)
-							.Text(FText::FromString(TEXT("I confirm I want to submit with these failed validations")))
-					]
-			];
+				TSharedPtr<SHorizontalBox> ConfirmSubmission = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+						.IsChecked_Lambda([&bConfirmedSubmission]() { return bConfirmedSubmission ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.OnCheckStateChanged_Lambda([&bConfirmedSubmission](ECheckBoxState InNewState)
+							{
+								bConfirmedSubmission = InNewState == ECheckBoxState::Checked;
+							})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+						.IsFocusable(false)
+						.OnClicked_Lambda([&bConfirmedSubmission]() { bConfirmedSubmission = !bConfirmedSubmission; return FReply::Handled(); })
+						[
+							SNew(STextBlock)
+								.Justification(ETextJustify::Left)
+								.MinDesiredWidth(60)
+								.Text(FText::FromString(TEXT("I confirm I want to submit with these failed validations")))
+						]
+				];
 
-			auto BtnEnabledFunc = [&bConfirmedSubmission](size_t InBtnIdx) 
-			{ 
-				if (InBtnIdx == static_cast<size_t>(EDialogFactoryResult::Confirm))
+				auto BtnEnabledFunc = [&bConfirmedSubmission](size_t InBtnIdx)
 				{
-					return bConfirmedSubmission;
+					if (InBtnIdx == static_cast<size_t>(EDialogFactoryResult::Confirm))
+					{
+						return bConfirmedSubmission;
+					}
+
+					return true;
+				};
+
+				EDialogFactoryResult DialogResult = ServiceProvider->GetService<IDialogService>()->ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
+
+				if (DialogResult != EDialogFactoryResult::Confirm)
+				{
+					return;
+				}
+			}
+			else
+			{
+				// SubmitOverFailedValidators was built above, after CheckForFileEdits, so this checks the
+				// current failed set rather than the one the caller saw.
+				TArray<FString> AcceptedFailures;
+				FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::AcceptFailed, AcceptedFailures);
+
+				for (const TPair<FString, FString>& Failed : SubmitOverFailedValidators)
+				{
+					if (!AcceptedFailures.Contains(Failed.Key) && !AcceptedFailures.Contains(Failed.Value))
+					{
+						UE_LOGF(LogSubmitTool, Error, "Submission blocked: '%ls' did not pass and is not in -accept-failed.", *Failed.Key);
+						return;
+					}
 				}
 
-				return true;
-			};
-
-			EDialogFactoryResult DialogResult = ServiceProvider->GetService<IDialogService>()->ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
-
-			if (DialogResult != EDialogFactoryResult::Confirm)
-			{
-				return;
+				UE_LOGF(LogSubmitTool, Display, "Proceeding past failed-validator confirmation; all listed validators are in -accept-failed.");
 			}
 		}
-
-		EvaluateFailedValidatorsTag();
-		EvaluateDisabledValidatorsTag();
-		UpdateSubmitToolTag(true);
 
 		if (Parameters.IncompatibleFilesParams.IncompatibleFileGroups.Num() > 0)
 		{
@@ -761,6 +792,13 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 						UE_LOGF(LogSubmitTool, Log, "Submission canceled due to incompatible files");
 						return;
 					}
+					else if (!FSlateApplication::IsInitialized())
+					{
+						// Headless has no operator to confirm this submit-time prompt, and FNullDialogService
+						// would silently answer "Submit". Fail closed so -auto-submit never bypasses it.
+						UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: incompatible files in '%ls' require operator confirmation; not submitting.", *FileGroup.Title);
+						return;
+					}
 					else
 					{
 						if (ServiceProvider->GetService<IDialogService>()->ShowDialog(TextTitle, TextDescription, TArray<FString>{TEXT("Submit"), TEXT("Cancel")}) != EDialogFactoryResult::FirstButton)
@@ -772,6 +810,11 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				}
 			}
 		}
+
+		// After the decline paths above: Dispose() flushes the description to P4 from WaitingUserInput.
+		EvaluateFailedValidatorsTag();
+		EvaluateDisabledValidatorsTag();
+		UpdateSubmitToolTag(true);
 
 		if (HasShelvedFiles())
 		{
@@ -1003,7 +1046,12 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 					}
 				}
 
-				if (!UpdateService->CheckForNewVersion() && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
+				// Headless -validate drives validation itself, exactly once; this UI auto-kickoff would
+				// queue every validator a second time (duplicate stream events, double re-shelve), so
+				// exclude it like test-mode.
+				if (!UpdateService->CheckForNewVersion()
+					&& !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode)
+					&& !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate))
 				{
 					// Delay auto-queuing of validators to allow the UI to be initialized
 					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
@@ -1147,7 +1195,8 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
 			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
 			TEXT("SubmittedCL"), MoveTemp(SubmittedCL),
-			TEXT("SubmittedCLNumber"), MoveTemp(CLNumber));
+			TEXT("SubmittedCLNumber"), MoveTemp(CLNumber),
+			TEXT("Headless"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate));
 
 		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 		{
@@ -1167,8 +1216,9 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 		
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
-		if(FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit)
-		{			
+		// Headless -auto-submit must not pop a browser or touch the clipboard on an agent machine.
+		if(FSlateApplication::IsInitialized() && FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit)
+		{
 			if (SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
 			{
 				FPlatformApplicationMisc::ClipboardCopy(**SubmittedCLString);
@@ -1190,14 +1240,14 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			}
 		}
 
-		if (FSubmitToolUserPrefs::Get()->bOpenTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
+		if (FSlateApplication::IsInitialized() && FSubmitToolUserPrefs::Get()->bOpenTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
 		{
 			FPlatformProcess::LaunchURL(*FConfiguration::Substitute(Parameters.GeneralParameters.RobomergeTrackUrl), nullptr, nullptr);
 		}
 
 		SubmitFinishedCallback.Broadcast(true);
 
-		if (FSubmitToolUserPrefs::Get()->bCloseOnSubmit)
+		if (FSubmitToolUserPrefs::Get()->bCloseOnSubmit && MainTab.IsValid())
 		{
 			MainTab.Pin()->RequestCloseTab();
 		}

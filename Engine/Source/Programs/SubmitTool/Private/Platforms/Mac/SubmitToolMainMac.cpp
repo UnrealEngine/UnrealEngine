@@ -13,5 +13,5 @@ int RunSubmitToolWrapper(const TCHAR* Commandline)
 
 int main(int argc, char *argv[])
 {
-	[MacProgramDelegate mainWithArgc:argc argv:argv programMain:RunSubmitToolWrapper programExit:FEngineLoop::AppExit];
+	return [MacProgramDelegate mainWithArgc:argc argv:argv programMain:RunSubmitToolWrapper programExit:FEngineLoop::AppExit];
 }

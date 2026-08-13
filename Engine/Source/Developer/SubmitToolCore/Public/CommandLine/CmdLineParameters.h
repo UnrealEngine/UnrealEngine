@@ -14,6 +14,10 @@ namespace FSubmitToolCmdLine
 	const FString P4ChangeList = TEXT("cl");
 	const FString RootDir = TEXT("root-dir");
 	const FString EditorFlag = TEXT("from-editor");
+	const FString AutoSubmit = TEXT("auto-submit");
+	const FString Validate = TEXT("validate");
+	const FString AcceptFailed = TEXT("accept-failed");
+	const FString EventsFile = TEXT("events-file");
 	const FString EnableLocks = TEXT("enablelocks");
 	const FString TestMode = TEXT("test-mode");
 	const FString WaitForDebugger = TEXT("wait-for-debugger");
@@ -62,6 +66,25 @@ namespace FSubmitToolCmdLine
 			FPaths::NormalizeDirectoryName(OutValue);
 		}),
 		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Flag indicating if submit tool is being invoked from unreal editor."), true),
+		MakeShared<FCmdLineParameter>(AutoSubmit, false, TEXT("Auto-submit once validation passes (headless under -validate, else pre-checks the GUI box). Under -validate, validators needing operator confirmation must be pre-accepted via -accept-failed or the submit is declined."), true),
+		MakeShared<FCmdLineParameter>(Validate, false, TEXT("Run all validators headless, print a result table, and exit. Exit: 0 pass, 1 optional-failed, 2 not-submittable, 3 session-error, 4 timeout, 5 submit-failed, 6 not-submitted. With -auto-submit, exit 0 means the CL was submitted and 1 never occurs (a green-with-warnings submit resolves to 0, 3, 5, or 6). The events file verdict/submitted_cl are authoritative."), true),
+		MakeShared<FCmdLineParameter>(AcceptFailed, false, TEXT("With -validate -auto-submit: comma-separated validator names/ids whose failure or confirm-prompt the caller accepts (headless equivalent of the GUI confirm-failed-validations checkbox)."), false, nullptr,
+		[](FString& OutValue)
+		{
+			OutValue.TrimQuotesInline();
+			TArray<FString> Names;
+			OutValue.ParseIntoArray(Names, TEXT(","));
+			for (FString& Name : Names)
+			{
+				Name.TrimStartAndEndInline();
+			}
+			OutValue = FString::Join(Names, TEXT(","));
+		}),
+		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate: write JSON Lines events (session state, per-validator results, final verdict) to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3 before any validator starts."), false, nullptr,
+		[](FString& OutValue)
+		{
+			OutValue.TrimQuotesInline();
+		}),
 		MakeShared<FCmdLineParameter>(EnableLocks, false, TEXT("Enables lockdown files previously defined by the config by their id")),
 		MakeShared<FCmdLineParameter>(TestMode, false, TEXT("Submit tool launched to execute RPC tests."), true),
 		MakeShared<FCmdLineParameter>(WaitForDebugger, false, TEXT("Submit tool waits for a debugger to attach."), true),

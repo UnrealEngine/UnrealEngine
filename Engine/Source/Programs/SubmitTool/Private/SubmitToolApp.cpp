@@ -22,6 +22,10 @@
 #include "View/SubmitToolMenu.h"
 
 #include "Models/ModelInterface.h"
+#include "HeadlessValidate.h"
+
+#include "HAL/FileManager.h"
+#include "HttpModule.h"
 
 #include "Parameters/SubmitToolParameters.h"
 #include "Parameters/SubmitToolParametersBuilder.h"
@@ -164,7 +168,7 @@ static TSharedRef<ITelemetryService> CreateTelemetryService(const FTelemetryPara
 	return MakeShared<FNullTelemetry>();
 }
 
-static void EngineLoop(FModelInterface* ModelInterface)
+static int32 EngineLoop(FModelInterface* ModelInterface)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(EngineLoop);
 
@@ -212,6 +216,8 @@ static void EngineLoop(FModelInterface* ModelInterface)
 	}
 
 	GIsRunning = false;
+	// The GUI has no machine exit-code contract; only headless -validate carries a verdict code.
+	return 0;
 }
 
 int RunSubmitTool(const TCHAR* CommandLine)
@@ -271,6 +277,10 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// initialize the configuration system
 	FConfiguration::Init();
 
+	// -validate runs headless with no Slate app; its exit code returns up to the platform main.
+	const bool bHeadlessValidate = FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
+	int32 ExitCode = 0;
+
 	TSharedPtr<ITelemetryService> TelemetryService;
 	// App Scope
 	{
@@ -286,18 +296,35 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeUI);
-			// crank up a normal Slate application using the platform's standalone renderer while the sync is in progress
-			FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
-			FAppStyle::SetAppStyleSet(FSubmitToolStyle::Get());
-			FSlateApplication::InitHighDPI(true);
+			if (!bHeadlessValidate)
+			{
+				// crank up a normal Slate application using the platform's standalone renderer while the sync is in progress
+				FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
+				FAppStyle::SetAppStyleSet(FSubmitToolStyle::Get());
+				FSlateApplication::InitHighDPI(true);
+			}
+			else
+			{
+				// SWidget constructors resolve their style from FAppStyle at construction time; with no
+				// style set registered that is a null GetWidgetStyle deref.
+				FSlateApplication::InitializeCoreStyle();
+			}
 		}
 
 		// Wait for the sync since everything else needs the config.
 		TUniquePtr<FModelInterface> ModelInterface = MoveTemp(InitializeTask.GetResult());
 
 		// Build the slate ui
-		TUniquePtr<FSlateUI> SlateUI = MakeSlateUI(ModelInterface.Get());
-		SlateUI->Build(UserPrefs.Get(), MoveTemp(LogHistory));
+		TUniquePtr<FSlateUI> SlateUI;
+		if (!bHeadlessValidate)
+		{
+			SlateUI = MakeSlateUI(ModelInterface.Get());
+			SlateUI->Build(UserPrefs.Get(), MoveTemp(LogHistory));
+		}
+		else
+		{
+			LogHistory.Reset();
+		}
 
 		// Test mode, attach to debugger, only non-shipping
 #if !UE_BUILD_SHIPPING
@@ -328,27 +355,35 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		TelemetryService->Start(StreamName);
 		ModelInterface->GetServiceProvider()->RegisterService<ITelemetryService>(TelemetryService.ToSharedRef());
 
-		// Tick the application until shutdown
-		EngineLoop(ModelInterface.Get());
+		// Tick the application until shutdown; both loops return the process exit code.
+		ExitCode = bHeadlessValidate ? HeadlessValidateLoop(ModelInterface.Get()) : EngineLoop(ModelInterface.Get());
 	}
 
 	// Make sure Telemetry service is the last one to be destroyed to prevent destructor race conditions
 	if (TelemetryService != nullptr)
 	{
-		// Ensure all the telemetry events are flushed before unloading modules
-		TRACE_CPUPROFILER_EVENT_SCOPE(FlushTelemetry);
-		TelemetryService->BlockFlush(5.f);
+		// HeadlessValidateLoop already flushed; a second BlockFlush waits out its full timeout.
+		if (!bHeadlessValidate)
+		{
+			// Ensure all the telemetry events are flushed before unloading modules
+			TRACE_CPUPROFILER_EVENT_SCOPE(FlushTelemetry);
+			TelemetryService->BlockFlush(5.f);
+		}
 		TelemetryService = nullptr;
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Shutdown);
-	FSlateApplication::Shutdown();
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Shutdown();
+	}
 
 	FEngineLoop::AppPreExit();
 	FModuleManager::Get().UnloadModulesAtShutdown();
 	FEngineLoop::AppExit();
 
-	return 0;
+	// Only headless -validate carries a verdict; the GUI path returns 0.
+	return ExitCode;
 }
 
 UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterface()

@@ -4,6 +4,7 @@
 
 #include "Logic/Services/Interfaces/IDialogService.h"
 #include "Algo/Compare.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Algo/Find.h"
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
@@ -968,7 +969,13 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 			if (!bIsUpToDate)
 			{
 				EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
-				if (!FSubmitToolUserPrefs::Get()->bAutoStompShelf)
+				if (!FSlateApplication::IsInitialized())
+				{
+					// Headless -validate has no operator to answer the checkbox dialog below. Take the
+					// default (re-shelve) directly and log it so the auto-choice is auditable.
+					UE_LOGF(LogSubmitTool, Display, "Shelf for CL %ls is out of date; headless run auto-selects re-shelve.", *CLID);
+				}
+				else if (!FSubmitToolUserPrefs::Get()->bAutoStompShelf)
 				{
 					const FText TextTitle = FText::FromString(TEXT("Shelf Refresh"));
 					FText TextDescription;
@@ -1028,7 +1035,12 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 	else
 	{
 		EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
-		if (!FSubmitToolUserPrefs::Get()->bAutoShelfCreate)
+		if (!FSlateApplication::IsInitialized())
+		{
+			// Headless -validate: same auto-default as the shelf-refresh guard above (create the shelf).
+			UE_LOGF(LogSubmitTool, Display, "CL %ls has no shelf; headless run auto-creates one.", *CLID);
+		}
+		else if (!FSubmitToolUserPrefs::Get()->bAutoShelfCreate)
 		{
 			const FText TextTitle = FText::FromString(TEXT("Create Shelf"));
 			const FText TextDescription = FText::FromString(TEXT("Submit tool needs a shelf. Do you want to create your shelf?"));
