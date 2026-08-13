@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace UnrealBuildTool.Rules
 {
@@ -9,56 +10,29 @@ namespace UnrealBuildTool.Rules
 	{
 		public Projects(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Core",
-					"Json",
-				}
-			);
+			PublicDependencyModuleNames.AddRange([
+				"Core",
+				"Json",
+			]);
 
 			// Monolithic and non-editor builds compile in the enabled/disabled plugins. Non-monolithic editor builds save them in the plugin receipt to avoid invalidating the shared build environment.
-			if ((Target.Type == TargetType.Editor) && (Target.BuildEnvironment == TargetBuildEnvironment.Shared) && (Target.LinkType != TargetLinkType.Monolithic))
-			{
-				PublicDefinitions.Add("READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT=1");
+			bool bUsingTargetReceipt = ((Target.Type == TargetType.Editor) && (Target.BuildEnvironment == TargetBuildEnvironment.Shared) && (Target.LinkType != TargetLinkType.Monolithic));
+			PrivateDefinitions.Add($"READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT={(bUsingTargetReceipt ? "1" : "0")}");
 
+			if (bUsingTargetReceipt)
+			{
 				// Include DesktopPlatform to work with the target receipt which contains the enabled/disabled plugins
-				PrivateDependencyModuleNames.AddRange(
-					new string[]
-					{
-						"DesktopPlatform"
-					}
-				);
+				PrivateDependencyModuleNames.Add("DesktopPlatform");
 			}
 			else
 			{
-				PublicDefinitions.Add("READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT=0");
-
-				List<string> EnabledPluginStrings = new List<string>();
-				foreach(string EnablePlugin in Target.EnablePlugins)
-				{
-					EnabledPluginStrings.Add($"TEXT(\"{EnablePlugin}\")");
-				}
-				EnabledPluginStrings.Sort();
-				PrivateDefinitions.Add(String.Format("UBT_TARGET_ENABLED_PLUGINS={0}", String.Join(", ", EnabledPluginStrings)));
-
-				List<string> DisabledPluginStrings = new List<string>();
-				foreach(string DisablePlugin in Target.DisablePlugins)
-				{
-					DisabledPluginStrings.Add($"TEXT(\"{DisablePlugin}\")");
-				}
-				DisabledPluginStrings.Sort();
-				PrivateDefinitions.Add(String.Format("UBT_TARGET_DISABLED_PLUGINS={0}", String.Join(", ", DisabledPluginStrings)));
+				IEnumerable<string> EnablePluginStrings = Target.EnablePlugins.Order().Select(x => $"TEXT(\"{x}\")");
+				IEnumerable<string> DisablePluginStrings = Target.DisablePlugins.Order().Select(x => $"TEXT(\"{x}\")");
+				PrivateDefinitions.Add($"UBT_TARGET_ENABLED_PLUGINS={String.Join(", ", EnablePluginStrings)}");
+				PrivateDefinitions.Add($"UBT_TARGET_DISABLED_PLUGINS={String.Join(", ", DisablePluginStrings)}");
 			}
 
-			if (Target.bIncludePluginsForTargetPlatforms)
-			{
-				PublicDefinitions.Add("LOAD_PLUGINS_FOR_TARGET_PLATFORMS=1");
-			}
-			else
-			{
-				PublicDefinitions.Add("LOAD_PLUGINS_FOR_TARGET_PLATFORMS=0");
-			}
+			PrivateDefinitions.Add($"LOAD_PLUGINS_FOR_TARGET_PLATFORMS={(Target.bIncludePluginsForTargetPlatforms ? "1" : "0")}");
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}
