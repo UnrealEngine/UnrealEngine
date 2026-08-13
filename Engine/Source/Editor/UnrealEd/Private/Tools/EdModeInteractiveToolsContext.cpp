@@ -107,6 +107,11 @@ public:
 		CachedViewState.Position = ViewTransform.GetLocation();
 		CachedViewState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		CachedViewState.AspectRatio = ViewportClient->AspectRatio;
+		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
+		if (ViewportClient->Viewport != nullptr)
+		{
+			CachedViewState.ViewportSize = ViewportClient->Viewport->GetSizeXY();
+		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (CachedViewState.bIsOrthographic == false)
@@ -618,6 +623,11 @@ public:
 		ViewCameraState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		ViewCameraState.AspectRatio = ViewportClient->AspectRatio;
 		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
+		ViewCameraState.NearClipPlane = ViewportClient->GetNearClipPlane();
+		if (Viewport != nullptr)
+		{
+			ViewCameraState.ViewportSize = Viewport->GetSizeXY();
+		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (ViewCameraState.bIsOrthographic == false)
