@@ -34,7 +34,10 @@
 #include "SocketSubsystem.h"
 #include "String/LexFromString.h"
 #include "Tasks/Task.h"
-#include "StudioTelemetry.h"
+
+#if UE_ZEN_WITH_STUDIO_TELEMETRY
+#	include "StudioTelemetry.h"
+#endif
 
 #if PLATFORM_WINDOWS
 #	include "Windows/AllowWindowsPlatformTypes.h"
@@ -1777,6 +1780,7 @@ void
 FBuildServiceInstance::RecordAcquireAccessTokenEvent(bool Succeeded, const FString& MessageString)
 {
 	// Generate and send Telemetry Event for accessing the Access Token
+#if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
 		TArray<FAnalyticsEventAttribute> Attributes;
@@ -1789,11 +1793,13 @@ FBuildServiceInstance::RecordAcquireAccessTokenEvent(bool Succeeded, const FStri
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.AcquireAccessToken"), Attributes);
 		FStudioTelemetry::Get().FlushEvents();
 	}
+#endif
 }
 
 void FBuildServiceInstance::RecordConnectionEvent(bool Succeeded, const FString& MessageString)
 {
 	// Generate and send Telemetry Event for connection
+#if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
 		TArray<FAnalyticsEventAttribute> Attributes;
@@ -1805,12 +1811,14 @@ void FBuildServiceInstance::RecordConnectionEvent(bool Succeeded, const FString&
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Connect"), Attributes);
 		FStudioTelemetry::Get().FlushEvents();
 	}
+#endif
 }
 
 void
 FBuildServiceInstance::RecordZenServerEvent(bool Succeeded, const FString& MessageString)
 {
 	// Generate and send Telemetry Event for interactions with the Zen Server
+#if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
 		TArray<FAnalyticsEventAttribute> Attributes;
@@ -1822,12 +1830,14 @@ FBuildServiceInstance::RecordZenServerEvent(bool Succeeded, const FString& Messa
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Zen"), Attributes);
 		FStudioTelemetry::Get().FlushEvents();
 	}
+#endif
 }
 
 void
 FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransferState> State)
 {
 	// Generate and send Telemetry Event for the transfer state
+#if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
 		TArray<FAnalyticsEventAttribute> Attributes;
@@ -1879,6 +1889,7 @@ FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransf
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Transfer"), Attributes);
 		FStudioTelemetry::Get().FlushEvents();
 	}
+#endif
 }
 
 } // namespace UE::Zen::Build
