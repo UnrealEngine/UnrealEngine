@@ -6,6 +6,7 @@
 #include "EntityVerseEngineSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/Function.h"
+#include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseEvent.h"
@@ -79,6 +80,10 @@ namespace FEntityTest
 
 	verse::test_physics_component* ServerTestPhysicsComponent = nullptr;
 	verse::test_physics_component* ClientTestPhysicsComponent = nullptr;
+
+	// Swallows the replication_component ensure that detects that a replicated physics_scene_component cannot be added to an entity
+	//TODO: Must be removed when UE-385708 is fixed
+	TUniquePtr<FEnsureScope> ExpectedEnsureScope;
 
 	// Tick TestWorld and <predicts>
 	void PredictsTickAll(int32 NumTicks = 1)
@@ -348,6 +353,14 @@ namespace FEntityTest
 				AddExpectedErrorPlain(TEXT("GameplayCueNotify"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedErrorPlain(TEXT("If polymorphic types are registered"), EAutomationExpectedErrorFlags::Contains, -1);
 
+				// Swallows the replication_component ensure that detects that a replicated physics_scene_component cannot be added to an entity
+				//TODO: Must be removed when UE-385708 is fixed
+				AddExpectedErrorPlain(TEXT("RegisterComponentsToEntity failed to add"), EAutomationExpectedErrorFlags::Contains, -1);
+				ExpectedEnsureScope = MakeUnique<FEnsureScope>([](const FEnsureHandlerArgs& Args)
+					{
+						return Args.Message != nullptr && FCString::Strstr(Args.Message, TEXT("Could not add components to entity")) != nullptr;
+					});
+
 				SetupNetTests.SetReplicationSystem(EReplicationSystem::Iris);
 				SetupNetTests.BeforeEach();
 
@@ -418,6 +431,8 @@ namespace FEntityTest
 				IVersePredictsModule* Predicts;
 				Predicts = &IVersePredictsModule::Get();
 				Predicts->ResetAllDataAndCallbacks();
+
+				ExpectedEnsureScope.Reset();
 			});
 
 		Describe("has_dynamics", [this]()

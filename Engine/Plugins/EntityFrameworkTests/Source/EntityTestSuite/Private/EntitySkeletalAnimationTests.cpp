@@ -13,6 +13,7 @@
 #include "SimulationEntity.h"
 #include "VerseModifierStackTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/EnsureScope.h"
 #include "Utils/ContentScopeRepository.h"
 
 namespace verse
@@ -53,6 +54,9 @@ UE::Net::FTestWorldInstance::FContext ClientContext;
 
 APawn* ServerPawn = nullptr;
 
+//todo: can be removed when UE-385708 is fixed
+TUniquePtr<FEnsureScope> ExpectedEnsureScope;
+
 END_DEFINE_SPEC(FSkeletalAnimation_Basic)
 
 void FSkeletalAnimation_Basic::Define()
@@ -66,6 +70,15 @@ void FSkeletalAnimation_Basic::Define()
 
 		// Use world time rather than GetSecondsSinceEpoch as we are running within a 'frame' and the transaction is not exited
 		TempCVars.Add(MakeUnique<UE::Net::FScopedCVarOverrideInt>(TEXT("Entity.Modifiers.UseWorldTimeForEntityTimers"), 1));
+
+		// Swallows the replication_component ensure that detects that a replicated physics_scene_component cannot be added to an entity
+	    //TODO: Must be removed when UE-385708 is fixed
+		AddExpectedMessagePlain(TEXT("already exist on this entity"), EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("RegisterComponentsToEntity failed to add"), EAutomationExpectedErrorFlags::Contains, -1);
+		ExpectedEnsureScope = MakeUnique<FEnsureScope>([](const FEnsureHandlerArgs& Args)
+		{
+			return Args.Message != nullptr && FCString::Strstr(Args.Message, TEXT("Could not add components to entity")) != nullptr;
+		});
 
 		SetupNetTests.BeforeEach();
 
@@ -155,6 +168,8 @@ void FSkeletalAnimation_Basic::Define()
 		TestWorld = nullptr;
 
 		SetupNetTests.AfterEach();
+
+		ExpectedEnsureScope.Reset();
 	});
 
 	Describe("Test skeletal animation replication", [this]()
@@ -246,6 +261,9 @@ UE::Net::FTestWorldInstance::FContext ClientContext;
 
 APawn* ServerPawn = nullptr;
 
+//todo: can be removed when UE-385708 is fixed
+TUniquePtr<FEnsureScope> ExpectedEnsureScope;
+
 // Rooted while subscribed so the sinks survive GC independent of their subscription chain.
 TArray<verse::skeletal_animation_test_event_sink*> Sinks;
 
@@ -299,6 +317,15 @@ void FSkeletalAnimation_Playback::Define()
 
 		// Use world time rather than GetSecondsSinceEpoch as we are running within a 'frame' and the transaction is not exited
 		TempCVars.Add(MakeUnique<UE::Net::FScopedCVarOverrideInt>(TEXT("Entity.Modifiers.UseWorldTimeForEntityTimers"), 1));
+
+		// Swallows the replication_component ensure that detects that a replicated physics_scene_component cannot be added to an entity
+	    //TODO: Must be removed when UE-385708 is fixed
+		AddExpectedMessagePlain(TEXT("already exist on this entity"), EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("RegisterComponentsToEntity failed to add"), EAutomationExpectedErrorFlags::Contains, -1);
+		ExpectedEnsureScope = MakeUnique<FEnsureScope>([](const FEnsureHandlerArgs& Args)
+		{
+			return Args.Message != nullptr && FCString::Strstr(Args.Message, TEXT("Could not add components to entity")) != nullptr;
+		});
 
 		SetupNetTests.BeforeEach();
 
@@ -390,6 +417,8 @@ void FSkeletalAnimation_Playback::Define()
 		TestWorld = nullptr;
 
 		SetupNetTests.AfterEach();
+
+		ExpectedEnsureScope.Reset();
 	});
 
 	Describe("Test skeletal animation playback", [this]()
@@ -579,6 +608,9 @@ UE::Net::FTestWorldInstance::FContext ClientContext;
 
 APawn* ServerPawn = nullptr;
 
+//todo: can be removed when UE-385708 is fixed
+TUniquePtr<FEnsureScope> ExpectedEnsureScope;
+
 TArray<TStrongObjectPtr<verse::skeletal_animation_test_event_sink>> Sinks;
 
 // Create an easing_modifier wrapping a new animation as its Target, and add the easing_modifier to the
@@ -624,6 +656,15 @@ void FSkeletalAnimation_Easing::Define()
 
 		// Use world time rather than GetSecondsSinceEpoch as we are running within a 'frame' and the transaction is not exited
 		TempCVars.Add(MakeUnique<UE::Net::FScopedCVarOverrideInt>(TEXT("Entity.Modifiers.UseWorldTimeForEntityTimers"), 1));
+
+		// Swallows the replication_component ensure that detects that a replicated physics_scene_component cannot be added to an entity
+	    //TODO: Must be removed when UE-385708 is fixed
+		AddExpectedMessagePlain(TEXT("already exist on this entity"), EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("RegisterComponentsToEntity failed to add"), EAutomationExpectedErrorFlags::Contains, -1);
+		ExpectedEnsureScope = MakeUnique<FEnsureScope>([](const FEnsureHandlerArgs& Args)
+		{
+			return Args.Message != nullptr && FCString::Strstr(Args.Message, TEXT("Could not add components to entity")) != nullptr;
+		});
 
 		SetupNetTests.BeforeEach();
 
@@ -708,6 +749,8 @@ void FSkeletalAnimation_Easing::Define()
 		TestWorld = nullptr;
 
 		SetupNetTests.AfterEach();
+
+		ExpectedEnsureScope.Reset();
 	});
 
 	Describe("Test skeletal animation easing", [this]()
