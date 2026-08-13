@@ -28,7 +28,7 @@ private:
 	void OnEntityComponentTransformChanged();
 	void OnActorComponentTransformChanged(USceneComponent* SceneComponent, EUpdateTransformFlags UpdateTransformFlags = EUpdateTransformFlags::None, ETeleportType Teleport = ETeleportType::None);
 
-	/** Asks the entity's components, via transform_offset_event, how far the entity transform should sit from the actor transform. */
+	/** Asks the entity's components, via transform_bridge_offset_interface, how far the entity transform should sit from the actor transform. */
 	void RefreshTransformOffset();
 
 	TWeakObjectPtr<USceneComponent> SceneComponent;

@@ -5,8 +5,13 @@
 #include "Entity.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
+#include "SpatialMath/Vector3.h"
+#include "TransformBridgeOffsetInfo.h"
 #include "TransformEntityComponent.h"
-#include "TransformOffsetEvent.h"
+
+#include "SceneGraph.transform_bridge_offset_interface.gen.h"
+#include "SceneGraph.transform_bridge_offset_interface.gen.ipp"
+#include "SceneGraph.transform_bridge_offset_info.gen.ipp"
 
 float CVar_EqualityTolerance_EntityToActor = UE_KINDA_SMALL_NUMBER;
 static FAutoConsoleVariableRef CVarEqualityToleranceEntityToActor(TEXT("ActorEntity.TransformBridge.EqualityTolerance.EntityToActor"), CVar_EqualityTolerance_EntityToActor, TEXT(""), ECVF_Default);
@@ -113,9 +118,8 @@ void FTransformComponentBridge::RefreshTransformOffset()
 {
 	TransformOffset = FVector::ZeroVector;
 
-	USceneComponent* LocalSceneComponent = SceneComponent.Get();
 	verse::transform_component* LocalTransformComponent = TransformComponent.Get();
-	if (!LocalSceneComponent || !LocalTransformComponent)
+	if (!LocalTransformComponent)
 	{
 		return;
 	}
@@ -126,10 +130,27 @@ void FTransformComponentBridge::RefreshTransformOffset()
 		return;
 	}
 
-	verse::transform_offset_event* OffsetEvent = NewObject<verse::transform_offset_event>(LocalSceneComponent);
-	OffsetEvent->Entity = OwnerEntity;
-	OffsetEvent->Actor = LocalSceneComponent->GetOwner();
-	OwnerEntity->SendDown(OffsetEvent);
+	// Ask each of the entity's own components, via transform_bridge_offset_interface, how far the entity
+	// transform should sit from the actor transform. The first component to provide an offset wins.
+	FForEachEntityComponentHelper::ForEachComponent(OwnerEntity, [this](verse::component* Component)
+	{
+		if (!Component->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
+		{
+			return true;
+		}
+		
+		verse::transform_bridge_offset_info Info;
+		Info.Actor = SceneComponent->GetOwner();
 
-	TransformOffset = OffsetEvent->Offset;
+		TOptional<FVVector3> FoundOffset;
+		EVerseNativeCallResult CallResult = TInterfaceInstance<verse::transform_bridge_offset_interface>(Component)->GetTransformOffset(verse::FExecutionContext::GetActiveContext(), Info, FoundOffset);
+
+		if (CallResult == EVerseNativeCallResult::Valid && FoundOffset.IsSet())
+		{
+			TransformOffset = VerseSpatialMath::ToFVector(*FoundOffset);
+			return false;
+		}
+
+		return true;
+	});
 }
