@@ -5379,6 +5379,11 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 						const bool bHideManipulators = !IsDisplayControlsEnabled();
 						if (ShapeActor->UpdateControlSettings(InNotif, ControlRig, ControlElement, bHideManipulators, !AreEditingControlRigDirectly()))
 						{
+							const UControlRigEditModeSettings* Settings = GetSettings();
+							if (Settings && !ShapeActor->HoveredColorParameterName.IsNone())
+							{
+								ShapeActor->SetHoveredColor(Settings->HoveredColor);
+							}
 							break;
 						}
 					}
