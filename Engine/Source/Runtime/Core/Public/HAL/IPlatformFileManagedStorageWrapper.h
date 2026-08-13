@@ -403,12 +403,18 @@ public:
 
 	FPersistentStorageManager();
 
+private:
+	void CheckPhysicalSpace() const;
+
+public:
 	void Initialize()
 	{
 		if (bInitialized)
 		{
 			return;
 		}
+
+		CheckPhysicalSpace();
 
 		// Check to add files
 		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, []()
