@@ -5586,6 +5586,15 @@ private:
 
 	mutable FTransactionallySafeCriticalSection ElementsLock;
 	mutable FTransactionallySafeCriticalSection IsDependentOnLock;
+
+	// Serializes use of this hierarchy as a shared copy source, see UControlRig::InitializeFromCDO.
+	// ElementsLock cannot do this job: it is taken on the hierarchy being copied *into*, so concurrent
+	// initializations of different instances never contend on it even though they all read this one and
+	// write shared state on it (bEnableCacheValidityCheck, ListeningHierarchies).
+	// Ordering: this is only ever acquired as the outermost of these locks, so it can never invert
+	// against ElementsLock or ListeningHierarchiesLock. It is recursive, so a nested initialization from
+	// the same source on the same thread is safe.
+	mutable FTransactionallySafeCriticalSection CopySourceLock;
 	mutable TMap<FRigElementKey, int32> DeprecatedKeyLookup;
 	
 	bool bRecordCurveChanges;
@@ -5838,6 +5847,18 @@ private:
 	};
 	
 	TArray<FRigHierarchyListener> ListeningHierarchies;
+
+	// Guards ListeningHierarchies. When several instances of the same rig class initialize at once, they
+	// all register themselves on this hierarchy (their shared CDO / runtime asset one) from whichever
+	// worker thread is instantiating them, while the game thread can be unregistering during GC.
+	// This is a leaf lock: never invoke a listener callback or otherwise reenter a listening hierarchy
+	// while holding it - see ForEachListeningHierarchy, which snapshots and releases first. Mutating the
+	// listener array itself under the lock is expected, since that is the state it protects, and is what
+	// FRigHierarchyListenerGuard does. CleanupListeningHierarchies reads a UObject flag off each listener
+	// with the lock held, which is only safe because that read cannot reenter; anything less trivial
+	// belongs outside the lock.
+	mutable FTransactionallySafeCriticalSection ListeningHierarchiesLock;
+
 	friend class FRigHierarchyListenerGuard;
 
 	// a bool to guard against circular dependencies among listening hierarchies
@@ -6300,6 +6321,11 @@ private:
 		return *RigHierarchyTopology.Get();
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
+	// Needs to observe the listener list, see RigHierarchyListenerConcurrencyTest.cpp
+	friend class FControlRigHierarchyListenerConcurrency;
+#endif
+
 	friend class URigHierarchyController;
 	friend class UControlRig;
 	friend class UFKControlRig;
@@ -6647,81 +6673,73 @@ public:
 	{
 		check(Hierarchy);
 
-		if(ListeningHierarchy == nullptr)
+		// Saved state is keyed on the listening hierarchy rather than on its index: a rig instance
+		// initializing on a worker thread can register or unregister a listener while this guard is alive,
+		// which used to shift the indices we captured and restore flags onto the wrong listener.
+		UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(Hierarchy->ListeningHierarchiesLock);
+
+		for(URigHierarchy::FRigHierarchyListener& Listener : Hierarchy->ListeningHierarchies)
 		{
-			InitialFlags.AddUninitialized(Hierarchy->ListeningHierarchies.Num());
-			CurrentFlags.AddUninitialized(Hierarchy->ListeningHierarchies.Num());
-
-			for(int32 Index = 0; Index < Hierarchy->ListeningHierarchies.Num(); Index++)
+			URigHierarchy* CurrentListeningHierarchy = Listener.Hierarchy.Get();
+			if((ListeningHierarchy != nullptr) && (CurrentListeningHierarchy != ListeningHierarchy))
 			{
-				URigHierarchy::FRigHierarchyListener& Listener = Hierarchy->ListeningHierarchies[Index];
-				InitialFlags[Index] = Listener.bShouldReactToInitialChanges;
-				CurrentFlags[Index] = Listener.bShouldReactToCurrentChanges;
-
-				Listener.bShouldReactToInitialChanges = bInEnableInitialChanges; 
-				Listener.bShouldReactToCurrentChanges = bInEnableCurrentChanges; 
+				continue;
 			}
-		}
-		else
-		{
-			for(int32 Index = 0; Index < Hierarchy->ListeningHierarchies.Num(); Index++)
+
+			SavedFlags.Emplace(FSavedListenerFlags
 			{
-				URigHierarchy::FRigHierarchyListener& Listener = Hierarchy->ListeningHierarchies[Index];
+				CurrentListeningHierarchy,
+				Listener.bShouldReactToInitialChanges,
+				Listener.bShouldReactToCurrentChanges
+			});
 
-				if(Listener.Hierarchy.Get() == ListeningHierarchy)
-				{
-					InitialFlags.Add(Listener.bShouldReactToInitialChanges);
-					CurrentFlags.Add(Listener.bShouldReactToCurrentChanges);
+			Listener.bShouldReactToInitialChanges = bInEnableInitialChanges;
+			Listener.bShouldReactToCurrentChanges = bInEnableCurrentChanges;
 
-					Listener.bShouldReactToInitialChanges = bInEnableInitialChanges; 
-					Listener.bShouldReactToCurrentChanges = bInEnableCurrentChanges;
-					break;
-				}
+			if(ListeningHierarchy != nullptr)
+			{
+				break;
 			}
 		}
 	}
 
 	~FRigHierarchyListenerGuard()
 	{
-		if(ListeningHierarchy == nullptr)
-		{
-			check(Hierarchy->ListeningHierarchies.Num() == InitialFlags.Num());
-			check(Hierarchy->ListeningHierarchies.Num() == CurrentFlags.Num());
-			
-			for(int32 Index = 0; Index < Hierarchy->ListeningHierarchies.Num(); Index++)
-			{
-				URigHierarchy::FRigHierarchyListener& Listener = Hierarchy->ListeningHierarchies[Index];
-				Listener.bShouldReactToInitialChanges = InitialFlags[Index];
-				Listener.bShouldReactToCurrentChanges = CurrentFlags[Index];
-			}
-		}
-		else
-		{
-			for(int32 Index = 0; Index < Hierarchy->ListeningHierarchies.Num(); Index++)
-			{
-				URigHierarchy::FRigHierarchyListener& Listener = Hierarchy->ListeningHierarchies[Index];
+		UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(Hierarchy->ListeningHierarchiesLock);
 
-				if(Listener.Hierarchy.Get() == ListeningHierarchy)
+		for(URigHierarchy::FRigHierarchyListener& Listener : Hierarchy->ListeningHierarchies)
+		{
+			const URigHierarchy* CurrentListeningHierarchy = Listener.Hierarchy.Get();
+
+			// A listener registered after we captured has no saved state, leave it as it is
+			const FSavedListenerFlags* SavedListenerFlags = SavedFlags.FindByPredicate(
+				[CurrentListeningHierarchy](const FSavedListenerFlags& InSavedFlags)
 				{
-					check(InitialFlags.Num() == 1);
-					check(CurrentFlags.Num() == 1);
+					return InSavedFlags.Hierarchy == CurrentListeningHierarchy;
+				});
 
-					Listener.bShouldReactToInitialChanges = InitialFlags[0];
-					Listener.bShouldReactToCurrentChanges = CurrentFlags[0];
-					break;
-				}
+			if(SavedListenerFlags != nullptr)
+			{
+				Listener.bShouldReactToInitialChanges = SavedListenerFlags->bShouldReactToInitialChanges;
+				Listener.bShouldReactToCurrentChanges = SavedListenerFlags->bShouldReactToCurrentChanges;
 			}
 		}
 	}
 
 private:
 
-	URigHierarchy* Hierarchy; 
-	bool bEnableInitialChanges; 
+	struct FSavedListenerFlags
+	{
+		const URigHierarchy* Hierarchy;
+		bool bShouldReactToInitialChanges;
+		bool bShouldReactToCurrentChanges;
+	};
+
+	URigHierarchy* Hierarchy;
+	bool bEnableInitialChanges;
 	bool bEnableCurrentChanges;
 	URigHierarchy* ListeningHierarchy;
-	TArray<bool> InitialFlags;
-	TArray<bool> CurrentFlags;
+	TArray<FSavedListenerFlags> SavedFlags;
 };
 
 #endif
