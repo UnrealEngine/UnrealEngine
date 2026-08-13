@@ -28,6 +28,14 @@ namespace AutomationScripts.Oplog
 	public abstract class ChunkAssigner
 	{
 		/// <summary>
+		/// Zen oplog writer
+		/// An assigner may use it to append its own post-assignment ops
+		/// to the same oplog. Null when the assigner is run in a context with no
+		/// oplog, so callers must null-check.
+		/// </summary>
+		public OplogWriter? OplogWriter { get; set; }
+
+		/// <summary>
 		/// Assigns packages in the graph to chunks and returns the structured
 		/// <see cref="ChunkAssignments"/> result. OplogEntries can be transformed into a package
 		/// graph via <see cref="PackageGraphBuilder.Build"/>. All package metadata is accessible

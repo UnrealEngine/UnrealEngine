@@ -191,6 +191,11 @@ namespace AutomationScripts.Oplog
 			bool ReadRuntimeDependencies = true;
 			IReadOnlyList<OplogEntry> entries = reader.ReadEntries(ReadRuntimeDependencies);
 
+			// ---- Give the assigner an oplog writer ----
+			// So it can append its own post-assignment ops. Reused below for the ChunkAssignment op.
+			var oplogWriter = new OplogWriter(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
+			assigner.OplogWriter = oplogWriter;
+
 			// ---- Assign packages to chunks ----
 			ChunkAssignments assignments = assigner.AssignChunks(entries, TargetPlatform, Receipt);
 
@@ -237,7 +242,6 @@ namespace AutomationScripts.Oplog
 			// ---- Append ChunkAssignment op to the Zen oplog ----
 			try
 			{
-				var oplogWriter = new OplogWriter(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
 				jsonWriter.WriteOp(assignments, oplogWriter);
 			}
 			catch (System.Exception ex)
