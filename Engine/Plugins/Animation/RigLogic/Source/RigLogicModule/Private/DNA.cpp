@@ -24,6 +24,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "ObjectCacheContext.h"
 #include "Components/ComponentInterfaces.h"
@@ -817,6 +818,13 @@ void UDNA::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// The legacy fixup rebuilds RigLogic from the DNA stream. Cooked packages strip the behavior
+	// data it needs (RigLogic ships pre-built instead), so rebuilding here would empty the rig.
+	if (GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+	{
+		return;
+	}
+
 	if (!DNAReader.IsValid())
 	{
 		return;
