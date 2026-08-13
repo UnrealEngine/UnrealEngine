@@ -110,6 +110,7 @@ class UEnhancedPlayerInput : public UPlayerInput
 	friend class IEnhancedInputSubsystemInterface;
 	friend class UEnhancedInputLibrary;
 	friend struct FInputTestHelper;
+	friend class IEnhancedPlayerInputAsyncMirror;
 
 	GENERATED_BODY()
 
