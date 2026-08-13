@@ -50,6 +50,12 @@ h2 .tgl { display: inline-block; width: 1.1em; color: var(--muted); }
 .legend .recv::before { background: var(--recv); }
 canvas { display: block; width: 100%; height: 160px; }
 #tooltip { display: none; position: absolute; pointer-events: none; background: #242423; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
+.ctxmenu { display: none; position: fixed; z-index: 50; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); min-width: 120px; }
+.ctxmenu button { display: block; width: 100%; text-align: left; background: transparent; border: none; color: var(--ink2); padding: 6px 10px; font: 12px system-ui, sans-serif; cursor: pointer; border-radius: 4px; }
+.ctxmenu button:hover { background: var(--grid); color: var(--ink); }
+.ctxmenu button.danger:hover { color: var(--critical); }
+.metaclick { color: var(--sent); text-decoration: underline dotted; text-decoration-color: var(--border); cursor: pointer; }
+.metaclick:hover { text-decoration-color: var(--sent); }
 table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 th, td { text-align: left; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--grid); }
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
@@ -109,6 +115,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <div class="legend"><span class="sent">Sent /s</span><span class="recv">Received /s</span></div>
   <canvas id="chart"></canvas>
   <div id="tooltip"></div>
+  <div id="bucketMenu" class="ctxmenu"><button data-act="download">Download</button><button data-act="clear" class="danger">Clear</button></div>
 </div>
 
 <h2 data-sec="hit">Hit rate</h2>
@@ -153,7 +160,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. '(no removals)' = nothing has been age-deleted since boot, so the number is just the oldest untouched entry (for a young bucket, its age), not an enforced floor">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. '(no removals)' = nothing has been age-deleted since boot, so the number is just the oldest untouched entry (for a young bucket, its age), not an enforced floor">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th class="num sort" data-key="metadataCount" title="Number of metadata strings attached to this bucket via AddBucketMetadata. Hover a row's count to preview the strings, click to download the full list">Metadata</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -548,7 +555,29 @@ function initSort(tableId, rerender) {
 }
 
 )UBAHTML"
-R"UBAHTML(function renderBuckets(j) { // {total, filtered, agg, buckets} - server already filtered, sorted and truncated
+R"UBAHTML(const bucketMenu = $('bucketMenu');
+let bucketMenuId = null;
+function closeBucketMenu() { bucketMenu.style.display = 'none'; bucketMenuId = null; }
+document.addEventListener('click', () => closeBucketMenu());
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBucketMenu(); });
+bucketMenu.querySelector('[data-act="download"]').onclick = () => {
+  if (bucketMenuId == null) return;
+  const a = document.createElement('a');
+  a.href = '/api/bucket/metadata?' + bucketMenuId;
+  a.download = 'bucket_' + bucketMenuId + '_metadata.txt';
+  a.click();
+  closeBucketMenu();
+};
+bucketMenu.querySelector('[data-act="clear"]').onclick = async () => {
+  if (bucketMenuId == null) return;
+  const id = bucketMenuId;
+  closeBucketMenu();
+  if (!confirm('Clear all metadata on bucket ' + id + '?')) return;
+  await fetch('/api/bucket/metadata/clear?' + id);
+  pollBuckets();
+};
+
+function renderBuckets(j) { // {total, filtered, agg, buckets} - server already filtered, sorted and truncated
   lastBucketsJson = j;
   const shown = j.buckets;
   lastBuckets = shown;
@@ -592,13 +621,13 @@ R"UBAHTML(function renderBuckets(j) { // {total, filtered, agg, buckets} - serve
       b.index, b.id + ' (' + (Number(b.id) % 4294967296) + ')', b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
       (b.usedIsSave ? 'saved ' : '') + fmtDur(b.lastUsedMs) + ' ago', lastMaint, retention, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, lastClient,
-      fmtBytes(b.storedBytes || 0), fmtBytes(b.largestEntryBytes || 0)
+      fmtBytes(b.storedBytes || 0), fmtBytes(b.largestEntryBytes || 0), b.metadataCount || 0
     ];
     appendCells(tr, [
       ['num', vals[0]], ['num', vals[1]], ['num', vals[2]], ['num', vals[3]], ['num', vals[4]],
       ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]], ['num', vals[9]],
       ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]], ['num', vals[14]],
-      ['num', vals[15]], ['num', vals[16]], ['num', vals[17]]
+      ['num', vals[15]], ['num', vals[16]], ['num', vals[17]], ['num', vals[18]]
     ]);
     if (expirationReduced) tr.cells[14].style.color = 'var(--warning)'; // cell 0 is the checkbox
     if (fullStarved && b.overCap) tr.cells[12].style.color = 'var(--warning)'; // waiting to save is routine; waiting while over capacity is the warning
@@ -611,6 +640,26 @@ R"UBAHTML(function renderBuckets(j) { // {total, filtered, agg, buckets} - serve
       td.appendChild(a);
     }
     if (b.inMaintenance) tr.style.opacity = '0.6';
+    if (b.metadataCount) {
+      const metaCell = tr.cells[19]; // checkbox + 18 preceding data cells
+      metaCell.classList.add('metaclick');
+      metaCell.title = 'Loading…';
+      let metaLoaded = false;
+      metaCell.onmouseenter = async () => {
+        if (metaLoaded) return;
+        metaLoaded = true;
+        try {
+          metaCell.title = (await (await fetch('/api/bucket/metadata?' + b.id)).text()).trim() || 'No metadata';
+        } catch (e) { metaLoaded = false; metaCell.title = 'Failed to load metadata'; }
+      };
+      metaCell.onclick = e => {
+        bucketMenuId = b.id;
+        bucketMenu.style.left = e.clientX + 'px';
+        bucketMenu.style.top = e.clientY + 'px';
+        bucketMenu.style.display = 'block';
+        e.stopPropagation();
+      };
+    }
     appendButton(tr, 'Maintain', async () => { await fetch('/api/bucket/maintenance?' + b.id); pollBuckets(); });
     appendButton(tr, 'Download', () => {
       const a = document.createElement('a');

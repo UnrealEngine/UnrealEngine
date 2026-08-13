@@ -200,6 +200,7 @@ extern "C"
 	UBA_API bool CacheClient_RegisterPathHash(uba::CacheClient* cacheClient, const uba::tchar* path, const uba::tchar* hashString);
 	UBA_API bool CacheClient_WriteToCache2(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::ProcessHandle* process, const uba::u8* inputs, uba::u32 inputsSize, const uba::u8* outputs, uba::u32 outputsSize);
 	UBA_API uba::CacheResult* CacheClient_FetchFromCache3(uba::CacheClient* cacheClient, uba::u64 rootsHandle, uba::u32 bucket, const uba::ProcessStartInfo& info);
+	UBA_API bool CacheClient_AddBucketMetadata(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::tchar* metadata);
 	UBA_API void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason);
 	UBA_API void CacheClient_Disconnect(uba::CacheClient* cacheClient);
 	UBA_API void CacheClient_Destroy(uba::CacheClient* cacheClient);

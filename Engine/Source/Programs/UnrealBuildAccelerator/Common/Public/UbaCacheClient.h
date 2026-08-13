@@ -77,6 +77,8 @@ namespace uba
 		bool FetchFromCache(CacheResult& outResult, RootsHandle rootsHandle, u32 bucketId, const ProcessStartInfo& info);
 		bool FetchFromCache(CacheResult& outResult, const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info);
 		bool RequestServerShutdown(const tchar* reason);
+		bool AddBucketMetadata(u32 bucketId, const tchar* metadata);
+		bool FetchBucketMetadata(u32 bucketId, Vector<TString>& outMetadata);
 
 		bool ExecuteCommand(Logger& logger, const tchar* command, const tchar* destinationFile = nullptr, const tchar* additionalInfo = nullptr);
 

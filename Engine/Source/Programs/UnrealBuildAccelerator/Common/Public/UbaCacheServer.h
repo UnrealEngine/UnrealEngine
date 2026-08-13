@@ -52,6 +52,9 @@ namespace uba
 		// Max size of cas bucket. When within 2mb it will start decreasing expiry time by one hour
 		u64 bucketCasTableMaxSize = 32ull * 1024 * 1024;
 
+		// Max number of metadata strings on a bucket
+		u32 bucketMaxMetadataCount = 5;
+
 		void Apply(Config& config);
 	};
 
@@ -87,6 +90,8 @@ namespace uba
 		void RequestBucketMaintenance(u64 bucketId); // Queues maintenance for one bucket
 		void RequestCasValidation(); // Performed by next maintenance (which is forced). Normalized cas entries are skipped
 		void RequestBadCasDelete(); // Deletes the bad cas files found by the last validation
+		bool GetBucketMetadata(u64 bucketId, Vector<TString>& out); // false if bucket is unknown
+		bool ClearBucketMetadata(u64 bucketId); // false if bucket is unknown
 
 	private:
 		using Bucket = CacheBucket;
@@ -128,6 +133,8 @@ namespace uba
 		bool HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
+		bool HandleAddBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
+		bool HandleFetchBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleHttpRequest(BinaryReader& reader, BinaryWriter& writer);
 
@@ -220,6 +227,7 @@ namespace uba
 
 		u64 m_maintenanceReserveSize = 0;
 		u64 m_bucketCasTableMaxSize = 0;
+		u32 m_bucketMaxMetadataCount = 0;
 		u64 m_creationTime = 0;
 		u64 m_bootTime = 0;
 		Atomic<u64> m_lastMaintenance; // written by concurrent bucket maintenance runs

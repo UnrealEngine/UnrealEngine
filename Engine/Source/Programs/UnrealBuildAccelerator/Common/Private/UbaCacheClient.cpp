@@ -1242,6 +1242,33 @@ namespace uba
 		return reader.ReadBool();
 	}
 
+	bool CacheClient::AddBucketMetadata(u32 bucketId, const tchar* metadata)
+	{
+		StackBinaryWriter<4096> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_AddBucketMetadata, writer);
+		writer.Write7BitEncoded(MakeId(bucketId));
+		writer.WriteString(metadata);
+		StackBinaryReader<128> reader;
+		if (!msg.Send(reader))
+			return false;
+		return reader.ReadBool();
+	}
+
+	bool CacheClient::FetchBucketMetadata(u32 bucketId, Vector<TString>& outMetadata)
+	{
+		StackBinaryWriter<128> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchBucketMetadata, writer);
+		writer.Write7BitEncoded(MakeId(bucketId));
+		UBA_CACHE_BINARY_READER_MAX_SIZE(reader);
+		if (!msg.Send(reader))
+			return false;
+		u64 count = reader.Read7BitEncoded();
+		outMetadata.reserve(outMetadata.size() + count);
+		while (count--)
+			outMetadata.push_back(reader.ReadString());
+		return true;
+	}
+
 	bool CacheClient::ExecuteCommand(Logger& logger, const tchar* command, const tchar* destinationFile, const tchar* additionalInfo)
 	{
 		StackBinaryWriter<1024> writer;

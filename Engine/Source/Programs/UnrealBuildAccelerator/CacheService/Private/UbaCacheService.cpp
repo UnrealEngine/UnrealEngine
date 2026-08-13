@@ -711,6 +711,7 @@ namespace uba
 			StringBuffer<512> tableDesc;
 			tableDesc.Appendf(TC("When a bucket's cas key table reaches this, maintenance reduces that bucket's expiration until the table shrinks (see Expiration column in buckets table). The hard limit is the absolute size the table cannot grow past (path table hard limit is %s)"), BytesToText(PathTableMaxSize).str);
 			add(TC("Bucket key table max"), v.Clear().Appendf(TC("%s (hard limit %s)"), BytesToText(cacheInfo.bucketCasTableMaxSize).str, BytesToText(CasKeyTableMaxSize).str).data, tableDesc.data);
+			add(TC("Bucket max metadata"), v.Clear().AppendValue(cacheInfo.bucketMaxMetadataCount).data, TC("Max number of metadata strings kept per bucket; oldest is dropped when a new one is added past this"));
 			add(TC("Store compressed"), onOff(storeCompressed), TC("Cas files are stored compressed on disk"));
 			add(TC("Maintenance"), onOff(maintenanceEnabled), TC("Periodic maintenance: expiration, overflow handling and save"));
 			add(TC("Full maintenance"), onOff(fullMaintenance), TC("Force all maintenance steps (delete pass and table compaction) on the initial maintenance run at startup"));
@@ -947,6 +948,42 @@ namespace uba
 					}
 					response.SetContentType("application/octet-stream");
 					response.AppendBody((const char*)bucketFile.GetData(), bucketFile.GetSize());
+					return;
+				}
+				if (strcmp(path, "/api/bucket/metadata") == 0)
+				{
+					u64 id = strtoull(query, nullptr, 10);
+					Vector<TString> metadata;
+					if (!id || !cacheServer.GetBucketMetadata(id, metadata))
+					{
+						response.statusCode = 404;
+						response.SetBody("Bucket not found");
+						return;
+					}
+					response.SetContentType("text/plain");
+					char lineUtf8[4096];
+					for (auto& str : metadata)
+					{
+						StringBuffer<2048> line;
+						line.Append(str.c_str(), Min<u64>(str.size(), 2047));
+						u32 lineLen = line.Parse(lineUtf8, sizeof(lineUtf8));
+						if (lineLen)
+							response.AppendBody(lineUtf8, lineLen - 1); // -1 drops the Parse() null terminator
+						response.AppendBody("\n", 1);
+					}
+					return;
+				}
+				if (strcmp(path, "/api/bucket/metadata/clear") == 0)
+				{
+					u64 id = strtoull(query, nullptr, 10);
+					if (!id || !cacheServer.ClearBucketMetadata(id))
+					{
+						response.statusCode = 404;
+						response.SetBody("Bucket not found");
+						return;
+					}
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
 					return;
 				}
 				if (strcmp(path, "/api/bucket/delete") == 0)

@@ -40,7 +40,9 @@
 
 namespace uba
 {
-	static constexpr u32 CacheFileVersion = 10; // v10: per-entry inputCasRefs replaces per-key inputsThatAreOutputs
+	// v10: per-entry inputCasRefs replaces per-key inputsThatAreOutputs
+	// v11: added bucket metadata strings
+	static constexpr u32 CacheFileVersion = 11;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -261,6 +263,7 @@ namespace uba
 		table.GetValueAsBytes(lowDiskEvictionLimit, TC("LowDiskEvictionLimit"));
 		table.GetValueAsBytes(maintenanceReserveSize, TC("MaintenanceReserveSize"));
 		table.GetValueAsBytes(bucketCasTableMaxSize, TC("BucketCasTableMaxSize"));
+		table.GetValueAsU32(bucketMaxMetadataCount, TC("BucketMaxMetadataCount"));
 	}
 
 	CacheServer::CacheServer(const CacheServerCreateInfo& info)
@@ -275,6 +278,7 @@ namespace uba
 		m_bucketMaintenanceIntervalSeconds = info.bucketMaintenanceIntervalSeconds;
 		m_lowDiskEvictionLimit = info.lowDiskEvictionLimit;
 		m_bucketCasTableMaxSize = info.bucketCasTableMaxSize;
+		m_bucketMaxMetadataCount = info.bucketMaxMetadataCount;
 
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
@@ -444,6 +448,14 @@ namespace uba
 			m_casKeyTable.Debug(m_pathTable);
 		}
 		outStats.totalCasKeyTableSize += casKeyTableSize;
+
+		if (databaseVersion >= 11)
+		{
+			u32 metadataCount = reader.ReadU32();
+			metadata.reserve(metadataCount);
+			while (metadataCount--)
+				metadata.push_back(reader.ReadString());
+		}
 
 		u32 entryLookupCount = reader.ReadU32();
 		m_cacheEntryLookup.reserve(entryLookupCount);
@@ -688,6 +700,20 @@ namespace uba
 		u32 casKeyTableSize = bucket.m_casKeyTable.GetSize();
 		file.Write(casKeyTableSize);
 		file.WriteBytes(bucket.m_casKeyTable.GetMemory(), casKeyTableSize);
+
+		{
+			SCOPED_FUTEX(bucket.metadataLock, metadataLock);
+			u32 metadataCount = u32(bucket.metadata.size());
+			file.Write(metadataCount);
+			for (auto& str : bucket.metadata)
+			{
+				temp.resize(GetStringWriteSize(str.c_str(), str.size()));
+				BinaryWriter metadataWriter(temp.data(), 0, temp.size());
+				metadataWriter.WriteString(str);
+				UBA_ASSERT(metadataWriter.GetPosition() == temp.size());
+				file.WriteBytes(temp.data(), temp.size());
+			}
+		}
 
 		u32 entryLookupCount = u32(bucket.m_cacheEntryLookup.size());
 		file.Write(entryLookupCount);
@@ -3257,6 +3283,14 @@ namespace uba
 		case CacheMessageType_ReportUsedEntry:
 			return HandleReportUsedEntry(reader, writer, connectionInfo.GetId());
 
+		case CacheMessageType_AddBucketMetadata:
+			if (IsReadOnly(connectionInfo))
+				return false;
+			return HandleAddBucketMetadata(reader, writer, connectionInfo.GetId());
+
+		case CacheMessageType_FetchBucketMetadata:
+			return HandleFetchBucketMetadata(reader, writer, connectionInfo.GetId());
+
 		case CacheMessageType_RequestShutdown:
 		{
 			TString reason = reader.ReadString();
@@ -3640,6 +3674,7 @@ namespace uba
 			u64 lastExpirationSeconds = 0;
 			u64 storedCasBytes = 0;
 			u64 largestEntryCasBytes = 0;
+			u32 metadataCount = 0;
 			u32 used = 0;
 			u32 lastClientId = 0;
 			TString lastClientHint;
@@ -3671,6 +3706,10 @@ namespace uba
 			{
 				SCOPED_FUTEX(bucket.lastClientHintLock, hintLock);
 				snap.lastClientHint = bucket.lastClientHint;
+			}
+			{
+				SCOPED_FUTEX(bucket.metadataLock, metadataLock);
+				snap.metadataCount = u32(bucket.metadata.size());
 			}
 			snap.lastFullMaintenanceAgoMs = agoMs(bucket.lastFullMaintenanceTime);
 			snap.fullWantedForMs = agoMs(bucket.fullMaintenanceWantedSince);
@@ -3749,6 +3788,7 @@ namespace uba
 			{ "retentionMs", [](const BucketSnap& s) -> u64 { return s.retentionMs; } },
 			{ "expirationS", [](const BucketSnap& s) -> u64 { return s.lastExpirationSeconds; } },
 			{ "used", [](const BucketSnap& s) -> u64 { return s.used; } },
+			{ "metadataCount", [](const BucketSnap& s) -> u64 { return s.metadataCount; } },
 			{ "lastClient", [](const BucketSnap& s) -> u64 { return s.lastClientId; } },
 			{ "storedBytes", [](const BucketSnap& s) -> u64 { return s.storedCasBytes; } },
 			{ "largestEntryBytes", [](const BucketSnap& s) -> u64 { return s.largestEntryCasBytes; } },
@@ -3776,8 +3816,8 @@ namespace uba
 		for (auto& snap : bucketSnaps)
 		{
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
-			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
-				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
+			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u,\"metadataCount\":%u",
+				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used, snap.metadataCount);
 			AppendJson(out, ",\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"retentionMs\":%llu,\"squeezeMs\":%llu,\"squeezeCount\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s,\"overCap\":%s,\"everExpired\":%s,\"usedIsSave\":%s", (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.retentionMs, (unsigned long long)snap.squeezeAgoMs, (unsigned long long)snap.squeezeCount, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false", snap.overCap ? "true" : "false", snap.everExpired ? "true" : "false", snap.usedIsSave ? "true" : "false");
 			char hintUtf8[1024];
 			StringBuffer<512> hintBuf;
@@ -4346,6 +4386,78 @@ namespace uba
 		for (CasKey& casKey : casKeysUsed)
 			m_storage.CasEntryAccessed(casKey);
 
+		return true;
+	}
+
+	bool CacheServer::HandleAddBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
+	{
+		Bucket& bucket = GetBucket(reader, TC("AddBucketMetadata"));
+		TString newMetadata = reader.ReadString();
+		RegisterBucketUse(bucket, clientId, 0);
+
+		if (!newMetadata.empty())
+		{
+			SCOPED_FUTEX(bucket.metadataLock, lock);
+			bool exists = false;
+			for (auto& str : bucket.metadata)
+				if (str == newMetadata)
+				{
+					exists = true;
+					break;
+				}
+			if (!exists)
+			{
+				bucket.metadata.push_back(std::move(newMetadata));
+				while (m_bucketMaxMetadataCount && bucket.metadata.size() > m_bucketMaxMetadataCount)
+					bucket.metadata.erase(bucket.metadata.begin()); // oldest first
+				bucket.needsSave = true;
+			}
+		}
+
+		writer.WriteBool(true);
+		return true;
+	}
+
+	bool CacheServer::HandleFetchBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
+	{
+		Bucket& bucket = GetBucket(reader, TC("FetchBucketMetadata"));
+		RegisterBucketUse(bucket, clientId, 0);
+
+		SCOPED_FUTEX(bucket.metadataLock, lock);
+		writer.Write7BitEncoded(bucket.metadata.size());
+		for (auto& str : bucket.metadata)
+			writer.WriteString(str);
+		return true;
+	}
+
+	bool CacheServer::GetBucketMetadata(u64 bucketId, Vector<TString>& out)
+	{
+		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
+		auto it = m_buckets.find(bucketId);
+		if (it == m_buckets.end())
+			return false;
+		Bucket& bucket = it->second;
+		bucketsLock.Leave();
+
+		SCOPED_FUTEX(bucket.metadataLock, metadataLock);
+		out = bucket.metadata;
+		return true;
+	}
+
+	bool CacheServer::ClearBucketMetadata(u64 bucketId)
+	{
+		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
+		auto it = m_buckets.find(bucketId);
+		if (it == m_buckets.end())
+			return false;
+		Bucket& bucket = it->second;
+		bucketsLock.Leave();
+
+		SCOPED_FUTEX(bucket.metadataLock, metadataLock);
+		if (bucket.metadata.empty())
+			return true;
+		bucket.metadata.clear();
+		bucket.needsSave = true;
 		return true;
 	}
 

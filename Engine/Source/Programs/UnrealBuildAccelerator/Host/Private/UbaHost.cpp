@@ -1126,6 +1126,13 @@ extern "C"
 		return nullptr;
 	}
 
+	bool CacheClient_AddBucketMetadata(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::tchar* metadata)
+	{
+		using namespace uba;
+		CacheClientActiveScope ccas(cacheClient);
+		return cacheClient->AddBucketMetadata(bucket, metadata);
+	}
+
 	void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason)
 	{
 		cacheClient->RequestServerShutdown(reason);

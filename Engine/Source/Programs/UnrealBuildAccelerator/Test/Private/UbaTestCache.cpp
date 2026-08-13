@@ -1200,6 +1200,27 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Cache, BucketMetadata)
+	{
+		// Distinct strings on the same bucket must accumulate, dupes must be ignored, and Fetch must read back everything Add stored
+		CacheTestServer ts(logger, testRootDir, 1364);
+		CHECK_TRUE(ts.valid);
+
+		CacheTestClient tc(ts);
+		CHECK_TRUE(tc.connected);
+
+		CHECK_TRUE(tc.cacheClient->AddBucketMetadata(0, TC("foo")));
+		CHECK_TRUE(tc.cacheClient->AddBucketMetadata(0, TC("bar")));
+		CHECK_TRUE(tc.cacheClient->AddBucketMetadata(0, TC("foo"))); // dupe of an existing string; must not add a second copy
+
+		Vector<TString> metadata;
+		CHECK_TRUE(tc.cacheClient->FetchBucketMetadata(0, metadata));
+		CHECK_TRUEF(metadata.size() == 2, TC("Expected 2 metadata strings, got %llu"), (unsigned long long)metadata.size());
+		CHECK_TRUE(metadata[0] == TC("foo"));
+		CHECK_TRUE(metadata[1] == TC("bar"));
+		return true;
+	}
+
 #if 0
 	UBA_TEST(Cache, Load)
 	{
