@@ -32,8 +32,8 @@ namespace UE::Subsonic::Editor
 		UFUNCTION()
 		static bool IsPinTypeAccepted(FEdGraphPinType InPinType, bool bIsChild);
 
-		// Restricts containers to single values, arrays, and sets. Sets are also included as legacy
-		// structs (ex. Concurrency) are authored as object sets.
+		// Restricts containers to single values, arrays, and sets. Sets are offered because engine audio
+		// properties such as concurrency and modulators are authored as object sets.
 		virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const override;
 	};
 } // namespace UE::Subsonic::Editor

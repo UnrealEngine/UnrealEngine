@@ -179,7 +179,7 @@ namespace UE::Subsonic::Core
 	{
 		const FInstancedPropertyBag* EffectiveBag = nullptr;
 
-		// Search event-level parameters first (both runtime and editor bags).
+		// Search event-level parameters first, then fall back to collection-level.
 		const FPropertyBagPropertyDesc* PropertyDesc = Parameters.FindPropertyDescByName(ParamName);
 		if (PropertyDesc)
 		{
@@ -453,7 +453,7 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
 	{
-		// Bind collection-level parameters (both runtime and editor).
+		// Bind collection-level parameters.
 		Parameters.ForEachParameter([this](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
 		{
 			BindParameter(Desc.Name);
@@ -1018,10 +1018,6 @@ namespace UE::Subsonic::Core
 #if WITH_EDITORONLY_DATA
 	bool FSubsonicEventCollectionDefinition::GetAutoAudition(FName EventName) const
 	{
-		// Auto-audition is a per-collection editor preview preference keyed by event name. A local sidecar
-		// entry applies whether the event is locally authored or inherited, so a child collection may toggle
-		// audition on an inherited row without overriding the event. Private events never auto-audition: the
-		// option is meaningless for an event that cannot be executed from outside its own collection.
 		if (const FSubsonicEvent* Event = FindEffectiveEvent(EventName))
 		{
 			if (Event->GetAccess() != ESubsonicMemberAccess::Public)

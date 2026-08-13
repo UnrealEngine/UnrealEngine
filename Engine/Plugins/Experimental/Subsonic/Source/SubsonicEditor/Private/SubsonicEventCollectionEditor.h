@@ -70,9 +70,11 @@ namespace UE::Subsonic
 		 * handler is gated on one of the tree's lists holding focus, because keys bubble from
 		 * inside a row and several chords are bare keys a text box leaves unhandled.
 		 *
-		 * Editing an inherited row edits the authoring ancestor: property handles for an inherited
-		 * event are bound into that asset. Editing a parent also dirties every loaded descendant,
-		 * since their materialized inherited values must follow.
+		 * Inherited rows are read-only. Their property handles bind into the authoring ancestor and
+		 * render disabled, so an inherited row looks like a local one but is non-interactive; an
+		 * override toggle on the event row or the parameter row copies the ancestor's entry into local
+		 * storage, and reverting drops the local copy. Editing a parent dirties every loaded
+		 * descendant, since their materialized inherited values must follow.
 		 */
 		class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 		{

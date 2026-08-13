@@ -203,17 +203,17 @@ namespace UE::Subsonic
 
 		const bool bWasAlreadyPresent = FindPropertyDescByName(BagName) != nullptr;
 
-		// AddProperty is a no-op when a matching property already exists (bOverwrite=true
-		// still preserves existing values) and otherwise grows the bag's schema with the
-		// incoming property's type. This lets callers treat the store as a "sparse
-		// overlay" without having to pre-seed every slot.
+		// AddProperty leaves a slot alone when its type already matches, retypes it when it does not
+		// (migrating the value only where the new type can hold it), and grows the bag's schema when
+		// the slot is absent. This lets callers treat the store as a "sparse overlay" without having
+		// to pre-seed every slot.
 		Parameters.AddProperty(BagName, SourceProperty);
 
 		const EPropertyBagResult Result = ParameterStorePrivate::WriteValue(Parameters, BagName, SourceProperty, SourceContainerAddress);
 
 		// The schema grew before the type dispatch ran, so an unsupported type would strand a slot that
 		// was created but never written, and an empty slot still outranks whatever it overlays. Only a
-		// slot this call introduced is withdrawn, so a pre-existing value survives a failed write.
+		// slot this call introduced is withdrawn; a pre-existing slot keeps the type AddProperty gave it.
 		if (Result != EPropertyBagResult::Success && !bWasAlreadyPresent)
 		{
 			Parameters.RemovePropertyByName(BagName);

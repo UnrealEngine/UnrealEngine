@@ -328,7 +328,7 @@ namespace UE::Subsonic
 			Relay.EnqueueCommand(MoveTemp(Cmd));
 		}
 
-		// For now, convert UObject pointers to ProxyData & continue using legacy Transmitter.
+		// Convert UObject pointers to ProxyData and deliver them through the Sound's parameter transmitter.
 		USoundBase* SoundPtr = Sound.Get();
 		if (Transmitter.IsValid() && !TransmitterParams.IsEmpty() && SoundPtr)
 		{
