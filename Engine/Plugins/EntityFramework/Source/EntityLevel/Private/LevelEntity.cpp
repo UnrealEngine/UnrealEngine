@@ -1672,6 +1672,10 @@ void ALevelEntity::HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, 
 		}
 	}
 
+	// Restore the dead class flags before running GC.. there's a side effect in the dtor of the entries of
+	// this array and it deref's a uobject (uclass)
+	ScopedDeadClassFlags.Empty();
+
 	// Do a GC pass to clean up any "TRASH_" objects that are marked as garbage. Otherwise, the user will see some extra verbose warning messages from the Verse subsystem about the remaining artifacts.
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 }
