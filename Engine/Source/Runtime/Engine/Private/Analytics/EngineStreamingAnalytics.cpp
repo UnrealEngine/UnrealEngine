@@ -12,6 +12,7 @@ EngineStreamingAnalytics.cpp: slot storage, cvars and math for the streaming qua
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CoreMisc.h"
 #include "Streaming/RenderAssetStreamingStats.h"
 #include "Streaming/RenderAssetStreamingDelegates.h"
 
@@ -369,6 +370,12 @@ namespace UE::Analytics::Streaming
 	void RegisterStreamingQualityStatsHook()
 	{
 		check(IsInGameThread());
+
+		// No render asset streaming manager on a dedicated server; avoid a no-op binding (refer to FStreamingManagerCollection::AddOrRemoveTextureStreamingManagerIfNeeded)
+		if (IsRunningDedicatedServer())
+		{
+			return;
+		}
 
 		if (!GStreamingAnalyticsHookHandle.IsValid())
 		{
