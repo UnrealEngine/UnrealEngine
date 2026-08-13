@@ -176,6 +176,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInClient")
 	MODULARTESTFRAMEWORK_API bool HasReplicatedObject(const FMTFObjectHandle& ServerObject);
 
+	// Use for "is NOT replicated" assertions: HasReplicatedObject resolves through name-based fallbacks that can match an unrelated live object and silently pass a negative check.
+	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInClient")
+	MODULARTESTFRAMEWORK_API bool HasReplicatedObjectByNetIdentity(const FMTFObjectHandle& ServerObject);
+
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInClient")
 	MODULARTESTFRAMEWORK_API FMTFObjectHandle ResolveObject(const FMTFObjectHandle& ServerObject);
 
@@ -189,6 +193,7 @@ private:
 	MODULARTESTFRAMEWORK_API FString GetCVarString_Impl(const FString& Name);
 	MODULARTESTFRAMEWORK_API bool ActorExists_Impl(const FActorHandle& Handle);
 	MODULARTESTFRAMEWORK_API bool HasReplicatedObject_Impl(const FMTFObjectHandle& ServerObject);
+	MODULARTESTFRAMEWORK_API bool HasReplicatedObjectByNetIdentity_Impl(const FMTFObjectHandle& ServerObject);
 	MODULARTESTFRAMEWORK_API FMTFObjectHandle ResolveObject_Impl(const FMTFObjectHandle& ServerObject);
 	MODULARTESTFRAMEWORK_API bool ObjectExists_Impl(const FMTFObjectHandle& Handle);
 };

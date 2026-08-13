@@ -20,6 +20,9 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -347,6 +350,7 @@ MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, SetCVar, const FString&,
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, FString, GetCVarString, const FString&, Name)
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, ActorExists, const FActorHandle&, Handle)
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, HasReplicatedObject, const FMTFObjectHandle&, ServerObject)
+MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, HasReplicatedObjectByNetIdentity, const FMTFObjectHandle&, ServerObject)
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, FMTFObjectHandle, ResolveObject, const FMTFObjectHandle&, ServerObject)
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, ObjectExists, const FMTFObjectHandle&, Handle)
 
@@ -393,6 +397,31 @@ bool UMTFBuiltInClientOps::ActorExists_Impl(const FActorHandle& Handle)
 bool UMTFBuiltInClientOps::HasReplicatedObject_Impl(const FMTFObjectHandle& ServerObject)
 {
 	return ServerObject.ResolveBase(GetHandlerWorld()) != nullptr;
+}
+
+bool UMTFBuiltInClientOps::HasReplicatedObjectByNetIdentity_Impl(const FMTFObjectHandle& ServerObject)
+{
+	UWorld* ClientWorld = GetHandlerWorld();
+	if (ClientWorld == nullptr)
+	{
+		return false;
+	}
+
+	UObject* Resolved = ServerObject.ResolveByNetIdentity(ClientWorld);
+	if (Resolved == nullptr || Resolved->GetWorld() != ClientWorld)
+	{
+		return false;
+	}
+
+	UNetDriver* ClientNetDriver = ClientWorld->GetNetDriver();
+	UReplicationSystem* ClientRepSystem = ClientNetDriver != nullptr ? ClientNetDriver->GetReplicationSystem() : nullptr;
+	UObjectReplicationBridge* ClientBridge = ClientRepSystem != nullptr ? ClientRepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>() : nullptr;
+	if (ClientBridge == nullptr)
+	{
+		return false;
+	}
+
+	return ClientBridge->GetReplicatedRefHandle(Resolved).IsValid();
 }
 
 FMTFObjectHandle UMTFBuiltInClientOps::ResolveObject_Impl(const FMTFObjectHandle& ServerObject)
