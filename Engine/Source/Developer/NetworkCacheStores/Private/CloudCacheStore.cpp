@@ -97,6 +97,13 @@ static TAutoConsoleVariable<bool> GDerivedDataCacheHttpUseOldBlobEndpoints(
 	TEXT("Set to true to use old endpoints in CloudDDC. This will be removed in a future engine version."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> GDerivedDataCacheHttpResolveAttachmentsOnExists(
+	TEXT("DDC.Http.ResolveAttachmentsOnExists"),
+	true,
+	TEXT("Set to false to skip resolving attachments when checking for the existence of records and values in CloudDDC. ")
+	TEXT("Skipping attachment resolution is faster, but a cache hit will no longer guarantee that the attachments are present."),
+	ECVF_Default);
+
 static FAnsiStringView GetDomainFromUri(const FAnsiStringView Uri)
 {
 	FAnsiStringView Domain = Uri;
@@ -1934,6 +1941,9 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reque
 		return;
 	}
 
+	// Read once per batch so that every op in the request agrees, even if the console variable changes concurrently.
+	const bool bResolveAttachments = GDerivedDataCacheHttpResolveAttachmentsOnExists.GetValueOnAnyThread();
+
 	FCbWriter BodyWriter;
 	BodyWriter.BeginObject();
 	BodyWriter.BeginArray(ANSITEXTVIEW("ops"));
@@ -1948,7 +1958,7 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reque
 		Algo::Transform(Key.Bucket.ToString(), AppendChars(Bucket), FCharAnsi::ToLower);
 		BodyWriter.AddString(ANSITEXTVIEW("bucket"), Bucket);
 		BodyWriter.AddString(ANSITEXTVIEW("key"), LexToString(Key.Hash));
-		BodyWriter.AddBool(ANSITEXTVIEW("resolveAttachments"), true);
+		BodyWriter.AddBool(ANSITEXTVIEW("resolveAttachments"), bResolveAttachments);
 		BodyWriter.EndObject();
 		++OpIndex;
 	}
