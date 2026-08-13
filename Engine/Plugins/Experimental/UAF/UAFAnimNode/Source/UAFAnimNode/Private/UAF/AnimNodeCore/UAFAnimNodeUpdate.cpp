@@ -311,9 +311,11 @@ namespace UE::UAF
 			FUAFUpdateNodeEntry* Entry = NodesPendingUpdateStackTop;
 			FUAFAnimNode* CurrentNode = Entry->Node;
 
-#if DO_CHECK
+			// @TODO: CurrentActiveNode needs population for cluster path. Since it is only valid when updatingn having it 
+			// stale between non-updating clusters should be fine (So update JIT for use by assigning before node runs update).
+			
+			// Capture for anything that needs to reach the node being updated (e.g. rig units reading node interfaces)
 			Context.CurrentActiveNode = CurrentNode;
-#endif
 
 			if (Entry->DesiredStep == EUAFUpdateStep::PreUpdate)
 			{
@@ -479,8 +481,9 @@ namespace UE::UAF
 #if DO_CHECK
 		// We've simulated the evaluation stack and the produced/consumed inputs, check that only 1 remains.
 		ensureMsgf(NumAnimOpInputs == 1, TEXT("AnimOps should produce a single output, found: %u."), NumAnimOpInputs);
-		Context.CurrentActiveNode = nullptr;
 #endif
+
+		Context.CurrentActiveNode = nullptr;
 
 		return AnimOps;
 	}
