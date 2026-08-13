@@ -8,6 +8,8 @@
 
 #include "ButtonEventComponent.generated.h"
 
+#define UE_API COMMONUI_API
+
 class UCommonButtonBase;
 class UUserWidget;
 
@@ -32,15 +34,15 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnButtonComponentObjectEvent, UObje
  *
  * No per-instance setup is required beyond binding the desired delegates.
  */
-UCLASS(BlueprintType, Experimental, ClassGroup = "Common UI")
-class COMMONUI_API UButtonEventComponent : public UUIComponent
+UCLASS(MinimalAPI, BlueprintType, Experimental, ClassGroup = "Common UI")
+class UButtonEventComponent : public UUIComponent
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns the UCommonButtonBase this component is currently forwarding events from, or nullptr if none was resolved. */
 	UFUNCTION(BlueprintCallable, Category = "Button Event")
-	UCommonButtonBase* GetParentButton() const;
+	UE_API UCommonButtonBase* GetParentButton() const;
 
 	UPROPERTY(BlueprintAssignable, Category = "Button Event|Forwarded Events")
 	FOnButtonComponentEvent OnParentClicked;
@@ -99,56 +101,56 @@ public:
 
 	/** Returns true when the parent button currently has focus from any user. False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsFocused() const;
+	UE_API bool IsFocused() const;
 
 	/** Returns the parent button's selected state. False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsSelected() const;
+	UE_API bool IsSelected() const;
 
 	/** Returns the parent button's UWidget::GetIsEnabled() state - pairs with OnParentEnabled/OnParentDisabled. False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 	/** Returns the parent button's CommonButton interaction-enabled state (the "soft disable" - focusable/hoverable but click-suppressed). False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsInteractionEnabled() const;
+	UE_API bool IsInteractionEnabled() const;
 
 	/** Returns the parent button's hovered state. False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsHovered() const;
+	UE_API bool IsHovered() const;
 
 	/** Returns the parent button's pressed state. False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsPressed() const;
+	UE_API bool IsPressed() const;
 
 	/** Returns the parent button's locked state. False if no parent button was resolved. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Button Event|State")
-	bool IsLocked() const;
+	UE_API bool IsLocked() const;
 
 protected:
 	//~ Begin UUIComponent Interface
-	virtual void OnConstruct() override;
-	virtual void OnDestruct() override;
+	UE_API virtual void OnConstruct() override;
+	UE_API virtual void OnDestruct() override;
 	//~ End UUIComponent Interface
 
 private:
-	void HandleParentClicked();
-	void HandleParentDoubleClicked();
-	void HandleParentPressed();
-	void HandleParentReleased();
-	void HandleParentHovered();
-	void HandleParentUnhovered();
-	void HandleParentFocusReceived();
-	void HandleParentFocusLost();
-	void HandleParentLockClicked();
-	void HandleParentLockDoubleClicked();
-	void HandleParentEnabled();
-	void HandleParentDisabled();
-	void HandleParentSelectedChanged(bool bIsSelected);
-	void HandleParentEntryReleased();
-	void HandleParentItemSelectionChanged(bool bIsSelected);
-	void HandleParentItemExpansionChanged(bool bIsExpanded);
-	void HandleParentListItemObjectSet(UObject* ListItemObject);
+	UE_API void HandleParentClicked();
+	UE_API void HandleParentDoubleClicked();
+	UE_API void HandleParentPressed();
+	UE_API void HandleParentReleased();
+	UE_API void HandleParentHovered();
+	UE_API void HandleParentUnhovered();
+	UE_API void HandleParentFocusReceived();
+	UE_API void HandleParentFocusLost();
+	UE_API void HandleParentLockClicked();
+	UE_API void HandleParentLockDoubleClicked();
+	UE_API void HandleParentEnabled();
+	UE_API void HandleParentDisabled();
+	UE_API void HandleParentSelectedChanged(bool bIsSelected);
+	UE_API void HandleParentEntryReleased();
+	UE_API void HandleParentItemSelectionChanged(bool bIsSelected);
+	UE_API void HandleParentItemExpansionChanged(bool bIsExpanded);
+	UE_API void HandleParentListItemObjectSet(UObject* ListItemObject);
 
 	/** Cached owning UCommonButtonBase resolved during OnConstruct via the UUserWidget-ancestor walk. */
 	TWeakObjectPtr<UCommonButtonBase> ParentButton;
@@ -162,3 +164,5 @@ private:
 	 */
 	TWeakObjectPtr<UUserWidget> ParentEntryWidget;
 };
+
+#undef UE_API

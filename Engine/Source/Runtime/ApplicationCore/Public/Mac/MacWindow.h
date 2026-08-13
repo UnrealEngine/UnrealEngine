@@ -6,78 +6,80 @@
 #include "Templates/SharedPointer.h"
 #include "Mac/CocoaWindow.h"
 
+#define UE_API APPLICATIONCORE_API
+
 /**
  * A platform specific implementation of FGenericWindow.
  * Native Windows provide platform-specific backing for and are always owned by an SWindow.
  */
-class APPLICATIONCORE_API FMacWindow : public FGenericWindow, public TSharedFromThis<FMacWindow>
+class FMacWindow : public FGenericWindow, public TSharedFromThis<FMacWindow>
 {
 public:
-	~FMacWindow();
+	UE_API ~FMacWindow();
 
-	static TSharedRef< FMacWindow > Make();
+	static UE_API TSharedRef< FMacWindow > Make();
 
-	FCocoaWindow* GetWindowHandle() const;
+	UE_API FCocoaWindow* GetWindowHandle() const;
 
-	void Initialize( class FMacApplication* const Application, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FMacWindow >& InParent, const bool bShowImmediately );
+	UE_API void Initialize( class FMacApplication* const Application, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FMacWindow >& InParent, const bool bShowImmediately );
 	
-	void OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags);
+	UE_API void OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags);
 
-	void OnWindowDidChangeScreen();
+	UE_API void OnWindowDidChangeScreen();
 
 public:
 
-	virtual void ReshapeWindow( int32 X, int32 Y, int32 Width, int32 Height ) override;
+	UE_API virtual void ReshapeWindow( int32 X, int32 Y, int32 Width, int32 Height ) override;
 
-	virtual bool GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const override;
+	UE_API virtual bool GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const override;
 
-	virtual void MoveWindowTo ( int32 X, int32 Y ) override;
+	UE_API virtual void MoveWindowTo ( int32 X, int32 Y ) override;
 
-	virtual void BringToFront( bool bForce = false ) override;
+	UE_API virtual void BringToFront( bool bForce = false ) override;
 
-	virtual void Destroy() override;
+	UE_API virtual void Destroy() override;
 
-	virtual void Minimize() override;
+	UE_API virtual void Minimize() override;
 
-	virtual void Maximize() override;
+	UE_API virtual void Maximize() override;
 
-	virtual void Restore() override;
+	UE_API virtual void Restore() override;
 
-	virtual void Show() override;
+	UE_API virtual void Show() override;
 
-	virtual void Hide() override;
+	UE_API virtual void Hide() override;
 
-	virtual void SetWindowMode( EWindowMode::Type NewWindowMode ) override;
+	UE_API virtual void SetWindowMode( EWindowMode::Type NewWindowMode ) override;
 
-	virtual EWindowMode::Type GetWindowMode() const override;
+	UE_API virtual EWindowMode::Type GetWindowMode() const override;
 
-	virtual bool IsMaximized() const override;
+	UE_API virtual bool IsMaximized() const override;
 
-	virtual bool IsMinimized() const override;
+	UE_API virtual bool IsMinimized() const override;
 
-	virtual bool IsVisible() const override;
+	UE_API virtual bool IsVisible() const override;
 
-	virtual bool GetRestoredDimensions(int32& X, int32& Y, int32& Width, int32& Height) override;
+	UE_API virtual bool GetRestoredDimensions(int32& X, int32& Y, int32& Width, int32& Height) override;
 
-	virtual void SetWindowFocus() override;
+	UE_API virtual void SetWindowFocus() override;
 
-	virtual void SetOpacity( const float InOpacity ) override;
+	UE_API virtual void SetOpacity( const float InOpacity ) override;
 
-	virtual bool IsPointInWindow( int32 X, int32 Y ) const override;
+	UE_API virtual bool IsPointInWindow( int32 X, int32 Y ) const override;
 
-	virtual int32 GetWindowBorderSize() const override;
+	UE_API virtual int32 GetWindowBorderSize() const override;
 
 	virtual void* GetOSWindowHandle() const  override { return WindowHandle; }
 
-	virtual bool IsForegroundWindow() const override;
+	UE_API virtual bool IsForegroundWindow() const override;
 
-	virtual void SetText(const TCHAR* const Text) override;
+	UE_API virtual void SetText(const TCHAR* const Text) override;
 
-	virtual float GetDPIScaleFactor() const override;
+	UE_API virtual float GetDPIScaleFactor() const override;
 
-	virtual void SetNativeWindowButtonsVisibility(bool bVisible);
+	UE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible);
 
-	bool IsRegularWindow() const;
+	UE_API bool IsRegularWindow() const;
 
 	int32 PositionX;
 	int32 PositionY;
@@ -88,13 +90,13 @@ private:
 	/**
 	 * Protect the constructor; only TSharedRefs of this class can be made.
 	 */
-	FMacWindow();
+	UE_API FMacWindow();
 
 	const CGDirectDisplayID GetDisplayID() const { return DisplayID; }
 
-	void ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 Height, EWindowMode::Type WindowMode);
-	void UpdateFullScreenState(bool bToggleFullScreen);
-	void WaitForFullScreenTransition();
+	UE_API void ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 Height, EWindowMode::Type WindowMode);
+	UE_API void UpdateFullScreenState(bool bToggleFullScreen);
+	UE_API void WaitForFullScreenTransition();
 
 private:
 
@@ -124,3 +126,5 @@ private:
     
     bool bIsMainEditorWindow : 1;
 };
+
+#undef UE_API

@@ -58,8 +58,8 @@ enum EBinkMoviePlayerBinkSoundTrack : int
 /**
  * Implements the settings for the Windows target platform.
  */
-UCLASS(config=Game, defaultconfig)
-class BINKMEDIAPLAYER_API UBinkMoviePlayerSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig)
+class UBinkMoviePlayerSettings
 	: public UObject
 {
 public:

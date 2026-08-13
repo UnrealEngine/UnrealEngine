@@ -4,6 +4,8 @@
 
 #include "GenericPlatform/GenericPlatformApplicationMisc.h"
 
+#define UE_API APPLICATIONCORE_API
+
 #ifdef __OBJC__
 @protocol NSObject;
 #endif
@@ -11,56 +13,58 @@
 typedef void (*MacApplicationExternalCb)(void);
 typedef void (*MacApplicationExternalCbOneBool)(bool);
 
-struct APPLICATIONCORE_API FMacPlatformApplicationMisc : public FGenericPlatformApplicationMisc
+struct FMacPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 {
-	static void PreInit();
-	static void PostInit();
-	static void TearDown();
-	static void LoadPreInitModules();
-	static class FOutputDeviceConsole* CreateConsoleOutputDevice();
-	static class FOutputDeviceError* GetErrorOutputDevice();
-	static class FFeedbackContext* GetFeedbackContext();
-	static class GenericApplication* CreateApplication();
-	static void RequestMinimize();
-	static bool IsThisApplicationForeground();
-	static bool IsScreensaverEnabled();
-	static bool ControlScreensaver(EScreenSaverAction Action);
-	static void ActivateApplication();
-    static void UpdateApplicationMenu();
-    static void LanguageChanged();
-	static void UpdateWindowMenu();
-    static void UpdateCocoaWindows();
-	static struct FLinearColor GetScreenPixelColor(const FVector2D& InScreenPos, float InGamma = 1.0f);
-	static float GetDPIScaleFactorAtPoint(float X, float Y);
+	static UE_API void PreInit();
+	static UE_API void PostInit();
+	static UE_API void TearDown();
+	static UE_API void LoadPreInitModules();
+	static UE_API class FOutputDeviceConsole* CreateConsoleOutputDevice();
+	static UE_API class FOutputDeviceError* GetErrorOutputDevice();
+	static UE_API class FFeedbackContext* GetFeedbackContext();
+	static UE_API class GenericApplication* CreateApplication();
+	static UE_API void RequestMinimize();
+	static UE_API bool IsThisApplicationForeground();
+	static UE_API bool IsScreensaverEnabled();
+	static UE_API bool ControlScreensaver(EScreenSaverAction Action);
+	static UE_API void ActivateApplication();
+    static UE_API void UpdateApplicationMenu();
+    static UE_API void LanguageChanged();
+	static UE_API void UpdateWindowMenu();
+    static UE_API void UpdateCocoaWindows();
+	static UE_API struct FLinearColor GetScreenPixelColor(const FVector2D& InScreenPos, float InGamma = 1.0f);
+	static UE_API float GetDPIScaleFactorAtPoint(float X, float Y);
 	static bool IsHighDPIModeEnabled() { return bIsHighResolutionCapable && IsHighDPIAwarenessEnabled(); }
-	static void PumpMessages(bool bFromMainLoop);
-	static void ClipboardCopy(const TCHAR* Str);
-	static void ClipboardPaste(class FString& Dest);
+	static UE_API void PumpMessages(bool bFromMainLoop);
+	static UE_API void ClipboardCopy(const TCHAR* Str);
+	static UE_API void ClipboardPaste(class FString& Dest);
 	
-	static void* GetActiveWindowPtr();
+	static UE_API void* GetActiveWindowPtr();
 	
 	// MAC ONLY
-	static void ProcessAsyncTasks();
-	static bool IsMainThread();
+	static UE_API void ProcessAsyncTasks();
+	static UE_API bool IsMainThread();
 
-	static MacApplicationExternalCb UpdateCachedMacMenuStateCb;
-	static MacApplicationExternalCb PostInitMacMenuStartupCb;
-	static MacApplicationExternalCbOneBool UpdateApplicationMenuCb;
-	static MacApplicationExternalCbOneBool UpdateWindowMenuCb;
-	static MacApplicationExternalCb LanguageChangedCb;
+	static UE_API MacApplicationExternalCb UpdateCachedMacMenuStateCb;
+	static UE_API MacApplicationExternalCb PostInitMacMenuStartupCb;
+	static UE_API MacApplicationExternalCbOneBool UpdateApplicationMenuCb;
+	static UE_API MacApplicationExternalCbOneBool UpdateWindowMenuCb;
+	static UE_API MacApplicationExternalCb LanguageChangedCb;
 
-	static bool bChachedMacMenuStateNeedsUpdate;
+	static UE_API bool bChachedMacMenuStateNeedsUpdate;
 	
-	static bool bLanguageChanged;
+	static UE_API bool bLanguageChanged;
     
-    static bool bMacApplicationModalMode;
+    static UE_API bool bMacApplicationModalMode;
 
-	static bool bIsHighResolutionCapable;
+	static UE_API bool bIsHighResolutionCapable;
 
-	static id<NSObject> CommandletActivity;
+	static UE_API id<NSObject> CommandletActivity;
 
 private:
-	static bool bDisplaySleepEnabled;
+	static UE_API bool bDisplaySleepEnabled;
 };
 
 typedef FMacPlatformApplicationMisc FPlatformApplicationMisc;
+
+#undef UE_API

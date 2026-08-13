@@ -5,35 +5,37 @@
 #include "GenericPlatform/GenericPlatformApplicationMisc.h"
 #include "Delegates/DelegateCombinations.h"
 
+#define UE_API APPLICATIONCORE_API
+
 DECLARE_DELEGATE_RetVal_TwoParams(class UTexture2D*, FGetGamePadGlyphDelegate, const FGamepadKeyNames::Type&, uint32);
 
-struct APPLICATIONCORE_API FIOSPlatformApplicationMisc : public FGenericPlatformApplicationMisc
+struct FIOSPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 {
-	static void LoadPreInitModules();
+	static UE_API void LoadPreInitModules();
 
-	static class FFeedbackContext* GetFeedbackContext();
-	static class FOutputDeviceError* GetErrorOutputDevice();
-	static class GenericApplication* CreateApplication();
-	static bool IsScreensaverEnabled();
-	static bool ControlScreensaver(EScreenSaverAction Action);
+	static UE_API class FFeedbackContext* GetFeedbackContext();
+	static UE_API class FOutputDeviceError* GetErrorOutputDevice();
+	static UE_API class GenericApplication* CreateApplication();
+	static UE_API bool IsScreensaverEnabled();
+	static UE_API bool ControlScreensaver(EScreenSaverAction Action);
 
-	static void SetGamepadsAllowed(bool bAllowed);
-	static void SetGamepadsBlockDeviceFeedback(bool bBlock);
-	static void ResetGamepadAssignments();
-	static void ResetGamepadAssignmentToController(int32 ControllerId);
-	static bool IsControllerAssignedToGamepad(int32 ControllerId);
-	static class UTexture2D* GetGamepadButtonGlyph(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
+	static UE_API void SetGamepadsAllowed(bool bAllowed);
+	static UE_API void SetGamepadsBlockDeviceFeedback(bool bBlock);
+	static UE_API void ResetGamepadAssignments();
+	static UE_API void ResetGamepadAssignmentToController(int32 ControllerId);
+	static UE_API bool IsControllerAssignedToGamepad(int32 ControllerId);
+	static UE_API class UTexture2D* GetGamepadButtonGlyph(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
 
-	static void EnableMotionData(bool bEnable);
-	static bool IsMotionDataEnabled();
+	static UE_API void EnableMotionData(bool bEnable);
+	static UE_API bool IsMotionDataEnabled();
 
-	static void ClipboardCopy(const TCHAR* Str);
-	static void ClipboardPaste(class FString& Dest);
+	static UE_API void ClipboardCopy(const TCHAR* Str);
+	static UE_API void ClipboardPaste(class FString& Dest);
 
-	static EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& ScreenDensity);
-	static EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
+	static UE_API EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& ScreenDensity);
+	static UE_API EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
 
-    static bool RequiresVirtualKeyboard();
+    static UE_API bool RequiresVirtualKeyboard();
 
     static bool HasNativeGestureRecognizer()
     {
@@ -41,10 +43,12 @@ struct APPLICATIONCORE_API FIOSPlatformApplicationMisc : public FGenericPlatform
     }
 
 private:
-	static class FIOSApplication* CachedApplication;
+	static UE_API class FIOSApplication* CachedApplication;
 
 	friend class FIOSGamepadUtils;
-	static FGetGamePadGlyphDelegate GetGamePadGlyphDelegate;
+	static UE_API FGetGamePadGlyphDelegate GetGamePadGlyphDelegate;
 };
 
 typedef FIOSPlatformApplicationMisc FPlatformApplicationMisc;
+
+#undef UE_API

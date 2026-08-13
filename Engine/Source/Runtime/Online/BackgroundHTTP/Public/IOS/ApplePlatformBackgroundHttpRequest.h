@@ -5,32 +5,34 @@
 #include "Interfaces/IBackgroundHttpRequest.h"
 #include "BackgroundHttpRequestImpl.h"
 
+#define UE_API BACKGROUNDHTTP_API
+
 /**
  * Contains implementation of Apple specific background http requests
  */
-class BACKGROUNDHTTP_API FApplePlatformBackgroundHttpRequest 
+class FApplePlatformBackgroundHttpRequest 
 	: public FBackgroundHttpRequestImpl
 {
 public:
-	FApplePlatformBackgroundHttpRequest();
+	UE_API FApplePlatformBackgroundHttpRequest();
 	virtual ~FApplePlatformBackgroundHttpRequest() = default;
 
-	virtual void PauseRequest() override;
-	virtual void ResumeRequest() override;
+	UE_API virtual void PauseRequest() override;
+	UE_API virtual void ResumeRequest() override;
 
 #if !UE_BUILD_SHIPPING
-	virtual void GetDebugText(TArray<FString>& Output) override;
+	UE_API virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
 
 protected:
 	void SetInternalDownloadId(uint64 Id) {DownloadId = Id;}
 	uint64 GetInternalDownloadId() const {return DownloadId;}
 
-	void UpdateProgress();
-	void ResetProgressTracking();
-	void RotateURLList();
+	UE_API void UpdateProgress();
+	UE_API void ResetProgressTracking();
+	UE_API void RotateURLList();
 
-	static float BackgroundRequestPriorityToNSURLSessionPriority(const EBackgroundHTTPPriority Priority);
+	static UE_API float BackgroundRequestPriorityToNSURLSessionPriority(const EBackgroundHTTPPriority Priority);
 	float GetNSURLSessionPriority() const
 	{
 		return BackgroundRequestPriorityToNSURLSessionPriority(GetRequestPriority());
@@ -46,3 +48,5 @@ private:
 };
 
 typedef TSharedPtr<class FApplePlatformBackgroundHttpRequest, ESPMode::ThreadSafe> FAppleBackgroundHttpRequestPtr;
+
+#undef UE_API

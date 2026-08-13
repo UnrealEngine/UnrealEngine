@@ -6,19 +6,22 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "BinkFunctionLibrary.generated.h"
 
-UCLASS()
-class BINKMEDIAPLAYER_API UBinkFunctionLibrary : public UBlueprintFunctionLibrary
+#define UE_API BINKMEDIAPLAYER_API
+
+UCLASS(MinimalAPI)
+class UBinkFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Bink")
-	static void Bink_DrawOverlays();
+	static UE_API void Bink_DrawOverlays();
 
 	UFUNCTION(BlueprintCallable, Category = "Bink")
-	static FTimespan BinkLoadingMovie_GetDuration();
+	static UE_API FTimespan BinkLoadingMovie_GetDuration();
 
 	UFUNCTION(BlueprintCallable, Category = "Bink")
-	static FTimespan BinkLoadingMovie_GetTime();
+	static UE_API FTimespan BinkLoadingMovie_GetTime();
 }; 
 
+#undef UE_API

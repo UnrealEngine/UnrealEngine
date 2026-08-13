@@ -18,23 +18,23 @@
 class FElectraMediaTexConvApple;
 
 
-class ELECTRASAMPLES_API FElectraTextureSample final
+class FElectraTextureSample final
 	: public IElectraTextureSampleBase
 {
 public:
-	FElectraTextureSample(const TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe>& InTexConv);
-	virtual ~FElectraTextureSample();
+	ELECTRASAMPLES_API FElectraTextureSample(const TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe>& InTexConv);
+	ELECTRASAMPLES_API virtual ~FElectraTextureSample();
 
-	bool FinishInitialization() override;
+	ELECTRASAMPLES_API bool FinishInitialization() override;
 
 	//~ IMediaTextureSample interface
-	const void* GetBuffer() override;
-	EMediaTextureSampleFormat GetFormat() const override;
-	uint32 GetStride() const override;
-	FRHITexture* GetTexture() const override;
-	IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
+	ELECTRASAMPLES_API const void* GetBuffer() override;
+	ELECTRASAMPLES_API EMediaTextureSampleFormat GetFormat() const override;
+	ELECTRASAMPLES_API uint32 GetStride() const override;
+	ELECTRASAMPLES_API FRHITexture* GetTexture() const override;
+	ELECTRASAMPLES_API IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
 
-	void ShutdownPoolable() override;
+	ELECTRASAMPLES_API void ShutdownPoolable() override;
 
 	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> Buffer;
 	CVImageBufferRef ImageBufferRef = nullptr;
@@ -43,8 +43,8 @@ public:
 
 	TWeakPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe> TexConv;
 
-	uint32 GetConverterInfoFlags() const override;
-    bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
+	ELECTRASAMPLES_API uint32 GetConverterInfoFlags() const override;
+    ELECTRASAMPLES_API bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
 };
 
 
@@ -52,14 +52,14 @@ using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSample, ESPMode::Thre
 using FElectraTextureSampleRef = TSharedRef<FElectraTextureSample, ESPMode::ThreadSafe>;
 
 
-class ELECTRASAMPLES_API FElectraMediaTexConvApple
+class FElectraMediaTexConvApple
 {
 public:
-    FElectraMediaTexConvApple();
-    ~FElectraMediaTexConvApple();
+    ELECTRASAMPLES_API FElectraMediaTexConvApple();
+    ELECTRASAMPLES_API ~FElectraMediaTexConvApple();
 
 #if WITH_ENGINE
-	void ConvertTexture(FTextureRHIRef& InDstTexture, CVImageBufferRef InImageBufferRef, bool bFullRange, EMediaTextureSampleFormat Format, const FMatrix44f& YUVMtx, const UE::Color::FColorSpace& SourceColorSpace, UE::Color::EEncoding EncodingType, float NormalizationFactor);
+	ELECTRASAMPLES_API void ConvertTexture(FTextureRHIRef& InDstTexture, CVImageBufferRef InImageBufferRef, bool bFullRange, EMediaTextureSampleFormat Format, const FMatrix44f& YUVMtx, const UE::Color::FColorSpace& SourceColorSpace, UE::Color::EEncoding EncodingType, float NormalizationFactor);
 
 	UE_DEPRECATED(5.5, "This ConvertTexture function is deprecated, please use the version with FColorSpace instead.")
 	void ConvertTexture(FTextureRHIRef& InDstTexture, CVImageBufferRef InImageBufferRef, bool bFullRange, EMediaTextureSampleFormat Format, const FMatrix44f& YUVMtx, const FMatrix44d& GamutToXYZMtx, UE::Color::EEncoding EncodingType, float NormalizationFactor) { }
@@ -73,7 +73,7 @@ private:
 };
 
 
-class ELECTRASAMPLES_API FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
+class FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
 {
 	using TextureSample = FElectraTextureSample;
 public:

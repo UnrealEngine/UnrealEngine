@@ -6,19 +6,21 @@
 #pragma once
 #include "GenericPlatform/GenericPlatformSplash.h"
 
+#define UE_API APPLICATIONCORE_API
+
 /**
 * Mac splash implementation 
 **/
-struct APPLICATIONCORE_API FMacPlatformSplash : public FGenericPlatformSplash
+struct FMacPlatformSplash : public FGenericPlatformSplash
 {
 	/**
 	* Show the splash screen
 	*/
-	static void Show();
+	static UE_API void Show();
 	/**
 	* Hide the splash screen
 	*/
-	static void Hide();
+	static UE_API void Hide();
 
 	/**
 	 * Sets the text displayed on the splash screen (for startup/loading progress)
@@ -27,13 +29,14 @@ struct APPLICATIONCORE_API FMacPlatformSplash : public FGenericPlatformSplash
 	 * @param	InText		Text to display
 	 */
 	using FGenericPlatformSplash::SetSplashText;
-	static void SetSplashText( const SplashTextType::Type InType, const FText& InText );
+	static UE_API void SetSplashText( const SplashTextType::Type InType, const FText& InText );
 
 	/**
 	 * Return whether the splash screen is being shown or not
 	 */
-	static bool IsShown();
+	static UE_API bool IsShown();
 };
 
 typedef FMacPlatformSplash FPlatformSplash;
 
+#undef UE_API

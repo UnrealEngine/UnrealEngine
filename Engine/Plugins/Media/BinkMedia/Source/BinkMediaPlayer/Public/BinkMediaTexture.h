@@ -7,6 +7,8 @@
 #include "Engine/Texture.h"
 #include "BinkMediaTexture.generated.h"
 
+#define UE_API BINKMEDIAPLAYER_API
+
 class UBinkMediaPlayer;
 class FBinkMediaPlayer;
 enum EPixelFormat : uint8;
@@ -18,8 +20,8 @@ enum TextureAddress : int;
  * note: derives directly from UTexture, not from UTexture2D or UTexture2DDynamic
  *    maybe should have been UTexture2DDynamic?
  */
-UCLASS(hidecategories=(Compression, LevelOfDetail, Object))
-class BINKMEDIAPLAYER_API UBinkMediaTexture : public UTexture 
+UCLASS(MinimalAPI, hidecategories=(Compression, LevelOfDetail, Object))
+class UBinkMediaTexture : public UTexture 
 {
 	GENERATED_UCLASS_BODY()
 
@@ -31,11 +33,11 @@ class BINKMEDIAPLAYER_API UBinkMediaTexture : public UTexture
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MediaTexture, AssetRegistrySearchable)
 	TEnumAsByte<TextureAddress> AddressY;
 
-	~UBinkMediaTexture();
+	UE_API ~UBinkMediaTexture();
 
 	// UTexture overrides.
 
-	virtual FTextureResource* CreateResource() override;
+	UE_API virtual FTextureResource* CreateResource() override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_Texture2D; }
 	virtual float GetSurfaceWidth() const override { return CachedDimensions.X; }
 	virtual float GetSurfaceHeight() const override { return CachedDimensions.Y; }
@@ -45,15 +47,15 @@ class BINKMEDIAPLAYER_API UBinkMediaTexture : public UTexture
 
 	// UObject overrides.
 
-	virtual void BeginDestroy() override;
-	virtual void FinishDestroy() override;
-	virtual FString GetDesc() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual FString GetDesc() override;
 	virtual bool IsReadyForFinishDestroy() override { return (Super::IsReadyForFinishDestroy() && ReleasePlayerFence && ReleasePlayerFence->IsFenceComplete()); }
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 #if BINKPLUGIN_UE4_EDITOR
-	virtual void PreEditChange( FProperty* PropertyAboutToChange ) override;
-	virtual void PostEditChangeProperty( FPropertyChangedEvent& PropertyChangedEvent ) override;
+	UE_API virtual void PreEditChange( FProperty* PropertyAboutToChange ) override;
+	UE_API virtual void PostEditChangeProperty( FPropertyChangedEvent& PropertyChangedEvent ) override;
 #endif
 
 	/**
@@ -62,13 +64,13 @@ class BINKMEDIAPLAYER_API UBinkMediaTexture : public UTexture
 	 * @param InMediaPlayer The asset to set.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|MediaTexture")
-	void SetMediaPlayer( UBinkMediaPlayer* InMediaPlayer );
+	UE_API void SetMediaPlayer( UBinkMediaPlayer* InMediaPlayer );
 
 	/**
 	 * Clears this texture to transparent-black.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|MediaTexture")
-	void Clear();
+	UE_API void Clear();
 
 
 	/** The MediaPlayer asset to stream video from. */
@@ -95,9 +97,11 @@ class BINKMEDIAPLAYER_API UBinkMediaTexture : public UTexture
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MediaPlayer)
 	bool DecodeSRGB;
 
-	void InitializeTrack();
-	void HandleMediaPlayerMediaChanged();
+	UE_API void InitializeTrack();
+	UE_API void HandleMediaPlayerMediaChanged();
 	FIntPoint CachedDimensions;
 	UBinkMediaPlayer *CurrentMediaPlayer;
 	FRenderCommandFence* ReleasePlayerFence;
 };
+
+#undef UE_API

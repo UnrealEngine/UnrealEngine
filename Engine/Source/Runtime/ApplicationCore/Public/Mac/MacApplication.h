@@ -11,6 +11,8 @@
 #include "GenericPlatform/IInputInterface.h"
 #include <atomic>
 
+#define UE_API APPLICATIONCORE_API
+
 class FAppleMouseController;
 class IModularFeature;
 
@@ -137,59 +139,59 @@ typedef TSharedRef<FMacScreen, ESPMode::ThreadSafe> FMacScreenRef;
 /**
  * Mac-specific application implementation.
  */
-class APPLICATIONCORE_API FMacApplication 
+class FMacApplication 
 	: public GenericApplication
 	, public IInputInterface
 {
 public:
 
-	static FMacApplication* CreateMacApplication();
+	static UE_API FMacApplication* CreateMacApplication();
 
 public:	
 
-	~FMacApplication();
+	UE_API ~FMacApplication();
 
 public:
 
-	virtual void SetMessageHandler(const TSharedRef<class FGenericApplicationMessageHandler>& InMessageHandler) override;
+	UE_API virtual void SetMessageHandler(const TSharedRef<class FGenericApplicationMessageHandler>& InMessageHandler) override;
 #if WITH_ACCESSIBILITY
-	virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler) override;
+	UE_API virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler) override;
 	
 	/** Called when Voiceover is enabled. FMacAccessibilityManager should be the only class to call this */
-	void OnVoiceoverEnabled();
+	UE_API void OnVoiceoverEnabled();
 	
 	/** Called when Voiceover is disabled. FMacAccessibilityManager should be the only class to call this */
-	void OnVoiceoverDisabled();
+	UE_API void OnVoiceoverDisabled();
 #endif
 
 
-	virtual void PollGameDeviceState(const float TimeDelta) override;
+	UE_API virtual void PollGameDeviceState(const float TimeDelta) override;
 
-	virtual void PumpMessages(const float TimeDelta) override;
+	UE_API virtual void PumpMessages(const float TimeDelta) override;
 
-	virtual void ProcessDeferredEvents(const float TimeDelta) override;
+	UE_API virtual void ProcessDeferredEvents(const float TimeDelta) override;
 
-	void DismissAllMenusOnGameThread();
+	UE_API void DismissAllMenusOnGameThread();
 
-	virtual TSharedRef<FGenericWindow> MakeWindow() override;
+	UE_API virtual TSharedRef<FGenericWindow> MakeWindow() override;
 
-	virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition, const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) override;
+	UE_API virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition, const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) override;
 
-	virtual FModifierKeysState GetModifierKeys() const override;
+	UE_API virtual FModifierKeysState GetModifierKeys() const override;
 
-	virtual bool IsCursorDirectlyOverSlateWindow() const override;
+	UE_API virtual bool IsCursorDirectlyOverSlateWindow() const override;
 
-	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
+	UE_API virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
 
-	virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) override;
+	UE_API virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) override;
 
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bUsingHighPrecisionMouseInput; }
 
 	virtual bool IsUsingTrackpad() const override { return bUsingTrackpad; }
 
-	virtual bool IsGamepadAttached() const override;
+	UE_API virtual bool IsGamepadAttached() const override;
 
-	virtual FPlatformRect GetWorkArea(const FPlatformRect& CurrentWindow) const override;
+	UE_API virtual FPlatformRect GetWorkArea(const FPlatformRect& CurrentWindow) const override;
 
 	virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const override { return EWindowTitleAlignment::Center; }
 
@@ -198,34 +200,34 @@ public:
 	virtual ITextInputMethodSystem *GetTextInputMethodSystem() override { return TextInputMethodSystem.Get(); }
 
 #if WITH_EDITOR
-	virtual void SendAnalytics(IAnalyticsProvider* Provider) override;
+	UE_API virtual void SendAnalytics(IAnalyticsProvider* Provider) override;
 
-	void StartScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context);
+	UE_API void StartScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context);
 
-	void EndScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context);
+	UE_API void EndScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context);
 #endif
 
 public:
-	void ResendLastEvent();
+	UE_API void ResendLastEvent();
 
-	void CloseWindow(TSharedRef<FMacWindow> Window);
+	UE_API void CloseWindow(TSharedRef<FMacWindow> Window);
 
-	void DeferEvent(NSObject* Object);
+	UE_API void DeferEvent(NSObject* Object);
 
 	bool IsProcessingDeferredEvents() const { return bIsProcessingDeferredEvents; }
 
-	TSharedPtr<FMacWindow> FindWindowByNSWindow(FCocoaWindow* WindowHandle);
+	UE_API TSharedPtr<FMacWindow> FindWindowByNSWindow(FCocoaWindow* WindowHandle);
 	
-	void OnWindowWillResize(TSharedRef<FMacWindow> Window);
+	UE_API void OnWindowWillResize(TSharedRef<FMacWindow> Window);
 
 	/** Queues a window for text layout invalidation when safe */
-	void InvalidateTextLayout(FCocoaWindow* Window);
+	UE_API void InvalidateTextLayout(FCocoaWindow* Window);
 
 	void ResetModifierKeys() { ModifierKeysFlags = 0; }
 
 	/** Restore mouse input state after macOS state transitions (sleep, minimize, app switch)
 	 *  that may silently reset CGAssociate or invalidate GCMouse handlers. */
-	void ReassociateMouseInput();
+	UE_API void ReassociateMouseInput();
 
 	bool IsWorkspaceSessionActive() const { return bIsWorkspaceSessionActive; }
 
@@ -235,21 +237,21 @@ public:
 
 	FCriticalSection& GetWindowsArrayMutex() { return WindowsMutex; }
 
-	void OnCursorLock();
+	UE_API void OnCursorLock();
 
 	void IgnoreMouseMoveDelta() { FPlatformAtomics::InterlockedExchange(&bIgnoreMouseMoveDelta, 1); }
 
 	void SetIsRightClickEmulationEnabled(bool bEnabled) { bIsRightClickEmulationEnabled = bEnabled; }
 
-	void OnWindowDidResize(TSharedRef<FMacWindow> Window, bool bRestoreMouseCursorLocking = false);
+	UE_API void OnWindowDidResize(TSharedRef<FMacWindow> Window, bool bRestoreMouseCursorLocking = false);
 
-	void OnWindowChangedScreen(TSharedRef<FMacWindow> Window);
+	UE_API void OnWindowChangedScreen(TSharedRef<FMacWindow> Window);
 
-	void OnWindowOrderedFront(TSharedRef<FMacWindow> Window);
+	UE_API void OnWindowOrderedFront(TSharedRef<FMacWindow> Window);
 
-	void OnWindowActivationChanged(const TSharedRef<FMacWindow>& Window, const EWindowActivation ActivationType);
+	UE_API void OnWindowActivationChanged(const TSharedRef<FMacWindow>& Window, const EWindowActivation ActivationType);
 
-	static void OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags, void* UserInfo);
+	static UE_API void OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags, void* UserInfo);
 	
 	inline bool IsDisplayReconfiguring() const { return bDisplayReconfiguring; }
 
@@ -258,91 +260,91 @@ public:
     
 	// IInputInterface overrides
 
-	virtual void SetForceFeedbackChannelValue (int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
-	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values) override;
-	virtual void SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values) override;
-	virtual void SetLightColor(int32 ControllerId, FColor Color) override;
-	virtual void ResetLightColor(int32 ControllerId) override;
-	virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
+	UE_API virtual void SetForceFeedbackChannelValue (int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
+	UE_API virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values) override;
+	UE_API virtual void SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values) override;
+	UE_API virtual void SetLightColor(int32 ControllerId, FColor Color) override;
+	UE_API virtual void ResetLightColor(int32 ControllerId) override;
+	UE_API virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
 	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 public:
 
-	static void UpdateScreensArray();
+	static UE_API void UpdateScreensArray();
 
-	static FMacScreenRef FindScreenBySlatePosition(double X, double Y);
+	static UE_API FMacScreenRef FindScreenBySlatePosition(double X, double Y);
 
-	static FMacScreenRef FindScreenByCocoaPosition(double X, double Y);
+	static UE_API FMacScreenRef FindScreenByCocoaPosition(double X, double Y);
 
-	static FVector2D ConvertSlatePositionToCocoa(double X, double Y);
+	static UE_API FVector2D ConvertSlatePositionToCocoa(double X, double Y);
 
-	static FVector2D ConvertCocoaPositionToSlate(double X, double Y);
+	static UE_API FVector2D ConvertCocoaPositionToSlate(double X, double Y);
 
-	static CGPoint ConvertSlatePositionToCGPoint(double X, double Y);
+	static UE_API CGPoint ConvertSlatePositionToCGPoint(double X, double Y);
 
-	static FVector2D CalculateScreenOrigin(NSScreen* Screen);
+	static UE_API FVector2D CalculateScreenOrigin(NSScreen* Screen);
 
-	static float GetPrimaryScreenBackingScaleFactor();
+	static UE_API float GetPrimaryScreenBackingScaleFactor();
 
 	typedef void (*MenuBarShutdownFuncPtr)();
-	static MenuBarShutdownFuncPtr MenuBarShutdownFunc;
+	static UE_API MenuBarShutdownFuncPtr MenuBarShutdownFunc;
 	
-	static unichar TranslateKeyCodeToUniCode(uint32 KeyCode, uint32 Modifier);
+	static UE_API unichar TranslateKeyCodeToUniCode(uint32 KeyCode, uint32 Modifier);
 
 private:
 
-	static NSEvent* HandleNSEvent(NSEvent* Event);
+	static UE_API NSEvent* HandleNSEvent(NSEvent* Event);
 #if WITH_EDITOR
-	static int32 MTContactCallback(void* Device, void* Data, int32 NumFingers, double TimeStamp, int32 Frame);
+	static UE_API int32 MTContactCallback(void* Device, void* Data, int32 NumFingers, double TimeStamp, int32 Frame);
 #endif
 
-	FMacApplication();
+	UE_API FMacApplication();
 
-	void ProcessEvent(const FDeferredMacEvent& Event);
-	void ResendEvent(NSEvent* Event);
+	UE_API void ProcessEvent(const FDeferredMacEvent& Event);
+	UE_API void ResendEvent(NSEvent* Event);
 
-	void ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
-	void ProcessMouseDownEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
-	void ProcessMouseUpEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
-	void ProcessScrollWheelEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
-	void ProcessGestureEvent(const FDeferredMacEvent& Event);
-	void ProcessKeyDownEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
-	void ProcessKeyUpEvent(const FDeferredMacEvent& Event);
+	UE_API void ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
+	UE_API void ProcessMouseDownEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
+	UE_API void ProcessMouseUpEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
+	UE_API void ProcessScrollWheelEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
+	UE_API void ProcessGestureEvent(const FDeferredMacEvent& Event);
+	UE_API void ProcessKeyDownEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow);
+	UE_API void ProcessKeyUpEvent(const FDeferredMacEvent& Event);
 
-	void OnWindowDidMove(TSharedRef<FMacWindow> Window);
-	bool OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow);
-	void OnWindowActivated(TSharedRef<FMacWindow> Window);
+	UE_API void OnWindowDidMove(TSharedRef<FMacWindow> Window);
+	UE_API bool OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow);
+	UE_API void OnWindowActivated(TSharedRef<FMacWindow> Window);
 
-	void OnApplicationDidBecomeActive();
-	void OnApplicationWillResignActive();
-	void OnWindowsReordered();
-	void OnActiveSpaceDidChange();
+	UE_API void OnApplicationDidBecomeActive();
+	UE_API void OnApplicationWillResignActive();
+	UE_API void OnWindowsReordered();
+	UE_API void OnActiveSpaceDidChange();
 	
-	void CacheKeyboardInputSource();
+	UE_API void CacheKeyboardInputSource();
 
-	void ConditionallyUpdateModifierKeys(const FDeferredMacEvent& Event);
-	void HandleModifierChange(NSUInteger NewModifierFlags, NSUInteger FlagsShift, NSUInteger UEShift, EMacModifierKeys TranslatedCode);
+	UE_API void ConditionallyUpdateModifierKeys(const FDeferredMacEvent& Event);
+	UE_API void HandleModifierChange(NSUInteger NewModifierFlags, NSUInteger FlagsShift, NSUInteger UEShift, EMacModifierKeys TranslatedCode);
 
-	FCocoaWindow* FindEventWindow(NSEvent* CocoaEvent) const;
-	FCocoaWindow* FindSlateWindowUnderCursor() const;
-	EWindowZone::Type GetCurrentWindowZone(const TSharedRef<FMacWindow>& Window) const;
-	bool IsEdgeZone(EWindowZone::Type Zone) const;
-	bool IsPrintableKey(uint32 Character) const;
-	TCHAR ConvertChar(TCHAR Character) const;
-	TCHAR TranslateCharCode(TCHAR CharCode, uint32 KeyCode) const;
+	UE_API FCocoaWindow* FindEventWindow(NSEvent* CocoaEvent) const;
+	UE_API FCocoaWindow* FindSlateWindowUnderCursor() const;
+	UE_API EWindowZone::Type GetCurrentWindowZone(const TSharedRef<FMacWindow>& Window) const;
+	UE_API bool IsEdgeZone(EWindowZone::Type Zone) const;
+	UE_API bool IsPrintableKey(uint32 Character) const;
+	UE_API TCHAR ConvertChar(TCHAR Character) const;
+	UE_API TCHAR TranslateCharCode(TCHAR CharCode, uint32 KeyCode) const;
 
-	void CloseQueuedWindows();
+	UE_API void CloseQueuedWindows();
 
 	/** Invalidates all queued windows requiring text layout changes */
-	void InvalidateTextLayouts();
+	UE_API void InvalidateTextLayouts();
 
 #if WITH_EDITOR
-	void RecordUsage(EGestureEvent Gesture);
+	UE_API void RecordUsage(EGestureEvent Gesture);
 #else
 	void RecordUsage(EGestureEvent Gesture) { }
 #endif
 
 #if WITH_ACCESSIBILITY
-	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
+	UE_API void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
 	#endif
 
 private:
@@ -373,7 +375,7 @@ private:
 
 	TSharedPtr<FAppleMouseController> MouseController;
 	
-	void HandleMouseControllerMovement(FIntVector2 Delta);
+	UE_API void HandleMouseControllerMovement(FIntVector2 Delta);
 
 	FCocoaWindow* DraggedWindow;
 	FCocoaWindow* WindowUnderCursor;
@@ -443,3 +445,5 @@ private:
 };
 
 APPLICATIONCORE_API extern FMacApplication* MacApplication;
+
+#undef UE_API

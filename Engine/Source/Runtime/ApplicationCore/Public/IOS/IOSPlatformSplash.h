@@ -10,7 +10,7 @@
 /**
 * IOS splash implementation 
 **/
-struct APPLICATIONCORE_API FIOSPlatformSplash : public FGenericPlatformSplash
+struct FIOSPlatformSplash : public FGenericPlatformSplash
 {
 	// default implementation for now
 };

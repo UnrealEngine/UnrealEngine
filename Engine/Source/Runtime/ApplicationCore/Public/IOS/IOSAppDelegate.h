@@ -57,33 +57,33 @@ FString LexToString(EAudioFeature Feature);
 // Predicate to decide whether a push notification message should be processed
 DECLARE_DELEGATE_RetVal_OneParam(bool, FPushNotificationFilter, NSDictionary*);
 
-class APPLICATIONCORE_API FIOSCoreDelegates
+class FIOSCoreDelegates
 {
 public:
 	// Broadcast when this application is opened from an external source.
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnOpenURL, UIApplication*, NSURL*, NSString*, id);
-	static FOnOpenURL OnOpenURL;
+	static APPLICATIONCORE_API FOnOpenURL OnOpenURL;
 
 	/** Add a filter to decide whether each push notification should be processed */
-	static FDelegateHandle AddPushNotificationFilter(const FPushNotificationFilter& FilterDel);
+	static APPLICATIONCORE_API FDelegateHandle AddPushNotificationFilter(const FPushNotificationFilter& FilterDel);
 
 	/** Remove a previously processed push notification filter */
-	static void RemovePushNotificationFilter(FDelegateHandle Handle);
+	static APPLICATIONCORE_API void RemovePushNotificationFilter(FDelegateHandle Handle);
 
 	/* Broadcast when a Remote Notification is received */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRemoteNotificationReceived, NSDictionary*);
-	static FOnRemoteNotificationReceived OnRemoteNotificationReceived;
+	static APPLICATIONCORE_API FOnRemoteNotificationReceived OnRemoteNotificationReceived;
 
 	/** INTERNAL - check if a push notification payload passes all registered filters */
-	static bool PassesPushNotificationFilters(NSDictionary* Payload);
+	static APPLICATIONCORE_API bool PassesPushNotificationFilters(NSDictionary* Payload);
 
 	/** INTERNAL - called when entering the background - this is not thread-safe with the game thread or render thread as it is called from the app's Main thread */
 	DECLARE_MULTICAST_DELEGATE(FOnWillResignActive);
-	static FOnWillResignActive OnWillResignActive;
+	static APPLICATIONCORE_API FOnWillResignActive OnWillResignActive;
 
 	/** INTERNAL - called when becoming active - this is not thread-safe with the game thread or render thread as it is called from the app's Main thread */
 	DECLARE_MULTICAST_DELEGATE(FOnDidBecomeActive);
-	static FOnWillResignActive OnDidBecomeActive;
+	static APPLICATIONCORE_API FOnWillResignActive OnDidBecomeActive;
 	
 private:
 	struct FFilterDelegateAndHandle
@@ -92,7 +92,7 @@ private:
 		FDelegateHandle Handle;
 	};
 
-	static TArray<FFilterDelegateAndHandle> PushNotificationFilters;
+	static APPLICATIONCORE_API TArray<FFilterDelegateAndHandle> PushNotificationFilters;
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIOSAudioSession, Log, All);

@@ -9,28 +9,30 @@
 #include "Interfaces/IBackgroundHttpManager.h"
 #include "Interfaces/IBackgroundHttpResponse.h"
 
+#define UE_API BACKGROUNDHTTP_API
+
 /**
  * Apple specific Background Http implementations
  * Intended usage is to use FPlatformBackgroundHttp
  */
-class BACKGROUNDHTTP_API FApplePlatformBackgroundHttp
+class FApplePlatformBackgroundHttp
 {
 public:
 	/**
 	 * Platform initialization step
 	 */
-	static void Initialize();
+	static UE_API void Initialize();
 
 	/**
 	 * Platform shutdown step
 	 */
-	static void Shutdown();
+	static UE_API void Shutdown();
 
 	/**
 	 * Creates a platform-specific Background HTTP manager.
 	 * Un-implemented platforms should create a FGenericPlatformBackgroundHttpManager
 	 */
-	static FBackgroundHttpManagerPtr CreatePlatformBackgroundHttpManager();
+	static UE_API FBackgroundHttpManagerPtr CreatePlatformBackgroundHttpManager();
 
 	/**
 	 * Creates a new Background Http request instance for the current platform
@@ -38,7 +40,7 @@ public:
 	 *
 	 * @return request object
 	 */
-	static FBackgroundHttpRequestPtr ConstructBackgroundRequest();
+	static UE_API FBackgroundHttpRequestPtr ConstructBackgroundRequest();
 
 	/**
 	 * Creates a new Background Http Response instance for the current platform
@@ -46,8 +48,10 @@ public:
 	 *
 	 * @return response object
 	 */
-	static FBackgroundHttpResponsePtr ConstructBackgroundResponse(int32 ResponseCode, const FString& TempFilePath);
+	static UE_API FBackgroundHttpResponsePtr ConstructBackgroundResponse(int32 ResponseCode, const FString& TempFilePath);
 };
 
 //Setup Platform Implementation calls to point here at the Apple Implementation
 typedef FApplePlatformBackgroundHttp FPlatformBackgroundHttp;
+
+#undef UE_API

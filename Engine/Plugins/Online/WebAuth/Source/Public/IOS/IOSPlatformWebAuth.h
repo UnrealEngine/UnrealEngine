@@ -46,10 +46,10 @@ private:
 /**
  * Platform specific WebAuth implementations
  */
-class WEBAUTH_API FIOSPlatformWebAuth : public FGenericPlatformWebAuth
+class FIOSPlatformWebAuth : public FGenericPlatformWebAuth
 {
 public:
-	static IWebAuth* CreatePlatformWebAuth();
+	static WEBAUTH_API IWebAuth* CreatePlatformWebAuth();
 };
 
 

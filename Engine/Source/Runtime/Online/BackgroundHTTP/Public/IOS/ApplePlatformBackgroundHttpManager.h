@@ -8,6 +8,8 @@
 #include "Interfaces/IBackgroundHttpRequest.h"
 #include "IOS/ApplePlatformBackgroundHttpRequest.h"
 
+#define UE_API BACKGROUNDHTTP_API
+
 typedef TWeakPtr<FApplePlatformBackgroundHttpRequest,ESPMode::ThreadSafe> FBackgroundHttpURLMappedRequestPtr;
 
 DECLARE_DELEGATE(FIOSBackgroundHttpPostSessionWorkCallback);
@@ -15,28 +17,30 @@ DECLARE_DELEGATE(FIOSBackgroundHttpPostSessionWorkCallback);
 /**
  * Manages Background Http request that are currently being processed if we are on an Apple Platform
  */
-class BACKGROUNDHTTP_API FApplePlatformBackgroundHttpManager
+class FApplePlatformBackgroundHttpManager
 	: public FBackgroundHttpManagerImpl
 {
 public:
-	FApplePlatformBackgroundHttpManager();
-	virtual ~FApplePlatformBackgroundHttpManager();
+	UE_API FApplePlatformBackgroundHttpManager();
+	UE_API virtual ~FApplePlatformBackgroundHttpManager();
 
-	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
-	virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
-	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
-	virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) override;
-	virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const override;
-	virtual void SetCellularPreference(int32 Value) override;
-	virtual void SetLimitedDataPreference(int32 Value) override;
+	UE_API virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
+	UE_API virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
+	UE_API virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
+	UE_API virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) override;
+	UE_API virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const override;
+	UE_API virtual void SetCellularPreference(int32 Value) override;
+	UE_API virtual void SetLimitedDataPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }
-	virtual bool Tick(float DeltaTime) override;
+	UE_API virtual bool Tick(float DeltaTime) override;
 
 private:
 	TArray<FBackgroundHttpRequestPtr> PendingRemoveRequests;
 	FRWLock PendingRemoveRequestLock;
 	FDelegateHandle OnDownloadCompletedHandle;
 	FDelegateHandle OnDownloadMetricsExtendedHandle;
-	void OnDownloadCompletedExtended(const uint64 DownloadId, EBackgroundHttpRequestCompletionResult Result);
-	void OnDownloadMetricsExtended(const uint64 DownloadId, const FBackgroundHttpRequestMetricsExtended MetricsExtended);
+	UE_API void OnDownloadCompletedExtended(const uint64 DownloadId, EBackgroundHttpRequestCompletionResult Result);
+	UE_API void OnDownloadMetricsExtended(const uint64 DownloadId, const FBackgroundHttpRequestMetricsExtended MetricsExtended);
 };
+
+#undef UE_API

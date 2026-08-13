@@ -42,7 +42,7 @@ protected: // for unit tests
 	UE_API FInnerId					GrabInnerId();
 	UE_API FBindId					GrabStructSchema(FStructType Type);
 	UE_API FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
-	UE_API FEnumId					GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
+	FEnumId					GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
 };
 
 } // namespace UE::Ness
