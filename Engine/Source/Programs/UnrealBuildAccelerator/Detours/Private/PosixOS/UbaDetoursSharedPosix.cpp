@@ -1230,6 +1230,10 @@ namespace uba
 		TimerScope ts2(g_stats.dirTable);
 		u8* directoryTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize, 0, false, "DirTable");
 		u8* overlayTableMem   = FileMapping_MapFromHost(overlayTableHandle,   OverlayTableMaxSize, 0, false, "OverlayTable");
+		if (!directoryTableMem)
+			FatalError(1341, TC("Failed to map DirTable (handle pid=%u id=%u)"), u32((directoryTableHandle.internal & ~FileMappingMemfdFlag) >> 32), u32(directoryTableHandle.internal & 0xffffffffu));
+		if (!overlayTableMem)
+			FatalError(1342, TC("Failed to map OverlayTable (handle pid=%u id=%u)"), u32((overlayTableHandle.internal & ~FileMappingMemfdFlag) >> 32), u32(overlayTableHandle.internal & 0xffffffffu));
 
 		if (directoryTableSnapshotHandle.IsValid())
 		{
@@ -1269,6 +1273,8 @@ namespace uba
 
 		TimerScope ts1(g_stats.fileTable);
 		u8* mappedFileTableMem = FileMapping_MapFromHost(mappedFileTableHandle, FileMappingTableMaxSize, 0, false, "FileTable");
+		if (!mappedFileTableMem)
+			FatalError(1343, TC("Failed to map FileTable (handle pid=%u id=%u)"), u32((mappedFileTableHandle.internal & ~FileMappingMemfdFlag) >> 32), u32(mappedFileTableHandle.internal & 0xffffffffu));
 		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 		ts1.Leave();
 
