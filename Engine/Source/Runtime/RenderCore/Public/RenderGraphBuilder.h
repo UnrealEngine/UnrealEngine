@@ -1134,8 +1134,10 @@ private:
 	void DumpResourcePassOutputs(const FRDGPass* Pass);
 #endif
 
-#if RDG_ENABLE_DEBUG
+#if SUPPORTS_VISUALIZE_TEXTURE
 	RENDERCORE_API void VisualizePassOutputs(const FRDGPass* Pass);
+#endif
+#if RDG_ENABLE_DEBUG
 	RENDERCORE_API void ClobberPassOutputs(const FRDGPass* Pass);
 #endif
 

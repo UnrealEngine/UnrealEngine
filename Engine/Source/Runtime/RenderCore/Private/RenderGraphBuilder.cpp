@@ -2638,7 +2638,9 @@ void FRDGBuilder::SetupAuxiliaryPasses(FRDGPass* Pass)
 		ExecuteSerialPass(RHICmdList, Pass);
 	}
 
-	IF_RDG_ENABLE_DEBUG(VisualizePassOutputs(Pass));
+#if SUPPORTS_VISUALIZE_TEXTURE
+	VisualizePassOutputs(Pass);
+#endif
 
 #if RDG_DUMP_RESOURCES
 	DumpResourcePassOutputs(Pass);
@@ -4913,11 +4915,10 @@ void FRDGBuilder::InitViewRHI(FRHICommandListBase& InRHICmdList, FRDGView* View)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if RDG_ENABLE_DEBUG
+#if SUPPORTS_VISUALIZE_TEXTURE
 
 void FRDGBuilder::VisualizePassOutputs(const FRDGPass* Pass)
 {
-#if SUPPORTS_VISUALIZE_TEXTURE
 	if (!GVisualizeTexture.IsRequestedView() || !AuxiliaryPasses.IsVisualizeAllowed())
 	{
 		return;
@@ -5003,8 +5004,11 @@ void FRDGBuilder::VisualizePassOutputs(const FRDGPass* Pass)
 		break;
 		}
 	});
-#endif
 }
+
+#endif // SUPPORTS_VISUALIZE_TEXTURE
+
+#if RDG_ENABLE_DEBUG
 
 void FRDGBuilder::ClobberPassOutputs(const FRDGPass* Pass)
 {
