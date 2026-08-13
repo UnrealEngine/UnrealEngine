@@ -120,16 +120,8 @@ bool FMaterialsSceneExtension::ShouldCreateExtension(FScene& InScene)
 FMaterialsSceneExtension::FMaterialsSceneExtension(FScene& InScene)
 	: ISceneExtension(InScene)
 	, PrimitiveBins(InScene.PrimitiveData)
+	, PrimitivesNeedingBinUpdate(InScene.PrimitiveData, TEXT("Nanite.PrimitivesNeedingBinUpdate"))
 {
-}
-
-FMaterialsSceneExtension::~FMaterialsSceneExtension()
-{
-	// Mark all pending requests as invalid and don't process those request anymore
-	for (auto Iter : PrimitivesWithPendingRequestStaticMeshUpdate)
-	{
-		*(Iter.Value.Get()) = false;
-	}
 }
 
 void FMaterialsSceneExtension::InitExtension(FScene& InScene)
@@ -485,8 +477,6 @@ void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWrit
 		Bins.MaterialSlots[MeshPassIndex].Reset();
 	}
 
-	// Primitive doesn't care about pending static mesh updates anymore
-	ClearPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
 	SetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId, false);
 }
 
@@ -512,34 +502,13 @@ ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(FSceneRenderer
 	return new FRenderer(InSceneRenderer, *this);
 }
 
-TSharedPtr<bool> FMaterialsSceneExtension::AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+void FMaterialsSceneExtension::MarkCompletedStaticMeshUpdate(const FPersistentPrimitiveIndex ScenePrimitiveId)
 {
-	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
-
-	// Create shared bool which can be used to check if the primitive is still valid when pending task is executed
-	TSharedPtr<bool> RequestValid = MakeShared<bool>(true);
-	check(!PrimitivesWithPendingRequestStaticMeshUpdate.Contains(PrimitiveSceneInfo));
-	PrimitivesWithPendingRequestStaticMeshUpdate.Add(PrimitiveSceneInfo, RequestValid);
-	return RequestValid;
-}
-
-void FMaterialsSceneExtension::ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
-{
-	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
-
-	TSharedPtr<bool>* RequestValid = PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo);
-	if (RequestValid)
+	check(IsInRenderingThread());
+	if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
 	{
-		// Mark request invalid 
-		*(RequestValid->Get()) = false;
-		PrimitivesWithPendingRequestStaticMeshUpdate.Remove(PrimitiveSceneInfo);
-	}	
-}
-
-bool FMaterialsSceneExtension::HasPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
-{
-	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
-	return PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo) != nullptr;
+		CompletedStaticMeshUpdates.SetAndPad(ScenePrimitiveId, Scene.PrimitiveData.GetMaxId());
+	}
 }
 
 #if WITH_EDITOR
@@ -845,6 +814,20 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 		}
 	}
 
+	{
+		FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : SceneData->CompletedStaticMeshUpdates)
+		{
+			// Skip ids that were freed since the mark was made, and primitives being deleted this update
+			// An ID reallocated in an *earlier* update costs the new occupant one redundant rebuild.
+			if (ScenePrimitiveData.IsValidIndex(ScenePrimitiveId) && !ScenePrimitiveData.DirtyState.IsDeleted(ScenePrimitiveId))
+			{
+				SceneData->PrimitivesNeedingBinUpdate.MarkDirty(ScenePrimitiveId);
+			}
+		}
+		SceneData->CompletedStaticMeshUpdates.Reset();
+	}
+
 	// Update whether or not we are enabled based on in Nanite is enabled
 	const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
 	SceneData->SetEnabled(bNaniteEnabled);
@@ -1017,8 +1000,6 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 void FMaterialsSceneExtension::FUpdater::PostStaticMeshUpdate(FRDGBuilder& GraphBuilder)
 {
 	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
-
-
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RemoveCachedNaniteMaterialBins);
 
@@ -1026,10 +1007,10 @@ void FMaterialsSceneExtension::FUpdater::PostStaticMeshUpdate(FRDGBuilder& Graph
 		const auto SceneInfos = ScenePrimitiveData.SceneInfos.GetReadView();
 		FPrimitiveBinsWriteView BinsView = SceneData->PrimitiveBins.GetWriteView();
 
-		// Anything queued to (re)build its static meshes this update has to rebuild its bins with them. The marks are locked by FScene before this hook, so this is the complete set.
 		auto Filter = ScenePrimitiveData.MakeFilter()
 			.Dirty(ScenePrimitiveData.PendingAddStaticMeshes)
-			.Dirty(ScenePrimitiveData.PrimitivesNeedingStaticMeshUpdate);
+			.Dirty(ScenePrimitiveData.PrimitivesNeedingStaticMeshUpdate)
+			.Dirty(SceneData->PrimitivesNeedingBinUpdate);
 
 		auto IdView = ScenePrimitiveData.GetIdView(Filter);
 		MaterialUpdateList.Reserve(IdView.GetUpperBoundCount());
@@ -1293,9 +1274,10 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 			{
 				for (auto PrimitiveSceneInfo : MaterialUpdateList)
 				{
-					if (PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+					// A Nanite primitive may have no entry, e.g. when added while the extension was disabled (see SetEnabled).
+					if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && SceneData->PrimitiveData.IsValidIndex(PersistentIndex))
 					{
-						const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 						UploadMaterialData(SceneData->PrimitiveData[PersistentIndex]);
 					}
 				}

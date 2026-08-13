@@ -92,15 +92,14 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	virtual ~FMaterialsSceneExtension() override;
-
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
-	TSharedPtr<bool> AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
-	void ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);	
-	bool HasPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	struct FLifetimeTag { };
+	TWeakPtr<FLifetimeTag> GetLifetimeToken() const { return LifetimeToken; }
+
+	void MarkCompletedStaticMeshUpdate(const FPersistentPrimitiveIndex ScenePrimitiveId);
 
 #if WITH_EDITOR
 	FRDGBufferRef CreateHitProxyIDBuffer(FRDGBuilder& GraphBuilder) const;
@@ -253,8 +252,9 @@ private:
 #endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 
-	FCriticalSection PrimitivesWithPendingRequestStaticMeshUpdateCS;
-	TMap<const FPrimitiveSceneInfo*, TSharedPtr<bool>> PrimitivesWithPendingRequestStaticMeshUpdate;
+	TSharedPtr<FLifetimeTag> LifetimeToken = MakeShared<FLifetimeTag>();
+	// Marked when a pending async request finishes, uses FScenePrimitiveDirtyArray as they do not follow the life-cycle of the built-in dirty masks.
+	FScenePrimitiveDirtyArray CompletedStaticMeshUpdates;
 
 	FNaniteShadingCommands ShadingCommands[ENaniteMeshPass::Num];
 
@@ -264,6 +264,8 @@ private:
 	FNaniteVisibility Visibility[ENaniteMeshPass::Num];
 
 	FScenePrimitiveData::TDataArraySparse<FMaterialsPrimitiveBins> PrimitiveBins;
+	// CompletedStaticMeshUpdates transferred into the update's life-cycle by PreSceneUpdate, so PostStaticMeshUpdate can filter on it.
+	FScenePrimitiveData::FDataArrayDirty PrimitivesNeedingBinUpdate;
 	FScenePrimitiveBitArray NaniteRasterBinsRenderCustomDepth;
 };
 

@@ -273,13 +273,11 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 	struct FPSOCompilationData
 	{
 		FGraphEventArray AsyncCompileEvents;
-		bool bRequestStaticMeshUpdate = false;
-		bool bAddToLumenScene = false;
 	};
 
 	// Collect all the primitives which still have async PSO compilation for optional nanite rendering PSOs and
 	// add task to schedule a static mesh update when the PSO compilation is done.
-	TMap<FPrimitiveSceneInfo*, FPSOCompilationData> AsyncPSOCompileEventsPerPrimitiveSceneIndex;
+	TMap<FPersistentPrimitiveIndex, FPSOCompilationData, SceneRenderingSetAllocator> AsyncPSOCompileEventsPerPrimitiveSceneIndex;
 
 	auto BinsView = MaterialsExtension.GetPrimitiveBinsWriteView();
 	for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
@@ -292,12 +290,10 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 		for (const FDeferredPipelines& PipelinesCommand : DeferredPipelines[MeshPassIndex])
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PipelinesCommand.PrimitiveSceneInfo;
-			Nanite::FMaterialsPrimitiveBins& Bins = BinsView[PrimitiveSceneInfo->GetPersistentIndex()];
+			FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+			Nanite::FMaterialsPrimitiveBins& Bins = BinsView[ScenePrimitiveId];
 			FNaniteVisibility::PrimitiveRasterBinType* RasterBins = Visibility.GetRasterBinReferences(PrimitiveSceneInfo);
 			FNaniteVisibility::PrimitiveShadingBinType* ShadingBins = Visibility.GetShadingBinReferences(PrimitiveSceneInfo);
-
-			// Clear the previous request if set (can be marked pending again if still compiling)
-			MaterialsExtension.ClearPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
 
 			const int32 MaterialSectionCount = PipelinesCommand.MaterialSectionData.Num();
 			for (int32 MaterialSectionIndex = 0; MaterialSectionIndex < MaterialSectionCount; ++MaterialSectionIndex)
@@ -321,8 +317,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 						FNaniteRasterPipeline FixedFunctionRasterPipeline = FNaniteRasterPipeline::GetFixedFunctionPipeline(RasterPipeline.GetFixedFunctionBinMask());
 
 						// Accumulate all the async graph events for primitive scene info so we wait for all them to be finished
-						FPSOCompilationData& PSOCompilationData = AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(PrimitiveSceneInfo);
-						PSOCompilationData.bRequestStaticMeshUpdate = true;
+						FPSOCompilationData& PSOCompilationData = AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(ScenePrimitiveId);
 						PSOCompilationData.AsyncCompileEvents.Append(MaterialSectionData.RasterAsyncPSOCompilationEvents);
 
 						if (bHasShadingPipeline)
@@ -387,9 +382,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 					{
 						check(MeshPassIndex == ENaniteMeshPass::LumenCardCapture);
 
-						FPSOCompilationData& PSOCompilationData = AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(PrimitiveSceneInfo);
-						PSOCompilationData.bAddToLumenScene = true;
-						PSOCompilationData.bRequestStaticMeshUpdate = true;
+						FPSOCompilationData& PSOCompilationData = AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(ScenePrimitiveId);
 						PSOCompilationData.AsyncCompileEvents.Append(MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
 					}
 				}
@@ -398,38 +391,25 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 			// This will register the primitive's raster bins for custom depth, if necessary
 			if (MeshPassIndex == ENaniteMeshPass::BasePass)
 			{
-				MaterialsExtension.RefreshNaniteRasterBins(Bins, PrimitiveSceneInfo->GetPersistentIndex(), PrimitiveSceneInfo->Proxy->ShouldRenderCustomDepth());
+				MaterialsExtension.RefreshNaniteRasterBins(Bins, ScenePrimitiveId, PrimitiveSceneInfo->Proxy->ShouldRenderCustomDepth());
 			}
 		}
 	}
 
-	for (auto Iter : AsyncPSOCompileEventsPerPrimitiveSceneIndex)
+	for (auto& Iter : AsyncPSOCompileEventsPerPrimitiveSceneIndex)
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = Iter.Key;
+		FPersistentPrimitiveIndex ScenePrimitiveId = Iter.Key;
 		FPSOCompilationData& PSOCompilationData = Iter.Value;
 
-		TSharedPtr<bool> RequestValid = MaterialsExtension.AddPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
-
 		FFunctionGraphTask::CreateAndDispatchWhenReady(
-			[&Scene, RequestValid, bRequestStaticMeshUpdate = PSOCompilationData.bRequestStaticMeshUpdate, bAddToLumenScene = PSOCompilationData.bAddToLumenScene, PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex()]()
+			[ExtensionAlive = MaterialsExtension.GetLifetimeToken(), ScenePrimitiveId, &MaterialsExtension]()
 			{
-				// No race on reading this bool because it all happens on render thread
-				bool bRequestValid = *RequestValid.Get();
-				if (bRequestValid)
-				{
-					FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PersistentPrimitiveIndex);
-					if (PrimitiveSceneInfo)
-					{
-						if (bRequestStaticMeshUpdate)
-						{
-							PrimitiveSceneInfo->RequestStaticMeshUpdate();
-						}
-					}
+				check(IsInRenderingThread());
 
-					if (auto Extension = Scene.GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-					{
-						Extension->ClearPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
-					}
+				// PSO compilation can outlive the scene, validate with (a weak pointer to a shared pointer owned by the extension).
+				if (ExtensionAlive.IsValid())
+				{
+					MaterialsExtension.MarkCompletedStaticMeshUpdate(ScenePrimitiveId);
 				}
 			}, TStatId(), &PSOCompilationData.AsyncCompileEvents, ENamedThreads::GetRenderThread_Local());
 	}
