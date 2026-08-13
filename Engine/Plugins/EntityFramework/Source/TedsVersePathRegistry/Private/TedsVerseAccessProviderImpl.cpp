@@ -470,6 +470,68 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::HasFieldAccessColumnFor
 	return false;
 }
 
+TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl::ReadLevelFromSource(
+	ICoreProvider& Storage,
+	const FFieldAccessSource& Source,
+	EAccessVerb Verb)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (Source.Row != InvalidRowHandle)
+	{
+		switch (Verb)
+		{
+		case EAccessVerb::Read:
+			if (const FVerseReadAccessColumn* Column = Storage.GetColumn<FVerseReadAccessColumn>(Source.Row))
+			{
+				return Column->ReadAccess;
+			}
+			break;
+
+		case EAccessVerb::Write:
+			if (const FVerseWriteAccessColumn* Column = Storage.GetColumn<FVerseWriteAccessColumn>(Source.Row))
+			{
+				return Column->WriteAccess;
+			}
+			break;
+
+		case EAccessVerb::Construct:
+			if (const FVerseConstructorAccessColumn* Column = Storage.GetColumn<FVerseConstructorAccessColumn>(Source.Row))
+			{
+				return Column->ConstructorAccess;
+			}
+			break;
+		}
+		return TOptional<EVerseAccessLevel>{};
+	}
+
+	// FindFieldAccessSource only sets Object when the specifier's access is set, so this is set too.
+	if (Source.Object != nullptr)
+	{
+		return Source.ObjectSpecifier.GetAccess();
+	}
+	return TOptional<EVerseAccessLevel>{};
+}
+
+TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl::GetFieldAccessLevel(
+	ICoreProvider& Storage,
+	RowHandle FieldRow,
+	EVerseAccessVerb Verb) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Storage.IsRowAssigned(FieldRow))
+	{
+		return TOptional<EVerseAccessLevel>{};
+	}
+	// Write is meaningless on a let-bound field; same gate CheckFieldAccess applies before resolving.
+	if (Verb == EAccessVerb::Write && !Storage.HasColumns<FVerseIsVarTag>(FieldRow))
+	{
+		return TOptional<EVerseAccessLevel>{};
+	}
+	return ReadLevelFromSource(Storage, FindFieldAccessSource(Storage, FieldRow, Verb), Verb);
+}
+
 UTedsVersePathRegistryFactory::FAccessProviderImpl::FFieldAccessSource
 UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 	ICoreProvider& Storage,
@@ -529,8 +591,8 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 
 		if (ArchetypeFieldRow != InvalidRowHandle)
 		{
-			// The archetype is live in TEDS, so its Field row is the authority: a column means it
-			// overrode the verb, no column means it did not and the walk continues past it.
+			// The archetype is live in TEDS, so its Field row is the authority: a column means it is the
+			// declaration site, no column means nothing was authored there and the walk continues past it.
 			if (HasFieldAccessColumnForVerb(Storage, ArchetypeFieldRow, Verb))
 			{
 				return FFieldAccessSource{ ArchetypeFieldRow };
@@ -557,7 +619,7 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 	}
 
 	UE_LOGF(LogTedsVerseAccess, Warning,
-		"FindFieldAccessSource: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the verb as unoverridden.",
+		"FindFieldAccessSource: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the verb as undeclared.",
 		FieldRow, VersePathMaxAncestorDepth);
 	return FFieldAccessSource{};
 }
@@ -578,47 +640,14 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 		return EAccessResult::Hidden;
 	}
 
-	// An absent access column no longer selects a default: it means this row never overrode the verb,
-	// which is what sends FindFieldAccessSource up the archetype chain. Only an exhausted chain
-	// reaches the fallback below. Public is deliberate and replaces an earlier Internal default that
-	// predates archetype resolution: FVerseReadAccessColumn, FVerseWriteAccessColumn and
-	// FVerseConstructorAccessColumn all declare Public as their UPROPERTY default and the creation
-	// path stamped that default in, so Public is the level a field nothing ever authored effectively
-	// has today. Internal here would instead silently tighten every such field.
-	EVerseAccessLevel Level = EVerseAccessLevel::Public;
-
+	// An absent access column means nothing was authored on this row, which is what sends
+	// FindFieldAccessSource up the archetype chain. The fallback below is reached both by a chain with no
+	// declaration and by any resolution failure in that walk; see the header for why Public.
+	//
 	// All three verbs resolve identically, so a prefab edit cannot leave an instance half inherited.
 	const FFieldAccessSource Source = FindFieldAccessSource(Storage, FieldRow, Verb);
-	if (Source.Row != InvalidRowHandle)
-	{
-		switch (Verb)
-		{
-		case EAccessVerb::Read:
-			if (const FVerseReadAccessColumn* Column = Storage.GetColumn<FVerseReadAccessColumn>(Source.Row))
-			{
-				Level = Column->ReadAccess;
-			}
-			break;
-
-		case EAccessVerb::Write:
-			if (const FVerseWriteAccessColumn* Column = Storage.GetColumn<FVerseWriteAccessColumn>(Source.Row))
-			{
-				Level = Column->WriteAccess;
-			}
-			break;
-
-		case EAccessVerb::Construct:
-			if (const FVerseConstructorAccessColumn* Column = Storage.GetColumn<FVerseConstructorAccessColumn>(Source.Row))
-			{
-				Level = Column->ConstructorAccess;
-			}
-			break;
-		}
-	}
-	else if (Source.Object != nullptr)
-	{
-		Level = Source.ObjectSpecifier.GetAccess().GetValue();
-	}
+	const EVerseAccessLevel Level =
+		ReadLevelFromSource(Storage, Source, Verb).Get(EVerseAccessLevel::Public);
 
 	if (GTedsVprAccessLogVerbose != 0 && Source.Row != FieldRow)
 	{
@@ -637,7 +666,7 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 		else
 		{
 			UE_LOGF(LogTedsVerseAccess, Log,
-				"CheckFieldAccess: nothing in Field row %" UINT64_FMT "'s archetype chain overrode this verb; falling back to %ls.",
+				"CheckFieldAccess: nothing in Field row %" UINT64_FMT "'s archetype chain declared this verb; falling back to %ls.",
 				FieldRow, *LexToString(Level));
 		}
 	}
@@ -659,7 +688,7 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.
 	// Field rows in VerseEntityFields don't currently hold the declared type. The FieldTable archetype
 	// is only the kind tag and the value-memento (see VerseFieldsFactory.cpp); the per-field access
-	// columns are added per row, since their presence is what marks an overridden verb.
+	// columns are added per row, since their presence is what marks the verb's declaration site.
 	// The UClass* is plumbed into FindOrCreate{Entity,Component}FieldRow (EntityClass / KeyClass
 	// parameters in VerseFieldsAPI.cpp) but discarded inside FindOrCreateFieldRowInternal.
 	(void)Storage; (void)ScopeRow; (void)FieldRow; (void)Verb;
@@ -674,8 +703,14 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 {
 	using namespace UE::Editor::DataStorage;
 
-	// VerseFieldValueOf direction: Value=Subject, Field=Object.
+	// VerseFieldValueOf direction: Value=Subject, Field=Object. Handle checked as in
+	// FindFieldAccessSource; the factory that registers it may not have run.
 	const RelationTypeHandle ValueRelation = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
+	if (ValueRelation == InvalidRelationTypeHandle)
+	{
+		// No relation, so no value to gate against on this phase.
+		return FVerseAccessResult{ .Result = EAccessResult::Full };
+	}
 	const RowHandle ValueRow = Storage.GetRelationSubject(ValueRelation, FieldRow);
 	if (ValueRow == InvalidRowHandle)
 	{

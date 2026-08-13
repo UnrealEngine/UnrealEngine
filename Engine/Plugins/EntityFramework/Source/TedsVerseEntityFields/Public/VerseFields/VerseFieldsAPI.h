@@ -79,6 +79,21 @@ namespace UE::EntityEditor::VerseFields
 		RowHandle ValueRow);
 
 	/**
+	 * True when FieldRow speaks for its Verse field's declaration: the subobject it points at was added
+	 * on the object that owns it rather than copied from that object's archetype. A row exists per
+	 * subobject, so an inherited presence has one too; this is the gate on both seeding an access column
+	 * and offering the specifier for edit, since a derived prefab must not retarget what its parent declared.
+	 *
+	 * Answered from the value object's overridable-serialization record. An object with no record is
+	 * reported as declared here, so true means "added here, or nothing on record says otherwise", and it
+	 * does not imply the row has an access column. False when the CVar is disabled, FieldRow is
+	 * unassigned, the VerseFieldValueOf relation is unregistered, or the value object cannot be resolved.
+	 */
+	UE_API bool IsFieldDeclaredHere(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow);
+
+	/**
 	 * Dispatched once per reinstancing pass from verse::entity::OnObjectsReInstantiated.
 	 * Transfers entity-side relations from old rows onto new rows. No-op when CVar disabled.
 	 */

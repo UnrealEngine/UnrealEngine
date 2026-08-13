@@ -42,13 +42,6 @@ struct FVerseIsFinalTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-/** Tag: a user has explicitly authored an access value on this Field row. */
-USTRUCT(meta = (DisplayName = "Verse access value was authored by user"))
-struct FVerseAccessAuthoredTag : public FEditorDataStorageTag
-{
-	GENERATED_BODY()
-};
-
 /**
  * Transient column placed on a Field row when its entity/component was being reinstanced but the
  * new row was not yet assigned. Stores the available (reserved) new row handle so the EntitySyncQuery cleanup
@@ -74,6 +67,14 @@ struct FObjectValueMementoColumn : public FEditorDataStorageColumn
 	UPROPERTY()
 	FName ObjectValueMemento;
 };
+
+// The access columns below are added per row, not by the FieldTable archetype, because their PRESENCE
+// marks the row that declares the field - a Field row exists for every subobject, including inherited
+// ones. Absence means only "nothing authored here", so readers walk up the archetype chain, falling
+// back to Public only if it yields nothing (see FindFieldAccessSource). Paying for that walk on read is
+// what makes editing a declaration take effect everywhere with no propagation step.
+//
+// Only FVerseReadAccessColumn is seeded today; write and constructor have no serialized source yet.
 
 /** Read access specifier on a Verse Field row. */
 USTRUCT(meta = (DisplayName = "Verse Read Access"))

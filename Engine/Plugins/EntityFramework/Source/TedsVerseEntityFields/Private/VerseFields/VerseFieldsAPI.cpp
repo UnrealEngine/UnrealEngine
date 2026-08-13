@@ -14,6 +14,8 @@
 #include "Misc/MemStack.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "VerseFields/VerseFieldsColumns.h"
 #include "VerseFields/VerseFieldsInternal.h"
 #include "VerseFields/VerseFieldsRelations.h"
@@ -70,22 +72,19 @@ namespace UE::EntityEditor::VerseFields::Private
 		return Oldest;
 	}
 
-	bool IsOwnFieldAccessSpecifier(TNotNull<const UBaseVerseSubobject*> Subobject, TOptional<EVerseAccessLevel> Authored)
+	// Was the subobject added to its owning object, or does it exist because of archetype subobject
+	// initialization? An added subobject implies a declared Verse field, so its access specifiers (and any
+	// future declare-time-only attributes) are editable.
+	//
+	// Overridable serialization state answers this. An object not opting in has no record and is treated
+	// as added, which is permissive on purpose: it keeps the pre-inheritance behaviour rather than locking
+	// a field nothing else claims to declare.
+	bool WasSubobjectAddedHere(const UObject& ValueObject)
 	{
-		if (!Authored.IsSet())
+		if (const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(&ValueObject))
 		{
-			return false;
+			return Overrides->WasAdded();
 		}
-		const UBaseVerseSubobject* Self = Subobject;
-		if (const UBaseVerseSubobject* ArchetypeSubobject = Cast<UBaseVerseSubobject>(Self->GetArchetype());
-			ArchetypeSubobject != nullptr && ArchetypeSubobject != Self)
-		{
-			return UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ArchetypeSubobject).GetAccess() != Authored;
-		}
-		// No comparable archetype, so there is nothing this value could have been copied from and it
-		// has to be treated as authored here. This is the pre-inheritance behaviour, and it fails
-		// toward marking an override, which is the safe direction: the row answers for itself instead
-		// of silently deferring to a chain that has no answer.
 		return true;
 	}
 
@@ -209,19 +208,18 @@ namespace UE::EntityEditor::VerseFields::Private
 		Storage.AddColumn(FieldRow, RoleTag);
 		Storage.AddColumn(FieldRow, FObjectValueMementoColumn{ .ObjectValueMemento = ChildFName });
 
-		// Column presence is the override tag the archetype chain walk keys off
-		// 
-		// A Field row that never had its access
-		// overridden must carry no access column at all, not one holding a USTRUCT default. Two
-		// distinct things therefore have to be true before the read column is added
-		// a) the serialized specifier's access is set 
-		// b) the value is this object's own rather than inherited (see IsOwnFieldAccessSpecifier). 
-		// 
-		// Note: Write access has no serialized source yet, so it is never set here.  Example of write access (write_access_specifier) is:
+		// An access specifier belongs to a Verse field's declaration, and only the object that added the
+		// entity/component declares it. Field rows exist per subobject, including inherited ones, so the
+		// column is seeded only when the value is a UBaseVerseSubobject with its specifier set AND the
+		// subobject was added here.
+		//
+		// Presence therefore implies the declaration site, but absence means only "nothing authored here"
+		// - a declaring row whose specifier was never set also has no column. Both resolve up the
+		// archetype chain and fall back to Public; IsFieldDeclaredHere is what distinguishes them.
+		//
+		// Only read access is seeded; write and constructor have no serialized source yet:
 		//
 		//    var<write_access_specifier> ?SomeField<access_specifier>
-		//
-		// An unoverridden verb resolves from the archetype chain and only an if not found in the chain walk falls back to Public.
 		//
 		// Note: This is a workaround for serialization of access specifiers for entity + component fields.  The access specifier data is stored on
 		// the value of the field, where as the field itself doesn't have specific representation in UObject serialization.  Expect some churn here.
@@ -231,7 +229,7 @@ namespace UE::EntityEditor::VerseFields::Private
 			{
 				const TOptional<EVerseAccessLevel> Authored =
 					UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject).GetAccess();
-				if (IsOwnFieldAccessSpecifier(Subobject, Authored))
+				if (Authored.IsSet() && WasSubobjectAddedHere(*Subobject))
 				{
 					Storage.AddColumn(FieldRow, FVerseReadAccessColumn{ .ReadAccess = Authored.GetValue() });
 				}
@@ -357,6 +355,29 @@ namespace UE::EntityEditor::VerseFields
 				}
 			});
 		return FieldRow;
+	}
+
+	bool IsFieldDeclaredHere(ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		if (!IsEnabled() || !Storage.IsRowAssigned(FieldRow))
+		{
+			return false;
+		}
+		const RelationTypeHandle VerseFieldValueOfHandle = Storage.FindRelationType(VerseFieldValueOfRelationName);
+		if (VerseFieldValueOfHandle == InvalidRelationTypeHandle)
+		{
+			return false;
+		}
+
+		// VerseFieldValueOf direction: Value = Subject, Field = Object.
+		const RowHandle ValueRow = Storage.GetRelationSubject(VerseFieldValueOfHandle, FieldRow);
+		if (!Storage.IsRowAssigned(ValueRow))
+		{
+			return false;
+		}
+		const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow);
+		const UObject* ValueObject = ObjectColumn != nullptr ? ObjectColumn->Object.Get() : nullptr;
+		return ValueObject != nullptr && Private::WasSubobjectAddedHere(*ValueObject);
 	}
 
 	void OnObjectsReinstancedForVerseRows(const TMap<UObject*, UObject*>& OldToNewMap)

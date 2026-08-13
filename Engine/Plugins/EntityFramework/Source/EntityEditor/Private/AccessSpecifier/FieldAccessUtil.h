@@ -42,9 +42,12 @@ namespace UE::EntityEditor::AccessSpecifier
 		TConstArrayView<TWeakObjectPtr<UObject>> Objects);
 
 	/**
-	 * The value shared by every target's column for the verb, or an unset optional when the
-	 * targets disagree ("mixed") or Targets is empty. A missing column reads as Public
-	 * (the column default).
+	 * The level shared by every target for the verb, or an unset optional when the targets disagree
+	 * ("mixed") or Targets is empty.
+	 *
+	 * Resolved through IVerseAccessSpecifierProvider, so a target with no access column of its own reports
+	 * the level it inherits from the archetype that declares the field rather than the column default.
+	 * Public when nothing in the chain declares the verb, or when the provider is unavailable.
 	 */
 	TOptional<EVerseAccessLevel> ComputeCommonAccess(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -53,6 +56,18 @@ namespace UE::EntityEditor::AccessSpecifier
 
 	/** True when every target's Field row carries FVerseIsVarTag (write access only applies to var fields). */
 	bool AllTargetsAreVar(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		TConstArrayView<FFieldAccessTarget> Targets);
+
+	/**
+	 * True when every target's Field row represents its own Verse field's declaration, i.e. the selected
+	 * entity/component was added on the object that owns it rather than inherited from its archetype
+	 * (VerseFields::IsFieldDeclaredHere). Empty Targets yields false.
+	 *
+	 * An access specifier belongs to a Verse field's declaration, and an inherited presence is not a
+	 * redeclaration even though it has a Field row of its own, so a selection containing one cannot be authored.
+	 */
+	bool AllTargetsDeclaredHere(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		TConstArrayView<FFieldAccessTarget> Targets);
 
@@ -68,11 +83,14 @@ namespace UE::EntityEditor::AccessSpecifier
 		TConstArrayView<FFieldAccessTarget> Targets);
 
 	/**
-	 * Writes NewValue to every target's Field-row column for the verb, calling Modify() on each
-	 * value object first so the edit (and its FactoryTransactionAnnotation snapshot) rides the
-	 * caller's transaction. For the Read verb, also mirrors the value into
-	 * UBaseVerseSubobject::VerseAccessibility (the serialization workaround); the Field row
-	 * remains the conceptual source of truth. Caller is responsible for the FScopedTransaction.
+	 * Writes NewValue to the Field-row column for the verb on every target that declares its own field,
+	 * calling Modify() on each value object first so the edit (and its FactoryTransactionAnnotation
+	 * snapshot) rides the caller's transaction. For the Read verb, also mirrors the value into
+	 * UBaseVerseSubobject::VerseAccessibility (the serialization workaround); the Field row remains the
+	 * conceptual source of truth. Caller is responsible for the FScopedTransaction.
+	 *
+	 * Targets failing IsFieldDeclaredHere are skipped with a warning: a column on an inherited row would
+	 * shadow the archetype it should resolve through.
 	 */
 	void ApplyAccess(
 		UE::Editor::DataStorage::ICoreProvider& Storage,

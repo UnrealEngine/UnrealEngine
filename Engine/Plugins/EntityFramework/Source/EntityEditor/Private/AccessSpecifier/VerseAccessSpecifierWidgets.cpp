@@ -62,14 +62,19 @@ namespace UE::EntityEditor::AccessSpecifier
 		Editor::DataStorage::ICoreProvider& Storage,
 		const TArray<FFieldAccessTarget>& Targets,
 		EFieldAccessVerb Verb,
-		const FText& Label)
+		const FText& Label,
+		bool bEditable)
 	{
 		Category.AddCustomRow(Label)
+		.IsValueEnabled(bEditable)
 		.NameContent()
 		[
 			SNew(STextBlock)
 			.Text(Label)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTipText(bEditable
+				? FText::GetEmpty()
+				: LOCTEXT("InheritedFieldAccess_Tooltip", "This field is inherited. It can only be changed in the class/object that declares the field."))
 		]
 		.ValueContent()
 		[
@@ -125,8 +130,10 @@ namespace UE::EntityEditor::AccessSpecifier
 			LOCTEXT("VerseAccessCategory", "Field Access"),
 			ECategoryPriority::Important);
 
+		const bool bEditable = AllTargetsDeclaredHere(*Storage, Targets);
+
 		AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Read,
-			LOCTEXT("AccessLabel", "Access"));
+			LOCTEXT("AccessLabel", "access"), bEditable);
 
 		// Write access only applies to var-bound fields (Verse: the write specifier rides the
 		// `var` keyword). Nothing sets FVerseIsVarTag yet, so this row is dormant until var-ness
@@ -134,7 +141,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		if (AllTargetsAreVar(*Storage, Targets))
 		{
 			AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Write,
-				LOCTEXT("WriteAccessLabel", "Write Access"));
+				LOCTEXT("WriteAccessLabel", "write access"), bEditable);
 		}
 	}
 }

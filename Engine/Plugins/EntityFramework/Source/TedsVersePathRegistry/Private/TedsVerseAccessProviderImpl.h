@@ -14,6 +14,7 @@ class UTedsVersePathRegistryFactory::FAccessProviderImpl final : public UE::Edit
 	using EAccessResult = UE::Editor::DataStorage::EAccessResult;
 	using FVerseAccessResult = UE::Editor::DataStorage::FVerseAccessResult;
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
+	using EVerseAccessVerb = UE::Editor::DataStorage::EVerseAccessVerb;
 
 public:
 	struct FInit
@@ -33,15 +34,13 @@ public:
 	//~ Begin IVerseAccessSpecifierProvider
 	virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
 	virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
+	virtual TOptional<EVerseAccessLevel> GetFieldAccessLevel(
+		ICoreProvider& Storage, RowHandle FieldRow, EVerseAccessVerb Verb) const override;
 	//~ End IVerseAccessSpecifierProvider
 
 private:
-	enum class EAccessVerb : uint8
-	{
-		Read,
-		Write,
-		Construct
-	};
+	// The verb selector is public API now; the private alias keeps the existing call sites unchanged.
+	using EAccessVerb = UE::Editor::DataStorage::EVerseAccessVerb;
 
 	// Three-branch dispatch: field rows, type-info rows, VPR-mirrored rows.
 	FVerseAccessResult Dispatch(
@@ -60,10 +59,14 @@ private:
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
-	// Phase 1: per-field access specifier for FieldRow. Binary: returns Full or Hidden only. The
-	// level is not necessarily read off FieldRow. An absent access column means the row never
-	// overrode the verb, so resolution walks the archetype chain (see FindFieldAccessSource) and
-	// only an exhausted chain falls back to Public, the declared default of all three access columns.
+	// Phase 1: per-field access specifier for FieldRow. Binary: returns Full or Hidden only. The level is
+	// not necessarily read off FieldRow - an absent access column means nothing was authored on this row,
+	// so resolution walks the archetype chain (see FindFieldAccessSource).
+	//
+	// Falls back to Public, the columns' declared default, whenever that yields no source: both a chain
+	// with nothing authored anywhere and any resolution failure in the walk. This fails OPEN, so Phase 1
+	// is an editor gate and not a security boundary.
+	//
 	// Write verb additionally requires FVerseIsVarTag, checked on FieldRow before any resolution.
 	EAccessResult CheckFieldAccess(
 		ICoreProvider& Storage,
@@ -72,9 +75,10 @@ private:
 		EAccessVerb Verb) const;
 
 	/**
-	 * Where a Field row's access level for one verb comes from. At most one of these is set: Row when
-	 * some Field row in the chain overrode the verb, Object/ObjectSpecifier when no Field row did but
-	 * an archetype object's serialized specifier had a value, neither when nothing overrode the verb.
+	 * Where a Field row's access level for one verb comes from. At most one of these is set: 
+	 * a) Row when a Field row in the chain speaks for the Verse field's declaration of the verb
+	 * b) Object/ObjectSpecifier when no Field row does but an archetype object's serialized specifier had a value
+	 * c) neither when nothing was found, which includes any resolution failure in the walk.
 	 *
 	 * Two sources exist because a Field row is editor-session state while the specifier on the value
 	 * object is what gets serialized. An archetype that has been touched this session has a Field row
@@ -83,7 +87,7 @@ private:
 	 */
 	struct FFieldAccessSource
 	{
-		// A Field row in the chain that has the verb's access column; read the level off its column.
+		// The declaring Field row in the chain - the one that has the verb's access column; read the level off its column.
 		RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
 		// The archetype object whose serialized specifier supplied the level, used only when that archetype has no Field row.
 		const UObject* Object = nullptr;
@@ -95,26 +99,32 @@ private:
 	/**
 	 * The source of the access level FieldRow should be judged by, for one verb.
 	 *
-	 * A Field row that has never had its access overridden has no access column for that verb at
-	 * all, so the column's presence IS the override marker. An unoverridden row therefore does not
-	 * decide its own access: the value object's archetype does, recursively. That is what makes
-	 * editing a prefab take effect on already placed instances with no propagation step to run and
-	 * no cache to invalidate.
+	 * An access specifier belongs to a Verse field's declaration, and only the object that added the
+	 * entity/component declares it. A Field row exists for every subobject, and the access columns are
+	 * seeded only onto a declaring row, so this walk treats a column's presence as the declaration site.
+	 *
+	 * Absence is weaker and this walk cannot tell why: a declaring row whose specifier was never authored
+	 * also has no column and is walked past, which is harmless since it has no level to contribute. Read
+	 * "no column" as "nothing authored here", not "inherited" (VerseFields::IsFieldDeclaredHere answers that).
+	 *
+	 * Searching upwards is what makes editing a prefab take effect on already placed instances with no
+	 * propagation step to run and no cache to invalidate.
 	 *
 	 * The walk is over archetype OBJECTS, not over Field rows, so it survives an archetype that TEDS
 	 * has never seen. At each hop the archetype's Field row wins when it has the verb's column; when
 	 * the archetype has no Field row at all the serialized specifier on the object is consulted
 	 * instead, which is the cold-load case (a level opened without ever opening its prefab asset).
-	 * An archetype whose Field row exists but has no column, or whose specifier is unset, is not an
-	 * override and the walk continues to the next archetype.
+	 * An archetype whose Field row exists but has no column, or whose specifier is unset, is not the
+	 * declaration site and the walk continues to the next archetype.
 	 *
 	 * The object step answers the Read verb only. UBaseVerseSubobject holds a single specifier and
 	 * both the seed and ApplyAccess treat it as the read specifier, so using it for write or
-	 * construct would invent an override out of a value that means something else.
+	 * construct would invent a declaration out of a value that means something else.
 	 *
-	 * Returns a source naming FieldRow itself when FieldRow has the column, otherwise the nearest
-	 * override up the archetype chain, otherwise an unset source when nothing overrode this verb
-	 * (CheckFieldAccess then applies its Public fallback). The chain is bounded by
+	 * Returns a source naming FieldRow itself when FieldRow is the declaration site, otherwise the
+	 * declaring archetype up the chain, otherwise an unset source - when the chain holds no declaration
+	 * of this verb, and on any resolution failure along the way (CheckFieldAccess then applies its
+	 * Public fallback). The chain is bounded by
 	 * VersePathMaxAncestorDepth and stops on a null or self archetype, so a class-default chain
 	 * cannot spin.
 	 */
@@ -125,6 +135,11 @@ private:
 
 	// Does Row have the Field-row access column belonging to Verb?
 	static bool HasFieldAccessColumnForVerb(const ICoreProvider& Storage, RowHandle Row, EAccessVerb Verb);
+
+	// The level a resolved source supplies for Verb, or unset when Source names nothing. Shared by
+	// CheckFieldAccess and GetFieldAccessLevel so both read a source identically.
+	static TOptional<EVerseAccessLevel> ReadLevelFromSource(
+		ICoreProvider& Storage, const FFieldAccessSource& Source, EAccessVerb Verb);
 
 	// Phase 2: access to the field's declared type. Contractually binary: Full or Hidden, NEVER
 	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.

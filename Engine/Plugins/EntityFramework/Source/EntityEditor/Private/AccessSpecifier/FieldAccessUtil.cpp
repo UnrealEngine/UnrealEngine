@@ -19,6 +19,8 @@
 #include "VerseFields/VerseFieldsRelations.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogFieldAccessUtil, Log, All);
+
 namespace UE::EntityEditor::AccessSpecifier
 {
 	using namespace UE::Editor::DataStorage;
@@ -61,21 +63,20 @@ namespace UE::EntityEditor::AccessSpecifier
 
 	namespace Private
 	{
-		template <typename ColumnType, typename MemberType>
-		EVerseAccessLevel ReadColumnOrDefault(ICoreProvider& Storage, RowHandle Row, MemberType ColumnType::* Member)
+		// The level Row resolves to, which is not the level stored on Row: a row with no access column of
+		// its own inherits from the archetype declaring the field, and the provider does that walk. Public
+		// when nothing in the chain declares the verb, matching the columns' default.
+		EVerseAccessLevel ResolveAccessValue(ICoreProvider& Storage, RowHandle Row, EFieldAccessVerb Verb)
 		{
-			if (const ColumnType* Col = Storage.GetColumn<ColumnType>(Row))
+			IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+			if (Provider == nullptr)
 			{
-				return Col->*Member;
+				return EVerseAccessLevel::Public;
 			}
-			return EVerseAccessLevel::Public; // Column default; the FieldTable archetype includes both columns.
-		}
-
-		EVerseAccessLevel ReadAccessValue(ICoreProvider& Storage, RowHandle Row, EFieldAccessVerb Verb)
-		{
-			return Verb == EFieldAccessVerb::Read
-				? ReadColumnOrDefault(Storage, Row, &FVerseReadAccessColumn::ReadAccess)
-				: ReadColumnOrDefault(Storage, Row, &FVerseWriteAccessColumn::WriteAccess);
+			const EVerseAccessVerb ProviderVerb = Verb == EFieldAccessVerb::Read
+				? EVerseAccessVerb::Read
+				: EVerseAccessVerb::Write;
+			return Provider->GetFieldAccessLevel(Storage, Row, ProviderVerb).Get(EVerseAccessLevel::Public);
 		}
 
 		// Upserts a single-member column carrying NewValue. AddColumn overwrites an existing column,
@@ -97,7 +98,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		TOptional<EVerseAccessLevel> Common;
 		for (const FFieldAccessTarget& Target : Targets)
 		{
-			const EVerseAccessLevel Value = Private::ReadAccessValue(Storage, Target.FieldRow, Verb);
+			const EVerseAccessLevel Value = Private::ResolveAccessValue(Storage, Target.FieldRow, Verb);
 			if (!Common.IsSet())
 			{
 				Common = Value;
@@ -121,6 +122,24 @@ namespace UE::EntityEditor::AccessSpecifier
 		for (const FFieldAccessTarget& Target : Targets)
 		{
 			if (!Storage.HasColumns<FVerseIsVarTag>(Target.FieldRow))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool AllTargetsDeclaredHere(
+		ICoreProvider& Storage,
+		TConstArrayView<FFieldAccessTarget> Targets)
+	{
+		if (Targets.IsEmpty())
+		{
+			return false;
+		}
+		for (const FFieldAccessTarget& Target : Targets)
+		{
+			if (!IsFieldDeclaredHere(Storage, Target.FieldRow))
 			{
 				return false;
 			}
@@ -206,6 +225,17 @@ namespace UE::EntityEditor::AccessSpecifier
 			UObject* Object = Target.ValueObject.Get();
 			if (!Object || !Storage.IsRowAssigned(Target.FieldRow))
 			{
+				continue;
+			}
+
+			// A column on an inherited row would make it claim the declaration site, so
+			// FindFieldAccessSource would stop walking there. The greyed-out combo is an affordance;
+			// this is the enforcement.
+			if (!IsFieldDeclaredHere(Storage, Target.FieldRow))
+			{
+				UE_LOG(LogFieldAccessUtil, Warning,
+					TEXT("ApplyAccess: Field row %" UINT64_FMT " (%s) does not declare its Verse field; refusing to author an access specifier on it."),
+					Target.FieldRow, *GetPathNameSafe(Object));
 				continue;
 			}
 

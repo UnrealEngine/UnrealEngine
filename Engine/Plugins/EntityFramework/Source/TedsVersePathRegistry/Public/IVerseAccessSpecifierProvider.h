@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
 #include "Features/IModularFeature.h"
+#include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -61,6 +62,14 @@ namespace UE::Editor::DataStorage
 		Full /** Visible as the value's actual type. */
 	};
 
+	/** Which access verb a query is about. Write additionally requires FVerseIsVarTag on the Field row. */
+	enum class EVerseAccessVerb : uint8
+	{
+		Read,
+		Write,
+		Construct
+	};
+
 	/**
 	 * The outcome of an access query
 	 *
@@ -97,6 +106,17 @@ namespace UE::Editor::DataStorage
 
 		virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
 		virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
+
+		/**
+		 * The access level FieldRow resolves to for Verb, which is not necessarily the level on FieldRow:
+		 * a row with no access column inherits from the archetype that declares the field. Scope-independent,
+		 * so it answers "what is this field's level" rather than "can this scope see it" (that is CanRead).
+		 *
+		 * Unset when nothing in the chain declares the verb or resolution fails. Callers wanting the level a
+		 * field effectively has today should read that as Public, matching the columns' declared default.
+		 */
+		virtual TOptional<EVerseAccessLevel> GetFieldAccessLevel(
+			ICoreProvider& Storage, RowHandle FieldRow, EVerseAccessVerb Verb) const = 0;
 	};
 
 	/** Returns the active provider, or nullptr if the TedsVersePathRegistry module is not running. */
