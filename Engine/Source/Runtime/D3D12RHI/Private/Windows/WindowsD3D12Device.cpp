@@ -1324,7 +1324,7 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 				{
 					const uint32 AsicFamily = DeviceInfo.asicFamily;
 					UE_LOGF(LogD3D12RHI, Log, "AMD asicFamily=%u", AsicFamily);
-					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN;
+					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSAsicFamily_PreGCN;
 					GRHIGlobals.GpuInfo.AdapterGeneration = AsicFamily;
 				}
 			}
@@ -1555,7 +1555,7 @@ void FD3D12DynamicRHI::Init()
 			const AGSDeviceInfo& DeviceInfo = AmdInfo.AmdGpuInfo.devices[DeviceIndex];
 			if (DeviceInfo.deviceId == AdapterDesc.DeviceId && DeviceInfo.vendorId == AdapterDesc.VendorId)
 			{
-				if (DeviceInfo.asicFamily != AGSDeviceInfo::AsicFamily_Unknown && DeviceInfo.asicFamily < AGSDeviceInfo::AsicFamily_RDNA)
+				if (DeviceInfo.asicFamily != AGSAsicFamily_Unknown && DeviceInfo.asicFamily < AGSAsicFamily_RDNA)
 				{
 					GRHIMinimumWaveSize = 64;
 					GRHIMaximumWaveSize = 64;
@@ -1572,14 +1572,14 @@ void FD3D12DynamicRHI::Init()
 	{
 		if (UE::RHICore::AllowVendorDevice())
 		{
-			static_assert(sizeof(AGSDX12ReturnedParams::ExtensionsSupported) == sizeof(uint32));
-			AGSDX12ReturnedParams::ExtensionsSupported AMDSupportedExtensions;
+			static_assert(sizeof(AGSDX12ExtensionsSupported) == sizeof(uint32));
+			AGSDX12ExtensionsSupported AMDSupportedExtensions;
 			FMemory::Memcpy(&AMDSupportedExtensions, &AmdSupportedExtensionFlags, sizeof(uint32));
 
 			if (GEmitRgpFrameMarkers && AMDSupportedExtensions.userMarkers == 0)
-		    {
-			    UE_LOGF(LogD3D12RHI, Warning, "Attempting to use RGP frame markers without driver support. Update AMD driver.");
-		    }
+			{
+				UE_LOGF(LogD3D12RHI, Warning, "Attempting to use RGP frame markers without driver support. Update AMD driver.");
+			}
 
 			bHasVendorSupportForAtomic64 = AMDSupportedExtensions.intrinsics19 != 0;  // "intrinsics19" includes AtomicU64
 			bHasVendorSupportForAtomic64 = bHasVendorSupportForAtomic64 && AMDSupportedExtensions.UAVBindSlot != 0;
@@ -1911,8 +1911,8 @@ void FD3D12DynamicRHI::Init()
 		}
 		else
 		{
-			static_assert(sizeof(AGSDX12ReturnedParams::ExtensionsSupported) == sizeof(uint32));
-			AGSDX12ReturnedParams::ExtensionsSupported AMDSupportedExtensions;
+			static_assert(sizeof(AGSDX12ExtensionsSupported) == sizeof(uint32));
+			AGSDX12ExtensionsSupported AMDSupportedExtensions;
 			FMemory::Memcpy(&AMDSupportedExtensions, &AmdSupportedExtensionFlags, sizeof(uint32));
 
 			GRHISupportsRayTracingAMDHitToken = AMDSupportedExtensions.rayHitToken;

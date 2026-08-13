@@ -745,7 +745,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		{
 			RootDevice = DeviceCreationReturnedParams.pDevice;
 			{
-				static_assert(sizeof(AGSDX12ReturnedParams::ExtensionsSupported) == sizeof(uint32));
+				static_assert(sizeof(AGSDX12ExtensionsSupported) == sizeof(uint32));
 				uint32 AMDSupportedExtensionFlags;
 				FMemory::Memcpy(&AMDSupportedExtensionFlags, &DeviceCreationReturnedParams.extensionsSupported, sizeof(uint32));
 				FD3D12DynamicRHI::GetD3DRHI()->SetAmdSupportedExtensionFlags(AMDSupportedExtensionFlags);

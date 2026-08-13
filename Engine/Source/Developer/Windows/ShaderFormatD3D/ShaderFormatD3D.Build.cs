@@ -31,7 +31,7 @@ public class ShaderFormatD3D : ModuleRules
         if (Target.Platform == UnrealTargetPlatform.Win64)
         {
 			string AmdAgsPath = Target.UEThirdPartySourceDirectory + "AMD/AMD_AGS/";
-			PublicSystemIncludePaths.Add(AmdAgsPath + "inc/");  // For amd_ags.h, to get AGS_DX12_SHADER_INSTRINSICS_SPACE_ID
+			PublicSystemIncludePaths.Add(AmdAgsPath + "inc/");  // For amd_ags.h, to get AGS_DX12_SHADER_INTRINSICS_SPACE_ID
 
 			RuntimeDependencies.Add(Path.Combine(Target.WindowsPlatform.DirectXDllDir, "d3dcompiler_47.dll"));
 

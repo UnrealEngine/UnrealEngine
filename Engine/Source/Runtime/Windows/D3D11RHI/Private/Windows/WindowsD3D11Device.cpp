@@ -1033,7 +1033,7 @@ void FD3D11DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 				{
 					const uint32 AsicFamily = DeviceInfo.asicFamily;
 					UE_LOGF(LogD3D11RHI, Log, "AMD asicFamily=%u", AsicFamily);
-					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN;
+					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSAsicFamily_PreGCN;
 					GRHIGlobals.GpuInfo.AdapterGeneration = AsicFamily;
 				}
 			}
