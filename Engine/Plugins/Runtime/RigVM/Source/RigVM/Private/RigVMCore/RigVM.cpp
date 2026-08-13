@@ -1361,8 +1361,17 @@ void URigVM::InvalidateCachedMemory_Internal()
 	PreCachedMemoryHandlesMemoryType.Reset();
 }
 
+void URigVM::CheckSharedCacheLockHeld() const
+{
+	checkf(SharedCacheLockOwnerThreadId == (int32)FPlatformTLS::GetCurrentThreadId(),
+		TEXT("%ls: SharedCacheMutex must be held by the calling thread here."), *GetPathName());
+}
+
 void URigVM::InvalidateCachedMemory(FRigVMExtendedExecuteContext& Context)
 {
+	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
 	InvalidateCachedMemory_Internal();
 	Context.InvalidateCachedMemory();
 }
@@ -1550,15 +1559,22 @@ void URigVM::PrepareMemoryForExecution(FRigVMExtendedExecuteContext& Context)
 {
 	ensureMsgf(Context.ExecutingThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("RigVM::PrepareMemoryForExecution from multiple threads (%d and %d)"), Context.ExecutingThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 
-	InvalidateCachedMemory(Context);
+	// Requires SharedCacheMutex, which is why this uses the non-locking internals below. Initialize_NoLock
+	// is the only caller today, but being private is not a barrier: the class grants friendship to
+	// URigVMCompiler, FRigVMCompilerWorkData and FRigVMCodeConverter. The check states the requirement
+	// rather than assuming it, so such a call fails loudly instead of tearing the handle cache.
+	CheckSharedCacheLockHeld();
+
+	InvalidateCachedMemory_Internal();
+	Context.InvalidateCachedMemory();
 
 	if (URigVMHost* CDO = Cast<URigVMHost>(GetOuter()))
 	{
 		FRigVMExtendedExecuteContext& ExtendedExecuteContext = CDO->GetRigVMExtendedExecuteContext();
 
 		// update the VM's external variables
-		ClearExternalVariables(ExtendedExecuteContext);
-		SetExternalVariableDefs(CDO->GetExternalVariablesImpl(false));
+		ClearExternalVariables_NoLock(ExtendedExecuteContext);
+		SetExternalVariableDefs_NoLock(CDO->GetExternalVariablesImpl(false));
 	}
 
 	if (Instructions.Num() == 0)
@@ -1679,11 +1695,24 @@ void URigVM::RebuildByteCodeOnLoad()
 
 bool URigVM::Initialize(FRigVMExtendedExecuteContext& Context)
 {
+	// Note that Context.ExecutingThreadId is per-instance state, so it can only ever catch reentrancy on
+	// a single context - never two instances of the same asset initializing on two threads. The VM-owned
+	// caches rebuilt below need SharedCacheMutex for that.
 	if (Context.ExecutingThreadId != INDEX_NONE)
 	{
 		ensureMsgf(Context.ExecutingThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("RigVM::Initialize from multiple threads (%d and %d)"), Context.ExecutingThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 	}
-	
+
+	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	return Initialize_NoLock(Context);
+}
+
+bool URigVM::Initialize_NoLock(FRigVMExtendedExecuteContext& Context)
+{
+	CheckSharedCacheLockHeld();
+
 	TGuardValue<int32> GuardThreadId(Context.ExecutingThreadId, FPlatformTLS::GetCurrentThreadId());
 
 	RefreshInstructionsIfRequired();
@@ -1694,6 +1723,19 @@ bool URigVM::Initialize(FRigVMExtendedExecuteContext& Context)
 		return true;
 	}
 
+	// Note for anyone tempted to skip this rebuild when the caches look like they already describe this
+	// VM (every instance of one asset recomputes a byte-identical result, so the work is redundant):
+	// PreCacheSingleMemoryHandle stores raw FProperty* taken from LiteralMemoryStorage /
+	// DefaultWorkMemoryStorage, and raw FRigVMPropertyPath* into ExternalPropertyPaths. Reusing handles
+	// therefore requires that every mutator of those invalidates first, and several do not -
+	// GenerateDefaultMemoryType replaces the storages wholesale, and RefreshExternalPropertyPaths is
+	// called from a number of sites in this file, RigVMCompiler and RigVMCodeConverter. None of those
+	// change the instruction count or the VM hash, so a cheap validity check cannot see them, and the
+	// consequence of getting it wrong is a use-after-free rather than a failed assert.
+	//
+	// Making the reuse safe means closing that contract across all of those call sites, or building the
+	// cache once at compile/load time instead of per instance. Until then this rebuilds unconditionally,
+	// which is what the surrounding code has always relied on.
 	RefreshArgumentNameCaches();
 
 	PrepareMemoryForExecution(Context);
@@ -2767,6 +2809,16 @@ ERigVMExecuteResult URigVM::ExecuteBranch(FRigVMExtendedExecuteContext& Context,
 
 void URigVM::ClearExternalVariables(FRigVMExtendedExecuteContext& Context)
 {
+	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	ClearExternalVariables_NoLock(Context);
+}
+
+void URigVM::ClearExternalVariables_NoLock(FRigVMExtendedExecuteContext& Context)
+{
+	CheckSharedCacheLockHeld();
+
 	ExternalVariables.Reset();
 	Context.ExternalVariableRuntimeData.Reset();
 }
@@ -2800,6 +2852,16 @@ FRigVMExternalVariable URigVM::GetExternalVariableByName(const FRigVMExtendedExe
 
 void URigVM::SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables)
 {
+	UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	SetExternalVariableDefs_NoLock(InExternalVariables);
+}
+
+void URigVM::SetExternalVariableDefs_NoLock(const TArray<FRigVMExternalVariable>& InExternalVariables)
+{
+	CheckSharedCacheLockHeld();
+
 	ExternalVariables.Reset(InExternalVariables.Num());
 	for (const FRigVMExternalVariableDef& ExternalVariable : InExternalVariables)
 	{

@@ -81,6 +81,8 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 
 void URigVMRuntimeAsset::RemoveInstance(UObject* InInstance)
 {
+	UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
+
 	ArchetypeInstances.Remove(InInstance);
 }
 
@@ -238,6 +240,9 @@ void URigVMRuntimeAsset::MarkInstancesAsGarbage()
 			Instance->MarkAsGarbage();
 		}
 	}
+
+	// Taken here rather than around the whole function because GetArchetypeInstances locks internally.
+	UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
 	ArchetypeInstances.Empty();
 }
 
@@ -831,6 +836,8 @@ void URigVMRuntimeAsset::UpdateSupportedEventNames()
 
 TArray<UObject*> URigVMRuntimeAsset::GetArchetypeInstances(bool bIncludeDerivedClass) const
 {
+	UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
+
 	ArchetypeInstances = ArchetypeInstances.FilterByPredicate([](TWeakObjectPtr<UObject> Instance)
 		{
 			return Instance.IsValid() && !Instance->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage);
@@ -877,7 +884,15 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 
 		// Register only after the instance is fully initialized so concurrent
 		// readers of ArchetypeInstances never observe a partially-bound host.
-		ArchetypeInstances.AddUnique(InInstance);
+		//
+		// ArchetypeInstancesMutex is what makes the registration itself safe. The EvaluateMutex taken at
+		// the top of this function cannot do it: that one belongs to the instance being constructed, so
+		// every thread takes a different, uncontended lock and it orders nothing between separate
+		// instances.
+		{
+			UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
+			ArchetypeInstances.AddUnique(InInstance);
+		}
 		return true;
 	}
 	return false;

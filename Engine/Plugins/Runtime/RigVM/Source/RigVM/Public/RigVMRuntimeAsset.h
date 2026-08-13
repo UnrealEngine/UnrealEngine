@@ -52,6 +52,16 @@ class IRigVMRuntimeAssetInterface
 protected:
 	mutable TArray<TWeakObjectPtr<UObject>> ArchetypeInstances;
 
+	// Serializes the accesses to ArchetypeInstances that can overlap: registration in InitializeInstance,
+	// RemoveInstance, MarkInstancesAsGarbage, and the stale-entry cleanup in GetArchetypeInstances.
+	// Instances can be created and bound from worker threads - for example an anim graph node
+	// instantiating a Control Rig - so those run concurrently against this one array.
+	//
+	// This is not a general ownership claim over the array. ArchetypeInstances is protected and reachable
+	// by derived classes and by the friends of this interface and of URigVMRuntimeAsset without going
+	// through any of those functions, so a new access site has to take this lock itself.
+	mutable FTransactionallySafeCriticalSection ArchetypeInstancesMutex;
+
 
 public:
 	UE_API static TScriptInterface<IRigVMRuntimeAssetInterface> GetInterfaceOuter(const UObject* InObject);
