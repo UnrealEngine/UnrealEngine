@@ -1953,6 +1953,10 @@ public class AndroidPlatform : Platform
 						"\tset ADB=!STUDIO_SDK_PATH!\\platform-tools\\adb.exe",
 						")",
 						"set AFS=.\\" + AFSExecutable.Replace("/", "\\"),
+						// Non-archive packages do not stage the AFS tool next to the batch (SC.ArchiveFiles
+						// only runs when archiving), so fall back to the engine copy. Skipped when archiving
+						// to keep the distributable free of build-machine paths.
+						Params.Archive ? "" : "if not exist \"%AFS%\" set AFS=" + Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "DotNET", "Android", "UnrealAndroidFileTool", AFSExecutable).Replace("/", "\\"),
 						"set DEVICE=",
 						"if not \"%1\"==\"\" set DEVICE=-s %1",
 						"for /f \"delims=\" %%A in ('%ADB% %DEVICE% " + GetStorageQueryCommand(true) +"') do @set STORAGE=%%A",
