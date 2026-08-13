@@ -468,6 +468,27 @@ static TAutoConsoleVariable<int32> CVarCSMScrollingMaxExtraStaticShadowSubjects(
 	TEXT("The maximum number of extra static shadow subjects need to be drawed when scrolling CSM."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarFarShadowResolution(
+	TEXT("r.Shadow.FarShadowResolution"),
+	-1,
+	TEXT("Independent shadow-map resolution for far-shadow cascades.\n")
+	TEXT("-1: Inherit r.Shadow.MaxCSMResolution (current default)\n")
+	TEXT(">0: Use this resolution for far cascades only (near cascades keep MaxCSMResolution)"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarCSMDynamicResolution(
+	TEXT("r.Shadow.CSMShadowDepthReuse.DynamicResolution"),
+	-1,
+	TEXT("Independent shadow-map resolution for the dynamic-only split pass\n")
+	TEXT("-1: Inherit the cascade resolution (current default)\n")
+	TEXT(">0: Use this resolution for the dynamic-only pass; the static pass resolution is unchanged\n")
+	TEXT("Only affects a cascade's uncached dynamic-only pass, which requires ALL of:\n")
+	TEXT("  - r.Shadow.CSMShadowDepthReuse 1\n")
+	TEXT("  - r.Shadow.CSMShadowDepthReuse.SeparateDynamic 1\n")
+	TEXT("  - near cascades selected by r.Shadow.CSMShadowDepthReuse.DynamicCascadeMask -1 (all near cascades)\n")
+	TEXT("  - the split pass is rendering uncached (SDCM_Uncached)\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<bool> CVarCSMScissorOptim(
 	TEXT("r.Shadow.CSMScissorOptim"),
 	false,
@@ -6491,6 +6512,15 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 						FIntPoint ShadowBufferResolution = FIntPoint( FMath::Clamp( MaxCSMResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX ) - ShadowBorder * 2,
 																	  FMath::Clamp( MaxCSMResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY ) - ShadowBorder * 2 );
 
+						// Allow far-shadow cascades to set their own independent resolution from near cascades
+						const int32 FarShadowResolution = CVarFarShadowResolution.GetValueOnRenderThread();
+						if (ProjectedShadowInitializer.CascadeSettings.bFarShadowCascade && FarShadowResolution > 0)
+						{
+							ShadowBufferResolution = FIntPoint(
+								FMath::Clamp(FarShadowResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX) - ShadowBorder * 2,
+								FMath::Clamp(FarShadowResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY) - ShadowBorder * 2);
+						}
+
 						int32 NumShadowMaps = 1;
 						EShadowDepthCacheMode CacheMode[2] = { SDCM_Uncached, SDCM_Uncached };
 
@@ -6522,16 +6552,26 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 						{
 							for (int32 CacheModeIndex = 0; CacheModeIndex < NumShadowMaps; CacheModeIndex++)
 							{
+								// Allow the CSM dynamic split pass to use its own independent resolution from the static CSM
+								FIntPoint PassResolution = ShadowBufferResolution;
+								const int32 DynamicResolution = CVarCSMDynamicResolution.GetValueOnRenderThread();
+								if (bSplitStaticAndDynamic && SplitIndex == 1 && CacheMode[CacheModeIndex] == SDCM_Uncached && DynamicResolution > 0)
+								{
+									PassResolution = FIntPoint(
+										FMath::Clamp(DynamicResolution, (int32)MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX) - ShadowBorder * 2,
+										FMath::Clamp(DynamicResolution, (int32)MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY) - ShadowBorder * 2);
+								}
+
 								// Create the projected shadow info.
 								FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
 								ProjectedShadowInfo->SetupWholeSceneProjection(
 									&LightSceneInfo,
 									&View,
 									ProjectedShadowInitializer,
-									ShadowBufferResolution.X,
-									ShadowBufferResolution.Y,
-									ShadowBufferResolution.X,
-									ShadowBufferResolution.Y,
+									PassResolution.X,
+									PassResolution.Y,
+									PassResolution.X,
+									PassResolution.Y,
 									ShadowBorder
 								);
 								ProjectedShadowInfo->FadeAlphas = FadeAlphas;
@@ -6971,16 +7011,26 @@ void FSceneRenderer::AllocateCSMDepthTargets(
 			check(!bAllowAtlasing || ProjectedShadowInfo->BorderSize != 0);
 			check(!ProjectedShadowInfo->bAllocated);
 
-			if (Layouts.Last().TextureLayout.AddElement(
-				ProjectedShadowInfo->X,
-				ProjectedShadowInfo->Y,
-				ProjectedShadowInfo->ResolutionX + ProjectedShadowInfo->BorderSize * 2,
-				ProjectedShadowInfo->ResolutionY + ProjectedShadowInfo->BorderSize * 2)
-				)
+			for (int32 Attempt = 0; Attempt < 2; ++Attempt)
 			{
-				ProjectedShadowInfo->bAllocated = true;
-				Layouts.Last().Shadows.Add(ProjectedShadowInfo);
+				if (Layouts.Last().TextureLayout.AddElement(
+					ProjectedShadowInfo->X,
+					ProjectedShadowInfo->Y,
+					ProjectedShadowInfo->ResolutionX + ProjectedShadowInfo->BorderSize * 2,
+					ProjectedShadowInfo->ResolutionY + ProjectedShadowInfo->BorderSize * 2))
+				{
+					ProjectedShadowInfo->bAllocated = true;
+					Layouts.Last().Shadows.Add(ProjectedShadowInfo);
+					break;
+				}
+
+				if (bAllowAtlasing)
+				{
+					Layouts.Add(FLayoutAndAssignedShadows(MaxTextureSize));
+				}
 			}
+
+			check(ProjectedShadowInfo->bAllocated);
 		}
 
 		for (int32 LayoutIndex = 0; LayoutIndex < Layouts.Num(); LayoutIndex++)
