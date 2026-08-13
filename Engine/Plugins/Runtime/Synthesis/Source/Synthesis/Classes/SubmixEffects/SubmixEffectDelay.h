@@ -158,11 +158,17 @@ public:
 	UE_API void SetDelay(float Length);
 
 public:
+	//~ Begin UObject interface
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	//~ End UObject interface
+
 	UE_API virtual void OnInit() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetDefaultSettings, Category = SubmixEffectPreset, Meta = (ShowOnlyInnerProperties))
 	FSubmixEffectDelaySettings Settings;
 
+	// Runtime copy of Settings backing the accessors above; mirrored at construction or load.
 	UPROPERTY(transient)
 	FSubmixEffectDelaySettings DynamicSettings;
 };

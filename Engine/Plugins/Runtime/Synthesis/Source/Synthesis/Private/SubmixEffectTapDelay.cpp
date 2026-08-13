@@ -294,6 +294,25 @@ void USubmixEffectTapDelayPreset::SetInterpolationTime(float Time)
 	});
 }
 
+// USoundEffectPreset::AddEffectInstance is the only caller of OnInit(), so without an audio device the unserialized
+// DynamicSettings would stay empty. Skip objects still awaiting serialization here; PostLoad catches those instead.
+void USubmixEffectTapDelayPreset::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_NeedLoad))
+	{
+		DynamicSettings = Settings;
+	}
+}
+
+void USubmixEffectTapDelayPreset::PostLoad()
+{
+	Super::PostLoad();
+
+	DynamicSettings = Settings;
+}
+
 void USubmixEffectTapDelayPreset::OnInit()
 {
 	// Copy the settings to our dynamic settings so we can modify

@@ -208,11 +208,17 @@ public:
 
 public:
 
+	//~ Begin UObject interface
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	//~ End UObject interface
+
 	UE_API virtual void OnInit() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, Meta = (ShowOnlyInnerProperties))
 	FSubmixEffectTapDelaySettings Settings;
 
+	// Runtime copy of Settings backing the accessors above; mirrored at construction or load.
 	FSubmixEffectTapDelaySettings DynamicSettings;
 };
 
