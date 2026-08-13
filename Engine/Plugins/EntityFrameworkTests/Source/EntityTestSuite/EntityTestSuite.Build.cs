@@ -41,7 +41,6 @@ namespace UnrealBuildTool.Rules
 					"VerseColors",
 					"VerseEngine",
 					"VerseModifier",
-					"VersePresentation",
 					"VersePrint",
 					"VersePredicts",
 					"VerseSimulation",
