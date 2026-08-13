@@ -758,7 +758,7 @@ namespace HordeServer.Issues
 			});
 		}
 
-		public IssueCollection(IMongoService mongoService, IRedisService redisService, IUserCollection userCollection, ICommitService commitService, IAuditLogFactory<int> auditLogFactory, ITelemetryWriter telemetryWriter, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueCollection> logger)
+		public IssueCollection(IMongoService mongoService, IRedisService redisService, IUserCollection userCollection, ICommitService commitService, IAuditLog<int> auditLog, ITelemetryWriter telemetryWriter, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueCollection> logger)
 		{
 			_redisService = redisService;
 			_userCollection = userCollection;
@@ -795,7 +795,7 @@ namespace HordeServer.Issues
 			issueSuspectIndexes.Add(keys => keys.Ascending(x => x.IssueId).Ascending(x => x.CommitOrder), unique: true);
 			_issueSuspects = mongoService.GetCollection<IssueSuspectDocument>("IssuesV2.Suspects", issueSuspectIndexes);
 
-			_auditLog = auditLogFactory.Create("IssuesV2.History", "IssueId");
+			_auditLog = auditLog;
 		}
 
 		/// <inheritdoc/>

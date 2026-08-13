@@ -92,6 +92,7 @@ namespace HordeServer
 			services.AddSingleton<IArtifactCollection>(sp => sp.GetRequiredService<ArtifactCollection>());
 			services.AddSingleton<IGraphCollection, GraphCollection>();
 			services.AddSingleton<IssueCollection>();
+			services.AddSingleton<IAuditLog<int>>(sp => sp.GetRequiredService<IAuditLogFactory<int>>().Create("IssuesV2.History", "IssueId"));
 			services.AddSingleton<IIssueCollection>(sp => sp.GetRequiredService<IssueCollection>());
 			services.AddSingleton<ILogExtIssueProvider>(sp => sp.GetRequiredService<IssueCollection>());
 			services.AddSingleton<IJobCollection, JobCollection>();

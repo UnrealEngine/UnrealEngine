@@ -93,6 +93,7 @@ public class MongoMigratorTests : DatabaseIntegrationTest
 	private readonly IMongoService _mongoService;
 	
 	public MongoMigratorTests()
+		: base(reuseMongoDatabase: false)
 	{
 		using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
 		{

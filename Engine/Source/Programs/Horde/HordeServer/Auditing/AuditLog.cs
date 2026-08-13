@@ -167,14 +167,28 @@ namespace HordeServer.Auditing
 		readonly Channel<AuditLogMessage?> _messageChannel;
 		readonly string _subjectProperty;
 		readonly ILogger _logger;
-		readonly BackgroundTask _backgroundTask;
+		readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
+		readonly Task _backgroundTask;
+		readonly TimeSpan _shutdownTimeout;
+		readonly Func<CancellationToken, Task>? _writeMessagesOverride;
 
 		TaskCompletionSource? _flushEvent;
+		int _disposed;
 
 		public IAuditLogChannel<TSubject> this[TSubject subject] => new AuditLogChannel(this, subject);
 
 		public AuditLog(IMongoService mongoService, string collectionName, string subjectProperty, ILogger logger)
+			: this(mongoService, collectionName, subjectProperty, logger, TimeSpan.FromSeconds(30.0), null)
 		{
+		}
+
+		internal AuditLog(IMongoService mongoService, string collectionName, string subjectProperty, ILogger logger, TimeSpan shutdownTimeout, Func<CancellationToken, Task>? writeMessagesOverride)
+		{
+			if (shutdownTimeout <= TimeSpan.Zero)
+			{
+				throw new ArgumentOutOfRangeException(nameof(shutdownTimeout));
+			}
+
 			List<MongoIndex<AuditLogMessage>> indexes = new List<MongoIndex<AuditLogMessage>>();
 			indexes.Add(builder => builder.Ascending(x => x.Subject).Descending(x => x.TimeUtc));
 
@@ -183,14 +197,85 @@ namespace HordeServer.Auditing
 			_messageChannel = Channel.CreateUnbounded<AuditLogMessage?>();
 			_subjectProperty = subjectProperty;
 			_logger = logger;
+			_shutdownTimeout = shutdownTimeout;
+			_writeMessagesOverride = writeMessagesOverride;
 
-			_backgroundTask = BackgroundTask.StartNew(ctx => WriteMessagesAsync(ctx));
+			_backgroundTask = WriteMessagesAsync(_cancellationTokenSource.Token);
 		}
 
 		public async ValueTask DisposeAsync()
 		{
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+
 			_messageChannel.Writer.TryComplete();
-			await _backgroundTask.DisposeAsync();
+			try
+			{
+				await _backgroundTask.WaitAsync(_shutdownTimeout);
+			}
+			catch (TimeoutException) when (!_backgroundTask.IsCompleted)
+			{
+				await CancelLateBackgroundTaskAsync();
+				return;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Audit log writer failed while draining messages during shutdown");
+				_cancellationTokenSource.Dispose();
+				throw;
+			}
+
+			_cancellationTokenSource.Dispose();
+		}
+
+		/// <summary>
+		/// Cancels a writer that did not drain within the shutdown timeout, then waits a second timeout for it
+		/// to stop. Only throws if the writer ignores cancellation, since it may still write after disposal.
+		/// </summary>
+		async Task CancelLateBackgroundTaskAsync()
+		{
+			_logger.LogError("Timed out after {Timeout} while draining audit log messages during shutdown; cancelling writer", _shutdownTimeout);
+
+			Task cancellationTask = _cancellationTokenSource.CancelAsync();
+			try
+			{
+				await Task.WhenAll(cancellationTask, _backgroundTask).WaitAsync(_shutdownTimeout);
+			}
+			catch (Exception ex)
+			{
+				if (!_backgroundTask.IsCompleted)
+				{
+					_ = ObserveLateBackgroundTaskAsync(cancellationTask);
+					throw new TimeoutException($"Audit log writer did not stop within {_shutdownTimeout} after shutdown was cancelled", ex);
+				}
+				if (ex is not OperationCanceledException)
+				{
+					_logger.LogError(ex, "Audit log writer failed after shutdown timed out");
+				}
+			}
+
+			_cancellationTokenSource.Dispose();
+		}
+
+		async Task ObserveLateBackgroundTaskAsync(Task cancellationTask)
+		{
+			try
+			{
+				await Task.WhenAll(cancellationTask, _backgroundTask);
+			}
+			catch (OperationCanceledException) when (_cancellationTokenSource.IsCancellationRequested)
+			{
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Audit log writer failed after shutdown timed out");
+			}
+			finally
+			{
+				_cancellationTokenSource.Dispose();
+			}
 		}
 
 		/// <summary>
@@ -209,10 +294,22 @@ namespace HordeServer.Auditing
 			}
 			if (newMessages.Count > 0)
 			{
-				await _messages.InsertManyAsync(newMessages, null, cancellationToken);
+				await WriteBatchAsync(newMessages, cancellationToken);
 			}
 
 			return newMessages.Count;
+		}
+
+		async Task WriteBatchAsync(List<AuditLogMessage> newMessages, CancellationToken cancellationToken)
+		{
+			if (_writeMessagesOverride == null)
+			{
+				await _messages.InsertManyAsync(newMessages, null, cancellationToken);
+			}
+			else
+			{
+				await _writeMessagesOverride(cancellationToken);
+			}
 		}
 
 		async Task WriteMessagesAsync(CancellationToken cancellationToken)
@@ -231,7 +328,7 @@ namespace HordeServer.Auditing
 				}
 				if (newMessages.Count > 0)
 				{
-					await _messages.InsertManyAsync(newMessages, null, cancellationToken);
+					await WriteBatchAsync(newMessages, cancellationToken);
 				}
 
 				flushEvent?.TrySetResult();
@@ -248,7 +345,7 @@ namespace HordeServer.Auditing
 			await _messageChannel.Writer.WriteAsync(null, cancellationToken);
 
 			// Wait for the event to trigger
-			await tcs.Task;
+			await tcs.Task.WaitAsync(cancellationToken);
 		}
 
 		async IAsyncEnumerable<IAuditLogMessage<TSubject>> FindAsync(TSubject subject, DateTime? minTime = null, DateTime? maxTime = null, int? index = null, int? count = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)

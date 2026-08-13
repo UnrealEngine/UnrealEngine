@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -72,14 +73,17 @@ namespace HordeServer.Tests
 					s_mongoDbRunner = new MongoDbRunnerLocal();
 					s_mongoDbRunner.Start();
 
-					// Drop all the previous databases
+					// Drop databases left behind by previous test runs, including pooled databases from
+					// processes that were killed before their exit handlers could run
 					MongoClientSettings mongoSettings = MongoClientSettings.FromConnectionString(s_mongoDbRunner.GetConnectionString());
 					MongoClient client = new MongoClient(mongoSettings);
 
 					List<string> dropDatabaseNames = client.ListDatabaseNames().ToList();
 					foreach (string dropDatabaseName in dropDatabaseNames)
 					{
-						if (dropDatabaseName.StartsWith(MongoDbDatabaseNamePrefix, StringComparison.Ordinal))
+						if (dropDatabaseName.StartsWith(MongoDbDatabaseNamePrefix, StringComparison.Ordinal)
+							|| dropDatabaseName.StartsWith(TestScopedMongoService.PooledDatabaseNamePrefix, StringComparison.Ordinal)
+							|| dropDatabaseName.StartsWith(TestScopedMongoService.FreshDatabaseNamePrefix, StringComparison.Ordinal))
 						{
 							client.DropDatabase(dropDatabaseName);
 						}
@@ -136,6 +140,7 @@ namespace HordeServer.Tests
 
 		private const bool UseExistingRedisInstance = true;
 		private const int RedisPort = 6379;
+		private int _disposed;
 		
 		static RedisInstance()
 		{
@@ -162,8 +167,13 @@ namespace HordeServer.Tests
 
 		public void Dispose()
 		{
-			ReturnDatabase(DatabaseNumber);
+			if (Interlocked.Exchange(ref _disposed, 1) == 0)
+			{
+				ReturnDatabase(DatabaseNumber);
+			}
 		}
+
+		public void Quarantine() => Interlocked.Exchange(ref _disposed, 1);
 		
 		private static int CheckoutDatabase()
 		{
@@ -212,9 +222,17 @@ namespace HordeServer.Tests
 
 		private RedisInstance? _redisInstance;
 		private RedisService? _redisService;
+		private readonly bool _reuseMongoDatabase;
+		private int _disposed;
 
-		public DatabaseIntegrationTest()
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="reuseMongoDatabase">Whether to check out a sanitized pooled database rather than creating and
+		/// dropping a fresh one. See <see cref="TestScopedMongoService"/> for the constraints pooled databases impose.</param>
+		public DatabaseIntegrationTest(bool reuseMongoDatabase = true)
 		{
+			_reuseMongoDatabase = reuseMongoDatabase;
 		}
 
 		/// <summary>
@@ -223,7 +241,10 @@ namespace HordeServer.Tests
 		/// <remarks>This should be invoked in the <see cref="AssemblyCleanupAttribute"/> of test suite's assembly.</remarks>
 		public static void Cleanup()
 		{
-			MongoInstance.FullDispose();
+			List<Exception> exceptions = new();
+			Try(exceptions, TestScopedMongoService.Cleanup);
+			Try(exceptions, MongoInstance.FullDispose);
+			ThrowCollected(exceptions, "Multiple failures occurred while cleaning up database integration tests");
 		}
 
 		protected override void ConfigureServices(IServiceCollection services)
@@ -236,23 +257,104 @@ namespace HordeServer.Tests
 
 		public override async ValueTask DisposeAsync()
 		{
-			await base.DisposeAsync();
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
 
 			GC.SuppressFinalize(this);
+			List<Exception> exceptions = new();
 
-			if (_mongoService is IAsyncDisposable ad)
+			await TryAsync(exceptions, () => base.DisposeAsync());
+			bool servicesDisposedCleanly = exceptions.Count == 0;
+
+			await TryAsync(exceptions, async () =>
 			{
-				await ad.DisposeAsync();
-			}
-			_mongoInstance?.Dispose();
+				if (!servicesDisposedCleanly && _mongoService is TestScopedMongoService testScopedMongoService)
+				{
+					testScopedMongoService.Quarantine();
+				}
+				else if (_mongoService is IAsyncDisposable ad)
+				{
+					await ad.DisposeAsync();
+				}
+				else if (_mongoService is IDisposable disposable)
+				{
+					disposable.Dispose();
+				}
+			});
 
-			if (_redisService != null)
+			Try(exceptions, () => _mongoInstance?.Dispose());
+
+			int exceptionsBeforeRedisService = exceptions.Count;
+			await TryAsync(exceptions, async () =>
 			{
-				await _redisService.DisposeAsync();
-			}
-			_redisInstance?.Dispose();
+				if (_redisService != null)
+				{
+					await _redisService.DisposeAsync();
+				}
+			});
+			bool redisServiceDisposedCleanly = exceptions.Count == exceptionsBeforeRedisService;
 
-			_loggerFactory.Dispose();
+			Try(exceptions, () =>
+			{
+				if (servicesDisposedCleanly && redisServiceDisposedCleanly)
+				{
+					_redisInstance?.Dispose();
+				}
+				else
+				{
+					_redisInstance?.Quarantine();
+				}
+			});
+
+			// Disposed directly rather than via Try() so the CA2213 analyzer can see the call
+			try
+			{
+				_loggerFactory.Dispose();
+			}
+			catch (Exception ex)
+			{
+				exceptions.Add(ex);
+			}
+
+			ThrowCollected(exceptions, "Multiple failures occurred while disposing a database integration test");
+		}
+
+		private static void Try(List<Exception> exceptions, Action step)
+		{
+			try
+			{
+				step();
+			}
+			catch (Exception ex)
+			{
+				exceptions.Add(ex);
+			}
+		}
+
+		private static async ValueTask TryAsync(List<Exception> exceptions, Func<ValueTask> step)
+		{
+			try
+			{
+				await step();
+			}
+			catch (Exception ex)
+			{
+				exceptions.Add(ex);
+			}
+		}
+
+		private static void ThrowCollected(List<Exception> exceptions, string message)
+		{
+			if (exceptions.Count == 1)
+			{
+				ExceptionDispatchInfo.Capture(exceptions[0]).Throw();
+			}
+			if (exceptions.Count > 1)
+			{
+				throw new AggregateException(message, exceptions);
+			}
 		}
 
 		public IMongoService GetMongoServiceSingleton()
@@ -276,7 +378,7 @@ namespace HordeServer.Tests
 
 				if (_mongoService == null)
 				{
-					_mongoService = new TestScopedMongoService(s_globalMongoService.GetClient());
+					_mongoService = new TestScopedMongoService(s_globalMongoService.GetClient(), _reuseMongoDatabase);
 				}
 			}
 			return _mongoService;
