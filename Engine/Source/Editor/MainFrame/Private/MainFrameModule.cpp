@@ -599,75 +599,7 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 			MakeMainMenu(FGlobalTabmanager::Get(), "MainFrame.NomadMainMenu", EmptyContext);
 		
 			MainFrameContent = FGlobalTabmanager::Get()->RestoreFrom(LoadedLayout, RootWindow, WindowConfig.bEmbedTitleAreaContent, OutputCanBeNullptr);
-			// MainFrameContent will only be nullptr if its main area contains invalid tabs (probably some layout bug). If so, reset layout to avoid potential crashes
-
-
-			/**
-			 * Workaround a compatibility issue that was introduced in the version 1.5
-			 * The engine is supposed to be able to reset the layout for that type of accidental issue but that mechanism has been dysfunctional since 2021 and was fixed in 5.8
-			 * This fix will be here for an engine a release to help auto fix corrupt config that were created during the window were the issue existed to avoid the crash in the previous release of the engine caused by this issue.
-			 */
-			{
-				static bool bDidPathIssueInPreviousVersion = false;
-				if (!bDidPathIssueInPreviousVersion)
-				{
-					bDidPathIssueInPreviousVersion = true;
-					RemovedOlderLayoutVersions.Reset();
-
-					const FName ProblematicLayoutName = TEXT("UnrealEd_Layout_v1.5");
-					const TSharedRef<FTabManager::FLayout> Layout =
-						// We persist the positioning of the level editor and the content browser.
-						// The asset editors currently do not get saved.
-						FTabManager::NewLayout(ProblematicLayoutName)
-						->AddArea
-						(
-							// level editor window
-							FTabManager::NewPrimaryArea()
-							->Split
-							(
-								FTabManager::NewStack()
-								->SetSizeCoefficient(2.0f)
-								->AddTab("LevelEditor", ETabState::OpenedTab)
-								->AddTab("DockedToolkit", ETabState::ClosedTab)
-							)
-						)
-						->AddArea
-						(
-							// toolkits window
-							FTabManager::NewArea(WindowSize)
-							->SetOrientation(Orient_Vertical)
-							->Split
-							(
-								FTabManager::NewStack()
-								->SetSizeCoefficient(1.0f)
-								->AddTab("StandaloneToolkit", ETabState::ClosedTab)
-							)
-						)
-						->AddArea
-						(
-							// settings window
-							FTabManager::NewArea(WindowSize)
-							->Split
-							(
-								FTabManager::NewStack()
-								->SetSizeCoefficient(1.0f)
-								->AddTab("EditorSettings", ETabState::ClosedTab)
-								->AddTab("ProjectSettings", ETabState::ClosedTab)
-								->AddTab("PluginsEditor", ETabState::ClosedTab)
-							)
-						);
-
-
-					const TSharedRef<FTabManager::FLayout> LayoutToFix = FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Layout, OutputCanBeNullptr, RemovedOlderLayoutVersions);
-
-					const TSharedPtr<FTabManager::FArea> PrimaryArea = LayoutToFix->GetPrimaryArea().Pin();
-					if (PrimaryArea && PrimaryArea->WindowPlacement != FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow)
-					{
-						PrimaryArea->WindowPlacement = FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow;
-						FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToFix);
-					}
-				}
-			} 
+			// MainFrameContent will only be nullptr if its main area contains invalid tabs (probably some layout bug). If so, reset layout to avoid potential crashes 
 
 			if (!MainFrameContent.IsValid())
 			{
