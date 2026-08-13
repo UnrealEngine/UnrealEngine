@@ -5335,7 +5335,7 @@ public:
 			{
 				// Don't run blocks on CDO subobjects.
 				AfterBlocksLabel = BlocksCodeGenerator->Emitter.AllocateLabel();
-				BlocksCodeGenerator->Emitter.JumpIfDefaultSubObject(DefinitionLocation, BlocksCodeGenerator->Emitter.Self(), AfterConstructorLabel);
+				BlocksCodeGenerator->Emitter.JumpIfDefaultSubObject(DefinitionLocation, BlocksCodeGenerator->Emitter.Self(), *AfterBlocksLabel);
 			}
 			if (SuperClass)
 			{
