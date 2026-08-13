@@ -102,15 +102,24 @@ public:
 	void CacheCurrentViewState(FEditorViewportClient* ViewportClient)
 	{
 		CachedViewportClient = ViewportClient;
+
+		if (ViewportClient == nullptr)
+		{
+			return;
+		}
+
 		FViewportCameraTransform ViewTransform = ViewportClient->GetViewTransform();
 		CachedViewState.bIsOrthographic = ViewportClient->IsOrtho();
 		CachedViewState.Position = ViewTransform.GetLocation();
 		CachedViewState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		CachedViewState.AspectRatio = ViewportClient->AspectRatio;
+		CachedViewState.DPIScale = ViewportClient->GetDPIScale();
 		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
-		if (ViewportClient->Viewport != nullptr)
+
+		FViewport* const Viewport = ViewportClient->Viewport;
+		if (Viewport != nullptr)
 		{
-			CachedViewState.ViewportSize = ViewportClient->Viewport->GetSizeXY();
+			CachedViewState.ViewportSize = Viewport->GetSizeXY();
 		}
 
 		// ViewTransform rotation is only initialized for perspective!
@@ -150,7 +159,10 @@ public:
 				CachedViewState.Orientation = FQuat::Identity;
 			}
 
-			CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
+			if (Viewport != nullptr)
+			{
+				CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
+			}
 		}
 
 		CachedViewState.bIsVR = false;
@@ -666,7 +678,10 @@ public:
 				ViewCameraState.Orientation = FQuat::Identity;
 			}
 
-			ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
+			if (Viewport != nullptr)
+			{
+				ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
+			}
 		}
 
 		ViewCameraState.bIsVR = false;
