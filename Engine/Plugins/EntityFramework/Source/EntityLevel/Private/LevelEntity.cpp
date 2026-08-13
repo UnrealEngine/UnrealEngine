@@ -13,6 +13,7 @@
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphUtil.h"
 #include "SimulationEntity.h"
+#include "SimulationLifetimeComponent.h"
 #include "TransformEntityComponent.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/OverridableManager.h"
@@ -123,6 +124,16 @@ void level_entity::ValidateParent(TNotNull<entity*> InParent) const
 bool level_entity::IsRootEntity() const
 {
 	return true;
+}
+
+void level_entity::AddedToScene(TNotNull<UWorld*> InWorld)
+{
+	Super::AddedToScene(InWorld);
+
+	if (ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(this))
+	{
+		LevelEntityActor->NotifyLevelEntityAddedToScene();
+	}
 }
 
 #if WITH_EDITOR
@@ -637,6 +648,17 @@ void ALevelEntity::AddEntitiesToScene()
 			RepComponent->SetAlwaysRelevant(true);
 		}
 
+		// The world's simulation lifetime policy may defer the automatic add to sim entity here
+		if (const ASimulationEntity* WorldRootSEA = ASimulationEntity::GetSimulationEntityActor(GetWorld()))
+		{
+			const USimulationLifetimeComponent* LifetimeComponent = WorldRootSEA->FindComponentByClass<USimulationLifetimeComponent>();
+			if (LifetimeComponent && LifetimeComponent->ShouldDeferLevelEntitySceneAdd(GetWorld(), GetLevel()))
+			{
+				UE_LOG(LogEntityLevel, Verbose, TEXT("ALevelEntity::AddEntitiesToScene: deferring scene add for level '%s' until its parent replicates"), *GetNameSafe(GetLevel()));
+				return;
+			}
+		}
+
 		UWorld* World = GetWorld();
 		checkf(World, TEXT("Expecting the world to be valid at this point"));
 		checkf(IsValidWorldForSimulation(World), TEXT("Expecting a valid world at this point (active, not tearing down)"));
@@ -645,6 +667,11 @@ void ALevelEntity::AddEntitiesToScene()
 		SimulationEntity->AddEntitiesInternal({ GetLevelEntity() });
 		bEntitiesAddedToScene = true;
 	}
+}
+
+void ALevelEntity::NotifyLevelEntityAddedToScene()
+{
+	bEntitiesAddedToScene = true;
 }
 
 void ALevelEntity::RemoveEntitiesFromScene()

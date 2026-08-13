@@ -71,6 +71,7 @@ public:
 	UE_API virtual bool IsRootEntity() const override;
 	UE_API virtual entity* GetParentInternal() const override;
 	UE_API virtual void SetParentInternal(entity* InParent) override;
+	UE_API virtual void AddedToScene(TNotNull<UWorld*> InWorld) override;
 
 private:
 
@@ -195,6 +196,9 @@ public:
 
 	// Removes all entities from the simulation if not already done.
 	UE_API void RemoveEntitiesFromScene();
+
+	// Called by the level entity when it enters the scene.
+	UE_API void NotifyLevelEntityAddedToScene();
 
 #if WITH_EDITOR
 public:
