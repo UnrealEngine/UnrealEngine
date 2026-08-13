@@ -204,8 +204,30 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Error, "Could not create a swarm review due to error %d - %ls.", HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
-					OnComplete.ExecuteIfBound(false, FString());
+					FString SwarmError;
+					TSharedRef<TJsonReader<TCHAR>> ErrorReader = TJsonReaderFactory<TCHAR>::Create(HttpResponse->GetContentAsString());
+					TSharedPtr<FJsonObject> ErrorJson;
+					if (FJsonSerializer::Deserialize(ErrorReader, ErrorJson) && ErrorJson.IsValid())
+					{
+						ErrorJson->TryGetStringField(TEXT("error"), SwarmError);
+					}
+
+					UE_LOGF(LogSubmitTool, Error, "Could not create a swarm review due to error %d - %ls. Swarm reported: '%ls'", HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString(), SwarmError.IsEmpty() ? TEXT("<no message in response>") : *SwarmError);
+
+					// A #review keyword in the description makes Swarm create the review itself when the CL is shelved or submitted, so a rejected create is often a review we don't know about yet; look once more before giving up.
+					FetchReview(OnGetReviewComplete::CreateLambda([OnComplete, this](const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage)
+						{
+							FString ReviewURL;
+							if (InReview.IsValid() && GetCurrentReviewUrl(ReviewURL))
+							{
+								UE_LOGF(LogSubmitTool, Log, "Found an existing swarm review for this changelist, using review %d instead of creating one", InReview->Id);
+								OnComplete.ExecuteIfBound(true, ReviewURL);
+							}
+							else
+							{
+								OnComplete.ExecuteIfBound(false, FString());
+							}
+						}));
 				}
 			}
 			else
