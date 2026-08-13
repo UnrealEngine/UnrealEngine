@@ -756,9 +756,13 @@ public:
 	// Sets the external variables instance data required for execution
 	virtual void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false)
 	{
+		// The instance data itself lives on the context, but this reads the VM-owned defs to validate and
+		// pair against, so it has to be consistent with whoever is rewriting them.
+		UE::TScopeLock SharedCacheLock(SharedCacheMutex);
+
 		const int32 NumExternalVariables = InExternalVariables.Num();
 		check(ExternalVariables.Num() == NumExternalVariables);
-		
+
 		Context.ExternalVariableRuntimeData.Reset(NumExternalVariables);
 		
 		for (int32 i = 0; i < NumExternalVariables; i++)
@@ -779,6 +783,9 @@ public:
 	FRigVMOperand AddExternalVariable(FRigVMExtendedExecuteContext& Context, const FRigVMExternalVariable& InExternalVariable, bool bAllowNullMemory = false)
 	{
 		check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
+
+		// ExternalVariables is VM-owned state that Initialize reads while building the handle cache.
+		UE::TScopeLock SharedCacheLock(SharedCacheMutex);
 
 		const int32 VariableIndex = ExternalVariables.Add(InExternalVariable);
 		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
@@ -1072,12 +1079,59 @@ protected:
 	RIGVM_API void ClearMemory_Internal();
 	RIGVM_API void InvalidateCachedMemory_Internal();
 
+private:
+	// Bodies of the identically named public functions, for callers that already hold SharedCacheMutex.
+	// Private rather than protected so a subclass cannot reach them without the lock; the precondition is
+	// enforced by CheckSharedCacheLockHeld rather than left to these comments.
+	RIGVM_API bool Initialize_NoLock(FRigVMExtendedExecuteContext& Context);
+	RIGVM_API void SetExternalVariableDefs_NoLock(const TArray<FRigVMExternalVariable>& InExternalVariables);
+	RIGVM_API void ClearExternalVariables_NoLock(FRigVMExtendedExecuteContext& Context);
+
+	// Asserts that the calling thread recorded itself as the owner of SharedCacheMutex. The checkf in the
+	// body compiles out when checks are disabled, though the call itself does not.
+	RIGVM_API void CheckSharedCacheLockHeld() const;
+
+	// The thread holding SharedCacheMutex, set by the entry points that go on to call the _NoLock helpers.
+	//
+	// This is a development aid rather than a proof: it records who took the lock instead of interrogating
+	// the mutex, so it catches a _NoLock helper reached from a path that never took the lock, but not a
+	// caller that happens to run on a thread already recorded as the owner. Deliberately a plain int32,
+	// matching FRigVMExtendedExecuteContext::ExecutingThreadId: it is written under the mutex, and a stale
+	// read on the failure path only costs a missed or spurious check.
+	int32 SharedCacheLockOwnerThreadId = INDEX_NONE;
+
+protected:
+
 	RIGVM_API void SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount, int32 InCallableCount, const FName& InEntryName);
 	RIGVM_API void StartProfiling(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 
 	FTransactionallySafeCriticalSection ResolveFunctionsMutex;
 	mutable FTransactionallySafeCriticalSection CreateLocalizedRegistryMutex;
+
+	// Serializes Initialize against itself and against the external variable accessors that can overlap
+	// with it: SetExternalVariableDefs, ClearExternalVariables, SetExternalVariablesInstanceData and
+	// AddExternalVariable.
+	//
+	// A URigVM is shared by every host built from one asset (URigVMRuntimeAsset::InitializeInstance hands out
+	// the asset's VM pointer), so the state Initialize rebuilds - FirstHandleForInstruction,
+	// MemoryHandleCount, PreCachedMemoryHandles / PreCachedMemoryHandlesMemoryType, LazyBranches and
+	// ExternalVariables - is rebuilt once per instance even though the contents are identical for all of
+	// them. Instances can be created from worker threads, and the per-instance
+	// FRigVMExtendedExecuteContext offers no protection for VM-owned state: without this, two instances
+	// initializing at once tear FirstHandleForInstruction apart mid-rebuild.
+	//
+	// This is not a general ownership claim over those members. Two known gaps, both predating this mutex
+	// and neither addressed by it:
+	//
+	//  - ExternalPropertyPaths is public, and RefreshExternalPropertyPaths is called from several sites in
+	//    RigVM.cpp, RigVMCompiler and RigVMCodeConverter that do not take this lock. Cached handles hold
+	//    raw FRigVMPropertyPath* into it, so they are unprotected against a concurrent refresh.
+	//  - The wholesale copy path (CopyFrom / CopyExternalVariableDefs) replaces ExternalVariables and the
+	//    memory storages without taking this lock. It runs at load and duplicate time, where it is not
+	//    expected to overlap with instance initialization, and locking one line of it would only give a
+	//    false sense of safety.
+	mutable FTransactionallySafeCriticalSection SharedCacheMutex;
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;
