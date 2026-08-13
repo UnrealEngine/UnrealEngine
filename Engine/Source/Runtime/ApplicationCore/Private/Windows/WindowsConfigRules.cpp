@@ -3,6 +3,7 @@
 #include "Windows/WindowsConfigRules.h"
 
 #if WITH_WINDOWS_CONFIGRULES
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
 
 /** URL to download ConfigRules file from. Must be a WIDE string starting with http: or https: */
@@ -330,6 +331,11 @@ void FWindowsConfigRules::Parse()
 	{
 		TMap<FString, FString> PredefinedVars = PredefinedConfigRuleVars;
 		ConfigRuleVariablesMap = FGenericConfigRules::ParseConfigRules(ConfigRulesBytes, MoveTemp(PredefinedVars));
+
+		if (const FString* ConfigRulesVersion = ConfigRuleVariablesMap.Find(TEXT("configRulesVersion")))
+		{
+			FGenericCrashContext::SetEngineData(TEXT("ConfigRules.Version"), *ConfigRulesVersion);
+		}
 	}
 }
 
