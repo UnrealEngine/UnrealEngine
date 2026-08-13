@@ -145,7 +145,15 @@ public:
 	 */
 	virtual void Private_OnExpanderArrowShiftClicked( ItemType TheItem, bool bShouldBeExpanded ) = 0;
 
-	/** 
+	/**
+	 * Called when the expander arrow for the given item is control+clicked.
+	 *
+	 * @param TheItem           The item whose expansion state to control
+	 * @param bShouldBeExpanded If true the item(s) should be expanded; otherwise collapsed
+	 */
+	virtual void Private_OnExpanderArrowControlClicked( ItemType TheItem, bool bShouldBeExpanded ) = 0;
+
+	/**
 	 * @param InItem   The data item whose expansion state to query
 	 *
 	 * @return true if the item is expanded; false otherwise.

@@ -1375,6 +1375,11 @@ public:
 		// Do nothing; you cannot expand an item in a list!
 	}
 
+	virtual void Private_OnExpanderArrowControlClicked( ItemType TheItem, bool bShouldBeExpanded ) override
+	{
+		// Do nothing; you cannot expand an item in a list!
+	}
+
 	virtual bool Private_DoesItemHaveChildren( int32 ItemIndexInList ) const override
 	{
 		// List View items cannot have children

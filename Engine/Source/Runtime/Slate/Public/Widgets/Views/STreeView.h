@@ -164,6 +164,7 @@ public:
 		, _AllowInvisibleItemSelection(false)
 		, _HighlightParentNodesForSelection(false)
 		, _ReturnFocusToSelection()
+		, _AllowControlClickToExpandMultiSelection(true)
 		, _ShouldStackHierarchyHeaders(false)
 		{
 			this->_Clipping = EWidgetClipping::ClipToBounds;
@@ -266,6 +267,9 @@ public:
 
 		SLATE_ARGUMENT(bool, ReturnFocusToSelection)
 
+		/** If true, ctrl+clicking a selected row's expander arrow expands/collapses every currently selected row together, not just the one clicked */
+		SLATE_ARGUMENT(bool, AllowControlClickToExpandMultiSelection)
+
 		/** If true, Show the current hierarchy of items pinned at the top of the Tree View */
 		SLATE_ATTRIBUTE(bool, ShouldStackHierarchyHeaders)
 	
@@ -326,6 +330,7 @@ public:
 		this->bHighlightParentNodesForSelection = InArgs._HighlightParentNodesForSelection;
 
 		this->bReturnFocusToSelection = InArgs._ReturnFocusToSelection;
+		this->bAllowControlClickToExpandMultiSelection = InArgs._AllowControlClickToExpandMultiSelection;
 
 		this->bShouldStackHierarchyHeaders.Assign(*this, InArgs._ShouldStackHierarchyHeaders);
 
@@ -562,6 +567,29 @@ private:
 			// either some children became visible or some got removed.
 			RequestTreeRefresh();
 		}
+	}
+
+	virtual void Private_OnExpanderArrowControlClicked( ItemType TheItem, bool bShouldBeExpanded ) override
+	{
+		// Consumers may opt-out of the multi-select behavior
+		TArray<ItemType> CurrentSelectedItems = bAllowControlClickToExpandMultiSelection ? this->GetSelectedItems() : TArray<ItemType>();
+
+		if (CurrentSelectedItems.Num() > 1 && CurrentSelectedItems.Contains(TheItem))
+		{
+			// Apply the same expansion state to every selected item so they toggle together.
+			for (const ItemType& SelectedItem : CurrentSelectedItems)
+			{
+				Private_SetItemExpansion(SelectedItem, bShouldBeExpanded);
+			}
+		}
+		else
+		{
+			Private_SetItemExpansion(TheItem, bShouldBeExpanded);
+		}
+
+		// We must rebuild the linearized version of the tree because
+		// either some children became visible or some got removed.
+		RequestTreeRefresh();
 	}
 
 	virtual bool Private_DoesItemHaveChildren( int32 ItemIndexInList ) const override
@@ -1182,6 +1210,9 @@ private:
 
 	/** true if we should highlight all parents for each of the currently selected items */
 	bool bHighlightParentNodesForSelection = false;
+
+	/** true if control+clicking a selected row's expander arrow should expand/collapse the whole multi-selection together */
+	bool bAllowControlClickToExpandMultiSelection = true;
 
 	/** true if we want to show the hierarchy of items pinned at the top */
 	SWidget::TSlateAttribute<bool> bShouldStackHierarchyHeaders;

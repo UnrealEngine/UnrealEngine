@@ -166,6 +166,10 @@ FReply SExpanderArrow::OnArrowClicked()
 	{
 		OwnerRowPtr.Pin()->Private_OnExpanderArrowShiftClicked();
 	}
+	else if (ModKeyState.IsControlDown())
+	{
+		OwnerRowPtr.Pin()->Private_OnExpanderArrowControlClicked();
+	}
 	else
 	{
 		OwnerRowPtr.Pin()->ToggleExpansion();

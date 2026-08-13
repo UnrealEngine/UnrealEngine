@@ -965,6 +965,22 @@ public:
 		}
 	}
 
+	virtual void Private_OnExpanderArrowControlClicked() override
+	{
+		TSharedRef< ITypedTableView<ItemType> > OwnerTable = OwnerTablePtr.Pin().ToSharedRef();
+
+		const bool bItemHasChildren = OwnerTable->Private_DoesItemHaveChildren(IndexInList);
+		// Nothing to expand if row being clicked on doesn't have children
+		if (bItemHasChildren)
+		{
+			if (const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = GetItemForThis(OwnerTable))
+			{
+				const bool IsItemExpanded = bItemHasChildren && OwnerTable->Private_IsItemExpanded(*MyItemPtr);
+				OwnerTable->Private_OnExpanderArrowControlClicked(*MyItemPtr, !IsItemExpanded);
+			}
+		}
+	}
+
 	/** @return The border to be drawn around this list item */
 	virtual const FSlateBrush* GetBorder() const 
 	{

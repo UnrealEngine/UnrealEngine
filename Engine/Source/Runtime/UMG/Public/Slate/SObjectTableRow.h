@@ -206,6 +206,10 @@ public:
 	{
 		/* Intentionally blank - far too specific to be a valid game UI interaction */
 	}
+	virtual void Private_OnExpanderArrowControlClicked() override
+	{
+		/* Intentionally blank - far too specific to be a valid game UI interaction */
+	}
 	virtual ESelectionMode::Type GetSelectionMode() const override
 	{
 		TSharedPtr<ITypedTableView<ItemType>> OwnerTable = OwnerTablePtr.Pin();

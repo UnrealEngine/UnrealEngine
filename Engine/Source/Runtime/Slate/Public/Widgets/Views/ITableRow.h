@@ -65,6 +65,9 @@ public:
 	/** Called when the expander arrow for this row is shift+clicked */
 	virtual void Private_OnExpanderArrowShiftClicked() = 0;
 
+	/** Called when the expander arrow for this row is control+clicked */
+	virtual void Private_OnExpanderArrowControlClicked() = 0;
+
 	/** @return the size for the specified column name */
 	virtual FVector2D GetRowSizeForColumn(const FName& InColumnName) const = 0;
 
