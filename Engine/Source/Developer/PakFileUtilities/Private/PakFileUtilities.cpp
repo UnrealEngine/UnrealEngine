@@ -2140,6 +2140,8 @@ void VerifyIndexesMatch(TArray<FPakEntryPair>& EntryList, FPakFile::FDirectoryIn
 	check(NumEncodedEntries + NonEncodableEntries.Num() + NumDeletedEntries == EntryList.Num());
 
 	FPakEntry EncodedEntry;
+	int32 NumEncryptionIVMismatches = 0;
+
 	for (FPakEntryPair& Pair : EntryList)
 	{
 		FString FullPath = FPaths::Combine(MountPoint, Pair.Filename);
@@ -2161,6 +2163,17 @@ void VerifyIndexesMatch(TArray<FPakEntryPair>& EntryList, FPakFile::FDirectoryIn
 		check(FPakFile::GetPakEntry(*PakEntryLocation, &EncodedEntry, EncodedPakEntries, NonEncodableEntries, Info) != FPakFile::EFindResult::NotFound);
 		check(Pair.Info.IsDeleteRecord() == EncodedEntry.IsDeleteRecord());
 		check(Pair.Info.IsDeleteRecord() || Pair.Info.IndexDataEquals(EncodedEntry));
+
+		if (!Pair.Info.IsDeleteRecord() && FMemory::Memcmp(Pair.Info.EncryptionIV.Bytes, EncodedEntry.EncryptionIV.Bytes, FIoStoreEncryptionIV::SizeInBytes) != 0 &&
+			++NumEncryptionIVMismatches <= 10)
+		{
+			UE_LOGF(LogPakFile, Warning, "Encryption IV was lost encoding the index entry for '%ls'; those entries would decrypt to garbage.", *FullPath);
+		}
+	}
+
+	if (NumEncryptionIVMismatches > 10)
+	{
+		UE_LOGF(LogPakFile, Warning, "Encryption IV mismatch affected %d index entries in total.", NumEncryptionIVMismatches);
 	}
 };
 
@@ -2168,7 +2181,8 @@ class FPakWriterContext
 {
 public:
 	bool Initialize(const FPakCommandLineParameters& InCmdLineParameters);
-	bool AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain, int32 InPakchunkIndex);
+	bool AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain, int32 InPakchunkIndex,
+				EIoEncryptionMethod InEncryptionMethod);
 	bool Flush();
 
 private:
@@ -2363,7 +2377,8 @@ bool FPakWriterContext::Initialize(const FPakCommandLineParameters& InCmdLinePar
 	return true;
 }
 
-bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain, int32 InPakchunkIndex)
+bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain, int32 InPakchunkIndex,
+					EIoEncryptionMethod InEncryptionMethod)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddPakFile);
 	check(!bFlushed);
@@ -2408,7 +2423,7 @@ bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInput
 	// Cross reference EncryptionMethod against Mode specified in Crypto.json, for consistency
 	if (const FNamedAESKey* PrincipalKey = InKeyChain.GetPrincipalEncryptionKey())
 	{
-		if (CmdLineParameters.EncryptionMethod == EIoEncryptionMethod::None)
+		if (InEncryptionMethod == EIoEncryptionMethod::None)
 		{
 			UE_LOGF(LogPakFile, Error, "'%ls' has an encryption key but its encryption method is %ls.", Filename, LexToString(EIoEncryptionMethod::None));
 
@@ -2425,17 +2440,17 @@ bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInput
 				return false;
 			}
 
-			if (KeyChainMethod != CmdLineParameters.EncryptionMethod)
+			if (KeyChainMethod != InEncryptionMethod)
 			{
 				UE_LOGF(LogPakFile, Error, "Encryption method mismatch writing '%ls': the key chain says %ls but the command line says %ls.", Filename,
-					LexToString(KeyChainMethod), LexToString(CmdLineParameters.EncryptionMethod));
+					LexToString(KeyChainMethod), LexToString(InEncryptionMethod));
 
 				return false;
 			}
 		}
 	}
 
-	OutputPakFile->Info.EncryptionMethod = CmdLineParameters.EncryptionMethod;
+	OutputPakFile->Info.EncryptionMethod = InEncryptionMethod;
 
 	OutputPakFile->Info.PakchunkIndex = (InPakchunkIndex != INDEX_NONE)
 		? InPakchunkIndex
@@ -3201,7 +3216,7 @@ bool CreatePakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAd
 		return false;
 	}
 	
-	if (!PakWriterContext.AddPakFile(Filename, FilesToAdd, InKeyChain, CmdLineParameters.PakchunkIndex))
+	if (!PakWriterContext.AddPakFile(Filename, FilesToAdd, InKeyChain, CmdLineParameters.PakchunkIndex, CmdLineParameters.EncryptionMethod))
 	{
 		PakWriterContext.Flush();
 		return false;
@@ -6790,7 +6805,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 				RemoveIdenticalFiles(FilesToAdd, CmdLineParameters.SourcePatchDiffDirectory, SourceFileHashes, CmdLineParameters.SeekOptParams, CmdLineParameters.ChangedFilesOutputFilename);
 			}
 
-			if (!PakWriterContext.AddPakFile(*PakFilename, FilesToAdd, KeyChainForPakFile, CmdLineParameters.PakchunkIndex))
+			if (!PakWriterContext.AddPakFile(*PakFilename, FilesToAdd, KeyChainForPakFile, CmdLineParameters.PakchunkIndex, CmdLineParameters.EncryptionMethod))
 			{
 				bResult = false;
 				break;

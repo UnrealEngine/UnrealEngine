@@ -1975,6 +1975,7 @@ FPakFile::EFindResult FPakFile::GetPakEntry(const FPakEntryLocation& PakEntryLoc
 				OutEntry->CompressionBlocks = FoundEntry.CompressionBlocks;
 				OutEntry->CompressionBlockSize = FoundEntry.CompressionBlockSize;
 				OutEntry->Flags = FoundEntry.Flags;
+				OutEntry->EncryptionIV = FoundEntry.EncryptionIV;
 			}
 		}
 		else

@@ -5771,40 +5771,6 @@ namespace AutomationScripts
 						EncryptionMethod = chunk.EncryptionMethod,
 					};
 
-					// Cross-reference specified encryption method against keychain, for consistency
-					if (!string.IsNullOrEmpty(chunk.EncryptionMethod))
-					{
-						EncryptionAndSigning.EncryptionKey? TargetKey = null;
-
-						if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid) && PakCryptoSettings.SecondaryEncryptionKeys != null)
-						{
-							foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
-							{
-								if (string.Compare(Key.Guid, chunk.EncryptionKeyGuid, StringComparison.OrdinalIgnoreCase) == 0)
-								{
-									TargetKey = Key;
-									break;
-								}
-							}
-						}
-						// Specifying the primary encryption key not yet supported
-						//else if (string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
-						//{
-						//	TargetKey = PakCryptoSettings.EncryptionKey;
-						//}
-
-						if (TargetKey != null)
-						{
-							if (!string.IsNullOrEmpty(TargetKey.Mode) && !string.Equals(TargetKey.Mode, chunk.EncryptionMethod, StringComparison.OrdinalIgnoreCase))
-							{
-								throw new AutomationException("Encryption method conflict for key '{0}': chunk '{1}' asks for {2} but another chunk already set {3}.",
-									TargetKey.Name ?? TargetKey.Guid, ChunkName, chunk.EncryptionMethod, TargetKey.Mode);
-							}
-
-							TargetKey.Mode = chunk.EncryptionMethod;
-						}
-					}
-
 					if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
 					{
 						cd.RequestedEncryptionKeyGuid = chunk.EncryptionKeyGuid;
@@ -5850,6 +5816,33 @@ namespace AutomationScripts
 			}
 		}
 #nullable disable
+
+		/// <summary>
+		/// True when this chunk produces no pak: an empty non-oplog chunk whose files were all excluded by a bExcludeFromPaks pak rule.
+		/// </summary>
+		private static bool WillBeDiscarded(ChunkDefinition CD)
+		{
+			return CD.ResponseFile.Count == 0 && !CD.bFromOplog && CD.bExcludeFromPaks;
+		}
+
+		/// <summary>Returns the secondary keychain entry for the guid, or null when absent.</summary>
+		private static EncryptionAndSigning.EncryptionKey FindSecondaryEncryptionKey(EncryptionAndSigning.CryptoSettings PakCryptoSettings, string EncryptionKeyGuid)
+		{
+			if (string.IsNullOrEmpty(EncryptionKeyGuid) || PakCryptoSettings.SecondaryEncryptionKeys == null)
+			{
+				return null;
+			}
+
+			foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
+			{
+				if (string.Compare(Key.Guid, EncryptionKeyGuid, StringComparison.OrdinalIgnoreCase) == 0)
+				{
+					return Key;
+				}
+			}
+
+			return null;
+		}
 
 		/// <summary>
 		/// Creates pak files using streaming install chunk manifests.
@@ -6160,6 +6153,7 @@ namespace AutomationScripts
 									{
 										TargetChunk.EncryptionKeyGuid = MatchingRule.Value.EncryptionKeyGuid;
 										TargetChunk.RequestedEncryptionKeyGuid = MatchingRule.Value.EncryptionKeyGuid;
+										TargetChunk.EncryptionMethod = MatchingRule.Value.EncryptionMethod;
 									}
 								}
 							}
@@ -6303,11 +6297,52 @@ namespace AutomationScripts
 				}
 			}
 
+			// Reconcile each chunk's cipher with the Mode recorded on its key
+			foreach (ChunkDefinition CD in ChunkDefinitions)
+			{
+				if (WillBeDiscarded(CD) || string.IsNullOrEmpty(CD.EncryptionMethod))
+				{
+					continue;
+				}
+
+				EncryptionAndSigning.EncryptionKey TargetKey = FindSecondaryEncryptionKey(PakCryptoSettings, CD.EncryptionKeyGuid);
+
+				if (TargetKey == null)
+				{
+					continue;
+				}
+
+				if (string.IsNullOrEmpty(TargetKey.Mode))
+				{
+					TargetKey.Mode = CD.EncryptionMethod;
+				}
+				else if (!string.Equals(TargetKey.Mode, CD.EncryptionMethod, StringComparison.OrdinalIgnoreCase))
+				{
+					throw new AutomationException("Encryption method conflict for key '{0}': chunk '{1}' asks for {2} but another chunk already set {3}.",
+						TargetKey.Name ?? TargetKey.Guid, CD.ChunkName, CD.EncryptionMethod, TargetKey.Mode);
+				}
+			}
+
+			foreach (ChunkDefinition CD in ChunkDefinitions)
+			{
+				if (WillBeDiscarded(CD) || !string.IsNullOrEmpty(CD.EncryptionMethod))
+				{
+					continue;
+				}
+
+				EncryptionAndSigning.EncryptionKey TargetKey = FindSecondaryEncryptionKey(PakCryptoSettings, CD.EncryptionKeyGuid);
+				if (TargetKey != null && !string.IsNullOrEmpty(TargetKey.Mode))
+				{
+					CD.EncryptionMethod = TargetKey.Mode;
+					Logger.LogInformation("Chunk '{Arg0}' inherits encryption method {Arg1} from key '{Arg2}'.",
+						CD.ChunkName, TargetKey.Mode, TargetKey.Name ?? TargetKey.Guid);
+				}
+			}
+
 			List<CreatePakParams> PakInputs = new List<CreatePakParams>();
 			foreach (ChunkDefinition Chunk in ChunkDefinitions)
 			{
-				// Skip empty non-oplog chunks whose files were excluded by a bExcludeFromPaks pak rule.
-				if (Chunk.ResponseFile.Count == 0 && !Chunk.bFromOplog && Chunk.bExcludeFromPaks)
+				if (WillBeDiscarded(Chunk))
 				{
 					continue;
 				}

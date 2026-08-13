@@ -369,7 +369,7 @@ namespace UnrealBuildTool
 
 						if (!Match.Success)
 						{
-							Logger.LogError("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", KeySource);
+							Logger.LogWarning("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", KeySource);
 							continue;
 						}
 
