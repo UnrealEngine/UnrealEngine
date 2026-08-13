@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"WorkspaceEditor",
 					"SlateCore",
 					"Slate",
+					"GraphEditor",
 					"RigVMEditor",
 					"UAFEditor",
 					"UAFControlRig",

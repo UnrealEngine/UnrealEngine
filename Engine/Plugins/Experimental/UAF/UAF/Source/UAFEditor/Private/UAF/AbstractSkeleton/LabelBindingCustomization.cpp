@@ -3,7 +3,7 @@
 #include "LabelBindingCustomization.h"
 
 #include "DetailWidgetRow.h"
-#include "SLabelReferencePicker.h"
+#include "UAF/AbstractSkeleton/SLabelReferencePicker.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
 

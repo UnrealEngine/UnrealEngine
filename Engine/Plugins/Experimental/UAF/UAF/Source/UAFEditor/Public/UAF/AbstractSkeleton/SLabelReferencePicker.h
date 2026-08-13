@@ -22,7 +22,7 @@ namespace UE::UAF::Editor
 			SLATE_EVENT(FOnLabelSelectionChangedDelegate, OnLabelSelectionChanged)
 		SLATE_END_ARGS()
 		
-		void Construct(const FArguments& InArgs);
+		UAFEDITOR_API void Construct(const FArguments& InArgs);
 		
 	private:
 		TSharedRef<SWidget> CreateMenu();

@@ -40,9 +40,9 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	
-#if WITH_EDITOR
 	UE_API bool BindAttribute(const FUAFLabelReference InLabel, const FName AttributeName);
-	
+
+#if WITH_EDITOR
 	UE_API bool UnbindAttribute(const FUAFLabelReference InLabel);
 
 	UE_API bool AddLabelCollection(const TNonNullPtr<UAbstractSkeletonLabelCollection> InCollection);

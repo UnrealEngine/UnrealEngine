@@ -17,8 +17,14 @@ public class UAFControlRigTests : TestModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			// Any private dependencies to link against
 			new string[] {
+				"AnimationCore",
+				"ControlRig",
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"UAF",
 				"UAFControlRig"
-			}			
+			}
 		);
 	}
 }
