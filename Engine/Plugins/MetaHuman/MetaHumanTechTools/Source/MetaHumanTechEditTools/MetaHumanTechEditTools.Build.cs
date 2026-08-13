@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class MetaHumanTechMeshEditorTools : ModuleRules
+public class MetaHumanTechEditTools : ModuleRules
 {
-	public MetaHumanTechMeshEditorTools(ReadOnlyTargetRules Target) : base(Target)
+	public MetaHumanTechEditTools(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
@@ -19,6 +19,7 @@ public class MetaHumanTechMeshEditorTools : ModuleRules
 			"GeometryFramework",
 			"GeometryScriptingCore",
 			"GeometryScriptingEditor",
+			"CharacterEditTools",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -32,6 +33,7 @@ public class MetaHumanTechMeshEditorTools : ModuleRules
 			"MeshConversion",
 			"ModelingComponentsEditorOnly",
 			"RenderCore",
+			"Projects",
 		});
 	}
 }

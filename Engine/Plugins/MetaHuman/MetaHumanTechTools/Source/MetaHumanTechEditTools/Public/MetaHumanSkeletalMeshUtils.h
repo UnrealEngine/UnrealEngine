@@ -14,7 +14,7 @@
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCharacterBodyIdentity.h"
 
-#define UE_API METAHUMANTECHMESHEDITORTOOLS_API
+#define UE_API METAHUMANTECHEDITTOOLS_API
 
 class IDNAReader;
 class USkeletalMesh;

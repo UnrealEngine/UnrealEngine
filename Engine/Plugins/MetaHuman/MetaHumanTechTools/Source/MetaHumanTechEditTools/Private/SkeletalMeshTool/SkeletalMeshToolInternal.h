@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MetaHumanSkeletalMeshTool.h"
+#include "MetaHumanSkeletalMeshEditTool.h"
 #include "MetaHumanRigEvaluatedState.h"
 
 class IDNAReader;
@@ -20,10 +20,10 @@ namespace UE::MetaHuman
 	{
 		using FFaceState = FMetaHumanCharacterIdentity::FState;
 		using FBodyState = FMetaHumanCharacterBodyIdentity::FState;
-		using FIdentityModels = UMetaHumanSkeletalMeshTool::FIdentityModels;
-		using FEditState = UMetaHumanSkeletalMeshTool::FEditState;
-		using FTeethVariantParams = UMetaHumanSkeletalMeshTool::FTeethVariantParams;
-		using EImportErrorCode = UMetaHumanSkeletalMeshTool::EImportErrorCode;
+		using FIdentityModels = UMetaHumanSkeletalMeshEditTool::FIdentityModels;
+		using FEditState = UMetaHumanSkeletalMeshEditTool::FEditState;
+		using FTeethVariantParams = UMetaHumanSkeletalMeshEditTool::FTeethVariantParams;
+		using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
 
 		// -- Hydration --
 		// On false, both output states are cleared. Temporary states may be mutated during version-one
@@ -49,8 +49,10 @@ namespace UE::MetaHuman
 		// Returns the face model's LOD0 vertex count for InMeshType.
 		int32 GetNumFaceLOD0MeshVertices(const FIdentityModels& InIdentityModels, EHeadFitToTargetMeshes InMeshType);
 		// Returns the body's LOD0 vertex count, optionally for the combined mesh.
+		// Requires FIdentityModels::Body: a fixed body-mesh identity carries none, so callers must establish that
+		// it is valid first.
 		int32 GetNumBodyLOD0MeshVertices(const FIdentityModels& InIdentityModels, bool bInCombined);
-		// Returns the body-to-combined vertex mapping by value.
+		// Returns the body-to-combined vertex mapping by value. Requires FIdentityModels::Body, as above.
 		TArray<int32> GetBodyToCombinedMapping(const FIdentityModels& InIdentityModels);
 
 		// -- State queries --
@@ -145,8 +147,8 @@ namespace UE::MetaHuman
 	{
 		using FFaceState = FMetaHumanCharacterIdentity::FState;
 		using FBodyState = FMetaHumanCharacterBodyIdentity::FState;
-		using FIdentityModels = UMetaHumanSkeletalMeshTool::FIdentityModels;
-		using EImportErrorCode = UMetaHumanSkeletalMeshTool::EImportErrorCode;
+		using FIdentityModels = UMetaHumanSkeletalMeshEditTool::FIdentityModels;
+		using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
 
 		// -- Mesh reproduction. DNA maps are passed as shared pointers so the
 		//    UpdateSkelMeshFromDNA rebuild can be synced back into the caller's shared map object. --
@@ -201,7 +203,7 @@ namespace UE::MetaHuman
 		// -- Template-mesh conforming extraction (touches meshes, so it belongs in MeshOps).
 		//    Out-params are EMPTY on every non-Success return (matches the StateOps DNA siblings) --
 		// Clears OutVertices on entry and on every non-Success result; invalid readers, meshes, or extraction failures return an error. In non-editor builds, editor-only extraction is not performed; the output remains empty and the function returns Success.
-		EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices);
+		EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices);
 		// Clears OutVertices on entry and on every failure; invalid templates, readers, or mappings return an error. In non-editor builds, editor-only extraction is not performed; the output remains empty and the function returns Success.
 		EImportErrorCode GetMeshForBodyConformingFromMeshes(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
 		// Clears both outputs on entry and on every failure, including an unmapped bone; successful outputs are sized to the reader's joint count. In non-editor builds, editor-only extraction is not performed; both outputs remain empty and the function returns Success.
@@ -214,10 +216,10 @@ namespace UE::MetaHuman
 	namespace Construction
 	{
 		using FBodyState = FMetaHumanCharacterBodyIdentity::FState;
-		using FIdentityModels = UMetaHumanSkeletalMeshTool::FIdentityModels;
-		using FIdentityModelInitParams = UMetaHumanSkeletalMeshTool::FIdentityModelInitParams;
-		using FEditState = UMetaHumanSkeletalMeshTool::FEditState;
-		using FCreationParams = UMetaHumanSkeletalMeshTool::FCreationParams;
+		using FIdentityModels = UMetaHumanSkeletalMeshEditTool::FIdentityModels;
+		using FIdentityModelInitParams = UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams;
+		using FEditState = UMetaHumanSkeletalMeshEditTool::FEditState;
+		using FCreationParams = UMetaHumanSkeletalMeshEditTool::FCreationParams;
 
 		/**
 		 * Checks the face archetype asset, then uses it to initialize the face model. Failure to load the face archetype

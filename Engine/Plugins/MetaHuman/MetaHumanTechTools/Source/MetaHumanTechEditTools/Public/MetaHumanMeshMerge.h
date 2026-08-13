@@ -11,7 +11,7 @@
 
 class USkeletalMesh;
 
-#define UE_API METAHUMANTECHMESHEDITORTOOLS_API
+#define UE_API METAHUMANTECHEDITTOOLS_API
 
 namespace UE::MetaHuman
 {

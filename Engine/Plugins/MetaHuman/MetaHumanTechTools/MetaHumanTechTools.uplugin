@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0.0",
 	"FriendlyName": "MetaHuman Tech Tools",
-	"Description": "Low-level, reusable DNA<->SkeletalMesh, mesh-merge and skeletal-mesh build utilities shared by MetaHuman character tooling. Independent of the MetaHumanCharacter module.",
+	"Description": "Shareable utilities of the MetaHuman character tech stack.",
 	"Category": "MetaHuman",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "http://epicgames.com",
@@ -11,13 +11,13 @@
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"CanContainContent": false,
-	"IsBetaVersion": true,
-	"IsExperimentalVersion": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
 	"Installed": false,
 	"EnabledByDefault": false,
 	"Modules": [
 		{
-			"Name": "MetaHumanTechMeshEditorTools",
+			"Name": "MetaHumanTechEditTools",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
@@ -25,6 +25,10 @@
 	"Plugins": [
 		{
 			"Name": "RigLogic",
+			"Enabled": true
+		},
+		{
+			"Name": "CharacterCreationTools",
 			"Enabled": true
 		},
 		{

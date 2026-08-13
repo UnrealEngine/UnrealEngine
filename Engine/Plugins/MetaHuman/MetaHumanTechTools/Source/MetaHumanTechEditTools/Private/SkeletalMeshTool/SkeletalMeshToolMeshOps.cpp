@@ -2,7 +2,7 @@
 
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 
-#include "MetaHumanTechMeshEditorToolsLog.h"
+#include "MetaHumanTechEditToolsLog.h"
 #include "MetaHumanSkeletalMeshUtils.h"
 #include "MetaHumanMeshMerge.h"
 
@@ -83,7 +83,7 @@ namespace UE::MetaHuman::MeshOps
 		TSharedPtr<IDNAReader> BodyDNAReader = USkelMeshDNAUtils::GetDNAReader(InBodyMesh);
 		if (!BodyDNAReader)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
+			UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
 			return;
 		}
 
@@ -109,7 +109,7 @@ namespace UE::MetaHuman::MeshOps
 			const int32 NumMappedJoints = FMath::Min<int32>(InBodyState.GetNumberOfJoints(), RLJointToUEBoneIndices.Num());
 			if (NumMappedJoints < InBodyState.GetNumberOfJoints())
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Body state reports %d joints but the mesh DNA maps only %d; the extra joints are ignored."),
+				UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Body state reports %d joints but the mesh DNA maps only %d; the extra joints are ignored."),
 					InBodyState.GetNumberOfJoints(), NumMappedJoints);
 			}
 
@@ -237,7 +237,7 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
+				UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
 			}
 		}
 		else
@@ -277,7 +277,7 @@ namespace UE::MetaHuman::MeshOps
 		FMeshDescription* MeshDescription = InCombinedHeadBodyMesh->GetMeshDescription(0);
 		if (!MeshDescription)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Unable to snapshot neck-adapt inputs: combined mesh '%s' has no LOD0 mesh description."), *InCombinedHeadBodyMesh->GetName());
+			UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Unable to snapshot neck-adapt inputs: combined mesh '%s' has no LOD0 mesh description."), *InCombinedHeadBodyMesh->GetName());
 			return Result;
 		}
 
@@ -417,7 +417,7 @@ namespace UE::MetaHuman::MeshOps
 		TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InBodyMesh);
 		if (!DNAReader)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Unable to update meshes from conform iteration. Body skeletal mesh does not contain DNA Asset User Data."));
+			UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Unable to update meshes from conform iteration. Body skeletal mesh does not contain DNA Asset User Data."));
 			return false;
 		}
 
@@ -478,7 +478,7 @@ namespace UE::MetaHuman::MeshOps
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Unable to compute debug bone transforms. Body skeletal mesh does not contain DNA Asset User Data."));
+			UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Unable to compute debug bone transforms. Body skeletal mesh does not contain DNA Asset User Data."));
 		}
 	}
 
@@ -546,7 +546,7 @@ namespace UE::MetaHuman::MeshOps
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanTechMeshEditorTools, Warning, TEXT("Physics volume %d for bone '%s' has no sphyl/box element to receive it and was skipped."),
+					UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Physics volume %d for bone '%s' has no sphyl/box element to receive it and was skipped."),
 						PhysicsBodyIndex, *BodySetup->BoneName.ToString());
 				}
 			}
@@ -575,7 +575,7 @@ namespace UE::MetaHuman::MeshOps
 	// Template-mesh conforming extraction. Non-editor builds skip editor-only extraction and return Success with empty outputs.
 	// Archetype DNA readers travel on the identity models.
 	// ------------------------------------------------------------------------
-	EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
+	EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
 	{
 		// Emptied on entry and repopulated only on success, so every non-Success return leaves the out-map
 		// EMPTY (the GeneralError path used to keep caller-seeded contents, and the static-mesh failure
@@ -596,7 +596,7 @@ namespace UE::MetaHuman::MeshOps
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = InIdentityModels.FaceArchetypeDna;   
 		if (!ArchetypeDnaReader)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to get archetype DNA reader"));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to get archetype DNA reader"));
 			return EImportErrorCode::GeneralError;
 		}
 
@@ -650,7 +650,7 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to create DNA to skel mesh map"));
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to create DNA to skel mesh map"));
 				return EImportErrorCode::GeneralError;
 			}
 		}
@@ -696,7 +696,7 @@ namespace UE::MetaHuman::MeshOps
 			{
 				// A provided template that is not a static mesh used to be skipped silently, returning
 				// Success with the part missing from the output.
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Left eye template mesh must be a static mesh when the head template is a static mesh"));
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Left eye template mesh must be a static mesh when the head template is a static mesh"));
 				return EImportErrorCode::InvalidLeftEyeMesh;
 			}
 
@@ -713,7 +713,7 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else if (InTemplateRightEyeMesh)
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Right eye template mesh must be a static mesh when the head template is a static mesh"));
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Right eye template mesh must be a static mesh when the head template is a static mesh"));
 				return EImportErrorCode::InvalidRightEyeMesh;
 			}
 
@@ -730,13 +730,13 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else if (InTemplateTeethMesh)
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Teeth template mesh must be a static mesh when the head template is a static mesh"));
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Teeth template mesh must be a static mesh when the head template is a static mesh"));
 				return EImportErrorCode::InvalidTeethMesh;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
 			return EImportErrorCode::InvalidInputData;
 		}
 
@@ -751,7 +751,7 @@ namespace UE::MetaHuman::MeshOps
 #if WITH_EDITOR
 		if (!IsValid(InBodyTemplateMesh))
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Metahuman character or body template not provided."));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Metahuman character or body template not provided."));
 			return EImportErrorCode::GeneralError;
 		}
 		TSharedPtr<IDNAReader> BodyDnaReader = InIdentityModels.BodyArchetypeDna;         
@@ -759,14 +759,14 @@ namespace UE::MetaHuman::MeshOps
 		TSharedPtr<IDNAReader> HeadDnaReader = InIdentityModels.FaceArchetypeDna;         
 		if (!BodyDnaReader || !CombinedDnaReader)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to get archetype DNA reader"));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to get archetype DNA reader"));
 			return EImportErrorCode::GeneralError;
 		}
 		// The head branches below feed this reader into map building / UV matching unguarded, so reject a
 		// head template up front when the face archetype is missing.
 		if (InHeadTemplateMesh && !HeadDnaReader)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Face archetype DNA reader missing from identity models"));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Face archetype DNA reader missing from identity models"));
 			return EImportErrorCode::GeneralError;
 		}
 		const int32 Template2MHLODIndex = 0;
@@ -787,7 +787,7 @@ namespace UE::MetaHuman::MeshOps
 			const TArray<int32> Mapping = StateOps::GetBodyToCombinedMapping(InIdentityModels);
 			if (Mapping.Num() != OutVertices.Num())
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Body-to-combined mapping size (%d) does not match the body vertex count (%d); cannot combine with a head template."), Mapping.Num(), OutVertices.Num());
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body-to-combined mapping size (%d) does not match the body vertex count (%d); cannot combine with a head template."), Mapping.Num(), OutVertices.Num());
 				return false;
 			}
 
@@ -800,7 +800,7 @@ namespace UE::MetaHuman::MeshOps
 			{
 				if (!CombinedVertices.IsValidIndex(Mapping[VertexIndex]))
 				{
-					UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Body-to-combined mapping entry %d (%d) is outside the combined vertex range (%d)."), VertexIndex, Mapping[VertexIndex], CombinedVertices.Num());
+					UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body-to-combined mapping entry %d (%d) is outside the combined vertex range (%d)."), VertexIndex, Mapping[VertexIndex], CombinedVertices.Num());
 					return false;
 				}
 				CombinedVertices[Mapping[VertexIndex]] = OutVertices[VertexIndex];
@@ -834,7 +834,7 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to create DNA to skel mesh map"));
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to create DNA to skel mesh map"));
 				return EImportErrorCode::GeneralError;
 			}
 		}
@@ -872,7 +872,7 @@ namespace UE::MetaHuman::MeshOps
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
 			return EImportErrorCode::InvalidInputData;
 		}
 
@@ -908,7 +908,7 @@ namespace UE::MetaHuman::MeshOps
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Failed to create DNA to skel mesh map"));
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to create DNA to skel mesh map"));
 				OutVertices.Empty();
 				return EImportErrorCode::GeneralError;
 			}
@@ -957,14 +957,14 @@ namespace UE::MetaHuman::MeshOps
 #if WITH_EDITOR
 		if (!IsValid(InSkelMesh))
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Input body skeletal mesh template not provided."));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Input body skeletal mesh template not provided."));
 			return EImportErrorCode::GeneralError;
 		}
 		TArray<int32> RLJointToUEBoneIndices;
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = InIdentityModels.BodyArchetypeDna;   
 		if (!ArchetypeDnaReader)
 		{
-			UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Body archetype DNA reader missing from identity models"));
+			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body archetype DNA reader missing from identity models"));
 			return EImportErrorCode::GeneralError;
 		}
 		MapJoints(InSkelMesh, ArchetypeDnaReader.Get(), RLJointToUEBoneIndices);
@@ -982,7 +982,7 @@ namespace UE::MetaHuman::MeshOps
 			if (BoneIndex == INDEX_NONE)
 			{
 				FString BoneName = ArchetypeDnaReader->GetJointName(static_cast<uint16>(JointIndex));
-				UE_LOG(LogMetaHumanTechMeshEditorTools, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology. Bone: %s not found in template mesh."), *BoneName);
+				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology. Bone: %s not found in template mesh."), *BoneName);
 				// Empty both arrays on every non-Success return so callers never receive partially written results.
 				OutJointRotations.Empty();
 				OutJointWorldTranslations.Empty();

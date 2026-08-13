@@ -2,7 +2,7 @@
 
 #include "MetaHumanMeshMerge.h"
 
-#include "MetaHumanTechMeshEditorToolsLog.h"
+#include "MetaHumanTechEditToolsLog.h"
 
 #include "UDynamicMesh.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -68,7 +68,7 @@ namespace UE::MetaHuman::MeshMerge
 		TArray<FName> Profiles = MeshAttributes.GetSkinWeightProfileNames();
 		if (Profiles.IsEmpty())
 		{
-			UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "Mesh description doesn't have a skin weight attribute.");
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Mesh description doesn't have a skin weight attribute.");
 			return false;
 		}
 
@@ -82,7 +82,7 @@ namespace UE::MetaHuman::MeshMerge
 			{
 				if (BoneWeight.GetBoneIndex() >= BoneIndexMax)
 				{
-					UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "Mesh description's skin weight refers to a non-existent bone (%d of %d).", BoneWeight.GetBoneIndex(), BoneIndexMax);
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Mesh description's skin weight refers to a non-existent bone (%d of %d).", BoneWeight.GetBoneIndex(), BoneIndexMax);
 					return false;
 				}
 			}
@@ -105,19 +105,19 @@ namespace UE::MetaHuman::MeshMerge
 
 		if (!InSkeletalMesh->GetImportedModel()->LODModels.IsEmpty())
 		{
-			UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
 			return false;
 		}
 
 		if (InMeshDescriptions.IsEmpty())
 		{
-			UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "No mesh descriptions given");
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "No mesh descriptions given");
 			return false;
 		}
 
 		if (InMaterials.IsEmpty())
 		{
-			UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "No materials given");
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "No materials given");
 			return false;
 		}
 
@@ -195,7 +195,7 @@ namespace UE::MetaHuman::MeshMerge
 					// Otherwise, we have a model, so let's continue with what we have. Drop the LOD info added for the
 					// LOD that failed so that it stays in sync with the LOD models.
 					InSkeletalMesh->RemoveSourceModel(AddedLODInfoIndex);
-					UE_LOGF(LogMetaHumanTechMeshEditorTools, Warning, "Failed to add LOD %d to skeletal mesh '%ls'; continuing with %d LOD(s)", AddedLODInfoIndex, *InSkeletalMesh->GetPathName(), InSkeletalMesh->GetLODNum());
+					UE_LOGF(LogMetaHumanTechEditTools, Warning, "Failed to add LOD %d to skeletal mesh '%ls'; continuing with %d LOD(s)", AddedLODInfoIndex, *InSkeletalMesh->GetPathName(), InSkeletalMesh->GetLODNum());
 					break;
 				}
 				bFirstSourceModel = false;
@@ -591,7 +591,7 @@ namespace UE::MetaHuman::MeshMerge
 
 			case ELodUpdateOption::LOD0AndLOD1Only:
 				// LOD0AndLOD1Only is not supported and not expected as input
-				UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "MergeHeadAndBody does not support LOD0AndLOD1Only");
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "MergeHeadAndBody does not support LOD0AndLOD1Only");
 				return nullptr;
 			
 				default:
@@ -721,7 +721,7 @@ namespace UE::MetaHuman::MeshMerge
 					MappedFaceBoneIndex = FaceBonesInfo[MappedFaceBoneIndex].ParentIndex;
 					if (!FaceBonesInfo.IsValidIndex(MappedFaceBoneIndex) || ++NumHops >= FaceBonesInfo.Num())
 					{
-						UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "Face bone hierarchy is invalid or cyclic while resolving parent chain for face bone %d.", FaceBoneIndex);
+						UE_LOGF(LogMetaHumanTechEditTools, Error, "Face bone hierarchy is invalid or cyclic while resolving parent chain for face bone %d.", FaceBoneIndex);
 						return nullptr;
 					}
 				}
@@ -765,7 +765,7 @@ namespace UE::MetaHuman::MeshMerge
 						UGeometryScriptLibrary_MeshBoneWeightFunctions::SetVertexBoneWeights(FaceMeshLOD, VertexID, NewFaceBoneWeights, bIsValidVertexID);
 						if (!bIsValidVertexID)
 						{
-							UE_LOGF(LogMetaHumanTechMeshEditorTools, Warning, "Failed to set face bone weights for vertex %d in LOD pair %d", VertexID, LODPairIndex);
+							UE_LOGF(LogMetaHumanTechEditTools, Warning, "Failed to set face bone weights for vertex %d in LOD pair %d", VertexID, LODPairIndex);
 							continue;
 						}
 					}
@@ -776,7 +776,7 @@ namespace UE::MetaHuman::MeshMerge
 			FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::DiscardBonesFromMesh(FaceMeshLOD);
 			if (!FaceMeshLOD)
 			{
-				UE_LOGF(LogMetaHumanTechMeshEditorTools, Error, "Failed to discard bones from the face mesh for LOD pair %d", LODPairIndex);
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to discard bones from the face mesh for LOD pair %d", LODPairIndex);
 				return nullptr;
 			}
 

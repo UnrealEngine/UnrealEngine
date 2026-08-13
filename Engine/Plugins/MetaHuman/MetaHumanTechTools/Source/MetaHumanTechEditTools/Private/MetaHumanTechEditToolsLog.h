@@ -4,4 +4,4 @@
 
 #include "Logging/LogMacros.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanTechMeshEditorTools, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanTechEditTools, Log, All);
