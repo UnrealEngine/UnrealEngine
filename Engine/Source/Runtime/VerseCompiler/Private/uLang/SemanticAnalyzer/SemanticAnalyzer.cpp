@@ -4819,7 +4819,12 @@ private:
         {
             return;
         }
-        const CDefinition* Definition = TypeScope.ScopeAsDefinition();
+        // A parametric type collapses to its parametric-function scope, for the path (matching how
+        // codegen names the reflected type) and for the identity (the Verse-source telemetry path
+        // classifies uses against the parametric-function definition, and the two buckets must agree
+        // on the identity of the same definition).
+        const CScope& ParametricTypeScope = TypeScope.GetParametricTypeScope();
+        const CDefinition* Definition = ParametricTypeScope.ScopeAsDefinition();
         if (!Definition)
         {
             return;
@@ -4831,7 +4836,7 @@ private:
         }
         _Diagnostics->AppendDeprecatedTypeMarker(
             {Package->_Name,
-             TypeScope.GetParametricTypeScope().GetScopePath('/', CScope::EPathMode::PackageRelative),
+             ParametricTypeScope.GetScopePath('/', CScope::EPathMode::PackageRelative),
              MakeQualifiedNameForUsageTelemetry(*Definition),
              Package->_CompilationUnit ? Package->_CompilationUnit->IsAllowNative() : Package->_bAllowNative,
              Status == EDeprecatedUsageStatus::Discontinued});

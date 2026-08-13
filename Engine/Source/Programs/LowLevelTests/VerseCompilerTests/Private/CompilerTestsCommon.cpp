@@ -125,22 +125,33 @@ uLang::TSPtr<uLang::CProgramBuildManager> CMatcherBaseTest::CreateBuildManager()
 uLang::SBuildResults CMatcherBaseTest::ParseSnippetMapHelper(const uLang::TArray<TPair<uLang::CUTF8String, uLang::CUTF8String>>& SnippetMapping,
 	uLang::TSRef<uLang::CSemanticProgram>& OutProgram)
 {
+	return BuildPackagesHelper({{"TempPackage", PackageVersePath, uLang::EPackageRole::Source, SnippetMapping}}, OutProgram);
+}
+
+uLang::SBuildResults CMatcherBaseTest::BuildPackagesHelper(const uLang::TArray<STestPackage>& Packages,
+	uLang::TSRef<uLang::CSemanticProgram>& OutProgram,
+	uLang::TSPtr<uLang::CDiagnostics>* OutDiagnostics,
+	uint32_t UploadedAtFNVersion)
+{
 	auto BuildManager = CreateBuildManager();
 	uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 	uLang::SBuildParams BuildParams;
 	BuildParams._bSemanticAnalysisOnly = true;
+	BuildParams._UploadedAtFNVersion = UploadedAtFNVersion;
 
-	const char* PackageName = "TempPackage";
-	const uLang::CSourceProject::SPackage& Package = BuildManager->FindOrAddSourcePackage(PackageName, PackageVersePath);
-	Package._Package->SetVerseScope(uLang::EVerseScope::InternalUser);
-	
-	for (auto& [SnippetName, SnippetText] : SnippetMapping)
+	for (const STestPackage& TestPackage : Packages)
 	{
-		uLang::TSRef<uLang::ISourceSnippet> Snippet = uLang::TSRef<uLang::CSourceDataSnippet>::New(uLang::CUTF8String{SnippetName}, uLang::CUTF8String{SnippetText});
-		BuildManager->GetSourceProject()->AddSnippet(Snippet, PackageName, PackageVersePath);
+		const uLang::CSourceProject::SPackage& Package = BuildManager->FindOrAddSourcePackage(TestPackage.Name, TestPackage.VersePath);
+		Package._Package->SetVerseScope(uLang::EVerseScope::InternalUser);
+		Package._Package->SetRole(TestPackage.Role);
+
+		for (auto& [SnippetName, SnippetText] : TestPackage.Snippets)
+		{
+			uLang::TSRef<uLang::ISourceSnippet> Snippet = uLang::TSRef<uLang::CSourceDataSnippet>::New(uLang::CUTF8String{SnippetName}, uLang::CUTF8String{SnippetText});
+			BuildManager->GetSourceProject()->AddSnippet(Snippet, TestPackage.Name, TestPackage.VersePath);
+		}
 	}
-	
-	
+
 	uLang::SBuildResults Res = BuildManager->Build(BuildParams, Diagnostics);
 	if (!Res.HasFailure())
 	{
@@ -152,6 +163,10 @@ uLang::SBuildResults CMatcherBaseTest::ParseSnippetMapHelper(const uLang::TArray
 		{
 			UE_LOG(LogVerseMatcher, Error, TEXT("%hs"), G->AsFormattedString().AsCString());
 		}
+	}
+	if (OutDiagnostics != nullptr)
+	{
+		*OutDiagnostics = Diagnostics;
 	}
 	return Res;
 }
