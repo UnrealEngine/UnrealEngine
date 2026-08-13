@@ -1071,7 +1071,7 @@ void FMallocBinned3::Trim(bool bTrimThreadCaches)
 	}
 #endif
 
-#if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
+#if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS && UE_MBC_ALLOW_RUNTIME_TWEAKING
 	if (GCachedOSPageAllocatorTrimTime > 0.0f)
 	{
 		UE::TUniqueLock Lock(ExternalAllocMutex);
