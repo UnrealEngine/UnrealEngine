@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "DataStorage/CommonTypes.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+#include "Math/Color.h"
+#include "UObject/NameTypes.h"
 
 #include "AssetProcessors.generated.h"
 
@@ -46,6 +49,13 @@ protected:
 	void OnFavoritesChanged(const FContentBrowserItemPath& ItemPath, bool bAdded, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	void OnAssetDataStorageEnabled(UE::Editor::DataStorage::ICoreProvider* DataStorage);
 
+	void LoadCustomFolderColors();
+
 protected:
 	FDelegateHandle OnFavoritesChangedDelegateHandle;
+
+	/**
+	 * Mirror of the editor config's custom folder colors ([PathColor] section), keyed by internal folder path.
+	 */
+	TMap<FName, FLinearColor> CustomFolderColors;
 };

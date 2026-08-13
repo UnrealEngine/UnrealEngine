@@ -4,7 +4,9 @@
 
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
+#include "AssetViewUtils.h"
 #include "CollectionManagerTypes.h"
+#include "CoreGlobals.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserDataModule.h"
@@ -16,6 +18,8 @@
 #include "Experimental/ContentBrowserExtensionUtils.h"
 #include "TedsAssetDataColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageName.h"
 #include "String/LexFromString.h"
 #include "TedsAlerts.h"
 #include "TedsAssetDataModule.h"
@@ -54,16 +58,15 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 			TEXT("TedsAssetDataFactory: Sync folder color from world"),
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 			.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, const RowHandle* Rows, const FAssetPathColumn_Experimental* AssetPathColumn, FSlateColorColumn* ColorColumn)
+			[this](IQueryContext& Context, const RowHandle* Rows, const FAssetPathColumn_Experimental* AssetPathColumn, FSlateColorColumn* ColorColumn)
 			{
 				const int32 NumOfRowToProcess = Context.GetRowCount();
+				const FLinearColor DefaultColor = AssetViewUtils::GetDefaultColor();
 
 				for (int32 Index = 0; Index < NumOfRowToProcess; ++Index)
 				{
-					if (TOptional<FLinearColor> Color = UE::Editor::ContentBrowser::ExtensionUtils::GetFolderColor(AssetPathColumn[Index].Path))
-					{
-						ColorColumn[Index].Color = Color.GetValue();
-					}
+					const FLinearColor* CustomColor = CustomFolderColors.Find(AssetPathColumn[Index].Path);
+					ColorColumn[Index].Color = CustomColor ? *CustomColor : DefaultColor;
 				}
 			}
 		)
@@ -225,6 +228,8 @@ void UTedsAssetDataFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& 
 		return;
 	}
 
+	LoadCustomFolderColors();
+
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
 		ContentBrowserModule->GetOnSetFolderColor().AddUObject(this, &UTedsAssetDataFactory::OnSetFolderColor, &DataStorage);
@@ -265,12 +270,70 @@ void UTedsAssetDataFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& 
 
 void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, UE::Editor::DataStorage::ICoreProvider* DataStorage)
 {
-	const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(FName(Path));
+	const FName PathName = FName(Path);
+
+	FString ColorString;
+	FLinearColor CustomColor;
+	if (GConfig->GetString(TEXT("PathColor"), *Path, ColorString, GEditorPerProjectIni)
+		&& CustomColor.InitFromString(ColorString)
+		&& !CustomColor.Equals(AssetViewUtils::GetDefaultColor()))
+	{
+		CustomFolderColors.Add(PathName, CustomColor);
+	}
+	else
+	{
+		CustomFolderColors.Remove(PathName);
+	}
+
+	const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(PathName);
 	const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, PathKey);
 
 	if (DataStorage->IsRowAvailable(Row))
 	{
 		DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
+	}
+}
+
+void UTedsAssetDataFactory::LoadCustomFolderColors()
+{
+	TArray<FString> PathColorSection;
+	GConfig->GetSection(TEXT("PathColor"), PathColorSection, GEditorPerProjectIni);
+
+	CustomFolderColors.Reset();
+	CustomFolderColors.Reserve(PathColorSection.Num());
+
+	const FLinearColor DefaultColor = AssetViewUtils::GetDefaultColor();
+
+	for (FString& Entry : PathColorSection)
+	{
+		Entry.TrimStartInline();
+
+		FString PathString;
+		FString ColorString;
+		if (!Entry.Split(TEXT("="), &PathString, &ColorString))
+		{
+			continue;
+		}
+
+		FLinearColor CustomColor;
+		if (!CustomColor.InitFromString(ColorString) || CustomColor.Equals(DefaultColor))
+		{
+			continue;
+		}
+
+		// Old configs keyed entries by content filename rather than package path.
+		if (!PathString.StartsWith(TEXT("/")))
+		{
+			FString PackagePath;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(PathString, PackagePath))
+			{
+				continue;
+			}
+			PathString = MoveTemp(PackagePath);
+			PathString.RemoveFromEnd(TEXT("/"));
+		}
+
+		CustomFolderColors.Add(FName(PathString), CustomColor);
 	}
 }
 
