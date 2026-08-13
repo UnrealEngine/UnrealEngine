@@ -41,6 +41,9 @@ namespace UnrealBuildTool.Rules
 					"VerseNative",
 				}
 			);
+
+			// This module needs AutoRTFM so disable the auto-disable since its in an editor-only plugin.
+			bDisableAutoRTFMInstrumentation = false;
 		}
 	}
 }
