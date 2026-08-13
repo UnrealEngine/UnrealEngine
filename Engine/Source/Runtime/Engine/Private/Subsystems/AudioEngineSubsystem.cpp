@@ -7,7 +7,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioEngineSubsystem)
 
 UAudioEngineSubsystem::UAudioEngineSubsystem()
-	: UDynamicSubsystem()
+	: USubsystem()
 {
 }
 

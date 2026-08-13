@@ -6,8 +6,10 @@
 #include "Subsystems/Subsystem.h"
 #include "UObject/Interface.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectBase.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Package.h"
+#include "Interfaces/IPluginManager.h"
 #include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
@@ -15,27 +17,33 @@
 
 DEFINE_LOG_CATEGORY(LogSubsystemCollection);
 
-/** FSubsystemModuleWatcher class to hide the implementation of keeping the DynamicSystemModuleMap up to date*/
+/** FSubsystemModuleWatcher class to hide the implementation of keeping the SubsystemModuleMap up to date*/
 class FSubsystemModuleWatcher
 {
 public:
 	static void OnModulesChanged(FName ModuleThatChanged, EModuleChangeReason ReasonForChange);
 
-	/** Init / Deinit the Module watcher, this tracks module startup and shutdown to ensure only the appropriate dynamic subsystems are instantiated */
+	/** Init / Deinit the Module watcher, this tracks module startup and shutdown so subsystems are instantiated when their module loads and removed when it unloads */
 	static void InitializeModuleWatcher();
 	static void DeinitializeModuleWatcher();
+
+	/** Check whether we can go ahead with a subsystem class */
+	static bool IsSubsystemClassAvailable(UClass* SubsystemClass, bool bRequireLoadedModule);
 
 private:
 	static void AddClassesForModule(const FName& InModuleName);
 	static void RemoveClassesForModule(const FName& InModuleName);
+	static void OnCompiledInUObjectsRemoved(TConstArrayView<UPackage*> InPackages);
 
 	static FDelegateHandle ModulesChangedHandle;
+	static FDelegateHandle CompiledInUObjectsRemovedHandle;
 };
 
 // globals without thread protection must be accessed only from GameThread
 FDelegateHandle FSubsystemModuleWatcher::ModulesChangedHandle;
+FDelegateHandle FSubsystemModuleWatcher::CompiledInUObjectsRemovedHandle;
 static TArray<FSubsystemCollectionBase*> GlobalSubsystemCollections;
-static TMap<FName, TArray<UClass*>> GlobalDynamicSystemModuleMap;
+static TMap<FName, TArray<UClass*>> GlobalSubsystemModuleMap;
 
 struct FSubsystemCollectionInitialization
 {
@@ -104,9 +112,17 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 			FSubsystemCollectionBase* MutableThis = const_cast<FSubsystemCollectionBase*>(this);
 			return MutableThis->AddAndInitializeValidatedSubsystem(Class);
 		}
-		else 
+		else
 		{
-			ensureMsgf(false, TEXT("Failed a call to GetSubsystem from within Initialize of another subsystem as the requested type %s was not present in the set of classes we expected to initialize"),
+			// Don't report subsystems that would never have been created for this collection
+			const bool bCouldHaveCreated =
+				!SubsystemClass->IsChildOf<UInterface>()
+				&& !SubsystemClass->HasAllClassFlags(CLASS_Abstract)
+				&& SubsystemClass->GetAuthoritativeClass() == SubsystemClass
+				&& SubsystemClass->IsChildOf(BaseType)
+				&& SubsystemClass->GetDefaultObject<USubsystem>()->ShouldCreateSubsystem(Outer);
+
+			ensureMsgf(!bCouldHaveCreated, TEXT("Failed a call to GetSubsystem from within Initialize of another subsystem as the requested type %s was not present in the set of classes we expected to initialize"),
 				*SubsystemClass->GetPathName());
 		}
 	}
@@ -184,6 +200,9 @@ void FSubsystemCollectionBase::ForEachSubsystemOfClass(UClass* SubsystemClass, T
 
 void FSubsystemCollectionBase::RemoveSubsystemsInPackages(TConstArrayView<UPackage*> Packages)
 {
+	// This method used to be the primary point of cleanup before a merged library unmounts.
+	// It is now kept as a safety layer to avoid crashes if the bookkeeping in the collection goes wrong.
+
 	// Safety check, cannot remove while iterating any subsystem array.
 	for (TPair<UClass*, TUniquePtr<FSubsystemArray>>& Pair : SubsystemArrayMap)
 	{
@@ -197,7 +216,7 @@ void FSubsystemCollectionBase::RemoveSubsystemsInPackages(TConstArrayView<UPacka
 	SubsystemsToRemove.Reserve(SubsystemMap.Num());
 	for (const TPair<TObjectPtr<UClass>, TObjectPtr<USubsystem>>& Pair : SubsystemMap)
 	{
-		if (Packages.Contains(Pair.Key->GetPackage()))
+		if (Pair.Key && Pair.Value && Packages.Contains(Pair.Key->GetPackage()))
 		{
 			SubsystemsToRemove.Add(Pair.Value);
 		}
@@ -238,23 +257,19 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 		UE_LOGF(LogSubsystemCollection, Verbose, "Initializing subsystem collection for %ls with type %ls", *GetNameSafe(NewOuter), *GetNameSafe(BaseType));
 		
 		TArray<UClass*> SubsystemClasses;
-		if (BaseType->IsChildOf(UDynamicSubsystem::StaticClass()))
+		GetDerivedClasses(BaseType, SubsystemClasses, true);
+
+		// Class registration alone is not enough, we need to check the owning module has started up.
+		const bool bRequireLoadedModule = BaseType->GetDefaultObject<USubsystem>()->ShouldRequireModuleLoadedForCreation();
+		SubsystemClasses.RemoveAll([bRequireLoadedModule](UClass* SubsystemClass)
 		{
-			for (const TPair<FName, TArray<UClass*>>& ModuleClasses : GlobalDynamicSystemModuleMap)
+			if (!FSubsystemModuleWatcher::IsSubsystemClassAvailable(SubsystemClass, bRequireLoadedModule))
 			{
-				for (UClass* SubsystemClass : ModuleClasses.Value)
-				{
-					if (SubsystemClass->IsChildOf(BaseType))
-					{
-						SubsystemClasses.Add(SubsystemClass);
-					}
-				}
+				UE_LOGF(LogSubsystemCollection, Verbose, "Not creating subsystem (%ls) as its owning module has not been loaded yet", *SubsystemClass->GetName());
+				return true;
 			}
-		}
-		else
-		{
-			GetDerivedClasses(BaseType, SubsystemClasses, true);
-		}
+			return false;
+		});
 
 		AddAndInitializeSubsystems(SubsystemClasses);
 
@@ -323,11 +338,17 @@ void FSubsystemCollectionBase::Deinitialize()
 	{
 		UClass* KeyClass = Iter.Key;
 		USubsystem* Subsystem = Iter.Value;
-		if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass && Subsystem->InternalOwningSubsystem != nullptr)
+		if (Subsystem == nullptr || Subsystem->InternalOwningSubsystem == nullptr)
+		{
+			continue;
+		}
+
+		if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass)
 		{
 			Subsystem->Deinitialize();
-			Subsystem->InternalOwningSubsystem = nullptr;
 		}
+
+		Subsystem->InternalOwningSubsystem = nullptr;
 	}
 
 	SubsystemArrayMap.Empty();
@@ -589,17 +610,16 @@ void FSubsystemCollectionBase::AddAllInstances(TConstArrayView<UClass*> Subsyste
 
 void FSubsystemCollectionBase::RemoveAllInstances(TConstArrayView<UClass*> SubsystemClasses)
 {
-	TArray<UObject*> SubsystemsToRemove;
 	for (UClass* SubsystemClass : SubsystemClasses)
 	{
-		SubsystemsToRemove.Reset();
-		GetObjectsOfClass(SubsystemClass, SubsystemsToRemove);
+		TArray<UObject*> SubsystemObjects;
+		GetObjectsOfClass(SubsystemClass, SubsystemObjects);
 
-		for(UObject* SubsystemObj : SubsystemsToRemove)
+		for (UObject* SubsystemObj : SubsystemObjects)
 		{
 			USubsystem* Subsystem = CastChecked<USubsystem>(SubsystemObj);
 
-			if (Subsystem->InternalOwningSubsystem)
+			if (Subsystem->InternalOwningSubsystem && GlobalSubsystemCollections.Contains(Subsystem->InternalOwningSubsystem))
 			{
 				Subsystem->InternalOwningSubsystem->RemoveAndDeinitializeSubsystem(Subsystem);
 			}
@@ -634,28 +654,20 @@ void FSubsystemModuleWatcher::InitializeModuleWatcher()
 
 	check(!ModulesChangedHandle.IsValid());
 
-	// Add Loaded Modules
-	TArray<UClass*> SubsystemClasses;
-	GetDerivedClasses(UDynamicSubsystem::StaticClass(), SubsystemClasses, true);
+	GlobalSubsystemModuleMap.Reset();
 
-	for (UClass* SubsystemClass : SubsystemClasses)
+	TArray<FModuleStatus> ModuleStatuses;
+	FModuleManager::Get().QueryModules(ModuleStatuses);
+	for (const FModuleStatus& ModuleStatus : ModuleStatuses)
 	{
-		if (!SubsystemClass->HasAllClassFlags(CLASS_Abstract))
+		if (ModuleStatus.bIsLoaded)
 		{
-			UPackage* const ClassPackage = SubsystemClass->GetOuterUPackage();
-			if (ClassPackage)
-			{
-				const FName ModuleName = FPackageName::GetShortFName(ClassPackage->GetFName());
-				if (FModuleManager::Get().IsModuleLoaded(ModuleName))
-				{
-					TArray<UClass*>& ModuleSubsystemClasses = GlobalDynamicSystemModuleMap.FindOrAdd(ModuleName);
-					ModuleSubsystemClasses.Add(SubsystemClass);
-				}
-			}
+			AddClassesForModule(FName(*ModuleStatus.Name));
 		}
 	}
 
 	ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddStatic(&FSubsystemModuleWatcher::OnModulesChanged);
+	CompiledInUObjectsRemovedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddStatic(&FSubsystemModuleWatcher::OnCompiledInUObjectsRemoved);
 }
 
 void FSubsystemModuleWatcher::DeinitializeModuleWatcher()
@@ -665,6 +677,90 @@ void FSubsystemModuleWatcher::DeinitializeModuleWatcher()
 		FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
 		ModulesChangedHandle.Reset();
 	}
+	if (CompiledInUObjectsRemovedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(CompiledInUObjectsRemovedHandle);
+		CompiledInUObjectsRemovedHandle.Reset();
+	}
+}
+
+bool FSubsystemModuleWatcher::IsSubsystemClassAvailable(UClass* SubsystemClass, bool bRequireLoadedModule)
+{
+	if (!SubsystemClass->HasAnyClassFlags(CLASS_Native))
+	{
+		return true;
+	}
+
+	UPackage* const ClassPackage = SubsystemClass->GetOuterUPackage();
+	if (!ClassPackage)
+	{
+		return false;
+	}
+
+	FModuleManager& ModuleManager = FModuleManager::Get();
+	const FName ShortName = FPackageName::GetShortFName(ClassPackage->GetFName());
+	if (ModuleManager.IsModuleLoaded(ShortName))
+	{
+		return true;
+	}
+
+	IPluginManager& PluginManager = IPluginManager::Get();
+	FNameBuilder ShortNameString(ShortName);
+	TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(ShortNameString.ToView());
+	if (!Plugin)
+	{
+		const FName PluginName = PluginManager.PackageNameFromModuleName(ShortName);
+		if (PluginName != ShortName)
+		{
+			Plugin = PluginManager.FindPlugin(WriteToString<128>(PluginName).ToView());
+		}
+	}
+
+	if (!bRequireLoadedModule)
+	{
+		if (!Plugin.IsValid() || !Plugin->GetDescriptor().bExplicitlyLoaded)
+		{
+			return true;
+		}
+	}
+
+	if (ModuleManager.ModuleExists(*ShortNameString))
+	{
+		return false;
+	}
+
+	if (Plugin.IsValid())
+	{
+		for (const FModuleDescriptor& ModuleDescriptor : Plugin->GetDescriptor().Modules)
+		{
+			if (ModuleManager.IsModuleLoaded(ModuleDescriptor.Name))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	UE_LOGF(LogSubsystemCollection, Verbose, "Subsystem class %ls is in package %ls with no loadable module or plugin; treating it as available", *SubsystemClass->GetName(), *WriteToString<256>(ClassPackage->GetFName()));
+	return true;
+}
+
+void FSubsystemModuleWatcher::OnCompiledInUObjectsRemoved(TConstArrayView<UPackage*> InPackages)
+{
+	check(IsInGameThread());
+
+	for (auto It = GlobalSubsystemModuleMap.CreateIterator(); It; ++It)
+	{
+		It->Value.RemoveAll([InPackages](UClass* SubsystemClass)
+		{
+			return InPackages.Contains(SubsystemClass->GetOuterUPackage());
+		});
+
+		if (It->Value.IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void FSubsystemModuleWatcher::AddClassesForModule(const FName& InModuleName)
@@ -672,31 +768,34 @@ void FSubsystemModuleWatcher::AddClassesForModule(const FName& InModuleName)
 	//non-thread-safe use of Global lists, must be from GameThread:
 	check(IsInGameThread());
 
-	check(! GlobalDynamicSystemModuleMap.Contains(InModuleName));
+	ensure(!GlobalSubsystemModuleMap.Contains(InModuleName));
 
-	// Find the class package for this module
-	const UPackage* const ClassPackage = FindPackage(nullptr, *(FString("/Script/") + InModuleName.ToString()));
-	if (!ClassPackage)
+	// Find all class packages for this module
+	const TArray<UPackage*> ClassPackages = GetScriptPackagesFromModuleNames(MakeConstArrayView(&InModuleName, 1));
+	if (ClassPackages.IsEmpty())
 	{
 		return;
 	}
 
 	TArray<UClass*> SubsystemClasses;
-	TArray<UObject*> PackageObjects;
-	GetObjectsWithPackage(ClassPackage, PackageObjects, EGetObjectsFlags::None);
-	for (UObject* Object : PackageObjects)
+	for (const UPackage* ClassPackage : ClassPackages)
 	{
-		UClass* const CurrentClass = Cast<UClass>(Object);
-		if (CurrentClass && !CurrentClass->HasAllClassFlags(CLASS_Abstract) && CurrentClass->IsChildOf(UDynamicSubsystem::StaticClass()))
+		TArray<UObject*> PackageObjects;
+		GetObjectsWithPackage(ClassPackage, PackageObjects, EGetObjectsFlags::None);
+		for (UObject* Object : PackageObjects)
 		{
-			SubsystemClasses.Add(CurrentClass);
+			UClass* const CurrentClass = Cast<UClass>(Object);
+			if (CurrentClass && !CurrentClass->HasAllClassFlags(CLASS_Abstract) && CurrentClass->IsChildOf(USubsystem::StaticClass()))
+			{
+				SubsystemClasses.AddUnique(CurrentClass);
+			}
 		}
 	}
 	FSubsystemCollectionBase::AddAllInstances(SubsystemClasses);
 
 	if (SubsystemClasses.Num() > 0)
 	{
-		GlobalDynamicSystemModuleMap.Add(InModuleName, MoveTemp(SubsystemClasses));
+		GlobalSubsystemModuleMap.Add(InModuleName, MoveTemp(SubsystemClasses));
 	}
 }
 
@@ -705,13 +804,13 @@ void FSubsystemModuleWatcher::RemoveClassesForModule(const FName& InModuleName)
 	//non-thread-safe use of Global lists, must be from GameThread:
 	check(IsInGameThread());
 
-	TArray<UClass*>* SubsystemClasses = GlobalDynamicSystemModuleMap.Find(InModuleName);
+	TArray<UClass*>* SubsystemClasses = GlobalSubsystemModuleMap.Find(InModuleName);
 	if (SubsystemClasses)
 	{
 		for (UClass* SubsystemClass : *SubsystemClasses)
 		{
 			FSubsystemCollectionBase::RemoveAllInstances(MakeArrayView(&SubsystemClass, 1));
 		}
-		GlobalDynamicSystemModuleMap.Remove(InModuleName);
+		GlobalSubsystemModuleMap.Remove(InModuleName);
 	}
 }

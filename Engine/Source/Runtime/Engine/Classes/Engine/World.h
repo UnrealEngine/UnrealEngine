@@ -918,9 +918,34 @@ public:
 
 	FWorldSubsystemCollection();
 	virtual ~FWorldSubsystemCollection();
+
+	/** Resets lifecycle pass tracking; call before (re)initializing the collection */
+	void ResetDispatchState();
+
+	/** Runs PostInitialize on all subsystems, including any added during the pass */
+	void DispatchPostInitialize();
+
+	/** Runs OnWorldBeginPlay on all subsystems, including any added during the pass */
+	void DispatchOnWorldBeginPlay(UWorld& World);
+
+	/** Runs OnWorldComponentsUpdated on all subsystems, including any added during the pass */
+	void DispatchOnWorldComponentsUpdated(UWorld& World);
+
 private:
 	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) override;
+	virtual void OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem) override;
 
+	/** Tracks a world-driven lifecycle pass so that subsystems added at any point receive each callback exactly once */
+	enum class EDispatchState : uint8
+	{
+		NotDispatched,	// Pass has not run yet; the subsystem will be included when it runs
+		Dispatching,	// Pass is running; it also visits subsystems added during the pass
+		Dispatched		// Pass already ran; subsystems added late are caught up in OnSubsystemAdded
+	};
+
+	EDispatchState PostInitializeState = EDispatchState::NotDispatched;
+	EDispatchState ComponentsUpdatedState = EDispatchState::NotDispatched;
+	EDispatchState BeginPlayState = EDispatchState::NotDispatched;
 };
 
 
