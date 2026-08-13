@@ -32,6 +32,7 @@
 	<Option Name="TargetName" DefaultValue="" Restrict="" Description="If your project supports both Game and Client you can set this, otherwise one will be selected"/>
 	<Option Name="TargetNameClient" DefaultValue="" Restrict="" Description="Project target name used for a client"/>
 	<Option Name="TargetNameServer" DefaultValue="$(TargetName)Server" Restrict="" Description="Project target name used for the server"/>
+	<Option Name="ExtraServerTargets" DefaultValue="" Restrict="" Description="Additional '+'-separated server targets to compile alongside TargetNameServer, for projects that ship build variants of one server. Staging them also needs them listed in ExtraStageAndPackageServerArguments."/>
 	<Option Name="EditorTargetName" DefaultValue="" Restrict="" Description="Specify the editor target name if different than (ProjectName)Editor"/>
 	<Option Name="CookedEditorTargetName" DefaultValue="" Restrict="" Description="Specify the cooked editor target name if different than (ProjectName)CookedEditor"/>
 	<Property Name="TargetName" Value="$(TargetNameClient)" If="'$(TargetNameClient)' != ''"/>
@@ -824,7 +825,12 @@
 							<Property Name="ServerPlatform" Value="Linux" If="$(IsTargetPlatformLinux)"/>
 							<Property Name="ServerCompileArguments" Value="-BuildVersion=&quot;$(BuildVersion)&quot; $(CompileArguments) $(TargetCompileArguments)"/>
 							<Compile Target="$(TargetNameServer)" Platform="$(ServerPlatform)" Configuration="$(TargetConfiguration)" Arguments="$(ServerCompileArguments)"/>
-						</ForEach>	
+							<Do If="'$(ExtraServerTargets)' != ''">
+								<ForEach Name="ExtraServerTarget" Values="$(ExtraServerTargets)" Separator="+">
+									<Compile Target="$(ExtraServerTarget)" Platform="$(ServerPlatform)" Configuration="$(TargetConfiguration)" Arguments="$(ServerCompileArguments)"/>
+								</ForEach>
+							</Do>
+						</ForEach>
 					</Node>
 
 					<!-- (Optional) Upload Symbols -->
