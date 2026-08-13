@@ -427,6 +427,7 @@ protected:
 #endif
 	UE_API virtual void Tick(float DeltaTime) override;
 	UE_API virtual bool ShouldTickIfViewportsOnly() const override;
+	UE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
 	//~ End AActor interface
 
 	//~ Begin IMovieScenePlaybackClient interface

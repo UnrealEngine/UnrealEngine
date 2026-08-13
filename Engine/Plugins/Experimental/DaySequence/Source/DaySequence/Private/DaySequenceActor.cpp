@@ -19,6 +19,7 @@
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneBindingOverrides.h"
 #include "Net/UnrealNetwork.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/ConstructorHelpers.h"
@@ -74,6 +75,15 @@ namespace UE::DaySequence
 		TEXT("When true, calls to SetTimeOfDay will dump the stack trace."),
 		ECVF_Default
 	);
+
+	// CVar adds the ability to override the replication priority
+	// Going forward it would be better if priorities were managed in a central location rather than through ad-hoc cvars like this one
+	static float OverrideStaticReplicationPriority = -1.0f;
+	static FAutoConsoleVariableRef CVarReplicationPriority(
+		TEXT("DaySequence.OverrideStaticReplicationPriority"),
+		OverrideStaticReplicationPriority,
+		TEXT("Replication priority to use when replicating the day sequence actors. Negative values are ignored."),
+		ECVF_Default);
 } // namespace UE::DaySequence
 
 ADaySequenceActor::ADaySequenceActor(const FObjectInitializer& Init)
@@ -213,6 +223,17 @@ void ADaySequenceActor::Tick(float DeltaTime)
 bool ADaySequenceActor::ShouldTickIfViewportsOnly() const
 {
 	return GetWorld() != nullptr && GetWorld()->WorldType == EWorldType::Editor;
+}
+
+void ADaySequenceActor::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
+{
+	Super::OnReplicationStartedForIris(Params);
+
+	if (UE::DaySequence::OverrideStaticReplicationPriority >= 0)
+	{
+		UE_LOGF(LogDaySequence, Log, "ADaySequenceActor Setting StaticReplicationPriority to %f", UE::DaySequence::OverrideStaticReplicationPriority);
+		UE::Net::FReplicationSystemUtil::SetStaticPriority(this, UE::DaySequence::OverrideStaticReplicationPriority);
+	}
 }
 
 UDaySequencePlayer* ADaySequenceActor::GetSequencePlayerInternal() const
