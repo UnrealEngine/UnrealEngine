@@ -89,6 +89,22 @@ private:
 
 	bool EvaluateRoleInitReadiness(FName RoleTag) const;
 
+	bool IsServerSessionExternal() const;
+	bool IsClientSessionExternal(int32 ClientIndex) const;
+
+	// Any role declaring launch state (session authority, online services, standalone binary); the pool's additional-client spawn path honors none of it.
+	bool HasRoleLaunchOverrides() const;
+
+	// The wire address latched at handshake rides along because the clear site needs it when the session can no longer resolve the killed role.
+	struct FKilledWorker
+	{
+		FName RoleTag;
+		FMessageAddress LatchedAddr;
+	};
+
+	void KillNonRetainableGapWorkers(bool bRetainableRun, TArray<FKilledWorker>& OutKilledWorkers);
+	void ClearAdvertisementsForKilledWorkers(const TArray<FKilledWorker>& KilledWorkers);
+
 	TWeakObjectPtr<UMTFEnv> OwningEnv;
 	EPhase Phase = EPhase::Pending;
 	FString InitErrorText;

@@ -51,6 +51,94 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, ModularTestFrameworkTests)
 
+void USelfTest_ExternalSessionRoleSpec::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	FMTFEnvBuilder Builder;
+	Builder.RequireServer();
+	Builder.RequireClient().WithExternalSession().WithOnlineServices();
+
+	const TArray<FMTFRoleSpec>& Roles = Builder.GetRoles();
+	const FMTFRoleSpec& ServerSpec = Roles[0];
+	const FMTFRoleSpec& ClientSpec = Roles[1];
+
+	AssertTrue(TEXT("Server spec defaults to framework session authority"), ServerSpec.GetSessionAuthority() == EMTFSessionAuthority::Framework);
+	AssertFalse(TEXT("Server spec defaults to no online services"), ServerSpec.UsesOnlineServices());
+	AssertTrue(TEXT("Client spec records external session authority"), ClientSpec.GetSessionAuthority() == EMTFSessionAuthority::External);
+	AssertTrue(TEXT("Client spec records online services"), ClientSpec.UsesOnlineServices());
+
+	const FMTFResolvedRoleConfig ResolvedServer = UE::MTF::E2E::ResolveMTFRoleConfigWithInputs(ServerSpec, FMTFCmdlineDefaults(), FMTFContentDefaults(), nullptr);
+	const FMTFResolvedRoleConfig ResolvedClient = UE::MTF::E2E::ResolveMTFRoleConfigWithInputs(ClientSpec, FMTFCmdlineDefaults(), FMTFContentDefaults(), nullptr);
+
+	AssertTrue(TEXT("Resolved server config stays framework-owned"), ResolvedServer.SessionAuthority == EMTFSessionAuthority::Framework);
+	AssertFalse(TEXT("Resolved server config stays offline"), ResolvedServer.bOnlineServices);
+	AssertTrue(TEXT("Resolved client config carries external session authority"), ResolvedClient.SessionAuthority == EMTFSessionAuthority::External);
+	AssertTrue(TEXT("Resolved client config carries online services"), ResolvedClient.bOnlineServices);
+	AssertFalse(TEXT("Resolution still fills a default map"), ResolvedClient.Map.IsEmpty());
+}
+
+void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const FGuid BaseGuid = FGuid::NewDeterministicGuid(TEXT("MTFSelfTest.RoleLaunchStateFold"));
+
+	FMTFResolvedRoleConfig DefaultServer;
+	FMTFResolvedRoleConfig DefaultClient;
+
+	FMTFResolvedRoleConfig ExternalClient;
+	ExternalClient.SessionAuthority = EMTFSessionAuthority::External;
+
+	FMTFResolvedRoleConfig OnlineClient;
+	OnlineClient.bOnlineServices = true;
+
+	TArray<const FMTFResolvedRoleConfig*> DefaultPair;
+	DefaultPair.Add(&DefaultClient);
+	DefaultPair.Add(&DefaultClient);
+
+	TArray<const FMTFResolvedRoleConfig*> ExternalAtZero;
+	ExternalAtZero.Add(&ExternalClient);
+	ExternalAtZero.Add(&DefaultClient);
+
+	TArray<const FMTFResolvedRoleConfig*> ExternalAtOne;
+	ExternalAtOne.Add(&DefaultClient);
+	ExternalAtOne.Add(&ExternalClient);
+
+	TArray<const FMTFResolvedRoleConfig*> OnlineAtZero;
+	OnlineAtZero.Add(&OnlineClient);
+	OnlineAtZero.Add(&DefaultClient);
+
+	const FGuid DefaultGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, DefaultPair);
+	const FGuid ExternalAtZeroGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtZero);
+
+	// The fold reads spec-declared state only, so the default topology holds its identity even when cooked-exe cmdline overrides are ambient; folding those would orphan the pre-spawn pair.
+	AssertTrue(TEXT("Default launch state leaves the claim identity unchanged"), DefaultGuid == BaseGuid);
+
+	AssertTrue(TEXT("Folding is deterministic"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtZero) == ExternalAtZeroGuid);
+	AssertTrue(TEXT("An external-session client changes the claim identity"), ExternalAtZeroGuid != DefaultGuid);
+	AssertTrue(TEXT("Moving the external role to another slot changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtOne) != ExternalAtZeroGuid);
+	AssertTrue(TEXT("Online services alone change the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, OnlineAtZero) != DefaultGuid);
+
+	FMTFResolvedRoleConfig ExternalServer;
+	ExternalServer.SessionAuthority = EMTFSessionAuthority::External;
+
+	AssertTrue(TEXT("An external-session server changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, ExternalServer, DefaultPair) != DefaultGuid);
+
+	FMTFResolvedRoleConfig StandaloneClient;
+	StandaloneClient.WorkerExecutable = TEXT("Cooked/StandaloneWorkerClient.exe");
+
+	FMTFResolvedRoleConfig BaseDirClient;
+	BaseDirClient.WorkerBaseDir = TEXT("Cooked/Staged");
+
+	TArray<const FMTFResolvedRoleConfig*> StandaloneAtZero;
+	StandaloneAtZero.Add(&StandaloneClient);
+	StandaloneAtZero.Add(&DefaultClient);
+
+	TArray<const FMTFResolvedRoleConfig*> BaseDirAtZero;
+	BaseDirAtZero.Add(&BaseDirClient);
+	BaseDirAtZero.Add(&DefaultClient);
+
+	AssertTrue(TEXT("A spec-declared worker binary changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, StandaloneAtZero) != DefaultGuid);
+	AssertTrue(TEXT("A spec-declared base dir changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, BaseDirAtZero) != DefaultGuid);
+}
+
 FString USelfTest_BasicAssertions::GetTags_Implementation() const
 {
 	return TEXT("[Smoke]");
@@ -744,7 +832,7 @@ void USelfTest_DiagnosticMessages::RunTest_Implementation(UModularTestSuite* Sui
 {
 	// Verify that assertion failures produce error messages containing the
 	// "what" description passed by the caller. We don't check exact format
-	// or exact value rendering — just that the description is preserved.
+	// or exact value rendering - just that the description is preserved.
 	auto CheckDiagnostic = [this](const FString& Label, TFunction<void(UModularTest*)> Action, const FString& ExpectedSubstring)
 	{
 		UModularTest* Inner = NewObject<USelfTest_DiagnosticMessages>(GetTransientPackage());

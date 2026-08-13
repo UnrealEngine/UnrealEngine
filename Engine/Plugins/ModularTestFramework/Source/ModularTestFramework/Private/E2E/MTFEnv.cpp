@@ -54,6 +54,26 @@ FMTFRoleSpec& FMTFRoleSpec::WithCVar(const FString& Name, const FString& Value)
 	return *this;
 }
 
+FMTFRoleSpec& FMTFRoleSpec::WithExternalSession()
+{
+	SessionAuthority = EMTFSessionAuthority::External;
+	return *this;
+}
+
+FMTFRoleSpec& FMTFRoleSpec::WithOnlineServices()
+{
+	bOnlineServices = true;
+	return *this;
+}
+
+FMTFRoleSpec& FMTFRoleSpec::WithWorkerExecutable(const FString& ExePath, const FString& BaseDir)
+{
+	checkf(!ExePath.IsEmpty(), TEXT("FMTFRoleSpec::WithWorkerExecutable: ExePath must be non-empty; omit the call to use the controller's own executable"));
+	WorkerExecutable = ExePath;
+	WorkerBaseDir = BaseDir;
+	return *this;
+}
+
 const TArray<FMTFRoleSpec>& FMTFEnvBuilder::GetRoles() const
 {
 	return Roles;
@@ -989,7 +1009,7 @@ namespace UE::MTF::E2E
 
 	static void LogResolvedRoleConfig(const FMTFRoleSpec& Spec, const FMTFResolvedRoleConfig& Resolved, const TCHAR* MapSource, const TCHAR* GameModeSource)
 	{
-		UE_LOGF(LogModularTest, Log, "Resolved role '%ls': Map='%ls' (from %ls), GameMode='%ls' (from %ls)", *Spec.GetRoleName().ToString(), *Resolved.Map, MapSource, *GetNameSafe(Resolved.GameMode), GameModeSource);
+		UE_LOGF(LogModularTest, Log, "Resolved role '%ls': Map='%ls' (from %ls), GameMode='%ls' (from %ls)%ls", *Spec.GetRoleName().ToString(), *Resolved.Map, MapSource, *GetNameSafe(Resolved.GameMode), GameModeSource, Resolved.SessionAuthority == EMTFSessionAuthority::External ? TEXT(" [external session]") : TEXT(""));
 	}
 
 	FMTFResolvedRoleConfig ResolveMTFRoleConfigWithInputs(
@@ -999,6 +1019,11 @@ namespace UE::MTF::E2E
 		const UModularTestFrameworkProjectSettings* ProjectSettings)
 	{
 		FMTFResolvedRoleConfig Resolved;
+		Resolved.SessionAuthority = Spec.GetSessionAuthority();
+		Resolved.bOnlineServices = Spec.UsesOnlineServices();
+		Resolved.WorkerExecutable = Spec.GetWorkerExecutable();
+		Resolved.WorkerBaseDir = Spec.GetWorkerBaseDir();
+
 		const TCHAR* MapSource = TEXT("framework default");
 		const TCHAR* GameModeSource = TEXT("framework default");
 

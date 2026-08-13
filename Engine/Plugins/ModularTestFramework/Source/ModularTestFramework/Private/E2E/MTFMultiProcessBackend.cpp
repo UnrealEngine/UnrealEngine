@@ -179,18 +179,27 @@ FMTFWireSession* FMTFMultiProcessBackend::GetActiveWireSession() const
 
 void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Pool, int32 GapServers)
 {
+	// External-session roles are never adopted: a co-session worker was launched with framework args (boot URL, -nomcp, the controller's binary), and adopting it would stamp the claim identity onto spawn args that were never checked.
 	FindClaimGapRoles.Reset();
-	if (GapServers > 0)
+	if (GapServers > 0 && !IsServerSessionExternal())
 	{
 		FindClaimGapRoles.Add(UE::MTF::E2E::NAME_Server);
 	}
 
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
-		if (!ClaimedClientIndices.IsValidIndex(ClientIndex) || !ClaimedClientIndices[ClientIndex])
+		const bool bUnclaimed = !ClaimedClientIndices.IsValidIndex(ClientIndex) || !ClaimedClientIndices[ClientIndex];
+
+		if (bUnclaimed && !IsClientSessionExternal(ClientIndex))
 		{
 			FindClaimGapRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
 		}
+	}
+
+	if (FindClaimGapRoles.IsEmpty())
+	{
+		SpawnGapAndConfigure();
+		return;
 	}
 
 	// Clear prior-life advertisements so HasWorkerAdvertised stays false until the woken worker re-advertises; otherwise find/claim adopts a dead address.
@@ -365,6 +374,8 @@ void FMTFMultiProcessBackend::BeginInit(const FMTFResolvedRoleConfig* InResolved
 	// A retained worker froze the emitted timeout args at spawn; folding them into the claim identity makes a slot spawned under different args refuse re-attach and respawn instead of running stale timeouts.
 	SuiteConfigGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(OwningSuite != nullptr ? OwningSuite->GetWorkerConfigurationGuid() : FGuid());
 
+	SuiteConfigGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(SuiteConfigGuid, *InResolvedServer, InResolvedClients);
+
 	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::EnsurePool();
 	if (Pool == nullptr || Pool->GetWireSession() == nullptr)
 	{
@@ -465,9 +476,9 @@ void FMTFMultiProcessBackend::SpawnGapAndConfigure()
 
 	if (GapServers > 0 || GapClients > 0)
 	{
-		auto SpawnWorker = [](const FString& Args, FName Role) -> TUniquePtr<FMonitoredProcess>
+		auto SpawnWorker = [](const FString& Args, FName Role, const FMTFResolvedRoleConfig& Resolved) -> TUniquePtr<FMonitoredProcess>
 		{
-			const FString Exe = UE::MTF::E2E::GetWorkerExecutable(Role);
+			const FString Exe = UE::MTF::E2E::GetWorkerExecutable(Role, Resolved);
 
 			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: spawning %ls %ls %ls", *Role.ToString(), *Exe, *Args);
 
@@ -489,11 +500,11 @@ void FMTFMultiProcessBackend::SpawnGapAndConfigure()
 		if (GapServers > 0)
 		{
 			const FString ServerArgs = UE::MTF::E2E::BuildServerCmdline(DeferredInit.PoolSessionGuid, DeferredInit.ResolvedServer, DeferredInit.ExtraServerArgs);
-			ServerProc = SpawnWorker(ServerArgs, UE::MTF::E2E::NAME_Server);
+			ServerProc = SpawnWorker(ServerArgs, UE::MTF::E2E::NAME_Server, DeferredInit.ResolvedServer);
 			if (!ServerProc.IsValid())
 			{
 				Phase = EPhase::Failed;
-				InitErrorText = FString::Printf(TEXT("Failed to spawn server worker (exe=%ls)"), *UE::MTF::E2E::GetWorkerExecutable(UE::MTF::E2E::NAME_Server));
+				InitErrorText = FString::Printf(TEXT("Failed to spawn server worker (exe=%ls)"), *UE::MTF::E2E::GetWorkerExecutable(UE::MTF::E2E::NAME_Server, DeferredInit.ResolvedServer));
 				return;
 			}
 		}
@@ -515,11 +526,11 @@ void FMTFMultiProcessBackend::SpawnGapAndConfigure()
 			}
 
 			const FString ClientArgs = UE::MTF::E2E::BuildClientCmdline(ClientIndex, DeferredInit.PoolSessionGuid, DeferredInit.ResolvedClients[ClientIndex].GetValue(), DeferredInit.ExtraClientArgs[ClientIndex]);
-			TUniquePtr<FMonitoredProcess> ClientProc = SpawnWorker(ClientArgs, UE::MTF::E2E::ClientRoleName(ClientIndex));
+			TUniquePtr<FMonitoredProcess> ClientProc = SpawnWorker(ClientArgs, UE::MTF::E2E::ClientRoleName(ClientIndex), DeferredInit.ResolvedClients[ClientIndex].GetValue());
 			if (!ClientProc.IsValid())
 			{
 				Phase = EPhase::Failed;
-				InitErrorText = FString::Printf(TEXT("Failed to spawn client%d worker (exe=%ls)"), ClientIndex, *UE::MTF::E2E::GetWorkerExecutable(UE::MTF::E2E::ClientRoleName(ClientIndex)));
+				InitErrorText = FString::Printf(TEXT("Failed to spawn client%d worker (exe=%ls)"), ClientIndex, *UE::MTF::E2E::GetWorkerExecutable(UE::MTF::E2E::ClientRoleName(ClientIndex), DeferredInit.ResolvedClients[ClientIndex].GetValue()));
 				return;
 			}
 
@@ -885,22 +896,31 @@ void FMTFMultiProcessBackend::AdvanceInit()
 				}
 				else
 				{
-					// Worker no-ops a connect to an already-open server, so dispatch unconditionally and let it decide.
+					int32 DispatchedCount = 0;
+
+					// Worker no-ops a connect to an already-open server, so framework clients get one unconditionally; an external-session client is joined by its session owner, and a framework connect would travel it off that session.
 					for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 					{
+						if (IsClientSessionExternal(ClientIndex))
+						{
+							continue;
+						}
+
 						ActiveSession->SendConnectToServer(ClientWorkerAddrs[ClientIndex], ClientURL);
+						++DispatchedCount;
 					}
 
 					bFrameworkDrivesClientConnect = true;
 					LastConnectRetryTime = FPlatformTime::Seconds();
-					UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: connect dispatched to %d client(s) (url=%ls, elapsed=%.1fs)", RequestedClientCount, *ClientURL, FPlatformTime::Seconds() - SpawnTime);
+					UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: connect dispatched to %d client(s) (url=%ls, elapsed=%.1fs)", DispatchedCount, *ClientURL, FPlatformTime::Seconds() - SpawnTime);
 				}
 
 				bConnectToServerSent = true;
 				Phase = EPhase::Ready;
 
 				// Deferred to Ready: pre-spawning during BeginInit stacks a fourth editor boot onto the baseline workers' boot window and can starve their liveness threads past the silent limit.
-				if (E2ESuite != nullptr)
+				// Suites declaring role launch state get no prewarm: the pool's additional-client spawn ignores the resolved config, so a prewarmed generic editor would sit under this suite's claim identity with the wrong args.
+				if (E2ESuite != nullptr && !HasRoleLaunchOverrides())
 				{
 					if (UE::MTF::E2E::FMTFE2EWarmPool* PrewarmPool = FModularTestFrameworkModule::GetPool())
 					{
@@ -945,6 +965,12 @@ void FMTFMultiProcessBackend::MaintainClientConnections()
 	bool bAnyAwaitingFirstConnect = false;
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
+		// External-session clients connect on their owner's schedule; counting one here would burn the retry budget into a false init failure.
+		if (IsClientSessionExternal(ClientIndex))
+		{
+			continue;
+		}
+
 		if (ClientEverConnected[ClientIndex])
 		{
 			continue;
@@ -997,6 +1023,11 @@ void FMTFMultiProcessBackend::MaintainClientConnections()
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
 		if (!ClientWorkerAddrs[ClientIndex].IsValid())
+		{
+			continue;
+		}
+
+		if (IsClientSessionExternal(ClientIndex))
 		{
 			continue;
 		}
@@ -1192,6 +1223,13 @@ bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx, const F
 	if (!bUsingPool)
 	{
 		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: MultiProcess Join In Progress requires pool path; fresh-spawn topology is not supported");
+		return false;
+	}
+
+	// The pool's additional-client spawn runs the default launch path, so a topology declaring role launch state would get a worker with the wrong args.
+	if (HasRoleLaunchOverrides())
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: topology declares role launch state (external session, online services, or a standalone binary), which additional-client spawns do not honor");
 		return false;
 	}
 
@@ -1581,6 +1619,109 @@ void FMTFMultiProcessBackend::ProbeWorkerHealth()
 	}
 }
 
+bool FMTFMultiProcessBackend::IsServerSessionExternal() const
+{
+	return DeferredInit.ResolvedServer.SessionAuthority == EMTFSessionAuthority::External;
+}
+
+bool FMTFMultiProcessBackend::IsClientSessionExternal(int32 ClientIndex) const
+{
+	return DeferredInit.ResolvedClients.IsValidIndex(ClientIndex) && DeferredInit.ResolvedClients[ClientIndex].IsSet() && DeferredInit.ResolvedClients[ClientIndex]->SessionAuthority == EMTFSessionAuthority::External;
+}
+
+static bool DeclaresLaunchState(const FMTFResolvedRoleConfig& Resolved)
+{
+	return Resolved.SessionAuthority == EMTFSessionAuthority::External || Resolved.bOnlineServices || !Resolved.WorkerExecutable.IsEmpty() || !Resolved.WorkerBaseDir.IsEmpty();
+}
+
+bool FMTFMultiProcessBackend::HasRoleLaunchOverrides() const
+{
+	if (DeclaresLaunchState(DeferredInit.ResolvedServer))
+	{
+		return true;
+	}
+
+	for (const TOptional<FMTFResolvedRoleConfig>& ResolvedClient : DeferredInit.ResolvedClients)
+	{
+		if (ResolvedClient.IsSet() && DeclaresLaunchState(ResolvedClient.GetValue()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FMTFMultiProcessBackend::KillNonRetainableGapWorkers(bool bRetainableRun, TArray<FKilledWorker>& OutKilledWorkers)
+{
+	// Kill decisions are per role: an external-session worker is consumed by the session it joined (its session identity outlives the match in-process), while a framework-session sibling in the same topology stays retainable.
+	const bool bKillServer = ServerProc.IsValid() && (!bRetainableRun || IsServerSessionExternal());
+
+	TArray<bool> KillClients;
+	KillClients.SetNum(ClientProcs.Num());
+
+	for (int32 ClientIndex = 0; ClientIndex < ClientProcs.Num(); ++ClientIndex)
+	{
+		KillClients[ClientIndex] = ClientProcs[ClientIndex].IsValid() && (!bRetainableRun || IsClientSessionExternal(ClientIndex));
+	}
+
+	if (bKillServer)
+	{
+		ServerProc->Cancel(/*KillTree=*/true);
+		OutKilledWorkers.Add(FKilledWorker{UE::MTF::E2E::NAME_Server, ServerWorkerAddr});
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < ClientProcs.Num(); ++ClientIndex)
+	{
+		if (KillClients[ClientIndex])
+		{
+			ClientProcs[ClientIndex]->Cancel(/*KillTree=*/true);
+			OutKilledWorkers.Add(FKilledWorker{UE::MTF::E2E::ClientRoleName(ClientIndex), ClientWorkerAddrs.IsValidIndex(ClientIndex) ? ClientWorkerAddrs[ClientIndex] : FMessageAddress()});
+		}
+	}
+
+	// Cancel only flips an atomic; the resets below wait for the monitor thread to issue TerminateProc. The advertisement park, not process exit, is what stops a corpse address from re-registering.
+	if (bKillServer)
+	{
+		ServerProc.Reset();
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < ClientProcs.Num(); ++ClientIndex)
+	{
+		if (KillClients[ClientIndex])
+		{
+			ClientProcs[ClientIndex].Reset();
+		}
+	}
+}
+
+void FMTFMultiProcessBackend::ClearAdvertisementsForKilledWorkers(const TArray<FKilledWorker>& KilledWorkers)
+{
+	if (KilledWorkers.IsEmpty())
+	{
+		return;
+	}
+
+	// Killing a worker is not enough: the wire session still maps its RoleTag to the dead address, and the next run resolves that corpse and handshakes into the void until the init ceiling fires.
+	FMTFWireSession* SessionForClear = GetActiveWireSession();
+	if (SessionForClear == nullptr)
+	{
+		return;
+	}
+
+	for (const FKilledWorker& KilledWorker : KilledWorkers)
+	{
+		// The park only arms with a valid address; when the session cannot resolve one, the address latched at handshake still rejects an in-flight advertisement from the corpse.
+		FMessageAddress KilledAddr;
+		if (!SessionForClear->ResolveWorker(KilledWorker.RoleTag, /*TimeoutSeconds=*/0.0, KilledAddr))
+		{
+			KilledAddr = KilledWorker.LatchedAddr;
+		}
+
+		SessionForClear->ClearAdvertisedWorker(KilledWorker.RoleTag, KilledAddr);
+	}
+}
+
 void FMTFMultiProcessBackend::ShutdownWorkers()
 {
 	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
@@ -1588,6 +1729,7 @@ void FMTFMultiProcessBackend::ShutdownWorkers()
 	if (bUsingPool && Pool != nullptr)
 	{
 		// Detach pool-claimed slots: clears bInUse + per-test wire state, slots stay claimed for next backend's TryClaim re-attach. Full Release happens on module shutdown / topology change.
+		// External workers never enter the pool (find/claim skips external roles; teardown kills instead of retaining), and a kill here would take other suites' warm claimed slots with it.
 		Pool->DetachBackend();
 	}
 
@@ -1609,26 +1751,21 @@ void FMTFMultiProcessBackend::ShutdownWorkers()
 	if (bHasGapWorkers)
 	{
 		// Retain only when init reached a healthy phase. A failed init may have left workers mid-Configure or partially handshaked; handing them to the pool would cascade the failure into the next test's TryClaim.
-		const bool bSafeToRetain = Phase != EPhase::Failed && Pool != nullptr;
+		const bool bRetainableRun = Phase != EPhase::Failed && Pool != nullptr;
 
-		if (bSafeToRetain)
+		TArray<FKilledWorker> KilledWorkers;
+		KillNonRetainableGapWorkers(bRetainableRun, KilledWorkers);
+		ClearAdvertisementsForKilledWorkers(KilledWorkers);
+
+		bool bAnySurvivor = ServerProc.IsValid();
+		for (const TUniquePtr<FMonitoredProcess>& ClientProc : ClientProcs)
+		{
+			bAnySurvivor |= ClientProc.IsValid();
+		}
+
+		if (bRetainableRun && bAnySurvivor)
 		{
 			Pool->RetainBackendWorkers(SuiteConfigGuid, MoveTemp(ServerProc), ServerWorkerAddr, MoveTemp(ClientProcs), ClientWorkerAddrs);
-		}
-		else
-		{
-			if (ServerProc.IsValid())
-			{
-				ServerProc->Cancel(/*KillTree=*/true);
-			}
-
-			for (TUniquePtr<FMonitoredProcess>& ClientProc : ClientProcs)
-			{
-				if (ClientProc.IsValid())
-				{
-					ClientProc->Cancel(/*KillTree=*/true);
-				}
-			}
 		}
 	}
 

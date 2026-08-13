@@ -33,6 +33,17 @@ namespace UE::MTF::E2E
 		return CookedExe;
 	}
 
+	// A role spec carries binaries an in-editor run can reach; the cmdline override supplies roles that declare none.
+	static FString ResolveStandaloneWorkerExe(const FMTFResolvedRoleConfig& Resolved, bool bServer)
+	{
+		if (!Resolved.WorkerExecutable.IsEmpty())
+		{
+			return Resolved.WorkerExecutable;
+		}
+
+		return GetCookedWorkerExeOverride(bServer);
+	}
+
 	// -basedir lets a source-tree cooked binary mount staged paks without re-cooking.
 	static FString GetCookedWorkerBaseDirArg(bool bServer)
 	{
@@ -47,15 +58,73 @@ namespace UE::MTF::E2E
 		return FString();
 	}
 
+	static FString ResolveWorkerBaseDirArg(const FMTFResolvedRoleConfig& Resolved, bool bServer)
+	{
+		if (!Resolved.WorkerBaseDir.IsEmpty())
+		{
+			return FString::Printf(TEXT(" -basedir=\"%ls\""), *Resolved.WorkerBaseDir);
+		}
+
+		return GetCookedWorkerBaseDirArg(bServer);
+	}
+
 	FString GetWorkerExecutable(FName RoleTag)
 	{
-		// Cooked workers are all-or-nothing: an editor (-game) client cannot reliably connect to a cooked dedicated server, and the two would run content-version-skewed. Fail fast on a half-set config.
+		// Spec-less contexts take the cmdline pair all-or-nothing: an editor (-game) client cannot reliably connect to a cooked dedicated server, and the two would run content-version-skewed. A spec-declared mix is a deliberate per-role choice and is not checked here.
 		const bool bServerExeSet = !GetCookedWorkerExeOverride(/*bServer=*/true).IsEmpty();
 		const bool bClientExeSet = !GetCookedWorkerExeOverride(/*bServer=*/false).IsEmpty();
 		checkf(bServerExeSet == bClientExeSet, TEXT("MTF cooked-worker exes must be set for both roles or neither: -MTF.E2E.CookedServerExe=%ls -MTF.E2E.CookedClientExe=%ls"), bServerExeSet ? TEXT("set") : TEXT("<unset>"), bClientExeSet ? TEXT("set") : TEXT("<unset>"));
 
-		const FString CookedExe = GetCookedWorkerExeOverride(RoleTag == NAME_Server);
-		return CookedExe.IsEmpty() ? FPlatformProcess::ExecutablePath() : CookedExe;
+		return GetWorkerExecutable(RoleTag, FMTFResolvedRoleConfig());
+	}
+
+	FString GetWorkerExecutable(FName RoleTag, const FMTFResolvedRoleConfig& Resolved)
+	{
+		const FString StandaloneExe = ResolveStandaloneWorkerExe(Resolved, RoleTag == NAME_Server);
+		return StandaloneExe.IsEmpty() ? FPlatformProcess::ExecutablePath() : StandaloneExe;
+	}
+
+
+	// The one encoding of a role's spec-declared launch state; the claim identity folds this string, so equal identity means equal spawn intent. Process-wide cmdline overrides are deliberately not folded: they cannot differ between slots, and folding them would orphan the default pre-spawn pair.
+	static FString BuildRoleLaunchSignature(const FMTFResolvedRoleConfig& Resolved)
+	{
+		const bool bExternalSession = Resolved.SessionAuthority == EMTFSessionAuthority::External;
+
+		if (!bExternalSession && !Resolved.bOnlineServices && Resolved.WorkerExecutable.IsEmpty() && Resolved.WorkerBaseDir.IsEmpty())
+		{
+			return FString();
+		}
+
+		return FString::Printf(TEXT("|ext=%d,online=%d,exe=%ls,basedir=%ls"), bExternalSession ? 1 : 0, Resolved.bOnlineServices ? 1 : 0, *Resolved.WorkerExecutable, *Resolved.WorkerBaseDir);
+	}
+
+	FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients)
+	{
+		const FString ServerLaunchSignature = BuildRoleLaunchSignature(ResolvedServer);
+		FString RoleLaunchSignature = ServerLaunchSignature.IsEmpty() ? FString() : FString::Printf(TEXT("|s%ls"), *ServerLaunchSignature);
+
+		for (int32 ClientIndex = 0; ClientIndex < ResolvedClients.Num(); ++ClientIndex)
+		{
+			const FMTFResolvedRoleConfig* ResolvedClient = ResolvedClients[ClientIndex];
+			if (ResolvedClient == nullptr)
+			{
+				continue;
+			}
+
+			const FString ClientLaunchSignature = BuildRoleLaunchSignature(*ResolvedClient);
+			if (!ClientLaunchSignature.IsEmpty())
+			{
+				// The index rides the signature so a topology that moves the external role between slots cannot fold to the same identity as one that does not.
+				RoleLaunchSignature += FString::Printf(TEXT("|c%d%ls"), ClientIndex, *ClientLaunchSignature);
+			}
+		}
+
+		if (RoleLaunchSignature.IsEmpty())
+		{
+			return ConfigGuid;
+		}
+
+		return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls%ls"), *ConfigGuid.ToString(EGuidFormats::DigitsWithHyphens), *RoleLaunchSignature));
 	}
 
 	void ParseServerMapURL(const FString& MapURL, FString& OutShortMapName, FString& OutGameModePath)
@@ -138,8 +207,14 @@ namespace UE::MTF::E2E
 
 	FString BuildServerURL(const FMTFResolvedRoleConfig& Resolved)
 	{
-		checkf(!Resolved.Map.IsEmpty(), TEXT("ResolveMTFRoleConfig must never return empty Map"));
-		checkf(Resolved.GameMode != nullptr, TEXT("ResolveMTFRoleConfig must never return null GameMode"));
+		// External sessions own travel: no URL at boot, and the empty Configure MapURL holds the worker's current world.
+		if (Resolved.SessionAuthority == EMTFSessionAuthority::External)
+		{
+			return FString();
+		}
+
+		checkf(!Resolved.Map.IsEmpty(), TEXT("ResolveMTFRoleConfig must never return empty Map for framework-owned sessions"));
+		checkf(Resolved.GameMode != nullptr, TEXT("ResolveMTFRoleConfig must never return null GameMode for framework-owned sessions"));
 
 		return FString::Printf(TEXT("%ls?listen?Game=%ls"), *Resolved.Map, *Resolved.GameMode->GetPathName());
 	}
@@ -177,9 +252,11 @@ namespace UE::MTF::E2E
 		return Args;
 	}
 
-	static FString CommonWorkerArgs(const FGuid& SessionGuid, const FString& RoleName)
+	static FString CommonWorkerArgs(const FGuid& SessionGuid, const FString& RoleName, bool bOnlineServices)
 	{
 		// -nomcp: the online stack can disconnect mid-connect.
+		const TCHAR* const OnlineStackArg = bOnlineServices ? TEXT("") : TEXT("-nomcp ");
+
 		const FString GuidStr = SessionGuid.ToString(EGuidFormats::Digits);
 		const uint32 ParentPid = FPlatformProcess::GetCurrentProcessId();
 
@@ -195,7 +272,7 @@ namespace UE::MTF::E2E
 
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
-		return FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *CompanionsArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
+		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
 	}
 
 	static FString ServerWorkerProjectArgs()
@@ -207,13 +284,15 @@ namespace UE::MTF::E2E
 
 	FString BuildServerCmdline(const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraServerArgs)
 	{
-		const FString CommonArgs = CommonWorkerArgs(SessionGuid, NAME_Server.ToString());
+		const FString CommonArgs = CommonWorkerArgs(SessionGuid, NAME_Server.ToString(), Resolved.bOnlineServices);
+		const FString ServerURL = BuildServerURL(Resolved);
+		const FString URLSegment = ServerURL.IsEmpty() ? FString() : FString::Printf(TEXT("%ls "), *ServerURL);
 
 		// No project arg / -server: the cooked binary is already a dedicated server.
-		if (!GetCookedWorkerExeOverride(/*bServer=*/true).IsEmpty())
+		if (!ResolveStandaloneWorkerExe(Resolved, /*bServer=*/true).IsEmpty())
 		{
 			// A cooked dedicated server may fake-fork by default; the fake-fork tears down the worker's message bus, so -NoFakeForking keeps it single-process.
-			const FString CookedServerArgs = FString::Printf(TEXT("%ls -NoFakeForking%ls%ls %ls"), *BuildServerURL(Resolved), *GetCookedWorkerBaseDirArg(/*bServer=*/true), *ServerWorkerProjectArgs(), *CommonArgs);
+			const FString CookedServerArgs = FString::Printf(TEXT("%ls-NoFakeForking%ls%ls %ls"), *URLSegment, *ResolveWorkerBaseDirArg(Resolved, /*bServer=*/true), *ServerWorkerProjectArgs(), *CommonArgs);
 
 			if (ExtraServerArgs.IsEmpty())
 			{
@@ -224,48 +303,50 @@ namespace UE::MTF::E2E
 		}
 
 		const FString ProjectPath = FPaths::GetProjectFilePath();
-		const FString URL = BuildServerURL(Resolved);
 
 		// -server implies IsRunningDedicatedServer, which drops the async loading thread; -AsyncLoadingThread re-enables it to match client workers.
 		if (ExtraServerArgs.IsEmpty())
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls -server -AsyncLoadingThread%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
+			return FString::Printf(TEXT("\"%ls\" %ls-server -AsyncLoadingThread%ls %ls"), *ProjectPath, *URLSegment, *ServerWorkerProjectArgs(), *CommonArgs);
 		}
 
 		// Caller args precede the config args: UE arg parsing takes the first occurrence, and per-call intent outranks project-wide config.
-		return FString::Printf(TEXT("\"%ls\" %ls -server -AsyncLoadingThread %ls%ls %ls"), *ProjectPath, *URL, *ExtraServerArgs, *ServerWorkerProjectArgs(), *CommonArgs);
+		return FString::Printf(TEXT("\"%ls\" %ls-server -AsyncLoadingThread %ls%ls %ls"), *ProjectPath, *URLSegment, *ExtraServerArgs, *ServerWorkerProjectArgs(), *CommonArgs);
 	}
 
 	FString BuildClientCmdline(int32 ClientIndex, const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraClientArgs)
 	{
-		checkf(!Resolved.Map.IsEmpty(), TEXT("ResolveMTFRoleConfig must never return empty Map"));
-		checkf(Resolved.GameMode != nullptr, TEXT("ResolveMTFRoleConfig must never return null GameMode"));
+		const bool bExternalSession = Resolved.SessionAuthority == EMTFSessionAuthority::External;
 
-		const FString CommonArgs = CommonWorkerArgs(SessionGuid, ClientRoleName(ClientIndex).ToString());
+		checkf(bExternalSession || !Resolved.Map.IsEmpty(), TEXT("ResolveMTFRoleConfig must never return empty Map for framework-owned sessions"));
+		checkf(bExternalSession || Resolved.GameMode != nullptr, TEXT("ResolveMTFRoleConfig must never return null GameMode for framework-owned sessions"));
+
+		const FString CommonArgs = CommonWorkerArgs(SessionGuid, ClientRoleName(ClientIndex).ToString(), Resolved.bOnlineServices);
+
+		// External sessions boot the binary's default flow (frontend for a client); the session owner drives the join.
+		const FString URLSegment = bExternalSession ? FString() : FString::Printf(TEXT("%ls?Game=%ls "), *Resolved.Map, *Resolved.GameMode->GetPathName());
 
 		// No project arg / -game: the cooked binary is already a client.
-		if (!GetCookedWorkerExeOverride(/*bServer=*/false).IsEmpty())
+		if (!ResolveStandaloneWorkerExe(Resolved, /*bServer=*/false).IsEmpty())
 		{
-			const FString CookedClientURL = FString::Printf(TEXT("%ls?Game=%ls"), *Resolved.Map, *Resolved.GameMode->GetPathName());
-			const FString CookedBaseDirArg = GetCookedWorkerBaseDirArg(/*bServer=*/false);
+			const FString CookedBaseDirArg = ResolveWorkerBaseDirArg(Resolved, /*bServer=*/false);
 
 			if (ExtraClientArgs.IsEmpty())
 			{
-				return FString::Printf(TEXT("%ls -MTF.E2EWorker.Index=%d%ls %ls"), *CookedClientURL, ClientIndex, *CookedBaseDirArg, *CommonArgs);
+				return FString::Printf(TEXT("%ls-MTF.E2EWorker.Index=%d%ls %ls"), *URLSegment, ClientIndex, *CookedBaseDirArg, *CommonArgs);
 			}
 
-			return FString::Printf(TEXT("%ls -MTF.E2EWorker.Index=%d%ls %ls %ls"), *CookedClientURL, ClientIndex, *CookedBaseDirArg, *ExtraClientArgs, *CommonArgs);
+			return FString::Printf(TEXT("%ls-MTF.E2EWorker.Index=%d%ls %ls %ls"), *URLSegment, ClientIndex, *CookedBaseDirArg, *ExtraClientArgs, *CommonArgs);
 		}
 
 		const FString ProjectPath = FPaths::GetProjectFilePath();
-		const FString URL = FString::Printf(TEXT("%ls?Game=%ls"), *Resolved.Map, *Resolved.GameMode->GetPathName());
 
 		if (ExtraClientArgs.IsEmpty())
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls -game -MTF.E2EWorker.Index=%d %ls"), *ProjectPath, *URL, ClientIndex, *CommonArgs);
+			return FString::Printf(TEXT("\"%ls\" %ls-game -MTF.E2EWorker.Index=%d %ls"), *ProjectPath, *URLSegment, ClientIndex, *CommonArgs);
 		}
 
-		return FString::Printf(TEXT("\"%ls\" %ls -game -MTF.E2EWorker.Index=%d %ls %ls"), *ProjectPath, *URL, ClientIndex, *ExtraClientArgs, *CommonArgs);
+		return FString::Printf(TEXT("\"%ls\" %ls-game -MTF.E2EWorker.Index=%d %ls %ls"), *ProjectPath, *URLSegment, ClientIndex, *ExtraClientArgs, *CommonArgs);
 	}
 
 	// AllowChecksumDrift required: pre-warm spawn precedes companion mount, so FRepLayout checksums drift vs the controller's at-boot state.

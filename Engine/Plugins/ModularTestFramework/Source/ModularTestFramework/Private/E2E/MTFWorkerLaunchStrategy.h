@@ -17,6 +17,8 @@ namespace UE::MTF::E2E
 
 	FString GetWorkerExecutable(FName RoleTag);
 
+	FString GetWorkerExecutable(FName RoleTag, const FMTFResolvedRoleConfig& Resolved);
+
 	FString BuildServerURL(const FMTFResolvedRoleConfig& Resolved);
 
 	FString BuildServerCmdline(const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraServerArgs = FString());

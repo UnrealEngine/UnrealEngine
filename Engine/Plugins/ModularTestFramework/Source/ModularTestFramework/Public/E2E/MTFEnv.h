@@ -67,6 +67,14 @@ enum class EMTFBackend : uint8
 
 MODULARTESTFRAMEWORK_API const TCHAR* LexToString(EMTFBackend Backend);
 
+// Framework: MTF drives travel and can recycle the worker by Reset. External: an outside owner (matchmaking, an edit session) drives the session, so the framework's only lever is killing the worker.
+UENUM()
+enum class EMTFSessionAuthority : uint8
+{
+	Framework,
+	External
+};
+
 USTRUCT()
 struct FMTFResolvedRoleConfig
 {
@@ -77,6 +85,18 @@ struct FMTFResolvedRoleConfig
 
 	UPROPERTY()
 	TSubclassOf<AGameModeBase> GameMode;
+
+	UPROPERTY()
+	EMTFSessionAuthority SessionAuthority = EMTFSessionAuthority::Framework;
+
+	UPROPERTY()
+	bool bOnlineServices = false;
+
+	UPROPERTY()
+	FString WorkerExecutable;
+
+	UPROPERTY()
+	FString WorkerBaseDir;
 };
 
 struct FMTFCmdlineDefaults
@@ -108,6 +128,9 @@ namespace UE::MTF::E2E
 		const UModularTestFrameworkProjectSettings* ProjectSettings);
 
 	MODULARTESTFRAMEWORK_API FMTFResolvedRoleConfig ResolveMTFRoleConfig(const FMTFRoleSpec& Spec);
+
+	// Spec-declared role launch state freezes at spawn; folding it into the claim identity makes a suite with different launch modes respawn instead of re-attaching a mismatched warm worker. Identity is unchanged when every role is in the default state.
+	MODULARTESTFRAMEWORK_API FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
 }
 
 struct FMTFRoleSetupOp
@@ -228,6 +251,15 @@ public:
 
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithCVar(const FString& Name, const FString& Value);
 
+	// An external system (not MTF) owns this worker's session. A server role's session must still host a listening net driver, or init never reaches Ready.
+	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithExternalSession();
+
+	// Keep the platform online stack up in the worker; suppresses the default -nomcp.
+	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithOnlineServices();
+
+	// Spawn this role from a standalone binary instead of the controller's own executable. BaseDir is optional staged content for it to mount.
+	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithWorkerExecutable(const FString& ExePath, const FString& BaseDir = FString());
+
 	// InitOp must be idempotent against partial prior cleanup (next-It re-Configure on a dirty slot dispatches Init even if the prior CleanupOp failed).
 	template <uint64 OpHash, auto DebugSource, typename TLambda, typename... TCallArgs>
 	FMTFRoleSpec& WithSetup(TMTFOpSite<OpHash, DebugSource>, TLambda&& Lambda, TCallArgs&&... Args);
@@ -248,11 +280,19 @@ public:
 	const TMap<FString, FString>& GetCVarOverrides() const { return CVarOverrides; }
 	const FMTFRoleSetupOp& GetInitOp() const { return InitOp; }
 	const FMTFRoleSetupOp& GetCleanupOp() const { return CleanupOp; }
+	EMTFSessionAuthority GetSessionAuthority() const { return SessionAuthority; }
+	bool UsesOnlineServices() const { return bOnlineServices; }
+	const FString& GetWorkerExecutable() const { return WorkerExecutable; }
+	const FString& GetWorkerBaseDir() const { return WorkerBaseDir; }
 
 private:
 	FString InitialMap;
 	FName RoleName;
 	bool bIsServer = false;
+	EMTFSessionAuthority SessionAuthority = EMTFSessionAuthority::Framework;
+	bool bOnlineServices = false;
+	FString WorkerExecutable;
+	FString WorkerBaseDir;
 	TSubclassOf<AGameModeBase> GameModeClass;
 	TMap<FString, FString> CVarOverrides;
 	FMTFRoleSetupOp InitOp;

@@ -861,3 +861,21 @@ class UMTFInitReadiness_DisconnectResetRecycle : public UModularTest
 public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
+
+UCLASS()
+class USelfTest_ExternalSessionRoleSpec : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_RoleLaunchStateFold : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
