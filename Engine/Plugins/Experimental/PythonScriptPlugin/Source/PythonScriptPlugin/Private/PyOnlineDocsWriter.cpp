@@ -402,10 +402,10 @@ void FPyOnlineDocsWriter::GenerateFiles(const FString& InPythonStubPath)
 			// The running of the Python commands seem to think there are errors no matter what so not much use to make this notification.
 			//if (PyRunSuccess)
 			//{
-			//	UE_LOG(LogPython, Display, TEXT(
+			//	UE_LOGF(LogPython, Display,
 			//		"\n"
 			//		"  There was an internal Python error while generating the docs, though it may not be an issue.\n\n"
-			//		"  You could call the commandlet again with the '-HTMLLog' option to see more information.\n"));
+			//		"  You could call the commandlet again with the '-HTMLLog' option to see more information.\n");
 			//}
 
 			UE_LOGF(LogPython, Display, "  ... finished generating Python API online docs!\n\n"

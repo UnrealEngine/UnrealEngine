@@ -16,8 +16,8 @@
 #define CHAOS_LOG(InLog, InSeverity, InFormat, ...) UE_DEPRECATED_MACRO(6.0, "CHAOS_LOG has been deprecated, please use CHAOS_LOGF instead.") UE_LOG(InLog, Log, InFormat, ##__VA_ARGS__)
 #define CHAOS_CLOGF(InExpression, InLog, InSeverity, InFormat, ...) UE_CLOGF(InExpression, InLog, Log, InFormat, ##__VA_ARGS__)
 #define CHAOS_CLOG(InExpression, InLog, InSeverity, InFormat, ...) UE_DEPRECATED_MACRO(6.0, "CHAOS_CLOG has been deprecated, please use CHAOS_CLOGF instead.") UE_CLOG(InExpression, InLog, Log, InFormat, ##__VA_ARGS__)
-//#define CHAOS_LOG(InLog, InSeverity, InFormat, ...) UE_LOG(InLog, InSeverity, InFormat, ##__VA_ARGS__)
-//#define CHAOS_CLOG(InExpression, InLog, InSeverity, InFormat, ...) UE_CLOG(InExpression, InLog, InSeverity, InFormat, ##__VA_ARGS__)
+//#define CHAOS_LOGF(InLog, InSeverity, InFormat, ...) UE_LOGF(InLog, InSeverity, InFormat, ##__VA_ARGS__)
+//#define CHAOS_CLOGF(InExpression, InLog, InSeverity, InFormat, ...) UE_CLOGF(InExpression, InLog, InSeverity, InFormat, ##__VA_ARGS__)
 
 #else
 #define CHAOS_CHECK(Condition) (!!(Condition))

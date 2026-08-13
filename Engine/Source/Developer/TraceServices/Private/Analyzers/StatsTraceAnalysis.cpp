@@ -10,7 +10,7 @@
 
 #include <limits>
 
-#define STATS_ANALYZER_DEBUG_LOG(StatId, Format, ...) //{ if (StatId == 389078 /*STAT_MeshDrawCalls*/) UE_LOG(LogTraceServices, Log, Format, ##__VA_ARGS__); }
+#define STATS_ANALYZER_DEBUG_LOG(StatId, Format, ...) //{ if (StatId == 389078 /*STAT_MeshDrawCalls*/) UE_LOGF(LogTraceServices, Log, Format, ##__VA_ARGS__); }
 
 namespace TraceServices
 {

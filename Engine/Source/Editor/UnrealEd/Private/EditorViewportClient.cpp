@@ -5051,7 +5051,7 @@ FVector FEditorViewportClient::TranslateDelta( FKey InKey, float InDelta, bool I
 
 			//update the position
 			Viewport->SetSoftwareCursorPosition( FVector2D( LastMouseX, LastMouseY ) );
-			//UE_LOG(LogEditorViewport, Log, *FString::Printf( TEXT("can:%d %d") , LastMouseX , LastMouseY ));
+			//UE_LOGF(LogEditorViewport, Log, "%ls", *FString::Printf( TEXT("can:%d %d") , LastMouseX , LastMouseY ));
 			//change to grab hand
 			SetRequiredCursorOverride( true , EMouseCursor::CardinalCross );
 			//update and apply cursor visibility

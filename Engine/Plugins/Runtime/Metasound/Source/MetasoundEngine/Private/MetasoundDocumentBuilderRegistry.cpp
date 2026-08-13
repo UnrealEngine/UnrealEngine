@@ -78,10 +78,10 @@ namespace Metasound::Engine
 // 
 // 			if (!Entries.IsEmpty())
 // 			{
-// 				UE_LOG(LogMetaSound, Error, TEXT("More than one asset registered with class name '%s'. "
+// 				UE_LOGF(LogMetaSound, Error, "More than one asset registered with class name '%ls'. "
 // 					"Look-up may return builder that is not associated with desired object! \n"
 // 					"This can happen if asset was moved using revision control and original location was revived. \n"
-// 					"Remove all but one of the following assets and relink a duplicate or copied replacement asset:"),
+// 					"Remove all but one of the following assets and relink a duplicate or copied replacement asset:",
 // 					*InClassName.ToString());
 // 				for (const TWeakObjectPtr<UMetaSoundBuilderBase>& BuilderPtr : Entries)
 // 				{

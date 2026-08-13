@@ -4,7 +4,7 @@
 
 #include "Common/Utils.h"
 
-#define METADATA_PROVIDER_DEBUG_LOG(Thread, Fmt, ...) //{ if (Thread == 64108) { UE_LOG(LogTraceServices, Warning, Fmt, __VA_ARGS__); } }
+#define METADATA_PROVIDER_DEBUG_LOG(Thread, Fmt, ...) //{ if (Thread == 64108) { UE_LOGF(LogTraceServices, Warning, Fmt, __VA_ARGS__); } }
 #define METADATA_PROVIDER_ERROR(ErrorCount, Fmt, ...) { if (++ErrorCount <= MaxLogMessagesPerErrorType) { UE_LOGF(LogTraceServices, Error, Fmt, __VA_ARGS__); } }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

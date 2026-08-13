@@ -27,7 +27,7 @@ void Modules_Initialize() {}
 //#define TRACE_MODULES_DEBUG_LOG(Format, ...) \
 //	{ \
 //		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[Modules]") Format TEXT("\n"), ##__VA_ARGS__); \
-//		UE_LOG(LogTemp, Display, TEXT("[Modules]") Format, ##__VA_ARGS__); \
+//		UE_LOGF(LogTemp, Display, "[Modules]" Format, ##__VA_ARGS__); \
 //	}
 #define TRACE_MODULES_DEBUG_LOG(Format, ...)
 
@@ -59,7 +59,7 @@ void Modules_Initialize()
 		for (int ImageInfoIndex = 0; ImageInfoIndex < infos->infoArrayCount; ImageInfoIndex++)
 		{
 			const struct dyld_image_info* Image = &infos->infoArray[ImageInfoIndex];
-			TRACE_MODULES_DEBUG_LOG(TEXT("Found module %s"), ANSI_TO_TCHAR(Image->imageFilePath));
+			TRACE_MODULES_DEBUG_LOG(TEXT("Found module %s"), Image->imageFilePath);
 
 			const uint64 ModuleBase = uint64(Image->imageLoadAddress);
 			TRACE_MODULES_DEBUG_LOG(TEXT("    Base: 0x%llX"), ModuleBase);
@@ -80,7 +80,7 @@ void Modules_Initialize()
 				{
 					const struct segment_command_64* Segment = (const struct segment_command_64*)LoadCommand;
 					TRACE_MODULES_DEBUG_LOG(TEXT("    LC_SEGMENT_64 %s (vmaddr=0x%llX, vmsize=%llu, filesize=%llu)"),
-						ANSI_TO_TCHAR(Segment->segname), uint64(Segment->vmaddr), uint64(Segment->vmsize), uint64(Segment->filesize));
+						Segment->segname, uint64(Segment->vmaddr), uint64(Segment->vmsize), uint64(Segment->filesize));
 
 					if (uint64(Segment->vmaddr) != 0 && // skips __PAGEZERO segment (4 GiB; reserved virtual memory)
 						FPlatformString::Strcmp(Segment->segname, "__LINKEDIT") != 0) // skips __LINKEDIT segment

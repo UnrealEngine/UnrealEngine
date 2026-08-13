@@ -49,10 +49,10 @@
 #define UE_LOAD_TIME_TRACE_ANALYSIS_LOG(Severity, ...) { UE_LOGF(LogTraceServices, Severity, "[LoadTime] " __VA_ARGS__); }
 
 // Debug macro to log the name and parameters of "LoadTime" trace events analyzed.
-#define UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(...) //{ UE_LOG(LogTraceServices, Log, TEXT("[LoadTime] ") __VA_ARGS__); }
+#define UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(...) //{ UE_LOGF(LogTraceServices, Log, "[LoadTime] " __VA_ARGS__); }
 
 // Debug macro to log additional info while analyzing a "LoadTime" trace event.
-#define UE_LOAD_TIME_TRACE_ANALYSIS_LOG2(...) //{ UE_LOG(LogTraceServices, Log, TEXT("[LoadTime]   --> ") __VA_ARGS__); }
+#define UE_LOAD_TIME_TRACE_ANALYSIS_LOG2(...) //{ UE_LOGF(LogTraceServices, Log, "[LoadTime]   --> " __VA_ARGS__); }
 
 namespace TraceServices
 {
@@ -747,7 +747,7 @@ bool FAsyncLoadingTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 			FormatString = FormatStringPtr;
 		}
 		FFormatArgsHelper::Format(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, *FormatString, FormatArgs);
-		UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(TEXT("BeginRequestGroup ThreadId=%u Name=\"%s\""), ThreadId, FormatBuffer);
+		UE_LOAD_TIME_TRACE_ANALYSIS_LOG1(TEXT("BeginRequestGroup ThreadId=%u Name=\"%ls\""), ThreadId, FormatBuffer);
 
 		TSharedRef<FRequestGroupState> GroupState = MakeShared<FRequestGroupState>();
 
@@ -1218,7 +1218,7 @@ void FAsyncLoadingTraceAnalyzer::PackageRequestAssociation(const FOnEventContext
 			LoadRequest->CallstackId = RequestState->Group->CallstackId;
 			LoadRequest->ThreadId = RequestState->ThreadId;
 			RequestState->Group->LoadRequest = LoadRequest;
-			UE_LOAD_TIME_TRACE_ANALYSIS_LOG2(TEXT("Provider.CreateRequest \"%s\""), LoadRequest->Name);
+			UE_LOAD_TIME_TRACE_ANALYSIS_LOG2(TEXT("Provider.CreateRequest \"%ls\""), LoadRequest->Name);
 		}
 		if (AsyncPackageState->PackageInfo)
 		{
