@@ -13,6 +13,7 @@
 #include "Logging/MessageLog.h"
 #include "MassArchetypeData.h"
 #include "Mass/EntityQuery.h"
+#include "MassProcessingThreadMark.h"
 
 #define LOCTEXT_NAMESPACE "MassProcessingQueue"
 
@@ -41,6 +42,9 @@ namespace UE::Mass
 	//----------------------------------------------------------------------//
 	//  FProcessingQueueAsyncCleanup
 	//----------------------------------------------------------------------//
+	// Deliberately carries no FProcessingThreadScope: this state spans from the dispatching thread to the game-thread
+	// cleanup task, while thread marks are strictly stack-scoped to their creating thread. The threads that execute
+	// the window's work get marked where that work actually runs instead.
 	struct FProcessingQueueAsyncCleanup
 	{
 		FProcessingQueueAsyncCleanup(FMassExecutionContext&& InExecutionContext,
@@ -151,6 +155,7 @@ namespace UE::Mass
 		{
 			{
 				FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
+				const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManager);
 
 				UE::Tasks::FTask QueueRunner = UE::Tasks::Launch(TEXT("MassProcessingQueue Runner Task"),
 					[this, &ExecutionContext]()
@@ -245,6 +250,7 @@ namespace UE::Mass
 #else
 		{
 			FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
+			const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManager);
 			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue Inline Runner");
 			RunMainThread(ExecutionContext);
 			checkf(CompletedProcessorCount.load() == ProcessorQueue.Num(),
@@ -846,8 +852,9 @@ namespace UE::Mass
 				// InitQueue assigns every query a dense index (DirectContendersCount++), so INDEX_NONE here means
 				// a query slipped through unassigned. Mask 0 doubles as the legitimate "contends with nobody"
 				// value, so an unassigned index would silently skip all gating (== data race) rather than fail
-				// loudly - assert instead.
-				checkSlow(QueryInfo.ChunkContentionIndex != INDEX_NONE);
+				// loudly - assert instead. Init-time code, so full check() cost is irrelevant; armed wherever
+				// DO_CHECK is on, unlike checkSlow, which additionally needs DO_GUARD_SLOW.
+				check(QueryInfo.ChunkContentionIndex != INDEX_NONE);
 				if (Queries.IsValidIndex(QueryInfo.ChunkContentionIndex))
 				{
 					Queries[QueryInfo.ChunkContentionIndex] = &QueryInfo;

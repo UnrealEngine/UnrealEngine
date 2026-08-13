@@ -10,6 +10,7 @@
 #include "Mass/ProcessingContext.h"
 #include "Mass/ObserverNotificationTypes.h"
 #include "Mass/ObserverProcessor.h"
+#include "MassProcessingThreadMark.h"
 #include "MassLogging.h"
 
 
@@ -483,6 +484,7 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 	ensureMsgf(EntityCollections.Num(), TEXT("Empty collections array is unexpected at this point. Nothing bad will happen, but it's a waste of perf."));
 
 	FMassEntityManager::FScopedProcessing ProcessingScope = ProcessingContext.GetEntityManager()->NewProcessingScope();
+	const UE::Mass::FProcessingThreadScope ProcessingThreadMark(*ProcessingContext.GetEntityManager());
 
 	// @todo maybe we could make this type configurable, so that project-specific code can extend it?
 	FMassObserverExecutionContext& RuntimeObserverContext = ProcessingContext.AuxData.InitializeAs<FMassObserverExecutionContext>(MoveTemp(ObserverContext));

@@ -6,6 +6,7 @@
 #include "Mass/CommandBuffer.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/ProcessingContext.h"
+#include "MassProcessingThreadMark.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::Mass::Executor
@@ -91,6 +92,7 @@ void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessing
 	FMassExecutionContext& ExecutionContext = ProcessingContext.GetExecutionContext();
 	FMassEntityManager& EntityManager = *ProcessingContext.GetEntityManager();
 	FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
+	const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManager);
 
 	if (EntityCollections.Num() == 0)
 	{
@@ -109,11 +111,15 @@ void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessing
 
 // Keeps the owning EntityManager's processing scope open across the whole async dispatch-to-flush window
 // so IsProcessing() never transiently reads false mid-pipeline.
+// Deliberately carries no FProcessingThreadScope: this window outlives the constructing thread's stack frame,
+// while thread marks are strictly stack-scoped to their creating thread. The threads that execute the window's
+// work get marked where that work actually runs instead.
 struct FAsyncProcessingWindow
 {
 	explicit FAsyncProcessingWindow(FMassEntityManager& EntityManager)
 		: ProcessingScope(EntityManager.NewProcessingScope())
-	{}
+	{
+	}
 	FMassEntityManager::FScopedProcessing ProcessingScope;
 };
 

@@ -6,6 +6,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "Mass/EntityMacros.h"
+#include <atomic>
 #include "ProcessingTypes.generated.h"
 
 #define UE_API MASSCORE_API
@@ -18,6 +19,26 @@ struct FMassEntityManager;
 class UMassProcessor;
 class UMassCompositeProcessor;
 struct FMassCommandBuffer;
+
+namespace UE::Mass
+{
+	/**
+	 * An entity manager's processing-window and command-flush state, hosted in a heap block the manager creates at
+	 * construction and co-owns with interested debug detectors. The separate block exists for lifetime reasons:
+	 * a detector holding the block can read the window state of a manager that is concurrently being destroyed,
+	 * without ever holding a strong reference to the manager itself - releasing the last reference to this block
+	 * destroys two atomics, while releasing the last reference to a manager would run the full manager destructor,
+	 * potentially on the detector's thread.
+	 */
+	struct FProcessingWindowState
+	{
+		/** Number of processing scopes currently open for the owning manager; see FMassEntityManager::IsProcessing. */
+		std::atomic<int32> ProcessingScopeCount = 0;
+
+		/** Whether the owning manager is inside FlushCommands; see FMassEntityManager::IsFlushingCommands. */
+		std::atomic<bool> bCommandBufferFlushingInProgress = false;
+	};
+} // namespace UE::Mass
 
 UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EProcessorExecutionFlags : uint8

@@ -5,9 +5,19 @@
 #include "Mass/ExecutionContext.h"
 #include "Mass/Debugger.h"
 #include "Mass/Requirements.h"
+#include "Mass/EntityManager.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/MemStack.h"
+
+#if WITH_MASSENTITY_DEBUG
+#include "Mass/TestableEnsures.h"
+#include "HAL/PlatformStackWalk.h"
+#include "HAL/PlatformTLS.h"
+#include "Hash/xxhash.h"
+#include "Misc/ScopeLock.h"
+#include "Containers/Set.h"
+#endif // WITH_MASSENTITY_DEBUG
 
 DECLARE_CYCLE_STAT(TEXT("Mass Archetype BatchAdd"), STAT_Mass_ArchetypeBatchAdd, STATGROUP_Mass);
 
@@ -18,7 +28,87 @@ namespace UE::Mass
 		constexpr int32 UninitializedInt32 = -1;
 		constexpr uint32 MinChunkMemorySize = 1024;
 		constexpr uint32 MaxChunkMemorySize = 512 * 1024;
+
+#if WITH_MASSENTITY_DEBUG
+		/** Once-per-unique-callstack throttle for mode-1 reports; reset whenever the detector mode changes. */
+		static FCriticalSection GReportedAccessStacksLock;
+		static TSet<uint64> GReportedAccessStacks;
+
+		/**
+		 * Cold path of FMassArchetypeData::DebugCheckExternalAccess: builds and emits the violation report.
+		 * Mode 1 logs each unique offending callstack once per diagnostic session. Mode 2 fires a (testable) ensure
+		 * per occurrence - outside of tests that self-latches per call site, i.e. one ensure per session; switch to
+		 * mode 1 when a complete violation inventory is needed.
+		 */
+		static void ReportExternalFragmentAccess(const FMassArchetypeData& Archetype
+			, const Debug::EFragmentAccessIntent Intent, const UScriptStruct* FragmentType, const int32 Mode, const TCHAR* WindowString)
+		{
+			constexpr int32 MaxStackDepth = 32;
+			uint64 Backtrace[MaxStackDepth];
+			uint32 Depth = 0;
+
+			if (Mode == 1)
+			{
+				Depth = FPlatformStackWalk::CaptureStackBackTrace(Backtrace, MaxStackDepth);
+				// A failed capture (a platform without stack walking) yields a constant hash; deduplicating on it
+				// would collapse every violation into a single report, so such reports skip the throttle instead.
+				if (Depth > 0)
+				{
+					const uint64 StackHash = FXxHash64::HashBuffer(Backtrace, Depth * sizeof(uint64)).Hash;
+
+					FScopeLock Lock(&GReportedAccessStacksLock);
+					bool bAlreadyReported = false;
+					GReportedAccessStacks.Add(StackHash, &bAlreadyReported);
+					if (bAlreadyReported)
+					{
+						return;
+					}
+				}
+			}
+
+			// Past the mode-1 throttle, so suppressed duplicates are never counted.
+			Debug::IncrementExternalAccessReportCount();
+
+			const FString Message = FString::Printf(
+				TEXT("External fragment memory access: %s-intent acquisition of %s (archetype: %s) during entity manager %s's %s window, thread %u")
+				, Intent == Debug::EFragmentAccessIntent::Read ? TEXT("read") : TEXT("write")
+				, FragmentType ? *FragmentType->GetName() : TEXT("whole-chunk raw memory")
+				, *Archetype.GetCombinedDebugNamesAsString()
+				, *Archetype.DebugGetOwnerName()
+				, WindowString
+				, FPlatformTLS::GetCurrentThreadId());
+
+			if (Mode >= 2)
+			{
+				// The ensure supplies its own callstack when it fires.
+				testableEnsureMsgf(false, TEXT("%s"), *Message);
+			}
+			else
+			{
+				TStringBuilder<4096> StackString;
+				for (uint32 FrameIndex = 0; FrameIndex < Depth; ++FrameIndex)
+				{
+					ANSICHAR HumanReadable[1024] = {};
+					FPlatformStackWalk::ProgramCounterToHumanReadableString(static_cast<int32>(FrameIndex), Backtrace[FrameIndex]
+						, HumanReadable, sizeof(HumanReadable));
+					StackString << HumanReadable << TEXT("\n");
+				}
+				UE_LOG(LogMass, Error, TEXT("%s\n%s"), *Message, StackString.ToString());
+			}
+		}
+#endif // WITH_MASSENTITY_DEBUG
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	namespace Debug
+	{
+		void ResetExternalAccessReportThrottle()
+		{
+			FScopeLock Lock(&UE::Mass::Private::GReportedAccessStacksLock);
+			UE::Mass::Private::GReportedAccessStacks.Reset();
+		}
+	} // namespace Debug
+#endif // WITH_MASSENTITY_DEBUG
 
 	uint32 SanitizeChunkMemorySize(const uint32 InChunkMemorySize, const bool bLogMismatch)
 	{
@@ -255,6 +345,12 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 	SparseElementsStorage = &InSparseElementsStorage;
 
+#if WITH_MASSENTITY_DEBUG
+	DebugOwnerWindowState = EntityManager.GetProcessingWindowState();
+	DebugOwnerManagerPtr = &EntityManager;
+	DebugOwnerName = EntityManager.DebugGetName();
+#endif // WITH_MASSENTITY_DEBUG
+
 	CompositionBitSet = InCompositionBitSet;
 	CompositionSignature = CompositionBitSet.ComputeFoldedSignature();
 
@@ -294,6 +390,12 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 	SparseElementsStorage = &InSparseElementsStorage;
+
+#if WITH_MASSENTITY_DEBUG
+	DebugOwnerWindowState = EntityManager.GetProcessingWindowState();
+	DebugOwnerManagerPtr = &EntityManager;
+	DebugOwnerName = EntityManager.DebugGetName();
+#endif // WITH_MASSENTITY_DEBUG
 
 	CompositionBitSet = MoveTemp(InCompositionBitSet);
 	CompositionSignature = CompositionBitSet.ComputeFoldedSignature();
@@ -701,6 +803,31 @@ bool FMassArchetypeData::HasSparseElementForEntity(TNotNull<const UScriptStruct*
 		&& Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe().Contains(EntityInChunkHandle, ElementType);
 }
 
+void* FMassArchetypeData::GetFragmentDataForEntityInternal(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle
+	, const UE::Mass::Debug::EFragmentAccessIntent Intent)
+{
+	checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("%s is not a fragment type"), *FragmentType->GetName());
+
+	if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
+	{
+#if WITH_MASSENTITY_DEBUG
+		// Checked here rather than in the public wrappers so the sparse-element fallback below stays outside the
+		// detector's coverage, as documented.
+		if (UNLIKELY(UE::Mass::Debug::GDetectExternalFragmentAccessMode > 0))
+		{
+			DebugCheckExternalAccess(Intent, FragmentType);
+		}
+#endif // WITH_MASSENTITY_DEBUG
+		FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityHandle.Index);
+		return FragmentConfigs[*FragmentIndex].GetFragmentData(InternalIndex.ChunkRawMemory, InternalIndex.IndexWithinChunk);
+	}
+
+	// Not in the regular fragment map - look it up as a sparse fragment.
+	// Note that it's fine to return the pointer from the resulting view, since worst-case-scenario
+	// it returns a default-constructed FStructView whose GetMemory() returns nullptr.
+	return UE::Mass::IsSparse(FragmentType) ? GetMutableSparseElementDataForEntity(FragmentType, EntityHandle).GetMemory() : nullptr;
+}
+
 void* FMassArchetypeData::GetMutableFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle)
 {
 	void* ReturnPtr = GetMutableFragmentDataForEntity(FragmentType, EntityHandle);
@@ -710,33 +837,23 @@ void* FMassArchetypeData::GetMutableFragmentDataForEntityChecked(TNotNull<const 
 
 const void* FMassArchetypeData::GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const
 {
-	// const delegates to mutable variant via const_cast to avoid code duplication. Safe because
-	// the mutable accessor's return value is not written through in the const call path.
-	return const_cast<FMassArchetypeData*>(this)->GetMutableFragmentDataForEntityChecked(FragmentType, EntityHandle);
+	const void* ReturnPtr = GetFragmentDataForEntity(FragmentType, EntityHandle);
+	checkf(ReturnPtr, TEXT("Entity %s has neither a regular nor a sparse fragment of type %s")
+		, *EntityHandle.DebugGetDescription(), *FragmentType->GetName());
+	return ReturnPtr;
 }
 
 void* FMassArchetypeData::GetMutableFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle)
 {
-	checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("%s is not a fragment type"), *FragmentType->GetName());
-
-	if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
-	{
-		FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityHandle.Index);
-		// failing the below Find means given entity's archetype is missing given FragmentType
-		return GetFragmentData(*FragmentIndex, InternalIndex);
-	}
-
-	// Not in the regular fragment map - look it up as a sparse fragment.
-	// Note that it's fine to return the pointer from the resulting view, since worst-case-scenario
-	// it returns a default-constructed FStructView whose GetMemory() returns nullptr.
-	return UE::Mass::IsSparse(FragmentType) ? GetMutableSparseElementDataForEntity(FragmentType, EntityHandle).GetMemory() : nullptr;
+	return GetFragmentDataForEntityInternal(FragmentType, EntityHandle, UE::Mass::Debug::EFragmentAccessIntent::Write);
 }
 
 const void* FMassArchetypeData::GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const
 {
-	// const delegates to mutable variant via const_cast to avoid code duplication. Safe because
-	// the mutable accessor's return value is not written through in the const call path.
-	return const_cast<FMassArchetypeData*>(this)->GetMutableFragmentDataForEntity(FragmentType, EntityHandle);
+	// const delegates to the shared internal lookup via const_cast to avoid code duplication. Safe because
+	// the internal accessor's return value is not written through in the const call path.
+	return const_cast<FMassArchetypeData*>(this)->GetFragmentDataForEntityInternal(FragmentType, EntityHandle
+		, UE::Mass::Debug::EFragmentAccessIntent::Read);
 }
 
 bool FMassArchetypeData::DoesEntityMatchSparseComposition(const FMassEntityInChunkDataHandle& EntityInChunkHandle
@@ -980,6 +1097,16 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 		return;
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	// A context whose type reads Processor marks this thread as executing Mass framework code for the duration,
+	// wherever the task graph placed the work. What is trusted here is the flag itself: production code only sets it
+	// in FProcessingContext::GetExecutionContext when dispatching pipelines, but SetExecutionType is public and any
+	// caller claiming Processor gets sanctioned along with it. Ad hoc (Local) contexts stay unmarked on purpose so
+	// external fragment access during a processing window remains visible to the access detector.
+	const UE::Mass::FProcessingThreadScope ProcessingThreadMark(RunContext.GetEntityManagerChecked()
+		, RunContext.GetExecutionType() == EMassExecutionContextType::Processor);
+#endif // WITH_MASSENTITY_DEBUG
+
 	RunContext.SetCurrentArchetype(*this);
 #if WITH_MASSENTITY_DEBUG
 	RunContext.DebugSetColor(DebugColor);
@@ -1007,6 +1134,12 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 	{
 		return;
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	// See the entity-collection ExecuteFunction overload for why this mark is conditional on the context type.
+	const UE::Mass::FProcessingThreadScope ProcessingThreadMark(RunContext.GetEntityManagerChecked()
+		, RunContext.GetExecutionType() == EMassExecutionContextType::Processor);
+#endif // WITH_MASSENTITY_DEBUG
 
 	RunContext.SetCurrentArchetype(*this);
 #if WITH_MASSENTITY_DEBUG
@@ -1058,6 +1191,12 @@ void FMassArchetypeData::ExecutionFunctionForChunk(FMassExecutionContext& RunCon
 
 	if (RangeLength > 0)
 	{
+#if WITH_MASSENTITY_DEBUG
+		// See the entity-collection ExecuteFunction overload for why this mark is conditional on the context type.
+		const UE::Mass::FProcessingThreadScope ProcessingThreadMark(RunContext.GetEntityManagerChecked()
+			, RunContext.GetExecutionType() == EMassExecutionContextType::Processor);
+#endif // WITH_MASSENTITY_DEBUG
+
 		// SetCurrentArchetype inside if-block preserving existing ordering
 		RunContext.SetCurrentArchetype(*this);
 #if WITH_MASSENTITY_DEBUG
@@ -1252,6 +1391,17 @@ void FMassArchetypeData::GetRequirementsSharedFragmentMapping(TConstArrayView<FM
 
 void FMassArchetypeData::BindEntityRequirements(FMassExecutionContext& RunContext, const FMassFragmentIndicesMapping& EntityFragmentsMapping, FMassArchetypeChunk& Chunk, const int32 SubchunkStart, const int32 SubchunkLength)
 {
+#if WITH_MASSENTITY_DEBUG
+	// Structural tripwire, active only while the detector is on: every path that binds fragment views for a
+	// processor-driven context currently enters through the marked archetype execution functions, so a firing
+	// here means a new direct caller of fragment binding appeared without marking its thread - which would
+	// surface as false positives in external fragment-access detection.
+	ensureMsgf(UE::Mass::Debug::GDetectExternalFragmentAccessMode <= 0
+		|| RunContext.GetExecutionType() != EMassExecutionContextType::Processor
+		|| UE::Mass::Debug::IsCurrentThreadInsideMassProcessing(RunContext.GetEntityManagerChecked())
+		, TEXT("Processor-driven execution reached fragment binding on a thread not marked as executing Mass framework code"));
+#endif // WITH_MASSENTITY_DEBUG
+
 	// auto-correcting number of entities to process in case SubchunkStart +  SubchunkLength > Chunk.GetNumInstances()
 	const int32 NumEntities = SubchunkLength >= 0 ? FMath::Min(SubchunkLength, Chunk.GetNumInstances() - SubchunkStart) : Chunk.GetNumInstances();
 	check(SubchunkStart >= 0 && SubchunkStart < Chunk.GetNumInstances());
@@ -1268,7 +1418,14 @@ void FMassArchetypeData::BindEntityRequirements(FMassExecutionContext& RunContex
 			check(FragmentIndex != INDEX_NONE || Requirement.Requirement.IsOptional());
 			if (FragmentIndex != INDEX_NONE)
 			{
-				Requirement.FragmentView = TArrayView<FMassFragment>((FMassFragment*)GetFragmentData(FragmentIndex, Chunk.GetRawMemory(), SubchunkStart), NumEntities);
+#if WITH_MASSENTITY_DEBUG
+				// The intent comes from the declared requirement, not from accessor mutability - a report from an
+				// ad hoc view binding should triage by what the caller declared it would do with the data.
+				DebugCheckExternalAccessGated(Requirement.Requirement.AccessMode == EMassFragmentAccess::ReadOnly
+					? UE::Mass::Debug::EFragmentAccessIntent::Read : UE::Mass::Debug::EFragmentAccessIntent::Write, FragmentIndex);
+#endif // WITH_MASSENTITY_DEBUG
+				Requirement.FragmentView = TArrayView<FMassFragment>(
+					(FMassFragment*)FragmentConfigs[FragmentIndex].GetFragmentData(Chunk.GetRawMemory(), SubchunkStart), NumEntities);
 			}
 			else
 			{
@@ -1286,7 +1443,13 @@ void FMassArchetypeData::BindEntityRequirements(FMassExecutionContext& RunContex
 			check(FragmentIndex != nullptr || Requirement.Requirement.IsOptional());
 			if (FragmentIndex)
 			{
-				Requirement.FragmentView = TArrayView<FMassFragment>((FMassFragment*)GetFragmentData(*FragmentIndex, Chunk.GetRawMemory(), SubchunkStart), NumEntities);
+#if WITH_MASSENTITY_DEBUG
+				// See the mapped branch above - intent comes from the declared requirement.
+				DebugCheckExternalAccessGated(Requirement.Requirement.AccessMode == EMassFragmentAccess::ReadOnly
+					? UE::Mass::Debug::EFragmentAccessIntent::Read : UE::Mass::Debug::EFragmentAccessIntent::Write, *FragmentIndex);
+#endif // WITH_MASSENTITY_DEBUG
+				Requirement.FragmentView = TArrayView<FMassFragment>(
+					(FMassFragment*)FragmentConfigs[*FragmentIndex].GetFragmentData(Chunk.GetRawMemory(), SubchunkStart), NumEntities);
 			}
 			else
 			{
@@ -1581,6 +1744,9 @@ void FMassArchetypeData::DebugPrintArchetype(FOutputDevice& Ar)
 
 void FMassArchetypeData::DebugPrintEntity(FMassEntityHandle Entity, FOutputDevice& Ar, const TCHAR* InPrefix) const
 {
+	// Debugger-driven read: sanctioned at any time, the caller accepts potentially torn values mid-processing.
+	const UE::Mass::Debug::FScopedSanctionedFragmentAccess SanctionedAccess;
+
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
 		const void* Data = GetFragmentDataForEntityChecked(FragmentConfig.FragmentType, Entity);
@@ -1598,7 +1764,62 @@ void FMassArchetypeData::DebugPrintEntity(FMassEntityHandle Entity, FOutputDevic
 const FMassArchetypeChunk& FMassArchetypeData::DebugGetChunk(const int32 Index) const
 {
 	static FMassArchetypeChunk DummyChunk(0, {}, {});
-	return Chunks.IsValidIndex(Index) ? Chunks[Index] : DummyChunk;
+	if (!Chunks.IsValidIndex(Index))
+	{
+		// The dummy owns no fragment memory, so nothing got acquired - no detector involvement.
+		return DummyChunk;
+	}
+
+	// The returned chunk exposes GetRawMemory(), i.e. this call acquires the whole chunk's fragment memory.
+	if (UNLIKELY(UE::Mass::Debug::GDetectExternalFragmentAccessMode > 0))
+	{
+		DebugCheckExternalAccess(UE::Mass::Debug::EFragmentAccessIntent::Read, /*FragmentType=*/nullptr);
+	}
+	return Chunks[Index];
+}
+
+void FMassArchetypeData::DebugCheckExternalAccess(const UE::Mass::Debug::EFragmentAccessIntent Intent, const UScriptStruct* FragmentType) const
+{
+	using namespace UE::Mass;
+
+	const int32 Mode = Debug::GDetectExternalFragmentAccessMode;
+	if (LIKELY(Mode <= 0))
+	{
+		return;
+	}
+	// Cheap global early-out: with no processing scope or command flush open anywhere, no manager can be mid-window.
+	if (Debug::HasAnyOpenProcessingScope() == false)
+	{
+		return;
+	}
+	// Thread-local early-outs first: framework-marked worker threads are the common case with the detector on.
+	// The identity pointer is only compared, never dereferenced.
+	if (DebugOwnerManagerPtr == nullptr
+		|| FProcessingThreadScope::IsCurrentThreadInside(DebugOwnerManagerPtr)
+		|| Debug::IsCurrentThreadSanctionedForFragmentAccess())
+	{
+		return;
+	}
+
+	// The window state is read through the co-owned block, never through the manager: this thread must not risk
+	// becoming the manager's last owner and running its destructor mid-accessor. A destroyed manager left the
+	// block with no window open, so orphaned archetypes read as "nothing to check".
+	const FProcessingWindowState* WindowState = DebugOwnerWindowState.Get();
+	if (WindowState == nullptr)
+	{
+		return;
+	}
+	// The window kind observed here rides along to the report, which must not re-evaluate it - the window can
+	// legitimately close in between, and a report claiming a closed window helps nobody.
+	const TCHAR* WindowString = WindowState->ProcessingScopeCount.load(std::memory_order_relaxed) > 0
+		? TEXT("processing")
+		: (WindowState->bCommandBufferFlushingInProgress.load(std::memory_order_relaxed) ? TEXT("command-flush") : nullptr);
+	if (WindowString == nullptr)
+	{
+		return;
+	}
+
+	Private::ReportExternalFragmentAccess(*this, Intent, FragmentType, Mode, WindowString);
 }
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1627,6 +1848,10 @@ void FMassArchetypeData::SetDebugColor(const FColor InDebugColor)
 
 void FMassArchetypeData::REMOVEME_GetArrayViewForFragmentInChunk(int32 ChunkIndex, const UScriptStruct* FragmentType, void*& OutChunkBase, int32& OutNumEntities)
 {
+#if WITH_MASSENTITY_DEBUG
+	DebugCheckExternalAccess(UE::Mass::Debug::EFragmentAccessIntent::Write, FragmentType);
+#endif // WITH_MASSENTITY_DEBUG
+
 	const FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 	const int32 FragmentIndex = FragmentIndexMap.FindChecked(FragmentType);
 

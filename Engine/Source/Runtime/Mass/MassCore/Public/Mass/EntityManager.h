@@ -16,6 +16,7 @@
 #include "Mass/EntityRelations.h"
 #include "Mass/SparseElementsStorage.h"
 #include "Mass/CommandBufferPool.h"
+#include "Mass/FragmentAccessDetection.h"
 
 #if WITH_MASSENTITY_DEBUG
 #include "Misc/EnumClassFlags.h"
@@ -142,7 +143,19 @@ public:
 		FScopedProcessing& operator=(FScopedProcessing&&) = delete;
 
 	private:
+		// Bare reference into the manager's co-owned FProcessingWindowState block, deliberately without
+		// co-ownership: whatever keeps a scope alive past its creating stack frame also holds the manager
+		// strongly and destroys the scope first - the executor's dispatch/done tasks and the processing queue's
+		// async cleanup state carry the manager via their FMassExecutionContext member, declared before the
+		// scope-holding member. The co-owned block exists for detector threads that hold no manager reference.
 		std::atomic<int32>& ScopedProcessingCount;
+#if WITH_MASSENTITY_DEBUG
+		// Contributes to the global open-window count that debug detectors use as a cheap early-out. The ordering
+		// makes the global count strictly over-inclusive: member initialization runs before the constructor body,
+		// so the count opens before the manager's counter increments, and member destruction runs after the
+		// destructor body, so it closes after the counter decrements.
+		UE::Mass::Debug::FScopedProcessingWindowCount OpenWindowCount;
+#endif // WITH_MASSENTITY_DEBUG
 	};
 	using FStructInitializationCallback = TFunctionRef<void(void* Fragment, const UScriptStruct& FragmentType)>;
 
@@ -955,7 +968,7 @@ public:
 
 	FScopedProcessing NewProcessingScope()
 	{
-		return FScopedProcessing(ProcessingScopeCount);
+		return FScopedProcessing(ProcessingWindowState->ProcessingScopeCount);
 	}
 
 	/**
@@ -968,7 +981,7 @@ public:
 	 */
 	bool IsProcessing() const
 	{
-		return ProcessingScopeCount > 0;
+		return ProcessingWindowState->ProcessingScopeCount > 0;
 	}
 
 	/**
@@ -980,7 +993,16 @@ public:
 	 */
 	bool IsFlushingCommands() const
 	{
-		return bCommandBufferFlushingInProgress;
+		return ProcessingWindowState->bCommandBufferFlushingInProgress;
+	}
+
+	/**
+	 * The block backing IsProcessing() and IsFlushingCommands(). Debug detectors co-own it so they can evaluate this
+	 * manager's window state without holding a strong reference to the manager itself (see FProcessingWindowState).
+	 */
+	TSharedRef<const UE::Mass::FProcessingWindowState> GetProcessingWindowState() const
+	{
+		return ProcessingWindowState;
 	}
 
 	/**
@@ -1602,7 +1624,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE::Mass::FStorageType* DebugEntityStoragePtr = nullptr;
 #endif // WITH_MASSENTITY_DEBUG
 
-	std::atomic<int32> ProcessingScopeCount = 0;
+	/** Hosts the processing/flush window state; created in the constructor, never reassigned. See FProcessingWindowState. */
+	TSharedRef<UE::Mass::FProcessingWindowState> ProcessingWindowState;
 
 	// the "version" number increased every time an archetype gets added
 	uint32 ArchetypeDataVersion = 0;
@@ -1755,7 +1778,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** A recycling pool of command buffers used by processor tasks (see FMassProcessorTask::DoTask). */
 	UE::Mass::FCommandBufferPool CommandBufferPool;
-	std::atomic<bool> bCommandBufferFlushingInProgress = false;
 	bool bFirstCommandFlush = true;
 
 	enum class EInitializationState : uint8

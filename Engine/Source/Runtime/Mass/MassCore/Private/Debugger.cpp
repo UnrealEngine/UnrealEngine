@@ -14,6 +14,7 @@
 #include "Mass/EntityQuery.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityTrace.h"
+#include "MassProcessingThreadMark.h"
 #include "UObject/StructOnScope.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/MessageDialog.h"
@@ -1153,6 +1154,9 @@ TSharedPtr<FStructOnScope> FMassDebugger::GetFragmentData(const FMassEntityManag
 
 bool FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData)
 {
+	// Debugger reads are sanctioned at any time - the caller accepts potentially torn values mid-processing.
+	const UE::Mass::Debug::FScopedSanctionedFragmentAccess SanctionedAccess;
+
 	if (!EntityManager.IsEntityValid(Entity))
 	{
 		return false;

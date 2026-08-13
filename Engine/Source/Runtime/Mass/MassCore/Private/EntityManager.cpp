@@ -20,6 +20,7 @@
 #include "Mass/TypeManager.h"
 #include "Mass/ProcessingContext.h"
 #include "Mass/ObserverNotificationTypes.h"
+#include "MassProcessingThreadMark.h"
 #include <atomic>
 
 #define CHECK_SYNC_API() testableCheckf(IsProcessing() == false, TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
@@ -83,7 +84,8 @@ template void FMassEntityManager::BatchSetEntityFragmentValues<FStructView>(TCon
 template void FMassEntityManager::BatchSetEntityFragmentValues<FConstStructView>(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TConstArrayView<FConstStructView> FragmentInstanceList);
 
 FMassEntityManager::FMassEntityManager(UObject* InOwner)
-	: ObserverManager(*this)
+	: ProcessingWindowState(MakeShared<UE::Mass::FProcessingWindowState>())
+	, ObserverManager(*this)
 	, TypeManager(new UE::Mass::FTypeManager(*this))
 	, RelationManager(*this)
 	, Owner(InOwner)
@@ -2582,13 +2584,22 @@ void FMassEntityManager::FlushCommands()
 		return;
 	}
 
-	if (bCommandBufferFlushingInProgress == false && IsProcessing() == false)
+	if (ProcessingWindowState->bCommandBufferFlushingInProgress == false && IsProcessing() == false)
 	{
+#if WITH_MASSENTITY_DEBUG
+		// The flush restructures archetype memory on the game thread; synchronous fragment access from executing
+		// command lambdas is sanctioned framework execution, so the flushing thread carries the framework mark.
+		// The flush also counts as an open window for the external-access detector's global early-out; declared
+		// before the flag scope so the early-out closes only after the authoritative flag has been cleared.
+		const UE::Mass::FProcessingThreadScope ProcessingThreadMark(*this);
+		const UE::Mass::Debug::FScopedProcessingWindowCount FlushWindowCount;
+#endif // WITH_MASSENTITY_DEBUG
+
 		ON_SCOPE_EXIT
 		{
-			bCommandBufferFlushingInProgress = false;
+			ProcessingWindowState->bCommandBufferFlushingInProgress = false;
 		};
-		bCommandBufferFlushingInProgress = true;
+		ProcessingWindowState->bCommandBufferFlushingInProgress = true;
 
 		int32 IterationCount = 0;
 		do

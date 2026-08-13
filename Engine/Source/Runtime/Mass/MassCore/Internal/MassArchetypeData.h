@@ -9,6 +9,7 @@
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Mass/Requirements.h"
 #include "Mass/SparseElementsStorage.h"
+#include "MassProcessingThreadMark.h"
 #include "HAL/LowLevelMemTracker.h"
 
 #if UE_MASS_TRACE_ENABLED
@@ -16,11 +17,16 @@
 #endif
 
 struct FMassEntityQuery;
+struct FMassEntityManager;
 struct FMassExecutionContext;
 class FOutputDevice;
 struct FMassArchetypeEntityCollection;
 struct FMassFragmentRequirementDescription;
 struct FMassFragmentRequirements;
+namespace UE::Mass
+{
+	struct FProcessingWindowState;
+}
 
 namespace UE::Mass
 {
@@ -510,6 +516,24 @@ private:
 	mutable bool bSparseElementsBitSetDirty = false;
 
 #if WITH_MASSENTITY_DEBUG
+	/**
+	 * Co-owned view of the owning manager's processing-window state, used by external fragment-access detection.
+	 * Deliberately not a reference to the manager itself, weak or strong: the block outlives the manager harmlessly
+	 * (externally retained FMassArchetypeHandle instances can keep this archetype alive past its manager's
+	 * destruction), and reading it never risks this thread becoming the manager's last owner and running its
+	 * destructor. A destroyed manager leaves the block with no window open, which reads as "nothing to check".
+	 */
+	TSharedPtr<const UE::Mass::FProcessingWindowState> DebugOwnerWindowState;
+
+	/**
+	 * The owner by identity, for thread-local checks that only ever compare the address. Never dereferenced,
+	 * so a stale value after manager destruction is harmless.
+	 */
+	const FMassEntityManager* DebugOwnerManagerPtr = nullptr;
+
+	/** The owning manager's debug name as of this archetype's initialization; report payload only. */
+	FString DebugOwnerName;
+
 	/** Arrays of names the archetype is referred as. */
 	TArray<FName> DebugNames;
 
@@ -835,6 +859,12 @@ public:
 	/** @return string of all debug names combined */
 	FString GetCombinedDebugNamesAsString() const;
 
+	/** @return the owning manager's debug name as captured at this archetype's initialization */
+	const FString& DebugGetOwnerName() const
+	{
+		return DebugOwnerName;
+	}
+
 	/**
 	 * Prints out debug information about the archetype
 	 */
@@ -849,6 +879,32 @@ public:
 	void DebugPrintEntity(FMassEntityHandle Entity, FOutputDevice& Ar, const TCHAR* InPrefix = TEXT("")) const;
 
 	MASSCORE_API const FMassArchetypeChunk& DebugGetChunk(const int32 Index) const;
+
+	/**
+	 * Verifies that handing out a fragment pointer right now is sanctioned: outside any processing or command-flush
+	 * window of the owning manager, on a thread marked as executing Mass framework code for that manager, or under
+	 * an explicit UE::Mass::Debug::FScopedSanctionedFragmentAccess. Reports a violation otherwise, as configured by
+	 * the mass.debug.DetectExternalFragmentAccess console variable (0 disables all checking).
+	 * FragmentType == nullptr means whole-chunk raw memory access. The check sits on this class's
+	 * fragment-pointer-producing accessors, the low-level GetFragmentData overloads included. What escapes it:
+	 * chunk memory read straight off the entity-in-chunk handles (their ChunkRawMemory member is public, and
+	 * GetFragmentConfigs' layout metadata turns it into fragment addresses with no accessor involved), and the
+	 * sparse-element and chunk/shared-fragment accessors, which are deliberately not wired to this check.
+	 */
+	MASSCORE_API void DebugCheckExternalAccess(UE::Mass::Debug::EFragmentAccessIntent Intent, const UScriptStruct* FragmentType) const;
+
+	/**
+	 * Inline gate for DebugCheckExternalAccess at hot acquisition sites: with the detector disabled the cost is one
+	 * global load and a not-taken branch, with no call and no argument setup. The fragment type lookup is sunk into
+	 * the cold branch.
+	 */
+	FORCEINLINE void DebugCheckExternalAccessGated(const UE::Mass::Debug::EFragmentAccessIntent Intent, const int32 FragmentIndex) const
+	{
+		if (UNLIKELY(UE::Mass::Debug::GDetectExternalFragmentAccessMode > 0))
+		{
+			DebugCheckExternalAccess(Intent, FragmentConfigs[FragmentIndex].FragmentType);
+		}
+	}
 #endif // WITH_MASSENTITY_DEBUG
 
 	void SetDebugColor(const FColor InDebugColor);
@@ -868,6 +924,9 @@ public:
 
 	FORCEINLINE void* GetFragmentData(const int32 FragmentIndex, const FMassRawEntityInChunkData RawEntityInChunkHandle) const
 	{
+#if WITH_MASSENTITY_DEBUG
+		DebugCheckExternalAccessGated(UE::Mass::Debug::EFragmentAccessIntent::Write, FragmentIndex);
+#endif
 		return FragmentConfigs[FragmentIndex].GetFragmentData(RawEntityInChunkHandle.ChunkRawMemory, RawEntityInChunkHandle.IndexWithinChunk);
 	}
 
@@ -879,6 +938,9 @@ public:
 	FORCEINLINE void* GetFragmentData(const int32 FragmentIndex, const FMassEntityInChunkDataHandle EntityInChunkHandle) const
 	{
 		checkf(IsValidHandle(EntityInChunkHandle), TEXT("Input FMassRawEntityInChunkData is out of date."));
+#if WITH_MASSENTITY_DEBUG
+		DebugCheckExternalAccessGated(UE::Mass::Debug::EFragmentAccessIntent::Write, FragmentIndex);
+#endif
 		return FragmentConfigs[FragmentIndex].GetFragmentData(EntityInChunkHandle.ChunkRawMemory, EntityInChunkHandle.IndexWithinChunk);
 	}
 
@@ -991,11 +1053,6 @@ protected:
 	void MoveFragmentsToNewLocationInternal(FTransientChunkLocation Target, const FTransientChunkLocation Source, const int32 NumberToMove);
 	void ConfigureFragments(const FMassEntityManager& EntityManager);
 
-	FORCEINLINE void* GetFragmentData(const int32 FragmentIndex, uint8* ChunkRawMemory, const int32 IndexWithinChunk) const
-	{
-		return FragmentConfigs[FragmentIndex].GetFragmentData(ChunkRawMemory, IndexWithinChunk);
-	}
-
 	void BindEntityRequirements(FMassExecutionContext& RunContext, const FMassFragmentIndicesMapping& EntityFragmentsMapping, FMassArchetypeChunk& Chunk, const int32 SubchunkStart, const int32 SubchunkLength);
 	void BindChunkFragmentRequirements(FMassExecutionContext& RunContext, const FMassFragmentIndicesMapping& ChunkFragmentsMapping, FMassArchetypeChunk& Chunk);
 	void BindConstSharedFragmentRequirements(FMassExecutionContext& RunContext, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassFragmentIndicesMapping& ChunkFragmentsMapping);
@@ -1021,6 +1078,14 @@ private:
 
 	int32 AddEntityInternal(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntityInternal(const int32 AbsoluteIndex);
+
+	/**
+	 * Shared per-entity fragment lookup backing the GetFragmentDataForEntity / GetMutableFragmentDataForEntity
+	 * accessor families. Runs the external-access check with the caller's intent on the regular-fragment branch
+	 * only - the sparse-element fallback is outside the detector's coverage.
+	 */
+	void* GetFragmentDataForEntityInternal(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle
+		, UE::Mass::Debug::EFragmentAccessIntent Intent);
 };
 
 
@@ -1147,6 +1212,12 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 		const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType);
 		if (LIKELY(FragmentIndex))
 		{
+#if WITH_MASSENTITY_DEBUG
+			if (UNLIKELY(UE::Mass::Debug::GDetectExternalFragmentAccessMode > 0))
+			{
+				DebugCheckExternalAccess(UE::Mass::Debug::EFragmentAccessIntent::Write, FragmentType);
+			}
+#endif
 			const int32 FragmentTypeSize = FragmentType->GetStructureSize();
 			const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
 			check(FragmentSourceMemory);

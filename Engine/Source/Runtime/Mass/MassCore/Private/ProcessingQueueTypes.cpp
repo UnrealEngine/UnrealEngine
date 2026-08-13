@@ -12,6 +12,7 @@
 #include "MassArchetypeData.h"
 #include "Containers/BitArray.h"
 #include "Mass/EntityQuery.h"
+#include "MassProcessingThreadMark.h"
 
 #define LOCTEXT_NAMESPACE "MassProcessingQueueTypes"
 
@@ -666,6 +667,7 @@ namespace UE::Mass
 
 		FMassEntityManager& EntityManager = ProcessorExecutionContext.GetEntityManagerChecked();
 		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
+		const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManager);
 
 		RunningProcessor->Processor->CallExecute(EntityManager, ProcessorExecutionContext);
 

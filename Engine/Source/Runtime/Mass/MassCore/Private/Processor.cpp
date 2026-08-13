@@ -7,6 +7,7 @@
 #include "Mass/CommandBuffer.h"
 #include "Mass/CommandBufferPool.h"
 #include "Mass/ExecutionContext.h"
+#include "MassProcessingThreadMark.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Mass/QueryExecutor.h"
 
@@ -84,6 +85,7 @@ public:
 		check(EntityManager);
 		FMassEntityManager& EntityManagerRef = *EntityManager.Get();
 		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManagerRef.NewProcessingScope();
+		const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManagerRef);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass Processor Task");
 
