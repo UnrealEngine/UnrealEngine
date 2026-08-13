@@ -3,6 +3,7 @@
 #include "EntityTest.h"
 
 #include "Assets/AssetTypes.h"
+#include "Engine/AssetManager.h"
 #include "Entity.h"
 #include "EntityTestUtils.h"
 #include "EntityVerseEngineSubsystem.h"
@@ -11,6 +12,7 @@
 #include "Runtime/Engine/Classes/Engine/CoreSettings.h"
 #include "SimulationEntity.h"
 #include "TransformEntityComponent.h"
+#include "UObject/ReferenceChainSearch.h"
 #include "Utils/ContentScopeRepository.h"
 
 #include "EntityTestSuite.test_preload_component.gen.ipp"
@@ -5992,14 +5994,15 @@ namespace FEntityTest
 		});
 	}
 
-	// No Client context, should be server only
-	BEGIN_DEFINE_SPEC(FEntityPreloadTestFixture, "SceneGraph.EntityPreloading(NoClient)", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter )
+	BEGIN_DEFINE_SPEC(FEntityPreloadTestFixture, "SceneGraph.EntityPreloading", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 	FEntityTestHelpers::FEntityTestContext* TestContext = nullptr;
 	UWorld* World = nullptr;
-	TMap<FName, verse::entity*> NamesToEntitiesMap;
-	verse::test_preload_component* PreloadComp = nullptr;
+	TMap<FName, TWeakObjectPtr<verse::entity>> NamesToEntitiesMap; // Weak as we trigger GC for tests, will pin when we don't want them destroyed
+	TWeakObjectPtr<verse::test_preload_component> PreloadComp = nullptr;
 
 	TArray<FVerseTask> RunningTasks;
+
+	int32 StreamableDelayFrames = 0; // We set the delay frames cvar to 0. This stores the old value to reset it after the tests are done
 
 #if WITH_EDITOR
 	bool bDoAssetsNeedLoad = false; // Assets are always loaded in editor
@@ -6007,14 +6010,32 @@ namespace FEntityTest
 	bool bDoAssetsNeedLoad = true;
 #endif
 
-	static constexpr int32 UpdateStateTickMax = 1; // Should only need one tick to update a task from running to finish if it finished
-	static constexpr int32 CompletedStateTickMax = 0; // Should not need to tick if a task is finished
+	bool bGCDuringLoad = false;
 
-	static constexpr int32 LoadStepTimeLimit = 1; // Only allow loading one frame at a time for more controlled testing
-	static constexpr int32 MaxLoadTimeLimit = 60 * 30; // 60 fps * 30 seconds = max ticks
+	static constexpr int32 UpdateStateTickMax = 1; // Should only need one tick to update a task from running to finished
+	static constexpr int32 CompletedStateTickMax = 0; // Should not need to tick if a task is already finished
+	static constexpr float LoadStepTimeLimit = 5.f / 1000.f; // 5ms, same value EntityTestUtils uses
+	static constexpr int32 MaxLoadTimeLimit = .1f / LoadStepTimeLimit; // Max 100ms, else warnings are triggered
 	static constexpr bool bUseFullLoadTime = true;
 
-	bool RunAsyncLoadingWithTestChecks_Internal(FVerseTask& PreloadTask, const FString& LineString, const FName TaskName = "parent", const int32 MaxTicks = MaxLoadTimeLimit, const bool bCheckingForFailure = false)
+	static inline const FName ParentKey = "parent";
+	static inline const FName Child1Key = "one";
+	static inline const FName Child2Key = "two";
+	static inline const FName ClientKey = "client";
+	static inline const FName BadKey    = "bad";
+
+	void TickPreload()
+	{
+		if (bGCDuringLoad)
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		}
+
+		// This ticks the Async Loader
+		ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
+	}
+
+	bool RunAsyncLoadingWithTestChecks_Internal(FVerseTask& PreloadTask, const FString& LineString, const FName TaskName = ParentKey, const int32 MaxTicks = MaxLoadTimeLimit, const bool bCheckingForFailure = false)
 	{
 		const FString& TaskString = TaskName.ToString();
 
@@ -6028,18 +6049,24 @@ namespace FEntityTest
 				UTEST_TRUE(*FString::Format(TEXT("Preload Task '{0}' finished in time, {1}"), { TaskString, LineString }), false); // MaxTicks was exceeded
 			}
 
-			ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
-			CurrentTicks += LoadStepTimeLimit;
+			TickPreload();
+			FTSTicker::GetCoreTicker().Tick(LoadStepTimeLimit); // Only verse needs this
+
+			++CurrentTicks;
 		}
+
+		// One last tick just in case (preload is completed, but callbacks may still be waiting)
+		TickPreload();
+		FTSTicker::GetCoreTicker().Tick(LoadStepTimeLimit);
 
 		if (!bCheckingForFailure)
 		{
 			UTEST_TRUE(*FString::Format(TEXT("Preload Task '{0}' did not error, {1}"), { TaskString, LineString }), PreloadTask.GetResult<bool>());
 
-			TSet<FTopLevelAssetPath> AssetsToPreload;
-			NamesToEntitiesMap[TaskName]->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded));
+			TArray<TObjectPtr<UVerseAssetPtr>> AssetsToPreload;
+			NamesToEntitiesMap[TaskName]->CollectReferencedAssets(AssetsToPreload, verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded);
 
-			UTEST_TRUE(*FString::Format(TEXT("Preload Task '{0}' loaded all assets, {1}"), { TaskString, LineString }), AssetsToPreload.IsEmpty());
+			UTEST_TRUE(*FString::Format(TEXT("Preloaded entity '{0}' loaded all assets, {1}"), { TaskString, LineString }), AssetsToPreload.IsEmpty());
 		}
 		else // Using TRUE tests for the log print string to make more sense on what's being tested
 		{
@@ -6047,8 +6074,8 @@ namespace FEntityTest
 
 			if (bDoAssetsNeedLoad) // Assets are always loaded in editor, so this would always fail
 			{
-				TSet<FTopLevelAssetPath> AssetsToPreload;
-				NamesToEntitiesMap[TaskName]->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded));
+				TArray<TObjectPtr<UVerseAssetPtr>> AssetsToPreload;
+				NamesToEntitiesMap[TaskName]->CollectReferencedAssets(AssetsToPreload, verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded);
 
 				UTEST_TRUE(*FString::Format(TEXT("Preload Task '{0}' still has assets to load, {1}"), { TaskString, LineString }), AssetsToPreload.IsEmpty() == false);
 			}
@@ -6056,10 +6083,109 @@ namespace FEntityTest
 
 		return true;
 	}
+
+	// This runs the same GC check as the AfterEach, but we need it here since we clear the entities mid preload!
+	bool RunNativeTests_Internal(TWeakObjectPtr<verse::entity> Entity, const TFunction<void()>& DestructionFunction, const FString& LineString)
+	{
+		// These tests won't run correctly if this is not true
+		// And gating them behind it means nothing will be tested
+		check(bDoAssetsNeedLoad);
+
+		// We can't run the verse version if we GC, the task will get corrupted
+		struct FLoadingStatusBools
+		{
+			bool bFinishedLoading = false;
+			bool bSuccededLoading = false;
+		};
+		TSharedPtr<FLoadingStatusBools> SharedBools = MakeShared<FLoadingStatusBools>();
+
+		const bool bIsPreloading = UE::SceneGraphAPI::PreloadEntityTest(Entity.Get(), verse::Assets::EReferencedAssetsFlags::SkipClientOnly,
+			verse::Assets::FPreloadAssetsAsyncDelegate::CreateLambda([SharedBools](const EAsyncLoadingResult::Type Result)
+			{
+				SharedBools->bFinishedLoading = true;
+				SharedBools->bSuccededLoading = (Result == EAsyncLoadingResult::Succeeded);
+			})
+		);
+
+		UTEST_TRUE(*FString::Format(TEXT("The entities should be preloading assets, {0}"), { LineString }), bIsPreloading);
+
+		TArray<FSoftObjectPath> AssetPaths;
+		GetAssetPaths(Entity.Get(), verse::Assets::EReferencedAssetsFlags::SkipClientOnly, AssetPaths);
+
+		if (DestructionFunction)
+		{
+			DestructionFunction();
+		}
+
+		int32 Ticks = 0;
+		while (SharedBools->bFinishedLoading == false)
+		{
+			TickPreload();
+			if (++Ticks >= MaxLoadTimeLimit)
+			{
+				UTEST_TRUE(*FString::Format(TEXT("The entities loaded in time, {0}"), { LineString }), false);
+			}
+		}
+
+		UTEST_TRUE(FString::Format(TEXT("Preloading Succeded, {0}"), { LineString }), SharedBools->bSuccededLoading);
+
+		FlushAsyncLoading();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+
+		if (DestructionFunction)
+		{
+			bool bSucceded = true;
+			for (const FSoftObjectPath& AssetPath : AssetPaths)
+			{
+				bSucceded &= TestNull(FString::Format(TEXT("Resolving object for Asset {0}, {1}"), { AssetPath.ToString(), LineString }), AssetPath.ResolveObject());
+			}
+
+			return bSucceded;
+		}
+
+		// If no destruction, this should stay valid and its assets should not be GC
+		if (ensure(Entity.IsValid()))
+		{
+			bool bSucceded = true;
+			for (const FSoftObjectPath& AssetPath : AssetPaths)
+			{
+				bSucceded &= TestNotNull(FString::Format(TEXT("Resolving object for Asset {0}, {1}"), { AssetPath.ToString(), LineString }), AssetPath.ResolveObject());
+			}
+
+			if (!bSucceded)
+			{
+				return false;
+			}
+
+			// Running this again just to make sure the SkipLoaded works
+			TArray<TObjectPtr<UVerseAssetPtr>> PreloadedAssets;
+			Entity->CollectReferencedAssets(PreloadedAssets, verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded);
+
+			UTEST_TRUE(*FString::Format(TEXT("All assets should still be loaded, {0}"), { LineString }), PreloadedAssets.IsEmpty());
+		}
+
+		return true;
+	}
+
+	static void GetAssetPaths(const verse::entity *const Entity, const verse::Assets::EReferencedAssetsFlags Flags, TArray<FSoftObjectPath>& OutPaths)
+	{
+		TArray<TObjectPtr<UVerseAssetPtr>> CollectedAssets;
+		Entity->CollectReferencedAssets(CollectedAssets, Flags);
+
+		if (const int32 AssetCount = CollectedAssets.Num())
+		{
+			OutPaths.Reserve(AssetCount);
+			for (UVerseAssetPtr *const Asset : CollectedAssets)
+			{
+				OutPaths.Emplace(Asset->GetSoftObjectPtr().ToSoftObjectPath());
+			}
+		}
+	}
 	END_DEFINE_SPEC(FEntityPreloadTestFixture)
 
 #define LINE_STRING "LINE: " UE_STRINGIZE(__LINE__)
 #define RunAsyncLoadingWithTestChecks(PreloadTask, ...) RunAsyncLoadingWithTestChecks_Internal(PreloadTask, LINE_STRING __VA_OPT__(,) __VA_ARGS__)
+#define RunNativeTests(Entity, DestructionFunction) RunNativeTests_Internal(Entity, DestructionFunction, LINE_STRING)
 
 	void FEntityPreloadTestFixture::Define()
 	{
@@ -6070,41 +6196,41 @@ namespace FEntityTest
 
 			TestContext = new FEntityTestHelpers::FEntityTestContext();
 			World = TestContext->TestWorld;
-			ENTITY_TEST_NOT_NULL(TEXT("World was constructed"), World);
-
-			verse::entity* Entity = NamesToEntitiesMap.Add("parent", NewObject<verse::entity>(World));
-			ENTITY_TEST_NOT_NULL(TEXT("Entity was constructed"), Entity);
-
-			// Some extra names for special tests
-			NamesToEntitiesMap.Add("bad", Entity);
-			NamesToEntitiesMap.Add("client", Entity);
-
-			PreloadComp = FEntityAutomationAccess::CreateComponent<verse::test_preload_component>(Entity);
-			ENTITY_TEST_NOT_NULL(TEXT("PreloadComp was constructed"), PreloadComp);
+			ENTITY_REQUIRES(World);
 
 			// Test if the assets have not actually been loaded in WITH_EDITOR (HORDE)
-			if (!bDoAssetsNeedLoad)
+			TWeakObjectPtr<verse::entity> Entity = NewObject<verse::entity>(World);
+			if (Entity.IsValid())
 			{
-				Entity = NewObject<verse::entity>(World);
-				if (Entity)
+				TWeakObjectPtr<verse::test_preload_component> TempPreloadComp = FEntityAutomationAccess::CreateComponent<verse::test_preload_component>(Entity.Get());
+				if (TempPreloadComp.IsValid())
 				{
-					if (verse::test_preload_component* TempPreloadComp = FEntityAutomationAccess::CreateComponent<verse::test_preload_component>(Entity))
+					UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity.Get()) };
+
+					TempPreloadComp->Initialize(verse::FExecutionContext::GetActiveContext());
+
+					TArray<FSoftObjectPath> AssetPaths;
+					GetAssetPaths(Entity.Get(), verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded, AssetPaths);
+
+					FEntityTestHelpers::RemoveTedsEntityData(Entity.Get());
+					FEntityAutomationAccess::Shutdown(Entity.Get(), World);
+
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+
+					bDoAssetsNeedLoad = AssetPaths.Num() > 0;
+					if (bDoAssetsNeedLoad)
 					{
-						UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity) };
-
-						TempPreloadComp->Initialize(verse::FExecutionContext::GetActiveContext());
-
-						TSet<FTopLevelAssetPath> AssetsToPreload;
-						Entity->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(verse::Assets::EReferencedAssetsFlags::SkipClientOnly | verse::Assets::EReferencedAssetsFlags::SkipLoaded));
-
-						if (AssetsToPreload.IsEmpty() == false)
+						// Should be no loaded assets yet
+						for (const FSoftObjectPath& AssetPath : AssetPaths)
 						{
-							bDoAssetsNeedLoad = true;
+							TestNull(FString::Format(TEXT("Resolving object for Asset {0}, {1}"), { AssetPath.ToString(), LINE_STRING }), AssetPath.ResolveObject());
 						}
 					}
-
-					FEntityTestHelpers::RemoveTedsEntityData(Entity);
-					FEntityAutomationAccess::Shutdown(Entity, World);
+				}
+				else
+				{
+					FEntityTestHelpers::RemoveTedsEntityData(Entity.Get());
+					FEntityAutomationAccess::Shutdown(Entity.Get(), World);
 				}
 			}
 
@@ -6114,12 +6240,38 @@ namespace FEntityTest
 			}
 			else
 			{
+#if WITH_EDITOR
 				AddInfo("Assets have already been loaded before the preload tests ran, we will only test basic flows");
+#else // If we don't have editor, ensure there are assets to load or the tests won't produce accurate results!
+				ENTITY_TEST_TRUE(TEXT("Assets should not already be preloaded"), bDoAssetsNeedLoad);
+#endif
+			}
+
+			Entity = NamesToEntitiesMap.Add(ParentKey, NewObject<verse::entity>(World));
+			ENTITY_REQUIRES(Entity.Get());
+
+			PreloadComp = FEntityAutomationAccess::CreateComponent<verse::test_preload_component>(Entity.Get());
+			ENTITY_REQUIRES(PreloadComp.Get());
+
+			IConsoleVariable *const DelayCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
+			if (DelayCVar)
+			{
+				StreamableDelayFrames = DelayCVar->GetInt();
+				DelayCVar->Set(0, ECVF_SetByCode);
 			}
 		});
 
 		AfterEach([this]()
 		{
+			if (StreamableDelayFrames != 0)
+			{
+				IConsoleVariable *const DelayCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
+				if (DelayCVar)
+				{
+					DelayCVar->Set(StreamableDelayFrames, ECVF_SetByCode);
+				}
+			}
+
 			for (FVerseTask& PreloadTask : RunningTasks)
 			{
 				if (PreloadTask.Active().IsSet())
@@ -6129,49 +6281,178 @@ namespace FEntityTest
 			}
 			RunningTasks.Empty();
 
-			for (auto& [Name, Entity] : NamesToEntitiesMap)
+			TArray<FSoftObjectPath> AssetPaths;
+			if (NamesToEntitiesMap.Num())
 			{
-				FEntityTestHelpers::RemoveTedsEntityData(Entity);
-				FEntityAutomationAccess::Shutdown(Entity, World);
+				if (verse::entity* Entity = NamesToEntitiesMap[ParentKey].Get())
+				{
+					GetAssetPaths(Entity, verse::Assets::EReferencedAssetsFlags::None, AssetPaths);
+				}
+			}
+
+			// Flush any refs the async loader still has and run the ticker just in case (like when an error occurs)
+			FlushAsyncLoading();
+			FTSTicker::GetCoreTicker().Tick(LoadStepTimeLimit);
+
+			for (auto& [Name, WeakEntity] : NamesToEntitiesMap)
+			{
+				if (verse::entity* Entity = WeakEntity.Get())
+				{
+					FEntityTestHelpers::RemoveTedsEntityData(Entity);
+					FEntityAutomationAccess::Shutdown(Entity, World);
+				}
+			}
+			NamesToEntitiesMap.Empty();
+			PreloadComp = nullptr;
+
+			// Clear the loaded assets for the next test!
+			// Don't trigger if the Engine is keeping refs, it will falsely report
+			if (bDoAssetsNeedLoad)
+			{
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+
+				const bool bNoErrors = !HasAnyErrors();
+				for (const FSoftObjectPath& AssetPath : AssetPaths)
+				{
+					UObject* Obj = AssetPath.ResolveObject();
+					if (bNoErrors)
+					{
+						// We don't want to return from this function, so use the base test
+						TestNull(FString::Format(TEXT("Resolving object for Asset {0}, if this fails look in the logs for the ref chain, {1}"), { AssetPath.ToString(), LINE_STRING }), Obj);
+					}
+
+					// Print out any ref chains, just don't error if already printed errors
+					if (Obj)
+					{
+						FReferenceChainSearch Search(Obj, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
+					}
+				}
 			}
 
 			delete TestContext;
 			TestContext = nullptr;
-			PreloadComp = nullptr;
-			NamesToEntitiesMap.Empty();
 			World = nullptr;
 
 			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
 			UE::SceneGraphUtil::RestoreIsEnforcingOneComponentOfATypeDefaults();
-
-			GIsAutomationTesting = true; // Reset this just in case
 		});
 
-		It("PreloadMissingAsset", [this]()
+		It("Verse.PreloadMissingAsset", [this]()
 		{
-			UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+			NamesToEntitiesMap.Add(BadKey, NamesToEntitiesMap[ParentKey]);
+
+			UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[BadKey].Get()) };
 
 			const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 			PreloadComp->BadInitialize(Context); // Add the bad component
 
 			// We deliberately try to load an asset that does not exist, so suppress the one warning
-			AddExpectedMessage(TEXT("/VerseEngineAssets/DoesNotExist"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // The warning only gets trigger once per asset, so this could trigger when the warning does not happen again.
+			AddExpectedMessage(TEXT("/VerseEngineAssets/DoesNotExist"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // The warning only gets triggered once per asset, so this could trigger when the warning does not happen again.
 
 			// Should cause a missing asset warning
 			FVerseTask& BadPreloadTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
-			RunAsyncLoadingWithTestChecks(BadPreloadTask, "bad", MaxLoadTimeLimit, /* bCheckingForFailure */ true);
+			RunAsyncLoadingWithTestChecks(BadPreloadTask, BadKey, MaxLoadTimeLimit, /* bCheckingForFailure */ true);
 		});
 
 		It("PreloadClientAssetOnServer", [this]()
 		{
-			UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+			NamesToEntitiesMap.Add(ClientKey, NamesToEntitiesMap[ParentKey]);
+
+			UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ClientKey].Get()) };
 
 			const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 			PreloadComp->ClientInitialize(Context); // Add the client component
 
+			TStrongObjectPtr<verse::entity> ParentEntity = NamesToEntitiesMap[ParentKey].Pin();
+
 			// The client asset should not be loaded on the server, so there should be nothing to preload
-			FVerseTask& ClientPreloadTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
-			RunAsyncLoadingWithTestChecks(ClientPreloadTask, "client", CompletedStateTickMax);
+			const bool bIsPreloading = UE::SceneGraphAPI::PreloadEntityTest(ParentEntity.Get(), verse::Assets::EReferencedAssetsFlags::SkipClientOnly,
+				verse::Assets::FPreloadAssetsAsyncDelegate{}
+			);
+			ENTITY_TEST_TRUE(TEXT("The entities should not be preloading client assets on the server"), !bIsPreloading);
+		});
+
+		It("GC.PreloadClientAssetOnClient", [this]()
+		{
+			UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
+
+			const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
+			PreloadComp->ClientInitialize(Context); // Add the client component
+
+			TStrongObjectPtr<verse::entity> ParentEntity = NamesToEntitiesMap[ParentKey].Pin();
+			verse::entity* Entity = ParentEntity.Get();
+
+			// We fake running on the client here (no SkipClientOnly)
+			struct FLoadingStatusBools
+			{
+				bool bFinishedLoading = false;
+				bool bSuccededLoading = false;
+			};
+			TSharedPtr<FLoadingStatusBools> SharedBools = MakeShared<FLoadingStatusBools>();
+
+			const bool bIsPreloading = UE::SceneGraphAPI::PreloadEntityTest(Entity, verse::Assets::EReferencedAssetsFlags::None,
+				verse::Assets::FPreloadAssetsAsyncDelegate::CreateLambda([SharedBools](EAsyncLoadingResult::Type Result)
+				{
+					SharedBools->bFinishedLoading = true;
+					SharedBools->bSuccededLoading = (Result == EAsyncLoadingResult::Succeeded);
+				})
+			);
+
+			if (bDoAssetsNeedLoad)
+			{
+				ENTITY_TEST_TRUE(TEXT("The entities should be preloading assets"), bIsPreloading);
+			}
+
+			int32 Ticks = 0;
+			while (SharedBools->bFinishedLoading == false)
+			{
+				TickPreload();
+				if (++Ticks >= MaxLoadTimeLimit)
+				{
+					ENTITY_TEST_TRUE(TEXT("The entities did not load in time"), false);
+				}
+			}
+
+			ENTITY_TEST_TRUE(TEXT("Preloading Succeded"), SharedBools->bSuccededLoading);
+
+			if (bDoAssetsNeedLoad)
+			{
+				TStrongObjectPtr<verse::entity> ClientEntity = NamesToEntitiesMap.Add(ClientKey, Entity->GetEntities()[0]).Pin();
+
+				// Flush any refs the async loader still has
+				FlushAsyncLoading();
+
+				// Run once w/o GC, then again after GC just to make sure
+				TArray<FSoftObjectPath> AssetPaths;
+				for (int32 TestIteration = 0; TestIteration < 2; ++TestIteration)
+				{
+					GetAssetPaths(Entity, verse::Assets::EReferencedAssetsFlags::None,
+						AssetPaths);
+
+					bool bSucceded = true;
+					for (const FSoftObjectPath& AssetPath : AssetPaths)
+					{
+						bSucceded &= TestNotNull(FString::Format(TEXT("Resolving object for Asset {0}, {1}"), { AssetPath.ToString(), LINE_STRING }), AssetPath.ResolveObject());
+					}
+					AssetPaths.Reset();
+
+					// Running this again just to make sure the SkipLoaded works
+					TArray<TObjectPtr<UVerseAssetPtr>> CheckLoadedAssets;
+					Entity->CollectReferencedAssets(CheckLoadedAssets, verse::Assets::EReferencedAssetsFlags::SkipLoaded);
+
+					// Don't want this to return, just report
+					TestTrue(TEXT("Missmatch between direct soft object check and collector function"), CheckLoadedAssets.IsEmpty() == bSucceded);
+
+					if (!bSucceded)
+					{
+						return;
+					}
+
+					ENTITY_TEST_TRUE(TEXT("All assets should still be loaded"), CheckLoadedAssets.IsEmpty());
+
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+				}
+			}
 		});
 
 		// For the tests that just need the default Initialize call
@@ -6179,55 +6460,73 @@ namespace FEntityTest
 		{
 			BeforeEach([this]()
 			{
-				verse::entity* Entity = NamesToEntitiesMap["parent"];
+				verse::entity* Entity = NamesToEntitiesMap[ParentKey].Get();
 				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity) };
 
 				PreloadComp->Initialize(verse::FExecutionContext::GetActiveContext());
 
-				verse::entity* ChildEntity1 = NamesToEntitiesMap.Add("one", Entity->GetEntities()[0]);
-				NamesToEntitiesMap.Add("two", ChildEntity1->GetEntities()[0]);
+				verse::entity* ChildEntity1 = NamesToEntitiesMap.Add(Child1Key, Entity->GetEntities()[0]).Get();
+				NamesToEntitiesMap.Add(Child2Key, ChildEntity1->GetEntities()[0]);
 			});
 
-			It("Basic", [this]()
+			// The verse versions eventually call the native version, so no need to duplicate these
+			It("Verse.Basic", [this]()
 			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
-
-				FVerseTask& PreloadTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(verse::FExecutionContext::GetActiveContext()));
-				RunAsyncLoadingWithTestChecks(PreloadTask);
-			});
-
-			It("DuplicatePreloads", [this]()
-			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
 
 				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 
-				// Preload the same entity to emulate two different verse codes waiting on the preload
+				FVerseTask& PreloadTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
+
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Parent Preload Task created and active"), PreloadTask.Active().IsSet());
+				}
+
+				RunAsyncLoadingWithTestChecks(PreloadTask);
+			});
+
+			It("Verse.DuplicatePreloads", [this]()
+			{
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
+
+				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
+
 				FVerseTask& PreloadTask1 = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
+
+				// If they don't need load, they won't be active
+				// (They will be completed instead, which the RunAsyncLoadingWithTestChecks looks for)
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Parent Preload Task created and active"), PreloadTask1.Active().IsSet());
+				}
+
+				// Preload the same entity again to emulate two different verse codes waiting on the preload
 				FVerseTask& PreloadTask2 = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Extra Preload Task created and active"), PreloadTask2.Active().IsSet());
+				}
+
 				if (!RunAsyncLoadingWithTestChecks(PreloadTask1))
 				{
 					return;
 				}
 
 				// The second should complete when the first does
-				if (!RunAsyncLoadingWithTestChecks(PreloadTask2, "parent", UpdateStateTickMax)) // Max 1 tick to have it finish the callback
+				if (!RunAsyncLoadingWithTestChecks(PreloadTask2, ParentKey, UpdateStateTickMax)) // Max 1 tick to have it finish the callback
 				{
 					return;
 				}
 			
 				// Third preload of the same entity should succeed without error and already be done (no work to do)
-				// Turn off GIsAutomationTesting so we check if the assets are already loaded (normally we always re-load them when testing)
-				GIsAutomationTesting = false;
 				FVerseTask& PreloadTask3 = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
-				GIsAutomationTesting = true;
-
-				RunAsyncLoadingWithTestChecks(PreloadTask3, "parent", CompletedStateTickMax); // Max 0 ticks, should be done
+				RunAsyncLoadingWithTestChecks(PreloadTask3, ParentKey, UpdateStateTickMax); // Max 1 ticks, should not need to load anything, just trigger callback
 			});
 
-			It("PreloadChildren.TopDown.BeforeLoadingAny", [this]()
+			It("Verse.PreloadChildren.TopDown.BeforeLoadingAny", [this]()
 			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
 
 				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 
@@ -6236,22 +6535,22 @@ namespace FEntityTest
 				FVerseTask& PreloadChild2Task = RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild2(Context));
 
 				// When the last child finishes, the others should be done as well
-				if (!RunAsyncLoadingWithTestChecks(PreloadChild2Task, "two"))
+				if (!RunAsyncLoadingWithTestChecks(PreloadChild2Task, Child2Key))
 				{
 					return;
 				}
 
-				if (!RunAsyncLoadingWithTestChecks(PreloadChild1Task, "one", UpdateStateTickMax))
+				if (!RunAsyncLoadingWithTestChecks(PreloadChild1Task, Child1Key, UpdateStateTickMax))
 				{
 					return;
 				}
 
-				RunAsyncLoadingWithTestChecks(PreloadParentTask, "parent", UpdateStateTickMax);
+				RunAsyncLoadingWithTestChecks(PreloadParentTask, ParentKey, UpdateStateTickMax);
 			});
 
-			It("PreloadChildren.BottomUp.BeforeLoadingAny", [this]()
+			It("Verse.PreloadChildren.BottomUp.BeforeLoadingAny", [this]()
 			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
 
 				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 
@@ -6260,50 +6559,54 @@ namespace FEntityTest
 				FVerseTask& PreloadParentTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
 
 				// When the parent finishes, the others should be done as well
-				if (!RunAsyncLoadingWithTestChecks(PreloadParentTask, "parent"))
+				if (!RunAsyncLoadingWithTestChecks(PreloadParentTask, ParentKey))
 				{
 					return;
 				}
 
-				if (!RunAsyncLoadingWithTestChecks(PreloadChild1Task, "one", UpdateStateTickMax))
+				if (!RunAsyncLoadingWithTestChecks(PreloadChild1Task, Child1Key, UpdateStateTickMax))
 				{
 					return;
 				}
 
-				RunAsyncLoadingWithTestChecks(PreloadChild2Task, "two", UpdateStateTickMax);
+				RunAsyncLoadingWithTestChecks(PreloadChild2Task, Child2Key, UpdateStateTickMax);
 			});
 
-			It("PreloadChildren.TopDown.WhileLoading", [this]()
+			It("Verse.PreloadChildren.TopDown.WhileLoading", [this]()
 			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
 
 				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 
 				int32 ParentMaxPreloadTime = MaxLoadTimeLimit;
 				FVerseTask& PreloadParentTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
-				ENTITY_TEST_TRUE(TEXT("Parent Preload Task created and active"), PreloadParentTask.Active().IsSet());
 
-				ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
+				// If they don't need load, they won't be active
+				// (They will be completed instead, which the RunAsyncLoadingWithTestChecks looks for)
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Parent Preload Task created and active"), PreloadParentTask.Active().IsSet());
+				}
+
+				TickPreload();
 
 				// The parent will be doing most/all of the loading, so just allow a single update tick
 				int32 Child1MaxPreloadTime = UpdateStateTickMax;
 				FVerseTask* PreloadChild1Task;
 				if (bDoAssetsNeedLoad)
 				{
-					GIsAutomationTesting = false;
 					PreloadChild1Task = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild1(Context)));
-					GIsAutomationTesting = true;
 
 					// Parents should load its children as well, so if it's completed, so they should be too
 					if (PreloadParentTask.Completed().IsSet())
 					{
 						// Update the child state before checking completed
-						if (!RunAsyncLoadingWithTestChecks(*PreloadChild1Task, "one", UpdateStateTickMax))
+						if (!RunAsyncLoadingWithTestChecks(*PreloadChild1Task, Child1Key, UpdateStateTickMax))
 						{
 							return;
 						}
 
-						// When we check this again below, it should already be completed
+						// When we check this again below, it should already be completed (It was updated above)
 						Child1MaxPreloadTime = CompletedStateTickMax;
 					}
 					else if (PreloadChild1Task->Completed().IsSet())
@@ -6311,7 +6614,7 @@ namespace FEntityTest
 						Child1MaxPreloadTime = CompletedStateTickMax;
 
 						// If child one completed, then so should the parent as they share the same asset
-						if (!RunAsyncLoadingWithTestChecks(PreloadParentTask, "parent", UpdateStateTickMax))
+						if (!RunAsyncLoadingWithTestChecks(PreloadParentTask, ParentKey, UpdateStateTickMax))
 						{
 							return;
 						}
@@ -6326,30 +6629,27 @@ namespace FEntityTest
 				else
 				{
 					PreloadChild1Task = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild1(Context)));
-					ENTITY_TEST_TRUE(TEXT("Child 1 Preload Task created and active"), PreloadChild1Task->Active().IsSet());
 				}
 
-				ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
+				TickPreload();
 
 				// The parent will be doing most/all of the loading, so just allow a single update tick
 				int32 Child2MaxPreloadTime = UpdateStateTickMax;
 				FVerseTask* PreloadChild2Task;
 				if (bDoAssetsNeedLoad)
 				{
-					GIsAutomationTesting = false;
 					PreloadChild2Task = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild2(Context)));
-					GIsAutomationTesting = true;
 
 					// If Child 1 is completed so should Child 2
 					if (PreloadChild1Task->Completed().IsSet() || PreloadChild2Task->Completed().IsSet())
 					{
 						// Update the child state before checking completed
-						if (!RunAsyncLoadingWithTestChecks(*PreloadChild2Task, "two", UpdateStateTickMax))
+						if (!RunAsyncLoadingWithTestChecks(*PreloadChild2Task, Child2Key, UpdateStateTickMax))
 						{
 							return;
 						}
 
-						// When we check this again below, it should already be completed
+						// When we check this again below, it should already be completed (already updated it above)
 						Child2MaxPreloadTime = CompletedStateTickMax;
 					}
 					else
@@ -6360,119 +6660,207 @@ namespace FEntityTest
 				else
 				{
 					PreloadChild2Task = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild2(Context)));
-					ENTITY_TEST_TRUE(TEXT("Child 2 Preload Task created and active"), PreloadChild2Task->Active().IsSet());
 				}
 
 				// When the parent finishes, the others should be done as well
-				if (!RunAsyncLoadingWithTestChecks(PreloadParentTask, "parent", ParentMaxPreloadTime))
+				if (!RunAsyncLoadingWithTestChecks(PreloadParentTask, ParentKey, ParentMaxPreloadTime))
 				{
 					return;
 				}
 
-				if (!RunAsyncLoadingWithTestChecks(*PreloadChild1Task, "one", Child1MaxPreloadTime))
+				if (!RunAsyncLoadingWithTestChecks(*PreloadChild1Task, Child1Key, Child1MaxPreloadTime))
 				{
 					return;
 				}
 
-				RunAsyncLoadingWithTestChecks(*PreloadChild2Task, "two", Child2MaxPreloadTime);
+				RunAsyncLoadingWithTestChecks(*PreloadChild2Task, Child2Key, Child2MaxPreloadTime);
 			});
 
-			It("PreloadChildren.BottomUp.WhileLoading", [this]()
+			It("Verse.PreloadChildren.BottomUp.WhileLoading", [this]()
 			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
 
 				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 
 				FVerseTask& PreloadChild2Task = RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild2(Context));
-				ENTITY_TEST_TRUE(TEXT("Child 2 Preload Task running"), PreloadChild2Task.Active().IsSet());
 
-				ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
+				// If they don't need load, they won't be active
+				// (They will be completed instead, which the RunAsyncLoadingWithTestChecks looks for)
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Child 2 Preload Task running"), PreloadChild2Task.Active().IsSet());
+				}
+
+				TickPreload();
 
 				FVerseTask* PreloadChild1Task;
 				if (bDoAssetsNeedLoad)
 				{
-					GIsAutomationTesting = false;
 					PreloadChild1Task = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild1(Context)));
-					GIsAutomationTesting = true;
+
+					ENTITY_TEST_TRUE(TEXT("Child 1 Preload Task running"), PreloadChild1Task->Active().IsSet());
 				}
 				else
 				{
 					PreloadChild1Task = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild1(Context)));
 				}
 
-				ENTITY_TEST_TRUE(TEXT("Child 1 Preload Task running"), PreloadChild1Task->Active().IsSet());
-
-				ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
-
-
+				TickPreload();
 				FVerseTask* PreloadParentTask;
 				if (bDoAssetsNeedLoad)
 				{
-					GIsAutomationTesting = false;
 					PreloadParentTask = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context)));
-					GIsAutomationTesting = true;
+
+					ENTITY_TEST_TRUE(TEXT("Parent Preload Task running"), PreloadParentTask->Active().IsSet());
 				}
 				else
 				{
 					PreloadParentTask = &(RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context)));
 				}
 
-				ENTITY_TEST_TRUE(TEXT("Parent Preload Task running"), PreloadParentTask->Active().IsSet());
-
 				// When the parent finishes, the others should be done as well
-				if (!RunAsyncLoadingWithTestChecks(*PreloadParentTask, "parent"))
+				if (!RunAsyncLoadingWithTestChecks(*PreloadParentTask, ParentKey))
 				{
 					return;
 				}
 
-				if (!RunAsyncLoadingWithTestChecks(*PreloadChild1Task, "one", UpdateStateTickMax))
+				if (!RunAsyncLoadingWithTestChecks(*PreloadChild1Task, Child1Key, UpdateStateTickMax))
 				{
 					return;
 				}
 
-				RunAsyncLoadingWithTestChecks(PreloadChild2Task, "two", UpdateStateTickMax);
+				RunAsyncLoadingWithTestChecks(PreloadChild2Task, Child2Key, UpdateStateTickMax);
 			});
 
-			It("PreloadChildren.BottomUp.AfterEachLoaded", [this]()
+			It("Verse.PreloadChildren.BottomUp.AfterEachLoaded", [this]()
 			{
-				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap["parent"]) };
+				UContentScopeRepository::FScopeGuard ScopeGuard{ UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(NamesToEntitiesMap[ParentKey].Get()) };
 
 				const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 
 				FVerseTask& PreloadChild2Task = RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild2(Context));
-				if (!RunAsyncLoadingWithTestChecks(PreloadChild2Task, "two"))
+
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Child 2 Preload Task running"), PreloadChild2Task.Active().IsSet());
+				}
+
+				if (!RunAsyncLoadingWithTestChecks(PreloadChild2Task, Child2Key))
 				{
 					return;
 				}
 
 				FVerseTask& PreloadChild1Task = RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild1(Context));
-				ENTITY_TEST_TRUE(TEXT("Child 1 Preload Task running"), PreloadChild1Task.Active().IsSet());
+
+				// If they don't need load, they won't be active
+				// (They will be completed instead, which the RunAsyncLoadingWithTestChecks looks for)
+				if (bDoAssetsNeedLoad)
+				{
+					ENTITY_TEST_TRUE(TEXT("Child 1 Preload Task running"), PreloadChild1Task.Active().IsSet());
+				}
 
 				// Check child 2 won't preload again
-				GIsAutomationTesting = false;
 				FVerseTask& PreloadChild2Task2 = RunningTasks.Emplace_GetRef(PreloadComp->PreloadChild2(Context));
-				GIsAutomationTesting = true;
-
-				if (!RunAsyncLoadingWithTestChecks(PreloadChild2Task2, "two", CompletedStateTickMax))
+				if (!RunAsyncLoadingWithTestChecks(PreloadChild2Task2, Child2Key, UpdateStateTickMax))
 				{
 					return;
 				}
 
-				if (!RunAsyncLoadingWithTestChecks(PreloadChild1Task, "one"))
+				if (!RunAsyncLoadingWithTestChecks(PreloadChild1Task, Child1Key))
 				{
 					return;
 				}
 
-				// Checking that everything is completed, so don't need to check if editor (it should always complete in editor, the opposite of the Basic test)
-				GIsAutomationTesting = false;
+				// The Parent and Child 1 share the same asset, so the parent should not need to load anything, just an update tick
 				FVerseTask& PreloadParentTask = RunningTasks.Emplace_GetRef(PreloadComp->PreloadEntity(Context));
-				GIsAutomationTesting = true;
+				RunAsyncLoadingWithTestChecks(PreloadParentTask, ParentKey, UpdateStateTickMax);
+			});
 
-				// The Parent and Child 1 share the same asset, so the parent should not need to run
-				RunAsyncLoadingWithTestChecks(PreloadParentTask, "parent", CompletedStateTickMax);
+			// All tests run the GC after, but we want these to do both
+			Describe({ "GC.AfterPreload", "GC.DuringPreload" }, [this](const int32 Iterator)
+			{
+				BeforeEach([this, Iterator]()
+				{
+					bGCDuringLoad = Iterator > 0;
+				});
+
+				AfterEach([this]()
+				{
+					bGCDuringLoad = false; // Reset this just in case
+				});
+
+				It("Basic", [this]()
+				{
+					if (!bDoAssetsNeedLoad)
+					{
+						AddInfo("Skipping GC tests, they require the assets to not already be loaded");
+						return;
+					}
+
+					TStrongObjectPtr<verse::entity> ParentEntity = NamesToEntitiesMap[ParentKey].Pin();
+					TStrongObjectPtr<verse::entity> Child1Entity = NamesToEntitiesMap[Child1Key].Pin();
+					TStrongObjectPtr<verse::entity> Child2Entity = NamesToEntitiesMap[Child2Key].Pin();
+					if (!RunNativeTests(ParentEntity.Get(), nullptr))
+					{
+						return;
+					}
+
+					TArray<FSoftObjectPath> AssetPaths;
+					GetAssetPaths(ParentEntity.Get(), verse::Assets::EReferencedAssetsFlags::SkipClientOnly, AssetPaths);
+					ENTITY_TEST_EQUAL(TEXT("There should be 3 referenced assets, one for each entity"), AssetPaths.Num(), 3); // Parent, Child1, Child2
+
+					for (const FSoftObjectPath& AssetPath : AssetPaths)
+					{
+						TestNotNull(FString::Format(TEXT("Resolving object for Asset {0}"), { AssetPath.ToString() }), AssetPath.ResolveObject());
+					}
+				});
+
+				It("EntityCleanup", [this]()
+				{
+					if (!bDoAssetsNeedLoad)
+					{
+						AddInfo("Skipping GC tests, they require the assets to not already be loaded");
+						return;
+					}
+
+					// All the entities should be destroyed when the parent is
+					auto DestructionFunction = [this]()
+					{
+						for (auto& [Name, OldEntity] : NamesToEntitiesMap)
+						{
+							FEntityTestHelpers::RemoveTedsEntityData(OldEntity.Get());
+							FEntityAutomationAccess::Shutdown(OldEntity.Get(), World);
+						}
+						NamesToEntitiesMap.Reset();
+					};
+
+					RunNativeTests(NamesToEntitiesMap[ParentKey].Get(), DestructionFunction);
+				});
+
+				It("ComponentCleanup", [this]()
+				{
+					if (!bDoAssetsNeedLoad)
+					{
+						AddInfo("Skipping GC tests, they require the assets to not already be loaded");
+						return;
+					}
+
+					auto DestructionFunction = [this]()
+					{
+						verse::entity* ChildEntity2 = NamesToEntitiesMap[Child2Key].Get();
+						verse::component* Component = ChildEntity2->GetComponents()[0];
+						FEntityAutomationAccess::RemoveComponent(ChildEntity2, Component);
+					};
+
+					TStrongObjectPtr<verse::entity> ParentEntity = NamesToEntitiesMap[ParentKey].Pin();
+					TStrongObjectPtr<verse::entity> ChildEntity1 = NamesToEntitiesMap[Child1Key].Pin();
+					TStrongObjectPtr<verse::entity> ChildEntity2 = NamesToEntitiesMap[Child2Key].Pin();
+					RunNativeTests(ChildEntity2.Get(), DestructionFunction);
+				});
 			});
 		});
 	}
+#undef RunNativeTests
 #undef RunAsyncLoadingWithTestChecks
 #undef LINE_STRING
 

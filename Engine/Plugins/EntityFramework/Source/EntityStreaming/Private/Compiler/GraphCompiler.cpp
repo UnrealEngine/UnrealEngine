@@ -257,11 +257,21 @@ int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InPa
 	}
 
 	// Gather referenced assets
-	FForEachEntityComponentHelper::ForEachComponent(InEntity, [&EntityDesc](TNotNull<const verse::component*> Component)
-	{		
-		verse::Assets::GetReferencedAssets(Component, EntityDesc.Assets);
+	TArray<TObjectPtr<UVerseAssetPtr>> CollectedAssets;
+	FForEachEntityComponentHelper::ForEachComponent(InEntity, [&CollectedAssets](TNotNull<const verse::component*> Component)
+	{
+		verse::Assets::CollectReferencedAssets(Component, CollectedAssets);
 		return true;
 	});
+	
+	if (const int32 AssetCount = CollectedAssets.Num())
+	{
+		EntityDesc.Assets.Reserve(AssetCount);
+		for (UVerseAssetPtr* Asset : CollectedAssets)
+		{
+			EntityDesc.Assets.AddUnique(Asset->GetSoftObjectPtr().ToSoftObjectPath().GetAssetPath());
+		}
+	}
 
 	// Keep the graph in local space, but ignoring the container entity transform
 	if (InParentDescIndex != INDEX_NONE)

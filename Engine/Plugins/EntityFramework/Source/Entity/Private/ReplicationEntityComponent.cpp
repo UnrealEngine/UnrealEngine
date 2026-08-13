@@ -403,6 +403,7 @@ void replication_component::OnEntityPostNetInit()
 		entity* ParentEntity = FindInitialParent(Entity);
 		if (ParentEntity)
 		{
+			// If this happens to be called twice with the same entity, they will not be duplicated (The preloading callback and then this)
 			ParentEntity->AddEntitiesNative({Entity});
 		}
 		else
@@ -449,39 +450,34 @@ bool replication_component::PreloadAllAssets()
 		});
 	}
 
-	const TWeakObjectPtr<replication_component> WeakRepComponent = this;
-	const TWeakObjectPtr<entity> WeakEntity = Entity;
-	FLoadAssetAsyncDelegate FinishedLoadingCallback = FLoadAssetAsyncDelegate::CreateLambda([WeakRepComponent, WeakEntity](const FTopLevelAssetPath& InAssetPath, UObject* InObject, const EAsyncLoadingResult::Type InResult)
+	TWeakObjectPtr<entity> WeakEntity = Entity;
+	const verse::Assets::FPreloadAssetsAsyncDelegate EntityFinishedLoadingCallback = verse::Assets::FPreloadAssetsAsyncDelegate::CreateWeakLambda(this, [this, WeakEntity](const EAsyncLoadingResult::Type InResult)
 	{
-		// If this becomes invalid, then the component is probably gone, so we should not need to clear the running bool
-		if (WeakRepComponent.IsValid())
+		bRunningAsyncLoadRequests = false;
+
+		if (WeakEntity.IsValid() == false)
 		{
-			if (WeakEntity.IsValid())
-			{
-				entity* Entity = WeakEntity.Get();
-				if (InResult != EAsyncLoadingResult::Succeeded)
-				{
-					UE_LOGF(LogNetEntity, Warning, "replication_component::PreloadAllAssets failed preloading assets for entity: %ls.", *GetNameSafe(Entity));
-				}
+			return;
+		}
 
-				entity* ParentAsOuter = UE::SceneGraphUtil::Private::FindInitialParent(Entity);
-				if (ensureMsgf(ParentAsOuter, TEXT("Missing entity outer to attach to for entity: %s!"), *GetNameSafe(Entity)))
-				{
-					ParentAsOuter->AddEntitiesNative({ Entity });
-				}
-			}
+		verse::entity *const LoadedEntity = WeakEntity.Get();
+		if (InResult != EAsyncLoadingResult::Succeeded)
+		{
+			UE_LOGF(LogNetEntity, Warning, "replication_component::PreloadAllAssets failed preloading assets for entity: %ls.", *GetNameSafe(LoadedEntity));
+		}
 
-			WeakRepComponent->bRunningAsyncLoadRequests = false;
+		// We know root entities won't get here, so the LoadedEntity must have a parent
+		entity *const ParentAsOuter = UE::SceneGraphUtil::Private::FindInitialParent(LoadedEntity);
+		if (ensureMsgf(ParentAsOuter, TEXT("Only root entities can be parentless. Entity: %s with Outer: %s is not setup correctly."), *GetNameSafe(LoadedEntity), *GetNameSafe(LoadedEntity->GetOuter())))
+		{
+			// If this happens to be called twice with the same entity, they will not be duplicated
+			ParentAsOuter->AddEntitiesNative({ LoadedEntity });
 		}
 	});
 
-	// Start async loading requests
-	TSet<FTopLevelAssetPath> AssetsToPreload;
-	Entity->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(verse::Assets::EReferencedAssetsFlags::SkipLoaded));
+	bRunningAsyncLoadRequests = UE::SceneGraphAPI::PreloadEntityNative(Entity.Get(), EntityFinishedLoadingCallback);
+	UE_LOGF(LogNetEntity, Verbose, "replication_component::PreloadAllAssets entity: %ls %ls preload assets", *GetNameSafe(Entity), bRunningAsyncLoadRequests ? TEXT("is") : TEXT("is not"));
 
-	UE_LOGF(LogNetEntity, Verbose, "replication_component::PreloadAllAssets entity: %ls will preload %i assets",  *GetNameSafe(Entity), AssetsToPreload.Num());
-
-	bRunningAsyncLoadRequests = verse::Assets::PreloadAssets(AssetsToPreload, FinishedLoadingCallback);
 	return bRunningAsyncLoadRequests;
 }
 
@@ -524,8 +520,8 @@ bool replication_component::RegisterComponentToEntity(verse::component* Componen
 	return bWasAdded;
 }
 
- bool replication_component::PreloadComponentAssets(verse::component* Component)
- {
+bool replication_component::PreloadComponentAssets(verse::component* Component)
+{
 	if (!bEnableNetAsyncLoading)
 	{
 		return false;
@@ -533,7 +529,7 @@ bool replication_component::RegisterComponentToEntity(verse::component* Componen
 
 	TWeakObjectPtr<entity> WeakEntity = Entity;
 	TWeakObjectPtr<component> WeakComponent = Component;
-	FLoadAssetAsyncDelegate FinishedLoadingCallback = FLoadAssetAsyncDelegate::CreateLambda([WeakEntity, WeakComponent](const FTopLevelAssetPath& InAssetPath, UObject* InObject, const EAsyncLoadingResult::Type InResult)
+	verse::Assets::FPreloadAssetsAsyncDelegate FinishedLoadingCallback = verse::Assets::FPreloadAssetsAsyncDelegate::CreateLambda([WeakEntity, WeakComponent](const EAsyncLoadingResult::Type InResult)
 	{
 		if (WeakEntity.IsValid() && WeakComponent.IsValid())
 		{
@@ -542,15 +538,20 @@ bool replication_component::RegisterComponentToEntity(verse::component* Componen
 				UE_LOGF(LogNetEntity, Warning, "replication_component::OnDynamicComponentNetInit failed preloading assets for component: %ls in entity: %ls.", *WeakComponent->GetName(), *WeakEntity->GetName());
 			}
 
-			if (replication_component* RepComp = WeakEntity->GetComponentByType<replication_component>())
+			// Avoid adding it twice and getting an error
+			if (WeakEntity->HasComponentOfType(WeakComponent->GetComponentKeyType()) == false)
 			{
-				RepComp->RegisterComponentToEntity(WeakComponent.Get());
+				if (replication_component* RepComp = WeakEntity->GetComponentByType<replication_component>())
+				{
+					RepComp->RegisterComponentToEntity(WeakComponent.Get());
+				}
 			}
 		}
 	});
 
-	TSet<FTopLevelAssetPath> AssetsToPreload;
-	verse::Assets::CollectReferencedAssets(Component, AssetsToPreload, verse::Assets::EReferencedAssetsFlags::SkipLoaded);
+	// No SkipLoaded, we need to make sure to reference all the assets the component needs so they are not GCed.
+	TArray<TObjectPtr<UVerseAssetPtr>> AssetsToPreload;
+	verse::Assets::CollectReferencedAssets(Component, AssetsToPreload);
 	return verse::Assets::PreloadAssets(AssetsToPreload, FinishedLoadingCallback);
 }
 

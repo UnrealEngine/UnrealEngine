@@ -493,26 +493,27 @@ UE_API TNonNullPtr<verse::asset> MakeAsset(verse::subtype<verse::asset> AssetTyp
 UE_API TNonNullPtr<verse::texture> MakeTextureAsset(verse::string const& AssetPath, double Width, double Height);
 
 /**
- * Return the referenced assets from the specified object, including all references from subobjects.
- * @param InRootObject: The object to find verse assets in.
- * @param OutReferencedAssets: Array to which we append the list of assets found in the passed object.
- * @param Flags: The flags that determine what assets to retrieve, @see EReferencedAssetsFlags.
+ * Collects the referenced assets from the specified object, including all references from subobjects.
+ * @param InRootObject: The object to find the verse assets for.
+ * @param OutReferencedAssets: An array in which to append all found assets.
+ * @param Flags: The flags that determine what assets to consider, @see EReferencedAssetsFlags.
  */
-UE_API bool GetReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<FTopLevelAssetPath>& OutReferencedAssets, EReferencedAssetsFlags Flags = EReferencedAssetsFlags::None);
+UE_API void CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<TObjectPtr<UVerseAssetPtr>>& OutReferencedAssets, EReferencedAssetsFlags Flags = EReferencedAssetsFlags::None);
 
 /**
- * Finds all referenced assets from the specified object, including all references from subobjects and add them to the set.
- * @param InRootObject: The object to find verse assets in.
- * @param OutReferencedAssets: A set in which to append all found assets.
- * @param Flags: The flags that determine what assets to retrieve, @see EReferencedAssetsFlags.
+ * Delegate that is used by PreloadAssets to notify that the assets have been preloaded.
+ * @param EAsyncLoadingResult::Type Result of the preload request.
  */
-UE_API void CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TSet<FTopLevelAssetPath>& OutReferencedAssets, EReferencedAssetsFlags Flags = EReferencedAssetsFlags::None);
+DECLARE_DELEGATE_OneParam(FPreloadAssetsAsyncDelegate, EAsyncLoadingResult::Type /*Result*/);
 
 /**
- * Loads all the passed in assets, calling OnAssetLoadedCallback once the last asset is loaded or an error occurred.
+ * Loads all the passed in assets, calling OnAssetsLoadedCallback once the last asset is loaded or an error occurred. NOTE: This can return false and still call the callback! (It loaded all assets before returning from the function)
+ * @param AssetsToPreload The assets to trigger preloading on.
+ * @param OnAssetsLoadedCallback The callback to trigger once all assets are loaded.
+ *
+ * @return If preloading started or not.
  */
-UE_API bool PreloadAssets(const TSet<FTopLevelAssetPath>& AssetsToPreload, const FLoadAssetAsyncDelegate& OnAssetLoadedCallback);
-
+UE_API bool PreloadAssets(const TArray<TObjectPtr<UVerseAssetPtr>>& AssetsToPreload, const FPreloadAssetsAsyncDelegate& OnAssetsLoadedCallback);
 } // namespace Assets
 } // namespace verse
 

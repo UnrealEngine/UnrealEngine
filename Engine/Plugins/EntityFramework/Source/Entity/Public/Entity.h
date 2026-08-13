@@ -51,6 +51,12 @@ namespace verse
 	namespace Assets
 	{
 		enum class EReferencedAssetsFlags : uint8;
+		
+		/**
+		 * Delegate that is used by PreloadAssets to notify that the assets have been preloaded.
+		 * @param EAsyncLoadingResult::Type Result of the preload request.
+		 */
+		DECLARE_DELEGATE_OneParam(FPreloadAssetsAsyncDelegate, EAsyncLoadingResult::Type /*Result*/);
 	}
 }
 
@@ -564,10 +570,10 @@ public:
 
 	/**
 	 * Gets the assets of every component on the entity and all of its children entities.
-	 * @param OutReferencedAssets A set in which to append all found assets.
-	 * @param ReferenceFlags Determines what assets to retrieve, @see verse::Assets::EReferencedAssetsFlags.
+	 * @param OutReferencedAssets An array in which to append all found assets, will NOT be unique if entities have the same asset.
+	 * @param Flags The flags that determine what assets to consider, @see EReferencedAssetsFlags.
 	 */
-	ENTITY_API void CollectReferencedAssets(TSet<FTopLevelAssetPath>& OutReferencedAssets, uint8 ReferenceFlags = 0) const;
+	ENTITY_API void CollectReferencedAssets(TArray<TObjectPtr<UVerseAssetPtr>>& OutReferencedAssets, verse::Assets::EReferencedAssetsFlags Flags) const;
 
 #if WITH_EDITOR
 public:
@@ -1339,21 +1345,17 @@ namespace UE::SceneGraphAPI
 	 */
 	ENTITY_API EAddEntityResult CanCreateEntities(TNotNull<TSubclassOf<verse::entity>> ParentClass, TNotNull<TSubclassOf<verse::entity>> ChildClass);
 
-
 	/**
-	 * Delegate that is used by PreloadEntityNative to notify that an entity has been preloaded
-	 * @param pointer to the entity that has been preloaded. Could be null if the entity itself got destroyed by the time preload is completed
-	 * @param EAsyncLoadingResult::Type Result of the preload request
+	 * Gets the assets for every component on the entity and all of its children entities and preloads them and stores refs to them in the verse assets. If this runs on the server, it will skip any client-only assets. NOTE: This can return false and still call the callback! (It loaded all assets before returning from the function)
+	 * @param Entity The entity that will be queried for assets.
+	 * @param FinishedLoadingCallback Callback that will be called once the assets for this entity are loaded.
 	 */
-	DECLARE_DELEGATE_TwoParams(FEntityLoadAsyncDelegate, const verse::entity* /*Entity*/, EAsyncLoadingResult::Type /*Result*/);
+	ENTITY_API bool PreloadEntityNative(TNonNullPtr<const verse::entity> Entity, const verse::Assets::FPreloadAssetsAsyncDelegate& FinishedLoadingCallback);
 
-	/**
-	 * Gets the assets that can be loaded on the server of every component on the entity and all of its children entities and loads any that are not in memory.
-	 * @param Entity The entity that will be queried for assets
-	 * @param AssetFlags The referenced asset flags to filter the assets 
-	 * @param FinishedLoadingCallback Callback that will be called once the assets for this entity are loaded
-	 */
-	ENTITY_API bool PreloadEntityNative(TNotNull<const verse::entity*> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, FEntityLoadAsyncDelegate FinishedLoadingCallback);
+#if WITH_AUTOMATION_WORKER
+	// Special version allowing us to test server/client loading explicitly (since tests can run w/ and w/o a server)
+	ENTITY_API bool PreloadEntityTest(TNonNullPtr<const verse::entity> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, const verse::Assets::FPreloadAssetsAsyncDelegate& FinishedLoadingCallback);
+#endif
 
 	/**
 	 * Sets the Verse access specifier of the field that owns the given subobject, recording the
@@ -1369,7 +1371,7 @@ namespace UE::SceneGraphAPI
 	 */
 	UE_INTERNAL
 	ENTITY_API void EditOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec);
-}
+} // UE::SceneGraphAPI
 
 #if WITH_EDITOR
 namespace UE::EntityOverrideHelpers

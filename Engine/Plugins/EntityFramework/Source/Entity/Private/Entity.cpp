@@ -3880,7 +3880,7 @@ bool entity::IsValidParent(TNonNullPtr<verse::entity> Entity) const
 	return true;
 }
 
-void entity::CollectReferencedAssets(TSet<FTopLevelAssetPath>& OutReferencedAssets, const uint8 ReferenceFlags) const
+void entity::CollectReferencedAssets(TArray<TObjectPtr<UVerseAssetPtr>>& OutReferencedAssets, const verse::Assets::EReferencedAssetsFlags Flags) const
 {
 	TArray<TNonNullPtr<const verse::entity>> Entities{ this };
 	int32 EntityIndex = 0;
@@ -3888,9 +3888,9 @@ void entity::CollectReferencedAssets(TSet<FTopLevelAssetPath>& OutReferencedAsse
 	do
 	{
 		const verse::entity* CurrentEntity = Entities[EntityIndex];
-		FForEachEntityComponentHelper::ForEachComponent(CurrentEntity, [&OutReferencedAssets, ReferenceFlags](TNotNull<const verse::component*> Component)
+		FForEachEntityComponentHelper::ForEachComponent(CurrentEntity, [&OutReferencedAssets, Flags](TNotNull<const verse::component*> Component)
 		{
-			verse::Assets::CollectReferencedAssets(Component, OutReferencedAssets, static_cast<verse::Assets::EReferencedAssetsFlags>(ReferenceFlags));
+			verse::Assets::CollectReferencedAssets(Component, OutReferencedAssets, Flags);
 			return true;
 		});
 
@@ -3908,19 +3908,41 @@ namespace SceneGraph
 
 // 'operator_U_2e * _U' is the mangler for every native extension method it seems
 /**
- * Gets the assets that can be loaded on the server of every component on the entity and all of its children entities and loads any that are not in memory.
+ * Gets the assets on the server of every component on the entity and all of its children entities and preloads and stores refs to them in the verse assets.
  */
-FVerseResult operator_U_2ePreload_U(TVerseCall<bool> Call, TNonNullPtr<class verse::entity> Entity)
+FVerseResult operator_U_2ePreload_U(TVerseCall<bool> Call, TNonNullPtr<verse::entity> Entity)
 {
-	verse::Assets::EReferencedAssetsFlags Flags = verse::Assets::EReferencedAssetsFlags::SkipClientOnly;
+	// If this is called on the same entity twice, we still allow it to 'load' the assets so it can suspend and return at the correct time.
+	verse::Assets::FPreloadAssetsAsyncDelegate FinishedLoadingCallback = verse::Assets::FPreloadAssetsAsyncDelegate::CreateLambda([StrongCall = TStrongVerseCall{ Call }](const EAsyncLoadingResult::Type InResult)
+		{
+			if (StrongCall)
+			{
+				// Need to delay by one tick in case this is called in the same frame Suspend is called (the Return will not unsuspend the task in that case)
+				// Can't use normal Timer as the Entity may not be in the world yet
+				FTSTicker::FDelegateHandle TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("VersePreloadResume"), 0.0f,
+					[StrongCall, InResult](float /* DeltaTime */)
+					{
+						if (StrongCall)
+						{
+							StrongCall.Return(verse::FExecutionContext::GetActiveContext(), InResult == EAsyncLoadingResult::Succeeded);
+						}
+						return false; // Only Run once
+					}
+				);
 
-	UE::SceneGraphAPI::FEntityLoadAsyncDelegate FinishedLoadingCallback = UE::SceneGraphAPI::FEntityLoadAsyncDelegate::CreateLambda([Call](const verse::entity* Entity, const EAsyncLoadingResult::Type InResult)
-	{
-		Call.Return(verse::FExecutionContext::GetActiveContext(), InResult == EAsyncLoadingResult::Succeeded);
-	});
+				StrongCall.Defer(verse::FExecutionContext::GetActiveContext(),
+					[TickerHandle]()
+					{
+						FTSTicker::RemoveTicker(TickerHandle);
+					}
+				);
+			}
+		}
+	);
 
-	if (!UE::SceneGraphAPI::PreloadEntityNative(Entity, Flags, FinishedLoadingCallback))
+	if (!UE::SceneGraphAPI::PreloadEntityNative(Entity, FinishedLoadingCallback))
 	{
+		// We can safely call Return twice (in the case of the callback being executed before this)
 		return Call.Return(verse::FExecutionContext::GetActiveContext(), true);
 	}
 
@@ -4871,31 +4893,35 @@ EAddEntityResult CanCreateEntities(TNotNull<TSubclassOf<verse::entity>> ParentCl
 	return EAddEntityResult::Ok;
 }
 
-bool PreloadEntityNative(TNotNull<const verse::entity*> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, FEntityLoadAsyncDelegate FinishedLoadingCallback)
+bool PreloadEntityNative(TNonNullPtr<const verse::entity> Entity, const verse::Assets::FPreloadAssetsAsyncDelegate& FinishedLoadingCallback)
 {
-	// Don't filter out already loaded assets during unit tests to allow testing the async loading code path.
-#if WITH_AUTOMATION_WORKER
-	if (!GIsAutomationTesting)
+	// No SkipLoaded, we need to make sure to reference all the assets the entity needs so they are not GCed.
+	verse::Assets::EReferencedAssetsFlags AssetFlags = verse::Assets::EReferencedAssetsFlags::None;
+
+	if (IsRunningDedicatedServer())
 	{
-		AssetFlags |= verse::Assets::EReferencedAssetsFlags::SkipLoaded;
+		UE_LOGF(LogEntity, Log, "UE::SceneGraphAPI::PreloadEntityNative is running on the server, forcing SkipClientOnly asset flag");
+
+		AssetFlags |= verse::Assets::EReferencedAssetsFlags::SkipClientOnly;
 	}
-#else
-	AssetFlags |= verse::Assets::EReferencedAssetsFlags::SkipLoaded;
-#endif
 
-	TWeakObjectPtr<const verse::entity> WeakEntity = Entity;
-	FLoadAssetAsyncDelegate LoadAssetAsyncCallback = FLoadAssetAsyncDelegate::CreateLambda([WeakEntity, FinishedLoadingCallback](const FTopLevelAssetPath& InAssetPath, UObject* InObject, const EAsyncLoadingResult::Type InResult)
-	{
-		const verse::entity* EntityPtr = WeakEntity.Get();
-		FinishedLoadingCallback.ExecuteIfBound(EntityPtr, InResult);
-	});
+	TArray<TObjectPtr<UVerseAssetPtr>> AssetsToPreload;
+	Entity->CollectReferencedAssets(AssetsToPreload, AssetFlags);
 
-	// If this is called on the same entity twice, we still allow it to 'load' the assets so it can suspend and return at the correct time
-	TSet<FTopLevelAssetPath> AssetsToPreload;
-	Entity->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(AssetFlags));
+	UE_LOGF(LogEntity, Verbose, "UE::SceneGraphAPI::PreloadEntityNative entity: %ls will preload %i assets", *GetNameSafe(Entity), AssetsToPreload.Num());
 
-	return verse::Assets::PreloadAssets(AssetsToPreload, LoadAssetAsyncCallback);
+	return verse::Assets::PreloadAssets(AssetsToPreload, FinishedLoadingCallback);
 }
+
+#if WITH_AUTOMATION_WORKER
+bool PreloadEntityTest(TNonNullPtr<const verse::entity> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, const verse::Assets::FPreloadAssetsAsyncDelegate& FinishedLoadingCallback)
+{
+	TArray<TObjectPtr<UVerseAssetPtr>> AssetsToPreload;
+	Entity->CollectReferencedAssets(AssetsToPreload, AssetFlags);
+
+	return verse::Assets::PreloadAssets(AssetsToPreload, FinishedLoadingCallback);
+}
+#endif
 
 void EditOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec)
 {
@@ -4912,7 +4938,7 @@ void EditOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, co
 	}
 	UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Subobject, InSpec);
 }
-}
+} //  UE::SceneGraphAPI
 
 #if WITH_EDITOR
 

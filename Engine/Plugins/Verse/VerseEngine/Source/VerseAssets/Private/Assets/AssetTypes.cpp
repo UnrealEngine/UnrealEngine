@@ -1465,22 +1465,7 @@ TNonNullPtr<verse::texture> verse::Assets::MakeTextureAsset(verse::string const&
 	return Texture;
 }
 
-bool verse::Assets::GetReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<FTopLevelAssetPath>& OutReferencedAssets, const EReferencedAssetsFlags Flags)
-{
-	TSet<FTopLevelAssetPath> UniqueComponentAssets;
-
-	CollectReferencedAssets(InRootObject, UniqueComponentAssets, Flags);
-
-	if (UniqueComponentAssets.Num())
-	{
-		OutReferencedAssets.Append(UniqueComponentAssets.Array());
-		return true;
-	}
-
-	return false;
-}
-
-void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TSet<FTopLevelAssetPath>& OutReferencedAssets, const EReferencedAssetsFlags Flags)
+void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<TObjectPtr<UVerseAssetPtr>>& OutReferencedAssets, const EReferencedAssetsFlags Flags)
 {
 	UObject* RootObject = const_cast<UObject*>(InRootObject.Get());
 	TSet<UObject*> VisitedObjects{ RootObject };
@@ -1493,7 +1478,7 @@ void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObj
 
 		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
 		{
-			UE_LOGF(LogVerseAssets, VeryVerbose, "GetReferencedAssets visiting: %ls::%ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty));
+			UE_LOGF(LogVerseAssets, VeryVerbose, "CollectReferencedAssets visiting: %ls::%ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty));
 
 			if (UObject* PropertyObject = ObjectProperty->GetObjectPropertyValue(Data.PropertyData))
 			{
@@ -1509,7 +1494,7 @@ void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObj
 				{
 					const TSoftObjectPtr<UObject>& SoftAssetPtr = VerseAssetPtr->GetSoftObjectPtr();
 
-					UE_LOGF(LogVerseAssets, VeryVerbose, "GetReferencedAssets visiting: %ls::%ls '%ls' containing: %ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject), *SoftAssetPtr.ToSoftObjectPath().ToString());
+					UE_LOGF(LogVerseAssets, VeryVerbose, "CollectReferencedAssets visiting: %ls::%ls '%ls' containing: %ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject), *SoftAssetPtr.ToSoftObjectPath().ToString());
 
 					if (EnumHasAnyFlags(Flags, EReferencedAssetsFlags::SkipClientOnly) && VerseAssetPtr->ShouldLoadOnServer() == false)
 					{
@@ -1518,8 +1503,6 @@ void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObj
 
 					if (!SoftAssetPtr.IsNull())
 					{
-						UE_LOGF(LogVerseAssets, Verbose, "GetReferencedAssets visiting: %ls::%ls '%ls' ADDED: %ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject), *SoftAssetPtr.ToSoftObjectPath().GetAssetPath().ToString());
-
 						const FSoftObjectPath ObjectPath = SoftAssetPtr.ToSoftObjectPath();
 						if (ObjectPath.IsAsset() == false)
 						{
@@ -1527,13 +1510,14 @@ void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObj
 							return EPropertyVisitorControlFlow::StepOver;
 						}
 
-						FTopLevelAssetPath AssetPath = ObjectPath.GetAssetPath();
 						if (EnumHasAnyFlags(Flags, EReferencedAssetsFlags::SkipLoaded) && SoftAssetPtr.IsPending() == false)
 						{
 							return EPropertyVisitorControlFlow::StepOver;
 						}
 
-						OutReferencedAssets.Add(MoveTemp(AssetPath));
+						UE_LOGF(LogVerseAssets, Verbose, "CollectReferencedAssets visiting: %ls::%ls '%ls' ADDED: %ls", *GetNameSafe(RootObject), *GetNameSafe(ObjectProperty), *GetNameSafe(PropertyObject), *ObjectPath.GetAssetPath().ToString());
+
+						OutReferencedAssets.Emplace(VerseAssetPtr);
 					}
 
 					return EPropertyVisitorControlFlow::StepOver;
@@ -1550,55 +1534,69 @@ void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObj
 	}, FPropertyVisitorContext::EScope::ObjectRefs);
 }
 
-bool verse::Assets::PreloadAssets(const TSet<FTopLevelAssetPath>& AssetsToPreload, const FLoadAssetAsyncDelegate& OnAssetLoadedCallback)
+bool verse::Assets::PreloadAssets(const TArray<TObjectPtr<UVerseAssetPtr>>& AssetsToPreload, const FPreloadAssetsAsyncDelegate& OnAssetsLoadedCallback)
 {
-	// Make sure to check IsEmpty() so we don't needlessly make a shared ptr
 	if (AssetsToPreload.IsEmpty())
 	{
 		return false;
 	}
 
-	// Once the last lambda finishes, this will get cleaned up
-	TSharedPtr<int32> SharedLoadingAssetCounter = MakeShared<int32>(AssetsToPreload.Num());
-	for (const FTopLevelAssetPath& AssetToPreload : AssetsToPreload)
+	TArray<FSoftObjectPath> Paths;
+	Paths.Reserve(AssetsToPreload.Num());
+
+	TMap<FSoftObjectPath, TArray<TWeakObjectPtr<UVerseAssetPtr>>> WeakAssets;
+	WeakAssets.Reserve(AssetsToPreload.Num());
+
+	for (UVerseAssetPtr *const Asset : AssetsToPreload)
 	{
-		// Launch async requests for each collected asset.
-		// We copy the Shared counter so it does not get GC'ed till all loads are done
-		LoadAssetAsync(
-			AssetToPreload,
-			FLoadAssetAsyncDelegate::CreateLambda([SharedLoadingAssetCounter, OnAssetLoadedCallback](const FTopLevelAssetPath& InAssetPath, UObject* InObject, const EAsyncLoadingResult::Type InResult)
+		if (Asset)
+		{
+			FSoftObjectPath Path = Asset->GetSoftObjectPtr().ToSoftObjectPath();
+			if (TArray<TWeakObjectPtr<UVerseAssetPtr>> *const Assets = WeakAssets.Find(Path))
 			{
-				int32* AmountLeft = nullptr;
-				if (SharedLoadingAssetCounter)
-				{
-					AmountLeft = SharedLoadingAssetCounter.Get();
-				}
-				else 
-				{
-					OnAssetLoadedCallback.ExecuteIfBound(InAssetPath, InObject, EAsyncLoadingResult::Failed);
-				}
-
-				if (!AmountLeft || *AmountLeft < 0) // Error occurred
-				{
-					return;
-				}
-
-				if (InResult == EAsyncLoadingResult::Succeeded)
-				{
-					if (--(*AmountLeft) == 0)
-					{
-						OnAssetLoadedCallback.ExecuteIfBound(InAssetPath, InObject, EAsyncLoadingResult::Succeeded);
-					}
-				}
-				else
-				{
-					// Set an error occurred
-					*AmountLeft = -1;
-					OnAssetLoadedCallback.ExecuteIfBound(InAssetPath, InObject, InResult);
-				}
-			})
-		);
+				Assets->Emplace(TWeakObjectPtr{ Asset });
+			}
+			else
+			{
+				Paths.Emplace(Path);
+				WeakAssets.Emplace(MoveTemp(Path), TArray{ TWeakObjectPtr{ Asset } });
+			}
+		}
 	}
 
-	return true;
+	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegateWithHandle::CreateLambda(
+		[WeakAssetsToGet = MoveTemp(WeakAssets), OnAssetsLoadedCallback](TSharedPtr<FStreamableHandle> Handle)
+		{
+			if (Handle)
+			{
+				TArray<UObject*> TempData;
+				Handle->GetLoadedAssets(TempData);
+				for (const UObject *const Asset : TempData)
+				{
+					if (Asset) // Make sure the asset was loaded (In the case of an error)
+					{
+						const TArray<TWeakObjectPtr<UVerseAssetPtr>>& WeakVerseAssets = WeakAssetsToGet.FindChecked(FSoftObjectPath{ Asset });
+						for (const TWeakObjectPtr<UVerseAssetPtr>& WeakAsset : WeakVerseAssets)
+						{
+							if (WeakAsset.IsValid())
+							{
+								// Should already be loaded in memory and not cause a sync load, so it just sets the asset's Object member to keep a ref and avoid GC
+								// Need true or it won't try to pull from the soft obj
+								WeakAsset->Get(/* bLoadIfNotFound = */ true);
+							}
+						}
+					}
+				}
+
+				OnAssetsLoadedCallback.ExecuteIfBound(Handle->HasError() == false ? EAsyncLoadingResult::Succeeded : EAsyncLoadingResult::Failed);
+			}
+			else
+			{
+				OnAssetsLoadedCallback.ExecuteIfBound(EAsyncLoadingResult::Failed);
+			}
+		}
+	));
+
+	// We may have finished all the loading by the time we got here
+	return Handle && Handle->IsLoadingInProgress();
 }
