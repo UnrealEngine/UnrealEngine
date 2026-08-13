@@ -6,6 +6,7 @@
 #include "ControlRigObjectBinding.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
+#include "UAFInputPoseValueBundleDataSource.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
@@ -57,6 +58,16 @@ namespace UE::UAF
 				}
 			}
 
+			UAnimationDataSourceRegistry* DataSourceRegistry = ControlRig->GetDataSourceRegistry();
+			check(DataSourceRegistry);
+
+			if (!InputPoseDataSource)
+			{
+				InputPoseDataSource = NewObject<UUAFInputPoseValueBundleDataSource>(GetTransientPackage());
+			}
+
+			DataSourceRegistry->RegisterDataSource(UUAFInputPoseValueBundleDataSource::GetKey(), InputPoseDataSource);
+
 			InControlRig->Initialize(true);
 			InControlRig->RequestInit();
 
@@ -76,6 +87,7 @@ namespace UE::UAF
 	{
 		ControlRig = nullptr;
 		Settings = nullptr;
+		InputPoseDataSource = nullptr;
 	}
 
 	void FUAFControlRigAnimOp::RequestInit()
@@ -125,6 +137,14 @@ namespace UE::UAF
 		if (Hierarchy == nullptr)
 		{
 			return;
+		}
+
+		// Pipe in the value bundle to the RigVM so units can consume labels
+		if (InputPoseDataSource)
+		{
+			InputPoseDataSource->SetPoseValueBundle(&Input);
+			InputPoseDataSource->SetActiveNamedSet(Evaluator.GetActiveNamedSet());
+			InputPoseDataSource->SetLabelBinding(Evaluator.GetActiveEvaluationContext().GetLabelBinding());
 		}
 
 		// Convert from value bundle to legacy format
@@ -214,6 +234,11 @@ namespace UE::UAF
 		// evaluate control rig
 		// UpdateGetAssetUserDataDelegate(Params.ControlRig); // Removed in AnimNext, do we need an equivalent ?
 		ControlRig->Evaluate_AnyThread();
+
+		if (InputPoseDataSource)
+		{
+			InputPoseDataSource->ClearEvaluationState();
+		}
 
 #if ENABLE_ANIM_DEBUG && UE_ENABLE_DEBUG_DRAWING
 		// When Control Rig is at editing time (in CR editor), draw instructions are consumed by ControlRigEditMode, so we need to skip drawing here.

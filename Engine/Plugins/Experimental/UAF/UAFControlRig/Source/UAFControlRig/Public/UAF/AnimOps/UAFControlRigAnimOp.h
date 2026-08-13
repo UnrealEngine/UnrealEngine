@@ -10,6 +10,8 @@
 
 #define UE_API UAFCONTROLRIG_API
 
+class UUAFInputPoseValueBundleDataSource;
+
 namespace UE::UAF
 {
 	class FPoseValueBundle;
@@ -116,6 +118,9 @@ namespace UE::UAF
 
 		UPROPERTY()
 		TObjectPtr<UControlRig> ControlRig;
+
+		UPROPERTY()
+		TObjectPtr<UUAFInputPoseValueBundleDataSource> InputPoseDataSource;
 
 		// Cached pointers to values owned by whoever owns this AnimOp
 		const FUAFControlRigSettings* Settings = nullptr;

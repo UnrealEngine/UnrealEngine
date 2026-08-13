@@ -67,13 +67,13 @@ class UAbstractSkeletonLabelCollection : public UObject
 	GENERATED_BODY()
 
 public:
+	UE_API bool AddLabel(const FName InLabel, TNonNullPtr<const UScriptStruct> InType);
+
 #if WITH_EDITOR
 	// UObject implementation
 	virtual void PostLoad() override;
 	virtual void PostEditUndo() override;
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	
-	UE_API bool AddLabel(const FName InLabel, TNonNullPtr<const UScriptStruct> InType);
 
 	UE_API bool MoveLabelBefore(const FUAFLabelGuid LabelToMove, const FUAFLabelGuid ExistingLabel);
 	

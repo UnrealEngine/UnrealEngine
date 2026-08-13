@@ -76,6 +76,8 @@ void UAbstractSkeletonLabelBinding::PostEditChangeProperty(FPropertyChangedEvent
 	}
 }
 
+#endif // WITH_EDITOR
+
 bool UAbstractSkeletonLabelBinding::BindAttribute(const FUAFLabelReference InLabel, const FName AttributeName)
 {
 	if (IsLabelBound(InLabel))
@@ -93,6 +95,8 @@ bool UAbstractSkeletonLabelBinding::BindAttribute(const FUAFLabelReference InLab
 	
 	return true;
 }
+
+#if WITH_EDITOR
 
 bool UAbstractSkeletonLabelBinding::UnbindAttribute(const FUAFLabelReference InLabel)
 {

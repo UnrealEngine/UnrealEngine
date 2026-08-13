@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SLabelReferencePicker.h"
+#include "UAF/AbstractSkeleton/SLabelReferencePicker.h"
 
 #include "AttributeTypeUtil.h"
 #include "DetailLayoutBuilder.h"

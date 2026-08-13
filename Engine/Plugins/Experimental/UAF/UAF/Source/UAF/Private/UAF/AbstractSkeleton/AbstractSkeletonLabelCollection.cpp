@@ -95,6 +95,8 @@ void UAbstractSkeletonLabelCollection::PostDuplicate(bool bDuplicateForPIE)
 #endif
 }
 
+#endif // WITH_EDITOR
+
 bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel, TNonNullPtr<const UScriptStruct> InType)
 {
 	if (HasLabel(InLabel))
@@ -114,6 +116,8 @@ bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel, TNonNullPtr
 	
 	return true;
 }
+
+#if WITH_EDITOR
 
 bool UAbstractSkeletonLabelCollection::MoveLabelBefore(const FUAFLabelGuid LabelToMove, const FUAFLabelGuid ExistingLabel)
 {

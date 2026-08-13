@@ -20,11 +20,36 @@
 #include "UAFAnimNodeDescFactory.h"
 #include "Animation/Skeleton.h"
 #include "UAF/AnimNodes/UAFControlRigNode.h"
+#include "EdGraph/RigVMEdGraphPanelPinFactory.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
+#include "SGraphPin.h"
+#include "SUAFLabelBindingGraphPin.h"
+#include "UAF/AbstractSkeleton/LabelBinding.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::UAF::ControlRig::Editor
 {
+
+struct FUAFLabelBindingPinType
+{
+	UScriptStruct* BindingStruct;
+	const UScriptStruct* AttributeStruct;
+};
+
+static TConstArrayView<FUAFLabelBindingPinType> GetUAFLabelBindingPinTypes()
+{
+	static const FUAFLabelBindingPinType PinTypes[] =
+	{
+		{ FUAFFloatLabelBinding::StaticStruct(),         FUAFFloatLabelBinding::FAttributeType::StaticStruct() },
+		{ FUAFIntegerLabelBinding::StaticStruct(),       FUAFIntegerLabelBinding::FAttributeType::StaticStruct() },
+		{ FUAFVectorLabelBinding::StaticStruct(),        FUAFVectorLabelBinding::FAttributeType::StaticStruct() },
+		{ FUAFQuaternionLabelBinding::StaticStruct(),    FUAFQuaternionLabelBinding::FAttributeType::StaticStruct() },
+		{ FUAFTransformLabelBinding::StaticStruct(),     FUAFTransformLabelBinding::FAttributeType::StaticStruct() },
+		{ FUAFBoneTransformLabelBinding::StaticStruct(), FUAFBoneTransformLabelBinding::FAttributeType::StaticStruct() },
+	};
+	return PinTypes;
+}
 
 void FAnimNextControlRigEditorModule::StartupModule()
 {
@@ -120,6 +145,21 @@ void FAnimNextControlRigEditorModule::StartupModule()
 			}
 			return ControlRigDesc;
 		});
+
+	for (const FUAFLabelBindingPinType& PinType : GetUAFLabelBindingPinTypes())
+	{
+		RigVMRegistry.RegisterStructTypes({ PinType.BindingStruct });
+
+		FRigVMEdGraphPanelPinFactory::RegisterCustomStructPinWidgetProvider(
+			PinType.BindingStruct,
+			FRigVMOnCreateCustomStructPinWidget::CreateLambda([AttributeStruct = PinType.AttributeStruct](UEdGraphPin* InPin) -> TSharedPtr<SGraphPin>
+			{
+				return SNew(SUAFLabelBindingGraphPin, InPin)
+					.LabelRequiredType(AttributeStruct);
+			}));
+
+		URigVMEdGraphSchema::RegisterEditableStruct(PinType.BindingStruct);
+	}
 }
 
 void FAnimNextControlRigEditorModule::ShutdownModule()
@@ -133,6 +173,12 @@ void FAnimNextControlRigEditorModule::ShutdownModule()
 	
 	FUAFAnimNodeDataFactory::UnregisterAsset(ControlRigBPClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(ControlRigAssetClassPath);
+
+	for (const FUAFLabelBindingPinType& PinType : GetUAFLabelBindingPinTypes())
+	{
+		FRigVMEdGraphPanelPinFactory::UnregisterCustomStructPinWidgetProvider(PinType.BindingStruct);
+		URigVMEdGraphSchema::UnregisterEditableStruct(PinType.BindingStruct);
+	}
 }
 
 } // end namespace
