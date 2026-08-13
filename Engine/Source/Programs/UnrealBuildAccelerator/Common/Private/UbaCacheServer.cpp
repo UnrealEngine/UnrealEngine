@@ -42,7 +42,8 @@ namespace uba
 {
 	// v10: per-entry inputCasRefs replaces per-key inputsThatAreOutputs
 	// v11: added bucket metadata strings
-	static constexpr u32 CacheFileVersion = 11;
+	// v12: added server-wide key/value metadata
+	static constexpr u32 CacheFileVersion = 12;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -340,6 +341,17 @@ namespace uba
 
 		if (databaseVersion != CacheFileVersion)
 			m_dbfileDirty = true;
+
+		if (databaseVersion >= 12)
+		{
+			u32 metadataCount = reader.ReadU32();
+			while (metadataCount--)
+			{
+				TString key = reader.ReadString();
+				TString value = reader.ReadString();
+				m_metadata[std::move(key)] = std::move(value);
+			}
+		}
 
 		CacheBucket::LoadStats stats;
 
@@ -782,6 +794,22 @@ namespace uba
 		file.Write(CacheFileVersion);
 
 		file.Write(m_creationTime);
+
+		{
+			SCOPED_FUTEX(m_metadataLock, lock);
+			u32 metadataCount = u32(m_metadata.size());
+			file.Write(metadataCount);
+			Vector<u8> temp;
+			for (auto& kv : m_metadata)
+			{
+				temp.resize(GetStringWriteSize(kv.first.c_str(), kv.first.size()) + GetStringWriteSize(kv.second.c_str(), kv.second.size()));
+				BinaryWriter writer(temp.data(), 0, temp.size());
+				writer.WriteString(kv.first);
+				writer.WriteString(kv.second);
+				UBA_ASSERT(writer.GetPosition() == temp.size());
+				file.WriteBytes(temp.data(), temp.size());
+			}
+		}
 
 		if (!file.Close())
 			return false;
@@ -3291,6 +3319,14 @@ namespace uba
 		case CacheMessageType_FetchBucketMetadata:
 			return HandleFetchBucketMetadata(reader, writer, connectionInfo.GetId());
 
+		case CacheMessageType_AddMetadata:
+			if (IsReadOnly(connectionInfo))
+				return false;
+			return HandleAddMetadata(reader, writer);
+
+		case CacheMessageType_FetchMetadata:
+			return HandleFetchMetadata(reader, writer);
+
 		case CacheMessageType_RequestShutdown:
 		{
 			TString reason = reader.ReadString();
@@ -4458,6 +4494,79 @@ namespace uba
 			return true;
 		bucket.metadata.clear();
 		bucket.needsSave = true;
+		return true;
+	}
+
+	bool CacheServer::HandleAddMetadata(BinaryReader& reader, BinaryWriter& writer)
+	{
+		TString key = reader.ReadString();
+		TString value = reader.ReadString();
+
+		if (!key.empty())
+		{
+			SCOPED_FUTEX(m_metadataLock, lock);
+			m_metadata[std::move(key)] = std::move(value);
+			m_dbfileDirty = true;
+		}
+
+		writer.WriteBool(true);
+		return true;
+	}
+
+	bool CacheServer::HandleFetchMetadata(BinaryReader& reader, BinaryWriter& writer)
+	{
+		TString key = reader.ReadString();
+
+		SCOPED_FUTEX(m_metadataLock, lock);
+		auto it = m_metadata.find(key);
+		if (it == m_metadata.end())
+		{
+			writer.WriteBool(false);
+			return true;
+		}
+		writer.WriteBool(true);
+		writer.WriteString(it->second);
+		return true;
+	}
+
+	void CacheServer::WriteMetadataJson(Vector<char>& out)
+	{
+		AppendJson(out, "{\"metadata\":[");
+		bool isFirst = true;
+
+		SCOPED_FUTEX(m_metadataLock, lock);
+		for (auto& kv : m_metadata)
+		{
+			char keyUtf8[1024];
+			StringBuffer<512> keyBuf;
+			keyBuf.Append(kv.first.c_str(), Min<u64>(kv.first.size(), 511));
+			if (!keyBuf.Parse(keyUtf8, sizeof(keyUtf8)))
+				keyUtf8[0] = 0;
+
+			char valueUtf8[4096];
+			StringBuffer<2048> valueBuf;
+			valueBuf.Append(kv.second.c_str(), Min<u64>(kv.second.size(), 2047));
+			if (!valueBuf.Parse(valueUtf8, sizeof(valueUtf8)))
+				valueUtf8[0] = 0;
+
+			AppendJson(out, "%s{\"key\":\"", isFirst ? "" : ",");
+			AppendJsonEscaped(out, keyUtf8);
+			AppendJson(out, "\",\"value\":\"");
+			AppendJsonEscaped(out, valueUtf8);
+			AppendJson(out, "\"}");
+			isFirst = false;
+		}
+		AppendJson(out, "]}");
+	}
+
+	bool CacheServer::DeleteMetadata(const tchar* key)
+	{
+		SCOPED_FUTEX(m_metadataLock, lock);
+		auto it = m_metadata.find(key);
+		if (it == m_metadata.end())
+			return false;
+		m_metadata.erase(it);
+		m_dbfileDirty = true;
 		return true;
 	}
 

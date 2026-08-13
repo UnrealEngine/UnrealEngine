@@ -1269,6 +1269,35 @@ namespace uba
 		return true;
 	}
 
+	bool CacheClient::AddMetadata(const tchar* key, const tchar* value)
+	{
+		StackBinaryWriter<1024> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_AddMetadata, writer);
+		writer.WriteString(key);
+		writer.WriteString(value);
+		StackBinaryReader<512> reader;
+		if (!msg.Send(reader))
+			return false;
+		return reader.ReadBool();
+	}
+
+	bool CacheClient::GetMetadata(const tchar* key, tchar* outValue, u64 valueCapacity)
+	{
+		StackBinaryWriter<512> writer;
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchMetadata, writer);
+		writer.WriteString(key);
+		UBA_CACHE_BINARY_READER_MAX_SIZE(reader);
+		if (!msg.Send(reader))
+			return false;
+		if (!reader.ReadBool())
+			return false;
+		TString value = reader.ReadString();
+		if (value.size() >= valueCapacity) // caller's buffer is too small
+			return false;
+		memcpy(outValue, value.c_str(), (value.size() + 1) * sizeof(tchar));
+		return true;
+	}
+
 	bool CacheClient::ExecuteCommand(Logger& logger, const tchar* command, const tchar* destinationFile, const tchar* additionalInfo)
 	{
 		StackBinaryWriter<1024> writer;

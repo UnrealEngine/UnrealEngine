@@ -986,6 +986,29 @@ namespace uba
 					response.SetBody("{\"ok\":true}");
 					return;
 				}
+				if (strcmp(path, "/api/metadata") == 0)
+				{
+					Vector<char> json;
+					cacheServer.WriteMetadataJson(json);
+					json.push_back(0);
+					response.SetContentType("application/json");
+					response.SetBody(json.data());
+					return;
+				}
+				if (strcmp(path, "/api/metadata/delete") == 0)
+				{
+					StringBuffer<512> keyBuf;
+					keyBuf.Append(query);
+					if (!keyBuf.count || !cacheServer.DeleteMetadata(keyBuf.data))
+					{
+						response.statusCode = 404;
+						response.SetBody("Key not found");
+						return;
+					}
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
+					return;
+				}
 				if (strcmp(path, "/api/bucket/delete") == 0)
 				{
 					const char* it = query; // comma-separated bucket ids

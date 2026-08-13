@@ -167,6 +167,12 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 <div id="bucketsshown" class="legend" style="display:none"></div>
 <div id="bucketsempty">No buckets</div>
 
+<h2 data-sec="metadata">Server metadata <select id="metadatarate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="metadatabulk" class="act" style="display:none">Delete selected</button></h2>
+<table id="metadatatable">
+  <thead><tr><th class="chk"><input type="checkbox" id="metadataall"></th><th>Key</th><th>Value</th><th></th></tr></thead>
+  <tbody></tbody>
+</table>
+
 )UBAHTML"
 #if UBA_STALL_DIAGNOSTICS
 R"UBAHTML(<h2 data-sec="stalls">Stall breakdown</h2>
@@ -194,7 +200,7 @@ R"UBAHTML(<h2 data-sec="settings">Settings</h2>
 )UBAHTML" // MSVC C2026: single string literal max ~16kb; adjacent literals concatenate
 R"UBAHTML('use strict';
 const $ = id => document.getElementById(id);
-const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["stalls","maint","buckets","errors"]'));
+const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["stalls","maint","buckets","errors","metadata"]'));
 const secVisible = k => !secHidden.has(k);
 
 function fmtBytes(b) {
@@ -375,7 +381,7 @@ function render(s) {
 R"UBAHTML(
 function action(url, confirmMsg) {
   if (confirmMsg && !confirm(confirmMsg)) return;
-  fetch(url).then(() => { pollClients(); pollBuckets(); pollMaintenance(); });
+  fetch(url).then(() => { pollClients(); pollBuckets(); pollMaintenance(); pollMetadata(); });
 }
 
 function appendCells(tr, cells) {
@@ -410,11 +416,13 @@ function appendButton(tr, label, onclick) {
 
 const selClients = new Set();
 const selBuckets = new Set();
+const selMetadata = new Set();
 let lastClients = [];
 let prevClientVals = new Map();
 let prevBucketVals = new Map();
 let prevMaintVals = new Map();
 let lastBuckets = [];
+let lastMetadata = [];
 let lastBucketsJson = { total: 0, filtered: 0, agg: { keys: 0, entries: 0, entrySize: 0, overCap: 0, squeezed: 0, starved: 0 }, buckets: [] };
 
 function appendCheckbox(tr, set, key, updateFn) {
@@ -431,6 +439,11 @@ function appendCheckbox(tr, set, key, updateFn) {
 function updateClientsBulk() {
   $('clientsbulk').style.display = lastClients.some(c => selClients.has(c.id)) ? '' : 'none';
   $('clientsall').checked = lastClients.length > 0 && lastClients.every(c => selClients.has(c.id));
+}
+
+function updateMetadataBulk() {
+  $('metadatabulk').style.display = lastMetadata.some(m => selMetadata.has(m.key)) ? '' : 'none';
+  $('metadataall').checked = lastMetadata.length > 0 && lastMetadata.every(m => selMetadata.has(m.key));
 }
 
 function updateBucketsBulk() {
@@ -701,6 +714,20 @@ $('bucketsall').onchange = () => {
   if ($('bucketsall').checked) lastBuckets.forEach(b => selBuckets.add(b.id));
   else selBuckets.clear();
   renderBuckets(lastBucketsJson);
+};
+
+$('metadataall').onchange = () => {
+  if ($('metadataall').checked) lastMetadata.forEach(m => selMetadata.add(m.key));
+  else selMetadata.clear();
+  renderMetadata(lastMetadata);
+};
+
+$('metadatabulk').onclick = async () => {
+  const selected = lastMetadata.filter(m => selMetadata.has(m.key));
+  if (!confirm('Delete ' + selected.length + ' metadata key(s)?')) return;
+  for (const m of selected) await fetch('/api/metadata/delete?' + m.key);
+  selMetadata.clear();
+  pollMetadata();
 };
 
 $('clientsbulk').onclick = async () => {
@@ -1036,6 +1063,29 @@ async function pollErrors() {
     renderErrors(j.errors);
   } catch (e) {}
 }
+function renderMetadata(list) {
+  lastMetadata = list;
+  for (const key of [...selMetadata])
+    if (!list.some(m => m.key === key))
+      selMetadata.delete(key);
+  const tbody = $('metadatatable').querySelector('tbody');
+  tbody.innerHTML = '';
+  for (const m of list) {
+    const tr = document.createElement('tr');
+    appendCheckbox(tr, selMetadata, m.key, updateMetadataBulk);
+    appendCells(tr, [['', m.key], ['', m.value]]);
+    appendButton(tr, 'Delete', () => action('/api/metadata/delete?' + m.key, 'Delete metadata key "' + m.key + '"?'));
+    tbody.appendChild(tr);
+  }
+  updateMetadataBulk();
+}
+async function pollMetadata() {
+  if (!secVisible('metadata')) return;
+  try {
+    const j = await (await fetch('/api/metadata')).json();
+    renderMetadata(j.metadata);
+  } catch (e) {}
+}
 $('errcount').onchange = () => pollErrors();
 $('runmaint').onclick = () => action('/api/maintenance/run', 'Queue maintenance for all buckets? Idle buckets run right away; buckets in use run as soon as their last client disconnects. No clients are disconnected.');
 $('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? Runs in the background on the next poll; clients stay connected. Can take a while on a big cas db. Normalized entries are skipped.');
@@ -1095,7 +1145,7 @@ tileObserver.observe($('tiles'), { subtree: true, childList: true, characterData
 // Sections collapse by clicking their heading (controls in the heading excluded). Hidden set persists
 // per browser; pollers skip fetching for hidden sections. Stall breakdown, maintenance history and buckets
 // start hidden. Stall sampling only runs server-side while its table shows (poll() adds ?stalls)
-const secRefresh = { stalls: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), errors: () => pollErrors(), thru: () => drawChart(), hit: () => drawHitChart() };
+const secRefresh = { stalls: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), errors: () => pollErrors(), metadata: () => pollMetadata(), thru: () => drawChart(), hit: () => drawHitChart() };
 function applySec(h2) {
   const hide = !secVisible(h2.dataset.sec);
   h2.querySelector('.tgl').textContent = hide ? '\u25B8' : '\u25BE'; // right/down triangle
@@ -1129,6 +1179,7 @@ bindRate('clientsrate', pollClients);
 bindRate('bucketsrate', pollBuckets);
 bindRate('maintrate', pollMaintenance);
 bindRate('errrate', pollErrors);
+bindRate('metadatarate', pollMetadata);
 pollClients();
 pollBuckets();
 pollMaintenance();

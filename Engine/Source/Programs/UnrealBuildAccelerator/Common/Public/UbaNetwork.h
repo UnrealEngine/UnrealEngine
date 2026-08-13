@@ -102,6 +102,8 @@ namespace uba
 		UBA_CACHE_MESSAGE(HttpRequest) \
 		UBA_CACHE_MESSAGE(AddBucketMetadata) \
 		UBA_CACHE_MESSAGE(FetchBucketMetadata) \
+		UBA_CACHE_MESSAGE(AddMetadata) \
+		UBA_CACHE_MESSAGE(FetchMetadata) \
 
 	enum SystemMessageType : u8
 	{

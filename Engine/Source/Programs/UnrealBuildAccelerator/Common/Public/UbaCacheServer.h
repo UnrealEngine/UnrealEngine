@@ -93,6 +93,10 @@ namespace uba
 		bool GetBucketMetadata(u64 bucketId, Vector<TString>& out); // false if bucket is unknown
 		bool ClearBucketMetadata(u64 bucketId); // false if bucket is unknown
 
+		// Server-wide key/value metadata (distinct from per-bucket metadata above)
+		void WriteMetadataJson(Vector<char>& out);
+		bool DeleteMetadata(const tchar* key); // false if key is unknown
+
 	private:
 		using Bucket = CacheBucket;
 
@@ -135,6 +139,8 @@ namespace uba
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleAddBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleFetchBucketMetadata(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
+		bool HandleAddMetadata(BinaryReader& reader, BinaryWriter& writer);
+		bool HandleFetchMetadata(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleHttpRequest(BinaryReader& reader, BinaryWriter& writer);
 
@@ -152,6 +158,9 @@ namespace uba
 
 		Futex m_bucketsLock;
 		Map<u64, Bucket> m_buckets;
+
+		Futex m_metadataLock;
+		Map<TString, TString> m_metadata; // Server-wide key/value store; persisted in the top-level cachedb file
 
 		Futex m_connectionsLock;
 		Map<u32, Connection> m_connections;

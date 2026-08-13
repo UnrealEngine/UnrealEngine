@@ -1133,6 +1133,20 @@ extern "C"
 		return cacheClient->AddBucketMetadata(bucket, metadata);
 	}
 
+	bool CacheClient_AddMetadata(uba::CacheClient* cacheClient, const uba::tchar* key, const uba::tchar* value)
+	{
+		using namespace uba;
+		CacheClientActiveScope ccas(cacheClient);
+		return cacheClient->AddMetadata(key, value);
+	}
+
+	bool CacheClient_GetMetadata(uba::CacheClient* cacheClient, const uba::tchar* key, uba::tchar* outValue, uba::u32 valueCapacity)
+	{
+		using namespace uba;
+		CacheClientActiveScope ccas(cacheClient);
+		return cacheClient->GetMetadata(key, outValue, valueCapacity);
+	}
+
 	void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason)
 	{
 		cacheClient->RequestServerShutdown(reason);

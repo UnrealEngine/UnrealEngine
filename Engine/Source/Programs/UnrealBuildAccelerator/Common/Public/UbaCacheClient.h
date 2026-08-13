@@ -79,6 +79,8 @@ namespace uba
 		bool RequestServerShutdown(const tchar* reason);
 		bool AddBucketMetadata(u32 bucketId, const tchar* metadata);
 		bool FetchBucketMetadata(u32 bucketId, Vector<TString>& outMetadata);
+		bool AddMetadata(const tchar* key, const tchar* value);
+		bool GetMetadata(const tchar* key, tchar* outValue, u64 valueCapacity);
 
 		bool ExecuteCommand(Logger& logger, const tchar* command, const tchar* destinationFile = nullptr, const tchar* additionalInfo = nullptr);
 
