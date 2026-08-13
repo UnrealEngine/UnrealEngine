@@ -18,14 +18,8 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-		if (!NamedSet)
-		{
-			return;
-		}
-
 		// Overwrite the frame's root-motion delta with the analytic value.
-		if (const FAttributeTypedSetPtr TransformSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+		if (const FAttributeTypedSet* TransformSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>())
 		{
 			if (const FAttributeSetIndex SetIndex = TransformSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))
 			{
@@ -124,13 +118,7 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-		if (!NamedSet)
-		{
-			return;
-		}
-
-		if (const FAttributeTypedSetPtr TransformSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+		if (const FAttributeTypedSet* TransformSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>())
 		{
 			if (const FAttributeSetIndex SetIndex = TransformSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))
 			{

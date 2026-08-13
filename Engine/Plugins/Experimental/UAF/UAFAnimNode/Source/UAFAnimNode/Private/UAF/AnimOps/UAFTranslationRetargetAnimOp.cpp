@@ -41,8 +41,8 @@ namespace UE::UAF
 		}
 
 		// Only retarget poses in the active named set. LOD pose inputs are converted into it, bundle inputs keep their own set and are skipped.
-		const FAttributeNamedSetPtr& NamedSet = InputRef->Get().GetNamedSet();
-		if (!NamedSet.IsValid() || NamedSet != Evaluator.GetActiveEvaluationContext().GetNamedSet())
+		const FAttributeNamedSet& NamedSet = InputRef->Get().GetNamedSet();
+		if (&NamedSet != &Evaluator.GetActiveEvaluationContext().GetNamedSet())
 		{
 			return;
 		}

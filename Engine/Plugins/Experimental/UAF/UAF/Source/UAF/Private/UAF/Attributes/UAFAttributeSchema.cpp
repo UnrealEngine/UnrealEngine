@@ -289,18 +289,6 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 	const int32 NumNamedSets = Sets.Num();
 	const int32 NumAttributeTypes = AttributeTypes.Num();
 
-	NamedSets.SetNumUninitialized(NumNamedSets * NumLODs);
-	for (FAttributeNamedSet& NamedSet : NamedSets)
-	{
-		new (&NamedSet) FAttributeNamedSet();
-	}
-
-	TypedSets.SetNumUninitialized(NumNamedSets * NumLODs * NumAttributeTypes);
-	for (FAttributeTypedSet& TypedSet : TypedSets)
-	{
-		new (&TypedSet) FAttributeTypedSet();
-	}
-
 	NamedSetMap.Reserve(NumNamedSets);
 
 	{
@@ -359,6 +347,11 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		ReferencedAttributeTypes.Add(Pair.Key);
 	}
 
+	// Neither set type has a default state so we leave the storage raw and construct each entry in place below.
+	// The loops that follow visit every entry exactly once, which is what makes that safe.
+	NamedSets.SetNumUninitialized(NumNamedSets * NumLODs);
+	TypedSets.SetNumUninitialized(NumNamedSets * NumLODs * NumAttributeTypes);
+
 	for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
 	{
 		const FUAFSet Set = Sets[NamedSetIndex];
@@ -366,12 +359,8 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
 			// Named sets are sorted by name, then by LOD
-			FAttributeNamedSet& NamedSet = NamedSets[(NamedSetIndex * NumLODs) + LODIndex];
+			FAttributeNamedSet& NamedSet = *new (&NamedSets[(NamedSetIndex * NumLODs) + LODIndex]) FAttributeNamedSet(this, Set.SetName, LODIndex, NumLODs);
 
-			NamedSet.Name = Set.SetName;
-			NamedSet.LOD = LODIndex;
-			NamedSet.SetNumLODs = NumLODs;
-			NamedSet.Owner = this;
 			NamedSet.TypedSetMap.Reserve(NumAttributeTypes);
 
 			for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
@@ -379,11 +368,8 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 				UScriptStruct* AttributeType = AttributeTypes[AttributeTypeIndex];
 
 				// Typed sets are sorted by named set, by type, then by LOD
-				FAttributeTypedSet& TypedSet = TypedSets[(NamedSetIndex * NumAttributeTypes * NumLODs) + (AttributeTypeIndex * NumLODs) + LODIndex];
-
-				TypedSet.Type = AttributeType;
-				TypedSet.Owner = this;
-				TypedSet.NamedSet = &NamedSet;
+				const int32 TypedSetIndex = (NamedSetIndex * NumAttributeTypes * NumLODs) + (AttributeTypeIndex * NumLODs) + LODIndex;
+				FAttributeTypedSet& TypedSet = *new (&TypedSets[TypedSetIndex]) FAttributeTypedSet(NamedSet, AttributeType);
 
 				const TArray<FAttributeDescription>& Attributes = LODPartitions[LODIndex].NamedSets[Set.Guid].AttributesPerType[AttributeType];
 				const TArray<FName>& AttributeNames = AttributeNamesByType[AttributeType];
@@ -413,13 +399,13 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 		for (auto NamedSetIt = CreateNamedSetIterator(); NamedSetIt; ++NamedSetIt)
 		{
-			FAttributeNamedSetPtr NamedSet = *NamedSetIt;
-			const FName SetName = NamedSet->GetName();
+			const FAttributeNamedSet& NamedSet = *NamedSetIt;
+			const FName SetName = NamedSet.GetName();
 
 			FPoseValueBundlePtr DefaultAttributeValues = MakeShared<FPoseValueBundleHeap>(NamedSet);
 			DefaultAttributeValues->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			for (auto TypedSetIt = NamedSet->CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
+			for (auto TypedSetIt = NamedSet.CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
 			{
 				// TODO: This should be replaced with the default values defined per-attribute in the set binding
 				// instead of hard-coding them here
@@ -580,16 +566,16 @@ int32 UUAFAttributeSchema::NumAttributes(UScriptStruct* AttributeType) const
 	return 0;
 }
 
-UE::UAF::FAttributeNamedSetPtr UUAFAttributeSchema::FindNamedSet(FName SetName) const
+const UE::UAF::FAttributeNamedSet* UUAFAttributeSchema::FindNamedSet(FName SetName) const
 {
 	using namespace UE::UAF;
 
 	if (FAttributeNamedSet* const * NamedSet = NamedSetMap.Find(SetName))
 	{
-		return FAttributeNamedSetPtr(*NamedSet);
+		return *NamedSet;
 	}
 
-	return FAttributeNamedSetPtr();
+	return nullptr;
 }
 
 UE::UAF::FAttributeBindingIndex UUAFAttributeSchema::FindBindingIndex(FName AttributeName, UScriptStruct* AttributeType) const

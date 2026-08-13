@@ -42,7 +42,7 @@ namespace UE::UAF
 		else
 		{
 			// Named sets must match as it ensures that our inputs have the same sizes/shapes
-			check(InputA.GetNamedSet() == InputB.GetNamedSet());
+			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
 

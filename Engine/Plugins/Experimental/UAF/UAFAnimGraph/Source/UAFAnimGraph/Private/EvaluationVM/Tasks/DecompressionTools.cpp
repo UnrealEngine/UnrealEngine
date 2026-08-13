@@ -106,7 +106,7 @@ namespace Private
 		const TArray<FTransform>& RetargetTransforms,
 		const FRootMotionReset& RootMotionReset)
 	{
-		const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
+		const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
 		const int32 NumBoneTransforms = OutBoneTransforms.Num();
 		const int32 NumTracks = CompressedData.CompressedTrackToSkeletonMapTable.Num();
 
@@ -143,7 +143,7 @@ namespace Private
 		}
 
 		// this is not guaranteed for AnimSequences though... If Root is not animated, Track will not exist.
-		const bool bIsFirstBoneRoot = BoneSet->GetBindingIndex(FAttributeSetIndex(0)).IsRootBone();
+		const bool bIsFirstBoneRoot = BoneSet.GetBindingIndex(FAttributeSetIndex(0)).IsRootBone();
 
 		{
 			SCOPE_CYCLE_COUNTER(STAT_BuildAnimTrackPairs);
@@ -155,7 +155,7 @@ namespace Private
 
 				if (TargetSkeletonBoneIndex != INDEX_NONE)
 				{
-					const FAttributeSetIndex BoneSetIndex = BoneSet->GetIndex(FAttributeBindingIndex(TargetSkeletonBoneIndex));
+					const FAttributeSetIndex BoneSetIndex = BoneSet.GetIndex(FAttributeBindingIndex(TargetSkeletonBoneIndex));
 
 					// Skip bones not in current set
 					if (BoneSetIndex.IsValid())
@@ -268,8 +268,8 @@ namespace Private
 
 		// Fetch the target mesh reference pose.
 		// This is the SkeletalMesh's ref pose (not the USkeleton's), which reflects actual mesh proportions.
-		const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
-		const FValueBundlePtr& MeshReferenceValues = NamedSet->GetDefaultAttributeValues();
+		const FAttributeNamedSet& NamedSet = OutBoneTransforms.GetTypedSet().GetNamedSet();
+		const FValueBundlePtr& MeshReferenceValues = NamedSet.GetDefaultAttributeValues();
 		const TBoundValueMap<FBoneTransformAnimationAttribute>* MeshRefBoneTransforms = MeshReferenceValues.IsValid()
 			? MeshReferenceValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey())
 			: nullptr;
@@ -317,7 +317,7 @@ namespace Private
 				if (!AnimatedCompactRotations[BoneSetIndex.GetInt()])
 				{
 					// This bone wasn't animated in the sequence, fix it up
-					const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+					const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 					if (ParentBoneSetIndex.IsValid())
 					{
 						// Propagate the rotation of our parent to maintain the same orientation in mesh space
@@ -362,11 +362,11 @@ namespace Private
 
 			const int32 NumBoneTransforms = OutBoneTransforms.Num();
 			const int32 NumRawSkeletonBones = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetRawBoneNum();
-			const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
+			const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
 
 			for (FAttributeSetIndex AttributeSetIndex(0); AttributeSetIndex < NumBoneTransforms; ++AttributeSetIndex)
 			{
-				const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(AttributeSetIndex);
+				const FAttributeBindingIndex BindingIndex = BoneSet.GetBindingIndex(AttributeSetIndex);
 				const int32 SkeletonBoneIndex = BindingIndex.GetInt();
 
 				// Virtual bones are part of the retarget transform pose, so if the pose has not been updated (recently) there might be a mismatch
@@ -743,7 +743,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 				if (FloatAttributes != nullptr && !FloatAttributes->IsEmpty())
 				{
 					// Extract our set defined floats out into our set map
-					const FAttributeTypedSetPtr& FloatSet = FloatAttributes->GetTypedSet();
+					const FAttributeTypedSet& FloatSet = FloatAttributes->GetTypedSet();
 
 					// TODO: We can perform a tape merge since both inputs are in sorted order (in reverse order since we remove values from our temp curve array)
 
@@ -751,10 +751,10 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 					{
 						const UE::Anim::FCurveElement& CurveElement = Curves[DecompressedCurveIndex];
 
-						if (const FAttributeBindingIndex BindingIndex = FloatSet->FindBindingIndex(CurveElement.Name))
+						if (const FAttributeBindingIndex BindingIndex = FloatSet.FindBindingIndex(CurveElement.Name))
 						{
 							// This curve is mapped within our binding, it is statically defined
-							if (const FAttributeSetIndex AttributeIndex = FloatSet->GetIndex(BindingIndex))
+							if (const FAttributeSetIndex AttributeIndex = FloatSet.GetIndex(BindingIndex))
 							{
 								// This curve is within our current named set, keep it
 								FloatAttributes->SetValue(AttributeIndex, FFloatAnimationAttribute{ CurveElement.Value });
@@ -859,8 +859,10 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 			return;
 		}
 
-		const FAttributeNamedSetPtr& NamedSet = VMContext.GetNamedSet();
-		const FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FAttributeNamedSet* NamedSet = VMContext.GetNamedSet();
+		ensure(NamedSet != nullptr);
+
+		const FAttributeTypedSet* BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
 
 		for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& BakedAttribute : AnimSequence->AttributeCurves)
 		{
@@ -876,7 +878,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					// Our parent bone is present within the current named set
 					const FName AttributeName = BakedAttribute.Key.GetName();
 
-					if (const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
+					if (const FAttributeTypedSet* AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
 					{
 						if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 						{
@@ -918,7 +920,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 #if 0
 				const FName AttributeName = BakedAttribute.Key.GetName();
 
-				if (const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
+				if (const FAttributeTypedSet* AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
 				{
 					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 					{

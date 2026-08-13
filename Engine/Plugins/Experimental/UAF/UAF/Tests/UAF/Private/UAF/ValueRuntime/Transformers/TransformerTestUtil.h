@@ -142,7 +142,7 @@ namespace UE::UAF::Tests
 			return TOptional<FString>();
 		}
 
-		const FAttributeTypedSetPtr& TypedSet = Map.GetTypedSet();
+		const FAttributeTypedSet& TypedSet = Map.GetTypedSet();
 
 		if constexpr (std::is_same_v<AttributeType, FBoneTransformAnimationAttribute>)
 		{
@@ -217,13 +217,13 @@ namespace UE::UAF::Tests
 		// full-precision values), so format-parameterized tests typically validate it only on a lossless reference format.
 		bool bValidateUnbound = true;
 
-		void Run(const FAttributeNamedSetPtr& NamedSet)
+		void Run(const FAttributeNamedSet& NamedSet)
 		{
 			FValueBundleHeap InputValueBundle(NamedSet);
 
 			// Setup bound attributes
 			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
-			const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>();
+			const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>();
 			const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
 			TBoundValueMap<AttributeType>* InputABoundValues = MakeInputBoundMap(InputValueBundle.GetBoundValueMaps(), MappingKey);
 
@@ -261,14 +261,14 @@ namespace UE::UAF::Tests
 			}
 		};
 
-		void ValidateResult(const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
+		void ValidateResult(const FAttributeNamedSet& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
 		{
 			// Validate bound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
 
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
-				if (const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>())
+				if (const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>())
 				{
 					if (const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName))
 					{
@@ -338,7 +338,7 @@ namespace UE::UAF::Tests
 		// full-precision values), so format-parameterized tests typically validate it only on a lossless reference format.
 		bool bValidateUnbound = true;
 
-		void Run(FAttributeNamedSetPtr NamedSet)
+		void Run(const FAttributeNamedSet& NamedSet)
 		{
 			FValueBundleHeap InputAValueBundle(NamedSet);
 			InputAValueBundle.SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -347,7 +347,7 @@ namespace UE::UAF::Tests
 
 			// Setup bound attributes
 			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
-			const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>();
+			const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>();
 			const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
 			TBoundValueMap<AttributeType>* InputABoundValues = MakeInputBoundMapA(InputAValueBundle.GetBoundValueMaps(), MappingKey);
 			TBoundValueMap<AttributeType>* InputBBoundValues = MakeInputBoundMapB(InputBValueBundle.GetBoundValueMaps(), MappingKey);
@@ -386,14 +386,14 @@ namespace UE::UAF::Tests
 			}
 		};
 
-		void ValidateResult(const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
+		void ValidateResult(const FAttributeNamedSet& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
 		{
 			// Validate bound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
 
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
-				if (const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>())
+				if (const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>())
 				{
 					if (const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName))
 					{
@@ -450,7 +450,7 @@ namespace UE::UAF::Tests
 		// full-precision values), so format-parameterized tests typically validate it only on a lossless reference format.
 		bool bValidateUnbound = true;
 
-		void Run(const FAttributeNamedSetPtr& NamedSetBase, const FAttributeNamedSetPtr& NamedSetLayer)
+		void Run(const FAttributeNamedSet& NamedSetBase, const FAttributeNamedSet& NamedSetLayer)
 		{
 			FValueBundleHeap InputAValueBundle(NamedSetBase);
 			InputAValueBundle.SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -461,7 +461,7 @@ namespace UE::UAF::Tests
 			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 			if (InputA.IsSet())
 			{
-				const FAttributeTypedSetPtr& TypedSet = NamedSetBase->FindTypedSet<AttributeType>();
+				const FAttributeTypedSet* TypedSet = NamedSetBase.FindTypedSet<AttributeType>();
 				const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
 				TBoundValueMap<AttributeType>* InputABoundValues = MakeInputBoundMapA(InputAValueBundle.GetBoundValueMaps(), MappingKey);
 				InputABoundValues->FillWithIdentity(false);
@@ -469,7 +469,7 @@ namespace UE::UAF::Tests
 			}
 			if (InputB.IsSet())
 			{
-				const FAttributeTypedSetPtr& TypedSet = NamedSetLayer->FindTypedSet<AttributeType>();
+				const FAttributeTypedSet* TypedSet = NamedSetLayer.FindTypedSet<AttributeType>();
 				const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
 				TBoundValueMap<AttributeType>* InputBBoundValues = MakeInputBoundMapB(InputBValueBundle.GetBoundValueMaps(), MappingKey);
 				InputBBoundValues->FillWithIdentity(false);
@@ -500,14 +500,14 @@ namespace UE::UAF::Tests
 			ValidateResult(NamedSetBase, "InplaceA", InputACopyValueBundle);
 		};
 
-		void ValidateResult(const FAttributeNamedSetPtr& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
+		void ValidateResult(const FAttributeNamedSet& NamedSet, FString ErrorPrefix, const FValueBundleHeap& Result)
 		{
 			// Validate bound attribute
 			{
 				TOptional<AttributeType> ResultAttribute;
 
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
-				if (const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>())
+				if (const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>())
 				{
 					if (const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName))
 					{

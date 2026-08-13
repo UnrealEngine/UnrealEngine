@@ -27,12 +27,12 @@ namespace UE::UAF
 			// The transform type our bone transforms should use
 			EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE;
 
-			FConstructArgs(const FAttributeTypedSetPtr& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
+			FConstructArgs(const FAttributeTypedSet& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
 				: FBoundValueMap::FDefaultConstructArgs(InTypedSet, InValueType, InReallocFun)
 			{
 			}
 
-			FConstructArgs(const FAttributeTypedSetPtr& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun, EBoneTransformType InTransformType)
+			FConstructArgs(const FAttributeTypedSet& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun, EBoneTransformType InTransformType)
 				: FBoundValueMap::FDefaultConstructArgs(InTypedSet, InValueType, InReallocFun)
 				, TransformType(InTransformType)
 			{
@@ -137,7 +137,7 @@ namespace UE::UAF
 		: FBoundValueMap(Args, InAllocatedSize)
 		, TransformType(Args.TransformType)
 	{
-		const int32 NumAttributes = Args.TypedSet->Num();
+		const int32 NumAttributes = Args.TypedSet.Num();
 
 		check(InAllocatedSize == TBoundValueMap<FBoneTransformAnimationAttribute>::CalculateAllocationSize(Args, NumAttributes));
 
@@ -160,7 +160,7 @@ namespace UE::UAF
 		, TransformType(DEFAULT_BONE_TRANSFORM_TYPE)
 	{
 		// Default construction args will support uniform scaling with float64
-		const int32 NumAttributes = Args.TypedSet->Num();
+		const int32 NumAttributes = Args.TypedSet.Num();
 
 		check(InAllocatedSize == TBoundValueMap<FBoneTransformAnimationAttribute>::CalculateAllocationSize(Args, NumAttributes));
 
@@ -190,7 +190,7 @@ namespace UE::UAF
 
 	inline TBoundValueMap<FBoneTransformAnimationAttribute>* TBoundValueMap<FBoneTransformAnimationAttribute>::ConvertTo(EBoneTransformType InTransformType, FReallocFun InReallocFun) const
 	{
-		TBoundValueMap<FBoneTransformAnimationAttribute>* Copy = MakeBoundValueMap<FBoneTransformAnimationAttribute>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun, InTransformType));
+		TBoundValueMap<FBoneTransformAnimationAttribute>* Copy = MakeBoundValueMap<FBoneTransformAnimationAttribute>(FConstructArgs(*TypedSet, ValueTypeStruct, InReallocFun, InTransformType));
 
 		if (NumValues != 0)
 		{
@@ -208,7 +208,7 @@ namespace UE::UAF
 
 	inline FBoundValueMap* TBoundValueMap<FBoneTransformAnimationAttribute>::Duplicate(FReallocFun InReallocFun) const
 	{
-		TBoundValueMap<FBoneTransformAnimationAttribute>* Copy = MakeBoundValueMap<FBoneTransformAnimationAttribute>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun, TransformType));
+		TBoundValueMap<FBoneTransformAnimationAttribute>* Copy = MakeBoundValueMap<FBoneTransformAnimationAttribute>(FConstructArgs(*TypedSet, ValueTypeStruct, InReallocFun, TransformType));
 		CopyTo(*Copy);
 		return Copy;
 	}
@@ -243,7 +243,7 @@ namespace UE::UAF
 
 	inline void TBoundValueMap<FBoneTransformAnimationAttribute>::CopyTo(FBoundValueMap& Other) const
 	{
-		checkf(TypedSet == Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying."));
+		checkf(TypedSet == &Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying."));
 		check(Other.Num() == Num());	// If the typed sets match, their sizes does too
 
 		if (NumValues != 0)

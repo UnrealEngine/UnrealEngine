@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/Attributes/AttributeSetPtr.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
 #include "UAF/Attributes/UAFTranslationRetargetMode.h"
 
@@ -49,9 +49,9 @@ namespace UE::UAF
 				return Iterator != Rhs.Iterator;
 			}
 
-			[[nodiscard]] UE_FORCEINLINE_HINT FAttributeTypedSetPtr operator*() const
+			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet& operator*() const
 			{
-				return FAttributeTypedSetPtr(Iterator.Value());
+				return *Iterator.Value();
 			}
 
 			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet* operator->() const
@@ -63,8 +63,11 @@ namespace UE::UAF
 			TypedSetMapType::TConstIterator Iterator;
 		};
 
+		// A named set is meaningless without the schema that owns it, so there is no default state
+		FAttributeNamedSet() = delete;
+
 		// Returns the schema that owns this named set
-		[[nodiscard]] UE_API const UUAFAttributeSchema* GetSchema() const;
+		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetSchema() const;
 
 		// Returns the name of this set, O(1)
 		[[nodiscard]] UE_API FName GetName() const;
@@ -82,15 +85,17 @@ namespace UE::UAF
 		[[nodiscard]] UE_API bool IsEmpty() const;
 
 		// Returns the typed set associated with the specified type, O(logN)
+		// Returns null if this named set contains no attributes of that type
 		template <class AttributeType>
-		[[nodiscard]] FAttributeTypedSetPtr FindTypedSet() const;
+		[[nodiscard]] const FAttributeTypedSet* FindTypedSet() const;
 
 		// Returns the typed set associated with the specified type, O(logN)
-		[[nodiscard]] UE_API FAttributeTypedSetPtr FindTypedSet(UScriptStruct* Type) const;
+		// Returns null if this named set contains no attributes of that type
+		[[nodiscard]] UE_API const FAttributeTypedSet* FindTypedSet(UScriptStruct* Type) const;
 
 		// Returns this named set at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid
-		[[nodiscard]] UE_API FAttributeNamedSetPtr AtLOD(int32 LOD) const;
+		[[nodiscard]] UE_API const FAttributeNamedSet* AtLOD(int32 LOD) const;
 
 		// Returns an iterator over all typed sets contained within
 		[[nodiscard]] UE_FORCEINLINE_HINT FTypedSetIterator CreateTypedSetIterator() const { return FTypedSetIterator(TypedSetMap); }
@@ -107,19 +112,19 @@ namespace UE::UAF
 	private:
 		UE_NONCOPYABLE(FAttributeNamedSet);	// We disallow copy/move semantics
 
-		FAttributeNamedSet();
+		FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs);
 
 		// The name of this set
 		FName Name;
 
 		// The LOD of this named set instance
-		int32 LOD = 0;
+		int32 LOD;
 
 		// The number of LODs within this named set instance
-		int32 SetNumLODs = 0;
+		int32 SetNumLODs;
 
-		// The schema that owns our memory
-		UUAFAttributeSchema* Owner = nullptr;
+		// The schema that owns our memory, never null
+		UUAFAttributeSchema* Owner;
 
 		// A map of attribute type to its typed set within our named set
 		TypedSetMapType TypedSetMap;
@@ -132,7 +137,7 @@ namespace UE::UAF
 	// Implementation
 
 	template <class AttributeType>
-	inline FAttributeTypedSetPtr FAttributeNamedSet::FindTypedSet() const
+	inline const FAttributeTypedSet* FAttributeNamedSet::FindTypedSet() const
 	{
 		return FindTypedSet(AttributeType::StaticStruct());
 	}

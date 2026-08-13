@@ -11,19 +11,27 @@ namespace UE::UAF
 
 	void FPoseValueBundleSnapshot::SetPose(const FPoseValueBundle& InPose)
 	{
-		Pose = InPose;
+		const FAttributeNamedSet& NamedSet = InPose.GetNamedSet();
 
-		const FAttributeNamedSetPtr& NamedSet = InPose.GetNamedSet();
-		Schema = NamedSet.IsValid() ? NamedSet->GetSchema() : nullptr;
+		if (!Pose.IsSet())
+		{
+			Pose.Emplace(NamedSet);
+		}
+
+		// Assignment rebases us onto the incoming pose's named set
+		Pose.GetValue() = InPose;
+
+		// TWeakObjectPtr assignment deduces a raw pointer, so TNonNullPtr's implicit conversion cannot fire
+		Schema = NamedSet.GetSchema().Get();
 	}
 
 	const FPoseValueBundle* FPoseValueBundleSnapshot::GetPose(const UUAFAttributeSchema* CurrentSchema) const
 	{
-		if (!Schema.IsValid() || Schema.Get() != CurrentSchema)
+		if (!Pose.IsSet() || !Schema.IsValid() || Schema.Get() != CurrentSchema)
 		{
 			return nullptr;
 		}
 
-		return &Pose;
+		return &Pose.GetValue();
 	}
 }

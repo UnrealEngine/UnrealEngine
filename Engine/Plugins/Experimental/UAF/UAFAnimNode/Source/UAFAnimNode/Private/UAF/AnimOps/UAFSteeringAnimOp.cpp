@@ -71,14 +71,10 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 		return;
 	}
 	
-	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();
-	if (NamedSet.IsValid() == false)
-	{
-		return;
-	}
-	
-	FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
-	if (AttributeTypedSet.IsValid() == false)
+	const FAttributeNamedSet& NamedSet = ValueBundle->Get().GetNamedSet();
+
+	const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>();
+	if (AttributeTypedSet == nullptr)
 	{
 		return;
 	}

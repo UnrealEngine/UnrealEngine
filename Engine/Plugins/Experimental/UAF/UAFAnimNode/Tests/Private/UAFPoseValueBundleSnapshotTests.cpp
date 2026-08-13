@@ -69,15 +69,20 @@ namespace UE::UAF::Tests
 		// real evaluation pass always starts from GetOrAddAttributeSchema.
 		bool RebuildEvaluator()
 		{
-			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(nullptr, Binding.Get(), LabelBinding.Get(), nullptr, NAME_None, 0);
-			return Evaluator->GetActiveEvaluationContext().IsValid();
+			TOptional<FUAFAnimOpValueEvaluationContext> RootContext = FUAFAnimOpValueEvaluationContext::Create(Binding.Get(), LabelBinding.Get(), nullptr, NAME_None);
+			if (!RootContext.IsSet())
+			{
+				return false;
+			}
+
+			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(nullptr, MoveTemp(*RootContext), 0);
+			return true;
 		}
 
 		// The schema the evaluator is currently bound to
 		const UUAFAttributeSchema* GetCurrentSchema() const
 		{
-			const FAttributeNamedSetPtr& NamedSet = Evaluator->GetActiveNamedSet();
-			return NamedSet.IsValid() ? NamedSet->GetSchema() : nullptr;
+			return Evaluator->GetActiveNamedSet().GetSchema();
 		}
 	};
 

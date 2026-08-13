@@ -38,9 +38,9 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetCGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		FAttributeNamedSetPtr SetA = Schema->FindNamedSet("SetA");
-		FAttributeNamedSetPtr SetB = Schema->FindNamedSet("SetB");
-		FAttributeNamedSetPtr SetC = Schema->FindNamedSet("SetC");
+		const FAttributeNamedSet& SetA = *Schema->FindNamedSet("SetA");
+		const FAttributeNamedSet& SetB = *Schema->FindNamedSet("SetB");
+		const FAttributeNamedSet& SetC = *Schema->FindNamedSet("SetC");
 
 		const FTransform TransformValueA(FQuat::Identity, FVector(100.0f, 200.0f, 300.0f), FVector::OneVector);
 		const FTransform TransformValueB(FQuat(0.0f, 1.0f, 0.0f, 0.0f), FVector(400.0f, 500.0f, 600.0f), FVector(2.0f, 2.0f, 2.0f));

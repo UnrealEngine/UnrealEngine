@@ -35,9 +35,9 @@ namespace UE::UAF
 
 			if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = ValueBundle.FindBoneTransforms())
 			{
-				const FAttributeTypedSetPtr& BoneTypedSet = BoneTransforms->GetTypedSet();
+				const FAttributeTypedSet& BoneTypedSet = BoneTransforms->GetTypedSet();
 
-				const int32 SetBoneNum = BoneTypedSet->Num();
+				const int32 SetBoneNum = BoneTypedSet.Num();
 
 				for (int32 SetBoneIdx = 0; SetBoneIdx < SetBoneNum; SetBoneIdx++)
 				{
@@ -45,7 +45,7 @@ namespace UE::UAF
 					const FAttributeSetIndex AttributeIdx(SetBoneIdx);
 
 					// Find the matching AnimDatabasePose Bone Index by name
-					const int32 LocalBoneIdx = BoneNames.Find(BoneTypedSet->GetName(AttributeIdx));
+					const int32 LocalBoneIdx = BoneNames.Find(BoneTypedSet.GetName(AttributeIdx));
 					if (LocalBoneIdx == INDEX_NONE) { continue; }
 
 					// Find the entry for this AnimDatabasePose Bone index in the provided PoseData
@@ -65,28 +65,24 @@ namespace UE::UAF
 
 			if (DeltaTime > UE_SMALL_NUMBER)
 			{
-				FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-				if (NamedSet.IsValid())
+				const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+				if (AttributeTypedSet != nullptr)
 				{
-					FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
-					if (AttributeTypedSet.IsValid())
+					const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
+					if (SetIndex.IsValid())
 					{
-						const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
-						if (SetIndex.IsValid())
-						{
-							FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
-							TBoundValueMap<FTransformAnimationAttribute>* Map = ValueBundle.GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey);
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
+						TBoundValueMap<FTransformAnimationAttribute>* Map = ValueBundle.GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey);
 
-							FVector LocalRootLinearVelocity = (FVector)PoseData->RootData.RootRotations[0].UnrotateVector(
-								PoseData->RootData.RootLinearVelocities[0]);
+						FVector LocalRootLinearVelocity = (FVector)PoseData->RootData.RootRotations[0].UnrotateVector(
+							PoseData->RootData.RootLinearVelocities[0]);
 
-							FVector LocalRootAngularVelocity = (FVector)PoseData->RootData.RootRotations[0].UnrotateVector(
-								PoseData->RootData.RootAngularVelocities[0]);
+						FVector LocalRootAngularVelocity = (FVector)PoseData->RootData.RootRotations[0].UnrotateVector(
+							PoseData->RootData.RootAngularVelocities[0]);
 
-							Map->SetValue(SetIndex, FTransformAnimationAttribute{ FTransform(
-								FQuat::MakeFromRotationVector(DeltaTime * LocalRootAngularVelocity),
-								DeltaTime * LocalRootLinearVelocity) });
-						}
+						Map->SetValue(SetIndex, FTransformAnimationAttribute{ FTransform(
+							FQuat::MakeFromRotationVector(DeltaTime * LocalRootAngularVelocity),
+							DeltaTime * LocalRootLinearVelocity) });
 					}
 				}
 			}

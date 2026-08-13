@@ -21,11 +21,11 @@ namespace UE::UAF
 
 		struct FDefaultConstructArgs
 		{
-			const FAttributeTypedSetPtr& TypedSet;
+			const FAttributeTypedSet& TypedSet;
 			UScriptStruct* ValueType = nullptr;
 			FReallocFun ReallocFun = nullptr;
 
-			FDefaultConstructArgs(const FAttributeTypedSetPtr& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
+			FDefaultConstructArgs(const FAttributeTypedSet& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
 				: TypedSet(InTypedSet)
 				, ValueType(InValueType)
 				, ReallocFun(InReallocFun)
@@ -42,7 +42,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API int32 Num() const;
 
 		// Returns the attribute typed set we map to
-		[[nodiscard]] UE_API const FAttributeTypedSetPtr& GetTypedSet() const;
+		[[nodiscard]] UE_API const FAttributeTypedSet& GetTypedSet() const;
 
 		// Returns the attribute type we map to
 		[[nodiscard]] UE_API UScriptStruct* GetAttributeType() const;
@@ -88,8 +88,7 @@ namespace UE::UAF
 		[[nodiscard]] ValueType GetValue(FAttributeSetIndex Index) const;
 
 	protected:
-		// Default construction for an empty map
-		UE_API FBoundValueMap();
+		FBoundValueMap() = delete;
 
 		// Constructs a map but does not allocate its memory, derived types are responsible for it
 		UE_API FBoundValueMap(const FConstructArgs& Args, int32 AllocatedSize);
@@ -104,7 +103,8 @@ namespace UE::UAF
 		virtual void GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const = 0;
 
 		// The set whose attributes we map values to
-		FAttributeTypedSetPtr TypedSet;
+		// Never null, a map is always constructed against a typed set
+		const FAttributeTypedSet* TypedSet = nullptr;
 
 		// The type of values this map contains
 		UScriptStruct* ValueTypeStruct = nullptr;
@@ -254,7 +254,7 @@ namespace UE::UAF
 	inline TBoundValueMap<InValueType>::TBoundValueMap(const FConstructArgs& Args, int32 InAllocatedSize)
 		: FBoundValueMap(Args, InAllocatedSize)
 	{
-		const int32 NumAttributes = Args.TypedSet->Num();
+		const int32 NumAttributes = Args.TypedSet.Num();
 
 		check(InAllocatedSize == TBoundValueMap<InValueType>::CalculateAllocationSize(Args, NumAttributes));
 
@@ -282,7 +282,7 @@ namespace UE::UAF
 	template<class InValueType>
 	inline FBoundValueMap* TBoundValueMap<InValueType>::Duplicate(FReallocFun InReallocFun) const
 	{
-		TBoundValueMap<InValueType>* Copy = MakeBoundValueMap<InValueType>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun));
+		TBoundValueMap<InValueType>* Copy = MakeBoundValueMap<InValueType>(FConstructArgs(*TypedSet, ValueTypeStruct, InReallocFun));
 
 		if (NumValues != 0)
 		{
@@ -338,7 +338,7 @@ namespace UE::UAF
 	template<class InValueType>
 	inline void TBoundValueMap<InValueType>::CopyTo(FBoundValueMap& Other) const
 	{
-		checkf(TypedSet == Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying"));
+		checkf(TypedSet == &Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying"));
 		check(Other.Num() == Num());	// If the typed sets match, their sizes does too
 
 		TBoundValueMap<InValueType>& Copy = reinterpret_cast<TBoundValueMap<InValueType>&>(Other);
@@ -418,7 +418,7 @@ namespace UE::UAF
 
 		// We allocate the map and its values in a contiguous buffer part of a single allocation
 		// As such, the map struct ends up being a small header
-		const int32 AllocationSize = TBoundValueMap<ValueType>::CalculateAllocationSize(Args, Args.TypedSet->Num());
+		const int32 AllocationSize = TBoundValueMap<ValueType>::CalculateAllocationSize(Args, Args.TypedSet.Num());
 
 		// Allocate our single buffer
 		uint8* Ptr = (*Args.ReallocFun)(nullptr, 0, AllocationSize);

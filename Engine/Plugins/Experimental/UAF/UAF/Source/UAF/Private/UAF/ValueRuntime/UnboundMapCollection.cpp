@@ -46,6 +46,11 @@ namespace UE::UAF
 		check(InReallocFun != nullptr);
 	}
 
+	// Everything stays at its default, which is inert and safe to destroy
+	FUnboundMapCollection::FUnboundMapCollection(FIntrusiveUnsetOptionalState)
+	{
+	}
+
 	FUnboundMapCollection::~FUnboundMapCollection()
 	{
 		Empty();

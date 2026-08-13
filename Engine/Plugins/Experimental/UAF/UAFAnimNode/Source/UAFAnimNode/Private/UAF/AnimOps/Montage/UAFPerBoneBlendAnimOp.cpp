@@ -78,7 +78,7 @@ namespace UE::UAF
 		}
 
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		check(InputA.GetNamedSet() == InputB.GetNamedSet());
+		check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 		FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 		PerValueWeights.SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -110,8 +110,8 @@ namespace UE::UAF
 
 		// Per-bone weights only apply to bone transforms. 
 		// Curves and other attributes are absent from this map and so fall back to the uniform weight downstream.
-		const FAttributeTypedSetPtr& BoneTransforms = Evaluator.GetActiveNamedSet()->FindTypedSet<FBoneTransformAnimationAttribute>();
-		if (!BoneTransforms.IsValid())
+		const FAttributeTypedSet* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
+		if (BoneTransforms == nullptr)
 		{
 			return;
 		}

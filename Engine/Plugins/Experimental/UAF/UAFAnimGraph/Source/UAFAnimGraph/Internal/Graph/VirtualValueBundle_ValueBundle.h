@@ -36,7 +36,9 @@ struct FVirtualValueBundle_ValueBundle : public IVirtualValueBundle
 
 private:
 	FAnimNextGraphLODPose Pose;
-	FValueBundleHeap ValueBundle;
+
+	// Only set when we were constructed from a value bundle rather than a pose
+	TOptional<FValueBundleHeap> ValueBundle;
 };
 
 }

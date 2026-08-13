@@ -47,9 +47,9 @@ struct FUAFStrafeWarpingUtils
 		return Dot >= 0 ? Angle : -Angle;
 	}
 
-	static bool IsBoneChildOf(FAttributeSetIndex ChildIndex, FAttributeSetIndex ParentIndex, FAttributeTypedSetPtr BoneSet)
+	static bool IsBoneChildOf(FAttributeSetIndex ChildIndex, FAttributeSetIndex ParentIndex, const FAttributeTypedSet& BoneSet)
 	{
-		if (!BoneSet || !ParentIndex.IsValid())
+		if (!ParentIndex.IsValid())
 		{
 			return false;
 		}
@@ -63,7 +63,7 @@ struct FUAFStrafeWarpingUtils
 			}
 
 			// Keep looking
-			CurrentIndex = BoneSet->GetParentIndex(CurrentIndex);
+			CurrentIndex = BoneSet.GetParentIndex(CurrentIndex);
 		}
 
 		return false;
@@ -83,8 +83,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 	InputRef->ForceMutable();
 	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
-	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-	const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
+	const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 	if (!AttributeTypedSet)
 	{
 		UE_LOGF(LogAnimNextWarping, Error, "FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, AttributeTypedSet not found");
@@ -264,7 +263,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 #endif // ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 }
 
-void FUAFStrafeWarpingPostAnimOp::InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, FAttributeTypedSetPtr BoneSet)
+void FUAFStrafeWarpingPostAnimOp::InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FAttributeTypedSet& BoneSet)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FStrafeWarpingNode_InitializeSpineData);
 
@@ -278,7 +277,7 @@ void FUAFStrafeWarpingPostAnimOp::InitializeSpineData(TArrayView<FSpineBoneData>
 	for (int32 i = 0; i < SpineBoneNames.Num(); i++)
 	{
 		OutSpineBoneData[i].Weight = 0.0f;
-		OutSpineBoneData[i].BoneIndex = BoneSet->FindIndex(SpineBoneNames[i]);
+		OutSpineBoneData[i].BoneIndex = BoneSet.FindIndex(SpineBoneNames[i]);
 	}
 
 	// Calculate weight
@@ -358,7 +357,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 		return;
 	}
 
-	FAttributeTypedSetPtr BoneSet = ComponentSpaceBoneTransforms->GetTypedSet();
+	const FAttributeTypedSet& BoneSet = ComponentSpaceBoneTransforms->GetTypedSet();
 
 	const float RootOffset = FMath::UnwindRadians(OrientationAngleForPoseWarpRad * SharedData->DistributedBoneOrientationAlpha);
 
@@ -379,7 +378,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 				for (int32 ArrayIndex = 0; ArrayIndex < NumIKFootBones; ArrayIndex++)
 				{
 					const FStrafeWarpFootData& FootData = SharedData->FootData[ArrayIndex];
-					FAttributeSetIndex LegTipIndex = BoneSet->FindIndex(FootData.LegTip);
+					FAttributeSetIndex LegTipIndex = BoneSet.FindIndex(FootData.LegTip);
 					if (!LegTipIndex.IsValid())
 					{
 						continue;
@@ -401,8 +400,8 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 
 					if (SharedData->FootMode == EStrafeWarpingFootMode::DoBasicIK)
 					{
-						FAttributeSetIndex LegRootIndex = BoneSet->FindIndex(FootData.LegRoot);
-						FAttributeSetIndex LegMidIndex = BoneSet->FindIndex(FootData.LegMid);
+						FAttributeSetIndex LegRootIndex = BoneSet.FindIndex(FootData.LegRoot);
+						FAttributeSetIndex LegMidIndex = BoneSet.FindIndex(FootData.LegMid);
 
 						// Validate data
 						if (!LegRootIndex.IsValid() || !LegMidIndex.IsValid())
@@ -490,12 +489,12 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 					// Set the IK bone to match the foot target
 					// Better to do this even if we also did basic IK, in case other nodes later down the chain rely on the ik target bone
 
-					FAttributeSetIndex IKTargetIndex = BoneSet->FindIndex(FootData.IKTargetBone);
+					FAttributeSetIndex IKTargetIndex = BoneSet.FindIndex(FootData.IKTargetBone);
 
 					if (IKTargetIndex.IsValid())
 					{
 						// Set IK target to equal leg tip in component space
-						FAttributeSetIndex IKTargetParent = BoneSet->GetParentIndex(IKTargetIndex);
+						FAttributeSetIndex IKTargetParent = BoneSet.GetParentIndex(IKTargetIndex);
 						if (IKTargetParent.IsValid())
 						{
 							FTransform IKTargetCS = FootTargetTransform;
@@ -519,9 +518,9 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 		if (SharedData->PreserveOriginalRootRotation)
 		{
 			// Find all children of the root and adjust them
-			for (FAttributeSetIndex BoneIndex(1); BoneIndex < BoneSet->Num(); ++BoneIndex)
+			for (FAttributeSetIndex BoneIndex(1); BoneIndex < BoneSet.Num(); ++BoneIndex)
 			{
-				if (BoneSet->GetParentIndex(BoneIndex) == RootBoneIndex)
+				if (BoneSet.GetParentIndex(BoneIndex) == RootBoneIndex)
 				{
 					// Is a child of the root
 					const FVector LocalRotationVector = ComponentSpaceBoneTransforms->GetValue(BoneIndex).Value.GetRotation().UnrotateVector(RotationAxisVector);

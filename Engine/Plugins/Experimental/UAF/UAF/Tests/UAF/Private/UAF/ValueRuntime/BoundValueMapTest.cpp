@@ -43,12 +43,12 @@ namespace UE::UAF::Tests
 		ReleaseBoundValueMap(BoneToTransformMapCopy);
 	}
 
-	static void TestBoneTransformAttributeBoundMap(const FAttributeTypedSetPtr& FullBodyBoneSet, FReallocFun Allocator, EBoneTransformType TransformType)
+	static void TestBoneTransformAttributeBoundMap(const FAttributeTypedSet& FullBodyBoneSet, FReallocFun Allocator, EBoneTransformType TransformType)
 	{
 		TBoundValueMap<FBoneTransformAnimationAttribute>& BoneToTransformMap = *MakeBoundValueMap<FBoneTransformAnimationAttribute>(TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs(FullBodyBoneSet, FBoneTransformAnimationAttribute::StaticStruct(), Allocator, TransformType));
 
 		CHECK_MESSAGE("Attribute set map should not be empty", !BoneToTransformMap.IsEmpty());
-		CHECK_MESSAGE("Unexpected set map size", BoneToTransformMap.Num() == FullBodyBoneSet->Num());
+		CHECK_MESSAGE("Unexpected set map size", BoneToTransformMap.Num() == FullBodyBoneSet.Num());
 		CHECK_MESSAGE("Unexpected set map value type", BoneToTransformMap.GetValueType() == FBoneTransformAnimationAttribute::StaticStruct());
 
 		const FTransform Identity = FTransform::Identity;
@@ -259,15 +259,15 @@ namespace UE::UAF::Tests
 		{
 			FReallocFun Allocator = &FAllocatorTypeTrait<FDefaultAllocator>::Realloc;
 
-			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
-			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
+			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
-			FAttributeTypedSetPtr FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
-			REQUIRE_MESSAGE("FullBody bone typed set should be valid", FullBodyBoneSet.IsValid());
+			const FAttributeTypedSet* FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
+			REQUIRE_MESSAGE("FullBody bone typed set should be valid", FullBodyBoneSet != nullptr);
 
 			// Bone transform -> Float value
 			{
-				TBoundValueMap<FFloatAnimationAttribute>& BoneToFloatMap = *MakeBoundValueMap<FFloatAnimationAttribute>(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FFloatAnimationAttribute::StaticStruct(), Allocator));
+				TBoundValueMap<FFloatAnimationAttribute>& BoneToFloatMap = *MakeBoundValueMap<FFloatAnimationAttribute>(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FFloatAnimationAttribute::StaticStruct(), Allocator));
 
 				CHECK_MESSAGE("Attribute set map should not be empty", !BoneToFloatMap.IsEmpty());
 				CHECK_MESSAGE("Unexpected set map size", BoneToFloatMap.Num() == FullBodyBoneSet->Num());
@@ -288,7 +288,7 @@ namespace UE::UAF::Tests
 
 				// Copy
 				{
-					TBoundValueMap<FFloatAnimationAttribute>& BoneToFloatMapCopy = *MakeBoundValueMap<FFloatAnimationAttribute>(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FFloatAnimationAttribute::StaticStruct(), Allocator));
+					TBoundValueMap<FFloatAnimationAttribute>& BoneToFloatMapCopy = *MakeBoundValueMap<FFloatAnimationAttribute>(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FFloatAnimationAttribute::StaticStruct(), Allocator));
 					BoneToFloatMap.CopyTo(BoneToFloatMapCopy);
 
 					CHECK_MESSAGE("Attribute set map should not be empty", !BoneToFloatMapCopy.IsEmpty());
@@ -380,16 +380,16 @@ namespace UE::UAF::Tests
 
 			// Bone transform -> Bone transform value
 			{
-				TestBoneTransformAttributeBoundMap(FullBodyBoneSet, Allocator, EBoneTransformType::VQSf);
-				TestBoneTransformAttributeBoundMap(FullBodyBoneSet, Allocator, EBoneTransformType::VQVf);
+				TestBoneTransformAttributeBoundMap(*FullBodyBoneSet, Allocator, EBoneTransformType::VQSf);
+				TestBoneTransformAttributeBoundMap(*FullBodyBoneSet, Allocator, EBoneTransformType::VQVf);
 
-				TestBoneTransformAttributeBoundMap(FullBodyBoneSet, Allocator, EBoneTransformType::VQSd);
-				TestBoneTransformAttributeBoundMap(FullBodyBoneSet, Allocator, EBoneTransformType::VQVd);
+				TestBoneTransformAttributeBoundMap(*FullBodyBoneSet, Allocator, EBoneTransformType::VQSd);
+				TestBoneTransformAttributeBoundMap(*FullBodyBoneSet, Allocator, EBoneTransformType::VQVd);
 			}
 
 			// Bone transform -> String value
 			{
-				TBoundValueMap<FStringAnimationAttribute>& BoneToStringMap = *MakeBoundValueMap<FStringAnimationAttribute>(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FStringAnimationAttribute::StaticStruct(), Allocator));
+				TBoundValueMap<FStringAnimationAttribute>& BoneToStringMap = *MakeBoundValueMap<FStringAnimationAttribute>(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FStringAnimationAttribute::StaticStruct(), Allocator));
 
 				CHECK_MESSAGE("Attribute set map should not be empty", !BoneToStringMap.IsEmpty());
 				CHECK_MESSAGE("Unexpected set map size", BoneToStringMap.Num() == FullBodyBoneSet->Num());
@@ -410,7 +410,7 @@ namespace UE::UAF::Tests
 
 				// Copy
 				{
-					TBoundValueMap<FStringAnimationAttribute>& BoneToStringMapCopy = *MakeBoundValueMap<FStringAnimationAttribute>(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FStringAnimationAttribute::StaticStruct(), Allocator));
+					TBoundValueMap<FStringAnimationAttribute>& BoneToStringMapCopy = *MakeBoundValueMap<FStringAnimationAttribute>(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FStringAnimationAttribute::StaticStruct(), Allocator));
 					BoneToStringMap.CopyTo(BoneToStringMapCopy);
 
 					CHECK_MESSAGE("Attribute set map should not be empty", !BoneToStringMapCopy.IsEmpty());

@@ -174,18 +174,18 @@ namespace UE::UAF
 		}
 	}
 
-	bool FPoseValueBundleRetargetData::IsBuiltFor(const FReferencePose& InSourceRefPose, const FAttributeNamedSetPtr& InTargetNamedSet) const
+	bool FPoseValueBundleRetargetData::IsBuiltFor(const FReferencePose& InSourceRefPose, const FAttributeNamedSet& InTargetNamedSet) const
 	{
 		// The mesh weak pointer guards against a reference pose being re-initialized in place at the same address
 		return SourceId == &InSourceRefPose
 			&& SourceMesh == InSourceRefPose.SkeletalMesh
-			&& TargetNamedSet == InTargetNamedSet;
+			&& TargetNamedSet == &InTargetNamedSet;
 	}
 
-	bool FPoseValueBundleRetargetData::IsBuiltFor(const FAttributeNamedSetPtr& InSourceNamedSet, const FAttributeNamedSetPtr& InTargetNamedSet) const
+	bool FPoseValueBundleRetargetData::IsBuiltFor(const FAttributeNamedSet& InSourceNamedSet, const FAttributeNamedSet& InTargetNamedSet) const
 	{
-		return SourceId == InSourceNamedSet.Get()
-			&& TargetNamedSet == InTargetNamedSet;
+		return SourceId == &InSourceNamedSet
+			&& TargetNamedSet == &InTargetNamedSet;
 	}
 
 	void FPoseValueBundleRetargetData::Reset()
@@ -202,25 +202,20 @@ namespace UE::UAF
 
 	void FPoseValueBundleRetargetingTools::BuildRetargetData(
 		const FReferencePose& SourceRefPose,
-		const FAttributeNamedSetPtr& TargetNamedSet,
+		const FAttributeNamedSet& TargetNamedSet,
 		FPoseValueBundleRetargetData& OutData)
 	{
 		OutData.Reset();
 		OutData.SourceId = &SourceRefPose;
 		OutData.SourceMesh = SourceRefPose.SkeletalMesh;
-		OutData.TargetNamedSet = TargetNamedSet;
+		OutData.TargetNamedSet = &TargetNamedSet;
 
-		if (!TargetNamedSet.IsValid())
-		{
-			return;
-		}
-
-		const FAttributeTypedSetPtr BoneSet = TargetNamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
-		const FPoseValueBundlePtr TargetBindPose = TargetNamedSet->GetDefaultAttributeValues();
+		const FAttributeTypedSet* BoneSet = TargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FPoseValueBundlePtr TargetBindPose = TargetNamedSet.GetDefaultAttributeValues();
 		const TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBindBones = TargetBindPose.IsValid() ? TargetBindPose->FindBoneTransforms() : nullptr;
-		const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = TargetNamedSet->GetDefaultRetargetModes();
+		const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = TargetNamedSet.GetDefaultRetargetModes();
 
-		if (!BoneSet.IsValid() || TargetBindBones == nullptr || RetargetModes.IsEmpty())
+		if (BoneSet == nullptr || TargetBindBones == nullptr || RetargetModes.IsEmpty())
 		{
 			return;
 		}
@@ -234,7 +229,7 @@ namespace UE::UAF
 		const TArrayView<const FBoneIndexType> SourceParentMap = SourceRefPose.GetLODBoneIndexToParentLODBoneIndexMap(0);
 
 		// The target skeleton can defer retarget modes to the source skeleton (compatible skeleton workflow)
-		const USkeleton* SourceModeSkeleton = TargetNamedSet->GetUseSourceRetargetModes() ? SourceRefPose.GetSkeletonAsset() : nullptr;
+		const USkeleton* SourceModeSkeleton = TargetNamedSet.GetUseSourceRetargetModes() ? SourceRefPose.GetSkeletonAsset() : nullptr;
 
 		const int32 NumBones = FMath::Min(TargetBindBones->Num(), RetargetModes.Num());
 		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
@@ -280,28 +275,23 @@ namespace UE::UAF
 	}
 
 	void FPoseValueBundleRetargetingTools::BuildRetargetData(
-		const FAttributeNamedSetPtr& SourceNamedSet,
-		const FAttributeNamedSetPtr& TargetNamedSet,
+		const FAttributeNamedSet& SourceNamedSet,
+		const FAttributeNamedSet& TargetNamedSet,
 		FPoseValueBundleRetargetData& OutData)
 	{
 		OutData.Reset();
-		OutData.SourceId = SourceNamedSet.Get();
-		OutData.TargetNamedSet = TargetNamedSet;
+		OutData.SourceId = &SourceNamedSet;
+		OutData.TargetNamedSet = &TargetNamedSet;
 
-		if (!SourceNamedSet.IsValid() || !TargetNamedSet.IsValid())
-		{
-			return;
-		}
-
-		const FAttributeTypedSetPtr SourceBoneSet = SourceNamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
-		const FAttributeTypedSetPtr TargetBoneSet = TargetNamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
-		const FPoseValueBundlePtr SourceBindPose = SourceNamedSet->GetDefaultAttributeValues();
-		const FPoseValueBundlePtr TargetBindPose = TargetNamedSet->GetDefaultAttributeValues();
+		const FAttributeTypedSet* SourceBoneSet = SourceNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FAttributeTypedSet* TargetBoneSet = TargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FPoseValueBundlePtr SourceBindPose = SourceNamedSet.GetDefaultAttributeValues();
+		const FPoseValueBundlePtr TargetBindPose = TargetNamedSet.GetDefaultAttributeValues();
 		const TBoundValueMap<FBoneTransformAnimationAttribute>* SourceBindBones = SourceBindPose.IsValid() ? SourceBindPose->FindBoneTransforms() : nullptr;
 		const TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBindBones = TargetBindPose.IsValid() ? TargetBindPose->FindBoneTransforms() : nullptr;
-		const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = TargetNamedSet->GetDefaultRetargetModes();
+		const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = TargetNamedSet.GetDefaultRetargetModes();
 
-		if (!SourceBoneSet.IsValid() || !TargetBoneSet.IsValid() || SourceBindBones == nullptr || TargetBindBones == nullptr || RetargetModes.IsEmpty())
+		if (SourceBoneSet == nullptr || TargetBoneSet == nullptr || SourceBindBones == nullptr || TargetBindBones == nullptr || RetargetModes.IsEmpty())
 		{
 			return;
 		}

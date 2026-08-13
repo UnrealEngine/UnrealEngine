@@ -17,7 +17,7 @@ namespace UE::UAF::Transformers
 		FValueBundle& AdditiveOutput)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		checkf(Base.GetNamedSet() == Input.GetNamedSet(), TEXT("Base and Input collections must use the same named set"));
+		checkf(&Base.GetNamedSet() == &Input.GetNamedSet(), TEXT("Base and Input collections must use the same named set"));
 		checkf(&Base != &AdditiveOutput, TEXT("Cannot output to the Base collection when making an additive space collection"));
 		checkf(&Input != &AdditiveOutput, TEXT("Cannot output to the Input collection when making an additive space collection"));
 
@@ -142,7 +142,7 @@ namespace UE::UAF::Transformers
 		FValueBundle& Output)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes / shapes
-		checkf(Base.GetNamedSet() == Additive.GetNamedSet(), TEXT("Base and Additive collections must use the same named set"));
+		checkf(&Base.GetNamedSet() == &Additive.GetNamedSet(), TEXT("Base and Additive collections must use the same named set"));
 
 		const FValueSpace BaseSpace = Base.GetValueSpace();
 		const FValueSpace AdditiveSpace = Additive.GetValueSpace();
@@ -526,8 +526,8 @@ namespace UE::UAF::Transformers
 			if (BaseBoneTransforms == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 
 				if (Base == nullptr)
@@ -560,8 +560,8 @@ namespace UE::UAF::Transformers
 				Output = OutputBoneTransforms;
 			}
 
-			check(BaseBoneTransforms->GetTypedSet() == InputBoneTransforms->GetTypedSet());
-			check(BaseBoneTransforms->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(&BaseBoneTransforms->GetTypedSet() == &InputBoneTransforms->GetTypedSet());
+			check(&BaseBoneTransforms->GetTypedSet() == &OutputBoneTransforms->GetTypedSet());
 			check(BaseBoneTransforms->Num() == InputBoneTransforms->Num());
 			check(BaseBoneTransforms->Num() == OutputBoneTransforms->Num());
 			check(BaseBoneTransforms->GetTransformType() == InputBoneTransforms->GetTransformType());
@@ -624,8 +624,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -643,11 +643,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and input should have the same shape
-			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(&Base->GetTypedSet() == &Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
 			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
@@ -705,8 +705,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -724,11 +724,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and input should have the same shape
-			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(&Base->GetTypedSet() == &Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
@@ -786,8 +786,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -805,11 +805,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and input should have the same shape
-			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(&Base->GetTypedSet() == &Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
 			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
@@ -883,8 +883,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -902,11 +902,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and input should have the same shape
-			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(&Base->GetTypedSet() == &Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
 			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
@@ -964,8 +964,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -983,11 +983,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and input should have the same shape
-			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(&Base->GetTypedSet() == &Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
 			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
@@ -1068,7 +1068,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(BaseInput.GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&BaseInput.GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(BaseInput.Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -1115,8 +1115,8 @@ namespace UE::UAF::Transformers
 			if (BaseBoneTransforms == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 
 				if (Base == nullptr)
@@ -1149,8 +1149,8 @@ namespace UE::UAF::Transformers
 				Output = OutputBoneTransforms;
 			}
 
-			check(BaseBoneTransforms->GetTypedSet() == AdditiveBoneTransforms->GetTypedSet());
-			check(BaseBoneTransforms->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(&BaseBoneTransforms->GetTypedSet() == &AdditiveBoneTransforms->GetTypedSet());
+			check(&BaseBoneTransforms->GetTypedSet() == &OutputBoneTransforms->GetTypedSet());
 			check(BaseBoneTransforms->Num() == AdditiveBoneTransforms->Num());
 			check(BaseBoneTransforms->Num() == OutputBoneTransforms->Num());
 			check(BaseBoneTransforms->GetTransformType() == AdditiveBoneTransforms->GetTransformType());
@@ -1232,8 +1232,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1251,11 +1251,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and additive should have the same shape
-			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(&Base->GetTypedSet() == &Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
 			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
@@ -1269,7 +1269,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -1328,8 +1328,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1347,11 +1347,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and additive should have the same shape
-			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(&Base->GetTypedSet() == &Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
@@ -1365,7 +1365,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -1424,8 +1424,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1443,11 +1443,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and additive should have the same shape
-			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(&Base->GetTypedSet() == &Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
 			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
@@ -1461,7 +1461,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -1582,8 +1582,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1601,11 +1601,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and additive should have the same shape
-			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(&Base->GetTypedSet() == &Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
 			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
@@ -1619,7 +1619,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -1678,8 +1678,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1697,11 +1697,11 @@ namespace UE::UAF::Transformers
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(&Base->GetTypedSet() == &Output->GetTypedSet());
 			check(Base->Num() == Output->Num());
 
 			// Our base and additive should have the same shape
-			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(&Base->GetTypedSet() == &Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
 			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
@@ -1715,7 +1715,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();

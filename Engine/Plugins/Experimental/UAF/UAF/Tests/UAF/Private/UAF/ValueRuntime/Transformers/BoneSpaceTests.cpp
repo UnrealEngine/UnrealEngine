@@ -77,11 +77,12 @@ namespace UE::UAF::Tests
 		SetBinding->AddBoneToSet(TEXT("Spine"), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
-		REQUIRE_MESSAGE("SetA should be valid", SetA.IsValid());
+		const FAttributeNamedSet* SetAPtr = Schema->FindNamedSet(TEXT("SetA"));
+		REQUIRE_MESSAGE("SetA should be valid", SetAPtr != nullptr);
+		const FAttributeNamedSet& SetA = *SetAPtr;
 
-		const FAttributeTypedSetPtr& BoneSet = SetA->FindTypedSet<FBoneTransformAnimationAttribute>();
-		REQUIRE_MESSAGE("Bone typed set should be valid", BoneSet.IsValid());
+		const FAttributeTypedSet* BoneSet = SetA.FindTypedSet<FBoneTransformAnimationAttribute>();
+		REQUIRE_MESSAGE("Bone typed set should be valid", BoneSet != nullptr);
 
 		const FAttributeSetIndex RootIndex = BoneSet->FindIndex(TEXT("Root"));
 		const FAttributeSetIndex PelvisIndex = BoneSet->FindIndex(TEXT("Pelvis"));

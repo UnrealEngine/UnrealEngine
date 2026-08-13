@@ -73,9 +73,9 @@ public:
 			return Iterator != Rhs.Iterator;
 		}
 
-		[[nodiscard]] UE_FORCEINLINE_HINT UE::UAF::FAttributeNamedSetPtr operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const UE::UAF::FAttributeNamedSet& operator*() const
 		{
-			return UE::UAF::FAttributeNamedSetPtr(Iterator.Value());
+			return *Iterator.Value();
 		}
 
 		[[nodiscard]] UE_FORCEINLINE_HINT const UE::UAF::FAttributeNamedSet* operator->() const
@@ -102,7 +102,7 @@ public:
 
 	// Returns the named set with the specified name, O(logN)
 	// Returns null if no set with that name is found
-	[[nodiscard]] UE_API UE::UAF::FAttributeNamedSetPtr FindNamedSet(FName SetName) const;
+	[[nodiscard]] UE_API const UE::UAF::FAttributeNamedSet* FindNamedSet(FName SetName) const;
 
 	// Returns an iterator over all named sets contained within
 	[[nodiscard]] UE_FORCEINLINE_HINT FNamedSetIterator CreateNamedSetIterator() const { return FNamedSetIterator(NamedSetMap); }

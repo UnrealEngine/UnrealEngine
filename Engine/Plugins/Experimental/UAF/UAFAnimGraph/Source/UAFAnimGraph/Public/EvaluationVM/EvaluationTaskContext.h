@@ -37,7 +37,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API const USkeletalMesh* GetSkeletalMesh() const;
 
 		// Returns the named set we are currently evaluating with (or nullptr if we aren't valid)
-		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetNamedSet() const;
+		[[nodiscard]] UE_API const FAttributeNamedSet* GetNamedSet() const;
 
 		// Sets the named set
 		// Returns true if we succeeded and the set exists in the current binding, false otherwise
@@ -60,7 +60,7 @@ namespace UE::UAF
 		const UUAFAttributeSchema* AttributeSchema = nullptr;
 
 		// Named set instance to produce an output for
-		FAttributeNamedSetPtr NamedSet;
+		const FAttributeNamedSet* NamedSet = nullptr;
 
 		// Default values as specified by the current set binding and named set
 		FValueBundlePtr DefaultAttributeValues;

@@ -203,7 +203,7 @@ void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& MaskBoneWeights = GetSkeletonBoneWeights();
 	BoneWeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
 
-	const FAttributeTypedSetPtr& BoneTransforms = PerValueWeights.GetNamedSet()->FindTypedSet<FBoneTransformAnimationAttribute>();
+	const FAttributeTypedSet* BoneTransforms = PerValueWeights.GetNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
 	const FReferenceSkeleton& RefSkeleton = GetSkeleton()->GetReferenceSkeleton();
 				
 	for (int32 BoneIndex = 0; BoneIndex < MaskBoneWeights.Num(); ++BoneIndex)

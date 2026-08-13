@@ -16,7 +16,7 @@ namespace UE::UAF
 
 		if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Output.FindBoneTransforms())
 		{
-			const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
+			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
 			const FReferencePose& RefPose = Input.GetRefPose();
 			const int32 NumLODBones = Input.GetNumBones();
 
@@ -26,7 +26,7 @@ namespace UE::UAF
 				const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
 				if (BoneBindingIndex.IsValid())
 				{
-					const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
+					const FAttributeSetIndex BoneSetIndex = TypedSet.GetIndex(BoneBindingIndex);
 					if (BoneSetIndex.IsValid())
 					{
 						BoneTransforms->SetValue(BoneSetIndex, FBoneTransformAnimationAttribute{ Input.LocalTransformsView[LODBoneIndex] });
@@ -56,7 +56,7 @@ namespace UE::UAF
 
 		if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Input.FindBoneTransforms())
 		{
-			const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
+			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
 			const int32 NumPoseLODBones = Output.GetNumBones();
 
 			for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
@@ -65,7 +65,7 @@ namespace UE::UAF
 				const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
 				check(BoneBindingIndex.IsValid());
 
-				const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
+				const FAttributeSetIndex BoneSetIndex = TypedSet.GetIndex(BoneBindingIndex);
 				if (BoneSetIndex.IsValid())
 				{
 					Output.LocalTransformsView[LODBoneIndex] = BoneTransforms->GetValue(BoneSetIndex).Value;
@@ -94,12 +94,12 @@ namespace UE::UAF
 	{
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Output.FindFloatCurves())
 		{
-			const FAttributeTypedSetPtr& TypedSet = FloatCurves->GetTypedSet();
+			const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
 			TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = nullptr;
 
 			Input.ForEachElement([FloatCurves, &TypedSet, &UnboundFloats, &Output](const auto& CurveElement)
 				{
-					const FAttributeSetIndex CurveSetIndex = TypedSet->FindIndex(CurveElement.Name);
+					const FAttributeSetIndex CurveSetIndex = TypedSet.FindIndex(CurveElement.Name);
 					if (CurveSetIndex.IsValid())
 					{
 						FloatCurves->SetValue(CurveSetIndex, FFloatAnimationAttribute{ CurveElement.Value });
@@ -178,11 +178,11 @@ namespace UE::UAF
 		// 2. Bound value maps (overwrites unbound on name collision)
 		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Input.FindFloatCurves())
 		{
-			const FAttributeTypedSetPtr& TypedSet = FloatCurves->GetTypedSet();
+			const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
 
 			const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
 				{
-					return TypedSet->GetName(FAttributeSetIndex(CurveIndex));
+					return TypedSet.GetName(FAttributeSetIndex(CurveIndex));
 				};
 
 			const auto GetValueFromIndex = [FloatCurves](int32 CurveIndex)
@@ -225,14 +225,14 @@ namespace UE::UAF
 				// We have some bound values of this type
 				FUnboundValueMap* UnboundValues = nullptr;
 
-				const FAttributeTypedSetPtr& TypedSet = BoundValues->GetTypedSet();
+				const FAttributeTypedSet& TypedSet =BoundValues->GetTypedSet();
 
 				const int32 NumAttributes = Keys.Num();
 				for (int32 AttributeIndex = 0; AttributeIndex < NumAttributes; AttributeIndex++)
 				{
 					const FName& AttributeName = Keys[AttributeIndex].GetName();
 
-					const FAttributeSetIndex SetIndex = TypedSet->FindIndex(AttributeName);
+					const FAttributeSetIndex SetIndex = TypedSet.FindIndex(AttributeName);
 					if (SetIndex.IsValid())
 					{
 						// This attribute is bound
@@ -336,7 +336,7 @@ namespace UE::UAF
 		for (auto It = Input.GetBoundValueMaps().CreateConstIterator(); It; ++It)
 		{
 			const FBoundValueMap* Map = It.GetMap();
-			const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
+			const FAttributeTypedSet& TypedSet = Map->GetTypedSet();
 
 			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
 			{
@@ -354,7 +354,7 @@ namespace UE::UAF
 
 				for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
 				{
-					const UE::Anim::FAttributeId AttributeId(TypedSet->GetName(SetIndex), RootCompactPoseBoneIndex);
+					const UE::Anim::FAttributeId AttributeId(TypedSet.GetName(SetIndex), RootCompactPoseBoneIndex);
 
 					uint8* AttributePtr = Output.FindOrAdd(ValueType, AttributeId);
 
