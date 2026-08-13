@@ -132,17 +132,12 @@ void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	if (!PropertyChangedEvent.MemberProperty)
 	{
-		UE::SemanticSearch::FAssetProcessorManager::Get().InvalidateSupportedAssetCount();
 		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
 		return;
 	}
 
 	const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, IndexedPaths))
-	{
-		UE::SemanticSearch::FAssetProcessorManager::Get().InvalidateSupportedAssetCount();
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingModel)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingDimension))
 	{
@@ -182,7 +177,8 @@ bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(FStringView Pa
 
 bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(const FAssetData& AssetData)
 {
-	return IsInIndexedFolder(AssetData.PackageName.ToString());
+	FNameBuilder PackageName(AssetData.PackageName);
+	return IsInIndexedFolder(PackageName.ToView());
 }
 
 namespace UE::SemanticSearch::Private
@@ -990,7 +986,6 @@ FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	Stats.IndexType = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
-	Stats.SupportedAssetCount = FAssetProcessorManager::Get().GetSupportedAssetCount();
 	const bool bActivelyIndexing = ProgressHandle.IsValid() && IndexingTotal > 0
 		&& (IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed) < IndexingTotal;
 	// Treat the brief "click received, async work in flight but progress not started yet" window

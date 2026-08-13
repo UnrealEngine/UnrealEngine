@@ -28,7 +28,10 @@ private:
 	void ShowThrobber();
 	void OnIndexChanged(bool bSuccess);
 
+	void RequestSupportedAssetCount();
+
 	FSemanticSearchIndexStats CachedStats;
+	TOptional<int32> CachedSupportedAssetCount;
 	TSharedPtr<SVerticalBox> StatsBox;
 	TSharedPtr<SVerticalBox> ThrobberBox;
 	TSharedPtr<STextBlock> StatusText;

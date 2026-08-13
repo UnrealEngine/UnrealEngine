@@ -85,6 +85,8 @@ namespace UE::SemanticSearch
 		 */
 		virtual void SetIndexingPending() = 0;
 
+		virtual void ClearIndexingPending() = 0;
+
 		/**
 		 * Perform a hybrid search asynchronously via the index command queue.
 		 * The callback is invoked on the game thread with the results.

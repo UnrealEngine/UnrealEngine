@@ -15,6 +15,8 @@
 #include "Containers/Ticker.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "EngineAnalytics.h"
 #include "HAL/IConsoleManager.h"
 #include "IContentBrowserSingleton.h"
@@ -1111,6 +1113,17 @@ void UnregisterContentBrowserExtension()
 // Index stats widget in the NavigationBar, shown alongside "X items"
 // ---------------------------------------------------------------------------
 
+static void ShowIndexingToast(const FText& Message, SNotificationItem::ECompletionState State)
+{
+	FNotificationInfo Info(Message);
+	Info.ExpireDuration = 4.0f;
+	Info.bFireAndForget = true;
+	if (TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
+	{
+		Item->SetCompletionState(State);
+	}
+}
+
 static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
@@ -1133,12 +1146,6 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 					{
 						return;
 					}
-
-					auto GetUnindexedCount = []() -> int32
-					{
-						const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount - Stats.PreProcessorFailedCount);
-					};
 
 					auto IsNotIndexing = []() -> bool
 					{
@@ -1185,75 +1192,28 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 									.Text(NSLOCTEXT("SemanticSearch", "IndexLabel", "Semantic Search Index:"))
 								]
 
-								// "{N} indexed" + reindex-all refresh icon
+								// "{N} indexed"
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
 								.Padding(4.f, 0.f, 0.f, 0.f)
 								[
-									SNew(SHorizontalBox)
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.VAlign(VAlign_Center)
-									[
-										SNew(STextBlock)
-										.TextStyle(FAppStyle::Get(), "SmallText")
-										.Text_Lambda([]() -> FText
-										{
-											const int32 Count = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().VectorCount;
-											return FText::Format(NSLOCTEXT("SemanticSearch", "IndexedCount", "{0} indexed"), FText::AsNumber(Count));
-										})
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.VAlign(VAlign_Center)
-									.Padding(2.f, 0.f, 0.f, 0.f)
-									[
-										SNew(SButton)
-										.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
-										.ContentPadding(FMargin(2.f, 0.f))
-										.ToolTipText(NSLOCTEXT("SemanticSearch", "ReindexAllTooltip", "Re-index all assets from scratch"))
-										.IsEnabled_Lambda(IsNotIndexing)
-										.OnClicked_Lambda([]()
-										{
-											// Flip the button to disabled immediately; async enumeration + DDC
-											// setup in IndexAllAssets would otherwise leave it clickable.
-											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
-											UE::SemanticSearch::ISemanticSearchModule::Get().IndexAllAssets(/*bForceBuild=*/true);
-											return FReply::Handled();
-										})
-										[
-											MakeRefreshButton(RefreshIcon)
-										]
-									]
+									SNew(STextBlock)
+									.TextStyle(FAppStyle::Get(), "SmallText")
+									.Text_Lambda([]() -> FText
+									{
+										const int32 Count = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().VectorCount;
+										return FText::Format(NSLOCTEXT("SemanticSearch", "IndexedCount", "{0} indexed"), FText::AsNumber(Count));
+									})
 								]
 
-								// " | {N} unindexed" + index-unindexed refresh icon
+								// Index-unindexed refresh icon
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
 								.Padding(4.f, 0.f, 0.f, 0.f)
 								[
 									SNew(SHorizontalBox)
-									.Visibility_Lambda([GetUnindexedCount]()
-									{
-										return GetUnindexedCount() > 0
-											? EVisibility::Visible
-											: EVisibility::Collapsed;
-									})
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.VAlign(VAlign_Center)
-									[
-										SNew(STextBlock)
-										.TextStyle(FAppStyle::Get(), "SmallText")
-										.Text_Lambda([]() -> FText
-										{
-											const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-											const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount - Stats.PreProcessorFailedCount);
-											return FText::Format(NSLOCTEXT("SemanticSearch", "UnindexedCount", "| {0} unindexed"), FText::AsNumber(Unindexed));
-										})
-									]
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
 									.VAlign(VAlign_Center)
@@ -1272,9 +1232,24 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
+											// Restrict candidates to classes that actually have a processor. Enumerating
+											// every asset instead gathers types nothing can index, which are neither
+											// indexed nor failed, so they look permanently unindexed.
+											const FARFilter SupportedFilter =
+												UE::SemanticSearch::FAssetProcessorManager::Get().MakeSupportedAssetFilter();
+											if (SupportedFilter.ClassPaths.IsEmpty())
+											{
+												UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
+												ShowIndexingToast(
+													NSLOCTEXT("SemanticSearch", "NoProcessorsToast",
+														"No asset processors are registered, so nothing can be indexed."),
+													SNotificationItem::CS_Fail);
+												return FReply::Handled();
+											}
+
 											TArray<int64> CandidateIDs;
 											TMap<int64, FAssetData> IDToAsset;
-											AR.EnumerateAllAssets([&](const FAssetData& Asset)
+											AR.EnumerateAssets(SupportedFilter, [&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
 													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
@@ -1322,6 +1297,17 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 																	AssetsToIndex.Add(*Asset);
 																}
 															}
+
+															if (AssetsToIndex.IsEmpty())
+															{
+																UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
+																ShowIndexingToast(
+																	NSLOCTEXT("SemanticSearch", "NothingToIndexToast",
+																		"Semantic search index is up to date — no unindexed assets found."),
+																	SNotificationItem::CS_Success);
+																return;
+															}
+
 															UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToIndex);
 														});
 												});
@@ -1376,9 +1362,21 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
+											const FARFilter SupportedFilter =
+												UE::SemanticSearch::FAssetProcessorManager::Get().MakeSupportedAssetFilter();
+											if (SupportedFilter.ClassPaths.IsEmpty())
+											{
+												UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
+												ShowIndexingToast(
+													NSLOCTEXT("SemanticSearch", "NoProcessorsRetryToast",
+														"No asset processors are registered, so nothing can be retried."),
+													SNotificationItem::CS_Fail);
+												return FReply::Handled();
+											}
+
 											TArray<int64> CandidateIDs;
 											TMap<int64, FAssetData> IDToAsset;
-											AR.EnumerateAllAssets([&](const FAssetData& Asset)
+											AR.EnumerateAssets(SupportedFilter, [&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
 													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
@@ -1404,6 +1402,17 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 															AssetsToRetry.Add(*Asset);
 														}
 													}
+
+													if (AssetsToRetry.IsEmpty())
+													{
+														UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
+														ShowIndexingToast(
+															NSLOCTEXT("SemanticSearch", "NothingToRetryToast",
+																"No retryable failures. The remaining failed assets are permanently ineligible (for example, they have no thumbnail)."),
+															SNotificationItem::CS_Success);
+														return;
+													}
+
 													UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToRetry);
 												});
 											return FReply::Handled();

@@ -63,7 +63,22 @@ void SSemanticSearchIndexDialog::Construct(const FArguments& InArgs)
 	IndexChangedHandle = FHybridSearchIndex::Get().OnIndexChanged().AddSP(
 		this, &SSemanticSearchIndexDialog::OnIndexChanged);
 
+	RequestSupportedAssetCount();
 	RefreshStats();
+}
+
+void SSemanticSearchIndexDialog::RequestSupportedAssetCount()
+{
+	TWeakPtr<SSemanticSearchIndexDialog> WeakSelf = SharedThis(this);
+	FAssetProcessorManager::Get().GetSupportedAssetCountAsync(
+		[WeakSelf](int32 Count)
+		{
+			if (TSharedPtr<SSemanticSearchIndexDialog> Self = WeakSelf.Pin())
+			{
+				Self->CachedSupportedAssetCount = Count;
+				Self->RefreshStats();
+			}
+		});
 }
 
 SSemanticSearchIndexDialog::~SSemanticSearchIndexDialog()
@@ -120,7 +135,10 @@ void SSemanticSearchIndexDialog::RefreshStats()
 	AddRow(LOCTEXT("VectorMemoryEst", "Est. Vector Index Memory Usage"), FText::FromString(FormatMemorySize(CachedStats.EstimatedVectorMemoryBytes)));
 	AddRow(LOCTEXT("BM25MemoryEst", "Est. BM25 Index Memory Usage"), FText::FromString(FormatMemorySize(CachedStats.EstimatedBM25MemoryBytes)));
 	AddRow(LOCTEXT("Trained", "Trained"), FText::FromString(CachedStats.bIsTrained ? TEXT("Yes") : TEXT("No")));
-	AddRow(LOCTEXT("SupportedAssets",        "Supported Assets"),    FText::AsNumber(CachedStats.SupportedAssetCount));
+	AddRow(LOCTEXT("SupportedAssets",        "Supported Assets"),
+		CachedSupportedAssetCount.IsSet()
+			? FText::AsNumber(*CachedSupportedAssetCount)
+			: LOCTEXT("SupportedAssetsPending", "Calculating…"));
 	AddRow(LOCTEXT("IndexedCount",           "Indexed"),             FText::AsNumber(CachedStats.VectorCount));
 	AddRow(LOCTEXT("PreProcessorFailCount",  "Skipped (ineligible)"), FText::AsNumber(CachedStats.PreProcessorFailedCount));
 	AddRow(LOCTEXT("FailedCount",            "Failed (retryable)"),  FText::AsNumber(CachedStats.FailedCount));
@@ -164,6 +182,24 @@ void SSemanticSearchIndexDialog::RefreshStats()
 			];
 		}
 	}
+
+	StatsBox->AddSlot()
+	.AutoHeight()
+	.Padding(0, 4)
+	.HAlign(HAlign_Center)
+	[
+		SNew(SButton)
+		.Text(LOCTEXT("ReindexAll", "Re-index All Assets From Scratch"))
+		.ToolTipText(LOCTEXT("ReindexAllTooltip",
+			"Discard cached results and rebuild the entire index. This can take a long time on a large project."))
+		.IsEnabled_Lambda([]() { return !ISemanticSearchModule::Get().GetIndexStats().bIsIndexing; })
+		.OnClicked_Lambda([]()
+		{
+			ISemanticSearchModule::Get().SetIndexingPending();
+			ISemanticSearchModule::Get().IndexAllAssets(/*bForceBuild=*/true);
+			return FReply::Handled();
+		})
+	];
 
 	// Retrain button — only for quantized indices that are already trained
 	if (CachedStats.IndexType != ESemanticSearchIndexType::Flat && CachedStats.bIsTrained)

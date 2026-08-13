@@ -58,7 +58,6 @@ struct FSemanticSearchIndexStats
 	bool bIsTrained = false;
 	bool bSupportsQuantization = false;
 	bool bIsInitialized = false;
-	int32 SupportedAssetCount = 0;
 	/** Retryable failures (e.g. provider/connection errors). Cleared on restart. */
 	int32 FailedCount = 0;
 	/** Permanent failures (e.g. asset has no thumbnail). Persisted via sidecar file; skipped by auto-retry. */
@@ -216,7 +215,7 @@ public:
 	/**
 	 * Get a snapshot of index stats. Updated atomically by the consumer thread
 	 * after each mutation batch — safe to call from any thread with no locking.
-	 * Fills IndexType and SupportedAssetCount are left to the caller.
+	 * Filling IndexType is left to the caller.
 	 */
 	SEMANTICSEARCH_API FSemanticSearchIndexStats GetCachedIndexStats() const;
 

@@ -3,8 +3,10 @@
 #include "AssetProcessorManager.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Async/Async.h"
 #include "ISemanticSearchModule.h"
 #include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SemanticSearchDerivedDataBuilder.h"
 #include "SemanticSearchModule.h"
 #include "UObject/Class.h"
@@ -27,27 +29,13 @@ namespace UE::SemanticSearch
 		OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FAssetProcessorManager::OnObjectsReinstanced);
 		OnModuleUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FAssetProcessorManager::OnModuleUnloaded);
 		OnHotReloadCompleteHandle = FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.AddRaw(this, &FAssetProcessorManager::OnHotReloadComplete);
-
-		if (FAssetRegistryModule* ARM = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
-		{
-			IAssetRegistry& AR = ARM->Get();
-			OnAssetAddedHandle = AR.OnAssetAdded().AddRaw(this, &FAssetProcessorManager::InvalidateSupportedAssetCount);
-			OnAssetRemovedHandle = AR.OnAssetRemoved().AddRaw(this, &FAssetProcessorManager::InvalidateSupportedAssetCount);
-		}
 	}
-	
+
 	FAssetProcessorManager::~FAssetProcessorManager()
 	{
 		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(OnModuleUnloadedHandle);
 		FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.Remove(OnHotReloadCompleteHandle);
-
-		if (FAssetRegistryModule* ARM = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
-		{
-			IAssetRegistry& AR = ARM->Get();
-			AR.OnAssetAdded().Remove(OnAssetAddedHandle);
-			AR.OnAssetRemoved().Remove(OnAssetRemovedHandle);
-		}
 	}
 
 	TSharedPtr<IAssetProcessor> FAssetProcessorManager::GetProcessorForAsset(const FAssetData& InAssetData) const
@@ -100,23 +88,17 @@ namespace UE::SemanticSearch
 		return Out;
 	}
 
-	int32 FAssetProcessorManager::GetSupportedAssetCount() const
+	void FAssetProcessorManager::GetSupportedAssetCountAsync(TUniqueFunction<void(int32)>&& OnComplete) const
 	{
-		if (CachedSupportedAssetCount < 0)
-		{
-			CachedSupportedAssetCount = ComputeSupportedAssetCount();
-		}
-		return CachedSupportedAssetCount;
-	}
-
-	void FAssetProcessorManager::InvalidateSupportedAssetCount(const FAssetData&)
-	{
-		CachedSupportedAssetCount = -1;
-	}
-
-	void FAssetProcessorManager::InvalidateSupportedAssetCount()
-	{
-		CachedSupportedAssetCount = -1;
+		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,
+			[this, OnComplete = MoveTemp(OnComplete)]() mutable
+			{
+				const int32 Count = ComputeSupportedAssetCount();
+				AsyncTask(ENamedThreads::GameThread, [Count, OnComplete = MoveTemp(OnComplete)]() mutable
+				{
+					OnComplete(Count);
+				});
+			});
 	}
 
 	void FAssetProcessorManager::ClearBuildCache()
@@ -134,36 +116,53 @@ namespace UE::SemanticSearch
 		return SlowPathMode;
 	}
 
-	int32 FAssetProcessorManager::ComputeSupportedAssetCount() const
+	FARFilter FAssetProcessorManager::MakeSupportedAssetFilter() const
 	{
+		FARFilter Filter;
+
 		// Collect all unique class paths that have a processor entry.
 		// Derived classes are pre-populated by PopulateChildClassesCache.
-		TSet<FTopLevelAssetPath> SupportedClassPaths;
 		{
 			FReadScopeLock ReadLock(AssetTypeToProcessorLock);
+			Filter.ClassPaths.Reserve(AssetTypeToProcessor.Num());
 			for (const auto& Pair : AssetTypeToProcessor)
 			{
 				if (Pair.Value)
 				{
-					SupportedClassPaths.Add(Pair.Key);
+					Filter.ClassPaths.Add(Pair.Key);
 				}
 			}
 		}
 
-		int32 Total = 0;
-		IAssetRegistry& AR = IAssetRegistry::GetChecked();
-		for (const FTopLevelAssetPath& ClassPath : SupportedClassPaths)
+		Filter.bRecursiveClasses = false;
+		// Must stay true: enumerating with this filter off the game thread otherwise takes the
+		// in-memory path, which asserts. Unsaved assets are excluded as a result, which is correct
+		// here anyway — GenerateAssetHash cannot key an asset with no saved package data.
+		Filter.bIncludeOnlyOnDiskAssets = true;
+		return Filter;
+	}
+
+	int32 FAssetProcessorManager::ComputeSupportedAssetCount() const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch::ComputeSupportedAssetCount);
+
+		const FARFilter Filter = MakeSupportedAssetFilter();
+		if (Filter.ClassPaths.IsEmpty())
 		{
-			TArray<FAssetData> Assets;
-			AR.GetAssetsByClass(ClassPath, Assets, /*bSearchSubClasses=*/false);
-			for (const FAssetData& Asset : Assets)
+			return 0;
+		}
+
+		int32 Total = 0;
+		IAssetRegistry::GetChecked().EnumerateAssets(Filter,
+			[&Total](const FAssetData& Asset)
 			{
 				if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(Asset))
 				{
 					++Total;
 				}
-			}
-		}
+				return true;
+			});
+
 		return Total;
 	}
 

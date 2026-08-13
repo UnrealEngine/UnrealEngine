@@ -43,6 +43,7 @@ public:
 	virtual void RetrainIndex() override;
 	virtual void CancelIndexing() override;
 	virtual void SetIndexingPending() override;
+	virtual void ClearIndexingPending() override;
 	virtual bool IsIndexingInProgress() const override;
 	virtual void SearchAsync(const FString& QueryText, TConstArrayView<float> QueryEmbedding,
 		int32 K, TConstArrayView<int64> IDFilter, float DistanceCutoff,
@@ -113,8 +114,6 @@ private:
 	 *  starts, so buttons disable visibly at click time. Cleared in OnIndexingStarted/OnBatchIndexingStarted,
 	 *  by a safety timer, or by ClearIndexingPending. Game-thread only. */
 	bool bHasPendingIndexingOp = false;
-
-	void ClearIndexingPending();
 
 	/** Guards against concurrent SwitchIndexType calls. Only accessed on game thread. */
 	bool bIsSwitchingIndexType = false;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetRegistry/ARFilter.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/StripedMap.h"
@@ -121,11 +122,13 @@ public:
 	 */
 	SEMANTICSEARCH_API TArray<TPair<UClass*, bool>> GetSupportedRootClasses() const;
 
-	/** Returns the total number of supported assets in indexed folders. Cached; invalidated on asset registry changes. */
-	SEMANTICSEARCH_API int32 GetSupportedAssetCount() const;
+	/** Full asset-registry sweep; OnComplete runs on the game thread. Not for per-tick callers. */
+	SEMANTICSEARCH_API void GetSupportedAssetCountAsync(TUniqueFunction<void(int32)>&& OnComplete) const;
 
-	/** Force-invalidate the supported asset count cache (e.g. when IndexedPaths changes). */
-	SEMANTICSEARCH_API void InvalidateSupportedAssetCount();
+	/** A filter matching every asset class with a registered processor; ClassPaths is empty if none are.
+	 *  On-disk only, so it is safe to enumerate with on any thread.
+	 */
+	SEMANTICSEARCH_API FARFilter MakeSupportedAssetFilter() const;
 
 	/** Clear all cached build tasks. Necessary before re-indexing to ensure fresh DDC lookups. */
 	SEMANTICSEARCH_API void ClearBuildCache();
@@ -151,7 +154,6 @@ private:
 	SEMANTICSEARCH_API void UnregisterAssetProcessor(UClass& Class);
 	void PopulateChildClassesCache(UClass& Class, TSharedPtr<IAssetProcessor> Processor);
 	int32 ComputeSupportedAssetCount() const;
-	void InvalidateSupportedAssetCount(const FAssetData&);
 
 	bool GetOrCreateTask(const FAssetData& InAssetData, TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply);
 
@@ -162,10 +164,7 @@ private:
 	FDelegateHandle OnObjectsReinstancedHandle;
 	FDelegateHandle OnModuleUnloadedHandle;
 	FDelegateHandle OnHotReloadCompleteHandle;
-	FDelegateHandle OnAssetAddedHandle;
-	FDelegateHandle OnAssetRemovedHandle;
 
-	mutable TAtomic<int32> CachedSupportedAssetCount{-1};
 	mutable FRWLock AssetTypeToProcessorLock;
 	TMap<FTopLevelAssetPath, TSharedPtr<IAssetProcessor>> AssetTypeToProcessor;
 
