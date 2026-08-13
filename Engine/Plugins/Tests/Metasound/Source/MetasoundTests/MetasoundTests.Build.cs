@@ -25,6 +25,7 @@ public class MetasoundTests : ModuleRules
 				"AudioTestHelper",
 				// Private: only the module's private code uses the frontend registry (data type registry, node class registration).
 				"MetasoundFrontend",
+				"MetasoundEngine",
 				// Registration-only dependency: makes the native standard node classes available so CreateNativeNode can
 				// resolve them. No symbols are referenced directly, so do not remove it in an unused-dependency pass.
 				"MetasoundStandardNodes"

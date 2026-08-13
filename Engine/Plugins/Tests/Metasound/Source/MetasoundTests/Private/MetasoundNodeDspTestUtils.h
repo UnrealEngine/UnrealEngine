@@ -37,6 +37,10 @@ namespace MetasoundNodeTestsPrivate
 	// One channel per FAudioBuffer, so tests feed a mono signal.
 	constexpr uint16 MonoChannelCount = 1;
 
+	// How many blocks an old-vs-new comparison runs before its outputs are checked. More than one so a node whose state only
+	// diverges after the first block is still caught.
+	constexpr int32 ComparisonNumBlocks = 4;
+
 	// Warmup settles caches, then the timed iterations give a stable median.
 	constexpr int32 PerfNumWarmupIterations = 8;
 	constexpr int32 PerfNumIterations = 32;
@@ -83,17 +87,21 @@ namespace MetasoundNodeTestsPrivate
 		GeneratedSine  // Pin one audio input to a known waveform, then fuzz the rest.
 	};
 
-	// One old-vs-new pair to run through NodesAreEquivalent. Each side names a node with AtVersion, so a version bump cannot
-	// silently match the wrong registration, or with AtHighestVersion to track whatever is registered now. Adding coverage is
-	// one row.
+	// One old-vs-new pair, shared by every test that sweeps the node table. Adding coverage is one row.
 	struct FNodeEquivalenceCase
 	{
 		const TCHAR* Description = nullptr;
 
+		// FMetasoundNodeMigrationSymmetryTest reads this half and nothing else, and skips a row that uses AtHighestVersion.
+		// That lookup drops deprecated classes, so an unpinned old half stops resolving the moment its replacement lands.
 		FNodeUnderTest OldNode;
+
 		FNodeUnderTest NewNode;
 
+		// Only float, FTime and FAudioBuffer outputs honor it, and zero compares every type exactly.
+		// FMetasoundNodeMigrationSymmetryTest is the one test that ignores it and always compares exactly.
 		float Tolerance = 0.f;
+
 		EEquivalenceInput Input = EEquivalenceInput::Fuzz;
 
 		// GeneratedSine cases only: the audio input vertex to bind the signal to (Abs uses "Input", Clamp uses "In").
@@ -107,12 +115,12 @@ namespace MetasoundNodeTestsPrivate
 	{
 		static const TArray<FNodeEquivalenceCase> Cases =
 		{
-			// Abs resolves by highest version rather than pinning one, which keeps that resolution path exercised by the suite.
-			// The report records the version each row actually ran, since the row itself no longer states it.
-			{ TEXT("AbsInt32"), AtHighestVersion({ "AbsoluteValue", "Abs", "Int32" }), AtHighestVersion({ "AbsoluteValue", "Abs", "Int32" }), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AbsFloat"), AtHighestVersion({ "AbsoluteValue", "Abs", "Float" }), AtHighestVersion({ "AbsoluteValue", "Abs", "Float" }), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AbsTime"),  AtHighestVersion({ "AbsoluteValue", "Abs", "Time" }),  AtHighestVersion({ "AbsoluteValue", "Abs", "Time" }),  0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AbsAudio"), AtHighestVersion({ "AbsoluteValue", "Abs", "Audio" }), AtHighestVersion({ "AbsoluteValue", "Abs", "Audio" }), 0.f, EEquivalenceInput::GeneratedSine },
+			// Using at highest version for the new node as an example of how it can be used in these tests. Currently resolves to the same as the pinned version of the
+			// old node but adds coverage to this path.
+			{ TEXT("AbsInt32"), AtVersion({ "AbsoluteValue", "Abs", "Int32" }, 1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Int32" }), 0.f, EEquivalenceInput::Fuzz },
+			{ TEXT("AbsFloat"), AtVersion({ "AbsoluteValue", "Abs", "Float" }, 1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Float" }), 0.f, EEquivalenceInput::Fuzz },
+			{ TEXT("AbsTime"),  AtVersion({ "AbsoluteValue", "Abs", "Time" },  1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Time" }),  0.f, EEquivalenceInput::Fuzz },
+			{ TEXT("AbsAudio"), AtVersion({ "AbsoluteValue", "Abs", "Audio" }, 1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Audio" }), 0.f, EEquivalenceInput::GeneratedSine },
 
 			// Clamp fuzzes its In/Min/Max inputs. The audio variant pins "In" to the sine and fuzzes Min/Max as noise buffers,
 			// which puts the clamp range in an arbitrary order per sample. Both nodes still see the identical range.

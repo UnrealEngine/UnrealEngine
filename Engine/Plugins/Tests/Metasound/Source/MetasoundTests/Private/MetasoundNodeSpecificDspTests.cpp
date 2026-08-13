@@ -7,6 +7,8 @@
 #include "AudioTest/AudioTestSignalGenerators.h"
 #include "DSP/AlignedBuffer.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundFrontendGraph.h"
+#include "MetasoundNodeDocumentTestUtils.h"
 #include "MetasoundNodeDspTestUtils.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeTestHarness.h"
@@ -18,10 +20,74 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 //////////////////////////////////////////////////////////////////////////
-// Directed node-specific tests: one node driven with a known input and checked against a hand-written oracle, plus per-node
-// CPU comparisons. Add a test here when the expectation only holds for one node. Anything that holds for every node belongs
-// in the registry-driven sweep in MetasoundNodeDspTests.cpp instead.
+// Directed node-specific tests: one node driven with a known input and checked against expected values the test computes
+// itself, plus per-node CPU comparisons. Add a test here when the expectation only holds for one node. Anything that holds
+// for every node belongs in the registry-driven sweep in MetasoundNodeDspTests.cpp instead.
 //////////////////////////////////////////////////////////////////////////
+
+namespace MetasoundNodeTestsPrivate
+{
+	namespace SpecificDspInternal
+	{
+		// Feeds InNode a generated sine and checks its Value output is the sample-by-sample absolute value of that input.
+		// FMetasoundAbsNodeDspTest and FMetasoundAbsNodeDocumentDspTest both call this, so the registry node and the graph built
+		// from a document are checked against the same expected values.
+		bool AbsAudioOutputMatchesAbsOfInput(FAutomationTestBase& InTest, const Metasound::INode& InNode, const TCHAR* InLabel)
+		{
+			using namespace Metasound;
+
+			const FOperatorSettings& Settings = GetTestOperatorSettings();
+			const int32 NumFrames = Settings.GetNumFramesPerBlock();
+
+			Audio::FAlignedFloatBuffer Signal;
+			AudioTest::GenerateSineWave(Signal, NumFrames, MonoChannelCount); // Uses AudioTest::SignalDefaults
+			if (!InTest.TestEqual(*FString::Printf(TEXT("%s: generated signal fills exactly one block"), InLabel), Signal.Num(), NumFrames))
+			{
+				return false;
+			}
+
+			// Binds Signal so the operator reads this exact buffer instead of a default. The graph inputs carry the node's own pin
+			// names, so the same binder works whether InNode is a registry node or a graph.
+			FPreparedOperator Op = PrepareOperator(InTest, InNode, Settings, EInputFuzzMode::Default,
+				[&Signal](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings) { return BindAudioSignal(Signal, InInputData, InSettings); });
+
+			if (!Op.IsValid())
+			{
+				// PrepareOperator already logged the failure.
+				return false;
+			}
+
+			// Fail gracefully rather than assert if the node ever renames its output or changes its type.
+			const FAnyDataReference* OutputRef = Op.VertexData.GetOutputs().FindDataReference(TEXT("Value"));
+			if (!InTest.TestNotNull(*FString::Printf(TEXT("%s: exposes a Value output vertex"), InLabel), OutputRef))
+			{
+				return false;
+			}
+			if (!InTest.TestTrue(*FString::Printf(TEXT("%s: Value output is a float audio buffer"), InLabel), IsDataReferenceOfType<FAudioBuffer>(*OutputRef)))
+			{
+				return false;
+			}
+
+			const TDataReadReference<FAudioBuffer> OutputBuffer = OutputRef->GetDataReadReference<FAudioBuffer>();
+
+			// One block of DSP, which is NumFrames of audio.
+			RunNode(Op, 1);
+
+			Audio::FAlignedFloatBuffer Expected;
+			Expected.SetNumUninitialized(NumFrames);
+			for (int32 Index = 0; Index < NumFrames; ++Index)
+			{
+				Expected[Index] = FMath::Abs(Signal[Index]);
+			}
+
+			Audio::FAlignedFloatBuffer ActualOutput;
+			ActualOutput.Append(OutputBuffer->GetData(), OutputBuffer->Num());
+
+			return InTest.TestTrue(*FString::Printf(TEXT("%s: output equals the absolute value of the input"), InLabel),
+				AudioTest::BuffersAreNearlyEqual(ActualOutput, Expected, 0.f));
+		}
+	}
+}
 
 // Abs (Audio) in isolation: feed a known signal, assert the output is its sample-by-sample absolute value.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAbsNodeDspTest, "Audio.Metasound.Nodes.DSPTests.Abs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -30,9 +96,6 @@ bool FMetasoundAbsNodeDspTest::RunTest(const FString&)
 	using namespace Metasound;
 	using namespace MetasoundNodeTestsPrivate;
 
-	const FOperatorSettings& Settings = GetTestOperatorSettings();
-	const int32 NumFrames = Settings.GetNumFramesPerBlock();
-
 	TUniquePtr<INode> Node = CreateNativeNode(*this, AtVersion({ "AbsoluteValue", "Abs", "Audio" }, 1, 0));
 	if (!Node.IsValid())
 	{
@@ -40,51 +103,28 @@ bool FMetasoundAbsNodeDspTest::RunTest(const FString&)
 		return false;
 	}
 
-	Audio::FAlignedFloatBuffer Signal;
-	AudioTest::GenerateSineWave(Signal, NumFrames, MonoChannelCount); // Uses AudioTest::SignalDefaults
-	if (!TestEqual(TEXT("Generated signal fills exactly one block"), Signal.Num(), NumFrames))
+	SpecificDspInternal::AbsAudioOutputMatchesAbsOfInput(*this, *Node, TEXT("Abs (Audio) operator"));
+
+	return true;
+}
+
+// The same Abs (Audio) check driven through a minimal document instead of a registry node. The graph FGraphBuilder produces is
+// itself an INode, so it goes through the same PrepareOperator and RunNode as the isolated case. A failure here that passes in
+// FMetasoundAbsNodeDspTest means the document path is not equivalent to the isolated one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAbsNodeDocumentDspTest, "Audio.Metasound.Nodes.DSPTests.AbsDocument", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundAbsNodeDocumentDspTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundNodeTestsPrivate;
+
+	const FSingleNodeGraph NodeGraph = BuildSingleNodeGraph(*this, AtVersion({ "AbsoluteValue", "Abs", "Audio" }, 1, 0));
+	if (!NodeGraph.IsValid())
 	{
+		// BuildSingleNodeGraph already logged the step that failed.
 		return false;
 	}
 
-	// Bind our signal so the operator reads this exact buffer instead of a default, then let the harness build it.
-	FPreparedOperator Op = PrepareOperator(*this, *Node, Settings, EInputFuzzMode::Default,
-		[&Signal](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings) { return BindAudioSignal(Signal, InInputData, InSettings); });
-
-	if (!Op.IsValid())
-	{
-		// PrepareOperator already logged the failure.
-		return false;
-	}
-
-	// Fail gracefully rather than assert if the node ever renames its output or changes its type.
-	const FAnyDataReference* OutputRef = Op.VertexData.GetOutputs().FindDataReference(TEXT("Value"));
-	if (!TestNotNull(TEXT("Abs node exposes a Value output vertex"), OutputRef))
-	{
-		return false;
-	}
-	if (!TestTrue(TEXT("Abs Value output is a float audio buffer"), IsDataReferenceOfType<FAudioBuffer>(*OutputRef)))
-	{
-		return false;
-	}
-
-	const TDataReadReference<FAudioBuffer> OutputBuffer = OutputRef->GetDataReadReference<FAudioBuffer>();
-
-	// Run one block of DSP (one block is equal to NumFrames).
-	RunNode(Op, 1);
-
-	// Independent oracle, compared sample for sample.
-	Audio::FAlignedFloatBuffer Expected;
-	Expected.SetNumUninitialized(NumFrames);
-	for (int32 Index = 0; Index < NumFrames; ++Index)
-	{
-		Expected[Index] = FMath::Abs(Signal[Index]);
-	}
-
-	Audio::FAlignedFloatBuffer ActualOutput;
-	ActualOutput.Append(OutputBuffer->GetData(), OutputBuffer->Num());
-
-	TestTrue(TEXT("Abs output equals the absolute value of the input"), AudioTest::BuffersAreNearlyEqual(ActualOutput, Expected, 0.f));
+	SpecificDspInternal::AbsAudioOutputMatchesAbsOfInput(*this, *NodeGraph.Graph, TEXT("Abs (Audio) through a document"));
 
 	return true;
 }
