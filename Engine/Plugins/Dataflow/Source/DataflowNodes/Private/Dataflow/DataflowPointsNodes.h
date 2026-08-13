@@ -128,28 +128,39 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
-	/** Copy attributes from vertices to points, it is ignored when ScatterExtraPoints is on */
-	UPROPERTY(EditAnywhere, Category = "Attributes", meta = (EditCondition = "!bScatterExtraPoints"))
+	/** 
+	* Copy attributes from vertices to points
+	* Attributes will be copied as is from points that created from vertices and interpolated from points generated on faces
+	* Supported attribute types are int32, float, bool and FVector3f, others will be ignored
+	*/
+	UPROPERTY(EditAnywhere, Category = "Attributes")
 	bool bCopyAttributes = true;
 
-	/** If connected, only the selected vertices will be part of the output */
+	/** 
+	* If connected, vertices and faces corresponding to this selection will be considered as a source for point generation 
+	* If disconnected, then all vertices and faces will be considered by default
+	*/
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowVertexSelection Selection;
 
-	/** Add extra points */
-	UPROPERTY(EditAnywhere, Category = "Extra Points")
+	/** use original vertices as points */
+	UPROPERTY(EditAnywhere, Category = "Generation")
+	bool bUseOriginalVertices = true;
+
+	/** Add points on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (DisplayName = "Use faces"))
 	bool bScatterExtraPoints = false;
 
-	/** Use deterministic noise for the extra points generation */
-	UPROPERTY(EditAnywhere, Category = "Extra Points")
+	/** Use deterministic noise for points generated on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (EditCondition = bScatterExtraPoints))
 	bool bDeterministic = true;
 
-	/** Seed for the noise for the extra points generation */
-	UPROPERTY(EditAnywhere, Category = "Extra Points")
+	/** Seed for the noise for points generated on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (EditCondition = bScatterExtraPoints))
 	int32 RandomSeed = 0;
 
-	/** Density for the extra points generation */
-	UPROPERTY(EditAnywhere, Category = "Extra Points", meta = (UIMin = 0.1f, ClampMin = 0.1f))
+	/** Density for points generated on faces */
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (UIMin = 0.001f, ClampMin = 0.001f, EditCondition = bScatterExtraPoints))
 	float PointDensity = 0.1f;
 
 	/** Output points */
