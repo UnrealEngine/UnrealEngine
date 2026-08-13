@@ -3439,8 +3439,18 @@ FCompilerResultsLog UControlRigEditorAsset::CompileBlueprint()
 {
 	// Replicating what happens in FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject
 
+	// Use the RuntimeAsset's path (the user-facing top-level asset),
+	// not the EditorAsset's path (sub-object with _EditorOnly suffix)
+	FString SourcePath = GetPathName();
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		SourcePath = RuntimeAsset.GetObject()->GetPathName();
+	}
+	CompileLog.SetSourcePath(SourcePath);
+	CompileLog.BeginEvent(TEXT("Compile"));
+
 	RecompileVM();
-	
+
 	GetHierarchy()->ResetPoseToInitial(ERigElementType::All);
 	// ResetPoseToInitial copies stale Initial dirty flags (both local and global) verbatim
 	// to Current. Resolve all dirty state so instances copying from this hierarchy via
@@ -3450,12 +3460,14 @@ FCompilerResultsLog UControlRigEditorAsset::CompileBlueprint()
 	GetHierarchy()->ClearListeningHierarchy();
 #endif
 	GetHierarchy()->Notify(ERigHierarchyNotification::HierarchyReset, {});
-	
+
 	{
 		TGuardValue<bool> GuardTemplateNameFlag(GIsGCingAfterBlueprintCompile, true);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
-	
+
+	CompileLog.EndEvent();
+
 	return CompileLog;
 }
 
