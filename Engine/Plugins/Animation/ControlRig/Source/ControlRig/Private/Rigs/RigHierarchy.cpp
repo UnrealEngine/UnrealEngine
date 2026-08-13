@@ -996,14 +996,20 @@ void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 void URigHierarchy::ForEachListeningHierarchy(TFunctionRef<void(const FRigHierarchyListener&)> PerListeningHierarchyFunction)
 {
 	CleanupListeningHierarchies();
-	for(int32 Index = 0; Index < ListeningHierarchies.Num(); Index++)
+
+	// Snapshot under the lock and iterate the copy: the callback reaches into the listening hierarchies,
+	// so holding ListeningHierarchiesLock across it would stop being a leaf lock
+	TArray<FRigHierarchyListener> Listeners;
 	{
-		if (ListeningHierarchies.IsValidIndex(Index))
+		UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(ListeningHierarchiesLock);
+		Listeners = ListeningHierarchies;
+	}
+
+	for(const FRigHierarchyListener& Listener : Listeners)
+	{
+		if (Listener.Hierarchy.IsValid())
 		{
-			if (ListeningHierarchies[Index].Hierarchy.IsValid())
-			{
-				PerListeningHierarchyFunction(ListeningHierarchies[Index]);
-			}
+			PerListeningHierarchyFunction(Listener);
 		}
 	}
 }
@@ -1289,6 +1295,10 @@ void URigHierarchy::RegisterListeningHierarchy(URigHierarchy* InHierarchy)
 {
 	if (InHierarchy)
 	{
+		// Instances of the same rig class register themselves here concurrently from the worker threads
+		// that instantiate them, so the scan and the insert have to be atomic together
+		UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(ListeningHierarchiesLock);
+
 		bool bFoundListener = false;
 		for(int32 ListenerIndex = ListeningHierarchies.Num() - 1; ListenerIndex >= 0; ListenerIndex--)
 		{
@@ -1306,7 +1316,7 @@ void URigHierarchy::RegisterListeningHierarchy(URigHierarchy* InHierarchy)
 		if(!bFoundListener)
 		{
 			URigHierarchy::FRigHierarchyListener Listener;
-			Listener.Hierarchy = InHierarchy; 
+			Listener.Hierarchy = InHierarchy;
 			ListeningHierarchies.Add(Listener);
 		}
 	}
@@ -1316,6 +1326,10 @@ void URigHierarchy::UnregisterListeningHierarchy(URigHierarchy* InHierarchy)
 {
 	if (InHierarchy)
 	{
+		// Called from UControlRig::BeginDestroy on the game thread during GC, concurrently with worker
+		// threads registering
+		UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(ListeningHierarchiesLock);
+
 		for(int32 ListenerIndex = ListeningHierarchies.Num() - 1; ListenerIndex >= 0; ListenerIndex--)
 		{
 			const URigHierarchy::FRigHierarchyListener& Listener = ListeningHierarchies[ListenerIndex];
@@ -1332,14 +1346,18 @@ void URigHierarchy::UnregisterListeningHierarchy(URigHierarchy* InHierarchy)
 
 void URigHierarchy::ClearListeningHierarchy()
 {
+	UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(ListeningHierarchiesLock);
+
 	ListeningHierarchies.Reset();
 }
 
 void URigHierarchy::CleanupListeningHierarchies()
 {
+	UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(ListeningHierarchiesLock);
+
 	ListeningHierarchies = ListeningHierarchies.FilterByPredicate([](const URigHierarchy::FRigHierarchyListener& Listener)
 		{
-			return Listener.Hierarchy.IsValid() && 
+			return Listener.Hierarchy.IsValid() &&
 					!Listener.Hierarchy->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage);
 		});
 }
@@ -8820,7 +8838,14 @@ FName URigHierarchy::SetDisplayName(FRigControlElement* InControlElement, const 
 	else
 	{
 		// if we are merely setting the display name - we want to update all listening hierarchies
-		for (URigHierarchy::FRigHierarchyListener& Listener : ListeningHierarchies)
+		// Iterate a snapshot: SetDisplayName below reaches into the listening hierarchy's controller
+		TArray<URigHierarchy::FRigHierarchyListener> Listeners;
+		{
+			UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(ListeningHierarchiesLock);
+			Listeners = ListeningHierarchies;
+		}
+
+		for (const URigHierarchy::FRigHierarchyListener& Listener : Listeners)
 		{
 			if (URigHierarchy* ListeningHierarchy = Listener.Hierarchy.Get())
 			{

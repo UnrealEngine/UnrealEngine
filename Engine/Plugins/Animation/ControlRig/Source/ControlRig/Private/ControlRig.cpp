@@ -839,6 +839,19 @@ void UControlRig::InitializeFromCDO()
 			}
 			URigHierarchy* Hierarchy = GetHierarchy();
 
+			// A missing source is a programming error rather than a supported case: CopyHierarchy below
+			// asserts on its argument, so a null DefaultHierarchy cannot reach the uses further down.
+			// Stating that once here keeps this function from mixing guarded and unguarded uses of it.
+			check(DefaultHierarchy != nullptr);
+
+			// Every instance of this rig class copies from the same DefaultHierarchy, and does so from
+			// whichever worker thread is instantiating it. That would be fine if this were a pure read,
+			// but it is not: ValidityBracketB below toggles a flag on DefaultHierarchy, and
+			// RegisterListeningHierarchy mutates its listener array. CopyHierarchy only locks the
+			// hierarchy being copied *into*, so it provides no mutual exclusion here. Serialize the whole
+			// sequence on the shared source.
+			UE::TScopeLock<FTransactionallySafeCriticalSection> CopySourceGuard(DefaultHierarchy->CopySourceLock);
+
 			// copy hierarchy
 			{
 				FRigHierarchyValidityBracket ValidityBracketA(Hierarchy);
@@ -873,10 +886,7 @@ void UControlRig::InitializeFromCDO()
 			}
 		
 			// increment the procedural limit based on the number of elements in the CDO
-			if(const URigHierarchy* CDOHierarchy = DefaultHierarchy)
-			{
-				HierarchySettings.ProceduralElementLimit += CDOHierarchy->Num();
-			}
+			HierarchySettings.ProceduralElementLimit += DefaultHierarchy->Num();
 		}
 
 		ExternalVariableDataAssetLinks.Reset();
