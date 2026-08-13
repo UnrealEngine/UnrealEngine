@@ -21,7 +21,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FReplaySpectatorPauseChanged, bool /*bPaused
  *     switches modes mid-capture so each recorded move stays bound to a single camera.
  *   - Playback: OnCameraMovePlaybackStarted()/OnCameraMovePlaybackStopped() let the game take whatever
  *     action makes the played-back LevelSequence's camera-cut own the view instead of the game's
- *     spectator camera overwriting it (e.g. switching the spectator into a Sequencer camera mode).
+ *     spectator camera overwriting it (e.g. switching the spectator into a Sequencer camera mode), and
+ *     CanSequenceCameraCutDriveView() reports whether the game is willing to hand the view over at all.
  */
 class IReplaySpectatorCameraBridge : public IModularFeature
 {
@@ -68,4 +69,12 @@ public:
 
 	/** Called when camera-move playback ends; the game restores whatever it changed on start. */
 	virtual void OnCameraMovePlaybackStopped() = 0;
+
+	/**
+	 * Whether the game will let a played sequence's camera-cut track take the player's view target. Return
+	 * false while the game drives the view itself (e.g. a spectator follow camera): playback then runs with
+	 * camera cuts disabled, so the sequence's camera never becomes the view target and its lens/post-process
+	 * settings cannot bleed into a view it isn't rendering.
+	 */
+	virtual bool CanSequenceCameraCutDriveView() const = 0;
 };
