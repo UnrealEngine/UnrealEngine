@@ -152,45 +152,6 @@ struct FMassProcessorDependencySolver
 		TArray<FMassArchetypeHandle> ValidArchetypes;
 	};
 
-private:
-	struct FResourceUsage
-	{
-		FResourceUsage(const TArray<FNode>& InAllNodes);
-
-		bool CanAccessRequirements(const FMassExecutionRequirements& TestedRequirements, const TArray<FMassArchetypeHandle>& InArchetypes) const;
-		void SubmitNode(const int32 NodeIndex, FNode& InOutNode);
-
-	private:
-		struct FResourceUsers
-		{
-			TArray<int32> Users;
-		};
-
-		struct FResourceAccess
-		{
-			TArray<FResourceUsers> Access;
-		};
-
-		FMassExecutionRequirements Requirements;
-		TMassExecutionAccess<FResourceAccess> FragmentsAccess;
-		TMassExecutionAccess<FResourceAccess> IndirectFragmentsAccess;
-		TMassExecutionAccess<FResourceAccess> ChunkFragmentsAccess;
-		TMassExecutionAccess<FResourceAccess> SharedFragmentsAccess;
-		TMassExecutionAccess<FResourceAccess> RequiredSubsystemsAccess;
-		TMassExecutionAccess<FResourceAccess> SparseElementsAccess;
-		TConstArrayView<FNode> AllNodesView;
-
-		template<typename TBitSet>
-		void HandleElementType(TMassExecutionAccess<FResourceAccess>& ElementAccess
-			, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest = false);
-
-		template<typename TBitSet>
-		static bool CanAccess(const TMassExecutionAccess<TBitSet>& StoredElements, const TMassExecutionAccess<TBitSet>& TestedElements);
-
-		/** Determines whether any of the Elements' (i.e. Fragment, Tag,...) users operate on any of the archetypes given via InArchetypes */
-		bool HasArchetypeConflict(TMassExecutionAccess<FResourceAccess> ElementAccess, const TArray<FMassArchetypeHandle>& InArchetypes) const;
-	};
-
 public:
 	/** Optionally returned by ResolveDependencies and contains information about processors that have been pruned and
 	 *  other potentially useful bits. Callers can cache it across frames - the processing phase manager holds one per
@@ -261,6 +222,52 @@ public:
 
 protected:
 	// note that internals are protected rather than private to support unit testing
+
+	struct FResourceUsage
+	{
+		// note that the constructor and SubmitNode are exported so that tests living in other modules can
+		// replay resource submission in an explicitly chosen node order, rather than depending on the order
+		// PerformSolverStep's pick heuristics happen to produce.
+		// InAllNodes is aliased rather than copied - every archetype test SubmitNode performs indexes through a
+		// view of it. The array therefore has to outlive this instance, and must not be added to or removed from
+		// in the meantime. SubmitNode detects the array changing under the view, but not its destruction.
+		UE_API FResourceUsage(const TArray<FNode>& InAllNodes);
+
+		bool CanAccessRequirements(const FMassExecutionRequirements& TestedRequirements, const TArray<FMassArchetypeHandle>& InArchetypes) const;
+		UE_API void SubmitNode(const int32 NodeIndex, FNode& InOutNode);
+
+	private:
+		struct FResourceUsers
+		{
+			TArray<int32> Users;
+		};
+
+		struct FResourceAccess
+		{
+			TArray<FResourceUsers> Access;
+		};
+
+		FMassExecutionRequirements Requirements;
+		TMassExecutionAccess<FResourceAccess> FragmentsAccess;
+		TMassExecutionAccess<FResourceAccess> IndirectFragmentsAccess;
+		TMassExecutionAccess<FResourceAccess> ChunkFragmentsAccess;
+		TMassExecutionAccess<FResourceAccess> SharedFragmentsAccess;
+		TMassExecutionAccess<FResourceAccess> RequiredSubsystemsAccess;
+		TMassExecutionAccess<FResourceAccess> SparseElementsAccess;
+		TConstArrayView<FNode> AllNodesView;
+		/** The array AllNodesView was made from, kept so that SubmitNode can tell whether the view still matches it */
+		const TArray<FNode>* AllNodesSource = nullptr;
+
+		template<typename TBitSet>
+		void HandleElementType(TMassExecutionAccess<FResourceAccess>& ElementAccess
+			, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest = false);
+
+		template<typename TBitSet>
+		static bool CanAccess(const TMassExecutionAccess<TBitSet>& StoredElements, const TMassExecutionAccess<TBitSet>& TestedElements);
+
+		/** Determines whether any of the Elements' (i.e. Fragment, Tag,...) users operate on any of the archetypes given via InArchetypes */
+		bool HasArchetypeConflict(TMassExecutionAccess<FResourceAccess> ElementAccess, const TArray<FMassArchetypeHandle>& InArchetypes) const;
+	};
 
 	/**
 	 * Traverses InOutIndicesRemaining in search of the first RootNode's node that has no dependencies left. Once found

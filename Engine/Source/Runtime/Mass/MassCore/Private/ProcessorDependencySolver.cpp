@@ -54,6 +54,24 @@ namespace UE::Mass::Private
 		constexpr bool bSparseElements = false;
 	}
 
+	/**
+	 * @return true when every handle in Sub can also be found in Super, i.e. Super fully covers Sub.
+	 * Note there's deliberately no Num()-based early-out: FNode::ValidArchetypes can contain duplicates, since
+	 * UMassProcessor::ExportArchetypesCreated appends onto the same array UMassProcessor::GetArchetypesMatchingOwnedQueries
+	 * filled with AddUnique, so a larger Sub does not imply Sub holds handles Super lacks.
+	 */
+	bool DoesArchetypeContainerCover(TConstArrayView<FMassArchetypeHandle> Super, TConstArrayView<FMassArchetypeHandle> Sub)
+	{
+		for (const FMassArchetypeHandle& Handle : Sub)
+		{
+			if (Super.Contains(Handle) == false)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool DoArchetypeContainersOverlap(TConstArrayView<FMassArchetypeHandle> A, TConstArrayView<FMassArchetypeHandle> B)
 	{
 		const TConstArrayView<FMassArchetypeHandle> Smaller = A.Num() <= B.Num() ? A : B;
@@ -224,6 +242,7 @@ FMassArchetypeCompositionDescriptor FMassExecutionRequirements::AsCompositionDes
 //----------------------------------------------------------------------//
 FMassProcessorDependencySolver::FResourceUsage::FResourceUsage(const TArray<FNode>& InAllNodes)
 	: AllNodesView(InAllNodes)
+	, AllNodesSource(&InAllNodes)
 {
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
@@ -241,6 +260,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 	, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest)
 {
 	using UE::Mass::Private::DoArchetypeContainersOverlap;
+	using UE::Mass::Private::DoesArchetypeContainerCover;
 
 	// when considering subsystem access we don't care about archetypes, so we cache the information whether
 	// we're dealing with subsystems and use that to potentially short-circuit the checks below.
@@ -256,8 +276,12 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 	//    - this will result in InOutNode wait for the current Writer to finish before starting its own work and
 	//      that's exactly what we need to do to avoid accessing data while it's potentially being written
 	// 2. For every read-write requirement we make InOutNode depend on all the readers and writers currently stored.
-	//    - once that's done we clean currently stored Readers and Writers since every subsequent operation on this
-	//      resource will be blocked by currently considered InOutNode (as the new Writer)
+	//    - once that's done we stop tracking the Readers and Writers whose archetypes InOutNode fully covers, since
+	//      every subsequent operation conflicting with one of those will also conflict with InOutNode (as the new
+	//      Writer) and so end up ordered after it, and transitively after them
+	//    - note that covering, not merely overlapping, is what makes dropping a user safe: a user we only partially
+	//      overlap keeps archetypes we do not guard, and a subsequent node touching just those would be tested
+	//      against us, find no overlap, and never get ordered against the user we dropped
 	//    - again, we do check corresponding archetype collections overlap
 	//    - similarly to the read operation waiting on write operations in pt 1. we want to hold off the write
 	//      operations to be performed by InOutNode until all currently registered (and conflicting) writers and readers
@@ -287,7 +311,15 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
-				ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
+				// when the archetype test is skipped every node conflicts with every other, so covering is implied.
+				// Note this container can hold a mix of gated and ungated registrations - an ungated claimant can
+				// evict a gated user it does not cover, which stays safe only by way of the cross-container
+				// mirroring described in the ArchetypeGatedElementAccess note above.
+				if (bSkipArchetypeOverlapTest
+					|| DoesArchetypeContainerCover(InOutNode.ValidArchetypes, AllNodesView[UserIndex].ValidArchetypes))
+				{
+					ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
+				}
 			}
 		}
 
@@ -297,7 +329,12 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
-				ElementAccess.Write.Access[*It].Users.RemoveAtSwap(i);
+				// see the note above on why covering rather than overlapping is what makes dropping a user safe
+				if (bSkipArchetypeOverlapTest
+					|| DoesArchetypeContainerCover(InOutNode.ValidArchetypes, AllNodesView[UserIndex].ValidArchetypes))
+				{
+					ElementAccess.Write.Access[*It].Users.RemoveAtSwap(i);
+				}
 			}
 		}
 	}
@@ -403,6 +440,9 @@ bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
 void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 NodeIndex, FNode& InOutNode)
 {
 	namespace ArchetypeGatedElementAccess = UE::Mass::Private::ArchetypeGatedElementAccess;
+
+	checkf(AllNodesSource->GetData() == AllNodesView.GetData() && AllNodesSource->Num() == AllNodesView.Num()
+		, TEXT("The node array this FResourceUsage was constructed over has been reallocated or resized, which leaves AllNodesView stale."));
 
 	// Populate Node data access dependencies:
 	// Fragments Direct-Direct:
@@ -1254,9 +1294,10 @@ bool FMassProcessorDependencySolver::IsResultUpToDateIncremental(FResult& InOutR
 	// new dependency edges can only appear between processors that match the same new archetype, have conflicting
 	// access to archetype-gated element types, and had no archetype overlap at solve time. For pairs that already
 	// overlapped, new archetypes change nothing about the overlap relation (an overlap, once present, never goes
-	// away), so the cached result is no worse for such pairs than a fresh solve's output. Note that is a relative
-	// claim, not an absolute one: FResourceUsage::HandleElementType's consumption of the users lists means an
-	// overlapping conflicting pair is not guaranteed a direct edge by any solve.
+	// away), so the cached result is no worse for such pairs than a fresh solve's output. Note that, absent cycle
+	// breaking, a solve does guarantee such a pair an ordering, but not necessarily a direct edge:
+	// FResourceUsage::HandleElementType stops tracking a user once a claiming node covers its archetypes, which
+	// leaves the ordering transitive - and Solve's cycle handling can sever a transitive chain when it drops an edge.
 	for (int32 FirstIndex = 0; FirstIndex < Candidates.Num() - 1; ++FirstIndex)
 	{
 		FMatchInfo& First = Candidates[FirstIndex];

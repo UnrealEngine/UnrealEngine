@@ -23,7 +23,25 @@ struct FDependencySolverBase : FAITestBase
 	TArray<UMassTestProcessorBase*> Processors;
 	TArray<FMassProcessorOrderInfo> Result;
 	TSharedPtr<FMassEntityManager> EntityManager;
-	
+	/**
+	 * Base-typed copies of Processors, one per GetSolverProcessors call. Held as members because
+	 * FMassProcessorDependencySolver stores the view it is handed, so each array has to outlive its solver, and
+	 * kept per-call rather than as a single reused buffer so that any number of views can be live at once.
+	 */
+	TArray<TUniquePtr<TArray<UMassProcessor*>>> SolverProcessorArrays;
+
+	/** @return Processors as the base-pointer array the solver API expects, without casting between pointer types */
+	TConstArrayView<UMassProcessor*> GetSolverProcessors()
+	{
+		TArray<UMassProcessor*>& BaseTyped = *SolverProcessorArrays.Add_GetRef(MakeUnique<TArray<UMassProcessor*>>());
+		BaseTyped.Reserve(Processors.Num());
+		for (UMassTestProcessorBase* Processor : Processors)
+		{
+			BaseTyped.Add(Processor);
+		}
+		return BaseTyped;
+	}
+
 	virtual bool SetUp() override
 	{
 		EntityManager = MakeShareable(new FMassEntityManager());
@@ -39,7 +57,7 @@ struct FDependencySolverBase : FAITestBase
 	void Solve()
 	{
 		Result.Reset();
-		FMassProcessorDependencySolver Solver(MakeArrayView((UMassProcessor**)Processors.GetData(), Processors.Num()));
+		FMassProcessorDependencySolver Solver(GetSolverProcessors());
 		Solver.ResolveDependencies(Result, EntityManager);
 	}
 };	
@@ -579,14 +597,14 @@ struct FIncrementalInvalidationBase : FDependencySolverBase
 	{
 		Result.Reset();
 		SolveResult.Reset();
-		FMassProcessorDependencySolver Solver(MakeArrayView((UMassProcessor**)Processors.GetData(), Processors.Num()));
+		FMassProcessorDependencySolver Solver(GetSolverProcessors());
 		Solver.ResolveDependencies(Result, EntityManager, &SolveResult);
 	}
 
 	bool IsUpToDate()
 	{
 		return FMassProcessorDependencySolver::IsResultUpToDateIncremental(SolveResult
-			, MakeArrayView((UMassProcessor**)Processors.GetData(), Processors.Num())
+			, GetSolverProcessors()
 			, EntityManager.ToSharedRef());
 	}
 };
@@ -1099,6 +1117,331 @@ struct FIncrementalKnownSetReuse : FIncrementalInvalidationBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FIncrementalKnownSetReuse, "System.Mass.Dependencies.Incremental.KnownSetReuse");
+
+//-----------------------------------------------------------------------------
+// Partially-overlapping writer chains
+//-----------------------------------------------------------------------------
+/**
+ * Exposes the solver's node set and lets a test replay resource submission in an explicitly chosen order.
+ * Submission order is normally decided by PerformSolverStep's pick heuristics, which depend on execution
+ * priorities and two CVars - pinning the order here keeps the tests below about the dependency rules rather
+ * than about the heuristics.
+ */
+struct FOrderedSolver : FMassProcessorDependencySolver
+{
+	using FMassProcessorDependencySolver::FMassProcessorDependencySolver;
+
+	/**
+	 * Discards the dependency edges of a previous solve and rebuilds them by submitting the given nodes in
+	 * the given order. Only valid for a flat set of processors declaring no execution order, since group-parent
+	 * and ExecuteAfter edges are produced by CreateNodes and BuildDependencies rather than by resource
+	 * submission, and would be lost by the reset. Note that ExecuteBefore needs no checking: BuildDependencies
+	 * transposes those into the target node's ExecuteAfter and resets them, so they are always empty by now.
+	 * NodeIndices has to map one-to-one onto the solved processor nodes.
+	 */
+	void SubmitInOrder(TConstArrayView<int32> NodeIndices)
+	{
+		// the reset below clears every node, so a processor node missing from NodeIndices would keep no edges of
+		// its own while the submitted ones get theirs, and would then satisfy the callers' edge assertions for
+		// the wrong reason. The three checks together pin a one-to-one mapping: the entries are
+		// unique, each one addresses a processor node, and there are as many of them as there are processor
+		// nodes - so every processor node is submitted exactly once.
+		TSet<int32> SubmittedIndices(NodeIndices);
+		check(SubmittedIndices.Num() == NodeIndices.Num());
+		for (const int32 NodeIndex : NodeIndices)
+		{
+			check(AllNodes.IsValidIndex(NodeIndex) && AllNodes[NodeIndex].IsGroup() == false);
+		}
+
+		// node 0 is the always-present root group and every other node has to be a processor node: a further group
+		// node would mean the set is not flat, and a pruned processor reads as a group as well (pruning clears
+		// FNode::Processor), which would leave it unsubmitted and holding the empty set the reset gives it
+		check(AllNodes.Num() > 0 && AllNodes[0].IsGroup());
+		for (FNode& Node : AllNodes)
+		{
+			check(Node.NodeIndex == 0 || Node.IsGroup() == false);
+			check(Node.ExecuteAfter.IsEmpty());
+			Node.OriginalDependencies.Reset();
+		}
+		check(NodeIndices.Num() == AllNodes.Num() - 1);
+
+		FResourceUsage ResourceUsage(AllNodes);
+		for (const int32 NodeIndex : NodeIndices)
+		{
+			ResourceUsage.SubmitNode(NodeIndex, AllNodes[NodeIndex]);
+		}
+	}
+
+	int32 FindNodeIndex(const FName NodeName) const
+	{
+		const int32* FoundIndex = NodeIndexMap.Find(NodeName);
+		return FoundIndex ? *FoundIndex : INDEX_NONE;
+	}
+
+	/**
+	 * @return the distinct archetypes the node matches. Note FNode::ValidArchetypes can hold the same handle more
+	 *	than once, so its length does not answer the question.
+	 */
+	TSet<FMassArchetypeHandle> GetMatchedArchetypes(const int32 NodeIndex) const
+	{
+		return TSet<FMassArchetypeHandle>(AllNodes[NodeIndex].ValidArchetypes);
+	}
+
+	/** @return true when the node matches exactly the given archetypes, no more and no fewer */
+	bool MatchesArchetypesExactly(const int32 NodeIndex, const TSet<FMassArchetypeHandle>& Expected) const
+	{
+		const TSet<FMassArchetypeHandle> Matched = GetMatchedArchetypes(NodeIndex);
+		return Matched.Num() == Expected.Num() && Matched.Includes(Expected);
+	}
+
+	/** @return the dependency edges recorded directly on a node, i.e. excluding anything reached transitively */
+	TConstArrayView<int32> GetDependencies(const int32 NodeIndex) const
+	{
+		return AllNodes[NodeIndex].OriginalDependencies;
+	}
+
+	/**
+	 * @return true when a path exists from FromNodeIndex to ToNodeIndex by following dependency edges. Note a node
+	 *	is considered to reach itself, so passing the same index twice returns true without following any edge.
+	 */
+	bool HasDependencyPath(const int32 FromNodeIndex, const int32 ToNodeIndex) const
+	{
+		TArray<int32> Pending({ FromNodeIndex });
+		TSet<int32> Visited;
+		while (Pending.Num())
+		{
+			const int32 NodeIndex = Pending.Pop(EAllowShrinking::No);
+			if (NodeIndex == ToNodeIndex)
+			{
+				return true;
+			}
+			if (Visited.Contains(NodeIndex) == false)
+			{
+				Visited.Add(NodeIndex);
+				Pending.Append(AllNodes[NodeIndex].OriginalDependencies);
+			}
+		}
+		return false;
+	}
+};
+
+/** Names the fixtures' local A/B/C ordinals for failure messages, since those are not solver node indices */
+static const TCHAR* ToName(const int32 Ordinal)
+{
+	static const TCHAR* Names[] = { TEXT("A"), TEXT("B"), TEXT("C") };
+	check(Ordinal >= 0 && Ordinal < UE_ARRAY_COUNT(Names));
+	return Names[Ordinal];
+}
+
+/**
+ * Three processors writing one chunk fragment, with pairwise-different archetype overlap. A chunk fragment is
+ * used rather than a plain fragment because direct fragments get an unconditional dependency edge via the
+ * ungated indirect bucket (see the Indirect-Direct call in FResourceUsage::SubmitNode), which would make this
+ * scenario pass regardless of the archetype-gated behaviour under test.
+ */
+struct FPartialOverlapWriterChainBase : FDependencySolverBase
+{
+	// A matches both archetypes, C only the Bool one, B only the Float one
+	static constexpr int32 NodeA = 0;
+	static constexpr int32 NodeB = 1;
+	static constexpr int32 NodeC = 2;
+
+	TArray<int32> NodeIndices;
+	FMassArchetypeHandle ArchetypeX;
+	FMassArchetypeHandle ArchetypeY;
+
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+
+		auto MakeProcessor = [this](UMassTestProcessorBase* Processor, const UScriptStruct* DistinguishingFragment)
+		{
+			// read-only direct requirements: they steer archetype matching without contributing any
+			// dependency edges of their own, leaving the chunk fragment as the sole source of conflicts
+			Processor->EntityQuery.AddRequirement(DistinguishingFragment, EMassFragmentAccess::ReadOnly);
+			Processor->EntityQuery.AddChunkRequirement<FTestChunkFragment_Int>(EMassFragmentAccess::ReadWrite);
+		};
+
+		MakeProcessor(Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager)), FTestFragment_Int::StaticStruct());
+		MakeProcessor(Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager)), FTestFragment_Float::StaticStruct());
+		MakeProcessor(Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_C>(EntityManager)), FTestFragment_Bool::StaticStruct());
+
+		// X, matched by A and C
+		ArchetypeX = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestFragment_Bool::StaticStruct()
+			, FTestChunkFragment_Int::StaticStruct() });
+		// Y, matched by A and B
+		ArchetypeY = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestFragment_Float::StaticStruct()
+			, FTestChunkFragment_Int::StaticStruct() });
+
+		return true;
+	}
+
+	bool BuildSolver(FOrderedSolver& OutSolver)
+	{
+		TArray<FMassProcessorOrderInfo> UnusedResult;
+		OutSolver.ResolveDependencies(UnusedResult, EntityManager);
+
+		NodeIndices = {
+			OutSolver.FindNodeIndex(GetProcessorName<UMassTestProcessor_A>()),
+			OutSolver.FindNodeIndex(GetProcessorName<UMassTestProcessor_B>()),
+			OutSolver.FindNodeIndex(GetProcessorName<UMassTestProcessor_C>())
+		};
+
+		AITEST_TRUE("All three processors are expected to have a node", NodeIndices.Contains(INDEX_NONE) == false);
+		// pins the archetype geometry the tests below turn on, rather than just its size: A overlaps both B and C
+		// while neither covers A, and B and C are disjoint. Guards against the archetypes and the queries drifting
+		// apart, which would make the overlap tests trivially false and the tests vacuous
+		AITEST_TRUE("A is expected to match archetypes X and Y"
+			, OutSolver.MatchesArchetypesExactly(NodeIndices[NodeA], { ArchetypeX, ArchetypeY }));
+		AITEST_TRUE("B is expected to match archetype Y only"
+			, OutSolver.MatchesArchetypesExactly(NodeIndices[NodeB], { ArchetypeY }));
+		AITEST_TRUE("C is expected to match archetype X only"
+			, OutSolver.MatchesArchetypesExactly(NodeIndices[NodeC], { ArchetypeX }));
+
+		return true;
+	}
+};
+
+struct FPartialOverlapWriterChain : FPartialOverlapWriterChainBase
+{
+	virtual bool InstantTest() override
+	{
+		FOrderedSolver Solver(GetSolverProcessors());
+		if (BuildSolver(Solver) == false)
+		{
+			return false;
+		}
+
+		// A claims the chunk fragment over {X, Y}, then C claims it over {X}. C only partially covers A, so
+		// dropping A from the resource's user list would leave Y unguarded for B, which follows with {Y}.
+		Solver.SubmitInOrder({ NodeIndices[NodeA], NodeIndices[NodeC], NodeIndices[NodeB] });
+
+		AITEST_TRUE("B is expected to depend on A - both write the same chunk fragment over archetype Y"
+			, Solver.HasDependencyPath(NodeIndices[NodeB], NodeIndices[NodeA]));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FPartialOverlapWriterChain, "System.Mass.Dependencies.PartialOverlapWriterChain");
+
+/**
+ * The same three processors, but asserting the ordering invariant for every submission order rather than for the
+ * one order that happens to expose the partial-overlap hole. Pins the rule - conflicting access over overlapping
+ * archetypes always produces an ordering - instead of a single scenario.
+ */
+struct FPartialOverlapWriterChainAllOrders : FPartialOverlapWriterChainBase
+{
+	virtual bool InstantTest() override
+	{
+		FOrderedSolver Solver(GetSolverProcessors());
+		if (BuildSolver(Solver) == false)
+		{
+			return false;
+		}
+
+		// the B-C pair is deliberately absent: their archetype sets are disjoint, so they have no conflict to order
+		const TArray<TPair<int32, int32>> OverlappingPairs = { { NodeA, NodeB }, { NodeA, NodeC } };
+
+		static const int32 Permutations[6][3] = {
+			{ NodeA, NodeB, NodeC }, { NodeA, NodeC, NodeB }, { NodeB, NodeA, NodeC },
+			{ NodeB, NodeC, NodeA }, { NodeC, NodeA, NodeB }, { NodeC, NodeB, NodeA }
+		};
+
+		for (int32 PermutationIndex = 0; PermutationIndex < UE_ARRAY_COUNT(Permutations); ++PermutationIndex)
+		{
+			const int32 FirstSubmitted = Permutations[PermutationIndex][0];
+			const int32 SecondSubmitted = Permutations[PermutationIndex][1];
+			const int32 ThirdSubmitted = Permutations[PermutationIndex][2];
+
+			Solver.SubmitInOrder({ NodeIndices[FirstSubmitted], NodeIndices[SecondSubmitted], NodeIndices[ThirdSubmitted] });
+
+			for (const TPair<int32, int32>& Pair : OverlappingPairs)
+			{
+				const int32 FirstNodeIndex = NodeIndices[Pair.Key];
+				const int32 SecondNodeIndex = NodeIndices[Pair.Value];
+				const FString Message = FString::Printf(
+					TEXT("%s and %s write the same chunk fragment over a shared archetype, so one is expected")
+					TEXT(" to be ordered against the other (submission order %s, %s, %s)")
+					, ToName(Pair.Key), ToName(Pair.Value)
+					, ToName(FirstSubmitted), ToName(SecondSubmitted), ToName(ThirdSubmitted));
+
+				AITEST_TRUE(Message, Solver.HasDependencyPath(FirstNodeIndex, SecondNodeIndex)
+					|| Solver.HasDependencyPath(SecondNodeIndex, FirstNodeIndex));
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FPartialOverlapWriterChainAllOrders, "System.Mass.Dependencies.PartialOverlapWriterChainAllOrders");
+
+/**
+ * The other half of the eviction rule: a claimant that fully covers the stored user is expected to take that user's
+ * place, so a third writer depends on the second directly and on the first only transitively. Asserting the absence
+ * of the direct first-writer edge is what distinguishes covering eviction from not evicting at all - the
+ * ordering-exists assertions in the tests above hold either way, since retaining a user only ever adds edges.
+ */
+struct FCoveringClaimantEviction : FDependencySolverBase
+{
+	FMassArchetypeHandle ArchetypeX;
+	FMassArchetypeHandle ArchetypeY;
+
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+
+		// identical requirements, so all three match both archetypes and every claim covers its predecessor
+		Processors.Add(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+		Processors.Add(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+		Processors.Add(NewTestProcessor<UMassTestProcessor_C>(EntityManager));
+
+		for (UMassTestProcessorBase* Processor : Processors)
+		{
+			Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+			Processor->EntityQuery.AddChunkRequirement<FTestChunkFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+
+		ArchetypeX = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestChunkFragment_Int::StaticStruct() });
+		ArchetypeY = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestFragment_Float::StaticStruct()
+			, FTestChunkFragment_Int::StaticStruct() });
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FOrderedSolver Solver(GetSolverProcessors());
+		TArray<FMassProcessorOrderInfo> UnusedResult;
+		Solver.ResolveDependencies(UnusedResult, EntityManager);
+
+		const int32 FirstIndex = Solver.FindNodeIndex(GetProcessorName<UMassTestProcessor_A>());
+		const int32 SecondIndex = Solver.FindNodeIndex(GetProcessorName<UMassTestProcessor_B>());
+		const int32 ThirdIndex = Solver.FindNodeIndex(GetProcessorName<UMassTestProcessor_C>());
+		AITEST_TRUE("All three processors are expected to have a node"
+			, FirstIndex != INDEX_NONE && SecondIndex != INDEX_NONE && ThirdIndex != INDEX_NONE);
+		// identical matched sets are what makes every claim cover its predecessor, which is the premise the expected
+		// eviction depends on - equal set sizes would not establish it
+		AITEST_TRUE("The first processor is expected to match archetypes X and Y"
+			, Solver.MatchesArchetypesExactly(FirstIndex, { ArchetypeX, ArchetypeY }));
+		AITEST_TRUE("The second processor is expected to match archetypes X and Y"
+			, Solver.MatchesArchetypesExactly(SecondIndex, { ArchetypeX, ArchetypeY }));
+		AITEST_TRUE("The third processor is expected to match archetypes X and Y"
+			, Solver.MatchesArchetypesExactly(ThirdIndex, { ArchetypeX, ArchetypeY }));
+
+		Solver.SubmitInOrder({ FirstIndex, SecondIndex, ThirdIndex });
+
+		AITEST_TRUE("The third writer is expected to depend on the second directly"
+			, Solver.GetDependencies(ThirdIndex).Contains(SecondIndex));
+		AITEST_FALSE("The first writer is expected to have been dropped from the resource's users by the second"
+			", leaving no direct third-to-first edge"
+			, Solver.GetDependencies(ThirdIndex).Contains(FirstIndex));
+		AITEST_TRUE("The third writer is still expected to be ordered against the first, transitively"
+			, Solver.HasDependencyPath(ThirdIndex, FirstIndex));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCoveringClaimantEviction, "System.Mass.Dependencies.CoveringClaimantEviction");
 
 } // FMassDependencySolverTest
 
