@@ -56,6 +56,8 @@ namespace UnrealToolbox
 			PolicyText = FormatToken(extension.Policy);
 			ManagementText = FormatToken(extension.Management);
 			_defaultDetailText = CreateDetailText(extension);
+			TooltipDescription = NormalizeTooltipText(extension.Description);
+			TooltipMetadataText = CreateTooltipMetadataText(extension);
 			_copyLinkText = CreateCopyLinkText(extension);
 			VersionText = CreateVersionText(extension);
 			DetailText = _defaultDetailText;
@@ -78,10 +80,13 @@ namespace UnrealToolbox
 		public string PolicyText { get; }
 		public string ManagementText { get; }
 		public string VersionText { get; }
+		public string TooltipDescription { get; }
+		public string TooltipMetadataText { get; }
 		public ToolExtensionHostInfo? HostInfo => _hostInfo;
 		public string ExtensionIdText => _extension.Id;
 		public string? CopyLinkText => _copyLinkText;
 		public bool ShowVersionText => !String.IsNullOrWhiteSpace(VersionText);
+		public bool ShowTooltipMetadata => !String.IsNullOrWhiteSpace(TooltipMetadataText);
 		public bool ShowManageInstall => !_isActionRunning && _actionKind == ToolExtensionActionKind.InstallExtension && _manager.CanInstall(_extension);
 		public bool ShowManageUpdate => !_isActionRunning && _actionKind == ToolExtensionActionKind.UpdateExtension && _manager.CanInstall(_extension);
 		public bool ShowManageReinstall => !_isActionRunning && _actionKind == ToolExtensionActionKind.ReinstallExtension && _manager.CanInstall(_extension);
@@ -89,9 +94,12 @@ namespace UnrealToolbox
 		public bool ShowManageUninstall => !_isActionRunning && MatchesInstalledFilter && _manager.CanUninstall(_extension);
 		public bool ShowManageRefreshStatus => !_isActionRunning && _shouldRefreshState;
 		public bool ShowManageCopyLink => !String.IsNullOrWhiteSpace(_copyLinkText);
-		public bool ShowInstallActionIcon => ShowAction && _actionKind == ToolExtensionActionKind.InstallExtension && ActionText.Equals("Install", StringComparison.OrdinalIgnoreCase);
-		public bool ShowUpdateActionIcon => ShowAction && _actionKind == ToolExtensionActionKind.UpdateExtension && ActionText.Equals("Update", StringComparison.OrdinalIgnoreCase);
-		public bool ShowActionText => ShowAction && !ShowInstallActionIcon && !ShowUpdateActionIcon;
+		public bool ShowActionProgress => _isActionRunning;
+		public bool ShowInstallActionIcon => !ShowActionProgress && ShowAction && _actionKind == ToolExtensionActionKind.InstallExtension && ActionText.Equals("Install", StringComparison.OrdinalIgnoreCase);
+		public bool ShowUpdateActionIcon => !ShowActionProgress && ShowAction && _actionKind == ToolExtensionActionKind.UpdateExtension && ActionText.Equals("Update", StringComparison.OrdinalIgnoreCase);
+		public bool ShowUninstallActionIcon => ShowManageUninstall && !ShowAction;
+		public bool ShowActionText => ShowAction && !ShowActionProgress && !ShowInstallActionIcon && !ShowUpdateActionIcon;
+		public string AccessibleActionName => ShowManageReinstall && ActionText.Equals("Reinstall", StringComparison.Ordinal) ? "Reinstall extension" : ActionText;
 
 		[ObservableProperty]
 		string _detailText = String.Empty;
@@ -275,6 +283,7 @@ namespace UnrealToolbox
 					StatusBrush = s_errorBrush;
 					DetailText = CreateInstallFailureDetail(result.Message);
 					ActionText = "Retry";
+					ShowAction = true;
 					IsActionEnabled = true;
 					MatchesInstalledFilter = IsInstalledPreservingFailure(actionKind);
 					_actionKind = actionKind;
@@ -289,6 +298,7 @@ namespace UnrealToolbox
 				StatusBrush = s_errorBrush;
 				DetailText = CreateInstallFailureDetail(ex.Message);
 				ActionText = "Retry";
+				ShowAction = true;
 				IsActionEnabled = true;
 				MatchesInstalledFilter = IsInstalledPreservingFailure(actionKind);
 				_actionKind = actionKind;
@@ -302,6 +312,7 @@ namespace UnrealToolbox
 				StatusBrush = s_errorBrush;
 				DetailText = CreateInstallFailureDetail(ex.Message);
 				ActionText = "Retry";
+				ShowAction = true;
 				IsActionEnabled = true;
 				MatchesInstalledFilter = IsInstalledPreservingFailure(actionKind);
 				_actionKind = actionKind;
@@ -327,6 +338,15 @@ namespace UnrealToolbox
 				&& String.Equals(_extension.Id, extension.Id, StringComparison.Ordinal)
 				&& String.Equals(_extension.DisplayName, extension.DisplayName, StringComparison.Ordinal)
 				&& String.Equals(_extension.Description, extension.Description, StringComparison.Ordinal)
+				&& String.Equals(_extension.AuthorName, extension.AuthorName, StringComparison.Ordinal)
+				&& String.Equals(_extension.AuthorEmail, extension.AuthorEmail, StringComparison.Ordinal)
+				&& String.Equals(_extension.PackageSourceUrl, extension.PackageSourceUrl, StringComparison.Ordinal)
+				&& String.Equals(_extension.PackageSourceRef, extension.PackageSourceRef, StringComparison.Ordinal)
+				&& _extension.Keywords.SequenceEqual(extension.Keywords, StringComparer.Ordinal)
+				&& String.Equals(_extension.RepositoryUrl, extension.RepositoryUrl, StringComparison.Ordinal)
+				&& String.Equals(_extension.HomepageUrl, extension.HomepageUrl, StringComparison.Ordinal)
+				&& String.Equals(_extension.License, extension.License, StringComparison.Ordinal)
+				&& String.Equals(_extension.Category, extension.Category, StringComparison.Ordinal)
 				&& String.Equals(_extension.Icon, extension.Icon, StringComparison.Ordinal)
 				&& String.Equals(_extension.Policy, extension.Policy, StringComparison.Ordinal)
 				&& String.Equals(_extension.Management, extension.Management, StringComparison.Ordinal)
@@ -449,6 +469,33 @@ namespace UnrealToolbox
 			}
 			return String.Join("  |  ", parts);
 		}
+
+		static string CreateTooltipMetadataText(ToolExtensionInfo extension)
+		{
+			List<string> rows = new List<string>();
+			AddTooltipMetadataRow(rows, "Author", extension.AuthorName);
+			AddTooltipMetadataRow(rows, "Email", extension.AuthorEmail);
+			AddTooltipMetadataRow(rows, "Package URL", extension.PackageSourceUrl);
+			AddTooltipMetadataRow(rows, "Package ref", extension.PackageSourceRef);
+			AddTooltipMetadataRow(rows, "Keywords", String.Join(", ", extension.Keywords.Where(keyword => !String.IsNullOrWhiteSpace(keyword)).Select(keyword => keyword.Trim())));
+			AddTooltipMetadataRow(rows, "Repository", extension.RepositoryUrl);
+			AddTooltipMetadataRow(rows, "Homepage", extension.HomepageUrl);
+			AddTooltipMetadataRow(rows, "License", extension.License);
+			AddTooltipMetadataRow(rows, "Category", extension.Category);
+			return String.Join(Environment.NewLine, rows);
+		}
+
+		static void AddTooltipMetadataRow(List<string> rows, string label, string? value)
+		{
+			string normalizedValue = NormalizeTooltipText(value);
+			if (!String.IsNullOrWhiteSpace(normalizedValue))
+			{
+				rows.Add($"{label}: {normalizedValue}");
+			}
+		}
+
+		static string NormalizeTooltipText(string? value)
+			=> value?.ReplaceLineEndings(" ").Trim() ?? String.Empty;
 
 		static string CreateVersionText(ToolExtensionInfo extension)
 			=> String.IsNullOrWhiteSpace(extension.Version) ? String.Empty : $"Version {extension.Version}";
@@ -692,12 +739,18 @@ namespace UnrealToolbox
 			=> RaiseActionDisplayPropertiesChanged();
 
 		partial void OnMatchesInstalledFilterChanged(bool value)
-			=> OnPropertyChanged(nameof(ShowManageUninstall));
+		{
+			OnPropertyChanged(nameof(ShowManageUninstall));
+			OnPropertyChanged(nameof(ShowUninstallActionIcon));
+		}
 
 		void RaiseActionDisplayPropertiesChanged()
 		{
+			OnPropertyChanged(nameof(AccessibleActionName));
+			OnPropertyChanged(nameof(ShowActionProgress));
 			OnPropertyChanged(nameof(ShowInstallActionIcon));
 			OnPropertyChanged(nameof(ShowUpdateActionIcon));
+			OnPropertyChanged(nameof(ShowUninstallActionIcon));
 			OnPropertyChanged(nameof(ShowActionText));
 		}
 

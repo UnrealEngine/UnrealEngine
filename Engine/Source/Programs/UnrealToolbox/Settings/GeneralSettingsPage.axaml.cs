@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using Microsoft.Extensions.DependencyInjection;
+using UnrealToolbox.Plugins.GitHubMarketplace;
 
 namespace UnrealToolbox
 {
@@ -20,6 +22,13 @@ namespace UnrealToolbox
 			_viewModel = new GeneralSettingsViewModel(context);
 
 			DataContext = _viewModel;
+
+			GitHubMarketplacePlugin? gitHubMarketplacePlugin = context.ServiceProvider.GetServices<IToolboxPlugin>().OfType<GitHubMarketplacePlugin>().SingleOrDefault();
+			if (gitHubMarketplacePlugin != null)
+			{
+				_gitHubMarketplaceSettings.Content = gitHubMarketplacePlugin.CreateSettingsPage(context);
+				_gitHubMarketplaceSettings.IsVisible = true;
+			}
 		}
 
 		public void Dispose()

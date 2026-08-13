@@ -1,0 +1,561 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace UnrealToolbox.Tests
+{
+	public class GitHubMarketplaceTests
+	{
+		static readonly byte[] s_pngIcon = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+		static readonly byte[] s_icoIcon = new byte[] { 0x00, 0x00, 0x01, 0x00 };
+
+		[Fact]
+		public async Task SilentTokenResolutionCachesSuccessfulToken()
+		{
+			int resolutionCount = 0;
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) =>
+				{
+					resolutionCount++;
+					Assert.Equal("github.example", hostname);
+					Assert.False(allowInteractive);
+					return Task.FromResult<string?>("resolved-token");
+				});
+
+			string? first = await resolver.ResolveTokenAsync("github.example", allowInteractive: false, CancellationToken.None);
+			string? second = await resolver.ResolveTokenAsync("github.example", allowInteractive: false, CancellationToken.None);
+
+			Assert.Equal("resolved-token", first);
+			Assert.Equal(first, second);
+			Assert.Equal(1, resolutionCount);
+		}
+
+		[Fact]
+		public async Task SilentTokenResolutionDoesNotCacheMiss()
+		{
+			int resolutionCount = 0;
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) =>
+				{
+					resolutionCount++;
+					return Task.FromResult<string?>(null);
+				});
+
+			await resolver.ResolveTokenAsync("github.example", allowInteractive: false, CancellationToken.None);
+			await resolver.ResolveTokenAsync("github.example", allowInteractive: false, CancellationToken.None);
+
+			Assert.Equal(2, resolutionCount);
+		}
+
+		[Fact]
+		public async Task ConcurrentSilentTokenResolutionSharesOneProbe()
+		{
+			TaskCompletionSource<object?> probeStarted = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<string?> probeCompletion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			int resolutionCount = 0;
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) =>
+				{
+					Assert.Equal("github.example", hostname);
+					Assert.False(allowInteractive);
+					resolutionCount++;
+					probeStarted.TrySetResult(null);
+					return probeCompletion.Task;
+				});
+
+			Task<string?> first = resolver.ResolveTokenAsync("https://github.example", allowInteractive: false, CancellationToken.None);
+			await probeStarted.Task;
+			Task<string?> second = resolver.ResolveTokenAsync("github.example", allowInteractive: false, CancellationToken.None);
+
+			try
+			{
+				Assert.Equal(1, resolutionCount);
+			}
+			finally
+			{
+				probeCompletion.TrySetResult("resolved-token");
+			}
+
+			string?[] tokens = await Task.WhenAll(first, second);
+			Assert.Equal(new string?[] { "resolved-token", "resolved-token" }, tokens);
+		}
+
+		[Fact]
+		public async Task SilentTokenResolutionDoesNotJoinInteractiveResolution()
+		{
+			TaskCompletionSource<object?> interactiveStarted = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<string?> interactiveCompletion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			int interactiveResolutionCount = 0;
+			int silentResolutionCount = 0;
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) =>
+				{
+					Assert.Equal("github.example", hostname);
+					if (allowInteractive)
+					{
+						interactiveResolutionCount++;
+						interactiveStarted.TrySetResult(null);
+						return interactiveCompletion.Task;
+					}
+
+					silentResolutionCount++;
+					return Task.FromResult<string?>("silent-token");
+				});
+
+			Task<string?> interactive = resolver.ResolveTokenAsync("https://github.example", allowInteractive: true, CancellationToken.None);
+			await interactiveStarted.Task;
+			Task<string?> silent = resolver.ResolveTokenAsync("github.example", allowInteractive: false, CancellationToken.None);
+
+			try
+			{
+				Assert.True(silent.IsCompletedSuccessfully);
+				Assert.Equal("silent-token", await silent);
+				Assert.Equal(1, interactiveResolutionCount);
+				Assert.Equal(1, silentResolutionCount);
+			}
+			finally
+			{
+				interactiveCompletion.TrySetResult("interactive-token");
+			}
+
+			Assert.Equal("interactive-token", await interactive);
+		}
+
+		[Fact]
+		public void MarketplaceIconValidationKeepsSupportedPayloads()
+		{
+			Assert.Same(s_pngIcon, GitHubToolMarketplace.ValidateMarketplaceIcon(s_pngIcon));
+			Assert.Same(s_icoIcon, GitHubToolMarketplace.ValidateMarketplaceIcon(s_icoIcon));
+		}
+
+		[Fact]
+		public void MarketplaceIconValidationFallsBackForUnsupportedPayload()
+		{
+			byte[] unsupportedIcon = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+
+			Assert.Null(GitHubToolMarketplace.ValidateMarketplaceIcon(unsupportedIcon));
+		}
+
+		[Fact]
+		public void MarketplaceIconValidationFallsBackForOversizedPayload()
+		{
+			byte[] oversizedIcon = new byte[GitHubToolMarketplace.MaxMarketplaceIconBytes + 1];
+			oversizedIcon[0] = s_pngIcon[0];
+
+			Assert.Null(GitHubToolMarketplace.ValidateMarketplaceIcon(oversizedIcon));
+		}
+
+		[Theory]
+		[InlineData("tools/resources/LogViewIcon.ico", true)]
+		[InlineData("tools/%2e%2e/private/icon.png", false)]
+		[InlineData("tools/resources/100%25-icon.png", false)]
+		public void MarketplaceIconPathRejectsPercentEncodedComponents(string iconPath, bool expectedValid)
+		{
+			Assert.Equal(expectedValid, GitHubToolMarketplace.IsValidIndexPath(iconPath));
+		}
+
+		[Fact]
+		public async Task MarketplaceIconReadFailureFallsBackToNoIcon()
+		{
+			GitHubTokenResolver resolver = new GitHubTokenResolver(CreateTokenStore(), NullLogger<GitHubTokenResolver>.Instance);
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, configFile, NullLogger<GitHubToolMarketplace>.Instance);
+			GitHubApiClient client = new GitHubApiClient(null, "token");
+			client.Dispose();
+
+			byte[]? iconData = await marketplace.GetIconDataAsync(client, "index-owner", "index-repo", "tools/resources/icon.png", CancellationToken.None);
+
+			Assert.Null(iconData);
+		}
+
+		[Fact]
+		public async Task MarketplaceIconReadRejectsDeclaredOversizeBeforeReadingBody()
+		{
+			long iconLength = GitHubToolMarketplace.MaxMarketplaceIconBytes + 1L;
+			CountingGeneratedStream stream = new CountingGeneratedStream(iconLength);
+			using GitHubApiClient client = CreateGitHubApiClient(stream, iconLength);
+			GitHubToolMarketplace marketplace = CreateMarketplace();
+
+			byte[]? iconData = await marketplace.GetIconDataAsync(client, "index-owner", "index-repo", "tools/resources/icon.png", CancellationToken.None);
+
+			Assert.Null(iconData);
+			Assert.Equal(0L, stream.BytesRead);
+		}
+
+		[Fact]
+		public async Task MarketplaceIconReadRejectsOversizedChunkedResponseBeforeFullBuffering()
+		{
+			long generatedLength = GitHubToolMarketplace.MaxMarketplaceIconBytes * 4L;
+			CountingGeneratedStream stream = new CountingGeneratedStream(generatedLength);
+			using GitHubApiClient client = CreateGitHubApiClient(stream, contentLength: null);
+			GitHubToolMarketplace marketplace = CreateMarketplace();
+
+			byte[]? iconData = await marketplace.GetIconDataAsync(client, "index-owner", "index-repo", "tools/resources/icon.png", CancellationToken.None);
+
+			Assert.Null(iconData);
+			Assert.Equal(GitHubToolMarketplace.MaxMarketplaceIconBytes + 1L, stream.BytesRead);
+			Assert.True(stream.BytesRead < generatedLength);
+		}
+
+		[Fact]
+		public async Task MarketplaceRefreshPropagatesCallerCancellation()
+		{
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			cancellationSource.Cancel();
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) => Task.FromCanceled<string?>(cancellationToken));
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, configFile, NullLogger<GitHubToolMarketplace>.Instance);
+			GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+			settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+			marketplace.UpdateSettings(settings);
+
+			try
+			{
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => marketplace.GetToolsAsync(cancellationSource.Token));
+			}
+			finally
+			{
+				if (File.Exists(configFile.FullName))
+				{
+					File.Delete(configFile.FullName);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task SilentUnauthenticatedMarketplaceRefreshIsNonAuthoritative()
+		{
+			int resolutionCount = 0;
+			string? resolvedHostname = null;
+			bool resolvedAllowInteractive = true;
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) =>
+				{
+					resolutionCount++;
+					resolvedHostname = hostname;
+					resolvedAllowInteractive = allowInteractive;
+					return Task.FromResult<string?>(null);
+				});
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, configFile, NullLogger<GitHubToolMarketplace>.Instance);
+			GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+			settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+			marketplace.UpdateSettings(settings);
+
+			try
+			{
+				Assert.Empty(await marketplace.GetToolsAsync(CancellationToken.None));
+				Assert.False(marketplace.LastRefreshWasAuthoritative);
+				Assert.Equal(1, resolutionCount);
+				Assert.Equal("github.example", resolvedHostname);
+				Assert.False(resolvedAllowInteractive);
+			}
+			finally
+			{
+				if (File.Exists(configFile.FullName))
+				{
+					File.Delete(configFile.FullName);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task MarketplaceRefreshWithResolverFailureIsNonAuthoritative()
+		{
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) => Task.FromException<string?>(new InvalidOperationException("Token resolver failed.")));
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, configFile, NullLogger<GitHubToolMarketplace>.Instance);
+			GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+			settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+			marketplace.UpdateSettings(settings);
+
+			try
+			{
+				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+				Assert.Empty(tools);
+				Assert.False(marketplace.LastRefreshWasAuthoritative);
+			}
+			finally
+			{
+				if (File.Exists(configFile.FullName))
+				{
+					File.Delete(configFile.FullName);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task MarketplaceRefreshWithUnauthorizedDirectoryListingIsNonAuthoritative()
+		{
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) => Task.FromResult<string?>("resolved-token"));
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(
+				resolver,
+				configFile,
+				NullLogger<GitHubToolMarketplace>.Instance,
+				(serverUrl, token) => CreateGitHubApiClient(request => new HttpResponseMessage(HttpStatusCode.Unauthorized)));
+			GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+			settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+			marketplace.UpdateSettings(settings);
+
+			try
+			{
+				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+				Assert.Empty(tools);
+				Assert.False(marketplace.LastRefreshWasAuthoritative);
+			}
+			finally
+			{
+				if (File.Exists(configFile.FullName))
+				{
+					File.Delete(configFile.FullName);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task MarketplaceRefreshWithToolProcessingFailureKeepsParsedToolButIsNonAuthoritative()
+		{
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) => Task.FromResult<string?>("resolved-token"));
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(
+				resolver,
+				configFile,
+				NullLogger<GitHubToolMarketplace>.Instance,
+				(serverUrl, token) => CreateGitHubApiClient(request =>
+				{
+					string requestPath = request.RequestUri?.AbsolutePath ?? String.Empty;
+					if (requestPath == "/repos/index-owner/index-repo/contents/tools")
+					{
+						return CreateJsonResponse("[{\"name\":\"good-tool.json\",\"path\":\"tools/good-tool.json\",\"type\":\"file\"},{\"name\":\"broken-tool.json\",\"path\":\"tools/broken-tool.json\",\"type\":\"file\"}]");
+					}
+					if (requestPath == "/repos/index-owner/index-repo/contents/tools/good-tool.json")
+					{
+						return CreateJsonResponse("{\"name\":\"Good Tool\",\"repo\":\"tool-owner/good-repo\"}");
+					}
+					if (requestPath == "/repos/index-owner/index-repo/contents/tools/broken-tool.json")
+					{
+						return CreateJsonResponse("{\"name\":\"Broken Tool\",\"repo\":\"tool-owner/broken-repo\"}");
+					}
+					if (requestPath == "/repos/tool-owner/good-repo/releases/latest")
+					{
+						return CreateJsonResponse("{\"tag_name\":\"v1\",\"assets\":[]}");
+					}
+					if (requestPath == "/repos/tool-owner/broken-repo/releases/latest")
+					{
+						return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+					}
+					return new HttpResponseMessage(HttpStatusCode.NotFound);
+				}));
+			GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+			settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+			marketplace.UpdateSettings(settings);
+
+			try
+			{
+				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+				MarketplaceTool tool = Assert.Single(tools);
+				Assert.Equal("Good Tool", tool.Name);
+				Assert.False(marketplace.LastRefreshWasAuthoritative);
+			}
+			finally
+			{
+				if (File.Exists(configFile.FullName))
+				{
+					File.Delete(configFile.FullName);
+				}
+			}
+		}
+
+		static GitHubTokenStore CreateTokenStore()
+		{
+			string fileName = $"GitHubMarketplaceTests-{Guid.NewGuid():N}.dat";
+			FileReference storeFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), fileName);
+			return new GitHubTokenStore(storeFile, NullLogger<GitHubTokenStore>.Instance);
+		}
+
+		static GitHubToolMarketplace CreateMarketplace()
+		{
+			GitHubTokenResolver resolver = new GitHubTokenResolver(CreateTokenStore(), NullLogger<GitHubTokenResolver>.Instance);
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			return new GitHubToolMarketplace(resolver, configFile, NullLogger<GitHubToolMarketplace>.Instance);
+		}
+
+		static GitHubApiClient CreateGitHubApiClient(Stream stream, long? contentLength)
+		{
+			HttpClient httpClient = new HttpClient(new StreamResponseHandler(stream, contentLength));
+			httpClient.BaseAddress = new Uri("https://github.example/");
+			return new GitHubApiClient(httpClient);
+		}
+
+		static GitHubApiClient CreateGitHubApiClient(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
+		{
+			HttpClient httpClient = new HttpClient(new ResponseHandler(responseFactory));
+			httpClient.BaseAddress = new Uri("https://github.example/");
+			return new GitHubApiClient(httpClient);
+		}
+
+		static HttpResponseMessage CreateJsonResponse(string json)
+		{
+			return new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StringContent(json)
+			};
+		}
+
+		sealed class ResponseHandler : HttpMessageHandler
+		{
+			readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory;
+
+			public ResponseHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
+			{
+				_responseFactory = responseFactory;
+			}
+
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				return Task.FromResult(_responseFactory(request));
+			}
+		}
+
+		sealed class StreamResponseHandler : HttpMessageHandler
+		{
+			readonly Stream _stream;
+			readonly long? _contentLength;
+
+			public StreamResponseHandler(Stream stream, long? contentLength)
+			{
+				_stream = stream;
+				_contentLength = contentLength;
+			}
+
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				HttpResponseMessage response = new HttpResponseMessage(HttpStatusCode.OK)
+				{
+					Content = new StreamContent(_stream)
+				};
+				if (_contentLength.HasValue)
+				{
+					response.Content.Headers.ContentLength = _contentLength.Value;
+				}
+				return Task.FromResult(response);
+			}
+		}
+
+		sealed class CountingGeneratedStream : Stream
+		{
+			readonly long _length;
+			long _position;
+
+			public long BytesRead { get; private set; }
+
+			public CountingGeneratedStream(long length)
+			{
+				_length = length;
+			}
+
+			public override bool CanRead => true;
+			public override bool CanSeek => false;
+			public override bool CanWrite => false;
+			public override long Length => throw new NotSupportedException();
+			public override long Position
+			{
+				get => throw new NotSupportedException();
+				set => throw new NotSupportedException();
+			}
+
+			public override void Flush()
+			{
+			}
+
+			public override int Read(byte[] buffer, int offset, int count)
+			{
+				return Read(buffer.AsSpan(offset, count));
+			}
+
+			public override int Read(Span<byte> buffer)
+			{
+				int bytesRead = (int)Math.Min(buffer.Length, _length - _position);
+				if (bytesRead == 0)
+				{
+					return 0;
+				}
+
+				Span<byte> readBuffer = buffer.Slice(0, bytesRead);
+				readBuffer.Clear();
+				if (_position < s_pngIcon.Length)
+				{
+					int signatureLength = (int)Math.Min(s_pngIcon.Length - _position, bytesRead);
+					s_pngIcon.AsSpan((int)_position, signatureLength).CopyTo(readBuffer);
+				}
+
+				_position += bytesRead;
+				BytesRead += bytesRead;
+				return bytesRead;
+			}
+
+			public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				return Task.FromResult(Read(buffer, offset, count));
+			}
+
+			public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				return new ValueTask<int>(Read(buffer.Span));
+			}
+
+			public override long Seek(long offset, SeekOrigin origin)
+			{
+				throw new NotSupportedException();
+			}
+
+			public override void SetLength(long value)
+			{
+				throw new NotSupportedException();
+			}
+
+			public override void Write(byte[] buffer, int offset, int count)
+			{
+				throw new NotSupportedException();
+			}
+		}
+	}
+}

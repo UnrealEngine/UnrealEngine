@@ -16,7 +16,9 @@ namespace UnrealToolbox
 	{
 		readonly GitHubTokenStore _tokenStore;
 		readonly ILogger _logger;
+		readonly Func<string, bool, CancellationToken, Task<string?>>? _resolveTokenCoreAsyncOverride;
 		readonly ConcurrentDictionary<string, string?> _tokenCache = new(StringComparer.OrdinalIgnoreCase);
+		readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _silentInFlight = new(StringComparer.OrdinalIgnoreCase);
 		readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
 
 		public GitHubTokenResolver(GitHubTokenStore tokenStore, ILogger<GitHubTokenResolver> logger)
@@ -25,10 +27,25 @@ namespace UnrealToolbox
 			_logger = logger;
 		}
 
+		internal GitHubTokenResolver(GitHubTokenStore tokenStore, ILogger<GitHubTokenResolver> logger, Func<string, bool, CancellationToken, Task<string?>> resolveTokenCoreAsyncOverride)
+			: this(tokenStore, logger)
+		{
+			_resolveTokenCoreAsyncOverride = resolveTokenCoreAsyncOverride;
+		}
+
 		/// <summary>
 		/// Resolves a token for the given server URL. Returns null if no token could be found.
 		/// </summary>
 		public async Task<string?> ResolveTokenAsync(string? serverUrl, CancellationToken cancellationToken)
+		{
+			return await ResolveTokenAsync(serverUrl, allowInteractive: true, cancellationToken);
+		}
+
+		/// <summary>
+		/// Resolves a token for the given server URL. Automatic callers can disable the interactive
+		/// Git Credential Manager prompt when no cached or stored credential is available.
+		/// </summary>
+		public async Task<string?> ResolveTokenAsync(string? serverUrl, bool allowInteractive, CancellationToken cancellationToken)
 		{
 			string hostname = GetHostname(serverUrl);
 
@@ -38,10 +55,34 @@ namespace UnrealToolbox
 				return cached;
 			}
 
+			if (!allowInteractive)
+			{
+				// Dedup concurrent silent callers without joining an interactive prompt.
+				Lazy<Task<string?>> silentLazy = _silentInFlight.GetOrAdd(
+					hostname,
+					h => new Lazy<Task<string?>>(() => ResolveTokenCoreAsync(h, allowInteractive: false, cancellationToken), LazyThreadSafetyMode.ExecutionAndPublication));
+
+				Task<string?> silentTask = silentLazy.Value;
+				try
+				{
+					// Do not cache a silent miss. A later explicit action must still be able to prompt.
+					string? token = await silentTask;
+					if (!String.IsNullOrEmpty(token))
+					{
+						_tokenCache[hostname] = token;
+					}
+					return token;
+				}
+				finally
+				{
+					_silentInFlight.TryRemove(new KeyValuePair<string, Lazy<Task<string?>>>(hostname, silentLazy));
+				}
+			}
+
 			// Dedup concurrent callers per host to prevent N parallel GCM popups.
 			Lazy<Task<string?>> lazy = _inFlight.GetOrAdd(
 				hostname,
-				h => new Lazy<Task<string?>>(() => ResolveTokenCoreAsync(h, cancellationToken), LazyThreadSafetyMode.ExecutionAndPublication));
+				h => new Lazy<Task<string?>>(() => ResolveTokenCoreAsync(h, allowInteractive: true, cancellationToken), LazyThreadSafetyMode.ExecutionAndPublication));
 
 			Task<string?> task = lazy.Value;
 			try
@@ -64,8 +105,13 @@ namespace UnrealToolbox
 			_tokenCache.TryRemove(GetHostname(serverUrl), out _);
 		}
 
-		async Task<string?> ResolveTokenCoreAsync(string hostname, CancellationToken cancellationToken)
+		async Task<string?> ResolveTokenCoreAsync(string hostname, bool allowInteractive, CancellationToken cancellationToken)
 		{
+			if (_resolveTokenCoreAsyncOverride != null)
+			{
+				return await _resolveTokenCoreAsyncOverride(hostname, allowInteractive, cancellationToken);
+			}
+
 			// 3s probe is enough for cached creds; longer waits almost always fall through anyway.
 			string? gitToken = await RunGitCredentialFillAsync(hostname, interactive: false, TimeSpan.FromSeconds(3), cancellationToken);
 			if (!String.IsNullOrEmpty(gitToken))
@@ -76,6 +122,11 @@ namespace UnrealToolbox
 			if (_tokenStore.TryGetToken(hostname, out string storedToken))
 			{
 				return storedToken;
+			}
+
+			if (!allowInteractive)
+			{
+				return null;
 			}
 
 			return await RunGitCredentialFillAsync(hostname, interactive: true, timeout: null, cancellationToken);

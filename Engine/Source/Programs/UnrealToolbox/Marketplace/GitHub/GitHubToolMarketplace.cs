@@ -18,13 +18,24 @@ namespace UnrealToolbox
 	/// GitHub repo whose latest release provides the installable artifact.
 	/// Authentication is resolved via git credential manager or a manually entered PAT.
 	/// </summary>
-	class GitHubToolMarketplace : IToolMarketplace
+	class GitHubToolMarketplace : IToolMarketplace, IToolMarketplaceRefreshState
 	{
+		public const string NotAuthenticatedError = "Not authenticated. Configure authentication in Settings.";
+
 		readonly GitHubTokenResolver _tokenResolver;
 		readonly JsonConfig<GitHubMarketplaceSettings> _config;
 		readonly ILogger _logger;
+		readonly Func<string?, string, GitHubApiClient> _clientFactory;
+
+		internal const int MaxMarketplaceIconBytes = 512 * 1024;
 
 		static readonly JsonSerializerOptions s_toolEntryJsonOptions = CreateToolEntryJsonOptions();
+		static readonly byte[] s_pngSignature = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+		static readonly byte[] s_jpegSignature = new byte[] { 0xFF, 0xD8, 0xFF };
+		static readonly byte[] s_gif87aSignature = "GIF87a"u8.ToArray();
+		static readonly byte[] s_gif89aSignature = "GIF89a"u8.ToArray();
+		static readonly byte[] s_icoSignature = new byte[] { 0x00, 0x00, 0x01, 0x00 };
+		static readonly byte[] s_bmpSignature = new byte[] { 0x42, 0x4D };
 
 		/// <inheritdoc/>
 		public event Action? OnStateChanged;
@@ -32,19 +43,28 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public bool IsConfigured => Settings.Marketplaces.Count > 0;
 
+		/// <inheritdoc/>
+		public bool LastRefreshWasAuthoritative { get; private set; }
+
 		/// <summary>
 		/// Current marketplace settings.
 		/// </summary>
 		public GitHubMarketplaceSettings Settings => _config.Current;
 
 		public GitHubToolMarketplace(GitHubTokenResolver tokenResolver, ILogger<GitHubToolMarketplace> logger)
+			: this(tokenResolver, FileReference.Combine(Program.DataDir, "GitHubMarketplace.json"), logger)
+		{
+		}
+
+		internal GitHubToolMarketplace(GitHubTokenResolver tokenResolver, FileReference configFile, ILogger<GitHubToolMarketplace> logger, Func<string?, string, GitHubApiClient>? clientFactory = null)
 		{
 			_tokenResolver = tokenResolver;
 			_logger = logger;
-			_config = new JsonConfig<GitHubMarketplaceSettings>(FileReference.Combine(Program.DataDir, "GitHubMarketplace.json"));
+			_clientFactory = clientFactory ?? ((serverUrl, token) => new GitHubApiClient(serverUrl, token));
+			_config = new JsonConfig<GitHubMarketplaceSettings>(configFile);
 			_config.LoadSettings();
 
-			MigrateLegacySettings();
+			MigrateLegacySettings(configFile);
 		}
 
 		/// <summary>
@@ -66,9 +86,8 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Migrates legacy single-entry JSON format (with root-level indexRepo/token) to the new list format.
 		/// </summary>
-		void MigrateLegacySettings()
+		void MigrateLegacySettings(FileReference configFile)
 		{
-			FileReference configFile = FileReference.Combine(Program.DataDir, "GitHubMarketplace.json");
 			if (!FileReference.Exists(configFile))
 			{
 				return;
@@ -123,6 +142,8 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 		{
+			LastRefreshWasAuthoritative = false;
+
 			if (_config.LoadSettings())
 			{
 				OnStateChanged?.Invoke();
@@ -135,47 +156,55 @@ namespace UnrealToolbox
 			}
 
 			List<MarketplaceTool> result = new List<MarketplaceTool>();
+			bool refreshWasAuthoritative = true;
 			foreach (GitHubMarketplaceEntry entry in settings.Marketplaces)
 			{
 				try
 				{
-					IReadOnlyList<MarketplaceTool> tools = await GetToolsForEntryAsync(entry, cancellationToken);
-					result.AddRange(tools);
+					(IReadOnlyList<MarketplaceTool> Tools, bool IsAuthoritative) entryResult = await GetToolsForEntryAsync(entry, cancellationToken);
+					result.AddRange(entryResult.Tools);
+					refreshWasAuthoritative &= entryResult.IsAuthoritative;
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					throw;
 				}
 				catch (Exception ex)
 				{
+					refreshWasAuthoritative = false;
 					_logger.LogWarning(ex, "Error fetching tools from marketplace '{Name}' ({IndexRepo}): {Message}", entry.Name, entry.IndexRepo, ex.Message);
 				}
 			}
 
+			LastRefreshWasAuthoritative = refreshWasAuthoritative;
 			return result;
 		}
 
-		async Task<IReadOnlyList<MarketplaceTool>> GetToolsForEntryAsync(GitHubMarketplaceEntry entry, CancellationToken cancellationToken)
+		async Task<(IReadOnlyList<MarketplaceTool> Tools, bool IsAuthoritative)> GetToolsForEntryAsync(GitHubMarketplaceEntry entry, CancellationToken cancellationToken)
 		{
 			if (String.IsNullOrEmpty(entry.IndexRepo))
 			{
-				return Array.Empty<MarketplaceTool>();
+				return (Array.Empty<MarketplaceTool>(), true);
 			}
 
-			string? token = await _tokenResolver.ResolveTokenAsync(entry.ServerUrl, cancellationToken);
+			string? token = await _tokenResolver.ResolveTokenAsync(entry.ServerUrl, allowInteractive: false, cancellationToken);
 			if (String.IsNullOrEmpty(token))
 			{
 				_logger.LogWarning("No authentication token available for marketplace '{Name}'. Configure authentication in Settings.", entry.Name);
-				return Array.Empty<MarketplaceTool>();
+				return (Array.Empty<MarketplaceTool>(), false);
 			}
 
 			string[] repoParts = entry.IndexRepo.Split('/');
 			if (repoParts.Length != 2)
 			{
 				_logger.LogWarning("Invalid indexRepo format '{IndexRepo}'. Expected 'owner/repo'.", entry.IndexRepo);
-				return Array.Empty<MarketplaceTool>();
+				return (Array.Empty<MarketplaceTool>(), true);
 			}
 
 			string indexOwner = repoParts[0];
 			string indexRepo = repoParts[1];
 
-			using GitHubApiClient client = new GitHubApiClient(entry.ServerUrl, token);
+			using GitHubApiClient client = _clientFactory(entry.ServerUrl, token);
 
 			// Read the tools/ directory from the index repo
 			List<GitHubContentItem> contents;
@@ -186,16 +215,17 @@ namespace UnrealToolbox
 			catch (GitHubNotFoundException)
 			{
 				_logger.LogWarning("Index repo '{IndexRepo}' has no tools/ directory.", entry.IndexRepo);
-				return Array.Empty<MarketplaceTool>();
+				return (Array.Empty<MarketplaceTool>(), true);
 			}
 			catch (GitHubUnauthorizedException)
 			{
 				_logger.LogWarning("Authentication invalidated for marketplace '{Name}'. Will re-resolve on next poll.", entry.Name);
 				_tokenResolver.Invalidate(entry.ServerUrl);
-				return Array.Empty<MarketplaceTool>();
+				return (Array.Empty<MarketplaceTool>(), false);
 			}
 
 			List<MarketplaceTool> result = new List<MarketplaceTool>();
+			bool entryWasAuthoritative = true;
 			foreach (GitHubContentItem content in contents)
 			{
 				if (content.Type != "file" || !content.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -211,13 +241,18 @@ namespace UnrealToolbox
 						result.Add(tool);
 					}
 				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					throw;
+				}
 				catch (Exception ex)
 				{
+					entryWasAuthoritative = false;
 					_logger.LogWarning(ex, "Error processing tool entry '{FileName}': {Message}", content.Name, ex.Message);
 				}
 			}
 
-			return result;
+			return (result, entryWasAuthoritative);
 		}
 
 		async Task<MarketplaceTool?> ProcessToolEntryAsync(GitHubApiClient client, string indexOwner, string indexRepo, GitHubContentItem content, GitHubMarketplaceEntry entry, string token, CancellationToken cancellationToken)
@@ -275,6 +310,7 @@ namespace UnrealToolbox
 
 			string sourceDetail = !String.IsNullOrEmpty(entry.Name) ? $"{entry.Name} ({entry.IndexRepo})" : entry.IndexRepo ?? "GitHub";
 			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.GitHub, sourceDetail);
+			byte[]? iconData = await GetIconDataAsync(client, indexOwner, indexRepo, toolEntry.Icon, cancellationToken);
 
 			// Get the latest release
 			GitHubRelease release;
@@ -285,7 +321,7 @@ namespace UnrealToolbox
 			catch (GitHubNotFoundException)
 			{
 				_logger.LogInformation("No releases found for tool '{ToolId}' in repo '{Repo}'.", toolIdStr, toolEntry.Repo);
-				return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, null, source);
+				return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, null, source, IconData: iconData);
 			}
 
 			// Match the asset
@@ -293,7 +329,7 @@ namespace UnrealToolbox
 			if (matchedAsset == null)
 			{
 				_logger.LogInformation("No matching asset found in release '{Tag}' for tool '{ToolId}'.", release.TagName, toolIdStr);
-				return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, null, source);
+				return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, null, source, IconData: iconData);
 			}
 
 			ToolDeploymentId deploymentId = SynthesizeDeploymentId(toolEntry.Repo, release.TagName);
@@ -311,7 +347,79 @@ namespace UnrealToolbox
 				}
 			};
 
-			return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, deployment, source);
+			return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, deployment, source, IconData: iconData);
+		}
+
+		internal async Task<byte[]?> GetIconDataAsync(GitHubApiClient client, string indexOwner, string indexRepo, string? iconPath, CancellationToken cancellationToken)
+		{
+			if (String.IsNullOrWhiteSpace(iconPath))
+			{
+				return null;
+			}
+
+			string trimmedIconPath = iconPath.Trim();
+			if (!IsValidIndexPath(trimmedIconPath))
+			{
+				_logger.LogWarning("Skipping GitHub marketplace icon with invalid path '{IconPath}'.", trimmedIconPath);
+				return null;
+			}
+
+			try
+			{
+				byte[]? iconData = await client.GetRawIconContentAsync(indexOwner, indexRepo, trimmedIconPath, MaxMarketplaceIconBytes, cancellationToken);
+				if (iconData == null || ValidateMarketplaceIcon(iconData) == null)
+				{
+					_logger.LogWarning("Skipping GitHub marketplace icon '{IconPath}' because it is not a supported image under {MaxIconBytes} bytes.", trimmedIconPath, MaxMarketplaceIconBytes);
+					return null;
+				}
+				return iconData;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception ex) when (ex is not OutOfMemoryException)
+			{
+				_logger.LogWarning(ex, "Unable to read GitHub marketplace icon '{IconPath}'.", trimmedIconPath);
+				return null;
+			}
+		}
+
+		internal static byte[]? ValidateMarketplaceIcon(byte[] iconData)
+		{
+			if (iconData.Length > MaxMarketplaceIconBytes || !HasSupportedImageSignature(iconData))
+			{
+				return null;
+			}
+			return iconData;
+		}
+
+		static bool HasSupportedImageSignature(byte[] iconData)
+		{
+			ReadOnlySpan<byte> data = iconData;
+			return data.StartsWith(s_pngSignature)
+				|| data.StartsWith(s_jpegSignature)
+				|| data.StartsWith(s_gif87aSignature)
+				|| data.StartsWith(s_gif89aSignature)
+				|| data.StartsWith(s_icoSignature)
+				|| data.StartsWith(s_bmpSignature);
+		}
+
+		internal static bool IsValidIndexPath(string path)
+		{
+			if (path.StartsWith("/", StringComparison.Ordinal) || path.IndexOfAny(new[] { '\\', '?', '#', '%', '\r', '\n' }) >= 0)
+			{
+				return false;
+			}
+
+			foreach (string segment in path.Split('/'))
+			{
+				if (String.IsNullOrWhiteSpace(segment) || segment == "." || segment == "..")
+				{
+					return false;
+				}
+			}
+			return true;
 		}
 
 		static GitHubReleaseAsset? MatchReleaseAsset(GitHubRelease release, GitHubToolEntry entry)
@@ -374,14 +482,15 @@ namespace UnrealToolbox
 
 		/// <summary>
 		/// Checks whether the current authentication can access the given index repo on the given server.
+		/// Automatic callers can disable the interactive Git Credential Manager prompt.
 		/// Returns null on success, or an error message on failure.
 		/// </summary>
-		public async Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo)
+		public virtual async Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo, bool allowInteractive = true)
 		{
-			string? token = await _tokenResolver.ResolveTokenAsync(serverUrl, CancellationToken.None);
+			string? token = await _tokenResolver.ResolveTokenAsync(serverUrl, allowInteractive, CancellationToken.None);
 			if (String.IsNullOrEmpty(token))
 			{
-				return "Not authenticated. Configure authentication in Settings.";
+				return NotAuthenticatedError;
 			}
 
 			string[] repoParts = indexRepo.Split('/');

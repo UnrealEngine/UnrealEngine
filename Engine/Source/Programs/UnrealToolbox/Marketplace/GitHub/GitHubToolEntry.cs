@@ -19,6 +19,11 @@ namespace UnrealToolbox
 		public string Description { get; set; } = String.Empty;
 
 		/// <summary>
+		/// Optional repository-root-relative icon path in the marketplace index repository.
+		/// </summary>
+		public string? Icon { get; set; }
+
+		/// <summary>
 		/// GitHub owner/repo path for the tool repository (e.g. "org/my-build-tool").
 		/// </summary>
 		public string Repo { get; set; } = String.Empty;

@@ -10,7 +10,7 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null);
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolProfileCatalogItem
@@ -37,6 +37,7 @@ namespace UnrealToolbox
 			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
+			byte[]? IToolCatalogItem.MarketplaceIcon => _mainThreadState.MarketplaceIcon;
 			IReadOnlyList<string> IToolCatalogItem.DependencyNames => _mainThreadDependencyNames;
 			IReadOnlyList<string> IToolCatalogItem.RequiredByNames => _mainThreadRequiredByNames;
 			IReadOnlyList<ToolExtensionInfo> IToolCatalogItem.ToolExtensions => _mainThreadToolExtensions;

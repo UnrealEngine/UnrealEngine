@@ -22,9 +22,14 @@ namespace UnrealToolbox
 		static readonly JsonSerializerOptions s_jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 
 		public GitHubTokenStore(ILogger<GitHubTokenStore> logger)
+			: this(FileReference.Combine(Program.DataDir, "GitHubTokens.dat"), logger)
+		{
+		}
+
+		internal GitHubTokenStore(FileReference storeFile, ILogger<GitHubTokenStore> logger)
 		{
 			_logger = logger;
-			_storeFile = FileReference.Combine(Program.DataDir, "GitHubTokens.dat");
+			_storeFile = storeFile;
 		}
 
 		/// <summary>
@@ -180,7 +185,7 @@ namespace UnrealToolbox
 				// so the next write starts fresh; user loses cached tokens (one-time re-entry)
 				// but the store recovers automatically.
 				string backupPath = _storeFile.FullName + ".corrupt";
-				_logger.LogWarning(ex, "GitHubTokens.dat is unreadable ({Message}); moving to {Backup} and starting fresh.", ex.Message, backupPath);
+				_logger.LogWarning(ex, "GitHub token store '{StoreFile}' is unreadable. Moving it to {Backup} and starting fresh.", _storeFile.FullName, backupPath);
 				try
 				{
 					File.Move(_storeFile.FullName, backupPath, overwrite: true);

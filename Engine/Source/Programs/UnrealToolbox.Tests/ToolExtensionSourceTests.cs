@@ -21,13 +21,41 @@ namespace UnrealToolbox.Tests
 		{
 			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
 			handler.Enqueue(_ => CreateResponse(
-				"{\"plugins\":[{\"name\":\"sample-plugin\",\"description\":\"Sample plugin\",\"version\":\"1.2.3\"}]}"));
+				"""
+				{"plugins":[
+				  {
+				    "name":"sample-plugin",
+				    "description":"Sample plugin",
+				    "version":"1.2.3",
+				    "author":{"name":" Ada Lovelace ","email":" ada@example.invalid "},
+				    "source":{"url":" https://example.invalid/sample-plugin.git ","ref":" main "},
+				    "keywords":[" tools "," ",42,"ai"],
+				    "repository":" https://example.invalid/sample-plugin ",
+				    "homepage":" https://example.invalid/sample-plugin/home ",
+				    "homepageUrl":" https://example.invalid/sample-plugin/setup ",
+				    "supportUrl":" https://example.invalid/sample-plugin/support ",
+				    "license":" MIT ",
+				    "category":" AI "
+				  },
+				  {
+				    "name":"malformed-metadata-plugin",
+				    "author":"not-an-object",
+				    "source":["not-an-object"],
+				    "keywords":{"not":"an-array"},
+				    "repository":42,
+				    "homepage":false,
+				    "license":{},
+				    "category":[]
+				  }
+				]}
+				"""));
 
 			PluginMarketplaceJsonToolExtensionSource source = CreateSource(handler);
 
 			IReadOnlyList<ToolExtensionInfo> extensions = await source.GetToolExtensionsAsync(CancellationToken.None);
 
-			ToolExtensionInfo extension = Assert.Single(extensions);
+			Assert.Equal(2, extensions.Count);
+			ToolExtensionInfo extension = extensions[0];
 			Assert.Null(extension.ToolDir);
 			Assert.Equal("sample-source", extension.SourceName);
 			Assert.Equal("Sample Plugins", extension.ToolName);
@@ -39,6 +67,29 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("install", extension.Management);
 			Assert.Equal("sample-marketplace", extension.Parameters["marketplaceName"]);
 			Assert.Equal("https://example.invalid/marketplace.json", extension.Parameters["marketplaceUrl"]);
+			Assert.Equal("Ada Lovelace", extension.AuthorName);
+			Assert.Equal("ada@example.invalid", extension.AuthorEmail);
+			Assert.Equal("https://example.invalid/sample-plugin.git", extension.PackageSourceUrl);
+			Assert.Equal("main", extension.PackageSourceRef);
+			Assert.Equal(new[] { "tools", "ai" }, extension.Keywords);
+			Assert.Equal("https://example.invalid/sample-plugin", extension.RepositoryUrl);
+			Assert.Equal("https://example.invalid/sample-plugin/home", extension.HomepageUrl);
+			Assert.Equal("https://example.invalid/sample-plugin/setup", extension.SetupUrl);
+			Assert.Equal("https://example.invalid/sample-plugin/support", extension.SupportUrl);
+			Assert.Equal("MIT", extension.License);
+			Assert.Equal("AI", extension.Category);
+
+			ToolExtensionInfo malformedMetadataExtension = extensions[1];
+			Assert.Equal("malformed-metadata-plugin", malformedMetadataExtension.Id);
+			Assert.Null(malformedMetadataExtension.AuthorName);
+			Assert.Null(malformedMetadataExtension.AuthorEmail);
+			Assert.Null(malformedMetadataExtension.PackageSourceUrl);
+			Assert.Null(malformedMetadataExtension.PackageSourceRef);
+			Assert.Empty(malformedMetadataExtension.Keywords);
+			Assert.Null(malformedMetadataExtension.RepositoryUrl);
+			Assert.Null(malformedMetadataExtension.HomepageUrl);
+			Assert.Null(malformedMetadataExtension.License);
+			Assert.Null(malformedMetadataExtension.Category);
 		}
 
 		[Fact]

@@ -1,0 +1,347 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using EpicGames.Core;
+using FluentAvalonia.UI.Controls;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using UnrealToolbox.Plugins.GitHubMarketplace;
+using UnrealToolbox.Plugins.HordeProxy;
+using Xunit;
+
+namespace UnrealToolbox.Tests
+{
+	public class SettingsMarketplaceCompositionTests
+	{
+		[Fact]
+		public void HordeProxyDoesNotExposeSettingsPage()
+		{
+			HordeProxyPlugin plugin = (HordeProxyPlugin)RuntimeHelpers.GetUninitializedObject(typeof(HordeProxyPlugin));
+
+			Assert.False(plugin.HasSettingsPage());
+		}
+
+		[AvaloniaFact]
+		public async Task GitHubMarketplaceSettingsAreComposedIntoGeneralSettingsOnlyWhenPluginIsRegistered()
+		{
+			TestGitHubMarketplacePlugin plugin = new TestGitHubMarketplacePlugin();
+
+			await using (ServiceProvider enabledServices = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolboxPlugin>(plugin)
+				.BuildServiceProvider())
+			{
+				Assert.False(plugin.HasSettingsPage());
+
+				SettingsWindow enabledWindow = new SettingsWindow(enabledServices);
+				FANavigationView enabledNavigationView = Assert.IsType<FANavigationView>(enabledWindow.FindControl<FANavigationView>("_navView"));
+				Assert.DoesNotContain(enabledNavigationView.MenuItems, item => item is FANavigationViewItem { Content: "GitHub Marketplaces" });
+
+				ContentControl enabledContentHost = Assert.IsType<ContentControl>(enabledWindow.FindControl<ContentControl>("_contentHost"));
+				GeneralSettingsPage enabledGeneralSettingsPage = Assert.IsType<GeneralSettingsPage>(enabledContentHost.Content);
+				ContentControl enabledMarketplaceSettings = Assert.IsType<ContentControl>(enabledGeneralSettingsPage.FindControl<ContentControl>("_gitHubMarketplaceSettings"));
+				Assert.True(enabledMarketplaceSettings.IsVisible);
+				Assert.Same(plugin.FactoryBorder, enabledMarketplaceSettings.Content);
+			}
+
+			await using (ServiceProvider disabledServices = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.BuildServiceProvider())
+			{
+				SettingsWindow disabledWindow = new SettingsWindow(disabledServices);
+				ContentControl disabledContentHost = Assert.IsType<ContentControl>(disabledWindow.FindControl<ContentControl>("_contentHost"));
+				GeneralSettingsPage disabledGeneralSettingsPage = Assert.IsType<GeneralSettingsPage>(disabledContentHost.Content);
+				ContentControl disabledMarketplaceSettings = Assert.IsType<ContentControl>(disabledGeneralSettingsPage.FindControl<ContentControl>("_gitHubMarketplaceSettings"));
+				Assert.False(disabledMarketplaceSettings.IsVisible);
+				Assert.Null(disabledMarketplaceSettings.Content);
+			}
+		}
+
+		[AvaloniaFact]
+		public void OpeningGeneralStartsAnAccessCheckForConfiguredGitHubMarketplace()
+		{
+			DirectoryReference temporaryDataDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "SettingsMarketplaceComposition", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(temporaryDataDir);
+
+			try
+			{
+				FileReference tokenStoreFile = FileReference.Combine(temporaryDataDir, "GitHubTokens.dat");
+				FileReference marketplaceConfigFile = FileReference.Combine(temporaryDataDir, "GitHubMarketplace.json");
+				GitHubTokenStore tokenStore = new GitHubTokenStore(tokenStoreFile, NullLogger<GitHubTokenStore>.Instance);
+				if (OperatingSystem.IsWindows())
+				{
+					tokenStore.SaveToken(GitHubTokenResolver.GetHostname(null), "stored-test-token");
+				}
+				GitHubTokenResolver tokenResolver = new GitHubTokenResolver(tokenStore, NullLogger<GitHubTokenResolver>.Instance);
+				RecordingGitHubToolMarketplace marketplace = new RecordingGitHubToolMarketplace(tokenResolver, marketplaceConfigFile, NullLogger<GitHubToolMarketplace>.Instance);
+				GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+				settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Configured", IndexRepo = "invalid-repository" });
+				marketplace.UpdateSettings(settings);
+
+				GitHubMarketplacePlugin plugin = new GitHubMarketplacePlugin(marketplace, tokenStore, new GitHubMarketplaceDeploySettings());
+				using ServiceProvider services = new ServiceCollection()
+					.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+					.AddSingleton<IToolboxPlugin>(plugin)
+					.BuildServiceProvider();
+				using GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage(new SettingsContext(null, services));
+
+				ContentControl marketplaceSettingsHost = Assert.IsType<ContentControl>(generalSettingsPage.FindControl<ContentControl>("_gitHubMarketplaceSettings"));
+				GitHubMarketplaceSettingsPage marketplaceSettingsPage = Assert.IsType<GitHubMarketplaceSettingsPage>(marketplaceSettingsHost.Content);
+				GitHubMarketplaceSettingsViewModel viewModel = Assert.IsType<GitHubMarketplaceSettingsViewModel>(marketplaceSettingsPage.DataContext);
+				GitHubMarketplaceEntryViewModel marketplaceEntry = Assert.Single(viewModel.Marketplaces);
+
+				Assert.Equal(1, marketplace.CheckAccessCallCount);
+				Assert.False(marketplace.LastAccessCheckWasInteractive);
+				if (OperatingSystem.IsWindows())
+				{
+					Assert.Equal("Authenticated", marketplaceEntry.AuthStatus);
+					Assert.True(marketplaceEntry.IsAuthenticated);
+				}
+				Assert.Equal("Connected", marketplaceEntry.AccessStatus);
+				Assert.True(marketplaceEntry.AccessOk);
+				Assert.False(marketplaceEntry.IsAccessNeutral);
+				Assert.False(marketplaceEntry.IsAccessError);
+
+				marketplaceEntry.UpdateFrom(new GitHubMarketplaceEntry { Name = "Updated", IndexRepo = "updated/repository" });
+
+				Assert.Equal("Checking...", marketplaceEntry.AccessStatus);
+				Assert.True(marketplaceEntry.IsAccessNeutral);
+				Assert.False(marketplaceEntry.AccessOk);
+				Assert.False(marketplaceEntry.IsAccessError);
+			}
+			finally
+			{
+				if (DirectoryReference.Exists(temporaryDataDir))
+				{
+					Directory.Delete(temporaryDataDir.FullName, recursive: true);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task MarketplaceAccessFailureSetsErrorStatus()
+		{
+			DirectoryReference temporaryDataDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "SettingsMarketplaceComposition", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(temporaryDataDir);
+
+			try
+			{
+				FileReference tokenStoreFile = FileReference.Combine(temporaryDataDir, "GitHubTokens.dat");
+				FileReference marketplaceConfigFile = FileReference.Combine(temporaryDataDir, "GitHubMarketplace.json");
+				GitHubTokenStore tokenStore = new GitHubTokenStore(tokenStoreFile, NullLogger<GitHubTokenStore>.Instance);
+				GitHubTokenResolver tokenResolver = new GitHubTokenResolver(tokenStore, NullLogger<GitHubTokenResolver>.Instance);
+				ThrowingGitHubToolMarketplace marketplace = new ThrowingGitHubToolMarketplace(tokenResolver, marketplaceConfigFile, NullLogger<GitHubToolMarketplace>.Instance);
+				GitHubMarketplacePlugin plugin = new GitHubMarketplacePlugin(marketplace, tokenStore, new GitHubMarketplaceDeploySettings());
+				GitHubMarketplaceSettingsViewModel parent = new GitHubMarketplaceSettingsViewModel(SettingsContext.Default, plugin);
+				GitHubMarketplaceEntryViewModel marketplaceEntry = new GitHubMarketplaceEntryViewModel(parent, new GitHubMarketplaceEntry { Name = "Configured", IndexRepo = "owner/repo" });
+
+				await marketplaceEntry.CheckAccessAsync(allowInteractive: false);
+
+				Assert.Equal("Access check failed.", marketplaceEntry.AccessStatus);
+				Assert.False(marketplaceEntry.AccessOk);
+				Assert.False(marketplaceEntry.IsAccessNeutral);
+				Assert.True(marketplaceEntry.IsAccessError);
+			}
+			finally
+			{
+				if (DirectoryReference.Exists(temporaryDataDir))
+				{
+					Directory.Delete(temporaryDataDir.FullName, recursive: true);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task StaleAccessCheckDoesNotOverwriteNewerCheckStatus()
+		{
+			DirectoryReference temporaryDataDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "SettingsMarketplaceComposition", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(temporaryDataDir);
+
+			try
+			{
+				FileReference tokenStoreFile = FileReference.Combine(temporaryDataDir, "GitHubTokens.dat");
+				FileReference marketplaceConfigFile = FileReference.Combine(temporaryDataDir, "GitHubMarketplace.json");
+				GitHubTokenStore tokenStore = new GitHubTokenStore(tokenStoreFile, NullLogger<GitHubTokenStore>.Instance);
+				GitHubTokenResolver tokenResolver = new GitHubTokenResolver(tokenStore, NullLogger<GitHubTokenResolver>.Instance);
+				DeferredGitHubToolMarketplace marketplace = new DeferredGitHubToolMarketplace(tokenResolver, marketplaceConfigFile, NullLogger<GitHubToolMarketplace>.Instance);
+				GitHubMarketplacePlugin plugin = new GitHubMarketplacePlugin(marketplace, tokenStore, new GitHubMarketplaceDeploySettings());
+				GitHubMarketplaceSettingsViewModel parent = new GitHubMarketplaceSettingsViewModel(SettingsContext.Default, plugin);
+				GitHubMarketplaceEntryViewModel marketplaceEntry = new GitHubMarketplaceEntryViewModel(parent, new GitHubMarketplaceEntry { Name = "Configured", IndexRepo = "owner/repo" });
+
+				Task firstAccessCheck = marketplaceEntry.CheckAccessAsync(allowInteractive: false);
+				Task secondAccessCheck = marketplaceEntry.CheckAccessAsync(allowInteractive: true);
+
+				Assert.Equal(2, marketplace.CheckAccessCallCount);
+
+				marketplace.CompleteAccessCheck(1, null);
+				await secondAccessCheck;
+
+				marketplace.CompleteAccessCheck(0, GitHubToolMarketplace.NotAuthenticatedError);
+				await firstAccessCheck;
+
+				Assert.Equal("Connected", marketplaceEntry.AccessStatus);
+				Assert.True(marketplaceEntry.AccessOk);
+				Assert.False(marketplaceEntry.IsAccessNeutral);
+				Assert.False(marketplaceEntry.IsAccessError);
+			}
+			finally
+			{
+				if (DirectoryReference.Exists(temporaryDataDir))
+				{
+					Directory.Delete(temporaryDataDir.FullName, recursive: true);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task CancelledBackgroundAccessCheckRestoresNotCheckedStatus()
+		{
+			DirectoryReference temporaryDataDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "SettingsMarketplaceComposition", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(temporaryDataDir);
+
+			try
+			{
+				FileReference tokenStoreFile = FileReference.Combine(temporaryDataDir, "GitHubTokens.dat");
+				FileReference marketplaceConfigFile = FileReference.Combine(temporaryDataDir, "GitHubMarketplace.json");
+				GitHubTokenStore tokenStore = new GitHubTokenStore(tokenStoreFile, NullLogger<GitHubTokenStore>.Instance);
+				GitHubTokenResolver tokenResolver = new GitHubTokenResolver(tokenStore, NullLogger<GitHubTokenResolver>.Instance);
+				DeferredGitHubToolMarketplace marketplace = new DeferredGitHubToolMarketplace(tokenResolver, marketplaceConfigFile, NullLogger<GitHubToolMarketplace>.Instance);
+				GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+				settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Configured", IndexRepo = "owner/repo" });
+				marketplace.UpdateSettings(settings);
+				GitHubMarketplacePlugin plugin = new GitHubMarketplacePlugin(marketplace, tokenStore, new GitHubMarketplaceDeploySettings());
+				GitHubMarketplaceSettingsViewModel parent = new GitHubMarketplaceSettingsViewModel(SettingsContext.Default, plugin);
+				GitHubMarketplaceEntryViewModel marketplaceEntry = Assert.Single(parent.Marketplaces);
+				TaskCompletionSource<bool> notChecked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				marketplaceEntry.PropertyChanged += OnEntryPropertyChanged;
+				try
+				{
+					Assert.Equal(1, marketplace.CheckAccessCallCount);
+
+					marketplace.CancelAccessCheck(0);
+					await notChecked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal("Not checked", marketplaceEntry.AccessStatus);
+					Assert.False(marketplaceEntry.AccessOk);
+					Assert.True(marketplaceEntry.IsAccessNeutral);
+					Assert.False(marketplaceEntry.IsAccessError);
+				}
+				finally
+				{
+					marketplaceEntry.PropertyChanged -= OnEntryPropertyChanged;
+				}
+
+				void OnEntryPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+				{
+					if (args.PropertyName == nameof(GitHubMarketplaceEntryViewModel.AccessStatus) && marketplaceEntry.AccessStatus == "Not checked")
+					{
+						notChecked.TrySetResult(true);
+					}
+				}
+			}
+			finally
+			{
+				if (DirectoryReference.Exists(temporaryDataDir))
+				{
+					Directory.Delete(temporaryDataDir.FullName, recursive: true);
+				}
+			}
+		}
+
+		sealed class TestGitHubMarketplacePlugin : GitHubMarketplacePlugin
+		{
+			public Border FactoryBorder { get; } = new Border();
+
+			public TestGitHubMarketplacePlugin()
+				: base(null!, null!, null!)
+			{
+			}
+
+			public override Control CreateSettingsPage(SettingsContext context)
+				=> FactoryBorder;
+		}
+
+		sealed class RecordingGitHubToolMarketplace : GitHubToolMarketplace
+		{
+			public int CheckAccessCallCount { get; private set; }
+			public bool LastAccessCheckWasInteractive { get; private set; }
+
+			public RecordingGitHubToolMarketplace(GitHubTokenResolver tokenResolver, FileReference configFile, ILogger<GitHubToolMarketplace> logger)
+				: base(tokenResolver, configFile, logger)
+			{
+			}
+
+			public override Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo, bool allowInteractive)
+			{
+				CheckAccessCallCount++;
+				LastAccessCheckWasInteractive = allowInteractive;
+				return Task.FromResult<string?>(null);
+			}
+		}
+
+		sealed class ThrowingGitHubToolMarketplace : GitHubToolMarketplace
+		{
+			public ThrowingGitHubToolMarketplace(GitHubTokenResolver tokenResolver, FileReference configFile, ILogger<GitHubToolMarketplace> logger)
+				: base(tokenResolver, configFile, logger)
+			{
+			}
+
+			public override Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo, bool allowInteractive)
+				=> Task.FromException<string?>(new InvalidOperationException("Simulated access failure."));
+		}
+
+		sealed class DeferredGitHubToolMarketplace : GitHubToolMarketplace
+		{
+			readonly TaskCompletionSource<string?>[] _accessCheckCompletions =
+			{
+				new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously),
+				new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously)
+			};
+
+			public int CheckAccessCallCount { get; private set; }
+
+			public DeferredGitHubToolMarketplace(GitHubTokenResolver tokenResolver, FileReference configFile, ILogger<GitHubToolMarketplace> logger)
+				: base(tokenResolver, configFile, logger)
+			{
+			}
+
+			public override Task<string?> CheckAccessAsync(string? serverUrl, string indexRepo, bool allowInteractive)
+			{
+				return _accessCheckCompletions[CheckAccessCallCount++].Task;
+			}
+
+			public void CompleteAccessCheck(int callIndex, string? error)
+			{
+				_accessCheckCompletions[callIndex].SetResult(error);
+			}
+
+			public void CancelAccessCheck(int callIndex)
+			{
+				_accessCheckCompletions[callIndex].SetCanceled();
+			}
+		}
+
+		sealed class NullHordeClientProvider : IHordeClientProvider
+		{
+#pragma warning disable CS0067 // Composition test provider never raises state changes.
+			public event Action? OnStateChanged;
+			public event Action? OnAccessTokenStateChanged;
+#pragma warning restore CS0067
+
+			public void Reset()
+			{
+			}
+
+			public IHordeClientRef? GetClientRef()
+				=> null;
+		}
+
+	}
+}

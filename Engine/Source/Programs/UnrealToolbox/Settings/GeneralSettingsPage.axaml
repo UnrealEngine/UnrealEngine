@@ -62,6 +62,8 @@
 				</StackPanel>
 			</Border>
 
+			<ContentControl x:Name="_gitHubMarketplaceSettings" IsVisible="False"/>
+
 		</StackPanel>
 	</ScrollViewer>
 

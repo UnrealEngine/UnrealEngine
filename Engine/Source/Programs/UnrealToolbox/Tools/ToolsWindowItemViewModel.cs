@@ -110,6 +110,7 @@ namespace UnrealToolbox
 		DateTimeOffset _profileLoadingStartedAt;
 		bool _disposed;
 		string? _iconImagePath;
+		byte[]? _marketplaceIcon;
 
 		/// <summary>
 		/// Gets the underlying tool catalog item.
@@ -149,6 +150,7 @@ namespace UnrealToolbox
 			ShowIcon = false;
 			ShowInitialsAvatar = true;
 			_iconImagePath = null;
+			_marketplaceIcon = null;
 			oldIconImage?.Dispose();
 		}
 
@@ -452,8 +454,10 @@ namespace UnrealToolbox
 			}
 
 			Initials = ComputeInitials(Name);
-			AvatarBackground = ComputeAvatarColor(Name);
-			UpdateIconImage(_item.Current);
+			UpdateIconImage(_item.Current, _item.MarketplaceIcon);
+			AvatarBackground = _item.Current == null && _item.MarketplaceIcon != null && IconImage != null
+				? s_transparentBrush
+				: ComputeAvatarColor(Name);
 
 			IsStatusBadgeClickable = false;
 			ShowSecondaryBadge = false;
@@ -726,10 +730,11 @@ namespace UnrealToolbox
 			return version;
 		}
 
-		void UpdateIconImage(CurrentToolDeploymentInfo? current)
+		void UpdateIconImage(CurrentToolDeploymentInfo? current, byte[]? marketplaceIcon)
 		{
 			string? iconPath = ResolveIconPath(current);
-			if (String.Equals(iconPath, _iconImagePath, StringComparison.OrdinalIgnoreCase))
+			byte[]? effectiveMarketplaceIcon = current == null ? marketplaceIcon : null;
+			if (String.Equals(iconPath, _iconImagePath, StringComparison.OrdinalIgnoreCase) && ReferenceEquals(effectiveMarketplaceIcon, _marketplaceIcon))
 			{
 				ShowIcon = IconImage != null;
 				ShowInitialsAvatar = IconImage == null;
@@ -737,6 +742,7 @@ namespace UnrealToolbox
 			}
 
 			_iconImagePath = iconPath;
+			_marketplaceIcon = effectiveMarketplaceIcon;
 
 			Bitmap? oldIconImage = IconImage;
 			IconImage = null;
@@ -747,6 +753,18 @@ namespace UnrealToolbox
 				try
 				{
 					IconImage = new Bitmap(iconPath);
+				}
+				catch
+				{
+					IconImage = null;
+				}
+			}
+			else if (effectiveMarketplaceIcon != null && effectiveMarketplaceIcon.Length > 0)
+			{
+				try
+				{
+					using MemoryStream stream = new MemoryStream(effectiveMarketplaceIcon, writable: false);
+					IconImage = new Bitmap(stream);
 				}
 				catch
 				{

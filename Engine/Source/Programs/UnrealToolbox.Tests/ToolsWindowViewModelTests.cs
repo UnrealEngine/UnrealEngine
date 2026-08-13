@@ -114,6 +114,7 @@ namespace UnrealToolbox.Tests
 			public int InvalidateStateCacheCallCount { get; private set; }
 			public int InstallCallCount { get; private set; }
 			public TaskCompletionSource<ToolExtensionInstallResult>? InstallCompletion { get; set; }
+			public TaskCompletionSource<ToolExtensionInstallResult>? UninstallCompletion { get; set; }
 
 			public bool CanInstall(ToolExtensionInfo extension)
 				=> String.Equals(extension.Management, "install", StringComparison.OrdinalIgnoreCase);
@@ -154,7 +155,7 @@ namespace UnrealToolbox.Tests
 			}
 
 			public Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
-				=> Task.FromResult(new ToolExtensionInstallResult(true, "Uninstalled."));
+				=> UninstallCompletion?.Task ?? Task.FromResult(new ToolExtensionInstallResult(true, "Uninstalled."));
 
 			public Task<ToolExtensionInstallResult> InstallHostAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 				=> Task.FromResult(new ToolExtensionInstallResult(false, "No host."));
@@ -350,6 +351,91 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public async Task AccessibleActionNameTracksReinstallAndRetryActions()
+		{
+			CountingToolExtensionManager reinstallManager = new CountingToolExtensionManager();
+			reinstallManager.States["reinstall-plugin"] = ToolExtensionState.ReinstallAvailable("Local extension package changed.");
+			using ToolExtensionItemViewModel reinstall = new ToolExtensionItemViewModel(MakeRemoteExtension("reinstall-plugin"), reinstallManager);
+			List<string?> reinstallPropertyNames = new List<string?>();
+			TaskCompletionSource<bool> reinstallStateApplied = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			reinstall.PropertyChanged += (_, eventArgs) =>
+			{
+				reinstallPropertyNames.Add(eventArgs.PropertyName);
+				if (eventArgs.PropertyName == nameof(ToolExtensionItemViewModel.ShowManageReinstall) && reinstall.ShowManageReinstall)
+				{
+					reinstallStateApplied.TrySetResult(true);
+				}
+			};
+			reinstall.EnsureStateRefreshStarted();
+			await reinstallStateApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal("Reinstall extension", reinstall.AccessibleActionName);
+			Assert.Contains(nameof(ToolExtensionItemViewModel.AccessibleActionName), reinstallPropertyNames);
+
+			TaskCompletionSource<ToolExtensionInstallResult> retryCompletion = new TaskCompletionSource<ToolExtensionInstallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			retryCompletion.SetResult(new ToolExtensionInstallResult(false, "Install failed."));
+			CountingToolExtensionManager retryManager = new CountingToolExtensionManager
+			{
+				InstallCompletion = retryCompletion,
+			};
+			using ToolExtensionItemViewModel retry = new ToolExtensionItemViewModel(MakeRemoteExtension("retry-plugin"), retryManager);
+			List<string?> retryPropertyNames = new List<string?>();
+			TaskCompletionSource<bool> retryActionApplied = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			retry.PropertyChanged += (_, eventArgs) =>
+			{
+				retryPropertyNames.Add(eventArgs.PropertyName);
+				if (eventArgs.PropertyName == nameof(ToolExtensionItemViewModel.ActionText) && retry.ActionText == "Retry")
+				{
+					retryActionApplied.TrySetResult(true);
+				}
+			};
+			retry.InstallAsync();
+			await retryActionApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal("Retry", retry.AccessibleActionName);
+			Assert.Contains(nameof(ToolExtensionItemViewModel.AccessibleActionName), retryPropertyNames);
+		}
+
+		[AvaloniaFact]
+		public async Task FailedUninstallShowsRetryAction()
+		{
+			TaskCompletionSource<ToolExtensionInstallResult> uninstallCompletion = new TaskCompletionSource<ToolExtensionInstallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			CountingToolExtensionManager manager = new CountingToolExtensionManager
+			{
+				UninstallCompletion = uninstallCompletion,
+			};
+			manager.States["uninstall-retry-plugin"] = ToolExtensionState.Installed;
+			using ToolExtensionItemViewModel row = new ToolExtensionItemViewModel(MakeRemoteExtension("uninstall-retry-plugin"), manager);
+			TaskCompletionSource<bool> installedStateApplied = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<bool> retryActionApplied = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			row.PropertyChanged += (_, eventArgs) =>
+			{
+				if (eventArgs.PropertyName == nameof(ToolExtensionItemViewModel.ShowManageUninstall) && row.ShowManageUninstall && !row.ShowAction)
+				{
+					installedStateApplied.TrySetResult(true);
+				}
+				if (eventArgs.PropertyName == nameof(ToolExtensionItemViewModel.ActionText) && row.ActionText == "Retry")
+				{
+					retryActionApplied.TrySetResult(true);
+				}
+			};
+
+			row.EnsureStateRefreshStarted();
+			await installedStateApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.False(row.ShowAction);
+			Assert.True(row.ShowManageUninstall);
+
+			row.UninstallAsync();
+			Assert.True(row.ShowActionProgress);
+			uninstallCompletion.SetResult(new ToolExtensionInstallResult(false, "Uninstall failed."));
+			await retryActionApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal("Retry", row.ActionText);
+			Assert.True(row.ShowAction);
+			Assert.True(row.ShowActionText);
+		}
+
+		[AvaloniaFact]
 		public void HostFilterButtonsSwitchToExtensionViewAndFilterBySelectedHosts()
 		{
 			FakeCatalog catalog = new FakeCatalog();
@@ -436,21 +522,101 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ExtensionTooltipFormatsMetadataAndDetectsDefinitionChanges()
+		{
+			ToolExtensionInfo richExtension = MakeRemoteExtension("rich-plugin") with
+			{
+				Description = "  Full extension\r\ndescription.  ",
+				AuthorName = "  Ada\nLovelace  ",
+				AuthorEmail = "  ada@example.com  ",
+				PackageSourceUrl = "  https://example.com/package  ",
+				PackageSourceRef = "  refs/tags/\rv1.0.0  ",
+				Keywords = new[] { "  build\r\npipeline  ", "", "  ", "automation  " },
+				RepositoryUrl = "  https://example.com/repository  ",
+				HomepageUrl = "  https://example.com/home  ",
+				License = "  MIT  ",
+				Category = "  Developer Tools  ",
+			};
+			using ToolExtensionItemViewModel richRow = new ToolExtensionItemViewModel(richExtension, new CountingToolExtensionManager());
+
+			Assert.Equal("Full extension description.", richRow.TooltipDescription);
+			string expectedMetadata = String.Join(Environment.NewLine, new[]
+			{
+				"Author: Ada Lovelace",
+				"Email: ada@example.com",
+				"Package URL: https://example.com/package",
+				"Package ref: refs/tags/ v1.0.0",
+				"Keywords: build pipeline, automation",
+				"Repository: https://example.com/repository",
+				"Homepage: https://example.com/home",
+				"License: MIT",
+				"Category: Developer Tools",
+			});
+			Assert.Equal(expectedMetadata.ReplaceLineEndings(), richRow.TooltipMetadataText.ReplaceLineEndings());
+			Assert.True(richRow.ShowTooltipMetadata);
+			Assert.True(richRow.MatchesDefinition(richExtension));
+			Assert.False(richRow.MatchesDefinition(richExtension with { PackageSourceRef = "refs/tags/v2.0.0" }));
+			Assert.False(richRow.MatchesDefinition(richExtension with { Keywords = new[] { "build", "release" } }));
+
+			using ToolExtensionItemViewModel sparseRow = new ToolExtensionItemViewModel(MakeRemoteExtension("sparse-plugin"), new CountingToolExtensionManager());
+
+			Assert.Equal(String.Empty, sparseRow.TooltipDescription);
+			Assert.Equal(String.Empty, sparseRow.TooltipMetadataText);
+			Assert.False(sparseRow.ShowTooltipMetadata);
+		}
+
+		[AvaloniaFact]
 		public async Task ManageActionsIgnoreSecondInvocationWhileActionIsRunning()
 		{
 			CountingToolExtensionManager manager = new CountingToolExtensionManager
 			{
 				InstallCompletion = new TaskCompletionSource<ToolExtensionInstallResult>(TaskCreationOptions.RunContinuationsAsynchronously),
+				UninstallCompletion = new TaskCompletionSource<ToolExtensionInstallResult>(TaskCreationOptions.RunContinuationsAsynchronously),
 			};
 			using ToolExtensionItemViewModel row = new ToolExtensionItemViewModel(MakeRemoteExtension("sample-plugin"), manager);
+			TaskCompletionSource<bool> updateCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<bool> uninstallCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool isUninstallAction = false;
+			bool sawActionProgressIconOverlap = false;
+			row.PropertyChanged += (_, eventArgs) =>
+			{
+				if (row.ShowActionProgress && row.ShowInstallActionIcon)
+				{
+					sawActionProgressIconOverlap = true;
+				}
+
+				if (eventArgs.PropertyName == nameof(ToolExtensionItemViewModel.ShowActionProgress) && !row.ShowActionProgress)
+				{
+					if (isUninstallAction)
+					{
+						uninstallCompleted.TrySetResult(true);
+					}
+					else
+					{
+						updateCompleted.TrySetResult(true);
+					}
+				}
+			};
 
 			row.UpdateAsync();
 			row.UpdateAsync();
 
 			Assert.Equal(1, manager.InstallCallCount);
 			Assert.False(row.ShowManageUpdate);
+			Assert.True(row.ShowActionProgress);
+			Assert.False(row.ShowActionText);
 			manager.InstallCompletion.SetResult(new ToolExtensionInstallResult(true, "Installed."));
-			await Task.Yield();
+			await updateCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.False(row.ShowActionProgress);
+
+			isUninstallAction = true;
+			row.UninstallAsync();
+
+			Assert.True(row.ShowActionProgress);
+			manager.UninstallCompletion.SetResult(new ToolExtensionInstallResult(true, "Uninstalled."));
+			await uninstallCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.False(sawActionProgressIconOverlap);
+			Assert.False(row.ShowActionProgress);
 		}
 
 		static ToolDeploymentInfo MakeDeployment(string id)
@@ -476,5 +642,6 @@ namespace UnrealToolbox.Tests
 					["marketplaceName"] = "sample-marketplace",
 				},
 			};
+
 	}
 }

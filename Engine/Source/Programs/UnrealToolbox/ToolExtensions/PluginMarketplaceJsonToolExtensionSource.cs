@@ -211,13 +211,22 @@ namespace UnrealToolbox
 					Id = id!.Trim(),
 					DisplayName = displayName.Trim(),
 					Description = GetStringProperty(pluginElement, "description"),
+					AuthorName = GetNestedObjectStringProperty(pluginElement, "author", "name"),
+					AuthorEmail = GetNestedObjectStringProperty(pluginElement, "author", "email"),
+					PackageSourceUrl = GetNestedObjectStringProperty(pluginElement, "source", "url"),
+					PackageSourceRef = GetNestedObjectStringProperty(pluginElement, "source", "ref"),
+					Keywords = GetTrimmedStringArrayProperty(pluginElement, "keywords"),
+					RepositoryUrl = GetTrimmedStringProperty(pluginElement, "repository") ?? GetTrimmedStringProperty(pluginElement, "repositoryUrl"),
+					HomepageUrl = GetTrimmedStringProperty(pluginElement, "homepage") ?? GetTrimmedStringProperty(pluginElement, "homepageUrl"),
+					License = GetTrimmedStringProperty(pluginElement, "license"),
+					Category = GetTrimmedStringProperty(pluginElement, "category"),
 					Policy = policy,
 					Management = management,
 					Version = version,
 					Profile = String.IsNullOrWhiteSpace(_settings.Profile) ? null : _settings.Profile!.Trim(),
 					Parameters = parameters,
-					SetupUrl = GetStringProperty(pluginElement, "homepageUrl") ?? GetStringProperty(pluginElement, "homepage"),
-					SupportUrl = GetStringProperty(pluginElement, "supportUrl") ?? GetStringProperty(pluginElement, "repositoryUrl"),
+					SetupUrl = GetTrimmedStringProperty(pluginElement, "homepageUrl") ?? GetTrimmedStringProperty(pluginElement, "homepage"),
+					SupportUrl = GetTrimmedStringProperty(pluginElement, "supportUrl") ?? GetTrimmedStringProperty(pluginElement, "repositoryUrl"),
 				});
 			}
 
@@ -264,6 +273,47 @@ namespace UnrealToolbox
 
 			string? text = value.GetString();
 			return String.IsNullOrWhiteSpace(text) ? null : text;
+		}
+
+		static string? GetTrimmedStringProperty(JsonElement element, string propertyName)
+		{
+			string? value = GetStringProperty(element, propertyName);
+			return value?.Trim();
+		}
+
+		static string? GetNestedObjectStringProperty(JsonElement element, string objectPropertyName, string propertyName)
+		{
+			if (!element.TryGetProperty(objectPropertyName, out JsonElement objectElement) || objectElement.ValueKind != JsonValueKind.Object)
+			{
+				return null;
+			}
+
+			return GetTrimmedStringProperty(objectElement, propertyName);
+		}
+
+		static IReadOnlyList<string> GetTrimmedStringArrayProperty(JsonElement element, string propertyName)
+		{
+			if (!element.TryGetProperty(propertyName, out JsonElement arrayElement) || arrayElement.ValueKind != JsonValueKind.Array)
+			{
+				return Array.Empty<string>();
+			}
+
+			List<string> values = new List<string>();
+			foreach (JsonElement value in arrayElement.EnumerateArray())
+			{
+				if (value.ValueKind != JsonValueKind.String)
+				{
+					continue;
+				}
+
+				string? text = value.GetString();
+				if (!String.IsNullOrWhiteSpace(text))
+				{
+					values.Add(text.Trim());
+				}
+			}
+
+			return values.Count == 0 ? Array.Empty<string>() : values;
 		}
 
 		static string SanitizeToolId(string value)

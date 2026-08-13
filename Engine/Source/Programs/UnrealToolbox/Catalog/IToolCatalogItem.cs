@@ -51,6 +51,12 @@ namespace UnrealToolbox
 		ToolSourceInfo? Source { get; }
 
 		/// <summary>
+		/// Optional marketplace-supplied icon data for display before installation.
+		/// Existing implementations without marketplace icon support return no data.
+		/// </summary>
+		byte[]? MarketplaceIcon => null;
+
+		/// <summary>
 		/// Display names of tools this tool depends on
 		/// </summary>
 		IReadOnlyList<string> DependencyNames { get; }
@@ -238,6 +244,51 @@ namespace UnrealToolbox
 		/// Optional description.
 		/// </summary>
 		public string? Description { get; init; }
+
+		/// <summary>
+		/// Extension author name.
+		/// </summary>
+		public string? AuthorName { get; init; }
+
+		/// <summary>
+		/// Extension author email address.
+		/// </summary>
+		public string? AuthorEmail { get; init; }
+
+		/// <summary>
+		/// Extension package source URL.
+		/// </summary>
+		public string? PackageSourceUrl { get; init; }
+
+		/// <summary>
+		/// Extension package source reference.
+		/// </summary>
+		public string? PackageSourceRef { get; init; }
+
+		/// <summary>
+		/// Extension keywords.
+		/// </summary>
+		public IReadOnlyList<string> Keywords { get; init; } = Array.Empty<string>();
+
+		/// <summary>
+		/// Extension repository URL.
+		/// </summary>
+		public string? RepositoryUrl { get; init; }
+
+		/// <summary>
+		/// Extension homepage URL.
+		/// </summary>
+		public string? HomepageUrl { get; init; }
+
+		/// <summary>
+		/// Extension license.
+		/// </summary>
+		public string? License { get; init; }
+
+		/// <summary>
+		/// Extension category.
+		/// </summary>
+		public string? Category { get; init; }
 
 		/// <summary>
 		/// Relative icon path, if applicable.

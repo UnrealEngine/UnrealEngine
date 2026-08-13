@@ -46,7 +46,7 @@ namespace UnrealToolbox.Plugins.HordeProxy
 		}
 
 		public override bool HasSettingsPage()
-			=> true;
+			=> false;
 
 		public override Control CreateSettingsPage(SettingsContext context)
 			=> new HordeProxySettingsPage(this);

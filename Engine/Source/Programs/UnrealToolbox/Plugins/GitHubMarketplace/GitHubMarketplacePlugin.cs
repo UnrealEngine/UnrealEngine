@@ -24,9 +24,6 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			DeploySettings = deploySettings;
 		}
 
-		public override bool HasSettingsPage()
-			=> true;
-
 		public override Control CreateSettingsPage(SettingsContext context)
 			=> new GitHubMarketplaceSettingsPage(context, this);
 	}

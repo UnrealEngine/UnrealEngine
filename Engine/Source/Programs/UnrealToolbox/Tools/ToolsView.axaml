@@ -26,13 +26,13 @@
 		<!-- Profile tile in grid view - same size as regular tool tiles -->
 		<Style Selector="Border.ProfileTileGrid">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
-			<Setter Property="BorderBrush" Value="#30808080"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
-			<Setter Property="Padding" Value="8"/>
-			<Setter Property="Width" Value="120"/>
-			<Setter Property="Height" Value="120"/>
-			<Setter Property="Margin" Value="0 0 4 4"/>
+			<Setter Property="Padding" Value="12 10"/>
+			<Setter Property="Width" Value="210"/>
+			<Setter Property="Height" Value="164"/>
+			<Setter Property="Margin" Value="4"/>
 		</Style>
 		<Style Selector="Border.ProfileTileGrid:pointerover">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
@@ -58,12 +58,13 @@
 		</Style>
 		<Style Selector="Border.ToolTile">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
-			<Setter Property="BorderBrush" Value="#30808080"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
-			<Setter Property="Padding" Value="8"/>
-			<Setter Property="Width" Value="120"/>
-			<Setter Property="Height" Value="120"/>
+			<Setter Property="Padding" Value="12 10"/>
+			<Setter Property="Width" Value="210"/>
+			<Setter Property="Height" Value="164"/>
+			<Setter Property="Margin" Value="4"/>
 		</Style>
 		<Style Selector="Border.ToolTile:pointerover">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
@@ -92,6 +93,12 @@
 			<Setter Property="CornerRadius" Value="15"/>
 			<Setter Property="HorizontalContentAlignment" Value="Center"/>
 			<Setter Property="VerticalContentAlignment" Value="Center"/>
+		</Style>
+
+		<Style Selector="Button.ExtensionTextAction">
+			<Setter Property="Padding" Value="8 2"/>
+			<Setter Property="MinHeight" Value="0"/>
+			<Setter Property="MinWidth" Value="0"/>
 		</Style>
 
 		<Style Selector="Button.ActionIconButton">
@@ -152,8 +159,11 @@
 		<Style Selector="ListBox.ToolExtensionList ListBoxItem">
 			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
 			<Setter Property="Padding" Value="0"/>
-			<Setter Property="Margin" Value="0"/>
+			<Setter Property="Margin" Value="0 0 16 0"/>
 			<Setter Property="Background" Value="Transparent"/>
+		</Style>
+		<Style Selector="ListBox.ToolExtensionList ListBoxItem /template/ ContentPresenter">
+			<Setter Property="Margin" Value="0"/>
 		</Style>
 		<Style Selector="ListBox.ToolExtensionList ListBoxItem:pointerover /template/ ContentPresenter">
 			<Setter Property="Background" Value="Transparent"/>
@@ -256,7 +266,7 @@
 		<Panel Grid.Row="1" IsVisible="{Binding ShowToolList}">
 		<!-- List view -->
 		<ScrollViewer IsVisible="{Binding IsListView}" HorizontalScrollBarVisibility="Disabled" HorizontalAlignment="Stretch">
-			<ItemsControl ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0" HorizontalAlignment="Stretch">
+			<ItemsControl x:Name="_toolList" ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0" HorizontalAlignment="Stretch">
 				<ItemsControl.Styles>
 					<Style Selector="ItemsControl > ContentPresenter">
 						<Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -307,7 +317,7 @@
 													<TextBlock Text="{Binding ProfileLoadingText}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
 												</StackPanel>
 											</StackPanel>
-											<TextBlock Text="{Binding Description}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+											<TextBlock Text="{Binding Description}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
 											<TextBlock Text="{Binding DependencyText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowDependencies}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DependencyText}"/>
 											<TextBlock Text="{Binding RequiredByText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowRequiredBy}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RequiredByText}"/>
 										</StackPanel>
@@ -382,7 +392,7 @@
 
 		<!-- Grid view -->
 		<ScrollViewer IsVisible="{Binding IsGridView}">
-			<ItemsControl ItemsSource="{Binding FlattenedGridItems}" ClipToBounds="False" Margin="32 20 32 80">
+			<ItemsControl ItemsSource="{Binding FlattenedGridItems}" ClipToBounds="False" Margin="0 8 0 24">
 				<ItemsControl.ItemsPanel>
 					<ItemsPanelTemplate>
 						<WrapPanel Orientation="Horizontal" ClipToBounds="False"/>
@@ -391,7 +401,7 @@
 				<ItemsControl.DataTemplates>
 					<!-- Tool tile template -->
 					<DataTemplate DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolTile" ClipToBounds="True" Tapped="OnGridTileTapped" Cursor="Hand" ToolTip.Tip="{Binding GridTooltip}" Margin="0 0 4 4">
+						<Border Classes="ToolTile" ClipToBounds="True" Tapped="OnGridTileTapped" Cursor="Hand" ToolTip.Tip="{Binding GridTooltip}">
 							<Border.ContextFlyout>
 								<MenuFlyout>
 									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
@@ -406,12 +416,43 @@
 								</MenuFlyout>
 							</Border.ContextFlyout>
 							<Panel>
-								<!-- Run watermark -->
-								<ui:FASymbolIcon Symbol="Play" FontSize="88" Opacity="0.12" Foreground="{DynamicResource AccentFillColorDefaultBrush}" IsVisible="{Binding ShowRun}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+								<Grid RowDefinitions="Auto,*,Auto,Auto" Margin="0 10 0 0">
+									<Grid Grid.Row="0" ColumnDefinitions="Auto,*">
+										<Border Classes="Avatar" Grid.Column="0" Background="{Binding AvatarBackground}" Margin="0 0 10 0">
+											<Panel ClipToBounds="True">
+												<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
+												<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
+											</Panel>
+										</Border>
+										<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 0 30 0"/>
+									</Grid>
+									<TextBlock Grid.Row="1" Text="{Binding Description}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 8 0 2"/>
+									<TextBlock Grid.Row="2" Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0 0 0 8"/>
+									<Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
+											<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+										</Button>
+										<Button Grid.Column="1" Padding="4 0" Margin="6 0 0 0" Content="&#x22EF;" FontSize="12" Background="Transparent" BorderThickness="0" MinWidth="0" MinHeight="0" Opacity="0.6">
+											<Button.Flyout>
+												<MenuFlyout>
+													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
+													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
+													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+													<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
+													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
+													<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
+													<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
+												</MenuFlyout>
+											</Button.Flyout>
+										</Button>
+									</Grid>
+								</Grid>
 								<!-- Source line (full-height, left edge) -->
-								<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-8 -8 0 -8"/>
+								<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-12 -10 0 -10"/>
 								<!-- Source label (top-left) -->
-								<TextBlock Text="{Binding SourceLabel}" FontSize="9" FontWeight="SemiBold" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2 -2 0 0" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}"/>
+								<TextBlock Text="{Binding SourceLabel}" FontSize="9" FontWeight="SemiBold" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2 -8 0 0" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}"/>
 								<!-- Expand/collapse button (top-right) for tools with profiles -->
 								<Button IsVisible="{Binding HasProfiles}" Click="OnExpandCollapseClick"
 										HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 -4 -4 0"
@@ -430,59 +471,24 @@
 										</ui:FASymbolIcon>
 									</StackPanel>
 								</Button>
-								<DockPanel>
-									<!-- Status badge -->
-									<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Center" Margin="0 4 0 0">
-										<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
-									</Button>
-									<!-- Avatar -->
-									<Border Classes="Avatar" DockPanel.Dock="Top" Background="{Binding AvatarBackground}" HorizontalAlignment="Center" Margin="0 2 0 2">
-										<Panel ClipToBounds="True">
-											<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
-											<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
-										</Panel>
-									</Border>
-									<!-- Name -->
-									<TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="104"/>
-								</DockPanel>
-								<!-- Overflow menu (bottom-right) -->
-								<Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="4 0" Margin="0 0 -4 -4"
-										Content="&#x22EF;" FontSize="12" Background="Transparent" BorderThickness="0"
-										MinWidth="0" MinHeight="0" Opacity="0.6">
-									<Button.Flyout>
-										<MenuFlyout>
-											<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
-											<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
-											<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
-											<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
-											<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
-											<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
-											<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
-											<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
-											<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
-										</MenuFlyout>
-									</Button.Flyout>
-								</Button>
 							</Panel>
 						</Border>
 					</DataTemplate>
 					<!-- Profile tile template -->
 					<DataTemplate DataType="local:ProfileItemViewModel">
 						<Border Classes="ProfileTileGrid" Tapped="OnProfileTileTapped" Cursor="Hand">
-							<DockPanel>
+							<Grid RowDefinitions="*,Auto">
+								<TextBlock Grid.Row="0" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
+										   MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 								<!-- Run button at bottom -->
-								<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{DynamicResource AccentFillColorDefaultBrush}"
-										Click="OnProfileRunClick" IsEnabled="{Binding IsEnabled}" HorizontalAlignment="Center" Margin="0 4 0 0">
+								<Button Grid.Row="1" Classes="StatusBadge" Background="{DynamicResource AccentFillColorDefaultBrush}"
+										Click="OnProfileRunClick" IsEnabled="{Binding IsEnabled}" HorizontalAlignment="Left">
 									<StackPanel Orientation="Horizontal" Spacing="4">
 										<ui:FASymbolIcon Symbol="Play" FontSize="10" Foreground="White"/>
 										<TextBlock Text="Run" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
 									</StackPanel>
 								</Button>
-								<!-- Profile name -->
-								<TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"
-										   TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center"
-										   MaxWidth="104"/>
-							</DockPanel>
+							</Grid>
 						</Border>
 					</DataTemplate>
 				</ItemsControl.DataTemplates>
@@ -494,13 +500,14 @@
 		<Panel Grid.Row="1" IsVisible="{Binding ShowToolExtensions}">
 			<ListBox
 				Classes="ToolExtensionList"
+				Grid.IsSharedSizeScope="True"
 				IsVisible="{Binding IsListView}"
 				ItemsSource="{Binding FilteredToolExtensions}"
 				HorizontalAlignment="Stretch"
 				SelectionMode="Single">
 				<ListBox.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolExtensionItemViewModel">
-						<Border Classes="ToolCard" Margin="0 4" ClipToBounds="True" HorizontalAlignment="Stretch">
+						<Border Classes="ToolCard" Margin="0 4" MinHeight="88" ClipToBounds="True" HorizontalAlignment="Stretch">
 							<Border.ContextFlyout>
 								<MenuFlyout>
 									<MenuItem Header="Install" Command="{Binding InstallAsync}" IsVisible="{Binding ShowManageInstall}"/>
@@ -513,7 +520,14 @@
 									<MenuItem Header="Copy link" Click="OnCopyToolExtensionLinkClickAsync" IsVisible="{Binding ShowManageCopyLink}"/>
 								</MenuFlyout>
 							</Border.ContextFlyout>
-							<Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+							<Grid>
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="Auto"/>
+									<ColumnDefinition Width="*"/>
+									<ColumnDefinition Width="Auto" SharedSizeGroup="ToolExtensionHost"/>
+									<ColumnDefinition Width="Auto" SharedSizeGroup="ToolExtensionStatusAction"/>
+									<ColumnDefinition Width="Auto"/>
+								</Grid.ColumnDefinitions>
 								<Border Classes="Avatar" Grid.Column="0" Background="Transparent" VerticalAlignment="Center" Margin="4 4 12 4" IsVisible="{Binding ShowAvatar}">
 									<Panel ClipToBounds="True">
 										<Image Source="{Binding IconImage}" Stretch="UniformToFill" IsVisible="{Binding ShowIcon}"/>
@@ -522,7 +536,14 @@
 								</Border>
 								<StackPanel Grid.Column="1" VerticalAlignment="Center">
 									<TextBlock Text="{Binding ExtensionName}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-									<TextBlock Text="{Binding DetailText}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+									<TextBlock Text="{Binding DetailText}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" LineHeight="14" Height="28">
+										<ToolTip.Tip>
+											<StackPanel MaxWidth="600">
+												<TextBlock Text="{Binding TooltipDescription}" TextWrapping="Wrap" MaxLines="0"/>
+												<TextBlock Text="{Binding TooltipMetadataText}" TextWrapping="Wrap" MaxLines="0" IsVisible="{Binding ShowTooltipMetadata}" Margin="0 8 0 0"/>
+											</StackPanel>
+										</ToolTip.Tip>
+									</TextBlock>
 									<TextBlock Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowVersionText}" HorizontalAlignment="Left" TextAlignment="Left"/>
 								</StackPanel>
 								<StackPanel Grid.Column="2" VerticalAlignment="Center" MinWidth="72" Margin="16 0 0 0" HorizontalAlignment="Right">
@@ -532,15 +553,11 @@
 									<TextBlock Text="{Binding HostLabel}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" IsVisible="{Binding ShowHostLabel}"/>
 									<TextBlock Text="{Binding KindLabel}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right"/>
 								</StackPanel>
-								<StackPanel Grid.Column="3" VerticalAlignment="Center" MinWidth="120" Margin="16 0 0 0">
-									<TextBlock Text="{Binding PolicyText}" FontSize="12" HorizontalAlignment="Right"/>
-									<TextBlock Text="{Binding ManagementText}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right"/>
-								</StackPanel>
-								<StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right" MinWidth="128" Margin="16 0 0 0">
-									<Border Background="{Binding StatusBrush}" CornerRadius="8" Padding="8 2" HorizontalAlignment="Right" Margin="0 0 0 2">
+								<Grid Grid.Column="3" ColumnDefinitions="*,Auto" VerticalAlignment="Center" MinWidth="128" Margin="16 0 0 0">
+									<Border Grid.Column="0" Background="{Binding StatusBrush}" CornerRadius="8" Padding="8 2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 0 4 0">
 										<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
 									</Border>
-									<Button Classes="ActionIconButton" IsVisible="{Binding ShowInstallActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+									<Button Grid.Column="1" Classes="ActionIconButton" IsVisible="{Binding ShowInstallActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
 										<Viewbox Width="16" Height="16">
 											<Canvas Width="24" Height="24">
 												<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -549,7 +566,7 @@
 											</Canvas>
 										</Viewbox>
 									</Button>
-									<Button Classes="ActionIconButton" IsVisible="{Binding ShowUpdateActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+									<Button Grid.Column="1" Classes="ActionIconButton" IsVisible="{Binding ShowUpdateActionIcon}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
 										<Viewbox Width="16" Height="16">
 											<Canvas Width="24" Height="24">
 												<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -558,9 +575,33 @@
 											</Canvas>
 										</Viewbox>
 									</Button>
-									<Button Content="{Binding ActionText}" IsVisible="{Binding ShowActionText}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" Padding="8 2" MinHeight="0" MinWidth="0" HorizontalAlignment="Right"/>
-								</StackPanel>
-								<Button Grid.Column="5" Classes="ManageButton" ToolTip.Tip="Manage" VerticalAlignment="Center" Margin="8 0 0 0">
+									<Button Grid.Column="1" Classes="ExtensionTextAction" AutomationProperties.Name="{Binding AccessibleActionName}" Classes.ActionIconButton="{Binding ShowManageReinstall}" IsVisible="{Binding ShowActionText}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+										<Panel>
+											<TextBlock Text="{Binding ActionText}" IsVisible="{Binding !ShowManageReinstall}"/>
+											<Viewbox Width="16" Height="16" IsVisible="{Binding ShowManageReinstall}">
+												<Canvas Width="24" Height="24">
+													<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+														Opacity="0.95"
+														Data="M14.316 3.25a4.7 4.7 0 0 0-.506 1.5H5.5a.75.75 0 0 0-.75.75v13c0 .414.336.75.75.75h13a.75.75 0 0 0 .75-.75v-8.31a4.7 4.7 0 0 0 1.5-.506V18.5a2.25 2.25 0 0 1-2.25 2.25h-13a2.25 2.25 0 0 1-2.25-2.25v-13A2.25 2.25 0 0 1 5.5 3.25zm4.184-1a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5"/>
+												</Canvas>
+											</Viewbox>
+										</Panel>
+									</Button>
+									<ui:FAProgressRing Grid.Column="1" Width="16" Height="16" Margin="7" IsVisible="{Binding ShowActionProgress}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+									<Button Grid.Column="1" Classes="ActionIconButton UninstallActionButton" IsVisible="{Binding ShowUninstallActionIcon}" Command="{Binding UninstallAsync}" ToolTip.Tip="Uninstall" AutomationProperties.Name="Uninstall extension" VerticalAlignment="Center" HorizontalAlignment="Right">
+										<Viewbox Width="16" Height="16">
+											<Canvas Width="24" Height="24">
+												<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+													StrokeThickness="2"
+													StrokeLineCap="Round"
+													StrokeJoin="Round"
+													Fill="Transparent"
+													Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
+											</Canvas>
+										</Viewbox>
+									</Button>
+								</Grid>
+								<Button Grid.Column="4" Classes="ManageButton" ToolTip.Tip="Manage" VerticalAlignment="Center" Margin="8 0 0 0">
 									<Viewbox Width="16" Height="16">
 										<Canvas Width="24" Height="24">
 											<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -620,11 +661,18 @@
 											</Panel>
 										</Border>
 										<StackPanel Grid.Column="1" MinWidth="0">
-											<TextBlock Text="{Binding ExtensionName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
+											<TextBlock Text="{Binding ExtensionName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
 											<TextBlock Text="{Binding HostLabel}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
 										</StackPanel>
 									</Grid>
-									<TextBlock Grid.Row="1" Text="{Binding DetailText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" Margin="0 8 0 2"/>
+									<TextBlock Grid.Row="1" Text="{Binding DetailText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 8 0 2">
+										<ToolTip.Tip>
+											<StackPanel MaxWidth="600">
+												<TextBlock Text="{Binding TooltipDescription}" TextWrapping="Wrap" MaxLines="0"/>
+												<TextBlock Text="{Binding TooltipMetadataText}" TextWrapping="Wrap" MaxLines="0" IsVisible="{Binding ShowTooltipMetadata}" Margin="0 8 0 0"/>
+											</StackPanel>
+										</ToolTip.Tip>
+									</TextBlock>
 									<TextBlock Grid.Row="2" Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowVersionText}" HorizontalAlignment="Left" TextAlignment="Left" Margin="0 0 0 8"/>
 									<Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto">
 										<Border Grid.Column="0" Background="{Binding StatusBrush}" CornerRadius="8" Padding="8 2" HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -648,7 +696,31 @@
 												</Canvas>
 											</Viewbox>
 										</Button>
-										<Button Grid.Column="1" Content="{Binding ActionText}" IsVisible="{Binding ShowActionText}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" Padding="8 2" MinHeight="0" MinWidth="0" HorizontalAlignment="Right"/>
+										<Button Grid.Column="1" Classes="ExtensionTextAction" AutomationProperties.Name="{Binding AccessibleActionName}" Classes.ActionIconButton="{Binding ShowManageReinstall}" IsVisible="{Binding ShowActionText}" IsEnabled="{Binding IsActionEnabled}" Command="{Binding InstallAsync}" ToolTip.Tip="{Binding ActionText}" HorizontalAlignment="Right">
+											<Panel>
+												<TextBlock Text="{Binding ActionText}" IsVisible="{Binding !ShowManageReinstall}"/>
+												<Viewbox Width="16" Height="16" IsVisible="{Binding ShowManageReinstall}">
+													<Canvas Width="24" Height="24">
+														<Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+															Opacity="0.95"
+															Data="M14.316 3.25a4.7 4.7 0 0 0-.506 1.5H5.5a.75.75 0 0 0-.75.75v13c0 .414.336.75.75.75h13a.75.75 0 0 0 .75-.75v-8.31a4.7 4.7 0 0 0 1.5-.506V18.5a2.25 2.25 0 0 1-2.25 2.25h-13a2.25 2.25 0 0 1-2.25-2.25v-13A2.25 2.25 0 0 1 5.5 3.25zm4.184-1a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5"/>
+													</Canvas>
+												</Viewbox>
+											</Panel>
+										</Button>
+										<ui:FAProgressRing Grid.Column="1" Width="16" Height="16" Margin="7" IsVisible="{Binding ShowActionProgress}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+										<Button Grid.Column="1" Classes="ActionIconButton UninstallActionButton" IsVisible="{Binding ShowUninstallActionIcon}" Command="{Binding UninstallAsync}" ToolTip.Tip="Uninstall" AutomationProperties.Name="Uninstall extension" HorizontalAlignment="Right">
+											<Viewbox Width="16" Height="16">
+												<Canvas Width="24" Height="24">
+													<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+														StrokeThickness="2"
+														StrokeLineCap="Round"
+														StrokeJoin="Round"
+														Fill="Transparent"
+														Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
+												</Canvas>
+											</Viewbox>
+										</Button>
 										<Button Grid.Column="2" Classes="ManageButton" ToolTip.Tip="Manage" Margin="6 0 0 0">
 											<Viewbox Width="16" Height="16">
 												<Canvas Width="24" Height="24">

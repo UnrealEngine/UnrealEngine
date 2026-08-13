@@ -41,6 +41,11 @@ namespace UnrealToolbox
 			_httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 		}
 
+		internal GitHubApiClient(HttpClient httpClient)
+		{
+			_httpClient = httpClient;
+		}
+
 		/// <summary>
 		/// Lists the contents of a directory in a repository.
 		/// </summary>
@@ -72,6 +77,51 @@ namespace UnrealToolbox
 			response.EnsureSuccessStatusCode();
 
 			return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+		}
+
+		internal async Task<byte[]?> GetRawIconContentAsync(string owner, string repo, string path, int maxBytes, CancellationToken cancellationToken)
+		{
+			string requestPath = $"repos/{owner}/{repo}/contents/{path}";
+
+			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, requestPath);
+			request.Headers.Accept.Clear();
+			request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github.v3.raw"));
+
+			using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+			if (response.StatusCode == HttpStatusCode.NotFound)
+			{
+				throw new GitHubNotFoundException($"Not found: {requestPath}");
+			}
+			if (response.StatusCode == HttpStatusCode.Unauthorized)
+			{
+				throw new GitHubUnauthorizedException($"Unauthorized: {requestPath}");
+			}
+			response.EnsureSuccessStatusCode();
+
+			if (response.Content.Headers.ContentLength is long contentLength && contentLength > maxBytes)
+			{
+				return null;
+			}
+
+			using Stream contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+			byte[] iconData = new byte[maxBytes];
+			int totalBytesRead = 0;
+			while (totalBytesRead < maxBytes)
+			{
+				int bytesRead = await contentStream.ReadAsync(iconData.AsMemory(totalBytesRead, maxBytes - totalBytesRead), cancellationToken);
+				if (bytesRead == 0)
+				{
+					return iconData.AsSpan(0, totalBytesRead).ToArray();
+				}
+				totalBytesRead += bytesRead;
+			}
+
+			byte[] extraByte = new byte[1];
+			if (await contentStream.ReadAsync(extraByte, cancellationToken) != 0)
+			{
+				return null;
+			}
+			return iconData;
 		}
 
 		/// <summary>

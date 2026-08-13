@@ -23,6 +23,8 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class ToolsWindowItemViewModelTests
 	{
+		static readonly byte[] s_marketplaceIcon = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAQSURBVBhXY1Bo+P+fARkAACcVAp/R/Pj0AAAAAElFTkSuQmCC");
+
 		// Mutable fake: properties use `set` (not `init`) so tests can change state after the
 		// VM has subscribed to OnItemChanged, then call RaiseChanged() to verify the VM
 		// re-derives. Object initializer syntax still works at construction time.
@@ -36,6 +38,7 @@ namespace UnrealToolbox.Tests
 			public CurrentToolDeploymentInfo? Current { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; set; }
 			public ToolSourceInfo? Source { get; set; }
+			public byte[]? MarketplaceIcon { get; set; }
 			public IReadOnlyList<string> DependencyNames { get; set; } = Array.Empty<string>();
 			public IReadOnlyList<string> RequiredByNames { get; set; } = Array.Empty<string>();
 			public IReadOnlyList<ToolExtensionInfo> ToolExtensions { get; set; } = Array.Empty<ToolExtensionInfo>();
@@ -114,6 +117,72 @@ namespace UnrealToolbox.Tests
 				"1.0",
 				new DirectoryReference(Path.GetTempPath()),
 				config);
+
+		[AvaloniaFact]
+		public void UninstalledToolUsesMarketplaceIconBeforeInstall()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				MarketplaceIcon = s_marketplaceIcon,
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.True(viewModel.ShowIcon);
+			Assert.False(viewModel.ShowInitialsAvatar);
+		}
+
+		[AvaloniaFact]
+		public void UninstalledToolUsesTransparentAvatarBackgroundWithMarketplaceIcon()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				MarketplaceIcon = s_marketplaceIcon,
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal(0, viewModel.AvatarBackground.Color.A);
+		}
+
+		[AvaloniaFact]
+		public void OnItemChangedInstallingToolWithoutPackageIconHidesMarketplaceIcon()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				MarketplaceIcon = s_marketplaceIcon,
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.True(viewModel.ShowIcon);
+
+			item.Current = MakeCurrent(new ToolConfig());
+			item.RaiseChanged();
+
+			Assert.False(viewModel.ShowIcon);
+			Assert.True(viewModel.ShowInitialsAvatar);
+			Assert.Equal(255, viewModel.AvatarBackground.Color.A);
+		}
+
+		[AvaloniaFact]
+		public void OnItemChangedUninstallingToolWithoutPackageIconRestoresMarketplaceIcon()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig()),
+				MarketplaceIcon = s_marketplaceIcon,
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.False(viewModel.ShowIcon);
+
+			item.Current = null;
+			item.RaiseChanged();
+
+			Assert.True(viewModel.ShowIcon);
+			Assert.False(viewModel.ShowInitialsAvatar);
+			Assert.Equal(0, viewModel.AvatarBackground.Color.A);
+		}
 
 		// ---------- Derived display properties (Theory tables) ----------
 

@@ -31,8 +31,9 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				foreach (GitHubMarketplaceEntry entry in _plugin.Marketplace.Settings.Marketplaces)
 				{
 					GitHubMarketplaceEntryViewModel entryVm = new GitHubMarketplaceEntryViewModel(this, entry);
+					entryVm.UpdateAuthStatus();
 					Marketplaces.Add(entryVm);
-					_ = entryVm.CheckAccessAsync();
+					_ = ObserveBackgroundAccessCheckAsync(entryVm, allowInteractive: false);
 				}
 			}
 
@@ -42,6 +43,18 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 		void UpdateHasNoMarketplaces()
 		{
 			HasNoMarketplaces = Marketplaces.Count == 0;
+		}
+
+		internal static async Task ObserveBackgroundAccessCheckAsync(GitHubMarketplaceEntryViewModel entryVm, bool allowInteractive = true)
+		{
+			try
+			{
+				await entryVm.CheckAccessAsync(allowInteractive);
+			}
+			catch (OperationCanceledException)
+			{
+				// Background checks have no caller to observe cancellation. The entry has already reset its visible state.
+			}
 		}
 
 		[RelayCommand]
@@ -158,7 +171,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			UpdateHasNoMarketplaces();
 			SaveSettings();
 
-			_ = entryVm.CheckAccessAsync();
+			_ = ObserveBackgroundAccessCheckAsync(entryVm);
 		}
 
 		public async Task EditEntryAsync(GitHubMarketplaceEntryViewModel entryVm)
@@ -206,7 +219,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 
 			// Server URL may have changed; invalidate so we re-resolve against the new host.
 			_plugin?.Marketplace.InvalidateAuth(updatedEntry.ServerUrl);
-			_ = entryVm.CheckAccessAsync();
+			_ = ObserveBackgroundAccessCheckAsync(entryVm);
 		}
 
 		public void DeleteEntry(GitHubMarketplaceEntryViewModel entryVm)
@@ -240,6 +253,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 	partial class GitHubMarketplaceEntryViewModel : ObservableObject
 	{
 		readonly GitHubMarketplaceSettingsViewModel _parent;
+		int _accessCheckGeneration;
 
 		[ObservableProperty]
 		string _name = String.Empty;
@@ -248,10 +262,16 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 		string _indexRepo = String.Empty;
 
 		[ObservableProperty]
-		string _accessStatus = "Checking...";
+		string _accessStatus = "Not checked";
 
 		[ObservableProperty]
 		bool _accessOk;
+
+		[ObservableProperty]
+		bool _isAccessNeutral = true;
+
+		[ObservableProperty]
+		bool _isAccessError;
 
 		[ObservableProperty]
 		string _authStatus = String.Empty;
@@ -274,28 +294,72 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			Name = entry.Name ?? String.Empty;
 			IndexRepo = entry.IndexRepo ?? String.Empty;
 			ServerUrl = entry.ServerUrl ?? String.Empty;
-			AccessStatus = "Checking...";
-			AccessOk = false;
+			SetAccessChecking();
 		}
 
-		public async Task CheckAccessAsync()
+		void SetAccessChecking()
 		{
 			AccessStatus = "Checking...";
 			AccessOk = false;
+			IsAccessNeutral = true;
+			IsAccessError = false;
+		}
+
+		void SetAccessNotChecked()
+		{
+			AccessStatus = "Not checked";
+			AccessOk = false;
+			IsAccessNeutral = true;
+			IsAccessError = false;
+		}
+
+		public async Task CheckAccessAsync(bool allowInteractive = true)
+		{
+			int accessCheckGeneration = ++_accessCheckGeneration;
+			SetAccessChecking();
 
 			if (_parent.Plugin == null)
 			{
 				AccessStatus = "Plugin not available.";
+				IsAccessNeutral = false;
+				IsAccessError = true;
 				return;
 			}
 
 			string? serverUrl = String.IsNullOrEmpty(ServerUrl) ? null : ServerUrl;
-			string? error = await _parent.Plugin.Marketplace.CheckAccessAsync(serverUrl, IndexRepo);
+			string? error;
+			try
+			{
+				error = await _parent.Plugin.Marketplace.CheckAccessAsync(serverUrl, IndexRepo, allowInteractive);
+			}
+			catch (OperationCanceledException)
+			{
+				if (accessCheckGeneration == _accessCheckGeneration)
+				{
+					SetAccessNotChecked();
+				}
+				throw;
+			}
+			catch (Exception ex) when (ex is not OutOfMemoryException)
+			{
+				error = "Access check failed.";
+			}
+			if (accessCheckGeneration != _accessCheckGeneration)
+			{
+				return;
+			}
+			if (!allowInteractive && error == GitHubToolMarketplace.NotAuthenticatedError)
+			{
+				SetAccessNotChecked();
+				return;
+			}
 
 			if (error == null)
 			{
 				AccessStatus = "Connected";
 				AccessOk = true;
+				IsAccessNeutral = false;
+				IsAccessError = false;
 				AuthStatus = "Authenticated";
 				IsAuthenticated = true;
 			}
@@ -303,11 +367,13 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			{
 				AccessStatus = error;
 				AccessOk = false;
+				IsAccessNeutral = false;
+				IsAccessError = true;
 				UpdateAuthStatus();
 			}
 		}
 
-		void UpdateAuthStatus()
+		internal void UpdateAuthStatus()
 		{
 			GitHubTokenStore? tokenStore = _parent.Plugin?.TokenStore;
 			if (tokenStore != null)
@@ -385,7 +451,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 
 			tokenStore.SaveToken(hostname, token);
 			_parent.Plugin?.Marketplace.InvalidateAuth(ServerUrl);
-			_ = CheckAccessAsync();
+			_ = GitHubMarketplaceSettingsViewModel.ObserveBackgroundAccessCheckAsync(this);
 		}
 
 		static string? ValidateTokenShape(string token)
@@ -419,7 +485,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			_parent.Plugin?.Marketplace.InvalidateAuth(ServerUrl);
 			AuthStatus = String.Empty;
 			IsAuthenticated = false;
-			_ = CheckAccessAsync();
+			_ = GitHubMarketplaceSettingsViewModel.ObserveBackgroundAccessCheckAsync(this);
 		}
 
 		[RelayCommand]
