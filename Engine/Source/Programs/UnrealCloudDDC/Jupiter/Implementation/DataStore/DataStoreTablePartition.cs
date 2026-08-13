@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -260,6 +261,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private int _rebuildGeneration;
 #pragma warning disable CA1000 // static field is okay here, its usage does not matter on the generic type
 	private static UpDownCounter<long>? s_partitionSizeCounter;
+	private static Histogram<double>? s_partitionLoadDuration;
+	private static Histogram<long>? s_partitionLoadEntries;
 #pragma warning restore CA1000
 	private readonly KeyValuePair<string, object?>[] _metricTags;
 	private long _trackedBytes;
@@ -283,6 +286,18 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				"datastore.partition.size",
 				unit: "Byte",
 				description: "Current total byte size of all values held in a DataStore partition."));
+
+		// Only duration and entry count go to the meter, and deliberately without the prefix - a tag per prefix would be
+		// thousands of series per table. The per load log line carries the prefix and the rest of the detail.
+		LazyInitializer.EnsureInitialized(ref s_partitionLoadDuration, () =>
+			meter.CreateHistogram<double>(
+				"datastore.partition.load.duration",
+				unit: "ms",
+				description: "Wall time spent reading a DataStore partition's log into memory."));
+		LazyInitializer.EnsureInitialized(ref s_partitionLoadEntries, () =>
+			meter.CreateHistogram<long>(
+				"datastore.partition.load.entries",
+				description: "Log entries replayed to load a DataStore partition into memory."));
 
 		_metricTags = new KeyValuePair<string, object?>[]
 		{
@@ -338,6 +353,26 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public bool IsEmpty => _store.IsEmpty;
 
 	public bool IsHydrated => _isHydrated;
+
+	/// <summary>
+	/// Reports what it cost to read this partition's log into memory. <paramref name="entriesRead"/> against
+	/// <paramref name="recordsResident"/> gives the duplicate ratio - how much of the replay was superseded by a later
+	/// entry for the same key - and <paramref name="merges"/> is how often the record store rebuilt its snapshot while
+	/// absorbing the load, which is what makes a large partition expensive to hydrate one entry at a time.
+	/// </summary>
+	private void ReportLoad(string operation, long startTimestamp, long entriesRead, long payloadBytes, int segmentsRead, int recordsResident, long merges)
+	{
+		double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+
+		KeyValuePair<string, object?>[] tags = new KeyValuePair<string, object?>[_metricTags.Length + 1];
+		_metricTags.CopyTo(tags, 0);
+		tags[^1] = new KeyValuePair<string, object?>("datastore.load_operation", operation);
+
+		s_partitionLoadDuration!.Record(elapsedMs, tags);
+		s_partitionLoadEntries!.Record(entriesRead, tags);
+
+		_logger.LogInformation("Loaded partition {Type} {Keyspace} {Prefix} by {LoadOperation}: replayed {EntriesRead} entries from {SegmentsRead} segments ({PayloadBytes} payload bytes) leaving {RecordsResident} records resident, {SnapshotMerges} snapshot merges, in {ElapsedMs} ms", _type, _keyspaceId, _prefix, operation, entriesRead, segmentsRead, payloadBytes, recordsResident, merges, elapsedMs);
+	}
 
 	/// <summary>Applies a signed byte-size delta (returned by the record store) to the tracked size and the partition size counter.</summary>
 	private void ApplyTrackedBytesDelta(long delta)
@@ -447,6 +482,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			.SetAttribute("keyspace", _keyspaceId.ToString())
 			.SetAttribute("prefix", _prefix);
 
+		long startTimestamp = Stopwatch.GetTimestamp();
+		long entriesRead = 0;
+		long payloadBytes = 0;
+		int segmentsRead = 0;
+		DataStoreSegmentId? countedSegment = null;
+
 		int generation = Volatile.Read(ref _rebuildGeneration);
 
 		IPartitionRecordStore shadow = CreateRecordStore();
@@ -455,6 +496,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		long shadowBytes = 0;
 		DataStoreSegmentId? lastSegment = null;
 
+		bool storeWasUpdated = false;
 		// Publish the tracking set BEFORE flushing, so a write cannot land in the gap between the two: anything from
 		// here on is recorded, and anything earlier is closed into a segment by the flush below.
 		_dirtyKeys = new ConcurrentDictionary<DataStorePartitionKey, bool>();
@@ -472,6 +514,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				{
 					// abandon the partial shadow, the resident store is untouched and the next GC pass retries
 					return;
+				}
+
+				entriesRead++;
+				payloadBytes += b.Length;
+				if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
+				{
+					// entries arrive grouped by segment, so a change of id means we moved on to the next one
+					segmentsRead++;
+					countedSegment = segmentId;
 				}
 
 				if (b.Length == 0)
@@ -502,6 +553,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					return;
 				}
 
+				storeWasUpdated = true;
 				// Whatever live traffic wrote during the rebuild wins over what the enumeration read for that key.
 				foreach (DataStorePartitionKey dirtyKey in _dirtyKeys.Keys)
 				{
@@ -534,6 +586,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		finally
 		{
 			_dirtyKeys = null;
+			if (storeWasUpdated)
+			{
+				ReportLoad("rebuild", startTimestamp, entriesRead, payloadBytes, segmentsRead, shadow.Count, shadow.MergeCount);
+			}
 		}
 	}
 
@@ -607,6 +663,13 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	private async Task HydratePartitionAsync(bool incremental = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
+		long startTimestamp = Stopwatch.GetTimestamp();
+		long mergesBefore = _store.MergeCount;
+		long entriesRead = 0;
+		long payloadBytes = 0;
+		int segmentsRead = 0;
+		DataStoreSegmentId? countedSegment = null;
+
 		try
 		{
 			DataStoreSegmentId? startSegment = incremental ? _lastHydratedSegment : null;
@@ -615,6 +678,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				if (cancellationToken.IsCancellationRequested)
 				{
 					break;
+				}
+
+				entriesRead++;
+				payloadBytes += b.Length;
+				if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
+				{
+					// entries arrive grouped by segment, so a change of id means we moved on to the next one
+					segmentsRead++;
+					countedSegment = segmentId;
 				}
 
 				DateTimeOffset time = segmentId.AsTimeOffset();
@@ -637,6 +709,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		catch (InvalidStreamException e)
 		{
 			_logger.LogError(e, "Invalid stream when parsing table log {Type} {Keyspace} {Prefix}", _type, _keyspaceId, _prefix);
+		}
+		finally
+		{
+			ReportLoad(incremental ? "incremental hydration" : "hydration", startTimestamp, entriesRead, payloadBytes, segmentsRead, _store.Count, _store.MergeCount - mergesBefore);
 		}
 	}
 

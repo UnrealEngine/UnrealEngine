@@ -595,16 +595,22 @@ namespace Jupiter.Implementation
 			}
 		}
 
+		private const string TemporaryDownloadExtension = ".downloading";
+
 		public async Task<bool> GetFileAsync(KeyspaceId keyspaceId, string remotePath, FileInfo localFile, CancellationToken cancellationToken)
 		{
 			string bucketName = GetBackend(keyspaceId).GetBucketName();
+
+			string temporaryPath = $"{localFile.FullName}.{Guid.NewGuid():N}{TemporaryDownloadExtension}";
 
 			GetObjectResponse? response = null;
 			try
 			{
 				response = await _amazonS3.GetObjectAsync(bucketName, remotePath, cancellationToken);
 
-				await response.WriteResponseStreamToFileAsync(localFile.FullName, append: false, cancellationToken);
+				localFile.Directory?.Create();
+				await response.WriteResponseStreamToFileAsync(temporaryPath, append: false, cancellationToken);
+				File.Move(temporaryPath, localFile.FullName, overwrite: true);
 			}
 			catch (AmazonS3Exception e)
 			{
@@ -623,6 +629,16 @@ namespace Jupiter.Implementation
 			finally
 			{
 				response?.Dispose();
+
+				// nothing to delete once the rename succeeded, this only cleans up after a failed download
+				try
+				{
+					File.Delete(temporaryPath);
+				}
+				catch (Exception)
+				{
+					// we tried deleting this but failed, giving up
+				}
 			}
 
 			return true;

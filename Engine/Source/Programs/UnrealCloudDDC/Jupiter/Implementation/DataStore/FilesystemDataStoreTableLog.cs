@@ -273,7 +273,9 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 		if (stateDirectory.Exists && allowUploads)
 		{
-			foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
+			// only segments - a download in progress also lives in here under a temporary name, and uploading that
+			// would publish a partial segment to the object store
+			foreach (FileInfo localFile in stateDirectory.EnumerateFiles("*.bulk"))
 			{
 				// skip uploading the log file we are currently writing to
 				if (string.Equals(Path.GetFileNameWithoutExtension(localFile.FullName), SegmentId.ToString(), StringComparison.OrdinalIgnoreCase))

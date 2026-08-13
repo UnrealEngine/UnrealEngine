@@ -29,6 +29,12 @@ internal interface IPartitionRecordStore
 	bool IsEmpty { get; }
 
 	int Count { get; }
+
+	/// <summary>
+	/// How many snapshot merges this store has performed over its lifetime. Zero for stores that do not merge.
+	/// Sampled either side of a bulk load to report how much rebuilding a hydration cost.
+	/// </summary>
+	long MergeCount { get; }
 }
 
 /// <summary>
@@ -40,6 +46,9 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 {
 	private readonly ConcurrentDictionary<DataStorePartitionKey, DataStorePartitionValue> _values
 		= new ConcurrentDictionary<DataStorePartitionKey, DataStorePartitionValue>(Environment.ProcessorCount, capacity: 4096);
+
+	/// <summary>This store holds records in a dictionary and never merges, so there is nothing to report.</summary>
+	public long MergeCount => 0;
 
 	public bool TryGetValue(DataStorePartitionKey key, out DataStorePartitionValue value) => _values.TryGetValue(key, out value);
 
@@ -114,6 +123,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 	private int _writesSinceMerge;
 	private long _reportedBytes;
+	private long _mergeCount;
 
 	public CompactPartitionStore(int minMergeThreshold = DefaultMinMergeThreshold, int payloadChunkShift = DefaultPayloadChunkShift)
 	{
@@ -131,6 +141,9 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	}
 
 	public bool IsEmpty => Count == 0;
+
+	/// <inheritdoc/>
+	public long MergeCount => Interlocked.Read(ref _mergeCount);
 
 	public int Count
 	{
@@ -314,6 +327,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			// ToArray() is a point-in-time copy of a ConcurrentDictionary, so the folded keys are already distinct
 			Snapshot merged = Snapshot.Build(_snapshot, folded, _payloadChunkShift);
 			_snapshot = merged; // publish BEFORE clearing folded keys so a concurrent reader never misses a key mid-swap
+			Interlocked.Increment(ref _mergeCount);
 
 			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in folded)
 			{
