@@ -1975,6 +1975,7 @@ void FDynamicWindTransformProvider::SetExternalVolumes(TArray<FDynamicWindExtern
 
 		FUintVector3 LevelResolution(uint32(Volume.Resolution.X), uint32(Volume.Resolution.Y), uint32(Volume.Resolution.Z));
 
+		FUintVector4 CoarsestLevel = FUintVector4::ZeroValue;
 		for (int32 Level = 0; Level < DynamicWindOccupancyMaxLevels; ++Level)
 		{
 			const FUintVector3 BlockDimensions(
@@ -1982,8 +1983,9 @@ void FDynamicWindTransformProvider::SetExternalVolumes(TArray<FDynamicWindExtern
 				FMath::DivideAndRoundUp<uint32>(LevelResolution.Y, DYNAMIC_WIND_OCCUPANCY_BLOCK_Y),
 				FMath::DivideAndRoundUp<uint32>(LevelResolution.Z, DYNAMIC_WIND_OCCUPANCY_BLOCK_Z));
 
-			Volume.OccupancyLevelInfo[Level] = FUintVector4(
+			CoarsestLevel = FUintVector4(
 				BlockDimensions.X, BlockDimensions.Y, BlockDimensions.Z, ExternalOccupancyUints);
+			Volume.OccupancyLevelInfo[Level] = CoarsestLevel;
 			ExternalOccupancyUints += BlockDimensions.X * BlockDimensions.Y * BlockDimensions.Z;
 			++Volume.NumOccupancyLevels;
 
@@ -2001,7 +2003,6 @@ void FDynamicWindTransformProvider::SetExternalVolumes(TArray<FDynamicWindExtern
 		}
 
 		// Past this the query reports a hit for any bound too large for the coarsest level.
-		const FUintVector4 CoarsestLevel = Volume.OccupancyLevelInfo[Volume.NumOccupancyLevels - 1];
 		ensureMsgf(CoarsestLevel == FUintVector4(1, 1, 1, CoarsestLevel.W),
 			TEXT("DynamicWind external volume %dx%dx%d needs more than %d occupancy levels; promotion may miss large instances."),
 			Volume.Resolution.X, Volume.Resolution.Y, Volume.Resolution.Z, DynamicWindOccupancyMaxLevels);
