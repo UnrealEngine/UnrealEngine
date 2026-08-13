@@ -3,6 +3,7 @@
 #include "EntityPrefabEditorTedsFactory.h"
 
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "PrefabEditorViewportPurpose.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityPrefabEditorTedsFactory)
 
@@ -27,6 +28,14 @@ void UEntityPrefabEditorTedsFactory::RegisterWidgetPurposes(UE::Editor::DataStor
 			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
 			LOCTEXT("EntityPrefabOutlinerHeaderPurpose", "Specific purpose to display header widgets in the prefab editor."),
 			SceneOutlinerHeaderPurposeID));
+
+	// The viewport is a whole panel widget rather than a cell, so it is UniqueByName: one factory wins outright and it
+	// is registered without column conditions.
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo(
+			UE::EntityPrefabEditor::ViewportPurposeNamespace, UE::EntityPrefabEditor::ViewportPurposeName, NAME_None,
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByName,
+			LOCTEXT("EntityPrefabViewportPurpose", "Widget that displays the viewport in the Entity Prefab Editor.")));
 }
 
 #undef LOCTEXT_NAMESPACE

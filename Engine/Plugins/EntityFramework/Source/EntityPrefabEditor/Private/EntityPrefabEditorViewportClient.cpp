@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefabEditorViewportClient.h"
+
 #include "Components/StaticMeshComponent.h"
 #include "Editor/ActorPositioning.h" // TODO: Remove once we have raycasts for entities
 #include "EntityPrefabToolkit.h"
 #include "EntityPrefabEditorContextMenu.h"
+#include "EntityPrefabViewportLayout.h"
 #include "EntityPrefabEditorMenuContext.h"
 #include "EntityPrefabEditorSettings.h"
 #include "SceneGraphUtil.h"
@@ -26,6 +28,7 @@
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "PrefabEditorViewportCapabilityColumns.h"
 #include "SceneGraphEditorUtil.h"
 #include "SnappingUtils.h"
 #include "ViewportSelectionUtilities.h"
@@ -518,15 +521,22 @@ bool FEntityPrefabEditorViewportClient::EndTransform(const FGizmoState& InState)
 
 void FEntityPrefabEditorViewportClient::RedrawAllViewportsIntoThisScene()
 {
-	if (TSharedPtr<FEntityPrefabToolkit> Toolkit = AssetEditorToolkit.Pin())
+	if (const TSharedPtr<const FEntityPrefabToolkit> PinnedToolkit = AssetEditorToolkit.Pin())
 	{
-		Toolkit->ForEachViewportClient(
-			[this](FEntityPrefabEditorViewportClient& Client)
+		PinnedToolkit->ForEachViewportWidgetRow([this](UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle ViewportWidgetRow)
 			{
-				if (&Client != this)
+				if (ViewportWidgetRow == WidgetRow)
 				{
-					Client.Invalidate();
+					return true;
 				}
+				
+				const FViewportInvalidationColumn* InvalidationColumn = Storage.GetColumn<FViewportInvalidationColumn>(ViewportWidgetRow);
+				if (InvalidationColumn && InvalidationColumn->OnInvalidate)
+				{
+					InvalidationColumn->OnInvalidate->Broadcast();
+				}
+				
+				return true;
 			});
 	}
 }

@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/CommonTypes.h"
+#include "Templates/SharedPointer.h"
+
+#include "PrefabEditorViewportPrivateColumns.generated.h"
+
+class FEntityPrefabToolkit;
+
+/**
+ * The prefab editor toolkit that owns this viewport widget row.
+ *
+ * Permanently private, contract for viewport widgets in the prefab editor are the context columns in PrefabEditorViewportContextColumns.h.
+ * This column exists only because the built-in SEntityPrefabViewport's client, FEntityPrefabEditorViewportClient, requires a 
+ * TSharedRef<FEntityPrefabToolkit> to construct. A viewport supplied by another plugin should not see this type.
+ */
+USTRUCT(meta = (DisplayName = "Prefab editor toolkit"))
+struct FPrefabEditorToolkitColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TWeakPtr<FEntityPrefabToolkit> Toolkit;
+};

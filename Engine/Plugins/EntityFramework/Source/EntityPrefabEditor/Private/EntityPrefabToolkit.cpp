@@ -17,7 +17,11 @@
 #include "EntityPrefabEditorViewportClient.h"
 #include "EntityPrefabEditorSettings.h"
 #include "EntityPrefabThumbnailRenderer.h"
+#include "EntityPrefabViewportLayoutEntity.h"
 #include "EntityPrefabViewportTabContent.h"
+#include "PrefabEditorViewportPrivateColumns.h"
+#include "PrefabEditorViewportCapabilityColumns.h"
+#include "PrefabEditorViewportContextColumns.h"
 #include "Viewports.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "SEntityPrefabViewport.h"
@@ -566,16 +570,6 @@ public:
 			}
 		}
 
-		if (TSharedPtr<FEntityPrefabToolkit> EntityPrefabToolkit = EntityPrefabEditorPtr.Pin())
-		{
-			if (FEditorViewportClient* EditorViewportClient = EntityPrefabToolkit->GetEditorModeManager().GetFocusedViewportClient())
-			{
-				if (TSharedPtr<SEntityPrefabViewport> ViewportWidget = StaticCastSharedPtr<SEntityPrefabViewport>(EditorViewportClient->GetEditorViewportWidget()))
-				{
-					return ViewportWidget->ProcessCommandBindings(InKeyEvent);
-				}
-			}
-		}
 		return FReply::Unhandled();
 	}
 
@@ -1400,7 +1394,6 @@ void FEntityPrefabToolkit::DeleteSelectedEntities()
 	const FScopedTransaction Transaction(LOCTEXT("DeleteEntity", "Delete Entity"));
 
 	UE::SceneGraphEditorUtil::FDeleteEntitiesActionOptions DeletionOptions;
-	DeletionOptions.bNormalizeSelection = true;
 
 	// This only matters if we're not using TEDS. If we are, this selection set is empty, and nothing happens
 	DeletionOptions.SelectionSetToRemoveFrom = EditorModeManager->GetEditorSelectionSet();
@@ -2376,7 +2369,29 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 			FocusOnSelection();
 		}
 
-		ForEachViewportClient([](FEntityPrefabEditorViewportClient& EditorViewportClient) { EditorViewportClient.InitializeViewportInteraction(); });
+		// The viewports were created before the root entity existed, so they only learn about it here. Panes created after
+		// this point pick the columns up in ConfigureViewportWidgetRow instead.
+		ForEachViewportWidgetRow([this](UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle WidgetRow)
+		{
+			AddRootEntityColumnsToViewportWidgetRow(WidgetRow);
+			return true;
+		});
+
+		// Initialize the viewport interactions for every viewport that supports it (i.e has FViewportInteractionSetupColumn)
+		ForEachViewportWidgetRow([](UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle WidgetRow)
+		{
+			const FViewportInteractionSetupColumn* InteractionColumn = Storage.GetColumn<FViewportInteractionSetupColumn>(WidgetRow);
+			if (!InteractionColumn)
+			{
+				return true;
+			}
+
+			if (const TSharedPtr<FSimpleDelegate> OnInitializeInteraction = InteractionColumn->OnInitializeInteraction)
+			{
+				OnInitializeInteraction->ExecuteIfBound();
+			}
+			return true;
+		});
 	}
 
 	// Register the prefab editor specific common action handling
@@ -2444,16 +2459,19 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 
 	FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded();
 
-	ForEachViewportClient([this](FEntityPrefabEditorViewportClient& PrefabEditorViewportClient)
+	// A viewport that has its own commands folds them into the toolkit's list so that its shortcuts work from anywhere in
+	// the editor. Viewports without a command list simply do not contribute any.
+	ForEachViewportWidgetRow([this](UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle WidgetRow)
+	{
+		if (const FViewportCommandListColumn* CommandListColumn = Storage.GetColumn<FViewportCommandListColumn>(WidgetRow))
 		{
-			if (TSharedPtr<SEditorViewport> ViewportWidget = PrefabEditorViewportClient.GetEditorViewportWidget())
+			if (const TSharedPtr<FUICommandList> ViewportCommands = CommandListColumn->CommandList)
 			{
-				if (TSharedPtr<FUICommandList> ViewportCommands = ViewportWidget->GetCommandList())
-				{
-					ToolkitCommands->Append(ViewportCommands.ToSharedRef());
-				}
+				ToolkitCommands->Append(ViewportCommands.ToSharedRef());
 			}
-		});
+		}
+		return true;
+	});
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Delete,
@@ -2580,6 +2598,12 @@ void FEntityPrefabToolkit::CreateWidgets()
 
 	FBaseAssetToolkit::CreateWidgets();
 
+	if (TSharedPtr<FEntityPrefabViewportTabContent> PrefabViewportTabContent = StaticCastSharedPtr<FEntityPrefabViewportTabContent>(ViewportTabContent))
+	{
+		PrefabViewportTabContent->SetConfigureWidgetRowDelegate(
+			FConfigurePrefabViewportWidgetRow::CreateSP(this, &FEntityPrefabToolkit::ConfigureViewportWidgetRow));
+	}
+
 	if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
 	{
 		// The right column holds the override widget as an "
@@ -2612,12 +2636,17 @@ void FEntityPrefabToolkit::CreateWidgets()
 
 	// For now, the display manager gets created in the filter and has to be retrieved from there
 	TSharedPtr<FEntityDetailsDisplayManager> DisplayManager = StaticCastSharedPtr<FEntityDetailsDisplayManager>(ObjectFilter->GetDisplayManager());
-	DisplayManager->OnComponentListModified.AddSPLambda(this, [this](FEntityDetailsDisplayManager*) {
-		// Update all viewports so that we respond to static mesh components (or other rendered components) being added/removed
-		ForEachViewportClient([](FEntityPrefabEditorViewportClient& Client)
-		{
-			Client.Invalidate();
-		});
+	DisplayManager->OnComponentListModified.AddSPLambda(this, [this](FEntityDetailsDisplayManager*) 
+	{
+		ForEachViewportWidgetRow([](UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle WidgetRow)
+			{
+				const FViewportInvalidationColumn* InvalidationColumn = Storage.GetColumn<FViewportInvalidationColumn>(WidgetRow);
+				if (InvalidationColumn && InvalidationColumn->OnInvalidate)
+				{
+					InvalidationColumn->OnInvalidate->Broadcast();
+				}
+				return true;
+			});
 	});
 
 	if (EntityPrefabToolkitLocals::CVarDisconnectLevelEditorHooksInPrefabEditor->GetBool() == false)
@@ -2752,39 +2781,39 @@ void FEntityPrefabToolkit::OnBuildViewportInteractions(UViewportInteractionsBeha
 
 void FEntityPrefabToolkit::AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder)
 {
-	TSharedPtr<SEditorViewport> EditorViewportWidget;
-	if (FEditorViewportClient* FocusedViewportClient = EditorModeManager->GetFocusedViewportClient())
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle WidgetRow = FindOverlayTargetViewportRow();
+	if (!DataStorage || !DataStorage->IsRowAvailable(WidgetRow))
 	{
-		EditorViewportWidget = FocusedViewportClient->GetEditorViewportWidget();
-	}
-	// Fallback in case of no focused viewport: get the first viewport
-	if (!EditorViewportWidget.IsValid() && ViewportTabContent.IsValid())
-	{
-		EditorViewportWidget = ViewportTabContent->GetFirstViewport();
+		return;
 	}
 
-	if (EditorViewportWidget)
+	if (const FViewportOverlayColumn* OverlayColumn = DataStorage->GetColumn<FViewportOverlayColumn>(WidgetRow))
 	{
-		EditorViewportWidget->AddOverlayWidget(InViewportOverlayWidget, ZOrder);
+		if (const TSharedPtr<FViewportAddOverlay> AddOverlay = OverlayColumn->AddOverlay)
+		{
+			AddOverlay->ExecuteIfBound(InViewportOverlayWidget, ZOrder);
+		}
 	}
 }
 
 void FEntityPrefabToolkit::RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget)
 {
-	TSharedPtr<SEditorViewport> EditorViewportWidget;
-	if (FEditorViewportClient* FocusedViewportClient = EditorModeManager->GetFocusedViewportClient())
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle WidgetRow = FindOverlayTargetViewportRow();
+	if (!DataStorage || !DataStorage->IsRowAvailable(WidgetRow))
 	{
-		EditorViewportWidget = FocusedViewportClient->GetEditorViewportWidget();
-	}
-	// Fallback in case of no focused viewport: get the first viewport
-	if (!EditorViewportWidget.IsValid() && ViewportTabContent.IsValid())
-	{
-		EditorViewportWidget = ViewportTabContent->GetFirstViewport();
+		return;
 	}
 
-	if (EditorViewportWidget)
+	if (const FViewportOverlayColumn* OverlayColumn = DataStorage->GetColumn<FViewportOverlayColumn>(WidgetRow))
 	{
-		EditorViewportWidget->RemoveOverlayWidget(InViewportOverlayWidget);
+		if (const TSharedPtr<FViewportRemoveOverlay> RemoveOverlay = OverlayColumn->RemoveOverlay)
+		{
+			RemoveOverlay->ExecuteIfBound(InViewportOverlayWidget);
+		}
 	}
 }
 
@@ -3192,7 +3221,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.Padding(LabelContentPadding)
 									[
 										SNew(STextBlock)
-										.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "access"))
+										.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "Access"))
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]
@@ -3283,7 +3312,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.Padding(LabelContentPadding)
 									[
 										SNew(STextBlock)
-										.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "construct access"))
+										.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "Construct Access"))
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]
@@ -3609,7 +3638,15 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		UpdateGizmoPivotLocation(QuerySelectedEntities(), QuerySelectedComponents());
 
 		// Invalidate all viewports
-		ForEachViewportClient([](FEntityPrefabEditorViewportClient& Client) { Client.Invalidate(); });
+		ForEachViewportWidgetRow([](ICoreProvider& Storage, RowHandle WidgetRow)
+			{
+				const FViewportInvalidationColumn* InvalidationColumn = Storage.GetColumn<FViewportInvalidationColumn>(WidgetRow);
+				if (InvalidationColumn && InvalidationColumn->OnInvalidate)
+				{
+					InvalidationColumn->OnInvalidate->Broadcast();
+				}
+				return true;
+			});
 
 		// Invalidate thumbnail if the thumbnail renderer is enabled
 		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityPrefabEditor.EnablePrefabThumbnails"));
@@ -3650,24 +3687,160 @@ TStatId FEntityPrefabToolkit::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FEntityPrefabToolkit, STATGROUP_Tickables);
 }
 
-void FEntityPrefabToolkit::ForEachViewportClient(TFunction<void(FEntityPrefabEditorViewportClient&)> Action)
+void FEntityPrefabToolkit::ForEachViewportWidgetRow(TFunctionRef<bool(UE::Editor::DataStorage::ICoreProvider&, UE::Editor::DataStorage::RowHandle)> Action) const
 {
-	if (ViewportTabContent)
-	{
-		FViewportTabContent::ViewportActionFunction ActionFunction = [&Action](FName Name, TSharedPtr<IEditorViewportLayoutEntity> ViewportLayoutEntity)
-		{
-			if (ViewportLayoutEntity.IsValid())
-			{
-				TSharedRef<SEntityPrefabViewport> Viewport = StaticCastSharedRef<SEntityPrefabViewport>(ViewportLayoutEntity->AsWidget());
-				if (TSharedPtr<FEntityPrefabEditorViewportClient> ViewportClient = StaticCastSharedPtr<FEntityPrefabEditorViewportClient>(Viewport->GetViewportClient()))
-				{
-					Action(*ViewportClient);
-				}
-			}
-		};
+	using namespace UE::Editor::DataStorage;
 
-		ViewportTabContent->PerformActionOnViewports(ActionFunction);
+	if (!ViewportTabContent || !DataStorage)
+	{
+		return;
 	}
+
+	const TMap<FName, TSharedPtr<IEditorViewportLayoutEntity>>* ViewportLayoutEntities = ViewportTabContent->GetViewports();
+	if (!ViewportLayoutEntities)
+	{
+		return;
+	}
+
+	for (const TPair<FName, TSharedPtr<IEditorViewportLayoutEntity>>& ViewportPair : *ViewportLayoutEntities)
+	{
+		if (!ViewportPair.Value.IsValid())
+		{
+			continue;
+		}
+
+		// Every pane of this editor is created by FEntityPrefabViewportLayout::FactoryViewport, so this cast is on our
+		// own layout entity type.
+		const TSharedPtr<FEntityPrefabViewportLayoutEntity> LayoutEntity =
+			StaticCastSharedPtr<FEntityPrefabViewportLayoutEntity>(ViewportPair.Value);
+
+		const RowHandle WidgetRow = LayoutEntity->GetWidgetRow();
+		if (DataStorage->IsRowAvailable(WidgetRow))
+		{
+			if (!Action(*DataStorage, WidgetRow))
+			{
+				return;
+			}
+		}
+	}
+}
+
+void FEntityPrefabToolkit::ConfigureViewportWidgetRow(UE::Editor::DataStorage::RowHandle WidgetRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage || !DataStorage->IsRowAvailable(WidgetRow))
+	{
+		return;
+	}
+
+	if (DataStorage->IsRowAvailable(PrefabEditorScopeRow))
+	{
+		DataStorage->SetParentScope(WidgetRow, PrefabEditorScopeRow);
+	}
+
+	// TODO: ModeManager should be stored on the scope row instead so all widgets can re-use it
+	DataStorage->AddColumn(WidgetRow, FPrefabEditorModeManagerColumn{ .ModeManager = EditorModeManager.Get() });
+	DataStorage->AddColumn(WidgetRow, FPrefabEditorPreviewSceneColumn{ .PreviewScene = AdvancedPreviewScene.Get() });
+
+	// The private channel the built-in viewport uses, because FEntityPrefabEditorViewportClient's constructor needs the
+	// concrete toolkit. A viewport from another plugin cannot see this column's type and does not need to.
+	DataStorage->AddColumn(WidgetRow, FPrefabEditorToolkitColumn{ .Toolkit = StaticCastSharedRef<FEntityPrefabToolkit>(AsShared()) });
+
+	// Lets a viewport ask this editor to frame something without needing to see FEntityPrefabToolkit.
+	FPrefabEditorFocusRequestColumn FocusRequestColumn;
+	
+	FocusRequestColumn.OnRequestFocusOnSelection = MakeShared<FPrefabFocusOnSelection>(
+		FPrefabFocusOnSelection::CreateSP(this,&FEntityPrefabToolkit::FocusOnSelection));
+	FocusRequestColumn.OnRequestFocusOnPoint = MakeShared<FPrefabFocusOnPoint>(
+		FPrefabFocusOnPoint::CreateSP(this, &FEntityPrefabToolkit::FocusOnClickedPoint));
+	
+	DataStorage->AddColumn(WidgetRow, MoveTemp(FocusRequestColumn));
+	
+	AddRootEntityColumnsToViewportWidgetRow(WidgetRow);
+}
+
+void FEntityPrefabToolkit::AddRootEntityColumnsToViewportWidgetRow(UE::Editor::DataStorage::RowHandle WidgetRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	verse::entity* Entity = RootEntity.Get();
+	if (!DataStorage || !Entity || !DataStorage->IsRowAvailable(WidgetRow))
+	{
+		return;
+	}
+
+	DataStorage->AddColumn(WidgetRow, FPrefabEditorRootEntityColumn{ .RootEntity = Entity });
+}
+
+UE::Editor::DataStorage::RowHandle FEntityPrefabToolkit::FindFocusedViewportWidgetRow() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage || !EditorModeManager)
+	{
+		return InvalidRowHandle;
+	}
+
+	const FEditorViewportClient* FocusedViewportClient = EditorModeManager->GetFocusedViewportClient();
+	if (!FocusedViewportClient)
+	{
+		return InvalidRowHandle;
+	}
+
+	const TSharedPtr<SEditorViewport> FocusedViewportWidget = FocusedViewportClient->GetEditorViewportWidget();
+	if (!FocusedViewportWidget)
+	{
+		return InvalidRowHandle;
+	}
+
+	RowHandle FocusedRow = InvalidRowHandle;
+	ForEachViewportWidgetRow([&FocusedViewportWidget, &FocusedRow](ICoreProvider& Storage, RowHandle WidgetRow)
+	{
+		if (const FViewportEditorViewportColumn* EditorViewportColumn =
+				Storage.GetColumn<FViewportEditorViewportColumn>(WidgetRow))
+		{
+			if (EditorViewportColumn->EditorViewport.Pin() == FocusedViewportWidget)
+			{
+				FocusedRow = WidgetRow;
+				return false;
+			}
+		}
+		return true;
+	});
+
+	return FocusedRow;
+}
+
+UE::Editor::DataStorage::RowHandle FEntityPrefabToolkit::FindOverlayTargetViewportRow() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage)
+	{
+		return InvalidRowHandle;
+	}
+
+	// Prefer the viewport the user is interacting with, as long as it can actually host an overlay.
+	const RowHandle FocusedRow = FindFocusedViewportWidgetRow();
+	if (DataStorage->GetColumn<FViewportOverlayColumn>(FocusedRow))
+	{
+		return FocusedRow;
+	}
+
+	RowHandle FirstOverlayRow = InvalidRowHandle;
+	ForEachViewportWidgetRow([&FirstOverlayRow](ICoreProvider& Storage, RowHandle WidgetRow)
+	{
+		if (Storage.GetColumn<FViewportOverlayColumn>(WidgetRow))
+		{
+			FirstOverlayRow = WidgetRow;
+			return false;
+		}
+		
+		return true;
+	});
+
+	return FirstOverlayRow;
 }
 
 UObject* FEntityPrefabToolkit::GetSubobjectEditorContextObject() const

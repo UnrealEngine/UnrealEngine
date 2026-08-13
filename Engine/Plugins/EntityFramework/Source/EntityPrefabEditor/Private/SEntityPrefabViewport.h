@@ -28,9 +28,16 @@ class SEntityPrefabViewport : public SAssetEditorViewport, public ICommonEditorV
 {
 public:
 	
-	SLATE_BEGIN_ARGS(SEntityPrefabViewport) {}
+	SLATE_BEGIN_ARGS(SEntityPrefabViewport)
+	 : _WidgetRow(UE::Editor::DataStorage::InvalidRowHandle)
+	 {}
 		SLATE_ARGUMENT(TSharedPtr<FEntityPrefabToolkit>, AssetEditorToolkit)
 		SLATE_ARGUMENT(FAdvancedPreviewScene*, PreviewScene)
+		/**
+		 * The TEDS UI widget row this viewport was created for.
+		 * Left invalid when the viewport was not created through TEDS UI, in which case the viewport falls back to the toolkit above.
+		 */
+		SLATE_ARGUMENT(UE::Editor::DataStorage::RowHandle, WidgetRow)
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
@@ -38,6 +45,11 @@ public:
 	virtual ~SEntityPrefabViewport() override;
 
 	FReply ProcessCommandBindings(const FKeyEvent& InKeyEvent);
+	
+	/** Marks this viewport for redraw: invalidates the client's scene and makes sure Slate ticks this widget. */
+	void RequestRedraw();
+	/** Sets up this viewport's interaction behaviours. Called once the editor hosting the viewport has initialized. */
+	void InitializeViewportInteraction();
 
 	// ~ICommonEditorViewportToolbarInfoProvider interface
 	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
@@ -80,6 +92,9 @@ private:
 
 	/** Asset editor toolkit we are embedded in */
 	TWeakPtr<FEntityPrefabToolkit> AssetEditorToolkitPtr;
+
+	/** TEDS UI widget row for this viewport, or InvalidRowHandle when not created through a widget purpose. */
+	UE::Editor::DataStorage::RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** Editor Scope Tree row for this viewport, parented to the prefab editor scope. */
 	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;

@@ -41,7 +41,10 @@ public:
 	*/
 	UNREALED_API void SetViewportConfiguration(const FName& ConfigurationName) override;
 
-	UNREALED_API TSharedPtr<SEditorViewport> GetFirstViewport();
+	/**
+	 * @return the first viewport in the active layout, or null if the layout holds no widget that is an SEditorViewport.
+	 */
+	UNREALED_API virtual TSharedPtr<SEditorViewport> GetFirstViewport();
 
 	UNREALED_API void UpdateViewportTabWidget();
 

@@ -3,20 +3,26 @@
 #pragma once
 
 #include "AssetEditorViewportLayout.h"
+#include "DataStorage/Handles.h"
 
 #include "CoreMinimal.h"
 
-class SAssetEditorViewport;
-class SEntityPrefabViewport;
-
+/**
+ * A single viewport pane of the Entity Prefab Editor.
+ *
+ * The widget is held as a plain SWidget: it comes out of the "PrefabEditor.Viewport" widget purpose and may be any
+ * widget at all. Everything this entity has to do to it goes through a capability column on WidgetRow, so nothing here
+ * assumes the widget is an SEntityPrefabViewport - or even an SEditorViewport.
+ */
 class FEntityPrefabViewportLayoutEntity : public IEditorViewportLayoutEntity
 {
 public:
-	FEntityPrefabViewportLayoutEntity(TSharedPtr<SAssetEditorViewport> InEntityViewport);
+	FEntityPrefabViewportLayoutEntity(TSharedRef<SWidget> InViewportWidget, UE::Editor::DataStorage::RowHandle InWidgetRow);
 
-	TSharedRef<SEntityPrefabViewport> AsEntityPrefabViewport() const
+	/** The TEDS UI widget row of this pane's viewport, or InvalidRowHandle if it was not created through a purpose. */
+	UE::Editor::DataStorage::RowHandle GetWidgetRow() const
 	{
-		return EntityViewport;
+		return WidgetRow;
 	}
 
 	// IEditorViewportLayoutEntity
@@ -29,5 +35,8 @@ public:
 
 protected:
 	/** This entity's viewport */
-	TSharedRef<SEntityPrefabViewport> EntityViewport;
+	TSharedRef<SWidget> ViewportWidget;
+
+	/** TEDS UI widget row carrying this viewport's context and capability columns. */
+	UE::Editor::DataStorage::RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
 };

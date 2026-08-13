@@ -17,27 +17,34 @@
 #include "AdvancedPreviewSceneMenus.h"
 #include "PreviewProfileController.h"
 #include "ToolMenus.h"
+#include "PrefabEditorViewportContextColumns.h"
 #include "Viewports.h"
 
 #define LOCTEXT_NAMESPACE "EntityPrefabViewport"
 
 namespace UE::Editor::EntityPrefabViewport_Private
 {
-	
-static DataStorage::RowHandle GetDragAndDropTarget(const FEditorViewportClient& ViewportClient)
+
+/**
+ * Resolves the row of the prefab's root entity, which is what a drag and drop over the viewport targets when it is not
+ * tracing against anything.
+ * WidgetRow is the viewport's TEDS UI widget row; it carries the root entity from FPrefabEditorRootEntityColumn.
+ */
+static DataStorage::RowHandle GetDragAndDropTarget(DataStorage::RowHandle WidgetRow)
 {
 	using namespace UE::Editor::DataStorage;
 
+	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-	if (!Compatibility)
+	if (!Storage || !Compatibility)
 	{
 		return InvalidRowHandle;
 	}
 
 	// Get the opened entity prefab root.
-	if (TSharedPtr<const FEntityPrefabToolkit> Toolkit = static_cast<const FEntityPrefabEditorViewportClient&>(ViewportClient).GetToolkit())
+	if (const FPrefabEditorRootEntityColumn* RootEntityColumn = Storage->GetColumn<FPrefabEditorRootEntityColumn>(WidgetRow))
 	{
-		if (const verse::entity* RootEntity = Toolkit->GetRootEntity())
+		if (const verse::entity* RootEntity = RootEntityColumn->RootEntity.Get())
 		{
 			return Compatibility->FindRowWithCompatibleObjectExplicit(RootEntity);
 		}
@@ -45,13 +52,14 @@ static DataStorage::RowHandle GetDragAndDropTarget(const FEditorViewportClient& 
 
 	return InvalidRowHandle;
 }
-	
+
 }
 
 void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs)
 {
 	PreviewScene = InArgs._PreviewScene;
 	AssetEditorToolkitPtr = InArgs._AssetEditorToolkit;
+	WidgetRow = InArgs._WidgetRow;
 
 	SAssetEditorViewport::Construct(SAssetEditorViewport::FArguments(), InViewportConstructionArgs);
 
@@ -65,8 +73,13 @@ void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEdit
 	if (ViewportClient)
 	{
 		ViewportClient->SetViewportWidget(SharedThis(this));
-		DropHandler = MakeUnique<UE::Editor::FViewportDropHandler>(ViewportClient.ToSharedRef(), UE::Editor::EntityPrefabViewport_Private::GetDragAndDropTarget);
-	
+		ViewportClient->SetWidgetRow(WidgetRow);
+		DropHandler = MakeUnique<UE::Editor::FViewportDropHandler>(ViewportClient.ToSharedRef(),
+			[WidgetRow = WidgetRow](const FEditorViewportClient&)
+			{
+				return UE::Editor::EntityPrefabViewport_Private::GetDragAndDropTarget(WidgetRow);
+			});
+
 		if (InViewportConstructionArgs.ViewportType == LVT_Perspective)
 		{
 			ViewportClient->bUsingOrbitCamera = true;
@@ -85,6 +98,26 @@ void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEdit
 		AddMetadata(MakeWidgetScopeMetaData(ScopeRow));
 	}
 }
+
+void SEntityPrefabViewport::RequestRedraw()
+{
+	if (ViewportClient)
+	{
+		ViewportClient->Invalidate();
+	}
+	// Also make sure Slate keeps ticking this widget, otherwise a non-realtime viewport will not get around to painting
+	// the redrawn scene.
+	Invalidate();
+}
+
+void SEntityPrefabViewport::InitializeViewportInteraction()
+{
+	if (ViewportClient)
+	{
+		ViewportClient->InitializeViewportInteraction();
+	}
+}
+
 
 SEntityPrefabViewport::SEntityPrefabViewport()
 {
@@ -208,6 +241,22 @@ TSharedPtr<SWidget> SEntityPrefabViewport::BuildViewportToolbar()
 
 void SEntityPrefabViewport::OnFocusViewportToSelection()
 {
+	using namespace UE::Editor::DataStorage;
+
+	if (const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (const FPrefabEditorFocusRequestColumn* FocusColumn = Storage->GetColumn<FPrefabEditorFocusRequestColumn>(WidgetRow))
+		{
+			if (TSharedPtr<FPrefabFocusOnSelection> OnRequestFocusOnSelection = FocusColumn->OnRequestFocusOnSelection)
+			{
+				OnRequestFocusOnSelection->ExecuteIfBound(GetViewportClient().Get());
+				return;
+			}
+		}
+	}
+
+	// The viewport was not created through the "PrefabEditor.Viewport" purpose, or the editor hosting it has not
+	// published a focus request delegate yet.
 	if (TSharedPtr<FEntityPrefabToolkit> AssetEditorToolkit = AssetEditorToolkitPtr.Pin())
 	{
 		AssetEditorToolkit->FocusOnSelection(GetViewportClient().Get());

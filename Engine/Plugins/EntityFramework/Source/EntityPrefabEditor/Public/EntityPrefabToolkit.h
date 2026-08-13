@@ -10,6 +10,7 @@
 #include "SceneOutlinerFwd.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectSaveContext.h"
 
@@ -148,9 +149,13 @@ public:
 
 	UE_EXPERIMENTAL(5.8, "This function exists as a fallback while new gizmos are rolled out, and will be removed when they are no longer able to be toggled")
 	bool AreNewGizmosEnabled() const;
-
-	// Helper to iterate over all viewport client
-	void ForEachViewportClient(TFunction<void(FEntityPrefabEditorViewportClient&)> Action);
+	
+	/**
+	 * Runs Action for the TEDS UI widget row of every viewport pane of this editor. The viewport widget in the prefab editor
+	 * is interacted with through capability columns on the widget row.
+	 * Return true from the delgate to continue exectution, false to stop.
+	 */
+	void ForEachViewportWidgetRow(TFunctionRef<bool(UE::Editor::DataStorage::ICoreProvider&, UE::Editor::DataStorage::RowHandle)> Action) const;
 
 protected:
 
@@ -245,6 +250,31 @@ private:
 
 	// Called when any package is saved. Used to refresh the Outliner if the prefab is auto-saved
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
+
+	/**
+	 * Puts this editor's context columns on a viewport's widget row and parents that row to the prefab editor's scope.
+	 * Called by the viewport layout while a pane is being created, before the viewport widget is constructed.
+	 */
+	void ConfigureViewportWidgetRow(UE::Editor::DataStorage::RowHandle WidgetRow);
+
+	/**
+	 * Puts the columns that describe the prefab's root entity on a viewport's widget row.
+	 *
+	 * Separate from ConfigureViewportWidgetRow because the root entity does not exist yet when a viewport is created: it
+	 * is assigned in PostInitAssetEditor, which then calls this for every viewport row that already exists.
+	 */
+	void AddRootEntityColumnsToViewportWidgetRow(UE::Editor::DataStorage::RowHandle WidgetRow);
+
+	/**
+	 * @return the widget row of the viewport the user is interacting with, or InvalidRowHandle if none is.
+	 *
+	 * A viewport client only knows its own widget, so the match is made by widget, which means this only ever finds
+	 * viewports that are SEditorViewports and so publish FViewportEditorViewportColumn.
+	 */
+	UE::Editor::DataStorage::RowHandle FindFocusedViewportWidgetRow() const;
+
+	/** @return the widget row of the viewport an overlay widget should go on, or InvalidRowHandle if there is none. */
+	UE::Editor::DataStorage::RowHandle FindOverlayTargetViewportRow() const;
 
 public:
 	UE_API bool CanDuplicateSelectedEntities() const;

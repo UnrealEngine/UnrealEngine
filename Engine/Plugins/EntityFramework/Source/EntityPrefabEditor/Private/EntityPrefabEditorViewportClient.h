@@ -4,10 +4,12 @@
 
 #include <EntityPrefab.h>
 
+#include "DataStorage/Handles.h"
 #include "EditorViewportClient.h"
 #include "EntityPrefabEditorMenuContext.h"
 
 class FEntityPrefabToolkit;
+class FEntityPrefabViewportLayout;
 class FPreviewScene;
 class SEditorViewport;
 class AActor;
@@ -32,9 +34,18 @@ public:
 	virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) override;
 	// End: FEditorViewportClient interface
 
-	// Need this setter because our viewport widget actually gets constructed after we do, 
+	// Need this setter because our viewport widget actually gets constructed after we do,
 	// so it can't be passed into constructor.
 	void SetViewportWidget(TSharedPtr<SEditorViewport> ViewportWidget) { EditorViewportWidget = ViewportWidget; }
+
+	/**
+	 * Provide the TEDS row that corresponds to this viewport client. Needs a setter for the same reason as SetViewportWidget above.
+	 */
+	void SetWidgetRow(UE::Editor::DataStorage::RowHandle InWidgetRow)
+	{
+		WidgetRow = InWidgetRow;
+	}
+
 	void InitializeViewportInteraction();
 
 	TSharedPtr<FEntityPrefabToolkit> GetToolkit() const { return AssetEditorToolkit.Pin(); }
@@ -56,6 +67,10 @@ private:
 
 	/** Weak pointer back to asset editor we are embedded in */
 	TWeakPtr<FEntityPrefabToolkit> AssetEditorToolkit;
+
+	/** This client's TEDS UI widget row. */
+	UE::Editor::DataStorage::RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
+	
 	TSharedPtr<UEntityPrefabEditorMenuContext::FViewportClickInformation> LastClickInfo;
 
 	/** Pointer to currently active transaction */
