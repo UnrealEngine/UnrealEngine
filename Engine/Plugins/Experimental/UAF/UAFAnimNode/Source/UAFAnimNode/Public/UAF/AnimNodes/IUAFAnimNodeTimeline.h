@@ -31,8 +31,11 @@ namespace UE::UAF
 		float Offset = 0;
 	};
 	
+	USTRUCT(BlueprintType)
 	struct FPhaseValue
 	{
+		GENERATED_BODY()
+
 	public:
 		FPhaseValue() = default;
 		FPhaseValue(float InValue) :
@@ -64,32 +67,49 @@ namespace UE::UAF
 		UAFANIMNODE_API	static FPhaseValue Lerp(FPhaseValue PhaseValueA, FPhaseValue PhaseValueB, float AlphaValue);
 
 	private:
-		float Value = 0.f; 
+		// Reflected only for pin plumbing and serialization: authoring these directly would let a
+		// user break the value/validity invariant that SetValue maintains
+		UPROPERTY()
+		float Value = 0.f;
+
+		UPROPERTY()
 		bool bIsValid = false;
 	};
-	
+
+	USTRUCT(BlueprintType)
 	struct FUAFAnimNodeTimelineState
 	{
+		GENERATED_BODY()
+
 		// todo: all these properties should be private with public getter/setters to enable property deprecation in future
-		
+
 		// Current Absolute time in Seconds
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		float CurrentTime = 0;
-		
+
 		// Length of Timeline in Seconds
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		float Duration = 0;
-		
+
 		// Current Phase in Cycles
 		// One unit of phase is one logical loop cycle of animation - where a fractional part of a cycle is expected to roughly match that same ration through another cycle.
 		//     For example, Phase = 0.3 matches Phase = 2.3 for synchronization purposes
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		FPhaseValue CurrentPhase;
-		
+
 		// Rate of change of Phase / Second around the current time in this timeline
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		FPhaseValue PhaseVelocity;
-		
+
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		bool bIsLooping = false;
+
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		bool bHasLooped = false;
+
+		UPROPERTY(EditAnywhere, Category="Timeline")
 		bool bHasFinished = false;
-		
+
 		// Combine two Timeline States using a float AlphaValue (0-1)
 		// float values will be blended based on AlphaValue, bools will be combined with OR 
 		UAFANIMNODE_API static void Combine(const FUAFAnimNodeTimelineState& TimelineStateA, const FUAFAnimNodeTimelineState& TimelineStateB, float AlphaValue, FUAFAnimNodeTimelineState& OutTimelineState);

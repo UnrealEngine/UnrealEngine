@@ -12,6 +12,7 @@
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "Factory/SystemFactory.h"
@@ -32,6 +33,14 @@ public:
 		};
 
 		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
+		
+		static UScriptStruct* const AllowedStructTypes[] =
+		{
+			FUAFAnimNodeTimelineState::StaticStruct(),
+			FPhaseValue::StaticStruct()
+		};
+
+		FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);
 
 		SequencePath = FUAFAnimNodeFactory::RegisterAsset(UAnimSequence::StaticClass(),
 			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)

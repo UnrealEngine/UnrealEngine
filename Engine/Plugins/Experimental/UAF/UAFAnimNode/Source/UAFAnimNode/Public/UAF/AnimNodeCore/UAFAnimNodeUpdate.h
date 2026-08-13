@@ -87,8 +87,11 @@ namespace UE::UAF
 		// Returns the currently applied play rate when computing the delta time
 		[[nodiscard]] float GetPlayRate() const;
 
-		// Returns the total blend weight of the node currently updating 
+		// Returns the total blend weight of the node currently updating
 		[[nodiscard]] float GetTotalWeight() const;
+
+		// Returns the node the update traversal is currently visiting, or nullptr outside of a traversal
+		[[nodiscard]] const FUAFAnimNode* GetCurrentActiveNode() const;
 
 		// Pushes a new play rate scale on top of the stack
 		// Nodes must only push during their PreUpdate but the context owner can push at any time
@@ -314,14 +317,14 @@ namespace UE::UAF
 
 		TArray<FUAFAnimNode*> NodesPendingDestruction;
 
+		// The node the traversal is currently visiting, only valid within an update pass
+		FUAFAnimNode* CurrentActiveNode = nullptr;
+
 #if DO_CHECK
 		void EnsureTraversalStacksAreEmpty();
 		void EnsureTraversalStacksArePopped();
 		UE_API bool IsNodePreUpdating(FUAFAnimNode* AnimNode);
 		UE_API bool IsNodePostUpdating(FUAFAnimNode* AnimNode);
-
-		// The currently active node during traversal
-		FUAFAnimNode* CurrentActiveNode = nullptr;
 
 		// Debug counter used to enforce invariants
 		uint32 UpdateCounter = 0;
@@ -536,6 +539,11 @@ namespace UE::UAF
 	inline float FUAFAnimGraphUpdateContext::GetTotalWeight() const
 	{
 		return WeightStackTop.Weight;
+	}
+
+	inline const FUAFAnimNode* FUAFAnimGraphUpdateContext::GetCurrentActiveNode() const
+	{
+		return CurrentActiveNode;
 	}
 
 	inline FUAFStackAllocator& FUAFAnimGraphUpdateContext::GetStackAllocator()
