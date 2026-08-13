@@ -9,11 +9,16 @@
 #include "HAL/MallocBinned3.h"
 #include "HAL/MallocMimalloc.h"
 #include "HAL/MallocAnsi.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMutex.h"
 #include "unistd.h"
 #include <jni.h>
 #include <sys/sysinfo.h>
 #include <sys/mman.h>
+#include <malloc.h>
+#ifndef M_DECAY_TIME
+#	define M_DECAY_TIME (-100)
+#endif
 #if !UE_BUILD_SHIPPING
 #include <linux/prctl.h> 
 #include <sys/prctl.h>
@@ -463,6 +468,9 @@ FMalloc* FAndroidPlatformMemory::BaseAllocator()
 
 	FPlatformMemoryStats Stats = FAndroidPlatformMemory::GetStats();
 	FPlatformMemory::ProgramSize = Stats.UsedPhysical;
+
+	// bionic decay time: 0 = return freed memory to the OS ASAP (trims on free), 1 = allocator decides the delay.
+	mallopt(M_DECAY_TIME, AGGRESSIVE_MEMORY_SAVING);
 
 #if FORCE_ANSI_ALLOCATOR
 	return (Instance = new FMallocAnsi());

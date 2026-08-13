@@ -6,7 +6,17 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeLock.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
 
+#if UE_MBC_ALLOW_RUNTIME_TWEAKING
+float GCachedOSPageAllocatorTrimTime = UE_DEFAULT_GCachedOSPageAllocatorTrimTime;
+static FAutoConsoleVariableRef GCachedOSPageAllocatorTrimTimeCVar(
+	TEXT("CachedOSPageAllocator.TrimTime"),
+	GCachedOSPageAllocatorTrimTime,
+	TEXT("Idle seconds before a cached large OS page block is returned to the OS on Trim; <= 0 disables aging.")
+);
+#endif
 
 void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, FFreePageBlock* First, FFreePageBlock* Last, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, UE::FPlatformRecursiveMutex* Mutex)
 {
@@ -123,6 +133,7 @@ void FCachedOSPageAllocator::FreeImpl(void* Ptr, SIZE_T Size, uint32 NumCacheBlo
 
 	First[FreedPageBlocksNum].Ptr      = Ptr;
 	First[FreedPageBlocksNum].ByteSize = Size;
+	First[FreedPageBlocksNum].LastUsedTime = (float)FPlatformTime::Seconds();
 
 	CachedTotal += Size;
 	++FreedPageBlocksNum;
@@ -143,4 +154,31 @@ void FCachedOSPageAllocator::FreeAllImpl(FFreePageBlock* First, uint32& FreedPag
 		}
 		FPlatformMemory::BinnedFreeToOS(FreePtr, FreeSize);
 	}
+}
+
+void FCachedOSPageAllocator::TrimOldBlocksImpl(FFreePageBlock* First, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal)
+{
+	const double NowSeconds = FPlatformTime::Seconds();
+	const double IdleThresholdSeconds = GCachedOSPageAllocatorTrimTime;
+
+	// Remove-if compaction: keep blocks used within the idle window (preserving order), return aged-out ones to the OS.
+	uint32 WriteIdx = 0;
+	for (uint32 ReadIdx = 0; ReadIdx < FreedPageBlocksNum; ++ReadIdx)
+	{
+		FFreePageBlock& Block = First[ReadIdx];
+		if ((NowSeconds - Block.LastUsedTime) > IdleThresholdSeconds)
+		{
+			CachedTotal -= Block.ByteSize;
+			FPlatformMemory::BinnedFreeToOS(Block.Ptr, Block.ByteSize);
+		}
+		else
+		{
+			if (WriteIdx != ReadIdx)
+			{
+				First[WriteIdx] = Block;
+			}
+			++WriteIdx;
+		}
+	}
+	FreedPageBlocksNum = WriteIdx;
 }

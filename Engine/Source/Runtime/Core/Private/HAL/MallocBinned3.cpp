@@ -12,6 +12,7 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/MallocBinnedCommonUtils.h"
+#include "HAL/PlatformTime.h"
 
 #if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
 #	include "HAL/Allocators/CachedOSPageAllocator.h"
@@ -1067,6 +1068,14 @@ void FMallocBinned3::Trim(bool bTrimThreadCaches)
 		UE::TUniqueLock Lock(ExternalAllocMutex);
 		GetCachedOSPageAllocator().FreeAll();
 		LargeAllocsCacheEnabledState.store(EMB3CacheState::Trimmed, std::memory_order_relaxed);
+	}
+#endif
+
+#if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
+	if (GCachedOSPageAllocatorTrimTime > 0.0f)
+	{
+		UE::TUniqueLock Lock(ExternalAllocMutex);
+		GetCachedOSPageAllocator().TrimOldBlocks();
 	}
 #endif
 }
