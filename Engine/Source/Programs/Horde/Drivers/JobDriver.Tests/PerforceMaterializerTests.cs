@@ -362,13 +362,10 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		// final sync then skips those files. The fix must clear the have records for unrecognised view
 		// paths so the final sync restores them, without wiping or full-resyncing the workspace.
 		//
-		// COVERAGE NOTE: this sets StreamView = null, which exercises only the upgrade/no-previous-view
-		// fallback branch (!havePreviousView). The current-vs-previous view diff (import @CL changed,
-		// pinned<->unpinned, new pinned/unpinned import, removed path) is NOT covered here - the FooMain
-		// fixture has no @CL imports, so those branches can't be driven without an import-bearing fixture
-		// stream. Pin extraction / precedence / hash stability are covered by the ParseIncludeEntries_*
-		// and ComputeStreamViewHash_* unit tests below. TODO: add an import-bearing fixture to cover the
-		// remaining reconciliation branches end-to-end.
+		// COVERAGE NOTE: this sets StreamView = null and specifically exercises the upgrade/no-previous-
+		// view fallback branch (!havePreviousView). The import-bearing fixture test below separately drives
+		// the real ChangeView command sequence for forward/backward pin moves and pin add/remove transitions.
+		// Newly-added/removed view paths remain covered by the existing unpinned tests and pure helpers.
 		CancellationToken ct = CancellationToken.None;
 		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
 
@@ -407,6 +404,80 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 
 		File.Delete(markerPath);
 		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+	}
+
+	[TestMethod]
+	public async Task Sync_EdgeRecreation_ChangeViewPinTransitions_ReconcileDiskExactly_Async()
+	{
+		// Exercise the real production data shape and p4 command sequence: pins exist only in ChangeView,
+		// the client is recreated with an empty have table, and the workspace files survive the edge hop.
+		// The fixture history deliberately contains adds, deletes, edits, and a rename across CL 4 -> 9.
+		CancellationToken ct = CancellationToken.None;
+		string streamName = $"//Foo/PinReconcile-{TestGuid}";
+		const string Identifier = "pin-reconcile";
+		const string MarkerFile = "_pin_reconcile_marker.txt";
+		PerforceMaterializer? pm = null;
+
+		async Task RecreateAtPinAsync(long? pin, int expectedWorkspaceCl, bool simulateLegacyState = false)
+		{
+			Assert.IsNotNull(pm);
+			await pm.FinalizeAsync(ct);
+			if (simulateLegacyState)
+			{
+				PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+				Assert.IsNotNull(state);
+				state = state with
+				{
+					StreamChangeView = null,
+					StreamViewHash = PerforceMaterializer.ComputeStreamViewHash(state.StreamView),
+				};
+				string stateFilePath = Path.Join(pm.BaseDir.FullName, "State.json");
+				await File.WriteAllTextAsync(stateFilePath, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }), ct);
+			}
+			await pm.DeleteClientForTestAsync(ct); // new edge/client starts with no have table
+			pm.Dispose();
+			pm = null;
+
+			await UpdatePinnedTestStreamAsync(streamName, pin, ct);
+			pm = CreatePm(streamName, identifier: Identifier);
+			await pm.SyncAsync(9, -1, new SyncOptions { RemoveUntracked = false }, ct);
+
+			HashSet<WorkspaceFile> actualFiles = PerforceSnapshot.GetLocalFileSet(pm.SyncDir.FullName);
+			Assert.AreEqual(1, actualFiles.RemoveWhere(x => x.Path == MarkerFile));
+			HashSet<WorkspaceFile> expectedFiles = PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(expectedWorkspaceCl).Files;
+			WorkspaceSnapshot.AssertFileSets(actualFiles, expectedFiles);
+		}
+
+		try
+		{
+			await UpdatePinnedTestStreamAsync(streamName, 4, ct);
+			pm = CreatePm(streamName, identifier: Identifier);
+			await pm.SyncAsync(9, -1, new SyncOptions { RemoveUntracked = false }, ct);
+			PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(4).AssertDepotFiles(pm.SyncDir.FullName);
+			await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, MarkerFile), "marker", ct);
+
+			await RecreateAtPinAsync(9, 9, simulateLegacyState: true); // one-time upgrade decontamination
+			await RecreateAtPinAsync(4, 4);    // rollback: stale shared.h/moredata.txt must be deleted
+			await RecreateAtPinAsync(9, 9);    // forward pin move with a known previous ChangeView
+			await RecreateAtPinAsync(4, 4);    // rollback: stale shared.h/moredata.txt must be deleted
+			await RecreateAtPinAsync(null, 9); // pin removed: common.h must be deleted, newer files fetched
+			await RecreateAtPinAsync(4, 4);    // pin added below marker: same exact rollback repair
+		}
+		finally
+		{
+			if (pm != null)
+			{
+				try
+				{
+					await pm.DeleteClientForTestAsync(ct);
+				}
+				finally
+				{
+					pm.Dispose();
+				}
+			}
+			await DeleteTestStreamAsync(streamName, ct);
+		}
 	}
 
 	[TestMethod]
@@ -802,6 +873,259 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		Assert.AreEqual(string.Empty, PerforceMaterializer.ComputeStreamViewHash(null), "Null view hashes to empty");
 	}
 
+	[TestMethod]
+	public void ParseChangeViewEntries_ExtractsPinsFromChangeViewLines()
+	{
+		// Real "p4 stream -o -v" output: View lines carry no revision specs. Each pinned import,
+		// including inherited pins, is one single-token ChangeView line "//depot/path/...@CL".
+		const long BigCl = 5_000_000_000L; // > int.MaxValue (~2.1B)
+		List<string> changeView =
+		[
+			"//UE5/Release/...@12345678",
+			$"//UE5/Big/...@{BigCl}",
+			"//UE5/Lib/...@ReleaseLabel",   // non-numeric revspec - skipped (still hashed raw)
+			"NotADepotPath@123",            // malformed - skipped
+		];
+
+		List<(string SyncPath, long? PinnedCl)> entries = PerforceMaterializer.ParseChangeViewEntries(changeView);
+
+		// Non-numeric and malformed lines must be skipped.
+		Assert.AreEqual(2, entries.Count);
+		Assert.AreEqual("//UE5/Release/...", entries[0].SyncPath);
+		Assert.AreEqual(12345678L, entries[0].PinnedCl);
+		Assert.AreEqual("//UE5/Big/...", entries[1].SyncPath);
+		// Changelists above int.MaxValue must not be silently dropped.
+		Assert.AreEqual(BigCl, entries[1].PinnedCl);
+		// A null ChangeView parses to empty.
+		Assert.AreEqual(0, PerforceMaterializer.ParseChangeViewEntries(null).Count);
+	}
+
+	[TestMethod]
+	public void ComputeStreamViewHash_ChangesWhenChangeViewPinChanges()
+	{
+		// A production pin move leaves the View bit-identical; only ChangeView differs. If the hash
+		// ignored ChangeView, streamViewChanged would stay false and the edge-swap reconcile would
+		// never run.
+		List<string> view = ["//UE5/Release/... ..."];
+		List<string> changeViewA = ["//UE5/Release/...@12345678"];
+		List<string> changeViewB = ["//UE5/Release/...@12345999"];
+
+		string hashA = PerforceMaterializer.ComputeStreamViewHash(view, changeViewA);
+		string hashB = PerforceMaterializer.ComputeStreamViewHash(view, changeViewB);
+
+		// A pin move visible only in ChangeView must change the view hash, stably.
+		Assert.AreNotEqual(hashA, hashB);
+		Assert.AreEqual(hashA, PerforceMaterializer.ComputeStreamViewHash(view, changeViewA));
+
+		// Back-compat: streams without pinned imports must hash identically to the View-only format, so the
+		// fleet's unpinned workspaces see no spurious view-change (and no re-sync) on upgrade.
+		Assert.AreEqual(PerforceMaterializer.ComputeStreamViewHash(view), PerforceMaterializer.ComputeStreamViewHash(view, []));
+		Assert.AreEqual(string.Empty, PerforceMaterializer.ComputeStreamViewHash(null, null));
+		// A pinned stream with no view mapping must still produce a hash.
+		Assert.AreNotEqual(string.Empty, PerforceMaterializer.ComputeStreamViewHash(null, changeViewA));
+	}
+
+	[TestMethod]
+	public void ChangeViewPins_TakePrecedenceOverUnpinnedViewMappings()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// Shape of a real pinned virtual stream as "p4 stream -o -v" reports it (paths de-branded):
+		// no View line carries a revision spec, and both pins, including the far-future sentinel on
+		// a nested subtree, appear only in ChangeView.
+		List<string> view =
+		[
+			"//Depot/Dev-Stable/... ...",
+			"-//Other/Main/_/_/Project/Extras/... Project/Extras/...",
+			"//Depot/Dev-Stable/Project/Extras/Build/... Project/Extras/Build/...",
+			"//Depot/Feature/... Project/Extras/Feature/...",
+		];
+		List<string> changeView =
+		[
+			"//Depot/Dev-Stable/...@12345678",
+			"//Depot/Dev-Stable/Project/Extras/Build/...@999999999",
+		];
+
+		// Production append order: View entries first, ChangeView pins last, so the last-wins collapse lets
+		// a pin override the same path's unpinned View mapping.
+		Dictionary<string, long?> map = PerforceMaterializer.ToLastWinsMap(
+			pm.ParseIncludeEntriesForTest(view).Concat(PerforceMaterializer.ParseChangeViewEntries(changeView)));
+
+		// Three included view paths (the exclusion is skipped); the pins add no keys of their own.
+		Assert.AreEqual(3, map.Count);
+		Assert.AreEqual(12345678L, map["//Depot/Dev-Stable/..."]);
+		Assert.AreEqual(999999999L, map["//Depot/Dev-Stable/Project/Extras/Build/..."]);
+		Assert.IsNull(map["//Depot/Feature/..."]);
+
+		// Pin the ordering contract SyncAsync depends on: appending the pins FIRST loses them in the
+		// collapse and the pinned root import reads back as unpinned.
+		Dictionary<string, long?> wrongOrder = PerforceMaterializer.ToLastWinsMap(
+			PerforceMaterializer.ParseChangeViewEntries(changeView).Concat(pm.ParseIncludeEntriesForTest(view)));
+		Assert.IsNull(wrongOrder["//Depot/Dev-Stable/..."]);
+	}
+
+	[TestMethod]
+	public void GetPinTransitionCorrection_ClampsSnapshotsToWhatCanBeOnDisk()
+	{
+		// Ordinary pin move, both pins below the workspace marker.
+		Assert.AreEqual((100L, 200L, false), PerforceMaterializer.GetPinTransitionCorrection(100, 200, 5000));
+
+		// Both pins are above the marker (production carries a far-future sentinel): neither can put files
+		// beyond the marker on disk, so the blanket flush already describes the previous snapshot exactly.
+		Assert.AreEqual((5000L, 5000L, false), PerforceMaterializer.GetPinTransitionCorrection(999999999, 1000000000, 5000));
+
+		// Adding a pin above the marker and removing a pin below it are expressed with null pin values.
+		Assert.AreEqual((5000L, 5000L, false), PerforceMaterializer.GetPinTransitionCorrection(null, 6000, 5000));
+		Assert.AreEqual((4000L, 5000L, false), PerforceMaterializer.GetPinTransitionCorrection(4000, null, 5000));
+	}
+
+	[TestMethod]
+	public void GetPinTransitionCorrection_RequiresExactForceSyncWhenNewSnapshotIsOlder()
+	{
+		Assert.AreEqual((4000L, 3000L, true), PerforceMaterializer.GetPinTransitionCorrection(4000, 3000, 5000));
+
+		// Same rollback with the old pin above the marker: disk is capped at the marker, still above the pin.
+		Assert.AreEqual((5000L, 4999L, true), PerforceMaterializer.GetPinTransitionCorrection(999999999, 4999, 5000));
+
+		// Adding a pin below an unpinned workspace marker is also a backward effective transition.
+		Assert.AreEqual((5000L, 3000L, true), PerforceMaterializer.GetPinTransitionCorrection(null, 3000, 5000));
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForAddedPins_RecognizesPinInheritedOnPreviouslyMappedSubtree()
+	{
+		List<(string SyncPath, long? PinnedCl)> previousViewEntries = [("//Depot/Dev-Stable/...", null)];
+		Dictionary<string, long?> previousEntries = PerforceMaterializer.ToLastWinsMap(previousViewEntries);
+
+		PerforceMaterializer.AddUnpinnedEntriesForAddedPins(
+			previousEntries,
+			previousViewEntries,
+			[("//Depot/Dev-Stable/Project/Build/...", 12345678L), ("//Depot/New/...", 22222222L)]);
+
+		// The inherited subtree was already on disk through the broader mapping and must transition from
+		// unpinned. The unrelated pin is a genuinely new import and must remain absent from the old map.
+		Assert.IsTrue(previousEntries.ContainsKey("//Depot/Dev-Stable/Project/Build/..."));
+		Assert.IsNull(previousEntries["//Depot/Dev-Stable/Project/Build/..."]);
+		Assert.IsFalse(previousEntries.ContainsKey("//Depot/New/..."));
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForAddedPins_SiblingNamePrefixDoesNotEstablishCoverage()
+	{
+		// "//Depot/Dev" (a single-file mapping, no "/...") is a string prefix of the pin path but not
+		// an ancestor segment. False coverage would route the new import into the existing-transition
+		// branch, which does nothing when the pin is above the marker and leaves poisoned have records.
+		List<(string SyncPath, long? PinnedCl)> previousViewEntries = [("//Depot/Dev", null)];
+		Dictionary<string, long?> previousEntries = PerforceMaterializer.ToLastWinsMap(previousViewEntries);
+
+		PerforceMaterializer.AddUnpinnedEntriesForAddedPins(
+			previousEntries, previousViewEntries, [("//Depot/Development/...", 12345678L)]);
+
+		Assert.IsFalse(previousEntries.ContainsKey("//Depot/Development/..."));
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForRemovedPins_SiblingNamePrefixDoesNotEstablishCoverage()
+	{
+		// Same segment-boundary rule on the removed-pin side: a false "still covered" match would both
+		// skip the removed-path cleanup and land the reconcile in the inert disk-already-matches branch,
+		// permanently orphaning the removed import's files on disk.
+		List<(string SyncPath, long? PinnedCl)> currentViewEntries = [("//Depot/Dev", null)];
+		List<(string SyncPath, long? PinnedCl)> currentEntries = [.. currentViewEntries];
+
+		PerforceMaterializer.AddUnpinnedEntriesForRemovedPins(
+			currentEntries, currentViewEntries, [], [("//Depot/Development/...", 12345678L)]);
+
+		Assert.AreEqual(1, currentEntries.Count);
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForRemovedPins_SynthesizesUnpinnedEntryForStillMappedImport()
+	{
+		// A dropped pin leaves no trace on the current side: the View is unchanged and the path vanishes
+		// from ChangeView. Without a synthesized unpinned entry, removed-path cleanup would delete the
+		// subtree and re-download it.
+		List<(string SyncPath, long? PinnedCl)> currentEntries =
+		[
+			("//Depot/Dev-Stable/...", null),
+			("//Depot/Feature/...", null),
+		];
+
+		PerforceMaterializer.AddUnpinnedEntriesForRemovedPins(currentEntries, currentEntries.ToList(), [], [("//Depot/Dev-Stable/...", 12345678L)]);
+
+		Assert.AreEqual(3, currentEntries.Count);
+		Assert.AreEqual("//Depot/Dev-Stable/...", currentEntries[2].SyncPath);
+		Assert.IsNull(currentEntries[2].PinnedCl);
+		// The collapse then reconciles the path as pinned -> unpinned.
+		Assert.IsNull(PerforceMaterializer.ToLastWinsMap(currentEntries)["//Depot/Dev-Stable/..."]);
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForRemovedPins_CoversPinInheritedOnSubtreeOfBroaderMapping()
+	{
+		// Pins are inherited from parent stream specs, so a removed pin may name a subtree that has no view
+		// line of its own. It is still mapped (via the broader import) and must reconcile in place.
+		List<(string SyncPath, long? PinnedCl)> currentEntries = [("//Depot/Dev-Stable/...", null)];
+
+		PerforceMaterializer.AddUnpinnedEntriesForRemovedPins(
+			currentEntries, currentEntries.ToList(), [], [("//Depot/Dev-Stable/Project/Extras/Build/...", 999999999L)]);
+
+		Assert.AreEqual(2, currentEntries.Count);
+		Assert.AreEqual("//Depot/Dev-Stable/Project/Extras/Build/...", currentEntries[1].SyncPath);
+		Assert.IsNull(currentEntries[1].PinnedCl);
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForRemovedPins_NarrowerViewDoesNotCoverWholeOldPin()
+	{
+		List<(string SyncPath, long? PinnedCl)> currentEntries = [("//Depot/Root/Surviving/...", null)];
+
+		PerforceMaterializer.AddUnpinnedEntriesForRemovedPins(
+			currentEntries,
+			currentEntries.ToList(),
+			[],
+			[("//Depot/Root/...", 12345678L)]);
+
+		// A surviving child mapping cannot turn the whole old root pin into an unpinned current path; files
+		// elsewhere under the old root still need the removed-path cleanup.
+		Assert.AreEqual(1, currentEntries.Count);
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForRemovedPins_LeavesUnmappedAndStillPinnedPathsAlone()
+	{
+		List<(string SyncPath, long? PinnedCl)> currentEntries = [("//Depot/Dev-Stable/...", null)];
+
+		PerforceMaterializer.AddUnpinnedEntriesForRemovedPins(
+			currentEntries,
+			currentEntries.ToList(),
+			// Still pinned (at a new CL) - the last-wins collapse already reconciles it as a pin move.
+			[("//Depot/Dev-Stable/...", 22222222L)],
+			[("//Depot/Dev-Stable/...", 12345678L), ("//Depot/Gone/...", 33333333L)]);
+
+		// Nothing synthesized: the live pin needs no help, and the import that left the view entirely must
+		// fall to the removed-path cleanup so its stale files are actually deleted.
+		Assert.AreEqual(1, currentEntries.Count);
+	}
+
+	[TestMethod]
+	public void AddUnpinnedEntriesForRemovedPins_ChangeViewAloneDoesNotEstablishCoverage()
+	{
+		List<(string SyncPath, long? PinnedCl)> currentViewEntries = [("//Depot/Mapped/...", null)];
+		List<(string SyncPath, long? PinnedCl)> currentChangeViewEntries = [("//Depot/Outside/...", 22222222L)];
+		List<(string SyncPath, long? PinnedCl)> currentEntries = [.. currentViewEntries, .. currentChangeViewEntries];
+
+		PerforceMaterializer.AddUnpinnedEntriesForRemovedPins(
+			currentEntries,
+			currentViewEntries,
+			currentChangeViewEntries,
+			[("//Depot/Outside/Subtree/...", 12345678L)]);
+
+		// ChangeView can contain a pin outside the client view. Its prefix must not make an old, removed pin
+		// look mapped; otherwise reconciliation attempts an invalid sync instead of leaving it for cleanup.
+		Assert.AreEqual(2, currentEntries.Count);
+	}
+
 	private PerforceMaterializer CreatePm(string stream, string? dataDir = null, string? identifier = "pmTest", string[]? view = null, ILogger? logger = null)
 	{
 		logger ??= LoggerFactory.CreateLogger("PM");
@@ -816,6 +1140,24 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		raw.View.AddRange(view ?? []);
 		PerforceMaterializerOptions options = new(dataDir ?? TempDir.FullName, raw);
 		return new PerforceMaterializer(options, NoOpTracer, logger);
+	}
+
+	private async Task UpdatePinnedTestStreamAsync(string streamName, long? pin, CancellationToken cancellationToken)
+	{
+		string importPath = pin == null ? "import ... //Foo/Main/..." : $"import ... //Foo/Main/...@{pin}";
+		string owner = PerforceConnection.UserName ?? throw new InvalidOperationException("Perforce fixture user is unavailable");
+		StreamRecord stream = new(streamName, owner, streamName[(streamName.LastIndexOf('/') + 1)..], "none", "mainline", "inherit", [importPath]);
+		PerforceResponse response = await PerforceConnection.TryUpdateStreamAsync(stream, cancellationToken);
+		response.EnsureSuccess();
+	}
+
+	private async Task DeleteTestStreamAsync(string streamName, CancellationToken cancellationToken)
+	{
+		List<PerforceResponse> responses = await PerforceConnection.CommandAsync("stream", ["-d", streamName], null, null, cancellationToken);
+		foreach (PerforceResponse response in responses)
+		{
+			response.EnsureSuccess();
+		}
 	}
 	
 	private static async Task SubmitFileAsync(PerforceMaterializer pm, string clDescription, string filename, string fileContent)

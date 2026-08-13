@@ -133,7 +133,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	internal record WorkspaceFile(string ClientFile, string LocalFile);
 	// Changelist is a long: Perforce changelist numbers can exceed int.MaxValue (~2.1B) in large depots.
 	internal record ImportWithCL(string ClientPath, long Changelist);
-	// NOTE: ImportsWithCLs / StreamViewHash / StreamView were added as *optional* trailing fields
+	// NOTE: ImportsWithCLs / StreamViewHash / StreamView / StreamChangeView were added as *optional* trailing fields
 	// WITHOUT bumping CurrentStateVersion. This is deliberate so that an upgrade from older state does
 	// not trip the version check and force a full workspace wipe. Consequences to be aware of:
 	//  - Upgrade (old JSON -> new binary): the new fields deserialize to null; the "null StreamViewHash
@@ -153,7 +153,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		List<WorkspaceFile> DirtyFiles,
 		List<ImportWithCL>? ImportsWithCLs = null,
 		string? StreamViewHash = null,
-		List<string>? StreamView = null);
+		List<string>? StreamView = null,
+		List<string>? StreamChangeView = null);
 	
 	/// <inheritdoc/>
 	public DirectoryReference SyncDir { get; }
@@ -183,6 +184,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private IPerforceConnection? _perforceWithoutClient;
 	private IPerforceConnection? _perforceWithClient;
 	private List<string>? _streamView;
+	private List<string>? _streamChangeView;
 	private int? _lastSyncedChangeNum;
 	private SyncOptions? _lastSyncOptions;
     private bool _isFreshSync;
@@ -269,6 +271,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		
 		StreamRecord stream = await _perforceWithoutClient.GetStreamAsync(_options.AgentWorkspace.Stream, true, cancellationToken);
 		_streamView = stream.View;
+		// "p4 stream -o -v" does not put @CL pins in the generated View. All pins, including pins
+		// inherited from parent stream specs, appear only in the computed ChangeView field, one
+		// "//depot/path/...@<CL>" line per pin. Code that reads only the View cannot see pin moves.
+		_streamChangeView = stream.ChangeView;
 		
 		string clientName = $"Horde+PM+{WorkspaceInfo.GetNormalizedHostName(hostName)}+{raw.Identifier}{edgeSuffix}";
 		_perforceSettings = new PerforceSettings(_perforceWithoutClient.Settings) { ClientName = clientName, PreferNativeClient = PreferNative };
@@ -425,15 +431,25 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			// Parse the current view defensively: PerforceViewMap.Parse throws on a malformed line, and
 			// a parse failure must not abort the whole sync. On failure, treat the view as changed and
 			// let the (always-run) final sync sort it out.
+			List<(string SyncPath, long? PinnedCl)> currentViewEntries;
 			List<(string SyncPath, long? PinnedCl)> currentEntriesRaw;
+			List<(string SyncPath, long? PinnedCl)> currentChangeViewEntries;
 			try
 			{
-				currentEntriesRaw = ParseIncludeEntries(_streamView);
+				currentViewEntries = ParseIncludeEntries(_streamView);
+				// Pins live in ChangeView, not in the View (see InitializeAsync). Append them AFTER the
+				// View entries: the last-wins collapse then gives a pin precedence over the same path's
+				// unpinned View mapping.
+				currentChangeViewEntries = ParseChangeViewEntries(_streamChangeView);
+				currentEntriesRaw = [.. currentViewEntries];
+				currentEntriesRaw.AddRange(currentChangeViewEntries);
 			}
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Failed to parse current stream view; treating as changed and relying on the final sync");
+				currentViewEntries = [];
 				currentEntriesRaw = [];
+				currentChangeViewEntries = [];
 				streamViewChanged = true;
 				currentViewParseFailed = true; // never let an empty parse result drive removed-path deletion
 			}
@@ -444,16 +460,25 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			// persisted/disk data, so guard its parse too.
 			bool havePreviousView = state.StreamView is { Count: > 0 };
 			IEnumerable<(string SyncPath, long? PinnedCl)> previousList;
+			List<(string SyncPath, long? PinnedCl)> previousViewEntries;
+			List<(string SyncPath, long? PinnedCl)> previousChangeViewEntries;
 			try
 			{
+				// Same ordering rule as for the current entries: ChangeView pins come last and win.
+				// States written before StreamChangeView existed add no pin entries here; the reconcile
+				// below treats their pins as an unknown baseline (previousPinUnknown).
+				previousViewEntries = havePreviousView ? ParseIncludeEntries(state.StreamView) : [];
+				previousChangeViewEntries = ParseChangeViewEntries(state.StreamChangeView);
 				previousList = havePreviousView
-					? ParseIncludeEntries(state.StreamView)
-					: (state.ImportsWithCLs ?? new List<ImportWithCL>()).Select(x => (SyncPath: x.ClientPath, PinnedCl: (long?)x.Changelist));
+					? previousViewEntries.Concat(previousChangeViewEntries)
+					: (state.ImportsWithCLs ?? new List<ImportWithCL>()).Select(x => (SyncPath: x.ClientPath, PinnedCl: (long?)x.Changelist)).Concat(previousChangeViewEntries);
 			}
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Failed to parse previous stream view from state; treating view as changed");
 				previousList = [];
+				previousViewEntries = [];
+				previousChangeViewEntries = [];
 				havePreviousView = false;
 				streamViewChanged = true;
 			}
@@ -462,6 +487,18 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			// entry takes precedence (a naive First() would pick the overridden entry and select the
 			// wrong reconcile branch).
 			Dictionary<string, long?> previousEntries = ToLastWinsMap(previousList);
+			if (havePreviousView)
+			{
+				AddUnpinnedEntriesForAddedPins(previousEntries, previousViewEntries, currentChangeViewEntries);
+			}
+
+			// Removed pins get a current-side counterpart so they reconcile as pinned->unpinned instead
+			// of falling to removed-path cleanup, which deletes and re-downloads the subtree. Skip this
+			// when the current view failed to parse: an empty parse must not fake "unpinned".
+			if (!currentViewParseFailed)
+			{
+				AddUnpinnedEntriesForRemovedPins(currentEntriesRaw, currentViewEntries, currentChangeViewEntries, previousChangeViewEntries);
+			}
 
 			// Collapse duplicate current paths the same way so each syncable path is reconciled once,
 			// with last-match-wins precedence consistent with previousEntries.
@@ -480,26 +517,57 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 					{
 						if (previousEntries.TryGetValue(syncPath, out long? previousCl))
 						{
-							// Unchanged (previousCl == currentCl): the blanket flush already corrected the
-							// have table - nothing to do.
-							if (previousCl != currentCl && previousCl != null && currentCl != null)
+							if (previousCl != currentCl)
 							{
-								// Import CL changed - correct the have table to the old CL then sync the delta
-								_logger.LogInformation("  Import CL changed: {Path} @{PrevCL} -> @{NewCL}", syncPath, previousCl, currentCl);
-								await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}@{previousCl}", cancellationToken);
+								// State files written before StreamChangeView existed do not record which pin
+								// produced the disk content. Reconcile the exact snapshot once, so workspaces
+								// poisoned before the upgrade become clean.
+								bool previousPinUnknown = state.StreamChangeView == null && previousCl == null && currentCl != null;
+								(long previousDiskCl, long currentDiskCl, bool needsForceSync) = GetPinTransitionCorrection(previousCl, currentCl, state.Changelist);
+								if (previousPinUnknown || needsForceSync)
+								{
+									// The current ChangeView hides the old snapshot, so no flush can make the have
+									// table match the disk. A force sync alone is not enough: files that exist only
+									// in the old snapshot have no have record and stay on disk. Delete them explicitly.
+									if (previousPinUnknown)
+									{
+										previousDiskCl = state.Changelist;
+										_logger.LogInformation("  Import pin baseline unknown: {Path} -> @{NewCL} (reconciling historical files and force syncing)", syncPath, currentDiskCl);
+									}
+									else
+									{
+										_logger.LogInformation("  Import pin moved backward: {Path} @{PrevCL} -> @{NewCL} (reconciling stale files and force syncing)", syncPath, previousCl, currentCl);
+									}
 
-								List<SyncSummaryRecord> syncSummaries = await _perforceWithClient.SyncQuietAsync(
-									EpicGames.Perforce.SyncOptions.None, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
-									-1, -1, $"{syncPath}@{currentCl}", cancellationToken);
-								_logger.LogInformation("    Synced {FileCount} file(s)", syncSummaries.Sum(x => x.TotalFileCount));
-							}
-							else if (previousCl != currentCl)
-							{
-								// Pinned <-> unpinned transition - clear the have records; the final sync
-								// re-fetches at the correct revision for the current view.
-								_logger.LogInformation("  Import pin changed: {Path} @{PrevCL} -> @{NewCL} (p4 sync -k #none)", syncPath, previousCl, currentCl);
-								await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}#none", cancellationToken);
-								reconcileDeferredToFinalSync = true;
+									// Clear the have records first. The blanket flush claimed this path under the new
+									// pin without writing files, and the plain final sync trusts have. With have cleared,
+									// the final sync repairs any failure below. Without it, the poisoned records become
+									// permanent once the new pin is saved as the baseline.
+									await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}#none", cancellationToken);
+									int removedFileCount = await RemoveFilesAbsentFromPinSnapshotAsync(
+										syncPath, previousDiskCl, currentDiskCl, state.StreamView, previousPinUnknown, cancellationToken);
+									List<SyncSummaryRecord> rollbackSummaries = await _perforceWithClient.SyncQuietAsync(
+										EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+										-1, -1, $"{syncPath}@{currentDiskCl}", cancellationToken);
+									_logger.LogInformation("    Removed {RemovedFileCount} stale file(s); synced {FileCount} file(s)", removedFileCount, rollbackSummaries.Sum(x => x.TotalFileCount));
+								}
+								else if (previousDiskCl != currentDiskCl)
+								{
+									// The new view can still see the old snapshot. Flush the have table to match the
+									// disk, then sync only the delta. This handles forward pin moves and pin removal
+									// without losing deletion information.
+									_logger.LogInformation("  Import pin changed: {Path} @{PrevCL} -> @{NewCL} (flushing to @{PreviousDiskCL}, syncing to @{CurrentDiskCL})", syncPath, previousCl, currentCl, previousDiskCl, currentDiskCl);
+									await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}@{previousDiskCl}", cancellationToken);
+
+									List<SyncSummaryRecord> syncSummaries = await _perforceWithClient.SyncQuietAsync(
+										EpicGames.Perforce.SyncOptions.None, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+										-1, -1, $"{syncPath}@{currentDiskCl}", cancellationToken);
+									_logger.LogInformation("    Synced {FileCount} file(s)", syncSummaries.Sum(x => x.TotalFileCount));
+								}
+								else
+								{
+									_logger.LogInformation("  Import pin changed: {Path} @{PrevCL} -> @{NewCL}; disk already matches @{DiskCL}", syncPath, previousCl, currentCl, currentDiskCl);
+								}
 							}
 						}
 						else if (!havePreviousView)
@@ -1176,18 +1244,23 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 	private List<(string ClientPath, long Changelist)> GetImportsWithChangelistSpecs()
 	{
+		// Pins come from ChangeView. View entries stay included in case a server emits an inline
+		// @CL on a view line.
 		return ParseIncludeEntries(_streamView)
+			.Concat(ParseChangeViewEntries(_streamChangeView))
 			.Where(x => x.PinnedCl != null)
 			.Select(x => (ClientPath: x.SyncPath, Changelist: x.PinnedCl!.Value))
 			.ToList();
 	}
 
-	private string ComputeStreamViewHash() => ComputeStreamViewHash(_streamView);
+	private string ComputeStreamViewHash() => ComputeStreamViewHash(_streamView, _streamChangeView);
 
 	// Static + view-parameterized so it can be unit tested without a live workspace.
-	internal static string ComputeStreamViewHash(IReadOnlyList<string>? view)
+	internal static string ComputeStreamViewHash(IReadOnlyList<string>? view, IReadOnlyList<string>? changeView = null)
 	{
-		if (view == null || view.Count == 0)
+		bool hasView = view is { Count: > 0 };
+		bool hasChangeView = changeView is { Count: > 0 };
+		if (!hasView && !hasChangeView)
 		{
 			return string.Empty;
 		}
@@ -1195,17 +1268,33 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		// Create a stable string representation of the view for hashing
 		// Use explicit field serialization to ensure stability across code changes
 		StringBuilder sb = new();
-		PerforceViewMap viewMap = PerforceViewMap.Parse(view);
-		foreach (PerforceViewMapEntry entry in viewMap.Entries)
+		if (hasView)
 		{
-			sb.Append(entry.Include ? "+" : "-");
-			sb.Append('|');
-			sb.Append(entry.Source);
-			sb.Append('|');
-			sb.Append(entry.Target);
-			sb.Append('|');
-			sb.Append(entry.Wildcard ?? "");
-			sb.Append('\n');
+			PerforceViewMap viewMap = PerforceViewMap.Parse(view!);
+			foreach (PerforceViewMapEntry entry in viewMap.Entries)
+			{
+				sb.Append(entry.Include ? "+" : "-");
+				sb.Append('|');
+				sb.Append(entry.Source);
+				sb.Append('|');
+				sb.Append(entry.Target);
+				sb.Append('|');
+				sb.Append(entry.Wildcard ?? "");
+				sb.Append('\n');
+			}
+		}
+
+		// Pins appear only in ChangeView, never in the View. Hash the raw lines so any pin move,
+		// add, or remove changes the hash, including lines ParseChangeViewEntries skips. An empty
+		// ChangeView appends nothing: unpinned streams keep their View-only hash and see no churn.
+		if (hasChangeView)
+		{
+			foreach (string line in changeView!)
+			{
+				sb.Append("@|");
+				sb.Append(line.Trim());
+				sb.Append('\n');
+			}
 		}
 
 		// Compute SHA256 hash
@@ -1215,6 +1304,192 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		// Convert to a hex string (uppercase, no separators)
 		return Convert.ToHexString(hashBytes);
 	}
+
+	/// <summary>
+	/// Parses the computed ChangeView of a stream spec into (path, pin) entries. Each line has the
+	/// form "//depot/path/...@&lt;CL&gt;". Lines with non-numeric or malformed revision specs are
+	/// skipped. Such lines still change the view hash, so the change is detected even though it
+	/// cannot drive per-path reconciliation.
+	/// </summary>
+	internal static List<(string SyncPath, long? PinnedCl)> ParseChangeViewEntries(IReadOnlyList<string>? changeView)
+	{
+		List<(string SyncPath, long? PinnedCl)> entries = [];
+		if (changeView == null)
+		{
+			return entries;
+		}
+
+		foreach (string line in changeView)
+		{
+			string text = line.Trim();
+			int atIndex = text.LastIndexOf('@');
+			if (atIndex > 0
+				&& text.StartsWith("//", StringComparison.Ordinal)
+				&& Int64.TryParse(text.Substring(atIndex + 1), out long changelist)
+				&& changelist > 0)
+			{
+				entries.Add((text.Substring(0, atIndex), changelist));
+			}
+		}
+		return entries;
+	}
+
+	/// <summary>
+	/// Computes the effective old and new disk snapshots for a pin transition, capped at the last-synced
+	/// CL. If the new snapshot is older, the current ChangeView hides part of the disk content and no
+	/// flush can rebuild the have table; that transition needs stale-file cleanup plus a force sync.
+	/// </summary>
+	internal static (long PreviousDiskCl, long CurrentDiskCl, bool NeedsForceSync) GetPinTransitionCorrection(long? previousPin, long? currentPin, long lastSyncedCl)
+	{
+		long previousDiskCl = Math.Min(previousPin ?? lastSyncedCl, lastSyncedCl);
+		long currentDiskCl = Math.Min(currentPin ?? lastSyncedCl, lastSyncedCl);
+		return (previousDiskCl, currentDiskCl, currentDiskCl < previousDiskCl);
+	}
+
+	/// <summary>
+	/// Deletes files that exist in the previous pin snapshot but not in the current one. A force sync
+	/// cannot remove them, because after client recreation they have no have record. For legacy state
+	/// with no recorded ChangeView, every path that ever existed up to the workspace marker is a
+	/// candidate. Files that were never versioned are not touched.
+	/// </summary>
+	private async Task<int> RemoveFilesAbsentFromPinSnapshotAsync(
+		string syncPath,
+		long previousDiskCl,
+		long currentDiskCl,
+		IReadOnlyList<string>? previousView,
+		bool previousPinUnknown,
+		CancellationToken cancellationToken)
+	{
+		if (_perforceWithoutClient == null)
+		{
+			throw new WorkspaceMaterializationException("Perforce connection not initialized!");
+		}
+
+		// Unknown baseline: any path that ever existed through the marker can be on disk. Plain
+		// "p4 files" (no -e) includes deleted files, one record per file. Do not use -a: it returns
+		// one record per revision, which is enormous on large imports.
+		FilesOptions previousOptions = previousPinUnknown ? FilesOptions.None : FilesOptions.ExcludeDeleted;
+		List<FilesRecord> previousFiles = await _perforceWithoutClient.FilesAsync(previousOptions, $"{syncPath}@{previousDiskCl}", cancellationToken);
+		List<FilesRecord> currentFiles = await _perforceWithoutClient.FilesAsync(FilesOptions.ExcludeDeleted, $"{syncPath}@{currentDiskCl}", cancellationToken);
+
+		HashSet<string> currentDepotFiles = new(currentFiles.Select(x => x.DepotFile), StringComparer.Ordinal);
+		List<string> removedDepotFiles = previousFiles
+			.Select(x => x.DepotFile)
+			.Distinct(StringComparer.Ordinal)
+			.Where(x => !currentDepotFiles.Contains(x))
+			.ToList();
+
+		IReadOnlyList<string>? diskView = previousView is { Count: > 0 } ? previousView : _streamView;
+		if (diskView is not { Count: > 0 })
+		{
+			throw new WorkspaceMaterializationException($"Cannot map stale files for {syncPath}: previous stream view is unavailable");
+		}
+
+		// Some servers emit inline revision specs in View lines. Strip them, as ParseIncludeEntries
+		// does: a revision spec affects visibility, not the mapped location.
+		PerforceViewMap parsedViewMap = PerforceViewMap.Parse(diskView);
+		PerforceViewMap viewMap = new(parsedViewMap.Entries.Select(entry =>
+		{
+			string source = entry.Source;
+			int atIndex = source.LastIndexOf('@');
+			return new PerforceViewMapEntry(entry.Include, atIndex > 0 ? source[..atIndex] : source, entry.Target);
+		}));
+		HashSet<FileReference> localFiles = [];
+		foreach (string depotFile in removedDepotFiles)
+		{
+			if (viewMap.TryMapFile(depotFile, StringComparison.OrdinalIgnoreCase, out string relativePath))
+			{
+				FileReference localFile = FileReference.Combine(_workspaceDir, relativePath);
+				if (!localFile.IsUnderDirectory(_workspaceDir))
+				{
+					throw new WorkspaceMaterializationException($"Mapped stale file is outside the workspace: {depotFile} -> {localFile}");
+				}
+				localFiles.Add(localFile);
+			}
+		}
+
+		int removedFileCount = 0;
+		foreach (FileReference localFile in localFiles)
+		{
+			if (FileReference.Exists(localFile))
+			{
+				FileUtils.ForceDeleteFile(localFile, usePosixFallback: true, _logger);
+				removedFileCount++;
+			}
+		}
+		return removedFileCount;
+	}
+
+	/// <summary>
+	/// A new ChangeView pin can name a subtree inherited from a broader previous View mapping, with no
+	/// previous entry of its own. Add that exact key as unpinned. Otherwise the reconcile treats an
+	/// on-disk subtree as a new import, and a force sync leaves files behind that the lower pin removed.
+	/// </summary>
+	internal static void AddUnpinnedEntriesForAddedPins(
+		Dictionary<string, long?> previousEntries,
+		IReadOnlyList<(string SyncPath, long? PinnedCl)> previousViewEntries,
+		IReadOnlyList<(string SyncPath, long? PinnedCl)> currentChangeViewEntries)
+	{
+		List<string> previousPrefixes = previousViewEntries.Select(x => GetSubtreePrefix(x.SyncPath)).ToList();
+		foreach ((string pinPath, long? _) in currentChangeViewEntries)
+		{
+			if (previousEntries.ContainsKey(pinPath))
+			{
+				continue;
+			}
+
+			string pinPrefix = GetSubtreePrefix(pinPath);
+			if (previousPrefixes.Any(x => IsSameOrUnderSubtree(pinPrefix, x)))
+			{
+				previousEntries.Add(pinPath, null);
+			}
+		}
+	}
+
+	/// <summary>
+	/// A removed pin disappears from the current ChangeView, and its depot path can match no View line.
+	/// Without a current-side entry, removed-path cleanup deletes the subtree and downloads it again.
+	/// When the current view still covers the whole path, append an unpinned entry so the subtree
+	/// transitions in place. Paths that left the view, or are covered only in part, keep the cleanup.
+	/// </summary>
+	internal static void AddUnpinnedEntriesForRemovedPins(
+		List<(string SyncPath, long? PinnedCl)> currentEntries,
+		IReadOnlyList<(string SyncPath, long? PinnedCl)> currentViewEntries,
+		IReadOnlyList<(string SyncPath, long? PinnedCl)> currentChangeViewEntries,
+		IReadOnlyList<(string SyncPath, long? PinnedCl)> previousChangeViewEntries)
+	{
+		HashSet<string> currentPinnedPaths = new(currentChangeViewEntries.Select(x => x.SyncPath), StringComparer.OrdinalIgnoreCase);
+		// Only View mappings establish coverage. A ChangeView pin can lie outside the client view;
+		// counting it could synthesize an invalid path for the reconcile to sync.
+		List<string> currentPrefixes = currentViewEntries.Select(x => GetSubtreePrefix(x.SyncPath)).ToList();
+
+		foreach ((string pinPath, long? _) in previousChangeViewEntries)
+		{
+			if (currentPinnedPaths.Contains(pinPath))
+			{
+				continue; // Still pinned - the last-wins collapse reconciles it as a pin move (or a no-op)
+			}
+
+			// A pin path is covered when it equals or lies below a current View mapping; inherited pins
+			// can have no View line of their own. A narrower surviving View path does not count: it covers
+			// only part of the old pin, and the remainder still needs removed-path cleanup.
+			string pinPrefix = GetSubtreePrefix(pinPath);
+			if (currentPrefixes.Any(x => IsSameOrUnderSubtree(pinPrefix, x)))
+			{
+				currentEntries.Add((pinPath, null));
+			}
+		}
+	}
+
+	// "//Depot/Stream/..." -> "//Depot/Stream/", so prefix comparisons cover the whole subtree.
+	private static string GetSubtreePrefix(string path) => path.EndsWith("/...", StringComparison.Ordinal) ? path[..^3] : path;
+
+	// A prefix from a "/..." mapping ends with '/' and is segment-safe. Other shapes (single-file
+	// or wildcard entries) must match exactly or at a '/' boundary, so "//Depot/Dev" cannot cover
+	// "//Depot/Development/...".
+	private static bool IsSameOrUnderSubtree(string path, string subtreePrefix)
+		=> path.StartsWith(subtreePrefix, StringComparison.OrdinalIgnoreCase)
+			&& (subtreePrefix.EndsWith('/') || path.Length == subtreePrefix.Length || path[subtreePrefix.Length] == '/');
 
 	// Perforce view semantics are last-match-wins: collapse duplicate syncable (target) paths,
 	// keeping the LAST entry's pin. Shared by the reconcile logic and unit tests.
@@ -1235,8 +1510,12 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			: null;
 		string? streamViewHash = ComputeStreamViewHash();
 		List<string>? streamView = _streamView != null ? [.. _streamView] : null;
+		// Persisted so the reconcile can diff old and new pins. States written before this field
+		// hash View-only, so pinned streams mismatch once after upgrade and get decontaminated.
+		// Unpinned streams hash the same and see no churn.
+		List<string>? streamChangeView = _streamChangeView != null ? [.. _streamChangeView] : null;
 
-		State pms = new (CurrentStateVersion, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, importsWithCLs, streamViewHash, streamView);
+		State pms = new (CurrentStateVersion, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, importsWithCLs, streamViewHash, streamView, streamChangeView);
 		return SaveStateAsync(pms, cancellationToken);
 	}
 	
