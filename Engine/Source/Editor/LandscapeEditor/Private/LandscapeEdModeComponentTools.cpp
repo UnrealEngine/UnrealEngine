@@ -410,14 +410,14 @@ public:
 		return ELandscapeToolTargetType::Visibility;
 	}
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
-		if (InLayerInfo != ALandscapeProxy::VisibilityLayer)
+		if (InParams.LayerInfo != ALandscapeProxy::VisibilityLayer)
 		{
 			return ELandscapeTargetLayerActionType::None;
 		}
 
-		const bool bInvert = bInIsModifierPressed;
+		const bool bInvert = InParams.bIsModifierPressed;
 		return bInvert ? ELandscapeTargetLayerActionType::Inverted : ELandscapeTargetLayerActionType::Normal;
 	}
 };
@@ -1720,7 +1720,7 @@ public:
 		return FLandscapeToolBase<FLandscapeToolStrokePaste<ToolTarget>>::MouseMove(ViewportClient, Viewport, x, y);
 	}
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
 		ALandscapeGizmoActiveActor* Gizmo = this->EdMode->UISettings->CurrentGizmoActor.Get();
 		// Cache and copy in Gizmo's region...
@@ -1736,7 +1736,7 @@ public:
 				else if (bApplyToAll)
 				{
 					// This tool will only change values on a layer if it is part of the copied data :
-					return Gizmo->LayerInfos.Contains(InLayerInfo) ? ELandscapeTargetLayerActionType::Normal : ELandscapeTargetLayerActionType::None;
+					return Gizmo->LayerInfos.Contains(InParams.LayerInfo) ? ELandscapeTargetLayerActionType::Normal : ELandscapeTargetLayerActionType::None;
 				}
 				else
 				{

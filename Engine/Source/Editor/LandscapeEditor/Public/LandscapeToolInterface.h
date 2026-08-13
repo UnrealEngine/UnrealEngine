@@ -225,6 +225,8 @@ enum class ELandscapeTargetLayerActionType
 	None, // The target layer will not be affected by any action
 	Normal, // The target layer will be affected by the action (e.g. the paint action by the Paint brush)
 	Inverted, // The target layer will be inversely affected by the action (e.g. the inverse paint action by the Paint brush in exclusive mode)
+	AddToAllowList, // The target layer will be added to the landscape components' allow list
+	RemoveFromAllowList, // The target layer will be removed from the landscape components' allow list
 };
 
 /**
@@ -311,14 +313,23 @@ public:
 	 */
 	virtual ELandscapeToolTargetType GetSupportedTargetType() const { return ELandscapeToolTargetType::Invalid; }
 
+	/** Input struct for the GetTargetLayerActionType function */
+	struct FGetTargetLayerActionParams
+	{
+		/** The target layer for which to return the action type : some tools might return a different action type for a given layer, depending on some specific input keys being pressed */
+		const ULandscapeLayerInfoObject* LayerInfo = nullptr; 
+
+		/** The states of various input keys that are relevant for landscape tools : */
+		bool bIsEqualsKeyPressed = false;
+		bool bIsHyphenKeyPressed = false;
+		bool bIsModifierPressed = false;
+		bool bIsAlternateModifierPressed = false;
+	};
+
 	/** 
 	 * Returns the type of action that this tool will perform on the target layer
-	 * @param InLayerInfo - the target layer for which to return the action type
-	 * @param bInIsModifierPressed indicates the status of the standard modifier key (Shift) : some tools might return a different action type depending on the modifier pressed
-	 * @param bInIsAlternateModifierPressed indicates the status of the alternate modifier key (Ctrl) : some tools might return a different action type depending on the modifier pressed
-	 * @return the action type 
 	 */
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FGetTargetLayerActionParams& InParams) const
 	{ 
 		return ELandscapeTargetLayerActionType::None; 
 	}

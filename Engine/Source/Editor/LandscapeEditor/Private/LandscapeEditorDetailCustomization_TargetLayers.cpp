@@ -1844,6 +1844,14 @@ const FSlateBrush* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLaye
 		{
 			return FAppStyle::GetBrush("LandscapeEditor.Brush.Action_Inverse");
 		}
+		case ELandscapeTargetLayerActionType::AddToAllowList:
+		{
+			return FAppStyle::GetBrush("Icons.Plus");
+		}
+		case ELandscapeTargetLayerActionType::RemoveFromAllowList:
+		{
+			return FAppStyle::GetBrush("Icons.Minus");
+		}
 		default:
 			break;
 	}

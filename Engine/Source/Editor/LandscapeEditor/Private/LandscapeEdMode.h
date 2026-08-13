@@ -678,12 +678,15 @@ public:
 	}
 	void SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>& InObjects);
 
+	bool IsGlobalEqualsKeyPressed() const;
+	bool IsGlobalHyphenKeyPressed() const;
 	bool IsGlobalModifierPressed() const;
 	bool IsGlobalAlternateModifierPressed() const;
 
-	/**	See GetTargetLayerActionType, except it's a global function meant to be used in the UX, where there's no viewport, and the action type for a given layer depends on 
-	  the pressed modifier buttons (only available per-viewport), so this will give an "estimate" of the result, based on the fact that the modifier button was pressed on 
-	  at least one of the active viewports. Not pretty, I know... */
+	/**	
+	* See GetTargetLayerActionType, except it's a global function meant to be used in the UX, where there's no viewport. It uses a global IInputProcessor to track
+	*  inputs at the application level
+	*/
 	ELandscapeTargetLayerActionType GetEstimatedTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target);
 
 private:
@@ -728,14 +731,14 @@ private:
 	FName LastActiveToolModeName = UE::Landscape::Editor::Private::Mode::Sculpt;
 	FName LastActiveToolName = UE::Landscape::Editor::Private::Tool::Sculpt;
 
-	// Implement a IInputProcessor to be able to track the shift/ctrl modifier key's states globally (i.e. not per-viewport), in order to access it in the editor mode UX code
+	// Implement a IInputProcessor to be able to track some specific keys' states globally (i.e. not per-viewport), in order to access it in the editor mode UX code
 	struct FInputProcessor : public IInputProcessor, public TSharedFromThis<FInputProcessor>
 	{
 		void StartTrackingInput();
 		void StopTrackingInput();
 
 		//~ Begin IInputProcessor interface
-		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {};
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override;
 		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;
 		virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;
 		virtual const TCHAR* GetDebugName() const 
@@ -744,8 +747,18 @@ private:
 		}
 		//~ End IInputProcessor interface
 
+	private:
+		void ClearPressedKeys();
+		void HandleApplicationActivationStateChanged(const bool bInActive);
+
+	public:
 		bool bIsShiftDown = false;
 		bool bIsCtrlDown = false;
+		bool bIsEqualsKeyDown = false;
+		bool bIsHyphenKeyDown = false;
+
+	private:
+		FDelegateHandle ApplicationActivationStateChangedHandle;
 	};
 	TSharedRef<FInputProcessor> InputProcessor;
 };

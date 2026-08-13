@@ -1302,6 +1302,11 @@ public:
 
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override
 	{
+		if (!this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid()) 
+		{
+			return;
+		}
+
 		if (IsToolActive())
 		{
 			if (InteractorPositions.Num() > 0)
@@ -1401,7 +1406,7 @@ public:
 	virtual void SetCanToolBeActivated(bool Value) { bCanToolBeActivated = Value; }
 	virtual bool CanToolBeActivated() const {	return bCanToolBeActivated; }
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
 		return ELandscapeTargetLayerActionType::None;
 	}

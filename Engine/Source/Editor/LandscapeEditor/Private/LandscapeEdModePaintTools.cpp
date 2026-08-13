@@ -62,10 +62,10 @@ public:
 		return TToolTarget::TargetType;
 	}
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
 		// By default, consider that all tools deriving from FLandscapeToolPaintBase will affect this layer if it's in the list of targeted layers :
-		return this->EdMode->CurrentToolTarget.GetLayerInfos().Contains(InLayerInfo) ? ELandscapeTargetLayerActionType::Normal : ELandscapeTargetLayerActionType::None;
+		return this->EdMode->CurrentToolTarget.GetLayerInfos().Contains(InParams.LayerInfo) ? ELandscapeTargetLayerActionType::Normal : ELandscapeTargetLayerActionType::None;
 	}
 };
 
@@ -174,11 +174,11 @@ public:
 
 	FLandscapeToolStrokePaint(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
-		, bIsAllowListMode(EdMode->UISettings->PaintingRestriction == ELandscapeLayerPaintingRestriction::UseComponentAllowList &&
-		                   (InViewportClient->Viewport->KeyState(EKeys::Equals) || InViewportClient->Viewport->KeyState(EKeys::Hyphen)))
-		, bAddToAllowList(bIsAllowListMode && InViewportClient->Viewport->KeyState(EKeys::Equals))
 		, AllAffectedTargetLayers(GetAffectedTargetLayersForTarget(InTarget))
 	{
+		const bool bIsEqualsKeyPressed = InViewportClient->Viewport->KeyState(EKeys::Equals);
+		const bool bIsHyphenKeyPressed = InViewportClient->Viewport->KeyState(EKeys::Hyphen);
+		bIsAllowListMode = IsUsingAllowListMode(EdMode->UISettings, bIsEqualsKeyPressed, bIsHyphenKeyPressed, bAddToAllowList);
 
 		// Add a cache entry in the alternate cache for each affected target layer that is inverted (and verify that others have an entry in the normal cache already)
 		for (const FAffectedTargetLayer& AffectedTargetLayer : AllAffectedTargetLayers)
@@ -197,6 +197,11 @@ public:
 
 	static TArray<FAffectedTargetLayer> GetAffectedTargetLayersForTarget(const FLandscapeToolTarget& InTarget)
 	{
+		if (!InTarget.LandscapeInfo.IsValid())
+		{
+			return {};
+		}
+
 		TArray<FAffectedTargetLayer> AffectedTargetLayers;
 		TSet<ULandscapeLayerInfoObject*> TargetedLayerInfos(InTarget.GetLayerInfos());
 		Algo::Transform(TargetedLayerInfos, AffectedTargetLayers, [](ULandscapeLayerInfoObject* InLayer) { return FAffectedTargetLayer(InLayer, /*bInInverted = */false); });
@@ -250,9 +255,25 @@ public:
 		return false;
 	}
 
+	static bool IsUsingAllowListMode(const ULandscapeEditorObject* UISettings, bool bIsEqualsKeyPressed, bool bIsHyphenKeyPressed, bool& bOutAddToAllowList)
+	{
+		bOutAddToAllowList = false;
+
+		if ((UISettings->PaintingRestriction == ELandscapeLayerPaintingRestriction::UseComponentAllowList) 
+			&& (bIsEqualsKeyPressed || bIsHyphenKeyPressed))
+		{
+			bOutAddToAllowList = bIsEqualsKeyPressed;
+			return true;
+		}
+		
+		return false;
+	}
+
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokePaint_Apply);
+
+		if (!this->LandscapeInfo) return;
 
 		// Invert when holding Shift
 		const bool bInvert = InteractorPositions.Last().bModifierPressed;
@@ -476,19 +497,42 @@ public:
 		Super::EnterTool();
 	}
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
-		const bool bInvertRequested = bInIsModifierPressed;
-		const bool bExclusivePaintingRequested = FLandscapeToolStrokePaint::IsExclusivePaintingRequested(this->EdMode->UISettings, bInIsAlternateModifierPressed);
+		const bool bInvertRequested = InParams.bIsModifierPressed;
+		const bool bExclusivePaintingRequested = FLandscapeToolStrokePaint::IsExclusivePaintingRequested(this->EdMode->UISettings, InParams.bIsAlternateModifierPressed);
 
 		const TArray<FLandscapeToolStrokePaint::FAffectedTargetLayer> AffectedTargetLayers = FLandscapeToolStrokePaint::GetAffectedTargetLayersForTarget(this->EdMode->CurrentToolTarget);
-		const FLandscapeToolStrokePaint::FAffectedTargetLayer* AffectedLayer = AffectedTargetLayers.FindByPredicate([InLayerInfo](const FLandscapeToolStrokePaint::FAffectedTargetLayer& InAffectedLayer)
+		const FLandscapeToolStrokePaint::FAffectedTargetLayer* AffectedLayer = AffectedTargetLayers.FindByPredicate([LayerInfo = InParams.LayerInfo](const FLandscapeToolStrokePaint::FAffectedTargetLayer& InAffectedLayer)
 			{
-				return InAffectedLayer.GetLayer() == InLayerInfo;
+				return InAffectedLayer.GetLayer() == LayerInfo;
 			});
-		return AffectedLayer
-			? AffectedLayer->GetTargetLayerActionType(bInvertRequested, bExclusivePaintingRequested)
-			: ELandscapeTargetLayerActionType::None;
+
+		if (AffectedLayer == nullptr)
+		{
+			return ELandscapeTargetLayerActionType::None;
+		}
+
+		bool bAddToAllowList = false;
+		if (FLandscapeToolStrokePaint::IsUsingAllowListMode(this->EdMode->UISettings, InParams.bIsEqualsKeyPressed, InParams.bIsHyphenKeyPressed, bAddToAllowList))
+		{
+			return bAddToAllowList ? ELandscapeTargetLayerActionType::AddToAllowList : ELandscapeTargetLayerActionType::RemoveFromAllowList;
+		}
+
+		return AffectedLayer->GetTargetLayerActionType(bInvertRequested, bExclusivePaintingRequested);
+	}
+	 
+	virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override
+	{
+		// If in allow list mode, change the cursor to inform the user that this will not lead to an actual paint operation
+		bool bAddToAllowList = false;
+		if (FLandscapeToolStrokePaint::IsUsingAllowListMode(EdMode->UISettings, EdMode->IsGlobalEqualsKeyPressed(), EdMode->IsGlobalHyphenKeyPressed(), bAddToAllowList))
+		{
+			OutCursor = EMouseCursor::Default;
+			return true;
+		}
+
+		return Super::GetCursor(OutCursor);
 	}
 };
 
@@ -602,6 +646,8 @@ public:
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokeSculpt_Apply);
+
+		if (!this->LandscapeInfo) return;
 
 		// Invert when holding Shift
 		const bool bInvert = InteractorPositions.Last().bModifierPressed;
@@ -825,9 +871,9 @@ public:
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Sculpt", "Sculpt"); };
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Sculpt_Message", "Raise or lower the Landscape using the selected brush shape and falloff."); };
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const
 	{
-		const bool bInvert = bInIsModifierPressed;
+		const bool bInvert = InParams.bIsModifierPressed;
 		return bInvert ? ELandscapeTargetLayerActionType::Inverted : ELandscapeTargetLayerActionType::Normal;
 	}
 };
@@ -846,7 +892,7 @@ public:
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Erase", "Erase"); };
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Erase_Message", "Erase the Landscape using the selected brush shape and falloff."); };
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
 		return ELandscapeTargetLayerActionType::Normal;
 	}
@@ -1355,7 +1401,7 @@ public:
 			return true;
 		}
 		
-		return false; 
+		return Super::GetCursor(OutCursor); 
 	}
 
 	virtual void SetCanToolBeActivated(bool Value) override

@@ -416,6 +416,16 @@ void FEdModeLandscape::SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>
 	RefreshInspectedObjectsDetailPanel();
 }
 
+bool FEdModeLandscape::IsGlobalEqualsKeyPressed() const
+{
+	return InputProcessor->bIsEqualsKeyDown;
+}
+
+bool FEdModeLandscape::IsGlobalHyphenKeyPressed() const
+{
+	return InputProcessor->bIsHyphenKeyDown;
+}
+
 bool FEdModeLandscape::IsGlobalModifierPressed() const
 {
 	return InputProcessor->bIsShiftDown;
@@ -902,20 +912,24 @@ void FEdModeLandscape::Tick(FEditorViewportClient* ViewportClient, float DeltaTi
 
 ELandscapeTargetLayerActionType FEdModeLandscape::GetEstimatedTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
-	const bool bIsGlobalModifierPressed = IsGlobalModifierPressed();
-	const bool bIsGlobalAlternateModifierPressed = IsGlobalAlternateModifierPressed();
+	const FLandscapeTool::FGetTargetLayerActionParams Params =
+	{
+		.LayerInfo = Target->LayerInfoObj.Get(),
+		.bIsEqualsKeyPressed = IsGlobalEqualsKeyPressed(),
+		.bIsHyphenKeyPressed = IsGlobalHyphenKeyPressed(),
+		.bIsModifierPressed = IsGlobalModifierPressed(),
+		.bIsAlternateModifierPressed = IsGlobalAlternateModifierPressed()
+	};
 
 	// Bail out if one of the LandscapeEditorControlType's "Hold/Don't Hold Ctrl" condition is not met, so that the tools don't mistakenly let the user know that they will do anything :
 	const ELandscapeFoliageEditorControlType LandscapeEditorControlType = GetDefault<ULevelEditorViewportSettings>()->LandscapeEditorControlType;
-	if ((LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl && !bIsGlobalAlternateModifierPressed)
-		|| (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && bIsGlobalAlternateModifierPressed))
+	if ((LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl && !Params.bIsAlternateModifierPressed)
+		|| (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && Params.bIsAlternateModifierPressed))
 	{
 		return ELandscapeTargetLayerActionType::None;
 	}
 
-	return CurrentTool 
-		? CurrentTool->GetTargetLayerActionType(Target->LayerInfoObj.Get(), bIsGlobalModifierPressed, bIsGlobalAlternateModifierPressed)
-		: ELandscapeTargetLayerActionType::None;
+	return CurrentTool ? CurrentTool->GetTargetLayerActionType(Params) : ELandscapeTargetLayerActionType::None;
 }
 
 /** FEdMode: Called when the mouse enters the viewport area */
@@ -4598,61 +4612,117 @@ void FEdModeLandscape::FInputProcessor::StartTrackingInput()
 	if (FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+
+		if (!ApplicationActivationStateChangedHandle.IsValid())
+		{
+			ApplicationActivationStateChangedHandle = FSlateApplication::Get().OnApplicationActivationStateChanged()
+				.AddSP(AsShared(), &FEdModeLandscape::FInputProcessor::HandleApplicationActivationStateChanged);
+		}
 	}
 }
 
 void FEdModeLandscape::FInputProcessor::StopTrackingInput()
 {
+	ClearPressedKeys();
+
 	if (FSlateApplication::IsInitialized())
 	{
+		if (ApplicationActivationStateChangedHandle.IsValid())
+		{
+			FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateChangedHandle);
+			ApplicationActivationStateChangedHandle.Reset();
+		}
+
 		FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+	}
+}
+
+void FEdModeLandscape::FInputProcessor::ClearPressedKeys()
+{
+	bIsEqualsKeyDown = false;
+	bIsHyphenKeyDown = false;
+	bIsShiftDown = false;
+	bIsCtrlDown = false;
+}
+
+void FEdModeLandscape::FInputProcessor::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
+{
+	if (!SlateApp.IsActive() || SlateApp.GetActiveModalWindow().IsValid())
+	{
+		ClearPressedKeys();
+	}
+}
+
+void FEdModeLandscape::FInputProcessor::HandleApplicationActivationStateChanged(const bool bInActive)
+{
+	if (!bInActive)
+	{
+		ClearPressedKeys();
 	}
 }
 
 bool FEdModeLandscape::FInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	FEdModeLandscape* LandscapeEditMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
-	if (LandscapeEditMode == nullptr)
-	{
-		return false;
-	}
-
 	const FKey Key = InKeyEvent.GetKey();
 
-	// Handle some special keys here, those that we want to process even outside the viewport. Only do this when no tool is currently active. When a tool is active, it's assumed that
-	//  the viewport-specific code will process its inputs. Therefore, the same keys are also processed in FEdModeLandscape::InputKey, for the case where a tool is active
-	if ((LandscapeEditMode->CurrentTool == nullptr) || !LandscapeEditMode->CurrentTool->IsToolActive())
+	if (Key == EKeys::Equals)
 	{
-		// Handle the Escape pressed event in order to exit the current tool
-		if (Key == EKeys::Escape)
-		{
-			if (!LandscapeEditMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool))
-			{
-				LandscapeEditMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::NoTool);
-				return true;
-			}
-		}
-
-		// Handle the switch to next/previous tool 
-		if ((Key == EKeys::Comma) || (Key == EKeys::Period))
-		{
-			const ENeighborToolDirection Direction = (Key == EKeys::Comma) ? ENeighborToolDirection::Previous : ENeighborToolDirection::Next;
-			LandscapeEditMode->ActivateNeighboringTool(Direction);
-			return true;
-		}
+		bIsEqualsKeyDown = true;
+	}
+	else if (Key == EKeys::Hyphen)
+	{
+		bIsHyphenKeyDown = true;
 	}
 
 	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
 	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
-	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
+
+	if (FEdModeLandscape* LandscapeEditMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape))
+	{
+		// Handle some special keys here, those that we want to process even outside the viewport. Only do this when no tool is currently active. When a tool is active, it's assumed that
+		//  the viewport-specific code will process its inputs. Therefore, the same keys are also processed in FEdModeLandscape::InputKey, for the case where a tool is active
+		if ((LandscapeEditMode->CurrentTool == nullptr) || !LandscapeEditMode->CurrentTool->IsToolActive())
+		{
+			// Handle the Escape pressed event in order to exit the current tool
+			if (Key == EKeys::Escape)
+			{
+				if (!LandscapeEditMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool))
+				{
+					LandscapeEditMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::NoTool);
+					return true;
+				}
+			}
+
+			// Handle the switch to next/previous tool 
+			if ((Key == EKeys::Comma) || (Key == EKeys::Period))
+			{
+				const ENeighborToolDirection Direction = (Key == EKeys::Comma) ? ENeighborToolDirection::Previous : ENeighborToolDirection::Next;
+				LandscapeEditMode->ActivateNeighboringTool(Direction);
+				return true;
+			}
+		}
+	}
+
+	// return false, as we don't want to disturb the input handling, we just want to track whether some specific keys are pressed at the application level
 	return false;
 }
 
 bool FEdModeLandscape::FInputProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
+	const FKey Key = InKeyEvent.GetKey();
+
+	if (Key == EKeys::Equals)
+	{
+		bIsEqualsKeyDown = false;
+	}
+	else if (Key == EKeys::Hyphen)
+	{
+		bIsHyphenKeyDown = false;
+	}
+
 	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
 	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
-	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
+	// return false, as we don't want to disturb the input handling, we just want to track whether some specific keys are pressed at the application level
 	return false;
 }
 

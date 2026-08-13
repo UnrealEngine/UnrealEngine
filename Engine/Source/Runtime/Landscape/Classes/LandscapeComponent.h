@@ -663,7 +663,7 @@ public:
 	int32 LightingLODBias;
 
 	// List of layers allowed to be painted on this component
-	UPROPERTY(EditAnywhere, Category=LandscapeComponent)
+	UPROPERTY(VisibleAnywhere, Category=LandscapeComponent)
 	TArray<TObjectPtr<ULandscapeLayerInfoObject>> LayerAllowList;
 
 	/** Pointer to data shared with the render thread, used by the editor tools */

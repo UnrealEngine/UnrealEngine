@@ -57,7 +57,7 @@ public:
 		return ELandscapeToolTargetType::Heightmap;
 	}
 
-	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
 		return ELandscapeTargetLayerActionType::Normal;
 	}
