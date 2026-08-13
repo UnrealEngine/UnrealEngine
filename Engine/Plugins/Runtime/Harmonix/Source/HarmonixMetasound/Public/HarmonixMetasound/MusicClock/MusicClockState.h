@@ -10,3 +10,11 @@ enum class EMusicClockState : uint8
 	Paused,
 	Running,
 };
+
+/** How a clock's position jumped, when it did not advance contiguously. */
+UENUM(BlueprintType)
+enum class EMusicTimeDiscontinuityType : uint8
+{
+	Loop,
+	Seek,
+};

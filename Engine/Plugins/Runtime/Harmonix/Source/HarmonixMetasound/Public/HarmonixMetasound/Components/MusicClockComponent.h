@@ -32,12 +32,6 @@ enum class EMusicClockDriveMethod : uint8
 	Custom
 };
 
-UENUM(BlueprintType)
-enum class EMusicTimeDiscontinuityType : uint8
-{
-	Loop,
-	Seek,
-};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FBeatEvent, int, BeatNumber, int, BeatInBar);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBarEvent, int, BarNumber);

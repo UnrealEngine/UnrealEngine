@@ -6,6 +6,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUMusicClock, Log, All)
 
+std::atomic<uint64> UMusicClock::NextTimerId = 1;
+
 UMusicClock::UMusicClock()
 {
 }
@@ -33,6 +35,7 @@ void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource)
 	bLoopedThisFrame = false;
 	bSeekedThisFrame = false;
 	bSourceHasLooped = false;
+	bPlayStateChangedThisFrame = false;
 }
 
 TScriptInterface<IMusicSource> UMusicClock::GetSource() const
@@ -57,6 +60,168 @@ void UMusicClock::SetOffsetMs(float InOffsetMs)
 float UMusicClock::GetOffsetMs() const
 {
 	return OffsetMs;
+}
+
+void UMusicClock::BroadcastEventsForGameFrame()
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	if (GFrameCounter == LastBroadcastFrame)
+	{
+		return;
+	}
+	LastBroadcastFrame = GFrameCounter;
+	
+	UpdateTimers(CurrentPos);
+	BroadcastSongPosChanges();
+	BroadcastTimeDiscontinuities();
+
+	if (bPlayStateChangedThisFrame)
+	{
+		bPlayStateChangedThisFrame = false;
+		PlayStateEvent.Broadcast(CachedClockState);
+	}
+}
+
+FMusicTimerHandle UMusicClock::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
+{
+	FSimpleDelegate Lambda = FSimpleDelegate::CreateLambda([TimerDelegate]()
+	{
+		TimerDelegate.ExecuteIfBound();
+	});
+
+	return AddTimer(TimeInterval, StartTime, bLooping, Lambda);
+}
+
+FMusicTimerHandle UMusicClock::AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FSimpleDelegate TimerDelegate)
+{
+	if (!StartTime.IsSet())
+	{
+		StartTime = Quantize(GetCurrentTimestamp(), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
+	}
+
+	FMusicTimerHandle Handle(GetUniqueTimerId());
+	
+	PendingTimers.Add(MakeUnique<FMusicTimer>(
+		Handle.GetUniqueIdentifier(),
+		TimeInterval,
+		StartTime.GetValue(),
+		ECalibratedMusicTimebase::VideoRenderTime,
+		bLooping,
+		TimerDelegate));
+
+	return Handle;
+}
+
+void UMusicClock::RemoveTimer(const FMusicTimerHandle& Handle)
+{
+	PendingTimers.RemoveAll([Handle](const TUniquePtr<FMusicTimer>& Timer) { return Timer && Timer->GetUniqueIdentifier() == Handle.GetUniqueIdentifier(); });
+
+	// Do not remove these immediately as they may be currently being iterated on.
+	// They will be removed as part of the update.
+	for (TUniquePtr<FMusicTimer>& ActiveTimer : ActiveTimers)
+	{
+		if (ActiveTimer && ActiveTimer->GetUniqueIdentifier() == Handle.GetUniqueIdentifier())
+		{
+			ActiveTimer->Reset();
+		}
+	}
+}
+
+FMusicTimer* UMusicClock::FindTimer(const FMusicTimerHandle& Handle)
+{
+	const uint64 TimerId = Handle.GetUniqueIdentifier();
+
+	for (TUniquePtr<FMusicTimer>& Timer : PendingTimers)
+	{
+		if (Timer && Timer->GetUniqueIdentifier() == TimerId)
+		{
+			return Timer.Get();
+		}
+	}
+
+	for (TUniquePtr<FMusicTimer>& Timer : ActiveTimers)
+	{
+		if (Timer && Timer->GetUniqueIdentifier() == TimerId)
+		{
+			return Timer.Get();
+		}
+	}
+
+	return nullptr;
+}
+
+void UMusicClock::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
+{
+	FMusicTimer* Timer = FindTimer(Handle);
+	if (!Timer || bPause == Timer->IsPaused())
+	{
+		return;
+	}
+	
+	const FMusicTimestamp CurrentTimestamp = CurrentPos.Timestamp;
+	if (bPause)
+	{
+		Timer->PausedTime = CurrentTimestamp;
+	}
+	else
+	{
+		const FTimeSignature LastFrameTimeSignature(CurrentPos.TimeSigNumerator, CurrentPos.TimeSigDenominator);
+
+		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();
+		const int32 BeatsPerBar = LastFrameTimeSignature.Numerator;
+		const float CurrentAbsoluteBeats = float(CurrentTimestamp.Bar - 1) * BeatsPerBar + (CurrentTimestamp.Beat - 1.0f);
+		const float PausedAbsoluteBeats = float(PausedTime.Bar - 1) * BeatsPerBar + (PausedTime.Beat - 1.0f);
+		const float PausedDeltaBeats = CurrentAbsoluteBeats - PausedAbsoluteBeats;
+		Harmonix::IncrementTimestampByBeats(Timer->StartTime, PausedDeltaBeats, LastFrameTimeSignature);
+		Timer->PausedTime.Reset();
+	}
+}
+
+void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
+{
+	ActiveTimers.Append(MoveTemp(PendingTimers));
+	PendingTimers.Empty();
+
+	const FMusicTimestamp& CurrentMusicalTimestamp = SongPos.Timestamp;
+	const FTimeSignature TimeSignature(SongPos.TimeSigNumerator, SongPos.TimeSigDenominator);
+
+	using IteratorType = TArray<TUniquePtr<FMusicTimer>>::TIterator;
+	for (IteratorType Iter = ActiveTimers.CreateIterator(); Iter; ++Iter)
+	{
+		TUniquePtr<FMusicTimer>& CurrentTimer = *Iter;
+		if (!CurrentTimer || !CurrentTimer->GetUniqueIdentifier())
+		{
+			Iter.RemoveCurrentSwap();
+			continue;
+		}
+
+		if (CurrentTimer->IsPaused())
+		{
+			continue;
+		}
+
+		if (CurrentTimer->Update(CurrentMusicalTimestamp, TimeSignature))
+		{
+			Iter.RemoveCurrentSwap();
+		}
+	}
+}
+
+FMusicTimestamp UMusicClock::Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const
+{
+	const ISongMapEvaluator* MapEvaluator = GetSongMaps();
+	if (!MapEvaluator)
+	{
+		return Time;
+	}
+
+	float Tick = MapEvaluator->MusicTimestampToTick(Time);
+	int32 QuantizedTick = MapEvaluator->QuantizeTickToNearestSubdivision(FMath::FloorToInt32(Tick), InDirection, QuantizationInterval);
+	return MapEvaluator->TickToMusicTimestamp(QuantizedTick);
 }
 
 void UMusicClock::UpdateForGameFrame()
@@ -93,7 +258,7 @@ void UMusicClock::UpdateForGameFrame()
 			bLoopedThisFrame = false;
 			bSeekedThisFrame = false;
 			bSourceHasLooped = false;
-			PlayStateEvent.Broadcast(EMusicClockState::Stopped);
+			bPlayStateChangedThisFrame = true;
 		}
 		LastUpdateFrame = GFrameCounter;
 		return;
@@ -147,7 +312,6 @@ void UMusicClock::UpdateForGameFrame()
 		DeltaBeatF = CurrentPos.BeatsIncludingCountIn - PrevPos.BeatsIncludingCountIn;
 
 		UpdatePlaybackRate(CurrentPos, SourcePtr->GetCurrentClockAdvanceRate());
-		BroadcastSongPosChanges();
 	}
 	else if (SourceState == Harmonix::ESourceState::Stopped)
 	{
@@ -191,10 +355,10 @@ void UMusicClock::UpdateForGameFrame()
 		bSeekedThisFrame = false;
 	}
 
-	// Broadcast state changes
+	// Latched, not broadcast: every event this clock owes goes out in BroadcastEventsForGameFrame.
 	if (NewClockState != PrevClockState)
 	{
-		PlayStateEvent.Broadcast(NewClockState);
+		bPlayStateChangedThisFrame = true;
 	}
 
 	LastUpdateFrame = GFrameCounter;
@@ -488,6 +652,23 @@ void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockA
 		float BPM = GetCurrentBeatsPerMinute();
 		CurrentBeatsPerSecondCached = (BPM / 60.0f) * ClockAdvanceRate;
 		CurrentBarsPerSecondCached = (TimeSignatureNum > 0) ? (CurrentBeatsPerSecondCached / TimeSignatureNum) : 0.f;
+	}
+}
+
+void UMusicClock::BroadcastTimeDiscontinuities()
+{
+	if (!bSeekedThisFrame && !bLoopedThisFrame)
+	{
+		return;
+	}
+
+	if (bSeekedThisFrame)
+	{
+		MusicTimeDiscontinuityEvent.Broadcast(EMusicTimeDiscontinuityType::Seek, PrevPos, CurrentPos);
+	}
+	if (bLoopedThisFrame)
+	{
+		MusicTimeDiscontinuityEvent.Broadcast(EMusicTimeDiscontinuityType::Loop, PrevPos, CurrentPos);
 	}
 }
 

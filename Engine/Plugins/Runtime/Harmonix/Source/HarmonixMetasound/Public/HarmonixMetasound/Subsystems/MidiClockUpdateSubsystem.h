@@ -109,6 +109,12 @@ private:
 	UE_API void StopTrackingMusicClockImpl(UMusicClock* Clock);
 	UE_API void UpdateMusicClocks();
 
+	/**
+	 * Second pass over the same clocks, after UpdateMusicClocks has moved all of them to their
+	 * final position for the frame, so a handler never observes a half-updated set of clocks.
+	 */
+	UE_API void BroadcastMusicClockEvents();
+
 	FDelegateHandle EngineSamplingInputDelegate;
 	UE_API void CoreDelegatesSamplingInput();
 

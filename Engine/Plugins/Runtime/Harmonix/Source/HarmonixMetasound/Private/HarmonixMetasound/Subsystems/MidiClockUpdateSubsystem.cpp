@@ -212,14 +212,33 @@ void UMidiClockUpdateSubsystem::UpdateMusicClocks()
 	}
 }
 
+void UMidiClockUpdateSubsystem::BroadcastMusicClockEvents()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BroadcastMusicClockEvents);
+
+	// Handlers can register new clocks while we broadcast (CreateMusicClock is BlueprintCallable),
+	// which would otherwise append past the cursor and get broadcast before ever being updated.
+	// Nulls don't need compacting here; UpdateMusicClocks() just did it this same tick.
+	const int32 NumToBroadcast = TrackedMusicClocks.Num();
+	for (int32 Index = 0; Index < NumToBroadcast; ++Index)
+	{
+		if (UMusicClock* Clock = TrackedMusicClocks[Index].Get())
+		{
+			Clock->BroadcastEventsForGameFrame();
+		}
+	}
+}
+
 void UMidiClockUpdateSubsystem::CoreDelegatesSamplingInput()
 {
 	// Update order matters:
 	// 1. Music sources produce new time data
-	// 2. Music clocks read from sources, compute deltas, broadcast events
-	// 3. Legacy MusicClockComponents (adapter path)
+	// 2. Music clocks read from sources and compute deltas
+	// 3. Music clocks broadcast, once every one of them is at its final position for the frame
+	// 4. Finally, MusicClockComponents
 	UpdateMusicSources();
 	UpdateMusicClocks();
+	BroadcastMusicClockEvents();
 	UpdateUMusicClockComponents();
 }
 
@@ -258,5 +277,6 @@ void UMidiClockUpdateSubsystem::TickForTesting()
 {
 	UpdateMusicSources();
 	UpdateMusicClocks();
+	BroadcastMusicClockEvents();
 	UpdateUMusicClockComponents();
 }

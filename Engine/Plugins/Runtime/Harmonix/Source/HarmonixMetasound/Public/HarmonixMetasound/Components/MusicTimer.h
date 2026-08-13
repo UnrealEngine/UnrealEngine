@@ -14,6 +14,7 @@ class FMusicTimer
 {
 public:
 	friend class UMusicTimerManager;
+	friend class UMusicClock;
 	UE_API FMusicTimer(uint64 InUniqueIdentifier, const FMusicTimeInterval& InTimeInterval, const FMusicTimestamp& InStartTime, ECalibratedMusicTimebase InTimebase, bool InbLooping, FSimpleDelegate InDelegate);
 
 	ECalibratedMusicTimebase GetTimebase() const { return Timebase; }

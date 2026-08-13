@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "HarmonixMetasound/Components/MusicTimerHandle.h"
+#include "HarmonixMetasound/Components/MusicTimerManager.h"
 #include "HarmonixMetasound/MusicClock/MusicClockState.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMidi/MidiSongPos.h"
@@ -14,6 +16,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMusicClockBeatEvent, int, BeatNumb
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockBarEvent, int, BarNumber);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicClockSectionEvent, const FString&, SectionName, float, SectionStartMs, float, SectionLengthMs);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockPlayStateEvent, EMusicClockState, State);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicClockTimeDiscontinuityEvent, EMusicTimeDiscontinuityType, Type, const FMidiSongPos&, PreviousPos, const FMidiSongPos&, NewPos);
 
 /**
  * A read-only view into a music source's time.
@@ -57,10 +60,46 @@ public:
 
 	/**
 	 * Update the clock for the current game frame.
-	 * Called by the update subsystem. Pulls position from the source,
-	 * computes deltas, and broadcasts events.
+	 * Called by the update subsystem. Pulls position from the source and computes deltas
 	 */
 	UE_API void UpdateForGameFrame();
+
+	/**
+	 * Fire everything this clock owes for the frame: timers, beat/bar/section changes, play
+	 * state changes, and discontinuities.
+	 */
+	UE_API void BroadcastEventsForGameFrame();
+
+	// ---- Timers ----
+
+	/**
+	 * Add a timer that fires once the interval has elapsed from StartTime, measured in musical
+	 * position on this clock.
+	 *
+	 * @param TimeInterval  Interval configuration for the timer.
+	 * @param StartTime     Time the interval is measured from. Leave unset to start from the
+	 *                      current position, snapped back to the previous interval boundary.
+	 * @param bLooping      Whether the timer re-arms after firing.
+	 * @param TimerDelegate Delegate executed when the timer fires.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MusicClock|Timer")
+	UE_API FMusicTimerHandle BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecute TimerDelegate);
+
+	/** Native equivalent of BP_AddTimer. */
+	UE_API FMusicTimerHandle AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FSimpleDelegate TimerDelegate);
+
+	UFUNCTION(BlueprintCallable, Category = "MusicClock|Timer")
+	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);
+
+	UFUNCTION(BlueprintCallable, Category = "MusicClock|Timer")
+	UE_API void PauseTimer(const FMusicTimerHandle& Handle, bool bPause);
+
+	/**
+	 * Snap a musical time to the nearest subdivision boundary.
+	 * Returns Time unchanged when the source has no song maps to quantize against.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MusicClock|Timer")
+	UE_API FMusicTimestamp Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const;
 
 	// ---- State ----
 
@@ -236,12 +275,29 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockPlayStateEvent PlayStateEvent;
+	
+	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
+	FMusicClockTimeDiscontinuityEvent MusicTimeDiscontinuityEvent;
 
 #if !UE_BUILD_SHIPPING
 	UE_API FString GetDisplayName() const;
 #endif
 
 protected:
+
+	TArray<TUniquePtr<FMusicTimer>> ActiveTimers;  // Current Timers being processed
+	TArray<TUniquePtr<FMusicTimer>> PendingTimers; // New timers added during execution
+
+	static UE_API std::atomic<uint64> NextTimerId;
+	uint64 GetUniqueTimerId() { return ++NextTimerId; }
+
+	UE_API void UpdateTimers(const FMidiSongPos& SongPos);
+
+	/** Find a timer by handle, pending before active. Null if the handle matches neither. */
+	UE_API FMusicTimer* FindTimer(const FMusicTimerHandle& Handle);
+
+	/** Broadcast the discontinuity event if the position jumped this frame. */
+	UE_API void BroadcastTimeDiscontinuities();
 
 	/** Weak reference to the source UObject. Does not prevent GC. */
 	TWeakObjectPtr<UObject> SourceObject;
@@ -251,8 +307,6 @@ protected:
 
 	/** Get the source if still alive, or nullptr. */
 	IMusicSource* GetValidSource() const;
-
-
 	FMidiSongPos CurrentPos;
 	FMidiSongPos PrevPos;
 
@@ -272,9 +326,11 @@ protected:
 	FSongSection LastBroadcastSection;
 
 	uint64 LastUpdateFrame = 0;
+	uint64 LastBroadcastFrame = 0;
 
 	EMusicClockState CachedClockState = EMusicClockState::Stopped;
 
+	bool bPlayStateChangedThisFrame = false;
 	bool bLoopedThisFrame = false;
 	bool bSeekedThisFrame = false;
 
