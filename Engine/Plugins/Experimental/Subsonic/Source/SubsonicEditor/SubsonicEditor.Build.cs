@@ -19,6 +19,7 @@ public class SubsonicEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AdvancedPreviewScene",
 				"ApplicationCore",
 				"AssetDefinition",
 				"AssetRegistry",
@@ -27,10 +28,12 @@ public class SubsonicEditor : ModuleRules
 				"AudioMixer",
 				"AudioWidgets",
 				"BlueprintGraph",
+				"ComponentVisualizers",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"EditorFramework",
 				"EditorSubsystem",
+				"EditorViewport",
 				"Engine",
 				"GraphEditor",
 				"InputCore",
@@ -41,6 +44,7 @@ public class SubsonicEditor : ModuleRules
 				"PropertyBindingUtils",
 				"PropertyBindingUtilsEditor",
 				"PropertyEditor",
+				"SignalProcessing",
 				"Slate",
 				"SlateCore",
 				"StructUtilsEditor",

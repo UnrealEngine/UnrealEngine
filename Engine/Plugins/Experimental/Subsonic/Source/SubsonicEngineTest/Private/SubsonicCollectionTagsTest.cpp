@@ -128,10 +128,11 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsTrue(InstanceAction->GetBindings().IsEmpty()));
 		}
 
-		TEST_METHOD(CollectionEventInfoAssetTagRoundTripsEventsAndParents)
+		TEST_METHOD(CollectionEventInfoAssetTagRoundTripsEventsParametersAndParents)
 		{
 			Core::CollectionAssetTags::FCollectionEventInfoAssetTag Payload;
 			Payload.LocalEvents = { FName("Apple"), FName("Banana") };
+			Payload.LocalParameters = { FName("Gain"), FName("Pitch"), FName("Radius") };
 			Payload.Parents = { FSoftObjectPath(TEXT("/Game/Audio/Base.Base")), FSoftObjectPath(TEXT("/Game/Audio/Mid.Mid")) };
 
 			const FString Encoded = Core::CollectionAssetTags::EncodeCollectionGraph(Payload);
@@ -141,6 +142,9 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(2, Decoded.LocalEvents.Num()));
 			ASSERT_THAT(IsTrue(Decoded.LocalEvents[0] == FName("Apple")));
 			ASSERT_THAT(IsTrue(Decoded.LocalEvents[1] == FName("Banana")));
+			ASSERT_THAT(AreEqual(3, Decoded.LocalParameters.Num()));
+			ASSERT_THAT(IsTrue(Decoded.LocalParameters[0] == FName("Gain")));
+			ASSERT_THAT(IsTrue(Decoded.LocalParameters[2] == FName("Radius")));
 			ASSERT_THAT(AreEqual(2, Decoded.Parents.Num()));
 			ASSERT_THAT(IsTrue(Decoded.Parents[0] == FSoftObjectPath(TEXT("/Game/Audio/Base.Base"))));
 			ASSERT_THAT(IsTrue(Decoded.Parents[1] == FSoftObjectPath(TEXT("/Game/Audio/Mid.Mid"))));
@@ -151,15 +155,18 @@ namespace UE::Subsonic::Test
 			// A missing / empty tag value decodes to an empty payload, clearing any prior contents.
 			Core::CollectionAssetTags::FCollectionEventInfoAssetTag Decoded;
 			Decoded.LocalEvents.Add(FName("Stale"));
+			Decoded.LocalParameters.Add(FName("Stale"));
 			Decoded.Parents.Add(FSoftObjectPath(TEXT("/Game/Stale.Stale")));
 			Core::CollectionAssetTags::DecodeCollectionGraph(FString(), Decoded);
 			ASSERT_THAT(IsTrue(Decoded.LocalEvents.IsEmpty()));
+			ASSERT_THAT(IsTrue(Decoded.LocalParameters.IsEmpty()));
 			ASSERT_THAT(IsTrue(Decoded.Parents.IsEmpty()));
 
 			// A round-trip of an empty payload stays empty.
 			Core::CollectionAssetTags::FCollectionEventInfoAssetTag RoundTrip;
 			Core::CollectionAssetTags::DecodeCollectionGraph(Core::CollectionAssetTags::EncodeCollectionGraph(Core::CollectionAssetTags::FCollectionEventInfoAssetTag()), RoundTrip);
 			ASSERT_THAT(IsTrue(RoundTrip.LocalEvents.IsEmpty()));
+			ASSERT_THAT(IsTrue(RoundTrip.LocalParameters.IsEmpty()));
 			ASSERT_THAT(IsTrue(RoundTrip.Parents.IsEmpty()));
 		}
 

@@ -21,13 +21,14 @@ namespace UE::Subsonic
 {
 	class USubsonicEventCollection;
 
-	// One collection's contribution to the cross-collection event graph: the events it defines or
-	// overrides locally, and the collections it inherits from. Sourced from the Subsonic.CollectionGraph
-	// asset tag (or the live definition for unsaved edits) so the editor never loads the assets to
-	// enumerate them.
+	// One collection's contribution to the cross-collection event graph: the events and parameters it
+	// defines or overrides locally, and the collections it inherits from. Sourced from the
+	// Subsonic.CollectionGraph asset tag (or the live definition for unsaved edits) so the editor never
+	// loads the assets to enumerate them.
 	struct FSubsonicCollectionRegistryEntry
 	{
 		TArray<FName> LocalEvents;
+		TArray<FName> LocalParameters;
 		TArray<FSoftObjectPath> Parents;
 	};
 
@@ -52,9 +53,10 @@ namespace UE::Subsonic
 		bool IsActionBindableObjectClass(const UClass* CandidateClass) const;
 
 		// Collection registry: aggregates, across all SubsonicEventCollection assets, each collection's
-		// locally defined / overridden events and its inheritance parents. Populated from the asset tag
-		// without loading the assets, and kept live as assets are added / saved / removed / renamed and as
-		// the open editor edits events or references in-process.
+		// locally defined / overridden events, its locally declared parameters, and its inheritance
+		// parents. Populated from the asset tag without loading the assets, and kept live as assets are
+		// added / saved / removed / renamed and as the open editor edits events, parameters or
+		// references in-process.
 
 		// Visits every registered collection as (collection path, entry) pairs.
 		void ForEachCollection(TFunctionRef<void(const FSoftObjectPath& /*Collection*/, const FSubsonicCollectionRegistryEntry& /*Entry*/)> Func) const;
@@ -105,7 +107,8 @@ namespace UE::Subsonic
 		// Full rescan of every SubsonicEventCollection asset from the asset registry (tags only).
 		void RefreshCollectionRegistry();
 
-		// Fills OutEntry from a live collection definition (local event names + parent paths, both sorted).
+		// Fills OutEntry from a live collection definition: local event names, local parameter names and
+		// parent paths, each sorted.
 		void BuildEntryFromCollection(const USubsonicEventCollection& Collection, FSubsonicCollectionRegistryEntry& OutEntry) const;
 
 		// Replaces one source's entry from its asset tag. Returns whether the registry changed. Ignores
@@ -128,7 +131,7 @@ namespace UE::Subsonic
 		mutable TSet<TWeakObjectPtr<const UClass>> ActionBindableObjectClasses;
 		mutable bool bActionStructCacheStale = true;
 
-		// Collection path -> its local events and inheritance parents.
+		// Collection path -> its local events, local parameters and inheritance parents.
 		TMap<FSoftObjectPath, FSubsonicCollectionRegistryEntry> CollectionsByPath;
 
 		FSimpleMulticastDelegate OnCollectionRegistryChanged;

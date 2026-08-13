@@ -28,8 +28,52 @@ namespace UE::Subsonic
 {
 	namespace Editor
 	{
+		class FSubsonicPreviewScene;
+		class FSubsonicSubmixAnalyzerRack;
+		class SSubsonicCollectionReferences;
+		class SSubsonicEventCollectionViewport;
 		struct FSubsonicEventCollectionClipboardData;
 
+		/**
+		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,
+		 * references, preview viewport and submix analyzer, an audition transport, a cross-collection
+		 * event picker, clipboard and edit commands, and per-row validation diagnostics.
+		 *
+		 * The event tree is an SListView of event cards, each owning a nested SListView of action
+		 * rows, rather than an STreeView. Action-row handles are owned by their event handle so
+		 * each nested list binds to an address the owning card keeps alive -- a rebuild allocates
+		 * fresh handles while live cards retain their own, so no list ever reads freed storage.
+		 *
+		 * Transactions. Every mutation goes through TransactEvent or TransactEventCollection, which
+		 * open an FScopedTransaction and call Modify on the collection UObject -- never on the
+		 * definition struct, which has no transaction identity of its own. Reaching for
+		 * GetMutableDefinition outside those helpers applies the edit, fails to dirty the package,
+		 * and is skipped by undo. Handles are resolved before the transaction opens so a stale
+		 * handle pushes nothing.
+		 *
+		 * Undo lands in two places: the asset's PostEditUndo (which re-runs the cycle guard, prunes
+		 * stale bindings silently, and propagates to loaded descendants) and the toolkit's PostUndo
+		 * (which dismisses menus, refreshes views, re-syncs the registry, and prunes favorites
+		 * orphaned by a reverted rename or delete -- favorites are per-user preference outside the
+		 * transaction buffer, so undo cannot restore one it dropped).
+		 *
+		 * A refresh reached from inside a property-change or ancestor-edit dispatch is deferred through
+		 * FTSTicker, because rebuilding a details panel inside the dispatch that triggered it tears
+		 * the panel down mid-walk. PostUndo is not one of those -- the transaction has already been
+		 * applied and the collection has already re-materialized by the time it runs -- so it
+		 * refreshes inline. Either way, anything that must observe a refreshed view waits a tick,
+		 * which is why pending rename and selection are tracked as state rather than applied inline.
+		 *
+		 * Edit commands are mapped onto a widget-local command list that the lists route unhandled
+		 * keys through, deliberately NOT the toolkit command list -- that would take Ctrl+C and
+		 * Ctrl+V from the details panels, which have their own per-property copy and paste. The key
+		 * handler is gated on one of the tree's lists holding focus, because keys bubble from
+		 * inside a row and several chords are bare keys a text box leaves unhandled.
+		 *
+		 * Editing an inherited row edits the authoring ancestor: property handles for an inherited
+		 * event are bound into that asset. Editing a parent also dirties every loaded descendant,
+		 * since their materialized inherited values must follow.
+		 */
 		class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 		{
 		public:
@@ -82,6 +126,18 @@ namespace UE::Subsonic
 			void TransactEventCollection(FText Description, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc) const;
 
 			TSharedRef<SWidget> InitEventTreeView();
+			TSharedRef<SWidget> InitReferencesView();
+
+			// Reference mutation lives here rather than in the References tab so the toolkit keeps
+			// ownership of the transaction, the cycle guard and the resulting refresh. Each mirrors what
+			// USubsonicEventCollection::PostEditChangeChainProperty runs for a references edit made
+			// through a details panel, which a bespoke widget never reaches.
+			void AddCollectionReference(const FSoftObjectPath& CollectionPath);
+			void RemoveCollectionReference(USubsonicEventCollection& Reference);
+
+			// Republishes the collection's parent set to the editor registry and schedules the view
+			// rebuild a reference edit implies.
+			void HandleCollectionReferencesChanged();
 
 			class FHandleVariant
 			{
@@ -241,6 +297,10 @@ namespace UE::Subsonic
 			TOptional<EItemDropZone> HandleRow_CanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone InitZone, TSharedPtr<FHandleVariant> TargetVariant) const;
 			FReply HandleRow_AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FHandleVariant> TargetVariant);
 
+			// Surfaces an already-open tab in its stack. Unlike TryInvokeTab this never reopens a tab
+			// the user closed, and never takes keyboard focus.
+			void ForegroundTab(FName TabName) const;
+
 			TSharedRef<ITableRow> OnEventTree_GenerateRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
 			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
 
@@ -263,13 +323,18 @@ namespace UE::Subsonic
 			void OnEventList_SelectionChanged(TSharedPtr<FHandleVariant> EventHandle, ESelectInfo::Type SelectInfo);
 			void OnActionList_SelectionChanged(TSharedPtr<FHandleVariant> ActionHandle, ESelectInfo::Type SelectInfo);
 
+			// Drops the tree's selection whichever of its lists holds it, and points the Details tab at
+			// nothing. Makes the analyzer tab the foreground tab to ensure it is above the details tab
+			// (as they share the same default stack).
+			void ClearEventTreeSelection();
+
 			void ExpandAllEvents();
 			void CollapseAllEvents();
 
 			void RebuildEventTree(bool bRebuildListView = false);
 
-			// Rebuilds the event tree and force-refreshes the Variables and Inspector views so all three
-			// re-derive their rows from the collection's current (effective) data.
+			// Rebuilds the event tree and force-refreshes the Variables, Details and References views so
+			// all four re-derive their rows from the collection's current (effective) data.
 			void RefreshAllViews();
 
 			// Resolves the authoring-collection path a favorite for EventName keys against: this collection
@@ -280,7 +345,7 @@ namespace UE::Subsonic
 			bool IsEventFavorited(FName EventName) const;
 			void ToggleEventFavorite(FName EventName);
 
-			// Pushes the edited collection's live events and references into the editor picker registry.
+			// Pushes the edited collection's local events, parameters, and references into the editor picker registry.
 			void SyncCollectionToRegistry() const;
 
 			void RestartAudition(bool bAutoEventsEnabled = true);
@@ -288,17 +353,41 @@ namespace UE::Subsonic
 			void StopAudition();
 			void ToggleAudition();
 
+			// Stands up the preview scene and its audio device on first use rather than on open. Any of
+			// the Viewport tab, the Output tab or an audition is a first use, and the default layout
+			// spawns both tabs, so a device is only avoided by a layout that has closed them.
+			TSharedRef<FSubsonicPreviewScene> GetOrCreatePreviewScene();
+
+			// Null when the preview device could not be created, in which case there is nothing to
+			// analyze and the tab is left empty.
+			TSharedPtr<FSubsonicSubmixAnalyzerRack> GetOrCreateSubmixAnalyzerRack();
+
+			// Silences the preview device while the editor is unfocused, unless the level editor's
+			// background audio setting says otherwise. Preview sounds ignore the engine's own focus
+			// ducking, so audition would otherwise keep playing into another application.
+			void HandleApplicationActivationChanged(bool bIsActive);
+
+			// Swaps the preview scene onto a new audio device once a PIE session has finished, a session
+			// having left the previous one unable to start a source. The scene, its emitter and the
+			// viewport watching them are kept, so camera framing and emitter placement survive.
+			// Workaround -- the underlying fault is in the editor's PIE teardown.
+			void HandleEndPIE(const bool bIsSimulatingInEditor);
+
 			TStrongObjectPtr<USubsonicEventCollectionExecutor> PreviewExecutor;
 
+			TSharedPtr<FSubsonicPreviewScene> PreviewScene;
+			TSharedPtr<FSubsonicSubmixAnalyzerRack> SubmixAnalyzerRack;
+			TSharedPtr<SSubsonicEventCollectionViewport> ViewportWidget;
+			FDelegateHandle ApplicationActivationHandle;
+			FDelegateHandle EndPIEHandle;
+
 			TSharedPtr<IDetailsView> EventTreeInspectorView;
-			TSharedPtr<FTabManager::FStack> DetailsStack;
 			TStrongObjectPtr<USubsonicEventTreeDetailsView> TreeDetailsView;
 
-			TSharedPtr<FTabManager::FStack> EventTreeStack;
-
 			TSharedPtr<IDetailsView> VariablesDetailsView;
-			TSharedPtr<FTabManager::FStack> VariablesStack;
 			TStrongObjectPtr<USubsonicCollectionVariablesView> VariablesView;
+
+			TSharedPtr<SSubsonicCollectionReferences> ReferencesWidget;
 
 			TArray<TSharedPtr<FHandleVariant>> EventTreeRootHandles;
 			TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> EventListView;

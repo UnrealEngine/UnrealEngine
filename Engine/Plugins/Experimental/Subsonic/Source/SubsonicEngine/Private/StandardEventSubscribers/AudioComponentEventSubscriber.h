@@ -47,6 +47,10 @@ namespace UE::Subsonic
 		UE_INTERNAL UAudioComponent* FindComponent(FName Name);
 		UE_INTERNAL UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 
+		// Stops and drops every component on this device, including globally scoped ones that outlive
+		// the executor that created them.
+		UE_INTERNAL void RemoveAllComponents();
+
 		UE_INTERNAL void RemoveComponent(FName Name);
 		UE_INTERNAL void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 

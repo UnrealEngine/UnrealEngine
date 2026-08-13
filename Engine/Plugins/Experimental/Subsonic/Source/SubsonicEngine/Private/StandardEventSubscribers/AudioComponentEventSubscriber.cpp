@@ -103,20 +103,63 @@ namespace UE::Subsonic
 				ActiveComponent = nullptr;
 			}
 
+			// Stops the active component when its sound would go on playing after it stops being
+			// addressable. Reports whether one was stopped, leaving the caller to name it as its own scope
+			// spells it.
+			//
+			// The finish delegate is unbound first. Stopping runs the completion path inline whenever the
+			// audio thread is not running, and the bound handler erases an emptied instance from the store
+			// holding it, which would strand a caller midway through a reference to that instance.
+			bool StopActiveIfPlaybackWouldLeak()
+			{
+				UAudioComponent* Component = ActiveComponent.Get();
+				if (!Component || !Component->IsPlaying())
+				{
+					return false;
+				}
+
+				const USoundBase* Sound = Component->GetSound();
+				if (!Sound || Sound->IsOneShot())
+				{
+					return false;
+				}
+
+				Component->OnAudioFinishedNative.Remove(OnFinishHandle);
+				OnFinishHandle.Reset();
+				Component->Stop();
+
+				return true;
+			}
+
+			// Stop is a no-op on a component that never played, it returns early on inactive components,
+			// meaning bAutoDestroy never fires and dropping the last reference would strand it registered on
+			// its parent.
+			static void StopOrDestroy(UAudioComponent& Component)
+			{
+				if (Component.IsPlaying())
+				{
+					Component.Stop();
+				}
+				else
+				{
+					Component.DestroyComponent();
+				}
+			}
+
 			void StopAll()
 			{
 				if (UAudioComponent* Component = ActiveComponent.Get())
 				{
-					Component->Stop();
 					Component->OnAudioFinishedNative.Remove(OnFinishHandle);
+					StopOrDestroy(*Component);
 				}
 
 				for (int32 Index = 0; Index < ReleasedComponents.Num(); ++Index)
 				{
 					if (UAudioComponent* Component = ReleasedComponents[Index].Get())
 					{
-						Component->Stop();
 						Component->OnAudioFinishedNative.Remove(OnReleaseOnFinishHandles[Index]);
+						StopOrDestroy(*Component);
 					}
 				}
 
@@ -172,7 +215,7 @@ namespace UE::Subsonic
 			}
 
 		public:
-			void Deinitialize()
+			void RemoveAllComponents()
 			{
 				auto StopAll = [](FName, FInstanceAudioComponentsPtr& InstanceComponents)
 				{
@@ -184,8 +227,14 @@ namespace UE::Subsonic
 				ComponentsStore.Empty(StopAll);
 			}
 
+			void Deinitialize()
+			{
+				RemoveAllComponents();
+			}
+
 			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, FName Name, bool bReleaseExisting)
 			{
+				// Reference into the store, so nothing below may add to or remove from it.
 				FInstanceAudioComponentsPtr& InstanceComponents = ComponentsStore.FindOrAdd(Name);
 				if (!InstanceComponents.IsValid())
 				{
@@ -194,17 +243,12 @@ namespace UE::Subsonic
 
 				if (bReleaseExisting)
 				{
-					UAudioComponent* Component = InstanceComponents->GetActiveComponent();
-					if (Component && Component->IsPlaying())
+					if (InstanceComponents->StopActiveIfPlaybackWouldLeak())
 					{
-						if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
-						{
-							UE_LOGF(LogSubsonic, Warning,
-								"Stopping released global sound with name '%ls': "
-									"Sound is not one shot and continued play would result in leaked playback.",
-								*Name.ToString())
-							Component->Stop();
-						}
+						UE_LOGF(LogSubsonic, Warning,
+							"Stopping released global sound with name '%ls': "
+								"Sound is not one shot and continued play would result in leaked playback.",
+							*Name.ToString())
 					}
 
 					InstanceComponents->ReleaseComponent();
@@ -236,35 +280,27 @@ namespace UE::Subsonic
 
 			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 			{
+				// Reference into the store, so nothing below may add to or remove from it.
 				FInstanceAudioComponentsPtr& InstanceComponents = ComponentsStore.FindOrAdd(InKey, Name);
 				if (InstanceComponents.IsValid())
 				{
 					if (bReleaseExisting)
 					{
-						UAudioComponent* Component = InstanceComponents->GetActiveComponent();
-						if (Component && Component->IsPlaying())
+						if (InstanceComponents->StopActiveIfPlaybackWouldLeak())
 						{
-							if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
-							{
-								UE_LOGF(LogSubsonic, Warning,
-									"Stopping released sound with handle '%ls': "
-										"Sound is not one shot and continued play would result in leaked playback.",
-									*InKey.ToString())
-								Component->Stop();
-							}
+							UE_LOGF(LogSubsonic, Warning,
+								"Stopping released sound with handle '%ls': "
+									"Sound is not one shot and continued play would result in leaked playback.",
+								*InKey.ToString())
 						}
 
 						InstanceComponents->ReleaseComponent();
-					}
-					else
-					{
-
 					}
 				}
 				else
 				{
 					InstanceComponents = MakeUnique<FInstanceAudioComponents>();
-				}
+				}	
 
 				TObjectPtr<UAudioComponent> ActiveComponent = InstanceComponents->GetActiveComponent();
 				if (!ActiveComponent)
@@ -378,6 +414,11 @@ namespace UE::Subsonic
 	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->FindComponent(InKey, Name);
+	}
+
+	void USubsonicAudioComponentSubscriber::RemoveAllComponents()
+	{
+		Impl->RemoveAllComponents();
 	}
 
 	void USubsonicAudioComponentSubscriber::RemoveComponent(FName Name)

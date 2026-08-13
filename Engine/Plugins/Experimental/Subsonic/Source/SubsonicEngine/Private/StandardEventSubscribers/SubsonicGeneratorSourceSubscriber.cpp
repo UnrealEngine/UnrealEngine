@@ -9,6 +9,7 @@
 #include "AudioParameter.h"
 #include "AudioThread.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "IAudioMixerGeneratorSource.h"
 #include "IAudioParameterTransmitter.h"
 #include "MetasoundSource.h"
@@ -106,6 +107,24 @@ namespace UE::Subsonic
 			uint64 InstanceID = 0;
 		};
 
+#if WITH_EDITOR
+		bool IsEditorPreviewDevice(Audio::FDeviceId DeviceId)
+		{
+			if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+			{
+				for (const UWorld* World : DeviceManager->GetWorldsUsingAudioDevice(DeviceId))
+				{
+					if (World && World->WorldType == EWorldType::EditorPreview)
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+#endif // WITH_EDITOR
+
 		// Creates an FSubsonicGenerator from a USoundWave, using the MetaSound path if the
 		// sound is a UMetaSoundSource (in which case a paired parameter transmitter is also
 		// created), otherwise the wave path.
@@ -129,7 +148,10 @@ namespace UE::Subsonic
 				InitParams.NumFramesPerCallback = AudioDevice.GetNumOutputFrames();
 				InitParams.AudioComponentId = 0;
 				InitParams.InstanceID = Result.InstanceID;
-				InitParams.bIsPreviewSound = false;
+
+#if WITH_EDITOR
+				InitParams.bIsPreviewSound = IsEditorPreviewDevice(AudioDevice.DeviceID);
+#endif // WITH_EDITOR
 
 				TArray<FAudioParameter> DefaultParams;
 				MetaSound->InitParameters(DefaultParams, NAME_None);
@@ -339,13 +361,18 @@ namespace UE::Subsonic
 	{
 		SetTickableTickType(ETickableTickType::Never);
 
+		StopAllSounds();
+
+		Super::Deinitialize();
+	}
+
+	void USubsonicGeneratorSourceSubscriber::StopAllSounds()
+	{
 		auto StopAll = [this](FName, FInstanceSources& Instances)
 		{
 			SubscriberPrivate::StopAllOnInstance(Instances, *Relay);
 		};
 		SourcesDataStore.Empty(StopAll);
-
-		Super::Deinitialize();
 	}
 
 	void USubsonicGeneratorSourceSubscriber::OnCollectionRegistered(const FCollectionHandle& InHandle)

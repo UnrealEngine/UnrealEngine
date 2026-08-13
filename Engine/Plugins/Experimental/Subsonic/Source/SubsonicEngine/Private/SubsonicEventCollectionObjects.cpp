@@ -90,10 +90,16 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		// Emit the collection graph so the editor can list every collection's locally defined or
-		// overridden events, and their inheritance parents, without loading the assets.
+		// overridden events and parameters, and their inheritance parents, without loading the assets.
 		Core::CollectionAssetTags::FCollectionEventInfoAssetTag Payload;
 		CollectionDefinition.GetEvents().GetKeys(Payload.LocalEvents);
 		Payload.LocalEvents.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
+
+		CollectionDefinition.GetParameters().ForEachParameter([&Payload](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
+		{
+			Payload.LocalParameters.Add(Desc.Name);
+		});
+		Payload.LocalParameters.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
 
 		CollectionDefinition.IterateReferencedCollectionObjects([&Payload](UObject& ReferenceObject)
 		{
@@ -101,7 +107,7 @@ namespace UE::Subsonic
 		});
 		Payload.Parents.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
 
-		if (!Payload.LocalEvents.IsEmpty() || !Payload.Parents.IsEmpty())
+		if (!Payload.LocalEvents.IsEmpty() || !Payload.LocalParameters.IsEmpty() || !Payload.Parents.IsEmpty())
 		{
 			Context.AddTag(FAssetRegistryTag(Core::CollectionAssetTags::TagName_EventInfo, Core::CollectionAssetTags::EncodeCollectionGraph(Payload), FAssetRegistryTag::TT_Hidden));
 		}

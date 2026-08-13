@@ -22,7 +22,14 @@ namespace UE::Subsonic
 	{
 		bool EntriesEqual(const FSubsonicCollectionRegistryEntry& Left, const FSubsonicCollectionRegistryEntry& Right)
 		{
-			return Left.LocalEvents == Right.LocalEvents && Left.Parents == Right.Parents;
+			return Left.LocalEvents == Right.LocalEvents
+				&& Left.LocalParameters == Right.LocalParameters
+				&& Left.Parents == Right.Parents;
+		}
+
+		bool IsEntryEmpty(const FSubsonicCollectionRegistryEntry& Entry)
+		{
+			return Entry.LocalEvents.IsEmpty() && Entry.LocalParameters.IsEmpty() && Entry.Parents.IsEmpty();
 		}
 
 		const FProperty* GetContainerLeafProperty(const FProperty* Property)
@@ -188,7 +195,7 @@ namespace UE::Subsonic
 		BuildEntryFromCollection(Collection, Entry);
 
 		bool bChanged = false;
-		if (!Entry.LocalEvents.IsEmpty() || !Entry.Parents.IsEmpty())
+		if (!SubsonicEditorSubsystemPrivate::IsEntryEmpty(Entry))
 		{
 			const FSubsonicCollectionRegistryEntry* Existing = CollectionsByPath.Find(CollectionPath);
 			bChanged = (Existing == nullptr) || !SubsonicEditorSubsystemPrivate::EntriesEqual(*Existing, Entry);
@@ -432,7 +439,7 @@ namespace UE::Subsonic
 		for (const FAssetData& AssetData : CollectionAssets)
 		{
 			FSubsonicCollectionRegistryEntry Entry;
-			if (ReadCollectionFromAssetData(AssetData, Entry) && (!Entry.LocalEvents.IsEmpty() || !Entry.Parents.IsEmpty()))
+			if (ReadCollectionFromAssetData(AssetData, Entry) && !SubsonicEditorSubsystemPrivate::IsEntryEmpty(Entry))
 			{
 				CollectionsByPath.Add(AssetData.GetSoftObjectPath(), MoveTemp(Entry));
 			}
@@ -448,6 +455,12 @@ namespace UE::Subsonic
 		const Core::FSubsonicEventCollectionDefinition& Definition = Collection.GetDefinition();
 		Definition.GetEvents().GetKeys(OutEntry.LocalEvents);
 		OutEntry.LocalEvents.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
+
+		Definition.GetParameters().ForEachParameter([&OutEntry](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess)
+		{
+			OutEntry.LocalParameters.Add(Desc.Name);
+		});
+		OutEntry.LocalParameters.Sort([](const FName& Left, const FName& Right) { return Left.LexicalLess(Right); });
 
 		Definition.IterateReferencedCollectionObjects([&OutEntry](UObject& ReferenceObject)
 		{
@@ -467,7 +480,7 @@ namespace UE::Subsonic
 		FSubsonicCollectionRegistryEntry Entry;
 		ReadCollectionFromAssetData(AssetData, Entry);
 
-		if (!Entry.LocalEvents.IsEmpty() || !Entry.Parents.IsEmpty())
+		if (!SubsonicEditorSubsystemPrivate::IsEntryEmpty(Entry))
 		{
 			// Skip the broadcast when the decoded tag matches what is already stored: a save that only
 			// changed action contents (not the event-name / parent set) leaves this entry identical.
@@ -501,6 +514,7 @@ namespace UE::Subsonic
 		Core::CollectionAssetTags::FCollectionEventInfoAssetTag Payload;
 		Core::CollectionAssetTags::DecodeCollectionGraph(TagValue, Payload);
 		OutEntry.LocalEvents = MoveTemp(Payload.LocalEvents);
+		OutEntry.LocalParameters = MoveTemp(Payload.LocalParameters);
 		OutEntry.Parents = MoveTemp(Payload.Parents);
 		return true;
 	}

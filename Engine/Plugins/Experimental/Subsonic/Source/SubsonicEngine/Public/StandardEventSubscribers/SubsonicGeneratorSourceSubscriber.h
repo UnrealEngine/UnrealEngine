@@ -100,6 +100,10 @@ namespace UE::Subsonic
 		UE_API void SetParameters(FName SourceName, FGeneratorSourceParameterStore Params);
 		UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
 
+		// Stops and destroys every source on the associated audio device, including
+		// those globally scoped that outlive the executor that created them.
+		UE_API void StopAllSounds();
+
 		void StopSound(FName Name);
 		void StopSound(const FExecutorScopeKey& InKey, FName Name);
 

@@ -27,7 +27,8 @@ namespace UE::Subsonic
 		}
 
 		const bool bIsPositioned = AudioComponent.IsRegistered();
-		if (const UWorld* World = AudioComponent.GetWorld(); World && (World->WorldType != EWorldType::Editor))
+		const UWorld* World = AudioComponent.GetWorld();
+		if (World && (World->WorldType != EWorldType::Editor))
 		{
 			UE_CLOGF(AudioComponent.IsPlaying(), LogSubsonic, Display,
 				"Set Attenuation on audio component '%ls' does not affect playback already in progress: "
@@ -42,8 +43,13 @@ namespace UE::Subsonic
 
 		const bool bAttenuate = *ResolvedAttenuation != nullptr && bIsPositioned;
 		AudioComponent.bAllowSpatialization = bAttenuate;
-		AudioComponent.bIsUISound = !bAttenuate;
 		AudioComponent.bReverb = bAttenuate;
+
+		// Marks the sound as part of game simulation, which is what the flag means to the engine -- it
+		// carries no spatialization of its own. Outside a game world a source is only started for a UI
+		// sound, so clearing this is what leaves an attenuated audition silent.
+		const bool bIsGameSound = bAttenuate && World && World->IsGameWorld();
+		AudioComponent.bIsUISound = !bIsGameSound;
 
 		AudioComponent.SetAttenuationSettings(*ResolvedAttenuation);
 	}

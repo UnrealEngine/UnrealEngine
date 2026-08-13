@@ -5,19 +5,25 @@
 #include "AudioDevice.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "ISinglePropertyView.h"
 #include "Input/DragAndDrop.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "SSubsonicCollectionReferences.h"
 #include "SSubsonicEventCard.h"
+#include "SSubsonicEventCollectionViewport.h"
 #include "SSubsonicEventPickerMenu.h"
+#include "SSubsonicSubmixAnalyzer.h"
 #include "ScopedTransaction.h"
+#include "Settings/LevelEditorMiscSettings.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "Styling/StyleColors.h"
@@ -31,7 +37,9 @@
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionEditorCommands.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicPreviewScene.h"
 #include "SubsonicPropertyBindingExtension.h"
+#include "SubsonicSubmixAnalyzerRack.h"
 #include "SubsonicValidation.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -41,6 +49,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -59,9 +68,12 @@ namespace UE::Subsonic::Editor
 
 	namespace EventCollectionEditorPrivate
 	{
+		const FName TabName_Analyzers = "SubsonicEventCollectionEditor_Analyzers";
+		const FName TabName_Details = "SubsonicEventCollectionEditor_Details";
 		const FName TabName_EventTree = "SubsonicEventCollectionEditor_EventTree";
-		const FName TabName_Inspector = "SubsonicEventCollectionEditor_Inspector";
+		const FName TabName_References = "SubsonicEventCollectionEditor_References";
 		const FName TabName_Variables = "SubsonicEventCollectionEditor_Variables";
+		const FName TabName_Viewport = "SubsonicEventCollectionEditor_Viewport";
 
 		constexpr double IconLerpDuration = 0.5;
 
@@ -79,6 +91,32 @@ namespace UE::Subsonic::Editor
 				Op->MouseCursor = EMouseCursor::GrabHandClosed;
 				Op->Construct();
 				return Op;
+			}
+		};
+
+		// SListView signals a click on its own background only when it had a selection of its own to
+		// clear, and reports the click handled either way. A list whose selected row lives in a nested
+		// list therefore never hears about the click at all, so report it unconditionally and leave the
+		// owner to clear whichever list holds the selection.
+		template <typename ItemType>
+		class SBackgroundClickListView : public SListView<ItemType>
+		{
+		public:
+			FSimpleDelegate OnBackgroundClicked;
+
+			virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override
+			{
+				const FReply Reply = SListView<ItemType>::OnMouseButtonDown(Geometry, MouseEvent);
+
+				// Reached only when the click missed every row: a row handles its own mouse down, which
+				// stops the event bubbling before it arrives here. Modified clicks extend a selection
+				// rather than dropping it, matching what the base class does with them.
+				if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && !MouseEvent.IsControlDown() && !MouseEvent.IsShiftDown())
+				{
+					OnBackgroundClicked.ExecuteIfBound();
+				}
+
+				return Reply;
 			}
 		};
 
@@ -1556,6 +1594,37 @@ namespace UE::Subsonic::Editor
 		OnEventTree_RowSelected(ActionHandle, SelectInfo);
 	}
 
+	void FEventCollectionEditor::ClearEventTreeSelection()
+	{
+		// A background click drops the event list's own selection but not one held by an action card's
+		// nested list, which the click never reached. Both are swept here rather than reasoning about
+		// which list the click landed in, with the per-list callbacks suppressed so the routing happens
+		// once at the end -- and not at all when there was nothing selected to drop.
+		bool bClearedSelection = false;
+
+		bIsSyncingSelection = true;
+		if (EventListView.IsValid() && EventListView->GetNumItemsSelected() > 0)
+		{
+			EventListView->ClearSelection();
+			bClearedSelection = true;
+		}
+		for (const TPair<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>>& ActionListPair : ActionListViews)
+		{
+			const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListPair.Value.Pin();
+			if (ActionList.IsValid() && ActionList->GetNumItemsSelected() > 0)
+			{
+				ActionList->ClearSelection();
+				bClearedSelection = true;
+			}
+		}
+		bIsSyncingSelection = false;
+
+		if (bClearedSelection)
+		{
+			OnEventTree_RowSelected(nullptr, ESelectInfo::OnMouseClick);
+		}
+	}
+
 	void FEventCollectionEditor::OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo)
 	{
 		if (TreeDetailsView.IsValid())
@@ -1583,6 +1652,16 @@ namespace UE::Subsonic::Editor
 		if (EventTreeInspectorView.IsValid())
 		{
 			EventTreeInspectorView->ForceRefresh();
+		}
+
+		// Only a selection the user drove moves the foreground tab. Direct means code set the
+		// selection -- restoring it after a rebuild, or following a binding chip -- and yanking the
+		// tab stack out from under the user on every edit would be worse than leaving it alone.
+		if (SelectInfo != ESelectInfo::Direct)
+		{
+			ForegroundTab(HandleVariant.IsValid()
+				? EventCollectionEditorPrivate::TabName_Details
+				: EventCollectionEditorPrivate::TabName_Analyzers);
 		}
 	}
 
@@ -1617,6 +1696,22 @@ namespace UE::Subsonic::Editor
 			{
 				CollapsedEventNames.Add(RootHandle->GetEvent().EventName);
 			}
+		}
+	}
+
+	void FEventCollectionEditor::ForegroundTab(FName TabName) const
+	{
+		if (!TabManager.IsValid())
+		{
+			return;
+		}
+
+		// Deliberately not TryInvokeTab, which would reopen a tab the user closed. SetDirectly rather
+		// than UserClickedOnTab so the tab surfaces without taking keyboard focus off the event tree,
+		// whose command list is gated on holding it.
+		if (const TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(FTabId(TabName)))
+		{
+			Tab->ActivateInParent(ETabActivationCause::SetDirectly);
 		}
 	}
 
@@ -1841,6 +1936,14 @@ namespace UE::Subsonic::Editor
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon("SubsonicStyle", "SubsonicEditor.Variables"));
 
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_References, FOnSpawnTab::CreateLambda([ViewRef = InitReferencesView()](const FSpawnTabArgs&)
+		{
+			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionReferencesTitle", "References")) [ ViewRef ];
+		}))
+		.SetDisplayName(LOCTEXT("ReferencesTab", "References"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Layers"));
+
 		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_EventTree, FOnSpawnTab::CreateLambda([ViewRef = InitEventTreeView()](const FSpawnTabArgs& Args)
 		{
 			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionEventsTreeTitle", "Event Tree")) [ ViewRef ];
@@ -1849,16 +1952,34 @@ namespace UE::Subsonic::Editor
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Viewport, FOnSpawnTab::CreateLambda(
+			[WeakEditor = TWeakPtr<FEventCollectionEditor>(SharedThis(this))](const FSpawnTabArgs&)
+			{
+				const TSharedRef<SDockTab> ViewportTab = SNew(SDockTab)
+					.Label(LOCTEXT("SubsonicEventCollectionViewportTitle", "Viewport"));
+
+				if (const TSharedPtr<FEventCollectionEditor> Editor = WeakEditor.Pin())
+				{
+					ViewportTab->SetContent(
+						SAssignNew(Editor->ViewportWidget, SSubsonicEventCollectionViewport, Editor->GetOrCreatePreviewScene())
+						.OnToggleAudition(FSimpleDelegate::CreateSP(Editor.ToSharedRef(), &FEventCollectionEditor::ToggleAudition)));
+				}
+
+				return ViewportTab;
+			}))
+		.SetDisplayName(LOCTEXT("ViewportTab", "Viewport"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 
 		DetailViewArgs.bAllowSearch = false;
 		EventTreeInspectorView = PropertyModule.CreateDetailView(DetailViewArgs);
-		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Inspector, FOnSpawnTab::CreateLambda([ViewRef = EventTreeInspectorView.ToSharedRef()](const FSpawnTabArgs&)
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Details, FOnSpawnTab::CreateLambda([ViewRef = EventTreeInspectorView.ToSharedRef()](const FSpawnTabArgs&)
 		{
-			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionInspectorTitle", "Inspector")) [ ViewRef ];
+			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionInspectorTitle", "Details")) [ ViewRef ];
 		}))
-		.SetDisplayName(LOCTEXT("InspectorTab", "Inspector"))
+		.SetDisplayName(LOCTEXT("DetailsTab", "Details"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Properties"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 		TWeakPtr<FEventCollectionEditor> WeakThis(SharedThis(this));
 		EventTreeInspectorView->SetExtensionHandler(MakeShared<FSubsonicPropertyBindingExtension>(
 			[WeakThis](FName EventName)
@@ -1878,6 +1999,26 @@ namespace UE::Subsonic::Editor
 			}
 		));
 
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Analyzers, FOnSpawnTab::CreateLambda(
+			[WeakEditor = TWeakPtr<FEventCollectionEditor>(SharedThis(this))](const FSpawnTabArgs& Args)
+			{
+				const TSharedRef<SDockTab> AnalyzerTab = SNew(SDockTab)
+					.Label(LOCTEXT("SubsonicOutputTitle", "Output"));
+
+				if (const TSharedPtr<FEventCollectionEditor> Editor = WeakEditor.Pin())
+				{
+					if (const TSharedPtr<FSubsonicSubmixAnalyzerRack> AnalyzerRack = Editor->GetOrCreateSubmixAnalyzerRack())
+					{
+						AnalyzerTab->SetContent(SNew(SSubsonicSubmixAnalyzer, AnalyzerRack.ToSharedRef(), AnalyzerTab, Args));
+					}
+				}
+
+				return AnalyzerTab;
+			}))
+		.SetDisplayName(LOCTEXT("OutputTab", "Output"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon("SubsonicStyle", "SubsonicEditor.Sliders"));
+
 		FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	}
 
@@ -1885,9 +2026,12 @@ namespace UE::Subsonic::Editor
 	{
 		FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Analyzers);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Details);
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_EventTree);
-		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Inspector);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_References);
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Variables);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Viewport);
 	}
 
 	FEventCollectionEditor::~FEventCollectionEditor()
@@ -1899,6 +2043,20 @@ namespace UE::Subsonic::Editor
 		}
 
 		StopAudition();
+
+		if (ApplicationActivationHandle.IsValid() && FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationHandle);
+		}
+
+		UE::Editor::PIE::OnShutdown.Remove(EndPIEHandle);
+
+		// The analyzer unregisters its patch from a submix on the preview device, so it goes first. The
+		// two resets below only drop this toolkit's own references: the dock tab holds the widget, and
+		// the widget and its viewport client hold the scene, so either may outlive the toolkit briefly.
+		SubmixAnalyzerRack.Reset();
+		ViewportWidget.Reset();
+		PreviewScene.Reset();
 
 		if (GEditor)
 		{
@@ -1982,37 +2140,43 @@ namespace UE::Subsonic::Editor
 			GEditor->RegisterForUndo(this);
 		}
 
-		VariablesStack = FTabManager::NewStack()
-			->SetSizeCoefficient(0.33f)
-			->SetHideTabWell(true)
-			->AddTab(EventCollectionEditorPrivate::TabName_Variables, ETabState::OpenedTab);
-
-		EventTreeStack = FTabManager::NewStack()
-			->SetSizeCoefficient(0.33f)
-			->SetHideTabWell(true)
-			->AddTab(EventCollectionEditorPrivate::TabName_EventTree, ETabState::OpenedTab);
-
-		DetailsStack = FTabManager::NewStack()
-			->SetSizeCoefficient(0.34f)
-			->SetHideTabWell(true)
-			->AddTab(EventCollectionEditorPrivate::TabName_Inspector, ETabState::OpenedTab);
-
-		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v8")
+		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v15")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()
 				->SetOrientation(Orient_Horizontal)
 				->Split
 				(
-					VariablesStack.ToSharedRef()
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.25f)
+					->AddTab(EventCollectionEditorPrivate::TabName_Variables, ETabState::OpenedTab)
+					->AddTab(EventCollectionEditorPrivate::TabName_References, ETabState::OpenedTab)
+					->SetForegroundTab(EventCollectionEditorPrivate::TabName_Variables)
 				)
 				->Split
 				(
-					EventTreeStack.ToSharedRef()
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.5f)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.5f)
+						->AddTab(EventCollectionEditorPrivate::TabName_EventTree, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.5f)
+						->AddTab(EventCollectionEditorPrivate::TabName_Viewport, ETabState::OpenedTab)
+					)
 				)
 				->Split
 				(
-					DetailsStack.ToSharedRef()
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.25f)
+					->AddTab(EventCollectionEditorPrivate::TabName_Details, ETabState::OpenedTab)
+					->AddTab(EventCollectionEditorPrivate::TabName_Analyzers, ETabState::OpenedTab)
 				)
 			);
 
@@ -2082,6 +2246,18 @@ namespace UE::Subsonic::Editor
 			EventViewFilter = InFilterText.ToString();
 			RebuildEventTree(true /* bRebuildListView */);
 		};
+
+		using SEventListView = EventCollectionEditorPrivate::SBackgroundClickListView<TSharedPtr<FHandleVariant>>;
+		const TSharedRef<SEventListView> EventList = SNew(SEventListView)
+			.ListItemsSource(&EventTreeRootHandles)
+			.OnGenerateRow(this, &FEventCollectionEditor::OnEventList_GenerateCard)
+			.OnSelectionChanged(this, &FEventCollectionEditor::OnEventList_SelectionChanged)
+			.OnContextMenuOpening(this, &FEventCollectionEditor::BuildEventTreeContextMenu)
+			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
+			.SelectionMode(ESelectionMode::Single);
+		EventList->OnBackgroundClicked = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::ClearEventTreeSelection);
+		EventListView = EventList;
+
 		return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -2222,14 +2398,93 @@ namespace UE::Subsonic::Editor
 		// whole of a collection with no events yet. It also lets the list scroll once the cards overflow.
 		.FillHeight(1.0f)
 		[
-			SAssignNew(EventListView, SListView<TSharedPtr<FHandleVariant>>)
-			.ListItemsSource(&EventTreeRootHandles)
-			.OnGenerateRow(this, &FEventCollectionEditor::OnEventList_GenerateCard)
-			.OnSelectionChanged(this, &FEventCollectionEditor::OnEventList_SelectionChanged)
-			.OnContextMenuOpening(this, &FEventCollectionEditor::BuildEventTreeContextMenu)
-			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
-			.SelectionMode(ESelectionMode::Single)
+			EventList
 		];
+	}
+
+	TSharedRef<SWidget> FEventCollectionEditor::InitReferencesView()
+	{
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SAssignNew(ReferencesWidget, SSubsonicCollectionReferences, *Collection)
+			.OnAddCollection(FOnSubsonicCollectionPicked::CreateSP(this, &FEventCollectionEditor::AddCollectionReference))
+			.OnRemoveCollection(FOnSubsonicCollectionReferenceRemoved::CreateSP(this, &FEventCollectionEditor::RemoveCollectionReference));
+	}
+
+	void FEventCollectionEditor::AddCollectionReference(const FSoftObjectPath& CollectionPath)
+	{
+		USubsonicEventCollection* Collection = GetEventCollection();
+		USubsonicEventCollection* Reference = Cast<USubsonicEventCollection>(CollectionPath.TryLoad());
+		if (!Collection || !Reference)
+		{
+			return;
+		}
+
+		// The picker filters candidates over the registry's soft-path graph, which trails an unsaved
+		// reference edit made elsewhere. Re-run the engine's own predicate now the asset is resident: the
+		// guard that would otherwise catch this drops the edge silently, with nothing to explain it.
+		if (USubsonicEventCollection::WouldCreateCycle(*Collection, *Reference))
+		{
+			FNotificationInfo NotificationInfo(FText::Format(
+				LOCTEXT("CyclicReferenceRejected", "'{0}' already inherits from this collection, so referencing it would form a cycle."),
+				FText::FromString(CollectionPath.GetAssetName())));
+			NotificationInfo.ExpireDuration = 5.0f;
+			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+			return;
+		}
+
+		TransactEventCollection(LOCTEXT("AddCollectionReferenceTransaction", "Add Collection Reference"),
+			[Collection, Reference](FSubsonicEventCollectionDefinition& Definition)
+			{
+				Definition.AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore>(Reference));
+				Definition.BindAllParameters();
+				Collection->PropagateChangeToLoadedDescendants();
+			});
+
+		HandleCollectionReferencesChanged();
+	}
+
+	void FEventCollectionEditor::RemoveCollectionReference(USubsonicEventCollection& Reference)
+	{
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		const uint32 ReferenceId = Reference.GetDefinition().GetCollectionId();
+		TransactEventCollection(LOCTEXT("RemoveCollectionReferenceTransaction", "Remove Collection Reference"),
+			[Collection, ReferenceId](FSubsonicEventCollectionDefinition& Definition)
+			{
+				Definition.RemoveReferencedCollectionById(ReferenceId);
+				Definition.BindAllParameters();
+				Collection->PropagateChangeToLoadedDescendants();
+			});
+
+		HandleCollectionReferencesChanged();
+	}
+
+	void FEventCollectionEditor::HandleCollectionReferencesChanged()
+	{
+		// The picker groups events by inheritance, so push the changed parent set into the registry for
+		// the open collection instead of waiting for the asset to be saved.
+		SyncCollectionToRegistry();
+
+		// Deferred for the same reason the details-panel path defers: rebuilding a view inside the edit
+		// that triggered it tears the panel down mid-walk.
+		TWeakPtr<FEventCollectionEditor> WeakThis = SharedThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::RefreshOnReferencesChange"), 0.0f, [WeakThis](float)
+		{
+			if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
+			{
+				Editor->RefreshAllViews();
+			}
+			return false;
+		});
 	}
 
 	void FEventCollectionEditor::TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(Core::FSubsonicEvent&)> TransactionFunc) const
@@ -3341,19 +3596,36 @@ namespace UE::Subsonic::Editor
 		using namespace UE::Subsonic::Core;
 
 		// A change to the collection's inheritance references alters the effective event and parameter
-		// surface, so the event tree, the Parameters view and the Inspector must re-derive their rows.
+		// surface, so the event tree, the Parameters and Details tabs must re-derive their rows.
 		// Match the references property anywhere in the chain (the chain root is the embedded
 		// CollectionDefinition), mirroring USubsonicEventCollection::PostEditChangeChainProperty.
+		// The parameter store is matched on its owning struct as well as its name: an event carries a
+		// store under the same property name, and an edit to that one leaves the collection's own
+		// parameters alone.
 		const FName ReferencesPropertyName = FSubsonicEventCollectionDefinition::GetCollectionReferencesPropertyName();
+		const FName ParametersPropertyName = FSubsonicEventCollectionDefinition::GetParametersPropertyName();
 		bool bIsReferencesChange = false;
+		bool bIsParametersChange = false;
 		if (PropertyThatChanged)
 		{
 			for (FEditPropertyChain::TDoubleLinkedListNode* Node = PropertyThatChanged->GetHead(); Node; Node = Node->GetNextNode())
 			{
-				if (Node->GetValue() && Node->GetValue()->GetFName() == ReferencesPropertyName)
+				const FProperty* ChainProperty = Node->GetValue();
+				if (!ChainProperty)
+				{
+					continue;
+				}
+
+				if (ChainProperty->GetFName() == ReferencesPropertyName)
 				{
 					bIsReferencesChange = true;
 					break;
+				}
+
+				if (ChainProperty->GetFName() == ParametersPropertyName
+					&& ChainProperty->GetOwnerStruct() == FSubsonicEventCollectionDefinition::StaticStruct())
+				{
+					bIsParametersChange = true;
 				}
 			}
 		}
@@ -3370,6 +3642,23 @@ namespace UE::Subsonic::Editor
 					Editor->RefreshAllViews();
 					// The picker groups events by inheritance, so push the changed parent set into the
 					// registry for the open collection instead of waiting for the asset to be saved.
+					Editor->SyncCollectionToRegistry();
+				}
+				return false;
+			});
+		}
+		else if (bIsParametersChange && (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0)
+		{
+			// Overriding, reverting, adding, removing or renaming a variable changes the set of names the
+			// collection authors locally, which is what the References cards count as shadowed and what
+			// the registry entry carries for the pickers. Sync rather than refresh: the registry only
+			// broadcasts once the name set actually differs, and the views that care are listening, so a
+			// value edit costs a comparison and a details panel mid-edit is never rebuilt under the user.
+			TWeakPtr<FEventCollectionEditor> WeakThis = SharedThis(this);
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::SyncOnParametersChange"), 0.0f, [WeakThis](float)
+			{
+				if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
+				{
 					Editor->SyncCollectionToRegistry();
 				}
 				return false;
@@ -3452,6 +3741,12 @@ namespace UE::Subsonic::Editor
 		{
 			EventTreeInspectorView->ForceRefresh();
 		}
+
+		// Cards are re-derived rather than patched: undo can drop a reference with no gesture from the tab.
+		if (ReferencesWidget.IsValid())
+		{
+			ReferencesWidget->Refresh();
+		}
 	}
 
 	void FEventCollectionEditor::PostUndo(bool bSuccess)
@@ -3478,65 +3773,73 @@ namespace UE::Subsonic::Editor
 		// current state before it is heard, not the state it was in at the last edit.
 		RefreshValidationDiagnostics();
 
-		if (const USubsonicEventCollection* EventCollection = GetEventCollection())
+		const USubsonicEventCollection* EventCollection = GetEventCollection();
+		if (!EventCollection)
 		{
-			if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
+			return;
+		}
+
+		const TSharedRef<FSubsonicPreviewScene> Scene = GetOrCreatePreviewScene();
+		AActor* EmitterActor = Scene->GetEmitterActor();
+		if (!EmitterActor || !Scene->GetAudioDevice())
+		{
+			return;
+		}
+
+		if (PreviewExecutor.IsValid())
+		{
+			PreviewExecutor->Unregister();
+		}
+
+		// Parenting to the emitter rather than the transient package is what gives executor-scoped
+		// components an attach target, and so a position to attenuate from.
+		PreviewExecutor.Reset(USubsonicEventCollectionExecutor::Create(*EmitterActor, "PreviewExecutor", *EventCollection, Scene->GetAudioDeviceId()));
+
+		Scene->SetAuditioning(true);
+
+		if (!bAutoEventsEnabled)
+		{
+			return;
+		}
+
+		const double LerpTime = FSlateApplication::Get().GetCurrentTime();
+		const FSubsonicEventCollectionDefinition& CollectionDefinition = EventCollection->GetDefinition();
+
+		// Iterate the EFFECTIVE event set so an inherited event whose authoring ancestor has
+		// auto-audition set also auto-fires (GetAutoAudition resolves through ancestors),
+		// consistent with the flag shown on inherited Inspector rows.
+		CollectionDefinition.ForEachEffectiveEvent(
+		[this, &CollectionDefinition, LerpTime](FName EventName, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata&)
+		{
+			if (CollectionDefinition.GetAutoAudition(EventName))
 			{
-				if (FAudioDeviceHandle ActiveDevice = DeviceManager->GetActiveAudioDevice(); ActiveDevice.IsValid())
+				PreviewExecutor->GetExecutor().ExecuteEvent(EventName, { });
+				EventExecuteLerpTimes.Add(EventName, LerpTime);
+			}
+		});
+
+		// Register an active timer to repaint during the Lerp
+		if (EventExecuteLerpTimes.Num() > 0 && EventListView.IsValid())
+		{
+			EventListView->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(
+				[this](double, float) -> EActiveTimerReturnType
 				{
-					if (PreviewExecutor.IsValid())
+					const double Now = FSlateApplication::Get().GetCurrentTime();
+					bool bAnyActive = false;
+					for (auto It = EventExecuteLerpTimes.CreateIterator(); It; ++It)
 					{
-						PreviewExecutor->Unregister();
-					}
-
-					UObject* TransientObject = GetTransientPackageAsObject();
-					check(TransientObject);
-					PreviewExecutor.Reset(USubsonicEventCollectionExecutor::Create(*TransientObject, "PreviewExecutor", *EventCollection, ActiveDevice.GetDeviceID()));
-
-					if (bAutoEventsEnabled)
-					{
-						const double LerpTime = FSlateApplication::Get().GetCurrentTime();
-						const FSubsonicEventCollectionDefinition& CollectionDefinition = EventCollection->GetDefinition();
-
-						// Iterate the EFFECTIVE event set so an inherited event whose authoring ancestor has
-						// auto-audition set also auto-fires (GetAutoAudition resolves through ancestors),
-						// consistent with the flag shown on inherited Inspector rows.
-						CollectionDefinition.ForEachEffectiveEvent(
-						[this, &CollectionDefinition, LerpTime](FName EventName, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata&)
+						if (Now - It->Value < EventCollectionEditorPrivate::IconLerpDuration)
 						{
-							if (CollectionDefinition.GetAutoAudition(EventName))
-							{
-								PreviewExecutor->GetExecutor().ExecuteEvent(EventName, { });
-								EventExecuteLerpTimes.Add(EventName, LerpTime);
-							}
-						});
-
-						// Register an active timer to repaint during the Lerp
-						if (EventExecuteLerpTimes.Num() > 0 && EventListView.IsValid())
+							bAnyActive = true;
+						}
+						else
 						{
-							EventListView->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(
-								[this](double, float) -> EActiveTimerReturnType
-								{
-									const double Now = FSlateApplication::Get().GetCurrentTime();
-									bool bAnyActive = false;
-									for (auto It = EventExecuteLerpTimes.CreateIterator(); It; ++It)
-									{
-										if (Now - It->Value < EventCollectionEditorPrivate::IconLerpDuration)
-										{
-											bAnyActive = true;
-										}
-										else
-										{
-											It.RemoveCurrent();
-										}
-									}
-									return bAnyActive ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
-								}
-							));
+							It.RemoveCurrent();
 						}
 					}
+					return bAnyActive ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 				}
-			}
+			));
 		}
 	}
 
@@ -3555,19 +3858,104 @@ namespace UE::Subsonic::Editor
 			PreviewExecutor->Unregister();
 			PreviewExecutor.Reset();
 		}
+
+		if (!PreviewScene.IsValid())
+		{
+			return;
+		}
+
+		// Unregistering the executor only reclaims executor-scoped state, so the next audition would
+		// otherwise start against whatever globally scoped components and sources the last one left.
+		PreviewScene->ResetSubscriberState();
+
+		PreviewScene->ResetAudioState();
+		PreviewScene->SetAuditioning(false);
 	}
 
 	void FEventCollectionEditor::ToggleAudition()
 	{
 		if (PreviewExecutor.IsValid())
 		{
-			PreviewExecutor->Unregister();
-			PreviewExecutor.Reset();
+			StopAudition();
 		}
 		else
 		{
 			RestartAudition();
 		}
+	}
+
+	void FEventCollectionEditor::HandleEndPIE(const bool /*bIsSimulatingInEditor*/)
+	{
+		if (!PreviewScene.IsValid())
+		{
+			return;
+		}
+
+		StopAudition();
+
+		if (!PreviewScene->RecreateAudioDevice())
+		{
+			return;
+		}
+
+		// Told afterwards rather than before: the analyzer holds the submix it patched by weak pointer,
+		// and that submix went with the device, so there is no live registration left to unwind.
+		if (SubmixAnalyzerRack.IsValid())
+		{
+			SubmixAnalyzerRack->SetAudioDeviceId(PreviewScene->GetAudioDeviceId());
+		}
+	}
+
+	TSharedRef<FSubsonicPreviewScene> FEventCollectionEditor::GetOrCreatePreviewScene()
+	{
+		if (!PreviewScene.IsValid())
+		{
+			PreviewScene = MakeShared<FSubsonicPreviewScene>();
+
+			// Guarded rather than tied to the scene: a scene is stood up again after a PIE session, and
+			// both of these outlive any one of them.
+			if (!ApplicationActivationHandle.IsValid())
+			{
+				ApplicationActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddSP(
+					this, &FEventCollectionEditor::HandleApplicationActivationChanged);
+			}
+
+			if (!EndPIEHandle.IsValid())
+			{
+				EndPIEHandle = UE::Editor::PIE::OnShutdown.AddSP(this, &FEventCollectionEditor::HandleEndPIE);
+			}
+		}
+
+		return PreviewScene.ToSharedRef();
+	}
+
+	TSharedPtr<FSubsonicSubmixAnalyzerRack> FEventCollectionEditor::GetOrCreateSubmixAnalyzerRack()
+	{
+		if (SubmixAnalyzerRack.IsValid())
+		{
+			return SubmixAnalyzerRack;
+		}
+
+		const Audio::FDeviceId PreviewDeviceId = GetOrCreatePreviewScene()->GetAudioDeviceId();
+		if (PreviewDeviceId == INDEX_NONE)
+		{
+			return nullptr;
+		}
+
+		SubmixAnalyzerRack = MakeShared<FSubsonicSubmixAnalyzerRack>(PreviewDeviceId);
+
+		return SubmixAnalyzerRack;
+	}
+
+	void FEventCollectionEditor::HandleApplicationActivationChanged(bool bIsActive)
+	{
+		if (!PreviewScene.IsValid())
+		{
+			return;
+		}
+
+		const bool bAllowBackgroundAudio = GetDefault<ULevelEditorMiscSettings>()->bAllowBackgroundAudio;
+		PreviewScene->SetMuted(!bIsActive && !bAllowBackgroundAudio);
 	}
 } // namespace UE::Subsonic::Editor
 #undef LOCTEXT_NAMESPACE // SubsonicEditor

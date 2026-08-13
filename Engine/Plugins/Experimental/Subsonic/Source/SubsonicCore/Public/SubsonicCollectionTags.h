@@ -28,6 +28,9 @@ namespace UE::Subsonic::Core
 			TArray<FName> LocalEvents;
 
 			UPROPERTY()
+			TArray<FName> LocalParameters;
+
+			UPROPERTY()
 			TArray<FSoftObjectPath> Parents;
 		};
 #endif // WITH_EDITORONLY_DATA

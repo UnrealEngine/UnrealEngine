@@ -8,6 +8,7 @@
 #include "IPropertyUtilities.h"
 #include "InstancedStructDetails.h"
 #include "Internationalization/Internationalization.h"
+#include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
@@ -272,7 +273,7 @@ namespace UE::Subsonic::Editor
 
 			const bool bRowEnabled = bEnabled && EffectiveEvent->GetAccess() == ESubsonicMemberAccess::Public;
 
-			USubsonicEventCollection* CollectionPtr = &Collection;
+			const TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
 			CategoryBuilder.AddCustomRow(LOCTEXT("AutoAuditionRow_Filter", "Auto Audition"))
 			.NameContent()
 			[
@@ -285,15 +286,27 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(SCheckBox)
 				.IsEnabled(bRowEnabled)
-				.IsChecked_Lambda([CollectionPtr, EventName]()
+				.IsChecked_Lambda([WeakCollection, EventName]()
 				{
-					return CollectionPtr->GetDefinition().GetAutoAudition(EventName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					const USubsonicEventCollection* CurrentCollection = WeakCollection.Get();
+					if (!CurrentCollection)
+					{
+						return ECheckBoxState::Unchecked;
+					}
+
+					return CurrentCollection->GetDefinition().GetAutoAudition(EventName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
-				.OnCheckStateChanged_Lambda([CollectionPtr, EventName](ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([WeakCollection, EventName](ECheckBoxState NewState)
 				{
+					USubsonicEventCollection* MutableCollection = WeakCollection.Get();
+					if (!MutableCollection)
+					{
+						return;
+					}
+
 					FScopedTransaction Transaction(LOCTEXT("ToggleAutoAuditionInspector", "Toggle event auto audition"));
-					CollectionPtr->Modify();
-					CollectionPtr->GetMutableDefinition().SetAutoAudition(EventName, NewState == ECheckBoxState::Checked);
+					MutableCollection->Modify();
+					MutableCollection->GetMutableDefinition().SetAutoAudition(EventName, NewState == ECheckBoxState::Checked);
 				})
 			];
 		}
@@ -305,18 +318,6 @@ namespace UE::Subsonic::Editor
 
 		if (USubsonicEventCollectionViewBase* View = GetViewFromBuilder(LayoutBuilder))
 		{
-			// Inheritance: surface the collection's parent references at the top of the Parameters tab so
-			// designers can compose collections. The nested CollectionReferences property is reached
-			// through the embedded CollectionDefinition; cycle-creating edits are rejected by
-			// USubsonicEventCollection::PostEditChangeChainProperty.
-			const FName ReferencesPropertyName = FSubsonicEventCollectionDefinition::GetCollectionReferencesPropertyName();
-			if (TSharedPtr<IPropertyHandle> ReferencesHandle = CacheCollectionPropertyHandle(LayoutBuilder, *View, ReferencesPropertyName))
-			{
-				IDetailCategoryBuilder& ReferencesCategory = LayoutBuilder.EditCategory("References", LOCTEXT("ReferencesCategory_DisplayName", "References"));
-				ReferencesCategory.InitiallyCollapsed(false);
-				ReferencesCategory.AddProperty(ReferencesHandle);
-			}
-
 			const FName ParametersPropertyName = FSubsonicEventCollectionDefinition::GetParametersPropertyName();
 			TSharedPtr<IPropertyHandle> ChildHandle = CacheCollectionPropertyHandle(LayoutBuilder, *View, ParametersPropertyName);
 			if (ChildHandle.IsValid())
@@ -346,8 +347,9 @@ namespace UE::Subsonic::Editor
 				// Row widgets outlive this customization pass, so a deferred handler holds the collection
 				// weakly and revalidates when invoked.
 				const TWeakObjectPtr<USubsonicEventCollection> WeakCollection(Collection);
+				const TWeakPtr<IPropertyHandle> WeakParametersHandle(ChildHandle);
 
-				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, Collection, WeakCollection, PropertyUtilities]
+				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, Collection, WeakCollection, WeakParametersHandle, PropertyUtilities]
 					(const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access, bool bIsInherited, const FEventCollectionAncestorMetadata&)
 				{
 					if (!bIsInherited)
@@ -360,8 +362,10 @@ namespace UE::Subsonic::Editor
 
 					// Bind the inherited parameter's real value, disabled, from a copy of the authoring
 					// ancestor's parameter bag; fall back to a value-type label if it cannot be resolved.
+					const UE::Subsonic::FSubsonicParameterStore* SourceStore = CollectionViewsPrivate::FindInheritedParameterSource(Collection->GetDefinition(), ParameterName);
+
 					TSharedPtr<IPropertyHandle> InheritedValueHandle;
-					if (const UE::Subsonic::FSubsonicParameterStore* SourceStore = CollectionViewsPrivate::FindInheritedParameterSource(Collection->GetDefinition(), ParameterName))
+					if (SourceStore)
 					{
 						TSharedPtr<FStructOnScope>& Scope = AncestorParameterScopes.FindOrAdd(SourceStore);
 						if (!Scope.IsValid())
@@ -373,6 +377,12 @@ namespace UE::Subsonic::Editor
 							InheritedValueHandle = LayoutBuilder.AddStructurePropertyData(Scope, ParameterName);
 						}
 					}
+
+					// Overriding copies out of the authoring ancestor's store and writes through the local
+					// parameters handle. Neither is guaranteed to resolve, and the row is offered for the
+					// value it shows either way, so the button reports its own unavailability rather than
+					// accepting a click it would drop.
+					const bool bHasOverrideSource = SourceStore != nullptr;
 
 					TSharedRef<SWidget> ValueWidget = SNullWidget::NullWidget;
 					if (InheritedValueHandle.IsValid())
@@ -414,27 +424,50 @@ namespace UE::Subsonic::Editor
 						[
 							SNew(SButton)
 							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.ToolTipText(FText::Format(LOCTEXT("OverrideParamToolTip_Format", "Override inherited parameter '{0}' to edit it locally"), ParameterText))
+							.IsEnabled_Lambda([WeakParametersHandle, bHasOverrideSource]()
+							{
+								return bHasOverrideSource && WeakParametersHandle.IsValid();
+							})
+							.ToolTipText_Lambda([WeakParametersHandle, bHasOverrideSource, ParameterText]()
+							{
+								if (bHasOverrideSource && WeakParametersHandle.IsValid())
+								{
+									return FText::Format(LOCTEXT("OverrideParamToolTip_Format", "Override inherited parameter '{0}' to edit it locally"), ParameterText);
+								}
+
+								return FText::GetEmpty();
+							})
 							.ContentPadding(0)
 							.IsFocusable(false)
-							.OnClicked_Lambda([WeakCollection, ParameterName, PropertyUtilities]()
+							.OnClicked_Lambda([WeakCollection, WeakParametersHandle, ParameterName, PropertyUtilities]()
 							{
 								USubsonicEventCollection* MutableCollection = WeakCollection.Get();
-								if (!MutableCollection)
+								const TSharedPtr<IPropertyHandle> ParametersHandle = WeakParametersHandle.Pin();
+								if (!MutableCollection || !ParametersHandle.IsValid())
+								{
+									return FReply::Handled();
+								}
+
+								FSubsonicEventCollectionDefinition& MutableDefinition = MutableCollection->GetMutableDefinition();
+								const UE::Subsonic::FSubsonicParameterStore* Source = CollectionViewsPrivate::FindInheritedParameterSource(MutableDefinition, ParameterName);
+								if (!Source)
 								{
 									return FReply::Handled();
 								}
 
 								{
+									// Notified through the store handle rather than mutated silently: the copy adds a
+									// name to the local store, which is a structural change the collection rebinds
+									// against and the views tracking authored names re-derive from.
 									FScopedTransaction Transaction(LOCTEXT("OverrideParamDesc", "Override inherited parameter"));
 									MutableCollection->Modify();
-									FSubsonicEventCollectionDefinition& MutableDefinition = MutableCollection->GetMutableDefinition();
-									if (const UE::Subsonic::FSubsonicParameterStore* Source = CollectionViewsPrivate::FindInheritedParameterSource(MutableDefinition, ParameterName))
-									{
-										CollectionUtilities::CopyParameterInto(MutableDefinition.GetMutableParameters(), *Source, ParameterName);
+									ParametersHandle->NotifyPreChange();
 
-										MutableDefinition.GetMutableParameters().SetMemberAccess(ParameterName, Source->GetMemberAccess(ParameterName));
-									}
+									CollectionUtilities::CopyParameterInto(MutableDefinition.GetMutableParameters(), *Source, ParameterName);
+									MutableDefinition.GetMutableParameters().SetMemberAccess(ParameterName, Source->GetMemberAccess(ParameterName));
+
+									ParametersHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+									ParametersHandle->NotifyFinishedChangingProperties();
 								}
 								PropertyUtilities->ForceRefresh();
 								return FReply::Handled();
