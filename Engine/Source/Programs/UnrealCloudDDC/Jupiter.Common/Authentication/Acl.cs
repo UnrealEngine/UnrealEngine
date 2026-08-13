@@ -62,7 +62,12 @@ public enum JupiterAclAction
 	/// <summary>
 	/// Access to enumerate all objects in a bucket
 	/// </summary>
-	EnumerateBucket
+	EnumerateBucket,
+	
+	/// <summary>
+	/// Access to update the TTL of builds
+	/// </summary>
+	UpdateBuildTtl
 }
 
 public class AclEntry
