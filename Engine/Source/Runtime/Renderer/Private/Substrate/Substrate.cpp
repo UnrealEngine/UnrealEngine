@@ -268,9 +268,7 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 		Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && 
 		Substrate::UsesSubstrateMaterialBuffer(InPlatform) && // Only needed for deferred lighting
 		(DoesPlatformSupportLumenGI(InPlatform) || MegaLights::ShouldCompileShaders(InPlatform)) &&
-		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread() && 
-		!Substrate::UseTileSize16();	// Only supported when tile size is 8 otherwise tiles are incomplete (stochastic pass would have to gather 2x2 tiles of 8 pixel ot create a new tile of 16x16 pixels).
-	;
+		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
 }
 
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)

@@ -164,6 +164,7 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenUpsampleParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LumenPackedPixelDataTexture)
 	SHADER_PARAMETER(uint32, DownsampleFactor)
 	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
 	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
@@ -224,7 +225,7 @@ extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 namespace LumenIrradianceFieldGather
 {
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View);
-	bool NeedsStochasticLightingDownsample();
+	bool IsUsingDownsampledDepthAndNormal();
 	float GetProbeOcclusionBias();
 	float GetMaxRoughnessToEvaluateRoughSpecular();
 }

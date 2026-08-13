@@ -1449,7 +1449,7 @@ void InterpolateAndIntegrate(
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FScreenProbeParameters& ScreenProbeParameters,
 	const FScreenProbeGatherParameters& GatherParameters,
-	FLumenUpsampleParameters& UpsampleParameters,
+	const FLumenUpsampleParameters& UpsampleParameters,
 	const FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	EReflectionsMethod ReflectionsMethod,
 	FRDGTextureRef DiffuseIndirect,
@@ -2120,6 +2120,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	UpsampleParameters.DownsampleFactor = 1;
 	UpsampleParameters.DownsampledSceneDepth = nullptr;
 	UpsampleParameters.DownsampledSceneWorldNormal = nullptr;
+	UpsampleParameters.LumenPackedPixelDataTexture = nullptr;
 
 	FSSDSignalTextures Outputs;
 	LumenRadianceCache::FRadianceCacheInterpolationParameters TranslucencyVolumeRadianceCacheParameters;

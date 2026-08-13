@@ -247,7 +247,6 @@ class FDiffuseIndirectCompositePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER(uint32, bLumenSupportBackfaceDiffuse)
 		SHADER_PARAMETER(uint32, bLumenReflectionInputIsSSR)
-		SHADER_PARAMETER(uint32, LumenGIDownsampleFactor)
 		SHADER_PARAMETER(float, LumenFoliageOcclusionStrength)
 		SHADER_PARAMETER(float, LumenMaxAOMultibounceAlbedo)
 		SHADER_PARAMETER(float, LumenReflectionSpecularScale)
@@ -1414,7 +1413,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 			PSParameters->bLumenSupportBackfaceDiffuse = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && DenoiserOutputs.Textures[1] != SystemTextures.Black;
 			PSParameters->bLumenReflectionInputIsSSR = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR;
-			PSParameters->LumenGIDownsampleFactor = LumenUpsampleParameters.DownsampleFactor;
 			PSParameters->LumenFoliageOcclusionStrength = LumenShortRangeAO::GetFoliageOcclusionStrength();
 			extern float GLumenMaxShortRangeAOMultibounceAlbedo;
 			PSParameters->LumenMaxAOMultibounceAlbedo = GLumenMaxShortRangeAOMultibounceAlbedo;
