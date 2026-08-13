@@ -5,9 +5,11 @@
 #include "Serialization/MemoryReader.h"
 #include "UObject/RemoteObjectTransfer.h"
 #include "Engine/EngineBaseTypes.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MultiServerTransport)
 
+CSV_DEFINE_CATEGORY(MultiServerTransport, true); 
 DEFINE_LOG_CATEGORY_STATIC(LogMultiServerTransport, Log, All);
 
 class FMultiServerTransportWriter : public FMemoryWriter
@@ -103,6 +105,13 @@ FMultiServerTransport::FMultiServerTransport(
 {
 	UE_LOGF(LogMultiServerTransport, Display, "FMultiServerTransport initializing...");
 
+	UE_LOGF(LogMultiServerTransport, Log, "FMultiServerTransport local address: %ls", *LocalServerAddress);
+	for (int32 Index = 0; Index < InAllServerAddresses.Num(); Index++)
+	{
+		const FString& Address = InAllServerAddresses[Index];
+		UE_LOGF(LogMultiServerTransport, Log, "FMultiServerTransport peer %d address: %ls", Index, *Address);
+	}
+
 	// store the session key bytes
 	for (int i = 0; i < SharedSessionKeySize; i++)
 	{
@@ -133,6 +142,17 @@ FMultiServerTransport::FMultiServerTransport(
 
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	check(SocketSubsystem->IsSocketWaitSupported());
+
+	for (FString& PeerAddress : AllServerAddresses)
+	{
+		FURL PeerURL(nullptr, ToCStr(PeerAddress), ETravelType::TRAVEL_Absolute);
+		if (PeerURL.Host.Equals(LocalServerAddress))
+		{
+			const FString LoopbackAddress = FString::Printf(TEXT("127.0.0.1:%d"), PeerURL.Port);
+			UE_LOGF(LogMultiServerTransport, Display, "FMultiServerTransport: peer address %ls is on this machine, using %ls instead", *PeerAddress, *LoopbackAddress);
+			PeerAddress = LoopbackAddress;
+		}
+	}
 
 	TSharedRef<FInternetAddr> ListenAddress = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	ListenAddress->SetAnyAddress();
@@ -224,6 +244,12 @@ void FMultiServerTransport::CreatePeerState(FUniqueSocket&& PeerSocket, const ui
 	NewPeerState->SendStagingBuffer = MakeUnique<uint8[]>(FPeer::SendStagingBufferSize);
 	NewPeerState->RecvStagingBuffer = MakeUnique<uint8[]>(FPeer::RecvStagingBufferSize);
 
+#if CSV_PROFILER_STATS
+	const FString CsvCategoryName = FString::Printf(TEXT("MultiServerTransportPeer-%d"), PeerIndex);
+	FCsvProfiler::RegisterCategory(CsvCategoryName, true, false);
+	NewPeerState->CsvCategoryIndex = FCsvProfiler::GetCategoryIndex(CsvCategoryName);
+#endif
+
 	if (AuthMessageBytes)
 	{
 		// if we are the side doing the connecting, we are responsible for sending up the
@@ -237,9 +263,7 @@ void FMultiServerTransport::CreatePeerState(FUniqueSocket&& PeerSocket, const ui
 
 	// send the higher level handshake message to the other end as the first message
 	// which will have the other end consider us as fully 'connected'
-	FBufferArchive HandshakeMessage;
-	HandshakeMessage << LocalPeerId;
-	NewPeerState->SendMessageQueue.Enqueue(MoveTemp(HandshakeMessage));
+	NewPeerState->SendHandshakeMessage(LocalPeerId);
 }
 
 void FMultiServerTransport::AddReferencedObjects(FReferenceCollector& Collector)
@@ -301,6 +325,28 @@ static void CopyMemoryFromSplitBuffer(void* DestBuffer, const uint8* SrcBuffer, 
 	{
 		FMemory::Memcpy((uint8*)DestBuffer + ToCopyFirstChunkSize, SrcBuffer, ToCopySecondChunkSize);
 	}
+}
+
+uint32 FMultiServerTransport::FPeer::FMessageHeader::Deserialize(uint8* Buffer, const uint32 BufferSize, uint32& BufferGetIndex)
+{
+	CopyMemoryFromSplitBuffer(&Type, Buffer, BufferSize, BufferGetIndex, sizeof(Type));
+	BufferGetIndex = (BufferGetIndex + sizeof(Type)) % BufferSize;
+
+	CopyMemoryFromSplitBuffer(&Size, Buffer, BufferSize, BufferGetIndex, sizeof(Size));
+	BufferGetIndex = (BufferGetIndex + sizeof(Size)) % BufferSize;
+
+	return sizeof(Type) + sizeof(Size);
+}
+
+uint32 FMultiServerTransport::FPeer::FMessageHeader::Serialize(uint8* Buffer, uint32 BufferSize, uint32& BufferPutIndex)
+{
+	CopyMemoryIntoSplitBuffer(Buffer, BufferSize, BufferPutIndex, &Type, sizeof(Type));
+	BufferPutIndex = (BufferPutIndex + sizeof(Type)) % BufferSize;
+
+	CopyMemoryIntoSplitBuffer(Buffer, BufferSize, BufferPutIndex, &Size, sizeof(Size));
+	BufferPutIndex = (BufferPutIndex + sizeof(Size)) % BufferSize;
+
+	return sizeof(Type) + sizeof(Size);
 }
 
 void FMultiServerTransport::InitiateOutboundConnections()
@@ -499,6 +545,72 @@ void FMultiServerTransport::FPendingPeer::HandlePendingPeerRecv()
 	}
 }
 
+void FMultiServerTransport::FPeer::UpdateStats()
+{
+#if CSV_PROFILER_STATS
+	if (bHasLastRTT)
+	{
+		FCsvProfiler::RecordCustomStat("RTT", CsvCategoryIndex, static_cast<int32>(LastRTT), ECsvCustomStatOp::Set);
+	}
+#endif
+}
+
+void FMultiServerTransport::FPeer::SendHandshakeMessage(FString& InLocalPeerId)
+{
+	FBufferArchive Ar;
+	Ar << InLocalPeerId;
+
+	FMessage Message;
+	Message.Type = EMessageType::Handshake;
+	Message.Data = MoveTemp(Ar);
+	SendMessageQueue.Enqueue(MoveTemp(Message));
+}
+
+void FMultiServerTransport::FPeer::SendPingNetworkMessage()
+{
+	if (bWaitingForPong)
+	{
+		UE_LOGF(LogMultiServerTransport, Warning, "FMultiServerTransport: Still waiting for a response from a previous ping on peer %ls.", *RemotePeerId);
+		return;
+	}
+
+	FMessage Message;
+	Message.Type = EMessageType::PingNetwork;
+	Message.Data.SetNumUninitialized(1); // FMultiServerTransport doesn't support blocks of size 0!
+	SendMessageQueue.Enqueue(MoveTemp(Message));
+	bWaitingForPong = true;
+
+	// This time is set in StageOutgoingMessages() just before the message is sent over the network.
+	PingSendTime = 0;
+}
+
+void FMultiServerTransport::FPeer::SendPongNetworkMessage()
+{
+	FMessage Message;
+	Message.Type = EMessageType::PongNetwork;
+	Message.Data.SetNumUninitialized(1); // FMultiServerTransport doesn't support blocks of size 0!
+	SendMessageQueue.Enqueue(MoveTemp(Message));
+}
+
+void FMultiServerTransport::FPeer::ProcessReceivedPingMessage()
+{
+	SendPongNetworkMessage();
+}
+
+void FMultiServerTransport::FPeer::ProcessReceivedPongMessage()
+{
+	if (bWaitingForPong)
+	{
+		const uint64 CurrTimeMicroseconds = static_cast<uint64>(FPlatformTime::Seconds() * 1e6);
+		
+		LastRTT = (CurrTimeMicroseconds - PingSendTime);
+		bHasLastRTT = true;
+		bWaitingForPong = false;
+
+		UE_LOGF(LogMultiServerTransport, Log, "FMultiServerTransport: Peer=%ls RTT=%lluus", *RemotePeerId, LastRTT);
+	}
+}
+
 void FMultiServerTransport::FPeer::StageOutgoingMessages()
 {
 	// stage as much as possible
@@ -509,7 +621,7 @@ void FMultiServerTransport::FPeer::StageOutgoingMessages()
 			
 		if ((StagingBufferFreeSpace > 0) && (!SendMessageQueue.IsEmpty()))
 		{
-			TArray<uint8>* MessageToStage = nullptr;
+			FMessage* MessageToStage = nullptr;
 			if (SendStagingBufferPendingMessageOffset >= 0)
 			{
 				// we have already started staging the first message, and there is some free space so let's go
@@ -519,18 +631,21 @@ void FMultiServerTransport::FPeer::StageOutgoingMessages()
 			{
 				// do we have enough room in the buffer for the 4 byte size? If so, we can start staging this
 				// message. Otherwise, we come back later.
-				if (StagingBufferFreeSpace >= 4)
+				if (StagingBufferFreeSpace >= FMessageHeader::HeaderSize)
 				{
 					MessageToStage = SendMessageQueue.Peek();
 
-					uint32 MessageSize = MessageToStage->Num();
+					// All enqueud messages should have a valid type.
+					ensure(MessageToStage->Type != EMessageType::Unknown);
 
-					CopyMemoryIntoSplitBuffer(SendStagingBuffer.Get(), SendStagingBufferSize, SendStagingBufferPutIndex, &MessageSize, 4);
+					FMessageHeader Header;
+					Header.Type = MessageToStage->Type;
+					Header.Size = MessageToStage->Data.Num();
+
+					const uint32 BytesWritten = Header.Serialize(SendStagingBuffer.Get(), SendStagingBufferSize, SendStagingBufferPutIndex);
 					SendStagingBufferPendingMessageOffset = 0;
-
-					SendStagingBufferPutIndex = (SendStagingBufferPutIndex + 4) % SendStagingBufferSize;
-					StagingBufferFreeSpace -= 4;
-					StagingBufferUsedSpace += 4;
+					StagingBufferFreeSpace -= BytesWritten;
+					StagingBufferUsedSpace += BytesWritten;
 				}
 				else
 				{
@@ -541,7 +656,7 @@ void FMultiServerTransport::FPeer::StageOutgoingMessages()
 
 			if (MessageToStage)
 			{
-				uint32 MessageSizeRemaining = MessageToStage->Num() - SendStagingBufferPendingMessageOffset;
+				uint32 MessageSizeRemaining = MessageToStage->Data.Num() - SendStagingBufferPendingMessageOffset;
 
 				uint32 MessageSizeToStage = MessageSizeRemaining;
 				if (MessageSizeToStage > StagingBufferFreeSpace)
@@ -553,18 +668,26 @@ void FMultiServerTransport::FPeer::StageOutgoingMessages()
 				{
 					CopyMemoryIntoSplitBuffer(
 						SendStagingBuffer.Get(), SendStagingBufferSize, SendStagingBufferPutIndex,
-						&(*MessageToStage)[SendStagingBufferPendingMessageOffset], MessageSizeToStage);
+						&(MessageToStage->Data)[SendStagingBufferPendingMessageOffset], MessageSizeToStage);
 
 					SendStagingBufferPutIndex = (SendStagingBufferPutIndex + MessageSizeToStage) % SendStagingBufferSize;
 					SendStagingBufferPendingMessageOffset += MessageSizeToStage;
 
-					if (SendStagingBufferPendingMessageOffset == MessageToStage->Num())
+					if (SendStagingBufferPendingMessageOffset == MessageToStage->Data.Num())
 					{
 						// we staged the whole message
 						SendStagingBufferPendingMessageOffset = -1;
+						
+						if (MessageToStage->Type == EMessageType::PingNetwork)
+						{
+							PingSendTime = static_cast<uint64>(FPlatformTime::Seconds() * 1e6);
+						}
 
-						// pop it out of the queue
-						SendMessageQueue.Dequeue();
+						// Remove the message from the queue. Clear MessageToStage because it is no longer a valid
+						// pointer.
+						FMessage TempMessage;
+						SendMessageQueue.Dequeue(TempMessage);
+						MessageToStage = nullptr;
 					}
 				}
 			}
@@ -641,18 +764,18 @@ FMultiServerTransport::FPeer::EPeerRecvResult FMultiServerTransport::FPeer::Hand
 	{
 		if (RecvMessageBuffer.Num() == 0)
 		{
-			// We need a 4-byte message size header
-			if (StagingBufferUsedSpace < 4)
+			// We need space for the header.
+			if (StagingBufferUsedSpace < FMessageHeader::HeaderSize)
 			{
 				break;
 			}
 
-			uint32 MessageSize = 0;
-			CopyMemoryFromSplitBuffer(&MessageSize, RecvStagingBuffer.Get(), RecvStagingBufferSize, RecvStagingBufferGetIndex, 4);
-			RecvStagingBufferGetIndex = (RecvStagingBufferGetIndex + 4) % RecvStagingBufferSize;
-			StagingBufferUsedSpace -= 4;
+			FMessageHeader Header;
+			const uint32 BytesRead = Header.Deserialize(RecvStagingBuffer.Get(), RecvStagingBufferSize, RecvStagingBufferGetIndex);
+			StagingBufferUsedSpace -= BytesRead;
 
-			RecvMessageBuffer.SetNumUninitialized(MessageSize);
+			RecvMessageType = Header.Type;
+			RecvMessageBuffer.SetNumUninitialized(Header.Size);
 			RecvMessageBufferOffset = 0;
 		}
 
@@ -675,6 +798,8 @@ FMultiServerTransport::FPeer::EPeerRecvResult FMultiServerTransport::FPeer::Hand
 			// Complete message assembled
 			if (RemotePeerId.IsEmpty())
 			{
+				ensure(RecvMessageType == EMessageType::Handshake);
+
 				// this is the initial handshake - deserialize the remote peer id and signal
 				// the caller so it can update transport-level connection state
 				FMemoryReader HandshakeMessage(RecvMessageBuffer);
@@ -684,13 +809,29 @@ FMultiServerTransport::FPeer::EPeerRecvResult FMultiServerTransport::FPeer::Hand
 			}
 			else
 			{
-				// push it into the queue for the game thread
-				RecvMessageQueue.Enqueue(MoveTemp(RecvMessageBuffer));
+				ensure(RecvMessageType != EMessageType::Unknown && RecvMessageType != EMessageType::Handshake);
+
+				switch (RecvMessageType)
+				{
+					case EMessageType::PingNetwork:
+						ProcessReceivedPingMessage();
+						break;
+					case EMessageType::PongNetwork:
+						ProcessReceivedPongMessage();
+						break;
+					default:
+						// push it into the queue for the game thread
+						FMessage Message;
+						Message.Type = RecvMessageType;
+						Message.Data = MoveTemp(RecvMessageBuffer);
+						RecvMessageQueue.Enqueue(MoveTemp(Message));
+				}
 			}
 
 			// reset for next message
 			RecvMessageBuffer.Reset();
 			RecvMessageBufferOffset = 0;
+			RecvMessageType = EMessageType::Unknown;
 		}
 		else
 		{
@@ -719,6 +860,21 @@ uint32 FMultiServerTransport::Run()
 
 	while (bIsRunning)
 	{
+		//
+		// send ping messages to all peers at a fixed frequency.
+		//
+		const double TimeSinceLastPing = (FPlatformTime::Seconds() - LastPingSeconds);
+		if (TimeSinceLastPing >= 1.0)
+		{
+			for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
+			{
+				const TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
+				PeerState.Get()->SendPingNetworkMessage();
+			}
+
+			LastPingSeconds = FPlatformTime::Seconds();
+		}
+
 		//
 		// tick pending peers
 		//
@@ -937,6 +1093,30 @@ uint32 FMultiServerTransport::Run()
 				}
 			}
 		}
+
+		//
+		// Update metrics
+		//
+		int32 AllPeerRTTAvg = 0;
+		int32 AllPeerRTTAvgCount = 0;
+
+		for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
+		{
+			TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
+			PeerState->UpdateStats();
+
+			if (PeerState->bHasLastRTT)
+			{
+				AllPeerRTTAvg += PeerState->LastRTT;
+				AllPeerRTTAvgCount++;
+			}
+		}
+
+		if (AllPeerRTTAvgCount > 0)
+		{
+			AllPeerRTTAvg = static_cast<int32>(static_cast<float>(AllPeerRTTAvg) / static_cast<float>(AllPeerRTTAvgCount));
+			CSV_CUSTOM_STAT(MultiServerTransport, RTTAvg, AllPeerRTTAvg, ECsvCustomStatOp::Set);
+		}
 	}
 
 	return 0;
@@ -982,9 +1162,6 @@ bool FMultiServerTransport::GameThreadTick()
 	// be in a helper thread, so we need the FGCScopeGuard)
 	FGCScopeGuard Guard;
 
-	const uint32 AllocaBufferSize = 1024;
-	uint8* AllocaBuffer = static_cast<uint8*>(FMemory_Alloca(AllocaBufferSize));
-
 	// dequeue messages from the endpoints and execute the RPCs
 	for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
 	{
@@ -993,52 +1170,26 @@ bool FMultiServerTransport::GameThreadTick()
 
 		for (;;)
 		{
-			TOptional<TArray<uint8>> IncomingRPC = PeerState->RecvMessageQueue.Dequeue();
-			if (!IncomingRPC.IsSet())
+			TOptional<FMessage> RecvMessage = PeerState->RecvMessageQueue.Dequeue();
+			if (!RecvMessage.IsSet())
 			{
 				break;
 			}
 
-			// dispatch RPC to the endpoint
-			FMultiServerTransportReader RPCMessage(IncomingRPC.GetValue());
+			const EMessageType RecvMessageType = RecvMessage.GetValue().Type;
+			TArray<uint8>& RecvMessageData = RecvMessage.GetValue().Data;
 
-			FName FunctionName;
-			RPCMessage << FunctionName;
-
-			UFunction* Function = PeerEndpoint->FindFunctionChecked(FunctionName);
-
-			// allocate params
-			uint32 ParmsSize = Function->ParmsSize;
-			bool bAllocParms = ParmsSize > AllocaBufferSize;
-			uint8* Parms = bAllocParms ? static_cast<uint8*>(FMemory::Malloc(ParmsSize)) : AllocaBuffer;
-			FMemory::Memzero(Parms, Function->ParmsSize);
-
-			// construct
-			Function->InitializeStruct(Parms);
-
-			// deserialize
-			for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
+			switch (RecvMessageType)
 			{
-				FProperty* Param = *ParamIt;
-
-				const bool bIsInput = !Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm);
-				if (bIsInput)
-				{
-					void* PropertyPtr = (uint8*)Parms + Param->GetOffset_ForUFunction();
-					Param->SerializeItem(FStructuredArchiveFromArchive(RPCMessage).GetSlot(), PropertyPtr);
-				}
-			}
-
-			// execute
-			UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(Function, UE::Net::Private::ERemoteFunctionMode::Receiving);
-			PeerEndpoint->ProcessEvent(Function, Parms);
-
-			// destruct
-			Function->DestroyStruct(Parms);
-
-			if (bAllocParms)
-			{
-				FMemory::Free(Parms);
+				case EMessageType::Regular:
+					ProcessReceivedRegularMessage(PeerState.Get(), RecvMessageData);
+					break;
+				case EMessageType::PingNetwork:
+				case EMessageType::PongNetwork:
+					// These messages are processed in HandlePeerRecv().
+					break;
+				default:
+					ensureMsgf(false, TEXT("FMultiServerTransport: Unexpected message type %d"), static_cast<int32>(RecvMessageType));
 			}
 		}
 	}
@@ -1046,9 +1197,61 @@ bool FMultiServerTransport::GameThreadTick()
 	return bIsRunning.Load();
 }
 
-void FMultiServerTransport::SendToPeer(int32 PeerIndex, TArray<uint8>&& Message)
+void FMultiServerTransport::ProcessReceivedRegularMessage(FPeer* PeerState, TArray<uint8>& Data)
+{
+	const uint32 AllocaBufferSize = 1024;
+	uint8* AllocaBuffer = static_cast<uint8*>(FMemory_Alloca(AllocaBufferSize));
+
+	// dispatch RPC to the endpoint
+	FMultiServerTransportReader RPCMessage(Data);
+
+	FName FunctionName;
+	RPCMessage << FunctionName;
+
+	UFunction* Function = PeerState->Endpoint->FindFunctionChecked(FunctionName);
+
+	// allocate params
+	uint32 ParmsSize = Function->ParmsSize;
+	bool bAllocParms = ParmsSize > AllocaBufferSize;
+	uint8* Parms = bAllocParms ? static_cast<uint8*>(FMemory::Malloc(ParmsSize)) : AllocaBuffer;
+	FMemory::Memzero(Parms, Function->ParmsSize);
+
+	// construct
+	Function->InitializeStruct(Parms);
+
+	// deserialize
+	for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
+	{
+		FProperty* Param = *ParamIt;
+
+		const bool bIsInput = !Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm);
+		if (bIsInput)
+		{
+			void* PropertyPtr = (uint8*)Parms + Param->GetOffset_ForUFunction();
+			Param->SerializeItem(FStructuredArchiveFromArchive(RPCMessage).GetSlot(), PropertyPtr);
+		}
+	}
+
+	// execute
+	UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(Function, UE::Net::Private::ERemoteFunctionMode::Receiving);
+	PeerState->Endpoint->ProcessEvent(Function, Parms);
+
+	// destruct
+	Function->DestroyStruct(Parms);
+
+	if (bAllocParms)
+	{
+		FMemory::Free(Parms);
+	}
+}
+
+void FMultiServerTransport::SendToPeer(int32 PeerIndex, TArray<uint8>&& Data)
 {
 	TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
+
+	FMessage Message;
+	Message.Type = EMessageType::Regular;
+	Message.Data = MoveTemp(Data);
 
 	PeerState->SendMessageQueue.Enqueue(MoveTemp(Message));
 	SignalThreadWake();

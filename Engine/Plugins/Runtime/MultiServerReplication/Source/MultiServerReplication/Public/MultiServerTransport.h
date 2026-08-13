@@ -7,6 +7,7 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "Containers/SpscQueue.h"
+#include "Containers/Queue.h"
 #include "UObject/GCObject.h"
 #include "Templates/SubclassOf.h"
 #include "MultiServerTransport.generated.h"
@@ -111,6 +112,23 @@ private:
 	static constexpr uint32 AuthMessageSize = NonceSize + HMACHashSize;
 	static constexpr double ConnectTimeout = 30.0; // 30-second timeout
 
+	enum class EMessageType : uint8
+	{
+		Unknown = 0,
+		Regular,
+		Handshake,
+		
+		// Measure the RTT when adding and removing a message to the socket buffer.
+		PingNetwork,
+		PongNetwork,
+	};
+
+	struct FMessage
+	{
+		EMessageType Type = EMessageType::Unknown;
+		TArray<uint8> Data;
+	};
+
 	struct FPendingPeer
 	{
 		double CreationTimeSeconds = 0.0;
@@ -136,6 +154,17 @@ private:
 
 	struct FPeer
 	{
+		struct FMessageHeader
+		{
+			EMessageType Type = EMessageType::Unknown;
+			uint32 Size = 0;
+
+			static constexpr uint32 HeaderSize = sizeof(EMessageType) + sizeof(uint32);
+
+			uint32 Deserialize(uint8* Buffer, const uint32 BufferSize, uint32& BufferGetIndex);
+			uint32 Serialize(uint8* Buffer, const uint32 BufferSize, uint32& BufferPutIndex);
+		};
+
 		TObjectPtr<UMultiServerTransportEndpoint> Endpoint;
 		FUniqueSocket Socket;
 
@@ -155,11 +184,15 @@ private:
 		// message we have staged so far.
 		int32 SendStagingBufferPendingMessageOffset = -1;
 
-		// send queue
-		TSpscQueue<TArray<uint8>> SendMessageQueue;
+		// The queue of messages to send out to the remote peer.
+		//
+		// Since there will be multiple sources that can enqueue message (e.g. regular message,
+		// ping/pong, handshake, etc) and only a single source deqeueing messages it must be a
+		// Multiple-producer single-consumer (MPSC) queue.
+		TQueue<FMessage, EQueueMode::Mpsc> SendMessageQueue;
 
 		// recv queue
-		TSpscQueue<TArray<uint8>> RecvMessageQueue;
+		TSpscQueue<FMessage> RecvMessageQueue;
 
 		// Fixed-size receive buffer. The socket reads directly into
 		// this buffer, and then we assemble messages out of it. This
@@ -175,7 +208,16 @@ private:
 		// When Num()>0, we are filling the body, and
 		// RecvMessageBufferOffset tracks how far along we are.
 		TArray<uint8> RecvMessageBuffer;
+		EMessageType RecvMessageType = EMessageType::Unknown;
 		uint32 RecvMessageBufferOffset = 0;
+		
+		FString CsvCategoryName;
+		uint32 CsvCategoryIndex = 0;
+
+		bool bWaitingForPong = false;
+		uint64 PingSendTime = 0;
+		bool bHasLastRTT = false;
+		uint64 LastRTT = 0;
 
 		enum class EPeerRecvResult
 		{
@@ -183,6 +225,14 @@ private:
 			Disconnected,
 			HandshakeReceived,
 		};
+
+		void UpdateStats();
+		
+		void SendHandshakeMessage(FString& InLocalPeerId);
+		void SendPingNetworkMessage();
+		void SendPongNetworkMessage();
+		void ProcessReceivedPingMessage();
+		void ProcessReceivedPongMessage();
 
 		void StageOutgoingMessages();
 		bool HandlePeerSend();
@@ -192,8 +242,10 @@ private:
 	void InitiateOutboundConnections();
 	void CreatePendingPeerState(FUniqueSocket&& PeerSocket);
 	void CreatePeerState(FUniqueSocket&& PeerSocket, const uint8* AuthMessageBytes, uint32 AuthMessageBytesSize);
-	void SendToPeer(int32 PeerIndex, TArray<uint8>&& Message);
+	void SendToPeer(int32 PeerIndex, TArray<uint8>&& Data);
 	void SignalThreadWake();
+
+	void ProcessReceivedRegularMessage(FPeer* PeerState, TArray<uint8>& Data);
 	
 	uint8 SharedSessionKeySecret[SharedSessionKeySize];
 	UWorld* World = nullptr;
@@ -216,6 +268,9 @@ private:
 	TArray<FString> AllServerAddresses;
 	int32 LocalPeerIndex = 0; // our index into AllServerAddresses
 	FString LocalPeerId;
+
+	// The last time a ping was sent to all the peers
+	double LastPingSeconds = 0.0f;
 };
 
 template<class T>
