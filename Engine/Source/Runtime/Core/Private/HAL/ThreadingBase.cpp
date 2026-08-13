@@ -11,7 +11,6 @@
 #include "Misc/Fork.h"
 #include "Misc/Optional.h"
 #include "Templates/Atomic.h"
-#include "Templates/TypeCompatibleBytes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformStackWalk.h"
 #include "ProfilingDebugging/MiscTrace.h"
@@ -466,10 +465,12 @@ uint32 FFakeThread::ThreadIdCounter = 0xffff;
 
 FThreadManager::FThreadManager()
 {
-	// Must stay free of external effects: the singleton constructs lazily, potentially from crash
-	// handling during static destruction, so neither this body nor member construction may allocate
-	// from the engine allocator or touch any destructible static. The fork handler is bound in
-	// AddThread instead.
+	FCoreDelegates::OnParentPreFork.AddRaw(this, &FThreadManager::HandleOnParentPreFork);
+}
+
+FThreadManager::~FThreadManager()
+{
+	FCoreDelegates::OnParentPreFork.RemoveAll(this);
 }
 
 bool FThreadManager::CheckThreadListSafeToContinueIteration()
@@ -527,19 +528,6 @@ void FThreadManager::AddThread(uint32 ThreadId, FRunnableThread* Thread)
 	bool bAlreadyInThreadPool = false;
 	{
 		const FScopeLock ThreadsLock(&ThreadsCritical);
-
-		// Bound here rather than in the constructor so that lazy construction touches no other statics;
-		// the handler only runs pre-fork validation over registered forkable threads, and those
-		// register through here before any fork, so deferring the binding until registration loses
-		// nothing. OnParentPreFork is destructible, so the binding is fenced to where it is needed:
-		// never in processes that will not fork, and never once exit has been requested.
-		static bool bForkHandlerBound = false;
-		if (!bForkHandlerBound && !IsEngineExitRequested() && FCommandLine::IsInitialized() && FForkProcessHelper::IsForkRequested())
-		{
-			FCoreDelegates::OnParentPreFork.AddRaw(this, &FThreadManager::HandleOnParentPreFork);
-			bForkHandlerBound = true;
-		}
-
 		// Some platforms do not support TLS
 		bAlreadyInThreadPool = Threads.Contains(ThreadId);
 		if (!bAlreadyInThreadPool)
@@ -603,19 +591,18 @@ void FThreadManager::Tick()
 
 const FString& FThreadManager::GetThreadName(uint32 ThreadId)
 {
-	// Intentionally leaked: returned by reference, and crash handling can resolve thread names during static destruction
-	static FString* GameThreadName = new FString(TEXT("GameThread"));
-	static FString* RenderThreadName = new FString(TEXT("RenderThread"));
+	static FString GameThreadName(TEXT("GameThread"));
+	static FString RenderThreadName(TEXT("RenderThread"));
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ThreadId == GGameThreadId)
 	{
-		return *GameThreadName;
+		return GameThreadName;
 	}
 
 	if (ThreadId == GRenderThreadId)
 	{
-		return *RenderThreadName;
+		return RenderThreadName;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -624,16 +611,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 const FString& FThreadManager::GetThreadNameInternal(uint32 ThreadId)
 {
-	// Intentionally leaked, as in GetThreadName
-	static FString* NoThreadName = new FString();
-
+	static FString NoThreadName;
 	FScopeLock ThreadsLock(&ThreadsCritical);
 	FRunnableThread** Thread = Threads.Find(ThreadId);
 	if (Thread)
 	{
 		return (*Thread)->GetThreadName();
 	}
-	return *NoThreadName;
+	return NoThreadName;
 }
 
 #if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
@@ -678,6 +663,12 @@ void FThreadManager::GetAllThreadStackBackTraces(TArray<FThreadStackBackTrace>& 
 #endif
 	GetAllThreadStackBackTraces_ProcessSingle(CurThreadId, GGameThreadId, TEXT("GameThread"), StackTraces.AddDefaulted_GetRef());
 
+	// ~FRunnableThread does not unregister once exit has been requested, so entries may be dangling
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+
 	ForEachThread(
 		[CurThreadId, &StackTraces] (uint32 ThreadId, FRunnableThread* Thread)
 		{
@@ -716,6 +707,12 @@ void FThreadManager::ForEachThreadStackBackTrace(TFunctionRef<bool(uint32 Thread
 		}
 	}
 
+	// ~FRunnableThread does not unregister once exit has been requested, so entries may be dangling
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+
 	for (const TPair<uint32, FRunnableThread*>& Pair : Threads)
 	{
 		const uint32 ThreadId = Pair.Key;
@@ -745,14 +742,8 @@ void FThreadManager::ForEachThread(TFunction<void(uint32, FRunnableThread*)> Fun
 
 FThreadManager& FThreadManager::Get()
 {
-	// Constructed in place on first use and intentionally never destroyed, so that crash handling
-	// can lock ThreadsCritical during static destruction. Construction, including member subobjects,
-	// touches no engine-allocator memory (inline map storage, OS critical-section init, empty
-	// delegate), so the first use stays safe even when the fatal being handled is heap corruption;
-	// the thread-name accessors above make the opposite call for their fallbacks.
-	static TTypeCompatibleBytes<FThreadManager> Storage;
-	static FThreadManager* Singleton = new(Storage.GetTypedPtr()) FThreadManager();
-	return *Singleton;
+	static FThreadManager Singleton;
+	return Singleton;
 }
 
 TArray<FRunnableThread*> FThreadManager::GetForkableThreads()
@@ -932,10 +923,10 @@ FRunnableThread::FRunnableThread()
 
 FRunnableThread::~FRunnableThread()
 {
-	// Unregisters during static destruction too, which the immortal singleton makes safe, so the
-	// registered thread list never retains a pointer to a freed thread and shutdown-time crash walks
-	// keep finding live entries (see FThreadManager::Threads for the dereference contract).
-	FThreadManager::Get().RemoveThread(this);
+	if (!IsEngineExitRequested())
+	{
+		FThreadManager::Get().RemoveThread(this);
+	}
 }
 
 FRunnableThread* FRunnableThread::Create(

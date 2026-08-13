@@ -3,7 +3,6 @@
 #include "Misc/CoreDelegates.h"
 
 #include "Misc/CoreDelegatesInternal.h"
-#include "Templates/TypeCompatibleBytes.h"
 #include "Misc/Fork.h"
 #include "Math/Vector.h"
 
@@ -161,11 +160,8 @@ TMulticastDelegate<void()> FCoreDelegates::ApplicationHasEnteredForegroundDelega
 
 TTSMulticastDelegate<void()>& FCoreDelegates::GetApplicationWillTerminateDelegate()
 {
-	// Constructed in place on first use and intentionally never destroyed: fatal-error handling
-	// broadcasts this via RequestExit, and must be able to lock it during static destruction.
-	static TTypeCompatibleBytes<TTSMulticastDelegate<void()>> Storage;
-	static TTSMulticastDelegate<void()>* Singleton = new(Storage.GetTypedPtr()) TTSMulticastDelegate<void()>();
-	return *Singleton;
+	static TTSMulticastDelegate<void()> Singleton;
+	return Singleton;
 }
 
 TMulticastDelegate<void()> FCoreDelegates::ApplicationShouldUnloadResourcesDelegate;
@@ -364,46 +360,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 /**	 Implemented as a function to address global ctor issues */
 FSimpleMulticastDelegate& FCoreDelegates::GetMemoryTrimDelegate()
 {
-	// Constructed in place on first use and intentionally never destroyed: out-of-memory handling
-	// broadcasts this on some platforms, and can run during static destruction.
-	static TTypeCompatibleBytes<FSimpleMulticastDelegate> Storage;
-	static FSimpleMulticastDelegate* Singleton = new(Storage.GetTypedPtr()) FSimpleMulticastDelegate();
-	return *Singleton;
+	static FSimpleMulticastDelegate OnMemoryTrim;
+	return OnMemoryTrim;
 }
 
 FSimpleMulticastDelegate& FCoreDelegates::GetLowLevelAllocatorMemoryTrimDelegate()
 {
-	// Constructed in place on first use and intentionally never destroyed, as in GetMemoryTrimDelegate
-	static TTypeCompatibleBytes<FSimpleMulticastDelegate> Storage;
-	static FSimpleMulticastDelegate* Singleton = new(Storage.GetTypedPtr()) FSimpleMulticastDelegate();
-	return *Singleton;
+	static FSimpleMulticastDelegate OnLowLevelAllocatorMemoryTrim;
+	return OnLowLevelAllocatorMemoryTrim;
 }
 
 FSimpleMulticastDelegate& FCoreDelegates::GetRefreshLowLevelAllocatorDelegate()
 {
-	// Constructed in place on first use and intentionally never destroyed, as in GetMemoryTrimDelegate
-	static TTypeCompatibleBytes<FSimpleMulticastDelegate> Storage;
-	static FSimpleMulticastDelegate* Singleton = new(Storage.GetTypedPtr()) FSimpleMulticastDelegate();
-	return *Singleton;
+	static FSimpleMulticastDelegate OnRefreshLowLevelAllocator;
+	return OnRefreshLowLevelAllocator;
 }
 
 /**	 Implemented as a function to address global ctor issues */
 FSimpleMulticastDelegate& FCoreDelegates::GetOutOfMemoryDelegate()
 {
-	// Constructed in place on first use and intentionally never destroyed: out-of-memory handling
-	// broadcasts this, and can run during static destruction.
-	static TTypeCompatibleBytes<FSimpleMulticastDelegate> Storage;
-	static FSimpleMulticastDelegate* Singleton = new(Storage.GetTypedPtr()) FSimpleMulticastDelegate();
-	return *Singleton;
+	static FSimpleMulticastDelegate OnOOM;
+	return OnOOM;
 }
 
 /**	 Implemented as a function to address global ctor issues */
 TMulticastDelegate<void(const uint64, const uint64)>& FCoreDelegates::GetGPUOutOfMemoryDelegate()
 {
-	// Constructed in place on first use and intentionally never destroyed, as in GetOutOfMemoryDelegate
-	static TTypeCompatibleBytes<TMulticastDelegate<void(const uint64, const uint64)>> Storage;
-	static TMulticastDelegate<void(const uint64, const uint64)>* Singleton = new(Storage.GetTypedPtr()) TMulticastDelegate<void(const uint64, const uint64)>();
-	return *Singleton;
+	static TMulticastDelegate<void(const uint64, const uint64)> OnGPUOOM;
+	return OnGPUOOM;
 }
 
 TMulticastDelegate<void(FCoreDelegates::FSeverityMessageMap&)> FCoreDelegates::OnGetOnScreenMessages;
