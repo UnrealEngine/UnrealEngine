@@ -231,6 +231,23 @@ class Target(_ProgramTarget):
 
 
 #-------------------------------------------------------------------------------
+class Utility(unrealcmd.Cmd):
+    """ Runs a helper utility """
+
+    def main(self):
+        system = self.get_channel().get_system()
+        node = system.get_command_tree().get_root_node().find_child(".run").find_child("utility")
+
+        self.print_info("Available utilities")
+        for name, child in node.read_children():
+            command_class = child.get_command_class()
+            desc = command_class.construct().get_desc() if command_class else ""
+            desc = desc.replace("\n", " ").strip()
+            print("  %-12s %s" % (name, desc))
+
+
+
+#-------------------------------------------------------------------------------
 class _Runtime(_RunCmd, _Attachable):
     """ When using --attach to debug to a process running on a devkit it is expected
     that the Visual Studio solution is already open (i.e. '.sln open' has been run

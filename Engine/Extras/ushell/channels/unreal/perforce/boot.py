@@ -8,7 +8,14 @@ import flow.cmd
 class Boot(flow.cmd.Cmd):
     def run(self, env):
         self.print_info("Perforce environment")
-        env["P4IGNORE"] = ".p4ignore.txt"
+
+        ignore = env.get("P4IGNORE", "")
+        ignore = ignore.split(";") if ignore else []
+        if ".p4ignore.txt" not in ignore:
+            ignore.append(".p4ignore.txt")
+        ignore = ";".join(ignore)
+
+        env["P4IGNORE"] = ignore
         env["P4CONFIG"] = p4utils.get_p4config_name()
         if editor := p4utils.get_p4_set("P4EDITOR"):
             env["P4EDITOR"] = editor

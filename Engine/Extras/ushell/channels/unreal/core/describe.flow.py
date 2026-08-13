@@ -124,6 +124,14 @@ run_target = flow.describe.Command()
 run_target.source("cmds/run.py", "Target")
 run_target.invoke("run", "target")
 
+run_utility = flow.describe.Command()
+run_utility.source("cmds/run.py", "Utility")
+run_utility.invoke("run", "utility")
+
+run_utility_remoteconsole = flow.describe.Command()
+run_utility_remoteconsole.source("cmds/remote_console.py", "RemoteConsole")
+run_utility_remoteconsole.invoke("run", "utility", "remoteconsole")
+
 #-------------------------------------------------------------------------------
 kill = flow.describe.Command()
 kill.source("cmds/kill.py", "Kill")
