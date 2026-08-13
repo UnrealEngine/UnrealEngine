@@ -1193,18 +1193,31 @@ namespace uba
 			bucket.totalEntryCount = 0;
 			bucket.totalEntrySize = 0;
 
-			m_server.ParallelFor<100>(workerCountToUse, entryLists, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>(), knownTableSize = deletedOffsetsCapacity](const WorkContext&, auto& li) mutable
+			m_server.ParallelFor<100>(workerCountToUse, entryLists, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>(), knownTableSize = deletedOffsetsCapacity, pathOffsetsScrubbed = bool(bucket.offsetsScrubbed)](const WorkContext&, auto& li) mutable
 			{
 				UBA_TRACK_WORK_SCOPE("TraverseEntry");
 
 				// Offsets must resolve inside the caskey table. Concurrent stores append past the size captured at
 				// pass start, so re-read the current size once before declaring an offset corrupt
+				StringBuffer<MaxPath> pathScratch;
+				CasKey keyScratch;
 				auto validOffset = [&](u64 offset)
 					{
-						if (offset + 1 + sizeof(CasKey) <= knownTableSize)
+						if (offset + 1 + sizeof(CasKey) > knownTableSize)
+						{
+							knownTableSize = bucket.m_casKeyTable.GetSize();
+							if (offset + 1 + sizeof(CasKey) > knownTableSize)
+								return false;
+						}
+						// In-range is not enough - a misaligned (mid-entry) offset still fits inside the table
+						// but decodes garbage. Only pay for resolving it once per bucket per boot
+						// (bucket.offsetsScrubbed) - the write path that produced this class of corruption is
+						// fixed, so anything written after boot is trusted; only pre-existing persisted entries
+						// need the expensive check
+						if (pathOffsetsScrubbed)
 							return true;
-						knownTableSize = bucket.m_casKeyTable.GetSize();
-						return offset + 1 + sizeof(CasKey) <= knownTableSize;
+						pathScratch.Clear();
+						return bucket.m_casKeyTable.GetPathAndKey(pathScratch, keyScratch, bucket.m_pathTable, offset);
 					};
 
 				CacheEntries& entries = *li->entries;
@@ -1610,6 +1623,8 @@ namespace uba
 		m_totalEntryCount -= Min(m_totalEntryCount.load(), deleteEntryCount.load());
 
 		bucket.lastMaintenanceTime = GetSystemTimeAsFileTime() - m_creationTime;
+		if (expiredEntryCount)
+			bucket.lastAgeDeleteTime = bucket.lastMaintenanceTime.load();
 		if (exclusive)
 		{
 			bucket.lastFullMaintenanceTime = bucket.lastMaintenanceTime.load();
@@ -1656,6 +1671,7 @@ namespace uba
 			entry.deletedCasCount = deletedCasCount.load();
 			entry.deletedEntryCount = deleteEntryCount.load();
 			entry.expiredEntryCount = expiredEntryCount.load();
+			entry.corruptEntryCount = corruptEntryCount.load();
 			entry.casCount = casCount;
 			entry.casTotalBytes = casTotalBytes;
 			entry.totalEntryCount = bucket.totalEntryCount;
@@ -2903,6 +2919,9 @@ namespace uba
 				maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize);
 			}
 			bucket.needsSave = true;
+			bucket.lastMaintenanceTime = GetSystemTimeAsFileTime() - m_creationTime;
+			bucket.lastFullMaintenanceTime = bucket.lastMaintenanceTime.load(); // this path runs with clients kicked = full maintenance; without the stamp a bucket serviced here but then camped by clients shows 'never (waiting X)'
+			bucket.fullMaintenanceWantedSince = 0;
 
 			u64 longestUnusedSeconds = 0;
 			if (bucket.oldestUsedTime)
@@ -3626,6 +3645,8 @@ namespace uba
 			TString lastClientHint;
 			bool inMaintenance = false;
 			bool overCap = false;
+			bool everExpired = false;
+			bool usedIsSave = false;
 		};
 		Vector<BucketSnap> bucketSnaps;
 		u64 nowFileTime = GetSystemTimeAsFileTime();
@@ -3655,6 +3676,7 @@ namespace uba
 			snap.fullWantedForMs = agoMs(bucket.fullMaintenanceWantedSince);
 			snap.squeezeAgoMs = agoMs(bucket.lastSqueezeTime);
 			snap.squeezeCount = bucket.lastSqueezeCount;
+			snap.everExpired = bucket.lastAgeDeleteTime != 0;
 			snap.lastExpirationSeconds = bucket.lastExpirationSeconds;
 			snap.storedCasBytes = bucket.storedCasBytes;
 			snap.largestEntryCasBytes = bucket.largestEntryCasBytes;
@@ -3674,7 +3696,10 @@ namespace uba
 			snap.overCap = m_bucketCasTableMaxSize && snap.keySize >= m_bucketCasTableMaxSize;
 			u64 lastUsed = Max(bucket.lastUsedTime.load(), bucket.lastFetchedTime.load()); // file time relative db creation; fetches count as use
 			if (!lastUsed)
+			{
 				lastUsed = bucket.lastSavedTime; // loaded but untouched this session; fall back to last save, then db age
+				snap.usedIsSave = lastUsed != 0; // shown as 'saved X ago' - explains why Last client is empty (client id is not persisted)
+			}
 			if (lastUsed && m_creationTime + lastUsed < nowFileTime)
 				snap.lastUsedAgoMs = TimeToMs(GetFileTimeAsTime(nowFileTime - (m_creationTime + lastUsed)));
 			else
@@ -3753,7 +3778,7 @@ namespace uba
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
 			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
-			AppendJson(out, ",\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"retentionMs\":%llu,\"squeezeMs\":%llu,\"squeezeCount\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s,\"overCap\":%s", (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.retentionMs, (unsigned long long)snap.squeezeAgoMs, (unsigned long long)snap.squeezeCount, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false", snap.overCap ? "true" : "false");
+			AppendJson(out, ",\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"retentionMs\":%llu,\"squeezeMs\":%llu,\"squeezeCount\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s,\"overCap\":%s,\"everExpired\":%s,\"usedIsSave\":%s", (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.retentionMs, (unsigned long long)snap.squeezeAgoMs, (unsigned long long)snap.squeezeCount, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false", snap.overCap ? "true" : "false", snap.everExpired ? "true" : "false", snap.usedIsSave ? "true" : "false");
 			char hintUtf8[1024];
 			StringBuffer<512> hintBuf;
 			hintBuf.Append(snap.lastClientHint.c_str(), Min<u64>(snap.lastClientHint.size(), 511));
@@ -3781,8 +3806,8 @@ namespace uba
 			AppendJson(out, "%s{\"id\":%llu,\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u,\"overwritten\":%u,\"addedBytes\":%llu", count ? "," : "", (unsigned long long)entry.id, (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded, entry.overwrittenCount, (unsigned long long)entry.addedCasBytes);
 			if (entry.bucketIndex != ~0u)
 				AppendJson(out, ",\"bucket\":%u,\"bucketId\":\"%llu\"", entry.bucketIndex, (unsigned long long)entry.bucketId);
-			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
-				(unsigned long long)entry.deletedCasCount, (unsigned long long)entry.deletedEntryCount, (unsigned long long)entry.expiredEntryCount, (unsigned long long)entry.casCount, (unsigned long long)entry.casTotalBytes, (unsigned long long)entry.totalEntryCount, (unsigned long long)entry.oldestEntryMs, (unsigned long long)entry.longestUnusedMs);
+			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"corrupt\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
+				(unsigned long long)entry.deletedCasCount, (unsigned long long)entry.deletedEntryCount, (unsigned long long)entry.expiredEntryCount, (unsigned long long)entry.corruptEntryCount, (unsigned long long)entry.casCount, (unsigned long long)entry.casTotalBytes, (unsigned long long)entry.totalEntryCount, (unsigned long long)entry.oldestEntryMs, (unsigned long long)entry.longestUnusedMs);
 			++count;
 		}
 		u64 total = m_maintenanceHistory.size();
@@ -4164,6 +4189,7 @@ namespace uba
 		if (haveSize == size && !size)
 			return true; // fresh bucket; nothing to send but nothing corrupt either
 		bucket.forceMaintenance = true; // if the corrupt reference came from a server-side entry, maintenance scrubs it before more clients trip on it
+		bucket.offsetsScrubbed = false; // a live corrupt hit means the once-per-boot scrub missed something (or the write path isn't as clean as believed) - pay full price again next pass instead of trusting the cache
 		StringBuffer<288> hint; // client name in the warning; the web client history is bounded so the id alone stops resolving once the client falls out of it
 		{
 			SCOPED_FUTEX(m_connectionsLock, hintLock);

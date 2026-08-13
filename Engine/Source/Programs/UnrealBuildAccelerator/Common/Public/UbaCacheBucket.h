@@ -42,6 +42,7 @@ namespace uba
 		Atomic<u64> fullMaintenanceWantedSince = 0; // Set when a run skips the exclusive steps while the bucket is dirty or overflowing; cleared by an exclusive run
 		Atomic<u64> lastSqueezeTime = 0; // When the overflow squeeze last sacrificed entries (relative to db creation)
 		Atomic<u64> lastSqueezeCount = 0; // Entries that squeeze deleted even though they would have survived configured expiration
+		Atomic<u64> lastAgeDeleteTime = 0; // When expiry (normal or squeeze) last deleted entries; zero = nothing age-deleted this boot and the retention number is just staleness, not an enforced floor
 		Atomic<u64> lastExpirationSeconds = 0; // Effective expiration used by last maintenance; lower than configured when the caskey table is overflowing
 		Atomic<u64> lastCompactedCasKeyTableSize = 0; // Live-data estimate for the overflow squeeze; raw size includes dead offsets that compaction alone removes. Set at load and after each compaction
 		Atomic<u32> addsSinceMaintenance = 0;

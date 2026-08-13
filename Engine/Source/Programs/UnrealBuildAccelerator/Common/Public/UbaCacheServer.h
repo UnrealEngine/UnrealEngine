@@ -168,6 +168,7 @@ namespace uba
 			u64 deletedCasCount = 0;
 			u64 deletedEntryCount = 0;
 			u64 expiredEntryCount = 0;
+			u64 corruptEntryCount = 0; // entries dropped because their offsets didn't resolve against the tables (historical corruption or a live client-reported bad reference)
 			u64 casCount = 0;
 			u64 casTotalBytes = 0;
 			u64 totalEntryCount = 0;

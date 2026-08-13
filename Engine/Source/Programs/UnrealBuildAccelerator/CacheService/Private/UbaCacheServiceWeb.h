@@ -140,7 +140,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 <h2 data-sec="maint">Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000">2s</option><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
-    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="overwritten" title="Entries erased at store time since the previous maintenance because the same inputs produced new outputs (rebuild churn). Entries added minus overwritten is roughly the net entry growth">Overwritten</th><th class="num sort" data-key="addedBytes" title="Output cas bytes (compressed) published to the bucket since its previous maintenance - storage pressure caused by this bucket's stores">Added bytes</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
+    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="overwritten" title="Entries erased at store time since the previous maintenance because the same inputs produced new outputs (rebuild churn). Entries added minus overwritten is roughly the net entry growth">Overwritten</th><th class="num sort" data-key="addedBytes" title="Output cas bytes (compressed) published to the bucket since its previous maintenance - storage pressure caused by this bucket's stores">Added bytes</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th><th class="num sort" data-key="corrupt" title="Cache entries dropped because their offsets didn't resolve against the tables - historical corruption or a live client-reported bad reference. Nonzero here means this run found and fixed something">Corrupt</th>
     <th class="num sort" data-key="casCount" title="Total cas files (and bytes) after the run">Cas files</th><th class="num sort" data-key="entries" title="Cache entries left in the bucket after the run">Entries</th><th class="num sort" data-key="oldestMs" title="Age of the oldest cache entry (creation time) in the bucket">Oldest</th><th class="num sort" data-key="unusedMs" title="Longest time a cache entry in the bucket has been unused">Unused</th>
   </tr></thead>
   <tbody></tbody>
@@ -153,7 +153,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. No orange = just a hot bucket, nothing sacrificed">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. '(no removals)' = nothing has been age-deleted since boot, so the number is just the oldest untouched entry (for a young bucket, its age), not an enforced floor">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -579,6 +579,8 @@ R"UBAHTML(function renderBuckets(j) { // {total, filtered, agg, buckets} - serve
     const squeezed = b.squeezeCount && b.squeezeMs < 86400000; // overflow squeeze sacrificed entries within the last day - Retention is an enforced floor, not just hotness
     if (squeezed)
       retention += ' (trimmed ' + fmtCount(b.squeezeCount) + ')';
+    else if (b.retentionMs && !b.everExpired)
+      retention += ' (no removals)'; // nothing age-deleted since boot; the number is just the oldest untouched entry, not an enforced floor
     const expirationReduced = b.expirationS && globalExpirationS && b.expirationS < globalExpirationS;
     let lastClient = b.lastClient || '—', clientLink = null;
     if (b.lastClientName) {
@@ -589,7 +591,7 @@ R"UBAHTML(function renderBuckets(j) { // {total, filtered, agg, buckets} - serve
     const vals = [
       b.index, b.id + ' (' + (Number(b.id) % 4294967296) + ')', b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
-      fmtDur(b.lastUsedMs) + ' ago', lastMaint, retention, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, lastClient,
+      (b.usedIsSave ? 'saved ' : '') + fmtDur(b.lastUsedMs) + ' ago', lastMaint, retention, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, lastClient,
       fmtBytes(b.storedBytes || 0), fmtBytes(b.largestEntryBytes || 0)
     ];
     appendCells(tr, [
@@ -858,11 +860,12 @@ function renderMaintenance(rows) {
     const tr = document.createElement('tr');
     const vals = [
       fmtWhen(m.agoMs), m.bucket !== undefined ? m.bucket : 'all', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
-      fmtCount(m.entriesAdded), fmtCount(m.overwritten || 0), fmtBytes(m.addedBytes || 0), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
+      fmtCount(m.entriesAdded), fmtCount(m.overwritten || 0), fmtBytes(m.addedBytes || 0), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired), fmtCount(m.corrupt || 0),
       fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', fmtCount(m.entries),
       m.oldestMs ? fmtDur(m.oldestMs) : '—', m.unusedMs ? fmtDur(m.unusedMs) : '—'
     ];
     appendCells(tr, vals.map((v, i) => ['num', v]));
+    if (m.corrupt) tr.cells[9].style.color = 'var(--warning)'; // this run found and dropped corrupt entries - the Maintain button's "did it fix something" signal
     tbody.appendChild(tr);
 
     // keyed by the server-side run id - rows shift as new runs prepend, so index-keyed comparison
@@ -931,8 +934,8 @@ async function jumpToRow(sec, pollFn, sel) {
   tr.scrollIntoView({ block: 'center' });
   tr.classList.add('hilite');
 }
-function appendLinkedMessage(tr, text) { // linkifies "Client 42" / "bucket 7" to their table rows
-  const td = document.createElement('td');
+)UBAHTML"
+R"UBAHTML(function appendClientBucketLinks(td, text) { // linkifies "Client 42" / "bucket 7" to their table rows
   const re = /\b([Cc]lient|[Bb]ucket) (\d+)\b/g;
   let last = 0;
   for (let m; (m = re.exec(text));) {
@@ -949,6 +952,20 @@ function appendLinkedMessage(tr, text) { // linkifies "Client 42" / "bucket 7" t
     last = m.index + m[0].length;
   }
   td.appendChild(document.createTextNode(text.slice(last)));
+}
+function appendLinkedMessage(tr, text) {
+  const td = document.createElement('td');
+  const urlRe = /\((https?:\/\/\S+)\s+\((.+?)\)\)/g; // client hints appear as "(url (name))" - collapse to a link labeled name, same convention as the Last client column
+  let last = 0;
+  for (let m; (m = urlRe.exec(text));) {
+    appendClientBucketLinks(td, text.slice(last, m.index) + '(');
+    const a = document.createElement('a');
+    a.href = m[1]; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = m[2];
+    td.appendChild(a);
+    appendClientBucketLinks(td, ')');
+    last = m.index + m[0].length;
+  }
+  appendClientBucketLinks(td, text.slice(last));
   tr.appendChild(td);
 }
 function renderErrors(rows) {
