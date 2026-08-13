@@ -1344,21 +1344,20 @@ namespace UnrealBuildTool
 
 				ValidateToolchainVersion(Target);
 
-				VersionNumber headerUnitsVersion = new (14, 51, 36246);
-				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Environment.CompilerVersion < headerUnitsVersion)
-				{
-					throw new BuildException("Compiler version {0} too old to enable header units. Need version {1} or newer", Target.WindowsPlatform.Environment.CompilerVersion, headerUnitsVersion);
-				}
-
-				if (Target.bUseHeaderUnitsForPch && Target.bAllowLTCG)
-				{
-					Logger.LogInformation("Compiler does not support combining header units and ltcg. Header units disabled (Reported to microsoft)");
-					Target.bUseHeaderUnitsForPch = false;
-				}
-
+				VersionNumber headerUnitsVersion = new(14, 51, 36246);
 				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Compiler.IsClang())
 				{
-					Logger.LogInformation("HeaderUnits can only be used with msvc toolchain. Disabled");
+					Logger.LogInformation("Header units can only be used with the MSVC toolchain");
+					Target.bUseHeaderUnitsForPch = false;
+				}
+				else if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Environment.CompilerVersion < headerUnitsVersion)
+				{
+					Logger.LogInformation("Compiler {Compiler} version {CompilerVersion} is too old to enable header units (requires {HeaderUnitsVersion} or newer)", Target.WindowsPlatform.Compiler, Target.WindowsPlatform.Environment.CompilerVersion, headerUnitsVersion);
+					Target.bUseHeaderUnitsForPch = false;
+				}
+				else if (Target.bUseHeaderUnitsForPch && Target.bAllowLTCG)
+				{
+					Logger.LogInformation("Compiler {Compiler} does not currently support combining header units and LTCG", Target.WindowsPlatform.Compiler);
 					Target.bUseHeaderUnitsForPch = false;
 				}
 			}
