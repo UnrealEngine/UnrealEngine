@@ -7,6 +7,7 @@
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/LazySingleton.h"
 #include "Misc/OutputDeviceError.h"
@@ -122,44 +123,54 @@ bool FStaticSelfRegisteringExec_Editor::Exec_Editor(UWorld* InWorld, const TCHAR
 	Module singletons.
 -----------------------------------------------------------------------------*/
 
-FDerivedDataCacheInterface* GetDerivedDataCache()
+static FName GetDerivedDataCacheModuleName()
 {
-	static FDerivedDataCacheInterface* const* Cache;
-	static bool bInitialized = false;
-	if (!bInitialized && !IsEngineExitRequested())
+	static const FName ModuleName = "DerivedDataCache";
+	return ModuleName;
+}
+
+static FDerivedDataCacheInterface* GetOrCreateDerivedDataCache(bool bEvenOnExit)
+{
+	static std::atomic<FDerivedDataCacheInterface* const*> Cache;
+	if (FDerivedDataCacheInterface* const* LocalCache = Cache.load(std::memory_order_acquire))
 	{
-		if (!FPlatformProperties::RequiresCookedData())
+		return *LocalCache;
+	}
+	if ((bEvenOnExit || !IsEngineExitRequested()) && !FPlatformProperties::RequiresCookedData())
+	{
+		IDerivedDataCacheModule* Module = FModuleManager::GetModulePtr<IDerivedDataCacheModule>(GetDerivedDataCacheModuleName());
+		if (!Module)
 		{
 			check(IsInGameThread());
-			bInitialized = true;
-			if (IDerivedDataCacheModule* Module = FModuleManager::LoadModulePtr<IDerivedDataCacheModule>("DerivedDataCache"))
-			{
-				Cache = Module->CreateOrGetCache();
-			}
+			Module = FModuleManager::LoadModulePtr<IDerivedDataCacheModule>(GetDerivedDataCacheModuleName());
+		}
+		if (Module)
+		{
+			TNotNull<FDerivedDataCacheInterface* const*> LocalCache = Module->CreateOrGetCache();
+			Cache.store(LocalCache, std::memory_order_release);
+			return *LocalCache;
 		}
 	}
-	return Cache ? *Cache : nullptr;
+	return nullptr;
+}
+
+FDerivedDataCacheInterface* GetDerivedDataCache()
+{
+	return GetOrCreateDerivedDataCache(/*bEvenOnExit*/ false);
 }
 
 FDerivedDataCacheInterface& GetDerivedDataCacheRef()
 {
-	FDerivedDataCacheInterface* Cache = GetDerivedDataCache();
-	if (!Cache)
-	{
-		UE_LOGF(LogInit, Fatal, "Derived Data Cache was requested, but not available.");
-		CA_ASSUME(Cache); // Suppress static analysis warning in unreachable code (fatal error)
-	}
+	FDerivedDataCacheInterface* Cache = GetOrCreateDerivedDataCache(/*bEvenOnExit*/ true);
+	UE_CLOGFMT(!Cache, LogInit, Fatal, "Derived Data Cache was requested, but not available.");
 	return *Cache;
 }
 
 FDerivedDataCacheInterface* TryGetDerivedDataCache()
 {
-	if (IDerivedDataCacheModule* Module = FModuleManager::GetModulePtr<IDerivedDataCacheModule>("DerivedDataCache"))
+	if (IDerivedDataCacheModule* Module = FModuleManager::GetModulePtr<IDerivedDataCacheModule>(GetDerivedDataCacheModuleName()))
 	{
-		if (FDerivedDataCacheInterface* const* Cache = Module->GetCache())
-		{
-			return *Cache;
-		}
+		return *Module->GetCache();
 	}
 	return nullptr;
 }

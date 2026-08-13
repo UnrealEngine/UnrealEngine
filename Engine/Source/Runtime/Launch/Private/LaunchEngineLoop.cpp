@@ -3240,7 +3240,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			SCOPED_BOOT_TIMING("InitDerivedData");
 			UE::DerivedData::GetCache();
 			UE::DerivedData::GetBuild();
-			GetDerivedDataCacheRef();
 		}
 #endif
 

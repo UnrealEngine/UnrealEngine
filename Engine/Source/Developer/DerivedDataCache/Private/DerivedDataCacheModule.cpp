@@ -24,6 +24,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Parse.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/StringBuilder.h"
@@ -39,7 +40,7 @@ namespace UE::DerivedData::Private
 FQueuedThreadPool* GCacheThreadPool;
 
 // Implemented in LegacyDerivedDataCache.cpp
-FDerivedDataCacheInterface* CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName);
+TNotNull<FDerivedDataCacheInterface*> CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName);
 
 // Implemented in DerivedDataCacheFactory.cpp
 TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName);
@@ -54,19 +55,18 @@ static IBuild* GDerivedDataBuild;
 class FDerivedDataCacheModule final : public IDerivedDataCacheModule
 {
 public:
-	FDerivedDataCacheInterface* const* CreateOrGetCache() final
+	TNotNull<FDerivedDataCacheInterface* const*> CreateOrGetCache() final
 	{
 		TDynamicUniqueLock Lock(CreateMutex);
 		if (!LegacyCache)
 		{
 			CreateCacheOnce();
 			LegacyCache = CreateLegacyCache(GDerivedDataCache, CacheGraphName);
-			check(LegacyCache);
 		}
 		return &LegacyCache;
 	}
 
-	FDerivedDataCacheInterface* const* GetCache() final
+	TNotNull<FDerivedDataCacheInterface* const*> GetCache() final
 	{
 		return &LegacyCache;
 	}
@@ -93,6 +93,8 @@ public:
 		TDynamicUniqueLock Lock(CreateMutex);
 		if (!GDerivedDataCache)
 		{
+			check(IsInGameThread());
+
 			CreateThreadPoolOnce();
 
 			GDerivedDataCache = CreateStaticCache(CacheGraphName);
@@ -244,6 +246,7 @@ void FDerivedDataCacheModule::LoadReplayCommandHandler(const TArray<FString>& Ar
 
 static FDerivedDataCacheModule* GetModule()
 {
+	check(IsInGameThread());
 	if (!FPlatformProperties::RequiresCookedData())
 	{
 		if (IDerivedDataCacheModule* Module = FModuleManager::LoadModulePtr<IDerivedDataCacheModule>("DerivedDataCache"))
@@ -274,13 +277,12 @@ ICache& GetCache()
 	{
 		return *Cache;
 	}
-	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
 		Module->CreateCacheOnce();
 	}
 	ICache* Cache = Private::GDerivedDataCache;
-	checkf(Cache, TEXT("Failed to create derived data cache."));
+	UE_CLOGFMT(!Cache, LogDerivedDataCache, Fatal, "Failed to create derived data cache.");
 	return *Cache;
 }
 
@@ -291,7 +293,6 @@ ICache* TryGetCache()
 
 ICacheEx* CreateCache(FStringView GraphNameOrConfig)
 {
-	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
 		Module->CreateThreadPoolOnce();
@@ -306,13 +307,12 @@ IBuild& GetBuild()
 	{
 		return *Build;
 	}
-	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
 		Module->CreateBuildOnce();
 	}
 	IBuild* Build = Private::GDerivedDataBuild;
-	checkf(Build, TEXT("Failed to create derived data build system."));
+	UE_CLOGFMT(!Build, LogDerivedDataCache, Fatal, "Failed to create derived data build system.");
 	return *Build;
 }
 

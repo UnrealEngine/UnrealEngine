@@ -1079,7 +1079,7 @@ private:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
 
-FDerivedDataCacheInterface* CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName)
+TNotNull<FDerivedDataCacheInterface*> CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName)
 {
 	LLM_SCOPE_BYTAG(DerivedDataCache);
 	return new FLegacyDerivedDataCache(Cache, MoveTemp(GraphName));
