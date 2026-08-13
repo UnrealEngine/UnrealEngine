@@ -91,6 +91,9 @@ namespace HordeServer.Commands
 					{
 						options.Limits.MaxRequestBodySize = 256 * 1024 * 1024;
 
+						// Large total size of ASP.NET cookie headers due to auth is common
+						options.Limits.MaxRequestHeadersTotalSize = 64 * 1024;
+
 						// When agents are saturated with work (CPU or I/O), slow sending of gRPC data can happen.
 						// Kestrel protects against this behavior by default as it's commonly used for malicious attacks.
 						// Setting a more generous data rate should prevent incoming HTTP connections from being closed prematurely.
