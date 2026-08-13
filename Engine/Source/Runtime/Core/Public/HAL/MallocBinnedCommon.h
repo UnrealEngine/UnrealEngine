@@ -96,6 +96,10 @@
 #	define UE_MBC_UPDATE_STATS(x)
 #endif
 
+#ifndef UE_MBC_FRAME_ALLOCATION_STATS
+#	define UE_MBC_FRAME_ALLOCATION_STATS (UE_MBC_ALLOCATOR_STATS && !UE_BUILD_SHIPPING)
+#endif
+
 #ifndef UE_MBC_LOG_LARGE_ALLOCATION
 #	define UE_MBC_LOG_LARGE_ALLOCATION 0
 #endif
@@ -424,6 +428,19 @@ protected:
 	static int64 HashMemory;
 
 	void GetAllocatorStatsInternal(FGenericMemoryStats& OutStats, int64 TotalAllocatedSmallPoolMemory);
+#endif
+
+#if UE_MBC_FRAME_ALLOCATION_STATS
+	static std::atomic<int64> FrameAllocationCount;
+
+	static void UpdateFrameAllocationStats();
+
+	static UE_FORCEINLINE_HINT void IncrementFrameAllocationCount()
+	{
+		FrameAllocationCount.fetch_add(1, std::memory_order_relaxed);
+	}
+#else
+	static UE_FORCEINLINE_HINT void IncrementFrameAllocationCount() {}
 #endif
 
 	[[noreturn]] static void OutOfMemory(uint64 Size, uint32 Alignment = 0)

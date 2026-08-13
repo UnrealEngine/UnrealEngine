@@ -20,6 +20,7 @@
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 CSV_DEFINE_CATEGORY(MallocBinned, false);
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, FMemory);
 
 static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero");
 static_assert(sizeof(FMallocBinnedCommonBase::FBundleNode) <= UE_MBC_MIN_BIN_SIZE, "FBundleNode must fit into the smallest bin size");
@@ -629,6 +630,25 @@ void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& Out
 	FMalloc::GetAllocatorStats(OutStats);
 }
 #endif	//~UE_MBC_ALLOCATOR_STATS
+
+#if UE_MBC_FRAME_ALLOCATION_STATS
+	std::atomic<int64> FMallocBinnedCommonBase::FrameAllocationCount = 0;
+
+void FMallocBinnedCommonBase::UpdateFrameAllocationStats()
+{
+	static bool bHasAllocCountBaseline = false;
+	if (bHasAllocCountBaseline)
+	{
+		CSV_CUSTOM_STAT(FMemory, AllocatorAllocsPerFrame, (int32)FrameAllocationCount.exchange(0, std::memory_order_relaxed), ECsvCustomStatOp::Set);
+	}
+	else
+	{
+		// Discard the first value: it was accumulated since allocator construction.
+		FrameAllocationCount.store(0, std::memory_order_relaxed);
+		bHasAllocCountBaseline = true;
+	}
+}
+#endif	//~UE_MBC_FRAME_ALLOCATION_STATS
 
 void FMallocBinnedCommonBase::UnrecognizedPointerFatalError(void* Ptr)
 {

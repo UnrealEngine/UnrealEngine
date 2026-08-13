@@ -191,6 +191,11 @@ public:
 	template <class AllocType>
 	static void UpdateStatsCommon(const AllocType& Alloc)
 	{
+#if UE_MBC_FRAME_ALLOCATION_STATS
+		// Emitted to the FMemory CSV category, so it must run before the MallocBinned category early-out below.
+		Alloc.UpdateFrameAllocationStats();
+#endif
+
 #if UE_MBC_ALLOCATOR_STATS && CSV_PROFILER_STATS 
 		if (!GMallocBinnedEnableCSVStats && !FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(MallocBinned)))
 		{

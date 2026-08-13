@@ -589,10 +589,8 @@ void* FMallocBinned2::Malloc(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 {
-#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
 	// Count above the TLS free-list fast path so cache hits are included. Both Malloc and Realloc funnel here.
-	FrameAllocationCount.fetch_add(1, std::memory_order_relaxed);
-#endif
+	IncrementFrameAllocationCount();
 	const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
 	FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
 	if (Lists)
@@ -679,10 +677,8 @@ void* FMallocBinned2::MallocNoTLS(SIZE_T Size, uint32 Alignment)
 
 	if (bUseSmallPool)
 	{
-#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
 		// Only the small path needs counting here; the large path below is counted inside MallocExternalLarge.
-		FrameAllocationCount.fetch_add(1, std::memory_order_relaxed);
-#endif
+		IncrementFrameAllocationCount();
 		const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
 
 		NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_MallocExternalSmall);
@@ -727,9 +723,7 @@ void* FMallocBinned2::MallocNoTLS(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 {
-#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
-	FrameAllocationCount.fetch_add(1, std::memory_order_relaxed);
-#endif
+	IncrementFrameAllocationCount();
 	Alignment = FMath::Max<uint32>(Alignment, UE_MBC_STANDARD_ALIGNMENT);
 	Size = Align(FMath::Max((SIZE_T)1, Size), Alignment);
 
@@ -804,9 +798,7 @@ void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 			((NewSize <= BinSize) & (IsAligned(BinSize, Alignment))) && // one branch, not two
 			(PoolIndex == 0 || NewSize > PoolIndexToBinSize(PoolIndex - 1)))
 		{
-#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
-			FrameAllocationCount.fetch_add(1, std::memory_order_relaxed);
-#endif
+			IncrementFrameAllocationCount();
 			return Ptr;
 		}
 
@@ -872,9 +864,7 @@ void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 
 	UE_MBC_UPDATE_STATS(AllocatedLargePoolMemory.fetch_add((int64)NewSize - (int64)PoolOSRequestedBytes, std::memory_order_relaxed));
 
-#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
-	FrameAllocationCount.fetch_add(1, std::memory_order_relaxed);
-#endif
+	IncrementFrameAllocationCount();
 
 	Pool->SetOSAllocationSizes(NewSize, PoolOsBytes);
 
@@ -1118,20 +1108,6 @@ void FMallocBinned2::UpdateStats()
 	//Report total cached free memory in the COSPA and separately report memory that can be immediately freed back the kernel at any time
 	CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal() / (1024 * 1024)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(FMemory, AllocatorImmediatelyFreeableCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedImmediatelyFreeable() / (1024 * 1024)), ECsvCustomStatOp::Set);
-
-#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
-	static bool bHasAllocCountBaseline = false;
-	if (bHasAllocCountBaseline)
-	{
-		CSV_CUSTOM_STAT(FMemory, AllocatorAllocsPerFrame, (int32)FrameAllocationCount.exchange(0, std::memory_order_relaxed), ECsvCustomStatOp::Set);
-	}
-	else
-	{
-		// Discard the first value: it accumulated since allocator construction.
-		FrameAllocationCount.store(0, std::memory_order_relaxed);
-		bHasAllocCountBaseline = true;
-	}
-#endif
 
 	FMallocBinnedCommonUtils::UpdateStatsCommon(*this);
 	CachedOSPageAllocator.UpdateStats();

@@ -629,6 +629,7 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 					const uint32 BinSize = SmallPoolTables[PoolIndex].BinSize;
 					Lists->AllocatedMemory += BinSize;
 #endif
+					IncrementFrameAllocationCount();
 					return Result;
 				}
 			}
@@ -695,6 +696,7 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 			Table.BlocksExhaustedBits.AllocBit(BlockIndex);
 		}
 
+		IncrementFrameAllocationCount();
 		return Result;
 	}
 	Alignment = FMath::Max<uint32>(Alignment, UE_MBC_STANDARD_ALIGNMENT);
@@ -764,6 +766,7 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 	AllocatedLargePoolMemoryWAlignment.fetch_add(AlignedSize, std::memory_order_relaxed);
 #endif
 
+	IncrementFrameAllocationCount();
 	return Result;
 }
 
@@ -830,6 +833,7 @@ void* FMallocBinned3::MallocNoTLS(SIZE_T Size, uint32 Alignment)
 			Table.BlocksExhaustedBits.AllocBit(BlockIndex);
 		}
 
+		IncrementFrameAllocationCount();
 		return Result;
 	}
 
@@ -862,6 +866,7 @@ void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 			SmallPoolTables[PoolIndex].HeadEndAlloc(NewSize);
 			SmallPoolTables[PoolIndex].HeadEndFree();
 #endif
+			IncrementFrameAllocationCount();
 			return Ptr;
 		}
 
@@ -908,6 +913,7 @@ void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	
 	Pool->SetOSAllocationSize(NewSize);
 	ExternalAllocMutex.Unlock();
+	IncrementFrameAllocationCount();
 	return Ptr;
 }
 
