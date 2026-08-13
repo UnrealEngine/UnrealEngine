@@ -209,12 +209,16 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnExternalContentResolved, const FGuid&, const FAssetData& /*PlaceholderAsset*/, const FAssetData& /*ResolvedAsset*/);
 	/** delegate for an editor process is generating a large set of actors */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldGenerationProcess, UWorld*);
+	/**  delegate for contributing actors to the level viewport's picture-in-picture previews */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCollectAdditionalActorsToPreview, TArray<AActor*>& /*InOutActorsToPreview*/);
 
 	/** Called when the CurrentLevel is switched to a new level.  Note that this event won't be fired for temporary
 		changes to the current level, such as when copying/pasting actors. */
 	static UNREALED_API FSimpleMulticastDelegate NewCurrentLevel;
 	/** Called when the map has changed */
 	static UNREALED_API FOnMapChanged MapChange;
+	/** Called while the level viewport builds its preview list, to gather actors the actor selection does not cover */
+	static UNREALED_API FOnCollectAdditionalActorsToPreview CollectAdditionalActorsToPreview;
 	/** Called when an actor is added to a layer */
 	static UNREALED_API FSimpleMulticastDelegate LayerChange;
 	/** Called after an undo/redo */

@@ -89,6 +89,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 FSimpleMulticastDelegate								FEditorDelegates::NewCurrentLevel;
 FEditorDelegates::FOnMapChanged							FEditorDelegates::MapChange;
+FEditorDelegates::FOnCollectAdditionalActorsToPreview	FEditorDelegates::CollectAdditionalActorsToPreview;
 FSimpleMulticastDelegate								FEditorDelegates::LayerChange;
 FSimpleMulticastDelegate								FEditorDelegates::PostUndoRedo;
 FEditorDelegates::FOnModeChanged						FEditorDelegates::ChangeEditorMode;

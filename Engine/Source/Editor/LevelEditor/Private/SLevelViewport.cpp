@@ -4,7 +4,9 @@
 #include "SPreviewDeviceOverlay.h"
 #include "Styling/StyleColors.h"
 #include "Materials/MaterialInterface.h"
+#include "Editor.h"
 #include "Engine/Selection.h"
+#include "Interfaces/IEditorPreviewTextProvider.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IActorPickerMode.h"
@@ -1543,6 +1545,10 @@ void SLevelViewport::OnLevelActorsRemoved(AActor* InActor)
 		{
 			// decrement index so we don't miss next preview after deleting
 			RemoveActorPreview( PreviewIndex-- );
+
+			// A previewed actor can be a stand-in that is destroyed and respawned while whatever it stands in for
+			// stays selected, and no selection change would then ask for the replacement
+			bNeedToUpdatePreviews = true;
 		}
 	}
 }
@@ -3856,6 +3862,26 @@ void SLevelViewport::PreviewSelectedCameraActors(const bool bPreviewInDesktopVie
 		}
 	}
 
+	// Let other modules add their own actors
+	if (!FLevelEditorViewportClient::IsDroppingPreviewActor())
+	{
+		TArray<AActor*> AdditionalActorsToPreview;
+		FEditorDelegates::CollectAdditionalActorsToPreview.Broadcast(AdditionalActorsToPreview);
+
+		// Any module can contribute here, and PreviewActors reads the world off each actor to tell a play world
+		// one apart, so it is validated rather than assumed
+		for (AActor* AdditionalActor : AdditionalActorsToPreview)
+		{
+			if (AdditionalActor != nullptr
+				&& AdditionalActor->GetWorld() != nullptr
+				&& !LevelViewportClient->IsLockedToActor(AdditionalActor)
+				&& CanGetCameraInformationFromActor(AdditionalActor))
+			{
+				ActorsToPreview.AddUnique(AdditionalActor);
+			}
+		}
+	}
+
 	PreviewActors(ActorsToPreview, bPreviewInDesktopViewport);
 }
 
@@ -4432,6 +4458,11 @@ FText SActorPreview::OnFilmbackText() const
 	if (PreviewActorPtr.IsValid())
 	{
 		UActorComponent* ViewComponent = FLevelEditorViewportClient::FindViewComponentForActor(PreviewActorPtr.Get());
+		if (const IEditorPreviewTextProvider* PreviewTextProvider = Cast<IEditorPreviewTextProvider>(ViewComponent))
+		{
+			return PreviewTextProvider->GetEditorPreviewText();
+		}
+
 		UCameraComponent* CameraComponent = Cast<UCameraComponent>(ViewComponent);
 		if (CameraComponent)
 		{
