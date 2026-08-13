@@ -1549,7 +1549,7 @@ private:
 				if (bStoreMissing | bStoreDiffers)
 				{
 					const uint64 UserData = (uint64(TargetIndex) << 32) | Index;
-					const ECachePolicy Policy = Context.Params.bDebugSkipPut ? ECachePolicy::None : bStoreDiffers ? ECachePolicy::Store : ECachePolicy::Default;
+					const ECachePolicy Policy = Context.Params.bDebugSkipPut ? ECachePolicy::None : Context.Params.bOverwrite ? ECachePolicy::Store : ECachePolicy::Default;
 					Requests.Add(MakePutRequest(Request, Policy, UserData));
 				}
 			}
