@@ -274,18 +274,25 @@ bool AControlRigShapeActor::UpdateControlSettings(
 					
 					if (UpdateType == EProxyUpdateType::Created)
 					{
-						if (ShapeDef->Library.Get())
+						if (UControlRigShapeLibrary* Library = ShapeDef->Library.Get())
 						{
-							(void)ShapeDef->Library->DefaultMaterial.LoadSynchronous();
-						}
+							(void)Library->DefaultMaterial.LoadSynchronous();
+							ColorParameterName = Library->MaterialColorParameter;
+							HoveredParameterName = Library->MaterialHoveredParameter;
+							HoveredColorParameterName = Library->MaterialHoveredColorParameter;
 					
-						if (UMaterial* Material = ShapeDef->Library->DefaultMaterial.Get())
-						{
-							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
-							MaterialInstance->SetVectorParameterValue(ShapeDef->Library->MaterialColorParameter, FVector(ControlShapeData.ShapeColor));
-							for (int32 Index = 0; Index < NewProxyComponent->GetNumMaterials(); ++Index)
+							if (UMaterial* Material = Library->DefaultMaterial.Get())
 							{
-								NewProxyComponent->SetMaterial(Index, MaterialInstance);
+								UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
+								MaterialInstance->SetVectorParameterValue(Library->MaterialColorParameter, FVector(ControlShapeData.ShapeColor));
+								if (!HoveredParameterName.IsNone())
+								{
+									MaterialInstance->SetScalarParameterValue(HoveredParameterName, bHovered ? 1.f : 0.f);
+								}
+								for (int32 Index = 0; Index < NewProxyComponent->GetNumMaterials(); ++Index)
+								{
+									NewProxyComponent->SetMaterial(Index, MaterialInstance);
+								}
 							}
 						}
 						
