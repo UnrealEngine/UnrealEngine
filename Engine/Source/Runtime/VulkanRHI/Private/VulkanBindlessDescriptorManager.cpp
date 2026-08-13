@@ -567,8 +567,6 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 			}
 		};
 
-		// We need to offset the push constants to leave place for the static UBs
-		const uint32 PushConstantOffset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32));
 
 		for (int32 StageIndex = 0; StageIndex < SF_NumGraphicsFrequencies; ++StageIndex)
 		{
@@ -617,6 +615,7 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 			GraphicsBindingMappingsWithPushAddr[StageIndex] = GraphicsBindingMappings[StageIndex];
 			GraphicsBindingMappingsWithPushAddr[StageIndex][0].source = VK_DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS_EXT;
 			GraphicsBindingMappingsWithPushAddr[StageIndex][0].sourceData.pushAddressOffset = GetBindingPushDataOffset(Frequency, 0);
+			checkf(GraphicsBindingMappingsWithPushAddr[StageIndex][0].sourceData.pushAddressOffset % 8 == 0, TEXT("DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS requires 8byte alignment"));
 		}
 
 		// Until our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins, add bindings for sampler and resource heaps
@@ -654,6 +653,7 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 		ComputeBindingMappingsWithPushAddr = ComputeBindingMappings;
 		ComputeBindingMappingsWithPushAddr[0].source = VK_DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS_EXT;
 		ComputeBindingMappingsWithPushAddr[0].sourceData.pushAddressOffset = GetBindingPushDataOffset(SF_Compute, 0);
+		checkf(ComputeBindingMappingsWithPushAddr[0].sourceData.pushAddressOffset % 8 == 0, TEXT("DESCRIPTOR_MAPPING_SOURCE_PUSH_ADDRESS requires 8byte alignment"));
 	}
 }
 
@@ -663,12 +663,16 @@ uint32 FVulkanBindlessDescriptorManager::GetBindingPushDataOffset(EShaderFrequen
 
 	// Bindings are placed in push data after the static uniform buffers
 	constexpr uint32 PushConstantOffset = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32));
+	static_assert(PushConstantOffset % 8 == 0, "Spec requires push addresses offsets to be 8byte aligned");
 
 	// A full stage has MaxUniformBuffersPerStage indices.  
 	// The first one is 64bit in case an address is used directly (in the case of temporary buffers for globals)
 	// The other bindings all use 32bit indices into the resource heap
-	constexpr uint32 FullStageSize = sizeof(uint64) + ((VulkanBindless::MaxUniformBuffersPerStage - 1) * sizeof(uint32));
+	// Spec requires push addresses offsets to be 8byte aligned, so make sure the first iten of each stage respects this
+	constexpr uint32 FullStageSize = Align(sizeof(uint64) + ((VulkanBindless::MaxUniformBuffersPerStage - 1) * sizeof(uint32)), 8u);
 	const uint32 BindingOffset = (BindingIndex == 0) ? 0u : 4u + (BindingIndex * sizeof(uint32));
+
+	static_assert(PushConstantOffset + 3 * FullStageSize <= 256, "Push data exceeds the 256bytes guarantee of Vulkan 1.4.");
 
 	switch (Frequency)
 	{
