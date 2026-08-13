@@ -42,7 +42,7 @@ namespace UE::Editor::DataStorage
 
 		if (bHasRowToolTip)
 		{
-			TableViewerUtils::AssignRowToolTip(SharedThis(this), Item);
+			TableViewerUtils::AssignRowToolTip(SharedThis(this), Item, WidgetRowHandle);
 		}
 	}
 

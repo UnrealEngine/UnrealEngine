@@ -106,6 +106,7 @@ namespace UE::Editor::AssetData
 					.RowSource(RedirectNode)
 					.AutohideSearchBar(InArgs._AutohideSearchBar)
 					.GenerateRowToolTips(InArgs._GenerateRowToolTips)
+					.ExpandToolTipsByDefault(InArgs._ExpandToolTipsByDefault)
 					.SaveSettingsName(InArgs._SaveSettingsName)
 					.OnSelectionChanged(this, &SVerseTypePickerContext::OnAssetPickerSelectionChanged)
 			];

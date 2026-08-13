@@ -143,6 +143,16 @@ struct FTedsTableViewerHasTooltipTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+/**
+ * Tag on the table viewer's widget row: row tooltips open collapsed to their summary until expanded with Ctrl+Alt.
+ * Absent, row tooltips open fully expanded.
+ */
+USTRUCT(meta = (DisplayName = "Collapsed row tooltips"))
+struct FCollapsedRowToolTipsTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FTableViewerTag = FTedsTableViewerTag;

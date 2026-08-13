@@ -21,7 +21,7 @@ public:
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
-// Content-Browser-style preview tooltip for asset rows.
+// Content-Browser-style preview tooltip for asset rows
 USTRUCT()
 struct FAssetTooltipWidgetConstructor : public FSimpleWidgetConstructor
 {

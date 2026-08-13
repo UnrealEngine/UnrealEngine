@@ -37,6 +37,7 @@ namespace UE::Editor::AssetData
 		SLATE_BEGIN_ARGS(STedsAssetPickerView)
 			: _AutohideSearchBar(false)
 			, _GenerateRowToolTips(true)
+			, _ExpandToolTipsByDefault(true)
 			{}
 			// Query stack node supplying the Content Browser asset rows to list. Required.
 			SLATE_ARGUMENT(TSharedPtr<DataStorage::QueryStack::IRowNode>, RowSource)
@@ -46,6 +47,10 @@ namespace UE::Editor::AssetData
 
 			// When true, each row builds an SRowToolTip.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips)
+
+			// Initial expansion state for row tooltips: expanded with their extended details shown, or collapsed to the summary
+			// until Ctrl+Alt is held. Overridden by the persisted state when SaveSettingsName is set.
+			SLATE_ARGUMENT(bool, ExpandToolTipsByDefault)
 
 			// Stable identity used to persist the picker options per picker instance.
 			// When unset, the options are not persisted and last only for this widget's lifetime (mirrors FAssetPickerConfig::SaveSettingsName).
@@ -60,18 +65,16 @@ namespace UE::Editor::AssetData
 
 		void Construct(const FArguments& InArgs);
 
-		// Steps the thumbnail size on Ctrl+MouseWheel, matching the Content Browser asset view.
-		virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	private:
 		//~ Widget construction
 		// Builds the table viewer listing the asset rows supplied by InViewerRowsNode.
-		TSharedRef<SWidget> MakeTableViewer(const TSharedPtr<DataStorage::QueryStack::IRowNode>& InViewerRowsNode, bool bGenerateRowToolTips);
+		TSharedRef<SWidget> MakeTableViewer(const TSharedPtr<DataStorage::QueryStack::IRowNode>& InViewerRowsNode);
 
 		// Builds the toolbar row: the search bar (when searching is enabled) next to the View Options gear.
 		TSharedRef<SWidget> MakeToolbar(bool bSearchingEnabled);
 
 		//~ View Options menu
-		// Builds the View Options gear menu content: the common entries (thumbnail size), then the context extension.
+		// Builds the View Options gear menu content: the common entries (thumbnail size, tooltip expansion), then the context extension.
 		TSharedRef<SWidget> MakeViewOptionsMenu();
 
 		// Lets the hosting context append its entries after the common View Options entries.
@@ -80,6 +83,9 @@ namespace UE::Editor::AssetData
 		// Appends the thumbnail-size radio section to the View Options menu.
 		void AddThumbnailSizeSection(FMenuBuilder& MenuBuilder);
 
+		// Appends the Always Expand Tooltips toggle to the View Options menu; skipped when row tooltips are disabled.
+		void AddTooltipExpansionSection(FMenuBuilder& MenuBuilder);
+
 		//~ Thumbnail size
 		// Reads the persisted thumbnail size, when there is one, and writes the initial thumbnail columns onto the table-viewer widget row.
 		void RestoreThumbnailSize();
@@ -87,6 +93,16 @@ namespace UE::Editor::AssetData
 		// Persists the new size (when a SaveSettingsName was supplied) and mutates the thumbnail columns on the table-viewer widget row in place.
 		void SetThumbnailSize(EThumbnailSize NewSize);
 		bool IsThumbnailSizeChecked(EThumbnailSize Size) const;
+
+		//~ Tooltip expansion
+		// Writes the initial row tooltip expansion state, preferring the persisted state over bExpandToolTips when SaveSettingsName is set.
+		void InitializeTooltipExpansion(bool bExpandToolTips);
+
+		// Flips the expansion column on the table-viewer widget row in place and persists the new state.
+		void ToggleExpandToolTips();
+
+		// True unless the table-viewer widget row carries FCollapsedRowToolTipsTag; an unavailable row reads as expanded.
+		bool AreToolTipsExpanded() const;
 
 		//~ Search
 		// Builds the search filter node stacked on InRowSource, filtering the asset rows by MatchesSearchText.
@@ -122,5 +138,8 @@ namespace UE::Editor::AssetData
 
 		// Current thumbnail size, mirrored into the thumbnail columns on the table-viewer widget row.
 		EThumbnailSize CurrentThumbnailSize = EThumbnailSize::Medium;
+
+		// Whether rows build tooltips, mirrored from the construction args; gates the tooltip View Options entries.
+		bool bGenerateRowToolTips = true;
 	};
 } // namespace UE::Editor::AssetData

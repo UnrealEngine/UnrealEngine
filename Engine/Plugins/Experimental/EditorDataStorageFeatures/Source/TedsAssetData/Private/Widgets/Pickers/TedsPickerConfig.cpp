@@ -13,6 +13,11 @@ EThumbnailSize FTedsPickerViewConfig::GetThumbnailSize() const
 		: EThumbnailSize::Medium;
 }
 
+bool FTedsPickerViewConfig::GetExpandToolTips(bool bDefaultValue) const
+{
+	return ExpandToolTips == ETedsPickerToolTipExpansion::Unset ? bDefaultValue : ExpandToolTips == ETedsPickerToolTipExpansion::Expanded;
+}
+
 void UTedsPickerConfig::Initialize()
 {
 	if (!Instance)
@@ -45,5 +50,11 @@ const FTedsPickerInstanceConfig& UTedsPickerConfig::GetInstanceConfig(FName Pick
 void UTedsPickerConfig::SetThumbnailSize(FName PickerId, EThumbnailSize ThumbnailSize)
 {
 	Instances.FindOrAdd(PickerId).View.ThumbnailSize = static_cast<uint8>(ThumbnailSize);
+	SaveEditorConfig();
+}
+
+void UTedsPickerConfig::SetExpandToolTips(FName PickerId, bool bExpandToolTips)
+{
+	Instances.FindOrAdd(PickerId).View.ExpandToolTips = bExpandToolTips ? ETedsPickerToolTipExpansion::Expanded : ETedsPickerToolTipExpansion::Collapsed;
 	SaveEditorConfig();
 }

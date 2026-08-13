@@ -237,7 +237,7 @@ namespace UE::Editor::DataStorage
 
 		if (bHasRowToolTip)
 		{
-			TableViewerUtils::AssignRowToolTip(TableRow, InItem.RowHandle);
+			TableViewerUtils::AssignRowToolTip(TableRow, InItem.RowHandle, GetWidgetRowHandle());
 		}
 
 		return TableRow;

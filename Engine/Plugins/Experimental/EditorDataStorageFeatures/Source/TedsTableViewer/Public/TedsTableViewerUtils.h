@@ -72,7 +72,9 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags = false);
 
 	// Builds an SRowToolTip bound to InDataRow and assigns it to InSlateOwner via SetToolTip.
-	TEDSTABLEVIEWER_API void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow);
+	// InParentWidgetRow parents the tooltip's widget row into the table viewer hierarchy so the tooltip can resolve the
+	// owning viewer's expansion state; when left invalid the tooltip always reads as expanded.
+	TEDSTABLEVIEWER_API void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow, RowHandle InParentWidgetRow = InvalidRowHandle);
 
 	// Tags InWidgetRow with FTedsTableViewerHasTooltipTag so descendant cell factories know to suppress their own tooltips.
 	TEDSTABLEVIEWER_API void MarkAsHasRowTooltip(ICoreProvider& InStorage, RowHandle InWidgetRow);

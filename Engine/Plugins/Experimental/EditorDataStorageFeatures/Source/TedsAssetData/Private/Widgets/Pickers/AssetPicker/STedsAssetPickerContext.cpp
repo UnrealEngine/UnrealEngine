@@ -77,6 +77,7 @@ namespace UE::Editor::AssetData
 					.RowSource(RowSource)
 					.AutohideSearchBar(InArgs._AutohideSearchBar)
 					.GenerateRowToolTips(InArgs._GenerateRowToolTips)
+					.ExpandToolTipsByDefault(InArgs._ExpandToolTipsByDefault)
 					.SaveSettingsName(InArgs._SaveSettingsName)
 					.OnSelectionChanged(InArgs._OnSelectionChanged)
 			];

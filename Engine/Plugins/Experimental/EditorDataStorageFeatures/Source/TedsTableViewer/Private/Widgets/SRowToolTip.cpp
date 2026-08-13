@@ -7,7 +7,11 @@
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/Margin.h"
 #include "Styling/AppStyle.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/SNullWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SRowToolTip)
@@ -19,6 +23,7 @@ namespace UE::Editor::DataStorage
 	void SRowToolTip::Construct(const FArguments& InArgs)
 	{
 		DataRowHandle = InArgs._DataRowHandle;
+		ParentWidgetRowHandle = InArgs._ParentWidgetRowHandle;
 
 		if (AreEditorDataStorageFeaturesEnabled())
 		{
@@ -28,7 +33,7 @@ namespace UE::Editor::DataStorage
 
 		SToolTip::Construct(
 			SToolTip::FArguments()
-			.TextMargin(FMargin(12.f, 8.f))
+			.TextMargin(FMargin(0.f))
 			.BorderImage(FAppStyle::GetBrush("AssetThumbnail.Tooltip.Border"))
 			.Content()
 			[
@@ -54,6 +59,28 @@ namespace UE::Editor::DataStorage
 	void SRowToolTip::OnOpening()
 	{
 		BuildContent();
+	}
+
+	void SRowToolTip::OnClosed()
+	{
+		ResetContentWidget();
+		ReleaseWidgetRows();
+	}
+
+	bool SRowToolTip::IsInteractive() const
+	{
+		// Mirrors SAssetThumbnailToolTip: a collapsed tooltip stays in place while Ctrl+Alt reveals its extended content.
+		if (!AreToolTipsExpanded())
+		{
+			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+			return ModifierKeys.IsAltDown() && ModifierKeys.IsControlDown();
+		}
+		return SToolTip::IsInteractive();
+	}
+
+	bool SRowToolTip::AreToolTipsExpanded() const
+	{
+		return !(DataStorage && DataStorage->HasColumns<FCollapsedRowToolTipsTag>(TableViewerRowHandle));
 	}
 
 	void SRowToolTip::ReleaseWidgetRows()
@@ -94,6 +121,8 @@ namespace UE::Editor::DataStorage
 		static const FMetaData EmptyToolTipMetaData;
 		FGenericMetaDataView GenericMeta(EmptyToolTipMetaData);
 
+		TableViewerRowHandle = InvalidRowHandle;
+
 		RowHandle CapturedWidgetRow = InvalidRowHandle;
 		auto ConfigureRow = [this, &CapturedWidgetRow](
 			const FTypedElementWidgetConstructor& Constructor,
@@ -107,6 +136,14 @@ namespace UE::Editor::DataStorage
 					{
 						.TypeInfo = MatchedColumns[0]
 					});
+			}
+
+			if (DataStorage->IsRowAvailable(ParentWidgetRowHandle))
+			{
+				const FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+				DataStorage->SetParentRow(WidgetHierarchy, UiRow, ParentWidgetRowHandle);
+
+				TableViewerRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, UiRow);
 			}
 		};
 

@@ -32,9 +32,13 @@ namespace UE::Editor::DataStorage
 	public:
 		SLATE_BEGIN_ARGS(SRowToolTip)
 			: _DataRowHandle(InvalidRowHandle)
+			, _ParentWidgetRowHandle(InvalidRowHandle)
 		{}
 			/** The data row whose columns drive the tooltip content. */
 			SLATE_ARGUMENT(RowHandle, DataRowHandle)
+
+			/** Widget row this tooltip hangs off. */
+			SLATE_ARGUMENT(RowHandle, ParentWidgetRowHandle)
 
 		SLATE_END_ARGS()
 
@@ -45,6 +49,8 @@ namespace UE::Editor::DataStorage
 		/** IToolTip interface */
 		UE_API virtual bool IsEmpty() const override;
 		UE_API virtual void OnOpening() override;
+		UE_API virtual void OnClosed() override;
+		UE_API virtual bool IsInteractive() const override;
 		/** end IToolTip interface */
 
 		/** Namespace component of the row tooltip widget purpose. */
@@ -62,12 +68,20 @@ namespace UE::Editor::DataStorage
 
 		void ReleaseWidgetRows();
 
+		/** True unless TableViewerRowHandle carries FCollapsedRowToolTipsTag; an unavailable row reads as expanded. */
+		bool AreToolTipsExpanded() const;
+
 		RowHandle DataRowHandle = InvalidRowHandle;
+
+		RowHandle ParentWidgetRowHandle = InvalidRowHandle;
+
+		/** UI row of the owning table viewer, resolved at the last content build; holds the tooltip expansion state. */
+		RowHandle TableViewerRowHandle = InvalidRowHandle;
 
 		ICoreProvider* DataStorage = nullptr;
 		IUiProvider* DataStorageUi = nullptr;
 
-		/** UI rows allocated in the widget table during BuildContent; released before the next build and on dtor. */
+		/** UI rows allocated in the widget table during BuildContent; released when the tooltip closes, before the next build, and on dtor. */
 		TArray<RowHandle> CreatedWidgetRows;
 	};
 } // namespace UE::Editor::DataStorage

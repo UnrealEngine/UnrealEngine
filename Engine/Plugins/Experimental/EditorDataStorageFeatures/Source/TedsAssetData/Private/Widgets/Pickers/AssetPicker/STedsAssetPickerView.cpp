@@ -13,6 +13,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsRowArrayNode.h"
 #include "TedsRowFilterNode.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsTableViewer.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -48,6 +49,7 @@ namespace UE::Editor::AssetData
 
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		OnExtendViewOptionsMenu = InArgs._OnExtendViewOptionsMenu;
+		bGenerateRowToolTips = InArgs._GenerateRowToolTips;
 		const bool bSearchingEnabled = !InArgs._AutohideSearchBar;
 
 		SaveSettingsName = InArgs._SaveSettingsName;
@@ -71,8 +73,9 @@ namespace UE::Editor::AssetData
 			ViewerRowsNode = SearchFilterNode;
 		}
 
-		const TSharedRef<SWidget> TableViewerWidget = MakeTableViewer(ViewerRowsNode, InArgs._GenerateRowToolTips);
+		const TSharedRef<SWidget> TableViewerWidget = MakeTableViewer(ViewerRowsNode);
 		RestoreThumbnailSize();
+		InitializeTooltipExpansion(InArgs._ExpandToolTipsByDefault);
 
 		ChildSlot
 			[
@@ -95,14 +98,14 @@ namespace UE::Editor::AssetData
 
 	//~ Widget construction
 
-	TSharedRef<SWidget> STedsAssetPickerView::MakeTableViewer(const TSharedPtr<QueryStack::IRowNode>& InViewerRowsNode, bool bGenerateRowToolTips)
+	TSharedRef<SWidget> STedsAssetPickerView::MakeTableViewer(const TSharedPtr<QueryStack::IRowNode>& InViewerRowsNode)
 	{
 		const IUiProvider::FPurposeID CellWidgetPurpose =
 			IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID();
 
 		SAssignNew(TableViewer, STedsTableViewer)
 			.QueryStack(InViewerRowsNode)
-			.Columns({ FAssetNameColumn::StaticStruct(), FAssetTag::StaticStruct() })
+			.Columns({ FAssetNameColumn::StaticStruct(), FAssetTag::StaticStruct(), FAssetClassColumn::StaticStruct() })
 			.CellWidgetPurpose(CellWidgetPurpose)
 			.GenerateRowToolTip(bGenerateRowToolTips)
 			.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateSP(
@@ -153,6 +156,7 @@ namespace UE::Editor::AssetData
 	{
 		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false, nullptr);
 		AddThumbnailSizeSection(MenuBuilder);
+		AddTooltipExpansionSection(MenuBuilder);
 		ExtendViewOptionsMenu(MenuBuilder);
 		return MenuBuilder.MakeWidget();
 	}
@@ -182,6 +186,27 @@ namespace UE::Editor::AssetData
 		MenuBuilder.EndSection();
 	}
 
+	void STedsAssetPickerView::AddTooltipExpansionSection(FMenuBuilder& MenuBuilder)
+	{
+		if (!bGenerateRowToolTips)
+		{
+			return;
+		}
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("AssetDetailsSection", "Asset Details"));
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AlwaysExpandTooltips", "Always Expand Tooltips"),
+			LOCTEXT("AlwaysExpandTooltipsToolTip", "Toggle asset tooltip expansion default state"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &STedsAssetPickerView::ToggleExpandToolTips),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &STedsAssetPickerView::AreToolTipsExpanded)),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+		MenuBuilder.EndSection();
+	}
+
 	//~ Thumbnail size
 
 	void STedsAssetPickerView::RestoreThumbnailSize()
@@ -203,10 +228,6 @@ namespace UE::Editor::AssetData
 
 	void STedsAssetPickerView::SetThumbnailSize(EThumbnailSize NewSize)
 	{
-		if (CurrentThumbnailSize == NewSize)
-		{
-			return;
-		}
 		CurrentThumbnailSize = NewSize;
 
 		// Persist the size for this picker instance so it survives recreation.
@@ -215,7 +236,7 @@ namespace UE::Editor::AssetData
 			UTedsPickerConfig::Get()->SetThumbnailSize(SaveSettingsName, NewSize);
 		}
 
-		// Mutate the existing columns in place; the thumbnail cell widgets read these each layout.
+		// Mutate the existing columns in place; the thumbnail cell widgets read these each layout, so the viewer picks up the new size without being rebuilt.
 		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
 		if (Storage->IsRowAvailable(ViewerRow))
 		{
@@ -231,9 +252,6 @@ namespace UE::Editor::AssetData
 			{
 				PaddingColumn->Padding = TedsAssetDataHelper::ThumbnailSizeToPadding(NewSize);
 			}
-
-			// Trigger a List Refresh on the table viewer because sizes have changed.
-			TableViewer->RequestListRefresh();
 		}
 	}
 
@@ -242,21 +260,53 @@ namespace UE::Editor::AssetData
 		return CurrentThumbnailSize == Size;
 	}
 
-	FReply STedsAssetPickerView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	//~ Tooltip expansion
+
+	void STedsAssetPickerView::InitializeTooltipExpansion(bool bExpandToolTips)
 	{
-		if (MouseEvent.IsControlDown() && TableViewer)
+		if (!SaveSettingsName.IsNone())
 		{
-			const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
-			const EThumbnailSize DesiredThumbnailSize = static_cast<EThumbnailSize>(
-				FMath::Clamp<int32>(static_cast<int32>(CurrentThumbnailSize) + Delta, 0, static_cast<int32>(EThumbnailSize::MAX) - 1));
-			if (DesiredThumbnailSize != CurrentThumbnailSize)
-			{
-				SetThumbnailSize(DesiredThumbnailSize);
-			}
-			// Consume the event even at the ends so the list never scrolls while Ctrl is held.
-			return FReply::Handled();
+			bExpandToolTips = UTedsPickerConfig::Get()->GetInstanceConfig(SaveSettingsName).View.GetExpandToolTips(bExpandToolTips);
 		}
-		return FReply::Unhandled();
+		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
+		if (!bExpandToolTips && Storage->IsRowAvailable(ViewerRow))
+		{
+			Storage->AddColumn<FCollapsedRowToolTipsTag>(ViewerRow);
+		}
+	}
+
+	void STedsAssetPickerView::ToggleExpandToolTips()
+	{
+		// Flip the tag; the row tooltips re-resolve it on their next opening.
+		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
+		if (!Storage->IsRowAvailable(ViewerRow))
+		{
+			return;
+		}
+
+		// A currently collapsed row flips to expanded, and vice versa.
+		const bool bNewExpandToolTips = Storage->HasColumns<FCollapsedRowToolTipsTag>(ViewerRow);
+		if (bNewExpandToolTips)
+		{
+			Storage->RemoveColumn<FCollapsedRowToolTipsTag>(ViewerRow);
+		}
+		else
+		{
+			Storage->AddColumn<FCollapsedRowToolTipsTag>(ViewerRow);
+		}
+
+		// Persist the state for this picker instance.
+		if (!SaveSettingsName.IsNone())
+		{
+			UTedsPickerConfig::Get()->SetExpandToolTips(SaveSettingsName, bNewExpandToolTips);
+		}
+	}
+
+	bool STedsAssetPickerView::AreToolTipsExpanded() const
+	{
+		// Mirrors SRowToolTip: an unavailable row reads as expanded.
+		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
+		return !Storage->IsRowAvailable(ViewerRow) || !Storage->HasColumns<FCollapsedRowToolTipsTag>(ViewerRow);
 	}
 
 	//~ Search

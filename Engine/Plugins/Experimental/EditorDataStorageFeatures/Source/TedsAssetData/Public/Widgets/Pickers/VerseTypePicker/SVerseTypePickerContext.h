@@ -36,6 +36,7 @@ namespace UE::Editor::AssetData
 			, _ShowBaseType(true)
 			, _AutohideSearchBar(false)
 			, _GenerateRowToolTips(true)
+			, _ExpandToolTipsByDefault(true)
 			{}
 			// Lists this type and its subtypes (Verse class hierarchy). Required for any results to show.
 			SLATE_ARGUMENT(UStruct*, BaseType)
@@ -48,6 +49,9 @@ namespace UE::Editor::AssetData
 
 			// When true, each row builds an SRowToolTip.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips)
+
+			// When true, row tooltips open with their extended details shown; when false they open collapsed to the summary until Ctrl+Alt is held.
+			SLATE_ARGUMENT(bool, ExpandToolTipsByDefault)
 
 			// Stable identity used to persist the picker options per picker instance.
 			// When unset, the options are not persisted and last only for this widget's lifetime

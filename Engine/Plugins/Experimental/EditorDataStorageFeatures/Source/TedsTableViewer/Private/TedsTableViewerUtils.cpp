@@ -267,9 +267,9 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		}
 	}
 	
-	void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow)
+	void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow, RowHandle InParentWidgetRow)
 	{
-		InSlateOwner->SetToolTip(SNew(SRowToolTip).DataRowHandle(InDataRow));
+		InSlateOwner->SetToolTip(SNew(SRowToolTip).DataRowHandle(InDataRow).ParentWidgetRowHandle(InParentWidgetRow));
 	}
 
 	void MarkAsHasRowTooltip(ICoreProvider& InStorage, RowHandle InWidgetRow)

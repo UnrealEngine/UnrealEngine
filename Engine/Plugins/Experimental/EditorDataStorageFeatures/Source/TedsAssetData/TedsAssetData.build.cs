@@ -28,6 +28,7 @@ public class TedsAssetData : ModuleRules
 					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
+					"Documentation",
 					"EditorConfig",
 					"Engine",
 					"Slate",

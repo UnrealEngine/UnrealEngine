@@ -4,14 +4,28 @@
 
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Text/SlateWidgetRun.h"
+#include "Framework/Text/TextDecorators.h"
+#include "SDocumentationToolTip.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
+#include "Styling/StyleDefaults.h"
 #include "TedsAssetDataColumns.h"
-#include "Widgets/SBoxPanel.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SRowToolTip.h"
+#include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTooltipWidget)
 
@@ -100,6 +114,41 @@ namespace AssetTooltipWidget::Private
 
 		DataStorage.AddColumn(WidgetRow, FTypedElementRowReferenceColumn{ .Row = TargetRow });
 		return DataStorageUi.ConstructWidget(WidgetRow, *Cell.Constructor, Arguments);
+	}
+
+	FSlateWidgetRun::FWidgetRunInfo CreateExpandPromptKeybindWidget(const FTextRunInfo& InRunInfo, const ISlateStyle* InStyle)
+	{
+		TSharedRef<SWidget> CtrlAltWidget = SNew(SBox)
+			.Padding(5.f, 0.f)
+			[
+				SNew(SBorder)
+				.VAlign(VAlign_Center)
+				.BorderImage(FAppStyle::GetBrush("AssetThumbnail.ToolTip.CommandBorder"))
+				[
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>("AssetThumbnail.Tooltip.MoreInfoText"))
+#if PLATFORM_MAC
+					.Text(LOCTEXT("ExpandPromptCommandOption", " Command + Option "))
+#else
+					.Text(LOCTEXT("ExpandPromptCtrlAlt", " Ctrl + Alt "))
+#endif
+				]
+			];
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const int16 Baseline = FontMeasure->GetBaseline(FStyleDefaults::GetFontInfo());
+
+		return FSlateWidgetRun::FWidgetRunInfo(CtrlAltWidget, Baseline - 2);
+	}
+
+	// Content-Browser-style "Hold Ctrl + Alt for more" prompt; 
+	// Mirrors AssetThumbnails::GetDefaultToolTip.
+	TSharedRef<SWidget> CreateExpandPrompt()
+	{
+		return SNew(SRichTextBlock)
+			.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>("AssetThumbnail.Tooltip.MoreInfoText"))
+			.Justification(ETextJustify::Center)
+			.Text(LOCTEXT("ExpandPrompt", "Hold<WrappedCommand/>for more"))
+			+ SRichTextBlock::WidgetDecorator(TEXT("WrappedCommand"), FWidgetDecorator::FCreateWidget::CreateStatic(&CreateExpandPromptKeybindWidget));
 	}
 } // namespace AssetTooltipWidget::Private
 
@@ -193,10 +242,10 @@ TSharedPtr<SWidget> FAssetTooltipWidgetConstructor::CreateWidget(
 	const bool bHasHeader = !HeaderWidgets.IsEmpty();
 	const bool bHasBody = !BodyWidgets.IsEmpty();
 
-	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
+	TSharedRef<SVerticalBox> SummaryContent = SNew(SVerticalBox);
 	if (bHasHeader)
 	{
-		Content->AddSlot()
+		SummaryContent->AddSlot()
 			.AutoHeight()
 			.Padding(0.f)
 			[
@@ -204,23 +253,27 @@ TSharedPtr<SWidget> FAssetTooltipWidgetConstructor::CreateWidget(
 			];
 	}
 
-	if (bHasBody)
+	if (!bHasBody)
 	{
-		Content->AddSlot()
-			.Padding(FMargin(0.f, 0.0f, 0.0f, 6.f))
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Orientation(Orient_Horizontal)
-				.Thickness(1.f)
-				.ColorAndOpacity(COLOR("#484848FF"))
-				.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-			];
+		return SummaryContent;
 	}
 
+	// The separator closes the summary, sitting above the Ctrl+Alt prompt and the extended section.
+	SummaryContent->AddSlot()
+		.Padding(FMargin(0.f, 0.0f, 0.0f, 6.f))
+		.AutoHeight()
+		[
+			SNew(SSeparator)
+			.Orientation(Orient_Horizontal)
+			.Thickness(1.f)
+			.ColorAndOpacity(COLOR("#484848FF"))
+			.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+		];
+
+	TSharedRef<SVerticalBox> ExtendedContent = SNew(SVerticalBox);
 	for (const TSharedRef<SWidget>& BodyWidget : BodyWidgets)
 	{
-		Content->AddSlot()
+		ExtendedContent->AddSlot()
 			.AutoHeight()
 			.Padding(0.f)
 			[
@@ -228,7 +281,32 @@ TSharedPtr<SWidget> FAssetTooltipWidgetConstructor::CreateWidget(
 			];
 	}
 
-	return Content;
+	// The collapse tag lives on the owning table viewer's widget row; standalone tooltips have no viewer row and stay expanded.
+	const RowHandle TableViewerRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+	FAttributeBinder TableViewerBinder(TableViewerRowHandle, DataStorage);
+	const TAttribute<bool> AlwaysExpandToolTip = TableViewerBinder.BindColumnsPresence<FCollapsedRowToolTipsTag>(
+		[](bool bCollapsed)
+		{
+			return !bCollapsed;
+		});
+
+	return SNew(SDocumentationToolTip)
+		.OverridePromptContent(
+			SNew(SBox)
+			.Padding(FMargin(0.f, 2.f, 0.f, 0.f))
+			[
+				CreateExpandPrompt()
+			])
+		.OverrideExtendedToolTipContent(
+			SNew(SBox)
+			.Padding(FMargin(9.f, -9.f, 10.f, 6.f))
+			[
+				ExtendedContent
+			])
+		.AlwaysExpandTooltip(AlwaysExpandToolTip)
+		[
+			SummaryContent
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

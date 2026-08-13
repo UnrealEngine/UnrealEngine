@@ -10,6 +10,18 @@
 
 #include "TedsPickerConfig.generated.h"
 
+/** Persisted row tooltip expansion choice for a picker instance. */
+UENUM()
+enum class ETedsPickerToolTipExpansion : uint8
+{
+	/** The toggle was never used for this picker; the construction-time default applies. */
+	Unset,
+	/** Row tooltips open collapsed to their summary. */
+	Collapsed,
+	/** Row tooltips open fully expanded. */
+	Expanded,
+};
+
 /** View state shared by the TEDS pickers, embedded in each picker's per-instance config. */
 USTRUCT()
 struct FTedsPickerViewConfig
@@ -22,6 +34,13 @@ struct FTedsPickerViewConfig
 
 	/** The persisted size as a valid enum; a hand-edited or stale config value falls back to Medium. */
 	EThumbnailSize GetThumbnailSize() const;
+
+	/** Whether row tooltips open expanded; Unset keeps the picker's construction-time default. */
+	UPROPERTY()
+	ETedsPickerToolTipExpansion ExpandToolTips = ETedsPickerToolTipExpansion::Unset;
+
+	/** The persisted expansion state, or bDefaultValue when it was never set for this picker. */
+	bool GetExpandToolTips(bool bDefaultValue) const;
 };
 
 /** Persisted per-instance view options for STedsAssetPickerView. */
@@ -57,6 +76,9 @@ public:
 
 	/** Persists the new thumbnail size for the given picker id. */
 	void SetThumbnailSize(FName PickerId, EThumbnailSize ThumbnailSize);
+
+	/** Persists the new tooltip expansion state for the given picker id. */
+	void SetExpandToolTips(FName PickerId, bool bExpandToolTips);
 
 	UPROPERTY(meta=(EditorConfig))
 	TMap<FName, FTedsPickerInstanceConfig> Instances;

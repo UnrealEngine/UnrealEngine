@@ -28,6 +28,7 @@ namespace UE::Editor::AssetData
 			: _RecursiveClasses(false)
 			, _AutohideSearchBar(false)
 			, _GenerateRowToolTips(true)
+			, _ExpandToolTipsByDefault(true)
 			{}
 			// Asset classes to list, as class paths (mirrors FARFilter::ClassPaths). Empty lists every asset.
 			SLATE_ARGUMENT(TArray<FTopLevelAssetPath>, ClassPaths)
@@ -40,6 +41,9 @@ namespace UE::Editor::AssetData
 
 			// When true, each row builds an SRowToolTip.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips)
+
+			// When true, row tooltips open with their extended details shown; when false they open collapsed to the summary until Ctrl+Alt is held.
+			SLATE_ARGUMENT(bool, ExpandToolTipsByDefault)
 
 			// Stable identity used to persist the picker options per picker instance.
 			// When unset, the options are not persisted and last only for this widget's lifetime
