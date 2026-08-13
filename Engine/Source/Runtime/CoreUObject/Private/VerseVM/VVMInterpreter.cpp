@@ -5315,7 +5315,12 @@ class AUTORTFM_DISABLE FInterpreter
 			return FOpResult::Return;
 		}
 
-		RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
+		// The throw sentry raises the requested diagnostic; a real `Err` op gives Internal.
+		const ERuntimeDiagnostic Diagnostic = &Op == &ThrowRuntimeErrorSentry
+												? Context.GetRequestedRuntimeError()
+												: ERuntimeDiagnostic::ErrRuntime_Internal;
+
+		RAISE_RUNTIME_ERROR_CODE(Context, Diagnostic);
 		return FOpResult::Error;
 	}
 	END_OP_CASE(Err)

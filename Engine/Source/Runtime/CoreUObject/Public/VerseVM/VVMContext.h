@@ -681,8 +681,9 @@ struct FRunningContext : FAccessContext
 	}
 
 	// API for non-mutator threads to request runtime errors
-	void RequestRuntimeError() { GetImpl()->RequestRuntimeError(); }
+	void RequestRuntimeError(ERuntimeDiagnostic Diagnostic) { GetImpl()->RequestRuntimeError(Diagnostic); }
 	void ClearRuntimeErrorRequest() { GetImpl()->ClearRuntimeErrorRequest(); }
+	ERuntimeDiagnostic GetRequestedRuntimeError() { return GetImpl()->GetRequestedRuntimeError(); }
 	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
 
 	template <typename TFunctor>

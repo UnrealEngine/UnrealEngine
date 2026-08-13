@@ -419,10 +419,11 @@ void FContextImpl::CancelStop()
 	StateConditionVariable.NotifyAll();
 }
 
-void FContextImpl::RequestRuntimeError()
+void FContextImpl::RequestRuntimeError(ERuntimeDiagnostic Diagnostic)
 {
 	using namespace UE;
 	TUniqueLock Lock(StateMutex);
+	RequestedRuntimeError = Diagnostic;
 	State |= RuntimeErrorRequestedBit;
 }
 
@@ -431,6 +432,13 @@ void FContextImpl::ClearRuntimeErrorRequest()
 	using namespace UE;
 	TUniqueLock Lock(StateMutex);
 	State &= ~RuntimeErrorRequestedBit;
+}
+
+ERuntimeDiagnostic FContextImpl::GetRequestedRuntimeError()
+{
+	using namespace UE;
+	TUniqueLock Lock(StateMutex);
+	return RequestedRuntimeError;
 }
 
 void FContextImpl::PairHandshake(FContextImpl* TargetContext, TFunctionRef<void(FHandshakeContext)> HandshakeAction)
@@ -890,7 +898,7 @@ void FContextImpl::StartComputationWatchdog()
 
 					if (VerseHangDetection::IsComputationLimitExceeded(StartTime, VerseHangDetection::VerseHangThreshold() + OverheadTime))
 					{
-						RequestRuntimeError();
+						RequestRuntimeError(ERuntimeDiagnostic::ErrRuntime_ComputationLimitExceeded);
 						UE_LOGF(LogVerseVM, Log, "Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
 					}
 				}

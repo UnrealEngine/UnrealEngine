@@ -86,8 +86,7 @@ Bar()<suspends>:void={Foo()}
 
 # On BPVM, this infinite loop allocates a task per allocation, and exhausts our pool of UObjects.
 # VVM does not allocate a UObject per iteration, and only stops when the watchdog decides it has timed out.
-# TODO(SOL-9699): VVM reports Internal for the computation limit; it should be ComputationLimitExceeded.
-assert_runtime_error(bp_vm_only{"MemoryLimitExceeded", "UObjectLimit"}; verse_vm_only{"Internal", "LoopIterationLimit", "HangTimeLimit"}):
+assert_runtime_error(bp_vm_only{"MemoryLimitExceeded", "UObjectLimit"}; verse_vm_only{"ComputationLimitExceeded", "LoopIterationLimit", "HangTimeLimit"}):
     spawn{Bar()}
     CoroUtils.Tick(1)
 

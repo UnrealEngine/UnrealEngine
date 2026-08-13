@@ -5,8 +5,7 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 # Both limiters stay enabled because each VM only has one of them: the loop iteration counter is BPVM's,
 # and the hang timer is what the VVM computation watchdog polls. The limiters are repeated per VM because
 # an option clause cannot mix `bp_vm_only`/`verse_vm_only` with bare strings.
-# TODO(SOL-9699): VVM reports Internal for the computation limit; it should be ComputationLimitExceeded.
-assert_runtime_error(bp_vm_only{"InfiniteLoop", "LoopIterationLimit", "HangTimeLimit"}; verse_vm_only{"Internal", "LoopIterationLimit", "HangTimeLimit"}):
+assert_runtime_error(bp_vm_only{"InfiniteLoop", "LoopIterationLimit", "HangTimeLimit"}; verse_vm_only{"ComputationLimitExceeded", "LoopIterationLimit", "HangTimeLimit"}):
     MyCounter:int = 0
     loop:
         if(MyCounter = 100):

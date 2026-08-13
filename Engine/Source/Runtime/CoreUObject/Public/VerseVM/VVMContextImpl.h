@@ -33,6 +33,7 @@
 
 namespace Verse
 {
+enum class ERuntimeDiagnostic : uint16_t;
 struct FConservativeStackEntryFrame;
 struct FConservativeStackExitFrame;
 struct FHandshakeContext;
@@ -67,7 +68,7 @@ enum class EContextHeapRole
 	Collector
 };
 
-enum class EContextLifecycleState
+enum class EContextLifecycleState : uint8
 {
 	// The context is in FreeContexts and is not associated with any thread.
 	Free,
@@ -209,8 +210,13 @@ struct FContextImpl
 	COREUOBJECT_API void WaitForStop();
 	COREUOBJECT_API void CancelStop();
 
-	COREUOBJECT_API void RequestRuntimeError();
+	// Asks the mutator thread to raise `Diagnostic` at its next handshake. For use by non-mutator threads.
+	COREUOBJECT_API void RequestRuntimeError(ERuntimeDiagnostic Diagnostic);
 	COREUOBJECT_API void ClearRuntimeErrorRequest();
+
+	// The diagnostic most recently requested. Lives here rather than on the interpreter because
+	// `ThrowRuntimeErrorSentry` is a global op, so the instance that raises it need not be the one diverted to it.
+	COREUOBJECT_API ERuntimeDiagnostic GetRequestedRuntimeError();
 
 	COREUOBJECT_API void PairHandshake(FContextImpl* TargetContext, TFunctionRef<void(FHandshakeContext)> HandshakeAction);
 	COREUOBJECT_API void SoftHandshake(TFunctionRef<void(FHandshakeContext)> HandshakeAction);
@@ -739,6 +745,9 @@ private:
 	std::atomic<bool> bVerseIsRunning = true;
 	UE::FEventCount WaitForVerseEvent;
 	UE::FEventCount StopWatchdogEvent;
+
+	// When the RuntimeErrorRequestedBit in State is set, this specifies the runtime error code to raise.
+	ERuntimeDiagnostic RequestedRuntimeError{};
 
 #if WITH_EDITORONLY_DATA
 	VWeakCellMap* CellToPackage = nullptr;
