@@ -901,7 +901,7 @@ protected:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+	UE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
 };
 

@@ -1265,12 +1265,12 @@ protected:
 	void DrawLine2D(UCanvas* Canvas, const FVector2D& StartPos, const FVector2D& EndPos, FColor Color, float Thickness = 1.f);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ENGINE_API bool CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
+	bool CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
 
 	// migrates physics related state (such as vehicle ouput)
-	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar);
+	virtual void MigratePhysicsState(FArchive& Ar);
 
-	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
 
 	float GetForwardAcceleration()

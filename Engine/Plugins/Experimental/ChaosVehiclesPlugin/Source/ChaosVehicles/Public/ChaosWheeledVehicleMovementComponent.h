@@ -924,7 +924,7 @@ protected:
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
 
 	private:

@@ -116,7 +116,9 @@ namespace Chaos
 
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+// Must match the condition guarding FPhysSceneLockCallbacks in Threading.h - the remote object
+// scene lock wraps the transactionally safe lock, which only exists when AutoRTFM is enabled.
+#if UE_AUTORTFM && UE_WITH_REMOTE_OBJECT_HANDLE
 	FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
 #endif
 }

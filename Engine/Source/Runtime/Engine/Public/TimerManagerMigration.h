@@ -12,8 +12,8 @@ class FTimerManager;
 class FTimerManagerMigrationAccessor
 {
 public:
-	static void Serialize(FTimerManager& TimerManager, FArchive& Ar, UObject* MigrationOwner, const FTimerHandle& LocalHandle);
-	static void PostMigrate(FTimerManager& TimerManager, const struct FUObjectMigrationContext& MigrationContext, UObject* MigrationOwner, FTimerHandle& LocalHandle, TDelegate<void(), FNotThreadSafeNotCheckedDelegateUserPolicy> const& Delegate);
+	static ENGINE_API void Serialize(FTimerManager& TimerManager, FArchive& Ar, UObject* MigrationOwner, const FTimerHandle& LocalHandle);
+	static ENGINE_API void PostMigrate(FTimerManager& TimerManager, const struct FUObjectMigrationContext& MigrationContext, UObject* MigrationOwner, FTimerHandle& LocalHandle, TDelegate<void(), FNotThreadSafeNotCheckedDelegateUserPolicy> const& Delegate);
 };
 
 class FTimerManagerMigrationStats

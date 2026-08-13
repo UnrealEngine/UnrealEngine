@@ -166,8 +166,8 @@ namespace Chaos::Private
 	// Scoped object that allows the physics query handle to be ignored for the current thread.
 	struct FScopedIgnoreQueryHandler
 	{
-		FScopedIgnoreQueryHandler(bool bIgnore);
-		~FScopedIgnoreQueryHandler();
+		ENGINE_API FScopedIgnoreQueryHandler(bool bIgnore);
+		ENGINE_API ~FScopedIgnoreQueryHandler();
 
 	private:
 		bool bOldState;

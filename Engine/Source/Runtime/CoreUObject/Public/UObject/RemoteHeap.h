@@ -271,14 +271,14 @@ public:
 	void RemoteHeapDeallocate(void* Ptr);
 };
 
-void RemoteHeapOnRequestLine(uint64 Address, FRemoteWorkPriority ReadPriority, FRemoteWorkPriority WritePriority, FRemoteServerId Sender);
-void RemoteHeapOnEvictLine(uint64 Address, bool bForDeallocation);
-void RemoteHeapOnEvictAckShared(uint64 Address, FRemoteServerId Sender);
-void RemoteHeapOnEvictAckExclusive(uint64 Address, TConstArrayView<uint8> Data, FRemoteServerId Sender);
-void RemoteHeapOnEvictAckDeallocated(uint64 Address, FRemoteServerId Sender);
-void RemoteHeapOnGrantLine(uint64 Address, TConstArrayView<uint8> Data, ERemoteHeapLineState Access);
-void RemoteHeapOnDeallocate(uint64 AllocationBase);
-void RemoteHeapOnLineDeallocated(uint64 Address);
+COREUOBJECT_API void RemoteHeapOnRequestLine(uint64 Address, FRemoteWorkPriority ReadPriority, FRemoteWorkPriority WritePriority, FRemoteServerId Sender);
+COREUOBJECT_API void RemoteHeapOnEvictLine(uint64 Address, bool bForDeallocation);
+COREUOBJECT_API void RemoteHeapOnEvictAckShared(uint64 Address, FRemoteServerId Sender);
+COREUOBJECT_API void RemoteHeapOnEvictAckExclusive(uint64 Address, TConstArrayView<uint8> Data, FRemoteServerId Sender);
+COREUOBJECT_API void RemoteHeapOnEvictAckDeallocated(uint64 Address, FRemoteServerId Sender);
+COREUOBJECT_API void RemoteHeapOnGrantLine(uint64 Address, TConstArrayView<uint8> Data, ERemoteHeapLineState Access);
+COREUOBJECT_API void RemoteHeapOnDeallocate(uint64 AllocationBase);
+COREUOBJECT_API void RemoteHeapOnLineDeallocated(uint64 Address);
 
 } // namespace UE
 
