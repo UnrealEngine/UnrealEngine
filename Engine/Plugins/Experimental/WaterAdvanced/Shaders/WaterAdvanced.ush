@@ -8,15 +8,30 @@ WaterAdvanced.ush
 
 static const float TWOPI = 2. * PI;
 
+// Splits a velocity into a *unit* direction and a magnitude. Zero velocity has no
+// heading, so it falls back to an arbitrary unit axis for ComputeTextureBasis.  
+// Direction and magnitude are kept separate during bracketed advection
+void SplitVelocity(float2 Velocity, out float2 VelocityDir, out float VelocityMag)
+{
+	VelocityMag = length(Velocity);
+	VelocityDir = VelocityMag > 1e-8 ? Velocity / VelocityMag : float2(1, 0);
+}
+
 void BracketAngle(float2 Velocity, float BracketAngleDelta, out float2 VelocityDir0, out float2 VelocityDir1, out float BlendAlpha)
 {
+	// Sanitize once for both branches - atan2(0,0) is undefined in HLSL, and the velocity is
+	// exactly zero wherever the sim is dry. atan2 is scale-invariant, so this is a no-op above zero.
+	float2 VelocityDir;
+	float VelocityMag;
+	SplitVelocity(Velocity, VelocityDir, VelocityMag);
+
 	if (BracketAngleDelta > 1e-5)
 	{
 		const float AngleDelta = BracketAngleDelta * PI / 180.0;
 		const float2x2 RotateByAngleDelta = float2x2(cos(AngleDelta), sin(AngleDelta), -sin(AngleDelta), cos(AngleDelta));
 
-		// direction of input velocity		
-		float Angle = atan2(Velocity.y, Velocity.x);
+		// direction of input velocity
+		float Angle = atan2(VelocityDir.y, VelocityDir.x);
 		Angle = Angle < 0.0 ? Angle + 2.0 * PI : Angle;
 
 		// Snap to min bracketed angle
@@ -33,30 +48,39 @@ void BracketAngle(float2 Velocity, float BracketAngleDelta, out float2 VelocityD
 		BlendAlpha = Fractional / AngleDelta;
 	}
 	else
-	{      
-		const float VelocityMag = length(Velocity);
-
-        // zero velocity has no heading - fall back to an arbitrary *unit* axis rather than
-        // dividing by zero. ComputeTextureBasis needs unit length, so don't use (0,0).
-		VelocityDir0 = VelocityMag > 1e-8 ? Velocity / VelocityMag : float2(1, 0);
-		VelocityDir1 = VelocityDir0;
+	{
+		// bracketing off - pass the sanitized heading straight through
+		VelocityDir0 = VelocityDir;
+		VelocityDir1 = VelocityDir;
 		BlendAlpha = 0.0;
 	}
 }
 
-  // More general form of bracketing - takes just a float and a bracket size.
+// Bracketing for velocity magnitude
 void BracketValue(float Value, float BracketMagnitudeDelta, out float Value0, out float Value1, out float BlendAlpha)
 {	
-	if (BracketMagnitudeDelta > 1e-5)
+	if (BracketMagnitudeDelta > 1e-8 && Value > 1e-8)
 	{
-		const float Fractional = fmod(Value, BracketMagnitudeDelta);
-		Value0 = Value - Fractional;
-		Value1 = Value0 + BracketMagnitudeDelta;
-		BlendAlpha = Fractional / BracketMagnitudeDelta;
+		// v0 would be 0 here so snap both to delta
+		// Tested on Value, not on v0: fmod's residue makes a threshold on v0 compiler-dependent.
+		if (Value < BracketMagnitudeDelta)
+		{
+			Value0 = BracketMagnitudeDelta;
+			Value1 = BracketMagnitudeDelta;
+			BlendAlpha = 0;
+		}
+		else
+		{
+			const float Fractional = fmod(Value, BracketMagnitudeDelta);
+			Value0 = Value - Fractional;
+			Value1 = Value0 + BracketMagnitudeDelta;
+				
+			BlendAlpha = Fractional / BracketMagnitudeDelta;
+		}		
 	}
 	else
 	{
-		// edge case where magnitude delta is 0, this turns off bracketing
+		// edge case where magnitude delta is 0 or value is close to zero, this turns off bracketing
 		Value0 = Value;
 		Value1 = Value;
 		BlendAlpha = 0.;
@@ -78,10 +102,11 @@ float3 SimVelocityToSurfaceVelocity(float2 SimVelocity, float3 SimNormal)
 }
 
 // Texture basis for the flow-aligned frame, shared by AdvectUVAlignedToVelocity (to project the
-// sample position) and RotateNormalToFlow (to map the sampled normal into it) so
-// the two can't drift apart. VAxis is the flow direction and must be unit length -
-// a short axis scales the whole projection, rescaling the texture and the
-// advection rate with it. TextureAxis (cos,sin) rotates the basis within the frame.
+// sample position) and RotateNormalToFlow (to map the sampled normal into it). VAxis is the flow
+// direction and must be unit length - a short axis scales the whole projection, rescaling the
+// texture and the advection rate with it. TextureAxis (cos,sin) rotates the basis within the frame.
+// Advection builds it from the bracketed heading, RotateNormalToFlow from the smooth one, so
+// mid-cell they differ by up to half a bracket.
 void ComputeTextureBasis(float2 VAxis, float2 TextureAxis, out float2 UAxis, out float2 VTex)
 {
 	VTex = float2(VAxis.x * TextureAxis.x - VAxis.y * TextureAxis.y,
@@ -117,16 +142,14 @@ float2 AdvectUVSimple(float2 Velocity, float2 Position, float Time, float2 Offse
 // Rotates a tangent-space normal so its bumps line up with the advected texture,
 // which was sampled in AdvectUVAlignedToVelocity's flow-aligned (TextureAxis-rotated) frame.
 // Pass the original (un-bracketed) Velocity and the same TextureAxis used to
-// sample. Rotates XY only; Z is left for DeriveNormalZ. No-op at zero velocity.
+// sample. Rotates XY only; Z is left for DeriveNormalZ. Unconditional - at zero velocity the
+// basis is a TextureAxis rotation, not the identity, so bailing out would leave the texture
+// rotated and the normal not.
 float3 RotateNormalToFlow(float3 N, float2 Velocity, float2 TextureAxis)
 {
-	const float VelocityMag = length(Velocity);
-	if (VelocityMag < 1e-8)
-	{
-		return N;
-	}
-
-	const float2 vAxis = Velocity / VelocityMag;
+	float2 vAxis;
+	float VelocityMag;
+	SplitVelocity(Velocity, vAxis, VelocityMag);
 
 	// same basis AdvectUVAlignedToVelocity builds: flow frame rotated by TextureAxis
 	float2 uAxis, vTex;
@@ -217,7 +240,12 @@ void Compute2Phases(const float PulseLength, const float Time,
 	CycleCount = float2(floor(Time / PulseLength), floor((Time + HalfPulseLength) / PulseLength));
 }
 
-float4 AdvectionNoInterpolation(float2 UV, float2 Velocity, float t,
+// Velocity arrives as a unit direction plus a separate magnitude, so a zero magnitude can't
+// destroy the heading - re-deriving it with length() used to drop the flow alignment wherever
+// the bracketed magnitude hit zero. With bracketing on, Mags are either ~0 (dry cells, which
+// BracketValue passes through) or >= BracketMagnitudeDelta - sub-bracket water is snapped up,
+// not left slow. Dry cells have no heading either, so SplitVelocity's fallback is arbitrary.
+float4 AdvectionNoInterpolation(float2 UV, float2 VelocityDir, float VelocityMag, float t,
   float AdvectedTextureScale, float TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler,
   bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
@@ -225,22 +253,11 @@ float4 AdvectionNoInterpolation(float2 UV, float2 Velocity, float t,
 
 	if (AlignAdvectedTextureToVelocity)
 	{
-		const float VelocityMag = length(Velocity);
-
-		if (VelocityMag > 1e-8)
-		{
-			const float2 VelocityDir = Velocity / VelocityMag;
-
-			AdvectedUV = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t, VelocityMag, float2(0, 0));
-		}
-		else
-		{
-			AdvectedUV = UV;
-		}
+		AdvectedUV = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t, VelocityMag, float2(0, 0));
 	}
 	else
 	{
-		AdvectedUV = AdvectUVSimple(Velocity, UV, t, float2(0, 0));
+		AdvectedUV = AdvectUVSimple(VelocityDir * VelocityMag, UV, t, float2(0, 0));
 	}
 
 	// scale uv
@@ -249,7 +266,7 @@ float4 AdvectionNoInterpolation(float2 UV, float2 Velocity, float t,
 	return Tex.SampleLevel(TexSampler, uv, TexMipLevel);
 }
 
-float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, float lerpV,
+float4 AdvectionInterpolation2(float2 UV, float2 VelocityDir, float VelocityMag, float t0, float t1, float lerpV,
   float AdvectedTextureScale, float2 TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler,
   float2 CycleCount, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
@@ -262,23 +279,13 @@ float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, f
 	
 	if (AlignAdvectedTextureToVelocity)
 	{
-		const float VelocityMag = length(Velocity);
-						
-		if (VelocityMag > 1e-8)
-		{
-			const float2 VelocityDir = Velocity / VelocityMag;
-
-			AdvectedUV0 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
-			AdvectedUV1 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
-		}
-		else
-		{
-			AdvectedUV0 = UV;
-			AdvectedUV1 = UV;
-		}
+		AdvectedUV0 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
+		AdvectedUV1 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
 	}
 	else
 	{
+		const float2 Velocity = VelocityDir * VelocityMag;
+
 		AdvectedUV0 = AdvectUVSimple(Velocity, UV, t0, OffsetRandX);
 		AdvectedUV1 = AdvectUVSimple(Velocity, UV, t1, OffsetRandY);
 	}
@@ -295,7 +302,7 @@ float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, f
 	return lerp(TextureSample0, TextureSample1, lerpV);	
 }
 
-float4 AdvectionInterpolation3(float2 UV, float2 Velocity, float t0, float t1, float t2, float lerp0, float lerp1, float lerp2,
+float4 AdvectionInterpolation3(float2 UV, float2 VelocityDir, float VelocityMag, float t0, float t1, float t2, float lerp0, float lerp1, float lerp2,
   float AdvectedTextureScale, float3 TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler,
   float3 CycleCount, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
@@ -310,24 +317,14 @@ float4 AdvectionInterpolation3(float2 UV, float2 Velocity, float t0, float t1, f
 
 	if (AlignAdvectedTextureToVelocity)
 	{
-		const float VelocityMag = length(Velocity);
-		if (VelocityMag > 1e-8)
-		{
-			const float2 VelocityDir = Velocity / VelocityMag;
-
-			AdvectedUV0 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
-			AdvectedUV1 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
-			AdvectedUV2 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t2, VelocityMag, OffsetRandZ);
-		}
-		else
-		{
-			AdvectedUV0 = UV;
-			AdvectedUV1 = UV;
-			AdvectedUV2 = UV;
-		}
+		AdvectedUV0 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
+		AdvectedUV1 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
+		AdvectedUV2 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t2, VelocityMag, OffsetRandZ);
 	}
 	else
 	{
+		const float2 Velocity = VelocityDir * VelocityMag;
+
 		AdvectedUV0 = AdvectUVSimple(Velocity, UV, t0, OffsetRandX);
 		AdvectedUV1 = AdvectUVSimple(Velocity, UV, t1, OffsetRandY);
 		AdvectedUV2 = AdvectUVSimple(Velocity, UV, t2, OffsetRandZ);
@@ -369,7 +366,12 @@ float4 AdvectTexture_2Phase(float3 WorldPosition, float2 Velocity, float Speed, 
 	float2 CycleCount;
 	Compute2Phases(PulseLength, Time, lerp0, t0, t1, CycleCount);
 
-	return AdvectionInterpolation2(UV, FullScaledVelocity, t0, t1, lerp0, AdvectedTextureScale, 0, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
+	// no bracketing here, so the heading is just the velocity's own
+	float2 VelocityDir;
+	float VelocityMag;
+	SplitVelocity(FullScaledVelocity, VelocityDir, VelocityMag);
+
+	return AdvectionInterpolation2(UV, VelocityDir, VelocityMag, t0, t1, lerp0, AdvectedTextureScale, 0, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
 }
 
 // Three-phase advection, no velocity bracketing. (was MF_TextureAdvection Custom_2)
@@ -385,7 +387,12 @@ float4 AdvectTexture_3Phase(float3 WorldPosition, float2 Velocity, float Speed, 
 	float3 CycleCount;
 	Compute3Phases(PulseLength, Time, lerp0, lerp1, lerp2, t0, t1, t2, CycleCount);
 
-	return AdvectionInterpolation3(UV, FullScaledVelocity, t0, t1, t2, lerp0, lerp1, lerp2, AdvectedTextureScale, 0, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
+	// no bracketing here, so the heading is just the velocity's own
+	float2 VelocityDir;
+	float VelocityMag;
+	SplitVelocity(FullScaledVelocity, VelocityDir, VelocityMag);
+
+	return AdvectionInterpolation3(UV, VelocityDir, VelocityMag, t0, t1, t2, lerp0, lerp1, lerp2, AdvectedTextureScale, 0, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
 }
 
 // Single-phase advection with angle + magnitude velocity bracketing (no temporal phase blending).
@@ -425,12 +432,19 @@ float4 AdvectTexture_1Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float VelocityMagnitudeBlendAlpha;
 	BracketValue(VelocityMagnitude, BracketMagnitudeDelta, VelocityMagnitude0, VelocityMagnitude1, VelocityMagnitudeBlendAlpha);
 
-	// store all combinations of bracketed velocity dir and magnitude
-	float2 Velocities[4];
-	Velocities[0] = VelocityDir0 * VelocityMagnitude0;
-	Velocities[1] = VelocityDir0 * VelocityMagnitude1;
-	Velocities[2] = VelocityDir1 * VelocityMagnitude0;
-	Velocities[3] = VelocityDir1 * VelocityMagnitude1;
+	// all combinations of bracketed dir and magnitude, kept as separate pairs so a zero
+	// magnitude can't destroy the heading
+	float2 Dirs[4];
+	Dirs[0] = VelocityDir0;
+	Dirs[1] = VelocityDir0;
+	Dirs[2] = VelocityDir1;
+	Dirs[3] = VelocityDir1;
+
+	float Mags[4];
+	Mags[0] = VelocityMagnitude0;
+	Mags[1] = VelocityMagnitude1;
+	Mags[2] = VelocityMagnitude0;
+	Mags[3] = VelocityMagnitude1;
 
 	// mip levels from the original (un-bracketed) velocity; single phase, so all phases use Time
 	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, FullScaledVelocity, Time, AdvectedTextureScale, TheMipBias, Tex);
@@ -439,7 +453,7 @@ float4 AdvectTexture_1Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float4 TextureSamples[4];
 	for (int i = 0; i < 4; ++i)
 	{
-		TextureSamples[i] = AdvectionNoInterpolation(UV, Velocities[i], Time, AdvectedTextureScale, MipLevels.x, Tex, TexSampler, AlignAdvectedTextureToVelocity, TextureAxis);
+		TextureSamples[i] = AdvectionNoInterpolation(UV, Dirs[i], Mags[i], Time, AdvectedTextureScale, MipLevels.x, Tex, TexSampler, AlignAdvectedTextureToVelocity, TextureAxis);
 	}
 	
 	// interpolate samples based on bracketing
@@ -486,12 +500,19 @@ float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float VelocityMagnitudeBlendAlpha;
 	BracketValue(VelocityMagnitude, BracketMagnitudeDelta, VelocityMagnitude0, VelocityMagnitude1, VelocityMagnitudeBlendAlpha);
 
-	// store all combinations of bracketed velocity dir and magnitude
-	float2 Velocities[4];
-	Velocities[0] = VelocityDir0 * VelocityMagnitude0;
-	Velocities[1] = VelocityDir0 * VelocityMagnitude1;
-	Velocities[2] = VelocityDir1 * VelocityMagnitude0;
-	Velocities[3] = VelocityDir1 * VelocityMagnitude1;
+	// all combinations of bracketed dir and magnitude, kept as separate pairs so a zero
+	// magnitude can't destroy the heading
+	float2 Dirs[4];
+	Dirs[0] = VelocityDir0;
+	Dirs[1] = VelocityDir0;
+	Dirs[2] = VelocityDir1;
+	Dirs[3] = VelocityDir1;
+
+	float Mags[4];
+	Mags[0] = VelocityMagnitude0;
+	Mags[1] = VelocityMagnitude1;
+	Mags[2] = VelocityMagnitude0;
+	Mags[3] = VelocityMagnitude1;
 
 	// two phase flow
 	float lerpV, t0, t1;
@@ -505,7 +526,7 @@ float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float4 TextureSamples[4];
 	for (int i = 0; i < 4; ++i)
 	{
-		TextureSamples[i] = AdvectionInterpolation2(UV, Velocities[i], t0, t1, lerpV, AdvectedTextureScale, MipLevels.xy, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
+		TextureSamples[i] = AdvectionInterpolation2(UV, Dirs[i], Mags[i], t0, t1, lerpV, AdvectedTextureScale, MipLevels.xy, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
 	}
 
 	// interpolate samples based on bracketing
@@ -552,12 +573,19 @@ float4 AdvectTexture_3Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float VelocityMagnitudeBlendAlpha;
 	BracketValue(VelocityMagnitude, BracketMagnitudeDelta, VelocityMagnitude0, VelocityMagnitude1, VelocityMagnitudeBlendAlpha);
 
-	// store all combinations of bracketed velocity dir and magnitude
-	float2 Velocities[4];
-	Velocities[0] = VelocityDir0 * VelocityMagnitude0;
-	Velocities[1] = VelocityDir0 * VelocityMagnitude1;
-	Velocities[2] = VelocityDir1 * VelocityMagnitude0;
-	Velocities[3] = VelocityDir1 * VelocityMagnitude1;
+	// all combinations of bracketed dir and magnitude, kept as separate pairs so a zero
+	// magnitude can't destroy the heading
+	float2 Dirs[4];
+	Dirs[0] = VelocityDir0;
+	Dirs[1] = VelocityDir0;
+	Dirs[2] = VelocityDir1;
+	Dirs[3] = VelocityDir1;
+
+	float Mags[4];
+	Mags[0] = VelocityMagnitude0;
+	Mags[1] = VelocityMagnitude1;
+	Mags[2] = VelocityMagnitude0;
+	Mags[3] = VelocityMagnitude1;
 
 	// compute phases
 	float lerp0, lerp1, lerp2, t0, t1, t2;
@@ -571,7 +599,7 @@ float4 AdvectTexture_3Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float4 TextureSamples[4];
 	for (int i = 0; i < 4; ++i)
 	{
-		TextureSamples[i] = AdvectionInterpolation3(UV, Velocities[i], t0, t1, t2, lerp0, lerp1, lerp2, AdvectedTextureScale, MipLevels, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
+		TextureSamples[i] = AdvectionInterpolation3(UV, Dirs[i], Mags[i], t0, t1, t2, lerp0, lerp1, lerp2, AdvectedTextureScale, MipLevels, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
 	}
 
 	// interpolate samples based on bracketing
