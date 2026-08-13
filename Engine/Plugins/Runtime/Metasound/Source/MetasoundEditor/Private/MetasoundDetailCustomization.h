@@ -2,6 +2,7 @@
 #pragma once
 
 #include "IDetailCustomization.h"
+#include "IPropertyTypeCustomization.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "SGraphActionMenu.h"
@@ -13,6 +14,7 @@
 
 // Forward Declarations
 class FPropertyRestriction;
+class IDetailChildrenBuilder;
 class IDetailLayoutBuilder;
 class UMetaSoundBuilderBase;
 struct FPointerEvent;
@@ -22,6 +24,7 @@ namespace Metasound
 	namespace Editor
 	{
 		const FName GetMissingPageName(const FGuid& InPageID);
+		FName GetPageName(const FGuid& InPageID);
 
 		class FMetaSoundDetailCustomizationBase : public IDetailCustomization
 		{
@@ -44,7 +47,7 @@ namespace Metasound
 		class FMetasoundDetailCustomization : public FMetaSoundDetailCustomizationBase
 		{
 		public:
-			FMetasoundDetailCustomization(FName InDocumentPropertyName);
+			FMetasoundDetailCustomization(FName InDocumentPropertyName, bool bInDiffView = false);
 			virtual ~FMetasoundDetailCustomization() = default;
 
 			// IDetailCustomization interface
@@ -57,7 +60,11 @@ namespace Metasound
 			FName GetRootClassPropertyPath() const;
 			FName GetMetadataPropertyPath() const;
 
+			void CustomizeDiffDetails(IDetailLayoutBuilder& DetailLayout, bool bIsSource);
+
 			FName DocumentPropertyName;
+			bool bDiffView = false;
+
 			TArray<TSharedPtr<int64>> OutputFormatOptions;
 			TSharedPtr<SComboBox<TSharedPtr<int64>>> OutputFormatCombo;
 		};
@@ -125,6 +132,45 @@ namespace Metasound
 
 			TSet<FName> ImplementedInterfaceNames;
 			TSharedPtr<SSearchableComboBox> InterfaceComboBox;
+		};
+
+		FText GetLiteralValueText(const FMetasoundFrontendLiteral& InLiteral);
+		void AddLiteralElementRows(TSharedPtr<IPropertyHandle> LiteralHandle, IDetailChildrenBuilder& ChildBuilder);
+
+		class FMetasoundFrontendLiteralCustomization : public IPropertyTypeCustomization
+		{
+		public:
+			static TSharedRef<IPropertyTypeCustomization> MakeInstance(bool bInShowArrayElements)
+			{
+				return MakeShared<FMetasoundFrontendLiteralCustomization>(bInShowArrayElements);
+			}
+
+			FMetasoundFrontendLiteralCustomization(bool bInShowArrayElements)
+				: bShowArrayElements(bInShowArrayElements)
+			{
+			}
+
+			//~ Begin IPropertyTypeCustomization
+			virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils) override;
+			virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils) override;
+			//~ End IPropertyTypeCustomization
+
+		private:
+			bool bShowArrayElements = false;
+		};
+
+		class FMetasoundFrontendClassInputDefaultCustomization : public IPropertyTypeCustomization
+		{
+		public:
+			static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+			{
+				return MakeShared<FMetasoundFrontendClassInputDefaultCustomization>();
+			}
+
+			//~ Begin IPropertyTypeCustomization
+			virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils) override;
+			virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils) override;
+			//~ End IPropertyTypeCustomization
 		};
 	} // namespace Editor
 } // namespace Metasound

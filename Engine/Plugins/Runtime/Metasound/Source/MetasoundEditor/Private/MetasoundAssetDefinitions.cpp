@@ -10,15 +10,18 @@
 #include "ContentBrowserModule.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
+#include "IDetailsView.h"
 #include "ISourceControlModule.h"
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDetailCustomization.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
 #include "MetasoundEditorGraphBuilder.h"
@@ -30,8 +33,11 @@
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectEditorUtils.h"
+#include "PropertyEditorDelegates.h"
+#include "SDetailsDiff.h"
 #include "SMetasoundInputBrowser.h"
 #include "Sound/SoundWave.h"
 #include "Styling/AppStyle.h"
@@ -45,6 +51,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SWindow.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
 
@@ -578,6 +585,77 @@ namespace Metasound::Editor
 				Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(AddEntryLambda));
 			}
 		}
+
+		EAssetCommandResult PerformMetaSoundDiff(const FAssetDiffArgs& DiffArgs, UClass* AssetClass, FName DocumentPropertyName)
+		{
+			if (DiffArgs.OldAsset == nullptr && DiffArgs.NewAsset == nullptr)
+			{
+				return EAssetCommandResult::Unhandled;
+			}
+
+			const bool bIsSingleAsset = DiffArgs.OldAsset == nullptr || DiffArgs.NewAsset == nullptr || DiffArgs.NewAsset->GetName() == DiffArgs.OldAsset->GetName();
+
+			FText WindowTitle = FText::Format(LOCTEXT("MetaSoundDiffTitle", "{0} Diff"), AssetClass->GetDisplayNameText());
+			if (bIsSingleAsset)
+			{
+				const FString AssetName = DiffArgs.NewAsset ? DiffArgs.NewAsset->GetName() : DiffArgs.OldAsset->GetName();
+				WindowTitle = FText::Format(LOCTEXT("MetaSoundDiffTitleNamed", "{0} - {1} Diff"), FText::FromString(AssetName), AssetClass->GetDisplayNameText());
+			}
+
+			const TSharedRef<SWindow> Window = SNew(SWindow)
+				.Title(WindowTitle)
+				.ClientSize(FVector2D(1000.0f, 800.0f));
+
+			SDetailsDiff::FOnCustomizeDetailsWidget OnCustomizeDetailsWidget = SDetailsDiff::FOnCustomizeDetailsWidget::CreateLambda(
+				[AssetClass, DocumentPropertyName](const TSharedRef<IDetailsView>& DetailsView)
+				{
+					DetailsView->RegisterInstancedCustomPropertyLayout(AssetClass, FOnGetDetailCustomizationInstance::CreateLambda([DocumentPropertyName]()
+					{
+						constexpr bool bDiffView = true;
+						return MakeShared<FMetasoundDetailCustomization>(DocumentPropertyName, bDiffView);
+					}));
+
+					DetailsView->RegisterInstancedCustomPropertyTypeLayout("MetasoundFrontendClassInputDefault",
+						FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetasoundFrontendClassInputDefaultCustomization::MakeInstance));
+
+					DetailsView->RegisterInstancedCustomPropertyTypeLayout("MetasoundFrontendLiteral",
+						FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetasoundFrontendLiteralCustomization::MakeInstance, true));
+
+					DetailsView->ForceRefresh();
+				});
+
+			const TSharedRef<SDetailsDiff> DetailsDiff = SNew(SDetailsDiff)
+				.OldAsset(DiffArgs.OldAsset)
+				.NewAsset(DiffArgs.NewAsset)
+				.OldRevision(DiffArgs.OldRevision)
+				.NewRevision(DiffArgs.NewRevision)
+				.ShowAssetNames(!bIsSingleAsset)
+				.ParentWindow(Window)
+				.OnCustomizeDetailsWidget(OnCustomizeDetailsWidget);
+
+			Window->SetContent(DetailsDiff);
+
+			const TSharedPtr<SWindow> ActiveModal = FSlateApplication::Get().GetActiveTopLevelWindow();
+			if (ActiveModal.IsValid())
+			{
+				FSlateApplication::Get().AddWindowAsNativeChild(Window, ActiveModal.ToSharedRef());
+			}
+			else
+			{
+				FSlateApplication::Get().AddWindow(Window);
+			}
+
+			TWeakPtr<SDetailsDiff> DetailsDiffWeak = DetailsDiff.ToWeakPtr();
+			Window->SetOnWindowClosed(::FOnWindowClosed::CreateLambda([DetailsDiffWeak](const TSharedRef<SWindow>&)
+				{
+					if (const TSharedPtr<SDetailsDiff> DetailsDiffShared = DetailsDiffWeak.Pin())
+					{
+						DetailsDiffShared->OnWindowClosedEvent.Broadcast(DetailsDiffShared.ToSharedRef());
+					}
+				}));
+
+			return EAssetCommandResult::Handled;
+		}
 	} // namespace AssetDefinitionsPrivate
 } // namespace Metasound::Editor
 
@@ -627,6 +705,12 @@ EAssetCommandResult UAssetDefinition_MetaSoundPatch::OpenAssets(const FAssetOpen
 		}
 	}
 	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_MetaSoundPatch::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	using namespace Metasound::Editor;
+	return AssetDefinitionsPrivate::PerformMetaSoundDiff(DiffArgs, UMetaSoundPatch::StaticClass(), UMetaSoundPatch::GetDocumentPropertyName());
 }
 
 const FSlateBrush* UAssetDefinition_MetaSoundPatch::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
@@ -722,6 +806,12 @@ EAssetCommandResult UAssetDefinition_MetaSoundSource::OpenAssets(const FAssetOpe
 	}
 
 	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_MetaSoundSource::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	using namespace Metasound::Editor;
+	return AssetDefinitionsPrivate::PerformMetaSoundDiff(DiffArgs, UMetaSoundSource::StaticClass(), UMetaSoundSource::GetDocumentPropertyName());
 }
 
 const FSlateBrush* UAssetDefinition_MetaSoundSource::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const

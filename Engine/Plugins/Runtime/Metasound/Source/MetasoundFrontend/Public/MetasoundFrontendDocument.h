@@ -531,21 +531,21 @@ struct FMetasoundFrontendVariable
 
 #if WITH_EDITORONLY_DATA
 	// Variable display name
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	FText DisplayName;
 
 	// Variable description
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	FText Description;
 
 #endif // WITH_EDITORONLY_DATA
 
 	// Variable data type name
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	FName TypeName;
 
 	// Literal used to initialize the variable.
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	FMetasoundFrontendLiteral Literal;
 
 	// Unique ID for the variable
@@ -1029,7 +1029,7 @@ struct FMetasoundFrontendClassInputDefault
 	static UE_API bool IsFunctionalEquivalent(const FMetasoundFrontendClassInputDefault& InLHS, const FMetasoundFrontendClassInputDefault& InRHS);
 	friend bool operator==(const FMetasoundFrontendClassInputDefault& InLHS, const FMetasoundFrontendClassInputDefault& InRHS);
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	FMetasoundFrontendLiteral Literal;
 
 	UPROPERTY()
@@ -1202,11 +1202,11 @@ public:
 	static UE_API FMetasoundFrontendClassInterface GenerateClassInterface(const Metasound::FVertexInterface& InVertexInterface);
 
 	// Description of class inputs.
-	UPROPERTY(VisibleAnywhere, Category = CustomView)
+	UPROPERTY(VisibleAnywhere, Category = CustomView, meta = (TitleProperty = "Name"))
 	TArray<FMetasoundFrontendClassInput> Inputs;
 
 	// Description of class outputs.
-	UPROPERTY(VisibleAnywhere, Category = CustomView)
+	UPROPERTY(VisibleAnywhere, Category = CustomView, meta = (TitleProperty = "Name"))
 	TArray<FMetasoundFrontendClassOutput> Outputs;
 
 	// Description of class environment variables.
@@ -1939,7 +1939,7 @@ struct FMetasoundFrontendGraph
 	TArray<FMetasoundFrontendEdge> Edges;
 
 	// Graph local variables.
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView, meta = (TitleProperty = "Name"))
 	TArray<FMetasoundFrontendVariable> Variables;
 
 #if WITH_EDITORONLY_DATA

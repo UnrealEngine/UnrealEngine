@@ -89,19 +89,19 @@ private:
 	UPROPERTY()
 	int32 AsNumDefault = 0;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	TArray<bool> AsBoolean;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	TArray<int32> AsInteger;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	TArray<float> AsFloat;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	TArray<FString> AsString;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	TArray<TObjectPtr<UObject>> AsUObject;
 
 public:

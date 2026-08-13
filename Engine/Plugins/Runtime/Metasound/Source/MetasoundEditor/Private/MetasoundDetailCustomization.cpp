@@ -9,12 +9,15 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "IAudioParameterTransmitter.h"
+#include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
+#include "IDetailPropertyRow.h"
 #include "Input/Events.h"
 #include "InstancedStructDetails.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDefaultLiteralCustomization.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEditor.h"
 #include "MetasoundEditorGraphBuilder.h"
@@ -24,6 +27,7 @@
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundLog.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
@@ -60,6 +64,94 @@ namespace Metasound::Editor
 	const FName GetMissingPageName(const FGuid& InPageID)
 	{
 		return FName(*FString::Printf(TEXT("Invalid (...%s)"), *InPageID.ToString().Mid(28, 8)));
+	}
+
+	FName GetPageName(const FGuid& InPageID)
+	{
+		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+		check(Settings);
+
+		if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(InPageID))
+		{
+			return PageSettings->Name;
+		}
+
+		return GetMissingPageName(InPageID);
+	}
+
+	FText GetLiteralValueText(const FMetasoundFrontendLiteral& InLiteral)
+	{
+		const FString ValueStr = InLiteral.ToString();
+		if (!ValueStr.IsEmpty())
+		{
+			return FText::FromString(ValueStr);
+		}
+
+		return StaticEnum<EMetasoundFrontendLiteralType>()->GetDisplayNameTextByValue(static_cast<int64>(InLiteral.GetType()));
+	}
+
+	void AddLiteralElementRows(TSharedPtr<IPropertyHandle> LiteralHandle, IDetailChildrenBuilder& ChildBuilder)
+	{
+		if (!LiteralHandle.IsValid() || !LiteralHandle->IsValidHandle())
+		{
+			return;
+		}
+
+		EMetasoundFrontendLiteralType LiteralType = EMetasoundFrontendLiteralType::Invalid;
+		LiteralHandle->EnumerateConstRawData([&LiteralType](const void* RawData, const int32, const int32) -> bool
+			{
+				if (RawData)
+				{
+					LiteralType = static_cast<const FMetasoundFrontendLiteral*>(RawData)->GetType();
+				}
+				return false;
+			});
+
+		FName ValuesPropertyName;
+		switch (LiteralType)
+		{
+			case EMetasoundFrontendLiteralType::BooleanArray:
+				ValuesPropertyName = "AsBoolean";
+				break;
+
+			case EMetasoundFrontendLiteralType::IntegerArray:
+				ValuesPropertyName = "AsInteger";
+				break;
+
+			case EMetasoundFrontendLiteralType::FloatArray:
+				ValuesPropertyName = "AsFloat";
+				break;
+
+			case EMetasoundFrontendLiteralType::StringArray:
+				ValuesPropertyName = "AsString";
+				break;
+
+			case EMetasoundFrontendLiteralType::UObjectArray:
+				ValuesPropertyName = "AsUObject";
+				break;
+
+			default:
+				return;
+		}
+
+		TSharedPtr<IPropertyHandle> ValuesHandle = LiteralHandle->GetChildHandle(ValuesPropertyName);
+		if (!ValuesHandle.IsValid() || !ValuesHandle->IsValidHandle())
+		{
+			return;
+		}
+
+		TSharedPtr<IPropertyHandleArray> ValuesArray = ValuesHandle->AsArray();
+		if (!ValuesArray.IsValid())
+		{
+			return;
+		}
+
+		uint32 NumElements = 0;
+		ValuesArray->GetNumElements(NumElements);
+		for (uint32 Index = 0; Index < NumElements; ++Index)
+		{
+			ChildBuilder.AddProperty(ValuesArray->GetElement(Index));
+		}
 	}
 
 	FName BuildChildPath(const FString& InBasePath, FName InPropertyName)
@@ -113,8 +205,9 @@ namespace Metasound::Editor
 		return false;
 	}
 
-	FMetasoundDetailCustomization::FMetasoundDetailCustomization(FName InDocumentPropertyName)
+	FMetasoundDetailCustomization::FMetasoundDetailCustomization(FName InDocumentPropertyName, bool bInDiffView)
 		: DocumentPropertyName(InDocumentPropertyName)
+		, bDiffView(bInDiffView)
 	{
 	}
 
@@ -163,7 +256,13 @@ namespace Metasound::Editor
 		InitBuilder(MetaSound);
 		TWeakObjectPtr<UMetaSoundSource> MetaSoundSource = Cast<UMetaSoundSource>(&MetaSound);
 
-		// MetaSound patches don't have source settings, so view MetaSound settings by default 
+		if (bDiffView)
+		{
+			CustomizeDiffDetails(DetailLayout, MetaSoundSource.IsValid());
+			return;
+		}
+
+		// MetaSound patches don't have source settings, so view MetaSound settings by default
 		EMetasoundActiveDetailView DetailsView = EMetasoundActiveDetailView::Metasound;
 		if (MetaSoundSource.IsValid())
 		{
@@ -640,6 +739,108 @@ namespace Metasound::Editor
 		DetailLayout.HideCategory("Waveform Processing");
 	}
 
+	void FMetasoundDetailCustomization::CustomizeDiffDetails(IDetailLayoutBuilder& DetailLayout, bool bIsSource)
+	{
+		IDetailCategoryBuilder& MetaSoundCategoryBuilder = DetailLayout.EditCategory("MetaSound");
+
+		const FName MetadataPath = GetMetadataPropertyPath();
+		const FName ClassNamePath = BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetClassNamePropertyName());
+		const FName VersionPath = BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetVersionPropertyName());
+
+		TSharedPtr<IPropertyHandle> TemplateHandle = DetailLayout.GetProperty(GetTemplatePropertyPath());
+		auto AddMetadataProperty = [&DetailLayout, &MetaSoundCategoryBuilder](FName InPropertyPath) -> IDetailPropertyRow*
+			{
+				TSharedPtr<IPropertyHandle> Handle = DetailLayout.GetProperty(InPropertyPath);
+				if (Handle.IsValid() && Handle->IsValidHandle())
+				{
+					return &MetaSoundCategoryBuilder.AddProperty(Handle);
+				}
+				return nullptr;
+			};
+
+		AddMetadataProperty(BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetDisplayNamePropertyName()));
+		AddMetadataProperty(BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetDescriptionPropertyName()));
+		AddMetadataProperty(BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetAuthorPropertyName()));
+		AddMetadataProperty(BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetAccessFlagsPropertyName()));
+		AddMetadataProperty(BuildChildPath(VersionPath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendVersionNumber, Major)));
+		AddMetadataProperty(BuildChildPath(VersionPath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendVersionNumber, Minor)));
+
+		if (IDetailPropertyRow* ClassGuidRow = AddMetadataProperty(BuildChildPath(ClassNamePath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassName, Name))))
+		{
+			ClassGuidRow->DisplayName(LOCTEXT("MetasoundClassGuidPropertyName", "Class Guid"));
+		}
+
+		AddMetadataProperty(BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetCategoryHierarchyPropertyName()));
+		AddMetadataProperty(BuildChildPath(MetadataPath, FMetasoundFrontendClassMetadata::GetKeywordsPropertyName()));
+
+		if (TemplateHandle.IsValid() && TemplateHandle->IsValidHandle())
+		{
+			MetaSoundCategoryBuilder.AddProperty(TemplateHandle);
+		}
+
+		if (bIsSource)
+		{
+			TSharedPtr<IPropertyHandle> OutputFormat = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, OutputFormat));
+			if (OutputFormat.IsValid() && OutputFormat->IsValidHandle())
+			{
+				MetaSoundCategoryBuilder.AddProperty(OutputFormat);
+			}
+		}
+
+		IDetailCategoryBuilder& MembersCategoryBuilder = DetailLayout.EditCategory("Members");
+		const FName InterfacePath = BuildChildPath(GetRootClassPropertyPath(), "Interface");
+
+		auto AddMemberProperty = [&DetailLayout, &MembersCategoryBuilder](FName InPropertyPath)
+			{
+				TSharedPtr<IPropertyHandle> Handle = DetailLayout.GetProperty(InPropertyPath);
+				if (Handle.IsValid() && Handle->IsValidHandle())
+				{
+					MembersCategoryBuilder.AddProperty(Handle);
+				}
+			};
+
+		AddMemberProperty(BuildChildPath(InterfacePath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassInterface, Inputs)));
+		AddMemberProperty(BuildChildPath(InterfacePath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassInterface, Outputs)));
+
+		const FName PagedGraphsPath = BuildChildPath(GetRootClassPropertyPath(), "PagedGraphs");
+		TSharedPtr<IPropertyHandle> PagedGraphsHandle = DetailLayout.GetProperty(PagedGraphsPath);
+		if (PagedGraphsHandle.IsValid() && PagedGraphsHandle->IsValidHandle())
+		{
+			if (TSharedPtr<IPropertyHandleArray> PagedGraphsArray = PagedGraphsHandle->AsArray(); PagedGraphsArray.IsValid())
+			{
+				uint32 NumPages = 0;
+				PagedGraphsArray->GetNumElements(NumPages);
+				for (uint32 Index = 0; Index < NumPages; ++Index)
+				{
+					TSharedRef<IPropertyHandle> PageHandle = PagedGraphsArray->GetElement(Index);
+					TSharedPtr<IPropertyHandle> VariablesHandle = PageHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, Variables));
+					if (!VariablesHandle.IsValid() || !VariablesHandle->IsValidHandle())
+					{
+						continue;
+					}
+
+					IDetailPropertyRow& VariablesRow = MembersCategoryBuilder.AddProperty(VariablesHandle);
+					if (NumPages > 1)
+					{
+						TSharedPtr<IPropertyHandle> PageIDHandle = PageHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, PageID));
+						FGuid PageID;
+						if (PageIDHandle.IsValid() && PageIDHandle->IsValidHandle())
+						{
+							PageID = LiteralCustomization::GetGuidPropertyValue(PageIDHandle);
+						}
+						VariablesRow.DisplayName(FText::Format(LOCTEXT("DiffVariablesForPageFormat", "Variables ({0})"), FText::FromName(GetPageName(PageID))));
+					}
+				}
+			}
+		}
+
+		DetailLayout.HideCategory("CustomView");
+		DetailLayout.HideCategory("Curves");
+		DetailLayout.HideCategory("File Path");
+		DetailLayout.HideCategory("Info");
+		DetailLayout.HideCategory("Waveform Processing");
+	}
+
 	FMetasoundPagesDetailCustomization::FMetasoundPagesDetailCustomization()
 	{
 	}
@@ -1054,18 +1255,7 @@ namespace Metasound::Editor
 			}
 		});
 
-		auto GetPageName = [&Settings](const FGuid& PageID)
-		{
-			const FMetaSoundPageSettings* Page = Settings->FindPageSettings(PageID);
-			if (Page)
-			{
-				return Page->Name;
-			}
-
-			return GetMissingPageName(PageID);
-		};
-
-		Algo::Transform(ImplementedGuids, ImplementedNames, GetPageName);
+		Algo::Transform(ImplementedGuids, ImplementedNames, [](const FGuid& PageID) { return GetPageName(PageID); });
 	}
 
 	void FMetasoundPagesDetailCustomization::FPageListener::OnBuilderReloaded(Frontend::FDocumentModifyDelegates& OutDelegates)
@@ -1493,6 +1683,74 @@ namespace Metasound::Editor
 
 			AddableInterfaceNames.Sort([](const TSharedPtr<FString>& A, const TSharedPtr<FString>& B) { return A->Compare(*B) < 0; });
 		}
+	}
+
+	void FMetasoundFrontendLiteralCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils)
+	{
+		FText ValueText;
+		PropertyHandle->EnumerateConstRawData([&ValueText](const void* RawData, const int32, const int32) -> bool
+		{
+			if (RawData)
+			{
+				ValueText = GetLiteralValueText(*static_cast<const FMetasoundFrontendLiteral*>(RawData));
+			}
+			return false;
+		});
+
+		HeaderRow
+			.NameContent()
+			[
+				PropertyHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+				.Text(ValueText)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			];
+	}
+
+	void FMetasoundFrontendLiteralCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils)
+	{
+		if (bShowArrayElements)
+		{
+			AddLiteralElementRows(PropertyHandle, ChildBuilder);
+		}
+	}
+
+	void FMetasoundFrontendClassInputDefaultCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils)
+	{
+		FText PageText = LOCTEXT("MultipleValues", "Multiple Values");
+		FText ValueText;
+		PropertyHandle->EnumerateConstRawData([&PageText, &ValueText](const void* RawData, const int32, const int32) -> bool
+		{
+			if (RawData)
+			{
+				const FMetasoundFrontendClassInputDefault* InputDefault = static_cast<const FMetasoundFrontendClassInputDefault*>(RawData);
+				PageText = FText::FromName(GetPageName(InputDefault->PageID));
+				ValueText = GetLiteralValueText(InputDefault->Literal);
+			}
+			return false;
+		});
+
+		HeaderRow
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(PageText)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+				.Text(ValueText)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			];
+	}
+
+	void FMetasoundFrontendClassInputDefaultCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils)
+	{
+		AddLiteralElementRows(PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassInputDefault, Literal)), ChildBuilder);
 	}
 } // namespace Metasound::Editor
 #undef LOCTEXT_NAMESPACE

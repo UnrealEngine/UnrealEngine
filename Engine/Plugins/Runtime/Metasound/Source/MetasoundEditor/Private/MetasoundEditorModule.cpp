@@ -950,6 +950,10 @@ namespace Metasound::Editor
 				"MetasoundEditorGraphMemberDefaultObjectRef",
 				FOnGetPropertyTypeCustomizationInstance::CreateLambda([]() { return MakeShared<FMetasoundMemberDefaultObjectDetailCustomization>(); }));
 
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				"MetasoundFrontendLiteral",
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetasoundFrontendLiteralCustomization::MakeInstance, false));
+
 			LiteralCustomizationFactories.Add(UMetasoundEditorGraphMemberDefaultLiteral::StaticClass(), MakeUnique<FMetasoundDefaultLiteralCustomizationFactory>());
 			LiteralCustomizationFactories.Add(UMetasoundEditorGraphMemberDefaultBool::StaticClass(), MakeUnique<FMetasoundBoolLiteralCustomizationFactory>());
 			LiteralCustomizationFactories.Add(UMetasoundEditorGraphMemberDefaultBoolArray::StaticClass(), MakeUnique<FMetasoundDefaultLiteralCustomizationFactory>());

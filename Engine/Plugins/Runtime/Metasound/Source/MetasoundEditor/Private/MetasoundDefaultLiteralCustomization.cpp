@@ -509,18 +509,7 @@ namespace Metasound::Editor
 			}
 		});
 
-		auto GetPageName = [&Settings](const FGuid& PageID)
-		{
-			const FMetaSoundPageSettings* Page = Settings->FindPageSettings(PageID);
-			if (Page)
-			{
-				return Page->Name;
-			}
-
-			return Metasound::Editor::GetMissingPageName(PageID);
-		};
-
-		Algo::Transform(ImplementedGuids, ImplementedPageNames, GetPageName);
+		Algo::Transform(ImplementedGuids, ImplementedPageNames, [](const FGuid& PageID) { return Metasound::Editor::GetPageName(PageID); });
 	}
 } // namespace Metasound::Editor
 #undef LOCTEXT_NAMESPACE
