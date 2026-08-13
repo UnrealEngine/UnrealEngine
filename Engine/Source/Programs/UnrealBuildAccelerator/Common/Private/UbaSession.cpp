@@ -1776,6 +1776,8 @@ namespace uba
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
 		if (!RegisterVirtualFileInternal(fileNameKey, fixedFilePath, sourceFile, sourceOffset, sourceSize))
 			return false;
+		// Keep outside RegisterVirtualFileInternal, which holds the FileMappingEntry lock the mappings provider takes
+		m_storage.InvalidateCachedFileInfo(fileNameKey);
 		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, sourceSize, 0, DefaultAttributes(), false, false);
 	}
 
@@ -1786,6 +1788,8 @@ namespace uba
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
 		if (!CreateVirtualFileInternal(fileNameKey, fixedFilePath, memory, memorySize, transient))
 			return false;
+		// Keep outside CreateVirtualFileInternal, which holds the FileMappingEntry lock the mappings provider takes
+		m_storage.InvalidateCachedFileInfo(fileNameKey);
 		if (!registerToDir)
 			return true;
 		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, memorySize, 0, DefaultAttributes(), false, false);
@@ -1820,6 +1824,9 @@ namespace uba
 			m_fileMappingTableLookup.erase(findIt2);
 		}
 		lookupLock.Leave();
+
+		m_storage.InvalidateCachedFileInfo(key);
+		m_storage.DeleteExternalFileMapping(key, filePath);
 
 		m_sharedMemory.CloseHandle(m_logger, vsf.memoryHandle, TC("VirtualFile"));
 		return true;

@@ -239,7 +239,8 @@ namespace uba
 		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail);
 		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSouirce, bool allowFail);
 		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);
-		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry, bool dropCasAfterUse);
+		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry);
+		void SetDropCasExternalName(StringKey fileNameKey, bool isDropCas);
 		void CasEntryAccessed(const CasKey& casKey);
 		virtual bool IsDisallowedPath(const tchar* fileName);
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) override final;
@@ -374,6 +375,11 @@ namespace uba
 		struct DeferredCasCreation { Futex lock; List<StringKey> sources; u32 refCount = 0; };
 		UnorderedMap<CasKey, DeferredCasCreation> m_deferredCasCreationLookup;
 		NameToCas m_deferredCasCreationLookupByName;
+		// Names the mappings provider last reported as a drop-after-use external mapping. StoreCasFile adds and removes
+		// them as it consults, DeleteExternalFileMapping removes them as the mapping goes away, and AddCasFile reads the
+		// set to set DeferredSource::manualDelete. Absence only means nothing has reported the name as drop-after-use,
+		// not that a file on disk backs it.
+		UnorderedSet<StringKey> m_dropCasExternalNames;
 
 		DirectoryCache m_dirCache;
 

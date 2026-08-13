@@ -418,13 +418,25 @@ namespace uba
 		m_externalFileMappingsProvider = std::move(provider);
 	}
 
+	void StorageImpl::SetDropCasExternalName(StringKey fileNameKey, bool isDropCas)
+	{
+		SCOPED_FUTEX(m_deferredCasCreationLookupLock, lock);
+		if (isDropCas)
+			m_dropCasExternalNames.insert(fileNameKey);
+		else
+			m_dropCasExternalNames.erase(fileNameKey);
+	}
+
 	void StorageImpl::DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName)
 	{
 		SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
+		// Dropped under the same lock AddCasFile reads it under, and before the source below, so a registration ordered
+		// after this point records its source without manual delete.
+		m_dropCasExternalNames.erase(fileNameKey);
+
 		auto it = m_deferredCasCreationLookupByName.find(fileNameKey);
 		if (it == m_deferredCasCreationLookupByName.end())
 			return;
-		UBA_ASSERT(it->second.manualDelete);
 		CasKey key = it->second.key;
 		m_deferredCasCreationLookupByName.erase(it);
 
@@ -687,8 +699,7 @@ namespace uba
 		return false;
 	}
 
-
-	bool StorageImpl::AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry, bool dropCasAfterUse)
+	bool StorageImpl::AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry)
 	{
 		UBA_ASSERTF(IsCompressed(casKey) == m_storeCompressed, TC("CasKey compress mode must match storage compress mode. Compress mode Key: %i, Store: %i Cas: %s (%s)"), (IsCompressed(casKey) ? 1 : 0), (m_storeCompressed ? 1 : 0), CasKeyString(casKey).str, fileName);
 		CasEntry& casEntry = GetOrCreateCasEntry(casKey);
@@ -745,15 +756,25 @@ namespace uba
 		{
 			SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
 
+			// Read here rather than taken as an argument: the caller consults the provider and then hashes the file
+			// before reaching this point, long enough for the mapping it saw to have been torn down since.
+			bool manualDelete = m_dropCasExternalNames.find(fileNameKey) != m_dropCasExternalNames.end();
+
 			auto res2 = m_deferredCasCreationLookupByName.try_emplace(fileNameKey, casKey);
 			if (!res2.second)
 			{
 				if (res2.first->second.key != casKey)
 					return m_logger.Error(TC("Same file %s is registered with different caskey (%s vs %s)"), fileName, CasKeyString(res2.first->second.key).str, CasKeyString(casKey).str);
+				res2.first->second.manualDelete = manualDelete;
+				if (outEntry)
+				{
+					++casEntry.refCount;
+					*outEntry = &casEntry;
+				}
 				return true;
 			}
 			DeferredSource& source = res2.first->second;
-			source.manualDelete = dropCasAfterUse;
+			source.manualDelete = manualDelete;
 			source.fileName = fileName;
 			source.fileSize = fileSize;
 			source.lastWriteTime = lastWriteTime;
@@ -961,7 +982,6 @@ namespace uba
 						deleteFile = true;
 					}
 				}
-
 
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
 				auto insres = m_casLookup.try_emplace(casKey, casKey);
@@ -1180,7 +1200,7 @@ namespace uba
 			FatalError(9887, TC("Failed to create shared memory"));
 
 		if (!m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024))
-			FatalError(9887, TC("Failed to initalize CasDataBuffer"));
+			FatalError(9887, TC("Failed to initialize CasDataBuffer"));
 
 		if (info.sharedMemoryInitialCommit)
 			m_sharedMemory.Reserve(AlignUp(info.sharedMemoryInitialCommit, PageSize));
@@ -1317,7 +1337,6 @@ namespace uba
 
 		BinaryReader reader(buffer);
 		m_casTableVersion = reader.ReadU32();
-
 
 		#if UBA_TRACK_IS_EXECUTABLE
 		bool checkExecutableBit = true;
@@ -1530,7 +1549,6 @@ namespace uba
 						casKey = AsExecutable(casKey, true);
 					#endif
 
-
 					writer.WriteStringKey(pair.first);
 					writer.WriteU64(fileEntry.size);
 					writer.WriteU64(fileEntry.lastWritten);
@@ -1630,7 +1648,6 @@ namespace uba
 						StringBuffer<> timeStr;
 						writeTimeAgo(timeStr, lastWritten);
 
-						
 						//m_logger.Info(TC("Validating %s (%s ago)"), name.c_str(), timeStr.data);
 						CasKey casKey = CasKeyFromString(name.c_str());
 
@@ -1920,8 +1937,6 @@ namespace uba
 			forKey.MakeLower();
 		StringKey fileNameKey = ToStringKey(forKey);
 
-		bool dropCasAfterUse = false;
-
 		FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
 		SCOPED_FUTEX(fileEntry.lock, entryLock);
 
@@ -1937,14 +1952,13 @@ namespace uba
 			if (verifiedKey != CasKeyZero)
 			{
 				UBA_ASSERT(casKeyOverride == CasKeyZero || casKeyOverride == verifiedKey);
- 				if (!AddCasFile(fileNameKey, fileName, verifiedKey, deferCreation, verifiedSize, verifiedLastWritten, outEntry, dropCasAfterUse))
+ 				if (!AddCasFile(fileNameKey, fileName, verifiedKey, deferCreation, verifiedSize, verifiedLastWritten, outEntry))
 					return false;
 			}
 			out = verifiedKey;
 			return true;
 		}
 		fileEntry.verified = true;
-
 
 		ExternalFileMapping externalMapping;
 		auto externalMappingGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, externalMapping.handle, TC("ExternalFileMapping")); });
@@ -1961,11 +1975,12 @@ namespace uba
 			fileSize = externalMapping.size;
 			storedSize = externalMapping.storedSize;
 			lastWriteTime = externalMapping.lastWriteTime;
-			dropCasAfterUse = externalMapping.dropCasAfterUse;
+			SetDropCasExternalName(fileNameKey, externalMapping.dropCasAfterUse);
 			fileEntry.isTemp = true;
 		}
 		else
 		{
+			SetDropCasExternalName(fileNameKey, false);
 			// Use OpenFile+GetFileInformationByHandle+close instead of Getting file attributes because it is actually faster on cloud setups (weirdly enough)
 			if (!OpenFileSequentialRead(m_logger, fileName, fileHandle))
 			{
@@ -1999,7 +2014,7 @@ namespace uba
 			{
 				fileEntry.casKey = casKeyOverride;
 				entryLock.Leave();
-				if (!AddCasFile(fileNameKey, fileName, casKeyOverride, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
+				if (!AddCasFile(fileNameKey, fileName, casKeyOverride, deferCreation, storedSize, lastWriteTime, outEntry))
 					return false;
 				out = casKeyOverride;
 				return true;
@@ -2008,7 +2023,7 @@ namespace uba
 			{
 				CasKey existingKey = fileEntry.casKey;
 				entryLock.Leave();
-				if (!AddCasFile(fileNameKey, fileName, existingKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
+				if (!AddCasFile(fileNameKey, fileName, existingKey, deferCreation, storedSize, lastWriteTime, outEntry))
 					return false;
 				out = existingKey;
 				return true;
@@ -2063,7 +2078,7 @@ namespace uba
 		CasKey newKey = fileEntry.casKey;
 		entryLock.Leave();
 
-		if (!AddCasFile(fileNameKey, fileName, newKey, deferCreation, storedSize, lastWriteTime, outEntry, dropCasAfterUse))
+		if (!AddCasFile(fileNameKey, fileName, newKey, deferCreation, storedSize, lastWriteTime, outEntry))
 			return false;
 
 		out = newKey;
@@ -2794,7 +2809,6 @@ namespace uba
 						return true;
 					};
 
-
 				if (formattingFunc)
 				{
 					UBA_ASSERT(!writeCompressed);
@@ -3103,7 +3117,6 @@ namespace uba
 		TimerScope ts(stats.calculateCasKey);
 		return uba::CalculateCasKey(fileMem, fileSize, storeCompressed, &m_workManager, nullptr);
 	}
-
 
 	CasKey StorageImpl::CalculateCasKey(const tchar* fileName, FileHandle fileHandle, u64 fileSize, bool storeCompressed)
 	{
