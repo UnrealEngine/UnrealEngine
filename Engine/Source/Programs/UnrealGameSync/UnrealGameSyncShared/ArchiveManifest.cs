@@ -134,25 +134,17 @@ namespace UnrealGameSync
 				manifest = new ArchiveManifest(inputStream);
 			}
 
-			// Remove all the files that haven't been modified match
+			// Remove every file listed in the manifest so we have a clean environment to extract a new archive
 			for (int idx = 0; idx < manifest.Files.Count; idx++)
 			{
 				FileInfo file = FileReference.Combine(baseDirectoryName, manifest.Files[idx].FileName).ToFileInfo();
 				if (file.Exists)
 				{
-					if (file.Length != manifest.Files[idx].Length)
-					{
-						logWriter.LogInformation("Skipping {FileName} due to modified length", file.FullName);
-					}
-					else if (Math.Abs((file.LastWriteTimeUtc - manifest.Files[idx].LastWriteTimeUtc).TotalSeconds) > 2.0)
-					{
-						logWriter.LogInformation("Skipping {FileName} due to modified timestamp", file.FullName);
-					}
-					else
-					{
-						logWriter.LogInformation("Removing {FileName}", file.FullName);
-						file.Delete();
-					}
+					logWriter.LogInformation("Removing {FileName}", file.FullName);
+
+					// ForceDeleteFile clears the read-only flag, retries transient sharing violations from AV scans,
+					// and reports which process holds the file if it still can't be removed.
+					FileUtils.ForceDeleteFile(file, usePosixFallback: true, logWriter);
 				}
 				progress.Set((float)(idx + 1) / (float)manifest.Files.Count);
 			}
