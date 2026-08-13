@@ -20,6 +20,11 @@
 			"Name": "MetaHumanTechEditTools",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "MetaHumanTechEditInteractiveTools",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

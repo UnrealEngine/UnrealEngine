@@ -404,7 +404,7 @@ public:
 	// =========================================================================
 
 	/** Returns a shared reference to the live face state, not a copy. It is valid while held; this API is not thread-safe. */
-	TSharedRef<const FFaceState> GetFaceState() const;
+	UE_API TSharedRef<const FFaceState> GetFaceState() const;
 	/** Returns a shared reference to the live body state, not a copy. It is valid while held; this API is not thread-safe. */
 	TSharedRef<const FBodyState> GetBodyState() const;
 	/** Returns an independent copy of the live face state. Mutating the copy does not change the tool. */
@@ -417,7 +417,7 @@ public:
 	const FMetaHumanSkelMeshToolFaceEvaluationSettings& GetFaceEvaluationSettings() const;
 
 	/** Returns evaluated face gizmo positions as a value array. */
-	TArray<FVector3f> GetFaceGizmos() const;
+	UE_API TArray<FVector3f> GetFaceGizmos() const;
 	/** Writes the position bounds for one face gizmo. Bounds follow the underlying identity model; the reduction and expansion flags match the state API. */
 	void GetFaceGizmoPositionBounds(int32 InGizmoIndex, FVector3f& OutMinPosition, FVector3f& OutMaxPosition, float InBBoxReduction, bool bInExpandToCurrent) const;
 	/** Writes the rotation bounds for one face gizmo. */
@@ -427,7 +427,7 @@ public:
 	/** Returns true when the live face state has a landmark referring to InMeshVertexIndex. */
 	bool HasFaceLandmark(int32 InMeshVertexIndex) const;
 	/** Returns evaluated face landmark positions as a value array. */
-	TArray<FVector3f> GetFaceLandmarks() const;
+	UE_API TArray<FVector3f> GetFaceLandmarks() const;
 	/** Returns body gizmo positions as a value array. */
 	TArray<FVector3f> GetBodyGizmos() const;
 	/** Returns body constraints, optionally scaled with height, as a value array. */
@@ -453,18 +453,18 @@ public:
 	// =========================================================================
 
 	/** Starts an interaction by snapshotting live face and body state. No transaction or delegate broadcast occurs. */
-	void BeginInteraction();
+	UE_API void BeginInteraction();
 	/** Ends an interaction, discards its snapshots, and commits dirty halves through the tool-owned transaction path. */
-	void EndInteraction();
+	UE_API void EndInteraction();
 	/** Restores the interaction snapshots and reproduces attached meshes without a transaction or OnCommitted broadcast. Missing snapshots make this a no-op. */
-	void CancelInteraction();
+	UE_API void CancelInteraction();
 
 	/** 
 	 * Sets one face gizmo's position from InState, reproduces the face mesh, marks face state dirty, 
 	 * and broadcasts a face-state change. Returns evaluated gizmo positions; bounds and symmetry follow the flags. 
 	 * Editor/game thread only. 
 	 */
-	TArray<FVector3f> SetFaceGizmoPosition(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds);
+	UE_API TArray<FVector3f> SetFaceGizmoPosition(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds);
 	
 	/** 
 	 * Sets one face gizmo's rotation from InState, reproduces the face mesh, marks face state dirty, 
@@ -481,10 +481,10 @@ public:
 	TArray<FVector3f> SetFaceGizmoScale(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInEnforceBounds);
 
 	/** 
-	 * Translates one face landmark from InState, reproduces the face mesh, and broadcasts a face-state change. 
-	 * Returns evaluated landmark positions; symmetry follows the flag. Editor/game thread only. 
+	 * Translates one face landmark from InState, reproduces the face mesh, marks face state dirty, and broadcasts 
+	 * a face-state change. Returns evaluated landmark positions; symmetry follows the flag. Editor/game thread only. 
 	 */
-	TArray<FVector3f> TranslateFaceLandmark(TSharedRef<const FFaceState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);
+	UE_API TArray<FVector3f> TranslateFaceLandmark(TSharedRef<const FFaceState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);
 
 	/**
 	 * Translates each indexed face landmark by its corresponding delta, reproduces the face mesh, marks face state dirty, 
