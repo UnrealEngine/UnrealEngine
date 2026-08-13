@@ -1395,7 +1395,7 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		// iostore for example does not keep that list as part of its header information
 		if (!SaveContext.IsCooking())
 		{
-			Linker->SoftObjectPathList = SaveContext.GetSoftObjectPathList().Array();
+			Linker->SoftObjectPathList = SaveContext.GetSoftObjectPathList();
 		}
 
 		if (!SaveContext.IsTextFormat())

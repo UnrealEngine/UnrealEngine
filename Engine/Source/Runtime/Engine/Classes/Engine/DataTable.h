@@ -72,7 +72,8 @@ struct FTableRowBase
 /**
  * Imported spreadsheet table.
  */
-UCLASS(MinimalAPI, BlueprintType, AutoExpandCategories = "DataTable,ImportOptions", Meta = (LoadBehavior = "LazyOnDemand"))
+UCLASS(MinimalAPI, BlueprintType, NeedsCookRequiresInstanceData, AutoExpandCategories = "DataTable,ImportOptions",
+	Meta = (LoadBehavior = "LazyOnDemand"))
 class UDataTable
 	: public UObject
 {

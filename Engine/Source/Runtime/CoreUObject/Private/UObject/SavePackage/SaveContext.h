@@ -132,6 +132,33 @@ struct FRealmInstigator
 	FProperty* Property = nullptr;
 };
 
+/** Cached data about the targets of soft object paths encountered during the package save. */
+struct FSoftObjectStatus
+{
+	/** Object path of the target's class, read from the target package's export table. Null if unknown / not an export. */
+	FTopLevelAssetPath ClassPathOfTarget;
+	UClass* ClassOfTarget = nullptr;
+	bool bIncludedInRealm[(uint32) ESaveRealm::RealmCount]{ false };
+	bool bCookInclusionDataIsSet : 1 = false;
+	bool bRequestCookOfTarget : 1 = false;
+	bool bReportToCookImportChecker : 1 = false;
+	bool bClassDataIsSet : 1 = false;
+	bool bClassPathDataIsSet : 1 = false;
+
+	bool IsIncludedInRealm(ESaveRealm SaveRealm) const
+	{
+		uint32 Index = (uint32)SaveRealm;
+		check(Index < (uint32)ESaveRealm::RealmCount);
+		return bIncludedInRealm[Index];
+	}
+	void SetIncludedInRealm(ESaveRealm SaveRealm, bool bValue)
+	{
+		uint32 Index = (uint32)SaveRealm;
+		check(Index < (uint32)ESaveRealm::RealmCount);
+		bIncludedInRealm[Index] = bValue;
+	}
+};
+
 /** Calculated flags about saveable status and other state for UObjects encountered during save. */
 struct FObjectStatus
 {
@@ -416,16 +443,6 @@ struct FHarvestedRealm
 		return NamesReferencedFromPackageHeader;
 	}
 
-	const TSet<FSoftObjectPath>& GetSoftObjectPathList() const
-	{
-		return SoftObjectPathList;
-	}
-
-	TSet<FSoftObjectPath>& GetSoftObjectPathList() 
-	{
-		return SoftObjectPathList;
-	}
-
 	const TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>>& GetObjectDependencies() const
 	{
 		return ExportObjectDependencies;
@@ -600,8 +617,6 @@ private:
 	TSet<FNameEntryId> NamesReferencedFromExportData;
 	// Set of names referenced from the package header (import and export table object names etc)
 	TSet<FNameEntryId> NamesReferencedFromPackageHeader;
-	// Set of SoftObjectPath harvested in this realm
-	TSet<FSoftObjectPath> SoftObjectPathList;
 	// List of soft package reference found
 	TSet<FName> SoftPackageReferenceList;
 	// List of soft package reference not in the SoftPackageReferenceList because they are NeverCollect or EditorOnly.  
@@ -670,6 +685,11 @@ public:
 	const ITargetPlatform* GetTargetPlatform() const
 	{
 		return SaveArgs.GetTargetPlatform();
+	}
+
+	const UE::SavePackageUtilities::FTargetPlatformCapabilities& GetTargetCapabilities() const
+	{
+		return TargetCapabilities;
 	}
 
 	UPackage* GetPackage() const
@@ -922,6 +942,12 @@ public:
 		return nullptr;
 	}
 
+	/** FindOrAdd for the cache of information about each SoftObjectPath encountered in the save. */
+	UE::SavePackageUtilities::FSoftObjectStatus& FindOrAddSoftObjectStatus(const FSoftObjectPath& Path)
+	{
+		return SoftObjectStatusCache.FindOrAdd(Path);
+	}
+
 	void RecordIllegalReference(UObject* InFrom, UObject* InTo, EIllegalRefReason InReason, FString&& InOptionalReasonText = FString())
 	{
 		HarvestedIllegalReferences.Add({ InFrom, InTo, InReason, MoveTemp(InOptionalReasonText) });
@@ -1078,10 +1104,8 @@ public:
 		return GetHarvestedRealm().GetNamesReferencedFromPackageHeader();
 	}
 
-	const TSet<FSoftObjectPath>& GetSoftObjectPathList() const
-	{
-		return GetHarvestedRealm().GetSoftObjectPathList();
-	}
+	/** Return the SoftObjectPaths harvested for in the given realm, or current realm by default. */
+	TArray<FSoftObjectPath> GetSoftObjectPathList(ESaveRealm SaveRealm = ESaveRealm::None) const;
 
 	const TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>>& GetObjectDependencies() const
 	{
@@ -1415,6 +1439,8 @@ private:
 
 	// Cache of FObjectStatus for every object encountered during the save
 	TMap<TObjectPtr<UObject>, TUniquePtr<UE::SavePackageUtilities::FObjectStatus>> ObjectStatusCache;
+	// Cache of data about unloaded soft object path targets; see FindOrAddSoftObjectStatus.
+	TMap<FSoftObjectPath, UE::SavePackageUtilities::FSoftObjectStatus> SoftObjectStatusCache;
 
 	// List of package build dependencies reported from PreSave or Serialize functions
 	TArray<FName> PackageBuildDependencies;

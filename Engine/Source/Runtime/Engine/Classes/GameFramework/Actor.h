@@ -278,7 +278,8 @@ struct TIsContiguousContainer<TInlineComponentArray<T, NumElements>>
  * @see https://docs.unrealengine.com/Programming/UnrealArchitecture/Actors/ActorLifecycle
  * @see UActorComponent
  */
-UCLASS(BlueprintType, Blueprintable, config=Engine, meta=(ShortTooltip="An Actor is an object that can be placed or spawned in the world."), MinimalAPI)
+UCLASS(BlueprintType, Blueprintable, config=Engine, NeedsCookRequiresInstanceData,
+	meta=(ShortTooltip="An Actor is an object that can be placed or spawned in the world."), MinimalAPI)
 class AActor : public UObject
 {
 	GENERATED_BODY()

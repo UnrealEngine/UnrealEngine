@@ -5,9 +5,12 @@
 #if WITH_EDITOR
 #include "Containers/Array.h"
 #include "Cooker/CookDependency.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectSaveContext.h"
 
 class ITargetPlatform;
+class UClass;
+class UObject;
 namespace UE::Cook { class ICookInfo; }
 #endif // WITH_EDITOR
 
@@ -115,6 +118,42 @@ private:
 	FObjectSaveContextData& Data;
 };
 
+/**
+ * Class metadata key set by the UCLASS specifier of the same name. A class declares
+ * UCLASS(NeedsCookRequiresInstanceData) to report that its NeedsCook decision is instance-specific rather than uniform
+ * across all instances of the class, and so must be computed from an instance rather than from the class default
+ * object. NeedsCook is determined for an object by IsEditorOnly, NeedsLoadForServer, NeedsLoadForClient,
+ * NeedsLoadForTargetPlatform, and ITargetPlatform->AllowsObject; if any of these virtual functions on a class read
+ * instance data from the object, the class must declare the specifier.
+ *
+ * Read it with UClass::GetBoolMetaDataHierarchical: the specifier is inherited, so once a class declares it no
+ * subclass can rescind it, and the default for a class whose parent chain does not declare it is false.
+ */
+extern COREUOBJECT_API const FName MD_NeedsCookRequiresInstanceData;
+
+} // namespace UE::Cook
+
+namespace UE::Cook::Private
+{
+
+/**
+ * Diagnostic helper: returns true if SavePackage's cook-need verdict for Instance differs from the verdict for the
+ * class default object of Class (i.e. the class's cook-need is actually instance-specific). Used to detect classes
+ * that vary per instance but are missing UCLASS(NeedsCookRequiresInstanceData).
+ */
+COREUOBJECT_API bool DoesNeedsCookVaryForInstance(UClass* Class, UObject* Instance,
+	const ITargetPlatform* TargetPlatform);
+
+} // namespace UE::Cook::Private
+
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+
+namespace UE::Cook
+{
 
 inline bool FCookEventContext::IsCooking() const
 {

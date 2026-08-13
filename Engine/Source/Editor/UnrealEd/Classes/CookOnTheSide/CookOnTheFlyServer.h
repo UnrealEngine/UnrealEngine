@@ -734,6 +734,8 @@ public:
 		FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
 		IPackageWriter::EWriteOptions WriteOptions) override;
 	UNREALED_API virtual UE::Cook::ICookSandbox* GetCookSandbox() override;
+	UNREALED_API virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
+		TMap<FString, FString>& OutObjectPathToClassPath) const override;
 	// End UE::PackageWriter::Private::ICookerInterface
 
 	/** Dumps cooking stats to the log. Run from the exec command "Cook stats". */

@@ -425,7 +425,7 @@ struct FBPComponentClassOverride
 	}
 };
 
-UCLASS(NeedsDeferredDependencyLoading, MinimalAPI)
+UCLASS(NeedsDeferredDependencyLoading, NeedsCookRequiresInstanceData, MinimalAPI)
 class UBlueprintGeneratedClass : public UClass, public IBlueprintPropertyGuidProvider
 {
 	GENERATED_UCLASS_BODY()
