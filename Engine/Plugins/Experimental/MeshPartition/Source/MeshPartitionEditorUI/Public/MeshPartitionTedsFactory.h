@@ -25,6 +25,8 @@ public:
 
 public:
 
+	UE_API virtual uint8 GetOrder() const override;
+
 	UE_API virtual void PreRegister(Editor::DataStorage::ICoreProvider& DataStorage) override;
 	UE_API virtual void PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 

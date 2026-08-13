@@ -66,6 +66,13 @@ namespace UMegaMeshEditorUISubsystem::Local
 	}
 }
 
+uint8 UMegaMeshTedsFactory::GetOrder() const
+{
+	// Run after the TEDS actor compatibility factories (default order 127) so the actor component
+	// table exists when RegisterTables resolves it as the modifier table's source.
+	return 200;
+}
+
 void UMegaMeshTedsFactory::PreRegister(Editor::DataStorage::ICoreProvider& DataStorage)
 {
 
@@ -200,13 +207,19 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshDefinitionTableName,
 		FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))) });
 
+	TableHandle ModifierSourceTable = DataStorage.FindTable(ActorComponentTableName);
+	if (!DataStorage.IsTableValid(ModifierSourceTable))
+	{
+		ModifierSourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable")));
+	}
+
 	MegaMeshModifierTable = DataStorage.RegisterTable<
 		FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn,
 		FIsMegaMeshModifierTag, FMegaMeshLayerNameColumn, FMegaMeshRowParentColumn,
 		FMegaMeshReferenceColumn, FMegaMeshModifierTiming, FMegaMeshPriorityColumn,
 		FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn>(
 			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesModifiersTableName,
-			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))) });
+			FTableRegistrationOptions{ .SourceTable = ModifierSourceTable });
 
 	MegaMeshDefinitionLayerTable = DataStorage.RegisterTable<
 		FTypedElementRowReferenceColumn, FIsMegaMeshDefinitionLayerTag, FTypedElementLabelColumn,

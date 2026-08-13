@@ -393,7 +393,8 @@ void UModifierComponent::OnRegister()
 
 #if WITH_EDITOR
 	{
-		// TODO: When Actor Components get general registration into TEDS, we can remove this and let the base classes handle it.
+		// TODO: When Actor Components get unconditional general registration into TEDS, we can remove this and let the base classes handle it
+		// (currently gated on TEDS.Feature.ActorCompatibility.ActorComponents.Enable).
 		using namespace UE::Editor::DataStorage;
 		ICompatibilityProvider* Storage = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 		if (Storage)
