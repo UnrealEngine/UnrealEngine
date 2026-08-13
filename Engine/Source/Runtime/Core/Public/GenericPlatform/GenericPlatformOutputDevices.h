@@ -6,7 +6,6 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatform.h"
-#include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 
 class FFeedbackContext;
@@ -47,5 +46,4 @@ private:
 	static TCHAR CachedAbsoluteFilename[AbsoluteFileNameMaxLength];
 
 	static void OnLogFileOpened(const TCHAR* Pathname);
-	static FCriticalSection LogFilenameLock;
 };

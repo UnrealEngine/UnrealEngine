@@ -1680,8 +1680,11 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 
 	// If we have a memory only log, make sure it's dumped to file before we attach it to the report
 #if !NO_LOGGING
+	// The redirector may already be destroyed when handling a fatal error raised during
+	// static destruction; the guarded accessor returns null once that has happened.
+	FOutputDeviceRedirector* LogRedirector = GetGlobalLogSingleton();
 	bool bMemoryOnly = FPlatformOutputDevices::GetLog()->IsMemoryOnly();
-	bool bBacklogEnabled = FOutputDeviceRedirector::Get()->HasBacklogForCrash();
+	bool bBacklogEnabled = LogRedirector && LogRedirector->HasBacklogForCrash();
 
 	if (bMemoryOnly || bBacklogEnabled)
 	{
@@ -1697,7 +1700,7 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 				FCrashBacklogOutputDevice Wrapper(LogFile.Get());
 				Wrapper.SetSuppressEventTag(!GCrashContextFormatEarlyCrashLog);
 				TGuardValue GuardPrintLogTimes(GPrintLogTimes, ELogTimes::SinceGStartTime);
-				GLog->SerializeBacklogForCrash(&Wrapper);
+				LogRedirector->SerializeBacklogForCrash(&Wrapper);
 			}
 
 			LogFile->Flush();
