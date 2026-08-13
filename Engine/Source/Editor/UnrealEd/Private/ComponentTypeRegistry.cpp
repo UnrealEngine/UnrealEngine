@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Engine/Blueprint.h"
 #include "Components/StaticMeshComponent.h"
@@ -777,12 +778,20 @@ FComponentTypeRegistry::FComponentTypeRegistry()
 
 	// Clear references when unloaded otherwise unload will fail and leak the object
 	GetBlueprintGraphBridge().OnBlueprintGeneratedClassUnloaded().AddRaw(this, &FComponentTypeRegistry::OnBlueprintGeneratedClassUnloaded);
+
+	// Unregister cross-module delegates in EnginePreExit, to avoid static destructor order problems
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FComponentTypeRegistry::UnregisterDelegates);
+}
+
+void FComponentTypeRegistry::UnregisterDelegates()
+{
+	FCoreUObjectDelegates::ReloadCompleteDelegate.RemoveAll(this);
+	GetBlueprintGraphBridge().OnBlueprintGeneratedClassUnloaded().RemoveAll(this);
 }
 
 FComponentTypeRegistry::~FComponentTypeRegistry()
 {
-	FCoreUObjectDelegates::ReloadCompleteDelegate.RemoveAll(this);
-	GetBlueprintGraphBridge().OnBlueprintGeneratedClassUnloaded().RemoveAll(this);
+	// Remove any cross-module delegates in UnregisterDelegates to avoid static destructor order issues.
 }
 
 void FComponentTypeRegistry::OnReloadComplete(EReloadCompleteReason Reason)

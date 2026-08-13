@@ -56,6 +56,11 @@ private:
 	void OnReloadComplete(EReloadCompleteReason Reason);
 	void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BlueprintGeneratedClass);
 
+	/**
+	 * Drops this object's cross-module delegate bindings. Bound to FCoreDelegates::OnEnginePreExit
+	 */
+	void UnregisterDelegates();
+
 private:
 	FComponentTypeRegistry();
 	~FComponentTypeRegistry();
