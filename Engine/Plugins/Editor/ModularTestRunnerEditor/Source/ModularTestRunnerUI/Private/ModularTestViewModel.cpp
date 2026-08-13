@@ -230,6 +230,8 @@ FModularTestViewModel::~FModularTestViewModel()
 	// The hub lazily resurrects after its module shuts down, so the instance is fetched fresh here rather than cached at bind.
 	FModularTestLiveEvents::Get().OnPhaseEvent.RemoveAll(this);
 
+	FModularTestConfigRegistry::Get().OnConfigsInvalidated().RemoveAll(this);
+
 	// A window closed mid-run takes its timeout intent with it; nothing else ever releases once the owner is gone, and that leak is the worse failure.
 	ReleaseAdvancedRunOptionOverrides();
 }
@@ -241,6 +243,7 @@ void FModularTestViewModel::Initialize()
 	FAutomationTestFramework::Get().OnTestStartEvent.AddSP(this, &FModularTestViewModel::OnTestStart);
 	FAutomationTestFramework::Get().OnTestEndEvent.AddSP(this, &FModularTestViewModel::OnTestEnd);
 	FModularTestLiveEvents::Get().OnPhaseEvent.AddSP(this, &FModularTestViewModel::HandlePhaseEvent);
+	FModularTestConfigRegistry::Get().OnConfigsInvalidated().AddSP(this, &FModularTestViewModel::HandleConfigsInvalidated);
 
 	// A persisted choice must apply before the first discovery; with none, mirror what the runtime already resolves and leave the override unset so the cmdline keeps deciding it.
 	EMTFBackend PersistedBackend = EMTFBackend::InProcess;
@@ -417,6 +420,42 @@ void FModularTestViewModel::ScheduleQueueAdvance()
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FModularTestViewModel::AdvanceQueueTick));
 }
 
+void FModularTestViewModel::HandleConfigsInvalidated()
+{
+	// A broadcast during Refresh's own scope is parked, not dropped; Refresh re-dispatches it after its guard releases.
+	if (bRefreshingFromRegistry)
+	{
+		bRegistryInvalidatedDuringRefresh = true;
+		return;
+	}
+
+	if (bRegistryRefreshScheduled)
+	{
+		return;
+	}
+
+	bRegistryRefreshScheduled = true;
+
+	// Editor boot and project open both invalidate once per mounted plugin; deferring collapses the burst into a single rebuild.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FModularTestViewModel::RefreshFromRegistryTick));
+}
+
+bool FModularTestViewModel::RefreshFromRegistryTick(float DeltaSeconds)
+{
+	// A rebuild would swap the tree out from under a run or an in-flight mount, so the tick keeps waiting rather than dropping the pending refresh.
+	if (Running || ModularTestRunnerUICore::IsAutomationDispatchBusyForUI() || FModularTestRunner::IsDiscovering() || IsMountInFlight())
+	{
+		return true;
+	}
+
+	// Cleared before Refresh so an invalidation parked during it can schedule a fresh pass; cleared after, the re-dispatch would early-return against this latch and the parked mount would be dropped.
+	bRegistryRefreshScheduled = false;
+
+	Refresh();
+
+	return false;
+}
+
 bool FModularTestViewModel::AdvanceQueueTick(float DeltaSeconds)
 {
 	bQueueAdvanceScheduled = false;
@@ -447,20 +486,35 @@ void FModularTestViewModel::Refresh(bool bResetCheckDefaults)
 	// A member, not a local, because the rebuild can complete async via RegisterMountedUnion.
 	bResetCheckDefaultsOnRebuild = bResetCheckDefaults;
 
-	// Refresh is the user asking for a re-scan, so it re-reads descriptors instead of serving whatever the registry cached.
-	FModularTestConfigRegistry::Get().Invalidate();
-
-	ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
-
-	ResetMountingItems();
-
-	if (MountedRefs.IsEmpty())
 	{
-		RebuildTree({}, {});
-		return;
+		// This function invalidates the registry itself, so its own broadcast must not be mistaken for an external mount and schedule another pass.
+		TGuardValue<bool> RefreshScope(bRefreshingFromRegistry, true);
+
+		// Refresh is the user asking for a re-scan, so it re-reads descriptors instead of serving whatever the registry cached.
+		FModularTestConfigRegistry::Get().Invalidate();
+
+		// The line above is our own broadcast; anything parked after this point is a real mount.
+		bRegistryInvalidatedDuringRefresh = false;
+
+		ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
+
+		ResetMountingItems();
+
+		if (MountedRefs.IsEmpty())
+		{
+			RebuildTree({}, {});
+		}
+		else
+		{
+			RegisterMountedUnion(NSLOCTEXT("ModularTestRunnerWindow", "RemountingTestPlugins", "Refreshing mounted test plugins..."));
+		}
 	}
 
-	RegisterMountedUnion(NSLOCTEXT("ModularTestRunnerWindow", "RemountingTestPlugins", "Refreshing mounted test plugins..."));
+	if (bRegistryInvalidatedDuringRefresh)
+	{
+		bRegistryInvalidatedDuringRefresh = false;
+		HandleConfigsInvalidated();
+	}
 }
 
 void FModularTestViewModel::ApplyCachedLoadability(FPluginItem& ParentItem, const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName)

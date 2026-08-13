@@ -21,6 +21,11 @@ public:
 	MODULARTESTRUNNER_API const FModularTestConfig* FindByParentPlugin(const FString& ParentName);
 	MODULARTESTRUNNER_API const TMap<FString, FModularTestConfig>& AllByParent();
 
+	DECLARE_MULTICAST_DELEGATE(FOnConfigsInvalidated);
+
+	// Fires synchronously on the game thread when Invalidate() drops a built index; an Invalidate that lands mid-build folds into the rebuild without firing. Handlers must defer their rebuild rather than re-entering Invalidate or the accessors from the callback.
+	MODULARTESTRUNNER_API FOnConfigsInvalidated& OnConfigsInvalidated();
+
 	~FModularTestConfigRegistry();
 
 private:
@@ -32,6 +37,8 @@ private:
 	void HookPluginManager();
 	void UnhookPluginManager();
 	void OnPluginEvent(IPlugin& Plugin);
+
+	FOnConfigsInvalidated OnConfigsInvalidatedEvent;
 
 	bool bBuilt = false;
 	bool bBuilding = false;

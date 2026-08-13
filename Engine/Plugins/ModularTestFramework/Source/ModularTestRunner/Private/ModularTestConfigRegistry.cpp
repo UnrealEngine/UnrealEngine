@@ -39,6 +39,8 @@ void FModularTestConfigRegistry::EnsureBuilt()
 	FSlowHeartBeatScope SuspendHeartBeat;
 	FDisableHitchDetectorScope SuspendGameThreadHitch;
 
+	bool bConsumedDeferredInvalidation = false;
+
 	do
 	{
 		bInvalidateRequested = false;
@@ -46,6 +48,8 @@ void FModularTestConfigRegistry::EnsureBuilt()
 		HookPluginManager();
 		RebuildIndexes();
 		bBuilding = false;
+
+		bConsumedDeferredInvalidation |= bInvalidateRequested;
 	}
 	while (bInvalidateRequested);
 
@@ -58,6 +62,17 @@ void FModularTestConfigRegistry::EnsureBuilt()
 	}
 
 	UE_LOGF(LogModularTest, Display, "[ModularTestConfig] Loaded %d config(s), %d entries.", ByParent.Num(), TotalEntries);
+
+	// A mid-build invalidation refreshes the data via the extra rebuild pass but deliberately does not notify: broadcasting from here would run listeners inside callers holding live pointers into ByParent, and the only way to invalidate mid-build is re-entering from RebuildIndexes, which parses descriptors without pumping and so never observes an external mount.
+	if (bConsumedDeferredInvalidation)
+	{
+		UE_LOGF(LogModularTest, Verbose, "[ModularTestConfig] Deferred invalidation consumed by rebuild.");
+	}
+}
+
+FModularTestConfigRegistry::FOnConfigsInvalidated& FModularTestConfigRegistry::OnConfigsInvalidated()
+{
+	return OnConfigsInvalidatedEvent;
 }
 
 void FModularTestConfigRegistry::Invalidate()
@@ -72,6 +87,8 @@ void FModularTestConfigRegistry::Invalidate()
 
 	bBuilt = false;
 	ByParent.Reset();
+
+	OnConfigsInvalidatedEvent.Broadcast();
 }
 
 void FModularTestConfigRegistry::RebuildIndexes()

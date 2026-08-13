@@ -129,6 +129,10 @@ private:
 	MODULARTESTRUNNERUI_API void HandlePhaseEvent(const FModularTestPhaseEvent& Event);
 	void ScheduleQueueAdvance();
 	MODULARTESTRUNNERUI_API bool AdvanceQueueTick(float DeltaSeconds);
+
+	// Opening a project mounts plugins in bursts, so the rebuild is deferred one tick and collapsed instead of running per mount.
+	void HandleConfigsInvalidated();
+	bool RefreshFromRegistryTick(float DeltaSeconds);
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
@@ -166,6 +170,9 @@ private:
 	bool bRunBoundarySeen = false;
 	bool bQueueAdvanceScheduled = false;
 	bool bOverrideReleaseArmed = false;
+	bool bRegistryRefreshScheduled = false;
+	bool bRefreshingFromRegistry = false;
+	bool bRegistryInvalidatedDuringRefresh = false;
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
