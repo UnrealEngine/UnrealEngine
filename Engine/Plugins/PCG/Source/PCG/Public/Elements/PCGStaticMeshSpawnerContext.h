@@ -12,25 +12,10 @@
 class AActor;
 class UPCGSpatialData;
 
-struct FPCGInstancesAndWeights
-{
-	TArray<TArray<FPCGMeshInstanceList>> MeshInstances;
-	TArray<int> CumulativeWeights;
-};
-
 USTRUCT(BlueprintType)
 struct FPCGStaticMeshSpawnerContext : public FPCGMeshSpawnerContextBase
 {
 	GENERATED_BODY()
-
-	// Used in weighted selector
-	TArray<TArray<FPCGMeshInstanceList>> WeightedMeshInstances;
-
-	// Used in the weighted by category selector
-	TMap<PCGMetadataValueKey, FPCGInstancesAndWeights> CategoryEntryToInstancesAndWeights;
-
-	// Used for mesh property overrides
-	TArray<FPCGSoftISMComponentDescriptor> OverriddenDescriptors;
 
 	// Keeping track of all touched resources to allow for correct cleanup on abort
 	TSet<TWeakObjectPtr<UPCGManagedISMComponent>> TouchedResources;
@@ -47,6 +32,4 @@ struct FPCGStaticMeshSpawnerContext : public FPCGMeshSpawnerContextBase
 
 	// information about all the resources used per input (data crc) by this spawner for this execution
 	TMap<uint32, FResourceReuseInfo> DataCrcToUsedResources;
-
-	PCG_API virtual void ResetInputIterationData() override;
 };

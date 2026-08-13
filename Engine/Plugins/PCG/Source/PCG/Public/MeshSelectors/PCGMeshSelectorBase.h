@@ -31,6 +31,7 @@ struct FPCGMeshInstanceList
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	PCG_API explicit FPCGMeshInstanceList(const FPCGSoftISMComponentDescriptor& InDescriptor);
 	PCG_API explicit FPCGMeshInstanceList(const FPCGSoftSkinnedMeshComponentDescriptor& InDescriptor);
+	PCG_API explicit FPCGMeshInstanceList(const TInstancedStruct<FPCGMeshDescriptorWrapperBase>& InDescriptorWrapper);
 
 	FPCGMeshInstanceList() = default;
 	~FPCGMeshInstanceList() = default;

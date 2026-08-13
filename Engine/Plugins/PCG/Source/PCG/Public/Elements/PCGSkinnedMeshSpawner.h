@@ -34,12 +34,17 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	UE_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const override;
 #endif
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	UE_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
+
+	// ~Begin UPCGMeshSpawnerSettingsBase interface
+	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGSkinnedMeshDescriptorWrapper::StaticStruct(); }
+	// ~End UPCGMeshSpawnerSettingsBase interface
 
 public:
 	// ~Begin UObject interface
@@ -50,15 +55,20 @@ public:
 	// ~End UObject interface
 #endif
 
-public:
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = MeshSelector)
-	TObjectPtr<UPCGSkinnedMeshSelector> MeshSelectorParameters;
-
 protected:
+#if WITH_EDITOR
 	void MigrateLegacyInstancePacker();
+	void MigrateLegacyMeshSelector();
+#endif // WITH_EDITOR
 
 public:
 	// Deprecated section
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Use MeshSelector instead.")
+	UPROPERTY(BlueprintReadOnly, Instanced, Category = MeshSelector, meta = (DeprecatedProperty, DeprecationMessage = "Use MeshSelector instead."))
+	TObjectPtr<UPCGSkinnedMeshSelector> MeshSelectorParameters;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(6.0, "SkinnedMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead.")
 	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (DeprecatedProperty, DeprecationMessage = "SkinnedMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead."))

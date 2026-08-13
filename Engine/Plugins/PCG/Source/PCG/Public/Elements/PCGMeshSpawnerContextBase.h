@@ -6,9 +6,11 @@
 #include "PCGCrc.h"
 #include "Async/PCGAsyncLoadingContext.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGMetadataCommon.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "PCGMeshSpawnerContextBase.generated.h"
 
@@ -16,6 +18,12 @@ class AActor;
 class UObject;
 class UPCGBasePointData;
 class UPCGSpatialData;
+
+struct FPCGInstancesAndWeights
+{
+	TArray<TArray<FPCGMeshInstanceList>> MeshInstances;
+	TArray<int> CumulativeWeights;
+};
 
 /** Shared base context for mesh spawners. */
 USTRUCT(BlueprintType)
@@ -44,7 +52,7 @@ public:
 	TArray<FPackedInstanceListData> MeshInstancesData;
 
 public:
-	PCG_API virtual void ResetInputIterationData();
+	PCG_API void ResetInputIterationData();
 
 public:
 	// Index of input in the context (for selection)
@@ -75,7 +83,18 @@ public:
 
 	// Used in the weighted selectors
 	TArray<int32> CumulativeWeights;
+	TArray<TArray<FPCGMeshInstanceList>> WeightedMeshInstances;
+	TMap<PCGMetadataValueKey, FPCGInstancesAndWeights> CategoryEntryToInstancesAndWeights;
+	PCGMetadataValueKey CategoryDefaultValueKey = PCGDefaultValueKey;
+	bool bHasCategoryDefaultValueKey = false;
+
+	// Per-point animation sequence index
+	TArray<int32> PointAnimationValues;
+	bool bAnimSelectionExtracted = false;
 
 	// Used for mesh property overrides.
 	TArray<TArray<int32>> AttributeOverridePartition;
+
+	// One descriptor per overridden attribute partition.
+	TArray<TInstancedStruct<FPCGMeshDescriptorWrapperBase>> OverriddenDescriptors;
 };

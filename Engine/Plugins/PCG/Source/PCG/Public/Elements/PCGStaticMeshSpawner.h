@@ -42,6 +42,15 @@ public:
 	int32 GetCullingCellSize() const;
 
 protected:
+	// ~Begin UPCGMeshSpawnerSettingsBase interface
+	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGStaticMeshDescriptorWrapper::StaticStruct(); }
+
+#if WITH_EDITOR
+	// @todo_pcg: Migrate to the new mesh selector struct.
+	virtual bool DisplayMeshSelector() const override { return false; }
+#endif // WITH_EDITOR
+	// ~End UPCGMeshSpawnerSettingsBase interface
+
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	UE_API virtual FPCGElementPtr CreateElement() const override;
 #if WITH_EDITOR
@@ -72,10 +81,6 @@ public:
 	/** Allows PCG to make some changes on the descriptors as situation arises (using ISM instead of HISM for nanite meshes, etc.) */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = MeshSelector)
 	bool bAllowDescriptorChanges = true;
-
-	/** Attribute name to store mesh SoftObjectPaths inside if the output pin is connected. Note: Will overwrite existing data if the attribute name already exists. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	FName OutAttributeName = NAME_None;
 
 	/** Controls whether instances stemming from different data can end up in the same ISM. Performance warning if set to false. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))

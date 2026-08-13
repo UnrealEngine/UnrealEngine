@@ -17,6 +17,7 @@
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
 #include "ShaderCompilerCore.h"
@@ -121,6 +122,15 @@ bool UPCGSkinnedMeshSpawnerKernel::PerformStaticValidation()
 	}
 
 	const UPCGSkinnedMeshSpawnerSettings* SMSettings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetSettings());
+
+	// @todo_pcg: Support the remaining selectors on the GPU.
+	if (!SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
+	{
+#if PCG_KERNEL_LOGGING_ENABLED
+		AddStaticLogEntry(LOCTEXT("UnsupportedMeshSelector", "Selected mesh selector does not support GPU execution. Only 'By Attribute' is supported."), EPCGKernelLogVerbosity::Error);
+#endif
+		return false;
+	}
 
 	// Currently instance packers must be able to specify a full list of attribute names upfront, to build the attribute table at compile time.
 	// TODO: We should be able to augment a static attribute table with new attributes at execution time, which will allow other types like regex.

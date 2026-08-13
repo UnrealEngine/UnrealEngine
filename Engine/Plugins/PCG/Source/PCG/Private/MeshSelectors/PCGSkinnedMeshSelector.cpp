@@ -13,12 +13,15 @@
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "Algo/AnyOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSelector)
 
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshSelector"
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace PCGSkinnedMeshSelector
 {
@@ -172,11 +175,14 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 			}
 		}
 
-		// Set the descriptors to match the partition count. Uninitialized, because it will be copied from the template below
+		// Set the descriptors to match the partition count, each seeded from the template.
 		Context.OverriddenDescriptors.Reserve(Context.AttributeOverridePartition.Num());
 		for (int I = 0; I < Context.AttributeOverridePartition.Num(); ++I)
 		{
-			FPCGSoftSkinnedMeshComponentDescriptor& Descriptor = Context.OverriddenDescriptors.Add_GetRef(TemplateDescriptor);
+			TInstancedStruct<FPCGMeshDescriptorWrapperBase>& Holder = Context.OverriddenDescriptors.Emplace_GetRef();
+			Holder.InitializeAs<FPCGSkinnedMeshDescriptorWrapper>(TemplateDescriptor);
+
+			FPCGSoftSkinnedMeshComponentDescriptor& Descriptor = Holder.GetMutable<FPCGSkinnedMeshDescriptorWrapper>().Descriptor;
 
 			// If partition is empty (which can happen, esp. for the default partition on the default value, we'll just skip it here.
 			if (Context.AttributeOverridePartition[I].IsEmpty())
@@ -238,7 +244,7 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 		{
 			const int32 PartitionIndex = CurrentPartitionIndex++;
 			TArray<int32>& Partition = Context.AttributeOverridePartition[PartitionIndex];
-			const FPCGSoftSkinnedMeshComponentDescriptor& CurrentPartitionDescriptor = Context.OverriddenDescriptors[PartitionIndex];
+			const FPCGSoftSkinnedMeshComponentDescriptor& CurrentPartitionDescriptor = Context.OverriddenDescriptors[PartitionIndex].Get<FPCGSkinnedMeshDescriptorWrapper>().Descriptor;
 			
 			if (Partition.IsEmpty() || CurrentPartitionDescriptor.SkinnedAsset.IsNull())
 			{
@@ -372,7 +378,6 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 	return CurrentPartitionIndex == Context.AttributeOverridePartition.Num();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // deprecated
 bool UPCGSkinnedMeshSelector::SelectInstances(
 	FPCGSkinnedMeshSpawnerContext& Context,
@@ -405,6 +410,7 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 
 	return bIsDone;
 }
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

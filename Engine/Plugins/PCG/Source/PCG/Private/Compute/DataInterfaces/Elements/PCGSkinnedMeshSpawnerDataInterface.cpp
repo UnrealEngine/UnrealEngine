@@ -15,7 +15,8 @@
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGSkinnedMeshSpawnerKernel.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
-#include "MeshSelectors/PCGSkinnedMeshSelector.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "Helpers/PCGActorHelpers.h"
 
 #include "SceneDefinitions.h"
@@ -55,7 +56,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 	// Obtain index of analysis data that we need to read back.
 	if (AnalysisDataIndex == INDEX_NONE)
 	{
-		if (!ensure(Settings->MeshSelectorParameters))
+		if (!ensure(Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>()))
 		{
 			// Non by-attribute selection does not need to do any readbacks.
 			return true;
@@ -145,9 +146,11 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		return true;
 	}
 
-	if (SelectorAttributeId == INDEX_NONE && ensure(Settings->MeshSelectorParameters))
+	const FPCGMeshSelectorByAttributeStruct* Selector = Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
+
+	if (SelectorAttributeId == INDEX_NONE && ensure(Selector))
 	{
-		ResolveSelectorAttributeId(Context, InBinding, Settings->MeshSelectorParameters->MeshAttribute.GetName(), /*bAllowIntegerSelector=*/false);
+		ResolveSelectorAttributeId(Context, InBinding, Selector->MeshAttribute.GetName(), /*bAllowIntegerSelector=*/false);
 
 		if (SelectorAttributeId == INDEX_NONE)
 		{
@@ -268,7 +271,9 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
 	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTypedExecutionTarget<AActor>();
-	if (!ensure(Settings->MeshSelectorParameters) || !ensure(TargetActor))
+	const FPCGMeshSelectorByAttributeStruct* Selector = Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
+
+	if (!ensure(Selector) || !ensure(TargetActor))
 	{
 		return;
 	}
@@ -305,9 +310,9 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		ValidateAndComputeCustomFloatPacking(InContext, InputDataDesc, AttributeSelectors.GetValue());
 	}
 
-	if (Settings->MeshSelectorParameters)
+	if (Selector)
 	{
-		const FName SelectorName = Settings->MeshSelectorParameters->MeshAttribute.GetName();
+		const FName SelectorName = Selector->MeshAttribute.GetName();
 
 		// Compute how many instances we expect for each mesh, if we do not already have the answer from analysis.
 		if (StringKeyToInstanceCount.IsEmpty())
@@ -378,7 +383,11 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 
 			FPCGSoftSkinnedMeshComponentDescriptor Descriptor{};
 
-			Descriptor = Settings->MeshSelectorParameters->TemplateDescriptor;
+			if (const FPCGSkinnedMeshDescriptorWrapper* TemplateWrapper = Selector->TemplateDescriptor.GetPtr<FPCGSkinnedMeshDescriptorWrapper>())
+			{
+				Descriptor = TemplateWrapper->Descriptor;
+			}
+
 			Descriptor.bIsInstanceDataGPUOnly = true;
 			Descriptor.PrimitiveBoundsOverride = SourceComponent->GetGridBounds();
 			Descriptor.NumInstancesGPUOnly = StringKeyAndInstanceCount.Value;

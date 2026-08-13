@@ -97,15 +97,24 @@ struct FPCGSkinnedMeshComponentBuilderParams
 
 	FPCGSoftSkinnedMeshComponentDescriptor Descriptor;
 	int32 NumCustomDataFloats = 0;
+	TConstArrayView<float> CustomPrimitiveData;
 	FPCGCrc SettingsCrc;
 	bool bTransient = false;
 
 	friend inline uint32 GetTypeHash(const FPCGSkinnedMeshComponentBuilderParams& Key)
 	{
-		return HashCombine(GetTypeHash(Key.Descriptor), 1 + Key.NumCustomDataFloats);
+		uint32 Result = HashCombine(GetTypeHash(Key.Descriptor), 1 + Key.NumCustomDataFloats);
+		Result = GetArrayHash(Key.CustomPrimitiveData.GetData(), Key.CustomPrimitiveData.Num(), Result);
+
+		return Result;
 	}
 
-	inline bool operator==(const FPCGSkinnedMeshComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats; }
+	inline bool operator==(const FPCGSkinnedMeshComponentBuilderParams& Other) const
+	{
+		return Descriptor == Other.Descriptor
+			&& NumCustomDataFloats == Other.NumCustomDataFloats
+			&& Algo::Compare(CustomPrimitiveData, Other.CustomPrimitiveData);
+	}
 };
 
 struct FPCGSplineMeshComponentBuilderParameters

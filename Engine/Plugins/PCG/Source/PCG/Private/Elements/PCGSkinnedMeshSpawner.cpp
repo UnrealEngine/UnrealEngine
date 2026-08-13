@@ -20,6 +20,7 @@
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerByRegex.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
+#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
 #include "Animation/TransformProviderData.h"
@@ -38,12 +39,9 @@
 
 UPCGSkinnedMeshSpawnerSettings::UPCGSkinnedMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
-	// Implementation note: this should not have been done here (it should have been null), as it causes issues with copy & paste
-	// when the thing to paste does not have that class for its instance.
-	// However, removing it makes it that any object actually using the instance created by default would be lost.
 	if (!this->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		MeshSelectorParameters = ObjectInitializer.CreateDefaultSubobject<UPCGSkinnedMeshSelector>(this, TEXT("DefaultSelectorInstance"));
+		SetMeshSelector<FPCGMeshSelectorByAttributeStruct>();
 	}
 }
 
@@ -63,13 +61,13 @@ void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& In
 	SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
-	if (const UPCGSkinnedMeshSelector* Selector = Cast<UPCGSkinnedMeshSelector>(MeshSelectorParameters); ensure(Selector))
+	if (const FPCGMeshSelectorByAttributeStruct* Selector = MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
 	{
 		// Don't wire count kernel to node output pin, wire manually to the spawner kernel below.
 		CreateParams.NodeOutputPinsToWire.Empty();
 
 		UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-		CountKernel->SetAttributeName(MeshSelectorParameters->MeshAttribute.GetName());
+		CountKernel->SetAttributeName(Selector->MeshAttribute.GetName());
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
 		CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
@@ -88,6 +86,19 @@ void UPCGSkinnedMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	check(InOutNode);
 	Super::ApplyDeprecation(InOutNode);
 }
+
+EPCGChangeType UPCGSkinnedMeshSpawnerSettings::GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyChangedEvent);
+
+	// Mesh selectors can drive node pins.
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, MeshSelector))
+	{
+		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
 #endif
 
 TArray<FPCGPinProperties> UPCGSkinnedMeshSpawnerSettings::InputPinProperties() const
@@ -99,6 +110,11 @@ TArray<FPCGPinProperties> UPCGSkinnedMeshSpawnerSettings::InputPinProperties() c
 	TArray<FPCGPinProperties> Properties;
 	FPCGPinProperties& InputPinProperty = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point, bAllowMultipleConnections);
 	InputPinProperty.SetRequiredPin();
+
+	if (const FPCGMeshSelectorStructBase* Selector = GetMeshSelector())
+	{
+		Selector->AddInputPins(Properties);
+	}
 
 	return Properties;
 }
@@ -121,9 +137,9 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings);
 
-	if (!Settings->MeshSelectorParameters)
+	if (!Settings->GetMeshSelector())
 	{
-		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidMeshSelectorInstance", "Invalid MeshSelector instance, try reselecting the MeshSelector type"));
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidMeshSelectorInstance", "No mesh selector is set on the Skinned Mesh Spawner"));
 		return true;
 	}
 
@@ -249,6 +265,17 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 				InitializeFromDataParams.bInheritSpatialData = false;
 				OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
+				OutputPointData->SetNumPoints(PointData->GetNumPoints());
+				OutputPointData->AllocateProperties(PointData->GetAllocatedProperties());
+
+				if (OutputPointData->Metadata->HasAttribute(Settings->OutAttributeName))
+				{
+					OutputPointData->Metadata->DeleteAttribute(Settings->OutAttributeName);
+					PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("AttributeOverwritten", "Metadata attribute '{0}' is being overwritten in the output data"), FText::FromName(Settings->OutAttributeName)));
+				}
+
+				OutputPointData->Metadata->CreateStringAttribute(Settings->OutAttributeName, FName(NAME_None).ToString(), /*bAllowsInterpolation=*/false);
+
 				Output.Data = OutputPointData;
 				check(!Context->CurrentOutputPointData);
 				Context->CurrentOutputPointData = OutputPointData;
@@ -268,7 +295,9 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		{
 			check(Context->CurrentPointData);
 			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Last();
-			Context->bSelectionDone = Settings->MeshSelectorParameters->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, InstanceListData.MeshInstances, Context->CurrentOutputPointData);
+			const FPCGMeshSelectorStructBase* Selector = Settings->GetMeshSelector();
+			check(Selector);
+			Context->bSelectionDone = Selector->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, InstanceListData.MeshInstances, Context->CurrentOutputPointData);
 		}
 
 		if (!Context->bSelectionDone)
@@ -541,6 +570,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	FPCGSkinnedMeshComponentBuilderParams Params;
 	Params.Descriptor = Descriptor;
 	Params.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
+	Params.CustomPrimitiveData = MakeConstArrayView(InstanceList.CustomPrimitiveData);
 
 	// If the root actor we're binding to is movable, then the component should be movable by default
 	if (USceneComponent* SceneComponent = TargetActor->GetRootComponent())
@@ -682,16 +712,15 @@ void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 
 	const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional;
 
-	if (!MeshSelectorParameters)
-	{
-		MeshSelectorParameters = NewObject<UPCGSkinnedMeshSelector>(this, UPCGSkinnedMeshSelector::StaticClass(), NAME_None, GetMaskedFlags(RF_PropagateToSubObjects));
-	}
-	else
-	{
-		MeshSelectorParameters->SetFlags(Flags);
-	}
+#if WITH_EDITOR
+	MigrateLegacyMeshSelector();
+#endif // WITH_EDITOR
 
+	PostLoadMeshSelector();
+
+#if WITH_EDITOR
 	MigrateLegacyInstancePacker();
+#endif // WITH_EDITOR
 
 	if (!InstancePackerParameters)
 	{
@@ -702,6 +731,7 @@ void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 		InstancePackerParameters->SetFlags(Flags);
 	}
 
+#if WITH_EDITOR
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!SkinnedMeshComponentPropertyOverrides.IsEmpty())
 	{
@@ -709,6 +739,7 @@ void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 		SkinnedMeshComponentPropertyOverrides.Reset();
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -716,11 +747,13 @@ void UPCGSkinnedMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEven
 {
 	if (PropertyChangedEvent.Property)
 	{
-		const FName& PropertyName = PropertyChangedEvent.Property->GetFName();
-
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
 		{
 			RefreshInstancePacker();
+		}
+		else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, MeshSelector))
+		{
+			RefreshMeshSelectorState();
 		}
 	}
 
@@ -732,6 +765,29 @@ bool UPCGSkinnedMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) 
 	return Super::CanEditChange(InProperty);
 }
 #endif
+
+#if WITH_EDITOR
+void UPCGSkinnedMeshSpawnerSettings::MigrateLegacyMeshSelector()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!MeshSelectorParameters)
+	{
+		return;
+	}
+
+	FPCGMeshSelectorByAttributeStruct Selector;
+	Selector.MeshAttribute = MeshSelectorParameters->MeshAttribute;
+	Selector.SequenceIndexAttribute = MeshSelectorParameters->SequenceIndexAttribute;
+	Selector.bUseAttributeMaterialOverrides = MeshSelectorParameters->bUseAttributeMaterialOverrides;
+	Selector.MaterialOverrideAttributes = MeshSelectorParameters->MaterialOverrideAttributes;
+	Selector.TemplateDescriptor.InitializeAs<FPCGSkinnedMeshDescriptorWrapper>(MeshSelectorParameters->TemplateDescriptor);
+
+	// Overwrites whatever the constructor defaulted: the legacy selector is the authored data.
+	MeshSelector.InitializeAs<FPCGMeshSelectorByAttributeStruct>(MoveTemp(Selector));
+
+	MeshSelectorParameters = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
 void UPCGSkinnedMeshSpawnerSettings::MigrateLegacyInstancePacker()
 {
@@ -778,5 +834,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	InstanceDataPackerParameters = nullptr;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

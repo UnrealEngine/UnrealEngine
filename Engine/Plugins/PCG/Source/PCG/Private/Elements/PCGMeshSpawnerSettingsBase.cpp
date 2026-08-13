@@ -8,6 +8,34 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerSettingsBase)
 
+const FPCGMeshSelectorStructBase* UPCGMeshSpawnerSettingsBase::GetMeshSelector() const
+{
+	return MeshSelector.GetPtr<FPCGMeshSelectorStructBase>();
+}
+
+void UPCGMeshSpawnerSettingsBase::PostLoadMeshSelector()
+{
+	if (FPCGMeshSelectorStructBase* Selector = MeshSelector.GetMutablePtr<FPCGMeshSelectorStructBase>())
+	{
+		Selector->PostLoadFixup(this);
+	}
+
+	RefreshMeshSelectorState();
+}
+
+void UPCGMeshSpawnerSettingsBase::RefreshMeshSelectorState()
+{
+	if (FPCGMeshSelectorStructBase* Selector = MeshSelector.GetMutablePtr<FPCGMeshSelectorStructBase>())
+	{
+		// Descriptors have no type picker of their own, so newly added entries arrive unset and only get a type here.
+		Selector->SetDescriptorTypes(GetMeshDescriptorWrapperStruct());
+
+#if WITH_EDITOR
+		Selector->RefreshDisplayNames();
+#endif // WITH_EDITOR
+	}
+}
+
 void UPCGMeshSpawnerSettingsBase::SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType)
 {
 	if (!InstancePackerParameters || InInstancePackerType != InstancePackerType)

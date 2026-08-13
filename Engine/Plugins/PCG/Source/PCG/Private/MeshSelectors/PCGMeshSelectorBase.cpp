@@ -19,6 +19,11 @@ FPCGMeshInstanceList::FPCGMeshInstanceList(const FPCGSoftSkinnedMeshComponentDes
 {
 	DescriptorWrapper.InitializeAs<FPCGSkinnedMeshDescriptorWrapper>(InDescriptor);
 }
+
+FPCGMeshInstanceList::FPCGMeshInstanceList(const TInstancedStruct<FPCGMeshDescriptorWrapperBase>& InDescriptorWrapper)
+	: DescriptorWrapper(InDescriptorWrapper)
+{
+}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UPCGMeshSelectorBase::SelectMeshInstances(

@@ -12,6 +12,7 @@
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "Algo/AnyOf.h"
 #include "Engine/StaticMesh.h"
@@ -214,11 +215,14 @@ bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 			Context.AttributeOverridePartition = PCGMetadataPartitionCommon::AttributeGenericPartition(InPointData, ValidSelectorOverrides, &Context, Settings->bSilenceOverrideAttributeNotFoundErrors);
 		}
 
-		// Set the descriptors to match the partition count. Uninitialized, because it will be copied from the template below
+		// Set the descriptors to match the partition count, each seeded from the template.
 		Context.OverriddenDescriptors.Reserve(Context.AttributeOverridePartition.Num());
 		for (int I = 0; I < Context.AttributeOverridePartition.Num(); ++I)
 		{
-			FPCGSoftISMComponentDescriptor& Descriptor = Context.OverriddenDescriptors.Add_GetRef(TemplateDescriptor);
+			TInstancedStruct<FPCGMeshDescriptorWrapperBase>& Holder = Context.OverriddenDescriptors.Emplace_GetRef();
+			Holder.InitializeAs<FPCGStaticMeshDescriptorWrapper>(TemplateDescriptor);
+
+			FPCGSoftISMComponentDescriptor& Descriptor = Holder.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor;
 
 			// If partition is empty (which can happen, esp. for the default partition on the default value, we'll just skip it here.
 			if (Context.AttributeOverridePartition[I].IsEmpty())
@@ -257,7 +261,7 @@ bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 		{
 			const int32 PartitionIndex = CurrentPartitionIndex++;
 			TArray<int32>& Partition = Context.AttributeOverridePartition[PartitionIndex];
-			const FPCGSoftISMComponentDescriptor& CurrentPartitionDescriptor = Context.OverriddenDescriptors[PartitionIndex];
+			const FPCGSoftISMComponentDescriptor& CurrentPartitionDescriptor = Context.OverriddenDescriptors[PartitionIndex].Get<FPCGStaticMeshDescriptorWrapper>().Descriptor;
 			
 			if (Partition.IsEmpty() || CurrentPartitionDescriptor.StaticMesh.IsNull())
 			{

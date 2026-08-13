@@ -18,5 +18,12 @@ void FPCGMeshSpawnerContextBase::ResetInputIterationData()
 	CurrentWriteIndex = 0;
 	MeshToValueKey.Reset();
 	CumulativeWeights.Reset();
+	WeightedMeshInstances.Reset();
+	CategoryEntryToInstancesAndWeights.Reset();
+	CategoryDefaultValueKey = PCGDefaultValueKey;
+	bHasCategoryDefaultValueKey = false;
+	PointAnimationValues.Reset();
+	bAnimSelectionExtracted = false;
 	AttributeOverridePartition.Reset();
+	OverriddenDescriptors.Reset();
 }
