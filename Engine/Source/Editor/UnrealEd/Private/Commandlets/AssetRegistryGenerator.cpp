@@ -1952,9 +1952,23 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 	if (bGenerateChunks)
 	{
 		TSet<FName> AdditionalUncookedDependenciesForChunkSearch;
+
 		TSet<FName> ProcessedPackages;
 		ProcessedPackages.Reserve(CookedPackages.Num());
 		TArray<FName> PackagesToProcess = CookedPackages.Array();
+		// TSet.Append does a tight grow and would reallocate on every call, so presize our appended-to TSet to a
+		// good first estimate and Reserve ourselves rather than letting Append do it.
+		AdditionalUncookedDependenciesForChunkSearch.Reserve(CookedPackages.Num());
+		auto AppendWithSlack = [](TSet<FName>& Set, const TArray<FName>& NewElements)
+			{
+				if (Set.Num() + NewElements.Num() > Set.Max())
+				{
+					Set.Reserve(FMath::Max(Set.Num() * 2, Set.Num() + NewElements.Num()));
+				}
+				Set.Append(NewElements);
+			};
+
+		TArray<FName> Dependencies;
 		while (PackagesToProcess.Num() > 0)
 		{
 			const FName PackageName = PackagesToProcess[0];
@@ -1964,11 +1978,11 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 				continue;
 			}
 
-			TArray<FName> Dependencies;
+			Dependencies.Reset();
 			AssetRegistry.GetDependencies(PackageName, Dependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
 			AssetRegistry.GetDependencies(PackageName, Dependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Build);
 
-			AdditionalUncookedDependenciesForChunkSearch.Append(Dependencies);
+			AppendWithSlack(AdditionalUncookedDependenciesForChunkSearch, Dependencies);
 			PackagesToProcess.Append(Dependencies);
 			ProcessedPackages.Add(PackageName);
 		}
