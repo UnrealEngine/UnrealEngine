@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.Metrics;
+using System.IO;
 using System.Net;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -16,12 +19,28 @@ namespace HordeServer.Server
 	/// Middleware that logs any unhandled exception and then rethrows it,
 	/// so upstream handlers (developer exception page, exception filters, etc.) still see it.
 	/// </summary>
-	public sealed class ExceptionLoggingMiddleware(RequestDelegate next, ILogger<ExceptionLoggingMiddleware> logger)
+	public sealed class ExceptionLoggingMiddleware
 	{
+		const string ExceptionTypeTag = "exception.type";
+
+		readonly RequestDelegate _next;
+		readonly ILogger<ExceptionLoggingMiddleware> _logger;
+		readonly Counter<int> _requestAbortedCounter;
+
 		/// <summary>
 		/// Name of key to store in HttpContext to track if an exception has been logged
 		/// </summary>
 		public const string LoggedContextKey = "ExceptionLogged"; 
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public ExceptionLoggingMiddleware(RequestDelegate next, Meter meter, ILogger<ExceptionLoggingMiddleware> logger)
+		{
+			_next = next;
+			_logger = logger;
+			_requestAbortedCounter = meter.CreateCounter<int>("horde.http.request_aborted", description: "Number of exceptions excluded from error logging because the client aborted the request.");
+		}
 		
 		/// <summary>
 		/// Invokes the next middleware and logs any unhandled exception with request method, path, and trace identifier for correlation.
@@ -33,11 +52,19 @@ namespace HordeServer.Server
 		{
 			try
 			{
-				await next(context);
+				await _next(context);
 			}
 			catch (Exception ex)
 			{
-				logger.LogError(ex, "Unhandled exception for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
+				// Keep this predicate in sync with ASP.NET's ExceptionHandlerMiddlewareImpl. Client-aborted requests
+				// are expected and should not be reported as server errors.
+				if ((ex is OperationCanceledException || ex is IOException) && context.RequestAborted.IsCancellationRequested)
+				{
+					_requestAbortedCounter.Add(1, new KeyValuePair<string, object?>(ExceptionTypeTag, ex.GetType().FullName ?? ex.GetType().Name));
+					throw;
+				}
+
+				_logger.LogError(ex, "Unhandled exception for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
 				context.Items[LoggedContextKey] = true;
 				throw;
 			}
