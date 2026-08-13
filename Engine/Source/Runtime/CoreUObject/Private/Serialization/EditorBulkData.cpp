@@ -658,8 +658,8 @@ static FGuid CreateUniqueGuid(const FGuid& NonUniqueGuid, const UObject* Owner, 
 	}
 	else
 	{
-		UE_LOGF(LogSerialization, Warning,
-			"CreateFromBulkData received an invalid FGuid. A temporary one will be generated until the package is next re-saved! Package: '%ls'",
+		UE_CLOGF(Owner != nullptr, LogSerialization, Warning,
+			"CreateUniqueGuid received an invalid FGuid. A temporary one will be generated until the package is next re-saved! Package: '%ls'",
 			DebugName);
 		return FGuid::NewGuid();
 	}
