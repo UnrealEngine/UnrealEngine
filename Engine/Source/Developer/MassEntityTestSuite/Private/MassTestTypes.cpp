@@ -208,19 +208,13 @@ void FMassTestPhaseTickTask::DoTask(ENamedThreads::Type CurrentThread, const FGr
 //----------------------------------------------------------------------//
 void FMassTestProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>& InEntityManager)
 {
-	EntityManager = InEntityManager;
+	// a null entity manager would silently disarm execution, turning every test driven by this manager into
+	// a vacuous pass - fail loudly at the wiring site instead
+	check(InEntityManager);
 
-	OnNewArchetypeHandle = EntityManager->GetOnNewArchetypeEvent().AddRaw(this, &FMassTestProcessingPhaseManager::OnNewArchetype);
-
-	// at this point FMassProcessingPhaseManager would call EnableTickFunctions if a world was available
-	// here we're skipping it on purpose
-
-	bIsAllowedToTick = true;
-}
-
-void FMassTestProcessingPhaseManager::OnNewArchetype(const FMassArchetypeHandle& NewArchetype)
-{
-	FMassProcessingPhaseManager::OnNewArchetype(NewArchetype);
+	// binding the entity manager directly on the coordinator arms execution without engaging
+	// FMassProcessingPhaseManager::Start's world-based tick function registration
+	GetPhaseCoordinator().SetEntityManager(InEntityManager);
 }
 
 } // namespace UE::Mass::Testing

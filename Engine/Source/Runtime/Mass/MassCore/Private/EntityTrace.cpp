@@ -311,6 +311,22 @@ void FMassTrace::OnPhaseEnd(uint64 PhaseId)
 	}
 }
 
+void FMassTrace::OnPhaseBegin(const FName PhaseName)
+{
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
+	{
+		OutputBeginPhaseRegion(*FNameBuilder(PhaseName));
+	}
+}
+
+void FMassTrace::OnPhaseEnd(const FName PhaseName)
+{
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
+	{
+		OutputEndPhaseRegion(*FNameBuilder(PhaseName));
+	}
+}
+
 uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor)
 {
 	TArray<uint64> FragmentsScratch;

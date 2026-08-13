@@ -314,7 +314,6 @@ private:
 struct FMassLLTProcessingPhaseManager : public FMassProcessingPhaseManager
 {
 	void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
-	void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
 };
 
 //-----------------------------------------------------------------------------

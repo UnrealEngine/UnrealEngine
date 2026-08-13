@@ -276,17 +276,13 @@ void FMassLLTPhaseTickTask::DoTask(ENamedThreads::Type CurrentThread, const FGra
 //----------------------------------------------------------------------//
 void FMassLLTProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>& InEntityManager)
 {
-	EntityManager = InEntityManager;
+	// a null entity manager would silently disarm execution, turning every test driven by this manager into
+	// a vacuous pass - fail loudly at the wiring site instead
+	check(InEntityManager);
 
-	OnNewArchetypeHandle = EntityManager->GetOnNewArchetypeEvent().AddRaw(this, &FMassLLTProcessingPhaseManager::OnNewArchetype);
-
-	// Deliberately skip EnableTickFunctions - phases are driven manually via FMassLLTPhaseTickTask
-	bIsAllowedToTick = true;
-}
-
-void FMassLLTProcessingPhaseManager::OnNewArchetype(const FMassArchetypeHandle& NewArchetype)
-{
-	FMassProcessingPhaseManager::OnNewArchetype(NewArchetype);
+	// binding the entity manager directly on the coordinator arms execution without engaging
+	// FMassProcessingPhaseManager::Start's world-based tick function registration
+	GetPhaseCoordinator().SetEntityManager(InEntityManager);
 }
 
 UE_ENABLE_OPTIMIZATION_SHIP

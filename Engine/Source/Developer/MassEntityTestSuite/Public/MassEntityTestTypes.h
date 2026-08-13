@@ -772,7 +772,6 @@ private:
 struct FMassTestProcessingPhaseManager : public FMassProcessingPhaseManager
 {
 	void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
-	void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
 };
 
 } // namespace UE::Mass::Testing

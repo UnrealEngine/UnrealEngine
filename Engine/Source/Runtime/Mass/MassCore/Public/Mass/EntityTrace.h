@@ -4,6 +4,7 @@
 
 #include "Mass/ProcessingTypes.h"
 #include "Misc/NotNull.h"
+#include "UObject/NameTypes.h"
 #include "Trace/Config.h"
 #include "Trace/Trace.h"
 
@@ -49,8 +50,12 @@ public:
 	MASSCORE_API static void OutputEndPhaseRegion(const TCHAR* PhaseName);
 	MASSCORE_API static void OutputEndPhaseRegion(uint64 PhaseId);
 
+	/** Only valid for the canonical phases - PhaseId is interpreted as an EMassProcessingPhase value. */
 	MASSCORE_API static void OnPhaseBegin(uint64 PhaseId);
 	MASSCORE_API static void OnPhaseEnd(uint64 PhaseId);
+
+	MASSCORE_API static void OnPhaseBegin(FName PhaseName);
+	MASSCORE_API static void OnPhaseEnd(FName PhaseName);
 
 	MASSCORE_API static uint64 OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor);
 	MASSCORE_API static uint64 RegisterArchetype(const FMassArchetypeHandle& ArchetypeHandle);
@@ -113,6 +118,12 @@ public:
 #define UE_TRACE_MASS_PHASE_END(PhaseID) \
 	FMassTrace::OnPhaseEnd(PhaseID);
 
+#define UE_TRACE_MASS_PHASE_BEGIN_NAMED(PhaseName) \
+	FMassTrace::OnPhaseBegin(PhaseName);
+
+#define UE_TRACE_MASS_PHASE_END_NAMED(PhaseName) \
+	FMassTrace::OnPhaseEnd(PhaseName);
+
 #define UE_TRACE_MASS_QUERY_CREATED() \
 	FMassTrace::QueryCreated(this);
 
@@ -145,6 +156,8 @@ public:
 #define UE_TRACE_MASS_ENTITIES_DESTROYED(EntityHandles)
 #define UE_TRACE_MASS_PHASE_BEGIN(PhaseID)
 #define UE_TRACE_MASS_PHASE_END(PhaseID)
+#define UE_TRACE_MASS_PHASE_BEGIN_NAMED(PhaseName)
+#define UE_TRACE_MASS_PHASE_END_NAMED(PhaseName)
 #define UE_TRACE_MASS_QUERY_CREATED()
 #define UE_TRACE_MASS_QUERY_DESTROYED()
 #define UE_TRACE_MASS_QUERY_REGISTERED_TO_PROCESSOR(Processor)

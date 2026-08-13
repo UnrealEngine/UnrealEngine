@@ -3,13 +3,10 @@
 #pragma once
 
 #include "UObject/Object.h"
-#include "UObject/GCObject.h"
-#include "Containers/MpscQueue.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Processor.h"
-#include "Mass/ProcessorDependencySolver.h"
-#include "Mass/ProcessingQueue.h"
+#include "Mass/PhaseCoordinator.h"
 #include "MassProcessingPhaseManager.generated.h"
 
 
@@ -46,10 +43,14 @@ struct FMassProcessingPhaseConfig
 #endif //WITH_EDITORONLY_DATA
 };
 
-
+/**
+ * Tick-function shell binding one EMassProcessingPhase to the level tick. All the phase's actual state and
+ * execution logic live in the owning manager's UE::Mass::FPhaseCoordinator - ExecuteTick just filters on the
+ * tick type and forwards.
+ */
 struct FMassProcessingPhase : public FTickFunction
 {
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPhaseEvent, const float /*DeltaSeconds*/);
+	using FOnPhaseEvent = UE::Mass::FOnPhaseEvent;
 
 	MASSENTITY_API FMassProcessingPhase();
 	FMassProcessingPhase(const FMassProcessingPhase& Other) = delete;
@@ -62,28 +63,22 @@ protected:
 	MASSENTITY_API virtual FName DiagnosticContext(bool bDetailed) override;
 	// End of FTickFunction interface
 
-	MASSENTITY_API void OnParallelExecutionDone(const float DeltaTime);
-
-	bool IsConfiguredForParallelMode() const
-	{
-		return bRunInParallelMode;
-	}
-	void ConfigureForParallelMode()
-	{
-		bRunInParallelMode = true;
-	}
-	void ConfigureForSingleThreadMode()
-	{
-		bRunInParallelMode = false;
-	}
-
 	bool ShouldTick(const ELevelTick TickType) const
 	{
 		return SupportedTickTypes & (1 << TickType);
 	}
 
 public:
-	MASSENTITY_API void Initialize(FMassProcessingPhaseManager& InPhaseManager, const EMassProcessingPhase InPhase, const ETickingGroup InTickGroup, UMassCompositeProcessor& InPhaseProcessor);
+	MASSENTITY_API void Initialize(FMassProcessingPhaseManager& InPhaseManager, const EMassProcessingPhase InPhase, const ETickingGroup InTickGroup);
+
+	UE_DEPRECATED(6.0, "The phase processor now lives in the owning manager's UE::Mass::FPhaseCoordinator. "
+		"Use the overload without the processor parameter.")
+	void Initialize(FMassProcessingPhaseManager& InPhaseManager, const EMassProcessingPhase InPhase
+		, const ETickingGroup InTickGroup, UMassCompositeProcessor&)
+	{
+		Initialize(InPhaseManager, InPhase, InTickGroup);
+	}
+
 	void AddSupportedTickType(const ELevelTick TickType)
 	{
 		SupportedTickTypes |= (1 << TickType);
@@ -100,25 +95,16 @@ public:
 protected:
 	friend FMassProcessingPhaseManager;
 
-	// composite processor representing work to be performed. GC-referenced via AddReferencedObjects
-	TObjectPtr<UMassCompositeProcessor> PhaseProcessor = nullptr;
-
-	UE::Mass::FProcessingQueue ProcessingQueue;
-
 	EMassProcessingPhase Phase = EMassProcessingPhase::MAX;
-	FOnPhaseEvent OnPhaseStart;
-	FOnPhaseEvent OnPhaseEnd;
 
 private:
 	FMassProcessingPhaseManager* PhaseManager = nullptr;
-	TSharedPtr<FMassObserverManager::FObserverLock> ObserversLockPtr;
-
-	bool bRunInParallelMode = true;
 	uint8 SupportedTickTypes = 0;
 };
 
-
-struct FMassPhaseProcessorConfigurationHelper
+struct UE_DEPRECATED(6.0, "Use UE::Mass::FPhaseProcessorConfigurationHelper instead; it takes the seed processors "
+		"directly and expects dynamic processors pre-filtered to the target phase.")
+	FMassPhaseProcessorConfigurationHelper
 {
 	FMassPhaseProcessorConfigurationHelper(UMassCompositeProcessor& InOutPhaseProcessor, const FMassProcessingPhaseConfig& InPhaseConfig, UObject& InProcessorOuter, EMassProcessingPhase InPhase)
 		: PhaseProcessor(InOutPhaseProcessor), PhaseConfig(InPhaseConfig), ProcessorOuter(InProcessorOuter), Phase(InPhase)
@@ -128,9 +114,25 @@ struct FMassPhaseProcessorConfigurationHelper
 	/**
 	 * @param InWorldExecutionFlags - provide EProcessorExecutionFlags::None to let underlying code decide
 	 */
-	MASSENTITY_API void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
+	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
 		, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
-		, FMassProcessorDependencySolver::FResult& InOutOptionalResult);
+		, FMassProcessorDependencySolver::FResult& InOutOptionalResult)
+	{
+		TArray<UMassProcessor*> PhaseDynamicProcessors;
+		for (UMassProcessor* Processor : DynamicProcessors)
+		{
+			checkf(Processor != nullptr, TEXT("Dynamic processor provided to MASS is null."));
+			if (Processor->GetProcessingPhase() == Phase)
+			{
+				PhaseDynamicProcessors.Add(Processor);
+			}
+		}
+
+		UE::Mass::FPhaseProcessorConfigurationHelper Helper(PhaseProcessor, PhaseConfig.ProcessorCDOs, ProcessorOuter);
+		Helper.bInitializeCreatedProcessors = bInitializeCreatedProcessors;
+		Helper.bIsGameRuntime = bIsGameRuntime;
+		Helper.Configure(PhaseDynamicProcessors, InOutRemovedDynamicProcessors, InWorldExecutionFlags, EntityManager, InOutOptionalResult);
+	}
 
 	UMassCompositeProcessor& PhaseProcessor;
 	const FMassProcessingPhaseConfig& PhaseConfig;
@@ -141,49 +143,76 @@ struct FMassPhaseProcessorConfigurationHelper
 };
 
 /**
- * MassProcessingPhaseManager owns separate FMassProcessingPhase instances for every ETickingGroup. When activated
- * via Start function it registers and enables the FMassProcessingPhase instances which themselves are tick functions
- * that host UMassCompositeProcessor which they trigger as part of their Tick function.
- * MassProcessingPhaseManager serves as an interface to said FMassProcessingPhase instances and allows initialization
- * with collections of processors (via Initialize function) as well as registering arbitrary functions to be called
- * when a particular phase starts or ends (via GetOnPhaseStart and GetOnPhaseEnd functions).
+ * The world-bound driver of Mass processing phases. Hosts a UE::Mass::FPhaseCoordinator (which owns the
+ * phases' processor graphs and execution) plus one FMassProcessingPhase tick function per EMassProcessingPhase,
+ * mapped to the corresponding ETickingGroup - making phase execution part of the regular world tick. Start
+ * registers and enables the tick functions; arbitrary code can be run at phase boundaries via GetOnPhaseStart
+ * and GetOnPhaseEnd. Phase-scheduling needs beyond the level tick can drive the coordinator directly - see
+ * GetPhaseCoordinator.
  */
-struct FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FMassProcessingPhaseManager>
+struct FMassProcessingPhaseManager : public TSharedFromThis<FMassProcessingPhaseManager>
 {
 public:
+	using FPhaseGraphBuildState = UE::Mass::FPhaseCoordinator::FPhaseGraphBuildState;
+
 	MASSENTITY_API explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None);
-	MASSENTITY_API virtual ~FMassProcessingPhaseManager() override;
+	MASSENTITY_API virtual ~FMassProcessingPhaseManager();
 	FMassProcessingPhaseManager(const FMassProcessingPhaseManager& Other) = delete;
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
+	/**
+	 * Direct access to the hosted coordinator, intended for executing and observing phases beyond the level
+	 * tick (ExecutePhase, handle-keyed delegates, dynamic processors), and for binding an entity manager
+	 * directly when Start's side effects are not wanted - that is how tick-less drivers (like the test phase
+	 * managers) arm execution, skipping both Start's tick-function enabling and its debug processor-provider
+	 * registration. The phase set itself remains this manager's prerogative:
+	 * RegisterPhases/Initialize through this accessor desyncs the fixed tick functions and the
+	 * enum-to-handle mapping.
+	 */
+	UE::Mass::FPhaseCoordinator& GetPhaseCoordinator()
+	{
+		return Coordinator;
+	}
+	const UE::Mass::FPhaseCoordinator& GetPhaseCoordinator() const
+	{
+		return Coordinator;
+	}
+
 	const TSharedPtr<FMassEntityManager>& GetEntityManager() const
 	{
-		return EntityManager;
+		return Coordinator.GetEntityManager();
 	}
 	FMassEntityManager& GetEntityManagerRef()
 	{
-		check(EntityManager);
-		return *EntityManager.Get();
+		return Coordinator.GetEntityManagerRef();
 	}
 
 	/** Retrieves OnPhaseStart multicast delegate's reference for a given Phase */
 	FMassProcessingPhase::FOnPhaseEvent& GetOnPhaseStart(const EMassProcessingPhase Phase)
 	{
-		return ProcessingPhases[static_cast<uint8>(Phase)].OnPhaseStart;
+		check(Phase < EMassProcessingPhase::MAX);
+		check(static_cast<int32>(Phase) >= 0);
+		return Coordinator.GetOnPhaseStart(Coordinator.GetPhaseHandle(Phase));
 	}
 	/** Retrieves OnPhaseEnd multicast delegate's reference for a given Phase */
 	FMassProcessingPhase::FOnPhaseEvent& GetOnPhaseEnd(const EMassProcessingPhase Phase)
 	{
-		return ProcessingPhases[static_cast<uint8>(Phase)].OnPhaseEnd;
+		check(Phase < EMassProcessingPhase::MAX);
+		check(static_cast<int32>(Phase) >= 0);
+		return Coordinator.GetOnPhaseEnd(Coordinator.GetPhaseHandle(Phase));
 	}
 
 	/**
-	 *  Populates hosted FMassProcessingPhase instances with Processors read from MassEntitySettings configuration.
+	 *  Populates the hosted coordinator's phases with Processors read from MassEntitySettings configuration.
 	 *  Calling this function overrides previous configuration of Phases.
 	 */
 	MASSENTITY_API void Initialize(UObject& InOwner, TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig, const FString& DependencyGraphFileName = TEXT(""));
 
-	/** Needs to be called before destruction, ideally before owner's BeginDestroy (a FGCObject's limitation) */
+	/**
+	 * Tears the phases down, disarming execution and unbinding the entity manager (IsRunning reports false
+	 * afterwards). Needs to be called before destruction, ideally before owner's BeginDestroy (an FGCObject
+	 * limitation of the embedded coordinator).
+	 */
 	MASSENTITY_API void Deinitialize();
 
 	MASSENTITY_API const FGraphEventRef& TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent
@@ -201,7 +230,7 @@ public:
 	MASSENTITY_API void Stop();
 	bool IsRunning() const
 	{
-		return EntityManager.IsValid();
+		return Coordinator.IsRunning();
 	}
 
 	/**
@@ -222,8 +251,14 @@ public:
 	 * UMassSimulationSubsystem enable it through mass.Simulation.BlockMainThreadInEditorWorlds, which defaults to
 	 * off to match game behavior.
 	 */
-	void SetBlockMainThreadDuringProcessing(bool bInBlock) { bBlockMainThreadDuringProcessing = bInBlock; }
-	bool ShouldBlockMainThreadDuringProcessing() const { return bBlockMainThreadDuringProcessing; }
+	void SetBlockMainThreadDuringProcessing(const bool bInBlock)
+	{
+		Coordinator.SetBlockMainThreadDuringProcessing(bInBlock);
+	}
+	bool ShouldBlockMainThreadDuringProcessing() const
+	{
+		return Coordinator.ShouldBlockMainThreadDuringProcessing();
+	}
 
 	/**
 	 * Pause this phase manager at the earliest opportunity (on next FrameEnd phase end).
@@ -242,16 +277,6 @@ public:
 	MASSENTITY_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	/** Removes a previously registered dynamic processor of throws an assert if not found. */
 	MASSENTITY_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
-
-	struct FPhaseGraphBuildState
-	{
-		FMassProcessorDependencySolver::FResult LastResult;
-		bool bNewArchetypes = true;
-		bool bProcessorsNeedRebuild = true;
-		bool bInitialized = false;
-
-		void Reset();
-	};
 
 	FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase)
 	{
@@ -273,80 +298,26 @@ public:
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
-	// FGCObject interface
-	MASSENTITY_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override
-	{
-		return TEXT("FMassProcessingPhaseManager");
-	}
-	// End of FGCObject interface
-
-	MASSENTITY_API void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
-	MASSENTITY_API void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
-	MASSENTITY_API void HandlePendingDynamicProcessorOperations(const int32 PhaseIndex);
-
 	/** Override this function if you want to modify how the phase tick functions get executed. */
 	MASSENTITY_API virtual void EnableTickFunctions(const UWorld& World);
-
-	/** Creates phase processors instances for each declared phase name, based on MassEntitySettings */
-	MASSENTITY_API void CreatePhases();
 
 	friend FMassProcessingPhase;
 
 	/**
-	 *  Called by the given Phase at the very start of its execution function (the FMassProcessingPhase::ExecuteTick),
-	 *  even before the FMassProcessingPhase.OnPhaseStart broadcast delegate
+	 *  Called by the given Phase's tick function; applies driver-side (Engine-coupled) per-phase work,
+	 *  then forwards to the coordinator's ExecutePhase.
 	 */
-	MASSENTITY_API void OnPhaseStart(FMassProcessingPhase& Phase);
-
-	/**
-	 *  Called by the given Phase at the very end of its execution function (the FMassProcessingPhase::ExecuteTick),
-	 *  after the FMassProcessingPhase.OnPhaseEnd broadcast delegate
-	 */
-	MASSENTITY_API void OnPhaseEnd(FMassProcessingPhase& Phase);
-
-	MASSENTITY_API void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
-	MASSENTITY_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+	MASSENTITY_API void ExecutePhaseFromTick(const FMassProcessingPhase& Phase, float DeltaTime
+		, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
 
 protected:
+	UE::Mass::FPhaseCoordinator Coordinator;
+
 	FMassProcessingPhase ProcessingPhases[static_cast<uint8>(EMassProcessingPhase::MAX)];
-	FPhaseGraphBuildState ProcessingGraphBuildStates[static_cast<uint8>(EMassProcessingPhase::MAX)];
-	TArray<FMassProcessingPhaseConfig> ProcessingPhasesConfig;
-	TArray<TObjectPtr<UMassProcessor>> DynamicProcessors;
-	TArray<TWeakObjectPtr<UMassProcessor>> RemovedDynamicProcessors;
-	enum class EDynamicProcessorOperationType : uint8
-	{
-		Add,
-		Remove
-	};
-	/** using TStrongObjectPtr to not worry about GC while the processor instances are waiting in PendingDynamicProcessors */
-	using FDynamicProcessorOperation = TPair<TStrongObjectPtr<UMassProcessor>, EDynamicProcessorOperationType>;
-	TMpscQueue<FDynamicProcessorOperation> PendingDynamicProcessors[static_cast<uint8>(EMassProcessingPhase::MAX)];
-
-	TSharedPtr<FMassEntityManager> EntityManager;
-
-	EMassProcessingPhase CurrentPhase = EMassProcessingPhase::MAX;
 
 	TWeakObjectPtr<UObject> Owner;
 
-	FDelegateHandle OnNewArchetypeHandle;
-	FDelegateHandle ModulesUnloadedHandle;
-
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
-	bool bIsAllowedToTick = false;
-
-	bool bBlockMainThreadDuringProcessing = false;
-
-	bool bIsPaused = false;
-	bool bIsPauseTogglePending = false;
-
-#if WITH_MASSENTITY_DEBUG
-	FDelegateHandle OnDebugEntityManagerInitializedHandle;
-	FDelegateHandle OnDebugEntityManagerDeinitializedHandle;
-
-	MASSENTITY_API void OnDebugEntityManagerInitialized(const FMassEntityManager&);
-	MASSENTITY_API void OnDebugEntityManagerDeinitialized(const FMassEntityManager&);
-#endif // WITH_MASSENTITY_DEBUG
 };
 
 //----------------------------------------------------------------------//
@@ -355,7 +326,9 @@ protected:
 #if WITH_MASSENTITY_DEBUG
 inline const UMassCompositeProcessor* FMassProcessingPhase::DebugGetPhaseProcessor() const
 {
-	return PhaseProcessor;
+	return PhaseManager
+		? PhaseManager->GetPhaseCoordinator().GetPhaseProcessor(PhaseManager->GetPhaseCoordinator().GetPhaseHandle(Phase))
+		: nullptr;
 }
 
 inline TConstArrayView<FMassProcessingPhase>  FMassProcessingPhaseManager::DebugGetProcessingPhases() const
@@ -365,11 +338,11 @@ inline TConstArrayView<FMassProcessingPhase>  FMassProcessingPhaseManager::Debug
 
 inline TConstArrayView<FMassProcessingPhaseManager::FPhaseGraphBuildState> FMassProcessingPhaseManager::DebugGetProcessingGraphBuildStates() const
 {
-	return MakeArrayView(ProcessingGraphBuildStates, static_cast<uint8>(EMassProcessingPhase::MAX));
+	return Coordinator.DebugGetProcessingGraphBuildStates();
 }
 #endif // WITH_MASSENTITY_DEBUG
 
 inline bool FMassProcessingPhaseManager::IsPaused() const
 {
-	return bIsPaused;
+	return Coordinator.IsPaused();
 }
