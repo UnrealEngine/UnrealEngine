@@ -750,6 +750,9 @@ public:
 
 	GAMEPLAYTAGS_API bool operator==(const FGameplayTagQuery& Other) const;
 	GAMEPLAYTAGS_API bool operator!=(const FGameplayTagQuery& Other) const;
+	
+	/** Reconstructs AutoDescription on reload. */
+	GAMEPLAYTAGS_API void PostSerialize(const FArchive& Ar);
 
 private:
 	// Note: Properties need to be editable to allow FComponentPropertyWriter to serialize them, but are hidden in the editor by the customizations mentioned above.
@@ -977,7 +980,8 @@ struct TStructOpsTypeTraits<FGameplayTagQuery> : public TStructOpsTypeTraitsBase
 {
 	enum
 	{
-		WithCopy = true
+		WithCopy = true,
+		WithPostSerialize = true
 	};
 };
 

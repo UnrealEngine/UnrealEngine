@@ -1766,6 +1766,26 @@ bool FGameplayTagQuery::operator!=(const FGameplayTagQuery& Other) const
 	return !(*this == Other);
 }
 
+void FGameplayTagQuery::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITOR
+	// Reconstruct the query representation post-serialize to ensure that auto description matches any renames that happened since the last rebuild
+	// Only do this for real loads, not for duplicates or recompiles.
+	if (Ar.IsLoading() && Ar.IsPersistent() && !(Ar.GetPortFlags() & PPF_Duplicate) && !(Ar.GetPortFlags() & PPF_DuplicateForPIE) && !IsEmpty())
+	{
+		// We don't want to affect any changes on the original query except for auto description
+		// Doing this operation on a copy ensures the rest of our data remains the same
+		FGameplayTagQuery CopyTagQuery = *this;
+		
+		if (UEditableGameplayTagQuery* Editable = CopyTagQuery.CreateEditableQuery())
+		{
+			CopyTagQuery.BuildFromEditableQuery(*Editable);
+			AutoDescription = CopyTagQuery.AutoDescription;
+		}
+	}
+#endif
+}
+
 bool FGameplayTagQuery::Matches(FGameplayTagContainer const& Tags) const
 {
 	if (IsEmpty())
