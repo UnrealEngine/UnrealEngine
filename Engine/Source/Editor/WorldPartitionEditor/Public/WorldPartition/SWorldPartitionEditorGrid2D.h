@@ -41,6 +41,7 @@ protected:
 		// Options
 		TSharedPtr<FUICommandInfo> FollowPlayerInPIE;
 		TSharedPtr<FUICommandInfo> BugItGoLoadRegion;
+		TSharedPtr<FUICommandInfo> LoadLastLoadedRegions;
 
 		// Show toggles
 		TSharedPtr<FUICommandInfo> ShowActors;

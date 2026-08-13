@@ -246,6 +246,7 @@ void SWorldPartitionEditorGrid2D::FEditorCommands::RegisterCommands()
 	// Toolbar
 	UI_COMMAND(FollowPlayerInPIE, "Follow Player In PIE", "Follow Player In PIE.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BugItGoLoadRegion, "BugItGo Load Region", "Using BugItGo command, it will create a loading region and zoom on it.", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(LoadLastLoadedRegions, "Load Last Loaded Regions on Open", "Overrides the global editor setting 'Disable Loading of Last Loaded Regions'.", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(ShowActors, "Actor(s)", "Show Actor(s).", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ShowHLODActors, "HLOD Actor(s)", "Show HLOD Actor(s).", EUserInterfaceActionType::ToggleButton, FInputChord());
@@ -390,6 +391,7 @@ TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateOptionsMenu()
 	FToolMenuSection& SectionGeneral = OptionsMenu->FindOrAddSection(SectionGeneralName);
 	SectionGeneral.AddMenuEntry(Commands.FollowPlayerInPIE);
 	SectionGeneral.AddMenuEntry(Commands.BugItGoLoadRegion);
+	SectionGeneral.AddMenuEntry(Commands.LoadLastLoadedRegions);
 
 	static const FName SectionMinimapName(TEXT("Options.Minimap"));
 	FToolMenuSection& SectionMinimap = OptionsMenu->AddSection(SectionMinimapName, LOCTEXT("WorldPartitionOptionsMenuMinimap", "Minimap"));
@@ -639,6 +641,18 @@ void SWorldPartitionEditorGrid2D::BindCommands()
 	// Options
 	CommandList->MapAction(Commands.FollowPlayerInPIE, FExecuteAction::CreateLambda([this]() { bFollowPlayerInPIE = !bFollowPlayerInPIE; }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return bFollowPlayerInPIE; }), FIsActionButtonVisible::CreateLambda([this]() { return !GetDefault<UWorldPartitionEditorSettings>()->GetDisablePIE(); }));
 	CommandList->MapAction(Commands.BugItGoLoadRegion, FExecuteAction::CreateLambda([this]() { GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetBugItGoLoadRegion(!GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetBugItGoLoadRegion()); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetBugItGoLoadRegion(); }), FIsActionButtonVisible::CreateLambda([this]() { return GetDefault<UWorldPartitionEditorSettings>()->GetEnableLoadingInEditor(); }));
+	CommandList->MapAction(
+		Commands.LoadLastLoadedRegions,
+		FExecuteAction::CreateLambda([this]()
+		{
+			UWorldPartitionEditorPerProjectUserSettings* Settings = GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>();
+			const ECheckBoxState NewState = static_cast<ECheckBoxState>((static_cast<uint8>(Settings->ShouldLoadLastLoadedRegionsOfWorld(GetWorld())) + 1) % 3);
+			Settings->SetLoadLastLoadedRegionsOfWorld(GetWorld(), NewState);
+		}),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateLambda([this]() { return GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->ShouldLoadLastLoadedRegionsOfWorld(GetWorld()); }),
+		FIsActionButtonVisible::CreateLambda([this]() { return GetDefault<UWorldPartitionEditorSettings>()->GetEnableLoadingInEditor(); })
+	);
 
 	// Show toggles
 	CommandList->MapAction(Commands.ShowActors, FExecuteAction::CreateLambda([this]() { bShowActors = !bShowActors; InvalidateShownActorsCache(); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return bShowActors; }));

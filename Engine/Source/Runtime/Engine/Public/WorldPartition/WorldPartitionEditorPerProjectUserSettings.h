@@ -9,6 +9,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "Engine/World.h"
 #include "Engine/DeveloperSettings.h"
+#include "Styling/SlateTypes.h"
 #include "WorldPartitionEditorPerProjectUserSettings.generated.h"
 
 USTRUCT()
@@ -46,6 +47,10 @@ struct FWorldPartitionPerWorldSettings
 	/** Lets users disable the map's DynamicLoadingRangeScaling enable setting locally without having to checkout the map or risk submitting the setting */
 	UPROPERTY()
 	bool bForceDisableDynamicLoadingRangeScaling = false;
+
+	/** Overrides the global editor setting 'Disable Loading of Last Loaded Regions' */
+	UPROPERTY()
+	ECheckBoxState LoadLastLoadedRegions = ECheckBoxState::Undetermined;
 #endif
 };
 
@@ -76,6 +81,9 @@ public:
 
 	ENGINE_API TArray<FName> GetEditorLoadedLocationVolumes(UWorld* InWorld) const;
 	ENGINE_API void SetEditorLoadedLocationVolumes(UWorld* InWorld, const TArray<FName>& InEditorLoadedLocationVolumes);
+
+	ENGINE_API ECheckBoxState ShouldLoadLastLoadedRegionsOfWorld(UWorld* InWorld) const;
+	ENGINE_API void SetLoadLastLoadedRegionsOfWorld(UWorld* InWorld, ECheckBoxState InState);
 
 	bool GetEnableLoadingOfLastLoadedRegions() const
 	{

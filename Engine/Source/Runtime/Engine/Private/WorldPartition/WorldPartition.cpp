@@ -872,7 +872,9 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 		if (IsMainWorldPartition() && IsStreamingEnabled() && !IsRunningCommandlet() && !GIsAutomationTesting)
 		{
 			// Load last loaded regions
-			if (GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetEnableLoadingOfLastLoadedRegions())
+			const UWorldPartitionEditorPerProjectUserSettings* Settings = GetDefault<UWorldPartitionEditorPerProjectUserSettings>();
+			const ECheckBoxState State = Settings->ShouldLoadLastLoadedRegionsOfWorld(InWorld);
+			if (State == ECheckBoxState::Checked || (State == ECheckBoxState::Undetermined && Settings->GetEnableLoadingOfLastLoadedRegions()))
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(LoadLastLoadedRegions);
 				LoadLastLoadedRegions();

@@ -59,6 +59,26 @@ void UWorldPartitionEditorPerProjectUserSettings::SetEditorLoadedLocationVolumes
 	}
 }
 
+ECheckBoxState UWorldPartitionEditorPerProjectUserSettings::ShouldLoadLastLoadedRegionsOfWorld(UWorld* InWorld) const
+{
+	if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))
+	{
+		return PerWorldSettings->LoadLastLoadedRegions;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void UWorldPartitionEditorPerProjectUserSettings::SetLoadLastLoadedRegionsOfWorld(UWorld* InWorld, const ECheckBoxState InState)
+{
+	if (ShouldSaveSettings(InWorld))
+	{
+		FWorldPartitionPerWorldSettings& PerWorldSettings = PerWorldEditorSettings.FindOrAdd(TSoftObjectPtr<UWorld>(InWorld));
+		PerWorldSettings.LoadLastLoadedRegions = InState;
+		SaveConfig();
+	}
+}
+
 TArray<FName> UWorldPartitionEditorPerProjectUserSettings::GetEditorLoadedLocationVolumes(UWorld* InWorld) const
 {
 	if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))

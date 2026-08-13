@@ -2170,6 +2170,7 @@ void FStarshipEditorStyle::FStyle::SetupWorldPartitionStyles()
 
 	Set("WorldPartition.FollowPlayerInPIE", new IMAGE_BRUSH_SVG("WorldPartition//Developer_20", Icon16x16));
 	Set("WorldPartition.BugItGoLoadRegion", new IMAGE_BRUSH_SVG("WorldPartition//Bug_20", Icon16x16)); 
+	Set("WorldPartition.LoadLastLoadedRegions", new IMAGE_BRUSH_SVG("Starship/Common/Volumes", Icon16x16));
 
 	Set("WorldPartition.ShowActors", new IMAGE_BRUSH_SVG("WorldPartition/Actor_20", Icon16x16));
 	Set("WorldPartition.ShowHLODActors", new IMAGE_BRUSH_SVG("Starship/Common/HierarchicalLOD", Icon16x16));
