@@ -50,7 +50,7 @@ void FShaderMapAssetAssociations::SortForSaving()
 	ShaderMapToAssets.KeySort(
 		[](const FShaderHash& A, const FShaderHash& B)
 		{
-			return GetTypeHash(A) < GetTypeHash(B);
+			return A < B;
 		});
 	for (TPair<FShaderHash, FShaderMapAssetPaths>& Pair : ShaderMapToAssets)
 	{
