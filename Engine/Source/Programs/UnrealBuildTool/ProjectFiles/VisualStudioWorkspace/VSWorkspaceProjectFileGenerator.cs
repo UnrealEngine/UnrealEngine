@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Should format JSON files in human readable form, or use packed one without indents
 		/// </summary>
-		[CommandLine("-Minimize", Value = "Compact")]
+		[CommandLine("-Minimize", Value = nameof(JsonWriterStyle.Compact))]
 		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
 
 		[CommandLine("-Query=", Description = "Outputs all the available configurations, platforms and targets to a file provided by the user.")]

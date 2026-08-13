@@ -21,8 +21,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The amount of detail to write to the log
 		/// </summary>
-		[CommandLine(Prefix = "-Verbose", Value = "Verbose", Description = "Increase output verbosity")]
-		[CommandLine(Prefix = "-VeryVerbose", Value = "VeryVerbose", Description = "Increase output verbosity more")]
+		[CommandLine(Prefix = "-Verbose", Value = nameof(LogEventType.Verbose), Description = "Increase output verbosity")]
+		[CommandLine(Prefix = "-VeryVerbose", Value = nameof(LogEventType.VeryVerbose), Description = "Increase output verbosity more")]
 		public LogEventType LogOutputLevel = LogEventType.Log;
 
 		/// <summary>

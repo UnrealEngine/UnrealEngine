@@ -2120,7 +2120,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How much debug info should be generated. See DebugInfoMode enum for more details
 		/// </summary>
-		[CommandLine("-NoDebugInfo", Value = "None")]
+		[CommandLine("-NoDebugInfo", Value = nameof(DebugInfoMode.None))]
 		[CommandLine("-DebugInfo=")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public DebugInfoMode DebugInfo { get; set; } = DebugInfoMode.Full;
@@ -2862,8 +2862,8 @@ namespace UnrealBuildTool
 		/// Backing storage for the LinkType property.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
-		[CommandLine("-Monolithic", Value = "Monolithic")]
-		[CommandLine("-Modular", Value = "Modular")]
+		[CommandLine("-Monolithic", Value = nameof(TargetLinkType.Monolithic))]
+		[CommandLine("-Modular", Value = nameof(TargetLinkType.Modular))]
 		TargetLinkType LinkTypePrivate = TargetLinkType.Default;
 
 		/// <summary>
@@ -2929,8 +2929,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Backing storage for the BuildEnvironment property
 		/// </summary>
-		[CommandLine("-SharedBuildEnvironment", Value = "Shared")]
-		[CommandLine("-UniqueBuildEnvironment", Value = "Unique")]
+		[CommandLine("-SharedBuildEnvironment", Value = nameof(TargetBuildEnvironment.Shared))]
+		[CommandLine("-UniqueBuildEnvironment", Value = nameof(TargetBuildEnvironment.Unique))]
 		private TargetBuildEnvironment? BuildEnvironmentOverride;
 
 		/// <summary>
