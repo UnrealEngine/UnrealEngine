@@ -390,8 +390,8 @@ bool UMassRepresentationSubsystem::CancelSpawningInternal(const int16 TemplateAc
 	check(ActorSpawnerSubsystem);
 	if (ActorSpawnerSubsystem->IsSpawnRequestHandleValid(SpawnRequestHandle) == false)
 	{
-		UE_VLOG_UELOG(this, LogMassRepresentation, Error
-			, TEXT("Attempting to cancel spawning using a NO LONGER VALID spawn request handle [i: %d, s/n: %d]")
+		UE_VLOG_UELOGF(this, LogMassRepresentation, Error
+			, "Attempting to cancel spawning using a NO LONGER VALID spawn request handle [i: %d, s/n: %d]"
 			, SpawnRequestHandle.GetIndex(), SpawnRequestHandle.GetSerialNumber());
 		return false;
 	}

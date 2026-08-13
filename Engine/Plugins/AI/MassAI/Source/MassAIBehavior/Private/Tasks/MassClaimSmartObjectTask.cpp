@@ -60,13 +60,13 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 	const FMassSmartObjectCandidateSlots* CandidateSlots = InstanceData.CandidateSlots.GetMutablePtr<FMassSmartObjectCandidateSlots>(Context);
 	if (CandidateSlots == nullptr)
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("Candidate slots not set"));
+		MASSBEHAVIOR_LOGF(Log, "Candidate slots not set");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (CandidateSlots->NumSlots == 0)
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("No candidate slots"));
+		MASSBEHAVIOR_LOGF(Log, "No candidate slots");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -86,7 +86,7 @@ EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionCon
 
 	if (!InstanceData.ClaimedSlot.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("Failed to claim smart object slot from %d candidates"), CandidateSlots->NumSlots);
+		MASSBEHAVIOR_LOGF(Log, "Failed to claim smart object slot from %d candidates", CandidateSlots->NumSlots);
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -132,7 +132,7 @@ void FMassClaimSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, c
 	}
 	else
 	{
-		MASSBEHAVIOR_LOG(VeryVerbose, TEXT("Exiting state with an invalid ClaimHandle: nothing to do."));
+		MASSBEHAVIOR_LOGF(VeryVerbose, "Exiting state with an invalid ClaimHandle: nothing to do.");
 	}
 }
 

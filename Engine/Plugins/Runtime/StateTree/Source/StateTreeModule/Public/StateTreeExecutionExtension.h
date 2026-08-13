@@ -44,7 +44,7 @@ struct FStateTreeExecutionExtension
 
 	virtual ~FStateTreeExecutionExtension() = default;
 
-	/** Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, using Entity description. */
+	/** Prefix that will be used by STATETREE_LOGF and STATETREE_CLOGF, using Entity description. */
 	virtual FString GetInstanceDescription(const FContextParameters& Context) const
 	{
 		return Context.Owner.GetName();

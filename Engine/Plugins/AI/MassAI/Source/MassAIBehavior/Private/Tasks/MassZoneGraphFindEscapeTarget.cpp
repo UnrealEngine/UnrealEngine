@@ -53,28 +53,28 @@ EStateTreeRunStatus FMassZoneGraphFindEscapeTarget::EnterState(FStateTreeExecuti
 
 	if (!LaneLocation.LaneHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Invalid lane handle."));
+		MASSBEHAVIOR_LOGF(Error, "Invalid lane handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 			
 	const FZoneGraphStorage* ZoneGraphStorage = ZoneGraphSubsystem.GetZoneGraphStorage(LaneLocation.LaneHandle.DataHandle);
 	if (!ZoneGraphStorage)
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Missing ZoneGraph Storage for current lane %s."), *LaneLocation.LaneHandle.ToString());
+		MASSBEHAVIOR_LOGF(Error, "Missing ZoneGraph Storage for current lane %ls.", *LaneLocation.LaneHandle.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
 
 	const UZoneGraphDisturbanceAnnotation* DisturbanceAnnotation = Cast<const UZoneGraphDisturbanceAnnotation>(ZoneGraphAnnotationSubsystem.GetFirstAnnotationForTag(DisturbanceAnnotationTag));
 	if (!DisturbanceAnnotation)
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Failed to find Flee Behavior for tag %s on lane %s."), *UE::ZoneGraph::Helpers::GetTagName(DisturbanceAnnotationTag).ToString(), *LaneLocation.LaneHandle.ToString());
+		MASSBEHAVIOR_LOGF(Error, "Failed to find Flee Behavior for tag %ls on lane %ls.", *UE::ZoneGraph::Helpers::GetTagName(DisturbanceAnnotationTag).ToString(), *LaneLocation.LaneHandle.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
 
 	const FZoneGraphEscapeLaneAction* EscapeAction = DisturbanceAnnotation->GetEscapeAction(LaneLocation.LaneHandle);
 	if (!EscapeAction)
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("Failed to find escape action for current lane %s."), *LaneLocation.LaneHandle.ToString());
+		MASSBEHAVIOR_LOGF(Warning, "Failed to find escape action for current lane %ls.", *LaneLocation.LaneHandle.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -90,9 +90,9 @@ EStateTreeRunStatus FMassZoneGraphFindEscapeTarget::EnterState(FStateTreeExecuti
 	if (EscapeSpan.ExitLaneIndex == INDEX_NONE)
 	{
 		// @todo: Verbosity of this message was downgraded from 'Warning' to 'Log' until we have time to investigate.
-		// MASSBEHAVIOR_LOG now outputs to the debug log in addition to the visual logger and some sample
+		// MASSBEHAVIOR_LOGF now outputs to the debug log in addition to the visual logger and some sample
 		// projects (e.g., CitySample) might spam.
-		MASSBEHAVIOR_LOG(Log, TEXT("Invalid flee exit lane."));
+		MASSBEHAVIOR_LOGF(Log, "Invalid flee exit lane.");
 		return EStateTreeRunStatus::Failed;
 	}
 	
@@ -112,7 +112,7 @@ EStateTreeRunStatus FMassZoneGraphFindEscapeTarget::EnterState(FStateTreeExecuti
 		InstanceData.EscapeTargetLocation.bMoveReverse = EscapeSpan.bReverseLaneDirection;
 		InstanceData.EscapeTargetLocation.EndOfPathIntent = EMassMovementAction::Move;
 
-		MASSBEHAVIOR_CLOG(bDisplayDebug, Log, TEXT("Switching from lane %s to adjacent lane %s."),
+		MASSBEHAVIOR_CLOGF(bDisplayDebug, Log, "Switching from lane %ls to adjacent lane %ls.",
 			*LaneLocation.LaneHandle.ToString(), *InstanceData.EscapeTargetLocation.NextLaneHandle.ToString());
 	}
 	else
@@ -135,14 +135,14 @@ EStateTreeRunStatus FMassZoneGraphFindEscapeTarget::EnterState(FStateTreeExecuti
 			InstanceData.EscapeTargetLocation.NextExitLinkType = EscapeSpan.ExitLinkType;
 			InstanceData.EscapeTargetLocation.NextLaneHandle = FZoneGraphLaneHandle(EscapeSpan.ExitLaneIndex, ZoneGraphStorage->DataHandle);
 
-			MASSBEHAVIOR_CLOG(bDisplayDebug, Log, TEXT("Advancing %s along flee lane %s to next lane %s at distance %.1f."),
+			MASSBEHAVIOR_CLOGF(bDisplayDebug, Log, "Advancing %ls along flee lane %ls to next lane %ls at distance %.1f.",
 				InstanceData.EscapeTargetLocation.bMoveReverse ? TEXT("forward") : TEXT("reverse"),
 				*InstanceData.EscapeTargetLocation.LaneHandle.ToString(), *InstanceData.EscapeTargetLocation.NextLaneHandle.ToString(),
 				InstanceData.EscapeTargetLocation.TargetDistance);
 		}
 		else
 		{
-			MASSBEHAVIOR_CLOG(bDisplayDebug, Log, TEXT("Advancing %s along flee lane %s to distance %.1f."),
+			MASSBEHAVIOR_CLOGF(bDisplayDebug, Log, "Advancing %ls along flee lane %ls to distance %.1f.",
 				InstanceData.EscapeTargetLocation.bMoveReverse ? TEXT("forward") : TEXT("reverse"),
 				*InstanceData.EscapeTargetLocation.LaneHandle.ToString(), InstanceData.EscapeTargetLocation.TargetDistance);
 		}

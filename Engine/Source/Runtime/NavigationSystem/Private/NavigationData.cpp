@@ -254,7 +254,7 @@ void ANavigationData::PostInitializeComponents()
 		(MyWorld->GetNetMode() != NM_Client && NavSys == nullptr) ||
 		(MyWorld->GetNetMode() == NM_Client && !bNetLoadOnClient)))
 	{
-		UE_VLOG_UELOG(this, LogNavigation, Log, TEXT("Marking %s as PendingKill due to %s"), *GetName()
+		UE_VLOG_UELOGF(this, LogNavigation, Log, "Marking %ls as PendingKill due to %ls", *GetName()
 			, !MyWorld ? TEXT("No World") : (MyWorld->GetNetMode() == NM_Client ? TEXT("not creating navigation on clients") : TEXT("missing navigation system")));
 		CleanUpAndMarkPendingKill();
 	}
@@ -692,7 +692,7 @@ void ANavigationData::RebuildDirtyAreas(const TArray<FNavigationDirtyArea>& Dirt
 		{
 			// Rebuilding has been suspended for too long and we're accumulating too many dirty areas.
 			// Let's just stop accumulating them and remember that the whole navigation data might now be invalid.
-			UE_VLOG_UELOG(this, LogNavigation, Display, TEXT("%s reached ai.navigation.MaxDirtyAreasCountWhileSuspended (%d). Ignoring dirty areas until rebuilding is unsuspended."),
+			UE_VLOG_UELOGF(this, LogNavigation, Display, "%ls reached ai.navigation.MaxDirtyAreasCountWhileSuspended (%d). Ignoring dirty areas until rebuilding is unsuspended.",
 				*GetName(),
 				UE::Navigation::Private::MaxDirtyAreasCountWhileSuspended);
 
@@ -718,14 +718,14 @@ void ANavigationData::SetRebuildingSuspended(const bool bNewSuspend)
 	if (bRebuildingSuspended != bNewSuspend)
 	{
 		bRebuildingSuspended = bNewSuspend;
-		UE_VLOG_UELOG(this, LogNavigation, Verbose, TEXT("%s nav generation %s")
+		UE_VLOG_UELOGF(this, LogNavigation, Verbose, "%ls nav generation %ls"
 			, *GetName(), bNewSuspend ? TEXT("SUSPENDED") : TEXT("ACTIVE"));
 
 		if (bNewSuspend == false)
 		{
 			if (bReachedSuspendedAreasMaxCount)
 			{
-				UE_VLOG_UELOG(this, LogNavigation, Warning, TEXT("%s resuming nav generation after MaxDirtyAreasCountWhileSuspended was reached. This will rebuild the entire navigation data."), *GetName());
+				UE_VLOG_UELOGF(this, LogNavigation, Warning, "%ls resuming nav generation after MaxDirtyAreasCountWhileSuspended was reached. This will rebuild the entire navigation data.", *GetName());
 
 				// We stopped tracking dirty areas so we'll need to rebuild all.
 				bReachedSuspendedAreasMaxCount = false;
@@ -733,7 +733,7 @@ void ANavigationData::SetRebuildingSuspended(const bool bNewSuspend)
 			}
 			else if (SuspendedDirtyAreas.Num() > 0)
 			{
-				UE_VLOG_UELOG(this, LogNavigation, Verbose, TEXT("%s resuming nav generation with %d dirty areas")
+				UE_VLOG_UELOGF(this, LogNavigation, Verbose, "%ls resuming nav generation with %d dirty areas"
 					, *GetName(), SuspendedDirtyAreas.Num());
 
 				// resuming the generation so we need to utilize SuspendedDirtyAreas and clean it
@@ -791,7 +791,7 @@ void ANavigationData::OnNavAreaAdded(const UClass* NavAreaClass, int32 AgentInde
 	const bool bIsMetaArea = DefArea != nullptr && DefArea->IsMetaArea();
 	if (!DefArea || bIsMetaArea || !DefArea->IsSupportingAgent(AgentIndex))
 	{
-		UE_VLOG_UELOG(this, LogNavigation, Verbose, TEXT("%s discarded area %s (valid:%s meta:%s validAgent[%d]:%s)"),
+		UE_VLOG_UELOGF(this, LogNavigation, Verbose, "%ls discarded area %ls (valid:%ls meta:%ls validAgent[%d]:%ls)",
 			*GetName(), *GetNameSafe(NavAreaClass),
 			DefArea ? TEXT("yes") : TEXT("NO"),
 			bIsMetaArea ? TEXT("YES") : TEXT("no"),
@@ -807,7 +807,7 @@ void ANavigationData::OnNavAreaAdded(const UClass* NavAreaClass, int32 AgentInde
 		{
 			SupportedAreas[i].AreaClass = NavAreaClass;
 			AreaClassToIdMap.Add(NavAreaClass, SupportedAreas[i].AreaID);
-			UE_VLOG_UELOG(this, LogNavigation, VeryVerbose, TEXT("%s: updated area %s with ID %d"), *GetFullName(), *AreaClassName, SupportedAreas[i].AreaID);
+			UE_VLOG_UELOGF(this, LogNavigation, VeryVerbose, "%ls: updated area %ls with ID %d", *GetFullName(), *AreaClassName, SupportedAreas[i].AreaID);
 			return;
 		}
 	}
@@ -816,7 +816,7 @@ void ANavigationData::OnNavAreaAdded(const UClass* NavAreaClass, int32 AgentInde
 	const int32 MaxSupported = GetMaxSupportedAreas();
 	if (SupportedAreas.Num() >= MaxSupported)
 	{
-		UE_VLOG_UELOG(this, LogNavigation, Error, TEXT("%s can't support area %s - limit reached! (%d)"), *GetName(), *AreaClassName, MaxSupported);
+		UE_VLOG_UELOGF(this, LogNavigation, Error, "%ls can't support area %ls - limit reached! (%d)", *GetName(), *AreaClassName, MaxSupported);
 		return;
 	}
 
@@ -827,7 +827,7 @@ void ANavigationData::OnNavAreaAdded(const UClass* NavAreaClass, int32 AgentInde
 	SupportedAreas.Add(NewAgentData);
 	AreaClassToIdMap.Add(NavAreaClass, NewAgentData.AreaID);
 
-	UE_VLOG_UELOG(this, LogNavigation, VeryVerbose, TEXT("  %s registered area %s with ID %d"), *GetPathName(), *AreaClassName, NewAgentData.AreaID);
+	UE_VLOG_UELOGF(this, LogNavigation, VeryVerbose, "  %ls registered area %ls with ID %d", *GetPathName(), *AreaClassName, NewAgentData.AreaID);
 }
 
 void ANavigationData::OnNavAreaEvent(const UClass* NavAreaClass, ENavAreaEvent::Type Event)
@@ -968,7 +968,7 @@ uint32 ANavigationData::LogMemUsed() const
 	const uint32 MemUsed = IntCastChecked<uint32>(ActivePathsMemSize + SupportedAreas.GetAllocatedSize() +
 		QueryFilters.GetAllocatedSize() + AreaClassToIdMap.GetAllocatedSize());
 
-	UE_VLOG_UELOG(this, LogNavigation, Display, TEXT("%s: ANavigationData: %u\n    self: %zu"), *GetName(), MemUsed, sizeof(ANavigationData));
+	UE_VLOG_UELOGF(this, LogNavigation, Display, "%ls: ANavigationData: %u\n    self: %zu", *GetName(), MemUsed, sizeof(ANavigationData));
 
 	if (NavDataGenerator.IsValid())
 	{

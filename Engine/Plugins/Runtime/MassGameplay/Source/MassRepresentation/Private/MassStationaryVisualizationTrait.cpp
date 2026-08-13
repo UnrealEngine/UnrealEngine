@@ -19,7 +19,7 @@ namespace UE::Mass::LOD::Private
 			MeshDesc.Mobility = EComponentMobility::Stationary;
 			MeshDesc.bRequiresExternalInstanceIDTracking = true;
 		}
-		UE_CVLOG_UELOG(bIssuesFound, &Trait, LogMass, Log, TEXT("%s some Meshes' mobility has been set to non-Stationary. These settings will be overridden."), *Trait.GetPathName());
+		UE_CVLOG_UELOGF(bIssuesFound, &Trait, LogMass, Log, "%ls some Meshes' mobility has been set to non-Stationary. These settings will be overridden.", *Trait.GetPathName());
 		BuildContext.AddTag<FMassStaticRepresentationTag>();
 		BuildContext.AddTag<FMassStationaryISMSwitcherProcessorTag>();
 	}

@@ -328,7 +328,7 @@ static void AddInitializationFragmentToState(FEntityMassState& State, const vers
 	const UScriptStruct* FragmentType = Fragment.GetScriptStruct();
 	checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types."));
 
-	UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added initialization fragment '%s' to '%s'"), *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
+	UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added initialization fragment '%ls' to '%ls'", *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
 
 	if (!State.Composition.Contains(FragmentType))
 	{
@@ -345,7 +345,7 @@ static void RemoveInitializationFragmentFromState(FEntityMassState& State, const
 {
 	checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types."));
 
-	UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed initialization fragment '%s' from '%s'"), *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
+	UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed initialization fragment '%ls' from '%ls'", *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
 
 	if (State.Composition.Contains(FragmentType))
 	{
@@ -372,7 +372,7 @@ static void AddConstSharedFragmentToState(FEntityMassState& State, const verse::
 	if (ensureMsgf(UE::Mass::IsA<FMassConstSharedFragment>(FragmentType)
 		, TEXT("Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.")))
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added initialization const shared fragment '%s' to '%s'"), *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added initialization const shared fragment '%ls' to '%ls'", *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
 
 		if (!State.Composition.Contains(FragmentType))
 		{
@@ -504,7 +504,7 @@ void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> Desi
 					Manager.AddTagToEntity(EntityHandle, TagType);
 				});
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added tag '%s' to '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added tag '%ls' to '%ls' [%ls]"
 				, *GetNameSafe(DesiredTagType)
 				, *GetPathNameSafe(Entity)
 				, *LexToString(State.EntityHandle));
@@ -515,7 +515,7 @@ void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> Desi
 	{
 		if (!State.Composition.Contains(DesiredTagType))
 		{
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added initialization tag '%s' to '%s'")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added initialization tag '%ls' to '%ls'"
 				, *GetNameSafe(DesiredTagType)
 				, *GetPathNameSafe(Entity));
 
@@ -524,8 +524,8 @@ void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> Desi
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 }
@@ -558,7 +558,7 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 					Manager.RemoveTagFromEntity(EntityHandle, TagType);
 				});
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed tag '%s' from '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed tag '%ls' from '%ls' [%ls]"
 				, *GetNameSafe(TagTypeToRemove)
 				, *GetPathNameSafe(Entity)
 				, *LexToString(State.EntityHandle));
@@ -569,7 +569,7 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 	{
 		if (State.Composition.Contains(TagTypeToRemove))
 		{
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed initialization tag '%s' from '%s'")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed initialization tag '%ls' from '%ls'"
 				, *GetNameSafe(TagTypeToRemove)
 				, *GetPathNameSafe(Entity));
 
@@ -578,8 +578,8 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 }
@@ -606,7 +606,7 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 					Manager.AddFragmentInstanceListToEntity(EntityHandle, { FragmentInstance });
 				});
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added fragment instance '%s' to '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added fragment instance '%ls' to '%ls' [%ls]"
 				, *GetNameSafe(Fragment.GetScriptStruct())
 				, *GetPathNameSafe(Entity)
 				, *LexToString(State.EntityHandle));
@@ -619,8 +619,8 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 }
@@ -660,7 +660,7 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 					Manager.RemoveCompositionFromEntity(EntityHandle, Descriptor);
 				});
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed %d elements from '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed %d elements from '%ls' [%ls]"
 				, ElementTypes.Num()
 				, *GetPathNameSafe(Entity)
 				, *LexToString(State.EntityHandle));
@@ -688,8 +688,8 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 }
@@ -742,7 +742,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory()));
 					});
 
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Queued swap of const shared fragment '%s' for '%s' [%s]")
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Queued swap of const shared fragment '%ls' for '%ls' [%ls]"
 					, *GetNameSafe(FragmentType)
 					, *GetPathNameSafe(Entity)
 					, *LexToString(State.EntityHandle));
@@ -752,7 +752,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 
 			if (MatchesLiveConstSharedFragment(EntityManager, State.EntityHandle, DesiredSharedFragment))
 			{
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Absorbed same-value swap of const shared fragment '%s' for '%s' [%s]")
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Absorbed same-value swap of const shared fragment '%ls' for '%ls' [%ls]"
 					, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 					, *GetPathNameSafe(Entity)
 					, *LexToString(State.EntityHandle));
@@ -762,7 +762,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 			const bool bResult = EntityManager.SwapConstSharedFragmentForEntity(State.EntityHandle
 				, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory()));
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%s const shared fragment '%s' for '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%ls const shared fragment '%ls' for '%ls' [%ls]"
 				, bResult ? TEXT("Swapped") : TEXT("Failed to swap")
 				, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 				, *GetPathNameSafe(Entity)
@@ -774,7 +774,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 	// Entity not created yet so we queue the fragment to add it when the entity is added to the scene
 	else if (State.IsAccumulating())
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Replaced initial const shared fragment '%s' for '%s'")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Replaced initial const shared fragment '%ls' for '%ls'"
 			, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 			, *GetPathNameSafe(Entity));
 
@@ -794,8 +794,8 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 
@@ -836,7 +836,7 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 						}
 					});
 
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Queued add of const shared fragment '%s' to '%s' [%s]")
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Queued add of const shared fragment '%ls' to '%ls' [%ls]"
 					, *GetNameSafe(FragmentType)
 					, *GetPathNameSafe(Entity)
 					, *LexToString(State.EntityHandle));
@@ -847,7 +847,7 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 			const bool bResult = EntityManager.AddConstSharedFragmentToEntity(State.EntityHandle
 						, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory()));
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%s const shared fragment '%s' to '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%ls const shared fragment '%ls' to '%ls' [%ls]"
 				, bResult ? TEXT("Added") : TEXT("Failed to add")
 				, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 				, *GetPathNameSafe(Entity)
@@ -859,7 +859,7 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 	// Entity not created yet so we queue the fragment to add it when the entity is added to the scene
 	else if (State.IsAccumulating())
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added initialization const shared fragment '%s' for '%s'")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Added initialization const shared fragment '%ls' for '%ls'"
 			, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 			, *GetPathNameSafe(Entity));
 
@@ -868,8 +868,8 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 
@@ -914,7 +914,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 						}
 					});
 
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Queued removal of const shared fragment '%s' from '%s' [%s]")
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Queued removal of const shared fragment '%ls' from '%ls' [%ls]"
 					, *GetNameSafe(FragmentType)
 					, *GetPathNameSafe(Entity)
 					, *LexToString(State.EntityHandle));
@@ -924,7 +924,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 
 			const bool bResult = EntityManager.RemoveConstSharedFragmentFromEntity(State.EntityHandle, FragmentType);
 
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%s const shared fragment '%s' from '%s' [%s]")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%ls const shared fragment '%ls' from '%ls' [%ls]"
 				, bResult ? TEXT("Removed") : TEXT("Failed to remove")
 				, *GetNameSafe(FragmentType)
 				, *GetPathNameSafe(Entity)
@@ -943,7 +943,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 
 		if (Index != INDEX_NONE)
 		{
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed initialization const shared fragment '%s' from '%s'")
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed initialization const shared fragment '%ls' from '%ls'"
 				, *GetNameSafe(FragmentType)
 				, *GetPathNameSafe(Entity));
 
@@ -953,8 +953,8 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 	}
 	else
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
 			, __FUNCTION__);
 	}
 
@@ -972,14 +972,14 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 	FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr || (!StatePtr->IsLive() && !StatePtr->IsBuildPending() && !StatePtr->EntityHandle.IsSet()))
 	{
-		UE_CVLOG_UELOG(UE::SceneGraph::Private::ShouldCreateMassEntity(), Entity, LogSceneGraphMass, Error,
-			TEXT("%hs: Failed - Called before the Mass entity gets created (or after it got destroyed)"), __FUNCTION__);
+		UE_CVLOG_UELOGF(UE::SceneGraph::Private::ShouldCreateMassEntity(), Entity, LogSceneGraphMass, Error,
+			"%hs: Failed - Called before the Mass entity gets created (or after it got destroyed)", __FUNCTION__);
 		return;
 	}
 
 	if (!SignalName.IsValid())
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Error, TEXT("%hs: Entity[%s] Failed - Invalid signal"), __FUNCTION__, *StatePtr->EntityHandle.DebugGetDescription());
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Error, "%hs: Entity[%ls] Failed - Invalid signal", __FUNCTION__, *StatePtr->EntityHandle.DebugGetDescription());
 		return;
 	}
 
@@ -994,7 +994,7 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 	{
 		StatePtr->InitializationSignals.Add(SignalName);
 
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s] Queued signal '%s' until the build completes")
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls] Queued signal '%ls' until the build completes"
 			, __FUNCTION__, *StatePtr->EntityHandle.DebugGetDescription(), *SignalName.ToString());
 		return;
 	}
@@ -1002,7 +1002,7 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 	UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Entity->GetWorld());
 	if (SignalSubsystem == nullptr)
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Error, TEXT("%hs: Failed - MassSignalSubsystem is missing"), __FUNCTION__);
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Error, "%hs: Failed - MassSignalSubsystem is missing", __FUNCTION__);
 		return;
 	}
 
@@ -1025,7 +1025,7 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 						}
 					});
 
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s] Queued signal '%s' until the command flush")
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls] Queued signal '%ls' until the command flush"
 					, __FUNCTION__, *StatePtr->EntityHandle.DebugGetDescription(), *SignalName.ToString());
 				return;
 			}
@@ -1090,8 +1090,8 @@ void MarkTransformDirty(TNotNull<const verse::entity*> Entity, const FTransform&
 			}
 			else
 			{
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-					, TEXT("%hs: dropping the transform - the pending composition carries no FTransformFragment to update")
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+					, "%hs: dropping the transform - the pending composition carries no FTransformFragment to update"
 					, __FUNCTION__);
 			}
 		}
@@ -1220,7 +1220,7 @@ FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 	const UMassEntitySubsystem* MassEntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld());
 	if (MassEntitySubsystem == nullptr)
 	{
-		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Error, TEXT("%hs: Failed - MassEntitySubsystem is missing"), __FUNCTION__);
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Error, "%hs: Failed - MassEntitySubsystem is missing", __FUNCTION__);
 		return {};
 	}
 
@@ -1300,7 +1300,7 @@ static void BuildReservedMassEntity(FMassEntityManager& EntityManager, const TNo
 
 	UE_SUPPRESS(LogSceneGraphMass, Verbose,
 		{
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s]"), __FUNCTION__, *EntityHandle.DebugGetDescription());
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls]", __FUNCTION__, *EntityHandle.DebugGetDescription());
 		})
 
 	// Send signals, if any
@@ -1439,7 +1439,7 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 		// (unbuilt) or destroys (built) the handle itself - queueing a destroy here too would double-destroy it.
 		UE_SUPPRESS(LogSceneGraphMass, Verbose,
 		{
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s] canceled in-flight build"), __FUNCTION__, *State.EntityHandle.DebugGetDescription());
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls] canceled in-flight build", __FUNCTION__, *State.EntityHandle.DebugGetDescription());
 		})
 
 		++State.BuildGeneration;
@@ -1456,7 +1456,7 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 		{
 			UE_SUPPRESS(LogSceneGraphMass, Verbose,
 			{
-				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s]"), __FUNCTION__, *State.EntityHandle.DebugGetDescription());
+				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls]", __FUNCTION__, *State.EntityHandle.DebugGetDescription());
 			})
 
 			EntitySubsystem->GetEntityManager().Defer().DestroyEntity(State.EntityHandle);

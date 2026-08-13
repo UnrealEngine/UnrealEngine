@@ -252,7 +252,7 @@ FStaticMeshInstanceVisualizationDescHandle UMassVisualizationComponent::AddVisua
 		if (MeshDesc.Mesh == nullptr || ISMComponents[EntryIndex] == nullptr)
 		{
 			// invalid description, log an continue.
-			UE_VLOG_UELOG(this, LogMassRepresentation, Error, TEXT("Empty mesh at index %d while registering FStaticMeshInstanceVisualizationDesc instance"), EntryIndex);
+			UE_VLOG_UELOGF(this, LogMassRepresentation, Error, "Empty mesh at index %d while registering FStaticMeshInstanceVisualizationDesc instance", EntryIndex);
 			continue;
 		}
 	

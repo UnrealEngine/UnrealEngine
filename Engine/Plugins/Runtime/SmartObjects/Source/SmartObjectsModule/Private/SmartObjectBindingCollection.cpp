@@ -138,7 +138,7 @@ FPropertyBindingBinding* FSmartObjectBindingCollection::AddBindingInternal(const
 {
 	if (const UObject* LogOwner = Cast<UObject>(GetBindingsOwner()))
 	{
-		UE_VLOG_UELOG(LogOwner, LogPropertyBindingUtils, Verbose, TEXT("%hs %d bindings"), __FUNCTION__, PropertyBindings.Num()+1);
+		UE_VLOG_UELOGF(LogOwner, LogPropertyBindingUtils, Verbose, "%hs %d bindings", __FUNCTION__, PropertyBindings.Num()+1);
 	}
 	else
 	{

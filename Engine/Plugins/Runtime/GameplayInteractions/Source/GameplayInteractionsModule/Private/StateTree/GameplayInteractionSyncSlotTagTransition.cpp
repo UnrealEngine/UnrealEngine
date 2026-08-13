@@ -35,14 +35,14 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 	
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSyncSlotTagTransitionTask] Expected valid TargetSlot handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	FOnSmartObjectEvent* OnEventDelegate = SmartObjectSubsystem.GetSlotEventDelegate(InstanceData.TargetSlot);
 	if (OnEventDelegate == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Expected to find event delegate for the slot."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSyncSlotTagTransitionTask] Expected to find event delegate for the slot.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -63,7 +63,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 
 	if (!bValidSlowView)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Expected valid slot view."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSyncSlotTagTransitionTask] Expected valid slot view.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -75,7 +75,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 		Context.SendEvent(TransitionEventTag);
 		InstanceData.State = EGameplayInteractionSyncSlotTransitionState::Completed;
 
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Sync transition (initial): (%s) WaitingForToTag match [%s] -> Event %s"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagTransitionTask] Sync transition (initial): (%ls) WaitingForToTag match [%ls] -> Event %ls",
 			*LexToString(InstanceData.TargetSlot), *TransitionToTag.ToString(), *TransitionEventTag.ToString());
 	}
 	else if (bHasTransitionFromTag)
@@ -84,7 +84,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 		SmartObjectSubsystem.SendSlotEvent(InstanceData.TargetSlot, TransitionEventTag);
 		InstanceData.State = EGameplayInteractionSyncSlotTransitionState::WaitingForToTag;
 
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Sync transition (initial): (%s) WaitingForFromTag match [%s] -> SOEvent %s"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagTransitionTask] Sync transition (initial): (%ls) WaitingForFromTag match [%ls] -> SOEvent %ls",
 			*LexToString(InstanceData.TargetSlot), *TransitionFromTag.ToString(), *TransitionEventTag.ToString());
 	}
 
@@ -100,7 +100,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 				{
 					if (FInstanceDataType* InstanceData = InstanceDataRef.GetPtr())
 					{
-						UE_VLOG_UELOG(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Sync transition: (%s) Tag %s added"),
+						UE_VLOG_UELOGF(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagTransitionTask] Sync transition: (%ls) Tag %ls added",
 							*LexToString(InstanceData->TargetSlot), *Data.Tag.ToString());
 
 						if (InstanceData->State == EGameplayInteractionSyncSlotTransitionState::WaitingForFromTag)
@@ -110,7 +110,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 								SmartObjectSubsystem->SendSlotEvent(InstanceData->TargetSlot, TransitionEventTag);
 								InstanceData->State = EGameplayInteractionSyncSlotTransitionState::WaitingForToTag;
 
-								UE_VLOG_UELOG(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Sync transition: (%s) WaitingForFromTag match [%s] -> SOEvent %s"),
+								UE_VLOG_UELOGF(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagTransitionTask] Sync transition: (%ls) WaitingForFromTag match [%ls] -> SOEvent %ls",
 									*LexToString(InstanceData->TargetSlot), *TransitionFromTag.ToString(), *TransitionEventTag.ToString());
 							}
 						}
@@ -121,7 +121,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 								WeakExecutionContext.SendEvent(TransitionEventTag);
 								InstanceData->State = EGameplayInteractionSyncSlotTransitionState::Completed;
 
-								UE_VLOG_UELOG(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Sync transition: (%s) WaitingForToTag match [%s] -> Event %s"),
+								UE_VLOG_UELOGF(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagTransitionTask] Sync transition: (%ls) WaitingForToTag match [%ls] -> Event %ls",
 									*LexToString(InstanceData->TargetSlot), *TransitionToTag.ToString(), *TransitionEventTag.ToString());
 							}
 						}

@@ -34,13 +34,13 @@ EStateTreeRunStatus FGameplayInteractionSetSlotEnabledTask::EnterState(FStateTre
 
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSetSlotEnabledTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSetSlotEnabledTask] Expected valid TargetSlot handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (Modify == EGameplayInteractionTaskModify::OnEnterState || Modify == EGameplayInteractionTaskModify::OnEnterStateUndoOnExitState)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSetSlotEnabledTask] %s slot (%s)."),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionSetSlotEnabledTask] %ls slot (%ls).",
 			bEnableSlot ? TEXT("Enable") : TEXT("Disable"), *LexToString(InstanceData.TargetSlot));
 
 		InstanceData.bInitialState = SmartObjectSubsystem.SetSlotEnabled(InstanceData.TargetSlot, bEnableSlot);
@@ -56,13 +56,13 @@ void FGameplayInteractionSetSlotEnabledTask::ExitState(FStateTreeExecutionContex
 
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSetSlotEnabledTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSetSlotEnabledTask] Expected valid TargetSlot handle.");
 		return;
 	}
 
 	if (Modify == EGameplayInteractionTaskModify::OnEnterStateUndoOnExitState)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSetSlotEnabledTask] Undo %s slot (%s)."),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionSetSlotEnabledTask] Undo %ls slot (%ls).",
 			bEnableSlot ? TEXT("Enable") : TEXT("Disable"), *LexToString(InstanceData.TargetSlot));
 
 		SmartObjectSubsystem.SetSlotEnabled(InstanceData.TargetSlot, InstanceData.bInitialState);
@@ -76,7 +76,7 @@ void FGameplayInteractionSetSlotEnabledTask::ExitState(FStateTreeExecutionContex
 			|| (bLastStateFailed && Modify == EGameplayInteractionTaskModify::OnExitStateFailed)
 			|| (!bLastStateFailed && Modify == EGameplayInteractionTaskModify::OnExitStateSucceeded))
 		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSetSlotEnabledTask] %s slot (%s)."),
+			UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionSetSlotEnabledTask] %ls slot (%ls).",
 				bEnableSlot ? TEXT("Enable") : TEXT("Disable"), *LexToString(InstanceData.TargetSlot));
 
 			SmartObjectSubsystem.SetSlotEnabled(InstanceData.TargetSlot, bEnableSlot);

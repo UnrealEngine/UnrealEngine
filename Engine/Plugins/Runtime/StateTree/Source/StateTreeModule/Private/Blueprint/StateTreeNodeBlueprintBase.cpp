@@ -65,7 +65,7 @@ void* UStateTreeNodeBlueprintBase::GetMutablePtrToProperty(const FStateTreeBluep
 		const Async::FActivePathInfo ActivePath = StrongContext.GetActivePathInfo();
 		if (!ActivePath.IsValid())
 		{
-			UE_VLOG_UELOG(this, LogStateTree, Verbose, TEXT("Trying to GetMutablePtrToProperty while node is not active."));
+			UE_VLOG_UELOGF(this, LogStateTree, Verbose, "Trying to GetMutablePtrToProperty while node is not active.");
 			return nullptr;
 		}
 
@@ -92,7 +92,7 @@ void UStateTreeNodeBlueprintBase::SendEvent(const FStateTreeEvent& Event)
 {
 	if (!WeakExecutionContext.SendEvent(Event.Tag, Event.Payload, Event.Origin))
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to send the event. The instance probably stopped."));
+		UE_VLOG_UELOGF(this, LogStateTree, Error, "Failed to send the event. The instance probably stopped.");
 	}
 }
 
@@ -100,7 +100,7 @@ void UStateTreeNodeBlueprintBase::RequestTransition(const FStateTreeStateLink& T
 {
 	if (!WeakExecutionContext.RequestTransition(TargetState.StateHandle, Priority, TargetState.Fallback))
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to request a transition. The instance probably stopped."));
+		UE_VLOG_UELOGF(this, LogStateTree, Error, "Failed to request a transition. The instance probably stopped.");
 	}
 }
 

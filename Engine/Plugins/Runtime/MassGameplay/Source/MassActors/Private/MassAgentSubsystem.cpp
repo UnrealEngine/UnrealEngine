@@ -98,7 +98,7 @@ FMassEntityTemplateID UMassAgentSubsystem::RegisterAgentComponent(UMassAgentComp
 	// calling this again.
 	if (AgentComp.GetTemplateID().IsValid())
 	{
-		UE_VLOG_UELOG(this, LogMassActor, Warning, TEXT("UMassAgentSubsystem::RegisterAgentComponent called while the given agent component has already been registered (Owner: %s, entity handle %s, template ID %s)")
+		UE_VLOG_UELOGF(this, LogMassActor, Warning, "UMassAgentSubsystem::RegisterAgentComponent called while the given agent component has already been registered (Owner: %ls, entity handle %ls, template ID %ls)"
 			, *GetNameSafe(AgentComp.GetOwner()), *AgentComp.GetEntityHandle().DebugGetDescription(), *AgentComp.GetTemplateID().ToString());
 		return AgentComp.GetTemplateID();
 	}

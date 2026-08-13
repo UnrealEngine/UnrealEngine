@@ -52,7 +52,7 @@ EStateTreeRunStatus FMassZoneGraphStandTask::EnterState(FStateTreeExecutionConte
 
 	if (!LaneLocation.LaneHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Invalid lande handle"));
+		MASSBEHAVIOR_LOGF(Error, "Invalid lande handle");
 		return EStateTreeRunStatus::Failed;
 	}
 

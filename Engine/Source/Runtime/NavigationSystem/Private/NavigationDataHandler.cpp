@@ -148,7 +148,7 @@ void FNavigationDataHandler::AddElementToNavOctree(const FNavigationDirtyElement
 	const TWeakObjectPtr<const UObject> ElementWeakUObject = NavigationElement.GetWeakUObject();
 	if (!ElementWeakUObject.IsExplicitlyNull())
 	{
-		UE_VLOG_UELOG(ElementWeakUObject.Get(), LogNavOctree, Verbose, TEXT("Create FNavigationOctreeElement for %s"),
+		UE_VLOG_UELOGF(ElementWeakUObject.Get(), LogNavOctree, Verbose, "Create FNavigationOctreeElement for %ls",
 			*NavigationElement.GetPathName());
 	}
 
@@ -195,7 +195,7 @@ void FNavigationDataHandler::AddElementToNavOctree(const FNavigationDirtyElement
 		UE_SUPPRESS(LogNavOctree, Verbose,
 			{
 				const FOctreeElementId2* ElementId = OctreeController.GetNavOctreeIdForElement(DirtyElement.NavigationElement->GetHandle());
-				UE_VLOG_UELOG(NavigationElement.GetWeakUObject().Get(), LogNavOctree, Log, TEXT("ADD %s - %s"),
+				UE_VLOG_UELOGF(NavigationElement.GetWeakUObject().Get(), LogNavOctree, Log, "ADD %ls - %ls",
 					*NavigationElement.GetPathName(),
 					ElementId ? *LexToString(*ElementId) : TEXT("No element"));
 			});
@@ -254,7 +254,7 @@ bool FNavigationDataHandler::UnregisterElementWithNavOctree(const TSharedRef<con
 	const FNavigationElementHandle NavRelevantElementHandle = NavRelevantElement.GetHandle();
 
 	const FOctreeElementId2* OctreeElementId = OctreeController.GetNavOctreeIdForElement(NavRelevantElementHandle);
-	UE_VLOG_UELOG(NavRelevantElement.GetWeakUObject().Get(), LogNavOctree, Log, TEXT("UNREG %s %s"),
+	UE_VLOG_UELOGF(NavRelevantElement.GetWeakUObject().Get(), LogNavOctree, Log, "UNREG %ls %ls",
 		*NavRelevantElement.GetPathName(),
 		OctreeElementId ? *FString::Printf(TEXT("[exists %s]"), *LexToString(*OctreeElementId)) : TEXT("[doesn\'t exist]"));
 

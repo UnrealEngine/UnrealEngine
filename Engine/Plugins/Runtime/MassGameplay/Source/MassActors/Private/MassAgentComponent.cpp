@@ -152,7 +152,7 @@ void UMassAgentComponent::RegisterWithAgentSubsystem()
 	}
 
 	UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld());
-	UE_CVLOG_UELOG(AgentSubsystem == nullptr, GetOwner(), LogMass, Error, TEXT("Unable to find UMassAgentSubsystem instance. Make sure the world is initialized"));
+	UE_CVLOG_UELOGF(AgentSubsystem == nullptr, GetOwner(), LogMass, Error, "Unable to find UMassAgentSubsystem instance. Make sure the world is initialized");
 	if (ensureMsgf(AgentSubsystem, TEXT("Unable to find UMassAgentSubsystem instance. Make sure the world is initialized")))
 	{
 		TemplateID = AgentSubsystem->RegisterAgentComponent(*this);
@@ -433,14 +433,14 @@ void UMassAgentComponent::DebugCheckStateConsistency()
 	if (bRegistrationPaused)
 	{
 		const bool bLocalEntityState = State == EAgentComponentState::EntityPendingCreation || State == EAgentComponentState::EntityCreated;
-		UE_CVLOG_UELOG(bLocalEntityState, GetOwner(), LogMass, Error
-			, TEXT("Registration-paused component acquired a locally-created entity (state %s) - something bypassed the pause gate")
+		UE_CVLOG_UELOGF(bLocalEntityState, GetOwner(), LogMass, Error
+			, "Registration-paused component acquired a locally-created entity (state %ls) - something bypassed the pause gate"
 			, *UEnum::GetValueAsString(State));
 		ensureMsgf(bLocalEntityState == false
 			, TEXT("Registration-paused component acquired a locally-created entity (state %s) - something bypassed the pause gate")
 			, *UEnum::GetValueAsString(State));
-		UE_CVLOG_UELOG(bLocalEntityState == false && State != EAgentComponentState::None, GetOwner(), LogMass, Verbose
-			, TEXT("Registration-paused component entered replication-driven state %s"), *UEnum::GetValueAsString(State));
+		UE_CVLOG_UELOGF(bLocalEntityState == false && State != EAgentComponentState::None, GetOwner(), LogMass, Verbose
+			, "Registration-paused component entered replication-driven state %ls", *UEnum::GetValueAsString(State));
 	}
 	switch (State)
 	{

@@ -11,8 +11,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeComponent)
 
-#define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG_UELOG(GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
-#define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_UELOG((Condition), GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
+#define STATETREE_LOGF(Verbosity, Format, ...) UE_VLOG_UELOGF(GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
+#define STATETREE_CLOGF(Condition, Verbosity, Format, ...) UE_CVLOG_UELOGF((Condition), GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
 
 namespace UE::GameplayStateTree::Private
 {
@@ -115,14 +115,14 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 
 	if (!bIsRunning || bIsPaused)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Ticking a paused or a not running State Tree component."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Ticking a paused or a not running State Tree component.", __FUNCTION__);
 		DisableTick();
 		return;
 	}
 
 	if (!StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to tick State Tree component with an invalid asset."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to tick State Tree component with an invalid asset.", __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 		return;
@@ -131,7 +131,7 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 	AActor* Owner = GetOwner();
 	if (Owner == nullptr)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to tick State Tree component with an invalid owner."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to tick State Tree component with an invalid owner.", __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 		return;
@@ -139,7 +139,7 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 
 	if (CurrentlyRunningExecContext)
 	{
-		STATETREE_LOG(Error, TEXT("Reentrant call to %hs is not allowed."), __FUNCTION__);
+		STATETREE_LOGF(Error, "Reentrant call to %hs is not allowed.", __FUNCTION__);
 		return;
 	}
 
@@ -161,20 +161,20 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 	}
 	else
 	{
-		STATETREE_LOG(Warning, TEXT("Context Requirements in %hs failed. Component tick is disabled."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "Context Requirements in %hs failed. Component tick is disabled.", __FUNCTION__);
 		DisableTick();
 	}
 }
 
 void UStateTreeComponent::StartLogic()
 {
-	STATETREE_LOG(Log, TEXT("%hs: Start Logic"), __FUNCTION__);
+	STATETREE_LOGF(Log, "%hs: Start Logic", __FUNCTION__);
 	StartTree();
 }
 
 void UStateTreeComponent::RestartLogic()
 {
-	STATETREE_LOG(Log, TEXT("%hs: Restart Logic"), __FUNCTION__);
+	STATETREE_LOGF(Log, "%hs: Restart Logic", __FUNCTION__);
 	StartTree();
 }
 
@@ -182,7 +182,7 @@ void UStateTreeComponent::StartTree()
 {
 	if (HasValidStateTreeReference().HasError() || !StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to start State Tree component with an invalid asset."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to start State Tree component with an invalid asset.", __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 		return;
@@ -191,7 +191,7 @@ void UStateTreeComponent::StartTree()
 	AActor* Owner = GetOwner();
 	if (Owner == nullptr)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to start State Tree component with an invalid owner."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to start State Tree component with an invalid owner.", __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 		return;
@@ -199,7 +199,7 @@ void UStateTreeComponent::StartTree()
 
 	if (CurrentlyRunningExecContext)
 	{
-		STATETREE_LOG(Error, TEXT("Reentrant call to %hs is not allowed."), __FUNCTION__);
+		STATETREE_LOGF(Error, "Reentrant call to %hs is not allowed.", __FUNCTION__);
 		return;
 	}
 
@@ -226,7 +226,7 @@ void UStateTreeComponent::StartTree()
 	}
 	else
 	{
-		STATETREE_LOG(Warning, TEXT("Context Requirements in %hs failed. Component tick is disabled."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "Context Requirements in %hs failed. Component tick is disabled.", __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 	}
@@ -234,7 +234,7 @@ void UStateTreeComponent::StartTree()
 
 void UStateTreeComponent::StopLogic(const FString& Reason)
 {
-	STATETREE_LOG(Log, TEXT("%hs: Stopping, reason: \'%s\'"), __FUNCTION__, *Reason);
+	STATETREE_LOGF(Log, "%hs: Stopping, reason: \'%ls\'", __FUNCTION__, *Reason);
 
 	auto StopTree = [this](FStateTreeExecutionContext& Context)
 	{
@@ -259,14 +259,14 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 
 	if (!StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to stop State Tree component with an invalid asset."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to stop State Tree component with an invalid asset.", __FUNCTION__);
 		return;
 	}
 
 	AActor* Owner = GetOwner();
 	if (Owner == nullptr)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to stop State Tree component with an invalid owner."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to stop State Tree component with an invalid owner.", __FUNCTION__);
 		return;
 	}
 
@@ -284,7 +284,7 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 		}
 		else
 		{
-			STATETREE_LOG(Warning, TEXT("Context Requirements in %hs failed. Execution was not stopped cleanly."), __FUNCTION__);
+			STATETREE_LOGF(Warning, "Context Requirements in %hs failed. Execution was not stopped cleanly.", __FUNCTION__);
 		}
 	}
 }
@@ -296,7 +296,7 @@ void UStateTreeComponent::Cleanup()
 
 void UStateTreeComponent::PauseLogic(const FString& Reason)
 {
-	STATETREE_LOG(Log, TEXT("%hs: Execution updates: PAUSED (%s)"), __FUNCTION__, *Reason);
+	STATETREE_LOGF(Log, "%hs: Execution updates: PAUSED (%ls)", __FUNCTION__, *Reason);
 	bIsPaused = true;
 
 	DisableTick();
@@ -304,7 +304,7 @@ void UStateTreeComponent::PauseLogic(const FString& Reason)
 
 EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
 {
-	STATETREE_LOG(Log, TEXT("%hs: Execution updates: RESUMED (%s)"), __FUNCTION__, *Reason);
+	STATETREE_LOGF(Log, "%hs: Execution updates: RESUMED (%ls)", __FUNCTION__, *Reason);
 
 	const EAILogicResuming::Type SuperResumeResult = Super::ResumeLogic(Reason);
 
@@ -313,7 +313,7 @@ EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
 	{
 		if (!StateTreeRef.IsValid())
 		{
-			STATETREE_LOG(Warning, TEXT("%hs: Trying to resume State Tree component with an invalid asset."), __FUNCTION__);
+			STATETREE_LOGF(Warning, "%hs: Trying to resume State Tree component with an invalid asset.", __FUNCTION__);
 			bIsRunning = false;
 			DisableTick();
 			return SuperResumeResult;
@@ -322,7 +322,7 @@ EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
 		AActor* Owner = GetOwner();
 		if (Owner == nullptr)
 		{
-			STATETREE_LOG(Warning, TEXT("%hs: Trying to resume State Tree component with an invalid owner."), __FUNCTION__);
+			STATETREE_LOGF(Warning, "%hs: Trying to resume State Tree component with an invalid owner.", __FUNCTION__);
 			bIsRunning = false;
 			DisableTick();
 			return SuperResumeResult;
@@ -391,7 +391,7 @@ void UStateTreeComponent::ScheduleTickFrame(const FStateTreeScheduledTick& NextT
 
 void UStateTreeComponent::ConditionalEnableTick()
 {
-	STATETREE_LOG(Log, TEXT("%hs: EnabledTick manually."), __FUNCTION__);
+	STATETREE_LOGF(Log, "%hs: EnabledTick manually.", __FUNCTION__);
 	ScheduleTickFrame(FStateTreeScheduledTick::MakeNextFrame());
 }
 
@@ -478,7 +478,7 @@ void UStateTreeComponent::ValidateStateTreeReference()
  	TValueOrError<void, FString> ValidResult = HasValidStateTreeReference();
  	if (ValidResult.HasError())
  	{
- 	 	STATETREE_LOG(Error, TEXT("%hs: %s. Cannot initialize."), __FUNCTION__, * ValidResult.GetError());
+ 	 	STATETREE_LOGF(Error, "%hs: %ls. Cannot initialize.", __FUNCTION__, * ValidResult.GetError());
  	 	return;
  	}
 
@@ -487,7 +487,7 @@ void UStateTreeComponent::ValidateStateTreeReference()
 		FStateTreeReadOnlyExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 		if (!Context.IsValid())
 		{
-			STATETREE_LOG(Error, TEXT("%hs: Failed to init StateTreeContext."), __FUNCTION__);
+			STATETREE_LOGF(Error, "%hs: Failed to init StateTreeContext.", __FUNCTION__);
 		}
 	}
 }
@@ -523,7 +523,7 @@ void UStateTreeComponent::SetStateTree(UStateTree* InStateTree)
 			FStateTreeReadOnlyExecutionContext Context(Owner, ActiveStateTree, InstanceData);
 			if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
 			{
-				STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
+				STATETREE_LOGF(Warning, "%hs : Trying to change the state tree on a running instance.", __FUNCTION__);
 				return;
 			}
 		}
@@ -547,7 +547,7 @@ void UStateTreeComponent::SetStateTreeReference(FStateTreeReference InStateTreeR
 			FStateTreeReadOnlyExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 			if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
 			{
-				STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
+				STATETREE_LOGF(Warning, "%hs : Trying to change the state tree on a running instance.", __FUNCTION__);
 				return;
 			}
 		}
@@ -577,7 +577,7 @@ void UStateTreeComponent::SetLinkedStateTreeOverrides(FStateTreeReferenceOverrid
 			if (ItemStateTree->GetSchema() == nullptr
 				|| !ItemStateTree->GetSchema()->GetClass()->IsChildOf(BaseSchema.Get()))
 			{
-				STATETREE_LOG(Warning, TEXT("%hs: Trying to set the linked overrides '%s' with a wrong schema. %s."),
+				STATETREE_LOGF(Warning, "%hs: Trying to set the linked overrides '%ls' with a wrong schema. %ls.",
 					__FUNCTION__,
 					*Item.GetStateTag().ToString(),
 					*ItemStateTree->GetFullName()
@@ -604,7 +604,7 @@ void UStateTreeComponent::AddLinkedStateTreeOverrides(const FGameplayTag StateTa
 		if (ItemStateTree->GetSchema() == nullptr
 			|| !ItemStateTree->GetSchema()->GetClass()->IsChildOf(BaseSchema.Get()))
 		{
-			STATETREE_LOG(Warning, TEXT("%hs: Trying to set the linked overrides with the wrong schema. %s."), __FUNCTION__, *ItemStateTree->GetFullName());
+			STATETREE_LOGF(Warning, "%hs: Trying to set the linked overrides with the wrong schema. %ls.", __FUNCTION__, *ItemStateTree->GetFullName());
 			return;
 		}
 	}
@@ -630,20 +630,20 @@ void UStateTreeComponent::SendStateTreeEvent(const FGameplayTag Tag, const FCons
 {
 	if (!bIsRunning)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to send event to a State Tree that is not started yet."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to send event to a State Tree that is not started yet.", __FUNCTION__);
 		return;
 	}
 
 	if (!StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to send event to State Tree component with invalid asset."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to send event to State Tree component with invalid asset.", __FUNCTION__);
 		return;
 	}
 
 	AActor* Owner = GetOwner();
 	if (Owner == nullptr)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to send event to State Tree component with invalid owner."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Trying to send event to State Tree component with invalid owner.", __FUNCTION__);
 		return;
 	}
 
@@ -690,5 +690,5 @@ TArray<FName> UStateTreeComponent::GetActiveStateNames() const
 }
 #endif // WITH_GAMEPLAY_DEBUGGER
 
-#undef STATETREE_LOG
-#undef STATETREE_CLOG
+#undef STATETREE_LOGF
+#undef STATETREE_CLOGF

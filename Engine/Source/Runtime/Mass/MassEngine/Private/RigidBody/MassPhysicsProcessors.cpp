@@ -187,7 +187,7 @@ void UMassPhysicsBodyInstancesBatcher::Execute(FMassEntityManager& EntityManager
 			RequestFragment.ChaosUserDefinedEntity.Reserve(BatchInfo->InstanceCount);
 			RequestFragment.bDynamic = BodyType != EBodyType::Static;
 
-			UE_VLOG_UELOG(this, LogMassEngine, Log, TEXT("Created initialization request for %d %s body instances using mesh: %s")
+			UE_VLOG_UELOGF(this, LogMassEngine, Log, "Created initialization request for %d %ls body instances using mesh: %ls"
 				, BatchInfo->InstanceCount
 				, bSimulated ? TEXT("simulated dynamic") : bDynamic ? TEXT("non-simulated dynamic") : TEXT("static")
 				, *GetPathNameSafe(BatchInfo->StaticMeshFragment.Mesh.Get()));
@@ -299,20 +299,20 @@ void UMassPhysicsBodyInstancesBatchInitializer::Execute(FMassEntityManager& Enti
 				const UStaticMesh* Mesh = RequestFragment.StaticMesh.Get();
 				if (Mesh == nullptr)
 				{
-					UE_VLOG_UELOG(this, LogMassEngine, Log, TEXT("Specified mesh is no longer valid. Ignoring the request"));
+					UE_VLOG_UELOGF(this, LogMassEngine, Log, "Specified mesh is no longer valid. Ignoring the request");
 					continue;
 				}
 
 				UBodySetup* BodySetup = Mesh->GetBodySetup();
 				if (BodySetup == nullptr)
 				{
-					UE_VLOG_UELOG(this, LogMassEngine, Log, TEXT("Invalid BodySetup in the specified mesh. Ignoring the request"));
+					UE_VLOG_UELOGF(this, LogMassEngine, Log, "Invalid BodySetup in the specified mesh. Ignoring the request");
 					continue;
 				}
 
 				if (RequestFragment.BodyInstanceOwner.IsStale())
 				{
-					UE_VLOG_UELOG(this, LogMassEngine, Log, TEXT("Specified instance's owner is no longer valid. Ignoring the request"));
+					UE_VLOG_UELOGF(this, LogMassEngine, Log, "Specified instance's owner is no longer valid. Ignoring the request");
 					continue;
 				}
 
@@ -394,7 +394,7 @@ void UMassPhysicsBodyInstancesBatchInitializer::Execute(FMassEntityManager& Enti
 						InitBodiesHelper.InitBodies();
 					}
 
-					UE_VLOG_UELOG(this, LogMassEngine, Log, TEXT("Initialized %d %s body instances using mesh: %s")
+					UE_VLOG_UELOGF(this, LogMassEngine, Log, "Initialized %d %ls body instances using mesh: %ls"
 						, NumBodies
 						, CommonBodyType == EBodyType::SimulatedDynamic ? TEXT("simulated dynamic") : CommonBodyType == EBodyType::NonSimulatedDynamic ? TEXT("non-simulated dynamic") : TEXT("static")
 						, *GetPathNameSafe(Mesh));

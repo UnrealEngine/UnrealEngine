@@ -56,14 +56,14 @@ EStateTreeRunStatus FMassZoneGraphFindWanderTarget::EnterState(FStateTreeExecuti
 
 	if (!LaneLocation.LaneHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Invalid lane location."));
+		MASSBEHAVIOR_LOGF(Error, "Invalid lane location.");
 		return EStateTreeRunStatus::Failed;
 	}
 			
 	const FZoneGraphStorage* ZoneGraphStorage = ZoneGraphSubsystem.GetZoneGraphStorage(LaneLocation.LaneHandle.DataHandle);
 	if (!ZoneGraphStorage)
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Missing ZoneGraph Storage for current lane %s."), *LaneLocation.LaneHandle.ToString());
+		MASSBEHAVIOR_LOGF(Error, "Missing ZoneGraph Storage for current lane %ls.", *LaneLocation.LaneHandle.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -78,7 +78,7 @@ EStateTreeRunStatus FMassZoneGraphFindWanderTarget::EnterState(FStateTreeExecuti
 
 	if (bDisplayDebug)
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("Find wander target."));
+		MASSBEHAVIOR_LOGF(Log, "Find wander target.");
 	}
 
 	EStateTreeRunStatus Status = EStateTreeRunStatus::Running;

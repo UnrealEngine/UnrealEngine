@@ -795,12 +795,12 @@ uint64 USmartObjectDefinition::GetVariationParametersHash(const FInstancedProper
 
 USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstancedPropertyBag& VariationParameters, UWorld* World)
 {
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs %s"), __FUNCTION__, *GetFullNameSafe(this));
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs %ls", __FUNCTION__, *GetFullNameSafe(this));
 
 	// If no parameters, return this asset.
 	if (!VariationParameters.IsValid())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs: no parameters -> returning base asset"), __FUNCTION__);
+		UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs: no parameters -> returning base asset", __FUNCTION__);
 		return this;
 	}
 
@@ -817,7 +817,7 @@ USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstanc
 	UPropertyBag* VariationParametersBag = const_cast<UPropertyBag*>(VariationParameters.GetPropertyBagStruct());
 	if (!VariationParametersBag || VariationParametersBag != Parameters.GetPropertyBagStruct())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs %s: Expecting matching variation parameters."), __FUNCTION__, *GetFullNameSafe(this));
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs %ls: Expecting matching variation parameters.", __FUNCTION__, *GetFullNameSafe(this));
 		return nullptr;
 	}
 
@@ -852,7 +852,7 @@ USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstanc
 	{
 		FString AsText;
 		VariationParametersBag->ExportText(AsText, VariationParameters.GetValue().GetMemory(), /*Defaults*/nullptr, VariationParametersBag, PPF_None, /*ExportRootScope*/nullptr);
-		UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs %s: Assigning parameters: %s."), __FUNCTION__, *GetFullNameSafe(AssetVariation), *AsText);
+		UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs %ls: Assigning parameters: %ls.", __FUNCTION__, *GetFullNameSafe(AssetVariation), *AsText);
 	});
 
 	AssetVariation->Parameters = VariationParameters;
@@ -871,11 +871,11 @@ USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstanc
 
 void USmartObjectDefinition::ApplyParameters()
 {
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs %s."), __FUNCTION__, *GetFullNameSafe(this));
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs %ls.", __FUNCTION__, *GetFullNameSafe(this));
 
 	if (!BindingCollection.ResolvePaths())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs for '%s' failed: Unable to resolve binding paths")
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs for '%ls' failed: Unable to resolve binding paths"
 			, __FUNCTION__, *GetFullNameSafe(this));
 		return;
 	}
@@ -895,7 +895,7 @@ void USmartObjectDefinition::ApplyParameters()
 				FPropertyBindingDataView SourceDataView;
 				if (!GetDataView(SmartObjectBinding.SourceDataHandle, SourceDataView))
 				{
-					UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Could not find data view for property copy source %s."), *Binding.GetSourcePath().ToString());
+					UE_VLOG_UELOGF(this, LogSmartObject, Error, "Could not find data view for property copy source %ls.", *Binding.GetSourcePath().ToString());
 					bSucceeded = false;
 					return;
 				}
@@ -903,7 +903,7 @@ void USmartObjectDefinition::ApplyParameters()
 				FPropertyBindingDataView TargetDataView;
 				if (!GetDataView(SmartObjectBinding.TargetDataHandle, TargetDataView))
 				{
-					UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Could not find data view for property copy target %s."), *Binding.GetTargetPath().ToString());
+					UE_VLOG_UELOGF(this, LogSmartObject, Error, "Could not find data view for property copy target %ls.", *Binding.GetTargetPath().ToString());
 					bSucceeded = false;
 					return;
 				}
@@ -912,14 +912,14 @@ void USmartObjectDefinition::ApplyParameters()
 				{
 					if (!BindingCollection.CopyProperty(Copy, SourceDataView, TargetDataView))
 					{
-						UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Could not copy property for binding %s."), *Binding.ToString());
+						UE_VLOG_UELOGF(this, LogSmartObject, Error, "Could not copy property for binding %ls.", *Binding.ToString());
 						bSucceeded = false;
 					}
 				}
 			});
 	}
 
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs for '%s': %s")
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs for '%ls': %ls"
 		, __FUNCTION__, *GetFullNameSafe(this), bSucceeded ? TEXT("Succeeded") : TEXT("Failed"));
 }
 
@@ -974,7 +974,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		// Ignore binding with retargeted path in normal editor mode, if required they will be recreated below from the picked path
 		if (Binding.TargetPathRetargetingStatus == ESmartObjectPropertyPathRetargetingStatus::RetargetedPath)
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs: skipping binding with retargeted path '%s'."), __FUNCTION__, *Binding.ToString());
+			UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs: skipping binding with retargeted path '%ls'.", __FUNCTION__, *Binding.ToString());
 			continue;
 		}
 
@@ -987,7 +987,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		// Source must be in the source array
 		if (SourceDesc == nullptr)
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs %s: Could not find a struct descriptor for Source '%s'.")
+			UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs %ls: Could not find a struct descriptor for Source '%ls'."
 				, __FUNCTION__, *GetFullNameSafe(this), *Binding.GetSourcePath().ToString());
 			return;
 		}
@@ -995,7 +995,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		// Target must be in the source array
 		if (TargetDesc == nullptr)
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs %s: Could not find a struct descriptor for Target '%s'.")
+			UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs %ls: Could not find a struct descriptor for Target '%ls'."
 				, __FUNCTION__, *GetFullNameSafe(this), *Binding.GetTargetPath().ToString());
 			return;
 		}
@@ -1008,7 +1008,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		FPropertyBindingDataView SourceDataView;
 		if (!GetDataView(Binding.SourceDataHandle, SourceDataView))
 		{
-			UE_VLOG_UELOG(this ,LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy source %s.")
+			UE_VLOG_UELOGF(this ,LogSmartObject, Error, "%hs %ls: Could not find data view for property copy source %ls."
 				, __FUNCTION__, *GetFullNameSafe(this), *Binding.GetSourcePath().ToString());
 			return;
 		}
@@ -1016,7 +1016,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		FPropertyBindingDataView TargetDataView;
 		if (!GetDataView(Binding.TargetDataHandle, TargetDataView))
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy target %s.")
+			UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs %ls: Could not find data view for property copy target %ls."
 				, __FUNCTION__, *GetFullNameSafe(this), *Binding.GetTargetPath().ToString());
 			return;
 		}
@@ -1027,7 +1027,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		
 		if (!Binding.GetSourcePath().ResolveIndirectionsWithValue(SourceDataView, SourceIndirections, &Error))
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs %s: Resolving path in %s: %s")
+			UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs %ls: Resolving path in %ls: %ls"
 				, __FUNCTION__, *GetFullNameSafe(this),	*SourceDesc->ToString(), *Error);
 			return;
 		}
@@ -1037,7 +1037,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 		{
 			if (!BindingToResolve.GetTargetPath().ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error))
 			{
-				UE_VLOG_UELOG(LogOwner, LogSmartObject, Error, TEXT("ResolveIndirectionsWithValue failed to resolve path in %s: %s")	, *TargetDesc->ToString(), *Error);
+				UE_VLOG_UELOGF(LogOwner, LogSmartObject, Error, "ResolveIndirectionsWithValue failed to resolve path in %ls: %ls"	, *TargetDesc->ToString(), *Error);
 				return false;
 			}
 
@@ -1046,7 +1046,7 @@ void USmartObjectDefinition::UpdatePropertyBindings()
 			FPropertyBindingPathIndirection LastTargetIndirection = !TargetIndirections.IsEmpty() ? TargetIndirections.Last() : FPropertyBindingPathIndirection(TargetDataView.GetStruct());
 			if (!BindingCollection.ResolveBindingCopyInfo(Binding, LastSourceIndirection, LastTargetIndirection, DummyCopy))
 			{
-				UE_VLOG_UELOG(LogOwner, LogSmartObject, Error, TEXT("ResolveCopyType %s failed to copy properties between %s and %s: types are incompatible.")
+				UE_VLOG_UELOGF(LogOwner, LogSmartObject, Error, "ResolveCopyType %ls failed to copy properties between %ls and %ls: types are incompatible."
 					, *GetFullNameSafe(LogOwner)
 					, *UE::PropertyBinding::GetDescriptorAndPathAsString(*SourceDesc, BindingToResolve.GetSourcePath())
 					, *UE::PropertyBinding::GetDescriptorAndPathAsString(*TargetDesc, BindingToResolve.GetTargetPath()));

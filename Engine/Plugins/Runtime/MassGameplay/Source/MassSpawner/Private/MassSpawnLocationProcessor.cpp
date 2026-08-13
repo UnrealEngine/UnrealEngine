@@ -30,7 +30,7 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 {
 	if (!ensure(ExecutionContext.ValidateAuxDataType<FMassTransformsSpawnData>()))
 	{
-		UE_VLOG_UELOG(this, LogMass, Log, TEXT("Execution context has invalid AuxData or it's not FMassSpawnAuxData. Entity transforms won't be initialized."));
+		UE_VLOG_UELOGF(this, LogMass, Log, "Execution context has invalid AuxData or it's not FMassSpawnAuxData. Entity transforms won't be initialized.");
 		return;
 	}
 
@@ -45,7 +45,7 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 	const int32 NumSpawnTransforms = Transforms.Num();
 	if (NumSpawnTransforms == 0)
 	{
-		UE_VLOG_UELOG(this, LogMass, Error, TEXT("No spawn transforms provided. Entity transforms won't be initialized."));
+		UE_VLOG_UELOGF(this, LogMass, Error, "No spawn transforms provided. Entity transforms won't be initialized.");
 		return;
 	}
 
@@ -58,8 +58,8 @@ void UMassSpawnLocationProcessor::Execute(FMassEntityManager& EntityManager, FMa
 	const int32 NumToAdd = NumRequiredSpawnTransforms - NumSpawnTransforms;
 	if (NumToAdd > 0)
 	{
-		UE_VLOG_UELOG(this, LogMass, Warning,
-			TEXT("Not enough spawn locations provided (%d) for all entities (%d). Existing locations will be reused randomly to fill the %d missing positions."),
+		UE_VLOG_UELOGF(this, LogMass, Warning,
+			"Not enough spawn locations provided (%d) for all entities (%d). Existing locations will be reused randomly to fill the %d missing positions.",
 			NumSpawnTransforms, NumRequiredSpawnTransforms, NumToAdd);
 
 		Transforms.AddUninitialized(NumToAdd);

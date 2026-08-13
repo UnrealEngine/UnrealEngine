@@ -524,7 +524,7 @@ FScopedPredictionWindow::~FScopedPredictionWindow()
 				if (!bServerInitiatedKey || bAllowAckServerInitiatedKey)
 				{
 					UE_CLOGF(bServerInitiatedKey, LogAbilitySystem, Warning, "Replicating Server Initiated PredictionKey %ls (this may stomp a client key leaving it unack'd). See CVarReplicateServerKeysAsAcknowledged", *OwnerPtr->ScopedPredictionKey.ToString());
-					UE_VLOG_UELOG(OwnerPtr->GetOwnerActor(), LogPredictionKey, Verbose, TEXT("Server: ReplicatePredictionKey %s"), *OwnerPtr->ScopedPredictionKey.ToString());
+					UE_VLOG_UELOGF(OwnerPtr->GetOwnerActor(), LogPredictionKey, Verbose, "Server: ReplicatePredictionKey %ls", *OwnerPtr->ScopedPredictionKey.ToString());
 					OwnerPtr->ReplicatedPredictionKeyMap.ReplicatePredictionKey(OwnerPtr->ScopedPredictionKey);
 				}
 				else

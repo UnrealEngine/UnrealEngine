@@ -5498,32 +5498,32 @@ void UNavigationSystemV1::LogNavDataRegistrationResult(ERegistrationResult InRes
 	switch (InResult)
 	{
 	case UNavigationSystemV1::RegistrationError:
-		UE_VLOG_UELOG(this, LogNavigation, Warning,
-			TEXT("NavData RegistrationError, could not be registered (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Warning,
+			"NavData RegistrationError, could not be registered (%ls).", *GetNameSafe(NavigationData));
 		break;
 	case UNavigationSystemV1::RegistrationFailed_DataPendingKill:
-		UE_VLOG_UELOG(this, LogNavigation, Warning,
-			TEXT("NavData RegistrationFailed_DataPendingKill (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Warning,
+			"NavData RegistrationFailed_DataPendingKill (%ls).", *GetNameSafe(NavigationData));
 		break;
 	case UNavigationSystemV1::RegistrationFailed_AgentAlreadySupported:
-		UE_VLOG_UELOG(this, LogNavigation, Warning,
-			TEXT("NavData RegistrationFailed_AgentAlreadySupported, specified agent type already has its navmesh implemented (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Warning,
+			"NavData RegistrationFailed_AgentAlreadySupported, specified agent type already has its navmesh implemented (%ls).", *GetNameSafe(NavigationData));
 		break;
 	case UNavigationSystemV1::RegistrationFailed_AgentNotValid:
-		UE_VLOG_UELOG(this, LogNavigation, Warning,
-			TEXT("NavData RegistrationFailed_AgentNotValid, NavData instance contains navmesh that doesn't support any of expected agent types (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Warning,
+			"NavData RegistrationFailed_AgentNotValid, NavData instance contains navmesh that doesn't support any of expected agent types (%ls).", *GetNameSafe(NavigationData));
 		break;
 	case UNavigationSystemV1::RegistrationFailed_NotSuitable:
-		UE_VLOG_UELOG(this, LogNavigation, Warning,
-			TEXT("NavData RegistrationFailed_NotSuitable (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Warning,
+			"NavData RegistrationFailed_NotSuitable (%ls).", *GetNameSafe(NavigationData));
 		break;
 	case UNavigationSystemV1::RegistrationSuccessful:
-		UE_VLOG_UELOG(this, LogNavigation, Verbose,
-			TEXT("NavData RegistrationSuccessful (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Verbose,
+			"NavData RegistrationSuccessful (%ls).", *GetNameSafe(NavigationData));
 		break;
 	default:
-		UE_VLOG_UELOG(this, LogNavigation, Warning,
-			TEXT("Registration not successful default warning (%s)."), *GetNameSafe(NavigationData));
+		UE_VLOG_UELOGF(this, LogNavigation, Warning,
+			"Registration not successful default warning (%ls).", *GetNameSafe(NavigationData));
 		break;
 	}
 }

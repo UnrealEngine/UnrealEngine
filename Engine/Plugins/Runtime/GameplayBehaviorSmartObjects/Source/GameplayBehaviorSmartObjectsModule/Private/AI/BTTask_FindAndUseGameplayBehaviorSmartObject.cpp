@@ -90,17 +90,17 @@ EBTNodeResult::Type UBTTask_FindAndUseGameplayBehaviorSmartObject::ExecuteTask(U
 					UseClaimedSmartObject(OwnerComp, ClaimHandle, *MyMemory);
 
 					NodeResult = EBTNodeResult::InProgress;
-					UE_VLOG_UELOG(MyController, LogSmartObject, Log, TEXT("%s claimed smart object: %s"), *GetNodeName(), *LexToString(ClaimHandle));
+					UE_VLOG_UELOGF(MyController, LogSmartObject, Log, "%ls claimed smart object: %ls", *GetNodeName(), *LexToString(ClaimHandle));
 					break;
 				}
 			}
 
-			UE_CVLOG_UELOG(NodeResult == EBTNodeResult::Failed, MyController, LogSmartObject, Warning, TEXT("%s failed to claim smart object"), *GetNodeName());
+			UE_CVLOG_UELOGF(NodeResult == EBTNodeResult::Failed, MyController, LogSmartObject, Warning, "%ls failed to claim smart object", *GetNodeName());
 		}
 		else
 		{
-			UE_VLOG_UELOG(MyController, LogSmartObject
-				, Verbose, TEXT("%s failed to find smart objects for request: %s")
+			UE_VLOG_UELOGF(MyController, LogSmartObject
+				, Verbose, "%ls failed to find smart objects for request: %ls"
 				, *GetNodeName(), *Avatar.GetName());
 		}
 	}
@@ -196,7 +196,7 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	FBTUseSOTaskMemory* MyMemory = reinterpret_cast<FBTUseSOTaskMemory*>(RawMemory);
 	if (MyMemory->EQSRequestID != QueryResult.QueryID)
 	{
-		UE_VLOG_UELOG(BTComponent, LogBehaviorTree, Log, TEXT("%s [%s] ignoring EQS result due to QueryID mismatch.")
+		UE_VLOG_UELOGF(BTComponent, LogBehaviorTree, Log, "%ls [%ls] ignoring EQS result due to QueryID mismatch."
 			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(MyOwner));
 
 		check(MyMemory->EQSRequestID != INDEX_NONE)
@@ -205,7 +205,7 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	}
 	else if (QueryResult.IsAborted())
 	{
-		UE_VLOG_UELOG(BTComponent, LogBehaviorTree, Log, TEXT("%s [%s] observed EQS query finished as Aborted. Aborting the BT node as well.")
+		UE_VLOG_UELOGF(BTComponent, LogBehaviorTree, Log, "%ls [%ls] observed EQS query finished as Aborted. Aborting the BT node as well."
 			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(MyOwner));
 
 		FinishLatentTask(*BTComponent, EBTNodeResult::Aborted);
@@ -223,7 +223,7 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	{
 		if (QueryResult.ItemType->IsChildOf(UEnvQueryItemType_SmartObject::StaticClass()) == false)
 		{
-			UE_VLOG_UELOG(BTComponent, LogSmartObject, Error, TEXT("%s used EQS query that did not generate EnvQueryItemType_SmartObject items"), *GetNodeName());
+			UE_VLOG_UELOGF(BTComponent, LogSmartObject, Error, "%ls used EQS query that did not generate EnvQueryItemType_SmartObject items", *GetNodeName());
 		}
 		else if (USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(MyOwner->GetWorld()))
 		{
@@ -240,7 +240,7 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 					UseClaimedSmartObject(*BTComponent, ClaimHandle, *MyMemory);
 					bSmartObjectClaimed = true;
 
-					UE_VLOG_UELOG(BTComponent, LogSmartObject, Log, TEXT("%s claimed EQS-found smart object: %s"), *GetNodeName(), *LexToString(ClaimHandle));
+					UE_VLOG_UELOGF(BTComponent, LogSmartObject, Log, "%ls claimed EQS-found smart object: %ls", *GetNodeName(), *LexToString(ClaimHandle));
 					break;
 				}
 			}

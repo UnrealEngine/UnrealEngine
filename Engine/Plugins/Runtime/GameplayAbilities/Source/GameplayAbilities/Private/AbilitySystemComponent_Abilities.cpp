@@ -2069,7 +2069,7 @@ void UAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilityS
 	if (!Spec)
 	{
 		// Can potentially happen in race conditions where client tries to activate ability that is removed server side before it is received.
-		UE_VLOG_UELOG(GetOwner(), LogAbilitySystem, Display, TEXT("%hs: Rejecting ClientActivation of ability with invalid SpecHandle!"), __func__);
+		UE_VLOG_UELOGF(GetOwner(), LogAbilitySystem, Display, "%hs: Rejecting ClientActivation of ability with invalid SpecHandle!", __func__);
 		ClientActivateAbilityFailed(Handle, PredictionKey.Current);
 		return;
 	}
@@ -2078,7 +2078,7 @@ void UAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilityS
 
 	if (!ensure(AbilityToActivate))
 	{
-		UE_VLOG_UELOG(GetOwner(), LogAbilitySystem, Error, TEXT("%hs: Rejecting ClientActivation of unconfigured spec ability!"), __func__);
+		UE_VLOG_UELOGF(GetOwner(), LogAbilitySystem, Error, "%hs: Rejecting ClientActivation of unconfigured spec ability!", __func__);
 		ClientActivateAbilityFailed(Handle, PredictionKey.Current);
 		return;
 	}
@@ -2087,7 +2087,7 @@ void UAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilityS
 	if (AbilityToActivate->GetNetSecurityPolicy() == EGameplayAbilityNetSecurityPolicy::ServerOnlyExecution ||
 		AbilityToActivate->GetNetSecurityPolicy() == EGameplayAbilityNetSecurityPolicy::ServerOnly)
 	{
-		UE_VLOG_UELOG(GetOwner(), LogAbilitySystem, Display, TEXT("%hs: Rejecting ClientActivation of %s due to security policy violation."), __func__, *GetNameSafe(AbilityToActivate));
+		UE_VLOG_UELOGF(GetOwner(), LogAbilitySystem, Display, "%hs: Rejecting ClientActivation of %ls due to security policy violation.", __func__, *GetNameSafe(AbilityToActivate));
 		ClientActivateAbilityFailed(Handle, PredictionKey.Current);
 		return;
 	}
@@ -2109,11 +2109,11 @@ void UAbilitySystemComponent::InternalServerTryActivateAbility(FGameplayAbilityS
 	if (InternalTryActivateAbility(Handle, PredictionKey, &InstancedAbility, nullptr, TriggerEventData))
 	{
 		// TryActivateAbility handles notifying the client of success, but let's still log it
-		UE_VLOG_UELOG(GetOwner(), LogAbilitySystem, Verbose, TEXT("%hs: Accepted ClientActivation of %s with PredictionKey %s."), __func__, *GetNameSafe(Spec->Ability), *PredictionKey.ToString());
+		UE_VLOG_UELOGF(GetOwner(), LogAbilitySystem, Verbose, "%hs: Accepted ClientActivation of %ls with PredictionKey %ls.", __func__, *GetNameSafe(Spec->Ability), *PredictionKey.ToString());
 	}
 	else
 	{
-		UE_VLOG_UELOG(GetOwner(), LogAbilitySystem, Display, TEXT("%hs: Rejecting ClientActivation of %s with PredictionKey %s. InternalTryActivateAbility failed: %s"),
+		UE_VLOG_UELOGF(GetOwner(), LogAbilitySystem, Display, "%hs: Rejecting ClientActivation of %ls with PredictionKey %ls. InternalTryActivateAbility failed: %ls",
 			__func__, *GetNameSafe(Spec->Ability), *PredictionKey.ToString(), *InternalTryActivateAbilityFailureTags.ToStringSimple() );
 
 		ClientActivateAbilityFailed(Handle, PredictionKey.Current);

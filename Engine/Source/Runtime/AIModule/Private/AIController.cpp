@@ -634,13 +634,13 @@ void AAIController::MergePaths(const FNavPathSharedPtr& InitialPath, FNavPathSha
 {
 	if (!InitialPath.IsValid() || !InitialPath->IsValid())
 	{
-		UE_VLOG_UELOG(this, LogAINavigation, Error, TEXT("%hs: InitialPath is Invalid"), __FUNCTION__);
+		UE_VLOG_UELOGF(this, LogAINavigation, Error, "%hs: InitialPath is Invalid", __FUNCTION__);
 		return;
 	}
 
 	if (!InOutMergedPath.IsValid() || !InOutMergedPath->IsValid())
 	{
-		UE_VLOG_UELOG(this, LogAINavigation, Error, TEXT("%hs: InOutMergedPath is Invalid"), __FUNCTION__);
+		UE_VLOG_UELOGF(this, LogAINavigation, Error, "%hs: InOutMergedPath is Invalid", __FUNCTION__);
 		return;
 	}
 
@@ -649,7 +649,7 @@ void AAIController::MergePaths(const FNavPathSharedPtr& InitialPath, FNavPathSha
 
 	if (!InitialPathPoints.Last().Location.Equals(InOutPathPoints[0].Location))
 	{
-		UE_VLOG_UELOG(this, LogAINavigation, Error, TEXT("%hs: last %s and first %s points don't match."), __FUNCTION__, *InitialPathPoints.Last().Location.ToString(), *InOutPathPoints[0].Location.ToString());
+		UE_VLOG_UELOGF(this, LogAINavigation, Error, "%hs: last %ls and first %ls points don't match.", __FUNCTION__, *InitialPathPoints.Last().Location.ToString(), *InOutPathPoints[0].Location.ToString());
 		return;
 	}
 

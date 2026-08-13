@@ -33,13 +33,13 @@ bool FStateTreeTask_FindSlotEntranceLocation::UpdateResult(const FStateTreeExecu
 
 	if (!InstanceData.ReferenceSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[StateTreeTask_FindSlotNavigationLocation] Expected valid ReferenceSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[StateTreeTask_FindSlotNavigationLocation] Expected valid ReferenceSlot handle.");
 		return false;
 	}
 
 	if (!InstanceData.UserActor)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[StateTreeTask_FindSlotNavigationLocation] Expected valid UserActor handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[StateTreeTask_FindSlotNavigationLocation] Expected valid UserActor handle.");
 		return false;
 	}
 

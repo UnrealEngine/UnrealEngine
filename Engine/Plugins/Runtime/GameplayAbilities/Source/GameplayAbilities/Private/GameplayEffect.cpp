@@ -955,7 +955,7 @@ bool UGameplayEffect::CanApply(const FActiveGameplayEffectsContainer& ActiveGECo
 	{
 		if (GEComponent && !GEComponent->CanGameplayEffectApply(ActiveGEContainer, GESpec))
 		{
-			UE_VLOG_UELOG(ActiveGEContainer.Owner, LogGameplayEffects, Verbose, TEXT("%s could not apply. Blocked by %s"), *GetNameSafe(GESpec.Def), *GetNameSafe(GEComponent));
+			UE_VLOG_UELOGF(ActiveGEContainer.Owner, LogGameplayEffects, Verbose, "%ls could not apply. Blocked by %ls", *GetNameSafe(GESpec.Def), *GetNameSafe(GEComponent));
 			return false;
 		}
 	}
@@ -974,7 +974,7 @@ bool UGameplayEffect::OnAddedToActiveContainer(FActiveGameplayEffectsContainer& 
 		}
 	}
 
-	UE_VLOG_UELOG(ActiveGEContainer.Owner->GetOwnerActor(), LogGameplayEffects, Log, TEXT("Added: %s. Auth: %d. ReplicationID: %d. ShouldBeActive: %d"), *ActiveGE.GetDebugString(), ActiveGEContainer.IsNetAuthority(), ActiveGE.ReplicationID, bShouldBeActive);
+	UE_VLOG_UELOGF(ActiveGEContainer.Owner->GetOwnerActor(), LogGameplayEffects, Log, "Added: %ls. Auth: %d. ReplicationID: %d. ShouldBeActive: %d", *ActiveGE.GetDebugString(), ActiveGEContainer.IsNetAuthority(), ActiveGE.ReplicationID, bShouldBeActive);
 
 	return bShouldBeActive;
 }
@@ -989,7 +989,7 @@ void UGameplayEffect::OnExecuted(FActiveGameplayEffectsContainer& ActiveGEContai
 		}
 	}
 
-	UE_VLOG_UELOG(ActiveGEContainer.Owner->GetOwnerActor(), LogGameplayEffects, Log, TEXT("Executed: %s"), *GetNameSafe(GESpec.Def));
+	UE_VLOG_UELOGF(ActiveGEContainer.Owner->GetOwnerActor(), LogGameplayEffects, Log, "Executed: %ls", *GetNameSafe(GESpec.Def));
 }
 
 void UGameplayEffect::OnApplied(FActiveGameplayEffectsContainer& ActiveGEContainer, FGameplayEffectSpec& GESpec, FPredictionKey& PredictionKey) const
@@ -2787,7 +2787,7 @@ void FActiveGameplayEffect::PreReplicatedRemove(const struct FActiveGameplayEffe
 	}
 	GameplayEffectRemovalInfo.EffectContext = Spec.GetEffectContext();
 
-	UE_VLOG_UELOG(InArray.Owner->GetOwnerActor(), LogGameplayEffects, Verbose, TEXT("%hs (Non-Auth): %s. Premature: %d Inhibited: %d. Pending( Remove: %d OnActive: %d WhileActive: %d )"), __func__, *GetDebugString(), GameplayEffectRemovalInfo.bPrematureRemoval, bIsInhibited, IsPendingRemove, bPendingRepOnActiveGC, bPendingRepWhileActiveGC);
+	UE_VLOG_UELOGF(InArray.Owner->GetOwnerActor(), LogGameplayEffects, Verbose, "%hs (Non-Auth): %ls. Premature: %d Inhibited: %d. Pending( Remove: %d OnActive: %d WhileActive: %d )", __func__, *GetDebugString(), GameplayEffectRemovalInfo.bPrematureRemoval, bIsInhibited, IsPendingRemove, bPendingRepOnActiveGC, bPendingRepWhileActiveGC);
 
 	const_cast<FActiveGameplayEffectsContainer&>(InArray).InternalOnActiveGameplayEffectRemoved(*this, !bIsInhibited, GameplayEffectRemovalInfo);	// Const cast is ok. It is there to prevent mutation of the GameplayEffects array, which this wont do.
 
@@ -2867,11 +2867,11 @@ void FActiveGameplayEffect::PostReplicatedAdd(const struct FActiveGameplayEffect
 	// Handles are not replicated, so create a new one.
 	Handle = FActiveGameplayEffectHandle::GenerateNewHandle(InArray.Owner);
 
-	UE_VLOG_UELOG(
+	UE_VLOG_UELOGF(
 		IsValid(InArray.Owner) ? InArray.Owner->GetOwnerActor() : nullptr,
 		LogGameplayEffects,
 		Verbose,
-		TEXT("%s (Non-Auth): %s. Pending( OnActive: %d WhileActive: %d )"),
+		"%ls (Non-Auth): %ls. Pending( OnActive: %d WhileActive: %d )",
 		ANSI_TO_TCHAR(__func__),
 		*GetDebugString(),
 		bPendingRepOnActiveGC,
@@ -2905,7 +2905,7 @@ void FActiveGameplayEffect::PostReplicatedChange(const struct FActiveGameplayEff
 		return;
 	}
 
-	UE_VLOG_UELOG(InArray.Owner->GetOwnerActor(), LogGameplayEffects, Verbose, TEXT("%hs (Non-Auth): %s. Pending( OnActive: %d. WhileActive: %d )"), __func__, *GetDebugString(), bPendingRepOnActiveGC, bPendingRepWhileActiveGC);
+	UE_VLOG_UELOGF(InArray.Owner->GetOwnerActor(), LogGameplayEffects, Verbose, "%hs (Non-Auth): %ls. Pending( OnActive: %d. WhileActive: %d )", __func__, *GetDebugString(), bPendingRepOnActiveGC, bPendingRepWhileActiveGC);
 
 	// Handle potential duration refresh
 	if (CachedStartServerWorldTime != StartServerWorldTime)
@@ -3509,7 +3509,7 @@ void FActiveGameplayEffectsContainer::OnMagnitudeDependencyChange(FActiveGamepla
 
 void FActiveGameplayEffectsContainer::OnStackCountChange(FActiveGameplayEffect& ActiveEffect, int32 OldStackCount, int32 NewStackCount)
 {
-	UE_VLOG_UELOG(Owner->GetOwnerActor(), LogGameplayEffects, Verbose, TEXT("OnStackCountChange: %s. OldStackCount: %d. NewStackCount: %d"), *ActiveEffect.GetDebugString(), OldStackCount, NewStackCount);
+	UE_VLOG_UELOGF(Owner->GetOwnerActor(), LogGameplayEffects, Verbose, "OnStackCountChange: %ls. OldStackCount: %d. NewStackCount: %d", *ActiveEffect.GetDebugString(), OldStackCount, NewStackCount);
 
 	MarkItemDirty(ActiveEffect);
 	if (OldStackCount != NewStackCount)
@@ -3883,7 +3883,7 @@ void FActiveGameplayEffectsContainer::CaptureAttributeForGameplayEffect(OUT FGam
 void FActiveGameplayEffectsContainer::InternalUpdateNumericalAttribute(FGameplayAttribute Attribute, float NewValue, const FGameplayEffectModCallbackData* ModData, bool bFromRecursiveCall)
 {
 	const float OldValue = Owner->GetNumericAttribute(Attribute);
-	UE_VLOG_UELOG(Owner->GetOwnerActor(), LogGameplayEffects, Log, TEXT("[%s] InternalUpdateNumericalAttribute %s OldValue = %.2f  NewValue = %.2f."), *UEnum::GetValueAsString(Owner->GetOwnerRole()), *Attribute.GetName(), OldValue, NewValue);
+	UE_VLOG_UELOGF(Owner->GetOwnerActor(), LogGameplayEffects, Log, "[%ls] InternalUpdateNumericalAttribute %ls OldValue = %.2f  NewValue = %.2f.", *UEnum::GetValueAsString(Owner->GetOwnerRole()), *Attribute.GetName(), OldValue, NewValue);
 	Owner->SetNumericAttribute_Internal(Attribute, NewValue);
 	
 	if (!bFromRecursiveCall)
@@ -4184,7 +4184,7 @@ FActiveGameplayEffect* FActiveGameplayEffectsContainer::ApplyGameplayEffectSpec(
 		{
 			if (!HandleActiveGameplayEffectStackOverflow(*ExistingStackableGE, ExistingSpec, Spec, InPredictionKey))
 			{
-				UE_VLOG_UELOG(Owner, LogGameplayEffects, Log, TEXT("Application of %s denied (StackLimit)"), *Spec.ToSimpleString());
+				UE_VLOG_UELOGF(Owner, LogGameplayEffects, Log, "Application of %ls denied (StackLimit)", *Spec.ToSimpleString());
 				return nullptr;
 			}
 		}
@@ -4297,7 +4297,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Account for applying multiple stacks in our initial application.
 		if (!HandleActiveGameplayEffectStackOverflow(*AppliedActiveGE, SpecCopy, Spec, InPredictionKey))
 		{
-			UE_VLOG_UELOG(Owner, LogGameplayEffects, Log, TEXT("Application of %s denied (StackLimit)"), *Spec.ToSimpleString());
+			UE_VLOG_UELOGF(Owner, LogGameplayEffects, Log, "Application of %ls denied (StackLimit)", *Spec.ToSimpleString());
 			
 			return nullptr;
 		}

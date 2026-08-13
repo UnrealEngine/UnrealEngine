@@ -44,7 +44,7 @@ void FMassComponentHitEvaluator::Tick(FStateTreeExecutionContext &Context, const
 		constexpr double HitEventDuration = 0.1;
 		if (TimeSinceHit < HitEventDuration)
 		{
-			MASSBEHAVIOR_LOG(VeryVerbose, TEXT("Got hit"));
+			MASSBEHAVIOR_LOGF(VeryVerbose, "Got hit");
 			InstanceData.bGotHit = true;
 			InstanceData.LastHitEntity = HitResult->OtherEntity;
 		}

@@ -1083,7 +1083,7 @@ void AGameplayDebuggerCategoryReplicator::SetReplicatorOwner(APlayerController* 
 			OwnerPC = InOwnerPC;
 			NotifyDebuggerOwnerChange.Broadcast(this, OldOwner);
 
-			UE_VLOG_UELOG(this, LogGameplayDebugReplication, Log, TEXT("Set OWNER PC %s / %s / %s")
+			UE_VLOG_UELOGF(this, LogGameplayDebugReplication, Log, "Set OWNER PC %ls / %ls / %ls"
 				, *GetNameSafe(InOwnerPC), InOwnerPC ? *GetNameSafe(InOwnerPC->GetPawn()) : TEXT_EMPTY
 				, InOwnerPC ? *InOwnerPC->GetHumanReadableName() : TEXT_EMPTY);
 		}
@@ -1092,7 +1092,7 @@ void AGameplayDebuggerCategoryReplicator::SetReplicatorOwner(APlayerController* 
 
 void AGameplayDebuggerCategoryReplicator::SetEnabled(bool bEnable)
 {
-	UE_VLOG_UELOG(this, LogGameplayDebugReplication, Log, TEXT("SetEnabled %s"), TEXT_CONDITION(bEnable));
+	UE_VLOG_UELOGF(this, LogGameplayDebugReplication, Log, "SetEnabled %ls", TEXT_CONDITION(bEnable));
 
 	if (bHasAuthority)
 	{
@@ -1115,7 +1115,7 @@ void AGameplayDebuggerCategoryReplicator::SetEnabled(bool bEnable)
 
 void AGameplayDebuggerCategoryReplicator::SetDebugActor(AActor* Actor, bool bSelectInEditor)
 {
-	UE_VLOG_UELOG(this, LogGameplayDebugReplication, Log, TEXT("SetDebugActor %s"), *GetNameSafe(Actor));	
+	UE_VLOG_UELOGF(this, LogGameplayDebugReplication, Log, "SetDebugActor %ls", *GetNameSafe(Actor));	
 	if (bHasAuthority)
 	{
 		if (DebugActor.Actor != Actor)
@@ -1174,7 +1174,7 @@ void AGameplayDebuggerCategoryReplicator::SetCategoryEnabled(int32 CategoryId, b
 
 	if (bHasAuthority)
 	{
-		UE_VLOG_UELOG(this, LogGameplayDebugReplication, Log, TEXT("SetCategoryEnabled[%d]:%d (%s)"), CategoryId, bEnable ? 1 : 0, *Categories[CategoryId]->GetCategoryName().ToString());
+		UE_VLOG_UELOGF(this, LogGameplayDebugReplication, Log, "SetCategoryEnabled[%d]:%d (%ls)", CategoryId, bEnable ? 1 : 0, *Categories[CategoryId]->GetCategoryName().ToString());
 		Categories[CategoryId]->bIsEnabled = bEnable;
 	}
 	else

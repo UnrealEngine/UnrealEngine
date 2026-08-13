@@ -20,7 +20,7 @@ void FSmartObjectDefinitionReference::SyncParameters()
 	}
 	else
 	{
-		UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Verbose, TEXT("%hs for '%s'")
+		UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Verbose, "%hs for '%ls'"
 			, __FUNCTION__, *GetNameSafe(SmartObjectDefinition));
 
 		// In editor builds, sync with overrides.
@@ -35,7 +35,7 @@ void FSmartObjectDefinitionReference::SyncParameters()
 				{
 					if (!Bag->FindPropertyDescByID(*It))
 					{
-						UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Verbose, TEXT("%hs removed override for Guid: '%s'")
+						UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Verbose, "%hs removed override for Guid: '%ls'"
 							, __FUNCTION__, *LexToString(*It));
 						It.RemoveCurrentSwap();
 					}
@@ -51,7 +51,7 @@ bool FSmartObjectDefinitionReference::RequiresParametersSync() const
 	
 	if (SmartObjectDefinition)
 	{
-		UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Log, TEXT("%hs for '%s'")
+		UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Log, "%hs for '%ls'"
 			, __FUNCTION__, *GetNameSafe(SmartObjectDefinition));
 
 		const FInstancedPropertyBag& DefaultParameters = SmartObjectDefinition->GetDefaultParameters();
@@ -61,7 +61,7 @@ bool FSmartObjectDefinitionReference::RequiresParametersSync() const
 		// Mismatching property bags, needs sync.
 		if (DefaultParametersBag != ParametersBag)
 		{
-			UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Log, TEXT("%hs - sync required: mismatching property bags DefaultParameters '%s' vs Parameters '%s'")
+			UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Log, "%hs - sync required: mismatching property bags DefaultParameters '%ls' vs Parameters '%ls'"
 				, __FUNCTION__, *GetNameSafe(DefaultParametersBag), *GetNameSafe(ParametersBag));
 
 			bShouldSync = true;
@@ -76,12 +76,12 @@ bool FSmartObjectDefinitionReference::RequiresParametersSync() const
 
 			for (const FPropertyBagPropertyDesc& Desc : ParametersBag->GetPropertyDescs())
 			{
-				UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Verbose, TEXT("%hs - processing property '%s'"), __FUNCTION__, *Desc.Name.ToString());
+				UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Verbose, "%hs - processing property '%ls'", __FUNCTION__, *Desc.Name.ToString());
 
 				// Skip overridden
 				if (PropertyOverrides.Contains(Desc.ID))
 				{
-					UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Verbose, TEXT("%hs - property %s skipped since it is overridden"), __FUNCTION__, *Desc.Name.ToString());
+					UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Verbose, "%hs - property %ls skipped since it is overridden", __FUNCTION__, *Desc.Name.ToString());
 					continue;
 				}
 
@@ -100,7 +100,7 @@ bool FSmartObjectDefinitionReference::RequiresParametersSync() const
 					})
 
 					// Mismatching values, should sync.
-					UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Log, TEXT("%hs - sync required: mismatching values for property '%s'%s")
+					UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Log, "%hs - sync required: mismatching values for property '%ls'%ls"
 						, __FUNCTION__, *Desc.Name.ToString(), *Details);
 					bShouldSync = true;
 					break;
@@ -123,7 +123,7 @@ void FSmartObjectDefinitionReference::ConditionallySyncParameters() const
 	{
 		FSmartObjectDefinitionReference* NonConstThis = const_cast<FSmartObjectDefinitionReference*>(this);
 		NonConstThis->SyncParameters();
-		UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Log, TEXT("%hs: Parameters for '%s' stored in SmartObjectDefinitionReference were auto-fixed to be usable at runtime.")
+		UE_VLOG_UELOGF(SmartObjectDefinition, LogSmartObject, Log, "%hs: Parameters for '%ls' stored in SmartObjectDefinitionReference were auto-fixed to be usable at runtime."
 			, __FUNCTION__, *GetNameSafe(SmartObjectDefinition));
 	}
 }

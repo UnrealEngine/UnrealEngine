@@ -32,7 +32,7 @@ bool FStateTreeTask_GetSlotEntranceTags::UpdateResult(const FStateTreeExecutionC
 
 	if (!InstanceData.SlotEntranceHandle.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[FStateTreeTask_GetSlotEntranceLocation] Expected valid SlotEntranceHandle handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[FStateTreeTask_GetSlotEntranceLocation] Expected valid SlotEntranceHandle handle.");
 		return false;
 	}
 

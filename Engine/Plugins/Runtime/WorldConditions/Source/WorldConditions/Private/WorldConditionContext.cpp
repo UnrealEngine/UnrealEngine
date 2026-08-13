@@ -12,7 +12,7 @@ bool FWorldConditionContext::Activate() const
 
 	if (QueryState.AreConditionsActivated())
 	{
-		UE_VLOG_UELOG(QueryState.GetOwner(), LogWorldCondition, Warning, TEXT("Conditions already actived. Validate the call site to avoid redundant activation."));
+		UE_VLOG_UELOGF(QueryState.GetOwner(), LogWorldCondition, Warning, "Conditions already actived. Validate the call site to avoid redundant activation.");
 		return true;
 	}
 
@@ -39,7 +39,7 @@ bool FWorldConditionContext::Activate() const
 		const FWorldConditionBase& Condition = Conditions[Index].Get<const FWorldConditionBase>();
 		if (!Condition.Activate(*this))
 		{
-			UE_VLOG_UELOG(QueryState.GetOwner(), LogWorldCondition, Error, TEXT("Failed to activate condition at index %d"), Index);
+			UE_VLOG_UELOGF(QueryState.GetOwner(), LogWorldCondition, Error, "Failed to activate condition at index %d", Index);
 			bSuccess = false;
 		}
 	}

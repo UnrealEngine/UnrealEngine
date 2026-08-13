@@ -14,6 +14,7 @@
 #include "Logging/LogCategory.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -497,10 +498,49 @@ void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFu
 	}
 
 #if UE_DEBUG_RECORDING_ENABLED
+// Formats a narrow label and converts it to TCHAR once, so that everything downstream stays TCHAR-only.
+static auto FormatUtf8VisualLogV(const UTF8CHAR* Fmt, va_list Args)
+{
+	constexpr int DefaultBufferSize = 512;
+	TUtf8StringBuilder<DefaultBufferSize> Utf8Buffer;
+	return WriteToString<DefaultBufferSize>(Utf8Buffer.AppendV(Fmt, Args));
+}
+
+// Narrow-format counterpart to COLLAPSED_LOGF, for the text sink. The two label-suppression cases that
+// CollapsedLogfV folds into its single Fmt[0] test are tested up front here instead, so that the empty-label
+// path skips the conversion as well as the format, and the formatted path can hand the already-converted
+// buffer to CollapsedLogfWithBuffer rather than re-walking the varargs through the TCHAR-typed CollapsedLogfV.
+// The FVisualLogger:: qualification is needed for the same reason as in COLLAPSED_LOGF above.
+#define COLLAPSED_UTF8_LOGF(SerializeSnippet) \
+	if (Flags.bRecord) \
+	{ \
+		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_Record); \
+		auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer) { SerializeSnippet; }; \
+		if (Flags.bRecordLabel && Fmt && Fmt[0] != UTF8CHAR('\0')) \
+		{ \
+			va_list Args; \
+			va_start(Args, Fmt); \
+			auto Label = FormatUtf8VisualLogV(Fmt, Args); \
+			va_end(Args); \
+			FVisualLogger::CollapsedLogfWithBuffer(SerializeFunc, Object, CategoryName, Verbosity, *Label); \
+		} \
+		else \
+		{ \
+			FVisualLogger::CollapsedLogfWithBuffer(SerializeFunc, Object, CategoryName, Verbosity, TEXT("")); \
+		} \
+	}
+
 // Text and histogram have no immediate-render counterpart; only compiled in when recording is enabled.
 void FVisualLogger::CategorizedLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
+		CurrentEntry->AddText(Buffer, CategoryName, Verbosity);
+	);
+}
+
+void FVisualLogger::Utf8CategorizedLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const UTF8CHAR* Fmt, ...)
+{
+	COLLAPSED_UTF8_LOGF(
 		CurrentEntry->AddText(Buffer, CategoryName, Verbosity);
 	);
 }

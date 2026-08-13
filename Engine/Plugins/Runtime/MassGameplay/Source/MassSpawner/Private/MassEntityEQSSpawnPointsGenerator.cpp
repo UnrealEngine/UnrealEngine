@@ -48,7 +48,7 @@ void UMassEntityEQSSpawnPointsGenerator::OnEQSQueryFinished(TSharedPtr<FEnvQuery
 {
 	if (EQSResult.IsValid() == false || EQSResult->IsSuccessful() == false)
 	{
-		UE_VLOG_UELOG(this, LogMassSpawner, Error, TEXT("EQS query failed or result is invalid"));
+		UE_VLOG_UELOGF(this, LogMassSpawner, Error, "EQS query failed or result is invalid");
 		// Return empty result.
 		Results.Reset();
 		FinishedGeneratingSpawnPointsDelegate.Execute(Results);

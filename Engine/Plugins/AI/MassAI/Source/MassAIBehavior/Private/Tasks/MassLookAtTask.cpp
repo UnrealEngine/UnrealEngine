@@ -47,7 +47,7 @@ bool FMassLookAtTask::TryActivateSystemicLookAt(const FStateTreeExecutionContext
 		{
 			if (!InstanceData.TargetEntity.IsSet())
 			{
-				MASSBEHAVIOR_LOG(Error, TEXT("Failed LookAt: invalid target entity"));
+				MASSBEHAVIOR_LOGF(Error, "Failed LookAt: invalid target entity");
 				Fragment.LookAtMode = EMassLookAtMode::LookForward;
 				Fragment.TrackedEntity = {};
 			}

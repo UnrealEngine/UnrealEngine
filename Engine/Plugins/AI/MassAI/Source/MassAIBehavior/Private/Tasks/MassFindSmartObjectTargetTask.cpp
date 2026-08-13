@@ -32,7 +32,7 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 
 	if (!InstanceData.ClaimedSlot.SmartObjectHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Invalid claimed smart object ID."));
+		MASSBEHAVIOR_LOGF(Error, "Invalid claimed smart object ID.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -63,13 +63,13 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 				}
 				else
 				{
-					MASSBEHAVIOR_LOG(Error, TEXT("Entrance request can not be executed since no navigation data can be found and is required for 'ProjectNavigationLocation'"));
+					MASSBEHAVIOR_LOGF(Error, "Entrance request can not be executed since no navigation data can be found and is required for 'ProjectNavigationLocation'");
 					return EStateTreeRunStatus::Failed;
 				}
 			}
 			else
 			{
-				MASSBEHAVIOR_LOG(Error, TEXT("Entrance request can not be executed since the required AgentRadius and AgentHeight fragment for 'ProjectNavigationLocation' is missing"));
+				MASSBEHAVIOR_LOGF(Error, "Entrance request can not be executed since the required AgentRadius and AgentHeight fragment for 'ProjectNavigationLocation' is missing");
 				return EStateTreeRunStatus::Failed;
 			}
 		}

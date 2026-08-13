@@ -64,8 +64,8 @@ namespace EnvQueryTest_Trace_Helpers
 		{
 			if (!UCollisionProfile::GetChannelAndResponseParams(TraceData.TraceProfileName, TraceCollisionChannel, ResponseParams))
 			{
-				UE_VLOG_UELOG(QueryInstance.Owner.Get(), LogEQS, Error, 
-					TEXT("Unable to fetch collision channel and response from TraceProfileName %s, test %s for query %s will automatically fail"),
+				UE_VLOG_UELOGF(QueryInstance.Owner.Get(), LogEQS, Error, 
+					"Unable to fetch collision channel and response from TraceProfileName %ls, test %ls for query %ls will automatically fail",
 					*TraceData.TraceProfileName.ToString(),
 					*Query.GetName(),
 					*QueryInstance.QueryName);

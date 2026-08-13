@@ -96,7 +96,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStat
 		{
 			if (ActivePath.Frame->ActiveStates.Num() == 0)
 			{
-				UE_VLOG_UELOG(Owner.Get(), LogStateTree, Warning, TEXT("Async RequestTransition called on %s using StateTree %s without an active state. Start() must be called before requesting a transition."),
+				UE_VLOG_UELOGF(Owner.Get(), LogStateTree, Warning, "Async RequestTransition called on %ls using StateTree %ls without an active state. Start() must be called before requesting a transition.",
 					*GetNameSafe(Owner.Get()), *GetFullNameSafe(StateTree.Get()));
 				return false;
 			}

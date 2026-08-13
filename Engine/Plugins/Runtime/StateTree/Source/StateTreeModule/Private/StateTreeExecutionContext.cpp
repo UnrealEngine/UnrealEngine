@@ -22,8 +22,8 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 
-#define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG_UELOG(GetOwner(), LogStateTree, Verbosity, TEXT("%s: ") Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__)
-#define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_UELOG((Condition), GetOwner(), LogStateTree, Verbosity, TEXT("%s: ") Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__)
+#define STATETREE_LOGF(Verbosity, Format, ...) UE_VLOG_UELOGF(GetOwner(), LogStateTree, Verbosity, "%ls: " Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__)
+#define STATETREE_CLOGF(Condition, Verbosity, Format, ...) UE_CVLOG_UELOGF((Condition), GetOwner(), LogStateTree, Verbosity, "%ls: " Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__)
 
 CSV_DEFINE_CATEGORY(StateTree, false);
 
@@ -504,7 +504,7 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return FStateTreeScheduledTick::MakeSleep();
 	}
@@ -667,7 +667,7 @@ EStateTreeRunStatus FStateTreeReadOnlyExecutionContext::GetStateTreeRunStatus() 
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -679,7 +679,7 @@ EStateTreeRunStatus FStateTreeReadOnlyExecutionContext::GetLastTickStatus() cons
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -692,7 +692,7 @@ TConstArrayView<FStateTreeExecutionFrame> FStateTreeReadOnlyExecutionContext::Ge
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return TConstArrayView<FStateTreeExecutionFrame>();
 	}
@@ -707,7 +707,7 @@ TArray<UE::StateTree::ExecutionContext::FStateCompletionInfo> FStateTreeReadOnly
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return {};
 	}
@@ -781,7 +781,7 @@ FString FStateTreeReadOnlyExecutionContext::GetActiveStateName() const
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return FString();
 	}
@@ -852,7 +852,7 @@ TArray<FName> FStateTreeReadOnlyExecutionContext::GetActiveStateNames() const
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return TArray<FName>();
 	}
@@ -963,7 +963,7 @@ int32 FStateTreeReadOnlyExecutionContext::GetStateChangeCount() const
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return 0;
 	}
@@ -1045,7 +1045,7 @@ UE::StateTree::FScheduledTickHandle FStateTreeMinimalExecutionContext::AddSchedu
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return UE::StateTree::FScheduledTickHandle();
 	}
@@ -1059,7 +1059,7 @@ void FStateTreeMinimalExecutionContext::UpdateScheduledTickRequest(UE::StateTree
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -1074,7 +1074,7 @@ void FStateTreeMinimalExecutionContext::RemoveScheduledTickRequest(UE::StateTree
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -1091,18 +1091,18 @@ void FStateTreeMinimalExecutionContext::BroadcastDelegate(TNotNull<const UStateT
 
 	if (!Dispatcher.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Dispatcher is not valid."), __FUNCTION__);
+		STATETREE_LOGF(Warning, "%hs: Dispatcher is not valid.", __FUNCTION__);
 		return;
 	}
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
 
-	STATETREE_LOG(Verbose, TEXT("%hs: Broadcasting delegate in '%s'"), __FUNCTION__, *GetFullNameSafe(StateTree));
+	STATETREE_LOGF(Verbose, "%hs: Broadcasting delegate in '%ls'", __FUNCTION__, *GetFullNameSafe(StateTree));
 
 	FStateTreeExecutionState& Exec = Storage.GetMutableExecutionState();
 
@@ -1120,14 +1120,14 @@ bool FStateTreeMinimalExecutionContext::FinishTask(TNotNull<const UStateTree*> I
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return false;
 	}
 
 	if (Storage.GetExecutionState().TreeRunStatus != EStateTreeRunStatus::Running)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Tree is not running, skipping task finish in '%s'"),
+		STATETREE_LOGF(Warning, "%hs: Tree is not running, skipping task finish in '%ls'",
 			__FUNCTION__, *GetFullNameSafe(InStateTree));
 		return false;
 	}
@@ -1136,7 +1136,7 @@ bool FStateTreeMinimalExecutionContext::FinishTask(TNotNull<const UStateTree*> I
 	const FStateTreeTaskBase* TaskNode = InStateTree->GetNode(NodeIndex).GetPtr<const FStateTreeTaskBase>();
 	if (TaskNode == nullptr)
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: No task node found at index %d in '%s'"),
+		STATETREE_LOGF(Warning, "%hs: No task node found at index %d in '%ls'",
 			__FUNCTION__, NodeIndex, *GetFullNameSafe(InStateTree));
 		return false;
 	}
@@ -1154,7 +1154,7 @@ bool FStateTreeMinimalExecutionContext::FinishTask(TNotNull<const UStateTree*> I
 		{
 			if (Frame.bIsGlobalFrame && bIsGlobalTask)
 			{
-				STATETREE_LOG(Verbose, TEXT("%hs: Finishing task '%s' in '%s'"),
+				STATETREE_LOGF(Verbose, "%hs: Finishing task '%ls' in '%ls'",
 					__FUNCTION__, *TaskNode->Name.ToString(), *GetFullNameSafe(InStateTree));
 				FinishTaskResult = ::UE::StateTree::ExecutionContext::Private::FinishTask(Storage, Frame, nullptr, NodeIndex, FinishType);
 				break;
@@ -1171,7 +1171,7 @@ bool FStateTreeMinimalExecutionContext::FinishTask(TNotNull<const UStateTree*> I
 					const int32 StateTaskEnd = State->TasksBegin + State->TasksNum;
 					if (NodeIndex >= StateTaskBegin && NodeIndex < StateTaskEnd)
 					{
-						STATETREE_LOG(Verbose, TEXT("%hs: Finishing task '%s' in '%s'"),
+						STATETREE_LOGF(Verbose, "%hs: Finishing task '%ls' in '%ls'",
 							__FUNCTION__, *TaskNode->Name.ToString(), *GetFullNameSafe(InStateTree));
 						FinishTaskResult = ::UE::StateTree::ExecutionContext::Private::FinishTask(Storage, Frame, State, NodeIndex, FinishType);
 						bBreak = true;
@@ -1194,7 +1194,7 @@ bool FStateTreeMinimalExecutionContext::FinishTask(TNotNull<const UStateTree*> I
 	}
 	else
 	{
-		STATETREE_LOG(Verbose, TEXT("%hs: Task '%s' not found in any active frame of '%s'"),
+		STATETREE_LOGF(Verbose, "%hs: Task '%ls' not found in any active frame of '%ls'",
 			__FUNCTION__, *TaskNode->Name.ToString(), *GetFullNameSafe(InStateTree));
 	}
 
@@ -1207,12 +1207,12 @@ void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const 
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
 
-	STATETREE_LOG(VeryVerbose, TEXT("Send Event '%s'"), *Tag.ToString());
+	STATETREE_LOGF(VeryVerbose, "Send Event '%ls'", *Tag.ToString());
 	UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Send Event '%s'"), *Tag.ToString());
 
 	FStateTreeEventQueue& LocalEventQueue = Storage.GetMutableEventQueue();
@@ -1416,7 +1416,7 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(TNotNull<UObject*> InOwne
 	}
 	else
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree asset is not valid ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree asset is not valid ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 	}
 }
@@ -1448,13 +1448,13 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(const FStateTreeExecution
 		}
 		else
 		{
-			STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to run subtree '%s' but their schemas don't match"),
+			STATETREE_LOGF(Error, "%hs: '%ls' using StateTree '%ls' trying to run subtree '%ls' but their schemas don't match",
 				__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(InContextToCopy.GetStateTree()), *GetFullNameSafe(&RootStateTree));
 		}
 	}
 	else
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree asset is not valid ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree asset is not valid ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 	}
 }
@@ -1475,7 +1475,7 @@ void FStateTreeExecutionContext::SetCollectExternalDataCallback(const FOnCollect
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -1506,7 +1506,7 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -1521,7 +1521,7 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 		{
 			if (!ItemStateTree->IsReadyToRun())
 			{
-				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree is not initialized properly."),
+				STATETREE_LOGF(Error, "%hs: '%ls' using StateTree '%ls' trying to set override '%ls' but the tree is not initialized properly.",
 					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
 				bValid = false;
 				break;
@@ -1529,7 +1529,7 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 
 			if (!RootStateTree.HasCompatibleContextData(*ItemStateTree))
 			{
-				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree context data is not compatible."),
+				STATETREE_LOGF(Error, "%hs: '%ls' using StateTree '%ls' trying to set override '%ls' but the tree context data is not compatible.",
 					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
 				bValid = false;
 				break;
@@ -1538,7 +1538,7 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 			const UStateTreeSchema* OverrideSchema = ItemStateTree->GetSchema();
 			if (ItemStateTree->GetSchema() == nullptr)
 			{
-				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree does not have a schema."),
+				STATETREE_LOGF(Error, "%hs: '%ls' using StateTree '%ls' trying to set override '%ls' but the tree does not have a schema.",
 					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
 				bValid = false;
 				break;
@@ -1547,7 +1547,7 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 			const bool bIsSameSchema = RootStateTree.GetSchema()->GetClass() == OverrideSchema->GetClass();
 			if (!bIsSameSchema)
 			{
-				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but their schemas don't match."),
+				STATETREE_LOGF(Error, "%hs: '%ls' using StateTree '%ls' trying to set override '%ls' but their schemas don't match.",
 					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(Item.GetStateTreeReference().GetStateTree()));
 				bValid = false;
 				break;
@@ -1767,7 +1767,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -1821,8 +1821,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	const FSelectStartStateInfo SelectStartStateInfo = GetSelectStartStateInfo(&RootStateTree, Parameters);
 	if (!SelectStartStateInfo.StartStateToSelectHandle.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: The start state in tree %s could not be found. "
-			"The overriding state tag is either invalid or no state corresponds to that tag."),
+		STATETREE_LOGF(Warning, "%hs: The start state in tree %ls could not be found. "
+			"The overriding state tag is either invalid or no state corresponds to that tag.",
 			__FUNCTION__, *GetFullNameSafe(&RootStateTree));
 
 		return EStateTreeRunStatus::Failed;
@@ -1844,7 +1844,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 
 	if (!CollectActiveExternalData(SelectStateResult->TemporaryFrames))
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: Failed to collect external data ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -1852,7 +1852,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	// Must sent instance creation event first 
 	UE_STATETREE_DEBUG_INSTANCE_EVENT(this, EStateTreeTraceEventType::Push);
 
-	STATETREE_LOG(VeryVerbose, TEXT("%hs: Starting State Tree %s on owner '%s'."),
+	STATETREE_LOGF(VeryVerbose, "%hs: Starting State Tree %ls on owner '%ls'.",
 		__FUNCTION__, *GetFullNameSafe(&RootStateTree), *GetNameSafe(&Owner));
 
 	// From this point any calls to Stop should be deferred.
@@ -1884,7 +1884,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 			if (LastSelectedStateHandle.IsCompletionState())
 			{
 				// Transition to a terminal state (succeeded/failed).
-				STATETREE_LOG(Warning, TEXT("%hs: Tree %s at StateTree start on '%s' using StateTree '%s'."),
+				STATETREE_LOGF(Warning, "%hs: Tree %ls at StateTree start on '%ls' using StateTree '%ls'.",
 					__FUNCTION__,
 					LastSelectedStateHandle == FStateTreeStateHandle::Succeeded ? TEXT("succeeded") : TEXT("failed"),
 					*GetNameSafe(&Owner),
@@ -1913,7 +1913,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 				{
 					GlobalTasksRunStatus = EStateTreeRunStatus::Failed;
 					Exec.TreeRunStatus = EStateTreeRunStatus::Failed;
-					STATETREE_LOG(Error, TEXT("%hs: Failed to enter the initial state on '%s' using StateTree '%s'. Check that the StateTree logic can always select a state at start."),
+					STATETREE_LOGF(Error, "%hs: Failed to enter the initial state on '%ls' using StateTree '%ls'. Check that the StateTree logic can always select a state at start.",
 						__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 				}
 			}
@@ -1922,14 +1922,14 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		{
 			GlobalTasksRunStatus = EStateTreeRunStatus::Failed;
 			Exec.TreeRunStatus = EStateTreeRunStatus::Failed;
-			STATETREE_LOG(Error, TEXT("%hs: Failed to select initial state on '%s' using StateTree '%s'. Check that the StateTree logic can always select a state at start."),
+			STATETREE_LOGF(Error, "%hs: Failed to select initial state on '%ls' using StateTree '%ls'. Check that the StateTree logic can always select a state at start.",
 				__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		}
 	}
 	else
 	{
 		Exec.TreeRunStatus = GlobalTasksRunStatus;
-		STATETREE_LOG(VeryVerbose, TEXT("%hs: Start globals on '%s' using StateTree '%s' completes."),
+		STATETREE_LOGF(VeryVerbose, "%hs: Start globals on '%ls' using StateTree '%ls' completes.",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 	}
 
@@ -1937,7 +1937,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	{
 		StopTemporaryEvaluatorsAndGlobalTasks(ParentInitFrame, InitFrame, GlobalTasksRunStatus);
 
-		STATETREE_LOG(VeryVerbose, TEXT("%hs: Global tasks completed on '%s' using StateTree '%s' on start in status '%s'."),
+		STATETREE_LOGF(VeryVerbose, "%hs: Global tasks completed on '%ls' using StateTree '%ls' on start in status '%ls'.",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree), *UEnum::GetDisplayValueAsText(GlobalTasksRunStatus).ToString());
 
 		// No active states or global tasks anymore, reset frames.
@@ -1960,7 +1960,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	if (Exec.RequestedStop != EStateTreeRunStatus::Unset
 		&& Exec.TreeRunStatus == EStateTreeRunStatus::Running)
 	{
-		STATETREE_LOG(VeryVerbose, TEXT("Processing Deferred Stop"));
+		STATETREE_LOGF(VeryVerbose, "Processing Deferred Stop");
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Processing Deferred Stop"));
 		Result = Stop(Exec.RequestedStop);
 	}
@@ -1977,14 +1977,14 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (!CollectActiveExternalData())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: Failed to collect external data ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -2003,7 +2003,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 	// A reentrant call to Stop or a call from Start or Tick must be deferred.
 	if (Exec.CurrentPhase != EStateTreeUpdatePhase::Unset)
 	{
-		STATETREE_LOG(VeryVerbose, TEXT("Deferring Stop at end of %s"), *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString());
+		STATETREE_LOGF(VeryVerbose, "Deferring Stop at end of %ls", *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString());
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Deferring Stop at end of %s"), *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString());
 
 		Exec.RequestedStop = CompletionStatus;
@@ -2051,14 +2051,14 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickPrelude()
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (!CollectActiveExternalData())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: Failed to collect external data ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -2096,7 +2096,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickPostlude()
 
 	if (Exec.RequestedStop != EStateTreeRunStatus::Unset)
 	{
-		STATETREE_LOG(VeryVerbose, TEXT("Processing Deferred Stop"));
+		STATETREE_LOGF(VeryVerbose, "Processing Deferred Stop");
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Processing Deferred Stop"));
 
 		Result = Stop(Exec.RequestedStop);
@@ -2191,7 +2191,7 @@ void FStateTreeExecutionContext::TickUpdateTasksInternal(float DeltaTime)
 			if (Exec.RequestedStop != EStateTreeRunStatus::Unset) // -V547
 			{
 				UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Global tasks completed (%s), stopping the tree"), *UEnum::GetDisplayValueAsText(Exec.RequestedStop).ToString());
-				STATETREE_LOG(Log, TEXT("Global tasks completed (%s), stopping the tree"), *UEnum::GetDisplayValueAsText(Exec.RequestedStop).ToString());
+				STATETREE_LOGF(Log, "Global tasks completed (%ls), stopping the tree", *UEnum::GetDisplayValueAsText(Exec.RequestedStop).ToString());
 			}
 		};
 	auto TickTaskLogic = [&Exec, &LogRequestStop, PreviousTickStatus, this](float DeltaTime)
@@ -2342,7 +2342,7 @@ void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispa
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -2416,7 +2416,7 @@ void FStateTreeExecutionContext::BindDelegate(const FStateTreeDelegateListener& 
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -2446,7 +2446,7 @@ void FStateTreeExecutionContext::UnbindDelegate(const FStateTreeDelegateListener
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -2471,7 +2471,7 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -2482,7 +2482,7 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 	{
 		checkf(CurrentlyProcessedFrame, TEXT("Expecting CurrentlyProcessedFrame to be valid when called during TriggerTransitions()."));
 
-		STATETREE_LOG(Verbose, TEXT("Request transition to '%s' at priority %s"), *GetSafeStateName(*CurrentlyProcessedFrame, Request.TargetState), *UEnum::GetDisplayValueAsText(Request.Priority).ToString());
+		STATETREE_LOGF(Verbose, "Request transition to '%ls' at priority %ls", *GetSafeStateName(*CurrentlyProcessedFrame, Request.TargetState), *UEnum::GetDisplayValueAsText(Request.Priority).ToString());
 
 		const FActiveStateID CurrentlyProcessedStateID = CurrentlyProcessedFrame->ActiveStates.FindStateID(CurrentlyProcessedState);
 		const FStateHandleContext Target = FStateHandleContext(CurrentlyProcessedFrame->StateTree, Request.TargetState);
@@ -2503,12 +2503,12 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 
 		if (RootFrame->ActiveStates.Num() == 0)
 		{
-			STATETREE_LOG(Warning, TEXT("%hs: RequestTransition called on %s using StateTree %s without an active state. Start() must be called before requesting a transition."),
+			STATETREE_LOGF(Warning, "%hs: RequestTransition called on %ls using StateTree %ls without an active state. Start() must be called before requesting a transition.",
 				__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 			return;
 		}
 
-		STATETREE_LOG(Verbose, TEXT("Request transition to '%s' at priority %s"), *GetSafeStateName(*RootFrame, Request.TargetState), *UEnum::GetDisplayValueAsText(Request.Priority).ToString());
+		STATETREE_LOGF(Verbose, "Request transition to '%ls' at priority %ls", *GetSafeStateName(*RootFrame, Request.TargetState), *UEnum::GetDisplayValueAsText(Request.Priority).ToString());
 
 		FStateTreeTransitionRequest RequestWithSource = Request;
 		RequestWithSource.SourceFrameID = RootFrame->FrameID;
@@ -2521,7 +2521,7 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 	}
 	else
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: RequestTransition called on %s using StateTree %s without an active frame. Start() must be called before requesting a transition."),
+		STATETREE_LOGF(Warning, "%hs: RequestTransition called on %ls using StateTree %ls without an active frame. Start() must be called before requesting a transition.",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -2541,7 +2541,7 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, cons
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return;
 	}
@@ -3181,7 +3181,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransitionPrelude()
 {
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Unset;
 	}
@@ -3202,7 +3202,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransitionPrelude()
 
 	if (!CollectActiveExternalData())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: Failed to collect external data ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return EStateTreeRunStatus::Unset;
 	}
@@ -3414,7 +3414,7 @@ bool FStateTreeExecutionContext::ForceTransitionInternal(const TArrayView<const 
 
 	if (!IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: StateTree context is not initialized properly ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return false;
 	}
@@ -3442,7 +3442,7 @@ bool FStateTreeExecutionContext::ForceTransitionInternal(const TArrayView<const 
 
 	if (!CollectActiveExternalData())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
+		STATETREE_LOGF(Warning, "%hs: Failed to collect external data ('%ls' using StateTree '%ls')",
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 		return false;
 	}
@@ -4066,7 +4066,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 	FStateTreeTransitionResult CurrentTransition = Transition;
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
 
-	STATETREE_LOG(Log, TEXT("Enter state '%s' (%d)")
+	STATETREE_LOGF(Log, "Enter state '%ls' (%d)"
 		, *UE::StateTree::ExecutionContext::Private::GetStatePathAsString(&RootStateTree, Args.SelectedStates)
 		, Exec.StateChangeCount
 	);
@@ -4160,7 +4160,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 			FCurrentlyProcessedStateScope StateScope(*this, CurrentStateHandle);
 
 			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentStateHandle, EStateTreeTraceEventType::OnEntering);
-			STATETREE_LOG(Log, TEXT("%*sState '%s' (%s)"),
+			STATETREE_LOGF(Log, "%*lsState '%ls' (%ls)",
 				(FrameIndex + ActiveStateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""),
 				*GetSafeStateName(CurrentStateTree, CurrentStateHandle),
 				*UEnum::GetDisplayValueAsText(CurrentTransition.ChangeType).ToString()
@@ -4214,7 +4214,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 				// Ignore disabled task
 				if (Task.bTaskEnabled == false)
 				{
-					STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'EnterState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+					STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'EnterState' for disabled Task: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 					continue;
 				}
 
@@ -4233,7 +4233,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 
 				if (bShouldCallEnterState)
 				{
-					STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.EnterState()"), (FrameIndex + ActiveStateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+					STATETREE_LOGF(Verbose, "%*lsTask '%ls'.EnterState()", (FrameIndex + ActiveStateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 					UE_STATETREE_DEBUG_TASK_ENTER_STATE(this, CurrentStateTree, FStateTreeIndex16(AssetTaskIndex));
 
 					EStateTreeRunStatus TaskRunStatus = EStateTreeRunStatus::Unset;
@@ -4322,7 +4322,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>&
 	// Copy bindings
 	CopyAllBindingsOnActiveInstances(ECopyBindings::ExitState);
 
-	STATETREE_LOG(Log, TEXT("Exit state '%s' (%d)"), *DebugGetStatePath(Exec.ActiveFrames), Exec.StateChangeCount);
+	STATETREE_LOGF(Log, "Exit state '%ls' (%d)", *DebugGetStatePath(Exec.ActiveFrames), Exec.StateChangeCount);
 	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::ExitStates);
 
 	FActiveStateInlineArray ActiveStates;
@@ -4426,7 +4426,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>&
 			CurrentTransition.CurrentState = CurrentHandle;
 			CurrentTransition.ChangeType = bIsStateSustained ? EStateTreeStateChangeType::Sustained : EStateTreeStateChangeType::Changed;
 
-			STATETREE_LOG(Log, TEXT("%*sState '%s' (%s)"), (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT("")
+			STATETREE_LOGF(Log, "%*lsState '%ls' (%ls)", (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT("")
 				, *GetSafeStateName(CurrentFrame, CurrentHandle)
 				, *UEnum::GetDisplayValueAsText(CurrentTransition.ChangeType).ToString());
 
@@ -4451,7 +4451,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>&
 
 					if (bShouldCallStateChange)
 					{
-						STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.ExitState()"), (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+						STATETREE_LOGF(Verbose, "%*lsTask '%ls'.ExitState()", (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 						UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_ExitState);
@@ -4472,7 +4472,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>&
 				}
 				else
 				{
-					STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'ExitState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+					STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'ExitState' for disabled Task: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 				}
 				CurrentFrame.ActiveNodeIndex = FStateTreeIndex16(TaskIndex - 1);
 			}
@@ -4523,7 +4523,7 @@ void FStateTreeExecutionContext::StateCompleted()
 		return;
 	}
 
-	STATETREE_LOG(Verbose, TEXT("State Completed %s (%d)"), *UEnum::GetDisplayValueAsText(Exec.LastTickStatus).ToString(), Exec.StateChangeCount);
+	STATETREE_LOGF(Verbose, "State Completed %ls (%d)", *UEnum::GetDisplayValueAsText(Exec.LastTickStatus).ToString(), Exec.StateChangeCount);
 	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StateCompleted);
 
 	// Call from child towards root to allow to pass results back.
@@ -4544,7 +4544,7 @@ void FStateTreeExecutionContext::StateCompleted()
 
 			FCurrentlyProcessedStateScope StateScope(*this, CurrentHandle);
 			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnStateCompleted);
-			STATETREE_LOG(Verbose, TEXT("%*sState '%s'"), (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *GetSafeStateName(CurrentFrame, CurrentHandle));
+			STATETREE_LOGF(Verbose, "%*lsState '%ls'", (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *GetSafeStateName(CurrentFrame, CurrentHandle));
 
 			// Notify Tasks
 			for (int32 TaskIndex = (State.TasksBegin + State.TasksNum) - 1; TaskIndex >= State.TasksBegin; TaskIndex--)
@@ -4557,14 +4557,14 @@ void FStateTreeExecutionContext::StateCompleted()
 					// Ignore disabled task
 					if (Task.bTaskEnabled == false)
 					{
-						STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'StateCompleted' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+						STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'StateCompleted' for disabled Task: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 						continue;
 					}
 
 					const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
 					FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
 
-					STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.StateCompleted()"), (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+					STATETREE_LOGF(Verbose, "%*lsTask '%ls'.StateCompleted()", (FrameIndex + StateIndex + 1) * UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 					Task.StateCompleted(*this, Exec.LastTickStatus, CurrentFrame.ActiveStates);
 				}
 			}
@@ -4621,7 +4621,7 @@ void FStateTreeExecutionContext::TickGlobalEvaluatorsForFrameInternal(const floa
 				}
 			}
 
-			STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s'"), *Eval.Name.ToString());
+			STATETREE_LOGF(VeryVerbose, "  Tick: '%ls'", *Eval.Name.ToString());
 			UE_STATETREE_DEBUG_EVALUATOR_TICK(this, CurrentStateTree, EvalIndex);
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
@@ -4657,7 +4657,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasks(con
 	CSV_SCOPED_TIMING_STAT(StateTree, TickEvaluators);
 	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::TickingGlobalTasks);
 
-	STATETREE_LOG(VeryVerbose, TEXT("Ticking Evaluators & Global Tasks"));
+	STATETREE_LOGF(VeryVerbose, "Ticking Evaluators & Global Tasks");
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
@@ -4839,7 +4839,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 			}
 		}
 
-		STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Eval.Name.ToString());
+		STATETREE_LOGF(Verbose, "  Start: '%ls'", *Eval.Name.ToString());
 		UE_STATETREE_DEBUG_EVALUATOR_ENTER_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStart);
@@ -4881,7 +4881,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 		// Ignore disabled task
 		if (Task.bTaskEnabled == false)
 		{
-			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'EnterState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+			STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'EnterState' for disabled Task: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			continue;
 		}
 
@@ -4916,7 +4916,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 			}
 		}
 
-		STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Task.Name.ToString());
+		STATETREE_LOGF(Verbose, "  Start: '%ls'", *Task.Name.ToString());
 		UE_STATETREE_DEBUG_TASK_ENTER_STATE(this, CurrentStateTree, FStateTreeIndex16(AssetTaskIndex));
 
 		EStateTreeRunStatus TaskRunStatus = EStateTreeRunStatus::Unset;
@@ -4976,7 +4976,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks()
 {
 	CSV_SCOPED_TIMING_STAT(StateTree, StartEvaluatorsAndGlobalTasks);
 
-	STATETREE_LOG(Verbose, TEXT("Start Evaluators & Global tasks"));
+	STATETREE_LOGF(Verbose, "Start Evaluators & Global tasks");
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
@@ -5002,7 +5002,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks()
 
 EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame)
 {
-	STATETREE_LOG(Verbose, TEXT("Start Temporary Evaluators & Global tasks while trying to select linked asset: %s"), *GetNameSafe(CurrentFrame.StateTree));
+	STATETREE_LOGF(Verbose, "Start Temporary Evaluators & Global tasks while trying to select linked asset: %ls", *GetNameSafe(CurrentFrame.StateTree));
 
 	FStateTreeTransitionResult Transition;
 	Transition.ChangeType = EStateTreeStateChangeType::Changed;
@@ -5020,7 +5020,7 @@ void FStateTreeExecutionContext::StopEvaluatorsAndGlobalTasks(const EStateTreeRu
 {
 	CSV_SCOPED_TIMING_STAT(StateTree, StopEvaluatorsAndGlobalTasks);
 
-	STATETREE_LOG(Verbose, TEXT("Stop Evaluators & Global Tasks"));
+	STATETREE_LOGF(Verbose, "Stop Evaluators & Global Tasks");
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
@@ -5083,11 +5083,11 @@ void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExe
 		// Ignore disabled task
 		if (Task.bTaskEnabled == false)
 		{
-			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'ExitState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+			STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'ExitState' for disabled Task: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 		}
 		else
 		{
-			STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Task.Name.ToString());
+			STATETREE_LOGF(Verbose, "  Stop: '%ls'", *Task.Name.ToString());
 			UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
@@ -5123,7 +5123,7 @@ void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExe
 			: GetDataViewOrTemporary(ParentFrame, Frame, Eval.InstanceDataHandle);
 		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
 
-		STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Eval.Name.ToString());
+		STATETREE_LOGF(Verbose, "  Stop: '%ls'", *Eval.Name.ToString());
 		UE_STATETREE_DEBUG_EVALUATOR_EXIT_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStop);
@@ -5170,7 +5170,7 @@ void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FSt
 
 void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame, EStateTreeRunStatus StartResult)
 {
-	STATETREE_LOG(Verbose, TEXT("Stop Temporary Evaluators & Global tasks"));
+	STATETREE_LOGF(Verbose, "Stop Temporary Evaluators & Global tasks");
 
 	// Create temporary transition to stop the unused global tasks and evaluators.
 	FStateTreeTransitionResult Transition;
@@ -5208,7 +5208,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 	TickArgs.bIsGlobalTasks = false;
 	TickArgs.bShouldTickTasks = true;
 
-	STATETREE_CLOG(Exec.ActiveFrames.Num() > 0, VeryVerbose, TEXT("Ticking Tasks"));
+	STATETREE_CLOGF(Exec.ActiveFrames.Num() > 0, VeryVerbose, "Ticking Tasks");
 
 	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
 	{
@@ -5249,7 +5249,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 			FCurrentlyProcessedStateScope StateScope(*this, CurrentHandle);
 			UE_STATETREE_DEBUG_SCOPED_STATE(this, CurrentHandle);
 
-			STATETREE_CLOG(CurrentState.TasksNum > 0, VeryVerbose, TEXT("%*sState '%s'")
+			STATETREE_CLOGF(CurrentState.TasksNum > 0, VeryVerbose, "%*lsState '%ls'"
 				, (FrameIndex + StateIndex + 1) * Debug::IndentSize, TEXT("")
 				, *DebugGetStatePath(Exec.ActiveFrames, TickArgs.Frame, StateIndex));
 
@@ -5380,13 +5380,13 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		// Ignore disabled task
 		if (Task.bTaskEnabled == false)
 		{
-			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for disabled Task: '%s'"), Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+			STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'Tick' for disabled Task: '%ls'", Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			continue;
 		}
 
 		if (AssetTaskIndex > CurrentActiveNodeIndex)
 		{
-			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for task that didn't get the EnterState Task: '%s'"), Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+			STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'Tick' for task that didn't get the EnterState Task: '%ls'", Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			bShouldTickTasks = false;
 			break;
 		}
@@ -5399,7 +5399,7 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		const bool bNeedsTick = bShouldTickTasks
 			&& bIsTaskRunning
 			&& (Task.bShouldCallTick || (bHasEvents && Task.bShouldCallTickOnlyOnEvents));
-		STATETREE_LOG(VeryVerbose, TEXT("%*s  Tick: '%s' %s"), Args.Indent * Debug::IndentSize, TEXT("")
+		STATETREE_LOGF(VeryVerbose, "%*ls  Tick: '%ls' %ls", Args.Indent * Debug::IndentSize, TEXT("")
 			, *Task.Name.ToString()
 			, !bNeedsTick ? TEXT("[not ticked]") : TEXT(""));
 
@@ -5545,7 +5545,7 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 					static constexpr TCHAR Message[] = TEXT("Evaluation forced to false: source data cannot be accessed (e.g. enter conditions trying to access inactive parent state)");
 					UE_STATETREE_DEBUG_CONDITION_EVENT(this, ConditionIndex, ConditionInstanceView, EStateTreeTraceEventType::InternalForcedFailure);
 					UE_STATETREE_DEBUG_LOG_EVENT(this, Warning, Message);
-					STATETREE_LOG(Warning, TEXT("%s"), Message);
+					STATETREE_LOGF(Warning, "%ls", Message);
 					Values[0] = false;
 					break;
 				}
@@ -5963,7 +5963,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	if (TargetState.StateHandle.IsCompletionState())
 	{
 		SetupNextTransition(SourceFrame, SourceStateID, TargetState, Args);
-		STATETREE_LOG(Verbose, TEXT("Transition on state '%s' -> state '%s'"),
+		STATETREE_LOGF(Verbose, "Transition on state '%ls' -> state '%ls'",
 			*GetSafeStateName(SourceFrame, SourceFrame.ActiveStates.Last()), *TargetState.StateHandle.Describe());
 		return true;
 	}
@@ -6110,7 +6110,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const FActiveState& LastSelectedState = RequestedTransition->Selection->SelectedStates.Last();
 			const FStateTreeExecutionFrame* SelectedFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(LastSelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
 			check(SelectedFrame);
-			STATETREE_LOG(Verbose, TEXT("Transition Request. Source:'%s'. Target:'%s'. Selected:'%s'"),
+			STATETREE_LOGF(Verbose, "Transition Request. Source:'%ls'. Target:'%ls'. Selected:'%ls'",
 				*GetSafeStateName(SourceFrame, SourceStateHandle),
 				*GetSafeStateName(TargetState.StateTree, TargetState.StateHandle),
 				*GetSafeStateName(*SelectedFrame, LastSelectedState.GetStateHandle())
@@ -6197,7 +6197,7 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 
 	if (EventQueue && EventQueue->HasEvents())
 	{
-		STATETREE_LOG(Verbose, TEXT("Trigger transitions with events: %s"), *DebugGetEventsAsString());
+		STATETREE_LOGF(Verbose, "Trigger transitions with events: %ls", *DebugGetEventsAsString());
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Trigger transitions with events: %s"), *DebugGetEventsAsString());
 	}
 
@@ -6403,7 +6403,7 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 			// Ignore disabled task
 			if (Task.bTaskEnabled == false)
 			{
-				STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'TriggerTransitions' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+				STATETREE_LOGF(VeryVerbose, "%*lsSkipped 'TriggerTransitions' for disabled Task: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 				continue;
 			}
 
@@ -6416,7 +6416,7 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 				CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
 			}
 
-			STATETREE_LOG(VeryVerbose, TEXT("%*sTriggerTransitions: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+			STATETREE_LOGF(VeryVerbose, "%*lsTriggerTransitions: '%ls'", UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			UE_STATETREE_DEBUG_TASK_EVENT(this, Handler.TaskIndex.Get(), TaskInstanceView, EStateTreeTraceEventType::OnEvaluating, EStateTreeRunStatus::Running);
 			check(TaskInstanceView.IsValid());
 
@@ -6460,7 +6460,7 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 					{
 						if (DelayedTransition.StateID == Handler.StateID && DelayedTransition.TransitionIndex == FStateTreeIndex16(TransitionIndex))
 						{
-							STATETREE_LOG(Verbose, TEXT("Passed delayed transition from '%s' (%s) -> '%s'"),
+							STATETREE_LOGF(Verbose, "Passed delayed transition from '%ls' (%ls) -> '%ls'",
 								*GetSafeStateName(CurrentFrame, CurrentFrame.ActiveStates.Last()), *State.Name.ToString(), *GetSafeStateName(CurrentFrame, Transition.State));
 
 							// Trigger Delayed Transition when the delay has passed.
@@ -6542,7 +6542,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									}
 
 									BeginDelayedTransition(DelayedState);
-									STATETREE_LOG(Verbose, TEXT("Delayed transition triggered from '%s' (%s) -> '%s' %.1fs"),
+									STATETREE_LOGF(Verbose, "Delayed transition triggered from '%ls' (%ls) -> '%ls' %.1fs",
 										*GetSafeStateName(CurrentFrame, CurrentFrame.ActiveStates.Last()), *State.Name.ToString(), *GetSafeStateName(CurrentFrame, Transition.State), DelayedState.TimeLeft);
 
 									// Delay state added, skip requesting the transition.
@@ -6619,7 +6619,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ensure(ParentLinkedState.IsValid()))
 					{
 						// Set the parent linked state as last completed state, and update tick status to the status from the transition.
-						STATETREE_LOG(Verbose, TEXT("Completed subtree '%s' from global: %s"),
+						STATETREE_LOGF(Verbose, "Completed subtree '%ls' from global: %ls",
 							*GetSafeStateName(ParentFrame, ParentLinkedState),
 							*UEnum::GetDisplayValueAsText(CastToRunStatus(FrameTasksStatus)).ToString()
 						);
@@ -6748,7 +6748,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Handle the case where no transition was found.
 			if (!RequestedTransition.IsValid())
 			{
-				STATETREE_LOG(Verbose, TEXT("Could not trigger completion transition, jump back to root state."));
+				STATETREE_LOGF(Verbose, "Could not trigger completion transition, jump back to root state.");
 				UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Could not trigger completion transition, jump back to root state."));
 
 				check(!Exec.ActiveFrames.IsEmpty());
@@ -6766,7 +6766,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else
 				{
-					STATETREE_LOG(Warning, TEXT("Failed to select root state. Stopping the tree with failure."));
+					STATETREE_LOGF(Warning, "Failed to select root state. Stopping the tree with failure.");
 					UE_STATETREE_DEBUG_LOG_EVENT(this, Error, TEXT("Failed to select root state. Stopping the tree with failure."));
 
 					Exec.RequestedStop = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Exec.RequestedStop, EStateTreeRunStatus::Failed);
@@ -6799,7 +6799,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FStateTreeStateHandle NextTransitionSourceState = NextTransitionSourceIndex != INDEX_NONE
 					? SourceFrame.ActiveStates[NextTransitionSourceIndex]
 					: FStateTreeStateHandle::Invalid;
-				STATETREE_LOG(Verbose, TEXT("Completed subtree '%s' from state '%s': %s"),
+				STATETREE_LOGF(Verbose, "Completed subtree '%ls' from state '%ls': %ls",
 					*GetSafeStateName(ParentFrame, ParentLinkedState),
 					*GetSafeStateName(SourceFrame, NextTransitionSourceState),
 					*UEnum::GetDisplayValueAsText(RunStatus).ToString()
@@ -7118,7 +7118,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 	TArray<FStateHandleContext, TInlineAllocator<FStateTreeActiveStates::MaxStates>> PathToTargetState;
 	if (!GetStatesListToState(Args.TargetState, PathToTargetState))
 	{
-		STATETREE_LOG(Error, TEXT("%hs: Reached max execution depth when trying to select state %s from '%s'.  '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: Reached max execution depth when trying to select state %ls from '%ls'.  '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetSafeStateName(Args.TargetState.StateTree, Args.TargetState.StateHandle),
 			*GetStateStatusString(Exec),
@@ -7141,7 +7141,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 			const int32 FoundIndex = FActiveStatePath::IndexOf(Args.ActiveStates, Args.SourceState);
 			if (FoundIndex == INDEX_NONE)
 			{
-				STATETREE_LOG(Error, TEXT("%hs: The source do not exist in the active path when trying to select state %s from '%s'. '%s' using StateTree '%s'."),
+				STATETREE_LOGF(Error, "%hs: The source do not exist in the active path when trying to select state %ls from '%ls'. '%ls' using StateTree '%ls'.",
 					__FUNCTION__,
 					*GetSafeStateName(Args.TargetState.StateTree, Args.TargetState.StateHandle),
 					*GetStateStatusString(Exec),
@@ -7255,7 +7255,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 
 				if (FoundActiveStateIndex < 0 && !bFoundStateTree)
 				{
-					STATETREE_LOG(Error, TEXT("%hs: Encountered unrecognized state %s during state selection from '%s'.  '%s' using StateTree '%s'."),
+					STATETREE_LOGF(Error, "%hs: Encountered unrecognized state %ls during state selection from '%ls'.  '%ls' using StateTree '%ls'.",
 						__FUNCTION__,
 						*GetSafeStateName(Args.TargetState.StateTree, Args.TargetState.StateHandle),
 						*GetStateStatusString(Exec),
@@ -7281,7 +7281,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 		else
 		{
 			// SourceExecFrame do not matches and there are no source states.
-			STATETREE_LOG(Error, TEXT("%hs: Encountered out of range state %s during state selection from '%s'.  '%s' using StateTree '%s'."),
+			STATETREE_LOGF(Error, "%hs: Encountered out of range state %ls during state selection from '%ls'.  '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*GetSafeStateName(Args.TargetState.StateTree, Args.TargetState.StateHandle),
 				*GetStateStatusString(Exec),
@@ -7376,7 +7376,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	const FCompactStateTreeState& NextState = NextStateTree->States[NextStateHandle.Index];
 	if (!NextState.bEnabled)
 	{
-		STATETREE_LOG(VeryVerbose, TEXT("%hs: Ignoring disabled state '%s'.  '%s' using StateTree '%s'."),
+		STATETREE_LOGF(VeryVerbose, "%hs: Ignoring disabled state '%ls'.  '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*NextState.Name.ToString(),
 			*GetNameSafe(&Owner),
@@ -7386,7 +7386,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	}
 	if (NextState.SelectionBehavior == EStateTreeStateSelectionBehavior::None)
 	{
-		STATETREE_LOG(VeryVerbose, TEXT("%hs: Selection Behavior is none for state '%s'.  '%s' using StateTree '%s'."),
+		STATETREE_LOGF(VeryVerbose, "%hs: Selection Behavior is none for state '%ls'.  '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*NextState.Name.ToString(),
 			*GetNameSafe(&Owner),
@@ -7427,7 +7427,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			// Must be in a valid selection (state are already been selected).
 			if (OutSelectionResult->SelectedStates.Num() == 0)
 			{
-				STATETREE_LOG(Verbose, TEXT("%hs: No root state to select '%s'.  '%s' using StateTree '%s'."),
+				STATETREE_LOGF(Verbose, "%hs: No root state to select '%ls'.  '%ls' using StateTree '%ls'.",
 					__FUNCTION__,
 					*NextState.Name.ToString(),
 					*GetNameSafe(&Owner),
@@ -7593,7 +7593,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				NextLinkedStateAsset = Override->GetStateTree();
 				NextLinkedStateParameterOverride = &Override->GetParameters();
 
-				STATETREE_LOG(VeryVerbose, TEXT("%hs: In state '%s', overriding linked asset '%s' with '%s'. '%s' using StateTree '%s'."),
+				STATETREE_LOGF(VeryVerbose, "%hs: In state '%ls', overriding linked asset '%ls' with '%ls'. '%ls' using StateTree '%ls'.",
 					__FUNCTION__,
 					*GetSafeStateName(*NextFrame, NextStateHandle),
 					*GetFullNameSafe(NextState.LinkedAsset),
@@ -7634,7 +7634,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				if (NextLinkedStateAsset != nullptr
 					&& NextLinkedStateAsset->GetDefaultParameters().GetPropertyBagStruct() != DefaultCompactStateParams.GetValue().GetScriptStruct())
 				{
-					STATETREE_LOG(Error, TEXT("%hs: StateTree '%s' parameter schema mismatch for linked asset '%s'. Recompile the parent StateTree."),
+					STATETREE_LOGF(Error, "%hs: StateTree '%ls' parameter schema mismatch for linked asset '%ls'. Recompile the parent StateTree.",
 						__FUNCTION__,
 						*GetFullNameSafe(NextStateTree),
 						*GetFullNameSafe(NextLinkedStateAsset)
@@ -7730,7 +7730,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 
 		if (StateInFrameCounter > FStateTreeActiveStates::MaxStates)
 		{
-			STATETREE_LOG(Error, TEXT("%hs: Reached max execution depth when trying to select state %s from '%s'.  '%s' using StateTree '%s'."),
+			STATETREE_LOGF(Error, "%hs: Reached max execution depth when trying to select state %ls from '%ls'.  '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*GetSafeStateName(*NextFrame, NextStateHandle),
 				*GetFullNameSafe(NextFrame->StateTree),
@@ -7945,7 +7945,7 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 				//The transition can contain a state with "follow transition" that would remove this state from the transition.
 				if (OutSelectionResult->SelectedStates.Contains(MissingActiveState))
 				{
-					STATETREE_LOG(VeryVerbose, TEXT("%hs: Selection fails because state '%s' is completed.  '%s' using StateTree '%s'."),
+					STATETREE_LOGF(VeryVerbose, "%hs: Selection fails because state '%ls' is completed.  '%ls' using StateTree '%ls'.",
 						__FUNCTION__,
 						*NextState.Name.ToString(),
 						*GetNameSafe(&Owner),
@@ -8028,7 +8028,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 
 	if (!TargetState.LinkedState.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to enter invalid linked subtree from '%s'. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Warning, "%hs: Trying to enter invalid linked subtree from '%ls'. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetStateStatusString(Exec),
 			*Owner.GetName(),
@@ -8047,7 +8047,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 		if (InternalArgs.MissingStatesToReachTarget[0].StateTree != LinkStateFrameHandle.GetStateTree()
 			|| InternalArgs.MissingStatesToReachTarget[0].StateHandle != LinkStateFrameHandle.GetRootState())
 		{
-			STATETREE_LOG(Error, TEXT("%hs: The missing state is not from the same state tree. '%s' using StateTree '%s'."),
+			STATETREE_LOGF(Error, "%hs: The missing state is not from the same state tree. '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*Owner.GetName(),
 				*NextStateTree->GetFullName()
@@ -8058,7 +8058,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 
 	if (PreventRecursionCheck(LinkStateFrameHandle, OutSelectionResult->SelectedFrames, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames)))
 	{
-		STATETREE_LOG(Error, TEXT("%hs: Trying to recursively enter subtree '%s' from '%s'. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: Trying to recursively enter subtree '%ls' from '%ls'. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 			*GetStateStatusString(Exec),
@@ -8071,7 +8071,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 	const FCompactStateTreeFrame* LinkStateTreeFrame = FindStateTreeFrame(LinkStateFrameHandle);
 	if (LinkStateTreeFrame == nullptr)
 	{
-		STATETREE_LOG(Error, TEXT("%hs: The frame '%s' from '%s' does not exist. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: The frame '%ls' from '%ls' does not exist. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 			*GetStateStatusString(Exec),
@@ -8091,7 +8091,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 		}
 		else
 		{
-			STATETREE_LOG(Error, TEXT("%hs: The frame '%s' from '%s' does not have the same root as the active frame. '%s' using StateTree '%s'."),
+			STATETREE_LOGF(Error, "%hs: The frame '%ls' from '%ls' does not have the same root as the active frame. '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 				*GetStateStatusString(Exec),
@@ -8178,7 +8178,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	if (NextLinkedStateAsset->States.Num() == 0
 		|| !NextLinkedStateAsset->IsReadyToRun())
 	{
-		STATETREE_LOG(Error, TEXT("%hs: The linked State Tree is invalid. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: The linked State Tree is invalid. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*Owner.GetName(),
 			*NextStateTree->GetFullName()
@@ -8194,7 +8194,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		//Ex: a previous transition go to root, then another transition go to another top level state (new root)
 		if (InternalArgs.MissingStatesToReachTarget[0].StateTree != NextLinkedStateAsset)
 		{
-			STATETREE_LOG(Error, TEXT("%hs: The missing state is not from the same state tree. '%s' using StateTree '%s'."),
+			STATETREE_LOGF(Error, "%hs: The missing state is not from the same state tree. '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*Owner.GetName(),
 				*NextStateTree->GetFullName()
@@ -8210,7 +8210,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	if (!NextLinkedStateAsset->HasCompatibleContextData(RootStateTree)
 		|| NextLinkedStateAsset->GetSchema()->GetClass() != NextStateTree->GetSchema()->GetClass())
 	{
-		STATETREE_LOG(Error, TEXT("%hs: The linked State Tree '%s' does not have compatible schema, trying to select state %s from '%s'. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: The linked State Tree '%ls' does not have compatible schema, trying to select state %ls from '%ls'. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetFullNameSafe(NextLinkedStateAsset),
 			*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
@@ -8223,7 +8223,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 
 	if (PreventRecursionCheck(LinkStateFrameHandle, OutSelectionResult->SelectedFrames, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames)))
 	{
-		STATETREE_LOG(Error, TEXT("%hs: Trying to recursively enter subtree '%s' from '%s'. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: Trying to recursively enter subtree '%ls' from '%ls'. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 			*GetStateStatusString(Exec),
@@ -8236,7 +8236,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	const FCompactStateTreeFrame* LinkStateTreeFrame = FindStateTreeFrame(LinkStateFrameHandle);
 	if (LinkStateTreeFrame == nullptr)
 	{
-		STATETREE_LOG(Error, TEXT("%hs: The frame '%s' from '%s' does not exist. '%s' using StateTree '%s'."),
+		STATETREE_LOGF(Error, "%hs: The frame '%ls' from '%ls' does not exist. '%ls' using StateTree '%ls'.",
 			__FUNCTION__,
 			*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 			*GetStateStatusString(Exec),
@@ -8263,7 +8263,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 			}
 			else
 			{
-				STATETREE_LOG(Error, TEXT("%hs: The frame '%s' from '%s' does not have the same root as the active frame. '%s' using StateTree '%s'."),
+				STATETREE_LOGF(Error, "%hs: The frame '%ls' from '%ls' does not have the same root as the active frame. '%ls' using StateTree '%ls'.",
 					__FUNCTION__,
 					*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 					*GetStateStatusString(Exec),
@@ -8283,7 +8283,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		const FStateTreeIndex16 ExternalDataBaseIndex = CollectExternalData(LinkStateFrameHandle.GetStateTree());
 		if (!ExternalDataBaseIndex.IsValid())
 		{
-			STATETREE_LOG(VeryVerbose, TEXT("%hs: Cannot select state '%s' because failed to collect external data for nested tree '%s' from '%s'. '%s' using StateTree '%s'."),
+			STATETREE_LOGF(VeryVerbose, "%hs: Cannot select state '%ls' because failed to collect external data for nested tree '%ls' from '%ls'. '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 				*GetFullNameSafe(NextLinkedStateAsset),
@@ -8332,7 +8332,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		const EStateTreeRunStatus StartResult = StartTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame);
 		if (StartResult != EStateTreeRunStatus::Running)
 		{
-			STATETREE_LOG(VeryVerbose, TEXT("%hs: Cannot select state '%s' because cannot start nested tree's '%s' global tasks and evaluators. '%s' using StateTree '%s'."),
+			STATETREE_LOGF(VeryVerbose, "%hs: Cannot select state '%ls' because cannot start nested tree's '%ls' global tasks and evaluators. '%ls' using StateTree '%ls'.",
 				__FUNCTION__,
 				*GetSafeStateName(LinkStateFrameHandle.GetStateTree(), LinkStateFrameHandle.GetRootState()),
 				*GetFullNameSafe(NextLinkedStateAsset),
@@ -8671,7 +8671,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 			});
 		if (bSelectionContainsState)
 		{
-			STATETREE_LOG(Warning, TEXT("%hs: Loop detected when trying to select state %s from '%s'. Prior states: %s.  '%s' using StateTree '%s'.")
+			STATETREE_LOGF(Warning, "%hs: Loop detected when trying to select state %ls from '%ls'. Prior states: %ls.  '%ls' using StateTree '%ls'."
 				, __FUNCTION__
 				, *GetSafeStateName(NextStateTree, Transition.State)
 				, *GetStateStatusString(GetExecState())
@@ -8834,5 +8834,5 @@ FString FStateTreeExecutionContext::GetInstanceDescription() const
 }
 
 
-#undef STATETREE_LOG
-#undef STATETREE_CLOG
+#undef STATETREE_LOGF
+#undef STATETREE_CLOGF

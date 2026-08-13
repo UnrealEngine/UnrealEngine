@@ -135,9 +135,9 @@ bool FVisualLogTest::RunTest(const FString& Parameters)
 	CHECK_SUCCESS(FVisualLogger::Get().IsRecording());
 
 	{
-		const FString TextToLog = "Simple text line to test if UE_VLOG_UELOG works fine";
+		const FString TextToLog = "Simple text line to test if UE_VLOG_UELOGF works fine";
 		double CurrentTimestamp = FVisualLogger::Get().GetTimeStampForObject(World);
-		UE_VLOG_UELOG(World, LogVisual, Log, TEXT("%s"), *TextToLog);
+		UE_VLOG_UELOGF(World, LogVisual, Log, "%ls", *TextToLog);
 		CHECK_SUCCESS(Context.Device.LastObject != World);
 		CHECK_SUCCESS(Context.Device.LastEntry.TimeStamp == -1);
 		FVisualLogEntry* CurrentEntry = FVisualLogger::Get().GetEntryToWrite(World, World->TimeSeconds, ECreateIfNeeded::DontCreate);

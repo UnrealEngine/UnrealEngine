@@ -24,7 +24,7 @@ void UMassEntityZoneGraphSpawnPointsGenerator::Generate(UObject& QueryOwner, TCo
 	const UZoneGraphSubsystem* ZoneGraph = UWorld::GetSubsystem<UZoneGraphSubsystem>(QueryOwner.GetWorld());
 	if (ZoneGraph == nullptr)
 	{
-		UE_VLOG_UELOG(&QueryOwner, LogMassSpawner, Error, TEXT("No zone graph subsystem found in world"));
+		UE_VLOG_UELOGF(&QueryOwner, LogMassSpawner, Error, "No zone graph subsystem found in world");
 		return;
 	}
 
@@ -34,7 +34,7 @@ void UMassEntityZoneGraphSpawnPointsGenerator::Generate(UObject& QueryOwner, TCo
 	const TConstArrayView<FRegisteredZoneGraphData> RegisteredZoneGraphs = ZoneGraph->GetRegisteredZoneGraphData();
 	if (RegisteredZoneGraphs.IsEmpty())
 	{
-		UE_VLOG_UELOG(&QueryOwner, LogMassSpawner, Error, TEXT("No zone graphs found"));
+		UE_VLOG_UELOGF(&QueryOwner, LogMassSpawner, Error, "No zone graphs found");
 		return;
 	}
 
@@ -48,7 +48,7 @@ void UMassEntityZoneGraphSpawnPointsGenerator::Generate(UObject& QueryOwner, TCo
 
 	if (Locations.IsEmpty())
 	{
-		UE_VLOG_UELOG(&QueryOwner, LogMassSpawner, Error, TEXT("No locations found on zone graphs"));
+		UE_VLOG_UELOGF(&QueryOwner, LogMassSpawner, Error, "No locations found on zone graphs");
 		return;
 	}
 
@@ -122,7 +122,7 @@ void UMassEntityZoneGraphSpawnPointsGenerator::GeneratePointsForZoneGraphData(co
 	// Avoid an infinite loop.
 	if (MinGap == 0.0f && MaxGap == 0.0f)
 	{
-		UE_VLOG_UELOG(this, LogMassSpawner, Error, TEXT("You cannot set both Min Gap and Max Gap to 0.0f"));
+		UE_VLOG_UELOGF(this, LogMassSpawner, Error, "You cannot set both Min Gap and Max Gap to 0.0f");
 		return;						
 	}
 

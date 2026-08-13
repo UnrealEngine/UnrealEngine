@@ -319,7 +319,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 #if WITH_MASSGAMEPLAY_DEBUG
 					if (bDisplayDebug)
 					{
-						UE_VLOG_UELOG(LogOwner, LogMassNavigation, Verbose, TEXT("Standing steering: out of deadzone (Distance: %.2f)"), Distance);
+						UE_VLOG_UELOGF(LogOwner, LogMassNavigation, Verbose, "Standing steering: out of deadzone (Distance: %.2f)", Distance);
 					}
 #endif
 					

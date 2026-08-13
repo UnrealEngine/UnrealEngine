@@ -19,7 +19,7 @@ void UMassStateTreeTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
 	if (!EnumHasAnyFlags(WorldExecutionFlags, UE::MassStateTree::ExecutionFlags))
 	{
-		UE_VLOG_UELOG(&World, LogMassBehavior, Verbose, TEXT("StateTree doesn't run on the current execution mode '%s'"), *UEnum::GetValueAsString(WorldExecutionFlags));
+		UE_VLOG_UELOGF(&World, LogMassBehavior, Verbose, "StateTree doesn't run on the current execution mode '%ls'", *UEnum::GetValueAsString(WorldExecutionFlags));
 		return;
 	}
 
@@ -28,18 +28,18 @@ void UMassStateTreeTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 	UMassStateTreeSubsystem* MassStateTreeSubsystem = World.GetSubsystem<UMassStateTreeSubsystem>();
 	if (!MassStateTreeSubsystem && !BuildContext.IsInspectingData())
 	{
-		UE_VLOG_UELOG(&World, LogMassBehavior, Error, TEXT("Failed to get Mass StateTree Subsystem."));
+		UE_VLOG_UELOGF(&World, LogMassBehavior, Error, "Failed to get Mass StateTree Subsystem.");
 		return;
 	}
 
 	if (!StateTree && !BuildContext.IsInspectingData())
 	{
-		UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree asset is not set or unavailable."));
+		UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree asset is not set or unavailable.");
 		return;
 	}
 	if (StateTree != nullptr && !BuildContext.IsInspectingData() && !StateTree->IsReadyToRun())
 	{
-		UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree asset is ready to run."));
+		UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree asset is ready to run.");
 		return;
 	}
 
@@ -58,20 +58,20 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
 	if (!EnumHasAnyFlags(WorldExecutionFlags, ExecutionFlags))
 	{
-		UE_VLOG_UELOG(&World, LogMassBehavior, Verbose, TEXT("StateTree doesn't run on the current execution mode '%s'"), *UEnum::GetValueAsString(WorldExecutionFlags));
+		UE_VLOG_UELOGF(&World, LogMassBehavior, Verbose, "StateTree doesn't run on the current execution mode '%ls'", *UEnum::GetValueAsString(WorldExecutionFlags));
 		return true;
 	}
 
 	UMassStateTreeSubsystem* MassStateTreeSubsystem = World.GetSubsystem<UMassStateTreeSubsystem>();
 	if (!MassStateTreeSubsystem)
 	{
-		UE_VLOG_UELOG(&World, LogMassBehavior, Error, TEXT("Failed to get Mass StateTree Subsystem."));
+		UE_VLOG_UELOGF(&World, LogMassBehavior, Error, "Failed to get Mass StateTree Subsystem.");
 		return false;
 	}
 
 	if (!StateTree)
 	{
-		UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree asset is not set or unavailable."));
+		UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree asset is not set or unavailable.");
 		return false;
 	}
 
@@ -87,7 +87,7 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 				{
 					const TSubclassOf<UWorldSubsystem> SubClass = Cast<UClass>(const_cast<UStruct*>(ToRawPtr(ItemDesc.Struct)));
 					USubsystem* Subsystem = World.GetSubsystemBase(SubClass);
-					UE_CVLOG_UELOG(!Subsystem, MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree %s: Could not find required subsystem %s"), *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
+					UE_CVLOG_UELOGF(!Subsystem, MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree %ls: Could not find required subsystem %ls", *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
 					bIssuesFound = bIssuesFound || !Subsystem;
 				}
 			}
@@ -97,7 +97,7 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 				if (BuildContext.HasFragment(FragmentType) == false)
 				{
 					OutTraitRequirements.Add(FragmentType);
-					UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree %s: Could not find required fragment %s"), *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
+					UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree %ls: Could not find required fragment %ls", *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
 					bIssuesFound = true;
 				}
 			}
@@ -107,7 +107,7 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 				if (BuildContext.HasSharedFragment(FragmentType) == false)
 				{
 					OutTraitRequirements.Add(FragmentType);
-					UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree %s: Could not find required shared fragment %s"), *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
+					UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree %ls: Could not find required shared fragment %ls", *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
 					bIssuesFound = true;
 				}
 			}
@@ -117,13 +117,13 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 				if (BuildContext.HasConstSharedFragment(FragmentType) == false)
 				{
 					OutTraitRequirements.Add(FragmentType);
-					UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree %s: Could not find required const shared fragment %s"), *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
+					UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree %ls: Could not find required const shared fragment %ls", *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
 					bIssuesFound = true;
 				}
 			}
 			else
 			{
-				UE_VLOG_UELOG(MassStateTreeSubsystem, LogMassBehavior, Error, TEXT("StateTree %s: Unsupported requirement %s"), *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
+				UE_VLOG_UELOGF(MassStateTreeSubsystem, LogMassBehavior, Error, "StateTree %ls: Unsupported requirement %ls", *GetNameSafe(StateTree), *GetNameSafe(ItemDesc.Struct));
 				bIssuesFound = true;
 			}
 		}

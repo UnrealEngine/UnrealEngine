@@ -82,7 +82,7 @@ void UZoneGraphCrowdLaneAnnotations::TickAnnotation(const float DeltaTime, FZone
 		}
 		else
 		{
-			UE_VLOG_UELOG(this, LogMassNavigation, Warning, TEXT("Trying to set lane state %s on an invalid lane %s\n"), *UEnum::GetValueAsString(Event.State), *Event.Lane.ToString());
+			UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "Trying to set lane state %ls on an invalid lane %ls\n", *UEnum::GetValueAsString(Event.State), *Event.Lane.ToString());
 		}
 	}
 	StateChangeEvents.Reset();

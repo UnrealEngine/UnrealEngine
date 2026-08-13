@@ -41,14 +41,14 @@ EStateTreeRunStatus FMassNavMeshFindReachablePointTask::EnterState(FStateTreeExe
 
 	if (NavData == nullptr)
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("Invalid NavData"));
+		MASSBEHAVIOR_LOGF(Warning, "Invalid NavData");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	FNavLocation NavLocation;
 	if (!NavData->GetRandomReachablePointInRadius(AgentNavLocation, InstanceData.SearchRadius, NavLocation))
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("No reachable points found"));
+		MASSBEHAVIOR_LOGF(Warning, "No reachable points found");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -57,7 +57,7 @@ EStateTreeRunStatus FMassNavMeshFindReachablePointTask::EnterState(FStateTreeExe
 
 	if (bDisplayDebug)
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("Found target: '%s' at %s"), *UEnum::GetValueAsString(InstanceData.TargetLocation.EndOfPathIntent),  *NavLocation.Location.ToString());
+		MASSBEHAVIOR_LOGF(Log, "Found target: '%ls' at %ls", *UEnum::GetValueAsString(InstanceData.TargetLocation.EndOfPathIntent),  *NavLocation.Location.ToString());
 	}
 
 	return EStateTreeRunStatus::Running;

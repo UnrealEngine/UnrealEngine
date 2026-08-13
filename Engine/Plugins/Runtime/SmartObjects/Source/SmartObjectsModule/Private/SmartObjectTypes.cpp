@@ -188,7 +188,7 @@ FGuid FSmartObjectHandleFactory::CreateHandleGuidFromComponent(TNotNull<const US
 	ensureMsgf(OwnerGuid.IsValid(), TEXT("Actor unique ID is expected to be accessible in Editor."));
 	const FGuid HandleGuid = FGuid::Combine(ComponentGuid, OwnerGuid);
 
-	UE_VLOG_UELOG(Component, LogSmartObject, Verbose, TEXT("Create Handle: A:%s + C:%s = %s (%s)")
+	UE_VLOG_UELOGF(Component, LogSmartObject, Verbose, "Create Handle: A:%ls + C:%ls = %ls (%ls)"
 		, *OwnerGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 		, *ComponentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 		, *HandleGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
@@ -196,7 +196,7 @@ FGuid FSmartObjectHandleFactory::CreateHandleGuidFromComponent(TNotNull<const US
 #else
 	// In non-editor builds the component Guid is already combined with the actor and ready to be used
 	const FGuid HandleGuid = ComponentGuid;
-	UE_VLOG_UELOG(Component, LogSmartObject, Verbose, TEXT("Create Handle: A + C = %s (%s)")
+	UE_VLOG_UELOGF(Component, LogSmartObject, Verbose, "Create Handle: A + C = %ls (%ls)"
 		, *HandleGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 		, *FPackageName::ObjectPathToSubObjectPath(Component->GetPathName()));
 #endif // WITH_EDITOR

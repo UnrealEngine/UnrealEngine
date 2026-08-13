@@ -133,7 +133,7 @@ void UMassCrowdSubsystem::PostZoneGraphDataAdded(const AZoneGraphData* ZoneGraph
 	const FZoneGraphStorage& Storage = ZoneGraphData->GetStorage();
 	const int32 Index = Storage.DataHandle.Index;
 
-	UE_VLOG_UELOG(this, LogMassNavigation, Verbose, TEXT("%s adding data %d/%d"), *WorldName, Storage.DataHandle.Index, Storage.DataHandle.Generation);
+	UE_VLOG_UELOGF(this, LogMassNavigation, Verbose, "%ls adding data %d/%d", *WorldName, Storage.DataHandle.Index, Storage.DataHandle.Generation);
 
 	if (Index >= RegisteredLaneData.Num())
 	{
@@ -299,14 +299,14 @@ void UMassCrowdSubsystem::RebuildLaneData()
 {
 	if (ZoneGraphSubsystem == nullptr)
 	{
-		UE_VLOG_UELOG(this, LogMassNavigation, Warning, TEXT("%s called before ZoneGraphSubsystem is set. Nothing to do."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "%ls called before ZoneGraphSubsystem is set. Nothing to do.", ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	};
 
 	UWorld* World = GetWorld();
 	if (World != nullptr && World->IsGameWorld())
 	{
-		UE_VLOG_UELOG(this, LogMassNavigation, Warning, TEXT("%s is not supported on game world since data is in use."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "%ls is not supported on game world since data is in use.", ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
 
@@ -393,7 +393,7 @@ void UMassCrowdSubsystem::OnEntityLaneChanged(const FMassEntityHandle Entity, co
 			OnExitTrackedLane(Entity, PrevLaneIndex, *PreviousTrackingLaneData);
 		}
 		
-		UE_VLOG_UELOG(this, LogMassNavigation, Verbose, TEXT("Entity [%s] exits lane %d"), *Entity.DebugGetDescription(), PrevLaneIndex);
+		UE_VLOG_UELOGF(this, LogMassNavigation, Verbose, "Entity [%ls] exits lane %d", *Entity.DebugGetDescription(), PrevLaneIndex);
 	}
 
 	if (bCurrentLocationValid)
@@ -405,7 +405,7 @@ void UMassCrowdSubsystem::OnEntityLaneChanged(const FMassEntityHandle Entity, co
 			OnEnterTrackedLane(Entity, CurLaneIndex, *CurrentTrackingLaneData);
 		}
 
-		UE_VLOG_UELOG(this, LogMassNavigation, Verbose, TEXT("Entity [%s] enters lane %d"), *Entity.DebugGetDescription(), CurLaneIndex);
+		UE_VLOG_UELOGF(this, LogMassNavigation, Verbose, "Entity [%ls] enters lane %d", *Entity.DebugGetDescription(), CurLaneIndex);
 	}
 }
 
@@ -441,7 +441,7 @@ bool UMassCrowdSubsystem::SetLaneState(const FZoneGraphLaneHandle LaneHandle, EC
 {
 	if (!LaneHandle.IsValid())
 	{
-		UE_VLOG_UELOG(this, LogMassNavigation, Warning, TEXT("Trying to set lane state %s on an invalid lane %s\n"), *UEnum::GetValueAsString(NewState), *LaneHandle.ToString());
+		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "Trying to set lane state %ls on an invalid lane %ls\n", *UEnum::GetValueAsString(NewState), *LaneHandle.ToString());
 		return false;
 	}
 	
@@ -554,7 +554,7 @@ void UMassCrowdSubsystem::OnEnterTrackedLane(const FMassEntityHandle Entity, con
 {
 	++TrackingData.NumEntitiesOnLane;
 
-	UE_VLOG_UELOG(this, LogMassNavigation, Verbose, TEXT("[%s] enters lane %d. Num entities on lane: %d"), *Entity.DebugGetDescription(), LaneIndex, TrackingData.NumEntitiesOnLane);
+	UE_VLOG_UELOGF(this, LogMassNavigation, Verbose, "[%ls] enters lane %d. Num entities on lane: %d", *Entity.DebugGetDescription(), LaneIndex, TrackingData.NumEntitiesOnLane);
 }
 
 void UMassCrowdSubsystem::OnExitTrackedLane(const FMassEntityHandle Entity, const int32 LaneIndex, FCrowdTrackingLaneData& TrackingData)
@@ -562,7 +562,7 @@ void UMassCrowdSubsystem::OnExitTrackedLane(const FMassEntityHandle Entity, cons
 	ensureMsgf(TrackingData.NumEntitiesOnLane >= 1, TEXT("OnExitTrackedLane should not be called more often than OnEnterTrackedLane"));
 	--TrackingData.NumEntitiesOnLane;
 
-	UE_VLOG_UELOG(this, LogMassNavigation, Verbose, TEXT("[%s] exits lane %d. Num entities on lane: %d"), *Entity.DebugGetDescription(), LaneIndex, TrackingData.NumEntitiesOnLane);
+	UE_VLOG_UELOGF(this, LogMassNavigation, Verbose, "[%ls] exits lane %d. Num entities on lane: %d", *Entity.DebugGetDescription(), LaneIndex, TrackingData.NumEntitiesOnLane);
 }
 
 int32 UMassCrowdSubsystem::AcquireWaitingSlot(const FMassEntityHandle Entity, const FVector& EntityPosition, const FZoneGraphLaneHandle LaneHandle,
@@ -659,7 +659,7 @@ void UMassCrowdSubsystem::ReleaseWaitingSlot(const FMassEntityHandle Entity, con
 
 		if (!WaitArea.Slots.IsValidIndex(SlotIndex))
 		{
-			UE_VLOG_UELOG(this, LogMassNavigation, Error, TEXT("%s Trying to release invalid slot index %d (max %d) on lane %d"),
+			UE_VLOG_UELOGF(this, LogMassNavigation, Error, "%ls Trying to release invalid slot index %d (max %d) on lane %d",
 				*Entity.DebugGetDescription(), SlotIndex, WaitArea.Slots.Num(), LaneHandle.Index);
 			return;
 		}
@@ -668,7 +668,7 @@ void UMassCrowdSubsystem::ReleaseWaitingSlot(const FMassEntityHandle Entity, con
 
 		if (WaitArea.Slots[SlotIndex].bOccupied == false)
 		{
-			UE_VLOG_UELOG(this, LogMassNavigation, Error, TEXT("%s Trying to release already released waiting slot %d on lane %d"),
+			UE_VLOG_UELOGF(this, LogMassNavigation, Error, "%ls Trying to release already released waiting slot %d on lane %d",
 				*Entity.DebugGetDescription(), SlotIndex, LaneHandle.Index);
 		}
 		else

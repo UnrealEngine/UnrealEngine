@@ -51,7 +51,7 @@ static int32 bDiagnosticsUseVerseCallstack = 1;
 static FAutoConsoleVariableRef CVarUseVerseCallstack(TEXT("Verse.Diagnostics.UseVerseCallstack"), bDiagnosticsUseVerseCallstack, TEXT("Use the verse callstack in verse diagnostics logging."));
 
 static int32 bDiagnosticsUseVLOG = 0;
-static FAutoConsoleVariableRef CVarUseVLOG(TEXT("Verse.Diagnostics.UseVLOG"), bDiagnosticsUseVLOG, TEXT("Use UE_VLOG_UELOG instead of regular UE_LOG in verse diagnostics logging to support recording and remote debugging."));
+static FAutoConsoleVariableRef CVarUseVLOG(TEXT("Verse.Diagnostics.UseVLOG"), bDiagnosticsUseVLOG, TEXT("Use UE_VLOG_UELOGF instead of regular UE_LOGF in verse diagnostics logging to support recording and remote debugging."));
 
 namespace verse
 {
@@ -350,15 +350,15 @@ namespace verse
 				auto VerseUELogFn = [vLogLevel, Message = FString(FormattedView), WeakWorldContext = TWeakObjectPtr(WorldContext)](bool bRollbackPrefix) mutable
 				{
 					SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogTime_CommitEngineLog);
-					#define DIAGNOSTICS_UELOG(LogOwner, CategoryName, Verbosity, Format, ...)\
+					#define DIAGNOSTICS_UELOGF(LogOwner, CategoryName, Verbosity, Format, ...)\
 						{\
 							if (bDiagnosticsUseVLOG && LogOwner != nullptr)\
 							{\
-								UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__)\
+								UE_VLOG_UELOGF(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__)\
 							}\
 							else\
 							{\
-								UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__);\
+								UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__);\
 							}\
 						}
 
@@ -367,22 +367,22 @@ namespace verse
 					switch (vLogLevel)
 					{
 						case Elog_level::Debug:
-							DIAGNOSTICS_UELOG(WorldContext, LogVerse, VeryVerbose, TEXT("%s%s"), Prefix, *Message);
+							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, VeryVerbose, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Verbose:
-							DIAGNOSTICS_UELOG(WorldContext, LogVerse, Verbose, TEXT("%s%s"), Prefix, *Message);
+							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Verbose, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Normal:
-							DIAGNOSTICS_UELOG(WorldContext, LogVerse, Log, TEXT("%s%s"), Prefix, *Message);
+							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Log, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Warning:
-							DIAGNOSTICS_UELOG(WorldContext, LogVerse, Warning, TEXT("%s%s"), Prefix, *Message);
+							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Warning, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Error:
-							DIAGNOSTICS_UELOG(WorldContext, LogVerse, Error, TEXT("%s%s"), Prefix, *Message);
+							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Error, "%ls%ls", Prefix, *Message);
 							break;
 					}
-					#undef DIAGNOSTICS_UELOG
+					#undef DIAGNOSTICS_UELOGF
 				};
 
 				AddToTransactionWorklist(MoveTemp(VerseUELogFn), RollbackFlag);

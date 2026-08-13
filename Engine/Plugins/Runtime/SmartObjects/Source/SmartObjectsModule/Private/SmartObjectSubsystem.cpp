@@ -196,8 +196,8 @@ struct FSmartObjectValidationContext
 		}
 		else
 		{
-			UE_VLOG_UELOG(LogOwner, LogSmartObject, Log,
-				TEXT("%hs: no validation filter provided for user actor %s, using default filter"),
+			UE_VLOG_UELOGF(LogOwner, LogSmartObject, Log,
+				"%hs: no validation filter provided for user actor %ls, using default filter",
 				__FUNCTION__, *GetNameSafe(Request.UserActor));
 			ValidationFilter = GetDefault<USmartObjectSlotValidationFilter>();
 		}
@@ -216,8 +216,8 @@ struct FSmartObjectValidationContext
 			{
 				if (!ValidationParams->GetUserCapsuleForActor(*Request.UserActor, UserCapsuleParams))
 				{
-					UE_VLOG_UELOG(LogOwner, LogSmartObject, Error,
-						TEXT("%hs: Could not resolve user capsule size. Failed to access navigation parameters for user actor %s."),
+					UE_VLOG_UELOGF(LogOwner, LogSmartObject, Error,
+						"%hs: Could not resolve user capsule size. Failed to access navigation parameters for user actor %ls.",
 						__FUNCTION__, *GetNameSafe(Request.UserActor));
 					return false;
 				}
@@ -234,8 +234,8 @@ struct FSmartObjectValidationContext
 		{
 			if (!NavigationData)
 			{
-				UE_VLOG_UELOG(LogOwner, LogSmartObject, Error,
-					TEXT("%hs: ProjectNavigationLocation is requested, expecting valid navigation data, NavigationData is not set."),
+				UE_VLOG_UELOGF(LogOwner, LogSmartObject, Error,
+					"%hs: ProjectNavigationLocation is requested, expecting valid navigation data, NavigationData is not set.",
 					__FUNCTION__);
 				return false;
 			}
@@ -246,8 +246,8 @@ struct FSmartObjectValidationContext
 				NavigationFilter = UNavigationQueryFilter::GetQueryFilter(*NavigationData, Request.UserActor, ValidationParams->GetNavigationFilter());
 				if (!NavigationFilter.IsValid())
 				{
-					UE_VLOG_UELOG(LogOwner, LogSmartObject, Error,
-						TEXT("%hs: Navigation filter was specified was failed to resolve it."),
+					UE_VLOG_UELOGF(LogOwner, LogSmartObject, Error,
+						"%hs: Navigation filter was specified was failed to resolve it.",
 						__FUNCTION__);
 					return false;
 				}
@@ -347,11 +347,11 @@ void USmartObjectSubsystem::OnWorldComponentsUpdated(UWorld& World)
 #endif // WITH_EDITORONLY_DATA
 
 	// Load class required to instantiate the space partition structure
-	UE_CVLOG_UELOG(!SpacePartitionClassName.IsValid(), this, LogSmartObject, Error, TEXT("A valid space partition class name is required."));
+	UE_CVLOG_UELOGF(!SpacePartitionClassName.IsValid(), this, LogSmartObject, Error, "A valid space partition class name is required.");
 	if (SpacePartitionClassName.IsValid())
 	{
 		SpacePartitionClass = LoadClass<USmartObjectSpacePartition>(nullptr, *SpacePartitionClassName.ToString());
-		UE_CVLOG_UELOG(*SpacePartitionClass == nullptr, this, LogSmartObject, Error, TEXT("Unable to load class %s"), *SpacePartitionClassName.ToString());
+		UE_CVLOG_UELOGF(*SpacePartitionClass == nullptr, this, LogSmartObject, Error, "Unable to load class %ls", *SpacePartitionClassName.ToString());
 	}
 
 	// Class not specified or invalid, use some default
@@ -359,7 +359,7 @@ void USmartObjectSubsystem::OnWorldComponentsUpdated(UWorld& World)
 	{
 		SpacePartitionClassName = FSoftClassPath(USmartObjectHashGrid::StaticClass());
 		SpacePartitionClass = USmartObjectHashGrid::StaticClass();
-		UE_VLOG_UELOG(this, LogSmartObject, Warning, TEXT("Using default class %s"), *SpacePartitionClassName.ToString());
+		UE_VLOG_UELOGF(this, LogSmartObject, Warning, "Using default class %ls", *SpacePartitionClassName.ToString());
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -463,7 +463,7 @@ void USmartObjectSubsystem::BindComponentToSimulationInternal(const TNotNull<USm
 
 	// Notify the component to bind to its runtime counterpart
 	SmartObjectComponent->OnRuntimeInstanceBound(SmartObjectRuntime);
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("'%s' using definition '%s' bound to simulation instance with handle '%s'."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "'%ls' using definition '%ls' bound to simulation instance with handle '%ls'.",
 		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
 		*SmartObjectComponent->GetDefinition()->GetPathName(),
 		*LexToString(SmartObjectComponent->GetRegisteredHandle()));
@@ -495,7 +495,7 @@ void USmartObjectSubsystem::UnbindComponentFromSimulationInternal(TNotNull<USmar
 	SmartObjectComponent->OnRuntimeInstanceUnbound(SmartObjectRuntime);
 	SmartObjectRuntime.OwnerComponent = nullptr;
 
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("'%s' unbound from simulation instance '%s'."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "'%ls' unbound from simulation instance '%ls'.",
 		*GetNameSafe(SmartObjectComponent->GetOwner()),
 		*LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 }
@@ -507,7 +507,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::AddCollectionEntryToSimulationIntern
 	)
 {
 	const FSmartObjectHandle Handle = Entry.GetHandle();
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Creating SmartObject using handle '%s' from collection entry using definition '%s'%s."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Creating SmartObject using handle '%ls' from collection entry using definition '%ls'%ls.",
 		*LexToString(Handle),
 		*Definition.GetName(),
 		(OwnerComponent != nullptr) ? *FString::Printf(TEXT(" for '%s'"), *GetNameSafe(OwnerComponent->GetOwner())) : TEXT(""));
@@ -604,7 +604,7 @@ bool USmartObjectSubsystem::RemoveRuntimeInstanceFromSimulationInternal(FSmartOb
 {
 	const FSmartObjectHandle Handle = SmartObjectRuntime.GetRegisteredHandle();
 
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Removing SmartObject '%s' using definition '%s' from runtime simulation%s."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Removing SmartObject '%ls' using definition '%ls' from runtime simulation%ls.",
 		*LexToString(Handle),
 		*SmartObjectRuntime.GetDefinition().GetName(),
 		(SmartObjectComponent != nullptr) ? *FString::Printf(TEXT(" for '%s'"), *GetNameSafe(SmartObjectComponent->GetOwner())) : TEXT(""));
@@ -680,11 +680,11 @@ void USmartObjectSubsystem::RemoveComponentFromSimulation(TNotNull<USmartObjectC
 	{
 		if (RemoveRuntimeInstanceFromSimulationInternal(*SmartObjectRuntime, SmartObjectComponent))
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs call succeeded for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent->GetOwner()));
+			UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "%hs call succeeded for %ls", __FUNCTION__, *GetNameSafe(SmartObjectComponent->GetOwner()));
 		}
 		else
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs call failed for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent->GetOwner()));
+			UE_VLOG_UELOGF(this, LogSmartObject, Log, "%hs call failed for %ls", __FUNCTION__, *GetNameSafe(SmartObjectComponent->GetOwner()));
 		}
 	}
 	else
@@ -693,7 +693,7 @@ void USmartObjectSubsystem::RemoveComponentFromSimulation(TNotNull<USmartObjectC
 		ensureAlwaysMsgf(false, TEXT("RemoveComponentFromSimulation is an internal call and should only be used for objects still part of the simulation"));
 #endif // WITH_SMARTOBJECT_DEBUG
 
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs called with %s handle and no corresponding SmartObjectRuntime")
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "%hs called with %ls handle and no corresponding SmartObjectRuntime"
 			, __FUNCTION__
 			, Handle.IsValid() ? *FString::Printf(TEXT("a VALID '%s'"), *LexToString(Handle)) : TEXT("an INVALID"));
 	}
@@ -719,15 +719,15 @@ void USmartObjectSubsystem::AbortAllInternal(const FSmartObjectHandle Handle, FS
 				{
 					OnSlotChangedInternal(SmartObjectRuntime, *RuntimeSlot, SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 
-					UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Slot %s released by an abort"), *LexToString(ClaimHandle.SlotHandle));
+					UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Slot %ls released by an abort", *LexToString(ClaimHandle.SlotHandle));
 					UE_VLOG_LOCATION(this, LogSmartObject, Display, SmartObjectRuntime.Transform.TransformPosition(FVector(RuntimeSlot->Offset)), /*Radius*/50, FColor::Red, TEXT("Released by abort"));
 				}
 				break;
 			}
 		case ESmartObjectSlotState::Free: // falling through on purpose
 		default:
-			UE_CVLOG_UELOG(RuntimeSlot->User.IsValid(), this, LogSmartObject, Warning,
-				TEXT("SmartObject '%s' using definition '%s' used by %s while the slot it's assigned to is not marked Claimed nor Occupied"),
+			UE_CVLOG_UELOGF(RuntimeSlot->User.IsValid(), this, LogSmartObject, Warning,
+				"SmartObject '%ls' using definition '%ls' used by %ls while the slot it's assigned to is not marked Claimed nor Occupied",
 				*LexToString(Handle),
 				*LexToString(SmartObjectRuntime.GetDefinition()),
 				*LexToString(RuntimeSlot->User));
@@ -744,22 +744,22 @@ bool USmartObjectSubsystem::RegisterSmartObject(const TNotNull<USmartObjectCompo
 	const USmartObjectDefinition* Definition = SmartObjectComponent->GetDefinition();
 	if (Definition == nullptr)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Attempting to register '%s' while its DefinitionAsset is not set. Bailing out."),
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Attempting to register '%ls' while its DefinitionAsset is not set. Bailing out.",
 			*UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 		return false;
 	}
 
 	if (Definition->HasBeenValidated() == false)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Attempting to register '%s' while its DefinitionAsset has not been Validated. Validating now."),
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Attempting to register '%ls' while its DefinitionAsset has not been Validated. Validating now.",
 			*UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 		Definition->Validate();
 	}
 	
 	if (Definition->IsDefinitionValid() == false)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Attempting to register '%s' while its DefinitionAsset fails validation test. Bailing out."
-													" Resave asset '%s' to see the errors and fix the problem."),
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Attempting to register '%ls' while its DefinitionAsset fails validation test. Bailing out."
+												" Resave asset '%ls' to see the errors and fix the problem.",
 			*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
 			*GetPathNameSafe(Definition));
 		return false;
@@ -767,8 +767,8 @@ bool USmartObjectSubsystem::RegisterSmartObject(const TNotNull<USmartObjectCompo
 
 	if (Definition->GetSlots().IsEmpty())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Attempting to register '%s' while its DefinitionAsset doesn't contain any slots. Bailing out."
-													" Resave asset '%s' to see the errors and fix the problem."),
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Attempting to register '%ls' while its DefinitionAsset doesn't contain any slots. Bailing out."
+												" Resave asset '%ls' to see the errors and fix the problem.",
 			*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
 			*GetPathNameSafe(Definition));
 		return false;
@@ -776,7 +776,7 @@ bool USmartObjectSubsystem::RegisterSmartObject(const TNotNull<USmartObjectCompo
 
 	if (RegisteredSOComponents.Contains(SmartObjectComponent))
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Failed to register '%s'. Already registered"), *UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Failed to register '%ls'. Already registered", *UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 		return false;
 	}
 
@@ -845,8 +845,8 @@ bool USmartObjectSubsystem::RegisterSmartObject(const TNotNull<USmartObjectCompo
 	}
 	else
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose,
-			TEXT("'%s' not registered since InitializeRuntime has not been called yet. Storing component for registration during InitializeRuntime call.")
+		UE_VLOG_UELOGF(this, LogSmartObject, VeryVerbose,
+			"'%ls' not registered since InitializeRuntime has not been called yet. Storing component for registration during InitializeRuntime call."
 			, *UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 		PendingSmartObjectRegistration.Add(SmartObjectComponent);
 	}
@@ -863,7 +863,7 @@ FSmartObjectHandle USmartObjectSubsystem::CreateSmartObject(const USmartObjectDe
 
 	FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleForDynamicObject();
 
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Creating SmartObject '%s' using definition '%s'."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Creating SmartObject '%ls' using definition '%ls'.",
 		*LexToString(Handle),
 		*Definition.GetName());
 
@@ -884,7 +884,7 @@ bool USmartObjectSubsystem::DestroySmartObject(const FSmartObjectHandle Handle)
 {
 	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Destroying SmartObject using handle '%s'."), *LexToString(Handle));
+	UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Destroying SmartObject using handle '%ls'.", *LexToString(Handle));
 
 	if (FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(Handle))
 	{
@@ -910,7 +910,7 @@ bool USmartObjectSubsystem::RemoveSmartObject(const TNotNull<USmartObjectCompone
 		return UnregisterSmartObjectInternal(SmartObjectComponent, /*bDestroyRuntimeState=*/true);
 	}
 
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Failed to remove '%s' since it doesn't seem registered or has already been unregistered."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "Failed to remove '%ls' since it doesn't seem registered or has already been unregistered.",
 		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 
 	return false;
@@ -926,7 +926,7 @@ bool USmartObjectSubsystem::UnregisterSmartObject(const TNotNull<USmartObjectCom
 			/*bDestroyRuntimeState=*/SmartObjectComponent->GetRegistrationType() == ESmartObjectRegistrationType::Dynamic);
 	}
 
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Failed to unregister '%s' since it doesn't seem registered or has already been unregistered."),
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "Failed to unregister '%ls' since it doesn't seem registered or has already been unregistered.",
 		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 
 	return false;
@@ -934,7 +934,7 @@ bool USmartObjectSubsystem::UnregisterSmartObject(const TNotNull<USmartObjectCom
 
 bool USmartObjectSubsystem::UnregisterSmartObjectInternal(const TNotNull<USmartObjectComponent*> SmartObjectComponent, const bool bDestroyRuntimeState)
 {
-	UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose, TEXT("Unregistering '%s' using definition '%s' associated to '%s'."),
+	UE_VLOG_UELOGF(this, LogSmartObject, VeryVerbose, "Unregistering '%ls' using definition '%ls' associated to '%ls'.",
 		*LexToString(SmartObjectComponent->GetRegisteredHandle()),
 		*GetNameSafe(SmartObjectComponent->GetDefinition()),
 		*GetNameSafe(SmartObjectComponent->GetOwner()));
@@ -978,8 +978,8 @@ bool USmartObjectSubsystem::RegisterSmartObjectActor(const AActor& SmartObjectAc
 {
 	TArray<USmartObjectComponent*> Components;
 	SmartObjectActor.GetComponents(Components);
-	UE_CVLOG_UELOG(Components.Num() == 0, &SmartObjectActor, LogSmartObject, Log,
-		TEXT("Failed to register SmartObject components for '%s'. No components found."), *SmartObjectActor.GetFullName(SmartObjectActor.GetOwner()));
+	UE_CVLOG_UELOGF(Components.Num() == 0, &SmartObjectActor, LogSmartObject, Log,
+		"Failed to register SmartObject components for '%ls'. No components found.", *SmartObjectActor.GetFullName(SmartObjectActor.GetOwner()));
 
 	int32 NumSuccess = 0;
 	for (USmartObjectComponent* SOComponent : Components)
@@ -996,8 +996,8 @@ bool USmartObjectSubsystem::UnregisterSmartObjectActor(const AActor& SmartObject
 {
 	TArray<USmartObjectComponent*> Components;
 	SmartObjectActor.GetComponents(Components);
-	UE_CVLOG_UELOG(Components.Num() == 0, &SmartObjectActor, LogSmartObject, Log,
-		TEXT("Failed to unregister SmartObject components for '%s'. No components found."), *SmartObjectActor.GetFullName(SmartObjectActor.GetOwner()));
+	UE_CVLOG_UELOGF(Components.Num() == 0, &SmartObjectActor, LogSmartObject, Log,
+		"Failed to unregister SmartObject components for '%ls'. No components found.", *SmartObjectActor.GetFullName(SmartObjectActor.GetOwner()));
 
 	int32 NumSuccess = 0;
 	for (USmartObjectComponent* SOComponent : Components)
@@ -1014,8 +1014,8 @@ bool USmartObjectSubsystem::RemoveSmartObjectActor(const AActor& SmartObjectActo
 {
 	TArray<USmartObjectComponent*> Components;
 	SmartObjectActor.GetComponents(Components);
-	UE_CVLOG_UELOG(Components.Num() == 0, &SmartObjectActor, LogSmartObject, Log,
-		TEXT("Failed to remove SmartObject components runtime data for '%s'. No components found."), *SmartObjectActor.GetFullName());
+	UE_CVLOG_UELOGF(Components.Num() == 0, &SmartObjectActor, LogSmartObject, Log,
+		"Failed to remove SmartObject components runtime data for '%ls'. No components found.", *SmartObjectActor.GetFullName());
 
 	int32 NumSuccess = 0;
 	for (USmartObjectComponent* SOComponent : Components)
@@ -1032,8 +1032,8 @@ bool USmartObjectSubsystem::SetSmartObjectActorEnabled(const AActor& SmartObject
 {
 	TArray<USmartObjectComponent*> Components;
 	SmartObjectActor.GetComponents(Components);
-	UE_CVLOG_UELOG(Components.Num() == 0, this, LogSmartObject, Log,
-		TEXT("Failed to change SmartObject components enabled state for '%s'. No components found."), *SmartObjectActor.GetFullName());
+	UE_CVLOG_UELOGF(Components.Num() == 0, this, LogSmartObject, Log,
+		"Failed to change SmartObject components enabled state for '%ls'. No components found.", *SmartObjectActor.GetFullName());
 
 	int32 NumSuccess = 0;
 	for (const USmartObjectComponent* SOComponent : Components)
@@ -1062,8 +1062,8 @@ bool USmartObjectSubsystem::SetEnabledForReason(const FSmartObjectHandle Handle,
 	return ExecuteOnValidatedMutableRuntime(Handle,
 		[this, Handle, ReasonTag, bEnabled](FSmartObjectRuntime& SmartObjectRuntime)
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose,
-			TEXT("%s Tag %s"), bEnabled ? TEXT("Removing") : TEXT("Adding"), *ReasonTag.ToString());
+			UE_VLOG_UELOGF(this, LogSmartObject, VeryVerbose,
+			"%ls Tag %ls", bEnabled ? TEXT("Removing") : TEXT("Adding"), *ReasonTag.ToString());
 
 			// Keep track of our previous state
 			const uint16 OldFlags = SmartObjectRuntime.DisableFlags;
@@ -1073,8 +1073,8 @@ bool USmartObjectSubsystem::SetEnabledForReason(const FSmartObjectHandle Handle,
 			if (bWasEnabled == bEnabled)
 			{
 				// Already in the proper state, nothing to notify
-				UE_VLOG_UELOG(this, LogSmartObject, Log,
-				TEXT("Object is already in the desired state for Tag %s. That might indicates asymmetrical calls to SetEnabledForReason(..., ReasonX, true|false)"),
+				UE_VLOG_UELOGF(this, LogSmartObject, Log,
+				"Object is already in the desired state for Tag %ls. That might indicates asymmetrical calls to SetEnabledForReason(..., ReasonX, true|false)",
 				*ReasonTag.ToString());
 				return;
 			}
@@ -1245,7 +1245,7 @@ bool USmartObjectSubsystem::ActivateObjectPreconditionsInternal(const FWorldCond
 	const FWorldConditionContext ObjectContext(SmartObjectRuntime.PreconditionState, ContextData);
 	if (!ObjectContext.Activate())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Failed to activate Preconditions on SmartObject '%s'."),
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "Failed to activate Preconditions on SmartObject '%ls'.",
 			*LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 		return false;
 	}
@@ -1269,8 +1269,8 @@ bool USmartObjectSubsystem::ActivateSlotPreconditionsInternal(FWorldConditionCon
 	const FWorldConditionContext SlotContext(Slot.PreconditionState, ContextData);
 	if (!SlotContext.Activate())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error,
-			TEXT("Failed to activate Preconditions on SmartObject '%s' slot '%s'."), *LexToString(SlotHandle.GetSmartObjectHandle()), *LexToString(SlotHandle));
+		UE_VLOG_UELOGF(this, LogSmartObject, Error,
+			"Failed to activate Preconditions on SmartObject '%ls' slot '%ls'.", *LexToString(SlotHandle.GetSmartObjectHandle()), *LexToString(SlotHandle));
 		return false;
 	}
 
@@ -1286,7 +1286,7 @@ bool USmartObjectSubsystem::TryActivatePreconditionsInternal(const FSmartObjectR
 
 	if (!SmartObjectRuntime.ResolveOwnerActor())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Warning, TEXT("Preconditions for owning SmartObject '%s' can't be activated: no owner actor"),
+		UE_VLOG_UELOGF(this, LogSmartObject, Warning, "Preconditions for owning SmartObject '%ls' can't be activated: no owner actor",
 			*LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 		return false;
 	}
@@ -1339,7 +1339,7 @@ bool USmartObjectSubsystem::EvaluateObjectConditionsInternal(const FWorldConditi
 	const FWorldConditionContext Context(SmartObjectRuntime.PreconditionState, ConditionContextData);
 	if (!Context.IsTrue())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Preconditions for owning SmartObject '%s' failed."), *LexToString(SmartObjectRuntime.GetRegisteredHandle()));
+		UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Preconditions for owning SmartObject '%ls' failed.", *LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 		return false;
 	}
 
@@ -1363,7 +1363,7 @@ bool USmartObjectSubsystem::EvaluateSlotConditionsInternal(
 	// We try activate also for slots since the object might not have preconditions so it didn't need to activate any.
 	if (!TryActivatePreconditionsInternal(SmartObjectRuntime))
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Warning, TEXT("Preconditions for owning SmartObject '%s' can't be activated."), *LexToString(SmartObjectRuntime.GetRegisteredHandle()));
+		UE_VLOG_UELOGF(this, LogSmartObject, Warning, "Preconditions for owning SmartObject '%ls' can't be activated.", *LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 		return false;
 	}
 
@@ -1376,7 +1376,7 @@ bool USmartObjectSubsystem::EvaluateSlotConditionsInternal(
 	const FWorldConditionContext Context(QueryState, ConditionContextData);
 	if (!Context.IsTrue())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose, TEXT("Preconditions for slot '%s' failed."), *LexToString(SlotHandle));
+		UE_VLOG_UELOGF(this, LogSmartObject, VeryVerbose, "Preconditions for slot '%ls' failed.", *LexToString(SlotHandle));
 		return false;
 	}
 
@@ -1387,7 +1387,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 {
 	if (!SlotHandle.IsValid())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Claiming using an unset SmartObject slot handle. Returning invalid FSmartObjectClaimHandle."));
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Claiming using an unset SmartObject slot handle. Returning invalid FSmartObjectClaimHandle.");
 		return FSmartObjectClaimHandle::InvalidHandle;
 	}
 
@@ -1399,8 +1399,8 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 			// Fast test to see if slot can be claimed (Parent smart object is enabled AND slot is free and enabled) 
 			if (!Slot.CanBeClaimed(ClaimPriority))
 			{
-				UE_VLOG_UELOG(this, LogSmartObject, Log,
-					TEXT("Can't claim slot handle '%s' since it is, or its owning SmartObject '%s', disabled or not free."), *LexToString(SlotHandle), *LexToString(SlotHandle.GetSmartObjectHandle()));
+				UE_VLOG_UELOGF(this, LogSmartObject, Log,
+					"Can't claim slot handle '%ls' since it is, or its owning SmartObject '%ls', disabled or not free.", *LexToString(SlotHandle), *LexToString(SlotHandle.GetSmartObjectHandle()));
 				return;
 			}
 
@@ -1413,7 +1413,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 
 				ensureMsgf(Slot.Release(ExistingClaim, /*bAborted*/ true), TEXT("Expecting the release to always succeed, since the slot can be claimed based on earlier check."));
 
-				UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Released using handle '%s' due to claim override"), *LexToString(ExistingClaim));
+				UE_VLOG_UELOGF(this, LogSmartObject, Log, "Released using handle '%ls' due to claim override", *LexToString(ExistingClaim));
 				UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ExistingClaim).GetValue(), 50, FColor::White, TEXT("Released (Override)"));
 				OnSlotChangedInternal(SmartObjectRuntime, Slot, ExistingClaim.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 
@@ -1424,7 +1424,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 			const bool bClaimed = Slot.Claim(User, ClaimPriority);
 
 			const FSmartObjectClaimHandle ClaimHandle(SlotHandle.GetSmartObjectHandle(), SlotHandle, User);
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Claim %s for handle '%s'. Slot State is '%s'"),
+			UE_VLOG_UELOGF(this, LogSmartObject, Log, "Claim %ls for handle '%ls'. Slot State is '%ls'",
 				bClaimed ? TEXT("SUCCEEDED") : TEXT("FAILED"),
 				*LexToString(ClaimHandle),
 				*UEnum::GetValueAsString(Slot.GetState()));
@@ -1472,8 +1472,8 @@ bool USmartObjectSubsystem::IsClaimedSmartObjectValid(const FSmartObjectClaimHan
 
 bool USmartObjectSubsystem::IsSlotValidVerbose(const FSmartObjectSlotHandle& SlotHandle, const ANSICHAR* CallingFunctionName) const
 {
-	UE_CVLOG_UELOG(!SlotHandle.IsValid(), this, LogSmartObject, Log,
-		TEXT("%hs failed. SlotHandle is not set."), CallingFunctionName);
+	UE_CVLOG_UELOGF(!SlotHandle.IsValid(), this, LogSmartObject, Log,
+		"%hs failed. SlotHandle is not set.", CallingFunctionName);
 	return IsSmartObjectSlotValid(SlotHandle);
 }
 
@@ -1556,7 +1556,7 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedI
 
 	if (!SmartObjectRuntime.IsEnabled())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Can't use handle '%s' since associated object is disabled."), *LexToString(ClaimHandle));
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Can't use handle '%ls' since associated object is disabled.", *LexToString(ClaimHandle));
 		return nullptr;
 	}
 
@@ -1564,12 +1564,12 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedI
 	if (BehaviorDefinition == nullptr)
 	{
 		const UClass* ClassPtr = DefinitionClass.Get();
-		UE_VLOG_UELOG(this, LogSmartObject, Warning, TEXT("Unable to find a behavior definition of type '%s' in '%s'"),
+		UE_VLOG_UELOGF(this, LogSmartObject, Warning, "Unable to find a behavior definition of type '%ls' in '%ls'",
 			ClassPtr != nullptr ? *ClassPtr->GetName(): TEXT("Null"), *SmartObjectRuntime.GetDefinition().GetPathName());
 		return nullptr;
 	}
 
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Start using handle '%s'"), *LexToString(ClaimHandle));
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "Start using handle '%ls'", *LexToString(ClaimHandle));
 	UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::Green, TEXT("Use"));
 
 	FSmartObjectRuntimeSlot& Slot = SmartObjectRuntime.Slots[ClaimHandle.SlotHandle.GetSlotIndex()];
@@ -1583,12 +1583,12 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedI
 			return BehaviorDefinition;
 		}
 
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Fail to occupy slot '%s' for handle '%s': slot is s already assigned to '%s'"),
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "Fail to occupy slot '%ls' for handle '%ls': slot is s already assigned to '%ls'",
 			*LexToString(Slot), *LexToString(ClaimHandle), *LexToString(Slot.User));
 	}
 	else
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Fail to occupy slot '%s' for handle '%s': state is expected to be 'Claimed', but it is currently '%s'"),
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "Fail to occupy slot '%ls' for handle '%ls': state is expected to be 'Claimed', but it is currently '%ls'",
 			*LexToString(Slot), *LexToString(ClaimHandle), *UEnum::GetValueAsString(Slot.GetState()));
 	}
 
@@ -1607,7 +1607,7 @@ bool USmartObjectSubsystem::MarkSlotAsFree(const FSmartObjectClaimHandle& ClaimH
 			bOutReleased = Slot.Release(ClaimHandle, /*bAborted*/ false);
 			if (bOutReleased)
 			{
-				UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Released using handle '%s'"), *LexToString(ClaimHandle));
+				UE_VLOG_UELOGF(this, LogSmartObject, Log, "Released using handle '%ls'", *LexToString(ClaimHandle));
 				UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::White, TEXT("Released"));
 				OnSlotChangedInternal(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 			}
@@ -1769,16 +1769,16 @@ bool USmartObjectSubsystem::GetValidatedRuntimeAndSlotInternal(const FSmartObjec
 				return true;
 			}
 
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs Invalid slot index %d (%d slots)."), CallingFunctionName, SlotHandle.GetSlotIndex(), SmartObjectRuntime->Slots.Num());
+			UE_VLOG_UELOGF(this, LogSmartObject, Log, "%hs Invalid slot index %d (%d slots).", CallingFunctionName, SlotHandle.GetSlotIndex(), SmartObjectRuntime->Slots.Num());
 		}
 		else
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs failed using handle '%s'. SmartObject is no longer part of the simulation."), CallingFunctionName, *LexToString(SlotHandle));
+			UE_VLOG_UELOGF(this, LogSmartObject, Log, "%hs failed using handle '%ls'. SmartObject is no longer part of the simulation.", CallingFunctionName, *LexToString(SlotHandle));
 		}
 	}
 	else
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs failed. Handle is not set."), CallingFunctionName);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "%hs failed. Handle is not set.", CallingFunctionName);
 	}
 
 	OutSmartObjectRuntime = nullptr;
@@ -1823,9 +1823,9 @@ bool USmartObjectSubsystem::ExecuteOnValidatedMutableRuntime(const FSmartObjectH
 const FSmartObjectRuntime* USmartObjectSubsystem::GetValidatedRuntimeInternal(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const
 {
 	const FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(Handle);
-	UE_CVLOG_UELOG(!Handle.IsValid(), this, LogSmartObject, Log, TEXT("%hs failed. Handle is not set."), CallingFunctionName);
-	UE_CVLOG_UELOG(Handle.IsValid() && SmartObjectRuntime == nullptr, this, LogSmartObject, Log,
-		TEXT("%hs failed using handle '%s'. SmartObject is no longer part of the simulation."), CallingFunctionName, *LexToString(Handle));
+	UE_CVLOG_UELOGF(!Handle.IsValid(), this, LogSmartObject, Log, "%hs failed. Handle is not set.", CallingFunctionName);
+	UE_CVLOG_UELOGF(Handle.IsValid() && SmartObjectRuntime == nullptr, this, LogSmartObject, Log,
+		"%hs failed using handle '%ls'. SmartObject is no longer part of the simulation.", CallingFunctionName, *LexToString(Handle));
 
 	return SmartObjectRuntime;
 }
@@ -2228,8 +2228,8 @@ void USmartObjectSubsystem::ExecuteOnSlotFilteredBySelectionConditions(
 		}
 		else
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Log,
-				TEXT("%hs failed using handle '%s'. Slot is no longer part of the simulation. Consider calling IsSmartObjectSlotValid to avoid this message."),
+			UE_VLOG_UELOGF(this, LogSmartObject, Log,
+				"%hs failed using handle '%ls'. Slot is no longer part of the simulation. Consider calling IsSmartObjectSlotValid to avoid this message.",
 				__FUNCTION__, *LexToString(SlotHandle));
 		}
 
@@ -2861,8 +2861,8 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 	if (!bRuntimeInitialized)
 	{
 		// Do not report warning if runtime was explicitly disabled by CVar
-		UE_CVLOG_UELOG(!UE::SmartObject::bDisableRuntime, this, LogSmartObject, Warning,
-			TEXT("Can't find smart objet before runtime gets initialized (i.e. InitializeRuntime gets called)."));
+		UE_CVLOG_UELOGF(!UE::SmartObject::bDisableRuntime, this, LogSmartObject, Warning,
+			"Can't find smart objet before runtime gets initialized (i.e. InitializeRuntime gets called).");
 		return false;
 	}
 
@@ -3007,8 +3007,8 @@ void USmartObjectSubsystem::RegisterCollectionInstances()
 		if (IsValid(Collection) && Collection->IsRegistered() == false)
 		{
 			const ESmartObjectCollectionRegistrationResult Result = RegisterCollection(*Collection);
-			UE_VLOG_UELOG(Collection, LogSmartObject, Log,
-				TEXT("Collection '%s' registration from USmartObjectSubsystem initialization - %s"), *Collection->GetPathName(), *UEnum::GetValueAsString(Result));
+			UE_VLOG_UELOGF(Collection, LogSmartObject, Log,
+				"Collection '%ls' registration from USmartObjectSubsystem initialization - %ls", *Collection->GetPathName(), *UEnum::GetValueAsString(Result));
 		}
 	}
 }
@@ -3022,13 +3022,13 @@ ESmartObjectCollectionRegistrationResult USmartObjectSubsystem::RegisterCollecti
 
 	if (InCollection.IsRegistered())
 	{
-		UE_VLOG_UELOG(&InCollection, LogSmartObject, Error, TEXT("Trying to register collection '%s' more than once"), *InCollection.GetPathName());
+		UE_VLOG_UELOGF(&InCollection, LogSmartObject, Error, "Trying to register collection '%ls' more than once", *InCollection.GetPathName());
 		return ESmartObjectCollectionRegistrationResult::Failed_AlreadyRegistered;
 	}
 
 	ESmartObjectCollectionRegistrationResult Result = ESmartObjectCollectionRegistrationResult::Succeeded;
 
-	UE_VLOG_UELOG(&InCollection, LogSmartObject, Log, TEXT("Adding collection '%s' registered with %d entries"), *InCollection.GetName(), InCollection.GetEntries().Num());
+	UE_VLOG_UELOGF(&InCollection, LogSmartObject, Log, "Adding collection '%ls' registered with %d entries", *InCollection.GetName(), InCollection.GetEntries().Num());
 
 	InCollection.GetMutableSmartObjectContainer().ValidateDefinitions();
 
@@ -3080,8 +3080,8 @@ void USmartObjectSubsystem::UnregisterCollection(ASmartObjectPersistentCollectio
 	}
 	else
 	{
-		UE_VLOG_UELOG(&InCollection, LogSmartObject, Verbose,
-			TEXT("Ignoring unregistration of collection '%s' since this is not one of the previously registered collections."), *InCollection.GetPathName());
+		UE_VLOG_UELOGF(&InCollection, LogSmartObject, Verbose,
+			"Ignoring unregistration of collection '%ls' since this is not one of the previously registered collections.", *InCollection.GetPathName());
 		return;
 	}
 }
@@ -3102,8 +3102,8 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 
 		if (Definition == nullptr || Definition->IsDefinitionValid() == false)
 		{
-			UE_CVLOG_UELOG(Component != nullptr, Component->GetOwner(), LogSmartObject, Error,
-				TEXT("Skipped runtime data creation for SmartObject %s: Invalid definition"), *GetNameSafe(Component->GetOwner()));
+			UE_CVLOG_UELOGF(Component != nullptr, Component->GetOwner(), LogSmartObject, Error,
+				"Skipped runtime data creation for SmartObject %ls: Invalid definition", *GetNameSafe(Component->GetOwner()));
 			continue;
 		}
 
@@ -3111,8 +3111,8 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 		{
 			if (const USmartObjectDefinition* ComponentDefinition = Component->GetDefinition())
 			{
-				UE_CVLOG_UELOG(ComponentDefinition != Definition, this, LogSmartObject, Warning,
-					TEXT("Definition '%s' specified in component for '%s' differs from '%s' specified in the collection entry. Collection should be rebuild."),
+				UE_CVLOG_UELOGF(ComponentDefinition != Definition, this, LogSmartObject, Warning,
+					"Definition '%ls' specified in component for '%ls' differs from '%ls' specified in the collection entry. Collection should be rebuild.",
 					*ComponentDefinition->GetPathName(),
 					*UE::SmartObject::DebugGetComponentName(Component),
 					*Definition->GetFullName());
@@ -3123,8 +3123,8 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 				continue;
 			}
 
-			UE_VLOG_UELOG(Component->GetOwner(), LogSmartObject, Error,
-				TEXT("Component in '%s' doesn't have a valid definition. Adding based on the collection entry but collection should be rebuild."),
+			UE_VLOG_UELOGF(Component->GetOwner(), LogSmartObject, Error,
+				"Component in '%ls' doesn't have a valid definition. Adding based on the collection entry but collection should be rebuild.",
 				*UE::SmartObject::DebugGetComponentName(Component));
 		}
 
@@ -3161,7 +3161,7 @@ void USmartObjectSubsystem::InitializeRuntime()
 {
 	if (UE::SmartObject::bDisableRuntime)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Runtime explicitly disabled by CVar. Initialization skipped in %hs."), __FUNCTION__);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Runtime explicitly disabled by CVar. Initialization skipped in %hs.", __FUNCTION__);
 		return;
 	}
 
@@ -3178,8 +3178,8 @@ void USmartObjectSubsystem::InitializeRuntime()
 	
 	AddContainerToSimulation(SmartObjectContainer);
 
-	UE_CVLOG_UELOG(PendingSmartObjectRegistration.Num() > 0, this, LogSmartObject, VeryVerbose,
-		TEXT("SmartObjectSubsystem: Handling %d pending registrations during runtime initialization."), PendingSmartObjectRegistration.Num());	
+	UE_CVLOG_UELOGF(PendingSmartObjectRegistration.Num() > 0, this, LogSmartObject, VeryVerbose,
+		"SmartObjectSubsystem: Handling %d pending registrations during runtime initialization.", PendingSmartObjectRegistration.Num());	
 
 	for (TObjectPtr<USmartObjectComponent>& SOComponent : PendingSmartObjectRegistration)
 	{
@@ -3293,7 +3293,7 @@ FBox USmartObjectSubsystem::ComputeBounds(const UWorld& World) const
 	}
 	else
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Unable to determine world bounds: no world partition or persistent level."));
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "Unable to determine world bounds: no world partition or persistent level.");
 	}
 
 	return Bounds;

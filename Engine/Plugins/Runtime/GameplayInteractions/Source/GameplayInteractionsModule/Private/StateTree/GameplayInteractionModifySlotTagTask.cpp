@@ -34,13 +34,13 @@ EStateTreeRunStatus FGameplayInteractionModifySlotTagTask::EnterState(FStateTree
 
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionModifySlotTagTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionModifySlotTagTask] Expected valid TargetSlot handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (Modify == EGameplayInteractionTaskModify::OnEnterState || Modify == EGameplayInteractionTaskModify::OnEnterStateUndoOnExitState)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionModifySlotTagTask] %s %s Tag %s to slot (%s)."),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionModifySlotTagTask] %ls %ls Tag %ls to slot (%ls).",
 			*UEnum::GetDisplayValueAsText(Modify).ToString(), *UEnum::GetDisplayValueAsText(Operation).ToString(), *Tag.ToString(), *LexToString(InstanceData.TargetSlot));
 
 		if (Operation == EGameplayInteractionModifyGameplayTagOperation::Add)
@@ -63,13 +63,13 @@ void FGameplayInteractionModifySlotTagTask::ExitState(FStateTreeExecutionContext
 
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionModifySlotTagTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionModifySlotTagTask] Expected valid TargetSlot handle.");
 		return;
 	}
 
 	if (Modify == EGameplayInteractionTaskModify::OnEnterStateUndoOnExitState)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionModifySlotTagTask] Undo %s %s Tag %s to slot (%s)."),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionModifySlotTagTask] Undo %ls %ls Tag %ls to slot (%ls).",
 			*UEnum::GetDisplayValueAsText(Modify).ToString(), *UEnum::GetDisplayValueAsText(Operation).ToString(), *Tag.ToString(), *LexToString(InstanceData.TargetSlot));
 
 		// Undo changes done on state enter.
@@ -91,7 +91,7 @@ void FGameplayInteractionModifySlotTagTask::ExitState(FStateTreeExecutionContext
 			|| (bLastStateFailed && Modify == EGameplayInteractionTaskModify::OnExitStateFailed)
 			|| (!bLastStateFailed && Modify == EGameplayInteractionTaskModify::OnExitStateSucceeded))
 		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionModifySlotTagTask] %s %s Tag %s to slot (%s)."),
+			UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionModifySlotTagTask] %ls %ls Tag %ls to slot (%ls).",
 				*UEnum::GetDisplayValueAsText(Modify).ToString(), *UEnum::GetDisplayValueAsText(Operation).ToString(), *Tag.ToString(), *LexToString(InstanceData.TargetSlot));
 
 			if (Operation == EGameplayInteractionModifyGameplayTagOperation::Add)

@@ -38,7 +38,7 @@ bool FWorldCondition_SmartObjectActorTagQuery::Activate(const FWorldConditionCon
 {
 	if (!SmartObjectActorRef.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogWorldCondition, Error, TEXT("[%s] The provided 'SmartObjectActorRef' is not set! Owner: %s ; SmartObjectActorRef: %s"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogWorldCondition, Error, "[%ls] The provided 'SmartObjectActorRef' is not set! Owner: %ls ; SmartObjectActorRef: %ls",
 			ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Context.GetOwner()), *SmartObjectActorRef.GetName().ToString());
 		
 		return false;
@@ -48,7 +48,7 @@ bool FWorldCondition_SmartObjectActorTagQuery::Activate(const FWorldConditionCon
 
 	if (TagQuery.IsEmpty())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogWorldCondition, Error, TEXT("[%s] The provided 'TagQuery' is empty! Owner: %s ; SmartObjectActor: %s"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogWorldCondition, Error, "[%ls] The provided 'TagQuery' is empty! Owner: %ls ; SmartObjectActor: %ls",
 			ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Context.GetOwner()), *GetNameSafe(SmartObjectActor));
 		
 		return false;
@@ -74,8 +74,8 @@ bool FWorldCondition_SmartObjectActorTagQuery::Activate(const FWorldConditionCon
 		}
 		else if (Cast<IGameplayTagAssetInterface>(SmartObjectActor) == nullptr)
 		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogWorldCondition, Error,
-				TEXT("[%s] The provided 'SmartObjectActor' does not implement IGameplayTagAssetInterface or does not have an AbilitySystemComponent. Owner: %s ; SmartObjectActor: %s"),
+			UE_VLOG_UELOGF(Context.GetOwner(), LogWorldCondition, Error,
+				"[%ls] The provided 'SmartObjectActor' does not implement IGameplayTagAssetInterface or does not have an AbilitySystemComponent. Owner: %ls ; SmartObjectActor: %ls",
 				ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Context.GetOwner()), *GetNameSafe(SmartObjectActor));
 			
 			return false;

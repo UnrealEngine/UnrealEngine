@@ -32,7 +32,7 @@ EStateTreeRunStatus FGameplayInteractionGetSlotActorTask::EnterState(FStateTreeE
 
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionGetSlotActorTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionGetSlotActorTask] Expected valid TargetSlot handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 

@@ -292,13 +292,13 @@ void AMassSpawner::DoSpawning()
 	// no spawn point generators configured. Let user know and fall back to the spawner's location
 	if (SpawnDataGenerators.Num() == 0)
 	{
-		UE_VLOG_UELOG(this, LogMassSpawner, Warning, TEXT("No Spawn Data Generators configured."));
+		UE_VLOG_UELOGF(this, LogMassSpawner, Warning, "No Spawn Data Generators configured.");
 		return;
 	}
 	
 	if (EntityTypes.Num() == 0)
 	{
-		UE_VLOG_UELOG(this, LogMassSpawner, Warning, TEXT("No EntityTypes configured."));
+		UE_VLOG_UELOGF(this, LogMassSpawner, Warning, "No EntityTypes configured.");
 		return;
 	}
 
@@ -316,7 +316,7 @@ void AMassSpawner::DoSpawning()
 
 	if (TotalProportion <= 0.0f)
 	{
-		UE_VLOG_UELOG(this, LogMassSpawner, Error, TEXT("The total combined proportion of all the generator needs to be greater than 0."));
+		UE_VLOG_UELOGF(this, LogMassSpawner, Error, "The total combined proportion of all the generator needs to be greater than 0.");
 		return;
 	}
 	
@@ -450,7 +450,7 @@ void AMassSpawner::SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGe
 	UMassSpawnerSubsystem* SpawnerSystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(GetWorld());
 	if (SpawnerSystem == nullptr)
 	{
-		UE_VLOG_UELOG(this, LogMassSpawner, Error, TEXT("UMassSpawnerSubsystem missing while trying to spawn entities"));
+		UE_VLOG_UELOGF(this, LogMassSpawner, Error, "UMassSpawnerSubsystem missing while trying to spawn entities");
 		return;
 	}
 

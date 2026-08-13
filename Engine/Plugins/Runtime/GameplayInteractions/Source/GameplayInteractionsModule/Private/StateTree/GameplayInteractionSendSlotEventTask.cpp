@@ -42,7 +42,7 @@ EStateTreeRunStatus FGameplayInteractionSendSlotEventTask::EnterState(FStateTree
 		}
 		else
 		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSendSlotEventTask] Expected valid TargetSlot handle."));
+			UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSendSlotEventTask] Expected valid TargetSlot handle.");
 		}
 	}
 
@@ -68,7 +68,7 @@ void FGameplayInteractionSendSlotEventTask::ExitState(FStateTreeExecutionContext
 		}
 		else
 		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSendSlotEventTask] Expected valid TargetSlot handle."));
+			UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSendSlotEventTask] Expected valid TargetSlot handle.");
 		}
 	}
 }

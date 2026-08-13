@@ -24,7 +24,7 @@ UAITask_UseGameplayInteraction* UAITask_UseGameplayInteraction::UseSmartObjectWi
 
 	if (!ClaimHandle.IsValid())
 	{
-		UE_VLOG_UELOG(Controller, LogSmartObject, Error, TEXT("Valid claimed handle required to use smart object."));
+		UE_VLOG_UELOGF(Controller, LogSmartObject, Error, "Valid claimed handle required to use smart object.");
 		return nullptr;
 	}
 
@@ -149,8 +149,8 @@ bool UAITask_UseGameplayInteraction::StartInteraction()
 	const UGameplayInteractionSmartObjectBehaviorDefinition* SmartObjectGameplayBehaviorDefinition = SmartObjectSubsystem->MarkSlotAsOccupied<UGameplayInteractionSmartObjectBehaviorDefinition>(ClaimedHandle);
 	if (SmartObjectGameplayBehaviorDefinition == nullptr)
 	{
-		UE_VLOG_UELOG(OwnerController, LogGameplayInteractions, Error,
-			TEXT("SmartObject was claimed for a different type of behavior definition. Expecting: %s."),
+		UE_VLOG_UELOGF(OwnerController, LogGameplayInteractions, Error,
+			"SmartObject was claimed for a different type of behavior definition. Expecting: %ls.",
 			*UGameplayInteractionSmartObjectBehaviorDefinition::StaticClass()->GetName());
 		return false;
 	}

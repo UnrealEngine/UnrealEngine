@@ -71,7 +71,10 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...) if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Format, ##__VA_ARGS__)
 #define UE_CVLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) if (FVisualLogger::IsRecording() && Condition) { UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); }
 // Text, log with output to regular unreal logs too.
-#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_VLOG_UELOGF(LogOwner, CategoryName, Verbosity, Format, ...) { if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+// Wide-format body shared by the deprecated UE_VLOG_UELOG and UE_CVLOG_UELOG, so that each of them reports itself rather than the other.
+#define UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { if (FVisualLogger::IsRecording()) FVisualLogger::CategorizedLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_VLOG_UELOG has been deprecated, please use UE_VLOG_UELOGF instead.") UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #else // UE_DEBUG_RECORDING_ENABLED
 
@@ -79,8 +82,10 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #define REDIRECT_OBJECT_TO_VLOG(Src, Dest)
 #define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...)
 #define UE_CVLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...)
-// Text-only fallback when recording is off but rendering is on: keep the regular UE_LOG since it has no rendering equivalent.
-#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+// Text-only fallback when recording is off but rendering is on: keep the regular UE_LOGF since it has no rendering equivalent.
+#define UE_VLOG_UELOGF(LogOwner, CategoryName, Verbosity, Format, ...) { UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_VLOG_UELOG has been deprecated, please use UE_VLOG_UELOGF instead.") UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -193,8 +198,10 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 
 #define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...)
 #define UE_CVLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...)
-// Make sure to UE_LOG when Visual Logging is disabled.
-#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+// Make sure to UE_LOGF when Visual Logging is disabled.
+#define UE_VLOG_UELOGF(LogOwner, CategoryName, Verbosity, Format, ...) { UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) { UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_VLOG_UELOG has been deprecated, please use UE_VLOG_UELOGF instead.") UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #define UE_VLOG_SEGMENT(LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, DescriptionFormat, ...)
 #define UE_CVLOG_SEGMENT(Condition, LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, DescriptionFormat, ...)
@@ -253,10 +260,11 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 
 #endif // (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED)
 
-// Definition is the same with/without UE_DEBUG_RECORDING_ENABLED, because it's dependent on UE_VLOG_UELOG which handles the difference.
+// Definition is the same with/without UE_DEBUG_RECORDING_ENABLED, because it's dependent on UE_VLOG_UELOGF which handles the difference.
 // Text, log with output to regular logs if the condition is met... regular log will still happen if condition is true
 // even when the compiler switch (UE_DEBUG_RECORDING_ENABLED) is off.
-#define UE_CVLOG_UELOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) if (Condition) { UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_CVLOG_UELOGF(Condition, LogOwner, CategoryName, Verbosity, Format, ...) if (Condition) { UE_VLOG_UELOGF(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); }
+#define UE_CVLOG_UELOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_CVLOG_UELOG has been deprecated, please use UE_CVLOG_UELOGF instead.") if (Condition) { UE_PRIVATE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); }
 
 #if UE_DEBUG_RECORDING_USING_VLOG
 
@@ -304,6 +312,10 @@ class FVisualLogger
 	//~ Text and histogram have no immediate-render counterpart; only available when recording is enabled.
 #if UE_DEBUG_RECORDING_ENABLED
 	static UE_API void CategorizedLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const TCHAR* Fmt, ...);
+	//~ Narrow-format counterpart to CategorizedLogfImpl. It cannot simply be an overload of it: the wide one shares
+	//~ the TCHAR-typed CollapsedLogfV plumbing with the shape sinks, so it cannot be respelled WIDECHAR, and on
+	//~ targets where TCHAR is UTF8CHAR the two signatures would then be identical.
+	static UE_API void Utf8CategorizedLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const UTF8CHAR* Fmt, ...);
 	static UE_API void HistogramDataLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, FName GraphName, FName DataName, const FVector2D& Data, const FColor& Color, const TCHAR* Fmt, ...);
 #endif // UE_DEBUG_RECORDING_ENABLED
 	//~ Thickness / Mag take float here even though FVisualLogShapeElement stores uint16: callers can pass full DrawDebugLine-style precision (e.g. 0.7f) and the recorded path quantizes at the FVisualLogEntry boundary while the immediate sink receives the full-precision value.
@@ -414,26 +426,40 @@ public:
 	template <typename FmtType, typename... Types>
 	static void CategorizedLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value || TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a TCHAR or UTF8CHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CategorizedLogf");
 		UE::VisualLogger::FEmitFlags Flags;
 		if (!ResolveAndCheckFilter(Category, Verbosity, Flags) || !Flags.bRecord)
 		{
 			return;
 		}
-		CategorizedLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, (const TCHAR*)Fmt, Args...);
+		if constexpr (TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value)
+		{
+			CategorizedLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, (const TCHAR*)Fmt, Args...);
+		}
+		else
+		{
+			Utf8CategorizedLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, (const UTF8CHAR*)Fmt, Args...);
+		}
 	}
 	template <typename FmtType, typename... Types>
 	static void CategorizedLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value || TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a TCHAR or UTF8CHAR array.");
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::CategorizedLogf");
 		UE::VisualLogger::FEmitFlags Flags;
 		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags) || !Flags.bRecord)
 		{
 			return;
 		}
-		CategorizedLogfImpl(LogOwner, CategoryName, Verbosity, Flags, (const TCHAR*)Fmt, Args...);
+		if constexpr (TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value)
+		{
+			CategorizedLogfImpl(LogOwner, CategoryName, Verbosity, Flags, (const TCHAR*)Fmt, Args...);
+		}
+		else
+		{
+			Utf8CategorizedLogfImpl(LogOwner, CategoryName, Verbosity, Flags, (const UTF8CHAR*)Fmt, Args...);
+		}
 	}
 #endif // UE_DEBUG_RECORDING_ENABLED
 

@@ -34,13 +34,13 @@ EStateTreeRunStatus FMetaHumanMassSmartObjectFurthestCandidateTask::EnterState(F
 	const FMassSmartObjectCandidateSlots* CandidateSlots = InstanceData.CandidateSlots.GetMutablePtr<FMassSmartObjectCandidateSlots>(Context);
 	if (CandidateSlots == nullptr)
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("FMetaHumanMassSmartObjectFurthestCandidateTask: CandidateSlots property ref is not set."));
+		MASSBEHAVIOR_LOGF(Error, "FMetaHumanMassSmartObjectFurthestCandidateTask: CandidateSlots property ref is not set.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (CandidateSlots->NumSlots == 0)
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("FMetaHumanMassSmartObjectFurthestCandidateTask: No candidate slots available."));
+		MASSBEHAVIOR_LOGF(Log, "FMetaHumanMassSmartObjectFurthestCandidateTask: No candidate slots available.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -100,7 +100,7 @@ EStateTreeRunStatus FMetaHumanMassSmartObjectFurthestCandidateTask::EnterState(F
 
 	if (!BestSlotHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("FMetaHumanMassSmartObjectFurthestCandidateTask: No reachable slot found among %d candidates."), CandidateSlots->NumSlots);
+		MASSBEHAVIOR_LOGF(Warning, "FMetaHumanMassSmartObjectFurthestCandidateTask: No reachable slot found among %d candidates.", CandidateSlots->NumSlots);
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -117,7 +117,7 @@ EStateTreeRunStatus FMetaHumanMassSmartObjectFurthestCandidateTask::EnterState(F
 			}
 			else
 			{
-				MASSBEHAVIOR_LOG(Error, TEXT("FMetaHumanMassSmartObjectFurthestCandidateTask: Cannot project navigation location — no NavData or agent fragments available."));
+				MASSBEHAVIOR_LOGF(Error, "FMetaHumanMassSmartObjectFurthestCandidateTask: Cannot project navigation location — no NavData or agent fragments available.");
 				return EStateTreeRunStatus::Failed;
 			}
 		}

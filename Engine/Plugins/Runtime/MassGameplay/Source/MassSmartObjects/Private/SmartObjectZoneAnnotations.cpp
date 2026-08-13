@@ -292,13 +292,13 @@ void USmartObjectZoneAnnotations::RebuildForSingleGraph(FSmartObjectAnnotationDa
 
 	if (SmartObjectSubsystem == nullptr)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("Attempting to rebuild data while SmartObjectSubsystem is not set. This indicates a problem in the initialization flow."));
+		UE_VLOG_UELOGF(this, LogSmartObject, Error, "Attempting to rebuild data while SmartObjectSubsystem is not set. This indicates a problem in the initialization flow.");
 		return;
 	}
 
 	if (!BehaviorTag.IsValid())
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Warning, TEXT("Attempting to rebuild data while BehaviorTag is invalid (e.g. not set in MassSmartObjectSettings)"));
+		UE_VLOG_UELOGF(this, LogSmartObject, Warning, "Attempting to rebuild data while BehaviorTag is invalid (e.g. not set in MassSmartObjectSettings)");
 		return;
 	}
 	
@@ -335,7 +335,7 @@ void USmartObjectZoneAnnotations::RebuildForSingleGraph(FSmartObjectAnnotationDa
 			Data.AffectedLanes.AddUnique(LaneIndex);
 			Data.LaneToLaneLocationIndicesLookup.FindOrAdd(LaneIndex).SmartObjectLaneLocationIndices.Add(SOLaneLocationIndex);
 
-			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Adding ZG annotation for SmartObject '%s' on lane '%s'"), *LexToString(Handle), *LaneLocation.LaneHandle.ToString());
+			UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Adding ZG annotation for SmartObject '%ls' on lane '%ls'", *LexToString(Handle), *LaneLocation.LaneHandle.ToString());
 			UE_VLOG_SEGMENT(this, LogSmartObject, Display, ObjectLocation, LaneLocation.Position, FColor::Green, TEXT(""));
 			UE_VLOG_LOCATION(this, LogSmartObject, Display, ObjectLocation, 50 /*radius*/, FColor::Green, TEXT("%s"), *LexToString(Handle));
 		}
@@ -361,7 +361,7 @@ void USmartObjectZoneAnnotations::RebuildForSingleGraph(FSmartObjectAnnotationDa
 	Data.LaneToLaneLocationIndicesLookup.Shrink();
 	Data.bInitialTaggingCompleted = false;
 
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Summary: %d entry points added, %d discarded%s."), NumAdded, NumDiscarded, NumDiscarded == 0 ? TEXT("") : TEXT(" (too far from any lane)"));
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "Summary: %d entry points added, %d discarded%ls.", NumAdded, NumDiscarded, NumDiscarded == 0 ? TEXT("") : TEXT(" (too far from any lane)"));
 }
 
 void USmartObjectZoneAnnotations::RebuildForAllGraphs()

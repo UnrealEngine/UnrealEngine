@@ -46,7 +46,7 @@ void USmartObjectComponent::ValidateGUID()
 			if (const AActor* Owner = GetOwner())
 			{
 				const FGuid OwnerGuid = FActorInstanceGuid::GetActorInstanceGuid(*Owner);
-				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Valid Guid:    A:%s + C:%s = %s (%s)")
+				UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Valid Guid:    A:%ls + C:%ls = %ls (%ls)"
 					, *OwnerGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 					, *ComponentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 					, *FGuid::Combine(ComponentGuid, OwnerGuid).ToString(EGuidFormats::DigitsWithHyphensInBraces)
@@ -77,7 +77,7 @@ void USmartObjectComponent::UpdateGUID()
 			if (const AActor * Owner = GetOwner())
 			{
 				const FGuid OwnerGuid = FActorInstanceGuid::GetActorInstanceGuid(*GetOwner());
-				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Updating Guid: A:%s + C:%s = %s (%s)")
+				UE_VLOG_UELOGF(this, LogSmartObject, Verbose, "Updating Guid: A:%ls + C:%ls = %ls (%ls)"
 					, *OwnerGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 					, *ComponentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
 					, *FGuid::Combine(ComponentGuid, OwnerGuid).ToString(EGuidFormats::DigitsWithHyphensInBraces)

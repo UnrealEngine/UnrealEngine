@@ -42,13 +42,13 @@ EStateTreeRunStatus FMassZoneGraphFindSmartObjectTarget::EnterState(FStateTreeEx
 
 	if (!InstanceData.ClaimedSlot.SmartObjectHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Invalid claimed smart object ID."));
+		MASSBEHAVIOR_LOGF(Error, "Invalid claimed smart object ID.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (!LaneHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Invalid lane location."));
+		MASSBEHAVIOR_LOGF(Error, "Invalid lane location.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -78,13 +78,13 @@ EStateTreeRunStatus FMassZoneGraphFindSmartObjectTarget::EnterState(FStateTreeEx
 	if (SmartObjectLaneLocation.IsSet())
 	{
 		// Request path along current lane to reach entry point on lane
-		MASSBEHAVIOR_LOG(Log, TEXT("Claim successful: create path along lane to reach interaction location."));
+		MASSBEHAVIOR_LOGF(Log, "Claim successful: create path along lane to reach interaction location.");
 		InstanceData.SmartObjectLocation.TargetDistance = SmartObjectLaneLocation.GetValue().DistanceAlongLane;
 	}
 	else
 	{
 		// Request path from current lane location directly to interaction location
-		MASSBEHAVIOR_LOG(Warning, TEXT("Claim successful: create path from current lane location directly to interaction location since SmartObject zone annotations weren't found."));
+		MASSBEHAVIOR_LOGF(Warning, "Claim successful: create path from current lane location directly to interaction location since SmartObject zone annotations weren't found.");
 		InstanceData.SmartObjectLocation.TargetDistance = LaneLocation.DistanceAlongLane;
 	}
 	

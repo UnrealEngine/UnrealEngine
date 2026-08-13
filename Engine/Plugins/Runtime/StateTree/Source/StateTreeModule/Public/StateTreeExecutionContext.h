@@ -200,7 +200,7 @@ public:
 #endif // WITH_STATETREE_TRACE
 
 protected:
-	/** @return Description used as prefix by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
+	/** @return Description used as prefix by STATETREE_LOGF and STATETREE_CLOGF, Owner name by default. */
 	UE_API FString GetInstanceDescriptionInternal() const;
 
 	/** Owner of the instance data. */
@@ -1029,7 +1029,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionExtension::GetInstanceDescription instead")
-	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
+	/** @return Prefix that will be used by STATETREE_LOGF and STATETREE_CLOGF, Owner name by default. */
 	UE_API virtual FString GetInstanceDescription() const final;
 
 	/** Callback when delayed transition is triggered. Contexts that are event based can use this to trigger a future event. */

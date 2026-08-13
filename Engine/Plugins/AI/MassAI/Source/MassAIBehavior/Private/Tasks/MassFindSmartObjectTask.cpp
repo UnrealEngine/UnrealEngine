@@ -66,7 +66,7 @@ void FMassFindSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, co
 		MassSmartObjectHandler.RemoveRequest(InstanceData.SearchRequestID);
 		InstanceData.SearchRequestID.Reset();
 
-		MASSBEHAVIOR_LOG(Verbose, TEXT("Cancelling pending SmartObject search on ExitState."));
+		MASSBEHAVIOR_LOGF(Verbose, "Cancelling pending SmartObject search on ExitState.");
 	}
 }
 
@@ -84,7 +84,7 @@ void FMassFindSmartObjectTask::StateCompleted(FStateTreeExecutionContext& Contex
 	// This code assumes that ClaimSmartObject() accesses the candidates only in EnterState() and Tick().
 	if (SOUser.InteractionHandle.IsValid() || SOUser.InteractionCooldownEndTime > World->GetTimeSeconds())
 	{
-		MASSBEHAVIOR_LOG(Verbose, TEXT("StateCompleted: Reset candidates because of interaction cooldown."));
+		MASSBEHAVIOR_LOGF(Verbose, "StateCompleted: Reset candidates because of interaction cooldown.");
 
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 
@@ -116,7 +116,7 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 		// If the user is already using a SmartObject, or has used interaction recently, skip search and empty results. 
 		if (SOUser.InteractionHandle.IsValid() || SOUser.InteractionCooldownEndTime > World->GetTimeSeconds())
 		{
-			MASSBEHAVIOR_LOG(Verbose, TEXT("Skipped: Recently interacted (%s %.1f)"),
+			MASSBEHAVIOR_LOGF(Verbose, "Skipped: Recently interacted (%ls %.1f)",
 				SOUser.InteractionHandle.IsValid() ? TEXT("Interacting") : TEXT("Cooldown"), FMath::Max(0.0f, SOUser.InteractionCooldownEndTime - World->GetTimeSeconds()));
 
 			// Do not offer any new candidates during cool down.
@@ -137,10 +137,10 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 			const FMassEntityHandle RequestingEntity = MassStateTreeContext.GetEntity();
 			if (bFindFromLaneLocation && LaneLocation != nullptr)
 			{
-				MASSBEHAVIOR_CLOG(!LaneLocation->LaneHandle.IsValid(), Error, TEXT("Always expecting a valid lane from the ZoneGraph movement"));
+				MASSBEHAVIOR_CLOGF(!LaneLocation->LaneHandle.IsValid(), Error, "Always expecting a valid lane from the ZoneGraph movement");
 				if (LaneLocation->LaneHandle.IsValid())
 				{
-					MASSBEHAVIOR_LOG(Log, TEXT("Requesting search candidates from lane %s (%s/%s)"),
+					MASSBEHAVIOR_LOGF(Log, "Requesting search candidates from lane %ls (%ls/%ls)",
 						*LaneLocation->LaneHandle.ToString(),
 						*LexToString(LaneLocation->DistanceAlongLane),
 						*LexToString(LaneLocation->LaneLength));
@@ -178,7 +178,7 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 		// A "candidates ready" signal will trigger the state tree evaluation when candidates are ready.
 		if (const FMassSmartObjectCandidateSlots* NewCandidates = MassSmartObjectHandler.GetRequestCandidates(InstanceData.SearchRequestID))
 		{
-			MASSBEHAVIOR_LOG(Log, TEXT("Found %d smart object candidates"), NewCandidates->NumSlots);
+			MASSBEHAVIOR_LOGF(Log, "Found %d smart object candidates", NewCandidates->NumSlots);
 
 			InstanceData.FoundCandidateSlots = *NewCandidates;
 			InstanceData.bHasCandidateSlots = InstanceData.FoundCandidateSlots.NumSlots > 0;

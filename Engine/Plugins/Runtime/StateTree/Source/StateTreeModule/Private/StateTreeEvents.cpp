@@ -38,13 +38,13 @@ bool FStateTreeEventQueue::SendEvent(const UObject* Owner, const FGameplayTag& T
 {
 	if (!Tag.IsValid() && !Payload.IsValid())
 	{
-		UE_VLOG_UELOG(Owner, LogStateTree, Error, TEXT("%s: An event with an invalid tag and payload has been sent to '%s'. This is not allowed."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner));
+		UE_VLOG_UELOGF(Owner, LogStateTree, Error, "%ls: An event with an invalid tag and payload has been sent to '%ls'. This is not allowed.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner));
 		return false;
 	}
 
 	if (SharedEvents.Num() >= MaxActiveEvents)
 	{
-		UE_VLOG_UELOG(Owner, LogStateTree, Error, TEXT("%s: Too many events send on '%s'. Dropping event %s"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner), *Tag.ToString());
+		UE_VLOG_UELOGF(Owner, LogStateTree, Error, "%ls: Too many events send on '%ls'. Dropping event %ls", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner), *Tag.ToString());
 		return false;
 	}
 

@@ -17,7 +17,7 @@ namespace UE::Mass::ProcessorGroupNames
  * Helper macros that could be used inside FMassStateTreeEvaluators and FMassStateTreeTasks.
  * Requirements is a property or parameters with the following declaration: FStateTreeExecutionContext& Context
  * These macros should be used to standardize the output format and simplify code at call site.
- * They could also easily be changed from UE_(C)VLOG to UE_(C)VLOG_UELOG (or any other implementation) in one go.
+ * They could also easily be changed from UE_(C)VLOG to UE_(C)VLOG_UELOGF (or any other implementation) in one go.
  *  e.g. the following:
  *		#if WITH_MASSGAMEPLAY_DEBUG
  *			const FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
@@ -25,14 +25,22 @@ namespace UE::Mass::ProcessorGroupNames
  *		#endif // WITH_MASSGAMEPLAY_DEBUG
  *
  *	could be replaced by:
- *		MASSBEHAVIOR_CLOG(bDisplayDebug, Log, TEXT("Starting action: %s"), *StaticEnum<ESomeActionEnum>()->GetValueAsString(SomeActionEnumValue));
+ *		MASSBEHAVIOR_CLOGF(bDisplayDebug, Log, "Starting action: %ls", *StaticEnum<ESomeActionEnum>()->GetValueAsString(SomeActionEnumValue));
  */
 #if WITH_MASSGAMEPLAY_DEBUG
-#define MASSBEHAVIOR_LOG(Verbosity, Format, ...) UE_VLOG_UELOG(static_cast<const FMassStateTreeExecutionContext&>(Context).GetOwner(), LogMassBehavior, Verbosity, \
+#define MASSBEHAVIOR_LOGF(Verbosity, Format, ...) UE_VLOG_UELOGF(static_cast<const FMassStateTreeExecutionContext&>(Context).GetOwner(), LogMassBehavior, Verbosity, \
+	"Entity [%ls][%ls] " Format, *static_cast<const FMassStateTreeExecutionContext&>(Context).GetEntity().DebugGetDescription(), *StaticStruct()->GetName(), ##__VA_ARGS__)
+#define MASSBEHAVIOR_CLOGF(Condition, Verbosity, Format, ...) UE_CVLOG_UELOGF((Condition), static_cast<const FMassStateTreeExecutionContext&>(Context).GetOwner(), LogMassBehavior, Verbosity, \
+	"Entity [%ls][%ls] " Format, *static_cast<const FMassStateTreeExecutionContext&>(Context).GetEntity().DebugGetDescription(), *StaticStruct()->GetName(), ##__VA_ARGS__)
+// The deprecated wide-format spellings expand through UE_PRIVATE_VLOG_UELOG rather than the deprecated
+// UE_VLOG_UELOG/UE_CVLOG_UELOG, so that a call site is told about MASSBEHAVIOR_LOG and not about its implementation.
+#define MASSBEHAVIOR_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "MASSBEHAVIOR_LOG has been deprecated, please use MASSBEHAVIOR_LOGF instead.") UE_PRIVATE_VLOG_UELOG(static_cast<const FMassStateTreeExecutionContext&>(Context).GetOwner(), LogMassBehavior, Verbosity, \
 	TEXT("Entity [%s][%s] ") Format, *static_cast<const FMassStateTreeExecutionContext&>(Context).GetEntity().DebugGetDescription(), *StaticStruct()->GetName(), ##__VA_ARGS__)
-#define MASSBEHAVIOR_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_UELOG((Condition), static_cast<const FMassStateTreeExecutionContext&>(Context).GetOwner(), LogMassBehavior, Verbosity, \
-	TEXT("Entity [%s][%s] ") Format, *static_cast<const FMassStateTreeExecutionContext&>(Context).GetEntity().DebugGetDescription(), *StaticStruct()->GetName(), ##__VA_ARGS__)
+#define MASSBEHAVIOR_CLOG(Condition, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "MASSBEHAVIOR_CLOG has been deprecated, please use MASSBEHAVIOR_CLOGF instead.") if (Condition) { UE_PRIVATE_VLOG_UELOG(static_cast<const FMassStateTreeExecutionContext&>(Context).GetOwner(), LogMassBehavior, Verbosity, \
+	TEXT("Entity [%s][%s] ") Format, *static_cast<const FMassStateTreeExecutionContext&>(Context).GetEntity().DebugGetDescription(), *StaticStruct()->GetName(), ##__VA_ARGS__); }
 #else
-#define MASSBEHAVIOR_LOG(Verbosity, Format, ...)
-#define MASSBEHAVIOR_CLOG(Condition, Verbosity, Format, ...)
+#define MASSBEHAVIOR_LOGF(Verbosity, Format, ...)
+#define MASSBEHAVIOR_CLOGF(Condition, Verbosity, Format, ...)
+#define MASSBEHAVIOR_LOG(Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "MASSBEHAVIOR_LOG has been deprecated, please use MASSBEHAVIOR_LOGF instead.")
+#define MASSBEHAVIOR_CLOG(Condition, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "MASSBEHAVIOR_CLOG has been deprecated, please use MASSBEHAVIOR_CLOGF instead.")
 #endif // WITH_MASSGAMEPLAY_DEBUG

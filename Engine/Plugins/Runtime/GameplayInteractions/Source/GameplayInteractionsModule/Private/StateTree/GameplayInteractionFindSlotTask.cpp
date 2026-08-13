@@ -33,7 +33,7 @@ bool FGameplayInteractionFindSlotTask::UpdateResult(const FStateTreeExecutionCon
 
 	if (!InstanceData.ReferenceSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionFindSlotTask] Expected valid ReferenceSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionFindSlotTask] Expected valid ReferenceSlot handle.");
 		return false;
 	}
 

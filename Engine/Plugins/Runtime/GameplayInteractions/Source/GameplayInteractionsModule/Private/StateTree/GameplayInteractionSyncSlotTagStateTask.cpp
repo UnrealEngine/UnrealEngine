@@ -35,14 +35,14 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagStateTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSyncSlotTagStateTask] Expected valid TargetSlot handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	FOnSmartObjectEvent* OnEventDelegate = SmartObjectSubsystem.GetSlotEventDelegate(InstanceData.TargetSlot);
 	if (OnEventDelegate == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagStateTask] Expected to find event delegate for the slot."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSyncSlotTagStateTask] Expected to find event delegate for the slot.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -58,13 +58,13 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 
 	if (!bValidSlotView)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagStateTask] Expected valid slot view."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionSyncSlotTagStateTask] Expected valid slot view.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (!bHasTagToMonitor)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state (initial): [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagStateTask] Sync state (initial): [%ls] -> Event %ls", *TagToMonitor.ToString(), *BreakEventTag.ToString());
 
 		// Signal the other slot to change.
 		Context.SendEvent(BreakEventTag);
@@ -84,7 +84,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 				{
 					if (!InstanceData->bBreakSignalled && Data.Tag.MatchesTag(TagToMonitor))
 					{
-						UE_VLOG_UELOG(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state: [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
+						UE_VLOG_UELOGF(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, "[GameplayInteractionSyncSlotTagStateTask] Sync state: [%ls] -> Event %ls", *TagToMonitor.ToString(), *BreakEventTag.ToString());
 
 						SmartObjectSubsystem->SendSlotEvent(InstanceData->TargetSlot, BreakEventTag);
 						WeakExecutionContext.SendEvent(BreakEventTag);

@@ -33,7 +33,7 @@ EStateTreeRunStatus FGameplayInteractionListenSlotEventsTask::EnterState(FStateT
 	
 	if (!InstanceData.TargetSlot.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionListenSlotEventsTask] Expected valid TargetSlot handle."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionListenSlotEventsTask] Expected valid TargetSlot handle.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -42,7 +42,7 @@ EStateTreeRunStatus FGameplayInteractionListenSlotEventsTask::EnterState(FStateT
 	FOnSmartObjectEvent* OnEventDelegate = SmartObjectSubsystem.GetSlotEventDelegate(InstanceData.TargetSlot);
 	if (OnEventDelegate == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionListenSlotEventsTask] Expected to find event delegate for the slot."));
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "[GameplayInteractionListenSlotEventsTask] Expected to find event delegate for the slot.");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -52,7 +52,7 @@ EStateTreeRunStatus FGameplayInteractionListenSlotEventsTask::EnterState(FStateT
 	{
 		if (Data.SlotHandle == TargetSlot && Data.Reason == ESmartObjectChangeReason::OnEvent)
 		{
-			UE_VLOG_UELOG(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("Listen Slot Events: received %s"), *Data.Tag.ToString());
+			UE_VLOG_UELOGF(WeakExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, "Listen Slot Events: received %ls", *Data.Tag.ToString());
 			WeakExecutionContext.SendEvent(Data.Tag, Data.EventPayload);
 		}
 	});

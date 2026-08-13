@@ -53,8 +53,8 @@ void UMassNavMeshPathFollowProcessor::CheckEndOfPathReached(FMassNavMeshShortPat
 	const float DistanceToEndSquared = (EntityLocation - ShortPath.Points[EndPointIndex].Position).SquaredLength();
 	if (DistanceToEndSquared < FMath::Square(ShortPath.EndReachedDistance))
 	{
-		UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
-			TEXT("Entity [%s]   Finished path follow on short path, end of path."), *Entity.DebugGetDescription());
+		UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+			"Entity [%ls]   Finished path follow on short path, end of path.", *Entity.DebugGetDescription());
 		ShortPath.bDone = true;
 		return;
 	}
@@ -70,8 +70,8 @@ void UMassNavMeshPathFollowProcessor::CheckEndOfPathReached(FMassNavMeshShortPat
 		const float ProjectionOnSegment = RelativeLocation.Dot(PathDir);
 		if (ProjectionOnSegment > (SegmentSize - ShortPath.EndReachedDistance))
 		{
-			UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
-				TEXT("Entity [%s]   Finished path follow on short path, end of path. Segment %i-%i"), *Entity.DebugGetDescription(), EndPointIndex-1, EndPointIndex);
+			UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+				"Entity [%ls]   Finished path follow on short path, end of path. Segment %i-%i", *Entity.DebugGetDescription(), EndPointIndex-1, EndPointIndex);
 			ShortPath.bDone = true;
 		}
 	}
@@ -113,8 +113,8 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 			// Must have at least two points to interpolate.
 			if (MoveTarget.GetCurrentAction() == EMassMovementAction::Move && ShortPath.NumPoints >= 2)
 			{
-				UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose,
-					TEXT("Entity [%s] Updating navmesh path following"), *Entity.DebugGetDescription());
+				UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose,
+					"Entity [%ls] Updating navmesh path following", *Entity.DebugGetDescription());
 				
 				const bool bWasDone = ShortPath.IsDone();
 
@@ -161,7 +161,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					MoveTarget.EntityDistanceToGoal = FMath::Max(0.f, ShortPath.Points[UpdatePointIndex].Distance.Get() - EntityProgress);
 					
 #if WITH_MASSGAMEPLAY_DEBUG
-					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   ProgressDistance: %.2f, UpdatePointIndex: %i, EntityDistanceToGoal: %.2f, bPartialResult: %i"),
+					UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, "Entity [%ls]   ProgressDistance: %.2f, UpdatePointIndex: %i, EntityDistanceToGoal: %.2f, bPartialResult: %i",
 						*Entity.DebugGetDescription(), ShortPath.MoveTargetProgressDistance, UpdatePointIndex, MoveTarget.EntityDistanceToGoal, ShortPath.bPartialResult);
 
 					if (bDisplayDebug)
@@ -188,8 +188,8 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						MoveTarget.Forward = ShortPath.Points[0].Tangent.GetVector();
 						MoveTarget.DistanceToGoal = ShortPath.Points[UpdatePointIndex].Distance.Get();
 
-						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
-							TEXT("Entity [%s]   before start of path. EntityDistanceToGoal: %.1f, DistanceToGoal: %.1f."),
+						UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+							"Entity [%ls]   before start of path. EntityDistanceToGoal: %.1f, DistanceToGoal: %.1f.",
 							*Entity.DebugGetDescription(),
 							MoveTarget.EntityDistanceToGoal,
 							MoveTarget.DistanceToGoal);
@@ -218,14 +218,14 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						MoveTarget.Forward = FMath::Lerp(CurrPoint.Tangent.GetVector(), NextPoint.Tangent.GetVector(), T).GetSafeNormal();
 						MoveTarget.DistanceToGoal = ShortPath.Points[UpdatePointIndex].Distance.Get() - FMath::Lerp(CurrPoint.Distance.Get(), NextPoint.Distance.Get(), T);
 
-						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   Distance to goal on short path: %.1f."),
+						UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, "Entity [%ls]   Distance to goal on short path: %.1f.",
 							*Entity.DebugGetDescription(), MoveTarget.DistanceToGoal);
 
 						if (!ShortPath.bPartialResult)
 						{
 							// Last section of the path, wait for the steering to complete the movement.
-							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
-								TEXT("Entity [%s]   Waiting to reach the end of path."), *Entity.DebugGetDescription());
+							UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+								"Entity [%ls]   Waiting to reach the end of path.", *Entity.DebugGetDescription());
 
 							CheckEndOfPathReached(ShortPath, EntityLocation, UpdatePointIndex, Entity, bDisplayDebug);
 						}
@@ -239,16 +239,16 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 
 						if (ShortPath.bPartialResult)
 						{
-							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
-								TEXT("Entity [%s]   Finished path follow on short path."), *Entity.DebugGetDescription());
+							UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+								"Entity [%ls]   Finished path follow on short path.", *Entity.DebugGetDescription());
 
 							ShortPath.bDone = true;
 						}
 						else
 						{
 							// Last section of the path, wait for the steering to complete the movement.
-							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
-								TEXT("Entity [%s]   Waiting to reach the end of path."), *Entity.DebugGetDescription());
+							UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+								"Entity [%ls]   Waiting to reach the end of path.", *Entity.DebugGetDescription());
 							
 							CheckEndOfPathReached(ShortPath, EntityLocation, UpdatePointIndex, Entity, bDisplayDebug);
 						}
@@ -260,7 +260,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 				// Signal path done.
 				if (!bWasDone && bIsDone)
 				{
-					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Signaling 'path done'."), *Entity.DebugGetDescription());
+					UE_CVLOG_UELOGF(bDisplayDebug, this, LogMassNavMeshNavigation, Log, "Entity [%ls]   Signaling 'path done'.", *Entity.DebugGetDescription());
 					EntitiesToSignalPathDone.Add(Entity);
 				}
 

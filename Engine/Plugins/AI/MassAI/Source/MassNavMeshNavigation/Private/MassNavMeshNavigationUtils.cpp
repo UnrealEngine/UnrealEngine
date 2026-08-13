@@ -28,7 +28,7 @@ namespace UE::MassNavigation
 		InOutMoveTarget.IntentAtGoal = EMassMovementAction::Stand;
 		InOutMoveTarget.DesiredSpeed.Set(DesiredSpeed);
 		
-		UE_VLOG_UELOG(Requester, LogMassNavigation, Log, TEXT("Entity [%s] successfully requested %s."), *Entity.DebugGetDescription(), *InOutMoveTarget.ToString());
+		UE_VLOG_UELOGF(Requester, LogMassNavigation, Log, "Entity [%ls] successfully requested %ls.", *Entity.DebugGetDescription(), *InOutMoveTarget.ToString());
 
 		return true;
 	}
@@ -48,7 +48,7 @@ namespace UE::MassNavigation
 
 		MoveTarget.IntentAtGoal = EMassMovementAction::Stand;
 
-		UE_VLOG_UELOG(Requester, LogMassNavigation, Log, TEXT("Entity [%s] successfully requested %s"), *Entity.DebugGetDescription(), *MoveTarget.ToString());
+		UE_VLOG_UELOGF(Requester, LogMassNavigation, Log, "Entity [%ls] successfully requested %ls", *Entity.DebugGetDescription(), *MoveTarget.ToString());
 
 		return true;
 	}

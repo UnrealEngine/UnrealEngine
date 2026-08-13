@@ -228,7 +228,7 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(TNotNull<USma
 	const UWorld* World = Owner ? Owner->GetWorld() : (const UWorld*)nullptr;
 	if (World == nullptr)
 	{
-		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("'%s' can't be registered to collection '%s': no associated world")
+		UE_VLOG_UELOGF(Owner, LogSmartObject, Error, "'%ls' can't be registered to collection '%ls': no associated world"
 			, *SOComponent->GetPathName(SOComponent->GetOwner()), *GetPathNameSafe(Owner));
 		return nullptr;
 	}
@@ -237,7 +237,7 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(TNotNull<USma
 	{
 		FSmartObjectCollectionEntry* Entry = CollectionEntries.FindByPredicate(UE::SmartObject::FEntryFinder(SOComponent->GetRegisteredHandle()));
 		
-		UE_CVLOG_UELOG(Entry == nullptr, Owner, LogSmartObject, Warning, TEXT("%s: Attempting to add '%s' to collection '%s', but it already seems registered with a different container. Adding a single SmartObjectComponent to multiple collections is not supported.")
+		UE_CVLOG_UELOGF(Entry == nullptr, Owner, LogSmartObject, Warning, "%ls: Attempting to add '%ls' to collection '%ls', but it already seems registered with a different container. Adding a single SmartObjectComponent to multiple collections is not supported."
 			, ANSI_TO_TCHAR(__FUNCTION__), *SOComponent->GetPathName(SOComponent->GetOwner()), *GetPathNameSafe(Owner));
 
 		bOutAlreadyInCollection = (Entry != nullptr);
@@ -258,7 +258,7 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(TNotNull<USma
 
 		if (ensureMsgf(Entry, TEXT("An Entry is expected to be found since the handle has already been found in the RegisteredIdToObjectMap")))
 		{
-			UE_VLOG_UELOG(Owner, LogSmartObject, VeryVerbose, TEXT("'%s[%s]' already registered to collection '%s'")
+			UE_VLOG_UELOGF(Owner, LogSmartObject, VeryVerbose, "'%ls[%ls]' already registered to collection '%ls'"
 				, *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 
 			bOutAlreadyInCollection = true;
@@ -276,7 +276,7 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObjectInternal(const
 
 	const uint32 DefinitionIndex = DefinitionReferences.AddUnique(SOComponent->GetDefinitionReference());
 
-	UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Adding '%s[%s]' to collection '%s'"), *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
+	UE_VLOG_UELOGF(Owner, LogSmartObject, Verbose, "Adding '%ls[%ls]' to collection '%ls'", *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 	const int32 NewEntryIndex = CollectionEntries.Emplace(Handle, SOComponent, DefinitionIndex);
 
 	HandleToComponentMappings.Add(Handle, SOComponent);
@@ -291,12 +291,12 @@ bool FSmartObjectContainer::RemoveSmartObject(TNotNull<USmartObjectComponent*> S
 	FSmartObjectHandle Handle = SOComponent->GetRegisteredHandle();
 	if (!Handle.IsValid())
 	{
-		UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Skipped removal of '%s[%s]' from collection '%s'. Handle is not valid"),
+		UE_VLOG_UELOGF(Owner, LogSmartObject, Verbose, "Skipped removal of '%ls[%ls]' from collection '%ls'. Handle is not valid",
 			*SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 		return false;
 	}
 
-	UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Removing '%s[%s]' from collection '%s'"), *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
+	UE_VLOG_UELOGF(Owner, LogSmartObject, Verbose, "Removing '%ls[%ls]' from collection '%ls'", *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 	const int32 Index = CollectionEntries.IndexOfByPredicate(
 		[&Handle](const FSmartObjectCollectionEntry& Entry)
 		{
@@ -334,7 +334,7 @@ bool FSmartObjectContainer::UpdateSmartObject(TNotNull<const USmartObjectCompone
 	const FSmartObjectDefinitionReference& DefinitionReference = SOComponent->GetDefinitionReference();
 	if (!DefinitionReference.IsValid())
 	{
-		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Updating '%s[%s]' in collection '%s' while the SmartObjectDefinition is None. Maintaining the previous definition.")
+		UE_VLOG_UELOGF(Owner, LogSmartObject, Error, "Updating '%ls[%ls]' in collection '%ls' while the SmartObjectDefinition is None. Maintaining the previous definition."
 			, *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(SOHandle), *GetPathNameSafe(Owner));
 		return false;
 	}
@@ -392,8 +392,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			else
 			{
 				const int32 DefinitionIndex = Definitions_DEPRECATED.IndexOfByKey(Definition);
-				UE_VLOG_UELOG(Owner, LogSmartObject, Warning
-					, TEXT("Null definition found at index (%d) in collection '%s'. Entries referring to that index will be removed and collection needs to be rebuilt and saved.")
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning
+					, "Null definition found at index (%d) in collection '%ls'. Entries referring to that index will be removed and collection needs to be rebuilt and saved."
 					, DefinitionIndex
 					, *GetPathNameSafe(Owner));
 
@@ -467,7 +467,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		if (!bConversionSuccessful)
 		{
-			UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Unable to convert existing collection '%s'. Please rebuild your collections."), *GetPathNameSafe(Owner));
+			UE_VLOG_UELOGF(Owner, LogSmartObject, Error, "Unable to convert existing collection '%ls'. Please rebuild your collections.", *GetPathNameSafe(Owner));
 			HandleToComponentMappings.Reset();
 			CollectionEntries.Reset();
 			DefinitionReferences.Reset();
@@ -492,7 +492,7 @@ const USmartObjectDefinition* FSmartObjectContainer::GetDefinitionForEntry(const
 	const bool bIsValidIndex = DefinitionReferences.IsValidIndex(Entry.GetDefinitionIndex());
 	if (!bIsValidIndex)
 	{
-		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Using invalid index (%d) to retrieve definition from collection '%s'"), Entry.GetDefinitionIndex(), *GetPathNameSafe(Owner));
+		UE_VLOG_UELOGF(Owner, LogSmartObject, Error, "Using invalid index (%d) to retrieve definition from collection '%ls'", Entry.GetDefinitionIndex(), *GetPathNameSafe(Owner));
 		return nullptr;
 	}
 
@@ -511,8 +511,8 @@ void FSmartObjectContainer::ValidateDefinitions()
 		}
 		else
 		{
-			UE_VLOG_UELOG(Owner, LogSmartObject, Warning
-				, TEXT("Null definition found at index (%d) in collection '%s'. Collection needs to be rebuilt and saved.")
+			UE_VLOG_UELOGF(Owner, LogSmartObject, Warning
+				, "Null definition found at index (%d) in collection '%ls'. Collection needs to be rebuilt and saved."
 				, DefinitionReferences.IndexOfByKey(DefinitionReference)
 				, *GetPathNameSafe(Owner));
 		}
@@ -645,13 +645,13 @@ bool ASmartObjectPersistentCollection::RegisterWithSubsystem(const FString& Cont
 {
 	if (bRegistered)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - Failed: already registered"), *GetPathName(), *Context);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - Failed: already registered", *GetPathName(), *Context);
 		return false;
 	}
 
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - Failed: ignoring default object"), *GetPathName(), *Context);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - Failed: ignoring default object", *GetPathName(), *Context);
 		return false;
 	}
 
@@ -660,12 +660,12 @@ bool ASmartObjectPersistentCollection::RegisterWithSubsystem(const FString& Cont
 	{
 		// Collection might attempt to register before the subsystem is created. At its initialization the subsystem gathers
 		// all collections and registers them. For this reason we use a log instead of an error.
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - Failed: unable to find smart object subsystem"), *GetPathName(), *Context);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - Failed: unable to find smart object subsystem", *GetPathName(), *Context);
 		return false;
 	}
 
 	const ESmartObjectCollectionRegistrationResult Result = SmartObjectSubsystem->RegisterCollection(*this);
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - %s"), *GetPathName(), *Context, *UEnum::GetValueAsString(Result));
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - %ls", *GetPathName(), *Context, *UEnum::GetValueAsString(Result));
 	return true;
 }
 
@@ -673,19 +673,19 @@ bool ASmartObjectPersistentCollection::UnregisterWithSubsystem(const FString& Co
 {
 	if (!bRegistered)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - Failed: not registered"), *GetPathName(), *Context);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - Failed: not registered", *GetPathName(), *Context);
 		return false;
 	}
 
 	USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(GetWorld());
 	if (SmartObjectSubsystem == nullptr)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - Failed: unable to find smart object subsystem"), *GetPathName(), *Context);
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - Failed: unable to find smart object subsystem", *GetPathName(), *Context);
 		return false;
 	}
 
 	SmartObjectSubsystem->UnregisterCollection(*this);
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("'%s' %s - Succeeded"), *GetPathName(), *Context);
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "'%ls' %ls - Succeeded", *GetPathName(), *Context);
 	return true;
 }
 
@@ -730,7 +730,7 @@ void ASmartObjectPersistentCollection::RebuildCollection()
 	{
 		const uint32 CollectionHash = GetTypeHash(SmartObjectContainer);
 
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Rebuilding collection '%s' from component list"), *GetPathName());
+		UE_VLOG_UELOGF(this, LogSmartObject, Log, "Rebuilding collection '%ls' from component list", *GetPathName());
 
 		ResetCollection(SmartObjectContainer.CollectionEntries.Num());
 
@@ -769,18 +769,18 @@ void ASmartObjectPersistentCollection::AppendToCollection(const TConstArrayView<
 			else if (InComponents.IsValidIndex(ComponentIndex + 1) 
 				&& MakeArrayView(&InComponents[ComponentIndex + 1], InComponents.Num() - (ComponentIndex + 1)).Find(Component) != INDEX_NONE)
 			{
-				UE_VLOG_UELOG(Owner, LogSmartObject, Warning, TEXT("%s: found '%s' duplicates while adding component array to %s.")
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning, "%ls: found '%ls' duplicates while adding component array to %ls."
 					, ANSI_TO_TCHAR(__FUNCTION__), *Component->GetPathName(Component->GetOwner()), *GetPathName());
 			}
 			else if (SmartObjectContainer.CollectionEntries.ContainsByPredicate(UE::SmartObject::FEntryFinder(Component->GetRegisteredHandle())))
 			{
 				// When populated by World building commandlet same actor can be loaded multiple time so simply use a verbose log when it happens
-				UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("%s: Attempting to add '%s' to collection '%s', but it has already been added previously.")
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Verbose, "%ls: Attempting to add '%ls' to collection '%ls', but it has already been added previously."
 					, ANSI_TO_TCHAR(__FUNCTION__), *Component->GetPathName(Component->GetOwner()), *GetPathName());
 			}
 			else
 			{
-				UE_VLOG_UELOG(Owner, LogSmartObject, Warning, TEXT("%s: Attempting to add '%s' to collection '%s', but it has already been added to a different container.")
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning, "%ls: Attempting to add '%ls' to collection '%ls', but it has already been added to a different container."
 					, ANSI_TO_TCHAR(__FUNCTION__), *Component->GetPathName(Component->GetOwner()), *GetPathName());
 			}
 		}
@@ -793,7 +793,7 @@ void ASmartObjectPersistentCollection::AppendToCollection(const TConstArrayView<
 
 void ASmartObjectPersistentCollection::ResetCollection(const int32 ExpectedNumElements)
 {
-	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Resetting collection '%s'"), *GetPathName());
+	UE_VLOG_UELOGF(this, LogSmartObject, Log, "Resetting collection '%ls'", *GetPathName());
 
 	SmartObjectContainer.Bounds = FBox(ForceInitToZero);
 	for (FSmartObjectCollectionEntry& Entry : SmartObjectContainer.CollectionEntries)

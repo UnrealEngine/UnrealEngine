@@ -472,7 +472,7 @@ FMassBubbleInfoClassHandle UMassReplicationSubsystem::GetBubbleInfoClassHandle(c
 		}
 	}
 
-	UE_CVLOG_UELOG(Handle.IsValid() == false, this, LogMassReplication, Error, TEXT("%hs failed to find required Bubble Info class"), __FUNCTION__);
+	UE_CVLOG_UELOGF(Handle.IsValid() == false, this, LogMassReplication, Error, "%hs failed to find required Bubble Info class", __FUNCTION__);
 
 	return Handle;
 }

@@ -33,14 +33,14 @@ EStateTreeRunStatus FMetaHumanMassNavMeshFindPerpendicularFurthestPointTask::Ent
 	UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(Context.GetWorld()->GetNavigationSystem());
 	if (NavSys == nullptr)
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("Invalid NavigationSystem"));
+		MASSBEHAVIOR_LOGF(Warning, "Invalid NavigationSystem");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	const ANavigationData* NavData = NavSys->GetNavDataForProps(NavAgentProperties, AgentLocation);
 	if (NavData == nullptr)
 	{
-		MASSBEHAVIOR_LOG(Warning, TEXT("Invalid NavData"));
+		MASSBEHAVIOR_LOGF(Warning, "Invalid NavData");
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -81,7 +81,7 @@ EStateTreeRunStatus FMetaHumanMassNavMeshFindPerpendicularFurthestPointTask::Ent
 	const FMassStateTreeExecutionContext& MassContext = static_cast<const FMassStateTreeExecutionContext&>(Context);
 	if (UE::Mass::Debug::IsDebuggingEntity(MassContext.GetEntity()))
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("Found furthest perpendicular point at %s (dist: %.1f)"),
+		MASSBEHAVIOR_LOGF(Log, "Found furthest perpendicular point at %ls (dist: %.1f)",
 			*FurthestPoint.ToString(), FMath::Max(DistancePos, DistanceNeg));
 	}
 #endif // WITH_MASSGAMEPLAY_DEBUG

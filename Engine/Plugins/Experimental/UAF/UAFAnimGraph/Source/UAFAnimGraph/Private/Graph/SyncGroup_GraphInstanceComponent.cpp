@@ -345,8 +345,8 @@ namespace UE::UAF
 #if UE_DEBUG_SYNC_GROUPS
 			if (CDebugVarEnableSyncLog.GetValueOnAnyThread() && GroupContext.State->PreviousLeaderIndex != LeaderIndex)
 			{
-				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Is New Leader"),
+				UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Is New Leader",
 					*GroupContext.State->GroupName.ToString(),
 					GroupContext.Members[LeaderIndex].State->TraitPtr.GetNodeInstance());
 			}
@@ -1497,8 +1497,8 @@ namespace UE::UAF
 					(LeaderEndTimelineState.GetPosition() < LeaderStartTimelineState.GetPosition()) :
 					(LeaderStartTimelineState.GetPosition() < LeaderEndTimelineState.GetPosition());
 
-				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Leader [Time] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] Playing [%s]%s"),
+				UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Leader [Time] [%0.2f %ls -> %0.2f / %0.2f (%3.2f%%)] Playing [%ls]%ls",
 					*GroupContext.State->GroupName.ToString(),
 					GroupLeader.TraitPtr.GetNodeInstance(),
 					LeaderStartTimelineState.GetPosition(), *DeltaTimeStr,
@@ -1824,8 +1824,8 @@ namespace UE::UAF
 					JoinedStatus = FString::Printf(TEXT(" (joined from %0.2f)"), LeaderStartTimelineState.GetPosition());
 				}
 
-				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Leader [Mark] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] [%s@%0.2f | %s@%0.2f (%3.2f%%) -> %s@%0.2f | %s@%0.2f (%3.2f%%)] Playing [%s]%s%s%s%s"),
+				UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Leader [Mark] [%0.2f %ls -> %0.2f / %0.2f (%3.2f%%)] [%ls@%0.2f | %ls@%0.2f (%3.2f%%) -> %ls@%0.2f | %ls@%0.2f (%3.2f%%)] Playing [%ls]%ls%ls%ls%ls",
 					*GroupContext.State->GroupName.ToString(),
 					GroupLeader.TraitPtr.GetNodeInstance(),
 					LeaderStartTimelineState.GetPosition(), *DeltaTimeStr,
@@ -1952,8 +1952,8 @@ namespace UE::UAF
 				FTimelineState FollowerEndTimelineState;
 				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerEndTimelineState));
 
-				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Follow [Time] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] Playing [%s]%s"),
+				UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Follow [Time] [%0.2f %ls -> %0.2f / %0.2f (%3.2f%%)] Playing [%ls]%ls",
 					*GroupContext.State->GroupName.ToString(),
 					GroupMember.TraitPtr.GetNodeInstance(),
 					FollowerStartTimelineState.GetPosition(), *DeltaTimeStr,
@@ -2156,8 +2156,8 @@ namespace UE::UAF
 					JoinedStatus = FString::Printf(TEXT(" (joined from %0.2f)"), MarkerSearchTime);
 				}
 
-				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Follow [Mark] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] [%s@%0.2f | %s@%0.2f (%3.2f%%) -> %s@%0.2f | %s@%0.2f (%3.2f%%)] Playing [%s]%s%s%s%s%s"),
+				UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Follow [Mark] [%0.2f %ls -> %0.2f / %0.2f (%3.2f%%)] [%ls@%0.2f | %ls@%0.2f (%3.2f%%) -> %ls@%0.2f | %ls@%0.2f (%3.2f%%)] Playing [%ls]%ls%ls%ls%ls%ls",
 					*GroupContext.State->GroupName.ToString(),
 					GroupMember.TraitPtr.GetNodeInstance(),
 					CurrentTime, *DeltaTimeStr,
@@ -2213,8 +2213,8 @@ namespace UE::UAF
 				FTimelineState FollowerEndTimelineState;
 				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerEndTimelineState));
 
-				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Follow [Solo] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] Playing [%s]"),
+				UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Follow [Solo] [%0.2f %ls -> %0.2f / %0.2f (%3.2f%%)] Playing [%ls]",
 					*GroupContext.State->GroupName.ToString(),
 					GroupMember.TraitPtr.GetNodeInstance(),
 					FollowerStartTimelineState.GetPosition(), *DeltaTimeStr,
@@ -2349,8 +2349,8 @@ void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const UE::UAF::FSyncGro
 #if UE_DEBUG_SYNC_GROUPS
 		if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
 		{
-			UE_VLOG_UELOG(GetHostObject(TraitPtr), LogAnimMarkerSync, Verbose,
-				TEXT("[%s] [%p] %s"),
+			UE_VLOG_UELOGF(GetHostObject(TraitPtr), LogAnimMarkerSync, Verbose,
+				"[%ls] [%p] %ls",
 				*GroupParameters.GroupName.ToString(),
 				TraitPtr.GetNodeInstance(),
 				GroupState.Members.Num() == 1 ? TEXT("Created") : TEXT("Joined"));
@@ -2417,8 +2417,8 @@ void FSyncGroupGraphInstanceComponent::ReleaseUniqueGroupName(FName GroupName)
 			{
 				const FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
 
-				UE_VLOG_UELOG(GetHostObject(GroupMember.TraitPtr), LogAnimMarkerSync, Verbose,
-					TEXT("[%s] [%p] Left"),
+				UE_VLOG_UELOGF(GetHostObject(GroupMember.TraitPtr), LogAnimMarkerSync, Verbose,
+					"[%ls] [%p] Left",
 					*GroupState.GroupName.ToString(),
 					GroupMember.TraitPtr.GetNodeInstance());
 			}
@@ -2473,8 +2473,8 @@ void FSyncGroupGraphInstanceComponent::PostUpdate(UE::UAF::FExecutionContext& Co
 #if UE_DEBUG_SYNC_GROUPS
 						if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
 						{
-							UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-								TEXT("[%s] [%p] Left"),
+							UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+								"[%ls] [%p] Left",
 								*GroupState.GroupName.ToString(),
 								GroupMember.TraitPtr.GetNodeInstance());
 						}
@@ -2496,8 +2496,8 @@ void FSyncGroupGraphInstanceComponent::PostUpdate(UE::UAF::FExecutionContext& Co
 #if UE_DEBUG_SYNC_GROUPS
 					if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
 					{
-						UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-							TEXT("[%s] Refreshed"),
+						UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+							"[%ls] Refreshed",
 							*GroupState.GroupName.ToString());
 					}
 #endif
@@ -2516,14 +2516,14 @@ void FSyncGroupGraphInstanceComponent::PostUpdate(UE::UAF::FExecutionContext& Co
 					{
 						const FSyncGroupMember& GroupMember = GroupState.Members[GroupMemberIndex];
 
-						UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-							TEXT("[%s] [%p] Left"),
+						UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+							"[%ls] [%p] Left",
 							*GroupState.GroupName.ToString(),
 							GroupMember.TraitPtr.GetNodeInstance());
 					}
 
-					UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
-						TEXT("[%s] Released"),
+					UE_VLOG_UELOGF(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
+						"[%ls] Released",
 						*GroupState.GroupName.ToString());
 				}
 #endif

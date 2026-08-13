@@ -62,14 +62,14 @@ bool FMassZoneGraphPathFollowTask::RequestPath(FMassStateTreeExecutionContext& C
 
 	if (RequestedTargetLocation.LaneHandle != LaneLocation.LaneHandle)
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Target location lane %s does not match current lane location %s."),
+		MASSBEHAVIOR_LOGF(Error, "Target location lane %ls does not match current lane location %ls.",
 			*RequestedTargetLocation.LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
 		return false;
 	}
 
 	if (bDisplayDebug)
 	{
-		MASSBEHAVIOR_LOG(Log, TEXT("PathFollow Request: %s, lane %s, Start: %f End:%f, next lane %s."),
+		MASSBEHAVIOR_LOGF(Log, "PathFollow Request: %ls, lane %ls, Start: %f End:%f, next lane %ls.",
 			RequestedTargetLocation.bMoveReverse ? TEXT("reverse") : TEXT("forward"),
 			*LaneLocation.LaneHandle.ToString(),
 			LaneLocation.DistanceAlongLane, RequestedTargetLocation.TargetDistance,
@@ -110,7 +110,7 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::EnterState(FStateTreeExecution
 #endif // WITH_MASSGAMEPLAY_DEBUG
 	if (bDisplayDebug)
 	{
-		MASSBEHAVIOR_LOG(Verbose, TEXT("enterstate."));
+		MASSBEHAVIOR_LOGF(Verbose, "enterstate.");
 	}
 
 	const FMassZoneGraphLaneLocationFragment& LaneLocation = Context.GetExternalData(LocationHandle);
@@ -118,16 +118,16 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::EnterState(FStateTreeExecution
 
 	if (TargetLocation == nullptr)
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Target is not defined."));
+		MASSBEHAVIOR_LOGF(Error, "Target is not defined.");
 		return EStateTreeRunStatus::Failed;
 	}
 
 	if (TargetLocation->LaneHandle != LaneLocation.LaneHandle)
 	{
 		// @todo: Verbosity of this message was downgraded from 'Error' to 'Log' until we have time to investigate.
-		// MASSBEHAVIOR_LOG now outputs to the debug log in addition to the visual logger and some sample
+		// MASSBEHAVIOR_LOGF now outputs to the debug log in addition to the visual logger and some sample
 		// projects (e.g., CitySample) might spam.
-		MASSBEHAVIOR_LOG(Log, TEXT("Target is not on current lane, target lane is %s expected %s."), *TargetLocation->LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
+		MASSBEHAVIOR_LOGF(Log, "Target is not on current lane, target lane is %ls expected %ls.", *TargetLocation->LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -150,7 +150,7 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::Tick(FStateTreeExecutionContex
 #endif // WITH_MASSGAMEPLAY_DEBUG
 	if (bDisplayDebug)
 	{
-		MASSBEHAVIOR_LOG(Verbose, TEXT("tick"));
+		MASSBEHAVIOR_LOGF(Verbose, "tick");
 	}
 
 	const FMassZoneGraphShortPathFragment& ShortPath = Context.GetExternalData(ShortPathHandle);
@@ -162,18 +162,18 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::Tick(FStateTreeExecutionContex
 	{
 		if (TargetLocation == nullptr)
 		{
-			MASSBEHAVIOR_LOG(Error, TEXT("Target is not defined."));
+			MASSBEHAVIOR_LOGF(Error, "Target is not defined.");
 			return EStateTreeRunStatus::Failed;
 		}
 		if (TargetLocation->LaneHandle != LaneLocation.LaneHandle)
 		{
-			MASSBEHAVIOR_LOG(Error, TEXT("Target is not on current lane, target lane is %s expected %s."), *TargetLocation->LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
+			MASSBEHAVIOR_LOGF(Error, "Target is not on current lane, target lane is %ls expected %ls.", *TargetLocation->LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
 			return EStateTreeRunStatus::Failed;
 		}
 
 		if (!RequestPath(MassContext, *TargetLocation))
 		{
-			MASSBEHAVIOR_LOG(Error, TEXT("Failed to request path."));
+			MASSBEHAVIOR_LOGF(Error, "Failed to request path.");
 			return EStateTreeRunStatus::Failed;
 		}
 	}

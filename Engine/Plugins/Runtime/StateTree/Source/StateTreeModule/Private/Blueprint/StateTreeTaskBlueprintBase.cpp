@@ -118,7 +118,7 @@ void UStateTreeTaskBlueprintBase::BroadcastDelegate(FStateTreeDelegateDispatcher
 {
 	if (!GetWeakExecutionContext().BroadcastDelegate(Dispatcher)) 
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to broadcast the delegate. The instance probably stopped."));
+		UE_VLOG_UELOGF(this, LogStateTree, Error, "Failed to broadcast the delegate. The instance probably stopped.");
 	}
 }
 
@@ -127,7 +127,7 @@ void UStateTreeTaskBlueprintBase::BindDelegate(const FStateTreeDelegateListener&
 	FSimpleDelegate SimpleDelegate = FSimpleDelegate::CreateUFunction(const_cast<UObject*>(Delegate.GetUObject()), Delegate.GetFunctionName());
 	if (!GetWeakExecutionContext().BindDelegate(Listener, MoveTemp(SimpleDelegate)))
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to bind the delegate. The instance probably stopped."));
+		UE_VLOG_UELOGF(this, LogStateTree, Error, "Failed to bind the delegate. The instance probably stopped.");
 	}
 }
 
@@ -135,7 +135,7 @@ void UStateTreeTaskBlueprintBase::UnbindDelegate(const FStateTreeDelegateListene
 {
 	if (!GetWeakExecutionContext().UnbindDelegate(Listener))
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to unbind the delegate. The instance probably stopped."));
+		UE_VLOG_UELOGF(this, LogStateTree, Error, "Failed to unbind the delegate. The instance probably stopped.");
 	}
 }
 

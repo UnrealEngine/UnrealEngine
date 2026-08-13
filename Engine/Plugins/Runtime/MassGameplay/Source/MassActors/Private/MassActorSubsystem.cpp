@@ -195,7 +195,7 @@ void FMassActorManager::DisconnectActor(const TObjectKey<const AActor> Actor, co
 	else
 	{
 		// unexpected mismatch. Add back and notify.
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Warning, TEXT("%s: Trying to disconnect actor %s while the Handle given doesn't match the system\'s records")
+		UE_VLOG_UELOGF(Owner.Get(), LogMass, Warning, "%ls: Trying to disconnect actor %ls while the Handle given doesn't match the system\'s records"
 			, ANSI_TO_TCHAR(__FUNCTION__), *AActor::GetDebugName(Actor.ResolveObjectPtr()));
 		SetHandleForActor(Actor, Handle);
 	}

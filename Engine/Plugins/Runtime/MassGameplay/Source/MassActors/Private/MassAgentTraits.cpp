@@ -31,7 +31,7 @@ namespace FMassAgentTraitsHelper
 			Component = Cast<T>(&Owner);
 		}
 
-		UE_CVLOG_UELOG(Component == nullptr, &Owner, LogMass, Error, TEXT("Trying to extract %s from %s failed")
+		UE_CVLOG_UELOGF(Component == nullptr, &Owner, LogMass, Error, "Trying to extract %ls from %ls failed"
 			, *T::StaticClass()->GetName(), *Owner.GetName());
 
 		return Component;

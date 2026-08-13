@@ -58,8 +58,8 @@ void UEnvQueryGenerator_SimpleGrid::GenerateItems(FEnvQueryInstance& QueryInstan
 		}
 		else
 		{
-			UE_VLOG_UELOG(QueryInstance.Owner.Get(), LogEQS, Error
-				, TEXT("%hs, query %s: attempting to generate %llu items. That's way more than expected or supported. Please review the query's config.")
+			UE_VLOG_UELOGF(QueryInstance.Owner.Get(), LogEQS, Error
+				, "%hs, query %ls: attempting to generate %llu items. That's way more than expected or supported. Please review the query's config."
 				, __FUNCTION__, *QueryInstance.QueryName, TotalItemsCount);
 		}
 	}

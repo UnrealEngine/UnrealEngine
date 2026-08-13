@@ -324,7 +324,7 @@ int32 UNavLocalGridManager::AddLocalNavigationGridForPoint(UObject* WorldContext
 	int32 GridId = 0;
 
 	UNavLocalGridManager* GridManager = UNavLocalGridManager::GetCurrent(WorldContextObject);
-	UE_CVLOG_UELOG(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, TEXT("%hs must be called with a positive non-zero Radius2D but received %d."), __FUNCTION__, Radius2D);
+	UE_CVLOG_UELOGF(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, "%hs must be called with a positive non-zero Radius2D but received %d.", __FUNCTION__, Radius2D);
 	if (GridManager && Radius2D > 0)
 	{
 		FNavLocalGridData GridData(Location, UNavLocalGridManager::GridCellSize * Radius2D);
@@ -342,8 +342,8 @@ int32 UNavLocalGridManager::AddLocalNavigationGridForPoints(UObject* WorldContex
 	int32 GridId = 0;
 
 	UNavLocalGridManager* GridManager = UNavLocalGridManager::GetCurrent(WorldContextObject);
-	UE_CVLOG_UELOG(Locations.IsEmpty(), WorldContextObject, LogNavigation, Warning, TEXT("%hs must be called with a non-empty list of locations."), __FUNCTION__);
-	UE_CVLOG_UELOG(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, TEXT("%hs must be called with a positive non-zero Radius2D but received %d."), __FUNCTION__, Radius2D);
+	UE_CVLOG_UELOGF(Locations.IsEmpty(), WorldContextObject, LogNavigation, Warning, "%hs must be called with a non-empty list of locations.", __FUNCTION__);
+	UE_CVLOG_UELOGF(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, "%hs must be called with a positive non-zero Radius2D but received %d.", __FUNCTION__, Radius2D);
 	if (GridManager && Locations.Num() > 0 && Radius2D > 0)
 	{
 		const FBox Bounds(Locations);
@@ -368,7 +368,7 @@ int32 UNavLocalGridManager::AddLocalNavigationGridForBox(UObject* WorldContextOb
 	int32 GridId = 0;
 
 	UNavLocalGridManager* GridManager = UNavLocalGridManager::GetCurrent(WorldContextObject);
-	UE_CVLOG_UELOG(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, TEXT("%hs must be called with a positive non-zero Radius2D but received %d."), __FUNCTION__, Radius2D);
+	UE_CVLOG_UELOGF(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, "%hs must be called with a positive non-zero Radius2D but received %d.", __FUNCTION__, Radius2D);
 	if (GridManager && Radius2D > 0)
 	{
 		FNavLocalGridData GridData(Location, FVector2D(Extent.X + UNavLocalGridManager::GridCellSize * Radius2D, Extent.Y + UNavLocalGridManager::GridCellSize * Radius2D));
@@ -386,7 +386,7 @@ int32 UNavLocalGridManager::AddLocalNavigationGridForCapsule(UObject* WorldConte
 	int32 GridId = 0;
 
 	UNavLocalGridManager* GridManager = UNavLocalGridManager::GetCurrent(WorldContextObject);
-	UE_CVLOG_UELOG(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, TEXT("%hs must be called with a positive non-zero Radius2 Dbut received %d."), __FUNCTION__, Radius2D);
+	UE_CVLOG_UELOGF(Radius2D <= 0, WorldContextObject, LogNavigation, Warning, "%hs must be called with a positive non-zero Radius2 Dbut received %d.", __FUNCTION__, Radius2D);
 	if (GridManager && Radius2D > 0)
 	{
 		FNavLocalGridData GridData(Location, FVector2D(CapsuleRadius + UNavLocalGridManager::GridCellSize * Radius2D, CapsuleRadius + UNavLocalGridManager::GridCellSize * Radius2D));

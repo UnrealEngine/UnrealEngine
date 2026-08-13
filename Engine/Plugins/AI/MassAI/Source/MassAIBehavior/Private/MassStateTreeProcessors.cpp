@@ -349,7 +349,7 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 							}
 							SignalsString += SignalName.ToString();
 						}
-						UE_VLOG_UELOG(&MassStateTreeSubsystem, LogStateTree, Log, TEXT("%s: Ticking StateTree because of signals: %s"), *Entity.DebugGetDescription(), *SignalsString);
+						UE_VLOG_UELOGF(&MassStateTreeSubsystem, LogStateTree, Log, "%ls: Ticking StateTree because of signals: %ls", *Entity.DebugGetDescription(), *SignalsString);
 					}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 

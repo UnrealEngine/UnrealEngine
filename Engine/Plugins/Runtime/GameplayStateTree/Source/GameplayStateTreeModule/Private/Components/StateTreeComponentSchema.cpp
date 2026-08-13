@@ -145,12 +145,12 @@ void UStateTreeComponentSchema::SetContextData(FContextDataSetter& ContextDataSe
 		}
 		if (ContextActor == nullptr && bLogErrors)
 		{
-			UE_VLOG_UELOG(ContextDataSetter.GetComponent()->GetOwner(), LogStateTree, Error, TEXT("%hs: Could not find context actor of type %s. StateTree will not update."), __FUNCTION__, *GetNameSafe(Schema->GetContextActorClass()));
+			UE_VLOG_UELOGF(ContextDataSetter.GetComponent()->GetOwner(), LogStateTree, Error, "%hs: Could not find context actor of type %ls. StateTree will not update.", __FUNCTION__, *GetNameSafe(Schema->GetContextActorClass()));
 		}
 	}
 	else if (bLogErrors)
 	{
-		UE_VLOG_UELOG(ContextDataSetter.GetComponent()->GetOwner(), LogStateTree, Error, TEXT("%hs: Expected StateTree asset to contain StateTreeComponentSchema. StateTree will not update."), __FUNCTION__);
+		UE_VLOG_UELOGF(ContextDataSetter.GetComponent()->GetOwner(), LogStateTree, Error, "%hs: Expected StateTree asset to contain StateTreeComponentSchema. StateTree will not update.", __FUNCTION__);
 	}
 
 	const FName ActorName = UE::GameplayStateTree::Private::Name_Actor;
@@ -170,7 +170,7 @@ bool UStateTreeComponentSchema::SetContextRequirements(UBrainComponent& BrainCom
 	bool bResult = Context.AreContextDataViewsValid();
 	if (!bResult && bLogErrors)
 	{
-		UE_VLOG_UELOG(BrainComponent.GetOwner(), LogStateTree, Error, TEXT("%hs: Missing external data requirements. StateTree will not update."), __FUNCTION__);
+		UE_VLOG_UELOGF(BrainComponent.GetOwner(), LogStateTree, Error, "%hs: Missing external data requirements. StateTree will not update.", __FUNCTION__);
 	}
 
 	return bResult;
@@ -183,7 +183,7 @@ bool UStateTreeComponentSchema::CollectExternalData(const FStateTreeExecutionCon
 	const UWorld* World = Context.GetWorld();
 	if (World == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("%hs: External data can't find the world ('%s' using StateTree '%s')."),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "%hs: External data can't find the world ('%ls' using StateTree '%ls').",
 			__FUNCTION__, *GetNameSafe(Context.GetOwner()), *GetFullNameSafe(Context.GetStateTree()));
 		return false;
 	}
@@ -191,7 +191,7 @@ bool UStateTreeComponentSchema::CollectExternalData(const FStateTreeExecutionCon
 	AActor* Owner = Cast<AActor>(Context.GetOwner());
 	if (!Owner)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("%hs: The external data owner is invalid ('%s' using StateTree '%s')."),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Error, "%hs: The external data owner is invalid ('%ls' using StateTree '%ls').",
 			__FUNCTION__, *GetNameSafe(Context.GetOwner()), *GetFullNameSafe(Context.GetStateTree()));
 		return false;
 	}

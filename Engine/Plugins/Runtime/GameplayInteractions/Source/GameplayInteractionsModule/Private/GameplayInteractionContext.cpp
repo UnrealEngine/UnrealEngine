@@ -38,8 +38,8 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 	
 	if (StateTree == nullptr)
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to activate interaction for %s. Definition %s doesn't point to a valid StateTree asset."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to activate interaction for %ls. Definition %ls doesn't point to a valid StateTree asset.",
 			*GetNameSafe(ContextActor),
 			*Definition.GetFullName());
 		return false;
@@ -56,8 +56,8 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 
 	if (!StateTreeContext.IsValid())
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to activate interaction for %s. Unable to initialize StateTree execution context for StateTree asset: %s."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to activate interaction for %ls. Unable to initialize StateTree execution context for StateTree asset: %ls.",
 			*GetNameSafe(ContextActor),
 			*StateTree->GetFullName());
 		return false;
@@ -70,8 +70,8 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 	
 	if (!SetContextRequirements(StateTreeContext))
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to activate interaction for %s. Unable to provide all external data views for StateTree asset: %s."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to activate interaction for %ls. Unable to provide all external data views for StateTree asset: %ls.",
 			*GetNameSafe(ContextActor),
 			*StateTree->GetFullName());
 		return false;
@@ -148,8 +148,8 @@ void FGameplayInteractionContext::Deactivate()
 	const UStateTree* StateTree = StateTreeReference.GetStateTree();
 	if (StateTree == nullptr)
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to deactivate interaction for %s. Definition %s doesn't point to a valid StateTree asset."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to deactivate interaction for %ls. Definition %ls doesn't point to a valid StateTree asset.",
 			*GetNameSafe(ContextActor),
 			*Definition.GetFullName());
 		
@@ -205,8 +205,8 @@ bool FGameplayInteractionContext::ValidateSchema(const FStateTreeExecutionContex
 	const UGameplayInteractionStateTreeSchema* Schema = Cast<UGameplayInteractionStateTreeSchema>(StateTreeContext.GetStateTree()->GetSchema());
 	if (Schema == nullptr)
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to activate interaction for %s. Expecting %s schema for StateTree asset: %s."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to activate interaction for %ls. Expecting %ls schema for StateTree asset: %ls.",
 			*GetNameSafe(ContextActor),
 			*GetNameSafe(UGameplayInteractionStateTreeSchema::StaticClass()),
 			*GetFullNameSafe(StateTreeContext.GetStateTree()));
@@ -215,8 +215,8 @@ bool FGameplayInteractionContext::ValidateSchema(const FStateTreeExecutionContex
 	}
 	if (!ContextActor || !ContextActor->IsA(Schema->GetContextActorClass()))
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to activate interaction for %s. Expecting Actor to be of type %s (found %s) for StateTree asset: %s."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to activate interaction for %ls. Expecting Actor to be of type %ls (found %ls) for StateTree asset: %ls.",
 			*GetNameSafe(ContextActor),
 			*GetNameSafe(Schema->GetContextActorClass()),
 			*GetNameSafe(ContextActor ? ContextActor->GetClass() : nullptr),
@@ -226,8 +226,8 @@ bool FGameplayInteractionContext::ValidateSchema(const FStateTreeExecutionContex
 	}
 	if (!SmartObjectActor || !SmartObjectActor->IsA(Schema->GetSmartObjectActorClass()))
 	{
-		UE_VLOG_UELOG(ContextActor, LogGameplayInteractions, Error,
-			TEXT("Failed to activate interaction for %s. SmartObject Actor to be of type %s (found %s) for StateTree asset: %s."),
+		UE_VLOG_UELOGF(ContextActor, LogGameplayInteractions, Error,
+			"Failed to activate interaction for %ls. SmartObject Actor to be of type %ls (found %ls) for StateTree asset: %ls.",
 			*GetNameSafe(ContextActor),
 			*GetNameSafe(Schema->GetSmartObjectActorClass()),
 			*GetNameSafe(SmartObjectActor ? SmartObjectActor->GetClass() : nullptr),

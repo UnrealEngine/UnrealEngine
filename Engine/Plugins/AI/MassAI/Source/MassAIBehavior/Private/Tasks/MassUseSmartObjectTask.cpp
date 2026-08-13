@@ -50,7 +50,7 @@ EStateTreeRunStatus FMassUseSmartObjectTask::EnterState(FStateTreeExecutionConte
 	
 	if (SOUser.InteractionHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Agent is already using smart object slot %s."), *LexToString(SOUser.InteractionHandle));
+		MASSBEHAVIOR_LOGF(Error, "Agent is already using smart object slot %ls.", *LexToString(SOUser.InteractionHandle));
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -85,7 +85,7 @@ void FMassUseSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, con
 
 	if (SOUser.InteractionHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(VeryVerbose, TEXT("Exiting state with a valid InteractionHandle: stop using the smart object."));
+		MASSBEHAVIOR_LOGF(VeryVerbose, "Exiting state with a valid InteractionHandle: stop using the smart object.");
 
 		const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 		USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
@@ -95,7 +95,7 @@ void FMassUseSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, con
 	}
 	else
 	{
-		MASSBEHAVIOR_LOG(VeryVerbose, TEXT("Exiting state with an invalid ClaimHandle: nothing to do."));
+		MASSBEHAVIOR_LOGF(VeryVerbose, "Exiting state with an invalid ClaimHandle: nothing to do.");
 	}
 }
 
@@ -105,7 +105,7 @@ void FMassUseSmartObjectTask::StateCompleted(FStateTreeExecutionContext& Context
 
 	if (SOUser.InteractionHandle.IsValid())
 	{
-		MASSBEHAVIOR_LOG(VeryVerbose, TEXT("Completing state with a valid InteractionHandle: stop using the smart object."));
+		MASSBEHAVIOR_LOGF(VeryVerbose, "Completing state with a valid InteractionHandle: stop using the smart object.");
 
 		const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 		USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
@@ -126,12 +126,12 @@ EStateTreeRunStatus FMassUseSmartObjectTask::Tick(FStateTreeExecutionContext& Co
 	switch (SOUser.InteractionStatus)
 	{
 	case EMassSmartObjectInteractionStatus::InProgress:
-		MASSBEHAVIOR_LOG(VeryVerbose, TEXT("Interacting ..."));
+		MASSBEHAVIOR_LOGF(VeryVerbose, "Interacting ...");
 		Status = EStateTreeRunStatus::Running;
 		break;
 
 	case EMassSmartObjectInteractionStatus::BehaviorCompleted:
-		MASSBEHAVIOR_LOG(Log, TEXT("Behavior completed"));
+		MASSBEHAVIOR_LOGF(Log, "Behavior completed");
 		Status = EStateTreeRunStatus::Succeeded;
 		break;
 
@@ -141,12 +141,12 @@ EStateTreeRunStatus FMassUseSmartObjectTask::Tick(FStateTreeExecutionContext& Co
 		break;
 
 	case EMassSmartObjectInteractionStatus::Aborted:
-		MASSBEHAVIOR_LOG(Log, TEXT("Interaction aborted"));
+		MASSBEHAVIOR_LOGF(Log, "Interaction aborted");
 		Status = EStateTreeRunStatus::Failed;
 		break;
 
 	case EMassSmartObjectInteractionStatus::Unset:
-		MASSBEHAVIOR_LOG(Error, TEXT("Error while using smart object: interaction state is not valid"));
+		MASSBEHAVIOR_LOGF(Error, "Error while using smart object: interaction state is not valid");
 		Status = EStateTreeRunStatus::Failed;
 		break;
 

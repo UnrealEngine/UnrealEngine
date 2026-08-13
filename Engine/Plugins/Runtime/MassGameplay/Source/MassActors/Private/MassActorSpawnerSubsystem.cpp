@@ -531,8 +531,8 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequestImpl(const FS
 					// PrePhysics phase creates a full entity for it (EntityCreated); or the component never registered
 					// at all (None). Reset it back to a clean registration - unregistering destroys the stray entity
 					// if one was created.
-					UE_VLOG_UELOG(this, LogMassActor, Warning
-						, TEXT("%hs: %s's agent component expected to be in EntityPendingCreation state but is in %s (entity handle %s). Re-registering the component.")
+					UE_VLOG_UELOGF(this, LogMassActor, Warning
+						, "%hs: %ls's agent component expected to be in EntityPendingCreation state but is in %ls (entity handle %ls). Re-registering the component."
 						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *UEnum::GetValueAsString(AgentComp->GetState())
 						, *AgentComp->GetEntityHandle().DebugGetDescription());
 
@@ -554,8 +554,8 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequestImpl(const FS
 					// UMassAgentSubsystem::NotifyMassAgentComponentReplicated) or the replicated entity showing up
 					// (UMassAgentSubsystem::OnMassAgentAddedToReplication). Skipping SetPuppetHandle is the expected
 					// client-side behavior, not a failure.
-					UE_VLOG_UELOG(this, LogMassActor, Verbose
-						, TEXT("%hs: skipping SetPuppetHandle for %s's net-simulating agent component (state %s) - entity binding is driven by replication")
+					UE_VLOG_UELOGF(this, LogMassActor, Verbose
+						, "%hs: skipping SetPuppetHandle for %ls's net-simulating agent component (state %ls) - entity binding is driven by replication"
 						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *UEnum::GetValueAsString(AgentComp->GetState()));
 				}
 				else if (AgentComp->GetEntityHandle() != Args.Request.MassAgent)
@@ -569,8 +569,8 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequestImpl(const FS
 						, TEXT("%hs: failed to make %s's agent component a puppet of entity %s - component is in state %s while EntityPendingCreation is required")
 						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *Args.Request.MassAgent.DebugGetDescription()
 						, *UEnum::GetValueAsString(AgentComp->GetState()));
-					UE_VLOG_UELOG(this, LogMassActor, Error
-						, TEXT("%hs: failed to make %s's agent component a puppet of entity %s - component is in state %s while EntityPendingCreation is required")
+					UE_VLOG_UELOGF(this, LogMassActor, Error
+						, "%hs: failed to make %ls's agent component a puppet of entity %ls - component is in state %ls while EntityPendingCreation is required"
 						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *Args.Request.MassAgent.DebugGetDescription()
 						, *UEnum::GetValueAsString(AgentComp->GetState()));
 				}

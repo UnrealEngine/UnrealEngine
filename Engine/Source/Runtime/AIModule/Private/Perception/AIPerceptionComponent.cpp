@@ -227,7 +227,7 @@ void UAIPerceptionComponent::OnRegister()
 	}
 	else if (Owner)
 	{
-		UE_CVLOG_UELOG(Owner->GetWorld() && (Owner->GetWorld()->WorldType != EWorldType::Editor), Owner, LogAIPerception, Log, TEXT("%s: Owner %s is not an AIController so make sure you bind to OnPerceptionUpdated, otherwise you won't get notified about updated actor perception events"), ANSI_TO_TCHAR(__FUNCTION__), *Owner->GetName());
+		UE_CVLOG_UELOGF(Owner->GetWorld() && (Owner->GetWorld()->WorldType != EWorldType::Editor), Owner, LogAIPerception, Log, "%ls: Owner %ls is not an AIController so make sure you bind to OnPerceptionUpdated, otherwise you won't get notified about updated actor perception events", ANSI_TO_TCHAR(__FUNCTION__), *Owner->GetName());
 	}
 }
 
@@ -308,7 +308,7 @@ void UAIPerceptionComponent::UpdatePerceptionAllowList(const FAISenseID Channel,
 	// Also modifying this often requires the Sense Config further along the call stack.
 	if (GetSenseConfig(Channel) == nullptr)
 	{
-		UE_VLOG_UELOG(GetOwner(), LogAIPerception, Warning, TEXT("%s: %s: Channel has no Sense Config. Bailing out!!"), ANSI_TO_TCHAR(__FUNCTION__), *Channel.Name.ToString());
+		UE_VLOG_UELOGF(GetOwner(), LogAIPerception, Warning, "%ls: %ls: Channel has no Sense Config. Bailing out!!", ANSI_TO_TCHAR(__FUNCTION__), *Channel.Name.ToString());
 		return;
 	}
 

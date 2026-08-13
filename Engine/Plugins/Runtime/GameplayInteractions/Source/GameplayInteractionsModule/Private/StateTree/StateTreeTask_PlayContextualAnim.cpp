@@ -55,21 +55,21 @@ EStateTreeRunStatus UStateTreeTask_PlayContextualAnim_InstanceData::OnEnterState
 {
 	if (SceneAsset == nullptr || !SceneAsset->HasValidData())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid Scene Asset"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid Scene Asset", __FUNCTION__);
 		return EStateTreeRunStatus::Failed;
 	}
 
 	// PrimaryActor is mandatory, this would be the interactable object and will be always bound to the Primary role in the SceneAsset
 	if (PrimaryActor == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid PrimaryActor"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid PrimaryActor", __FUNCTION__);
 		return EStateTreeRunStatus::Failed;
 	}
 
 	// Secondary actor is also mandatory (for this type of interactions to make sense we need at least two actors). Role needs to be explicitly defined
 	if (SecondaryActor == nullptr || SecondaryRole == NAME_None)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid SecondaryActor (%s) or Role (%s)"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid SecondaryActor (%ls) or Role (%ls)",
 			__FUNCTION__, *GetNameSafe(SecondaryActor), *SecondaryRole.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
@@ -77,7 +77,7 @@ EStateTreeRunStatus UStateTreeTask_PlayContextualAnim_InstanceData::OnEnterState
 	UAnimInstance* AnimInstance = UContextualAnimUtilities::TryGetAnimInstance(SecondaryActor);
 	if (AnimInstance == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid AnimInstance. Actor: %s"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid AnimInstance. Actor: %ls",
 			__FUNCTION__, *GetNameSafe(SecondaryActor));
 		return EStateTreeRunStatus::Failed;
 	}
@@ -86,11 +86,11 @@ EStateTreeRunStatus UStateTreeTask_PlayContextualAnim_InstanceData::OnEnterState
 
 	if (Result == EStateTreeRunStatus::Failed)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Failed to play the interaction"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Failed to play the interaction", __FUNCTION__);
 		return EStateTreeRunStatus::Failed;
 	}
 	
-	UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Log, TEXT("%hs: %s - %s"), __FUNCTION__, *GetName(), *UEnum::GetValueAsString(Result));
+	UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Log, "%hs: %ls - %ls", __FUNCTION__, *GetName(), *UEnum::GetValueAsString(Result));
 
 	AnimInstance->OnMontageBlendingOut.AddUniqueDynamic(this, &UStateTreeTask_PlayContextualAnim_InstanceData::OnMontageEnded);
 	AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UStateTreeTask_PlayContextualAnim_InstanceData::OnNotifyBeginReceived);
@@ -104,7 +104,7 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::StartContextualAnim(const F
 	if (SectionIdx == INDEX_NONE)
 	{
 		SectionIdx = 0;
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs. '%s' is not a valid section name in %s. Falling back to first section!"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs. '%ls' is not a valid section name in %ls. Falling back to first section!",
 			__FUNCTION__, *SectionName.ToString(), *GetNameSafe(SceneAsset));
 	}
 
@@ -141,14 +141,14 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::StartContextualAnim(const F
 	// Add primary actor to the contextual anim scene bindings
 	if (Bindings.BindActorToRole(*PrimaryActor, PrimaryRole, SectionIdx, AnimSetIdx) == false)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Failed to bind PrimaryActor"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Failed to bind PrimaryActor", __FUNCTION__);
 		return false;
 	}
 
 	// Add secondary actor to the contextual anim scene bindings
 	if (Bindings.BindActorToRole(*SecondaryActor, SecondaryRole, SectionIdx, AnimSetIdx) == false)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Failed to bind SecondaryActor"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Failed to bind SecondaryActor", __FUNCTION__);
 		return false;
 	}
 
@@ -158,7 +158,7 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::StartContextualAnim(const F
 	{
 		if (Bindings.BindActorToRole(*TertiaryActor, TertiaryRole, SectionIdx, AnimSetIdx) == false)
 		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid TertiaryActor (%s) or Role (%s)"),
+			UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid TertiaryActor (%ls) or Role (%ls)",
 				__FUNCTION__, *GetNameSafe(TertiaryActor), *TertiaryRole.ToString());
 			return false;
 		}
@@ -167,7 +167,7 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::StartContextualAnim(const F
 	// Ensure that Bindings are valid after adding the actors
 	if (!Bindings.IsValid())
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid Bindings."), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid Bindings.", __FUNCTION__);
 		return false;
 	}
 
@@ -188,12 +188,12 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::JoinContextualAnim(const FS
 	UContextualAnimSceneActorComponent* SceneActorComp = PrimaryActor->FindComponentByClass<UContextualAnimSceneActorComponent>();
 	if (SceneActorComp == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Missing SceneActorComp on PrimaryActor"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Missing SceneActorComp on PrimaryActor", __FUNCTION__);
 		return false;
 	}
 
 	const bool bResult = SceneActorComp->LateJoinContextualAnimScene(SecondaryActor, SecondaryRole, WarpTargets);
-	UE_CVLOG_UELOG(!bResult, Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: LateJoinContextualAnimScene Failed"), __FUNCTION__);
+	UE_CVLOG_UELOGF(!bResult, Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: LateJoinContextualAnimScene Failed", __FUNCTION__);
 
 	return bResult;
 }
@@ -203,21 +203,21 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::TransitionSingleActor(const
 	UContextualAnimSceneActorComponent* SceneActorComp = SecondaryActor->FindComponentByClass<UContextualAnimSceneActorComponent>();
 	if (SceneActorComp == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Missing SceneActorComp on SecondaryActor"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Missing SceneActorComp on SecondaryActor", __FUNCTION__);
 		return false;
 	}
 
 	const UContextualAnimSceneAsset* Asset = SceneActorComp->GetBindings().GetSceneAsset();
 	if (Asset == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid SceneAsset"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Invalid SceneAsset", __FUNCTION__);
 		return false;
 	}
 
 	const int32 SectionIdx = Asset->GetSectionIndex(SectionName);
 	if (SectionIdx == INDEX_NONE)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: '%s' is not a valid section name in %s"),
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: '%ls' is not a valid section name in %ls",
 			__FUNCTION__, *SectionName.ToString(), *GetNameSafe(Asset));
 		return false;
 	}
@@ -225,7 +225,7 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::TransitionSingleActor(const
 	// For now we always transition to the first AnimSet in the section. 
 	// We may want to change that if we end up having multiple animations (variations) for a non primary section but keeping it simple for now.
 	const bool bResult = SceneActorComp->TransitionSingleActor(SectionIdx, 0, WarpTargets);
-	UE_CVLOG_UELOG(!bResult, Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed."), __FUNCTION__);
+	UE_CVLOG_UELOGF(!bResult, Context.GetOwner(), LogStateTree, Warning, "%hs Failed.", __FUNCTION__);
 
 	return bResult;
 }
@@ -235,12 +235,12 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::TransitionAllActors(const F
 	UContextualAnimSceneActorComponent* SceneActorComp = SecondaryActor->FindComponentByClass<UContextualAnimSceneActorComponent>();
 	if (SceneActorComp == nullptr)
 	{
-		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Missing SceneActorComp on SecondaryActor"), __FUNCTION__);
+		UE_VLOG_UELOGF(Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: Missing SceneActorComp on SecondaryActor", __FUNCTION__);
 		return false;
 	}
 
 	const bool bResult = SceneActorComp->TransitionContextualAnimScene(SectionName, WarpTargets);
-	UE_CVLOG_UELOG(!bResult, Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: TransitionContextualAnimScene Failed"), __FUNCTION__);
+	UE_CVLOG_UELOGF(!bResult, Context.GetOwner(), LogStateTree, Warning, "%hs Failed. Reason: TransitionContextualAnimScene Failed", __FUNCTION__);
 
 	return bResult;
 }

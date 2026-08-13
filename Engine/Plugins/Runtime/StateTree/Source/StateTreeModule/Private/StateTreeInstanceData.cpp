@@ -668,7 +668,7 @@ void FStateTreeInstanceStorage::AddTransitionRequest(const UObject* Owner, const
 	
 	if (TransitionRequests.Num() >= MaxPendingTransitionRequests)
 	{
-		UE_VLOG_UELOG(Owner, LogStateTree, Error, TEXT("%s: Too many transition requests sent to '%s' (%d pending). Dropping request."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner), TransitionRequests.Num());
+		UE_VLOG_UELOGF(Owner, LogStateTree, Error, "%ls: Too many transition requests sent to '%ls' (%d pending). Dropping request.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner), TransitionRequests.Num());
 		return;
 	}
 
