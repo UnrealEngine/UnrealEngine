@@ -5178,8 +5178,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TArray<FString> FailDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, FailingKey);
 			TEST_REQUIRE_EQUAL_INT(TEXT("The failing row hangs a capped page of entries plus the overflow tail"), FailDetails.Num(), 9);
-			TEST_ASSERT_EQUAL_STRING(TEXT("Detail leaves carry the entry text"), FailDetails[0], TEXT("entry 0"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The tail counts what was cut without claiming a kind"), FailDetails[8], TEXT("4 more"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The row's own label already carries entry 0, so the page leads with entry 1"), FailDetails[0], TEXT("entry 1"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The tail counts what was cut without claiming a kind"), FailDetails[8], TEXT("3 more"));
 			TEST_ASSERT_TRUE(TEXT("A failing row opens so its entries read at a glance"), FModularTestRunTabsTestAccessor::IsManifestRowExpanded(*Tabs, 0, FailingKey));
 
 			ModularTestRunnerUICore::FRunTestState PassState;
@@ -5189,6 +5189,48 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Tabs->RouteTestState(PassState);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("A quiet pass hangs nothing under its row"), FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, PassingKey).Num(), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_FailureDetailPageDoesNotRepeatTheRowsExcerpt"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			const FString FailingKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow FailingRow;
+			FailingRow.BroadcastKey = FailingKey;
+			FailingRow.RegisteredPath = FailingKey;
+			FailingRow.DisplayName = TEXT("SuiteSetup");
+			FailingRow.SuiteDisplayName = TEXT("Suite");
+			FailingRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(FailingRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState FailState;
+			FailState.BroadcastKey = FailingKey;
+			FailState.Status = EAutomationState::Fail;
+			FailState.Entries.Add(FTestLogMessage{ TEXT("JoinIslandByLinkCode failed: player controller is not at the frontend"), EAutomationEventType::Error });
+			FailState.Entries.Add(FTestLogMessage{ TEXT("Project limits failed to be queried from online service"), EAutomationEventType::Warning });
+			FailState.Entries.Add(FTestLogMessage{ TEXT("FAIL: TriggerIslandSuite"), EAutomationEventType::Error });
+			Tabs->RouteTestState(FailState);
+
+			const FString InlineExcerpt = FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, FailingKey);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The row leads with the first error"), InlineExcerpt, TEXT("JoinIslandByLinkCode failed: player controller is not at the frontend"));
+
+			const TArray<FString> FailDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, FailingKey);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The page keeps the two entries the row's own label does not already show"), FailDetails.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("The first entry, already shown inline, does not repeat in the page"), !FailDetails.Contains(InlineExcerpt));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The remaining entries keep their arrival order"), FailDetails[0], TEXT("Project limits failed to be queried from online service"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second error still reads once its own line"), FailDetails[1], TEXT("FAIL: TriggerIslandSuite"));
 		});
 
 		It(TEXT("Widget_RunTabs_SkipReasonReadsInlineAndHangsUnderItsRow"), [this]()
@@ -5472,6 +5514,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FailState.BroadcastKey = FailingKey;
 			FailState.Status = EAutomationState::Fail;
 			FailState.Entries.Add(FTestLogMessage{ TEXT("assertion blew up"), EAutomationEventType::Error });
+			FailState.Entries.Add(FTestLogMessage{ TEXT("stack unwound cleanly"), EAutomationEventType::Info });
 			Tabs->RouteTestState(FailState);
 
 			ModularTestRunnerUICore::FRunTestState SkipState;
@@ -5486,8 +5529,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_STRING(TEXT("The row keeps leading with its error excerpt"), FModularTestRunTabsTestAccessor::GetManifestRowInlineDetailText(*Tabs, 0, FailingKey), TEXT("assertion blew up"));
 
 			const TArray<FString> FailDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, FailingKey);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The error page stays hanging under the row"), FailDetails.Num(), 1);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The skip page never replaces the failure's entries"), FailDetails[0], TEXT("assertion blew up"));
+			TEST_REQUIRE_EQUAL_INT(TEXT("The error page drops the entry the row's own excerpt already shows"), FailDetails.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The skip page never replaces the failure's remaining entries"), FailDetails[0], TEXT("stack unwound cleanly"));
 		});
 
 		It(TEXT("Widget_RunTabs_AllSkippedGroupRollsUpItsCount"), [this]()
@@ -5598,7 +5641,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TArray<FString> PagedDetails = FModularTestRunTabsTestAccessor::GetManifestRowDetailTexts(*Tabs, 0, SetupKey);
 			TEST_REQUIRE_EQUAL_INT(TEXT("The page keeps its shape after the late milestone"), PagedDetails.Num(), 9);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The tail counts the milestone alongside the cut entries"), PagedDetails[8], TEXT("5 more"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The tail counts the milestone alongside the cut entries, minus the one the row's label already shows"), PagedDetails[8], TEXT("4 more"));
 		});
 
 		It(TEXT("Widget_RunTabs_GroupRowCountsCompletedOfDispatched"), [this]()

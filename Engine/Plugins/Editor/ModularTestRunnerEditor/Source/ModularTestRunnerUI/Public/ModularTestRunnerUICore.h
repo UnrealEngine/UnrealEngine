@@ -226,6 +226,10 @@ namespace ModularTestRunnerUICore
 		MODULARTESTRUNNERUI_API void Build(const TArray<FTestItemPtr>& Items);
 	};
 
+	// True when the subtree rooted at Item contains at least one run-by-default test; false for an empty,
+	// invalid, or all-opted-out subtree. A childless plugin or suite is not itself a test and never counts.
+	MODULARTESTRUNNERUI_API bool HasRunByDefaultDescendant(const FTestItemPtr& Item);
+
 	MODULARTESTRUNNERUI_API void ApplyCheckCascade(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters, const TFunction<bool(const FTestItemPtr&)>& PassesFilter);
 
 	MODULARTESTRUNNERUI_API FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey);

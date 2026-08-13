@@ -1143,23 +1143,56 @@ namespace ModularTestRunnerUICore
 		}
 	}
 
-	void ApplyCheckCascade(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters, const TFunction<bool(const FTestItemPtr&)>& PassesFilter)
+	bool HasRunByDefaultDescendant(const FTestItemPtr& Item)
 	{
-		if (Item)
+		if (!Item)
 		{
-			// Mirrors the runner's bare-sweep rule: a cascaded parent toggle leaves opt-out tests unchecked; only clicking the test itself force-checks one.
-			const bool bDeclinesCascadedCheck = bIsCascade && bChecked && !Item->IsRunByDefault();
+			return false;
+		}
 
-			if (!bDeclinesCascadedCheck && (!bRespectFilters || PassesFilter(Item)))
-			{
-				Item->SetChecked(bChecked);
-			}
+		if (Item->GetType() == FTestItemBase::Test)
+		{
+			return Item->IsRunByDefault();
+		}
 
-			for (const FTestItemPtr& Child : Item->GetChildren())
+		for (const FTestItemPtr& Child : Item->GetChildren())
+		{
+			if (HasRunByDefaultDescendant(Child))
 			{
-				ApplyCheckCascade(Child, bChecked, /*bIsCascade=*/true, bRespectFilters, PassesFilter);
+				return true;
 			}
 		}
+
+		return false;
+	}
+
+	void ApplyCheckCascadeStep(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters, bool bForceOptOut, const TFunction<bool(const FTestItemPtr&)>& PassesFilter)
+	{
+		if (!Item)
+		{
+			return;
+		}
+
+		// Mirrors the runner's bare-sweep rule: a cascaded parent toggle leaves opt-out tests unchecked, unless
+		// the whole subtree opted out and forcing them is the only way the root's checkbox selects anything.
+		const bool bDeclinesCascadedCheck = bIsCascade && bChecked && !Item->IsRunByDefault() && !bForceOptOut;
+
+		if (!bDeclinesCascadedCheck && (!bRespectFilters || PassesFilter(Item)))
+		{
+			Item->SetChecked(bChecked);
+		}
+
+		for (const FTestItemPtr& Child : Item->GetChildren())
+		{
+			ApplyCheckCascadeStep(Child, bChecked, /*bIsCascade=*/true, bRespectFilters, bForceOptOut, PassesFilter);
+		}
+	}
+
+	void ApplyCheckCascade(const FTestItemPtr& Item, bool bChecked, bool bIsCascade, bool bRespectFilters, const TFunction<bool(const FTestItemPtr&)>& PassesFilter)
+	{
+		const bool bForceOptOut = bChecked && !HasRunByDefaultDescendant(Item);
+
+		ApplyCheckCascadeStep(Item, bChecked, bIsCascade, bRespectFilters, bForceOptOut, PassesFilter);
 	}
 
 	FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey)

@@ -984,6 +984,48 @@ void UModularTestRunnerUICheckSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("A cascaded uncheck clears the run-by-default test"), RunByDefaultTest->IsChecked());
 		});
 
+		It(TEXT("Check_CascadeForcesOptOut_WhenItIsTheSubtreesOnlyTest"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+
+			TSharedPtr<FTestItemBase> SuiteItem = MakeSuite(Suite);
+			TSharedPtr<FTestCaseItem> OnlyTest = MakeTestCase(Suite, GetDefault<UModularTestRunnerUIOptOutTest>(), false);
+
+			SuiteItem->AddChild(OnlyTest);
+
+			const TFunction<bool(const ModularTestRunnerUICore::FTestItemPtr&)> PassesEverything = [](const ModularTestRunnerUICore::FTestItemPtr&)
+			{
+				return true;
+			};
+
+			ModularTestRunnerUICore::ApplyCheckCascade(SuiteItem, /*bChecked=*/true, /*bIsCascade=*/false, /*bRespectFilters=*/false, PassesEverything);
+
+			TEST_ASSERT_TRUE(TEXT("A cascaded check forces the only test on when it is the suite's sole opt-out leaf"), OnlyTest->IsChecked());
+		});
+
+		It(TEXT("Check_CascadeForcesOptOut_ChildlessSiblingSuiteDoesNotMaskIt"), [this]()
+		{
+			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> EmptySuite = MakeSuite(Suite);
+			TSharedPtr<FTestItemBase> OptOutSuite = MakeSuite(Suite);
+			TSharedPtr<FTestCaseItem> OnlyTest = MakeTestCase(Suite, GetDefault<UModularTestRunnerUIOptOutTest>(), false);
+
+			Plugin->AddChild(EmptySuite);
+			Plugin->AddChild(OptOutSuite);
+			OptOutSuite->AddChild(OnlyTest);
+
+			const TFunction<bool(const ModularTestRunnerUICore::FTestItemPtr&)> PassesEverything = [](const ModularTestRunnerUICore::FTestItemPtr&)
+			{
+				return true;
+			};
+
+			ModularTestRunnerUICore::ApplyCheckCascade(Plugin, /*bChecked=*/true, /*bIsCascade=*/false, /*bRespectFilters=*/false, PassesEverything);
+
+			TEST_ASSERT_TRUE(TEXT("A childless sibling suite must not read as a run-by-default descendant and mask the real opt-out leaf"), OnlyTest->IsChecked());
+		});
+
 		It(TEXT("Check_RespectFiltersThreadsThroughRecursion"), [this]()
 		{
 			const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();

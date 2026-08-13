@@ -2046,7 +2046,21 @@ void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTest
 	const bool bHangSkipPage = !RowState.SkipReason.IsEmpty();
 	if (RowItem.IsValid() && (State.Status == EAutomationState::Fail || State.bHasWarnings))
 	{
-		SetRowDetailPage(LiveEntry.ToSharedRef(), RowItem, GroupNode->Children, State.Entries.Num());
+		TArray<TSharedPtr<FModularTestRunLogNode>> ManifestDetailChildren = GroupNode->Children;
+		int32 ManifestDetailTotalCount = State.Entries.Num();
+
+		// The row's own label already leads with the first error; the expanded page must not repeat it.
+		if (State.Status == EAutomationState::Fail)
+		{
+			const int32 DuplicateIndex = ManifestDetailChildren.IndexOfByPredicate([](const TSharedPtr<FModularTestRunLogNode>& Child) { return Child->Severity == EAutomationEventType::Error; });
+			if (DuplicateIndex != INDEX_NONE)
+			{
+				ManifestDetailChildren.RemoveAt(DuplicateIndex);
+				--ManifestDetailTotalCount;
+			}
+		}
+
+		SetRowDetailPage(LiveEntry.ToSharedRef(), RowItem, ManifestDetailChildren, ManifestDetailTotalCount);
 
 		if (State.Status == EAutomationState::Fail)
 		{
