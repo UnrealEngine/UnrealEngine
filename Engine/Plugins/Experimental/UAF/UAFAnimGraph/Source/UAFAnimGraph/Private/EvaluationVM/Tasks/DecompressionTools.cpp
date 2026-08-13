@@ -860,7 +860,10 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 		}
 
 		const FAttributeNamedSet* NamedSet = VMContext.GetNamedSet();
-		ensure(NamedSet != nullptr);
+		if (!ensure(NamedSet != nullptr))
+		{
+			return;
+		}
 
 		const FAttributeTypedSet* BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
 
