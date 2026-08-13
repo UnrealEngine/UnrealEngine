@@ -116,6 +116,27 @@ namespace HordeServer.Tests.Streams
 		}
 
 		[TestMethod]
+		public async Task ValidateGetChangeDetailsAsync()
+		{
+			Fixture fixture = await CreateFixtureAsync();
+			IUser jerry = await UserCollection.FindOrAddUserByLoginAsync("Jerry");
+
+			int validChangelist = 112233;
+			PerforceService.AddChange(fixture.StreamId, validChangelist, jerry, "Edited file1.cpp.", new[] { "file1.cpp" });
+
+			foreach (int invalidChangelist in new[] { -1, -123, 0 })
+			{
+				ActionResult<object> response = await StreamsController.GetChangeDetailsAsync(fixture.StreamId, CommitId.FromPerforceChange(invalidChangelist));
+				Assert.IsInstanceOfType(response.Result, typeof(BadRequestObjectResult));
+			}
+
+			ActionResult<object> validResponse = await StreamsController.GetChangeDetailsAsync(fixture.StreamId, CommitId.FromPerforceChange(validChangelist));
+			GetCommitResponse? commit = validResponse.Value as GetCommitResponse;
+			Assert.IsNotNull(commit);
+			Assert.AreEqual(validChangelist.ToString(), commit.Id.Name);
+		}
+
+		[TestMethod]
 		public async Task ValidateGetBatchedChangesAsync()
 		{
 			Fixture fixture = await CreateFixtureAsync();

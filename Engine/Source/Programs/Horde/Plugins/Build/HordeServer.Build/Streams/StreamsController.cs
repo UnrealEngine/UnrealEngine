@@ -388,6 +388,10 @@ namespace HordeServer.Streams
 			{
 				return Forbid(StreamAclAction.ViewChanges, streamId);
 			}
+			if (changeNumber.TryGetPerforceChange() is int perforceChange && perforceChange <= 0)
+			{
+				return BadRequest("Invalid changelist {Change}; expected a positive changelist number.", changeNumber);
+			}
 
 			ICommit? changeDetails = await _commitService.GetCollection(streamConfig).GetAsync(changeNumber, cancellationToken);
 			if (changeDetails == null)
