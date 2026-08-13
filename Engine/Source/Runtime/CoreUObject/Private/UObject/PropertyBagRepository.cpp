@@ -1026,7 +1026,10 @@ namespace Private
 	}
 
 	static uint32 PropertyBagPlaceholderObjectEnabledFeaturesMask =
-		PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::ReplaceMissingTypeImportsOnLoad);
+		PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::ReplaceMissingTypeImportsOnLoad) |
+		PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::SerializeExportReferencesOnLoad) |
+		PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::ReplaceMissingReinstancedTypes) |
+		PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::ReplaceDeadClassInstanceTypes);
 
 	#define DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(FEATURE) \
 		static bool bEnablePropertyBagPlaceholderObjectFeature_##FEATURE = !!(PropertyBagPlaceholderObjectEnabledFeaturesMask & PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::FEATURE)); \
