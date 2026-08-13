@@ -83,15 +83,15 @@ namespace UE::UAF::Tests
 		{
 			FReallocFun Allocator = &FAllocatorTypeTrait<FDefaultAllocator>::Realloc;
 
-			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
-			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
+			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
-			FAttributeTypedSetPtr FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
-			REQUIRE_MESSAGE("FullBody bone typed set should be valid", FullBodyBoneSet.IsValid());
+			const FAttributeTypedSet* FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
+			REQUIRE_MESSAGE("FullBody bone typed set should be valid", FullBodyBoneSet != nullptr);
 
 			// Bone transform -> Attr value
 			{
-				FBoundValueMap* BoneToAttrMap = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+				FBoundValueMap* BoneToAttrMap = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
 
 				CHECK_MESSAGE("Attribute set map should not be empty", !BoneToAttrMap->IsEmpty());
 				CHECK_MESSAGE("Unexpected set map size", BoneToAttrMap->Num() == FullBodyBoneSet->Num());
@@ -112,7 +112,7 @@ namespace UE::UAF::Tests
 
 				// Copy
 				{
-					FBoundValueMap* BoneToAttrMapCopy = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+					FBoundValueMap* BoneToAttrMapCopy = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
 					BoneToAttrMap->CopyTo(*BoneToAttrMapCopy);
 
 					CHECK_MESSAGE("Attribute set map should not be empty", !BoneToAttrMapCopy->IsEmpty());
@@ -143,7 +143,7 @@ namespace UE::UAF::Tests
 
 				// FillWithIdentity re-initializes every value to its struct default; the additive flag has no effect
 				{
-					FBoundValueMap* BoneToAttrMapIdentity = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+					FBoundValueMap* BoneToAttrMapIdentity = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
 
 					// Seed with non-default values so we can prove the fill overwrites them
 					for (int32 Index = 0; Index < BoneToAttrMapIdentity->Num(); ++Index)
@@ -178,7 +178,7 @@ namespace UE::UAF::Tests
 				// SetValueWithSetter / GetValueWithGetter move values through a type-erased callback
 				// that also receives the map's value type
 				{
-					FBoundValueMap* BoneToAttrMapFunctor = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+					FBoundValueMap* BoneToAttrMapFunctor = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(*FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
 
 					const int32 ExpectedValue = 777;
 

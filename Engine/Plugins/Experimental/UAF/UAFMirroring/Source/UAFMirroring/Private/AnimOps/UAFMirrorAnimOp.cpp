@@ -237,14 +237,10 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeTypedSetPtr BoneTypedSet = BoneMap->GetTypedSet();
-		if (!BoneTypedSet.IsValid())
-		{
-			return;
-		}
+		const FAttributeTypedSet& BoneTypedSet = BoneMap->GetTypedSet();
 
 		const FReferenceSkeleton& RefSkel = Skeleton->GetReferenceSkeleton();
-		const int32 NumSetBones = BoneTypedSet->Num();
+		const int32 NumSetBones = BoneTypedSet.Num();
 		const EAxis::Type MirrorAxis = MirrorDataTable->MirrorAxis;
 		
 		// Mirrors a local-space transform from source bone to target bone.
@@ -279,7 +275,7 @@ namespace UE::UAF
 		for (int32 SetIndex = 0; SetIndex < NumSetBones; ++SetIndex)
 		{
 			const FAttributeSetIndex ASetIdx(SetIndex);
-			const int32 SkelIdx = BoneTypedSet->GetBindingIndex(ASetIdx).GetSkeletonBoneIndex().GetInt();
+			const int32 SkelIdx = BoneTypedSet.GetBindingIndex(ASetIdx).GetSkeletonBoneIndex().GetInt();
 
 			if (!Cache.SkeletonBoneIndexToMirroredMap.IsValidIndex(SkelIdx))
 			{
@@ -292,7 +288,7 @@ namespace UE::UAF
 				continue; // bone has no mirror counterpart
 			}
 
-			const FAttributeSetIndex MirroredASetIdx = BoneTypedSet->GetIndex(FAttributeBindingIndex(FSkeletonPoseBoneIndex(MirroredSkelIdx)));
+			const FAttributeSetIndex MirroredASetIdx = BoneTypedSet.GetIndex(FAttributeBindingIndex(FSkeletonPoseBoneIndex(MirroredSkelIdx)));
 			if (!MirroredASetIdx.IsValid())
 			{
 				continue; // mirror not in this LOD's typed set
@@ -335,16 +331,12 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
-		if (!TypedSet.IsValid())
-		{
-			return;
-		}
+		const FAttributeTypedSet& TypedSet = FloatMap->GetTypedSet();
 
 		for (const TPair<FName, FName>& Pair : Cache.MirrorCurvePairs)
 		{
-			const FAttributeSetIndex SrcIdx = TypedSet->FindIndex(Pair.Key);
-			const FAttributeSetIndex DstIdx = TypedSet->FindIndex(Pair.Value);
+			const FAttributeSetIndex SrcIdx = TypedSet.FindIndex(Pair.Key);
+			const FAttributeSetIndex DstIdx = TypedSet.FindIndex(Pair.Value);
 
 			if (SrcIdx.IsValid() && DstIdx.IsValid())
 			{
@@ -358,14 +350,8 @@ namespace UE::UAF
 
 	void FUAFMirrorAnimOp::MirrorAttributes(FPoseValueBundle& Pose, const USkeleton* Skeleton) const
 	{
-		const FAttributeNamedSetPtr& NamedSet = Pose.GetNamedSet();
-		if (!NamedSet.IsValid())
-		{
-			return;
-		}
-
-		const FAttributeTypedSetPtr TransformTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
-		if (!TransformTypedSet.IsValid())
+		const FAttributeTypedSet* TransformTypedSet = Pose.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+		if (TransformTypedSet == nullptr)
 		{
 			return;
 		}

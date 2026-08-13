@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "UAF/ValueRuntime/IndirectAllocator.h"
 #include "UAF/ValueRuntime/UnboundValueMap.h"
 
@@ -143,6 +144,13 @@ namespace UE::UAF
 		// Returns an iterator over all maps contained within, sorted by their key (value type)
 		[[nodiscard]] FIterator CreateIterator();
 		[[nodiscard]] FConstIterator CreateConstIterator() const;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FUnboundMapCollection;
+
+		// A collection is never legally without an allocator, so we borrow that as the unset state
+		UE_API explicit FUnboundMapCollection(FIntrusiveUnsetOptionalState Tag);
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState) const { return ReallocFun == nullptr; }
 
 	private:
 		UE_API FUnboundValueMap** AddImpl(UScriptStruct* ValueType, bool bConstructMap);
@@ -300,6 +308,8 @@ namespace UE::UAF
 	{
 		return EntryPtr->Map;
 	}
+
+	static_assert(sizeof(TOptional<FUnboundMapCollection>) == sizeof(FUnboundMapCollection));
 }
 
 #undef UE_API

@@ -5,9 +5,15 @@
 
 namespace UE::UAF
 {
-	FAttributeNamedSet::FAttributeNamedSet() = default;
+	FAttributeNamedSet::FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs)
+		: Name(InName)
+		, LOD(InLOD)
+		, SetNumLODs(InNumLODs)
+		, Owner(InOwner)
+	{
+	}
 
-	const UUAFAttributeSchema* FAttributeNamedSet::GetSchema() const
+	TNonNullPtr<const UUAFAttributeSchema> FAttributeNamedSet::GetSchema() const
 	{
 		return Owner;
 	}
@@ -37,42 +43,40 @@ namespace UE::UAF
 		return TypedSetMap.IsEmpty();
 	}
 
-	FAttributeTypedSetPtr FAttributeNamedSet::FindTypedSet(UScriptStruct* Type) const
+	const FAttributeTypedSet* FAttributeNamedSet::FindTypedSet(UScriptStruct* Type) const
 	{
 		if (FAttributeTypedSet* const* TypedSet = TypedSetMap.Find(Type))
 		{
-			return FAttributeTypedSetPtr(*TypedSet);
+			return *TypedSet;
 		}
 
-		return FAttributeTypedSetPtr();
+		return nullptr;
 	}
 
-	FAttributeNamedSetPtr FAttributeNamedSet::AtLOD(int32 InLOD) const
+	const FAttributeNamedSet* FAttributeNamedSet::AtLOD(int32 InLOD) const
 	{
 		if (InLOD < 0 || InLOD >= SetNumLODs)
 		{
 			// Invalid LOD requested
-			return FAttributeNamedSetPtr();
+			return nullptr;
 		}
 
 		const FAttributeNamedSet* FirstLOD = this - LOD;
-		const FAttributeNamedSet* DesiredLOD = FirstLOD + InLOD;
-
-		return FAttributeNamedSetPtr(DesiredLOD);
+		return FirstLOD + InLOD;
 	}
 
 	FPoseValueBundlePtr FAttributeNamedSet::GetDefaultAttributeValues() const
 	{
-		return Owner->GetDefaultAttributeValues(Name);
+		return GetSchema()->GetDefaultAttributeValues(Name);
 	}
 
 	TConstArrayView<EUAFTranslationRetargetMode> FAttributeNamedSet::GetDefaultRetargetModes() const
 	{
-		return Owner->GetDefaultRetargetModes(Name);
+		return GetSchema()->GetDefaultRetargetModes(Name);
 	}
 
 	bool FAttributeNamedSet::GetUseSourceRetargetModes() const
 	{
-		return Owner->GetUseSourceRetargetModes();
+		return GetSchema()->GetUseSourceRetargetModes();
 	}
 }

@@ -1091,6 +1091,8 @@ namespace UE::UAF
 	{
 	}
 
+	// Always fully populates OutputValues. The bind pose is used when AnimOps generate nothing usable or when failing to evaluate.
+    // Callers shouldn't prime OutputValues with the bind pose themselves.
 	void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_EvaluateValues, FColor::Orange);
@@ -1104,7 +1106,21 @@ namespace UE::UAF
 		FName SetName = Args.GetSkeletonSetName();
 		USkeletalMesh* SkeletalMesh = Args.GetSkeletalMesh();
 
-		FUAFAnimOpValueEvaluator Evaluator(HostObject, SetBinding, LabelBinding, SkeletalMesh, SetName, LOD);
+		TOptional<FUAFAnimOpValueEvaluationContext> RootContext = FUAFAnimOpValueEvaluationContext::Create(SetBinding, LabelBinding, SkeletalMesh, SetName);
+		if (!RootContext.IsSet())
+		{
+			// Without a named set there is nothing for the AnimOps to produce values against.
+			UE_LOGF(LogAnimation, Warning, "Value evaluation could not resolve its named set, the bind pose will be used.");
+
+			OutputValues.LODPose.SetRefPose();
+			OutputValues.Curves.Empty();
+			OutputValues.Attributes.Empty();
+
+			return;
+		}
+
+		FUAFAnimOpValueEvaluator Evaluator(HostObject, MoveTemp(*RootContext), LOD);
+
 #if UAF_TRACE_ENABLED
 		Evaluator.DebugContext = Args.DebugContext;
 #endif
@@ -1181,7 +1197,7 @@ namespace UE::UAF
 			}
 		}
 
-		FPoseValueBundleStack DefaultValueBundle;
+		FPoseValueBundleStack DefaultValueBundle(Evaluator.GetActiveNamedSet());
 		if (BundleToConvert == nullptr)
 		{
 			DefaultValueBundle.InitWithValueSpace(ExpectedValueSpace);

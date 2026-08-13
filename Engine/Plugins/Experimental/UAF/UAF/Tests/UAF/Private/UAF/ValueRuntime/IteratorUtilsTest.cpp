@@ -104,13 +104,13 @@ namespace UE::UAF::Tests
 
 		// Bound value map collection
 		{
-			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
-			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
+			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
-			FBoundMapCollectionHeap Collection0(FullBodySet);
+			FBoundMapCollectionHeap Collection0(*FullBodySet);
 
 			CHECK_MESSAGE("Collection should be empty", Collection0.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection0.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection0.GetNamedSet() == FullBodySet);
 
 			FAttributeMappingKey FloatToFloatKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FFloatAnimationAttribute>();
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap0 = Collection0.Add<FFloatAnimationAttribute>(FloatToFloatKey);
@@ -135,10 +135,10 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Collection should not be empty", !Collection0.IsEmpty());
 			CHECK_MESSAGE("Unexpected map count", Collection0.Num() == 5);
 
-			FBoundMapCollectionHeap Collection1(FullBodySet);
+			FBoundMapCollectionHeap Collection1(*FullBodySet);
 
 			CHECK_MESSAGE("Collection should be empty", Collection1.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection1.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection1.GetNamedSet() == FullBodySet);
 
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap1 = Collection1.Add<FFloatAnimationAttribute>(FloatToFloatKey);
 			REQUIRE_MESSAGE("Float->Float map should be valid", FloatToFloatMap1 != nullptr);
@@ -221,10 +221,10 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Unexpected InnerJoin iteration result", NumPredicateCalls == 5);
 			}
 
-			FBoundMapCollectionHeap Collection2(FullBodySet);
+			FBoundMapCollectionHeap Collection2(*FullBodySet);
 
 			CHECK_MESSAGE("Collection should be empty", Collection2.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection2.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection2.GetNamedSet() == FullBodySet);
 
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap2 = Collection2.Add<FFloatAnimationAttribute>(FloatToFloatKey);
 			REQUIRE_MESSAGE("Float->Float map should be valid", FloatToFloatMap2 != nullptr);
@@ -953,13 +953,13 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		// Bound value map collection
 		{
-			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
-			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
+			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
-			FBoundMapCollectionHeap Collection0(FullBodySet);
+			FBoundMapCollectionHeap Collection0(*FullBodySet);
 
 			CHECK_MESSAGE("Collection should be empty", Collection0.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection0.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection0.GetNamedSet() == FullBodySet);
 
 			FAttributeMappingKey FloatToFloatKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FFloatAnimationAttribute>();
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap0 = Collection0.Add<FFloatAnimationAttribute>(FloatToFloatKey);
@@ -984,10 +984,10 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			CHECK_MESSAGE("Collection should not be empty", !Collection0.IsEmpty());
 			CHECK_MESSAGE("Unexpected map count", Collection0.Num() == 5);
 
-			FBoundMapCollectionHeap Collection1(FullBodySet);
+			FBoundMapCollectionHeap Collection1(*FullBodySet);
 
 			CHECK_MESSAGE("Collection should be empty", Collection1.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection1.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection1.GetNamedSet() == FullBodySet);
 
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap1 = Collection1.Add<FFloatAnimationAttribute>(FloatToFloatKey);
 			REQUIRE_MESSAGE("Float->Float map should be valid", FloatToFloatMap1 != nullptr);
@@ -1070,10 +1070,10 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 				CHECK_MESSAGE("Unexpected OuterJoin iteration result", NumPredicateCalls == 5);
 			}
 
-			FBoundMapCollectionHeap Collection2(FullBodySet);
+			FBoundMapCollectionHeap Collection2(*FullBodySet);
 
 			CHECK_MESSAGE("Collection should be empty", Collection2.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection2.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection2.GetNamedSet() == FullBodySet);
 
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap2 = Collection2.Add<FFloatAnimationAttribute>(FloatToFloatKey);
 			REQUIRE_MESSAGE("Float->Float map should be valid", FloatToFloatMap2 != nullptr);

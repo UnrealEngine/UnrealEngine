@@ -63,7 +63,7 @@ namespace UE::UAF
 		}
 		
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		check(Base.GetNamedSet() == Additive.GetNamedSet());
+		check(&Base.GetNamedSet() == &Additive.GetNamedSet());
 		
 		// If our additive input is in mesh rotation space, we ensure our base is in that space as well
 		bool bHasToConvertBaseToMeshSpace = false;
@@ -142,7 +142,7 @@ namespace UE::UAF
 				// Bone transforms weights
 				if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
 				{
-					const FAttributeTypedSetPtr& BoneSet = BoneMap->GetTypedSet();
+					const FAttributeTypedSet& BoneSet =BoneMap->GetTypedSet();
 					const int32 NumBonesInSet = BoneMap->Num();
 
 					check(BlendMask->GetSkeletonBoneWeights().Num() >= NumBonesInSet);
@@ -152,7 +152,7 @@ namespace UE::UAF
 				
 					for (FAttributeSetIndex SetIndex(0); SetIndex < NumBonesInSet; ++SetIndex)
 					{
-						const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(SetIndex);
+						const FAttributeBindingIndex BindingIndex = BoneSet.GetBindingIndex(SetIndex);
 						const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex = BindingIndex;
 						int32 WeightIndex = TargetSkeletonBoneIndex.GetInt();
 						if (SkeletonRemapping.IsValid())
@@ -170,10 +170,10 @@ namespace UE::UAF
 					SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 				
 					// Curves
-					const FAttributeTypedSetPtr& FloatSet = FloatMap->GetTypedSet();
+					const FAttributeTypedSet& FloatSet = FloatMap->GetTypedSet();
 					CurveMaskWeights.ForEachElement([&FloatSet, SetWeights, ActiveAdditiveWeight = AdditiveWeight](const UE::Anim::FCurveElement& Curve)
 						{
-							const FAttributeSetIndex SetIndex = FloatSet->FindIndex(Curve.Name);
+							const FAttributeSetIndex SetIndex = FloatSet.FindIndex(Curve.Name);
 							if (SetIndex.IsValid())
 							{
 								SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ Curve.Value * ActiveAdditiveWeight });
@@ -183,7 +183,7 @@ namespace UE::UAF
 					// Attributes
 					for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 					{
-						const FAttributeSetIndex SetIndex = FloatSet->FindIndex(AttributeWeight.Attribute.GetName());
+						const FAttributeSetIndex SetIndex = FloatSet.FindIndex(AttributeWeight.Attribute.GetName());
 						if (SetIndex.IsValid())
 						{
 							SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ AttributeWeight.Weight * AdditiveWeight });
@@ -194,10 +194,10 @@ namespace UE::UAF
 				{
 					SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 
-					const FAttributeTypedSetPtr& TypedSet = It.GetMap()->GetTypedSet();
+					const FAttributeTypedSet& TypedSet = It.GetMap()->GetTypedSet();
 					for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 					{
-						const FAttributeSetIndex SetIndex = TypedSet->FindIndex(AttributeWeight.Attribute.GetName());
+						const FAttributeSetIndex SetIndex = TypedSet.FindIndex(AttributeWeight.Attribute.GetName());
 						if (SetIndex.IsValid())
 						{
 							SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ AttributeWeight.Weight * AdditiveWeight });

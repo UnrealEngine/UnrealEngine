@@ -22,9 +22,22 @@ namespace UE::UAF
 	{
 	public:
 		// A helper which forwards the arguments to FValueBundle
-		FPoseValueBundle(const FAttributeNamedSetPtr& NamedSet, FReallocFun ReallocFun);
+		FPoseValueBundle(const FAttributeNamedSet& NamedSet, FReallocFun ReallocFun);
 
 		using FValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FPoseValueBundle;
+
+		explicit FPoseValueBundle(FIntrusiveUnsetOptionalState Tag)
+			: FValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FValueBundle::operator==(Tag);
+		}
 
 		// -------------------------------------------------------------------
 		//  Typed accessors for common pose data
@@ -47,8 +60,8 @@ namespace UE::UAF
 		 * Example: Look up a bone by name
 		 * @code
 		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose->FindBoneTransforms();
-		 *   FAttributeTypedSetPtr BoneTypedSet = BoneTransforms->GetTypedSet();
-		 *   FAttributeSetIndex HeadIndex = BoneTypedSet->FindIndex(FName("head"));
+		 *   const FAttributeTypedSet& BoneTypedSet = BoneTransforms->GetTypedSet();
+		 *   FAttributeSetIndex HeadIndex = BoneTypedSet.FindIndex(FName("head"));
 		 *   if (HeadIndex.IsValid())
 		 *   {
 		 *       FTransform HeadTransform = (*BoneTransforms)[HeadIndex].Value;
@@ -77,8 +90,8 @@ namespace UE::UAF
 		 * Example: Read/write a curve by name
 		 * @code
 		 *   TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose->FindFloatCurves();
-		 *   FAttributeTypedSetPtr FloatTypedSet = FloatCurves->GetTypedSet();
-		 *   FAttributeSetIndex Index = FloatTypedSet->FindIndex(FName("smile_left"));
+		 *   const FAttributeTypedSet& FloatTypedSet = FloatCurves->GetTypedSet();
+		 *   FAttributeSetIndex Index = FloatTypedSet.FindIndex(FName("smile_left"));
 		 *   if (Index.IsValid())
 		 *   {
 		 *       float Value = (*FloatCurves)[Index].Value;        // Read
@@ -116,7 +129,7 @@ namespace UE::UAF
 
 		/**
 		 * Returns the per-bone translation retarget modes (baked into the named set's defaults), indexed by the
-		 * bone typed set's FAttributeSetIndex. Empty if this bundle has no named set.
+		 * bone typed set's FAttributeSetIndex.
 		 * Fetch this once and index it, rather than querying per bone.
 		 */
 		[[nodiscard]] TConstArrayView<EUAFTranslationRetargetMode> GetRetargetModes() const;
@@ -160,26 +173,50 @@ namespace UE::UAF
 	class FPoseValueBundleHeap : public FPoseValueBundle
 	{
 	public:
-		// Constructs an empty pose bundle
-		FPoseValueBundleHeap();
+		FPoseValueBundleHeap() = delete;
 
 		// Constructs an empty pose bundle based on the specified named set
-		explicit FPoseValueBundleHeap(const FAttributeNamedSetPtr& NamedSet);
+		explicit FPoseValueBundleHeap(const FAttributeNamedSet& NamedSet);
 
 		using FPoseValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FPoseValueBundleHeap;
+
+		explicit FPoseValueBundleHeap(FIntrusiveUnsetOptionalState Tag)
+			: FPoseValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FPoseValueBundle::operator==(Tag);
+		}
 	};
 
 	// A Mem-Stack allocated pose value bundle
 	class FPoseValueBundleStack : public FPoseValueBundle
 	{
 	public:
-		// Constructs an empty pose bundle
-		FPoseValueBundleStack();
+		FPoseValueBundleStack() = delete;
 
 		// Constructs an empty pose bundle based on the specified named set
-		explicit FPoseValueBundleStack(const FAttributeNamedSetPtr& NamedSet);
+		explicit FPoseValueBundleStack(const FAttributeNamedSet& NamedSet);
 
 		using FPoseValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FPoseValueBundleStack;
+
+		explicit FPoseValueBundleStack(FIntrusiveUnsetOptionalState Tag)
+			: FPoseValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FPoseValueBundle::operator==(Tag);
+		}
 	};
 
 	using FPoseValueBundlePtr = TSharedPtr<FPoseValueBundle, ESPMode::ThreadSafe>;
@@ -187,7 +224,7 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline FPoseValueBundle::FPoseValueBundle(const FAttributeNamedSetPtr& InNamedSet, FReallocFun InReallocFun)
+	inline FPoseValueBundle::FPoseValueBundle(const FAttributeNamedSet& InNamedSet, FReallocFun InReallocFun)
 		: FValueBundle(InNamedSet, InReallocFun)
 	{
 	}
@@ -228,8 +265,7 @@ namespace UE::UAF
 
 	inline TConstArrayView<EUAFTranslationRetargetMode> FPoseValueBundle::GetRetargetModes() const
 	{
-		const FAttributeNamedSetPtr& NamedSetPtr = GetNamedSet();
-		return NamedSetPtr.IsValid() ? NamedSetPtr->GetDefaultRetargetModes() : TConstArrayView<EUAFTranslationRetargetMode>();
+		return GetNamedSet().GetDefaultRetargetModes();
 	}
 
 	inline FPoseValueBundle& FPoseValueBundle::From(FValueBundle& Bundle)
@@ -255,23 +291,17 @@ namespace UE::UAF
 		return &From(Ref.Get());
 	}
 
-	inline FPoseValueBundleHeap::FPoseValueBundleHeap()
-		: FPoseValueBundle(nullptr, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
-	{
-	}
-
-	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FAttributeNamedSetPtr& NamedSet)
+	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FAttributeNamedSet& NamedSet)
 		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
-	inline FPoseValueBundleStack::FPoseValueBundleStack()
-		: FPoseValueBundle(nullptr, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
-	{
-	}
-
-	inline FPoseValueBundleStack::FPoseValueBundleStack(const FAttributeNamedSetPtr& NamedSet)
+	inline FPoseValueBundleStack::FPoseValueBundleStack(const FAttributeNamedSet& NamedSet)
 		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}
+
+	static_assert(sizeof(TOptional<FPoseValueBundle>) == sizeof(FPoseValueBundle));
+	static_assert(sizeof(TOptional<FPoseValueBundleHeap>) == sizeof(FPoseValueBundleHeap));
+	static_assert(sizeof(TOptional<FPoseValueBundleStack>) == sizeof(FPoseValueBundleStack));
 } // namespace UE::UAF

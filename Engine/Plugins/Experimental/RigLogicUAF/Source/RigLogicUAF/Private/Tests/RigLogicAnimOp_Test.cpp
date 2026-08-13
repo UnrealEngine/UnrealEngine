@@ -288,17 +288,13 @@ namespace UE::UAF::Tests
 			return Result;
 		}
 
-		const FAttributeTypedSetPtr TypedSet = FloatCurves->GetTypedSet();
-		if (!TypedSet.IsValid())
-		{
-			return Result;
-		}
+		const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
 
 		const int32 Num = FloatCurves->Num();
 		const FFloatAnimationAttribute* CurveData = FloatCurves->GetData();
 		for (int32 i = 0; i < Num; ++i)
 		{
-			const FName Name = TypedSet->GetName(FAttributeSetIndex(i));
+			const FName Name = TypedSet.GetName(FAttributeSetIndex(i));
 			Result.Add(Name, CurveData[i].Value);
 		}
 		return Result;
@@ -308,10 +304,9 @@ namespace UE::UAF::Tests
 	{
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Bundle.FindFloatCurves())
 		{
-			const FAttributeTypedSetPtr TypedSet = FloatCurves->GetTypedSet();
-			if (TypedSet.IsValid())
+			const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
 			{
-				const FAttributeSetIndex Index = TypedSet->FindIndex(CurveName);
+				const FAttributeSetIndex Index = TypedSet.FindIndex(CurveName);
 				if (Index.IsValid())
 				{
 					FloatCurves->SetValue(Index, FFloatAnimationAttribute{ Value });
@@ -394,12 +389,14 @@ namespace UE::UAF::Tests
 
 			const UAbstractSkeletonLabelBinding* LabelBinding = NewObject<UAbstractSkeletonLabelBinding>();
 
-			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(Mesh.Get(), Binding.Get(), LabelBinding, Mesh.Get(), NAME_None, 0);
-			if (!Evaluator->GetActiveEvaluationContext().IsValid())
+			TOptional<FUAFAnimOpValueEvaluationContext> RootContext = FUAFAnimOpValueEvaluationContext::Create(Binding.Get(), LabelBinding, Mesh.Get(), NAME_None);
+			if (!RootContext.IsSet())
 			{
 				Test.AddError(TEXT("Evaluator context is invalid -- check binding/mesh/named-set wiring"));
 				return false;
 			}
+
+			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(Mesh.Get(), MoveTemp(*RootContext), 0);
 
 			CacheDNAJointMapping();
 			CacheExpectedCurveNames();
@@ -410,14 +407,8 @@ namespace UE::UAF::Tests
 		void CacheDNAJointMapping()
 		{
 			DNAJointToSetIndex.Reset();
-			const FAttributeNamedSetPtr& NamedSet = Evaluator->GetActiveNamedSet();
-			if (!NamedSet.IsValid())
-			{
-				return;
-			}
-
-			const FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
-			if (!BoneTypedSet.IsValid())
+			const FAttributeTypedSet* BoneTypedSet = Evaluator->GetActiveNamedSet().FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+			if (BoneTypedSet == nullptr)
 			{
 				return;
 			}
@@ -666,12 +657,12 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 	if (BoneTransforms != nullptr)
 	{
 		const int32 Num = BoneTransforms->Num();
-		const FAttributeTypedSetPtr TypedSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
 		for (FAttributeSetIndex BoneIndex(0); BoneIndex < Num; ++BoneIndex)
 		{
 			if (BoneTransforms->GetValue(BoneIndex).Value.ContainsNaN())
 			{
-				const FName BoneName = TypedSet.IsValid() ? TypedSet->GetName(BoneIndex) : NAME_None;
+				const FName BoneName = TypedSet.GetName(BoneIndex);
 				AddError(FString::Printf(TEXT("Bone transform contains NaN: %s"), *BoneName.ToString()));
 				return false;
 			}

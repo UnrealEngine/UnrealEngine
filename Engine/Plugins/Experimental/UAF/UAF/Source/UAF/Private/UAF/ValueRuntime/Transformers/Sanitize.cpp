@@ -55,13 +55,13 @@ namespace UE::UAF::Transformers
 				if (Transform.Value.ContainsNaN())
 				{
 					ensureMsgf(false, TEXT("Transform (%s) contains NaN with Value:[%s]"),
-						*Transforms->GetTypedSet()->GetName(ValueIndex).ToString(),
+						*Transforms->GetTypedSet().GetName(ValueIndex).ToString(),
 						*Transform.Value.ToString());
 				}
 				else if (!Transform.Value.IsRotationNormalized())
 				{
 					ensureMsgf(false, TEXT("Transform (%s) rotation not normalized with Rotation:[%s]"),
-						*Transforms->GetTypedSet()->GetName(ValueIndex).ToString(),
+						*Transforms->GetTypedSet().GetName(ValueIndex).ToString(),
 						*Transform.Value.GetRotation().ToString());
 				}
 			}
@@ -154,7 +154,7 @@ namespace UE::UAF::Transformers
 			while (FloatsPtr < FloatsPtrEnd)
 			{
 				ensureMsgf(!FMath::IsNaN(FloatsPtr->Value), TEXT("Float attribute (%s) contains NaN with Value:[%3.3f]"),
-					*Floats->GetTypedSet()->GetName(FAttributeSetIndex(FloatsPtr - Floats->GetData())).ToString(),
+					*Floats->GetTypedSet().GetName(FAttributeSetIndex(FloatsPtr - Floats->GetData())).ToString(),
 					FloatsPtr->Value);
 
 				FloatsPtr++;

@@ -20,9 +20,9 @@ namespace UE::UAF::Transformers
 		FValueBundle& Output)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		checkf(PrevSource.GetNamedSet() == CurrSource.GetNamedSet(), TEXT("All input collections must use the same named set"));
-		checkf(PrevSource.GetNamedSet() == PrevTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
-		checkf(PrevSource.GetNamedSet() == CurrTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
+		checkf(&PrevSource.GetNamedSet() == &CurrSource.GetNamedSet(), TEXT("All input collections must use the same named set"));
+		checkf(&PrevSource.GetNamedSet() == &PrevTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
+		checkf(&PrevSource.GetNamedSet() == &CurrTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
 		checkf(PrevSource.GetValueSpace() == CurrSource.GetValueSpace(), TEXT("All input collections must have matching value spaces: [%s] != [%s]"), *PrevSource.GetValueSpace().ToString(), *CurrSource.GetValueSpace().ToString());
 		checkf(PrevSource.GetValueSpace() == PrevTarget.GetValueSpace(), TEXT("All input collections must have matching value spaces: [%s] != [%s]"), *PrevSource.GetValueSpace().ToString(), *PrevTarget.GetValueSpace().ToString());
 		checkf(PrevSource.GetValueSpace() == CurrTarget.GetValueSpace(), TEXT("All input collections must have matching value spaces: [%s] != [%s]"), *PrevSource.GetValueSpace().ToString(), *CurrTarget.GetValueSpace().ToString());
@@ -275,7 +275,7 @@ namespace UE::UAF::Transformers
 			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrSource = CastChecked<FBoneTransformAnimationAttribute>(CurrSource);
 			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrTarget = CastChecked<FBoneTransformAnimationAttribute>(CurrTarget);
 
-			check(BoneTransformsCurrSource->GetTypedSet() == BoneTransformsCurrTarget->GetTypedSet());
+			check(&BoneTransformsCurrSource->GetTypedSet() == &BoneTransformsCurrTarget->GetTypedSet());
 			check(BoneTransformsCurrSource->Num() == BoneTransformsCurrTarget->Num());
 			check(BoneTransformsCurrSource->GetTransformType() == BoneTransformsCurrTarget->GetTransformType());
 			check(OutputMap == nullptr);
@@ -288,9 +288,9 @@ namespace UE::UAF::Transformers
 			
 			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
 
-			check(BoneTransformsPrevSource == nullptr || BoneTransformsCurrSource->GetTypedSet() == BoneTransformsPrevSource->GetTypedSet());
-			check(BoneTransformsPrevTarget == nullptr || BoneTransformsCurrSource->GetTypedSet() == BoneTransformsPrevTarget->GetTypedSet());
-			check(BoneTransformsCurrSource->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BoneTransformsPrevSource == nullptr || &BoneTransformsCurrSource->GetTypedSet() == &BoneTransformsPrevSource->GetTypedSet());
+			check(BoneTransformsPrevTarget == nullptr || &BoneTransformsCurrSource->GetTypedSet() == &BoneTransformsPrevTarget->GetTypedSet());
+			check(&BoneTransformsCurrSource->GetTypedSet() == &OutputBoneTransforms->GetTypedSet());
 			check(BoneTransformsPrevSource == nullptr || BoneTransformsCurrSource->Num() == BoneTransformsPrevSource->Num());
 			check(BoneTransformsPrevTarget == nullptr || BoneTransformsCurrSource->Num() == BoneTransformsPrevTarget->Num());
 			check(BoneTransformsCurrSource->Num() == OutputBoneTransforms->Num());
@@ -371,7 +371,7 @@ namespace UE::UAF::Transformers
 
 		void FInertialize_FloatAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(CurrSource->GetTypedSet() == CurrTarget->GetTypedSet());
+			check(&CurrSource->GetTypedSet() == &CurrTarget->GetTypedSet());
 			check(CurrSource->Num() == CurrTarget->Num());
 			check(OutputMap == nullptr);
 
@@ -500,7 +500,7 @@ namespace UE::UAF::Transformers
 
 		void FInertialize_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(CurrSource->GetTypedSet() == CurrTarget->GetTypedSet());
+			check(&CurrSource->GetTypedSet() == &CurrTarget->GetTypedSet());
 			check(CurrSource->Num() == CurrTarget->Num());
 			check(OutputMap == nullptr);
 
@@ -629,7 +629,7 @@ namespace UE::UAF::Transformers
 
 		void FInertialize_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(CurrSource->GetTypedSet() == CurrTarget->GetTypedSet());
+			check(&CurrSource->GetTypedSet() == &CurrTarget->GetTypedSet());
 			check(CurrSource->Num() == CurrTarget->Num());
 			check(OutputMap == nullptr);
 
@@ -758,7 +758,7 @@ namespace UE::UAF::Transformers
 
 		void FInertialize_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(CurrSource->GetTypedSet() == CurrTarget->GetTypedSet());
+			check(&CurrSource->GetTypedSet() == &CurrTarget->GetTypedSet());
 			check(CurrSource->Num() == CurrTarget->Num());
 			check(OutputMap == nullptr);
 

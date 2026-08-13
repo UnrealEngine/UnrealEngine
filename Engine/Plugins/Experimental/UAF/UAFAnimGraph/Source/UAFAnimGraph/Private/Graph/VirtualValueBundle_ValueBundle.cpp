@@ -12,7 +12,7 @@ const FAnimNextGraphLODPose* FVirtualValueBundle_ValueBundle::GetLODPose() const
 
 const FValueBundleHeap* FVirtualValueBundle_ValueBundle::GetValueBundle() const
 {
-	return &ValueBundle;
+	return ValueBundle.IsSet() ? &ValueBundle.GetValue() : nullptr;
 }
 
 }

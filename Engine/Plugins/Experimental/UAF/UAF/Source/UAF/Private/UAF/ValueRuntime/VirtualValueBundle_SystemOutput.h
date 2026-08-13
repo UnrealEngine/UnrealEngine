@@ -27,7 +27,6 @@ private:
 	void ReadSystemOutput() const;
 
 	mutable FAnimNextGraphLODPose CachedPose;
-	mutable FValueBundleHeap CachedValueBundle;
 	FUAFWeakSystemReference SystemReference;
 	mutable uint32 SerialNumber = 0;
 };

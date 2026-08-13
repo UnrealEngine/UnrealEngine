@@ -82,12 +82,12 @@ namespace UE::UAF
 		 * Initialize from a skeletal mesh and an attribute named set.
 		 * The named set provides the FAttributeTypedSet used for bone name -> FAttributeSetIndex lookups.
 		 */
-		void Init(const USkeletalMesh* SkeletalMesh, const FAttributeNamedSetPtr& NamedSet);
+		void Init(const USkeletalMesh* SkeletalMesh, const FAttributeNamedSet& NamedSet);
 
 	private:
-		void InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSetPtr& BoneTypedSet);
-		void InitDriverJointMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSetPtr& BoneTypedSet);
-		void InitCurveIndexMaps(const FAttributeTypedSetPtr& FloatTypedSet);
+		void InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSet& BoneTypedSet);
+		void InitDriverJointMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSet& BoneTypedSet);
+		void InitCurveIndexMaps(const FAttributeTypedSet* FloatTypedSet);
 	};
 } // namespace UE::UAF
 

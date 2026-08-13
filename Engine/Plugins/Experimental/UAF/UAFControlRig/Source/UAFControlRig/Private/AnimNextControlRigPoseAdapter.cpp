@@ -180,7 +180,7 @@ void FAnimNextControlRigPoseAdapter::CopyCurvesFrom(const TArray<FRigCurveElemen
 	// Bound curves come first
 	if (const TBoundValueMap<FFloatAnimationAttribute>* Curves = Pose.FindFloatCurves())
 	{
-		const FAttributeTypedSetPtr& TypedSet = Curves->GetTypedSet();
+		const FAttributeTypedSet& TypedSet = Curves->GetTypedSet();
 
 		const int32 NumBoundCurves = Curves->Num();
 		PoseCurveToHierarchyCurve.AddUninitialized(NumBoundCurves);
@@ -189,7 +189,7 @@ void FAnimNextControlRigPoseAdapter::CopyCurvesFrom(const TArray<FRigCurveElemen
 		{
 			PoseCurveToHierarchyCurve[CurveIndex] = INDEX_NONE;
 
-			const FName CurveName = TypedSet->GetName(CurveSetIndex);
+			const FName CurveName = TypedSet.GetName(CurveSetIndex);
 
 			// the index stored here is the sub index of the curve (the index of the curve within the list of curves)
 			if (const int32* IndexPtr = HierarchyCurveLookup.Find(CurveName))
@@ -537,13 +537,12 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(const TA
 	ElementIndexToPoseIndex.Reset();
 	PoseIndexToElementIndex.Reset();
 
-	const FAttributeNamedSetPtr& NamedSet = InPose.GetNamedSet();
-	FAttributeTypedSetPtr BonesTypedSet;
+	const FAttributeTypedSet* BonesTypedSet = nullptr;
 
 	int32 NumBonesInPose = 0;
 	if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = InPose.FindBoneTransforms())
 	{
-		BonesTypedSet = BoneTransforms->GetTypedSet();
+		BonesTypedSet = &BoneTransforms->GetTypedSet();
 		NumBonesInPose = BoneTransforms->Num();
 	}
 

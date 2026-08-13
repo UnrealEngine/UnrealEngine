@@ -27,7 +27,6 @@ private:
 	virtual const FValueBundleHeap* GetValueBundle() const override;
 
 	mutable FAnimNextGraphLODPose CachedPose;
-	mutable FValueBundleHeap CachedValueBundle;
 	TWeakObjectPtr<USkeletalMeshComponent> WeakSMC;
 };
 

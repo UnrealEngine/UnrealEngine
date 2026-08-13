@@ -38,9 +38,9 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FQuaternionAnimationAttribute::StaticStruct()), SetCGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		FAttributeNamedSetPtr SetA = Schema->FindNamedSet("SetA");
-		FAttributeNamedSetPtr SetB = Schema->FindNamedSet("SetB");
-		FAttributeNamedSetPtr SetC = Schema->FindNamedSet("SetC");
+		const FAttributeNamedSet& SetA = *Schema->FindNamedSet("SetA");
+		const FAttributeNamedSet& SetB = *Schema->FindNamedSet("SetB");
+		const FAttributeNamedSet& SetC = *Schema->FindNamedSet("SetC");
 
 		const FQuat QuatValueA = FQuat(0.0f, 1.0f, 2.0f, 0.0f);
 		const FQuat QuatValueB = FQuat(0.0f, 1.0f, 0.0f, 1.0f);

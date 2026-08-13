@@ -94,7 +94,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
+		const FAttributeNamedSet& SetA = *Schema->FindNamedSet(TEXT("SetA"));
 
 		const float BoundValue = 0.5f;
 		const float UnboundValue = 1.25f;
@@ -115,7 +115,7 @@ namespace UE::UAF::Tests
 			// Bound curve should land in the bound float map.
 			if (TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = OutputBundle.FindFloatCurves())
 			{
-				const FAttributeSetIndex Index = BoundFloats->GetTypedSet()->FindIndex(FName(TEXT("BoundCurve")));
+				const FAttributeSetIndex Index = BoundFloats->GetTypedSet().FindIndex(FName(TEXT("BoundCurve")));
 				CHECK_MESSAGE("Bound curve index resolves", Index.IsValid());
 				if (Index.IsValid())
 				{
@@ -158,7 +158,7 @@ namespace UE::UAF::Tests
 			// Bound curve should land in the bound float map.
 			if (TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = OutputBundle.FindFloatCurves())
 			{
-				const FAttributeSetIndex Index = BoundFloats->GetTypedSet()->FindIndex(FName(TEXT("BoundCurve")));
+				const FAttributeSetIndex Index = BoundFloats->GetTypedSet().FindIndex(FName(TEXT("BoundCurve")));
 				CHECK_MESSAGE("Bound curve index resolves", Index.IsValid());
 				if (Index.IsValid())
 				{
@@ -191,7 +191,7 @@ namespace UE::UAF::Tests
 			FPoseValueBundleHeap InputBundle(SetA);
 
 			TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = InputBundle.GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>());
-			const FAttributeSetIndex BoundIndex = BoundFloats->GetTypedSet()->FindIndex(FName(TEXT("BoundCurve")));
+			const FAttributeSetIndex BoundIndex = BoundFloats->GetTypedSet().FindIndex(FName(TEXT("BoundCurve")));
 			BoundFloats->SetValue(BoundIndex, FFloatAnimationAttribute{ BoundValue });
 
 			TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = InputBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
@@ -220,7 +220,7 @@ namespace UE::UAF::Tests
 			FPoseValueBundleStack InputBundle(SetA);
 
 			TBoundValueMap<FFloatAnimationAttribute>* BoundFloats = InputBundle.GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>());
-			const FAttributeSetIndex BoundIndex = BoundFloats->GetTypedSet()->FindIndex(FName(TEXT("BoundCurve")));
+			const FAttributeSetIndex BoundIndex = BoundFloats->GetTypedSet().FindIndex(FName(TEXT("BoundCurve")));
 			BoundFloats->SetValue(BoundIndex, FFloatAnimationAttribute{ BoundValue });
 
 			TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = InputBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
@@ -261,7 +261,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundVec"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
+		const FAttributeNamedSet& SetA = *Schema->FindNamedSet(TEXT("SetA"));
 
 		const FVector BoundVecValue(1.0, 2.0, 3.0);
 		const FVector UnboundVecValue(10.0, 20.0, 30.0);
@@ -292,7 +292,7 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bound vec map exists", BoundVecs != nullptr);
 			if (BoundVecs != nullptr)
 			{
-				const FAttributeSetIndex Index = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
+				const FAttributeSetIndex Index = BoundVecs->GetTypedSet().FindIndex(FName(TEXT("BoundVec")));
 				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
 				if (Index.IsValid())
 				{
@@ -335,7 +335,7 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bound vec map exists", BoundVecs != nullptr);
 			if (BoundVecs != nullptr)
 			{
-				const FAttributeSetIndex Index = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
+				const FAttributeSetIndex Index = BoundVecs->GetTypedSet().FindIndex(FName(TEXT("BoundVec")));
 				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
 				if (Index.IsValid())
 				{
@@ -378,7 +378,7 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bound vec map exists", BoundVecs != nullptr);
 			if (BoundVecs != nullptr)
 			{
-				const FAttributeSetIndex Index = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
+				const FAttributeSetIndex Index = BoundVecs->GetTypedSet().FindIndex(FName(TEXT("BoundVec")));
 				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
 				if (Index.IsValid())
 				{
@@ -408,7 +408,7 @@ namespace UE::UAF::Tests
 			FPoseValueBundleStack InputBundle(SetA);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = InputBundle.GetBoundValueMaps().FindOrAdd<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
-			const FAttributeSetIndex BoundIndex = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
+			const FAttributeSetIndex BoundIndex = BoundVecs->GetTypedSet().FindIndex(FName(TEXT("BoundVec")));
 			FVectorAnimationAttribute BoundAttr;
 			BoundAttr.Value = BoundVecValue;
 			BoundVecs->SetValue(BoundIndex, BoundAttr);
@@ -443,7 +443,7 @@ namespace UE::UAF::Tests
 			FPoseValueBundleHeap InputBundle(SetA);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = InputBundle.GetBoundValueMaps().FindOrAdd<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
-			const FAttributeSetIndex BoundIndex = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
+			const FAttributeSetIndex BoundIndex = BoundVecs->GetTypedSet().FindIndex(FName(TEXT("BoundVec")));
 			FVectorAnimationAttribute BoundAttr;
 			BoundAttr.Value = BoundVecValue;
 			BoundVecs->SetValue(BoundIndex, BoundAttr);
@@ -478,7 +478,7 @@ namespace UE::UAF::Tests
 			FPoseValueBundleHeap InputBundle(SetA);
 
 			TBoundValueMap<FVectorAnimationAttribute>* BoundVecs = InputBundle.GetBoundValueMaps().FindOrAdd<FVectorAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FVectorAnimationAttribute>());
-			const FAttributeSetIndex BoundIndex = BoundVecs->GetTypedSet()->FindIndex(FName(TEXT("BoundVec")));
+			const FAttributeSetIndex BoundIndex = BoundVecs->GetTypedSet().FindIndex(FName(TEXT("BoundVec")));
 			FVectorAnimationAttribute BoundAttr;
 			BoundAttr.Value = BoundVecValue;
 			BoundVecs->SetValue(BoundIndex, BoundAttr);
@@ -536,7 +536,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddBoneToSet(TEXT("ChildA"), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
+		const FAttributeNamedSet& SetA = *Schema->FindNamedSet(TEXT("SetA"));
 
 		// Build a minimal reference pose covering the three bones at LOD 0.
 		USkeleton* Skeleton = const_cast<USkeleton*>(SetBinding->GetSkeleton().Get());
@@ -565,16 +565,16 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bone transforms map exists", BoneTransforms != nullptr);
 			if (BoneTransforms != nullptr)
 			{
-				const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
+				const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
 
-				const FAttributeSetIndex RootIndex = TypedSet->FindIndex(FName(TEXT("Root")));
+				const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
 				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
 				if (RootIndex.IsValid())
 				{
 					CHECK_MESSAGE("Root transform copied", BoneTransforms->GetValue(RootIndex).Value.Equals(RootTransform));
 				}
 
-				const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
+				const FAttributeSetIndex ChildAIndex = TypedSet.FindIndex(FName(TEXT("ChildA")));
 				CHECK_MESSAGE("ChildA index valid", ChildAIndex.IsValid());
 				if (ChildAIndex.IsValid())
 				{
@@ -582,7 +582,7 @@ namespace UE::UAF::Tests
 				}
 
 				// ChildB was not bound to the set, so it should not appear.
-				const FAttributeSetIndex ChildBIndex = TypedSet->FindIndex(FName(TEXT("ChildB")));
+				const FAttributeSetIndex ChildBIndex = TypedSet.FindIndex(FName(TEXT("ChildB")));
 				CHECK_MESSAGE("ChildB is not bound to SetA", !ChildBIndex.IsValid());
 			}
 		}
@@ -607,16 +607,16 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bone transforms map exists", BoneTransforms != nullptr);
 			if (BoneTransforms != nullptr)
 			{
-				const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
+				const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
 
-				const FAttributeSetIndex RootIndex = TypedSet->FindIndex(FName(TEXT("Root")));
+				const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
 				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
 				if (RootIndex.IsValid())
 				{
 					CHECK_MESSAGE("Root transform copied", BoneTransforms->GetValue(RootIndex).Value.Equals(RootTransform));
 				}
 
-				const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
+				const FAttributeSetIndex ChildAIndex = TypedSet.FindIndex(FName(TEXT("ChildA")));
 				CHECK_MESSAGE("ChildA index valid", ChildAIndex.IsValid());
 				if (ChildAIndex.IsValid())
 				{
@@ -624,7 +624,7 @@ namespace UE::UAF::Tests
 				}
 
 				// ChildB was not bound to the set, so it should not appear.
-				const FAttributeSetIndex ChildBIndex = TypedSet->FindIndex(FName(TEXT("ChildB")));
+				const FAttributeSetIndex ChildBIndex = TypedSet.FindIndex(FName(TEXT("ChildB")));
 				CHECK_MESSAGE("ChildB is not bound to SetA", !ChildBIndex.IsValid());
 			}
 		}
@@ -643,9 +643,9 @@ namespace UE::UAF::Tests
 				return;
 			}
 
-			const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
-			const FAttributeSetIndex RootIndex = TypedSet->FindIndex(FName(TEXT("Root")));
-			const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
+			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+			const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
+			const FAttributeSetIndex ChildAIndex = TypedSet.FindIndex(FName(TEXT("ChildA")));
 
 			FBoneTransformAnimationAttribute RootAttr; RootAttr.Value = RootTransform;
 			FBoneTransformAnimationAttribute ChildAAttr; ChildAAttr.Value = ChildATransform;
@@ -684,9 +684,9 @@ namespace UE::UAF::Tests
 				return;
 			}
 
-			const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
-			const FAttributeSetIndex RootIndex = TypedSet->FindIndex(FName(TEXT("Root")));
-			const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
+			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+			const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
+			const FAttributeSetIndex ChildAIndex = TypedSet.FindIndex(FName(TEXT("ChildA")));
 
 			FBoneTransformAnimationAttribute RootAttr; RootAttr.Value = RootTransform;
 			FBoneTransformAnimationAttribute ChildAAttr; ChildAAttr.Value = ChildATransform;

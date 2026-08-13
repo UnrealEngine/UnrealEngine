@@ -7,16 +7,20 @@
 
 namespace UE::UAF
 {
-	FAttributeTypedSet::FAttributeTypedSet() = default;
-
-	FAttributeNamedSetPtr FAttributeTypedSet::GetNamedSet() const
+	FAttributeTypedSet::FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType)
+		: Type(InType)
+		, NamedSet(InNamedSet)
 	{
-		return FAttributeNamedSetPtr(NamedSet);
 	}
 
-	const UUAFAttributeSchema* FAttributeTypedSet::GetSchema() const
+	const FAttributeNamedSet& FAttributeTypedSet::GetNamedSet() const
 	{
-		return Owner;
+		return NamedSet;
+	}
+
+	TNonNullPtr<const UUAFAttributeSchema> FAttributeTypedSet::GetSchema() const
+	{
+		return NamedSet.GetSchema();
 	}
 
 	UScriptStruct* FAttributeTypedSet::GetType() const
@@ -26,7 +30,7 @@ namespace UE::UAF
 
 	int32 FAttributeTypedSet::GetLOD() const
 	{
-		return NamedSet->GetLOD();
+		return NamedSet.GetLOD();
 	}
 
 	int32 FAttributeTypedSet::Num() const
@@ -36,7 +40,7 @@ namespace UE::UAF
 
 	int32 FAttributeTypedSet::NumLODs() const
 	{
-		return NamedSet->SetNumLODs;
+		return NamedSet.SetNumLODs;
 	}
 
 	bool FAttributeTypedSet::IsEmpty() const
@@ -44,18 +48,16 @@ namespace UE::UAF
 		return AttributeKeys.IsEmpty();
 	}
 
-	FAttributeTypedSetPtr FAttributeTypedSet::AtLOD(int32 LOD) const
+	const FAttributeTypedSet* FAttributeTypedSet::AtLOD(int32 LOD) const
 	{
-		if (LOD < 0 || LOD >= NamedSet->SetNumLODs)
+		if (LOD < 0 || LOD >= NamedSet.SetNumLODs)
 		{
 			// Invalid LOD requested
-			return FAttributeTypedSetPtr();
+			return nullptr;
 		}
 
-		const FAttributeTypedSet* FirstLOD = this - NamedSet->LOD;
-		const FAttributeTypedSet* DesiredLOD = FirstLOD + LOD;
-
-		return FAttributeTypedSetPtr(DesiredLOD);
+		const FAttributeTypedSet* FirstLOD = this - NamedSet.LOD;
+		return FirstLOD + LOD;
 	}
 
 	FAttributeSetKey FAttributeTypedSet::FindKey(FName AttributeName) const
@@ -137,7 +139,7 @@ namespace UE::UAF
 	FAttributeBindingIndex FAttributeTypedSet::FindBindingIndex(FName AttributeName) const
 	{
 		// TODO: Store an array view of the attribute names directly within each typed set
-		return Owner->FindBindingIndex(AttributeName, Type);
+		return GetSchema()->FindBindingIndex(AttributeName, Type);
 	}
 
 	FAttributeSetIndex FAttributeTypedSet::GetIndex(FAttributeBindingIndex BindingIndex) const
@@ -210,15 +212,6 @@ namespace UE::UAF
 		if (NumAttributes == 0)
 		{
 			return;	// Nothing to do, no need to reset
-		}
-
-		Type = SetAttributes[0].Type;
-
-		if (Type == nullptr)
-		{
-			// Invalid attribute type
-			Reset();
-			return;
 		}
 
 		// Temporary since we don't retain the source attribute list

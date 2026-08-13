@@ -20,11 +20,7 @@ namespace UE::UAF
 		// @TODO: Consider moving this utility method to a shared place. Avoiding for now to keep change smaller.
 		static FName ResolveBoneLabelBoneName(const FUAFAnimOpValueEvaluationContext& EvaluationContext, const FUAFLabelBinding& InLabelBinding)
 		{
-			const UAbstractSkeletonLabelBinding* LabelBinding = EvaluationContext.GetLabelBinding();
-			if (LabelBinding == nullptr)
-			{
-				return NAME_None;
-			}
+			const TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding = EvaluationContext.GetLabelBinding();
 
 			const TOptional<FAbstractSkeleton_LabelBinding> BindingDesc = LabelBinding->FindBinding(InLabelBinding.LabelReference);
 			if (!BindingDesc.IsSet())
@@ -221,7 +217,7 @@ namespace UE::UAF
 			ValueBundle.InitWithValueSpace(ValueSpace, AnimOpEvaluationContext.GetBoneTransformType());
 
 			// Coerce for now
-			FEvaluationTaskContext VMContext(AnimOpEvaluationContext.GetSetBinding(), AnimOpEvaluationContext.GetSkeletalMesh(), AnimOpEvaluationContext.GetNamedSet()->GetName());
+			FEvaluationTaskContext VMContext(AnimOpEvaluationContext.GetSetBinding(), AnimOpEvaluationContext.GetSkeletalMesh(), AnimOpEvaluationContext.GetNamedSet().GetName());
 
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, ValueBundle, bUseRawData);
 			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, VMContext, ValueBundle, bUseRawData);
@@ -230,8 +226,8 @@ namespace UE::UAF
 			// If the sequence has root motion enabled, extract it into its own attribute
 			if (AnimSequence->HasRootMotion())
 			{
-				FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-				if (FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+				const FAttributeNamedSet& NamedSet = ValueBundle.GetNamedSet();
+				if (const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>())
 				{
 					// AttributeName: RootMotionDelta
 					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))

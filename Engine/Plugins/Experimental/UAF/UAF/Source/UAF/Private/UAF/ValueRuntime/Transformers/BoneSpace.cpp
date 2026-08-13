@@ -28,13 +28,13 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
 		for (FAttributeSetIndex BoneSetIndex(1); BoneSetIndex < NumBones; ++BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -74,14 +74,14 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
 		// Iterate backwards since we need the parent transforms intact
 		for (FAttributeSetIndex BoneSetIndex(NumBones - 1); BoneSetIndex > 0; --BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -126,13 +126,13 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
 		for (FAttributeSetIndex BoneSetIndex(1); BoneSetIndex < NumBones; ++BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -186,14 +186,14 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
 		// Iterate backwards since we need the parent transforms intact
 		for (FAttributeSetIndex BoneSetIndex(NumBones - 1); BoneSetIndex > 0; --BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -238,7 +238,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		const FBoneTransformAnimationAttribute Identity{ FTransform::Identity };
@@ -246,7 +246,7 @@ namespace UE::UAF::Transformers
 		// Root is equivalent in both spaces, skip it
 		for (FAttributeSetIndex BoneSetIndex(1); BoneSetIndex < NumBones; ++BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -300,7 +300,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		const FBoneTransformAnimationAttribute Identity{ FTransform::Identity };
@@ -309,7 +309,7 @@ namespace UE::UAF::Transformers
 		// Iterate backwards since we need the parent transforms intact
 		for (FAttributeSetIndex BoneSetIndex(NumBones - 1); BoneSetIndex > 0; --BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -353,13 +353,13 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
 		for (FAttributeSetIndex BoneSetIndex(1); BoneSetIndex < NumBones; ++BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
@@ -412,14 +412,14 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
 		// Iterate backwards since we need the parent transforms intact
 		for (FAttributeSetIndex BoneSetIndex(NumBones - 1); BoneSetIndex > 0; --BoneSetIndex)
 		{
-			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
+			const FAttributeSetIndex ParentBoneSetIndex = BoneSet.GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
 				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);

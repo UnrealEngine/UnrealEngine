@@ -81,13 +81,15 @@ namespace UE::UAF
 		// The source/target pairing this data was built for, used for cache validation
 		const void* SourceId = nullptr;
 		TWeakObjectPtr<const USkeletalMesh> SourceMesh;
-		FAttributeNamedSetPtr TargetNamedSet;
+
+		// Null until this data has been built
+		const FAttributeNamedSet* TargetNamedSet = nullptr;
 
 		// Returns whether this data was built for the specified source/target pairing
-		[[nodiscard]] UE_API bool IsBuiltFor(const FReferencePose& InSourceRefPose, const FAttributeNamedSetPtr& InTargetNamedSet) const;
+		[[nodiscard]] UE_API bool IsBuiltFor(const FReferencePose& InSourceRefPose, const FAttributeNamedSet& InTargetNamedSet) const;
 
 		// Returns whether this data was built for the specified source/target named set pairing
-		[[nodiscard]] UE_API bool IsBuiltFor(const FAttributeNamedSetPtr& InSourceNamedSet, const FAttributeNamedSetPtr& InTargetNamedSet) const;
+		[[nodiscard]] UE_API bool IsBuiltFor(const FAttributeNamedSet& InSourceNamedSet, const FAttributeNamedSet& InTargetNamedSet) const;
 
 		UE_API void Reset();
 	};
@@ -113,7 +115,7 @@ namespace UE::UAF
 		 */
 		static UE_API void BuildRetargetData(
 			const FReferencePose& SourceRefPose,
-			const FAttributeNamedSetPtr& TargetNamedSet,
+			const FAttributeNamedSet& TargetNamedSet,
 			FPoseValueBundleRetargetData& OutData);
 
 		/**
@@ -124,8 +126,8 @@ namespace UE::UAF
 		 * @param OutData           Receives the per-mode retargeting pairs.
 		 */
 		static UE_API void BuildRetargetData(
-			const FAttributeNamedSetPtr& SourceNamedSet,
-			const FAttributeNamedSetPtr& TargetNamedSet,
+			const FAttributeNamedSet& SourceNamedSet,
+			const FAttributeNamedSet& TargetNamedSet,
 			FPoseValueBundleRetargetData& OutData);
 
 		/**

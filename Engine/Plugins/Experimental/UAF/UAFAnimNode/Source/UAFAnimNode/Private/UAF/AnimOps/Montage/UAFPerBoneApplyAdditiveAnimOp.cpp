@@ -72,7 +72,7 @@ namespace UE::UAF
 		}
 
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		check(Base.GetNamedSet() == Additive.GetNamedSet());
+		check(&Base.GetNamedSet() == &Additive.GetNamedSet());
 
 		// If our additive input is in mesh rotation space, we ensure our base is in that space as well
 		bool bHasToConvertBaseToMeshSpace = false;

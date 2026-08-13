@@ -20,9 +20,9 @@ namespace UE::UAF::Transformers
 		FValueBundle& Output)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		checkf(PrevSource.GetNamedSet() == CurrSource.GetNamedSet(), TEXT("All input collections must use the same named set"));
-		checkf(PrevSource.GetNamedSet() == PrevTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
-		checkf(PrevSource.GetNamedSet() == CurrTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
+		checkf(&PrevSource.GetNamedSet() == &CurrSource.GetNamedSet(), TEXT("All input collections must use the same named set"));
+		checkf(&PrevSource.GetNamedSet() == &PrevTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
+		checkf(&PrevSource.GetNamedSet() == &CurrTarget.GetNamedSet(), TEXT("All input collections must use the same named set"));
 		checkf(PrevSource.GetValueSpace() == CurrSource.GetValueSpace(), TEXT("All input collections must have matching value spaces: [%s] != [%s]"), *PrevSource.GetValueSpace().ToString(), *CurrSource.GetValueSpace().ToString());
 		checkf(PrevSource.GetValueSpace() == PrevTarget.GetValueSpace(), TEXT("All input collections must have matching value spaces: [%s] != [%s]"), *PrevSource.GetValueSpace().ToString(), *PrevTarget.GetValueSpace().ToString());
 		checkf(PrevSource.GetValueSpace() == CurrTarget.GetValueSpace(), TEXT("All input collections must have matching value spaces: [%s] != [%s]"), *PrevSource.GetValueSpace().ToString(), *CurrTarget.GetValueSpace().ToString());
@@ -489,7 +489,7 @@ namespace UE::UAF::Transformers
 			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevSource = CastChecked<FBoneTransformAnimationAttribute>(PrevSource);
 			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrSource = CastChecked<FBoneTransformAnimationAttribute>(CurrSource);
 
-			check(BoneTransformsPrevSource->GetTypedSet() == BoneTransformsCurrSource->GetTypedSet());
+			check(&BoneTransformsPrevSource->GetTypedSet() == &BoneTransformsCurrSource->GetTypedSet());
 			check(BoneTransformsPrevSource->Num() == BoneTransformsCurrSource->Num());
 			check(BoneTransformsPrevSource->GetTransformType() == BoneTransformsCurrSource->GetTransformType());
 			check(OutputMap == nullptr);
@@ -502,9 +502,9 @@ namespace UE::UAF::Transformers
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
 
-			check(BoneTransformsPrevTarget == nullptr || BoneTransformsPrevSource->GetTypedSet() == BoneTransformsPrevTarget->GetTypedSet());
-			check(BoneTransformsCurrTarget == nullptr || BoneTransformsPrevSource->GetTypedSet() == BoneTransformsCurrTarget->GetTypedSet());
-			check(BoneTransformsPrevSource->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BoneTransformsPrevTarget == nullptr || &BoneTransformsPrevSource->GetTypedSet() == &BoneTransformsPrevTarget->GetTypedSet());
+			check(BoneTransformsCurrTarget == nullptr || &BoneTransformsPrevSource->GetTypedSet() == &BoneTransformsCurrTarget->GetTypedSet());
+			check(&BoneTransformsPrevSource->GetTypedSet() == &OutputBoneTransforms->GetTypedSet());
 			check(BoneTransformsPrevTarget == nullptr || BoneTransformsPrevSource->Num() == BoneTransformsPrevTarget->Num());
 			check(BoneTransformsCurrTarget == nullptr || BoneTransformsPrevSource->Num() == BoneTransformsCurrTarget->Num());
 			check(BoneTransformsPrevSource->Num() == OutputBoneTransforms->Num());
@@ -593,7 +593,7 @@ namespace UE::UAF::Transformers
 		{
 			// For Float Attributes we do a simple extrapolation even for ExtrapolateTowards because we don't know what the value represents so we don't know the correct threshold.
 
-			check(PrevSource->GetTypedSet() == CurrSource->GetTypedSet());
+			check(&PrevSource->GetTypedSet() == &CurrSource->GetTypedSet());
 			check(PrevSource->Num() == CurrSource->Num());
 			check(OutputMap == nullptr);
 
@@ -676,7 +676,7 @@ namespace UE::UAF::Transformers
 
 		void FExtrapolateTowards_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const FExtrapolateTowardsSettings& Settings, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(PrevSource->GetTypedSet() == CurrSource->GetTypedSet());
+			check(&PrevSource->GetTypedSet() == &CurrSource->GetTypedSet());
 			check(PrevSource->Num() == CurrSource->Num());
 			check(OutputMap == nullptr);
 
@@ -810,7 +810,7 @@ namespace UE::UAF::Transformers
 		{
 			// For Vector Attributes we do a simple extrapolation even for ExtrapolateTowards because we don't know what the value represents so we don't know the correct threshold.
 
-			check(PrevSource->GetTypedSet() == CurrSource->GetTypedSet());
+			check(&PrevSource->GetTypedSet() == &CurrSource->GetTypedSet());
 			check(PrevSource->Num() == CurrSource->Num());
 			check(OutputMap == nullptr);
 
@@ -879,7 +879,7 @@ namespace UE::UAF::Transformers
 
 		void FExtrapolateTowards_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const FExtrapolateTowardsSettings& Settings, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(PrevSource->GetTypedSet() == CurrSource->GetTypedSet());
+			check(&PrevSource->GetTypedSet() == &CurrSource->GetTypedSet());
 			check(PrevSource->Num() == CurrSource->Num());
 			check(OutputMap == nullptr);
 

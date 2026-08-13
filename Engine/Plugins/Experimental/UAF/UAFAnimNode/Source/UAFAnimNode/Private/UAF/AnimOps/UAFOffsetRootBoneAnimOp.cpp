@@ -110,15 +110,11 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		return;
 	}
 	
-	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();
-	if (!NamedSet.IsValid())
-	{
-		return;
-	}
+	const FAttributeNamedSet& NamedSet = ValueBundle->Get().GetNamedSet();
 
 	// --- Read root bone transform ---
-	FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
-	if (!BoneTypedSet.IsValid())
+	const FAttributeTypedSet* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+	if (BoneTypedSet == nullptr)
 	{
 		return;
 	}
@@ -141,7 +137,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	// --- Read root motion delta ---
 	FTransform RootMotionTransformDelta = FTransform::Identity;
 	bool bHasRootMotion = false;
-	if (FAttributeTypedSetPtr RootMotionTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+	if (const FAttributeTypedSet* RootMotionTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>())
 	{
 		const FAttributeSetIndex RootMotionSetIndex = RootMotionTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 		if (RootMotionSetIndex.IsValid())

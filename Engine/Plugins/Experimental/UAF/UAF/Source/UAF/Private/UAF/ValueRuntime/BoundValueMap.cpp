@@ -4,17 +4,14 @@
 
 namespace UE::UAF
 {
-	FBoundValueMap::FBoundValueMap() = default;
-
 	FBoundValueMap::FBoundValueMap(const FConstructArgs& Args, int32 InAllocatedSize)
-		: TypedSet(Args.TypedSet)
+		: TypedSet(&Args.TypedSet)
 		, ValueTypeStruct(Args.ValueType)
 		, AllocatedSize(InAllocatedSize)
 		, NumValues(0)
 		, ValuesPtr(nullptr)
 		, ReallocFun(Args.ReallocFun)
 	{
-		check(Args.TypedSet.IsValid());
 		check(Args.ReallocFun != nullptr);
 	}
 
@@ -33,14 +30,14 @@ namespace UE::UAF
 		return NumValues;
 	}
 
-	const FAttributeTypedSetPtr& FBoundValueMap::GetTypedSet() const
+	const FAttributeTypedSet& FBoundValueMap::GetTypedSet() const
 	{
-		return TypedSet;
+		return *TypedSet;
 	}
 
 	UScriptStruct* FBoundValueMap::GetAttributeType() const
 	{
-		return TypedSet ? TypedSet->GetType() : nullptr;
+		return TypedSet->GetType();
 	}
 
 	UScriptStruct* FBoundValueMap::GetValueType() const
@@ -50,7 +47,7 @@ namespace UE::UAF
 
 	FAttributeMappingKey FBoundValueMap::GetMappingKey() const
 	{
-		return TypedSet ? FAttributeMappingKey(TypedSet->GetType(), ValueTypeStruct) : FAttributeMappingKey();
+		return FAttributeMappingKey(TypedSet->GetType(), ValueTypeStruct);
 	}
 
 	int32 FBoundValueMap::GetAllocatedSize() const

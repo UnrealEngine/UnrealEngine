@@ -3,11 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/Attributes/AttributeBindingIndex.h"
 #include "UAF/Attributes/AttributeDescription.h"
 #include "UAF/Attributes/AttributeSetIndex.h"
 #include "UAF/Attributes/AttributeSetKey.h"
-#include "UAF/Attributes/AttributeSetPtr.h"
 
 #define UE_API UAF_API
 
@@ -22,11 +22,13 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FAttributeTypedSet);	// We disallow copy/move semantics
 
+		FAttributeTypedSet() = delete;
+
 		// Returns the named set this typed set is part of
-		[[nodiscard]] UE_API FAttributeNamedSetPtr GetNamedSet() const;
+		[[nodiscard]] UE_API const FAttributeNamedSet& GetNamedSet() const;
 
 		// Returns the schema that owns this typed set
-		[[nodiscard]] UE_API const UUAFAttributeSchema* GetSchema() const;
+		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetSchema() const;
 
 		// Returns the type of attributes held in this set, O(1)
 		[[nodiscard]] UE_API UScriptStruct* GetType() const;
@@ -45,7 +47,7 @@ namespace UE::UAF
 
 		// Returns the typed set of the same type at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid
-		[[nodiscard]] UE_API FAttributeTypedSetPtr AtLOD(int32 LOD) const;
+		[[nodiscard]] UE_API const FAttributeTypedSet* AtLOD(int32 LOD) const;
 
 		// Searches for an attribute set key using an attribute name, O(logN)
 		// Returns an invalid key if the attribute isn't found within the set
@@ -91,18 +93,15 @@ namespace UE::UAF
 		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
 
 	private:
-		FAttributeTypedSet();
+		FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType);
 		void Init(TConstArrayView<FAttributeDescription> SetAttributes, TConstArrayView<FName> BindingAttributes);
 		void Reset();
 
-		// The type that attributes in this set have
-		UScriptStruct* Type = nullptr;
+		// The type that attributes in this set have, never null
+		UScriptStruct* Type;
 
-		// The schema that owns our memory
-		UUAFAttributeSchema* Owner = nullptr;
-
-		// The named set that contains us
-		FAttributeNamedSet* NamedSet = nullptr;
+		// The named set that contains us, we reach the owning schema through it
+		FAttributeNamedSet& NamedSet;
 
 		// Sorted list of attribute names, maps a name to its attribute index
 		TArray<TTuple<FName, uint16>> AttributeNameToIndexMap;

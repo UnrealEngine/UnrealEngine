@@ -77,20 +77,20 @@ namespace UE::UAF::Tests
 		}
 
 		{
-			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
-			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
+			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
-			FBoundMapCollectionHeap Collection(FullBodySet);
+			FBoundMapCollectionHeap Collection(*FullBodySet);
 
 			CHECK_MESSAGE("Attribute collection should be empty", Collection.IsEmpty());
-			CHECK_MESSAGE("Unexpected named set", Collection.GetNamedSet() == FullBodySet);
+			CHECK_MESSAGE("Unexpected named set", &Collection.GetNamedSet() == FullBodySet);
 
 			FAttributeMappingKey FloatToFloatKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FFloatAnimationAttribute>();
 			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap = Collection.Add<FFloatAnimationAttribute>(FloatToFloatKey);
 			REQUIRE_MESSAGE("Float->Float map should be valid", FloatToFloatMap != nullptr);
 
 			FAttributeMappingKey FloatToIntegerKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FIntegerAnimationAttribute>();
-			TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMap = MakeBoundValueMap<FIntegerAnimationAttribute>(FBoundValueMap::FConstructArgs(FullBodySet->FindTypedSet<FFloatAnimationAttribute>(), FIntegerAnimationAttribute::StaticStruct(), Collection.GetAllocator()));
+			TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMap = MakeBoundValueMap<FIntegerAnimationAttribute>(FBoundValueMap::FConstructArgs(*FullBodySet->FindTypedSet<FFloatAnimationAttribute>(), FIntegerAnimationAttribute::StaticStruct(), Collection.GetAllocator()));
 			REQUIRE_MESSAGE("Float->Integer map should be valid", FloatToIntegerMap != nullptr);
 			bool bAdded = Collection.Add(FloatToIntegerMap);
 			REQUIRE_MESSAGE("Float->Integer map should be added", bAdded);
@@ -164,7 +164,7 @@ namespace UE::UAF::Tests
 
 			// Append
 			{
-				FBoundMapCollectionHeap CollectionCopy(FullBodySet);
+				FBoundMapCollectionHeap CollectionCopy(*FullBodySet);
 
 				for (auto It = Collection.CreateConstIterator(); It; ++It)
 				{
@@ -197,11 +197,11 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Map instances should be duplicated", TransformToTransformMap != TransformToTransformMapCopy);
 				CHECK_MESSAGE("Map instances should be duplicated", TransformToFloatMap != TransformToFloatMapCopy);
 
-				CHECK_MESSAGE("Typed set mismatched", FloatToFloatMap->GetTypedSet() == FloatToFloatMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", FloatToIntegerMap->GetTypedSet() == FloatToIntegerMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", FloatToStringMap->GetTypedSet() == FloatToStringMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", TransformToTransformMap->GetTypedSet() == TransformToTransformMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", TransformToFloatMap->GetTypedSet() == TransformToFloatMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToFloatMap->GetTypedSet() == &FloatToFloatMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToIntegerMap->GetTypedSet() == &FloatToIntegerMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToStringMap->GetTypedSet() == &FloatToStringMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &TransformToTransformMap->GetTypedSet() == &TransformToTransformMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &TransformToFloatMap->GetTypedSet() == &TransformToFloatMapCopy->GetTypedSet());
 			}
 
 			// Copy constructor
@@ -232,11 +232,11 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Map instances should be duplicated", TransformToTransformMap != TransformToTransformMapCopy);
 				CHECK_MESSAGE("Map instances should be duplicated", TransformToFloatMap != TransformToFloatMapCopy);
 
-				CHECK_MESSAGE("Typed set mismatched", FloatToFloatMap->GetTypedSet() == FloatToFloatMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", FloatToIntegerMap->GetTypedSet() == FloatToIntegerMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", FloatToStringMap->GetTypedSet() == FloatToStringMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", TransformToTransformMap->GetTypedSet() == TransformToTransformMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", TransformToFloatMap->GetTypedSet() == TransformToFloatMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToFloatMap->GetTypedSet() == &FloatToFloatMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToIntegerMap->GetTypedSet() == &FloatToIntegerMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToStringMap->GetTypedSet() == &FloatToStringMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &TransformToTransformMap->GetTypedSet() == &TransformToTransformMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &TransformToFloatMap->GetTypedSet() == &TransformToFloatMapCopy->GetTypedSet());
 
 				// Move constructor
 				{
@@ -271,7 +271,7 @@ namespace UE::UAF::Tests
 
 			// Copy assignment
 			{
-				FBoundMapCollectionHeap CollectionCopy;
+				FBoundMapCollectionHeap CollectionCopy(*FullBodySet);
 				CollectionCopy = Collection;
 
 				CHECK_MESSAGE("Collection should not be empty", CollectionCopy.IsEmpty() == Collection.IsEmpty());
@@ -298,15 +298,15 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Map instances should be duplicated", TransformToTransformMap != TransformToTransformMapCopy);
 				CHECK_MESSAGE("Map instances should be duplicated", TransformToFloatMap != TransformToFloatMapCopy);
 
-				CHECK_MESSAGE("Typed set mismatched", FloatToFloatMap->GetTypedSet() == FloatToFloatMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", FloatToIntegerMap->GetTypedSet() == FloatToIntegerMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", FloatToStringMap->GetTypedSet() == FloatToStringMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", TransformToTransformMap->GetTypedSet() == TransformToTransformMapCopy->GetTypedSet());
-				CHECK_MESSAGE("Typed set mismatched", TransformToFloatMap->GetTypedSet() == TransformToFloatMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToFloatMap->GetTypedSet() == &FloatToFloatMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToIntegerMap->GetTypedSet() == &FloatToIntegerMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &FloatToStringMap->GetTypedSet() == &FloatToStringMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &TransformToTransformMap->GetTypedSet() == &TransformToTransformMapCopy->GetTypedSet());
+				CHECK_MESSAGE("Typed set mismatched", &TransformToFloatMap->GetTypedSet() == &TransformToFloatMapCopy->GetTypedSet());
 
 				// Move assignment
 				{
-					FBoundMapCollectionHeap CollectionMoved;
+					FBoundMapCollectionHeap CollectionMoved(*FullBodySet);
 					CollectionMoved = MoveTemp(CollectionCopy);
 
 					CHECK_MESSAGE("Collection should be empty", CollectionCopy.IsEmpty());
@@ -351,11 +351,11 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Iterator should be sorted", IteratorSortedByPredicate(Collection.CreateIterator(), GetSetMapKeyProjection, TLess<FAttributeMappingKey>()));
 				CHECK_MESSAGE("Iterator should be sorted", IteratorSortedByPredicate(Collection.CreateConstIterator(), GetSetMapKeyProjectionConst, TLess<FAttributeMappingKey>()));
 
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), FloatToFloatMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjection));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), FloatToIntegerMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjection));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), FloatToStringMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjection));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), TransformToTransformMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjection));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), TransformToFloatMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjection));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), FloatToFloatMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjection));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), FloatToIntegerMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjection));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), FloatToStringMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjection));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), TransformToTransformMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjection));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateIterator(), TransformToFloatMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjection));
 
 				CHECK_MESSAGE("Iterator did not contain expected set map", FindWithBy(Collection.CreateIterator(), FloatToFloatMap, GetSetMapProjection));
 				CHECK_MESSAGE("Iterator did not contain expected set map", FindWithBy(Collection.CreateIterator(), FloatToIntegerMap, GetSetMapProjection));
@@ -363,11 +363,11 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Iterator did not contain expected set map", FindWithBy(Collection.CreateIterator(), TransformToTransformMap, GetSetMapProjection));
 				CHECK_MESSAGE("Iterator did not contain expected set map", FindWithBy(Collection.CreateIterator(), TransformToFloatMap, GetSetMapProjection));
 
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), FloatToFloatMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjectionConst));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), FloatToIntegerMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjectionConst));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), FloatToStringMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjectionConst));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), TransformToTransformMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjectionConst));
-				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), TransformToFloatMap->GetTypedSet()->GetType(), GetSetMapAttributeTypeProjectionConst));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), FloatToFloatMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjectionConst));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), FloatToIntegerMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjectionConst));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), FloatToStringMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjectionConst));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), TransformToTransformMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjectionConst));
+				CHECK_MESSAGE("Iterator did not contain expected attribute type", FindWithBy(Collection.CreateConstIterator(), TransformToFloatMap->GetTypedSet().GetType(), GetSetMapAttributeTypeProjectionConst));
 
 				CHECK_MESSAGE("Iterator did not contain expected set map", FindWithBy(Collection.CreateConstIterator(), FloatToFloatMap, GetSetMapProjectionConst));
 				CHECK_MESSAGE("Iterator did not contain expected set map", FindWithBy(Collection.CreateConstIterator(), FloatToIntegerMap, GetSetMapProjectionConst));

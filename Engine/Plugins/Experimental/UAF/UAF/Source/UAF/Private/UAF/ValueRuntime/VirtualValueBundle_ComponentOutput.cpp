@@ -98,7 +98,7 @@ const FValueBundleHeap* FVirtualValueBundle_ComponentOutput::GetValueBundle() co
 	ReadPose(WeakSMC.Get(), CachedPose);
 
 	// TODO: Implement this for value runtime
-	return &CachedValueBundle;
+	return nullptr;
 }
 
 }

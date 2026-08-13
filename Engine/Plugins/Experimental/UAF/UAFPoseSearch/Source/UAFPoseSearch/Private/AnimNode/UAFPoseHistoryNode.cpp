@@ -36,12 +36,12 @@ struct FUAFComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePo
 		: ValueBundle(InValueBundle)
 		, Skeleton(InSkeleton)
 	{
-		const FPoseValueBundlePtr DefaultValues = ValueBundle.GetNamedSet()->GetDefaultAttributeValues();
+		const FPoseValueBundlePtr DefaultValues = ValueBundle.GetNamedSet().GetDefaultAttributeValues();
 
 		DefaultBoneTransforms = DefaultValues->FindBoneTransforms();
 		BoneTransforms = ValueBundle.FindBoneTransforms();
-		DefaultBoneSet = DefaultBoneTransforms->GetTypedSet();
-		BoneSet = BoneTransforms->GetTypedSet();
+		DefaultBoneSet = &DefaultBoneTransforms->GetTypedSet();
+		BoneSet = &BoneTransforms->GetTypedSet();
 
 		const int32 NumBones = DefaultBoneTransforms->Num();
 		ComponentSpaceFlags.SetNumZeroed(NumBones);
@@ -95,8 +95,8 @@ private:
 
 	const TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultBoneTransforms;
 	const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms;
-	FAttributeTypedSetPtr DefaultBoneSet;
-	FAttributeTypedSetPtr BoneSet;
+	const FAttributeTypedSet* DefaultBoneSet = nullptr;
+	const FAttributeTypedSet* BoneSet = nullptr;
 
 	TArray<uint8, TInlineAllocator<256, TMemStackAllocator<>>> ComponentSpaceFlags;
 	TArray<FTransform, TInlineAllocator<256, TMemStackAllocator<>>> ComponentSpaceTransforms;
@@ -185,11 +185,11 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 
 				if (BoundCurves != nullptr)
 				{
-					const FAttributeTypedSetPtr& CurvesTypedSet = BoundCurves->GetTypedSet();
-					if (const FAttributeBindingIndex CurveBindingIndex = CurvesTypedSet->FindBindingIndex(CurveName))
+					const FAttributeTypedSet& CurvesTypedSet = BoundCurves->GetTypedSet();
+					if (const FAttributeBindingIndex CurveBindingIndex = CurvesTypedSet.FindBindingIndex(CurveName))
 					{
 						// This is a known, bound curve
-						if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(CurveBindingIndex))
+						if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet.GetIndex(CurveBindingIndex))
 						{
 							return BoundCurves->GetValue(CurveSetIndex).Value;
 						}

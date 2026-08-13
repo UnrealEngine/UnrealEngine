@@ -95,7 +95,7 @@ namespace UE::UAF
 			}
 
 			// Named sets must match as it ensures that our inputs have the same sizes/shapes
-			check(InputA.GetNamedSet() == InputB.GetNamedSet());
+			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
 
@@ -115,8 +115,8 @@ namespace UE::UAF
 			const FPoseValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? InputA : InputB;
 			if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.FindFloatCurves())
 			{
-				const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
-				if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))
+				const FAttributeTypedSet& TypedSet = FloatMap->GetTypedSet();
+				if (FAttributeSetIndex CurveIndex = TypedSet.FindIndex(AlphaSourceCurveName))
 				{
 					Alpha = FloatMap->GetValue(CurveIndex).Value;
 				}

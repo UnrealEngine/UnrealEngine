@@ -7,7 +7,7 @@ namespace UE::UAF
 	FDynamicBoundValueMap::FDynamicBoundValueMap(const FConstructArgs& Args)
 		: FBoundValueMap(Args, CalculateAllocationSize(Args))
 	{
-		const int32 NumAttributes = Args.TypedSet->Num();
+		const int32 NumAttributes = Args.TypedSet.Num();
 		if (NumAttributes != 0)
 		{
 			ValuesPtr = Align(reinterpret_cast<uint8*>(this) + sizeof(FDynamicBoundValueMap), Args.ValueType->GetMinAlignment());
@@ -28,12 +28,12 @@ namespace UE::UAF
 
 	int32 FDynamicBoundValueMap::CalculateAllocationSize(const FConstructArgs& Args)
 	{
-		return Align(sizeof(FDynamicBoundValueMap), Args.ValueType->GetMinAlignment()) + Args.ValueType->GetStructureSize() * Args.TypedSet->Num();
+		return Align(sizeof(FDynamicBoundValueMap), Args.ValueType->GetMinAlignment()) + Args.ValueType->GetStructureSize() * Args.TypedSet.Num();
 	}
 
 	FBoundValueMap* FDynamicBoundValueMap::Duplicate(FReallocFun InReallocFun) const
 	{
-		FConstructArgs Args(TypedSet, ValueTypeStruct, InReallocFun);
+		FConstructArgs Args(*TypedSet, ValueTypeStruct, InReallocFun);
 		const int32 AllocationSize = CalculateAllocationSize(Args);
 
 		uint8* Ptr = (*InReallocFun)(nullptr, 0, AllocationSize);
@@ -61,7 +61,7 @@ namespace UE::UAF
 
 	void FDynamicBoundValueMap::CopyTo(FBoundValueMap& Other) const
 	{
-		checkf(TypedSet == Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying"));
+		checkf(TypedSet == &Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying"));
 		check(Other.Num() == Num());
 
 		if (NumValues > 0)

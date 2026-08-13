@@ -15,7 +15,7 @@ namespace UE::UAF
 	}
 
 	FValueBundle::FValueBundle(FValueBundle&& Other)
-		: NamedSet(MoveTemp(Other.NamedSet))
+		: NamedSet(Other.NamedSet)
 		, BoundMaps(MoveTemp(Other.BoundMaps))
 		, UnboundMaps(MoveTemp(Other.UnboundMaps))
 		, ValueSpace(Other.ValueSpace)
@@ -23,8 +23,8 @@ namespace UE::UAF
 	{
 	}
 
-	FValueBundle::FValueBundle(const FAttributeNamedSetPtr& InNamedSet, FReallocFun InReallocFun)
-		: NamedSet(InNamedSet)
+	FValueBundle::FValueBundle(const FAttributeNamedSet& InNamedSet, FReallocFun InReallocFun)
+		: NamedSet(&InNamedSet)
 		, BoundMaps(InNamedSet, InReallocFun)
 		, UnboundMaps(InReallocFun)
 		, ReallocFun(InReallocFun)
@@ -32,10 +32,15 @@ namespace UE::UAF
 		check(InReallocFun != nullptr);
 	}
 
-	FValueBundle::~FValueBundle()
+	// Both map collections carry their own unset state, and everything else stays at its default
+	FValueBundle::FValueBundle(FIntrusiveUnsetOptionalState Tag)
+		: BoundMaps(Tag)
+		, UnboundMaps(Tag)
 	{
-		Empty();
 	}
+
+	// Both map collections free their own memory, we have nothing to do here
+	FValueBundle::~FValueBundle() = default;
 
 	FValueBundle& FValueBundle::operator=(const FValueBundle& Other)
 	{
@@ -43,9 +48,7 @@ namespace UE::UAF
 		{
 			checkf(ReallocFun != nullptr, TEXT("When we copy from another collection, we retain our original allocator"));
 
-			// Free anything we might be holding
-			Empty();
-
+			// Assigning each collection frees whatever it was holding
 			NamedSet = Other.NamedSet;
 			BoundMaps = Other.BoundMaps;
 			UnboundMaps = Other.UnboundMaps;
@@ -61,10 +64,8 @@ namespace UE::UAF
 		{
 			checkf(ReallocFun == Other.ReallocFun, TEXT("When we move from another collection, our allocators must match"));
 
-			// Free anything we might be holding
-			Empty();
-
-			NamedSet = MoveTemp(Other.NamedSet);
+			// Assigning each collection frees whatever it was holding
+			NamedSet = Other.NamedSet;
 			BoundMaps = MoveTemp(Other.BoundMaps);
 			UnboundMaps = MoveTemp(Other.UnboundMaps);
 			ValueSpace = Other.ValueSpace;
@@ -78,9 +79,9 @@ namespace UE::UAF
 		return BoundMaps.IsEmpty() && UnboundMaps.IsEmpty();
 	}
 
-	const FAttributeNamedSetPtr& FValueBundle::GetNamedSet() const
+	const FAttributeNamedSet& FValueBundle::GetNamedSet() const
 	{
-		return NamedSet;
+		return *NamedSet;
 	}
 
 	FValueSpace FValueBundle::GetValueSpace() const
@@ -95,14 +96,8 @@ namespace UE::UAF
 
 	void FValueBundle::InitWithValueSpace(FValueSpace InValueSpace, EBoneTransformType TransformType)
 	{
-		if (!NamedSet)
-		{
-			// Nothing to initialize if we have no named set
-			return;
-		}
-
 		// Empty the collection
-		Reset(NamedSet);
+		Reset(*NamedSet);
 
 		const bool bIsAdditive = InValueSpace.IsAdditive();
 
@@ -118,7 +113,7 @@ namespace UE::UAF
 				const FPoseValueBundlePtr& DefaultValues = NamedSet->GetDefaultAttributeValues();
 
 				const FBoundMapCollection& DefaultBoundValues = DefaultValues->GetBoundValueMaps();
-				BoundMaps.Reset(NamedSet);
+				BoundMaps.Reset(*NamedSet);
 				BoundMaps.Reserve(DefaultBoundValues.Num());
 
 				for (auto It = DefaultBoundValues.CreateConstIterator(); It; ++It)
@@ -149,13 +144,13 @@ namespace UE::UAF
 		{
 			for (auto It = NamedSet->CreateTypedSetIterator(); It; ++It)
 			{
-				const FAttributeTypedSetPtr TypedSet = *It;
+				const FAttributeTypedSet& TypedSet = *It;
 
 				// By default, attributes map to values of their type
-				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet->GetType());
+				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet.GetType());
 
 				FBoundValueMap* Copy;
-				if (TypedSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct())
+				if (TypedSet.GetType() == FBoneTransformAnimationAttribute::StaticStruct())
 				{
 					Copy = BoundMaps.Add<FBoneTransformAnimationAttribute>(MappingKey, TransformType);
 				}
@@ -176,12 +171,12 @@ namespace UE::UAF
 		return ValueSpace.IsAdditive();
 	}
 
-	void FValueBundle::Reset(const FAttributeNamedSetPtr& InNamedSet)
+	void FValueBundle::Reset(const FAttributeNamedSet& InNamedSet)
 	{
 		BoundMaps.Reset(InNamedSet);
 		UnboundMaps.Reset();
 
-		NamedSet = InNamedSet;
+		NamedSet = &InNamedSet;
 		ValueSpace = FValueSpace();
 	}
 
@@ -190,7 +185,6 @@ namespace UE::UAF
 		BoundMaps.Empty();
 		UnboundMaps.Empty();
 
-		NamedSet = nullptr;
 		ValueSpace = FValueSpace();
 	}
 

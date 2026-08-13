@@ -13,13 +13,13 @@ namespace UE::UAF
 	{
 		if (const UUAFAttributeSchema* InAttributeSchema = InSetBinding->GetOrAddAttributeSchema(InSkeletalMesh))
 		{
-			if (FAttributeNamedSetPtr InNamedSet = InAttributeSchema->FindNamedSet(InSetName))
+			if (const FAttributeNamedSet* InNamedSet = InAttributeSchema->FindNamedSet(InSetName))
 			{
 				SetBinding = InSetBinding;
 				SkeletalMesh = InSkeletalMesh;
 				Skeleton = InSetBinding->GetSkeleton();
 				AttributeSchema = InAttributeSchema;
-				NamedSet = MoveTemp(InNamedSet);
+				NamedSet = InNamedSet;
 				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
 			}
 		}
@@ -40,7 +40,7 @@ namespace UE::UAF
 		return SkeletalMesh;
 	}
 
-	const FAttributeNamedSetPtr& FEvaluationTaskContext::GetNamedSet() const
+	const FAttributeNamedSet* FEvaluationTaskContext::GetNamedSet() const
 	{
 		return NamedSet;
 	}
@@ -49,9 +49,9 @@ namespace UE::UAF
 	{
 		if (AttributeSchema != nullptr)
 		{
-			if (FAttributeNamedSetPtr InNamedSet = AttributeSchema->FindNamedSet(InSetName))
+			if (const FAttributeNamedSet* InNamedSet = AttributeSchema->FindNamedSet(InSetName))
 			{
-				NamedSet = MoveTemp(InNamedSet);
+				NamedSet = InNamedSet;
 				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
 				return true;
 			}

@@ -132,7 +132,7 @@ namespace UE::UAF
 			}
 
 			// Named sets must match as it ensures that our inputs have the same sizes/shapes
-			check(InputA.GetNamedSet() == InputB.GetNamedSet());
+			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			UpdatePerValueWeights(Evaluator);
 			
@@ -178,7 +178,7 @@ namespace UE::UAF
 			return true;
 		}
 
-		if (PerValueWeights->GetNamedSet() != Evaluator.GetActiveNamedSet())
+		if (&PerValueWeights->GetNamedSet() != &Evaluator.GetActiveNamedSet())
 		{
 			// Shape of the set has changed
 			return true;
@@ -194,7 +194,7 @@ namespace UE::UAF
 			return;
 		}
 		
-		if (!PerValueWeights || PerValueWeights->GetNamedSet() != Evaluator.GetActiveNamedSet())
+		if (!PerValueWeights || &PerValueWeights->GetNamedSet() != &Evaluator.GetActiveNamedSet())
 		{
 			PerValueWeights = FValueBundleHeap(Evaluator.GetActiveNamedSet());
 			PerValueWeights->SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -217,7 +217,7 @@ namespace UE::UAF
 			const UUAFBlendProfile::FSkeletonBoneWeightArray& ProfileBoneWeights = BlendProfile->GetSkeletonBoneWeights();
 			BoneWeightsMap->FillWithValue(FFloatAnimationAttribute{ GlobalEasedWeightB });
 
-			const FAttributeTypedSetPtr& BoneTransforms = Evaluator.GetActiveNamedSet()->FindTypedSet<FBoneTransformAnimationAttribute>();
+			const FAttributeTypedSet* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
 			const FReferenceSkeleton& RefSkeleton = BlendProfile->GetSkeleton()->GetReferenceSkeleton();
 				
 			if (BlendProfile->GetType() == EUAFBlendProfileType::TimeFactor)

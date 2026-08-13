@@ -16,7 +16,7 @@ namespace UE::UAF::Transformers
 		FValueBundle& Output)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		checkf(InputA.GetNamedSet() == InputB.GetNamedSet(), TEXT("Both input collections must use the same named set"));
+		checkf(&InputA.GetNamedSet() == &InputB.GetNamedSet(), TEXT("Both input collections must use the same named set"));
 		checkf(InputA.GetValueSpace() == InputB.GetValueSpace(), TEXT("Both input collections must have matching value spaces: [%s] != [%s]"), *InputA.GetValueSpace().ToString(), *InputB.GetValueSpace().ToString());
 
 		const bool bIsOutputA = &InputA == &Output;
@@ -48,8 +48,8 @@ namespace UE::UAF::Transformers
 		FValueBundle& Output)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		checkf(InputA.GetNamedSet() == InputB.GetNamedSet(), TEXT("Both input collections must use the same named set"));
-		checkf(InputA.GetNamedSet() == PerValueWeightsB.GetNamedSet(), TEXT("Input and per-value weight collections must use the same named set"));
+		checkf(&InputA.GetNamedSet() == &InputB.GetNamedSet(), TEXT("Both input collections must use the same named set"));
+		checkf(&InputA.GetNamedSet() == &PerValueWeightsB.GetNamedSet(), TEXT("Input and per-value weight collections must use the same named set"));
 		checkf(InputA.GetValueSpace() == InputB.GetValueSpace(), TEXT("Both input collections must have matching value spaces: [%s] != [%s]"), *InputA.GetValueSpace().ToString(), *InputB.GetValueSpace().ToString());
 
 		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
@@ -450,7 +450,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(InputA.GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(&InputA.GetTypedSet() == &PerValueWeightsB->GetTypedSet());
 				check(InputA.Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
@@ -511,8 +511,8 @@ namespace UE::UAF::Transformers
 				OutputMap = OutputBoneTransforms;
 			}
 
-			check(BoneTransformsA->GetTypedSet() == BoneTransformsB->GetTypedSet());
-			check(BoneTransformsA->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(&BoneTransformsA->GetTypedSet() == &BoneTransformsB->GetTypedSet());
+			check(&BoneTransformsA->GetTypedSet() == &OutputBoneTransforms->GetTypedSet());
 			check(BoneTransformsA->Num() == BoneTransformsB->Num());
 			check(BoneTransformsA->Num() == OutputBoneTransforms->Num());
 			check(BoneTransformsA->GetTransformType() == BoneTransformsB->GetTransformType());
@@ -552,7 +552,7 @@ namespace UE::UAF::Transformers
 
 		void FInterpolate_FloatAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float WeightB, float PerValueWeightsScaleFactor, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(&MapA->GetTypedSet() == &MapB->GetTypedSet());
 			check(MapA->Num() == MapB->Num());
 
 			if (OutputMap == nullptr)
@@ -561,7 +561,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
 			}
 
-			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&MapA->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(MapA->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FFloatAnimationAttribute>* FloatsA = CastChecked<FFloatAnimationAttribute>(MapA);
@@ -575,7 +575,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(&MapA->GetTypedSet() == &PerValueWeightsB->GetTypedSet());
 				check(MapA->Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
@@ -632,7 +632,7 @@ namespace UE::UAF::Transformers
 
 		void FInterpolate_IntegerAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float WeightB, float PerValueWeightsScaleFactor, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(&MapA->GetTypedSet() == &MapB->GetTypedSet());
 			check(MapA->Num() == MapB->Num());
 
 			if (OutputMap == nullptr)
@@ -641,7 +641,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
 			}
 
-			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&MapA->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(MapA->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* IntegersA = CastChecked<FIntegerAnimationAttribute>(MapA);
@@ -655,7 +655,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(&MapA->GetTypedSet() == &PerValueWeightsB->GetTypedSet());
 				check(MapA->Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
@@ -720,7 +720,7 @@ namespace UE::UAF::Transformers
 
 		void FInterpolate_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float WeightB, float PerValueWeightsScaleFactor, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(&MapA->GetTypedSet() == &MapB->GetTypedSet());
 			check(MapA->Num() == MapB->Num());
 
 			if (OutputMap == nullptr)
@@ -729,7 +729,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
 			}
 
-			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&MapA->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(MapA->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FTransformAnimationAttribute>* TransformsA = CastChecked<FTransformAnimationAttribute>(MapA);
@@ -743,7 +743,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(&MapA->GetTypedSet() == &PerValueWeightsB->GetTypedSet());
 				check(MapA->Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
@@ -800,7 +800,7 @@ namespace UE::UAF::Transformers
 
 		void FInterpolate_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float WeightB, float PerValueWeightsScaleFactor, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(&MapA->GetTypedSet() == &MapB->GetTypedSet());
 			check(MapA->Num() == MapB->Num());
 
 			if (OutputMap == nullptr)
@@ -809,7 +809,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
 			}
 
-			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&MapA->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(MapA->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FVectorAnimationAttribute>* VectorsA = CastChecked<FVectorAnimationAttribute>(MapA);
@@ -823,7 +823,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(&MapA->GetTypedSet() == &PerValueWeightsB->GetTypedSet());
 				check(MapA->Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
@@ -881,7 +881,7 @@ namespace UE::UAF::Transformers
 
 		void FInterpolate_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float WeightB, float PerValueWeightsScaleFactor, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(&MapA->GetTypedSet() == &MapB->GetTypedSet());
 			check(MapA->Num() == MapB->Num());
 
 			if (OutputMap == nullptr)
@@ -890,7 +890,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
 			}
 
-			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&MapA->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(MapA->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FQuaternionAnimationAttribute>* QuaternionsA = CastChecked<FQuaternionAnimationAttribute>(MapA);
@@ -904,7 +904,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(&MapA->GetTypedSet() == &PerValueWeightsB->GetTypedSet());
 				check(MapA->Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();

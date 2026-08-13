@@ -115,13 +115,7 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 		return;
 	}
 
-	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-	if (!NamedSet)
-	{
-		return;
-	}
-
-	const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
+	const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 	if (!AttributeTypedSet)
 	{
 		return;
@@ -147,17 +141,17 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 	float FinalWarpingTranslationRatio = WarpingTranslationRatio;
 	if (const TBoundValueMap<FFloatAnimationAttribute>* Curves = ValueBundle.FindFloatCurves())
 	{
-		const FAttributeTypedSetPtr& CurvesTypedSet = Curves->GetTypedSet();
-		if (const FAttributeBindingIndex RotationCurveIndex = CurvesTypedSet->FindBindingIndex(WarpingRotationCurveName))
+		const FAttributeTypedSet& CurvesTypedSet = Curves->GetTypedSet();
+		if (const FAttributeBindingIndex RotationCurveIndex = CurvesTypedSet.FindBindingIndex(WarpingRotationCurveName))
 		{
-			if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(RotationCurveIndex))
+			if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet.GetIndex(RotationCurveIndex))
 			{
 				FinalWarpingRotationRatio = Curves->GetValue(CurveSetIndex).Value;
 			}
 		}
-		if (const FAttributeBindingIndex TranslationCurveIndex = CurvesTypedSet->FindBindingIndex(WarpingTranslationCurveName))
+		if (const FAttributeBindingIndex TranslationCurveIndex = CurvesTypedSet.FindBindingIndex(WarpingTranslationCurveName))
 		{
-			if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(TranslationCurveIndex))
+			if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet.GetIndex(TranslationCurveIndex))
 			{
 				FinalWarpingTranslationRatio = Curves->GetValue(CurveSetIndex).Value;
 			}

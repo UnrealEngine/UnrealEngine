@@ -34,15 +34,8 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 		return;
 	}
 
-	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
-	if (!NamedSet)
-	{
-		UE_LOGF(LogAnimNextWarping, Error, "FUAFWarpToTargetPostAnimOp::EvaluateValues, NamedSet not found");
-		return;
-	}
-
-	const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
-	if (!AttributeTypedSet)
+	const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+	if (AttributeTypedSet == nullptr)
 	{
 		UE_LOGF(LogAnimNextWarping, Error, "FUAFWarpToTargetPostAnimOp::EvaluateValues, AttributeTypedSet not found");
 		return;

@@ -24,7 +24,7 @@ namespace UE::UAF::Transformers
 
 	void FOverwrite::Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, const FValueBundle& PerValueWeights, float DefaultWeight, FValueBundle& Output)
 	{
-		checkf(Input.GetNamedSet() == PerValueWeights.GetNamedSet(), TEXT("Input and per-value weight collections must use the same named set"));
+		checkf(&Input.GetNamedSet() == &PerValueWeights.GetNamedSet(), TEXT("Input and per-value weight collections must use the same named set"));
 
 		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
@@ -211,7 +211,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(Input.GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&Input.GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(Input.Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -258,7 +258,7 @@ namespace UE::UAF::Transformers
 				OutputMap = OutputBoneTransforms;
 			}
 
-			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&InputMap->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(InputMap->Num() == OutputMap->Num());
 			check(InputBoneTransforms->GetTransformType() == OutputBoneTransforms->GetTransformType());
 
@@ -310,7 +310,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
 			}
 
-			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&InputMap->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(InputMap->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(InputMap);
@@ -322,7 +322,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&InputMap->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(InputMap->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -388,7 +388,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
 			}
 
-			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&InputMap->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(InputMap->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* InputIntegers = CastChecked<FIntegerAnimationAttribute>(InputMap);
@@ -400,7 +400,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&InputMap->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(InputMap->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -467,7 +467,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
 			}
 
-			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&InputMap->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(InputMap->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FTransformAnimationAttribute>* InputTransforms = CastChecked<FTransformAnimationAttribute>(InputMap);
@@ -479,7 +479,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&InputMap->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(InputMap->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -549,7 +549,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
 			}
 
-			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&InputMap->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(InputMap->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FVectorAnimationAttribute>* InputVectors = CastChecked<FVectorAnimationAttribute>(InputMap);
@@ -561,7 +561,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&InputMap->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(InputMap->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
@@ -627,7 +627,7 @@ namespace UE::UAF::Transformers
 				OutputMap = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
 			}
 
-			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(&InputMap->GetTypedSet() == &OutputMap->GetTypedSet());
 			check(InputMap->Num() == OutputMap->Num());
 
 			const TBoundValueMap<FQuaternionAnimationAttribute>* InputQuaternions = CastChecked<FQuaternionAnimationAttribute>(InputMap);
@@ -639,7 +639,7 @@ namespace UE::UAF::Transformers
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(&InputMap->GetTypedSet() == &PerValueWeights->GetTypedSet());
 				check(InputMap->Num() == PerValueWeights->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();

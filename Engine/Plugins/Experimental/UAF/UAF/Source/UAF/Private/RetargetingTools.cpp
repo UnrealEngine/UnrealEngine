@@ -207,18 +207,18 @@ namespace UE::UAF
 	{
 		TransformType* BoneTransforms = OutBoneTransforms.GetData<TransformType>();
 
-		const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
+		const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
 		const int32 NumBoneTransforms = OutBoneTransforms.Num();
 
 		// Note that the root bone does not require fix-up because it has no parent bone
-		const bool bIsFirstRootTransform = BoneSet->GetBindingIndex(FAttributeSetIndex(0)).IsRootBone();
+		const bool bIsFirstRootTransform = BoneSet.GetBindingIndex(FAttributeSetIndex(0)).IsRootBone();
 
 		if (AdditiveType != AAT_None)
 		{
 			// Additive
 			for (FAttributeSetIndex BoneSetIndex(bIsFirstRootTransform ? 1 : 0); BoneSetIndex < NumBoneTransforms; ++BoneSetIndex)
 			{
-				const int32 TargetSkeletonBoneIndex = BoneSet->GetBindingIndex(BoneSetIndex).GetInt();
+				const int32 TargetSkeletonBoneIndex = BoneSet.GetBindingIndex(BoneSetIndex).GetInt();
 				if (TargetSkeletonBoneIndex == INDEX_NONE)
 				{
 					continue;
@@ -259,7 +259,7 @@ namespace UE::UAF
 			// Non-additive
 			for (FAttributeSetIndex BoneSetIndex(bIsFirstRootTransform ? 1 : 0); BoneSetIndex < NumBoneTransforms; ++BoneSetIndex)
 			{
-				const int32 TargetSkeletonBoneIndex = BoneSet->GetBindingIndex(BoneSetIndex).GetInt();
+				const int32 TargetSkeletonBoneIndex = BoneSet.GetBindingIndex(BoneSetIndex).GetInt();
 				if (TargetSkeletonBoneIndex == INDEX_NONE)
 				{
 					continue;
@@ -626,8 +626,8 @@ namespace UE::UAF
 		const FVQVTransformd* TargetReferenceBoneTransformsRaw = TargetReferenceBoneTransforms.GetData<FVQVTransformd>();
 		TransformType* BoneTransformsRaw = OutBoneTransforms.GetData<TransformType>();
 
-		const FAttributeTypedSetPtr& TargetReferenceBoneSet = TargetReferenceBoneTransforms.GetTypedSet();
-		const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
+		const FAttributeTypedSet& TargetReferenceBoneSet = TargetReferenceBoneTransforms.GetTypedSet();
+		const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
 
 		// Anim Scale Retargeting
 		int32 const NumBonesToScaleRetarget = AnimScaleRetargetingPairs.Num();
@@ -648,9 +648,9 @@ namespace UE::UAF
 				if (SourceTranslationLengthSq > (UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER))
 				{
 					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-					const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
-					const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
-					checkf(TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
+					const FAttributeBindingIndex BoneBindingIndex = BoneSet.GetBindingIndex(BoneSetIndex);
+					const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet.GetIndex(BoneBindingIndex);
+					checkf(TargetReferenceBoneSet.IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
 
 					const double TargetTranslationLength = TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()].GetTranslation().Size();
 
@@ -683,9 +683,9 @@ namespace UE::UAF
 				const TransformType BaseTransformTyped(BaseTransform);
 
 				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-				const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
-				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
-				checkf(TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
+				const FAttributeBindingIndex BoneBindingIndex = BoneSet.GetBindingIndex(BoneSetIndex);
+				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet.GetIndex(BoneBindingIndex);
+				checkf(TargetReferenceBoneSet.IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
 
 				const TransformType RefPoseTransform = TransformType(TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()]);
 
@@ -704,9 +704,9 @@ namespace UE::UAF
 			for (const BoneTrackPair& BonePair : SkeletonRetargetingPairs)
 			{
 				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-				const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
-				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
-				checkf(TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
+				const FAttributeBindingIndex BoneBindingIndex = BoneSet.GetBindingIndex(BoneSetIndex);
+				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet.GetIndex(BoneBindingIndex);
+				checkf(TargetReferenceBoneSet.IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
 
 				// For baked additives the Skeleton-mode translation delta should be zero (matches FRetargetingTools::RetargetBoneTransform
 				// and the attribute-based DecompressPose path) using the ref pose translation would inject the rest-pose offset as a delta.
@@ -729,13 +729,13 @@ namespace UE::UAF
 			for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
 			{
 				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-				const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
-				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
+				const FAttributeBindingIndex BoneBindingIndex = BoneSet.GetBindingIndex(BoneSetIndex);
+				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet.GetIndex(BoneBindingIndex);
 
 				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
 				const int32 TargetSkeletonBoneIndex = bValidSkeletonRemapping ? SourceToTargetRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
 
-				const bool bValidTargetSkeletonIndex = bValidSkeletonRemapping ? TargetSkeletonRefPose->IsValidIndex(TargetSkeletonBoneIndex) : TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex);
+				const bool bValidTargetSkeletonIndex = bValidSkeletonRemapping ? TargetSkeletonRefPose->IsValidIndex(TargetSkeletonBoneIndex) : TargetReferenceBoneSet.IsValidIndex(TargetReferenceBoneSetIndex);
 				if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && bValidTargetSkeletonIndex)
 				{
 					const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();

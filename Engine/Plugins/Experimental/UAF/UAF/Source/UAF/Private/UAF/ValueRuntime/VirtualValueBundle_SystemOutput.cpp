@@ -21,7 +21,7 @@ const FValueBundleHeap* FVirtualValueBundle_SystemOutput::GetValueBundle() const
 	ReadSystemOutput();
 
 	// TODO: Implement this for value runtime
-	return &CachedValueBundle;
+	return nullptr;
 }
 
 void FVirtualValueBundle_SystemOutput::ReadSystemOutput() const

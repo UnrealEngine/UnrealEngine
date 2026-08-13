@@ -26,7 +26,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API const FPoseValueBundle* GetPose(const UUAFAttributeSchema* CurrentSchema) const;
 
 	private:
-		FPoseValueBundleHeap Pose;
+		TOptional<FPoseValueBundleHeap> Pose;
 
 		// The schema the stored pose uses. Intentionally weak.
 		TWeakObjectPtr<const UUAFAttributeSchema> Schema;

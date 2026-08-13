@@ -20,40 +20,48 @@ namespace UE::UAF
 
 	const FUAFStackName VALUE_STACK_NAME = FName("Value Stack");
 
-	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext() = default;
-
-	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> InLabelBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName)
+	TOptional<FUAFAnimOpValueEvaluationContext> FUAFAnimOpValueEvaluationContext::Create(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> InLabelBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName)
 	{
-		if (const UUAFAttributeSchema* InAttributeSchema = InSetBinding->GetOrAddAttributeSchema(InSkeletalMesh))
+		const UUAFAttributeSchema* InAttributeSchema = InSetBinding->GetOrAddAttributeSchema(InSkeletalMesh);
+		if (InAttributeSchema == nullptr)
 		{
-			if (FAttributeNamedSetPtr InNamedSet = InAttributeSchema->FindNamedSet(InSetName))
-			{
-				SetBinding = InSetBinding;
-				SkeletalMesh = InSkeletalMesh;
-				Skeleton = InSetBinding->GetSkeleton();
-				AttributeSchema = TStrongObjectPtr<const UUAFAttributeSchema>(InAttributeSchema);
-				NamedSet = MoveTemp(InNamedSet);
-				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
-			}
+			// This binding has no schema for this skeletal mesh
+			return {};
 		}
 
-		LabelBinding = InLabelBinding;
+		const FAttributeNamedSet* InNamedSet = InAttributeSchema->FindNamedSet(InSetName);
+		if (InNamedSet == nullptr)
+		{
+			// This schema has no set with this name
+			return {};
+		}
+
+		return FUAFAnimOpValueEvaluationContext(InSetBinding, InLabelBinding, InSkeletalMesh, InAttributeSchema, InNamedSet);
+	}
+
+	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> InLabelBinding, const USkeletalMesh* InSkeletalMesh, TNonNullPtr<const UUAFAttributeSchema> InAttributeSchema, TNonNullPtr<const FAttributeNamedSet> InNamedSet)
+		: SetBinding(InSetBinding)
+		, LabelBinding(InLabelBinding)
+		, SkeletalMesh(InSkeletalMesh)
+		, Skeleton(InSetBinding->GetSkeleton())
+		, AttributeSchema(InAttributeSchema)
+		, NamedSet(InNamedSet)
+		, DefaultAttributeValues(InNamedSet->GetDefaultAttributeValues())
+	{
 	}
 
 	bool FUAFAnimOpValueEvaluationContext::SetNamedSet(FName InSetName)
 	{
-		if (AttributeSchema.IsValid())
+		const FAttributeNamedSet* InNamedSet = AttributeSchema->FindNamedSet(InSetName);
+		if (InNamedSet == nullptr)
 		{
-			if (FAttributeNamedSetPtr InNamedSet = AttributeSchema->FindNamedSet(InSetName))
-			{
-				NamedSet = MoveTemp(InNamedSet);
-				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
-				return true;
-			}
+			// Named set not found
+			return false;
 		}
 
-		// Named set not found
-		return false;
+		NamedSet = InNamedSet;
+		DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
+		return true;
 	}
 
 	FAttributeBindingIndex FUAFAnimOpValueEvaluationContext::ResolveLabel(const FUAFLabelBinding& InLabelBinding) const
@@ -73,8 +81,8 @@ namespace UE::UAF
 		
 		const UScriptStruct* LabelType = InLabelBinding.LabelRequiredType;
 		// TODO: Const-ify args to FindTypedSet
-		FAttributeTypedSetPtr TypedSet = NamedSet->FindTypedSet(const_cast<UScriptStruct*>(LabelType));
-		if (!TypedSet)
+		const FAttributeTypedSet* TypedSet = NamedSet->FindTypedSet(const_cast<UScriptStruct*>(LabelType));
+		if (TypedSet == nullptr)
 		{
 			return FAttributeBindingIndex();
 		}
@@ -82,14 +90,12 @@ namespace UE::UAF
 		return TypedSet->FindBindingIndex(BindingDesc->AttributeName);
 	}
 
-	FUAFAnimOpValueEvaluator::FUAFAnimOpValueEvaluator(UObject* InHostObject, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 InCurrentLOD)
+	FUAFAnimOpValueEvaluator::FUAFAnimOpValueEvaluator(UObject* InHostObject, FUAFAnimOpValueEvaluationContext&& RootContext, int32 InCurrentLOD)
 		: FUAFAnimOpEvaluator(InHostObject)
 		, EvaluationStack(VALUE_STACK_NAME)
 		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 	{
-		FUAFAnimOpValueEvaluationContext Context(SetBinding, LabelBinding, SkeletalMesh, SetName);
-
 		EBoneTransformType BoneTransformType = DEFAULT_BONE_TRANSFORM_TYPE;
 		switch (Private::GForceBoneTransformType)
 		{
@@ -109,10 +115,9 @@ namespace UE::UAF
 			BoneTransformType = DEFAULT_BONE_TRANSFORM_TYPE;
 			break;
 		}
-		Context.SetBoneTransformType(BoneTransformType);
+		RootContext.SetBoneTransformType(BoneTransformType);
 
-		EvaluationContextStack.Push(MoveTemp(Context));
-		checkf(EvaluationContextStack.Last().IsValid(), TEXT("Pushed an invalid AnimOp value evaluation context."));
+		EvaluationContextStack.Push(MoveTemp(RootContext));
 	}
 
 	const FUAFAnimOpValueEvaluationContext& FUAFAnimOpValueEvaluator::GetActiveEvaluationContext() const
@@ -120,25 +125,24 @@ namespace UE::UAF
 		return EvaluationContextStack.Last();
 	}
 
-	const FAttributeNamedSetPtr& FUAFAnimOpValueEvaluator::GetActiveNamedSet() const
+	const FAttributeNamedSet& FUAFAnimOpValueEvaluator::GetActiveNamedSet() const
 	{
 		return EvaluationContextStack.Last().GetNamedSet();
 	}
 
 	bool FUAFAnimOpValueEvaluator::PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName)
 	{
-		FUAFAnimOpValueEvaluationContext NewContext(SetBinding, LabelBinding, SkeletalMesh, SetName);
-		NewContext.SetBoneTransformType(EvaluationContextStack.Last().GetBoneTransformType());
-
-		if (NewContext.IsValid())
+		TOptional<FUAFAnimOpValueEvaluationContext> NewContext = FUAFAnimOpValueEvaluationContext::Create(SetBinding, LabelBinding, SkeletalMesh, SetName);
+		if (!NewContext.IsSet())
 		{
-			EvaluationContextStack.Push(MoveTemp(NewContext));
-			checkf(EvaluationContextStack.Last().IsValid(), TEXT("Pushed an invalid AnimOp value evaluation context."));
-			return true;
+			// Failed to find the named set in the specified binding
+			return false;
 		}
 
-		// New evaluation context isn't valid
-		return false;
+		NewContext->SetBoneTransformType(EvaluationContextStack.Last().GetBoneTransformType());
+
+		EvaluationContextStack.Push(MoveTemp(*NewContext));
+		return true;
 	}
 
 	bool FUAFAnimOpValueEvaluator::PushEvaluationContext(FName SetName)
@@ -148,7 +152,6 @@ namespace UE::UAF
 		if (NewContext.SetNamedSet(SetName))
 		{
 			EvaluationContextStack.Push(MoveTemp(NewContext));
-			checkf(EvaluationContextStack.Last().IsValid(), TEXT("Pushed an invalid AnimOp value evaluation context."));
 			return true;
 		}
 
@@ -163,7 +166,6 @@ namespace UE::UAF
 		NewContext.SetBoneTransformType(TransformType);
 
 		EvaluationContextStack.Push(MoveTemp(NewContext));
-		checkf(EvaluationContextStack.Last().IsValid(), TEXT("Pushed an invalid AnimOp value evaluation context."));
 	}
 
 	bool FUAFAnimOpValueEvaluator::PopEvaluationContext()

@@ -46,7 +46,7 @@ struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
 
 	void DoWarpRootMotion(FUAFAnimOpValueEvaluator& Evaluator, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad);
 	void DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator, const FVector& RotationAxisVector);
-	void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, FAttributeTypedSetPtr BoneSet);
+	void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FAttributeTypedSet& BoneSet);
 
 	/** Target orientation per instance */
 	FQuat TargetOrientation = FQuat::Identity;

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Optional.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/AnimOpCore/UAFAnimOpEvaluator.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/UAFCoWRef.h"
@@ -36,26 +38,24 @@ namespace UE::UAF
 	class FUAFAnimOpValueEvaluationContext final
 	{
 	public:
-		UE_API FUAFAnimOpValueEvaluationContext();
-		UE_API FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
+		// Creates a context that evaluates the named set of the specified set binding
+		// Returns an unset value if the binding has no schema for this skeletal mesh, or if that schema has no set with this name
+		[[nodiscard]] static UE_API TOptional<FUAFAnimOpValueEvaluationContext> Create(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
 
-		// Returns whether or not this context is valid
-		[[nodiscard]] bool IsValid() const;
+		// Returns the abstract skeleton set binding asset we are evaluating with
+		[[nodiscard]] TNonNullPtr<const UAbstractSkeletonSetBinding> GetSetBinding() const;
 
-		// Returns the abstract skeleton set binding asset we are evaluating with (or nullptr if we aren't valid)
-		[[nodiscard]] const UAbstractSkeletonSetBinding* GetSetBinding() const;
-		
 		// Returns the abstract skeleton label binding asset we are evaluating with
-        [[nodiscard]] const UAbstractSkeletonLabelBinding* GetLabelBinding() const;
+        [[nodiscard]] TNonNullPtr<const UAbstractSkeletonLabelBinding> GetLabelBinding() const;
 
-		// Returns the concrete skeleton we are evaluating with (or nullptr if we aren't valid)
+		// Returns the concrete skeleton we are evaluating with, may be nullptr
 		[[nodiscard]] const USkeleton* GetSkeleton() const;
 
-		// Returns the skeletal mesh we are evaluating with, may be nullptr)
+		// Returns the skeletal mesh we are evaluating with, may be nullptr
 		[[nodiscard]] const USkeletalMesh* GetSkeletalMesh() const;
 
-		// Returns the named set we are currently evaluating with (or nullptr if we aren't valid)
-		[[nodiscard]] const FAttributeNamedSetPtr& GetNamedSet() const;
+		// Returns the named set we are currently evaluating with
+		[[nodiscard]] const FAttributeNamedSet& GetNamedSet() const;
 
 		// Sets the named set
 		// Returns true if we succeeded and the set exists in the current binding, false otherwise
@@ -67,7 +67,7 @@ namespace UE::UAF
 		// Returns the bone transform type
 		EBoneTransformType GetBoneTransformType() const;
 
-		// Returns the default attribute values for the current named set (or nullptr if we aren't valid)
+		// Returns the default attribute values for the current named set, may be null if the set has no defaults
 		[[nodiscard]] const FPoseValueBundlePtr& GetDefaultAttributeValues() const;
 		
 		// Resolves an abstract label into a concrete attribute index for the binding data we're evaluating with
@@ -76,11 +76,13 @@ namespace UE::UAF
 		[[nodiscard]] FAttributeBindingIndex ResolveLabel(const FUAFLabelBinding& LabelBinding) const;
 
 	private:
-		// The set binding we are evaluating with
-		const UAbstractSkeletonSetBinding* SetBinding = nullptr;
-		
-		// The label binding we are evaluating with
-		const UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
+		FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, TNonNullPtr<const UUAFAttributeSchema> AttributeSchema, TNonNullPtr<const FAttributeNamedSet> NamedSet);
+
+		// The set binding we are evaluating with, never null
+		const UAbstractSkeletonSetBinding* SetBinding;
+
+		// The label binding we are evaluating with, never null
+		const UAbstractSkeletonLabelBinding* LabelBinding;
 
 		// The target skeletal mesh with are evaluating with, may be nullptr
 		const USkeletalMesh* SkeletalMesh = nullptr;
@@ -88,12 +90,12 @@ namespace UE::UAF
 		// The target skeleton we are evaluating with
 		const USkeleton* Skeleton = nullptr;
 
-		// Rooted for the lifetime of this context. 
+		// Rooted for the lifetime of this context.
 		// The binding's schema cache is otherwise the only thing keeping the schema alive.
 		TStrongObjectPtr<const UUAFAttributeSchema> AttributeSchema;
 
-		// Named set instance to produce an output for
-		FAttributeNamedSetPtr NamedSet;
+		// Named set instance to produce an output for, never null
+		const FAttributeNamedSet* NamedSet;
 
 		// Default values as specified by the current set binding and named set
 		FPoseValueBundlePtr DefaultAttributeValues;
@@ -110,7 +112,8 @@ namespace UE::UAF
 	class FUAFAnimOpValueEvaluator : public FUAFAnimOpEvaluator
 	{
 	public:
-		UE_API FUAFAnimOpValueEvaluator(UObject* HostObject, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
+		// The root context is what the evaluator falls back to, so it has to be built up front, see FUAFAnimOpValueEvaluationContext::Create
+		UE_API FUAFAnimOpValueEvaluator(UObject* HostObject, FUAFAnimOpValueEvaluationContext&& RootContext, int32 CurrentLOD);
 
 		// Returns the evaluation stack for value bundles
 		[[nodiscard]] TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack();
@@ -120,7 +123,8 @@ namespace UE::UAF
 		[[nodiscard]] UE_API const FUAFAnimOpValueEvaluationContext& GetActiveEvaluationContext() const;
 
 		// Returns the named set we are currently evaluating with
-		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetActiveNamedSet() const;
+		// The evaluator only ever holds valid contexts, so this always resolves
+		[[nodiscard]] UE_API const FAttributeNamedSet& GetActiveNamedSet() const;
 
 		// Pushes a new binding and named set to evaluate with
 		// Returns true if we succeeded and the set exists in the specified binding, false otherwise
@@ -178,12 +182,12 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline const UAbstractSkeletonSetBinding* FUAFAnimOpValueEvaluationContext::GetSetBinding() const
+	inline TNonNullPtr<const UAbstractSkeletonSetBinding> FUAFAnimOpValueEvaluationContext::GetSetBinding() const
 	{
 		return SetBinding;
 	}
-	
-	inline const UAbstractSkeletonLabelBinding* FUAFAnimOpValueEvaluationContext::GetLabelBinding() const
+
+	inline TNonNullPtr<const UAbstractSkeletonLabelBinding> FUAFAnimOpValueEvaluationContext::GetLabelBinding() const
 	{
 		return LabelBinding;
 	}
@@ -198,9 +202,9 @@ namespace UE::UAF
 		return SkeletalMesh;
 	}
 
-	inline const FAttributeNamedSetPtr& FUAFAnimOpValueEvaluationContext::GetNamedSet() const
+	inline const FAttributeNamedSet& FUAFAnimOpValueEvaluationContext::GetNamedSet() const
 	{
-		return NamedSet;
+		return *NamedSet;
 	}
 
 	inline void FUAFAnimOpValueEvaluationContext::SetBoneTransformType(EBoneTransformType TransformType)
@@ -216,11 +220,6 @@ namespace UE::UAF
 	inline const FPoseValueBundlePtr& FUAFAnimOpValueEvaluationContext::GetDefaultAttributeValues() const
 	{
 		return DefaultAttributeValues;
-	}
-
-	inline bool FUAFAnimOpValueEvaluationContext::IsValid() const
-	{
-		return SetBinding != nullptr;
 	}
 
 	inline TUAFStack<FPoseValueBundleCoWRef>& FUAFAnimOpValueEvaluator::GetEvaluationStack()
