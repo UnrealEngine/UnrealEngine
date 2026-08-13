@@ -30,6 +30,7 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "TextureResource.h"
+#include "SystemTextures.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Dom/JsonObject.h"
@@ -124,17 +125,9 @@ namespace
 				SubtreeObj->SetArrayField (TEXT("cop_offset_cm"),          Vec3Array(M.SubtreeCenterOfPressureOffset));
 				BoneObj->SetObjectField(TEXT("subtree"), SubtreeObj);
 
-				TSharedRef<FJsonObject> IncrementalObj = MakeShared<FJsonObject>();
-				IncrementalObj->SetNumberField(TEXT("mass_kg"),                  M.IncrementalMass);
-				IncrementalObj->SetNumberField(TEXT("drag_area_m2"),             M.IncrementalDragArea);
-				IncrementalObj->SetNumberField(TEXT("inertia_about_joint_kgm2"), M.IncrementalInertiaAboutJoint);
-				IncrementalObj->SetArrayField (TEXT("com_offset_cm"),            Vec3Array(M.IncrementalCenterOfMassOffset));
-				IncrementalObj->SetArrayField (TEXT("cop_offset_cm"),            Vec3Array(M.IncrementalCenterOfPressureOffset));
-				BoneObj->SetObjectField(TEXT("incremental"), IncrementalObj);
-
 				TSharedRef<FJsonObject> SelfObj = MakeShared<FJsonObject>();
 				SelfObj->SetNumberField(TEXT("length_m"),                M.LengthInMeters);
-				SelfObj->SetNumberField(TEXT("inertia_about_com_kgm2"),  M.InertiaAboutCenterOfMass);
+				SelfObj->SetNumberField(TEXT("rod_inertia_about_midpoint_kgm2"), M.GetRodInertiaAboutCenterOfMass());
 				SelfObj->SetArrayField (TEXT("com_offset_cm"),           Vec3Array(M.CenterOfMassOffset));
 				SelfObj->SetArrayField (TEXT("cop_offset_cm"),           Vec3Array(M.CenterOfPressureOffset));
 				BoneObj->SetObjectField(TEXT("self"), SelfObj);
@@ -211,6 +204,38 @@ TAutoConsoleVariable<float> CVarDynamicWindOverrideAmplitude(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<float> CVarDynamicWindOverrideFlutterFrequencyScaleStart(
+	TEXT("DynamicWind.OverrideFlutterFrequencyScaleStart"),
+	-1.0f,
+	TEXT("Overrides the flutter frequency scale at the low end of the wind ramp. Below 0.0f, uses the value ")
+	TEXT("set on the dynamic wind actor. Applied immediately, without the slew that speed and amplitude use."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindOverrideFlutterFrequencyScaleEnd(
+	TEXT("DynamicWind.OverrideFlutterFrequencyScaleEnd"),
+	-1.0f,
+	TEXT("Overrides the flutter frequency scale at the high end of the wind ramp. Below 0.0f, uses the value ")
+	TEXT("set on the dynamic wind actor. Applied immediately, without the slew that speed and amplitude use."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindOverrideFlutterAmplitudeScaleStart(
+	TEXT("DynamicWind.OverrideFlutterAmplitudeScaleStart"),
+	-1.0f,
+	TEXT("Overrides the flutter amplitude scale at the low end of the wind ramp. Below 0.0f, uses the value ")
+	TEXT("set on the dynamic wind actor. Applied immediately, without the slew that speed and amplitude use."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindOverrideFlutterAmplitudeScaleEnd(
+	TEXT("DynamicWind.OverrideFlutterAmplitudeScaleEnd"),
+	-1.0f,
+	TEXT("Overrides the flutter amplitude scale at the high end of the wind ramp. Below 0.0f, uses the value ")
+	TEXT("set on the dynamic wind actor. Applied immediately, without the slew that speed and amplitude use."),
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<float> CVarDynamicWindSpeedRateOfChange(
 	TEXT("DynamicWind.SpeedRateOfChange"),
 	10.0f,
@@ -242,6 +267,14 @@ TAutoConsoleVariable<int32> CVarDynamicWindMode(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<float> CVarDynamicWindExternalVolumeSpeedThreshold(
+	TEXT("DynamicWind.ExternalVolume.SpeedThreshold"),
+	3.0f,
+	TEXT("Speed in m/s at or above which an external volume cell counts as windy for promotion culling. ")
+	TEXT("Raise to ignore faint residual wind and promote fewer instances."),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
 TAutoConsoleVariable<int32> CVarDynamicWindCullUseDeformingHint(
 	TEXT("DynamicWind.Cull.UseDeformingHint"),
 	1,
@@ -269,23 +302,35 @@ TAutoConsoleVariable<bool> CVarDynamicWindDebugBodyUseAggregate(
 	ECVF_RenderThreadSafe);
 #endif
 
-TAutoConsoleVariable<float> CVarDynamicWindMaxSettlingTime(
-	TEXT("DynamicWind.MaxSettlingTime"),
+TAutoConsoleVariable<float> CVarDynamicWindTrunkMaxSettlingTime(
+	TEXT("DynamicWind.Trunk.MaxSettlingTime"),
 	6.0f,
-	TEXT("Ceiling (s) on the settling time the solver will use, matching the authored ClampMax. Bounds ")
-	TEXT("both unclamped Default.*SettlingTime cvars and the inflation SettlingTimeRampExponent applies to ")
-	TEXT("long chains, whose ramp multiplier is below 1."),
+	TEXT("Ceiling (s) on the settling time the solver will use for trunk bones. Bounds both unclamped ")
+	TEXT("Default.Trunk.*SettlingTime cvars and the inflation SettlingTimeRampExponent applies to long ")
+	TEXT("chains, whose ramp multiplier is below 1. Applied by scaling the whole base-to-tip ramp, so a ")
+	TEXT("ceiling below the authored settle shortens every bone in the group proportionally."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarDynamicWindBranchMaxSettlingTime(
+	TEXT("DynamicWind.Branch.MaxSettlingTime"),
+	6.0f,
+	TEXT("Ceiling (s) on the settling time the solver will use for branch bones. Lower than the trunk ")
+	TEXT("ceiling because a branch that rings for seconds reads as springy. Note that visible bounce count ")
+	TEXT("is frequency times settling time, so this bounds duration, not the number of oscillations; ")
+	TEXT("SettlingTimeRampExponent is what couples the settle to frequency."),
 	GDynamicWindPhysicsCVarChanged,
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarDynamicWindSettlingTimeRampExponent(
 	TEXT("DynamicWind.SettlingTimeRampExponent"),
-	0.2f,
+	1.7f,
 	TEXT("Exponent on the length frequency multiplier before it divides settling time. Damping ratio is ")
 	TEXT("3/(2*pi*f*SettlingTime), so raising f alone leaves more visible oscillations (f*SettlingTime of ")
-	TEXT("them). At 1 the settle tracks the ramp and the oscillation count holds; at 0 the multiplier ")
-	TEXT("becomes 1 and settling time is untouched, which is the earlier behaviour. Skipped where a group ")
-	TEXT("authors both settling endpoints."),
+	TEXT("them). Settle scales as Length^(Variation*Exponent) and the damping ratio as ")
+	TEXT("Length^(Variation*(1-Exponent)): 0 leaves settling time untouched, 1 holds the oscillation count ")
+	TEXT("so long branches take longer only because they are slower, and above 1 the ratio falls with ")
+	TEXT("length so long branches genuinely ring more. Measured foliage sits near 1.7."),
 	GDynamicWindPhysicsCVarChanged,
 	ECVF_RenderThreadSafe);
 
@@ -299,9 +344,19 @@ TAutoConsoleVariable<float> CVarDynamicWindBranchLengthReference(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<float> CVarDynamicWindLengthAmplitudeCompensation(
+	TEXT("DynamicWind.LengthAmplitudeCompensation"),
+	0.5f,
+	TEXT("Restores the bend amplitude the length-frequency ramp removes. Stiffness is k = w^2*I, so a ")
+	TEXT("frequency multiplier M cuts curvature by M^2 and short chains go dead. 0 = off, 1 = curvature ")
+	TEXT("length-invariant, which leaves LengthFrequencyVariation free to be physical."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<float> CVarDynamicWindBranchLengthFrequencyMin(
 	TEXT("DynamicWind.Branch.LengthFrequencyMin"),
-	0.5f,
+	1.5f,
 	TEXT("Lower frequency (Hz) the length gradient may taper a branch to, converted to a multiplier ")
 	TEXT("against the group's own taper, so it restrains the gradient rather than each bone."),
 	GDynamicWindPhysicsCVarChanged,
@@ -326,6 +381,35 @@ TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthReference(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyKneeStart(
+	TEXT("DynamicWind.Trunk.LengthFrequencyKneeStart"),
+	6.0f,
+	TEXT("Trunk chain length (m) below which the length gradient uses KneeVariation instead of the group's ")
+	TEXT("own exponent, holding short and mid trunks nearer the reference frequency. Disabled while ")
+	TEXT("KneeEnd is not greater than KneeStart. Intended to sit at or above Trunk.LengthReference."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyKneeEnd(
+	TEXT("DynamicWind.Trunk.LengthFrequencyKneeEnd"),
+	14.0f,
+	TEXT("Trunk chain length (m) by which the length gradient has returned to the group's own exponent, so ")
+	TEXT("trunks taller than this fall away at the full rate and match the ungraded result."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyKneeVariation(
+	TEXT("DynamicWind.Trunk.LengthFrequencyKneeVariation"),
+	0.2f,
+	TEXT("Length exponent applied below KneeStart. Well under the group's own exponent, so short and mid ")
+	TEXT("trunks keep their ordering but compress towards the authored frequency instead of spreading ")
+	TEXT("across the band. 0 would make the gradient perfectly flat there."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyMin(
 	TEXT("DynamicWind.Trunk.LengthFrequencyMin"),
 	0.5f,
@@ -337,21 +421,9 @@ TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyMin(
 
 TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyMax(
 	TEXT("DynamicWind.Trunk.LengthFrequencyMax"),
-	5.0f,
+	6.0f,
 	TEXT("Upper frequency (Hz) the length gradient may taper a trunk to, converted to a multiplier ")
 	TEXT("against the group's own taper, so it restrains the gradient rather than each bone."),
-	GDynamicWindPhysicsCVarChanged,
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthInertiaVariation(
-	TEXT("DynamicWind.Trunk.LengthInertiaVariation"),
-	0.8f,
-	TEXT("Exponent w relating trunk bend AMPLITUDE to tree height: InertiaScale is multiplied by ")
-	TEXT("(ChainLength / Reference) ^ w, so TALLER trunks stiffen and shorter ones soften. Leaves the ")
-	TEXT("sway rate and damping ratio untouched. Net amplitude gradient is (2v - w). 0 = off. Only ")
-	TEXT("affects the ratio between assets of differing height; on a single asset it is ")
-	TEXT("indistinguishable from a gain."),
 	GDynamicWindPhysicsCVarChanged,
 	ECVF_RenderThreadSafe
 );
@@ -410,13 +482,31 @@ TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeStagger(
 template <typename TParams>
 static void SetDynamicWindSheddingFlutterParams(TParams* PassParameters, const FDynamicWindParameters& WindParameters, FRDGBufferSRVRef ShedBandPhaseSRV, float ShedBandFmin, float ShedBandFmax)
 {
+	// A negative override falls back to the authored value. The floor matches the property ClampMin, which the
+	// console path does not go through, and keeps the geometric ramp from collapsing onto one endpoint.
+	auto ResolveScaleOverride = [](const TAutoConsoleVariable<float>& OverrideCVar, float Authored)
+	{
+		const float Override = OverrideCVar.GetValueOnRenderThread();
+		return FMath::Max(Override < 0.0f ? Authored : Override, 0.01f);
+	};
+
+	const float FrequencyScaleStart = ResolveScaleOverride(
+		CVarDynamicWindOverrideFlutterFrequencyScaleStart, WindParameters.FlutterFrequencyScaleStart);
+	const float FrequencyScaleEnd = ResolveScaleOverride(
+		CVarDynamicWindOverrideFlutterFrequencyScaleEnd, WindParameters.FlutterFrequencyScaleEnd);
+	const float AmplitudeScaleStart = ResolveScaleOverride(
+		CVarDynamicWindOverrideFlutterAmplitudeScaleStart, WindParameters.FlutterAmplitudeScaleStart);
+	const float AmplitudeScaleEnd = ResolveScaleOverride(
+		CVarDynamicWindOverrideFlutterAmplitudeScaleEnd, WindParameters.FlutterAmplitudeScaleEnd);
+
 	PassParameters->FlutterWindRampStart        = WindParameters.FlutterWindRampStart;
 	PassParameters->FlutterWindRampEnd          = WindParameters.FlutterWindRampEnd;
-	PassParameters->FlutterFrequencyScaleStart  = WindParameters.FlutterFrequencyScaleStart;
-	PassParameters->FlutterFrequencyScaleEnd    = WindParameters.FlutterFrequencyScaleEnd;
-	PassParameters->LogFlutterFrequencyRange = FMath::Log2(FMath::Max(WindParameters.FlutterFrequencyScaleEnd, 1e-4f) / FMath::Max(WindParameters.FlutterFrequencyScaleStart, 1e-4f));
-	PassParameters->FlutterAmplitudeScaleStart  = WindParameters.FlutterAmplitudeScaleStart;
-	PassParameters->FlutterAmplitudeScaleEnd    = WindParameters.FlutterAmplitudeScaleEnd;
+	PassParameters->FlutterFrequencyScaleStart  = FrequencyScaleStart;
+	PassParameters->FlutterAmplitudeScaleStart  = AmplitudeScaleStart;
+
+	// The shader walks both ramps in log space from Start, so each end reaches it only through the range.
+	PassParameters->LogFlutterFrequencyRange = FMath::Log2(FMath::Max(FrequencyScaleEnd, 1e-4f) / FMath::Max(FrequencyScaleStart, 1e-4f));
+	PassParameters->LogFlutterAmplitudeRange = FMath::Log2(FMath::Max(AmplitudeScaleEnd, 1e-4f) / FMath::Max(AmplitudeScaleStart, 1e-4f));
 	PassParameters->FlutterDebugIsolate         = uint32(FMath::Clamp(CVarDynamicWindFlutterDebugIsolate.GetValueOnAnyThread(), 0, 2));
 	PassParameters->ShedBandPhaseBuffer         = ShedBandPhaseSRV;
 	PassParameters->ShedBandFmin                = ShedBandFmin;
@@ -536,10 +626,9 @@ private:
 		SHADER_PARAMETER(float, FlutterWindRampStart)
 		SHADER_PARAMETER(float, FlutterWindRampEnd)
 		SHADER_PARAMETER(float, FlutterFrequencyScaleStart)
-		SHADER_PARAMETER(float, FlutterFrequencyScaleEnd)
 		SHADER_PARAMETER(float, LogFlutterFrequencyRange)
 		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
-		SHADER_PARAMETER(float, FlutterAmplitudeScaleEnd)
+		SHADER_PARAMETER(float, LogFlutterAmplitudeRange)
 		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
 		SHADER_PARAMETER(float, ShedBandFmin)
 		SHADER_PARAMETER(float, ShedBandFmax)
@@ -563,7 +652,8 @@ private:
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindIntegrateCS, FGlobalShader);
 
 	class FForceModeDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_FORCE_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim>;
+	class FExternalVolumeCountDim : SHADER_PERMUTATION_INT("DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT", DynamicWindMaxExternalVolumes + 1);
+	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FExternalVolumeCountDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -586,6 +676,10 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindWorldState>, WorldStateBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindIntegrateOutput>, LocalRotationBufferUAV)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, WindTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture3D<float4>, ExternalVolumeTextures, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER_SAMPLER(SamplerState, ExternalVolumeSampler)
+		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ExternalVelocityToMeters, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_SAMPLER(SamplerState, WindSampler)
 		SHADER_PARAMETER(float, Time)
 		SHADER_PARAMETER(float, DeltaTime)
@@ -594,10 +688,9 @@ private:
 		SHADER_PARAMETER(float, FlutterWindRampStart)
 		SHADER_PARAMETER(float, FlutterWindRampEnd)
 		SHADER_PARAMETER(float, FlutterFrequencyScaleStart)
-		SHADER_PARAMETER(float, FlutterFrequencyScaleEnd)
 		SHADER_PARAMETER(float, LogFlutterFrequencyRange)
 		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
-		SHADER_PARAMETER(float, FlutterAmplitudeScaleEnd)
+		SHADER_PARAMETER(float, LogFlutterAmplitudeRange)
 		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
 		SHADER_PARAMETER(float, FadeStagger)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, ShedBandPhaseBuffer)
@@ -1383,6 +1476,130 @@ void FDynamicWindTransformProvider::RegisterProxy(
 	}
 }
 
+// Floor the integrator applies to the damping ratio. Shared so the effective settle can be derived from it.
+static constexpr float DynamicWindMinDampingRatio = 0.005f;
+
+FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
+	const FDynamicWindBonePhysicsParameters& Params,
+	const FDynamicWindBonePhysicsParameters& ParamsAtBase,
+	const FDynamicWindBonePhysicsParameters& ParamsAtTip,
+	const float LongestPathArcLength,
+	const bool  bIsTrunkBone)
+{
+	float TargetFreqHz  = Params.Frequency;
+	float SettlingScale = 1.0f;
+	float CurvatureGain = 1.0f;
+	if (Params.LengthFrequencyVariation > 0.0f)
+	{
+		const float ReferenceLength = bIsTrunkBone
+			? CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread()
+			: CVarDynamicWindBranchLengthReference.GetValueOnAnyThread();
+		const float MinFreqHz = bIsTrunkBone
+			? CVarDynamicWindTrunkLengthFrequencyMin.GetValueOnAnyThread()
+			: CVarDynamicWindBranchLengthFrequencyMin.GetValueOnAnyThread();
+		const float MaxFreqHz = bIsTrunkBone
+			? CVarDynamicWindTrunkLengthFrequencyMax.GetValueOnAnyThread()
+			: CVarDynamicWindBranchLengthFrequencyMax.GetValueOnAnyThread();
+
+		float LengthVariation = Params.LengthFrequencyVariation;
+
+		// Trunks blend from the knee exponent up to the group's own across the knee band, so the gradient is
+		// soft through the heights most assets occupy and only steepens once a trunk is genuinely tall.
+		if (bIsTrunkBone)
+		{
+			const float KneeStart = CVarDynamicWindTrunkLengthFrequencyKneeStart.GetValueOnAnyThread();
+			const float KneeEnd   = CVarDynamicWindTrunkLengthFrequencyKneeEnd.GetValueOnAnyThread();
+			if (KneeEnd > KneeStart)
+			{
+				const float Alpha = FMath::Clamp(
+					(LongestPathArcLength - KneeStart) / (KneeEnd - KneeStart), 0.0f, 1.0f);
+				const float SmoothAlpha = Alpha * Alpha * (3.0f - 2.0f * Alpha);
+
+				LengthVariation = FMath::Lerp(
+					CVarDynamicWindTrunkLengthFrequencyKneeVariation.GetValueOnAnyThread(),
+					LengthVariation,
+					SmoothAlpha);
+			}
+		}
+
+		float Multiplier = FMath::Pow(
+			FMath::Max(ReferenceLength, 0.01f) / FMath::Max(LongestPathArcLength, 0.01f),
+			LengthVariation);
+
+		// Clamping the multiplier rather than each bone keeps the resolved base-to-tip ratio; the window
+		// widens past a resolved value so the bound restrains only the gradient.
+		const float FreqLo = FMath::Max(FMath::Min(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
+		const float FreqHi = FMath::Max(FMath::Max(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
+
+		const float MinMultiplier = FMath::Min(MinFreqHz, FreqLo) / FreqLo;
+		const float MaxMultiplier = FMath::Max(MaxFreqHz, FreqHi) / FreqHi;
+		if (MinMultiplier <= MaxMultiplier)
+		{
+			Multiplier = FMath::Clamp(Multiplier, MinMultiplier, MaxMultiplier);
+		}
+
+		TargetFreqHz *= Multiplier;
+
+		// Shortening the settle by the factor the frequency rose holds f*SettlingTime, and so the
+		// damping ratio, fixed along the ramp.
+		{
+			const float RampExponent = FMath::Clamp(
+				CVarDynamicWindSettlingTimeRampExponent.GetValueOnAnyThread(), 0.0f, 2.0f);
+			SettlingScale = 1.0f / FMath::Max(FMath::Pow(Multiplier, RampExponent), 1.0e-4f);
+		}
+
+		// Frequency and damping stay physical; only the equilibrium is scaled, so this moves amplitude
+		// alone. Full compensation cancels the M^2 stiffening exactly.
+		const float Compensation = FMath::Clamp(
+			CVarDynamicWindLengthAmplitudeCompensation.GetValueOnAnyThread(), 0.0f, 1.0f);
+		CurvatureGain = FMath::Pow(Multiplier, 2.0f * Compensation);
+	}
+
+	// Bound the scale by the endpoints, so the whole ramp shifts together and the resolved base-to-tip
+	// ratio survives. Clamping each bone's seconds would pin an over-long ramp flat against the ceiling.
+	{
+		const float MinSettlingTime = 0.1f;
+		const float MaxSettlingTime = FMath::Max(bIsTrunkBone
+			? CVarDynamicWindTrunkMaxSettlingTime.GetValueOnAnyThread()
+			: CVarDynamicWindBranchMaxSettlingTime.GetValueOnAnyThread(), MinSettlingTime);
+
+		const float SettleLo = FMath::Max(
+			FMath::Min(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
+		const float SettleHi = FMath::Max(
+			FMath::Max(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
+
+		// Plain ratios. Taking the wider of bound and endpoint resolved a ceiling below the settle to a scale
+		// of 1, so the bound could only ever widen the window and never bite.
+		const float MaxScale = MaxSettlingTime / SettleHi;
+		const float MinScale = MinSettlingTime / SettleLo;
+
+		// The ceiling wins where the ramp's own spread cannot fit the window, being the safety property.
+		SettlingScale = FMath::Min(SettlingScale, MaxScale);
+		SettlingScale = FMath::Max(SettlingScale, FMath::Min(MinScale, MaxScale));
+	}
+
+	FDynamicWindResolvedBonePhysics Out;
+	Out.FrequencyHz                   = TargetFreqHz;
+	Out.RequestedSettlingTimeSeconds  = Params.SettlingTime * SettlingScale;
+	Out.CurvatureGain                 = CurvatureGain;
+
+	// zeta = 3 / (Omega * T), and the integrator saturates it to [MinDampingRatio, 1]. Inverting those bounds
+	// gives the settle the motion can actually reach, which is what a request outside the band collapses to.
+	const float Omega = 2.0f * UE_PI * TargetFreqHz;
+	if (Omega > 1.0e-4f)
+	{
+		const float CriticalSettle = 3.0f / Omega;
+		Out.SimulatedSettlingTimeSeconds = FMath::Clamp(
+			Out.RequestedSettlingTimeSeconds, CriticalSettle, CriticalSettle / DynamicWindMinDampingRatio);
+	}
+	else
+	{
+		Out.SimulatedSettlingTimeSeconds = Out.RequestedSettlingTimeSeconds;
+	}
+
+	return Out;
+}
+
 void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 	FAssetEntry& SkeletonEntry,
 	const UDynamicWindSkeletalData* Data,
@@ -1469,76 +1686,18 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		const FDynamicWindBonePhysicsParameters ParamsAtTip =
 			Data->ResolveBonePhysicsParameters(int32(BoneIndex), 1.0f);
 
-		float TargetFreqHz  = Params.Frequency;
-		float SettlingScale = 1.0f;
-		if (!Params.bFrequencyAuthored && Params.LengthFrequencyVariation > 0.0f)
-		{
-			const float ReferenceLength = bIsTrunkBone
-				? CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread()
-				: CVarDynamicWindBranchLengthReference.GetValueOnAnyThread();
-			const float MinFreqHz = bIsTrunkBone
-				? CVarDynamicWindTrunkLengthFrequencyMin.GetValueOnAnyThread()
-				: CVarDynamicWindBranchLengthFrequencyMin.GetValueOnAnyThread();
-			const float MaxFreqHz = bIsTrunkBone
-				? CVarDynamicWindTrunkLengthFrequencyMax.GetValueOnAnyThread()
-				: CVarDynamicWindBranchLengthFrequencyMax.GetValueOnAnyThread();
+		const FDynamicWindResolvedBonePhysics Resolved = DynamicWindResolveBonePhysics(
+			Params, ParamsAtBase, ParamsAtTip, MeshBone.LongestPathArcLength, bIsTrunkBone);
 
-			float Multiplier = FMath::Pow(
-				FMath::Max(ReferenceLength, 0.01f) / FMath::Max(MeshBone.LongestPathArcLength, 0.01f),
-				Params.LengthFrequencyVariation);
-
-			// Clamping the multiplier rather than each bone keeps the authored base-to-tip ratio; the window
-			// widens past an authored value so the bound restrains only the gradient.
-			const float FreqLo = FMath::Max(FMath::Min(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
-			const float FreqHi = FMath::Max(FMath::Max(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
-
-			const float MinMultiplier = FMath::Min(MinFreqHz, FreqLo) / FreqLo;
-			const float MaxMultiplier = FMath::Max(MaxFreqHz, FreqHi) / FreqHi;
-			if (MinMultiplier <= MaxMultiplier)
-			{
-				Multiplier = FMath::Clamp(Multiplier, MinMultiplier, MaxMultiplier);
-			}
-
-			TargetFreqHz *= Multiplier;
-
-			// Shortening the settle by the factor the frequency rose holds f*SettlingTime, and so the
-			// damping ratio, fixed along the ramp. Authored endpoints are taken as given instead.
-			if (!Params.bSettlingTimeAuthored)
-			{
-				const float RampExponent = FMath::Clamp(
-					CVarDynamicWindSettlingTimeRampExponent.GetValueOnAnyThread(), 0.0f, 1.0f);
-				SettlingScale = 1.0f / FMath::Max(FMath::Pow(Multiplier, RampExponent), 1.0e-4f);
-			}
-		}
-
-		// Bound the scale by the endpoints, so the whole ramp shifts together and the authored base-to-tip
-		// ratio survives. Clamping each bone's seconds would pin an over-long ramp flat against the ceiling.
-		{
-			const float MinSettlingTime = 0.1f;
-			const float MaxSettlingTime = FMath::Max(
-				CVarDynamicWindMaxSettlingTime.GetValueOnAnyThread(), MinSettlingTime);
-
-			const float SettleLo = FMath::Max(
-				FMath::Min(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
-			const float SettleHi = FMath::Max(
-				FMath::Max(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
-
-			const float MinScale = FMath::Min(MinSettlingTime, SettleLo) / SettleLo;
-			const float MaxScale = FMath::Max(MaxSettlingTime, SettleHi) / SettleHi;
-			if (MinScale <= MaxScale)
-			{
-				SettlingScale = FMath::Clamp(SettlingScale, MinScale, MaxScale);
-			}
-		}
-
-		const float SettlingTime = Params.SettlingTime * SettlingScale;
+		const float TargetFreqHz  = Resolved.FrequencyHz;
+		const float SettlingTime  = Resolved.RequestedSettlingTimeSeconds;
+		const float CurvatureGain = Resolved.CurvatureGain;
 		
 		float Damping = (SettlingTime > 1e-3f && TargetFreqHz > 1e-3f)
 			? (3.0f / (2.0f * UE_PI * TargetFreqHz * SettlingTime))
 			: 0.5f;
 
-		const float MinDampingRatio = 0.005f;
-		Damping = FMath::Max(Damping, MinDampingRatio);
+		Damping = FMath::Max(Damping, DynamicWindMinDampingRatio);
 
 		// Drag, CoP and inertia are the whole outboard subtree, so each bone bends under everything above it.
 		// The result is a per-length curvature; the shader applies it over the segment length.
@@ -1549,19 +1708,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		FVector3f CenterOfPressureOffset = MeshBone.SubtreeCenterOfPressureOffset;
 		float     LocalInertia           = MeshBone.SubtreeInertiaAboutCOM + MeshBone.SubtreeMass * SubtreeDistSqJoint_m;
 
-		float ModalScale = Params.InertiaScale;
-		if (bIsTrunkBone)
-		{
-			const float LengthInertiaVariation = CVarDynamicWindTrunkLengthInertiaVariation.GetValueOnAnyThread();
-			if (LengthInertiaVariation > 0.0f)
-			{
-				const float ChainLength = FMath::Max(MeshBone.LongestPathArcLength, 0.01f);
-				const float Reference   = FMath::Max(CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread(), 0.01f);
-				ModalScale *= FMath::Pow(ChainLength / Reference, LengthInertiaVariation);
-			}
-		}
-		// Floored after the gradient, which would otherwise scale the floor away.
-		ModalScale = FMath::Max(ModalScale, 1.0e-8f);
+		const float ModalScale = FMath::Max(Params.InertiaScale, 1.0e-8f);
 		const float Inertia    = FMath::Max(ModalScale * FMath::Max(LocalInertia, 1.0e-8f), 1.0e-12f);
 		const float InvInertia = 1.0f / Inertia;
 		const float Omega      = 2.0f * UE_PI * TargetFreqHz;
@@ -1584,7 +1731,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		// Per-group overall wind-response multiplier is artistic and applies after the physical drag resolve.
 		DragArea *= Params.WindResponseScale;
 
-		const float InverseEquilibriumRigidity = 1.0f / FMath::Max(EquilibriumRigidity, 1.0e-8f);
+		const float InverseEquilibriumRigidity = CurvatureGain / FMath::Max(EquilibriumRigidity, 1.0e-8f);
 		const float EffectiveMaxBend = MaxBend / FMath::Max(MeshBone.LongestPathArcLength, 1.0e-3f);
 
 		FDynamicWindBoneData& Out = BoneData[BoneIndex];
@@ -1601,7 +1748,6 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		const bool bDebugUseAggregate = CVarDynamicWindDebugBodyUseAggregate.GetValueOnAnyThread();
 		DebugOut.Mass      = bDebugUseAggregate ? MeshBone.SubtreeMass : MeshBone.Mass;
 		DebugOut.DragArea  = bDebugUseAggregate ? MeshBone.SubtreeDragArea : MeshBone.DragArea;
-		DebugOut.Inertia   = bDebugUseAggregate ? MeshBone.SubtreeInertiaAboutCOM : MeshBone.InertiaAboutCenterOfMass;
 		SetBoneDebugCenterOfMassOffset(DebugOut, bDebugUseAggregate
 			? MeshBone.SubtreeCenterOfMassOffset
 			: MeshBone.CenterOfMassOffset);
@@ -1615,7 +1761,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		SetBoneInfluence(Out, Data->GetBoneInfluence(int32(BoneIndex)));
 		SetBoneDragCoeff(Out, DragCoeff);
 		SetBoneMaxBendAngle(Out, EffectiveMaxBend);
-		SetBoneSheddingCoefficient(Out, MeshBone.SheddingCoefficient);
+		SetBoneSheddingCoefficient(Out, MeshBone.GetSheddingCoefficient(bIsTrunkBone));
 		SetBoneChainLength(Out, Data->GetBoneChainLength(int32(BoneIndex)));
 		SetBoneFlutterFrequency(Out, Params.FlutterFrequency);
 		SetBoneCenterOfPressureOffset(Out, CenterOfPressureOffset);
@@ -1649,7 +1795,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 				: 0.0f;
 			Record.MaxBendRad             = EffectiveMaxBend;
 			Record.AuthoredMaxBend        = MaxBend;
-			Record.SheddingCoefficient    = MeshBone.SheddingCoefficient;
+			Record.SheddingCoefficient    = MeshBone.GetSheddingCoefficient(bIsTrunkBone);
 			Record.FlutterFrequency = Params.FlutterFrequency;
 			Record.MeshBone               = &MeshBone;
 
@@ -1795,6 +1941,80 @@ void FDynamicWindTransformProvider::SetPushCapsules(TArray<FDynamicWindPushCapsu
 	PushCapsules = MoveTemp(InCapsules);
 }
 
+void FDynamicWindTransformProvider::SetExternalVolumes(TArray<FDynamicWindExternalVolumeDesc>&& InVolumes)
+{
+	check(IsInRenderingThread());
+
+	ExternalVolumes.Reset();
+	ExternalOccupancyUints = 0u;
+
+	for (const FDynamicWindExternalVolumeDesc& Desc : InVolumes)
+	{
+		if (ExternalVolumes.Num() >= DynamicWindMaxExternalVolumes)
+		{
+			break;
+		}
+
+		if (Desc.Resource == nullptr)
+		{
+			continue;
+		}
+
+		FTextureRHIRef Texture = Desc.Resource->GetTextureRHI();
+		if (!Texture.IsValid())
+		{
+			continue;
+		}
+
+		FDynamicWindExternalVolume& Volume = ExternalVolumes.AddDefaulted_GetRef();
+		Volume.Resolution = FIntVector(Texture->GetSizeX(), Texture->GetSizeY(), Texture->GetSizeZ());
+		Volume.Texture = MoveTemp(Texture);
+		Volume.VolumeUVToWorld = Desc.VolumeUVToWorld;
+		Volume.WorldToVolumeUV = Desc.WorldToVolumeUV;
+		Volume.VelocityToMeters = Desc.VelocityToMeters;
+
+		FUintVector3 LevelResolution(uint32(Volume.Resolution.X), uint32(Volume.Resolution.Y), uint32(Volume.Resolution.Z));
+
+		for (int32 Level = 0; Level < DynamicWindOccupancyMaxLevels; ++Level)
+		{
+			const FUintVector3 BlockDimensions(
+				FMath::DivideAndRoundUp<uint32>(LevelResolution.X, DYNAMIC_WIND_OCCUPANCY_BLOCK_X),
+				FMath::DivideAndRoundUp<uint32>(LevelResolution.Y, DYNAMIC_WIND_OCCUPANCY_BLOCK_Y),
+				FMath::DivideAndRoundUp<uint32>(LevelResolution.Z, DYNAMIC_WIND_OCCUPANCY_BLOCK_Z));
+
+			Volume.OccupancyLevelInfo[Level] = FUintVector4(
+				BlockDimensions.X, BlockDimensions.Y, BlockDimensions.Z, ExternalOccupancyUints);
+			ExternalOccupancyUints += BlockDimensions.X * BlockDimensions.Y * BlockDimensions.Z;
+			++Volume.NumOccupancyLevels;
+
+			if (BlockDimensions == FUintVector3(1u, 1u, 1u))
+			{
+				break;
+			}
+
+			// Rounded up, so an odd level's trailing cells still land in a child block the fold reads.
+			// DynamicWindOccupancyTestBounds derives level sizes the same way.
+			LevelResolution = FUintVector3(
+				FMath::Max(FMath::DivideAndRoundUp(LevelResolution.X, 2u), 1u),
+				FMath::Max(FMath::DivideAndRoundUp(LevelResolution.Y, 2u), 1u),
+				FMath::Max(FMath::DivideAndRoundUp(LevelResolution.Z, 2u), 1u));
+		}
+
+		// Past this the query reports a hit for any bound too large for the coarsest level.
+		const FUintVector4 CoarsestLevel = Volume.OccupancyLevelInfo[Volume.NumOccupancyLevels - 1];
+		ensureMsgf(CoarsestLevel == FUintVector4(1, 1, 1, CoarsestLevel.W),
+			TEXT("DynamicWind external volume %dx%dx%d needs more than %d occupancy levels; promotion may miss large instances."),
+			Volume.Resolution.X, Volume.Resolution.Y, Volume.Resolution.Z, DynamicWindOccupancyMaxLevels);
+
+		// Padding repeats the coarsest level, so an index clamped past the chain reads this volume's own bits.
+		// A zero offset here would resolve into the first volume's level-0 data instead.
+		for (uint32 Level = Volume.NumOccupancyLevels; Level < uint32(DynamicWindOccupancyMaxLevels); ++Level)
+		{
+			Volume.OccupancyLevelInfo[Level] = CoarsestLevel;
+		}
+	}
+}
+
 float FDynamicWindTransformProvider::GetBlendedWindAmplitude() const
 {
 	return WindResolver.GetBlendedAmplitude();
@@ -1906,7 +2126,6 @@ class FDynamicWindSlotBitmapClearCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindSlotBitmapClearCS, "/Plugin/DynamicWind/DynamicWindInit.usf", "SlotBitmapClearMain", SF_Compute);
 
-// Per-asset high-water scan for elastic trim (one thread per asset over its occupancy bitmap).
 class FDynamicWindHighWaterCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindHighWaterCS);
@@ -1944,8 +2163,6 @@ class FDynamicWindSlotClearInitCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindSlotClearInitCS, "/Plugin/DynamicWind/DynamicWindInit.usf", "SlotClearInitMain", SF_Compute);
 
-// Per-frame hash clear. Writes Key=EMPTY and Slot=INVALID_SLOT explicitly so the
-// race-spin in HashInsert sees a meaningful sentinel.
 class FDynamicWindHashClearCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindHashClearCS);
@@ -1963,9 +2180,6 @@ class FDynamicWindHashClearCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindHashClearCS, "/Plugin/DynamicWind/DynamicWindInit.usf", "HashClearMain", SF_Compute);
 
-// Pass 1: rejects chunks in the engine spatial-hash grid that don't overlap any wind
-// cull sphere. One thread per allocated chunk. Survivors are atomic-appended to
-// ChunkWorkQueue; the counter doubles as ThreadGroupCountX for the indirect Pass 2.
 class FDynamicWindChunkCullCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindChunkCullCS);
@@ -1982,7 +2196,15 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, ChunkWorkQueue)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, ChunkIndirectArgs)
 		SHADER_PARAMETER(uint32, NumCullSpheres)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ExternalPackedOccupancy)
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalLevelInfo, [DynamicWindMaxExternalLevelInfo])
+		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalResolution, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, NumExternalVolumes)
 	END_SHADER_PARAMETER_STRUCT()
+
+	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
+	using FPermutationDomain = TShaderPermutationDomain<FExternalVolumeCullDim>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1994,16 +2216,10 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindChunkCullCS, "/Plugin/DynamicWind/DynamicWindCull.usf", "ChunkCullMain", SF_Compute);
 
-// Pass 2: one threadgroup per surviving chunk. Unpacks the chunk's instances, runs
-// the per-instance sphere/OBB test, and atomic-appends survivors to OutVisibleInstances
-// using the same FDynamicWindVisibleInstance layout reconcile already consumes.
 class FDynamicWindInstanceCullCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindInstanceCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindInstanceCullCS, FGlobalShader);
-
-	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
-	using FPermutationDomain = TShaderPermutationDomain<FUseDeformingHintDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
@@ -2020,7 +2236,16 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumCullSpheres)
 		SHADER_PARAMETER(uint32, AssetIndexByPrimitiveSize)
 		SHADER_PARAMETER(uint32, MaxVisibleInstances)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ExternalPackedOccupancy)
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalLevelInfo, [DynamicWindMaxExternalLevelInfo])
+		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalResolution, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, NumExternalVolumes)
 	END_SHADER_PARAMETER_STRUCT()
+
+	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
+	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
+	using FPermutationDomain = TShaderPermutationDomain<FUseDeformingHintDim, FExternalVolumeCullDim>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -2031,6 +2256,45 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindInstanceCullCS, "/Plugin/DynamicWind/DynamicWindCull.usf", "InstanceCullMain", SF_Compute);
+
+class FDynamicWindOccupancyPackCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindOccupancyPackCS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindOccupancyPackCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<float4>, VelocityTexture)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, PackedOccupancy)
+		SHADER_PARAMETER(FUintVector3, Resolution)
+		SHADER_PARAMETER_ARRAY(FUintVector4, LevelInfo, [DynamicWindOccupancyMaxLevels])
+		SHADER_PARAMETER(uint32, NumLevels)
+		SHADER_PARAMETER(float, SpeedThreshold)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindOccupancyPackCS, "/Plugin/DynamicWind/DynamicWindOccupancy.usf", "PackMain", SF_Compute);
+
+class FDynamicWindOccupancyFoldCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindOccupancyFoldCS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindOccupancyFoldCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, PackedOccupancy)
+		SHADER_PARAMETER_ARRAY(FUintVector4, LevelInfo, [DynamicWindOccupancyMaxLevels])
+		SHADER_PARAMETER(uint32, NumLevels)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindOccupancyFoldCS, "/Plugin/DynamicWind/DynamicWindOccupancy.usf", "FoldMain", SF_Compute);
 
 class FDynamicWindReconcileCS : public FGlobalShader
 {
@@ -2182,13 +2446,97 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	float WindAmplitude = 0.0f;
 	WindResolver.Resolve(CurrentFrame, DeltaSeconds, WindParameters, WindSpeed, WindAmplitude);
 
-	// Routed to every compute dispatch / clear-UAV pass below so the whole wind pipeline
-	// can be moved to the async-compute queue with one CVar flip.
 	const ERDGPassFlags ComputePassFlags = (GSupportsEfficientAsyncCompute && CVarDynamicWindPreferAsyncCompute.GetValueOnAnyThread())
 		? ERDGPassFlags::AsyncCompute
 		: ERDGPassFlags::Compute;
 
 	FGPUSceneWriterParameters GPUSceneWriter;
+
+	// ============================================================
+	// STAGE 2b — External volume occupancy
+	// ============================================================
+
+	struct FExternalVolumeFrame
+	{
+		const FDynamicWindExternalVolume* Volume = nullptr;
+		FRDGTextureRef Texture = nullptr;
+	};
+	TArray<FExternalVolumeFrame, TInlineAllocator<DynamicWindMaxExternalVolumes>> ExternalVolumeFrames;
+
+	for (const FDynamicWindExternalVolume& Volume : ExternalVolumes)
+	{
+		ExternalVolumeFrames.Add({ &Volume, GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Volume.Texture, TEXT("DynamicWind.ExternalVolume"))) });
+	}
+
+	const bool bHasExternalOccupancy = ExternalOccupancyUints > 0u;
+
+	FRDGBufferRef ExternalOccupancyRDG = nullptr;
+	if (bHasExternalOccupancy)
+	{
+		ExternalOccupancyRDG = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ExternalOccupancyUints),
+			TEXT("DynamicWind.ExternalOccupancy"));
+
+		const float SpeedThresholdMetersPerSecond = FMath::Max(CVarDynamicWindExternalVolumeSpeedThreshold.GetValueOnRenderThread(), 0.0f);
+
+		FRDGBufferUAVRef PackUAV = GraphBuilder.CreateUAV(ExternalOccupancyRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGBufferUAVRef FoldUAV = GraphBuilder.CreateUAV(ExternalOccupancyRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+		TShaderMapRef<FDynamicWindOccupancyPackCS> PackShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		for (int32 VolumeIndex = 0; VolumeIndex < ExternalVolumeFrames.Num(); ++VolumeIndex)
+		{
+			const FDynamicWindExternalVolume& Volume = *ExternalVolumeFrames[VolumeIndex].Volume;
+
+			// The mask is built from raw texel values, so convert the m/s threshold into the volume's units.
+			const float SpeedThreshold = SpeedThresholdMetersPerSecond / FMath::Max(Volume.VelocityToMeters, UE_KINDA_SMALL_NUMBER);
+
+			FDynamicWindOccupancyPackCS::FParameters* PackParameters = GraphBuilder.AllocParameters<FDynamicWindOccupancyPackCS::FParameters>();
+			PackParameters->VelocityTexture = GraphBuilder.CreateSRV(ExternalVolumeFrames[VolumeIndex].Texture);
+			PackParameters->PackedOccupancy = PackUAV;
+			PackParameters->Resolution      = FUintVector3(uint32(Volume.Resolution.X), uint32(Volume.Resolution.Y), uint32(Volume.Resolution.Z));
+			PackParameters->NumLevels       = Volume.NumOccupancyLevels;
+			PackParameters->SpeedThreshold  = SpeedThreshold;
+			for (int32 Level = 0; Level < DynamicWindOccupancyMaxLevels; ++Level)
+			{
+				PackParameters->LevelInfo[Level] = Volume.OccupancyLevelInfo[Level];
+			}
+
+			FComputeShaderUtils::AddPass(GraphBuilder,
+				RDG_EVENT_NAME("DynamicWind.ExternalOccupancyPack [Volume: %d]", VolumeIndex),
+				ComputePassFlags,
+				PackShader, PackParameters,
+				FComputeShaderUtils::GetGroupCount(Volume.Resolution, FIntVector(8, 8, 4)));
+		}
+
+		TShaderMapRef<FDynamicWindOccupancyFoldCS> FoldShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		for (int32 VolumeIndex = 0; VolumeIndex < ExternalVolumeFrames.Num(); ++VolumeIndex)
+		{
+			const FDynamicWindExternalVolume& Volume = *ExternalVolumeFrames[VolumeIndex].Volume;
+			const uint32 NumLevels = Volume.NumOccupancyLevels;
+			if (NumLevels <= 1u)
+			{
+				continue;
+			}
+
+			FDynamicWindOccupancyFoldCS::FParameters* FoldParameters = GraphBuilder.AllocParameters<FDynamicWindOccupancyFoldCS::FParameters>();
+			FoldParameters->PackedOccupancy = FoldUAV;
+			FoldParameters->NumLevels       = NumLevels;
+			for (int32 Level = 0; Level < DynamicWindOccupancyMaxLevels; ++Level)
+			{
+				FoldParameters->LevelInfo[Level] = Volume.OccupancyLevelInfo[Level];
+			}
+
+			FComputeShaderUtils::AddPass(GraphBuilder,
+				RDG_EVENT_NAME("DynamicWind.ExternalOccupancyFold [Volume: %d, Levels: %u]", VolumeIndex, NumLevels),
+				ComputePassFlags,
+				FoldShader, FoldParameters,
+				FIntVector(1, 1, 1));
+		}
+	}
+	else
+	{
+		ExternalOccupancyRDG = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
+	}
 
 	// ============================================================
 	// STAGE 3 — Reconcile asset allocation state (grow/trim decisions, chunk alloc/free, queue uploads)
@@ -2327,8 +2675,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	// Cull spheres: force volumes appended first, then push-capsule bounding spheres.
 	// Reconcile relies on this ordering (Forces in [0..NumForces), capsules after).
 	const uint32 NumCullSpheres = uint32(Forces.Num() + PushCapsules.Num());
-	TArrayView<FVector4f> CullSpheres = GraphBuilder.AllocPODArrayView<FVector4f>(NumCullSpheres);
+
+	TArrayView<FVector4f> CullSpheres = GraphBuilder.AllocPODArrayView<FVector4f>(FMath::Max(NumCullSpheres, 1u));
 	{
+		CullSpheres[0] = FVector4f::Zero();
+
 		uint32 WriteIdx = 0;
 		for (const FDynamicWindForce& Force : Forces)
 		{
@@ -2479,8 +2830,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		LocalRotationCount += GroupSlotCapacity * Entry->NumBones;
 	}
 
+
 	const uint32 NumGroups = uint32(DispatchGroups.Num());
-	const bool bRunCullAndReconcile = (NumPrimitives > 0 && NumCullSpheres > 0);
+	const bool bExternalVolumeCull = bHasExternalOccupancy && ExternalVolumes.Num() > 0;
+	const bool bRunCullAndReconcile = (NumPrimitives > 0 && (NumCullSpheres > 0 || bExternalVolumeCull));
 	const bool bRunCardinalPipeline = (NumGroups > 0);
 	const uint32 bCardinalCull = (bRunCardinalPipeline && Context.BatchAnimSlotUsageSRV) ? 1u : 0u;
 
@@ -2539,7 +2892,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	uint32 MaxPerSlotForcesTotal           = 0;
 	uint32 MaxPerSlotCapsulesTotal         = 0;
 
-	// GPUScene writer params needed when per-instance dispatches run.
 	if (NumTracks > 0)
 	{
 		Scene.GPUScene.GetWriteParameters(GraphBuilder, &GPUSceneWriter);
@@ -2579,6 +2931,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			TEXT("DynamicWind.VisibleInstances"));
 
 		ForceBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Forces"), Forces, ERDGInitialDataFlags::NoCopy);
+
 		PushCapsuleBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.PushCapsules"), PushCapsules, ERDGInitialDataFlags::NoCopy);
 
 		PerSlotForcesRDG = GraphBuilder.CreateBuffer(
@@ -2632,9 +2985,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBufferUAVRef LiveSlotCountsUAV = GraphBuilder.CreateUAV(LiveSlotCountsRDG);
 	AddClearUAVPass(GraphBuilder, LiveSlotCountsUAV, 0u, ComputePassFlags);
 
-	// Per-group cardinal demand: one uint per group, one bit per directionality slice.
-	// Sweep sets a slice's bit when a slot is fading toward it, so Emit's cardinal cull
-	// keeps that cardinal integrating (fading slots blend toward the live cardinal state).
 	FRDGBufferRef CardinalDemandMaskRDG = GraphBuilder.CreateBuffer(
 		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(NumGroups, 1u)),
 		TEXT("DynamicWind.CardinalDemandMask"));
@@ -2760,8 +3110,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(NumAllocatedChunks, 1u)),
 				TEXT("DynamicWind.ChunkWorkQueue"));
 
-			// Initialize (0,1,1) so the indirect dispatch runs N groups when ChunkCull writes
-			// N to [0]. A plain clear would leave Y/Z=0 and dispatch nothing.
 			ChunkIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(
 				GraphBuilder, Scene.GetShaderPlatform(), TEXT("DynamicWind.ChunkIndirectArgs"));
 
@@ -2774,8 +3122,12 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ChunkPassParameters->ChunkWorkQueue    = GraphBuilder.CreateUAV(ChunkWorkQueueRDG);
 				ChunkPassParameters->ChunkIndirectArgs = GraphBuilder.CreateUAV(ChunkIndirectArgsRDG, PF_R32_UINT);
 				ChunkPassParameters->NumCullSpheres    = NumCullSpheres;
+				ChunkPassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
+				SetDynamicWindExternalOccupancyParameters(*ChunkPassParameters, bExternalVolumeCull);
 
-				TShaderMapRef<FDynamicWindChunkCullCS> ChunkCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+				FDynamicWindChunkCullCS::FPermutationDomain ChunkCullPermutation;
+				ChunkCullPermutation.Set<FDynamicWindChunkCullCS::FExternalVolumeCullDim>(bExternalVolumeCull);
+				TShaderMapRef<FDynamicWindChunkCullCS> ChunkCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ChunkCullPermutation);
 				FComputeShaderUtils::AddPass(GraphBuilder,
 					RDG_EVENT_NAME("DynamicWind.ChunkCull [Chunks: %u]", NumAllocatedChunks),
 					ComputePassFlags,
@@ -2796,11 +3148,14 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			InstancePassParameters->IndirectArgs              = ChunkIndirectArgsRDG;
 			InstancePassParameters->NumCullSpheres            = NumCullSpheres;
 			InstancePassParameters->MaxVisibleInstances       = MaxVisibleInstances;
+			InstancePassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
+			SetDynamicWindExternalOccupancyParameters(*InstancePassParameters, bExternalVolumeCull);
 
 			const bool bUseDeformingHint = CVarDynamicWindCullUseDeformingHint.GetValueOnRenderThread() != 0;
 
 			FDynamicWindInstanceCullCS::FPermutationDomain InstanceCullPermutation;
 			InstanceCullPermutation.Set<FDynamicWindInstanceCullCS::FUseDeformingHintDim>(bUseDeformingHint);
+			InstanceCullPermutation.Set<FDynamicWindInstanceCullCS::FExternalVolumeCullDim>(bExternalVolumeCull);
 
 			TShaderMapRef<FDynamicWindInstanceCullCS> InstanceCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), InstanceCullPermutation);
 			FComputeShaderUtils::AddPass(GraphBuilder,
@@ -2898,9 +3253,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		FRDGBufferSRVRef LeafPathBufferSRV = GraphBuilder.CreateSRV(LeafPathBufferRDG);
 		FRDGTextureSRVRef WindTextureSRV   = GraphBuilder.CreateSRV(WindTextureRef);
 
-		// Advance the global vortex-shedding phase bank (log-spaced fixed-frequency accumulators) and
-		// upload it for this frame. Bones crossfade bracketing bands so shedding phase stays continuous
-		// as their frequency ramps — no per-bone phase state.
 		const float ShedBandFmin = FMath::Max(WindParameters.MinFlutterFrequency, 0.01f);
 		const float ShedBandFmax = FMath::Max(WindParameters.MaxFlutterFrequency, ShedBandFmin * 1.0001f);
 		{
@@ -2932,6 +3284,18 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->LocalRotationBufferUAV = GraphBuilder.CreateUAV(LocalRotationBufferRDG);
 			PassParameters->WindTexture            = WindTextureSRV;
 			PassParameters->WindSampler            = WindSampler;
+
+			PassParameters->ExternalVolumeSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+			const uint32 ExternalVolumeCount = uint32(ExternalVolumeFrames.Num());
+			for (int32 ExternalIndex = 0; ExternalIndex < ExternalVolumeFrames.Num(); ++ExternalIndex)
+			{
+				const FDynamicWindExternalVolume& ExternalVolume = *ExternalVolumeFrames[ExternalIndex].Volume;
+				PassParameters->ExternalVolumeTextures[ExternalIndex]   = GraphBuilder.CreateSRV(ExternalVolumeFrames[ExternalIndex].Texture);
+				PassParameters->ExternalWorldToVolumeUV[ExternalIndex]  = ExternalVolume.WorldToVolumeUV;
+				GET_SCALAR_ARRAY_ELEMENT(PassParameters->ExternalVelocityToMeters, ExternalIndex) = ExternalVolume.VelocityToMeters;
+			}
+
 			PassParameters->Time                   = TimeSeconds;
 			PassParameters->DeltaTime              = DeltaSeconds;
 			PassParameters->WindSpeed              = WindSpeed;
@@ -2944,7 +3308,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 			FDynamicWindIntegrateCS::FPermutationDomain PermutationVectorCS;
 			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
+			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FExternalVolumeCountDim>(int32(ExternalVolumeCount));
 			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVectorCS);
+
+			ClearUnusedGraphResources(IntegrateShader, PassParameters);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("DynamicWind.Integrate [Groups: %d]", DispatchGroups.Num()),

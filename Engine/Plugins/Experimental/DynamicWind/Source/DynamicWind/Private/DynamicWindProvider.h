@@ -20,6 +20,45 @@
 class USkeleton;
 class FSceneInterface;
 class UDynamicWindSkeletalData;
+class FTextureRenderTargetResource;
+
+// int32 counterparts of the shared shader defines, named because they are used widely as loop bounds, array
+// sizes and allocator arguments. The block dimensions get no alias: they appear in one expression.
+constexpr int32 DynamicWindMaxExternalVolumes = DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES;
+constexpr int32 DynamicWindOccupancyMaxLevels = DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS;
+constexpr int32 DynamicWindMaxExternalLevelInfo = DYNAMIC_WIND_MAX_EXTERNAL_LEVEL_INFO;
+
+static_assert(
+	DYNAMIC_WIND_OCCUPANCY_BLOCK_X * DYNAMIC_WIND_OCCUPANCY_BLOCK_Y * DYNAMIC_WIND_OCCUPANCY_BLOCK_Z == 32,
+	"An occupancy block is packed into one uint, so its cell dimensions must multiply to 32.");
+
+/** External volume as handed to the renderer. Valid only for the render command that carries it. */
+struct FDynamicWindExternalVolumeDesc
+{
+	FTextureRenderTargetResource* Resource = nullptr;
+	FMatrix44f VolumeUVToWorld = FMatrix44f::Identity;
+	FMatrix44f WorldToVolumeUV = FMatrix44f::Identity;
+	float VelocityToMeters = 0.01f;
+};
+
+/** Render-thread state for one external volume. Holds a counted reference to the RHI texture. */
+struct FDynamicWindExternalVolume
+{
+	FTextureRHIRef Texture;
+	FMatrix44f VolumeUVToWorld = FMatrix44f::Identity;
+	FMatrix44f WorldToVolumeUV = FMatrix44f::Identity;
+	float VelocityToMeters = 0.01f;
+	FIntVector Resolution = FIntVector::ZeroValue;
+
+	/**
+	 * Occupancy pyramid layout for this volume, derived from Resolution when the volume is set. Each entry is
+	 * one level: xyz = that level's block dimensions, w = its absolute offset into the shared occupancy
+	 * buffer. Every volume gets its own mask; they are regions of one buffer so the cull can test them all
+	 * through a single binding. Entries past NumOccupancyLevels are degenerate.
+	 */
+	uint32 NumOccupancyLevels = 0;
+	FUintVector4 OccupancyLevelInfo[DynamicWindOccupancyMaxLevels] = {};
+};
 
 #define DYNAMIC_WIND_DEBUG_SKELETON_NAMES (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
 
@@ -48,6 +87,13 @@ public:
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
 	void SetForces(TArray<FDynamicWindForce>&& InForces);
 	void SetPushCapsules(TArray<FDynamicWindPushCapsule>&& InCapsules);
+	void SetExternalVolumes(TArray<FDynamicWindExternalVolumeDesc>&& InVolumes);
+
+	/** Registered external volumes. Render-thread state. */
+	const TArray<FDynamicWindExternalVolume>& GetExternalVolumes() const
+	{
+		return ExternalVolumes;
+	}
 
 	float GetBlendedWindAmplitude() const;
 
@@ -300,6 +346,37 @@ private:
 
 	TArray<FDynamicWindForce> Forces;
 	TArray<FDynamicWindPushCapsule> PushCapsules;
+	TArray<FDynamicWindExternalVolume> ExternalVolumes;
+
+	/** Total size of the shared occupancy buffer across all volumes, accumulated as their layouts resolve. */
+	uint32 ExternalOccupancyUints = 0;
+
+	// Both cull passes declare the same external-occupancy block. Slots with no volume are padded with
+	// degenerate values so a stale index can never resolve to another volume's bits.
+	template <typename TParameters>
+	void SetDynamicWindExternalOccupancyParameters(TParameters& Parameters, bool bExternalVolumeCull) const
+	{
+		for (int32 VolumeIndex = 0; VolumeIndex < DynamicWindMaxExternalVolumes; ++VolumeIndex)
+		{
+			const FDynamicWindExternalVolume* Volume = ExternalVolumes.IsValidIndex(VolumeIndex)
+				? &ExternalVolumes[VolumeIndex]
+				: nullptr;
+
+			Parameters.ExternalWorldToVolumeUV[VolumeIndex] = Volume != nullptr ? Volume->WorldToVolumeUV : FMatrix44f::Identity;
+			Parameters.ExternalResolution[VolumeIndex] = Volume != nullptr
+				? FUintVector4(uint32(Volume->Resolution.X), uint32(Volume->Resolution.Y), uint32(Volume->Resolution.Z), Volume->NumOccupancyLevels)
+				: FUintVector4(1, 1, 1, 0);
+
+			for (int32 Level = 0; Level < DynamicWindOccupancyMaxLevels; ++Level)
+			{
+				Parameters.ExternalLevelInfo[VolumeIndex * DynamicWindOccupancyMaxLevels + Level] = Volume != nullptr
+					? Volume->OccupancyLevelInfo[Level]
+					: FUintVector4(1, 1, 1, 0);
+			}
+		}
+
+		Parameters.NumExternalVolumes = bExternalVolumeCull ? uint32(ExternalVolumes.Num()) : 0u;
+	}
 
 	uint64 LastSimulatedFrameNumber = 0u;
 

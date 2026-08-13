@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindMeshAnalyzer.h"
 
@@ -575,8 +575,6 @@ bool AnalyzeSkeletalMesh(
 			* Settings.MinBoneCrossSectionRadius * Bone.LengthInMeters;
 		Bone.Mass = FMath::Max(GeometryMassKg, MinMassKg);
 
-		Bone.InertiaAboutCenterOfMass = (1.0f / 12.0f) * Bone.Mass * Bone.LengthInMeters * Bone.LengthInMeters;
-
 		Bone.CrossSectionRadius = FMath::Sqrt((BaseWoodVolCm3 * 1.0e-6f) / (UE_PI * Bone.LengthInMeters));
 	}
 
@@ -614,7 +612,7 @@ bool AnalyzeSkeletalMesh(
 		FDynamicWindMeshBoneData& Bone = OutBoneData[BoneIdx];
 		Bone.SubtreeMass                   = Bone.Mass;
 		Bone.SubtreeDragArea               = Bone.DragArea;
-		Bone.SubtreeInertiaAboutCOM        = Bone.InertiaAboutCenterOfMass;
+		Bone.SubtreeInertiaAboutCOM        = Bone.GetRodInertiaAboutCenterOfMass();
 		Bone.SubtreeCenterOfMassOffset   = (BindPosCS[BoneIdx] + Bone.CenterOfMassOffset) * Bone.Mass;
 		Bone.SubtreeCenterOfPressureOffset = (BindPosCS[BoneIdx] + Bone.CenterOfPressureOffset) * Bone.DragArea;
 	}
@@ -694,133 +692,6 @@ bool AnalyzeSkeletalMesh(
 		if (Bone.SubtreeDragArea > UE_KINDA_SMALL_NUMBER)
 		{
 			Bone.SubtreeCenterOfPressureOffset = (Bone.SubtreeCenterOfPressureOffset / Bone.SubtreeDragArea) - BindPosCS[BoneIdx];
-		}
-	}
-
-	// === Pass 5: incremental subtree fields. ===
-	// For each bone, compute the subtree contribution that this bone alone introduces —
-	// excluding the next trunk-child's subtree (since that child carries its own load).
-	// This distributes wind load along the trunk chain without multiplying force at every joint.
-	// Non-trunk bones use their own local self values (not subtree aggregates).
-	TArray<int32> NextTrunkChild;
-	NextTrunkChild.Init(INDEX_NONE, NumBones);
-
-	if (SkeletalData)
-	{
-		for (int32 ChildIdx = 0; ChildIdx < NumBones; ++ChildIdx)
-		{
-			if (!IsTrunkBoneIdx(ChildIdx))
-			{
-				continue;
-			}
-			const int32 ParentIdx = RefSkeleton.GetParentIndex(ChildIdx);
-			if (ParentIdx != INDEX_NONE && IsTrunkBoneIdx(ParentIdx) && NextTrunkChild[ParentIdx] == INDEX_NONE)
-			{
-				NextTrunkChild[ParentIdx] = ChildIdx;
-			}
-		}
-	}
-
-	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
-	{
-		FDynamicWindMeshBoneData& Bone = OutBoneData[BoneIdx];
-		const int32 ParentIdx     = RefSkeleton.GetParentIndex(BoneIdx);
-		const FVector3f BindPosCm = BindPosCS[BoneIdx];
-
-		const int32 TrunkChildIdx = NextTrunkChild[BoneIdx];
-		const bool bHasTrunkChild = (TrunkChildIdx != INDEX_NONE);
-
-		if (bHasTrunkChild)
-		{
-			const FDynamicWindMeshBoneData& Child   = OutBoneData[TrunkChildIdx];
-			const FVector3f ChildBindPosCm          = BindPosCS[TrunkChildIdx];
-
-			Bone.IncrementalMass     = FMath::Max(Bone.SubtreeMass     - Child.SubtreeMass,     0.0f);
-			Bone.IncrementalDragArea = FMath::Max(Bone.SubtreeDragArea - Child.SubtreeDragArea, 0.0f);
-
-			const FVector3f SubtreeCoMAbs = BindPosCm        + Bone.SubtreeCenterOfMassOffset;
-			const FVector3f SubtreeCoPAbs = BindPosCm        + Bone.SubtreeCenterOfPressureOffset;
-			const FVector3f ChildCoMAbs   = ChildBindPosCm   + Child.SubtreeCenterOfMassOffset;
-			const FVector3f ChildCoPAbs   = ChildBindPosCm   + Child.SubtreeCenterOfPressureOffset;
-
-			const FVector3f IncrementalCoMSum = (SubtreeCoMAbs * Bone.SubtreeMass)     - (ChildCoMAbs * Child.SubtreeMass);
-			const FVector3f IncrementalCoPSum = (SubtreeCoPAbs * Bone.SubtreeDragArea) - (ChildCoPAbs * Child.SubtreeDragArea);
-
-			Bone.IncrementalCenterOfMassOffset = (Bone.IncrementalMass > UE_KINDA_SMALL_NUMBER)
-				? (IncrementalCoMSum / Bone.IncrementalMass) - BindPosCm
-				: Bone.CenterOfMassOffset;
-
-			Bone.IncrementalCenterOfPressureOffset = (Bone.IncrementalDragArea > UE_KINDA_SMALL_NUMBER)
-				? (IncrementalCoPSum / Bone.IncrementalDragArea) - BindPosCm
-				: Bone.CenterOfPressureOffset;
-
-			// Compute incremental inertia about the parent joint directly: I_full - I_child,
-			// where each is shifted to the joint via parallel axis. Inertia is additive about
-			// a fixed point, so subtraction in joint-space is valid and avoids the COM-shift dance.
-			const FVector3f ParentBindPosCm = (ParentIdx != INDEX_NONE) ? BindPosCS[ParentIdx] : FVector3f::ZeroVector;
-
-			const FVector3f SubtreeCOMAbs = BindPosCm + Bone.SubtreeCenterOfMassOffset;
-			const float DistSqSubtreeToJoint_m = FVector3f::DistSquared(SubtreeCOMAbs, ParentBindPosCm) * 0.0001f;
-			const float SubtreeIAboutJoint = Bone.SubtreeInertiaAboutCOM + Bone.SubtreeMass * DistSqSubtreeToJoint_m;
-
-			const float DistSqChildToJoint_m = FVector3f::DistSquared(ChildCoMAbs, ParentBindPosCm) * 0.0001f;
-			const float ChildIAboutJoint = Child.SubtreeInertiaAboutCOM + Child.SubtreeMass * DistSqChildToJoint_m;
-
-			Bone.IncrementalInertiaAboutJoint = FMath::Max(SubtreeIAboutJoint - ChildIAboutJoint, 0.0f);
-		}
-		else if (IsTrunkBoneIdx(BoneIdx))
-		{
-			// Trunk leaf (no trunk continuation): the whole crown above this trunk segment
-			// is its incremental load. Set Incremental = full subtree.
-			Bone.IncrementalMass                       = Bone.SubtreeMass;
-			Bone.IncrementalDragArea                   = Bone.SubtreeDragArea;
-			Bone.IncrementalCenterOfMassOffset         = Bone.SubtreeCenterOfMassOffset;
-			Bone.IncrementalCenterOfPressureOffset     = Bone.SubtreeCenterOfPressureOffset;
-
-			const FVector3f ParentBindPosCm = (ParentIdx != INDEX_NONE) ? BindPosCS[ParentIdx] : FVector3f::ZeroVector;
-			const FVector3f SubtreeCoMAbs   = BindPosCm + Bone.SubtreeCenterOfMassOffset;
-			const float DistSqToJoint_m     = FVector3f::DistSquared(SubtreeCoMAbs, ParentBindPosCm) * 0.0001f;
-			Bone.IncrementalInertiaAboutJoint = Bone.SubtreeInertiaAboutCOM + Bone.SubtreeMass * DistSqToJoint_m;
-		}
-		else
-		{
-			// Non-trunk: incremental = local self values only. Matches the documented contract
-			// in DynamicWindSkeletalData.h and prevents future consumers from accidentally
-			// double-counting branch subtree mass through the Incremental fields.
-			Bone.IncrementalMass                       = Bone.Mass;
-			Bone.IncrementalDragArea                   = Bone.DragArea;
-			Bone.IncrementalCenterOfMassOffset         = Bone.CenterOfMassOffset;
-			Bone.IncrementalCenterOfPressureOffset     = Bone.CenterOfPressureOffset;
-
-			const FVector3f ParentBindPosCm = (ParentIdx != INDEX_NONE) ? BindPosCS[ParentIdx] : FVector3f::ZeroVector;
-			const FVector3f LocalCOMAbs     = BindPosCm + Bone.CenterOfMassOffset;
-			const float DistSqToJoint_m     = FVector3f::DistSquared(LocalCOMAbs, ParentBindPosCm) * 0.0001f;
-			Bone.IncrementalInertiaAboutJoint = Bone.InertiaAboutCenterOfMass + Bone.Mass * DistSqToJoint_m;
-		}
-	}
-
-	// === Pass 6: per-bone shedding coefficient. ===
-	// Effective oscillatory shedding coefficient for vortex-shedding-induced lateral
-	// forcing. Geometry-coupled tuning value, not a strict aerodynamic constant.
-	// Trunk bones approximate as smooth cylinders; non-trunk bones split by area-per-length
-	// into bluff/leafy clusters vs slender twigs.
-	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
-	{
-		FDynamicWindMeshBoneData& Bone = OutBoneData[BoneIdx];
-
-		if (IsTrunkBoneIdx(BoneIdx))
-		{
-			Bone.SheddingCoefficient = 0.2f;  // smooth cylinder
-		}
-		else
-		{
-			// LengthInMeters is floored to 1 cm, so LengthSq is a safe divisor. It equals
-			// UE_KINDA_SMALL_NUMBER exactly at that floor, which a guard would reject.
-			const float LengthSq = Bone.LengthInMeters * Bone.LengthInMeters;
-			const float AreaPerLengthSquared = Bone.DragArea / LengthSq;
-			Bone.SheddingCoefficient = (AreaPerLengthSquared > 1.0f)
-				? 1.2f   // leafy cluster (high A/L^2): bluff body with sharp edges, sheds hard
-				: 0.5f;  // twig: cylindrical, moderate sharp-edge effects
 		}
 	}
 

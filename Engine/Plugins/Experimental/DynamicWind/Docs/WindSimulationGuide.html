@@ -374,9 +374,9 @@ html, body { background: var(--bg-0); }
     <p class="muted" style="font-size:0.78em">Slow, low-frequency bending of the whole bone: the trunk leaning, the branch arcing.</p>
     <ul style="font-size:0.78em; color: var(--ink-dim); padding-left:1.2em;">
       <li><strong>Underdamped</strong>: oscillates around equilibrium</li>
-      <li>Damping from your authored <code>SettlingTime</code></li>
+      <li>Damping from the resolved settling time</li>
       <li>Driven by <strong>aerodynamic drag</strong> torque</li>
-      <li>Frequency: <code>0.3&#x2011;1.5 Hz</code> trunk, <code>1.5&#x2011;5 Hz</code> branch</li>
+      <li>Frequency comes from the <strong>length ramp</strong> — set by each chain's own length, not authored per asset. Read it in the Wind Mass Viewer.</li>
     </ul>
   </div>
   <div class="mode-card flutter">
@@ -427,13 +427,13 @@ Both springs run on every bone independently and share no state. Their bends sum
     <ul>
       <li><strong>Subtree</strong> mass / drag / inertia: the full outboard subtree for every resolved bone</li>
       <li><strong>CoP</strong>: subtree center of pressure supplies the active force lever arm</li>
-      <li>Serialized incremental/self fields remain analysis data; the provider uses subtree values</li>
+      <li>Each bone therefore bends under everything hanging off it</li>
     </ul>
   </div>
 </div>
 
 <div class="callout warm" style="margin-top:1.2em">
-  <strong>Implication for you:</strong> the same authored frequency on a small bush and a hero tree won't look the same in motion. The mesh determines mass and inertia: the system back-solves spring stiffness from those so your authored <em>frequency, settling time, and max bend</em> are observable, predictable controls.
+  <strong>Implication for you:</strong> identical <em>authored scales</em> on a small bush and a hero tree won't look the same in motion. The mesh determines mass and inertia, and the length ramp then grades frequency by the length of each bone's own chain within its simulation group. What you author is a <strong>multiplier on the project model</strong>, not an absolute — the system back-solves spring stiffness so max bend and the scales stay observable, predictable controls.
 </div>
 </div>
 </section>
@@ -452,19 +452,19 @@ Both springs run on every bone independently and share no state. Their bends sum
 <tr>
   <td><span class="pill warm" style="font-size:0.7em">1</span></td>
   <td><strong>Project setup</strong><br><span class="muted">Set once.</span></td>
-  <td><code>InertiaScale</code> defaults, flutter wind ramp</td>
+  <td>The length ramp (<code>LengthFrequencyVariation</code>, <code>LengthAmplitudeCompensation</code>), absolute frequency/settling defaults, flutter wind ramp</td>
   <td>TA lead / rendering engineer</td>
 </tr>
 <tr>
   <td><span class="pill" style="font-size:0.7em">2</span></td>
   <td><strong>Runtime wind feed</strong><br><span class="muted">Driven by gameplay.</span></td>
-  <td><code>WindDirection</code>, <code>WindSpeed</code>, <code>WindAmplitude</code>, <code>WindTexture</code></td>
+  <td><code>WindDirection</code>, <code>WindSpeed</code>, <code>WindAmplitude</code>, <code>WindTexture</code>, external velocity volumes</td>
   <td>Wind manager / weather logic</td>
 </tr>
 <tr style="background: rgba(141,224,185,0.04)">
   <td><span class="pill" style="font-size:0.7em; background:rgba(141,224,185,0.25);">3</span></td>
   <td><strong>Per-asset</strong><br><span class="muted"><strong>Main TA surface.</strong></span></td>
-  <td>Simulation-group physics fields, <code>bIsEnabled</code>, <code>MaxActiveInstances</code></td>
+  <td>Simulation-group physics fields (frequency/settling <strong>scales</strong>, <code>MaxBend</code>, <code>WindResponseScale</code>, influence ramps), <code>MaxActiveInstances</code></td>
   <td>Asset TA</td>
 </tr>
 <tr>
@@ -477,7 +477,7 @@ Both springs run on every bone independently and share no state. Their bends sum
 </table>
 
 <div class="callout" style="margin-top:1em">
-  <strong>Resolution order for any per-bone physics value:</strong> per-group override (if <code>bOverride*</code> is checked) &rarr; matching <code>DynamicWind.Default.Trunk.*</code> or <code>...Default.Branch.*</code> CVar from Tier 1. The group's <code>bIsTrunkGroup</code> flag decides which set applies.
+  <strong>Resolution order for any per-bone physics value:</strong> per-group override (if <code>bOverride*</code> is checked) &rarr; matching <code>DynamicWind.Default.Trunk.*</code> or <code>...Default.Branch.*</code> CVar from Tier 1. The group's <code>bIsTrunkGroup</code> flag decides which set applies. For <strong>frequency and settling time the two tiers combine</strong> &mdash; Tier 1 gives the absolute value, the Tier 3 scale multiplies it &mdash; which is what lets a project retune reach individually-tuned assets. <code>bIsEnabled</code> is <em>not</em> a tuning field: it gates whether the bake is generated at all.
 </div>
 </div>
 </section>
@@ -493,26 +493,35 @@ Both springs run on every bone independently and share no state. Their bends sum
 <section>
 <div class="slide-pad">
 <span class="pill warm">Set once per project</span>
-<h2>Modal inertia scale</h2>
-<p class="muted">A modal correction applied to the analyzer's rigid-body inertia. Sized so a bone responds like a continuous bending beam, not a stiff rod. Set once so foliage doesn't feel <em>twitchy</em> (too low) or <em>syrupy</em> (too high) at the same authored sway frequency. Both groups default to <code>1.0</code> &mdash; no correction unless you ask for it.</p>
+<h2>Why one frequency cannot serve a whole tree</h2>
+
+<p>A twig and a hero bough are not the same body. The twig has a tiny fraction of the mass and inertia, so at the <strong>same rate of motion</strong> it travels much further under the same wind &mdash; rubbery, spaghetti-like arcs instead of a flick. That is <strong>noodling</strong>, and it is not a damping or clamp problem: the branch is simply too soft for its size.</p>
+
+<p>No single number fixes it, because the fault is that one number is being asked to serve bodies that differ by orders of magnitude. <strong>The length ramp is the answer</strong>: it derives each chain's frequency from that chain's own length, so size is accounted for automatically rather than compromised over.</p>
 
 <div class="grid-2" style="margin-top:1em">
   <div class="card">
-    <h4>Trunks</h4>
-    <table style="margin-top:0.3em">
-      <tr><td><code>DynamicWind.Default.Trunk.InertiaScale</code></td><td><code>1.0</code></td></tr>
+    <h4>The frequency ramp</h4>
+    <p style="font-size:0.85em; margin-top:0.4em">Shorter chains resolve to a higher frequency. <strong>A faster spring is a stiffer spring</strong>, so those chains also become harder for wind to push &mdash; the anti-noodle correction arrives with the rate change, in proportion, per chain, leaving the boughs you already had right untouched.</p>
+    <table style="margin-top:0.4em">
+      <tr><td><code>Default.Branch.LengthFrequencyVariation</code></td><td><code>0.3</code></td></tr>
+      <tr><td><code>Default.Trunk.LengthFrequencyVariation</code></td><td><code>1.0</code></td></tr>
     </table>
-    <p style="font-size:0.85em; color: var(--ink-dim); margin-top:0.6em">No correction by default. Raise it if trunks feel twitchy for their size.</p>
   </div>
   <div class="card">
-    <h4>Branches</h4>
-    <table style="margin-top:0.3em">
-      <tr><td><code>DynamicWind.Default.Branch.InertiaScale</code></td><td><code>1.0</code></td></tr>
+    <h4>The amplitude ramp</h4>
+    <p style="font-size:0.85em; margin-top:0.4em">That stiffening also shrinks how far short chains travel, which is not always wanted. Compensation decides how much of it to hand back: <code>0</code> keeps all the stiffening (strongest anti-noodle), <code>1.0</code> hands it all back so <strong>only the rate changes</strong> &mdash; and therefore fixes no noodling at all.</p>
+    <table style="margin-top:0.4em">
+      <tr><td><code>DynamicWind.LengthAmplitudeCompensation</code></td><td><code>0.5</code></td></tr>
     </table>
-    <p style="font-size:0.85em; color: var(--ink-dim); margin-top:0.6em">Also uncorrected by default. Drop below <code>1.0</code> to amplify a group that reads too stiff.</p>
   </div>
 </div>
 
+<div class="callout warm" style="margin-top:1em">
+  <strong>The clamps set the range; the exponent sets who reaches it.</strong> Resolved branch frequency is bounded to <code>LengthFrequencyMin</code>&ndash;<code>Max</code>, shipped at <code>1.5&ndash;6&nbsp;Hz</code>. Raising the exponent does <em>not</em> widen that &mdash; it only narrows the span of chain lengths that map onto it: at <code>0.3</code> the ramp is live from about <code>0.26&nbsp;m</code> to <code>10&nbsp;m</code>, but at <code>1.0</code> only from <code>0.67&nbsp;m</code> to <code>2&nbsp;m</code>, so most of a real tree saturates at one end &mdash; big chains flattening into each other, small ones pinned at the top. <strong>Want more contrast? Raise <code>LengthFrequencyMax</code>, not the exponent.</strong>
+</div>
+
+<p class="muted" style="margin-top:0.8em">Keyed on <strong>chain path length within the simulation group</strong>, never segment length &mdash; re-boning a chain more finely changes nothing. Trunks run the same term against height, plus a knee (<code>Trunk.LengthFrequencyKnee*</code>) that keeps the gradient soft through mid heights. An authored <code>Base/TipFrequencyScale</code> is <em>never</em> amplitude-compensated, which makes it the strongest and least obvious travel-distance control in the system.</p>
 </div>
 </section>
 
@@ -526,9 +535,9 @@ Both springs run on every bone independently and share no state. Their bends sum
   <table>
     <thead><tr><th>Field</th><th>Default</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>FlutterWindRampStart</code></td><td><code>0 m/s</code></td><td>Wind speed at the bottom of the ramp.</td></tr>
+      <tr><td><code>FlutterWindRampStart</code></td><td><code>3 m/s</code></td><td>Wind speed at the bottom of the ramp.</td></tr>
       <tr><td><code>FlutterWindRampEnd</code></td><td><code>20 m/s</code></td><td>Wind speed at the top of the ramp. Pick your project's "storm" wind speed.</td></tr>
-      <tr><td><code>FlutterFrequencyScaleStart</code></td><td><code>0.5</code></td><td>Flutter frequency multiplier at/below ramp start.</td></tr>
+      <tr><td><code>FlutterFrequencyScaleStart</code></td><td><code>0.25</code></td><td>Flutter frequency multiplier at/below ramp start. Geometric ramp &mdash; both endpoints clamp to a <code>0.01</code> minimum.</td></tr>
       <tr><td><code>FlutterFrequencyScaleEnd</code></td><td><code>1.0</code></td><td>Flutter frequency multiplier at/above ramp end.</td></tr>
       <tr><td><code>FlutterAmplitudeScaleStart</code></td><td><code>1.0</code></td><td>Calm-wind shimmer baseline. The always-on flutter intensity floor.</td></tr>
       <tr><td><code>FlutterAmplitudeScaleEnd</code></td><td><code>1.0</code></td><td><strong>Main storm-shimmer dial.</strong> Bump above <code>Start</code> until heavy wind shimmer reads.</td></tr>
@@ -599,68 +608,19 @@ Both springs run on every bone independently and share no state. Their bends sum
 </thead>
 <tbody>
 <tr><td><code>bIsTrunkGroup</code></td><td><code>false</code></td><td><code>true</code></td><td><strong>Set this first.</strong> Switches taper basis (chain ratio for branches; world&#x2011;Z for trunks) and which CVar defaults apply.</td></tr>
-<tr><td><code>Base/TipFrequency</code> (Hz)</td><td><code>3.0 &rarr; 4.0</code></td><td><code>5.0 &rarr; 7.0</code></td><td>Natural sway frequency <strong>before</strong> the length gradient divides it down. Tip &gt; Base = whippier ends. Override <strong>both</strong> to bypass the gradient and use the values verbatim.</td></tr>
-<tr><td><code>Base/TipSettlingTime</code> (s)</td><td><code>3.0 &rarr; 2.0</code></td><td><code>4.0 &rarr; 2.0</code></td><td>Time for an impulse to decay to ~5%. Lower = snappier; higher = more ringing.</td></tr>
+<tr><td><code>Base/TipFrequencyScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td><strong>Multiplier on the resolved default frequency</strong>, not absolute Hz. <code>1.0</code> = the project default for this group type. Read the resolved Hz in the Wind Mass Viewer.</td></tr>
+<tr><td><code>Base/TipSettlingTimeScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td><strong>Multiplier on the resolved default settling time.</strong> <code>&gt;1</code> rings longer, <code>&lt;1</code> snaps. Applied on top of the ramp's own settling coupling.</td></tr>
 <tr><td><code>Base/TipMaxBend</code> (rad chain budget)</td><td><code>2.0</code></td><td><code>0 &rarr; 1.5</code></td><td><strong>Total bend budget for the whole chain, radians end to end</strong> (<code>1.57</code> = 90&deg;) &mdash; not a per-joint angle. Runtime divides it by group path length to produce the per-bone curvature limit (radians per metre). Applies to trunk and branch groups alike. <code>0</code> = rigid.</td></tr>
-<tr><td><code>TipFalloffPower</code></td><td>group property <code>1.5</code>; CVar fallback <code>1.0</code></td><td>group property <code>1.5</code>; CVar fallback <code>1.0</code></td><td>Power curve on every Base&rarr;Tip lerp; <code>1.0</code> is a straight linear ramp. <strong>Counterintuitive name:</strong> <code>&gt;1</code> makes the <em>Base</em> value dominate more of the chain (longer rooted section, late transition near the tip). <code>&lt;1</code> transitions to Tip values earlier.</td></tr>
-<tr><td><code>LengthFrequencyVariation</code></td><td><code>0.5</code></td><td><code>0.8</code></td><td>Shorter structures sway faster &mdash; keyed on group-scoped path length for branches, tree height for trunks, never segment length. <code>0</code> disables it, leaving the un-divided defaults in force (reads far too fast; lower them to match). Skipped when the group authors <strong>both</strong> frequency endpoints.</td></tr>
+<tr><td><code>TipFalloffPower</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Power curve on every Base&rarr;Tip lerp; <code>1.0</code> is a straight linear ramp. <code>&gt;1</code> reaches Tip values <strong>earlier</strong> along the chain; <code>&lt;1</code> holds Base values longer, giving a rooted base and a whippy tip.</td></tr>
+<tr><td><code>LengthFrequencyVariation</code></td><td>property <code>0.5</code>; CVar <code>0.3</code></td><td>property <code>0.5</code>; CVar <code>1.0</code></td><td>Shorter structures sway faster &mdash; keyed on group-scoped path length for branches, tree height for trunks, never segment length. <code>0</code> disables the ramp for this group, <strong>including</strong> its settling coupling and amplitude compensation. Authoring a frequency scale does not bypass the ramp.</td></tr>
 <tr><td><code>FlutterFrequency</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Multiplier on per-bone natural freq for the flutter spring. <code>&gt;1</code> = fast shimmer above sway. Combines with the project-level flutter ramp (Tier 1).</td></tr>
-<tr><td><code>Influence</code> / <code>bUseDualInfluence</code> / <code>MinInfluence</code> / <code>MaxInfluence</code> / <code>ShiftTop</code></td><td>varies</td><td>varies</td><td>Single influence or dual-influence ramp along the chain.</td></tr>
-<tr><td><code>bUseHardBendClamp</code></td><td><code>true</code></td><td><code>true</code></td><td>Hard-project bend to <code>MaxBend</code> every step. <strong>Disabling enables a soft clamp: only use on trunks.</strong> Soft clamping bleeds energy out of the motion, which reads as desirable subtle damping on a trunk but wrong on branches/leaves.</td></tr>
 <tr><td><code>WindResponseScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td><strong>Per-asset intensity knob.</strong> Scales drag area for this group (sway and flutter together). The asset-level counterpart to global <code>WindAmplitude</code>: use to dial individual foliage assets up or down vs. the project baseline.</td></tr>
 </tbody>
 </table>
 </div>
 </section>
 
-<section>
-<div class="slide-pad">
-<span class="pill">Asset &middot; Simulation Group</span>
-<h2>Frequency also controls amplitude</h2>
 
-<p>Frequency is <em>not</em> just speed. Stiffness is derived from the frequency you author, so a higher frequency also makes a branch <strong>stiffer</strong> &mdash; and stiffer means it moves <strong>less</strong>.</p>
-
-<p>The effect is strong, not subtle: <strong>doubling</strong> a group's frequency leaves it moving roughly a <strong>quarter</strong> as far. Halving it moves about <strong>four times</strong> as far.</p>
-
-<p class="muted">This makes frequency the most powerful amplitude control in the system &mdash; and the easiest one to reach for while thinking you are only changing the rate of motion.</p>
-</div>
-</section>
-
-<section>
-<div class="slide-pad">
-<span class="pill">Asset &middot; Simulation Group</span>
-<h2>Noodling</h2>
-
-<p>At the <strong>same authored frequency</strong>, a short branch moves much further than a long one. It has far less mass and inertia to resist the wind it catches, so a frequency that looks right on a hero bough leaves twigs wobbling through big lazy loops.</p>
-
-<p>That rubbery, spaghetti-like motion is <strong>noodling</strong>.</p>
-
-<p class="muted">It is not a damping problem and not a clamp problem &mdash; the branch is simply too soft for its size, because its stiffness came from a frequency chosen for something bigger.</p>
-
-<p><strong>Raise the frequency to fix it.</strong> Because the effect is squared, a small increase calms it sharply: 2&nbsp;Hz &rarr; 3&nbsp;Hz more than halves the motion.</p>
-</div>
-</section>
-
-<section>
-<div class="slide-pad">
-<span class="pill">Asset &middot; Simulation Group</span>
-<h2>Let length do it: <code>LengthFrequencyVariation</code></h2>
-
-<p>Rather than hand-tuning every group, this raises frequency automatically on shorter branches &mdash; the same anti-noodle correction, applied per branch instead of as a global compromise.</p>
-
-<table style="font-size:0.82em">
-<tbody>
-<tr><td style="width:18%"><code>0</code></td><td>Length ignored &mdash; every branch runs the raw default, which is sized to be divided down and reads far too fast until you lower it.</td></tr>
-<tr><td><code>0.5</code> <span class="muted">(default)</span></td><td>Moderate separation. Good starting point.</td></tr>
-<tr><td><code>1.0</code></td><td>Physically correct for a tapering beam &mdash; short and long branches bend by the same amount. Leans on the frequency clamp.</td></tr>
-</tbody>
-</table>
-
-<p class="muted">Bounded by <code>Branch.LengthFrequencyMin</code>/<code>Max</code> (<code>0.5&ndash;6&nbsp;Hz</code>); trunks use the <code>Trunk.*</code> pair (<code>0.5&ndash;5&nbsp;Hz</code>). The bound applies to the <strong>multiplier</strong>, not per bone, so an authored base-to-tip taper keeps its ratio when it clamps. Trunks are <strong>not</strong> exempt &mdash; they run the same term against height, plus <code>Trunk.LengthInertiaVariation</code> (<code>0.8</code>) which grades amplitude without touching rate. Keyed on <strong>path length</strong>, not segment length &mdash; re-boning a chain more finely changes nothing.</p>
-
-<p class="muted"><strong>Two side effects.</strong> Raising frequency lowers the damping ratio, so things can start to ring &mdash; lower <code>SettlingTime</code> to compensate. And pushed too high, motion aliases into buzz; that is what the 12&nbsp;Hz ceiling guards against.</p>
-</div>
-</section>
 
 <section>
 <div class="slide-pad">
@@ -688,7 +648,7 @@ Both springs run on every bone independently and share no state. Their bends sum
     </ul>
   </div>
   <div class="card" style="border-color: rgba(240,201,135,0.35); background: rgba(240,201,135,0.04);">
-    <h4 style="color: var(--warm);">Cardinal-rotation-only fields</h4>
+    <h4 style="color: var(--warm);">Parametric-wind-only fields</h4>
     <ul>
       <li><strong>bIsGroundCover</strong>: height-attenuation behavior for the legacy cardinal rotation.</li>
       <li><strong>GustAttenuation</strong>: trunk gust damping for the legacy cardinal rotation.</li>
@@ -958,19 +918,19 @@ On <strong>demotion</strong>, the track enters fade-out after the grace period. 
     <div><h4>Designate groups</h4><p>Trunk bones in a group with <code>bIsTrunkGroup = true</code>. Branches in their own groups. Taper basis and CVar defaults only flip when this is right.</p></div>
   </div>
   <div class="step">
-    <div><h4>Frequency</h4><p>Time one back-and-forth cycle: that's <code>1/f</code>. Trunk <code>0.3&#x2011;1.5 Hz</code>, branch <code>1.5&#x2011;5 Hz</code>. Tip a bit faster than Base for whippier ends.</p></div>
+    <div><h4>Judge the ramp first</h4><p>Leave the scales at <code>1.0</code> and look at the project model on a <em>mid-sized</em> branch. Open the Wind Mass Viewer and switch the graph to <em>Frequency vs Length</em> to see the whole ramp while you work.</p></div>
   </div>
   <div class="step">
-    <div><h4>Settling time</h4><p>Punch wind down to <code>0</code> briefly and watch it settle. Lower = snappier, higher = ringier. Wet/heavy leaves &rarr; higher.</p></div>
+    <div><h4>Settling</h4><p>Punch wind down to <code>0</code> briefly and watch it settle. <code>Base/TipSettlingTimeScale</code> is a <strong>multiplier</strong>, not seconds &mdash; read the resolved seconds in the viewer. Lower = snappier. Wet/heavy leaves &rarr; higher.</p></div>
   </div>
   <div class="step">
-    <div><h4>MaxBend</h4><p>Push wind to <code>DynamicWind.OverrideSpeed 20</code>. Silhouette should never clip nearby walls/ground. If timid, raise <code>TipMaxBend</code>. If clipping, lower it OR enable hard clamp.</p></div>
+    <div><h4>MaxBend</h4><p>Push wind to <code>DynamicWind.OverrideSpeed 20</code>. Silhouette should never clip nearby walls/ground. If timid, raise <code>TipMaxBend</code>. If clipping, lower it.</p></div>
   </div>
   <div class="step">
-    <div><h4>TipFalloffPower</h4><p>Uniformly noodly? Tune up (<code>&gt;1</code>). Only the very tip moves? Tune down (<code>&lt;1</code>).</p></div>
+    <div><h4>TipFalloffPower</h4><p>Only the very tip moves? Tune up (<code>&gt;1</code>) to reach Tip values earlier. Want a rooted base and whippy end? Tune down (<code>&lt;1</code>).</p></div>
   </div>
   <div class="step">
-    <div><h4>InertiaScale &amp; WindResponseScale</h4><p>Inertia scale fixes "twitchy" or "syrupy" feel without changing frequency. Wind response is your last-mile per-group dial.</p></div>
+    <div><h4>Scales last, then WindResponseScale</h4><p>Only reach for <code>Base/TipFrequencyScale</code> on groups that genuinely need to deviate from the model &mdash; and remember an authored scale is <strong>not</strong> amplitude-compensated. Wind response is your last-mile per-group dial.</p></div>
   </div>
 </div>
 </div>
@@ -1036,30 +996,72 @@ On <strong>demotion</strong>, the track enters fade-out after the grace period. 
 </div>
 </section>
 
+
+
 <section>
 <div class="slide-pad">
-<span class="pill">Symptom &rarr; Try this</span>
-<h2>Debug cheat sheet</h2>
+<span class="pill">Editor &middot; Skeletal Mesh Editor</span>
+<h2>Wind Mass Viewer &mdash; inspect a bake with no force at all</h2>
 
-<table>
-<thead><tr><th style="width:38%">Symptom</th><th>Try</th></tr></thead>
+<p>Opening a wind-enabled skeletal mesh auto-opens a <strong>Wind Mass Viewer</strong> tab with matching gizmos in the preview viewport. It reads the baked data directly, so it needs <strong>no promotion and no force</strong> &mdash; the fastest way to inspect a bake in isolation.</p>
+
+<p class="muted">Select a bone in the Skeleton Tree (or click a gizmo &mdash; selection is shared) and the panel lists mass, drag area, inertia about CoM, bone length, CoM/CoP offsets, cross-section radius, longest path arc length and shedding coefficient, for the bone <em>and</em> its subtree. <strong>Copy Bone Data</strong> puts it all on the clipboard as TSV.</p>
+
+<table style="font-size:0.82em">
 <tbody>
-<tr><td>Asset stuck in bind pose</td><td>Bake hasn't run or mesh has no source data. <code>DynamicWind.LogBoneDerivation 1</code> then touch any physics CVar to refresh; check JSON in <code>&lt;ProjectSaved&gt;/DynamicWind/&lt;AssetName&gt;.json</code>: if Mass/Inertia/DragArea are zero, the bake is the problem.</td></tr>
-<tr><td>Asset stuck, was working</td><td>Check <code>DynamicWind.Mode 1</code>, asset's <code>bIsEnabled</code> true, FeatureLevel is SM6.</td></tr>
-<tr><td>Flutter buzzing / aliased</td><td>Per-group <code>FlutterFrequency</code> is too high. Lower it, or reduce <code>FlutterFrequencyScaleEnd</code> on the wind ramp (Tier 1).</td></tr>
-<tr><td>Sway dies too fast / never settles</td><td><code>SettlingTime</code>: low = damped, high = ringy.</td></tr>
-<tr><td>Whole tree pulses uniformly</td><td>Branches and trunk share a group, or <code>TipFalloffPower</code> is so low every bone hits Tip values immediately.</td></tr>
-<tr><td>Force volume has no effect</td><td>Radius too small (it's <em>cm</em>: <code>100</code> = 1m), Strength too low (try <code>200+</code> for dense foliage), or per-instance limit hit: check <code>stat DynamicWind</code> &rarr; Per-Slot Forces.</td></tr>
-<tr><td>Wind intensity ramps up too slowly with wind speed</td><td>Bump <code>FlutterAmplitudeScaleEnd</code> above <code>FlutterAmplitudeScaleStart</code> (Tier 1). Verify <code>FlutterWindRampEnd</code> matches your project's storm wind speed.</td></tr>
+<tr><td style="width:26%">Show Center of Mass</td><td>Sphere at the centre of mass whose <strong>volume is the bone's own volume</strong>, from bake density &mdash; that much wood, balled up. True scale.</td></tr>
+<tr><td>Show Center of Pressure</td><td>Sphere at the centre of pressure &mdash; the point wind levers against.</td></tr>
+<tr><td>Show Drag Area Disc</td><td>Disc at the CoP whose <strong>area</strong> equals drag area, at true scale.</td></tr>
+<tr><td>Show Section Ring</td><td>Measured cross-section in the bone's own section plane, at true geometric scale.</td></tr>
+<tr><td>Show All Bones</td><td>Every bone, not just the selected one. Non-selected dim only while something is selected.</td></tr>
+<tr><td>Field</td><td><strong>Self</strong> shows the bone's own geometry, which is what you can check against the mesh. <strong>Subtree</strong> shows the bone plus everything hanging off it, which is what the solver actually integrates &mdash; so Subtree is the one that matches the simulation.</td></tr>
+<tr><td>Graph mode</td><td>What the curve graph plots against chain length. See next slide.</td></tr>
+<tr><td>Heat field</td><td>What the heat overlay colours by &mdash; the three graph quantities <strong>plus Mass and Drag Area</strong>. Greyed out unless the overlay is on.</td></tr>
+<tr><td>Heat Map Overlay</td><td>Colours every bone segment by the selected heat field. Ceiling set by the adjacent spin box, per field.</td></tr>
+<tr><td>Gizmo Scale</td><td>Multiplier on the <strong>centre-of-pressure sphere only</strong>. Everything else is true world scale and ignores it.</td></tr>
 </tbody>
 </table>
+
+<p class="muted">The panel also reports three values that exist nowhere in the bake: <strong>Frequency (base &rarr; tip)</strong>, <strong>Settling (base &rarr; tip)</strong> and <strong>Amplitude Gain</strong> &mdash; the <em>resolved</em> numbers after defaults, scales, the length ramp and every clamp. Since frequency and settling time are authored as <strong>scales</strong>, this is where you read what they actually became.</p>
+
+<div class="callout warm" style="margin-top:1em">
+  <strong>The true-scale gizmos are the useful ones.</strong> Mass and CoP spheres are magnitude-mapped, so their size is arbitrary and only meaningful relative to each other. Inertia, drag-area and section-ring are real lengths you can hold against the mesh.
+</div>
+</div>
+</section>
+
+<section>
+<div class="slide-pad">
+<span class="pill">Editor &middot; Ramp visualisation</span>
+<h2>The curve graph &amp; heat map &mdash; see the ramp, not just one bone</h2>
+
+<p>One combo drives both views. The graph plots the quantity against <strong>chain length, 0&ndash;30&nbsp;m</strong>; the heat map colours the skeleton by the same quantity per bone.</p>
+
+<table style="font-size:0.82em">
+<thead><tr><th style="width:24%">Mode</th><th style="width:20%">Plots</th><th>Read it for</th></tr></thead>
+<tbody>
+<tr><td><strong>Frequency vs Length</strong></td><td>Resolved Hz</td><td>The ramp's shape. The <strong>flat regions</strong> at each end are the multiplier clamp saturating &mdash; the fastest way to see whether assets sit inside the active band (roughly <code>0.26&ndash;10.1&nbsp;m</code> for branches) or pinned outside it.</td></tr>
+<tr><td><strong>Settling Time vs Length</strong></td><td>Resolved seconds</td><td>Whether <code>MaxSettlingTime</code> is binding. A flat top means trunks are pinned against the 6&nbsp;s cap.</td></tr>
+<tr><td><strong>Bounces vs Length</strong></td><td><code>f &times; SettlingTime</code></td><td>Oscillations before decay. <strong>Flat = bounce count is size-invariant</strong>; a slope means <code>SettlingTimeRampExponent</code> or the settling clamp is acting.</td></tr>
+</tbody>
+</table>
+
+<p class="muted">Two curves: <strong>blue</strong> = chain base, <strong>yellow</strong> = chain tip, so the Base&rarr;Tip taper reads alongside the length ramp. A <strong>magenta rule</strong> marks the selected bone's own chain length. The axis label names the group (<code>trunk:</code> / <code>branch:</code>) because the two resolve from different CVars and only trunks have a knee. With nothing selected the graph still draws, using branch defaults at unit scale.</p>
+
+<div class="callout" style="margin-top:1em">
+  <strong>It redraws on any CVar change.</strong> Keep the panel open and type <code>DynamicWind.Branch.LengthFrequencyMax 12</code> in the console to watch the clamp band widen live. This is the intended tuning loop for the ramp.
+</div>
+
+<p class="muted" style="margin-top:0.8em">The overlay also offers two <strong>baked</strong> fields the graph has no curve for: <strong>Mass&nbsp;(kg)</strong> and <strong>Drag Area&nbsp;(m&sup2;)</strong>. Both come straight from the bake and follow the Self/Subtree combo &mdash; <code>Self</code> answers "how much mass is in <em>this</em> bone", <code>Subtree</code> accumulates everything below it. Mass is the fastest way to see where the weight actually lives across a whole asset.</p>
+
+<p class="muted" style="margin-top:0.8em">The heat map scale is <strong>absolute</strong> (per-field ceilings, default 10&nbsp;Hz / 6&nbsp;s / 12 bounces / 2&nbsp;kg / 0.5&nbsp;m&sup2;), so a colour means the same value in every asset and two trees can be compared. A uniform skeleton therefore renders entirely blue &mdash; lower the ceiling until the range spreads. Use the heat map to find <em>outliers</em>, the graph to understand <em>why</em>.</p>
 </div>
 </section>
 
 <section>
 <div class="slide-pad">
 <span class="pill">Visualization</span>
-<h2>Five debug views &mdash; and the one rule that gates them</h2>
+<h2>Six debug views &mdash; and the one rule that gates them</h2>
 
 <table style="font-size:0.86em">
 <thead><tr><th style="width:34%">Mode</th><th>Reach for it when</th></tr></thead>
@@ -1069,6 +1071,7 @@ On <strong>demotion</strong>, the track enters fade-out after the grace period. 
 <tr><td><code>DynamicWind.Debug.Bone.Enable 1</code></td><td>Debugging <strong>motion</strong>: clamping, and how energy is spread across the asset.</td></tr>
 <tr><td><code>DynamicWind.Debug.Body.Enable 1</code></td><td>Debugging <strong>the bake</strong>: mass, drag, inertia, thickness.</td></tr>
 <tr><td><code>DynamicWind.Debug.Tracks 1</code></td><td>Debugging <strong>budget</strong>: is the pool full, which assets are starved, what is memory doing. <em>Exempt from the promotion rule below.</em></td></tr>
+<tr><td><code>DynamicWind.Debug.VolumeArrow.Enable 1</code></td><td>Checking an <strong>external velocity volume</strong> &mdash; draws an arrow per texel so you can confirm the field is oriented and scaled as you expect. <code>VolumeArrow.Stride</code> thins them on dense volumes. <em>Exempt from the promotion rule below.</em></td></tr>
 </tbody>
 </table>
 
@@ -1096,7 +1099,7 @@ On <strong>demotion</strong>, the track enters fade-out after the grace period. 
   </div>
   <div class="card">
     <h4>Body &mdash; what the bake produced</h4>
-    <p style="font-size:0.92em; color: var(--ink-dim)">Physical properties at true world scale, so you can hold them against the mesh silhouette. <code>SectionRing</code> is on by default; area, gyration, mass and frequency-heat are opt-in.</p>
+    <p style="font-size:0.92em; color: var(--ink-dim)">Physical properties at true world scale, so you can hold them against the mesh silhouette. <code>SectionRing</code> is on by default; area, mass and frequency-heat are opt-in.</p>
   </div>
 </div>
 
@@ -1104,8 +1107,7 @@ On <strong>demotion</strong>, the track enters fade-out after the grace period. 
 <tbody>
 <tr><td style="width:26%"><code>Body.SectionRing</code></td><td>Cross-section radius per joint from base-mesh volume. A ring far off the geometry means the bake misread that cluster.</td></tr>
 <tr><td><code>Body.AreaRing</code></td><td>Disc whose <strong>area</strong> equals drag area. The gap against the section ring is sail per unit wood.</td></tr>
-<tr><td><code>Body.Gyration</code></td><td>Radius of gyration <code>sqrt(I/m)</code> at the centre of mass.</td></tr>
-<tr><td><code>Body.MassRing</code></td><td>Sphere of the bone's mass at bake density &mdash; a true length. Position shows where the weight sits.</td></tr>
+<tr><td><code>Body.MassRing</code></td><td>Sphere whose <strong>volume is the bone's own volume</strong>, from bake density. Position shows where the weight sits. Exact for woody bones; leafy ones read small, since leaf mass comes from an areal density.</td></tr>
 <tr><td><code>Body.FrequencyHeat</code></td><td>Colours bones by resolved sway frequency between <code>FrequencyHeatMin</code>/<code>Max</code> (<code>0.5</code>&ndash;<code>6</code> Hz). Legibility aid, not a measurement.</td></tr>
 </tbody>
 </table>
@@ -1149,38 +1151,12 @@ DynamicWind.Debug.Tracks 2     the above plus the per-asset table</code></pre>
 </div>
 </section>
 
-<section>
-<div class="slide-pad">
-<span class="pill">Editor &middot; Skeletal Mesh Editor</span>
-<h2>Wind Mass Viewer &mdash; inspect a bake with no force at all</h2>
 
-<p>Opening a wind-enabled skeletal mesh auto-opens a <strong>Wind Mass Viewer</strong> tab with matching gizmos in the preview viewport. It reads the baked data directly, so it needs <strong>no promotion and no force</strong> &mdash; the fastest way to inspect a bake in isolation.</p>
-
-<p class="muted">Select a bone in the Skeleton Tree (or click a gizmo &mdash; selection is shared) and the panel lists mass, drag area, inertia about CoM, bone length, CoM/CoP offsets, cross-section radius, longest path arc length and shedding coefficient, for the bone <em>and</em> its subtree. <strong>Copy Bone Data</strong> puts it all on the clipboard as TSV.</p>
-
-<table style="font-size:0.82em">
-<tbody>
-<tr><td style="width:26%">Show Center of Mass</td><td>Sphere at the bone's centre of mass.</td></tr>
-<tr><td>Show Center of Pressure</td><td>Sphere at the centre of pressure &mdash; the point wind levers against.</td></tr>
-<tr><td>Show Inertia</td><td>Sphere at the CoM with the radius of gyration, at true scale.</td></tr>
-<tr><td>Show Drag Area Disc</td><td>Disc at the CoP whose <strong>area</strong> equals drag area, at true scale.</td></tr>
-<tr><td>Show Section Ring</td><td>Measured cross-section in the bone's own section plane, at true geometric scale.</td></tr>
-<tr><td>Show All Bones</td><td>Every bone, not just the selected one. Non-selected dim only while something is selected.</td></tr>
-<tr><td>Field</td><td><strong>Self</strong> vs <strong>Subtree</strong> &mdash; the editor equivalent of <code>Body.UseAggregate</code>.</td></tr>
-<tr><td>Sphere Scale</td><td>Multiplier on the mass and CoP spheres <em>only</em>.</td></tr>
-</tbody>
-</table>
-
-<div class="callout warm" style="margin-top:1em">
-  <strong>The true-scale gizmos are the useful ones.</strong> Mass and CoP spheres are magnitude-mapped, so their size is arbitrary and only meaningful relative to each other. Inertia, drag-area and section-ring are real lengths you can hold against the mesh.
-</div>
-</div>
-</section>
 
 <section>
 <div class="slide-pad">
 <span class="pill">Debug commands</span>
-<h2>The three commands you'll actually use</h2>
+<h2>The two commands you'll actually use</h2>
 
 <div class="grid-3" style="margin-top:1.2em">
   <div class="card">
@@ -1189,13 +1165,6 @@ DynamicWind.Debug.Tracks 2     the above plus the per-asset table</code></pre>
     <pre><code>DynamicWind.Flutter.DebugIsolate 0  // normal
 DynamicWind.Flutter.DebugIsolate 1  // flutter only
 DynamicWind.Flutter.DebugIsolate 2  // sway only</code></pre>
-  </div>
-  <div class="card">
-    <h4>Dump per-bone derivation</h4>
-    <p style="font-size:0.95em; color: var(--ink-dim)">JSON dump of every bone's resolved physics. Best single tool for "what does the system think my asset is?"</p>
-    <pre><code>DynamicWind.LogBoneDerivation 1
-// touch any physics CVar to re-trigger
-// &lt;Saved&gt;/DynamicWind/&lt;Asset&gt;.json</code></pre>
   </div>
   <div class="card">
     <h4>Override wind feed</h4>
@@ -1230,19 +1199,20 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><th style="width:34%">CVar</th><th style="width:11%">Branch</th><th style="width:11%">Trunk</th><th>What it does</th></tr>
 </thead>
 <tbody>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseFrequency</code></td><td><code>3.0</code></td><td><code>5.0</code></td><td>Natural frequency at chain anchor (Hz), before the length gradient.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFrequency</code></td><td><code>4.0</code></td><td><code>7.0</code></td><td>At chain tip. Tip &gt; Base = whippier ends.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFalloffPower</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>CVar fallback for Base&rarr;Tip taper power. The per-asset group property defaults to <code>1.5</code>; <code>1.0</code> is a straight linear ramp.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseSettlingTime</code></td><td><code>3.0</code></td><td><code>4.0</code></td><td>Seconds for anchor to decay to ~5% after impulse.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipSettlingTime</code></td><td><code>2.0</code></td><td><code>2.0</code></td><td>Seconds for tip to decay to ~5%.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseMaxBend</code></td><td><code>2.0</code></td><td><code>0.0</code></td><td>Whole-branch bend budget at anchor (radians end to end). <code>0</code> = rigid.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseFrequency</code></td><td><code>3.0</code></td><td><code>4.5</code></td><td>Natural frequency at chain anchor (Hz), before the length ramp. <strong>This is the absolute value the per-group scale multiplies.</strong></td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFrequency</code></td><td><code>4.0</code></td><td><code>6.0</code></td><td>At chain tip. Tip &gt; Base = whippier ends.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFalloffPower</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>CVar fallback for Base&rarr;Tip taper power. <code>1.0</code> is a straight linear ramp; <code>&gt;1</code> reaches Tip values earlier.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseSettlingTime</code></td><td><code>1.2</code></td><td><code>1.2</code></td><td>Seconds for anchor to decay to ~5% after impulse.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipSettlingTime</code></td><td><code>0.8</code></td><td><code>0.6</code></td><td>Seconds for tip to decay to ~5%.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseMaxBend</code></td><td><code>1.0</code></td><td><code>0.0</code></td><td>Whole-branch bend budget at anchor (radians end to end). <code>0</code> = rigid.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipMaxBend</code></td><td><code>2.0</code></td><td><code>1.5</code></td><td>Whole-branch bend budget at tip (radians end to end).</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.InertiaScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Modal inertia correction.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.LengthFrequencyVariation</code></td><td><code>0.5</code></td><td><code>0.8</code></td><td>Shorter structures sway faster; branch path length for branches, tree height for trunks.</td></tr>
-<tr><td><code>DynamicWind.&lt;Group&gt;.LengthReference</code> / <code>LengthFrequencyMin</code> / <code>Max</code></td><td colspan="2" style="text-align:center"><code>1.0</code> / <code>0.5</code> / <code>6.0</code> branch, <code>5.0</code> trunk</td><td>Neutral length for the gradient, and the bounds it may taper into.</td></tr>
-<tr><td><code>DynamicWind.Trunk.LengthInertiaVariation</code></td><td colspan="2" style="text-align:center"><code>0.8</code></td><td>Grades trunk bend amplitude by height, independent of sway rate.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.LengthFrequencyVariation</code></td><td><code>0.3</code></td><td><code>1.0</code></td><td>Ramp exponent. Shorter structures sway faster; branch path length for branches, tree height for trunks.</td></tr>
+<tr><td><code>DynamicWind.&lt;Group&gt;.LengthReference</code> / <code>LengthFrequencyMin</code> / <code>Max</code></td><td colspan="2" style="text-align:center"><code>1.0</code> / <code>1.5</code> / <code>6.0</code> branch, <code>1.0</code> / <code>0.5</code> / <code>6.0</code> trunk</td><td>Pivot length for the ramp, and the bounds feeding the multiplier clamp.</td></tr>
+<tr><td><code>DynamicWind.Trunk.LengthFrequencyKneeStart</code> / <code>KneeEnd</code> / <code>KneeVariation</code></td><td colspan="2" style="text-align:center"><code>6.0</code> / <code>14.0</code> / <code>0.2</code></td><td>Trunk only. Blends the ramp exponent across a height band so the gradient stays soft through mid heights.</td></tr>
+<tr><td><code>DynamicWind.SettlingTimeRampExponent</code></td><td colspan="2" style="text-align:center"><code>1.7</code></td><td>How hard settling time follows frequency. <code>1.0</code> keeps bounce count size-invariant.</td></tr>
+<tr><td><code>DynamicWind.LengthAmplitudeCompensation</code></td><td colspan="2" style="text-align:center"><code>0.5</code></td><td>How much of the stiffening the frequency ramp produces to hand back. <code>1.0</code> hands it all back, so the ramp changes rate only.</td></tr>
 <tr><td><code>DynamicWind.Default.Flutter.Frequency</code></td><td colspan="2" style="text-align:center"><code>1.0</code></td><td>Default per-bone flutter multiplier on natural freq when group doesn't override <code>FlutterFrequency</code>.</td></tr>
-<tr><td><code>DynamicWind.Default.HardBendClamp</code></td><td colspan="2" style="text-align:center"><code>1</code></td><td>Default hard-clamp toggle when group's override is off. Non-zero projects bend to <code>MaxBend</code> every step.</td></tr>
 </tbody>
 </table>
 <p class="muted" style="font-size:0.65em; margin-top:0.6em"><code>&lt;Group&gt;</code> is literal <code>Branch</code> or <code>Trunk</code>. Group selection is per-asset via <code>bIsTrunkGroup</code>.</p>
@@ -1274,7 +1244,6 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><td><code>DynamicWind.PreferAsyncCompute</code></td><td><code>false</code></td><td>Run DynamicWind on async compute, if supported.</td></tr>
 <tr><td><code>DynamicWind.Cull.UseDeformingHint</code></td><td><code>1</code></td><td>Nanite-only. Skip simulating instances no view is animating this frame; demote to cardinal.</td></tr>
 <tr><td><code>DynamicWind.Flutter.DebugIsolate</code></td><td><code>0</code></td><td><code>0</code> normal, <code>1</code> flutter only, <code>2</code> sway only. Use to verify each layer independently.</td></tr>
-<tr><td><code>DynamicWind.LogBoneDerivation</code></td><td><code>0</code></td><td><strong>Dev only.</strong> <code>1</code> dumps per-bone derived physics JSON to <code>&lt;Saved&gt;/DynamicWind/&lt;Asset&gt;.json</code> at next registration. Touch any physics CVar to re-trigger.</td></tr>
 <tr><td><code>stat DynamicWind</code></td><td><em>cmd</em></td><td>Show active forces, push capsules, registered assets, alive slots, per-slot matches, and buffer memory.</td></tr>
 </tbody>
 </table>
@@ -1297,9 +1266,9 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><td><code>WindTexture</code></td><td><code>null</code></td><td>2D noise sampled for spatial turbulence. Without it, drag noise is purely temporal.</td></tr>
 <tr><td><code>MinFlutterFrequency</code> (Hz)</td><td><code>0.5</code></td><td>Lower bound of the flutter band. Phase-bank floor and shedding-frequency clamp.</td></tr>
 <tr><td><code>MaxFlutterFrequency</code> (Hz)</td><td><code>12.0</code></td><td>Upper bound. Above ~half the sim rate, flutter aliases / buzzes.</td></tr>
-<tr><td><code>FlutterWindRampStart</code> (m/s)</td><td><code>0.0</code></td><td>Wind speed at the bottom of the flutter ramp.</td></tr>
+<tr><td><code>FlutterWindRampStart</code> (m/s)</td><td><code>3.0</code></td><td>Wind speed at the bottom of the flutter ramp.</td></tr>
 <tr><td><code>FlutterWindRampEnd</code> (m/s)</td><td><code>20.0</code></td><td>Top of the ramp. Set to your project's "storm" wind speed (typically 15&ndash;25 m/s).</td></tr>
-<tr><td><code>FlutterFrequencyScaleStart</code></td><td><code>0.5</code></td><td>Flutter frequency multiplier at/below ramp start.</td></tr>
+<tr><td><code>FlutterFrequencyScaleStart</code></td><td><code>0.25</code></td><td>Flutter frequency multiplier at/below ramp start. Geometric ramp &mdash; both endpoints clamp to a <code>0.01</code> minimum.</td></tr>
 <tr><td><code>FlutterFrequencyScaleEnd</code></td><td><code>1.0</code></td><td>At/above ramp end. <code>&gt;1</code> speeds flutter up in strong wind.</td></tr>
 <tr><td><code>FlutterAmplitudeScaleStart</code></td><td><code>1.0</code></td><td>Calm-wind shimmer baseline (always-on flutter floor).</td></tr>
 <tr><td><code>FlutterAmplitudeScaleEnd</code></td><td><code>1.0</code></td><td><strong>Main storm-shimmer dial.</strong> Bump above Start (typical: 1.5&ndash;3.0) until storms shimmer hard enough to read.</td></tr>
@@ -1322,7 +1291,7 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><td><strong>Global wind feed</strong> (Tier 2)</td><td>Wind manager / weather logic populates an <code>FDynamicWindParameters</code> each frame</td><td><code>UDynamicWindSubsystem::UpdateWindParameters(Parameters)</code>. Blueprint-callable. Read <code>GetBlendedWindAmplitude()</code> for the post-smoothing value.</td></tr>
 <tr><td><strong>Per-instance force volume</strong> (Tier 4)</td><td><code>UDynamicWindForceComponent</code> on an actor</td><td>Component fields: <code>Strength</code> (Pa), <code>SphereRadius</code> (cm), <code>FalloffPower</code>, <code>StrengthVarianceAmount</code>, <code>StrengthVarianceFrequency</code>. Or call subsystem directly via <code>RegisterForce</code> / <code>UpdateForce</code> / <code>ReleaseForce</code>.</td></tr>
 <tr><td><strong>Per-instance push capsule</strong> (Tier 4)</td><td><code>UDynamicWindPushCapsuleComponent</code> on an actor</td><td>Component fields: <code>A</code>, <code>B</code> (cm), <code>Radius</code> (cm), <code>Strength</code>, <code>PenetrationFalloff</code>. Or call subsystem: <code>RegisterPushCapsule</code> / <code>UpdatePushCapsule</code> / <code>ReleasePushCapsule</code>.</td></tr>
-<tr><td><strong>Debug overrides</strong></td><td>Console only (not persisted by default)</td><td><code>DynamicWind.OverrideSpeed</code>, <code>.OverrideAmplitude</code>, <code>.Flutter.DebugIsolate</code>, <code>.LogBoneDerivation</code>. <code>stat DynamicWind</code> for live counters.</td></tr>
+<tr><td><strong>Debug overrides</strong></td><td>Console only (not persisted by default)</td><td><code>DynamicWind.OverrideSpeed</code>, <code>.OverrideAmplitude</code>, <code>.Flutter.DebugIsolate</code>. <code>stat DynamicWind</code> for live counters.</td></tr>
 </tbody>
 </table>
 

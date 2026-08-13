@@ -54,16 +54,16 @@ static TAutoConsoleVariable<float> CVarDefaultBranchTipFrequency(
 static TAutoConsoleVariable<float> CVarDefaultBranchTipFalloffPower(
 	TEXT("DynamicWind.Default.Branch.TipFalloffPower"), 1.0f,
 	TEXT("Default power curve on every Base to Tip lerp (Frequency, SettlingTime, MaxBend) for branch groups. ")
-	TEXT("1 = linear base->tip. >1 keeps base values longer along the chain; <1 transitions to tip early."),
+	TEXT("1 = linear base->tip. >1 reaches tip values earlier along the chain; <1 holds base values longer."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchBaseSettlingTime(
-	TEXT("DynamicWind.Default.Branch.BaseSettlingTime"), 3.0f,
+	TEXT("DynamicWind.Default.Branch.BaseSettlingTime"), 1.2f,
 	TEXT("Default seconds for branch chain anchor motion to decay to ~5% after impulse."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchTipSettlingTime(
-	TEXT("DynamicWind.Default.Branch.TipSettlingTime"), 2.0f,
+	TEXT("DynamicWind.Default.Branch.TipSettlingTime"), 0.8f,
 	TEXT("Default seconds for branch chain tip motion to decay to ~5% after impulse."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
@@ -80,18 +80,18 @@ static TAutoConsoleVariable<float> CVarDefaultBranchTipMaxBend(
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchLengthFrequencyVariation(
-	TEXT("DynamicWind.Default.Branch.LengthFrequencyVariation"), 0.5f,
+	TEXT("DynamicWind.Default.Branch.LengthFrequencyVariation"), 0.3f,
 	TEXT("Exponent on f = default * (Branch.LengthReference / branch path length) ^ this, so shorter ")
-	TEXT("branches sway faster. Skipped only where the group authors both frequency endpoints. 0 disables ")
+	TEXT("branches sway faster. 0 disables ")
 	TEXT("it, which leaves the un-divided defaults in force and reads far too fast -- lower them to ")
 	TEXT("match. 1.0 is near-physical but drives the shortest branches into the frequency clamp. ")
 	TEXT("Path length is group-scoped, so it is independent of boning density."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkLengthFrequencyVariation(
-	TEXT("DynamicWind.Default.Trunk.LengthFrequencyVariation"), 0.8f,
+	TEXT("DynamicWind.Default.Trunk.LengthFrequencyVariation"), 1.0f,
 	TEXT("Exponent on f = default * (Trunk.LengthReference / tree height) ^ this, so taller trees sway ")
-	TEXT("slower. Skipped only where the group authors both frequency endpoints. 0 disables it. Unlike the ")
+	TEXT("slower. 0 disables it. Unlike the ")
 	TEXT("branch case, an unforked trunk's path length is near-constant along it, so this grades ")
 	TEXT("mostly ACROSS assets rather than along a chain."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
@@ -102,27 +102,28 @@ static TAutoConsoleVariable<float> CVarDefaultBranchInertiaScale(
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkBaseFrequency(
-	TEXT("DynamicWind.Default.Trunk.BaseFrequency"), 5.0f,
+	TEXT("DynamicWind.Default.Trunk.BaseFrequency"), 4.5f,
 	TEXT("Default sway frequency at trunk base in Hz."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipFrequency(
-	TEXT("DynamicWind.Default.Trunk.TipFrequency"), 7.0f,
+	TEXT("DynamicWind.Default.Trunk.TipFrequency"), 6.0f,
 	TEXT("Default sway frequency at trunk tip in Hz."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipFalloffPower(
 	TEXT("DynamicWind.Default.Trunk.TipFalloffPower"), 1.0f,
-	TEXT("Default power curve on trunk taper from base to tip. 1 = linear."),
+	TEXT("Default power curve on trunk taper from base to tip. 1 = linear. ")
+	TEXT(">1 reaches tip values earlier along the chain; <1 holds base values longer."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkBaseSettlingTime(
-	TEXT("DynamicWind.Default.Trunk.BaseSettlingTime"), 4.0f,
+	TEXT("DynamicWind.Default.Trunk.BaseSettlingTime"), 1.2f,
 	TEXT("Default seconds for trunk base to decay to ~5% after impulse."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipSettlingTime(
-	TEXT("DynamicWind.Default.Trunk.TipSettlingTime"), 2.0f,
+	TEXT("DynamicWind.Default.Trunk.TipSettlingTime"), 0.6f,
 	TEXT("Default seconds for trunk tip to decay to ~5% after impulse."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
@@ -267,22 +268,24 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	const float DefaultBaseMaxBend          = bIsTrunk ? CVarDefaultTrunkBaseMaxBend.GetValueOnAnyThread()          : CVarDefaultBranchBaseMaxBend.GetValueOnAnyThread();
 	const float DefaultTipMaxBend           = bIsTrunk ? CVarDefaultTrunkTipMaxBend.GetValueOnAnyThread()           : CVarDefaultBranchTipMaxBend.GetValueOnAnyThread();
 
-	const float BaseFrequency    = (Overrides && Overrides->bOverrideBaseFrequency)    ? Overrides->BaseFrequency    : DefaultBaseFrequency;
-	const float TipFrequency     = (Overrides && Overrides->bOverrideTipFrequency)     ? Overrides->TipFrequency     : DefaultTipFrequency;
 	const float TipFalloffPower  = (Overrides && Overrides->bOverrideTipFalloffPower)  ? Overrides->TipFalloffPower  : DefaultTipFalloffPower;
-	const float BaseSettlingTime = (Overrides && Overrides->bOverrideBaseSettlingTime) ? Overrides->BaseSettlingTime : DefaultBaseSettlingTime;
-	const float TipSettlingTime  = (Overrides && Overrides->bOverrideTipSettlingTime)  ? Overrides->TipSettlingTime  : DefaultTipSettlingTime;
+
+	// Scales taper on the same curve as the values they scale, so a group can bias one end of the chain.
+	const float BaseFrequencyScale    = (Overrides && Overrides->bOverrideBaseFrequencyScale)    ? Overrides->BaseFrequencyScale    : 1.0f;
+	const float TipFrequencyScale     = (Overrides && Overrides->bOverrideTipFrequencyScale)     ? Overrides->TipFrequencyScale     : 1.0f;
+	const float BaseSettlingTimeScale = (Overrides && Overrides->bOverrideBaseSettlingTimeScale) ? Overrides->BaseSettlingTimeScale : 1.0f;
+	const float TipSettlingTimeScale  = (Overrides && Overrides->bOverrideTipSettlingTimeScale)  ? Overrides->TipSettlingTimeScale  : 1.0f;
 	const float BaseMaxBend      = (Overrides && Overrides->bOverrideBaseMaxBend)      ? Overrides->BaseMaxBend      : DefaultBaseMaxBend;
 	const float TipMaxBend       = (Overrides && Overrides->bOverrideTipMaxBend)       ? Overrides->TipMaxBend       : DefaultTipMaxBend;
 
 	const float ClampedRatio = FMath::Clamp(TaperRatio, 0.0f, 1.0f);
-	const float CurveT = FMath::Pow(ClampedRatio, FMath::Max(TipFalloffPower, 0.0001f));
+	const float CurveT = FMath::Pow(ClampedRatio, 1.0f / FMath::Max(TipFalloffPower, 0.0001f));
 
-	Out.Frequency    = FMath::Lerp(BaseFrequency,    TipFrequency,    CurveT);
-	Out.bFrequencyAuthored = Overrides && Overrides->bOverrideBaseFrequency && Overrides->bOverrideTipFrequency;
-	Out.SettlingTime = FMath::Lerp(BaseSettlingTime, TipSettlingTime, CurveT);
-	Out.bSettlingTimeAuthored = Overrides && Overrides->bOverrideBaseSettlingTime && Overrides->bOverrideTipSettlingTime;
-	Out.MaxBend      = FMath::Lerp(BaseMaxBend,      TipMaxBend,      CurveT);
+	Out.Frequency    = FMath::Lerp(DefaultBaseFrequency,    DefaultTipFrequency,    CurveT)
+					 * FMath::Lerp(BaseFrequencyScale,     TipFrequencyScale,     CurveT);
+	Out.SettlingTime = FMath::Lerp(DefaultBaseSettlingTime, DefaultTipSettlingTime, CurveT)
+					 * FMath::Lerp(BaseSettlingTimeScale,  TipSettlingTimeScale,  CurveT);
+	Out.MaxBend      = FMath::Lerp(BaseMaxBend,             TipMaxBend,             CurveT);
 	Out.LengthFrequencyVariation = (Overrides && Overrides->bOverrideLengthFrequencyVariation)
 		? Overrides->LengthFrequencyVariation
 		: (bIsTrunk ? CVarDefaultTrunkLengthFrequencyVariation.GetValueOnAnyThread()
@@ -566,7 +569,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x9D14A0B6, 0x47F28C31, 0xE60B5D92, 0x1A8347CF);
+	FGuid AnalyzerVersion(0x4C7E23B1, 0x8A50D6F4, 0x2B91E70C, 0x53DA1846);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);

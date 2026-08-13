@@ -11,8 +11,10 @@
 
 class FPrimitiveDrawInterface;
 class FSceneView;
+class UDebugSkelMeshComponent;
 class UDynamicWindSkeletalData;
 class USkeletalMesh;
+struct FDynamicWindMassViewerState;
 
 /** Which set of baked per-bone physics fields the viewer reads and draws. */
 enum class EDynamicWindMassViewerField : uint8
@@ -25,6 +27,28 @@ enum class EDynamicWindMassViewerField : uint8
 	Subtree
 };
 
+/** Which resolved physics quantity the curve graph plots and the heat overlay colours by. */
+enum class EDynamicWindCurveMode : uint8
+{
+	Frequency,
+	SettlingTime,
+	BounceCount,
+};
+
+/**
+ * Quantity the heat overlay colours by. A superset of the curve modes: baked quantities like mass come
+ * from geometry rather than the length ramp, so they have no meaningful curve against chain length and
+ * exist here only.
+ */
+enum class EDynamicWindHeatField : uint8
+{
+	Frequency,
+	SettlingTime,
+	BounceCount,
+	Mass,
+	DragArea,
+};
+
 /**
  * Shared, mutable view state owned by the viewer tab panel and read by the edit mode each frame.
  * Held by TSharedPtr so the Slate panel and the viewport edit mode observe the same toggles
@@ -35,16 +59,11 @@ struct FDynamicWindMassViewerState
 	/** Field set to visualize. */
 	EDynamicWindMassViewerField Field = EDynamicWindMassViewerField::Self;
 
-	/** Draw the center-of-mass gizmo. */
+	/** Draw the center-of-mass gizmo: a sphere whose volume is the bone's own volume, at world scale. */
 	bool bShowCenterOfMass = true;
 
 	/** Draw the center-of-pressure gizmo. */
 	bool bShowCenterOfPressure = true;
-
-	/** Draw the inertia gizmo: a sphere at the center of mass whose radius is the radius of gyration,
-	 *  sqrt(I/m). That is a true length, so it is drawn at world scale and reads directly as the
-	 *  effective lever arm the inertia implies. */
-	bool bShowInertia = false;
 
 	/** Draw a disc at the center of pressure whose AREA equals the bone's drag area, so its radius is
 	 *  sqrt(A/pi). Drawn at world scale, facing along the bone axis. */
@@ -57,6 +76,48 @@ struct FDynamicWindMassViewerState
 	/** Draw gizmos for every bone, not just the selected one. Non-selected bones are dimmed only while
 	 *  a bone is selected; with no selection every bone draws at full strength. */
 	bool bShowAllBones = true;
+
+	/** Colour each bone segment by its resolved value for HeatField, scaled across the whole skeleton. */
+	bool bShowHeatMap = false;
+
+	/** Quantity the heat overlay colours by. */
+	EDynamicWindHeatField HeatField = EDynamicWindHeatField::Frequency;
+
+	/** Quantity the curve graph plots against chain length. */
+	EDynamicWindCurveMode CurveMode = EDynamicWindCurveMode::Frequency;
+
+	/**
+	 * Value mapped to the top of the heat ramp, per field. Fixed rather than fitted to the skeleton being
+	 * viewed, so a colour means the same value in every asset. Values above the ceiling saturate.
+	 */
+	float HeatRangeMaxFrequency = 10.0f;
+	float HeatRangeMaxSettlingTime = 6.0f;
+	float HeatRangeMaxBounceCount = 12.0f;
+	float HeatRangeMaxMass = 2.0f;
+	float HeatRangeMaxDragArea = 0.5f;
+
+	float& GetHeatRangeMax(EDynamicWindHeatField InField)
+	{
+		switch (InField)
+		{
+		case EDynamicWindHeatField::SettlingTime:
+			return HeatRangeMaxSettlingTime;
+		case EDynamicWindHeatField::BounceCount:
+			return HeatRangeMaxBounceCount;
+		case EDynamicWindHeatField::Mass:
+			return HeatRangeMaxMass;
+		case EDynamicWindHeatField::DragArea:
+			return HeatRangeMaxDragArea;
+		case EDynamicWindHeatField::Frequency:
+		default:
+			return HeatRangeMaxFrequency;
+		}
+	}
+
+	float GetHeatRangeMax(EDynamicWindHeatField InField) const
+	{
+		return const_cast<FDynamicWindMassViewerState*>(this)->GetHeatRangeMax(InField);
+	}
 
 	/** Multiplier on the mapped gizmo radius (magnitude -> cm). Applies only to the mass and
 	 *  center-of-pressure spheres; the inertia, drag-area and section-ring gizmos are true scale. */
@@ -87,6 +148,15 @@ private:
 	void EnsureRefPose(USkeletalMesh* Mesh) const;
 
 	FVector ComputeGizmoWorldPosition(int32 BoneIndex, const FTransform& LiveBoneWorld, const FVector& BindPoseComponentSpaceOffset) const;
+
+	/** Draws each bone segment coloured by its resolved value, scaled across the skeleton's own range. */
+	void RenderHeatMap(
+		const UDynamicWindSkeletalData& SkeletalData,
+		const USkeletalMesh& Mesh,
+		const UDebugSkelMeshComponent& PreviewComponent,
+		const FDynamicWindMassViewerState& State,
+		int32 NumBones,
+		FPrimitiveDrawInterface* PDI) const;
 
 	TWeakPtr<FDynamicWindMassViewerState> ViewerState;
 

@@ -6,6 +6,7 @@
 #include "DynamicWindParameters.generated.h"
 
 class UTexture;
+class UTextureRenderTargetVolume;
 
 USTRUCT(BlueprintType)
 struct FDynamicWindParameters
@@ -34,26 +35,26 @@ public:
 
 	/** Wind speed (m/s) where the flutter wind-ramp begins (below this, flutter uses the Start scales). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
-	float FlutterWindRampStart = 0.0f;
+	float FlutterWindRampStart = 3.0f;
 
 	/** Wind speed (m/s) where the flutter wind-ramp reaches its End scales. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
 	float FlutterWindRampEnd = 20.0f;
 
 	/** Flutter frequency multiplier (x natural x per-group FlutterFrequency) at/below WindRampStart. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
-	float FlutterFrequencyScaleStart = 0.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.01", UIMin = "0.05", UIMax = "4.0"))
+	float FlutterFrequencyScaleStart = 0.25f;
 
 	/** Flutter frequency multiplier at/above WindRampEnd. >1 speeds flutter up in strong wind. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.01", UIMin = "0.05", UIMax = "4.0"))
 	float FlutterFrequencyScaleEnd = 1.0f;
 
 	/** Flutter amplitude (intensity) multiplier at/below WindRampStart. The main flutter intensity knob. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.01", UIMin = "0.05", UIMax = "4.0"))
 	float FlutterAmplitudeScaleStart = 1.0f;
 
 	/** Flutter amplitude multiplier at/above WindRampEnd. Set > Start to intensify flutter in strong wind. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.01", UIMin = "0.05", UIMax = "4.0"))
 	float FlutterAmplitudeScaleEnd = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
@@ -61,6 +62,60 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
 	FVector4f DebugModulation = FVector4f::Zero();
+};
+
+USTRUCT(BlueprintType)
+struct FDynamicWindSimulationVolumeParameters
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|SimulationVolume")
+	TObjectPtr<UTextureRenderTargetVolume> VolumeTexture = nullptr;
+
+	/** Maps the volume's texture space [0, 1] to world space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|SimulationVolume")
+	FTransform VolumeUVToWorld = FTransform::Identity;
+
+	/**
+	 * Converts sampled velocity units to meters per second. Use 0.01 for centimeters/second. Zero is not
+	 * allowed: it silences the volume while its occupancy is still built and dispatched every frame.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|SimulationVolume", meta = (ClampMin = "0.0001"))
+	float VelocityToMeters = 0.01f;
+};
+
+USTRUCT(BlueprintType)
+struct FDynamicWindSimulationVolumeHandle
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Index = INDEX_NONE;
+
+	UPROPERTY()
+	uint32 Generation = 0;
+
+	FDynamicWindSimulationVolumeHandle() = default;
+	FDynamicWindSimulationVolumeHandle(int32 InIndex, uint32 InGeneration)
+		: Index(InIndex)
+		, Generation(InGeneration)
+	{
+	}
+
+	bool IsValid() const
+	{
+		return Index != INDEX_NONE;
+	}
+
+	bool operator==(const FDynamicWindSimulationVolumeHandle& Other) const
+	{
+		return Index == Other.Index && Generation == Other.Generation;
+	}
+
+	friend uint32 GetTypeHash(const FDynamicWindSimulationVolumeHandle& Handle)
+	{
+		return HashCombine(GetTypeHash(Handle.Index), GetTypeHash(Handle.Generation));
+	}
 };
 
 USTRUCT(BlueprintType)

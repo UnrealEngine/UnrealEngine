@@ -14,6 +14,24 @@ FCompressedBoneTransformRWBuffer                TransformBuffer;
 Texture2D<float4>                               WindTexture;
 SamplerState                                    WindSampler;
 
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+Texture3D<float4>                               ExternalVolumeTextures_0;
+#endif
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 1
+Texture3D<float4>                               ExternalVolumeTextures_1;
+#endif
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 2
+Texture3D<float4>                               ExternalVolumeTextures_2;
+#endif
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 3
+Texture3D<float4>                               ExternalVolumeTextures_3;
+#endif
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+SamplerState                                    ExternalVolumeSampler;
+float4x4                                        ExternalWorldToVolumeUV[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES];
+DECLARE_SCALAR_ARRAY(float, ExternalVelocityToMeters, DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES);
+#endif
+
 StructuredBuffer<FDynamicWindLeafTrackHeader>            LeafHeaderBuffer;
 StructuredBuffer<FDynamicWindIntegrateTrackHeader>       IntegrateHeaderBuffer;
 ByteAddressBuffer                                        LeafBonePathBuffer;
@@ -39,10 +57,9 @@ float  ShedBandFmax;               // shed phase bank: high frequency edge (Hz)
 float  FlutterWindRampStart;       // wind speed (m/s) at which the flutter wind-ramp begins.
 float  FlutterWindRampEnd;         // wind speed (m/s) at which the flutter wind-ramp reaches its End values.
 float  FlutterFrequencyScaleStart; // freq multiplier (×natural×group) at/below WindRampStart.
-float  FlutterFrequencyScaleEnd;   // freq multiplier (×natural×group) at/above WindRampEnd.
 float  LogFlutterFrequencyRange;   // precomputed log2(End/Start): geometric (log) frequency ramp.
 float  FlutterAmplitudeScaleStart; // intensity multiplier on the shedding force at/below WindRampStart.
-float  FlutterAmplitudeScaleEnd;   // intensity multiplier on the shedding force at/above WindRampEnd.
+float  LogFlutterAmplitudeRange;   // precomputed log2(End/Start): geometric (log) amplitude ramp.
 uint   FlutterDebugIsolate;        // debug: 1 = output flutter (mode H) only, suppress sway; 2 = sway only.
 float  FadeStagger;                // binary trunk/branch fade duration split.
 uint   NumBones;
@@ -455,10 +472,13 @@ FOscillatorParams MakeSwayOscillator(FDynamicWindBoneData B, bool bHardClamp)
 
 FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult, float MaxBendMult)
 {
+	// The multiplier reaches here straight from per-group bone data, which can author it at zero.
+	const float SafeFreqMult = max(FreqMult, 1e-4f);
+
 	FOscillatorParams P;
-	P.Omega        = Sway.Omega * FreqMult;
+	P.Omega        = Sway.Omega * SafeFreqMult;
 	P.InvInertia   = Sway.InvInertia;
-	P.InverseEquilibriumRigidity = Sway.InverseEquilibriumRigidity / (FreqMult * FreqMult);
+	P.InverseEquilibriumRigidity = Sway.InverseEquilibriumRigidity / (SafeFreqMult * SafeFreqMult);
 	P.Zeta         = 1.0f;   // critically damped (unused by the critical integrator, set for clarity)
 	P.ZetaOmega    = P.Omega;
 	P.OmegaD       = 0.0f;   // unused
@@ -624,6 +644,59 @@ FWindTorque ComputeWindFieldTorque(
 	return Out;
 }
 
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+
+void AddExternalVolumeTorque(
+	Texture3D<float4> VolumeTexture,
+	uint   VolumeIndex,
+	FDynamicWindBoneData BoneData,
+	float3 BoneForwardCurrent,
+	float3 BoneWorldPos,
+	float3 BoneGlobalPos,
+	float3 ParentGlobalPos,
+	FQuat  BoneGlobalRot,
+	uint   SkeletonBoneIndex,
+	float3 BoneVel,
+	float  SpatialClumpPhase,
+	float3 InstanceAxisX,
+	float3 InstanceAxisY,
+	float3 InstanceAxisZ,
+	inout float3 DragTorque,
+	inout float3 ShedAmpAccum,
+	inout float  ShedEnergySum,
+	inout float  SumDynamicPressure)
+{
+	const float3 VolumeUVW = mul(float4(BoneWorldPos, 1.0f), ExternalWorldToVolumeUV[VolumeIndex]).xyz;
+	if (any(VolumeUVW < 0.0f) || any(VolumeUVW > 1.0f))
+	{
+		return;
+	}
+
+	const float3 VolumeVelocityWS = VolumeTexture.SampleLevel(ExternalVolumeSampler, VolumeUVW, 0).xyz
+		* GET_SCALAR_ARRAY_ELEMENT(ExternalVelocityToMeters, VolumeIndex);
+
+	// The rest of the torque math runs in instance space, so rotate the sampled vector into it. The axes are
+	// normalized, which leaves the magnitude in m/s to match how the global wind branch builds its velocity
+	// from a rotated direction and an unscaled speed.
+	const float3 VolumeVelocity = float3(
+		dot(VolumeVelocityWS, InstanceAxisX),
+		dot(VolumeVelocityWS, InstanceAxisY),
+		dot(VolumeVelocityWS, InstanceAxisZ));
+
+	const FWindTorque T = ComputeWindFieldTorque(
+		BoneData, BoneForwardCurrent,
+		BoneGlobalPos, ParentGlobalPos,
+		BoneGlobalRot, SkeletonBoneIndex,
+		VolumeVelocity, BoneVel, 0.0f, SpatialClumpPhase);
+
+	DragTorque         += T.Drag;
+	ShedAmpAccum       += T.ShedAmp;
+	ShedEnergySum      += T.ShedEnergy;
+	SumDynamicPressure += T.DynamicPressure;
+}
+
+#endif
+
 FWindTorque AccumulateExternalTorque(
 	FDynamicWindBoneData BoneData,
 	float3 BoneGlobalPos,
@@ -637,7 +710,11 @@ FWindTorque AccumulateExternalTorque(
 	uint   PushCapsuleCount,
 	uint   SkeletonBoneIndex,
 	uint   DirectionalityIndex,
-	float  SpatialClumpPhase)
+	float  SpatialClumpPhase,
+	bool   bIsCardinalTrack,
+	float4 InstanceToWorld0,
+	float4 InstanceToWorld1,
+	float4 InstanceToWorld2)
 {
 	float3 DragTorque      = float3(0, 0, 0);
 	float3 ShedAmpAccum    = float3(0, 0, 0);
@@ -648,6 +725,42 @@ FWindTorque AccumulateExternalTorque(
 	const float3 BoneForwardCurrent = (SegmentLenSq > 1e-6f)
 		? Segment * rsqrt(SegmentLenSq)
 		: float3(0, 0, 1);
+
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+	if (!bIsCardinalTrack)
+	{
+		const float3 BoneWorldPos =
+			  BoneGlobalPos.x * InstanceToWorld0.xyz
+			+ BoneGlobalPos.y * InstanceToWorld1.xyz
+			+ BoneGlobalPos.z * InstanceToWorld2.xyz
+			+ float3(InstanceToWorld0.w, InstanceToWorld1.w, InstanceToWorld2.w);
+
+		// Hoisted out of the per-volume calls below, which all share one instance transform.
+		const float3 InstanceAxisX = normalize(InstanceToWorld0.xyz);
+		const float3 InstanceAxisY = normalize(InstanceToWorld1.xyz);
+		const float3 InstanceAxisZ = normalize(InstanceToWorld2.xyz);
+
+		#define DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(VolumeIndex, VolumeTexture) \
+			AddExternalVolumeTorque( \
+				VolumeTexture, VolumeIndex, BoneData, BoneForwardCurrent, BoneWorldPos, \
+				BoneGlobalPos, ParentGlobalPos, BoneGlobalRot, SkeletonBoneIndex, BoneVel, SpatialClumpPhase, \
+				InstanceAxisX, InstanceAxisY, InstanceAxisZ, \
+				DragTorque, ShedAmpAccum, ShedEnergySum, SumDynamicPressure)
+
+		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(0u, ExternalVolumeTextures_0);
+	#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 1
+		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(1u, ExternalVolumeTextures_1);
+	#endif
+	#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 2
+		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(2u, ExternalVolumeTextures_2);
+	#endif
+	#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 3
+		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(3u, ExternalVolumeTextures_3);
+	#endif
+
+		#undef DYNAMIC_WIND_ADD_EXTERNAL_VOLUME
+	}
+#endif
 
 	// Global wind drag. Force-based mode only; parametric mode handles wind via cardinal eval.
 #if DYNAMIC_WIND_FORCE_MODE
@@ -908,7 +1021,9 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			BoneVelocity,
 			GetIntegrateForceOffset(Header), GetIntegrateForceCount(Header),
 			GetIntegratePushCapsuleOffset(Header), GetIntegratePushCapsuleCount(Header),
-			BoneIndex, Header.DirectionalityIndex, SpatialClumpPhase);
+			BoneIndex, Header.DirectionalityIndex, SpatialClumpPhase,
+			bIsCardinal,
+			Header.InstanceToWorld0, Header.InstanceToWorld1, Header.InstanceToWorld2);
 
 		const bool bUseHardBendClamp = GetBoneUseHardBendClamp(BoneData) != 0u;
 		const float GroupFlutterFrequency = GetBoneFlutterFrequency(BoneData);
@@ -927,7 +1042,7 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		const float EquivalentSpeed    = sqrt(max(2.0f * Torque.DynamicPressure / 1.225f, 0.0f));
 		const float WindRampT          = saturate((EquivalentSpeed - FlutterWindRampStart) / max(FlutterWindRampEnd - FlutterWindRampStart, 1e-3f));
 		const float WindFrequencyScale = FlutterFrequencyScaleStart * exp2(WindRampT * LogFlutterFrequencyRange);
-		const float WindAmplitudeScale = lerp(FlutterAmplitudeScaleStart, FlutterAmplitudeScaleEnd, WindRampT) * WindAmplitude;
+		const float WindAmplitudeScale = FlutterAmplitudeScaleStart * exp2(WindRampT * LogFlutterAmplitudeRange) * WindAmplitude;
 
 		// One shedding frequency + one band-phase sample per bone (continuous as the frequency ramps).
 		const float NaturalGroup = BoneData.NaturalFreqHz * GroupFlutterFrequency;
@@ -954,7 +1069,8 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			: 1.0f;
 
 		const float FlutterMaxBendMult = bIsTrunkBone ? 1.0f : DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER;
-		const FOscillatorParams FlutterParams = MakeFlutterOscillator(SwayParams, SheddingFreq / max(BoneData.NaturalFreqHz, 1e-4f), FlutterMaxBendMult);
+
+		const FOscillatorParams FlutterParams = MakeFlutterOscillator(SwayParams, GroupFlutterFrequency, FlutterMaxBendMult);
 		IntegrateOscillatorCritical(BendDirH, BendVelH, ShedTorque * WindAmplitudeScale * TrunkFlutterScale, FlutterParams, DeltaTime);
 
 		// Only write the integrator-owned fields. PrevGlobalDelta, PrevGlobalRot, BoneVelocity

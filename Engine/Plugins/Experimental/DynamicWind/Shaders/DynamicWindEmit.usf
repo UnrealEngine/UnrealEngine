@@ -123,6 +123,9 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		FDynamicWindIntegrateTrackHeader Integrate = (FDynamicWindIntegrateTrackHeader)0;
 		Integrate.SkeletonDataIndex      = Desc.SkeletonDataIndex;
+		Integrate.InstanceToWorld0       = float4(0, 0, 0, 0);
+		Integrate.InstanceToWorld1       = float4(0, 0, 0, 0);
+		Integrate.InstanceToWorld2       = float4(0, 0, 0, 0);
 		Integrate.BoneStateBaseIndex     = StateBase;
 		Integrate.LocalRotationBaseIndex = LocalRotBase;
 		Integrate.DirectionalityIndex    = CardinalIndex;
@@ -203,6 +206,9 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// --- Integrate header ---
 	FDynamicWindIntegrateTrackHeader Integrate = (FDynamicWindIntegrateTrackHeader)0;
 	Integrate.SkeletonDataIndex      = Desc.SkeletonDataIndex;
+	Integrate.InstanceToWorld0       = Slot.InstanceToWorld0;
+	Integrate.InstanceToWorld1       = Slot.InstanceToWorld1;
+	Integrate.InstanceToWorld2       = Slot.InstanceToWorld2;
 	Integrate.BoneStateBaseIndex     = Slot.BoneStateOffset;
 	Integrate.LocalRotationBaseIndex = LocalRotBase;
 	Integrate.DirectionalityIndex    = DirectionalityIndex;

@@ -235,6 +235,10 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		TrackSlots[Slot].SecondsSinceLastSeen = 0.0f;
 		TrackSlots[Slot].SkinningDataOffset   = SkinningDataOffset;
 		TrackSlots[Slot].PackedRanges         = PackSlotRanges(ForceOffset, ForceCount, CapsuleOffset, CapsuleCount);
+		const float4x4 InstanceToWorldMatrix  = DFDemote(InstanceData.LocalToWorld);
+		TrackSlots[Slot].InstanceToWorld0     = float4(InstanceToWorldMatrix[0].xyz, InstanceToWorldMatrix[3].x);
+		TrackSlots[Slot].InstanceToWorld1     = float4(InstanceToWorldMatrix[1].xyz, InstanceToWorldMatrix[3].y);
+		TrackSlots[Slot].InstanceToWorld2     = float4(InstanceToWorldMatrix[2].xyz, InstanceToWorldMatrix[3].z);
 
 		// Re-apply every frame: CPU-side instance scene data uploads can overwrite this.
 		DynamicWindWriteAnimationIndex(SkinningDataOffset, AnimationIndex);
