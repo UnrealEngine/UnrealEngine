@@ -40,9 +40,12 @@ void FMassNetFragmentSerializerRegistry::Unregister(const UScriptStruct* Fragmen
 {
 	if (FragmentType && Serializers.Remove(FragmentType) > 0)
 	{
-		UE_LOGF(LogMassIrisReplication, Log
-			, "[Registry] Unregistered custom serializer for fragment '%ls'."
-			, *FragmentType->GetName());
+		if (UObjectInitialized() && !IsEngineExitRequested())
+		{
+			UE_LOGF(LogMassIrisReplication, Log
+				, "[Registry] Unregistered custom serializer for fragment '%ls'."
+				, *FragmentType->GetName());
+		}
 	}
 }
 
