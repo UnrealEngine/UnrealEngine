@@ -301,7 +301,7 @@ public:
 	* @param InMeshParitition to be affected by this modifier.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mesh Partition Modifier", meta = (DisplayName = "Set Affected Mesh Partition"))
-	UE_API void BP_SetAffectedMegaMesh(AMeshPartition* InMeshPartition) override;
+	UE_API virtual void BP_SetAffectedMegaMesh(AMeshPartition* InMeshPartition) override;
 
 	/**
 	 * Binds the modifier to the nearest MeshPartition in the world
@@ -314,7 +314,7 @@ public:
 	 * @return Nearest attached actor of the bound mesh partition. Otherwise, nullptr if no valid mesh partition was found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mesh Partition Modifier", meta=(DisplayName="Bind To Nearest Mesh Partition"))
-	UE_API AActor* BP_BindToNearestMeshPartition();
+	UE_API virtual AActor* BP_BindToNearestMeshPartition() override;
 	
 	/**
 	* @return If this component is a Base Modifier. Will return the preview section using this modifier as a base.

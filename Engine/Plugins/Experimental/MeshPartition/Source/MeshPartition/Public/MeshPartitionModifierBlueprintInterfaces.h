@@ -27,6 +27,9 @@ public:
 	/**  */
 	UFUNCTION(BlueprintCallable, Category = "MeshPartitionModifier", meta = (DisplayName = "Set Affected Mesh Partition"))
 	virtual void BP_SetAffectedMegaMesh(AMeshPartition* InMegaMesh) = 0;
+	
+	UFUNCTION(BlueprintCallable, Category = "MeshPartitionModifier", meta=(DisplayName="Bind To Nearest Mesh Partition"))
+	virtual AActor* BP_BindToNearestMeshPartition() = 0;
 };
 
 
