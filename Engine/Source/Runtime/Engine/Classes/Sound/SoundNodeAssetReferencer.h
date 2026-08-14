@@ -8,10 +8,7 @@
 #include "Sound/SoundNode.h"
 #include "SoundNodeAssetReferencer.generated.h"
 
-/** Broadcasts when this node's referenced asset finishes loading. */
-DECLARE_MULTICAST_DELEGATE(FOnSoundNodeAssetLoaded);
-
-/**
+/** 
  * Sound node that contains a reference to the raw wave file to be played
  */
 UCLASS(abstract, MinimalAPI)
@@ -25,8 +22,6 @@ public:
 	virtual bool ContainsProceduralSoundReference() const { return false; }
 
 	ENGINE_API bool ShouldHardReferenceAsset(const class ITargetPlatform*) const;
-
-	FOnSoundNodeAssetLoaded OnAssetLoaded;
 
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditImport() override;

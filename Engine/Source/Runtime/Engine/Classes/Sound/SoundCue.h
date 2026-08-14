@@ -148,10 +148,6 @@ private:
 	uint8 bShouldApplyInteriorVolumesCached : 1;
 	uint8 bIsRetainingAudio : 1;
 
-#if !WITH_EDITOR
-	uint8 bRuntimeAggregatesCached : 1;
-#endif
-	
 	UPROPERTY()
 	int32 CookedQualityIndex = INDEX_NONE;
 
@@ -270,7 +266,7 @@ public:
 
 	/** Call to cache any values which need to be computed from the sound cue graph. e.g. MaxDistance, Duration, etc. */
 	ENGINE_API void CacheAggregateValues();
-	
+
 	/** Call this when stream caching is enabled to prime all SoundWave assets referenced by this Sound Cue. */
 	ENGINE_API void PrimeSoundCue();
 

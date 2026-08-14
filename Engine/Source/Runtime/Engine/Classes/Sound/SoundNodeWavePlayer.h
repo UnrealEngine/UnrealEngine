@@ -32,7 +32,7 @@ private:
 	TObjectPtr<USoundWave> SoundWave;
 
 	void OnSoundWaveLoaded(const FName& PackageName, UPackage * Package, EAsyncLoadingResult::Type Result, bool bAddToRoot);
-	
+
 	uint8 bAsyncLoading:1;
 
 public:
@@ -78,8 +78,5 @@ public:
 
 	// If this returns true, this wave player currently has an async load for the USoundWave in flight.
 	bool IsCurrentlyAsyncLoadingAsset() const { return bAsyncLoading; }
-
-	// True once the referenced wave is resolved and fully serialized, so its cached values are safe to read.
-	bool IsSoundWaveLoaded() const;
 };
 
