@@ -9,6 +9,7 @@ using System.Xml;
 using EpicGames.Core;
 using UnrealBuildBase;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 
 namespace Win.Automation
 {
@@ -66,7 +67,7 @@ namespace Win.Automation
 	/// Check SymStoreTaskParameters.IndexSources/SourceFiles/Branch/Change
 	/// </summary>
 	[TaskElement("SrcSrv", typeof(SrcSrvTaskParameters))]
-	public class SrcSrvTask : CustomTask
+	public class SrcSrvTask : BgTaskImpl
 	{
 		/// <summary>
 		/// Parameters for this task
@@ -89,11 +90,12 @@ namespace Win.Automation
 		/// <param name="BuildProducts">Set of build products produced by this node.</param>
 		/// <param name="TagNameToFileSet">Mapping from tag names to the set of files they include</param>
 		[SupportedOSPlatform("windows")]
-		public override void Execute(JobContext Job, HashSet<FileReference> BuildProducts, Dictionary<string, HashSet<FileReference>> TagNameToFileSet)
+		public override Task ExecuteAsync(JobContext Job, HashSet<FileReference> BuildProducts, Dictionary<string, HashSet<FileReference>> TagNameToFileSet)
 		{
 			FileReference[] BinaryFiles = ResolveFilespec(Unreal.RootDirectory, Parameters.BinaryFiles, TagNameToFileSet).ToArray();
 			FileReference[] SourceFiles = ResolveFilespec(Unreal.RootDirectory, Parameters.SourceFiles, TagNameToFileSet).ToArray();
 			Execute(BinaryFiles, SourceFiles, Parameters.Branch, Parameters.Change, Parameters.VFSMapping);
+			return Task.CompletedTask;
 		}
 
 		[SupportedOSPlatform("windows")]

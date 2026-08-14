@@ -44,7 +44,7 @@ namespace BuildGraph.Tasks
 	/// Generates a portable symbol dump file from the specified binaries
 	/// </summary>
 	[TaskElement("SymGen", typeof(SymGenTaskParameters))]
-	public class SymGenTask : CustomTask
+	public class SymGenTask : BgTaskImpl
 	{
 		/// <summary>
 		/// Parameters for this task
@@ -86,7 +86,7 @@ namespace BuildGraph.Tasks
 		/// <param name="job">Information about the current job</param>
 		/// <param name="buildProducts">Set of build products produced by this node.</param>
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include</param>
-		public override void Execute(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
+		public override Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
 			bool bUseRadSym = _parameters.UseRadSym;
 
@@ -264,6 +264,7 @@ namespace BuildGraph.Tasks
 
 			// Add them to the list of build products
 			buildProducts.UnionWith(symbolFiles);
+			return Task.CompletedTask;
 		}
 
 		/// <summary>
@@ -388,7 +389,7 @@ namespace BuildScripts.Automation
 			symGenParams.Files = ParseRequiredStringParam("Files");
 
 			BuildGraph.Tasks.SymGenTask symGenTask = new BuildGraph.Tasks.SymGenTask(symGenParams);
-			symGenTask.Execute(null, new HashSet<FileReference>(), new Dictionary<string, HashSet<FileReference>>());
+			symGenTask.ExecuteAsync(null, new HashSet<FileReference>(), new Dictionary<string, HashSet<FileReference>>()).GetAwaiter().GetResult();
 
 			return ExitCode.Success;
 		}

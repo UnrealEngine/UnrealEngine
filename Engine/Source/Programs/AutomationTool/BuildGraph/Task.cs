@@ -342,7 +342,7 @@ namespace AutomationTool
 			{
 				Logger.LogError("Attempt to reference tag '{TagName}', which is not listed as a dependency of this node.", tagName);
 				files = new HashSet<FileReference>();
-				tagNameToFileSet.Add(tagName, files);
+				tagNameToFileSet[tagName] = files;
 			}
 			return files;
 		}
@@ -487,27 +487,5 @@ namespace AutomationTool
 			string newCommandLine = CommandLineArguments.Join(newParams);
 			CommandUtils.RunUAT(CommandUtils.CmdEnv, newCommandLine, "bg");
 		}
-	}
-
-	/// <summary>
-	/// Legacy implementation of <see cref="BgTaskImpl"/> which operates synchronously
-	/// </summary>
-	public abstract class CustomTask : BgTaskImpl
-	{
-		/// <inheritdoc/>
-		public sealed override Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
-		{
-			Execute(job, buildProducts, tagNameToFileSet);
-			return Task.CompletedTask;
-		}
-
-		/// <summary>
-		/// ExecuteAsync this node.
-		/// </summary>
-		/// <param name="job">Information about the current job</param>
-		/// <param name="buildProducts">Set of build products produced by this node.</param>
-		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include</param>
-		/// <returns>Whether the task succeeded or not. Exiting with an exception will be caught and treated as a failure.</returns>
-		public abstract void Execute(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet);
 	}
 }

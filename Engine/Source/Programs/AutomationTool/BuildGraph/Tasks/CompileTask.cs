@@ -220,9 +220,9 @@ namespace AutomationTool.Tasks
 					}
 				}
 
-				foreach (string tagName in CustomTask.SplitDelimitedList(targetTagName.Value))
+				foreach (string tagName in BgTaskImpl.SplitDelimitedList(targetTagName.Value))
 				{
-					HashSet<FileReference> fileSet = CustomTask.FindOrAddTagSet(tagNameToFileSet, tagName);
+					HashSet<FileReference> fileSet = BgTaskImpl.FindOrAddTagSet(tagNameToFileSet, tagName);
 					fileSet.UnionWith(manifestBuildProducts);
 				}
 			}
@@ -270,7 +270,7 @@ namespace AutomationTool.Tasks
 			{
 				if (Parameters.Project.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 				{
-					projectFile = CustomTask.ResolveFile(Parameters.Project);
+					projectFile = BgTaskImpl.ResolveFile(Parameters.Project);
 				}
 				else
 				{
