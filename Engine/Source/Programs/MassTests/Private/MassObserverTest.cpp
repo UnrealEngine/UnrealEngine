@@ -570,18 +570,13 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::TagIndividualEn
 	using FTagStruct = FTestTag_A;
 
 	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 	ObserverProcessor->EntityQuery.AddTagRequirement<FTagStruct>(EMassFragmentPresence::All);
-	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&bCommandsFlushed, &AffectedEntities](FMassExecutionContext& Context)
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
 	{
 		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-		Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushed](FMassEntityManager&)
-			{
-				bCommandsFlushed = true;
-			});
 	};
 
 	constexpr int32 EntitiesToSpawnCount = 6;
@@ -611,18 +606,13 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::TagBatchedEntit
 	using FTagStruct = FTestTag_A;
 
 	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 	ObserverProcessor->EntityQuery.AddTagRequirement<FTagStruct>(EMassFragmentPresence::All);
-	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&bCommandsFlushed, &AffectedEntities](FMassExecutionContext& Context)
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
 	{
 		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-		Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushed](FMassEntityManager&)
-			{
-				bCommandsFlushed = true;
-			});
 	};
 
 	constexpr int32 EntitiesToSpawnCount = 6;
@@ -965,9 +955,6 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::FragmentSingleE
 {
 	using FFragmentStruct = FTestFragment_Float;
 
-	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
-
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadWrite);
 
@@ -1014,17 +1001,12 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::FragmentIndivid
 	using FFragmentStruct = FTestFragment_Float;
 
 	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadWrite);
-	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&bCommandsFlushed, &AffectedEntities](FMassExecutionContext& Context)
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
 	{
 		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-		Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushed](FMassEntityManager&)
-			{
-				bCommandsFlushed = true;
-			});
 	};
 
 	constexpr int32 EntitiesToSpawnCount = 6;
@@ -1056,19 +1038,8 @@ DISABLED_TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::ChangingCompos
 {
 	using FFragmentStruct = FTestFragment_Float;
 
-	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
-
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadWrite);
-	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&bCommandsFlushed, &AffectedEntities](FMassExecutionContext& Context)
-	{
-		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-		Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushed](FMassEntityManager&)
-			{
-				bCommandsFlushed = true;
-			});
-	};
 
 	constexpr int32 EntitiesToSpawn = 3;
 	const FMassArchetypeHandle OriginalArchetype = FloatsArchetype;
@@ -1113,9 +1084,6 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::ChangingCompositionDefe
 {
 	using FFragmentStruct = FTestFragment_Float;
 
-	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
-
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadWrite);
 
@@ -1145,18 +1113,13 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::ModificationsTo
 	using FTagStruct = FTestTag_A;
 
 	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 	ObserverProcessor->EntityQuery.AddTagRequirement<FTagStruct>(EMassFragmentPresence::All);
-	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&bCommandsFlushed, &AffectedEntities](FMassExecutionContext& Context)
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
 	{
 		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-		Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushed](FMassEntityManager&)
-			{
-				bCommandsFlushed = true;
-			});
 	};
 
 	constexpr int32 EntitiesToSpawnInFirstBatch = 3;
@@ -1191,8 +1154,6 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::CreationOperati
 {
 	using FFragmentStruct = FTestFragment_Float;
 
-	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 	int32 Counter = 0;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
@@ -1263,8 +1224,6 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::CreationOperati
 {
 	using FFragmentStruct = FTestFragment_Float;
 
-	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 	int32 Counter = 0;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
@@ -1332,17 +1291,12 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::Create::UnobservedCompo
 	using FFragmentStruct = FTestFragment_Float;
 
 	TArray<FMassEntityHandle> AffectedEntities;
-	bool bCommandsFlushed = false;
 
 	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadWrite);
-	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&bCommandsFlushed, &AffectedEntities](FMassExecutionContext& Context)
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
 	{
 		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-		Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushed](FMassEntityManager&)
-			{
-				bCommandsFlushed = true;
-			});
 	};
 
 	constexpr int32 EntitiesToSpawnCount = 6;
