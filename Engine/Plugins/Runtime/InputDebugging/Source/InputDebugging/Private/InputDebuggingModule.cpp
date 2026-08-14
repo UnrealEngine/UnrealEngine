@@ -5,6 +5,7 @@
 #include "Engine/Canvas.h"
 #include "TouchInputVisualizer.h"
 #include "InputDeviceDebugTools.h"
+#include "OnScreenInputs/OnScreenInputsManager.h"
 #include "Modules/ModuleManager.h"
 
 class FInputDebuggingModule : public IInputDebuggingInterface
@@ -32,6 +33,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FOnScreenInputsManager::Shutdown();
+
 		// shutdown the touch input visualizer
 #if SUPPORT_TOUCH_INPUT_DISPLAY
 		TouchInputVisualizer.Reset();
