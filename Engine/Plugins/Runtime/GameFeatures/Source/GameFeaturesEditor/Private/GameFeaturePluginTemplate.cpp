@@ -127,6 +127,15 @@ namespace UE::GameFeatures::Private
 					Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), DescriptorFileName);
 				}
 			}
+			else if (IFileManager::Get().IsReadOnly(*ParentPlugin->GetDescriptorFileName()))
+			{
+				// Source control is the usual reason for a read-only descriptor, but with no
+				// connection there is no way to confirm that, so the message suggests it rather
+				// than asserting it.
+				OutFailures.Add(FText::Format(
+					LOCTEXT("ParentPluginReadOnlyWithoutSourceControl", "Parent plugin '{0}' is read-only and cannot be edited. A common reason for this is Source Control. If your project is under Source Control, consider turning on Source Control integration."),
+					FText::FromString(ParentName)));
+			}
 
 			FText FailReason;
 			if (!ParentPlugin->UpdateDescriptor(NewDescriptor, FailReason))
