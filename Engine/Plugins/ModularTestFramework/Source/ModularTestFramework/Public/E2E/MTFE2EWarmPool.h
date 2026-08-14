@@ -63,6 +63,22 @@ namespace UE::MTF::E2E
 		FGuid LoadedConfigurationGuid;
 	};
 
+	// Copyable read-only view of one slot for UI consumption; never holds the slot's Process.
+	struct FWarmPoolSlotSnapshot
+	{
+		FName RoleTag;
+		// Same disambiguator TryClaim/ClaimAdoptedSlot use - RoleTag alone can collide across guid families, so this is the row's real identity.
+		FGuid LoadedConfigurationGuid;
+		EWarmPoolSlotState State = EWarmPoolSlotState::Spawning;
+		EWorkerLifetime Lifetime = EWorkerLifetime::Owned;
+		int32 ProcessId = 0;
+		bool bClaimed = false;
+		bool bInUse = false;
+		double SpawnTime = 0.0;
+		// RoleTag-scoped, not guid-scoped.
+		double LastActivityTime = 0.0;
+	};
+
 	// Parses -MTF.E2E.SessionGuid=<guid>; unset when absent or invalid. Single source of truth for the explicit seed, shared by ResolvePoolSessionGuid (seed-wins branch) and the pool's co-session-workers gate so the two cannot drift.
 	MODULARTESTFRAMEWORK_API TOptional<FGuid> ParseExplicitSessionSeed(const TCHAR* CommandLine);
 
@@ -195,6 +211,15 @@ namespace UE::MTF::E2E
 
 		MODULARTESTFRAMEWORK_API void ReleaseAndKill();
 
+		// RoleTag alone can collide across guid families.
+		MODULARTESTFRAMEWORK_API bool KillSlot(FName RoleTag, const FGuid& ConfigurationGuid, int32 ExpectedProcessId = 0);
+
+		// Snapshot of every current slot for UI display; safe to call every frame.
+		MODULARTESTFRAMEWORK_API TArray<FWarmPoolSlotSnapshot> GetSlotSnapshots() const;
+
+		// NAME_Server is private to this module; UI consumers that only need role-class grouping (client vs server) go through this instead.
+		MODULARTESTFRAMEWORK_API static bool IsServerRoleTag(FName RoleTag);
+
 		void ShutdownAll();
 
 		const FGuid& GetSessionGuid() const;
@@ -242,6 +267,12 @@ namespace UE::MTF::E2E
 
 		// Logs + cancels the process + clears the wire advertisement + removes the slot. Used by both silent-timeout branches in ProgressSlotImpl.
 		void KillSlotForSilentTimeout(int32 SlotIndex, double WorkerSilentSeconds, const TCHAR* Reason);
+
+		// Mechanical teardown shared by the silent-timeout reaper and the explicit KillSlot: cancel-or-shutdown, clear the wire advertisement, remove the slot. Caller logs first - Slots[SlotIndex] is still valid for that log line before this runs.
+		void TerminateSlotAtIndex(int32 SlotIndex);
+
+		// Windows-only: no cross-platform PID query exists on FProcHandle in this engine's public API.
+		static int32 GetSlotProcessId(const FWarmPoolSlot& Slot);
 
 		void DispatchConfigureToSlot(FWarmPoolSlot& Slot);
 

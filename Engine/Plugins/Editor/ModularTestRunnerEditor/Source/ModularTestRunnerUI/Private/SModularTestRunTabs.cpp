@@ -12,6 +12,7 @@
 #include "ModularTestLiveStatus.h"
 #include "ModularTestLog.h"
 #include "ModularTestRunnerStyle.h"
+#include "SWorkerPoolPanel.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "TestItems.h"
@@ -209,6 +210,7 @@ namespace ModularTestRunTabs::Private
 const FName SModularTestRunTabs::TestsTabId("ModularTestRunnerTests");
 const FName SModularTestRunTabs::RunTabPlaceholderId("ModularTestRunnerRun");
 const FName SModularTestRunTabs::RunConfigTabId("ModularTestRunnerRunConfig");
+const FName SModularTestRunTabs::WorkersTabId("ModularTestRunnerWorkers");
 
 void SModularTestRunTabs::Construct(const FArguments& InArgs)
 {
@@ -237,6 +239,10 @@ void SModularTestRunTabs::Construct(const FArguments& InArgs)
 		.SetDisplayName(LOCTEXT("RunConfigTabLabel", "Run Configuration"))
 		.SetTooltipText(LOCTEXT("RunConfigTabTooltip", "Configure and start a run of the checked tests"));
 
+	RunAreaTabManager->RegisterTabSpawner(WorkersTabId, FOnSpawnTab::CreateSP(this, &SModularTestRunTabs::SpawnWorkersTab))
+		.SetDisplayName(LOCTEXT("WorkersTabLabel", "Workers"))
+		.SetTooltipText(LOCTEXT("WorkersTabTooltip", "Live warm-pool workers: role, status, PID, and kill"));
+
 	// Tests is the shell, not a document: the main tab hides its close button, refuses every close path and cannot be dragged out.
 	RunAreaTabManager->SetMainTab(FTabId(TestsTabId));
 
@@ -251,6 +257,7 @@ void SModularTestRunTabs::Construct(const FArguments& InArgs)
 			->AddTab(TestsTabId, ETabState::OpenedTab)
 			// Ahead of the placeholder: a persistable tab opens at its layout index, and run tabs append past it.
 			->AddTab(RunConfigTabId, ETabState::ClosedTab)
+			->AddTab(WorkersTabId, ETabState::ClosedTab)
 			->AddTab(RunTabPlaceholderId, ETabState::ClosedTab)
 			->SetForegroundTab(TestsTabId)
 		)
@@ -300,6 +307,21 @@ TSharedRef<SDockTab> SModularTestRunTabs::SpawnRunConfigTab(const FSpawnTabArgs&
 	ConfigTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SModularTestRunTabs::HandleRunConfigTabClosed));
 
 	return ConfigTab;
+}
+
+TSharedRef<SDockTab> SModularTestRunTabs::SpawnWorkersTab(const FSpawnTabArgs& /*Args*/)
+{
+	return SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("WorkersTabLabel", "Workers"))
+		[
+			SNew(SWorkerPoolPanel)
+		];
+}
+
+void SModularTestRunTabs::OpenWorkersTab()
+{
+	RunAreaTabManager->TryInvokeTab(WorkersTabId);
 }
 
 void SModularTestRunTabs::OpenRunConfigTab()

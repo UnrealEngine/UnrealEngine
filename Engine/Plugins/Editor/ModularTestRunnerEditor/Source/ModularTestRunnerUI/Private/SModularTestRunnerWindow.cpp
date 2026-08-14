@@ -290,6 +290,14 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				BuildWorkersButton()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
 			.VAlign(VAlign_Fill)
 			.Padding(0.f, 0.f, 2.f, 0.f)
 			[
@@ -743,6 +751,25 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRefreshButton() const
 			SNew(STextBlock)
 			.Text(LOCTEXT("RefreshTests", "Refresh"))
 		]
+	];
+}
+
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildWorkersButton() const
+{
+	return SNew(SButton)
+	.ToolTipText(LOCTEXT("WorkersButtonTooltip", "Show live warm-pool workers: role, status, PID, and kill"))
+	.OnClicked_Lambda([this]()
+	{
+		if (RunTabs.IsValid())
+		{
+			RunTabs->OpenWorkersTab();
+		}
+
+		return FReply::Handled();
+	})
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("WorkersButton", "Workers"))
 	];
 }
 

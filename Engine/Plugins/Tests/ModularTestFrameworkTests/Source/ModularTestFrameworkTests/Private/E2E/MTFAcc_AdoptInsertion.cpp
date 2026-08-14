@@ -182,3 +182,52 @@ void UMTFAcc_SeededSessionGuid::RunTest_E2E_Implementation(UMTFEnv* /*Env*/, UMT
 	TEST_ASSERT_TRUE(TEXT("ResolvePoolSessionGuid mints a valid guid when standalone and unseeded"), MintedGuid.IsValid());
 	TEST_ASSERT_TRUE(TEXT("ResolvePoolSessionGuid does not return the seed when the flag is absent"), MintedGuid != ExpectedSeed);
 }
+
+void UMTFAcc_SlotSnapshots::RunTest_E2E_Implementation(UMTFEnv* /*Env*/, UMTFServerRole* /*Server*/, UMTFClientRole* /*Client*/)
+{
+	using namespace UE::MTF::E2E;
+
+	FMTFE2EWarmPool Pool;
+	const FGuid TopologyGuid = FGuid::NewGuid();
+	const FName ServerRole(TEXT("Server"));
+	const FName ClientRole(TEXT("Client0"));
+
+	Pool.AdoptAdvertisedWorker(ServerRole, FMessageAddress(), EWorkerLifetime::Borrowed, TopologyGuid);
+	Pool.AdoptAdvertisedWorker(ClientRole, FMessageAddress(), EWorkerLifetime::Foreign, TopologyGuid);
+
+	const TArray<FWarmPoolSlotSnapshot> Snapshots = Pool.GetSlotSnapshots();
+	TEST_REQUIRE_TRUE(TEXT("Snapshot count matches slot count"), Snapshots.Num() == 2);
+
+	const FWarmPoolSlotSnapshot* ServerSnapshot = Snapshots.FindByPredicate([ServerRole](const FWarmPoolSlotSnapshot& Snapshot) { return Snapshot.RoleTag == ServerRole; });
+	TEST_REQUIRE_TRUE(TEXT("Server snapshot present"), ServerSnapshot != nullptr);
+	TEST_ASSERT_TRUE(TEXT("Adopted server snapshot is Idle"), ServerSnapshot->State == EWarmPoolSlotState::Idle);
+	TEST_ASSERT_TRUE(TEXT("Adopted server snapshot carries its Lifetime"), ServerSnapshot->Lifetime == EWorkerLifetime::Borrowed);
+	TEST_ASSERT_TRUE(TEXT("A Process-less adopted slot reports no PID"), ServerSnapshot->ProcessId == 0);
+
+	const FWarmPoolSlotSnapshot* ClientSnapshot = Snapshots.FindByPredicate([ClientRole](const FWarmPoolSlotSnapshot& Snapshot) { return Snapshot.RoleTag == ClientRole; });
+	TEST_REQUIRE_TRUE(TEXT("Client snapshot present"), ClientSnapshot != nullptr);
+	TEST_ASSERT_TRUE(TEXT("Adopted client snapshot carries its Lifetime"), ClientSnapshot->Lifetime == EWorkerLifetime::Foreign);
+}
+
+void UMTFAcc_ExplicitKillSlot::RunTest_E2E_Implementation(UMTFEnv* /*Env*/, UMTFServerRole* /*Server*/, UMTFClientRole* /*Client*/)
+{
+	using namespace UE::MTF::E2E;
+
+	FMTFE2EWarmPool Pool;
+	const FGuid TopologyGuid = FGuid::NewGuid();
+	const FName ForeignRole(TEXT("Client0"));
+
+	Pool.AdoptAdvertisedWorker(ForeignRole, FMessageAddress::NewAddress(), EWorkerLifetime::Foreign, TopologyGuid);
+	TEST_REQUIRE_TRUE(TEXT("Adopted slot is present before kill"), Pool.GetSlotCount() == 1);
+
+	const bool bKilledWithWrongPid = Pool.KillSlot(ForeignRole, TopologyGuid, 12345);
+	TEST_ASSERT_FALSE(TEXT("KillSlot refuses a nonzero ExpectedProcessId against a Process-less slot"), bKilledWithWrongPid);
+	TEST_ASSERT_TRUE(TEXT("A refused kill leaves the slot in place"), Pool.GetSlotCount() == 1);
+
+	const bool bKilled = Pool.KillSlot(ForeignRole, TopologyGuid);
+	TEST_ASSERT_TRUE(TEXT("KillSlot reports success for a matching RoleTag + guid"), bKilled);
+	TEST_ASSERT_TRUE(TEXT("KillSlot removed the slot"), Pool.GetSlotCount() == 0);
+
+	const bool bKilledAgain = Pool.KillSlot(ForeignRole, TopologyGuid);
+	TEST_ASSERT_FALSE(TEXT("KillSlot is a no-op when the slot was already removed"), bKilledAgain);
+}

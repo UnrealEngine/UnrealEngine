@@ -121,6 +121,9 @@ public:
 	MODULARTESTRUNNERUI_API void CloseRunConfigTab();
 	MODULARTESTRUNNERUI_API TSharedPtr<SDockTab> FindRunConfigTab() const;
 
+	// Workers is a persistent dockable panel, not a transient dialog, so unlike OpenRunConfigTab this needs no focus-restoration ceremony.
+	MODULARTESTRUNNERUI_API void OpenWorkersTab();
+
 	MODULARTESTRUNNERUI_API void AddRunTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest = ModularTestRunnerUICore::FRunManifest());
 	MODULARTESTRUNNERUI_API void AddQueuedTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
 	MODULARTESTRUNNERUI_API void FreezeQueuedTabNeverStarted(int32 QueueId);
@@ -138,10 +141,12 @@ private:
 	MODULARTESTRUNNERUI_API static const FName TestsTabId;
 	static const FName RunTabPlaceholderId;
 	static const FName RunConfigTabId;
+	static const FName WorkersTabId;
 
 	TSharedRef<SDockTab> SpawnRunConfigTab(const FSpawnTabArgs& Args);
 	void FocusRunConfigContent(const TSharedRef<SDockTab>& ConfigTab);
 	void HandleRunConfigTabClosed(TSharedRef<SDockTab> ClosedTab);
+	TSharedRef<SDockTab> SpawnWorkersTab(const FSpawnTabArgs& Args);
 
 	// A suite-group node when RowIndex is unset; a detail leaf when Detail is set; otherwise one manifest row.
 	struct FManifestTreeItem

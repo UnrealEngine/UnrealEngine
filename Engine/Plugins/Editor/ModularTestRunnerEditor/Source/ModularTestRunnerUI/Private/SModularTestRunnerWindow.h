@@ -109,6 +109,7 @@ private:
 	MODULARTESTRUNNERUI_API FSlateColor GetRunAutomationIconColor() const;
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
+	TSharedRef<SWidget> BuildWorkersButton() const;
 	TSharedRef<SWidget> BuildTagsInsertDropdown();
 	TSharedRef<SWidget> BuildLiveStatusRow() const;
 	void UpdateMessageLogs();

@@ -897,6 +897,21 @@ FReply FModularTestRunConfigDialogTestAccessor::OnClickResetAdvanced(SModularTes
 	return Dialog.OnClickResetAdvanced();
 }
 
+void FWorkerPoolPanelTestAccessor::RefreshWorkerPoolPanel(SWorkerPoolPanel& Panel)
+{
+	Panel.RefreshFromPool(0.0, 0.0f);
+}
+
+int32 FWorkerPoolPanelTestAccessor::GetWorkerPoolRowCount(const SWorkerPoolPanel& Panel)
+{
+	return Panel.RowItems.Num();
+}
+
+FText FWorkerPoolPanelTestAccessor::GetWorkerPoolSummaryText(const SWorkerPoolPanel& Panel)
+{
+	return Panel.SummaryText;
+}
+
 namespace
 {
 	TSharedPtr<FPluginItem> MakePlugin(const FString& PluginName, EPluginMountState MountState)
@@ -7255,6 +7270,37 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("An idle snapshot marks no test row"), FModularTestRunnerWindowTestAccessor::GetLiveTestRowVisibility(*Runner, LiveTestPath) == EVisibility::Collapsed);
 			TEST_ASSERT_TRUE(TEXT("An idle snapshot marks no suite row"), FModularTestRunnerWindowTestAccessor::GetLiveSuiteRowVisibility(*Runner, TEXT("FixtureSuite")) == EVisibility::Collapsed);
 			TEST_ASSERT_EQUAL_STRING(TEXT("An idle snapshot prints no clock"), FModularTestRunnerWindowTestAccessor::GetLiveRowElapsedText(*Runner).ToString(), TEXT(""));
+		});
+	});
+
+	Describe(TEXT("WorkerPoolPanel"), [this]()
+	{
+		It(TEXT("Widget_WorkerPool_RowPerSlotAndSummaryCounts"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the panel"), FSlateApplication::IsInitialized());
+
+			// An isolated, guid-seeded pool - never the real process-wide singleton - so this spec cannot corrupt, or be corrupted by, real warm workers sharing the bus.
+			UE::MTF::E2E::FMTFE2EWarmPool Pool(FGuid::NewGuid());
+
+			const FGuid TopologyGuid = FGuid::NewGuid();
+			const FName ServerRole(TEXT("Server"));
+			const FName ClientRole(TEXT("Client0"));
+
+			Pool.AdoptAdvertisedWorker(ServerRole, FMessageAddress::NewAddress(), UE::MTF::E2E::EWorkerLifetime::Foreign, TopologyGuid);
+			Pool.AdoptAdvertisedWorker(ClientRole, FMessageAddress::NewAddress(), UE::MTF::E2E::EWorkerLifetime::Foreign, TopologyGuid);
+
+			const TSharedRef<SWorkerPoolPanel> Panel = SNew(SWorkerPoolPanel)
+				.PoolOverrideForTest(&Pool);
+			FWidgetHost Host(Panel);
+
+			// The panel's own 0.5s active timer has not necessarily fired yet under a test clock; call the refresh directly rather than waiting on Slate's timer tick.
+			FWorkerPoolPanelTestAccessor::RefreshWorkerPoolPanel(*Panel);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One row per adopted slot"), FWorkerPoolPanelTestAccessor::GetWorkerPoolRowCount(*Panel), 2);
+
+			const FString SummaryString = FWorkerPoolPanelTestAccessor::GetWorkerPoolSummaryText(*Panel).ToString();
+			TEST_ASSERT_TRUE(TEXT("Summary counts the idle client"), SummaryString.Contains(TEXT("1 client(s) idle")));
+			TEST_ASSERT_TRUE(TEXT("Summary counts the idle server"), SummaryString.Contains(TEXT("1 server(s) idle")));
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

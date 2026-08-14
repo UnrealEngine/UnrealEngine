@@ -19,6 +19,12 @@
 #include "Misc/Parse.h"
 #include "ModularTestLog.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <Windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 namespace UE::MTF::E2E
 {
 	TOptional<FGuid> ParseExplicitSessionSeed(const TCHAR* CommandLine)
@@ -432,27 +438,85 @@ namespace UE::MTF::E2E
 
 	void FMTFE2EWarmPool::KillSlotForSilentTimeout(int32 SlotIndex, double WorkerSilentSeconds, const TCHAR* Reason)
 	{
-		FWarmPoolSlot& Slot = Slots[SlotIndex];
+		UE_LOGF(LogMTFE2EProc, Error, "FMTFE2EWarmPool: slot %ls %ls %.0fs - removing", *Slots[SlotIndex].RoleTag.ToString(), Reason, WorkerSilentSeconds);
 
-		UE_LOGF(LogMTFE2EProc, Error, "FMTFE2EWarmPool: slot %ls %ls %.0fs - removing", *Slot.RoleTag.ToString(), Reason, WorkerSilentSeconds);
+		TerminateSlotAtIndex(SlotIndex);
+	}
+
+	void FMTFE2EWarmPool::TerminateSlotAtIndex(int32 SlotIndex)
+	{
+		FWarmPoolSlot& Slot = Slots[SlotIndex];
 
 		if (Slot.Process.IsValid())
 		{
 			Slot.Process->Cancel();
+
+			// Cancel is async.
+			const double ProcExitDeadlineSec = FPlatformTime::Seconds() + 2.0;
+			while (Slot.Process->Update() && FPlatformTime::Seconds() < ProcExitDeadlineSec)
+			{
+				FPlatformProcess::Sleep(0.01f);
+			}
+
+			if (Slot.Process->Update())
+			{
+				UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls process still alive after Cancel wait - a replacement spawn may collide on its ports", *Slot.RoleTag.ToString());
+			}
 		}
 		else if (ShouldShutdownOnKill(Slot.Lifetime) && WireSession.IsValid())
 		{
-			// A woken Borrowed worker has no Process; ask it to exit by address or the silent-timeout reaper leaks it.
+			// A woken Borrowed worker has no Process; ask it to exit by address or it leaks.
 			WireSession->SendShutdown(Slot.WorkerAddr);
 		}
 
 		if (WireSession.IsValid())
 		{
+			// RoleTag-keyed, not guid-scoped.
+			bool bRoleTagStillLiveElsewhere = false;
+
+			for (int32 OtherIndex = 0; OtherIndex < Slots.Num(); ++OtherIndex)
+			{
+				if (OtherIndex != SlotIndex && Slots[OtherIndex].RoleTag == Slot.RoleTag)
+				{
+					bRoleTagStillLiveElsewhere = true;
+					break;
+				}
+			}
+
+			if (!bRoleTagStillLiveElsewhere)
+			{
+				// Clear these too or the next claim of this role inherits stale wire state.
+				WireSession->ClearWorkerGameNetConnected(Slot.RoleTag);
+				WireSession->ClearWorkerConfigured(Slot.RoleTag);
+			}
+
 			// Park the killed address so a datagram already in flight from the dying process cannot repopulate the role maps after removal.
 			WireSession->ClearAdvertisedWorker(Slot.RoleTag, Slot.WorkerAddr);
 		}
 
 		Slots.RemoveAt(SlotIndex);
+	}
+
+	bool FMTFE2EWarmPool::KillSlot(FName RoleTag, const FGuid& ConfigurationGuid, int32 ExpectedProcessId)
+	{
+		for (int32 SlotIndex = 0; SlotIndex < Slots.Num(); ++SlotIndex)
+		{
+			if (Slots[SlotIndex].RoleTag != RoleTag || Slots[SlotIndex].LoadedConfigurationGuid != ConfigurationGuid)
+			{
+				continue;
+			}
+
+			if (ExpectedProcessId != 0 && GetSlotProcessId(Slots[SlotIndex]) != ExpectedProcessId)
+			{
+				continue;
+			}
+
+			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: slot %ls killed by explicit request - removing", *RoleTag.ToString());
+			TerminateSlotAtIndex(SlotIndex);
+			return true;
+		}
+
+		return false;
 	}
 
 	void FMTFE2EWarmPool::ClearPendingConfigure()
@@ -1254,12 +1318,21 @@ namespace UE::MTF::E2E
 			}
 
 			// A same-role slot lingers here when it was mid-Reset at claim time and the backend gap-spawned past it; keeping both would strand the older process on its ports.
+			bool bBlockedByInUseDuplicate = false;
+
 			for (int32 SlotIndex = Slots.Num() - 1; SlotIndex >= 0; --SlotIndex)
 			{
 				FWarmPoolSlot& Existing = Slots[SlotIndex];
 
-				if (Existing.RoleTag != RoleTag || Existing.LoadedConfigurationGuid != SuiteConfigGuid || Existing.bInUse)
+				if (Existing.RoleTag != RoleTag || Existing.LoadedConfigurationGuid != SuiteConfigGuid)
 				{
+					continue;
+				}
+
+				if (Existing.bInUse)
+				{
+					// A live backend owns this slot.
+					bBlockedByInUseDuplicate = true;
 					continue;
 				}
 
@@ -1276,6 +1349,13 @@ namespace UE::MTF::E2E
 				}
 
 				Slots.RemoveAt(SlotIndex);
+			}
+
+			if (bBlockedByInUseDuplicate)
+			{
+				UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: RetainBackendWorkers dropping %ls - an in-use slot already holds this role+guid identity", *RoleTag.ToString());
+				Process->Cancel(true);
+				return false;
 			}
 
 			FWarmPoolSlot Slot;
@@ -1565,6 +1645,50 @@ namespace UE::MTF::E2E
 		}
 
 		return SlotTexts.IsEmpty() ? FString() : FString::Printf(TEXT("pool: %ls"), *FString::Join(SlotTexts, TEXT(", ")));
+	}
+
+	int32 FMTFE2EWarmPool::GetSlotProcessId(const FWarmPoolSlot& Slot)
+	{
+		if (!Slot.Process.IsValid())
+		{
+			return 0;
+		}
+
+#if PLATFORM_WINDOWS
+		const FProcHandle Handle = Slot.Process->GetProcessHandle();
+		return Handle.IsValid() ? static_cast<int32>(::GetProcessId(Handle.Get())) : 0;
+#else
+		return 0;
+#endif
+	}
+
+	TArray<FWarmPoolSlotSnapshot> FMTFE2EWarmPool::GetSlotSnapshots() const
+	{
+		TArray<FWarmPoolSlotSnapshot> Snapshots;
+		Snapshots.Reserve(Slots.Num());
+
+		for (const FWarmPoolSlot& Slot : Slots)
+		{
+			FWarmPoolSlotSnapshot Snapshot;
+			Snapshot.RoleTag = Slot.RoleTag;
+			Snapshot.LoadedConfigurationGuid = Slot.LoadedConfigurationGuid;
+			Snapshot.State = Slot.State;
+			Snapshot.Lifetime = Slot.Lifetime;
+			Snapshot.ProcessId = GetSlotProcessId(Slot);
+			Snapshot.bClaimed = Slot.bClaimed;
+			Snapshot.bInUse = Slot.bInUse;
+			Snapshot.SpawnTime = Slot.SpawnTime;
+			Snapshot.LastActivityTime = GetLastStdoutTime(Slot.RoleTag);
+
+			Snapshots.Add(Snapshot);
+		}
+
+		return Snapshots;
+	}
+
+	bool FMTFE2EWarmPool::IsServerRoleTag(FName RoleTag)
+	{
+		return RoleTag == UE::MTF::E2E::NAME_Server;
 	}
 
 	FString FMTFE2EWarmPool::DescribeSlotLiveness(const FWarmPoolSlot& Slot, double Now) const

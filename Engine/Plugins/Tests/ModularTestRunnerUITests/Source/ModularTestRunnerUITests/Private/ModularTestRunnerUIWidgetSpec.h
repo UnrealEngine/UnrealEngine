@@ -13,6 +13,7 @@
 #include "SModularTestRunConfigDialog.h"
 #include "SModularTestRunnerWindow.h"
 #include "SModularTestRunTabs.h"
+#include "SWorkerPoolPanel.h"
 #endif // WITH_MODULAR_TEST_RUNNER
 
 #include "ModularTestRunnerUIWidgetSpec.generated.h"
@@ -206,6 +207,14 @@ public:
 	static void OnRecycleEnvChanged(SModularTestRunConfigDialog& Dialog, EMTFEnvRecycleChoice NewChoice);
 	static bool IsResetAdvancedEnabled(const SModularTestRunConfigDialog& Dialog);
 	static FReply OnClickResetAdvanced(SModularTestRunConfigDialog& Dialog);
+};
+
+class FWorkerPoolPanelTestAccessor
+{
+public:
+	static void RefreshWorkerPoolPanel(SWorkerPoolPanel& Panel);
+	static int32 GetWorkerPoolRowCount(const SWorkerPoolPanel& Panel);
+	static FText GetWorkerPoolSummaryText(const SWorkerPoolPanel& Panel);
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER
