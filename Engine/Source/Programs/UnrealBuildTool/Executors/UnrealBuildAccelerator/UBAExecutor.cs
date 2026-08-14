@@ -26,6 +26,7 @@ namespace UnrealBuildTool
 		readonly Task _initTask;
 		readonly CancellationTokenSource _cancellationSource;
 		readonly bool _bCompactOutput;
+		readonly ILogger _logger;
 
 		IConfig? _config;
 		IServer? _server;
@@ -88,13 +89,29 @@ namespace UnrealBuildTool
 
 		void DisposeCacheClients()
 		{
-			if (_cacheClients.Count > 0)
+			lock (_usedBuckets)
 			{
-				foreach ((_, ICacheClient client) in _cacheClients)
+				try
 				{
-					client.Dispose();
+					Task.WaitAll([.. _usedBucketsSendMetadataTasks]);
 				}
-				_cacheClients.Clear();
+				catch (AggregateException ex)
+				{
+					_logger.LogWarning(ex.Flatten(), "Failed to send one or more cache bucket metadata updates.");
+				}
+				finally
+				{
+					_usedBucketsSendMetadataTasks.Clear();
+
+					if (_cacheClients.Count > 0)
+					{
+						foreach ((_, ICacheClient client) in _cacheClients)
+						{
+							client.Dispose();
+						}
+						_cacheClients.Clear();
+					}
+				}
 			}
 		}
 
@@ -185,6 +202,7 @@ namespace UnrealBuildTool
 			: base(logger)
 		{
 			UBAConfig = config;
+			_logger = logger;
 
 			// Figure out how many processors to use
 			NumParallelProcesses = GetDefaultNumParallelProcesses(config, maxLocalActions, bAllCores, logger);
@@ -475,6 +493,7 @@ namespace UnrealBuildTool
 			logger.LogDebug("  UBA RootDir {RootDir}", _rootDirRef);
 
 			CaptureLogger recommendationLogger = new();
+			object recommendationLoggerLock = new();
 			if (_cacheableActionsLeft > 0 && !inputActions.Any(x => x.RootPaths.bUseVfs))
 			{
 				foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.bRequireVfs))
@@ -502,24 +521,36 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients)
+			string branchName = ReadOnlyBuildVersion.Current.BranchName != null ? $"_{ReadOnlyBuildVersion.Current.BranchName}" : String.Empty;
+
+			// Run in parallel since these run calls to external cache server
+			Parallel.ForEach(_cacheClients, (clientsPair) =>
 			{
-				foreach ((string sdkKey, string sdkValue) in sdkMetadata)
+				UnrealBuildAcceleratorCacheConfig cacheConfig = clientsPair.Key;
+				ICacheClient cacheClient = clientsPair.Value;
+
+				Parallel.ForEach(sdkMetadata, (metaPair) =>
 				{
-					if (pair.Key.CanWrite)
+					(string sdk, string sdkValue) = metaPair;
+					string sdkKey = $"{sdk}{branchName}";
+
+					if (cacheConfig.CanWrite)
 					{
-						pair.Value.AddMetadata(sdkKey, sdkValue);
+						cacheClient.AddMetadata(sdkKey, sdkValue);
 					}
 					else
 					{
-						string? cachedVersion = pair.Value.GetMetadata(sdkKey);
+						string? cachedVersion = cacheClient.GetMetadata(sdkKey);
 						if (cachedVersion != null && !cachedVersion.Equals(sdkValue, StringComparison.OrdinalIgnoreCase))
 						{
-							recommendationLogger.LogInformation("    Cache '{Server}' expects {SdkKey} {Expected} but this machine is using {Actual}.", pair.Key.CacheServer, sdkKey, cachedVersion, sdkValue);
+							lock (recommendationLoggerLock)
+							{
+								recommendationLogger.LogInformation("    Cache '{Server}' expects {SdkKey} {Expected} but this machine is using {Actual}.", cacheConfig.CacheServer, sdkKey, cachedVersion, sdkValue);
+							}
 						}
 					}
-				}
-			}
+				});
+			});
 
 			if (recommendationLogger.Events.Count > 0)
 			{
@@ -1370,6 +1401,7 @@ namespace UnrealBuildTool
 		}
 
 		readonly HashSet<uint> _usedBuckets = new();
+		readonly List<Task> _usedBucketsSendMetadataTasks = new();
 
 		[GeneratedRegex(@"(?<lead>:[ \t]*(?:\x1b\[[0-9;]*m)*)warning(?=:)", RegexOptions.IgnoreCase)]
 		private static partial Regex ClangWarningSeverityRegex();
@@ -1431,7 +1463,10 @@ namespace UnrealBuildTool
 					{
 						foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.CanWrite))
 						{
-							pair.Value.AddBucketMetadata(bucket, cacheString);
+							_usedBucketsSendMetadataTasks.Add(Task.Run(() =>
+							{
+								pair.Value.AddBucketMetadata(bucket, cacheString);
+							}));
 						}
 					}
 				}
