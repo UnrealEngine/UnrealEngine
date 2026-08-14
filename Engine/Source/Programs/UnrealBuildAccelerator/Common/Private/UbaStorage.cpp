@@ -2,12 +2,13 @@
 
 #include "UbaStorage.h"
 #include "UbaApplicationRules.h"
+#include "UbaBinaryReaderWriter.h"
 #include "UbaBottleneck.h"
 #include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
-#include "UbaFileAccessor.h"
-#include "UbaBinaryReaderWriter.h"
 #include "UbaDirectoryIterator.h"
+#include "UbaFileAccessor.h"
+#include "UbaIoStallDetector.h"
 #include "UbaStorageUtils.h"
 #include "UbaTrace.h"
 #include "UbaWorkManager.h"
@@ -720,7 +721,7 @@ namespace uba
 
 				if (++waitCount < 12*60*10)
 					continue;
-				return m_logger.Error(TC("Host waited more than 12 minutes for file %s (%s) to be written by network (Written %llu/%llu)"), CasKeyString(key).str, fileName);
+				return m_logger.Logf(IoStallLogType(LogEntryType_Error), TC("Host waited more than 12 minutes for file %s (%s) to be written by network (Written %llu/%llu)"), CasKeyString(key).str, fileName).ToFalse();
 			}
 		}
 
