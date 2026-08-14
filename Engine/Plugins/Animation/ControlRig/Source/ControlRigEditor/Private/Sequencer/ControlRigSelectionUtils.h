@@ -15,6 +15,25 @@ namespace UE::ControlRig
 bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode);
 
 /**
+ * Marks that a Control Rig system is driving control selection for the duration of its lifetime.
+ * Used for optimally selecting multiple controls.
+ * 
+ */
+class FScopedControlSelectionChange
+{
+public:
+
+	FScopedControlSelectionChange();
+	~FScopedControlSelectionChange();
+
+	FScopedControlSelectionChange(const FScopedControlSelectionChange&) = delete;
+	FScopedControlSelectionChange& operator=(const FScopedControlSelectionChange&) = delete;
+};
+
+/** @return Whether a FScopedControlSelectionChange is currently in scope. */
+bool IsChangingControlSelection();
+
+/**
  * Enumerates IOutlinerExtension that represent a channel of controls selected in the viewport & rig hierarchy.
  * 
  * The bridge from channel back to control name uses UMovieSceneControlRigParameterSection::GetChannelMetaData, which is the channel<->control mapping
