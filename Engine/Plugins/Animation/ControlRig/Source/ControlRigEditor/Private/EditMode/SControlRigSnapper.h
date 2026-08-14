@@ -46,6 +46,9 @@ private:
 	FText GetActorToSnapText();
 	FText GetParentToSnapText();
 
+	bool CanSwapChildrenAndParent() const;
+	FReply OnSwapChildrenAndParentClicked();
+
 	FReply OnStartFrameClicked();
 	FReply OnEndFrameClicked();
 	FText GetStartFrameToSnapText();
