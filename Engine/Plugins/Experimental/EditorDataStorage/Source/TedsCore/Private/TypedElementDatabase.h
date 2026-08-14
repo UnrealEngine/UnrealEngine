@@ -305,6 +305,7 @@ public:
 	UE_API UE::Editor::DataStorage::QueryHandle RegisterQuery(UE::Editor::DataStorage::FQueryDescription&& Query) override;
 	UE_API virtual void UnregisterQuery(UE::Editor::DataStorage::QueryHandle Query) override;
 	UE_API virtual const UE::Editor::DataStorage::FQueryDescription& GetQueryDescription(UE::Editor::DataStorage::QueryHandle Query) const override;
+	UE_API virtual void RefreshQueryExecutionModes() override;
 	UE_API virtual uint64 CalculateQueryTablesTopologyHash(UE::Editor::DataStorage::QueryHandle Query) const override;
 	UE_API virtual FName GetQueryTickGroupName(UE::Editor::DataStorage::EQueryTickGroups Group) const override;
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query) override;
@@ -417,6 +418,9 @@ private:
 
 	TSharedPtr<FMassEntityManager> ActiveEditorEntityManager;
 	TSharedPtr<FMassProcessingPhaseManager> ActiveEditorPhaseManager;
+
+	// Set when something a query's execution mode callback reads has changed. Cleared when the modes are refreshed.
+	bool bQueryExecutionModesDirty = false;
 
 	// Track the number of active calls, incrementing whenever a function calls another direct API call. This prevents
 	// the command buffer from being flushed early and guarantees it only being flushed when the call chain has completed.

@@ -51,7 +51,7 @@ namespace UE::Editor::DataStorage
 		using Handle = QueryStore::Handle;
 		using ListAliveEntriesConstCallback = QueryStore::ListAliveEntriesConstCallback;
 
-		explicit FExtendedQueryStore(FDynamicColumnGenerator& InDynamicColumnGenerator);
+		FExtendedQueryStore(FDynamicColumnGenerator& InDynamicColumnGenerator, ICoreProvider& InCoreProvider);
 
 		/**
 		 * @section Registration
@@ -75,6 +75,9 @@ namespace UE::Editor::DataStorage
 			FName BeforeGroup, FName AfterGroup, EExecutionMode ExecutionMode);
 		/** Removes a previously registered set of tick group defaults. */
 		void UnregisterTickGroup(FName GroupName, EQueryTickPhase Phase);
+
+		/** Re-evaluates the execution mode of every query with an execution mode resolver and reschedules those that changed. */
+		void RefreshExecutionModes(FMassProcessingPhaseManager& PhaseManager);
 
 		/**
 		 * @section Retrieval
@@ -193,6 +196,8 @@ namespace UE::Editor::DataStorage
 			EExecutionMode ExecutionMode = EExecutionMode::Default;
 		};
 
+		void ResolveExecutionMode(FQueryDescription& Query);
+
 		template<typename CallbackReference, typename ExecutionFlagsType>
 		FQueryResult RunQueryCallbackCommon(
 			FMassEntityManager& EntityManager,
@@ -248,5 +253,6 @@ namespace UE::Editor::DataStorage
 		TArray<Handle> PendingActivatables;
 		TArray<Handle> ActiveActivatables;
 		FDynamicColumnGenerator* DynamicColumnGenerator;
+		ICoreProvider& CoreProvider;
 	};
 } // namespace UE::Editor::DataStorage

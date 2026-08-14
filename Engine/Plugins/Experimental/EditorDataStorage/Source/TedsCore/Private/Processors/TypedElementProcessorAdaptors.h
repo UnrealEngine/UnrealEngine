@@ -89,7 +89,7 @@ struct FTypedElementQueryProcessorData
 		FMassEntityManager& EntityManager,
 		UE::Editor::DataStorage::FEnvironment& Environment,
 		FMassExecutionContext& ParentContext);
-	void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
+	void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context, bool bRequiresGameThread);
 
 	static bool PrepareCachedDependenciesOnQuery(
 		UE::Editor::DataStorage::FQueryDescription& Description, FMassExecutionContext& Context);
@@ -119,6 +119,9 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment);
 
 	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode) const override;
+
+	/** Applies the execution mode to this processor's game thread requirement. Query requirements can still force game thread execution. */
+	virtual void ApplyExecutionMode(UE::Editor::DataStorage::EExecutionMode Mode);
 
 protected:
 	bool ConfigureQueryCallbackData(

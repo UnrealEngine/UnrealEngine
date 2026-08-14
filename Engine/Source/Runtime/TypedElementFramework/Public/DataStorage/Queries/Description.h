@@ -20,13 +20,16 @@ class UScriptStruct;
 
 namespace UE::Editor::DataStorage
 {
+	class ICoreProvider;
 	struct FQueryDescription;
 	struct IQueryContext;
-	
+
 	using QueryCallback = TFunction<void(const FQueryDescription&, IQueryContext&)>;
 	using QueryCallbackRef = TFunctionRef<void(const FQueryDescription&, IQueryContext&)>;
 	using DirectQueryCallback = TFunction<void(const FQueryDescription&, IDirectQueryContext&)>;
 	using DirectQueryCallbackRef = TFunctionRef<void(const FQueryDescription&, IDirectQueryContext&)>;
+	/** Reports the execution mode a query callback should run in. A plain function pointer so no state can be captured. */
+	using ExecutionModeCallback = EResolvedExecutionMode (*)(const ICoreProvider&);
 	
 	struct FQueryDescription final
 	{
@@ -199,6 +202,8 @@ namespace UE::Editor::DataStorage
 			uint8 ActivationCount;
 
 			EExecutionMode ExecutionMode = EExecutionMode::Default;
+			/** Resolves the execution mode on demand. Once the query is registered, ExecutionMode holds the mode in effect. */
+			ExecutionModeCallback ExecutionModeResolver = nullptr;
 		};
 		FCallbackData Callback;
 

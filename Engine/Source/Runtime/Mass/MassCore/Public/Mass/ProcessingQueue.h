@@ -32,6 +32,9 @@ namespace UE::Mass
 		/** Clear the processing queue and re-initialize with the provided array */
 		UE_API void SetProcessors(TConstArrayView<UMassProcessor*> InProcessors);
 
+		/** Forces the queue to be rebuilt before the next execution, picking up any changes to the processors themselves. */
+		void MarkProcessorListDirty() { bProcessorListDirty = true; }
+
 		/**
 		 * Immediately execute the processors in the queue.
 		 * Blocks the calling thread until completion.

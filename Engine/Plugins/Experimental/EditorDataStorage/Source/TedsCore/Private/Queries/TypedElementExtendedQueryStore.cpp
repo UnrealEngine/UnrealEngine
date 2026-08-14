@@ -29,6 +29,22 @@ namespace UE::Editor::DataStorage
 				"with a stale query handle, plus verbose Register/Unregister tracing for the TEDS query store. Off by default."),
 			ECVF_Default);
 
+		static EExecutionMode ToExecutionMode(EResolvedExecutionMode Mode)
+		{
+			switch (Mode)
+			{
+			case EResolvedExecutionMode::GameThread:
+				return EExecutionMode::GameThread;
+			case EResolvedExecutionMode::Threaded:
+				return EExecutionMode::Threaded;
+			case EResolvedExecutionMode::ThreadedChunks:
+				return EExecutionMode::ThreadedChunks;
+			default:
+				checkf(false, TEXT("Unhandled resolved execution mode %d."), static_cast<int32>(Mode));
+				return EExecutionMode::GameThread;
+			}
+		}
+
 		static const TCHAR* CallbackTypeToString(EQueryCallbackType Type)
 		{
 			switch (Type)
@@ -250,8 +266,9 @@ namespace UE::Editor::DataStorage
 
 	}
 	
-	FExtendedQueryStore::FExtendedQueryStore(FDynamicColumnGenerator& InDynamicColumnGenerator)
+	FExtendedQueryStore::FExtendedQueryStore(FDynamicColumnGenerator& InDynamicColumnGenerator, ICoreProvider& InCoreProvider)
 		: DynamicColumnGenerator(&InDynamicColumnGenerator)
+		, CoreProvider(InCoreProvider)
 	{
 	}
 
@@ -384,6 +401,29 @@ namespace UE::Editor::DataStorage
 	void FExtendedQueryStore::UnregisterTickGroup(FName GroupName, EQueryTickPhase Phase)
 	{
 		TickGroupDescriptions.Remove({ GroupName, Phase });
+	}
+
+	void FExtendedQueryStore::RefreshExecutionModes(FMassProcessingPhaseManager& PhaseManager)
+	{
+		Queries.ListAliveEntries([this, &PhaseManager](Handle Query, FExtendedQuery& QueryData)
+			{
+				if (QueryData.Description.Callback.ExecutionModeResolver)
+				{
+					const EExecutionMode PreviousMode = QueryData.Description.Callback.ExecutionMode;
+					ResolveExecutionMode(QueryData.Description);
+					if (QueryData.Description.Callback.ExecutionMode != PreviousMode)
+					{
+						UTypedElementQueryProcessorCallbackAdapterProcessorBase* Processor =
+							Cast<UTypedElementQueryProcessorCallbackAdapterProcessorBase>(QueryData.Processor.Get());
+						checkf(Processor,
+							TEXT("Query '%s' provides an execution mode callback, which is only supported for processor query callbacks."),
+							*QueryData.Description.Callback.Name.ToString());
+
+						Processor->ApplyExecutionMode(QueryData.Description.Callback.ExecutionMode);
+						PhaseManager.RefreshDynamicProcessorScheduling(*Processor);
+					}
+				}
+			});
 	}
 
 	FExtendedQuery* FExtendedQueryStore::Get(Handle Entry)
@@ -524,6 +564,24 @@ namespace UE::Editor::DataStorage
 		}
 
 		return Result;
+	}
+
+	void FExtendedQueryStore::ResolveExecutionMode(FQueryDescription& Query)
+	{
+		if (Query.Callback.ExecutionModeResolver)
+		{
+			EExecutionMode Mode = Private::ToExecutionMode(Query.Callback.ExecutionModeResolver(CoreProvider));
+
+			const bool bChunksSupported = Mode != EExecutionMode::ThreadedChunks || Query.Subqueries.IsEmpty();
+			if (!ensureMsgf(bChunksSupported,
+				TEXT("Query '%s' resolved to ThreadedChunks, which its sub-queries do not support. Running threaded instead."),
+				*Query.Callback.Name.ToString()))
+			{
+				Mode = EExecutionMode::Threaded;
+			}
+
+			Query.Callback.ExecutionMode = Mode;
+		}
 	}
 
 	template<typename CallbackReference, typename ExecutionFlagsType>
@@ -1422,6 +1480,17 @@ namespace UE::Editor::DataStorage
 	bool FExtendedQueryStore::SetupProcessors(Handle QueryHandle, FExtendedQuery& StoredQuery,
 		FEnvironment& Environment, FMassEntityManager& EntityManager, FMassProcessingPhaseManager& PhaseManager)
 	{
+		// The same pair SetupNativeQuery keys off to create an adapter processor, plus the processor itself, since
+		// SetupNativeQuery also returns without one when the subquery count is out of range.
+		const bool bIsProcessorCallback = StoredQuery.Description.Action == FQueryDescription::EActionType::Select
+			&& StoredQuery.Description.Callback.Type == EQueryCallbackType::Processor && StoredQuery.Processor;
+		checkf(!StoredQuery.Description.Callback.ExecutionModeResolver || bIsProcessorCallback,
+			TEXT("Query '%s' provides an execution mode callback, which is only supported for processor query callbacks."),
+			*StoredQuery.Description.Callback.Name.ToString());
+
+		// A resolver outranks the tick group default SetupTickGroupDefaults just applied.
+		ResolveExecutionMode(StoredQuery.Description);
+
 		// Register Phase processors locally.
 		switch (StoredQuery.Description.Callback.Type)
 		{

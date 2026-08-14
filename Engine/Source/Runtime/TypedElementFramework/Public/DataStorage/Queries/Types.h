@@ -88,6 +88,14 @@ namespace UE::Editor::DataStorage
 		ThreadedChunks //< The query callback is called on a separate thread for each chunk. This can not be set if there are sub-queries.
 	};
 
+	/** The execution modes a query can be resolved to. */
+	enum class EResolvedExecutionMode : uint8
+	{
+		GameThread, //< The query callback will be executed sequentially on the game thread.
+		Threaded, //< The entire query callback is called on a separate thread, while respecting dependencies.
+		ThreadedChunks //< The query callback is called on a separate thread for each chunk. This can not be resolved to if there are sub-queries.
+	};
+
 	enum class EQueryAccessType : uint8
 	{
 		/** Provide read-only access. */

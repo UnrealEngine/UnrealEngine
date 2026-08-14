@@ -2142,7 +2142,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	return Result;
 }
 
-void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context, bool bRequiresGameThread)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -2181,7 +2181,8 @@ void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager,
 			}
 		};
 
-	if (StoredQuery->Description.Callback.ExecutionMode == EExecutionMode::ThreadedChunks)
+	// The processor's folded requirement can force the game thread, which outranks the requested execution mode.
+	if (!bRequiresGameThread && StoredQuery->Description.Callback.ExecutionMode == EExecutionMode::ThreadedChunks)
 	{
 		NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction);
 	}
@@ -2225,6 +2226,12 @@ bool UTypedElementQueryProcessorCallbackAdapterProcessorBase::ShouldAllowQueryBa
 	// Don't prune processors if they have queries where no table is defined, it is possible
 	// the table will be dynamically created later.
 	return false;
+}
+
+void UTypedElementQueryProcessorCallbackAdapterProcessorBase::ApplyExecutionMode(UE::Editor::DataStorage::EExecutionMode Mode)
+{
+	bRequiresGameThreadExecution = Mode == UE::Editor::DataStorage::EExecutionMode::GameThread;
+	RecomputeGameThreadRequirement();
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorBase::ConfigureQueryCallbackData(
@@ -2275,7 +2282,7 @@ void UTypedElementQueryProcessorCallbackAdapterProcessorBase::DebugOutputDescrip
 
 void UTypedElementQueryProcessorCallbackAdapterProcessorBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	Data.Execute(EntityManager, Context);
+	Data.Execute(EntityManager, Context, DoesRequireGameThreadExecution());
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith1Subquery::ConfigureQueryCallback(
@@ -2468,7 +2475,7 @@ void UTypedElementQueryObserverCallbackAdapterProcessorBase::DebugOutputDescript
 
 void UTypedElementQueryObserverCallbackAdapterProcessorBase::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	Data.Execute(EntityManager, Context);
+	Data.Execute(EntityManager, Context, DoesRequireGameThreadExecution());
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith1Subquery::ConfigureQueryCallback(

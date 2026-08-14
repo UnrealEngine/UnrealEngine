@@ -778,6 +778,11 @@ public:
 	/** Returns the description of a previously registered query. If the query no longer exists an empty description will be returned. */
 	virtual const FQueryDescription& GetQueryDescription(QueryHandle Query) const = 0;
 	/**
+	 * Asks every query that provided an execution mode callback to determine the mode it should now run in. The new modes
+	 * are applied at the start of the next update, before any processing phase runs.
+	 */
+	virtual void RefreshQueryExecutionModes() = 0;
+	/**
 	 * Calculates a hash based on the topology revision id of the tables associated with the provided query. If this value changes
 	 * it indicates that one or more tables has new rows added, had rows removed and/or rows have been reordered.
 	 */

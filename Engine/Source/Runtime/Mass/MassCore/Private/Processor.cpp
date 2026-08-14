@@ -223,19 +223,7 @@ void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TShare
 
 		ResolveRequestedArchetypes(EntityManager.Get());
 
-		bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();
-		for (FMassEntityQuery* QueryPtr : OwnedQueries)
-		{
-			CA_ASSUME(QueryPtr);
-			bNeedsGameThread = (bNeedsGameThread || QueryPtr->DoesRequireGameThreadExecution());
-		}
-
-		UE_CLOGF(bRequiresGameThreadExecution != bNeedsGameThread, LogMass, Verbose
-			, "%ls is marked bRequiresGameThreadExecution = %ls, while the registered queries' or processor requirements indicate the opposite"
-			, *GetProcessorName(), bRequiresGameThreadExecution ? TEXT("TRUE") : TEXT("FALSE"));
-
-		// better safe than sorry - if queries or processor requirements indicate the game thread execution is required, then we mark the whole processor as such
-		bRequiresGameThreadExecution = bRequiresGameThreadExecution || bNeedsGameThread;
+		RecomputeGameThreadRequirement();
 
 		InitializeInternal(*Owner, EntityManager);
 
@@ -279,6 +267,23 @@ void UMassProcessor::ClearArchetypesCreatedHandles()
 
 		QueryEntityCreationRequirements.ClearCreatedArchetypeHandles();
 	}
+}
+
+void UMassProcessor::RecomputeGameThreadRequirement()
+{
+	bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();
+	for (FMassEntityQuery* QueryPtr : OwnedQueries)
+	{
+		CA_ASSUME(QueryPtr);
+		bNeedsGameThread = (bNeedsGameThread || QueryPtr->DoesRequireGameThreadExecution());
+	}
+
+	UE_CLOGF(!bRequiresGameThreadExecution && bNeedsGameThread, LogMass, Verbose
+		, "%ls is not marked bRequiresGameThreadExecution, while the registered queries' or processor requirements require it"
+		, *GetProcessorName());
+
+	// better safe than sorry - if queries or processor requirements indicate the game thread execution is required, then we mark the whole processor as such
+	bRequiresGameThreadExecution = bRequiresGameThreadExecution || bNeedsGameThread;
 }
 
 void UMassProcessor::InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&)

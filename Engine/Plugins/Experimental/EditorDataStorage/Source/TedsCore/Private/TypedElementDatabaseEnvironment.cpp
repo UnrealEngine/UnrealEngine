@@ -13,7 +13,7 @@ namespace UE::Editor::DataStorage
 		: DirectDeferredCommands(*this)
 		, TableManager(InMassEntityManager, DynamicColumnGenerator)
 		, MappingTable(InDataStorage)
-		, Queries(DynamicColumnGenerator)
+		, Queries(DynamicColumnGenerator, InDataStorage)
 		, MementoSystem(InDataStorage, TableManager)
 		, ScopeSystem(InDataStorage)
 		, ValueTagManager(InMassEntityManager, DynamicColumnGenerator)

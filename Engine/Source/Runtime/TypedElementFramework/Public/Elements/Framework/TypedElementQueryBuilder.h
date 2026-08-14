@@ -364,6 +364,11 @@ namespace UE::Editor::DataStorage::Queries
 		TYPEDELEMENTFRAMEWORK_API FProcessor& SetBeforeGroup(FName GroupName);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& SetAfterGroup(FName GroupName);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& SetExecutionMode(EExecutionMode Mode);
+		/**
+		 * Provides the execution mode through a callback so the mode can change after the query has been registered.
+		 * The mode is resolved at registration and re-resolved when ICoreProvider::RefreshQueryExecutionModes is called.
+		 */
+		TYPEDELEMENTFRAMEWORK_API FProcessor& SetExecutionMode(ExecutionModeCallback Resolver);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& MakeActivatable(FName Name);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& BatchModifications(bool bBatch);
 
@@ -372,6 +377,7 @@ namespace UE::Editor::DataStorage::Queries
 		FName BeforeGroup;
 		FName AfterGroup;
 		FName ActivationName;
+		ExecutionModeCallback ExecutionModeResolver = nullptr;
 		EExecutionMode ExecutionMode = EExecutionMode::Default;
 		bool bBatchModifications = false;
 	};

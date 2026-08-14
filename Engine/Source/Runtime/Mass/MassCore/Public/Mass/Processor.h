@@ -224,6 +224,12 @@ public:
 #endif
 
 protected:
+	/**
+	 * Folds the game thread requirement of this processor and its owned queries into bRequiresGameThreadExecution.
+	 * Requirements can only add to that flag, so call this after assigning it directly.
+	 */
+	UE_API void RecomputeGameThreadRequirement();
+
 	/** Called to initialize the processor's internal state. Override to perform custom steps. */
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 

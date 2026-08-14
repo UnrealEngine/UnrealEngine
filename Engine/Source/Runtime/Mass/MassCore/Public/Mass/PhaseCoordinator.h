@@ -290,6 +290,12 @@ public:
 	UE_API void RegisterDynamicProcessor(UMassProcessor& Processor, FPhaseHandle Phase);
 	/** Queues removal of a previously registered dynamic processor from the given phase's graph. */
 	UE_API void UnregisterDynamicProcessor(UMassProcessor& Processor, FPhaseHandle Phase);
+	/**
+	 * Queues a rebuild of the graph of the phase the processor is registered with, applied when that phase next
+	 * executes, to pick up scheduling changes such as its game thread requirement or execution order. The processor
+	 * stays in the phase and is not re-initialized.
+	 */
+	UE_API void RefreshDynamicProcessorScheduling(UMassProcessor& Processor, FPhaseHandle Phase);
 
 	struct FPhaseGraphBuildState
 	{
@@ -348,6 +354,7 @@ protected:
 
 	UE_API void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor, int32 PhaseIndex);
 	UE_API void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor, int32 PhaseIndex);
+	UE_API void RefreshDynamicProcessorSchedulingInternal(TNotNull<UMassProcessor*> Processor, int32 PhaseIndex);
 	UE_API void HandlePendingDynamicProcessorOperations();
 
 	/** Single choke point for dirtying a phase's graph build state from dynamic-processor bookkeeping indices. */
@@ -371,7 +378,8 @@ protected:
 	enum class EDynamicProcessorOperationType : uint8
 	{
 		Add,
-		Remove
+		Remove,
+		Refresh
 	};
 	struct FDynamicProcessorOperation
 	{

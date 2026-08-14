@@ -277,6 +277,12 @@ public:
 	MASSENTITY_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	/** Removes a previously registered dynamic processor of throws an assert if not found. */
 	MASSENTITY_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
+	/**
+	 * Queues a rebuild of the processor's phase graph, applied when that phase next executes, to pick up scheduling
+	 * changes such as its game thread requirement or execution order. Does not re-initialize the processor or move
+	 * it between phases.
+	 */
+	MASSENTITY_API void RefreshDynamicProcessorScheduling(UMassProcessor& Processor);
 
 	FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase)
 	{

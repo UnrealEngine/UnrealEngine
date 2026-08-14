@@ -829,18 +829,60 @@ void FPhaseCoordinator::UnregisterDynamicProcessorInternal(TNotNull<UMassProcess
 	}
 }
 
+void FPhaseCoordinator::RefreshDynamicProcessorScheduling(UMassProcessor& Processor, const FPhaseHandle Phase)
+{
+	// Matches the register and unregister paths, which carry the same restriction pending the threading cleanup.
+	check(IsInGameThread());
+
+	if (ensureMsgf(IsValidHandle(Phase)
+		, TEXT("%hs called with an invalid phase handle for processor %s"), __FUNCTION__, *Processor.GetName()))
+	{
+		PendingDynamicProcessors.Enqueue(Processor, Phase.GetIndex(), EDynamicProcessorOperationType::Refresh);
+	}
+}
+
+void FPhaseCoordinator::RefreshDynamicProcessorSchedulingInternal(TNotNull<UMassProcessor*> Processor, const int32 PhaseIndex)
+{
+	check(IsInGameThread());
+
+	int32 Index = INDEX_NONE;
+	if (DynamicProcessors.Find(Processor, Index))
+	{
+		// dirty the phase the processor was actually registered with, for the same reason the unregister path does
+		const int32 RegisteredPhaseIndex = DynamicProcessorPhaseIndices[Index];
+		MarkPhaseGraphDirty(RegisteredPhaseIndex);
+
+		// The queue caches the processor's thread requirement, so that copy has to be rebuilt as well.
+		if (UE::Mass::Tweakables::bUseProcessingQueue && Phases.IsValidIndex(RegisteredPhaseIndex))
+		{
+			Phases[RegisteredPhaseIndex]->ProcessingQueue.MarkProcessorListDirty();
+		}
+	}
+	else
+	{
+		checkf(false, TEXT("Unable to refresh Processor '%s', as it was never added or already removed."), *Processor->GetName());
+	}
+}
+
 void FPhaseCoordinator::HandlePendingDynamicProcessorOperations()
 {
 	FDynamicProcessorOperation Operation;
 	while (PendingDynamicProcessors.Dequeue(Operation))
 	{
-		if (Operation.Type == EDynamicProcessorOperationType::Add)
+		switch (Operation.Type)
 		{
+		case EDynamicProcessorOperationType::Add:
 			RegisterDynamicProcessorInternal(Operation.Processor.Get(), Operation.PhaseIndex);
-		}
-		else
-		{
+			break;
+		case EDynamicProcessorOperationType::Remove:
 			UnregisterDynamicProcessorInternal(Operation.Processor.Get(), Operation.PhaseIndex);
+			break;
+		case EDynamicProcessorOperationType::Refresh:
+			RefreshDynamicProcessorSchedulingInternal(Operation.Processor.Get(), Operation.PhaseIndex);
+			break;
+		default:
+			checkf(false, TEXT("Unhandled dynamic processor operation type %d."), static_cast<int32>(Operation.Type));
+			break;
 		}
 	}
 }

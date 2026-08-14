@@ -571,6 +571,14 @@ namespace UE::Editor::DataStorage::Queries
 	FProcessor& FProcessor::SetExecutionMode(EExecutionMode Mode)
 	{
 		ExecutionMode = Mode;
+		ExecutionModeResolver = nullptr;
+		return *this;
+	}
+
+	FProcessor& FProcessor::SetExecutionMode(ExecutionModeCallback Resolver)
+	{
+		ExecutionModeResolver = Resolver;
+		ExecutionMode = EExecutionMode::Default;
 		return *this;
 	}
 

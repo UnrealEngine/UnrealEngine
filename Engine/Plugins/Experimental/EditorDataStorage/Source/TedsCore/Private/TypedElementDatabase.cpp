@@ -333,8 +333,17 @@ void UEditorDataStorage::Deinitialize()
 void UEditorDataStorage::OnPreMassTick(float DeltaTime)
 {
 	checkf(IsAvailable(), TEXT("Typed Element Database was ticked while it's not ready."));
-	
+
 	ActiveCallsCount++;
+
+	// Done here so the new mode and the processor's thread affinity both land before any phase starts. Kept inside the
+	// counted region so a resolver that reads the data storage can't become the outermost call and flush commands early.
+	if (bQueryExecutionModesDirty && Environment && ActiveEditorPhaseManager)
+	{
+		bQueryExecutionModesDirty = false;
+		Environment->GetQueryStore().RefreshExecutionModes(*ActiveEditorPhaseManager);
+	}
+
 	OnUpdateDelegate.Broadcast();
 	// Process pending commands after other systems have had a chance to update. Other systems may have executed work needed
 	// to complete pending work.
@@ -2003,6 +2012,11 @@ const UE::Editor::DataStorage::FQueryDescription& UEditorDataStorage::GetQueryDe
 {
 	const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
 	return Environment->GetQueryStore().GetQueryDescription(StorageHandle);
+}
+
+void UEditorDataStorage::RefreshQueryExecutionModes()
+{
+	bQueryExecutionModesDirty = true;
 }
 
 uint64 UEditorDataStorage::CalculateQueryTablesTopologyHash(UE::Editor::DataStorage::QueryHandle Query) const

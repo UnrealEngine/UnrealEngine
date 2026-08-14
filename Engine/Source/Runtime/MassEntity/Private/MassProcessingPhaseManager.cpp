@@ -331,3 +331,12 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Pro
 		Coordinator.UnregisterDynamicProcessor(Processor, Coordinator.GetPhaseHandle(Processor.GetProcessingPhase()));
 	}
 }
+
+void FMassProcessingPhaseManager::RefreshDynamicProcessorScheduling(UMassProcessor& Processor)
+{
+	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
+		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
+	{
+		Coordinator.RefreshDynamicProcessorScheduling(Processor, Coordinator.GetPhaseHandle(Processor.GetProcessingPhase()));
+	}
+}

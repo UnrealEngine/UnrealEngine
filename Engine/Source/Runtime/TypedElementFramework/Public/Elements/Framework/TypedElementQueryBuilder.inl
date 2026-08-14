@@ -1053,6 +1053,7 @@ namespace UE::Editor::DataStorage::Queries
 				Query.Callback.AfterGroups.Add(Processor.AfterGroup);
 			}
 			Query.Callback.ExecutionMode = Processor.ExecutionMode;
+			Query.Callback.ExecutionModeResolver = Processor.ExecutionModeResolver;
 
 			Query.bShouldBatchModifications = Processor.bBatchModifications;
 		}
