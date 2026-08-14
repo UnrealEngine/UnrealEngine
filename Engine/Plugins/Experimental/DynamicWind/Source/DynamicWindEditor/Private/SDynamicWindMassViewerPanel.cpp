@@ -45,6 +45,81 @@ namespace DynamicWindMassViewer
 	{
 		return FText::FromString(FString::Printf(TEXT("(%.1f, %.1f, %.1f) cm"), Value.X, Value.Y, Value.Z));
 	}
+
+	static FText HeatFieldToText(EDynamicWindHeatField Field)
+	{
+		switch (Field)
+		{
+		case EDynamicWindHeatField::SettlingTime:
+			return LOCTEXT("HeatSettling", "Heat: Settling Time");
+		case EDynamicWindHeatField::BounceCount:
+			return LOCTEXT("HeatBounces", "Heat: Bounces");
+		case EDynamicWindHeatField::Mass:
+			return LOCTEXT("HeatMass", "Heat: Mass (kg)");
+		case EDynamicWindHeatField::DragArea:
+			return LOCTEXT("HeatDragArea", "Heat: Drag Area (m2)");
+		case EDynamicWindHeatField::Frequency:
+		default:
+			return LOCTEXT("HeatFrequency", "Heat: Frequency (Hz)");
+		}
+	}
+
+	static FText CurveModeToText(EDynamicWindCurveMode Mode)
+	{
+		switch (Mode)
+		{
+		case EDynamicWindCurveMode::SettlingTime:
+			return LOCTEXT("CurveSettling", "Graph: Settling Time vs Length");
+		case EDynamicWindCurveMode::BounceCount:
+			return LOCTEXT("CurveBounces", "Graph: Bounces vs Length");
+		case EDynamicWindCurveMode::Frequency:
+		default:
+			return LOCTEXT("CurveFrequency", "Graph: Frequency vs Length");
+		}
+	}
+
+	// From zero so short bones still fall inside the plot, out past the trunk knee band.
+	static constexpr float SweepMinLength = 0.0f;
+	static constexpr float SweepMaxLength = 30.0f;
+	static constexpr int32 SweepSamples   = 96;
+
+	static const FLinearColor BaseCurveColor(0.20f, 0.75f, 1.00f, 1.0f);
+	static const FLinearColor TipCurveColor(1.00f, 0.85f, 0.25f, 1.0f);
+
+	static float SampleForMode(const FDynamicWindResolvedBonePhysics& Resolved, EDynamicWindCurveMode Mode)
+	{
+		switch (Mode)
+		{
+		case EDynamicWindCurveMode::SettlingTime:
+			return Resolved.SimulatedSettlingTimeSeconds;
+		case EDynamicWindCurveMode::BounceCount:
+			// Oscillations before the motion decays. The settling coupling holds this flat along the ramp, so a
+			// slope here is a clamp biting rather than the gradient.
+			return Resolved.FrequencyHz * Resolved.SimulatedSettlingTimeSeconds;
+		case EDynamicWindCurveMode::Frequency:
+		default:
+			return Resolved.FrequencyHz;
+		}
+	}
+
+	// Trunk and branch resolve from different defaults, so the curve is only meaningful with the group named.
+	static FText AxisLabelForMode(EDynamicWindCurveMode Mode, bool bIsTrunkGroup)
+	{
+		const FText Group = bIsTrunkGroup
+			? LOCTEXT("GroupTrunk", "trunk")
+			: LOCTEXT("GroupBranch", "branch");
+
+		switch (Mode)
+		{
+		case EDynamicWindCurveMode::SettlingTime:
+			return FText::Format(LOCTEXT("AxisSettling", "{0}: seconds vs chain length (m)"), Group);
+		case EDynamicWindCurveMode::BounceCount:
+			return FText::Format(LOCTEXT("AxisBounces", "{0}: oscillations vs chain length (m)"), Group);
+		case EDynamicWindCurveMode::Frequency:
+		default:
+			return FText::Format(LOCTEXT("AxisFrequency", "{0}: Hz vs chain length (m)"), Group);
+		}
+	}
 }
 
 FName SDynamicWindMassViewerPanel::TabId()
@@ -90,6 +165,8 @@ void SDynamicWindMassViewerPanel::CloseAllTabs()
 
 SDynamicWindMassViewerPanel::~SDynamicWindMassViewerPanel()
 {
+	IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(CVarSinkHandle);
+
 	LivePanels.RemoveAll([](const TWeakPtr<SDynamicWindMassViewerPanel>& WeakPanel)
 	{
 		return !WeakPanel.IsValid();
@@ -116,6 +193,16 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 	FieldOptions.Add(MakeShared<EDynamicWindMassViewerField>(EDynamicWindMassViewerField::Self));
 	FieldOptions.Add(MakeShared<EDynamicWindMassViewerField>(EDynamicWindMassViewerField::Subtree));
 
+	CurveModeOptions.Add(MakeShared<EDynamicWindCurveMode>(EDynamicWindCurveMode::Frequency));
+	CurveModeOptions.Add(MakeShared<EDynamicWindCurveMode>(EDynamicWindCurveMode::SettlingTime));
+	CurveModeOptions.Add(MakeShared<EDynamicWindCurveMode>(EDynamicWindCurveMode::BounceCount));
+
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::Frequency));
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::SettlingTime));
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::BounceCount));
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::Mass));
+	HeatFieldOptions.Add(MakeShared<EDynamicWindHeatField>(EDynamicWindHeatField::DragArea));
+
 	if (ISkeletalMeshEditor* Editor = GetSkeletalMeshEditor())
 	{
 		FEditorModeTools& ModeManager = Editor->GetEditorModeManager();
@@ -131,6 +218,10 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 		PreviewScene->RegisterOnSelectedBonesChanged(
 			FOnSelectedBonesChanged::CreateSP(this, &SDynamicWindMassViewerPanel::OnSelectedBonesChanged));
 	}
+
+	// The resolve reads the default frequency and settling CVars, so a console edit has to redraw both views.
+	CVarSinkHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(
+		FConsoleCommandDelegate::CreateSP(this, &SDynamicWindMassViewerPanel::OnConsoleVariablesChanged));
 
 	ChildSlot
 	[
@@ -169,15 +260,41 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 			.AutoHeight()
 			.Padding(2.0f)
 			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return ViewerState->bShowCenterOfMass ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				SAssignNew(CurveModeCombo, SComboBox<TSharedPtr<EDynamicWindCurveMode>>)
+				.OptionsSource(&CurveModeOptions)
+				.InitiallySelectedItem(CurveModeOptions[0])
+				.OnSelectionChanged(this, &SDynamicWindMassViewerPanel::OnCurveModeSelectionChanged)
+				.OnGenerateWidget_Lambda([](TSharedPtr<EDynamicWindCurveMode> InMode)
 				{
-					ViewerState->bShowCenterOfMass = (NewState == ECheckBoxState::Checked);
-					InvalidatePreview();
+					return SNew(STextBlock).Text(DynamicWindMassViewer::CurveModeToText(*InMode));
 				})
 				[
-					SNew(STextBlock).Text(LOCTEXT("ShowCoM", "Show Center of Mass"))
+					SNew(STextBlock).Text(this, &SDynamicWindMassViewerPanel::GetCurveModeComboText)
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SAssignNew(CurveGraph, SDynamicWindPhysicsCurveGraph)
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SAssignNew(HeatFieldCombo, SComboBox<TSharedPtr<EDynamicWindHeatField>>)
+				.OptionsSource(&HeatFieldOptions)
+				.InitiallySelectedItem(HeatFieldOptions[0])
+				.IsEnabled_Lambda([this]() { return ViewerState->bShowHeatMap; })
+				.OnSelectionChanged(this, &SDynamicWindMassViewerPanel::OnHeatFieldSelectionChanged)
+				.OnGenerateWidget_Lambda([](TSharedPtr<EDynamicWindHeatField> InField)
+				{
+					return SNew(STextBlock).Text(DynamicWindMassViewer::HeatFieldToText(*InField));
+				})
+				[
+					SNew(STextBlock).Text(this, &SDynamicWindMassViewerPanel::GetHeatFieldComboText)
 				]
 			]
 
@@ -186,14 +303,62 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 			.Padding(2.0f)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return ViewerState->bShowInertia ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.IsChecked_Lambda([this]() { return ViewerState->bShowHeatMap ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
 				{
-					ViewerState->bShowInertia = (NewState == ECheckBoxState::Checked);
+					ViewerState->bShowHeatMap = (NewState == ECheckBoxState::Checked);
 					InvalidatePreview();
 				})
 				[
-					SNew(STextBlock).Text(LOCTEXT("ShowInertia", "Show Inertia (gyration radius, true scale)"))
+					SNew(STextBlock).Text(LOCTEXT("ShowHeatMap", "Heat Map Overlay"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("HeatScaleLabel", "Heat scale: blue 0 to red"))
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(SSpinBox<float>)
+					.MinValue(0.01f)
+					.MaxValue(100.0f)
+					.MinSliderValue(0.5f)
+					.MaxSliderValue(30.0f)
+					.IsEnabled_Lambda([this]() { return ViewerState->bShowHeatMap; })
+					.Value_Lambda([this]() { return ViewerState->GetHeatRangeMax(ViewerState->HeatField); })
+					.OnValueChanged_Lambda([this](float NewValue)
+					{
+						ViewerState->GetHeatRangeMax(ViewerState->HeatField) = NewValue;
+						InvalidatePreview();
+					})
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return ViewerState->bShowCenterOfMass ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					ViewerState->bShowCenterOfMass = (NewState == ECheckBoxState::Checked);
+					InvalidatePreview();
+				})
+				[
+					SNew(STextBlock).Text(LOCTEXT("ShowCoM", "Show Center of Mass (sphere of the bone's own volume)"))
 				]
 			]
 
@@ -371,6 +536,99 @@ FText SDynamicWindMassViewerPanel::GetFieldComboText() const
 	return DynamicWindMassViewer::FieldToText(ViewerState->Field);
 }
 
+void SDynamicWindMassViewerPanel::OnConsoleVariablesChanged()
+{
+	RebuildValues();
+	InvalidatePreview();
+}
+
+void SDynamicWindMassViewerPanel::OnCurveModeSelectionChanged(TSharedPtr<EDynamicWindCurveMode> NewMode, ESelectInfo::Type SelectInfo)
+{
+	if (NewMode.IsValid())
+	{
+		ViewerState->CurveMode = *NewMode;
+		RebuildValues();
+	}
+}
+
+FText SDynamicWindMassViewerPanel::GetCurveModeComboText() const
+{
+	return DynamicWindMassViewer::CurveModeToText(ViewerState->CurveMode);
+}
+
+void SDynamicWindMassViewerPanel::OnHeatFieldSelectionChanged(TSharedPtr<EDynamicWindHeatField> NewField, ESelectInfo::Type SelectInfo)
+{
+	if (NewField.IsValid())
+	{
+		ViewerState->HeatField = *NewField;
+		InvalidatePreview();
+	}
+}
+
+FText SDynamicWindMassViewerPanel::GetHeatFieldComboText() const
+{
+	return DynamicWindMassViewer::HeatFieldToText(ViewerState->HeatField);
+}
+
+void SDynamicWindMassViewerPanel::RebuildCurveGraph(
+	const UDynamicWindSkeletalData* SkeletalData,
+	const int32 BoneIndex,
+	const bool bIsTrunkGroup,
+	const float BoneChainLength)
+{
+	using namespace DynamicWindMassViewer;
+
+	if (!CurveGraph.IsValid())
+	{
+		return;
+	}
+
+	if (SkeletalData == nullptr)
+	{
+		CurveGraph->SetCurves({}, -1.0f, FText::GetEmpty());
+		return;
+	}
+
+	// An invalid index resolves to the group defaults with unit scales, so the graph still shows the model the
+	// asset would inherit when nothing is selected.
+	const bool bHasBone = BoneIndex != INDEX_NONE;
+
+	// Endpoint parameters do not depend on chain length, so they resolve once for the whole sweep.
+	const FDynamicWindBonePhysicsParameters ParamsAtBase = SkeletalData->ResolveBonePhysicsParameters(BoneIndex, 0.0f);
+	const FDynamicWindBonePhysicsParameters ParamsAtTip  = SkeletalData->ResolveBonePhysicsParameters(BoneIndex, 1.0f);
+
+	SDynamicWindPhysicsCurveGraph::FCurve BaseCurve;
+	BaseCurve.Color = BaseCurveColor;
+	BaseCurve.Label = bHasBone
+		? LOCTEXT("CurveLabelBase", "chain base")
+		: LOCTEXT("CurveLabelBaseDefault", "chain base (defaults)");
+	BaseCurve.Points.Reserve(SweepSamples);
+
+	SDynamicWindPhysicsCurveGraph::FCurve TipCurve;
+	TipCurve.Color = TipCurveColor;
+	TipCurve.Label = bHasBone
+		? LOCTEXT("CurveLabelTip", "chain tip")
+		: LOCTEXT("CurveLabelTipDefault", "chain tip (defaults)");
+	TipCurve.Points.Reserve(SweepSamples);
+
+	for (int32 Sample = 0; Sample < SweepSamples; ++Sample)
+	{
+		const float Alpha  = float(Sample) / float(SweepSamples - 1);
+		const float Length = FMath::Lerp(SweepMinLength, SweepMaxLength, Alpha);
+
+		const FDynamicWindResolvedBonePhysics ResolvedBase =
+			DynamicWindResolveBonePhysics(ParamsAtBase, ParamsAtBase, ParamsAtTip, Length, bIsTrunkGroup);
+		const FDynamicWindResolvedBonePhysics ResolvedTip =
+			DynamicWindResolveBonePhysics(ParamsAtTip, ParamsAtBase, ParamsAtTip, Length, bIsTrunkGroup);
+
+		BaseCurve.Points.Emplace(Length, SampleForMode(ResolvedBase, ViewerState->CurveMode));
+		TipCurve.Points.Emplace(Length, SampleForMode(ResolvedTip, ViewerState->CurveMode));
+	}
+
+	CurveGraph->SetCurves({ MoveTemp(BaseCurve), MoveTemp(TipCurve) }, BoneChainLength,
+		AxisLabelForMode(ViewerState->CurveMode, bIsTrunkGroup));
+}
+
 void SDynamicWindMassViewerPanel::AddValueRow(const FText& Label, const FText& Value)
 {
 	if (!ValueContainer.IsValid())
@@ -436,6 +694,7 @@ void SDynamicWindMassViewerPanel::RebuildValues()
 	{
 		AddValueRow(LOCTEXT("NoSelection", "Selection"), LOCTEXT("NoSelectionValue", "(no wind bone selected)"));
 		ValueClipboardText.Reset();
+		RebuildCurveGraph(SkeletalData, INDEX_NONE, false, -1.0f);
 		return;
 	}
 
@@ -454,20 +713,45 @@ void SDynamicWindMassViewerPanel::RebuildValues()
 			break;
 		}
 	}
+	bool bIsTrunkGroup = false;
 	if (SkeletalData->SimulationGroups.IsValidIndex(SimulationGroupIndex))
 	{
-		const bool bIsTrunk = SkeletalData->SimulationGroups[SimulationGroupIndex].bIsTrunkGroup;
+		bIsTrunkGroup = SkeletalData->SimulationGroups[SimulationGroupIndex].bIsTrunkGroup;
 		AddValueRow(LOCTEXT("GroupLabel", "Sim Group"),
-			FText::FromString(FString::Printf(TEXT("%d%s"), SimulationGroupIndex, bIsTrunk ? TEXT(" (Trunk)") : TEXT(""))));
+			FText::FromString(FString::Printf(TEXT("%d%s"), SimulationGroupIndex, bIsTrunkGroup ? TEXT(" (Trunk)") : TEXT(""))));
 	}
 	else
 	{
 		AddValueRow(LOCTEXT("GroupLabel", "Sim Group"), LOCTEXT("GroupNone", "(none)"));
 	}
 
+	// Frequency and settling time are authored as scales, so report what they resolve to at the chain ends.
+	{
+		const FDynamicWindBonePhysicsParameters ParamsAtBase =
+			SkeletalData->ResolveBonePhysicsParameters(SelectedBoneIndex, 0.0f);
+		const FDynamicWindBonePhysicsParameters ParamsAtTip =
+			SkeletalData->ResolveBonePhysicsParameters(SelectedBoneIndex, 1.0f);
+
+		const FDynamicWindResolvedBonePhysics ResolvedBase = DynamicWindResolveBonePhysics(
+			ParamsAtBase, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkGroup);
+		const FDynamicWindResolvedBonePhysics ResolvedTip = DynamicWindResolveBonePhysics(
+			ParamsAtTip, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkGroup);
+
+		AddValueRow(LOCTEXT("FrequencyResolved", "Frequency (base -> tip)"),
+			FText::FromString(FString::Printf(TEXT("%.2f -> %.2f Hz"),
+				ResolvedBase.FrequencyHz, ResolvedTip.FrequencyHz)));
+		AddValueRow(LOCTEXT("SettlingResolved", "Settling (base -> tip)"),
+			FText::FromString(FString::Printf(TEXT("%.2f -> %.2f s"),
+				ResolvedBase.SimulatedSettlingTimeSeconds, ResolvedTip.SimulatedSettlingTimeSeconds)));
+		AddValueRow(LOCTEXT("CurvatureGainResolved", "Amplitude Gain"),
+			FText::FromString(FString::Printf(TEXT("%.2fx"), ResolvedBase.CurvatureGain)));
+	}
+
+	RebuildCurveGraph(SkeletalData, SelectedBoneIndex, bIsTrunkGroup, BoneData.LongestPathArcLength);
+
 	AddValueRow(LOCTEXT("MassSelf", "Mass (self)"), FText::FromString(FString::Printf(TEXT("%.3f kg"), BoneData.Mass)));
 	AddValueRow(LOCTEXT("AreaSelf", "Drag Area (self)"), FText::FromString(FString::Printf(TEXT("%.4f m2"), BoneData.DragArea)));
-	AddValueRow(LOCTEXT("Inertia", "Inertia about CoM"), FText::FromString(FString::Printf(TEXT("%.4f kg*m2"), BoneData.InertiaAboutCenterOfMass)));
+	AddValueRow(LOCTEXT("Inertia", "Rod Inertia (about CoM)"), FText::FromString(FString::Printf(TEXT("%.4f kg*m2"), BoneData.GetRodInertiaAboutCenterOfMass())));
 	AddValueRow(LOCTEXT("Length", "Bone Length"), FText::FromString(FString::Printf(TEXT("%.3f m"), BoneData.LengthInMeters)));
 	AddValueRow(LOCTEXT("CoMOffset", "CoM Offset"), DynamicWindMassViewer::VectorText(BoneData.CenterOfMassOffset));
 	AddValueRow(LOCTEXT("CoPOffset", "CoP Offset"), DynamicWindMassViewer::VectorText(BoneData.CenterOfPressureOffset));
@@ -478,7 +762,8 @@ void SDynamicWindMassViewerPanel::RebuildValues()
 
 	AddValueRow(LOCTEXT("SectionRadius", "Cross-Section Radius"), FText::FromString(FString::Printf(TEXT("%.2f mm"), BoneData.CrossSectionRadius * 1000.0f)));
 	AddValueRow(LOCTEXT("ArcLength", "Longest Path Arc Length"), FText::FromString(FString::Printf(TEXT("%.3f m"), BoneData.LongestPathArcLength)));
-	AddValueRow(LOCTEXT("Shedding", "Shedding Coefficient"), FText::FromString(FString::Printf(TEXT("%.3f"), BoneData.SheddingCoefficient)));
+	AddValueRow(LOCTEXT("Shedding", "Shedding Coefficient"), FText::FromString(FString::Printf(TEXT("%.3f"),
+		BoneData.GetSheddingCoefficient(SkeletalData->IsTrunkBone(SelectedBoneIndex)))));
 }
 
 #undef LOCTEXT_NAMESPACE

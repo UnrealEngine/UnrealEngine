@@ -25,7 +25,6 @@ namespace DynamicWindMassViewer
 {
 	static const FLinearColor CenterOfMassColor(1.60f, 0.45f, 0.00f);     // amber
 	static const FLinearColor CenterOfPressureColor(0.00f, 1.40f, 1.70f); // cyan
-	static const FLinearColor InertiaColor(1.50f, 0.00f, 1.70f);          // violet
 	static const FLinearColor DragAreaColor(0.10f, 1.70f, 0.45f);         // spring green
 	static const FLinearColor SectionRingColor(1.80f, 1.60f, 0.10f);      // hot yellow
 
@@ -39,9 +38,17 @@ namespace DynamicWindMassViewer
 		return FLinearColor(Color.R * Scale, Color.G * Scale, Color.B * Scale, Color.A);
 	}
 
-	static float MassRadius(float MassKg, float Scale)
+	/**
+	 * Radius of a sphere whose volume is the bone's own volume, by inverting Mass = Density * Volume.
+	 * Exact for woody bones; leaf mass comes from an areal density, so those spheres read small for the
+	 * mass they carry. Returned in centimetres.
+	 */
+	static float MassVolumeRadiusCm(float MassKg, float DensityKgPerM3)
 	{
-		return Scale * FMath::Pow(FMath::Max(MassKg, KINDA_SMALL_NUMBER), 1.0f / 3.0f);
+		const float Density = FMath::Max(DensityKgPerM3, 1.0f);
+		const float VolumeM3 = FMath::Max(MassKg, KINDA_SMALL_NUMBER) / Density;
+		const float RadiusM = FMath::Pow((3.0f * VolumeM3) / (4.0f * UE_PI), 1.0f / 3.0f);
+		return FMath::Max(RadiusM * MetersToCm, TrueScaleMinRadiusCm);
 	}
 
 	static float AreaRadius(float AreaMetersSq, float Scale)
@@ -66,20 +73,11 @@ namespace DynamicWindMassViewer
 		default:
 			OutMass = BoneData.Mass;
 			OutDragArea = BoneData.DragArea;
-			OutInertia = BoneData.InertiaAboutCenterOfMass;
+			OutInertia = BoneData.GetRodInertiaAboutCenterOfMass();
 			OutCenterOfMass = FVector(BoneData.CenterOfMassOffset);
 			OutCenterOfPressure = FVector(BoneData.CenterOfPressureOffset);
 			break;
 		}
-	}
-
-	static float GyrationRadiusCm(float InertiaKgM2, float MassKg)
-	{
-		if (InertiaKgM2 <= 0.0f || MassKg <= KINDA_SMALL_NUMBER)
-		{
-			return 0.0f;
-		}
-		return FMath::Sqrt(InertiaKgM2 / MassKg) * MetersToCm;
 	}
 
 	static float EquivalentAreaRadiusCm(float AreaMetersSq)
@@ -89,6 +87,49 @@ namespace DynamicWindMassViewer
 			return 0.0f;
 		}
 		return FMath::Sqrt(AreaMetersSq / UE_PI) * MetersToCm;
+	}
+
+	static constexpr float HeatThickness = 3.0f;
+
+	/** Blue through cyan, green and yellow to red. */
+	static FLinearColor HeatColor(float Alpha)
+	{
+		static const FLinearColor Stops[] = {
+			FLinearColor(0.05f, 0.10f, 1.00f),
+			FLinearColor(0.00f, 0.90f, 1.00f),
+			FLinearColor(0.10f, 1.00f, 0.20f),
+			FLinearColor(1.00f, 0.90f, 0.00f),
+			FLinearColor(1.00f, 0.10f, 0.00f),
+		};
+		static constexpr int32 NumStops = UE_ARRAY_COUNT(Stops);
+
+		const float Scaled = FMath::Clamp(Alpha, 0.0f, 1.0f) * float(NumStops - 1);
+		const int32 Low    = FMath::Clamp(int32(Scaled), 0, NumStops - 2);
+		return FMath::Lerp(Stops[Low], Stops[Low + 1], Scaled - float(Low));
+	}
+
+	/** Mass and drag area come straight from the bake, so they follow the Self/Subtree field set. */
+	static float HeatSample(
+		const FDynamicWindMeshBoneData& BoneData,
+		const FDynamicWindResolvedBonePhysics& Resolved,
+		EDynamicWindHeatField Field,
+		EDynamicWindMassViewerField FieldSet)
+	{
+		const bool bSubtree = FieldSet == EDynamicWindMassViewerField::Subtree;
+		switch (Field)
+		{
+		case EDynamicWindHeatField::SettlingTime:
+			return Resolved.SimulatedSettlingTimeSeconds;
+		case EDynamicWindHeatField::BounceCount:
+			return Resolved.FrequencyHz * Resolved.SimulatedSettlingTimeSeconds;
+		case EDynamicWindHeatField::Mass:
+			return bSubtree ? BoneData.SubtreeMass : BoneData.Mass;
+		case EDynamicWindHeatField::DragArea:
+			return bSubtree ? BoneData.SubtreeDragArea : BoneData.DragArea;
+		case EDynamicWindHeatField::Frequency:
+		default:
+			return Resolved.FrequencyHz;
+		}
 	}
 
 	static FVector ResolveSectionAxis(const FTransform& LiveBoneWorld, const FVector& ParentWorldOrigin, bool bHasParent)
@@ -201,6 +242,11 @@ void FDynamicWindMassDebugEditMode::Render(const FSceneView* View, FViewport* Vi
 	const bool  bHasSelection     = SelectedBoneIndex >= 0;
 	const int32 NumBones = FMath::Min(CachedRefPoseComponentSpace.Num(), SkeletalData->MeshBoneData.Num());
 
+	if (State->bShowHeatMap)
+	{
+		RenderHeatMap(*SkeletalData, *Mesh, *PreviewComponent, *State, NumBones, PDI);
+	}
+
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
 		const bool bSelected = (BoneIndex == SelectedBoneIndex);
@@ -232,7 +278,7 @@ void FDynamicWindMassDebugEditMode::Render(const FSceneView* View, FViewport* Vi
 		{
 			const FVector CenterOfMassWorld = ComputeGizmoWorldPosition(BoneIndex, LiveBoneWorld, CenterOfMassOffset);
 			const FLinearColor Color = DynamicWindMassViewer::Scaled(DynamicWindMassViewer::CenterOfMassColor, Tint);
-			const float Radius = DynamicWindMassViewer::MassRadius(Mass, State->SphereScale);
+			const float Radius = DynamicWindMassViewer::MassVolumeRadiusCm(Mass, SkeletalData->Density);
 			DrawWireSphere(PDI, CenterOfMassWorld, Color, Radius, 16, SDPG_Foreground);
 			PDI->DrawLine(BoneWorldOrigin, CenterOfMassWorld, Color, SDPG_Foreground);
 		}
@@ -243,17 +289,6 @@ void FDynamicWindMassDebugEditMode::Render(const FSceneView* View, FViewport* Vi
 			const FLinearColor Color = DynamicWindMassViewer::Scaled(DynamicWindMassViewer::CenterOfPressureColor, Tint);
 			const float Radius = DynamicWindMassViewer::AreaRadius(DragArea, State->SphereScale);
 			DrawWireSphere(PDI, CenterOfPressureWorld, Color, Radius, 16, SDPG_Foreground);
-		}
-
-		if (State->bShowInertia)
-		{
-			const float RadiusCm = DynamicWindMassViewer::GyrationRadiusCm(Inertia, Mass);
-			if (RadiusCm > 0.0f)
-			{
-				const FVector CenterOfMassWorld = ComputeGizmoWorldPosition(BoneIndex, LiveBoneWorld, CenterOfMassOffset);
-				const FLinearColor Color = DynamicWindMassViewer::Scaled(DynamicWindMassViewer::InertiaColor, Tint);
-				DrawWireSphere(PDI, CenterOfMassWorld, Color, RadiusCm, DynamicWindMassViewer::RingSides, SDPG_Foreground);
-			}
 		}
 
 		const int32 ParentBoneIndex = Mesh->GetRefSkeleton().GetParentIndex(BoneIndex);
@@ -291,6 +326,64 @@ void FDynamicWindMassDebugEditMode::Render(const FSceneView* View, FViewport* Vi
 		}
 
 		PDI->SetHitProxy(nullptr);
+	}
+}
+
+void FDynamicWindMassDebugEditMode::RenderHeatMap(
+	const UDynamicWindSkeletalData& SkeletalData,
+	const USkeletalMesh& Mesh,
+	const UDebugSkelMeshComponent& PreviewComponent,
+	const FDynamicWindMassViewerState& State,
+	const int32 NumBones,
+	FPrimitiveDrawInterface* PDI) const
+{
+	using namespace DynamicWindMassViewer;
+
+	const FReferenceSkeleton& RefSkeleton = Mesh.GetRefSkeleton();
+
+	// Trunk taper is height based, so the tallest bind-pose bone sets the scale the provider uses.
+	float SkeletonHeight = 0.0f;
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		SkeletonHeight = FMath::Max(SkeletonHeight, float(CachedRefPoseComponentSpace[BoneIndex].GetLocation().Z));
+	}
+
+	// Absolute scale, so one resolve per bone is enough; nothing depends on the other bones' values.
+	const float RangeMax = FMath::Max(State.GetHeatRangeMax(State.HeatField), UE_SMALL_NUMBER);
+
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const int32 ParentBoneIndex = RefSkeleton.GetParentIndex(BoneIndex);
+		if (ParentBoneIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FDynamicWindMeshBoneData& BoneData = SkeletalData.MeshBoneData[BoneIndex];
+
+		const int32 GroupIndex = SkeletalData.GetBoneSimulationGroupIndex(BoneIndex);
+		const bool  bIsTrunkBone = SkeletalData.SimulationGroups.IsValidIndex(GroupIndex)
+			&& SkeletalData.SimulationGroups[GroupIndex].bIsTrunkGroup;
+
+		// Matches the provider: trunks taper by bind-pose height ratio, branches by position along their chain.
+		const float BindPoseHeight = float(CachedRefPoseComponentSpace[BoneIndex].GetLocation().Z);
+		const float TaperRatio = bIsTrunkBone
+			? ((SkeletonHeight > 0.0f) ? FMath::Clamp(BindPoseHeight / SkeletonHeight, 0.0f, 1.0f) : 0.0f)
+			: SkeletalData.GetBoneChainRatio(BoneIndex);
+
+		const FDynamicWindBonePhysicsParameters Params      = SkeletalData.ResolveBonePhysicsParameters(BoneIndex, TaperRatio);
+		const FDynamicWindBonePhysicsParameters ParamsAtBase = SkeletalData.ResolveBonePhysicsParameters(BoneIndex, 0.0f);
+		const FDynamicWindBonePhysicsParameters ParamsAtTip  = SkeletalData.ResolveBonePhysicsParameters(BoneIndex, 1.0f);
+
+		const FDynamicWindResolvedBonePhysics Resolved = DynamicWindResolveBonePhysics(
+			Params, ParamsAtBase, ParamsAtTip, BoneData.LongestPathArcLength, bIsTrunkBone);
+
+		const FVector BoneWorld   = FTransform(PreviewComponent.GetBoneMatrix(BoneIndex)).GetLocation();
+		const FVector ParentWorld = FTransform(PreviewComponent.GetBoneMatrix(ParentBoneIndex)).GetLocation();
+
+		const FLinearColor Color = HeatColor(
+			HeatSample(BoneData, Resolved, State.HeatField, State.Field) / RangeMax);
+		PDI->DrawLine(ParentWorld, BoneWorld, Color, SDPG_Foreground, HeatThickness);
 	}
 }
 
@@ -361,9 +454,8 @@ void FDynamicWindMassDebugEditMode::DrawHUD(FEditorViewportClient* ViewportClien
 
 	const float SectionRadiusM = BoneData.CrossSectionRadius;
 	const FText Label = FText::FromString(FString::Printf(
-		TEXT("Mass %.2f kg  |  Area %.3f m2  |  I %.4f kg*m2  |  Gyr %.1f cm  |  r %.2f mm"),
+		TEXT("Mass %.2f kg  |  Area %.3f m2  |  Inertia %.4f kg*m2  |  Section Radius %.2f mm"),
 		Mass, DragArea, Inertia,
-		DynamicWindMassViewer::GyrationRadiusCm(Inertia, Mass),
 		SectionRadiusM * 1000.0f));
 	FCanvasTextItem TextItem(LabelPosition, Label, GEngine->GetSmallFont(), FLinearColor::White);
 	TextItem.EnableShadow(FLinearColor::Black);
@@ -397,7 +489,8 @@ bool FDynamicWindMassDebugEditMode::GetCameraTarget(FSphere& OutTarget) const
 	const FVector CenterOfMassWorld = ComputeGizmoWorldPosition(SelectedBoneIndex, LiveBoneWorld, FVector(BoneData.CenterOfMassOffset));
 
 	OutTarget.Center = CenterOfMassWorld;
-	OutTarget.W = FMath::Max3(BoneData.LengthInMeters * 100.0f, DynamicWindMassViewer::MassRadius(BoneData.Mass, 5.0f), 25.0f);
+	OutTarget.W = FMath::Max3(BoneData.LengthInMeters * 100.0f,
+		DynamicWindMassViewer::MassVolumeRadiusCm(BoneData.Mass, SkeletalData->Density), 25.0f);
 	return true;
 }
 

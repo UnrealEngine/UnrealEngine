@@ -6,6 +6,7 @@
 #include "DynamicWindProvider.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
+#include "Engine/TextureRenderTargetVolume.h"
 #include "RenderingThread.h"
 #include "ScenePrivate.h"
 #include "SceneInterface.h"
@@ -88,6 +89,11 @@ void UDynamicWindSubsystem::PostInitialize()
 		}
 	}
 
+	// A destroyed owner leaves no callback behind, so stale registrations are collected here. Blueprint
+	// reinstancing on recompile is the common case.
+	OnPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(
+		this, &UDynamicWindSubsystem::SweepStaleExternalVolumes);
+
 #if WITH_EDITOR
 	OnPreRecreateScene = FWorldDelegates::OnPreRecreateScene.AddLambda(
 		[this](UWorld* InWorld)
@@ -129,8 +135,16 @@ void UDynamicWindSubsystem::PreDeinitialize()
 		OnTransformProviderChangedHandle.Reset();
 	}
 
+	if (OnPostGarbageCollectHandle.IsValid())
+	{
+		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(OnPostGarbageCollectHandle);
+		OnPostGarbageCollectHandle.Reset();
+	}
+
 	Forces.Reset();
 	PushCapsules.Reset();
+	ExternalVolumes.Reset();
+	ReferencedVolumeTextures.Reset();
 	ComponentToAssetId.Reset();
 
 	ReleaseTransformProvider();
@@ -297,6 +311,7 @@ FDynamicWindForceHandle UDynamicWindSubsystem::RegisterForce(const FDynamicWindF
 {
 	FForceSlot Slot;
 	Slot.Data = Params;
+	Slot.Generation = NextSlotGeneration++;
 	const int32 Index = Forces.Emplace(MoveTemp(Slot));
 	PushForcesToProvider();
 	return FDynamicWindForceHandle(Index, Forces[Index].Generation);
@@ -318,7 +333,6 @@ void UDynamicWindSubsystem::ReleaseForce(FDynamicWindForceHandle Handle)
 	{
 		return;
 	}
-	++Forces[Handle.Index].Generation; // invalidate any outstanding handles
 	Forces.RemoveAt(Handle.Index);
 	PushForcesToProvider();
 }
@@ -358,6 +372,7 @@ FDynamicWindPushCapsuleHandle UDynamicWindSubsystem::RegisterPushCapsule(const F
 {
 	FPushCapsuleSlot Slot;
 	Slot.Data = Params;
+	Slot.Generation = NextSlotGeneration++;
 	const int32 Index = PushCapsules.Emplace(MoveTemp(Slot));
 	PushCapsulesToProvider();
 	return FDynamicWindPushCapsuleHandle(Index, PushCapsules[Index].Generation);
@@ -379,9 +394,142 @@ void UDynamicWindSubsystem::ReleasePushCapsule(FDynamicWindPushCapsuleHandle Han
 	{
 		return;
 	}
-	++PushCapsules[Handle.Index].Generation;
 	PushCapsules.RemoveAt(Handle.Index);
 	PushCapsulesToProvider();
+}
+
+//
+// External volumes
+//
+
+void UDynamicWindSubsystem::SetExternalVolumeSlotData(FExternalVolumeSlot& Slot, const FDynamicWindSimulationVolumeParameters& Params)
+{
+	if (Slot.Data.VolumeTexture != Params.VolumeTexture)
+	{
+		if (Slot.Data.VolumeTexture != nullptr)
+		{
+			ReferencedVolumeTextures.RemoveSingleSwap(Slot.Data.VolumeTexture);
+		}
+		if (Params.VolumeTexture != nullptr)
+		{
+			ReferencedVolumeTextures.Add(Params.VolumeTexture);
+		}
+	}
+
+	Slot.Data = Params;
+
+	// A zero size along any axis makes the transform singular.
+	auto NonDegenerateAxis = [](double Size)
+	{
+		return FMath::Abs(Size) < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : Size;
+	};
+
+	FTransform VolumeUVToWorld = Params.VolumeUVToWorld;
+	const FVector Size = VolumeUVToWorld.GetScale3D();
+	VolumeUVToWorld.SetScale3D(FVector(
+		NonDegenerateAxis(Size.X),
+		NonDegenerateAxis(Size.Y),
+		NonDegenerateAxis(Size.Z)));
+
+	// Texture space is what the volume is addressed in, so the authored transform needs no remap.
+	Slot.VolumeUVToWorld = FMatrix44f(VolumeUVToWorld.ToMatrixWithScale());
+	Slot.WorldToVolumeUV = FMatrix44f(VolumeUVToWorld.ToInverseMatrixWithScale());
+}
+
+void UDynamicWindSubsystem::ReleaseExternalVolumeSlotData(FExternalVolumeSlot& Slot)
+{
+	if (Slot.Data.VolumeTexture != nullptr)
+	{
+		ReferencedVolumeTextures.RemoveSingleSwap(Slot.Data.VolumeTexture);
+	}
+}
+
+void UDynamicWindSubsystem::PushExternalVolumesToProvider()
+{
+	if (!TransformProvider.IsValid())
+	{
+		return;
+	}
+
+	TArray<FDynamicWindExternalVolumeDesc> Snapshot;
+	Snapshot.Reserve(ExternalVolumes.Num());
+	for (TSparseArray<FExternalVolumeSlot>::TConstIterator It(ExternalVolumes); It; ++It)
+	{
+		if (!It->Data.VolumeTexture)
+		{
+			continue;
+		}
+
+		FDynamicWindExternalVolumeDesc& Destination = Snapshot.AddDefaulted_GetRef();
+
+		// Re-fetched rather than cached: the resource is replaced whenever the render target is reinitialised.
+		Destination.Resource = It->Data.VolumeTexture->GameThread_GetRenderTargetResource();
+		Destination.VolumeUVToWorld = It->VolumeUVToWorld;
+		Destination.WorldToVolumeUV = It->WorldToVolumeUV;
+		Destination.VelocityToMeters = It->Data.VelocityToMeters;
+	}
+
+	ENQUEUE_RENDER_COMMAND(DynamicWindUpdateExternalVolumes)(
+		[Provider = TransformProvider, Snapshot = MoveTemp(Snapshot)](FRHICommandListImmediate&) mutable
+		{
+			Provider->SetExternalVolumes(MoveTemp(Snapshot));
+		});
+}
+
+void UDynamicWindSubsystem::SweepStaleExternalVolumes()
+{
+	bool bRemovedAny = false;
+
+	for (TSparseArray<FExternalVolumeSlot>::TIterator It(ExternalVolumes); It; ++It)
+	{
+		// An explicitly null owner opted out of scoping, so only a resolved-but-dead owner frees the slot.
+		if (!It->Owner.IsExplicitlyNull() && !It->Owner.IsValid())
+		{
+			ReleaseExternalVolumeSlotData(*It);
+			It.RemoveCurrent();
+			bRemovedAny = true;
+		}
+	}
+
+	if (bRemovedAny)
+	{
+		PushExternalVolumesToProvider();
+	}
+}
+
+FDynamicWindSimulationVolumeHandle UDynamicWindSubsystem::RegisterExternalVolume(
+	const FDynamicWindSimulationVolumeParameters& Params, const UObject* Owner)
+{
+	FExternalVolumeSlot Slot;
+	Slot.Generation = NextSlotGeneration++;
+	Slot.Owner = Owner;
+	const int32 Index = ExternalVolumes.Emplace(MoveTemp(Slot));
+	SetExternalVolumeSlotData(ExternalVolumes[Index], Params);
+	PushExternalVolumesToProvider();
+	return FDynamicWindSimulationVolumeHandle(Index, ExternalVolumes[Index].Generation);
+}
+
+void UDynamicWindSubsystem::UpdateExternalVolume(FDynamicWindSimulationVolumeHandle Handle, const FDynamicWindSimulationVolumeParameters& Params)
+{
+	if (!ExternalVolumes.IsValidIndex(Handle.Index) || ExternalVolumes[Handle.Index].Generation != Handle.Generation)
+	{
+		return;
+	}
+	SetExternalVolumeSlotData(ExternalVolumes[Handle.Index], Params);
+	PushExternalVolumesToProvider();
+}
+
+void UDynamicWindSubsystem::ReleaseExternalVolume(FDynamicWindSimulationVolumeHandle Handle)
+{
+	if (!ExternalVolumes.IsValidIndex(Handle.Index) || ExternalVolumes[Handle.Index].Generation != Handle.Generation)
+	{
+		return;
+	}
+
+	FExternalVolumeSlot& Slot = ExternalVolumes[Handle.Index];
+	ReleaseExternalVolumeSlotData(Slot);
+	ExternalVolumes.RemoveAt(Handle.Index);
+	PushExternalVolumesToProvider();
 }
 
 //
@@ -401,6 +549,12 @@ void UDynamicWindSubsystem::CreateTransformProvider(UWorld& World)
 				{
 					ProviderToRegister->Register();
 				});
+
+			// A new provider starts with nothing, and registrations only push on change, so anything registered
+			// before this point (or before a scene recreate) has to be re-sent now or it stays dropped.
+			PushForcesToProvider();
+			PushCapsulesToProvider();
+			PushExternalVolumesToProvider();
 		}
 	}
 }

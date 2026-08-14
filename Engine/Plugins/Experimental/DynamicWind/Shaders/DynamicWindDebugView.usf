@@ -25,13 +25,25 @@ void DebugColorPS(
 
 StructuredBuffer<FDynamicWindForce> Forces;
 uint   NumForces;
-StructuredBuffer<float4> ArrowPositions;  // xyz = absolute-world grid-node position (snapped) for one arrow
+StructuredBuffer<float4> ArrowPositions;
 uint   NumArrows;
-float  ArrowScale;             // world length (cm) of a full-magnitude arrow
-float  ArrowMaxForce;          // field magnitude mapped to full length and the top of the colour ramp
+float  ArrowScale;
+float  ArrowMaxSpeed;
+float  ArrowMinSpeed;
+
+#if DYNAMIC_WIND_DEBUG_ARROW_VOLUME
+Texture3D<float4> ArrowVolumeTexture;
+float4x4          ArrowVolumeUVToWorld;
+uint3             ArrowVolumeResolution;
+uint3             ArrowVolumeSampleCounts;
+uint              ArrowVolumeStride;
+float             ArrowVolumeVelocityToMeters;
+#endif
 
 float3 EvaluateForceField(float3 WorldPosition)
 {
+	const float AirDensity = 1.225f;
+
 	float3 Accumulated = 0.0f;
 	for (uint ForceIndex = 0u; ForceIndex < NumForces; ++ForceIndex)
 	{
@@ -41,8 +53,9 @@ float3 EvaluateForceField(float3 WorldPosition)
 		if (Distance > 1e-3f && Distance < Force.Radius)
 		{
 			const float Normalized = saturate(1.0f - Distance / max(Force.Radius, 1e-3f));
-			const float Magnitude = Force.Strength * pow(Normalized, max(Force.FalloffPower, 0.0f));
-			Accumulated += (Delta / Distance) * Magnitude;
+			const float PressureAtNode = Force.Strength * pow(Normalized, max(Force.FalloffPower, 0.0f));
+			const float SpeedFromForce = sqrt(max(2.0f * PressureAtNode / AirDensity, 0.0f));
+			Accumulated += (Delta / Distance) * SpeedFromForce;
 		}
 	}
 	return Accumulated;
@@ -65,13 +78,37 @@ void DebugArrowVS(
 		return;
 	}
 
-	// Absolute-world node position, generated on the CPU inside the force volumes and snapped to the grid.
-	const float3 WorldPosition = ArrowPositions[ArrowIndex].xyz;
+	float3 WorldPosition;
+	float3 FieldVector;
 
-	const float3 Force = EvaluateForceField(WorldPosition);
-	const float Magnitude = length(Force);
-	const float3 Direction = Magnitude > 1e-4f ? Force / Magnitude : float3(0.0f, 0.0f, 1.0f);
-	const float NormalizedMagnitude = saturate(Magnitude / max(ArrowMaxForce, 1e-3f));
+#if DYNAMIC_WIND_DEBUG_ARROW_VOLUME
+	// Unflatten to a sampled cell, then scale by the stride to reach the texel it stands for.
+	const uint3 SampleCoord = uint3(
+		ArrowIndex % ArrowVolumeSampleCounts.x,
+		(ArrowIndex / ArrowVolumeSampleCounts.x) % ArrowVolumeSampleCounts.y,
+		ArrowIndex / (ArrowVolumeSampleCounts.x * ArrowVolumeSampleCounts.y));
+	const uint3 TexelCoord = min(SampleCoord * ArrowVolumeStride, ArrowVolumeResolution - 1u);
+
+	// Cell centre, matching where the injection pass evaluates the field.
+	const float3 VolumeUVW = (float3(TexelCoord) + 0.5f) / float3(ArrowVolumeResolution);
+	WorldPosition = mul(float4(VolumeUVW, 1.0f), ArrowVolumeUVToWorld).xyz;
+	FieldVector = ArrowVolumeTexture.Load(int4((int3)TexelCoord, 0)).xyz * ArrowVolumeVelocityToMeters;
+#else
+	// Absolute-world node position, generated on the CPU inside the force volumes and snapped to the grid.
+	WorldPosition = ArrowPositions[ArrowIndex].xyz;
+	FieldVector = EvaluateForceField(WorldPosition);
+#endif
+
+	const float Magnitude = length(FieldVector);
+	if (Magnitude < ArrowMinSpeed)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float3 Direction = Magnitude > 1e-4f ? FieldVector / Magnitude : float3(0.0f, 0.0f, 1.0f);
+	const float NormalizedMagnitude = saturate(Magnitude / max(ArrowMaxSpeed, 1e-3f));
 	const float ArrowLength = NormalizedMagnitude * ArrowScale;
 
 	// Fold the large absolute-world offset out before clip via double-float.
@@ -213,27 +250,29 @@ float  ClampThreshold;
 float  SectionRingScale;
 float  BodyMinRadius;
 float  AreaRingScale;
-float  GyrationScale;
 float  MassRingScale;
 float  FreqHeatMinHz;
 float  FreqHeatMaxHz;
 float  FreqHeatScale;
 float  FreqHeatMinRadius;
+float  SettleHeatMinSec;
+float  SettleHeatMaxSec;
+float  SettleHeatScale;
+float  SettleHeatMinRadius;
 float3 SwayColor;
 float3 FlutterColor;
 float3 ClampColor;
 float3 SectionRingColor;
 float3 AreaRingColor;
-float3 GyrationColor;
 float3 MassColor;
 
 struct FFocusBoneBody
 {
 	float  DragArea;
 	float  Mass;
-	float  Inertia;
 	float  MassRadius;
 	float  NaturalFreqHz;
+	float  SettleSeconds;
 	float3 ComOffset;
 	bool   bIsTrunk;
 };
@@ -329,11 +368,15 @@ bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
 	OutCrossSectionRadius = DebugData.CrossSectionRadius;
 	OutBody.DragArea   = DebugData.DragArea;
 	OutBody.Mass       = DebugData.Mass;
-	OutBody.Inertia    = DebugData.Inertia;
 	OutBody.MassRadius = DebugData.MassRadius;
 	OutBody.ComOffset  = DebugRotateVectorByQuat(UnpackUnitQuat(World.PackedPrevGlobalRot),
 		GetBoneDebugCenterOfMassOffset(DebugData));
 	OutBody.NaturalFreqHz = BoneData.NaturalFreqHz;
+
+	const float BodyOmega = 2.0f * PI * BoneData.NaturalFreqHz;
+	OutBody.SettleSeconds = max(
+		6.0f / max(BoneData.Damping * BoneData.InvInertia, 1e-6f),
+		3.0f / max(BodyOmega, 1e-6f));
 	OutBody.bIsTrunk = (GetBoneIsTrunkBone(BoneData) != 0u);
 	OutMaxBendAngle = GetBoneMaxBendAngle(BoneData);
 	OutbHardClamp = (GetBoneUseHardBendClamp(BoneData) != 0u) || (OutMaxBendAngle <= 0.01f);
@@ -489,7 +532,7 @@ void FocusJointRingVS(
 }
 
 // ---------------------------------------------------------------------------
-// Body-property rings - drag area, gyration radius, mass
+// Body-property rings - drag area, mass
 // ---------------------------------------------------------------------------
 
 float3 DebugBodyRingPositionComp(float3 CentreComp, float3 AxisComp, float RadiusCm, uint LocalVertex)
@@ -544,45 +587,6 @@ void FocusAreaRingVS(
 	OutColor = float4(AreaRingColor, 1.0f);
 }
 
-void FocusGyrationRingVS(
-	uint VertexId : SV_VertexID,
-	out float4 OutPosition : SV_POSITION,
-	out float4 OutColor : TEXCOORD0)
-{
-	ResolvedView = ResolveView();
-
-	const uint VerticesPerRing = RingSegments * 2u;
-	const uint RingIndex = VertexId / VerticesPerRing;
-	const uint LocalVertex = VertexId % VerticesPerRing;
-	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
-	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
-
-	FInstanceSceneData Instance;
-	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
-	float4 ParentRot;
-	float MaxBendAngle;
-	float SegmentLengthMeters;
-	float CrossSectionRadius;
-	bool bHardClamp;
-	FFocusBoneBody Body;
-	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
-
-	if (!bValid || Body.Mass <= 1e-6f || Body.Inertia <= 0.0f)
-	{
-		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
-		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
-		return;
-	}
-
-	const float RadiusCm = max(sqrt(Body.Inertia / Body.Mass) * 100.0f * GyrationScale, BodyMinRadius);
-	const float3 CentreComp = CompPos + Body.ComOffset;
-	const float3 PositionComp = DebugBodyRingPositionComp(CentreComp, CompPos - ParentCompPos, RadiusCm, LocalVertex);
-	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
-
-	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
-	OutColor = float4(GyrationColor, 1.0f);
-}
-
 void FocusMassRingVS(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
@@ -620,6 +624,47 @@ void FocusMassRingVS(
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
 	OutColor = float4(MassColor, 1.0f);
+}
+
+void FocusSettleHeatVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	float CrossSectionRadius;
+	bool bHardClamp;
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
+
+	if (!bValid || Body.SettleSeconds <= 0.0f)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float Span = max(SettleHeatMaxSec - SettleHeatMinSec, 1e-4f);
+	const float Normalized = saturate((SettleHeatMaxSec - Body.SettleSeconds) / Span);
+
+	const float RadiusCm = max(CrossSectionRadius * 100.0f * SettleHeatScale, SettleHeatMinRadius);
+	const float3 PositionComp = DebugBodyRingPositionComp(CompPos, CompPos - ParentCompPos, RadiusCm, LocalVertex);
+	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(ColorMapTurbo(Normalized), 1.0f);
 }
 
 void FocusFreqHeatVS(

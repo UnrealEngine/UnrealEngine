@@ -65,6 +65,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|PushCapsule")
 	DYNAMICWIND_API void ReleasePushCapsule(FDynamicWindPushCapsuleHandle Handle);
 
+	/**
+	 * Register an external velocity volume for promotion and integration. Each call takes its own slot, so
+	 * registering one texture twice samples it twice. The registration is dropped automatically once Owner is
+	 * destroyed; pass null to keep it alive until released by handle.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWind|ExternalVolume", meta=(DefaultToSelf="Owner"))
+	DYNAMICWIND_API FDynamicWindSimulationVolumeHandle RegisterExternalVolume(
+		const FDynamicWindSimulationVolumeParameters& Params, const UObject* Owner);
+
+	/** Update an external velocity volume. */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWind|ExternalVolume")
+	DYNAMICWIND_API void UpdateExternalVolume(FDynamicWindSimulationVolumeHandle Handle, const FDynamicWindSimulationVolumeParameters& Params);
+
+	/** Release an external velocity volume. */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWind|ExternalVolume")
+	DYNAMICWIND_API void ReleaseExternalVolume(FDynamicWindSimulationVolumeHandle Handle);
+
 private:
 	void CreateTransformProvider(UWorld& World);
 	void ReleaseTransformProvider();
@@ -75,6 +92,7 @@ private:
 
 	void PushForcesToProvider();
 	void PushCapsulesToProvider();
+	void PushExternalVolumesToProvider();
 
 	void SendAddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 	void SendRemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
@@ -92,7 +110,7 @@ private:
 	struct TCoverageSlot
 	{
 		TParameters Data;
-		uint32      Generation = 1;
+		uint32      Generation = 0;
 	};
 
 	TSparseArray<TCoverageSlot<FDynamicWindForceParameters>>       Forces;
@@ -101,6 +119,35 @@ private:
 	using FForceSlot       = TCoverageSlot<FDynamicWindForceParameters>;
 	using FPushCapsuleSlot = TCoverageSlot<FDynamicWindPushCapsuleParameters>;
 
+	struct FExternalVolumeSlot
+	{
+		FDynamicWindSimulationVolumeParameters Data;
+		FMatrix44f VolumeUVToWorld = FMatrix44f::Identity;
+		FMatrix44f WorldToVolumeUV = FMatrix44f::Identity;
+		uint32 Generation = 0;
+
+		/**
+		 * Scopes the registration to a holder's lifetime. Explicitly null means the slot is released only by
+		 * an explicit handle call; otherwise the slot is dropped once the holder is gone.
+		 */
+		TWeakObjectPtr<const UObject> Owner;
+	};
+
+	TSparseArray<FExternalVolumeSlot> ExternalVolumes;
+
+	uint32 NextSlotGeneration = 1;
+
+	/** Drops slots whose owner has been destroyed. */
+	void SweepStaleExternalVolumes();
+
+	/** Assigns a slot's parameters, resolving its transforms and updating what keeps its texture alive. */
+	void SetExternalVolumeSlotData(FExternalVolumeSlot& Slot, const FDynamicWindSimulationVolumeParameters& Params);
+	void ReleaseExternalVolumeSlotData(FExternalVolumeSlot& Slot);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextureRenderTargetVolume>> ReferencedVolumeTextures;
+
+	FDelegateHandle OnPostGarbageCollectHandle;
 	FDelegateHandle OnRegisteredHandle;
 	FDelegateHandle OnUnregisteredHandle;
 	FDelegateHandle OnTransformProviderChangedHandle;

@@ -4,7 +4,9 @@
 
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
 #include "DynamicWindMassDebugEditMode.h"
+#include "SDynamicWindPhysicsCurveGraph.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -48,6 +50,17 @@ private:
 	void OnFieldSelectionChanged(TSharedPtr<EDynamicWindMassViewerField> NewField, ESelectInfo::Type SelectInfo);
 	FText GetFieldComboText() const;
 
+	void OnConsoleVariablesChanged();
+
+	void OnCurveModeSelectionChanged(TSharedPtr<EDynamicWindCurveMode> NewMode, ESelectInfo::Type SelectInfo);
+	FText GetCurveModeComboText() const;
+
+	void OnHeatFieldSelectionChanged(TSharedPtr<EDynamicWindHeatField> NewField, ESelectInfo::Type SelectInfo);
+	FText GetHeatFieldComboText() const;
+
+	/** Sweeps chain length through the shared resolve and pushes the sampled curves into the graph. */
+	void RebuildCurveGraph(const class UDynamicWindSkeletalData* SkeletalData, int32 BoneIndex, bool bIsTrunkGroup, float BoneChainLength);
+
 	TWeakPtr<FAssetEditorToolkit> HostingApp;
 
 	static TArray<TWeakPtr<SDynamicWindMassViewerPanel>> LivePanels;
@@ -59,4 +72,14 @@ private:
 	FString ValueClipboardText;
 	TArray<TSharedPtr<EDynamicWindMassViewerField>> FieldOptions;
 	TSharedPtr<SComboBox<TSharedPtr<EDynamicWindMassViewerField>>> FieldCombo;
+
+	TArray<TSharedPtr<EDynamicWindCurveMode>> CurveModeOptions;
+	TSharedPtr<SComboBox<TSharedPtr<EDynamicWindCurveMode>>> CurveModeCombo;
+
+	TArray<TSharedPtr<EDynamicWindHeatField>> HeatFieldOptions;
+	TSharedPtr<SComboBox<TSharedPtr<EDynamicWindHeatField>>> HeatFieldCombo;
+	TSharedPtr<SDynamicWindPhysicsCurveGraph> CurveGraph;
+
+	/** Rebuilds the graph when any console variable changes, since the defaults feed the resolve. */
+	FConsoleVariableSinkHandle CVarSinkHandle;
 };

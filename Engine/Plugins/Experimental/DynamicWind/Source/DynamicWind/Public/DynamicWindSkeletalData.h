@@ -23,10 +23,6 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	float Mass = 0.0f;
 
-	/** Inertia about the cluster's center of mass (kg*m^2). Parallel-axis is applied at runtime to shift to the parent joint. */
-	UPROPERTY()
-	float InertiaAboutCenterOfMass = 0.0f;
-
 	/** Projected frontal area of the bone's vertex cluster (m^2): integrated surface area scaled by
 	 *  SurfaceToProjectedAreaScale. Used as DragArea in the wind drag formula. */
 	UPROPERTY()
@@ -69,30 +65,6 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	FVector3f SubtreeCenterOfPressureOffset = FVector3f::ZeroVector;
 
-	/** Incremental subtree fields retained for bake diagnostics and analysis. The active
-	 *  runtime provider uses the full subtree fields above for both trunk and branch bones;
-	 *  these fields are not the provider's current drag/inertia source. */
-	UPROPERTY()
-	float IncrementalMass = 0.0f;
-
-	UPROPERTY()
-	float IncrementalDragArea = 0.0f;
-
-	UPROPERTY()
-	float IncrementalInertiaAboutJoint = 0.0f;
-
-	UPROPERTY()
-	FVector3f IncrementalCenterOfMassOffset = FVector3f::ZeroVector;
-
-	UPROPERTY()
-	FVector3f IncrementalCenterOfPressureOffset = FVector3f::ZeroVector;
-
-	/** Effective oscillatory shedding coefficient for vortex-shedding-induced lateral
-	 *  forcing. Coupled with DragArea (re-tuning one shifts effective amplitude of the other).
-	 *  Not a strict aerodynamic constant — physically inspired tuning value. */
-	UPROPERTY()
-	float SheddingCoefficient = 0.3f;
-
 	/** Arc length (meters) of the longest path passing through this bone, measured WITHIN the bone's own
 	 *  simulation group -- accumulation stops at group boundaries, so a trunk bone's path does not
 	 *  continue out along a branch. For a fork, each bone stores the longest path continuing through that
@@ -102,12 +74,39 @@ struct FDynamicWindMeshBoneData
 
 	UPROPERTY()
 	float CrossSectionRadius = 0.0f;
+
+	/**
+	 * Uniform-rod inertia about the rod's own centre of mass (kg*m^2), which for a uniform rod is its
+	 * midpoint. This is the form the subtree merge needs, since parallel-axis shifts start from an
+	 * about-own-centre inertia. The rod is an approximation of the bone's real mass distribution, so the
+	 * centre it implies need not coincide with the geometric CenterOfMassOffset used to place it.
+	 */
+	float GetRodInertiaAboutCenterOfMass() const
+	{
+		return (1.0f / 12.0f) * Mass * LengthInMeters * LengthInMeters;
+	}
+
+	/** Oscillatory shedding coefficient for vortex-shedding lateral forcing. Coupled with DragArea:
+	 *  re-tuning one shifts the effective amplitude of the other. Physically inspired, not a constant. */
+	float GetSheddingCoefficient(bool bIsTrunkBone) const
+	{
+		if (bIsTrunkBone)
+		{
+			return 0.2f;  // smooth cylinder
+		}
+
+		// The bake floors LengthInMeters at 1 cm, but the struct's own default is zero.
+		const float SafeLength = FMath::Max(LengthInMeters, 0.01f);
+		const float AreaPerLengthSquared = DragArea / (SafeLength * SafeLength);
+		return (AreaPerLengthSquared > 1.0f)
+			? 1.2f   // leafy cluster (high A/L^2): bluff body with sharp edges, sheds hard
+			: 0.5f;  // twig: cylindrical, moderate sharp-edge effects
+	}
 };
 
 FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 {
 	Ar << B.Mass;
-	Ar << B.InertiaAboutCenterOfMass;
 	Ar << B.DragArea;
 	Ar << B.LengthInMeters;
 	Ar << B.CenterOfMassOffset;
@@ -117,12 +116,6 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 	Ar << B.SubtreeInertiaAboutCOM;
 	Ar << B.SubtreeCenterOfMassOffset;
 	Ar << B.SubtreeCenterOfPressureOffset;
-	Ar << B.IncrementalMass;
-	Ar << B.IncrementalDragArea;
-	Ar << B.IncrementalInertiaAboutJoint;
-	Ar << B.IncrementalCenterOfMassOffset;
-	Ar << B.IncrementalCenterOfPressureOffset;
-	Ar << B.SheddingCoefficient;
 	Ar << B.LongestPathArcLength;
 	Ar << B.CrossSectionRadius;
 	return Ar;
@@ -155,44 +148,46 @@ struct FDynamicWindSimulationGroupData
 	// Each property tapers Base → Tip along the chain ratio, shaped by TipFalloffPower.
 	// Set Base = Tip for uniform behavior. Trunk and branch groups share the same field set;
 	// CVar defaults differ based on bIsTrunkGroup.
+	//
+	// Frequency and settling time are authored as scales on the resolved defaults rather than as absolute
+	// values, so every group runs through the length gradient, the settling coupling and the amplitude
+	// compensation. The mass viewer reports the resolved Hz.
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideBaseFrequency = false;
+	bool bOverrideBaseFrequencyScale = false;
 
-	/** Sway/flutter natural frequency at the chain anchor (Hz). */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseFrequency", ClampMin="0.05", ClampMax="20.0"))
-	float BaseFrequency = 2.0f;
+	/** Scales the resolved sway/flutter natural frequency at the chain anchor. 1 = the default for this group. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseFrequencyScale", ClampMin="0.1", ClampMax="10.0"))
+	float BaseFrequencyScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideTipFrequency = false;
+	bool bOverrideTipFrequencyScale = false;
 
-	/** Sway/flutter natural frequency at the chain tip (Hz). Tip oscillates faster than anchor for whippy ends. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipFrequency", ClampMin="0.05", ClampMax="20.0"))
-	float TipFrequency = 2.0f;
+	/** Scales the resolved sway/flutter natural frequency at the chain tip. 1 = the default for this group. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipFrequencyScale", ClampMin="0.1", ClampMax="10.0"))
+	float TipFrequencyScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideTipFalloffPower = false;
 
-	/** Power curve on every Base → Tip lerp (Frequency, SettlingTime, MaxBend). >1 keeps base values longer
-	 *  along the chain (rooted base, whippy tip); <1 transitions to tip values early. */
+	/** Power curve on every Base → Tip lerp (Frequency, SettlingTime, MaxBend). >1 reaches tip values earlier
+	 *  along the chain; <1 holds base values longer (rooted base, whippy tip). 1 = linear. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipFalloffPower", ClampMin="0.1", ClampMax="5.0"))
-	float TipFalloffPower = 1.5f;
+	float TipFalloffPower = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideBaseSettlingTime = false;
+	bool bOverrideBaseSettlingTimeScale = false;
 
-	/** Seconds for the chain anchor to decay to ~5% after impulse. Authoring both endpoints uses these
-	 *  values as given; otherwise the length frequency ramp scales them. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseSettlingTime", ClampMin="0.1", ClampMax="15.0"))
-	float BaseSettlingTime = 1.0f;
+	/** Scales the resolved settling time at the chain anchor. 1 = the default for this group. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseSettlingTimeScale", ClampMin="0.1", ClampMax="10.0"))
+	float BaseSettlingTimeScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideTipSettlingTime = false;
+	bool bOverrideTipSettlingTimeScale = false;
 
-	/** Seconds for the chain tip to decay to ~5% after impulse. Authoring both endpoints uses these
-	 *  values as given; otherwise the length frequency ramp scales them. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipSettlingTime", ClampMin="0.1", ClampMax="15.0"))
-	float TipSettlingTime = 1.0f;
+	/** Scales the resolved settling time at the chain tip. 1 = the default for this group. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipSettlingTimeScale", ClampMin="0.1", ClampMax="10.0"))
+	float TipSettlingTimeScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideBaseMaxBend = false;
@@ -215,8 +210,7 @@ struct FDynamicWindSimulationGroupData
 
 	/** Exponent on frequency vs path length. 0 = no variation; >0 makes shorter structures sway faster.
 	 *  Branches grade along the chain (path length varies per bone); trunks grade across assets by tree
-	 *  height, since an unforked trunk's path length is near-constant along it. Ignored on a group that
-	 *  overrides BOTH base and tip frequency, since a fully authored taper is used as-is. */
+	 *  height, since an unforked trunk's path length is near-constant along it. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideLengthFrequencyVariation", ClampMin="0.0", ClampMax="3.0"))
 	float LengthFrequencyVariation = 0.5f;
 
@@ -260,9 +254,36 @@ struct FDynamicWindBonePhysicsParameters
 	float FlutterFrequency = 1.0f;
 	float WindResponseScale = 1.0f;
 	bool  bUseHardBendClamp = true;
-	bool  bFrequencyAuthored = false;
-	bool  bSettlingTimeAuthored = false;
 };
+
+/** Per-bone frequency, settling time and amplitude gain after the length gradient is applied. */
+struct FDynamicWindResolvedBonePhysics
+{
+	float FrequencyHz = 0.0f;
+
+	/** Settle asked for by the ramp. The stiffness and damping coefficients are derived from this. */
+	float RequestedSettlingTimeSeconds = 0.0f;
+
+	/**
+	 * Settle the integrator produces. It saturates the damping ratio to [0.005, 1], so a request outside
+	 * that band is not honoured and the motion settles over this instead. Debug views read this one.
+	 */
+	float SimulatedSettlingTimeSeconds = 0.0f;
+
+	float CurvatureGain = 1.0f;
+};
+
+/**
+ * Applies the length-frequency gradient, its settling coupling and its amplitude compensation to parameters
+ * already resolved by ResolveBonePhysicsParameters. ParamsAtBase and ParamsAtTip are the same bone's chain
+ * endpoints, which bound the gradient. Shared so the editor reports the values the simulation uses.
+ */
+DYNAMICWIND_API FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
+	const FDynamicWindBonePhysicsParameters& Params,
+	const FDynamicWindBonePhysicsParameters& ParamsAtBase,
+	const FDynamicWindBonePhysicsParameters& ParamsAtTip,
+	float LongestPathArcLength,
+	bool  bIsTrunkBone);
 
 USTRUCT()
 struct FDynamicWindSimulationGroupBoneLookup
@@ -374,14 +395,14 @@ public:
 	TArray<FDynamicWindMeshBoneData> MeshBoneData;
 
 public:
-	int32 GetBoneSimulationGroupIndex(int32 BoneIndex) const;
-	float GetBoneInfluence(int32 BoneIndex) const;
-	bool IsTrunkBone(int32 BoneIndex) const;
-	float GetBoneChainLength(int32 BoneIndex) const;
+	DYNAMICWIND_API int32 GetBoneSimulationGroupIndex(int32 BoneIndex) const;
+	DYNAMICWIND_API float GetBoneInfluence(int32 BoneIndex) const;
+	DYNAMICWIND_API bool IsTrunkBone(int32 BoneIndex) const;
+	DYNAMICWIND_API float GetBoneChainLength(int32 BoneIndex) const;
 
 	/** Normalized 0..1 position of the bone within its simulation-group chain. 0 at the chain anchor,
 	 *  1 at the chain tip. Returns 0 for bones with no associated chain data. */
-	float GetBoneChainRatio(int32 BoneIndex) const;
+	DYNAMICWIND_API float GetBoneChainRatio(int32 BoneIndex) const;
 	DYNAMICWIND_API void RecalculateSkeletalDataHash();
 	uint64 GetSkeletalDataHash() const { return SkeletalDataHash; }
 
@@ -393,8 +414,8 @@ public:
 	 *   1 at the chain tip). Caller chooses the source: trunk bones use Z height / SkeletonHeight;
 	 *   branches use DistanceAlongChain / ChainTotalLength. Passing 0 collapses everything to Base.
 	 */
-	FDynamicWindBonePhysicsParameters ResolveBonePhysicsParameters(int32 BoneIndex, float TaperRatio) const;
-	
+	DYNAMICWIND_API FDynamicWindBonePhysicsParameters ResolveBonePhysicsParameters(int32 BoneIndex, float TaperRatio) const;
+
 public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;

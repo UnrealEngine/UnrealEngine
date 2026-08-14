@@ -6,6 +6,15 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
+// One occupancy uint covers a BLOCK_X * BLOCK_Y * BLOCK_Z region of cells, one bit per cell, so the block
+// dimensions must multiply to 32.
+#define DYNAMIC_WIND_OCCUPANCY_BLOCK_X 4
+#define DYNAMIC_WIND_OCCUPANCY_BLOCK_Y 2
+#define DYNAMIC_WIND_OCCUPANCY_BLOCK_Z 4
+#define DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS 10
+#define DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES 4
+#define DYNAMIC_WIND_MAX_EXTERNAL_LEVEL_INFO (DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES * DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS)
+
 // Branch flutter is allowed to overshoot the authored bend ceiling by this factor; trunks clamp at 1.0.
 #define DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER 1.2f
 
@@ -83,10 +92,10 @@ struct FDynamicWindDebugBoneData
 	float CrossSectionRadius;
 	float Mass;
 	float DragArea;
-	float Inertia;
 	uint2 PackedCenterOfMassOffset;
 	float MassRadius;
 	float _Pad0;
+	float _Pad1;
 };
 
 struct FDynamicWindForce
@@ -186,6 +195,9 @@ struct FDynamicWindIntegrateTrackHeader
 	uint PackedPushCapsuleRange;
 	uint PackedFlags;
 	uint PackedFadeAlpha;
+	float4 InstanceToWorld0;
+	float4 InstanceToWorld1;
+	float4 InstanceToWorld2;
 };
 
 #define DYNAMIC_WIND_HASH_EMPTY                  0u
@@ -220,6 +232,9 @@ struct FDynamicWindTrackSlot
 	uint  Flags;
 	uint  SkinningDataOffset;
 	uint  PackedRanges;
+	float4 InstanceToWorld0;
+	float4 InstanceToWorld1;
+	float4 InstanceToWorld2;
 };
 
 struct FDynamicWindHashEntry

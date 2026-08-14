@@ -34,12 +34,40 @@ namespace DynamicWindDebug
 
 	static TAutoConsoleVariable<float> CVarArrowScale(
 		TEXT("DynamicWind.Debug.Arrow.Scale"), 80.0f,
-		TEXT("World-space length (cm) of a full-magnitude force arrow; length scales with field magnitude over 0..MaxForce."),
+		TEXT("World-space length (cm) of a full-magnitude force arrow; length scales with speed over 0..MaxSpeed."),
 		ECVF_RenderThreadSafe);
 
-	static TAutoConsoleVariable<float> CVarArrowMaxForce(
-		TEXT("DynamicWind.Debug.Arrow.MaxForce"), 100.0f,
-		TEXT("Force-field magnitude mapped to full arrow length and the top of the turbo colour gradient."),
+	static TAutoConsoleVariable<bool> CVarVolumeArrowEnable(
+		TEXT("DynamicWind.Debug.VolumeArrow.Enable"), false,
+		TEXT("Draw an arrow at each texel of every registered external wind volume, along the stored velocity."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarVolumeArrowStride(
+		TEXT("DynamicWind.Debug.VolumeArrow.Stride"), 1,
+		TEXT("Draw every Nth texel per axis. 1 shows every texel; raise it to thin out dense volumes "
+		     "(arrow count falls with the cube of this). The volume's own resolution sets the spacing, "
+		     "which is why there is no CellSize here."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarVolumeArrowScale(
+		TEXT("DynamicWind.Debug.VolumeArrow.Scale"), 50.0f,
+		TEXT("World-space length (cm) of a full-magnitude volume arrow. Separate from Arrow.Scale because "
+		     "texel spacing is usually much tighter than the force-arrow grid."),
+		ECVF_RenderThreadSafe);
+
+
+	// Shared by both arrow sources: the force field and the volume texels are both in m/s, so one ceiling
+	// makes the two overlay comparably instead of each having its own scale.
+	static TAutoConsoleVariable<float> CVarArrowMaxSpeed(
+		TEXT("DynamicWind.Debug.Arrow.MaxSpeed"), 20.0f,
+		TEXT("Wind speed (m/s) mapped to full arrow length and the top of the turbo colour gradient. "
+		     "Applies to both Arrow.Enable and VolumeArrow.Enable."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarArrowMinSpeed(
+		TEXT("DynamicWind.Debug.Arrow.MinSpeed"), 0.05f,
+		TEXT("Arrows below this speed (m/s) are skipped, so still air does not fill the view with stubs. "
+		     "Applies to both arrow sources."),
 		ECVF_RenderThreadSafe);
 
 	// Arrows are emitted only inside the force volumes (snapped to world-grid nodes), so there is no grid
@@ -105,7 +133,7 @@ namespace DynamicWindDebug
 	// -- Body property rings - DynamicWind.Debug.Body.* -------------------------------------------
 	static TAutoConsoleVariable<bool> CVarBodyEnable(
 		TEXT("DynamicWind.Debug.Body.Enable"), false,
-		TEXT("Master switch for the per-bone body gizmos (section / area / gyration / mass rings and the ")
+		TEXT("Master switch for the per-bone body gizmos (section / area / mass rings and the ")
 		TEXT("frequency heat ring). Nothing in the Body group draws unless this is on; SectionRing is on ")
 		TEXT("by default so this alone gives you the structural cross-section."),
 		ECVF_RenderThreadSafe);
@@ -124,7 +152,7 @@ namespace DynamicWindDebug
 
 	static TAutoConsoleVariable<float> CVarBodyMinRadius(
 		TEXT("DynamicWind.Debug.Body.MinRadius"), 0.5f,
-		TEXT("Floor (cm) on the section, area, gyration and mass rings. Tip radii reach well under a ")
+		TEXT("Floor (cm) on the section, area and mass rings. Tip radii reach well under a ")
 		TEXT("millimetre, so without this they are sub-pixel on a tall asset. The frequency-heat ring is ")
 		TEXT("not a measurement and uses FrequencyHeatMinRadius instead."),
 		ECVF_RenderThreadSafe);
@@ -139,19 +167,6 @@ namespace DynamicWindDebug
 	static TAutoConsoleVariable<float> CVarAreaRingScale(
 		TEXT("DynamicWind.Debug.Body.AreaRingScale"), 1.0f,
 		TEXT("Multiplier on the equivalent-area disc radius. 1 = true size."),
-		ECVF_RenderThreadSafe);
-
-	static TAutoConsoleVariable<bool> CVarGyrationEnable(
-		TEXT("DynamicWind.Debug.Body.Gyration"), false,
-		TEXT("Draw the radius of gyration sqrt(I/m) at the centre of mass. Purely geometric: the group's ")
-		TEXT("InertiaScale is NOT applied, so this is the lever the geometry implies rather than the one ")
-		TEXT("the solver swings. Uses this bone's own body by default, or its subtree's when ")
-		TEXT("Body.UseAggregate is set."),
-		ECVF_RenderThreadSafe);
-
-	static TAutoConsoleVariable<float> CVarGyrationScale(
-		TEXT("DynamicWind.Debug.Body.GyrationScale"), 1.0f,
-		TEXT("Multiplier on the gyration radius. 1 = true size."),
 		ECVF_RenderThreadSafe);
 
 	static TAutoConsoleVariable<bool> CVarMassRingEnable(
@@ -196,12 +211,44 @@ namespace DynamicWindDebug
 		TEXT("Floor (cm) on the heat ring radius. Tips are a couple of millimetres wide, so without this ")
 		TEXT("the fastest bones on the tree are the ones you cannot see."),
 		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarSettleHeatEnable(
+		TEXT("DynamicWind.Debug.Body.SettleHeat"), false,
+		TEXT("Colour each bone by the settling time it resolved to. Hot is the SHORT end, matching ")
+		TEXT("FrequencyHeat where hot is also fast, so with a uniform damping ratio the two maps agree and ")
+		TEXT("anywhere they diverge Zeta is drifting (Zeta = 3/(2*pi*f*Settle)). Uniform colour across bones ")
+		TEXT("of visibly different length means a clamp is flattening the ramp."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarSettleHeatMin(
+		TEXT("DynamicWind.Debug.Body.SettleHeatMin"), 0.25f,
+		TEXT("Shortest settling time (s) in the window; the hot end of the ramp."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarSettleHeatMax(
+		TEXT("DynamicWind.Debug.Body.SettleHeatMax"), 4.0f,
+		TEXT("Longest settling time (s) in the window; the cold end of the ramp."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarSettleHeatScale(
+		TEXT("DynamicWind.Debug.Body.SettleHeatScale"), 4.0f,
+		TEXT("Multiplier on the settle heat ring radius, as with FrequencyHeatScale."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarSettleHeatMinRadius(
+		TEXT("DynamicWind.Debug.Body.SettleHeatMinRadius"), 5.0f,
+		TEXT("Floor (cm) on the settle heat ring radius."),
+		ECVF_RenderThreadSafe);
 }
 
 class FDynamicWindDebugArrowVS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindDebugArrowVS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindDebugArrowVS, FGlobalShader);
+
+	// Sources the arrow grid from an external velocity volume's texels rather than the analytical force field.
+	class FVolumeSourceDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DEBUG_ARROW_VOLUME");
+	using FPermutationDomain = TShaderPermutationDomain<FVolumeSourceDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -223,7 +270,14 @@ class FDynamicWindDebugArrowVS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumForces)
 		SHADER_PARAMETER(uint32, NumArrows)
 		SHADER_PARAMETER(float, ArrowScale)
-		SHADER_PARAMETER(float, ArrowMaxForce)
+		SHADER_PARAMETER(float, ArrowMaxSpeed)
+		SHADER_PARAMETER(float, ArrowMinSpeed)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<float4>, ArrowVolumeTexture)
+		SHADER_PARAMETER(FMatrix44f, ArrowVolumeUVToWorld)
+		SHADER_PARAMETER(FUintVector3, ArrowVolumeResolution)
+		SHADER_PARAMETER(FUintVector3, ArrowVolumeSampleCounts)
+		SHADER_PARAMETER(uint32, ArrowVolumeStride)
+		SHADER_PARAMETER(float, ArrowVolumeVelocityToMeters)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -292,6 +346,45 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugRingPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
 END_SHADER_PARAMETER_STRUCT()
 
+// Both arrow sources draw the same way: a line list of three segments per arrow, no depth test, with the
+// vertex shader generating every position. Only where the field comes from differs.
+static void AddDynamicWindDebugArrowPass(
+	FRDGBuilder& GraphBuilder,
+	FRDGEventName&& PassName,
+	TShaderMapRef<FDynamicWindDebugArrowVS> VertexShader,
+	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader,
+	FDynamicWindDebugArrowPassParameters* PassParameters,
+	FIntRect ViewRect,
+	uint32 NumArrows)
+{
+	GraphBuilder.AddPass(
+		MoveTemp(PassName),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[VertexShader, PixelShader, PassParameters, ViewRect, NumArrows](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			GraphicsPSOInit.PrimitiveType = PT_LineList;
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+			// Three line segments (shaft + two head barbs) per arrow.
+			RHICmdList.DrawPrimitive(0, NumArrows * 3u, 1);
+		});
+}
+
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugArrowVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugArrowVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugRingVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugColorPS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugColorPS", SF_Pixel);
@@ -353,18 +446,20 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBoneVSParameters, )
 	SHADER_PARAMETER(float, SectionRingScale)
 	SHADER_PARAMETER(float, BodyMinRadius)
 	SHADER_PARAMETER(float, AreaRingScale)
-	SHADER_PARAMETER(float, GyrationScale)
 	SHADER_PARAMETER(float, MassRingScale)
 	SHADER_PARAMETER(float, FreqHeatMinHz)
 	SHADER_PARAMETER(float, FreqHeatMaxHz)
 	SHADER_PARAMETER(float, FreqHeatScale)
 	SHADER_PARAMETER(float, FreqHeatMinRadius)
+	SHADER_PARAMETER(float, SettleHeatMinSec)
+	SHADER_PARAMETER(float, SettleHeatMaxSec)
+	SHADER_PARAMETER(float, SettleHeatScale)
+	SHADER_PARAMETER(float, SettleHeatMinRadius)
 	SHADER_PARAMETER(FVector3f, SwayColor)
 	SHADER_PARAMETER(FVector3f, FlutterColor)
 	SHADER_PARAMETER(FVector3f, ClampColor)
 	SHADER_PARAMETER(FVector3f, SectionRingColor)
 	SHADER_PARAMETER(FVector3f, AreaRingColor)
-	SHADER_PARAMETER(FVector3f, GyrationColor)
 	SHADER_PARAMETER(FVector3f, MassColor)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -452,9 +547,9 @@ class FDynamicWindFocusFlutterVS : public FGlobalShader
 	};
 
 DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusAreaRingVS)
-DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusGyrationRingVS)
 DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusMassRingVS)
 DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusFreqHeatVS)
+DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusSettleHeatVS)
 
 #undef DYNAMIC_WIND_DECLARE_FOCUS_RING_VS
 
@@ -468,9 +563,9 @@ IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusSwayVS, "/Plugin/DynamicWind/DynamicWin
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusFlutterVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusFlutterVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusJointRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusJointRingVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusAreaRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusAreaRingVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusGyrationRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusGyrationRingVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusMassRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusMassRingVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusFreqHeatVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusFreqHeatVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusSettleHeatVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusSettleHeatVS", SF_Vertex);
 
 FDynamicWindDebugViewExtension::FDynamicWindDebugViewExtension(const FAutoRegister& AutoRegister)
 	: FSceneViewExtensionBase(AutoRegister)
@@ -497,7 +592,8 @@ void FDynamicWindDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessi
 	}
 
 	if (DynamicWindDebug::CVarArrowEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarRingEnable.GetValueOnAnyThread()
-		|| DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnAnyThread())
+		|| DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnAnyThread()
+		|| DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnAnyThread())
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDynamicWindDebugViewExtension::PostProcessPass_RenderThread));
 	}
@@ -534,6 +630,11 @@ FScreenPassTexture FDynamicWindDebugViewExtension::PostProcessPass_RenderThread(
 	if (DynamicWindDebug::CVarArrowEnable.GetValueOnRenderThread())
 	{
 		RenderForceArrows(GraphBuilder, View, Output, *Provider);
+	}
+
+	if (DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnRenderThread())
+	{
+		RenderVolumeArrows(GraphBuilder, View, Output, *Provider);
 	}
 
 	if (DynamicWindDebug::CVarRingEnable.GetValueOnRenderThread())
@@ -616,7 +717,9 @@ void FDynamicWindDebugViewExtension::RenderForceArrows(FRDGBuilder& GraphBuilder
 	}
 
 	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
-	TShaderMapRef<FDynamicWindDebugArrowVS> VertexShader(ShaderMap);
+	FDynamicWindDebugArrowVS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicWindDebugArrowVS::FVolumeSourceDim>(false);
+	TShaderMapRef<FDynamicWindDebugArrowVS> VertexShader(ShaderMap, PermutationVector);
 	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
 	if (VertexShader.IsNull() || PixelShader.IsNull())
 	{
@@ -633,37 +736,110 @@ void FDynamicWindDebugViewExtension::RenderForceArrows(FRDGBuilder& GraphBuilder
 	PassParameters->VS.NumForces = static_cast<uint32>(Forces.Num());
 	PassParameters->VS.NumArrows = NumArrows;
 	PassParameters->VS.ArrowScale = DynamicWindDebug::CVarArrowScale.GetValueOnRenderThread();
-	PassParameters->VS.ArrowMaxForce = DynamicWindDebug::CVarArrowMaxForce.GetValueOnRenderThread();
+	PassParameters->VS.ArrowMaxSpeed = DynamicWindDebug::CVarArrowMaxSpeed.GetValueOnRenderThread();
+	PassParameters->VS.ArrowMinSpeed = DynamicWindDebug::CVarArrowMinSpeed.GetValueOnRenderThread();
+
+	// Bound even though this permutation never samples it: RDG validates every resource in the struct.
+	PassParameters->VS.ArrowVolumeTexture = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackDummy(GraphBuilder));
+	PassParameters->VS.ArrowVolumeResolution = FUintVector3(1, 1, 1);
+	PassParameters->VS.ArrowVolumeSampleCounts = FUintVector3(1, 1, 1);
+	PassParameters->VS.ArrowVolumeStride = 1;
 	PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	AddDynamicWindDebugArrowPass(GraphBuilder, RDG_EVENT_NAME("DynamicWindDebugForceArrows"),
+		VertexShader, PixelShader, PassParameters, Output.ViewRect, NumArrows);
+}
+
+void FDynamicWindDebugViewExtension::RenderVolumeArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)
+{
+	const TArray<FDynamicWindExternalVolume>& Volumes = Provider.GetExternalVolumes();
+	if (Volumes.Num() == 0)
+	{
+		return;
+	}
+
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	FDynamicWindDebugArrowVS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicWindDebugArrowVS::FVolumeSourceDim>(true);
+	TShaderMapRef<FDynamicWindDebugArrowVS> VertexShader(ShaderMap, PermutationVector);
+	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
+	if (VertexShader.IsNull() || PixelShader.IsNull())
+	{
+		return;
+	}
+
+	const uint32 Stride = uint32(FMath::Max(DynamicWindDebug::CVarVolumeArrowStride.GetValueOnRenderThread(), 1));
+	const float ArrowScale = DynamicWindDebug::CVarVolumeArrowScale.GetValueOnRenderThread();
+	const float MaxSpeed = DynamicWindDebug::CVarArrowMaxSpeed.GetValueOnRenderThread();
+	const float MinSpeed = DynamicWindDebug::CVarArrowMinSpeed.GetValueOnRenderThread();
+
+	// The simulation passes register these textures earlier in the same graph; a second FRDGTexture over one
+	// RHI texture would break transition tracking.
+	auto RegisterVolumeTexture = [&GraphBuilder](FRHITexture* VolumeRHI) -> FRDGTextureRef
+	{
+		FRDGTextureRef Found = GraphBuilder.FindExternalTexture(VolumeRHI);
+		return Found != nullptr
+			? Found
+			: GraphBuilder.RegisterExternalTexture(CreateRenderTarget(VolumeRHI, TEXT("DynamicWind.Debug.ExternalVolume")));
+	};
+
+	// Stand-ins for the bindings this permutation shares with the force-arrow path but never reads.
+	FRDGBufferRef EmptyForceBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Debug.VolumeArrowForces"),
+		TArray<FDynamicWindForce>({ FDynamicWindForce() }));
+	FRDGBufferRef EmptyPositionBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Debug.VolumeArrowPositions"),
+		TArray<FVector4f>({ FVector4f::Zero() }));
 
 	const FIntRect ViewRect = Output.ViewRect;
 
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("DynamicWindDebugForceArrows"),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, PassParameters, ViewRect, NumArrows](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	// Own cap, the same size as the force-arrow path's: at stride 1 a single mid-size volume already runs to
+	// millions of texels. With both arrow modes on the two caps apply independently.
+	uint32 ArrowBudget = uint32(DynamicWindDebug::MaxArrows);
+
+	for (int32 VolumeIndex = 0; VolumeIndex < Volumes.Num(); ++VolumeIndex)
+	{
+		if (ArrowBudget == 0u)
 		{
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+			break;
+		}
 
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-			GraphicsPSOInit.PrimitiveType = PT_LineList;
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		const FDynamicWindExternalVolume& Volume = Volumes[VolumeIndex];
+		if (!Volume.Texture.IsValid() || Volume.Resolution.GetMin() <= 0)
+		{
+			continue;
+		}
 
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+		const FUintVector3 SampleCounts(
+			FMath::DivideAndRoundUp(uint32(Volume.Resolution.X), Stride),
+			FMath::DivideAndRoundUp(uint32(Volume.Resolution.Y), Stride),
+			FMath::DivideAndRoundUp(uint32(Volume.Resolution.Z), Stride));
+		const uint32 NumArrows = FMath::Min(SampleCounts.X * SampleCounts.Y * SampleCounts.Z, ArrowBudget);
+		if (NumArrows == 0)
+		{
+			continue;
+		}
+		ArrowBudget -= NumArrows;
 
-			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
-			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+		FDynamicWindDebugArrowPassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindDebugArrowPassParameters>();
+		PassParameters->VS.View = View.ViewUniformBuffer;
+		PassParameters->VS.Forces = GraphBuilder.CreateSRV(EmptyForceBuffer);
+		PassParameters->VS.ArrowPositions = GraphBuilder.CreateSRV(EmptyPositionBuffer);
+		PassParameters->VS.NumForces = 0;
+		PassParameters->VS.NumArrows = NumArrows;
+		PassParameters->VS.ArrowScale = ArrowScale;
+		PassParameters->VS.ArrowMaxSpeed = MaxSpeed;
+		PassParameters->VS.ArrowMinSpeed = MinSpeed;
+		PassParameters->VS.ArrowVolumeTexture = GraphBuilder.CreateSRV(RegisterVolumeTexture(Volume.Texture));
+		PassParameters->VS.ArrowVolumeUVToWorld = Volume.VolumeUVToWorld;
+		PassParameters->VS.ArrowVolumeResolution = FUintVector3(uint32(Volume.Resolution.X), uint32(Volume.Resolution.Y), uint32(Volume.Resolution.Z));
+		PassParameters->VS.ArrowVolumeSampleCounts = SampleCounts;
+		PassParameters->VS.ArrowVolumeStride = Stride;
+		PassParameters->VS.ArrowVolumeVelocityToMeters = Volume.VelocityToMeters;
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
 
-			// Three line segments (shaft + two head barbs) per arrow.
-			RHICmdList.DrawPrimitive(0, NumArrows * 3u, 1);
-		});
+		AddDynamicWindDebugArrowPass(GraphBuilder,
+			RDG_EVENT_NAME("DynamicWindDebugVolumeArrows [Volume: %d, Arrows: %u]", VolumeIndex, NumArrows),
+			VertexShader, PixelShader, PassParameters, ViewRect, NumArrows);
+	}
 }
 
 void FDynamicWindDebugViewExtension::RenderInstanceRings(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)
@@ -850,12 +1026,13 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 	TShaderMapRef<FDynamicWindFocusFlutterVS> FlutterVS(ShaderMap);
 	TShaderMapRef<FDynamicWindFocusJointRingVS> JointRingVS(ShaderMap);
 	TShaderMapRef<FDynamicWindFocusAreaRingVS> AreaRingVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusGyrationRingVS> GyrationRingVS(ShaderMap);
 	TShaderMapRef<FDynamicWindFocusMassRingVS> MassRingVS(ShaderMap);
 	TShaderMapRef<FDynamicWindFocusFreqHeatVS> FreqHeatVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusSettleHeatVS> SettleHeatVS(ShaderMap);
 	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
 	if (SwayVS.IsNull() || FlutterVS.IsNull() || JointRingVS.IsNull() || PixelShader.IsNull()
-		|| AreaRingVS.IsNull() || GyrationRingVS.IsNull() || MassRingVS.IsNull() || FreqHeatVS.IsNull())
+		|| AreaRingVS.IsNull() || MassRingVS.IsNull() || FreqHeatVS.IsNull()
+		|| SettleHeatVS.IsNull())
 	{
 		return;
 	}
@@ -864,9 +1041,9 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 	const bool bBodyEnabled     = DynamicWindDebug::CVarBodyEnable.GetValueOnRenderThread();
 	const bool bDrawJointRings  = bBodyEnabled && DynamicWindDebug::CVarSectionRingEnable.GetValueOnRenderThread();
 	const bool bDrawAreaRings   = bBodyEnabled && DynamicWindDebug::CVarAreaRingEnable.GetValueOnRenderThread();
-	const bool bDrawGyration    = bBodyEnabled && DynamicWindDebug::CVarGyrationEnable.GetValueOnRenderThread();
 	const bool bDrawMassRings   = bBodyEnabled && DynamicWindDebug::CVarMassRingEnable.GetValueOnRenderThread();
 	const bool bDrawFreqHeat    = bBodyEnabled && DynamicWindDebug::CVarFreqHeatEnable.GetValueOnRenderThread();
+	const bool bDrawSettleHeat  = bBodyEnabled && DynamicWindDebug::CVarSettleHeatEnable.GetValueOnRenderThread();
 
 	const float SwayScale = DynamicWindDebug::CVarBoneSwayScale.GetValueOnRenderThread();
 	const float FlutterScale = DynamicWindDebug::CVarBoneFlutterScale.GetValueOnRenderThread();
@@ -902,16 +1079,18 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		VS.ClampColor = FVector3f(1.00f, 0.05f, 0.05f);   // clamped — red
 		VS.SectionRingColor = FVector3f(1.80f, 1.60f, 0.10f); // structural cross-section — hot yellow
 		VS.AreaRingScale = DynamicWindDebug::CVarAreaRingScale.GetValueOnRenderThread();
-		VS.GyrationScale = DynamicWindDebug::CVarGyrationScale.GetValueOnRenderThread();
 		VS.MassRingScale = DynamicWindDebug::CVarMassRingScale.GetValueOnRenderThread();
 		// Matched to the editor-side mass viewer so the two read the same way.
 		VS.AreaRingColor = FVector3f(0.10f, 1.70f, 0.45f);  // drag area — spring green
-		VS.GyrationColor = FVector3f(1.50f, 0.00f, 1.70f);  // gyration — violet
 		VS.MassColor = FVector3f(1.60f, 0.45f, 0.00f);      // centre of mass — amber
 		VS.FreqHeatMinHz = DynamicWindDebug::CVarFreqHeatMin.GetValueOnRenderThread();
 		VS.FreqHeatMaxHz = DynamicWindDebug::CVarFreqHeatMax.GetValueOnRenderThread();
 		VS.FreqHeatScale = DynamicWindDebug::CVarFreqHeatScale.GetValueOnRenderThread();
 		VS.FreqHeatMinRadius = DynamicWindDebug::CVarFreqHeatMinRadius.GetValueOnRenderThread();
+		VS.SettleHeatMinSec = DynamicWindDebug::CVarSettleHeatMin.GetValueOnRenderThread();
+		VS.SettleHeatMaxSec = DynamicWindDebug::CVarSettleHeatMax.GetValueOnRenderThread();
+		VS.SettleHeatScale = DynamicWindDebug::CVarSettleHeatScale.GetValueOnRenderThread();
+		VS.SettleHeatMinRadius = DynamicWindDebug::CVarSettleHeatMinRadius.GetValueOnRenderThread();
 	};
 
 	auto AddBoneLinePass = [&](const TCHAR* PassName, auto VertexShader, FDynamicWindFocusBonePassParameters* PassParameters, uint32 LineCount)
@@ -980,14 +1159,6 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		AddBoneLinePass(TEXT("DynamicWindDebugAreaRings"), AreaRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 
-	if (bDrawGyration)
-	{
-		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
-		FillVSParameters(PassParameters->VS);
-		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugGyrationRings"), GyrationRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
-	}
-
 	if (bDrawMassRings)
 	{
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
@@ -1002,6 +1173,14 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
 		AddBoneLinePass(TEXT("DynamicWindDebugFreqHeat"), FreqHeatVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+	}
+
+	if (bDrawSettleHeat)
+	{
+		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
+		FillVSParameters(PassParameters->VS);
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+		AddBoneLinePass(TEXT("DynamicWindDebugSettleHeat"), SettleHeatVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 }
 

@@ -12,6 +12,7 @@
 #include "/Engine/Private/SceneCulling/SceneCulling.ush"
 #include "/Engine/Private/ViewData.ush"
 #include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+#include "/Plugin/DynamicWind/DynamicWindOccupancyCommon.ush"
 
 StructuredBuffer<uint>                              AssetIndexByPrimitive;  // uint16 AssetIndex (or 0xFFFF) packed 2 per uint32
 StructuredBuffer<float4>                            CullSpheres;
@@ -20,6 +21,14 @@ RWBuffer<uint>                                      DispatchCounters;  // see DY
 RWStructuredBuffer<uint>                            ChunkWorkQueue;
 RWBuffer<uint>                                      ChunkIndirectArgs;
 StructuredBuffer<uint>                              ChunkWorkQueueSRV;
+
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_CULL
+StructuredBuffer<uint> ExternalPackedOccupancy;
+uint4    ExternalLevelInfo[DYNAMIC_WIND_MAX_EXTERNAL_LEVEL_INFO];
+float4x4 ExternalWorldToVolumeUV[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES];
+uint4    ExternalResolution[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES];  // xyz = cell resolution, w = level count
+uint     NumExternalVolumes;
+#endif
 
 uint NumCullSpheres;
 uint AssetIndexByPrimitiveSize;    // entries in AssetIndexByPrimitive (uint16 slots); bounds-check before reading
@@ -50,8 +59,8 @@ void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
 		return;
 	}
 
-	// Chunk AABB is stored cell-local; fold in the cell origin and the block's world position
-	// to produce a world-space sphere for the overlap test. Mirrors NaniteSkinningUpdateChunkCullCS.
+	// Chunk AABB is stored cell-local; fold in the cell origin and the block's world position to produce
+	// world-space bounds. Mirrors NaniteSkinningUpdateChunkCullCS.
 	const float3 ImplicitMin   = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
 	const float3 LocalCenter   = (ChunkAttrs.Aabb.Min + ChunkAttrs.Aabb.Max) * 0.5f + ImplicitMin;
 	const float3 LocalExtent   = (ChunkAttrs.Aabb.Max - ChunkAttrs.Aabb.Min) * 0.5f;
@@ -59,6 +68,21 @@ void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
 	const float3 ChunkCenterWS = DFDemote(DFFastAdd(CellData.BlockData.WorldPos, LocalCenter));
 
 	bool bOverlapsAny = false;
+
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_CULL
+	for (uint ExternalIndex = 0u; ExternalIndex < NumExternalVolumes; ++ExternalIndex)
+	{
+		if (DynamicWindBoxTouchesExternalVolume(
+				ExternalPackedOccupancy, ExternalLevelInfo, ExternalIndex * DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS,
+				ExternalWorldToVolumeUV[ExternalIndex], ChunkCenterWS, LocalExtent,
+				ExternalResolution[ExternalIndex].xyz, ExternalResolution[ExternalIndex].w))
+		{
+			bOverlapsAny = true;
+			break;
+		}
+	}
+#endif
+
 	for (uint SphereIndex = 0; SphereIndex < NumCullSpheres; ++SphereIndex)
 	{
 		const float4 Sphere = CullSpheres[SphereIndex];
@@ -158,6 +182,23 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	const float3 LocalMax = InstanceData.LocalBoundsCenter + InstanceData.LocalBoundsExtent;
 
 	bool bHit = false;
+
+#if DYNAMIC_WIND_EXTERNAL_VOLUME_CULL
+	const float3 InstanceExtentWS = mul(InstanceData.LocalBoundsExtent, abs((float3x3)InstanceData.LocalToWorld.M));
+
+	for (uint ExternalIndex = 0u; ExternalIndex < NumExternalVolumes; ++ExternalIndex)
+	{
+		if (DynamicWindBoxTouchesExternalVolume(
+				ExternalPackedOccupancy, ExternalLevelInfo, ExternalIndex * DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS,
+				ExternalWorldToVolumeUV[ExternalIndex], InstanceCenterWS, InstanceExtentWS,
+				ExternalResolution[ExternalIndex].xyz, ExternalResolution[ExternalIndex].w))
+		{
+			bHit = true;
+			break;
+		}
+	}
+#endif
+
 	for (uint SphereIndex = 0; SphereIndex < NumCullSpheres; ++SphereIndex)
 	{
 		const float4 Sphere = CullSpheres[SphereIndex];
