@@ -46,8 +46,11 @@ public:
 	//~ Begin ISceneViewExtension Interface
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
+	// The input structs are defined in the Renderer module, which dedicated servers do not want to link; there these hooks fall back to the base class's empty defaults, and only the Renderer ever invokes them.
+#if !UE_SERVER
 	virtual void PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs) override;
 	virtual void PrePostProcessPassMobile_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FMobilePostProcessingInputs& Inputs) override;
+#endif
 	//~ End ISceneViewExtension Interface
 };
 

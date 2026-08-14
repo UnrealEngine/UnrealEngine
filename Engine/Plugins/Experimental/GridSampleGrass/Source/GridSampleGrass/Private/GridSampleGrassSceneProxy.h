@@ -14,7 +14,6 @@
 #include "RHIShaderPlatform.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
-#include "RendererInterface.h"
 
 /** Dwords in one DrawIndexedPrimitiveIndirect argument tuple. Mirrored in GridSampleGrassExpand.usf. */
 inline constexpr uint32 GridSampleGrassIndirectArgsDwords = 5;

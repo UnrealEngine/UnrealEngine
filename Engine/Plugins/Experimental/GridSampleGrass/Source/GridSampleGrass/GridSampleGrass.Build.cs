@@ -19,14 +19,17 @@ public class GridSampleGrass : ModuleRules
 		{
 			"Projects",
 			"RenderCore",
-			"RHI",
-			"Renderer"
+			"RHI"
 		});
 
 		if (Target.bBuildEditor)
 		{
 			// GEditor's preview platform change delegate.
 			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
 		}
 	}
 }

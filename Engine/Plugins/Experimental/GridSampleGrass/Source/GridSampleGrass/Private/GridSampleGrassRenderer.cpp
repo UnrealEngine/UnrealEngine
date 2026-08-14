@@ -2,12 +2,15 @@
 
 #include "GridSampleGrassRenderer.h"
 
+#include "CommonRenderResources.h"
 #include "GlobalRenderResources.h"
 #include "PipelineStateCache.h"
 #include "GridSampleGrassSceneProxy.h"
 #include "GridSampleGrassShaders.h"
+#if !UE_SERVER
 #include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessInputs.h"
+#endif
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
 #include "RHIStaticStates.h"
@@ -44,6 +47,7 @@ void FGridSampleGrassViewExtension::PreRenderView_RenderThread(FRDGBuilder& Grap
 	FGridSampleGrassSceneRegistry::Get().AddPassesForView_RenderThread(GraphBuilder, InView);
 }
 
+#if !UE_SERVER
 void FGridSampleGrassViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs)
 {
 	if (GridSampleGrassCVars::IsEnabled() && !View.bIsSceneCapture && Inputs.SceneTextures)
@@ -59,6 +63,7 @@ void FGridSampleGrassViewExtension::PrePostProcessPassMobile_RenderThread(FRDGBu
 		FGridSampleGrassSceneRegistry::Get().AddDebugOverlay_RenderThread(GraphBuilder, View, Inputs.SceneTextures->GetContents()->SceneColorTexture);
 	}
 }
+#endif // !UE_SERVER
 
 FGridSampleGrassSceneRegistry& FGridSampleGrassSceneRegistry::Get()
 {
