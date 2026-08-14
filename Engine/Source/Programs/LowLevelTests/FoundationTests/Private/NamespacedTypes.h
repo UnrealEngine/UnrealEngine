@@ -60,7 +60,7 @@ struct FNamespacedStruct
 
 private:
 	UPROPERTY()
-	int64 SomePrivateProperty;
+	int64 SomePrivateProperty = 0;
 };
 
 inline uint32 GetTypeHash(FNamespacedStruct Value)
