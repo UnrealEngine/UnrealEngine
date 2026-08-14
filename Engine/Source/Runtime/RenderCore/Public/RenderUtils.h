@@ -543,6 +543,11 @@ RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform);
 
 /**
+ *   Checks if the platform can refuse the skin cache at runtime, so that inline skinning must stay available as a fallback.
+ */
+RENDERCORE_API bool DoesSkinCacheRequireInlineFallback(EShaderPlatform Platform);
+
+/**
  *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders)
  */
 RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform);

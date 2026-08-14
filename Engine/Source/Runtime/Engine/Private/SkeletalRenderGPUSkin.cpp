@@ -154,19 +154,20 @@ inline ESkeletalMeshGPUSkinTechnique GetGPUSkinTechnique(USkinnedMeshComponent* 
 
 	if (MeshComponent)
 	{
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+
 		if (MeshComponent->GetMeshDeformerInstanceForLOD(LODIndex) != nullptr)
 		{
 			GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::MeshDeformer;
 		}
-		else if (!AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)) || MeshComponent->IsSkinCacheAllowed(LODIndex, FeatureLevel))
+		else if (!AreInlineSkinningShadersEnabled(ShaderPlatform) || MeshComponent->IsSkinCacheAllowed(LODIndex, FeatureLevel))
 		{
 			GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::GPUSkinCache;
 
-			if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+			if (DoesSkinCacheRequireInlineFallback(ShaderPlatform))
 			{
-				// Some mobile GPUs (MALI) has a 64K elements limitation on texel buffers
-				// SkinCache fetches mesh position through R32F texel buffer, thus any mesh that has more than 64K/3 vertices will not work correctly on such GPUs
-				// We force this limitation for all mobile, to have an uniform behaviour across all mobile platforms
+				// SkinCache fetches mesh position through an R32F texel buffer, 
+				// so any mesh with more than 64K/3 vertices will not work correctly on GPUs that cap texel buffers at 64K elements.
 				if (RenderData->LODRenderData[LODIndex].GetNumVertices() * 3 >= (64 * 1024))
 				{
 					GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::Inline;
@@ -182,19 +183,20 @@ inline ESkeletalMeshGPUSkinTechnique GetGPUSkinTechnique(const FSkinnedMeshScene
 {
 	ESkeletalMeshGPUSkinTechnique GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::Inline;
 
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+
 	if (InMeshDesc.GetMeshDeformerInstanceForLOD(LODIndex) != nullptr)
 	{
 		GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::MeshDeformer;
 	}
-	else if (!AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)) || InMeshDesc.IsSkinCacheAllowed(LODIndex))
+	else if (!AreInlineSkinningShadersEnabled(ShaderPlatform) || InMeshDesc.IsSkinCacheAllowed(LODIndex))
 	{
 		GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::GPUSkinCache;
 
-		if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+		if (DoesSkinCacheRequireInlineFallback(ShaderPlatform))
 		{
-			// Some mobile GPUs (MALI) has a 64K elements limitation on texel buffers
-			// SkinCache fetches mesh position through R32F texel buffer, thus any mesh that has more than 64K/3 vertices will not work correctly on such GPUs
-			// We force this limitation for all mobile, to have an uniform behaviour across all mobile platforms
+			// SkinCache fetches mesh position through an R32F texel buffer, 
+			// so any mesh with more than 64K/3 vertices will not work correctly on GPUs that cap texel buffers at 64K elements.
 			if (RenderData->LODRenderData[LODIndex].GetNumVertices() * 3 >= (64 * 1024))
 			{
 				GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::Inline;

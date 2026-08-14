@@ -1588,19 +1588,23 @@ RENDERCORE_API bool IsUsingDBuffers(const FStaticShaderPlatform Platform)
 	return GDBufferPlatformMask[(int)Platform] || (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
 }
 
+RENDERCORE_API bool DoesSkinCacheRequireInlineFallback(EShaderPlatform Platform)
+{
+	// Some Android GPUs (MALI) has a 64K elements limitation on texel buffers
+	// This results in meshes with more than 64K/3 vertices having skin cache disabled at runtime.
+	// For Android we must always support inline skinning shaders so that we have something to fall back to
+	return IsAndroidPlatform(Platform);
+}
+
 RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform)
 {
-	// Some mobile GPUs (MALI) has a 64K elements limitation on texel buffers
-	// This results in meshes with more than 64k vertices having skin cache disabled at runtime.
-	// So for mobile we must always support inline skinning shaders so that we have something to fall back to.
-	if (IsMobilePlatform(Platform))
+	if (DoesSkinCacheRequireInlineFallback(Platform))
 	{
 		return true;
 	}
 
-	static FShaderPlatformCachedIniValue<bool> PerPlatformAllowCVar(TEXT("r.SkinCache.Allow"));
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.SkinCache.CompileShaders"));
-	return PerPlatformAllowCVar.Get(Platform) == 0 || PerPlatformCompileCVar.Get(Platform) != 2;
+	return !IsGPUSkinCacheAllowed(Platform) || PerPlatformCompileCVar.Get(Platform) != 2;
 }
 
 RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform)
