@@ -28,7 +28,7 @@ namespace UnrealToolbox.Tests
 			Assert.True(settings.HordeMarketplace.Enabled);
 			Assert.True(settings.GitHubMarketplace.Enabled);
 			Assert.Equal(String.Empty, settings.GitHubMarketplace.DefaultServerUrl);
-			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
+			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.False(settings.Telemetry.Enabled);
 			Assert.Equal("dev", settings.Telemetry.BuildChannel);
@@ -54,7 +54,7 @@ namespace UnrealToolbox.Tests
 			Assert.True(settings.HordeMarketplace.Enabled);
 			Assert.True(settings.GitHubMarketplace.Enabled);
 			Assert.StartsWith("https://", settings.GitHubMarketplace.DefaultServerUrl, StringComparison.OrdinalIgnoreCase);
-			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
+			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.False(settings.Telemetry.Enabled);
 			Assert.False(settings.Telemetry.DryRun);
@@ -78,6 +78,7 @@ namespace UnrealToolbox.Tests
 			string content = File.ReadAllText(deployProfile.FullName);
 			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
 
+			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox-prerelease", settings.SelfUpdate.ToolId);
 			Assert.Equal("pre-release", settings.Telemetry.BuildChannel);
 			Assert.NotEmpty(settings.ToolExtensions.Hosts);

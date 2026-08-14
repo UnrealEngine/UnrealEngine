@@ -13,7 +13,7 @@
 		"defaultServerUrl": ""
 	},
 	"unrealGameSyncMarketplace": {
-		"enabled": true
+		"enabled": false
 	},
 	"telemetry": {
 		"enabled": false,
