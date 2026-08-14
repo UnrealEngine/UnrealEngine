@@ -501,8 +501,8 @@ void FSolarisModule::StartupModule()
 	AllowDebugging(bAllowDebugging); // Only editor, content worker and server builds allow debugging.
 
 #if !WITH_EDITORONLY_DATA && WITH_VERSE_COMPILER
-	// Cooked builds support for compiling Verse require digests and classes to be loaded before compiling starts
-	bShouldGatherAssetsRequiredByCompiler = true;
+	// Cooked builds record their cooked digest and generated type UPackages up front, for Verse Hot Reload to load later
+	bShouldGatherCookedVersePackagesForHotReload = true;
 #endif
 
 	// Initialize our cached list of Verse plugins
@@ -1719,7 +1719,7 @@ void FSolarisModule::TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& Maybe
 	/*
 	  We execute the deferred callbacks in batches, in the following order:
 
-	  - First, we gather all the cooked data assets and add them to the `VersePackageAssetsMap`.
+	  - First, we gather all the cooked data assets and add their UPackages to `CookedVersePackagesForHotReload`.
 	    This is used later for hot reload.
 
 	  - Second, we iterate the cooked data for packages to determine if they have cooked Verse digests/classes, which
@@ -1784,10 +1784,10 @@ void FSolarisModule::TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& Maybe
 	}
 
 #if WITH_VERSE_COMPILER
-	if (bShouldGatherAssetsRequiredByCompiler)
+	if (bShouldGatherCookedVersePackagesForHotReload)
 	{
-		SolRuntime->GatherAssetsRequiredByCompiler();
-		bShouldGatherAssetsRequiredByCompiler = false;
+		SolRuntime->GatherCookedVersePackagesForHotReload();
+		bShouldGatherCookedVersePackagesForHotReload = false;
 	}
 #endif	  // WITH_VERSE_COMPILER
 

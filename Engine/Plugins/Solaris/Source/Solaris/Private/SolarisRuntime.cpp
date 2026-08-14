@@ -23,6 +23,7 @@
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "ULangUEUtils.h"
 #include "UObject/IClassReinstancer.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
@@ -593,23 +594,30 @@ void FSolarisRuntime::AllowCookedEpicInternalDigestForPackage(FName VersePackage
 	CompiledPackageRegistry->AllowCookedEpicInternalDigestForPackage(VersePackageName);
 }
 
-void FSolarisRuntime::LoadAssetsRequiredByCompiler(TFunction<void(UObject* /*Loaded Assset*/)> AssetLoadedCallback)
+void FSolarisRuntime::LoadCookedVersePackagesForHotReload(TFunction<void(UObject* /*Loaded Assset*/)> AssetLoadedCallback)
 {
 #if WITH_VERSE_BPVM
 	TArray<int32> LoadRequestIds;
-	LoadRequestIds.Reserve(VersePackageAssetsMap.Num());
-	for (const TPair<FName, FVersePackageAssets>& PackageAssetsPair : VersePackageAssetsMap)
+	LoadRequestIds.Reserve(CookedVersePackagesForHotReload.Num());
+	for (const FName UPackageName : CookedVersePackagesForHotReload)
 	{
-		const FVersePackageAssets& AssetsToLoadForPackage = PackageAssetsPair.Value;
-		LoadRequestIds.Add(LoadGeneratedAssetAsync(UVerseDigest::StaticClass(), AssetsToLoadForPackage.DigestAsset.PackageName.ToString(), AssetsToLoadForPackage.DigestAsset.AssetName, AssetLoadedCallback));
-		LoadRequestIds.Reserve(LoadRequestIds.Num() + AssetsToLoadForPackage.GeneratedTypeAssets.Num());
-
-		for (const FVerseAsset& GeneratedTypeAsset : AssetsToLoadForPackage.GeneratedTypeAssets)
+		// A package which 'IsCompiled' is already registered and does not need to be loaded again
+		// The known case for this is sequential Verse Hot Reloads which keep packages mounted between them
+		const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(UPackageName);
+		if (IsCompiled(VersePackageName) != Verse::EVersePackageCompiled::None)
 		{
-			LoadRequestIds.Add(LoadGeneratedAssetAsync(FindObject<UClass>(GeneratedTypeAsset.AssetClassPath), GeneratedTypeAsset.PackageName.ToString(), GeneratedTypeAsset.AssetName, AssetLoadedCallback));
+			continue;
 		}
+
+		LoadRequestIds.Add(LoadGeneratedUPackageAsync(UPackageName, AssetLoadedCallback));
 	}
-	FlushAsyncLoading(LoadRequestIds);
+
+	// An empty request list makes `FlushAsyncLoading` flush every in-flight load rather than nothing and every
+	// package being already registered is a common outcome of the skip above
+	if (!LoadRequestIds.IsEmpty())
+	{
+		FlushAsyncLoading(LoadRequestIds);
+	}
 #else
 	// VerseVM servers do not yet have matching cooked packages, but also do not let the GC collect framework packages.
 	// For now, just rely on the framework having been compiled on server startup and kept around.
@@ -705,25 +713,31 @@ int32 FSolarisRuntime::GetNumGeneratedTypesForPackage(FName VersePackageName) co
 #endif
 }
 
-int32 FSolarisRuntime::LoadGeneratedAssetAsync(UClass* TypeClass, const FString& PackageName, FName AssetName, FVerseAssetLoadedCallback AssetLoadedCallback /*= FVerseAssetLoadedCallback()*/)
+int32 FSolarisRuntime::LoadGeneratedUPackageAsync(FName UPackageName, FVerseAssetLoadedCallback AssetLoadedCallback /*= FVerseAssetLoadedCallback()*/)
 {
-	checkf(TypeClass, TEXT("LoadGeneratedAssetAsync requires a valid TypeClass"));
-	return LoadPackageAsync(PackageName, FLoadPackageAsyncDelegate::CreateLambda(
-		[WeakThis = AsWeak(), TypeClass, AssetName, AssetLoadedCallback](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+	return LoadPackageAsync(UPackageName.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
+		[WeakThis = AsWeak(), AssetLoadedCallback](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 		{
-			if (Result == EAsyncLoadingResult::Succeeded)
+			if (Result != EAsyncLoadingResult::Succeeded)
 			{
-				UObject* LoadedType = StaticFindObject(TypeClass, LoadedPackage, *AssetName.ToString());
-				if (ensure(LoadedType && WeakThis.IsValid()))
+				return;
+			}
+
+			TSharedPtr<FSolarisRuntime> SharedThis = WeakThis.Pin();
+			if (!ensure(LoadedPackage && SharedThis.IsValid()))
+			{
+				return;
+			}
+
+			SharedThis->EnsureCompiledPackageRegistryExists();
+			SharedThis->CompiledPackageRegistry->AddCompiledUPackage(LoadedPackage);
+
+			if (AssetLoadedCallback)
+			{
+				ForEachObjectWithOuter(LoadedPackage, [&AssetLoadedCallback](UObject* LoadedAsset)
 				{
-					TSharedPtr<FSolarisRuntime> SharedThis = WeakThis.Pin();
-					SharedThis->EnsureCompiledPackageRegistryExists();
-					SharedThis->CompiledPackageRegistry->Register(LoadedType);
-					if (AssetLoadedCallback)
-					{
-						AssetLoadedCallback(LoadedType);
-					}
-				}
+					AssetLoadedCallback(LoadedAsset);
+				}, EGetObjectsFlags::None);
 			}
 		}
 	));
@@ -835,15 +849,15 @@ void FSolarisRuntime::DebugDataLoaded(FName VersePackageName, UVerseDebugData* D
 
 #if WITH_VERSE_COMPILER
 
-void FSolarisRuntime::GatherAssetsRequiredByCompiler(TSet<FName>* InExcludeVersePackages /*= nullptr*/)
+void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExcludeVersePackages /*= nullptr*/)
 {
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	ensureMsgf(
 		!AssetRegistry.IsGathering(), TEXT("Attempted to iterate over the cooked data while the asset registry was still in the middle of iterating over plugin manifests! This could result in inaccurate results and indicates a race condition."));
 	TArray<FAssetData> DigestAssets;
 
-	// Reset the existing map to prevent accumulating assets each time this function is called
-	VersePackageAssetsMap.Empty();
+	// Reset the existing set to prevent accumulating packages each time this function is called
+	CookedVersePackagesForHotReload.Empty();
 
 	// Setup Verse generated type filter
 	FARFilter ARFilter;
@@ -860,6 +874,13 @@ void FSolarisRuntime::GatherAssetsRequiredByCompiler(TSet<FName>* InExcludeVerse
 	{
 		EVersePackageType PackageType;
 		FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(AssetData.PackageName, &PackageType);
+		// A UPackage path which maps to no Verse package leaves `PackageType` unwritten and would have its contents
+		// registered under a shared `NAME_None` entry, merging unrelated packages into a single release unit
+		if (VersePackageName == NAME_None)
+		{
+			continue;
+		}
+
 		if (InExcludeVersePackages && InExcludeVersePackages->Contains(VersePackageName))
 		{
 			continue;
@@ -875,23 +896,33 @@ void FSolarisRuntime::GatherAssetsRequiredByCompiler(TSet<FName>* InExcludeVerse
 			SearchPath = *WriteToString<32>(TEXT("/"), VersePackageName);
 		}
 
-		FVersePackageAssets DelayedLoadAssets;
-		DelayedLoadAssets.DigestAsset = { AssetData.PackageName, AssetData.AssetName, AssetData.AssetClassPath };
+		// Track the UPackage holding the digest
+		CookedVersePackagesForHotReload.Add(AssetData.PackageName);
 
-		// Update Verse generated type filter package path for this package 
+		// Update Verse generated type filter package path for this package
 		ARFilter.PackagePaths.Reset();
 		ARFilter.PackagePaths.Add(SearchPath);
 
 		// Gather all Verse generated type assets in this package
 		TArray<FAssetData> GeneratedTypeAssets;
 		AssetRegistry.GetAssets(ARFilter, GeneratedTypeAssets);
-		DelayedLoadAssets.GeneratedTypeAssets.Reserve(GeneratedTypeAssets.Num());
+		// A content package searches its whole mount point, which also covers the `_Verse/VNI` and `_Verse/Assets`
+		// sub-paths so an asset here can belong to a Verse package other than the one being iterated
 		for (const FAssetData& ClassAssetData : GeneratedTypeAssets)
 		{
-			DelayedLoadAssets.GeneratedTypeAssets.Add({ ClassAssetData.PackageName, ClassAssetData.AssetName, ClassAssetData.AssetClassPath });
-		}
+			const FName GeneratedTypeVersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(ClassAssetData.PackageName);
+			if (GeneratedTypeVersePackageName == NAME_None)
+			{
+				continue;
+			}
 
-		VersePackageAssetsMap.Add(VersePackageName, DelayedLoadAssets);
+			if (InExcludeVersePackages && InExcludeVersePackages->Contains(GeneratedTypeVersePackageName))
+			{
+				continue;
+			}
+
+			CookedVersePackagesForHotReload.Add(ClassAssetData.PackageName);
+		}
 	}
 }
 

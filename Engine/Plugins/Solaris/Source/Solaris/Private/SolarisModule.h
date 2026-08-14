@@ -426,7 +426,7 @@ private:
 	USolarisGameFeatureObserver* GFPObserver = nullptr;
 
 	bool bAllModuleLoadingPhasesComplete = false;
-	bool bShouldGatherAssetsRequiredByCompiler = false;
+	bool bShouldGatherCookedVersePackagesForHotReload = false;
 
 	/// This caches if a build was explicitly requested, whether from scheduling a build to run or whether a plugin was mounted.
 	bool bShouldScheduleBuild = false;

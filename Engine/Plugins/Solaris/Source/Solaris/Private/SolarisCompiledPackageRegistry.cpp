@@ -47,13 +47,6 @@ void FCompiledPackageRegistry::AddCompiledUPackage(UPackage* Package)
 	}, EGetObjectsFlags::None);
 }
 
-void FCompiledPackageRegistry::Register(UObject* GeneratedType)
-{
-	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(GeneratedType->GetOutermost()->GetFName());
-	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
-	Register(VersePackageName, CompiledPackage, GeneratedType);
-}
-
 void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType)
 {
 	CompiledPackage.Register(GeneratedType);
@@ -261,9 +254,18 @@ Verse::EVersePackageCompiled FCompiledPackageRegistry::IsCompiled(FName VersePac
 	{
 		return Verse::EVersePackageCompiled::None;
 	}
-	return CompiledPackage->RetainedObjects.IsEmpty()
-		? Verse::EVersePackageCompiled::None
-		: (CompiledPackage->bWasLoaded ? Verse::EVersePackageCompiled::Loaded : Verse::EVersePackageCompiled::Compiled);
+	// A package can generate no types and still be fully built, ie a module with no reflectable assets gets an `/Assets`
+	// package whose only export is its digest (SOL-7873), which should be considered compiled. Restricted to entries whose
+	// UPackages were registered from cooked output, so a digest added in-process (eg a reset manifest, or the
+	// compile-failure digest fallback) does not by itself make an otherwise empty entry report as compiled
+	const bool bHasLoadedDigest = CompiledPackage->bWasLoaded
+		&& (CompiledPackage->Digests[GetDigestVariantIndex(EVerseDigestVariant::PublicOnly)] != nullptr
+			|| CompiledPackage->Digests[GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal)] != nullptr);
+	if (CompiledPackage->RetainedObjects.IsEmpty() && !bHasLoadedDigest)
+	{
+		return Verse::EVersePackageCompiled::None;
+	}
+	return CompiledPackage->bWasLoaded ? Verse::EVersePackageCompiled::Loaded : Verse::EVersePackageCompiled::Compiled;
 }
 
 void FCompiledPackageRegistry::ReleasePackage(FName VersePackageName)
@@ -896,17 +898,22 @@ void FCompiledPackageRegistry::LoadAssetManifestPackageAsync(FName PackageName, 
 void FCompiledPackageRegistry::FinishAsyncLoadManifestPackage(FName LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 {
 	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(LoadedPackageName);
-	FAssetsPackage& AssetsPackage = *AssetsPackages.Find(VersePackageName);
+	FAssetsPackage* AssetsPackage = AssetsPackages.Find(VersePackageName);
+	if (AssetsPackage == nullptr)
+	{
+		// The registry was emptied while this load was in flight
+		return;
+	}
 
-	if (Result == EAsyncLoadingResult::Succeeded)
+	if (Result == EAsyncLoadingResult::Succeeded && LoadedPackage != nullptr)
 	{
 		if (UVerseDigest* LoadedDigest = FindObject<UVerseDigest>(LoadedPackage, FSolarisRuntime::DigestName))
 		{
-			AssetsPackage.SetFromDigest(LoadedDigest);
+			AssetsPackage->SetFromDigest(LoadedDigest);
 		}
 	}
 
-	AssetsPackage.LoadRequestId = INDEX_NONE;
+	AssetsPackage->LoadRequestId = INDEX_NONE;
 }
 
 FCompiledPackageRegistry::FAssetsPackage* FCompiledPackageRegistry::FindAssetsPackage(FName VersePackageName)

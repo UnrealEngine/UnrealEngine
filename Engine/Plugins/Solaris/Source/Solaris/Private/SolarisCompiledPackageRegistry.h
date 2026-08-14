@@ -25,7 +25,6 @@ struct FCompiledPackageRegistry : FGCObject
 	// Records digests and types for cooked packages.
 	void AddEmptyPackage(FName VersePackageName);
 	void AddCompiledUPackage(UPackage* Package);
-	void Register(UObject* GeneratedType);
 
 	// Records digests and types for uncooked packages.
 	void SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects);

@@ -136,20 +136,21 @@ public:
 	void AllowCookedEpicInternalDigestForPackage(FName VersePackageName);
 
 	/*
-	* Searches Asset Registry for Verse classes and adds their associated asset data to VersePackageAssetsMap
+	* Searches Asset Registry for Verse digests and generated types and adds their UPackages to CookedVersePackagesForHotReload
 	*/
-	virtual void GatherAssetsRequiredByCompiler(TSet<FName>* InExcludeVersePackages = nullptr) override;
+	virtual void GatherCookedVersePackagesForHotReload(TSet<FName>* InExcludeVersePackages = nullptr) override;
 
 	/*
-	* Loads assets required by the compiler from VersePackageAssetsMap
+	* Loads the UPackages in CookedVersePackagesForHotReload and registers each one with the compiled package registry,
+	* skipping any whose Verse package is already compiled
 	* @param AssetLoadedCallback Optional callback to intercept the loaded assets (i.e. to make sure it's referenced and won't be GC'd)
 	*/
-	virtual void LoadAssetsRequiredByCompiler(FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback()) override;
+	virtual void LoadCookedVersePackagesForHotReload(FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback()) override;
 #endif // WITH_VERSE_COMPILER
 
 	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const override;
 	int32 GetNumGeneratedTypesForPackage(FName VersePackageName) const;
-	int32 LoadGeneratedAssetAsync(UClass* TypeClass, const FString& PackageName, FName AssetName, FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback());
+	int32 LoadGeneratedUPackageAsync(FName UPackageName, FVerseAssetLoadedCallback AssetLoadedCallback = FVerseAssetLoadedCallback());
 	void LoadAssetManifestPackageAsync(FName VersePackageName);
 #if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
 	void SetObjectGenerator(TSharedRef<Verse::FUObjectGenerator> Generator, TArray<FSolDiagnostic>& OutDiagnostics);
@@ -221,25 +222,9 @@ private:
 #if WITH_VERSE_COMPILER
 
 	/**
-	* Minimal subset of FAssetData information required to load a class or digest
+	* Names of UPackages holding the digests and generated types the compiler needs kept alive
 	*/
-	struct FVerseAsset
-	{
-		FName PackageName;
-		FName AssetName;
-		FTopLevelAssetPath AssetClassPath;
-	};
-
-	/*
-	* Per package assets required by the compiler
-	*/
-	struct FVersePackageAssets
-	{
-		FVerseAsset DigestAsset;
-		TArray<FVerseAsset> GeneratedTypeAssets;
-	};
-
-	TMap<FName, FVersePackageAssets> VersePackageAssetsMap;
+	TSet<FName> CookedVersePackagesForHotReload;
 
 #if WITH_EDITORONLY_DATA
 	TMap<FString, TWeakObjectPtr<UVerseClass>> ActiveDeadClasses;
