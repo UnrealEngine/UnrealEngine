@@ -2241,6 +2241,162 @@ namespace uba
 
 		SetProcessInformation(ProcessHandle, ProcessPowerThrottling, &PowerThrottling, sizeof(PowerThrottling));
 	}
+
+	template<typename RootsEntryType>
+	static void CreateProcessEnvironment(Vector<tchar>& outEnvironment, const Vector<tchar>& environment, const TString& tempPath, const RootsEntryType* rootsEntry)
+	{
+		struct EnvironmentReplacement
+		{
+			const tchar* source;
+			const tchar* replacement;
+			u32 sourceCount;
+			u32 replacementCount;
+		};
+
+		constexpr u32 inlineReplacementCapacity = 16;
+		EnvironmentReplacement inlineReplacements[inlineReplacementCapacity];
+		EnvironmentReplacement* replacements = inlineReplacements;
+		u32 replacementCount = 0;
+		s64 replacementSizeDelta = 0;
+
+		auto pathStartsWith = [](const tchar* path, const tchar* prefix, u32 prefixCount)
+			{
+				for (u32 i = 0; i != prefixCount; ++i)
+				{
+					tchar pathChar = path[i] == '/' ? '\\' : ToLower(path[i]);
+					tchar prefixChar = prefix[i] == '/' ? '\\' : ToLower(prefix[i]);
+					if (pathChar != prefixChar)
+						return false;
+				}
+				return true;
+			};
+
+		auto findReplacement = [&](StringView environmentEntry, EnvironmentReplacement& out)
+			{
+				if (!rootsEntry)
+					return false;
+
+				const tchar* equals = TStrchr(environmentEntry.data, '=');
+				if (!equals || equals == environmentEntry.data)
+					return false;
+
+				const tchar* value = equals + 1;
+				u32 valueCount = environmentEntry.count - u32(value - environmentEntry.data);
+				if (valueCount < 3 || value[1] != ':' || (value[2] != '\\' && value[2] != '/'))
+					return false;
+
+				// A semicolon-delimited value (PATH, INCLUDE, LIB, etc.) is a path list,
+				// not one path. Rewriting only its first element would be incorrect.
+				for (u32 i = 3; i != valueCount; ++i)
+					if (value[i] == ';')
+						return false;
+
+				for (u32 i = 0, e = u32(rootsEntry->locals.size()); i != e; ++i)
+				{
+					const TString& local = rootsEntry->locals[i];
+					if (valueCount < local.size() || !pathStartsWith(value, local.c_str(), u32(local.size())))
+						continue;
+
+					const TString& vfs = rootsEntry->vfs[i];
+					out.source = value;
+					out.replacement = vfs.c_str();
+					out.sourceCount = u32(local.size());
+					out.replacementCount = u32(vfs.size());
+					return true;
+				}
+				return false;
+			};
+
+		auto collectReplacements = [&](EnvironmentReplacement* output, u32 outputCapacity, bool calculateSizeDelta)
+			{
+				u32 count = 0;
+				for (StringView environmentEntry = ToView(environment.data()); environmentEntry.count; environmentEntry = ToView(environmentEntry.data + environmentEntry.count + 1))
+				{
+					EnvironmentReplacement replacement;
+					if (!findReplacement(environmentEntry, replacement))
+						continue;
+
+					if (count < outputCapacity)
+						output[count] = replacement;
+					++count;
+					if (calculateSizeDelta)
+						replacementSizeDelta += s64(replacement.replacementCount) - s64(replacement.sourceCount);
+				}
+				return count;
+			};
+
+		if (rootsEntry)
+		{
+			replacementCount = collectReplacements(inlineReplacements, inlineReplacementCapacity, true);
+			if (replacementCount > inlineReplacementCapacity)
+			{
+				replacements = static_cast<EnvironmentReplacement*>(_alloca(sizeof(EnvironmentReplacement) * replacementCount));
+				UBA_ASSERT(collectReplacements(replacements, replacementCount, false) == replacementCount);
+			}
+		}
+
+		constexpr StringView tempPrefix = TCV("TEMP=");
+		constexpr StringView tmpPrefix = TCV("TMP=");
+		u64 additionalSize = tempPath.size()*2 + tempPrefix.count + tmpPrefix.count + 2;
+		s64 newEnvironmentSize = s64(environment.size() + additionalSize) + replacementSizeDelta;
+		UBA_ASSERT(newEnvironmentSize > 0);
+		outEnvironment.reserve(u64(newEnvironmentSize));
+
+		bool firstTempAdd = true;
+		const tchar* nextCopyBegin = environment.data();
+		tchar* writePos = outEnvironment.data();
+		u32 nextReplacement = 0;
+		auto copyEnvironmentTo = [&](const tchar* copyEnd)
+			{
+				while (nextReplacement != replacementCount)
+				{
+					const EnvironmentReplacement& replacement = replacements[nextReplacement];
+					if (replacement.source >= copyEnd)
+						break;
+
+					UBA_ASSERT(replacement.source >= nextCopyBegin);
+					u64 toCopy = replacement.source - nextCopyBegin;
+					memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
+					writePos += toCopy;
+					memcpy(writePos, replacement.replacement, replacement.replacementCount*sizeof(tchar));
+					writePos += replacement.replacementCount;
+					nextCopyBegin = replacement.source + replacement.sourceCount;
+					++nextReplacement;
+				}
+
+				UBA_ASSERT(copyEnd >= nextCopyBegin);
+				u64 toCopy = copyEnd - nextCopyBegin;
+				memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
+				writePos += toCopy;
+				nextCopyBegin = copyEnd;
+			};
+
+		for (StringView sv = ToView(environment.data());sv.count;)
+		{
+			StringView toAdd = firstTempAdd ? tempPrefix : tmpPrefix;
+			if (_wcsnicmp(sv.data, toAdd.data, toAdd.count) < 0)
+			{
+				sv = ToView(sv.data+sv.count+1);
+				continue;
+			}
+			UBA_ASSERT(!sv.StartsWith(toAdd));
+
+			copyEnvironmentTo(sv.data);
+			memcpy(writePos, toAdd.data, toAdd.count*sizeof(tchar));
+			writePos += toAdd.count;
+			memcpy(writePos, tempPath.data(), tempPath.size()*sizeof(tchar));
+			writePos += tempPath.size();
+			*writePos++ = 0;
+			if (!firstTempAdd)
+			{
+				copyEnvironmentTo(environment.data() + environment.size());
+				UBA_ASSERT(nextReplacement == replacementCount);
+				UBA_ASSERT(u64(writePos - outEnvironment.data()) == outEnvironment.capacity());
+				break;
+			}
+			firstTempAdd = false;
+		}
+	}
 #endif
 
 
@@ -2384,43 +2540,9 @@ namespace uba
 			else
 				creationFlags |= CREATE_NO_WINDOW;
 
-			// Create environment specifically for this process
-
-			u64 additionalSize = m_shared.m_tempPath.size()*2 + 4 + 5 + 3; // Two paths plus TEMP=/TMP= and 3 terminators
-			u64 oldEnd = environment.size(); // Skip last double termination
 			Vector<tchar> newEnvironment;
-			newEnvironment.reserve(oldEnd + additionalSize);
-			bool firstTempAdd = true;
-			const tchar* nextCopyBegin = environment.data();
-			tchar* writePos = newEnvironment.data();
-			for (StringView sv = ToView(environment.data());sv.count;)
-			{
-				StringView toAdd = firstTempAdd ? TCV("TEMP=") : TCV("TMP=");
-				if (_wcsnicmp(sv.data, toAdd.data, toAdd.count) < 0)
-				{
-					sv = ToView(sv.data+sv.count+1);
-					continue;
-				}
-				UBA_ASSERT(!sv.StartsWith(toAdd));
-
-				u64 toCopy = sv.data - nextCopyBegin;
-				memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
-				writePos += toCopy;
-				nextCopyBegin = sv.data;
-				StringBuffer<> temp;
-				temp.Append(toAdd).Append(m_shared.m_tempPath).Append(tchar(0));
-				memcpy(writePos, temp.data, temp.count*sizeof(tchar));
-				writePos += temp.count;
-				if (!firstTempAdd)
-				{
-					toCopy = environment.data() + environment.size() - nextCopyBegin;
-					memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
-					writePos += toCopy;
-					UBA_ASSERT(u32(writePos - newEnvironment.data()) <= newEnvironment.capacity());
-					break;
-				}
-				firstTempAdd = false;
-			}
+			const auto* rootsEntry = m_detourEnabled && m_startInfo.rootsHandle ? m_session.GetRootsEntry(m_startInfo.rootsHandle) : nullptr;
+			CreateProcessEnvironment(newEnvironment, environment, m_shared.m_tempPath, rootsEntry);
 
 			u32 retryCount = 0;
 			while (true)
