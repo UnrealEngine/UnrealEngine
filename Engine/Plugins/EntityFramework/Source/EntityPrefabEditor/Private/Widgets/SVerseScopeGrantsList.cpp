@@ -2,6 +2,7 @@
 
 #include "Widgets/SVerseScopeGrantsList.h"
 
+#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
 #include "IVerseAccessSpecifierProvider.h"
@@ -288,6 +289,10 @@ void SVerseScopeGrantsList::OnBuilderPathChanged(RowHandle NewLeafRow, TWeakPtr<
 		Storage->CreateRelation(GrantRelation, VerseRow, NewLeafRow);
 	}
 
+	// The edit above is not in any compile yet, so the next VPR sync would clear it.
+	// Add Authored to prevent that from happening.
+	Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
+
 	Entry->GranteeRow = NewLeafRow;
 }
 
@@ -358,6 +363,8 @@ void SVerseScopeGrantsList::OnDeleteClicked(TWeakPtr<FGrantEntry> WeakEntry)
 			Prefab->Modify();
 		}
 		Storage->DestroyRelation(GrantRelation, VerseRow, Grantee);
+		// Same reason as OnBuilderPathChanged: an unsaved removal must survive the next sync.
+		Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
 	}
 
 	// Remove only this entry's slot from EntryRowsBox: sibling entries keep their

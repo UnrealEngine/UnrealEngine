@@ -163,16 +163,20 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PopulateRowColumns(
 		Col->Generation = Handle.Generation;
 	}
 
-	if (FVersePathReadAccessColumn* Col = Storage.GetColumn<FVersePathReadAccessColumn>(Row))
+	// Authored access outranks compiled access
+	if (!Storage.HasColumns<FVersePathAccessAuthoredTag>(Row))
 	{
-		Col->ReadAccess = PathData.ReadAccess;
-	}
-
-	if (PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
-	{
-		if (FVersePathConstructorAccessColumn* Col = Storage.GetColumn<FVersePathConstructorAccessColumn>(Row))
+		if (FVersePathReadAccessColumn* Col = Storage.GetColumn<FVersePathReadAccessColumn>(Row))
 		{
-			Col->ConstructorAccess = PathData.ConstructorAccess;
+			Col->ReadAccess = PathData.ReadAccess;
+		}
+
+		if (PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
+		{
+			if (FVersePathConstructorAccessColumn* Col = Storage.GetColumn<FVersePathConstructorAccessColumn>(Row))
+			{
+				Col->ConstructorAccess = PathData.ConstructorAccess;
+			}
 		}
 	}
 
@@ -215,6 +219,14 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	else
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathSubClassRelation, Row);
+	}
+
+	// Everything below is grant relations, i.e. access state the author owns once the row is
+	// tagged; see FVersePathAccessAuthoredTag. The subclass edge above is structural, so it
+	// stays on the VPR side of the precedence rule.
+	if (Storage.HasColumns<FVersePathAccessAuthoredTag>(Row))
+	{
+		return;
 	}
 
 	// Read grants apply to any row that has a Scoped read access level. VPR
