@@ -173,7 +173,8 @@ namespace UE::UAF::AnimNodeEditor
 		{
 			for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
 			{
-				if (*StructIt != FUAFAnimNodeDesc::StaticStruct() && StructIt->IsChildOf<FUAFAnimNodeDesc>())
+				// Hidden marks the non-instantiable bases, FUAFAnimNodeDesc itself among them.
+				if (StructIt->IsChildOf<FUAFAnimNodeDesc>() && !StructIt->HasMetaData(TEXT("Hidden")))
 				{
 					uint32 NumChildren = 0;
 

@@ -45,14 +45,21 @@ namespace UE::UAF
 
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
-#if UAF_TRACE_ENABLED
+#if UAF_TRACE_ENABLED || WITH_EDITOR
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+#endif
+		
+#if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
 		virtual UStruct* GetDebugStruct() const override;
 #endif
-
+	
 	protected:
 		TObjectPtr<const UUAFAnimTree> Asset;
+			
+#if WITH_EDITOR
+		int32 CompileCounter = 0;
+#endif
 	};
 }
 

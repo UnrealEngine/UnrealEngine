@@ -24,6 +24,24 @@
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAFEditor/Private/Workspace/AnimNextWorkspaceEditorMode.h"
+#include "AnimNode/UAFAnimTreeEdGraph.h"
+#include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
+#include "AnimNode/UAFAnimTree_EditorData.h"
+#include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "EdGraphUtilities.h"
+#include "GraphEditor.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "SGraphEditorActionMenu.h"
+#include "ScopedTransaction.h"
+#include "ToolMenuSection.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "UAF/AnimTree/UAFAnimTreeCompilationHandler.h"
+#include "UAF/AnimTree/UAFAnimTreeDetails.h"
+#include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
+#include "UAF/AnimTree/UAFAnimTreeNodeDetails.h"
+#include "UAF/AnimTree/View/UAFAnimTreeGraphFactories.h"
+#include "UncookedOnlyUtils.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeEditorModule"
 
@@ -37,6 +55,34 @@ namespace
 
 namespace UE::UAF::AnimNodeEditor
 {
+
+namespace Private
+{
+	/** Deletes every deletable anim tree node in Selection, keeping the chains they sat in intact. */
+	static void DeleteSelectedAnimTreeNodes(const FGraphPanelSelectionSet& Selection)
+	{
+		UUAFAnimTreeEdGraph* Graph = nullptr;
+
+		for (UObject* SelectedObject : Selection)
+		{
+			UUAFAnimTreeEdGraphNode* Node = Cast<UUAFAnimTreeEdGraphNode>(SelectedObject);
+			if (Node == nullptr || !Node->CanUserDeleteNode())
+			{
+				continue;
+			}
+
+			Graph = Node->GetAnimTreeGraph();
+			UncookedOnly::AnimTreeGraph::RemoveNodePreservingConnections(*Node);
+		}
+
+		if (Graph != nullptr)
+		{
+			Graph->MarkModifiedForCompile();
+			Graph->NotifyGraphChanged();
+		}
+	}
+
+}
 
 void FModule::StartupModule()
 {
@@ -68,62 +114,9 @@ void FModule::StartupModule()
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimTree::StaticClass()->GetClassPathName());
 	
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-	// UAFAnimTree document editing setup
-	{
-		Workspace::FObjectDocumentArgs DocumentArgs;
-		DocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
-		DocumentArgs.bShouldAutoDismissEditorMode = false;
 
-		DocumentArgs.OnMakeDocumentWidget = Workspace::FOnMakeDocumentWidget::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> TSharedRef<SWidget>
-			{
-				FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-				FDetailsViewArgs DetailsViewArgs;
-				DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-				TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView( DetailsViewArgs );
-				DetailsView->SetObject(InContext.Document.GetObject());
-				return DetailsView;
-			});
+	RegisterAnimTreeGraphEditor();
 
-		DocumentArgs.OnGetTabIcon = Workspace::FOnGetTabIcon::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> const FSlateBrush*
-			{
-				return FSlateIconFinder::FindIconForClass(UUAFSharedVariables::StaticClass()).GetIcon();
-			});
-
-		DocumentArgs.OnGetTabName = Workspace::FOnGetTabName::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> FText
-			{
-				if (UUAFAnimTree* AnimTree = InContext.Document.GetTypedObject<UUAFAnimTree>())
-				{
-					return FText::FromName(AnimTree->GetFName());
-				}
-				else
-				{
-					return LOCTEXT("AnimTree_EmptyTabName", "Anim Tree");
-				}
-			});
-
-		DocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
-			{
-				if (UUAFAnimTree* AnimTree = InContext.Document.GetTypedObject<UUAFAnimTree>())
-				{
-					const TSharedPtr<Workspace::FWorkspaceBreadcrumb>& Crumb = OutBreadcrumbs.Add_GetRef(MakeShared<Workspace::FWorkspaceBreadcrumb>());
-					
-					Crumb->OnGetLabel = Workspace::FWorkspaceBreadcrumb::FOnGetBreadcrumbLabel::CreateLambda([AssetName = AnimTree->GetFName()]
-						{
-							return FText::FromName(AssetName);
-						});
-
-					Crumb->CanSave = Workspace::FWorkspaceBreadcrumb::FCanSaveBreadcrumb::CreateLambda([AnimTree]
-						{
-							return AnimTree->GetPackage()->IsDirty();
-						}
-					);
-				}
-			});
-
-		UAFAnimTreeAssetPath = UUAFAnimTree::StaticClass()->GetClassPathName();
-		WorkspaceEditorModule.RegisterObjectDocumentType(UAFAnimTreeAssetPath, DocumentArgs);
-	}
-	
 	// Register UAFAnimNodeDescEx details customization with the Workspace
 	WorkspaceEditorModule.OnRegisterWorkspaceDetailsCustomization().AddLambda(
 		[](const TWeakPtr<Workspace::IWorkspaceEditor>& InWeakWorkspaceEditor, TSharedPtr<IDetailsView>& InDetailsView)
@@ -152,6 +145,11 @@ void FModule::StartupModule()
 		PropertiesToUnregisterOnShutdown.Last(),
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FUAFAnimStructDebugPropertiesCustomization>(); }));
 
+	ClassesToUnregisterOnShutdown.Add(UUAFAnimTree::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FUAFAnimTreeDetails::MakeInstance));
+
+	ClassesToUnregisterOnShutdown.Add(UUAFAnimTreeEdGraphNode::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FUAFAnimTreeNodeDetails::MakeInstance));
 
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimOpTrackCreator);
@@ -159,13 +157,347 @@ void FModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
 }
 
-void FModule::ShutdownModule()
+void FModule::RegisterAnimTreeGraphEditor()
 {
-	if (Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = static_cast<Workspace::IWorkspaceEditorModule*>(FModuleManager::Get().LoadModule(TEXT("WorkspaceEditor"))))
+	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");
+	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
+
+	UAFAnimTreeAssetPath = UUAFAnimTree::StaticClass()->GetClassPathName();
+	UAFAnimTreeEdGraphPath = UUAFAnimTreeEdGraph::StaticClass()->GetClassPathName();
+	UAFAnimTreeEdGraphNodePath = UUAFAnimTreeEdGraphNode::StaticClass()->GetClassPathName();
+
+	// The graph and its asset drop handling live in UAFAnimNodeUncookedOnly so hand it the two calls it needs.
+	//  todo: the Anim Node Data factory will be moved into the runtime soon for unrelated reasons.  At that point, we can remove this bridge
+	using FFactoryBridge = UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
+	FFactoryBridge::IsAssetSupported.BindStatic(&FUAFAnimNodeDataFactory::IsAssetRegistered);
+	FFactoryBridge::MakeDescFromAsset.BindStatic(&FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings);
+
+	// The compile also lives in uncooked only, and calls this callback to update node widgets
+	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
+	FEditorHooks::OnCompilerMessagesChanged.BindStatic(&AnimTreeGraph::RefreshNodeCompilerMessageWidgets);
+
+	// The schema's auto layout context menu entries reach the layout - which measures node widgets - the same way.
+	FEditorHooks::LayoutGraph.BindStatic(&AnimTreeGraph::LayoutGraph);
+	FEditorHooks::LayoutSubtreeInPlace.BindStatic(&AnimTreeGraph::LayoutSubtreeInPlace);
+
+	// Opening the asset opens its graph. This is also where a tree authored before the graph editor existed gets
+	// migrated, so the cost is only paid by assets someone actually edits.
+	Workspace::FObjectDocumentArgs AnimTreeDocumentArgs(
+		Workspace::FOnRedirectWorkspaceContext::CreateLambda([](const Workspace::FWorkspaceDocument& Document) -> UObject*
+		{
+			UUAFAnimTree* AnimTree = CastChecked<UUAFAnimTree>(Document.GetObject());
+			UUAFAnimTree_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFAnimTree_EditorData>(AnimTree);
+			if (EditorData == nullptr)
+			{
+				return nullptr;
+			}
+
+			// Migration builds the nodes with no positions, and the layout lives on this side of the module split.
+			const bool bNeedsMigration = EditorData->GetGraph() == nullptr;
+			UUAFAnimTreeEdGraph* Graph = EditorData->GetOrCreateGraph();
+			if (bNeedsMigration && Graph != nullptr)
+			{
+				AnimTreeGraph::LayoutGraph(*Graph);
+			}
+
+			return Graph;
+		}));
+
+	WorkspaceEditorModule.RegisterObjectDocumentType(UAFAnimTreeAssetPath, AnimTreeDocumentArgs);
+
+	Workspace::FGraphDocumentWidgetArgs GraphArgs;
+
+	GraphArgs.OnCreateActionMenu = Workspace::FOnCreateActionMenu::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, UEdGraph* InGraph, const FVector2D& InNodePosition,
+			const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
+		{
+			TSharedRef<SGraphEditorActionMenu> ActionMenu = SNew(SGraphEditorActionMenu)
+				.GraphObj(InGraph)
+				.NewNodePosition(UE::Slate::CastToVector2f(InNodePosition))
+				.DraggedFromPins(InDraggedPins)
+				.AutoExpandActionMenu(bAutoExpand)
+				.OnClosedCallback(InOnMenuClosed);
+
+			TSharedPtr<SWidget> FilterTextBox = StaticCastSharedRef<SWidget>(ActionMenu->GetFilterTextBox());
+			return FActionMenuContent(StaticCastSharedRef<SWidget>(ActionMenu), FilterTextBox);
+		});
+	
+	GraphArgs.OnCanDeleteSelectedNodes = Workspace::FOnCanPerformActionOnSelectedNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			for (UObject* SelectedObject : SelectedNodes)
+			{
+				const UEdGraphNode* Node = Cast<UEdGraphNode>(SelectedObject);
+				if (Node != nullptr && Node->CanUserDeleteNode())
+				{
+					return true;
+				}
+			}
+			return false;
+		});
+
+	GraphArgs.OnDeleteSelectedNodes = Workspace::FOnPerformActionOnSelectedNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("DeleteAnimNodes", "Delete Anim Nodes"));
+			Private::DeleteSelectedAnimTreeNodes(SelectedNodes);
+		});
+
+	GraphArgs.OnCanCopySelectedNodes = Workspace::FOnCanPerformActionOnSelectedNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			return !AnimTreeGraph::ExportNodesToText(SelectedNodes).IsEmpty();
+		});
+
+	GraphArgs.OnCopySelectedNodes = Workspace::FOnPerformActionOnSelectedNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			const FString ExportedText = AnimTreeGraph::ExportNodesToText(SelectedNodes);
+			if (!ExportedText.IsEmpty())
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*ExportedText);
+			}
+		});
+
+	GraphArgs.OnCanCutSelectedNodes = GraphArgs.OnCanCopySelectedNodes;
+
+	GraphArgs.OnCutSelectedNodes = Workspace::FOnPerformActionOnSelectedNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			const FString ExportedText = AnimTreeGraph::ExportNodesToText(SelectedNodes);
+			if (ExportedText.IsEmpty())
+			{
+				return;
+			}
+
+			FPlatformApplicationMisc::ClipboardCopy(*ExportedText);
+
+			const FScopedTransaction Transaction(LOCTEXT("CutAnimNodes", "Cut Anim Nodes"));
+			Private::DeleteSelectedAnimTreeNodes(SelectedNodes);
+		});
+
+	GraphArgs.OnCanPasteNodes = Workspace::FOnCanPasteNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FString& PastedText)
+		{
+			const UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>();
+			return Graph != nullptr && AnimTreeGraph::CanPasteText(*Graph, PastedText);
+		});
+
+	GraphArgs.OnPasteNodes = Workspace::FOnPasteNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FVector2D& Location, const FString& PastedText)
+		{
+			UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>();
+			if (Graph == nullptr)
+			{
+				return;
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("PasteAnimNodes", "Paste Anim Nodes"));
+			Graph->Modify();
+
+			const AnimTreeGraph::FGraphBuildResult Result =
+				AnimTreeGraph::PasteText(*Graph, UE::Slate::CastToVector2f(Location), PastedText);
+
+			if (!Result.CreatedNodes.IsEmpty())
+			{
+				Graph->MarkModifiedForCompile();
+				Graph->NotifyGraphChanged();
+			}
+		});
+
+	GraphArgs.OnCanDuplicateSelectedNodes = GraphArgs.OnCanCopySelectedNodes;
+
+	GraphArgs.OnDuplicateSelectedNodes = Workspace::FOnDuplicateSelectedNodes::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FVector2D& Location, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>();
+			const FString ExportedText = AnimTreeGraph::ExportNodesToText(SelectedNodes);
+			if (Graph == nullptr || ExportedText.IsEmpty())
+			{
+				return;
+			}
+
+			// Round-trips through text without touching the clipboard, so duplicating does not clobber what the user
+			// had copied.
+			const FScopedTransaction Transaction(LOCTEXT("DuplicateAnimNodes", "Duplicate Anim Nodes"));
+			Graph->Modify();
+
+			AnimTreeGraph::PasteText(*Graph, UE::Slate::CastToVector2f(Location), ExportedText);
+
+			Graph->MarkModifiedForCompile();
+			Graph->NotifyGraphChanged();
+		});
+
+	GraphArgs.OnGraphSelectionChanged = Workspace::FOnGraphSelectionChanged::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
+		{
+			// Selecting nothing leaves the last selection in the details panel, which is less jarring than emptying it.
+			if (SelectedNodes.IsEmpty())
+			{
+				return;
+			}
+
+			TArray<UObject*> DetailsObjects;
+			DetailsObjects.Reserve(SelectedNodes.Num());
+			for (UObject* SelectedNode : SelectedNodes)
+			{
+				// The output node has nothing of its own to edit, and it stands for the tree's result, so show the
+				// asset instead - variables, and the compiled NodeDesc for inspection.
+				if (const UUAFAnimTreeEdGraphOutputNode* OutputNode = Cast<UUAFAnimTreeEdGraphOutputNode>(SelectedNode))
+				{
+					if (const UUAFAnimTreeEdGraph* Graph = Cast<UUAFAnimTreeEdGraph>(OutputNode->GetGraph()))
+					{
+						if (UUAFAnimTree* AnimTree = Graph->GetAnimTree())
+						{
+							DetailsObjects.AddUnique(AnimTree);
+						}
+					}
+
+					continue;
+				}
+
+				DetailsObjects.Add(SelectedNode);
+			}
+
+			if (!DetailsObjects.IsEmpty())
+			{
+				InContext.WorkspaceEditor->SetDetailsObjects(DetailsObjects);
+			}
+		});
+
+	Workspace::FObjectDocumentArgs GraphDocumentArgs = WorkspaceEditorModule.CreateGraphDocumentArgs(GraphArgs);
+	GraphDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	GraphDocumentArgs.bShouldAutoDismissEditorMode = false;
+
+	GraphDocumentArgs.OnGetTabIcon = Workspace::FOnGetTabIcon::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> const FSlateBrush*
+		{
+			return FSlateIconFinder::FindIconForClass(UUAFAnimTree::StaticClass()).GetIcon();
+		});
+
+	GraphDocumentArgs.OnGetTabName = Workspace::FOnGetTabName::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> FText
+		{
+			if (const UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>())
+			{
+				if (const UUAFAnimTree* AnimTree = Graph->GetAnimTree())
+				{
+					return FText::FromName(AnimTree->GetFName());
+				}
+			}
+
+			return LOCTEXT("AnimTree_EmptyTabName", "Anim Tree");
+		});
+
+	GraphDocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
+		{
+			const UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>();
+			UUAFAnimTree* AnimTree = Graph != nullptr ? Graph->GetAnimTree() : nullptr;
+			if (AnimTree == nullptr)
+			{
+				return;
+			}
+
+			const TSharedPtr<Workspace::FWorkspaceBreadcrumb>& Crumb = OutBreadcrumbs.Add_GetRef(MakeShared<Workspace::FWorkspaceBreadcrumb>());
+
+			Crumb->OnGetLabel = Workspace::FWorkspaceBreadcrumb::FOnGetBreadcrumbLabel::CreateLambda([AssetName = AnimTree->GetFName()]
+				{
+					return FText::FromName(AssetName);
+				});
+
+			Crumb->CanSave = Workspace::FWorkspaceBreadcrumb::FCanSaveBreadcrumb::CreateLambda([AnimTree]
+				{
+					return AnimTree->GetPackage()->IsDirty();
+				});
+		});
+
+	WorkspaceEditorModule.RegisterObjectDocumentType(UAFAnimTreeEdGraphPath, GraphDocumentArgs);
+
+	// Lets the compiler results log jump to a node by opening its graph and focusing it.
+	Workspace::FDocumentSubObjectArgs GraphNodeSubObjectArgs;
+	GraphNodeSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
+		{
+			if (const UUAFAnimTreeEdGraphNode* Node = Cast<UUAFAnimTreeEdGraphNode>(InObject))
+			{
+				return Node->GetTypedOuter<UUAFAnimTreeEdGraph>();
+			}
+			return nullptr;
+		});
+	GraphNodeSubObjectArgs.OnPostDocumentOpenedForSubObject = Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
+		{
+			if (UUAFAnimTreeEdGraphNode* Node = Cast<UUAFAnimTreeEdGraphNode>(InObject))
+			{
+				check(InWidget->GetType() == TEXT("SGraphEditor"));
+				StaticCastSharedRef<SGraphEditor>(InWidget)->JumpToNode(Node, false);
+			}
+		});
+
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(UAFAnimTreeEdGraphNodePath, GraphNodeSubObjectArgs);
+
+	AnimNextEditorModule.RegisterAssetCompilationHandler(UAFAnimTreeAssetPath,
+		Editor::FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
+		{
+			return MakeShared<FUAFAnimTreeCompilationHandler>(InAsset);
+		}));
+
+	AnimTreeNodeFactory = MakeShared<FUAFAnimTreeGraphNodeFactory>();
+	FEdGraphUtilities::RegisterVisualNodeFactory(AnimTreeNodeFactory);
+
+	AnimTreePinFactory = MakeShared<FUAFAnimTreeGraphPinFactory>();
+	FEdGraphUtilities::RegisterVisualPinFactory(AnimTreePinFactory);
+
+	AnimTreeConnectionFactory = MakeShared<FUAFAnimTreeConnectionDrawingPolicyFactory>();
+	FEdGraphUtilities::RegisterVisualPinConnectionFactory(AnimTreeConnectionFactory);
+}
+
+void FModule::UnregisterAnimTreeGraphEditor()
+{
+	// Everything bound in RegisterAnimTreeGraphEditor points at functions in this module, so unbind before the module
+	// goes away or UAFAnimNodeUncookedOnly would call into unloaded code.
+	using FFactoryBridge = UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
+	FFactoryBridge::IsAssetSupported.Unbind();
+	FFactoryBridge::MakeDescFromAsset.Unbind();
+
+	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
+	FEditorHooks::OnCompilerMessagesChanged.Unbind();
+	FEditorHooks::LayoutGraph.Unbind();
+	FEditorHooks::LayoutSubtreeInPlace.Unbind();
+
+	if (AnimTreeNodeFactory.IsValid())
+	{
+		FEdGraphUtilities::UnregisterVisualNodeFactory(AnimTreeNodeFactory);
+		AnimTreeNodeFactory.Reset();
+	}
+
+	if (AnimTreePinFactory.IsValid())
+	{
+		FEdGraphUtilities::UnregisterVisualPinFactory(AnimTreePinFactory);
+		AnimTreePinFactory.Reset();
+	}
+
+	if (AnimTreeConnectionFactory.IsValid())
+	{
+		FEdGraphUtilities::UnregisterVisualPinConnectionFactory(AnimTreeConnectionFactory);
+		AnimTreeConnectionFactory.Reset();
+	}
+
+	if (Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("UAFEditor"))
+	{
+		AnimNextEditorModule->UnregisterAssetCompilationHandler(UAFAnimTreeAssetPath);
+	}
+
+	if (Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = FModuleManager::Get().GetModulePtr<Workspace::IWorkspaceEditorModule>("WorkspaceEditor"))
 	{
 		WorkspaceEditorModule->UnregisterObjectDocumentType(UAFAnimTreeAssetPath);
+		WorkspaceEditorModule->UnregisterObjectDocumentType(UAFAnimTreeEdGraphPath);
+		WorkspaceEditorModule->UnregisterDocumentSubObjectType(UAFAnimTreeEdGraphNodePath);
 	}
-	
+}
+
+void FModule::ShutdownModule()
+{
+	UnregisterAnimTreeGraphEditor();
+
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFSequenceInfoTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimOpTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
@@ -176,6 +508,11 @@ void FModule::ShutdownModule()
 		for (const FName& PropertyName : PropertiesToUnregisterOnShutdown)
 		{
 			PropertyModule->UnregisterCustomPropertyTypeLayout(PropertyName);
+		}
+
+		for (const FName& ClassName : ClassesToUnregisterOnShutdown)
+		{
+			PropertyModule->UnregisterCustomClassLayout(ClassName);
 		}
 	}
 

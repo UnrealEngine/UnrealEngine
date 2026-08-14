@@ -15,7 +15,7 @@ namespace UE::UAF
 	 * Base struct for modifier anim node shared data description. Modifiers have a single input that they wrap.
 	 * Allows for special handling in details panel visualization.
 	 */
-	USTRUCT()
+	USTRUCT(meta=(Hidden))
 	struct FUAFModifierAnimNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
@@ -25,7 +25,7 @@ namespace UE::UAF
 
 		// FUAFAnimNodeDesc impl
 		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
-
+		
 	private:
 #if WITH_EDITORONLY_DATA
 		// This flag is used to hide child nodes within the editor details panel under certain authoring scenarios
