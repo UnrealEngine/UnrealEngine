@@ -801,6 +801,18 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		RegisteredParentSet.Add(RegisteredParent);
 	}
 
+	auto ResolveParentRef =
+		[](const FString& ParentName)
+		{
+			// TODO: This assumes the unresolved form of a plugin is always its Verse path
+			if (TSharedPtr<IPlugin> ParentPlugin = IPluginManager::Get().FindPlugin(ParentName);
+				ParentPlugin && !ParentPlugin->GetVersePath().IsEmpty())
+			{
+				return FModularTestUnresolvedPluginRef(ParentPlugin->GetVersePath());
+			}
+			return FModularTestUnresolvedPluginRef(ParentName);
+		};
+
 	// BuildBuckets treats an empty filter as include-all, which is wrong for the nothing-mounted path.
 	TArray<FModularTestBucket> Buckets;
 	if (!RegisteredParents.IsEmpty())
@@ -906,7 +918,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		TSharedPtr<FTestItemBase> PluginItem = PluginItems.FindRef(PluginName);
 		if (!PluginItem.IsValid())
 		{
-			PluginItem = MakeShared<FPluginItem>(PluginName, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(PluginName), true, OwnerConfig);
+			PluginItem = MakeShared<FPluginItem>(PluginName, EPluginMountState::Mounted, ResolveParentRef(PluginName), true, OwnerConfig);
 			PluginItems.Add(PluginName, PluginItem.ToSharedRef());
 		}
 
@@ -942,7 +954,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		}
 		else
 		{
-			RootItems.Add(MakeShared<FPluginItem>(RegisteredParent, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(RegisteredParent), true, ConfigsByParent.Find(RegisteredParent)));
+			RootItems.Add(MakeShared<FPluginItem>(RegisteredParent, EPluginMountState::Mounted, ResolveParentRef(RegisteredParent), true, ConfigsByParent.Find(RegisteredParent)));
 		}
 	}
 
@@ -965,12 +977,11 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 			continue;
 		}
 
-		const FModularTestUnresolvedPluginRef ParentRef(Pair.Key);
 		const bool bAllEntryRefsLocal = ModularTestRunnerUICore::AreAllEntryRefsLocal(Pair.Value, VersePathToName, IsPluginValid);
 
 		const EPluginMountState State = ParentMountStates.FindChecked(Pair.Key);
 
-		TSharedPtr<FPluginItem> ParentItem = MakeShared<FPluginItem>(Pair.Key, State, ParentRef, bAllEntryRefsLocal, &Pair.Value);
+		TSharedPtr<FPluginItem> ParentItem = MakeShared<FPluginItem>(Pair.Key, State, ResolveParentRef(Pair.Key), bAllEntryRefsLocal, &Pair.Value);
 		ParentItem->SetCompanionEntries(ModularTestViewModel::Private::MakeCompanionEntryStrings(Pair.Value));
 		ApplyCachedLoadability(*ParentItem, Pair.Value, VersePathToName);
 		RootItems.Add(ParentItem);
