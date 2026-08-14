@@ -239,6 +239,26 @@ class FSceneCaptureViewportSetterMap : public TMap<FRDGTexture*, FSceneCaptureVi
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FSceneCaptureViewportSetterMap);
 
+/** Capture outputs whose clear has been deferred until the renderer is about to write them, mapped to the rect to clear. */
+class FSceneCapturePendingClearMap : public TMap<FRDGTexture*, FIntRect> {};
+
+RDG_REGISTER_BLACKBOARD_STRUCT(FSceneCapturePendingClearMap);
+
+static void FlushPendingSceneCaptureClear(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
+{
+	if (Texture)
+	{
+		if (FSceneCapturePendingClearMap* PendingClears = GraphBuilder.Blackboard.GetMutable<FSceneCapturePendingClearMap>())
+		{
+			FIntRect ClearRect;
+			if (PendingClears->RemoveAndCopyValue(Texture, ClearRect))
+			{
+				AddClearRenderTargetPass(GraphBuilder, Texture, FLinearColor::Black, ClearRect);
+			}
+		}
+	}
+}
+
 void CopySceneCaptureComponentToTarget(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
@@ -263,6 +283,10 @@ void CopySceneCaptureComponentToTarget(
 	const FSceneViewFamily& ViewFamily,
 	const TArray<const FViewInfo*>& Views)
 {
+	// Deferred renderer calls this immediately before the passes that write the capture output, and does so
+	// unconditionally, so a deferred clear is issued here even when the loop below adds no passes.
+	FlushPendingSceneCaptureClear(GraphBuilder, ViewFamilyTexture);
+
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
@@ -471,7 +495,17 @@ static void UpdateSceneCaptureContent_RenderThread(
 	// either one face of the cube map (when GSceneCaptureCubeSinglePass=0) or the six faces of the cube map tiled in a split screen configuration.
 	FRDGTextureRef TargetTexture = RegisterExternalTexture(GraphBuilder, RenderTarget->GetRenderTargetTexture(), TEXT("SceneCaptureTarget"));
 
-	if (bClearRenderTarget)
+	// A 2D capture target can also be bound to a material for sampling, and RDG does not see those reads.
+	// Clearing here would transition the target to RTV for the scene render.
+	// Deferring it leaves the target in its resting SRV state until the renderer is done sampling it.
+	// Only do this on non-mobile path. Mobile binds the target as the base pass render target, so it is never idle.
+	const bool bDeferClear = bClearRenderTarget && (ShadingPath == EShadingPath::Deferred) && (TargetTexture == OutputTexture);
+
+	if (bDeferClear)
+	{
+		GraphBuilder.Blackboard.GetOrCreate<FSceneCapturePendingClearMap>().Add(TargetTexture, SceneRenderer->Views[0].UnscaledViewRect);
+	}
+	else if (bClearRenderTarget)
 	{
 		AddClearRenderTargetPass(GraphBuilder, TargetTexture, FLinearColor::Black, SceneRenderer->Views[0].UnscaledViewRect);
 	}
@@ -513,6 +547,12 @@ static void UpdateSceneCaptureContent_RenderThread(
 	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Running UpdateSceneCaptureContent_RenderThread.");
 
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
+
+	if (bDeferClear)
+	{
+		// Issue the clear for renderer paths that never write the output.  Must precede the copy and mip passes below.
+		FlushPendingSceneCaptureClear(GraphBuilder, TargetTexture);
+	}
 
 	if (ShadingPath == EShadingPath::Mobile)
 	{
@@ -1594,7 +1634,9 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			// Don't clear the render target when compositing, or in a tiling mode that fills in the render target in multiple passes.
 			const bool bClearRenderTarget = !bIsCompositing && !bEnableOrthographicTiling;
 
-			FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTargetResource->TextureRHI, TEXT("SceneCaptureTexture"));
+			// ForceImmediateFirstBarrier stops RDG hoisting the target to RTV at the start of the capture
+			// graph, which would leave it unreadable by materials that sample it during the scene render.
+			FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTargetResource->TextureRHI, TEXT("SceneCaptureTexture"), ERDGTextureFlags::ForceImmediateFirstBarrier);
 			UpdateSceneCaptureContent_RenderThread(
 				GraphBuilder,
 				Inputs.Renderer,
@@ -1846,7 +1888,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				FRHICopyTextureInfo CopyInfo;
 				CopyInfo.DestSliceIndex = TargetFace;
 
-				FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTarget->TextureRHI, TEXT("SceneCaptureTexture"));
+				// ForceImmediateFirstBarrier stops RDG hoisting the target to CopyDest at the start of the capture graph.
+				FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTarget->TextureRHI, TEXT("SceneCaptureTexture"), ERDGTextureFlags::ForceImmediateFirstBarrier);
 				UpdateSceneCaptureContent_RenderThread(
 					GraphBuilder,
 					Inputs.Renderer,
@@ -2102,7 +2145,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 			FRDGTextureRef OutputTexture;
 			if (TextureRenderTarget)
 			{
-				OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTarget->TextureRHI, TEXT("SceneCaptureTexture"));
+				// ForceImmediateFirstBarrier stops RDG hoisting the target to CopyDest at the start of the capture graph.
+				OutputTexture = RegisterExternalTexture(GraphBuilder, TextureRenderTarget->TextureRHI, TEXT("SceneCaptureTexture"), ERDGTextureFlags::ForceImmediateFirstBarrier);
 			}
 			else
 			{
