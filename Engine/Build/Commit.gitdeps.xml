@@ -117765,6 +117765,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/JavaScriptCore_Verse.LICENSE" Hash="eb2a497844dc9ba03366791d89ca7e18aa91a449" />
     <File Name="Engine/Source/ThirdParty/Licenses/Jinja2_v3.1.2.LICENSE" Hash="fd15cc8d3ad35f27c51fd324e2c1e3958359808d" />
     <File Name="Engine/Source/ThirdParty/Licenses/Json Schema draft-04.license" Hash="124f770841d00b46c1a2c948350cbac9651809d3" />
+    <File Name="Engine/Source/ThirdParty/Licenses/Kimodo-SOMA-RP (model weights)_vv1.1.license" Hash="39989d567df5b1471990a6305b76f27872a8ee3b" />
     <File Name="Engine/Source/ThirdParty/Licenses/KleidiAI_vort.1.24.1.license" Hash="01ef16bbffbd4601c2dd8e56ac7f63f6f1e51f46" />
     <File Name="Engine/Source/ThirdParty/Licenses/L-BFGS-B_v3.0.LICENSE" Hash="bdd2df7022c22b46cb67e327098a78ef60371a3a" />
     <File Name="Engine/Source/ThirdParty/Licenses/LAPJVsp.LICENSE" Hash="384dadc8977e188adc0ee945583acba8898d1b19" />
@@ -154939,6 +154940,7 @@
     <Blob Hash="3993906226484adf8dddcd9e41b4f98db22444ca" Size="4536" PackHash="e19b566904fadf9753489c8505027a671af1fc08" PackOffset="398314" />
     <Blob Hash="3994b4a7568b1f05024c634fae40a3fb26512e58" Size="1079" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="862802" />
     <Blob Hash="39960f2dfd7176a0870654612ec5091b474da130" Size="9408" PackHash="506608b8a3d46b14cc711cc425db8fd2a300aa6f" PackOffset="1534991" />
+    <Blob Hash="39989d567df5b1471990a6305b76f27872a8ee3b" Size="10323" PackHash="7d895d16dfedb316bdfba30818f234b664f21c26" PackOffset="8" />
     <Blob Hash="39990bd991ccaa4f3275fced3e87b0d979d1864b" Size="17208" PackHash="467057a43929923930cbce64a0998bb0e321da78" PackOffset="460352" />
     <Blob Hash="399981f6a2a973ccb01c63b3797ac20c0add7f44" Size="1459982" PackHash="c0be2cb56454ed11480a72432094704a92db7fa0" PackOffset="8" />
     <Blob Hash="3999954576e889403ebd3a87f9e9b70371e4e8fc" Size="495" PackHash="bf8bbe9a0f60332c9177259c22bc0259b6325852" PackOffset="1522677" />
@@ -229687,6 +229689,7 @@
     <Pack Hash="7d7c5967f20cc88f6d87d02dd39937ba4f096f49" Size="20685" CompressedSize="19645" RemotePath="UnrealEngine-43869850" />
     <Pack Hash="7d835133cf8522856cbc833bd4dfbb956ff76451" Size="2097102" CompressedSize="842548" RemotePath="UnrealEngine-53565776" />
     <Pack Hash="7d8912b06a6a45d58ecd04d3dba0af5569639599" Size="65623" CompressedSize="16952" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="7d895d16dfedb316bdfba30818f234b664f21c26" Size="10331" CompressedSize="3987" RemotePath="UnrealEngine-56943834" />
     <Pack Hash="7d89640cc3d558de02809f45c703fced53792803" Size="2146824" CompressedSize="745103" RemotePath="UnrealEngine-51469752" />
     <Pack Hash="7d9b0cd0636c48263251d7066de4daf4b81da37a" Size="9595980" CompressedSize="7587232" RemotePath="UnrealEngine-39772846" />
     <Pack Hash="7da2959249e94af25035afb226f4e44d2ae8a751" Size="538506" CompressedSize="132279" RemotePath="UnrealEngine-25328963" />
