@@ -35,6 +35,15 @@ struct FScopedBulkSelection
 	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData;
 };
 
+/** Scoped object that blocks hierarchy broadcasts until it leaves scope */
+struct FScopedBulkHierarchy
+{
+	FScopedBulkHierarchy(TSharedPtr<FPhysicsAssetEditorSharedData> InSharedData);
+	~FScopedBulkHierarchy();
+
+	TSharedPtr<FPhysicsAssetEditorSharedData> SharedData;
+};
+
 /** 
  * class UPhysicsAssetCollisionPair
  * 
@@ -504,6 +513,9 @@ public:
 
 	/** when true, we dont broadcast every selection change - allows for bulk changes without so much overhead */
 	bool bSuspendSelectionBroadcast;
+
+	/** when true, we dont broadcast every selection change - allows for bulk changes without so much overhead */
+	bool bSuspendHierarchyBroadcast;
 
 	/** Used to prevent recursion with tree hierarchy ... needs to be rewritten! */
 	int32 InsideSelChange;

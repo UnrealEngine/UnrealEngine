@@ -1949,6 +1949,7 @@ void FPhysicsAssetEditor::BindCommands()
 
 void FPhysicsAssetEditor::Mirror()
 {
+	FScopedBulkHierarchy BulkHierarchyNotificationDeferral(SharedData);
 	SharedData->Mirror();
 
 	RecreatePhysicsState();

@@ -254,6 +254,20 @@ FScopedBulkSelection::~FScopedBulkSelection()
 	SharedData->BroadcastSelectionChanged();
 }
 
+// class FScopedBulkHierarchy //
+
+FScopedBulkHierarchy::FScopedBulkHierarchy(TSharedPtr<FPhysicsAssetEditorSharedData> InSharedData)
+	: SharedData(InSharedData)
+{
+	SharedData->bSuspendHierarchyBroadcast = true;
+}
+
+FScopedBulkHierarchy::~FScopedBulkHierarchy()
+{
+	SharedData->bSuspendHierarchyBroadcast = false;
+	SharedData->BroadcastHierarchyChanged();
+}
+
 // class FPhysicsAssetEditorSharedData //
 
 FPhysicsAssetEditorSharedData::FPhysicsAssetEditorSharedData()
@@ -401,7 +415,10 @@ void FPhysicsAssetEditorSharedData::BroadcastSelectionChanged()
 
 void FPhysicsAssetEditorSharedData::BroadcastHierarchyChanged()
 {
-	HierarchyChangedEvent.Broadcast();
+	if(!bSuspendHierarchyBroadcast)
+	{
+		HierarchyChangedEvent.Broadcast();
+	}
 }
 
 void FPhysicsAssetEditorSharedData::BroadcastPreviewChanged()
