@@ -31,7 +31,7 @@ namespace UE::UAF
 		FUAFAnimNodeDescEx InputB;
 
 		// Weight to use to blend between A and B (0: A 1: B)
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableFloat Alpha;
 		
 		UPROPERTY(EditAnywhere, Category = "Node")

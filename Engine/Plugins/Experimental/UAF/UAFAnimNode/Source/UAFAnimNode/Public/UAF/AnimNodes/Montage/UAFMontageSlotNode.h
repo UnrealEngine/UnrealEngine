@@ -28,7 +28,7 @@ namespace UE::UAF
 		FUAFAnimNodeDescEx Input;
 
 		// The name of this slot
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FName SlotName;
 		
 		// FUAFAnimNodeDesc impl

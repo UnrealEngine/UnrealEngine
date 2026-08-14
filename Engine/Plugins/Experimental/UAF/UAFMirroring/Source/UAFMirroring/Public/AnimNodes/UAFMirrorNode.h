@@ -26,11 +26,11 @@ namespace UE::UAF
 		// SETUP PARAMETERS
 		
 		// Whether to perform mirror pass
-		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Mirror"))
+		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Mirror", ShowOnNode))
 		FBindableBool bShouldMirror = true;
 
 		// Data table to map bones/curves/notifies/markers/etc to their mirrored counterpart
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta=(ShowOnNode))
 		TObjectPtr<UMirrorDataTable> MirrorDataTable = nullptr;
 	
 		// FILTER PARAMETERS

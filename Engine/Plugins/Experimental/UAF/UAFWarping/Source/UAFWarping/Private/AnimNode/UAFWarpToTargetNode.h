@@ -37,7 +37,7 @@ struct FUAFWarpToTargetNodeDesc : public FUAFModifierAnimNodeDesc
 	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableTransform RootBoneTransform;
 
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableTransform TargetRootBoneTransform;
 
 	// FUAFAnimNodeData impl

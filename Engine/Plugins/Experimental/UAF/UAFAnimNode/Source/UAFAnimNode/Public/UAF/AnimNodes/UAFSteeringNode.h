@@ -19,10 +19,10 @@ struct FUAFSteeringNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableFloat Alpha = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableQuat TargetOrientation;
 
 	UPROPERTY(EditAnywhere, Category = Properties)

@@ -22,8 +22,8 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		// Name of the cached pose to read in and push onto the eval stack.
-		// This will not be updated at runtime but re-uses the value set at construction time. 
-		UPROPERTY(EditAnywhere, Category = Properties)
+		// This will not be updated at runtime but re-uses the value set at construction time.
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableName CachedPoseName;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

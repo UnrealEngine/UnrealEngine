@@ -31,7 +31,7 @@ namespace UE::UAF
 		FUAFAnimNodeDescEx SourceNode;
 
 		// Whether to compute the additive delta in mesh space (rotation only).
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		bool bMeshSpaceAdditive = false;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

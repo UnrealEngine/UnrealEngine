@@ -119,7 +119,7 @@ namespace UE::UAF
 		TArray<ERigControlType> ExposedPropertyControlTypes;
 
 		// Holds our exposed bindings and their default values (e.g. FBindableBool)
-		UPROPERTY(EditAnywhere, Category = Properties, meta = (FixedLayout))
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (FixedLayout, ShowOnNode))
 		FInstancedPropertyBag InputBindings;
 
 		// Holds our default binding values

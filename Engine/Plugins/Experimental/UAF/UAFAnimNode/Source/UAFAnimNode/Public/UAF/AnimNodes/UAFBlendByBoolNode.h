@@ -23,7 +23,7 @@ namespace UE::UAF
 		 * Bool value used to select between TrueNode and FalseNode.
 		 * Bind to a UAF bool variable at runtime by setting the Binding field.
 		 */
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Meta=(ShowOnNode), Category = Properties)
 		FBindableBool BoolValue;
 
 		// Evaluation Frequency: should we select the appropriate child once at creation time, or every frame.

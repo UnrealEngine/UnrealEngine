@@ -35,8 +35,8 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UAnimSequence> Sequence;
 
-		// Whether to use the asset's default looping behavior or force an override. 
-		UPROPERTY(EditAnywhere, Category = Properties)
+		// Whether to use the asset's default looping behavior or force an override.
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
 		
 		// Start offset in Seconds (this property could perhaps be replaced by a modifier that sets init data, or a "Trim" modifier that also allows modifying the end time)

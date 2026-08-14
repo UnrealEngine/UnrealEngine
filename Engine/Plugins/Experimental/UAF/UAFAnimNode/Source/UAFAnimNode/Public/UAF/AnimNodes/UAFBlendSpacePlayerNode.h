@@ -35,11 +35,11 @@ namespace UE::UAF
 		FBindableObject BlendSpace = FBindableObject(UBlendSpace::StaticClass());
 
 		/** The location on the x-axis to sample. */
-		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "X")
+		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "X", meta = (ShowOnNode))
 		FBindableFloat XAxisSamplePoint = 0.0f;
 
 		/** The location on the y-axis to sample. */
-		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "Y")
+		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "Y", meta = (ShowOnNode))
 		FBindableFloat YAxisSamplePoint = 0.0f;
 
 		/** The time at which we should start playing this blend space. This is normalized in the [0,1] range. */

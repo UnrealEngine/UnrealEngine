@@ -24,8 +24,8 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		// Name to store the cached pose under.
-		// This will not be updated at runtime but re-uses the value set at construction time. 
-		UPROPERTY(EditAnywhere, Category = Properties)
+		// This will not be updated at runtime but re-uses the value set at construction time.
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableName CachedPoseName;
 
 		// If true, keeps the source pose available downstream by pushing it back onto the stack after caching.

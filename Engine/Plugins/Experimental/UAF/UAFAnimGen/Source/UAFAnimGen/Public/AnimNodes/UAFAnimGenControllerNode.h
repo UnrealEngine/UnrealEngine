@@ -28,11 +28,11 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		/** Controller asset used by the node */
-		UPROPERTY(EditAnywhere, Category = "Properties")
+		UPROPERTY(EditAnywhere, Category = "Properties", meta = (ShowOnNode))
 		TObjectPtr<UAnimGenController> Controller;
 
 		/** Control Object taken as input */
-		UPROPERTY(EditAnywhere, Category = "Properties", meta = (BindableStructType = "/Script/AnimGen.AnimGenControlObject"))
+		UPROPERTY(EditAnywhere, Category = "Properties", meta = (BindableStructType = "/Script/AnimGen.AnimGenControlObject", ShowOnNode))
 		FBindableStruct ControlObject;
 
 		/** Control Object Element from Control Object to use as input */

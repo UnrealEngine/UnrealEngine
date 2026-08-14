@@ -80,11 +80,11 @@ struct FUAFStrafeWarpingNodeDesc : public FUAFModifierAnimNodeDesc
 	GENERATED_BODY()
 
 	// Current strength of the skeletal control
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableFloat Alpha = 1.0f;
 
 	// The Orientation to steer towards
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableQuat TargetOrientation;
 	
 	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
@@ -102,7 +102,7 @@ struct FUAFStrafeWarpingNodeDesc : public FUAFModifierAnimNodeDesc
 
 	// Specifies the interpolation speed (in Alpha per second) towards reaching the final warped rotation angle
 	// A value of 0 will cause instantaneous rotation, while a greater value will introduce smoothing
-	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0", ShowOnNode))
 	float RotationInterpSpeed = 10.f;
 
 	// Same as RotationInterpSpeed, but for CounterCompensate smoothing. A value of 0 sample raw root motion.

@@ -20,7 +20,7 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		// The global weight of the layer input.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableFloat LayerNodeWeight = 1.0f;
 
 		UPROPERTY(EditAnywhere, Category = Properties)
@@ -29,7 +29,7 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx LayerNode;
 		
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableObject BlendMask = FBindableObject(::UUAFBlendMask::StaticClass());
 		
 		UPROPERTY(EditAnywhere, Category = Properties)
