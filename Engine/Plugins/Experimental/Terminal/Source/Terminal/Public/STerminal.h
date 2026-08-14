@@ -65,6 +65,7 @@ public:
 	TERMINAL_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	TERMINAL_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	TERMINAL_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	TERMINAL_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	TERMINAL_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	TERMINAL_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
@@ -198,6 +199,8 @@ private:
 	bool bHasFocus = false;
 	bool bSelecting = false;
 	bool bHasSelection = false;
+	bool bRectangularSelection = false;
+	bool bLocalSelectionOwnsMouse = false;
 
 	/** IME (input method) support. Lets the OS IME compose CJK/other text; the committed
 	 *  result is forwarded to the shell as UTF-8. The in-progress (pre-edit) text is shown by

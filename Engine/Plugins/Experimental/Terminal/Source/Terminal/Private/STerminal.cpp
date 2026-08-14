@@ -1177,8 +1177,14 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Forward mouse press to the application when tracking is active.
-	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None)
+	const bool bOverrideMouseTracking = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && MouseEvent.IsAltDown();
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		bLocalSelectionOwnsMouse = false;
+	}
+
+	// Alt+left reserves the gesture for local selection even when the application tracks the mouse.
+	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None && !bOverrideMouseTracking)
 	{
 		if (Session.IsValid())
 		{
@@ -1195,8 +1201,10 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
+		bLocalSelectionOwnsMouse = true;
 		const FIntPoint Cell = PixelToCell(MyGeometry, MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		const double CurrentTime = FPlatformTime::Seconds();
+		bRectangularSelection = MouseEvent.IsAltDown();
 
 		// Detect multi-click (double/triple).
 		if (CurrentTime - LastClickTime < 0.4 && Cell == LastClickCell)
@@ -1212,6 +1220,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 		if (ClickCount == 2)
 		{
+			bRectangularSelection = false;
 			// Double-click: select word.
 			const int32 AbsRow = Cell.Y;
 			int32 WordStart = Cell.X;
@@ -1247,6 +1256,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 		}
 		else if (ClickCount >= 3)
 		{
+			bRectangularSelection = false;
 			// Triple-click: select entire row.
 			const int32 AbsRow = Cell.Y;
 			SelectionAnchor = FIntPoint(0, AbsRow);
@@ -1271,8 +1281,11 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Forward mouse release to the application when tracking is active.
-	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None)
+	const bool bLeftMouseButton = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+	const bool bLocalSelectionOwnsRelease = bLeftMouseButton && bLocalSelectionOwnsMouse;
+
+	// A local selection owns the left-button release that completes its gesture.
+	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None && !bLocalSelectionOwnsRelease)
 	{
 		if (Session.IsValid())
 		{
@@ -1284,10 +1297,18 @@ FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 			else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton) { Button = 2; }
 			SendMouseEvent(Button, Col, Row, true);
 		}
+		if (bLeftMouseButton)
+		{
+			bLocalSelectionOwnsMouse = false;
+		}
+		else if (bLocalSelectionOwnsMouse)
+		{
+			return FReply::Handled();
+		}
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && bSelecting)
+	if (bLeftMouseButton && bSelecting)
 	{
 		bSelecting = false;
 		SelectionAutoScrollDirection = 0;
@@ -1298,19 +1319,24 @@ FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 		else
 		{
 			bHasSelection = false;
+			bRectangularSelection = false;
 		}
+		bLocalSelectionOwnsMouse = false;
 		Invalidate(EInvalidateWidgetReason::Paint);
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
+	if (bLeftMouseButton)
+	{
+		bLocalSelectionOwnsMouse = false;
+	}
 	return FReply::Handled().ReleaseMouseCapture();
 }
 
 FReply STerminal::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Forward mouse motion to the application when any-event tracking (1003) is active,
-	// or button-event tracking (1002) with a button held.
-	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None)
+	// Local selection keeps tracked mouse motion until its left-button gesture ends.
+	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None && !bLocalSelectionOwnsMouse)
 	{
 		// Determine which button is held: 0=left, 1=middle, 2=right, 3=none.
 		int32 HeldButton = 3;
@@ -1426,6 +1452,18 @@ FReply STerminal::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FP
 	return FReply::Handled();
 }
 
+void STerminal::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
+	bSelecting = false;
+	if (!bHasSelection)
+	{
+		bRectangularSelection = false;
+	}
+	bLocalSelectionOwnsMouse = false;
+	SelectionAutoScrollDirection = 0;
+}
+
 FReply STerminal::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
 {
 	bHasFocus = true;
@@ -1461,6 +1499,11 @@ void STerminal::OnFocusLost(const FFocusEvent& InFocusEvent)
 
 	// Clear active drag-selection to avoid ambiguous state.
 	bSelecting = false;
+	if (!bHasSelection)
+	{
+		bRectangularSelection = false;
+	}
+	// Keep local mouse ownership until the captured release arrives.
 	SelectionAutoScrollDirection = 0;
 
 	Invalidate(EInvalidateWidgetReason::Paint);
@@ -1735,6 +1778,15 @@ bool STerminal::IsCellSelected(int32 AbsoluteRow, int32 Column) const
 		return false;
 	}
 
+	if (bRectangularSelection)
+	{
+		const int32 StartRow = FMath::Min(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 EndRow = FMath::Max(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 StartColumn = FMath::Min(SelectionAnchor.X, SelectionActive.X);
+		const int32 EndColumn = FMath::Max(SelectionAnchor.X, SelectionActive.X);
+		return AbsoluteRow >= StartRow && AbsoluteRow <= EndRow && Column >= StartColumn && Column <= EndColumn;
+	}
+
 	// Normalize selection range so Start <= End.
 	FIntPoint Start = SelectionAnchor;
 	FIntPoint End = SelectionActive;
@@ -1773,6 +1825,24 @@ FString STerminal::GetSelectedText() const
 		return FString();
 	}
 
+	if (bRectangularSelection)
+	{
+		const int32 StartRow = FMath::Min(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 EndRow = FMath::Max(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 StartColumn = FMath::Min(SelectionAnchor.X, SelectionActive.X);
+		const int32 EndColumn = FMath::Max(SelectionAnchor.X, SelectionActive.X);
+		FString Result;
+		for (int32 Row = StartRow; Row <= EndRow; ++Row)
+		{
+			if (Row > StartRow)
+			{
+				Result.AppendChar(TEXT('\n'));
+			}
+			Result += Buffer.GetTextInRange(Row, StartColumn, Row, EndColumn);
+		}
+		return Result;
+	}
+
 	FIntPoint Start = SelectionAnchor;
 	FIntPoint End = SelectionActive;
 	if (Start.Y > End.Y || (Start.Y == End.Y && Start.X > End.X))
@@ -1787,6 +1857,7 @@ void STerminal::ClearSelection()
 {
 	bSelecting = false;
 	bHasSelection = false;
+	bRectangularSelection = false;
 	SelectionAutoScrollDirection = 0;
 	SelectionAnchor = FIntPoint(-1, -1);
 	SelectionActive = FIntPoint(-1, -1);

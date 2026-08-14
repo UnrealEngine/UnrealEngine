@@ -101,9 +101,9 @@ public:
 static const TSet<FKey> EmptyPressedButtons;
 
 /** Synthesize a mouse button event at a local pixel position. */
-static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPosition, FKey Button = EKeys::LeftMouseButton, bool bShift = false)
+static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPosition, FKey Button = EKeys::LeftMouseButton, bool bShift = false, bool bAlt = false)
 {
-	FModifierKeysState Modifiers(bShift, bShift, false, false, false, false, false, false, false);
+	FModifierKeysState Modifiers(bShift, bShift, false, false, bAlt, false, false, false, false);
 	return FPointerEvent(
 		0,
 		ScreenPosition,
@@ -392,6 +392,147 @@ void FSTerminalSpec::Define()
 		});
 	});
 
+	Describe("Rectangular Selection", [this]()
+	{
+		It("should select the same column range on each row", [this]()
+		{
+			WriteText(TEXT("ABCDE\r\nFGHIJ\r\nKLMNO"));
+			Terminal->SelectionAnchor = FIntPoint(1, 0);
+			Terminal->SelectionActive = FIntPoint(3, 2);
+			Terminal->bHasSelection = true;
+			Terminal->bRectangularSelection = true;
+
+			TestFalse(TEXT("cell before rectangle"), Terminal->IsCellSelected(1, 0));
+			TestTrue(TEXT("cell in rectangle"), Terminal->IsCellSelected(1, 2));
+			TestFalse(TEXT("cell after rectangle"), Terminal->IsCellSelected(1, 4));
+			TestEqual(TEXT("selected text"), Terminal->GetSelectedText(), FString(TEXT("BCD\nGHI\nLMN")));
+		});
+
+		It("should normalize a reverse drag", [this]()
+		{
+			WriteText(TEXT("ABCDE\r\nFGHIJ\r\nKLMNO"));
+			Terminal->SelectionAnchor = FIntPoint(3, 2);
+			Terminal->SelectionActive = FIntPoint(1, 0);
+			Terminal->bHasSelection = true;
+			Terminal->bRectangularSelection = true;
+
+			TestEqual(TEXT("selected text"), Terminal->GetSelectedText(), FString(TEXT("BCD\nGHI\nLMN")));
+		});
+
+		It("should clear rectangular mode after Alt+click", [this]()
+		{
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+
+			TestFalse(TEXT("rectangular selection"), Terminal->bRectangularSelection);
+		});
+
+		It("should suppress mouse tracking for Alt+double-click", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+
+			TestEqual(TEXT("no mouse tracking bytes"), FakeSession->WrittenBytes.Num(), 0);
+		});
+
+		It("should preserve mouse tracking for Alt+right-click", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::RightMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::RightMouseButton, false, true));
+
+			const TArray<uint8> Expected = { 0x1B, '[', 'M', 34, 33, 33, 0x1B, '[', 'M', 35, 33, 33 };
+			TestEqual(TEXT("mouse tracking bytes"), FakeSession->WrittenBytes, Expected);
+		});
+
+		It("should keep local selection active after a tracked right-click", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D StartPosition(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+			const FVector2D EndPosition(2.5f * Terminal->CellWidth, 1.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(StartPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(EndPosition, EKeys::RightMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition, EKeys::RightMouseButton, false, true));
+
+			TestTrue(TEXT("selection remains active"), Terminal->bSelecting);
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+			TestFalse(TEXT("selection completes on left release"), Terminal->bSelecting);
+		});
+
+		It("should complete local selection when mouse tracking starts during the drag", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D StartPosition(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+			const FVector2D EndPosition(2.5f * Terminal->CellWidth, 1.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(StartPosition));
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(EndPosition));
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition));
+
+			TestFalse(TEXT("selection completes"), Terminal->bSelecting);
+			TestTrue(TEXT("selection remains available"), Terminal->bHasSelection);
+			TestEqual(TEXT("no mouse tracking bytes"), FakeSession->WrittenBytes.Num(), 0);
+		});
+
+		It("should suppress a tracked release after focus loss", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnFocusLost(FFocusEvent());
+			TestTrue(TEXT("local mouse ownership retained"), Terminal->bLocalSelectionOwnsMouse);
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+
+			TestEqual(TEXT("no mouse tracking bytes"), FakeSession->WrittenBytes.Num(), 0);
+			TestFalse(TEXT("local mouse ownership cleared"), Terminal->bLocalSelectionOwnsMouse);
+		});
+
+		It("should restore mouse tracking after capture loss", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseCaptureLost(FCaptureLostEvent());
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(Position));
+
+			TestFalse(TEXT("local mouse ownership cleared"), Terminal->bLocalSelectionOwnsMouse);
+			TestFalse(TEXT("selection cancelled"), Terminal->bSelecting);
+			TestTrue(TEXT("mouse tracking resumed"), FakeSession->WrittenBytes.Num() > 0);
+		});
+	});
+
 	Describe("ClearSelection", [this]()
 	{
 		It("should reset all selection state", [this]()
@@ -400,12 +541,14 @@ void FSTerminalSpec::Define()
 			Terminal->SelectionActive = FIntPoint(3, 4);
 			Terminal->bHasSelection = true;
 			Terminal->bSelecting = true;
+			Terminal->bRectangularSelection = true;
 			Terminal->SelectionAutoScrollDirection = 3;
 
 			Terminal->ClearSelection();
 
 			TestFalse(TEXT("bHasSelection"), Terminal->bHasSelection);
 			TestFalse(TEXT("bSelecting"), Terminal->bSelecting);
+			TestFalse(TEXT("bRectangularSelection"), Terminal->bRectangularSelection);
 			TestEqual(TEXT("auto-scroll cleared"), Terminal->SelectionAutoScrollDirection, 0);
 			TestEqual(TEXT("anchor reset"), Terminal->SelectionAnchor, FIntPoint(-1, -1));
 			TestEqual(TEXT("active reset"), Terminal->SelectionActive, FIntPoint(-1, -1));
@@ -525,6 +668,23 @@ void FSTerminalSpec::Define()
 
 			TestTrue(TEXT("has selection"), Terminal->bHasSelection);
 			TestTrue(TEXT("spans multiple rows"), Terminal->SelectionAnchor.Y != Terminal->SelectionActive.Y);
+		});
+
+		It("should start rectangular selection with Alt+drag", [this]()
+		{
+			WriteText(TEXT("ABCDE\r\nFGHIJ\r\nKLMNO"));
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D StartPosition(1.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+			const FVector2D EndPosition(3.5f * Terminal->CellWidth, 2.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(StartPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+
+			TestTrue(TEXT("rectangular selection"), Terminal->bRectangularSelection);
+			TestTrue(TEXT("has selection"), Terminal->bHasSelection);
+			TestEqual(TEXT("selected text"), Terminal->GetSelectedText(), FString(TEXT("BCD\nGHI\nLMN")));
 		});
 	});
 
