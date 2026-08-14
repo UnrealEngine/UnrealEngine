@@ -570,11 +570,17 @@ TArray<FNetToken> FNetTokenStore::GetAllNetTokens() const
 	const FNetTokenStoreState* TokenStoreState = GetLocalNetTokenStoreState();
 	for (const TTuple<FName, TUniquePtr<FNetTokenDataStore>>& TokenDataStore : TokenDataStores)
 	{
-		const uint32 TypeId = TokenDataStore.Get<1>()->GetTypeId();
+		const TUniquePtr<FNetTokenDataStore>& DataStore = TokenDataStore.Get<1>();
+		if (!DataStore)
+		{
+			continue;
+		}
+
+		const uint32 TypeId = DataStore->GetTypeId();
 		const uint32 NumTokensForType = TokenStoreState->TokenInfoArray[TypeId].Num();
 		if (NumTokensForType > 1)
 		{
-			Result.Append(MakeArrayView(&TokenDataStore.Get<1>()->StoredTokens[1], NumTokensForType - 1));
+			Result.Append(MakeArrayView(&DataStore->StoredTokens[1], NumTokensForType - 1));
 		}
 	}
 
