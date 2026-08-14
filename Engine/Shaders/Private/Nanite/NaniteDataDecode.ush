@@ -489,7 +489,11 @@ bool IsValidAssemblyTransformIndex(uint Index)
 
 bool IsAssemblyPartCluster(FVisibleCluster VisibleCluster)
 {
+#if NANITE_USE_RAYTRACING_UNIFORM_BUFFER
+	return IsValidHierarchyAssemblyTransformIndex(VisibleCluster.AssemblyTransformIndex);
+#else // !NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 	return IsValidAssemblyTransformIndex(VisibleCluster.AssemblyTransformIndex);
+#endif // !NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 }
 
 FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPageHeader PageHeader, uint PageBaseAddress, uint LocalClusterIndex, uint ClusterType)
@@ -1239,9 +1243,10 @@ float4x4 LoadNaniteHierarchyAssemblyTransform(uint HierarchyBufferOffset, uint T
 #endif
 }
 
+#if !NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 float4x4 LoadNaniteAssemblyTransform(uint TransformIndex)
 {
-#if (NANITE_USE_ASSEMBLY_TRANSFORMS && !NANITE_USE_RAYTRACING_UNIFORM_BUFFER)
+#if (NANITE_USE_ASSEMBLY_TRANSFORMS)
 	const uint BufferAddress = TransformIndex * (uint)sizeof(float3x4);
 	const float3x4 TransposedTransform = AssemblyTransforms.Load<float3x4>(BufferAddress);
 	return transpose(float4x4(
@@ -1259,6 +1264,7 @@ float4x4 LoadNaniteAssemblyTransform(uint TransformIndex)
 	);
 #endif
 }
+#endif // !NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 
 float4x4 InverseNaniteAssemblyTransform(float4x4 Input)
 {
