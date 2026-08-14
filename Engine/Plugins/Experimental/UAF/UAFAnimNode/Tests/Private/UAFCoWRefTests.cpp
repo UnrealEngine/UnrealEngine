@@ -6,6 +6,7 @@
 #include "UAF/UAFCoWRef.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <type_traits>
 
 namespace
 {
@@ -35,7 +36,11 @@ namespace
 			: Counters(Other.Counters)
 			, Value(Other.Value)
 		{
-			Counters->NumCopyConstructions++;
+			// Guarded like the destructor is, so that copying a moved-from husk stays well defined
+			if (Counters != nullptr)
+			{
+				Counters->NumCopyConstructions++;
+			}
 		}
 
 		FCoWTrackedValue(FCoWTrackedValue&& Other)
@@ -57,6 +62,29 @@ namespace
 		FCoWCounters* Counters = nullptr;
 		int32 Value = 0;
 	};
+
+	// Detects whether a mutable accessor is callable on a given value category. Naming a deleted function
+	// inside decltype is a substitution failure, so the deleted rvalue overloads select the false case.
+	template<typename RefType, typename = void>
+	struct TCoWRefHasGetMutable : std::false_type {};
+
+	template<typename RefType>
+	struct TCoWRefHasGetMutable<RefType, std::void_t<decltype(std::declval<RefType>().GetMutable())>> : std::true_type {};
+
+	template<typename RefType, typename = void>
+	struct TCoWRefHasTryGetMutable : std::false_type {};
+
+	template<typename RefType>
+	struct TCoWRefHasTryGetMutable<RefType, std::void_t<decltype(std::declval<RefType>().TryGetMutable())>> : std::true_type {};
+
+	using FTestCoWRef = UE::UAF::TUAFCoWRef<FCoWTestValue>;
+
+	// Write access is available on lvalues but deleted on rvalues, so a write through a temporary cannot
+	// be silently discarded along with the memory that temporary owns
+	static_assert(TCoWRefHasGetMutable<FTestCoWRef&>::value, "GetMutable() must be callable on an lvalue CoW ref");
+	static_assert(!TCoWRefHasGetMutable<FTestCoWRef&&>::value, "GetMutable() must be deleted on an rvalue CoW ref");
+	static_assert(TCoWRefHasTryGetMutable<FTestCoWRef&>::value, "TryGetMutable() must be callable on an lvalue CoW ref");
+	static_assert(!TCoWRefHasTryGetMutable<FTestCoWRef&&>::value, "TryGetMutable() must be deleted on an rvalue CoW ref");
 }
 
 // ---------------------------------------------------------------------------
@@ -285,14 +313,13 @@ TEST_CASE("TUAFCoWRef.CopyCtorDoesNotCopyValue", "[UAF][UAFAnimNode][unit][MustP
 	CHECK_EQUAL(Source.Get().Value, 1);
 }
 
-TEST_CASE("TUAFCoWRef.CopyCtorForceMutablePerformsCopyOnWrite", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyCtorGetMutablePerformsCopyOnWrite", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
 	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{10});
 	TUAFCoWRef<FCoWTestValue> Copy(Source);
 
-	Copy.ForceMutable();
 	Copy.GetMutable().Value = 999;
 
 	CHECK(Copy.IsMutable());
@@ -597,27 +624,7 @@ TEST_CASE("TUAFCoWRef.GetMutableAllowsMutation", "[UAF][UAFAnimNode][unit][MustP
 	CHECK_EQUAL(Ref.Get().Value, 42);
 }
 
-// ---------------------------------------------------------------------------
-// TUAFCoWRef::ForceMutable
-// ---------------------------------------------------------------------------
-
-TEST_CASE("TUAFCoWRef.ForceMutableAlreadyMutableIsNoOp", "[UAF][UAFAnimNode][unit][MustPass]")
-{
-	using namespace UE::UAF;
-
-	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{5});
-
-	REQUIRE(Ref.IsMutable());
-	REQUIRE(Ref.IsUnique());
-
-	Ref.ForceMutable();
-
-	CHECK(Ref.IsMutable());
-	CHECK(Ref.IsUnique());
-	CHECK_EQUAL(Ref.Get().Value, 5);
-}
-
-TEST_CASE("TUAFCoWRef.ForceMutableImmutableNonUniqueCopiesValue", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.GetMutableImmutableNonUniquePerformsCopyOnWrite", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
@@ -627,25 +634,152 @@ TEST_CASE("TUAFCoWRef.ForceMutableImmutableNonUniqueCopiesValue", "[UAF][UAFAnim
 	REQUIRE(!Ref.IsMutable());
 	REQUIRE(!Ref.IsUnique());
 
-	Ref.ForceMutable();
+	Ref.GetMutable().Value = 999;
 
+	// The reference now points at a fresh value it owns, and the one we forked away from is untouched
 	CHECK(Ref.IsMutable());
 	CHECK(Ref.IsUnique());
-	CHECK_EQUAL(Ref.Get().Value, 100);
+	CHECK_EQUAL(Ref.Get().Value, 999);
+	CHECK_EQUAL(OriginalValue.Value, 100);
 }
 
-TEST_CASE("TUAFCoWRef.ForceMutableImmutableNonUniqueDoesNotAffectOriginal", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.GetMutableOnShallowCopyDoesNotAffectSource", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
-	FCoWTestValue OriginalValue{200};
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{10});
+	TUAFCoWRef<FCoWTestValue> Copy = Source;
+
+	REQUIRE(!Copy.IsMutable());
+
+	Copy.GetMutable().Value = 999;
+
+	CHECK_EQUAL(Source.Get().Value, 10);
+	CHECK_EQUAL(Copy.Get().Value, 999);
+}
+
+TEST_CASE("TUAFCoWRef.GetMutableAlreadyMutableDoesNotCopy", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters Counters;
+	TUAFCoWRef<FCoWTrackedValue> Ref = TUAFCoWRef<FCoWTrackedValue>::MakeFrom(FCoWTrackedValue(&Counters, 1));
+
+	const FCoWTrackedValue* ValuePtrBefore = &Ref.Get();
+
+	Ref.GetMutable().Value = 2;
+
+	CHECK_EQUAL(Counters.NumCopyConstructions, 0);
+	CHECK_EQUAL(&Ref.Get(), ValuePtrBefore);
+}
+
+TEST_CASE("TUAFCoWRef.GetMutableImmutableNonUniqueCopiesValueOnlyOnce", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters Counters;
+	FCoWTrackedValue OriginalValue(&Counters, 1);
+	TUAFCoWRef<FCoWTrackedValue> Ref = TUAFCoWRef<FCoWTrackedValue>::MakeImmutable(&OriginalValue);
+
+	// The first call upgrades the reference, so subsequent ones are free
+	Ref.GetMutable().Value = 2;
+	Ref.GetMutable().Value = 3;
+
+	CHECK_EQUAL(Counters.NumCopyConstructions, 1);
+	CHECK_EQUAL(Ref.Get().Value, 3);
+}
+
+TEST_CASE("TUAFCoWRef.GetMutableRelocatesTheValueAwayFromEarlierReferences", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	// Pins the rule callers must follow: a Copy-on-Write repoints the reference at a fresh value, so
+	// anything acquired from Get() beforehand keeps observing the pre-copy one and misses later writes
+	FCoWTestValue OriginalValue{100};
 	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(&OriginalValue);
 
-	Ref.ForceMutable();
+	const FCoWTestValue* ValuePtrBefore = &Ref.Get();
+
 	Ref.GetMutable().Value = 999;
 
-	CHECK_EQUAL(OriginalValue.Value, 200);
-	CHECK_EQUAL(Ref.Get().Value, 999);
+	CHECK(&Ref.Get() != ValuePtrBefore);
+	CHECK_EQUAL(ValuePtrBefore->Value, 100);
+}
+
+// ---------------------------------------------------------------------------
+// TUAFCoWRef::TryGetMutable
+// ---------------------------------------------------------------------------
+
+TEST_CASE("TUAFCoWRef.TryGetMutableMutableReturnsValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{7});
+
+	FCoWTestValue* ValuePtr = Ref.TryGetMutable();
+
+	REQUIRE(ValuePtr != nullptr);
+	CHECK_EQUAL(ValuePtr, &Ref.Get());
+}
+
+TEST_CASE("TUAFCoWRef.TryGetMutableAllowsMutation", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{0});
+
+	FCoWTestValue* ValuePtr = Ref.TryGetMutable();
+	REQUIRE(ValuePtr != nullptr);
+	ValuePtr->Value = 42;
+
+	CHECK_EQUAL(Ref.Get().Value, 42);
+}
+
+TEST_CASE("TUAFCoWRef.TryGetMutableMutableDoesNotCopy", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters Counters;
+	TUAFCoWRef<FCoWTrackedValue> Ref = TUAFCoWRef<FCoWTrackedValue>::MakeFrom(FCoWTrackedValue(&Counters, 1));
+
+	CHECK(Ref.TryGetMutable() != nullptr);
+	CHECK_EQUAL(Counters.NumCopyConstructions, 0);
+}
+
+TEST_CASE("TUAFCoWRef.TryGetMutableImmutableReturnsNull", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWTestValue OriginalValue{42};
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(&OriginalValue);
+
+	CHECK(Ref.TryGetMutable() == nullptr);
+}
+
+TEST_CASE("TUAFCoWRef.TryGetMutableShallowCopyReturnsNull", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{1});
+	TUAFCoWRef<FCoWTestValue> Copy = Source;
+
+	CHECK(Copy.TryGetMutable() == nullptr);
+}
+
+TEST_CASE("TUAFCoWRef.TryGetMutableImmutableDoesNotUpgradeOrCopy", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters Counters;
+	FCoWTrackedValue OriginalValue(&Counters, 1);
+	TUAFCoWRef<FCoWTrackedValue> Ref = TUAFCoWRef<FCoWTrackedValue>::MakeImmutable(&OriginalValue);
+
+	REQUIRE(Ref.TryGetMutable() == nullptr);
+
+	// Failing to grant write access must leave the reference exactly as it was
+	CHECK(!Ref.IsMutable());
+	CHECK(!Ref.IsUnique());
+	CHECK_EQUAL(Counters.NumCopyConstructions, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -680,7 +814,7 @@ TEST_CASE("FindMutableCoWRef.ReturnsArg1WhenOnlyArg1IsMutable", "[UAF][UAFAnimNo
 	CHECK_EQUAL(&Result.Get(), &Value1);
 }
 
-TEST_CASE("FindMutableCoWRef.BothImmutableNonUniqueForceMutatesArg1", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FindMutableCoWRef.BothImmutableNonUniqueSelectsArg1", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
@@ -691,7 +825,26 @@ TEST_CASE("FindMutableCoWRef.BothImmutableNonUniqueForceMutatesArg1", "[UAF][UAF
 
 	TUAFCoWRef<FCoWTestValue>& Result = FindMutableCoWRef(Ref0, Ref1);
 
+	// Selecting a candidate must not upgrade it, the Copy-on-Write is still deferred to the first write
+	CHECK_EQUAL(&Result.Get(), &Value1);
+	CHECK(!Result.IsMutable());
+	CHECK(!Result.IsUnique());
+}
+
+TEST_CASE("FindMutableCoWRef.SelectedRefUpgradesOnFirstWrite", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWTestValue Value0{10};
+	FCoWTestValue Value1{20};
+	TUAFCoWRef<FCoWTestValue> Ref0 = TUAFCoWRef<FCoWTestValue>::MakeImmutable(&Value0);
+	TUAFCoWRef<FCoWTestValue> Ref1 = TUAFCoWRef<FCoWTestValue>::MakeImmutable(&Value1);
+
+	TUAFCoWRef<FCoWTestValue>& Result = FindMutableCoWRef(Ref0, Ref1);
+	Result.GetMutable().Value = 999;
+
 	CHECK(Result.IsMutable());
 	CHECK(Result.IsUnique());
-	CHECK_EQUAL(Result.Get().Value, Value1.Value);
+	CHECK_EQUAL(Result.Get().Value, 999);
+	CHECK_EQUAL(Value1.Value, 20);
 }

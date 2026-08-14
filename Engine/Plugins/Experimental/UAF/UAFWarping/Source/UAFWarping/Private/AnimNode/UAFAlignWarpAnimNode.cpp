@@ -132,7 +132,7 @@ void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator
 	const FTransform CurrentRootBoneTransform = BlendedWarpAlignErrorTransform * WantedRootBoneTransform;
 
 	const FTransform RootMotionTransform = CurrentRootBoneTransform.GetRelativeTransform(RootBoneTransform);
-	Map->SetValue(SetIndex, FBoneTransformAnimationAttribute{ RootMotionTransform });
+	Map->SetValue(SetIndex, FTransformAnimationAttribute{ RootMotionTransform });
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())

@@ -66,10 +66,10 @@ namespace UE::UAF
 		if (bMeshSpaceAdditive)
 		{
 			// Convert both inputs to mesh rotation space before computing the additive delta
-			BaseInput.ForceMutable();
-			SourceInput.ForceMutable();
-			Transformers::FBoneSpace::LocalToMeshRotation(BaseInput.GetMutable(), BaseInput.GetMutable());
-			Transformers::FBoneSpace::LocalToMeshRotation(SourceInput.GetMutable(), SourceInput.GetMutable());
+			FPoseValueBundle& Base = BaseInput.GetMutable();
+			FPoseValueBundle& Source = SourceInput.GetMutable();
+			Transformers::FBoneSpace::LocalToMeshRotation(Base, Base);
+			Transformers::FBoneSpace::LocalToMeshRotation(Source, Source);
 		}
 
 		FPoseValueBundleStack Output(Evaluator.GetActiveNamedSet());

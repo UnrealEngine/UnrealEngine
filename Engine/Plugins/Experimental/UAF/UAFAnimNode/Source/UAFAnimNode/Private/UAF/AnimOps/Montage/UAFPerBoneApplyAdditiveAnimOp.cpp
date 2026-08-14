@@ -41,11 +41,7 @@ namespace UE::UAF
 		FPoseValueBundleCoWRef AdditiveInput = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
 
-		// The base is written in-place when the additive is applied, so ensure we have an owning mutable copy.
-		BaseInput.ForceMutable();
-
 		const FPoseValueBundle& Additive = AdditiveInput.Get();
-		FPoseValueBundle& Base = BaseInput.GetMutable();
 
 		// If the additive is not relevant or empty, we simply fall back to the base pose
 		if (!FAnimWeight::IsRelevant(UniformWeight) || Additive.IsEmpty())
@@ -62,11 +58,13 @@ namespace UE::UAF
 			return;
 		}
 
+		// The base is written in-place when the additive is applied
+		FPoseValueBundle& Base = BaseInput.GetMutable();
+
 		// If the base is empty init it with default values
 		if (Base.IsEmpty())
 		{
-			check(BaseInput.IsMutable());
-			BaseInput.GetMutable().InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			Base.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			UE_LOGF(LogAnimation, Warning, "FUAFPerBoneApplyAdditiveAnimOp::EvaluateValues - The base input is empty. Will use a ref pose instead.");
 		}

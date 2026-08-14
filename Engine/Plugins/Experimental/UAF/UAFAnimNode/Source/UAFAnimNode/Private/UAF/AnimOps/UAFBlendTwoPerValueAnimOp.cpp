@@ -135,27 +135,28 @@ namespace UE::UAF
 			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			UpdatePerValueWeights(Evaluator);
-			
+
 			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+			FPoseValueBundle& Output = OutputRef.GetMutable();
 
 			if (PerValueWeights.IsSet() && !PerValueWeights->IsEmpty())
 			{
 				if (BlendProfile)
 				{
-					Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, *PerValueWeights, GlobalEasedWeightB, 1.0f, OutputRef.GetMutable());
+					Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, *PerValueWeights, GlobalEasedWeightB, 1.0f, Output);
 				}
 				else
 				{
 					check(BlendMask);
-					Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, *PerValueWeights, 1.0f, GlobalEasedWeightB, OutputRef.GetMutable());
+					Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, *PerValueWeights, 1.0f, GlobalEasedWeightB, Output);
 				}
 			}
 			else
 			{
-				Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, GlobalEasedWeightB, OutputRef.GetMutable());
+				Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, GlobalEasedWeightB, Output);
 			}
 
-			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
+			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), Output);
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 		}

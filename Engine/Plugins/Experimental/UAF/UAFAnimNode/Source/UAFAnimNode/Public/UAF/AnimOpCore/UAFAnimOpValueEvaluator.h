@@ -116,6 +116,10 @@ namespace UE::UAF
 		UE_API FUAFAnimOpValueEvaluator(UObject* HostObject, FUAFAnimOpValueEvaluationContext&& RootContext, int32 CurrentLOD);
 
 		// Returns the evaluation stack for value bundles
+		// Entries are Copy-on-Write references, so write access to an entry is not write access to the pose it
+		// references, and PeekMutable() costs nothing by itself. Only TUAFCoWRef::GetMutable() can fork a pose
+		// away from the value it shares. Prefer Peek() when an op only reads, so that the reference it hands
+		// back cannot be written through at all
 		[[nodiscard]] TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack();
 		[[nodiscard]] const TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack() const;
 
