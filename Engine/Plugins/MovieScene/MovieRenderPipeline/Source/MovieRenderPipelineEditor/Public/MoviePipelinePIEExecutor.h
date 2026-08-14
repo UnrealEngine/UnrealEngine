@@ -88,7 +88,7 @@ protected:
 	//~ End UMoviePipelineLinearExecutorBase interface
 
 	//~ Begin UMoviePipelineExecutorBase interface
-	virtual bool GetSupportsPostRenderActions_Implementation() override;
+	UE_API virtual bool GetSupportsPostRenderActions_Implementation() override;
 	//~ End UMoviePipelineExecutorBase interface
 	
 	/**
