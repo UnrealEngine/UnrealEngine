@@ -906,7 +906,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		TSharedPtr<FTestItemBase> PluginItem = PluginItems.FindRef(PluginName);
 		if (!PluginItem.IsValid())
 		{
-			PluginItem = MakeShared<FPluginItem>(PluginName, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(PluginName), true);
+			PluginItem = MakeShared<FPluginItem>(PluginName, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(PluginName), true, OwnerConfig);
 			PluginItems.Add(PluginName, PluginItem.ToSharedRef());
 		}
 
@@ -942,7 +942,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		}
 		else
 		{
-			RootItems.Add(MakeShared<FPluginItem>(RegisteredParent, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(RegisteredParent), true));
+			RootItems.Add(MakeShared<FPluginItem>(RegisteredParent, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(RegisteredParent), true, ConfigsByParent.Find(RegisteredParent)));
 		}
 	}
 
@@ -970,7 +970,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 		const EPluginMountState State = ParentMountStates.FindChecked(Pair.Key);
 
-		TSharedPtr<FPluginItem> ParentItem = MakeShared<FPluginItem>(Pair.Key, State, ParentRef, bAllEntryRefsLocal);
+		TSharedPtr<FPluginItem> ParentItem = MakeShared<FPluginItem>(Pair.Key, State, ParentRef, bAllEntryRefsLocal, &Pair.Value);
 		ParentItem->SetCompanionEntries(ModularTestViewModel::Private::MakeCompanionEntryStrings(Pair.Value));
 		ApplyCachedLoadability(*ParentItem, Pair.Value, VersePathToName);
 		RootItems.Add(ParentItem);

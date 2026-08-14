@@ -185,9 +185,56 @@ namespace ModularTestItems::Private
 		}
 		return TEXT("Unknown");
 	}
+
+	FString DescribeTestConfigEntry(const FModularTestConfigEntry& Entry)
+	{
+		FString Description = Entry.TestPlugin.ToString();
+
+		if (!Entry.Suites.IsEmpty())
+		{
+			Description += FString::Printf(TEXT(" (suites: %ls)"), *FString::Join(Entry.Suites, TEXT(", ")));
+		}
+
+		if (!Entry.TagFilter.IsEmpty())
+		{
+			Description += FString::Printf(TEXT(" [tags: %ls]"), *Entry.TagFilter);
+		}
+
+		if (!Entry.DependsOnCompanion.IsEmpty())
+		{
+			Description += FString::Printf(TEXT(" (after %ls)"), *Entry.DependsOnCompanion.ToString());
+		}
+
+		return Description;
+	}
+
+	TArray<FString> BuildTestConfigEntries(const FModularTestConfig* Config)
+	{
+		TArray<FString> Entries;
+
+		if (Config == nullptr)
+		{
+			return Entries;
+		}
+
+		for (const FModularTestConfigEntry& Entry : Config->Entries)
+		{
+			Entries.Add(DescribeTestConfigEntry(Entry));
+		}
+
+		return Entries;
+	}
 }
 
-FPluginItem::FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal)
+namespace ModularTestItems
+{
+	FString DescribeTestConfigEntryForTest(const FModularTestConfigEntry& Entry)
+	{
+		return Private::DescribeTestConfigEntry(Entry);
+	}
+}
+
+FPluginItem::FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal, const FModularTestConfig* InConfig)
 {
 	PluginName = InPluginName;
 	DisplayName = InPluginName;
@@ -196,6 +243,7 @@ FPluginItem::FPluginItem(const FString& InPluginName, EPluginMountState InMountS
 	PriorMountState = InMountState;
 	bAllEntryRefsLocal = bInAllEntryRefsLocal;
 	Details = FPluginDetails { .PluginName = InPluginName, .MountRef = InRef.ToString(), .MountState = ModularTestItems::Private::MountStateToDisplayString(InMountState) };
+	Details.TestConfigEntries = ModularTestItems::Private::BuildTestConfigEntries(InConfig);
 	bChecked = true;
 }
 

@@ -29,6 +29,9 @@ struct FPluginDetails
 
 	UPROPERTY(VisibleAnywhere, Category = "Plugin")
 	TArray<FString> CompanionEntries;
+
+	UPROPERTY(VisibleAnywhere, Category = "Test Config", meta = (ToolTip = "One line per TestConfig entry (companion, suite allow-list, tag filter, dependency chain); empty when this plugin has no discoverable TestConfig"))
+	TArray<FString> TestConfigEntries;
 };
 
 USTRUCT(BlueprintType, MinimalAPI)

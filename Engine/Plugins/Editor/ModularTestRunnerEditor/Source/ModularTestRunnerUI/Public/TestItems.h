@@ -89,6 +89,12 @@ private:
 	static uint64 CheckStateRevision;
 };
 
+namespace ModularTestItems
+{
+	// Test seam: formats one TestConfig entry the same way the plugin details panel does, without requiring a discovered plugin or the registry.
+	MODULARTESTRUNNERUI_API FString DescribeTestConfigEntryForTest(const FModularTestConfigEntry& Entry);
+}
+
 // What a mount could achieve for this plugin, computed before any attempt; orthogonal to EPluginMountState.
 enum class EPluginLoadability : uint8
 {
@@ -101,7 +107,7 @@ enum class EPluginLoadability : uint8
 class FPluginItem : public FTestItemBase
 {
 public:
-	MODULARTESTRUNNERUI_API FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal);
+	MODULARTESTRUNNERUI_API FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal, const FModularTestConfig* InConfig = nullptr);
 
 	virtual EItemType GetType() override { return Plugin; }
 	MODULARTESTRUNNERUI_API virtual FName GetPathKey() const override;

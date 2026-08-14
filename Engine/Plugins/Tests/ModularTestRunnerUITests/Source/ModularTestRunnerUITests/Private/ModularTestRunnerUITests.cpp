@@ -2088,6 +2088,43 @@ void UModularTestRunnerUIRunSpec::Define()
 		});
 	});
 
+	Describe(TEXT("PluginTestConfigDetails"), [this]()
+	{
+		// Real .testconfig.json files are all UEFN-project-scoped and need -MTFProject= to discover, so the registry-integration path has no hermetic coverage here.
+		It(TEXT("TestConfigEntries_EmptyWhenPluginHasNoTestConfig"), [this]()
+		{
+			const TSharedPtr<FTestItemBase> Plugin = MakePlugin(TEXT("NoSuchPluginHasATestConfig"), EPluginMountState::Mounted, true);
+			const FPluginItem& PluginItem = static_cast<const FPluginItem&>(*Plugin);
+			const FPluginDetails Details = PluginItem.GetDetails();
+
+			TEST_ASSERT_TRUE(TEXT("A plugin with no TestConfig yields an empty entry list"), Details.TestConfigEntries.IsEmpty());
+		});
+
+		// DescribeTestConfigEntry is a pure formatter over a synthetic entry, so these two cover the formatting itself hermetically.
+		It(TEXT("DescribeTestConfigEntry_FormatsCompanionSuitesTagsAndDependency"), [this]()
+		{
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("MyTestCompanion"));
+			Entry.Suites = { TEXT("SuiteA"), TEXT("SuiteB") };
+			Entry.TagFilter = TEXT("+Smoke");
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("EarlierCompanion"));
+
+			const FString Description = ModularTestItems::DescribeTestConfigEntryForTest(Entry);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("Formats companion, suites, tag filter, and dependency in one line"), Description, TEXT("MyTestCompanion (suites: SuiteA, SuiteB) [tags: +Smoke] (after EarlierCompanion)"));
+		});
+
+		It(TEXT("DescribeTestConfigEntry_OmitsOptionalSectionsWhenUnset"), [this]()
+		{
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("MyTestCompanion"));
+
+			const FString Description = ModularTestItems::DescribeTestConfigEntryForTest(Entry);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A top-level entry with no suite/tag/dependency restrictions is just the companion name"), Description, TEXT("MyTestCompanion"));
+		});
+	});
+
 	Describe(TEXT("ClearResults"), [this]()
 	{
 		It(TEXT("ClearResults_CascadesAndResetsLifecycle"), [this]()
