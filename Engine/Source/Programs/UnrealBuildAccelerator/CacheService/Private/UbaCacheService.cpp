@@ -105,6 +105,12 @@ namespace uba
 			append("]}");
 		}
 
+		void Clear()
+		{
+			SCOPED_FUTEX(m_lock, lock);
+			m_count = 0;
+		}
+
 	private:
 		static constexpr u32 HistorySize = 100;
 		struct Entry { u64 time = 0; bool isError = false; char text[1536] = { 0 }; };
@@ -711,6 +717,7 @@ namespace uba
 			StringBuffer<512> tableDesc;
 			tableDesc.Appendf(TC("When a bucket's cas key table reaches this, maintenance reduces that bucket's expiration until the table shrinks (see Expiration column in buckets table). The hard limit is the absolute size the table cannot grow past (path table hard limit is %s)"), BytesToText(PathTableMaxSize).str);
 			add(TC("Bucket key table max"), v.Clear().Appendf(TC("%s (hard limit %s)"), BytesToText(cacheInfo.bucketCasTableMaxSize).str, BytesToText(CasKeyTableMaxSize).str).data, tableDesc.data);
+			add(TC("Max metadata"), v.Clear().AppendValue(cacheInfo.maxMetadataCount).data, TC("Max number of server-wide key/value metadata entries; least recently used entries are dropped past this"));
 			add(TC("Bucket max metadata"), v.Clear().AppendValue(cacheInfo.bucketMaxMetadataCount).data, TC("Max number of metadata strings kept per bucket; oldest is dropped when a new one is added past this"));
 			add(TC("Store compressed"), onOff(storeCompressed), TC("Cas files are stored compressed on disk"));
 			add(TC("Maintenance"), onOff(maintenanceEnabled), TC("Periodic maintenance: expiration, overflow handling and save"));
@@ -870,6 +877,13 @@ namespace uba
 						maxCount = Max(1u, Min(100u, u32(strtoul(query, nullptr, 10))));
 					response.SetContentType("application/json");
 					logWriter.WriteJson(response.body, maxCount);
+					return;
+				}
+				if (strcmp(path, "/api/errors/clear") == 0)
+				{
+					logWriter.Clear();
+					response.SetContentType("application/json");
+					response.SetBody("{\"ok\":true}");
 					return;
 				}
 				if (strcmp(path, "/api/maintenance/run") == 0)

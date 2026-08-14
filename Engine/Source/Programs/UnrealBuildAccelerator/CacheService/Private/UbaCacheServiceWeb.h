@@ -115,7 +115,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <div class="legend"><span class="sent">Sent /s</span><span class="recv">Received /s</span></div>
   <canvas id="chart"></canvas>
   <div id="tooltip"></div>
-  <div id="bucketMenu" class="ctxmenu"><button data-act="download">Download</button><button data-act="clear" class="danger">Clear</button></div>
+  <div id="bucketMenu" class="ctxmenu"><button data-act="copy">Copy</button><button data-act="clear" class="danger">Clear</button></div>
 </div>
 
 <h2 data-sec="hit">Hit rate</h2>
@@ -137,9 +137,9 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 </table>
 <div id="empty">No clients</div>
 
-<h2 data-sec="errors">Warnings &amp; errors <select id="errcount" class="act" title="How many of the most recent warnings/errors to show"><option value="25">Last 25</option><option value="50" selected>Last 50</option><option value="100">Last 100</option></select> <select id="errrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select></h2>
+<h2 data-sec="errors">Warnings &amp; errors <select id="errcount" class="act" title="How many of the most recent warnings/errors to show"><option value="25">Last 25</option><option value="50" selected>Last 50</option><option value="100">Last 100</option></select> <select id="errrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="errcopy" class="act" style="display:none">Copy selected</button> <button id="errclear" class="act">Clear</button></h2>
 <table id="errtable">
-  <thead><tr><th class="num" title="When the line was logged">When</th><th title="Log level">Type</th><th title="Log line as written to the server log">Message</th></tr></thead>
+  <thead><tr><th class="chk"><input type="checkbox" id="errall"></th><th class="num" title="When the line was logged">When</th><th title="Log level">Type</th><th title="Log line as written to the server log">Message</th></tr></thead>
   <tbody></tbody>
 </table>
 <div id="errempty">No warnings or errors</div>
@@ -154,20 +154,20 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 </table>
 <div id="maintempty">No maintenance yet</div>
 
-<h2 data-sec="buckets">Buckets <select id="bucketscount" class="act" title="Rows to show, applied after sorting - sort by Retention and show Top 50 to get a split-priority list"><option value="50" selected>Top 50</option><option value="100">Top 100</option><option value="500">Top 500</option><option value="0">All</option></select> <label class="act" title="Only buckets with a warning: caskey table over max size, entries sacrificed by the overflow squeeze in the last day, full maintenance starved, or expiration enforced below configured"><input type="checkbox" id="bucketsproblems">problems</label> <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
+<h2 data-sec="buckets">Buckets <select id="bucketscount" class="act" title="Rows to show, applied after sorting - sort by Retention and show Top 50 to get a split-priority list"><option value="50" selected>Top 50</option><option value="100">Top 100</option><option value="500">Top 500</option><option value="0">All</option></select> <label class="act" title="Only buckets with a warning: caskey table over max size, entries sacrificed by the overflow squeeze in the last day, full maintenance starved, or expiration enforced below configured"><input type="checkbox" id="bucketsproblems">problems</label> <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsmaintain" class="act" style="display:none">Maintain selected</button> <button id="bucketsdownload" class="act" style="display:none">Download selected</button> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
 <div id="bucketsagg" class="legend"></div>
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. '(no removals)' = nothing has been age-deleted since boot, so the number is just the oldest untouched entry (for a young bucket, its age), not an enforced floor">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th class="num sort" data-key="metadataCount" title="Number of metadata strings attached to this bucket via AddBucketMetadata. Hover a row's count to preview the strings, click to download the full list">Metadata</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. '(no removals)' = nothing has been age-deleted since boot, so the number is just the oldest untouched entry (for a young bucket, its age), not an enforced floor">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Last client that touched the bucket - what builds populate it. Shows the client name when one was reported (a leading hyperlink collapses to the text in parentheses, click to open); falls back to the client id">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th class="num sort" data-key="metadataCount" title="Number of metadata strings attached to this bucket via AddBucketMetadata. Hover a row's count to preview the strings, click for copy/clear options">Metadata</th>
   </tr></thead>
   <tbody></tbody>
 </table>
 <div id="bucketsshown" class="legend" style="display:none"></div>
 <div id="bucketsempty">No buckets</div>
 
-<h2 data-sec="metadata">Server metadata <select id="metadatarate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="metadatabulk" class="act" style="display:none">Delete selected</button></h2>
+<h2 data-sec="metadata">Server metadata <select id="metadatarate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="metadatacopy" class="act" style="display:none">Copy selected</button> <button id="metadatabulk" class="act" style="display:none">Delete selected</button></h2>
 <table id="metadatatable">
   <thead><tr><th class="chk"><input type="checkbox" id="metadataall"></th><th>Key</th><th>Value</th><th></th></tr></thead>
   <tbody></tbody>
@@ -442,12 +442,17 @@ function updateClientsBulk() {
 }
 
 function updateMetadataBulk() {
-  $('metadatabulk').style.display = lastMetadata.some(m => selMetadata.has(m.key)) ? '' : 'none';
+  const anySelected = lastMetadata.some(m => selMetadata.has(m.key));
+  $('metadatabulk').style.display = anySelected ? '' : 'none';
+  $('metadatacopy').style.display = anySelected ? '' : 'none';
   $('metadataall').checked = lastMetadata.length > 0 && lastMetadata.every(m => selMetadata.has(m.key));
 }
 
 function updateBucketsBulk() {
-  $('bucketsbulk').style.display = lastBuckets.some(b => selBuckets.has(b.id)) ? '' : 'none';
+  const anySelected = lastBuckets.some(b => selBuckets.has(b.id));
+  $('bucketsmaintain').style.display = anySelected ? '' : 'none';
+  $('bucketsdownload').style.display = anySelected ? '' : 'none';
+  $('bucketsbulk').style.display = anySelected ? '' : 'none';
   $('bucketsall').checked = lastBuckets.length > 0 && lastBuckets.every(b => selBuckets.has(b.id));
 }
 
@@ -573,13 +578,14 @@ let bucketMenuId = null;
 function closeBucketMenu() { bucketMenu.style.display = 'none'; bucketMenuId = null; }
 document.addEventListener('click', () => closeBucketMenu());
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBucketMenu(); });
-bucketMenu.querySelector('[data-act="download"]').onclick = () => {
+bucketMenu.querySelector('[data-act="copy"]').onclick = async () => {
   if (bucketMenuId == null) return;
-  const a = document.createElement('a');
-  a.href = '/api/bucket/metadata?' + bucketMenuId;
-  a.download = 'bucket_' + bucketMenuId + '_metadata.txt';
-  a.click();
+  const id = bucketMenuId;
   closeBucketMenu();
+  try {
+    const text = await (await fetch('/api/bucket/metadata?' + id)).text();
+    await navigator.clipboard.writeText(text);
+  } catch (e) {}
 };
 bucketMenu.querySelector('[data-act="clear"]').onclick = async () => {
   if (bucketMenuId == null) return;
@@ -673,14 +679,6 @@ function renderBuckets(j) { // {total, filtered, agg, buckets} - server already 
         e.stopPropagation();
       };
     }
-    appendButton(tr, 'Maintain', async () => { await fetch('/api/bucket/maintenance?' + b.id); pollBuckets(); });
-    appendButton(tr, 'Download', () => {
-      const a = document.createElement('a');
-      a.href = '/api/bucket/download?' + b.id;
-      a.download = 'bucket_' + b.id;
-      a.click();
-    });
-    appendButton(tr, 'Delete', () => action('/api/bucket/delete?' + b.id, 'Delete bucket ' + b.id + '? This forces maintenance, which disconnects all clients.'));
     tbody.appendChild(tr);
 
     flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([10, 11, 12]), 1); // last used / last maintenance / retention tick every poll
@@ -730,6 +728,12 @@ $('metadatabulk').onclick = async () => {
   pollMetadata();
 };
 
+$('metadatacopy').onclick = async () => {
+  const selected = lastMetadata.filter(m => selMetadata.has(m.key));
+  const text = selected.map(m => m.key + '=' + m.value).join('\n');
+  try { await navigator.clipboard.writeText(text); } catch (e) {}
+};
+
 $('clientsbulk').onclick = async () => {
   const selected = lastClients.filter(c => selClients.has(c.id));
   const actives = selected.filter(c => c.active);
@@ -748,6 +752,23 @@ $('bucketsbulk').onclick = async () => {
   selBuckets.clear();
   pollBuckets();
   pollMaintenance();
+};
+
+$('bucketsmaintain').onclick = async () => {
+  const selected = lastBuckets.filter(b => selBuckets.has(b.id));
+  await fetch('/api/bucket/maintenance?' + selected.map(b => b.id).join(','));
+  pollBuckets();
+  pollMaintenance();
+};
+
+$('bucketsdownload').onclick = () => {
+  const selected = lastBuckets.filter(b => selBuckets.has(b.id));
+  for (const b of selected) {
+    const a = document.createElement('a');
+    a.href = '/api/bucket/download?' + b.id;
+    a.download = 'bucket_' + b.id;
+    a.click();
+  }
 };
 
 )UBAHTML"
@@ -1031,30 +1052,42 @@ R"UBAHTML(function appendClientBucketLinks(td, text) { // linkifies "Client 42" 
 }
 function appendLinkedMessage(tr, text) {
   const td = document.createElement('td');
-  const urlRe = /\((https?:\/\/\S+)\s+\((.+?)\)\)/g; // client hints appear as "(url (name))" - collapse to a link labeled name, same convention as the Last client column
+  const urlRe = /(https?:\/\/\S+)\s+\(([^()]+)\)/g; // client hints appear as "url (name)" - collapse to a link labeled name, same convention as the Last client column
   let last = 0;
   for (let m; (m = urlRe.exec(text));) {
-    appendClientBucketLinks(td, text.slice(last, m.index) + '(');
+    appendClientBucketLinks(td, text.slice(last, m.index));
     const a = document.createElement('a');
     a.href = m[1]; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = m[2];
     td.appendChild(a);
-    appendClientBucketLinks(td, ')');
     last = m.index + m[0].length;
   }
   appendClientBucketLinks(td, text.slice(last));
   tr.appendChild(td);
 }
+const selErrors = new Set();
+let lastErrors = [];
+function errKey(r) { return (r.error ? '1' : '0') + r.text; } // no stable id in the ring buffer; message identity is the best available key
+function updateErrorsBulk() {
+  $('errcopy').style.display = selErrors.size ? '' : 'none';
+  $('errall').checked = lastErrors.length > 0 && lastErrors.every(r => selErrors.has(errKey(r)));
+}
 function renderErrors(rows) {
+  lastErrors = rows;
+  for (const k of [...selErrors])
+    if (!rows.some(r => errKey(r) === k))
+      selErrors.delete(k);
   const tbody = $('errtable').querySelector('tbody');
   tbody.innerHTML = '';
   $('errempty').style.display = rows.length ? 'none' : 'block';
   for (const r of rows) {
     const tr = document.createElement('tr');
     if (r.error) tr.style.color = '#e66';
+    appendCheckbox(tr, selErrors, errKey(r), updateErrorsBulk);
     appendCells(tr, [['num', fmtWhen(r.agoMs)], ['', r.error ? 'Error' : 'Warning']]);
     appendLinkedMessage(tr, r.text);
     tbody.appendChild(tr);
   }
+  updateErrorsBulk();
 }
 async function pollErrors() {
   if (!secVisible('errors')) return;
@@ -1087,6 +1120,22 @@ async function pollMetadata() {
   } catch (e) {}
 }
 $('errcount').onchange = () => pollErrors();
+$('errall').onchange = () => {
+  if ($('errall').checked) lastErrors.forEach(r => selErrors.add(errKey(r)));
+  else selErrors.clear();
+  renderErrors(lastErrors);
+};
+$('errcopy').onclick = async () => {
+  const rows = lastErrors.filter(r => selErrors.has(errKey(r)));
+  const text = rows.map(r => '[' + (r.error ? 'Error' : 'Warning') + '] ' + r.text).join('\n');
+  try { await navigator.clipboard.writeText(text); } catch (e) {}
+};
+$('errclear').onclick = async () => {
+  if (!confirm('Clear all warnings/errors history?')) return;
+  await fetch('/api/errors/clear');
+  selErrors.clear();
+  pollErrors();
+};
 $('runmaint').onclick = () => action('/api/maintenance/run', 'Queue maintenance for all buckets? Idle buckets run right away; buckets in use run as soon as their last client disconnects. No clients are disconnected.');
 $('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? Runs in the background on the next poll; clients stay connected. Can take a while on a big cas db. Normalized entries are skipped.');
 $('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up at each bucket\'s next maintenance.');

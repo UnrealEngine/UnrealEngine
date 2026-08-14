@@ -43,7 +43,8 @@ namespace uba
 	// v10: per-entry inputCasRefs replaces per-key inputsThatAreOutputs
 	// v11: added bucket metadata strings
 	// v12: added server-wide key/value metadata
-	static constexpr u32 CacheFileVersion = 12;
+	// v13: added last-access ordering for server-wide metadata
+	static constexpr u32 CacheFileVersion = 13;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -264,6 +265,7 @@ namespace uba
 		table.GetValueAsBytes(lowDiskEvictionLimit, TC("LowDiskEvictionLimit"));
 		table.GetValueAsBytes(maintenanceReserveSize, TC("MaintenanceReserveSize"));
 		table.GetValueAsBytes(bucketCasTableMaxSize, TC("BucketCasTableMaxSize"));
+		table.GetValueAsU32(maxMetadataCount, TC("MaxMetadataCount"));
 		table.GetValueAsU32(bucketMaxMetadataCount, TC("BucketMaxMetadataCount"));
 	}
 
@@ -279,6 +281,7 @@ namespace uba
 		m_bucketMaintenanceIntervalSeconds = info.bucketMaintenanceIntervalSeconds;
 		m_lowDiskEvictionLimit = info.lowDiskEvictionLimit;
 		m_bucketCasTableMaxSize = info.bucketCasTableMaxSize;
+		m_maxMetadataCount = info.maxMetadataCount;
 		m_bucketMaxMetadataCount = info.bucketMaxMetadataCount;
 
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
@@ -349,8 +352,14 @@ namespace uba
 			{
 				TString key = reader.ReadString();
 				TString value = reader.ReadString();
-				m_metadata[std::move(key)] = std::move(value);
+				u64 lastAccessId = databaseVersion >= 13 ? reader.ReadU64() : ++m_metadataAccessId;
+				m_metadataAccessId = Max(m_metadataAccessId, lastAccessId);
+				m_metadata[std::move(key)] = { std::move(value), lastAccessId };
 			}
+			u64 oldMetadataCount = m_metadata.size();
+			TrimMetadataNoLock();
+			if (m_metadata.size() != oldMetadataCount)
+				m_dbfileDirty = true;
 		}
 
 		CacheBucket::LoadStats stats;
@@ -784,7 +793,7 @@ namespace uba
 
 	bool CacheServer::SaveDbNoLock()
 	{
-		if (!m_dbfileDirty)
+		if (!m_dbfileDirty.exchange(false))
 			return true;
 		StringBuffer<MaxPath> fileName(m_rootDir);
 		fileName.EnsureEndsWithSlash().Append(TCV("cachedb"));
@@ -792,7 +801,10 @@ namespace uba
 		FileWriter file(m_logger, fileName.data);
 		
 		if (!file.Create())
+		{
+			m_dbfileDirty = true;
 			return false;
+		}
 
 		file.Write(CacheFileVersion);
 
@@ -805,19 +817,35 @@ namespace uba
 			Vector<u8> temp;
 			for (auto& kv : m_metadata)
 			{
-				temp.resize(GetStringWriteSize(kv.first.c_str(), kv.first.size()) + GetStringWriteSize(kv.second.c_str(), kv.second.size()));
+				temp.resize(GetStringWriteSize(kv.first.c_str(), kv.first.size()) + GetStringWriteSize(kv.second.value.c_str(), kv.second.value.size()) + sizeof(u64));
 				BinaryWriter writer(temp.data(), 0, temp.size());
 				writer.WriteString(kv.first);
-				writer.WriteString(kv.second);
+				writer.WriteString(kv.second.value);
+				writer.WriteU64(kv.second.lastAccessId);
 				UBA_ASSERT(writer.GetPosition() == temp.size());
 				file.WriteBytes(temp.data(), temp.size());
 			}
 		}
 
 		if (!file.Close())
+		{
+			m_dbfileDirty = true;
 			return false;
-		m_dbfileDirty = false;
+		}
 		return true;
+	}
+
+	void CacheServer::TrimMetadataNoLock()
+	{
+		while (m_maxMetadataCount && m_metadata.size() > m_maxMetadataCount)
+		{
+			auto oldest = m_metadata.begin();
+			auto it = oldest;
+			for (++it; it != m_metadata.end(); ++it)
+				if (it->second.lastAccessId < oldest->second.lastAccessId)
+					oldest = it;
+			m_metadata.erase(oldest);
+		}
 	}
 
 	bool CacheServer::DeleteEmptyBuckets()
@@ -4508,7 +4536,10 @@ namespace uba
 		if (!key.empty())
 		{
 			SCOPED_FUTEX(m_metadataLock, lock);
-			m_metadata[std::move(key)] = std::move(value);
+			MetadataEntry& entry = m_metadata[std::move(key)];
+			entry.value = std::move(value);
+			entry.lastAccessId = ++m_metadataAccessId;
+			TrimMetadataNoLock();
 			m_dbfileDirty = true;
 		}
 
@@ -4527,8 +4558,10 @@ namespace uba
 			writer.WriteBool(false);
 			return true;
 		}
+		it->second.lastAccessId = ++m_metadataAccessId;
+		m_dbfileDirty = true;
 		writer.WriteBool(true);
-		writer.WriteString(it->second);
+		writer.WriteString(it->second.value);
 		return true;
 	}
 
@@ -4548,7 +4581,7 @@ namespace uba
 
 			char valueUtf8[4096];
 			StringBuffer<2048> valueBuf;
-			valueBuf.Append(kv.second.c_str(), Min<u64>(kv.second.size(), 2047));
+			valueBuf.Append(kv.second.value.c_str(), Min<u64>(kv.second.value.size(), 2047));
 			if (!valueBuf.Parse(valueUtf8, sizeof(valueUtf8)))
 				valueUtf8[0] = 0;
 

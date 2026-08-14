@@ -225,7 +225,7 @@ namespace uba
 		bool ReleaseCacheRefNoLock(const CasKey& casKey);
 		bool CasEntryExists(const CasKey& casKey); // True if the cas file is verified present on disk
 		bool DropCasFileIfUnreferenced(const CasKey& casKey, const tchar* hint); // Requires both transfer refs and entry refs to be zero
-		bool DropCasFileEvictReferenced(const CasKey& casKey, const tchar* hint); // Deletes despite entry refs (they orphan); fails only on live transfer refs
+		bool DropCasFileEvictReferenced(const CasKey& casKey, const tchar* hint); // Deletes despite entry refs, which remain until bucket cleanup; fails only on live transfer refs
 		bool DropCasFileInternal(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount, bool onlyIfUnreferenced, bool evictEntryReferenced);
 
 		struct WriteCasResult : WriteResult
@@ -319,7 +319,7 @@ namespace uba
 			CasEntry* prevAccessed = nullptr;
 			CasEntry* nextAccessed = nullptr;
 			u64 size = 0; // Stored size of cas entry. Can be both compressed or uncompressed
-			Atomic<u32> cacheRefCount = 0; // Cache entry references (cache server). Eviction may delete the file despite these; orphaned refs release as no-ops
+			Atomic<u32> cacheRefCount = 0; // Cache entry references (cache server). Force deletion may remove the file, but refs remain until their entries are removed
 			Atomic<u16> refCount = 0; // Transient refs while file is being read or queued to be written over network. File is never deleted while nonzero
 			bool verified = false; // This flag needs to be set for below flags to be reliable. if this is false below flags are assumptions
 			bool exists = false; // File exists on disk

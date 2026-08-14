@@ -768,7 +768,7 @@ namespace uba
 	// Shared scaffolding for the cache server edge case tests below
 	struct CacheTestServer
 	{
-		CacheTestServer(LoggerWithWriter& log, const StringBufferBase& testRootDir, u16 listenPort, u64 expirationSeconds = 0, u64 casCapacity = 1024ull*1024*1024)
+		CacheTestServer(LoggerWithWriter& log, const StringBufferBase& testRootDir, u16 listenPort, u64 expirationSeconds = 0, u64 casCapacity = 1024ull*1024*1024, u32 maxMetadataCount = 1000)
 		:	logger(log)
 		,	logWriter(log.m_writer)
 		,	tcpBackend(logWriter)
@@ -786,6 +786,7 @@ namespace uba
 			CacheServerCreateInfo cacheInfo(*storage, rootDir.data, logWriter);
 			cacheInfo.expirationTimeSeconds = expirationSeconds;
 			cacheInfo.lowDiskEvictionLimit = 0; // keep eviction capacity-driven so tests are deterministic on low-disk machines
+			cacheInfo.maxMetadataCount = maxMetadataCount;
 			cacheServer = new CacheServer(cacheInfo);
 			valid &= cacheServer->Load(false);
 
@@ -1169,6 +1170,85 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Cache, RestoreEvictedCasKeepsRefs)
+	{
+		// A force-evicted cas can be uploaded again before its bucket consumes the deletion broadcast. The entry
+		// then remains valid, so its logical ref must survive the delete/restore cycle and be released normally later.
+		CacheTestServer ts(logger, testRootDir, 1365);
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> inputFile, outputFile;
+		CHECK_TRUE(CreateTestFile(inputFile, logger, ts.workingDir, TCV("Input.txt"), TCV("RestoreEvictedInput")));
+		CHECK_TRUE(CreateTestFile(outputFile, logger, ts.workingDir, TCV("Output.bin"), TCV("RestoreEvictedOutput")));
+
+		CasKey outputKey;
+		StringBuffer<> fixedOutputFile;
+		CHECK_TRUE(ts.storage->CalculateCasKey(outputKey, GetKeyAndFixedName(fixedOutputFile, outputFile.data), outputFile.data));
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Store(TC("cmdRestore"), inputFile, outputFile));
+		}
+		CHECK_TRUE(ts.WaitForTransferRefsReleased());
+
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			auto findIt = ts.storage->m_casLookup.find(outputKey);
+			CHECK_TRUE(findIt != ts.storage->m_casLookup.end());
+			CHECK_TRUE(findIt->second.cacheRefCount == 1);
+		}
+		CHECK_TRUE(ts.storage->DropCasFileEvictReferenced(outputKey, TC("TestRestore")));
+
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			auto findIt = ts.storage->m_casLookup.find(outputKey);
+			CHECK_TRUE(findIt != ts.storage->m_casLookup.end());
+			CHECK_TRUE(!findIt->second.exists);
+			CHECK_TRUE(findIt->second.cacheRefCount == 1);
+		}
+
+		CasKey restoredKey;
+		CHECK_TRUE(ts.storage->StoreCasFile(restoredKey, outputFile.data, CasKeyZero, false));
+		CHECK_TRUE(restoredKey == outputKey);
+		{
+			SCOPED_FUTEX(ts.storage->m_accessLock, lock);
+			ts.storage->m_trackedDeletes->insert(outputKey);
+		}
+
+		// Broadcast consumption sees that the cas was restored and keeps the cache entry and its ref.
+		CHECK_TRUE(ts.cacheServer->RunMaintenance(true, true, []() { return false; }));
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			auto findIt = ts.storage->m_casLookup.find(outputKey);
+			CHECK_TRUE(findIt != ts.storage->m_casLookup.end());
+			CHECK_TRUE(findIt->second.exists);
+			CHECK_TRUE(findIt->second.cacheRefCount == 1);
+		}
+
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(DeleteFileW(outputFile.data));
+			CHECK_TRUE(tc.Fetch(TC("cmdRestore")));
+		}
+
+		// Replacing the cache entry releases the restored cas ref exactly once.
+		CHECK_TRUE(DeleteFileW(outputFile.data));
+		CHECK_TRUE(CreateTestFile(outputFile, logger, ts.workingDir, TCV("Output.bin"), TCV("ChangedOutput")));
+		InvalidateCachedInfo(*ts.storage, outputFile);
+		{
+			CacheTestClient tc(ts);
+			CHECK_TRUE(tc.connected);
+			CHECK_TRUE(tc.Store(TC("cmdRestore"), inputFile, outputFile));
+		}
+		{
+			SCOPED_READ_LOCK(ts.storage->m_casLookupLock, lock);
+			auto findIt = ts.storage->m_casLookup.find(outputKey);
+			CHECK_TRUE(findIt == ts.storage->m_casLookup.end() || findIt->second.cacheRefCount == 0);
+		}
+		return true;
+	}
+
 	UBA_TEST(Cache, BucketMaintenanceOnDisconnect)
 	{
 		// A bucket runs maintenance on its own when its last client disconnects; entries survive and stay fetchable
@@ -1218,6 +1298,34 @@ namespace uba
 		CHECK_TRUEF(metadata.size() == 2, TC("Expected 2 metadata strings, got %llu"), (unsigned long long)metadata.size());
 		CHECK_TRUE(metadata[0] == TC("foo"));
 		CHECK_TRUE(metadata[1] == TC("bar"));
+		return true;
+	}
+
+	UBA_TEST(Cache, MetadataEviction)
+	{
+		CacheTestServer ts(logger, testRootDir, 1366, 0, 1024ull*1024*1024, 2);
+		CHECK_TRUE(ts.valid);
+
+		CacheTestClient tc(ts);
+		CHECK_TRUE(tc.connected);
+
+		CHECK_TRUE(tc.cacheClient->AddMetadata(TC("first"), TC("one")));
+		CHECK_TRUE(tc.cacheClient->AddMetadata(TC("second"), TC("two")));
+
+		tchar value[32];
+		CHECK_TRUE(tc.cacheClient->GetMetadata(TC("first"), value, sizeof_array(value))); // Refresh first, making second the LRU entry
+		CHECK_TRUE(TStrcmp(value, TC("one")) == 0);
+		CHECK_TRUE(tc.cacheClient->AddMetadata(TC("third"), TC("three")));
+		CHECK_TRUE(!tc.cacheClient->GetMetadata(TC("second"), value, sizeof_array(value)));
+		CHECK_TRUE(tc.cacheClient->GetMetadata(TC("first"), value, sizeof_array(value)));
+		CHECK_TRUE(tc.cacheClient->GetMetadata(TC("third"), value, sizeof_array(value)));
+
+		CHECK_TRUE(tc.cacheClient->AddMetadata(TC("first"), TC("updated"))); // Updating an entry also refreshes it
+		CHECK_TRUE(tc.cacheClient->AddMetadata(TC("fourth"), TC("four")));
+		CHECK_TRUE(!tc.cacheClient->GetMetadata(TC("third"), value, sizeof_array(value)));
+		CHECK_TRUE(tc.cacheClient->GetMetadata(TC("first"), value, sizeof_array(value)));
+		CHECK_TRUE(TStrcmp(value, TC("updated")) == 0);
+		CHECK_TRUE(tc.cacheClient->GetMetadata(TC("fourth"), value, sizeof_array(value)));
 		return true;
 	}
 

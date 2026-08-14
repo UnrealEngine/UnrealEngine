@@ -2161,8 +2161,8 @@ namespace uba
 		CasEntryWriteLock casEntryLock(casEntry);
 		if (!casEntry.cacheRefCount) // Never wrap; refcounts are rebuilt from cache entries at load so a drifted count self-heals on restart
 		{
-			// Eviction may delete a file despite entry refs (zeroing them); those refs legitimately release as no-ops.
-			// A release hitting zero on a file that still exists is a real bookkeeping bug
+			// Older servers zeroed entry refs when force-deleting a file, so releases for those orphaned refs are no-ops.
+			// A release hitting zero on a file that currently exists is a real bookkeeping bug.
 			if (casEntry.exists)
 			{
 				UBA_ASSERTF(false, TC("Releasing cas ref on entry that already has ref count zero (%s)"), CasKeyString(casEntry.key).str);
@@ -2602,7 +2602,8 @@ namespace uba
 		if (casEntry.refCount != 0)
 			return false;//m_logger.Info(TC("Skipped dropping cas %s because refcount was %u and not 0 (%s)"), casFile.data, u32(casEntry.refCount), hint).ToFalse();
 
-		casEntry.cacheRefCount = 0; // File is going away; buckets release their orphaned entry refs as no-ops after consuming the broadcast
+		// Keep the logical cache-entry refs while the file is missing. Buckets release them when they consume the
+		// deletion broadcast. If the same content is restored first, the surviving entries still own these refs.
 		u64 sizeDeleted = 0;
 
 		if (casEntry.memoryHandle.IsValid())

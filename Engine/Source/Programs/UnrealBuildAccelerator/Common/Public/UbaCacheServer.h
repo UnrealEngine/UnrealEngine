@@ -52,6 +52,9 @@ namespace uba
 		// Max size of cas bucket. When within 2mb it will start decreasing expiry time by one hour
 		u64 bucketCasTableMaxSize = 32ull * 1024 * 1024;
 
+		// Max number of server-wide key/value metadata entries. Set to zero for no limit
+		u32 maxMetadataCount = 1000;
+
 		// Max number of metadata strings on a bucket
 		u32 bucketMaxMetadataCount = 5;
 
@@ -113,6 +116,7 @@ namespace uba
 		bool SaveBucket(Bucket& bucket, Vector<u8>& temp);
 		bool SaveNoLock();
 		bool SaveDbNoLock();
+		void TrimMetadataNoLock();
 		bool DeleteEmptyBuckets();
 		void OnDisconnected(u32 clientId);
 
@@ -159,8 +163,14 @@ namespace uba
 		Futex m_bucketsLock;
 		Map<u64, Bucket> m_buckets;
 
+		struct MetadataEntry
+		{
+			TString value;
+			u64 lastAccessId = 0;
+		};
 		Futex m_metadataLock;
-		Map<TString, TString> m_metadata; // Server-wide key/value store; persisted in the top-level cachedb file
+		Map<TString, MetadataEntry> m_metadata; // Server-wide key/value store; persisted in the top-level cachedb file
+		u64 m_metadataAccessId = 0; // Monotonic LRU ordering, guarded by m_metadataLock
 
 		Futex m_connectionsLock;
 		Map<u32, Connection> m_connections;
@@ -236,6 +246,7 @@ namespace uba
 
 		u64 m_maintenanceReserveSize = 0;
 		u64 m_bucketCasTableMaxSize = 0;
+		u32 m_maxMetadataCount = 0;
 		u32 m_bucketMaxMetadataCount = 0;
 		u64 m_creationTime = 0;
 		u64 m_bootTime = 0;
@@ -246,7 +257,7 @@ namespace uba
 		u64 m_lowDiskEvictionLimit = 0;
 		u32 m_peakConnectionCount = 0; // reset by every maintenance stats report
 		Atomic<u32> m_peakConnectionCountSinceBoot;
-		bool m_dbfileDirty = false;
+		Atomic<bool> m_dbfileDirty = false;
 
 		bool m_shouldWipe = false;
 		bool m_forceAllSteps = false;
