@@ -50,7 +50,7 @@ bool FRunnableThreadUnix::SetupSignalHandlerStack(void* StackBuffer, const size_
 	}
 	else
 	{
-		// cannot use UE_LOG - can run into deadlocks in output device code
+		// cannot use UE_LOGF - can run into deadlocks in output device code
 		fprintf(stderr, "Unable to set a guard page on the alt stack\n");
 	}
 
@@ -64,7 +64,7 @@ bool FRunnableThreadUnix::SetupSignalHandlerStack(void* StackBuffer, const size_
 	if (!bSuccess)
 	{
 		int ErrNo = errno;
-		// cannot use UE_LOG - can run into deadlocks in output device code
+		// cannot use UE_LOGF - can run into deadlocks in output device code
 		fprintf(stderr, "Unable to set alternate stack for crash handler, sigaltstack() failed with errno=%d (%s)\n", ErrNo, strerror(ErrNo));
 	}
 

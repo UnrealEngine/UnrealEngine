@@ -372,7 +372,7 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::SingleNu
 {
 	Processors.Reset();
 	Processors.Add(nullptr);
-	// Production code logs UE_LOG(Warning) and skips nullptr entries - no check/ensure fires
+	// Production code logs UE_LOGF(Warning) and skips nullptr entries - no check/ensure fires
 	{
 		FExpectSolverWarnings ExpectedNullWarnings;
 		Solve();
@@ -387,7 +387,7 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::Multiple
 	Processors.Add(nullptr);
 	Processors.Add(nullptr);
 	Processors.Add(nullptr);
-	// Production code logs UE_LOG(Warning) and skips nullptr entries - no check/ensure fires
+	// Production code logs UE_LOGF(Warning) and skips nullptr entries - no check/ensure fires
 	{
 		FExpectSolverWarnings ExpectedNullWarnings;
 		Solve();
@@ -403,7 +403,7 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::NullsMix
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_A>(EntityManager));
 	Processors.Add(nullptr);
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_B>(EntityManager));
-	// Production code logs UE_LOG(Warning) and skips nullptr entries - no check/ensure fires
+	// Production code logs UE_LOGF(Warning) and skips nullptr entries - no check/ensure fires
 	{
 		FExpectSolverWarnings ExpectedNullWarnings;
 		Solve();
@@ -418,7 +418,7 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::BadInput::Duplicat
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_A>(EntityManager));
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_A>(EntityManager));
 	Processors.Add(NewTestProcessor<UMassLLTProcessor_A>(EntityManager));
-	// Production code logs UE_LOG(Warning) for duplicates - no check/ensure fires
+	// Production code logs UE_LOGF(Warning) for duplicates - no check/ensure fires
 	{
 		FExpectSolverWarnings ExpectedDuplicateWarnings;
 		Solve();
@@ -488,7 +488,7 @@ TEST_CASE_METHOD(FDependencySolverFixture, "Mass::Dependency::Circular", "[Mass]
 		Proc->GetMutableExecutionOrder().ExecuteAfter.Add(GetProcessorName<UMassLLTProcessor_C>());
 	}
 
-	// Solve() logs UE_LOG(Error) for circular dependencies (cycle detection is the behavior under test,
+	// Solve() logs UE_LOGF(Error) for circular dependencies (cycle detection is the behavior under test,
 	// asserted on Result below) plus Warning member-dump lines - no check/ensure fires
 	{
 		FExpectSolverErrors ExpectedCycleErrors;

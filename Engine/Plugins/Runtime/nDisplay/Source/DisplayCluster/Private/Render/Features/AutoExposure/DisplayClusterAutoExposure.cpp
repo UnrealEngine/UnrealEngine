@@ -11,7 +11,7 @@
 
 #include "RenderUtils.h"
 
-// When enabled, compiles in extra UE_LOG output for nDisplay auto-exposure diagnostics.
+// When enabled, compiles in extra UE_LOGF output for nDisplay auto-exposure diagnostics.
 #define ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG 0
 #define ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG_MATH 0
 

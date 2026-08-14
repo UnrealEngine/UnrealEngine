@@ -379,7 +379,7 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
-// FErrorLogCapture self-test: fires a UE_LOG(Error) from a non-LogModularTest category
+// FErrorLogCapture self-test: fires a UE_LOGF(Error) from a non-LogModularTest category
 // and verifies it was attributed to this test as an error. Works because the atomic-pointer
 // pattern in FErrorLogCapture calls AddError at Serialize time (no buffering).
 UCLASS()

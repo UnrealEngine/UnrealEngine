@@ -21,7 +21,7 @@ void FInstancedActorsDeltaList::Initialize(UInstancedActorsData& InOwnerInstance
 	{
 		static constexpr TCHAR MessageFormat[] = TEXT("InOwnerInstancedActorData is required to be the instance containing `this` as a member. Ignoring.");
 		checkf(false, MessageFormat);
-		UE_LOG(LogInstancedActors, Error, MessageFormat);
+		UE_LOGF(LogInstancedActors, Error, "%ls", MessageFormat);
 	}
 }
 

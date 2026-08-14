@@ -54,7 +54,7 @@ FShaderCompilerStats* GShaderCompilerStats = nullptr;
 void FShaderCompilerStats::WriteStats(FOutputDevice* Ar)
 {
 #if ALLOW_DEBUG_FILES
-	constexpr static const TCHAR DebugText[] = TEXT("Wrote shader compile stats to file '%s'.");
+	constexpr static const ANSICHAR DebugText[] = "Wrote shader compile stats to file '%ls'.";
 	{
 		FlushRenderingCommands();
 
@@ -110,7 +110,7 @@ void FShaderCompilerStats::WriteStats(FOutputDevice* Ar)
 		}
 		else
 		{
-			UE_LOG(LogShaderCompilers, Log, DebugText, *FullFileName);
+			UE_LOGF(LogShaderCompilers, Log, DebugText, *FullFileName);
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("mirrorshaderstats")))

@@ -130,7 +130,7 @@ static void PrintProgress(const FBatchProcessCoordinator& Coordinator, float Job
 	if (IsInteractiveTerminal())
 	{
 		// \r[bar]\033[K redraws the current line.
-		// The trailing \r leaves the cursor at column 0 so that any UE_LOG output
+		// The trailing \r leaves the cursor at column 0 so that any UE_LOGF output
 		// that fires before the next update (e.g. "Worker N ready") starts at the
 		// left margin and overwrites the bar cleanly, rather than appending to it
 		// mid-line.  Between log messages the bar updates in-place; when a log
@@ -206,7 +206,7 @@ FBatchRunResult RunBatchFromJson(const FString& JobJson, const FBatchRunOptions&
 			{
 				// Only print the first line of output — the full capture is in the
 				// results file.  Dumping the entire multi-line string via a single
-				// UE_LOG causes embedded newlines to leave the cursor mid-line.
+				// UE_LOGF causes embedded newlines to leave the cursor mid-line.
 				const FString FirstOutputLine = [&]() -> FString
 				{
 					if (Job.Output.IsEmpty())

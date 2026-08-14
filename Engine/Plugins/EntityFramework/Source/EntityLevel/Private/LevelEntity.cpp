@@ -654,7 +654,7 @@ void ALevelEntity::AddEntitiesToScene()
 			const USimulationLifetimeComponent* LifetimeComponent = WorldRootSEA->FindComponentByClass<USimulationLifetimeComponent>();
 			if (LifetimeComponent && LifetimeComponent->ShouldDeferLevelEntitySceneAdd(GetWorld(), GetLevel()))
 			{
-				UE_LOG(LogEntityLevel, Verbose, TEXT("ALevelEntity::AddEntitiesToScene: deferring scene add for level '%s' until its parent replicates"), *GetNameSafe(GetLevel()));
+				UE_LOGF(LogEntityLevel, Verbose, "ALevelEntity::AddEntitiesToScene: deferring scene add for level '%ls' until its parent replicates", *GetNameSafe(GetLevel()));
 				return;
 			}
 		}

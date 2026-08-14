@@ -5,12 +5,12 @@
 #include "Logging/LogVerbosity.h"
 
 // Calls Log on the existing ExecuteContext within the current RigVMStruct scope. 
-// This will either call the bound LogFunction on the ExecuteContext or fallback to a regular UE_LOG and automatically prefixes the function name to the message
+// This will either call the bound LogFunction on the ExecuteContext or fallback to a regular UE_LOGF and automatically prefixes the function name to the message
 #define UAF_RIGUNIT_LOG(Severity, Format, ...) \
 ExecuteContext.Log(EMessageSeverity::Severity, FString::Printf((Format), ##__VA_ARGS__))
 
 #if NO_LOGGING
-	// If logging is disabled, we follow UE_LOG's behavior and only log fatal messages
+	// If logging is disabled, we follow UE_LOGF's behavior and only log fatal messages
 	#define UAF_TRAIT_LOG(Verbosity, Format, ...) \
 	{\
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \

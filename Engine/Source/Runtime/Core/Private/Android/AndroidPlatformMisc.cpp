@@ -82,7 +82,7 @@ extern int32 GAndroidPackageVersion;
 	#define FORCE_ANDROID_LOG_TO_INFO_LEVEL 0
 #endif
 
-// anything using LocalPrint (LowLevelOutputDebugString and therefore more generally, UE_LOG etc) will be sent to logcat via this log level.
+// anything using LocalPrint (LowLevelOutputDebugString and therefore more generally, UE_LOGF etc) will be sent to logcat via this log level.
 // Note that <= ANDROID_LOG_DEBUG maybe filtered out by VS/AGDE.
 android_LogPriority AndroidDefaultLogPriority()
 {

@@ -34,7 +34,7 @@ extern CORE_API uint32 GMacMainThreadId;
 
 /**
  * Schedule a block to be executed on MainThread.
- * @param Block - The block to execute on MainThread, example: ^{ UE_LOG(LogMac, Log, TEXT("Hello MainThread"); }
+ * @param Block - The block to execute on MainThread, example: ^{ UE_LOGF(LogMac, Log, "Hello MainThread"); }
  * @param bWait - Wether or not to wait until the block is executed.
  * @param WaitMode - The mode we are allowed to execute while waiting. (Only use when bWait = true)
  * 
@@ -65,7 +65,7 @@ ReturnType MainThreadReturn(ReturnType (^Block)(void), NSString* WaitMode = NSDe
 
 /**
  * Schedule a block to be executed on GameThread
- * @param Block - The block to execute on GameThread, example: ^{ UE_LOG(LogMac, Log, TEXT("Hello GameThread"); }
+ * @param Block - The block to execute on GameThread, example: ^{ UE_LOGF(LogMac, Log, "Hello GameThread"); }
  * @param bWait - Wether or not to wait until the block is executed.
  * @param SendModes - The modes for the block we are scheduling, this is use to specify who can execute the scheduled block.
  * 

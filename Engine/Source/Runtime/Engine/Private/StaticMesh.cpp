@@ -3632,7 +3632,7 @@ bool UStaticMesh::ComputeDeterministicLightingGuid()
 	FStaticMeshRenderData* LocalRenderData = GetRenderData();
 	if (!LocalRenderData || LocalRenderData->DerivedDataKey.IsEmpty())
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ComputeDeterministicLightingGuid: render data unavailable for %s; keeping existing LightingGuid %s"),
+		UE_LOGF(LogStaticMesh, Verbose, "ComputeDeterministicLightingGuid: render data unavailable for %ls; keeping existing LightingGuid %ls",
 			*GetPathName(), *GetLightingGuid().ToString());
 		return false;
 	}

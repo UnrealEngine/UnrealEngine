@@ -11,7 +11,7 @@
 #include "Trace/Trace.inl"
 
 UE_TRACE_CHANNEL_DEFINE(LogChannel,
-	"Captures engine UE_LOG output (category, verbosity, file/line, formatted message); "
+	"Captures engine UE_LOGF output (category, verbosity, file/line, formatted message); "
 	"shown in the Log view in Unreal Insights.")
 
 UE_TRACE_EVENT_BEGIN(Logging, LogCategory, NoSync|Important)

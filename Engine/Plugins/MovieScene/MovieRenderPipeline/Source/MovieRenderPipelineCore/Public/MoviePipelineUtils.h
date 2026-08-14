@@ -162,7 +162,7 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 /*
  * Log a message once per render.
  *
- * Note that the arguments to this are the same as for UE_LOG, but also takes an additional `Identifier`. The identifier is what uniquely identifies
+ * Note that the arguments to this are the same as for UE_LOGF, but also takes an additional `Identifier`. The identifier is what uniquely identifies
  * this specific message within the current SCOPE (identifiers are NOT unique across scopes, so the same log message will be logged more than once per
  * render if it appears in different scopes).
  */

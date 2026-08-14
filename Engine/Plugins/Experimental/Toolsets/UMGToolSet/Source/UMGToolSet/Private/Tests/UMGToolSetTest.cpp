@@ -1323,14 +1323,14 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	// ---- Error Reporting Tests ----
 	// These tests validate that the error-reporting paths introduced to replace silent failures
-	// and UE_LOG warnings produce the correct observable side-effects.
+	// and UE_LOGF warnings produce the correct observable side-effects.
 
 	It("AddUIComponent duplicate class is rejected and count stays at 1", [this, FindWidget]()
 	{
 		FUMGWidgetInfo FirstResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("First add returns valid widget"), FirstResult.Widget.Get());
 		TestEqual(TEXT("First add UIComponents count is 1"), FirstResult.UIComponents.Num(), 1);
-		// Second add of the same class must be rejected (was previously only a UE_LOG warning).
+		// Second add of the same class must be rejected (was previously only a UE_LOGF warning).
 		FUMGWidgetInfo DuplicateResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNull(TEXT("Duplicate add returns empty info"), DuplicateResult.Widget.Get());
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
@@ -1346,7 +1346,7 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("AddUIComponent hierarchy conflict derived class is rejected and count stays at 1", [this, FindWidget]()
 	{
 		// Add the base class first, then attempt to add a derived class in the same hierarchy.
-		// The second add must be rejected (was previously only a UE_LOG warning).
+		// The second add must be rejected (was previously only a UE_LOGF warning).
 		FUMGWidgetInfo BaseResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestBaseUIComponent::StaticClass());
 		TestNotNull(TEXT("Base class add returns valid widget"), BaseResult.Widget.Get());
 		TestEqual(TEXT("Base class add UIComponents count is 1"), BaseResult.UIComponents.Num(), 1);

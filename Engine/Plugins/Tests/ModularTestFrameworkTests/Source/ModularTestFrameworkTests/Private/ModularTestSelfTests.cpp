@@ -1244,16 +1244,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogErrorCaptureTest, Log, All);
 void USelfTest_ErrorLogCapture::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	// Mark xfail first so the test reports XFAIL even if the capture check fails fatally.
-	MarkExpectedFailure(TEXT("Deliberately captured UE_LOG error to verify FErrorLogCapture"));
+	MarkExpectedFailure(TEXT("Deliberately captured UE_LOGF error to verify FErrorLogCapture"));
 
 	int32 ErrorsBefore = GetExecutionInfo().GetErrorTotal();
 
-	// Fire a UE_LOG(Error) from a non-LogModularTest category.
+	// Fire a UE_LOGF(Error) from a non-LogModularTest category.
 	// FErrorLogCapture attributes this to us at Serialize time via the atomic pointer.
 	UE_LOGF(LogErrorCaptureTest, Error, "Deliberate error for self-test");
 
 	int32 ErrorsAfter = GetExecutionInfo().GetErrorTotal();
-	TEST_REQUIRE_TRUE(TEXT("UE_LOG(Error) captured by FErrorLogCapture"), ErrorsAfter > ErrorsBefore);
+	TEST_REQUIRE_TRUE(TEXT("UE_LOGF(Error) captured by FErrorLogCapture"), ErrorsAfter > ErrorsBefore);
 }
 
 bool USelfTest_LogOutputDeviceDroppedWhenTolerant::ShouldFailOnIgnoreListedErrors_Implementation() const

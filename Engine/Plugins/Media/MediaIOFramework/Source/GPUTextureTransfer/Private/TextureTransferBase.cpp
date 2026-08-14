@@ -207,7 +207,7 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (BufferInfo->GPUMemorySync && BufferInfo->SystemMemorySync)
 		{
-			//UE_LOG(LogGPUTextureTransfer, Verbose, TEXT("Transferring texture Buffer: %d")
+			//UE_LOGF(LogGPUTextureTransfer, Verbose, "Transferring texture Buffer: %d")
 
 			BufferInfo->GPUMemorySync->ReleaseValue++;
 			BufferInfo->PendingTextureHandle = TextureInfo->DVPHandle;

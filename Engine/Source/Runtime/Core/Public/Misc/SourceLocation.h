@@ -101,7 +101,7 @@ namespace UE
 		 * #include "SourceLocationUtils.h"
 		 * 
 		 * void MyFunction(int Param1, int Param2, UE::FSourceLocation Location = UE::FSourceLocation::Current()) {
-		 *    UE_LOG(TEXT("My caller is %s"), *UE::SourceLocation::Full(Location).ToString());
+		 *    UE_LOGF("My caller is %ls", *UE::SourceLocation::Full(Location).ToString());
 		 * }
 		 */
 		static UE_CONSTEVAL FSourceLocation Current(FSourceLocationImpl Impl = FSourceLocationImpl::current()) noexcept

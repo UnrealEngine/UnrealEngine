@@ -422,7 +422,7 @@ void SolBuildNotifications::LogDiagnosticMessage(const FSolDiagnostic& Diagnosti
 
 	//
 	// Messages with script link tokens will not automatically populate the 
-	// output log, so we mirror it ourselves -- see the UE_LOG() statements below.
+	// output log, so we mirror it ourselves -- see the UE_LOGF() statements below.
 
 	FMessageLog Message(MsgLogCategory);
 	TSharedPtr<FTokenizedMessage> Token;

@@ -86,7 +86,7 @@ struct TIsTStringView
  *
  * A string view is not guaranteed to represent a null-terminated string.
  *
- * Log or format a string view using UE_LOG(TEXT("%.*s"), View.Len(), View.GetData());
+ * Log or format a string view using UE_LOGF("%.*ls", View.Len(), View.GetData());
  *
  * A string view is a good fit for function parameters where the function has no requirements for
  * how the string is stored. A caller may use FString, FStringView, TStringBuilder, a char array,

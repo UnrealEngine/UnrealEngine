@@ -1215,7 +1215,7 @@ void FRigHierarchyTopology::AddElementToDirty(FRigBaseElement* InParent, FRigBas
 	// Self-dependency would put the element in its own ElementsToDirty list -- PropagateDirtyFlags
 	// recurses on each child via that list; a self-loop blows the stack on the bComputeOpposed
 	// path (the dirty-bit guard inside the impl only covers bMarkDirty).
-	// UE_LOG runs in Test cooks even though ensureMsgf is gated out there.
+	// UE_LOGF runs in Test cooks even though ensureMsgf is gated out there.
 	if (InParent == InElementToAdd)
 	{
 		UE_LOGF(LogHierarchy, Warning, "FRigHierarchyTopology::AddElementToDirty: self-dependency on element %ls -- rejecting.", *InElementToAdd->GetKey().ToString());

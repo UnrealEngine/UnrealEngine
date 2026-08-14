@@ -115,7 +115,7 @@ namespace
 
 	Fatal-error behavior
 
-	* The UE_LOG macro calls FMsg::Logf which checks for "Fatal" verbosity
+	* The UE_LOGF macro calls FMsg::Logf which checks for "Fatal" verbosity
 	* FMsg::Logf formats the failure message and calls StaticFailDebugV
 	* StaticFailDebugV populates global error info with the failure message and if supported (AllowsCallStackDumpDuringAssert) the callstack
 	* FDebug::AssertFailed is then called, and from this point behavior is identical to an assert but with a different message

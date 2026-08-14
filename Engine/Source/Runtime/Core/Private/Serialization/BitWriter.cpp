@@ -148,10 +148,10 @@ void FBitWriter::SerializeInt(uint32& Value, uint32 ValueMax)
 
 	if (WriteValue >= ValueMax)
 	{
-		constexpr static const auto& Msg = TEXT("FBitWriter::SerializeInt(): Value out of bounds (Value: %u, ValueMax: %u)");
-
-		UE_LOG(LogSerialization, Error, Msg, WriteValue, ValueMax);
-		ensureMsgf(false, Msg, WriteValue, ValueMax);
+		#define UE_BITWRITER_VALUE_OUT_OF_BOUNDS_MSG "FBitWriter::SerializeInt(): Value out of bounds (Value: %u, ValueMax: %u)"
+		UE_LOGF(LogSerialization, Error, UE_BITWRITER_VALUE_OUT_OF_BOUNDS_MSG, WriteValue, ValueMax);
+		ensureMsgf(false, TEXT(UE_BITWRITER_VALUE_OUT_OF_BOUNDS_MSG), WriteValue, ValueMax);
+		#undef UE_BITWRITER_VALUE_OUT_OF_BOUNDS_MSG
 
 		WriteValue = ValueMax - 1;
 	}

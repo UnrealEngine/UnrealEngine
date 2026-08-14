@@ -1342,7 +1342,7 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FRHICommand
 
 	if (FPlatformMisc::IsDebuggerPresent() && RHIValidation::GBreakOnTransitionError)
 	{
-		// Print the message again using the debug output function, because UE_LOG doesn't always reach
+		// Print the message again using the debug output function, because UE_LOGF doesn't always reach
 		// the VS output window before the breakpoint is triggered, despite the log flush call below.
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("%s\n"), *Message);
 		GLog->Flush();

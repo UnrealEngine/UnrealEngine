@@ -624,7 +624,8 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
  * Example Use Cases:
  *
  * For void Action(FStringView) -> Action(WriteToString<64>(Arg1, Arg2));
- * For UE_LOG or checkf -> checkf(Condition, TEXT("%s"), *WriteToString<32>(Arg));
+ * For UE_LOGF -> UE_LOGF(LogCategory, Log, "%s", *WriteToUtf8String<32>(Arg));
+ * For checkf -> checkf(Condition, TEXT("%s"), *WriteToString<32>(Arg));
  */
 template <int32 BufferSize, typename... ArgTypes>
 TStringBuilderWithBuffer<TCHAR, BufferSize> WriteToString(ArgTypes&&... Args)

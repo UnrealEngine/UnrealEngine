@@ -114,7 +114,7 @@ namespace UbaJobProcessorOptions
 	{
 		UbaLogVerbosity_Default = 0, // foward erros and warnings only
 		UbaLogVerbosity_High, // also forward infos
-		UbaLogVerbosity_Max // forward all UBA logs to UE_LOG
+		UbaLogVerbosity_Max // forward all UBA logs to UE_LOGF
 	};
 
 	static int32 UbaLogVerbosity = UbaLogVerbosity_Default;

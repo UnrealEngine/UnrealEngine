@@ -41,7 +41,7 @@ struct FApplePlatformString : public FGenericWidePlatformString
 
 typedef FApplePlatformString FPlatformString;
 
-// Format specifiers to be able to print values of these types correctly, for example when using UE_LOG.
+// Format specifiers to be able to print values of these types correctly, for example when using UE_LOGF.
 // SIZE_T format specifier
 #define SIZE_T_FMT "zu"
 // SIZE_T format specifier for lowercase hexadecimal output

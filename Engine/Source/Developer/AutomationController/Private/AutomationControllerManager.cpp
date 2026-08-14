@@ -4,6 +4,7 @@
 #include "IAutomationControllerModule.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Misc/AutomationEvent.h"
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -39,7 +40,7 @@
 
 // these strings are parsed by Gauntlet (AutomationLogParser) so make sure changes are replicated there!
 #define AutomationTestStarting		"Test Started. Name={%ls} Path={%ls}"
-#define AutomationStateFormat		TEXT("Test Completed. Result={%s} Name={%s} Path={%s}")
+#define AutomationStateFormat		"Test Completed. Result={%ls} Name={%ls} Path={%ls}"
 
 #define BeginEventsFormat			"BeginEvents: %ls"
 #define EndEventsFormat				"EndEvents: %ls"
@@ -53,7 +54,7 @@ void FAutomationResultEmitter::EmitTestStarted(const FString& Name, const FStrin
 
 void FAutomationResultEmitter::EmitTestCompleted(const FString& State, const FString& Name, const FString& Path)
 {
-	UE_LOG(LogAutomationController, Display, AutomationStateFormat, *State, *Name, *Path);
+	UE_LOGF(LogAutomationController, Display, AutomationStateFormat, *State, *Name, *Path);
 }
 
 void FAutomationResultEmitter::EmitBeginEvents(const FString& Path)
@@ -1685,14 +1686,14 @@ void FAutomationControllerManager::ReportAutomationResult(const TSharedPtr<IAuto
 #endif
 
 	// Now log
-	FString ResultString = FString::Printf(AutomationStateFormat, *StateString, *InReport->GetDisplayName(), *InReport->GetFullTestPath());
+	FUtf8String ResultString = FUtf8String::Printf(AutomationStateFormat, *StateString, *InReport->GetDisplayName(), *InReport->GetFullTestPath());
 	if (Results.State == EAutomationState::Fail)
 	{
-		UE_LOGF(LogAutomationController, Error, "%ls", *ResultString);
+		UE_LOGF(LogAutomationController, Error, "%s", *ResultString);
 	}
 	else
 	{
-		UE_LOGF(LogAutomationController, Display, "%ls", *ResultString);
+		UE_LOGF(LogAutomationController, Display, "%s", *ResultString);
 	}
 
 	// bracket these for easy parsing

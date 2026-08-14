@@ -2,6 +2,7 @@
 
 #include "SRigHierarchy.h"
 
+#include "Containers/Utf8String.h"
 #include "ControlRig.h"
 #include "ControlRigHierarchyCommands.h"
 #include "Dialog/SCustomDialog.h"
@@ -2517,9 +2518,9 @@ void SRigHierarchy::HandleNewItem(ERigElementType InElementType, bool bIsAnimati
 							{
 								if(!ControlRigBlueprint->IsControlRigModule())
 								{
-									static constexpr TCHAR Format[] = TEXT("Connector cannot be created: %s");
-									UE_LOG(LogControlRig, Warning, Format, *FailureReason);
-									FNotificationInfo Info(FText::FromString(FString::Printf(Format, *FailureReason)));
+									static constexpr ANSICHAR Format[] = "Connector cannot be created: %ls";
+									UE_LOGF(LogControlRig, Warning, Format, *FailureReason);
+									FNotificationInfo Info(FText::FromString(FUtf8String::Printf(Format, *FailureReason)));
 									Info.bUseSuccessFailIcons = true;
 									Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Warning"));
 									Info.bFireAndForget = true;

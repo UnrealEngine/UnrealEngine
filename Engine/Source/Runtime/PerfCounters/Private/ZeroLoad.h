@@ -24,7 +24,7 @@ class FZeroLoad : public FRunnable
 	/** Hitches that have not yet been logged */
 	TArray<FString> HitchMessagesToBeLogged;
 
-	/** Adds a message to log. We avoid calling UE_LOG directly since this can add locks at unpredictable times. */
+	/** Adds a message to log. We avoid calling UE_LOGF directly since this can add locks at unpredictable times. */
 	void AddHitchMessage(double HitchDurationInMs);
 
 public:

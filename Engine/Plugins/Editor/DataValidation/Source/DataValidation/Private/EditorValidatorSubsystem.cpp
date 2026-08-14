@@ -1040,7 +1040,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureLogsDuringValidation);
 			AssetResult = ValidateObjectInternal(Data, LoadedAsset, ValidationContext, &OutResults.ValidatorStatistics, &SlowTask);
 
-			// Associate any UE_LOG errors with this asset in the message log
+			// Associate any UE_LOGF errors with this asset in the message log
 			TArray<FString> Warnings;
 			TArray<FString> Errors;
 			LogGatherer.Stop(Warnings, Errors);

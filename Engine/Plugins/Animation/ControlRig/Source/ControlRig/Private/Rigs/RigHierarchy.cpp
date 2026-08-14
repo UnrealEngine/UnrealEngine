@@ -676,7 +676,7 @@ void URigHierarchy::Load(FArchive& Ar)
 				{
 					// Catches a self-parent record planted in serialized asset data -- bypasses
 					// AddParent and FRigHierarchyTopology::AddElementToDirty (both guard this).
-					// UE_LOG runs in Test cooks even though ensureMsgf is gated out there.
+					// UE_LOGF runs in Test cooks even though ensureMsgf is gated out there.
 					if (TransformParent == TransformElement)
 					{
 						UE_LOGF(LogControlRig, Warning, "URigHierarchy::Load: serialized self-parent record on element %ls in hierarchy %ls -- skipping AddUnique to avoid PropagateDirtyFlags recursion.", *TransformElement->GetKey().ToString(), *GetPathName());
@@ -7944,7 +7944,7 @@ bool URigHierarchy::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParen
 	// Self-parent would put the element in its own ElementsToDirty list -- PropagateDirtyFlags
 	// recurses on each child via that list; a self-loop blows the stack on the bComputeOpposed
 	// path, which the dirty-bit guard does not cover.
-	// UE_LOG runs in Test cooks even though ensureMsgf is gated out there.
+	// UE_LOGF runs in Test cooks even though ensureMsgf is gated out there.
 	if (InChild == InParent)
 	{
 		UE_LOGF(LogControlRig, Warning, "URigHierarchy::AddParent: parent == child (key=%ls) on hierarchy %ls -- rejecting self-dependency.", *InChild->GetKey().ToString(), *GetPathName());

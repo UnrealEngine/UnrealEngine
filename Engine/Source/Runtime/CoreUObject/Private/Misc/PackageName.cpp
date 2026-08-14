@@ -943,7 +943,7 @@ FLongPackagePathsSingleton::~FLongPackagePathsSingleton()
 			MountPoint->SetMounted(false, ScopeLock, MountPointRefCount, bRemoveFromContainer);
 			if (!bRemoveFromContainer)
 			{
-				// UE_LOG is likely no longer available; we will have to rely on leak detector reporting this instead.
+				// UE_LOGF is likely no longer available; we will have to rely on leak detector reporting this instead.
 				constexpr bool bAllowedToCallLog = false;
 				if (bAllowedToCallLog)
 				{

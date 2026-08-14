@@ -804,7 +804,7 @@ namespace FNiagaraSystemParameterUtilities
 {
 	void DumpParameterStateToLog(FString Message) const
 	{
-		UE_LOG(LogNiagara, Log, *Message);
+		UE_LOGF(LogNiagara, Log, "%ls", *Message);
 		for (FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
 		{
 			UE_LOGF(LogNiagara, Log, "Emitter Handle: %ls", *EmitterHandle.GetUniqueInstanceName());

@@ -66,7 +66,7 @@ void FWebAPIMessageLog::Log(const FText& InMessage, const FString& InCallerName)
 	Line->AddToken(FTextToken::Create(InMessage));
 	Messages.Add(Line);
 
-	// Only send to UE_LOG if Warning or Error
+	// Only send to UE_LOGF if Warning or Error
 	constexpr bool bMirrorToOutputLog = VerbosityLevel > EVerbosityLevel::Warning;
 	MessageLogListing->AddMessages(MoveTemp(Messages), bMirrorToOutputLog);
 

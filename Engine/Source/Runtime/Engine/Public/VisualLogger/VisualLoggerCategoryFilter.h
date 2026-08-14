@@ -181,7 +181,7 @@ static_assert(!FCategoryFilterPackedState{}.ShouldRenderLabel(), "Render label m
 /**
  * Per-category filter row driving the dedicated VLog filtering layer.
  *
- * Decouples VLog filtering from FLogCategoryBase verbosity so a category can be silenced for VLog recording / immediate rendering without affecting regular UE_LOG.
+ * Decouples VLog filtering from FLogCategoryBase verbosity so a category can be silenced for VLog recording / immediate rendering without affecting regular UE_LOGF.
  * Holds independent enable bits and verbosity caps for recording and immediate rendering, plus per-output label suppression.
  * See FCategoryFilterPackedState for the bit layout, default value, and typed accessors.
  *

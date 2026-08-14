@@ -89,7 +89,7 @@ extern RENDERCORE_API void LatchRenderThreadConfiguration();
 
 /**
  * Checks if the rendering thread is healthy and running.
- * If it has crashed, UE_LOG is called with the exception information.
+ * If it has crashed, UE_LOGF is called with the exception information.
  */
 extern RENDERCORE_API void CheckRenderingThreadHealth();
 

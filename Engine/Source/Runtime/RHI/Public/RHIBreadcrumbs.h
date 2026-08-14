@@ -1360,7 +1360,7 @@ namespace UE::RHI::GPUProfiler
 
 #else
 
-	// Log and check macros fall back to regular UE_LOG / check when breadcrumbs are not available
+	// Log and check macros fall back to regular UE_LOGF / check when breadcrumbs are not available
 	#define RHI_BREADCRUMB_LOG(   RHICmdList_Or_RHIContext,            CategoryName, Verbosity, Format, ...) UE_LOGF(            CategoryName, Verbosity, Format, ##__VA_ARGS__)
 	#define RHI_BREADCRUMB_CLOG(  RHICmdList_Or_RHIContext, Condition, CategoryName, Verbosity, Format, ...) UE_CLOG(Condition, CategoryName, Verbosity, Format, ##__VA_ARGS__)
 	#define RHI_BREADCRUMB_CHECKF(RHICmdList_Or_RHIContext, Condition,                          Format, ...) checkf( Condition,                          Format, ##__VA_ARGS__)

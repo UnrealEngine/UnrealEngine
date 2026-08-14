@@ -61,7 +61,7 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 
 // Recording-only macros: text logging, redirects, conditional execution.
 // These have no rendering equivalent so they stay gated strictly on UE_DEBUG_RECORDING_ENABLED
-// (and decay to empty / plain UE_LOG when recording is off).
+// (and decay to empty / plain UE_LOGF when recording is off).
 #if UE_DEBUG_RECORDING_ENABLED
 
 #define REDIRECT_TO_VLOG(Dest) FVisualLogger::Redirect(this, Dest)

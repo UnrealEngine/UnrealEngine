@@ -14,7 +14,7 @@
 **/
 struct FIOSPlatformMemory : public FApplePlatformMemory
 {
-    // added this for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOG(LogXXX, Fatal, ...)
+    // added this for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOGF(LogXXX, Fatal, ...)
     [[noreturn]] static CORE_API void OnOutOfMemory(uint64 Size, uint32 Alignment);
 };
 

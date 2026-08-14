@@ -2401,7 +2401,7 @@ void FAvaRundownServer::LogAndSendMessage(const FMessageAddress& InSender, int32
 	FCString::GetVarArgs(TempString, UE_ARRAY_COUNT(TempString), InFormat, Args);
 	va_end(Args);
 
-	// The UE_LOG macro adds ELogVerbosity:: to the verbosity, which prevents
+	// The UE_LOGF macro adds ELogVerbosity:: to the verbosity, which prevents
 	// us from using it with a variable.
 	switch (InVerbosity)
 	{

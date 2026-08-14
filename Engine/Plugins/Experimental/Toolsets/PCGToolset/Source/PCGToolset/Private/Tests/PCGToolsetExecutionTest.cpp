@@ -185,7 +185,7 @@ void FPCGToolsetExecutionSpec::Define()
 			}
 
 			/* We expect a LogPCG warning from CreatePointsGrid, and AddExpectedError alone won't
-			 * suppress it cleanly: UE_LOG(Warning) routes through GWarn (the automation message
+			 * suppress it cleanly: UE_LOGF(Warning) routes through GWarn (the automation message
 			 * filter), which downgrades matching messages to Verbose before forwarding them to
 			 * GLog — and PCG's capture device drops anything above Warning, leaving Result->Value
 			 * empty. So we detach GWarn for the PCG execution so the warning reaches GLog at

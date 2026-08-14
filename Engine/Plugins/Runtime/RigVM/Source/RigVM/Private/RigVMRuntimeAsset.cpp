@@ -878,7 +878,7 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 
 		// UpdateVMSettings() pushes VMRuntimeSettings into the execute context (needed at runtime too) and, under WITH_EDITOR, installs
 		// the LogFunction. Without it the editor context's RuntimeSettings.LogFunction stays uninstalled, so
-		// FRigVMExecuteContext::Log() falls through to a plain UE_LOG and Print/Report messages never become
+		// FRigVMExecuteContext::Log() falls through to a plain UE_LOGF and Print/Report messages never become
 		// per-node notes in the editor. UpdateVMSettings() already guards the editor-only work internally.
 		InInstance->UpdateVMSettings();
 

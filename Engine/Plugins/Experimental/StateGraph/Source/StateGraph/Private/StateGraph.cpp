@@ -670,7 +670,7 @@ void FStateGraph::LogDebugInfo(ELogVerbosity::Type Verbosity)
 
 	FString Message = FString::Printf(TEXT("[%s] Status=%s Nodes=%d Duration=%.3f Timeout=%.3f"), *LogName, GetStatusName(), Nodes.Num(), GetDuration(), Timeout);
 
-	// Dynamic verbosity isn't supported by the UE_LOG macro, so to avoid having to handle every level, we just use Warning and Log.
+	// Dynamic verbosity isn't supported by the UE_LOGF macro, so to avoid having to handle every level, we just use Warning and Log.
 	// Fatal and Error verbosity levels are not fully supported, as they'll only show up as Warning.
 	if (Verbosity <= ELogVerbosity::Type::Warning)
 	{

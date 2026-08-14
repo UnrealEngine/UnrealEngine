@@ -1796,7 +1796,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 	return bOk;
 }
 
-// Flush all messages to UE_LOG
+// Flush all messages to UE_LOGF
 inline void FRigMapperValidationContext::LogAll() const
 {
 	for (const FRigMapperValidationMessage& Msg : Messages)

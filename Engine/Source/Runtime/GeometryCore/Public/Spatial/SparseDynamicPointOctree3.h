@@ -280,7 +280,7 @@ public:
 	 * @param IsValidPointIDFunc function that returns true if given PointID is valid
 	 * @param GetPointFunc function that returns point position identified by PointID
 	 * @param FailMode how should validity checks fail
-	 * @param bVerbose if true, print some debug info via UE_LOG
+	 * @param bVerbose if true, print some debug info via UE_LOGF
 	 * @param bFailOnMissingPoints if true, assume PointIDs are dense and that all PointIDs must be in the tree
 	 */
 	inline void CheckValidity(

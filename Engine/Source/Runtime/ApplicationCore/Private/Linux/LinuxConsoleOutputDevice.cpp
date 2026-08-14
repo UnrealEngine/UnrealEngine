@@ -28,7 +28,7 @@ FLinuxConsoleOutputDevice::FLinuxConsoleOutputDevice()
 
 	// If -nostdout is specified and not -stdout, default to not spewing log messages.
 	// This is useful on apps like UnrealLightmass so we don't overwhelm console output
-	//  with duplicate entries and all the UE_LOG messages.
+	//  with duplicate entries and all the UE_LOGF messages.
 	if (FParse::Param(*CommandLine, TEXT("nostdout")) &&
 		!FParse::Param(*CommandLine, TEXT("stdout")))
 	{

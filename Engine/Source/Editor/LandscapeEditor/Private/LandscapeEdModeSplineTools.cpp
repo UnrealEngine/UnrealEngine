@@ -109,13 +109,13 @@ public:
 
 		if (Start == End)
 		{
-			//UE_LOG( TEXT("Can't join spline control point to itself.") );
+			//UE_LOGF( "Can't join spline control point to itself." );
 			return;
 		}
 
 		if (Start->GetOuterULandscapeSplinesComponent() != End->GetOuterULandscapeSplinesComponent())
 		{
-			//UE_LOG( TEXT("Can't join spline control points across different terrains.") );
+			//UE_LOGF( "Can't join spline control points across different terrains." );
 			return;
 		}
 
@@ -124,7 +124,7 @@ public:
 			// if the *other* end on the connected segment connects to the "end" control point...
 			if (Connection.GetFarConnection().ControlPoint == End)
 			{
-				//UE_LOG( TEXT("Spline control points already joined connected!") );
+				//UE_LOGF( "Spline control points already joined connected!" );
 				return;
 			}
 		}

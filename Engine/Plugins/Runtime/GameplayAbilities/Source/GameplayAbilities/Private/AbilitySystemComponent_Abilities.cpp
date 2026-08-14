@@ -1822,7 +1822,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 				InternalTryActivateAbilityFailureTags.AddTag(GetDefault<UGameplayAbilitiesDeveloperSettings>()->ActivateFailCanActivateAbilityTag);
 			}
 
-			// CanActivateAbility with LogEnabler will have UE_LOG/UE_VLOG so don't add more failure logs here
+			// CanActivateAbility with LogEnabler will have UE_LOGF/UE_VLOG so don't add more failure logs here
 			NotifyAbilityFailed(Handle, AbilitySource, InternalTryActivateAbilityFailureTags);
 			return false;
 		}

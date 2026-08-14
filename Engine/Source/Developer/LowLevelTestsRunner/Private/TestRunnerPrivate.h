@@ -13,7 +13,7 @@ public:
 
 	/** Returns true if the test runner will perform global setup and teardown. */
 	virtual bool HasGlobalSetup() const = 0;
-	/** Returns true if the test runner has default logging enabled via UE_LOG. */
+	/** Returns true if the test runner has default logging enabled via UE_LOGF. */
 	virtual bool HasLogOutput() const = 0;
 	/** Returns true if the test runner has extra debug functionality enabled. */
 	virtual bool IsDebugMode() const = 0;

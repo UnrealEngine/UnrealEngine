@@ -145,7 +145,7 @@ void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneDat
 				const int32 AncestorIndex = BoneData.BonesToRoot(i);
 				Message += FString::Printf( TEXT("%s "), *OutBoneData(AncestorIndex).Name );
 			}
-			UE_LOG(LogAnimation, Log,  *Message );
+			UE_LOGF(LogAnimation, Log,  "%ls", *Message );
 			++NumEndEffectors;
 		}
 	}
@@ -170,7 +170,7 @@ void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneDat
 				Message += FString::Printf( TEXT("%s "), *OutBoneData(EndEffectorIndex).Name );
 				check( OutBoneData(EndEffectorIndex).IsEndEffector() );
 			}
-			UE_LOG(LogAnimationCompression, Log,  *Message );
+			UE_LOGF(LogAnimationCompression, Log,  "%ls", *Message );
 		}
 	}
 	UE_LOGF(LogAnimationCompression, Log,  "===================" );

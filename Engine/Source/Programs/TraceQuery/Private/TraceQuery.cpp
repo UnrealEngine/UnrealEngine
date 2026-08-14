@@ -187,7 +187,7 @@ static void PrintUsage()
 	fprintf(stderr, "  -logger=Memory          MemoryTags + MemoryTimeline + MemoryAssets + MemoryPackages\n");
 	fprintf(stderr, "\n");
 	fprintf(stderr, "Other loggers:\n");
-	fprintf(stderr, "  -logger=Log         Emit log_msg records (UE_LOG output captured in trace)\n");
+	fprintf(stderr, "  -logger=Log         Emit log_msg records (UE_LOGF output captured in trace)\n");
 	fprintf(stderr, "  -logger=CsvFrames   Emit csv_frame_number records (CSV frame counter per game frame)\n");
 	fprintf(stderr, "\n");
 	fprintf(stderr, "Output: JSONL on stdout (one JSON object per line)\n");

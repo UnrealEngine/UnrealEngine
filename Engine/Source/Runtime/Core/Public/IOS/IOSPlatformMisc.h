@@ -265,7 +265,7 @@ struct FIOSPlatformMisc : public FApplePlatformMisc
 
 	static CORE_API int32 GetMaxRefreshRate();
 
-    // added these for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOG(LogXXX, Fatal, ...)
+    // added these for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOGF(LogXXX, Fatal, ...)
     static CORE_API FORCENOINLINE CA_NO_RETURN void GPUAssert();
     static CORE_API FORCENOINLINE CA_NO_RETURN void MetalAssert();
 

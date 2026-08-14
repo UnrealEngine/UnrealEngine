@@ -209,7 +209,7 @@ namespace
 	};
 
 	// Some extra information needed for daemon mode - the port and whether to capture warn/errors. Interactive
-	// mode doesn't need it because it already gets all the UE_LOG logs printed to screen already
+	// mode doesn't need it because it already gets all the UE_LOGF logs printed to screen already
 	struct FDispatchContext
 	{
 		int32 BoundPort = 0;
@@ -692,7 +692,7 @@ namespace
 		return TEXT("error: unhandled result kind\n");
 	}
 
-	// write directly to stdout in interactive mode, without UE_LOG's additional tags/timestamps/etc
+	// write directly to stdout in interactive mode, without UE_LOGF's additional tags/timestamps/etc
 	void WriteStdout(const FString& Str)
 	{
 		FTCHARToUTF8 Utf8(*Str);

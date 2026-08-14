@@ -162,7 +162,7 @@ namespace GDKHandleTrackerInternal
 		}
 	}
 
-	// note: uses LowLevelOutputDebugString not UE_LOG because it's typically called after engine shutdown & UE_LOG is no longer available
+	// note: uses LowLevelOutputDebugString not UE_LOGF because it's typically called after engine shutdown & UE_LOGF is no longer available
 	static void DumpHandles()
 	{
 		FScopeLock Lock(&TrackLock);

@@ -192,9 +192,9 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 			CA_ASSUME(false); \
 		} \
 	}
-	// DO NOT USE. Use UE_LOG because this will be deprecated in a future release.
+	// DO NOT USE. Use UE_LOGF because this will be deprecated in a future release.
 	#define UE_LOG_REF UE_LOG
-	// DO NOT USE. Use UE_LOG because this will be deprecated in a future release.
+	// DO NOT USE. Use UE_LOGF because this will be deprecated in a future release.
 	#define UE_LOG_CLINKAGE UE_LOG
 	#define UE_LOGF(CategoryName, Verbosity, Format, ...) \
 	{ \
@@ -309,7 +309,7 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 		UE_PRIVATE_LOG(UE_EMPTY, UE_EMPTY, CategoryRef, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
-	// DO NOT USE. Use UE_LOG because this will be deprecated in a future release.
+	// DO NOT USE. Use UE_LOGF because this will be deprecated in a future release.
 	#define UE_LOG_CLINKAGE UE_LOG
 
 	/**

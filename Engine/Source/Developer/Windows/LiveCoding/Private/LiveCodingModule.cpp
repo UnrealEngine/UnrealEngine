@@ -538,7 +538,7 @@ void FLiveCodingModule::EnableConsoleCommand(FOutputDevice& out)
 {
 	EnableForSession(true);
 
-	// For packaged builds, by default it is unlikely that UE_LOG messages will be seen in the console.
+	// For packaged builds, by default it is unlikely that UE_LOGF messages will be seen in the console.
 	// So log any error directly.
 	if (!EnableErrorText.IsEmpty())
 	{

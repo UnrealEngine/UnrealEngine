@@ -40,7 +40,7 @@ extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 TAutoConsoleVariable<bool> CVarHttpCurlDebugCallbackSkipDataEventsEnabled(
 	TEXT("http.CurlDebugCallbackSkipDataEventsEnabled"),
 	true,
-	TEXT("When enabled (default), FCurlHttpRequest::DebugCallback early-returns for CURLINFO_DATA_IN/OUT and CURLINFO_SSL_DATA_IN/OUT. These events fire once per network/TLS buffer (thousands of times per burst upload); their per-buffer UE_LOG + OnAnyActivityOccur lock+timer work was starving curl's HTTP thread (UE-374968). Trade-off: with this enabled, FHttpRequestCommon::ActivityTimeout is no longer reset by body-phase data transfer - only by HEADER_IN/HEADER_OUT. Callers relying on fine-grained body-activity stall detection (long streaming downloads/uploads exceeding HttpActivityTimeout between header events) should disable this."),
+	TEXT("When enabled (default), FCurlHttpRequest::DebugCallback early-returns for CURLINFO_DATA_IN/OUT and CURLINFO_SSL_DATA_IN/OUT. These events fire once per network/TLS buffer (thousands of times per burst upload); their per-buffer UE_LOGF + OnAnyActivityOccur lock+timer work was starving curl's HTTP thread (UE-374968). Trade-off: with this enabled, FHttpRequestCommon::ActivityTimeout is no longer reset by body-phase data transfer - only by HEADER_IN/HEADER_OUT. Callers relying on fine-grained body-activity stall detection (long streaming downloads/uploads exceeding HttpActivityTimeout between header events) should disable this."),
 	ECVF_SaveForNextBoot
 );
 
@@ -695,7 +695,7 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 	check(Handle == EasyHandle);	// make sure it's us
 
 	// UE-374968: the DATA_IN/DATA_OUT/SSL_DATA_IN/SSL_DATA_OUT events fire once per network/TLS buffer - thousands
-	// of times per burst upload. Both the UE_LOG calls below and the OnAnyActivityOccur lock/timer work add up to
+	// of times per burst upload. Both the UE_LOGF calls below and the OnAnyActivityOccur lock/timer work add up to
 	// meaningful HTTP-thread CPU cost that competes with curl_multi_perform, causing CURLE_OPERATION_TIMEDOUT errors
 	// under analytics-style burst workloads. Short-circuit here matches the minimal C reproducer's callback (which
 	// only processes CURLINFO_TEXT). CVar-gated so callers that rely on body-phase activity timer resets can opt

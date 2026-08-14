@@ -337,7 +337,7 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 				const uLang::CUTF8String VerseName = FULangConversionUtils::FStringToULangStr(MangledStr);
 				if (!IsCompatibleNameIdentifier(Input.ReservedWords, MangledStr))
 				{
-					//UE_LOG(LogVerseAssets, Warning TEXT("SkeletalMeshReflection: bone/socket '%s' on '%s' cannot be reflected as a Verse identifier - skipping."),	*RawName.ToString(), *Input.AssetData->AssetName.ToString());
+					//UE_LOGF(LogVerseAssets, Warning, "SkeletalMeshReflection: bone/socket '%ls' on '%ls' cannot be reflected as a Verse identifier - skipping.",	*RawName.ToString(), *Input.AssetData->AssetName.ToString());
 					Output.ParametersBadIdentifier.Add(VerseName);
 					return;
 				}

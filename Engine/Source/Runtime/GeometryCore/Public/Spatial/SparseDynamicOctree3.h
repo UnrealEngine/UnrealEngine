@@ -361,7 +361,7 @@ public:
 	 * @param IsValidObjectIDFunc function that returns true if given ObjectID is valid
 	 * @param GetObjectBoundSFunc function that returns bounding box of object identified by ObjectID
 	 * @param FailMode how should validity checks fail
-	 * @param bVerbose if true, print some debug info via UE_LOG
+	 * @param bVerbose if true, print some debug info via UE_LOGF
 	 * @param bFailOnMissingObjects if true, assume ObjectIDs are dense and that all ObjectIDs must be in the tree
 	 */
 	GEOMETRYCORE_API void CheckValidity(

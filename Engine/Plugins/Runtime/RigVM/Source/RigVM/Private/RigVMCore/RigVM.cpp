@@ -2188,7 +2188,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					const FString OuterClassPathStr = (OuterObj && OuterObj->GetClass())
 						? OuterObj->GetClass()->GetPathName() : TEXT("<no outer>");
 					// Skip the instruction (don't dispatch through a null pointer) but continue VM execution
-					// so the rest of the rig evaluates normally. UE_LOG fires in Shipping where ensureMsgf is compiled out.
+					// so the rest of the rig evaluates normally. UE_LOGF fires in Shipping where ensureMsgf is compiled out.
 					const FString Message = FString::Printf(
 						TEXT("Null FunctionPtr - skipping instruction. FunctionIndex=%d, FunctionName='%s', Factory='%s', VM='%s', OwningClass='%s'."),
 						Op.CallableIndex,

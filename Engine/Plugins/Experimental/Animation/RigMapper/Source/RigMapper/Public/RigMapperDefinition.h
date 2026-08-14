@@ -111,7 +111,7 @@ struct FRigMapperValidationContext
 	bool HasErrors() const { return GetErrorCount() > 0; }
 	bool HasWarnings() const { return GetWarningCount() > 0; }
 
-	// Flush all messages to UE_LOG
+	// Flush all messages to UE_LOGF
 	UE_API void LogAll() const;
 };
 

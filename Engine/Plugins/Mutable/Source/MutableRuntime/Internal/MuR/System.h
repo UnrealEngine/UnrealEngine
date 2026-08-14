@@ -152,7 +152,7 @@ namespace UE::Mutable::Private
 		UE_API void SetLogger(TSharedPtr<IMutableEditorLogger> InInstanceLogger);
 
 		/** Prints the message into the Logs console/file and also prints it into an editor widget.
-			Use this function instead of UE_LOG to print important messages.
+			Use this function instead of UE_LOGF to print important messages.
 		*/
 		void LogUpdateMessage(const FString& Message, ELogVerbosity::Type Verbosity = ELogVerbosity::Error);
 

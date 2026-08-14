@@ -453,7 +453,7 @@ public:
 	// Debugging stuff
 	//
 public:
-	/** Print information about the active selection using UE_LOG */
+	/** Print information about the active selection using UE_LOGF */
 	UE_API virtual void DebugPrintSelection();
 	/** Visualize the active selection using PDI drawing */
 	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);

@@ -1857,7 +1857,7 @@ void FWindowsPlatformProcess::SetCurrentWorkingDirectoryToBaseDir()
 	FPlatformMisc::CacheLaunchDir();
 
 	// Ideally we would log the following errors but this is most likely to fail right at the start of the 
-	// program and any call to UE_LOG at this point will not actually result in anything being written to disk.
+	// program and any call to UE_LOGF at this point will not actually result in anything being written to disk.
 #if DO_CHECK
 	TCHAR SystemError[1024];
 #endif //DO_CHECK

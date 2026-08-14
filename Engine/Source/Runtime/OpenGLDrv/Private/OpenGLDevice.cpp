@@ -883,7 +883,7 @@ static void InitRHICapabilitiesForGL()
 		// For now assume it is supported and bring it up with ATI if it really isn't(?!)
 		CompressedFormatsString += TEXT(" GL_COMPRESSED_RG_RGTC2");
 
-		UE_LOG(LogRHI, Log, *CompressedFormatsString);
+		UE_LOGF(LogRHI, Log, "%ls", *CompressedFormatsString);
 	}
 	check(bSupportsCompressedTextures);
 #endif

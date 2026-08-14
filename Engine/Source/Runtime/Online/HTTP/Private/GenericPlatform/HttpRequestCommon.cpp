@@ -847,7 +847,7 @@ void FHttpRequestCommon::LogContent(bool bShouldLogDetails, const IHttpBase& Htt
 	FUtf8StringView ResponseStringView(reinterpret_cast<const UTF8CHAR*>(Content.GetData()), Content.Num());
 	int32 StartPos = 0;
 	int32 EndPos = 0;
-	// The response payload could exceed the maximum length supported by UE_LOG/UE_LOGFMT, so log it line by line if there are multiple lines
+	// The response payload could exceed the maximum length supported by UE_LOGF/UE_LOGFMT, so log it line by line if there are multiple lines
 	while (StartPos < ResponseStringView.Len())
 	{
 		EndPos = ResponseStringView.Find("\n", StartPos);

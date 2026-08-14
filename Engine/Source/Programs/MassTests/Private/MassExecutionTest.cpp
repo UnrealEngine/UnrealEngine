@@ -50,7 +50,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass::Execution::SingleNullProcessor", "[Mass
 	TArray<UMassProcessor*> Processors;
 	Processors.Add(nullptr);
 
-	// Production code logs UE_LOG(LogMass, Error) for nullptr processors — suppress to avoid noisy output
+	// Production code logs UE_LOGF(LogMass, Error) for nullptr processors — suppress to avoid noisy output
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogMass, ELogVerbosity::Fatal);
 	UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
 }
@@ -79,7 +79,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass::Execution::MultipleNullProcessors", "[M
 	Processors.Add(nullptr);
 	Processors.Add(nullptr);
 
-	// Production code logs UE_LOG(LogMass, Error) for nullptr processors — suppress to avoid noisy output
+	// Production code logs UE_LOGF(LogMass, Error) for nullptr processors — suppress to avoid noisy output
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogMass, ELogVerbosity::Fatal);
 	UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
 }

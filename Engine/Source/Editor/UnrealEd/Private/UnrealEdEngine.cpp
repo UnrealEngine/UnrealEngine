@@ -1090,7 +1090,7 @@ UUnrealEdEngine::~UUnrealEdEngine()
 	}
 
 #if STALL_DETECTOR
-	// Handle cases where OnEditorClose() was not called such as UE_LOG fatal errors or any call to RequestEngineExit()
+	// Handle cases where OnEditorClose() was not called such as UE_LOGF fatal errors or any call to RequestEngineExit()
 	// Without this stall detector thread will continue to run until it crashes trying to access cleaned up critical section
 	if (bRequiresStallDetectorShutdown && UE::FStallDetector::IsRunning())
 	{

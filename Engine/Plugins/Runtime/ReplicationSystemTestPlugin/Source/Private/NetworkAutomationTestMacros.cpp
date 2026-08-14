@@ -70,7 +70,7 @@ FTestMessageLog::FTestMessageLog(FNetworkAutomationTestSuiteFixture& InTest, ELo
 
 FTestMessageLog::~FTestMessageLog()
 {
-	// UE_LOG requires a ELogVerbosity literal, without the namespace. Since we don't want a separate class per log verbosity we switch on the verbosity instead.
+	// UE_LOGF requires a ELogVerbosity literal, without the namespace. Since we don't want a separate class per log verbosity we switch on the verbosity instead.
 	switch (LogVerbosity)
 	{
 	case ELogVerbosity::Fatal:

@@ -281,7 +281,7 @@ static const ANSICHAR* GetD3D12MessageSeverityName(D3D12_MESSAGE_SEVERITY Severi
 	return "UNKNOWN";
 }
 
-// Log with the UE_LOG the message received from D3D12 debug layer
+// Log with the UE_LOGF the message received from D3D12 debug layer
 // Return if we need to break execution or not
 static bool LogD3D12Message(D3D12_MESSAGE_CATEGORY Category, D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_ID ID, LPCSTR pDescription)
 {
@@ -349,7 +349,7 @@ static bool CheckD3DStoredMessages(ID3D12Device* Device)
 				// But for these D3D error message it should be fine right now because they are requested
 				// exceptions when making an error against the API.
 				// Not allocating memory for the messages is easy (cache memory in Adapter), but ANSI_TO_TCHAR
-				// and UE_LOG will also allocate memory and aren't that easy to fix.
+				// and UE_LOGF will also allocate memory and aren't that easy to fix.
 
 				// realloc the message
 				if (MessageLength > AllocateSize)

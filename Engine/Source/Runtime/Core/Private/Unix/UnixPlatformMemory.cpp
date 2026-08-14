@@ -780,9 +780,9 @@ static uint32 ReadProcFields(const char *FileName, FProcField *ProcFields, uint3
 			static bool bLogOnceMissing = false;
 			if (!bLogOnceMissing)
 			{
-				// Note: We can't use UE_LOG or TCHAR_TO_UTF8 since these routines may not be initialized yet and
+				// Note: We can't use UE_LOGF or TCHAR_TO_UTF8 since these routines may not be initialized yet and
 				// allocate memory. This function could get called via FMemory::GCreateMalloc or signal handlers
-				// and we will potentiall crash in these cases calling UE_LOG or TCHAR_TO_UTF8.
+				// and we will potentiall crash in these cases calling UE_LOGF or TCHAR_TO_UTF8.
 				fprintf(stderr, "Warning: ReadProcFields: %u of %u fields found in %s.\n",
 						NumFieldsFound, NumFields, FileName);
 				fflush(stderr);

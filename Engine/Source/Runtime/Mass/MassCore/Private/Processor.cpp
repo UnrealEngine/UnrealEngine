@@ -560,9 +560,10 @@ void UMassProcessor::RegisterQuery(FMassEntityQuery& Query)
 	}
 	else
 	{
-		static constexpr TCHAR MessageFormat[] = TEXT("Registering entity query for %s while the query is not given processor's member variable. Skipping.");
-		checkf(false, MessageFormat, *GetProcessorName());
-		UE_LOG(LogMass, Error, MessageFormat, *GetProcessorName());
+		#define UE_MASS_QUERY_NOT_A_MEMBER_MSG "Registering entity query for %ls while the query is not given processor's member variable. Skipping."
+		checkf(false, TEXT(UE_MASS_QUERY_NOT_A_MEMBER_MSG), *GetProcessorName());
+		UE_LOGF(LogMass, Error, UE_MASS_QUERY_NOT_A_MEMBER_MSG, *GetProcessorName());
+		#undef UE_MASS_QUERY_NOT_A_MEMBER_MSG
 	}
 }
 

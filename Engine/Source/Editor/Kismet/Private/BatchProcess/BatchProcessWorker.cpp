@@ -18,7 +18,7 @@
 #include "Sockets.h"
 
 
-/** Captures all UE_LOG output produced during a single job's ProcessEvent call. */
+/** Captures all UE_LOGF output produced during a single job's ProcessEvent call. */
 struct FJobOutputCapture : public FOutputDevice
 {
 	FString Buffer;

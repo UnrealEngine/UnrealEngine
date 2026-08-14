@@ -30,7 +30,7 @@ TEST_CASE("Tests.WriteInt")
     REQUIRE(X == 2);
 }
 
-TEST_CASE("Tests.UE_LOG")
+TEST_CASE("Tests.UE_LOGF")
 {
 	AutoRTFM::Testing::Commit([&]
 	{

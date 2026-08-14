@@ -6,7 +6,7 @@ struct FNavLogRecord;
 
 namespace NavLogLine
 {
-	// One concise, single-line summary of a record for the UE_LOG (Verbose) durable stream.
+	// One concise, single-line summary of a record for the UE_LOGF (Verbose) durable stream.
 	// Never includes the callstack (that would flood the log file).
 	FString FormatLogLine(const FNavLogRecord& R);
 }
