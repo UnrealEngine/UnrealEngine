@@ -5722,7 +5722,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				return;
 			}
 
-			auto ResolveTabEnablement = [this](FName TabName, bool bEnabled)
+			auto ResolveTabEnablement = [this](FName TabName, bool bEnabled, bool bInvokeWhenEnabled = true)
 			{
 				if (TSharedPtr<FTabSpawnerEntry> Spawner = TabManager->FindTabSpawnerFor(TabName))
 				{
@@ -5738,7 +5738,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				}
 				else
 				{
-					if (bEnabled)
+					if (bEnabled && bInvokeWhenEnabled)
 					{
 						TabManager->TryInvokeTab(TabName, false /* bInvokeAsInactive */);
 					}
@@ -5765,7 +5765,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 					{
 						const FMetaSoundTemplate::FEditorOptions& EdOptions = Template->GetEditorOptions();
 						const bool bShowGraph = EdOptions.bGraphEditorVisible || AssetEditorPrivate::bShowGraphOverride;
-						ResolveTabEnablement(TabNamesPrivate::Find, bShowGraph);
+						constexpr bool bInvokeWhenEnabled = false;
+						ResolveTabEnablement(TabNamesPrivate::Find, bShowGraph, bInvokeWhenEnabled);
 						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, bShowGraph);
 						ResolveTabEnablement(TabNamesPrivate::Interfaces, EdOptions.bInterfaceEditingEnabled);
 						ResolveTabEnablement(TabNamesPrivate::Members, EdOptions.bMemberEditingEnabled);
@@ -5788,7 +5789,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				{
 					{
 						constexpr bool bEnableTab = true;
-						ResolveTabEnablement(TabNamesPrivate::Find, bEnableTab);
+						constexpr bool bInvokeWhenEnabled = false;
+						ResolveTabEnablement(TabNamesPrivate::Find, bEnableTab, bInvokeWhenEnabled);
 						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, bEnableTab);
 						ResolveTabEnablement(TabNamesPrivate::Interfaces, bEnableTab);
 						ResolveTabEnablement(TabNamesPrivate::Members, bEnableTab);
