@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformMisc.h"
+#include "BuildSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
@@ -1408,6 +1409,17 @@ static void MakeEngineDir(FString& OutEngineDir)
 		if (PlatformFile.DirectoryExists(*DirToTry))
 		{
 			OutEngineDir = GForeignEngineDir;
+			return;
+		}
+	}
+
+	// Path baked in BuildSettings for targets whose executable does not sit three levels under the engine root
+	if (const TCHAR* BuiltEngineDir = BuildSettings::GetEngineDirectory())
+	{
+		DirToTry = FString(BuiltEngineDir) / TEXT("Binaries");
+		if (PlatformFile.DirectoryExists(*DirToTry))
+		{
+			OutEngineDir = BuiltEngineDir;
 			return;
 		}
 	}

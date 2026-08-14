@@ -143,6 +143,13 @@ namespace BuildSettings
 	BUILDSETTINGS_API bool IsFileSetLocallyModified(const TCHAR* Group);
 
 	/**
+	 * Returns the path from this target's own binary directory back to the Engine directory, absolute if the two are on
+	 * different volumes. Null if the target is both Shared and Modular (eg. the Editor), or if it is built for a platform
+	 * whose paths cannot be derived on the host.
+	 */
+	BUILDSETTINGS_API const TCHAR* GetEngineDirectory();
+
+	/**
 	 * Returns the live coding engine dir. Only set in monolithic builds (live coding engine dir is calculated differently in modular builds)
 	 */
 	BUILDSETTINGS_API const TCHAR* GetLiveCodingEngineDir();

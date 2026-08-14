@@ -5916,10 +5916,59 @@ namespace UnrealBuildTool
 				{
 					// Compile in the build plugins list for the runtime plugin manager to filter optional plugin references against. Only plugins that were actually built
 					// should be enabled when another plugin has an optional dependency on the plugin.
-					IEnumerable<string> BuildPluginStrings = BuildPlugins?.Select(x => $"TEXT(\"{x}\")") ?? Array.Empty<string>();
+					IEnumerable<string> BuildPluginStrings = BuildPlugins?.Select(x => $"TEXT(\"{x}\")") ?? [];
 					moduleRules.PrivateDefinitions.Add($"UBT_TARGET_BUILD_PLUGINS={String.Join(", ", BuildPluginStrings)}");
 				}
 			}
+
+			// Keeping this target-specific path out of the global environment stops it invalidating every engine module in a
+			// shared build environment. BuildSettings exposes it as GetEngineDirectory().
+			if (moduleName == "BuildSettings" && (!bUseSharedBuildEnvironment || bCompileMonolithic) && Binaries.Count > 0)
+			{
+				string? EnginePath = GetRelativeEngineDirectory(Binaries[0]);
+				if (EnginePath != null)
+				{
+					moduleRules.PrivateDefinitions.Add($"UE_ENGINE_DIRECTORY=\"{EnginePath}\"");
+				}
+			}
+		}
+
+		/// <summary>
+		/// Path from this target's primary binary back to the Engine directory, for UE_ENGINE_DIRECTORY. Absolute if the two are on
+		/// different volumes. May be null for cross-platform builds
+		/// </summary>
+		/// <param name="PrimaryBinary">The target's primary binary, an executable or a DLL for bShouldCompileAsDLL targets</param>
+		/// <returns>The engine path, or null</returns>
+		private string? GetRelativeEngineDirectory(UEBuildBinary PrimaryBinary)
+		{
+			bool IsCurrentPlatform;
+			if (!OperatingSystem.IsWindows())
+			{
+				IsCurrentPlatform = Platform == UnrealTargetPlatform.Mac || (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) && Platform == BuildHostPlatform.Current.Platform);
+			}
+			else
+			{
+				IsCurrentPlatform = Platform.IsInGroup(UnrealPlatformGroup.Windows);
+			}
+
+			if (!IsCurrentPlatform)
+			{
+				return null;
+			}
+
+			// The hardcoded engine directory needs to be a relative path to match the normal EngineDir format. Not doing so breaks the network file system (TTP#315861).
+			string OutputFilePath = PrimaryBinary.OutputFilePath.FullName;
+			if (Platform == UnrealTargetPlatform.Mac && OutputFilePath.Contains(".app/Contents/MacOS", StringComparison.Ordinal))
+			{
+				OutputFilePath = OutputFilePath.Substring(0, OutputFilePath.LastIndexOf(".app/Contents/MacOS", StringComparison.Ordinal) + 4);
+			}
+
+			DirectoryReference OutputDir = new DirectoryReference(OutputFilePath).ParentDirectory!;
+			DirectoryReference RootDir = Unreal.EngineDirectory.ParentDirectory!;
+			string RootPath = RootDir.MakeRelativeTo(OutputDir);
+
+			// now get the cleaned engine path (Root/Engine), and make sure to end with /
+			return Utils.CleanDirectorySeparators(Path.Combine(RootPath, "Engine/"), '/');
 		}
 
 		/// <summary>
@@ -6888,40 +6937,6 @@ namespace UnrealBuildTool
 			else
 			{
 				GlobalCompileEnvironment.Definitions.Add("UE_WARNINGS_AS_ERRORS=0");
-			}
-
-			// Add global definitions for project-specific binaries. HACK: Also defining for monolithic builds in binary releases. Might be better to set this via command line instead?
-			if (!bUseSharedBuildEnvironment || bCompileMonolithic)
-			{
-				UEBuildBinary ExecutableBinary = Binaries[0];
-
-				bool IsCurrentPlatform;
-				if (!OperatingSystem.IsWindows())
-				{
-					IsCurrentPlatform = Platform == UnrealTargetPlatform.Mac || (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) && Platform == BuildHostPlatform.Current.Platform);
-				}
-				else
-				{
-					IsCurrentPlatform = Platform.IsInGroup(UnrealPlatformGroup.Windows);
-				}
-
-				if (IsCurrentPlatform)
-				{
-					// The hardcoded engine directory needs to be a relative path to match the normal EngineDir format. Not doing so breaks the network file system (TTP#315861).
-					string OutputFilePath = ExecutableBinary.OutputFilePath.FullName;
-					if (Platform == UnrealTargetPlatform.Mac && OutputFilePath.Contains(".app/Contents/MacOS", StringComparison.Ordinal))
-					{
-						OutputFilePath = OutputFilePath.Substring(0, OutputFilePath.LastIndexOf(".app/Contents/MacOS", StringComparison.Ordinal) + 4);
-					}
-
-					DirectoryReference OutputDir = new DirectoryReference(OutputFilePath).ParentDirectory!;
-					DirectoryReference RootDir = Unreal.EngineDirectory.ParentDirectory!;
-					string RootPath = RootDir.MakeRelativeTo(OutputDir);
-
-					// now get the cleaned engine path (Root/Engine), and make sure to end with /
-					string EnginePath = Utils.CleanDirectorySeparators(Path.Combine(RootPath, "Engine/"), '/');
-					GlobalCompileEnvironment.Definitions.Add(String.Format("UE_ENGINE_DIRECTORY=\"{0}\"", EnginePath));
-				}
 			}
 
 			// Setup defines for statically selected allocator type

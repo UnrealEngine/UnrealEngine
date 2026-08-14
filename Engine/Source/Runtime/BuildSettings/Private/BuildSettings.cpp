@@ -131,6 +131,15 @@ namespace BuildSettings
 		return false;
 	}
 
+	const TCHAR* GetEngineDirectory()
+	{
+		#ifdef UE_ENGINE_DIRECTORY
+		return TEXT(UE_ENGINE_DIRECTORY);
+		#else
+		return nullptr;
+		#endif
+	}
+
 	const TCHAR* GetLiveCodingEngineDir()
 	{
 		#ifdef UE_LIVE_CODING_ENGINE_DIR

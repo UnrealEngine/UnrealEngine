@@ -1020,16 +1020,13 @@ namespace UE::Core::Private
 
 
 /**
- * Macro for declaring the engine directory to check for foreign or nested projects.
+ * Macro for declaring GForeignEngineDir, the runtime override for the engine directory to use for foreign or nested projects.
+ * If unset, BuildSettings::GetEngineDirectory() will be used.
  */
 #if PLATFORM_DESKTOP
-	#ifdef UE_ENGINE_DIRECTORY
-		#define IMPLEMENT_FOREIGN_ENGINE_DIR() const TCHAR *GForeignEngineDir = TEXT( UE_ENGINE_DIRECTORY );
-	#else
-		#define IMPLEMENT_FOREIGN_ENGINE_DIR() const TCHAR *GForeignEngineDir = nullptr;
-	#endif
+	#define IMPLEMENT_FOREIGN_ENGINE_DIR() const TCHAR *GForeignEngineDir = nullptr;
 #else
-	#define IMPLEMENT_FOREIGN_ENGINE_DIR() 
+	#define IMPLEMENT_FOREIGN_ENGINE_DIR()
 #endif
 
 /**
