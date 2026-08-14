@@ -28,13 +28,13 @@ namespace UE::Core::ArrayView::Private
 	constexpr bool TIsCompatibleElementType_V =std::is_convertible_v<T**, ElementType* const*>;
 
 	// Gets the data from the passed argument and proceeds to reinterpret the resulting elements
-	template <typename T>
-	inline decltype(auto) GetReinterpretedDataHelper(T&& Arg)
+	template <typename RangeType>
+	inline decltype(auto) GetReinterpretedDataHelper(RangeType&& Range)
 	{
-		auto NaturalPtr = GetData(Forward<T>(Arg));
+		auto NaturalPtr = GetData(Forward<RangeType>(Range));
 		using NaturalElementType = std::remove_pointer_t<decltype(NaturalPtr)>;
 
-		auto Size = GetNum(Arg);
+		auto Size = GetNum(Range);
 		auto EndPtr = NaturalPtr + Size;
 		TContainerElementTypeCompatibility<NaturalElementType>::ReinterpretRangeContiguous(NaturalPtr, EndPtr, Size);
 
@@ -59,16 +59,15 @@ namespace UE::Core::ArrayView::Private
 	/**
 	 * Trait testing whether a type is reinterpretable in a way that permits use with the view type
 	 */
-	template <typename RangeType, typename ElementType>
-	struct TIsReinterpretableRangeType
+	template <typename RangeElementType, typename ElementType>
+	struct TIsReinterpretableElementType
 	{
 	private:
-		using NaturalElementType = std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>;
-		using TypeCompat = TContainerElementTypeCompatibility<NaturalElementType>;
+		using TypeCompat = TContainerElementTypeCompatibility<RangeElementType>;
 
 	public:
 		static constexpr bool Value = 
-			!std::is_same_v<typename TypeCompat::ReinterpretType, NaturalElementType>
+			!std::is_same_v<typename TypeCompat::ReinterpretType, RangeElementType>
 			&&
 			TIsCompatibleElementType_V<typename TypeCompat::ReinterpretType, ElementType>
 			&&
@@ -76,10 +75,10 @@ namespace UE::Core::ArrayView::Private
 			 || std::is_same_v<ElementType, std::remove_pointer_t<typename TypeCompat::ReinterpretType>* const>
 			 || std::is_same_v<ElementType, const std::remove_pointer_t<typename TypeCompat::ReinterpretType>* const>);
 
-		template <typename T>
-		static decltype(auto) GetData(T&& Arg)
+		template <typename RangeType>
+		static decltype(auto) GetData(RangeType&& Range)
 		{
-			return UE::Core::ArrayView::Private::GetReinterpretedDataHelper(Forward<T>(Arg));
+			return UE::Core::ArrayView::Private::GetReinterpretedDataHelper(Forward<RangeType>(Range));
 		}
 	};
 }
@@ -154,8 +153,8 @@ private:
 	template <typename T>
 	using TIsCompatibleRangeType = UE::Core::ArrayView::Private::TIsCompatibleRangeType<T, ElementType>;
 
-	template <typename T>
-	using TIsReinterpretableRangeType = UE::Core::ArrayView::Private::TIsReinterpretableRangeType<T, ElementType>;
+	template <typename RangeType>
+	using TIsReinterpretableRangeType = UE::Core::ArrayView::Private::TIsReinterpretableElementType<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
 
 public:
 	/**
