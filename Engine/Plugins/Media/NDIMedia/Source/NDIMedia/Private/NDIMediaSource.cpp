@@ -188,7 +188,7 @@ bool UNDIMediaSource::Validate() const
 	const TSharedPtr<FNDIDeviceProvider> DeviceProvider = NdiModule->GetDeviceProvider();
 	if (!DeviceProvider)
 	{
-		UE_LOGF(LogNDIMedia, Error, "The MediaSource '%ls' failed to validate because the Ndi Device Provider is not created.", *GetName());
+		UE_LOGF(LogNDIMedia, Warning, "The MediaSource '%ls' failed to validate because the Ndi Device Provider is not created.", *GetName());
 		return false;
 	}
 
