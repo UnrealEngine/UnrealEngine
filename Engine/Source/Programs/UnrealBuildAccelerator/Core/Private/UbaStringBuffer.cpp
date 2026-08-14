@@ -623,7 +623,7 @@ namespace uba
 		u32 toCopy = Min(u32(outCapacity - 1), count);
 		memcpy(out, data, toCopy);
 		out[toCopy] = 0;
-		return toCopy;
+		return toCopy + 1; // matches WideCharToMultiByte's contract above: length including the null terminator
 		#endif
 	}
 
