@@ -93,16 +93,21 @@ struct FGfxPipelineDesc;
 
 class FVulkanShaderModule : public FRefCountedObject
 {
-	static FVulkanDevice* Device;
-	VkShaderModule ActualShaderModule;
 public:
-	FVulkanShaderModule(FVulkanDevice* DeviceIn, VkShaderModule ShaderModuleIn) : ActualShaderModule(ShaderModuleIn) 
+	FVulkanShaderModule(VkShaderModule ShaderModuleIn) 
+		: ShaderModuleHandle(ShaderModuleIn)
 	{
-		check(DeviceIn && (Device == DeviceIn || !Device));
-		Device = DeviceIn;
 	}
+	
 	virtual ~FVulkanShaderModule();
-	VkShaderModule& GetVkShaderModule() { return ActualShaderModule; }
+	
+	VkShaderModule& GetVkShaderModule()
+	{
+		return ShaderModuleHandle;
+	}
+
+private:
+	VkShaderModule ShaderModuleHandle;
 };
 
 class FVulkanShader : public IRefCountedObject
@@ -192,7 +197,6 @@ public:
 	
 	FSpirvCode GetPatchedSpirvCode(const FGfxPipelineDesc& Desc);
 
-	TArray<FUniformBufferStaticSlot>& StaticSlots;
 
 	void SetUsesBindless(bool bValue)
 	{
@@ -218,17 +222,19 @@ public:
 		return (SpecializationHash == GUnspecializedHash) ? ShaderObject : SpecializedShaderObjects[SpecializationHash];
 	}
 
+	TArray<FUniformBufferStaticSlot>& StaticSlots;
+	const EShaderFrequency Frequency;
+
 protected:
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 	FString							DebugEntryPoint;
 #endif
+	FVulkanDevice&					Device;
 	uint64							ShaderKey;
 
-	/** External bindings for this shader. */
 	FVulkanShaderHeader				CodeHeader;
 	TMap<uint32, TRefCountPtr<FVulkanShaderModule>>	ShaderModules;
-	const EShaderFrequency			Frequency;
 	bool							bUsesBindless = false;
 
 	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
@@ -238,7 +244,6 @@ protected:
 
 	FGraphEventRef					AsyncCompileTask;
 
-protected:
 	class FSpirvContainer
 	{
 		friend class FVulkanShader;
@@ -255,15 +260,13 @@ protected:
 
 	static FSpirvCode GetSpirvCode(const FSpirvContainer& Container);
 
-protected:
-	FVulkanDevice*					Device;
 
 	TRefCountPtr<FVulkanShaderModule> CreateHandle(const FVulkanLayout* Layout, uint32 LayoutHash);
 	TRefCountPtr<FVulkanShaderModule> CreateHandle(const FGfxPipelineDesc& Desc, const FVulkanLayout* Layout, uint32 LayoutHash);
 
 	bool NeedsSpirvInputAttachmentPatching(const FGfxPipelineDesc& Desc) const;
 
-	FVulkanShader(FVulkanDevice* InDevice, EShaderFrequency InFrequency, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey, TArray<FUniformBufferStaticSlot>& InStaticSlots);
+	FVulkanShader(FVulkanDevice& InDevice, EShaderFrequency InFrequency, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey, TArray<FUniformBufferStaticSlot>& InStaticSlots);
 
 	friend class FVulkanCommandListContext;
 	friend class FVulkanPipelineStateCacheManager;
@@ -281,7 +284,7 @@ template<typename BaseResourceType, EShaderFrequency ShaderType>
 class TVulkanBaseShader : public BaseResourceType, public FVulkanShader
 {
 private:
-	TVulkanBaseShader(FVulkanDevice* InDevice, FShaderResourceTable&& InSRT, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey)
+	TVulkanBaseShader(FVulkanDevice& InDevice, FShaderResourceTable&& InSRT, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey)
 		: BaseResourceType()
 		, FVulkanShader(InDevice, ShaderType, MoveTemp(InCodeHeader), MoveTemp(InSpirvContainer), InShaderKey, BaseResourceType::StaticSlots)
 	{
@@ -316,7 +319,7 @@ typedef TVulkanBaseShader<FRHIAmplificationShader, SF_Amplification> FVulkanTask
 class FVulkanRayTracingShader : public FRHIRayTracingShader, public FVulkanShader
 {
 private:
-	FVulkanRayTracingShader(FVulkanDevice* InDevice, EShaderFrequency InFrequency, FShaderResourceTable&& InSRT, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey)
+	FVulkanRayTracingShader(FVulkanDevice& InDevice, EShaderFrequency InFrequency, FShaderResourceTable&& InSRT, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey)
 		: FRHIRayTracingShader(InFrequency)
 		, FVulkanShader(InDevice, InFrequency, MoveTemp(InCodeHeader), MoveTemp(InSpirvContainer), InShaderKey, FRHIRayTracingShader::StaticSlots)
 	{
@@ -357,7 +360,7 @@ public:
 	~FVulkanShaderFactory();
 
 	template <typename ShaderType>
-	ShaderType* CreateShader(TArrayView<const uint8> Code, FVulkanDevice* Device);
+	ShaderType* CreateShader(TArrayView<const uint8> Code, FVulkanDevice& Device);
 
 	template <typename ShaderType>
 	ShaderType* LookupShader(uint64 ShaderKey) const
@@ -375,7 +378,7 @@ public:
 	}
 
 	template <EShaderFrequency ShaderFrequency>
-	FVulkanRayTracingShader* CreateRayTracingShader(TArrayView<const uint8> Code, FVulkanDevice* Device);
+	FVulkanRayTracingShader* CreateRayTracingShader(TArrayView<const uint8> Code, FVulkanDevice& Device);
 
 	void LookupGfxShaders(const uint64 InShaderKeys[ShaderStage::NumGraphicsStages], FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]) const;
 

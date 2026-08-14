@@ -56,7 +56,7 @@ static void ReadShaderOptionalData(FShaderCodeReader& ShaderCode, ShaderType* RH
 }
 
 template <typename ShaderType> 
-ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVulkanDevice* Device)
+ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVulkanDevice& Device)
 {
 	static_assert(ShaderType::StaticFrequency != SF_RayCallable && ShaderType::StaticFrequency != SF_RayGen && ShaderType::StaticFrequency != SF_RayHitGroup && ShaderType::StaticFrequency != SF_RayMiss);
 
@@ -99,23 +99,23 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 					RetShader->SetSpecializationExclusions(RetShader->GetCodeHeader().SpecializationConstantData.GetExclusionMap());
 				}
 
-				if (Device->SupportsShaderObjects())
+				if (Device.SupportsShaderObjects())
 				{
-					Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
+					Device.GetShaderObjectManager()->CreateShaderObject(*RetShader);
 				}
-				else if (Device->SupportsGraphicPipelineLibraries())
+				else if (Device.SupportsGraphicPipelineLibraries())
 				{
 					if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
 					{
-						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
+						RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
 					}
 					if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
 					{
-						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
+						RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
 					}
 					if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
 					{
-						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader);
+						RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader);
 					}
 				}
 			}
@@ -126,7 +126,7 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 }
 
 template <EShaderFrequency ShaderFrequency>
-FVulkanRayTracingShader* FVulkanShaderFactory::CreateRayTracingShader(TArrayView<const uint8> Code, FVulkanDevice* Device)
+FVulkanRayTracingShader* FVulkanShaderFactory::CreateRayTracingShader(TArrayView<const uint8> Code, FVulkanDevice& Device)
 {
 	static_assert(ShaderFrequency == SF_RayCallable || ShaderFrequency == SF_RayGen || ShaderFrequency == SF_RayHitGroup || ShaderFrequency == SF_RayMiss);
 
@@ -272,12 +272,10 @@ FArchive& operator<<(FArchive& Ar, FVulkanShader::FSpirvContainer& SpirvContaine
 	return Ar;
 }
 
-FVulkanDevice* FVulkanShaderModule::Device = nullptr;
-
 FVulkanShaderModule::~FVulkanShaderModule()
 {
 	DEC_DWORD_STAT(STAT_VulkanNumShaderModule);
-	Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::ShaderModule, ActualShaderModule);
+	GVulkanRHI->GetDevice()->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::ShaderModule, ShaderModuleHandle);
 }
 
 FVulkanShader::FSpirvCode FVulkanShader::GetSpirvCode(const FSpirvContainer& Container)
@@ -299,16 +297,15 @@ FVulkanShader::FSpirvCode FVulkanShader::GetSpirvCode(const FSpirvContainer& Con
 }
 
 
-FVulkanShader::FVulkanShader(FVulkanDevice* InDevice, EShaderFrequency InFrequency, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey, TArray<FUniformBufferStaticSlot>& InStaticSlots)
+FVulkanShader::FVulkanShader(FVulkanDevice& InDevice, EShaderFrequency InFrequency, FVulkanShaderHeader&& InCodeHeader, FSpirvContainer&& InSpirvContainer, uint64 InShaderKey, TArray<FUniformBufferStaticSlot>& InStaticSlots)
 	: StaticSlots(InStaticSlots)
+	, Frequency(InFrequency)
+	, Device(InDevice)
 	, ShaderKey(InShaderKey)
 	, CodeHeader(MoveTemp(InCodeHeader))
-	, Frequency(InFrequency)
 	, SpirvContainer(MoveTemp(InSpirvContainer))
-	, Device(InDevice)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
-	check(Device);
 
 	checkf(SpirvContainer.GetSizeBytes() != 0, TEXT("Empty SPIR-V! %s"), *CodeHeader.DebugName);
 
@@ -338,7 +335,7 @@ FVulkanShader::FVulkanShader(FVulkanDevice* InDevice, EShaderFrequency InFrequen
 #endif
 }
 
-static TRefCountPtr<FVulkanShaderModule> CreateShaderModule(FVulkanDevice* Device, FVulkanShader::FSpirvCode& SpirvCode)
+static TRefCountPtr<FVulkanShaderModule> CreateShaderModule(FVulkanDevice& Device, FVulkanShader::FSpirvCode& SpirvCode)
 {
 	INC_DWORD_STAT(STAT_VulkanNumShaderModule);
 
@@ -357,17 +354,17 @@ static TRefCountPtr<FVulkanShaderModule> CreateShaderModule(FVulkanDevice* Devic
 
 #if VULKAN_SUPPORTS_VALIDATION_CACHE
 	VkShaderModuleValidationCacheCreateInfoEXT ValidationInfo;
-	if (Device->GetOptionalExtensions().HasEXTValidationCache)
+	if (Device.GetOptionalExtensions().HasEXTValidationCache)
 	{
 		ZeroVulkanStruct(ValidationInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_VALIDATION_CACHE_CREATE_INFO_EXT);
-		ValidationInfo.validationCache = Device->GetValidationCache();
+		ValidationInfo.validationCache = Device.GetValidationCache();
 		ModuleCreateInfo.pNext = &ValidationInfo;
 	}
 #endif
 
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateShaderModule(Device->GetHandle(), &ModuleCreateInfo, VULKAN_CPU_ALLOCATOR, &ShaderModule));
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateShaderModule(Device.GetHandle(), &ModuleCreateInfo, VULKAN_CPU_ALLOCATOR, &ShaderModule));
 	
-	TRefCountPtr<FVulkanShaderModule> ReturnPtr = TRefCountPtr<FVulkanShaderModule>(new FVulkanShaderModule(Device, ShaderModule));
+	TRefCountPtr<FVulkanShaderModule> ReturnPtr = TRefCountPtr<FVulkanShaderModule>(new FVulkanShaderModule(ShaderModule));
 
 	return ReturnPtr;
 }
@@ -481,7 +478,7 @@ FVulkanShader::FSpirvCode FVulkanShader::GetPatchedSpirvCode(const FGfxPipelineD
 // Bindless variant of function that does not require layout for patching
 TRefCountPtr<FVulkanShaderModule> FVulkanShader::GetOrCreateHandle()
 {
-	check(Device->SupportsBindless());
+	check(Device.SupportsBindless());
 	FScopeLock Lock(&VulkanShaderModulesMapCS);
 
 	const uint32 MainModuleIndex = 0;
@@ -497,14 +494,14 @@ TRefCountPtr<FVulkanShaderModule> FVulkanShader::GetOrCreateHandle()
 	ShaderModules.Add(MainModuleIndex, Module);
 	if (!CodeHeader.DebugName.IsEmpty())
 	{
-		VULKAN_SET_DEBUG_NAME((*Device), VK_OBJECT_TYPE_SHADER_MODULE, Module->GetVkShaderModule(), TEXT("%s : (FVulkanShader*)0x%p"), *CodeHeader.DebugName, this);
+		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_MODULE, Module->GetVkShaderModule(), TEXT("%s : (FVulkanShader*)0x%p"), *CodeHeader.DebugName, this);
 	}
 	return Module;
 }
 
 TRefCountPtr<FVulkanShaderModule> FVulkanRayTracingShader::GetOrCreateHandle(uint32 ModuleIdentifier)
 {
-	check(Device->SupportsBindless());
+	check(Device.SupportsBindless());
 
 	const bool bIsAnyHitModuleIdentifier = (ModuleIdentifier == AnyHitModuleIdentifier);
 	const bool bIsIntersectionModuleIdentifier = (ModuleIdentifier == IntersectionModuleIdentifier);
@@ -564,7 +561,7 @@ TRefCountPtr<FVulkanShaderModule> FVulkanRayTracingShader::GetOrCreateHandle(uin
 
 	if (!CodeHeader.DebugName.IsEmpty())
 	{
-		VULKAN_SET_DEBUG_NAME((*Device), VK_OBJECT_TYPE_SHADER_MODULE, Module->GetVkShaderModule(), TEXT("%s : (FVulkanShader*)0x%p"), *CodeHeader.DebugName, this);
+		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_MODULE, Module->GetVkShaderModule(), TEXT("%s : (FVulkanShader*)0x%p"), *CodeHeader.DebugName, this);
 	}
 
 	return Module;
@@ -580,7 +577,7 @@ TRefCountPtr<FVulkanShaderModule> FVulkanShader::CreateHandle(const FVulkanLayou
 	ShaderModules.Add(LayoutHash, Module);
 	if (!CodeHeader.DebugName.IsEmpty())
 	{
-		VULKAN_SET_DEBUG_NAME((*Device), VK_OBJECT_TYPE_SHADER_MODULE, Module->GetVkShaderModule(), TEXT("%s : (FVulkanShader*)0x%p"), *CodeHeader.DebugName, this);
+		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_MODULE, Module->GetVkShaderModule(), TEXT("%s : (FVulkanShader*)0x%p"), *CodeHeader.DebugName, this);
 	}
 	return Module;
 }
@@ -588,7 +585,7 @@ TRefCountPtr<FVulkanShaderModule> FVulkanShader::CreateHandle(const FVulkanLayou
 FVulkanShader::~FVulkanShader()
 {
 	PurgeShaderModules();
-	Device->GetShaderFactory().OnDeleteShader(*this);
+	Device.GetShaderFactory().OnDeleteShader(*this);
 
 	if (AsyncCompileTask.IsValid() && !AsyncCompileTask->IsComplete())
 	{
@@ -597,7 +594,7 @@ FVulkanShader::~FVulkanShader()
 
 	if (ShaderObject)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueFunc([Handle=ShaderObject](FVulkanDevice& Device) 
+		Device.GetDeferredDeletionQueue().EnqueueFunc([Handle=ShaderObject](FVulkanDevice& Device)
 		{
 			VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
 		});
@@ -605,7 +602,7 @@ FVulkanShader::~FVulkanShader()
 	}
 	for (auto& Pair : SpecializedShaderObjects)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueFunc([Handle= Pair.Value](FVulkanDevice& Device)
+		Device.GetDeferredDeletionQueue().EnqueueFunc([Handle= Pair.Value](FVulkanDevice& Device)
 		{
 			VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
 		});
@@ -614,7 +611,7 @@ FVulkanShader::~FVulkanShader()
 
 	if (PipelineLibrary)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, PipelineLibrary);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, PipelineLibrary);
 		PipelineLibrary = VK_NULL_HANDLE;
 
 		if (Frequency == SF_Vertex)
@@ -633,7 +630,7 @@ FVulkanShader::~FVulkanShader()
 
 	for (auto& Pair : SpecializedPipelineLibraries)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pair.Value);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pair.Value);
 	}
 	SpecializedPipelineLibraries.Empty();
 }
@@ -646,32 +643,32 @@ void FVulkanShader::PurgeShaderModules()
 
 FVertexShaderRHIRef FVulkanDynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanVertexShader>(CreateShaderDesc.Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanVertexShader>(CreateShaderDesc.Code, *Device);
 }
 
 FPixelShaderRHIRef FVulkanDynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanPixelShader>(CreateShaderDesc.Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanPixelShader>(CreateShaderDesc.Code, *Device);
 }
 
 FMeshShaderRHIRef FVulkanDynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanMeshShader>(CreateShaderDesc.Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanMeshShader>(CreateShaderDesc.Code, *Device);
 }
 
 FAmplificationShaderRHIRef FVulkanDynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return Device->GetShaderFactory().CreateShader<FVulkanTaskShader>(CreateShaderDesc.Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanTaskShader>(CreateShaderDesc.Code, *Device);
 }
 
 FGeometryShaderRHIRef FVulkanDynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 { 
-	return Device->GetShaderFactory().CreateShader<FVulkanGeometryShader>(CreateShaderDesc.Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanGeometryShader>(CreateShaderDesc.Code, *Device);
 }
 
 FComputeShaderRHIRef FVulkanDynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 { 
-	return Device->GetShaderFactory().CreateShader<FVulkanComputeShader>(CreateShaderDesc.Code, Device);
+	return Device->GetShaderFactory().CreateShader<FVulkanComputeShader>(CreateShaderDesc.Code, *Device);
 }
 
 FRayTracingShaderRHIRef FVulkanDynamicRHI::RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
@@ -679,16 +676,16 @@ FRayTracingShaderRHIRef FVulkanDynamicRHI::RHICreateRayTracingShader(const FRHIC
 	switch (ShaderFrequency)
 	{
 	case EShaderFrequency::SF_RayGen:
-		 return Device->GetShaderFactory().CreateRayTracingShader<SF_RayGen>(CreateShaderDesc.Code, Device);
+		 return Device->GetShaderFactory().CreateRayTracingShader<SF_RayGen>(CreateShaderDesc.Code, *Device);
 
 	case EShaderFrequency::SF_RayMiss:
-		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayMiss>(CreateShaderDesc.Code, Device);
+		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayMiss>(CreateShaderDesc.Code, *Device);
 
 	case EShaderFrequency::SF_RayCallable:
-		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayCallable>(CreateShaderDesc.Code, Device);
+		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayCallable>(CreateShaderDesc.Code, *Device);
 
 	case EShaderFrequency::SF_RayHitGroup:
-		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayHitGroup>(CreateShaderDesc.Code, Device);
+		return Device->GetShaderFactory().CreateRayTracingShader<SF_RayHitGroup>(CreateShaderDesc.Code, *Device);
 
 	default:
 		check(false);
