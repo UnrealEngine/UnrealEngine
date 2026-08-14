@@ -327,6 +327,13 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	// Clean up
 	TemporaryExecutor->OnExecutorFinished().AddLambda([this](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
 	{
+		// Completion callbacks may be repeated or arrive after cleanup, especially from custom executors or scripts.
+		// PerformPostRenderCleanup clears TemporaryExecutor, so ignore callbacks that no longer own this Quick Render.
+		if (InExecutor != TemporaryExecutor.Get())
+		{
+			return;
+		}
+
 		RestorePreRenderState();
 		PerformPostRenderCleanup();
 	});

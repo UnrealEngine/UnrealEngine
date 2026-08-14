@@ -9,6 +9,7 @@
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/CoreDelegates.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineSettings.h"
 #include "Editor/EditorEngine.h"
@@ -92,6 +93,63 @@ void UMoviePipelinePIEExecutor::SetAllowUsingUnsavedLevels(const bool bShouldAll
 	UE_LOGF(LogMovieRenderPipeline, Log, "Updating the PIE Executor to allow using unsaved levels.");
 	
 	bAllowUnsavedLevels = bShouldAllow;
+}
+
+void UMoviePipelinePIEExecutor::UnbindPIEStartupDelegates()
+{
+	FEditorDelegates::CancelPIE.RemoveAll(this);
+	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	FEditorDelegates::PrePIEEnded.RemoveAll(this);
+
+	if (PIEStartupWatchdogHandle.IsValid())
+	{
+		FCoreDelegates::OnBeginFrame.Remove(PIEStartupWatchdogHandle);
+		PIEStartupWatchdogHandle.Reset();
+	}
+}
+
+void UMoviePipelinePIEExecutor::UnbindAllPIEDelegates()
+{
+	UnbindPIEStartupDelegates();
+	FEditorDelegates::EndPIE.RemoveAll(this);
+	FCoreDelegates::OnBeginFrame.RemoveAll(this);
+}
+
+void UMoviePipelinePIEExecutor::RestoreEditorState()
+{
+	FApp::SetUseFixedTimeStep(bPreviousUseFixedTimeStep);
+	FApp::SetFixedDeltaTime(PreviousFixedTimeStepDelta);
+
+	ValidationMessageGatherer.StopGathering();
+	ValidationMessageGatherer.OpenLog();
+}
+
+void UMoviePipelinePIEExecutor::FailPIEStartup(const FText& InFailureReason)
+{
+	UnbindAllPIEDelegates();
+
+	// If startup progressed far enough to create a play world, ensure it is torn down even though this
+	// executor will no longer receive EndPIE. RequestEndPlayMap is a no-op when no play world exists.
+	if (GEditor)
+	{
+		GEditor->RequestEndPlayMap();
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		if (const TSharedPtr<SWindow> CustomWindow = WeakCustomWindow.Pin())
+		{
+			FSlateApplication::Get().RequestDestroyWindow(CustomWindow.ToSharedRef());
+		}
+	}
+	WeakCustomWindow.Reset();
+
+	RestoreEditorState();
+
+	UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InFailureReason.ToString());
+
+	// Preserve the existing PIE-executor startup-failure contract for custom listeners and scripts.
+	OnExecutorFinishedImpl();
 }
 
 void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
@@ -224,17 +282,23 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	FApp::SetUseFixedTimeStep(true);
 	FApp::SetFixedDeltaTime(InJob->GetConfiguration()->GetEffectiveFrameRate(LevelSequence).AsInterval());
 
+	// Listen for PIE startup and cancellation since there is no way to pass delegates through the request.
+	// PrePIEEnded lets us distinguish cancellation of a pre-existing PIE session that is being replaced by this request.
+	bIgnoreNextPIEStartupCancel = false;
+	FEditorDelegates::PrePIEEnded.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEPreEnd);
+	FEditorDelegates::CancelPIE.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupCancelled);
+	FEditorDelegates::PostPIEStarted.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupFinished);
+	PIEStartupWatchdogHandle = FCoreDelegates::OnBeginFrame.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupWatchdogTick);
+
 	// Kick off an async request to start a play session. This won't happen until the next frame.
 	GEditor->RequestPlaySession(Params);
-
-	// Listen for PIE startup since there's no current way to pass a delegate through the request.
-	FEditorDelegates::PostPIEStarted.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupFinished);
 }
 
 void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 {
-	// Immediately un-bind our delegate so that we don't catch all PIE startup requests in the future.
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	// Immediately un-bind our delegates so that we don't catch all PIE startup requests in the future.
+	UnbindPIEStartupDelegates();
+	bIgnoreNextPIEStartupCancel = false;
 
 	// Hack to find out the PIE world since it is not provided by the delegate.
 	UWorld* ExecutingWorld = nullptr;
@@ -250,8 +314,8 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	if(!ExecutingWorld)
 	{
 		// This only happens if PIE startup fails and they've usually gotten a pop-up dialog already.
-		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find a PIE UWorld after OnPIEStartupFinished!");
-		OnExecutorFinishedImpl();
+		const FText FailureReason = LOCTEXT("MissingPIEWorldStartupFailure", "Failed to find a PIE UWorld after Play In Editor startup.");
+		FailPIEStartup(FailureReason);
 		return;
 	}
 
@@ -265,8 +329,8 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	TSubclassOf<UMoviePipelineBase> PipelineClass = ProjectSettings->DefaultPipeline.TryLoadClass<UMoviePipelineBase>();
 	if (!PipelineClass)
 	{
-		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load project specified MoviePipeline class type!");
-		OnExecutorFinishedImpl();
+		const FText FailureReason = LOCTEXT("InvalidPipelineClassStartupFailure", "Failed to load project specified MoviePipeline class type!");
+		FailPIEStartup(FailureReason);
 		return;
 	}
 
@@ -347,6 +411,40 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	
 	// Listen for PIE shutdown in case the user hits escape to close it. 
 	FEditorDelegates::EndPIE.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+}
+
+void UMoviePipelinePIEExecutor::OnPIEStartupCancelled()
+{
+	if (bIgnoreNextPIEStartupCancel)
+	{
+		// StartQueuedPlaySessionRequestImpl tears down an existing in-process PIE session before restoring
+		// and starting our queued request. Consume the cancellation generated by that teardown.
+		bIgnoreNextPIEStartupCancel = false;
+		return;
+	}
+
+	const FText FailureReason = LOCTEXT("PIEStartupCancelled", "Play In Editor was canceled before Movie Pipeline initialization completed.");
+	FailPIEStartup(FailureReason);
+}
+
+void UMoviePipelinePIEExecutor::OnPIEPreEnd(bool)
+{
+	// PrePIEEnded can only reach us while our own request is still waiting for PostPIEStarted, so this teardown
+	// belongs to a pre-existing PIE session that the editor is closing to make room for our request.
+	bIgnoreNextPIEStartupCancel = true;
+}
+
+void UMoviePipelinePIEExecutor::OnPIEStartupWatchdogTick()
+{
+	// IsPlaySessionInProgress covers both a queued request and an active play session.
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		return;
+	}
+
+	const FText FailureReason = LOCTEXT("PIEStartupRequestLost",
+		"Play In Editor startup ended before Movie Pipeline initialization could begin.");
+	FailPIEStartup(FailureReason);
 }
 
 void UMoviePipelinePIEExecutor::OnTick()
@@ -446,6 +544,8 @@ void UMoviePipelinePIEExecutor::OnJobShotFinished(FMoviePipelineOutputData InOut
 
 void UMoviePipelinePIEExecutor::BeginDestroy()
 {
+	UnbindAllPIEDelegates();
+
 	// Ensure we're no longer gathering, otherwise it tries to call a callback on the now dead uobject.
 	ValidationMessageGatherer.StopGathering();
 
@@ -454,6 +554,8 @@ void UMoviePipelinePIEExecutor::BeginDestroy()
 
 void UMoviePipelinePIEExecutor::OnExecutorFinishedImpl()
 {
+	UnbindAllPIEDelegates();
+
 	Super::OnExecutorFinishedImpl();
 
 	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
@@ -506,7 +608,9 @@ bool UMoviePipelinePIEExecutor::GetSupportsPostRenderActions_Implementation()
 
 void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 {
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	// EndPIE is broadcast before EndPlayMap cancels its now-obsolete play-session request. Unbind CancelPIE
+	// here so that normal teardown cannot be mistaken for a startup cancellation.
+	UnbindAllPIEDelegates();
 
 	CachedOutputDataParams = FMoviePipelineOutputData();
 
@@ -538,13 +642,7 @@ void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 	// Delay for one frame so that PIE can finish shut down. It's not a huge fan of us starting up on the same frame.
 	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UMoviePipelinePIEExecutor::DelayedFinishNotification));
 
-	// Restore the previous settings.
-	FApp::SetUseFixedTimeStep(bPreviousUseFixedTimeStep);
-	FApp::SetFixedDeltaTime(PreviousFixedTimeStepDelta);
-
-	// Stop capturing logging messages
-	ValidationMessageGatherer.StopGathering();
-	ValidationMessageGatherer.OpenLog();
+	RestoreEditorState();
 }
 
 void UMoviePipelinePIEExecutor::DelayedFinishNotification()
