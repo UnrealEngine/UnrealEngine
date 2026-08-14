@@ -15,6 +15,7 @@
 #include "TakeRecorderSourcesUtils.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "TakeRecorderSettings.h"
+#include "TakesCoreLog.h"
 #include "TakesUtils.h"
 #include "TakeMetaData.h"
 #include "MovieSceneFolder.h"
@@ -24,11 +25,13 @@
 #include "Templates/Function.h"
 #include "MovieSceneSpawnableAnnotation.h"
 
+#include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/MovementComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 
 #include "TrackRecorders/IMovieSceneTrackRecorderFactory.h"
@@ -616,6 +619,169 @@ bool UTakeRecorderActorSource::TickRecovery(float /*DeltaTime*/)
 	return true;
 }
 
+void UTakeRecorderActorSource::ForEachNewAllowedUnrecordedActor(const TSet<AActor*>& InActors, TFunctionRef<void(AActor*)> InVisitor) const
+{
+	AActor* TargetPtr = Target.Get();
+
+	TSet<AActor*> ActorsWithEnabledSources;
+	TSet<AActor*> ActorsWithDisabledSources;
+	GatherAllActorsBeingRecorded(ActorsWithEnabledSources, ActorsWithDisabledSources);
+
+	for (AActor* NewRefActor : InActors)
+	{
+		if (!::IsValid(NewRefActor) || NewRefActor == TargetPtr || ActorsWithEnabledSources.Contains(NewRefActor))
+		{
+			continue;
+		}
+
+		if (ActorsWithDisabledSources.Contains(NewRefActor))
+		{
+			UE_LOGF(LogTakesCore, Warning, "Disregarding automatically adding %ls as a recording source because it has been explicitly disabled.", *NewRefActor->GetName());
+			continue;
+		}
+
+		InVisitor(NewRefActor);
+	}
+}
+
+void UTakeRecorderActorSource::GatherAllActorsBeingRecorded(TSet<AActor*>& OutActorsWithEnabledSources, TSet<AActor*>& OutActorsWithDisabledSources) const
+{
+	UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>();
+	if (!SourcesList)
+	{
+		// Soft return - no outer UTakeRecorderSources just means there can be no enabled or disabled sources.
+		return;
+	}
+
+	for (UTakeRecorderSource* Source : SourcesList->GetSources())
+	{
+		if (UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
+		{
+			AActor* TargetActor = ActorSource->Target.Get();
+			if (TargetActor)
+			{
+				if (ActorSource->bEnabled)
+				{
+					OutActorsWithEnabledSources.Add(TargetActor);
+				}
+				else
+				{
+					OutActorsWithDisabledSources.Add(TargetActor);
+				}
+			}
+		}
+	}
+}
+
+USceneComponent* UTakeRecorderActorSource::GetTargetAttachParent() const
+{
+	USceneComponent* RootComponent = Target.IsLoaded() ? Target->GetRootComponent() : nullptr;
+	USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
+	return ::IsValid(AttachParent) ? AttachParent : nullptr;
+}
+
+void UTakeRecorderActorSource::GatherAttachmentParentHierarchy(USceneComponent* InFromComponent, TSet<AActor*>& OutAttachedParentActors) const
+{
+	if (ResolveAttachRecordBehaviour() != ETakeRecorderAttachRecordBehaviour::Hierarchy || InFromComponent == nullptr)
+	{
+		return;
+	}
+
+	USceneComponent* TargetRootComponent = Target.IsLoaded() ? Target->GetRootComponent() : nullptr;
+	if (!TargetRootComponent)
+	{
+		return;
+	}
+
+	USceneComponent* CurrentComponent = InFromComponent;
+	if (CurrentComponent == TargetRootComponent)
+	{
+		// Protect against trying to record self again, and step up to the parent if the provided component is the target's root component.
+		CurrentComponent = TargetRootComponent->GetAttachParent();
+	}
+
+	TSet<USceneComponent*> VisitedComponents;
+
+	while (CurrentComponent)
+	{
+		bool bIsAlreadyVisited = false;
+		VisitedComponents.Add(CurrentComponent, &bIsAlreadyVisited);
+		if (bIsAlreadyVisited)
+		{
+			break;
+		}
+
+		USceneComponent* OwnerRootComponent = nullptr;
+		if (AActor* Owner = CurrentComponent->GetOwner())
+		{
+			OutAttachedParentActors.Add(Owner);
+			OwnerRootComponent = Owner->GetRootComponent();
+		}
+		// We can skip forward to the root component for that Actor as it'll end up adding all of its children
+		// which will include the component we may be attached to.
+		CurrentComponent = OwnerRootComponent ? OwnerRootComponent->GetAttachParent() : nullptr;
+	}
+}
+
+void UTakeRecorderActorSource::TickParentHierarchyReferences(const FQualifiedFrameTime& CurrentSequenceTime)
+{
+	if (ResolveAttachRecordBehaviour() != ETakeRecorderAttachRecordBehaviour::Hierarchy)
+	{
+		return;
+	}
+
+	USceneComponent* AttachParentThisTick = GetTargetAttachParent();
+
+	if (AttachParentThisTick == RecordingAttachParentLastTick.Get())
+	{
+		return;
+	}
+
+	RecordingAttachParentLastTick = AttachParentThisTick;
+
+	UTakeRecorderSources* Sources = GetTypedOuter<UTakeRecorderSources>();
+	if (!::IsValid(Sources))
+	{
+		return;
+	}
+
+	TSet<AActor*> ParentActorsThisTick;
+	GatherAttachmentParentHierarchy(AttachParentThisTick, ParentActorsThisTick);
+
+	// We want to call UTakeRecorderSources::AddSource to ensure the new source is correctly created and registered, but we do not want to call StartRecording
+	// during the construction iteration. This is to avoid PreRecording being triggered and recursive sources being created for grandparents that we then recreate again here.
+	TArray<UTakeRecorderSource*> NewSources;
+	ForEachNewAllowedUnrecordedActor(ParentActorsThisTick, [this, Sources, &NewSources](AActor* InActor)
+	{
+		UE::TakesCore::FActorSequenceInformation NewActorSequenceInfo(RootLevelSequence, InActor);
+		if (NewActorSequenceInfo.IsControlledBySequence())
+		{
+			return;
+		}
+
+		// This is called from within the tick, which is iterating the sources. We are able to add a new source here as this is iterated by index and we add onto the end, therefore preventing
+		// any iterator invalidation. This matches the behavior of UTakeRecorderCameraCutSource but should be noted if the iteration logic were to change.
+		UTakeRecorderActorSource* ActorSource = Sources->AddSource<UTakeRecorderActorSource>();
+		if (!ActorSource)
+		{
+			return;
+		}
+		// Setting the source actor through the function ensures internal property maps are also updated.
+		ActorSource->SetSourceActor(InActor);
+		ActorSource->ParentSource = this;
+		ActorSource->RecordType = RecordType;
+
+		NewSources.Add(ActorSource);
+		// Add to our complete list so they correctly get removed on post recording.
+		AddedActorSources.Add(ActorSource);
+	});
+
+	if (!NewSources.IsEmpty())
+	{
+		Sources->StartRecordingSource(NewSources, CurrentSequenceTime);
+	}
+}
+
 void UTakeRecorderActorSource::TryRecoverTarget(const ULevelSequence* InSequenceToSkip, const ULevelSequence* InRootSequenceToSkip)
 {
 #if WITH_EDITOR
@@ -942,6 +1108,9 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	// Update our cached list of components so that we don't detect them all as new components on the first Tick
 	GetAllComponents(CachedComponentList, false);
 
+	// Assign the attach parent now before we start ticking so we can detect any early frame changes.
+	RecordingAttachParentLastTick = GetTargetAttachParent();
+
 	// Walk our parent chain until we get to the root and make sure all of our parent actors are recorded. This allows our transforms
 	// to always be in local space (conversion to world space can be done in Sequencer via baking transforms) and attach tracks
 	EnsureParentHierarchyIsReferenced(TargetLevelSequence);
@@ -978,30 +1147,10 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence*
 		return;
 	}
 
-	if (!Target.IsLoaded())
-	{
-		return;
-	}
-
-	if (!Target->GetRootComponent())
-	{
-		return;
-	}
-
 	// We need to start with our parent so that we don't try to add another recording for ourself
 	// as we're already in the process of creating a recording for ourself!
-	USceneComponent* CurrentComponent = Target.IsLoaded()
-		? Target->GetRootComponent()->GetAttachParent()
-		: nullptr;
-
-	while (CurrentComponent)
-	{
-		AActor* Owner = CurrentComponent->GetOwner();
-		NewReferencedActors.Add(Owner);
-		// We can skip forward to the root component for that Actor as it'll end up adding all of its children
-		// which will include the component we may be attached to.
-		CurrentComponent = Owner->GetRootComponent()->GetAttachParent();
-	}
+	USceneComponent* CurrentComponent = GetTargetAttachParent();
+	GatherAttachmentParentHierarchy(CurrentComponent, NewReferencedActors);
 }
 
 void UTakeRecorderActorSource::StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence)
@@ -1333,7 +1482,10 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 		}
 	}
 
-	// Now that we've initialized any new components we can tick all of our recordings to get the last frame's data.
+	// Process any attachment changes, and start recording any new attach parents.
+	TickParentHierarchyReferences(CurrentSequenceTime);
+
+	// Now that we've initialized any new components and sources, we can tick all of our recordings to get the last frame's data.
 	for (UMovieSceneTrackRecorder* Recorder : TrackRecorders)
 	{
 		if (Recorder)
@@ -1708,6 +1860,8 @@ void UTakeRecorderActorSource::FinalizeRecording()
 	// Null these out there and NOT in PostRecording because they are used for cross sequence object binding via GetLevelSequenceID in PostRecording
 	TargetLevelSequence = nullptr;
 	RootLevelSequence = nullptr;
+	RecordingAttachParentLastTick.Reset();
+	AddedActorSources.Reset();
 
 	ParentSource = nullptr;
 }
@@ -2266,12 +2420,6 @@ void UTakeRecorderActorSource::HandleActorAttached(AActor* InChild, const AActor
 		return;
 	}
 
-	if (const UTakeRecorderSubsystem* TRSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
-		TRSubsystem && TRSubsystem->IsRecording())
-	{
-		return;
-	}
-
 	if (InChild != Target.Get())
 	{
 		return;
@@ -2285,6 +2433,15 @@ void UTakeRecorderActorSource::HandleActorAttached(AActor* InChild, const AActor
 	}
 
 	AActor* NonConstParent = const_cast<AActor*>(InParent);
+
+	if (const UTakeRecorderSubsystem* TRSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+		TRSubsystem && TRSubsystem->IsRecording())
+	{
+		// We don't want to update any logic in the sequencer, but keep track of the attach parent so that we are up to date when we finish recording.
+		WeakAttachParent = NonConstParent;
+		return;
+	}
+
 	if (UE::TakeRecorderActorSource::Private::IsActorSpawnedInActiveSequence(NonConstParent))
 	{
 		// Defer out of the AttachToComponent broadcast scope: AddAttachTrackInActiveSequence triggers
@@ -2690,68 +2847,27 @@ void UTakeRecorderActorSource::GetActorComponents(AActor* OnActor, TSet<TWeakObj
 void UTakeRecorderActorSource::CreateNewActorSourceForReferencedActors()
 {
 	UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>();
-	TArray<UTakeRecorderSource*> NewSources;
-
-	TSet<AActor*> ActorsWithEnabledSources;
-	TSet<AActor*> ActorsWithDisabledSources;
-	for (UTakeRecorderSource* Source : SourcesList->GetSources())
+	if (!::IsValid(SourcesList))
 	{
-		if (UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
-		{
-			AActor* TargetActor = ActorSource->Target.Get();
-			if (TargetActor)
-			{
-				if (ActorSource->bEnabled)
-				{
-					ActorsWithEnabledSources.Add(TargetActor);
-				}
-				else
-				{
-					ActorsWithDisabledSources.Add(TargetActor);
-				}
-			}
-		}
+		return;
 	}
-	
-	for (AActor* Actor : NewReferencedActors)
+
+	ForEachNewAllowedUnrecordedActor(NewReferencedActors, [this, SourcesList](AActor* InActor)
 	{
-		// Don't create a recording for this actor if there is an existing source for this actor. Another source may have added it
-		// or the user may have added it by hand and adjusted settings.
-		if (ActorsWithEnabledSources.Contains(Actor))
-		{
-			continue;
-		}
-
-		// Also, don't create a recording if the actor has a disabled source
-		if (ActorsWithDisabledSources.Contains(Actor))
-		{
-			UE_LOGF(LogTakesCore, Warning, "Disregarding automatically adding %ls as a recording source because it has been explicitly disabled.", *Actor->GetName());
-			continue;
-		}
-
-		if (Actor == Target.Get())
-		{
-			// This probably shouldn't happen but safe guard to keep us from creating a new recording for ourself. We won't
-			// fail the above check as the recording hasn't gotten created yet.
-			continue;
-		}
-
 		// We don't use AddSource on the UTakeRecorderSources because this is called from functions that also adds returned items to the Source List. This prevents a 
-		// double add from occuring.
+		// double add from occurring.
 		UTakeRecorderActorSource* ActorSource = NewObject<UTakeRecorderActorSource>(SourcesList, UTakeRecorderActorSource::StaticClass(), NAME_None, RF_Transactional);
 		ActorSource->ParentSource = this;
 
-		// We add it both to the local list (in case we need to start recording immediately) and to the class list
-		// so that we can clean up the recording when we finish.
-		NewSources.Add(ActorSource);
+		// We add it to the class list so that we can clean up the recording when we finish.
 		AddedActorSources.Add(ActorSource);
 
 		// Setting the source actor through the function ensures internal property maps are also updated.
-		ActorSource->SetSourceActor(Actor);
+		ActorSource->SetSourceActor(InActor);
 
 		// For consistency in the hierarchy, actor sources should have the same state as the source automatically adding them
 		ActorSource->RecordType = RecordType;
-	}
+	});
 	NewReferencedActors.Reset();
 }
 
@@ -3089,4 +3205,3 @@ UActorRecorderPropertyMap* UTakeRecorderActorSource::GetParentPropertyMapForComp
 }
 
 #undef LOCTEXT_NAMESPACE // "UTakeRecorderActorSource"
-

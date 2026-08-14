@@ -4,15 +4,19 @@
 
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSourceProperty.h"
+#include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Templates/Function.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "Serializers/MovieSceneActorSerialization.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
 #include "MovieSceneSequenceID.h"
 #include "TakeRecorderActorSource.generated.h"
 
+class AActor;
 class UActorComponent;
+class USceneComponent;
 class UMovieSceneFolder;
 class UMovieScene;
 class UMovieSceneTrackRecorderSettings;
@@ -303,9 +307,9 @@ protected:
 	void EnsureParentHierarchyIsReferenced();
 
 	/**
-	* Walks the hierarchy of the Target actor and the given sequence to ensure all parents have been added to the NewReferencedActors set.
-	* This allows us to ensure that we can record transforms in local space as all parents will be recorded and we can rebuild
-	* the hierarchy through Attach Tracks in Sequencer.
+	* Walks the hierarchy of the Target actor to ensure all parents have been added to the NewReferencedActors set.
+	* This allows us to ensure that we can record transforms in local space as all parents will be recorded and we can rebuild the hierarchy through Attach Tracks in Sequencer.
+	* The function early returns and does nothing if ResolveAttachRecordBehaviour() != Hierarchy  or if InLevelSequence is null.
 	*/
 	void EnsureParentHierarchyIsReferenced(ULevelSequence* InLevelSequence);
 
@@ -354,10 +358,10 @@ private:
 	void CleanupAttachedDelegates();
 
 #if WITH_EDITOR
-	/** Weak pointer to the current attach parent. */
+	/** Weak pointer to the current attach parent at editor time. Used for editor operations and callbacks. */
 	TWeakObjectPtr<AActor> WeakAttachParent;
 
-	/** Functions for handling when actors are attached or detatched in the level. */
+	/** Functions for handling when actors are attached or detached in the level. */
 	void HandleActorAttached(AActor* InChild, const AActor* InParent);
 	void HandleActorDetached(AActor* InChild, const AActor* InParent);
 #endif // WITH_EDITOR
@@ -392,11 +396,52 @@ private:
 	FTSTicker::FDelegateHandle RecoveryTickerHandle;
 
 private:
+	/**
+	 * Iterates over all the actors in InActors, and calls InVisitor for every actor that:
+	 *		- Is valid
+	 *		- Is not the target of this source
+	 *		- Is not managed by an existing enabled UTakeRecorderActorSource
+	 *		- Is not managed by an existing disabled UTakeRecorderActorSource - a warning is logged if an existing disabled source is found for the actor.
+	 */
+	void ForEachNewAllowedUnrecordedActor(const TSet<AActor*>& InActors, TFunctionRef<void(AActor*)> InVisitor) const;
+
+	/**
+	 * Iterates every source in the outer UTakeRecorderSources, regardless of its recording state, and populates OutActorsWithEnabledSources and
+	 * OutActorsWithDisabledSources of all actors targeted by enabled sources and disabled sources respectively.
+	 *
+	 * If the outer is not a UTakeRecorderSources, or is nullptr, then the function returns early and will not append any items to the sets.
+	 *
+	 * This does not reset either set before appending new items to it.
+	 */
+	void GatherAllActorsBeingRecorded(TSet<AActor*>& OutActorsWithEnabledSources, TSet<AActor*>& OutActorsWithDisabledSources) const;
+
+	/**
+	 * Get the Target's current attach parent.
+	 * Returns nullptr if the Target is not loaded, does not have a root component, does not have an attach parent, or its attach parent is invalid.
+	 */
+	USceneComponent* GetTargetAttachParent() const;
+
+	/**
+	 * Walks the hierarchy from the given InFromComponent and adds all parents to the OutAttachedParentActors set.
+	 * Early outs and does nothing if ResolveAttachRecordBehaviour() != Hierarchy, InFromComponent is null or if Target's root component is null.
+	 */
+	void GatherAttachmentParentHierarchy(USceneComponent* InFromComponent, TSet<AActor*>& OutAttachedParentActors) const;
+
+	/**
+	 * Tick and check the parent hierarchy references to create new actor sources for any new attach parents that are not yet being recorded.
+	 * Must only be called during a recording as part of the tick.
+	 */
+	void TickParentHierarchyReferences(const FQualifiedFrameTime& CurrentSequenceTime);
+
+	/** Reference to the attach parent last tick during a recording, to compare and check for any changes. */
+	TWeakObjectPtr<USceneComponent> RecordingAttachParentLastTick;
+
 	/** Object Binding guid that is created in the Level Sequence when recording starts.*/
 	FGuid CachedObjectBindingGuid;
 
 	/** Array of actors that have some sort of referenced link to our actor (such as an object attached to our hierarchy) that need Actor Source recorders initialized for them. List is emptied after sources are created. */
 	TSet<AActor*> NewReferencedActors;
+
 	/** Array of Actor Sources that we ended up creating that we need to clean up when we stop recording. */
 	TArray<UTakeRecorderSource*> AddedActorSources;
 

@@ -88,9 +88,11 @@ void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 	}
 
 	Sources.Remove(InSource);
+	PreRecordedSources.Remove(InSource);
 
 	// Remove the entry from the sub-sequence map as we won't be needing it anymore.
 	SourceSubSequenceMap.Remove(InSource);
+	SourceSubSectionMap.Remove(InSource);
 
 	++SourcesSerialNumber;
 
@@ -230,10 +232,7 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence,
 	TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer)
 {
-	AddedActorPossessableBindings.Empty();
-	
-	TSet<FString> UsedTrackNames;
-	PreRecordingRecursive(InSources, InRootSequence, NewSourcesOut, InManifestSerializer, UsedTrackNames);
+	PreRecordingRecursive(InSources, InRootSequence, NewSourcesOut, InManifestSerializer, UsedSubSequenceTrackNames);
 	
 	TSet<UTakeRecorderSource*> AllSources(InSources);
 	AllSources.Append(NewSourcesOut);
@@ -364,6 +363,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 				TargetSequenceID = NewSubSection->GetSequenceID();
 
 				ActiveSubSections.Add(NewSubSection);
+				SourceSubSectionMap.Add(Source, NewSubSection);
 				if (InManifestSerializer)
 				{
 					FName SerializedType("SubSequence");
@@ -445,7 +445,16 @@ void UTakeRecorderSources::StartRecordingPreRecordedSources(const FQualifiedFram
 void UTakeRecorderSources::PreRecordSources(TArray<UTakeRecorderSource*> InSources)
 {
 	PreRecordedSources.Reset(0);
-	StartPreRecordingRecursive(InSources, CachedLevelSequence, PreRecordedSources, CachedManifestSerializer);
+
+	// Collected separately from PreRecordedSources, which StartRecordingSource appends to when it re-enters this pass.
+	// Sources it has already pre-recorded are not part of this pass and must not be notified of its completion again.
+	TArray<UTakeRecorderSource*> NewSources;
+	StartPreRecordingRecursive(InSources, CachedLevelSequence, NewSources, CachedManifestSerializer);
+
+	for (UTakeRecorderSource* NewSource : NewSources)
+	{
+		PreRecordedSources.AddUnique(NewSource);
+	}
 }
 
 
@@ -467,6 +476,14 @@ void UTakeRecorderSources::StartRecordingSource(TArray<UTakeRecorderSource*> InS
 		InSources = UniqueSources.Array();
 		StartRecordingTheseSources(InSources, CurrentFrameTime);
 	}
+	else
+	{
+		// Pre-recorded before the recording formally began, so StartRecordingPreRecordedSources owns starting these.
+		for (UTakeRecorderSource* NewSource : NewSources)
+		{
+			PreRecordedSources.AddUnique(NewSource);
+		}
+	}
 }
 
 
@@ -478,14 +495,15 @@ void UTakeRecorderSources::StartRecordingTheseSources(const TArray<UTakeRecorder
 	{
 		if (Source && Source->bEnabled)
 		{
-			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes()) //Set Timcode on MovieScene if we created a sub scene for it
+			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes())
 			{
-				for (const TObjectPtr<UMovieSceneSubSection>& ActiveSubSection : ActiveSubSections)
+				// Set the start time and timecode source on the sub-section created for this source, unless it already carries a timecode.
+				if (TObjectPtr<UMovieSceneSubSection>* SubSection = SourceSubSectionMap.Find(Source);
+					SubSection != nullptr && ::IsValid(*SubSection))
 				{
-					// Set timecode source and start time if it hasn't been set
-					if (ActiveSubSection->TimecodeSource.Timecode == FTimecode())
+					if ((*SubSection)->TimecodeSource.Timecode == FTimecode())
 					{
-						SetSectionStartTimecode(ActiveSubSection, CurrentTimecode, CurrentFrameTime);
+						SetSectionStartTimecode(*SubSection, CurrentTimecode, CurrentFrameTime);
 					}
 				}
 			}
@@ -529,6 +547,9 @@ void UTakeRecorderSources::SetCachedAssets(class ULevelSequence* InSequence, FMa
 
 void UTakeRecorderSources::PreRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer)
 {
+	// Reset here rather than in StartPreRecordingRecursive, which StartRecordingSource re-enters part way through this pass.
+	UsedSubSequenceTrackNames.Reset();
+	AddedActorPossessableBindings.Empty();
 	CachedFrameTime = InCurrentFrameTime;
 	SetCachedAssets(InSequence, InManifestSerializer);
 	PreRecordSources(Sources);
@@ -746,6 +767,8 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 
 	SourceSubSequenceMap.Empty();
 	ActiveSubSections.Empty();
+	SourceSubSectionMap.Empty();
+	UsedSubSequenceTrackNames.Empty();
 	CreatedManifestSerializers.Empty();
 	CachedManifestSerializer = nullptr;
 	CachedLevelSequence = nullptr;

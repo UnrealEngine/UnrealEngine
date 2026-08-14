@@ -291,6 +291,13 @@ private:
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UTakeRecorderSource>, TObjectPtr<ULevelSequence>> SourceSubSequenceMap;
 
+	/** Maps each active source that records into a sub-sequence to the sub-section created for it. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UTakeRecorderSource>, TObjectPtr<UMovieSceneSubSection>> SourceSubSectionMap;
+
+	/** Sub-sequence track names claimed during the current recording. */
+	TSet<FString> UsedSubSequenceTrackNames;
+
 	/** List of sub-sections that we're recording into. Needed to ensure they're all the right size at the end without re-adjusting every sub-section in a sequence. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UMovieSceneSubSection>> ActiveSubSections;
