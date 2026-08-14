@@ -21,6 +21,7 @@ public:
     //~ Begin ISourceSnippet interface
     virtual CUTF8String GetPath() const override { return _Path; }
     virtual void SetPath(const CUTF8String& Path) override { _Path = Path; }
+    virtual bool IsInMemoryOnly() const override {return true;}
     virtual TOptional<CUTF8String> GetText() const override { return _Text; }
     virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
     virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; }

@@ -46,6 +46,7 @@ protected:
 	virtual uLang::TOptional<uLang::CUTF8String> GetText() const override;
 	virtual uLang::TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const override;
 	virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) override;
+	virtual bool IsInMemoryOnly() const override { return true; }
 	//~ End uLang::ISourceSnippet interface
 };
 
@@ -82,16 +83,24 @@ public:
 
 	virtual bool ReloadFromDisk() override
 	{
-		if (LoadFromDisk())
+		if (!bIsInMemoryOnly)
 		{
-			ResetFromSourceText(ProgramText);
-			return true;
+			if (LoadFromDisk())
+			{
+				ResetFromSourceText(ProgramText);
+				return true;
+			}
 		}
 		return false;
 	}
 
 	virtual bool SaveToDisk() override
 	{
+		if (bIsInMemoryOnly)
+		{
+			return false;
+		}
+		
 		uLang::CUTF8StringBuilder SourceTextReader;
 		const uLang::TSRef<FSolFileSystemBroker> FileSystem = uLang::TSRef<FSolFileSystemBroker>::New();
 		const bool bReadSuccess =
@@ -135,6 +144,11 @@ public:
 
 	bool LoadFromDisk()
 	{
+		if (bIsInMemoryOnly)
+		{
+			return false;
+		}
+		
 		uLang::CUTF8StringBuilder FileContents;
 		const uLang::TSRef<FSolFileSystemBroker> FileSystem = uLang::TSRef<FSolFileSystemBroker>::New();
 		const bool bReadSuccess =
@@ -168,6 +182,7 @@ private:
 	Verse::Vst::TNodeRef<Verse::Vst::Snippet> Vst;
 	uLang::CUTF8String Path;
 	uLang::CUTF8String ProgramText;
+	const bool bIsInMemoryOnly;
 };
 
 #endif // WITH_VERSE_COMPILER

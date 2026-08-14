@@ -30,6 +30,7 @@ public:
     //~ Begin ISourceSnippet interface
     virtual CUTF8String GetPath() const override { return _FilePath; }
     virtual void SetPath(const CUTF8String& Path) override { _FilePath = Path; }
+    virtual bool IsInMemoryOnly() const override {return false;}
     VERSECOMPILER_API virtual TOptional<CUTF8String> GetText() const override;
     virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
     virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; };

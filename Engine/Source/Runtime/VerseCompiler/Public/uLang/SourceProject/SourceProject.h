@@ -29,6 +29,9 @@ public:
      **/
     virtual CUTF8String GetPath() const = 0;
     virtual void SetPath(const CUTF8String& Path) = 0;
+    
+    // Does the path represent a file on disk.
+    virtual bool IsInMemoryOnly() const = 0;
 
     /**
      * Get text representation of this snippet

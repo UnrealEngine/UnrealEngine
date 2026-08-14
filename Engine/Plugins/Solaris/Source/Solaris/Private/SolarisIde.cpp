@@ -1350,6 +1350,10 @@ TSharedRef<ISolIdeDataSource> FSolarisIde::AddDataSource(uLang::TSRef<uLang::ISo
 			NewDataSource->ResetFromSourceText(NewDataSource->AccessProgramText());
 		}
 	}
+	else
+	{
+		NewDataSource->ResetFromSourceText(NewDataSource->AccessProgramText());
+	}
 
 	return NewDataSource;
 }

@@ -53,7 +53,7 @@ void FSolarisTextSnippet::SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> InVst
  *****************************************************************************/
 
 FSolIdeDataSource::FSolIdeDataSource(const TSharedRef<FSolarisIde>& InOwningEnv, const uLang::CUTF8String& Path)
-	: BuildState(EBuildStatus::OutOfDate), OwningEnv(InOwningEnv), Vst(Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(Path)), Path(Path)
+	: BuildState(EBuildStatus::OutOfDate), OwningEnv(InOwningEnv), Vst(Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(Path)), Path(Path), bIsInMemoryOnly(false)
 {
 	const uLang::TSRef<FSolFileSystemBroker> FileSystem = uLang::TSRef<FSolFileSystemBroker>::New();
 	uLang::CUTF8StringBuilder SourceFileContents;
@@ -63,13 +63,24 @@ FSolIdeDataSource::FSolIdeDataSource(const TSharedRef<FSolarisIde>& InOwningEnv,
 }
 
 FSolIdeDataSource::FSolIdeDataSource(const TSharedRef<FSolarisIde>& InOwningEnv, uLang::TSRef<uLang::ISourceSnippet> InSnippet)
-	: BuildState(EBuildStatus::OutOfDate), OwningEnv(InOwningEnv), Vst(InSnippet->GetVst().GetValue()), Path(InSnippet->GetPath())
+	: BuildState(EBuildStatus::OutOfDate)
+	, OwningEnv(InOwningEnv)
+	, Vst(InSnippet->GetVst() ? InSnippet->GetVst().GetValue() : Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(InSnippet->GetPath()))
+	, Path(InSnippet->GetPath())
+	, bIsInMemoryOnly(InSnippet->IsInMemoryOnly())
 {
-	const uLang::TSRef<FSolFileSystemBroker> FileSystem = uLang::TSRef<FSolFileSystemBroker>::New();
-	uLang::CUTF8StringBuilder SourceFileContents;
-	const bool bReadSuccess = FileSystem->FileRead(
-		InSnippet->GetPath().AsCString(), [&SourceFileContents](size_t ByteSize) { return (void*) SourceFileContents.AppendBuffer(ByteSize); });
-	ProgramText = SourceFileContents.MoveToString();
+	if (!bIsInMemoryOnly)
+	{
+		const uLang::TSRef<FSolFileSystemBroker> FileSystem = uLang::TSRef<FSolFileSystemBroker>::New();
+		uLang::CUTF8StringBuilder SourceFileContents;
+		const bool bReadSuccess = FileSystem->FileRead(
+			InSnippet->GetPath().AsCString(), [&SourceFileContents](size_t ByteSize) { return (void*) SourceFileContents.AppendBuffer(ByteSize); });
+		ProgramText = InSnippet->GetText() ? *InSnippet->GetText() : SourceFileContents.MoveToString();
+	}
+	else if (InSnippet->GetText())
+	{
+		ProgramText = *InSnippet->GetText();
+	}
 }
 
 FSolIdeDataSource::~FSolIdeDataSource()
