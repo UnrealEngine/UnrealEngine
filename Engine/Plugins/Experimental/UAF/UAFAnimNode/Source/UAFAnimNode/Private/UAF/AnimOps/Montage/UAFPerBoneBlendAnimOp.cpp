@@ -40,9 +40,6 @@ namespace UE::UAF
 		FPoseValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();
 
-		const FPoseValueBundle& InputA = InputRefA.Get();
-		const FPoseValueBundle& InputB = InputRefB.Get();
-
 		if (!FAnimWeight::IsRelevant(UniformWeight))
 		{
 			// Source has full weight, push it back even if it might be empty
@@ -57,9 +54,9 @@ namespace UE::UAF
 			return;
 		}
 
-		if (InputA.IsEmpty())
+		if (InputRefA.Get().IsEmpty())
 		{
-			if (InputB.IsEmpty())
+			if (InputRefB.Get().IsEmpty())
 			{
 				// Both inputs are empty, return an empty output
 				Evaluator.GetEvaluationStack().Push(MoveTemp(InputRefB));
@@ -67,35 +64,37 @@ namespace UE::UAF
 			}
 
 			// A is empty, initialize it with the same space as B
-			InputRefA.ForceMutable();
-			InputRefA.GetMutable().InitWithValueSpace(InputB.GetValueSpace());
+			InputRefA.GetMutable().InitWithValueSpace(InputRefB.Get().GetValueSpace());
 		}
-		else if (InputB.IsEmpty())
+		else if (InputRefB.Get().IsEmpty())
 		{
 			// B is empty, initialize it with the same space as A
-			InputRefB.ForceMutable();
-			InputRefB.GetMutable().InitWithValueSpace(InputA.GetValueSpace());
+			InputRefB.GetMutable().InitWithValueSpace(InputRefA.Get().GetValueSpace());
 		}
-
-		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 		FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 		PerValueWeights.SetValueSpace(FValueSpace(EValueSpaceType::Local));
 		BuildPerBoneValueWeights(Evaluator, Skeleton, BoneWeights, UniformWeight, PerValueWeights);
 
 		FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+		FPoseValueBundle& Output = OutputRef.GetMutable();
+
+		const FPoseValueBundle& InputA = InputRefA.Get();
+		const FPoseValueBundle& InputB = InputRefB.Get();
+
+		// Named sets must match as it ensures that our inputs have the same sizes/shapes
+		check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 		if (PerValueWeights.IsEmpty())
 		{
-			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, UniformWeight, OutputRef.GetMutable());
+			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, UniformWeight, Output);
 		}
 		else
 		{
-			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, PerValueWeights, UniformWeight, 1.0f, OutputRef.GetMutable());
+			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, PerValueWeights, UniformWeight, 1.0f, Output);
 		}
 
-		Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
+		Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), Output);
 
 		Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 	}

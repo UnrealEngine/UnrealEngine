@@ -314,13 +314,15 @@ void FUAFRigLogicAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evalu
 
 	// Pop our input pose from the evaluation stack.
 	FPoseValueBundleCoWRef InputRef = Evaluator.GetEvaluationStack().Pop();
-	FPoseValueBundle* Pose = FPoseValueBundle::AsMutable(InputRef);
 
-	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose->FindBoneTransforms();
+	// RigLogic drives joints and curves in place, so take write access up front
+	FPoseValueBundle& Pose = FPoseValueBundle::AsMutable(InputRef);
+
+	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
 	// A curve may live in the bound typed set or the unbound map.
 	// The accessor routes each curve to whichever holds it, and lazily creates the unbound map
 	// only when we first write a curve that has no bound slot.
-	FFloatCurveAccessor FloatCurves = FFloatCurveAccessor::For(*Pose);
+	FFloatCurveAccessor FloatCurves = FFloatCurveAccessor::For(Pose);
 
 	if (!BoneTransforms)
 	{

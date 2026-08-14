@@ -122,7 +122,6 @@ namespace UE::UAF
 		}
 
 		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
-		InputRef->ForceMutable();
 		FPoseValueBundle& Input = InputRef->GetMutable();
 
 		if (Input.IsEmpty())

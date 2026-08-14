@@ -111,8 +111,8 @@ namespace UE::UAF
 	{
 		++EvalCount;
 
-		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
-		FPoseValueBundle& ValueBundle = InputRef->GetMutable();
+		const FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().Peek();
+		const FPoseValueBundle& ValueBundle = InputRef->Get();
 		if (ValueBundle.IsEmpty())
 		{
 			return;

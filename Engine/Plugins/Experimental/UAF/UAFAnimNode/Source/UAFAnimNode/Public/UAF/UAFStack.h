@@ -140,6 +140,11 @@ namespace UE::UAF
 
 		// Peeks at an element with the specified offset from the top and returns it
 		[[nodiscard]] const ValueType* Peek(uint32 OffsetFromTop = 0) const;
+
+		// Peeks at an element with the specified offset from the top and returns it for writing.
+		// This makes the stack slot itself writable so that the element can be replaced or upgraded in
+		// place. When the element is a CoW reference, this says nothing about whether the value it
+		// references is mutable, so it is not a substitute for going through the reference's own API
 		[[nodiscard]] ValueType* PeekMutable(uint32 OffsetFromTop = 0);
 	};
 

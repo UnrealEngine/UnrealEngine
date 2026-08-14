@@ -30,15 +30,10 @@ namespace UE::UAF
 		FPoseValueBundleCoWRef AdditiveInput = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
 
-		// The base is written in-place when the additive is applied, so ensure we have an owning mutable copy.
-		// If BaseInput was an immutable non-owning reference (e.g. from a cached pose), this triggers a CoW.
-		BaseInput.ForceMutable();
-
 		const FPoseValueBundle& Additive = AdditiveInput.Get();
-		FPoseValueBundle& Base = BaseInput.GetMutable();
-		
+
 		// If the additive is not relevant or empty, we simply fall back to the base pose
-		// Both scenarios are valid and do not necessarily indicate a setup error so we will not raise a waring 
+		// Both scenarios are valid and do not necessarily indicate a setup error so we will not raise a warning
 		if (!FAnimWeight::IsRelevant(AdditiveWeight) || Additive.IsEmpty())
 		{
 			Evaluator.GetEvaluationStack().Push(MoveTemp(BaseInput));
@@ -52,13 +47,15 @@ namespace UE::UAF
 			UE_LOGF(LogAnimation, Error, "FUAFApplyAdditiveAnimOp::EvaluateValues - The provided additive animation is not an additive");
 			return;
 		}
-		
-		// If the base is empty init it with default values 
+
+		// The base is written in-place when the additive is applied
+		FPoseValueBundle& Base = BaseInput.GetMutable();
+
+		// If the base is empty init it with default values
 		if (Base.IsEmpty())
 		{
-			check(BaseInput.IsMutable());
-			BaseInput.GetMutable().InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
-			
+			Base.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
 			UE_LOGF(LogAnimation, Warning, "FUAFApplyAdditiveAnimOp::EvaluateValues - The base input is empty. Will use a ref pose instead.")
 		}
 		

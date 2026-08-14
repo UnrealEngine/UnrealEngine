@@ -45,8 +45,9 @@ namespace UE::UAF
 			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+			FPoseValueBundle& Output = OutputRef.GetMutable();
 
-			Transformers::FAccumulate::Apply(Evaluator.GetTransformerMap(), InputB, InputA, ScaleFactor, OutputRef.GetMutable());
+			Transformers::FAccumulate::Apply(Evaluator.GetTransformerMap(), InputB, InputA, ScaleFactor, Output);
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 		}

@@ -18,9 +18,26 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <type_traits>
 
 namespace UE::UAF::Tests
 {
+	namespace
+	{
+		// Detects whether FPoseValueBundle::AsConst() is callable for a given value category. Naming a
+		// deleted overload inside decltype is a substitution failure, so the rvalue case selects false.
+		template<typename RefType, typename = void>
+		struct TPoseBundleHasAsConst : std::false_type {};
+
+		template<typename RefType>
+		struct TPoseBundleHasAsConst<RefType, std::void_t<decltype(FPoseValueBundle::AsConst(std::declval<RefType>()))>> : std::true_type {};
+
+		// AsConst() returns a reference into the value the CoW reference points at, so binding it to a
+		// temporary would leave it dangling once that temporary released the value it owned
+		static_assert(TPoseBundleHasAsConst<const FPoseValueBundleCoWRef&>::value, "AsConst() must be callable on an lvalue CoW ref");
+		static_assert(!TPoseBundleHasAsConst<FPoseValueBundleCoWRef&&>::value, "AsConst() must be deleted on an rvalue CoW ref");
+	}
+
 	// Builds a minimal transient skeleton/binding pair with one bone in the
 	// everything set, and an evaluator wired to it. Rooted for the fixture's
 	// lifetime; the binding is the only thing that keeps its schemas reachable.

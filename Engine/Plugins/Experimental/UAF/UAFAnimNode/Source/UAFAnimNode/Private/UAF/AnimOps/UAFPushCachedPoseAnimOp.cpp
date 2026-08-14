@@ -21,7 +21,7 @@ namespace UE::UAF
 			if (const FPoseValueBundleCoWRef* FoundPose = Evaluator.FindCachedPose(CachedPoseName))
 			{
 				// Push a non-owning immutable reference to the cached pose. Because the cache entry is only written once per eval pass the reference stays valid for the rest of the pass. 
-				// Downstream ops that need to mutate will pay the copy cost lazily via ForceMutable().
+				// Downstream ops that need to mutate will pay the copy cost lazily via GetMutable().
 				// If we were to allow multi-writes per eval pass to the same cached pose name in the future, this would need to become a copy instead
 				Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeImmutable(*FoundPose));
 				return;

@@ -276,7 +276,7 @@ namespace UE::UAF::Tests
 	{
 		FPoseValueBundleCoWRef* Ref = Evaluator.GetEvaluationStack().PeekMutable(0);
 		check(Ref != nullptr);
-		return *FPoseValueBundle::AsMutable(*Ref);
+		return FPoseValueBundle::AsMutable(*Ref);
 	}
 
 	static TMap<FName, float> SnapshotCurves(const FPoseValueBundle& Bundle)

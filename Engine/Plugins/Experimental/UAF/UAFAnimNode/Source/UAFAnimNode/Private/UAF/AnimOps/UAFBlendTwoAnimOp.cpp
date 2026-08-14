@@ -98,9 +98,10 @@ namespace UE::UAF
 			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+			FPoseValueBundle& Output = OutputRef.GetMutable();
 
-			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, WeightOfPoseB, OutputRef.GetMutable());
-			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
+			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, WeightOfPoseB, Output);
+			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), Output);
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 		}

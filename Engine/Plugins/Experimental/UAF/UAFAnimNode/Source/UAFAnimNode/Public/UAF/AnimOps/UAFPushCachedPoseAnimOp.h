@@ -13,7 +13,7 @@ namespace UE::UAF
 {
 	// Reads a cached pose by name and pushes a non-owning immutable reference to it onto the eval stack.
 	// The pose must have been cached earlier in the same eval pass with the same name.
-	// Downstream ops that need to mutate the pushed entry will copy lazily via ForceMutable().
+	// Downstream ops that need to mutate the pushed entry will copy lazily via GetMutable().
 	// If no pose with the given name exists, pushes an empty bundle as a fallback.
 	USTRUCT()
 	struct FUAFPushCachedPoseAnimOp : public FUAFAnimOp

@@ -54,8 +54,7 @@ namespace UE::UAF
 		}
 
 		const bool bIsAdditive = InputRef->Get().IsAdditive();
-		InputRef->ForceMutable();
-		FPoseValueBundleRetargetingTools::RetargetTranslation(RetargetData, bIsAdditive, FPoseValueBundle::From(InputRef->GetMutable()));
+		FPoseValueBundleRetargetingTools::RetargetTranslation(RetargetData, bIsAdditive, InputRef->GetMutable());
 	}
 
 	TUniquePtr<FUAFAnimOp> FUAFTranslationRetargetMethodDesc::CreateOp(const FReferencePose* const* InSourceRefPose) const
