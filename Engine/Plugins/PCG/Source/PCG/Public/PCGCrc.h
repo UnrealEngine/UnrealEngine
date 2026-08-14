@@ -35,7 +35,7 @@ struct FPCGCrc
 		ensure(IsValid() && InOtherCrc.IsValid());
 #endif
 
-		Value = HashCombineFast(Value, InOtherCrc.Value);
+		Value = CombineHash(Value, InOtherCrc.Value);
 	}
 
 	/** Combines another Crc value into this Crc to chain them. */
@@ -45,7 +45,7 @@ struct FPCGCrc
 		ensure(IsValid());
 #endif
 
-		Value = HashCombineFast(Value, InOtherCrcValue);
+		Value = CombineHash(Value, InOtherCrcValue);
 	}
 
 	/** Compares Crc. This and other Crc should be valid (but may not be for old data). */
@@ -55,6 +55,27 @@ struct FPCGCrc
 	}
 
 private:
+	// A private, frozen copy of Core's current HashCombineFast (HashMixStep + HashMixFinalize's Murmur3
+	// fmix32), kept here because Value/bValid below are plain UPROPERTYs (see UPCGManagedResource::Crc)
+	// that serialize with the level and get compared on load to detect stale generated PCG content.
+	// Core's HashCombineFast is documented as being for values that "don't leave the running process"
+	// and is free to change its mixing at any time (it did, in CL 55267603); calling it directly here
+	// would invalidate every saved Crc whenever Core's mixing changes, so we copy its formula by value
+	// instead of by reference.
+	static constexpr uint32 CombineHash(uint32 A, uint32 B)
+	{
+		uint32 Hash = A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
+
+		// Murmur3 fmix32, frozen from HashMixFinalize/MurmurFinalize32.
+		Hash ^= Hash >> 16;
+		Hash *= 0x85ebca6b;
+		Hash ^= Hash >> 13;
+		Hash *= 0xc2b2ae35;
+		Hash ^= Hash >> 16;
+
+		return Hash;
+	}
+
 	/** Crc32 value. */
 	UPROPERTY(VisibleAnywhere, Category = Crc)
 	uint32 Value = 0;
