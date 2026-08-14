@@ -17,15 +17,29 @@ class UCONodeBoolOr : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
-	
-protected:
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
-public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 
+	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual void AddPinFromUI() override;
+	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
+	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+
+protected:
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+
+private:
+	bool IsInputBoolPin(const UEdGraphPin& Pin) const;
+	UEdGraphPin* CreateBoolInputPin(const uint16& Index);
+
+public:
+
 	UPROPERTY()
-	FEdGraphPinReference InputBoolPinReference;
+	TArray<FEdGraphPinReference> InputBoolPinReferences;
+
+private:
+	const uint16 MinInputPinCount = 2;
 };

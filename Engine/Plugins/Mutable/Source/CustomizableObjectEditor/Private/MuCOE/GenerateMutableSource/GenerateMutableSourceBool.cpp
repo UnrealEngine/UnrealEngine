@@ -74,26 +74,33 @@ UE_REQUIRES(
 		std::is_same_v<decltype(BoolComparisonNodeType::B), UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool>>				// must expose a 'Ptr<NodeBool> B' member
 	)
 >
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolComparison(const FEdGraphPinReference& NodeInputPin, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolComparisonNodeTree(const TArray<UEdGraphPin*>& ConnectedOutputPins, FMutableGraphGenerationContext& GenerationContext)
 {
-	const UEdGraphPin* InputPin = NodeInputPin.Get();
-	check(InputPin);
-
 	UE::Mutable::Private::Ptr<BoolComparisonNodeType> ToPopulateNode = new BoolComparisonNodeType();
 
 	UE::Mutable::Private::Ptr<BoolComparisonNodeType> Result = ToPopulateNode;
-
-	for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*InputPin))
+	
+	// Generated tree structure if 3 connected output pins are found where A, B and C are the resulting nodes of the evaluation of those pins
+	//			AND 
+	//		A		AND
+	//			B		C
+	// Leaf B will always be the one that gets expanded in the form of a tree
+	
+	// Iterate over the connected output pins to form the tree of AND/OR operations
+	for (const UEdGraphPin* ConnectedOutputPin : ConnectedOutputPins)
 	{
+		check(ConnectedOutputPin);
+		check(ConnectedOutputPin->Direction == EEdGraphPinDirection::EGPD_Output);
+		
 		if (!ToPopulateNode->A)
 		{
-			ToPopulateNode->A = GenerateMutableSourceBool(ConnectedPin, GenerationContext);
+			ToPopulateNode->A = GenerateMutableSourceBool(ConnectedOutputPin, GenerationContext);
 			continue;
 		}
 
 		if (!ToPopulateNode->B)
 		{
-			ToPopulateNode->B = GenerateMutableSourceBool(ConnectedPin, GenerationContext);
+			ToPopulateNode->B = GenerateMutableSourceBool(ConnectedOutputPin, GenerationContext);
 			continue;
 		}
 
@@ -103,7 +110,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 		// Both inputs are set, it is time to add a new node to replace B so B turns to be Op(B, C) where C is the new input to be processed
 		UE::Mutable::Private::Ptr<BoolComparisonNodeType> ReplacementNode = new BoolComparisonNodeType();
 		ReplacementNode->A = ToPopulateNode->B;												// the A will be the current B option already set
-		ReplacementNode->B = GenerateMutableSourceBool(ConnectedPin, GenerationContext);	// the B will be the new (C)
+		ReplacementNode->B = GenerateMutableSourceBool(ConnectedOutputPin, GenerationContext);	// the B will be the new (C)
 
 		// Now replace from the original node the B option as now the ReplacementNode will take care of that side of the operation
 		ToPopulateNode->B = ReplacementNode;
@@ -111,8 +118,58 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 		// Set the current node so is the next to be populated when processing D
 		ToPopulateNode = ReplacementNode;
 	}
-
+	
 	return Result;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolAnd(const UCONodeBoolAnd& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	// Cache the connected pins to the node input bool pins
+	TArray<UEdGraphPin*> ConnectedOutputPins;
+	for (FEdGraphPinReference InputBoolPin : Node.InputBoolPinReferences)
+	{
+		const UEdGraphPin* InputBoolPinPointer = InputBoolPin.Get();
+		check(InputBoolPinPointer);
+
+		if (UEdGraphPin* ConnectedPin = FollowInputPin(*InputBoolPinPointer))
+		{
+			ConnectedOutputPins.Add(ConnectedPin);
+		}
+	}
+	
+	if (ConnectedOutputPins.Num() < 2)
+	{
+		GenerationContext.Log(LOCTEXT("NodeBoolAnd_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), &Node, EMessageSeverity::Error);
+		return nullptr;
+	}
+	
+	return GenerateMutableSourceBoolComparisonNodeTree<UE::Mutable::Private::NodeBoolAnd>(ConnectedOutputPins, GenerationContext);;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolOr(const UCONodeBoolOr& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	// Cache the connected pins to the node input bool pins
+	TArray<UEdGraphPin*> ConnectedOutputPins;
+	for (FEdGraphPinReference InputBoolPin : Node.InputBoolPinReferences)
+	{
+		const UEdGraphPin* InputBoolPinPointer = InputBoolPin.Get();
+		check(InputBoolPinPointer);
+
+		if (UEdGraphPin* ConnectedPin = FollowInputPin(*InputBoolPinPointer))
+		{
+			ConnectedOutputPins.Add(ConnectedPin);
+		}
+	}
+	
+	if (ConnectedOutputPins.Num() < 2)
+	{
+		GenerationContext.Log(LOCTEXT("NodeBoolOr_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), &Node, EMessageSeverity::Error);
+		return nullptr;
+	}
+	
+	return GenerateMutableSourceBoolComparisonNodeTree<UE::Mutable::Private::NodeBoolOr>(ConnectedOutputPins, GenerationContext);;
 }
 
 
@@ -149,11 +206,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	}
 	else if (const UCONodeBoolAnd* BoolAnd = Cast<UCONodeBoolAnd>(Node))
 	{
-		Result = GenerateMutableSourceBoolComparison<UE::Mutable::Private::NodeBoolAnd>(BoolAnd->InputBoolPinReference, GenerationContext);
+		Result = GenerateMutableSourceBoolAnd(*BoolAnd, GenerationContext);
 	}
 	else if (const UCONodeBoolOr* BoolOr = Cast<UCONodeBoolOr>(Node))
 	{
-		Result = GenerateMutableSourceBoolComparison<UE::Mutable::Private::NodeBoolOr>(BoolOr->InputBoolPinReference, GenerationContext);
+		Result = GenerateMutableSourceBoolOr(*BoolOr, GenerationContext);
 	}
 	else if (const UCONodeBoolNot* BoolNotNode = Cast<UCONodeBoolNot>(Node))
 	{
