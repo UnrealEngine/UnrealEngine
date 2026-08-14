@@ -3,14 +3,44 @@
 #include "ConsoleToolset.h"
 
 #include "Dom/JsonObject.h"
+#include "Engine/Engine.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleToolset)
+
+namespace UE::ConsoleToolset::Private
+{
+	class FCaptureDevice : public FOutputDevice
+	{
+	public:
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type, const FName&) override
+		{
+			Entries.Add(V);
+		}
+
+		TArray<FString> Entries;
+	};
+
+	class FCategoryProbe : public FOutputDevice
+	{
+	public:
+		virtual void Serialize(const TCHAR*, ELogVerbosity::Type, const FName& Category) override
+		{
+			Seen.Add(Category);
+		}
+
+		TSet<FName> Seen;
+	};
+}
 
 FString UConsoleToolset::SearchCVars(const FString& Name)
 {
@@ -29,6 +59,69 @@ FString UConsoleToolset::SearchCVars(const FString& Name)
 		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonString);
 	FJsonSerializer::Serialize(Results.ToSharedRef(), JsonWriter);
 	return JsonString;
+}
+
+TMap<FString, FString> UConsoleToolset::SearchConsoleCommands(const FString& Name)
+{
+	TMap<FString, FString> Results;
+
+#if !UE_BUILD_SHIPPING
+	if (!GEngine)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SearchConsoleCommands: GEngine unavailable."));
+		return Results;
+	}
+
+	// Union of registered console commands and unregistered FParse::Command handlers, same list as DumpConsoleCommands.
+	// The engine only exposes this data via ConsoleCommandLibrary_DumpLibrary (Parse.cpp:72). The implementation is kind of sketchy, so making it into a proper read only API is not trivial
+	// So we use ConsoleCommandLibrary_DumpLibrary and scrape the log for the output. This could also be done by the LLM directly, but this is trying to save it some effort
+	UE::ConsoleToolset::Private::FCaptureDevice Capture;
+	ConsoleCommandLibrary_DumpLibrary(GEngine->GetCurrentPlayWorld(), *GEngine, TEXT(""), Capture);
+
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+	for (const FString& Entry : Capture.Entries)
+	{
+		if (Entry.IsEmpty())
+		{
+			continue;
+		}
+		// DumpLibrary's two-line ERROR trailer (Parse.cpp:108), only emitted when the exec probe bypassed FParse::Command.
+		if (Entry.StartsWith(TEXT("ERROR: The function was supposed to only find matching commands"))
+			|| Entry.StartsWith(TEXT("However Exec() returned true")))
+		{
+			continue;
+		}
+		if (!Name.IsEmpty() && !Entry.Contains(Name, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		FString Help;
+		if (IConsoleObject* Obj = ConsoleManager.FindConsoleObject(*Entry))
+		{
+			Help = Obj->GetHelp();
+		}
+		Results.Add(Entry, MoveTemp(Help));
+	}
+#else
+	// ConsoleCommandLibrary_DumpLibrary is stripped, so unregistered FParse::Command handlers are not enumerable.
+	// Fall back to IConsoleManager-registered commands only. Empty prefix matches everything (MatchPartialName returns true immediately);
+	// substring filtering by Name is applied in the visitor.
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(FConsoleObjectVisitor::CreateLambda(
+		[&Results, &Name](const TCHAR* CmdName, IConsoleObject* Obj)
+		{
+			if (!Obj || !Obj->IsEnabled() || !Obj->AsCommand())
+			{
+				return;
+			}
+			if (!Name.IsEmpty() && !FCString::Stristr(CmdName, *Name))
+			{
+				return;
+			}
+			Results.Add(CmdName, Obj->GetHelp());
+		}), TEXT(""));
+#endif
+
+	return Results;
 }
 
 FString UConsoleToolset::GetCVarValue(const FString& Name)
@@ -87,6 +180,49 @@ void UConsoleToolset::SetCVarValue(const FString& Name, const FString& Value)
 	}
 
 	CVar->Set(*Value, ECVF_SetByConsole);
+}
+
+TArray<FString> UConsoleToolset::RunConsoleCommand(const FString& Command)
+{
+#if UE_BUILD_SHIPPING && !WITH_EDITOR
+	// Arbitrary-command exec is a dev-time escape hatch. Allowed in editor builds
+	// (including UEFN, where UE_BUILD_SHIPPING=1 but WITH_EDITOR=1) and disabled
+	// in cooked shipping game builds where an LLM client should not be able to
+	// dispatch destructive commands (quit/restartlevel/obj gc/...).
+	UKismetSystemLibrary::RaiseScriptError(TEXT("RunConsoleCommand: disabled in shipping non-editor builds."));
+	return {};
+#else
+	if (!GEngine)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RunConsoleCommand: GEngine unavailable."));
+		return {};
+	}
+
+	UE::ConsoleToolset::Private::FCategoryProbe Probe;
+	GLog->AddOutputDevice(&Probe);
+	IModularFeatures& Features = IModularFeatures::Get();
+	const FName ExecFeatureName = IConsoleCommandExecutor::ModularFeatureName();
+	if (Features.IsModularFeatureAvailable(ExecFeatureName))
+	{
+		Features.GetModularFeature<IConsoleCommandExecutor>(ExecFeatureName).Exec(*Command);
+	}
+	else
+	{
+		GEngine->Exec(GEngine->GetCurrentPlayWorld(), *Command, *GLog);
+	}
+	GLog->FlushThreadedLogs();
+	GLog->RemoveOutputDevice(&Probe);
+
+	// Empty string marks uncategorized Ar.Logf output; it's the value a caller would pass to
+	// read those lines back, so returning it as-is keeps the mapping direct.
+	TArray<FString> Categories;
+	Categories.Reserve(Probe.Seen.Num());
+	for (const FName& Category : Probe.Seen)
+	{
+		Categories.Add(Category.IsNone() ? FString() : Category.ToString());
+	}
+	return Categories;
+#endif
 }
 
 TSharedPtr<FJsonObject> UConsoleToolset::CVarToJson(IConsoleObject* CVar)

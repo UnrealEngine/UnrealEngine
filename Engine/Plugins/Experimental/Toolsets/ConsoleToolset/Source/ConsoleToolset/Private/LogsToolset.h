@@ -19,7 +19,7 @@ public:
 	/**
 	 * Returns log entries from a log file. Reads the current session's log file by default,
 	 * but can read other log files such as crash logs.
-	 * @param Category If non-empty, only returns entries from this log category (e.g. "LogTemp").
+	 * @param LogCategory If non-empty, only returns entries from this log category (e.g. "LogTemp").
 	 * @param Pattern If non-empty, only returns entries whose text matches this regular
 	 *   expression.
 	 * @param MaxEntries Maximum number of entries to return, taken from the end of the log.
@@ -28,9 +28,9 @@ public:
 	 *   session's log file.
 	 * @return A list of matching log entries in chronological order.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LogsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
 	static TArray<FString> GetLogEntries(
-		const FString& Category = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
+		const FString& LogCategory = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
 		const FString& LogFilePath = TEXT(""));
 
 	/**
@@ -40,28 +40,28 @@ public:
 	 *   categories are used.
 	 * @return A sorted list of log category names, e.g. ["LogBlueprint", "LogTemp"].
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LogsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
 	static TArray<FString> GetLogCategories(
 		const FString& Filter = TEXT(""), const FString& LogFilePath = TEXT(""));
 
 	/**
 	 * Returns the current verbosity level for a log category.
-	 * @param Category The log category name, e.g. "LogTemp".
+	 * @param LogCategory The log category name, e.g. "LogTemp".
 	 * @return The verbosity level as a string: one of "NoLogging", "Fatal", "Error",
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose". Raises a script error
 	 *   if the category is not found.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LogsToolset")
-	static FString GetVerbosity(const FString& Category);
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
+	static FString GetVerbosity(const FString& LogCategory);
 
 	/**
 	 * Sets the verbosity level for a log category.
-	 * @param Category The log category name, e.g. "LogTemp".
+	 * @param LogCategory The log category name, e.g. "LogTemp".
 	 * @param Verbosity The verbosity level: one of "NoLogging", "Fatal", "Error",
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose".
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LogsToolset")
-	static void SetVerbosity(const FString& Category, const FString& Verbosity);
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "LogsToolset")
+	static void SetVerbosity(const FString& LogCategory, const FString& Verbosity);
 
 private:
 	/**

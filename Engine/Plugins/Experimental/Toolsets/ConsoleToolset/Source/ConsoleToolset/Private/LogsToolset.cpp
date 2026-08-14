@@ -55,7 +55,7 @@ namespace
 }
 
 TArray<FString> ULogsToolset::GetLogEntries(
-	const FString& Category, const FString& Pattern, int32 MaxEntries, const FString& LogFilePath)
+	const FString& LogCategory, const FString& Pattern, int32 MaxEntries, const FString& LogFilePath)
 {
 	if (!LogFilePath.IsEmpty() && !IsAllowedExternalLogPath(LogFilePath))
 	{
@@ -78,17 +78,17 @@ TArray<FString> ULogsToolset::GetLogEntries(
 		return {};
 	}
 
-	if (!Category.IsEmpty())
+	if (!LogCategory.IsEmpty())
 	{
-		const TArray<FString> Known = GetLogCategories(Category, LogFilePath);
-		const bool bExists = Known.ContainsByPredicate([&Category](const FString& C)
+		const TArray<FString> Known = GetLogCategories(LogCategory, LogFilePath);
+		const bool bExists = Known.ContainsByPredicate([&LogCategory](const FString& C)
 		{
-			return C.Equals(Category, ESearchCase::IgnoreCase);
+			return C.Equals(LogCategory, ESearchCase::IgnoreCase);
 		});
 		if (!bExists)
 		{
 			UKismetSystemLibrary::RaiseScriptError(
-				FString::Printf(TEXT("Log category '%s' not found."), *Category));
+				FString::Printf(TEXT("Log category '%s' not found."), *LogCategory));
 			return {};
 		}
 	}
@@ -104,11 +104,11 @@ TArray<FString> ULogsToolset::GetLogEntries(
 
 	for (const FString& Line : ReadLogLines(ResolvedPath))
 	{
-		if (!Category.IsEmpty())
+		if (!LogCategory.IsEmpty())
 		{
 			FRegexMatcher Matcher(CategoryRegex, Line);
 			if (!Matcher.FindNext() ||
-				!Matcher.GetCaptureGroup(1).Equals(Category, ESearchCase::IgnoreCase))
+				!Matcher.GetCaptureGroup(1).Equals(LogCategory, ESearchCase::IgnoreCase))
 			{
 				continue;
 			}
@@ -201,9 +201,9 @@ TArray<FString> ULogsToolset::GetLogCategories(const FString& Filter, const FStr
 	return Categories;
 }
 
-FString ULogsToolset::GetVerbosity(const FString& Category)
+FString ULogsToolset::GetVerbosity(const FString& LogCategory)
 {
-	if (Category.IsEmpty())
+	if (LogCategory.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Category cannot be empty."));
 		return FString();
@@ -213,26 +213,26 @@ FString ULogsToolset::GetVerbosity(const FString& Category)
 	// Pass the exact name as the filter to keep the output small, then match exactly.
 	FLineCapture Capture;
 	FSelfRegisteringExec::StaticExec(
-		nullptr, *FString::Printf(TEXT("log list %s"), *Category), Capture);
+		nullptr, *FString::Printf(TEXT("log list %s"), *LogCategory), Capture);
 
 	for (const FString& Line : Capture.Lines)
 	{
 		TArray<FString> Parts;
 		Line.TrimEnd().ParseIntoArrayWS(Parts);
-		if (Parts.Num() >= 2 && Parts[0].Equals(Category, ESearchCase::IgnoreCase))
+		if (Parts.Num() >= 2 && Parts[0].Equals(LogCategory, ESearchCase::IgnoreCase))
 		{
 			return Parts[1];
 		}
 	}
 
 	UKismetSystemLibrary::RaiseScriptError(
-		FString::Printf(TEXT("Log category '%s' not found."), *Category));
+		FString::Printf(TEXT("Log category '%s' not found."), *LogCategory));
 	return FString();
 }
 
-void ULogsToolset::SetVerbosity(const FString& Category, const FString& Verbosity)
+void ULogsToolset::SetVerbosity(const FString& LogCategory, const FString& Verbosity)
 {
-	if (Category.IsEmpty())
+	if (LogCategory.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Category cannot be empty."));
 		return;
@@ -254,7 +254,7 @@ void ULogsToolset::SetVerbosity(const FString& Category, const FString& Verbosit
 
 	FOutputDeviceNull Null;
 	FSelfRegisteringExec::StaticExec(
-		nullptr, *FString::Printf(TEXT("log %s %s"), *Category, *Verbosity), Null);
+		nullptr, *FString::Printf(TEXT("log %s %s"), *LogCategory, *Verbosity), Null);
 }
 
 FString ULogsToolset::GetLogFilePathRaw()

@@ -14,7 +14,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetTest, Log, All);
 
-BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LogsToolset",
+BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.LogsToolset",
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)
