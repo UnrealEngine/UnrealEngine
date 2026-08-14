@@ -386,19 +386,25 @@ namespace UnrealBuildTool
 			return hash;
 		}
 
+		static ActionCacheBucket CreateCacheBucket(IEnumerable<string> strings)
+		{
+			string key = String.Concat(strings);
+			return new(GetStringHash(key), key);
+		}
+
 		/// <summary>
-		/// Calculates hash bucket based on target, do not call directly
+		/// Creates the part of the cache bucket key based on the target, do not call directly
 		/// </summary>
 		/// <param name="target">Target rules</param>
-		/// <returns>bucket hash</returns>
-		static uint GetCacheBucket(ReadOnlyTargetRules target)
+		/// <returns>unhashed bucket key</returns>
+		static string GetTargetCacheKey(ReadOnlyTargetRules target)
 		{
 			IEnumerable<string> strings = [
-				target.CacheSalt ?? String.Empty,			// Optional salt
-				target.BuildEnvironment.ToString(),			// Unique or Share environment
-				target.bMergeModules ? "MM2" : String.Empty // Merged modules will modify all object files
+				!String.IsNullOrEmpty(target.CacheSalt) ? IoHash.Compute(target.CacheSalt).ToString() : String.Empty,	// Optional salt
+				target.BuildEnvironment.ToString(),														// Unique or Share environment
+				target.bMergeModules ? "MM2" : String.Empty												// Merged modules will modify all object files
 			];
-			return strings.Aggregate(GetStringHash(String.Empty), (acc, str) => GetStringHash(str, acc));
+			return String.Concat(strings);
 		}
 
 		/// <summary>
@@ -406,20 +412,21 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="target">Target rules</param>
 		/// <param name="compileEnvironment">Compile environment</param>
-		/// <returns>bucket hash</returns>
-		static uint GetISPCCacheBucket(ReadOnlyTargetRules? target, CppCompileEnvironment compileEnvironment)
+		/// <returns>bucket identifier and unhashed key</returns>
+		static ActionCacheBucket GetISPCCacheBucket(ReadOnlyTargetRules? target, CppCompileEnvironment compileEnvironment)
 		{
 			if (target == null)
 			{
-				return 0;
+				return default;
 			}
 
 			IEnumerable<string> strings = [
+				GetTargetCacheKey(target),
 				"ISCP",										// Create a separate bucket for ispc
 				compileEnvironment.Platform.ToString(),		// Platform
 				compileEnvironment.Architecture.ToString(),	// ispc only ever has a single arch
 			];
-			return strings.Aggregate(GetCacheBucket(target), (acc, str) => GetStringHash(str, acc));
+			return CreateCacheBucket(strings);
 		}
 
 		/// <summary>
@@ -427,14 +434,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="target">Target rules</param>
 		/// <param name="compileEnvironment">Compile environment</param>
-		/// <returns>bucket hash</returns>
-		public static uint GetCacheBucket(ReadOnlyTargetRules? target, CppCompileEnvironment compileEnvironment)
+		/// <returns>bucket identifier and unhashed key</returns>
+		public static ActionCacheBucket GetCacheBucket(ReadOnlyTargetRules? target, CppCompileEnvironment compileEnvironment)
 		{
 			if (target == null)
 			{
-				return 0;
+				return default;
 			}
 			IEnumerable<string> strings = [
+				GetTargetCacheKey(target),
 				compileEnvironment.Platform.ToString(), // Platform
 				compileEnvironment.Configuration.ToString(), // Configuration
 				target.LinkType.ToString(), // Modular or monolithic (we want this for compiles too in order to end up in same bucket
@@ -462,9 +470,9 @@ namespace UnrealBuildTool
 			// If vfs is disabled and pch is enabled
 			if (!compileEnvironment.RootPaths.bUseVfs && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 			{
-				strings = [.. strings, .. compileEnvironment.RootPaths.Select(item => item.local.FullName)];
+				strings = [.. strings, IoHash.Compute(String.Concat(compileEnvironment.RootPaths.Select(item => item.local.FullName))).ToString()];
 			}
-			return strings.Aggregate(GetCacheBucket(target), (acc, str) => GetStringHash(str, acc));
+			return CreateCacheBucket(strings);
 		}
 
 		/// <summary>
@@ -472,15 +480,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="target">Target rules</param>
 		/// <param name="linkEnvironment">Link environment</param>
-		/// <returns>bucket hash</returns>
-		public static uint GetCacheBucket(ReadOnlyTargetRules? target, LinkEnvironment linkEnvironment)
+		/// <returns>bucket identifier and unhashed key</returns>
+		public static ActionCacheBucket GetCacheBucket(ReadOnlyTargetRules? target, LinkEnvironment linkEnvironment)
 		{
 			if (target == null)
 			{
-				return 0;
+				return default;
 			}
 
 			IEnumerable<string> strings = [
+				GetTargetCacheKey(target),
 				linkEnvironment.Platform.ToString(), // Platform
 				linkEnvironment.Configuration.ToString(), // Configuration
 				target.LinkType.ToString(), // Modular or monolithic
@@ -503,7 +512,7 @@ namespace UnrealBuildTool
 			{
 				strings = [.. strings, "LTCG"];
 			}
-			return strings.Aggregate(GetCacheBucket(target), (acc, str) => GetStringHash(str, acc));
+			return CreateCacheBucket(strings);
 		}
 
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)

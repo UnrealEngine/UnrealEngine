@@ -160,7 +160,7 @@ interface IExternalAction
 	/// Using different cache buckets is an optimization where we want one build to use as few buckets as possible while 
 	/// two different builds should not use the same bucket if there is no chance their cache entries will be the same
 	/// </summary>
-	public uint CacheBucket { get; }
+	public ActionCacheBucket CacheBucket { get; }
 
 	/// <summary>
 	/// Process an action's output in some way.

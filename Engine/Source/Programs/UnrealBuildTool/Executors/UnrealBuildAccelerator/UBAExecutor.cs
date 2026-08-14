@@ -483,6 +483,44 @@ namespace UnrealBuildTool
 				}
 			}
 
+			List<(string Key, string Value)> sdkMetadata = [];
+			foreach (UnrealTargetPlatform platform in inputActions.Where(x => x.Target != null).Select(x => x.Target!.Platform).Distinct())
+			{
+				string? preferredVersion = UEBuildPlatform.GetSDK(platform)?.GetMainVersion();
+				if (!String.IsNullOrEmpty(preferredVersion))
+				{
+					sdkMetadata.Add(($"{platform}SDK", preferredVersion));
+				}
+
+				if (platform == UnrealTargetPlatform.Win64)
+				{
+					WindowsCompiler compiler = WindowsPlatform.GetDefaultCompiler(null, UnrealArch.X64, logger, true);
+					if (WindowsPlatform.TryGetToolChainDir(compiler, null, UnrealArch.X64, logger, out VersionNumber? toolChainVersion, out _, out _))
+					{
+						sdkMetadata.Add(("VsSdk", toolChainVersion!.ToString()));
+					}
+				}
+			}
+
+			foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients)
+			{
+				foreach ((string sdkKey, string sdkValue) in sdkMetadata)
+				{
+					if (pair.Key.CanWrite)
+					{
+						pair.Value.AddMetadata(sdkKey, sdkValue);
+					}
+					else
+					{
+						string? cachedVersion = pair.Value.GetMetadata(sdkKey);
+						if (cachedVersion != null && !cachedVersion.Equals(sdkValue, StringComparison.OrdinalIgnoreCase))
+						{
+							recommendationLogger.LogInformation("    Cache '{Server}' expects {SdkKey} {Expected} but this machine is using {Actual}.", pair.Key.CacheServer, sdkKey, cachedVersion, sdkValue);
+						}
+					}
+				}
+			}
+
 			if (recommendationLogger.Events.Count > 0)
 			{
 				logger.LogInformation("  Recommendations:");
@@ -1348,35 +1386,34 @@ namespace UnrealBuildTool
 				return 0;
 			}
 
-			uint bucket = 0;
-			if (action.CacheBucket != 0)
+			uint bucket;
+			string? cacheString;
+			if (action.CacheBucket.Id != 0)
 			{
-				bucket = action.CacheBucket;
+				bucket = action.CacheBucket.Id;
+				cacheString = action.CacheBucket.Key;
 			}
 			else if (action.Target == null)
 			{
 				bucket = 0;
+				cacheString = null;
 			}
 			else
 			{
-				using (Blake3.Hasher hasher = Blake3.Hasher.New())
+				System.Text.StringBuilder cacheStringBuilder = new();
+				cacheStringBuilder.Append(action.Target.Platform);
+				cacheStringBuilder.Append(action.Target.Configuration);
+
+				// Absolute path is set for actions that use pch.
+				// And since pch contains absolute paths we unfortunately can't share cache data between machines that have different paths
+				if (action.ArtifactMode.HasFlag(ArtifactMode.AbsolutePath))
 				{
-					// Use platform and config to chose bucket since there will never be any cache hits between platforms or configs
-					hasher.Update(System.Text.Encoding.UTF8.GetBytes(action.Target.Platform.ToString()));
-					hasher.Update(new byte[] { (byte)action.Target.Configuration });
-
-					// Absolute path is set for actions that uses pch.
-					// And since pch contains absolute paths we unfortunately can't share cache data between machines that have different paths
-					if (action.ArtifactMode.HasFlag(ArtifactMode.AbsolutePath))
-					{
-						foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
-						{
-							hasher.Update(System.Text.Encoding.UTF8.GetBytes(local.FullName));
-						}
-					}
-
-					bucket = (uint)IoHash.FromBlake3(hasher).GetHashCode();
+					cacheStringBuilder.Append(IoHash.Compute(String.Concat(action.RootPaths.Select(item => item.local.FullName))));
 				}
+
+				cacheString = cacheStringBuilder.ToString();
+				// Use platform and config to choose the bucket since there will never be any cache hits between platforms or configs
+				bucket = (uint)IoHash.Compute(cacheString).GetHashCode();
 			}
 
 			lock (_usedBuckets)
@@ -1389,6 +1426,14 @@ namespace UnrealBuildTool
 						action.CommandDescription,
 						action.StatusDescription,
 						String.Join(" + ", action.GroupNames));
+
+					if (cacheString != null)
+					{
+						foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.CanWrite))
+						{
+							pair.Value.AddBucketMetadata(bucket, cacheString);
+						}
+					}
 				}
 			}
 

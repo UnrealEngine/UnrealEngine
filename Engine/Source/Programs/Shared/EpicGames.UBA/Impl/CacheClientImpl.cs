@@ -55,6 +55,15 @@ namespace EpicGames.UBA.Impl
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern byte CacheClient_RegisterPathHash(nint cacheClient, string path, string hashString);
 
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte CacheClient_AddBucketMetadata(nint cacheClient, uint bucket, string metadata);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte CacheClient_AddMetadata(nint cacheClient, string key, string value);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte CacheClient_GetMetadata(nint cacheClient, string key, [Out] char[] outValue, uint valueCapacity);
+
 		#endregion
 
 		#region IDisposable
@@ -165,6 +174,27 @@ namespace EpicGames.UBA.Impl
 		public void RequestServerShutdown(string reason)
 		{
 			CacheClient_RequestServerShutdown(_handle, reason);
+		}
+
+		public bool AddBucketMetadata(uint bucket, string metadata)
+		{
+			return CacheClient_AddBucketMetadata(_handle, bucket, metadata) != 0;
+		}
+
+		public bool AddMetadata(string key, string value)
+		{
+			return CacheClient_AddMetadata(_handle, key, value) != 0;
+		}
+
+		public string? GetMetadata(string key)
+		{
+			char[] outValue = new char[4096];
+			if (CacheClient_GetMetadata(_handle, key, outValue, (uint)outValue.Length) == 0)
+			{
+				return null;
+			}
+			int length = Array.IndexOf(outValue, '\0');
+			return length >= 0 ? new string(outValue, 0, length) : null;
 		}
 
 		public nint GetHandle() => _handle;

@@ -212,7 +212,7 @@ namespace UnrealBuildTool
 		public double Weight { get; set; } = 1.0;
 
 		/// <inheritdoc/>
-		public uint CacheBucket { get; set; }
+		public ActionCacheBucket CacheBucket { get; set; }
 
 		/// <inheritdoc/>
 		public bool bShouldOutputLog { get; set; } = true;
@@ -443,7 +443,7 @@ namespace UnrealBuildTool
 			bIsAnalyzing = reader.ReadBool();
 			bWarningsAsErrors = reader.ReadBool();
 			Weight = reader.ReadDouble();
-			CacheBucket = reader.ReadUnsignedInt();
+			CacheBucket = new(reader.ReadUnsignedInt(), reader.ReadString());
 
 			AdditionalPrerequisiteItems = reader.ReadList(reader.ReadFileItem)!;
 			AdditionalProducedItems = reader.ReadList(reader.ReadFileItem)!;
@@ -523,7 +523,8 @@ namespace UnrealBuildTool
 			writer.WriteBool(bIsAnalyzing);
 			writer.WriteBool(bWarningsAsErrors);
 			writer.WriteDouble(Weight);
-			writer.WriteUnsignedInt(CacheBucket);
+			writer.WriteUnsignedInt(CacheBucket.Id);
+			writer.WriteString(CacheBucket.Key);
 
 			writer.WriteList(AdditionalPrerequisiteItems, writer.WriteFileItem);
 			writer.WriteList(AdditionalProducedItems, writer.WriteFileItem);

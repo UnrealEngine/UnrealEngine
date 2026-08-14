@@ -79,7 +79,7 @@ internal class LinkedAction : IExternalAction
 	public bool bUseActionHistory => Inner.bUseActionHistory;
 	public bool bIsHighPriority => IsHighPriority != 0;
 	public double Weight => Inner.Weight;
-	public uint CacheBucket => Inner.CacheBucket;
+	public ActionCacheBucket CacheBucket => Inner.CacheBucket;
 
 	public IEnumerable<string> ProcessOutput(IEnumerable<string> output) => Inner.ProcessOutput(output);
 

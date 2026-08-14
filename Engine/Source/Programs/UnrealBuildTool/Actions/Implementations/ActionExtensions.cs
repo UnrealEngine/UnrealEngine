@@ -40,7 +40,11 @@ internal static class ActionExtensions
 		Writer.WriteValue("bShouldOutputLog", Action.bShouldOutputLog);
 		Writer.WriteValue("bProducesImportLibrary", Action.bProducesImportLibrary);
 		Writer.WriteValue("Weight", Action.Weight);
-		Writer.WriteValue("CacheBucket", Action.CacheBucket);
+		Writer.WriteValue("CacheBucket", Action.CacheBucket.Id);
+		if (Action.CacheBucket.Key != null)
+		{
+			Writer.WriteValue("CacheBucketKey", Action.CacheBucket.Key);
+		}
 
 		Writer.WriteArrayStart("PrerequisiteActions");
 		foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)

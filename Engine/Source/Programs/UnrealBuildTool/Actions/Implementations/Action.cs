@@ -146,7 +146,7 @@ internal class Action : IExternalAction
 	public double Weight { get; set; } = 1.0;
 
 	/// <inheritdoc/>
-	public uint CacheBucket { get; set; }
+	public ActionCacheBucket CacheBucket { get; set; }
 
 	IEnumerable<FileItem> IExternalAction.PrerequisiteItems => PrerequisiteItems;
 	IEnumerable<FileItem> IExternalAction.ProducedItems => ProducedItems;
@@ -225,7 +225,7 @@ internal class Action : IExternalAction
 		bUseActionHistory = Reader.ReadBool();
 		bIsHighPriority = Reader.ReadBool();
 		Weight = Reader.ReadDouble();
-		CacheBucket = Reader.ReadUnsignedInt();
+		CacheBucket = new(Reader.ReadUnsignedInt(), Reader.ReadString());
 	}
 
 	internal static IEnumerable<string> GenericProcessOutput(IEnumerable<string> output, ActionType actionType)
@@ -280,7 +280,8 @@ internal class Action : IExternalAction
 		Writer.WriteBool(bUseActionHistory);
 		Writer.WriteBool(bIsHighPriority);
 		Writer.WriteDouble(Weight);
-		Writer.WriteUnsignedInt(CacheBucket);
+		Writer.WriteUnsignedInt(CacheBucket.Id);
+		Writer.WriteString(CacheBucket.Key);
 	}
 
 	/// <summary>
@@ -418,7 +419,11 @@ internal class Action : IExternalAction
 
 		if (Object.TryGetUnsignedIntegerField("CacheBucket", out uint CacheBucket))
 		{
-			Action.CacheBucket = CacheBucket;
+			Action.CacheBucket = (ActionCacheBucket)CacheBucket;
+		}
+		if (Object.TryGetStringField("CacheBucketKey", out string? CacheBucketKey))
+		{
+			Action.CacheBucket = new(Action.CacheBucket.Id, CacheBucketKey);
 		}
 
 		return Action;

@@ -64,6 +64,29 @@ namespace EpicGames.UBA
 		public abstract void RequestServerShutdown(string reason);
 
 		/// <summary>
+		/// Add metadata string to a cache bucket
+		/// </summary>
+		/// <param name="bucket">Bucket to add metadata to</param>
+		/// <param name="metadata">Metadata string</param>
+		/// <returns>True if successful</returns>
+		public abstract bool AddBucketMetadata(uint bucket, string metadata);
+
+		/// <summary>
+		/// Add a key/value metadata pair to the cache server, not tied to any bucket
+		/// </summary>
+		/// <param name="key">Metadata key</param>
+		/// <param name="value">Metadata value</param>
+		/// <returns>True if successful</returns>
+		public abstract bool AddMetadata(string key, string value);
+
+		/// <summary>
+		/// Fetch a key/value metadata pair from the cache server
+		/// </summary>
+		/// <param name="key">Metadata key</param>
+		/// <returns>The value, or null if not found</returns>
+		public abstract string? GetMetadata(string key);
+
+		/// <summary>
 		/// Create a ICacheClient object
 		/// </summary>
 		/// <param name="session">The session</param>
