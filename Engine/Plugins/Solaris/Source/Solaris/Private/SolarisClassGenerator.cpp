@@ -1273,7 +1273,7 @@ void FSolClassGenerator::CreateDataProperty(FSolarisScopeBindingData* BindingDat
 		PropertyFlags |= EPropertyFlags::CPF_BlueprintReadOnly;
 	}
 
-	FProperty* DataProperty = PropertyGenerator.Add(PropertyName, CrcPropertyName, BaseDataDef.GetType(), PropertyFlags, DataDefinition->IsNativeRepresentation(), LocusExpr);
+	FProperty* DataProperty = PropertyGenerator.Add(PropertyName, CrcPropertyName, BaseDataDef.GetType(), PropertyFlags, BaseDataDef.IsNativeRepresentation(), LocusExpr);
 
 	// Process custom attributes with handlers, if any
 	if (BindingData->ImportType == ESolarisImportType::Verse)
