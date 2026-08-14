@@ -29,7 +29,7 @@ static TAutoConsoleVariable<int32> CVarInputThreadHz(
 
 static TAutoConsoleVariable<int32> CVarUseInputThread(
 	TEXT("input.UseInputThread"),
-	1,
+	0,
 	TEXT("Whether the dedicated input thread should be running.\n")
 	TEXT("Takes effect immediately once FInputThread::Startup has run: setting 1 spawns the thread, 0 stops and joins it.\n")
 	TEXT("Override at startup with -InputThread / -NoInputThread on the command line"),
