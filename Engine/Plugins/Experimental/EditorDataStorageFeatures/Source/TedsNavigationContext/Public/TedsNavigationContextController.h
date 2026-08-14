@@ -18,7 +18,7 @@ struct FPathInfo
 	// In theory, this could just be pairs of indices into the full path, but not worrying about that right now
 	TArray<FString> PathSegments;
 	
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 enum class EViewDirection
@@ -45,8 +45,8 @@ struct FPathRelation
 	int32 CommonSteps = 0;
 };
 
-FPathInfo GetPathInfo(const FString& Source);
-FPathRelation GetRelation(const FPathInfo& Context, const FPathInfo& Other);
+UE_API FPathInfo GetPathInfo(const FString& Source);
+UE_API FPathRelation GetRelation(const FPathInfo& Context, const FPathInfo& Other);
 
 TOptional<FPathInfo> GetRowPath(ICoreProvider* DataStorage, RowHandle Row);
 RowHandle GetLocationForTargetRow(ICoreProvider* DataStorage, RowHandle TargetRow);
@@ -66,6 +66,26 @@ struct FNavigateArgs
 	// The direction the new view will go relative to `RelativeTo`.
 	EViewDirection Direction = EViewDirection::Right;
 };
+
+UE_API RowHandle FindNavigationContext(const TSharedRef<SWidget>& SourceWidget);
+UE_API RowHandle FindNavigationContext(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget);
+
+/**
+ * Finds a Navigation Context Row the widget's ancestry and executes the navigation request.
+ * @param DataStorage The active TEDS core provider.
+ * @param SourceWidget The widget to start the search from.
+ * @param NavigationArgs The details of the navigation request.
+ * @return The result of the navigation request or InvalidRowHandle if valid context could not be found.
+ */
+UE_API RowHandle NavigateTo(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget, const FNavigateArgs& NavigationArgs = {});
+
+/**
+ * Finds a Navigation Context Row the widget's ancestry and executes the navigation request.
+ * @param SourceWidget The widget to start the search from.
+ * @param NavigationArgs The details of the navigation request.
+ * @return The result of the navigation request or InvalidRowHandle if valid context could not be found.
+ */
+UE_API RowHandle NavigateTo(const TSharedRef<SWidget>& SourceWidget, const FNavigateArgs& NavigationArgs = {});
 
 class FNavigationController
 {

@@ -11,6 +11,7 @@
 #include "TedsNavigationContextColumns.h"
 #include "TedsNavigationContextStyle.h"
 #include "DataStorage/Features.h"
+#include "Elements/Framework/TedsSlateMetaData.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -36,10 +37,18 @@ TSharedPtr<SWidget> FNavigationContextPaneConstructor::CreateWidget(
 {
 	using namespace UE::Editor::DataStorage;
 	
+	// In this case, the navigation context _is_ the owning scope.
+	DataStorage->CreateRelation(
+		DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName),
+		WidgetRow,
+		TargetRow
+	);
+
 	return SNew(NavigationContext::SNavigationPane)
 		.DataStorage(DataStorage)
 		.DataStorageUi(DataStorageUi)
-		.Row(TargetRow);
+		.Row(TargetRow)
+		.AddMetaData(MakeShared<FSlateTedsRowMetaData>(WidgetRow));
 }
 
 FNavigationContextBarConstructor::FNavigationContextBarConstructor()
@@ -91,7 +100,10 @@ void SNavigationPane::Construct(const FArguments& InArgs)
 	{
 		return;
 	}
-
+	
+	DataStorage = InArgs._DataStorage;
+	ContextRow = InArgs._Row;
+	
 	TSharedPtr<SWidget> BarWidget = DataStorageUi->ConstructWidget(
 		DataStorageUi->FindPurpose(FPurposes::NavigationBarID),
 		IUiProvider::EMatchApproach::LongestMatch,
@@ -122,10 +134,59 @@ void SNavigationPane::Construct(const FArguments& InArgs)
 	];
 }
 
+FReply SNavigationPane::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton)
+	{
+		FNavigationController Controller(DataStorage, ContextRow);
+		if (Controller.CanGoBack())
+		{
+			Controller.GoBack();
+			return FReply::Handled();
+		}
+	}
+	else if (MouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton2)
+	{
+		FNavigationController Controller(DataStorage, ContextRow);
+		if (Controller.CanGoForward())
+		{
+			Controller.GoForward();
+			return FReply::Handled();
+		}
+	}
+	
+	return SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
+}
+
+FReply SNavigationPane::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	// Quick clicks with the thumb buttons trigger a double click event that also needs to trigger navigation
+	if (InMouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton)
+	{
+		FNavigationController Controller(DataStorage, ContextRow);
+		if (Controller.CanGoBack())
+		{
+			Controller.GoBack();
+			return FReply::Handled();
+		}
+	}
+	else if (InMouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton2)
+	{
+		FNavigationController Controller(DataStorage, ContextRow);
+		if (Controller.CanGoForward())
+		{
+			Controller.GoForward();
+			return FReply::Handled();
+		}
+	}
+	
+	return SCompoundWidget::OnMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
+}
+
 void SNavigationBar::Construct(const FArguments& InArgs)
 {
 	DataStorage = InArgs._DataStorage;
-	HistoryRow = InArgs._Row;
+	ContextRow = InArgs._Row;
 
 	Style = InArgs._Style ? InArgs._Style : &FTedsNavigationContextStyle::GetNavigationBarStyle();
 
@@ -164,7 +225,7 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(SBreadcrumbWell, DataStorage)
-				.Row(HistoryRow)
+				.Row(ContextRow)
 			]
 		]
 	];
@@ -172,19 +233,19 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 
 bool SNavigationBar::CanGoBack() const
 {
-	FNavigationController Controller(DataStorage, HistoryRow);
+	FNavigationController Controller(DataStorage, ContextRow);
 	return Controller.CanGoBack();
 }
 
 bool SNavigationBar::CanGoForward() const
 {
-	FNavigationController Controller(DataStorage, HistoryRow);
+	FNavigationController Controller(DataStorage, ContextRow);
 	return Controller.CanGoForward();
 }
 
 FReply SNavigationBar::OnGoBack()
 {
-	FNavigationController Controller(DataStorage, HistoryRow);
+	FNavigationController Controller(DataStorage, ContextRow);
 	Controller.GoBack();
 
 	return FReply::Handled();
@@ -192,7 +253,7 @@ FReply SNavigationBar::OnGoBack()
 
 FReply SNavigationBar::OnGoForward()
 {
-	FNavigationController Controller(DataStorage, HistoryRow);
+	FNavigationController Controller(DataStorage, ContextRow);
 	Controller.GoForward();
 	
 	return FReply::Handled();

@@ -6,8 +6,10 @@
 #include "TedsNavigationContextColumns.h"
 #include "TedsNavigationContextFactory.h"
 #include "TedsNavigationContextLinks.h"
+#include "DataStorage/Features.h"
+#include "Elements/Framework/TedsSlateMetaData.h"
 #include "TedsTypeInfo/Public/Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Widgets/SWidget.h"
 
 
 namespace UE::Editor::DataStorage::NavigationContext
@@ -147,6 +149,58 @@ RowHandle GetViewRelationshipRowForLocation(ICoreProvider* DataStorage, RowHandl
 	}
 	
 	return RelationRow;
+}
+
+RowHandle FindNavigationContext(const TSharedRef<SWidget>& SourceWidget)
+{
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		return FindNavigationContext(Storage, SourceWidget);
+	}
+	return InvalidRowHandle;
+}
+
+RowHandle FindNavigationContext(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget)
+{
+	RelationTypeHandle RelationHandle = DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName);
+	if (!DataStorage->IsValidRelationType(RelationHandle))
+	{
+		return InvalidRowHandle;
+	}
+
+	return FindTedsMetadata(*DataStorage, SourceWidget, [DataStorage, RelationHandle](RowHandle WidgetRow)
+	{
+		const RowHandle ScopeRow = DataStorage->GetRelationObject(RelationHandle, WidgetRow);
+		UE_LOGF(LogTedsNavigationContext, Log, "Found scope: %llu", ScopeRow);
+		if (DataStorage->HasColumns<FNavigationHistoryColumn>(ScopeRow))
+		{
+			return ScopeRow;
+		}
+		UE_LOGF(LogTedsNavigationContext, Warning, "No history!");
+		return InvalidRowHandle;
+	});
+}
+
+RowHandle NavigateTo(const TSharedRef<SWidget>& SourceWidget, const FNavigateArgs& NavigationArgs)
+{
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		return NavigateTo(Storage, SourceWidget, NavigationArgs);
+	}
+	return InvalidRowHandle;
+}
+
+RowHandle NavigateTo(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget, const FNavigateArgs& NavigationArgs)
+{
+	RowHandle ContextRow = FindNavigationContext(DataStorage, SourceWidget);
+	if (DataStorage->IsRowAvailable(ContextRow))
+	{
+		FNavigationController Controller(DataStorage, ContextRow);
+		return Controller.NavigateTo(NavigationArgs);
+	}
+	
+	UE_LOGF(LogTedsNavigationContext, Warning, "Could not navigate. No navigation context found in the widget tree.");
+	return InvalidRowHandle;
 }
 
 FNavigationController::FNavigationController(ICoreProvider* InDataStorage, RowHandle InRow)

@@ -86,6 +86,7 @@ namespace UE::Editor::DataStorage::NavigationContext
 
 class SNavigationPane : public SCompoundWidget
 {
+public:
 	SLATE_BEGIN_ARGS(SNavigationPane)
 		: _DataStorage(nullptr)
 		, _DataStorageUi(nullptr)
@@ -97,6 +98,13 @@ class SNavigationPane : public SCompoundWidget
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs);
+	
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	
+private:
+	ICoreProvider* DataStorage = nullptr;
+	RowHandle ContextRow = InvalidRowHandle;
 };
 
 class SNavigationBar : public SCompoundWidget
@@ -124,7 +132,7 @@ private:
 	FReply OnGoForward();
 
 	ICoreProvider* DataStorage = nullptr;
-	RowHandle HistoryRow = InvalidRowHandle;
+	RowHandle ContextRow = InvalidRowHandle;
 	
 	const FNavigationBarStyle* Style = nullptr;
 };
