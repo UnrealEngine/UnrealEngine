@@ -4053,7 +4053,10 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 								if (Object->IsAsset())
 								{
 									FAssetRegistryModule::AssetCreated(Object);
-									GEditor->BroadcastObjectReimported(Object);
+									if (GEditor != nullptr)
+									{
+										GEditor->BroadcastObjectReimported(Object);
+									}
 								}
 							}
 
