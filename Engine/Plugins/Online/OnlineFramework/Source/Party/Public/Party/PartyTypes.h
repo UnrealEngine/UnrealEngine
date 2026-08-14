@@ -395,6 +395,17 @@ protected:
 	virtual void PostReplication(const FOnlinePartyRepDataBase& OldData, TSharedPtr<FStreamableHandle> InResourceHandle) {}
 	UE_DEPRECATED(5.8, "Please use version taking InResourceHandle")
 	virtual void PostReplication(const FOnlinePartyRepDataBase& OldData) {}
+
+	/**
+	 * Called when replicated data arrives for data this client owns (i.e. CanEditData() is true)
+	 * Default behavior is to ignore the incoming edit.  This can be overridden to handle updates.
+	 *
+	 * @param IncomingData the full payload as received; nothing has been applied to the live rep data
+	 * @param LastReplicatedData our own state as of the last time we replicated it, so a field that differs from the live
+	 *        rep data has an un-replicated local change in flight and should generally be left alone
+	 */
+	virtual void OnReceivedDataWhileEditable(const FOnlinePartyData& IncomingData, const FOnlinePartyRepDataBase& LastReplicatedData) {}
+
 	virtual bool CanEditData() const { return false; }
 	virtual const USocialParty* GetOwnerParty() const { return nullptr; }
 	virtual const UPartyMember* GetOwningMember() const { return nullptr; }

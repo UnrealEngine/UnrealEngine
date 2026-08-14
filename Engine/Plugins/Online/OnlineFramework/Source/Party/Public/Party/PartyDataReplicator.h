@@ -159,6 +159,12 @@ protected:
 				PostReceiveData(IncomingPartyData.GetKeyValAttrs(), bCompareToPrevious);
 			}
 		}
+		else
+		{
+			// We own this data, so the payload is not applied - it is either our own write echoed back, or a remote writer
+			// whose value we are about to overwrite on our next replication.
+			static_cast<FOnlinePartyRepDataBase*>(RepDataPtr)->OnReceivedDataWhileEditable(IncomingPartyData, *RepDataCopy);
+		}
 	}
 
 	void Reset()
