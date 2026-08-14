@@ -251,7 +251,8 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	FBindDeclarations Declarations(GUE.Enums, Customs, GUE.Schemas);
 
 	const uint32 NumStructs = static_cast<uint32>(LoadStructIds.Num());
-	TBitArray<> ExclusionFilter(false, NumStructs);
+	const uint32 NumSchemas = static_cast<uint32>(RuntimeIds.Num());
+	TBitArray<> ExclusionFilter(false, NumSchemas);
 
 	const FStructId LoweredBases[] = { GUE.Structs.ScriptInterface, GUE.Structs.MulticastDelegate };
 
@@ -261,7 +262,7 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 
 		// Exclude asset-defined types rooted in a content mount (e.g. /Game, /Engine content, plugin mounts)
 		// rather than a C++ module (/Script/...). Those types are bound lazily when their defining asset loads,
-		// so they have no runtime declaration at match time. IsTypeNative also treats a parametric type as
+		// so they may have no runtime declaration at match time. IsTypeNative also treats a parametric type as
 		// non-native if any of its parameters is asset-defined.
 		if (!IsTypeNative(Type))
 		{
@@ -296,6 +297,18 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 		{
 			ExclusionFilter[Idx] = true;
 			continue;
+		}
+	}
+
+	// Enum schemas, follow the struct schemas.
+	for (uint32 Idx = NumStructs; Idx < NumSchemas; ++Idx)
+	{
+		const FType Type = GUE.Names.Resolve(RuntimeIds[Idx].AsEnum());
+
+		// Data defined enums (e.g. UserDefinedEnum) may have no runtime declaration at match time.
+		if (!IsTypeNative(Type))
+		{
+			ExclusionFilter[Idx] = true;
 		}
 	}
 

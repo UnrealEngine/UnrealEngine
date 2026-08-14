@@ -3997,7 +3997,7 @@ bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types, const TBitArray<>&
 	const int32 NumEnums = Num - NumStructs;
 	MatchingSchemas.SetNumUninitialized(Num);
 
-	check(ExclusionFilter.Num() == 0 || ExclusionFilter.Num() == NumStructs);
+	check(ExclusionFilter.Num() == 0 || ExclusionFilter.Num() == Num);
 
 	// Cache all struct declarations
 	Declarations.Reserve(NumStructs);
@@ -4020,7 +4020,7 @@ bool FBatchUpgrader::MatchSchemas(const IDeclarations& Types, const TBitArray<>&
 	for (const FEnumSchema& Schema : GetEnumSchemas(Batch))
 	{
 		const FEnumDeclaration* Decl = Types.Find(RuntimeIds[Idx].AsEnum());
-		MatchingSchemas[Idx] = Decl && MatchEnum(*Decl, Schema);
+		MatchingSchemas[Idx] = Decl ? MatchEnum(*Decl, Schema) : (ExclusionFilter.IsValidIndex(Idx) && ExclusionFilter[Idx]);
 		++Idx;
 	}
 
