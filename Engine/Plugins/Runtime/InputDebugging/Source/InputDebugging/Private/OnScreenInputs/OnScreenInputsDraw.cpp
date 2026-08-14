@@ -18,7 +18,7 @@ void CircleOutline(
 	const FVector2f& PixelCenter, const float PixelRadius,
 	const FLinearColor& Color, const float Thickness, const int32 Segments)
 {
-	const int32 SegmentCount = FMath::Max(Segments, 3);
+	const int32 SegmentCount = (Segments < 3) ? 3 : Segments;
 
 	TArray<FVector2f> Points;
 	Points.Reserve(SegmentCount + 1);
