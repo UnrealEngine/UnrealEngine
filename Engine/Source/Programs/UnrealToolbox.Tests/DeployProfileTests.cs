@@ -38,7 +38,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void InternalDeployProfileParsesWhenAvailable()
+		public void InternalDeployProfileKeepsDataRouterReadyButDisabledWhenAvailable()
 		{
 			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.json");
 			if (deployProfile == null)
@@ -56,8 +56,13 @@ namespace UnrealToolbox.Tests
 			Assert.StartsWith("https://", settings.GitHubMarketplace.DefaultServerUrl, StringComparison.OrdinalIgnoreCase);
 			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
-			Assert.True(settings.Telemetry.Enabled);
+			Assert.False(settings.Telemetry.Enabled);
 			Assert.False(settings.Telemetry.DryRun);
+			Assert.Equal("internal", settings.Telemetry.Audience);
+			bool hasAbsoluteEndpoint = Uri.TryCreate(settings.Telemetry.EndpointUrl, UriKind.Absolute, out Uri? endpoint);
+			Assert.True(hasAbsoluteEndpoint);
+			Uri endpointUri = Assert.IsType<Uri>(endpoint);
+			Assert.Equal(Uri.UriSchemeHttps, endpointUri.Scheme);
 			Assert.Equal("release", settings.Telemetry.BuildChannel);
 		}
 

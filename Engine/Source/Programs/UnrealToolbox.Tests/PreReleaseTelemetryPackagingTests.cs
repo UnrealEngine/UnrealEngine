@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.IO;
+using System.Text.Json;
+using Xunit;
+
+namespace UnrealToolbox.Tests
+{
+	public class PreReleaseTelemetryPackagingTests
+	{
+		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions
+		{
+			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+			PropertyNameCaseInsensitive = true,
+			AllowTrailingCommas = true,
+		};
+
+		[Fact]
+		public void InternalPreReleaseDeployProfileConfiguresDataRouterTelemetry()
+		{
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.PreRelease.json");
+			if (deployProfile == null)
+			{
+				return;
+			}
+
+			string content = File.ReadAllText(deployProfile.FullName);
+			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
+
+			Assert.True(settings.Telemetry.Enabled);
+			Assert.False(settings.Telemetry.DryRun);
+			Assert.Equal("internal", settings.Telemetry.Audience);
+			bool hasAbsoluteEndpoint = Uri.TryCreate(settings.Telemetry.EndpointUrl, UriKind.Absolute, out Uri? endpoint);
+			Assert.True(hasAbsoluteEndpoint);
+			Uri endpointUri = Assert.IsType<Uri>(endpoint);
+			Assert.Equal(Uri.UriSchemeHttps, endpointUri.Scheme);
+			Assert.Equal("pre-release", settings.Telemetry.BuildChannel);
+		}
+
+		[Fact]
+		public void HordeBuildPackagesBuildVersionForReleaseAndPreReleaseTelemetry()
+		{
+			FileInfo? buildGraph = TryFindRepositoryFile("Engine", "Source", "Programs", "Horde", "BuildHorde.xml");
+			Assert.NotNull(buildGraph);
+
+			string content = File.ReadAllText(buildGraph!.FullName);
+
+			Assert.Contains("<Copy From=\"$(RootDir)/Engine/Build/Build.version\" To=\"$(ServerToolsStagingDir_UnrealToolbox)/Build/Build.version\" Overwrite=\"true\" ErrorIfNotFound=\"true\"/>", content, StringComparison.Ordinal);
+			Assert.Contains("<Copy From=\"$(ServerToolsStagingDir_UnrealToolbox)/...\" To=\"$(ServerToolsStagingDir_UnrealToolboxPreRelease)/...\"/>", content, StringComparison.Ordinal);
+			Assert.DoesNotContain("<Copy From=\"$(RootDir)/Engine/Build/Build.version\" To=\"$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Build/Build.version\" Overwrite=\"true\" ErrorIfNotFound=\"true\"/>", content, StringComparison.Ordinal);
+		}
+
+		static FileInfo? TryFindRepositoryFile(params string[] pathParts)
+		{
+			DirectoryInfo? directory = new DirectoryInfo(AppContext.BaseDirectory);
+			while (directory != null)
+			{
+				string[] candidateParts = new string[pathParts.Length + 1];
+				candidateParts[0] = directory.FullName;
+				Array.Copy(pathParts, 0, candidateParts, 1, pathParts.Length);
+
+				string candidate = Path.Combine(candidateParts);
+				if (File.Exists(candidate))
+				{
+					return new FileInfo(candidate);
+				}
+				directory = directory.Parent;
+			}
+			return null;
+		}
+	}
+}

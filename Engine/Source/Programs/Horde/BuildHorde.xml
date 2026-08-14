@@ -188,6 +188,7 @@
 			<Delete Files="$(ServerToolsStagingDir_UnrealToolbox)/..."/>
 			<DotNet	Arguments="publish &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/UnrealToolbox.csproj&quot; --output &quot;$(ServerToolsStagingDir_UnrealToolbox)&quot; --runtime win-x64 --self-contained $(VersionArguments)" DotNetPath="$(DotNetPath)" />
 			<Copy From="$(InternalUnrealToolboxDeployProfile)" To="$(ServerToolsStagingDir_UnrealToolbox)/Deploy.json" Overwrite="true" ErrorIfNotFound="true" If="Exists('$(InternalUnrealToolboxDeployProfile)')"/>
+			<Copy From="$(RootDir)/Engine/Build/Build.version" To="$(ServerToolsStagingDir_UnrealToolbox)/Build/Build.version" Overwrite="true" ErrorIfNotFound="true"/>
 			<WriteTextFile File="$(ServerToolsStagingDir_UnrealToolbox)/Version.json" Text="{ &quot;version&quot;: &quot;$(InformationalVersion)&quot; }"/>
 			<Sign Files="$(ServerToolsStagingDir_UnrealToolbox)/UnrealToolbox.exe;$(ServerToolsStagingDir_UnrealToolbox)/UnrealToolbox*.dll;$(ServerToolsStagingDir_UnrealToolbox)/EpicGames.*.dll" If="'$(SignOutputs)' == 'true'"/>
 			<Tag Files="$(ServerToolsStagingDir_UnrealToolbox)/..." With="#UnrealToolboxFiles"/>
