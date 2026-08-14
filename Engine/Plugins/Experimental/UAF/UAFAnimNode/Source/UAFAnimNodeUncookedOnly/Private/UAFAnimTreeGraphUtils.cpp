@@ -1,0 +1,487 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AnimNode/UAFAnimTreeGraphUtils.h"
+
+#include "AnimNode/UAFAnimTreeEdGraph.h"
+#include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
+#include "AnimNode/UAFAnimTreeGraphTypes.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "Logging/TokenizedMessage.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UObject/UnrealType.h"
+
+#define LOCTEXT_NAMESPACE "UAFAnimTreeGraphUtils"
+
+namespace UE::UAF::UncookedOnly::AnimTreeGraph
+{
+	namespace Private
+	{
+		/** A child node entry's contents, lifted off a descriptor before the entry is emptied. */
+		struct FExtractedChild
+		{
+			FName EntryName;
+			TInstancedStruct<FUAFAnimNodeDesc> Desc;
+		};
+
+		static TInstancedStruct<FUAFAnimNodeDesc> MakeDescFromInstancedStruct(const FInstancedStruct& Source)
+		{
+			TInstancedStruct<FUAFAnimNodeDesc> Result;
+			if (Source.IsValid())
+			{
+				Result.InitializeAsScriptStruct(Source.GetScriptStruct(), Source.GetMemory());
+			}
+
+			return Result;
+		}
+
+		// Create a Node for an AnimNodeDesc, Create its children and link them
+		static UUAFAnimTreeEdGraphNode* CreateNodeFromDesc(UUAFAnimTreeEdGraph& Graph, const TInstancedStruct<FUAFAnimNodeDesc>& InDesc, FGraphBuildResult& OutResult)
+		{
+			if (!InDesc.IsValid())
+			{
+				return nullptr;
+			}
+
+			TInstancedStruct<FUAFAnimNodeDesc> Authored = InDesc;
+
+			// Lift the children out before the node is created
+			TArray<FExtractedChild> ExtractedChildren;
+			uint8* AuthoredMemory = Authored.GetMutableMemory();
+
+			for (const FUAFChildNodeEntry& Entry : GetChildNodeEntries(Authored.GetScriptStruct()))
+			{
+				FExtractedChild& Child = ExtractedChildren.AddDefaulted_GetRef();
+				Child.EntryName = Entry.Name;
+
+				if (Entry.Kind == EUAFChildNodeEntryKind::DescEx)
+				{
+					// Reading the baked node rather than the base and modifiers.
+					FUAFAnimNodeDescEx* ChildDescEx = Entry.Property->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(AuthoredMemory);
+					Child.Desc = ChildDescEx->Get();
+					*ChildDescEx = FUAFAnimNodeDescEx();
+				}
+				else
+				{
+					FInstancedStruct* Nested = Entry.Property->ContainerPtrToValuePtr<FInstancedStruct>(AuthoredMemory);
+					Child.Desc = MakeDescFromInstancedStruct(*Nested);
+					Nested->Reset();
+				}
+			}
+
+			FGraphNodeCreator<UUAFAnimTreeEdGraphNode> NodeCreator(Graph);
+			UUAFAnimTreeEdGraphNode* Node = NodeCreator.CreateNode(/*bSelectNewNode*/ false);
+			Node->NodeData = MoveTemp(Authored);
+			NodeCreator.Finalize();
+
+			OutResult.CreatedNodes.Add(Node);
+
+			for (const FExtractedChild& Child : ExtractedChildren)
+			{
+				UUAFAnimTreeEdGraphNode* ChildNode = CreateNodeFromDesc(Graph, Child.Desc, OutResult);
+				if (ChildNode == nullptr)
+				{
+					continue;
+				}
+
+				if (UEdGraphPin* InputPin = Node->GetInputPin(Child.EntryName))
+				{
+					InputPin->MakeLinkTo(ChildNode->GetOutputPin());
+				}
+			}
+
+			return Node;
+		}
+
+		/**
+		 * Reports a problem to the compile log and leaves a badge on the node responsible.
+		 * Messages are written with an @@ where the node's name belongs, which the log turns into a link to it.
+		 */
+		static void ReportNodeIssue(FCompilerResultsLog& Log, UEdGraphNode* Node, EMessageSeverity::Type Severity, const FString& Message)
+		{
+			if (Node == nullptr)
+			{
+				const FString NodelessMessage = Message.Replace(TEXT("@@"), TEXT("This anim tree"));
+				if (Severity == EMessageSeverity::Error)
+				{
+					Log.Error(*NodelessMessage);
+				}
+				else
+				{
+					Log.Warning(*NodelessMessage);
+				}
+
+				return;
+			}
+
+			if (Severity == EMessageSeverity::Error)
+			{
+				Log.Error(*Message, Node);
+			}
+			else
+			{
+				Log.Warning(*Message, Node);
+			}
+
+			const FString NodeMessage = Message.Replace(TEXT("@@"), TEXT("This node"));
+			if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node))
+			{
+				AnimNode->AddCompilerMessage(Severity, NodeMessage);
+			}
+			else
+			{
+				// The output node is the only other node that gets reported against, and only ever once per compile,
+				// so the single message UEdGraphNode carries is enough for it.
+				Node->bHasCompilerMessage = true;
+				Node->ErrorType = Severity;
+				Node->ErrorMsg = NodeMessage;
+			}
+		}
+
+		struct FCompileContext
+		{
+			FCompilerResultsLog* Log = nullptr;
+			TMap<const UUAFAnimTreeEdGraphNode*, TInstancedStruct<FUAFAnimNodeDesc>> Memo;
+
+			/** The nodes currently being resolved, so a cycle is caught rather than recursed into forever. */
+			TArray<const UUAFAnimTreeEdGraphNode*> Stack;
+		};
+
+		static TInstancedStruct<FUAFAnimNodeDesc> BuildNode(UUAFAnimTreeEdGraphNode& Node, FCompileContext& Context);
+
+		/** Compiles whatever feeds InputPin, or returns an invalid descriptor if nothing does. */
+		static TInstancedStruct<FUAFAnimNodeDesc> BuildFromPin(UEdGraphPin* InputPin, FCompileContext& Context)
+		{
+			if (InputPin == nullptr || InputPin->LinkedTo.IsEmpty())
+			{
+				return TInstancedStruct<FUAFAnimNodeDesc>();
+			}
+
+			// Input pins hold a single link: the schema replaces rather than adds.
+			UEdGraphPin* SourcePin = InputPin->LinkedTo[0];
+			UUAFAnimTreeEdGraphNode* SourceNode = SourcePin != nullptr
+				? Cast<UUAFAnimTreeEdGraphNode>(SourcePin->GetOwningNodeUnchecked())
+				: nullptr;
+
+			if (SourceNode == nullptr)
+			{
+				ReportNodeIssue(*Context.Log, InputPin->GetOwningNodeUnchecked(), EMessageSeverity::Error,
+					LOCTEXT("UnsupportedSource", "@@ is fed by something that is not an anim node.").ToString());
+				return TInstancedStruct<FUAFAnimNodeDesc>();
+			}
+
+			return BuildNode(*SourceNode, Context);
+		}
+
+		static TInstancedStruct<FUAFAnimNodeDesc> BuildNode(UUAFAnimTreeEdGraphNode& Node, FCompileContext& Context)
+		{
+			if (Context.Stack.Contains(&Node))
+			{
+				ReportNodeIssue(*Context.Log, &Node, EMessageSeverity::Error,
+					LOCTEXT("CycleFound", "@@ is part of a cycle. Anim trees must be acyclic.").ToString());
+				return TInstancedStruct<FUAFAnimNodeDesc>();
+			}
+
+			if (const TInstancedStruct<FUAFAnimNodeDesc>* Cached = Context.Memo.Find(&Node))
+			{
+				return *Cached;
+			}
+
+			// The compiled form is a by-value tree with no way to share a subtree. The schema stops this being
+			// authored, but a migrated or pasted graph can still contain it.
+			const UEdGraphPin* OutputPin = Node.GetOutputPin();
+			if (OutputPin != nullptr && OutputPin->LinkedTo.Num() > 1)
+			{
+				ReportNodeIssue(*Context.Log, &Node, EMessageSeverity::Error,
+					LOCTEXT("PoseFansOut", "@@ feeds more than one input. Use Cache Pose and Push Cached Pose to reuse a pose.").ToString());
+				return TInstancedStruct<FUAFAnimNodeDesc>();
+			}
+
+			Context.Stack.Push(&Node);
+			TInstancedStruct<FUAFAnimNodeDesc> Result = [&Node, &Context]()
+			{
+				TArray<UEdGraphPin*> InputPins;
+				Node.GetInputPins(InputPins);
+
+				// A disabled node is a straight passthrough to its first child.
+				if (!Node.IsNodeEnabled())
+				{
+					if (InputPins.IsEmpty())
+					{
+						ReportNodeIssue(*Context.Log, &Node, EMessageSeverity::Warning,
+							LOCTEXT("DisabledLeaf", "@@ is disabled and has no input, so this branch produces no pose.").ToString());
+						return TInstancedStruct<FUAFAnimNodeDesc>();
+					}
+
+					return BuildFromPin(InputPins[0], Context);
+				}
+
+				if (!Node.NodeData.IsValid())
+				{
+					ReportNodeIssue(*Context.Log, &Node, EMessageSeverity::Error,
+						LOCTEXT("NoDescriptor", "@@ has no anim node type chosen.").ToString());
+					return TInstancedStruct<FUAFAnimNodeDesc>();
+				}
+
+				TInstancedStruct<FUAFAnimNodeDesc> Compiled = Node.NodeData;
+				uint8* CompiledMemory = Compiled.GetMutableMemory();
+
+				const TConstArrayView<FUAFChildNodeEntry> Entries = GetChildNodeEntries(Compiled.GetScriptStruct());
+				for (const FUAFChildNodeEntry& Entry : Entries)
+				{
+					TInstancedStruct<FUAFAnimNodeDesc> Child = BuildFromPin(Node.GetInputPin(Entry.Name), Context);
+
+					if (!Child.IsValid())
+					{
+						// warn for disconnected pose nodes
+						ReportNodeIssue(*Context.Log, &Node,
+							EMessageSeverity::Warning,
+							FText::Format(
+								LOCTEXT("EntryNotConnectedFormat", "@@ input '{0}' is not connected."),
+								FText::FromName(Entry.Name)).ToString());
+					}
+
+					if (Entry.Kind == EUAFChildNodeEntryKind::DescEx)
+					{
+						*Entry.Property->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(CompiledMemory) = FUAFAnimNodeDescEx::Make(Child, {});
+					}
+					else
+					{
+						*Entry.Property->ContainerPtrToValuePtr<FInstancedStruct>(CompiledMemory) =
+							static_cast<const FInstancedStruct&>(Child);
+					}
+				}
+
+				for (const FProperty* UnsupportedArray : GetUnsupportedChildArrays(Compiled.GetScriptStruct()))
+				{
+					ReportNodeIssue(*Context.Log, &Node, EMessageSeverity::Warning,
+						FText::Format(
+							LOCTEXT("UnsupportedChildArrayFormat", "@@ has a child list '{0}' that the graph cannot represent; its children were not compiled."),
+							FText::FromName(UnsupportedArray->GetFName())).ToString());
+				}
+
+				return Compiled;
+			}();
+			Context.Stack.Pop(EAllowShrinking::No);
+
+			Context.Memo.Add(&Node, Result);
+			return Result;
+		}
+	}
+
+	FGraphBuildResult BuildNodesFromDesc(UUAFAnimTreeEdGraph& Graph, const TInstancedStruct<FUAFAnimNodeDesc>& Desc)
+	{
+		FGraphBuildResult Result;
+		Result.RootNode = Private::CreateNodeFromDesc(Graph, Desc, Result);
+		return Result;
+	}
+
+	FGraphBuildResult BuildNodesFromDescEx(UUAFAnimTreeEdGraph& Graph, const FUAFAnimNodeDescEx& DescEx)
+	{
+		FGraphBuildResult Result;
+
+		// Everything is read from the baked node, which already has the modifiers nested one inside the next.
+		TInstancedStruct<FUAFAnimNodeDesc> Baked = DescEx.Get();
+
+		// Rebuild rather than trust the cached value. Every mutator and PostSerialize refresh it, so this should be a
+		// no-op, but building into a separate copy is cheap and removes the assumption. Skipped when there is no
+		// authored base to rebuild from, since that would bake an empty tree over a perfectly good cached one.
+		if (DescEx.GetBase().IsValid())
+		{
+			FUAFAnimNodeDescEx Rebuilt;
+			Rebuilt.Build(DescEx.GetBase(), DescEx.GetModifiers());
+			Baked = Rebuilt.Get();
+		}
+
+		Result.RootNode = Private::CreateNodeFromDesc(Graph, Baked, Result);
+		return Result;
+	}
+
+	void InitializeGraphFromNodeDesc(UUAFAnimTreeEdGraph& Graph, const UUAFAnimTree& Asset)
+	{
+		Graph.Modify();
+
+		for (int32 NodeIndex = Graph.Nodes.Num() - 1; NodeIndex >= 0; --NodeIndex)
+		{
+			if (!Graph.Nodes[NodeIndex]->IsA<UUAFAnimTreeEdGraphOutputNode>())
+			{
+				Graph.RemoveNode(Graph.Nodes[NodeIndex]);
+			}
+		}
+
+		UUAFAnimTreeEdGraphOutputNode* OutputNode = Graph.FindOutputNode();
+		if (OutputNode == nullptr)
+		{
+			Graph.GetSchema()->CreateDefaultNodesForGraph(Graph);
+			OutputNode = Graph.FindOutputNode();
+		}
+
+		const FGraphBuildResult Result = BuildNodesFromDescEx(Graph, Asset.NodeDesc);
+		if (Result.RootNode != nullptr && OutputNode != nullptr)
+		{
+			if (UEdGraphPin* ResultPin = OutputNode->GetInputPin())
+			{
+				ResultPin->MakeLinkTo(Result.RootNode->GetOutputPin());
+			}
+		}
+
+		Graph.NotifyGraphChanged();
+	}
+
+	FUAFAnimTreeGraphEditorHooks::FOnCompilerMessagesChanged FUAFAnimTreeGraphEditorHooks::OnCompilerMessagesChanged;
+	FUAFAnimTreeGraphEditorHooks::FLayoutGraph FUAFAnimTreeGraphEditorHooks::LayoutGraph;
+	FUAFAnimTreeGraphEditorHooks::FLayoutSubtreeInPlace FUAFAnimTreeGraphEditorHooks::LayoutSubtreeInPlace;
+
+	FUAFAnimNodeDescFactoryBridge::FIsAssetSupported FUAFAnimNodeDescFactoryBridge::IsAssetSupported;
+	FUAFAnimNodeDescFactoryBridge::FMakeDescFromAsset FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset;
+
+	bool FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(const UObject* Asset)
+	{
+		return Asset != nullptr && IsAssetSupported.IsBound() && IsAssetSupported.Execute(Asset->GetClass());
+	}
+
+	TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDescFactoryBridge::MakeDesc(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc)
+	{
+		if (!CanMakeNodeFromAsset(Asset) || !MakeDescFromAsset.IsBound())
+		{
+			return TInstancedStruct<FUAFAnimNodeDesc>();
+		}
+
+		return MakeDescFromAsset.Execute(Asset, CurrentDesc);
+	}
+
+	void SelectNodes(UUAFAnimTreeEdGraph& Graph, const TArray<UUAFAnimTreeEdGraphNode*>& Nodes)
+	{
+		if (Nodes.IsEmpty())
+		{
+			return;
+		}
+
+		TSet<const UEdGraphNode*> Selection;
+		Selection.Reserve(Nodes.Num());
+		for (const UUAFAnimTreeEdGraphNode* Node : Nodes)
+		{
+			Selection.Add(Node);
+		}
+
+		// Selection belongs to the panel, not the graph, and SGraphPanel only acts on a select action that claims to
+		// be user invoked - hence bFromUI. Passing false here silently does nothing.
+		Graph.SelectNodeSet(Selection, /*bFromUI*/ true);
+	}
+
+	UUAFAnimTreeEdGraphNode* CreateNodeForAsset(UUAFAnimTreeEdGraph& Graph, UObject* Asset, const FVector2f& Location)
+	{
+		const TInstancedStruct<FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Asset, TInstancedStruct<FUAFAnimNodeDesc>());
+		if (!Desc.IsValid())
+		{
+			return nullptr;
+		}
+
+		FGraphNodeCreator<UUAFAnimTreeEdGraphNode> NodeCreator(Graph);
+		UUAFAnimTreeEdGraphNode* Node = NodeCreator.CreateNode(/*bSelectNewNode*/ false);
+		Node->NodeData = Desc;
+		NodeCreator.Finalize();
+
+		Node->NodePosX = FMath::RoundToInt(Location.X);
+		Node->NodePosY = FMath::RoundToInt(Location.Y);
+
+		return Node;
+	}
+
+	void RemoveNodePreservingConnections(UUAFAnimTreeEdGraphNode& Node)
+	{
+		UEdGraph* Graph = Node.GetGraph();
+		if (Graph == nullptr)
+		{
+			return;
+		}
+
+		UEdGraphPin* OutputPin = Node.GetOutputPin();
+		UEdGraphPin* ConsumerPin = (OutputPin != nullptr && !OutputPin->LinkedTo.IsEmpty()) ? OutputPin->LinkedTo[0] : nullptr;
+
+		TArray<UEdGraphPin*> InputPins;
+		Node.GetInputPins(InputPins);
+
+		UEdGraphPin* ChildPin = nullptr;
+		for (const UEdGraphPin* InputPin : InputPins)
+		{
+			if (!InputPin->LinkedTo.IsEmpty())
+			{
+				ChildPin = InputPin->LinkedTo[0];
+				break;
+			}
+		}
+
+		Graph->Modify();
+		Node.Modify();
+
+		Node.BreakAllNodeLinks();
+		Graph->RemoveNode(&Node);
+
+		// Both ends survived the node in the middle, so join them up.
+		if (ChildPin != nullptr && ConsumerPin != nullptr)
+		{
+			ChildPin->MakeLinkTo(ConsumerPin);
+		}
+	}
+
+	bool CompileGraphToNodeDesc(UUAFAnimTreeEdGraph& Graph, UUAFAnimTree& Asset, FCompilerResultsLog& Log)
+	{
+		// we may want to use UncookedOnly::FCompilationScope in future for logging output etc.
+		
+		for (UEdGraphNode* Node : Graph.Nodes)
+		{
+			if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node))
+			{
+				AnimNode->ClearCompilerMessages();
+			}
+			else
+			{
+				Node->bHasCompilerMessage = false;
+				Node->ErrorType = EMessageSeverity::Info;
+				Node->ErrorMsg.Reset();
+			}
+		}
+
+		UUAFAnimTreeEdGraphOutputNode* OutputNode = Graph.FindOutputNode();
+		if (OutputNode == nullptr)
+		{
+			Log.Warning(*LOCTEXT("MissingOutputNode", "Anim tree graph has no Output node; it has been recreated.").ToString());
+			Graph.GetSchema()->CreateDefaultNodesForGraph(Graph);
+			OutputNode = Graph.FindOutputNode();
+		}
+
+		Private::FCompileContext Context;
+		Context.Log = &Log;
+
+		const int32 ErrorsBefore = Log.NumErrors;
+		TInstancedStruct<FUAFAnimNodeDesc> RootDesc = OutputNode != nullptr
+			? Private::BuildFromPin(OutputNode->GetInputPin(), Context)
+			: TInstancedStruct<FUAFAnimNodeDesc>();
+
+		if (!RootDesc.IsValid() && Log.NumErrors == ErrorsBefore)
+		{
+			Private::ReportNodeIssue(Log, OutputNode, EMessageSeverity::Warning,
+				LOCTEXT("EmptyGraph", "@@ has nothing connected, so this anim tree will produce a null pose.").ToString());
+		}
+
+		Asset.Modify();
+		// Make writes the baked node and the editor-only base and modifier fields together, so the result survives
+		// the PostSerialize refresh on load unchanged.
+		Asset.NodeDesc = FUAFAnimNodeDescEx::Make(RootDesc, {});
+
+		Graph.bModifiedSinceCompile = false;
+
+		// Messages were just replaced wholesale; the editor module refreshes the badges on any open panel through this.
+		FUAFAnimTreeGraphEditorHooks::OnCompilerMessagesChanged.ExecuteIfBound(Graph);
+
+		return Log.NumErrors == ErrorsBefore;
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -11,11 +11,17 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
+					"Engine",
 					"UAF",
 					"UAFUncookedOnly",
 					"UAFAnimNode",
 					"RigVM",
 					"RigVMDeveloper",
+					"Slate",
+					"ToolMenus",
+					"InputCore",
+					"SlateCore",
+					"UnrealEd",
 				}
 			);
 		}

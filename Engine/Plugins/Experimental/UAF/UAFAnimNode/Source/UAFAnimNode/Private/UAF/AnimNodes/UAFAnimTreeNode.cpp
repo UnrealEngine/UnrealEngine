@@ -2,6 +2,7 @@
 
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
 namespace UE::UAF
@@ -44,12 +45,15 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 		{
 			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
 		}
+		
+#if WITH_EDITOR
+		CompileCounter = InAsset->GetCompileCounter();
+#endif
 	}
 
 	if (GetNumChildren() == 0)
 	{
-		// No child set, output a null pose
-		SetPostAnimOp(FUAFNullAnimOp::Get());
+		AddChild(MakeAnimNode<FUAFNullPoseNode>(Context));
 	}
 }
 
@@ -58,14 +62,33 @@ void FUAFAnimTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollec
 	Collector.AddReferencedObject(static_cast<FUAFAnimTreeNode*>(This)->Asset);
 }
 
-#if UAF_TRACE_ENABLED
+#if UAF_TRACE_ENABLED || WITH_EDITOR
 	
 void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
+#if WITH_EDITOR
+	if (Asset && CompileCounter != Asset->GetCompileCounter())
+	{
+		CompileCounter = Asset->GetCompileCounter();
+		// Anim Tree has been recompiled, reinstantiate 
+		ResetChildren();
+		if (Asset->NodeDesc.IsValid())
+		{
+			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
+		}			
+		else
+		{
+			AddChild(MakeAnimNode<FUAFNullPoseNode>(Context));
+		}
+	}
+#endif // WITH_EDITOR
+	
 	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
 	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Asset);
 }
+#endif // UAF_TRACE_ENABLED || WITH_EDITOR
 
+#if UAF_TRACE_ENABLED
 FString FUAFAnimTreeNode::GetDebugName() const
 {
 	static FString AnimTreeNodeName("Anim Tree");

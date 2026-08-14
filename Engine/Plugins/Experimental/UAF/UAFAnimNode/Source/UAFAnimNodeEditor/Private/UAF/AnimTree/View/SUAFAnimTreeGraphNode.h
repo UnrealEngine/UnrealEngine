@@ -1,0 +1,81 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "SGraphNode.h"
+
+class IAssetReferenceFilter;
+class IPropertyRowGenerator;
+class SBox;
+class UUAFAnimTreeEdGraphNode;
+struct FAssetData;
+
+namespace UE::UAF::AnimNodeEditor
+{
+	/**
+	 * An anim tree node.
+	 *
+	 * Adds two things to the default node. On descriptors built around an asset, an inline asset selector showing the
+	 * asset's thumbnail; picking a different asset type swaps the node's descriptor for that type's. On every node, an
+	 * inline editor for the descriptor's properties, which the user can expand to reach the ones that are not tagged to
+	 */
+	class SUAFAnimTreeGraphNode : public SGraphNode
+	{
+	public:
+		SLATE_BEGIN_ARGS(SUAFAnimTreeGraphNode) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, UUAFAnimTreeEdGraphNode* InNode);
+
+	protected:
+		// SGraphNode interface
+		virtual TSharedRef<SWidget> CreateNodeContentArea() override;
+		virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+		virtual FSlateColor GetNodeTitleColor() const override;
+
+	private:
+		/** The pin row, with the asset selector in it on nodes that have one. */
+		TSharedRef<SWidget> CreatePinRow();
+
+		/** The asset selector, sat between the input pins and the output pose pin. */
+		TSharedRef<SWidget> CreateAssetSelector();
+
+		/** The chevron that toggles between the properties tagged to show on the node and all of them. */
+		TSharedRef<SWidget> CreateExpansionToggle();
+
+		UUAFAnimTreeEdGraphNode* GetAnimTreeNode() const;
+
+		/** Path of the asset the node currently carries, which is what the selector displays. */
+		FString GetAssetPath() const;
+
+		/** True hides the asset from the picker: anything the tree can't reference or has no node factory for. */
+		bool ShouldFilterAsset(const FAssetData& AssetData) const;
+
+		void OnAssetChanged(const FAssetData& AssetData);
+
+		/** Creates the row generator if this node doesn't have one yet. */
+		void EnsurePropertyRowGenerator();
+
+		/** Rebuilds the property rows from the generator's current tree. Cheap enough to run on any change. */
+		void RefreshInlineProperties();
+
+		/** Hidden on descriptors whose every property is already on the node face, since there is nothing to reveal. */
+		EVisibility GetExpansionToggleVisibility() const;
+
+		ECheckBoxState IsExpandedChecked() const;
+		void OnExpandedChanged(ECheckBoxState NewState);
+		const FSlateBrush* GetExpansionToggleImage() const;
+
+		/** Keeps the picker from offering assets this tree isn't allowed to reference. */
+		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter;
+
+		/** Supplies the name and value widgets for the descriptor's properties without a details view around them. */
+		TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;
+
+		/** Holds the property rows, so a refresh doesn't have to rebuild the whole node. */
+		TSharedPtr<SBox> PropertyRowContainer;
+
+		/** Whether the descriptor has a property that only expanding reveals, which is what the toggle is for. */
+		bool bHasExpandableProperties = false;
+	};
+}

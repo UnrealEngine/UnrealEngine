@@ -18,11 +18,26 @@ class UUAFAnimTree : public UUAFSharedVariables
 {
 	GENERATED_BODY()
 public:
-	UPROPERTY(EditAnywhere, Category="Data")
+	UPROPERTY(VisibleAnywhere, Category="Data")
 	FUAFAnimNodeDescEx NodeDesc;
 
 #if WITH_EDITORONLY_DATA
 	UE_API void SetEditorData(UObject* EditorData);
+#endif
+	
+#if WITH_EDITOR
+public:
+	void IncrementCompileCounter()
+	{
+		CompileCounter++;	
+	}
+	
+	int32 GetCompileCounter() const
+	{
+		return CompileCounter;		
+	}
+private:
+	int32 CompileCounter = 0;
 #endif
 };
 	

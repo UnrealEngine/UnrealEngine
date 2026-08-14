@@ -2,21 +2,58 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "UObject/ObjectSaveContext.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 
 #include "UAFAnimTree_EditorData.generated.h"
 
 #define UE_API UAFANIMNODEUNCOOKEDONLY_API
 
+class FCompilerResultsLog;
+class UUAFAnimTreeEdGraph;
+struct FRigVMCompileSettings;
+
 /** Editor data for UAF Anim Node Trees */
 UCLASS(MinimalAPI)
 class UUAFAnimTree_EditorData : public UUAFSharedVariables_EditorData
 {
 	GENERATED_BODY()
-	
+
 public:
 	UE_API UUAFAnimTree_EditorData();
+	
+	/** Create an anim tree graph */
+	UE_API void CreateNewGraph();
+
+	/**
+	 * Get the authoring graph for this asset, creating it on first access for content authored before the graph
+	 * editor existed. That migration reads the asset's NodeDesc, so it has to happen before anything bakes over it.
+	 */
+	UE_API UUAFAnimTreeEdGraph* GetOrCreateGraph();
+
+	/** The authoring graph, or null for an asset predating the graph editor that has not been migrated yet. */
+	UUAFAnimTreeEdGraph* GetGraph() const
+	{
+		return Graph;
+	}
+
+	/** Called by graph nodes when an edit has invalidated the baked NodeDesc. */
+	UE_API void NotifyAnimTreeGraphModified();
+
+	// UObject interface
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+
+protected:
+	// UUAFRigVMAssetEditorData interface
+	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
+
+private:
+	/** Bakes the graph into the asset's NodeDesc. */
+	void BakeGraphToNodeDesc(FCompilerResultsLog& Log);
+
+	/** The authoring graph. */
+	UPROPERTY()
+	TObjectPtr<UUAFAnimTreeEdGraph> Graph;
 };
 
 
