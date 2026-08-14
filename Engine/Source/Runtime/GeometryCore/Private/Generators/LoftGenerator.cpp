@@ -526,7 +526,8 @@ FMeshShapeGenerator& FLoftGenerator::Generate()
 		// Cap UVs are the curve projected onto its own plane, so gather them first and fit them to the unit square once the extent is known
 		const FFrame3d CapFrame(PlanePoint, CapNormal);
 		const FVector3f CapNormalf = (FVector3f)(bReverseOrientation ? -CapNormal : CapNormal);
-		FAxisAlignedBox2d PlaneBounds = FAxisAlignedBox2d::Empty();
+		// Note we init to the first UV instead of Empty() to avoid a spurious C4756 compiler warning on msvc arm64 about MaxDim() overflowing in the (already guarded-against) zero-cap-corner case
+		FAxisAlignedBox2d PlaneBounds = FAxisAlignedBox2d(CapFrame.ToPlaneUV(Vertices[CapVertex(0)], 2), 0.);
 		for (int32 CornerIdx = 0; CornerIdx < NumCapCorners; ++CornerIdx)
 		{
 			if (CornerIdx == NumCurveVertices)
