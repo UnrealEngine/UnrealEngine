@@ -961,7 +961,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 		{
 			PickerArgs.OnFilterVariableType = FOnFilterVariableType::CreateLambda([](const FAnimNextParamType& InType) -> EFilterVariableResult
 			{
-				return InType == EPropertyBagPropertyType::Enum ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
+				return InType.GetValueType() == EPropertyBagPropertyType::Enum ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 			});
 		}
 
