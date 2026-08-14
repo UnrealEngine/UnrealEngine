@@ -20,6 +20,7 @@ public class MetaHumanTechEditTools : ModuleRules
 			"GeometryScriptingCore",
 			"GeometryScriptingEditor",
 			"CharacterEditTools",
+			"MetaHumanTechEditState",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

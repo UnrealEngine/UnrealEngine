@@ -29,26 +29,6 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
-	// Serializes raw state bytes because FSharedBuffer is not reflected.
-	static void SerializeSharedBuffer(FArchive& Ar, FSharedBuffer& InOutBuffer)
-	{
-		uint64 Size = InOutBuffer.GetSize();
-		Ar << Size;
-		if (Ar.IsLoading())
-		{
-			FUniqueBuffer Scratch = FUniqueBuffer::Alloc(Size);
-			if (Size > 0)
-			{
-				Ar.Serialize(Scratch.GetData(), static_cast<int64>(Size));
-			}
-			InOutBuffer = Scratch.MoveToShared();
-		}
-		else if (Size > 0)
-		{
-			Ar.Serialize(const_cast<void*>(InOutBuffer.GetData()), static_cast<int64>(Size));
-		}
-	}
-
 	static USkeletalMesh* DuplicatePrebuiltBodyMesh(TNotNull<USkeletalMesh*> InPrebuiltBodyMesh, TNotNull<UObject*> InOuter)
 	{
 		// DuplicateObject is templated on the source-object type; template argument deduction does not
@@ -57,37 +37,6 @@ namespace UE::MetaHuman
 		UObject* Outer = InOuter;
 		return DuplicateObject(PrebuiltMesh, Outer);
 	}
-}
-
-// Serialize reflected and non-reflected members together so undo restores the complete committed state, including the optional body fallback.
-bool FMetaHumanSkelMeshToolEditState::Serialize(FArchive& Ar)
-{
-	Ar << bFixedBodyType;
-	Ar << bHasFaceDNA;
-	Ar << bHasBodyDNA;
-	Ar << FaceDNABuffer;
-	Ar << BodyDNABuffer;
-	UE::MetaHuman::SerializeSharedBuffer(Ar, FaceStateData);
-	UE::MetaHuman::SerializeSharedBuffer(Ar, BodyStateData);
-	Ar << FaceEvaluationSettings.GlobalDelta;
-	Ar << FaceEvaluationSettings.HighFrequencyDelta;
-	Ar << FaceEvaluationSettings.HeadScale;
-	Ar << FaceTextureIndex;
-
-	bool bHasFallback = BlendableBodyFallback.IsSet();
-	Ar << bHasFallback;
-	// Read the optional's value only when SAVING: after the operator above, a LOADING archive has
-	// overwritten bHasFallback with the ARCHIVE's flag, and GetValue() on a destination whose optional
-	// is still unset asserts — any load that ADDS the fallback (e.g. a redo across an unset->set
-	// transition) crashed here.
-	uint8 FallbackValue = (!Ar.IsLoading() && bHasFallback) ? static_cast<uint8>(BlendableBodyFallback.GetValue()) : 0;
-	Ar << FallbackValue;
-	if (Ar.IsLoading())
-	{
-		BlendableBodyFallback = bHasFallback ? TOptional<EMetaHumanBodyType>(static_cast<EMetaHumanBodyType>(FallbackValue)) : TOptional<EMetaHumanBodyType>();
-	}
-
-	return true;
 }
 
 UMetaHumanSkeletalMeshEditTool::UMetaHumanSkeletalMeshEditTool()

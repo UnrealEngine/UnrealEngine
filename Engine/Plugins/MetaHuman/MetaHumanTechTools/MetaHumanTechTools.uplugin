@@ -17,6 +17,11 @@
 	"EnabledByDefault": false,
 	"Modules": [
 		{
+			"Name": "MetaHumanTechEditState",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "MetaHumanTechEditTools",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

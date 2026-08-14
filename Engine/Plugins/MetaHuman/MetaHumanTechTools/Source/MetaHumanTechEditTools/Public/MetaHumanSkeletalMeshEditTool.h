@@ -15,6 +15,7 @@
 
 #include "SkelMeshDNAUtils.h"
 #include "MetaHumanBodyType.h"
+#include "MetaHumanSkelMeshToolEditState.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanMeshMerge.h"
@@ -36,20 +37,6 @@ struct FMetaHumanRigEvaluatedState;
 // Delegates
 DECLARE_MULTICAST_DELEGATE(FMetaHumanSkelMeshToolStateChanged);
 DECLARE_MULTICAST_DELEGATE_OneParam(FMetaHumanSkelMeshToolMeshUpdated, bool /*bNeedsUpdateComponent*/);
-
-// -----------------------------------------------------------------------------
-// File-scope dependency structs. FEditState references FaceEvaluationSettings, so these are
-// declared first. Referenced by their full names — no `using` aliases in the UCLASS.
-// -----------------------------------------------------------------------------
-
-/** Face evaluation scale factors consumed by the tool. */
-struct FMetaHumanSkelMeshToolFaceEvaluationSettings
-{
-	// TODO: document each value
-	float GlobalDelta = 1.0f;
-	float HighFrequencyDelta = 1.0f;
-	float HeadScale = 1.0f;
-};
 
 /**
  * How face-from-body updates adapt the neck against a combined head+body source.
@@ -85,55 +72,6 @@ struct FMetaHumanSkelMeshToolMeshTargets
 	/** DNA-to-mesh vertex/joint mappings, needed to update either mesh from a DNA reader. Not reflected. */
 	TSharedPtr<FDNAToSkelMeshMap> FaceDnaMap;
 	TSharedPtr<FDNAToSkelMeshMap> BodyDnaMap;
-};
-
-/**
- * Serializable input state.
- */
-USTRUCT()
-struct FMetaHumanSkelMeshToolEditState
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bFixedBodyType = false;
-
-	UPROPERTY()
-	bool bHasFaceDNA = false;
-
-	UPROPERTY()
-	bool bHasBodyDNA = false;
-
-	UPROPERTY()
-	TArray<uint8> FaceDNABuffer;
-
-	UPROPERTY()
-	TArray<uint8> BodyDNABuffer;
-
-	// Non-reflected raw state buffers (as in the previous implementation struct).
-	FSharedBuffer FaceStateData;
-	FSharedBuffer BodyStateData;
-
-	FMetaHumanSkelMeshToolFaceEvaluationSettings FaceEvaluationSettings;
-
-	UPROPERTY()
-	int32 FaceTextureIndex = 0;
-
-	// Body type when the stored body state is a BlendableBody but the template requires a fixed type. Unset -> keep the stored body type.
-	// TODO: remove this
-	TOptional<EMetaHumanBodyType> BlendableBodyFallback;
-
-	/** Custom serializer (WithSerializer): covers raw buffers and optional values so undo restores complete state.*/
-	bool Serialize(FArchive& Ar);
-};
-
-template<>
-struct TStructOpsTypeTraits<FMetaHumanSkelMeshToolEditState> : public TStructOpsTypeTraitsBase2<FMetaHumanSkelMeshToolEditState>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
 };
 
 /**
@@ -597,7 +535,7 @@ public:
 	// =========================================================================
 
 	/** Returns the committed serialized state by const reference. The reference belongs to the tool and must not outlive it. */
-	const FEditState& GetCommittedState() const;
+	UE_API const FEditState& GetCommittedState() const;
 
 	/** Sets the label used by commit transactions. An empty label selects the default per-commit labels. */
 	void SetTransactionLabel(const FText& InLabel);
