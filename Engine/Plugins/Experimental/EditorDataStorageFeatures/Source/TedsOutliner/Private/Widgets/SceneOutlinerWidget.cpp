@@ -1752,7 +1752,25 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 				FSceneOutlinerFilter::EDefaultBehaviour::Pass,
 				FTedsOutlinerTreeItem::FInteractivePredicate::CreateLambda([DataStorage](const RowHandle InRow) -> bool
 				{
-					if (!DataStorage || DataStorage->HasColumns<FLevelInstanceTag>(InRow))
+					if (!DataStorage)
+					{
+						return true;
+					}
+
+					if (DataStorage->IsInTable(InRow, ActorCompatibility::StandardActorTableName))
+					{
+						if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(InRow))
+						{
+							if (const AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+							{
+								if (Actor->SupportsSubRootSelection())
+								{
+									return true;
+								}
+							}
+						}
+					}
+					else if (DataStorage->HasColumns<FLevelInstanceTag>(InRow))
 					{
 						return true;
 					}
@@ -1760,60 +1778,6 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 					const RowHandle ContainingLevelInstanceRow = Helpers::LevelInstance::FindContainingLevelInstanceRow(DataStorage, InRow);
 					if (ContainingLevelInstanceRow != InvalidRowHandle
 						&& !DataStorage->HasColumns<FLevelInstanceEditingColumn>(ContainingLevelInstanceRow))
-					{
-						return false;
-					}
-					return true;
-				})
-			));
-
-		
-			static QueryHandle LevelInstanceEditingCountQuery = DataStorage->RegisterQuery(
-				Count()
-				.Where()
-					.All<FLevelInstanceEditingColumn>()
-				.Compile());
-
-			// Outside-LI rule: while a LI is being edited, a row that is not inside any LI is non-interactive unless it belongs to the edit hierarchy.
-			Outliner.AddInteractiveFilter(MakeShared<TSceneOutlinerPredicateFilter<FTedsOutlinerTreeItem>>(
-				FTedsOutlinerTreeItem::FFilterPredicate::CreateLambda([](const RowHandle)
-					{
-						return true;
-					}),
-				FSceneOutlinerFilter::EDefaultBehaviour::Pass,
-				FTedsOutlinerTreeItem::FInteractivePredicate::CreateLambda([DataStorage](const RowHandle InRow) -> bool
-				{
-					if (!DataStorage)
-					{
-						return true;
-					}
-
-					const FQueryResult EditingCountResult = DataStorage->RunQuery(LevelInstanceEditingCountQuery);
-					if (EditingCountResult.Count == 0)
-					{
-						return true;
-					}
-
-					if (Helpers::LevelInstance::FindContainingLevelInstanceRow(DataStorage, InRow) != InvalidRowHandle)
-					{
-						return true;
-					}
-
-					if (DataStorage->GetColumn<FFolderCompatibilityColumn>(InRow))
-					{
-						return false;
-					}
-					if (DataStorage->IsInTable(InRow, ActorCompatibility::StandardActorTableName))
-					{
-						// The LI Actor should remain editable
-						if (DataStorage->HasColumns<FLevelInstanceTag>(InRow)
-							&& DataStorage->HasColumns<FLevelInstanceEditingColumn>(InRow))
-						{
-							return true;
-						}
-						return Helpers::LevelInstance::IsInEditingLevelInstanceHierarchy(DataStorage, InRow);
-					}
-					if (DataStorage->HasColumns<FActorDescTag>(InRow))
 					{
 						return false;
 					}
