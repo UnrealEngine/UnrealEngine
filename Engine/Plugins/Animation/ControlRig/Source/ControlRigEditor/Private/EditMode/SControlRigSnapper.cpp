@@ -84,6 +84,7 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bAllowFavoriteSystem = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsViewArgs.ViewIdentifier = "ControlRigSnapper";
+	DetailsViewArgs.bShowScrollBar = false;
 
 	SnapperDetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
 	SnapperDetailsView->SetObject(SnapperSettings);
@@ -92,6 +93,7 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 	ChildSlot
 		[
 		SNew(SScrollBox)
+		.ScrollBarRightClickDragAllowed(true)
 		+ SScrollBox::Slot()
 		[
 			SNew(SVerticalBox)
