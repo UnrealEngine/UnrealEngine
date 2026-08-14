@@ -507,11 +507,12 @@ UE_API void CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TAr
 DECLARE_DELEGATE_OneParam(FPreloadAssetsAsyncDelegate, EAsyncLoadingResult::Type /*Result*/);
 
 /**
- * Loads all the passed in assets, calling OnAssetsLoadedCallback once the last asset is loaded or an error occurred. NOTE: This can return false and still call the callback! (It loaded all assets before returning from the function)
+ * Loads all the passed in assets, calling OnAssetsLoadedCallback once the last asset is loaded or an error occurred.
+ * If the assets are already loaded the callback will still be triggered in the next frame.
  * @param AssetsToPreload The assets to trigger preloading on.
  * @param OnAssetsLoadedCallback The callback to trigger once all assets are loaded.
  *
- * @return If preloading started or not.
+ * @return False if the preloading request could not be created or no preloadable assets were passed to the function.
  */
 UE_API bool PreloadAssets(const TArray<TObjectPtr<UVerseAssetPtr>>& AssetsToPreload, const FPreloadAssetsAsyncDelegate& OnAssetsLoadedCallback);
 } // namespace Assets

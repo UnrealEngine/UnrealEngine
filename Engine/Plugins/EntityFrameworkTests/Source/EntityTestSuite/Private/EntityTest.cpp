@@ -6002,8 +6002,6 @@ namespace FEntityTest
 
 	TArray<FVerseTask> RunningTasks;
 
-	int32 StreamableDelayFrames = 0; // We set the delay frames cvar to 0. This stores the old value to reset it after the tests are done
-
 #if WITH_EDITOR
 	bool bDoAssetsNeedLoad = false; // Assets are always loaded in editor
 #else
@@ -6033,6 +6031,9 @@ namespace FEntityTest
 
 		// This ticks the Async Loader
 		ProcessAsyncLoading(true, bUseFullLoadTime, LoadStepTimeLimit);
+
+		// Tick global systems not attached to any world so the FStreamableDelegateDelayHelper gets ticked
+		FTickableGameObject::TickObjects(nullptr /*World*/, LEVELTICK_All, false /*IsPaused*/, LoadStepTimeLimit);
 	}
 
 	bool RunAsyncLoadingWithTestChecks_Internal(FVerseTask& PreloadTask, const FString& LineString, const FName TaskName = ParentKey, const int32 MaxTicks = MaxLoadTimeLimit, const bool bCheckingForFailure = false)
@@ -6252,26 +6253,10 @@ namespace FEntityTest
 
 			PreloadComp = FEntityAutomationAccess::CreateComponent<verse::test_preload_component>(Entity.Get());
 			ENTITY_REQUIRES(PreloadComp.Get());
-
-			IConsoleVariable *const DelayCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
-			if (DelayCVar)
-			{
-				StreamableDelayFrames = DelayCVar->GetInt();
-				DelayCVar->Set(0, ECVF_SetByCode);
-			}
 		});
 
 		AfterEach([this]()
 		{
-			if (StreamableDelayFrames != 0)
-			{
-				IConsoleVariable *const DelayCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
-				if (DelayCVar)
-				{
-					DelayCVar->Set(StreamableDelayFrames, ECVF_SetByCode);
-				}
-			}
-
 			for (FVerseTask& PreloadTask : RunningTasks)
 			{
 				if (PreloadTask.Active().IsSet())

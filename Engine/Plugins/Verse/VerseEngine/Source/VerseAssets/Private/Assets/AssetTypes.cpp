@@ -1564,6 +1564,9 @@ bool verse::Assets::PreloadAssets(const TArray<TObjectPtr<UVerseAssetPtr>>& Asse
 		}
 	}
 
+     //TODO: We should add an option to the StreamableManager request where it is allowed to call the delegate in-inline if the loading assets are already in memory.
+	// This way we could have no latency for these requests
+
 	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegateWithHandle::CreateLambda(
 		[WeakAssetsToGet = MoveTemp(WeakAssets), OnAssetsLoadedCallback](TSharedPtr<FStreamableHandle> Handle)
 		{
@@ -1597,6 +1600,6 @@ bool verse::Assets::PreloadAssets(const TArray<TObjectPtr<UVerseAssetPtr>>& Asse
 		}
 	));
 
-	// We may have finished all the loading by the time we got here
-	return Handle && Handle->IsLoadingInProgress();
+	// We may have finished all the loading by the time we got here, but the completion delegate will be called in a later Tick.
+	return Handle && !(Handle->WasCanceled() || Handle->HasError());
 }
