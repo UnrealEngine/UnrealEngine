@@ -1674,7 +1674,6 @@ void AddPostProcessingPasses(
 			PassSequence.AcceptOverrideIfLastPass(EPass::SMAA, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.Quality = GetSMAAQuality();
-			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
 
 			SceneColor = AddSMAAPasses(GraphBuilder, View, PassInputs);
 		}
@@ -3707,7 +3706,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			PassInputs.Quality = GetSMAAQuality();
 
 			const uint32 MultiViewCount = View.GetMultiViewCount(); // SMAA can support MMV
-			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice, FScreenPassTexture(), MultiViewCount);
 
 			SceneColor = AddSMAAPasses(GraphBuilder, View, PassInputs);
 		}

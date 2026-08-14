@@ -397,7 +397,7 @@ FScreenPassTexture AddSMAAPasses(FRDGBuilder& GraphBuilder, const FSceneView& Vi
 	FRDGTextureDesc DepthStencilDesc = View.CreateStereoTextureDesc(TexSize, PF_DepthStencil, FClearValueBinding(0.0f, 0), TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 	FRDGTextureRef DepthStencilTexture = GraphBuilder.CreateTexture(DepthStencilDesc, TEXT("SMAAStencilTexture"));
 
-	AddSMAAEdgeDetectionPass(GraphBuilder, View, Inputs.SceneColorBeforeTonemap, EdgeTexture, DepthStencilTexture, Inputs.Quality, RTMetrics);
+	AddSMAAEdgeDetectionPass(GraphBuilder, View, Inputs.SceneColor, EdgeTexture, DepthStencilTexture, Inputs.Quality, RTMetrics);
 
 	AddSMAABlendingWeightCalculationPass(GraphBuilder, View, EdgeTexture, BlendTexture, DepthStencilTexture, Inputs.Quality, RTMetrics);
 

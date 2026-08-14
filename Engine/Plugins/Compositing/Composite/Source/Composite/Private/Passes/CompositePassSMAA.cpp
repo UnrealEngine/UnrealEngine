@@ -49,7 +49,6 @@ namespace UE
 
 				FSMAAInputs SMAAInputs{};
 				SMAAInputs.SceneColor = Input;
-				SMAAInputs.SceneColorBeforeTonemap = Inputs[0].Texture;
 				SMAAInputs.Quality = static_cast<ESMAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(ESMAAQuality::MAX) - 1));
 				if (!bApplyDisplayTransform)
 				{

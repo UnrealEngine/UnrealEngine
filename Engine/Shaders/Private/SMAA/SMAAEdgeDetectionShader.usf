@@ -51,7 +51,7 @@ int EdgeMode;
 		{
 			OutColor.rg = SMAAColorEdgeDetectionPS(Input.UV, Input.Offset, Input_Texture, ArrayIndex);
 		}
-		else // if (EdgeMode == 1) // Luma (uses Linear Color as input texture)
+		else // if (EdgeMode == 1) // Luma 
 		{
 			OutColor.rg = SMAALumaEdgeDetectionPS(Input.UV, Input.Offset, Input_Texture, ArrayIndex);
 		}

@@ -23,12 +23,10 @@ struct FSMAAInputs
 	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
 	FScreenPassRenderTarget OverrideOutput;
 
-	// [Required] HDR scene color to filter.
+	// [Required] Scene color to filter.
 	FScreenPassTexture SceneColor;
 
-	FScreenPassTexture SceneColorBeforeTonemap;
-
-	// FXAA filter quality.
+	// SMAA filter quality.
 	ESMAAQuality Quality = ESMAAQuality::MAX;
 };
 
