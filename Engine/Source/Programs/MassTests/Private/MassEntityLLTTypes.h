@@ -270,6 +270,20 @@ struct FTestConstSharedFragment_Float : public FMassConstSharedFragment
 	FTestConstSharedFragment_Float(const float InValue = 0) : Value(InValue) {}
 };
 
+/**
+ * Shared fragment payload holding a UObject reference. Lets tests observe how the shared struct blocks'
+ * reachability analysis (AddStructReferencedObjects walking the payload type's reflected properties) treats
+ * objects referenced by the payload.
+ */
+USTRUCT()
+struct FTestSharedFragment_ObjectRef : public FMassSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> Value = nullptr;
+};
+
 /** Const shared fragment that wraps an FInstancedStruct member - used to repro UE-371947 where
  *  GetStructInstanceCrc32 fails to factor the FInstancedStruct payload into the resulting hash. */
 USTRUCT()

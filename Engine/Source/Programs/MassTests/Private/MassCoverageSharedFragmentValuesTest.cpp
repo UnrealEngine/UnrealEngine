@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
@@ -95,6 +95,65 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::C
 		FTestConstSharedFragment_Float::StaticStruct()).GetPtr<FTestConstSharedFragment_Float>();
 	INFO("Combined has added const shared float");
 	CHECK(FloatData != nullptr);
+}
+
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::SharedFragmentValues::CreateCombinedRemovalKeepsCanonicalOrder"
+	, "[Mass][Coverage][SharedFragmentValues]")
+{
+	const FConstSharedStruct AllValues[] =
+		{
+			FConstSharedStruct::Make<FTestConstSharedFragment_Int>(10),
+			FConstSharedStruct::Make<FTestConstSharedFragment_Float>(3.14f),
+			FConstSharedStruct::Make<FTestConstSharedFragment_Instanced>(),
+		};
+	constexpr int32 NumValues = UE_ARRAY_COUNT(AllValues);
+
+	// Removal-only combine (no value modification), the path taken when a batch composition change
+	// removes const shared fragments. CreateCombined strips values with RemoveAllSwap directly on the
+	// arrays, so the result used to keep a swap-scrambled order (with bSorted still claiming sorted)
+	// and the hash cache copied from Original. Chunks keyed that way violate the canonical type order
+	// the per-archetype requirement index mapping assumes, misbinding shared fragment views.
+	// Removing each type in turn guarantees at least one iteration forces the trailing value into the
+	// removal hole regardless of the sort comparator's ordering of the test types.
+	for (int32 RemovedIndex = 0; RemovedIndex < NumValues; ++RemovedIndex)
+	{
+		FMassArchetypeSharedFragmentValues Original;
+		for (const FConstSharedStruct& Value : AllValues)
+		{
+			Original.Add(Value);
+		}
+		Original.Sort();
+
+		// Prime the hash cache so a stale copy in the combined result is observable.
+		const uint32 OriginalHash = GetTypeHash(Original);
+
+		FMassElementBitSet NewComposition;
+		FMassArchetypeSharedFragmentValues Expected;
+		for (int32 Index = 0; Index < NumValues; ++Index)
+		{
+			if (Index != RemovedIndex)
+			{
+				NewComposition.Add(AllValues[Index].GetScriptStruct());
+				Expected.Add(AllValues[Index]);
+			}
+		}
+		Expected.Sort();
+
+		const FMassArchetypeSharedFragmentValues Combined = FMassArchetypeSharedFragmentValues::CreateCombined(
+			Original, NewComposition, /*SharedFragmentValuesModification*/nullptr);
+
+		INFO("Combined const shared count");
+		REQUIRE(Combined.GetConstSharedFragments().Num() == Expected.GetConstSharedFragments().Num());
+		for (int32 Index = 0; Index < Expected.GetConstSharedFragments().Num(); ++Index)
+		{
+			INFO("Combined value types follow the canonical sorted order");
+			CHECK(Combined.GetConstSharedFragments()[Index].GetScriptStruct() == Expected.GetConstSharedFragments()[Index].GetScriptStruct());
+		}
+		INFO("Combined hash matches an equivalent freshly-built value set");
+		CHECK(GetTypeHash(Combined) == GetTypeHash(Expected));
+		INFO("Combined hash is not the stale cached hash of the pre-removal Original");
+		CHECK(GetTypeHash(Combined) != OriginalHash);
+	}
 }
 
 } // namespace UE::Mass::LLT

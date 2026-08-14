@@ -1608,6 +1608,36 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddSparseFragmentInstan
 	CHECK(static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()) == Verify.Num());
 }
 
+//----------------------------------------------------------------------//
+// FMassCommandAddElements tests
+//----------------------------------------------------------------------//
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddElements::TemplatedMixedTypes", "[Mass][Commands][Debug]")
+{
+	constexpr int32 Count = 5;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+	// Add fragment + tag + sparse fragment in a single templated command
+	for (const FMassEntityHandle& Entity : Entities)
+	{
+		EntityManager->Defer().PushCommand<FMassCommandAddElements<FTestFragment_Float, FTestTag_A, FTestFragment_SparseInt>>(Entity);
+	}
+
+	EntityManager->FlushCommands();
+
+	for (const FMassEntityHandle& Entity : Entities)
+	{
+		INFO("Entity should still have FTestFragment_Int (original)");
+		CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+		INFO("Entity should have FTestFragment_Float");
+		CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+		INFO("Entity should have TagA");
+		CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+		INFO("Entity should have SparseInt");
+		CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestFragment_SparseInt::StaticStruct()));
+	}
+}
+
 #endif // WITH_MASSENTITY_DEBUG
 
 } // namespace UE::Mass::LLT

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
 #include "MassElementExpression.h"
@@ -1207,8 +1207,8 @@ namespace FMassElementExpressionMatcherTest
 	// no domain-specific element evaluation needed.
 	// =======================================================================
 
-	// !!A: double negation cancels — before the fix the second Not was consumed
-	// as a binary operator returning 0. !!!A: net-negated, contributes 0.
+	// !!A: double negation cancels, so the element contributes its positive count.
+	// !!!A: net-negated, contributes 0.
 	struct FMinPositive_Table : FAITestBase
 	{
 		virtual bool InstantTest() override
@@ -1256,7 +1256,7 @@ namespace FMassElementExpressionMatcherTest
 	// =======================================================================
 	// TMassInstanceExpressionMatcher — BatchMatchInstances
 	//
-	// Verifies the batch per-instance path: SkipMask initialisation, correct
+	// Verifies the batch per-instance path: PassMask initialisation, correct
 	// bit-setting for failing instances, and the non-narrowing early-out.
 	// Uses FTrackedTestElement (uniform pass/fail) and FVariableInstanceElement
 	// (per-call result sequence) to exercise specific bit patterns.
@@ -1274,7 +1274,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// Non-narrowing expression: IsNarrowingRequired() == false.
-			// BatchMatchInstances should leave SkipMask all-zero without calling MatchInstance.
+			// BatchMatchInstances should set every PassMask bit without calling MatchInstance.
 			FMassExpression Expr = FMassExpressionBuilder(
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled)).Compile(FMassNoCompileArguments{});
 			FTestElement& Element = GetTrackedElement(Expr, 0);
@@ -1393,10 +1393,12 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			// BatchMatchInstances must call Init() and wipe any pre-existing content.
+			// BatchMatchInstances must resize AND wipe: the pre-fill below is all-set and larger than
+			// the batch, while the batch itself is all-fail, so retaining any pre-existing bit shows
+			// up as a set bit.
 			FMassExpression Expr = FMassExpressionBuilder(
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)).Compile(FMassNoCompileArguments{});
-			GetTrackedElement(Expr, 0).bInstanceResult = true;
+			GetTrackedElement(Expr, 0).bInstanceResult = false;
 
 			TArray<TWeakObjectPtr<const UScriptStruct>> Empty = MakeAvailable<>();
 			FMassMatchContext Context{ Empty };
@@ -1404,14 +1406,14 @@ namespace FMassElementExpressionMatcherTest
 
 			TArray<FMassEntityHandle> Handles = MakeFakeHandles(4);
 			TBitArray<> PassMask;
-			PassMask.Init(false, 10);  // pre-fill with all-zeros and a different size
+			PassMask.Init(true, 10);  // pre-fill with all-ones and a different size
 
 			Matcher.BatchMatchInstances(PassMask, Handles);
 
 			AITEST_EQUAL("PassMask resized to match instance count", PassMask.Num(), 4);
 			for (int32 i = 0; i < 4; ++i)
 			{
-				AITEST_TRUE("Pre-existing bits not retained — all set after all-pass batch",
+				AITEST_FALSE("Pre-existing bits not retained - all clear after all-fail batch",
 					IsBitSet(PassMask, i));
 			}
 			return true;
@@ -1425,7 +1427,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// 40 instances spans two uint32 words; all pass.
-			// Exercises the multi-word path in the SkipMask and verifies no stray bits.
+			// Exercises the multi-word path in the PassMask and verifies no stray bits.
 			FMassExpression Expr = FMassExpressionBuilder(
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)).Compile(FMassNoCompileArguments{});
 			GetTrackedElement(Expr, 0).bInstanceResult = true;
@@ -2098,8 +2100,8 @@ namespace FMassElementExpressionMatcherTest
 	// BatchMatchInstances free function — non-narrowing archetype result
 	//
 	// The free function has no upstream archetype filter. When IsNarrowingRequired()
-	// is false it must evaluate the archetype level explicitly and fill Results
-	// uniformly — not assume all instances pass (which was the pre-fix behaviour).
+	// is false it must still evaluate the archetype level explicitly and fill Results
+	// with that verdict uniformly, rather than defaulting every instance to a pass.
 	// =======================================================================
 
 	struct FFreeBatch_NonNarrowingArchetypeFalse_AllInstancesFail : FAITestBase
@@ -2107,9 +2109,8 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// Non-narrowing element whose Match() returns false.
-			// Before the fix, the free function left Results all-zero (all-fail for SkipMask)
-			// then BitwiseNOT'd → all-pass (wrong). After the fix it calls MatchExpression
-			// and fills Results with false → all-zero → all instances fail.
+			// A false archetype-level verdict has to reach every instance: the free function calls
+			// MatchExpression and fills Results with false, so all bits stay clear and all instances fail.
 			FMassExpression Expr = FMassExpressionBuilder(
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled)).Compile(FMassNoCompileArguments{});
 			GetTrackedElement(Expr, 0).bMatchResult = false;

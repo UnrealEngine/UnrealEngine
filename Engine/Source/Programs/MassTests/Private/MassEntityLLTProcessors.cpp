@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTProcessors.h"
 #include "Mass/EntityManager.h"
@@ -243,10 +243,14 @@ int32 UMassLLTWorldSubsystem::Read() const
 //----------------------------------------------------------------------//
 // FMassLLTPhaseTickTask
 //----------------------------------------------------------------------//
-FMassLLTPhaseTickTask::FMassLLTPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime)
+FMassLLTPhaseTickTask::FMassLLTPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager
+	, const EMassProcessingPhase InPhase
+	, const float InDeltaTime
+	, const ENamedThreads::Type InDesiredThread)
 	: PhaseManager(InPhaseManager)
 	, Phase(InPhase)
 	, DeltaTime(InDeltaTime)
+	, DesiredThread(InDesiredThread)
 {
 }
 
@@ -255,9 +259,9 @@ TStatId FMassLLTPhaseTickTask::GetStatId()
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FMassLLTPhaseTickTask, STATGROUP_TaskGraphTasks);
 }
 
-ENamedThreads::Type FMassLLTPhaseTickTask::GetDesiredThread()
+ENamedThreads::Type FMassLLTPhaseTickTask::GetDesiredThread() const
 {
-	return ENamedThreads::GameThread;
+	return DesiredThread;
 }
 
 ESubsequentsMode::Type FMassLLTPhaseTickTask::GetSubsequentsMode()

@@ -13,6 +13,7 @@
 #include "Mass/Executor.h"
 #include "Mass/ProcessingContext.h"
 #include "MassProcessingPhaseManager.h"
+#include "StructUtils/SharedStruct.h"
 #include "MassEntityLLTTypes.h"
 
 #include "TestHarness.h"
@@ -209,6 +210,27 @@ public:
 };
 
 //-----------------------------------------------------------------------------
+// Shared struct holder
+//-----------------------------------------------------------------------------
+/**
+ * Minimal reflected owner of shared struct handles. A bare FSharedStruct on a stack frame is invisible to the
+ * garbage collector - a shared struct's AddStructReferencedObjects only runs when the struct is reachable as
+ * a property of a live UObject, which is what this holder provides.
+ */
+UCLASS()
+class UMassLLTSharedStructHolder : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FSharedStruct SharedStruct;
+
+	UPROPERTY()
+	FConstSharedStruct ConstSharedStruct;
+};
+
+//-----------------------------------------------------------------------------
 // Subsystems
 //-----------------------------------------------------------------------------
 UCLASS()
@@ -293,10 +315,12 @@ UE_DECLARE_MASS_SUBSYSTEM_WRAPPER(UMassLLTGameInstanceSubsystem, FMassSystem_LLT
 //-----------------------------------------------------------------------------
 struct FMassLLTPhaseTickTask
 {
-	FMassLLTPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime);
+	FMassLLTPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime
+		, const ENamedThreads::Type InDesiredThread = ENamedThreads::GameThread);
 
 	static TStatId GetStatId();
-	static ENamedThreads::Type GetDesiredThread();
+	// Non-static so tests can dispatch phases to the game thread's local queue, mirroring the editor tick.
+	ENamedThreads::Type GetDesiredThread() const;
 	static ESubsequentsMode::Type GetSubsequentsMode();
 
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
@@ -305,6 +329,7 @@ private:
 	const TSharedRef<FMassProcessingPhaseManager> PhaseManager;
 	const EMassProcessingPhase Phase = EMassProcessingPhase::MAX;
 	const float DeltaTime = 0.f;
+	const ENamedThreads::Type DesiredThread = ENamedThreads::GameThread;
 };
 
 //-----------------------------------------------------------------------------

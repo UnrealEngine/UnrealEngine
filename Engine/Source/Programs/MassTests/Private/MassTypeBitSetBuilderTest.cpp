@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
 #include "Mass/TypeBitSetBuilder.h"
@@ -137,6 +137,108 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::BitSetBuilder::Standalone::Tags",
 
 	FTagTraits::FBitSetFactory BitSetFactory = BitRegistry.MakeBuilder();
 	RunBitSetBuilderScenario<FTagTraits>(BitRegistry, BitSetFactory);
+}
+
+/**
+ * Coverage for the builder's value-returning operators: each has to produce an owning bitset holding the
+ * operation's result while leaving both operands' referenced containers untouched.
+ */
+template<typename Traits>
+void RunBitSetBuilderOperatorsScenario(typename Traits::FBitRegistry& BitRegistry, const int32 TypeAIndex
+	, const int32 TypeBIndex, const int32 TypeCIndex)
+{
+	using FTestElement_A = typename Traits::FTestElement_A;
+	using FTestElement_B = typename Traits::FTestElement_B;
+	using FTestElement_C = typename Traits::FTestElement_C;
+
+	typename Traits::FBitSet StorageAB;
+	typename Traits::FBitSetBuilder BuilderAB = BitRegistry.MakeBuilder(StorageAB);
+	BuilderAB.template Add<FTestElement_A>();
+	BuilderAB.template Add<FTestElement_B>();
+
+	typename Traits::FBitSet StorageBC;
+	typename Traits::FBitSetBuilder BuilderBC = BitRegistry.MakeBuilder(StorageBC);
+	BuilderBC.template Add<FTestElement_B>();
+	BuilderBC.template Add<FTestElement_C>();
+
+	const typename Traits::FBitSet SnapshotAB = BuilderAB;
+	const typename Traits::FBitSet SnapshotBC = BuilderBC;
+
+	{
+		const typename Traits::FBitSet Difference = BuilderAB - BuilderBC;
+		INFO("The difference keeps the unshared bit");
+		CHECK(Difference.Contains(TypeAIndex));
+		INFO("The difference drops the shared bit");
+		CHECK_FALSE(Difference.Contains(TypeBIndex));
+		INFO("The difference holds nothing from the other operand");
+		CHECK_FALSE(Difference.Contains(TypeCIndex));
+	}
+
+	{
+		const typename Traits::FBitSet Sum = BuilderAB + BuilderBC;
+		INFO("The sum holds all source bits");
+		CHECK((Sum.Contains(TypeAIndex) && Sum.Contains(TypeBIndex) && Sum.Contains(TypeCIndex)));
+		INFO("The sum grows to the larger operand's length");
+		CHECK(Sum.Num() == FMath::Max(StorageAB.Num(), StorageBC.Num()));
+
+		const typename Traits::FBitSet Union = BuilderAB | BuilderBC;
+		INFO("operator| matches operator+");
+		CHECK(Sum == Union);
+	}
+
+	{
+		const typename Traits::FBitSet Intersection = BuilderAB & BuilderBC;
+		INFO("The intersection holds the shared bit");
+		CHECK(Intersection.Contains(TypeBIndex));
+		INFO("The intersection holds nothing else");
+		CHECK_FALSE((Intersection.Contains(TypeAIndex) || Intersection.Contains(TypeCIndex)));
+		INFO("The intersection is clipped to the shorter operand's length");
+		CHECK(Intersection.Num() == FMath::Min(StorageAB.Num(), StorageBC.Num()));
+
+		const typename Traits::FBitSet Overlap = BuilderAB.GetOverlap(BuilderBC);
+		INFO("GetOverlap matches operator&");
+		CHECK(Overlap == Intersection);
+	}
+
+	{
+		const typename Traits::FBitSet Extended = BuilderAB + FTestElement_C::StaticStruct();
+		INFO("Adding a type produces a value holding it");
+		CHECK(Extended.Contains(TypeCIndex));
+
+		const typename Traits::FBitSet Reduced = BuilderAB - FTestElement_B::StaticStruct();
+		INFO("Removing a type produces a value without it");
+		CHECK_FALSE(Reduced.Contains(TypeBIndex));
+		INFO("The reduced value keeps the other bits");
+		CHECK(Reduced.Contains(TypeAIndex));
+	}
+
+	// the operators must not have mutated the containers the operands reference
+	INFO("The left operand's contents are untouched");
+	CHECK(SnapshotAB == typename Traits::FBitSet(BuilderAB));
+	INFO("The right operand's contents are untouched");
+	CHECK(SnapshotBC == typename Traits::FBitSet(BuilderBC));
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::BitSetBuilder::Operators::Fragments", "[Mass][BitSetBuilder]")
+{
+	FFragmentTraits::FBitRegistry BitRegistry;
+	// register types ahead of time to ensure a known order
+	const int32 TypeAIndex = BitRegistry.RegisterType(FTestFragment_Float::StaticStruct());
+	const int32 TypeBIndex = BitRegistry.RegisterType(FTestFragment_Int::StaticStruct());
+	const int32 TypeCIndex = BitRegistry.RegisterType(FTestFragment_Bool::StaticStruct());
+
+	RunBitSetBuilderOperatorsScenario<FFragmentTraits>(BitRegistry, TypeAIndex, TypeBIndex, TypeCIndex);
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::BitSetBuilder::Operators::Tags", "[Mass][BitSetBuilder]")
+{
+	FTagTraits::FBitRegistry BitRegistry;
+	// register types ahead of time to ensure a known order
+	const int32 TypeAIndex = BitRegistry.RegisterType(FTestTag_A::StaticStruct());
+	const int32 TypeBIndex = BitRegistry.RegisterType(FTestTag_B::StaticStruct());
+	const int32 TypeCIndex = BitRegistry.RegisterType(FTestTag_C::StaticStruct());
+
+	RunBitSetBuilderOperatorsScenario<FTagTraits>(BitRegistry, TypeAIndex, TypeBIndex, TypeCIndex);
 }
 
 } // namespace UE::Mass::LLT

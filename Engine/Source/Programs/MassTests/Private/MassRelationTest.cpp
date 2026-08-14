@@ -37,6 +37,9 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 		// Nothing links a fabricated struct for us: this computes size and alignment and marks the C++ struct ops
 		// as resolved, which UScriptStruct's accessors assert on.
 		NewStruct->StaticLink(/*bRelinkExistingProperties=*/true);
+		// Registering a type with the process-wide element tracker hands out an index that stays reachable from every
+		// archetype composition that ever held it, so the type has to outlive any garbage collection in the process.
+		NewStruct->AddToRoot();
 		return NewStruct;
 	}
 
@@ -46,6 +49,8 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 		UScriptStruct* NewStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(), FName(*FString::Printf(TEXT("%s"), *TypeName.ToString())), RF_Public);
 		NewStruct->SetSuperStruct(TBase::StaticStruct());
 		NewStruct->StaticLink(/*bRelinkExistingProperties=*/true);
+		// See MakeRelationType: element types registered with the process-wide tracker must survive collection.
+		NewStruct->AddToRoot();
 		return NewStruct;
 	}
 

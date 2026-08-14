@@ -36,6 +36,9 @@ struct FMassLLTRelationCoverageFixture : FMassLLTEntityFixture
 		// Nothing links a fabricated struct for us: this computes size and alignment and marks the C++ struct ops
 		// as resolved, which UScriptStruct's accessors assert on.
 		NewStruct->StaticLink(/*bRelinkExistingProperties=*/true);
+		// Registering a type with the process-wide element tracker hands out an index that stays reachable from every
+		// archetype composition that ever held it, so the type has to outlive any garbage collection in the process.
+		NewStruct->AddToRoot();
 		return NewStruct;
 	}
 

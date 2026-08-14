@@ -436,6 +436,11 @@ namespace UE::Mass::Test
 			ManagerA->GetTypeManager().RegisterType(SubsystemClass, FSystemTypeTraits::Make(SubsystemClass));
 			const UScriptStruct* WrapperA = ManagerA->GetTypeManager().FindSystemStructForSubsystem(SubsystemClass);
 			AITEST_NOT_NULL("Dynamic wrapper resolved for manager A", WrapperA);
+			// Pins the "dynamic" part: the subsystem also has a statically declared wrapper, and resolving to
+			// that one instead would leave the rest of the test passing without ever exercising a dynamic
+			// wrapper's lifetime.
+			AITEST_NOT_EQUAL("The runtime path resolves to something other than the statically declared wrapper"
+				, WrapperA, static_cast<const UScriptStruct*>(FMassSystem_TestGameInstanceSubsystem::StaticStruct()));
 			const int32 WrapperIndex = FMassSystemBitSet::GetTypeIndex(TNotNull<const UScriptStruct*>(WrapperA));
 
 			// A second manager resolves the same subsystem class to the very same wrapper struct
