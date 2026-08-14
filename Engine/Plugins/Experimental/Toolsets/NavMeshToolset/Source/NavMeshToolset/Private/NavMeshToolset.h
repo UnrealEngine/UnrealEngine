@@ -257,20 +257,6 @@ public:
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"))
 	static NAVMESHTOOLSET_API FNavMeshToolsetReachableAreaResult GetReachableArea(FVector Origin, float MaxCost, int32 MaxPolyCenters = 512, ANavigationData* NavData = nullptr, FName AgentName = NAME_None, UWorld* World = nullptr);
 
-	/**
-	 * Captures the A* expansion of a path query step by step. Heavyweight; the search runs with
-	 * a capped node pool and a distance-derived cost limit.
-	 * @param Start Path start, world space.
-	 * @param End Path end, world space.
-	 * @param MaxSteps Cap on captured steps, clamped to 256.
-	 * @param NavData Navmesh to search; wins over AgentName.
-	 * @param AgentName Agent whose navmesh to search; empty targets the main navmesh.
-	 * @param World Target world; null resolves to the best play world.
-	 * @return One entry per expansion step, capped at MaxSteps.
-	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"))
-	static NAVMESHTOOLSET_API TArray<FNavMeshToolsetPathfindingStep> DebugPathfindingSteps(FVector Start, FVector End, int32 MaxSteps = 64, ANavigationData* NavData = nullptr, FName AgentName = NAME_None, UWorld* World = nullptr);
-
 	// ---------------------------------------------------------------- //
 	// Tiles
 	// ---------------------------------------------------------------- //

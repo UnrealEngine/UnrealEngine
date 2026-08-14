@@ -11,7 +11,6 @@
 #include "NavigationSystemTypes.h"
 #include "NavMesh/NavMeshPath.h"
 #include "NavMesh/RecastNavMesh.h"
-#include "NavMesh/RecastQueryFilter.h"
 #include "NavMeshToolsetResolver.h"
 
 namespace
@@ -216,71 +215,6 @@ FNavMeshToolsetReachableAreaResult UNavMeshToolset::GetReachableArea(
 	Result.ReachableBounds = ReachableBounds;
 
 	return Result;
-}
-
-TArray<FNavMeshToolsetPathfindingStep> UNavMeshToolset::DebugPathfindingSteps(
-	const FVector Start, const FVector End, const int32 MaxSteps,
-	ANavigationData* const NavData, const FName AgentName, UWorld* const World)
-{
-	TArray<FNavMeshToolsetPathfindingStep> Results;
-
-	UNavigationSystemV1* const NavSys = NavMeshToolset::ResolveNavSystem(World);
-	if (!NavSys)
-	{
-		return Results;
-	}
-
-	ARecastNavMesh* const Navmesh = NavMeshToolset::ResolveRecastNavMesh(*NavSys, NavData, AgentName);
-	if (!Navmesh)
-	{
-		return Results;
-	}
-
-	// Bound the WORK, not just the copy-out: DebugPathfinding snapshots the whole node pool per
-	// A* iteration, so recorded data is O(iterations x pool) = O(MaxSearchNodes^2) node records,
-	// each with a per-node verts allocation. At the 256-node budget that is ~65k records (tens of
-	// MB worst case); the engine-default 2048 pool would be ~4M. The distance-derived cost limit
-	// stops failing searches from running the pool to exhaustion.
-	const FSharedConstNavQueryFilter DefaultFilter = Navmesh->GetDefaultQueryFilter();
-	if (!DefaultFilter.IsValid())
-	{
-		NavMeshToolset::RaiseToolError(FString::Printf(
-			TEXT("Navigation data '%s' has no default query filter."), *Navmesh->GetName()));
-		return Results;
-	}
-
-	const FSharedNavQueryFilter BoundedFilter = DefaultFilter->GetCopy();
-	BoundedFilter->SetMaxSearchNodes(FMath::Min(
-		BoundedFilter->GetMaxSearchNodes(),
-		static_cast<uint32>(NavMeshToolsetBudgets::DebugPathfindingMaxSearchNodes)));
-	const float CostLimit = FMath::Max(
-		NavMeshToolsetBudgets::DebugPathfindingMinCostLimit, static_cast<float>(FVector::Dist(Start, End)) * 2.f);
-	const FPathFindingQuery Query = MakeQuery(*Navmesh, Start, End, BoundedFilter, true, CostLimit);
-	TArray<FRecastDebugPathfindingData> Steps;
-
-	// Non-const engine API, but verified read-only: FPImplRecastNavMesh::DebugPathfinding
-	// (PImplRecastNavMesh.cpp) builds a LOCAL stack dtNavMeshQuery via INITIALIZE_NAVQUERY with
-	// its own node pool, runs the sliced A* on it, and finalizes into stack temporaries; the
-	// shared dtNavMesh is only read.
-	Navmesh->DebugPathfinding(Query, Steps);
-
-	const int32 StepCap = FMath::Clamp(MaxSteps, 1, NavMeshToolsetBudgets::DebugPathfindingMaxSteps);
-	const int32 StepCount = FMath::Min(Steps.Num(), StepCap);
-	for (int32 StepIndex = 0; StepIndex < StepCount; ++StepIndex)
-	{
-		const FRecastDebugPathfindingData& StepData = Steps[StepIndex];
-		FNavMeshToolsetPathfindingStep& Entry = Results.AddDefaulted_GetRef();
-		Entry.StepIndex = StepIndex;
-		Entry.NodeCount = StepData.Nodes.Num();
-		if (StepData.BestNode.IsValidId())
-		{
-			const FRecastDebugPathfindingNode& BestNode = StepData.Nodes[StepData.BestNode];
-			Entry.BestNodePolyRef = NavMeshToolset::PolyRefToHex(BestNode.PolyRef);
-			Entry.BestNodeCost = BestNode.TotalCost;
-		}
-	}
-
-	return Results;
 }
 
 #endif

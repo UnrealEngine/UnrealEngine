@@ -460,24 +460,6 @@ void FNavMeshToolsetSpec::Define()
 			ExpectNoException();
 		});
 
-		It(TEXT("DebugPathfindingSteps captures expansion steps"), [this]()
-		{
-			if (SkipWithoutEnvironment())
-			{
-				return;
-			}
-
-			ExceptionHandler->CaptureErrorsIn([this]()
-			{
-				const TArray<FNavMeshToolsetPathfindingStep> Steps = UNavMeshToolset::DebugPathfindingSteps(
-					Environment->WalkableOrigin,
-					Environment->WalkableOrigin + FVector(1500.0, 1500.0, 0.0),
-					64, nullptr, NAME_None, Environment->World.Get());
-				TestTrue(TEXT("Steps captured"), Steps.Num() > 0);
-			});
-			ExpectNoException();
-		});
-
 		It(TEXT("RaycastNavMesh stops at the floor edge"), [this]()
 		{
 			if (SkipWithoutEnvironment())

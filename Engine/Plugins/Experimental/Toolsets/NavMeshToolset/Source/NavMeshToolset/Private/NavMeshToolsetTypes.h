@@ -44,24 +44,12 @@ namespace NavMeshToolsetBudgets
 	inline constexpr int32 MaxActorPathPoints = 64;
 
 	/**
-	 * Search-node budget for DebugPathfindingSteps' sliced search. The recorded data is
-	 * O(iterations x pool) = O(budget^2) node records, each carrying its poly verts: 256 nodes
-	 * is ~65k records (a few tens of MB worst case). Raising this squares, not scales.
-	 */
-	inline constexpr int32 DebugPathfindingMaxSearchNodes = 256;
-
-	/**
 	 * Tiles the ListNavLinks in-mesh sweep may visit per call. Each visited tile pays a full
 	 * debug-geometry gather (the only API exposing link ValidEnds), so the sweep bounds work,
 	 * not results; bInMeshTilesTruncated reports when it bit.
 	 */
 	inline constexpr int32 MaxLinkSweepTiles = 4096;
 
-	/** Floor of the distance-derived cost limit bounding DebugPathfindingSteps' sliced search. */
-	inline constexpr float DebugPathfindingMinCostLimit = 100000.f;
-
-	/** Cap on the steps DebugPathfindingSteps returns; MaxSteps clamps to it. */
-	inline constexpr int32 DebugPathfindingMaxSteps = 256;
 }
 
 /** Per-tile build state, mirroring ENavMeshTileBuildState plus Unknown for meshes without a tile state grid. */
@@ -1313,29 +1301,6 @@ struct FNavMeshToolsetReachableAreaResult
 	 *  fall short of the cap when a poly's center read fails. */
 	UPROPERTY()
 	bool bPolyCentersTruncated = false;
-};
-
-/** One A* expansion step captured by DebugPathfindingSteps. */
-USTRUCT()
-struct FNavMeshToolsetPathfindingStep
-{
-	GENERATED_BODY()
-
-	/** Expansion step index. */
-	UPROPERTY()
-	int32 StepIndex = 0;
-
-	/** Nodes in the search space after this step. */
-	UPROPERTY()
-	int32 NodeCount = 0;
-
-	/** Best node's poly ref as hex. */
-	UPROPERTY()
-	FString BestNodePolyRef;
-
-	/** Best node's total cost estimate. */
-	UPROPERTY()
-	float BestNodeCost = 0.f;
 };
 
 /** One layer of one navmesh tile. Fields keep their defaults when the underlying tile read

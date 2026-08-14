@@ -159,14 +159,6 @@ FNavMeshToolsetReachableAreaResult UNavMeshToolset::GetReachableArea(
 	return {};
 }
 
-TArray<FNavMeshToolsetPathfindingStep> UNavMeshToolset::DebugPathfindingSteps(
-	FVector, FVector, int32, ANavigationData*, FName, UWorld*)
-{
-	RaiseNoRecastError();
-
-	return {};
-}
-
 FNavMeshToolsetTileInfo UNavMeshToolset::GetTileInfo(FVector, ANavigationData*, FName, UWorld*)
 {
 	RaiseNoRecastError();
