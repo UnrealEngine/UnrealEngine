@@ -2305,8 +2305,18 @@ namespace Jupiter.Controllers
 				List<(DateTime, BlobId)> metadataBlobs = new();
 
 				int countOfBlocksFound = 0;
+				// blocks in the index whose metadata blob has gone from the blob store - we delete the index entry as we go,
+				// which is a secondary index query and a set of deletes against Scylla per block on this read path
+				int countMetadataMissing = 0;
+				// blocks we could read the metadata for but that the blob index reports as absent from this region, these are
+				// dropped from the response without any other trace of it having happened
+				int countIndexMismatch = 0;
+				long payloadBytes = 0;
 				bool blocksFound = false;
+
+				long indexTimestamp = Stopwatch.GetTimestamp();
 				{
+					using TelemetrySpan indexScope = _tracer.StartActiveSpan("list.blocks.enumerate_index").SetAttribute("operation.name", "list.blocks.enumerate_index");
 					await foreach (BlockMetadata blockMetadata in _blockStore.ListBlockIndexAsync(ns, context, limit: maxConsidered))
 					{
 						blocksFound = true;
@@ -2315,49 +2325,85 @@ namespace Jupiter.Controllers
 							metadataBlobs.Add((blockMetadata.LastUpdate, blockMetadata.MetadataBlobId));
 						}
 					}
+
+					indexScope.SetAttribute("countConsidered", metadataBlobs.Count);
+					// the driver pages through this result set synchronously as it is enumerated, so a large maxConsidered
+					// blocks a thread pool thread once per page rather than just costing Scylla time
+					indexScope.SetAttribute("hitMaxConsidered", metadataBlobs.Count >= maxConsidered);
 				}
+				double indexMs = Stopwatch.GetElapsedTime(indexTimestamp).TotalMilliseconds;
 
-				IEnumerable<(DateTime, BlobId)> enumerable = metadataBlobs.AsEnumerable();
-				if (sort)
+				long sortTimestamp = Stopwatch.GetTimestamp();
+				List<(DateTime, BlobId)> selected;
 				{
-					enumerable = metadataBlobs.OrderByDescending(tuple => tuple.Item1);
+					using TelemetrySpan sortScope = _tracer.StartActiveSpan("list.blocks.sort").SetAttribute("operation.name", "list.blocks.sort");
+					IEnumerable<(DateTime, BlobId)> enumerable = metadataBlobs.AsEnumerable();
+					if (sort)
+					{
+						enumerable = metadataBlobs.OrderByDescending(tuple => tuple.Item1);
+					}
+
+					selected = enumerable.Skip(skip).Take(count).ToList();
+					sortScope.SetAttribute("countSelected", selected.Count);
 				}
+				double sortMs = Stopwatch.GetElapsedTime(sortTimestamp).TotalMilliseconds;
 
-				ulong totalSize = 0;
-				await Parallel.ForEachAsync(enumerable.Skip(skip).Take(count), async (pair, token) =>
+				long fetchTimestamp = Stopwatch.GetTimestamp();
 				{
-					(DateTime _, BlobId blockMetadata) = pair;
-					Task<bool> blobExistsTask = _blobIndex.BlobExistsInRegionAsync(ns, blockMetadata, cancellationToken: token);
-					try
+					using TelemetrySpan fetchScope = _tracer.StartActiveSpan("list.blocks.fetch_metadata").SetAttribute("operation.name", "list.blocks.fetch_metadata");
+					fetchScope.SetAttribute("countRequested", selected.Count);
+
+					await Parallel.ForEachAsync(selected, async (pair, token) =>
 					{
-						await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata, cancellationToken: token);
-						byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
-						if (!await blobExistsTask)
+						(DateTime _, BlobId blockMetadata) = pair;
+						Task<bool> blobExistsTask = _blobIndex.BlobExistsInRegionAsync(ns, blockMetadata, cancellationToken: token);
+						try
 						{
-							// we got blob contents but the blob is reported to not exist in the index
-							// to recover we flag this block as not existing so that its content is uploaded again
-							return;
-						}
+							await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata, cancellationToken: token);
+							byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
+							if (!await blobExistsTask)
+							{
+								// we got blob contents but the blob is reported to not exist in the index
+								// to recover we flag this block as not existing so that its content is uploaded again
+								Interlocked.Increment(ref countIndexMismatch);
+								return;
+							}
 
-						CbObject o = new CbObject(b);
-						lock (writer)
+							CbObject o = new CbObject(b);
+								int objectSize = o.GetSize();
+								Interlocked.Add(ref payloadBytes, objectSize);
+							lock (writer)
+							{
+								writer.WriteObject(o);
+							}
+
+							Interlocked.Increment(ref countOfBlocksFound);
+						}
+						catch (BlobNotFoundException)
 						{
-							writer.WriteObject(o);
-
-							int objectSize = o.GetSize();
-							Interlocked.Add(ref totalSize, (ulong)objectSize);
+							// we are unable to return any block that doesn't exist, we do clean this up here so that it's not found next time
+							Interlocked.Increment(ref countMetadataMissing);
+							await _blockStore.DeleteBlockAsync(ns, blockMetadata);
 						}
-
-						Interlocked.Increment(ref countOfBlocksFound);
-					}
-					catch (BlobNotFoundException)
-					{
-						// we are unable to return any block that doesn't exist, we do clean this up here so that it's not found next time
-						await _blockStore.DeleteBlockAsync(ns, blockMetadata);
-					}
-				});
+					});
+				}
+				double fetchMs = Stopwatch.GetElapsedTime(fetchTimestamp).TotalMilliseconds;
 
 				scope.SetAttribute("countOfBlocksFound", countOfBlocksFound);
+				scope.SetAttribute("countMetadataMissing", countMetadataMissing);
+				scope.SetAttribute("countIndexMismatch", countIndexMismatch);
+				scope.SetAttribute("payloadBytes", payloadBytes);
+
+				if (countIndexMismatch != 0)
+				{
+					_logger.LogWarning("listBlocks for build {BuildId} in {Namespace} {Bucket} omitted {CountIndexMismatch} blocks from context {BlockContext} because the blob index reported their metadata blob as absent from this region", buildId, ns, bucket, countIndexMismatch, context.ToString());
+				}
+
+				// logged as well as traced because a single listBlocks call can produce more spans than the OTLP batch
+				// processors queue holds, in which case the tail of the trace is dropped and these numbers are the only
+				// record of where the time went
+				_logger.LogInformation("listBlocks for build {BuildId} in {Namespace} {Bucket} context {BlockContext}: considered {CountConsidered} index entries in {IndexMs} ms, sorted and selected {CountSelected} in {SortMs} ms, fetched metadata in {FetchMs} ms leaving {CountOfBlocksFound} blocks ({PayloadBytes} payload bytes), {CountMetadataMissing} missing metadata blobs deleted from the index, {CountIndexMismatch} dropped as absent from this region",
+					buildId, ns, bucket, context.ToString(), metadataBlobs.Count, indexMs, selected.Count, sortMs, fetchMs, countOfBlocksFound, payloadBytes, countMetadataMissing, countIndexMismatch);
 
 				return blocksFound;
 			}
@@ -2406,7 +2452,14 @@ namespace Jupiter.Controllers
 						Tracer.CurrentSpan.SetAttribute("response-length", responseObject.GetSize());
 						Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
 						Response.StatusCode = 200;
-						await Response.Body.WriteAsync(responseObject.ToByteArray());
+
+						byte[] payload = responseObject.ToByteArray();
+
+						using (TelemetrySpan writeScope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write"))
+						{
+							writeScope.SetAttribute("response-length", payload.Length);
+							await Response.Body.WriteAsync(payload);
+						}
 						return new EmptyResult();
 					}
 				case MediaTypeNames.Application.Json:
