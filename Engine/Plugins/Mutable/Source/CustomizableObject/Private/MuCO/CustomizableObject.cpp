@@ -3029,6 +3029,38 @@ TArray<uint8> UCustomizableObjectPrivate::BuildDerivedDataKey(FCompilationOption
 
 	// Texture Settings
 	{
+		static IConsoleVariable* const CVarGlobalTextureLODBias = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GlobalTextureLODBias"));
+		static IConsoleVariable* const CVarMaxTextureQualityLevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TextureGroup.MaxQualityLevel"));
+		static IConsoleVariable* const CVarTextureQualityLevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TextureGroup.QualityLevel"));
+		static IConsoleVariable* const CVarTextureQualitySettingsAffectEditor = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TextureQualitySettingsAffectEditor"));
+
+		if (CVarGlobalTextureLODBias)
+		{
+			int32 Value = CVarGlobalTextureLODBias->GetInt();
+			Ar << Value;
+		}
+
+		if (CVarTextureQualitySettingsAffectEditor)
+		{
+			bool bValue = CVarTextureQualitySettingsAffectEditor->GetBool();
+			Ar << bValue;
+
+			if (bValue)
+			{
+				if (CVarMaxTextureQualityLevel)
+				{
+					int32 Value = CVarMaxTextureQualityLevel->GetInt();
+					Ar << Value;
+				}
+
+				if (CVarTextureQualityLevel)
+				{
+					int32 Value = CVarTextureQualityLevel->GetInt();
+					Ar << Value;
+				}
+			}
+		}
+
 		SerializeTextureGroupSettingsForDDC(Ar, *Options.TargetPlatform);
 	}
 
