@@ -770,6 +770,9 @@ namespace uba
 				Bucket& bucket = it->second;
 				if (!bucket.needsSave || bucket.m_cacheEntryLookup.empty())
 					return;
+				SCOPED_WRITE_LOCK(bucket.activeUseLock, activeUseLock); // serialize against RunBucketMaintenance's exclusive save of the same bucket
+				if (!bucket.needsSave || bucket.m_cacheEntryLookup.empty())
+					return;
 				if (SaveBucket(bucket, temp))
 					bucket.needsSave = false;
 				else
