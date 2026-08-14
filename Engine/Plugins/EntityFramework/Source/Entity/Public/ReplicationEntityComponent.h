@@ -229,8 +229,15 @@ private:
 	 */
 	void OnEntityPostNetInit();
 	
-	/** Called on the client when a dynamic component owned by the entity is instantiated and has had all it's initial replicated properties applied. Can happen before or after the entity's PostNetInit */
+	//TODO: Deprecate this along with Entity.Net.AddComponentsInBatch
 	void OnDynamicComponentNetInit(verse::component* Component);
+
+	/** 
+	 * Called from NetEntityFactory::PostInitSubObjects. 
+	 * The newly instantiated components in the list have received their replicated properties but no OnReps has been triggered yet.
+	 * If the entity is also newly instantiated this is called before OnEntityPostNetInit.
+	 */
+	void OnComponentsNetInit(TArrayView<const TNotNull<component*>> NewComponents);
 
 	/** Keep a reference to this entity in the parent's replication_component. Then flag that it is stored there */
 	void StoreEntityInParent();
@@ -292,6 +299,7 @@ private:
 
 	/** Add a component in the entity (client only) */
 	bool RegisterComponentToEntity(verse::component* Component);
+	bool RegisterComponentsToEntity(TArrayView<const TNotNull<component*>> Components);
 
 	void RegisterTransformConnector();
 	void UnregisterTransformConnector();
@@ -301,8 +309,14 @@ private:
 
 	/** Find all VerseAssets owned by the entity and request to async load them before the entity can be Simulated.  */
 	bool PreloadAllAssets();
-	/** Find all VerseAssets of a specific component and request to async load them before the component be Simulated. */
-	bool PreloadComponentAssets(verse::component* Component);
+	
+	/** 
+	 * Find all VerseAssets of a set of component and queue an async load request to preload them before the components can start Simulating.
+	 * All the components in the set will be delayed from simulating even if one individual component is preloading.
+	 * This preserves the group relationship so we prevent inter-dependency problems between the components
+	 * @return True if a preloading request was queued. False if the components can be added immediately
+	 */
+	bool PreloadComponentsAssets(TArrayView<const TNotNull<component*>> Components);
 
 	/* Remove this subobject from the registry and all children he owns. Optionally returns the list of subobjects that have been removed */
 	void DestroySubObjectTreeOf(UObject* Parent, TArray<UObject*>& OutSubObjectsRemoved);

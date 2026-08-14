@@ -490,7 +490,7 @@ void replication_component::OnDynamicComponentNetInit(verse::component* Componen
 		return;
 	}
 
-	const bool bPreloading = PreloadComponentAssets(Component);
+	const bool bPreloading = PreloadComponentsAssets({Component});
 
 	// If no preloading needed, add the component to the entity immediately
 	if (!bPreloading)
@@ -504,54 +504,113 @@ void replication_component::OnDynamicComponentNetInit(verse::component* Componen
 	}
 }
 
+void replication_component::OnComponentsNetInit(TArrayView<const TNotNull<component*>> NewComponents)
+{
+	if (!bIsEntityNetInit)
+	{
+		// Add the components immediately as the preload request will be handled by OnEntityPostNetInit
+		RegisterComponentsToEntity(NewComponents);
+		return;
+	}
+
+	const bool bIsPreloading = PreloadComponentsAssets(NewComponents);
+
+	if (bIsPreloading)
+	{
+		return;
+	}
+
+	RegisterComponentsToEntity(NewComponents);
+}
+
 bool replication_component::RegisterComponentToEntity(verse::component* Component)
 {
+	//TODO: Deprecated function should be deleted along with Entity.Net.AddComponentsInBatch
 	const bool bWasAdded = Entity->AddComponentsNative({ Component });
 
 	// The component MUST be added or it will receive replicated data while eternally inactive.
 	if (UNLIKELY(!bWasAdded))
 	{
-		//TODO: Upgrade this to an error+ensure when current code hitting this is fixed
 		UE_LOGF(LogNetEntity, Warning, "%s failed to add component: %ls '(0x%p)' to entity: %ls '(0x%p)' in state: %ls", __FUNCTION__, *GetNameSafe(Component), Component, *GetNameSafe(Entity), Entity.Get().Get(), *UEnum::GetValueAsString(Entity->GetLifetimeState()));
-
-		//ensureMsgf(false, TEXT("Could not add component: %s to entity: %s. Replicated component will be stuck in limbo"), *GetNameSafe(Component), *GetNameSafe(Entity));
 	}
 
 	return bWasAdded;
 }
 
-bool replication_component::PreloadComponentAssets(verse::component* Component)
+bool replication_component::RegisterComponentsToEntity(TArrayView<const TNotNull<component*>> Components)
 {
+	const bool bWasAdded = Entity->AddComponentsNative(Components);
+
+	// The components MUST be added here or they will never be part of the entity.
+	if (UNLIKELY(!bWasAdded))
+	{
+		UE_LOGF(LogNetEntity, Error, "%s failed to add (%d) components to entity: %ls '(0x%p)' in state: %ls", __FUNCTION__, Components.Num(), *GetNameSafe(Entity), Entity.Get().Get(), *UEnum::GetValueAsString(Entity->GetLifetimeState()));
+
+		ensureMsgf(false, TEXT("Could not add components to entity: %s. The replicated components will be stuck in limbo"), *GetNameSafe(Entity));
+	}
+
+	return bWasAdded;
+}
+
+bool replication_component::PreloadComponentsAssets(TArrayView<const TNotNull<component*>> Components)
+ {
 	if (!bEnableNetAsyncLoading)
 	{
 		return false;
 	}
 
 	TWeakObjectPtr<entity> WeakEntity = Entity;
-	TWeakObjectPtr<component> WeakComponent = Component;
-	verse::Assets::FPreloadAssetsAsyncDelegate FinishedLoadingCallback = verse::Assets::FPreloadAssetsAsyncDelegate::CreateLambda([WeakEntity, WeakComponent](const EAsyncLoadingResult::Type InResult)
-	{
-		if (WeakEntity.IsValid() && WeakComponent.IsValid())
-		{
-			if (InResult != EAsyncLoadingResult::Succeeded)
-			{
-				UE_LOGF(LogNetEntity, Warning, "replication_component::OnDynamicComponentNetInit failed preloading assets for component: %ls in entity: %ls.", *WeakComponent->GetName(), *WeakEntity->GetName());
-			}
+	
+	TArray<TWeakObjectPtr<component>> WeakComponents;
+	WeakComponents.Reserve(Components.Num());
+	WeakComponents = Components;
 
-			// Avoid adding it twice and getting an error
-			if (WeakEntity->HasComponentOfType(WeakComponent->GetComponentKeyType()) == false)
+	verse::Assets::FPreloadAssetsAsyncDelegate FinishedLoadingCallback = verse::Assets::FPreloadAssetsAsyncDelegate::CreateLambda([WeakEntity, WeakComponents](const EAsyncLoadingResult::Type InResult)
+	{
+		// Make sure the entity is still valid by the time we received this callback
+		if (!WeakEntity.IsValid())
+		{
+			return;
+		}
+
+		UE_CLOGF(InResult != EAsyncLoadingResult::Succeeded, LogNetEntity, Warning, "replication_component::PreloadComponentsAssets failed preloading assets for entity: %ls.", *WeakEntity->GetName());
+
+		// Convert the valid components back into TNotNull
+		TArray<const TNotNull<component*>> LoadedComponents;
+		LoadedComponents.Reserve(WeakComponents.Num());
+
+		for(const TWeakObjectPtr<component>& WeakComponent : WeakComponents)
+		{
+			if (component* ValidComponent = WeakComponent.Get())
 			{
-				if (replication_component* RepComp = WeakEntity->GetComponentByType<replication_component>())
-				{
-					RepComp->RegisterComponentToEntity(WeakComponent.Get());
-				}
+				LoadedComponents.Emplace(ValidComponent);
+			}
+		}
+
+		UE_CLOGF(LoadedComponents.Num() != WeakComponents.Num(), LogNetEntity, Warning, "replication_component::PreloadComponentsAssets had invalid components when entity %ls received the loading callback", *WeakEntity->GetName());
+
+		if (LoadedComponents.Num())
+		{
+			if (replication_component* RepComp = WeakEntity->GetComponentByType<replication_component>())
+			{
+				RepComp->RegisterComponentsToEntity(LoadedComponents);
 			}
 		}
 	});
 
-	// No SkipLoaded, we need to make sure to reference all the assets the component needs so they are not GCed.
 	TArray<TObjectPtr<UVerseAssetPtr>> AssetsToPreload;
-	verse::Assets::CollectReferencedAssets(Component, AssetsToPreload);
+	for (component* Component : Components)
+	{
+		verse::Assets::CollectReferencedAssets(Component, AssetsToPreload);
+	}
+
+	if (AssetsToPreload.IsEmpty())
+	{
+		// We have no preloading to do, tell the caller by returning false
+		return false;
+	}
+	
+
 	return verse::Assets::PreloadAssets(AssetsToPreload, FinishedLoadingCallback);
 }
 

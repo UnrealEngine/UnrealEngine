@@ -69,6 +69,7 @@ public:
 	virtual void PostInstantiation(const FPostInstantiationContext& Context) override;
 
 	virtual void PostInit(const FPostInitContext& Context) override;
+	virtual void PostInitSubObjects(const FPostInitSubObjectsContext& Context) override;
 
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
 

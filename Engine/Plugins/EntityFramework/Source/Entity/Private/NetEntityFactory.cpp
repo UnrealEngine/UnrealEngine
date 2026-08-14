@@ -59,11 +59,20 @@ namespace UE::Net::Private
 		TEXT("When true, spatial entities are routed to the ParentRelevancyGrid filter so any ancestor entity stays net-relevant on a connection while one of its descendants is in scope. When false, falls back to the bridge's default spatial filter. Only affects entities registered after this changes."),
 		ECVF_Default);
 
+	//TODO: Temp until validated live
 	static bool bRemoveReplicatedChildEntityOnAttach = true;
 	static FAutoConsoleVariableRef CVarRemoveReplicatedChildEntityOnAttach(
 		TEXT("Entity.Net.RemoveReplicatedChildEntityOnAttach"),
 		bRemoveReplicatedChildEntityOnAttach,
 		TEXT("When a client starts replicating an entity, we remove any replicated children that came with the entity (ex: prefabs). Those children will only be added later when they themselves start replicating"),
+		ECVF_Default);
+
+	//TODO: Temp until validated live
+	static bool bAddComponentsInBatch = true;
+	static FAutoConsoleVariableRef CVarAddComponentsInBatch(
+		TEXT("Entity.Net.AddComponentsInBatch"),
+		bAddComponentsInBatch,
+		TEXT("When components are initialized on the client, add them to the entity in a single batch request. This allows co-dependencies to access the replicated instances instead of wrongly creating a new local instance."),
 		ECVF_Default);
 
 	// Temporary rollback switch until the reattach skip is validated live; remove once proven.
@@ -284,7 +293,14 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 
 		OnEntityInstantiated(EntityPtr);
 
-		return FInstantiateResult{ .Instance = EntityPtr };
+		FInstantiateResult InstantiateResult = FInstantiateResult { .Instance = EntityPtr };
+
+		if (UE::Net::Private::bAddComponentsInBatch)
+		{
+			InstantiateResult.Flags = EReplicationBridgeCreateNetRefHandleResultFlags::AlwaysNetInitSubObjectsBeforeRoot;
+		}
+		
+		return InstantiateResult;
 	}
 
 	// For dynamic entities, spawn a new one and attach it to it's parent
@@ -307,15 +323,15 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 
 	if (!EntityClass)
 	{
-		FInstantiateResult InstantiateResult;
+		FInstantiateResult ErrorResult;
 		if (UE_LOG_ACTIVE(LogNetEntity, Error))
 		{
 			const FString EntityClassReferenceStr = Bridge->DescribeObjectReference(EntityHeader->EntityClassReference, Context.ResolveContext);
 			UE_LOGF(LogNetEntity, Error, "%s Failed to find entity class from reference: %ls. Cannot instantiate entity with Handle: %ls",
 				__FUNCTION__, *EntityClassReferenceStr, *Context.Handle.ToString());
-			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Entity class not found. EntityClassReference: %s"), *EntityClassReferenceStr);
+			ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Entity class not found. EntityClassReference: %s"), *EntityClassReferenceStr);
 		}
-		return InstantiateResult;
+		return ErrorResult;
 	}
 
 	FName NewEntityName = EntityHeader->EntityName;
@@ -332,14 +348,14 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 
 	if (!EntityPtr)
 	{
-		FInstantiateResult InstantiateResult;
+		FInstantiateResult ErrorResult;
 		if (UE_LOG_ACTIVE(LogNetEntity, Error))
 		{
 			const FString EntityClassStr = GetNameSafe(EntityClass);
 			UE_LOGF(LogNetEntity, Error, "%s Could not spawn entity from class %ls. Cannot instantiate entity with Handle: %ls", __FUNCTION__, *EntityClassStr, *Context.Handle.ToString());
-			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Failed to spawn entity. EntityClass: %s"), *EntityClassStr);
+			ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Failed to spawn entity. EntityClass: %s"), *EntityClassStr);
 		}
-		return InstantiateResult;
+		return ErrorResult;
 	}
 
 	// We don't add the entity to it's parent until PostNetInit and any preloading is done.
@@ -347,6 +363,11 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 	FInstantiateResult Result;
 	Result.Instance = EntityPtr;
 	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
+
+	if (UE::Net::Private::bAddComponentsInBatch)
+	{
+		Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AlwaysNetInitSubObjectsBeforeRoot;
+	}
 
 	UE_LOGF(LogNetEntity, Verbose, "%s Spawned dynamic entity %ls with Handle: %ls (parented to %ls, found via %ls)", 
 		__FUNCTION__,
@@ -431,8 +452,59 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetEntityFactory::GetWorldInfo(con
 	return OutData;
 }
 
+void UNetEntityFactory::PostInitSubObjects(const FPostInitSubObjectsContext& Context)
+{
+	// New path that adds components together.
+	if (!UE::Net::Private::bAddComponentsInBatch)
+	{
+		return;
+	}
+
+	UE_LOGF(LogNetEntity, Verbose, "%s for %ls (0x%p) | %ls | %d new subobjects", __FUNCTION__, *GetNameSafe(Context.RootObjectInstance), Context.RootObjectInstance,
+		*Bridge->PrintObjectFromNetRefHandle(Context.RootObjectHandle), Context.NetInitSubObjects.Num());
+
+	verse::entity* Entity = Cast<verse::entity>(Context.RootObjectInstance);
+	if (!Entity)
+	{
+		ensureMsgf(false, TEXT("No entity instance attached to %s : 0x%p"), *Bridge->PrintObjectFromNetRefHandle(Context.RootObjectHandle), Context.RootObjectInstance);
+		return;
+	}
+
+	verse::replication_component* RepComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(Entity);
+	check(RepComponent);
+
+	TArray<const TNotNull<verse::component*>> ComponentsToAdd;
+	ComponentsToAdd.Reserve(Context.NetInitSubObjects.Num());
+
+	for (const UNetObjectFactory::FPostInitContext& NewSubObject : Context.NetInitSubObjects)
+	{
+		UE::Net::FNetRefHandle SubObjectHandle = NewSubObject.Handle;
+		if (verse::component* Component = Cast<verse::component>(Bridge->GetReplicatedObject(SubObjectHandle)))
+		{
+			// If the component is not part of the entity it needs to be manually added
+			if (!Component->IsInEntity())
+			{
+				ComponentsToAdd.Emplace(Component);
+
+				UE_LOGF(LogNetEntity, Verbose, "%s for %ls (0x%p) | Adding component: %ls (0x%p)", __FUNCTION__, *GetNameSafe(Context.RootObjectInstance), Context.RootObjectInstance, *GetNameSafe(Component), Component);
+			}
+		}
+	}
+
+	if (ComponentsToAdd.Num())
+	{
+		RepComponent->OnComponentsNetInit(ComponentsToAdd);
+	}
+}
+
 void UNetEntityFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated)
 {
+	// Old path that adds components one by one. Will be deprecated
+	if (UE::Net::Private::bAddComponentsInBatch)
+	{
+		return;
+	}
+
 	UE_LOGF(LogNetEntity, Verbose, "UNetEntityFactory::SubObjectCreatedFromReplication for %ls: created %ls", *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
 
 	if (verse::component* Component = Cast<verse::component>(Bridge->GetReplicatedObject(SubObjectCreated)))
