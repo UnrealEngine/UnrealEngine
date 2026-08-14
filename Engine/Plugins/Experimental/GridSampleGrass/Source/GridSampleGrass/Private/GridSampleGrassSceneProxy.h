@@ -229,7 +229,7 @@ struct FGridSampleGrassInteractor;
 enum class EGridSampleGrassDebugMode : int32
 {
 	Off = 0,
-	/** Tint by ring content: red LOD0, orange LOD1, yellow merged, blue cards. */
+	/** Tint by ring content: red clump, yellow merged, blue cards, dimmed with ring index. */
 	LodTint = 1,
 	/** Bypass the compute frustum cull. */
 	DisableCull = 4,
@@ -273,16 +273,15 @@ struct FGridSampleGrassClumpGeometry
 	TArray<uint16> Indices;
 };
 
-/** Mesh slots per type: 0 = LOD0, 1 = LOD1, then one merged aggregate per ring. */
-constexpr int32 GridSampleGrassMeshSlotLod0 = 0;
-constexpr int32 GridSampleGrassMeshSlotLod1 = 1;
-constexpr int32 GridSampleGrassMeshSlotFirstMerged = 2;
-constexpr int32 GridSampleGrassMeshSlotsPerType = GridSampleGrassMeshSlotFirstMerged + GridSampleGrassMaxRings;
+/** Slot 0 is the capture mesh, then one slot per ring. */
+constexpr int32 GridSampleGrassMeshSlotCapture = 0;
+constexpr int32 GridSampleGrassMeshSlotFirstRing = 1;
+constexpr int32 GridSampleGrassMeshSlotsPerType = GridSampleGrassMeshSlotFirstRing + GridSampleGrassMaxRings;
 
 namespace GridSampleGrassClumpMesh
 {
-	/** Deterministic for a given (type, LOD, footprint, seed). FootprintScale is ignored below LOD2. */
-	void Build(const FGridSampleGrassTypeDesc& Type, int32 Lod, float FootprintScale, uint32 Seed, FGridSampleGrassClumpGeometry& OutGeometry);
+	/** Lod only keys the blade layout, only Merged Clump Lod uses FootprintScale. */
+	void Build(const FGridSampleGrassTypeDesc& Type, int32 Lod, float FootprintScale, uint32 Seed, int32 TrianglesPerBlade, int32 BladesPerClump, FGridSampleGrassClumpGeometry& OutGeometry);
 }
 
 /** Wrapped in FVertexBuffer/FIndexBuffer so vertex streams can reference them. */
@@ -316,16 +315,10 @@ public:
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 	//~ End FPrimitiveSceneProxy Interface
 
-	/** Merged rings get a slot each, since they can merge by different amounts. */
+	/** Each ring owns a slot. */
 	int32 GetBinMeshSlot(const FGridSampleGrassBinInfo& Bin) const
 	{
-		const uint32 RingIndex = FMath::Min(Bin.RingIndex, (uint32)GridSampleGrassMaxRings - 1u);
-		switch (Config.RingContents[RingIndex])
-		{
-		case EGridSampleGrassRingContent::ClumpLod0: return GridSampleGrassMeshSlotLod0;
-		case EGridSampleGrassRingContent::MergedClump: return GridSampleGrassMeshSlotFirstMerged + (int32)RingIndex;
-		default: return GridSampleGrassMeshSlotLod1;
-		}
+		return RingMeshSlots[FMath::Min(Bin.RingIndex, (uint32)GridSampleGrassMaxRings - 1u)];
 	}
 
 	void AddComputePasses_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, TConstArrayView<FGridSampleGrassInteractor> Interactors, float DeltaSeconds);
@@ -357,7 +350,7 @@ public:
 		/** Clump radius plus the reach of a fully leaned blade tip. */
 		float MaxClumpExtentCm = 20.0f;
 		/** Per-ring content after quality tiers demote it. */
-		EGridSampleGrassRingContent RingContents[GridSampleGrassMaxRings] = { EGridSampleGrassRingContent::ClumpLod0 };
+		EGridSampleGrassRingContent RingContents[GridSampleGrassMaxRings] = { EGridSampleGrassRingContent::Clump };
 		/** First bin index each ring owns, so the shader needs no per-ring arithmetic. */
 		uint32 RingBinBases[GridSampleGrassMaxRings] = { 0 };
 		uint32 NumRings = 1;
@@ -372,6 +365,12 @@ public:
 		float RingFootprintScales[GridSampleGrassMaxRings] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		/** Authored per-ring override before defaulting; 0 means inherit the grass type's. */
 		float RingMergedFootprintOverrides[GridSampleGrassMaxRings] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		/** Triangle budget of the capture mesh. */
+		int32 CaptureTrianglesPerBlade = 1;
+		/** Per-ring triangle budget. */
+		int32 RingTrianglesPerBlade[GridSampleGrassMaxRings] = { 1, 1, 1, 1 };
+		/** Per-ring blade count after the unset fallback. 0 for card rings. */
+		int32 RingBladesPerClump[GridSampleGrassMaxRings] = { GridSampleGrassBladesPerClumpLod0, GridSampleGrassBladesPerClumpLod0, GridSampleGrassBladesPerClumpLod0, GridSampleGrassBladesPerClumpLod0 };
 		bool bAnyCardRing = false;
 		/** First card ring, or NumRings when there is none. */
 		uint32 FirstCardRing = 1;
@@ -381,6 +380,8 @@ public:
 
 private:
 	FConfig Config;
+	/** Mesh slot each ring draws with, unused for card rings. */
+	int32 RingMeshSlots[GridSampleGrassMaxRings] = { GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture };
 	FMaterialRelevance MaterialRelevance;
 	const FMaterialRenderProxy* BladeMaterialProxy = nullptr;
 	const FMaterialRenderProxy* ImpostorMaterialProxy = nullptr;

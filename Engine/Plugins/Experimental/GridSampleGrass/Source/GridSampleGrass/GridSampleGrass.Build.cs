@@ -22,5 +22,11 @@ public class GridSampleGrass : ModuleRules
 			"RHI",
 			"Renderer"
 		});
+
+		if (Target.bBuildEditor)
+		{
+			// GEditor's preview platform change delegate.
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }

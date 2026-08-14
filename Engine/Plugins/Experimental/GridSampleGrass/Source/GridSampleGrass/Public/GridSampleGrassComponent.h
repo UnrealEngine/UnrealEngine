@@ -31,7 +31,7 @@ public:
 
 	/** Half the width and depth of the grass rectangle in cm, measured out from this component. */
 	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ClampMin = 100.0))
-	FVector2D PlaneHalfExtentCm = FVector2D(1000.0, 1000.0);
+	FVector2D PlaneHalfExtentCm = FVector2D(10000.0, 10000.0);
 
 	/** Optional closed outline, grass grows inside it. The grass actor re-bakes when a drag ends; press Rebuild Coverage Mask when driving this component from elsewhere. */
 	UPROPERTY(EditAnywhere, Category = "Grass")
@@ -55,6 +55,7 @@ public:
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UPrimitiveComponent Interface
 

@@ -47,10 +47,9 @@ float3 CardShapeParams;
 #define GRIDSAMPLEGRASS_FLAG_DEFORMATION 2u
 
 // Ring content codes, matching EGridSampleGrassRingContent.
-#define GRIDSAMPLEGRASS_RING_CLUMP_LOD0 0u
-#define GRIDSAMPLEGRASS_RING_CLUMP_LOD1 1u
-#define GRIDSAMPLEGRASS_RING_MERGED     2u
-#define GRIDSAMPLEGRASS_RING_CARDS      3u
+#define GRIDSAMPLEGRASS_RING_CLUMP  0u
+#define GRIDSAMPLEGRASS_RING_MERGED 1u
+#define GRIDSAMPLEGRASS_RING_CARDS  2u
 
 float GridSampleGrassSelectFloat4(float4 V, uint Index)
 {

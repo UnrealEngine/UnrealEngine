@@ -3,11 +3,18 @@
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "GridSampleGrassRenderer.h"
 #include "GridSampleGrassSceneProxy.h"
 #include "ShaderCore.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "GridSampleGrassComponent.h"
+#include "UObject/UObjectIterator.h"
+#endif
 
 static TAutoConsoleVariable<int32> CVarGridSampleGrass(
 	TEXT("r.GridSampleGrass"),
@@ -20,7 +27,7 @@ static TAutoConsoleVariable<int32> CVarGridSampleGrass(
 static TAutoConsoleVariable<int32> CVarGridSampleGrassQuality(
 	TEXT("r.GridSampleGrass.Quality"),
 	3,
-	TEXT("Quality level for grid sample grass (0=lowest .. 3=highest). Scales grid resolution, ring distances, bin capacities and impostor atlas resolution, and drops ring 0 to the cheap clump on the lower tiers. Read when a component registers and its proxy is created."),
+	TEXT("Quality level for grid sample grass (0=lowest .. 3=highest). Scales grid resolution, ring distances, bin capacities and impostor atlas resolution, and demotes every clump ring one blade-detail step on the lower tiers. Read when a component registers and its proxy is created."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarGridSampleGrassDensityScale(
@@ -55,9 +62,10 @@ static TAutoConsoleVariable<int32> CVarGridSampleGrassForceRing(
 	TEXT("Debug: collapse every instance into ONE ring at all distances, instead of picking by distance.\n")
 	TEXT(" -1: off, rings picked by distance (default)\n")
 	TEXT("  0..3: the INDEX of the ring to use everywhere. What you get is whatever content you authored\n")
-	TEXT("        there - ClumpLod0, ClumpLod1, MergedClump or ImpostorCards - so to see merged geometry at\n")
-	TEXT("        all distances, pass the index of your MergedClump ring. The ring layout is logged when\n")
-	TEXT("        a proxy is created, at Verbose verbosity on LogGridSampleGrass.\n"),
+	TEXT("        there - Clump at its Clump Lod step, MergedClump or ImpostorCards - so to see merged\n")
+	TEXT("        geometry at all distances, pass the index of your MergedClump ring. The ring layout,\n")
+	TEXT("        with each ring's Clump Lod, blade count and triangle budget, is logged when a proxy is\n")
+	TEXT("        created, at Verbose verbosity on LogGridSampleGrass.\n"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarGridSampleGrassDebug(
@@ -65,7 +73,7 @@ static TAutoConsoleVariable<int32> CVarGridSampleGrassDebug(
 	0,
 	TEXT("Debug visualization for grid sample grass.\n")
 	TEXT(" 0: off\n")
-	TEXT(" 1: tint by ring content (red LOD0, orange LOD1, yellow merged, blue cards)\n")
+	TEXT(" 1: tint by ring content (red clump, yellow merged, blue cards), dimmed with ring index\n")
 	TEXT(" 4: disable the compute frustum cull - is a disappearance culling or emission?\n")
 	TEXT(" 9: seed gridmap + deformation gridmap + impostor atlas overlays at once"),
 	ECVF_RenderThreadSafe);
@@ -147,13 +155,49 @@ public:
 		{
 			AddShaderSourceDirectoryMapping(TEXT("/Plugin/GridSampleGrass"), FPaths::Combine(Plugin->GetBaseDir(), TEXT("Shaders")));
 		}
+#if WITH_EDITOR
+		// This module loads at PostConfigInit, so GEditor does not exist yet to subscribe to.
+		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGridSampleGrassModule::BindPreviewPlatformChanged);
+#endif
 	}
 
 	virtual void ShutdownModule() override
 	{
+#if WITH_EDITOR
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		if (GEditor)
+		{
+			GEditor->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
+		}
+#endif
 		// Drop the view extension here, not in static destruction after the renderer is gone.
 		FGridSampleGrassSceneRegistry::Get().ReleaseViewExtension_GameThread();
 	}
+
+#if WITH_EDITOR
+private:
+	void BindPreviewPlatformChanged()
+	{
+		if (GEditor)
+		{
+			PreviewPlatformChangedHandle = GEditor->OnPreviewShaderPlatformChanged().AddRaw(this, &FGridSampleGrassModule::OnPreviewPlatformChanged);
+		}
+	}
+
+	void OnPreviewPlatformChanged(EShaderPlatform)
+	{
+		for (UGridSampleGrassComponent* Component : TObjectRange<UGridSampleGrassComponent>())
+		{
+			if (Component->IsRegistered())
+			{
+				Component->ReregisterComponent();
+			}
+		}
+	}
+
+	FDelegateHandle PostEngineInitHandle;
+	FDelegateHandle PreviewPlatformChangedHandle;
+#endif
 };
 
 IMPLEMENT_MODULE(FGridSampleGrassModule, GridSampleGrass)

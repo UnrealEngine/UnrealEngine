@@ -3,6 +3,7 @@
 #include "GridSampleGrassComponent.h"
 
 #include "Components/SplineComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -105,10 +106,9 @@ static void RasterizeSignedDistance(
 
 FGridSampleGrassLodTuning::FGridSampleGrassLodTuning()
 {
-	Rings.Default.Rings.Add({ 400.0f, EGridSampleGrassRingContent::ClumpLod0 });
-	Rings.Default.Rings.Add({ 900.0f, EGridSampleGrassRingContent::ClumpLod1 });
-	Rings.Default.Rings.Add({ 1400.0f, EGridSampleGrassRingContent::ImpostorCards });
-	Rings.Default.Rings.Add({ 1800.0f, EGridSampleGrassRingContent::ImpostorCards });
+	Rings.Default.Rings.Add({ 300.0f, EGridSampleGrassRingContent::Clump, 0, GridSampleGrassBladesPerClumpLod0 });
+	Rings.Default.Rings.Add({ 600.0f, EGridSampleGrassRingContent::Clump, 1, 4 });
+	Rings.Default.Rings.Add({ 900.0f, EGridSampleGrassRingContent::MergedClump, 2, GridSampleGrassBladesPerClumpCheap, 1.5f });
 }
 
 bool FGridSampleGrassRingSet::Sanitize()
@@ -121,8 +121,23 @@ bool FGridSampleGrassRingSet::Sanitize()
 	}
 	if (Rings.IsEmpty())
 	{
-		Rings.Add({ 500.0f, EGridSampleGrassRingContent::ClumpLod0 });
+		Rings.Add({ 500.0f, EGridSampleGrassRingContent::Clump });
 		bChanged = true;
+	}
+	for (FGridSampleGrassRing& Ring : Rings)
+	{
+		if ((uint8)Ring.Content > (uint8)EGridSampleGrassRingContent::ImpostorCards)
+		{
+			UE_LOGF(LogGridSampleGrass, Warning, "Ring content %u is not a valid EGridSampleGrassRingContent (failed enum load or Blueprint data); falling back to Clump.", (uint32)Ring.Content);
+			Ring.Content = EGridSampleGrassRingContent::Clump;
+			bChanged = true;
+		}
+		const int32 ClampedLod = FMath::Clamp(Ring.ClumpLod, 0, 31);
+		bChanged |= ClampedLod != Ring.ClumpLod;
+		Ring.ClumpLod = ClampedLod;
+		const int32 ClampedBlades = (Ring.BladesPerClump > 0) ? FMath::Min(Ring.BladesPerClump, GridSampleGrassBladesPerClumpLod0) : GridSampleGrassDefaultBladesPerClump(Ring.Content, Ring.ClumpLod);
+		bChanged |= ClampedBlades != Ring.BladesPerClump;
+		Ring.BladesPerClump = ClampedBlades;
 	}
 	for (int32 Index = 1; Index < Rings.Num(); ++Index)
 	{
@@ -135,6 +150,11 @@ bool FGridSampleGrassRingSet::Sanitize()
 		if (Rings[Index].Content < Rings[Index - 1].Content)
 		{
 			Rings[Index].Content = Rings[Index - 1].Content;
+			bChanged = true;
+		}
+		if (Rings[Index].Content != EGridSampleGrassRingContent::ImpostorCards && Rings[Index - 1].Content != EGridSampleGrassRingContent::ImpostorCards && Rings[Index].ClumpLod < Rings[Index - 1].ClumpLod)
+		{
+			Rings[Index].ClumpLod = Rings[Index - 1].ClumpLod;
 			bChanged = true;
 		}
 	}
@@ -153,10 +173,22 @@ bool FGridSampleGrassRingSet::UsesImpostorCards() const
 	return false;
 }
 
+FName GridSampleGrassPlatform::GetEffectivePlatformName()
+{
+#if WITH_EDITOR
+	FName PreviewPlatformName;
+	if (GEngine && GEngine->GetPreviewPlatformName(PreviewPlatformName) && !PreviewPlatformName.IsNone())
+	{
+		return PreviewPlatformName;
+	}
+#endif
+	return FName(FPlatformProperties::IniPlatformName());
+}
+
 const FGridSampleGrassRingSet& FGridSampleGrassPerPlatformRings::GetRuntimeValue() const
 {
 	// Exact platform names only: group keys work in the editor but fall back to Default on device.
-	const FGridSampleGrassRingSet* Exact = PerPlatform.Find(FName(FPlatformProperties::IniPlatformName()));
+	const FGridSampleGrassRingSet* Exact = PerPlatform.Find(GridSampleGrassPlatform::GetEffectivePlatformName());
 	return Exact ? *Exact : Default;
 }
 
@@ -245,6 +277,30 @@ void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	// Fix an illegal ring list in place, so the panel shows what will actually render.
 	Tuning.Lod.Rings.SanitizeAll();
+	Tuning.Lod.MaxTrianglesPerBlade.Default = GridSampleGrassBladeTopology::SnapToPowerOfTwo(Tuning.Lod.MaxTrianglesPerBlade.Default);
+	for (TPair<FName, int32>& PlatformMax : Tuning.Lod.MaxTrianglesPerBlade.PerPlatform)
+	{
+		PlatformMax.Value = GridSampleGrassBladeTopology::SnapToPowerOfTwo(PlatformMax.Value);
+	}
+	const int32 SnappedRate = GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade));
+	Tuning.Lod.LodSimplifyRate = (Tuning.Lod.MaxTrianglesPerBlade.Default > 1) ? FMath::Min(SnappedRate, Tuning.Lod.MaxTrianglesPerBlade.Default) : 2;
+	const int32 SimplifyRate = Tuning.Lod.LodSimplifyRate;
+	auto ClampRingLods = [SimplifyRate](FGridSampleGrassRingSet& RingSet, int32 PlatformMaxTris)
+	{
+		// Floor at step 1 so blades still halve when the chain has only one step.
+		const int32 LastClumpLod = FMath::Max(GridSampleGrassBladeTopology::NumBladeLodLevels(PlatformMaxTris, SimplifyRate) - 1, 1);
+		for (FGridSampleGrassRing& Ring : RingSet.Rings)
+		{
+			Ring.ClumpLod = FMath::Min(Ring.ClumpLod, LastClumpLod);
+		}
+	};
+	ClampRingLods(Tuning.Lod.Rings.Default, Tuning.Lod.MaxTrianglesPerBlade.Default);
+	for (TPair<FName, FGridSampleGrassRingSet>& PlatformRings : Tuning.Lod.Rings.PerPlatform)
+	{
+		// Clamp each platform against its own max, not Default, or authored steps get lost.
+		const int32* PlatformMaxTris = Tuning.Lod.MaxTrianglesPerBlade.PerPlatform.Find(PlatformRings.Key);
+		ClampRingLods(PlatformRings.Value, PlatformMaxTris ? *PlatformMaxTris : Tuning.Lod.MaxTrianglesPerBlade.Default);
+	}
 	if (Tuning.GrassTypes.Num() > GridSampleGrassMaxTypes)
 	{
 		Tuning.GrassTypes.SetNum(GridSampleGrassMaxTypes);
@@ -254,6 +310,34 @@ void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	ImpostorMID = nullptr;
 	RebuildCoverageMask();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UGridSampleGrassComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	const FName ChangedProperty = PropertyChangedEvent.GetPropertyName();
+	const int32 EditedRing = PropertyChangedEvent.GetArrayIndex(TEXT("Rings"));
+	if (EditedRing >= 0 && (ChangedProperty == GET_MEMBER_NAME_CHECKED(FGridSampleGrassRing, ClumpLod) || ChangedProperty == GET_MEMBER_NAME_CHECKED(FGridSampleGrassRing, Content)))
+	{
+		Tuning.Lod.Rings.SanitizeAll();
+		auto FollowStepBladeCount = [EditedRing](FGridSampleGrassRingSet& RingSet)
+		{
+			if (!RingSet.Rings.IsValidIndex(EditedRing))
+			{
+				return;
+			}
+			FGridSampleGrassRing& Ring = RingSet.Rings[EditedRing];
+			if (Ring.BladesPerClump == GridSampleGrassBladesPerClumpLod0 || Ring.BladesPerClump == GridSampleGrassBladesPerClumpCheap)
+			{
+				Ring.BladesPerClump = GridSampleGrassDefaultBladesPerClump(Ring.Content, Ring.ClumpLod);
+			}
+		};
+		FollowStepBladeCount(Tuning.Lod.Rings.Default);
+		for (TPair<FName, FGridSampleGrassRingSet>& PlatformRings : Tuning.Lod.Rings.PerPlatform)
+		{
+			FollowStepBladeCount(PlatformRings.Value);
+		}
+	}
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 #endif
 
