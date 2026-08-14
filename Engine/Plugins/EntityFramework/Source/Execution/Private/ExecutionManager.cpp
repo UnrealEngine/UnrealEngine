@@ -62,14 +62,14 @@ static FAutoConsoleVariableRef CVarValidateExecutionGraphsOnRegistration(
 	TEXT("Force a validation of the execution graph when nodes are added/removed."),
 	ECVF_Default);
 
-static int32 GIncrementalNodeInserts = 0;
+static int32 GIncrementalNodeInserts = 1;
 static FAutoConsoleVariableRef CVarGIncrementalNodeInserts(
 	TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"),
 	GIncrementalNodeInserts,
 	TEXT("Attempt to insert registered execution nodes incrementally in the graph, avoid rebuilding the graph for all Register/Unregister calls. Read once at manager creation; set via ini or command line."),
 	ECVF_Default);
 
-static int32 GIncrementalNodeRemovals = 0;
+static int32 GIncrementalNodeRemovals = 1;
 static FAutoConsoleVariableRef CVarIncrementalNodeRemovals(
 	TEXT("EntityFrameWork.Execution.IncrementalNodeRemovals"),
 	GIncrementalNodeRemovals,
@@ -2223,14 +2223,20 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		return;
 	}
 
-	// Strategy A: no user deps, stage as singleton
-	// The Root auto-edge is preserved in the dep graph so signalability detection (which
-	// checks RunAfter.Num() == 0 to find head nodes) stays correct after materialisation.
-	// We simply don't assign the node to Root's subgraph yet; it lives in a staging singleton
-	// instead. At Execute() time, unmerged staging subgraphs mark Root's subgraph dirty so
-	// AssignSubGraphs re-floods and pulls them in with the correct topology.
-	if (TouchedSubGraphs.IsEmpty() ||
-		(TouchedSubGraphs.Num() == 1 && Root.IsConnected() && TouchedSubGraphs[0] == Root.UpdateNode->SubGraph && Deps.RunBefore.IsEmpty()))
+	// Strategy A: the node has no user deps (nothing at all, or only the Root auto-edge), so stage
+	// it as a singleton instead of inserting into Root's subgraph. The Root auto-edge stays in the
+	// dep graph so head detection (RunAfter.Num() == 0) works after materialisation; a singleton
+	// still staged at Execute() time dirties Root's subgraph and the re-flood pulls it in.
+	//
+	// "Only the Root auto-edge" must be tested against the dependency NODE (is it Root itself?),
+	// never the touched graph (is it Root's subgraph?). A real dependency merely sharing Root's
+	// subgraph would otherwise qualify, detaching this node from its dependency's graph and
+	// skipping the dirty-graph guard below; a later merge could then commit a clean subgraph
+	// whose dep edge points into the dirty set, breaking AssignSubGraphs' self-containment
+	// invariant (the Node.SubGraph == Graph assert).
+	const bool bOnlyRootAutoEdge = Root.IsConnected() && Deps.RunBefore.IsEmpty() &&
+		Deps.RunAfter.Num() == 1 && Deps.RunAfter.Contains(Root.UpdateNode);
+	if (TouchedSubGraphs.IsEmpty() || bOnlyRootAutoEdge)
 	{
 		TUniquePtr<FExecutionSubGraph> NewGraph = MakeUnique<FExecutionSubGraph>();
 		FExecutionSubGraph* Graph = NewGraph.Get();
@@ -2244,20 +2250,15 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		return;
 	}
 
-	// Strategy E guard: any touched subgraph already dirty
-	// Don't try to insert incrementally into a subgraph that is queued for full rebuild;
-	// let ReOrderNodesAndBreakCycles handle everything together.
-	// ALL touched subgraphs must be marked dirty, not just the one that triggered the guard.
-	// If only the triggering subgraph is dirtied, this node is left with SubGraph == nullptr
-	// while its deps in other touched subgraphs keep their SubGraph pointers, causing a
-	// flood-fill conflict in AssignSubGraphs.
+	// Strategy E guard: a touched subgraph is already queued for full rebuild, so don't insert
+	// incrementally. Dirty ALL touched subgraphs - leaving some clean would strand this node
+	// unassigned (SubGraph == nullptr) next to placed deps, a flood-fill conflict - and let
+	// ReOrderNodesAndBreakCycles handle everything together.
 	//
-	// Exception: when multiple graphs are touched (Strategy D path), a dirty staging graph is
-	// not grounds for the guard: D1 always materialises staging graphs in-place, so their
-	// bNeedReorder is resolved as part of the merge. Exempting them avoids unnecessarily
-	// dirtying the clean, fully-built graphs they share deps with.
-	// When only one graph is touched (Strategy B/C path), Strategy D never runs, so a dirty
-	// staging graph must still trigger the guard and let AssignSubGraphs handle the rebuild.
+	// Dirty STAGING graphs are exempt, but only on the multi-graph path: Strategy D materialises
+	// them in-place, resolving their bNeedReorder as part of the merge, so tripping the guard
+	// would needlessly dirty the clean graphs they share deps with. On the single-graph path
+	// Strategy D never runs, so a dirty staging graph must still trip the guard.
 	const bool bMultipleGraphs = TouchedSubGraphs.Num() > 1;
 	for (FExecutionSubGraph* Graph : TouchedSubGraphs)
 	{
