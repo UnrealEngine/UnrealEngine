@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
