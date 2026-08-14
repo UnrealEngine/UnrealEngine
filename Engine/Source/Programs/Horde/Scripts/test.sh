@@ -3,9 +3,24 @@
 
 export UE_DOTNET_VERSION=net10.0
 
-# Start Redis and MongoDB in the background for tests to use
+# Start Redis and MongoDB in the background for tests to use. The Dockerfile mounts
+# mongoRootDir as tmpfs for this build step, so durability only adds overhead here.
 redis-server --save "" --appendonly no --daemonize yes --databases 3000 || exit 1
-mongod --noauth --quiet --fork --dbpath /tmp/mongodb --logpath /tmp/mongod.log || exit 1
+mongoRootDir=/tmp/mongodb
+mongoDbDir="$mongoRootDir/db"
+mkdir -p "$mongoDbDir"
+mongod \
+	--noauth \
+	--quiet \
+	--fork \
+	--dbpath "$mongoDbDir" \
+	--logpath "$mongoRootDir/mongod.log" \
+	--syncdelay 0 \
+	--journalCommitInterval 500 \
+	--setParameter diagnosticDataCollectionEnabled=false \
+	--setParameter storageEngineConcurrentReadTransactions=128 \
+	--setParameter storageEngineConcurrentWriteTransactions=128 \
+	|| exit 1
 
 testProjects=(
 	"Source/Programs/Shared/EpicGames.BuildGraph.Tests/EpicGames.BuildGraph.Tests.csproj"

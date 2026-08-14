@@ -47,9 +47,11 @@ COPY Engine/Source/Programs/Horde/HordeServer.Tests/ Source/Programs/Horde/Horde
 COPY Engine/Source/Programs/Horde/HordeServer.Tests.Shared/ Source/Programs/Horde/HordeServer.Tests.Shared/
 COPY Engine/Source/Programs/Horde/Scripts/test.sh Source/Programs/Horde/Scripts/test.sh
 
-# Run tests
+# Run tests. MongoDB uses this BuildKit tmpfs for its database and logs; nothing from the
+# ephemeral test database is persisted into the build layer.
 ARG code_coverage
-RUN bash Source/Programs/Horde/Scripts/test.sh
+RUN --mount=type=tmpfs,target=/tmp/mongodb,size=4294967296 \
+	bash Source/Programs/Horde/Scripts/test.sh
 
 # Remove native libs not used on Linux x86_64
 RUN rm -rf /app/out/runtimes/osx* && \
