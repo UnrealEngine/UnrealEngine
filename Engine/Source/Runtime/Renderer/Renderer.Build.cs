@@ -47,6 +47,7 @@ public class Renderer : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AutoRTFM",
 				"CoreUObject",
 				"ApplicationCore",
 				"RenderCore",
