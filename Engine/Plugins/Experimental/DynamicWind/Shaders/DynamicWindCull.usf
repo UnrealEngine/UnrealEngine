@@ -28,6 +28,8 @@ uint4    ExternalLevelInfo[DYNAMIC_WIND_MAX_EXTERNAL_LEVEL_INFO];
 float4x4 ExternalWorldToVolumeUV[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES];
 uint4    ExternalResolution[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES];  // xyz = cell resolution, w = level count
 uint     NumExternalVolumes;
+uint4    ExternalVolumeRefineInfo[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES]; // x = per-volume refinement floor
+uint     ExternalVolumeMaxBlocksToWalk;  // per-level block budget; exceeding it keeps the test conservative
 #endif
 
 uint NumCullSpheres;
@@ -75,7 +77,8 @@ void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
 		if (DynamicWindBoxTouchesExternalVolume(
 				ExternalPackedOccupancy, ExternalLevelInfo, ExternalIndex * DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS,
 				ExternalWorldToVolumeUV[ExternalIndex], ChunkCenterWS, LocalExtent,
-				ExternalResolution[ExternalIndex].xyz, ExternalResolution[ExternalIndex].w))
+				ExternalResolution[ExternalIndex].xyz, ExternalResolution[ExternalIndex].w,
+				ExternalVolumeRefineInfo[ExternalIndex].x, ExternalVolumeMaxBlocksToWalk))
 		{
 			bOverlapsAny = true;
 			break;
@@ -191,7 +194,8 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 		if (DynamicWindBoxTouchesExternalVolume(
 				ExternalPackedOccupancy, ExternalLevelInfo, ExternalIndex * DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS,
 				ExternalWorldToVolumeUV[ExternalIndex], InstanceCenterWS, InstanceExtentWS,
-				ExternalResolution[ExternalIndex].xyz, ExternalResolution[ExternalIndex].w))
+				ExternalResolution[ExternalIndex].xyz, ExternalResolution[ExternalIndex].w,
+				ExternalVolumeRefineInfo[ExternalIndex].x, ExternalVolumeMaxBlocksToWalk))
 		{
 			bHit = true;
 			break;

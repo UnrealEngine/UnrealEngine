@@ -168,6 +168,13 @@ struct FDynamicWindSimulationGroupData
 	float TipFrequencyScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideFlutterFrequencyScale = false;
+
+	/** Scales the vortex-shedding flutter frequency for this group, as a multiple of each bone's natural frequency. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideFlutterFrequencyScale", ClampMin="0.0", ClampMax="12.0", UIMin="1.0", UIMax="8.0", Delta="0.1"))
+	float FlutterFrequencyScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideTipFalloffPower = false;
 
 	/** Power curve on every Base → Tip lerp (Frequency, SettlingTime, MaxBend). >1 reaches tip values earlier
@@ -190,20 +197,20 @@ struct FDynamicWindSimulationGroupData
 	float TipSettlingTimeScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideBaseMaxBend = false;
+	bool bOverrideBaseMaxBendAngle = false;
 
-	/** Total bend budget for this group's whole chain at its anchor, in radians end to end (1.57 = 90 deg).
-	 *  Applies to trunk and branch groups alike. Divided per bone by the chain's arc length when runtime
-	 *  bone data is written, so it is independent of chain length and bone count. 0 = rigid. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseMaxBend", ClampMin="0.0", ClampMax="3.0"))
-	float BaseMaxBend = 2.0f;
+	/** Total bend budget for this group's whole chain at its anchor, in degrees end to end. Runtime
+	 *  converts to radians and divides it per bone by the chain's arc length, so it is independent of
+	 *  chain length and bone count. Applies to trunk and branch groups alike. 0 = rigid. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseMaxBendAngle", ClampMin="0.0", ClampMax="360.0", UIMin="0.0", UIMax="360.0"))
+	float BaseMaxBendAngle = 90.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideTipMaxBend = false;
+	bool bOverrideTipMaxBendAngle = false;
 
-	/** Same budget at the chain tip, in radians end to end. Tips can usually bend further than the anchor. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipMaxBend", ClampMin="0.0", ClampMax="3.0"))
-	float TipMaxBend = 2.0f;
+	/** Same budget at the chain tip, in degrees end to end. Tips can usually bend further than the anchor. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipMaxBendAngle", ClampMin="0.0", ClampMax="360.0", UIMin="0.0", UIMax="360.0"))
+	float TipMaxBendAngle = 90.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideLengthFrequencyVariation = false;
@@ -213,25 +220,6 @@ struct FDynamicWindSimulationGroupData
 	 *  height, since an unforked trunk's path length is near-constant along it. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideLengthFrequencyVariation", ClampMin="0.0", ClampMax="3.0"))
 	float LengthFrequencyVariation = 0.5f;
-
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideFlutterFrequency = false;
-
-	/** Vortex-shedding flutter frequency for this group, as a multiple of each bone's natural
-	 *  frequency. The flutter oscillator resonates at natural × this value (scaled further by
-     *  the wind-frequency ramp); the shedding force drives it there. >1 gives fast shimmer above
-     *  the slow sway, <1 is slower. Different foliage types can shimmer at different rates. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideFlutterFrequency", ClampMin="0.0", ClampMax="12.0", UIMin="1.0", UIMax="8.0", Delta="0.1"))
-	float FlutterFrequency = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideUseHardBendClamp = false;
-
-	/** When true, bend magnitude on bones in this group is projected to MaxBendAngle at
-	 *  the end of every integration step. When false, only the penalty spring constrains
-	 *  bend and transient overshoots past MaxBendAngle are possible. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideUseHardBendClamp"))
-	bool bUseHardBendClamp = true;
 
 	/** Overall wind-response multiplier for this group. Scales the force directly. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(ClampMin="0.0", UIMin="0.1", UIMax="4.0"))
@@ -365,7 +353,7 @@ public:
 	/** Maximum simultaneously-active wind tracks for ISKMs of this skeletal mesh. Only
 	 *  consulted when bOverrideMaxActiveInstances is true. Sized at first registration;
 	 *  live changes do not resize existing GPU pools. */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(ClampMin="1", ClampMax="1024", EditCondition="bOverrideMaxActiveInstances"))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(ClampMin="1", EditCondition="bOverrideMaxActiveInstances"))
 	int32 MaxActiveInstances = 256;
 
 	/** Per-mesh override: when true, MinActiveInstances below is used instead of the

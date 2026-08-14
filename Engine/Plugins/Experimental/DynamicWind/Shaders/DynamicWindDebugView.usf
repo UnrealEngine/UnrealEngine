@@ -6,6 +6,7 @@
 #include "/Engine/Private/Visualization.ush"
 
 #include "/Plugin/DynamicWind/Shared/DynamicWindCommon.h"
+#include "/Plugin/DynamicWind/DynamicWindOccupancyCommon.ush"
 
 // ---------------------------------------------------------------------------
 // Shared pixel shader — passthrough vertex colour.
@@ -147,6 +148,89 @@ void DebugArrowVS(
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
 	OutColor = float4(ColorMapTurbo(NormalizedMagnitude), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Occupancy view — a selected level from an external volume's packed bitmask
+// ---------------------------------------------------------------------------
+//   A wireframe box per occupied cell across the selected level, unpacked with the same block and bit
+//   helpers as the cull's occupancy query, so what is drawn is what the cull tests. Clear cells collapse
+//   to a degenerate line in the vertex shader, which keeps sparse masks cheap to draw without a readback.
+//   Boxes are placed with the volume's own UV -> world transform, so they agree with the volume arrows.
+//   The level comes from the debug occupancy-level CVar; it is not the cull's refinement walk.
+// ---------------------------------------------------------------------------
+
+StructuredBuffer<uint> OccupancyBits;
+float4x4 OccupancyVolumeUVToWorld;
+uint3    OccupancyVolumeResolution;   // level-0 cells
+uint3    OccupancyBlockDimensions;    // blocks at the drawn level
+uint     OccupancyLevelOffset;        // absolute uint offset of the drawn level
+uint     OccupancyLevel;
+float    OccupancyLevelFraction;
+uint3    OccupancyLevelResolution;    // cells per axis at the drawn level
+uint     OccupancyNumCells;
+float    OccupancyCellScale;
+
+// Wireframe box per occupied cell. One line list of twelve edges per cell; a cell whose bit is clear
+// emits a degenerate edge off-screen rather than being skipped on the CPU, so no readback is needed.
+void OccupancyVolumeVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	// Corner index bits are (x, y, z); each pair is one of the twelve box edges.
+	const uint2 BoxEdges[12] =
+	{
+		uint2(0u, 1u), uint2(2u, 3u), uint2(4u, 5u), uint2(6u, 7u),   // along x
+		uint2(0u, 2u), uint2(1u, 3u), uint2(4u, 6u), uint2(5u, 7u),   // along y
+		uint2(0u, 4u), uint2(1u, 5u), uint2(2u, 6u), uint2(3u, 7u),   // along z
+	};
+
+	const uint CellIndex   = VertexId / 24u;
+	const uint LocalVertex = VertexId % 24u;
+
+	const uint3 Cell = uint3(
+		CellIndex % OccupancyLevelResolution.x,
+		(CellIndex / OccupancyLevelResolution.x) % OccupancyLevelResolution.y,
+		CellIndex / (OccupancyLevelResolution.x * OccupancyLevelResolution.y));
+
+	const uint3 BlockCoord = DynamicWindOccupancyBlockCoord(Cell);
+
+	bool bOccupied = CellIndex < OccupancyNumCells && all(BlockCoord < OccupancyBlockDimensions);
+	if (bOccupied)
+	{
+		const uint Packed = OccupancyBits[OccupancyLevelOffset + DynamicWindOccupancyBlockIndex(BlockCoord, OccupancyBlockDimensions)];
+		bOccupied = (Packed & (1u << DynamicWindOccupancyBitIndex(Cell))) != 0u;
+	}
+
+	if (!bOccupied)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	// Cell bounds in level-0 cells, clipped by the volume so a trailing partial cell does not overhang,
+	// then normalised into the volume's UV space.
+	const uint  CellSpan = 1u << OccupancyLevel;
+	const float3 MinCell = float3(Cell * CellSpan);
+	const float3 MaxCell = float3(min((Cell + 1u) * CellSpan, OccupancyVolumeResolution));
+	const float3 InvResolution = 1.0f / float3(OccupancyVolumeResolution);
+	const float3 CentreUVW = 0.5f * (MinCell + MaxCell) * InvResolution;
+	const float3 HalfSizeUVW = 0.5f * (MaxCell - MinCell) * InvResolution * OccupancyCellScale;
+
+	const uint2 Edge = BoxEdges[LocalVertex / 2u];
+	const uint  CornerBits = ((LocalVertex & 1u) != 0u) ? Edge.y : Edge.x;
+	const float3 CornerSign = float3(uint3(CornerBits & 1u, (CornerBits >> 1u) & 1u, (CornerBits >> 2u) & 1u)) * 2.0f - 1.0f;
+
+	const float3 VolumeUVW = CentreUVW + HalfSizeUVW * CornerSign;
+	const float3 WorldPosition = mul(float4(VolumeUVW, 1.0f), OccupancyVolumeUVToWorld).xyz;
+	const float3 TranslatedWorldPosition = DFFastToTranslatedWorld(DFPromote(WorldPosition), ResolvedView.PreViewTranslation);
+
+	OutPosition = mul(float4(TranslatedWorldPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(ColorMapTurbo(OccupancyLevelFraction), 1.0f);
 }
 
 // ---------------------------------------------------------------------------

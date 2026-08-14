@@ -10,6 +10,13 @@
 
 class FDynamicWindTransformProvider;
 
+/**
+ * True while the occupancy overlay is on. The provider polls this to decide whether the external-volume
+ * occupancy mask has to survive past the simulation passes: the overlay draws during post processing, so
+ * a transient mask would already be gone by then.
+ */
+bool IsDynamicWindDebugOccupancyViewEnabled();
+
 class FDynamicWindDebugViewExtension : public FSceneViewExtensionBase
 {
 public:
@@ -34,6 +41,8 @@ private:
 	void RenderForceArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 	void RenderVolumeArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 	void RenderInstanceRings(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
+
+	void RenderExternalOccupancyVolume(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 	void RenderFocusBoneGizmos(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider);
 
 	inline static TSharedPtr<FDynamicWindDebugViewExtension, ESPMode::ThreadSafe> Instance;

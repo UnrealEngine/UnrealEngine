@@ -132,6 +132,22 @@ public:
 	{
 		return DebugBoneDataBuffer.Register(GraphBuilder);
 	}
+
+	TRefCountPtr<FRDGPooledBuffer> GetDebugExternalOccupancyPooledBuffer() const
+	{
+		return DebugExternalOccupancyBuffer;
+	}
+
+	FRDGBufferRef RegisterDebugExternalOccupancyBuffer(FRDGBuilder& GraphBuilder) const
+	{
+		if (!DebugExternalOccupancyBuffer.IsValid())
+		{
+			return nullptr;
+		}
+
+		FRDGBufferRef Buffer = GraphBuilder.FindExternalBuffer(DebugExternalOccupancyBuffer.GetReference());
+		return Buffer != nullptr ? Buffer : GraphBuilder.RegisterExternalBuffer(DebugExternalOccupancyBuffer);
+	}
 #endif
 
 	struct FDebugAssetDesc
@@ -351,10 +367,43 @@ private:
 	/** Total size of the shared occupancy buffer across all volumes, accumulated as their layouts resolve. */
 	uint32 ExternalOccupancyUints = 0;
 
-	// Both cull passes declare the same external-occupancy block. Slots with no volume are padded with
-	// degenerate values so a stale index can never resolve to another volume's bits.
+#if UE_ENABLE_DEBUG_DRAWING
+	TRefCountPtr<FRDGPooledBuffer> DebugExternalOccupancyBuffer;
+#endif
+
+	static uint32 ComputeRefineLevelFloor(
+		const FMatrix44f& WorldToVolumeUV,
+		const FIntVector& Resolution,
+		uint32 NumLevels,
+		float TargetWorldSize)
+	{
+		if (NumLevels == 0u || TargetWorldSize <= 0.0f)
+		{
+			return 0u;
+		}
+
+		const int32 AxisResolution[3] = { Resolution.X, Resolution.Y, Resolution.Z };
+		float WidestCellWorldSize = 0.0f;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			const FVector3f Column(
+				WorldToVolumeUV.M[0][Axis], WorldToVolumeUV.M[1][Axis], WorldToVolumeUV.M[2][Axis]);
+
+			const float UVPerWorldUnit = Column.Size() * float(FMath::Max(AxisResolution[Axis], 1));
+			WidestCellWorldSize = FMath::Max(
+				WidestCellWorldSize, 1.0f / FMath::Max(UVPerWorldUnit, UE_KINDA_SMALL_NUMBER));
+		}
+
+		const int32 Level = FMath::FloorToInt(FMath::Log2(TargetWorldSize / WidestCellWorldSize));
+		return uint32(FMath::Clamp(Level, 0, int32(NumLevels) - 1));
+	}
+
 	template <typename TParameters>
-	void SetDynamicWindExternalOccupancyParameters(TParameters& Parameters, bool bExternalVolumeCull) const
+	void SetDynamicWindExternalOccupancyParameters(
+		TParameters& Parameters,
+		bool bExternalVolumeCull,
+		float RefineCellSizeMeters,
+		uint32 ExternalVolumeMaxBlocksToWalk) const
 	{
 		for (int32 VolumeIndex = 0; VolumeIndex < DynamicWindMaxExternalVolumes; ++VolumeIndex)
 		{
@@ -363,6 +412,13 @@ private:
 				: nullptr;
 
 			Parameters.ExternalWorldToVolumeUV[VolumeIndex] = Volume != nullptr ? Volume->WorldToVolumeUV : FMatrix44f::Identity;
+			Parameters.ExternalVolumeRefineInfo[VolumeIndex] = FUintVector4(
+				Volume != nullptr
+					? ComputeRefineLevelFloor(
+						Volume->WorldToVolumeUV, Volume->Resolution, Volume->NumOccupancyLevels,
+						RefineCellSizeMeters * 100.0f)
+					: 0u,
+				0u, 0u, 0u);
 			Parameters.ExternalResolution[VolumeIndex] = Volume != nullptr
 				? FUintVector4(uint32(Volume->Resolution.X), uint32(Volume->Resolution.Y), uint32(Volume->Resolution.Z), Volume->NumOccupancyLevels)
 				: FUintVector4(1, 1, 1, 0);
@@ -375,7 +431,10 @@ private:
 			}
 		}
 
-		Parameters.NumExternalVolumes = bExternalVolumeCull ? uint32(ExternalVolumes.Num()) : 0u;
+		Parameters.NumExternalVolumes = bExternalVolumeCull
+			? FMath::Min<uint32>(uint32(ExternalVolumes.Num()), uint32(DynamicWindMaxExternalVolumes))
+			: 0u;
+		Parameters.ExternalVolumeMaxBlocksToWalk = ExternalVolumeMaxBlocksToWalk;
 	}
 
 	uint64 LastSimulatedFrameNumber = 0u;

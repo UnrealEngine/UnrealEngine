@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindProvider.h"
+#include "DynamicWindDebugView.h"
 #include "DynamicWindTracksHUD.h"
 #include "DynamicWindData.h"
 #include "DynamicWindSkeletalData.h"
@@ -272,6 +273,23 @@ TAutoConsoleVariable<float> CVarDynamicWindExternalVolumeSpeedThreshold(
 	3.0f,
 	TEXT("Speed in m/s at or above which an external volume cell counts as windy for promotion culling. ")
 	TEXT("Raise to ignore faint residual wind and promote fewer instances."),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindExternalVolumeRefineCellSize(
+	TEXT("DynamicWind.ExternalVolume.RefineCellSize"),
+	1.0f,
+	TEXT("Occupancy cell size in meters to refine promotion culling down to. The level is derived per volume ")
+	TEXT("from its own transform and resolution, so this is independent of how a volume is authored. ")
+	TEXT("0 refines as far as the pyramid allows; a value above the volume's extent reproduces the old ")
+	TEXT("single-level test."),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
+TAutoConsoleVariable<int32> CVarDynamicWindExternalVolumeMaxBlocksToWalk(
+	TEXT("DynamicWind.ExternalVolume.MaxBlocksToWalk"),
+	64,
+	TEXT("Maximum occupancy blocks tested at one level. Exceeding this limit keeps the cull conservative."),
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
@@ -2202,6 +2220,8 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalResolution, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER(uint32, NumExternalVolumes)
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalVolumeRefineInfo, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, ExternalVolumeMaxBlocksToWalk)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
@@ -2242,6 +2262,8 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalResolution, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER(uint32, NumExternalVolumes)
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalVolumeRefineInfo, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, ExternalVolumeMaxBlocksToWalk)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
@@ -2472,11 +2494,26 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	const bool bHasExternalOccupancy = ExternalOccupancyUints > 0u;
 
 	FRDGBufferRef ExternalOccupancyRDG = nullptr;
+
+#if UE_ENABLE_DEBUG_DRAWING
+	const bool bKeepOccupancyForDebug = bHasExternalOccupancy && IsDynamicWindDebugOccupancyViewEnabled();
+#endif
+
 	if (bHasExternalOccupancy)
 	{
-		ExternalOccupancyRDG = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ExternalOccupancyUints),
-			TEXT("DynamicWind.ExternalOccupancy"));
+		const FRDGBufferDesc ExternalOccupancyDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ExternalOccupancyUints);
+		ExternalOccupancyRDG = GraphBuilder.CreateBuffer(ExternalOccupancyDesc, TEXT("DynamicWind.ExternalOccupancy"));
+
+#if UE_ENABLE_DEBUG_DRAWING
+		if (bKeepOccupancyForDebug)
+		{
+			DebugExternalOccupancyBuffer = GraphBuilder.ConvertToExternalBuffer(ExternalOccupancyRDG);
+			GraphBuilder.AddPostExecuteCallback([this]()
+			{
+				DebugExternalOccupancyBuffer.SafeRelease();
+			});
+		}
+#endif
 
 		const float SpeedThresholdMetersPerSecond = FMath::Max(CVarDynamicWindExternalVolumeSpeedThreshold.GetValueOnRenderThread(), 0.0f);
 
@@ -3106,6 +3143,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		{
 			FInstanceHierarchyParameters InstanceHierarchyParameters = SceneCullingRenderer->GetShaderParameters(GraphBuilder);
 			const uint32 NumAllocatedChunks = uint32(InstanceHierarchyParameters.NumAllocatedChunks);
+			const float RefineCellSizeMeters = FMath::Max(CVarDynamicWindExternalVolumeRefineCellSize.GetValueOnRenderThread(), 0.0f);
+			const uint32 ExternalVolumeMaxBlocksToWalk = uint32(FMath::Max(CVarDynamicWindExternalVolumeMaxBlocksToWalk.GetValueOnRenderThread(), 1));
 
 			ChunkWorkQueueRDG = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(NumAllocatedChunks, 1u)),
@@ -3124,7 +3163,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ChunkPassParameters->ChunkIndirectArgs = GraphBuilder.CreateUAV(ChunkIndirectArgsRDG, PF_R32_UINT);
 				ChunkPassParameters->NumCullSpheres    = NumCullSpheres;
 				ChunkPassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
-				SetDynamicWindExternalOccupancyParameters(*ChunkPassParameters, bExternalVolumeCull);
+				SetDynamicWindExternalOccupancyParameters(
+					*ChunkPassParameters,
+					bExternalVolumeCull,
+					RefineCellSizeMeters,
+					ExternalVolumeMaxBlocksToWalk);
 
 				FDynamicWindChunkCullCS::FPermutationDomain ChunkCullPermutation;
 				ChunkCullPermutation.Set<FDynamicWindChunkCullCS::FExternalVolumeCullDim>(bExternalVolumeCull);
@@ -3150,7 +3193,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			InstancePassParameters->NumCullSpheres            = NumCullSpheres;
 			InstancePassParameters->MaxVisibleInstances       = MaxVisibleInstances;
 			InstancePassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
-			SetDynamicWindExternalOccupancyParameters(*InstancePassParameters, bExternalVolumeCull);
+			SetDynamicWindExternalOccupancyParameters(
+				*InstancePassParameters,
+				bExternalVolumeCull,
+				RefineCellSizeMeters,
+				ExternalVolumeMaxBlocksToWalk);
 
 			const bool bUseDeformingHint = CVarDynamicWindCullUseDeformingHint.GetValueOnRenderThread() != 0;
 

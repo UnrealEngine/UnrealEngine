@@ -3,6 +3,7 @@
 #include "DynamicWindDebugView.h"
 
 #include "DynamicWindProvider.h"
+#include "DynamicWindLog.h"
 
 #include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
@@ -16,6 +17,7 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "PipelineStateCache.h"
 #include "CommonRenderResources.h"
+#include "HAL/IConsoleManager.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
 
@@ -94,6 +96,41 @@ namespace DynamicWindDebug
 		TEXT("DynamicWind.Debug.Ring.ActiveSeconds"), 0.05f,
 		TEXT("A ring is drawn as actively driven (instance colour) if it was force-driven within this many seconds; ")
 		TEXT("beyond that it is coasting through the grace window (transitioning colour) until the fade flag flips it to the decay colour."),
+		ECVF_RenderThreadSafe);
+
+	// --- Occupancy - DynamicWind.Debug.Occupancy.* ---
+	static TAutoConsoleVariable<bool> CVarOccupancyEnable(
+		TEXT("DynamicWind.Debug.Occupancy.Enable"), false,
+		TEXT("Draw every occupied cell of an external volume's packed occupancy bitmask as a wireframe box. "
+		     "This is the same buffer the promotion cull tests, unpacked bit by bit, so one box is one set "
+		     "bit: what you see is what wakes instances."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarOccupancyMaxCells(
+		TEXT("DynamicWind.Debug.Occupancy.MaxCells"), 2097152,
+		TEXT("Safety cap on cells submitted to the all-cells occupancy view. Cells are visited in x, then y, "
+		     "then z order, so hitting this cap does not thin the view out evenly -- it cuts everything above "
+		     "a z height. The default covers a 128-cubed volume at level 0; a truncated draw is logged."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarOccupancyCellScale(
+		TEXT("DynamicWind.Debug.Occupancy.CellScale"), 0.9f,
+		TEXT("Multiplier on occupied-cell box size in the all-cells occupancy view. Below 1 each box is "
+		     "inset inside its own cell, which is what makes individual cells readable: at exactly 1.0 "
+		     "neighbouring cells share their edges, so a solid block of cells draws the same silhouette as "
+		     "one box of the next level up and the mask looks coarser than it is."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarOccupancyVolume(
+		TEXT("DynamicWind.Debug.Occupancy.Volume"), 0,
+		TEXT("Index of the registered external volume to draw. Clamped to the number registered."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarOccupancyLevel(
+		TEXT("DynamicWind.Debug.Occupancy.Level"), 0,
+		TEXT("Pyramid level to draw. 0 is the thresholded mask; each level above is the conservative OR of "
+		     "its eight children, so cells double in size per level and coverage only ever grows. Compare a "
+		     "level against 0 to see how much the cull over-promotes at that primitive size."),
 		ECVF_RenderThreadSafe);
 
 	// ── Bone oscillators ─ DynamicWind.Debug.Bone.* ──────────────────────────────────────────────
@@ -239,6 +276,11 @@ namespace DynamicWindDebug
 		TEXT("DynamicWind.Debug.Body.SettleHeatMinRadius"), 5.0f,
 		TEXT("Floor (cm) on the settle heat ring radius."),
 		ECVF_RenderThreadSafe);
+}
+
+bool IsDynamicWindDebugOccupancyViewEnabled()
+{
+	return DynamicWindDebug::CVarOccupancyEnable.GetValueOnRenderThread();
 }
 
 class FDynamicWindDebugArrowVS : public FGlobalShader
@@ -388,6 +430,48 @@ static void AddDynamicWindDebugArrowPass(
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugArrowVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugArrowVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugRingVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugColorPS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugColorPS", SF_Pixel);
+
+// --- Occupancy volume ---------------------------------------------------------------------------
+
+class FDynamicWindDebugOccupancyVolumeVS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindDebugOccupancyVolumeVS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindDebugOccupancyVolumeVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER(FMatrix44f, OccupancyVolumeUVToWorld)
+		SHADER_PARAMETER(FUintVector3, OccupancyVolumeResolution)
+		SHADER_PARAMETER(FUintVector3, OccupancyLevelResolution)
+		SHADER_PARAMETER(FUintVector3, OccupancyBlockDimensions)
+		SHADER_PARAMETER(uint32, OccupancyLevelOffset)
+		SHADER_PARAMETER(uint32, OccupancyLevel)
+		SHADER_PARAMETER(float, OccupancyLevelFraction)
+		SHADER_PARAMETER(uint32, OccupancyNumCells)
+		SHADER_PARAMETER(float, OccupancyCellScale)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, OccupancyBits)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugOccupancyVolumePassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugOccupancyVolumeVS::FParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
+END_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugOccupancyVolumeVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "OccupancyVolumeVS", SF_Vertex);
 
 // --- Bone oscillator focus visualization ---------------------------------------------------------
 
@@ -593,7 +677,8 @@ void FDynamicWindDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessi
 
 	if (DynamicWindDebug::CVarArrowEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarRingEnable.GetValueOnAnyThread()
 		|| DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnAnyThread()
-		|| DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnAnyThread())
+		|| DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnAnyThread()
+		|| DynamicWindDebug::CVarOccupancyEnable.GetValueOnAnyThread())
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDynamicWindDebugViewExtension::PostProcessPass_RenderThread));
 	}
@@ -635,6 +720,11 @@ FScreenPassTexture FDynamicWindDebugViewExtension::PostProcessPass_RenderThread(
 	if (DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnRenderThread())
 	{
 		RenderVolumeArrows(GraphBuilder, View, Output, *Provider);
+	}
+
+	if (DynamicWindDebug::CVarOccupancyEnable.GetValueOnRenderThread())
+	{
+		RenderExternalOccupancyVolume(GraphBuilder, View, Output, *Provider);
 	}
 
 	if (DynamicWindDebug::CVarRingEnable.GetValueOnRenderThread())
@@ -840,6 +930,99 @@ void FDynamicWindDebugViewExtension::RenderVolumeArrows(FRDGBuilder& GraphBuilde
 			RDG_EVENT_NAME("DynamicWindDebugVolumeArrows [Volume: %d, Arrows: %u]", VolumeIndex, NumArrows),
 			VertexShader, PixelShader, PassParameters, ViewRect, NumArrows);
 	}
+}
+
+void FDynamicWindDebugViewExtension::RenderExternalOccupancyVolume(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)
+{
+	const TArray<FDynamicWindExternalVolume>& Volumes = Provider.GetExternalVolumes();
+	FRDGBufferRef OccupancyRDG = Provider.RegisterDebugExternalOccupancyBuffer(GraphBuilder);
+	if (Volumes.Num() == 0 || OccupancyRDG == nullptr)
+	{
+		return;
+	}
+
+	const int32 VolumeIndex = FMath::Clamp(DynamicWindDebug::CVarOccupancyVolume.GetValueOnRenderThread(), 0, Volumes.Num() - 1);
+	const FDynamicWindExternalVolume& Volume = Volumes[VolumeIndex];
+	if (Volume.NumOccupancyLevels == 0 || Volume.Resolution.GetMin() <= 0)
+	{
+		return;
+	}
+
+	const uint32 Level = uint32(FMath::Clamp<int32>(
+		DynamicWindDebug::CVarOccupancyLevel.GetValueOnRenderThread(), 0, int32(Volume.NumOccupancyLevels) - 1));
+	const FUintVector4 LevelInfo = Volume.OccupancyLevelInfo[Level];
+	const FUintVector3 LevelResolution(
+		FMath::DivideAndRoundUp(uint32(Volume.Resolution.X), 1u << Level),
+		FMath::DivideAndRoundUp(uint32(Volume.Resolution.Y), 1u << Level),
+		FMath::DivideAndRoundUp(uint32(Volume.Resolution.Z), 1u << Level));
+	const uint32 NumCells = LevelResolution.X * LevelResolution.Y * LevelResolution.Z;
+	const uint32 MaxCells = uint32(FMath::Max(DynamicWindDebug::CVarOccupancyMaxCells.GetValueOnRenderThread(), 1));
+	const uint32 DrawCells = FMath::Min(NumCells, MaxCells);
+	const uint32 RequiredUints = LevelInfo.W + LevelInfo.X * LevelInfo.Y * LevelInfo.Z;
+	if (OccupancyRDG->Desc.NumElements < RequiredUints || DrawCells == 0)
+	{
+		return;
+	}
+
+	if (DrawCells < NumCells)
+	{
+		static uint32 GLastReportedCellCount = 0;
+		if (GLastReportedCellCount != NumCells)
+		{
+			GLastReportedCellCount = NumCells;
+			UE_LOG(LogDynamicWind, Warning,
+				TEXT("DynamicWind.Debug.Occupancy is drawing %u of %u cells at level %u; everything above ")
+				TEXT("that z height is cut off. Raise DynamicWind.Debug.Occupancy.MaxCells, or the Level."),
+				DrawCells, NumCells, Level);
+		}
+	}
+
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	TShaderMapRef<FDynamicWindDebugOccupancyVolumeVS> VertexShader(ShaderMap);
+	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
+	if (VertexShader.IsNull() || PixelShader.IsNull())
+	{
+		return;
+	}
+
+	FDynamicWindDebugOccupancyVolumePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindDebugOccupancyVolumePassParameters>();
+	PassParameters->VS.View = View.ViewUniformBuffer;
+	PassParameters->VS.OccupancyVolumeUVToWorld = Volume.VolumeUVToWorld;
+	PassParameters->VS.OccupancyVolumeResolution = FUintVector3(uint32(Volume.Resolution.X), uint32(Volume.Resolution.Y), uint32(Volume.Resolution.Z));
+	PassParameters->VS.OccupancyLevelResolution = LevelResolution;
+	PassParameters->VS.OccupancyBlockDimensions = FUintVector3(LevelInfo.X, LevelInfo.Y, LevelInfo.Z);
+	PassParameters->VS.OccupancyLevelOffset = LevelInfo.W;
+	PassParameters->VS.OccupancyLevel = Level;
+	PassParameters->VS.OccupancyLevelFraction = Volume.NumOccupancyLevels > 1
+		? float(Level) / float(Volume.NumOccupancyLevels - 1)
+		: 0.0f;
+	PassParameters->VS.OccupancyNumCells = DrawCells;
+	PassParameters->VS.OccupancyCellScale = FMath::Max(DynamicWindDebug::CVarOccupancyCellScale.GetValueOnRenderThread(), 0.01f);
+	PassParameters->VS.OccupancyBits = GraphBuilder.CreateSRV(OccupancyRDG);
+	PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	const FIntRect ViewRect = Output.ViewRect;
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("DynamicWindDebugOccupancyVolume [Volume: %d, Level: %u, Cells: %u]", VolumeIndex, Level, DrawCells),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[VertexShader, PixelShader, PassParameters, ViewRect, DrawCells](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			GraphicsPSOInit.PrimitiveType = PT_LineList;
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+			RHICmdList.DrawPrimitive(0, DrawCells * 12u, 1);
+		});
 }
 
 void FDynamicWindDebugViewExtension::RenderInstanceRings(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)
