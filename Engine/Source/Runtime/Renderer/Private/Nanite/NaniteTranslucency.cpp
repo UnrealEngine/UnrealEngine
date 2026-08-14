@@ -156,7 +156,7 @@ void FTranslucencyFactoryResource::InitRHI(FRHICommandListBase& RHICmdList)
 	if (DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
 	{
 		//LLM_SCOPE_BYTAG(Nanite);
-		VertexFactory = new FNaniteTranslucencyFactory(ERHIFeatureLevel::SM5);
+		VertexFactory = new FNaniteTranslucencyFactory(GMaxRHIFeatureLevel);
 		VertexFactory->InitResource(RHICmdList);
 	}
 }

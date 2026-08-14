@@ -3348,7 +3348,7 @@ void FVertexFactoryResource::InitRHI(FRHICommandListBase& RHICmdList)
 	if (DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
 	{
 		LLM_SCOPE_BYTAG(Nanite);
-		VertexFactory = new FNaniteVertexFactory(ERHIFeatureLevel::SM5);
+		VertexFactory = new FNaniteVertexFactory(GMaxRHIFeatureLevel);
 		VertexFactory->InitResource(RHICmdList);
 	}
 }
