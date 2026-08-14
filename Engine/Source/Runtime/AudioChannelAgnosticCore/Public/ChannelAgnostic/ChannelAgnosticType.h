@@ -34,7 +34,6 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API explicit FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, const int32 InNumChannels, FSimpleAllocBase* InAllocator = &GetDefaultAllocator());
 	
-		// To be a Variable it *must* be copyable.
 		FChannelAgnosticType(const FChannelAgnosticType& Other) = default;
 		FChannelAgnosticType(FChannelAgnosticType&& Other) = default;
 		FChannelAgnosticType& operator=(FChannelAgnosticType&& Other) = default;
