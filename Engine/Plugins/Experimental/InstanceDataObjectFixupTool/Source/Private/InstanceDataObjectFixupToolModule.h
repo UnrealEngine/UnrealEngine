@@ -26,6 +26,8 @@ public:
 	/** Opens the placeholder fixup tool. No-op unless the tool is enabled. */
 	void OpenPlaceholderFixupTool();
 
+	void NotifyPlaceholderRemoved();
+
 private:
 	void RegisterLoosePropertyTabSpawner();
 	void RegisterPlaceholderTabSpawner();
@@ -41,5 +43,6 @@ private:
 	/** Class for the next spawned tab to select. Set by OpenLoosePropertyFixupTool, read by CreateLoosePropertyFixupToolTab. */
 	TOptional<FTopLevelAssetPath> PendingClassPath;
 
-	bool bCountPlaceholdersOnNextUpdate = false;
+	bool bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
+	bool bCloseTabIfNoPlaceholdersOnNextUpdate = false;
 };

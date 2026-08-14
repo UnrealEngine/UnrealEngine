@@ -189,11 +189,19 @@ void FInstanceDataObjectFixupToolModule::OpenPlaceholderFixupTool()
 	}
 }
 
+void FInstanceDataObjectFixupToolModule::NotifyPlaceholderRemoved()
+{
+	// Closes the placeholder fixup tab when the last placeholder is removed. The count is deferred to
+	// OnDataStorageUpdateCompleted because remove-observers fire before rows are deleted (a count taken now would
+	// still include them); deferring also skips transient dips when rows are removed and re-added in one update.
+	bCloseTabIfNoPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
+}
+
 void FInstanceDataObjectFixupToolModule::OnMapOpened(const FString& /*Filename*/, bool /*bAsTemplate*/)
 {
 	// Opens the placeholder fixup tab after a map containing placeholders finishes loading. The count is deferred
 	// to OnDataStorageUpdateCompleted because placeholder rows aren't queryable until the next data-storage update.
-	bCountPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
+	bOpenTabIfAnyPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
 }
 
 void FInstanceDataObjectFixupToolModule::OnDataStorageFeaturesEnabled()
@@ -210,17 +218,29 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (bCountPlaceholdersOnNextUpdate)
+	if (bOpenTabIfAnyPlaceholdersOnNextUpdate || bCloseTabIfNoPlaceholdersOnNextUpdate)
 	{
-		bCountPlaceholdersOnNextUpdate = false;
+		const bool bOpenTabIfAnyPlaceholders = bOpenTabIfAnyPlaceholdersOnNextUpdate;
+		const bool bCloseTabIfNoPlaceholders = bCloseTabIfNoPlaceholdersOnNextUpdate;
+		bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
+		bCloseTabIfNoPlaceholdersOnNextUpdate = false;
 
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			if (const UInstanceDataObjectFixupDataStorageFactory* Factory = Storage->FindFactory<UInstanceDataObjectFixupDataStorageFactory>())
 			{
-				if (Storage->RunQuery(Factory->GetPlaceholderCountQueryHandle()).Count > 0)
+				const uint32 PlaceholderCount = Storage->RunQuery(Factory->GetPlaceholderCountQueryHandle()).Count;
+
+				if (bOpenTabIfAnyPlaceholders && PlaceholderCount > 0)
 				{
 					FGlobalTabmanager::Get()->TryInvokeTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName));
+				}
+				else if (bCloseTabIfNoPlaceholders && PlaceholderCount == 0)
+				{
+					if (const TSharedPtr<SDockTab> PlaceholderFixupTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName)))
+					{
+						PlaceholderFixupTab->RequestCloseTab();
+					}
 				}
 			}
 		}

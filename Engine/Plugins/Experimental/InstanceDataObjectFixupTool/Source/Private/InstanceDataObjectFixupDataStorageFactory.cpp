@@ -13,6 +13,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/World.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/PropertyBagRepository.h"
 #include "InstanceDataObjectFixupToolModule.h"
 #include "PlaceholderFixupWidgets.h"
@@ -51,6 +52,7 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::Dat
 		SetupQueries_PlaceholderAlertAction(DataStorage);
 		SetupQueries_ConnectPlaceholderFixupHierarchy(DataStorage);
 		SetupQueries_PlaceholderCount(DataStorage);
+		SetupQueries_PlaceholderRemovalObserver(DataStorage);
 	}
 }
 
@@ -207,6 +209,27 @@ void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderCount(U
 
 	PlaceholderCountQueryHandle = DataStorage.RegisterQuery(
 		Count()
+		.Where()
+			.All<FTypedElementPropertyBagPlaceholderTag>()
+		.Compile());
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Notify placeholder fix-up tool of placeholder removal"),
+			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext&, const RowHandle*)
+			{
+				// GetModulePtr: the observer outlives the module (it belongs to data storage), so it can fire during teardown.
+				if (FInstanceDataObjectFixupToolModule* Module = FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool"))
+				{
+					Module->NotifyPlaceholderRemoved();
+				}
+			})
 		.Where()
 			.All<FTypedElementPropertyBagPlaceholderTag>()
 		.Compile());
