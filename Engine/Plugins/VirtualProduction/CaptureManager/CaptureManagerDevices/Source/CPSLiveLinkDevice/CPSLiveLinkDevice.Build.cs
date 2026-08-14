@@ -41,6 +41,7 @@ public class CPSLiveLinkDevice : ModuleRules
 			"UnrealEd",
 			"LiveLinkFaceDiscovery",
 			"LiveLinkFaceSourceEditor",
+			"Sockets"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

@@ -18,6 +18,8 @@
 
 #include "RtspMediaSource.h"
 
+#include "Network/NetworkMisc.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkFaceDevice, Log, All);
 
 const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
@@ -277,13 +279,16 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
 
 	using namespace UE::CaptureManager;
-	
-	if (DeviceSettings->IpAddress.IpAddressString.IsEmpty())
+
+	TOptional<FString> IpAddressOpt = UE::CaptureManager::ResolveHostname(DeviceSettings->IpAddress.IpAddressString);
+	if (!IpAddressOpt.IsSet())
 	{
 		return false;
 	}
 
-	Device = FCPSDevice::MakeCPSDevice(DeviceSettings->IpAddress.IpAddressString, static_cast<uint16>(DeviceSettings->Port));
+	const FString IpAddress = IpAddressOpt.GetValue();
+
+	Device = FCPSDevice::MakeCPSDevice(IpAddress, static_cast<uint16>(DeviceSettings->Port));
 	
 	Device->SubscribeToEvent(FConnectionStateChangedEvent::Name, FCaptureEventHandler(
 		FCaptureEventHandler::Type::CreateUObject(this, &ULiveLinkFaceDevice::HandleConnectionChanged),

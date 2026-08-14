@@ -13,7 +13,7 @@ struct CPSLIVELINKDEVICE_API FDeviceIpAddress
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DeviceAddress, DisplayName="Ip Address")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DeviceAddress, DisplayName = "Ip Address / Hostname")
 	FString IpAddressString;
 };
 
@@ -25,8 +25,6 @@ public:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
-	static TOptional<FText> VerifyIpAddress(const FString& InIpAddress, TRange<int32> InIpAddressRange);
-
 private:
 	FText OnGetDeviceIpAddress() const;
 	bool OnDeviceIpAddressVerify(const FText& InText, FText& OutErrorText);
@@ -34,5 +32,4 @@ private:
 	bool IsReadOnly() const;
 
 	TSharedPtr<IPropertyHandle> DeviceIpAddressProperty;
-	TRange<int32> IpAddressRange;
 };

@@ -4,10 +4,11 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor.h"
 
+#include "Network/NetworkMisc.h"
+
 #define LOCTEXT_NAMESPACE "DeviceIpAddressCustomization"
 
 FDeviceIpAddressCustomization::FDeviceIpAddressCustomization()
-	: IpAddressRange(TRange<int32>::Inclusive(0, 255))
 {
 }
 
@@ -38,45 +39,6 @@ void FDeviceIpAddressCustomization::CustomizeChildren(TSharedRef<IPropertyHandle
 		];
 }
 
-TOptional<FText> FDeviceIpAddressCustomization::VerifyIpAddress(const FString& InIpAddress, TRange<int32> InIpAddressRange)
-{
-	if (InIpAddress.IsEmpty())
-	{
-		// Allow empty string
-		return {};
-	}
-
-	constexpr uint16 IPv4AddressMaxSize = 15;
-	if (InIpAddress.Len() > IPv4AddressMaxSize)
-	{
-		return LOCTEXT("DeviceIpAddress_InvalidSize", "Device Ip Address contains too many characters");
-	}
-
-	TArray<FString> Components;
-	InIpAddress.ParseIntoArray(Components, TEXT("."), false);
-
-	if (Components.Num() != 4)
-	{
-		return LOCTEXT("DeviceIpAddress_InvalidFormat", "Invalid format for Device Ip Address");
-	}
-
-	for (const FString& Component : Components)
-	{
-		if (!Component.IsNumeric())
-		{
-			return LOCTEXT("DeviceIpAddress_Numeric", "Device Ip Address must only contain numbers");
-		}
-
-		const int32 ComponentNum = FCString::Atoi(*Component);
-		if (!InIpAddressRange.Contains(ComponentNum))
-		{
-			return LOCTEXT("DeviceIpAddress_Numeric_NumbersInRange", "Device Ip Address must only contain numbers in range [0-255]");
-		}
-	}
-
-	return {};
-}
-
 FText FDeviceIpAddressCustomization::OnGetDeviceIpAddress() const
 {
 	TArray<void*> RawValue;
@@ -93,13 +55,29 @@ FText FDeviceIpAddressCustomization::OnGetDeviceIpAddress() const
 
 bool FDeviceIpAddressCustomization::OnDeviceIpAddressVerify(const FText& InText, FText& OutErrorText)
 {
-	FString Value = InText.ToString();
+	const FString Value = InText.ToString();
 
-	TOptional<FText> MaybeError = VerifyIpAddress(InText.ToString(), IpAddressRange);
-
-	if (MaybeError.IsSet())
+	if (Value.IsEmpty())
 	{
-		OutErrorText = MaybeError.GetValue();
+		// Allow empty string
+		return true;
+	}
+
+	if (UE::CaptureManager::LooksLikeIPv4(Value))
+	{	
+		TOptional<FText> MaybeError = UE::CaptureManager::ValidateIPv4Address(Value);
+		if (MaybeError.IsSet())
+		{
+			OutErrorText = MaybeError.GetValue();
+			return false;
+		}
+		return true;
+	}
+
+	TOptional<FText> HostNameErrorOpt = UE::CaptureManager::ValidateHostname(Value);
+	if (HostNameErrorOpt.IsSet())
+	{
+		OutErrorText = MoveTemp(HostNameErrorOpt.GetValue());
 		return false;
 	}
 

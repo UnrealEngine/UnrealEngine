@@ -35,7 +35,7 @@ public:
 		DisplayName = TEXT("Live Link Face");
 	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face", DisplayName = "Ip Address/Hostname")
 	FDeviceIpAddress IpAddress;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")

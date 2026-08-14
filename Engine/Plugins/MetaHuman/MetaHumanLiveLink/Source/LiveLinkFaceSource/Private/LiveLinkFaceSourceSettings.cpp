@@ -6,6 +6,8 @@
 
 #include "Internationalization/Regex.h"
 
+#include "Network/NetworkMisc.h"
+
 const FString ULiveLinkFaceSourceSettings::IPAddressRegex = TEXT("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$");
 
 void ULiveLinkFaceSourceSettings::Init(FLiveLinkFaceSource* InSource, const FString& InConnectionString)
@@ -70,9 +72,24 @@ bool ULiveLinkFaceSourceSettings::RequestConnect()
 
 bool ULiveLinkFaceSourceSettings::IsAddressValid() const
 {
-	const FRegexPattern RegexPattern = FRegexPattern(IPAddressRegex);
-	FRegexMatcher RegexMatcher(RegexPattern, Address);
-	return RegexMatcher.FindNext();
+	if (Address.IsEmpty())
+	{
+		return false;
+	}
+
+	// Detect if it looks like an IPv4 address (starts with a digit, only digits and dots)
+	const bool bLooksLikeIPv4 = UE::CaptureManager::LooksLikeIPv4(Address);
+
+	if (bLooksLikeIPv4)
+	{
+		const FRegexPattern RegexPattern = FRegexPattern(IPAddressRegex);
+		FRegexMatcher RegexMatcher(RegexPattern, Address);
+		return RegexMatcher.FindNext();
+	}
+
+	// Validate hostname
+	TOptional<FText> MaybeError = UE::CaptureManager::ValidateHostname(Address);
+	return !MaybeError.IsSet();
 }
 
 const FString& ULiveLinkFaceSourceSettings::GetAddress() const

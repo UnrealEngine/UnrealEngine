@@ -18,6 +18,8 @@
 #include "LiveLinkFaceSubjectSettings.h"
 #include "LiveLinkFaceSourceDefaults.h"
 
+#include "Network/NetworkMisc.h"
+
 DEFINE_LOG_CATEGORY(LogLiveLinkFaceSource);
 
 #define LOCTEXT_NAMESPACE "FLiveLinkFaceSource"
@@ -124,17 +126,26 @@ void FLiveLinkFaceSource::Connect(const ULiveLinkFaceSourceSettings* InSettings)
 	
 	const FString& Host = InSettings->GetAddress();
 	const uint16 Port = InSettings->GetPort();
+
+	TOptional<FString> IpAddressOpt = UE::CaptureManager::ResolveHostname(Host);
+	if (!IpAddressOpt.IsSet())
+	{
+		UE_LOGF(LogLiveLinkFaceSource, Display, "Couldn't resolve Ip Address for Host %ls", *Host);
+		return;
+	}
+
+	const FString IpAddress = IpAddressOpt.GetValue();
 	
 	CustomSubjectName = InSettings->GetSubjectName();
 	
-	UE_LOGF(LogLiveLinkFaceSource, Display, "Connecting to Host %ls Port: %d", *Host, Port)
+	UE_LOGF(LogLiveLinkFaceSource, Display, "Connecting to Host %ls Port: %d", *Host, Port);
 
 	FLiveLinkFaceControl::FOnSelectRemoteSubject OnSelectRemoteSubjectDelegate = FLiveLinkFaceControl::FOnSelectRemoteSubject::CreateSP(this, &FLiveLinkFaceSource::OnSelectRemoteSubject);
 	FLiveLinkFaceControl::FOnStreamingStarted OnStreamingStartedDelegate = FLiveLinkFaceControl::FOnStreamingStarted::CreateSP(this, &FLiveLinkFaceSource::OnStreamingStarted);
 	
 	Control = MakeUnique<FLiveLinkFaceControl>(
 		SourceGuid,
-		Host,
+		IpAddress,
 		Port,
 		UdpSocket->GetPortNo(),
 		MoveTemp(OnSelectRemoteSubjectDelegate),
