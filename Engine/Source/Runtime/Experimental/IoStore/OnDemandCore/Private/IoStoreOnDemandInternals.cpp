@@ -2,6 +2,7 @@
 
 #include "IO/IoStoreOnDemandInternals.h"
 
+#include "HAL/LowLevelMemTracker.h"
 #include "Logging/StructuredLog.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
@@ -60,6 +61,8 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandContentHandle FOnDemandContentHandle::Create()
 {
+	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>();
 	return NewHandle;
@@ -67,6 +70,8 @@ FOnDemandContentHandle FOnDemandContentHandle::Create()
 
 FOnDemandContentHandle FOnDemandContentHandle::Create(FSharedString DebugName)
 {
+	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>(DebugName);
 	return NewHandle;
@@ -90,6 +95,8 @@ FOnDemandInstallRequest::EStatus FOnDemandInstallRequest::GetStatus() const
 
 void FOnDemandInstallRequest::Cancel()
 {
+	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+
 	if (IsPending())
 	{
 		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = Request->IoStore.Pin(); Pinned.IsValid())
@@ -101,6 +108,8 @@ void FOnDemandInstallRequest::Cancel()
 
 void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 {
+	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+
 	if (IsPending())
 	{
 		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = Request->IoStore.Pin(); Pinned.IsValid())

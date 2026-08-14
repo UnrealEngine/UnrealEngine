@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CVarUtilities.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "IO/OnDemandError.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Misc/CoreDelegates.h"
@@ -30,8 +29,6 @@
 struct FAnalyticsEventAttribute;
 class FIoStatus;
 enum class EIoErrorCode;
-
-LLM_DECLARE_TAG(Ias);
 
 namespace UE::IoStore
 {

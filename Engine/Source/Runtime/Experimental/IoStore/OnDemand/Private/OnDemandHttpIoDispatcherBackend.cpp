@@ -3,6 +3,7 @@
 #include "OnDemandHttpIoDispatcherBackend.h"
 
 #include "Containers/AnsiString.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformTime.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoAllocators.h"
@@ -168,6 +169,8 @@ void FHttpIoDispatcherBackend::Shutdown()
 
 void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoRequestList& OutUnresolved)
 {
+	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+
 	const int32 HttpRetryCount = 2;
 
 	FIoHttpBatch Batch = FHttpIoDispatcher::NewBatch();
