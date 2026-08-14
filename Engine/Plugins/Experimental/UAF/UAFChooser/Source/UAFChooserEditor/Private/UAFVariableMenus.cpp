@@ -260,15 +260,16 @@ namespace UE::UAF::ChooserEditor
 								// variables both resolve through the runtime chain.
 								if (InternalStruct)
 								{
-									MenuBuilder.BeginSection(NAME_None, LOCTEXT("InternalVariablesSection", "Internal"));
+									// These sections cause a crash in the menu system for some reason.  Temporarily disabling them JIRA: UE-391593
+									// MenuBuilder.BeginSection(NAME_None, LOCTEXT("InternalVariablesSection", "Internal"));
 									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InternalStruct, BindingChain);
-									MenuBuilder.EndSection();
+									// MenuBuilder.EndSection();
 								}
 								if (InputStruct)
 								{
-									MenuBuilder.BeginSection(NAME_None, LOCTEXT("InputVariablesSection", "Input"));
+									// MenuBuilder.BeginSection(NAME_None, LOCTEXT("InputVariablesSection", "Input"));
 									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InputStruct, BindingChain);
-									MenuBuilder.EndSection();
+									// MenuBuilder.EndSection();
 								}
 							}
 						));
