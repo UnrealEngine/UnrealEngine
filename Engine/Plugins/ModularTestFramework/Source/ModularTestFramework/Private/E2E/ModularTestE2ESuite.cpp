@@ -349,3 +349,8 @@ int32 UE2EModularTestSuite::GetAdditionalClientPrewarmCount_Implementation() con
 {
 	return 0;
 }
+
+bool UE2EModularTestSuite::AllowSharedEnvBoundary_Implementation() const
+{
+	return true;
+}

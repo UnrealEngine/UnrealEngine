@@ -234,6 +234,9 @@ public:
 
 	// Returns true once the backend's async shutdown work has finished. Default = instant complete for backends with no async shutdown.
 	virtual bool IsShutdownComplete() const { return true; }
+
+	// Running count of suite boundaries this backend's pool elided under -MTF.SharedEnvBoundaries; self-test observable. Backends without boundary elision report 0.
+	virtual int32 GetSharedEnvElisionCount() const { return 0; }
 };
 
 class FMTFEnvBuilder;
@@ -573,6 +576,9 @@ public:
 
 	// Forwards to the active backend; 1.0 when no backend is bound (op dispatch shouldn't run that early, but the guard is cheap).
 	MODULARTESTFRAMEWORK_API double GetBackendCostMultiplier() const;
+
+	// Forwards to the active backend; 0 when no backend is bound or the backend has no boundary elision.
+	MODULARTESTFRAMEWORK_API int32 GetSharedEnvBoundaryElisionCount() const;
 
 	// Records a failure on this env, copies the FStringView to FString, auto-emits UE_LOGF Error.
 	MODULARTESTFRAMEWORK_API void PopulateAndLogTimeout(FName Stage, FStringView WaitLabel, double ElapsedSeconds, double EffectiveBudget, FStringView InFlightContext, FName StageThatExhaustedBudget);

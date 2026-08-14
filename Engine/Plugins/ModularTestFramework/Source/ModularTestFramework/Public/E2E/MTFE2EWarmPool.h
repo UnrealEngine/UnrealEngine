@@ -61,6 +61,9 @@ namespace UE::MTF::E2E
 		FMTFOpInvocation PendingCleanupOp;
 
 		FGuid LoadedConfigurationGuid;
+
+		// Signature of the last Configure actually sent to this worker; a shared-env boundary elides only when the incoming Configure resolves to the same signature.
+		FString LastAppliedConfigSignature;
 	};
 
 	// Copyable read-only view of one slot for UI consumption; never holds the slot's Process.
@@ -196,8 +199,13 @@ namespace UE::MTF::E2E
 			const TMap<FName, FMTFOpInvocation>& RoleInitOps,
 			const TMap<FName, FMTFOpInvocation>& RoleCleanupOps);
 
-		// Backend disconnecting between iterations / suite swaps. Slots stay claimed so the next backend re-attaches via TryClaim without paying Pool->Release + worker reset. Final pool teardown still goes through Release / ReleaseAndKill.
-		void DetachBackend();
+		// Armed by the backend before Configure when the incoming suite tolerates a shared boundary; one-shot, consumed by the next Configure call.
+		void SetNextConfigureMayElide(bool bIncomingSuiteAllows);
+
+		MODULARTESTFRAMEWORK_API int32 GetElidedConfigureCount() const;
+
+		// Backend disconnecting between iterations / suite swaps. Slots stay claimed so the next backend re-attaches via TryClaim without paying Pool->Release + worker reset. Final pool teardown still goes through Release / ReleaseAndKill. bSuiteAllowsSharedEnvBoundary records whether the DEPARTING suite tolerates the next suite reusing its live world; both sides must allow before a Configure elides.
+		void DetachBackend(bool bSuiteAllowsSharedEnvBoundary = false);
 
 		// Fresh-spawn counterpart to DetachBackend: backend-owned processes enter the pool under SuiteConfigGuid for the next matching TryClaim; null/empty entries are roles the pool already covered.
 		void RetainBackendWorkers(
@@ -296,6 +304,12 @@ namespace UE::MTF::E2E
 		// Predicts HandleConfigure's travel decision from the server's advertised state; any uncertainty reads as will-travel so clients are never left connected under a traveling server.
 		bool WillServerTravelForConfigure(const FString& ServerMapURL) const;
 
+		// Signature of the pending Configure as this slot would receive it, built from the same effective values DispatchConfigureToSlot sends.
+		FString BuildPendingConfigSignatureForSlot(const FWarmPoolSlot& Slot) const;
+
+		// True when every claimed slot in the pending guid family is already configured, settled, connected, and signature-identical to the pending Configure, so nothing needs sending.
+		bool CanElidePendingConfigure() const;
+
 		FGuid SessionGuid;
 		bool bExpectsCoSessionWorkers = false;
 		bool bAdoptCoSessionWorkersForeign = false;
@@ -308,6 +322,10 @@ namespace UE::MTF::E2E
 		bool bHasPendingConfigure = false;
 		bool bPendingConfigureWillTravelServer = false;
 		FGuid PendingConfigureTargetGuid;
+
+		bool bNextConfigureMayElide = false;
+		bool bPrevSuiteAllowedSharedBoundary = false;
+		int32 ElidedConfigureCount = 0;
 
 		mutable FCriticalSection LastStdoutLock;
 		TMap<FName, double> LastStdoutTimePerRole;

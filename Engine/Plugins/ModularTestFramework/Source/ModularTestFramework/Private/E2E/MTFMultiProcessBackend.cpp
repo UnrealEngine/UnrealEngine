@@ -34,6 +34,11 @@
 
 DEFINE_LOG_CATEGORY(LogMTFE2EProc);
 
+static TAutoConsoleVariable<int32> CVarMTFSharedEnvBoundaries(
+	TEXT("MTF.SharedEnvBoundaries"),
+	1,
+	TEXT("Adjacent suites whose resolved environment is identical skip the Reset/travel cycle between them. Set 0 to force the full boundary everywhere."));
+
 namespace UE::MTF::E2E
 {
 	bool IsRoleReadyForInit(const FMTFRoleInitReadinessInputs& Inputs)
@@ -376,6 +381,11 @@ void FMTFMultiProcessBackend::BeginInit(const FMTFResolvedRoleConfig* InResolved
 
 	SuiteConfigGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(SuiteConfigGuid, *InResolvedServer, InResolvedClients);
 
+	// Suite-only consent, no cvar term: the cvar can flip between this suite's init and its detach, so it gates at arm time instead. Recycling suites (declared or forced via -MTF.RecycleEnvBetweenTests) and suites that drive their own client connect need the full boundary.
+	const UE2EModularTestSuite* OwningE2ESuite = Cast<UE2EModularTestSuite>(OwningSuite);
+	const bool bRecyclesPerTest = OwningE2ESuite == nullptr || OwningE2ESuite->ShouldRecycleEnvBetweenTests() || FParse::Param(FCommandLine::Get(), TEXT("MTF.RecycleEnvBetweenTests"));
+	bSuiteAllowsSharedEnvBoundary = OwningE2ESuite != nullptr && OwningE2ESuite->AllowSharedEnvBoundary() && OwningE2ESuite->ShouldFrameworkConnectClient() && !bRecyclesPerTest;
+
 	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::EnsurePool();
 	if (Pool == nullptr || Pool->GetWireSession() == nullptr)
 	{
@@ -539,6 +549,10 @@ void FMTFMultiProcessBackend::SpawnGapAndConfigure()
 	}
 
 	const FString ServerURL = UE::MTF::E2E::BuildServerURL(DeferredInit.ResolvedServer);
+
+	const bool bSharedEnvBoundariesEnabled = CVarMTFSharedEnvBoundaries.GetValueOnGameThread() != 0;
+	Pool->SetNextConfigureMayElide(bSharedEnvBoundariesEnabled && bSuiteAllowsSharedEnvBoundary);
+
 	Pool->Configure(SuiteConfigGuid, ServerURL, DeferredInit.RoleCVarOverrides, DeferredInit.RoleInitOps, DeferredInit.RoleCleanupOps);
 
 	// Per-role ops ride FMTFWorkerConfigure, which only reaches pool slots; gap-spawned workers self-configure from their cmdline and never see them.
@@ -1114,6 +1128,12 @@ double FMTFMultiProcessBackend::GetCostMultiplier() const
 {
 	// Cross-process IPC + bus settle adds slack relative to in-process; 2.0 keeps per-test deadlines from biting on otherwise-healthy multi-process runs.
 	return 2.0;
+}
+
+int32 FMTFMultiProcessBackend::GetSharedEnvElisionCount() const
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	return Pool != nullptr ? Pool->GetElidedConfigureCount() : 0;
 }
 
 bool FMTFMultiProcessBackend::TryFinalize(TObjectPtr<UMTFServerRole>& OutServer, TArray<TObjectPtr<UMTFClientRole>>& OutClients)
@@ -1730,7 +1750,7 @@ void FMTFMultiProcessBackend::ShutdownWorkers()
 	{
 		// Detach pool-claimed slots: clears bInUse + per-test wire state, slots stay claimed for next backend's TryClaim re-attach. Full Release happens on module shutdown / topology change.
 		// External workers never enter the pool (find/claim skips external roles; teardown kills instead of retaining), and a kill here would take other suites' warm claimed slots with it.
-		Pool->DetachBackend();
+		Pool->DetachBackend(bSuiteAllowsSharedEnvBoundary);
 	}
 
 	bUsingPool = false;

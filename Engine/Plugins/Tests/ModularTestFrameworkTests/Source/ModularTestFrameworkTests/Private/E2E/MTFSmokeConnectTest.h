@@ -16,6 +16,9 @@ class UMTFSmoke_Suite : public UE2EModularTestSuite
 
 public:
 	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+
+	// The smoke's connect coverage only exists on a full boundary; an inherited session would pass it vacuously.
+	virtual bool AllowSharedEnvBoundary_Implementation() const override { return false; }
 };
 
 UCLASS()
@@ -50,6 +53,9 @@ public:
 	virtual bool ShouldRunByDefault_Implementation() const override;
 	virtual bool IsSetupTestSuiteComplete_Implementation() override;
 	virtual void TeardownTestSuite_Implementation() override;
+
+	// The injected connect-wait failure only exists on a full boundary.
+	virtual bool AllowSharedEnvBoundary_Implementation() const override { return false; }
 
 private:
 	bool bInjectedFailure = false;

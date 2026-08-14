@@ -55,6 +55,10 @@ public:
 	UFUNCTION(BlueprintNativeEvent, Category = "Modular Test|E2E")
 	MODULARTESTFRAMEWORK_API int32 GetAdditionalClientPrewarmCount() const;
 
+	// Under MTF.SharedEnvBoundaries, adjacent suites whose resolved environment is identical skip the Reset/travel cycle between them and inherit the live world. Return false when the suite's contract depends on a fresh boundary.
+	UFUNCTION(BlueprintNativeEvent, Category = "Modular Test|E2E")
+	MODULARTESTFRAMEWORK_API bool AllowSharedEnvBoundary() const;
+
 protected:
 	// Shared by the setup-ceiling error and the live status line so both name the roles identically.
 	MODULARTESTFRAMEWORK_API FString BuildRoleStatusText() const;

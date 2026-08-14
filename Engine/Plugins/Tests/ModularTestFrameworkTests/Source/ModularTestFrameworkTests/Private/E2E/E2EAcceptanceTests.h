@@ -648,6 +648,9 @@ class UMTFAcc_Suite_RecycledEnvPawns : public UE2EModularTestSuite
 public:
 	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
 	virtual bool ShouldRecycleEnvBetweenTests_Implementation() const override;
+
+	// This suite pins pawn survival through the FULL recycle path; an elided boundary would make its claims vacuous.
+	virtual bool AllowSharedEnvBoundary_Implementation() const override { return false; }
 };
 
 UCLASS()

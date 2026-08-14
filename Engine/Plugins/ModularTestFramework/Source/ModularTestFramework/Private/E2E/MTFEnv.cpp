@@ -749,6 +749,11 @@ double UMTFEnv::GetBackendCostMultiplier() const
 	return BackendState.IsValid() ? BackendState->GetCostMultiplier() : 1.0;
 }
 
+int32 UMTFEnv::GetSharedEnvBoundaryElisionCount() const
+{
+	return BackendState.IsValid() ? BackendState->GetSharedEnvElisionCount() : 0;
+}
+
 void UMTFEnv::PopulateAndLogTimeout(FName Stage, FStringView WaitLabel, double ElapsedSeconds, double EffectiveBudget, FStringView InFlightContext, FName StageThatExhaustedBudget)
 {
 	LastTimeout.Stage = Stage;

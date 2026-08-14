@@ -1101,6 +1101,115 @@ namespace UE::MTF::E2E
 		return UE::MTF::E2E::WillServerTravelForConfigure(Inputs, ServerMapURL);
 	}
 
+	FString FMTFE2EWarmPool::BuildPendingConfigSignatureForSlot(const FWarmPoolSlot& Slot) const
+	{
+		const FString MapURL = (Slot.RoleTag == UE::MTF::E2E::NAME_Server) ? PendingConfigureURL : FString();
+
+		TArray<FString> CVarLines;
+		if (const TMap<FString, FString>* CVarOverridesForRole = PendingRoleCVarOverrides.Find(Slot.RoleTag))
+		{
+			for (const TPair<FString, FString>& Pair : *CVarOverridesForRole)
+			{
+				CVarLines.Add(Pair.Key + TEXT("=") + Pair.Value);
+			}
+		}
+		CVarLines.Sort();
+
+		TArray<FString> CompanionPlugins;
+		for (const FModularTestUnresolvedPluginRef& Ref : UE::MTF::GetActiveTestCompanionPlugins())
+		{
+			CompanionPlugins.Add(Ref.ToString());
+		}
+		CompanionPlugins.Sort();
+
+		const FMTFOpInvocation* PerRoleInitOp = PendingRoleInitOps.Find(Slot.RoleTag);
+		const FMTFOpInvocation* PerRoleCleanupOp = PendingRoleCleanupOps.Find(Slot.RoleTag);
+		const FMTFOpInvocation& InitOp = Slot.PendingInitOp.IsSet() ? Slot.PendingInitOp : (PerRoleInitOp != nullptr ? *PerRoleInitOp : FMTFOpInvocation{});
+		const FMTFOpInvocation& CleanupOp = Slot.PendingCleanupOp.IsSet() ? Slot.PendingCleanupOp : (PerRoleCleanupOp != nullptr ? *PerRoleCleanupOp : FMTFOpInvocation{});
+
+		return FString::Printf(TEXT("%ls|%ls|%ls|%ls|%llu|%llu"), *PendingConfigureTargetGuid.ToString(EGuidFormats::Digits), *MapURL, *FString::Join(CVarLines, TEXT(";")), *FString::Join(CompanionPlugins, TEXT(",")), static_cast<uint64>(InitOp.OpHash), static_cast<uint64>(CleanupOp.OpHash));
+	}
+
+	bool FMTFE2EWarmPool::CanElidePendingConfigure() const
+	{
+		if (!WireSession.IsValid())
+		{
+			return false;
+		}
+
+		int32 MatchingSlots = 0;
+
+		for (const FWarmPoolSlot& Slot : Slots)
+		{
+			// A draining slot's disconnect is still in flight - even unclaimed, only a full Reset+travel flushes it from the server session.
+			if (Slot.State == EWarmPoolSlotState::Disconnecting || Slot.State == EWarmPoolSlotState::Resetting)
+			{
+				return false;
+			}
+
+			if (!Slot.bClaimed || Slot.bClaimedAsAdditional || Slot.LoadedConfigurationGuid != PendingConfigureTargetGuid)
+			{
+				continue;
+			}
+
+			if (Slot.State != EWarmPoolSlotState::Idle || Slot.bConfigureSent || !Slot.bHasEverConfigured)
+			{
+				return false;
+			}
+
+			if (!WireSession->IsRoleConfigured(Slot.RoleTag) || !WireSession->IsRoleSettled(Slot.RoleTag))
+			{
+				return false;
+			}
+
+			// A stale advertisement could hide a worker that already lost the state we are about to reuse.
+			constexpr double FreshAdvertisementSeconds = 2.0;
+			if (WireSession->SecondsSinceLastAdvertisement(Slot.RoleTag) > FreshAdvertisementSeconds)
+			{
+				return false;
+			}
+
+			if (Slot.RoleTag == UE::MTF::E2E::NAME_Server)
+			{
+				if (WireSession->IsServerSessionEmptied(UE::MTF::E2E::NAME_Server))
+				{
+					return false;
+				}
+			}
+			else if (!WireSession->IsWorkerGameNetConnected(Slot.RoleTag))
+			{
+				return false;
+			}
+
+			// Ops cannot elide: InitOp dispatch and CleanupOp arming both live inside HandleConfigure.
+			const FMTFOpInvocation* PerRoleInitOp = PendingRoleInitOps.Find(Slot.RoleTag);
+			const FMTFOpInvocation* PerRoleCleanupOp = PendingRoleCleanupOps.Find(Slot.RoleTag);
+			if (Slot.PendingInitOp.IsSet() || Slot.PendingCleanupOp.IsSet() || (PerRoleInitOp != nullptr && PerRoleInitOp->IsSet()) || (PerRoleCleanupOp != nullptr && PerRoleCleanupOp->IsSet()))
+			{
+				return false;
+			}
+
+			if (Slot.LastAppliedConfigSignature.IsEmpty() || BuildPendingConfigSignatureForSlot(Slot) != Slot.LastAppliedConfigSignature)
+			{
+				return false;
+			}
+
+			++MatchingSlots;
+		}
+
+		return MatchingSlots > 0;
+	}
+
+	void FMTFE2EWarmPool::SetNextConfigureMayElide(bool bIncomingSuiteAllows)
+	{
+		bNextConfigureMayElide = bIncomingSuiteAllows;
+	}
+
+	int32 FMTFE2EWarmPool::GetElidedConfigureCount() const
+	{
+		return ElidedConfigureCount;
+	}
+
 	void FMTFE2EWarmPool::Configure(const FGuid& TargetConfigurationGuid, const FString& ServerMapURL, const TMap<FName, TMap<FString, FString>>& RoleCVarOverrides, const TMap<FName, FMTFOpInvocation>& RoleInitOps, const TMap<FName, FMTFOpInvocation>& RoleCleanupOps)
 	{
 		if (!WireSession.IsValid())
@@ -1115,6 +1224,30 @@ namespace UE::MTF::E2E
 		PendingRoleCleanupOps = RoleCleanupOps;
 		PendingConfigureTargetGuid = TargetConfigurationGuid;
 		bHasPendingConfigure = true;
+
+		// Both suites must tolerate the shared boundary: the departing suite recorded its consent at DetachBackend, the incoming one armed the one-shot before this call.
+		const bool bMayElide = bNextConfigureMayElide && bPrevSuiteAllowedSharedBoundary;
+		bNextConfigureMayElide = false;
+
+		if (bMayElide && CanElidePendingConfigure())
+		{
+			int32 ElidedSlots = 0;
+
+			for (FWarmPoolSlot& Slot : Slots)
+			{
+				if (Slot.bClaimed && !Slot.bClaimedAsAdditional && Slot.LoadedConfigurationGuid == PendingConfigureTargetGuid)
+				{
+					Slot.bConfigureSent = true;
+					++ElidedSlots;
+				}
+			}
+
+			bPendingConfigureWillTravelServer = false;
+			++ElidedConfigureCount;
+
+			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: suite boundary elided (shared env) - %d slot(s) keep their configured world", ElidedSlots);
+			return;
+		}
 
 		// Snapshot the travel prediction before taking any client out: recomputing at dispatch would read the now-emptying session and flip the decision mid-sequence.
 		bPendingConfigureWillTravelServer = WillServerTravelForConfigure(PendingConfigureURL);
@@ -1258,6 +1391,7 @@ namespace UE::MTF::E2E
 
 		WireSession->SendConfigure(Slot.WorkerAddr, MapURL, CompanionPlugins, CVarOverrides, InitOp, CleanupOp, bRecycleSessionInPlace);
 		RecordWireSend(TEXT("Configure"), Slot.WorkerAddr);
+		Slot.LastAppliedConfigSignature = BuildPendingConfigSignatureForSlot(Slot);
 		Slot.bConfigureSent = true;
 		Slot.bHasEverConfigured = true;
 		Slot.bRecycleSessionOnConfigure = false;
@@ -1265,8 +1399,10 @@ namespace UE::MTF::E2E
 		UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: sent Configure to slot %ls (MapURL='%ls', companions=%d, cvars=%d, initOp=%llu, cleanupOp=%llu, recycle=%d)", *Slot.RoleTag.ToString(), *MapURL, CompanionPlugins.Num(), CVarOverrides.Num(), static_cast<uint64>(InitOp.OpHash), static_cast<uint64>(CleanupOp.OpHash), bRecycleSessionInPlace ? 1 : 0);
 	}
 
-	void FMTFE2EWarmPool::DetachBackend()
+	void FMTFE2EWarmPool::DetachBackend(bool bSuiteAllowsSharedEnvBoundary)
 	{
+		bPrevSuiteAllowedSharedBoundary = bSuiteAllowsSharedEnvBoundary;
+
 		int32 DetachedCount = 0;
 
 		for (FWarmPoolSlot& Slot : Slots)
@@ -1403,6 +1539,8 @@ namespace UE::MTF::E2E
 
 	void FMTFE2EWarmPool::Release()
 	{
+		bPrevSuiteAllowedSharedBoundary = false;
+
 		int32 DroppedCount = 0;
 
 		for (int32 SlotIndex = Slots.Num() - 1; SlotIndex >= 0; --SlotIndex)

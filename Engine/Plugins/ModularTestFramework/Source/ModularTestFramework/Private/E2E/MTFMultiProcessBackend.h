@@ -42,6 +42,8 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 
+	virtual int32 GetSharedEnvElisionCount() const override;
+
 private:
 	enum class EPhase : uint8
 	{
@@ -126,6 +128,9 @@ private:
 
 	// True when TryClaim re-attached existing pool slots; false when this backend fresh-spawned its own. Drives the ShutdownWorkers branch: re-attach detaches, fresh-spawn hands processes to the pool via RetainBackendWorkers.
 	bool bUsingPool = false;
+
+	// Computed once at BeginInit from the flag + owning suite's consent; arms the pool's Configure elision and is recorded at DetachBackend as the departing suite's consent.
+	bool bSuiteAllowsSharedEnvBoundary = false;
 
 	// Stored at BeginInit so AdvanceInit can ask Pool->GetClaimedWorkerAddress for the correct slot's addr (RoleTag-keyed WireSession map collides when multiple guid families share the same RoleTag).
 	FGuid SuiteConfigGuid;

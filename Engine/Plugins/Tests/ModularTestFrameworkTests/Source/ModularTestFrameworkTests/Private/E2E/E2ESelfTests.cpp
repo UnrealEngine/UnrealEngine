@@ -12,10 +12,18 @@
 #include "MTFTimeoutTypes.h"
 
 #include "Async/Future.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
+#include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/CommandLine.h"
 #include "Misc/NetworkGuid.h"
+#include "Misc/Parse.h"
 #include "Net/NetIDVariant.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -370,6 +378,100 @@ void UMTFDoubleRunSuite_B::DeclareTopology(FMTFEnvBuilder& Builder)
 {
 	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
 	Builder.RequireClient();
+}
+
+namespace MTFSharedEnvBoundaryPrivate
+{
+	// Suite A records the pool's elision count; suite B asserts it advanced across their shared boundary. -1 = suite A has not run or the feature is disabled.
+	static int32 ElisionCountAtSuiteA = -1;
+}
+
+void UMTFSharedEnvBoundarySuite_A::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireClient();
+	Builder.RequireBackend(EMTFBackend::MultiProcess);
+}
+
+void UMTFSharedEnvBoundarySuite_B::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireClient();
+	Builder.RequireBackend(EMTFBackend::MultiProcess);
+}
+
+TSubclassOf<UModularTestSuite> UMTFSelfTest_SharedEnvBoundary_A::GetTestSuite_Implementation() const
+{
+	return UMTFSharedEnvBoundarySuite_A::StaticClass();
+}
+
+FString UMTFSelfTest_SharedEnvBoundary_A::GetTags_Implementation() const
+{
+	return TEXT("[Slow]");
+}
+
+void UMTFSelfTest_SharedEnvBoundary_A::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	UMTFEnv* Env = UE2EModularTestSuite::GetEnv(Suite);
+	TEST_REQUIRE_VALID(TEXT("Env"), Env);
+
+	IConsoleVariable* SharedEnvCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("MTF.SharedEnvBoundaries"));
+	TEST_REQUIRE_TRUE(TEXT("MTF.SharedEnvBoundaries cvar"), SharedEnvCVar != nullptr);
+
+	if (SharedEnvCVar->GetInt() == 0 || FParse::Param(FCommandLine::Get(), TEXT("MTF.RecycleEnvBetweenTests")))
+	{
+		MarkSkipped(TEXT("shared-env boundaries are disabled for this run"));
+		return;
+	}
+
+	MTFSharedEnvBoundaryPrivate::ElisionCountAtSuiteA = Env->GetSharedEnvBoundaryElisionCount();
+}
+
+TSubclassOf<UModularTestSuite> UMTFSelfTest_SharedEnvBoundary_B::GetTestSuite_Implementation() const
+{
+	return UMTFSharedEnvBoundarySuite_B::StaticClass();
+}
+
+FString UMTFSelfTest_SharedEnvBoundary_B::GetTags_Implementation() const
+{
+	return TEXT("[Slow]");
+}
+
+void UMTFSelfTest_SharedEnvBoundary_B::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	UMTFEnv* Env = UE2EModularTestSuite::GetEnv(Suite);
+	TEST_REQUIRE_VALID(TEXT("Env"), Env);
+
+	const int32 CountAtSuiteA = MTFSharedEnvBoundaryPrivate::ElisionCountAtSuiteA;
+	if (CountAtSuiteA < 0)
+	{
+		MarkSkipped(TEXT("suite A did not run in this process"));
+		return;
+	}
+
+	TEST_ASSERT_TRUE(TEXT("boundary from suite A elided"), Env->GetSharedEnvBoundaryElisionCount() == CountAtSuiteA + 1);
+
+	const bool bEveryConnectionPossessed = Env->TickUntilInline(Env->GetServer(), MTF_OP(TEXT("shared boundary: every client connection has a possessed pawn")),
+		[](UWorld* World) -> bool
+		{
+			UNetDriver* NetDriver = World != nullptr ? World->GetNetDriver() : nullptr;
+			if (NetDriver == nullptr || NetDriver->ClientConnections.Num() == 0)
+			{
+				return false;
+			}
+
+			for (UNetConnection* Connection : NetDriver->ClientConnections)
+			{
+				APlayerController* ClientController = Connection != nullptr ? Connection->PlayerController.Get() : nullptr;
+				if (ClientController == nullptr || ClientController->GetPawn() == nullptr)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		});
+	TEST_ASSERT_TRUE(TEXT("inherited session has a possessed pawn for every connection"), bEveryConnectionPossessed);
 }
 
 void UMTFSelfTest_PhaseTimeoutCaptureOrderSuite::SetupTestSuite_Implementation()

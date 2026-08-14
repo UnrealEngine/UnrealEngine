@@ -100,6 +100,9 @@ public:
 	// MultiProcess pays worker handshake plus a cross-map hop off the shared warm session's project map; kept tight so a recycle wedge still fails here instead of burning the init ceiling.
 	virtual float GetPhaseTimeout_Implementation() const override { return 420.0f; }
 	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+
+	// The drain contract this pair pins only exists on a full boundary.
+	virtual bool AllowSharedEnvBoundary_Implementation() const override { return false; }
 };
 
 UCLASS()
@@ -110,6 +113,7 @@ class UMTFDoubleRunSuite_B : public UE2EModularTestSuite
 public:
 	virtual float GetPhaseTimeout_Implementation() const override { return 420.0f; }
 	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+	virtual bool AllowSharedEnvBoundary_Implementation() const override { return false; }
 };
 
 UCLASS()
@@ -125,6 +129,50 @@ public:
 
 UCLASS()
 class UMTFSelfTest_DoubleRun_B : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Two identical-env suites prove the shared-env boundary elides; A records the count, B asserts it advanced. A must run before B.
+
+UCLASS()
+class UMTFSharedEnvBoundarySuite_A : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual float GetPhaseTimeout_Implementation() const override { return 420.0f; }
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+};
+
+UCLASS()
+class UMTFSharedEnvBoundarySuite_B : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual float GetPhaseTimeout_Implementation() const override { return 420.0f; }
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+};
+
+UCLASS()
+class UMTFSelfTest_SharedEnvBoundary_A : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UMTFSelfTest_SharedEnvBoundary_B : public UModularTest
 {
 	GENERATED_BODY()
 
