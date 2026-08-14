@@ -13,6 +13,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
+using UnrealBuildBase;
 using UnrealBuildTool;
 
 namespace AutomationScripts.Oplog
@@ -204,7 +205,7 @@ namespace AutomationScripts.Oplog
 			// can end up with a mix of prefixed and unprefixed entries.
 			assignments.ApplyUfsPathPrefix();
 
-			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
+			string normalizedCookDir = cookDir.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
 
 			// ---- Emit GameFeatureVersePaths.bin during pak ----
 			FileReference versePathsBin = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
@@ -252,12 +253,8 @@ namespace AutomationScripts.Oplog
 			}
 
 			// ---- Run Commandlet ----
-			// Commandlet is used to fixup the AssetRegistry.bin as well as write out the localization files.
+			// Commandlet is used to fixup the AssetRegistry.bin; LocResChunker tool below used to write out the localization files.
 			StringBuilder CommandletArgs = new();
-			if (!skipLocalization)
-			{
-				CommandletArgs.Append(" -GenerateLocalization");
-			}
 			CommandletArgs.Append($" -CookDir=\"{normalizedCookDir}\"");
 			CommandletArgs.Append($" -Platform=\"{cookPlatform}\"");
 			// ChunkAssignerCommandlet reads chunk assignments from the per-platform Zen
@@ -283,7 +280,64 @@ namespace AutomationScripts.Oplog
 			}
 
 			CommandUtils.RunCommandlet(ProjectFile, UnrealExe: null, "ChunkAssignerCommandlet", CommandletArgs.ToString());
+
+			// ---- Generate per-chunk localization with the standalone LocResChunker tool ----
+			if (!skipLocalization)
+			{
+				RunLocResChunker(ProjectFile, projectId, oplogId, normalizedCookDir, TargetPlatform, engineIni);
+			}
+
 			Logger.LogInformation("OplogChunkAssigner complete.");
+		}
+
+		/// <summary>
+		/// Split localized text into per-chunk LocRes/LocMeta by running a standalone LocResChunker program,
+		/// reading the chunk assignment from the same Zen oplog the commandlet used.
+		/// Replacement of the old ChunkAssignerCommandlet -GenerateLocalization.
+		/// </summary>
+		private static void RunLocResChunker(
+			FileReference ProjectFile,
+			string projectId,
+			string oplogId,
+			string normalizedCookDir,
+			UnrealTargetPlatform TargetPlatform,
+			ConfigHierarchy engineIni)
+		{
+			// LocResChunker is game-agnostic: it takes the IniPlatformName directly and the game's AssetManager config section for the named-pakchunk override
+			string iniPlatformName = ConfigHierarchy.GetIniPlatformName(TargetPlatform);
+			engineIni.GetString("/Script/Engine.Engine", "AssetManagerClassName", out string namedChunkSection);
+
+			FileReference LocResChunkerExe = new FileReference(Path.Combine(
+				Unreal.EngineDirectory.FullName, "Binaries",
+				HostPlatform.Current.HostEditorPlatform.ToString(),
+				$"LocResChunker{RuntimePlatform.ExeExtension}"));
+
+			// Build the tool on demand when it is missing. An installed engine has no source to compile from, so
+			// there it must be provided with the build instead.
+			if (!FileReference.Exists(LocResChunkerExe) && !Unreal.IsEngineInstalled())
+			{
+				CommandUtils.RunUBT(CommandUtils.CmdEnv, Unreal.UnrealBuildToolDllPath,
+					CommandUtils.UBTCommandline(null, "LocResChunker", HostPlatform.Current.HostEditorPlatform, UnrealTargetConfiguration.Development));
+			}
+			if (!FileReference.Exists(LocResChunkerExe))
+			{
+				throw new AutomationException("LocResChunker executable not found at {0} (built as a staging tool for source engines; on an installed engine it must ship with the build)", LocResChunkerExe.FullName);
+			}
+
+			StringBuilder Args = new();
+			Args.Append($"-project=\"{ProjectFile.FullName}\"");
+			Args.Append($" -ProjectId=\"{projectId}\"");
+			Args.Append($" -OplogId=\"{oplogId}\"");
+			Args.Append($" -CookDir=\"{normalizedCookDir}\"");
+			Args.Append($" -Platform=\"{iniPlatformName}\"");
+			if (!string.IsNullOrEmpty(namedChunkSection))
+			{
+				Args.Append($" -NamedPakChunkConfigSection=\"{namedChunkSection}\"");
+			}
+
+			Logger.LogInformation("Running LocResChunker for platform '{Platform}' ...", iniPlatformName);
+			CommandUtils.RunAndLog(CommandUtils.CmdEnv, LocResChunkerExe.FullName, Args.ToString(),
+				Options: ERunOptions.Default | ERunOptions.UTF8Output | ERunOptions.LoggingOfRunDuration);
 		}
 
 

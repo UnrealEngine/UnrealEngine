@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformMisc.h"
 #include "IO/IoStatus.h"
 #include "IoStoreChunkAssignment.h"
 #include "LocalizationChunkAssignment.h"
@@ -73,25 +74,6 @@ static TMap<FString, int32> BuildNamedChunkNameToId(const FString& ConfigSection
 	return Result;
 }
 
-// A Program's FPaths::ProjectDir() resolves to Engine/Programs/<App>, so the -project's own config is not loaded
-// by default. Point a Game config hierarchy explicitly at the -project's Config/ directory and read it into
-// OutGameConfig. Returns false when no -project was supplied or the load failed.
-static bool LoadProjectConfig(const FString& PlatformName, FConfigFile& OutGameConfig)
-{
-	const FString ProjectFilePath = FPaths::GetProjectFilePath();
-	if (ProjectFilePath.IsEmpty())
-	{
-		UE_LOGF(LogLocResChunker, Error, "No project set; pass -project=<Project.uproject> so its DefaultGame.ini can be read.");
-		return false;
-	}
-
-	const FString ProjectDir = FPaths::GetPath(ProjectFilePath);
-	FConfigContext Context = FConfigContext::ReadIntoLocalFile(OutGameConfig, PlatformName);
-	Context.ProjectRootDir   = ProjectDir / TEXT("");
-	Context.ProjectConfigDir = ProjectDir / TEXT("Config/");
-	return Context.Load(TEXT("Game"));
-}
-
 static int32 RunLocResChunker()
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
@@ -118,8 +100,10 @@ static int32 RunLocResChunker()
 	FParse::Value(CmdLine, TEXT("NamedPakChunkConfigSection="), NamedPakChunkConfigSection);
 
 	FConfigFile GameConfig;
-	if (!LoadProjectConfig(PlatformName, GameConfig))
+	FConfigContext Context = FConfigContext::ReadIntoLocalFile(GameConfig, PlatformName);
+	if (!Context.Load(TEXT("Game")))
 	{
+		UE_LOGF(LogLocResChunker, Error, "Failed to load the Game config hierarchy for platform '%ls' from '%ls'.", *PlatformName, *Context.ProjectConfigDir);
 		return 1;
 	}
 
@@ -146,6 +130,25 @@ static int32 RunLocResChunker()
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
+
+	// A Program's FPaths::ProjectDir() defaults to Engine/Programs/<App>, but the localization gather data
+	// (Content/Localization/<Target>) and per-target config live under the -project=.
+	// Point the engine at the -project's directory before PreInit (before ProjectDir() is first cached) so that paths correctly resolved.
+	const FString CmdLine = FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr);
+	FString ProjectPath;
+	if (FParse::Value(*CmdLine, TEXT("project="), ProjectPath) && !ProjectPath.IsEmpty())
+	{
+		const FString ProjectFileDir = FPaths::GetPath(ProjectPath);
+		if (!ProjectFileDir.IsEmpty())
+		{
+			FPlatformMisc::SetOverrideProjectDir(FPaths::CreateStandardFilename(ProjectFileDir) / TEXT(""));
+		}
+	}
+	else
+	{
+		UE_LOGF(LogLocResChunker, Error, "No project set; pass -project=<Project.uproject> so its DefaultGame.ini can be read.");
+		return 1;
+	}
 
 	// Mount -project, load its config (UProjectPackagingSettings + named-chunk section), discover plugins (needed by FLocalizationChunkDataGenerator) and initialize ICU
 	if (int32 PreInitResult = GEngineLoop.PreInit(ArgC, ArgV))
