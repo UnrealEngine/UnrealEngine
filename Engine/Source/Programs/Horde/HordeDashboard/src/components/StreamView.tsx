@@ -542,9 +542,10 @@ const StreamViewInner: React.FC = observer(() => {
                            selectedKey={queryTab}
                            linkSize="normal"
                            linkFormat="links"
-                           onLinkClick={(item) => {
-                              if (item!.props.itemKey !== queryTab) {
-                                 // this still needs to be here, even though specific button href in item
+                           onLinkClick={(item, ev) => {
+                              if (item!.props.itemKey !== queryTab && !ev?.defaultPrevented) {
+                                 // Rendered links handle their own navigation. Handle other Pivot
+                                 // interactions here, such as selecting a tab from the overflow menu.
                                  navigate(`/stream/${streamId}?tab=${encodeURIComponent(item!.props.itemKey!)}`);
                               }
                            }}>
@@ -591,5 +592,4 @@ export const StreamView: React.FC = () => {
    return <StreamViewInner />;
 
 };
-
 
