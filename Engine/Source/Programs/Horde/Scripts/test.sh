@@ -22,32 +22,33 @@ mongod \
 	--setParameter storageEngineConcurrentWriteTransactions=128 \
 	|| exit 1
 
-testProjects=(
-	"Source/Programs/Shared/EpicGames.BuildGraph.Tests/EpicGames.BuildGraph.Tests.csproj"
-	"Source/Programs/Shared/EpicGames.Core.Tests/EpicGames.Core.Tests.csproj"
-	"Source/Programs/Shared/EpicGames.Horde.Tests/EpicGames.Horde.Tests.csproj"
-	"Source/Programs/Shared/EpicGames.IoHash.Tests/EpicGames.IoHash.Tests.csproj"
-	"Source/Programs/Shared/EpicGames.Redis.Tests/EpicGames.Redis.Tests.csproj"
-	"Source/Programs/Shared/EpicGames.Serialization.Tests/EpicGames.Serialization.Tests.csproj"
-	"Source/Programs/Horde/HordeServer.Tests/HordeServer.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Analytics/HordeServer.Analytics.Tests/HordeServer.Analytics.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Build/HordeServer.Build.Tests/HordeServer.Build.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Compute/HordeServer.Compute.Tests/HordeServer.Compute.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Experimental/HordeServer.Experimental.Tests/HordeServer.Experimental.Tests.csproj"
-	"Source/Programs/Horde/Plugins/PerformanceTrends/HordeServer.PerformanceTrends.Tests/HordeServer.PerformanceTrends.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Secrets/HordeServer.Secrets.Tests/HordeServer.Secrets.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Storage/HordeServer.Storage.Tests/HordeServer.Storage.Tests.csproj"
-	"Source/Programs/Horde/Plugins/Tools/HordeServer.Tools.Tests/HordeServer.Tools.Tests.csproj"
-)
+testSolution=$(mktemp Source/Programs/Horde/HordeServer.Tests.XXXXXX.slnx)
+trap 'rm -f "$testSolution"' EXIT
+cat > "$testSolution" <<'EOF'
+<Solution>
+  <Project Path="../Shared/EpicGames.BuildGraph.Tests/EpicGames.BuildGraph.Tests.csproj" />
+  <Project Path="../Shared/EpicGames.Core.Tests/EpicGames.Core.Tests.csproj" />
+  <Project Path="../Shared/EpicGames.Horde.Tests/EpicGames.Horde.Tests.csproj" />
+  <Project Path="../Shared/EpicGames.IoHash.Tests/EpicGames.IoHash.Tests.csproj" />
+  <Project Path="../Shared/EpicGames.Redis.Tests/EpicGames.Redis.Tests.csproj" />
+  <Project Path="../Shared/EpicGames.Serialization.Tests/EpicGames.Serialization.Tests.csproj" />
+  <Project Path="HordeServer.Tests/HordeServer.Tests.csproj" />
+  <Project Path="Plugins/Analytics/HordeServer.Analytics.Tests/HordeServer.Analytics.Tests.csproj" />
+  <Project Path="Plugins/Build/HordeServer.Build.Tests/HordeServer.Build.Tests.csproj" />
+  <Project Path="Plugins/Compute/HordeServer.Compute.Tests/HordeServer.Compute.Tests.csproj" />
+  <Project Path="Plugins/Experimental/HordeServer.Experimental.Tests/HordeServer.Experimental.Tests.csproj" />
+  <Project Path="Plugins/PerformanceTrends/HordeServer.PerformanceTrends.Tests/HordeServer.PerformanceTrends.Tests.csproj" />
+  <Project Path="Plugins/Secrets/HordeServer.Secrets.Tests/HordeServer.Secrets.Tests.csproj" />
+  <Project Path="Plugins/Storage/HordeServer.Storage.Tests/HordeServer.Storage.Tests.csproj" />
+  <Project Path="Plugins/Tools/HordeServer.Tools.Tests/HordeServer.Tools.Tests.csproj" />
+</Solution>
+EOF
 
-for csProj in "${testProjects[@]}"; do
-	filename="${csProj##*/}"
-	args=("test")
-	if [ "$code_coverage" = "true" ]; then
-		args=(dotcover cover-dotnet --output=/tmp/${filename}.dcvr --filters="+:EpicGames*;+:Horde*;-:*.Tests" -- test)
-	fi
-	dotnet "${args[@]}" "$csProj" --blame-hang-timeout 5m --blame-hang-dump-type mini --logger 'console;verbosity=normal' || exit 1
-done
+args=("test")
+if [ "$code_coverage" = "true" ]; then
+	args=(dotcover cover-dotnet --output=/tmp/HordeServer.Tests.dcvr --filters="+:EpicGames*;+:Horde*;-:*.Tests" -- test)
+fi
+dotnet "${args[@]}" "$testSolution" -maxCpuCount --blame-hang-timeout 5m --blame-hang-dump-type mini --logger 'console;verbosity=normal' || exit 1
 
 mkdir /tmp/dotcover-report
 touch /tmp/empty

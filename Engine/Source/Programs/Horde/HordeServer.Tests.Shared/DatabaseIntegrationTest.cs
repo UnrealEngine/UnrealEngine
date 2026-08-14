@@ -60,6 +60,7 @@ namespace HordeServer.Tests
 		private static MongoDbRunnerLocal? s_mongoDbRunner;
 		private static int s_nextDatabaseIndex = 1;
 		public const string MongoDbDatabaseNamePrefix = "HordeServerTest_";
+		private static readonly string s_processDatabaseNamePrefix = $"{MongoDbDatabaseNamePrefix}{Guid.NewGuid().ToString("N", null)[..20]}_";
 
 		public MongoInstance()
 		{
@@ -72,27 +73,11 @@ namespace HordeServer.Tests
 					Startup.ConfigureMongoDbClient();
 					s_mongoDbRunner = new MongoDbRunnerLocal();
 					s_mongoDbRunner.Start();
-
-					// Drop databases left behind by previous test runs, including pooled databases from
-					// processes that were killed before their exit handlers could run
-					MongoClientSettings mongoSettings = MongoClientSettings.FromConnectionString(s_mongoDbRunner.GetConnectionString());
-					MongoClient client = new MongoClient(mongoSettings);
-
-					List<string> dropDatabaseNames = client.ListDatabaseNames().ToList();
-					foreach (string dropDatabaseName in dropDatabaseNames)
-					{
-						if (dropDatabaseName.StartsWith(MongoDbDatabaseNamePrefix, StringComparison.Ordinal)
-							|| dropDatabaseName.StartsWith(TestScopedMongoService.PooledDatabaseNamePrefix, StringComparison.Ordinal)
-							|| dropDatabaseName.StartsWith(TestScopedMongoService.FreshDatabaseNamePrefix, StringComparison.Ordinal))
-						{
-							client.DropDatabase(dropDatabaseName);
-						}
-					}
 				}
 				databaseIndex = s_nextDatabaseIndex++;
 			}
 
-			DatabaseName = $"{MongoDbDatabaseNamePrefix}{databaseIndex}";
+			DatabaseName = $"{s_processDatabaseNamePrefix}{databaseIndex}";
 			ConnectionString = $"{s_mongoDbRunner.GetConnectionString()}/{DatabaseName}";
 			Client = new MongoClient(MongoClientSettings.FromConnectionString(ConnectionString));
 		}
@@ -130,8 +115,12 @@ namespace HordeServer.Tests
 	{
 		static readonly object s_lockObject = new object();
 
-		private static (int min, int max) DatabaseNumbers { get; } = (1000, 2000);
+		private const int FirstDatabaseNumber = 1000;
+		private const int DatabaseRangeCount = 10;
+		private const int DatabasesPerRange = 100;
 		private static readonly BlockingCollection<int> s_availableRedisDbs = new ();
+		// Retain the exclusive file handle for the lifetime of the test process.
+		private static readonly FileStream s_databaseRangeLease = CheckoutDatabaseRange();
 		private static string? s_redisConnectionString;
 		private static RedisProcess? s_redisProcess;
 
@@ -142,12 +131,32 @@ namespace HordeServer.Tests
 		private const int RedisPort = 6379;
 		private int _disposed;
 		
-		static RedisInstance()
+		private static FileStream CheckoutDatabaseRange()
 		{
-			for (int i = DatabaseNumbers.min; i < DatabaseNumbers.max; i++)
+			DateTime deadline = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+			do
 			{
-				s_availableRedisDbs.Add(i);
-			}
+				for (int rangeIdx = 0; rangeIdx < DatabaseRangeCount; rangeIdx++)
+				{
+					string leaseFile = Path.Combine(Path.GetTempPath(), $"horde-redis-test-range-{rangeIdx}.lock");
+					try
+					{
+						FileStream lease = new(leaseFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+						int firstDatabase = FirstDatabaseNumber + (rangeIdx * DatabasesPerRange);
+						for (int databaseNumber = firstDatabase; databaseNumber < firstDatabase + DatabasesPerRange; databaseNumber++)
+						{
+							s_availableRedisDbs.Add(databaseNumber);
+						}
+						return lease;
+					}
+					catch (IOException)
+					{
+					}
+				}
+				Thread.Sleep(100);
+			} while (DateTime.UtcNow < deadline);
+
+			throw new TimeoutException("Unable to reserve a process-unique Redis database range within one minute");
 		}
 		
 		public RedisInstance()
@@ -177,13 +186,15 @@ namespace HordeServer.Tests
 		
 		private static int CheckoutDatabase()
 		{
-			TimeSpan timeoutToUse = TimeSpan.FromMinutes(1);
-			if (s_availableRedisDbs.TryTake(out int dbNumber, timeoutToUse))
+			TimeSpan timeout = TimeSpan.FromMinutes(1);
+			bool success = s_availableRedisDbs.TryTake(out int databaseNumber, timeout);
+			GC.KeepAlive(s_databaseRangeLease);
+			if (success)
 			{
-				return dbNumber;
+				return databaseNumber;
 			}
         
-			throw new TimeoutException($"Failed to checkout database within {timeoutToUse}");
+			throw new TimeoutException($"Failed to checkout database within {timeout}");
 		}
 
 		private static void ReturnDatabase(int dbNumber)
