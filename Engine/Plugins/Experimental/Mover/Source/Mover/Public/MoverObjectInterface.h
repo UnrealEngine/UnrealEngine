@@ -6,11 +6,13 @@
 #include "Math/Vector.h"
 #include "Math/Rotator.h"
 #include "Math/Quat.h"
+#include "MovementModifier.h"
 #include "MoverObjectInterface.generated.h"
 
 struct FMoverSyncState;
 struct FMoverAuxStateContext;
 struct FModeChangeParams;
+struct FQueueModifierParams;
 
 class UMoverSimulation;
 
@@ -49,4 +51,10 @@ public:
 
 	/** Queue a movement mode change. The mode will switch at the next simulation tick boundary. */
 	virtual void QueueNextMode(const FModeChangeParams& ModeChangeParams) { }
+
+	/** Queue a movement modifier to activate on the next simulation tick. Returns a handle that can be used to reference it. */
+	virtual FMovementModifierHandle QueueMovementModifier(const FQueueModifierParams& QueueModifierParams) { return FMovementModifierHandle(MODIFIER_INVALID_HANDLE); }
+
+	/** Cancel an active or queued movement modifier. If active, it will deactivate at the next opportunity. */
+	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) { }
 };

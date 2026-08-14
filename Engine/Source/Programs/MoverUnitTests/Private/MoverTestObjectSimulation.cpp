@@ -95,6 +95,19 @@ void UMoverTestObjectSimulation::Uninit()
 	InitParams = FInitParams();
 }
 
+FMovementModifierHandle UMoverTestObjectSimulation::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
+{
+	return ModeFSM ? ModeFSM->QueueMovementModifier(Modifier) : FMovementModifierHandle();
+}
+
+void UMoverTestObjectSimulation::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
+{
+	if (ModeFSM)
+	{
+		ModeFSM->CancelModifierFromHandle(ModifierHandle);
+	}
+}
+
 void UMoverTestObjectSimulation::QueueNextMode(FModeChangeParams ModeChangeParams)
 {
 	if (ModeFSM && ModeChangeParams.DesiredModeName != NAME_None)

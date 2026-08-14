@@ -4,6 +4,7 @@
 
 #include "UObject/Object.h"
 #include "MoverObjectInterface.h"
+#include "MovementModifier.h"
 #include "MoverTestObjectSimulation.h"
 #include "MoverTypes.h"
 #include "MoverTestBackendLiaison.generated.h"
@@ -32,6 +33,7 @@ public:
 	/** Advance simulation by InDeltaTime seconds. */
 	void Tick(float InDeltaTime);
 
+
 	/** Release the bound object and destroy the simulation. */
 	void Uninitialize();
 
@@ -52,4 +54,11 @@ private:
 
 	/** Running simulation clock for this liaison */
 	FMoverTimeStep CurrentTimeStep;
+
+	/**
+	 * Simulation state that persists across ticks. Initialized once by Initialize(), used to seed each tick's start
+	 * data, and replaced with the tick's output. 
+	 */
+	FMoverSyncState CurrentSyncState;
+	FMoverAuxStateContext CurrentAuxState;
 };

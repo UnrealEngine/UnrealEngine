@@ -45,6 +45,24 @@ public:
 			Sim->QueueNextMode(InModeChangeParams);
 		}
 	}
+
+	virtual FMovementModifierHandle QueueMovementModifier(const FQueueModifierParams& QueueModifierParams) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			return Sim->QueueMovementModifier(QueueModifierParams.Modifier);
+		}
+
+		return FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
+	}
+
+	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			Sim->CancelModifierFromHandle(ModifierHandle);
+		}
+	}
 	// ── end IMoverObjectInterface ───────────────────────────────
 
 

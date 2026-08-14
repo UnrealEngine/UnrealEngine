@@ -14,6 +14,11 @@ struct FMoverAuxStateContext;
 struct FMoverTimeStep;
 struct FMoverSyncState;
 struct FMoverInputCmdContext;
+struct FMoverSimContext;
+struct FMovementModifierPreMovementParams;
+struct FMovementModifierPostMovementParams;
+struct FMovementModifierActivatedParams;
+struct FMovementModifierDeactivatedParams;
 
 #define MODIFIER_HANDLE_TYPE uint16
 #define MODIFIER_HANDLE_MAX UINT16_MAX
@@ -28,7 +33,7 @@ struct FMovementModifierHandle
 	GENERATED_BODY()
 
 	FMovementModifierHandle()
-		: Handle(0)
+		: Handle(MODIFIER_INVALID_HANDLE)
 	{
 	}
 
@@ -115,25 +120,29 @@ struct FMovementModifierBase
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = Mover)
 	double StartSimTimeMs;
 	
-	/** Fired when this modifier is activated. */
+	UE_DEPRECATED(5.9, "OnStart() has been replaced by OnActivated(), which receives an FMovementModifierActivatedParams. Update your override.")
 	virtual void OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) {}
+
+	// Fired when this modifier becomes active, whether from simulation or rollback
+	UE_API virtual void OnActivated(const FMovementModifierActivatedParams& Params);
 	
-	/** Fired when this modifier is deactivated. */
+	UE_DEPRECATED(5.9, "OnEnd() has been replaced by OnDeactivated(), which receives an FMovementModifierDeactivatedParams. Update your override.")
 	virtual void OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) {}
+
+	// Fired when this modifier stops being active, whether from simulation or rollback
+	UE_API virtual void OnDeactivated(const FMovementModifierDeactivatedParams& Params);
 	
-	/**
-	 * Fired just before a movement Substep
-	 */
+	UE_DEPRECATED(5.9, "This OnPreMovement() overload has been replaced by the one receiving an FMovementModifierPreMovementParams. Update your override.")
 	virtual void OnPreMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep) {}
 
-	/** Fired after a movement Substep */
+	// Fired once per simulation substep/update if active, before movement is generated and executed
+	UE_API virtual void OnPreMovement(const FMovementModifierPreMovementParams& Params);
+
+	UE_DEPRECATED(5.9, "This OnPostMovement() overload has been replaced by the one receiving an FMovementModifierPostMovementParams. Update your override.")
 	virtual void OnPostMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) {}
 
-	/** Kicks off this modifier, allowing any initialization to occur. */
-	UE_API void StartModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
-
-	/** Ends this move, allowing any cleanup to occur. */
-	UE_API void EndModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	// Fired once per simulation substep/update if active, after movement has executed and the output state is authored
+	UE_API virtual void OnPostMovement(const FMovementModifierPostMovementParams& Params);
 
 	/** Runtime query whether this modifier is finished and can be destroyed. The default implementation is based on DurationMs. */
 	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const;
@@ -238,7 +247,7 @@ struct FMovementModifierGroup
 	UE_API void CancelModifiersByTag(FGameplayTag Tag, bool bRequiresExactMatch=false);
 	
 	// Generates active modifier list (by calling FlushModifierArrays) and returns the an array of all currently active modifiers
-	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
 	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers_Async(const FMovementModifierParams_Async& Params);
 
@@ -280,7 +289,7 @@ protected:
 	TArray< TSharedPtr<FMovementModifierBase> > QueuedModifiers;
 	
 	// Clears out any finished or invalid modifiers and adds any queued modifiers to the active modifiers
-	UE_API void FlushModifierArrays(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UE_API void FlushModifierArrays(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
 	UE_API void FlushModifierArrays_Async(const FMovementModifierParams_Async& Params);
 

@@ -8,6 +8,7 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
 #include "MoverSimulation.h"
+#include "MoverSimulationTypes.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "Templates/SubclassOf.h"
 
@@ -299,11 +300,16 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 		FMovementModifierGroup& CurrentModifiers = OutputState.SyncState.MovementModifiers;
 		FlushModifierCancellationsToGroup(CurrentModifiers);
-		TArray<TSharedPtr<FMovementModifierBase>> ActiveModifiers = CurrentModifiers.GenerateActiveModifiers(MoverComp, SubTimeStep, WorkingSubstepStartData.SyncState, WorkingSubstepStartData.AuxState);
+		TArray<TSharedPtr<FMovementModifierBase>> ActiveModifiers = CurrentModifiers.GenerateActiveModifiers(SimContext, SubTimeStep, WorkingSubstepStartData.SyncState, WorkingSubstepStartData.AuxState);
+
+		// Built once per substep rather than per modifier, since every modifier receives the same values.
+		FMovementModifierPreMovementParams PreMovementParams;
+		PreMovementParams.SimContext = SimContext;
+		PreMovementParams.TimeStep = SubTimeStep;
 
 		for (TSharedPtr<FMovementModifierBase> Modifier : ActiveModifiers)
 		{
-			Modifier->OnPreMovement(MoverComp, SubTimeStep);
+			Modifier->OnPreMovement(PreMovementParams);
 		}
 		
 		FLayeredMoveGroup& CurrentLayeredMoves = OutputState.SyncState.LayeredMoves;
@@ -540,9 +546,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		AdvanceToNextMode();
 		OutputState.SyncState.MovementMode = CurrentModeName;
 
+		FMovementModifierPostMovementParams PostMovementParams{ SimContext, SubTimeStep, OutputState.SyncState, OutputState.AuxState };
+
 		for (TSharedPtr<FMovementModifierBase> Modifier : ActiveModifiers)
 		{
-			Modifier->OnPostMovement(MoverComp, SubTimeStep, OutputState.SyncState, OutputState.AuxState);
+			Modifier->OnPostMovement(PostMovementParams);
 		}
 		
 		SubTimeStep.BaseSimTimeMs += SubstepUsedMs;
@@ -1010,6 +1018,9 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 	
 	if (UMoverComponent* MoverComp = Simulation ? Simulation->GetTypedOuter<UMoverComponent>() : nullptr)
 	{
+		// This path has no incoming tick context, so build one for the whole rollback rather than per modifier.
+		const FMoverSimContext RollbackSimContext = GetSimContext();
+
 		for (auto ModifierFromRollbackIt = SyncState->MovementModifiers.GetActiveModifiersIterator(); ModifierFromRollbackIt; ++ModifierFromRollbackIt)
 		{
 			bool bContainsModifier = false;
@@ -1028,8 +1039,17 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 		
 			if (!bContainsModifier)
 			{
-				UE_LOGF(LogMover, Log, "Modifier(%ls) was started on %ls after a rollback.", *ModifierFromRollbackIt->Get()->ToSimpleString(), *GetNameSafe(MoverComp->GetOwner()));
-				ModifierFromRollbackIt->Get()->OnStart(MoverComp, MoverComp->GetLastTimeStep(), *SyncState, *AuxState);
+				UE_LOGF(LogMover, Verbose, "Modifier(%ls) was started on %ls after a rollback.", *ModifierFromRollbackIt->Get()->ToSimpleString(), *GetNameSafe(MoverComp->GetOwner()));
+				FMovementModifierActivatedParams ActivationParams{ RollbackSimContext, MoverComp->GetLastTimeStep(), *SyncState, *AuxState };
+
+				// Modifiers restored from authority carry their own start time through NetSerialize, so only stamp one
+				// when it is missing. Without a start time IsFinished can never retire the modifier.
+				if (ModifierFromRollbackIt->Get()->StartSimTimeMs < 0.0)
+				{
+					ModifierFromRollbackIt->Get()->StartSimTimeMs = ActivationParams.TimeStep.BaseSimTimeMs;
+				}
+
+				ModifierFromRollbackIt->Get()->OnActivated(ActivationParams);
 			}
 		}
 
@@ -1047,8 +1067,9 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 	
 			if (!bContainsModifier)
 			{
-				UE_LOGF(LogMover, Log, "Modifier(%ls) was ended on %ls after a rollback.", *ModifierFromCacheIt->Get()->ToSimpleString(), *GetNameSafe(MoverComp->GetOwner()));
-				ModifierFromCacheIt->Get()->OnEnd(MoverComp, MoverComp->GetLastTimeStep(), *SyncState, *AuxState);
+				UE_LOGF(LogMover, Verbose, "Modifier(%ls) was ended on %ls after a rollback.", *ModifierFromCacheIt->Get()->ToSimpleString(), *GetNameSafe(MoverComp->GetOwner()));
+				FMovementModifierDeactivatedParams DeactivationParams{ RollbackSimContext, MoverComp->GetLastTimeStep(), *SyncState, *AuxState };
+				ModifierFromCacheIt->Get()->OnDeactivated(DeactivationParams);
 			}
 		}
 	}

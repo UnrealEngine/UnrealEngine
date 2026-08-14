@@ -505,6 +505,51 @@ struct FSimulationTickParams
 	FProposedMove ProposedMove;
 };
 
+/** Parameters for the pre-movement modifier callback. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierPreMovementParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Time and frame information for the movement about to be executed
+	FMoverTimeStep TimeStep;
+};
+
+/** Parameters for the post-movement modifier callback. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierPostMovementParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Time and frame information used during the movement that was just executed
+	FMoverTimeStep TimeStep;
+
+	// Simulation state after movement has occurred
+	const FMoverSyncState& SyncState;
+
+	// Auxiliary state after movement has occurred
+	const FMoverAuxStateContext& AuxState;
+};
+
+/** Parameters for synchronous movement modifier activation. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierActivatedParams
+{
+	FMoverSimContext SimContext;
+	FMoverTimeStep TimeStep;
+	const FMoverSyncState& SyncState;
+	const FMoverAuxStateContext& AuxState;
+};
+
+/** Parameters for synchronous movement modifier deactivation. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierDeactivatedParams
+{
+	FMoverSimContext SimContext;
+	FMoverTimeStep TimeStep;
+	const FMoverSyncState& SyncState;
+	const FMoverAuxStateContext& AuxState;
+};
+
+
 UINTERFACE(MinimalAPI, BlueprintType)
 class UMoverInputProducerInterface : public UInterface
 {
@@ -938,6 +983,22 @@ namespace UE::Mover
 	};
 
 } // namespace UE::Mover
+
+
+/**
+ * Params used when queueing a movement modifier.
+ */
+struct FQueueModifierParams
+{
+	FQueueModifierParams() = default;
+	explicit FQueueModifierParams(TSharedPtr<FMovementModifierBase> InModifier)
+		: Modifier(InModifier)
+	{
+	}
+
+	/** The modifier to activate on the next simulation tick. */
+	TSharedPtr<FMovementModifierBase> Modifier;
+};
 
 
 // Params used when initiating a change in movement mode

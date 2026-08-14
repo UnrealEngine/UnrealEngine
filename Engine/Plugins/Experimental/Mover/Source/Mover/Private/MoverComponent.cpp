@@ -505,24 +505,45 @@ void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, c
 		}
 	}
 
+	// Build lifecycle params once for all modifiers discovered in this proxy update.
+	FMoverSimContext ProxySimContext;
+	ProxySimContext.Simulation = Simulation;
+	ProxySimContext.SimulationOwner = this;
+
+	FMovementModifierActivatedParams ActivationParams{ ProxySimContext, TimeStep, SyncState, AuxState };
+	FMovementModifierDeactivatedParams DeactivationParams{ ProxySimContext, TimeStep, SyncState, AuxState };
+
 	for (TSharedPtr<FMovementModifierBase> Modifier : ModifiersToStart)
 	{
 		Modifier->GenerateHandle();
-		Modifier->OnStart(MoverComp, TimeStep, SyncState, AuxState);
+
+		// Replicated modifiers carry the authority's start time through NetSerialize, so only stamp one when it is
+		// missing. Without a start time IsFinished can never retire the modifier.
+		if (Modifier->StartSimTimeMs < 0.0)
+		{
+			Modifier->StartSimTimeMs = TimeStep.BaseSimTimeMs;
+		}
+
+		Modifier->OnActivated(ActivationParams);
 	}
+
+	// Interpolated sim proxies don't run the movement mode state machine, so the context is assembled here.
+	// The blackboard is deliberately left unset: there is no in-progress simulation frame on this path.
+	FMovementModifierPreMovementParams PreMovementParams{ ProxySimContext, TimeStep };
+	FMovementModifierPostMovementParams PostMovementParams{ ProxySimContext, TimeStep, SyncState, AuxState };
 
 	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
 	{
 		if (ModifierIt->IsValid())
 		{
-			ModifierIt->Get()->OnPreMovement(this, TimeStep);
-			ModifierIt->Get()->OnPostMovement(this, TimeStep, SyncState, AuxState);
+			ModifierIt->Get()->OnPreMovement(PreMovementParams);
+			ModifierIt->Get()->OnPostMovement(PostMovementParams);
 		}
 	}
 
 	for (TSharedPtr<FMovementModifierBase> Modifier : ModifiersToEnd)
 	{
-		Modifier->OnEnd(MoverComp, TimeStep, SyncState, AuxState);
+		Modifier->OnDeactivated(DeactivationParams);
 	}
 
 	// Emit events when movement mode changes for sim proxies. Interpolated sim proxies don't run the movement 

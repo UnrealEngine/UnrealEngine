@@ -12,12 +12,15 @@ void UMoverTestBackendLiaison::Initialize(IMoverObjectInterface* InMoverObject)
 {
 	Uninitialize();
 
-	if (!InMoverObject)
+	// This liaison only drives test objects, so resolve that concrete type up front. Everything below can then
+	// assume a valid mover object without repeating cast or null checks.
+	UMoverTestObject* TestObj = InMoverObject ? Cast<UMoverTestObject>(InMoverObject) : nullptr;
+	if (!ensureMsgf(TestObj != nullptr, TEXT("UMoverTestBackendLiaison::Initialize requires a UMoverTestObject.")))
 	{
 		return;
 	}
 
-	MoverObjectObj = Cast<UObject>(InMoverObject);
+	MoverObjectObj = TestObj;
 	MoverObjectInterface = InMoverObject;
 
 	// Start the simulation clock at frame 0, t=0. Tick advances it from here.
@@ -29,37 +32,40 @@ void UMoverTestBackendLiaison::Initialize(IMoverObjectInterface* InMoverObject)
 	// registered movement modes and initial transform.
 	Simulation = NewObject<UMoverTestObjectSimulation>(this, TEXT("Simulation"));
 
-	if (UMoverTestObject* TestObj = Cast<UMoverTestObject>(InMoverObject))
-	{
-		UMoverTestObjectSimulation::FInitParams Params;
-		Params.World = TestObj->GetWorld();
-		Params.InitialLocation = TestObj->GetMoverLocation();
-		Params.InitialRotation = TestObj->GetMoverRotation();
-		Params.InitialVelocity = TestObj->GetMoverVelocity();
-		Params.ModesToRegister = TestObj->MovementModes;
-		Params.StartingMovementMode = MoveForwardModeName;
-		Simulation->Init(Params);
-	}
+	UMoverTestObjectSimulation::FInitParams Params;
+	Params.World = TestObj->GetWorld();
+	Params.InitialLocation = TestObj->GetMoverLocation();
+	Params.InitialRotation = TestObj->GetMoverRotation();
+	Params.InitialVelocity = TestObj->GetMoverVelocity();
+	Params.ModesToRegister = TestObj->MovementModes;
+	Params.StartingMovementMode = MoveForwardModeName;
+	Simulation->Init(Params);
 
-	// Give the mover object a back-reference to the simulation so QueueNextMode works
-	if (MoverObjectInterface)
-	{
-		MoverObjectInterface->SetMoverSimulation(*Simulation);
-	}
+	// Establish the starting simulation state once. Tick carries it forward from here, the way a real backend
+	// does; re-initializing per tick would discard active modifiers, layered moves and the current mode.
+	Simulation->InitializeSimulationState(CurrentSyncState, CurrentAuxState);
+
+	// Give the mover object a reference to the simulation
+	MoverObjectInterface->SetMoverSimulation(*Simulation);
 }
+
 
 void UMoverTestBackendLiaison::Tick(float InDeltaTime)
 {
-	if (!Simulation || !MoverObjectInterface || !MoverObjectObj)
+	if (!ensureMsgf(Simulation != nullptr, TEXT("UMoverTestBackendLiaison::Tick requires Initialize() to be called first.")))
 	{
 		return;
 	}
 
-	// Seed the sync state from the mover object's current transform (the
-	// test can set this via IMoverObjectInterface before calling Tick).
-	FMoverSyncState SyncState;
-	FMoverAuxStateContext AuxState;
-	Simulation->InitializeSimulationState(SyncState, AuxState);
+	if (!MoverObjectInterface || !MoverObjectObj)
+	{
+		return;
+	}
+
+	// Continue from the previous tick's output, then apply the mover object's current transform (the test can
+	// set that via IMoverObjectInterface before calling Tick).
+	FMoverSyncState SyncState = CurrentSyncState;
+	FMoverAuxStateContext AuxState = CurrentAuxState;
 
 	FMoverDefaultSyncState& DefaultSync = SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	DefaultSync.SetTransforms_WorldSpace(
@@ -86,6 +92,9 @@ void UMoverTestBackendLiaison::Tick(float InDeltaTime)
 
 	// Run the simulation tick.
 	Simulation->DoSimulationTick(CurrentTimeStep, StartData, EndData);
+
+	CurrentSyncState = EndData.SyncState;
+	CurrentAuxState = EndData.AuxState;
 
 	// Forward the results back to the mover object
 	if (MoverObjectInterface)
@@ -121,6 +130,8 @@ void UMoverTestBackendLiaison::Uninitialize()
 	MoverObjectObj = nullptr;
 	MoverObjectInterface = nullptr;
 	CurrentTimeStep = FMoverTimeStep();
+	CurrentSyncState = FMoverSyncState();
+	CurrentAuxState = FMoverAuxStateContext();
 }
 
 IMoverObjectInterface* UMoverTestBackendLiaison::GetMoverObject() const

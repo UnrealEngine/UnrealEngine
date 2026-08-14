@@ -5,6 +5,7 @@
 const FName MoveForwardModeName = TEXT("MoveForward");
 const FName TurnClockwiseModeName = TEXT("TurnClockwise");
 
+
 FMoverDataStructBase* FTestMoveInputs::Clone() const
 {
 	FTestMoveInputs* CopyPtr = new FTestMoveInputs(*this);

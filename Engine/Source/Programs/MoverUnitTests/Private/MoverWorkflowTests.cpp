@@ -3,6 +3,7 @@
 #include "MoverTestObject.h"
 #include "MoverTestBackendLiaison.h"
 #include "MoverTestTypes.h"
+#include "MoverTestModifiers.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
 
@@ -181,6 +182,110 @@ TEST_CASE("Mover::Workflow::MoveForwardThenTurn", "[Mover][Workflow]")
 	Liaison->Uninitialize();
 	TestObj->MarkAsGarbage();
 	SUCCEED("Moved forward, transitioned to TurnClockwise mode, and accumulated rotation");
+}
+
+TEST_CASE("Mover::Workflow::MovementModifierPreMovementParams", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	TSharedPtr<FTestContextAwareModifier> ContextAwareModifier = MakeShared<FTestContextAwareModifier>();
+	TSharedPtr<FTestLegacyModifier> LegacyModifier = MakeShared<FTestLegacyModifier>();
+	TSharedPtr<FTestModifierCallLog> ContextCallLog = ContextAwareModifier->CallLog;
+	TSharedPtr<FTestModifierCallLog> LegacyCallLog = LegacyModifier->CallLog;
+	TestObj->QueueMovementModifier(FQueueModifierParams(ContextAwareModifier));
+	TestObj->QueueMovementModifier(FQueueModifierParams(LegacyModifier));
+
+	constexpr float DeltaTime = 0.1f;
+	constexpr float StepMilliseconds = DeltaTime * 1000.0f;
+	constexpr int32 NumTicks = 3;
+	for (int32 TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
+	{
+		Liaison->Tick(DeltaTime);
+	}
+
+	CHECK(ContextCallLog->ActivationCallCount == 1);
+	CHECK(LegacyCallLog->ActivationCallCount == 1);
+	REQUIRE(ContextCallLog->PreMovementCallCount == NumTicks);
+	CHECK(ContextCallLog->ContextSimulationCallCount == NumTicks);
+	CHECK(ContextCallLog->ServerFrames == TArray<int32>({ 0, 1, 2 }));
+	REQUIRE(ContextCallLog->StepMilliseconds.Num() == NumTicks);
+	for (float StepMillisecondsReceived : ContextCallLog->StepMilliseconds)
+	{
+		CHECK(StepMillisecondsReceived == Catch::Approx(StepMilliseconds));
+	}
+	CHECK(LegacyCallLog->PreMovementCallCount == NumTicks);
+	CHECK(ContextCallLog->PostMovementCallCount == NumTicks);
+	CHECK(ContextCallLog->PostContextSimulationCallCount == NumTicks);
+	CHECK(ContextCallLog->PostServerFrames == TArray<int32>({ 0, 1, 2 }));
+	CHECK(ContextCallLog->PostStepMilliseconds.Num() == NumTicks);
+	for (float StepMillisecondsReceived : ContextCallLog->PostStepMilliseconds)
+	{
+		CHECK(StepMillisecondsReceived == Catch::Approx(StepMilliseconds));
+	}
+	CHECK(LegacyCallLog->PostMovementCallCount == NumTicks);
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+	SUCCEED("Movement modifier params and legacy forwarding survived multiple ticks");
+}
+
+TEST_CASE("Mover::Workflow::MovementModifierCancellation", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	TSharedPtr<FTestContextAwareModifier> QueuedModifier = MakeShared<FTestContextAwareModifier>();
+	TSharedPtr<FTestModifierCallLog> QueuedCallLog = QueuedModifier->CallLog;
+	const FMovementModifierHandle QueuedHandle = TestObj->QueueMovementModifier(FQueueModifierParams(QueuedModifier));
+	REQUIRE(QueuedHandle.IsValid());
+
+	// Cancellation before the next tick removes the modifier from the queue, so it must never enter its
+	// lifecycle at all: FlushModifierArrays activates queued modifiers directly, so assert that no activation
+	// or deactivation occurred rather than relying on the movement callbacks alone.
+	TestObj->CancelModifierFromHandle(QueuedHandle);
+	TestObj->CancelModifierFromHandle(FMovementModifierHandle());
+	Liaison->Tick(0.1f);
+	CHECK(QueuedCallLog->ActivationCallCount == 0);
+	CHECK(QueuedCallLog->DeactivationCallCount == 0);
+	CHECK(QueuedCallLog->PreMovementCallCount == 0);
+	CHECK(QueuedCallLog->PostMovementCallCount == 0);
+
+	TSharedPtr<FTestLegacyModifier> ActiveModifier = MakeShared<FTestLegacyModifier>();
+	TSharedPtr<FTestModifierCallLog> ActiveCallLog = ActiveModifier->CallLog;
+	const FMovementModifierHandle ActiveHandle = TestObj->QueueMovementModifier(FQueueModifierParams(ActiveModifier));
+	REQUIRE(ActiveHandle.IsValid());
+
+	Liaison->Tick(0.1f);
+	CHECK(ActiveCallLog->ActivationCallCount == 1);
+	CHECK(ActiveCallLog->PreMovementCallCount == 1);
+
+	// Cancellation of an active modifier stops future movement callbacks during the tick. The modifier remains in the
+	// active list until it can be removed during a subsequent tick.
+	TestObj->CancelModifierFromHandle(ActiveHandle);
+	Liaison->Tick(0.1f);
+	Liaison->Tick(0.1f);
+	CHECK(ActiveCallLog->PreMovementCallCount == 1);
+	CHECK(ActiveCallLog->DeactivationCallCount == 1);
+
+	TSharedPtr<FTestContextAwareModifier> SubsequentModifier = MakeShared<FTestContextAwareModifier>();
+	TSharedPtr<FTestModifierCallLog> SubsequentCallLog = SubsequentModifier->CallLog;
+	TestObj->QueueMovementModifier(FQueueModifierParams(SubsequentModifier));
+	Liaison->Tick(0.1f);
+	CHECK(SubsequentCallLog->ActivationCallCount == 1);
+	CHECK(SubsequentCallLog->PreMovementCallCount == 1);
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+	SUCCEED("Movement modifier cancellation removed queued and active modifiers without stopping later ticks");
 }
 
 TEST_CASE("Mover::Workflow::TurnClockwiseWhilePitched", "[Mover][Workflow]")

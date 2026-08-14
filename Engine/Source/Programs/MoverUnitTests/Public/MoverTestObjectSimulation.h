@@ -33,6 +33,12 @@ public:
 	/** Queue a movement mode change through the ModeFSM. */
 	virtual void QueueNextMode(FModeChangeParams ModeChangeParams) override;
 
+	/** Queue a movement modifier through the ModeFSM. */
+	virtual FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier) override;
+
+	/** Cancel a movement modifier through the ModeFSM. */
+	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override;
+
 	struct FInitParams
 	{
 		UWorld* World = nullptr;
