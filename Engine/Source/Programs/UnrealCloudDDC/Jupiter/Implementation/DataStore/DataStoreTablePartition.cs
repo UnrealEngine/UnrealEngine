@@ -491,8 +491,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		int generation = Volatile.Read(ref _rebuildGeneration);
 
 		IPartitionRecordStore shadow = CreateRecordStore();
-		// Summing the stores' own returned deltas from empty yields their exact total, so we never have to enumerate
-		// the finished shadow to size it - that would materialize every value in the partition.
+		// The bulk load reports the total it wrote and each later reconciliation returns its own delta, so we never have
+		// to enumerate the finished shadow to size it - that would materialize every value in the partition.
 		long shadowBytes = 0;
 		DataStoreSegmentId? lastSegment = null;
 
@@ -508,35 +508,38 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			// on the background GC poll and hold no lock here, so the upload costs no request latency.
 			await _tableLog.FlushAsync();
 
-			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: null, cancellationToken: token))
+			// The shadow is private to this rebuild until the swap below, so it can be filled in one pass rather than
+			// absorbing the replay one entry at a time.
+			async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ReadLogAsync()
 			{
-				if (token.IsCancellationRequested)
+				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: null, cancellationToken: token))
 				{
-					// abandon the partial shadow, the resident store is untouched and the next GC pass retries
-					return;
-				}
+					if (token.IsCancellationRequested)
+					{
+						yield break;
+					}
 
-				entriesRead++;
-				payloadBytes += b.Length;
-				if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
-				{
-					// entries arrive grouped by segment, so a change of id means we moved on to the next one
-					segmentsRead++;
-					countedSegment = segmentId;
-				}
+					entriesRead++;
+					payloadBytes += b.Length;
+					if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
+					{
+						// entries arrive grouped by segment, so a change of id means we moved on to the next one
+						segmentsRead++;
+						countedSegment = segmentId;
+					}
 
-				if (b.Length == 0)
-				{
-					// tombstone found - this entry was deleted
-					shadowBytes += shadow.Remove(key);
+					lastSegment = segmentId;
+					// an empty payload is a tombstone, which the bulk load resolves as a delete
+					yield return (key, new DataStorePartitionValue(b, isFinalized: true, segmentId.AsTimeOffset().DateTime));
 				}
-				else
-				{
-					DataStorePartitionValue value = new DataStorePartitionValue(b, isFinalized: true, segmentId.AsTimeOffset().DateTime);
-					shadowBytes += shadow.Upsert(key, value);
-				}
+			}
 
-				lastSegment = segmentId;
+			shadowBytes = await shadow.BulkLoadAsync(ReadLogAsync());
+
+			if (token.IsCancellationRequested)
+			{
+				// abandon the partial shadow, the resident store is untouched and the next GC pass retries
+				return;
 			}
 
 			Func<Task>? beforeSwap = DataStoreRebuildTestHooks.BeforeSwapAsync;
@@ -692,35 +695,65 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				startSegment = announcedSegment;
 			}
 
-			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
+			DataStoreSegmentId? lastSegmentRead = null;
+			async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ReadLogAsync()
 			{
-				if (cancellationToken.IsCancellationRequested)
+				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
 				{
-					break;
-				}
+					if (cancellationToken.IsCancellationRequested)
+					{
+						yield break;
+					}
 
-				entriesRead++;
-				payloadBytes += b.Length;
-				if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
-				{
-					// entries arrive grouped by segment, so a change of id means we moved on to the next one
-					segmentsRead++;
-					countedSegment = segmentId;
-				}
+					entriesRead++;
+					payloadBytes += b.Length;
+					if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
+					{
+						// entries arrive grouped by segment, so a change of id means we moved on to the next one
+						segmentsRead++;
+						countedSegment = segmentId;
+					}
 
-				DateTimeOffset time = segmentId.AsTimeOffset();
-				if (b.Length == 0)
-				{
-					// tombstone found - this entry was deleted
-					RemoveRecord(key);
+					lastSegmentRead = segmentId;
+					// an empty payload is a tombstone - this entry was deleted
+					yield return (key, new DataStorePartitionValue(b, isFinalized: true, segmentId.AsTimeOffset().DateTime));
 				}
-				else
-				{
-					DataStorePartitionValue value = new DataStorePartitionValue(b, isFinalized: true, time.DateTime);
-					UpsertRecord(key, value);
-				}
+			}
 
-				_lastHydratedSegment = segmentId;
+			if (incremental)
+			{
+				// An incremental hydration runs against a live, already hydrated partition, so every entry has to go
+				// through the normal write path - it is what keeps the size accounting straight and lets a rebuild see
+				// these as writes it must not overwrite.
+				await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ReadLogAsync())
+				{
+					if (value.IsDeleted())
+					{
+						RemoveRecord(key);
+					}
+					else
+					{
+						UpsertRecord(key, value);
+					}
+
+					_lastHydratedSegment = lastSegmentRead;
+				}
+			}
+			else
+			{
+				// A cold hydration replaces the whole resident state, so anything still in the store is stale - a write
+				// that raced dehydration, which is durable in the log and about to be replayed anyway. Clearing rather
+				// than assuming empty also keeps a bulk load, which rejects a non-empty store, from being able to wedge
+				// a partition that can then never hydrate again.
+				_store.Clear();
+				long residentBytes = await _store.BulkLoadAsync(ReadLogAsync());
+
+				// Point the size accounting at the loaded total in one step rather than tracking it per entry.
+				long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, residentBytes);
+				s_partitionSizeCounter!.Add(residentBytes - previousTrackedBytes, _metricTags);
+
+				// Only once the load has completed - a load that published nothing must not move the resume point.
+				_lastHydratedSegment = lastSegmentRead;
 			}
 
 			_isHydrated = true;

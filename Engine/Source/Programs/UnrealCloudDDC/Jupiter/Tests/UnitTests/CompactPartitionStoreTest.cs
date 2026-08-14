@@ -399,6 +399,233 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public async Task BulkLoadMatchesPerEntryLoadAsync()
+		{
+			await AssertBulkLoadMatchesPerEntryLoadAsync(payloadChunkShift: 24);
+		}
+
+		[TestMethod]
+		public async Task BulkLoadMatchesPerEntryLoadWithChunkedPayloadsAsync()
+		{
+			// a 64 byte payload chunk against payloads of 0..199 bytes, so the single snapshot build the bulk load does
+			// has to straddle chunk boundaries constantly - the per-entry path reaches those boundaries across many
+			// merges instead, which is a different path through the same stitching code
+			await AssertBulkLoadMatchesPerEntryLoadAsync(payloadChunkShift: 6);
+		}
+
+		/// <summary>
+		/// A cold load replayed from the log has to produce exactly the same partition whether it is applied one entry
+		/// at a time or bulk loaded in a single pass. The synthetic log deliberately writes each key several times and
+		/// deletes some of them, since duplicate keys and tombstones are where the two paths could disagree: the
+		/// per-entry path resolves them by overwriting the store repeatedly, the bulk path by resolving them up front.
+		/// </summary>
+		private static async Task AssertBulkLoadMatchesPerEntryLoadAsync(int payloadChunkShift)
+		{
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 4000, keySpace: 250);
+
+			// the same values go through both paths, so creation times match and any difference is the loader's doing
+			CompactPartitionStore perEntry = new CompactPartitionStore(minMergeThreshold: 16, payloadChunkShift: payloadChunkShift);
+			long perEntryBytes = 0;
+			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in log)
+			{
+				perEntryBytes += value.IsDeleted() ? perEntry.Remove(key) : perEntry.Upsert(key, value);
+			}
+
+			CompactPartitionStore bulk = new CompactPartitionStore(minMergeThreshold: 16, payloadChunkShift: payloadChunkShift);
+			long bulkBytes = await bulk.BulkLoadAsync(ToAsyncEnumerable(log));
+
+			// the legacy store is the reference for what the replay means, loaded both ways as well
+			DictionaryRecordStore referencePerEntry = new DictionaryRecordStore();
+			long referencePerEntryBytes = 0;
+			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in log)
+			{
+				referencePerEntryBytes += value.IsDeleted() ? referencePerEntry.Remove(key) : referencePerEntry.Upsert(key, value);
+			}
+			DictionaryRecordStore referenceBulk = new DictionaryRecordStore();
+			long referenceBulkBytes = await referenceBulk.BulkLoadAsync(ToAsyncEnumerable(log));
+
+			// each store against ITS OWN per-entry total first, so a byte-accounting regression names the loader that
+			// caused it, then the two implementations against each other
+			Assert.AreEqual(perEntryBytes, bulkBytes, "compact store tracked byte totals diverged between its two loaders");
+			Assert.AreEqual(referencePerEntryBytes, referenceBulkBytes, "dictionary store tracked byte totals diverged between its two loaders");
+			Assert.AreEqual(referencePerEntryBytes, perEntryBytes, "compact and dictionary stores disagreed on the tracked byte total");
+
+			AssertSameContents(referencePerEntry, perEntry, "compact per-entry load did not match the reference");
+			AssertSameContents(referencePerEntry, referenceBulk, "dictionary bulk load did not match the per-entry load");
+			AssertSameContents(referencePerEntry, bulk, "compact bulk load did not match the per-entry load");
+
+			// and the reason the bulk path exists: the snapshot is built once rather than once per merge cadence
+			Assert.IsTrue(perEntry.MergeCount > 1, $"expected the per-entry load to merge repeatedly, it merged {perEntry.MergeCount} times");
+			Assert.AreEqual(1, bulk.MergeCount, "a bulk load should build exactly one snapshot");
+		}
+
+		[TestMethod]
+		public async Task BulkLoadRefusesAStoreThatAlreadyHoldsRecordsAsync()
+		{
+			// Loading over existing records would silently drop them - the compact store builds its snapshot from
+			// empty - so both stores refuse rather than letting a caller lose data.
+			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 8);
+			compact.Upsert(MakeKey(0), new DataStorePartitionValue(MakePayload(0), isFinalized: true));
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => compact.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
+
+			DictionaryRecordStore reference = new DictionaryRecordStore();
+			reference.Upsert(MakeKey(0), new DataStorePartitionValue(MakePayload(0), isFinalized: true));
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => reference.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
+		}
+
+		[TestMethod]
+		public async Task BulkLoadThatFaultsLeavesTheStoreLoadableAsync()
+		{
+			// A cold hydration reads the log straight off disk, so the replay can fail part way through. If a failed
+			// load left records behind, the store would no longer be empty, the caller's byte accounting would never be
+			// applied, and the retry would hit the not-empty guard instead - wedging the partition permanently. So a
+			// failed load has to leave the store exactly as it was.
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 500, keySpace: 60);
+
+			foreach (IPartitionRecordStore store in new IPartitionRecordStore[] { new CompactPartitionStore(minMergeThreshold: 16), new DictionaryRecordStore() })
+			{
+				await Assert.ThrowsExactlyAsync<InvalidStreamException>(() => store.BulkLoadAsync(FaultAfterAsync(log, 200)));
+
+				Assert.IsTrue(store.IsEmpty, $"{store.GetType().Name} kept records from a failed load");
+				Assert.AreEqual(0, store.Count, $"{store.GetType().Name} kept records from a failed load");
+
+				// and the retry, which is what actually happens when the next request re-triggers hydration, works
+				long trackedBytes = await store.BulkLoadAsync(ToAsyncEnumerable(log));
+				Assert.IsTrue(trackedBytes > 0, $"{store.GetType().Name} loaded nothing on the retry");
+				Assert.IsFalse(store.IsEmpty, $"{store.GetType().Name} was still empty after the retry");
+			}
+		}
+
+		/// <summary>Yields entries until the given count, then fails the way a corrupt or unreadable segment would.</summary>
+		private static async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> FaultAfterAsync(IEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries, int yieldCount)
+		{
+			int yielded = 0;
+			foreach ((DataStorePartitionKey Key, DataStorePartitionValue Value) entry in entries)
+			{
+				if (yielded++ == yieldCount)
+				{
+					// the type a corrupt segment actually surfaces as, which is what hydration is written to survive
+					throw new InvalidStreamException("simulated failure part way through a log replay");
+				}
+
+				yield return entry;
+			}
+
+			await Task.CompletedTask;
+		}
+
+		[TestMethod]
+		public async Task BulkLoadOfAnEmptyLogLeavesAnEmptyStoreAsync()
+		{
+			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 8);
+			long bytes = await compact.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>()));
+
+			Assert.AreEqual(0, bytes);
+			Assert.AreEqual(0, compact.Count);
+			Assert.IsTrue(compact.IsEmpty);
+			// nothing was built, so nothing should be reported as built
+			Assert.AreEqual(0, compact.MergeCount);
+
+			// a store loaded from an empty log still has to behave normally afterwards
+			compact.Upsert(MakeKey(0), new DataStorePartitionValue(MakePayload(0), isFinalized: true));
+			Assert.IsTrue(compact.TryGetValue(MakeKey(0), out DataStorePartitionValue value));
+			CollectionAssert.AreEqual(MakePayload(0), value.GetFirstRow());
+		}
+
+		[TestMethod]
+		public async Task BulkLoadedStoreKeepsWorkingForWritesAndMergesAsync()
+		{
+			// The bulk load leaves the store holding a snapshot and an empty delta, which is the same shape a merge
+			// produces - so ordinary traffic on top of it, including further merges, has to behave exactly as usual.
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 1500, keySpace: 120);
+
+			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 16);
+			await compact.BulkLoadAsync(ToAsyncEnumerable(log));
+
+			DictionaryRecordStore reference = new DictionaryRecordStore();
+			await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+
+			Random rng = new Random(75319);
+			for (int op = 0; op < 2000; op++)
+			{
+				DataStorePartitionKey key = MakeKey(rng.Next(200));
+				if (rng.Next(4) == 0)
+				{
+					Assert.AreEqual(reference.Remove(key), compact.Remove(key), $"remove byte delta diverged at op {op}");
+				}
+				else
+				{
+					DataStorePartitionValue value = new DataStorePartitionValue(MakePayload(op + 10000), isFinalized: (op & 1) == 0);
+					Assert.AreEqual(reference.Upsert(key, value), compact.Upsert(key, value), $"upsert byte delta diverged at op {op}");
+				}
+			}
+
+			AssertSameContents(reference, compact, "the store diverged from the reference after writing on top of a bulk load");
+			Assert.IsTrue(compact.MergeCount > 1, "the post-load writes should still have triggered merges");
+		}
+
+		private static void AssertSameContents(IPartitionRecordStore expected, IPartitionRecordStore actual, string message)
+		{
+			Assert.AreEqual(expected.Count, actual.Count, $"{message} (counts)");
+			Assert.AreEqual(expected.IsEmpty, actual.IsEmpty, $"{message} (emptiness)");
+
+			Dictionary<string, Tuple<byte[], bool, long>> expectedSet = Materialize(expected);
+			Dictionary<string, Tuple<byte[], bool, long>> actualSet = Materialize(actual);
+			Assert.AreEqual(expectedSet.Count, actualSet.Count, $"{message} (record count)");
+			foreach (KeyValuePair<string, Tuple<byte[], bool, long>> pair in expectedSet)
+			{
+				Assert.IsTrue(actualSet.TryGetValue(pair.Key, out Tuple<byte[], bool, long>? av), $"{message} (missing key {pair.Key})");
+				CollectionAssert.AreEqual(pair.Value.Item1, av!.Item1, $"{message} (payload for {pair.Key})");
+				Assert.AreEqual(pair.Value.Item2, av.Item2, $"{message} (finalized for {pair.Key})");
+				Assert.AreEqual(pair.Value.Item3, av.Item3, $"{message} (creation time for {pair.Key})");
+			}
+
+			// probe by key as well, since a mis-sorted snapshot still enumerates correctly and only breaks the search
+			foreach (string hexKey in expectedSet.Keys)
+			{
+				DataStorePartitionKey key = new DataStorePartitionKey(Convert.FromHexString(hexKey));
+				Assert.IsTrue(actual.TryGetValue(key, out DataStorePartitionValue value), $"{message} (key {hexKey} not found by lookup)");
+				CollectionAssert.AreEqual(expectedSet[hexKey].Item1, value.GetFirstRow(), $"{message} (looked up payload for {hexKey})");
+			}
+		}
+
+		/// <summary>
+		/// Builds a stand-in for a replayed log: a small key space so most keys are written several times, with roughly
+		/// one entry in five a tombstone, including deletes of keys that were never written.
+		/// </summary>
+		private static List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> BuildSyntheticLog(int entryCount, int keySpace)
+		{
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = new List<(DataStorePartitionKey, DataStorePartitionValue)>(entryCount);
+			Random rng = new Random(20260814);
+			for (int i = 0; i < entryCount; i++)
+			{
+				DataStorePartitionKey key = MakeKey(rng.Next(keySpace));
+				if (rng.Next(5) == 0)
+				{
+					// an empty payload is how the log encodes a delete
+					log.Add((key, new DataStorePartitionValue(Array.Empty<byte>(), isFinalized: true)));
+				}
+				else
+				{
+					// MakePayload can return an empty array, which the loaders would read as a tombstone - so the write
+					// branch has to guarantee a payload, or a slice of the intended writes silently become deletes
+					log.Add((key, new DataStorePartitionValue(MakeNonEmptyPayload(i), isFinalized: (i % 3) == 0)));
+				}
+			}
+			return log;
+		}
+
+		private static async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ToAsyncEnumerable(IEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
+		{
+			foreach ((DataStorePartitionKey Key, DataStorePartitionValue Value) entry in entries)
+			{
+				yield return entry;
+			}
+
+			await Task.CompletedTask;
+		}
+
+		[TestMethod]
 		public void CompactStoreClearResetsState()
 		{
 			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4);
@@ -547,6 +774,12 @@ namespace Jupiter.Tests.Unit
 			bytes[18] = (byte)(index >> 8);
 			bytes[19] = (byte)index;
 			return new DataStorePartitionKey(bytes);
+		}
+
+		private static byte[] MakeNonEmptyPayload(int index)
+		{
+			byte[] payload = MakePayload(index);
+			return payload.Length != 0 ? payload : new byte[] { (byte)index };
 		}
 
 		private static byte[] MakePayload(int index)

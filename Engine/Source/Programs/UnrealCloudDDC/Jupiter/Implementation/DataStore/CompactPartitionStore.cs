@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Jupiter.DataStore;
 
@@ -21,6 +22,21 @@ internal interface IPartitionRecordStore
 
 	/// <summary>Removes a value if present. Returns the (negative) change in tracked byte size, or 0 if absent.</summary>
 	long Remove(DataStorePartitionKey key);
+
+	/// <summary>
+	/// Fills an EMPTY store from a log replay in one pass, applying the entries in the order they arrive with the last
+	/// write for a key winning - the same semantics as feeding them through <see cref="Upsert"/> and
+	/// <see cref="Remove"/> one at a time, but without paying to reorganise the store once per few thousand entries.
+	/// An entry whose value <see cref="DataStorePartitionValue.IsDeleted"/> is a tombstone and removes the key.
+	/// Returns the total tracked byte size of the loaded contents, so the caller can set its accounting in one step.
+	///
+	/// All or nothing: if <paramref name="entries"/> faults part way through, the store is left untouched and empty, so
+	/// the caller - which has not applied the returned byte total either - can simply retry the load.
+	///
+	/// Throws if the store is not empty - the caller must own the store outright for the duration of the load, as this
+	/// bypasses the incremental accounting a live partition relies on.
+	/// </summary>
+	Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries);
 
 	void Clear();
 
@@ -73,6 +89,42 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 	}
 
 	public void Clear() => _values.Clear();
+
+	/// <inheritdoc/>
+	/// <remarks>
+	/// This store has no snapshot to rebuild, so there is nothing to save by resolving the replay up front - but it is
+	/// resolved anyway to keep the all-or-nothing contract: applying entries as they arrive would leave a half loaded
+	/// store behind if the log enumeration faulted, which the caller could then neither account for nor retry.
+	/// </remarks>
+	public async Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
+	{
+		if (!IsEmpty)
+		{
+			throw new InvalidOperationException("Bulk loading a partition store that already holds records would lose those records.");
+		}
+
+		Dictionary<DataStorePartitionKey, DataStorePartitionValue> resolved = new Dictionary<DataStorePartitionKey, DataStorePartitionValue>();
+		await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries)
+		{
+			if (value.IsDeleted())
+			{
+				resolved.Remove(key);
+				continue;
+			}
+
+			resolved[key] = value;
+		}
+
+		// nothing above this line touched the store, so a faulted replay leaves it empty and the caller can retry
+		long trackedBytes = 0;
+		foreach (KeyValuePair<DataStorePartitionKey, DataStorePartitionValue> pair in resolved)
+		{
+			_values[pair.Key] = pair.Value;
+			trackedBytes += pair.Value.Size;
+		}
+
+		return trackedBytes;
+	}
 
 	public IEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Enumerate()
 	{
@@ -238,6 +290,75 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			_snapshot = Snapshot.Empty;
 			Interlocked.Exchange(ref _writesSinceMerge, 0);
 			Interlocked.Exchange(ref _reportedBytes, 0);
+		}
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>
+	/// Loading n entries through <see cref="Upsert"/> rebuilds the whole snapshot every few thousand writes, so a cold
+	/// load of a large partition copies far more entries than it holds - the cost grows with the square of the record
+	/// count. This resolves the whole replay in a plain dictionary first (last write wins, tombstones simply drop the
+	/// key) and then builds the snapshot exactly once.
+	///
+	/// This costs memory while it runs. The accumulating dictionary holds every surviving payload as an individual
+	/// object - the pointer-rich shape this store exists to avoid - and <see cref="Publish"/> then holds that
+	/// dictionary, a key/value array copied out of it, and the freshly built snapshot columns all at once. For a
+	/// rebuild that is roughly what it already peaked at, since it holds the shadow and the live store together, but
+	/// for a first hydration it is materially more than the per-entry path, which only ever held about one copy.
+	/// If that proves too much for a large partition the next step is to load in batches with a merge between them,
+	/// which bounds the transient set while still doing a small fraction of the merges the per-entry path does.
+	/// </remarks>
+	public async Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
+	{
+		if (!IsEmpty)
+		{
+			throw new InvalidOperationException("Bulk loading a partition store that already holds records would lose those records.");
+		}
+
+		// Resolved outside the merge lock: the caller owns this store outright for the duration of the load (a private
+		// shadow, or a partition nothing can reach until it finishes hydrating), so there is nothing to exclude yet.
+		Dictionary<DataStorePartitionKey, DeltaEntry> resolved = new Dictionary<DataStorePartitionKey, DeltaEntry>();
+		await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries)
+		{
+			if (value.IsDeleted())
+			{
+				// A delete of a key we have not seen is a no-op, and dropping the entry outright (rather than keeping a
+				// tombstone the snapshot build would skip anyway) releases the superseded payload right away.
+				resolved.Remove(key);
+				continue;
+			}
+
+			resolved[key] = new DeltaEntry(value.GetFirstRow(), value.CreationTime.Ticks, value.IsFinalized);
+		}
+
+		return Publish(resolved);
+	}
+
+	/// <summary>Builds the one snapshot a bulk load produces and installs it as this store's entire contents.</summary>
+	private long Publish(Dictionary<DataStorePartitionKey, DeltaEntry> resolved)
+	{
+		lock (_mergeLock)
+		{
+			KeyValuePair<DataStorePartitionKey, DeltaEntry>[] folded = new KeyValuePair<DataStorePartitionKey, DeltaEntry>[resolved.Count];
+			((ICollection<KeyValuePair<DataStorePartitionKey, DeltaEntry>>)resolved).CopyTo(folded, 0);
+
+			// dictionary keys are distinct and the base is empty, so this is a straight build of the final columns
+			Snapshot built = Snapshot.Build(Snapshot.Empty, folded, _payloadChunkShift);
+			_snapshot = built;
+			if (folded.Length != 0)
+			{
+				// counted as a merge because it is one, and it is what makes a bulk loaded partition show up as a
+				// single snapshot build instead of dozens in the load instrumentation. An empty replay builds nothing
+				// (Snapshot.Build returns the base) so it is not counted.
+				Interlocked.Increment(ref _mergeCount);
+			}
+
+			_delta.Clear();
+			Interlocked.Exchange(ref _writesSinceMerge, 0);
+
+			long trackedBytes = built.TotalPayloadBytes;
+			Interlocked.Exchange(ref _reportedBytes, trackedBytes);
+			return trackedBytes;
 		}
 	}
 
