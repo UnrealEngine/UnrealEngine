@@ -158,8 +158,10 @@ void FCachedOSPageAllocator::FreeAllImpl(FFreePageBlock* First, uint32& FreedPag
 
 void FCachedOSPageAllocator::TrimOldBlocksImpl(FFreePageBlock* First, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal)
 {
-	const double NowSeconds = FPlatformTime::Seconds();
 	const double IdleThresholdSeconds = GCachedOSPageAllocatorTrimTime;
+	if (IdleThresholdSeconds <= 0.0f) return;
+
+	const double NowSeconds = FPlatformTime::Seconds();
 
 	// Remove-if compaction: keep blocks used within the idle window (preserving order), return aged-out ones to the OS.
 	uint32 WriteIdx = 0;

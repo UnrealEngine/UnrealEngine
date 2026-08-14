@@ -16,9 +16,6 @@
 #include <sys/sysinfo.h>
 #include <sys/mman.h>
 #include <malloc.h>
-#ifndef M_DECAY_TIME
-#	define M_DECAY_TIME (-100)
-#endif
 #if !UE_BUILD_SHIPPING
 #include <linux/prctl.h> 
 #include <sys/prctl.h>
@@ -28,6 +25,10 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/Async.h"
 #include "Tasks/Task.h"
+
+#ifndef M_DECAY_TIME
+#	define M_DECAY_TIME (-100)
+#endif
 
 #define JNI_CURRENT_VERSION JNI_VERSION_1_6
 extern JavaVM* GJavaVM;

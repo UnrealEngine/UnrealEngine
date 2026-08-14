@@ -6,14 +6,13 @@
 #include "Misc/OutputDevice.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMutex.h"
+#include "HAL/MallocBinnedCommon.h"
 
 // Aged large-alloc cache: cached blocks idle longer than GCachedOSPageAllocatorTrimTime are returned to the OS on Trim (<=0 = off).
 #ifndef UE_DEFAULT_GCachedOSPageAllocatorTrimTime
-#	define UE_DEFAULT_GCachedOSPageAllocatorTrimTime -1.0f
+#	define UE_DEFAULT_GCachedOSPageAllocatorTrimTime 2
 #endif
-#ifndef UE_MBC_ALLOW_RUNTIME_TWEAKING
-#	define UE_MBC_ALLOW_RUNTIME_TWEAKING 0
-#endif
+
 #if UE_MBC_ALLOW_RUNTIME_TWEAKING
 extern CORE_API float GCachedOSPageAllocatorTrimTime;
 #else
