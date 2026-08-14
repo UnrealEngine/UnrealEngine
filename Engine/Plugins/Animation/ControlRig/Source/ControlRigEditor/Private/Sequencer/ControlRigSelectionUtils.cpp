@@ -5,6 +5,7 @@
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/AnimDetailsSelection.h"
 #include "ControlRig.h"
+#include "CoreTypes.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
@@ -15,6 +16,7 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Misc/AssertionMacros.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 
@@ -32,6 +34,9 @@ bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode)
 
 namespace SelectionDetail
 {
+/** Number of FScopedControlSelectionChange currently in scope. */
+static int32 NumControlSelectionChangeScopes = 0;
+
 class FControlSelectionCache
 {
 	/** Value: Caches result of UControlRig::CurrentControlSelection. */
@@ -56,6 +61,22 @@ public:
 		return ControlNames;
 	}
 };
+}
+
+FScopedControlSelectionChange::FScopedControlSelectionChange()
+{
+	++SelectionDetail::NumControlSelectionChangeScopes;
+}
+
+FScopedControlSelectionChange::~FScopedControlSelectionChange()
+{
+	const int32 NewCount = --SelectionDetail::NumControlSelectionChangeScopes;
+	ensureMsgf(NewCount >= 0, TEXT("RAII mismatch between scoped control selection changes! Count reached %d"), NewCount);
+}
+
+bool IsChangingControlSelection()
+{
+	return SelectionDetail::NumControlSelectionChangeScopes > 0;
 }
 
 void EnumerateOutlinerExtensionsForCurrentControlSelection(

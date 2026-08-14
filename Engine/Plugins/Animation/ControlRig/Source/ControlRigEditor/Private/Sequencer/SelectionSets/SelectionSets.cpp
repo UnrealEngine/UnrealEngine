@@ -23,6 +23,7 @@
 #include "LevelSequence.h"
 #include "ControlRigSequencerEditorLibrary.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Sequencer/ControlRigSelectionUtils.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
@@ -1274,6 +1275,10 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 	}
 
 	using namespace UE::Sequencer;
+	//declared before the suppressor so it outlives it: the suppressor broadcasts the batched selection change from its
+	//destructor, and selection driven filters need to know Control Rig drove that change to drop their previous selection
+	const UE::ControlRig::FScopedControlSelectionChange ControlSelectionChangeScope;
+
 	TUniquePtr<FSelectionEventSuppressor> SequencerSelectionGuard;
 	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
 	if (TSharedPtr<FSequencerSelection> SequencerSelection = SequencerViewModel ? SequencerViewModel->GetSelection() : nullptr)
