@@ -31,11 +31,11 @@ namespace UE::UAF
 		FUAFAnimNodeDescEx AdditiveNode;
 		
 		// How much of the additive to apply to the base
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableFloat AdditiveWeight = 1.0f;
-		
-		// Optional blend mask to mask the additive with 
-		UPROPERTY(EditAnywhere, Category = Properties)
+
+		// Optional blend mask to mask the additive with
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		TObjectPtr<UUAFSkeletonBlendMask> BlendMask = nullptr;
 		
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

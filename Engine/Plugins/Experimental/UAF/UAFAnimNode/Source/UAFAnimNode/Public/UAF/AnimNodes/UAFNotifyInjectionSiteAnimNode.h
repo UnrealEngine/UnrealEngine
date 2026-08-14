@@ -34,7 +34,7 @@ namespace UE::UAF
 	public:
 
 		// Tag identifying the injection site.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FGameplayTag SiteTag;
 
 		// Source pose the site passes through and injects notify-spawned modifiers on top of.

@@ -119,7 +119,7 @@ namespace UE::UAF
 		// todo: this should be some sort of input binding when we build that system
 		// Variable reference to read the pose history from (written by an upstream Pose History node).
 		// Replaces the scoped IPoseHistory trait interface.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FAnimNextVariableReference PoseHistory;
 
 		UPROPERTY(EditAnywhere, Category = Properties)
@@ -143,7 +143,7 @@ namespace UE::UAF
 		FBindableFloat SearchThrottleTime = 0.f;
 
 		// Effective range of play rate that can be applied to the animations.
-		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0"))
+		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0", ShowOnNode))
 		FFloatInterval PlayRate = FFloatInterval(1.f, 1.f);
 
 		//UPROPERTY(EditAnywhere, Category = Settings)

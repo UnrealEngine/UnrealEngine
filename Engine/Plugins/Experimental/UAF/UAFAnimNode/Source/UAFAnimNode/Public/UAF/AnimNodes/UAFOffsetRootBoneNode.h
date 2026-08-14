@@ -27,7 +27,7 @@ struct FUAFOffsetRootBoneNodeDesc : public FUAFModifierAnimNodeDesc
 	GENERATED_BODY()
 
 	// Current strength of the skeletal control
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableFloat Alpha = 1.0f;
 
 	// The translation offset behavior mode
@@ -83,7 +83,7 @@ struct FUAFOffsetRootBoneNodeDesc : public FUAFModifierAnimNodeDesc
 	FBindableTransform MeshComponentTransformWorld;
 
 	// Signals whether the offset root bone translation should be projected onto a projected ground plane
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, DisplayName="On Ground")
 	FBindableBool bOnGround = true;
 
 	// Surface normal that the current animation was authored for. Used with the bOnGround flag.

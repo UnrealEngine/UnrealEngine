@@ -68,7 +68,7 @@ struct FUAFProxyPlayerNodeDesc : public FUAFChooserPlayerBaseDesc
 	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UProxyAsset> ProxyAsset;
 	
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableObject ProxyTable = FBindableObject(UProxyTable::StaticClass());
 
 	virtual UObject* GetAsset() const override { return ProxyAsset; }

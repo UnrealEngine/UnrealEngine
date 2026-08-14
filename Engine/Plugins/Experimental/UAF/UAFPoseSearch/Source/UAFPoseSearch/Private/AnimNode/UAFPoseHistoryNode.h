@@ -81,11 +81,11 @@ struct FUAFPoseHistoryNodeDesc : public FUAFModifierAnimNodeDesc
 	GENERATED_BODY()
 
 	// todo: this should be some sort of output binding when we build that system
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FAnimNextVariableReference PoseHistory;
 
 	// todo: this should be some sort of input binding when we build that system
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FAnimNextVariableReference Trajectory;
 
 	// Use Trait Shared Data for settings to keep feature set in sync

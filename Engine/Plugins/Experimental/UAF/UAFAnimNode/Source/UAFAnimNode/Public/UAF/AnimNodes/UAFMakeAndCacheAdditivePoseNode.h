@@ -37,7 +37,7 @@ namespace UE::UAF
 
 		// Name to store the resulting additive cached pose under.
 		// This will not be updated at runtime but re-uses the value set at construction time.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableName AdditiveCachedPoseName;
 
 		// Determines if the provided Cached Pose should be used as source or base when creating the dynamic additive.
@@ -46,7 +46,7 @@ namespace UE::UAF
 
 		// Name of the cached pose to use.
 		// This will not be updated at runtime but re-uses the value set at construction time.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableName CachedPoseName;
 
 		// If true, the additive is computed in mesh space instead of local space.

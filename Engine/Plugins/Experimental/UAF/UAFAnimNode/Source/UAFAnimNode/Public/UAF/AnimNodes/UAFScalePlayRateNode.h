@@ -21,7 +21,7 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableFloat PlayRateMultiplier = 1.0f;
 
 		// FUAFAnimNodeData impl

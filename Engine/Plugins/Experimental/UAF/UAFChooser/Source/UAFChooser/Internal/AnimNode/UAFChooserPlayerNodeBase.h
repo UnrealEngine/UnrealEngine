@@ -79,7 +79,7 @@ struct FUAFChooserPlayerBaseDesc : public FUAFAnimNodeDesc
 	TObjectPtr<UMirrorDataTable> MirrorDataTable;
 
 	// How often the chooser should be evaluated
-	UPROPERTY(EditAnywhere, Category = Properties)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 
 	// How to transition between animations

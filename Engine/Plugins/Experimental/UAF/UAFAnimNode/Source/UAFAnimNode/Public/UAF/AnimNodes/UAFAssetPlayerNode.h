@@ -25,7 +25,7 @@ namespace UE::UAF
 		/**
 		 * Object to construct a node from
 		 */
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableObject Asset;
 
 		// Evaluation Frequency: should we select resolve the object binding once at creation time, or every frame.

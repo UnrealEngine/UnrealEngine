@@ -65,11 +65,11 @@ struct FUAFUseExternalPoseNodeDesc : public FUAFAnimNodeDesc
 	GENERATED_BODY()
 
 	/** The graph variable to read the input pose from. */
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (AllowedType = FUAFValueBundle))
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (AllowedType = FUAFValueBundle, ShowOnNode))
 	FAnimNextVariableReference InputPose;
 
 	/** The retarget method applied to the input pose. Unset means plain remapping. */
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (ExcludeBaseStruct))
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ExcludeBaseStruct, ShowOnNode))
 	TInstancedStruct<FUAFRetargetMethodDesc> RetargetMethod;
 
 	UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
