@@ -117,6 +117,10 @@ FTextureResource* UPixelStreaming2MediaTexture::CreateResource()
 
 void UPixelStreaming2MediaTexture::ConsumeFrame(FTextureRHIRef Frame)
 {
+	// Broadcast on arrival rather than after the render-thread update, so listeners watching for
+	// a live stream are not gated on the renderer keeping up.
+	OnFrameReceived.Broadcast();
+
 	AsyncTask(ENamedThreads::GetRenderThread(), [this, Frame]() {
 		FScopeLock Lock(&RenderSyncContext);
 
