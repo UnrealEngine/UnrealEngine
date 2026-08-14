@@ -24,6 +24,32 @@ struct FIKRetargetRunIKRigOp;
 struct FIKRetargetRelativeIKOp;
 class UAnimSequence;
 class UPhysicsAsset;
+class USceneComponent;
+class USkeletalMeshComponent;
+
+#if WITH_EDITORONLY_DATA
+USTRUCT()
+struct FDebugAttachMesh
+{
+	GENERATED_BODY()
+	
+	// The bone on target skeleton to attach to
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	FBoneReference TargetBone;
+	
+	// The skeletal mesh to attach
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	TObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	// Attachment translation offset
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	FVector OffsetTranslation = FVector::ZeroVector;
+
+	// Attachment rotation offset
+	UPROPERTY(EditAnywhere, Category="Debug", meta=(ReinitializeOnEdit, NotOverrideable))
+	FQuat OffsetRotation = FQuat::Identity;
+};
+#endif
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
@@ -122,11 +148,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight")
 	bool bApplyImportanceWeighting = true;
 	
-	// TODO: Maybe use IKGoal bones (or detail customization to set automatically)
-	// Amplify solve weight when "important bones" are close to props
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight")
-	// TArray<FName> ImportantBones;
-	
 	// Start amplifying weight at this distance (close-ish to prop)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "1.0"))
 	double AmplifyCloseThreshold = 5.0;
@@ -188,7 +209,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(NotOverrideable))
 	TArray<FName> IntersectBodies;
-
+	
+	// TODO: Should all of this be editoronly?
 	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawBodyPairs = false;
@@ -212,6 +234,12 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Show body-local transform setup (like baked verts)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawBodyTransforms = false;
+	
+#if WITH_EDITORONLY_DATA
+	// Debug-only prop meshes to test runtime pin-attach
+	UPROPERTY(Transient, EditAnywhere, Category = "Debug", meta=(ReinitializeOnEdit,NotOverrideable))
+	TArray<FDebugAttachMesh> DebugAttachMeshes;
+#endif
 
 	// Run op and display debug info but DON'T update IK Goals
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -321,6 +349,9 @@ private:
 	// Update IK goal targets from pose overlay
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
 	
+	// Setup pin bounds/volume data from attached components (currently runtime-only)
+	void UpdateAttachPinBounds();
+	
 	// Make pairs list for end effectors->chains for lookups from bone chains
 	static void MakeEndEffectorChainPair(TArray<TPair<FName,const FResolvedBoneChain*>>& EffectorChainMap, const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp, ERetargetSourceOrTarget SourceOrTarget);
 
@@ -395,15 +426,40 @@ private:
 
 	// Collection of all debug structures
 	FDebugRelativeIKDrawInfo DebugDrawInfo;
-	
+
 	static UE_API FCriticalSection DebugDataMutex;
+
+	// Mark debug component list as needing init (done in HookupDebugAttachComponents: runs in game thread/AnimGraphPreUpdate)
+	void SetupDebugAttachComponents();
+	// Attach each DebugAttachComponents entry to pin AttachComponents if there's a match
+	void HookupDebugAttachComponents(USkeletalMeshComponent& TargetMeshComponent);
 #endif
+	
+#if WITH_EDITORONLY_DATA
+	struct FStrongDebugCompHandle
+	{
+		FStrongDebugCompHandle() = default;
+		FStrongDebugCompHandle(FStrongDebugCompHandle&&) = default;
+		FStrongDebugCompHandle& operator=(FStrongDebugCompHandle&&) = default;
+		
+		// Only valid "copy" of a null instance (def construct tarrays)
+		FStrongDebugCompHandle(const FStrongDebugCompHandle&);
+		FStrongDebugCompHandle& operator=(const FStrongDebugCompHandle& Other);
+		
+		~FStrongDebugCompHandle();
+		
+		TStrongObjectPtr<USkeletalMeshComponent> MeshCompPtr;
+	};
+	
+	// Transient debug preview components
+	TArray<FStrongDebugCompHandle> DebugAttachComponents;
+	// Set on initialize and cleared after first animgraphpreupdate
+	bool bDebugAttachNeedsHookup = false;
+#endif // WITH_EDITORONLY_DATA
 	
 private:
 	// TODO: Get rid of this and use volumes for everything
 	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
-	
-	TObjectPtr<const UIKRigDefinition> TargetIKRig;
 
 	// TODO: Get rid of all or nearly all cache vars (compute per-frame)
 	// Init pose reference so we can get bone delta rotations
@@ -428,7 +484,9 @@ private:
 	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
 	// Convenience mapping to pass effector-effector edge weights to real edges per-frame
 	TArray<int32> EffectorEdgeToGraphEdge;
-	
+	// Runtime pin components/associated structures
+	TArray<int32> SettingsPinIndex;
+
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
 	

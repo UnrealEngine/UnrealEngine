@@ -40,10 +40,9 @@ struct FPinBoneSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit, ClampMin = "0.25", ClampMax = "4"))
 	double AttachScale = 1.0;
 
-	// TODO: Remove this or make it mesh component for 
-	// Prop physics asset (can be set up at runtime)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
-	TObjectPtr<UPhysicsAsset> PropPhysicsAsset;
+	// Runtime overrideable component attachment 
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach") 
+	TObjectPtr<USceneComponent> AttachedComponent;
 };
 
 

@@ -9,6 +9,8 @@
 #include "RelativeConstraintSolver.h"
 #include "RelativePinHelpers.h"
 #include "Animation/Skeleton.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -103,6 +105,10 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	
 	// Set up (runtime) volume data
 	InitializeRuntimeVolumes(InProcessor);
+	
+#if WITH_EDITOR
+	SetupDebugAttachComponents();
+#endif
 	
 	// TODO: Remove old cache data
 	// ResetNotifyCache();
@@ -345,6 +351,14 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
 	
 	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
 	
+#if WITH_EDITOR
+	// Feed editor-only debug-attach preview components into their matching pin
+	HookupDebugAttachComponents(TargetMeshComponent);
+#endif
+
+	// TODO: Gate on baked data (or other things)?
+	UpdateAttachPinBounds();
+	
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
 
@@ -386,10 +400,11 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 	const TArray<FTransform>& SourceRetargetRefPose = SourceSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	const TArray<FTransform>& TargetRetargeRefPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	
+	SettingsPinIndex.Init(INDEX_NONE, Settings.PinPropBones.Num());
 	PinBoneData.Reset(Settings.PinPropBones.Num());
-	for (int32 SettingId = 0; SettingId < Settings.PinPropBones.Num(); ++SettingId)
+	for (int32 SettingIdx = 0; SettingIdx < Settings.PinPropBones.Num(); ++SettingIdx)
 	{
-		const FPinBoneSettings& PinBoneInfo = Settings.PinPropBones[SettingId];
+		const FPinBoneSettings& PinBoneInfo = Settings.PinPropBones[SettingIdx];
 		FName SourceBoneName = PinBoneInfo.SourceBone.BoneName;
 		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
 		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
@@ -432,8 +447,9 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
 		
-		PinData.PropPhysicsAsset = PinBoneInfo.PropPhysicsAsset;
+		PinData.PropPhysicsAsset = nullptr;
 		
+		SettingsPinIndex[SettingIdx] = PinBoneData.Num();
 		PinBoneData.Add(PinData);
 	}
 }
@@ -491,6 +507,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	for (const FRelativeNodeSettingEntry& Effector : Settings.EffectorVolumes)
 	{
 		const FName SourceBoneName = Effector.SourceBone.BoneName;
+		// TODO: Should we search PinBoneData instead?
 		const bool bIsAttach = Settings.PinPropBones.ContainsByPredicate([SourceBoneName](const FPinBoneSettings& Pin){return (SourceBoneName == Pin.SourceBone.BoneName);});
 		const bool bIsGoal = SourceEffectorChainMap.ContainsByPredicate([SourceBoneName](const TPair<FName,const FResolvedBoneChain*>& MapEntry){return (MapEntry.Key == SourceBoneName);});
 
@@ -1393,6 +1410,49 @@ void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals
 	}
 }
 
+void FIKRetargetRelativeIKOp::UpdateAttachPinBounds()
+{
+	for (int32 SettingsIdx = 0; SettingsIdx < SettingsPinIndex.Num(); ++SettingsIdx)
+	{
+		const int32 PinIdx = SettingsPinIndex[SettingsIdx];
+		if (PinIdx == INDEX_NONE || !Settings.PinPropBones.IsValidIndex(SettingsIdx))
+		{
+			continue;
+		}
+		
+		// TODO: Make this work more generally, think about hybrid edges etc.
+		// This lookup is also really hacky in the game thread fix it!
+		const FName SourcePinBone = Settings.PinPropBones[SettingsIdx].SourceBone.BoneName;
+		const int32 NodeIdx = RuntimeGraphData.Nodes.IndexOfByPredicate([SourcePinBone](const FRelativeBodyNodeData& Node){return (Node.BoneName == SourcePinBone);});
+		if (NodeIdx == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		PinBoneData[PinIdx].PropPhysicsAsset = nullptr;
+		RuntimeVolumes[NodeIdx].bValid = false;
+		
+		USceneComponent* Component = Settings.PinPropBones[SettingsIdx].AttachedComponent;
+		if (!IsValid(Component))
+		{
+			continue;
+		}
+		
+		const FBoxSphereBounds Bounds = Component->GetLocalBounds();
+		const FTransform BoundsTfm = FTransform(Bounds.Origin) * Component->GetRelativeTransform();
+		
+		RuntimeVolumes[NodeIdx].SourceVolume = FRelativeBodyVolumeShape{ERelativeBodyVolumeShapeType::Box, BoundsTfm.GetLocation(), BoundsTfm.GetRotation(), Bounds.BoxExtent};
+		RuntimeVolumes[NodeIdx].TargetVolume = FRelativeBodyVolumeShape{ERelativeBodyVolumeShapeType::Box, BoundsTfm.GetLocation(), BoundsTfm.GetRotation(), Bounds.BoxExtent};
+		RuntimeVolumes[NodeIdx].bValid = true;
+		
+		if (const USkeletalMeshComponent* SkelMesh = Cast<USkeletalMeshComponent>(Component))
+		{
+			PinBoneData[PinIdx].PropPhysicsAsset = SkelMesh->GetPhysicsAsset();
+		}
+		// TODO: Static-mesh specific code
+	}
+}
+
 FName FIKRetargetRelativeIKOp::ApplyBodyMap(FName BodyName) const
 {
 	if (Settings.BodyMapping.IsEmpty() || !Settings.BodyMapping.Contains(BodyName))
@@ -1732,6 +1792,113 @@ void FIKRetargetRelativeIKOp::ResetDebugInfo()
 	
 	DebugDrawInfo.PairRetargetInfo.Reset();
 	DebugDrawInfo.TargetGoals.Reset();
+}
+
+
+// NOTE: Only move-semantics are actually valid but we impl these so full op copy-from-template works
+FIKRetargetRelativeIKOp::FStrongDebugCompHandle::FStrongDebugCompHandle(const FStrongDebugCompHandle&)
+{}
+
+FIKRetargetRelativeIKOp::FStrongDebugCompHandle& FIKRetargetRelativeIKOp::FStrongDebugCompHandle::operator=(const FStrongDebugCompHandle& Other)
+{
+	// This should never be called w/ non-null ref
+	if (this != &Other)
+	{
+		MeshCompPtr.Reset();
+	}
+	return *this;
+}
+
+FIKRetargetRelativeIKOp::FStrongDebugCompHandle::~FStrongDebugCompHandle()
+{
+	// Just let the object clean itself up (and maybe leak an attach) if any of these
+	if (!MeshCompPtr.IsValid() || IsEngineExitRequested() || !IsInGameThread())
+	{
+		return;
+	}
+	
+	USkeletalMeshComponent* MeshComp = MeshCompPtr.Get();
+	if (IsValid(MeshComp))
+	{
+		MeshComp->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+		MeshComp->UnregisterComponent();
+	}
+}
+
+void FIKRetargetRelativeIKOp::SetupDebugAttachComponents()
+{
+	// Re-attach on the next HookupDebugAttachComponents call, since a reinit may have replaced/rebuilt some of these components
+	bDebugAttachNeedsHookup = true;
+	DebugAttachComponents.Reset();
+	for (FPinBoneSettings& PinBone : Settings.PinPropBones)
+	{
+		PinBone.AttachedComponent = nullptr;
+	}
+}
+
+void FIKRetargetRelativeIKOp::HookupDebugAttachComponents(USkeletalMeshComponent& TargetMeshComponent)
+{
+	// Initialize/attach debug components after init/reinit
+	if (bDebugAttachNeedsHookup)
+	{
+		DebugAttachComponents.SetNum(Settings.DebugAttachMeshes.Num());
+		for (int32 DebugIdx = 0; DebugIdx < Settings.DebugAttachMeshes.Num(); ++DebugIdx)
+		{
+			USkeletalMesh* DebugMesh = Settings.DebugAttachMeshes[DebugIdx].SkeletalMesh;
+			if (!DebugMesh)
+			{
+				continue;
+			}
+			
+			DebugAttachComponents[DebugIdx].MeshCompPtr.Reset(NewObject<USkeletalMeshComponent>(GetTransientPackage()));
+			DebugAttachComponents[DebugIdx].MeshCompPtr->SetSkeletalMesh(DebugMesh);
+		}
+		
+		for (int32 DebugIdx = 0; DebugIdx < DebugAttachComponents.Num(); ++DebugIdx)
+		{
+			USkeletalMeshComponent* DebugComponent = DebugAttachComponents[DebugIdx].MeshCompPtr.Get();
+			if (!IsValid(DebugComponent))
+			{
+				continue;
+			}
+
+			const FDebugAttachMesh& DebugSettings = Settings.DebugAttachMeshes[DebugIdx];
+			bool bAttached = DebugComponent->AttachToComponent(&TargetMeshComponent, FAttachmentTransformRules::SnapToTargetIncludingScale, DebugSettings.TargetBone.BoneName);
+			if (!bAttached)
+			{
+				continue;
+			}
+			
+			DebugComponent->RegisterComponentWithWorld(TargetMeshComponent.GetWorld());
+			DebugComponent->SetRelativeLocationAndRotation(DebugSettings.OffsetTranslation, DebugSettings.OffsetRotation);
+		}
+
+		bDebugAttachNeedsHookup = false;
+	}
+
+	// Make sure debug components (valid or null) are hooked in to test AttachedComp code in retarget editor
+	for (int32 DebugIdx = 0; DebugIdx < DebugAttachComponents.Num(); ++DebugIdx)
+	{
+		USkeletalMeshComponent* DebugComponent = DebugAttachComponents[DebugIdx].MeshCompPtr.Get();
+		if (!Settings.DebugAttachMeshes.IsValidIndex(DebugIdx))
+		{
+			continue;
+		}
+		
+		const FName TargetPinBone = Settings.DebugAttachMeshes[DebugIdx].TargetBone.BoneName;
+		if (TargetPinBone == NAME_None)
+		{
+			continue;
+		}
+		
+		const int32 PinSettingsIdx = Settings.PinPropBones.IndexOfByPredicate([this,TargetPinBone](const FPinBoneSettings& Pin){return (ApplyBodyMap(Pin.SourceBone.BoneName) == TargetPinBone);});
+		if (PinSettingsIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		Settings.PinPropBones[PinSettingsIdx].AttachedComponent = DebugComponent;
+	}
 }
 
 #endif //WITH_EDITOR

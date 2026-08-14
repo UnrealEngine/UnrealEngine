@@ -377,7 +377,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
 		
-		PinData.PropPhysicsAsset = PinBoneInfo.PropPhysicsAsset;
+		PinData.PropPhysicsAsset = nullptr;
 		
 		CheckPinData.Add(PinData);
 	}
