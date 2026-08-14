@@ -746,8 +746,7 @@ FEditorSceneExtension::FUpdater::FUpdater(FEditorSceneExtension& InSceneData)
 
 void FEditorSceneExtension::FUpdater::End()
 {
-	// Ensure the build task finishes before we fall out of scope, since its lambda captures `this`.
-	SceneData->SyncOnDrawLists();
+	UE::Tasks::Wait(TaskHandles);
 }
 
 namespace EditorSceneExtensionImpl
@@ -940,7 +939,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 		}
 	}
 
-	SceneData->TaskHandles[BuildDrawListsTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(BuildDrawListsTask, GraphBuilder.AddSetupTask(
 		[this, bHasSelectedComponents, AddedList = ChangeSet.AddedPrimitiveSceneInfos]
 		{
 			using namespace EditorSceneExtensionImpl;
@@ -1035,7 +1034,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 }
 
 #endif // WITH_EDITOR

@@ -51,30 +51,7 @@ public:
 	using ISceneExtension::ISceneExtension;
 	FMaterialsSceneExtension(FScene& InScene);
 
-	class FUpdater : public ISceneExtensionUpdater
-	{
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FMaterialsSceneExtension);
-
-	public:
-		FUpdater(FMaterialsSceneExtension& InSceneData);
-		virtual void End();
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-		virtual void PostStaticMeshUpdate(FRDGBuilder& GraphBuilder) override;
-
-	private:
-		/** Reallocates and uploads the material slot data of the primitives in MaterialUpdateList. */
-		void UpdateMaterialBuffer(FRDGBuilder& GraphBuilder);
-
-		FMaterialsSceneExtension* SceneData = nullptr;
-		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TArray<FPrimitiveSceneInfo*, FSceneRenderingArrayAllocator> MaterialUpdateList;
-		TArray<int32, FSceneRenderingArrayAllocator> DirtyPrimitiveList;
-		const bool bAsyncCacheMaterialBins = false;
-		const bool bEnableAsync = true;
-		bool bForceFullUpload = false;
-		bool bDefragging = false;
-	};
+	class FUpdater;
 
 	class FRenderer : public ISceneExtensionRenderer
 	{
@@ -232,7 +209,6 @@ private:
 	
 	bool IsEnabled() const { return MaterialBuffers.IsValid(); }
 	void SetEnabled(bool bEnabled);
-	void SyncAllTasks() const { UE::Tasks::Wait(TaskHandles); }
 	void FinishMaterialBufferUpload(
 		FRDGBuilder& GraphBuilder,
 		FNaniteMaterialsParameters* OutParams = nullptr
@@ -267,6 +243,40 @@ private:
 	// CompletedStaticMeshUpdates transferred into the update's life-cycle by PreSceneUpdate, so PostStaticMeshUpdate can filter on it.
 	FScenePrimitiveData::FDataArrayDirty PrimitivesNeedingBinUpdate;
 	FScenePrimitiveBitArray NaniteRasterBinsRenderCustomDepth;
+};
+
+class FMaterialsSceneExtension::FUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FMaterialsSceneExtension);
+	friend FMaterialsSceneExtension;
+
+public:
+	FUpdater(FMaterialsSceneExtension& InSceneData);
+	virtual void End();
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+	virtual void PostStaticMeshUpdate(FRDGBuilder& GraphBuilder) override;
+
+private:
+	/** Reallocates and uploads the material slot data of the primitives in MaterialUpdateList. */
+	void UpdateMaterialBuffer(FRDGBuilder& GraphBuilder);
+
+	FMaterialsSceneExtension* SceneData = nullptr;
+	TConstArrayView<FPrimitiveSceneInfo*> AddedList;
+	TArray<FPrimitiveSceneInfo*, FSceneRenderingArrayAllocator> MaterialUpdateList;
+	TArray<int32, FSceneRenderingArrayAllocator> DirtyPrimitiveList;
+	const bool bAsyncCacheMaterialBins = false;
+	const bool bEnableAsync = true;
+	bool bForceFullUpload = false;
+	bool bDefragging = false;
+
+	TStaticArray<UE::Tasks::FTask, FMaterialsSceneExtension::NumTasks> TaskHandles;
+
+	void SetTaskHandle(ETask TaskType, const UE::Tasks::FTask& Task)
+	{
+		SceneData->TaskHandles[TaskType] = Task;
+		TaskHandles[TaskType] = Task;
+	}
 };
 
 } // namespace Nanite

@@ -1039,9 +1039,7 @@ FSkinningSceneExtension::FUpdater::FUpdater(FSkinningSceneExtension& InSceneData
 
 void FSkinningSceneExtension::FUpdater::End()
 {
-	// Ensure these tasks finish before we fall out of scope.
-	// NOTE: This should be unnecessary if the updater shares the graph builder's lifetime but we don't enforce that
-	SceneData->SyncAllTasks();
+	UE::Tasks::Wait(TaskHandles);
 }
 
 void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
@@ -1054,7 +1052,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PreSceneUpdate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
-	SceneData->TaskHandles[FreeBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(FreeBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, RemovedList = ChangeSet.RemovedPrimitiveIds]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::FreeBufferSpace);
@@ -1141,7 +1139,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 }
 
 void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
@@ -1160,7 +1158,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 	// Kick off a task to initialize added transform ranges
 	if (AddedList.Num() > 0)
 	{
-		SceneData->TaskHandles[InitHeaderDataTask] = GraphBuilder.AddSetupTask(
+		SetTaskHandle(InitHeaderDataTask, GraphBuilder.AddSetupTask(
 			[this]
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitHeaderData);
@@ -1222,10 +1220,10 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					}
 				}
 			},
-			SceneData->TaskHandles[FreeBufferSpaceTask],
+			TaskHandles[FreeBufferSpaceTask],
 			UE::Tasks::ETaskPriority::Normal,
 			bEnableAsync
-		);
+		));
 	}
 }
 
@@ -1270,7 +1268,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 	check(SkeletalMeshSubmitData);
 
-	SceneData->TaskHandles[InitUpdateListTask] = GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
+	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitUpdateList);
 
@@ -1405,14 +1403,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[FreeBufferSpaceTask],
-				SceneData->TaskHandles[InitHeaderDataTask],
+				TaskHandles[FreeBufferSpaceTask],
+				TaskHandles[InitHeaderDataTask],
 				SkeletalMeshSubmitData->GetFilterTask()
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	// Gets the information needed from the primitive for skinning and allocates the appropriate space in the buffer
 	// for the primitive's bone transforms
@@ -1633,7 +1631,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	};
 
 	// Kick off the allocate task (synced just prior to header uploads)
-	SceneData->TaskHandles[AllocBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(AllocBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, AllocSpaceForPrimitive]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::AllocBufferSpace);
@@ -1668,12 +1666,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[InitUpdateListTask]
+				TaskHandles[InitUpdateListTask]
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	auto UploadHeaderData = [this](FHeaderData& Data)
 	{
@@ -1704,7 +1702,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	};
 
 	// Kick off the header data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadHeaderDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadHeaderDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadHeaderData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadHeaderData);
@@ -1731,12 +1729,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[AllocBufferSpaceTask]
+				TaskHandles[AllocBufferSpaceTask]
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	auto UploadHierarchyData = [this](const FHeaderData& Data)
 	{
@@ -1848,7 +1846,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	};
 
 	// Kick off the hierarchy data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadHierarchyDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadHierarchyDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadHierarchyData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadHierarchyData);
@@ -1868,13 +1866,13 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 		},
-		MakeArrayView({ SceneData->TaskHandles[AllocBufferSpaceTask] }),
+		MakeArrayView({ TaskHandles[AllocBufferSpaceTask] }),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	// Kick off the transform data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadTransformDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadTransformDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadTransformData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::UploadTransformData);
@@ -1896,10 +1894,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 		},
-		MakeArrayView({ SceneData->TaskHandles[AllocBufferSpaceTask] }),
+		MakeArrayView({ TaskHandles[AllocBufferSpaceTask] }),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	GraphBuilder.AddPostExecuteCallback([SceneData = SceneData]
 	{
@@ -2077,7 +2075,7 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
 	// Wait on dependent tasks before iterating UnbatchedInstancedHeaderDataIndices.
-	SceneData->TaskHandles[AllocBufferSpaceTask].Wait();
+	TaskHandles[AllocBufferSpaceTask].Wait();
 
 	auto CountIfMoved = [](const FHeaderData& Data, int32& InOutCount)
 	{

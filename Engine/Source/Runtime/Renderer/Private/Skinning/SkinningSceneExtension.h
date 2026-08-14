@@ -39,35 +39,7 @@ class FSkinningSceneExtension : public ISceneExtension, public ISkinningSceneExt
 	struct FHeaderData;
 
 public:
-	class FUpdater : public ISceneExtensionUpdater
-	{
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FSkinningSceneExtension);
-
-	public:
-		FUpdater(FSkinningSceneExtension& InSceneData);
-
-		virtual void End();
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-		virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
-
-		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
-
-		void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
-
-	private:
-		void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
-
-		FSkinningSceneExtension* SceneData = nullptr;
-		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
-		TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
-		const bool bEnableAsync = true;
-		bool bForceFullUpload = false;
-		bool bDefragging = false;
-
-		friend FSkinningSceneExtension;
-	};
+	class FUpdater;
 
 	class FRenderer : public ISceneExtensionRenderer
 	{
@@ -236,7 +208,6 @@ private:
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }
 	void SetEnabled(bool bEnabled);
-	void SyncAllTasks() const { UE::Tasks::Wait(TaskHandles); }
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,
@@ -316,4 +287,42 @@ private:
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	RENDERER_API static void ProvideMeshObjectTransforms(FSkinningTransformProvider::FProviderContext& Context);
+};
+
+class FSkinningSceneExtension::FUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FSkinningSceneExtension);
+
+public:
+	FUpdater(FSkinningSceneExtension& InSceneData);
+
+	virtual void End();
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
+
+	void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
+
+	void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
+
+private:
+	void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
+
+	FSkinningSceneExtension* SceneData = nullptr;
+	TConstArrayView<FPrimitiveSceneInfo*> AddedList;
+	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
+	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
+	const bool bEnableAsync = true;
+	bool bForceFullUpload = false;
+	bool bDefragging = false;
+
+	TStaticArray<UE::Tasks::FTask, FSkinningSceneExtension::ETask::NumTasks> TaskHandles;
+
+	void SetTaskHandle(ETask TaskType, const UE::Tasks::FTask& Task)
+	{
+		SceneData->TaskHandles[TaskType] = Task;
+		TaskHandles[TaskType] = Task;
+	}
+
+	friend FSkinningSceneExtension;
 };

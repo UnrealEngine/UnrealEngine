@@ -91,22 +91,8 @@ public:
 		Num
 	};
 
-	class FUpdater : public ISceneExtensionUpdater
-	{
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FEditorSceneExtension);
-
-	public:
-		explicit FUpdater(FEditorSceneExtension& InSceneData);
-		virtual void End() override;
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-
-	private:
-		FEditorSceneExtension* SceneData = nullptr;
-		const bool bEnableAsync = true;
-	};
-
-	friend class FUpdater;
+	class FUpdater;
+	friend FUpdater;
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
@@ -138,6 +124,30 @@ private:
 	FSelectionGroup   SelectionGroups[uint32(ESelectionGroup::Num)];
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	bool bEnabled = false;
+};
+
+class FEditorSceneExtension::FUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FEditorSceneExtension);
+	friend FEditorSceneExtension;
+
+public:
+	explicit FUpdater(FEditorSceneExtension& InSceneData);
+	virtual void End() override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+
+private:
+	FEditorSceneExtension* SceneData = nullptr;
+	const bool bEnableAsync = true;
+
+	TStaticArray<UE::Tasks::FTask, FEditorSceneExtension::ETask::NumTasks> TaskHandles;
+
+	void SetTaskHandle(ETask TaskType, const UE::Tasks::FTask& Task)
+	{
+		SceneData->TaskHandles[TaskType] = Task;
+		TaskHandles[TaskType] = Task;
+	}
 };
 
 #endif

@@ -782,9 +782,7 @@ FMaterialsSceneExtension::FUpdater::FUpdater(FMaterialsSceneExtension& InSceneDa
 
 void FMaterialsSceneExtension::FUpdater::End()
 {
-	// Ensure these tasks finish before we fall out of scope.
-	// NOTE: This should be unnecessary if the updater shares the graph builder's lifetime but we don't enforce that
-	SceneData->SyncAllTasks();
+	UE::Tasks::Wait(TaskHandles);
 }
 
 void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
@@ -837,7 +835,7 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 		return;
 	}
 
-	SceneData->TaskHandles[FreeBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(FreeBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, RemovedList=ChangeSet.RemovedPrimitiveIds]
 		{
 			// Remove and free material slot data for removed primitives
@@ -875,7 +873,7 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 }
 
 void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
@@ -891,7 +889,7 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 	// Kick off a task to initialize added slots
 	if (AddedList.Num() > 0)
 	{
-		SceneData->TaskHandles[InitPrimitiveDataTask] = GraphBuilder.AddSetupTask(
+		SetTaskHandle(InitPrimitiveDataTask, GraphBuilder.AddSetupTask(
 			[this]
 			{
 				for (auto PrimitiveSceneInfo : AddedList)
@@ -921,10 +919,10 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 					}
 				}
 			},
-			MakeArrayView({ SceneData->TaskHandles[FreeBufferSpaceTask] }),
+			MakeArrayView({ TaskHandles[FreeBufferSpaceTask] }),
 			UE::Tasks::ETaskPriority::Normal,
 			bEnableAsync
-		);
+		));
 	}
 
 #if WITH_EDITOR
@@ -963,7 +961,7 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 	};
 
 	// Launch a task to add the new primitives' material hit proxies to the buffer
-	SceneData->TaskHandles[UpdateHitProxyIDsTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UpdateHitProxyIDsTask, GraphBuilder.AddSetupTask(
 		[this, AllocateAndStoreHitProxies]
 		{
 			if (bForceFullUpload)
@@ -987,13 +985,13 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[FreeBufferSpaceTask],
-				SceneData->TaskHandles[InitPrimitiveDataTask]
+				TaskHandles[FreeBufferSpaceTask],
+				TaskHandles[InitPrimitiveDataTask]
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 #endif
 }
 
@@ -1033,8 +1031,8 @@ void FMaterialsSceneExtension::FUpdater::PostStaticMeshUpdate(FRDGBuilder& Graph
 
 	if (MaterialUpdateList.Num() > 0)
 	{
-		SceneData->TaskHandles[CacheMaterialBinsTask] = SceneData->CacheNaniteMaterialBins(
-			GraphBuilder, MaterialUpdateList, SceneData->Scene.GetUpdateUniformExpressionsTask(), bAsyncCacheMaterialBins);
+		SetTaskHandle(CacheMaterialBinsTask, SceneData->CacheNaniteMaterialBins(
+			GraphBuilder, MaterialUpdateList, SceneData->Scene.GetUpdateUniformExpressionsTask(), bAsyncCacheMaterialBins));
 	}
 
 	if (SceneData->IsEnabled())
@@ -1093,13 +1091,13 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 	// Kick off the allocate task, with SceneData handling sync.
 	auto AllocParams = SceneData->Scene.PrimitiveData.MakeParameters()
 		.Read(SceneData->PrimitiveBins);
-	SceneData->TaskHandles[AllocMaterialBufferTask] = ::SceneData::AddSetupTask(
+	SetTaskHandle(AllocMaterialBufferTask, ::SceneData::AddSetupTask(
 		GraphBuilder, AllocParams,
 		{
 			.Prerequisites =
 			{
-				SceneData->TaskHandles[FreeBufferSpaceTask],
-				SceneData->TaskHandles[InitPrimitiveDataTask]
+				TaskHandles[FreeBufferSpaceTask],
+				TaskHandles[InitPrimitiveDataTask]
 			},
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bEnableAsync
@@ -1132,7 +1130,7 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 				SceneData->MaterialUploader = MakeUnique<FUploader>();
 			}
 		}
-	);
+	));
 
 	auto UploadPrimitiveData = [this](const FPrimitiveData& Data)
 	{
@@ -1148,7 +1146,7 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 	};
 
 	// Kick off the primitive data upload task (synced when accessing the buffer)
-	SceneData->TaskHandles[UploadPrimitiveDataTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(UploadPrimitiveDataTask, GraphBuilder.AddSetupTask(
 		[this, UploadPrimitiveData]
 		{
 			if (bForceFullUpload)
@@ -1177,14 +1175,14 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 		MakeArrayView(
 			{
 			#if WITH_EDITOR
-				SceneData->TaskHandles[UpdateHitProxyIDsTask],
+				TaskHandles[UpdateHitProxyIDsTask],
 			#endif
-				SceneData->TaskHandles[AllocMaterialBufferTask],
+				TaskHandles[AllocMaterialBufferTask],
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
-	);
+	));
 
 	auto UploadMaterialData = [this](const FPrimitiveData& Data)
 	{
@@ -1254,10 +1252,10 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 	// Kick off the material data upload task, with SceneData handling sync.
 	auto UploadParams = SceneData->Scene.PrimitiveData.MakeParameters()
 		.Read(SceneData->PrimitiveBins);
-	SceneData->TaskHandles[UploadMaterialDataTask] = ::SceneData::AddSetupTask(
+	SetTaskHandle(UploadMaterialDataTask, ::SceneData::AddSetupTask(
 		GraphBuilder, UploadParams,
 		{
-			.Prerequisites = { SceneData->TaskHandles[AllocMaterialBufferTask] },
+			.Prerequisites = { TaskHandles[AllocMaterialBufferTask] },
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bEnableAsync
 		},
@@ -1283,7 +1281,7 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 				}
 			}
 		}
-	);
+	));
 
 	if (!bEnableAsync)
 	{
