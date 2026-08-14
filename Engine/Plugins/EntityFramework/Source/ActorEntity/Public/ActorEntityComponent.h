@@ -93,6 +93,8 @@ public:
 
 	ACTORENTITY_API void AddEntityToSimulation(bool bDisableTransformReplication = true);
 	
+	ACTORENTITY_API void SetRemoveEntityOnDestruction(bool bInRemoveEntityOnDestruction);
+
 private:
 	enum class ECreateBridgesBehavior
 	{
@@ -111,6 +113,9 @@ private:
 
 	UPROPERTY(Replicated)
 	FActorEntityMappingArray EntityMappingArray;
+	
+	UPROPERTY(Replicated)
+	bool bRemoveEntityOnDestruction = true;
 
 	TArray<TSharedRef<FActorEntityBridge>> ActorEntityBridges;
 

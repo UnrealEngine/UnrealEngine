@@ -235,6 +235,12 @@ void UActorEntityComponent::AddEntityToSimulation(bool bDisableTransformReplicat
 	}
 }
 
+void UActorEntityComponent::SetRemoveEntityOnDestruction(bool bInRemoveEntityOnDestruction)
+{
+	bRemoveEntityOnDestruction = bInRemoveEntityOnDestruction;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, bRemoveEntityOnDestruction, this);
+}
+
 void UActorEntityComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
@@ -258,7 +264,11 @@ void UActorEntityComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 					InteropSubsystem->UnregisterActorEntity(Entity);
 				}
 
-				Entity->RemoveFromParent();
+				if (bRemoveEntityOnDestruction)
+				{
+					Entity->RemoveFromParent();
+				}
+
 				World->RemoveOnPostRegisterAllActorComponentsHandler(PostRegisterLevelEntityHandle);
 			}
 		}
@@ -508,4 +518,5 @@ void UActorEntityComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	SharedParams.bIsPushBased = true;
 
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, EntityMappingArray, SharedParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bRemoveEntityOnDestruction, SharedParams);
 }
