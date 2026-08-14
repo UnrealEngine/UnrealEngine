@@ -111,16 +111,13 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 	const FString LocalizationMetadataRoot = FPaths::Combine(CookOutputDir, ProjectName, TEXT("Metadata"), TEXT("Localization"));
 
 	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(LocalizationTargetsToChunk), MoveTemp(AllCulturesToCook));
-	// Containers sharing a chunk id (pakchunkN alongside its optional/ondemand/named variants) are merged first,
-	// so a later container cannot stomp the LocRes an earlier one generated for that id.
 	TMap<int32, TArray<FName>> ChunkIntegerToPackages;
-	int32 UnresolvedContainers = 0;
+	int32 ChunksProcessed = 0;
 	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
 	{
 		const int32 ChunkId = ResolveContainerChunkId(Entry.Key, NamedChunkNameToId);
 		if (ChunkId == INDEX_NONE)
 		{
-			++UnresolvedContainers;
 			continue;
 		}
 		TArray<FName>& Packages = ChunkIntegerToPackages.FindOrAdd(ChunkId);
@@ -133,10 +130,10 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 		const TSet<FName> PackageSet(Entry.Value);
 		TArray<FString> OutFiles;
 		Generator.GenerateChunkData(ChunkId, PackageSet, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
+		++ChunksProcessed;
 	}
 
-	UE_LOGF(LogLocalizationChunking, Display, "GenerateLocalizationByChunk complete: %d container(s) resolved to %d chunk id(s); %d container(s) skipped",
-		ChunkPackages.Num() - UnresolvedContainers, ChunkIntegerToPackages.Num(), UnresolvedContainers);
+	UE_LOGF(LogLocalizationChunking, Display, "GenerateLocalizationByChunk complete: %d of %d chunk(s) processed", ChunksProcessed, ChunkPackages.Num());
 	// Do not fail the execution if there were any unresolved chunks
 	return 0;
 }
