@@ -2631,6 +2631,16 @@ public:
 		ExtensionFlags.HasEXTShaderObject = bRequirementsPassed;
 	}
 
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			VkPhysicalDeviceShaderObjectPropertiesEXT& ShaderObjectProperties = GetDeviceExtensionProperties().ShaderObjectProperties;
+			ZeroVulkanStruct(ShaderObjectProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_PROPERTIES_EXT);
+			AddToPNext(PhysicalDeviceProperties2, ShaderObjectProperties);
+		}
+	}
+
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
 	{
 		if (bRequirementsPassed)
