@@ -4521,7 +4521,14 @@ public:
 	TOptional<UE::FTimeout> RemoveFromWorldTimeout;
 };
 
-/** Global UWorld pointer. Use of this pointer should be avoided whenever possible. */
+/** 
+ * Global UWorld pointer. Do not use this pointer for general access to the current world.
+ * 
+ * Warning: This pointer is only guaranteed to be correct in cooked games.
+ * In the editor, it will either be set to the editor world or a ticking PIE world,
+ * but it is often wrong during callback functions. It should never be  used off the game thread.
+ * GEngine->GetWorldFromContextObject should be used in most cases to find the correct world.
+ */
 extern ENGINE_API class UWorldProxy GWorld;
 
 /** World delegates */
