@@ -48,6 +48,10 @@ namespace Chaos
 	class FSolverBody;
 	class FSolverBodyContainer;
 
+	namespace CVars
+	{
+		extern CHAOS_API FRealSingle Chaos_SolverBody_CorrectionTurnScale;
+	}
 
 	// A pair of pointers to solver bodies
 	// @note Pointers are only valid for the Constraint Solving phase of the tick
@@ -294,6 +298,15 @@ namespace Chaos
 		*/
 		void ApplyCorrections()
 		{
+			// Commits rotational part of a depenetration push at reduced gain, the linear part in
+			// full. Applied here where the correction is consumed, not in the iteration loop where it would feed
+			// back into the contact error and be partly solved away.
+			const FSolverReal CorrectionTurnScale = FSolverReal(CVars::Chaos_SolverBody_CorrectionTurnScale);
+			if (CorrectionTurnScale != FSolverReal(1))
+			{
+				State.DQ -= (FSolverReal(1) - CorrectionTurnScale) * State.CQ;
+			}
+
 			State.P = CorrectedP();
 			State.Q = CorrectedQ();
 			State.DP = FSolverVec3(0);

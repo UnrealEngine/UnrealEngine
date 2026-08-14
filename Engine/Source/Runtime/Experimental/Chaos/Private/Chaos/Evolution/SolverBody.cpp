@@ -1,11 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/Evolution/SolverBody.h"
 #include "Chaos/Particle/ParticleUtilities.h"
+#include "HAL/IConsoleManager.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
 namespace Chaos
 {
+	namespace CVars
+	{
+		FRealSingle Chaos_SolverBody_CorrectionTurnScale = 1.0f;
+		FAutoConsoleVariableRef CVarChaos_SolverBody_CorrectionTurnScale(
+			TEXT("p.Chaos.SolverBody.CorrectionTurnScale"),
+			Chaos_SolverBody_CorrectionTurnScale,
+			TEXT("Scales the rotation committed by a contact position correction, leaving the translation alone. 1 is the shipped behaviour."));
+	}
 
 	void FSolverBody::UpdateRotationDependentState()
 	{
