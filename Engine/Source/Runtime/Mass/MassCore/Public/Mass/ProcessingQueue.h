@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/ProcessingQueueTypes.h"
+#include "Mass/CommandBufferPool.h"
 
 class UMassProcessor;
 struct FMassExecutionContext;
@@ -59,9 +60,12 @@ namespace UE::Mass
 
 		/**
 		 * Post-runner cleanup shared by blocking and non-blocking paths: spin on the entity manager's
-		 * processing flag, merge worker command buffers into the execution context, fire callbacks,
-		 * and flush deferred commands. Callers must ensure any FScopedProcessing they own is destroyed
-		 * before invoking this (the IsProcessing spin assumes the only outstanding scope was their own).
+		 * processing flag, drain the workers' accumulated command buffers into the execution context, fire
+		 * callbacks, and flush deferred commands.
+		 * The spin covers the first of the caller's obligations below, not the second. Any FScopedProcessing the
+		 * caller owns must be destroyed before this is invoked; the spin assumes the only outstanding scope was
+		 * their own. Every worker must also have handed its command buffer back, which the runners' task
+		 * ordering provides rather than the spin.
 		 */
 		void FinalizeAsyncCleanup(FMassExecutionContext& ExecutionContext,
 			const TFunction<void()>& OnDoneNotification,
@@ -110,8 +114,8 @@ namespace UE::Mass
 		 */
 		void MakeProcessorWorker(FMassExecutionContext& ExecutionContext, FQueuedProcessor* AssignedProcessor = nullptr, bool bInLine = false);
 		void MakeChunkWorker(FQueuedChunk* AssignedChunk = nullptr, bool bInline = false);
-		TSharedPtr<FMassCommandBuffer> GetOrCreateCommandBuffer();
-		void ReturnCommandBufferToPool(TSharedPtr<FMassCommandBuffer>& InCommandBuffer);
+		TSharedPtr<FMassCommandBuffer> AcquireCommandBuffer();
+		void HandOverCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer);
 		void InitializeExplicitDependencies();
 		bool CheckForValidDependencies();
 
@@ -142,9 +146,13 @@ namespace UE::Mass
 		FMassRuntimePipeline Processors;
 		int32 MainThreadProcessorCount = 0;
 
-		FRWLock CommandBuffersLock;
 		std::atomic<uint32> QueueChangeTracker{ 0 };
-		TArray<TSharedPtr<FMassCommandBuffer>> CommandBufferPool;
+
+		/**
+		 * Workers acquire their command buffers here and hand them back still-full via HandOverCommandBuffer;
+		 * FinalizeAsyncCleanup drains the accumulated commands into the execution context and recycles the buffers.
+		 */
+		FAccumulatingCommandBufferPool CommandBufferPool;
 	};
 
 } // namespace UE::Mass

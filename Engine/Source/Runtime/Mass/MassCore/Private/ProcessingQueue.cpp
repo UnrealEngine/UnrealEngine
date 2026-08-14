@@ -291,11 +291,8 @@ namespace UE::Mass
 			ExecutionContext.Defer().MoveAppend(EntityManager.Defer());
 		}
 
-		FWriteScopeLock ScopeLock(CommandBuffersLock);
-		while (CommandBufferPool.Num() > 0)
-		{
-			ExecutionContext.Defer().MoveAppend(*CommandBufferPool.Pop());
-		}
+		// merges the workers' accumulated commands and recycles the emptied buffers for the next run
+		CommandBufferPool.DrainTo(ExecutionContext.Defer());
 
 		// this needs to happen after the ProcessingScope is destroyed:
 		if (OnPreCommandFlushNotification)
@@ -307,7 +304,6 @@ namespace UE::Mass
 		ExecutionContext.SetFlushDeferredCommands(true);
 		ExecutionContext.FlushDeferred();
 
-		CommandBufferPool.Reset();
 		OnDoneNotification();
 	}
 
@@ -493,31 +489,15 @@ namespace UE::Mass
 		}
 	}
 
-	TSharedPtr<FMassCommandBuffer> FProcessingQueue::GetOrCreateCommandBuffer()
+	TSharedPtr<FMassCommandBuffer> FProcessingQueue::AcquireCommandBuffer()
 	{
-		if (CommandBuffersLock.TryWriteLock())
-		{
-			if (CommandBufferPool.IsEmpty())
-			{
-				CommandBuffersLock.WriteUnlock();
-				return MakeShared<FMassCommandBuffer>();
-			}
-			TSharedPtr<FMassCommandBuffer> CommandBuffer = CommandBufferPool.Pop();
-			CommandBuffersLock.WriteUnlock();
-			CommandBuffer->ForceUpdateCurrentThreadID();
-			return CommandBuffer;
-		}
-		// if the lock fails, just make a new one instead of blocking
-		// @todo: consider creating a pool of chunk workers each with an owned command buffer to avoid creating them excessively
-		return MakeShared<FMassCommandBuffer>();
+		// @todo: consider a pool of chunk workers each owning a command buffer, avoiding per-chunk acquisition
+		return CommandBufferPool.Acquire();
 	}
 
-	void FProcessingQueue::ReturnCommandBufferToPool(TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
+	void FProcessingQueue::HandOverCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer)
 	{
-		FWriteScopeLock ScopeLock(CommandBuffersLock);
-		check(InCommandBuffer.IsValid());
-		checkSlow(CommandBufferPool.Contains(InCommandBuffer) == false);
-		CommandBufferPool.Add(InCommandBuffer);
+		CommandBufferPool.AddToPendingMerge(MoveTemp(InCommandBuffer));
 	}
 
 	void FProcessingQueue::RunMainThread(FMassExecutionContext& ExecutionContext)

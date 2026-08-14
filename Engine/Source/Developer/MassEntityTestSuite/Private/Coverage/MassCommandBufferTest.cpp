@@ -8,6 +8,8 @@
 #include "Mass/CommandBufferPool.h"
 #include "Mass/Commands.h"
 #include "Mass/EntityView.h"
+#include "Mass/TestableEnsures.h"
+#include "Tasks/Task.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -456,9 +458,9 @@ IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_ContentionFallback, "System.Mass.Co
 #endif // WITH_MASSENTITY_DEBUG
 
 // Pins the pool's growth cap deterministically: holding more scoped buffers than the cap allows and then
-// releasing them all leaves the pool holding exactly MaxPooledBuffers - the excess gets destroyed on release.
-// The verifying assertion exists only in WITH_MASSENTITY_DEBUG builds; elsewhere the test still exercises the
-// over-cap release path without observing the resulting pool size.
+// releasing them all leaves the pool holding exactly the default cap - the excess gets destroyed on release.
+// Gated whole: what it verifies is only observable under WITH_MASSENTITY_DEBUG.
+#if WITH_MASSENTITY_DEBUG
 struct FCommandBufferPool_GrowthCap : FEntityTestBase
 {
 	virtual bool InstantTest() override
@@ -467,7 +469,9 @@ struct FCommandBufferPool_GrowthCap : FEntityTestBase
 
 		UE::Mass::FCommandBufferPool& Pool = EntityManager->GetCommandBufferPool();
 
-		constexpr int32 NumBuffers = UE::Mass::FCommandBufferPool::MaxPooledBuffers + 8;
+		// asserts the default cap specifically: the entity manager's pool is a plain FCommandBufferPool, so
+		// nothing can raise its cap (only FAccumulatingCommandBufferPool::DrainTo does that)
+		constexpr int32 NumBuffers = UE::Mass::FCommandBufferPool::DefaultMaxPooledBuffers + 8;
 		TArray<TUniquePtr<UE::Mass::FCommandBufferPool::FScopedCommandBuffer>> Buffers;
 		Buffers.Reserve(NumBuffers);
 		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
@@ -475,18 +479,284 @@ struct FCommandBufferPool_GrowthCap : FEntityTestBase
 			Buffers.Add(MakeUnique<UE::Mass::FCommandBufferPool::FScopedCommandBuffer>(Pool));
 		}
 
-		// releases all the buffers; the pool retains MaxPooledBuffers of them and the excess gets destroyed
+		// releases all the buffers; the pool retains the default cap's worth of them and the excess gets destroyed
 		Buffers.Reset();
 
-#if WITH_MASSENTITY_DEBUG
 		AITEST_EQUAL("Pool holds exactly the cap's worth of buffers"
-			, Pool.DebugGetPooledBufferCount(), UE::Mass::FCommandBufferPool::MaxPooledBuffers);
-#endif // WITH_MASSENTITY_DEBUG
+			, Pool.DebugGetPooledBufferCount(), UE::Mass::FCommandBufferPool::DefaultMaxPooledBuffers);
 
 		return true;
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_GrowthCap, "System.Mass.Coverage.CommandBuffer.PoolGrowthCap");
+#endif // WITH_MASSENTITY_DEBUG
+
+// Exercises FAccumulatingCommandBufferPool the way FProcessingQueue uses it: workers acquire buffers, push
+// commands, hand them back still-full via AddToPendingMerge, and the host drains everything into one target
+// buffer at the end, which also recycles the emptied buffers.
+struct FAccumulatingPool_AccumulateAndDrain : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FAccumulatingCommandBufferPool Pool;
+
+		constexpr int32 NumBuffers = 2;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, NumBuffers, Entities);
+		AITEST_EQUAL("All requested entities have been created", Entities.Num(), NumBuffers);
+
+		// Flush stable-sorts by operation type only, so same-type commands replay in append order and the final
+		// witness value identifies which buffer ran last. Shared rather than a stack local because the command
+		// outlives this scope.
+		const TSharedPtr<int32> OrderWitness = MakeShared<int32>(INDEX_NONE);
+		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
+		{
+			TSharedPtr<FMassCommandBuffer> CommandBuffer = Pool.Acquire();
+			CommandBuffer->AddFragment<FTestFragment_Int>(Entities[BufferIndex]);
+			CommandBuffer->PushCommand<FMassDeferredSetCommand>([OrderWitness, BufferIndex](FMassEntityManager&)
+				{
+					*OrderWitness = BufferIndex;
+				});
+			// regression guard: the hand-over happens while a second reference is still live, the way
+			// FProcessorWorker's execution context keeps one until its worker frame unwinds - AddToPendingMerge
+			// must keep tolerating that (nothing observes the alias here beyond the hand-over going through)
+			TSharedPtr<FMassCommandBuffer> TransientAlias = CommandBuffer;
+			Pool.AddToPendingMerge(MoveTemp(CommandBuffer));
+		}
+
+		// captured while the pool is unbalanced, asserted once it is not: an assertion unwinding here would trip
+		// the pool's destructor ensures
+		bool bRecycledBufferCameBackEmpty = false;
+#if WITH_MASSENTITY_DEBUG
+		const int32 PooledBeforeDrain = Pool.DebugGetPooledBufferCount();
+#endif // WITH_MASSENTITY_DEBUG
+		Pool.DrainTo(EntityManager->Defer());
+#if WITH_MASSENTITY_DEBUG
+		const int32 PooledAfterDrain = Pool.DebugGetPooledBufferCount();
+		int32 PooledAfterReacquire = INDEX_NONE;
+#endif // WITH_MASSENTITY_DEBUG
+		{
+			// a post-drain acquisition draws on the buffers the drain just recycled and gets them back empty
+			TSharedPtr<FMassCommandBuffer> RecycledBuffer = Pool.Acquire();
+#if WITH_MASSENTITY_DEBUG
+			PooledAfterReacquire = Pool.DebugGetPooledBufferCount();
+#endif // WITH_MASSENTITY_DEBUG
+			bRecycledBufferCameBackEmpty = (RecycledBuffer->HasPendingCommands() == false);
+			Pool.AddToPendingMerge(MoveTemp(RecycledBuffer));
+		}
+		Pool.DrainTo(EntityManager->Defer());
+
+		// the pool is balanced from here on: every acquired buffer has been handed back and drained
+#if WITH_MASSENTITY_DEBUG
+		AITEST_EQUAL("Pending buffers are not recycled before the drain", PooledBeforeDrain, 0);
+		AITEST_EQUAL("Drained buffers get recycled", PooledAfterDrain, NumBuffers);
+		AITEST_EQUAL("Acquire pops a recycled buffer rather than allocating", PooledAfterReacquire, NumBuffers - 1);
+#endif // WITH_MASSENTITY_DEBUG
+		AITEST_TRUE("The recycled buffer comes back empty", bRecycledBufferCameBackEmpty);
+
+		EntityManager->FlushCommands();
+
+		AITEST_EQUAL("Commands were merged in hand-over order", *OrderWitness, NumBuffers - 1);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			FMassEntityView View(*EntityManager, Entity);
+			AITEST_NOT_NULL("Deferred fragment arrived through the drain", View.GetFragmentDataPtr<FTestFragment_Int>());
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FAccumulatingPool_AccumulateAndDrain, "System.Mass.Coverage.CommandBuffer.AccumulatingPoolDrain");
+
+// The drain contract: a hand-over lands in the drain that follows it, and one issued after a drain returned
+// stays parked until the next. Both landings are pinned here, with the hand-overs strictly ordered against the
+// drains - which is what the contract requires of callers, and what makes the per-drain attribution asserted
+// below deterministic. AccumulatingPoolHandOverRacingDrain below covers an unordered hand-over, where DrainTo
+// treats the outstanding acquisition as a host bug and does not define which drain the hand-over lands in, so
+// attribution is not asserted there.
+struct FAccumulatingPool_HandOverBetweenDrains : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FAccumulatingCommandBufferPool Pool;
+
+		constexpr int32 NumBuffers = 2;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, NumBuffers, Entities);
+		AITEST_EQUAL("All requested entities have been created", Entities.Num(), NumBuffers);
+
+		// a target buffer per drain, flushed before the next hand-over, so which drain carried which commands is
+		// observable; draining both into Defer() and flushing once would pass even if the first carried nothing
+		TSharedPtr<FMassCommandBuffer> FirstTarget = MakeShared<FMassCommandBuffer>();
+		TSharedPtr<FMassCommandBuffer> SecondTarget = MakeShared<FMassCommandBuffer>();
+
+		// neither acquisition straddles a drain - holding one across is the case DrainTo's entry check rejects
+		TSharedPtr<FMassCommandBuffer> UpFrontBuffer = Pool.Acquire();
+		// weak rather than raw: it does not count toward TSharedPtr::IsUnique, so the drain still recycles, and
+		// it proves the object survived rather than only that an address matches
+		const TWeakPtr<FMassCommandBuffer> UpFrontWeak = UpFrontBuffer;
+		UpFrontBuffer->AddFragment<FTestFragment_Int>(Entities[0]);
+		Pool.AddToPendingMerge(MoveTemp(UpFrontBuffer));
+
+		Pool.DrainTo(*FirstTarget);
+		EntityManager->FlushCommands(FirstTarget);
+
+		// every acquisition so far has been handed back and drained, so the assertions in this block cannot
+		// unwind through the pool's destructor ensures
+		AITEST_TRUE("The first drain kept the up-front buffer alive rather than destroying it", UpFrontWeak.IsValid());
+#if WITH_MASSENTITY_DEBUG
+		AITEST_EQUAL("The first drain recycled the up-front hand-over", Pool.DebugGetPooledBufferCount(), 1);
+#endif // WITH_MASSENTITY_DEBUG
+		AITEST_NOT_NULL("The up-front hand-over was carried by the first drain"
+			, FMassEntityView(*EntityManager, Entities[0]).GetFragmentDataPtr<FTestFragment_Int>());
+		AITEST_NULL("The first drain carried nothing that had not been handed over yet"
+			, FMassEntityView(*EntityManager, Entities[1]).GetFragmentDataPtr<FTestFragment_Int>());
+
+		TSharedPtr<FMassCommandBuffer> LateBuffer = Pool.Acquire();
+		// observed while the acquisition is outstanding, asserted below once it is not: asserting here would
+		// unwind with the buffer still counted and the pool's destructor ensure would bury the real failure
+		const bool bLateAcquisitionReusedBuffer = (LateBuffer == UpFrontWeak.Pin());
+		LateBuffer->AddFragment<FTestFragment_Int>(Entities[1]);
+		Pool.AddToPendingMerge(MoveTemp(LateBuffer));
+
+		Pool.DrainTo(*SecondTarget);
+		EntityManager->FlushCommands(SecondTarget);
+
+		// identity rather than a pooled count, so it cannot pass for an unrelated reason
+		AITEST_TRUE("The late acquisition reused the recycled buffer object", bLateAcquisitionReusedBuffer);
+		AITEST_NOT_NULL("The parked hand-over was carried by the second drain"
+			, FMassEntityView(*EntityManager, Entities[1]).GetFragmentDataPtr<FTestFragment_Int>());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FAccumulatingPool_HandOverBetweenDrains, "System.Mass.Coverage.CommandBuffer.AccumulatingPoolHandOverBetweenDrains");
+
+// Races a hand-over against a drain, which callers are required not to do (see DrainTo). The drain's
+// outstanding-acquisition check may or may not fire - AddToPendingMerge decrements its counter after releasing
+// PendingLock, while DrainTo reads that counter before taking it - so FInProgressTestScope lets it run either way. What
+// must hold whatever the interleaving: the buffer is neither lost nor double-recycled and its commands are not
+// dropped. Which drain carries them is not asserted - the contract does not define it.
+struct FAccumulatingPool_HandOverRacingDrain : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+		FInProgressTestScope EnsureScope;
+
+		UE::Mass::FAccumulatingCommandBufferPool Pool;
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, 1, Entities);
+		AITEST_EQUAL("The requested entity has been created", Entities.Num(), 1);
+
+		TSharedPtr<FMassCommandBuffer> RacingBuffer = Pool.Acquire();
+		RacingBuffer->AddFragment<FTestFragment_Int>(Entities[0]);
+
+		// the command is pushed on this thread; the task only performs the hand-over
+		UE::Tasks::FTask HandOverTask = UE::Tasks::Launch(TEXT("Mass Test Racing Hand-Over"),
+			[&Pool, &RacingBuffer]()
+			{
+				Pool.AddToPendingMerge(MoveTemp(RacingBuffer));
+			});
+
+		Pool.DrainTo(EntityManager->Defer());
+		HandOverTask.Wait();
+		// picks the buffer up if it missed the drain above, and is a no-op otherwise
+		Pool.DrainTo(EntityManager->Defer());
+
+		// balanced whichever way the race went
+#if WITH_MASSENTITY_DEBUG
+		AITEST_EQUAL("The raced buffer was recycled exactly once", Pool.DebugGetPooledBufferCount(), 1);
+#endif // WITH_MASSENTITY_DEBUG
+
+		EntityManager->FlushCommands();
+		AITEST_NOT_NULL("The raced hand-over's commands were not lost"
+			, FMassEntityView(*EntityManager, Entities[0]).GetFragmentDataPtr<FTestFragment_Int>());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FAccumulatingPool_HandOverRacingDrain, "System.Mass.Coverage.CommandBuffer.AccumulatingPoolHandOverRacingDrain");
+
+// Runs many workers' acquire and hand-back calls against each other on whatever schedule ParallelFor picks
+// (the drain itself runs after the workers have joined, which is what the drain contract requires - see
+// AccumulatingPoolHandOverBetweenDrains); a single drain must then deliver every command. Worker count exceeds
+// the default recycling cap, so the drain also exercises the cap self-tuning to the run's high-water mark.
+struct FAccumulatingPool_ConcurrentAccumulate : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FAccumulatingCommandBufferPool Pool;
+
+		constexpr int32 NumWorkers = UE::Mass::FCommandBufferPool::DefaultMaxPooledBuffers + 8;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, NumWorkers, Entities);
+		AITEST_EQUAL("All requested entities have been created", Entities.Num(), NumWorkers);
+
+		ParallelFor(NumWorkers, [&Pool, &Entities](const int32 Index)
+			{
+				TSharedPtr<FMassCommandBuffer> CommandBuffer = Pool.Acquire();
+				CommandBuffer->AddFragment<FTestFragment_Int>(Entities[Index]);
+				Pool.AddToPendingMerge(MoveTemp(CommandBuffer));
+			});
+
+		Pool.DrainTo(EntityManager->Defer());
+
+#if WITH_MASSENTITY_DEBUG
+		AITEST_EQUAL("The drain raises the recycling cap to the run's demand and retains every drained buffer"
+			, Pool.DebugGetPooledBufferCount(), NumWorkers);
+#endif // WITH_MASSENTITY_DEBUG
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			FMassEntityView View(*EntityManager, Entity);
+			AITEST_NOT_NULL("Every worker's deferred fragment arrived through the drain", View.GetFragmentDataPtr<FTestFragment_Int>());
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FAccumulatingPool_ConcurrentAccumulate, "System.Mass.Coverage.CommandBuffer.AccumulatingPoolConcurrentAccumulate");
+
+// The self-tuning recycling cap must stop at MaxPooledBuffersCeiling: a drain bigger than the ceiling
+// retains exactly the ceiling's worth of buffers and destroys the excess, so one pathological run cannot
+// pin unbounded retention.
+// Gated whole: what it verifies is only observable under WITH_MASSENTITY_DEBUG.
+#if WITH_MASSENTITY_DEBUG
+struct FAccumulatingPool_CapCeiling : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FAccumulatingCommandBufferPool Pool;
+
+		constexpr int32 NumBuffers = UE::Mass::FCommandBufferPool::MaxPooledBuffersCeiling + 8;
+		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
+		{
+			// no commands pushed - the ceiling concerns buffer-object retention only
+			Pool.AddToPendingMerge(Pool.Acquire());
+		}
+
+		Pool.DrainTo(EntityManager->Defer());
+
+		AITEST_EQUAL("The drain raises the cap no further than the ceiling and destroys the excess"
+			, Pool.DebugGetPooledBufferCount(), UE::Mass::FCommandBufferPool::MaxPooledBuffersCeiling);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FAccumulatingPool_CapCeiling, "System.Mass.Coverage.CommandBuffer.AccumulatingPoolCapCeiling");
+#endif // WITH_MASSENTITY_DEBUG
 
 } // UE::Mass::Test::Coverage
 

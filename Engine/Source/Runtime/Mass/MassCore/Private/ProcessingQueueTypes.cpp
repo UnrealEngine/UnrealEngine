@@ -449,7 +449,7 @@ namespace UE::Mass
 		: OwningQueue(InQueue)
 		, GlobalExecutionContext(InExecutionContext)
 		, bInlineExecution(bInMainThread)
-		, CommandBuffer(OwningQueue.GetOrCreateCommandBuffer())
+		, CommandBuffer(OwningQueue.AcquireCommandBuffer())
 	{
 		CHECK_THREAD_CONSISTENCY(bInlineExecution);
 		LOG_PROC_WORKER("Creating FProcessorWorker (%p): bInlineExecution: %s", this, bInlineExecution ? "true" : "false");
@@ -465,8 +465,7 @@ namespace UE::Mass
 	{
 		if (CommandBuffer.IsValid())
 		{
-			OwningQueue.ReturnCommandBufferToPool(CommandBuffer);
-			CommandBuffer.Reset();
+			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer));
 		}
 	}
 
@@ -487,7 +486,7 @@ namespace UE::Mass
 	{
 		if (CommandBuffer.IsValid())
 		{
-			OwningQueue.ReturnCommandBufferToPool(CommandBuffer);
+			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer));
 		}
 	}
 
@@ -495,7 +494,7 @@ namespace UE::Mass
 	{
 		if (!CommandBuffer.IsValid())
 		{
-			CommandBuffer = OwningQueue.GetOrCreateCommandBuffer();
+			CommandBuffer = OwningQueue.AcquireCommandBuffer();
 		}
 		CommandBuffer->ForceUpdateCurrentThreadID();
 		return CommandBuffer;
@@ -586,6 +585,10 @@ namespace UE::Mass
 #if WITH_MASSENTITY_DEBUG
 		DebugCurrentExecutionContext = &ProcessorExecutionContext;
 #endif
+		// the context holds a second reference until this function returns, so the buffer is still aliased when
+		// Cleanup() below hands it over. It only has to be unaliased by the time the drain recycles it, which
+		// task-completion order provides - not the finalize's IsProcessing wait, since ProcessingScope below is
+		// destroyed before this context drops its reference.
 		ProcessorExecutionContext.SetDeferredCommandBuffer(CommandBuffer);
 
 		if (UE::Mass::Tweakables::bForceInlineProcessorExecution)
@@ -612,7 +615,7 @@ namespace UE::Mass
 								static const FMassQueryRequirementIndicesMapping EmptyMapping;
 								FMassExecutionContext& SourceContext = *LocalParams.SourceContext;
 
-								TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.GetOrCreateCommandBuffer();
+								TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.AcquireCommandBuffer();
 
 								{
 									FMassExecutionContext LocalExecutionContext(SourceContext);
@@ -629,7 +632,7 @@ namespace UE::Mass
 									LocalExecutionContext.PopQuery(*LocalParams.SourceQuery);
 								}
 
-								OwningQueue.ReturnCommandBufferToPool(ChunkCommandBuffer);
+								OwningQueue.HandOverCommandBuffer(MoveTemp(ChunkCommandBuffer));
 							},
 							UE::Tasks::ETaskPriority::Normal);
 
@@ -680,7 +683,9 @@ namespace UE::Mass
 #endif
 		RunningProcessor = nullptr;
 
-		// Return the command buffer to the pool before signaling completion.
+		// handed over here rather than left to the destructor, to keep it visible at the site reporting
+		// completion. The buffer stays parked until the finalize drains it either way, and a path returning
+		// before this point - the inactive processor above - hands over from ~FProcessorWorker instead.
 		Cleanup();
 
 		OwningQueue.ProcessorFinished(*CompletedProcessor);
@@ -824,7 +829,7 @@ namespace UE::Mass
 					{
 						static const FMassQueryRequirementIndicesMapping EmptyMapping;
 						FMassExecutionContext& SourceContext = *LocalParams.SourceContext;
-						TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.GetOrCreateCommandBuffer();
+						TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.AcquireCommandBuffer();
 						{
 							FMassExecutionContext LocalExecutionContext(SourceContext);
 							LocalExecutionContext.PushQuery(*LocalParams.SourceQuery);
@@ -837,7 +842,7 @@ namespace UE::Mass
 								LocalParams.Filter ? *LocalParams.Filter : FMassQueryExecutionFilter{});
 							LocalExecutionContext.PopQuery(*LocalParams.SourceQuery);
 						}
-						OwningQueue.ReturnCommandBufferToPool(ChunkCommandBuffer);
+						OwningQueue.HandOverCommandBuffer(MoveTemp(ChunkCommandBuffer));
 
 						if (ColorMask != 0)
 						{
