@@ -393,17 +393,28 @@ public:
 	/**
 	 * Returns a component that inherits from the specified castable subclass of 'component' if it exists.
 	 * @note When called during the Initialize, AddedToScene or BeginSimulation phase, it will make sure the returned component has achieved the corresponding phase.
-	 * @param ComponentType The castable subclass of 'component' representing the type of the component to retrieve
+	 * @param ComponentType The subclass of 'component' representing the type of the component to retrieve.
 	 * @return a valid component pointer or null in the case the component does not exist.
 	 */
-	ENTITY_API component* GetComponentByType(const TSubclassOf<component> ComponentType) const;
-	ENTITY_API component* GetComponentByType(const TSubclassOf<component> ComponentType);
+	inline component* GetComponentByType(const TSubclassOf<component>& ComponentType) const
+	{
+		return GetComponentByClass(ComponentType.Get());
+	}
+
+	/**
+	 * Templated version of above function which derives the type from the template argument.
+	 */
 	template<typename T> T* GetComponentByType() const
 	{
 		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. "
 														 "Make sure to inherit from 'component' or one of its child-types.");
-		return CastChecked<T>(GetComponentByType(TSubclassOf<component>(T::StaticClass())), ECastCheckedType::NullAllowed);
+		// GetComponentByClass will never return an incompatible class
+		return static_cast<T*>(GetComponentByClass(T::StaticClass()));
 	}
+
+	/** 
+	 * Version of GetComponentByType that takes a verse castable subtype.
+	 */
 	ENTITY_API TOptional<TNonNullPtr<component>> GetComponent(castable_subtype<component> ComponentType);
 
 	/**
@@ -610,6 +621,9 @@ protected:
 #endif
 
 protected:
+	/** Optimized get component function, ComponentClass must be a subclass of verse::component */
+	ENTITY_API component* GetComponentByClass(const UClass* ComponentClass) const;
+
 	/** Can this entity be a valid child of Entity? */
 	ENTITY_API virtual bool IsValidParent(TNonNullPtr<verse::entity> Entity) const;
 

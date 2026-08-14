@@ -146,7 +146,10 @@ private:
 	/** Optional Origin of this entity, otherwise it should be relative to its parent */
 	TPtr<TOptional<TInterfaceInstance<origin>>> OriginInternal;
 
-	TArray<FUpdateConnectorWeak> GetDependentInformation(FTransform& OutDependentTransform, uint32* OutDependentTag = nullptr) const;
+	/** Optimized connector list type, which usually has exactly 1 entry */
+	using FUpdateConnectorList = TArray<FUpdateConnectorWeak, TInlineAllocator<1>>;
+	
+	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag = nullptr) const;
 	void InitializeTransformDependency();
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);
@@ -171,12 +174,10 @@ private:
 	ENTITY_API void OnRep_LocalTransformInternal();
 	ENTITY_API void OnRep_OriginInternal();
 
-private:
-
 	mutable FUpdateConnector TransformChangedConnector;
 	FUpdateConnector UpdateTransformsConnector;
 
-	TArray<FUpdateConnectorWeak> LastDependentTransformUpdateConnectors;
+	FUpdateConnectorList LastDependentTransformUpdateConnectors;
 	uint32 LastDependentTag;
 
 	bool bLastDependentTagSet:1 = false;

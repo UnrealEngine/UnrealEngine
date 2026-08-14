@@ -422,8 +422,7 @@ void transform_component::OnRep_LocalTransformInternal()
 	if (OriginInternal.Get().IsSet())
 	{
 		// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
-		FTransform NewDependentTransform;
-		GetDependentInformation(NewDependentTransform);
+		FTransform NewDependentTransform = GetDependentTransform();
 		const FTransform NewGlobalTransform = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform;
 
 		// if the global transform has changed, then we'll need to pass that information to ReevaluateOriginAndUpdateTransform() so
@@ -441,7 +440,8 @@ void transform_component::OnRep_LocalTransformInternal()
 		// If the dependent transform component didn't change, call UpdateTransforms here
 		// otherwise wait for the OnRep_Origin
 		FTransform NewDependentTransform;
-		const TArray<FUpdateConnectorWeak> NewDependentTransformUpdateConnector = GetDependentInformation(NewDependentTransform);
+		FUpdateConnectorList NewDependentTransformUpdateConnector;
+		GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnector);
 		if (NewDependentTransformUpdateConnector == LastDependentTransformUpdateConnectors)
 		{
 			ReevaluateOriginAndUpdateTransform(ChangedTransformBehavior);
@@ -452,8 +452,7 @@ void transform_component::OnRep_LocalTransformInternal()
 void transform_component::OnRep_OriginInternal()
 {
 	// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
-	FTransform NewDependentTransform;
-	GetDependentInformation(NewDependentTransform);
+	FTransform NewDependentTransform = GetDependentTransform();
 	GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform), this);
 
 	if (IsInitialized())
@@ -616,12 +615,13 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 
 	uint32 NewDependentTag;
 	FTransform NewDependentTransform;
-	TArray<FUpdateConnectorWeak> NewDependentTransformUpdateConnectors = GetDependentInformation(NewDependentTransform, &NewDependentTag);
+	FUpdateConnectorList NewDependentTransformUpdateConnectors;
+	GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnectors, &NewDependentTag);
 
+	bool bConnectorsMatch = NewDependentTransformUpdateConnectors == LastDependentTransformUpdateConnectors;
 	bool bPreserveGlobal = false;
 
-	if (!UpdateTransformsConnector.IsConnected() ||
-		 NewDependentTransformUpdateConnectors != LastDependentTransformUpdateConnectors)
+	if (!UpdateTransformsConnector.IsConnected() || !bConnectorsMatch)
 	{
 		if (UpdateTransformsConnector.IsConnected())
 		{
@@ -631,7 +631,7 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 		if (NewDependentTransformUpdateConnectors.Num())
 		{
 			FUpdateDependencies GlobalTransformDeps;
-			for (FUpdateConnectorWeak DependentConnector : NewDependentTransformUpdateConnectors)
+			for (const FUpdateConnectorWeak& DependentConnector : NewDependentTransformUpdateConnectors)
 			{
 				GlobalTransformDeps.RunAfter.Add(DependentConnector);
 			}
@@ -681,6 +681,7 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 	}
 	else
 	{
+		// TODO the conversions between FTransform and FVTransform here are slow
 		FTransform NewGlobalTransform = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()) * NewDependentTransform;
 		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).Equals(NewGlobalTransform))
 		{
@@ -690,15 +691,17 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 	}
 
 	LastDependentTransform = NewDependentTransform;
-	LastDependentTransformUpdateConnectors = NewDependentTransformUpdateConnectors;
+	if (!bConnectorsMatch)
+	{
+		LastDependentTransformUpdateConnectors = NewDependentTransformUpdateConnectors;
+	}
 	LastDependentTag = NewDependentTag;
 	bLastDependentTagSet = true;
 }
 
-TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTransform& OutDependentTransform, uint32* OutDependentTag) const
+void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag) const
 {
-	TArray<FUpdateConnectorWeak> Dependents;
-	OutDependentTransform = FTransform::Identity;
+	OutDependentList.Reset();
 	if (OutDependentTag)
 	{
 		*OutDependentTag = 0;
@@ -733,16 +736,16 @@ TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTrans
 			const bool bHasValidDependant = DependentEntity && DependentTransComp;
 			if (bHasValidDependant)
 			{
-				Dependents.Add(DependentTransComp->GetTransformChangedConnector());
+				OutDependentList.Add(DependentTransComp->GetTransformChangedConnector());
 				if (DependentEntity->IsInitialized())
 				{
 					OutDependentTransform = DependentTransComp->GetGlobalFTransform();
 					OriginEntity->SetEntityOriginFTransform(OutDependentTransform);
-					return Dependents;
+					return;
 				}
 			}
 
-			Dependents.Add(OriginEntity->GetOriginChangedConnector());
+			OutDependentList.Add(OriginEntity->GetOriginChangedConnector());
 
 #if WITH_EDITOR
 			if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
@@ -764,7 +767,7 @@ TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTrans
 				OutDependentTransform = OriginEntity->GetEntityOriginFTransform();
 			}
 
-			return Dependents;
+			return;
 		}
 
 		if (actor_origin* OriginActor = Cast<actor_origin>(OriginInternal.Get().GetValue().GetObject().Get()))
@@ -784,11 +787,12 @@ TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTrans
 			}
 			else
 			{
+				OutDependentTransform = FTransform::Identity;
 				UE_LOGF(LogEntity, Warning, "Actor origin not set yet. %ls(0x%p)", *GetName(), this);
 			}
 			
-			Dependents.Add(OriginActor->GetTransformChangedConnector());
-			return Dependents;
+			OutDependentList.Add(OriginActor->GetTransformChangedConnector());
+			return;
 		}
 
 		// Handle derived origin type which can't be resolved within the Entity module
@@ -803,13 +807,13 @@ TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTrans
 				*OutDependentTag = GetDependantHash(RegisteredOriginObject, DependentSourceHash);
 			}
 
-			Dependents.Add(*RegisteredConnector);
+			OutDependentList.Add(*RegisteredConnector);
 
 			FVTransform Transform;
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
 			OriginInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
 			OutDependentTransform = VerseSpatialMath::GetFTransform(Transform);
-			return Dependents;
+			return;
 		}
 
 		UE_LOGF(LogEntity, Warning, "Not fully implemented, only origins that are entities are supporting live dependency update! %ls(0x%p)", *GetName(), this);
@@ -819,7 +823,7 @@ TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTrans
 		UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
 		OriginInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
 		OutDependentTransform = VerseSpatialMath::GetFTransform(Transform);
-		return Dependents;
+		return;
 	}
 
 	if (entity* Parent = Entity->GetParentNative())
@@ -831,21 +835,22 @@ TArray<FUpdateConnectorWeak> transform_component::GetDependentInformation(FTrans
 			{
 				*OutDependentTag = GetDependantHash(OutDependentTransComp, 0);
 			}
-			Dependents.Add(OutDependentTransComp->GetTransformChangedConnector());
-			return Dependents;
+			OutDependentList.Add(OutDependentTransComp->GetTransformChangedConnector());
+			return;
 		}
 	}
 
-	return Dependents;
+	// No dependencies, OutDependentList will be empty
+	OutDependentTransform = FTransform::Identity;
 }
 
 FTransform transform_component::GetDependentTransform() const
 {
 	FTransform DependentTransform;
-	GetDependentInformation(DependentTransform);
+	FUpdateConnectorList DependentList;
+	GetDependentInformation(DependentTransform, DependentList);
 	return DependentTransform;
 }
-
 
 void transform_component::RegisterTransformChangedConnector() const
 {

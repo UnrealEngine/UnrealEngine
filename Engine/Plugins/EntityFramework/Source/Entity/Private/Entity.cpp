@@ -1304,7 +1304,7 @@ bool entity::ContainsEntity(TNotNull<const entity*> Entity) const
 
 TOptional<TNonNullPtr<component>> entity::GetComponent(verse::castable_subtype<component> ComponentType)
 {
-	component* FoundComponent = GetComponentByType(ComponentType.AsUEClassChecked());
+	component* FoundComponent = GetComponentByClass(ComponentType.AsUEClassChecked());
 	if (!FoundComponent)
 	{
 		return NullOpt;
@@ -2504,7 +2504,7 @@ void entity::ProcessPendingOperations(const entity* Entity)
 			// Intentionally not calling AddComponentsInternal since phases are already propagated,
 			// the only missing part was to add to the parent owned components list.
 			UClass* Type = ComponentToAdd->GetClass();
-			const verse::component* ExistingComponent = FEntitySerializedDataAccess::FindComponentByPredicate(EntityToProcess, [Type](TNotNull<const component*> Component) { return Component->IsA(Type); });
+			const verse::component* ExistingComponent = FEntitySerializedDataAccess::FindComponentByClass(EntityToProcess, Type);
 			checkf(ExistingComponent == nullptr, TEXT("Component '%s' already exists '(0x%p)' on entity '%s(0x%p)'"), *Type->GetName(), ExistingComponent, *EntityToProcess->GetName(), NotNullGet(EntityToProcess));
 
 			FEntitySerializedDataAccess::AddComponent(EntityToProcess, ComponentToAdd);
@@ -3396,17 +3396,20 @@ bool entity::RemoveComponentInternal(const TSubclassOf<component> ComponentType)
 	return false;
 }
 
-component* entity::GetComponentByType(const TSubclassOf<component> Type)
+component* entity::GetComponentByClass(const UClass* ComponentClass) const
 {
-	return ((const entity*)this)->GetComponentByType(Type);
-}
+	if (!ComponentClass)
+	{
+		return nullptr;
+	}
 
-component* entity::GetComponentByType(const TSubclassOf<component> Type) const
-{
-	TOptional<component*> Result;
-	ForEachEntityOperationReverse(this, [Type, &Result](const FEntityPendingOperation& Operation)
+	check(ComponentClass->IsChildOf(verse::component::StaticClass()));
+	if (GEntityOperationLists != nullptr)
+	{
+		TOptional<component*> Result;
+		ForEachEntityOperationReverse(this, [ComponentClass, &Result](const FEntityPendingOperation& Operation)
 		{
-			if (Operation.Object && Operation.Object->IsA(Type))
+			if (Operation.Object && Operation.Object->IsA(ComponentClass))
 			{
 				if (Operation.Type == EEntityOperationType::RemoveComponent)
 				{
@@ -3420,12 +3423,13 @@ component* entity::GetComponentByType(const TSubclassOf<component> Type) const
 			return !Result.IsSet();
 		});
 
-	if (Result)
-	{
-		return *Result;
+		if (Result)
+		{
+			return *Result;
+		}
 	}
 
-	return FEntitySerializedDataAccess::FindComponentByPredicate(this, [Type](TNotNull<const component*> Component) { return Component->IsA(Type); });
+	return FEntitySerializedDataAccess::FindComponentByClass(this, ComponentClass);
 }
 
 void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync)

@@ -258,21 +258,39 @@ struct FEntitySerializedDataAccess
 	template<typename PredFunctionType>
 	static verse::component* FindComponentByPredicate(TNotNull<const verse::entity*> Entity, PredFunctionType&& PredFunction)
 	{
-		const TObjectPtr<UObject>* ComponentPtr = Entity->Components.FindByPredicate([&PredFunction](UObject* ItComponent)
+		for (const TObjectPtr<UObject>& ComponentPtr : Entity->Components)
 		{
-			if (verse::component* Component = Cast<verse::component>(ItComponent))
+			if (verse::component* Component = Cast<verse::component>(ComponentPtr.Get()))
 			{
-				return PredFunction(Component);
+				if (PredFunction(Component))
+				{
+					return Component;
+				}
 			}
-
-			return false;
-		});
-
-		if (ComponentPtr)
-		{
-			return CastChecked<verse::component>(*ComponentPtr);
 		}
+		return nullptr;
+	}
 
+	/**
+	 * Find a serialized component object reference that has a matching class, faster because it avoids redundant class lookups
+	 *
+ 	 * @param Entity Reference to the owning entity.
+	 * @param ComponentClass Class that must be a child of component.
+	 * @return NULL if no matching component object reference was found in the data.
+	 */
+	static verse::component* FindComponentByClass(TNotNull<const verse::entity*> Entity, const UClass* ComponentClass)
+	{
+		check(ComponentClass && ComponentClass->IsChildOf(verse::component::StaticClass()));
+		for (const TObjectPtr<UObject>& ComponentPtr : Entity->Components)
+		{
+			if (UObject* ObjectPtr = ComponentPtr.Get())
+			{
+				if (ObjectPtr->IsA(ComponentClass))
+				{
+					return static_cast<verse::component*>(ObjectPtr);
+				}
+			}
+		}
 		return nullptr;
 	}
 
