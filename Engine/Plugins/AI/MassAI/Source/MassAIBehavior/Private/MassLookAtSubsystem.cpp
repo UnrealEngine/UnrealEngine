@@ -23,13 +23,24 @@ void FlushCommands(FMassEntityManager& EntityManager, const TSharedPtr<FMassComm
 {
 	ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakEntityManager = EntityManager.AsWeak(), CommandBuffer]()
 		{
-			if (const TSharedPtr<FMassEntityManager> SharedEntityManager = WeakEntityManager.Pin())
+			const TSharedPtr<FMassEntityManager> SharedEntityManager = WeakEntityManager.Pin();
+			if (!SharedEntityManager)
 			{
-				SharedEntityManager->FlushCommands(CommandBuffer);
+				CommandBuffer->CancelCommands();
+				return;
+			}
+
+			// The task can be serviced while a Mass processing phase is in flight, and flushing is not supported
+			// then - FMassEntityManager::FlushCommands would bail out without taking ownership of the commands,
+			// dropping them when the last reference to the buffer goes away. Hand them to the manager's deferred
+			// buffer instead, which executes them at the end of the ongoing processing window.
+			if (SharedEntityManager->RequiresDeferredCommands())
+			{
+				SharedEntityManager->AppendCommands(CommandBuffer);
 			}
 			else
 			{
-				CommandBuffer->CancelCommands();
+				SharedEntityManager->FlushCommands(CommandBuffer);
 			}
 		});
 }
