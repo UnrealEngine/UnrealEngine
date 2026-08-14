@@ -422,6 +422,12 @@ void FModularTestViewModel::ScheduleQueueAdvance()
 
 void FModularTestViewModel::HandleConfigsInvalidated()
 {
+	// Broadcasts raised by the union's own discovery are subsumed by the rebuild it ends with; parking them instead makes every refresh pass schedule the next one. Requiring live discovery keeps a superseded union, whose completion never fires to clear the flag, from muting real mounts afterwards.
+	if (bMountedUnionInFlight && FModularTestRunner::IsDiscovering())
+	{
+		return;
+	}
+
 	// A broadcast during Refresh's own scope is parked, not dropped; Refresh re-dispatches it after its guard releases.
 	if (bRefreshingFromRegistry)
 	{
@@ -742,6 +748,9 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 	FModularTestRunParams Params;
 	Params.PluginNames = MountedRefs;
 
+	// The completion can land async, so the window is closed by the callback rather than a scope guard.
+	bMountedUnionInFlight = true;
+
 	FModularTestRunner::RegisterWithAutomation(MoveTemp(Params),
 		[WeakThis = AsWeak()](TArray<FString> RegisteredParents)
 		{
@@ -750,6 +759,11 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 			{
 				return;
 			}
+
+			Self->bMountedUnionInFlight = false;
+
+			// The union may have mounted parents the pre-union snapshot lacks; re-reading lets the rebuild subsume the broadcasts the window dropped.
+			Self->ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
 
 			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
 			Self->RebuildTree(RegisteredParents, CompanionSkipReasons);

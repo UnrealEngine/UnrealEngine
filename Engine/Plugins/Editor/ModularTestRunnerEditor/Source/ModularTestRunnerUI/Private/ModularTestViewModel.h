@@ -173,6 +173,7 @@ private:
 	bool bRegistryRefreshScheduled = false;
 	bool bRefreshingFromRegistry = false;
 	bool bRegistryInvalidatedDuringRefresh = false;
+	bool bMountedUnionInFlight = false;
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
