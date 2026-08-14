@@ -46,7 +46,6 @@ namespace GeometryCollection::Facades
 	{
 		if (ensure(MutableCollection))
 		{
-			MutableCollection->AddGroup(FPointsFacade::PointsGroup);
 			MutableCollection->AddAttribute<FVector3f>(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup);
 		}
 	}
