@@ -1183,6 +1183,23 @@ void FSTerminalSpec::Define()
 			}
 		});
 
+		It("should send Shift+Enter through compatible and Win32 input modes", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> CompatibleExpected = { 0x1B, 0x0D };
+			TestEqual(TEXT("compatible byte sequence"), FakeSession->WrittenBytes, CompatibleExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.bWin32InputMode = true;
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> Expected = { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' };
+			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
+		});
+
 		It("should consume unmapped modified keys without writing to the session", [this]()
 		{
 			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
@@ -1278,6 +1295,13 @@ void FSTerminalSpec::Define()
 
 		Describe("HandlePasteShortcut", [this]()
 		{
+			It("should handle the paste shortcut without a session", [this]()
+			{
+				Terminal->Session.Reset();
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+			});
+
 			It("should write clipboard contents to the session when the paste modifier is held", [this]()
 			{
 				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
@@ -1298,6 +1322,35 @@ void FSTerminalSpec::Define()
 				else
 				{
 					AddWarning(TEXT("This host has no clipboard round-trip; there was nothing for the paste to read."));
+				}
+			});
+
+			It("should preserve multiline clipboard contents", [this]()
+			{
+				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+				Terminal->Session = FakeSession;
+
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+				FPlatformApplicationMisc::ClipboardCopy(TEXT("first\r\nsecond"));
+				FString ClipboardReadback;
+				FPlatformApplicationMisc::ClipboardPaste(ClipboardReadback);
+				const bool bMultilineClipboardAvailable = bClipboardAvailable && (ClipboardReadback.Contains(TEXT("\r")) || ClipboardReadback.Contains(TEXT("\n")));
+
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+				if (bMultilineClipboardAvailable)
+				{
+					ClipboardReadback.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+					ClipboardReadback.ReplaceInline(TEXT("\r"), TEXT("\n"));
+					const FTCHARToUTF8 ClipboardUtf8(*ClipboardReadback);
+					TArray<uint8> Expected;
+					Expected.Append(reinterpret_cast<const uint8*>(ClipboardUtf8.Get()), ClipboardUtf8.Length());
+					TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+				}
+				else
+				{
+					AddWarning(TEXT("This host did not preserve multiline clipboard content; the multiline paste assertion was not evaluated."));
 				}
 			});
 

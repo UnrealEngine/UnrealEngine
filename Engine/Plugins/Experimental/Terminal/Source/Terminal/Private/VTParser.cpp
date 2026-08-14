@@ -54,6 +54,10 @@ void FVTParser::SetBuffer(FTerminalBuffer* InBuffer)
 
 void FVTParser::Reset()
 {
+	if (Buffer)
+	{
+		Buffer->DeactivateAlternateBuffer();
+	}
 	State = EParserState::Ground;
 	CurrentForeground = FColor(212, 212, 212);
 	CurrentBackground = FColor(30, 30, 30);
@@ -65,6 +69,10 @@ void FVTParser::Reset()
 	bCursorVisible = true;
 	bApplicationCursorKeys = false;
 	bBracketedPaste = false;
+	bWin32InputMode = false;
+	bSynchronizedOutput = false;
+	bSGRMouseEncoding = false;
+	MouseTrackingMode = EMouseTrackingMode::None;
 	WindowTitle.Empty();
 	ResponseBuffer.Reset();
 	ClearSequenceState();
@@ -408,10 +416,7 @@ void FVTParser::HandleEscape(uint32 Codepoint)
 	}
 	case 'c': // RIS  - full reset
 		Reset();
-		if (Buffer)
-		{
-			Buffer->Clear();
-		}
+		Buffer->Clear();
 		break;
 	case 'H': // HTS  - set tab stop at current column
 		if (Buffer->Cursor.Column < TabStops.Num())
@@ -1382,6 +1387,7 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 				break;
 			case 2004: bBracketedPaste = true; break;
 			case 2026: bSynchronizedOutput = true; break;
+			case 9001: bWin32InputMode = true; break;
 			}
 			break;
 		case 'l': // DECRST  - reset mode
@@ -1399,6 +1405,7 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 				break;
 			case 2004: bBracketedPaste = false; break;
 			case 2026: bSynchronizedOutput = false; break;
+			case 9001: bWin32InputMode = false; break;
 			}
 			break;
 		}

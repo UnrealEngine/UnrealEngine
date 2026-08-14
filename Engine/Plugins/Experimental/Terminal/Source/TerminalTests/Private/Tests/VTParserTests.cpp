@@ -661,6 +661,14 @@ void FVTParserSpec::Define()
 			TestFalse(TEXT("synchronized output off"), Parser->bSynchronizedOutput);
 		});
 
+		It("DECSET ?9001 / DECRST ?9001: Win32 input mode", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?9001h"));
+			TestTrue(TEXT("Win32 input mode on"), Parser->bWin32InputMode);
+			ParseString(*Parser, TEXT("\x1B[?9001l"));
+			TestFalse(TEXT("Win32 input mode off"), Parser->bWin32InputMode);
+		});
+
 		It("DECSET ?1000 / DECRST ?1000: normal mouse tracking", [this]()
 		{
 			ParseString(*Parser, TEXT("\x1B[?1000h"));
@@ -771,6 +779,15 @@ void FVTParserSpec::Define()
 
 			TestEqual(TEXT("restored row"), Buffer->Cursor.Row, 5);
 			TestEqual(TEXT("restored column"), Buffer->Cursor.Column, 10);
+		});
+
+		It("Reset: should restore the primary screen buffer", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestTrue(TEXT("alternate buffer active"), Buffer->IsAlternateBufferActive());
+
+			Parser->Reset();
+			TestFalse(TEXT("primary buffer active"), Buffer->IsAlternateBufferActive());
 		});
 
 		It("ESC H: should set tab stop at current column", [this]()

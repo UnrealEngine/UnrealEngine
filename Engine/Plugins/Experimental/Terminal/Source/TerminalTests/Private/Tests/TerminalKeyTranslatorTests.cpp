@@ -48,10 +48,11 @@ static FString BytesToHex(const TArray<uint8>& Bytes)
 	return Result;
 }
 
-static TArray<uint8> Translate(const FKeyEvent& KeyEvent, bool bApplicationCursorKeys = false)
+static TArray<uint8> Translate(const FKeyEvent& KeyEvent, bool bApplicationCursorKeys = false, bool bWin32InputMode = false)
 {
 	UE::Terminal::FKeyTranslationOptions Options;
 	Options.bApplicationCursorKeys = bApplicationCursorKeys;
+	Options.bWin32InputMode = bWin32InputMode;
 	return UE::Terminal::TranslateKeyToBytes(KeyEvent, Options);
 }
 
@@ -115,6 +116,12 @@ void FTerminalKeyTranslatorSpec::Define()
 			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Tab)),       { 0x09 }, TEXT("Tab"));
 			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape)),    { 0x1B }, TEXT("Escape"));
 			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::BackSpace)), { 0x7F }, TEXT("BackSpace"));
+		});
+
+		It("should distinguish Shift+Enter with compatible and Win32 input sequences", [this]()
+		{
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Enter, true)), { 0x1B, 0x0D }, TEXT("Shift+Enter"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Enter, true), false, true), { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' }, TEXT("Shift+Enter Win32 input mode"));
 		});
 
 		It("should send CSI Z for Shift+Tab", [this]()

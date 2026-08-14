@@ -27,7 +27,7 @@ public:
 	/** Parse a chunk of UTF-8 bytes. */
 	TERMINAL_API void Parse(const uint8* Data, int32 Length);
 
-	/** Reset the parser and SGR state to defaults. */
+	/** Reset parser state and terminal modes, and select the primary screen buffer. */
 	TERMINAL_API void Reset();
 
 	/** Get the current parser state as a debug string. */
@@ -56,6 +56,7 @@ public:
 	bool bCursorVisible = true;
 	bool bApplicationCursorKeys = false;
 	bool bBracketedPaste = false;
+	bool bWin32InputMode = false;
 	bool bSynchronizedOutput = false;
 	bool bSGRMouseEncoding = false;
 	EMouseTrackingMode MouseTrackingMode = EMouseTrackingMode::None;

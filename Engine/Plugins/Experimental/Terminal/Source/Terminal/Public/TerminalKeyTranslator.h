@@ -13,6 +13,9 @@ namespace UE::Terminal
 	{
 		/** DECCKM: when true, unmodified cursor / Home / End keys use SS3 sequences (ESC O x) instead of CSI (ESC [ x). */
 		bool bApplicationCursorKeys = false;
+
+		/** When true, Shift+Enter uses the ConPTY Win32 input sequence. */
+		bool bWin32InputMode = false;
 	};
 
 	/**
@@ -21,7 +24,7 @@ namespace UE::Terminal
 	 * Covers:
 	 *  - Ctrl+A..Z via the `ch & 0x1F` bitmask.
 	 *  - Ctrl+Space / [ / \ / ] / / / ? control-byte mappings.
-	 *  - Enter, Tab (plus Shift+Tab = CSI Z), Escape, BackSpace (plus Ctrl/Alt variants).
+	 *  - Enter (plus Shift+Enter), Tab (plus Shift+Tab = CSI Z), Escape, BackSpace (plus Ctrl/Alt variants).
 	 *  - Arrows, Home, End, Insert, Delete, PageUp, PageDown, F1..F12 with the xterm modifier parameter
 	 *    `1 + (Shift?1:0) + (Alt?2:0) + (Ctrl?4:0)`.
 	 *  - Alt+<printable> readline meta: `ESC <byte>`. Guarded against AltGr (LeftCtrl + RightAlt on Windows).

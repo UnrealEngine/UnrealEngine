@@ -1091,6 +1091,10 @@ TOptional<FReply> STerminal::HandlePasteShortcut(const FKeyEvent& InKeyEvent, bo
 	{
 		return {};
 	}
+	if (!Session.IsValid())
+	{
+		return FReply::Handled();
+	}
 
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -1158,6 +1162,7 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 	UE::Terminal::FKeyTranslationOptions TranslationOptions;
 	TranslationOptions.bApplicationCursorKeys = Parser.bApplicationCursorKeys;
+	TranslationOptions.bWin32InputMode = Parser.bWin32InputMode;
 	const TArray<uint8> SequenceData = UE::Terminal::TranslateKeyToBytes(InKeyEvent, TranslationOptions);
 
 	if (SequenceData.Num() > 0)

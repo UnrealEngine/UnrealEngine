@@ -267,6 +267,14 @@ namespace UE::Terminal
 
 		if (Key == EKeys::Enter)
 		{
+			if (Modifiers.bShift && !Modifiers.bCtrl && !Modifiers.bAlt)
+			{
+				if (Options.bWin32InputMode)
+				{
+					return { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' };
+				}
+				return { 0x1B, 0x0D };
+			}
 			return { 0x0D };
 		}
 
