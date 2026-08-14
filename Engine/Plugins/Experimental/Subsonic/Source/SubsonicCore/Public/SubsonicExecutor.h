@@ -32,10 +32,25 @@ enum class ESubsonicExecutionScope : uint8
 
 namespace UE::Subsonic::Core
 {
-	// Execution object that tracks explicit execution context for any caller of events related to a given collection.
-	// RAII design that automatically registers and unregisters with the Subsonic Event Registry, and by extension,
-	// any implemented and active subscribers. This enables subscribers to track and manage data related to
-	// event requests from a given executor instance in a data-oriented fashion.
+	/**
+	 * Execution object that tracks explicit execution context for any caller of events related to a
+	 * given collection. RAII: Create registers with the Subsonic Event Registry and by extension
+	 * every subscriber on the matching audio device, and Unregister (also called by the destructor)
+	 * fans the unregistration that makes those subscribers release the state they keyed to this
+	 * executor. That teardown is the only reliable release point -- dropping the executor without
+	 * it leaks audio components and generator sources for the process lifetime.
+	 *
+	 * The collection is reached through an ICollectionAccessor indirection rather than a raw
+	 * pointer, so a UObject-backed asset and a transient native definition present the same
+	 * interface.
+	 *
+	 * ExecuteEvent resolves across the effective set in the editor and against local storage in
+	 * cooked builds (where inheritance was already flattened), gates on the event being Public, and
+	 * brackets dispatch with the registry's pre/post callbacks.
+	 *
+	 * Parent is a weak pointer used only where the actor-based audio component path needs an outer,
+	 * such as attenuation and component attachment. Actions should not otherwise reach for it.
+	 */
 	struct FSubsonicExecutor final : public TSharedFromThis<FSubsonicExecutor>
 	{
 	private:
@@ -64,9 +79,6 @@ namespace UE::Subsonic::Core
 
 		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const;
 
-		// Provided for backward compatibility with the actor system.
-		// Best to not access directly unless supporting a legacy feature
-		// (ex. Attenuation Settings)
 		UE_INTERNAL UE_API UObject* GetParent() const;
 
 		UE_API static uint32 GetInvalidId();
@@ -108,21 +120,19 @@ namespace UE::Subsonic::Core
 		TWeakObjectPtr<UObject> Parent;
 	};
 
+	/**
+	 * Per-dispatch carrier assembled by FSubsonicEvent::Execute and threaded to every action in the
+	 * event. Holds the ordered parameter stores an action resolves against, plus the UScriptStruct
+	 * of the action currently being dispatched, which GetParameter needs for its reflection
+	 * fallback.
+	 */
 	struct FExecutorContext
 	{
-		// Ordered parameter store pointers, most-specific-first. Action code
-		// resolves named parameters via FSubsonicEventActionBase::GetParameter,
-		// which iterates this array -- callers should not depend on which scope
-		// a given value came from.
-		//
-		// 8 inline slots eliminate the per-ExecuteEvent heap allocation. The fixed
-		// scopes (Event Instance, Event Definition, Executor, Collection) take 4 slots;
-		// the remaining 4 cover typical ancestor depth.
+		// Ordered parameter store pointers, most-specific-first. 8 inline slots avoid a per-dispatch
+		// allocation: 4 fixed scopes plus typical ancestor depth.
 		TArray<const FSubsonicParameterStore*, TInlineAllocator<8>> ParameterStores;
 
-		// UScriptStruct of the action currently being dispatched. Updated by
-		// FSubsonicEvent::Execute per loop iteration; consumed by GetParameter
-		// for the parent-action UPROPERTY fallback via BindingUtils::ResolvePropertyByPath.
+		// UScriptStruct of the action currently being dispatched, updated per action.
 		const UScriptStruct* ActionScriptStruct = nullptr;
 	};
 

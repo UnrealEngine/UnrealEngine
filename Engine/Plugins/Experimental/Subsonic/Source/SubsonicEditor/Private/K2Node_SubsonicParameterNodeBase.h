@@ -16,19 +16,37 @@ class UK2Node_CallFunction;
 
 namespace UE::Subsonic::Editor
 {
-	// Shared implementation for the Subsonic K2 nodes that call into a USubsonicEventCollectionExecutor
-	// with a payload of named parameters.
-	//
-	// Two operational modes, driven by the InterfaceCollection property:
-	// - InterfaceCollection set: one strongly-typed pin per opted-in parameter, chosen from the
-	//   parameter surface the derived node exposes.
-	// - InterfaceCollection null: a single FSubsonicParameterStore input pin carries the whole payload,
-	//   for cases where the store is assembled at runtime.
-	//
-	// The property is seeded automatically when the node is first placed by tracing back from the
-	// Target pin to find a Collection literal upstream. After placement the property is owned by the
-	// user; clearing it forces the unresolved layout and picking any asset forces the per-parameter
-	// layout from that Collection.
+	/**
+	 * Shared implementation for the Subsonic K2 nodes that call a USubsonicEventCollectionExecutor
+	 * with a payload of named parameters. The raw executor entry points take a whole parameter
+	 * store, which is a poor authoring surface; these nodes resolve a bound collection and offer
+	 * one strongly-typed pin per parameter instead.
+	 *
+	 * Two layouts, selected by InterfaceCollection. Set: one pin per opted-in parameter. Null: a
+	 * single store pin carrying the whole payload, for a store assembled at runtime. The property
+	 * is seeded on placement by tracing back from the Target pin for a Collection literal, then
+	 * belongs to the user -- clearing it forces the unresolved layout, picking an asset forces the
+	 * per-parameter one; editing it empties the opt-in list, so swapping Collections discards every
+	 * per-parameter pin.
+	 *
+	 * Each subclass defines its own parameter surface and the scope rule behind it.
+	 *
+	 * Pins are opt-in and ordered, and that order is emitted order. Pin names are encoded so a
+	 * per-parameter pin is distinguishable from every other pin, and the decoder deliberately
+	 * returns None for a split-struct sub-pin so a split pin is not mistaken for its own parameter.
+	 *
+	 * Staleness. The collection is an asset that changes underneath a placed node, so the node
+	 * diagnoses divergence between its pins and the current surface, prunes opt-ins the surface no
+	 * longer defines, and breaks links on retyped pins. Reconstruction goes through the no-orphan
+	 * path so a removed parameter's pin disappears rather than lingering.
+	 *
+	 * Expansion spawns one intermediate call node and appends the per-parameter pins
+	 * ShouldEmitParameterPin admits as variadic (Name, Value) argument pairs, which the CustomThunk
+	 * reads off the script stack. The default admits only user-set pins, so an untouched pin's
+	 * authored default stands; a node writing a persistent store admits all of them. It does NOT
+	 * re-resolve the collection: the pin set is already shape-correct from edit time, so a node
+	 * compiles to what it visibly shows.
+	 */
 	UCLASS(Abstract)
 	class UK2Node_SubsonicParameterNodeBase : public UK2Node
 	{

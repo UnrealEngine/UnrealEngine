@@ -16,8 +16,8 @@ namespace UE::Subsonic
 {
 	struct FSubsonicParameterStore;
 
-	// Metadata for a parameter entry, derived from Audio::FParameterInterface::FInput or
-	// from the synthesized "Default" group.
+	// Metadata for a parameter entry, derived from a sound's parameter surface, the synthesized
+	// "Default" group, or a free-form add.
 	USTRUCT()
 	struct FSourceParameterInfo
 	{
@@ -35,12 +35,14 @@ namespace UE::Subsonic
 		UPROPERTY()
 		FName ObjectDataType;
 
-		// Group (Typically Namespace or interface) parameter is visually displayed underneath.
-		// Dot '.' qualified to signify expansion points in property/tree views.
+		// Group the row displays under: the parameter name's namespace prefix, "Default" for the
+		// built-in DSP parameters, None for a bare or free-form name. Dots within it nest further
+		// in property/tree views.
 		UPROPERTY(Transient)
 		FName ParameterGroup;
 
-		// Display name from FInput::DisplayName (or the parameter name for the 'Default' group).
+		// Display label built from the parameter name -- its leaf (after the last '.') for
+		// parameters a sound or interface enumerates, the whole name otherwise.
 		UPROPERTY(Transient)
 		FText DisplayName;
 
@@ -55,8 +57,8 @@ namespace UE::Subsonic
 	};
 
 	// Candidate parameter exposed by the sibling Sound (or by the always-on Default group)
-	// but not yet added to the parameter store. Populated by FGeneratorSourceContext::GetAvailableParameters
-	// and consumed by the editor's Add Parameter menu.
+	// but not yet added to the parameter store. Populated by GetAvailableParameters or
+	// GetBuiltInAvailableParameters and consumed by the editor's Add Parameter menu.
 	struct FAvailableSourceParameter
 	{
 #if WITH_EDITORONLY_DATA
@@ -94,9 +96,35 @@ namespace UE::Subsonic
 	};
 #endif // WITH_EDITOR
 
-	// Parameter store for a generator source. Holds an opt-in subset of:
-	//   - the always-available "Default" built-in source parameters (Volume, PitchShift, etc.)
-	//   - (Optional) Audio Parameters as defined by what is implemented on the context's sound
+	/**
+	 * The audio parameter surface of a single sound, stored as a field on one action or modifier.
+	 * Unrelated to FSubsonicParameterStore: this is not scoped and not access-controlled, and its
+	 * entries never supply the parameter name a binding is keyed by -- only the path a binding
+	 * targets ("Context.SourceParameters.Volume"; see BindingUtils::ResolvePropertyByPath).
+	 * Confusing the two is the most common mistake in this area.
+	 *
+	 * Holds an opt-in subset of the always-available "Default" built-in DSP parameters (Volume,
+	 * PitchShift, HighpassCutoff, LowpassCutoff, FadeOutTime), whichever audio parameters a
+	 * referenced sound exposes, and free-form parameters added by name and type. Two parallel
+	 * members keyed by the same sanitized bag name: the bag holds values, ParameterInfo holds
+	 * metadata.
+	 *
+	 * FSourceParameterInfo::ParameterName deliberately keeps the UNSANITIZED name and is
+	 * serialized, because the runtime recovers it to talk to MetaSound. ObjectDataType is
+	 * serialized for the same reason a value class is not enough: it cannot distinguish an explicit
+	 * data type from an open one. The remaining display fields are transient and rebuilt from the
+	 * MetaSound registry.
+	 *
+	 * Built-in names are shadowable: if the sound's graph exposes an input of the same name, the
+	 * value routes to the graph rather than the wrapper's DSP handler. See SubsonicGenerator.h.
+	 *
+	 * Two add flows. Paired with a sound, FGeneratorSourceContext supplies the candidate set, the
+	 * stale-parameter sweep, and default resolution. Standalone, the store offers only the built-in
+	 * candidates plus free-form parameters added by name and type. The HiddenSourceParameters
+	 * UPROPERTY metadata removes named candidates from either menu.
+	 *
+	 * The AudioComponent actions and modifiers use this struct as well.
+	 */
 	USTRUCT(BlueprintType)
 	struct FGeneratorSourceParameterStore
 	{
@@ -123,10 +151,14 @@ namespace UE::Subsonic
 		// store's ParameterInfo are overwritten.
 		UE_API void MergeInto(FGeneratorSourceParameterStore& OutStore) const;
 
-		// Updates the store to reflect the currently-available parameter set. Drops entries
-		// whose parameter is no longer present in Available, refreshes metadata for survivors,
-		// and never modifies surviving values. Returns true when anything mutated. Available
-		// is keyed by the bag's sanitized property name, the same key ParameterInfo uses.
+		// Updates the store to reflect the currently-available parameter set. Drops entries whose
+		// parameter is no longer present in Available; a survivor's ParameterInfo carries over
+		// unchanged, except that WITH_EDITORONLY_DATA builds refresh its display metadata from the
+		// matching candidate (those fields, and the FAvailableSourceParameter::Info they come from,
+		// exist only in that configuration). A survivor keeps its value unless its stored descriptor
+		// type drifted, in which case the entry is rewritten and loses a value the corrected type
+		// cannot hold. Returns true when anything mutated. Available is keyed by the bag's sanitized
+		// property name, the same key ParameterInfo uses.
 		UE_API bool RemoveStaleParameters(const TMap<FName, FAvailableSourceParameter>& Available);
 
 #if WITH_EDITOR
@@ -197,10 +229,7 @@ namespace UE::Subsonic
 	{
 		GENERATED_BODY()
 
-		// Sound to set parameters on. Default, built-in source parameters are
-		// assigned for any sound type (eg. Volume, PitchShift, HighpassCutoff,
-		// LowpassCutoff, and FadeOutTime). Additional parameters supported by
-		// the given sound are available for reflection at edit-time.
+		// Sound the parameters resolve against. Drives the candidate set in the add menu.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundWave> Sound;
 
@@ -209,9 +238,10 @@ namespace UE::Subsonic
 		FGeneratorSourceParameterStore SourceParameters;
 
 #if WITH_EDITOR
-		// Returns the candidate parameters not yet added, grouped by group name. Always includes
-		// a "Default" group regardless of Sound type; Audio Parameters are only available if the
-		// sibling 'Sound' reference has any exposed.  Each inner array is sorted by SortOrderIndex.
+		// Returns the candidate parameters not yet added, grouped by group name. The built-in
+		// "Default" candidates are offered regardless of Sound type; Audio Parameters are only
+		// available if the sibling 'Sound' reference has any exposed. Each inner array is sorted
+		// by SortOrderIndex.
 		UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetAvailableParameters() const;
 
 		// Checks what parameters are available/valid given the referenced Sound asset and removes any stale parameters.

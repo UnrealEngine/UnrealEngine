@@ -17,12 +17,45 @@ namespace UE::Subsonic
 	class FWaveGenerator;
 	struct FSubsonicParameterStore;
 
-	// Wrapper ISoundGenerator that owns either a WaveGenerator or MetsoundGenerator inner generator.
-	// Applies DSP (volume, pitch shift, highpass, lowpass) after delegating audio
-	//  generation to the inner generator.
-	//
-	// After initialization, these generators are owned by the audio render thread and should be communicated
-	//  with only through SubsonicRelay.
+	/**
+	 * Wrapper ISoundGenerator owning either an FWaveGenerator (pure wave player) or the generator
+	 * returned by UMetaSoundSource, and applying the built-in DSP chain on top of whatever the
+	 * inner generator produces:
+	 *
+	 *     Inner -> [Resample] -> [Highpass] -> [Lowpass] -> Volume * FadeGain -> Output
+	 *
+	 * THREADING. Audio state belongs to the audio render thread: Play, Stop and ApplyParameters are
+	 * reached only through FSubsonicRelay, which batches a game tick's commands into a single hop
+	 * and holds each target by shared pointer so it cannot be destroyed mid-flight. SetSource,
+	 * GetSource and HasGraphInput are the game-thread surface. Fields commented render-thread only
+	 * have no synchronization. bGraphReady is atomic; Source is also cross-thread -- set on the
+	 * game thread, nulled on the render thread -- and unsynchronized.
+	 *
+	 * Parameter handling. ApplyParameters only ever sees built-in DSP entries; anything the
+	 * MetaSound graph also exposes was routed to the parameter transmitter upstream. Volume is
+	 * interpreted as Decibels (dB), not linear gain. PitchShift sets a resampler ratio and latches
+	 * bPitchShiftActive, which is never cleared -- returning to zero leaves the resampling path
+	 * engaged at a 1.0 ratio. LowpassCutoff disables at or above Nyquist rather than clamping.
+	 * FadeOutTime is ignored while a fade is already running, so a late write cannot retime it.
+	 *
+	 * Graph readiness. A MetaSound graph may not exist when parameters arrive, so ApplyParameters
+	 * stores a whole-store copy in DeferredParams and OnGenerateAudio drains it once the graph goes
+	 * ready. That copy is last-writer-wins: successive pre-ready writes collapse to the most recent
+	 * store rather than merging.
+	 *
+	 * Block reconciliation. The MetaSound path renders whole blocks and returns nothing for a
+	 * sub-block request, while the mixer asks for arbitrary sizes, so GenerateFromInner drains
+	 * carry-over, renders whole blocks straight to the destination, and renders one full block into
+	 * scratch for a remainder. Never request less than a full block from the inner generator: it
+	 * produces nothing and trips its own assertion. The wave path passes straight through. When
+	 * pitch shift is active a second, independent carry-over buffer stacks on top for the
+	 * resampler, and the callback legitimately returns fewer samples than requested.
+	 *
+	 * Completion. Stop begins a fade when FadeOutTime is set and returns immediately if one is
+	 * already running; otherwise it stops at once. When the fade finishes or the inner generator
+	 * ends, OnGenerateAudio stops the source and NULLS the Source weak pointer -- that null is the
+	 * handshake telling the game thread the generator is done and the source can be reaped.
+	 */
 	class FSubsonicGenerator : public ISoundGenerator
 	{
 	public:
@@ -46,10 +79,12 @@ namespace UE::Subsonic
 		// so this method only ever sees DSP entries.
 		void ApplyParameters(const FGeneratorSourceParameterStore& Store);
 
-		// Game thread: returns true when the inner MetaSound graph exposes an input vertex with
-		// the given (unsanitized) name. Used by the subscriber's bag-split logic to decide
-		// whether a built-in DSP name should route to the DSP handler or be forwarded as a
-		// graph input via the parameter transmitter. Always false on the wave path or when the
+		// Game thread: returns true when the inner MetaSound graph exposes an input vertex named
+		// Name, which is a vertex name and so carries the unsanitized form a bag key would have
+		// mangled ("UE.Interface.NoteNumber", not "UE_Interface_NoteNumber"); callers holding a bag
+		// key recover it from FSourceParameterInfo::ParameterName. Used by the subscriber's bag-split
+		// logic to decide whether a built-in DSP name should route to the DSP handler or be forwarded
+		// as a graph input via the parameter transmitter. Always false on the wave path or when the
 		// graph isn't ready yet.
 		template <typename DataType>
 		bool HasGraphInput(FName Name) const
@@ -59,23 +94,18 @@ namespace UE::Subsonic
 			{
 				if (bGraphReady.load(std::memory_order_acquire))
 				{
-					FString InputName = Name.ToString();
-					InputName.ReplaceCharInline(TCHAR('_'), TCHAR('.'));
-					return MSGen->GetInputWriteReference<DataType>(*InputName).IsSet();
+					return MSGen->GetInputWriteReference<DataType>(Name).IsSet();
 				}
 			}
 
 			return false;
 		}
 
-		// Associate a GeneratorSource with this generator, so the generator can be in charge of source state
-		//  (play, stop, pause, etc.)
+		// Game thread: associates the GeneratorSource this generator plays and stops.
 		void SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource);
 
-		// Start playback via the associated GeneratorSource.
+		// Render thread, via the relay.
 		void Play();
-
-		// Stop playback. If FadeOutTime > 0, begins a fade; otherwise calls Source->Stop() immediately.
 		void Stop();
 
 		// Game thread: returns the source weak ptr. An invalid (expired or never-set) weak ptr
@@ -117,7 +147,7 @@ namespace UE::Subsonic
 		// Set via AddGraphSetCallback; always true for wave generators.
 		std::atomic<bool> bGraphReady{ false };
 
-		// Handle for the graph-set callback so we can unregister in the destructor.
+		// Handle for the graph-set callback, unregistered in the destructor.
 		FDelegateHandle GraphSetCallbackHandle;
 
 		// Holds the most recent SetParameters payload when the MetaSound graph is not yet ready.

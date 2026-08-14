@@ -19,6 +19,31 @@
 
 namespace UE::Subsonic::Core
 {
+	/**
+	 * Utilities backing property binding: the wiring that lets a named parameter-store entry
+	 * drive an action UPROPERTY in place of the value authored on the action.
+	 *
+	 * The bindings themselves live on the action, in FSubsonicEventActionBase::Bindings. This
+	 * namespace supplies what every consumer of that map needs: a way to address a property, a way
+	 * to decide whether a parameter may drive it, and a way to detect when the pairing has rotted.
+	 *
+	 * Addressing. A binding target is a dot- and bracket-qualified path anchored at the first
+	 * segment owned by an action -- "Volume", "Context.Sound", "Modifiers[0].Sound". MakePathName
+	 * joins the segments with '.' and nothing else, so a "[N]" index arrives already baked into the
+	 * segment the caller passes. ResolvePropertyByPath is the only supported way to resolve a path.
+	 *
+	 * Type gates. Three checks of increasing strictness that deliberately disagree, and most
+	 * parameter bugs trace to the gaps between the three. ArePropertiesBindingCompatible decides
+	 * what may bind; CopyCompatibleValue performs the conversions that check admits;
+	 * IsPropertyCompatibleWithType decides what may be read back through a raw pointer. Each
+	 * declaration states its own rules. The one rule spanning all three: int32 <-> int64 is
+	 * admitted nowhere, so a parameter and a property differing only in integer width never bind.
+	 *
+	 * Staleness. A parameter can be renamed, retyped, or deleted while bindings still reference
+	 * the old name or type, so a binding is a claim to revalidate rather than a settled pairing.
+	 * The editor-only section at the end of this namespace detects the breakage and prompts for a
+	 * response; FSubsonicEventCollectionDefinition::RemoveStaleBindings applies it.
+	 */
 	namespace BindingUtils
 	{
 		// Returns true when a value typed as FromBag can be assigned into ToAction. Accepts:
@@ -46,13 +71,15 @@ namespace UE::Subsonic::Core
 		// a runtime FProperty matches a requested template DataType. Mirrors the SetValue dispatch in
 		// FSubsonicParameterStore plus the object-subclass fallback from ArePropertiesBindingCompatible:
 		//   * fundamental types (bool/uint8/int32/int64/float/double/FName/FString) match exactly,
+		//     and bool additionally requires a native bool rather than a bitfield,
 		//   * TObjectPtr<T> / T* match an FObjectProperty whose PropertyClass IsChildOf T,
 		//   * USTRUCT T matches an FStructProperty whose Struct == T::StaticStruct(),
 		//   * unsupported DataTypes fail at compile time via static_assert.
 		// This check is the gate for GetParameter's direct pointer return -- by contract a `const T*`
 		// must point into actual T-typed memory. Cross-width matches (e.g. FFloatProperty against
-		// DataType=double) are intentionally rejected; callers needing cross-width should go through
-		// FSubsonicEventActionBase::ResolveParameter, which copies and converts via CopyCompatibleValue.
+		// DataType=double) are intentionally rejected. CopyCompatibleValue is the only converting
+		// path, and FSubsonicEventActionBase::ResolveParameter reaches it only for bindings nested
+		// inside a USTRUCT DataType.
 		template <typename DataType>
 		bool IsPropertyCompatibleWithType(const FProperty* Property)
 		{
@@ -63,7 +90,10 @@ namespace UE::Subsonic::Core
 
 			if constexpr (std::is_same_v<DataType, bool>)
 			{
-				return CastField<FBoolProperty>(Property) != nullptr;
+				// A bitfield FBoolProperty's value address is the byte holding the bit rather than a
+				// bool object, so only a native bool can be read back through a `const bool*`.
+				const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property);
+				return BoolProperty != nullptr && BoolProperty->IsNativeBool();
 			}
 			else if constexpr (std::is_same_v<DataType, uint8>)
 			{
@@ -140,20 +170,30 @@ namespace UE::Subsonic::Core
 		// interned once and subsequent lookups are direct.
 		UE_INTERNAL UE_API FName MakePathName(TConstArrayView<FName> Segments);
 
-		// Resolves a property by an explicit, dot-qualified path against an arbitrary reflected
-		// container. Each segment names a UPROPERTY at the current container; non-final segments
-		// must be FStructProperty, into which the walk descends. When a non-final segment lands
-		// on an FInstancedPropertyBag, the next segment is looked up as a bag entry; if that
-		// entry is itself a FStructProperty and more path segments follow, the walk continues
-		// into the entry's struct value memory.
+		// Resolves a property by an explicit path against an arbitrary reflected container, and is the
+		// only supported resolver for a binding path.
+		//
+		// Segments are separated by '.', and each names a UPROPERTY at the current container. A
+		// non-final segment must be an FStructProperty, into which the walk descends. A "[N]" suffix
+		// requires an FArrayProperty and a bounds-checked index, and the walk continues into that
+		// element, unwrapping an FInstancedStruct element to its concrete struct. A non-final segment
+		// landing on an FInstancedPropertyBag makes the next segment a bag entry lookup, which
+		// continues into the entry's struct value memory when segments remain.
+		//
+		// A name carrying no '.' or "[N]" resolves only against the top-level owning struct -- no
+		// depth-first search, no bag descent -- so every path reaches exactly one location.
+		//
 		// Examples:
 		//   "Volume"                          -> direct UPROPERTY on the owning struct.
 		//   "Context.Sound"                   -> Sound UPROPERTY on the FGeneratorSourceContext field.
 		//   "Context.SourceParameters.Volume" -> Volume bag entry inside the SourceParameters bag.
-		//   "Bag.Velocity.X"                  -> X field of a struct-typed (FVector) bag entry "Velocity".
-		// Used by FSubsonicEventActionBase::GetParameter so the runtime fallback is unambiguous --
-		// names without dots are looked up only on the top-level owning struct (no DFS, no bag
-		// descent), and dot-qualified paths reach exactly one specific location.
+		//   "Bag.Velocity.X"                  -> X field of the FVector bag entry "Velocity".
+		//   "Modifiers[0].Sound"              -> Sound on that element alone, not all elements.
+		//
+		// Resolving a path any other way is not merely a shortcut. A resolver treating a whole path as
+		// one literal name cannot see a '.' or "[N]", so every path-shaped binding reads as
+		// unresolvable, and the staleness pass then prunes valid bindings -- silently, since load prunes
+		// without a dialog.
 		UE_INTERNAL UE_API FResolvedActionProperty ResolvePropertyByPath(const void* ContainerPtr, const UScriptStruct* OwningStruct, FName PropertyName);
 
 #if WITH_EDITOR
@@ -184,17 +224,25 @@ namespace UE::Subsonic::Core
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStaleBindingsDetected, const FStaleBindingsMap&, EStaleBindingResponse&);
 
 		// For a stale parameter name, finds a likely rename candidate in the current bags: a parameter
-		// with a compatible type that is not already referenced by any existing binding on the affected
-		// actions. Returns NAME_None if no unique candidate is found.
+		// that no binding anywhere in the collection already references, and whose type is compatible
+		// with every action property StaleEntries names. StaleEntries is what FindStaleBindings
+		// collected for OldParamName, and supplies those properties, so a set whose entries resolve to
+		// no reflected property yields no candidate at all.
+		// Returns NAME_None if no unique candidate is found.
 		UE_INTERNAL UE_API FName FindRenameCandidate(const FSubsonicEventCollectionDefinition& Definition, FName OldParamName, const TArray<FStalePropertyHandle>& StaleEntries);
 
-		// Returns map of parameter names to stale binding entries for bindings that are no longer valid
-		// (parameter removed or type no longer matches). Checks event-level bags first, then collection-level.
+		// Returns a map of parameter name to the stale binding entries referencing that name. A binding
+		// is stale when its parameter name resolves nowhere, when its path no longer resolves, or when
+		// the two properties are no longer binding-compatible. Event-definition parameters are checked
+		// first, then the effective collection parameters, so a binding to an inherited parameter is not
+		// flagged; the leftmost ancestor wins among those.
 		UE_INTERNAL UE_API TMap<FName, TArray<FStalePropertyHandle>> FindStaleBindings(const FSubsonicEventCollectionDefinition& Definition, const FCollectionHandle& ParentHandle);
 
 		// Prompts the user to handle stale bindings caused by a parameter rename or removal.
 		// Detects rename candidates and shows either a 3-option (rename/remove/revert) or 2-option
-		// (remove/revert) dialog. Sets OutResponse accordingly.
+		// (remove/revert) dialog. Sets OutResponse accordingly. Reserved for a collection's own
+		// structural parameter edit. Undo, load, and any cross-collection cascade prune silently
+		// instead, because no user gesture drives those.
 		UE_INTERNAL UE_API void PromptForStaleBindings(const FSubsonicEventCollectionDefinition& Definition, const FStaleBindingsMap& StaleBindings, EStaleBindingResponse& OutResponse);
 #endif // WITH_EDITOR
 	} // namespace BindingUtils

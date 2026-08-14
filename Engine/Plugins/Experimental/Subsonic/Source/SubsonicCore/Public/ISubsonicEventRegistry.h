@@ -17,7 +17,14 @@ namespace UE::Subsonic::Core
 	class ISubsonicEventSubscriberInterface;
 
 
-	// Registry interface for events and their associated collections/executors.
+	/**
+	 * Interface for registration and event execution reporting to event subscribers to enable
+	 * serially executed actions to organize data for consumption by audio systems to be processed
+	 * by the Audio Render Thread (ex. generators, Submixes, etc.).
+	 *
+	 * Fan-out is device-matched: every callback except subscriber registration reaches only
+	 * subscribers on the same audio device as the collection or executor.
+	 */
 	class ISubsonicEventRegistry
 	{
 	public:

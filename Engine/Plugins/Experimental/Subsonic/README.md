@@ -1,0 +1,332 @@
+---
+name: 'Subsonic'
+purpose: 'High-level audio authoring and playback: named events of ordered actions on a collection asset, fired by gameplay through an executor that overrides parameters by scope'
+status: 'experimental'
+status_remark: 'not enabled by default; API and on-disk layout are freely breakable and carry no deprecation weight'
+---
+
+# Subsonic
+
+Subsonic is a high-level audio authoring and playback system. An audio designer authors a **Subsonic
+Event Collection** asset: a named set of **events**, each holding an ordered list of **actions**,
+parameterized by **parameter stores** that gameplay overrides at runtime through an **executor**.
+Collections inherit from other collections, so a family of sounds shares one authored surface.
+
+**Subsonic is Experimental. Features are incomplete, and APIs and data formats change without
+notice.** It is not enabled by default; a project opts in through its `.uproject`.
+
+## Status
+
+There are no shipped users and no serialized content that must survive plugin changes, so the API
+and the on-disk data layout are treated as freely breakable. The plugin carries **no**
+`CoreRedirects`, custom versions, `PostSerialize` migration, or deprecation shims -- see
+[Development conventions](#development-conventions).
+
+Automated coverage is thin: two CQTest classes over the collection model and asset tags. The
+generator-source playback path and the editor have no automated coverage, so changes there are
+validated by hand.
+
+## Concepts
+
+**Collection** -- `USubsonicEventCollection`, the `.uasset`. Wraps an
+`FSubsonicEventCollectionDefinition`: a map of named events, a collection-scope parameter store, and
+references to parent collections.
+
+**Event** -- `FSubsonicEvent`, keyed by `FName` inside a collection. Holds an ordered action list,
+its own parameter store, and an access level. Events are a `TMap`, so they have no authored order;
+the editor derives display order itself.
+
+**Action** -- an `FSubsonicEventActionBase` subclass stored as a `TInstancedStruct`. The unit of
+work: play a sound, modify a component, fire another event. Actions are ordered and index-addressed,
+so an action's identity is `(collection, event name, index)`. Each carries an enable flag, and a
+disabled action is skipped at dispatch.
+
+**Modifier** -- a smaller unit than an action, operating on a target an action has already resolved.
+Authored once, then reachable both from an inline modifier list and from a one-modifier action shell.
+
+**Parameter store** -- `FSubsonicParameterStore`, an `FInstancedPropertyBag` plus a per-name access
+level.
+
+**Scope chain** -- at dispatch, those stores are stacked most-specific-first and resolved by name and
+type; the first compatible match wins:
+
+| Order | Scope | Written by |
+|---|---|---|
+| 0 | Event Instance | The store passed to one `ExecuteEvent` call |
+| 1 | Event Definition | Authored on the event |
+| 2 | Executor | `SetParameters` on the executor |
+| 3 | Collection | Authored on the collection |
+| 4..N | Ancestors | Each effective ancestor, depth-first leftmost-first. Empty in cooked builds. |
+
+Two consequences worth internalising: an executor-scope write can never override an event-scope
+parameter of the same name, and a local collection parameter always shadows an inherited one.
+
+**Binding** -- a recorded link from an action property path to a parameter name. **A property with
+no binding never reads a store at all** -- its authored value is authoritative. This is the single
+most common source of "my parameter is being ignored".
+
+**Executor** -- `FSubsonicExecutor`, wrapped by `USubsonicEventCollectionExecutor`. The RAII caller
+handle bound to one collection on one audio device. It fires events and carries the executor-scope
+store.
+
+**Subscriber** -- an `ISubsonicEventSubscriberInterface` implementation owning the state actions
+manipulate: audio components, generator sources, pending delayed events. State is keyed by an
+action's `Name` within its `Scope`, so the same pair addresses the same object across events.
+
+## Using the plugin
+
+### Creating an executor
+
+```cpp
+USubsonicEventCollectionExecutor* Executor =
+    USubsonicSubsystemBlueprintLibrary::CreateExecutor(WorldContextObject, TEXT("MyEmitter"), Collection);
+```
+
+Also available as `Create Subsonic Executor` in Blueprint, and on `USubsonicSubsystem` itself. The
+executor registers with every subscriber on its audio device at creation and unregisters on
+`Unregister()` or destruction -- **unregistering is what releases the audio components and generator
+sources it accumulated**, so drop it deliberately rather than relying on GC.
+
+### Firing events
+
+```cpp
+Executor->ExecuteEvent(TEXT("Play"), Parameters);
+```
+
+Returns false when the event does not exist or is `Private`. `Play` and `Stop` are the conventional
+names but carry no special dispatch handling -- nothing enforces their presence.
+
+From Blueprint, use the **Execute Subsonic Event** node: it resolves the bound collection, offers its
+public events as a dropdown, and exposes a strongly-typed pin per event parameter, opted in from the
+details panel. **Set Collection Parameters** does the same for the executor-scope store, offering only
+collection-level parameters -- event-level ones sit above the executor in the chain and could never
+be overridden from there.
+
+### Writing parameters
+
+`SetParameters` takes `ESubsonicParameterSetMode`: `Merge` overlays the supplied names and leaves the
+rest, `Replace` discards the store's contents first. `ClearParameter` / `ClearAllParameters` drop
+back to the collection's own values.
+
+Only `Public` parameters exist at runtime; see [Cooked builds](#cooked-builds).
+
+## Extending the plugin
+
+### Adding an action type
+
+Declare a USTRUCT deriving from `Core::FSubsonicEventActionBase` with a `DisplayName` -- that is what
+the Add Action menu shows. There is no registration step; the editor discovers action types by
+reflection.
+
+Then:
+
+- Mark identifiers and configuration discriminators (`Name`, `Scope`, `Access`, curve selectors)
+  `meta = (NoBinding)` and read them directly. Leave value properties unmarked.
+- Read value properties through `ResolveParameter<T>`. See
+  [the binding policy](#action-property-binding-policy).
+- Reach subscriber state through `FindDeviceSubsystem<T>(FExecutorScopeKey)`, never by reaching for
+  `FAudioDeviceManager` from core.
+- Override the editor-only hooks you need: `GetDisplayInfo`, `GetEditorIcon`, `IsDataValid`,
+  `OnPostLoad`, `InitializeDefaultName`.
+
+Full contract in `SubsonicCore/Public/SubsonicEventCollection.h`.
+
+### Adding a modifier
+
+Derive from `FSubsonicEventAction_AudioComponentModifierBase`: a modifier operates on the
+`UAudioComponent` its owning action already resolved, so its `Execute` takes that target directly. A
+one-modifier action shell makes the same modifier available as a first-class action.
+
+Mechanics in `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h`.
+
+### Adding an event subscriber
+
+Derive from `USubsonicEventSubscriberBase`. There is no registration step, but two traps decide
+whether it works at all: chaining `Super::Initialize` / `Super::Deinitialize`, and
+`OnExecutorUnregistered` as the only teardown signal.
+
+Full recipe, and the test for whether a subscriber is warranted, in
+`SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h`.
+
+## Architecture
+
+| Module | Type | Role |
+|---|---|---|
+| `SubsonicCore` | Runtime | The authoring model with no engine-audio dependency: collection / event / action definitions, parameter stores, the binding resolver, handles, the executor, the registry interface, and validation. |
+| `SubsonicEngine` | Runtime | Everything touching the audio engine: the asset UObject, the subsystem and registry implementation, the shipped actions, and the subscribers owning audio components and generator sources. |
+| `SubsonicEditor` | UncookedOnly | The asset editor and its audition preview world, details customizations, the binding chip, the parameter-bag schema, the Blueprint K2 nodes, and the subsystem holding the action, collection, and favorite registries behind the event picker. |
+| `SubsonicEngineTest` | UncookedOnly | CQTest coverage for the model, binding, and asset tags. |
+
+Dependency direction is strictly `SubsonicCore <- SubsonicEngine <- SubsonicEditor`. `SubsonicCore`
+never includes an `AudioDevice` header; runtime code needing one lives in `SubsonicEngine` behind
+`FindDeviceSubsystem`, and the collection editor owns a device of its own. `SubsonicEditor` cannot
+see `SubsonicEngine` private types, and reaches them by reflection off metadata markers.
+
+### Editor versus cooked
+
+| Behaviour | Editor | Cooked |
+|---|---|---|
+| Event lookup | `FindEffectiveEvent` -- local, then ancestors | `FindEvent` -- local only |
+| Inherited content | Resolved on demand | Folded into local storage at `PostLoad` |
+| Private parameters | Present | Stripped at cook |
+| Binding staleness | Re-validated on load, edit, undo, ancestor refresh | Never re-validated |
+| Validation | Runs on editor open, edit, audition, and asset check | Does not exist |
+
+### Threads
+
+The generator-source path is where threading matters at runtime. `FInstanceSources`, the parameter
+store, and proxy creation are game-thread; the parameter transmitter is audio-thread; the generator
+and its inner generator belong to the **audio render thread** once initialized and may only be
+reached through `FSubsonicRelay`, which batches a tick's commands into a single hop. Details in
+`SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h`.
+
+## Cooked builds
+
+Two transformations happen on the way to a package, and both surprise people.
+
+**Private parameters are stripped.** `FSubsonicParameterStore::Serialize` drops every non-`Public`
+name on a cooking save. **The default for an unmarked parameter is `Private`** -- that is the usual
+cause of a parameter that works in the editor and vanishes in a package.
+
+**Inheritance is flattened once.** In a cooked build `PostLoad` folds inherited events and Public
+collection parameters into local storage, `GetEffectiveAncestors` returns empty, and the executor
+resolves against local storage alone. The flatten mutates in-memory state only, so cook output stays
+independent of ancestor content.
+
+Editor-only machinery is compiled out wholesale: the access map, binding mutators, the validation
+pass, and the action base's presentation hooks. `Bindings` itself is **not** editor-only -- it is a
+plain UPROPERTY so the cooked `GetParameter` path can consult it.
+
+Diagnosing "works in the editor, not in the package", in order:
+
+1. Is the parameter marked `Public`? Unmarked means `Private` means stripped.
+2. Is the property actually bound? Without a binding no store is read.
+3. Does the type survive the read gate? A `Double` slot does not satisfy a `float` read -- the
+   override is dropped and the action's authored value stands. Author the parameter at the field's
+   own width; `ResolveParameter<T>` converts only struct sub-fields.
+4. Did you rely on validation? Nothing validates at runtime.
+
+## Development conventions
+
+Epic's engine-wide C++ standard and the usual house style apply as normal. Everything below is
+specific to this plugin.
+
+### Documentation
+
+**One README, plus per-feature detail in the header that owns the feature.** The README is the single
+orientation read; a header is the single depth read; nothing appears in both. Restating a header's
+detail here means paying for it twice on every future task.
+
+A `/** */` block above a type may describe the feature, its cross-system flow, and how to extend it.
+Per-member comments keep the strict rule: describe only what the member does locally, never how a
+caller uses it or how a value flows onward.
+
+A code change that adds, removes, or reshapes a feature updates its documentation in the same
+changelist. Where documentation and code disagree, the code is right and the documentation is the
+defect. Documentation describes what *is* -- no change narration, no version history, no changelist
+or ticket references.
+
+### No backward-compatibility code
+
+Do not add `CoreRedirects`, `FCustomVersion` scaffolding, `PostSerialize` migration hooks,
+deprecation shims, `UE_DEPRECATED`, or "legacy path" members. When a member's name or type changes,
+change it; in-development assets can be re-authored. **API-breaking changes are acceptable.**
+
+### Keep the exported API surface small
+
+The cheapest breaking change is one with no callers, so the default is not to export. Advance a step
+only when something forces it: private header, then no export macro, then `MinimalAPI` on reflected
+types, then `UE_INTERNAL` on anything exported that is not meant to be called from outside the
+engine.
+
+**`UE_INTERNAL` is not deprecation**, and the ban on `UE_DEPRECATED` above does not apply to it. The
+two share an underlying attribute for opposite purposes: `UE_DEPRECATED` means "this is going away",
+`UE_INTERNAL` means "this is not yours to call". Use it liberally.
+
+### Action property binding policy
+
+Identifiers and configuration discriminators get `meta = (NoBinding)` and are read directly off the
+UPROPERTY -- making them parameter-overridable would make an action's target unpredictable from the
+asset. Value properties carry no markup and resolve through the parameter chain.
+
+**Read value properties through `ResolveParameter<T>`**, which returns a copy rather than a pointer
+that can be null, and overlays bindings nested inside a USTRUCT. It does not widen the top-level read
+gate: a `Double` bag entry -- which is what Blueprint produces for a float pin -- cannot drive a
+top-level `float` field. Only the nested overlay converts. `SubsonicEventCollection.h` has the
+mechanism.
+
+## Testing
+
+Coverage lives in `SubsonicEngineTest` as CQTest editor automation, registered under the
+`Audio.Subsonic` category:
+
+| Category | Covers |
+|---|---|
+| `Audio.Subsonic.Engine` | Collection creation and executor dispatch |
+| `Audio.Subsonic.Engine.CollectionAssetTags` | Event duplication semantics, asset-registry tag round-trip |
+
+The module is `UncookedOnly` and the tests need no audio device, world, or rendering context, so they
+run in any editor target that enables the plugin. Filter on `Audio.Subsonic` to run everything.
+
+Assert on behaviour, not log text: expected-log matching is order-dependent across a test group, so
+inserting a test can silently stop an existing one's expectations from matching.
+
+## Deviations
+
+- **`FSubsonicEventCollectionDefinition` is move-only and holds a process-unique `CollectionId`
+  independent of any UObject.** Reason: a definition can be created, registered, and executed without
+  a UObject wrapper, which is what lets tests and native tooling drive the model directly. Copying one
+  would duplicate a registered id.
+- **Events are a `TMap` rather than an ordered array.** Reason: an event's name is its identity and
+  its key. The cost is that renaming is a map re-key, which the editor performs through the key
+  property handle inside one transaction.
+- **Handles are transient and never serialized.** Reason: an `FActionHandle` carries an index, so any
+  insert or reorder invalidates it.
+- **Bindings live on the outer action, not on the modifier.** Reason: one place per asset to look for
+  binding state, at the cost of paths that must encode the modifier's index.
+- **The editor discovers action types, modifier shells, and bindable object classes by reflection**
+  rather than a registry. Reason: `SubsonicEditor` cannot see `SubsonicEngine` private types, and a
+  registry would force those types public purely for the editor's convenience.
+- **Editor view refreshes are deferred through `FTSTicker`.** Reason: rebuilding a details panel
+  inside the property-change or ancestor-edit dispatch that triggered it tears down the panel
+  mid-walk.
+
+## Known issues and limitations
+
+- **The three type gates disagree.** What can be authored is wider than what can bind, which is wider
+  than what an action can read. A binding chip can appear on a property that can never resolve
+  through a store.
+- **Enum and container action properties are read straight off the UPROPERTY**, so a binding
+  authored on one never applies at runtime.
+- **A modifier cannot nest its own modifier array.** The owner path prefix is a single name, not a
+  path stack, so the indexed scheme does not compose recursively.
+- **`Modifier_ExecuteOnFinished` holds a `mutable FDelegateHandle`** on a const `Execute`. That state
+  belongs in a subscriber, where it could support cancellation and deterministic ordering.
+- **Editing a parent collection dirties every loaded descendant**, because their materialized
+  inherited values must follow. Expected, but surprising when a save dialog lists unopened assets.
+- **`Global` action scope collides across collections.** Two collections using the same global `Name`
+  address the same object. Prefer `Executor`.
+- **Pitch shift is sticky.** Once `PitchShift` engages, the resampling path stays on for the
+  generator's life even when set back to zero.
+
+## Feature index
+
+Detail lives in the header that owns the feature. Paths relative to `Source/`.
+
+| Feature | Header |
+|---|---|
+| Collections, events, actions, dispatch, the action base contract, inheritance | `SubsonicCore/Public/SubsonicEventCollection.h` |
+| Executor lifecycle, `FExecutorContext`, `FExecutorScopeKey`, handles | `SubsonicCore/Public/SubsonicExecutor.h`, `SubsonicHandles.h` |
+| Parameter stores, access levels, sanitization, cook-time serialization | `SubsonicCore/Public/SubsonicParameterStore.h` |
+| Binding paths, the resolver, type gates, staleness | `SubsonicCore/Public/SubsonicBindingUtils.h` |
+| The event registry interface and its device-matched fan-out | `SubsonicCore/Public/ISubsonicEventRegistry.h` |
+| Scope-keyed subscriber state | `SubsonicCore/Public/SubsonicSubscriberDataStore.h` |
+| Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
+| Writing an event subscriber | `SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h` |
+| Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
+| Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
+| The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
+| The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
+| The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
+| The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |
+| Blueprint K2 nodes: layouts, pin lifecycle, expansion | `SubsonicEditor/Private/K2Node_SubsonicParameterNodeBase.h` |

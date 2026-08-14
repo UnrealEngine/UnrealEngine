@@ -54,6 +54,33 @@ namespace UE::Subsonic::Core
 		TArray<FName> Properties;
 	};
 
+	/**
+	 * Base for every unit of work an event performs. Subclasses are stored in an event's ordered
+	 * ActionCollection as TInstancedStruct, so an action's identity is (collection, event name,
+	 * index) and any insert or reorder invalidates the indices after it.
+	 *
+	 * Subclasses need no registration: the editor discovers them by walking reflection for children
+	 * of this type. The USTRUCT DisplayName is what the Add Action menu shows, and meta = (Hidden)
+	 * keeps a type out of that menu while leaving already-authored instances working. A new
+	 * subclass is a new reflected type, so it requires a full rebuild rather than Live Coding.
+	 *
+	 * Value resolution. GetParameter consults the context's ordered parameter stores only when the
+	 * property carries a binding; without one the action's own UPROPERTY is authoritative and no
+	 * store is read. It returns a pointer directly into bag memory, so it gates on exact property
+	 * width -- a Double bag entry does not satisfy a float read, and the override is silently
+	 * dropped. A complete miss -- neither a binding nor a resolvable UPROPERTY -- fires
+	 * ensureAlwaysMsgf, which is what catches a renamed property whose Execute body still names the
+	 * old one.
+	 *
+	 * ResolveParameter is the safer read: it returns a copy rather than a pointer that can be null,
+	 * and when DataType is a USTRUCT it overlays sub-bindings, resolving any binding whose stored
+	 * path is nested under the requested property against the returned copy. It does not widen the
+	 * width gate -- that conversion reaches sub-bindings only, so a top-level numeric read still
+	 * requires the bag entry to match the field's own width.
+	 *
+	 * Execute is const. An action needing run-time mutable state should keep it in a subscriber
+	 * rather than reaching for mutable; see SubsonicEventSubscriberBase.h.
+	 */
 	USTRUCT(MinimalAPI, BlueprintType, meta = (Abstract, Hidden))
 	struct FSubsonicEventActionBase
 	{
@@ -82,21 +109,18 @@ namespace UE::Subsonic::Core
 
 		// Virtual hook for per-action-type customization of default property names.
 		// Called by InitializeDefaultActionName with the computed base name.
-		// Base implementation sets the first FNameProperty named "Name" to BaseName via reflection.
+		// Base implementation sets the first FNameProperty named "Name" to BaseName if it is unset.
 		UE_API virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName);
 
-		// Editor-only per-action self-validation. Overrides emit findings describing configuration
-		// problems with this action (e.g. a required asset is unset). Invoked once per action by
-		// Validation::ValidateDefinition -- the single pass behind USubsonicEventCollection::IsDataValid,
-		// the editor row diagnostics, and the inheritance tests. The pass stamps the owning event name
-		// and this action's index onto each finding that left them unset, so an override need not set
-		// FSubsonicDataValidationContext::EventName / FSubsonicDataValidationContext::ActionIndex. Base implementation is a no-op.
+		// Per-action self-validation. Overrides emit findings describing configuration problems with
+		// this action (e.g. a required asset is unset); the pass fills in the owning event name and
+		// this action's index where an override left them unset (see SubsonicValidation.h). Base
+		// implementation is a no-op.
 		virtual void IsDataValid(const FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Validation::FSubsonicDataValidationContext>& OutValidationContext) const { }
 
-		// Per-action load-time fixup hook. Invoked from USubsonicEventCollection::PostLoad once
-		// the collection definition has been registered. Override on action subclasses to rebuild
-		// transient editor-only state derived from referenced assets (e.g. parameter interface
-		// metadata sourced from a USoundWave field). Base implementation is a no-op.
+		// Per-action fixup hook, invoked on load and after a paste. Override to rebuild transient
+		// state derived from referenced assets (e.g. parameter interface metadata sourced from a
+		// USoundWave field). Base implementation is a no-op.
 		virtual void OnPostLoad() { }
 #endif // WITH_EDITOR
 
@@ -124,7 +148,7 @@ namespace UE::Subsonic::Core
 
 		// Gets pointer to a named parameter of the requested DataType for the action currently executing.
 		// Returns nullptr and ensures if no compatible parameter is found anywhere. Type compatibility
-		// matches BindingUtils::ArePropertiesBindingCompatible.
+		// matches BindingUtils::IsPropertyCompatibleWithType.
 		template <typename DataType>
 		const DataType* GetParameter(const FExecutorContext& InContext, FName PropertyName) const
 		{
@@ -186,20 +210,19 @@ namespace UE::Subsonic::Core
 				// strip the "PropertyName." prefix from each binding path so the remainder is the
 				// path relative to DataType, then resolve unambiguously via ResolvePropertyByPath.
 				// Bindings outside the prefix target sibling fields and don't apply to this copy.
+				//
+				// A binding on PropertyName itself was already applied by the GetParameter step and
+				// needs no special case here -- it lacks the trailing '.' the prefix test requires.
+				// Excluding it by parameter name instead would be wrong: one parameter can hold both
+				// a top-level and a nested path, and that would drop the nested overlay.
 				TStringBuilder<256> PrefixBuilder;
 				PropertyName.ToString(PrefixBuilder);
 				PrefixBuilder.AppendChar(TEXT('.'));
 				const FStringView Prefix(PrefixBuilder);
 
-				const FName TopLevelBoundParam = GetBoundParameterForProperty(PropertyName);
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : Bindings)
 				{
 					const FName ParamName = BindingPair.Key;
-					if (ParamName == TopLevelBoundParam)
-					{
-						continue; // already applied by the GetParameter step above
-					}
-
 					for (const FName& BoundPropPath : BindingPair.Value.Properties)
 					{
 						TStringBuilder<256> PathBuilder;
@@ -247,9 +270,7 @@ namespace UE::Subsonic::Core
 
 		// Map of Subsonic parameter name -> action property path(s) bound to it. Each path is
 		// an action-relative, dot-qualified FName produced by BindingUtils::MakePathName (e.g.,
-		// "Context.Sound" for a nested field, "Volume" for a top-level UPROPERTY). Consulted
-		// by GetBoundParameterForProperty to determine if store entrie(s) exist that override
-		// the action's own field.
+		// "Context.Sound" for a nested field, "Volume" for a top-level UPROPERTY).
 		UPROPERTY()
 		TMap<FName, FSubsonicEventActionBoundProperties> Bindings;
 
@@ -264,13 +285,11 @@ namespace UE::Subsonic::Core
 
 		UE_API const TInstancedStruct<FSubsonicEventActionBase>& GetAction() const;
 
-		// Returns whether this action executes; disabled actions are quietly skipped at execution.
 		UE_API bool IsEnabled() const;
 
 #if WITH_EDITOR
 		UE_API void SetAction(TInstancedStruct<FSubsonicEventActionBase> NewAction);
 
-		// Sets whether this action is enabled for execution.
 		UE_INTERNAL UE_API void SetEnabled(bool bInEnabled);
 
 		// Returns a mutable pointer to the underlying action base, or nullptr if no action is set.
@@ -323,8 +342,8 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 	private:
-		// Called by executor, iterates through all actions on the given event definition.
-		// Asserts if the provided executor and handle have mismatched collection contexts.
+		// Iterates the event's enabled actions. Asserts if the provided executor and handle have
+		// mismatched collection contexts.
 		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Event", meta = (AllowPrivateAccess))
@@ -374,9 +393,8 @@ namespace UE::Subsonic::Core
 		uint32 CollectionId = INDEX_NONE;
 	};
 
-	// Editor-only, per-event options stored alongside (not inside) a definition's keyed Events map.
-	// Wraps editor-session option(s) so future editor-only toggles extend this struct without
-	// touching the runtime-facing FSubsonicEvent. Associated to an event by EventName.
+	// Editor-only, per-event options stored alongside (not inside) a definition's keyed Events map,
+	// associated to an event by EventName.
 	USTRUCT()
 	struct FSubsonicEditorEventMetadata
 	{
@@ -392,6 +410,38 @@ namespace UE::Subsonic::Core
 	};
 #endif // WITH_EDITORONLY_DATA
 
+	/**
+	 * The authored surface of one collection: named events, a collection-scope parameter store, and
+	 * references to parent collections.
+	 *
+	 * Identity is CollectionId, a process-unique uint32 assigned at initialization and independent
+	 * of any UObject, which is what lets a definition be created and executed without a UObject
+	 * wrapper (see Create). Because that id is registered, the type is move-only -- copying one
+	 * would duplicate it.
+	 *
+	 * Events are a TMap keyed by name, so they carry no authored order and a rename is a map
+	 * re-key. A Private event is fully editable and appears in the editor, but every dispatch path
+	 * routes through FSubsonicExecutor::ExecuteEvent, which refuses it -- including the delay-event
+	 * action inside its own collection.
+	 *
+	 * Inheritance. A child stores only its own local entries; inherited events and parameters are
+	 * never copied in at author time. The "effective" surface is the union of local and inherited,
+	 * resolved depth-first leftmost-first and deduplicated by CollectionId, with a local entry
+	 * shadowing an inherited one of the same name. GetEffectiveAncestors is rebuilt per call and
+	 * returned by value: the pointers are valid only for the consuming expression, kept alive by
+	 * the hard references during the walk, so there is no cache to keep fresh or to dangle across
+	 * GC or undo.
+	 *
+	 * Two derived forms are materialized rather than live. In the editor, BindAllParameters copies
+	 * bound parameter values onto local action fields -- what the details panel shows and what is
+	 * saved -- and re-runs at load and across every loaded descendant when an ancestor changes. In
+	 * cooked builds FlattenInheritedContentForRuntime folds inherited events and Public collection
+	 * parameters into local storage once at PostLoad, after which the ancestor walk is empty and the
+	 * executor resolves against local storage alone.
+	 *
+	 * Cycles are forbidden. BuildEffectiveAncestors asserts on a true cycle and dedups diamonds;
+	 * reaching that assert means a reference was built without the editor's cycle guard.
+	 */
 	USTRUCT(MinimalAPI, BlueprintType)
 	struct FSubsonicEventCollectionDefinition final
 	{
@@ -433,8 +483,7 @@ namespace UE::Subsonic::Core
 		// Removes all events in the given collection.
 		UE_INTERNAL UE_API void ClearEvents();
 
-		// Returns true if binding exists with the given parameter name on either the collection or event with
-		// the given name, false if not. Also returns false if event with the given name is not found.
+		// Returns true if the collection store, or the named event's store, defines ParameterName.
 		UE_INTERNAL UE_API bool ContainsBinding(FName EventName, FName ParameterName) const;
 
 		// Fired when a structural parameter change creates stale editor bindings.
@@ -485,19 +534,10 @@ namespace UE::Subsonic::Core
 		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 		// --- Inheritance / effective views ------------------------------------------------------
-		// The "effective" surface is the union of this collection's local Events / Parameters and
-		// those inherited from CollectionReferences (resolved through ISubsonicEventCollectionCore),
-		// depth-first leftmost-first. Editor builds resolve it dynamically; cooked builds fold the
-		// inherited content into local storage at PostLoad (FlattenInheritedContentForRuntime) and
-		// the ancestor view is empty, so the runtime executor pays no per-fire merge cost.
 
 		// Depth-first, leftmost-first list of all transitive ancestors, deduplicated by CollectionId.
-		// Built fresh on demand (editor only; returns empty in cooked builds, where inherited content
-		// is already folded into local storage). Returned by VALUE and never cached: the raw pointers
-		// are valid only for the duration of the expression that consumes them -- ancestors are kept
-		// alive by the hard CollectionReferences during the walk -- so there is no stored cache to keep
-		// fresh or to dangle across GC / undo / move. The graphs are shallow and every caller is an
-		// editor-only operation, so the per-call walk is negligible.
+		// Built fresh per call and empty in cooked builds; the pointers are valid only for the
+		// consuming expression.
 		UE_API TArray<const FSubsonicEventCollectionDefinition*> GetEffectiveAncestors() const;
 
 		// Resolves an event by name across the effective set: the local override if present, else
@@ -578,8 +618,9 @@ namespace UE::Subsonic::Core
 
 		// Removes all stale property bindings. Defined as stale if type or
 		// name of mapped property does not match that of target parameter.
-		// If bPromptRemoval is set, delegate is executed enabling editors to
-		// prompt user to cancel removal. Returns whether or not removal succeeded.
+		// If bPromptRemoval is set, the OnStaleBindingsDetected delegate chooses between removal,
+		// reverting the edit, and rebinding to a renamed parameter. Returns false when nothing was
+		// stale or the edit was reverted.
 		UE_INTERNAL UE_API bool RemoveStaleBindings(const FCollectionHandle& ParentHandle, bool bPromptRemoval = false);
 
 		// Binds all parameters across all events in the collection.
@@ -606,12 +647,7 @@ namespace UE::Subsonic::Core
 		// (cooked). Not gated -- the cooked flatten needs it. No result is cached.
 		void BuildEffectiveAncestors(TArray<const FSubsonicEventCollectionDefinition*>& OutAncestors) const;
 
-		// Unique Collection Id assigned post
-		// initialization of struct properties
-		// or via static initializer
-		// Independent from UObject identifier to
-		// allow for transient construction without
-		// having to utilize UObject wrapper.
+		// Process-unique id, independent of any UObject identifier.
 		uint32 CollectionId = INDEX_NONE;
 
 		// Device associated with the given event collection
@@ -627,9 +663,6 @@ namespace UE::Subsonic::Core
 		TMap<FName, FSubsonicEvent> Events;
 
 #if WITH_EDITORONLY_DATA
-		// Per-event options (auto-audition, future toggles), associated to Events by FName and
-		// stored beside the map so runtime-facing event data stays clean. Transient: audition is
-		// ephemeral editor-session state, never cooked, never persisted.
 		UPROPERTY(Transient)
 		TArray<FSubsonicEditorEventMetadata> EventMetadata;
 #endif // WITH_EDITORONLY_DATA

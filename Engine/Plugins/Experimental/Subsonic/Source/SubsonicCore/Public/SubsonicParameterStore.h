@@ -10,8 +10,8 @@
 
 
 // Shared access level for Subsonic members (event-definition parameters, collection
-// parameters, and events). Public members survive into cooked builds and are mutable
-// and scriptable at runtime; Private members are editor-only and pruned at cook.
+// parameters, and events). Private parameters are pruned at cook; a Private event ships
+// but ExecuteEvent refuses to dispatch it.
 UENUM()
 enum class ESubsonicMemberAccess : uint8
 {
@@ -32,12 +32,34 @@ enum class ESubsonicParameterSetMode : uint8
 
 namespace UE::Subsonic
 {
-	// A parameter store backed by FInstancedPropertyBag. In the editor, the store
-	// holds every authored parameter alongside an ESubsonicMemberAccess per name.
-	// At cook time, FSubsonicParameterStore::Serialize prunes any parameter whose
-	// access is not `Public` from the bag before writing, so cooked builds only
-	// see Public parameters and runtime mutability is implicit (a parameter present
-	// at runtime IS Public).
+	/**
+	 * A named, typed value set backed by FInstancedPropertyBag, with an editor-only access level
+	 * per name.
+	 *
+	 * Sanitization is the trap. FInstancedPropertyBag stores every slot under
+	 * SanitizePropertyName(Name) -- an authored "My.Param" lands as "My_Param" -- and its lookups
+	 * do NOT sanitize. Every API here therefore takes an already-sanitized name, with one
+	 * exception: SetValue sanitizes for the caller by default, and takes bSanitizeName = false for
+	 * the case where the caller already holds a bag key. Binding map keys come off the bag's own
+	 * FProperty and are already sanitized, so bindings and descriptor lookups agree by
+	 * construction, while FSourceParameterInfo::ParameterName deliberately keeps the unsanitized
+	 * form because the MetaSound side expects it.
+	 *
+	 * Access. A name absent from ParameterAccess reads as Private, and SetMemberAccess removes
+	 * rather than stores a Private entry, so the map only records non-default access. Serialize
+	 * prunes every non-Public name on a cooking save by cloning the store and serializing the
+	 * clone, leaving *this untouched. The runtime contract that follows: a parameter present at
+	 * runtime is Public, and there is no runtime access check because nothing private survives. An
+	 * unmarked parameter vanishing from a packaged build is this rule, not a bug.
+	 *
+	 * SetValue is a sparse-overlay write: it first reconciles the slot against the source property's
+	 * type -- growing the schema when the slot is absent, leaving a matching slot alone, retyping a
+	 * mismatched one and migrating the value only where the new type can hold it -- then dispatches
+	 * by FProperty subclass. Because that reconciliation runs before the type dispatch, an
+	 * unsupported type would strand an empty slot -- and an empty slot still outranks whatever it
+	 * was meant to overlay -- so a slot this call introduced is withdrawn on a failed write. A
+	 * pre-existing slot is not withdrawn, and keeps whichever type the reconciliation left it with.
+	 */
 	USTRUCT(BlueprintType)
 	struct FSubsonicParameterStore
 	{
@@ -84,11 +106,8 @@ namespace UE::Subsonic
 		UE_API const FPropertyBagPropertyDesc* FindPropertyDescByName(FName SanitizedBagName) const;
 
 		// Sets a parameter by name from an arbitrary FProperty + value address.
-		// Adds the property to the bag if it is not already present, using the
-		// source property's type. Lets callers grow the bag as a sparse overlay
-		// without having to pre-seed every slot. Leaves the bag unchanged when the
-		// value cannot be written. Clear bSanitizeName only when Name is already a
-		// bag key, since the bag stores and finds slots under sanitized names.
+		// Clear bSanitizeName only when Name is already a bag key, since the bag
+		// stores and finds slots under sanitized names.
 		UE_API EPropertyBagResult SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress, bool bSanitizeName = true);
 
 		// Custom serializer. On cook saves, prunes any parameter from the runtime

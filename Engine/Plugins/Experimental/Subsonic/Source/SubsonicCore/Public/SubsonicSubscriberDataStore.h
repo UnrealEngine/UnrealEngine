@@ -9,8 +9,19 @@
 
 namespace UE::Subsonic::Core
 {
-	// Generalized scope- and executor-keyed data store. Stores a DataType instance per scope level
-	// (Global, Executor) and provides convenience accessors, executor tracking, and iteration.
+	/**
+	 * Generalized scope- and executor-keyed data store: a name-to-DataType map at global scope,
+	 * plus one such map per FExecutorScopeKey. Every accessor is overloaded on presence of a key,
+	 * which is the mechanical backing for ESubsonicExecutionScope on actions.
+	 *
+	 * Executor scope makes a named object visible only to sibling actions fired through the same
+	 * executor, and is the right choice almost always. Global scope is one pool per audio device, so
+	 * two unrelated collections using the same name address the same object.
+	 *
+	 * Remove(Key, Name) prunes the executor's map when its last entry goes, so a closed scope
+	 * leaves no empty bucket. Empty(ReleaseFunc) runs a release function over every value before
+	 * destruction.
+	 */
 	template <typename DataType>
 	class TSubscriberDataStore
 	{

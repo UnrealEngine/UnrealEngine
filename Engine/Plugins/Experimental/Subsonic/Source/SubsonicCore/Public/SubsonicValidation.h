@@ -13,6 +13,24 @@ namespace UE::Subsonic::Core
 	struct FSubsonicEventCollectionDefinition;
 
 #if WITH_EDITOR
+	/**
+	 * One validation pass, two consumers. ValidateDefinition walks a collection and appends
+	 * findings; USubsonicEventCollection::IsDataValid runs it with inheritance checks and routes
+	 * Error and Warning findings into the asset-validation context (only Error fails the check),
+	 * and the collection editor runs it to build per-row diagnostics.
+	 *
+	 * The whole pass is editor-only. Nothing validates at runtime, so a configuration error that
+	 * raises an editor warning is silent in a packaged build.
+	 *
+	 * Producers are the pass's own empty-event-name check, each action's IsDataValid override, and
+	 * the inheritance-signature checks. An action override need not know its row context: the pass
+	 * stamps the owning event name and action index onto findings that left them unset, and only
+	 * where unset, so an override may deliberately attribute a finding elsewhere.
+	 *
+	 * Two filtering rules mean absence of a row diagnostic does not imply validity: Info findings
+	 * are discarded, and a Warning or Error the pass could not attribute to a specific event and
+	 * action raises the collection-level indicator without landing on any row.
+	 */
 	namespace Validation
 	{
 		enum class ESeverity : uint8

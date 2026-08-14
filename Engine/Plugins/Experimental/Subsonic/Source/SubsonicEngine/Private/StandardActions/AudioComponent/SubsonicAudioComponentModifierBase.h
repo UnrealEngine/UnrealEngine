@@ -28,10 +28,10 @@ namespace UE::Subsonic
 		Find
 	};
 
-	// Per-modifier execution context. Carries the inputs the modifier base's GetParameter
-	// helper needs to walk the owning Modify action's binding map and the executor's parameter
-	// stores. Fields are private so an implementing modifier struct only ever sees the context
-	// as a token to forward into GetParameter -- the modifier base accesses the fields via friend.
+	// Per-modifier execution context. Carries the inputs the modifier base's parameter helpers
+	// need to walk the owning action's binding map and the executor's parameter stores. Fields
+	// are private so an implementing modifier struct only ever sees the context as a token to
+	// forward into those helpers -- the modifier base accesses the fields via friend.
 	struct FAudioComponentModifierContext
 	{
 	public:
@@ -53,6 +53,35 @@ namespace UE::Subsonic
 		const Core::FExecutorContext& ExecutorContext;
 	};
 
+	/**
+	 * A unit of work smaller than an action: it operates on a UAudioComponent the owning action has
+	 * already resolved, so it takes that target as a direct parameter and carries no addressing
+	 * properties and no Bindings map of its own.
+	 *
+	 * Bindings for modifier sub-properties live on the OUTER action, keyed by paths that encode the
+	 * modifier's position -- "Modifiers[0].Sound" for an entry in a Modify action's list, or
+	 * "Modifier.Sound" for the fixed member of a one-modifier shell. Per-index addressing is why a
+	 * binding on one list entry does not leak to its siblings. GetParameter joins the owner's path
+	 * prefix with the property name to reconstruct exactly what the editor stored, then falls back
+	 * to the modifier's own UPROPERTY resolved against the StaticStruct the derived type passes in
+	 * -- the base cannot know the derived type, and passing it per call costs less than a virtual.
+	 *
+	 * The context is opaque on purpose: its fields are private with the base as friend, so a
+	 * derived modifier only ever forwards the token. Changing how lookups resolve -- caching,
+	 * flattening, batching -- touches no subclass.
+	 *
+	 * Two surfaces reach the same modifier body. A Modify action holds an ordered array and
+	 * dispatches each entry with an indexed prefix. A modifier-action shell embeds exactly one
+	 * modifier and is a first-class action; its Execute is final because acquisition plus one
+	 * dispatch is the whole contract. The editor discovers shells by reflection off a
+	 * ShowOnlyInnerProperties member and renders them flat, since SubsonicEditor cannot see these
+	 * private types.
+	 *
+	 * Limits worth knowing: the path prefix is a single name rather than a stack, so a modifier
+	 * cannot nest its own modifier array and have the scheme compose; the owner's binding map is
+	 * searched linearly per lookup; and enum and container fields are read straight off the
+	 * UPROPERTY, so a binding authored on one never applies.
+	 */
 	USTRUCT(MinimalAPI, meta = (Abstract, Hidden))
 	struct FSubsonicEventAction_AudioComponentModifierBase
 	{
@@ -70,7 +99,7 @@ namespace UE::Subsonic
 		// value resolved via reflection against InModifierStruct (the derived modifier
 		// passes its own StaticStruct()). Mirrors FSubsonicEventActionBase::GetParameter
 		// but routes binding lookups through the owner action since modifiers do not
-		// carry their own Bindings map.
+		// carry their own Bindings map. Ensures and returns nullptr when neither step resolves.
 		template <typename DataType>
 		const DataType* GetParameter(
 			const FAudioComponentModifierContext& InContext,
@@ -146,6 +175,11 @@ namespace UE::Subsonic
 				// Sub-field bindings are stored owner-relative (e.g. "Modifiers[0].Foo.Bar").
 				// Strip "<OwnerPathPrefix>.<PropertyName>." so the remainder resolves against
 				// &Result (a DataType copy whose root corresponds to PropertyName on the modifier).
+				//
+				// A binding on the full path itself was already applied by the GetParameter step and
+				// needs no special case here -- it lacks the trailing '.' the prefix test requires.
+				// Excluding it by parameter name instead would be wrong: one parameter can hold both
+				// a top-level and a nested path, and that would drop the nested overlay.
 				const FName FullPath = InContext.OwnerPathPrefix.IsNone()
 					? PropertyName
 					: BindingUtils::MakePathName({ InContext.OwnerPathPrefix, PropertyName });
@@ -155,15 +189,9 @@ namespace UE::Subsonic
 				PrefixBuilder.AppendChar(TEXT('.'));
 				const FStringView Prefix(PrefixBuilder);
 
-				const FName TopLevelBoundParam = InContext.OwnerAction.GetBoundParameterForProperty(FullPath);
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : InContext.OwnerAction.GetBindings())
 				{
 					const FName ParamName = BindingPair.Key;
-					if (ParamName == TopLevelBoundParam)
-					{
-						continue; // already applied by the GetParameter step above
-					}
-
 					for (const FName& BoundPropPath : BindingPair.Value.Properties)
 					{
 						TStringBuilder<256> PathBuilder;
@@ -227,7 +255,7 @@ namespace UE::Subsonic
 		// to return the address of its "Modifier" member.
 		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const { return nullptr; }
 
-		// Addressable name of audio component instance.
+		// Addressable name of source instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
