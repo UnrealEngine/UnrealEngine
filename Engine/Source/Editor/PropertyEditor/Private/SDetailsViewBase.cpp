@@ -313,6 +313,28 @@ TArray< FPropertyPath > SDetailsViewBase::GetPropertiesInOrderDisplayed() const
 	return Ret;
 }
 
+TArray<TSharedRef<IDetailTreeNode>> SDetailsViewBase::GetRootTreeNodes() const
+{
+	// Grab all root nodes from the contained layouts 
+	FDetailNodeList AllNodes;
+	for (const FDetailLayoutData& LayoutData : DetailLayouts)
+	{
+		if (LayoutData.DetailLayout.IsValid())
+		{
+			AllNodes.Append(LayoutData.DetailLayout->GetAllRootTreeNodes());
+		}
+	}
+
+	// Return nodes as IDetailTreeNode as FDetailTreeNode is a private implementation
+	TArray<TSharedRef<IDetailTreeNode>> Ret;
+	Ret.Reserve(AllNodes.Num());
+	for (const TSharedRef<FDetailTreeNode>& Node : AllNodes)
+	{
+		Ret.Add(Node);
+	}
+	return Ret;
+}
+
 static void GetPropertyRowRowNumbersRecursive(const TArray<TSharedRef<FDetailTreeNode>>& TreeNodes, int32& CurrentRowNumber, const TSharedPtr<SDetailTree>& DetailTree, TArray<TPair<int32, FPropertyPath>>& OutResults)
 {
 	for (const TSharedRef<FDetailTreeNode>& TreeNode : TreeNodes)

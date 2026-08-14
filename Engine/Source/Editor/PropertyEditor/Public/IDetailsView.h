@@ -11,6 +11,7 @@
 #include "DetailsViewArgs.h"
 
 class FDetailTreeNode;
+class IDetailTreeNode;
 class AActor;
 class FNotifyHook;
 class FPropertyPath;
@@ -206,6 +207,11 @@ public:
 	 * row numbers. If you need a list of all properties independent of expansion state, use GetPropertiesInOrderDisplayed
 	 */
 	virtual TArray<TPair<int32, FPropertyPath>> GetPropertyRowNumbers() const  = 0;
+
+	/**
+	 * Returns all of the root nodes of the live detail tree regardless of visibility or underlying valid FProperty (handling external-property based or custom rows)
+	 */
+	virtual TArray<TSharedRef<IDetailTreeNode>> GetRootTreeNodes() const = 0;
 
 	/**
 	 * Returns the boundary (in paint space) of a detail tree node if it's currently visible Otherwise return an invalid boundary
