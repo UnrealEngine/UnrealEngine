@@ -32,6 +32,12 @@ static TAutoConsoleVariable<int32> CVarNDIReceiverColorFormat(
 
 namespace UE::NDIStreamReceiver::Private
 {
+	/** Returns true if the ndi runtime library is available to create receiver instances. */
+	bool IsLibraryLoaded(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNdiLib)
+	{
+		return InNdiLib.IsValid() && InNdiLib->IsLoaded();
+	}
+
 	NDIlib_recv_bandwidth_e GetNDIBandwidth(ENDIReceiverBandwidth InBandwidth)
 	{
 		switch (InBandwidth)
@@ -89,6 +95,12 @@ FNDIStreamReceiver::~FNDIStreamReceiver()
 
 bool FNDIStreamReceiver::Initialize(const FNDISourceSettings& InSourceSettings, ECaptureMode InCaptureMode)
 {
+	if (!UE::NDIStreamReceiver::Private::IsLibraryLoaded(NdiLib))
+	{
+		UE_LOGF(LogNDIMedia, Log, "Failed to create the NDI receiver because the runtime library is not loaded.");
+		return false;
+	}
+
 	if (!ReceiveInstance)
 	{
 		// create a non-connected receiver instance
@@ -155,7 +167,7 @@ void FNDIStreamReceiver::StartConnection()
 	FScopeLock AudioLock(&AudioSyncContext);
 	FScopeLock MetadataLock(&MetadataSyncContext);
 
-	if (SourceSettings.IsValid())
+	if (SourceSettings.IsValid() && UE::NDIStreamReceiver::Private::IsLibraryLoaded(NdiLib))
 	{
 		// Create a non-connected receiver instance
 		NDIlib_recv_create_v3_t ReceiveSettings;
