@@ -11,6 +11,7 @@ public class ModularTestResolver : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"Json",
 			"Projects",
 		});
 	}

@@ -4,6 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Templates/SharedPointer.h"
+
+class FJsonObject;
+class FJsonValue;
 
 #define UE_API MODULARTESTRESOLVER_API
 
@@ -85,6 +89,16 @@ struct FModularTestConfig
 	// First entry whose TestPlugin matches TestCompanion, or null.
 	// Parser rejects duplicates so first-match is unambiguous.
 	UE_API const FModularTestConfigEntry* FindMatchingEntry(const FModularTestUnresolvedPluginRef& TestCompanion) const;
+
+	// Parse a "TestConfig" JSON value (either a single entry object, or an array of entries) into OutConfig.
+	UE_API static bool TryParseTestConfigValue(const TSharedPtr<FJsonValue>& Value, const FString& SourceLabel, FModularTestConfig& OutConfig);
+
+	// Parse an array of TestConfig entry objects into OutConfig.
+	UE_API static bool TryParseEntriesArray(const TArray<TSharedPtr<FJsonValue>>& Values, const FString& SourceLabel, FModularTestConfig& OutConfig);
+
+	// Look up the "TestConfig" field on a parsed .uplugin (or any other) JSON object and parse it into OutConfig.
+	// Returns false if the field is missing, or if present but malformed.
+	UE_API static bool TryParseFromDescriptorJson(const TSharedPtr<FJsonObject>& DescriptorJson, const FString& SourceLabel, FModularTestConfig& OutConfig);
 };
 
 #undef UE_API

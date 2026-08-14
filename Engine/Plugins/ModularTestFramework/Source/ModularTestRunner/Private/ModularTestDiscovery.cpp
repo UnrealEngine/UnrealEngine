@@ -170,171 +170,14 @@ static bool IsAutomationDispatchBusy()
 
 }
 
-static bool ParseSingleEntry(const TSharedPtr<FJsonObject>& JsonObject, const FString& SourceLabel, int32 EntryIndex, FModularTestConfigEntry& OutEntry)
-{
-	if (!JsonObject.IsValid())
-	{
-		UE_LOGF(LogModularTest, Error, "%ls: TestConfig[%d] must be an object", *SourceLabel, EntryIndex);
-		return false;
-	}
-
-	static const TSet<FString> AllowedFields = { TEXT("TestPlugin"), TEXT("Suites"), TEXT("TagFilter"), TEXT("Then") };
-
-	for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : JsonObject->Values)
-	{
-		if (AllowedFields.Contains(Pair.Key))
-		{
-			continue;
-		}
-
-		UE_LOGF(LogModularTest, Error, "%ls: TestConfig[%d] has unknown field \"%ls\" (allowed: TestPlugin, Suites, TagFilter, Then)", *SourceLabel, EntryIndex, *Pair.Key);
-		return false;
-	}
-
-	{
-		FString TmpTestPlugin;
-		JsonObject->TryGetStringField(TEXT("TestPlugin"), TmpTestPlugin);
-		OutEntry.TestPlugin = FModularTestUnresolvedPluginRef(MoveTemp(TmpTestPlugin));
-	}
-
-	if (OutEntry.TestPlugin.IsEmpty())
-	{
-		UE_LOGF(LogModularTest, Error, "%ls: TestConfig[%d] missing required field \"TestPlugin\"", *SourceLabel, EntryIndex);
-		return false;
-	}
-
-	const TArray<TSharedPtr<FJsonValue>>* SuitesArray = nullptr;
-	if (JsonObject->TryGetArrayField(TEXT("Suites"), SuitesArray) && SuitesArray)
-	{
-		for (const TSharedPtr<FJsonValue>& SuiteValue : *SuitesArray)
-		{
-			FString SuiteName;
-			if (SuiteValue->TryGetString(SuiteName))
-			{
-				OutEntry.Suites.Add(MoveTemp(SuiteName));
-			}
-		}
-	}
-
-	const TSharedPtr<FJsonValue> TagFilterValue = JsonObject->TryGetField(TEXT("TagFilter"));
-	if (TagFilterValue.IsValid() && TagFilterValue->Type != EJson::Null)
-	{
-		FString TagFilterString;
-		if (!TagFilterValue->TryGetString(TagFilterString))
-		{
-			UE_LOGF(LogModularTest, Error, "%ls: TestConfig[%d].TagFilter must be a string expression (e.g. \"[Smoke] AND NOT [Slow]\")", *SourceLabel, EntryIndex);
-			return false;
-		}
-		OutEntry.TagFilter = MoveTemp(TagFilterString);
-	}
-
-	return true;
-}
-
-static bool ParseEntryAndThenForTest(const TSharedPtr<FJsonObject>& JsonObject, const FString& SourceLabel, const FModularTestUnresolvedPluginRef& ParentCompanion, const TArray<FModularTestUnresolvedPluginRef>& AncestorCompanions, FModularTestConfig& OutConfig)
-{
-	FModularTestConfigEntry Entry;
-	if (!ParseSingleEntry(JsonObject, SourceLabel, OutConfig.Entries.Num(), Entry))
-	{
-		return false;
-	}
-
-	Entry.DependsOnCompanion = ParentCompanion;
-
-	if (AncestorCompanions.Contains(Entry.TestPlugin))
-	{
-		UE_LOGF(LogModularTest, Error, "%ls: TestConfig \"Then\" nesting forms a cycle on TestPlugin '%ls'.", *SourceLabel, *Entry.TestPlugin.ToString());
-		return false;
-	}
-
-	for (const FModularTestConfigEntry& Existing : OutConfig.Entries)
-	{
-		if (Existing.TestPlugin == Entry.TestPlugin)
-		{
-			UE_LOGF(LogModularTest, Error, "%ls: TestConfig duplicates TestPlugin '%ls' (including across \"Then\" nesting); runner lookup is keyed by TestPlugin, so each value must appear at most once.", *SourceLabel, *Entry.TestPlugin.ToString());
-			return false;
-		}
-	}
-
-	const FModularTestUnresolvedPluginRef ThisCompanion = Entry.TestPlugin;
-	OutConfig.Entries.Add(MoveTemp(Entry));
-
-	const TArray<TSharedPtr<FJsonValue>>* ThenArray = nullptr;
-	if (!JsonObject->TryGetArrayField(TEXT("Then"), ThenArray) || !ThenArray)
-	{
-		return true;
-	}
-
-	TArray<FModularTestUnresolvedPluginRef> ChildAncestors = AncestorCompanions;
-	ChildAncestors.Add(ThisCompanion);
-
-	for (const TSharedPtr<FJsonValue>& ChildValue : *ThenArray)
-	{
-		const TSharedPtr<FJsonObject>* ChildObject = nullptr;
-		if (!ChildValue->TryGetObject(ChildObject) || !ChildObject || !(*ChildObject).IsValid())
-		{
-			UE_LOGF(LogModularTest, Error, "%ls: TestConfig \"Then\" under '%ls' must contain only objects.", *SourceLabel, *ThisCompanion.ToString());
-			return false;
-		}
-
-		if (!ParseEntryAndThenForTest(*ChildObject, SourceLabel, ThisCompanion, ChildAncestors, OutConfig))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 bool FModularTestDiscovery::ParseEntriesArrayForTest(const TArray<TSharedPtr<FJsonValue>>& Values, const FString& SourceLabel, FModularTestConfig& OutConfig)
 {
-	OutConfig.SourceLabel = SourceLabel;
-	OutConfig.Entries.Reset();
-
-	for (const TSharedPtr<FJsonValue>& Value : Values)
-	{
-		const TSharedPtr<FJsonObject>* EntryObject = nullptr;
-		if (!Value->TryGetObject(EntryObject) || !EntryObject || !(*EntryObject).IsValid())
-		{
-			UE_LOGF(LogModularTest, Error, "%ls: TestConfig[%d] must be an object", *SourceLabel, OutConfig.Entries.Num());
-			OutConfig.Entries.Reset();
-			return false;
-		}
-
-		if (!ParseEntryAndThenForTest(*EntryObject, SourceLabel, FModularTestUnresolvedPluginRef(), TArray<FModularTestUnresolvedPluginRef>(), OutConfig))
-		{
-			OutConfig.Entries.Reset();
-			return false;
-		}
-	}
-
-	return OutConfig.IsValid();
+	return FModularTestConfig::TryParseEntriesArray(Values, SourceLabel, OutConfig);
 }
 
 bool FModularTestDiscovery::ParseTestConfigValueForTest(const TSharedPtr<FJsonValue>& Value, const FString& SourceLabel, FModularTestConfig& OutConfig)
 {
-	if (!Value.IsValid())
-	{
-		UE_LOGF(LogModularTest, Error, "%ls: TestConfig field is missing or null", *SourceLabel);
-		return false;
-	}
-
-	const TArray<TSharedPtr<FJsonValue>>* ArrayValues = nullptr;
-	if (Value->TryGetArray(ArrayValues) && ArrayValues)
-	{
-		return ParseEntriesArrayForTest(*ArrayValues, SourceLabel, OutConfig);
-	}
-
-	const TSharedPtr<FJsonObject>* AsObject = nullptr;
-	if (Value->TryGetObject(AsObject) && AsObject && (*AsObject).IsValid())
-	{
-		TArray<TSharedPtr<FJsonValue>> SyntheticArray;
-		SyntheticArray.Add(MakeShared<FJsonValueObject>(*AsObject));
-		return ParseEntriesArrayForTest(SyntheticArray, SourceLabel, OutConfig);
-	}
-
-	UE_LOGF(LogModularTest, Error, "%ls: TestConfig must be an object (single entry) or array (multiple entries)", *SourceLabel);
-	return false;
+	return FModularTestConfig::TryParseTestConfigValue(Value, SourceLabel, OutConfig);
 }
 
 TOptional<FModularTestConfig> FModularTestDiscovery::LoadTestConfigFromFile(const FString& AbsPath)
@@ -399,16 +242,10 @@ TOptional<FModularTestConfig> ParseTestConfigFromPlugin(const FString& PluginNam
 		return {};
 	}
 
-	const TSharedPtr<FJsonValue> TestConfigValue = Json->TryGetField(TEXT("TestConfig"));
-	if (!TestConfigValue.IsValid())
-	{
-		return {};
-	}
-
 	const FString SourceLabel = Plugin->GetDescriptorFileName();
 
 	FModularTestConfig Config;
-	if (!FModularTestDiscovery::ParseTestConfigValueForTest(TestConfigValue, SourceLabel, Config))
+	if (!FModularTestConfig::TryParseFromDescriptorJson(Json, SourceLabel, Config))
 	{
 		return {};
 	}
