@@ -121,6 +121,7 @@ void FInstanceDataObjectFixupToolModule::RegisterPlaceholderTabSpawner()
 			}))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 		.SetDisplayName(LOCTEXT("PlaceholderFixupTabTitle", "Data Recovery"))
+		.SetTooltipText(LOCTEXT("PlaceholderFixupTabTooltip", "Opens the Data Recovery tool"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Swap"));
 }
 
