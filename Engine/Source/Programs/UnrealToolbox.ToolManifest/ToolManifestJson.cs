@@ -22,12 +22,40 @@ namespace UnrealToolbox
 		public static JsonSerializerOptions DeserializerOptions { get; } = CreateDeserializerOptions();
 
 		/// <summary>
-		/// Loads a Toolbox.json file.
+		/// Loads a Toolbox.json file. If the manifest is absent, recovers a pending transaction.
 		/// </summary>
 		public static ToolConfig Load(FileReference file)
 		{
-			byte[] data = FileReference.ReadAllBytes(file);
-			return JsonSerializer.Deserialize<ToolConfig>(data, DeserializerOptions) ?? new ToolConfig();
+			if (FileReference.Exists(file))
+			{
+				return JsonSerializer.Deserialize<ToolConfig>(FileReference.ReadAllBytes(file), DeserializerOptions) ?? new ToolConfig();
+			}
+
+			FileReference incomingFile = GetIncomingFile(file);
+			if (!FileReference.Exists(incomingFile))
+			{
+				throw new FileNotFoundException($"Tool manifest does not exist: {file.FullName}", file.FullName);
+			}
+
+			ToolConfig config;
+			try
+			{
+				config = JsonSerializer.Deserialize<ToolConfig>(FileReference.ReadAllBytes(incomingFile), DeserializerOptions) ?? new ToolConfig();
+			}
+			catch (JsonException exception)
+			{
+				throw new IOException($"Unable to recover pending tool manifest transaction: {incomingFile.FullName}", exception);
+			}
+
+			try
+			{
+				FileReference.Move(incomingFile, file, false);
+			}
+			catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+			{
+				throw new IOException($"Unable to recover pending tool manifest transaction: {incomingFile.FullName}", exception);
+			}
+			return config;
 		}
 
 		/// <summary>
@@ -40,7 +68,25 @@ namespace UnrealToolbox
 				DirectoryReference.CreateDirectory(file.Directory);
 			}
 			byte[] data = JsonSerializer.SerializeToUtf8Bytes(config, SerializerOptions);
-			FileReference.WriteAllBytes(file, data);
+			FileAttributes? originalAttributes = MakeWritableIfExists(file);
+			bool completed = false;
+			try
+			{
+				using (FileTransactionStream stream = FileTransaction.OpenWrite(file))
+				{
+					stream.Write(data);
+					stream.CompleteTransaction();
+					completed = true;
+				}
+			}
+			catch
+			{
+				if (!completed && originalAttributes != null && FileReference.Exists(file))
+				{
+					File.SetAttributes(file.FullName, originalAttributes.Value);
+				}
+				throw;
+			}
 		}
 
 		/// <summary>
@@ -50,12 +96,38 @@ namespace UnrealToolbox
 			=> FileReference.Combine(packageDir, "Toolbox.json");
 
 		/// <summary>
-		/// Loads a Toolbox.json file if it exists, otherwise returns an empty config.
+		/// Loads a Toolbox.json file, recovering a pending transaction when the manifest is absent,
+		/// or returns an empty config only when neither exists.
 		/// </summary>
 		public static ToolConfig LoadOrCreate(DirectoryReference packageDir)
 		{
 			FileReference file = GetManifestFile(packageDir);
-			return FileReference.Exists(file) ? Load(file) : new ToolConfig();
+			FileReference incomingFile = GetIncomingFile(file);
+			if (!FileReference.Exists(file) && !FileReference.Exists(incomingFile))
+			{
+				return new ToolConfig();
+			}
+			return Load(file);
+		}
+
+		static FileReference GetIncomingFile(FileReference file)
+			=> FileReference.Combine(file.Directory, file.GetFileName() + ".incoming");
+
+		static FileAttributes? MakeWritableIfExists(FileReference file)
+		{
+			if (!FileReference.Exists(file))
+			{
+				return null;
+			}
+
+			FileAttributes attributes = File.GetAttributes(file.FullName);
+			if (!attributes.HasFlag(FileAttributes.ReadOnly))
+			{
+				return null;
+			}
+
+			File.SetAttributes(file.FullName, attributes & ~FileAttributes.ReadOnly);
+			return attributes;
 		}
 
 		static JsonSerializerOptions CreateSerializerOptions()

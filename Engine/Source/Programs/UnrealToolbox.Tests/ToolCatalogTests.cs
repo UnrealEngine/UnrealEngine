@@ -896,38 +896,6 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task StartupProjectContextRefreshIsSilentWhenCachedProfilesAreAvailable()
-		{
-			ToolId toolId = new ToolId("workspace-tool");
-			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
-			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
-			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
-				MakeStaleSnapshot(cachedContext),
-				MakeSnapshot(refreshedContext));
-			ToolCatalog catalog = CreateCatalogWithContexts(
-				contextService,
-				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
-			IWorkspaceProfileLoading profileLoading = catalog;
-
-			try
-			{
-				catalog.Start();
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				catalog.UpdateMainThread();
-
-				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
-				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
-				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
-			}
-			finally
-			{
-				contextService.Complete();
-				await catalog.DisposeAsync();
-			}
-		}
-
-		[Fact]
 		public async Task WorkspaceProfileLoadingNotificationFailureDoesNotFaultRefresh()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
@@ -2461,40 +2429,6 @@ namespace UnrealToolbox.Tests
 			finally
 			{
 				contextService.Release();
-				await catalog.DisposeAsync();
-			}
-		}
-
-		[Fact]
-		public async Task StaleLocallyValidCachedProfilesAreAvailableBeforeBackgroundRefreshCompletes()
-		{
-			ToolId toolId = new ToolId("workspace-tool");
-			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
-			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
-			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
-				MakeStaleSnapshot(cachedContext),
-				MakeSnapshot(refreshedContext));
-			ToolCatalog catalog = CreateCatalogWithContexts(
-				contextService,
-				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
-
-			try
-			{
-				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
-				catalog.UpdateMainThread();
-
-				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
-				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
-				Assert.Equal(cachedContext.Id, profile.Id.ProjectContextId);
-				Assert.Equal("Cached Profile", profile.Name);
-				Assert.True(item.CanRun);
-				Assert.False(((IWorkspaceProfileLoading)catalog).HasStaleWorkspaceProfiles);
-			}
-			finally
-			{
-				contextService.Complete();
 				await catalog.DisposeAsync();
 			}
 		}

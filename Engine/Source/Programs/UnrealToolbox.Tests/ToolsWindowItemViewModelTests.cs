@@ -146,6 +146,26 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ToolRowsDoNotShareThreadAffineBrushes()
+		{
+			FakeCatalogItem firstItem = new FakeCatalogItem
+			{
+				MarketplaceIcon = s_marketplaceIcon,
+			};
+			FakeCatalogItem secondItem = new FakeCatalogItem
+			{
+				MarketplaceIcon = s_marketplaceIcon,
+			};
+
+			using ToolsWindowItemViewModel firstViewModel = CreateVm(firstItem);
+			using ToolsWindowItemViewModel secondViewModel = CreateVm(secondItem);
+
+			Assert.NotSame(firstViewModel.AvatarBackground, secondViewModel.AvatarBackground);
+			Assert.NotSame(firstViewModel.StatusBrush, secondViewModel.StatusBrush);
+			Assert.NotSame(firstViewModel.SecondaryBadgeBrush, secondViewModel.SecondaryBadgeBrush);
+		}
+
+		[AvaloniaFact]
 		public void OnItemChangedInstallingToolWithoutPackageIconHidesMarketplaceIcon()
 		{
 			FakeCatalogItem item = new FakeCatalogItem

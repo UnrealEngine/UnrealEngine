@@ -22,85 +22,85 @@ namespace UnrealToolbox
 
 	partial class ToolsWindowItemViewModel : ObservableObject, IDisposable
 	{
-		static readonly SolidColorBrush[] s_avatarPalette = new SolidColorBrush[]
+		static readonly Color[] s_avatarPalette = new Color[]
 		{
-			new SolidColorBrush(Color.Parse("#0078D4")),
-			new SolidColorBrush(Color.Parse("#107C10")),
-			new SolidColorBrush(Color.Parse("#CA5010")),
-			new SolidColorBrush(Color.Parse("#881798")),
-			new SolidColorBrush(Color.Parse("#038387")),
-			new SolidColorBrush(Color.Parse("#C239B3")),
-			new SolidColorBrush(Color.Parse("#D13438")),
-			new SolidColorBrush(Color.Parse("#4A6FA5")),
-			new SolidColorBrush(Color.Parse("#8764B8")),
-			new SolidColorBrush(Color.Parse("#00B7C3")),
-			new SolidColorBrush(Color.Parse("#E3008C")),
-			new SolidColorBrush(Color.Parse("#498205")),
-			new SolidColorBrush(Color.Parse("#DA3B01")),
-			new SolidColorBrush(Color.Parse("#0063B1")),
-			new SolidColorBrush(Color.Parse("#B4009E")),
-			new SolidColorBrush(Color.Parse("#E74856")),
-			new SolidColorBrush(Color.Parse("#00CC6A")),
-			new SolidColorBrush(Color.Parse("#F7630C")),
-			new SolidColorBrush(Color.Parse("#2D7D9A")),
-			new SolidColorBrush(Color.Parse("#9B0062")),
-			new SolidColorBrush(Color.Parse("#567C73")),
-			new SolidColorBrush(Color.Parse("#7A4F50")),
-			new SolidColorBrush(Color.Parse("#0099BC")),
-			new SolidColorBrush(Color.Parse("#7E735F")),
-			new SolidColorBrush(Color.Parse("#2C5F2D")),
-			new SolidColorBrush(Color.Parse("#BE4B48")),
-			new SolidColorBrush(Color.Parse("#5B5EA6")),
-			new SolidColorBrush(Color.Parse("#E07C24")),
-			new SolidColorBrush(Color.Parse("#1B998B")),
-			new SolidColorBrush(Color.Parse("#A23B72")),
-			new SolidColorBrush(Color.Parse("#3C6E71")),
-			new SolidColorBrush(Color.Parse("#C44536")),
-			new SolidColorBrush(Color.Parse("#6B4C9A")),
-			new SolidColorBrush(Color.Parse("#3D8B37")),
-			new SolidColorBrush(Color.Parse("#D4526E")),
-			new SolidColorBrush(Color.Parse("#2980B9")),
-			new SolidColorBrush(Color.Parse("#8E44AD")),
-			new SolidColorBrush(Color.Parse("#16A085")),
-			new SolidColorBrush(Color.Parse("#D35400")),
-			new SolidColorBrush(Color.Parse("#C0392B")),
-			new SolidColorBrush(Color.Parse("#27AE60")),
-			new SolidColorBrush(Color.Parse("#2C3E8C")),
-			new SolidColorBrush(Color.Parse("#E67E22")),
-			new SolidColorBrush(Color.Parse("#1ABC9C")),
-			new SolidColorBrush(Color.Parse("#9B59B6")),
-			new SolidColorBrush(Color.Parse("#E84393")),
-			new SolidColorBrush(Color.Parse("#0984E3")),
-			new SolidColorBrush(Color.Parse("#6C5CE7")),
-			new SolidColorBrush(Color.Parse("#00B894")),
-			new SolidColorBrush(Color.Parse("#E17055")),
-			new SolidColorBrush(Color.Parse("#6F1E51")),
-			new SolidColorBrush(Color.Parse("#0C7B93")),
-			new SolidColorBrush(Color.Parse("#B53471")),
-			new SolidColorBrush(Color.Parse("#1E6F5C")),
-			new SolidColorBrush(Color.Parse("#A8334C")),
-			new SolidColorBrush(Color.Parse("#3B7DD8")),
-			new SolidColorBrush(Color.Parse("#7C3AED")),
-			new SolidColorBrush(Color.Parse("#059669")),
-			new SolidColorBrush(Color.Parse("#DC2626")),
-			new SolidColorBrush(Color.Parse("#EA580C")),
-			new SolidColorBrush(Color.Parse("#4338CA")),
-			new SolidColorBrush(Color.Parse("#0D9488")),
-			new SolidColorBrush(Color.Parse("#DB2777")),
-			new SolidColorBrush(Color.Parse("#2563EB"))
+			Color.Parse("#0078D4"),
+			Color.Parse("#107C10"),
+			Color.Parse("#CA5010"),
+			Color.Parse("#881798"),
+			Color.Parse("#038387"),
+			Color.Parse("#C239B3"),
+			Color.Parse("#D13438"),
+			Color.Parse("#4A6FA5"),
+			Color.Parse("#8764B8"),
+			Color.Parse("#00B7C3"),
+			Color.Parse("#E3008C"),
+			Color.Parse("#498205"),
+			Color.Parse("#DA3B01"),
+			Color.Parse("#0063B1"),
+			Color.Parse("#B4009E"),
+			Color.Parse("#E74856"),
+			Color.Parse("#00CC6A"),
+			Color.Parse("#F7630C"),
+			Color.Parse("#2D7D9A"),
+			Color.Parse("#9B0062"),
+			Color.Parse("#567C73"),
+			Color.Parse("#7A4F50"),
+			Color.Parse("#0099BC"),
+			Color.Parse("#7E735F"),
+			Color.Parse("#2C5F2D"),
+			Color.Parse("#BE4B48"),
+			Color.Parse("#5B5EA6"),
+			Color.Parse("#E07C24"),
+			Color.Parse("#1B998B"),
+			Color.Parse("#A23B72"),
+			Color.Parse("#3C6E71"),
+			Color.Parse("#C44536"),
+			Color.Parse("#6B4C9A"),
+			Color.Parse("#3D8B37"),
+			Color.Parse("#D4526E"),
+			Color.Parse("#2980B9"),
+			Color.Parse("#8E44AD"),
+			Color.Parse("#16A085"),
+			Color.Parse("#D35400"),
+			Color.Parse("#C0392B"),
+			Color.Parse("#27AE60"),
+			Color.Parse("#2C3E8C"),
+			Color.Parse("#E67E22"),
+			Color.Parse("#1ABC9C"),
+			Color.Parse("#9B59B6"),
+			Color.Parse("#E84393"),
+			Color.Parse("#0984E3"),
+			Color.Parse("#6C5CE7"),
+			Color.Parse("#00B894"),
+			Color.Parse("#E17055"),
+			Color.Parse("#6F1E51"),
+			Color.Parse("#0C7B93"),
+			Color.Parse("#B53471"),
+			Color.Parse("#1E6F5C"),
+			Color.Parse("#A8334C"),
+			Color.Parse("#3B7DD8"),
+			Color.Parse("#7C3AED"),
+			Color.Parse("#059669"),
+			Color.Parse("#DC2626"),
+			Color.Parse("#EA580C"),
+			Color.Parse("#4338CA"),
+			Color.Parse("#0D9488"),
+			Color.Parse("#DB2777"),
+			Color.Parse("#2563EB")
 		};
 
-		static readonly SolidColorBrush s_installedBrush = new SolidColorBrush(Color.Parse("#107C10"));
-		static readonly SolidColorBrush s_updateBrush = new SolidColorBrush(Color.Parse("#0078D4"));
-		static readonly SolidColorBrush s_errorBrush = new SolidColorBrush(Color.Parse("#D13438"));
-		static readonly SolidColorBrush s_busyBrush = new SolidColorBrush(Color.Parse("#CA5010"));
-		static readonly SolidColorBrush s_installBrush = new SolidColorBrush(Color.Parse("#0078D4"));
-		static readonly SolidColorBrush s_runBrush = new SolidColorBrush(Color.Parse("#038387"));
-		static readonly SolidColorBrush s_transparentBrush = new SolidColorBrush(Colors.Transparent);
+		static readonly Color s_installedColor = Color.Parse("#107C10");
+		static readonly Color s_updateColor = Color.Parse("#0078D4");
+		static readonly Color s_errorColor = Color.Parse("#D13438");
+		static readonly Color s_busyColor = Color.Parse("#CA5010");
+		static readonly Color s_installColor = Color.Parse("#0078D4");
+		static readonly Color s_runColor = Color.Parse("#038387");
+		static readonly Color s_transparentColor = Colors.Transparent;
 		// Source colors match the filter-dropdown dot colors in ToolsWindowViewModel for visual consistency.
-		static readonly SolidColorBrush s_hordeSourceBrush = new SolidColorBrush(Color.Parse("#2DD4BF"));
-		static readonly SolidColorBrush s_ugsSourceBrush = new SolidColorBrush(Color.Parse("#C4B5FD"));
-		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
+		static readonly Color s_hordeSourceColor = Color.Parse("#2DD4BF");
+		static readonly Color s_ugsSourceColor = Color.Parse("#C4B5FD");
+		static readonly Color s_githubSourceColor = Color.Parse("#FBBF24");
 
 		readonly IToolCatalogItem _item;
 		readonly IToolProfileCatalogItem? _profileItem;
@@ -233,7 +233,7 @@ namespace UnrealToolbox
 		string _initials = String.Empty;
 
 		[ObservableProperty]
-		SolidColorBrush _avatarBackground = s_avatarPalette[0];
+		SolidColorBrush _avatarBackground = CreateBrush(s_avatarPalette[0]);
 
 		[ObservableProperty]
 		Bitmap? _iconImage;
@@ -248,7 +248,7 @@ namespace UnrealToolbox
 		string _statusText = String.Empty;
 
 		[ObservableProperty]
-		SolidColorBrush _statusBrush = s_transparentBrush;
+		SolidColorBrush _statusBrush = CreateBrush(s_transparentColor);
 
 		[ObservableProperty]
 		bool _showStatusBadge;
@@ -281,7 +281,7 @@ namespace UnrealToolbox
 		string _secondaryBadgeText = String.Empty;
 
 		[ObservableProperty]
-		SolidColorBrush _secondaryBadgeBrush = s_transparentBrush;
+		SolidColorBrush _secondaryBadgeBrush = CreateBrush(s_transparentColor);
 
 		[ObservableProperty]
 		bool _showSecondaryBadge;
@@ -439,30 +439,30 @@ namespace UnrealToolbox
 				if (source.Kind == ToolSourceKind.Horde)
 				{
 					SourceLabel = "Horde";
-					SourceBrush = s_hordeSourceBrush;
+					SourceBrush = CreateBrush(s_hordeSourceColor);
 				}
 				else if (source.Kind == ToolSourceKind.UnrealGameSync)
 				{
 					SourceLabel = "UGS";
-					SourceBrush = s_ugsSourceBrush;
+					SourceBrush = CreateBrush(s_ugsSourceColor);
 				}
 				else
 				{
 					SourceLabel = "GitHub";
-					SourceBrush = s_githubSourceBrush;
+					SourceBrush = CreateBrush(s_githubSourceColor);
 				}
 			}
 
 			Initials = ComputeInitials(Name);
 			UpdateIconImage(_item.Current, _item.MarketplaceIcon);
 			AvatarBackground = _item.Current == null && _item.MarketplaceIcon != null && IconImage != null
-				? s_transparentBrush
+				? CreateBrush(s_transparentColor)
 				: ComputeAvatarColor(Name);
 
 			IsStatusBadgeClickable = false;
 			ShowSecondaryBadge = false;
 			SecondaryBadgeText = String.Empty;
-			SecondaryBadgeBrush = s_transparentBrush;
+			SecondaryBadgeBrush = CreateBrush(s_transparentColor);
 
 			bool hasUpdate = _item.Current != null && _item.Latest != null && _item.Latest.Id != _item.Current.Id;
 
@@ -471,58 +471,58 @@ namespace UnrealToolbox
 				if (pending.Failed)
 				{
 					StatusText = "Failed";
-					StatusBrush = s_errorBrush;
+					StatusBrush = CreateBrush(s_errorColor);
 				}
 				else
 				{
 					StatusText = pending.Message ?? "Working...";
-					StatusBrush = s_busyBrush;
+					StatusBrush = CreateBrush(s_busyColor);
 				}
 				ShowStatusBadge = true;
 			}
 			else if (waitingForMarketplace)
 			{
 				StatusText = "Connecting...";
-				StatusBrush = s_busyBrush;
+				StatusBrush = CreateBrush(s_busyColor);
 				ShowStatusBadge = true;
 			}
 			else if (hasUpdate)
 			{
 				StatusText = "Update";
-				StatusBrush = s_updateBrush;
+				StatusBrush = CreateBrush(s_updateColor);
 				ShowStatusBadge = true;
 				IsStatusBadgeClickable = true;
 			}
 			else if (_item.Current != null)
 			{
 				StatusText = "Installed";
-				StatusBrush = s_installedBrush;
+				StatusBrush = CreateBrush(s_installedColor);
 				ShowStatusBadge = true;
 			}
 			else if (_item.Latest != null)
 			{
 				StatusText = "Install";
-				StatusBrush = s_installBrush;
+				StatusBrush = CreateBrush(s_installColor);
 				ShowStatusBadge = true;
 				IsStatusBadgeClickable = true;
 			}
 			else
 			{
 				StatusText = String.Empty;
-				StatusBrush = s_transparentBrush;
+				StatusBrush = CreateBrush(s_transparentColor);
 				ShowStatusBadge = false;
 			}
 
 			if (ShowRun && (pending == null || pending.Failed))
 			{
 				SecondaryBadgeText = "Run";
-				SecondaryBadgeBrush = s_runBrush;
+				SecondaryBadgeBrush = CreateBrush(s_runColor);
 				ShowSecondaryBadge = true;
 			}
 			else if (ShowOpenFolder && (pending == null || pending.Failed))
 			{
 				SecondaryBadgeText = "Open";
-				SecondaryBadgeBrush = s_runBrush;
+				SecondaryBadgeBrush = CreateBrush(s_runColor);
 				ShowSecondaryBadge = true;
 			}
 
@@ -841,11 +841,16 @@ namespace UnrealToolbox
 			return text.Replace('-', '\u2011');
 		}
 
+		static SolidColorBrush CreateBrush(Color color)
+		{
+			return new SolidColorBrush(color);
+		}
+
 		static SolidColorBrush ComputeAvatarColor(string name)
 		{
 			int hash = name.GetHashCode(StringComparison.Ordinal);
 			int index = Math.Abs(hash) % s_avatarPalette.Length;
-			return s_avatarPalette[index];
+			return CreateBrush(s_avatarPalette[index]);
 		}
 
 		[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Avalonia cannot call static methods as a binding")]
