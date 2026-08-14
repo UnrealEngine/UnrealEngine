@@ -344,7 +344,7 @@ using FExternAPI = autortfm_extern_api;
 // Initialize the AutoRTFM library.
 // Must only be called once for the lifetime of the application.
 #if UE_AUTORTFM
-UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
+AUTORTFM_DISABLE UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
 #else
 UE_AUTORTFM_CRITICAL_INLINE void Initialize(const FExternAPI& ExternAPI)
 {
@@ -355,7 +355,7 @@ UE_AUTORTFM_CRITICAL_INLINE void Initialize(const FExternAPI& ExternAPI)
 // Shutdown the AutoRTFM library.
 // Must only be called once for the lifetime of the application, after autortfm_initialize().
 #if UE_AUTORTFM
-UE_AUTORTFM_API void Shutdown();
+AUTORTFM_DISABLE UE_AUTORTFM_API void Shutdown();
 #else
 UE_AUTORTFM_CRITICAL_INLINE void Shutdown() {}
 #endif

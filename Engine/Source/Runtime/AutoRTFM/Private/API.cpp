@@ -481,7 +481,6 @@ extern "C" autortfm_open_to_closed_table autortfm_external_mappings;
 
 extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexcept
 {
-	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
 	AUTORTFM_ENSURE_MSG(!FContext::Get(), "AutoRTFM initialized twice");
 
 	autortfm_register_open_to_closed_functions(&autortfm_external_mappings);
@@ -506,8 +505,6 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 
 extern "C" void autortfm_shutdown() noexcept
 {
-	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
-
 	if (!FContext::Get())
 	{
 		// autortfm_shutdown() was likely called before autortfm_initialize().

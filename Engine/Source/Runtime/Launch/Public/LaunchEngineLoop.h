@@ -79,7 +79,7 @@ public:
 	int32 PreInit(const TCHAR* CmdLine);
 	
 	/** First part of PreInit. */
-	int32 PreInitPreStartupScreen(const TCHAR* CmdLine);
+	AUTORTFM_DISABLE int32 PreInitPreStartupScreen(const TCHAR* CmdLine);
 
 	/** Second part of PreInit. */
 	int32 PreInitPostStartupScreen(const TCHAR* CmdLine);

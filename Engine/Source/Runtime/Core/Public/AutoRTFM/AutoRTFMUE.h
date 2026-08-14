@@ -17,7 +17,7 @@ using RollbackWriteFn = void (*)(void* Address, const void* Value, size_t Size, 
 // Initializes AutoRTFM for use by the Unreal Engine.
 // RollbackWrite is an optional function pointer used to rollback writes written
 // with the AutoRTFM::EWriteFlags::CustomRollback flag.
-CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite = nullptr);
+AUTORTFM_DISABLE CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite = nullptr);
 
 #else
 

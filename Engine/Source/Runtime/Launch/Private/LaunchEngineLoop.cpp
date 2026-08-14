@@ -4545,6 +4545,8 @@ int32 FEngineLoop::FinalizePreInit()
 
 int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
 	// Any array allocations before this point won't have array slack tracking, although subsequent reallocations of existing arrays
 	// will gain tracking if that occurs.  The goal is to filter out startup constructors which run before Main, which introduce a
@@ -7159,6 +7161,8 @@ void FEngineLoop::AppPreExit( )
 
 void FEngineLoop::AppExit()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	static bool bCalledOnce;
 	if (bCalledOnce)
 	{
