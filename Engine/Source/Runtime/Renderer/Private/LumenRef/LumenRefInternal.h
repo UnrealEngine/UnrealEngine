@@ -50,8 +50,8 @@ END_SHADER_PARAMETER_STRUCT()
 // No resources here in order not to bind SRV and UAV of the same resource
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefWorldCacheParameters, )
 	SHADER_PARAMETER(uint32, WorldCacheMaxEntries)
+	SHADER_PARAMETER(FVector3f, WorldCacheDebugOriginOffset)
 	SHADER_PARAMETER(float, OneOverWorldCacheCellSizeScale)
-	SHADER_PARAMETER(uint32, bLumenRefWorldCacheUpdate)
 	SHADER_PARAMETER(uint32, bLumenRefWorldCacheMark)
 END_SHADER_PARAMETER_STRUCT()
 

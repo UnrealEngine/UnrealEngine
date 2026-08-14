@@ -13,7 +13,9 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> CacheData;
 	TRefCountPtr<FRDGPooledBuffer> CacheMaterial;
 	TRefCountPtr<FRDGPooledBuffer> CacheLighting;
+
 	uint32 MaxCacheEntries = 0;
+	FVector3d UpdateOrigin = FVector3d(0.0, 0.0, 0.0);
 
 	void SafeRelease()
 	{
@@ -22,7 +24,9 @@ public:
 		CacheData.SafeRelease();
 		CacheMaterial.SafeRelease();
 		CacheLighting.SafeRelease();
+
 		MaxCacheEntries = 0;
+		UpdateOrigin = FVector3d(0.0, 0.0, 0.0);
 	}
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;

@@ -18,17 +18,17 @@ static TAutoConsoleVariable<bool> CVarLumenRefWorldCache(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheUpdate(
-	TEXT("r.LumenRef.WorldCache.Update"),
-	true,
-	TEXT("Whether to update world cache. Useful for debugging."),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheMark(
 	TEXT("r.LumenRef.WorldCache.Mark"),
 	true,
-	TEXT("Whether to use mark world cache cells. Useful for debugging."),
+	TEXT("Whether to mark world cache cells. Useful for debugging."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheFreeze(
+	TEXT("r.LumenRef.WorldCache.Freeze"),
+	false,
+	TEXT("Whether to freeze world cache update. Useful for debugging."),
 	ECVF_RenderThreadSafe
 );
 
@@ -92,6 +92,11 @@ namespace LumenRefWorldCache
 	bool IsDebugEnabled(const FViewInfo& View)
 	{
 		return IsEnabled(View) && CVarLumenRefWorldCacheDebug.GetValueOnRenderThread();
+	}
+
+	bool IsFrozen()
+	{
+		return CVarLumenRefWorldCacheFreeze.GetValueOnRenderThread();
 	}
 }
 
@@ -390,6 +395,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 	ERDGPassFlags ComputePassFlags)
 {
 	uint32 MaxCacheEntries = 0;
+	FVector3d UpdateOrigin = View.ViewMatrices.GetViewOrigin();
 
 	FRDGBufferRef WorldCacheHashTable = nullptr;
 	FRDGBufferRef WorldCacheHeader = nullptr;
@@ -419,6 +425,11 @@ void LumenRefWorldCache::InitFrameTemporaries(
 				WorldCacheData = GraphBuilder.RegisterExternalBuffer(WorldCacheViewState.CacheData);
 				WorldCacheMaterial = GraphBuilder.RegisterExternalBuffer(WorldCacheViewState.CacheMaterial);
 				WorldCacheLighting = GraphBuilder.RegisterExternalBuffer(WorldCacheViewState.CacheLighting);
+			}
+
+			if (LumenRefWorldCache::IsFrozen())
+			{
+				UpdateOrigin = WorldCacheViewState.UpdateOrigin;
 			}
 		}
 	}
@@ -458,9 +469,9 @@ void LumenRefWorldCache::InitFrameTemporaries(
 		const float WorldCacheCellSizeScale = FMath::Clamp(CVarLumenRefWorldCacheCellSizeScale.GetValueOnRenderThread(), 1.0f, 1024.0f);
 
 		WorldCacheParameters.WorldCacheMaxEntries = MaxCacheEntries;
+		WorldCacheParameters.WorldCacheDebugOriginOffset = LumenRefWorldCache::IsFrozen() ? FVector3f(View.ViewMatrices.GetViewOrigin() - UpdateOrigin) : FVector3f(0.0f, 0.0f, 0.0f);
 		WorldCacheParameters.OneOverWorldCacheCellSizeScale = 1.0f / WorldCacheCellSizeScale;
-		WorldCacheParameters.bLumenRefWorldCacheUpdate = CVarLumenRefWorldCacheUpdate.GetValueOnRenderThread() ? 1 : 0;
-		WorldCacheParameters.bLumenRefWorldCacheMark = CVarLumenRefWorldCacheUpdate.GetValueOnRenderThread() && CVarLumenRefWorldCacheMark.GetValueOnRenderThread() ? 1 : 0;
+		WorldCacheParameters.bLumenRefWorldCacheMark = !LumenRefWorldCache::IsFrozen() && CVarLumenRefWorldCacheMark.GetValueOnRenderThread() ? 1 : 0;
 	}
 
 	ViewContext.WorldCacheHashTable = WorldCacheHashTable;
@@ -475,21 +486,25 @@ void LumenRefWorldCache::InitFrameTemporaries(
 
 		if (MaxCacheEntries > 0 && WorldCacheHashTable)
 		{
-			WorldCacheViewState.MaxCacheEntries = MaxCacheEntries;
 			GraphBuilder.QueueBufferExtraction(WorldCacheHashTable, &WorldCacheViewState.CacheHashTable);
 			GraphBuilder.QueueBufferExtraction(WorldCacheHeader, &WorldCacheViewState.CacheHeader);
 			GraphBuilder.QueueBufferExtraction(WorldCacheData, &WorldCacheViewState.CacheData);
 			GraphBuilder.QueueBufferExtraction(WorldCacheMaterial, &WorldCacheViewState.CacheMaterial);
 			GraphBuilder.QueueBufferExtraction(WorldCacheLighting, &WorldCacheViewState.CacheLighting);
+
+			WorldCacheViewState.MaxCacheEntries = MaxCacheEntries;
+			WorldCacheViewState.UpdateOrigin = UpdateOrigin;
 		}
 		else
 		{
-			WorldCacheViewState.MaxCacheEntries = 0;
 			WorldCacheViewState.CacheHashTable = nullptr;
 			WorldCacheViewState.CacheHeader = nullptr;
 			WorldCacheViewState.CacheData = nullptr;
 			WorldCacheViewState.CacheMaterial = nullptr;
 			WorldCacheViewState.CacheLighting = nullptr;
+
+			WorldCacheViewState.MaxCacheEntries = 0;
+			WorldCacheViewState.UpdateOrigin = FVector3d(0.0, 0.0, 0.0);
 		}
 	}
 }
@@ -515,6 +530,11 @@ void LumenRefWorldCache::Update(
 
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheCompactedEntryCount), 0, ComputePassFlags);
 
+	if (LumenRefWorldCache::IsFrozen())
+	{
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheCompactedEntryList), 0, ComputePassFlags);
+	}
+	else
 	{
 		FLumenRefWorldCacheUpdateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheUpdateCS::FParameters>();
 		PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
