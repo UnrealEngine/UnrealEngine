@@ -50,7 +50,7 @@ struct FTagBaseOperation : FEntityTestBase
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [bCommandsFlushedPtr = &bCommandsFlushed, AffectedEntitiesPtr = &AffectedEntities](FMassExecutionContext& Context)
 			{
 				AffectedEntitiesPtr->Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-				Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushedPtr](FMassEntityManager&)
+				Context.Defer().PushCommand<FMassDeferredSetCommand>([bCommandsFlushedPtr](FMassEntityManager&)
 					{
 						// dummy command, here just to catch if commands issue by observers got executed at all
 						*bCommandsFlushedPtr = true;
@@ -261,7 +261,7 @@ struct FForbidModifyOnDestroy : FTagBaseOperation
 						//Context.GetEntityManagerChecked().AddTagToEntity(EntityHandle, FTestTag_B::StaticStruct());
 					}
 
-					Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushedPtr](FMassEntityManager&)
+					Context.Defer().PushCommand<FMassDeferredSetCommand>([bCommandsFlushedPtr](FMassEntityManager&)
 						{
 							// dummy command, here just to catch if commands issue by observers got executed at all
 							*bCommandsFlushedPtr = true;
@@ -403,7 +403,7 @@ struct FFragmentTestBase : FEntityTestBase
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [bCommandsFlushedPtr = &bCommandsFlushed, AffectedEntitiesPtr = &AffectedEntities](FMassExecutionContext& Context)
 				{
 					AffectedEntitiesPtr->Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
-					Context.Defer().PushCommand<FMassDeferredSetCommand>([&bCommandsFlushedPtr](FMassEntityManager&)
+					Context.Defer().PushCommand<FMassDeferredSetCommand>([bCommandsFlushedPtr](FMassEntityManager&)
 						{
 							// dummy command, here just to catch if commands issue by observers got executed at all
 							*bCommandsFlushedPtr = true;
