@@ -162,6 +162,18 @@ namespace UE::Chaos::ClothAsset
 		static UE_API bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, TSet<int32>& OutSelectionSet);
 
 		/**
+		 * Convert an in-memory selection set from one cloth collection group to another. 
+		 * Same conversions as the named selection overloads
+		 * @param ClothCollection to query for topology / pattern layout
+		 * @param InSelectionSet indices in SourceGroupName's index space
+		 * @param SourceGroupName the group the input set is indexed in
+		 * @param TargetGroupName the group to convert to
+		 * @param OutSelectionSet indices in TargetGroupName's index space. Unchanged when function returns false. Also needs to be a different TSet than InSelectionSet
+		 * @return success (false if the cloth facade is invalid or the conversion is not supported)
+		 */
+		static UE_API bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const TSet<int32>& InSelectionSet, const FName& SourceGroupName, const FName& TargetGroupName, TSet<int32>& OutSelectionSet);
+
+		/**
 		* Create a selection set that selects all members of a group. 
 		*/
 		static UE_API void SelectAllInGroupType(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName);
