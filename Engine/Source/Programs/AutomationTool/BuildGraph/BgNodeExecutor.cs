@@ -29,7 +29,6 @@ public abstract class BgNodeExecutor
 	/// <returns>Whether the node succeeded or not. Exiting with an exception will be caught and treated as a failure.</returns>
 	public abstract Task<bool> Execute(JobContext job, Dictionary<string, HashSet<FileReference>> tagNameToFileSet);
 }
-
 /// <summary>
 /// Implementation of <see cref="BgNodeExecutor"/> for graphs defined through XML syntax
 /// </summary>
@@ -349,5 +348,4 @@ internal class BgV2NodeExecutor(BgNode node) : BgNodeExecutor
 		return true;
 	}
 }
-
 
