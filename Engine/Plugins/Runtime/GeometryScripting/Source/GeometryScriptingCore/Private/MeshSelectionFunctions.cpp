@@ -1343,6 +1343,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ExpandMeshSelection
 	if (Selection.IsEmpty())
 	{
 		UE_LOGF(LogGeometry, Warning, "ExpandMeshSelectionToConnected: Initial Selection is Empty");
+		NewSelection.SetSelection(Selection);
 		return TargetMesh;
 	}
 	if (Selection.GetSelectionType() == EGeometryScriptMeshSelectionType::Vertices)
@@ -1446,6 +1447,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ExpandContractMeshS
 	if (Selection.IsEmpty())
 	{
 		UE_LOGF(LogGeometry, Warning, "ExpandContractMeshSelection: Initial Selection is Empty");
+		NewSelection.SetSelection(Selection);
 		return TargetMesh;
 	}
 	if (Iterations <= 0)
