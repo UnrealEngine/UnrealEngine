@@ -1158,26 +1158,34 @@ FText FText::FromString( const FAnsiString& String )
 
 FText FText::FromString( const FString& String )
 {
-	FText NewText = String.IsEmpty() ? FText::GetEmpty() : FText(CopyTemp(String));
+	const bool bIsEmpty = String.IsEmpty();
+	FText NewText = bIsEmpty ? FText::GetEmpty() : FText(CopyTemp(String));
 
 	if (!GIsEditor)
 	{
 		NewText.Flags |= ETextFlag::CultureInvariant;
 	}
-	NewText.Flags |= ETextFlag::InitializedFromString;
+	if (!bIsEmpty)
+	{
+		NewText.Flags |= ETextFlag::InitializedFromString;
+	}
 
 	return NewText;
 }
 
 FText FText::FromString( FString&& String )
 {
-	FText NewText = String.IsEmpty() ? FText::GetEmpty() : FText(MoveTemp(String));
+	const bool bIsEmpty = String.IsEmpty();
+	FText NewText = bIsEmpty ? FText::GetEmpty() : FText(MoveTemp(String));
 
 	if (!GIsEditor)
 	{
 		NewText.Flags |= ETextFlag::CultureInvariant;
 	}
-	NewText.Flags |= ETextFlag::InitializedFromString;
+	if (!bIsEmpty)
+	{
+		NewText.Flags |= ETextFlag::InitializedFromString;
+	}
 
 	return NewText;
 }
@@ -1189,39 +1197,51 @@ FText FText::FromString( const FUtf8String& String )
 
 FText FText::FromStringView(FAnsiStringView InString)
 {
-	FText NewText = InString.IsEmpty() ? FText::GetEmpty() : FText(FString(InString));
+	const bool bIsEmpty = InString.IsEmpty();
+	FText NewText = bIsEmpty ? FText::GetEmpty() : FText(FString(InString));
 
 	if (!GIsEditor)
 	{
 		NewText.Flags |= ETextFlag::CultureInvariant;
 	}
-	NewText.Flags |= ETextFlag::InitializedFromString;
+	if (!bIsEmpty)
+	{
+		NewText.Flags |= ETextFlag::InitializedFromString;
+	}
 
 	return NewText;
 }
 
 FText FText::FromStringView(FUtf8StringView InString)
 {
-	FText NewText = InString.IsEmpty() ? FText::GetEmpty() : FText(FString(InString));
+	const bool bIsEmpty = InString.IsEmpty();
+	FText NewText = bIsEmpty ? FText::GetEmpty() : FText(FString(InString));
 
 	if (!GIsEditor)
 	{
 		NewText.Flags |= ETextFlag::CultureInvariant;
 	}
-	NewText.Flags |= ETextFlag::InitializedFromString;
+	if (!bIsEmpty)
+	{
+		NewText.Flags |= ETextFlag::InitializedFromString;
+	}
 
 	return NewText;
 }
 
 FText FText::FromStringView(FWideStringView InString)
 {
-	FText NewText = InString.IsEmpty() ? FText::GetEmpty() : FText(FString(InString));
+	const bool bIsEmpty = InString.IsEmpty();
+	FText NewText = bIsEmpty ? FText::GetEmpty() : FText(FString(InString));
 
 	if (!GIsEditor)
 	{
 		NewText.Flags |= ETextFlag::CultureInvariant;
 	}
-	NewText.Flags |= ETextFlag::InitializedFromString;
+	if (!bIsEmpty)
+	{
+		NewText.Flags |= ETextFlag::InitializedFromString;
+	}
 
 	return NewText;
 }
