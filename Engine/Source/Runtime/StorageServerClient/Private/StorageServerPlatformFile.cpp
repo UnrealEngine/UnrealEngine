@@ -630,11 +630,14 @@ public:
 		}
 	}
 
-	void ReadCached(FStorageServerConnection* Connection, FIoChunkId FileChunkId, int64& FilePos, uint8*& Destination, int64& BytesToRead)
+	// On success, BytesToRead is expected to be zero.
+	// Non-zero BytesToRead indicate either a partial read (if it's smaller than the initial value) or complete
+	// read failure if it's unchanged. 
+	bool TryReadCached(FStorageServerConnection* Connection, FIoChunkId FileChunkId, int64& FilePos, uint8*& Destination, int64& BytesToRead)
 	{
 		if (BytesToRead == 0)
 		{
-			return;
+			return true;
 		}
 
 #if WITH_STORAGE_SERVER_STARTUP_FILE_CACHE
@@ -648,11 +651,10 @@ public:
 				BytesToRead -= BytesRead;
 				FilePos += BytesRead;
 				Destination += BytesRead;
-				return;
+				return BytesToRead == 0;
 			}
 		}
 #endif
-
 
 		// try to read existing data from cache
 		{
@@ -667,10 +669,9 @@ public:
 
 			if (BytesToRead == 0)
 			{
-				return;
+				return true;
 			}
 		}
-
 
 		// if request spans multiple blocks, satisfy all but last block without cache 
 		if (BlockOffset(FilePos) < BlockOffset(FilePos + BytesToRead))
@@ -681,11 +682,11 @@ public:
 			FilePos += BytesRead;
 			Destination += BytesRead;
 			BytesToRead -= BytesRead;
-		}
 
-		if (BytesToRead == 0)
-		{
-			return;
+			if (BytesToRead == 0)
+			{
+				return true;
+			}
 		}
 
 		// try to read last block from cache
@@ -697,9 +698,9 @@ public:
 			if (Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead))
 			{
 				STORAGESERVER_CACHEHIT(BytesRead);
-				if (ensure(BytesToRead == 0))
+				if (BytesToRead == 0)
 				{
-					return;
+					return true;
 				}
 			}
 
@@ -707,34 +708,25 @@ public:
 
 		// read and cache last block
 		// TODO try to avoid doing two requests for large reads 
+		TArray<uint8> TempBuffer; // allocating a temporary BlockSize buffer here for the read - one per parallel file access
+		TempBuffer.AddUninitialized(BlockSize);
+		int64 TempStart = BlockOffset(FilePos);
+
+		int64 BytesRead = SendReadMessage(Connection, TempBuffer.GetData(), FileChunkId, TempStart, TempBuffer.Num());
+		STORAGESERVER_CACHEMISS(BytesRead);
+
 		{
-			TArray<uint8> TempBuffer; // allocating a temporary BlockSize buffer here for the read - one per parallel file access
-			TempBuffer.AddUninitialized(BlockSize);
-			int64 TempStart = BlockOffset(FilePos);
+			UE::TScopeLock Lock(*this);
 
-			int64 BytesRead = SendReadMessage(Connection, TempBuffer.GetData(), FileChunkId, TempStart, TempBuffer.Num());
-			STORAGESERVER_CACHEMISS(BytesRead);
+			CacheEntry& Entry = FindOrAdd(FileChunkId);
+			Entry.Start = TempStart;
+			Entry.Buffer.SetNum(BytesRead);
+			FMemory::Memcpy(Entry.Buffer.GetData(), TempBuffer.GetData(), BytesRead);
 
-			{
-				UE::TScopeLock Lock(*this);
-
-				CacheEntry& Entry = FindOrAdd(FileChunkId);
-				Entry.Start = TempStart;
-				Entry.Buffer.SetNum(BytesRead);
-				FMemory::Memcpy(Entry.Buffer.GetData(), TempBuffer.GetData(), BytesRead);
-
-				if (ensure(Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead)))
-				{
-					if (ensure(BytesToRead == 0))
-					{
-						return;
-					}
-					// Failure; Cached some but not all bytes. Caller can detect the failure by checking (BytesToRead == 0)
-				}
-			}
+			Entry.TryReadFromCache(FilePos, Destination, BytesToRead, BytesRead);
 		}
 
-		// Failure; Could not cache all bytes. Caller can detect the failure by checking (BytesToRead == 0)
+		return BytesToRead == 0;
 	}
 
 private:
@@ -837,12 +829,18 @@ public:
 
 		uint8* DestinationPtr = Destination;
 		int64 BytesRemaining = BytesToRead;
-		Cache.ReadCached(Owner.Connection.Get(), FileChunkId, /*out*/FilePos, /*out*/DestinationPtr, /*out*/BytesRemaining);
+		Cache.TryReadCached(Owner.Connection.Get(), FileChunkId, /*out*/FilePos, /*out*/DestinationPtr, /*out*/BytesRemaining);
 		int64 BytesRead = (BytesToRead - BytesRemaining);
 
 		TRACE_PLATFORMFILE_END_READ(Destination, BytesRead);
-		
-		return BytesRemaining == 0;
+
+		if (BytesRemaining != 0)
+		{
+			UE_LOGF(LogStorageServerPlatformFile, Warning, "Could not read from existing file: %ls. Expected to read: %lld bytes, actually read: %lld bytes. File might be corrupted.", *Filename, BytesToRead, BytesRead);
+			return false;
+		}
+
+		return true;
 	}
 
 	virtual bool ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset)
