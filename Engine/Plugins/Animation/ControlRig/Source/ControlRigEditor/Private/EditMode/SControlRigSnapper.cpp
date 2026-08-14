@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditMode/SControlRigSnapper.h"
+#include "ControlRigEditorStyle.h"
 #include "EditMode/SComponentPickerPopup.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -27,6 +28,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Tools/ControlRigSnapSettings.h"
@@ -136,6 +138,40 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 						]
 
 					]
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							[
+								SNew(STextBlock)
+								.Visibility(EVisibility::Hidden)
+								.Text(LOCTEXT("Parent", "Parent"))
+							]
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							[
+								SNew(SButton)
+								.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								.IsEnabled(this, &SControlRigSnapper::CanSwapChildrenAndParent)
+								.ToolTipText_Lambda([this]()
+									{
+										return CanSwapChildrenAndParent()
+											? LOCTEXT("SwapChildrenAndParentTooltip", "Swap the child and parent selections. When there are multiple children, the last child is swapped with the parent.")
+											: LOCTEXT("SwapChildrenAndParentDisabledTooltip", "Select both a child and a parent to swap them.");
+									})
+								.OnClicked(this, &SControlRigSnapper::OnSwapChildrenAndParentClicked)
+								[
+									SNew(SImage)
+									.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.Constraints.Swap"))
+									.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+							]
+						]
 					+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.VAlign(VAlign_Center)
@@ -332,6 +368,96 @@ FText SControlRigSnapper::GetParentToSnapText()
 	return LOCTEXT("World", "World");
 }
 
+
+static bool RemoveLastPicked(FControlRigSnapperSelection& InOutSelection, FControlRigSnapperSelection& OutRemoved)
+{
+	for (int32 ActorIndex = InOutSelection.Actors.Num() - 1; ActorIndex >= 0; --ActorIndex)
+	{
+		if (InOutSelection.Actors[ActorIndex].Actor.IsValid())
+		{
+			OutRemoved.Actors.Add(InOutSelection.Actors[ActorIndex]);
+			InOutSelection.Actors.RemoveAt(ActorIndex);
+			return true;
+		}
+	}
+
+	for (int32 ControlRigIndex = InOutSelection.ControlRigs.Num() - 1; ControlRigIndex >= 0; --ControlRigIndex)
+	{
+		FControlRigForWorldTransforms& ControlRigAndSelection = InOutSelection.ControlRigs[ControlRigIndex];
+		if (ControlRigAndSelection.ControlRig.IsValid() && ControlRigAndSelection.ControlNames.Num() > 0)
+		{
+			FControlRigForWorldTransforms RemovedControlRig;
+			RemovedControlRig.ControlRig = ControlRigAndSelection.ControlRig;
+			RemovedControlRig.ControlNames.Add(ControlRigAndSelection.ControlNames.Last());
+			OutRemoved.ControlRigs.Add(MoveTemp(RemovedControlRig));
+
+			ControlRigAndSelection.ControlNames.Pop();
+			if (ControlRigAndSelection.ControlNames.Num() == 0)
+			{
+				InOutSelection.ControlRigs.RemoveAt(ControlRigIndex);
+			}
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void AppendSelection(FControlRigSnapperSelection& InOutSelection, const FControlRigSnapperSelection& InSelection)
+{
+	for (const FActorForWorldTransforms& ActorSelection : InSelection.Actors)
+	{
+		if (ActorSelection.Actor.IsValid())
+		{
+			InOutSelection.Actors.AddUnique(ActorSelection);
+		}
+	}
+
+	for (const FControlRigForWorldTransforms& ControlRigAndSelection : InSelection.ControlRigs)
+	{
+		if (ControlRigAndSelection.ControlRig.IsValid() == false || ControlRigAndSelection.ControlNames.Num() == 0)
+		{
+			continue;
+		}
+
+		FControlRigForWorldTransforms* ExistingControlRig = InOutSelection.ControlRigs.FindByPredicate(
+			[&ControlRigAndSelection](const FControlRigForWorldTransforms& InExistingControlRig)
+			{
+				return InExistingControlRig.ControlRig == ControlRigAndSelection.ControlRig;
+			});
+
+		if (ExistingControlRig)
+		{
+			for (const FName& ControlName : ControlRigAndSelection.ControlNames)
+			{
+				ExistingControlRig->ControlNames.AddUnique(ControlName);
+			}
+		}
+		else
+		{
+			InOutSelection.ControlRigs.Add(ControlRigAndSelection);
+		}
+	}
+}
+
+bool SControlRigSnapper::CanSwapChildrenAndParent() const
+{
+	return ActorToSnap.IsValid() && ParentToSnap.IsValid();
+}
+
+FReply SControlRigSnapper::OnSwapChildrenAndParentClicked()
+{
+	if (CanSwapChildrenAndParent())
+	{
+		FControlRigSnapperSelection NewParent;
+		if (RemoveLastPicked(ActorToSnap, NewParent))
+		{
+			AppendSelection(ActorToSnap, ParentToSnap);
+			ParentToSnap = MoveTemp(NewParent);
+		}
+	}
+	return FReply::Handled();
+}
 
 FReply SControlRigSnapper::OnStartFrameClicked()
 {
