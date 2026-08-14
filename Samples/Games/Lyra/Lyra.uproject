@@ -378,6 +378,7 @@
 		{
 			"Name": "PlayerInputDebugger",
 			"Enabled": true,
+			"Optional": true,
 			"TargetAllowList": [
 				"Editor",
 				"Client",
@@ -390,6 +391,13 @@
 		{
 			"Name": "PlatformDLC",
 			"Enabled": true
+		},
+		{
+			"Name": "ModelContextProtocol",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
 		},
 		{
 			"Name": "SemanticSearch",
