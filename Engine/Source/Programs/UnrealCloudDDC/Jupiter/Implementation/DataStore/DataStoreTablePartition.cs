@@ -661,7 +661,14 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		return true;
 	}
 
-	private async Task HydratePartitionAsync(bool incremental = false, CancellationToken cancellationToken = default(CancellationToken))
+	/// <param name="incremental">Resume from where this partition last read instead of replaying the whole log.</param>
+	/// <param name="announcedSegment">
+	/// The segment an incremental hydration was triggered for, if any. The replay starts no later than this segment, so
+	/// it can only pull the start point back - an announced segment newer than where we last read changes nothing,
+	/// because that replay already reaches it.
+	/// </param>
+	/// <param name="cancellationToken"></param>
+	private async Task HydratePartitionAsync(bool incremental = false, DataStoreSegmentId? announcedSegment = null, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		long startTimestamp = Stopwatch.GetTimestamp();
 		long mergesBefore = _store.MergeCount;
@@ -673,6 +680,18 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		try
 		{
 			DataStoreSegmentId? startSegment = incremental ? _lastHydratedSegment : null;
+			if (incremental && announcedSegment != null && startSegment != null && announcedSegment.Value.CompareTo(startSegment.Value) < 0)
+			{
+				// The announced segment is the whole reason this hydration runs, and the replay starts at the segment it
+				// is given and covers everything newer. Segment ids only have second granularity and come from other
+				// pods, so an announced segment can sort older than where we last read - starting from
+				// _lastHydratedSegment would then skip exactly the segment we were told to pick up. Clamp back to
+				// whichever of the two is older; re-reading entries we have already applied is idempotent.
+				// A null _lastHydratedSegment is already the oldest possible start - it replays the entire log - so it
+				// is deliberately left alone rather than narrowed to the announced segment.
+				startSegment = announcedSegment;
+			}
+
 			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
 			{
 				if (cancellationToken.IsCancellationRequested)
@@ -991,7 +1010,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 	}
 
-	public async Task IncrementallyHydrateAsync(DataStoreSegmentId _, CancellationToken cancellationToken)
+	public async Task IncrementallyHydrateAsync(DataStoreSegmentId newSegment, CancellationToken cancellationToken)
 	{
 		bool hydrationHappened = await EnsureHydrationAsync(cancellationToken);
 		if (hydrationHappened)
@@ -1000,8 +1019,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			return;
 		}
 
-		// Hydrate the new segment
-		// We are not passing in the new segment as we need to hydrate everything up to it and its unlikely we have a newer segment that we wouldn't want to hydrate
-		await HydratePartitionAsync(incremental: true, cancellationToken);
+		// Hydrate everything from where we last read onwards, which normally already covers the announced segment. It is
+		// passed in only to pull that starting point back if it turns out to be older, never to narrow the replay down
+		// to itself - any other segment written since we last hydrated has to come along too.
+		await HydratePartitionAsync(incremental: true, announcedSegment: newSegment, cancellationToken: cancellationToken);
 	}
 }

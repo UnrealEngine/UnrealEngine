@@ -1,0 +1,288 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Jupiter.DataStore;
+using Jupiter.Implementation;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+
+namespace Jupiter.Tests.Unit
+{
+	/// <summary>
+	/// Covers the order <see cref="FilesystemDataStoreTableLog.GetEntriesAsync"/> yields log entries in, and which
+	/// segments it covers when resuming from a given one. Since the record stores a partition applies these entries to
+	/// overwrite unconditionally, that order is what decides which value for a key ends up resident - so these tests
+	/// drive the log directly and stand in for the partition with a local last-write-wins apply step.
+	/// The partition side of the resume (the announced-segment clamp in DataStoreTablePartition) is NOT covered here:
+	/// building a partition needs the TestServer harness the functional DataStore tests use, which cannot run on WSL.
+	/// </summary>
+	[TestClass]
+	public class FilesystemDataStoreTableLogTest
+	{
+		private string _rootDir = null!;
+
+		[TestInitialize]
+		public void Setup()
+		{
+			_rootDir = Directory.CreateTempSubdirectory("jupiter-tablelog-").FullName;
+		}
+
+		[TestCleanup]
+		public void Cleanup()
+		{
+			try
+			{
+				Directory.Delete(_rootDir, recursive: true);
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+				// a leftover temp directory is not worth failing a test over - and a still locked or read only file in
+				// there surfaces as UnauthorizedAccessException, which does not derive from IOException
+			}
+		}
+
+		[TestMethod]
+		public async Task SegmentsAreReplayedOldestFirstAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId first = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId second = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+			DataStoreSegmentId third = await WriteSegmentAsync(log, (MakeKey(2), MakePayload(2)));
+
+			// Segment ids carry a per-process serial that is incremented on every id, so ids minted inside the same
+			// second are distinct rather than collapsing into one segment file, and they still compare in the order they
+			// were created. Both halves are what every test in this file relies on, so assert them outright.
+			Assert.AreEqual(3, new HashSet<DataStoreSegmentId> { first, second, third }.Count, "segments written back to back must still get distinct ids");
+			Assert.IsTrue(first.CompareTo(second) < 0, "segment ids must sort in the order they were created");
+			Assert.IsTrue(second.CompareTo(third) < 0, "segment ids must sort in the order they were created");
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+
+			Assert.AreEqual(3, entries.Count);
+			Assert.AreEqual(first, entries[0].Segment, "the oldest segment must be replayed first");
+			Assert.AreEqual(second, entries[1].Segment);
+			Assert.AreEqual(third, entries[2].Segment, "the newest segment must be replayed last");
+		}
+
+		[TestMethod]
+		public async Task NewestValueForAKeyWinsAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStorePartitionKey key = MakeKey(0);
+			await WriteSegmentAsync(log, (key, MakePayload(1)));
+			await WriteSegmentAsync(log, (key, MakePayload(2)));
+			await WriteSegmentAsync(log, (key, MakePayload(3)));
+
+			// replay the log the way a partition does - overwrite unconditionally, last one applied wins
+			Dictionary<DataStorePartitionKey, byte[]> resident = await ReplayAsync(log);
+
+			Assert.AreEqual(1, resident.Count);
+			CollectionAssert.AreEqual(MakePayload(3), resident[key], "the newest write for the key must be the resident one");
+		}
+
+		[TestMethod]
+		public async Task DeleteInNewerSegmentIsNotResurrectedAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStorePartitionKey deletedKey = MakeKey(0);
+			DataStorePartitionKey survivingKey = MakeKey(1);
+
+			await WriteSegmentAsync(log, (deletedKey, MakePayload(1)), (survivingKey, MakePayload(2)));
+			// a tombstone is an entry with an empty payload
+			await WriteSegmentAsync(log, (deletedKey, Array.Empty<byte>()));
+
+			Dictionary<DataStorePartitionKey, byte[]> resident = await ReplayAsync(log);
+
+			Assert.IsFalse(resident.ContainsKey(deletedKey), "the delete was undone by the older write for the same key");
+			Assert.IsTrue(resident.ContainsKey(survivingKey));
+		}
+
+		[TestMethod]
+		public async Task DeleteAsTheLastEntryOfASegmentIsReplayedAsync()
+		{
+			// A tombstone is exactly the minimum entry size, so a delete written as the last entry of a segment used to
+			// be left behind in the reader's partial-read buffer and never yielded at all.
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStorePartitionKey deletedKey = MakeKey(0);
+			await WriteSegmentAsync(log, (deletedKey, MakePayload(1)), (MakeKey(1), MakePayload(2)));
+			await WriteSegmentAsync(log, (MakeKey(2), MakePayload(3)), (deletedKey, Array.Empty<byte>()));
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(4, entries.Count, "the trailing tombstone was dropped by the reader");
+			Assert.AreEqual(0, entries[3].Payload.Length, "the last entry replayed should be the tombstone");
+
+			Dictionary<DataStorePartitionKey, byte[]> resident = await ReplayAsync(log);
+			Assert.IsFalse(resident.ContainsKey(deletedKey));
+		}
+
+		[TestMethod]
+		public async Task IncrementalReplayCoversTheStartSegmentAndEverythingNewerAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId second = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+			DataStoreSegmentId third = await WriteSegmentAsync(log, (MakeKey(2), MakePayload(2)));
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, startSegment: second);
+
+			// the start segment is replayed again (applying an entry twice is idempotent) along with everything newer
+			Assert.AreEqual(2, entries.Count);
+			Assert.AreEqual(second, entries[0].Segment);
+			Assert.AreEqual(third, entries[1].Segment);
+		}
+
+		[TestMethod]
+		public async Task IncrementalReplayFromACollectedSegmentReplaysEverythingAsync()
+		{
+			// Garbage collection removes the oldest segments first, which is exactly where an incremental hydration
+			// resumes from. If the start segment cannot be found we have no idea what has already been applied, so the
+			// only safe answer is to replay the whole log rather than yield nothing.
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId collected = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId second = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+			DataStoreSegmentId third = await WriteSegmentAsync(log, (MakeKey(2), MakePayload(2)));
+
+			string collectedPath = Path.Combine(log.GetStateDirectory().FullName, collected + ".bulk");
+			// File.Delete is happy to do nothing for a path that does not exist, which would leave this test asserting
+			// against a precondition that never held
+			Assert.IsTrue(File.Exists(collectedPath), $"no segment file at {collectedPath} - the on disk naming has changed and this test is no longer deleting a segment");
+			File.Delete(collectedPath);
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, startSegment: collected);
+
+			Assert.AreEqual(2, entries.Count, "a collected start segment must not silently swallow the whole replay");
+			Assert.AreEqual(second, entries[0].Segment);
+			Assert.AreEqual(third, entries[1].Segment);
+		}
+
+		[TestMethod]
+		public async Task IncrementalReplayFromAnUnknownSegmentReplaysEverythingAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId unknown = DataStoreSegmentId.NewId();
+			DataStoreSegmentId first = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId second = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, startSegment: unknown);
+
+			Assert.AreEqual(2, entries.Count);
+			Assert.AreEqual(first, entries[0].Segment);
+			Assert.AreEqual(second, entries[1].Segment);
+		}
+
+		private FilesystemDataStoreTableLog CreateLog()
+		{
+			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir };
+			IOptionsMonitor<DataStoreSettings> settingsMonitor = Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == settings);
+			IOptionsMonitor<GCSettings> gcSettingsMonitor = Mock.Of<IOptionsMonitor<GCSettings>>(m => m.CurrentValue == new GCSettings());
+
+			return new FilesystemDataStoreTableLog(settingsMonitor, gcSettingsMonitor, new NullDataStoreObjectStore(), NullLogger<FilesystemDataStoreTableLog>.Instance, new KeyspaceId("test"), TableType.Ref, "testprefix");
+		}
+
+		/// <summary>
+		/// Writes the entries into the currently open segment and closes it, returning the id of the segment written.
+		/// </summary>
+		private static async Task<DataStoreSegmentId> WriteSegmentAsync(FilesystemDataStoreTableLog log, params (DataStorePartitionKey Key, byte[] Payload)[] entries)
+		{
+			DataStoreSegmentId segmentId = log.SegmentId;
+			foreach ((DataStorePartitionKey key, byte[] payload) in entries)
+			{
+				await log.InsertAsync(key, payload);
+			}
+
+			await log.FlushAsync();
+			return segmentId;
+		}
+
+		private static async Task<List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)>> ReadEntriesAsync(FilesystemDataStoreTableLog log, DataStoreSegmentId? startSegment = null)
+		{
+			List<(DataStoreSegmentId, DataStorePartitionKey, byte[])> entries = new List<(DataStoreSegmentId, DataStorePartitionKey, byte[])>();
+			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] payload) in log.GetEntriesAsync(startSegment))
+			{
+				entries.Add((segmentId, key, payload));
+			}
+
+			return entries;
+		}
+
+		/// <summary>
+		/// Replays the log the way a partition does: take every entry in the order it is yielded and apply it over
+		/// whatever is already resident for that key - an empty payload is a tombstone and removes the key, anything
+		/// else overwrites it. So the last entry yielded for a key is the one that decides its fate.
+		/// </summary>
+		private static async Task<Dictionary<DataStorePartitionKey, byte[]>> ReplayAsync(FilesystemDataStoreTableLog log, DataStoreSegmentId? startSegment = null)
+		{
+			Dictionary<DataStorePartitionKey, byte[]> resident = new Dictionary<DataStorePartitionKey, byte[]>();
+			foreach ((DataStoreSegmentId _, DataStorePartitionKey key, byte[] payload) in await ReadEntriesAsync(log, startSegment))
+			{
+				if (payload.Length == 0)
+				{
+					resident.Remove(key);
+				}
+				else
+				{
+					resident[key] = payload;
+				}
+			}
+
+			return resident;
+		}
+
+		private static DataStorePartitionKey MakeKey(int index)
+		{
+			byte[] bytes = new byte[20];
+			new Random((index * 2) + 1).NextBytes(bytes);
+			// embed the index so keys are unique regardless of RNG collisions
+			bytes[16] = (byte)(index >> 24);
+			bytes[17] = (byte)(index >> 16);
+			bytes[18] = (byte)(index >> 8);
+			bytes[19] = (byte)index;
+			return new DataStorePartitionKey(bytes);
+		}
+
+		private static byte[] MakePayload(int index)
+		{
+			// deterministic and never empty - an empty payload is a tombstone
+			Random rng = new Random((index * 2) + 2);
+			byte[] payload = new byte[rng.Next(1, 200)];
+			rng.NextBytes(payload);
+			return payload;
+		}
+
+		/// <summary>
+		/// The table log only reaches the object store to back segments up and to reconcile them, neither of which the
+		/// replay path under test does, so every call here is a no-op.
+		/// </summary>
+		private sealed class NullDataStoreObjectStore : IDataStoreObjectStore
+		{
+			public Task PutFileAsync(KeyspaceId keyspace, FileInfo localPath, string remotePath, CancellationToken cancellationToken) => Task.CompletedTask;
+
+			public IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, CancellationToken cancellationToken) => EmptyAsync<(KeyspaceId, string)>();
+
+			public Task<bool> GetFileAsync(KeyspaceId keyspace, string remotePath, FileInfo localFile, CancellationToken token) => Task.FromResult(false);
+
+			public IAsyncEnumerable<DataStoreFile> EnumerateFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken) => EmptyAsync<DataStoreFile>();
+
+			public Task DeleteFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken) => Task.CompletedTask;
+
+			private static async IAsyncEnumerable<T> EmptyAsync<T>()
+			{
+				await Task.CompletedTask;
+				yield break;
+			}
+		}
+	}
+}

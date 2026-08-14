@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -130,18 +129,34 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			knownGenerations[segmentId] = fullpath;
 		}
 
-		bool foundStartGeneration = false;
-		foreach (KeyValuePair<DataStoreSegmentId, string> pair in knownGenerations.OrderByDescending(pair => pair.Key))
+		// Replay the segments oldest first.
+		// Segment ids are only an approximation of write order: the timestamp they carry has second granularity and ties
+		// are broken by a per-process serial, so two segments written by different pods within the same second can sort
+		// either way round. That is inherent to the id and unchanged by this ordering - what this does guarantee is that
+		// a segment written a second or more after another is applied after it, which is the case that decides which
+		// value for a key survives in practice.
+		List<DataStoreSegmentId> orderedSegments = new List<DataStoreSegmentId>(knownGenerations.Keys);
+		orderedSegments.Sort();
+
+		int startIndex = 0;
+		if (startSegment != null)
 		{
-			if (startSegment != null && !foundStartGeneration && !pair.Key.Equals(startSegment))
+			startIndex = orderedSegments.IndexOf(startSegment.Value);
+			if (startIndex == -1)
 			{
-				// Ignore each generation until we find the selected start generation
-				continue;
+				// The segment we last read is gone - most likely garbage collected, as GC removes the oldest segments
+				// first. We have no way to tell which entries have already been applied, so replay everything rather
+				// than yielding nothing at all.
+				_logger.LogInformation("Start segment {StartSegment} no longer exists for table {Type} {Keyspace} {Prefix}, replaying all {SegmentCount} segments instead", startSegment.Value, _type, _keyspaceId, _prefix, orderedSegments.Count);
+				startIndex = 0;
 			}
 
-			foundStartGeneration = true;
+			// note that the start segment itself is replayed again, applying an entry twice is idempotent
+		}
 
-			DataStoreSegmentId segmentId = pair.Key;
+		for (int segmentIndex = startIndex; segmentIndex < orderedSegments.Count; segmentIndex++)
+		{
+			DataStoreSegmentId segmentId = orderedSegments[segmentIndex];
 
 			const int BufferSize = 4096;
 			FileStream? fs;
@@ -149,7 +164,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			try
 			{
 #pragma warning disable CA2000
-				fs = new FileStream(pair.Value, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+				fs = new FileStream(knownGenerations[segmentId], FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
 #pragma warning restore CA2000
 			}
 			catch (IOException)

@@ -89,8 +89,11 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 		// make sure its version 2
 		Debug.Assert(header.Version == 2);
 
-		// we need at least 24 bytes to be sure we have enough space to fit the key and the payload length int
-		const int NeededBytesRemaining = 24;
+		// The smallest entry is 24 bytes - a 20 byte key plus the 4 byte payload length, with an empty payload (a
+		// tombstone) - so 23 bytes is the most that can be left without a complete entry being present. 
+          // Requiring more than 24 here used to leave a trailing tombstone in the saved
+		// buffer forever, silently resurrecting a deleted record on every replay.
+		const int LargestIncompleteEntrySize = 23;
 
 		// double buffered read all bytes of the stream, enqueuing objects as we find them
 		ConcurrentQueue<(DataStorePartitionKey, byte[])> objects = new ConcurrentQueue<(DataStorePartitionKey, byte[])>(); 
@@ -129,7 +132,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 				bytesRemaining -= bytesFromNewMemory;
 			}
 
-			while (bytesRemaining > NeededBytesRemaining)
+			while (bytesRemaining > LargestIncompleteEntrySize)
 			{
 				MemoryReader reader = new MemoryReader(mem);
 				DataStorePartitionKey key = new DataStorePartitionKey(reader.ReadFixedLengthBytes(20));
