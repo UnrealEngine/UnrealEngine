@@ -56,6 +56,13 @@ namespace Chaos
 		FAutoConsoleVariableRef CVarChaos_Collision_CullDistanceReferenceSize(TEXT("p.Chaos.Collision.CullDistanceReferenceSize"), Chaos_Collision_CullDistanceScaleInverseSize, TEXT(""));
 		FAutoConsoleVariableRef CVarChaos_Collision_MinCullDistanecScale(TEXT("p.Chaos.Collision.MinCullDistanceScale"), Chaos_Collision_MinCullDistanceScale, TEXT(""));
 
+		// Only apply continuous detection to where one body is static or kinematic, so a pair of rigid bodies is never swept at any speed.
+		bool bChaos_Collision_CCD_RequireStaticOrKinematic = false;
+		FAutoConsoleVariableRef CVarChaos_Collision_CCD_RequireStaticOrKinematic(
+			TEXT("p.Chaos.Collision.CCD.RequireStaticOrKinematic"),
+			bChaos_Collision_CCD_RequireStaticOrKinematic,
+			TEXT("When true, a pair is only eligible for continuous detection if one of the two bodies is static or kinematic. False is the shipped behaviour, where either body enabling CCD is enough."));
+
 		// Whether we support the pre-flattened shape pair list which optimizes the common midphase case of collision between particles 
 		// with only a small number implicit objects each. If so, how many shape pairs do we allow before switching to the generic version?
 		bool bChaos_Collision_MidPhase_EnableShapePairs = true;
@@ -923,7 +930,9 @@ namespace Chaos
 		//
 		// bIsCCDActive is reset to bIsCCD each frame, but can be overridden
 		// by modifiers.
-		const bool bIsCCD = Context.GetSettings().bAllowCCD && (P0->CCDEnabled() || P1->CCDEnabled());
+		// IsDynamic() covers sleeping bodies, which count as rigid for this test.
+		const bool bPairAllowsCCD = !CVars::bChaos_Collision_CCD_RequireStaticOrKinematic || !(P0->IsDynamic() && P1->IsDynamic());
+		const bool bIsCCD = Context.GetSettings().bAllowCCD && (P0->CCDEnabled() || P1->CCDEnabled()) && bPairAllowsCCD;
 		Flags.bIsCCD = bIsCCD;
 		Flags.bIsCCDActive = bIsCCD;
 
