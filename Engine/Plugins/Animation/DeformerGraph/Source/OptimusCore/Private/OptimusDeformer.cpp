@@ -3495,20 +3495,25 @@ void UOptimusDeformer::PostLoad()
 	Resources->Descriptions.RemoveAllSwap([](const TObjectPtr<UOptimusResourceDescription>& Value) { return Value == nullptr; });
 	Variables->Descriptions.RemoveAllSwap([](const TObjectPtr<UOptimusVariableDescription>& Value) { return Value == nullptr; });
 
-	// Fixup any class objects with invalid parents.
-	TArray<UObject*> Objects;
-	GetObjectsWithOuter(this, Objects, EGetObjectsFlags::None);
+#if WITH_EDITOR
+	FOptimusObjectVersion::Type ObjectVersion = static_cast<FOptimusObjectVersion::Type>(GetLinkerCustomVersion(FOptimusObjectVersion::GUID));
 
-	for (UObject* Object : Objects)
+	if (ObjectVersion < FOptimusObjectVersion::PropertyBagValueContainer)
 	{
-		if (UClass* ClassObject = Cast<UClass>(Object))
+		// Fixup any class objects with invalid parents, hoisting them up to the package so that
+		// PostLoadRemoveDeprecatedValueContainerGeneratorClass below can find and retire them.
+		TArray<UObject*> Objects;
+		GetObjectsWithOuter(this, Objects, EGetObjectsFlags::None);
+
+		for (UObject* Object : Objects)
 		{
-			Optimus::RenameObject(ClassObject, nullptr, GetPackage());
+			if (UClass* ClassObject = Cast<UClass>(Object))
+			{
+				Optimus::RenameObject(ClassObject, nullptr, GetPackage());
+			}
 		}
 	}
 
-#if WITH_EDITOR
-	FOptimusObjectVersion::Type ObjectVersion = static_cast<FOptimusObjectVersion::Type>(GetLinkerCustomVersion(FOptimusObjectVersion::GUID));
 	if (ObjectVersion < FOptimusObjectVersion::ReparentResourcesAndVariables)
 	{
 		// Move any resource or variable descriptor owned by this deformer to their own container.
