@@ -429,6 +429,21 @@ namespace UnrealBuildTool
 			return CreateCacheBucket(strings);
 		}
 
+		static string GetBranchCacheKey(ReadOnlyTargetRules target)
+		{
+			if (String.IsNullOrEmpty(target.Version.BranchName))
+			{
+				return String.Empty;
+			}
+
+			// This is a bit ugly but this bucket is very common and has lots of traffic so we want to split it up per branch
+			// We don't want to make unique buckets for every branch because that would create a permutation explosion ending up with thousands of buckets
+			return target.Platform == UnrealTargetPlatform.Win64
+				&& target.Configuration == UnrealTargetConfiguration.Development
+				&& target.LinkType == TargetLinkType.Modular
+				&& target.Type == TargetType.Editor ? target.Version.BranchName : String.Empty;
+		}
+
 		/// <summary>
 		/// Calculates hash bucket based on target and compile environment
 		/// </summary>
@@ -442,10 +457,12 @@ namespace UnrealBuildTool
 				return default;
 			}
 			IEnumerable<string> strings = [
+				GetBranchCacheKey(target),
 				GetTargetCacheKey(target),
 				compileEnvironment.Platform.ToString(), // Platform
 				compileEnvironment.Configuration.ToString(), // Configuration
 				target.LinkType.ToString(), // Modular or monolithic (we want this for compiles too in order to end up in same bucket
+				target.Type.ToString(), // Game, Editor, Client, Server or Program
 				!compileEnvironment.Architectures.bIsMultiArch ? compileEnvironment.Architecture.ToString() : compileEnvironment.Architectures.ToString(), // arm64 or x64
 				target.StaticAnalyzer != StaticAnalyzer.None && !compileEnvironment.bDisableStaticAnalysis ? target.StaticAnalyzer.ToString() : String.Empty, // If static analyzer
 				compileEnvironment.RootPaths.bUseVfs ? "VFS" : String.Empty,
@@ -489,10 +506,12 @@ namespace UnrealBuildTool
 			}
 
 			IEnumerable<string> strings = [
+				GetBranchCacheKey(target),
 				GetTargetCacheKey(target),
 				linkEnvironment.Platform.ToString(), // Platform
 				linkEnvironment.Configuration.ToString(), // Configuration
 				target.LinkType.ToString(), // Modular or monolithic
+				target.Type.ToString(), // Game, Editor, Client, Server or Program
 				!linkEnvironment.Architectures.bIsMultiArch ? linkEnvironment.Architecture.ToString() : linkEnvironment.Architectures.ToString(), // arm64 or x64
 				linkEnvironment.RootPaths.bUseVfs ? "VFS" : String.Empty,
 				target.bUseAutoRTFMCompiler ? "AUTORTFM" : String.Empty, // AutoRTFM
