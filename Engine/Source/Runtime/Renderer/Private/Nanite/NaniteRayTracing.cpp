@@ -688,7 +688,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC>, RWBLASBuildBuffer)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRayTracingASCacheMetadata>, RWBLASCacheMetadata)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheMetadata>, BLASCacheMetadata)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASCountBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
@@ -809,8 +809,9 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASCacheRequest)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRayTracingASCacheMetadata>, RWBLASCacheMetadata)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
 			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
@@ -3739,7 +3740,7 @@ namespace Nanite
 			PassParameters->RWBLASBuildBuffer = GraphBuilder.CreateUAV(BLASBuildBuffer);
 
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
-			PassParameters->RWBLASCacheMetadata = GraphBuilder.CreateUAV(BLASCacheMetadataBufferRDG);
+			PassParameters->BLASCacheMetadata = GraphBuilder.CreateSRV(BLASCacheMetadataBufferRDG);
 			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 			PassParameters->RWBLASCountBuffer = GraphBuilder.CreateUAV(BLASCountBuffer);
 
@@ -3905,8 +3906,9 @@ namespace Nanite
 				PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
 				PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 				PassParameters->RWBLASCacheRequest = GraphBuilder.CreateUAV(BLASCacheRequestBuffer);
-				PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
 				PassParameters->RWBLASCacheMetadata = GraphBuilder.CreateUAV(BLASCacheMetadataBufferRDG);
+				PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
+				PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
 				PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 
 				FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
