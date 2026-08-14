@@ -77,13 +77,21 @@
     defined(VK_EXT_calibrated_timestamps) && \
     defined(VK_EXT_descriptor_buffer) && \
     defined(VK_EXT_descriptor_indexing) && \
+    defined(VK_EXT_dynamic_rendering_unused_attachments) && \
+    defined(VK_EXT_extended_dynamic_state) && \
+    defined(VK_EXT_extended_dynamic_state2) && \
+    defined(VK_EXT_extended_dynamic_state3) && \
     defined(VK_EXT_mesh_shader) && \
     defined(VK_EXT_mutable_descriptor_type) && \
     defined(VK_EXT_scalar_block_layout) && \
     defined(VK_EXT_shader_image_atomic_int64) && \
+    defined(VK_EXT_vertex_input_dynamic_state) && \
     defined(VK_KHR_buffer_device_address) && \
     defined(VK_KHR_compute_shader_derivatives) && \
+    defined(VK_KHR_dynamic_rendering) && \
+    defined(VK_KHR_dynamic_rendering_local_read) && \
     defined(VK_KHR_maintenance4) && \
+    defined(VK_KHR_maintenance5) && \
     defined(VK_KHR_pipeline_library) && \
     defined(VK_KHR_push_descriptor) && \
     defined(VK_KHR_separate_depth_stencil_layouts) && \
@@ -100,17 +108,25 @@
     defined(VK_EXT_calibrated_timestamps) && \
     defined(VK_EXT_descriptor_buffer) && \
     defined(VK_EXT_descriptor_indexing) && \
+    defined(VK_EXT_dynamic_rendering_unused_attachments) && \
+    defined(VK_EXT_extended_dynamic_state) && \
+    defined(VK_EXT_extended_dynamic_state2) && \
+    defined(VK_EXT_extended_dynamic_state3) && \
     defined(VK_EXT_host_query_reset) && \
     defined(VK_EXT_mesh_shader) && \
     defined(VK_EXT_mutable_descriptor_type) && \
     defined(VK_EXT_scalar_block_layout) && \
     defined(VK_EXT_scalar_block_layout) && \
     defined(VK_EXT_shader_image_atomic_int64) && \
+    defined(VK_EXT_vertex_input_dynamic_state) && \
     defined(VK_KHR_acceleration_structure) && \
     defined(VK_KHR_buffer_device_address) && \
     defined(VK_KHR_compute_shader_derivatives) && \
     defined(VK_KHR_deferred_host_operations) && \
+    defined(VK_KHR_dynamic_rendering) && \
+    defined(VK_KHR_dynamic_rendering_local_read) && \
     defined(VK_KHR_maintenance4) && \
+    defined(VK_KHR_maintenance5) && \
     defined(VK_KHR_pipeline_library) && \
     defined(VK_KHR_push_descriptor) && \
     defined(VK_KHR_ray_query) && \
@@ -1572,6 +1588,14 @@ static const VkStructureType featureStructTypes[] = {
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT,
@@ -1592,13 +1616,21 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MESH_SHADER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_MAINTENANCE_5_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME, 1 },
@@ -1637,6 +1669,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* s = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     s->maintenance4 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* s = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    s->maintenance5 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRendering = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRenderingLocalRead = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* s = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    s->dynamicRenderingUnusedAttachments = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState2 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState3AlphaToCoverageEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEquation = VK_TRUE;
+                    s->extendedDynamicState3ColorWriteMask = VK_TRUE;
+                    s->extendedDynamicState3PolygonMode = VK_TRUE;
+                    s->extendedDynamicState3RasterizationSamples = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->vertexInputDynamicState = VK_TRUE;
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* s = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -1704,6 +1773,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* prettify_VkPhysicalDeviceMaintenance4Features = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance4Features::maintenance4 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* prettify_VkPhysicalDeviceMaintenance5Features = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance5Features::maintenance5 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingFeaturesKHR::dynamicRendering == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR::dynamicRenderingLocalRead == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT::dynamicRenderingUnusedAttachments == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicStateFeaturesEXT::extendedDynamicState == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState2FeaturesEXT::extendedDynamicState2 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3AlphaToCoverageEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEquation == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorWriteMask == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3PolygonMode == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3RasterizationSamples == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT::vertexInputDynamicState == VK_TRUE");
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* prettify_VkPhysicalDeviceMeshShaderFeaturesEXT = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -1760,7 +1866,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };
@@ -1813,7 +1927,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };
@@ -1844,13 +1966,21 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MESH_SHADER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_MAINTENANCE_5_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME, 1 },
@@ -1889,6 +2019,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* s = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     s->maintenance4 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* s = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    s->maintenance5 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRendering = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRenderingLocalRead = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* s = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    s->dynamicRenderingUnusedAttachments = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState2 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState3AlphaToCoverageEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEquation = VK_TRUE;
+                    s->extendedDynamicState3ColorWriteMask = VK_TRUE;
+                    s->extendedDynamicState3PolygonMode = VK_TRUE;
+                    s->extendedDynamicState3RasterizationSamples = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->vertexInputDynamicState = VK_TRUE;
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* s = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -1956,6 +2123,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* prettify_VkPhysicalDeviceMaintenance4Features = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance4Features::maintenance4 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* prettify_VkPhysicalDeviceMaintenance5Features = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance5Features::maintenance5 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingFeaturesKHR::dynamicRendering == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR::dynamicRenderingLocalRead == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT::dynamicRenderingUnusedAttachments == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicStateFeaturesEXT::extendedDynamicState == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState2FeaturesEXT::extendedDynamicState2 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3AlphaToCoverageEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEquation == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorWriteMask == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3PolygonMode == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3RasterizationSamples == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT::vertexInputDynamicState == VK_TRUE");
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* prettify_VkPhysicalDeviceMeshShaderFeaturesEXT = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -2044,7 +2248,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };
@@ -2083,6 +2295,14 @@ static const VkStructureType featureStructTypes[] = {
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT,
@@ -2108,16 +2328,24 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MESH_SHADER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_MAINTENANCE_5_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_RAY_QUERY_EXTENSION_NAME, 1 },
@@ -2161,6 +2389,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* s = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     s->maintenance4 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* s = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    s->maintenance5 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRendering = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRenderingLocalRead = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* s = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    s->dynamicRenderingUnusedAttachments = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState2 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState3AlphaToCoverageEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEquation = VK_TRUE;
+                    s->extendedDynamicState3ColorWriteMask = VK_TRUE;
+                    s->extendedDynamicState3PolygonMode = VK_TRUE;
+                    s->extendedDynamicState3RasterizationSamples = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->vertexInputDynamicState = VK_TRUE;
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* s = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -2251,6 +2516,43 @@ static const VpFeatureDesc featureDesc = {
                     VkPhysicalDeviceMaintenance4Features* prettify_VkPhysicalDeviceMaintenance4Features = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance4Features::maintenance4 == VK_TRUE");
                 } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* prettify_VkPhysicalDeviceMaintenance5Features = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance5Features::maintenance5 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingFeaturesKHR::dynamicRendering == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR::dynamicRenderingLocalRead == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT::dynamicRenderingUnusedAttachments == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicStateFeaturesEXT::extendedDynamicState == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState2FeaturesEXT::extendedDynamicState2 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3AlphaToCoverageEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEquation == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorWriteMask == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3PolygonMode == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3RasterizationSamples == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT::vertexInputDynamicState == VK_TRUE");
+                } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* prettify_VkPhysicalDeviceMeshShaderFeaturesEXT = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMeshShaderFeaturesEXT->meshShader == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMeshShaderFeaturesEXT->meshShader == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMeshShaderFeaturesEXT::meshShader == VK_TRUE");
@@ -2328,7 +2630,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };
@@ -2386,7 +2696,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };
@@ -2422,13 +2740,21 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MESH_SHADER_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_MAINTENANCE_5_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME, 1 },
@@ -2467,6 +2793,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* s = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     s->maintenance4 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* s = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    s->maintenance5 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRendering = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* s = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    s->dynamicRenderingLocalRead = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* s = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    s->dynamicRenderingUnusedAttachments = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState2 = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* s = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    s->extendedDynamicState3AlphaToCoverageEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEquation = VK_TRUE;
+                    s->extendedDynamicState3ColorWriteMask = VK_TRUE;
+                    s->extendedDynamicState3PolygonMode = VK_TRUE;
+                    s->extendedDynamicState3RasterizationSamples = VK_TRUE;
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* s = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    s->vertexInputDynamicState = VK_TRUE;
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* s = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -2534,6 +2897,43 @@ static const VpFeatureDesc featureDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES: {
                     VkPhysicalDeviceMaintenance4Features* prettify_VkPhysicalDeviceMaintenance4Features = static_cast<VkPhysicalDeviceMaintenance4Features*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance4Features->maintenance4 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance4Features::maintenance4 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES: {
+                    VkPhysicalDeviceMaintenance5Features* prettify_VkPhysicalDeviceMaintenance5Features = static_cast<VkPhysicalDeviceMaintenance5Features*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMaintenance5Features->maintenance5 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceMaintenance5Features::maintenance5 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingFeaturesKHR->dynamicRendering == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingFeaturesKHR::dynamicRendering == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR: {
+                    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR* prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR = static_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR->dynamicRenderingLocalRead == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR::dynamicRenderingLocalRead == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT: {
+                    VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT* prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT = static_cast<VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT->dynamicRenderingUnusedAttachments == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT::dynamicRenderingUnusedAttachments == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicStateFeaturesEXT->extendedDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicStateFeaturesEXT::extendedDynamicState == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState2FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState2FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState2FeaturesEXT->extendedDynamicState2 == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState2FeaturesEXT::extendedDynamicState2 == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT: {
+                    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT* prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT = static_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3AlphaToCoverageEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3AlphaToCoverageEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEnable == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEnable == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorBlendEquation == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorBlendEquation == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3ColorWriteMask == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3ColorWriteMask == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3PolygonMode == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3PolygonMode == VK_TRUE");
+                    ret = ret && (prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceExtendedDynamicState3FeaturesEXT->extendedDynamicState3RasterizationSamples == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3RasterizationSamples == VK_TRUE");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: {
+                    VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT = static_cast<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT->vertexInputDynamicState == VK_TRUE), "Unsupported feature condition: VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT::vertexInputDynamicState == VK_TRUE");
                 } break;
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: {
                     VkPhysicalDeviceMeshShaderFeaturesEXT* prettify_VkPhysicalDeviceMeshShaderFeaturesEXT = static_cast<VkPhysicalDeviceMeshShaderFeaturesEXT*>(static_cast<void*>(p));
@@ -2622,7 +3022,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };
@@ -2763,7 +3171,15 @@ static const VpStructChainerDesc chainerDesc = {
         VkPhysicalDeviceDescriptorBufferFeaturesEXT physicalDeviceDescriptorBufferFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, &physicalDeviceComputeShaderDerivativesFeaturesKHR };
         VkPhysicalDeviceDescriptorIndexingFeaturesEXT physicalDeviceDescriptorIndexingFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT, &physicalDeviceDescriptorBufferFeaturesEXT };
         VkPhysicalDeviceMaintenance4Features physicalDeviceMaintenance4Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES, &physicalDeviceDescriptorIndexingFeaturesEXT };
-        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceMaintenance5Features physicalDeviceMaintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES, &physicalDeviceMaintenance4Features };
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR physicalDeviceDynamicRenderingFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR, &physicalDeviceMaintenance5Features };
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR physicalDeviceDynamicRenderingLocalReadFeaturesKHR{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, &physicalDeviceDynamicRenderingFeaturesKHR };
+        VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT, &physicalDeviceDynamicRenderingLocalReadFeaturesKHR };
+        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT physicalDeviceExtendedDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT physicalDeviceExtendedDynamicState2FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &physicalDeviceExtendedDynamicStateFeaturesEXT };
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT physicalDeviceExtendedDynamicState3FeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, &physicalDeviceExtendedDynamicState2FeaturesEXT };
+        VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT physicalDeviceVertexInputDynamicStateFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &physicalDeviceExtendedDynamicState3FeaturesEXT };
+        VkPhysicalDeviceMeshShaderFeaturesEXT physicalDeviceMeshShaderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &physicalDeviceVertexInputDynamicStateFeaturesEXT };
         VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT physicalDeviceMutableDescriptorTypeFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &physicalDeviceMeshShaderFeaturesEXT };
         VkPhysicalDeviceScalarBlockLayoutFeaturesEXT physicalDeviceScalarBlockLayoutFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES_EXT, &physicalDeviceMutableDescriptorTypeFeaturesEXT };
         VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures physicalDeviceSeparateDepthStencilLayoutsFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES, &physicalDeviceScalarBlockLayoutFeaturesEXT };

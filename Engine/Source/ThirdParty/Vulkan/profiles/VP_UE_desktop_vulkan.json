@@ -32,17 +32,25 @@
 				"VK_KHR_compute_shader_derivatives": 1,
 				"VK_EXT_descriptor_buffer": 1,
 				"VK_EXT_descriptor_indexing": 1,
+				"VK_KHR_dynamic_rendering": 1,
+				"VK_KHR_dynamic_rendering_local_read": 1,
+				"VK_EXT_dynamic_rendering_unused_attachments": 1,
+				"VK_EXT_extended_dynamic_state": 1,
+				"VK_EXT_extended_dynamic_state2": 1,
+				"VK_EXT_extended_dynamic_state3": 1,
 				"VK_KHR_maintenance4" : 1,
+				"VK_KHR_maintenance5" : 1,
 				"VK_EXT_mesh_shader": 1,
 				"VK_EXT_mutable_descriptor_type": 1,
 				"VK_KHR_pipeline_library": 1,
+				"VK_KHR_push_descriptor": 1,
 				"VK_EXT_scalar_block_layout": 1,
 				"VK_KHR_separate_depth_stencil_layouts": 1,
 				"VK_KHR_shader_atomic_int64" : 1,
 				"VK_EXT_shader_image_atomic_int64": 1,
 				"VK_KHR_synchronization2": 1,
 				"VK_KHR_timeline_semaphore": 1,
-				"VK_KHR_push_descriptor": 1
+				"VK_EXT_vertex_input_dynamic_state": 1
 			},
 			
             "features": {
@@ -67,6 +75,35 @@
                 },				
                 "VkPhysicalDeviceMaintenance4Features": {
                     "maintenance4": true
+                },
+                "VkPhysicalDeviceMaintenance5Features": {
+                    "maintenance5": true
+                },
+                "VkPhysicalDeviceDynamicRenderingFeaturesKHR": {
+                    "dynamicRendering": true
+                },
+                "VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR": {
+                    "dynamicRenderingLocalRead": true
+                },
+                "VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT": {
+                    "dynamicRenderingUnusedAttachments": true
+                },
+                "VkPhysicalDeviceExtendedDynamicStateFeaturesEXT": {
+                    "extendedDynamicState": true
+                },
+                "VkPhysicalDeviceExtendedDynamicState2FeaturesEXT": {
+                    "extendedDynamicState2": true
+                },
+                "VkPhysicalDeviceExtendedDynamicState3FeaturesEXT": {
+                    "extendedDynamicState3PolygonMode": true,
+                    "extendedDynamicState3ColorBlendEnable": true,
+                    "extendedDynamicState3ColorBlendEquation": true,
+                    "extendedDynamicState3ColorWriteMask": true,
+                    "extendedDynamicState3RasterizationSamples": true,
+                    "extendedDynamicState3AlphaToCoverageEnable": true
+                },
+                "VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT": {
+                    "vertexInputDynamicState": true
                 },
 				"VkPhysicalDeviceMeshShaderFeaturesEXT": {
                     "meshShader": true,
