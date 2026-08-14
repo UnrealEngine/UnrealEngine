@@ -1543,12 +1543,6 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 
 		SceneInfo->RemoveCachedMeshDrawCommands();
 
-#if RHI_RAYTRACING
-		{
-			SceneInfo->RemoveCachedRayTracingPrimitives();
-		}
-#endif
-
 		if (SceneInfo->Proxy && SceneInfo->Proxy->IsNaniteMesh())
 		{
 			// Make sure material table indirections are kept in sync with GPU Scene and cached Nanite MDCs
@@ -1573,6 +1567,7 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 		auto Filter = Scene->PrimitiveData.MakeFilter()
 			.Dirty(RayTracingSceneExtension->CachedRayTracingData)
 			.Dirty(Scene->PrimitiveData.PendingAddStaticMeshes)
+			.Dirty(Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
 			.IncludeAdded();
 
 		auto IdView = Scene->PrimitiveData.GetIdView(Filter);
@@ -1584,6 +1579,8 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 		{
 			if (FPrimitiveSceneInfo* SceneInfo = SceneInfosView[Id])
 			{
+				SceneInfo->RemoveCachedRayTracingPrimitives();
+
 				SceneInfos.Add(SceneInfo);
 			}
 		}

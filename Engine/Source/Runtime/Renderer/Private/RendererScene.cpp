@@ -3811,11 +3811,6 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrim
 
 	if (FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy->GetPrimitiveSceneInfo())
 	{
-		if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::MeshCommandsAndInstances))
-		{
-			PrimitiveSceneInfo->RemoveCachedRayTracingPrimitives();
-		}
-
 		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
 		const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
 		if (PrimitiveIndex != INDEX_NONE)
@@ -5733,13 +5728,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			FPrimitiveSceneInfo* Primitive = SceneInfos[ScenePrimitiveId];
 
 			Primitive->RemoveCachedMeshDrawCommands();
-		#if RHI_RAYTRACING
-			Primitive->RemoveCachedRayTracingPrimitives();
-			if (RayTracingSceneExtension != nullptr)
-			{
-				RayTracingSceneExtension->CachedRayTracingData.MarkDirty(ScenePrimitiveId);
-			}
-		#endif
 			SceneInfosWithStaticDrawListUpdate.Emplace(Primitive);
 		}
 	}
@@ -5783,6 +5771,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		SceneData::FParameters Params = PrimitiveData.MakeParameters()
 			.Read(RayTracingSceneExtension->CachedRayTracingData)
 			.Read(PrimitiveData.PendingAddStaticMeshes)
+			.Read(PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
 			.Read(PrimitiveData.InstanceDataAllocations)
 			.Read(PrimitiveData.SceneInfos);
 
