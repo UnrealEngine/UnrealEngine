@@ -3044,7 +3044,7 @@ void UEngine::SetFlashIndicatorLatencyMarker(uint64 FrameNumber)
 #if UE_TASK_TIMING_ENABLE
 TAutoConsoleVariable<bool>  CVarFramePacingEnable(
 	TEXT("r.FramePacing.Enabled"),
-	true,
+	false,
 	TEXT("Enables the game-thread frame pacing throttle that drives measured pipeline slack toward 'r.FramePacing.TargetSlack'.")
 );
 
@@ -3099,13 +3099,13 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		{
 			LastTiming = Timing;
 
-			UE::Tasks::Timing::FNode::FResult Result = Timing->ComputeSlackAndWorkCycles();
-
-			// Don't count the duration of the swapchain node as "work" time, since this is simply the time the completed image remains on screen for.
-			Result.Work -= Timing->GetDuration();
-
 			if (bEnabled)
 			{
+				UE::Tasks::Timing::FNode::FResult Result = Timing->ComputeSlackAndWorkCycles();
+
+				// Don't count the duration of the swapchain node as "work" time, since this is simply the time the completed image remains on screen for.
+				Result.Work -= Timing->GetDuration();
+
 				// Update our work forecast for the next frame based on the
 				// reported critical path work time from the previous frame.
 				if (WorkForecast.IsSet())
@@ -3116,10 +3116,14 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 				{
 					WorkForecast = Result.Work;
 				}
-			}
 
-			// Keep the latest reported slack in a global to report it via stat unit
-			GSlackTime = Result.Slack;
+				// Keep the latest reported slack in a global to report it via stat unit
+				GSlackTime = Result.Slack;
+			}
+			else
+			{
+				GSlackTime = 0;
+			}
 		}
 
 		if (bEnabled && LastTiming.IsSet() && WorkForecast.IsSet())
