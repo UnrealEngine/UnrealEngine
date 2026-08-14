@@ -813,6 +813,8 @@ namespace uba
 			writer.WriteU32(0);
 			BinaryReader reader = writer.Flush();
 			childProcessId = reader.ReadU32();
+			if (!childProcessId)
+				return -1;
 			comId.AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
 			reader.ReadString(logFile);
 		}
@@ -847,6 +849,18 @@ namespace uba
 		// Without this barrier bash sometimes fails to start downstream after fork.
 		__asm__ volatile("" ::: "memory");
 
+		if (pid < 0)
+		{
+			#if PLATFORM_LINUX
+			u32 forkError = u32(-pid); // Real_fork/clone3 return raw -errno on Linux.
+			#else
+			u32 forkError = u32(errno);
+			#endif
+			SendStartProcess(childProcessId, 0, false, forkError);
+			DEBUG_LOG("         Process fork failed (error: %u)", forkError);
+			return -1;
+		}
+
 		if (pid == 0)
 		{
 			Real_prctl_pdeathsig();
@@ -861,13 +875,18 @@ namespace uba
 
 			// Inline parse of "<u64-uid>+<u32-offset>" — stub has no libc strtoul.
 			const char* plusIndex = comId.First('+');
+			if (!plusIndex)
+			{
+				DEBUG_LOG(TC("Shared_fork: missing separator in comId: %s"), comId.data);
+				Real_exit_group(2346);
+			}
 			u64 comIdUid = 0;
 			for (const char* p = comId.data; p < plusIndex; ++p)
 			{
 				if (*p < '0' || *p > '9')
 				{
 					DEBUG_LOG(TC("Shared_fork: bad uid digit in comId: %s"), comId.data);
-					return -1;
+					Real_exit_group(2346);
 				}
 				comIdUid = comIdUid * 10u + (u64)(*p - '0');
 			}
@@ -875,11 +894,19 @@ namespace uba
 			for (const char* p = plusIndex + 1; *p >= '0' && *p <= '9'; ++p)
 				comIdOffset = comIdOffset * 10u + (u32)(*p - '0');
 
-			u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+			if (comIdUid != g_comMappingHandle)
+			{
+				DEBUG_LOG(TC("Shared_fork: communication mapping changed from %llu to %llu"), g_comMappingHandle, comIdUid);
+				Real_exit_group(2346);
+			}
+			u8* oldMapping = (u8*)g_cancelEvent;
+			u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 			if (!rptr)
 			{
-				DEBUG_LOG(TC("Shared_fork: mmap failed for %llu"), comIdUid);
-				return -1;
+				DEBUG_LOG(TC("Shared_fork: mmap failed for %llu using inherited fd %d (errno %u)"), comIdUid, g_comFd, GetLastError());
+				// The real fork already succeeded. Returning -1 here would let the actual child continue
+				// with the parent's inherited communication slot and create two unsynchronised writers.
+				Real_exit_group(2346);
 			}
 
 			g_messageMappingMem = rptr;
@@ -887,6 +914,8 @@ namespace uba
 			g_readEvent   = ((SharedEvent*)rptr) + 1;
 			g_writeEvent  = ((SharedEvent*)rptr) + 2;
 			g_messageMappingMem += sizeof(SharedEvent) * 3;
+			if (oldMapping && oldMapping != rptr)
+				FileMapping_UnmapPlaceholder(oldMapping, CommunicationMemSize, CommunicationMemSize, nullptr, 0);
 
 			for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
 			{

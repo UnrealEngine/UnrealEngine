@@ -6,6 +6,7 @@
 #include "UbaEvent.h"
 #include "UbaProcessStats.h"
 #include "UbaFileMapping.h"
+#include <unistd.h>
 
 namespace uba { extern bool g_parentInNonInitNs; }
 
@@ -19,7 +20,6 @@ namespace uba { extern bool g_parentInNonInitNs; }
 #if PLATFORM_MAC
 #include <pthread.h>
 #include <sys/event.h>
-#include <unistd.h>
 #endif
 #if UBA_USE_NATIVE_MAC_SEMAPHORES
 #include <mach/mach.h>
@@ -34,6 +34,8 @@ namespace uba
 	SharedEvent* g_readEvent;
 	SharedEvent* g_writeEvent;
 	u8* g_messageMappingMem;
+	int g_comFd = -1;
+	u64 g_comMappingHandle = 0;
 	extern bool g_isCancelled;
 
 	void PreInit(const char* logFile, bool fromExec);
@@ -115,10 +117,19 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	u32 comIdOffset = strtoul(plusIndex + 1, nullptr, 10);
 	unsetenv("UBA_COMID");
 
-	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+	FileMappingHandle comHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(comIdUid), TC("ComHandle"));
+	g_comFd = comHandle.shmFd;
+	g_comMappingHandle = comIdUid;
+	u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 	if (!rptr)
 	{
 		u32 err = GetLastError();
+		if (g_comFd != -1)
+		{
+			close(g_comFd);
+			g_comFd = -1;
+		}
+		g_comMappingHandle = 0;
 		const char* hint = "";
 		if (IsMemfdHandle(FileMappingHandle::FromU64(comIdUid)) && err == 1) // EPERM
 			hint = " - memfd fetch denied by host fd socket (uid mismatch or not a memfd); run the host with UBA_FILE_MAPPING_MEMFD=0 to use shm/disk backing";
@@ -312,6 +323,12 @@ void CloseCom()
 	g_writeEvent = nullptr;
 	g_messageMappingMem = nullptr;
 	munmap(mem, CommunicationMemSize);
+	if (g_comFd != -1)
+	{
+		close(g_comFd);
+		g_comFd = -1;
+	}
+	g_comMappingHandle = 0;
 }
 
 static void __attribute__((destructor(102))) InitDtor()

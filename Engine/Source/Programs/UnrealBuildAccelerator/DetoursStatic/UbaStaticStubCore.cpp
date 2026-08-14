@@ -635,7 +635,7 @@ static u32 StubDecU64(char* out_, u64 v)
 }
 
 // Stub state lives in .bss; linker script collapses .text/.rodata/.data/.bss into one output and materialises .bss as zero bytes.
-namespace uba { int g_comFd = -1; }
+namespace uba { int g_comFd = -1; u64 g_comMappingHandle = 0; }
 static void* g_shmMem = 0;
 
 namespace uba
@@ -1724,8 +1724,19 @@ void DetourCore(char** envp)
 	if (!ParseU64Dec(&cursor, &offset))                 { StubWrite(2, s_msgBadVal, sizeof(s_msgBadVal) - 1); return; }
 
 	// Comm shm attach via the shared FileMapping_MapFromHost (memfd path: creator's AF_UNIX fd socket via SCM_RIGHTS, then mmap — all RawSyscallDirect, see UbaFileMapping.inl).
-	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(uid), UBA_COMM_MEM_SIZE, offset, /*writable*/true, "Communication");
-	if (!rptr) { StubWrite(2, s_msgMapFail, sizeof(s_msgMapFail) - 1); return; }
+	// Retain the communication fd across fork (CLOEXEC closes it at exec). A fork child can then map
+	// its new slot without making an fd-socket round-trip in the post-fork window.
+	FileMappingHandle comHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(uid), "Communication");
+	g_comFd = comHandle.shmFd;
+	g_comMappingHandle = uid;
+	u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, UBA_COMM_MEM_SIZE, offset, /*writable*/true, "Communication");
+	if (!rptr)
+	{
+		if (g_comFd != -1) { RawSyscall1(SYS_close, g_comFd); g_comFd = -1; }
+		g_comMappingHandle = 0;
+		StubWrite(2, s_msgMapFail, sizeof(s_msgMapFail) - 1);
+		return;
+	}
 
 	g_shmMem            = (void*)rptr;
 	g_messageMappingMem = (u8*)g_shmMem + 3 * UBA_EVENT_SIZE;

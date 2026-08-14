@@ -3549,6 +3549,8 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 				writer.WriteU32(0);
 				BinaryReader reader = writer.Flush();
 				childProcessId = reader.ReadU32();
+				if (!childProcessId)
+					return -1;
 				comId.AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
 				reader.ReadString(logFile);
 			}
@@ -3571,6 +3573,18 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 
 			__asm__ volatile("" ::: "memory"); // without this barrier bash sometimes fails to start downstream after fork
 
+			if (pid < 0)
+			{
+				u32 forkError = u32(errno); // libc syscall() returns -1 and sets errno.
+				if (childPidfd >= 0)
+				{
+					int err = 0; Real_close(err, childPidfd);
+				}
+				SendStartProcess(childProcessId, 0, false, forkError);
+				DEBUG_LOG("         Process clone3 failed (error: %u)", forkError);
+				return -1;
+			}
+
 			if (pid == 0)
 			{
 				Real_prctl_pdeathsig();
@@ -3585,13 +3599,18 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 
 				// Parse "<u64-uid>+<u32-offset>" — same as Shared_fork, inline.
 				const char* plusIndex = comId.First('+');
+				if (!plusIndex)
+				{
+					DEBUG_LOG(TC("clone3-NS: missing separator in comId: %s"), comId.data);
+					Real_exit_group(2346);
+				}
 				u64 comIdUid = 0;
 				for (const char* p = comId.data; p < plusIndex; ++p)
 				{
 					if (*p < '0' || *p > '9')
 					{
 						DEBUG_LOG(TC("clone3-NS: bad uid digit in comId: %s"), comId.data);
-						return -1;
+						Real_exit_group(2346);
 					}
 					comIdUid = comIdUid * 10u + (u64)(*p - '0');
 				}
@@ -3599,31 +3618,17 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 				for (const char* p = plusIndex + 1; *p >= '0' && *p <= '9'; ++p)
 					comIdOffset = comIdOffset * 10u + (u32)(*p - '0');
 
-				char comIdName[64]; // build "/uba_<hex_uid>"
-
+				if (comIdUid != g_comMappingHandle)
 				{
-					const char prefix[] = "/uba_";
-					const char hexChars[] = "0123456789abcdef";
-					u32 idx = 0;
-					for (u32 k = 0; k < sizeof(prefix) - 1; ++k)
-						comIdName[idx++] = prefix[k];
-					u64 v = comIdUid;
-					for (int i = 0; i < 8; ++i)
-					{
-						comIdName[idx++] = hexChars[(v >> 4) & 0xf];
-						comIdName[idx++] = hexChars[v & 0xf];
-						v = v >> 8;
-						if (v == 0)
-							break;
-					}
-					comIdName[idx] = 0;
+					DEBUG_LOG(TC("clone3-NS: communication mapping changed from %llu to %llu"), g_comMappingHandle, comIdUid);
+					Real_exit_group(2346);
 				}
-
-				u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+				u8* oldMapping = (u8*)g_cancelEvent;
+				u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 				if (!rptr)
 				{
-					DEBUG_LOG(TC("clone3-NS: mmap failed for %llu"), comIdUid);
-					return -1;
+					DEBUG_LOG(TC("clone3-NS: mmap failed for %llu using inherited fd %d (errno %u)"), comIdUid, g_comFd, GetLastError());
+					Real_exit_group(2346);
 				}
 
 				g_messageMappingMem = rptr;
@@ -3631,6 +3636,8 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 				g_readEvent   = ((SharedEvent*)rptr) + 1;
 				g_writeEvent  = ((SharedEvent*)rptr) + 2;
 				g_messageMappingMem += sizeof(SharedEvent) * 3;
+				if (oldMapping && oldMapping != rptr)
+					FileMapping_UnmapPlaceholder(oldMapping, CommunicationMemSize, CommunicationMemSize, nullptr, 0);
 
 				for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
 				{
@@ -4040,17 +4047,24 @@ namespace uba
 		static CriticalSection cs;
 		ScopedCriticalSection scs(cs);
 
+		static u32 isInside = 0;
+		bool isReentry = isInside != 0;
+		++isInside;
+		auto g = MakeGuard([]{ --isInside; });
+
 		#if UBA_DEBUG_LOG_ENABLED
 		FlushDebugLog();
 		#endif
 
 		static auto& sb =  *new StringBuffer<8*1024>;
-		WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
+		
+		if (!isReentry)
+			WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
 
 		// Forked-not-exec'd child shares comm channel with parent — RPC here corrupts parent's stream and marks it exited host-side. Stderr only.
 		bool isForkedChild = (getpid() != g_pid);
 
-		if (isForkedChild)
+		if (isForkedChild && !isReentry)
 		{
 			int fd = 1; // Unfortunately unit tests on farm reports fail (even though test exists) if output on stderr. and tests always run in shipping
 			const char prefix[] = "[UBA-FORK-CHILD-CRASH] ";
@@ -4059,7 +4073,7 @@ namespace uba
 			write(fd, "\n", 1);
 		}
 
-		if (g_isInitialized && !isForkedChild)
+		if (g_isInitialized && !isForkedChild && !isReentry)
 		{
 			Rpc_ResolveCallstack(sb, 3 + skipCallstackCount, context);
 			Rpc_WriteLog(sb.data, sb.count, true, true);
@@ -4086,6 +4100,9 @@ namespace uba
 			g_debugFile = (FileHandle)open("/dev/tty", O_WRONLY);
 			sb.Append('\n');
 			WriteDebug(sb.data, sb.count);
+			#else
+			write(2, sb.data, (size_t)sb.count);
+			write(2, "\n", 1);
 			#endif
 		}
 

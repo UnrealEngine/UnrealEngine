@@ -1765,6 +1765,14 @@ namespace uba
 	//   dup / dup2 / F_DUPFD  -> false (kernel clears CLOEXEC); dup3(O_CLOEXEC) / F_DUPFD_CLOEXEC -> true.
 	inline void DuplicateFd(int oldFd, int newFd, bool newCloexec)
 	{
+		// dup2/dup3 may atomically close and replace UBA's retained communication fd. Never
+		// leave its numeric value live: a later fork must fail instead of mapping the new object.
+		if (newFd == g_comFd && oldFd != newFd)
+		{
+			g_comFd = -1;
+			g_comMappingHandle = 0;
+		}
+
 		SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
 		auto findIt = g_fileHandles.find(oldFd);
 		if (findIt == g_fileHandles.end())
@@ -1788,6 +1796,11 @@ namespace uba
 			{
 				TimerScope ts(g_kernelStats.closeFile);
 				int res = trueClose();
+				if (res == 0 && fd == g_comFd)
+				{
+					g_comFd = -1;
+					g_comMappingHandle = 0;
+				}
 				DEBUG_LOG_TRUE(funcName, "(%i) -> %i", fd, res);
 				return res;
 			};

@@ -235,6 +235,7 @@ namespace uba
 	extern bool g_parentInNonInitNs;
 
 	extern int          g_comFd;
+	extern u64          g_comMappingHandle;
 	extern u8*          g_messageMappingMem;
 	class SharedEvent;
 	extern SharedEvent* g_cancelEvent;

@@ -231,6 +231,7 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 	#define UBA_SO_RCVTIMEO          20
 	#define UBA_SO_SNDTIMEO          21
 	#define UBA_MSG_CMSG_CLOEXEC     0x40000000
+	#define UBA_MSG_CTRUNC            0x00000008
 	#define UBA_EINTR                4
 	#define UBA_EPROTO               71
 	// mmap-style return: r1 in [-4095, -1] is -errno, anything else is the mapped address.
@@ -241,6 +242,95 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 	struct UbaIovec { void* base; unsigned long len; };
 	struct UbaMsghdr { void* name; unsigned int namelen; UbaIovec* iov; unsigned long iovlen; void* control; unsigned long controllen; unsigned int flags; };
 	struct UbaCmsghdr { unsigned long len; int level; int type; }; // fd payload follows, 8-aligned total
+
+	inline long FmRawSendAll(int fd, const void* data, unsigned long size)
+	{
+		const u8* pos = (const u8*)data;
+		while (size)
+		{
+			UbaIovec iov { (void*)pos, size };
+			UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1;
+			long written;
+			do { written = RawSyscallDirect(UBA_NR_SENDMSG, fd, (long)&mh, 0).r1; } while (written == -UBA_EINTR);
+			if (UbaSyscallIsErr(written))
+				return written;
+			if (!written)
+				return -UBA_EPROTO;
+			pos += written;
+			size -= (unsigned long)written;
+		}
+		return 0;
+	}
+
+	inline long FmRawRecvAll(int fd, void* data, unsigned long size)
+	{
+		u8* pos = (u8*)data;
+		while (size)
+		{
+			UbaIovec iov { pos, size };
+			UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1;
+			long received;
+			do { received = RawSyscallDirect(UBA_NR_RECVMSG, fd, (long)&mh, 0).r1; } while (received == -UBA_EINTR);
+			if (UbaSyscallIsErr(received))
+				return received;
+			if (!received)
+				return -UBA_EPROTO;
+			pos += received;
+			size -= (unsigned long)received;
+		}
+		return 0;
+	}
+
+	inline long FmRawReceiveFdReply(int fd)
+	{
+		u64 status = 0;
+		unsigned long received = 0;
+		int receivedFd = -1;
+		bool badControl = false;
+		while (received != sizeof(status))
+		{
+			UbaIovec iov { (u8*)&status + received, sizeof(status) - received };
+			alignas(8) char ctrl[sizeof(UbaCmsghdr) + 8] = {};
+			UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1; mh.control = ctrl; mh.controllen = sizeof(ctrl);
+			long rr;
+			do { rr = RawSyscallDirect(UBA_NR_RECVMSG, fd, (long)&mh, UBA_MSG_CMSG_CLOEXEC).r1; } while (rr == -UBA_EINTR);
+			if (UbaSyscallIsErr(rr) || !rr)
+			{
+				if (receivedFd != -1)
+					RawSyscallDirect(UBA_NR_CLOSE, receivedFd, 0, 0);
+				return rr ? rr : -UBA_EPROTO;
+			}
+
+			if (mh.flags & UBA_MSG_CTRUNC)
+				badControl = true;
+			if (mh.controllen >= sizeof(UbaCmsghdr))
+			{
+				auto* cm = (const UbaCmsghdr*)ctrl;
+				if (cm->level == UBA_SOL_SOCKET && cm->type == UBA_SCM_RIGHTS && cm->len >= sizeof(UbaCmsghdr) + sizeof(int))
+				{
+					unsigned long controlLen = cm->len < mh.controllen ? cm->len : mh.controllen;
+					unsigned long fdCount = (controlLen - sizeof(UbaCmsghdr)) / sizeof(int);
+					const int* fds = (const int*)(cm + 1);
+					for (unsigned long i = 0; i != fdCount; ++i)
+					{
+						if (receivedFd == -1)
+							receivedFd = fds[i];
+						else
+							RawSyscallDirect(UBA_NR_CLOSE, fds[i], 0, 0);
+					}
+				}
+			}
+			received += (unsigned long)rr;
+		}
+
+		if (status != 0 || receivedFd == -1 || badControl)
+		{
+			if (receivedFd != -1)
+				RawSyscallDirect(UBA_NR_CLOSE, receivedFd, 0, 0);
+			return status ? -(long)status : -UBA_EPROTO;
+		}
+		return receivedFd;
+	}
 
 	// The memfd fd-transfer socket: the creator listens on abstract AF_UNIX "\0uba-fm-<pid>" and hands
 	// out its mapping fds via SCM_RIGHTS. The address derives from the creatorPid baked into every
@@ -279,26 +369,9 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 			res = RawSyscallDirect(UBA_NR_CONNECT, s, (long)&sa, saLen).r1;
 			if (!UbaSyscallIsErr(res))
 			{
-				u64 req = handleInternal;
-				UbaIovec iov { &req, sizeof(req) };
-				UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1;
-				do { res = RawSyscallDirect(UBA_NR_SENDMSG, s, (long)&mh, 0).r1; } while (res == -UBA_EINTR);
-				if (!UbaSyscallIsErr(res))
-				{
-					u64 status = 0;
-					UbaIovec riov { &status, sizeof(status) };
-					alignas(8) char ctrl[sizeof(UbaCmsghdr) + 8] = {};
-					UbaMsghdr rmh = {}; rmh.iov = &riov; rmh.iovlen = 1; rmh.control = ctrl; rmh.controllen = sizeof(ctrl);
-					do { res = RawSyscallDirect(UBA_NR_RECVMSG, s, (long)&rmh, UBA_MSG_CMSG_CLOEXEC).r1; } while (res == -UBA_EINTR);
-					if (!UbaSyscallIsErr(res))
-					{
-						auto* cm = (const UbaCmsghdr*)ctrl;
-						if (res == sizeof(status) && status == 0 && rmh.controllen >= sizeof(UbaCmsghdr) + sizeof(int) && cm->level == UBA_SOL_SOCKET && cm->type == UBA_SCM_RIGHTS)
-							res = *(const int*)(cm + 1);
-						else
-							res = status ? -(long)status : -UBA_EPROTO;
-					}
-				}
+				res = FmRawSendAll(s, &handleInternal, sizeof(handleInternal));
+				if (!res)
+					res = FmRawReceiveFdReply(s);
 			}
 			RawSyscallDirect(UBA_NR_CLOSE, s, 0, 0);
 		}
@@ -359,33 +432,31 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 			RawSyscallDirect(UBA_NR_SETSOCKOPT, c, UBA_SOL_SOCKET, UBA_SO_SNDTIMEO, (long)&tv, sizeof(tv));
 
 			u64 req = 0;
-			UbaIovec iov { &req, sizeof(req) };
-			UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1;
-			long rr;
-			do { rr = RawSyscallDirect(UBA_NR_RECVMSG, c, (long)&mh, 0).r1; } while (rr == -UBA_EINTR);
+			long rr = FmRawRecvAll(c, &req, sizeof(req));
 
 			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) registered
 			// live mapping ids — the low 32 bits are an id resolved through g_fmLiveMappings, never a
 			// raw fd number, so a closed mapping (or recycled fd number) is EBADF instead of the wrong file.
-			u64 status = 1; // EPERM
+			u64 status = rr ? u64(-rr) : 1; // framing error, otherwise EPERM
 			struct { int pid; unsigned uid; unsigned gid; } cred = { 0, ~0u, ~0u };
 			int credLen = sizeof(cred);
 			RawSyscallDirect(UBA_NR_GETSOCKOPT, c, UBA_SOL_SOCKET, UBA_SO_PEERCRED, (long)&cred, (long)&credLen);
 			int reqFd = -1;
-			if (rr == sizeof(req) && cred.uid == (unsigned)myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == u32(myPid))
+			if (!rr && cred.uid == (unsigned)myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == u32(myPid))
 			{
 				// Dup under the registry lock — the creator may close (and something else recycle)
 				// the registered fd between lookup and sendmsg; the dup pins the right object.
 				pthread_mutex_lock(&g_fmLiveMappingsLock);
 				int liveFd = FmLookupMappingFdNoLock(u32(req & 0xffffffffu));
-				long dupRes = liveFd == -1 ? -9L /*EBADF — closed or never registered*/ : RawSyscallDirect(UBA_NR_DUP, liveFd, 0, 0).r1;
+				// F_DUPFD_CLOEXEC is atomic; dup()+F_SETFD can leak this transient fd if the
+				// multithreaded host forks between the two syscalls.
+				long dupRes = liveFd == -1 ? -9L /*EBADF — closed or never registered*/ : RawSyscallDirect(UBA_NR_FCNTL, liveFd, 1030 /*F_DUPFD_CLOEXEC*/, 0).r1;
 				pthread_mutex_unlock(&g_fmLiveMappingsLock);
 				if (UbaSyscallIsErr(dupRes))
 					status = u64(-dupRes);
 				else
 				{
 					reqFd = (int)dupRes;
-					RawSyscallDirect(UBA_NR_FCNTL, reqFd, 2 /*F_SETFD*/, 1 /*FD_CLOEXEC*/);
 					status = 0;
 				}
 			}
@@ -405,6 +476,8 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 			}
 			long sr;
 			do { sr = RawSyscallDirect(UBA_NR_SENDMSG, c, (long)&rmh, 0).r1; } while (sr == -UBA_EINTR);
+			if (sr > 0 && sr < (long)sizeof(status))
+				FmRawSendAll(c, (u8*)&status + sr, sizeof(status) - (unsigned long)sr);
 			if (reqFd != -1)
 				RawSyscallDirect(UBA_NR_CLOSE, reqFd, 0, 0); // our dup; the receiver got its own copy at sendmsg
 			RawSyscallDirect(UBA_NR_CLOSE, c, 0, 0);
@@ -491,9 +564,27 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 		return 0;
 	}
 #else // PLATFORM_MAC — libSystem is always linked and there is no static stub; use libc throughout.
-	inline int FmClose(int fd) { return close(fd); }
-	inline void* FmMmap(void* addr, u64 size, int prot, int flags, int fd, u64 offset) { return mmap(addr, size, prot, flags, fd, (off_t)offset); }
-	inline int FmMunmap(void* addr, u64 size) { return munmap(addr, size); }
+	inline int FmClose(int fd)
+	{
+		int res = close(fd);
+		if (res == -1)
+			SetLastError(errno);
+		return res;
+	}
+	inline void* FmMmap(void* addr, u64 size, int prot, int flags, int fd, u64 offset)
+	{
+		void* res = mmap(addr, size, prot, flags, fd, (off_t)offset);
+		if (res == MAP_FAILED)
+			SetLastError(errno);
+		return res;
+	}
+	inline int FmMunmap(void* addr, u64 size)
+	{
+		int res = munmap(addr, size);
+		if (res == -1)
+			SetLastError(errno);
+		return res;
+	}
 
 	// mac fd-transfer socket: same protocol as Linux but a filesystem socket ("/tmp/uba-fm-<pid>",
 	// darwin has no abstract namespace) and libc calls with real headers.
@@ -505,14 +596,123 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 		return (int)sizeof(sa);
 	}
 
+	inline int FmSendAll(int fd, const void* data, size_t size)
+	{
+		const char* pos = (const char*)data;
+		while (size)
+		{
+			ssize_t written = send(fd, pos, size, 0);
+			if (written > 0)
+			{
+				pos += written;
+				size -= size_t(written);
+				continue;
+			}
+			if (written == -1 && errno == EINTR)
+				continue;
+			return written == 0 ? EPIPE : (errno ? errno : EIO);
+		}
+		return 0;
+	}
+
+	inline int FmRecvAll(int fd, void* data, size_t size)
+	{
+		char* pos = (char*)data;
+		while (size)
+		{
+			ssize_t received = recv(fd, pos, size, 0);
+			if (received > 0)
+			{
+				pos += received;
+				size -= size_t(received);
+				continue;
+			}
+			if (received == -1 && errno == EINTR)
+				continue;
+			return received == 0 ? EPROTO : (errno ? errno : EIO);
+		}
+		return 0;
+	}
+
+	inline long FmReceiveFdReply(int fd)
+	{
+		u64 status = 0;
+		size_t received = 0;
+		int receivedFd = -1;
+		bool badControl = false;
+		while (received != sizeof(status))
+		{
+			iovec iov { (u8*)&status + received, sizeof(status) - received };
+			alignas(8) char ctrl[CMSG_SPACE(sizeof(int))] = {};
+			msghdr mh = {};
+			mh.msg_iov = &iov; mh.msg_iovlen = 1; mh.msg_control = ctrl; mh.msg_controllen = sizeof(ctrl);
+			ssize_t rr;
+			while ((rr = recvmsg(fd, &mh, 0)) == -1 && errno == EINTR) {}
+			if (rr <= 0)
+			{
+				int error = rr == 0 ? EPROTO : (errno ? errno : EIO);
+				if (receivedFd != -1)
+					close(receivedFd);
+				return -error;
+			}
+
+			if (mh.msg_flags & MSG_CTRUNC)
+				badControl = true;
+			for (cmsghdr* cm = CMSG_FIRSTHDR(&mh); cm; cm = CMSG_NXTHDR(&mh, cm))
+			{
+				if (cm->cmsg_level != SOL_SOCKET || cm->cmsg_type != SCM_RIGHTS || cm->cmsg_len < CMSG_LEN(sizeof(int)))
+					continue;
+				size_t controlLen = cm->cmsg_len < mh.msg_controllen ? cm->cmsg_len : mh.msg_controllen;
+				if (controlLen < CMSG_LEN(sizeof(int)))
+					continue;
+				size_t fdCount = (controlLen - CMSG_LEN(0)) / sizeof(int);
+				const int* fds = (const int*)CMSG_DATA(cm);
+				for (size_t i = 0; i != fdCount; ++i)
+				{
+					if (receivedFd == -1)
+						receivedFd = fds[i];
+					else
+						close(fds[i]);
+				}
+			}
+			received += size_t(rr);
+		}
+
+		if (status != 0 || receivedFd == -1 || badControl)
+		{
+			if (receivedFd != -1)
+				close(receivedFd);
+			return status ? -(long)status : -EPROTO;
+		}
+		if (fcntl(receivedFd, F_SETFD, FD_CLOEXEC) == -1) // darwin has no MSG_CMSG_CLOEXEC
+		{
+			int error = errno;
+			close(receivedFd);
+			return -(long)error;
+		}
+		return receivedFd;
+	}
+
 	// Fetch the fd behind a memfd-tagged handle. Wire: 8-byte handle.internal request; reply 8-byte
 	// status (0 ok, else errno) + SCM_RIGHTS fd. Returns fd or -errno.
-	inline long FmFetchFdViaSocket(u64 handleInternal)
+	inline long FmFetchFdViaSocketOnce(u64 handleInternal)
 	{
 		int s = socket(AF_UNIX, SOCK_STREAM, 0);
 		if (s == -1)
 			return -errno;
-		fcntl(s, F_SETFD, FD_CLOEXEC);
+		if (fcntl(s, F_SETFD, FD_CLOEXEC) == -1)
+		{
+			long res = -errno;
+			close(s);
+			return res;
+		}
+		int one = 1;
+		if (setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) == -1)
+		{
+			long res = -errno;
+			close(s);
+			return res;
+		}
 		// Bounded IO both directions — a dead or wedged fd server must surface as an error to the
 		// caller, never leave a detoured process blocked in recvmsg forever.
 		timeval tv { 10, 0 };
@@ -525,37 +725,18 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 			res = -errno;
 		else
 		{
-			u64 req = handleInternal;
-			ssize_t sr;
-			while ((sr = send(s, &req, sizeof(req), 0)) == -1 && errno == EINTR) {}
-			if (sr != sizeof(req))
-				res = -errno;
-			else
-			{
-				u64 status = 0;
-				iovec iov { &status, sizeof(status) };
-				alignas(8) char ctrl[CMSG_SPACE(sizeof(int))] = {};
-				msghdr mh = {};
-				mh.msg_iov = &iov; mh.msg_iovlen = 1; mh.msg_control = ctrl; mh.msg_controllen = sizeof(ctrl);
-				ssize_t rr;
-				while ((rr = recvmsg(s, &mh, 0)) == -1 && errno == EINTR) {}
-				if (rr == -1)
-					res = -errno;
-				else
-				{
-					cmsghdr* cm = CMSG_FIRSTHDR(&mh);
-					if (rr == sizeof(status) && status == 0 && cm && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS)
-					{
-						int fd; memcpy(&fd, CMSG_DATA(cm), sizeof(fd));
-						fcntl(fd, F_SETFD, FD_CLOEXEC); // darwin has no MSG_CMSG_CLOEXEC
-						res = fd;
-					}
-					else
-						res = status ? -(long)status : -EPROTO;
-				}
-			}
+			int error = FmSendAll(s, &handleInternal, sizeof(handleInternal));
+			res = error ? -(long)error : FmReceiveFdReply(s);
 		}
 		close(s);
+		return res;
+	}
+
+	inline long FmFetchFdViaSocket(u64 handleInternal)
+	{
+		long res = -EINTR;
+		for (int attempt = 0; attempt != 2 && res == -EINTR; ++attempt)
+			res = FmFetchFdViaSocketOnce(handleInternal);
 		return res;
 	}
 
@@ -579,33 +760,42 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 					usleep(10000);
 				continue;
 			}
-			fcntl(c, F_SETFD, FD_CLOEXEC);
+			if (fcntl(c, F_SETFD, FD_CLOEXEC) == -1)
+			{
+				close(c);
+				continue;
+			}
+			int one = 1;
+			if (setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) == -1)
+			{
+				close(c);
+				continue;
+			}
 			timeval tv { 5, 0 }; // bounded IO so a wedged client can't stall the server
 			setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 			setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
 			u64 req = 0;
-			ssize_t rr;
-			while ((rr = recv(c, &req, sizeof(req), 0)) == -1 && errno == EINTR) {}
+			int recvError = FmRecvAll(c, &req, sizeof(req));
 
 			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) registered
 			// live mapping ids — the low 32 bits are an id resolved through g_fmLiveMappings, never a
 			// raw fd number, so a closed mapping (or recycled fd number) is EBADF instead of the wrong file.
-			u64 status = EPERM;
+			u64 status = recvError ? u64(recvError) : u64(EPERM);
 			int reqFd = -1;
 			uid_t peerUid = ~0u; gid_t peerGid = ~0u;
 			getpeereid(c, &peerUid, &peerGid);
-			if (rr == sizeof(req) && peerUid == myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == myPid)
+			if (!recvError && peerUid == myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == myPid)
 			{
 				// Dup under the registry lock — the creator may close (and something else recycle)
 				// the registered fd between lookup and sendmsg; the dup pins the right object.
 				pthread_mutex_lock(&g_fmLiveMappingsLock);
 				int liveFd = FmLookupMappingFdNoLock(u32(req & 0xffffffffu));
-				reqFd = liveFd == -1 ? -1 : dup(liveFd);
+				// Duplicate with CLOEXEC atomically. dup()+fcntl() can leak the mapping fd into an
+				// unrelated process if the multithreaded host forks between those two calls.
+				reqFd = liveFd == -1 ? -1 : fcntl(liveFd, F_DUPFD_CLOEXEC, 0);
 				status = reqFd == -1 ? u64(liveFd == -1 ? EBADF /*closed or never registered*/ : errno) : 0;
 				pthread_mutex_unlock(&g_fmLiveMappingsLock);
-				if (reqFd != -1)
-					fcntl(reqFd, F_SETFD, FD_CLOEXEC);
 			}
 
 			iovec iov { &status, sizeof(status) };
@@ -624,6 +814,8 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 			}
 			ssize_t sr;
 			while ((sr = sendmsg(c, &mh, 0)) == -1 && errno == EINTR) {}
+			if (sr > 0 && sr < (ssize_t)sizeof(status))
+				FmSendAll(c, (u8*)&status + sr, sizeof(status) - size_t(sr));
 			if (reqFd != -1)
 				close(reqFd); // our dup; the receiver got its own copy at sendmsg
 			close(c);
@@ -678,7 +870,11 @@ inline void FmUnregisterMappingFd(u32 id, int expectedFd)
 		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 		if (fd == -1)
 			return false;
-		fcntl(fd, F_SETFD, FD_CLOEXEC);
+		if (fcntl(fd, F_SETFD, FD_CLOEXEC) == -1)
+		{
+			close(fd);
+			return false;
+		}
 		sockaddr_un sa;
 		FmFillFdSockAddr(sa, u32(getpid()));
 		unlink(sa.sun_path); // stale socket from a crashed process with a recycled pid
@@ -1245,6 +1441,47 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 #endif
 }
 
+#if !PLATFORM_WINDOWS
+static u8* FmMapFromFd(int shmFd, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint, bool closeFd)
+{
+#if PLATFORM_LINUX
+	int prot = UBA_PROT_READ;
+	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
+		prot |= UBA_PROT_WRITE;
+	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? UBA_MAP_PRIVATE : UBA_MAP_SHARED;
+	if (targetAddress)
+		mmapFlags |= UBA_MAP_FIXED_NOREPLACE;
+#else
+	int prot = PROT_READ;
+	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
+		prot |= PROT_WRITE;
+	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? MAP_PRIVATE : MAP_SHARED;
+	if (targetAddress)
+		mmapFlags |= MAP_FIXED;
+#endif
+	void* mem = FmMmap(targetAddress, size, prot, mmapFlags, shmFd, offset);
+	if (mem != (void*)-1L)
+	{
+		if (closeFd)
+			FmClose(shmFd);
+		return (u8*)mem;
+	}
+	[[maybe_unused]] int mmapErr = (int)GetLastError(); // capture before FmClose overwrites
+	if (closeFd)
+		FmClose(shmFd);
+	if (targetAddress)
+		return nullptr;
+	UBA_ASSERTF(false, "mmap failed for %s (errno=%d size=%llu offset=%llu prot=0x%x flags=0x%x targetAddress=%p shmFd=%d)", hint, mmapErr, (u64)size, (u64)offset, prot, mmapFlags, targetAddress, shmFd);
+	return nullptr;
+}
+
+u8* FileMapping_MapFromFd(int fd, u64 size, u64 offset, bool writable, const char* hint)
+{
+	MemoryMapType mapType = writable ? MemoryMapType_ReadWrite : MemoryMapType_ReadOnly;
+	return FmMapFromFd(fd, size, offset, mapType, nullptr, hint, false);
+}
+#endif
+
 u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint)
 {
 	MemoryMapType mapType = writable ? MemoryMapType_ReadWrite : MemoryMapType_ReadOnly;
@@ -1267,50 +1504,27 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	return mem;
 #else
 	UBA_ASSERT(IsMemfdHandle(handle));
-	long r = FmFetchFdViaSocket(handle.internal);
-	if (r < 0)
+	int shmFd = handle.shmFd;
+	if (shmFd == -1)
 	{
-		SetLastError((int)-r);
-		// Loud also in release — a silent nullptr surfaces as a null deref far from the failure.
-	#if !UBA_STUB_BUILD
-		char err[256];
-		int errLen = snprintf(err, sizeof(err), "UbaFileMapping: mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)\n", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
-		ssize_t ignored = write(2, err, (size_t)errLen); (void)ignored;
-	#endif
-		UBA_ASSERTF(false, "mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
-		return nullptr;
+		long r = FmFetchFdViaSocket(handle.internal);
+		if (r < 0)
+		{
+			SetLastError((int)-r);
+			// Loud also in release — a silent nullptr surfaces as a null deref far from the failure.
+		#if !UBA_STUB_BUILD
+			char err[256];
+			int errLen = snprintf(err, sizeof(err), "UbaFileMapping: mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)\n", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
+			ssize_t ignored = write(2, err, (size_t)errLen); (void)ignored;
+		#endif
+			UBA_ASSERTF(false, "mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
+			return nullptr;
+		}
+		shmFd = (int)r;
 	}
-	int shmFd = (int)r;
-#if PLATFORM_LINUX
-	int prot = UBA_PROT_READ;
-	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
-		prot |= UBA_PROT_WRITE;
-	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? UBA_MAP_PRIVATE : UBA_MAP_SHARED;
-	if (targetAddress)
-		mmapFlags |= UBA_MAP_FIXED_NOREPLACE;
-#else
-	int prot = PROT_READ;
-	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
-		prot |= PROT_WRITE;
-	int mmapFlags = (mapType == MemoryMapType_CopyOnWrite) ? MAP_PRIVATE : MAP_SHARED;
-	if (targetAddress)
-		mmapFlags |= MAP_FIXED;
-#endif
-	void* mem = FmMmap(targetAddress, size, prot, mmapFlags, shmFd, offset);
-	if (mem != (void*)-1L)
-	{
-		FmClose(shmFd);
-		return (u8*)mem;
-	}
-	if (targetAddress)
-	{
-		FmClose(shmFd);
-		return nullptr;
-	}
-	[[maybe_unused]] int mmapErr = (int)GetLastError(); // capture before FmClose overwrites
-	FmClose(shmFd);
-	UBA_ASSERTF(false, "mmap failed for %s (errno=%d size=%llu offset=%llu prot=0x%x flags=0x%x targetAddress=%p shmFd=%d)", hint, mmapErr, (u64)size, (u64)offset, prot, mmapFlags, targetAddress, shmFd);
-	return nullptr;
+	// A handle returned by FileMapping_DuplicateFromHost owns its local fd. Consume it here instead
+	// of fetching (and leaking) a second copy of the same mapping.
+	return FmMapFromFd(shmFd, size, offset, mapType, targetAddress, hint, true);
 #endif
 }
 
