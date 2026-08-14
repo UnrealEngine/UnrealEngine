@@ -75,6 +75,7 @@ namespace UE::Groom::Private
 
 	static void BuildEditableStrands(const TArray<int32>& ObjectCurveOffsets,
 			const TArray<int32>& CurvePointOffsets, const TArray<FVector3f>& PointRestPositions, const TArray<int32>& CurveStrandIndices,
+			const TArray<float>& ObjectCurveThickness,
 			const FEditableGroom& SourceGroom, FEditableGroom& EditGroom)
 	{
 		if (SourceGroom.Groups.Num() == EditGroom.Groups.Num())
@@ -87,17 +88,23 @@ namespace UE::Groom::Private
 				Group.Strands.SetNum(NextCurve-PrevCurve);
 
 				const FEditableGroomGroup& SourceGroup = SourceGroom.Groups[ObjectIndex];
-				
+
+				// Fallback radius from the collection's per-object CurveThickness; overwritten below when a matching source strand exists. 
+				// Prevents uninitialized Radius (and therefore zero-width strands) on the from-scratch path where SourceGroup.Strands is empty.
+				const float FallbackRadius = ObjectCurveThickness.IsValidIndex(ObjectIndex)
+					? ObjectCurveThickness[ObjectIndex]
+					: 0.01f;
+
 				for (FEditableHairStrand& Strand : Group.Strands)
 				{
 					const int32 NextPoint = CurvePointOffsets[CurveIndex];
 					const int32 SourceType = CurveStrandIndices[CurveIndex] & 1;
 					const int32 SourceCurve = CurveStrandIndices[CurveIndex] >> 1;
-						
+
 					Strand.ControlPoints.Reset();
 
 					if((NextPoint - PrevPoint - 1) > 0)
-					{ 
+					{
 						for (int32 PointIndex = PrevPoint; PointIndex < NextPoint; ++PointIndex)
 						{
 							FEditableHairStrandControlPoint ControlPoint;
@@ -107,7 +114,8 @@ namespace UE::Groom::Private
 							ControlPoint.bHasAO = false;
 							ControlPoint.bHasRoughness = false;
 							ControlPoint.bHasColor = false;
-							
+							ControlPoint.Radius = FallbackRadius;
+
 							if (SourceType == static_cast<uint8>(EGroomCollectionType::Strands))
 							{
 								if(SourceGroup.Strands.IsValidIndex(SourceCurve) && SourceGroup.Strands[SourceCurve].ControlPoints.Num() >= 2)
@@ -444,8 +452,24 @@ void FGroomAssetTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObject> Asset
 
 			FEditableGroom EditGroom;
 			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false, false);
+
+			// Make sure the number of groups is set to the incoming collection so BuildEditableStrands / BuildEditableGuides does not fail. 
+			const int32 NumIncomingGroups = FMath::Max(StrandsFacade.GetNumGeometry(), GuidesFacade.GetNumGeometry());
+			if (NumIncomingGroups > 0 && EditGroom.Groups.Num() != NumIncomingGroups)
+			{
+				const int32 PrevNumGroups = EditGroom.Groups.Num();
+				EditGroom.Groups.SetNum(NumIncomingGroups);
+				for (int32 GroupIndex = PrevNumGroups; GroupIndex < NumIncomingGroups; ++GroupIndex)
+				{
+					FEditableGroomGroup& Group = EditGroom.Groups[GroupIndex];
+					Group.GroupIndex = static_cast<uint32>(GroupIndex);
+					Group.GroupID = static_cast<uint32>(GroupIndex);
+					Group.GroupName = FName(*FString::Printf(TEXT("Group_%d"), GroupIndex));
+				}
+			}
+
 			FEditableGroom SourceGroom = EditGroom;
-		
+
 			if(StrandsFacade.IsValid())
 			{
 				UE::Groom::Private::TransferCurvesAttributes(GroomStrands, OutCollection, ExternalAttributes, InternalAttributes, FString("Strands"));
@@ -454,7 +478,8 @@ void FGroomAssetTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObject> Asset
 				{
 					// Build the editable strands
 					UE::Groom::Private::BuildEditableStrands(StrandsFacade.GetGeometryCurveOffsets(), StrandsFacade.GetCurvePointOffsets(),
-						StrandsFacade.GetPointRestPositions(), StrandsFacade.GetCurveSourceIndices(), SourceGroom, EditGroom);
+						StrandsFacade.GetPointRestPositions(), StrandsFacade.GetCurveSourceIndices(),
+						StrandsFacade.GetGeometryCurveThickness(), SourceGroom, EditGroom);
 				}
 			}
 			if(GuidesFacade.IsValid())
