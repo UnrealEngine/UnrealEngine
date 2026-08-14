@@ -7,6 +7,7 @@
 #include "Memory/SharedBuffer.h"
 #include "Misc/Optional.h"
 #include "Serialization/Archive.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/StructOpsTypeTraits.h"
 
@@ -23,13 +24,13 @@ struct FMetaHumanSkelMeshToolFaceEvaluationSettings
 	GENERATED_BODY()
 
 	// TODO: document each value
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	float GlobalDelta = 1.0f;
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	float HighFrequencyDelta = 1.0f;
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	float HeadScale = 1.0f;
 };
 
@@ -45,13 +46,17 @@ struct FMetaHumanSkelMeshToolEditState
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	bool bFixedBodyType = false;
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	/** Fixed-body catalog selection. NAME_None means "use the config's default body". Only meaningful when bFixedBodyType. */
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
+	FName BodyMeshName;
+
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	bool bHasFaceDNA = false;
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	bool bHasBodyDNA = false;
 
 	UPROPERTY()
@@ -64,10 +69,10 @@ struct FMetaHumanSkelMeshToolEditState
 	FSharedBuffer FaceStateData;
 	FSharedBuffer BodyStateData;
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	FMetaHumanSkelMeshToolFaceEvaluationSettings FaceEvaluationSettings;
 
-	UPROPERTY(VisibleAnywhere, Category = "Sculpting")
+	UPROPERTY(VisibleAnywhere, Category = "Identity")
 	int32 FaceTextureIndex = 0;
 
 	// Body type when the stored body state is a BlendableBody but the template requires a fixed type. Unset -> keep the stored body type.

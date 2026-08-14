@@ -85,10 +85,28 @@ FMetaHumanSkelMeshToolMeshTargets UMetaHumanSkeletalMeshEditTool::Initialize(con
 
 	if (bFixedBodyType)
 	{
-		// The catalog is authored data, so every step is checked rather than assumed: a config can name a default
-		// body that no entry matches, or an entry missing either mesh.
-		const FMetaHumanIdentityBodyMesh* DefaultBodyMesh = Config->FindDefaultBodyMesh();
-		if (!DefaultBodyMesh)
+		// Resolve the character's selection first, then the config default. The catalog is authored data, so
+		// every step is checked rather than assumed: a selection or default can name an entry that no longer
+		// exists, or an entry missing either mesh.
+		const FMetaHumanIdentityBodyMesh* ResolvedBodyMesh = EditState.BodyMeshName.IsNone()
+			? nullptr
+			: Config->FindBodyMesh(EditState.BodyMeshName);
+
+		if (!ResolvedBodyMesh && !EditState.BodyMeshName.IsNone())
+		{
+			// A character can outlive an edit to the config's catalog, so a stale selection falls back rather
+			// than failing the whole tool.
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"Initialize: body selection '%ls' matches no entry in identity config '%ls'; using the default",
+				*EditState.BodyMeshName.ToString(), *Config->GetName());
+		}
+
+		if (!ResolvedBodyMesh)
+		{
+			ResolvedBodyMesh = Config->FindDefaultBodyMesh();
+		}
+
+		if (!ResolvedBodyMesh)
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
 				"Initialize: identity config '%ls' is in fixed body mode but its DefaultBodyMesh '%ls' matches no "
@@ -97,12 +115,16 @@ FMetaHumanSkelMeshToolMeshTargets UMetaHumanSkeletalMeshEditTool::Initialize(con
 			return {};
 		}
 
-		CreationParams.BodyArchetypeMeshAsset = DefaultBodyMesh->Mesh.ToSoftObjectPath();
+		// Record what was actually resolved, so a stale selection self-heals instead of being mirrored back onto
+		// the asset and re-warning on every load. EditState seeds CommittedEditState, which the host persists.
+		EditState.BodyMeshName = ResolvedBodyMesh->Name;
+
+		CreationParams.BodyArchetypeMeshAsset = ResolvedBodyMesh->Mesh.ToSoftObjectPath();
 		if (CreationParams.BodyArchetypeMeshAsset.IsNull())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
 				"Initialize: body '%ls' in identity config '%ls' has no Mesh set",
-				*DefaultBodyMesh->Name.ToString(), *Config->GetName());
+				*ResolvedBodyMesh->Name.ToString(), *Config->GetName());
 			return {};
 		}
 
@@ -111,14 +133,14 @@ FMetaHumanSkelMeshToolMeshTargets UMetaHumanSkeletalMeshEditTool::Initialize(con
 		// mesh instead of to a body state.
 		CreationParams.bBodyMeshDrivenByState = false;
 
-		USkeletalMesh* CombinedBodyMesh = DefaultBodyMesh->CombinedMesh.LoadSynchronous();
+		USkeletalMesh* CombinedBodyMesh = ResolvedBodyMesh->CombinedMesh.LoadSynchronous();
 		const TSharedPtr<IDNAReader> CombinedBodyDnaReader = Config->LoadCombinedBodyDnaReader();
 		if (!CombinedBodyMesh || !CombinedBodyDnaReader.IsValid())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
 				"Initialize: fixed body mode requires body '%ls' to have a CombinedMesh (%ls) and identity config "
 				"'%ls' to have a loadable CombinedBodyDna (%ls)",
-				*DefaultBodyMesh->Name.ToString(),
+				*ResolvedBodyMesh->Name.ToString(),
 				CombinedBodyMesh ? TEXT("set") : TEXT("missing"),
 				*Config->GetName(),
 				CombinedBodyDnaReader.IsValid() ? TEXT("loaded") : TEXT("missing"));

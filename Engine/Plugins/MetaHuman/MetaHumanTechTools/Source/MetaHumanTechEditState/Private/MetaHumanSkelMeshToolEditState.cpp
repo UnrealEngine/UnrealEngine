@@ -43,10 +43,12 @@ namespace UE::MetaHuman
 	}
 }
 
-// Serialize reflected and non-reflected members together so undo restores the complete committed state, including the optional body fallback.
+// Serialize every member, reflected and non-reflected alike, so undo restores the complete committed state.
+// Field order IS the format here, so new members must be appended and mirrored into Identical() below.
 bool FMetaHumanSkelMeshToolEditState::Serialize(FArchive& Ar)
 {
 	Ar << bFixedBodyType;
+	Ar << BodyMeshName;
 	Ar << bHasFaceDNA;
 	Ar << bHasBodyDNA;
 	Ar << FaceDNABuffer;
@@ -84,6 +86,7 @@ bool FMetaHumanSkelMeshToolEditState::Identical(const FMetaHumanSkelMeshToolEdit
 	}
 
 	return bFixedBodyType == InOther->bFixedBodyType
+		&& BodyMeshName == InOther->BodyMeshName
 		&& bHasFaceDNA == InOther->bHasFaceDNA
 		&& bHasBodyDNA == InOther->bHasBodyDNA
 		&& FaceDNABuffer == InOther->FaceDNABuffer

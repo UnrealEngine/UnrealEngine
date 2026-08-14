@@ -191,7 +191,7 @@ public:
 	TArray<FName> GetBodyMeshSetNames() const;
 
 	/** Returns the entry in BodyMeshSet matching InName, or null when no entry has that name. */
-	const FMetaHumanIdentityBodyMesh* FindBodyMesh(FName InName) const;
+	UE_API const FMetaHumanIdentityBodyMesh* FindBodyMesh(FName InName) const;
 
 	/** Returns the entry in BodyMeshSet matching DefaultBodyMesh, or null when it names no entry. */
 	UE_API const FMetaHumanIdentityBodyMesh* FindDefaultBodyMesh() const;
