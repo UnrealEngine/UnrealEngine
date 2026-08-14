@@ -445,10 +445,13 @@ namespace UE::UAF::AnimNode::Tests
 
 			if (TestNotNull(TEXT("A scale node was pasted"), PastedScale))
 			{
-				const UEdGraphPin* PastedInput = PastedScale->GetInputPin(ModifierInputName);
-				TestEqual(TEXT("The pasted connection was kept"), PastedInput->LinkedTo.Num(), 1);
-				TestFalse(TEXT("The copy is wired to the other copy, not the original"),
-					PastedInput->LinkedTo.Contains(Leaf->GetOutputPin()));
+				if (PastedScale) // hack workaround for static analysis not realizing TestNotNull tests for null...
+				{
+					const UEdGraphPin* PastedInput = PastedScale->GetInputPin(ModifierInputName);
+					TestEqual(TEXT("The pasted connection was kept"), PastedInput->LinkedTo.Num(), 1);
+					TestFalse(TEXT("The copy is wired to the other copy, not the original"),
+						PastedInput->LinkedTo.Contains(Leaf->GetOutputPin()));
+				}
 			}
 		}
 
