@@ -91,7 +91,18 @@ namespace UE::Mass::Test
 
 namespace UE::Mass::Test
 {
-	struct FInProgressTestScope {};
+	// No-op counterpart of the scope above. The constructor and destructor are user-provided rather than the
+	// struct being left empty so that declaring one still counts as a use: an empty aggregate makes every
+	// `FInProgressTestScope Scope;` an unreferenced local (MSVC C4101), which is an error in builds that
+	// escalate warnings.
+	struct FInProgressTestScope
+	{
+		FInProgressTestScope() {}
+		~FInProgressTestScope() {}
+
+		FInProgressTestScope(const FInProgressTestScope&) = delete;
+		FInProgressTestScope& operator=(const FInProgressTestScope&) = delete;
+	};
 }
 
 #define testableEnsureMsgf ensureMsgf
