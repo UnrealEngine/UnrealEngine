@@ -43,7 +43,6 @@ public:
 							FLoadingHooks(FArchive& Loader, FState&& State);
 							FLoadingHooks(FUObjectPacket InPacket, FState&& State);
 							FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State);
-	bool					IsDone() const { return Num == ExpectNum; }
 	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
 
@@ -55,8 +54,6 @@ private:
 	FLinkerPropertyBatch	Properties;
 	FLinkerPropertyBindings	Customs;
 	FBatchLoader			BatchLoader;
-	uint32					ExpectNum = 0;
-	uint32					Num = 0;
 
 private:
 							FLoadingHooks() = delete;

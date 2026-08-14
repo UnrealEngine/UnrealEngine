@@ -18,6 +18,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
 
 namespace UE::Ness
@@ -54,17 +55,12 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 {
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
-
-	ExpectNum = uint32(State.LinkerLoad.ExportMap.Num());
-	Num = 0;
 }
 
 bool FLoadingHooks::SerializeImpl(UObject* Object)
 {
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
-
-	++Num;
 
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
@@ -75,19 +71,15 @@ bool FLoadingHooks::SerializeImpl(UObject* Object)
 	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
 	check(Export.Object == Object);
 
-	const bool bLoaded = BatchLoader.Load(Object, ExportIndex);
-	if (!bLoaded)
-	{
-		// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::SkippedCount
-		SkippedCount.fetch_add(1, std::memory_order_relaxed);
-	}
-	return bLoaded;
+	return BatchLoader.Load(Object, ExportIndex);
 }
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
 	if (!SerializeImpl(Object))
 	{
+		// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::SkippedCount
+		SkippedCount.fetch_add(1, std::memory_order_relaxed);
 		return false;
 	}
 
@@ -130,7 +122,7 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 	}
 
 	const bool bLoaded = SerializeImpl(Object);
-	check(bLoaded);
+	checkf(bLoaded, TEXT("UseObjectOverride objects are expected to succeed"));
 	return true;
 }
 
@@ -140,11 +132,32 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 static FCriticalSection					GHooksMapLock;
 static TMap<UPTRINT, FLoadingHooks*>	GHooksMap;
 
+static void EndHooks(UPTRINT Key)
+{
+	FLoadingHooks* Hooks = nullptr;
+	{
+		FScopeLock Lock(&GHooksMapLock);
+		GHooksMap.RemoveAndCopyValue(Key, Hooks);
+	}
+	delete Hooks;
+}
+
 void HooksSystemInit()
 {
 	SchemaBindAllTypes();
-
-#if 1
+#if WITH_EDITOR
+	/* FDelegateHandle Handle = */ FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(
+		[] (const FEndLoadPackageContext& Context)
+		{
+			for (const UPackage* Package : Context.LoadedPackages)
+			{
+				const FLinkerLoad* Linker = Package->GetLinker();
+				UPTRINT Key = UPTRINT(Linker);
+				EndHooks(Key);
+			}
+		}
+	);
+#endif
 	/* FDelegateHandle Handle = */ FCoreDelegates::OnGetOnScreenMessages.AddLambda(
 		[] (FCoreDelegates::FSeverityMessageMap& Out)
 		{
@@ -159,7 +172,6 @@ void HooksSystemInit()
 			Out.Add(Info, FText::FromString(Line));
 		}
 	);
-#endif
 }
 
 bool ShouldUseHooks(FArchive& Archive)
@@ -229,15 +241,6 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 	return Hooks;
 }
 
-static void EndHooks(UPTRINT Key, FLoadingHooks* Hooks)
-{
-	delete Hooks;
-	{
-		FScopeLock Lock(&GHooksMapLock);
-		GHooksMap.Remove(Key);
-	}
-}
-
 static bool SerializeProperties(const FSerializeOverrideContext& Context)
 {
 	UObject* Object = const_cast<UObject*>(Context.Object);
@@ -269,14 +272,7 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 	}
 
 	check(Archive != nullptr);
-	bool bRet = Hooks->OnSerializeProperties(*Archive, Object);
-
-	if (Hooks->IsDone())
-	{
-		EndHooks(Key, Hooks);
-	}
-
-	return bRet;
+	return Hooks->OnSerializeProperties(*Archive, Object);
 }
 
 static bool SerializeObject(const FSerializeOverrideContext& Context)
@@ -304,12 +300,7 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 		return false;
 	}
 	
-	bool bRet = Hooks->OnSerializeObject(*Linker, Object);
-	if (Hooks->IsDone())
-	{
-		EndHooks(Key, Hooks);
-	}
-	return bRet;
+	return Hooks->OnSerializeObject(*Linker, Object);
 }
 
 static void SerializeSave(const FSerializeOverrideContext& Context)
