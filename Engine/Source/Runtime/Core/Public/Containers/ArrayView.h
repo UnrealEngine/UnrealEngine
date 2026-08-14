@@ -25,7 +25,7 @@ namespace UE::Core::ArrayView::Private
 	 * They prevent TMultiArrayView<Base>(TArray<Derived>&) from compiling!
 	 */
 	template <typename T, typename ElementType>
-	constexpr bool TIsCompatibleElementType_V =std::is_convertible_v<T**, ElementType* const*>;
+	constexpr bool TIsCompatibleElementType_V = std::is_convertible_v<T**, ElementType* const*>;
 
 	// Gets the data from the passed argument and proceeds to reinterpret the resulting elements
 	template <typename RangeType>
@@ -44,10 +44,10 @@ namespace UE::Core::ArrayView::Private
 	/**
 	 * Trait testing whether a type is compatible with the view type
 	 */
-	template <typename RangeType, typename ElementType>
-	struct TIsCompatibleRangeType
+	template <typename RangeElementType, typename ElementType>
+	struct TIsCompatibleElementType
 	{
-		static constexpr bool Value = TIsCompatibleElementType_V<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
+		static constexpr bool Value = TIsCompatibleElementType_V<RangeElementType, ElementType>;
 
 		template <typename T>
 		static constexpr decltype(auto) GetData(T&& Arg)
@@ -150,8 +150,8 @@ public:
 	}
 
 private:
-	template <typename T>
-	using TIsCompatibleRangeType = UE::Core::ArrayView::Private::TIsCompatibleRangeType<T, ElementType>;
+	template <typename RangeType>
+	using TIsCompatibleRangeType = UE::Core::ArrayView::Private::TIsCompatibleElementType<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
 
 	template <typename RangeType>
 	using TIsReinterpretableRangeType = UE::Core::ArrayView::Private::TIsReinterpretableElementType<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
