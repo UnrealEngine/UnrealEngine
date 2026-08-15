@@ -1,10 +1,11 @@
 {
-	"statusPanelLinks": [
-		{
-			"label": "ushell",
-			"fileName": "$(COMSPEC)",
-			"arguments": "/D /K \"\"$(ToolDir)\\ushell.bat\" --project=\"$(ProjectFile)\"\"",
-			"workingDir": "$(ProjectDir)"
-		}
-	]
+	"runCommand": {
+		"workspaceTool": true,
+		"name": "$(DisplayName)",
+		"fileName": "ushell.bat",
+		"arguments": [
+			"--project=$(ProjectFile)"
+		],
+		"workingDirectory": "$(ProjectDir)"
+	}
 }
