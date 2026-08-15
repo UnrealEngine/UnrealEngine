@@ -7,6 +7,7 @@
 #include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 
@@ -124,6 +125,41 @@ bool UToolCallAsyncResult::MaybeBroadcastCompletion(
 bool UToolCallAsyncResult::MaybeBroadcastCompletionWithNoValue()
 {
 	return MaybeBroadcastCompletion([]() -> void {});
+}
+
+void UToolCallAsyncResult::SetCancellationToken(
+	UE::ToolsetRegistry::FToolCancellationToken InCancellationToken)
+{
+	// A null token is not an install: the call simply isn't cancellable. Refusing it here is what
+	// lets a non-null CancellationToken stand in for "installed", and it keeps a dispatch that
+	// carries no token from consuming the one install this result gets.
+	if (!InCancellationToken.IsValid())
+	{
+		return;
+	}
+	check(IsInGameThread());
+	UE::TUniqueLock Lock(TokenLock);
+	if (CancellationToken.IsValid())
+	{
+		UE_LOGF(
+			LogToolsetRegistry, Error,
+			"'%ls' already has a cancellation token installed, ignoring the second",
+			*GetClass()->GetName());
+		return;
+	}
+	CancellationToken = MoveTemp(InCancellationToken);
+}
+
+UE::ToolsetRegistry::FToolCancellationToken UToolCallAsyncResult::GetCancellationToken() const
+{
+	UE::TUniqueLock Lock(TokenLock);
+	return CancellationToken;
+}
+
+bool UToolCallAsyncResult::IsCanceled() const
+{
+	UE::TUniqueLock Lock(TokenLock);
+	return CancellationToken.IsValid() && CancellationToken->IsCanceled();
 }
 
 void UToolCallAsyncResult::SetIsComplete()

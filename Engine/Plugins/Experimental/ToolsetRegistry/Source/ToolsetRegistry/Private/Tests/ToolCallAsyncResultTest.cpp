@@ -3,6 +3,7 @@
 #include "Tests/ToolCallAsyncResultTest.h"
 
 #include "Async/Async.h"
+#include "Tasks/Task.h"
 #include "Dom/JsonObject.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
@@ -20,6 +21,7 @@
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistryTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -87,7 +89,7 @@ public:
 		bShouldComplete = bShouldCompleteIn;
 		return *this;
 	}
-	
+
 	FToolCallAsyncResultCompletionValidator& ExpectError(
 		const FString& Error)
 	{
@@ -148,7 +150,7 @@ public:
 		}
 
 		// Verify the OnCompleted event fired and was handled by the handler.
-		if (ResultHandlerFuture.IsSet() && 
+		if (ResultHandlerFuture.IsSet() &&
 			TestCase.TestTrue(
 				TEXT("Handler was signaled"), ResultHandlerFuture->IsReady()) &&
 			TestCase.TestTrue(
@@ -176,7 +178,7 @@ public:
 			TEXT("Result has no JSON string"), Result->GetValueAsJsonString(), TEXT(""));
 
 		// Verify the OnCompleted event fired and was handled by the handler.
-		if (ResultHandlerFuture.IsSet() && 
+		if (ResultHandlerFuture.IsSet() &&
 			TestCase.TestTrue(TEXT("Handler was signaled"), ResultHandlerFuture->IsReady()) &&
 			TestCase.TestTrue(
 				TEXT("Handler result has error"),
@@ -573,6 +575,117 @@ void FToolCallAsyncResultTestProperty::Define()
 				TEXT("Does not match non-async result property"),
 				UToolCallAsyncResult::MatchesProperty(Argument) == nullptr);
 		});
+	});
+}
+
+BEGIN_DEFINE_SPEC(
+	FToolCallAsyncResultTestCancellation,
+	"AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Cancellation",
+	ToolsetRegistryTest::Flags)
+END_DEFINE_SPEC(FToolCallAsyncResultTestCancellation)
+
+AUTORTFM_DISABLE
+void FToolCallAsyncResultTestCancellation::Define()
+{
+	using namespace UE::ToolsetRegistry;
+
+	It(TEXT("reports not canceled before any token is installed"), [this]
+	{
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		TestFalse(TEXT("no token"), Result->IsCanceled());
+	});
+
+	It(TEXT("reports not canceled while its token's source is live"), [this]
+	{
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+		Result->SetCancellationToken(Source);
+		TestFalse(TEXT("not canceled"), Result->IsCanceled());
+	});
+
+	It(TEXT("reflects cancellation of the installed token's source"), [this]
+	{
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+		Result->SetCancellationToken(Source);
+		Source->Cancel();
+		TestTrue(TEXT("canceled via source"), Result->IsCanceled());
+	});
+
+	It(TEXT("refuses a second cancellation token rather than racing a poller"), [this]
+	{
+		// Installation happens after the tool's UFUNCTION has returned, so a tool may already be
+		// polling.
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		FToolCancellationSource First = MakeShared<UE::Tasks::FCancellationToken>();
+		FToolCancellationSource Second = MakeShared<UE::Tasks::FCancellationToken>();
+		Result->SetCancellationToken(First);
+		AddExpectedMessage(
+			TEXT("'.*' already has a cancellation token installed"),
+			ELogVerbosity::Type::Error, EAutomationExpectedMessageFlags::Contains, 1, true);
+		Result->SetCancellationToken(Second);
+		Second->Cancel();
+		TestFalse(TEXT("the rejected token is ignored"), Result->IsCanceled());
+		First->Cancel();
+		TestTrue(TEXT("the installed token still governs"), Result->IsCanceled());
+	});
+
+	It(TEXT("does not complete the result when cancellation is requested"), [this]
+	{
+		// Completing here would pre-empt whatever the tool eventually reports, breaking the
+		// complete-exactly-once contract.
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+		Result->SetCancellationToken(Source);
+		Source->Cancel();
+		TestTrue(TEXT("cancellation observed"), Result->IsCanceled());
+		TestFalse(TEXT("still incomplete"), Result->bIsComplete);
+		TestTrue(TEXT("no error set"), Result->Error.IsEmpty());
+	});
+
+	It(TEXT("leaves the result installable when given a null token"), [this]
+	{
+		// Consuming the single install on a null token would leave the result permanently
+		// uncancellable, which matters because a call dispatched without a token is the common
+		// case - nothing at all is installed then.
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		Result->SetCancellationToken(FToolCancellationToken());
+		TestFalse(TEXT("a null token is never canceled"), Result->IsCanceled());
+
+		FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+		Result->SetCancellationToken(Source);
+		Source->Cancel();
+		TestTrue(TEXT("a later install still takes effect"), Result->IsCanceled());
+	});
+
+	It(TEXT("hands out no token before one is installed"), [this]
+	{
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		TestFalse(TEXT("no token to give"), Result->GetCancellationToken().IsValid());
+	});
+
+	It(TEXT("hands out the installed token so a nested call shares this call's cancellation"),
+		[this]
+	{
+		// The propagation seam: a tool dispatching a sub-tool passes its own result down, and
+		// dispatch reads the token back out through here. Both calls then observe one source, so
+		// stopping the parent stops the child.
+		TStrongObjectPtr<UToolCallAsyncResult> Parent(NewObject<UToolCallAsyncResult>());
+		FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+		Parent->SetCancellationToken(Source);
+
+		const FToolCancellationToken Inherited = Parent->GetCancellationToken();
+		if (!TestTrue(TEXT("a token was handed out"), Inherited.IsValid()))
+		{
+			return;
+		}
+		TestFalse(TEXT("not canceled yet"), Inherited->IsCanceled());
+
+		TStrongObjectPtr<UToolCallAsyncResult> Child(NewObject<UToolCallAsyncResult>());
+		Child->SetCancellationToken(Inherited);
+		Source->Cancel();
+		TestTrue(TEXT("the parent observes cancellation"), Parent->IsCanceled());
+		TestTrue(TEXT("so does the child, through the inherited token"), Child->IsCanceled());
 	});
 }
 

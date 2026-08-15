@@ -20,6 +20,23 @@
 
 #define UE_API TOOLSETREGISTRY_API
 
+namespace UE::Tasks {
+
+class FCancellationToken;
+
+}
+
+namespace UE::ToolsetRegistry
+{
+	/// Producer side of a tool call's cancellation flag, one per unit of work the user can
+	/// stop. Shared so that every token derived from it keeps the flag alive; trip it with
+	/// Source->Cancel().
+	using FToolCancellationSource = TSharedRef<UE::Tasks::FCancellationToken>;
+
+	/// Read-only handle a running tool polls for cancellation. Converts from a source.
+	using FToolCancellationToken = TSharedPtr<const UE::Tasks::FCancellationToken>;
+}
+
 /// Notified when an async tool call completes successfully or with an error.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FToolCallAsyncResultCompleted,
 	UToolCallAsyncResult*, Result);
@@ -97,6 +114,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
 	UE_API bool BroadcastOnCompletedIfComplete();
 
+	/// Install the cooperative cancellation token for the tool call that produced this result.
+	///
+	/// A result only ever *observes* cancellation. The source stays with whoever owns the returned
+	/// result.
+	///
+	/// @param InCancellationToken The call's token. A null token installs nothing and leaves the
+	///   result installable, so IsCanceled() keeps returning false.
+	///
+	/// @note Game thread only, and only once per result. A tool may already be polling
+	///   IsCanceled() from a worker by the time this runs, so a second install is refused rather
+	///   than overwriting a token that is being read.
+	UE_API void SetCancellationToken(
+		UE::ToolsetRegistry::FToolCancellationToken InCancellationToken);
+
+	/// The token installed on this result.
+	///
+	/// @returns The installed token, or a null token when none has been installed. Handing it out
+	///   grants no new authority: the token is const, so a holder can only poll it.
+	UE_API UE::ToolsetRegistry::FToolCancellationToken GetCancellationToken() const;
+
+	/// Whether cancellation has been requested for the tool call that produced this result.
+	///
+	/// @returns true once an installed token's source has been canceled; false when no token is
+	///   installed or no cancellation has been requested.
+	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
+	UE_API bool IsCanceled() const;
+
 protected:
 	/// Broadcast that the result is complete if it hasn't already been completed.
 	///
@@ -146,6 +190,13 @@ private:
 private:
 	// Guards: bIsComplete.
 	mutable UE::FMutex CompletedLock;
+
+	// Guards installing CancellationToken, and the copy GetCancellationToken() hands out.
+	mutable UE::FMutex TokenLock;
+
+	// The tool call's token, or null when the call is not cancellable. Non-null *is* "installed":
+	// SetCancellationToken refuses a null token, so there is no separate flag to keep in sync.
+	UE::ToolsetRegistry::FToolCancellationToken CancellationToken;
 
 public:
 	// Get the JSON schema for an async result class' value.
