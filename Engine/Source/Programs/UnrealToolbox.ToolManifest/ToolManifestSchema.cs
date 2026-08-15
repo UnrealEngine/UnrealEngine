@@ -42,7 +42,9 @@ namespace UnrealToolbox
 			WriteBooleanProperty(writer, "requiresElevation", "Whether the install or uninstall for this tool needs administrator or root privileges.");
 			WriteBooleanProperty(writer, "hidden", "Whether the install or uninstall process window should be hidden.");
 			WriteStringProperty(writer, "icon", "Relative path to an image displayed for this tool in the catalog UI.");
+			WriteInstalledVersionProperty(writer);
 			WriteToolCommandProperty(writer, "installCommand", "Command to run when installing.");
+			WriteToolCommandProperty(writer, "updateCommand", "Command to run when updating in place.");
 			WriteToolCommandProperty(writer, "uninstallCommand", "Command to run when uninstalling.");
 			WriteRunCommandProperty(writer);
 			WriteToolExtensionsProperty(writer);
@@ -52,6 +54,7 @@ namespace UnrealToolbox
 			WriteToolCommandDefinition(writer, "toolCommand", includeProfileName: false, includeWorkspaceTool: false);
 			WriteToolCommandDefinition(writer, "workspaceToolCommand", includeProfileName: true, includeWorkspaceTool: true);
 			WriteToolCommandDefinition(writer, "launchProfile", includeProfileName: true, includeWorkspaceTool: false);
+			WriteInstalledVersionDefinition(writer);
 			WriteToolMenuItemDefinition(writer);
 			WriteToolExtensionDefinition(writer);
 			writer.WriteEndObject();
@@ -80,6 +83,14 @@ namespace UnrealToolbox
 			writer.WriteStartObject(name);
 			writer.WriteString("description", description);
 			writer.WriteString("$ref", "#/$defs/toolCommand");
+			writer.WriteEndObject();
+		}
+
+		static void WriteInstalledVersionProperty(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("installedVersion");
+			writer.WriteString("description", "Optional declaration for reading the version of an externally updated installation.");
+			writer.WriteString("$ref", "#/$defs/installedVersion");
 			writer.WriteEndObject();
 		}
 
@@ -188,6 +199,24 @@ namespace UnrealToolbox
 				writer.WriteEndObject();
 				writer.WriteEndObject();
 			}
+			writer.WriteEndObject();
+		}
+
+		static void WriteInstalledVersionDefinition(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("installedVersion");
+			writer.WriteString("type", "object");
+			writer.WriteBoolean("additionalProperties", false);
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("windowsFileVersionPath");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("windowsFileVersionPath");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("minLength", 1);
+			writer.WriteString("description", "Absolute path to a Windows executable whose file version represents the installed tool version. Environment variables are expanded before reading the file.");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
 			writer.WriteEndObject();
 		}
 

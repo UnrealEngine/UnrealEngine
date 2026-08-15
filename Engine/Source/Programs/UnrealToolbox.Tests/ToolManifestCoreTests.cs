@@ -12,6 +12,23 @@ namespace UnrealToolbox.Tests
 	public class ToolManifestCoreTests
 	{
 		[Fact]
+		public void SchemaDescribesWindowsFileVersionProbe()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement manifestProperties = document.RootElement.GetProperty("properties");
+			Assert.Equal("#/$defs/installedVersion", manifestProperties.GetProperty("installedVersion").GetProperty("$ref").GetString());
+
+			JsonElement installedVersion = document.RootElement.GetProperty("$defs").GetProperty("installedVersion");
+			Assert.False(installedVersion.GetProperty("additionalProperties").GetBoolean());
+			Assert.Contains(installedVersion.GetProperty("required").EnumerateArray(), item => item.GetString() == "windowsFileVersionPath");
+			Assert.Equal("string", installedVersion.GetProperty("properties").GetProperty("windowsFileVersionPath").GetProperty("type").GetString());
+		}
+
+		[Fact]
 		public void SchemaDescribesGenericToolExtensionFields()
 		{
 			using MemoryStream stream = new MemoryStream();
@@ -91,6 +108,7 @@ namespace UnrealToolbox.Tests
 
 			JsonElement manifestProperties = document.RootElement.GetProperty("properties");
 			Assert.Equal("#/$defs/toolCommand", manifestProperties.GetProperty("installCommand").GetProperty("$ref").GetString());
+			Assert.Equal("#/$defs/toolCommand", manifestProperties.GetProperty("updateCommand").GetProperty("$ref").GetString());
 			Assert.Equal("#/$defs/toolCommand", manifestProperties.GetProperty("uninstallCommand").GetProperty("$ref").GetString());
 		}
 
@@ -122,6 +140,77 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("package", extension.Kind);
 			Assert.Equal("sample-extension", extension.Id);
 			Assert.Equal("stable", extension.Parameters!["channel"]);
+		}
+
+		[Fact]
+		public void JsonRoundTripsInstalledVersion()
+		{
+			ToolConfig source = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = "%LOCALAPPDATA%\\Programs\\lore-desktop\\lore-desktop.exe",
+				},
+			};
+
+			byte[] json = JsonSerializer.SerializeToUtf8Bytes(source, ToolManifestJson.SerializerOptions);
+			ToolConfig result = JsonSerializer.Deserialize<ToolConfig>(json, ToolManifestJson.DeserializerOptions)!;
+
+			Assert.Equal(source.InstalledVersion.WindowsFileVersionPath, result.InstalledVersion?.WindowsFileVersionPath);
+		}
+
+		[Fact]
+		public void ValidatorRejectsBlankWindowsFileVersionPath()
+		{
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = " ",
+				},
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion.windowsFileVersionPath" && issue.Severity == ToolManifestValidationSeverity.Error);
+		}
+
+		[Fact]
+		public void ValidatorRejectsRelativeWindowsFileVersionPath()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = "lore-desktop.exe",
+				},
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion.windowsFileVersionPath" && issue.Severity == ToolManifestValidationSeverity.Error);
+		}
+
+		[Fact]
+		public void ValidatorAcceptsUnresolvedEnvironmentVariableWindowsFileVersionPath()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
+			string environmentVariableName = "UNREAL_TOOLBOX_PROBE_" + Guid.NewGuid().ToString("N");
+			Assert.Null(Environment.GetEnvironmentVariable(environmentVariableName));
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = $"%{environmentVariableName}%\\lore-desktop.exe",
+				},
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+
+			Assert.True(result.IsValid);
 		}
 
 		[Fact]
@@ -636,6 +725,7 @@ namespace UnrealToolbox.Tests
 
 		[Theory]
 		[InlineData("""{"installCommand":{"name":"Profile"}}""")]
+		[InlineData("""{"updateCommand":{"name":"Profile"}}""")]
 		[InlineData("""{"uninstallCommand":{"children":[]}}""")]
 		[InlineData("""{"popupMenu":{"label":"Action","command":{"workspaceTool":true}}}""")]
 		[InlineData("""{"popupMenu":{"label":"Action","command":{"requiredProjectPaths":[]}}}""")]
@@ -1014,9 +1104,11 @@ namespace UnrealToolbox.Tests
 		[Theory]
 		[InlineData("installCommand")]
 		[InlineData("InstallCommand")]
+		[InlineData("updateCommand")]
+		[InlineData("UpdateCommand")]
 		[InlineData("uninstallCommand")]
 		[InlineData("UninstallCommand")]
-		public void InstallerDeclarationRejectsExplicitInstallAndUninstallCommands(string propertyName)
+		public void InstallerDeclarationRejectsExplicitLifecycleCommands(string propertyName)
 		{
 			string manifestJson = $$"""
 				{
@@ -1026,8 +1118,12 @@ namespace UnrealToolbox.Tests
 				}
 				""";
 
-			string expectedField = propertyName.StartsWith("install", StringComparison.OrdinalIgnoreCase) ? "installCommand" : "uninstallCommand";
-			AssertInstallerFailure(nameof(InstallerDeclarationRejectsExplicitInstallAndUninstallCommands), manifestJson, expectedField);
+			string expectedField = propertyName.StartsWith("install", StringComparison.OrdinalIgnoreCase)
+				? "installCommand"
+				: propertyName.StartsWith("update", StringComparison.OrdinalIgnoreCase)
+					? "updateCommand"
+					: "uninstallCommand";
+			AssertInstallerFailure(nameof(InstallerDeclarationRejectsExplicitLifecycleCommands), manifestJson, expectedField);
 		}
 
 		[Theory]

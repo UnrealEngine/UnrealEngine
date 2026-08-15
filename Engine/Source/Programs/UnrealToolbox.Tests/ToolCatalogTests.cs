@@ -3209,6 +3209,61 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}" }, invocations[1].Arguments);
 		}
 
+		[Fact]
+		public async Task SetMarketplaceToolsReportsDeclaredWindowsFileVersionWithoutChangingCurrentDeployment()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows file-version metadata.");
+			string versionFile = typeof(ToolCatalogTests).Assembly.Location;
+			string expectedVersion = FileVersionInfo.GetVersionInfo(versionFile).FileVersion
+				?? throw new InvalidOperationException("The test assembly must expose a file version.");
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = versionFile,
+				},
+			};
+			CurrentToolDeploymentInfo current = MakeCurrent("toolbox-deployment", config);
+			ToolDeploymentId latestDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
+
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(
+				new ToolId("externally-updated-tool"),
+				"Externally Updated Tool",
+				current: current,
+				latest: MakeMarketplaceDeployment(latestDeploymentId.Id.ToString(), expectedVersion)));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(expectedVersion, item.ObservedVersion);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Equal("toolbox-deployment", item.Current?.Version);
+		}
+
+		[Fact]
+		public async Task MatchingObservedVersionSkipsAutomaticMarketplaceUpdate()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows file-version metadata.");
+			string versionFile = typeof(ToolCatalogTests).Assembly.Location;
+			string expectedVersion = FileVersionInfo.GetVersionInfo(versionFile).FileVersion
+				?? throw new InvalidOperationException("The test assembly must expose a file version.");
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = versionFile,
+				},
+			};
+			ToolId toolId = new ToolId("externally-updated-tool");
+			CurrentToolDeploymentInfo current = MakeCurrent("toolbox-deployment", config);
+			MarketplaceToolDeployment latest = MakeMarketplaceDeployment("000000000000000000000002", expectedVersion);
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Externally Updated Tool", current: current, latest: latest));
+
+			Assert.Null(GetDeploymentTaskOrNull(catalog, toolId));
+		}
+
 		static MarketplaceTool MakeTool(
 			ToolId id,
 			string name,
@@ -4965,6 +5020,141 @@ namespace UnrealToolbox.Tests
 			{
 				releaseExtract.TrySetResult();
 			}
+		}
+
+		[Fact]
+		public async Task UpdateCommandRunsWithoutUninstallingCurrentTool()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses cmd.exe to exercise a Windows external installer update.");
+
+			ToolId toolId = new ToolId("in-place-update-command-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000076"));
+			ToolConfig currentConfig = new ToolConfig
+			{
+				UninstallCommand = new ToolCommand
+				{
+					FileName = "cmd.exe",
+					Arguments = new List<string> { "/c", "echo removed > uninstalled.txt" },
+				},
+			};
+			CurrentToolDeploymentInfo currentBeforeUpdate = MakeCurrent(config: currentConfig);
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """
+					{
+					  "installCommand": {
+					    "fileName": "cmd.exe",
+					    "arguments": ["/c", "echo installed > install-ran.txt"]
+					  },
+					  "updateCommand": {
+					    "fileName": "cmd.exe",
+					    "arguments": ["/c", "echo updated > updated.txt"]
+					  }
+					}
+					"""));
+
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "In-Place Update Command", current: currentBeforeUpdate, latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.False(File.Exists(Path.Combine(currentBeforeUpdate.Dir.FullName, "uninstalled.txt")), "In-place updates must not invoke the current uninstall command.");
+			CurrentToolDeploymentInfo currentAfterUpdate = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(deploymentId, currentAfterUpdate.Id);
+			Assert.False(File.Exists(Path.Combine(currentAfterUpdate.Dir.FullName, "install-ran.txt")), "In-place updates must not invoke the incoming install command.");
+			Assert.True(File.Exists(Path.Combine(currentAfterUpdate.Dir.FullName, "updated.txt")), "In-place updates must run the incoming update command.");
+		}
+
+		[Fact]
+		public async Task FailedUpdateCommandRetainsCurrentTool()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses cmd.exe to exercise a Windows external installer update.");
+
+			ToolId toolId = new ToolId("failed-in-place-update-command-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000077"));
+			ToolConfig currentConfig = new ToolConfig
+			{
+				UninstallCommand = new ToolCommand
+				{
+					FileName = "cmd.exe",
+					Arguments = new List<string> { "/c", "echo removed > uninstalled.txt" },
+				},
+			};
+			CurrentToolDeploymentInfo currentBeforeUpdate = MakeCurrent(config: currentConfig);
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """
+					{
+					  "updateCommand": {
+					    "fileName": "cmd.exe",
+					    "arguments": ["/c", "exit 7"]
+					  }
+					}
+					"""));
+
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Failed In-Place Update Command", current: currentBeforeUpdate, latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.False(File.Exists(Path.Combine(currentBeforeUpdate.Dir.FullName, "uninstalled.txt")), "A failed in-place update must not invoke the current uninstall command.");
+			CurrentToolDeploymentInfo currentAfterUpdate = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(currentBeforeUpdate.Id, currentAfterUpdate.Id);
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+			Assert.Contains("update failed (7)", pending.Message, StringComparison.OrdinalIgnoreCase);
+		}
+
+		[Fact]
+		public async Task CancellingStartedUpdateCommandWaitsForTerminalResult()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses cmd.exe to exercise a Windows external installer update.");
+
+			ToolId toolId = new ToolId("cancelling-in-place-update-command-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000078"));
+			CurrentToolDeploymentInfo currentBeforeUpdate = MakeCurrent();
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """
+					{
+					  "updateCommand": {
+					    "fileName": "cmd.exe",
+					    "arguments": ["/c", "echo started > started.txt & timeout /t 1 /nobreak > nul & echo updated > updated.txt"]
+					  }
+					}
+					"""));
+
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Cancelling In-Place Update Command", current: currentBeforeUpdate, latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			string deploymentDirectory = Path.Combine(_toolsDir.FullName, toolId.ToString(), deploymentId.ToString());
+			string startedFile = Path.Combine(deploymentDirectory, "started.txt");
+			for (int idx = 0; idx < 50 && !File.Exists(startedFile); idx++)
+			{
+				await Task.Delay(100);
+			}
+			Assert.True(File.Exists(startedFile), "The update command did not start in time.");
+
+			catalog.UpdateMainThread();
+			item.Cancel();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			CurrentToolDeploymentInfo currentAfterUpdate = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(deploymentId, currentAfterUpdate.Id);
+			Assert.True(File.Exists(Path.Combine(deploymentDirectory, "updated.txt")), "A started update command must complete before Toolbox reports its result.");
+			Assert.Null(item.Pending);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(deploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
 		}
 
 		[Fact]

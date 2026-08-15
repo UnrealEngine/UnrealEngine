@@ -101,6 +101,10 @@ namespace UnrealToolbox
 					{
 						throw InvalidField(manifestFile, "installCommand", "is not allowed with installer");
 					}
+					else if (String.Equals(property.Name, "updateCommand", StringComparison.OrdinalIgnoreCase))
+					{
+						throw InvalidField(manifestFile, "updateCommand", "is not allowed with installer");
+					}
 					else if (String.Equals(property.Name, "uninstallCommand", StringComparison.OrdinalIgnoreCase))
 					{
 						throw InvalidField(manifestFile, "uninstallCommand", "is not allowed with installer");

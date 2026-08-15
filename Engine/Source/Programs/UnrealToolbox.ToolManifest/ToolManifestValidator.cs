@@ -16,10 +16,37 @@ namespace UnrealToolbox
 		{
 			ToolManifestValidationResult result = new ToolManifestValidationResult();
 			ValidateRelativeFile(config.Icon, "icon", packageDir, required: false, result);
+			ValidateInstalledVersion(config.InstalledVersion, result);
 			ValidateRunCommand(config.RunCommand, "runCommand", result);
 			ValidateExtensions(config.ToolExtensions, packageDir, result);
 			return result;
 		}
+
+		static void ValidateInstalledVersion(ToolInstalledVersionConfig? installedVersion, ToolManifestValidationResult result)
+		{
+			if (installedVersion == null)
+			{
+				return;
+			}
+
+			string? windowsFileVersionPath = installedVersion.WindowsFileVersionPath;
+			ValidateRequired(windowsFileVersionPath, "installedVersion.windowsFileVersionPath", result);
+			if (!OperatingSystem.IsWindows()
+				|| String.IsNullOrWhiteSpace(windowsFileVersionPath)
+				|| !String.Equals(windowsFileVersionPath, windowsFileVersionPath.Trim(), StringComparison.Ordinal))
+			{
+				return;
+			}
+
+			if (!Path.IsPathFullyQualified(windowsFileVersionPath)
+				&& !HasEnvironmentVariablePrefix(windowsFileVersionPath))
+			{
+				result.AddError("installedVersion.windowsFileVersionPath", "Path must be an absolute Windows path or begin with an environment variable.");
+			}
+		}
+
+		static bool HasEnvironmentVariablePrefix(string path)
+			=> path.Length > 2 && path[0] == '%' && path.IndexOf('%', 1) > 1;
 
 		static void ValidateRunCommand(ToolCommand? command, string basePath, ToolManifestValidationResult result)
 		{

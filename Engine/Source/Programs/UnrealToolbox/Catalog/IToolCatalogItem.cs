@@ -41,6 +41,12 @@ namespace UnrealToolbox
 		CurrentToolDeploymentInfo? Current { get; }
 
 		/// <summary>
+		/// Version reported by the installed tool through an opt-in version probe, if available.
+		/// This does not change Toolbox's recorded deployment.
+		/// </summary>
+		string? ObservedVersion => null;
+
+		/// <summary>
 		/// Pending tool deployment, if an install or uninstall operation 
 		/// </summary>
 		PendingToolDeploymentInfo? Pending { get; }

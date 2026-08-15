@@ -36,6 +36,7 @@ namespace UnrealToolbox.Tests
 			public ToolDeploymentInfo? Latest { get; set; }
 			public bool IsInstallReady { get; set; } = true;
 			public CurrentToolDeploymentInfo? Current { get; set; }
+			public string? ObservedVersion { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; set; }
 			public ToolSourceInfo? Source { get; set; }
 			public byte[]? MarketplaceIcon { get; set; }
@@ -307,6 +308,40 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("Install", vm.StatusText);
 			vm.Add();
 			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void ObservedLatestVersionMarksSelfUpdatedToolInstalled()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig()),
+				Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0"),
+				ObservedVersion = "2.0",
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.False(viewModel.ShowUpdate);
+			Assert.Equal("Installed", viewModel.StatusText);
+			Assert.Equal("2.0", viewModel.VersionText);
+		}
+
+		[AvaloniaFact]
+		public void MismatchedObservedVersionKeepsMarketplaceUpdateAvailable()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig()),
+				Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0"),
+				ObservedVersion = "2.0.0",
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.True(viewModel.ShowUpdate);
+			Assert.Equal("Update", viewModel.StatusText);
+			Assert.Equal("2.0.0 \u2192 2.0", viewModel.VersionText);
 		}
 
 		[AvaloniaFact]

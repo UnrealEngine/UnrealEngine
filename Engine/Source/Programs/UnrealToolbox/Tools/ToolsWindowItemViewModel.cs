@@ -390,7 +390,7 @@ namespace UnrealToolbox
 			}
 
 			ShowAdd = _item.Latest != null && _item.Current == null;
-			ShowUpdate = _item.Latest != null && _item.Current != null && _item.Latest.Id != _item.Current.Id;
+			ShowUpdate = HasMarketplaceUpdate();
 			CanInstall = _item.IsInstallReady;
 			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !CanInstall;
 			InstallActionTooltip = waitingForMarketplace
@@ -464,7 +464,7 @@ namespace UnrealToolbox
 			SecondaryBadgeText = String.Empty;
 			SecondaryBadgeBrush = CreateBrush(s_transparentColor);
 
-			bool hasUpdate = _item.Current != null && _item.Latest != null && _item.Latest.Id != _item.Current.Id;
+			bool hasUpdate = ShowUpdate;
 
 			if (pending != null)
 			{
@@ -674,10 +674,10 @@ namespace UnrealToolbox
 
 		string ComputeRawVersionText()
 		{
-			string? currentVersion = _item.Current?.Version;
+			string? currentVersion = _item.ObservedVersion ?? _item.Current?.Version;
 			string? latestVersion = _item.Latest?.Version;
 
-			if (currentVersion != null && latestVersion != null && _item.Latest!.Id != _item.Current!.Id)
+			if (currentVersion != null && latestVersion != null && HasMarketplaceUpdate())
 			{
 				return $"{currentVersion} \u2192 {latestVersion}";
 			}
@@ -694,10 +694,10 @@ namespace UnrealToolbox
 
 		string ComputeVersionText()
 		{
-			string? currentVersion = _item.Current?.Version;
+			string? currentVersion = _item.ObservedVersion ?? _item.Current?.Version;
 			string? latestVersion = _item.Latest?.Version;
 
-			if (currentVersion != null && latestVersion != null && _item.Latest!.Id != _item.Current!.Id)
+			if (currentVersion != null && latestVersion != null && HasMarketplaceUpdate())
 			{
 				return $"{ShortenVersion(currentVersion)} \u2192 {ShortenVersion(latestVersion)}";
 			}
@@ -710,6 +710,25 @@ namespace UnrealToolbox
 				return ShortenVersion(latestVersion);
 			}
 			return String.Empty;
+		}
+
+		bool HasObservedLatestVersion()
+		{
+			string? observedVersion = _item.ObservedVersion;
+			ToolDeploymentInfo? latest = _item.Latest;
+			return observedVersion != null
+				&& latest != null
+				&& String.Equals(observedVersion, latest.Version, StringComparison.Ordinal);
+		}
+
+		bool HasMarketplaceUpdate()
+		{
+			CurrentToolDeploymentInfo? current = _item.Current;
+			ToolDeploymentInfo? latest = _item.Latest;
+			return current != null
+				&& latest != null
+				&& latest.Id != current.Id
+				&& !HasObservedLatestVersion();
 		}
 
 		static string ShortenVersion(string version)

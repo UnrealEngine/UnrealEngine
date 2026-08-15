@@ -43,9 +43,19 @@ namespace UnrealToolbox
 		public ToolInstallerConfig? Installer { get; set; }
 
 		/// <summary>
+		/// Optional declaration for reading the version of an externally updated installation.
+		/// </summary>
+		public ToolInstalledVersionConfig? InstalledVersion { get; set; }
+
+		/// <summary>
 		/// Command to run when installing
 		/// </summary>
 		public ToolCommand? InstallCommand { get; set; }
+
+		/// <summary>
+		/// Optional command to run when updating in place
+		/// </summary>
+		public ToolCommand? UpdateCommand { get; set; }
 
 		/// <summary>
 		/// Command to run when uninstalling
@@ -84,6 +94,18 @@ namespace UnrealToolbox
 		/// Windows Installer product code.
 		/// </summary>
 		public string ProductCode { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// Declaration for reading an externally installed tool version.
+	/// </summary>
+	public class ToolInstalledVersionConfig
+	{
+		/// <summary>
+		/// Absolute path to a Windows executable whose file version represents the installed tool version.
+		/// Environment variables are expanded before reading the file.
+		/// </summary>
+		public string? WindowsFileVersionPath { get; set; }
 	}
 
 	/// <summary>
