@@ -165,7 +165,6 @@ bool DynamicWindOccupancyTestBounds(
 
 	// An occupied coarse cell is only a candidate. Descending through the OR pyramid rejects candidates
 	// whose finer cells are empty; only the floor level can accept the box.
-#if !DYNAMIC_WIND_OCCUPANCY_SINGLE_TAP
 	for (uint Level = StartLevel;; --Level)
 	{
 		const uint4 Info = LevelInfo[LevelInfoBase + Level];
