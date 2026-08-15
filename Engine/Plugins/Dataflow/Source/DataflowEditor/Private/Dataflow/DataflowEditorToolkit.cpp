@@ -271,12 +271,42 @@ namespace UE::Dataflow::Private
 		if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
 		{
 			Timestamp = Node->GetTimestamp();
+			PendingNodes.Add(Node->GetGuid());
 		}
 		Entries.Emplace(FEntry
 			{
 				.Timestamp = Timestamp,
 				.Message = Message,
+				.bPending = true,
 			});
+	}
+
+	void FLogMessageStorage::MarkPending(const FDataflowNode& Node)
+	{
+		PendingNodes.Add(Node.GetGuid());
+	}
+
+	void FLogMessageStorage::CommitAll()
+	{
+		// Drop the previously-committed entries for every node touched this cycle
+		// Entries still tagged pending are what we're about to promote in their place.
+		Entries.RemoveAllSwap([this](const FEntry& Entry)
+		{
+			if (Entry.bPending)
+			{
+				return false;
+			}
+			const TSharedPtr<const FDataflowNode> Node = Entry.Message.Node.Pin();
+			return Node.IsValid() && PendingNodes.Contains(Node->GetGuid());
+		});
+
+		// Promote everything that survived (either pending from this cycle, or committed for nodes we didn't touch) into the committed set.
+		for (FEntry& Entry : Entries)
+		{
+			Entry.bPending = false;
+		}
+
+		PendingNodes.Reset();
 	}
 
 	void FLogMessageStorage::GetMessageForNode(const FDataflowNode& Node, TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const
@@ -321,9 +351,9 @@ namespace UE::Dataflow::Private
 					bKeep = false;
 				}
 			}
-			else
+			else if (!Entry.Message.Node.IsValid())
 			{
-				// invalid node , remove the message even if the node does not match
+				// cleanupo orphaned entries (destroyed nodes or messages not associated with a node)
 				bKeep = false;
 			}
 			if (bKeep)
@@ -2251,7 +2281,7 @@ void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDatafl
 		}
 	}
 
-	LogMessages->RemoveForNode(Node, Node.GetTimestamp());
+	LogMessages->MarkPending(Node);
 }
 
 void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
@@ -2301,6 +2331,10 @@ void FDataflowEditorToolkit::OnSimulationViewSelectionChanged(const TArray<UPrim
 
 void FDataflowEditorToolkit::OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 {
+	if (Node)
+	{
+		LogMessages->MarkPending(*Node);
+	}
 	if (bDataflowLogNodeEvaluation)
 	{
 		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -2559,8 +2593,9 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 						check(IsInGameThread());
 
 						const FDateTime EndEvaluationTime = FDateTime::Now();
-						// refresh views 
-						if (TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin())
+						TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin();
+						// refresh views
+						if (ToolKit)
 						{
 							ToolKit->bViewsNeedRefresh = true;
 							ToolKit->GraphEditor->NotifyGraphChanged();
@@ -2580,6 +2615,11 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 								}
 								EditorContent->SetConstructionDirty(true);
 							}
+						}
+						// last operation to make sure we capture all log message emitted in this function
+						if (ToolKit)
+						{
+							ToolKit->LogMessages->CommitAll();
 						}
 					};
 				bool bUseAsyncEvaluation = false;

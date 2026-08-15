@@ -51,7 +51,9 @@ namespace UE::Dataflow
 	class FDataflowNodeDetailExtensionHandler;
 	namespace Private
 	{
-		// stores the log message per node and 
+		// Class to store log messages emitted by nodes
+		// @see MarkPending()
+		// @see CommitAll()
 		struct FLogMessageStorage
 		{
 		public:
@@ -63,14 +65,22 @@ namespace UE::Dataflow
 			void GetMessage(int32 Index, UE::Dataflow::FContext::FLogMessage& OutMessage) const;
 			EMessageSeverity::Type GetMaxSeverity();
 
+			// Mark a node as touched in the current evaluation cycle. @see CommitAll() for details
+			void MarkPending(const FDataflowNode& Node);
+
+			// Called at the end of a graph evaluation: for every node marked pending, drop its prior committed entries; then promote all pending entries to committed.
+			void CommitAll();
+
 		private:
 			struct FEntry
 			{
 				UE::Dataflow::FTimestamp Timestamp;
 				UE::Dataflow::FContext::FLogMessage Message;
+				bool bPending = true;
 			};
 
 			TArray<FEntry> Entries;
+			TSet<FGuid> PendingNodes;
 		};
 	}
 }
