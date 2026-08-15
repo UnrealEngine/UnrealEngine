@@ -120,7 +120,7 @@ FAutoConsoleVariableRef CVarFlushRenderingPerPackage(
 // Preserving a copy of bulkdata is only required when the packages being unloaded are part of a rename (see FUnloadPackageParams::bPreserveCopyOfBulkData)
 // It can be very slow to load data, so it is opt-in per call site.
 // Setting this CVar to true restores the old behavior of always preserving bulkdata in UnloadPackages.
-static bool bAlwaysPreserveCopyOfBulkDataOnUnload = false;
+static bool bAlwaysPreserveCopyOfBulkDataOnUnload = true;
 FAutoConsoleVariableRef CVarAlwaysPreserveCopyOfBulkDataOnUnload(
 	TEXT("PackageTools.UnloadPackages.AlwaysPreserveCopyOfBulkData"),
 	bAlwaysPreserveCopyOfBulkDataOnUnload,
