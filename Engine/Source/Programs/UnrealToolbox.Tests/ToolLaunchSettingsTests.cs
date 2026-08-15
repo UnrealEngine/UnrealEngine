@@ -310,6 +310,35 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(workingDirectory, startInfo.WorkingDirectory);
 		}
 
+		[Fact]
+		public void BareExecutableResolvesFromProcessPath()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows executable resolution rules.");
+
+			string executableName = $"ToolCommandPathTest{Guid.NewGuid():N}";
+			string executableDirectory = Path.Combine(_tempRoot.FullName, "Path");
+			string executable = Path.Combine(executableDirectory, $"{executableName}.exe");
+			Directory.CreateDirectory(executableDirectory);
+			File.WriteAllText(executable, String.Empty);
+
+			string? originalPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process);
+			string updatedPath = String.IsNullOrEmpty(originalPath)
+				? executableDirectory
+				: $"{originalPath}{Path.PathSeparator}{executableDirectory}";
+			try
+			{
+				Environment.SetEnvironmentVariable("PATH", updatedPath, EnvironmentVariableTarget.Process);
+
+				string resolvedPath = ToolCommand.ResolveExecutablePath(_tempRoot.FullName, _tempRoot.FullName, executableName);
+
+				Assert.Equal(executable, resolvedPath);
+			}
+			finally
+			{
+				Environment.SetEnvironmentVariable("PATH", originalPath, EnvironmentVariableTarget.Process);
+			}
+		}
+
 		[Theory]
 		[InlineData(@"\Config")]
 		[InlineData("/Config")]

@@ -7,22 +7,32 @@ namespace UnrealToolbox
 	partial class ToolCatalog
 	{
 #pragma warning disable CA1001 // Cancellation source is disposed by the task itself
-		class DeploymentTask
+		internal class DeploymentTask
 #pragma warning restore CA1001
 		{
 			public ToolDeploymentInfo Deployment { get; }
+			public bool IsAutomaticUpdate { get; }
+			public bool IsCompleted => _task.IsCompleted;
 
 			CancellationTokenSource? _cancellationSource;
 			readonly Task _task;
 
-			public DeploymentTask(ToolDeploymentInfo deployment, Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask)
+			internal DeploymentTask(ToolDeploymentInfo deployment, Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask, bool isAutomaticUpdate = false, Func<Func<Task>, Task>? taskRunner = null)
 			{
 				Deployment = deployment;
+				IsAutomaticUpdate = isAutomaticUpdate;
 
 				CancellationTokenSource cancellationSource = new CancellationTokenSource();
-				_task = Task.Run(() => RunAsync(func, lastDeploymentTask, cancellationSource), CancellationToken.None);
+				TaskCompletionSource startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Func<Func<Task>, Task> runTask = taskRunner ?? (task => Task.Run(task, CancellationToken.None));
+				_task = runTask(async () =>
+				{
+					await startGate.Task;
+					await RunAsync(func, lastDeploymentTask, cancellationSource);
+				});
 
 				_cancellationSource = cancellationSource;
+				startGate.TrySetResult();
 			}
 
 			async Task RunAsync(Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask, CancellationTokenSource cancellationSource)

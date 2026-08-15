@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -37,6 +38,11 @@ namespace UnrealToolbox
 		public string? Icon { get; set; }
 
 		/// <summary>
+		/// Optional Windows Installer package declaration for this tool.
+		/// </summary>
+		public ToolInstallerConfig? Installer { get; set; }
+
+		/// <summary>
 		/// Command to run when installing
 		/// </summary>
 		public ToolCommand? InstallCommand { get; set; }
@@ -57,6 +63,27 @@ namespace UnrealToolbox
 		/// Host-extension requirements related to this tool that Toolbox can surface or manage.
 		/// </summary>
 		public List<ToolExtensionConfig>? ToolExtensions { get; set; }
+	}
+
+	/// <summary>
+	/// Declaration of a tool installer package.
+	/// </summary>
+	public class ToolInstallerConfig
+	{
+		/// <summary>
+		/// Installer type.
+		/// </summary>
+		public string Type { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Relative path to the installer package.
+		/// </summary>
+		public string Path { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Windows Installer product code.
+		/// </summary>
+		public string ProductCode { get; set; } = String.Empty;
 	}
 
 	/// <summary>
@@ -296,7 +323,7 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
-		/// Resolves a relative executable from the tool installation directory, then the effective working directory, or leaves it as a bare name for PATH lookup.
+		/// Resolves a relative executable from the tool installation directory, then the effective working directory, then the current and persisted Windows PATH entries before leaving it as a bare name for PATH lookup.
 		/// </summary>
 		public static string ResolveExecutablePath(string workingDir, string effectiveWorkingDir, string fileName)
 		{
@@ -312,7 +339,62 @@ namespace UnrealToolbox
 				return candidate;
 			}
 
+			if (TryResolvePathExecutable(fileName, out string? pathExecutable))
+			{
+				return pathExecutable;
+			}
+
 			return fileName;
+		}
+
+		static bool TryResolvePathExecutable(string fileName, [NotNullWhen(true)] out string? executablePath)
+		{
+			executablePath = null;
+			if (fileName.Contains('\\', StringComparison.Ordinal) || fileName.Contains('/', StringComparison.Ordinal))
+			{
+				return false;
+			}
+
+			List<string?> pathValues = new List<string?>
+			{
+				Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process),
+			};
+			if (OperatingSystem.IsWindows())
+			{
+				pathValues.Add(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User));
+				pathValues.Add(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine));
+			}
+
+			foreach (string? pathValue in pathValues)
+			{
+				if (String.IsNullOrWhiteSpace(pathValue))
+				{
+					continue;
+				}
+
+				foreach (string rawDirectory in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+				{
+					string directory = rawDirectory.Trim('"');
+					string candidate = Path.Combine(directory, fileName);
+					if (File.Exists(candidate))
+					{
+						executablePath = candidate;
+						return true;
+					}
+
+					if (OperatingSystem.IsWindows() && String.IsNullOrEmpty(Path.GetExtension(fileName)))
+					{
+						candidate = $"{candidate}.exe";
+						if (File.Exists(candidate))
+						{
+							executablePath = candidate;
+							return true;
+						}
+					}
+				}
+			}
+
+			return false;
 		}
 
 		/// <summary>

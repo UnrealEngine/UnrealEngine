@@ -14,9 +14,17 @@ using Microsoft.Win32;
 
 namespace UnrealToolbox
 {
+	internal delegate Task CatalogStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken);
+	internal delegate Task<MsiProcessResult> MsiCommandRunner(string toolName, ProcessStartInfo startInfo, CancellationToken cancellationToken);
+	internal delegate bool MsiPackageProductCodeReader(FileReference packageFile, out string productCode);
+	internal delegate bool MsiProductRegistrationQuery(string productCode);
+	internal delegate bool MsiWindowsPredicate();
+	internal delegate string MsiExecutablePathResolver();
+
 	partial class ToolCatalog : IToolCatalog, IWorkspaceProfileLoading, IAsyncDisposable
 	{
-		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation);
+		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool MsiProcessStarted = false);
+		sealed record class ToolUninstallResult(bool Success, bool MsiProcessStarted = false);
 		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceKind? SourceKind, bool IsAuthoritative);
 		sealed record class WorkspaceProfileSnapshotResult(
 			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> Profiles,
@@ -38,6 +46,15 @@ namespace UnrealToolbox
 		readonly AsyncEvent _cleanupEvent;
 		readonly BackgroundTask _cleanupTask;
 		readonly SemaphoreSlim _msiSemaphore;
+#pragma warning disable CA2213 // Fire-and-forget state writes may outlive shutdown
+		readonly SemaphoreSlim _stateWriteSemaphore;
+#pragma warning restore CA2213
+		readonly CatalogStateWriter _stateWriter;
+		readonly MsiCommandRunner _msiCommandRunner;
+		readonly MsiPackageProductCodeReader _msiPackageProductCodeReader;
+		readonly MsiProductRegistrationQuery? _msiProductRegistrationQuery;
+		readonly MsiWindowsPredicate _isWindows;
+		readonly MsiExecutablePathResolver _msiExecutablePath;
 		readonly CancellationTokenSource _projectContextRefreshCancellationSource = new CancellationTokenSource();
 		readonly object _lifecycleLockObject = new object();
 		readonly object _disposeLockObject = new object();
@@ -69,6 +86,7 @@ namespace UnrealToolbox
 		DateTimeOffset? _workspaceProfileLoadingStartedAt;
 		bool _hasStaleWorkspaceProfiles;
 		bool _projectContextSnapshotRequiresRefresh = true;
+		int _msiTerminalExitPoisoned;
 
 		bool _autoUpdate = true;
 
@@ -165,7 +183,7 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
@@ -181,8 +199,15 @@ namespace UnrealToolbox
 			_cleanupEvent = new AsyncEvent();
 			_cleanupTask = new BackgroundTask(CleanupAsync);
 			_requestCleanup = requestCleanup ?? _cleanupEvent.Set;
+			_stateWriter = stateWriter ?? ((file, data, cancellationToken) => FileTransaction.WriteAllBytesAsync(file, data, cancellationToken));
+			_msiCommandRunner = msiCommandRunner ?? RunMsiCommandAsync;
+			_msiPackageProductCodeReader = msiPackageProductCodeReader ?? MsiPackageIdentity.TryReadProductCode;
+			_msiProductRegistrationQuery = msiProductRegistrationQuery;
+			_isWindows = isWindows ?? OperatingSystem.IsWindows;
+			_msiExecutablePath = msiExecutablePath ?? MsiInvocation.GetMsiExecPath;
 			_mainThreadSynchronizationContext = SynchronizationContext.Current;
 			_msiSemaphore = new SemaphoreSlim(1);
+			_stateWriteSemaphore = new SemaphoreSlim(1);
 
 			Dictionary<ToolId, Item> loadedItems = LoadState();
 			bool prunedDisabledMarketplaceTools = false;
@@ -490,8 +515,19 @@ namespace UnrealToolbox
 			{
 				await _updateTask.DisposeAsync();
 				await _cleanupTask.DisposeAsync();
-				_msiSemaphore.Dispose();
-				_projectContextRefreshCancellationSource.Dispose();
+				try
+				{
+					await SaveStateAsync(CancellationToken.None);
+				}
+				catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+				{
+					_logger.LogWarning(ex, "Unable to save catalog state during shutdown to {ConfigFile}", _configFile);
+				}
+				finally
+				{
+					_msiSemaphore.Dispose();
+					_projectContextRefreshCancellationSource.Dispose();
+				}
 			}
 		}
 
@@ -550,10 +586,41 @@ namespace UnrealToolbox
 					foreach (JsonItemState jsonItem in state.Items)
 					{
 						CurrentToolDeploymentInfo? current = null;
+						string? currentMsiProductCode = null;
+						bool currentMsiManualInstall = false;
+						bool currentMsiRequiresElevation = false;
+						bool hasManifestMsiFields = jsonItem.CurrentMsiProductCode != null
+							|| jsonItem.CurrentMsiManualInstall.HasValue
+							|| jsonItem.CurrentMsiRequiresElevation.HasValue;
 						if (jsonItem.Current != null)
 						{
 							DirectoryReference toolDir = GetToolDir(jsonItem.Id, jsonItem.Current.Id);
-							if (String.IsNullOrEmpty(jsonItem.MsiProductId) && !DirectoryReference.Exists(toolDir))
+							if (hasManifestMsiFields && jsonItem.CurrentMsiProductCode == null)
+							{
+								_logger.LogWarning("Ignoring manifest MSI lifecycle policy for tool {ToolId} because ProductCode is absent", jsonItem.Id);
+							}
+							if (hasManifestMsiFields && jsonItem.CurrentMsiProductCode != null)
+							{
+								if (!MsiProductCode.TryNormalize(jsonItem.CurrentMsiProductCode, out string normalizedProductCode))
+								{
+									_logger.LogWarning("Ignoring manifest MSI state for tool {ToolId} deployment {DeploymentId} because ProductCode is invalid", jsonItem.Id, jsonItem.Current.Id);
+								}
+								else if (!jsonItem.CurrentMsiManualInstall.HasValue || !jsonItem.CurrentMsiRequiresElevation.HasValue)
+								{
+									_logger.LogWarning("Ignoring manifest MSI state for tool {ToolId} deployment {DeploymentId} because both lifecycle policies are required", jsonItem.Id, jsonItem.Current.Id);
+								}
+								else
+								{
+									ToolConfig toolConfig = LoadToolConfig(toolDir);
+									toolConfig.ManualInstall = jsonItem.CurrentMsiManualInstall.Value;
+									toolConfig.RequiresElevation = jsonItem.CurrentMsiRequiresElevation.Value;
+									current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
+									currentMsiProductCode = normalizedProductCode;
+									currentMsiManualInstall = jsonItem.CurrentMsiManualInstall.Value;
+									currentMsiRequiresElevation = jsonItem.CurrentMsiRequiresElevation.Value;
+								}
+							}
+							else if (String.IsNullOrEmpty(jsonItem.MsiProductId) && !DirectoryReference.Exists(toolDir))
 							{
 								_logger.LogWarning("Ignoring installed state for tool {ToolId} deployment {DeploymentId} because directory {ToolDir} does not exist", jsonItem.Id, jsonItem.Current.Id, toolDir);
 							}
@@ -563,16 +630,33 @@ namespace UnrealToolbox
 								current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
 							}
 						}
+						else if (hasManifestMsiFields)
+						{
+							_logger.LogWarning("Ignoring manifest MSI state for tool {ToolId} because no current deployment was persisted", jsonItem.Id);
+						}
 
 						MarketplaceToolDeployment? latestMarketplace = jsonItem.LatestMarketplace?.ToCachedMarketplaceDeployment();
 						ToolSourceInfo source = (jsonItem.SourceKind != null) ? new ToolSourceInfo(jsonItem.SourceKind.Value, jsonItem.SourceDetail ?? String.Empty) : new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
-						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds);
+						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation);
 						items.Add(jsonItem.Id, new Item(this, jsonItem.Id, itemState));
 					}
 				}
 			}
 
 			return items;
+		}
+
+		async Task SaveStateAsync(CancellationToken cancellationToken)
+		{
+			await _stateWriteSemaphore.WaitAsync(cancellationToken);
+			try
+			{
+				await SaveStateContentsAsync(cancellationToken);
+			}
+			finally
+			{
+				_stateWriteSemaphore.Release();
+			}
 		}
 
 		byte[] GetStateData()
@@ -606,12 +690,12 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task SaveStateAsync(CancellationToken cancellationToken)
+		async Task SaveStateContentsAsync(CancellationToken cancellationToken)
 		{
 			byte[] data = GetStateData();
 
 			DirectoryReference.CreateDirectory(_configFile.Directory);
-			await FileTransaction.WriteAllBytesAsync(_configFile, data, cancellationToken);
+			await _stateWriter(_configFile, data, cancellationToken);
 		}
 
 		void CancelDeployment(Item item, ToolDeploymentInfo? deployment)
@@ -988,9 +1072,10 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
-				if (item._mainThreadRequiredByNames.Count > 0)
+				IReadOnlyList<string> dependentNames = GetCurrentDependentNames(item.Id);
+				if (dependentNames.Count > 0)
 				{
-					_logger.LogWarning("Cannot uninstall '{ToolName}': required by {Dependents}", item.Id, String.Join(", ", item._mainThreadRequiredByNames));
+					_logger.LogWarning("Cannot uninstall '{ToolName}': required by {Dependents}", item.Id, String.Join(", ", dependentNames));
 					return;
 				}
 
@@ -1003,7 +1088,18 @@ namespace UnrealToolbox
 			}
 		}
 
-		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment)
+		IReadOnlyList<string> GetCurrentDependentNames(ToolId toolId)
+		{
+			lock (_workerThreadLockObject)
+			{
+				return _items.Values
+					.Where(item => item._state.Current != null && item._state.DependencyIds?.Contains(toolId) == true)
+					.Select(item => item._state.Name)
+					.ToArray();
+			}
+		}
+
+		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment, bool isAutomaticUpdate = false)
 		{
 			if (deployment.IsCached)
 			{
@@ -1014,15 +1110,27 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (isAutomaticUpdate
+					&& lastDeploymentTask != null
+					&& !lastDeploymentTask.IsCompleted
+					&& (!lastDeploymentTask.IsAutomaticUpdate || lastDeploymentTask.Deployment.Id == deployment.Id))
+				{
+					return;
+				}
+
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
-				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask);
+				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask, isAutomaticUpdate);
 			}
 		}
 
 		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
-			bool isUpdate = item._state.Current != null;
+			CurrentToolDeploymentInfo? currentBeforeUpdate = item._state.Current;
+			bool isUpdate = currentBeforeUpdate != null;
+			bool isManifestMsiReplacement = currentBeforeUpdate != null
+				&& currentBeforeUpdate.Id != deploymentInfo.Id
+				&& item._state.CurrentMsiProductCode != null;
 			try
 			{
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
@@ -1032,7 +1140,11 @@ namespace UnrealToolbox
 				await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
 
 				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
-				await SaveStateAsync(cancellationToken);
+				await SaveStateAsync(operationResult.MsiProcessStarted ? CancellationToken.None : cancellationToken);
+				if (operationResult.Success && isManifestMsiReplacement && item._state.CurrentMsiProductCode != null)
+				{
+					_requestCleanup();
+				}
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult);
 
 				if (operationResult.Success && item._state.Current?.Config.RunCommand?.WorkspaceTool == true)
@@ -1062,9 +1174,11 @@ namespace UnrealToolbox
 		{
 			try
 			{
-				await UninstallAsync(item, cancellationToken);
-				await SaveStateAsync(cancellationToken);
-				_requestCleanup();
+				if (await UninstallAsync(item, cancellationToken))
+				{
+					await SaveStateAsync(CancellationToken.None);
+					_requestCleanup();
+				}
 			}
 			catch (OperationCanceledException)
 			{
@@ -1080,14 +1194,30 @@ namespace UnrealToolbox
 
 		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
 		{
-			ToolConfig toolConfig = LoadToolConfig(toolDir);
-			ToolboxTelemetryInstallKind installKind = GetInstallKind(item, toolConfig);
-			int? exitCode = null;
-
-			if (!await UninstallInternalAsync(item, cancellationToken))
+			MsiInstallerDeclaration? manifestInstaller = LoadManifestMsiInstaller(toolDir);
+			ToolConfig toolConfig = manifestInstaller?.Config ?? LoadToolConfig(toolDir);
+			ToolboxTelemetryInstallKind installKind = GetInstallKind(item, toolConfig, manifestInstaller != null);
+			bool hasCurrentManifestMsi = item._state.Current != null && item._state.CurrentMsiProductCode != null;
+			if (item._state.Current != null && hasCurrentManifestMsi != (manifestInstaller != null))
 			{
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Remove the current version before changing the installer type.", deploymentInfo);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
 				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, null, installKind, toolConfig.RequiresElevation);
 			}
+			if (manifestInstaller != null)
+			{
+				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, cancellationToken);
+			}
+
+			int? exitCode = null;
+			bool msiProcessStarted = false;
+
+			ToolUninstallResult uninstallResult = await UninstallInternalAsync(item, cancellationToken);
+			if (!uninstallResult.Success)
+			{
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, null, installKind, toolConfig.RequiresElevation, MsiProcessStarted: uninstallResult.MsiProcessStarted);
+			}
+			msiProcessStarted |= uninstallResult.MsiProcessStarted;
 
 			if (toolConfig.InstallCommand != null)
 			{
@@ -1100,54 +1230,151 @@ namespace UnrealToolbox
 				{
 					pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode})", deploymentInfo, ShowLogLink: true);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
-					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, exitCode, installKind, toolConfig.RequiresElevation);
+					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, exitCode, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
 				}
 			}
-			else if (OperatingSystem.IsWindows() && !String.IsNullOrEmpty(item._state.MsiProductId))
+			else if (_isWindows() && !String.IsNullOrEmpty(item._state.MsiProductId))
 			{
-				// Wait to run the installer
-				if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+				FileReference? msiFile = DirectoryReference.EnumerateFiles(toolDir, "*.msi").FirstOrDefault();
+				if (msiFile == null)
 				{
-					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "MSI file not found", deploymentInfo);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
-
-					await _msiSemaphore.WaitAsync(cancellationToken);
+					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MissingFile, null, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
 				}
 
-				// Keep the lock until the install has finished
-				try
+				PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
+				PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
+				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", msiFile.FullName }, toolConfig.RequiresElevation, toolConfig.Hidden);
+				MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
+				exitCode = result.ExitCode;
+				msiProcessStarted |= result.ProcessStarted;
+				if (!result.ProcessStarted)
 				{
-					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, result.Cancelled ? "Installation cancelled." : "Installer could not start.", deploymentInfo, ShowLogLink: result.Failure != null);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
-
-					FileReference? msiFile = DirectoryReference.EnumerateFiles(toolDir, "*.msi").FirstOrDefault();
-					if (msiFile == null)
-					{
-						pending = new PendingToolDeploymentInfo(true, $"MSI file not found", deploymentInfo);
-						UpdateStateAndNotify(item, state => state with { Pending = pending });
-						return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MissingFile, null, installKind, toolConfig.RequiresElevation);
-					}
-
-					ToolCommand installCommand = new ToolCommand { FileName = "msiexec.exe" };
-					installCommand.Arguments = new List<string> { "/I", msiFile.FullName };
-
-					exitCode = await RunCommandAsync(item.Id.ToString(), installCommand, toolDir.FullName, 
-						toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
-					if (exitCode != 0 || !IsMsiInstalled(item._state.MsiProductId))
-					{
-						UpdateStateAndNotify(item, state => state with { Pending = null });
-						return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MsiFailed, exitCode, installKind, toolConfig.RequiresElevation);
-					}
+					return new ToolOperationResult(false, result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, exitCode, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
 				}
-				finally
+				if (!result.TerminalExitObserved || result.Failure != null)
 				{
-					_msiSemaphore.Release();
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installer failed before its terminal result could be used.", deploymentInfo, ShowLogLink: true);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, exitCode, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
+				}
+				if (result.Cancelled)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installation cancelled.", deploymentInfo);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, exitCode, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
+				}
+				if (exitCode != 0 || !IsLegacyMsiInstalled(item._state.MsiProductId))
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = null });
+					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MsiFailed, exitCode, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
 				}
 			}
 
 			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
 			UpdateStateAndNotify(item, state => state with { Pending = null, Current = current });
-			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, exitCode, installKind, toolConfig.RequiresElevation);
+			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, exitCode, installKind, toolConfig.RequiresElevation, MsiProcessStarted: msiProcessStarted);
+		}
+
+		static MsiInstallerDeclaration? LoadManifestMsiInstaller(DirectoryReference toolDir)
+		{
+			FileReference rootManifest = FileReference.Combine(toolDir, "Toolbox.json");
+			if (FileReference.Exists(rootManifest))
+			{
+				return MsiInstallerManifest.LoadIfPresent(rootManifest, toolDir);
+			}
+
+			FileReference incomingManifest = FileReference.Combine(toolDir, "Toolbox.json.incoming");
+			MsiInstallerDeclaration? incomingInstaller = MsiInstallerManifest.LoadIfPresent(incomingManifest, toolDir);
+			if (incomingInstaller != null)
+			{
+				throw new InvalidDataException($"MSI installer declaration in incoming manifest '{incomingManifest.FullName}' cannot be activated before the root manifest is present.");
+			}
+
+			return null;
+		}
+
+		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, CancellationToken cancellationToken)
+		{
+			if (!_isWindows())
+			{
+				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
+			}
+
+			if (!_msiPackageProductCodeReader(declaration.PackageFile, out string packageProductCode)
+				|| !String.Equals(packageProductCode, declaration.ProductCode, StringComparison.Ordinal))
+			{
+				throw new InvalidDataException($"MSI package '{declaration.PackageFile.FullName}' does not match declared ProductCode '{declaration.ProductCode}'.");
+			}
+
+			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
+			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
+			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", declaration.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
+			MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
+
+			if (!result.ProcessStarted)
+			{
+				if (!result.Cancelled)
+				{
+					ReconcileFailedManifestMsiUpdate(item);
+				}
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, result.Cancelled ? "Installation cancelled." : "Installer could not start.", deploymentInfo, ShowLogLink: result.Failure != null);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : ToolboxTelemetryErrorKind.ProcessFailed, result.ExitCode, installKind, declaration.Config.RequiresElevation);
+			}
+			if (!result.TerminalExitObserved || result.Failure != null)
+			{
+				if (result.TerminalExitObserved)
+				{
+					ReconcileFailedManifestMsiUpdate(item);
+				}
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installer failed before its terminal result could be used.", deploymentInfo, ShowLogLink: true);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, result.ExitCode, installKind, declaration.Config.RequiresElevation, MsiProcessStarted: result.ProcessStarted);
+			}
+			if (result.Cancelled)
+			{
+				ReconcileFailedManifestMsiUpdate(item);
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installation cancelled.", deploymentInfo);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, result.ExitCode, installKind, declaration.Config.RequiresElevation, MsiProcessStarted: result.ProcessStarted);
+			}
+			if (result.ExitCode != 0 || !IsManifestMsiInstalled(declaration.ProductCode))
+			{
+				ReconcileFailedManifestMsiUpdate(item);
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Installation failed ({result.ExitCode}).", deploymentInfo, ShowLogLink: true);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MsiFailed, result.ExitCode, installKind, declaration.Config.RequiresElevation, MsiProcessStarted: result.ProcessStarted);
+			}
+
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, declaration.Config);
+			UpdateStateAndNotify(item, state => state with
+			{
+				Pending = null,
+				Current = current,
+				CurrentMsiProductCode = declaration.ProductCode,
+				CurrentMsiManualInstall = declaration.Config.ManualInstall,
+				CurrentMsiRequiresElevation = declaration.Config.RequiresElevation,
+			});
+			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, result.ExitCode, installKind, declaration.Config.RequiresElevation, MsiProcessStarted: result.ProcessStarted);
+		}
+
+		void ReconcileFailedManifestMsiUpdate(Item item)
+		{
+			string? previousProductCode = item._state.CurrentMsiProductCode;
+			if (previousProductCode != null && !IsManifestMsiInstalled(previousProductCode))
+			{
+				UpdateStateAndNotify(item, state => state with
+				{
+					Current = null,
+					CurrentMsiProductCode = null,
+					CurrentMsiManualInstall = false,
+					CurrentMsiRequiresElevation = false,
+				});
+			}
 		}
 
 		void RecordToolOperation(Item item, ToolDeploymentInfo deploymentInfo, bool isUpdate, long durationMs, ToolOperationResult result)
@@ -1185,7 +1412,7 @@ namespace UnrealToolbox
 			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.ToolLaunchHandoffCompleted, properties));
 		}
 
-		static ToolboxTelemetryInstallKind GetInstallKind(Item item, ToolConfig toolConfig)
+		ToolboxTelemetryInstallKind GetInstallKind(Item item, ToolConfig toolConfig, bool isManifestMsi)
 		{
 			if (item.Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
 			{
@@ -1195,12 +1422,49 @@ namespace UnrealToolbox
 			{
 				return ToolboxTelemetryInstallKind.Command;
 			}
-			if (OperatingSystem.IsWindows() && !String.IsNullOrEmpty(item._state.MsiProductId))
+			if (isManifestMsi || (_isWindows() && !String.IsNullOrEmpty(item._state.MsiProductId)))
 			{
 				return ToolboxTelemetryInstallKind.Msi;
 			}
 
 			return ToolboxTelemetryInstallKind.DownloadOnly;
+		}
+
+		bool IsManifestMsiInstalled(string productCode)
+		{
+			if (!_isWindows())
+			{
+				return false;
+			}
+
+			return _msiProductRegistrationQuery?.Invoke(productCode) ?? MsiProductRegistration.IsInstalled(productCode);
+		}
+
+		void ReconcileManifestMsiRegistration(Item item)
+		{
+			string? productCode = item._state.CurrentMsiProductCode;
+			if (!_isWindows()
+				|| productCode == null
+				|| Volatile.Read(ref _msiTerminalExitPoisoned) != 0
+				|| (item._deploymentTask != null && !item._deploymentTask.IsCompleted))
+			{
+				return;
+			}
+
+			if (!IsManifestMsiInstalled(productCode))
+			{
+				ClearManifestMsiState(item);
+			}
+		}
+
+		bool IsLegacyMsiInstalled(string msiProductId)
+		{
+			if (!_isWindows())
+			{
+				return false;
+			}
+
+			return _msiProductRegistrationQuery?.Invoke(msiProductId) ?? IsMsiInstalled(msiProductId);
 		}
 
 		static bool IsMsiInstalled(string msiProductId)
@@ -1219,7 +1483,8 @@ namespace UnrealToolbox
 
 		async Task<bool> UninstallAsync(Item item, CancellationToken cancellationToken)
 		{
-			if (!await UninstallInternalAsync(item, cancellationToken))
+			ToolUninstallResult result = await UninstallInternalAsync(item, cancellationToken);
+			if (!result.Success)
 			{
 				return false;
 			}
@@ -1228,11 +1493,17 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		async Task<bool> UninstallInternalAsync(Item item, CancellationToken cancellationToken)
+		async Task<ToolUninstallResult> UninstallInternalAsync(Item item, CancellationToken cancellationToken)
 		{
 			CurrentToolDeploymentInfo? current = item._state.Current;
+			bool msiProcessStarted = false;
 			if (current != null)
 			{
+				if (!String.IsNullOrEmpty(item._state.CurrentMsiProductCode))
+				{
+					bool success = await UninstallManifestMsiAsync(item, current, cancellationToken);
+					return new ToolUninstallResult(success);
+				}
 				if (current.Config.UninstallCommand != null)
 				{
 					PendingToolDeploymentInfo? pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
@@ -1244,53 +1515,294 @@ namespace UnrealToolbox
 					{
 						pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({exitCode}).", current);
 						UpdateStateAndNotify(item, state => state with { Pending = pending, Current = current });
-						return false;
+						return new ToolUninstallResult(false);
 					}
 				}
-				else if (OperatingSystem.IsWindows() && !String.IsNullOrEmpty(item._state.MsiProductId) && IsMsiInstalled(item._state.MsiProductId))
+				else if (_isWindows() && !String.IsNullOrEmpty(item._state.MsiProductId) && IsLegacyMsiInstalled(item._state.MsiProductId))
 				{
-					PendingToolDeploymentInfo pending;
-
-					// Wait to run the installer
-					if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+					PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
+					PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
+					ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{item._state.MsiProductId}}}" }, current.Config.RequiresElevation, current.Config.Hidden);
+					MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
+					msiProcessStarted = result.ProcessStarted;
+					if (!result.ProcessStarted)
 					{
-						pending = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
-						UpdateStateAndNotify(item, state => state with { Pending = pending });
-
-						await _msiSemaphore.WaitAsync(cancellationToken);
-					}
-
-					// Run the installer
-					try
-					{
-						pending = new PendingToolDeploymentInfo(false, $"Running installer...", current);
-						UpdateStateAndNotify(item, state => state with { Pending = pending });
-
-						ToolCommand uninstallCommand = new ToolCommand { FileName = "msiexec.exe" };
-						uninstallCommand.Arguments = new List<string> { "/x", $"{{{item._state.MsiProductId}}}" };
-
-						int exitCode = await RunCommandAsync(item.Id.ToString(), uninstallCommand, Directory.GetCurrentDirectory(), 
-							current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
-						if (exitCode == 1602)
+						if (result.Cancelled)
 						{
-							// User cancelled (https://learn.microsoft.com/en-us/windows/win32/msi/error-codes)
 							UpdateStateAndNotify(item, state => state with { Pending = null });
-							return false;
 						}
-						else if (exitCode != 0 || IsMsiInstalled(item._state.MsiProductId))
+						else
 						{
-							pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({exitCode}).", current);
+							PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall failed before the installer started.", current, ShowLogLink: result.Failure != null);
 							UpdateStateAndNotify(item, state => state with { Pending = pending });
-							return false;
 						}
+						return new ToolUninstallResult(false, MsiProcessStarted: msiProcessStarted);
 					}
-					finally
+					if (!result.TerminalExitObserved || result.Failure != null)
 					{
-						_msiSemaphore.Release();
+						PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall failed before its terminal result could be used.", current, ShowLogLink: true);
+						UpdateStateAndNotify(item, state => state with { Pending = pending });
+						return new ToolUninstallResult(false, MsiProcessStarted: msiProcessStarted);
+					}
+					if (result.Cancelled)
+					{
+						UpdateStateAndNotify(item, state => state with { Pending = null });
+						return new ToolUninstallResult(false, MsiProcessStarted: msiProcessStarted);
+					}
+					if (result.ExitCode != 0 || IsLegacyMsiInstalled(item._state.MsiProductId))
+					{
+						PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({result.ExitCode}).", current);
+						UpdateStateAndNotify(item, state => state with { Pending = pending });
+						return new ToolUninstallResult(false, MsiProcessStarted: msiProcessStarted);
 					}
 				}
 			}
-			return true;
+			return new ToolUninstallResult(true, MsiProcessStarted: msiProcessStarted);
+		}
+
+		async Task<bool> UninstallManifestMsiAsync(Item item, CurrentToolDeploymentInfo current, CancellationToken cancellationToken)
+		{
+			if (!_isWindows())
+			{
+				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
+			}
+
+			string productCode = item._state.CurrentMsiProductCode ?? throw new InvalidOperationException("Manifest MSI removal requires a persisted ProductCode.");
+			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
+			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
+			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{productCode}}}", "/norestart" }, item._state.CurrentMsiRequiresElevation, current.Config.Hidden);
+			if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+			{
+				Task waitForMsi = _msiSemaphore.WaitAsync(cancellationToken);
+				UpdateStateAndNotify(item, state => state with { Pending = waiting });
+				await waitForMsi;
+			}
+
+			try
+			{
+				ThrowIfMsiTerminalExitPoisoned();
+				IReadOnlyList<string> dependentNames = GetCurrentDependentNames(item.Id);
+				if (dependentNames.Count > 0)
+				{
+					_logger.LogWarning("Cannot uninstall '{ToolName}': required by {Dependents}", item.Id, String.Join(", ", dependentNames));
+					UpdateStateAndNotify(item, state => state with { Pending = null });
+					return false;
+				}
+				if (!IsManifestMsiInstalled(productCode))
+				{
+					ClearManifestMsiState(item);
+					return true;
+				}
+
+				MsiProcessResult result = await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, cancellationToken);
+				if (!result.ProcessStarted)
+				{
+					if (result.Cancelled)
+					{
+						UpdateStateAndNotify(item, state => state with { Pending = null });
+					}
+					else
+					{
+						PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall failed before the installer started.", current, ShowLogLink: result.Failure != null);
+						UpdateStateAndNotify(item, state => state with { Pending = pending });
+					}
+					return false;
+				}
+				if (!result.TerminalExitObserved || result.Failure != null)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall failed before its terminal result could be used.", current, ShowLogLink: true);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return false;
+				}
+
+				bool productIsRegistered = IsManifestMsiInstalled(productCode);
+				if (result.Cancelled)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall cancelled.", current);
+					if (productIsRegistered)
+					{
+						UpdateStateAndNotify(item, state => state with { Pending = pending });
+						return false;
+					}
+
+					UpdateStateAndNotify(item, state => state with
+					{
+						Pending = pending,
+						Current = null,
+						CurrentMsiProductCode = null,
+						CurrentMsiManualInstall = false,
+						CurrentMsiRequiresElevation = false,
+					});
+					await SaveStateAsync(CancellationToken.None);
+					return false;
+				}
+				if (productIsRegistered)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({result.ExitCode}).", current);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return false;
+				}
+				if (result.ExitCode != 0)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({result.ExitCode}).", current);
+					UpdateStateAndNotify(item, state => state with
+					{
+						Pending = pending,
+						Current = null,
+						CurrentMsiProductCode = null,
+						CurrentMsiManualInstall = false,
+						CurrentMsiRequiresElevation = false,
+					});
+					await SaveStateAsync(CancellationToken.None);
+					return false;
+				}
+
+				ClearManifestMsiState(item);
+				return true;
+			}
+			finally
+			{
+				_msiSemaphore.Release();
+			}
+		}
+
+		void ClearManifestMsiState(Item item)
+		{
+			UpdateStateAndNotify(item, state => state with
+			{
+				Current = null,
+				CurrentMsiProductCode = null,
+				CurrentMsiManualInstall = false,
+				CurrentMsiRequiresElevation = false,
+			});
+		}
+
+		ProcessStartInfo CreateMsiProcessStartInfo(string workingDirectory, IReadOnlyList<string> arguments, bool elevateProcess, bool hidden)
+		{
+			ProcessStartInfo startInfo = new ProcessStartInfo
+			{
+				FileName = _msiExecutablePath(),
+				WorkingDirectory = workingDirectory,
+				CreateNoWindow = true,
+			};
+			foreach (string argument in arguments)
+			{
+				startInfo.ArgumentList.Add(argument);
+			}
+
+			if (hidden)
+			{
+				startInfo.WindowStyle = ProcessWindowStyle.Hidden;
+			}
+
+			if (elevateProcess)
+			{
+				startInfo.UseShellExecute = true;
+				startInfo.Verb = "runas";
+			}
+			else
+			{
+				startInfo.UseShellExecute = false;
+				startInfo.RedirectStandardOutput = true;
+				startInfo.RedirectStandardError = true;
+			}
+
+			return startInfo;
+		}
+
+		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreAsync(Item item, PendingToolDeploymentInfo waiting, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, CancellationToken cancellationToken)
+		{
+			if (!await _msiSemaphore.WaitAsync(0, cancellationToken))
+			{
+				UpdateStateAndNotify(item, state => state with { Pending = waiting });
+				await _msiSemaphore.WaitAsync(cancellationToken);
+			}
+
+			try
+			{
+				ThrowIfMsiTerminalExitPoisoned();
+				return await RunMsiCommandWithSemaphoreHeldAsync(item, running, startInfo, cancellationToken);
+			}
+			finally
+			{
+				_msiSemaphore.Release();
+			}
+		}
+
+		void ThrowIfMsiTerminalExitPoisoned()
+		{
+			if (Volatile.Read(ref _msiTerminalExitPoisoned) != 0)
+			{
+				throw new InvalidOperationException("A previous MSI process started but its terminal exit could not be observed. Restart Toolbox before starting another MSI operation.");
+			}
+		}
+
+		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, CancellationToken cancellationToken)
+		{
+			UpdateStateAndNotify(item, state => state with { Pending = running });
+			MsiProcessResult result = await _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+			if (result.ProcessStarted && !result.TerminalExitObserved)
+			{
+				Volatile.Write(ref _msiTerminalExitPoisoned, 1);
+			}
+			return result;
+		}
+
+		async Task<MsiProcessResult> RunMsiCommandAsync(string toolName, ProcessStartInfo startInfo, CancellationToken cancellationToken)
+		{
+			List<string> arguments = startInfo.ArgumentList.ToList();
+			_logger.LogInformation("{ToolName}> Running {FileName} {Arguments}", toolName, CommandLineArguments.Quote(startInfo.FileName), CommandLineArguments.Join(arguments));
+
+			using Process process = new Process();
+			process.StartInfo = startInfo;
+			DataReceivedEventHandler? onDataReceived = null;
+			if (!startInfo.UseShellExecute)
+			{
+				onDataReceived = (sender, args) =>
+				{
+					if (args.Data != null)
+					{
+						_logger.LogInformation("{ToolName}> {Line}", toolName, args.Data);
+					}
+				};
+				process.OutputDataReceived += onDataReceived;
+				process.ErrorDataReceived += onDataReceived;
+			}
+			else
+			{
+				_logger.LogInformation("MSI install runs as an elevated process. To read process output, check the installer's own logging mechanism.");
+			}
+
+			try
+			{
+				bool StartProcess()
+					=> process.Start();
+
+				async Task WaitForExitAsync()
+				{
+					if (!startInfo.UseShellExecute)
+					{
+						process.BeginOutputReadLine();
+						process.BeginErrorReadLine();
+					}
+					await process.WaitForExitAsync(CancellationToken.None);
+				}
+
+				MsiProcessResult result = await MsiInvocation.RunProcessAsync(cancellationToken, StartProcess, WaitForExitAsync, process.WaitForExit, () => process.ExitCode);
+				if (result.ExitCode != null)
+				{
+					_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, result.ExitCode);
+				}
+				return result;
+			}
+			finally
+			{
+				if (onDataReceived != null)
+				{
+					process.OutputDataReceived -= onDataReceived;
+					process.ErrorDataReceived -= onDataReceived;
+				}
+			}
 		}
 
 		async Task<int> RunCommandAsync(string toolName, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
@@ -2327,12 +2839,16 @@ namespace UnrealToolbox
 
 					// If the marketplace reports the tool is already installed externally and
 					// the catalog doesn't have a current deployment, adopt the external state.
-					if (item._state.Current == null && tool.CurrentDeployment != null)
+					if (item._state.Current == null && tool.CurrentDeployment != null && tool.CurrentDeployment.Config.Installer == null)
 					{
 						item._state = item._state with { Current = tool.CurrentDeployment };
 					}
 
-					if (OperatingSystem.IsWindows() && item._state.Current != null && tool.MsiProductId != null && !IsMsiInstalled(tool.MsiProductId))
+					if (item._state.CurrentMsiProductCode != null)
+					{
+						ReconcileManifestMsiRegistration(item);
+					}
+					else if (_isWindows() && item._state.Current != null && tool.MsiProductId != null && !IsLegacyMsiInstalled(tool.MsiProductId))
 					{
 						item._state = item._state with { Current = null };
 					}
@@ -2346,11 +2862,17 @@ namespace UnrealToolbox
 				{
 					foreach (Item item in _items.Values)
 					{
-						if (item._state.Current != null && !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId))
+						if (item._state.Current != null)
 						{
-							if (item._state.LatestMarketplace != null && !item._state.LatestMarketplace.IsCached && item._state.LatestMarketplace.Id != item._state.Current.Id)
+							bool canAutomaticallyUpdate = item._state.CurrentMsiProductCode != null
+								? _isWindows() && !item._state.CurrentMsiManualInstall
+								: !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId);
+							if (canAutomaticallyUpdate
+								&& item._state.LatestMarketplace != null
+								&& !item._state.LatestMarketplace.IsCached
+								&& item._state.LatestMarketplace.Id != item._state.Current.Id)
 							{
-								UpdateMarketplaceDeployment(item, item._state.LatestMarketplace);
+								UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);
 							}
 						}
 					}
@@ -2372,7 +2894,9 @@ namespace UnrealToolbox
 				ToolSourceKind? sourceKind = item._state.MarketplaceSource?.Kind;
 				if (sourceKind.HasValue && prunableSourceKinds.Contains(sourceKind.Value) && !marketplaceToolIds.Contains(id))
 				{
-					if (item._state.Current == null && !item._state.IsPinned)
+					if (item._state.Current == null
+						&& !item._state.IsPinned
+						&& (item._deploymentTask == null || item._deploymentTask.IsCompleted))
 					{
 						items.Remove(id);
 						changed = true;

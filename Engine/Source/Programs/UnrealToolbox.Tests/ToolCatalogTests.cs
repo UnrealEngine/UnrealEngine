@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -30,6 +31,10 @@ namespace UnrealToolbox.Tests
 		readonly DirectoryReference _tempRoot;
 		readonly FileReference _configFile;
 		readonly DirectoryReference _toolsDir;
+		const string ManifestProductCode = "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF";
+		const string PreviousManifestProductCode = "11111111-2222-4333-8444-555555555555";
+		const string LegacyMsiProductCode = "22222222-2222-4222-8222-222222222222";
+		const string TestSystemMsiExecPath = @"C:\\Windows\\System32\\msiexec.exe";
 
 		public ToolCatalogTests()
 		{
@@ -99,6 +104,157 @@ namespace UnrealToolbox.Tests
 			return DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
 		}
 
+		record class PersistedToolState(
+			ToolId ToolId,
+			ToolDeploymentId DeploymentId,
+			string? CurrentMsiProductCode = null,
+			bool? CurrentMsiManualInstall = null,
+			bool? CurrentMsiRequiresElevation = null,
+			bool IsPinned = false,
+			bool IncludeCurrent = true);
+
+		DirectoryReference WriteState(params PersistedToolState[] persistedItems)
+		{
+			DirectoryReference.CreateDirectory(_tempRoot);
+			List<object> items = new List<object>();
+			foreach (PersistedToolState persistedItem in persistedItems)
+			{
+				object? current = persistedItem.IncludeCurrent
+					? new
+					{
+						id = persistedItem.DeploymentId.ToString(),
+						version = "1.0.1",
+					}
+					: null;
+				items.Add(new
+				{
+					id = persistedItem.ToolId.ToString(),
+					name = persistedItem.ToolId.ToString(),
+					description = "Test tool",
+					current,
+					currentMsiProductCode = persistedItem.CurrentMsiProductCode,
+					currentMsiManualInstall = persistedItem.CurrentMsiManualInstall,
+					currentMsiRequiresElevation = persistedItem.CurrentMsiRequiresElevation,
+					isPinned = persistedItem.IsPinned,
+				});
+			}
+
+			FileReference.WriteAllText(_configFile, JsonSerializer.Serialize(new { autoUpdate = false, items }));
+			return DirectoryReference.Combine(_toolsDir, persistedItems[0].ToolId.ToString(), persistedItems[0].DeploymentId.ToString());
+		}
+
+		static async Task SaveStateAsync(ToolCatalog catalog)
+		{
+			MethodInfo saveStateMethod = typeof(ToolCatalog).GetMethod("SaveStateAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			Task saveTask = Assert.IsAssignableFrom<Task>(saveStateMethod.Invoke(catalog, new object[] { CancellationToken.None }));
+			await saveTask;
+		}
+
+		static async Task<MsiProcessResult> InvokeMsiCommandRunnerAsync(ToolCatalog catalog, ProcessStartInfo startInfo)
+		{
+			MethodInfo runMsiCommandMethod = typeof(ToolCatalog).GetMethod("RunMsiCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			Task<MsiProcessResult> resultTask = Assert.IsAssignableFrom<Task<MsiProcessResult>>(runMsiCommandMethod.Invoke(catalog, new object[] { "test", startInfo, CancellationToken.None }));
+			return await resultTask;
+		}
+
+		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter)
+		{
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			return new ToolCatalog(
+				Array.Empty<IToolMarketplace>(),
+				NullLogger<ToolCatalog>.Instance,
+				telemetry,
+				builder,
+				NullToolLaunchSettingsService.Instance,
+				null,
+				null,
+				_configFile,
+				_toolsDir,
+				stateWriter: stateWriter);
+		}
+
+		ToolCatalog CreateCatalogWithMsiSeams(
+			MsiCommandRunner msiCommandRunner,
+			MsiPackageProductCodeReader msiPackageProductCodeReader,
+			MsiProductRegistrationQuery msiProductRegistrationQuery,
+			MsiWindowsPredicate isWindows,
+			MsiExecutablePathResolver msiExecutablePath,
+			Action? requestCleanup = null,
+			CatalogStateWriter? stateWriter = null)
+		{
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			return new ToolCatalog(
+				Array.Empty<IToolMarketplace>(),
+				NullLogger<ToolCatalog>.Instance,
+				telemetry,
+				builder,
+				NullToolLaunchSettingsService.Instance,
+				null,
+				null,
+				_configFile,
+				_toolsDir,
+				requestCleanup: requestCleanup,
+				stateWriter: stateWriter,
+				msiCommandRunner: msiCommandRunner,
+				msiPackageProductCodeReader: msiPackageProductCodeReader,
+				msiProductRegistrationQuery: msiProductRegistrationQuery,
+				isWindows: isWindows,
+				msiExecutablePath: msiExecutablePath);
+		}
+
+		static void InterlockedMax(ref int location, int value)
+		{
+			int current;
+			do
+			{
+				current = Volatile.Read(ref location);
+				if (current >= value)
+				{
+					return;
+				}
+			}
+			while (Interlocked.CompareExchange(ref location, value, current) != current);
+		}
+
+		static object? GetDeploymentTaskOrNull(ToolCatalog catalog, ToolId toolId)
+		{
+			FieldInfo itemsField = typeof(ToolCatalog).GetField("_items", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			object? items = itemsField.GetValue(catalog);
+			Assert.NotNull(items);
+			object? item = items!.GetType().GetProperty("Item")?.GetValue(items, new object[] { toolId });
+			Assert.NotNull(item);
+			FieldInfo deploymentTaskField = item.GetType().GetField("_deploymentTask", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+			return deploymentTaskField.GetValue(item);
+		}
+
+		static object GetDeploymentTask(ToolCatalog catalog, ToolId toolId)
+		{
+			object? deploymentTask = GetDeploymentTaskOrNull(catalog, toolId);
+			Assert.NotNull(deploymentTask);
+			return deploymentTask!;
+		}
+
+		static async Task WaitForDeploymentTaskAsync(object deploymentTask)
+		{
+			FieldInfo taskField = deploymentTask.GetType().GetField("_task", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			Task task = Assert.IsAssignableFrom<Task>(taskField.GetValue(deploymentTask));
+			await task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+
+		static bool GetDeploymentTaskIsCompleted(object deploymentTask)
+		{
+			PropertyInfo isCompletedProperty = deploymentTask.GetType().GetProperty("IsCompleted", BindingFlags.Instance | BindingFlags.Public)!;
+			return Assert.IsType<bool>(isCompletedProperty.GetValue(deploymentTask));
+		}
+
+		static object? GetDeploymentTaskCancellationSource(object deploymentTask)
+		{
+			FieldInfo cancellationSourceField = deploymentTask.GetType().GetField("_cancellationSource", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			return cancellationSourceField.GetValue(deploymentTask);
+		}
+
 		CurrentToolDeploymentInfo MakeCurrent(string version = "1.0", ToolConfig? config = null)
 		{
 			DirectoryReference currentDir = DirectoryReference.Combine(_tempRoot, "Current");
@@ -108,6 +264,33 @@ namespace UnrealToolbox.Tests
 				version,
 				currentDir,
 				config ?? new ToolConfig());
+		}
+
+		static FileReference WriteManifestMsi(DirectoryInfo toolDirectory, string manifestName, string packageRelativePath, string productCode, bool manualInstall = false, bool requiresElevation = false, bool hidden = false)
+		{
+			string packagePath = Path.Combine(toolDirectory.FullName, packageRelativePath.Replace('/', Path.DirectorySeparatorChar));
+			string packageDirectory = Path.GetDirectoryName(packagePath) ?? throw new InvalidOperationException("The test MSI package path must have a directory.");
+			Directory.CreateDirectory(packageDirectory);
+			File.WriteAllBytes(packagePath, Array.Empty<byte>());
+
+			string manifest = JsonSerializer.Serialize(new
+			{
+				manualInstall,
+				requiresElevation,
+				hidden,
+				installer = new
+				{
+					type = "msi",
+					path = packageRelativePath,
+					productCode,
+				},
+				runCommand = new
+				{
+					fileName = "Tool.exe",
+				},
+			});
+			File.WriteAllText(Path.Combine(toolDirectory.FullName, manifestName), manifest);
+			return new FileReference(packagePath);
 		}
 
 		/// <summary>
@@ -153,6 +336,56 @@ namespace UnrealToolbox.Tests
 		{
 			public override void Post(SendOrPostCallback d, object? state)
 			{
+			}
+		}
+
+		sealed class SinglePostSynchronizationContext : SynchronizationContext
+		{
+			readonly object _lockObject = new object();
+			TaskCompletionSource _postQueued = CreatePostQueuedSource();
+			SendOrPostCallback? _callback;
+			object? _state;
+
+			static TaskCompletionSource CreatePostQueuedSource()
+				=> new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public override void Post(SendOrPostCallback d, object? state)
+			{
+				lock (_lockObject)
+				{
+					_callback = d;
+					_state = state;
+					_postQueued.TrySetResult();
+				}
+			}
+
+			public void Reset()
+			{
+				lock (_lockObject)
+				{
+					_callback = null;
+					_state = null;
+					_postQueued = CreatePostQueuedSource();
+				}
+			}
+
+			public async Task RunPostAsync()
+			{
+				Task postQueuedTask;
+				lock (_lockObject)
+				{
+					postQueuedTask = _postQueued.Task;
+				}
+				await postQueuedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+				SendOrPostCallback callback;
+				object? state;
+				lock (_lockObject)
+				{
+					callback = _callback ?? throw new InvalidOperationException("Synchronization callback was not captured.");
+					state = _state;
+				}
+				callback(state);
 			}
 		}
 
@@ -359,6 +592,959 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task ManifestMsiStateRetainsCurrentAndAppliesPersistedLifecyclePolicyWithoutDeploymentDirectory()
+		{
+			ToolId toolId = new ToolId("manifest-msi-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000014"));
+			WriteState(
+				new PersistedToolState(
+					toolId,
+					deploymentId,
+					CurrentMsiProductCode: "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
+					CurrentMsiManualInstall: true,
+					CurrentMsiRequiresElevation: false));
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+			Assert.True(item.Current.Config.ManualInstall);
+			Assert.False(item.Current.Config.RequiresElevation);
+		}
+
+		[Fact]
+		public async Task RefreshReconcilesMissingManifestMsiUsingPersistedProductCode()
+		{
+			ToolId toolId = new ToolId("missing-manifest-msi-refresh-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000059"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: true,
+				CurrentMsiRequiresElevation: true,
+				IsPinned: true));
+
+			List<string> registrationQueries = new List<string>();
+			MsiCommandRunner runner = (_, _, _) => throw new InvalidOperationException("Refresh reconciliation must not start an MSI process.");
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				return false;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode =>
+				{
+					registrationQueries.Add(productCode);
+					return false;
+				},
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Missing Manifest MSI Refresh"));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(new[] { PreviousManifestProductCode }, registrationQueries);
+			Assert.Null(item.Current);
+			await SaveStateAsync(catalog);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+			Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+			Assert.False(savedItem.TryGetProperty("currentMsiManualInstall", out _));
+			Assert.False(savedItem.TryGetProperty("currentMsiRequiresElevation", out _));
+		}
+
+		[Fact]
+		public async Task RefreshDefersManifestMsiReconciliationWhileDeploymentTaskIsIncomplete()
+		{
+			ToolId toolId = new ToolId("in-flight-manifest-msi-refresh-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000060"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000061"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: true));
+
+			bool productIsRegistered = true;
+			int registrationQueries = 0;
+			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MsiCommandRunner runner = (_, _, _) => throw new InvalidOperationException("The blocked deployment does not run an MSI.");
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				return false;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ =>
+				{
+					registrationQueries++;
+					return productIsRegistered;
+				},
+				() => true,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = false;
+
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					extractStarted.TrySetResult();
+					await releaseExtract.Task.WaitAsync(cancellationToken);
+				},
+			};
+			ApplyAndFlush(catalog, MakeTool(toolId, "In-Flight Manifest MSI Refresh", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			object deploymentTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				int queriesBeforeRefresh = registrationQueries;
+				productIsRegistered = false;
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "In-Flight Manifest MSI Refresh", latest: deployment));
+
+				Assert.Equal(queriesBeforeRefresh, registrationQueries);
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(previousDeploymentId, current.Id);
+				Assert.False(current.Config.ManualInstall);
+				Assert.True(current.Config.RequiresElevation);
+			}
+			finally
+			{
+				releaseExtract.TrySetResult();
+				await WaitForDeploymentTaskAsync(deploymentTask);
+			}
+		}
+
+		[Fact]
+		public async Task RefreshDefersManifestMsiReconciliationAfterTerminalGatePoisoning()
+		{
+			ToolId toolId = new ToolId("poisoned-manifest-msi-refresh-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000062"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000063"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			bool previousProductIsRegistered = true;
+			int registrationQueries = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+				Task.FromResult(new MsiProcessResult(true, false, false, null, new InvalidOperationException("terminal exit was not observed")));
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode =>
+				{
+					registrationQueries++;
+					return productCode == PreviousManifestProductCode && previousProductIsRegistered;
+				},
+				() => true,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = false;
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Poisoned Manifest MSI Refresh", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+			CurrentToolDeploymentInfo currentBeforeRefresh = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, currentBeforeRefresh.Id);
+
+			registrationQueries = 0;
+			previousProductIsRegistered = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Poisoned Manifest MSI Refresh", latest: deployment));
+
+			Assert.Equal(0, registrationQueries);
+			CurrentToolDeploymentInfo currentAfterRefresh = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, currentAfterRefresh.Id);
+			Assert.False(currentAfterRefresh.Config.ManualInstall);
+			Assert.False(currentAfterRefresh.Config.RequiresElevation);
+		}
+
+		[Fact]
+		public async Task AutomaticManifestMsiUpdateIsSuppressedOffWindowsWithoutExtraction()
+		{
+			ToolId toolId = new ToolId("off-windows-manifest-msi-auto-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000064"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000065"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			int registrationQueries = 0;
+			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MsiCommandRunner runner = (_, _, _) => throw new InvalidOperationException("Off-Windows automatic updates must not start MSI.");
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				throw new InvalidOperationException("Off-Windows automatic updates must not read MSI identity.");
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ =>
+				{
+					registrationQueries++;
+					return false;
+				},
+				() => false,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = true;
+
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (directory, cancellationToken) =>
+				{
+					extractStarted.TrySetResult();
+					await releaseExtract.Task.WaitAsync(cancellationToken);
+					WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode);
+				},
+			};
+
+			object? deploymentTask = null;
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Off-Windows Manifest MSI Auto Update", latest: deployment));
+
+				deploymentTask = GetDeploymentTaskOrNull(catalog, toolId);
+				Assert.Null(deploymentTask);
+				Assert.False(extractStarted.Task.IsCompleted);
+				Assert.Equal(0, registrationQueries);
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(Assert.Single(((IToolCatalog)catalog).Items).Current);
+				Assert.Equal(previousDeploymentId, current.Id);
+			}
+			finally
+			{
+				releaseExtract.TrySetResult();
+				if (deploymentTask != null)
+				{
+					await WaitForDeploymentTaskAsync(deploymentTask);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticRefreshDoesNotSupersedeAnActiveUserInstall()
+		{
+			ToolId toolId = new ToolId("active-user-install-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000066"));
+			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					extractStarted.TrySetResult();
+					await releaseExtract.Task.WaitAsync(cancellationToken);
+				},
+			};
+
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.AutoUpdate = false;
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Active User Install", current: current, latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			ToolCatalog.DeploymentTask userTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
+			try
+			{
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				catalog.AutoUpdate = true;
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "Active User Install", current: current, latest: deployment));
+
+				Assert.Same(userTask, GetDeploymentTask(catalog, toolId));
+				Assert.False(userTask.IsAutomaticUpdate);
+			}
+			finally
+			{
+				releaseExtract.TrySetResult();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticRefreshDoesNotSupersedeAnActiveUserRemoval()
+		{
+			ToolId toolId = new ToolId("active-user-removal-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000067"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000068"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			TaskCompletionSource runnerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseRunner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MsiCommandRunner runner = async (_, startInfo, _) =>
+			{
+				Assert.Equal("/x", startInfo.ArgumentList[0]);
+				runnerStarted.TrySetResult();
+				await releaseRunner.Task;
+				return new MsiProcessResult(true, true, false, 1603, null);
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				return false;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode,
+				() => true,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = false;
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0");
+			ApplyAndFlush(catalog, MakeTool(toolId, "Active User Removal", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			ToolCatalog.DeploymentTask userTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
+			try
+			{
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				catalog.AutoUpdate = true;
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "Active User Removal", latest: deployment));
+
+				Assert.Same(userTask, GetDeploymentTask(catalog, toolId));
+				Assert.False(userTask.IsAutomaticUpdate);
+			}
+			finally
+			{
+				releaseRunner.TrySetResult();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticRefreshDoesNotDuplicateAnActiveTarget()
+		{
+			ToolId toolId = new ToolId("automatic-refresh-deduplication-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000069"));
+			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					extractStarted.TrySetResult();
+					await releaseExtract.Task.WaitAsync(cancellationToken);
+				},
+			};
+
+			await using ToolCatalog catalog = CreateCatalog();
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Automatic Refresh Deduplication", current: current, latest: deployment));
+
+			ToolCatalog.DeploymentTask automaticTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
+			try
+			{
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				ApplyAndFlush(catalog, MakeTool(toolId, "Automatic Refresh Deduplication", current: current, latest: deployment));
+
+				Assert.Same(automaticTask, GetDeploymentTask(catalog, toolId));
+				Assert.True(automaticTask.IsAutomaticUpdate);
+			}
+			finally
+			{
+				releaseExtract.TrySetResult();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticRefreshSupersedesAnOlderAutomaticTarget()
+		{
+			ToolId toolId = new ToolId("automatic-refresh-supersession-tool");
+			ToolDeploymentId firstDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000070"));
+			ToolDeploymentId secondDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000071"));
+			TaskCompletionSource firstExtractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseFirstExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource secondExtractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MarketplaceToolDeployment firstDeployment = new MarketplaceToolDeployment(firstDeploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					firstExtractStarted.TrySetResult();
+					await releaseFirstExtract.Task.WaitAsync(cancellationToken);
+				},
+			};
+			MarketplaceToolDeployment secondDeployment = new MarketplaceToolDeployment(secondDeploymentId, "3.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					secondExtractStarted.TrySetResult();
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+					return Task.CompletedTask;
+				},
+			};
+
+			await using ToolCatalog catalog = CreateCatalog();
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Automatic Refresh Supersession", current: current, latest: firstDeployment));
+
+			ToolCatalog.DeploymentTask firstTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			try
+			{
+				await firstExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				ApplyAndFlush(catalog, MakeTool(toolId, "Automatic Refresh Supersession", current: current, latest: secondDeployment));
+
+				ToolCatalog.DeploymentTask secondTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
+				Assert.NotSame(firstTask, secondTask);
+				Assert.True(firstTask.IsAutomaticUpdate);
+				Assert.True(secondTask.IsAutomaticUpdate);
+				await secondExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await WaitForDeploymentTaskAsync(secondTask);
+			}
+			finally
+			{
+				releaseFirstExtract.TrySetResult();
+				item.Cancel();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticManifestMsiUpdateCanIgnoreLegacyMarketplaceMsiMetadata()
+		{
+			ToolId toolId = new ToolId("manifest-msi-auto-update-with-legacy-metadata-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000072"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000073"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			bool targetProductIsRegistered = false;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				targetProductIsRegistered = true;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode || (productCode == ManifestProductCode && targetProductIsRegistered),
+				() => true,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = true;
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Auto Update With Legacy Metadata", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			ToolCatalog.DeploymentTask automaticTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
+			await WaitForDeploymentTaskAsync(automaticTask);
+			catalog.UpdateMainThread();
+
+			Assert.True(automaticTask.IsAutomaticUpdate);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(Assert.Single(((IToolCatalog)catalog).Items).Current);
+			Assert.Equal(deploymentId, current.Id);
+		}
+
+		[Fact]
+		public async Task PersistedManualManifestMsiPolicySuppressesAutomaticUpdate()
+		{
+			ToolId toolId = new ToolId("manual-manifest-msi-auto-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000074"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000075"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: true,
+				CurrentMsiRequiresElevation: false));
+
+			int extractionCount = 0;
+			MsiCommandRunner runner = (_, _, _) => throw new InvalidOperationException("Manual manifest MSI policy must suppress automatic installer execution.");
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				throw new InvalidOperationException("Manual manifest MSI policy must suppress automatic package inspection.");
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode,
+				() => true,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = true;
+
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = (_, _) =>
+				{
+					extractionCount++;
+					return Task.CompletedTask;
+				},
+			};
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manual Manifest MSI Auto Update", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			Assert.Null(GetDeploymentTaskOrNull(catalog, toolId));
+			Assert.Equal(0, extractionCount);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(Assert.Single(((IToolCatalog)catalog).Items).Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+		}
+
+		[Fact]
+		public async Task InvalidManifestMsiProductCodeClearsCurrentAndManifestState()
+		{
+			ToolId toolId = new ToolId("invalid-manifest-msi-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000015"));
+			WriteState(
+				new PersistedToolState(
+					toolId,
+					deploymentId,
+					CurrentMsiProductCode: "not-a-product-code",
+					CurrentMsiManualInstall: true,
+					CurrentMsiRequiresElevation: true,
+					IsPinned: true));
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Null(item.Current);
+			await SaveStateAsync(catalog);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement jsonItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.False(jsonItem.TryGetProperty("currentMsiProductCode", out _));
+			Assert.False(jsonItem.TryGetProperty("currentMsiManualInstall", out _));
+			Assert.False(jsonItem.TryGetProperty("currentMsiRequiresElevation", out _));
+		}
+
+		[Fact]
+		public async Task MissingManifestMsiLifecyclePolicyClearsCurrentAndManifestState()
+		{
+			ToolId toolId = new ToolId("missing-manifest-msi-policy-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000016"));
+			WriteState(new PersistedToolState(toolId, deploymentId, CurrentMsiProductCode: "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF"));
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Null(item.Current);
+		}
+
+		[Fact]
+		public async Task ManifestMsiPolicyWithoutProductCodePreservesOrdinaryCurrentState()
+		{
+			ToolId toolId = new ToolId("ordinary-policy-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000017"));
+			DirectoryReference toolDir = WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiManualInstall: true,
+				CurrentMsiRequiresElevation: true));
+			DirectoryReference.CreateDirectory(toolDir);
+			FileReference.WriteAllText(FileReference.Combine(toolDir, "Toolbox.json"), "{ \"manualInstall\": false, \"requiresElevation\": false }");
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+			Assert.False(item.Current.Config.ManualInstall);
+			Assert.False(item.Current.Config.RequiresElevation);
+		}
+
+		[Fact]
+		public async Task ManifestMsiStateRoundTripWritesIdentityAndPoliciesOnlyForCurrentDeployment()
+		{
+			ToolId currentToolId = new ToolId("round-trip-manifest-msi-tool");
+			ToolId orphanToolId = new ToolId("orphan-manifest-msi-tool");
+			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000018"));
+			ToolDeploymentId orphanDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000019"));
+			WriteState(
+				new PersistedToolState(
+					currentToolId,
+					currentDeploymentId,
+					CurrentMsiProductCode: "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
+					CurrentMsiManualInstall: false,
+					CurrentMsiRequiresElevation: true),
+				new PersistedToolState(
+					orphanToolId,
+					orphanDeploymentId,
+					CurrentMsiProductCode: "11111111-2222-4333-8444-555555555555",
+					CurrentMsiManualInstall: true,
+					CurrentMsiRequiresElevation: false,
+					IsPinned: true,
+					IncludeCurrent: false));
+
+			await using ToolCatalog catalog = CreateCatalog();
+			await SaveStateAsync(catalog);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			Dictionary<string, JsonElement> items = document.RootElement.GetProperty("items")
+				.EnumerateArray()
+				.ToDictionary(item => item.GetProperty("id").GetString()!, StringComparer.Ordinal);
+
+			JsonElement currentItem = items[currentToolId.ToString()];
+			Assert.Equal("ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF", currentItem.GetProperty("currentMsiProductCode").GetString());
+			Assert.False(currentItem.GetProperty("currentMsiManualInstall").GetBoolean());
+			Assert.True(currentItem.GetProperty("currentMsiRequiresElevation").GetBoolean());
+
+			JsonElement orphanItem = items[orphanToolId.ToString()];
+			Assert.False(orphanItem.TryGetProperty("currentMsiProductCode", out _));
+			Assert.False(orphanItem.TryGetProperty("currentMsiManualInstall", out _));
+			Assert.False(orphanItem.TryGetProperty("currentMsiRequiresElevation", out _));
+		}
+
+		[Fact]
+		public async Task CatalogStateWritesAreSerialized()
+		{
+			int activeWrites = 0;
+			int maximumActiveWrites = 0;
+			int writeCount = 0;
+			TaskCompletionSource firstWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseFirstWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource secondWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				int currentWrites = Interlocked.Increment(ref activeWrites);
+				InterlockedMax(ref maximumActiveWrites, currentWrites);
+				int currentWrite = Interlocked.Increment(ref writeCount);
+				if (currentWrite == 1)
+				{
+					firstWriteEntered.TrySetResult();
+					await releaseFirstWrite.Task;
+				}
+				else
+				{
+					secondWriteEntered.TrySetResult();
+				}
+				Interlocked.Decrement(ref activeWrites);
+			}
+
+			ToolCatalog catalog = CreateCatalogWithStateWriter(ControlledStateWriter);
+			try
+			{
+				Task firstSave = SaveStateAsync(catalog);
+				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task secondSave = SaveStateAsync(catalog);
+				await Task.Yield();
+				Assert.False(secondWriteEntered.Task.IsCompleted);
+
+				releaseFirstWrite.TrySetResult();
+				await secondWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await Task.WhenAll(firstSave, secondSave);
+				Assert.Equal(1, maximumActiveWrites);
+			}
+			finally
+			{
+				releaseFirstWrite.TrySetResult();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task TerminalManifestMsiPersistenceCannotBeOverwrittenByAnOlderSnapshot()
+		{
+			ToolId toolId = new ToolId("terminal-manifest-msi-state-ordering-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000077"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000078"));
+			WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			int writeCount = 0;
+			TaskCompletionSource firstWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseFirstWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource secondWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				int currentWrite = Interlocked.Increment(ref writeCount);
+				if (currentWrite == 1)
+				{
+					firstWriteEntered.TrySetResult();
+					await releaseFirstWrite.Task.WaitAsync(cancellationToken);
+				}
+				else if (currentWrite == 2)
+				{
+					secondWriteEntered.TrySetResult();
+				}
+
+				FileReference.WriteAllBytes(file, data);
+			}
+
+			bool targetProductIsRegistered = false;
+			TaskCompletionSource runnerCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				targetProductIsRegistered = true;
+				runnerCompleted.TrySetResult();
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode || (productCode == ManifestProductCode && targetProductIsRegistered),
+				() => true,
+				() => TestSystemMsiExecPath,
+				stateWriter: ControlledStateWriter);
+
+			try
+			{
+				catalog.SetPinned(toolId, true);
+				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+					WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+				ApplyAndFlush(catalog, MakeTool(toolId, "Terminal Manifest MSI State Ordering", latest: deployment));
+
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				item.Install();
+				object deploymentTask = GetDeploymentTask(catalog, toolId);
+				await runnerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				releaseFirstWrite.TrySetResult();
+				await secondWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await WaitForDeploymentTaskAsync(deploymentTask);
+
+				using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+				JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+				Assert.Equal(deploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
+				Assert.Equal(ManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			}
+			finally
+			{
+				releaseFirstWrite.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task DisposeWaitsForInFlightStateWriteBeforeReleasingStateWriterGate()
+		{
+			TaskCompletionSource writeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				writeEntered.TrySetResult();
+				await releaseWrite.Task;
+			}
+
+			ToolCatalog catalog = CreateCatalogWithStateWriter(ControlledStateWriter);
+			try
+			{
+				Task saveTask = SaveStateAsync(catalog);
+				await writeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task disposeTask = catalog.DisposeAsync().AsTask();
+				await Task.Yield();
+				Assert.False(disposeTask.IsCompleted);
+
+				releaseWrite.TrySetResult();
+				await disposeTask;
+				await saveTask;
+			}
+			finally
+			{
+				releaseWrite.TrySetResult();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task DisposeWaitsForFireAndForgetStateWriteAndPersistsFinalState()
+		{
+			int writeCount = 0;
+			TaskCompletionSource firstWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseFirstWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				int currentWrite = Interlocked.Increment(ref writeCount);
+				if (currentWrite == 1)
+				{
+					firstWriteEntered.TrySetResult();
+					await releaseFirstWrite.Task;
+				}
+
+				FileReference.WriteAllBytes(file, data);
+			}
+
+			ToolCatalog catalog = CreateCatalogWithStateWriter(ControlledStateWriter);
+			try
+			{
+				catalog.AutoUpdate = false;
+				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Task disposeTask = catalog.DisposeAsync().AsTask();
+				await Task.Yield();
+				Assert.False(disposeTask.IsCompleted);
+
+				releaseFirstWrite.TrySetResult();
+				await disposeTask;
+
+				using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+				Assert.False(document.RootElement.GetProperty("autoUpdate").GetBoolean());
+			}
+			finally
+			{
+				releaseFirstWrite.TrySetResult();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeploymentTaskPublishesStateBeforeSynchronousExecutorRunsWork(bool isAutomaticUpdate)
+		{
+			ToolDeploymentInfo deployment = new ToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000020")),
+				"1.0");
+			TaskCompletionSource executorEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool workStarted = false;
+
+			// Invoke the delegate during construction so the start gate must protect the task's published state.
+			Task RunSynchronously(Func<Task> task)
+			{
+				executorEntered.TrySetResult();
+				Task result = task();
+				Assert.False(workStarted);
+				return result;
+			}
+
+			ToolCatalog.DeploymentTask deploymentTask = new ToolCatalog.DeploymentTask(
+				deployment,
+				_ =>
+				{
+					workStarted = true;
+					return Task.CompletedTask;
+				},
+				null,
+				isAutomaticUpdate,
+				RunSynchronously);
+
+			Assert.True(executorEntered.Task.IsCompleted);
+			await deploymentTask.WaitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(workStarted);
+			Assert.Equal(isAutomaticUpdate, deploymentTask.IsAutomaticUpdate);
+			Assert.True(deploymentTask.IsCompleted);
+			Assert.Null(GetDeploymentTaskCancellationSource(deploymentTask));
+		}
+
+		[Fact]
+		public async Task ImmediateDeploymentCompletionPublishesTaskBeforeExecutionAndAllowsReplacement()
+		{
+			ToolId toolId = new ToolId("immediate-deployment-tool");
+			MarketplaceToolDeployment firstDeployment = MakeMarketplaceDeployment("000000000000000000000020", "1.0");
+			MarketplaceToolDeployment secondDeployment = MakeMarketplaceDeployment("000000000000000000000021", "2.0");
+			ToolCatalog catalog = CreateCatalog();
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Immediate Deployment Tool", latest: firstDeployment));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				item.Install();
+
+				object firstTask = GetDeploymentTask(catalog, toolId);
+				await WaitForDeploymentTaskAsync(firstTask);
+				Assert.True(GetDeploymentTaskIsCompleted(firstTask));
+				Assert.Null(GetDeploymentTaskCancellationSource(firstTask));
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "Immediate Deployment Tool", latest: secondDeployment));
+				item.Install();
+				object secondTask = GetDeploymentTask(catalog, toolId);
+				Assert.NotSame(firstTask, secondTask);
+				await WaitForDeploymentTaskAsync(secondTask);
+				Assert.True(GetDeploymentTaskIsCompleted(secondTask));
+				Assert.Null(GetDeploymentTaskCancellationSource(secondTask));
+
+				ToolDeploymentId cancellationDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000022"));
+				MarketplaceToolDeployment cancellationDeployment = new MarketplaceToolDeployment(cancellationDeploymentId, "3.0")
+				{
+					ExtractAsync = (_, cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+				};
+				TaskCompletionSource pendingReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Action onItemChanged = () =>
+				{
+					if (item.Pending?.Deployment?.Id == cancellationDeploymentId)
+					{
+						pendingReady.TrySetResult();
+					}
+				};
+				item.OnItemChanged += onItemChanged;
+				try
+				{
+					ApplyAndFlush(catalog, MakeTool(toolId, "Immediate Deployment Tool", latest: cancellationDeployment));
+					item.Install();
+					await pendingReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					item.Cancel();
+
+					object cancellationTask = GetDeploymentTask(catalog, toolId);
+					await WaitForDeploymentTaskAsync(cancellationTask);
+					Assert.True(GetDeploymentTaskIsCompleted(cancellationTask));
+					Assert.Null(GetDeploymentTaskCancellationSource(cancellationTask));
+				}
+				finally
+				{
+					item.OnItemChanged -= onItemChanged;
+				}
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
 		public async Task UninstallPersistsClearedStateBeforeCleanupCanBeInterrupted()
 		{
 			// Simulate exit at the cleanup boundary. The catalog must already be durable and the payload can remain for a later cleanup pass.
@@ -392,29 +1578,1568 @@ namespace UnrealToolbox.Tests
 			Assert.True(DirectoryReference.Exists(toolDir));
 		}
 
+		[Fact]
+		public async Task MsiRunnerTreatsOutputReadSetupFailureAsStartedTerminalProcess()
+		{
+			await using ToolCatalog catalog = CreateCatalog();
+			string dotnetHostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+			ProcessStartInfo startInfo = new ProcessStartInfo
+			{
+				FileName = dotnetHostPath,
+				UseShellExecute = false,
+				RedirectStandardOutput = false,
+				RedirectStandardError = false,
+				CreateNoWindow = true,
+			};
+			startInfo.ArgumentList.Add("--version");
+
+			MsiProcessResult result = await InvokeMsiCommandRunnerAsync(catalog, startInfo);
+
+			Assert.True(result.ProcessStarted);
+			Assert.True(result.TerminalExitObserved);
+			Assert.Equal(0, result.ExitCode);
+		}
+
+		[Fact]
+		public async Task RootManifestMsiUsesDeclaredNestedPackageAndIgnoresIncoming()
+		{
+			ToolId toolId = new ToolId("root-manifest-msi-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000030"));
+			FileReference? declaredPackage = null;
+			List<string> packageReads = new List<string>();
+			string? runnerPath = null;
+			List<string>? runnerArguments = null;
+			bool registered = false;
+
+			MsiCommandRunner runner = (_, startInfo, _) =>
+			{
+				runnerPath = startInfo.FileName;
+				runnerArguments = startInfo.ArgumentList.ToList();
+				registered = true;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				packageReads.Add(packageFile.FullName);
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == ManifestProductCode && registered,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+			{
+				declaredPackage = WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode);
+				File.WriteAllBytes(Path.Combine(directory.FullName, "decoy.msi"), Array.Empty<byte>());
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json.incoming"), "{ \"installer\": { \"type\": \"msi\" } }");
+			});
+			ApplyAndFlush(catalog, MakeTool(toolId, "Root Manifest MSI", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			FileReference expectedPackage = declaredPackage ?? throw new InvalidOperationException("The test deployment did not write its declared MSI package.");
+			Assert.Equal(new[] { expectedPackage.FullName }, packageReads);
+			Assert.Equal(TestSystemMsiExecPath, runnerPath);
+			Assert.Equal(new[] { "/I", expectedPackage.FullName, "/norestart" }, runnerArguments);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(deploymentId, current.Id);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ManifestMsiTransitionRequiresSeparateRemoval(bool targetIsManifestMsi)
+		{
+			ToolId toolId = new ToolId($"manifest-msi-transition-{targetIsManifestMsi}");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000046"));
+			ToolDeploymentId targetDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000047"));
+			if (targetIsManifestMsi)
+			{
+				DirectoryReference previousToolDirectory = WriteInstalledState(toolId, previousDeploymentId, LegacyMsiProductCode);
+				DirectoryReference.CreateDirectory(previousToolDirectory);
+				FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+			}
+			else
+			{
+				DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+					toolId,
+					previousDeploymentId,
+					CurrentMsiProductCode: PreviousManifestProductCode,
+					CurrentMsiManualInstall: false,
+					CurrentMsiRequiresElevation: false));
+				DirectoryReference.CreateDirectory(previousToolDirectory);
+				FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+			}
+
+			int runnerCalls = 0;
+			int packageReads = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				packageReads++;
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ => true,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(targetDeploymentId.Id.ToString(), "2.0", directory =>
+			{
+				if (targetIsManifestMsi)
+				{
+					WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode);
+				}
+				else
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+				}
+			});
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Transition", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(0, runnerCalls);
+			Assert.Equal(0, packageReads);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IncomingManifestMsiCannotActivateOrFallBackToMarketplaceMsi(bool invalidIncomingManifest)
+		{
+			ToolId toolId = new ToolId("incoming-manifest-msi-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000031"));
+			int runnerCalls = 0;
+			int packageReads = 0;
+
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				packageReads++;
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ => true,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+			{
+				File.WriteAllBytes(Path.Combine(directory.FullName, "legacy.msi"), Array.Empty<byte>());
+				if (invalidIncomingManifest)
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json.incoming"), "{ \"installer\": { \"type\": \"msi\" } }");
+				}
+				else
+				{
+					WriteManifestMsi(directory, "Toolbox.json.incoming", "nested/incoming.msi", ManifestProductCode);
+				}
+			});
+			ApplyAndFlush(catalog, MakeTool(toolId, "Incoming Manifest MSI", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(0, runnerCalls);
+			Assert.Equal(0, packageReads);
+			Assert.Null(item.Current);
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+			Assert.True(pending.ShowLogLink);
+		}
+
+		[Fact]
+		public async Task ManifestMsiPackageMismatchDoesNotStartRunner()
+		{
+			ToolId toolId = new ToolId("manifest-msi-mismatch-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000032"));
+			int runnerCalls = 0;
+			int packageReads = 0;
+
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				packageReads++;
+				productCode = PreviousManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ => true,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Mismatch", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(1, packageReads);
+			Assert.Equal(0, runnerCalls);
+			Assert.Null(item.Current);
+		}
+
+		[Fact]
+		public async Task ManifestMsiOffWindowsDoesNotReadPackageOrStartRunner()
+		{
+			ToolId toolId = new ToolId("manifest-msi-off-windows-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000033"));
+			int runnerCalls = 0;
+			int packageReads = 0;
+
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				packageReads++;
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ => true,
+				() => false,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Off Windows", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(0, packageReads);
+			Assert.Equal(0, runnerCalls);
+			Assert.Null(item.Current);
+		}
+
+		[Fact]
+		public async Task ManifestMsiUpdateUsesInstallAndPersistsCurrentLifecycleState()
+		{
+			ToolId toolId = new ToolId("manifest-msi-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000034"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000035"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{ \"uninstallCommand\": { \"fileName\": \"missing-uninstaller.exe\" } }");
+
+			List<string>? runnerArguments = null;
+			bool registered = false;
+			MsiCommandRunner runner = (_, startInfo, _) =>
+			{
+				runnerArguments = startInfo.ArgumentList.ToList();
+				registered = true;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == ManifestProductCode && registered,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode, manualInstall: true, requiresElevation: true));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Update", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.NotNull(runnerArguments);
+			Assert.Equal("/I", runnerArguments[0]);
+			Assert.Equal("/norestart", runnerArguments[2]);
+			Assert.DoesNotContain("/x", runnerArguments);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(deploymentId, current.Id);
+			Assert.True(current.Config.ManualInstall);
+			Assert.True(current.Config.RequiresElevation);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(ManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			Assert.True(savedItem.GetProperty("currentMsiManualInstall").GetBoolean());
+			Assert.True(savedItem.GetProperty("currentMsiRequiresElevation").GetBoolean());
+		}
+
+		[Fact]
+		public async Task SuccessfulManifestMsiUpdateRequestsCleanupAfterStateSave()
+		{
+			ToolId toolId = new ToolId("manifest-msi-update-cleanup-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000048"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000049"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			TaskCompletionSource stateWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseStateWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int cleanupCalls = 0;
+			bool targetRegistered = false;
+			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
+			{
+				stateWriteEntered.TrySetResult();
+				await releaseStateWrite.Task;
+				FileReference.WriteAllBytes(file, data);
+			}
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				targetRegistered = true;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode || (productCode == ManifestProductCode && targetRegistered),
+				() => true,
+				() => TestSystemMsiExecPath,
+				() => Interlocked.Increment(ref cleanupCalls),
+				ControlledStateWriter);
+
+			try
+			{
+				MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+					WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+				ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Update Cleanup", latest: deployment));
+
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				item.Install();
+				await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(0, cleanupCalls);
+
+				releaseStateWrite.TrySetResult();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+				Assert.Equal(1, cleanupCalls);
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(deploymentId, current.Id);
+			}
+			finally
+			{
+				releaseStateWrite.TrySetResult();
+			}
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task FailedManifestMsiUpdateRetainsCurrentOnlyWhenPersistedProductRemainsRegistered(bool previousProductIsRegistered)
+		{
+			ToolId toolId = new ToolId("failed-manifest-msi-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000036"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000037"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			int runnerCalls = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 1, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode && previousProductIsRegistered,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Failed Manifest MSI Update", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(1, runnerCalls);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			if (previousProductIsRegistered)
+			{
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(previousDeploymentId, current.Id);
+				Assert.Equal(previousDeploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
+				Assert.Equal(PreviousManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			}
+			else
+			{
+				Assert.Null(item.Current);
+				Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+				Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+			}
+		}
+
+		[Fact]
+		public async Task UnobservedManifestMsiUpdateRetainsPriorIdentityUntilTerminalOutcomeIsKnown()
+		{
+			ToolId toolId = new ToolId("unobserved-manifest-msi-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000079"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000080"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			int registrationQueries = 0;
+			bool previousProductIsRegistered = true;
+			MsiCommandRunner runner = (_, _, _) =>
+				Task.FromResult(new MsiProcessResult(true, false, false, null, new InvalidOperationException("terminal exit was not observed")));
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode =>
+				{
+					registrationQueries++;
+					return productCode == PreviousManifestProductCode && previousProductIsRegistered;
+				},
+				() => true,
+				() => TestSystemMsiExecPath);
+			catalog.AutoUpdate = false;
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Unobserved Manifest MSI Update", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			int queriesBeforeInstall = registrationQueries;
+			previousProductIsRegistered = false;
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(queriesBeforeInstall, registrationQueries);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(previousDeploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
+			Assert.Equal(PreviousManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+		}
+
+		[Fact]
+		public async Task UnobservedManifestMsiUpdateAfterCancellationPreservesTerminalFailure()
+		{
+			ToolId toolId = new ToolId("cancelled-unobserved-manifest-msi-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000082"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000083"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			TaskCompletionSource runnerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseRunner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool stateWriterCalled = false;
+			bool stateWriterCanBeCancelled = true;
+			MsiCommandRunner runner = async (_, _, _) =>
+			{
+				runnerStarted.TrySetResult();
+				await releaseRunner.Task;
+				return new MsiProcessResult(true, false, false, null, new InvalidOperationException("terminal exit was not observed"));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+			CatalogStateWriter stateWriter = (FileReference file, byte[] data, CancellationToken cancellationToken) =>
+			{
+				stateWriterCalled = true;
+				stateWriterCanBeCancelled = cancellationToken.CanBeCanceled;
+				cancellationToken.ThrowIfCancellationRequested();
+				FileReference.WriteAllBytes(file, data);
+				return Task.CompletedTask;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode,
+				() => true,
+				() => TestSystemMsiExecPath,
+				stateWriter: stateWriter);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Cancelled Unobserved Manifest MSI Update", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			object deploymentTask;
+			try
+			{
+				item.Install();
+				deploymentTask = GetDeploymentTask(catalog, toolId);
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(GetDeploymentTaskCancellationSource(deploymentTask));
+				cancellationSource.Cancel();
+			}
+			finally
+			{
+				releaseRunner.TrySetResult();
+			}
+			await WaitForDeploymentTaskAsync(deploymentTask);
+			catalog.UpdateMainThread();
+
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+			Assert.Contains("terminal result", pending.Message, StringComparison.OrdinalIgnoreCase);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+			Assert.True(stateWriterCalled);
+			Assert.False(stateWriterCanBeCancelled);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(previousDeploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
+			Assert.Equal(PreviousManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+		}
+
+		[Fact]
+		public async Task UnobservedLegacyMsiRemovalDuringUpdateAfterCancellationPreservesTerminalFailure()
+		{
+			ToolId toolId = new ToolId("cancelled-unobserved-legacy-msi-update-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000084"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000085"));
+			DirectoryReference previousToolDirectory = WriteInstalledState(toolId, previousDeploymentId, LegacyMsiProductCode);
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			TaskCompletionSource runnerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseRunner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool stateWriterCalled = false;
+			bool stateWriterCanBeCancelled = true;
+			MsiCommandRunner runner = async (_, _, _) =>
+			{
+				runnerStarted.TrySetResult();
+				await releaseRunner.Task;
+				return new MsiProcessResult(true, false, false, null, new InvalidOperationException("terminal exit was not observed"));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				return false;
+			};
+			CatalogStateWriter stateWriter = (FileReference file, byte[] data, CancellationToken cancellationToken) =>
+			{
+				stateWriterCalled = true;
+				stateWriterCanBeCancelled = cancellationToken.CanBeCanceled;
+				cancellationToken.ThrowIfCancellationRequested();
+				FileReference.WriteAllBytes(file, data);
+				return Task.CompletedTask;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == LegacyMsiProductCode,
+				() => true,
+				() => TestSystemMsiExecPath,
+				stateWriter: stateWriter);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}"));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Cancelled Unobserved Legacy MSI Update", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			object deploymentTask;
+			try
+			{
+				item.Install();
+				deploymentTask = GetDeploymentTask(catalog, toolId);
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(GetDeploymentTaskCancellationSource(deploymentTask));
+				cancellationSource.Cancel();
+			}
+			finally
+			{
+				releaseRunner.TrySetResult();
+			}
+			await WaitForDeploymentTaskAsync(deploymentTask);
+			catalog.UpdateMainThread();
+
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+			Assert.Contains("terminal result", pending.Message, StringComparison.OrdinalIgnoreCase);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+			Assert.True(stateWriterCalled);
+			Assert.False(stateWriterCanBeCancelled);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(previousDeploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
+			Assert.Equal(LegacyMsiProductCode, savedItem.GetProperty("msiProductId").GetString());
+		}
+
+		[Fact]
+		public async Task LegacyMsiRemovalThenPreStartInstallFailureAfterCancellationPreservesConcreteFailure()
+		{
+			ToolId toolId = new ToolId("cancelled-legacy-msi-pre-start-install-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000086"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000087"));
+			DirectoryReference previousToolDirectory = WriteInstalledState(toolId, previousDeploymentId, LegacyMsiProductCode);
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			TaskCompletionSource runnerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseRunner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int runnerCalls = 0;
+			bool installed = true;
+			bool stateWriterCalled = false;
+			bool stateWriterCanBeCancelled = true;
+			MsiCommandRunner runner = async (_, startInfo, _) =>
+			{
+				int call = Interlocked.Increment(ref runnerCalls);
+				if (call == 1)
+				{
+					Assert.Equal("/x", startInfo.ArgumentList[0]);
+					installed = false;
+					return new MsiProcessResult(true, true, false, 0, null);
+				}
+
+				Assert.Equal(2, call);
+				Assert.Equal("/I", startInfo.ArgumentList[0]);
+				runnerStarted.TrySetResult();
+				await releaseRunner.Task;
+				return new MsiProcessResult(false, false, false, null, new InvalidOperationException("Installer could not start."));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				return false;
+			};
+			CatalogStateWriter stateWriter = (FileReference file, byte[] data, CancellationToken cancellationToken) =>
+			{
+				stateWriterCalled = true;
+				stateWriterCanBeCancelled = cancellationToken.CanBeCanceled;
+				cancellationToken.ThrowIfCancellationRequested();
+				FileReference.WriteAllBytes(file, data);
+				return Task.CompletedTask;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == LegacyMsiProductCode && installed,
+				() => true,
+				() => TestSystemMsiExecPath,
+				stateWriter: stateWriter);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+			{
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+				File.WriteAllBytes(Path.Combine(directory.FullName, "legacy.msi"), Array.Empty<byte>());
+			});
+			ApplyAndFlush(catalog, MakeTool(toolId, "Cancelled Legacy MSI Pre-Start Install", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			object deploymentTask;
+			try
+			{
+				item.Install();
+				deploymentTask = GetDeploymentTask(catalog, toolId);
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(GetDeploymentTaskCancellationSource(deploymentTask));
+				cancellationSource.Cancel();
+			}
+			finally
+			{
+				releaseRunner.TrySetResult();
+			}
+			await WaitForDeploymentTaskAsync(deploymentTask);
+			catalog.UpdateMainThread();
+
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+			Assert.Contains("could not start", pending.Message, StringComparison.OrdinalIgnoreCase);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+			Assert.Equal(2, runnerCalls);
+			Assert.True(stateWriterCalled);
+			Assert.False(stateWriterCanBeCancelled);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(previousDeploymentId.Id.ToString(), savedItem.GetProperty("current").GetProperty("id").GetString());
+			Assert.Equal(LegacyMsiProductCode, savedItem.GetProperty("msiProductId").GetString());
+		}
+
+		[Fact]
+		public async Task MarketplaceCannotAdoptManifestMsiWithoutPersistedIdentity()
+		{
+			ToolId toolId = new ToolId("external-manifest-msi-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000081"));
+			ToolConfig config = new ToolConfig
+			{
+				Installer = new ToolInstallerConfig
+				{
+					Type = "msi",
+					Path = "tool.msi",
+					ProductCode = ManifestProductCode,
+				},
+			};
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentId, "1.0", DirectoryReference.Combine(_tempRoot, "external-manifest-msi"), config);
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "External Manifest MSI", current: current));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Null(item.Current);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ManifestMsiStartFailureReconcilesPreviousStateFromRegistration(bool previousProductIsRegistered)
+		{
+			ToolId toolId = new ToolId("manifest-msi-start-failure-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000050"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000051"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			int runnerCalls = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(false, false, false, null, new InvalidOperationException("start failed")));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode && previousProductIsRegistered,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Start Failure", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(1, runnerCalls);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			if (previousProductIsRegistered)
+			{
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(previousDeploymentId, current.Id);
+				Assert.Equal(PreviousManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			}
+			else
+			{
+				Assert.Null(item.Current);
+				Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+				Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+			}
+		}
+
+		[Fact]
+		public async Task ManifestMsiUacDismissalDoesNotReconcilePreviousState()
+		{
+			ToolId toolId = new ToolId("manifest-msi-uac-dismissal-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000052"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000053"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			int registrationQueries = 0;
+			bool previousProductIsRegistered = true;
+			MsiCommandRunner runner = (_, _, _) => Task.FromResult(new MsiProcessResult(false, false, true, null, new System.ComponentModel.Win32Exception(1223)));
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode =>
+				{
+					registrationQueries++;
+					return productCode == PreviousManifestProductCode && previousProductIsRegistered;
+				},
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI UAC Dismissal", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			int queriesBeforeInstall = registrationQueries;
+			previousProductIsRegistered = false;
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(queriesBeforeInstall, registrationQueries);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+		}
+
+		[Fact]
+		public async Task ManifestMsiRemovalUsesPersistedIdentityAndElevationAfterCacheLoss()
+		{
+			ToolId toolId = new ToolId("manifest-msi-cacheless-removal-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000038"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: true));
+
+			List<string>? runnerArguments = null;
+			bool? runnerElevated = null;
+			bool registered = true;
+			int cleanupCalls = 0;
+			MsiCommandRunner runner = (_, startInfo, _) =>
+			{
+				runnerArguments = startInfo.ArgumentList.ToList();
+				runnerElevated = startInfo.UseShellExecute && startInfo.Verb == "runas";
+				registered = false;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode && registered,
+				() => true,
+				() => TestSystemMsiExecPath,
+				() => Interlocked.Increment(ref cleanupCalls));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.NotNull(item.Current);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(new[] { "/x", $"{{{PreviousManifestProductCode}}}", "/norestart" }, runnerArguments);
+			Assert.True(runnerElevated);
+			Assert.Null(item.Current);
+			Assert.Equal(1, cleanupCalls);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+			Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+			Assert.False(savedItem.TryGetProperty("currentMsiManualInstall", out _));
+			Assert.False(savedItem.TryGetProperty("currentMsiRequiresElevation", out _));
+		}
+
+		[Fact]
+		public async Task ManifestMsiRemovalWhenAlreadyUnregisteredClearsStateWithoutStartingProcess()
+		{
+			ToolId toolId = new ToolId("manifest-msi-already-absent-removal-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000044"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			int runnerCalls = 0;
+			int cleanupCalls = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ => false,
+				() => true,
+				() => TestSystemMsiExecPath,
+				() => Interlocked.Increment(ref cleanupCalls));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(0, runnerCalls);
+			Assert.Equal(1, cleanupCalls);
+			Assert.Null(item.Current);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+			Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+		}
+
+		[Fact]
+		public async Task ManifestMsiNonzeroRemovalWithAbsentRegistrationClearsPersistedStateWithoutCleanup()
+		{
+			ToolId toolId = new ToolId("manifest-msi-nonzero-absent-removal-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000045"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: true,
+				CurrentMsiRequiresElevation: true));
+
+			int cleanupCalls = 0;
+			bool registered = true;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				registered = false;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 1603, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode && registered,
+				() => true,
+				() => TestSystemMsiExecPath,
+				() => Interlocked.Increment(ref cleanupCalls));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Null(item.Current);
+			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+			Assert.True(pending.Failed);
+			Assert.Equal(0, cleanupCalls);
+
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+			Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+			Assert.False(savedItem.TryGetProperty("currentMsiManualInstall", out _));
+			Assert.False(savedItem.TryGetProperty("currentMsiRequiresElevation", out _));
+		}
+
+		[Theory]
+		[InlineData("uac-cancelled")]
+		[InlineData("start-failed")]
+		[InlineData("terminal-unobserved")]
+		[InlineData("registration-remains")]
+		public async Task ManifestMsiFailedRemovalRetainsStateAndSkipsCleanup(string outcome)
+		{
+			ToolId toolId = new ToolId($"manifest-msi-removal-{outcome}");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000039"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			int cleanupCalls = 0;
+			MsiProcessResult runnerResult = outcome switch
+			{
+				"uac-cancelled" => new MsiProcessResult(false, false, true, null, new System.ComponentModel.Win32Exception(1223)),
+				"start-failed" => new MsiProcessResult(false, false, false, null, new InvalidOperationException("start failed")),
+				"terminal-unobserved" => new MsiProcessResult(true, false, false, null, new InvalidOperationException("wait failed")),
+				"registration-remains" => new MsiProcessResult(true, true, false, 0, null),
+				_ => throw new InvalidOperationException($"Unknown test outcome {outcome}"),
+			};
+			MsiCommandRunner runner = (_, _, _) => Task.FromResult(runnerResult);
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode,
+				() => true,
+				() => TestSystemMsiExecPath,
+				() => Interlocked.Increment(ref cleanupCalls));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.NotNull(item.Current);
+			Assert.Equal(0, cleanupCalls);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ManifestMsiObservedCancellationReconcilesRegistration(bool productRemainsRegistered)
+		{
+			ToolId toolId = new ToolId($"manifest-msi-cancelled-removal-{productRemainsRegistered}");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000054"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+
+			int cleanupCalls = 0;
+			bool registered = true;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				registered = productRemainsRegistered;
+				return Task.FromResult(new MsiProcessResult(true, true, true, 1602, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode && registered,
+				() => true,
+				() => TestSystemMsiExecPath,
+				() => Interlocked.Increment(ref cleanupCalls));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(0, cleanupCalls);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			if (productRemainsRegistered)
+			{
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+				Assert.Equal(deploymentId, current.Id);
+				Assert.Equal(PreviousManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			}
+			else
+			{
+				Assert.Null(item.Current);
+				PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+				Assert.True(pending.Failed);
+				Assert.Contains("cancel", pending.Message!, StringComparison.OrdinalIgnoreCase);
+				Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
+				Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
+				Assert.False(savedItem.TryGetProperty("currentMsiManualInstall", out _));
+				Assert.False(savedItem.TryGetProperty("currentMsiRequiresElevation", out _));
+			}
+		}
+
+		[Fact]
+		public async Task ManifestMsiPersistsSuccessfulTerminalResultAfterDeploymentCancellation()
+		{
+			ToolId toolId = new ToolId("manifest-msi-post-start-cancellation-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000040"));
+			TaskCompletionSource runnerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseRunner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool registered = false;
+			MsiCommandRunner runner = async (_, _, _) =>
+			{
+				runnerStarted.TrySetResult();
+				await releaseRunner.Task;
+				registered = true;
+				return new MsiProcessResult(true, true, false, 0, null);
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == ManifestProductCode && registered,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Post-Start Cancellation", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			try
+			{
+				item.Install();
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				item.Cancel();
+			}
+			finally
+			{
+				releaseRunner.TrySetResult();
+			}
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.NotNull(item.Current);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+			Assert.Equal(ManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+		}
+
+		[Fact]
+		public async Task UnobservedManifestMsiTerminalExitPoisonsLaterLegacyMsiStart()
+		{
+			ToolId toolId = new ToolId("manifest-msi-terminal-poison-tool");
+			ToolDeploymentId manifestDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000041"));
+			ToolDeploymentId legacyDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000042"));
+			int runnerCalls = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, false, false, null, new InvalidOperationException("terminal exit was not observed")));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				_ => false,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment manifestDeployment = MakeMarketplaceDeployment(manifestDeploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Terminal Poison", latest: manifestDeployment));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			MarketplaceToolDeployment legacyDeployment = MakeMarketplaceDeployment(legacyDeploymentId.Id.ToString(), "3.0", directory =>
+			{
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+				File.WriteAllBytes(Path.Combine(directory.FullName, "legacy.msi"), Array.Empty<byte>());
+			});
+			ApplyAndFlush(catalog, MakeTool(toolId, "Manifest MSI Terminal Poison", latest: legacyDeployment, msiProductId: LegacyMsiProductCode));
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(1, runnerCalls);
+			Assert.Null(item.Current);
+		}
+
+		[Fact]
+		public async Task PoisonedMsiGatePreventsManifestRemovalRegistrationQuery()
+		{
+			ToolId toolId = new ToolId("poisoned-manifest-msi-removal-tool");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000055"));
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000056"));
+			DirectoryReference previousToolDirectory = WriteState(new PersistedToolState(
+				toolId,
+				previousDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(previousToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(previousToolDirectory, "Toolbox.json"), "{}");
+
+			int runnerCalls = 0;
+			int registrationQueries = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				runnerCalls++;
+				return Task.FromResult(new MsiProcessResult(true, false, false, null, new InvalidOperationException("terminal exit was not observed")));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode =>
+				{
+					registrationQueries++;
+					return productCode == PreviousManifestProductCode;
+				},
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Poisoned Manifest MSI Removal", latest: deployment));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			registrationQueries = 0;
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(1, runnerCalls);
+			Assert.Equal(0, registrationQueries);
+			CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
+			Assert.Equal(previousDeploymentId, current.Id);
+		}
+
+		[Fact]
+		public async Task ManifestMsiRemovalRechecksWorkerDependentsAfterWaitingForMsiGate()
+		{
+			ToolId providerId = new ToolId("manifest-msi-dependent-provider");
+			ToolId blockerId = new ToolId("manifest-msi-gate-blocker");
+			ToolId dependentId = new ToolId("manifest-msi-new-dependent");
+			ToolDeploymentId providerDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000057"));
+			ToolDeploymentId blockerDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000058"));
+			DirectoryReference providerToolDirectory = WriteState(new PersistedToolState(
+				providerId,
+				providerDeploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: false));
+			DirectoryReference.CreateDirectory(providerToolDirectory);
+			FileReference.WriteAllText(FileReference.Combine(providerToolDirectory, "Toolbox.json"), "{}");
+
+			TaskCompletionSource firstMsiStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseFirstMsi = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int blockerRunnerCalls = 0;
+			int providerRemovalRunnerCalls = 0;
+			int providerRegistrationQueries = 0;
+			bool blockerRegistered = false;
+			MsiCommandRunner runner = async (toolName, _, _) =>
+			{
+				if (toolName == blockerId.ToString())
+				{
+					Interlocked.Increment(ref blockerRunnerCalls);
+					firstMsiStarted.TrySetResult();
+					await releaseFirstMsi.Task;
+					blockerRegistered = true;
+					return new MsiProcessResult(true, true, false, 0, null);
+				}
+				if (toolName == providerId.ToString())
+				{
+					Interlocked.Increment(ref providerRemovalRunnerCalls);
+					return new MsiProcessResult(true, true, false, 0, null);
+				}
+				throw new InvalidOperationException($"Unexpected MSI runner invocation for {toolName}.");
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			SinglePostSynchronizationContext synchronizationContext = new SinglePostSynchronizationContext();
+			SynchronizationContext? previousSynchronizationContext = SynchronizationContext.Current;
+			ToolCatalog catalog;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+				catalog = CreateCatalogWithMsiSeams(
+					runner,
+					packageReader,
+					productCode =>
+					{
+						if (productCode == PreviousManifestProductCode)
+						{
+							Interlocked.Increment(ref providerRegistrationQueries);
+							return true;
+						}
+						return productCode == ManifestProductCode && blockerRegistered;
+					},
+					() => true,
+					() => TestSystemMsiExecPath);
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousSynchronizationContext);
+			}
+
+			await using (catalog)
+			{
+				MarketplaceToolDeployment blockerDeployment = MakeMarketplaceDeployment(blockerDeploymentId.Id.ToString(), "2.0", directory =>
+					WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
+				catalog.SetMarketplaceTools(new[]
+				{
+					MakeTool(providerId, "Provider"),
+					MakeTool(blockerId, "Gate Blocker", latest: blockerDeployment),
+				});
+				catalog.UpdateMainThread();
+
+				IToolCatalogItem provider = ((IToolCatalog)catalog).Items.Single(item => item.Id == providerId);
+				IToolCatalogItem blocker = ((IToolCatalog)catalog).Items.Single(item => item.Id == blockerId);
+				Assert.Empty(provider.RequiredByNames);
+				providerRegistrationQueries = 0;
+
+				object providerRemovalTask;
+				object blockerInstallTask;
+				try
+				{
+					blocker.Install();
+					await firstMsiStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					synchronizationContext.Reset();
+					// This pending state is published only after the provider has registered its blocking MSI-gate wait.
+					TaskCompletionSource providerWaitingForMsi = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Action onProviderChanged = () =>
+					{
+						if (provider.Pending is PendingToolDeploymentInfo pending
+							&& !pending.Failed
+							&& pending.Message == "Waiting to run installer...")
+						{
+							providerWaitingForMsi.TrySetResult();
+						}
+					};
+					provider.OnItemChanged += onProviderChanged;
+					try
+					{
+						provider.Uninstall();
+						providerRemovalTask = GetDeploymentTask(catalog, providerId);
+						blockerInstallTask = GetDeploymentTask(catalog, blockerId);
+						await synchronizationContext.RunPostAsync();
+						await providerWaitingForMsi.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						PendingToolDeploymentInfo waiting = Assert.IsType<PendingToolDeploymentInfo>(provider.Pending);
+						Assert.False(waiting.Failed);
+						Assert.Equal("Waiting to run installer...", waiting.Message);
+
+						catalog.SetMarketplaceTools(new[]
+						{
+							MakeTool(providerId, "Provider"),
+							MakeTool(blockerId, "Gate Blocker", latest: blockerDeployment),
+							MakeTool(dependentId, "New Dependent", current: MakeCurrent(), deps: new[] { providerId }),
+						});
+						Assert.Empty(provider.RequiredByNames);
+					}
+					finally
+					{
+						provider.OnItemChanged -= onProviderChanged;
+					}
+				}
+				finally
+				{
+					releaseFirstMsi.TrySetResult();
+				}
+				await WaitForDeploymentTaskAsync(blockerInstallTask);
+				await WaitForDeploymentTaskAsync(providerRemovalTask);
+				catalog.UpdateMainThread();
+
+				Assert.Equal(1, blockerRunnerCalls);
+				Assert.Equal(0, providerRemovalRunnerCalls);
+				Assert.Equal(0, providerRegistrationQueries);
+				Assert.Null(provider.Pending);
+				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(provider.Current);
+				Assert.Equal(providerDeploymentId, current.Id);
+
+				using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+				JsonElement savedProvider = document.RootElement.GetProperty("items").EnumerateArray().Single(savedItem => savedItem.GetProperty("id").GetString() == providerId.ToString());
+				Assert.NotEqual(JsonValueKind.Null, savedProvider.GetProperty("current").ValueKind);
+				Assert.Equal(PreviousManifestProductCode, savedProvider.GetProperty("currentMsiProductCode").GetString());
+			}
+		}
+
+		[Fact]
+		public async Task LegacyMsiUsesSystemRunnerWithExistingInstallAndRemovalArguments()
+		{
+			ToolId toolId = new ToolId("legacy-msi-system-runner-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000043"));
+			List<(string FileName, List<string> Arguments)> invocations = new List<(string FileName, List<string> Arguments)>();
+			bool installed = false;
+			MsiCommandRunner runner = (_, startInfo, _) =>
+			{
+				invocations.Add((startInfo.FileName, startInfo.ArgumentList.ToList()));
+				installed = invocations.Count == 1;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+				throw new InvalidOperationException("Legacy marketplace MSI installation must not inspect a manifest package identity.");
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == LegacyMsiProductCode && installed,
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			FileReference? legacyPackage = null;
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+			{
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+				string packagePath = Path.Combine(directory.FullName, "legacy.msi");
+				File.WriteAllBytes(packagePath, Array.Empty<byte>());
+				legacyPackage = new FileReference(packagePath);
+				Directory.CreateDirectory(Path.Combine(directory.FullName, "nested"));
+				File.WriteAllBytes(Path.Combine(directory.FullName, "nested", "ignored.msi"), Array.Empty<byte>());
+			});
+			ApplyAndFlush(catalog, MakeTool(toolId, "Legacy MSI System Runner", latest: deployment, msiProductId: LegacyMsiProductCode));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			FileReference expectedPackage = legacyPackage ?? throw new InvalidOperationException("The test deployment did not write its root MSI package.");
+			Assert.Equal(2, invocations.Count);
+			Assert.Equal(TestSystemMsiExecPath, invocations[0].FileName);
+			Assert.Equal(new[] { "/I", expectedPackage.FullName }, invocations[0].Arguments);
+			Assert.Equal(TestSystemMsiExecPath, invocations[1].FileName);
+			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}" }, invocations[1].Arguments);
+		}
+
 		static MarketplaceTool MakeTool(
 			ToolId id,
 			string name,
 			CurrentToolDeploymentInfo? current = null,
 			IReadOnlyList<ToolId>? deps = null,
 			MarketplaceToolDeployment? latest = null,
-			ToolSourceInfo? source = null)
+			ToolSourceInfo? source = null,
+			string? msiProductId = null)
 		{
 			return new MarketplaceTool(
 				id,
 				name,
 				$"{name} desc",
-				MsiProductId: null,
+				MsiProductId: msiProductId,
 				LatestDeployment: latest,
 				Source: source,
 				CurrentDeployment: current,
 				DependencyIds: deps);
 		}
 
-		static MarketplaceToolDeployment MakeMarketplaceDeployment(string id = "000000000000000000000002", string version = "1.0")
+		static MarketplaceToolDeployment MakeMarketplaceDeployment(string id = "000000000000000000000002", string version = "1.0", Action<DirectoryInfo>? extract = null)
 			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse(id)), version)
 			{
-				ExtractAsync = (_, _) => Task.CompletedTask,
+				ExtractAsync = (directory, _) =>
+				{
+					extract?.Invoke(directory);
+					return Task.CompletedTask;
+				},
 			};
 
 		static MarketplaceToolDeployment MakeWorkspaceMarketplaceDeployment(string deploymentId = "000000000000000000000003")
@@ -2986,6 +5711,61 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task AuthoritativePruneRetainsAnInFlightFreshInstallUntilCompletion()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId toolId = new ToolId("in-flight-fresh-install-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000076"));
+			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
+			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				ExtractAsync = async (_, cancellationToken) =>
+				{
+					extractStarted.TrySetResult();
+					await releaseExtract.Task.WaitAsync(cancellationToken);
+					throw new InvalidOperationException("The test install ends after the authoritative prune race.");
+				},
+			};
+
+			await using (catalog)
+			{
+				catalog.AutoUpdate = false;
+				catalog.SetMarketplaceTools(
+					new[] { MakeTool(toolId, "In-Flight Fresh Install", latest: deployment, source: hordeSource) },
+					new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+				catalog.UpdateMainThread();
+
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				item.Install();
+				object deploymentTask = GetDeploymentTask(catalog, toolId);
+				try
+				{
+					await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+					catalog.UpdateMainThread();
+
+					IToolCatalogItem retainedItem = Assert.Single(((IToolCatalog)catalog).Items);
+					Assert.Equal(toolId, retainedItem.Id);
+					Assert.Null(retainedItem.Latest);
+					Assert.NotNull(retainedItem.Pending);
+					Assert.Equal(hordeSource, retainedItem.Source);
+				}
+				finally
+				{
+					releaseExtract.TrySetResult();
+					await WaitForDeploymentTaskAsync(deploymentTask);
+				}
+
+				catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+				catalog.UpdateMainThread();
+
+				Assert.Empty(((IToolCatalog)catalog).Items);
+			}
+		}
+
+		[Fact]
 		public async Task PrunedCatalogItemDoesNotRemainInProfileCache()
 		{
 			// Capture a context that drops posted updates so the cache remains populated until the explicit flush below.
@@ -3157,6 +5937,62 @@ namespace UnrealToolbox.Tests
 				MakeTool(consumerId, "Consumer", current: MakeCurrent(), deps: null),
 				MakeTool(providerId, "Provider"));
 			Assert.Empty(((IToolCatalog)catalog).Items.Single(i => i.Id == providerId).RequiredByNames);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueueUninstallUsesWorkerDependencyTruthWhenMainThreadSnapshotIsStale(bool workerHasDependent)
+		{
+			ToolId providerId = new ToolId("queue-worker-truth-provider");
+			ToolId consumerId = new ToolId("queue-worker-truth-consumer");
+			bool mainThreadHasDependent = !workerHasDependent;
+			SynchronizationContext? previousSynchronizationContext = SynchronizationContext.Current;
+			ToolCatalog catalog;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(new SuppressingSynchronizationContext());
+				catalog = CreateCatalog(() => { });
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previousSynchronizationContext);
+			}
+
+			await using (catalog)
+			{
+				catalog.SetMarketplaceTools(new[]
+				{
+					MakeTool(consumerId, "Consumer", current: MakeCurrent(), deps: mainThreadHasDependent ? new[] { providerId } : null),
+					MakeTool(providerId, "Provider", current: MakeCurrent()),
+				});
+				catalog.UpdateMainThread();
+
+				IToolCatalogItem provider = ((IToolCatalog)catalog).Items.Single(item => item.Id == providerId);
+				Assert.Equal(mainThreadHasDependent, provider.RequiredByNames.Count > 0);
+
+				catalog.SetMarketplaceTools(new[]
+				{
+					MakeTool(consumerId, "Consumer", current: MakeCurrent(), deps: workerHasDependent ? new[] { providerId } : null),
+					MakeTool(providerId, "Provider", current: MakeCurrent()),
+				});
+				Assert.Equal(mainThreadHasDependent, provider.RequiredByNames.Count > 0);
+
+				provider.Uninstall();
+				object? deploymentTask = GetDeploymentTaskOrNull(catalog, providerId);
+				if (workerHasDependent)
+				{
+					Assert.Null(deploymentTask);
+					Assert.NotNull(provider.Current);
+				}
+				else
+				{
+					object queuedDeploymentTask = deploymentTask ?? throw new InvalidOperationException("The current worker state permits removal, so the uninstall task must be queued.");
+					await WaitForDeploymentTaskAsync(queuedDeploymentTask);
+					catalog.UpdateMainThread();
+					Assert.Null(provider.Current);
+				}
+			}
 		}
 
 		[Fact]

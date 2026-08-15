@@ -94,9 +94,9 @@ namespace UnrealToolbox
 					}
 
 					MarketplaceToolDeployment? latestDeployment = null;
-					if (tool.Deployments.Count > 0)
+					IToolDeployment? deployment = tool.Deployments.LastOrDefault(x => x.State == ToolDeploymentState.Complete);
+					if (deployment != null)
 					{
-						IToolDeployment deployment = tool.Deployments[^1];
 						latestDeployment = new MarketplaceToolDeployment(deployment.Id, deployment.Version)
 						{
 							ExtractAsync = (dir, ct) => deployment.Content.ExtractAsync(dir, new ExtractOptions(), _logger, ct)

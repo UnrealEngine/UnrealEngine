@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using EpicGames.Core;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -641,6 +642,658 @@ namespace UnrealToolbox.Tests
 		public void JsonRejectsLaunchProfilePropertiesOnNonLaunchCommands(string json)
 		{
 			Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ToolConfig>(json, ToolManifestJson.DeserializerOptions));
+		}
+
+		[Fact]
+		public void InstallerDeclarationSelectsNestedMsiAndCanonicalizesProductCode()
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(InstallerDeclarationSelectsNestedMsiAndCanonicalizesProductCode), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			FileReference packageFile = FileReference.Combine(packageDir, "Installers", "ToolInstaller.msi");
+			try
+			{
+				Directory.CreateDirectory(packageFile.Directory!.FullName);
+				File.WriteAllBytes(packageFile.FullName, Array.Empty<byte>());
+				File.WriteAllText(manifestFile.FullName, """
+					{
+					  "installer": {
+					    "type": "msi",
+					    "path": "Installers/ToolInstaller.msi",
+					    "productCode": "{11111111-2222-4333-8444-555555555555}"
+					  },
+					  "runCommand": {
+					    "fileName": "ToolboxLauncher.exe"
+					  }
+					}
+					""");
+
+				MsiInstallerDeclaration declaration = Assert.IsType<MsiInstallerDeclaration>(MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+
+				Assert.Equal(packageFile, declaration.PackageFile);
+				Assert.Equal("11111111-2222-4333-8444-555555555555", declaration.ProductCode);
+				Assert.Equal("msi", declaration.Config.Installer?.Type);
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData("null")]
+		[InlineData("[]")]
+		[InlineData("\"msi\"")]
+		public void InstallerDeclarationRejectsNullOrNonObjectValue(string installerValue)
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(InstallerDeclarationRejectsNullOrNonObjectValue), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllText(manifestFile.FullName, $$"""
+					{
+					  "installer": {{installerValue}},
+					  "runCommand": {
+					    "fileName": "ToolboxLauncher.exe"
+					  }
+					}
+					""");
+
+				Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Fact]
+		public void InstallerDeclarationRequiresExplicitNonWhitespaceFileName()
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(InstallerDeclarationRequiresExplicitNonWhitespaceFileName), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllBytes(Path.Combine(packagePath, "ToolInstaller.msi"), Array.Empty<byte>());
+				File.WriteAllText(manifestFile.FullName, """
+					{
+					  "installer": {
+					    "type": "msi",
+					    "path": "ToolInstaller.msi",
+					    "productCode": "11111111-2222-4333-8444-555555555555"
+					  },
+					  "runCommand": { "arguments": ["--sample"] }
+					}
+					""");
+
+				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+				Assert.Contains(manifestFile.FullName, exception.Message);
+				Assert.Contains("runCommand", exception.Message);
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData("""
+			{
+			  "installer": {
+			    "type": "msi",
+			    "path": "ToolInstaller.msi",
+			    "productCode": "11111111-2222-4333-8444-555555555555",
+			    "unexpected": true
+			  },
+			  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+			}
+			""")]
+		[InlineData("""
+			{
+			  "installer": {
+			    "type": "msi",
+			    "Type": "msi",
+			    "path": "ToolInstaller.msi",
+			    "productCode": "11111111-2222-4333-8444-555555555555"
+			  },
+			  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+			}
+			""")]
+		[InlineData("""
+			{
+			  "Installer": {
+			    "type": "msi",
+			    "path": "ToolInstaller.msi",
+			    "productCode": "11111111-2222-4333-8444-555555555555"
+			  },
+			  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+			}
+			""")]
+		[InlineData("""
+			{
+			  "installer": {
+			    "type": "msi",
+			    "path": "ToolInstaller.msi",
+			    "productCode": "11111111-2222-4333-8444-555555555555"
+			  },
+			  "runCommand": { "fileName": "ToolboxLauncher.exe" },
+			  "RunCommand": { "fileName": "Second.exe" }
+			}
+			""")]
+		[InlineData("""
+			{
+			  "installer": {
+			    "type": "msi",
+			    "path": "ToolInstaller.msi",
+			    "productCode": "11111111-2222-4333-8444-555555555555"
+			  },
+			  "runCommand": { "fileName": "ToolboxLauncher.exe" },
+			  "installCommand": null
+			}
+			""")]
+		public void InstallerDeclarationRejectsRawContractViolations(string manifestJson)
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(InstallerDeclarationRejectsRawContractViolations), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllBytes(Path.Combine(packagePath, "ToolInstaller.msi"), Array.Empty<byte>());
+				File.WriteAllText(manifestFile.FullName, manifestJson);
+
+				Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData("{")]
+		[InlineData("[]")]
+		[InlineData("null")]
+		[InlineData("{\"runCommand\":{\"fileName\":\"Legacy.exe\"}}")]
+		public void InstallerDeclarationReturnsNullForLegacyFallbackRoots(string manifestJson)
+		{
+			WithInstallerPackage(nameof(InstallerDeclarationReturnsNullForLegacyFallbackRoots), manifestJson, (manifestFile, packageDir) =>
+			{
+				Assert.Null(MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+			});
+		}
+
+		[Fact]
+		public void InstallerDeclarationReturnsNullForMissingExactManifest()
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(InstallerDeclarationReturnsNullForMissingExactManifest), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			FileReference incomingFile = FileReference.Combine(packageDir, "Toolbox.json.incoming");
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllText(incomingFile.FullName, "{\"installer\":{}}");
+
+				Assert.Null(MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Fact]
+		public void InstallerDeclarationAcceptsCommentsAndTrailingCommas()
+		{
+			WithInstallerPackage(nameof(InstallerDeclarationAcceptsCommentsAndTrailingCommas), """
+				{
+				  // The manifest parser has the same legacy tolerance as ToolManifestJson.
+				  "installer": {
+				    "type": "msi",
+				    "path": "ToolInstaller.msi",
+				    "productCode": "11111111-2222-4333-8444-555555555555",
+				  },
+				  "runCommand": {
+				    "fileName": "ToolboxLauncher.exe",
+				  },
+				}
+				""", (manifestFile, packageDir) =>
+			{
+				MsiInstallerDeclaration declaration = Assert.IsType<MsiInstallerDeclaration>(MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+				Assert.Equal("11111111-2222-4333-8444-555555555555", declaration.ProductCode);
+			});
+		}
+
+		[Fact]
+		public void InstallerDeclarationUsesExactIncomingFileWithoutMutation()
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(InstallerDeclarationUsesExactIncomingFileWithoutMutation), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference incomingFile = FileReference.Combine(packageDir, "Toolbox.json.incoming");
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllBytes(Path.Combine(packagePath, "ToolInstaller.msi"), Array.Empty<byte>());
+				File.WriteAllText(incomingFile.FullName, """
+					{
+					  "installer": {
+					    "type": "msi",
+					    "path": "ToolInstaller.msi",
+					    "productCode": "11111111-2222-4333-8444-555555555555"
+					  },
+					  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+					}
+					""");
+				string original = File.ReadAllText(incomingFile.FullName);
+
+				MsiInstallerDeclaration declaration = Assert.IsType<MsiInstallerDeclaration>(MsiInstallerManifest.LoadIfPresent(incomingFile, packageDir));
+
+				Assert.Equal(original, File.ReadAllText(incomingFile.FullName));
+				Assert.Equal("ToolInstaller.msi", declaration.PackageFile.GetFileName());
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Fact]
+		public void ToolManifestJsonRejectsInvalidRootInstallerDeclaration()
+		{
+			WithInstallerPackage(nameof(ToolManifestJsonRejectsInvalidRootInstallerDeclaration), """
+				{
+				  "installer": {
+				    "type": "MSI",
+				    "path": "ToolInstaller.msi",
+				    "productCode": "11111111-2222-4333-8444-555555555555"
+				  },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""", (manifestFile, _) =>
+			{
+				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => ToolManifestJson.Load(manifestFile));
+				Assert.Contains(manifestFile.FullName, exception.Message);
+				Assert.Contains("invalid field 'installer.type'", exception.Message);
+			});
+		}
+
+		[Fact]
+		public void ToolManifestJsonDoesNotPromoteInvalidIncomingInstallerDeclaration()
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolManifestJsonDoesNotPromoteInvalidIncomingInstallerDeclaration), Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			FileReference incomingFile = FileReference.Combine(packageDir, "Toolbox.json.incoming");
+			string incomingContent = """
+				{
+				  "installer": {
+				    "type": "MSI",
+				    "path": "ToolInstaller.msi",
+				    "productCode": "11111111-2222-4333-8444-555555555555"
+				  },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""";
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllBytes(Path.Combine(packagePath, "ToolInstaller.msi"), Array.Empty<byte>());
+				File.WriteAllText(incomingFile.FullName, incomingContent);
+
+				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => ToolManifestJson.Load(manifestFile));
+				Assert.Contains(incomingFile.FullName, exception.Message);
+				Assert.Contains("invalid field 'installer.type'", exception.Message);
+				Assert.False(FileReference.Exists(manifestFile));
+				Assert.Equal(incomingContent, File.ReadAllText(incomingFile.FullName));
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData("Installer", "installer")]
+		[InlineData("RunCommand", "runCommand")]
+		[InlineData("runCommand", "runCommand")]
+		public void InstallerDeclarationRejectsDuplicateOrNonCanonicalRootKeys(string duplicateKind, string expectedField)
+		{
+			string manifestJson = duplicateKind.Equals("installer", StringComparison.OrdinalIgnoreCase)
+				? """
+				  {
+				    "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				    "Installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-5555-555555555555" },
+				    "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				  }
+				  """
+				: duplicateKind == "RunCommand"
+					? """
+					  {
+					    "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+					    "runCommand": { "fileName": "ToolboxLauncher.exe" },
+					    "RunCommand": { "fileName": "Second.exe" }
+					  }
+					  """
+					: """
+					  {
+					    "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+					    "runCommand": { "fileName": "ToolboxLauncher.exe" },
+					    "runCommand": { "fileName": "Second.exe" }
+					  }
+					  """;
+
+			AssertInstallerFailure(nameof(InstallerDeclarationRejectsDuplicateOrNonCanonicalRootKeys), manifestJson, expectedField);
+		}
+
+		[Theory]
+		[InlineData("installCommand")]
+		[InlineData("InstallCommand")]
+		[InlineData("uninstallCommand")]
+		[InlineData("UninstallCommand")]
+		public void InstallerDeclarationRejectsExplicitInstallAndUninstallCommands(string propertyName)
+		{
+			string manifestJson = $$"""
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" },
+				  "{{propertyName}}": null
+				}
+				""";
+
+			string expectedField = propertyName.StartsWith("install", StringComparison.OrdinalIgnoreCase) ? "installCommand" : "uninstallCommand";
+			AssertInstallerFailure(nameof(InstallerDeclarationRejectsExplicitInstallAndUninstallCommands), manifestJson, expectedField);
+		}
+
+		[Theory]
+		[InlineData("MSI")]
+		[InlineData("Msi")]
+		[InlineData("msi ")]
+		public void InstallerDeclarationRequiresLowercaseMsiType(string installerType)
+		{
+			string manifestJson = $$"""
+				{
+				  "installer": { "type": "{{installerType}}", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""";
+
+			AssertInstallerFailure(nameof(InstallerDeclarationRequiresLowercaseMsiType), manifestJson, "installer.type");
+		}
+
+		[Theory]
+		[InlineData("unexpected", "installer.unexpected")]
+		[InlineData("Type", "installer.type")]
+		[InlineData("TYPE", "installer.type")]
+		[InlineData("type", "installer.type")]
+		[InlineData("Path", "installer.path")]
+		[InlineData("ProductCode", "installer.productCode")]
+		public void InstallerDeclarationRejectsUnknownDuplicateOrNonCanonicalInstallerKeys(string extraPropertyName, string expectedField)
+		{
+			string manifestJson = extraPropertyName == "type"
+				? """
+				  {
+				    "installer": {
+				      "type": "msi",
+				      "Type": "msi",
+				      "path": "ToolInstaller.msi",
+				      "productCode": "11111111-2222-4333-8444-555555555555"
+				    },
+				    "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				  }
+				  """
+				: extraPropertyName == "unexpected"
+					? """
+					  {
+					    "installer": {
+					      "type": "msi",
+					      "path": "ToolInstaller.msi",
+					      "productCode": "11111111-2222-4333-8444-555555555555",
+					      "unexpected": true
+					    },
+					    "runCommand": { "fileName": "ToolboxLauncher.exe" }
+					  }
+					  """
+					: $$"""
+					  {
+					    "installer": {
+					      "type": "msi",
+					      "{{extraPropertyName}}": "ToolInstaller.msi",
+					      "path": "ToolInstaller.msi",
+					      "productCode": "11111111-2222-4333-8444-555555555555"
+					    },
+					    "runCommand": { "fileName": "ToolboxLauncher.exe" }
+					  }
+					  """;
+
+			AssertInstallerFailure(nameof(InstallerDeclarationRejectsUnknownDuplicateOrNonCanonicalInstallerKeys), manifestJson, expectedField);
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData(" ")]
+		[InlineData("not-a-guid")]
+		[InlineData("00000000-0000-0000-0000-000000000000")]
+		[InlineData("{11111111-2222-4333-8444-555555555555} extra")]
+		public void InstallerDeclarationRejectsMalformedProductCodes(string productCode)
+		{
+			string manifestJson = $$"""
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "{{productCode}}" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""";
+
+			AssertInstallerFailure(nameof(InstallerDeclarationRejectsMalformedProductCodes), manifestJson, "installer.productCode");
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData(" ")]
+		[InlineData("../ToolInstaller.msi")]
+		[InlineData("folder/../ToolInstaller.msi")]
+		[InlineData("folder\\ToolInstaller.msi")]
+		[InlineData("/ToolInstaller.msi")]
+		[InlineData("C:/ToolInstaller.msi")]
+		[InlineData("ToolInstaller.exe")]
+		[InlineData("ToolInstaller.MSI")]
+		[InlineData("Missing.msi")]
+		public void InstallerDeclarationRejectsInvalidPackagePaths(string installerPath)
+		{
+			string jsonPath = installerPath.Replace("\\", "\\\\", StringComparison.Ordinal);
+			string manifestJson = $$"""
+				{
+				  "installer": { "type": "msi", "path": "{{jsonPath}}", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""";
+
+			AssertInstallerFailure(nameof(InstallerDeclarationRejectsInvalidPackagePaths), manifestJson, "installer.path");
+		}
+
+		[Fact]
+		public void InstallerDeclarationRejectsDirectoryNamedToolInstallerMsi()
+		{
+			WithInstallerPackage(nameof(InstallerDeclarationRejectsDirectoryNamedToolInstallerMsi), """
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""", (manifestFile, packageDir) =>
+			{
+				string packagePath = Path.Combine(packageDir.FullName, "ToolInstaller.msi");
+				File.Delete(packagePath);
+				Directory.CreateDirectory(packagePath);
+
+				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+				Assert.Contains("invalid field 'installer.path'", exception.Message);
+			});
+		}
+
+		[Theory]
+		[InlineData("{\"runCommand\":{}}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":{\"fileName\":\"\"}}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":{\"fileName\":\"   \"}}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":{\"FileName\":\"ToolboxLauncher.exe\"}}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":{\"fileName\":\"ToolboxLauncher.exe\",\"FileName\":\"Second.exe\"}}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":[]}", "runCommand")]
+		[InlineData("{\"runCommand\":[null]}", "runCommand")]
+		[InlineData("{\"runCommand\":[{\"fileName\":\"ToolboxLauncher.exe\"},{}]}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":[{\"fileName\":\"   \"}]}", "runCommand.fileName")]
+		[InlineData("{\"runCommand\":\"ToolboxLauncher.exe\"}", "runCommand")]
+		public void InstallerDeclarationRequiresCanonicalNonWhitespaceFileNameOnEveryLeaf(string runCommandJson, string expectedField)
+		{
+			using JsonDocument runCommandDocument = JsonDocument.Parse(runCommandJson);
+			string runCommand = runCommandDocument.RootElement.GetProperty("runCommand").GetRawText();
+			string manifestJson = "{\n"
+				+ "  \"installer\": { \"type\": \"msi\", \"path\": \"ToolInstaller.msi\", \"productCode\": \"11111111-2222-4333-8444-555555555555\" },\n"
+				+ "  \"runCommand\": " + runCommand + "\n"
+				+ "}";
+
+			AssertInstallerFailure(nameof(InstallerDeclarationRequiresCanonicalNonWhitespaceFileNameOnEveryLeaf), manifestJson, expectedField);
+		}
+
+		[Theory]
+		[InlineData("{\"arguments\":\"not-an-array\"}", "runCommand.arguments")]
+		[InlineData("{\"arguments\":[null]}", "$.runCommand")]
+		[InlineData("{\"workingDirectory\":false}", "runCommand.workingDirectory")]
+		[InlineData("{\"workspaceTool\":\"true\"}", "runCommand.workspaceTool")]
+		[InlineData("{\"requiredProjectPaths\":[null]}", "$.runCommand")]
+		public void InstallerDeclarationWrapsTypedRunCommandErrors(string invalidProperties, string expectedField)
+		{
+			using JsonDocument invalidCommand = JsonDocument.Parse(invalidProperties);
+			string runCommand = invalidCommand.RootElement.GetRawText().TrimEnd('}') + ",\"fileName\":\"ToolboxLauncher.exe\"}";
+			string manifestJson = "{\n"
+				+ "  \"installer\": { \"type\": \"msi\", \"path\": \"ToolInstaller.msi\", \"productCode\": \"11111111-2222-4333-8444-555555555555\" },\n"
+				+ "  \"runCommand\": " + runCommand + "\n"
+				+ "}";
+			AssertInstallerFailure(nameof(InstallerDeclarationWrapsTypedRunCommandErrors), manifestJson, expectedField);
+		}
+
+		[Theory]
+		[InlineData("type", "123", "installer.type")]
+		[InlineData("path", "false", "installer.path")]
+		[InlineData("productCode", "[]", "installer.productCode")]
+		public void InstallerDeclarationReportsTypedInstallerFields(string propertyName, string propertyValue, string expectedField)
+		{
+			string typeValue = propertyName == "type" ? propertyValue : "\"msi\"";
+			string pathValue = propertyName == "path" ? propertyValue : "\"ToolInstaller.msi\"";
+			string productCodeValue = propertyName == "productCode" ? propertyValue : "\"11111111-2222-4333-8444-555555555555\"";
+			string manifestJson = $$"""
+				{
+				  "installer": {
+				    "type": {{typeValue}},
+				    "path": {{pathValue}},
+				    "productCode": {{productCodeValue}}
+				  },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""";
+
+			AssertInstallerFailure(nameof(InstallerDeclarationReportsTypedInstallerFields), manifestJson, expectedField);
+		}
+
+		[Fact]
+		public void InstallerDeclarationWrapsUnknownRootPropertyAsInvalidData()
+		{
+			AssertInstallerFailure(nameof(InstallerDeclarationWrapsUnknownRootPropertyAsInvalidData), """
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" },
+				  "unexpected": true
+				}
+				""", "$.unexpected");
+		}
+
+		[Fact]
+		public void InstallerDeclarationPreservesPunctuationInUnknownRootProperty()
+		{
+			AssertInstallerFailure(nameof(InstallerDeclarationPreservesPunctuationInUnknownRootProperty), """
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" },
+				  "owner'sField": true
+				}
+				""", "$['owner'sField']");
+		}
+
+		[Fact]
+		public void InstallerDeclarationWrapsTypedLegacyRootFieldAsInvalidData()
+		{
+			AssertInstallerFailure(nameof(InstallerDeclarationWrapsTypedLegacyRootFieldAsInvalidData), """
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" },
+				  "manualInstall": "true"
+				}
+				""", "$.manualInstall");
+		}
+
+		[Fact]
+		public void InstallerDeclarationWrapsUnknownRunCommandFieldAsInvalidData()
+		{
+			AssertInstallerFailure(nameof(InstallerDeclarationWrapsUnknownRunCommandFieldAsInvalidData), """
+				{
+				  "installer": { "type": "msi", "path": "ToolInstaller.msi", "productCode": "11111111-2222-4333-8444-555555555555" },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe", "children": [] }
+				}
+				""", "$.runCommand");
+		}
+
+		private static void AssertInstallerFailure(string testName, string manifestJson, string expectedField)
+		{
+			WithInstallerPackage(testName, manifestJson, (manifestFile, packageDir) =>
+			{
+				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+				Assert.Contains(manifestFile.FullName, exception.Message);
+				Assert.Contains($"invalid field '{expectedField}'", exception.Message);
+			});
+		}
+
+		private static void WithInstallerPackage(string testName, string manifestJson, Action<FileReference, DirectoryReference> action)
+		{
+			string packagePath = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", testName, Guid.NewGuid().ToString("N"));
+			DirectoryReference packageDir = new DirectoryReference(packagePath);
+			FileReference manifestFile = FileReference.Combine(packageDir, "Toolbox.json");
+			try
+			{
+				Directory.CreateDirectory(packagePath);
+				File.WriteAllBytes(Path.Combine(packagePath, "ToolInstaller.msi"), Array.Empty<byte>());
+				File.WriteAllText(manifestFile.FullName, manifestJson);
+				action(manifestFile, packageDir);
+			}
+			finally
+			{
+				if (Directory.Exists(packagePath))
+				{
+					Directory.Delete(packagePath, true);
+				}
+			}
 		}
 	}
 }

@@ -26,8 +26,10 @@ namespace UnrealToolbox
 		/// </summary>
 		public static ToolConfig Load(FileReference file)
 		{
+			DirectoryReference packageDir = file.Directory ?? throw new InvalidDataException($"Tool manifest file has no package directory: {file.FullName}");
 			if (FileReference.Exists(file))
 			{
+				MsiInstallerManifest.LoadIfPresent(file, packageDir);
 				return JsonSerializer.Deserialize<ToolConfig>(FileReference.ReadAllBytes(file), DeserializerOptions) ?? new ToolConfig();
 			}
 
@@ -36,6 +38,8 @@ namespace UnrealToolbox
 			{
 				throw new FileNotFoundException($"Tool manifest does not exist: {file.FullName}", file.FullName);
 			}
+
+			MsiInstallerManifest.LoadIfPresent(incomingFile, packageDir);
 
 			ToolConfig config;
 			try

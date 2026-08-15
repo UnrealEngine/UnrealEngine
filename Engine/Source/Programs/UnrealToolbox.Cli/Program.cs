@@ -127,7 +127,7 @@ namespace UnrealToolbox.Cli
 			}
 
 			FileReference manifestFile = ResolveManifestFile(input);
-			DirectoryReference? packageDir = manifestFile.Directory;
+			DirectoryReference packageDir = manifestFile.Directory ?? throw new InvalidDataException($"Tool manifest file has no package directory: {manifestFile.FullName}");
 			ToolConfig config = ToolManifestJson.Load(manifestFile);
 			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir);
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Tools;
+using System.Text.Json.Serialization;
 
 #nullable enable
 
@@ -20,6 +21,12 @@ namespace UnrealToolbox
 			public string Name { get; set; }
 			public string Description { get; set; }
 			public string? MsiProductId { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public string? CurrentMsiProductCode { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public bool? CurrentMsiManualInstall { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public bool? CurrentMsiRequiresElevation { get; set; }
 			public JsonDeploymentState? Current { get; set; }
 			public JsonDeploymentState? LatestMarketplace { get; set; }
 			public ToolSourceKind? SourceKind { get; set; }
@@ -42,6 +49,12 @@ namespace UnrealToolbox
 				Description = state.Description;
 				MsiProductId = state.MsiProductId;
 				Current = (state.Current == null) ? null : new JsonDeploymentState(state.Current);
+				if (state.Current != null && state.CurrentMsiProductCode != null)
+				{
+					CurrentMsiProductCode = state.CurrentMsiProductCode;
+					CurrentMsiManualInstall = state.CurrentMsiManualInstall;
+					CurrentMsiRequiresElevation = state.CurrentMsiRequiresElevation;
+				}
 				LatestMarketplace = (state.LatestMarketplace == null) ? null : new JsonDeploymentState(state.LatestMarketplace);
 				SourceKind = state.MarketplaceSource?.Kind;
 				SourceDetail = state.MarketplaceSource?.Detail;
