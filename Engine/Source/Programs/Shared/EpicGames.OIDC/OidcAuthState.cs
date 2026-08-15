@@ -119,7 +119,14 @@ public sealed class OidcAuthState(
 
 		lock (_lockObject)
 		{
-			_currentAuthResult = null;
+			if (_currentAuthResult?.Task.IsCompleted == false)
+			{
+				_authStateResetRequested = true;
+			}
+			else
+			{
+				_currentAuthResult = null;
+			}
 		}
 	}
 
@@ -160,7 +167,7 @@ public sealed class OidcAuthState(
 		Task<AuthState> authStateTask;
 		lock (_lockObject)
 		{
-			if (_currentAuthResult == null || (interactive && !_currentAuthInteractive))
+			if (_currentAuthResult == null || _authStateResetRequested || (interactive && !_currentAuthInteractive))
 			{
 				int authTaskId = ++_currentAuthTaskId;
 
@@ -180,6 +187,7 @@ public sealed class OidcAuthState(
 				_currentAuthWorker = BackgroundTask.StartNew(ctx => GetAuthStateHandlerAsync(authTaskId, interactive, prevAuthWorker, taskScheduler, ctx), taskScheduler);
 
 				_currentAuthInteractive = interactive;
+				_authStateResetRequested = false;
 			}
 			authStateTask = _currentAuthResult.Task;
 		}
@@ -199,6 +207,7 @@ public sealed class OidcAuthState(
 	// Background auth process
 	private int _currentAuthTaskId;
 	private bool _currentAuthInteractive;
+	private bool _authStateResetRequested;
 	private BackgroundTask? _currentAuthWorker;
 	private TaskCompletionSource<AuthState>? _currentAuthResult;
 

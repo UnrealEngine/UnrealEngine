@@ -43,6 +43,36 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task ResetCompletesExistingRequestsWithReplacementAuthState()
+		{
+			OverlappingAuthTokenManager tokenManager = new();
+			OidcAuthState authState = new(
+				tokenManager,
+				new NullStaticAccessTokenProvider(),
+				new StubClock(),
+				new OidcAuthStateConfig("Horde"),
+				NullLogger<OidcAuthState>.Instance);
+
+			try
+			{
+				Task<string?> firstRequest = authState.GetAccessTokenAsync(false, CancellationToken.None);
+				await tokenManager.FirstStatusStarted.WaitAsync(TimeSpan.FromSeconds(5));
+
+				authState.Reset();
+				Task<string?> replacementRequest = authState.GetAccessTokenAsync(false, CancellationToken.None);
+				Assert.Null(await replacementRequest.WaitAsync(TimeSpan.FromSeconds(5)));
+
+				tokenManager.ReleaseFirstStatus();
+				Assert.Null(await firstRequest.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			finally
+			{
+				tokenManager.ReleaseFirstStatus();
+				await authState.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
+		[Fact]
 		public async Task DisposeCompletesAfterOverlappingAuthWorkersFinish()
 		{
 			OverlappingAuthTokenManager tokenManager = new();
