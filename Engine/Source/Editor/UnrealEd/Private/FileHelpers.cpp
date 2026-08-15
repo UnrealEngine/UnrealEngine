@@ -1171,7 +1171,14 @@ static bool SaveWorld(UWorld* World,
 							{
 								TArray<UPackage*> AllPackagesToUnload;
 								AllPackagesToUnload.Add(Cast<UPackage>(ExistingObject));
-								UPackageTools::UnloadPackages(AllPackagesToUnload);
+								UPackageTools::FUnloadPackageParams UnloadParams(AllPackagesToUnload);
+								// Unloading as part of a rename: preserve bulkdata so objects moved into the renamed package still save correctly
+								UnloadParams.bPreserveCopyOfBulkData = true;
+								UPackageTools::UnloadPackages(UnloadParams);
+								if (!UnloadParams.OutErrorMessage.IsEmpty())
+								{
+									FMessageDialog::Open(EAppMsgType::Ok, UnloadParams.OutErrorMessage);
+								}
 							}
 						}
 

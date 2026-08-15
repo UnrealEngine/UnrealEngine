@@ -117,6 +117,16 @@ FAutoConsoleVariableRef CVarFlushRenderingPerPackage(
 	TEXT("If true (default), UPackageTools::UnloadPackages flushes rendering commands per package inside the unload loop. Set to false to coalesce into one flush before the loop plus a defensive flush before the first GC."),
 	ECVF_Default);
 
+// Preserving a copy of bulkdata is only required when the packages being unloaded are part of a rename (see FUnloadPackageParams::bPreserveCopyOfBulkData)
+// It can be very slow to load data, so it is opt-in per call site.
+// Setting this CVar to true restores the old behavior of always preserving bulkdata in UnloadPackages.
+static bool bAlwaysPreserveCopyOfBulkDataOnUnload = false;
+FAutoConsoleVariableRef CVarAlwaysPreserveCopyOfBulkDataOnUnload(
+	TEXT("PackageTools.UnloadPackages.AlwaysPreserveCopyOfBulkData"),
+	bAlwaysPreserveCopyOfBulkDataOnUnload,
+	TEXT("If true, UPackageTools::UnloadPackages always preserves an in-memory copy of the bulkdata of objects in the packages it unloads. If false (default), this only happens when the caller requests it via FUnloadPackageParams::bPreserveCopyOfBulkData (e.g. during renames)."),
+	ECVF_Default);
+
 FOnUnloadPackagesDelegate OnUnloadPackagesDelegate;
 }	 // namespace PackageTools_Private
 }	 // namespace UE::UnrealEd
@@ -640,7 +650,11 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			// This might seem odd, but if the package we are unloading is being renamed, then the inner UObjects will
 			// be moved to the newly named package rather than being garbage collected and so we need to make sure that
 			// their bulkdata objects remain valid, otherwise renamed packages will not save correctly and cease to function.
-			ResetLoaders(TArray<UObject*>(PackagesToUnload.Array()));
+			// Resetting loaders is very slow, so only do it when the caller asked to preserve bulkdata (renames) or the CVar forces it.
+			if (Params.bPreserveCopyOfBulkData || UE::UnrealEd::PackageTools_Private::bAlwaysPreserveCopyOfBulkDataOnUnload)
+			{
+				ResetLoaders(TArray<UObject*>(PackagesToUnload.Array()));
+			}
 
 			for (UPackage* PackageBeingUnloaded : PackagesToUnload)
 			{

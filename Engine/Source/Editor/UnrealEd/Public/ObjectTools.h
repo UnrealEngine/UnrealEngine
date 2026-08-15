@@ -309,8 +309,18 @@ namespace ObjectTools
 	 * Collects garbage and marks truely empty packages for delete
 	 *
 	 * @param	ObjectsDeletedSuccessfully		The list of objects that were recently deleted but not yet cleaned up
+	 * @param	bPerformReferenceCheck			Whether to check for lingering references to the packages before deleting them
 	 */
 	UNREALED_API void CleanupAfterSuccessfulDelete ( const TArray<UPackage*>& ObjectsDeletedSuccessfully, bool bPerformReferenceCheck = true );
+
+	/**
+	 * Collects garbage and marks truely empty packages for delete, for packages whose objects were renamed out of them.
+	 * Loads bulk data which is slower so the renamed objects still save correctly
+	 *
+	 * @param	PackagesRenamedSuccessfully		The list of packages whose objects were recently renamed out but not yet cleaned up
+	 * @param	bPerformReferenceCheck			Whether to check for lingering references to the packages before deleting them
+	 */
+	UNREALED_API void CleanupAfterSuccessfulRename ( const TArray<UPackage*>& PackagesRenamedSuccessfully, bool bPerformReferenceCheck = true );
 
 	/**
 	 * Deletes the list of objects

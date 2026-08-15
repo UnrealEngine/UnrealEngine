@@ -1882,7 +1882,7 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 					OldPackageToClean.Add(OldPackage);
 					OldPackage = Asset->GetPackage();
 					OldPackage->AddToRoot();
-					ObjectTools::CleanupAfterSuccessfulDelete(OldPackageToClean);
+					ObjectTools::CleanupAfterSuccessfulRename(OldPackageToClean);
 					OldPackage->RemoveFromRoot();
 					bIsCaseChangeOnly = true;
 				}
@@ -2083,7 +2083,7 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 			Package->RemoveFromRoot();
 		}
 
-		ObjectTools::CleanupAfterSuccessfulDelete(PotentialPackagesToDelete);
+		ObjectTools::CleanupAfterSuccessfulRename(PotentialPackagesToDelete);
 	}
 }
 

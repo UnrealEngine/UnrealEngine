@@ -227,8 +227,12 @@ void FBlueprintUnloader::UnloadBlueprint(const bool bResetPackage)
 			TArray<UPackage*> PackagesToUnload;
 			PackagesToUnload.Add(OldPackage);
 
-			FText PackageUnloadError;
-			UPackageTools::UnloadPackages(PackagesToUnload, PackageUnloadError);
+			UPackageTools::FUnloadPackageParams UnloadParams(PackagesToUnload);
+			// The Blueprint was renamed out of this package above, so preserve bulkdata to keep the moved objects valid
+			UnloadParams.bPreserveCopyOfBulkData = true;
+			UPackageTools::UnloadPackages(UnloadParams);
+
+			const FText& PackageUnloadError = UnloadParams.OutErrorMessage;
 
 			if (!PackageUnloadError.IsEmpty())
 			{

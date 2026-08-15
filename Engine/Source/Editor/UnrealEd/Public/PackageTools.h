@@ -108,7 +108,9 @@ public:
 		bool bUnloadDirtyPackages = false;
 		/** Whether to reset the transaction buffer to allow unloading packages that might be referenced by it */
 		bool bResetTransBuffer = true;
-		
+		/**  Force bulkdata to load to workaround issues during a rename. */
+		bool bPreserveCopyOfBulkData = false;
+
 		/** Result: An error message specifying any problems with unloading packages */
 		FText OutErrorMessage;
 	};

@@ -2510,7 +2510,7 @@ namespace ObjectTools
 		}
 	}
 
-	void CleanupAfterSuccessfulDelete (const TArray<UPackage*>& PotentialPackagesToDelete, bool bPerformReferenceCheck)
+	static void CleanupAfterSuccessfulDeleteOrRename (const TArray<UPackage*>& PotentialPackagesToDelete, bool bPerformReferenceCheck, bool bPreserveCopyOfBulkData)
 	{
 		TArray<UPackage*> PackagesToDelete = PotentialPackagesToDelete;
 		TArray<UPackage*> PackagesToUnload;
@@ -2622,6 +2622,7 @@ namespace ObjectTools
 
 			UPackageTools::FUnloadPackageParams UnloadParams(AllPackagesToUnload);
 			UnloadParams.bResetTransBuffer = false; // Don't reset the transaction buffer, as we handled that above if needed
+			UnloadParams.bPreserveCopyOfBulkData = bPreserveCopyOfBulkData;
 			UPackageTools::UnloadPackages(UnloadParams);
 		}
 		CollectGarbage( GARBAGE_COLLECTION_KEEPFLAGS );
@@ -2764,6 +2765,16 @@ namespace ObjectTools
 
 		// Let the level browser that we deleted a level (must happen after physically deleting the package file as it will rescan the folders)
 		FEditorDelegates::RefreshLevelBrowser.Broadcast();
+	}
+
+	void CleanupAfterSuccessfulDelete (const TArray<UPackage*>& PotentialPackagesToDelete, bool bPerformReferenceCheck)
+	{
+		CleanupAfterSuccessfulDeleteOrRename(PotentialPackagesToDelete, bPerformReferenceCheck, /*bPreserveCopyOfBulkData=*/false);
+	}
+
+	void CleanupAfterSuccessfulRename (const TArray<UPackage*>& PotentialPackagesToDelete, bool bPerformReferenceCheck)
+	{
+		CleanupAfterSuccessfulDeleteOrRename(PotentialPackagesToDelete, bPerformReferenceCheck, /*bPreserveCopyOfBulkData=*/true);
 	}
 
 	int32 DeleteAssets( const TArray<FAssetData>& AssetsToDelete, bool bShowConfirmation )
