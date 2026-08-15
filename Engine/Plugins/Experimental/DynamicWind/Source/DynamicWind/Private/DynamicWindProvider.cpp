@@ -2937,19 +2937,23 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	if (NumTracks > 0 || bCardinalCull)
 	{
-		DispatchCountersRDG = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), DYNAMIC_WIND_NUM_DISPATCH_COUNTERS),
-			TEXT("DynamicWind.DispatchCounters"));
-		DispatchCountersUAV = GraphBuilder.CreateUAV(DispatchCountersRDG, PF_R32_UINT);
+		{
+			FRDGBufferDesc DispatchCountersBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), DYNAMIC_WIND_NUM_DISPATCH_COUNTERS);
+			DispatchCountersBufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
+			DispatchCountersRDG = GraphBuilder.CreateBuffer(DispatchCountersBufferDesc, TEXT("DynamicWind.DispatchCounters"));
+			DispatchCountersUAV = GraphBuilder.CreateUAV(DispatchCountersRDG, PF_R32_UINT);
+		}
 		AddClearUAVPass(GraphBuilder, DispatchCountersUAV, 0u, ComputePassFlags);
 
 		const uint32 NumAssetDemandEntries = uint32(State.AssetStateEntries.GetMaxIndex());
 		const uint32 NumAssetDemandElements = FMath::Max(1u, NumAssetDemandEntries * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE);
 
-		PerAssetDemandRDG = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumAssetDemandElements),
-			TEXT("DynamicWind.PerAssetDemand"));
-		PerAssetDemandUAV = GraphBuilder.CreateUAV(PerAssetDemandRDG, PF_R32_UINT);
+		{
+			FRDGBufferDesc PerAssetDemandBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumAssetDemandElements);
+			PerAssetDemandBufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
+			PerAssetDemandRDG = GraphBuilder.CreateBuffer(PerAssetDemandBufferDesc, TEXT("DynamicWind.PerAssetDemand"));
+			PerAssetDemandUAV = GraphBuilder.CreateUAV(PerAssetDemandRDG, PF_R32_UINT);
+		}
 
 		if (NumAssetDemandEntries > 0)
 		{
