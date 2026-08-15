@@ -2253,10 +2253,8 @@ namespace uba
 			u32 replacementCount;
 		};
 
-		constexpr u32 inlineReplacementCapacity = 16;
-		EnvironmentReplacement inlineReplacements[inlineReplacementCapacity];
-		EnvironmentReplacement* replacements = inlineReplacements;
-		u32 replacementCount = 0;
+		Vector<EnvironmentReplacement> replacements;
+		replacements.reserve(16);
 		s64 replacementSizeDelta = 0;
 
 		auto pathStartsWith = [](const tchar* path, const tchar* prefix, u32 prefixCount)
@@ -2307,33 +2305,22 @@ namespace uba
 				return false;
 			};
 
-		auto collectReplacements = [&](EnvironmentReplacement* output, u32 outputCapacity, bool calculateSizeDelta)
+		auto collectReplacements = [&]
 			{
-				u32 count = 0;
 				for (StringView environmentEntry = ToView(environment.data()); environmentEntry.count; environmentEntry = ToView(environmentEntry.data + environmentEntry.count + 1))
 				{
 					EnvironmentReplacement replacement;
 					if (!findReplacement(environmentEntry, replacement))
 						continue;
 
-					if (count < outputCapacity)
-						output[count] = replacement;
-					++count;
-					if (calculateSizeDelta)
-						replacementSizeDelta += s64(replacement.replacementCount) - s64(replacement.sourceCount);
+					replacements.push_back(replacement);
+					replacementSizeDelta += s64(replacement.replacementCount) - s64(replacement.sourceCount);
 				}
-				return count;
 			};
 
 		if (rootsEntry)
-		{
-			replacementCount = collectReplacements(inlineReplacements, inlineReplacementCapacity, true);
-			if (replacementCount > inlineReplacementCapacity)
-			{
-				replacements = static_cast<EnvironmentReplacement*>(_alloca(sizeof(EnvironmentReplacement) * replacementCount));
-				UBA_ASSERT(collectReplacements(replacements, replacementCount, false) == replacementCount);
-			}
-		}
+			collectReplacements();
+		u32 replacementCount = u32(replacements.size());
 
 		constexpr StringView tempPrefix = TCV("TEMP=");
 		constexpr StringView tmpPrefix = TCV("TMP=");
