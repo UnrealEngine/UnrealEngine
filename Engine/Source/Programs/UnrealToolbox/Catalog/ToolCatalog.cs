@@ -184,7 +184,25 @@ namespace UnrealToolbox
 			_mainThreadSynchronizationContext = SynchronizationContext.Current;
 			_msiSemaphore = new SemaphoreSlim(1);
 
-			_items = LoadState();
+			Dictionary<ToolId, Item> loadedItems = LoadState();
+			bool prunedDisabledMarketplaceTools = false;
+			if (!_marketplaces.Any(marketplace => marketplace is UnrealGameSyncMarketplace))
+			{
+				HashSet<ToolSourceKind> disabledSourceKinds = new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync };
+				prunedDisabledMarketplaceTools = PruneMissingMarketplaceTools(loadedItems, new HashSet<ToolId>(), disabledSourceKinds);
+			}
+			_items = loadedItems;
+			if (prunedDisabledMarketplaceTools)
+			{
+				try
+				{
+					SaveState();
+				}
+				catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+				{
+					_logger.LogWarning(ex, "Unable to persist pruned disabled marketplace tools to {ConfigFile}", _configFile);
+				}
+			}
 			_mainThreadItems = null!;
 			_mainThreadItemList = null!;
 			_mainThreadWorkspaceProfiles = _workspaceProfiles;
@@ -518,7 +536,7 @@ namespace UnrealToolbox
 			return new ToolConfig();
 		}
 
-		IReadOnlyDictionary<ToolId, Item> LoadState()
+		Dictionary<ToolId, Item> LoadState()
 		{
 			Dictionary<ToolId, Item> items = new Dictionary<ToolId, Item>();
 
@@ -557,7 +575,7 @@ namespace UnrealToolbox
 			return items;
 		}
 
-		async Task SaveStateAsync(CancellationToken cancellationToken)
+		byte[] GetStateData()
 		{
 			JsonState state;
 			lock (_workerThreadLockObject)
@@ -573,7 +591,24 @@ namespace UnrealToolbox
 				}
 			}
 
-			byte[] data = JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
+			return JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
+		}
+
+		void SaveState()
+		{
+			byte[] data = GetStateData();
+
+			DirectoryReference.CreateDirectory(_configFile.Directory);
+			using (FileTransactionStream stream = FileTransaction.OpenWrite(_configFile))
+			{
+				stream.Write(data);
+				stream.CompleteTransaction();
+			}
+		}
+
+		async Task SaveStateAsync(CancellationToken cancellationToken)
+		{
+			byte[] data = GetStateData();
 
 			DirectoryReference.CreateDirectory(_configFile.Directory);
 			await FileTransaction.WriteAllBytesAsync(_configFile, data, cancellationToken);
@@ -2303,24 +2338,7 @@ namespace UnrealToolbox
 					}
 				}
 
-				if (prunableSourceKinds != null && prunableSourceKinds.Count > 0)
-				{
-					foreach ((ToolId id, Item item) in newItems.ToArray())
-					{
-						ToolSourceKind? sourceKind = item._state.MarketplaceSource?.Kind;
-						if (sourceKind.HasValue && prunableSourceKinds.Contains(sourceKind.Value) && !marketplaceToolIds.Contains(id))
-						{
-							if (item._state.Current == null && !item._state.IsPinned)
-							{
-								newItems.Remove(id);
-							}
-							else
-							{
-								item._state = item._state with { LatestMarketplace = null };
-							}
-						}
-					}
-				}
+				PruneMissingMarketplaceTools(newItems, marketplaceToolIds, prunableSourceKinds);
 
 				_items = newItems;
 
@@ -2339,6 +2357,34 @@ namespace UnrealToolbox
 				}
 			}
 			PostMainThreadUpdate();
+		}
+
+		static bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
+		{
+			if (prunableSourceKinds == null || prunableSourceKinds.Count == 0)
+			{
+				return false;
+			}
+
+			bool changed = false;
+			foreach ((ToolId id, Item item) in items.ToArray())
+			{
+				ToolSourceKind? sourceKind = item._state.MarketplaceSource?.Kind;
+				if (sourceKind.HasValue && prunableSourceKinds.Contains(sourceKind.Value) && !marketplaceToolIds.Contains(id))
+				{
+					if (item._state.Current == null && !item._state.IsPinned)
+					{
+						items.Remove(id);
+						changed = true;
+					}
+					else if (item._state.LatestMarketplace != null)
+					{
+						item._state = item._state with { LatestMarketplace = null };
+						changed = true;
+					}
+				}
+			}
+			return changed;
 		}
 
 		#endregion

@@ -204,6 +204,116 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task DisabledUnrealGameSyncMarketplacePrunesAndPersistsStaleCachedEntries()
+		{
+			// A disabled UGS source must not retain uninstalled cached cards or stale install metadata.
+			ToolId uninstalledId = new ToolId("cached-ugs-tool");
+			ToolId pinnedId = new ToolId("pinned-ugs-tool");
+			ToolId installedId = new ToolId("installed-ugs-tool");
+			ToolDeploymentId uninstalledDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000021"));
+			ToolDeploymentId pinnedDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000022"));
+			ToolDeploymentId installedDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000023"));
+			DirectoryReference installedDir = DirectoryReference.Combine(_toolsDir, installedId.ToString(), installedDeploymentId.ToString());
+			DirectoryReference.CreateDirectory(installedDir);
+			FileReference.WriteAllText(FileReference.Combine(installedDir, "Toolbox.json"), "{}");
+
+			DirectoryReference.CreateDirectory(_tempRoot);
+			object[] items =
+			{
+				new
+				{
+					id = uninstalledId.ToString(),
+					name = "Cached UGS Tool",
+					description = "Uninstalled UGS tool",
+					current = (object?)null,
+					latestMarketplace = new { id = uninstalledDeploymentId.ToString(), version = "1.0" },
+					sourceKind = ToolSourceKind.UnrealGameSync,
+					sourceDetail = "UnrealGameSync",
+					isPinned = false,
+				},
+				new
+				{
+					id = pinnedId.ToString(),
+					name = "Pinned UGS Tool",
+					description = "Pinned UGS tool",
+					current = (object?)null,
+					latestMarketplace = new { id = pinnedDeploymentId.ToString(), version = "1.0" },
+					sourceKind = ToolSourceKind.UnrealGameSync,
+					sourceDetail = "UnrealGameSync",
+					isPinned = true,
+				},
+				new
+				{
+					id = installedId.ToString(),
+					name = "Installed UGS Tool",
+					description = "Installed UGS tool",
+					current = (object)new { id = installedDeploymentId.ToString(), version = "1.0" },
+					latestMarketplace = new { id = installedDeploymentId.ToString(), version = "1.0" },
+					sourceKind = ToolSourceKind.UnrealGameSync,
+					sourceDetail = "UnrealGameSync",
+					isPinned = false,
+				},
+			};
+			string state = JsonSerializer.Serialize(new { autoUpdate = false, items });
+			FileReference.WriteAllText(_configFile, state);
+
+			await using ToolCatalog catalog = CreateCatalog();
+			IReadOnlyList<IToolCatalogItem> catalogItems = ((IToolCatalog)catalog).Items;
+
+			Assert.DoesNotContain(catalogItems, item => item.Id == uninstalledId);
+			IToolCatalogItem pinnedItem = Assert.Single(catalogItems, item => item.Id == pinnedId);
+			Assert.True(pinnedItem.IsPinned);
+			Assert.Null(pinnedItem.Latest);
+			IToolCatalogItem installedItem = Assert.Single(catalogItems, item => item.Id == installedId);
+			Assert.NotNull(installedItem.Current);
+			Assert.Null(installedItem.Latest);
+
+			// The startup reconciliation must survive shutdown before the asynchronous refresh saves state.
+			byte[]? persistedData = FileTransaction.ReadAllBytes(_configFile);
+			Assert.NotNull(persistedData);
+			using JsonDocument persistedState = JsonDocument.Parse(persistedData);
+			JsonElement[] persistedItems = persistedState.RootElement.GetProperty("items").EnumerateArray().ToArray();
+			Assert.DoesNotContain(persistedItems, item => item.GetProperty("id").GetString() == uninstalledId.ToString());
+			JsonElement persistedPinnedItem = Assert.Single(persistedItems, item => item.GetProperty("id").GetString() == pinnedId.ToString());
+			Assert.Equal(JsonValueKind.Null, persistedPinnedItem.GetProperty("latestMarketplace").ValueKind);
+			JsonElement persistedInstalledItem = Assert.Single(persistedItems, item => item.GetProperty("id").GetString() == installedId.ToString());
+			Assert.Equal(JsonValueKind.Null, persistedInstalledItem.GetProperty("latestMarketplace").ValueKind);
+		}
+
+		[Fact]
+		public async Task DisabledUnrealGameSyncMarketplacePrunesStaleCacheWhenStartupPersistenceFails()
+		{
+			// A failed cache rewrite must not prevent startup after stale UGS state has been removed in memory.
+			ToolId toolId = new ToolId("cached-ugs-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000024"));
+			DirectoryReference.CreateDirectory(_tempRoot);
+			string state = JsonSerializer.Serialize(new
+			{
+				autoUpdate = false,
+				items = new[]
+				{
+					new
+					{
+						id = toolId.ToString(),
+						name = "Cached UGS Tool",
+						description = "Uninstalled UGS tool",
+						current = (object?)null,
+						latestMarketplace = new { id = deploymentId.ToString(), version = "1.0" },
+						sourceKind = ToolSourceKind.UnrealGameSync,
+						sourceDetail = "UnrealGameSync",
+						isPinned = false,
+					},
+				}
+			});
+			FileReference.WriteAllText(_configFile, state);
+			Directory.CreateDirectory(_configFile.FullName + ".incoming");
+
+			await using ToolCatalog catalog = CreateCatalog();
+
+			Assert.Empty(((IToolCatalog)catalog).Items);
+		}
+
+		[Fact]
 		public async Task MissingNonMsiDeploymentIsReconciledAsUninstalled()
 		{
 			// Persisted state must not show an extracted tool as installed after its deployment directory disappears.
