@@ -1956,7 +1956,11 @@ static void AppendDeferredRecordsToInfo(FAutomationTestExecutionInfo& Info, cons
 		}
 
 		// Drop the self-tag for MTF's own category (redundant here); keep it for every other category so the report still says which subsystem raised it.
+#if NO_LOGGING
+		const bool bSkipsCategoryPrefix = Record.Category.IsNone();
+#else
 		const bool bSkipsCategoryPrefix = Record.Category.IsNone() || Record.Category == LogModularTest.GetCategoryName();
+#endif
 		const FString RecordText = bSkipsCategoryPrefix ? Record.Message : FString::Printf(TEXT("[%ls] %ls"), *Record.Category.ToString(), *Record.Message);
 
 		Info.AddEvent(FAutomationEvent(EAutomationEventType::Error, RecordText), 0, false);
