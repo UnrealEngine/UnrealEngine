@@ -437,9 +437,9 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task DisabledUnrealGameSyncMarketplacePrunesAndPersistsStaleCachedEntries()
+		public async Task DisabledUnrealGameSyncMarketplacePrunesUnavailableCachedEntriesEvenWhenPinned()
 		{
-			// A disabled UGS source must not retain uninstalled cached cards or stale install metadata.
+			// Pinning must not retain an unavailable UGS card. Installed tools remain so they can still be removed.
 			ToolId uninstalledId = new ToolId("cached-ugs-tool");
 			ToolId pinnedId = new ToolId("pinned-ugs-tool");
 			ToolId installedId = new ToolId("installed-ugs-tool");
@@ -494,9 +494,7 @@ namespace UnrealToolbox.Tests
 			IReadOnlyList<IToolCatalogItem> catalogItems = ((IToolCatalog)catalog).Items;
 
 			Assert.DoesNotContain(catalogItems, item => item.Id == uninstalledId);
-			IToolCatalogItem pinnedItem = Assert.Single(catalogItems, item => item.Id == pinnedId);
-			Assert.True(pinnedItem.IsPinned);
-			Assert.Null(pinnedItem.Latest);
+			Assert.DoesNotContain(catalogItems, item => item.Id == pinnedId);
 			IToolCatalogItem installedItem = Assert.Single(catalogItems, item => item.Id == installedId);
 			Assert.NotNull(installedItem.Current);
 			Assert.Null(installedItem.Latest);
@@ -507,10 +505,109 @@ namespace UnrealToolbox.Tests
 			using JsonDocument persistedState = JsonDocument.Parse(persistedData);
 			JsonElement[] persistedItems = persistedState.RootElement.GetProperty("items").EnumerateArray().ToArray();
 			Assert.DoesNotContain(persistedItems, item => item.GetProperty("id").GetString() == uninstalledId.ToString());
-			JsonElement persistedPinnedItem = Assert.Single(persistedItems, item => item.GetProperty("id").GetString() == pinnedId.ToString());
-			Assert.Equal(JsonValueKind.Null, persistedPinnedItem.GetProperty("latestMarketplace").ValueKind);
+			Assert.DoesNotContain(persistedItems, item => item.GetProperty("id").GetString() == pinnedId.ToString());
 			JsonElement persistedInstalledItem = Assert.Single(persistedItems, item => item.GetProperty("id").GetString() == installedId.ToString());
 			Assert.Equal(JsonValueKind.Null, persistedInstalledItem.GetProperty("latestMarketplace").ValueKind);
+		}
+
+		[Fact]
+		public async Task SuccessfulUninstallRemovesPinnedItemWithoutAvailableDeployment()
+		{
+			// A pin controls ordering only. It must not leave a dead card after the last usable deployment is removed.
+			ToolId toolId = new ToolId("pinned-unavailable-tool");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Pinned Unavailable Tool", current: MakeCurrent(), source: source));
+			catalog.SetPinned(toolId, true);
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.True(item.IsPinned);
+			Assert.Null(item.Latest);
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.UpdateMainThread();
+
+			item.Uninstall();
+			FieldInfo deploymentTaskField = item.GetType().GetField("_deploymentTask", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+			object? deploymentTask = deploymentTaskField.GetValue(item);
+			Assert.NotNull(deploymentTask);
+			await WaitForDeploymentTaskAsync(deploymentTask);
+			catalog.UpdateMainThread();
+
+			Assert.Empty(((IToolCatalog)catalog).Items);
+			byte[]? persistedData = FileTransaction.ReadAllBytes(_configFile);
+			Assert.NotNull(persistedData);
+			using JsonDocument persistedState = JsonDocument.Parse(persistedData);
+			Assert.Empty(persistedState.RootElement.GetProperty("items").EnumerateArray().ToArray());
+		}
+
+		[Fact]
+		public async Task FailedUninstallRemainsVisibleAfterAuthoritativeRefresh()
+		{
+			// An unavailable tool is still installed until its uninstall command succeeds.
+			ToolId toolId = new ToolId("failed-uninstall-tool");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			ToolConfig config = new ToolConfig
+			{
+				UninstallCommand = new ToolCommand { FileName = $"missing-uninstall-{Guid.NewGuid():N}.exe" }
+			};
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Failed Uninstall Tool", current: MakeCurrent(config: config), source: source));
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem retainedItem = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(toolId, retainedItem.Id);
+			Assert.NotNull(retainedItem.Current);
+			Assert.True(retainedItem.Pending?.Failed);
+		}
+
+		[Fact]
+		public async Task ShutdownWaitsForSuccessfulUninstallStateWrite()
+		{
+			ToolId toolId = new ToolId("uninstall-shutdown-race-tool");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
+			TaskCompletionSource stateWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseStateWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			CatalogStateWriter stateWriter = async (file, data, cancellationToken) =>
+			{
+				using JsonDocument state = JsonDocument.Parse(data);
+				if (state.RootElement.GetProperty("items").GetArrayLength() == 0)
+				{
+					stateWriteStarted.TrySetResult();
+					await releaseStateWrite.Task.WaitAsync(cancellationToken);
+				}
+				FileReference.WriteAllBytes(file, data);
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Uninstall Shutdown Race", current: MakeCurrent(), source: source));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
+			catalog.UpdateMainThread();
+			item.Uninstall();
+			await stateWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Task stopTask = catalog.StopAsync(CancellationToken.None);
+			try
+			{
+				Assert.False(stopTask.IsCompleted);
+			}
+			finally
+			{
+				releaseStateWrite.TrySetResult();
+				await stopTask.WaitAsync(TimeSpan.FromSeconds(5));
+			}
 		}
 
 		[Fact]

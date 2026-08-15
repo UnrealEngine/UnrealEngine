@@ -58,28 +58,13 @@ namespace UnrealToolbox
 		/// </summary>
 		public async Task<List<ParsedToolInfo>> ListToolsAsync(CancellationToken cancellationToken)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo(_ugsExe, "tools -List");
-			startInfo.UseShellExecute = false;
-			startInfo.CreateNoWindow = true;
-			startInfo.RedirectStandardOutput = true;
-
-			using Process? process = Process.Start(startInfo);
-			if (process == null)
+			(int ExitCode, string Output) result = await RunCommandAsync("tools -List", cancellationToken);
+			if (result.ExitCode != 0)
 			{
-				_logger.LogWarning("Failed to start ugs process.");
-				return new List<ParsedToolInfo>();
+				throw new InvalidOperationException($"ugs tools -List failed with exit code {result.ExitCode}.");
 			}
 
-			string output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
-			await process.WaitForExitAsync(cancellationToken);
-
-			if (process.ExitCode != 0)
-			{
-				_logger.LogWarning("ugs tools -List exited with code {ExitCode}.", process.ExitCode);
-				return new List<ParsedToolInfo>();
-			}
-
-			return ParseToolsListOutput(output);
+			return ParseToolsListOutput(result.Output);
 		}
 
 		/// <summary>
@@ -87,7 +72,20 @@ namespace UnrealToolbox
 		/// </summary>
 		public async Task<List<ParsedToolUpdateInfo>> CheckAvailableUpdatesAsync(CancellationToken cancellationToken)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo(_ugsExe, "tools -CheckAvailableUpdates");
+			(int ExitCode, string Output) result = await RunCommandAsync("tools -CheckAvailableUpdates", cancellationToken);
+			if (result.ExitCode != 0)
+			{
+				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", result.ExitCode);
+				return new List<ParsedToolUpdateInfo>();
+			}
+
+			return ParseCheckUpdatesOutput(result.Output);
+		}
+
+		internal virtual async Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			ProcessStartInfo startInfo = new ProcessStartInfo(_ugsExe, arguments);
 			startInfo.UseShellExecute = false;
 			startInfo.CreateNoWindow = true;
 			startInfo.RedirectStandardOutput = true;
@@ -95,20 +93,12 @@ namespace UnrealToolbox
 			using Process? process = Process.Start(startInfo);
 			if (process == null)
 			{
-				_logger.LogWarning("Failed to start ugs process for -CheckAvailableUpdates.");
-				return new List<ParsedToolUpdateInfo>();
+				throw new InvalidOperationException("Failed to start ugs process.");
 			}
 
 			string output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
 			await process.WaitForExitAsync(cancellationToken);
-
-			if (process.ExitCode != 0)
-			{
-				_logger.LogWarning("ugs tools -CheckAvailableUpdates exited with code {ExitCode}.", process.ExitCode);
-				return new List<ParsedToolUpdateInfo>();
-			}
-
-			return ParseCheckUpdatesOutput(output);
+			return (process.ExitCode, output);
 		}
 
 		/// <summary>

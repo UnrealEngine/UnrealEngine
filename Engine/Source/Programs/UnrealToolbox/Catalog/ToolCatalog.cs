@@ -74,6 +74,7 @@ namespace UnrealToolbox
 		IReadOnlyList<IToolCatalogItem> IToolCatalog.Items => _mainThreadItemList;
 
 		IReadOnlyDictionary<ToolId, Item> _items;
+		readonly HashSet<ToolId> _unavailableToolIds = new HashSet<ToolId>();
 		Task? _projectContextInitializationTask;
 		Task? _projectContextPreparationTask;
 		Task? _projectContextRefreshTask;
@@ -342,8 +343,11 @@ namespace UnrealToolbox
 		void UpdateMainThreadItemsState()
 		{
 			_mainThreadItems = _items;
-			_mainThreadItemList = _items.Values.OrderBy(x => x._mainThreadState.Name).ToArray();
+			_mainThreadItemList = _items.Values.Where(x => !IsUnavailableAndUninstalled(x)).OrderBy(x => x._mainThreadState.Name).ToArray();
 		}
+
+		bool IsUnavailableAndUninstalled(Item item)
+			=> _unavailableToolIds.Contains(item.Id) && item._state.Current == null && item._state.Pending == null && item._state.LatestMarketplace == null;
 
 		public void Start()
 		{
@@ -668,7 +672,9 @@ namespace UnrealToolbox
 				state.AutoUpdate = _autoUpdate;
 				foreach (Item item in _items.Values)
 				{
-					if ((item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null) && !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
+					if (!IsUnavailableAndUninstalled(item)
+						&& (item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null)
+						&& !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
 						state.Items.Add(new JsonItemState(item.Id, item._state));
 					}
@@ -1507,7 +1513,7 @@ namespace UnrealToolbox
 				if (current.Config.UninstallCommand != null)
 				{
 					PendingToolDeploymentInfo? pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
-					UpdateStateAndNotify(item, state => state with { Pending = pending, Current = null });
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
 
 					int exitCode = await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir.FullName,
 						current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
@@ -1517,6 +1523,7 @@ namespace UnrealToolbox
 						UpdateStateAndNotify(item, state => state with { Pending = pending, Current = current });
 						return new ToolUninstallResult(false);
 					}
+					UpdateStateAndNotify(item, state => state with { Current = null });
 				}
 				else if (_isWindows() && !String.IsNullOrEmpty(item._state.MsiProductId) && IsLegacyMsiInstalled(item._state.MsiProductId))
 				{
@@ -1888,9 +1895,14 @@ namespace UnrealToolbox
 			ItemState newState;
 			lock (_workerThreadLockObject)
 			{
+				bool wasUnavailableAndUninstalled = IsUnavailableAndUninstalled(item);
 				prevState = item._state;
 				item._state = update(item._state);
 				newState = item._state;
+				if (wasUnavailableAndUninstalled != IsUnavailableAndUninstalled(item))
+				{
+					_items = new Dictionary<ToolId, Item>(_items);
+				}
 
 				string prevMessage = GetItemStateMessage(prevState);
 				string nextMessage = GetItemStateMessage(newState);
@@ -2812,6 +2824,7 @@ namespace UnrealToolbox
 				foreach (MarketplaceTool tool in marketplaceTools)
 				{
 					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
+					_unavailableToolIds.Remove(tool.Id);
 					List<string>? depNames = null;
 					if (tool.DependencyIds != null && tool.DependencyIds.Count > 0)
 					{
@@ -2881,7 +2894,7 @@ namespace UnrealToolbox
 			PostMainThreadUpdate();
 		}
 
-		static bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
+		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
 		{
 			if (prunableSourceKinds == null || prunableSourceKinds.Count == 0)
 			{
@@ -2894,16 +2907,21 @@ namespace UnrealToolbox
 				ToolSourceKind? sourceKind = item._state.MarketplaceSource?.Kind;
 				if (sourceKind.HasValue && prunableSourceKinds.Contains(sourceKind.Value) && !marketplaceToolIds.Contains(id))
 				{
+					bool availabilityChanged = _unavailableToolIds.Add(id);
 					if (item._state.Current == null
-						&& !item._state.IsPinned
 						&& (item._deploymentTask == null || item._deploymentTask.IsCompleted))
 					{
 						items.Remove(id);
+						_unavailableToolIds.Remove(id);
 						changed = true;
 					}
 					else if (item._state.LatestMarketplace != null)
 					{
 						item._state = item._state with { LatestMarketplace = null };
+						changed = true;
+					}
+					else if (availabilityChanged)
+					{
 						changed = true;
 					}
 				}

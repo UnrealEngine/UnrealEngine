@@ -16,7 +16,7 @@ namespace UnrealToolbox
 	/// <see cref="IToolMarketplace"/> implementation that discovers tools
 	/// by delegating to the <c>ugs tools</c> CLI command.
 	/// </summary>
-	class UnrealGameSyncMarketplace : IToolMarketplace, IAsyncDisposable
+	class UnrealGameSyncMarketplace : IToolMarketplace, IToolMarketplaceRefreshState, IAsyncDisposable
 	{
 		readonly UnrealGameSyncMarketplaceDeploySettings _deploySettings;
 		readonly UnrealGameSyncInterop _interop;
@@ -32,6 +32,9 @@ namespace UnrealToolbox
 
 		/// <inheritdoc/>
 		public bool IsConfigured => true;
+
+		/// <inheritdoc/>
+		public bool LastRefreshWasAuthoritative { get; private set; }
 
 		/// <summary>
 		/// Deploy settings for this marketplace.
@@ -49,11 +52,16 @@ namespace UnrealToolbox
 		public UnrealGameSyncInterop Interop => _interop;
 
 		public UnrealGameSyncMarketplace(UnrealGameSyncMarketplaceDeploySettings deploySettings, UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace> logger)
+			: this(deploySettings, interop, FileReference.Combine(Program.DataDir, "UnrealGameSyncMarketplace.json"), logger)
+		{
+		}
+
+		internal UnrealGameSyncMarketplace(UnrealGameSyncMarketplaceDeploySettings deploySettings, UnrealGameSyncInterop interop, FileReference configFile, ILogger<UnrealGameSyncMarketplace> logger)
 		{
 			_deploySettings = deploySettings;
 			_interop = interop;
 			_logger = logger;
-			_config = new JsonConfig<UnrealGameSyncMarketplaceSettings>(FileReference.Combine(Program.DataDir, "UnrealGameSyncMarketplace.json"));
+			_config = new JsonConfig<UnrealGameSyncMarketplaceSettings>(configFile);
 			_config.LoadSettings();
 			_monitorTask = BackgroundTask.StartNew(MonitorToolStatesAsync);
 		}
@@ -113,6 +121,8 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 		{
+			LastRefreshWasAuthoritative = false;
+
 			if (_config.LoadSettings())
 			{
 				OnStateChanged?.Invoke();
@@ -121,15 +131,17 @@ namespace UnrealToolbox
 			try
 			{
 				List<ParsedToolInfo> tools = await _interop.ListToolsAsync(cancellationToken);
-				if (tools.Count > 0)
-				{
-					_cachedTools = tools;
-					_enabledToolGuids = new HashSet<Guid>(tools.Where(t => t.Enabled).Select(t => t.ToolGuid));
-				}
+				_cachedTools = tools;
+				_enabledToolGuids = new HashSet<Guid>(tools.Where(t => t.Enabled).Select(t => t.ToolGuid));
+				LastRefreshWasAuthoritative = true;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Error discovering tools via ugs tools -List: {Message}", ex.Message);
+				_logger.LogWarning(ex, "Error discovering tools via ugs tools -List.");
 			}
 
 			HashSet<Guid> updatesAvailable = new HashSet<Guid>();
@@ -144,9 +156,13 @@ namespace UnrealToolbox
 					}
 				}
 			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Error checking for tool updates via ugs tools -CheckAvailableUpdates: {Message}", ex.Message);
+				_logger.LogWarning(ex, "Error checking for tool updates via ugs tools -CheckAvailableUpdates.");
 			}
 
 			IReadOnlyList<MarketplaceTool> result = BuildMarketplaceTools(_cachedTools, updatesAvailable, _interop);
