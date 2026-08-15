@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using EpicGames.Core;
+using EpicGames.Horde.Tools;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,6 +27,23 @@ namespace UnrealToolbox.Tests
 			HordeProxyPlugin plugin = (HordeProxyPlugin)RuntimeHelpers.GetUninitializedObject(typeof(HordeProxyPlugin));
 
 			Assert.False(plugin.HasSettingsPage());
+		}
+
+		[AvaloniaFact]
+		public void GeneralSettingsCheckForToolUpdatesRequestsCatalogRefresh()
+		{
+			RecordingToolCatalog toolCatalog = new RecordingToolCatalog();
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolCatalog>(toolCatalog)
+				.BuildServiceProvider();
+			using GeneralSettingsPage page = new GeneralSettingsPage(new SettingsContext(null, services));
+
+			Button button = Assert.IsType<Button>(page.FindControl<Button>("_checkForToolUpdatesButton"));
+			Assert.NotNull(button.Command);
+			button.Command.Execute(null);
+
+			Assert.Equal(1, toolCatalog.RequestUpdateCount);
 		}
 
 		[AvaloniaFact]
@@ -341,6 +360,30 @@ namespace UnrealToolbox.Tests
 
 			public IHordeClientRef? GetClientRef()
 				=> null;
+		}
+
+		sealed class RecordingToolCatalog : IToolCatalog
+		{
+			public int RequestUpdateCount { get; private set; }
+
+			public bool AutoUpdate { get; set; }
+
+			public Task InitialRefreshCompletedTask => Task.CompletedTask;
+
+			public IReadOnlyList<IToolCatalogItem> Items => Array.Empty<IToolCatalogItem>();
+
+#pragma warning disable CS0067 // The settings test does not observe catalog item changes.
+			public event Action? OnItemsChanged;
+#pragma warning restore CS0067
+
+			public void RequestUpdate()
+			{
+				RequestUpdateCount++;
+			}
+
+			public void SetPinned(ToolId id, bool pinned)
+			{
+			}
 		}
 
 	}

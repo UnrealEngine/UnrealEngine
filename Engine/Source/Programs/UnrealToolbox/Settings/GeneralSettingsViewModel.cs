@@ -98,6 +98,11 @@ namespace UnrealToolbox
 			}
 		}
 
+		public void CheckForToolUpdates()
+		{
+			_toolCatalog?.RequestUpdate();
+		}
+
 		void RunConnectionTask(Func<CancellationToken, Task<ConnectionState>> innerTask)
 		{
 			BackgroundTask<ConnectionState>? prevConnectTask = _connectTask;
