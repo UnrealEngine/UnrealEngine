@@ -57,12 +57,12 @@ namespace uba
 		InternalClose(false, nullptr);
 	}
 
-	bool FileAccessor::CreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath)
+	bool FileAccessor::CreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath, bool enableCompression)
 	{
-		return InternalCreateWrite(allowRead, flagsAndAttributes, fileSize, tempPath, false);
+		return InternalCreateWrite(allowRead, flagsAndAttributes, fileSize, tempPath, false, enableCompression);
 	}
 
-	bool FileAccessor::InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath, bool isMemoryMap)
+	bool FileAccessor::InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath, bool isMemoryMap, bool enableCompression)
 	{
 		#if PLATFORM_WINDOWS
 		UBA_ASSERT((flagsAndAttributes & FILE_FLAG_OVERLAPPED) == 0 || EventIsNative);
@@ -90,7 +90,7 @@ namespace uba
 
 		u32 createDisp = CREATE_ALWAYS;
 		u32 dwDesiredAccess = GENERIC_WRITE | DELETE;
-		if (allowRead)
+		if (allowRead || enableCompression)
 			dwDesiredAccess |= GENERIC_READ;
 		u32 dwShareMode = 0;// FILE_SHARE_READ | FILE_SHARE_WRITE;
 		u32 retryCount = 0;
@@ -136,6 +136,16 @@ namespace uba
 		}
 
 #if PLATFORM_WINDOWS
+		if (enableCompression)
+		{
+			//m_logger.Info(TC("WRITING COMPRESSED: %s"), realFileName);
+
+			USHORT format = COMPRESSION_FORMAT_DEFAULT;
+			DWORD bytesReturned;
+			if (!DeviceIoControl(AsHANDLE(m_fileHandle), FSCTL_SET_COMPRESSION, &format, sizeof(format), nullptr, 0, &bytesReturned, nullptr))
+				enableCompression = false;
+		}
+
 		if (!SetDeleteOnClose(m_logger, m_fileName, m_fileHandle, true))
 			return false;
 
@@ -163,6 +173,7 @@ namespace uba
 					return false;
 			}
 			#else
+			if (!enableCompression)
 			{
 				FILE_ALLOCATION_INFO info;
 				info.AllocationSize = ToLargeInteger(allocSize);
@@ -184,12 +195,12 @@ namespace uba
 		return true;
 	}
 
-	bool FileAccessor::CreateMemoryWrite(bool allowRead, u32 flagsAndAttributes, u64 size, const tchar* tempPath)
+	bool FileAccessor::CreateMemoryWrite(bool allowRead, u32 flagsAndAttributes, u64 size, const tchar* tempPath, bool enableCompression)
 	{
 		allowRead = true; // It is not possible to have write only access to file mappings it seems
 
 		UBA_ASSERT(flagsAndAttributes != 0);
-		if (!InternalCreateWrite(allowRead, flagsAndAttributes, size, tempPath, true))
+		if (!InternalCreateWrite(allowRead, flagsAndAttributes, size, tempPath, true, enableCompression))
 			return false;
 
 		const tchar* realFileName = m_fileName;
