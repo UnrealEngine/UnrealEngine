@@ -202,7 +202,7 @@ namespace JOULE
 
 	static void CellBox(const Vec3& PMin, double RootWidth, int32 Depth, const int32 I[3], Vec3& OutLo, Vec3& OutHi)
 	{
-		const double Width = RootWidth / (1 << Depth);
+		const double Width = RootWidth / (1LL << Depth);
 
 		for (int32 k = 0; k < 3; ++k)
 		{
