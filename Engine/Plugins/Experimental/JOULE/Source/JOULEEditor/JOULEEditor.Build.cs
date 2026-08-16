@@ -6,7 +6,7 @@ public class JOULEEditor : ModuleRules
 {
 	public JOULEEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PCHUsage = PCHUsageMode.NoPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

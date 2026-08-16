@@ -15,7 +15,7 @@ static constexpr int32 GSharedLeaf = -2;
 
 static int32 FineCellOf(double P, double PMin, double Scale, int32 Res, int32 FineDepth)
 {
-	const double Q = (P - PMin) * Scale * (1 << FineDepth) / Res;
+	const double Q = (P - PMin) * Scale * (1LL << FineDepth) / Res;
 	const int32 Cell = static_cast<int32>(std::floor(Q));
 	return std::min((1 << FineDepth) - 1, std::max(0, Cell));
 }
