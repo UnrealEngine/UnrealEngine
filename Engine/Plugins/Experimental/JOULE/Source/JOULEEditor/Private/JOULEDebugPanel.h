@@ -1,0 +1,96 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Input/SComboBox.h"
+#include "JOULECore/Public/Viz/JouleVizServer.h"
+
+namespace JOULE
+{
+	struct FJouleVizCapture;
+}
+
+class FJouleVizServer;
+class SBox;
+class IStructureDetailsView;
+class FStructOnScope;
+
+enum class EJoulePanelDrawer : uint8
+{
+	None,
+	Build,
+	Settings
+};
+
+class SJOULEDebugPanel : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SJOULEDebugPanel) { }
+
+	SLATE_END_ARGS()
+
+	/** Build the toolbar, the viewer overlay and the two drawers */
+	void Construct(const FArguments& InArgs);
+
+	virtual ~SJOULEDebugPanel() override;
+
+private:
+	/** Re-read the retained captures, optionally jumping the selection to the newest one */
+	void RefreshCaptures(bool bSwitchToNewest = false);
+
+	/** Combo label for one capture: its name, event count and timestamp */
+	FString MakeCaptureLabel(const TSharedPtr<JOULE::FJouleVizCapture>& Item) const;
+
+	/** Row widget for one entry of the capture combo */
+	TSharedRef<SWidget> MakeCaptureComboRow(TSharedPtr<JOULE::FJouleVizCapture> Item);
+
+	/** Toolbar button that opens its drawer, or closes it when it is already active */
+	TSharedRef<SWidget> MakeDrawerToggle(EJoulePanelDrawer Which, FText Label);
+
+	/** Boot a server for the picked capture and point a fresh viewer at it */
+	void OnCaptureSelected(TSharedPtr<JOULE::FJouleVizCapture> Item, ESelectInfo::Type SelectType);
+
+	/** Tear down the current viewer and drop every capture */
+	FReply OnClearClicked();
+
+	/** Re-boot the server for the current capture and reopen the viewer */
+	FReply OnReloadClicked();
+
+	/** Recompute the selected capture's source mesh under the current global settings */
+	FReply OnPlayClicked();
+
+	/** The retained captures, as the combo's options source */
+	TArray<TSharedPtr<JOULE::FJouleVizCapture>> Items;
+
+	/** The capture picker */
+	TSharedPtr<SComboBox<TSharedPtr<JOULE::FJouleVizCapture>>> CaptureCombo;
+
+	/** The capture currently being viewed */
+	TSharedPtr<JOULE::FJouleVizCapture> SelectedCapture;
+
+	/** Cached label of the selection, never recomputed per-frame */
+	FString SelectedLabel = TEXT("Select a capture...");
+
+	/** Holds whichever web viewer is current */
+	TSharedPtr<SBox> BrowserContainer;
+
+	/** Details view over the global config */
+	TSharedPtr<IStructureDetailsView> ConfigView;
+
+	/** Struct scope backing the config details view */
+	TSharedPtr<FStructOnScope> ConfigStruct;
+
+	/** The server bound to the selected capture */
+	TUniquePtr<FJouleVizServer> Server;
+
+	/** Binding to the capture history's change delegate */
+	FDelegateHandle HistoryHandle;
+
+	/** Which drawer is floating over the viewer */
+	EJoulePanelDrawer ActiveDrawer = EJoulePanelDrawer::None;
+
+	/** Set while a Build-tab run is in flight, to block re-entry */
+	bool bRunning = false;
+};
