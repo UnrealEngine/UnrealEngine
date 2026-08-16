@@ -164,7 +164,7 @@ double FRelativeBodyPhysHelpers::CalcShapeAvgRadius(const FKShapeElem* ShapeElem
 }
 
 
-double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKShapeElem* TargetShapeElem, FVector& OutDeltaDir)
+double FBodyIntersectUtils::CalcIntersectionPairDelta(FVector& GoalClosestPoint, FVector& TargetClosestPoint, const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKShapeElem* TargetShapeElem, FVector& OutDeltaDir)
 {
 	if (!GoalShapeElem || !TargetShapeElem)
 	{
@@ -181,7 +181,7 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		{
 			const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(GoalShapeElem);
 			const FKSphereElem* SphereElem2 = static_cast<const FKSphereElem*>(TargetShapeElem);
-			Dist = CalcSphereSphereShapeDelta(OutDeltaDir, GoalShapeTfm, SphereElem1, TargetShapeTfm, SphereElem2);
+			Dist = CalcSphereSphereShapeDelta(OutDeltaDir, GoalClosestPoint, TargetClosestPoint, GoalShapeTfm, SphereElem1, TargetShapeTfm, SphereElem2);
 			break;
 		}
 
@@ -191,14 +191,14 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 			{
 				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(TargetShapeElem);
 				const FKBoxElem* BoxElem2 = static_cast<const FKBoxElem*>(GoalShapeElem);
-				Dist = CalcSphereBoxShapeDelta(OutDeltaDir, TargetShapeTfm, SphereElem1, GoalShapeTfm, BoxElem2);
+				Dist = CalcSphereBoxShapeDelta(OutDeltaDir, TargetClosestPoint, GoalClosestPoint, TargetShapeTfm, SphereElem1, GoalShapeTfm, BoxElem2);
 				OutDeltaDir *= -1;
 			}
 			else
 			{
 				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(GoalShapeElem);
 				const FKBoxElem* BoxElem2 = static_cast<const FKBoxElem*>(TargetShapeElem);
-				Dist = CalcSphereBoxShapeDelta(OutDeltaDir, GoalShapeTfm, SphereElem1, TargetShapeTfm, BoxElem2);
+				Dist = CalcSphereBoxShapeDelta(OutDeltaDir, GoalClosestPoint, TargetClosestPoint, GoalShapeTfm, SphereElem1, TargetShapeTfm, BoxElem2);
 			}
 			break;
 		}
@@ -209,14 +209,14 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 			{
 				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(TargetShapeElem);
 				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(GoalShapeElem);
-				Dist = CalcSphereCapsuleShapeDelta(OutDeltaDir, TargetShapeTfm, SphereElem1, GoalShapeTfm, CapsuleElem2);
+				Dist = CalcSphereCapsuleShapeDelta(OutDeltaDir, TargetClosestPoint, GoalClosestPoint, TargetShapeTfm, SphereElem1, GoalShapeTfm, CapsuleElem2);
 				OutDeltaDir *= -1;
 			}
 			else
 			{
 				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(GoalShapeElem);
 				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(TargetShapeElem);
-				Dist = CalcSphereCapsuleShapeDelta(OutDeltaDir, GoalShapeTfm, SphereElem1, TargetShapeTfm, CapsuleElem2);
+				Dist = CalcSphereCapsuleShapeDelta(OutDeltaDir, GoalClosestPoint, TargetClosestPoint, GoalShapeTfm, SphereElem1, TargetShapeTfm, CapsuleElem2);
 			}
 			break;
 		}
@@ -235,14 +235,14 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 			{
 				const FKBoxElem* BoxElem1 = static_cast<const FKBoxElem*>(TargetShapeElem);
 				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(GoalShapeElem);
-				Dist = CalcBoxCapsuleShapeDelta(OutDeltaDir, TargetShapeTfm, BoxElem1, GoalShapeTfm, CapsuleElem2);
+				Dist = CalcBoxCapsuleShapeDelta(OutDeltaDir, TargetClosestPoint, GoalClosestPoint, TargetShapeTfm, BoxElem1, GoalShapeTfm, CapsuleElem2);
 				OutDeltaDir *= -1;
 			}
 			else
 			{
 				const FKBoxElem* BoxElem1 = static_cast<const FKBoxElem*>(GoalShapeElem);
 				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(TargetShapeElem);
-				Dist = CalcBoxCapsuleShapeDelta(OutDeltaDir, GoalShapeTfm, BoxElem1, TargetShapeTfm, CapsuleElem2);
+				Dist = CalcBoxCapsuleShapeDelta(OutDeltaDir, GoalClosestPoint, TargetClosestPoint, GoalShapeTfm, BoxElem1, TargetShapeTfm, CapsuleElem2);
 			}
 			break;
 		}
@@ -251,7 +251,7 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		{
 			const FKSphylElem* CapsuleElem1 = static_cast<const FKSphylElem*>(GoalShapeElem);
 			const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(TargetShapeElem);
-			Dist = CalcCapsuleCapsuleShapeDelta(OutDeltaDir, GoalShapeTfm, CapsuleElem1, TargetShapeTfm, CapsuleElem2);
+			Dist = CalcCapsuleCapsuleShapeDelta(OutDeltaDir, GoalClosestPoint, TargetClosestPoint, GoalShapeTfm, CapsuleElem1, TargetShapeTfm, CapsuleElem2);
 			break;
 		}
 
@@ -265,7 +265,7 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 	return Dist;
 }
 
-double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir)
+double FBodyIntersectUtils::CalcIntersectionPairDelta(FVector& GoalClosestPoint, FVector& TargetClosestPoint, const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir)
 {
 	if (!GoalShapeElem || !TargetAggGeom)
 	{
@@ -276,13 +276,21 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 	FVector Delta = FVector::ZeroVector;
 	FTransform UpdateTfm = GoalShapeTfm;
 	int32 NumTargetShapes = TargetAggGeom->GetElementCount();
+	double EdgeDist = -UE_BIG_NUMBER;
+	FVector GoalClosestPointTmp, TargetClosestPointTmp;
 	for (int32 TargetShapeIdx = 0; TargetShapeIdx < NumTargetShapes; TargetShapeIdx++)
 	{
 		const FKShapeElem* TargetShapeElem = TargetAggGeom->GetElement(TargetShapeIdx);
 		
 		FVector PairDeltaDir = FVector::ZeroVector;
-		double PairDist = CalcIntersectionPairDelta(UpdateTfm, GoalShapeElem, TargetShapeTfm, TargetShapeElem, PairDeltaDir);
-		
+		double PairDist = CalcIntersectionPairDelta(GoalClosestPointTmp, TargetClosestPointTmp, UpdateTfm, GoalShapeElem, TargetShapeTfm, TargetShapeElem, PairDeltaDir);
+		double EdgeDistTmp = (GoalClosestPointTmp-TargetClosestPointTmp).Length();
+		if (EdgeDistTmp>EdgeDist)
+		{
+			EdgeDist = EdgeDistTmp;
+			GoalClosestPoint = GoalClosestPointTmp;
+			TargetClosestPoint = TargetClosestPointTmp;
+		}
 		if (PairDist > 0)
 		{
 			Delta += PairDist*PairDeltaDir;
@@ -294,7 +302,7 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 	return Dist;
 }
 
-double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKAggregateGeom* GoalAggGeom, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir)
+double FBodyIntersectUtils::CalcIntersectionPairDelta(FVector& GoalClosestPoint, FVector& TargetClosestPoint, const FTransform& GoalShapeTfm, const FKAggregateGeom* GoalAggGeom, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir)
 {
 	if (!GoalAggGeom || !TargetAggGeom)
 	{
@@ -306,6 +314,8 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 	FTransform UpdateTfm = GoalShapeTfm;
 	int32 NumGoalShapes = GoalAggGeom->GetElementCount();
 	int32 NumTargetShapes = TargetAggGeom->GetElementCount();
+	double EdgeDist = -UE_BIG_NUMBER;
+	FVector GoalClosestPointTmp, TargetClosestPointTmp;
 	for (int32 GoalShapeIdx = 0; GoalShapeIdx < NumGoalShapes; GoalShapeIdx++)
 	{
 		const FKShapeElem* GoalShapeElem = GoalAggGeom->GetElement(GoalShapeIdx);
@@ -314,8 +324,14 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 			const FKShapeElem* TargetShapeElem = TargetAggGeom->GetElement(TargetShapeIdx);
 			
 			FVector PairDeltaDir = FVector::ZeroVector;
-			double PairDist = CalcIntersectionPairDelta(UpdateTfm, GoalShapeElem, TargetShapeTfm, TargetShapeElem, PairDeltaDir);
-			
+			double PairDist = CalcIntersectionPairDelta(GoalClosestPointTmp, TargetClosestPointTmp, UpdateTfm, GoalShapeElem, TargetShapeTfm, TargetShapeElem, PairDeltaDir);
+			double EdgeDistTmp = (GoalClosestPointTmp-TargetClosestPointTmp).Length();
+			if (EdgeDistTmp>EdgeDist)
+			{
+				EdgeDist = EdgeDistTmp;
+				GoalClosestPoint = GoalClosestPointTmp;
+				TargetClosestPoint = TargetClosestPointTmp;
+			}
 			if (PairDist > 0)
 			{
 				Delta += PairDist*PairDeltaDir;
@@ -390,7 +406,7 @@ double FBodyIntersectUtils::SegmentDistToAABB(
 	return FMath::Sqrt(bestD2);
 }
 
-double FBodyIntersectUtils::CalcSphereSphereShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphereElem* ShapeElem2)
+double FBodyIntersectUtils::CalcSphereSphereShapeDelta(FVector& OutDeltaDir, FVector& ClosestPoint1, FVector& ClosestPoint2, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphereElem* ShapeElem2)
 {
 	const double SphereRadius1 = ShapeTfm1.GetScale3D().GetAbsMin() * ShapeElem1->Radius;
 	const FVector WorldCenter1 = ShapeTfm1.TransformPositionNoScale(ShapeElem1->Center);
@@ -400,12 +416,23 @@ double FBodyIntersectUtils::CalcSphereSphereShapeDelta(FVector& OutDeltaDir, con
 	const FVector Delta = WorldCenter2 - WorldCenter1;
 	const double DeltaLen = Delta.Size();
 	const double DistToEdge = SphereRadius2 + SphereRadius1 - DeltaLen;
-
-	OutDeltaDir = (DeltaLen > UE_SMALL_NUMBER) ? - Delta / DeltaLen : FVector::ZeroVector;
+	OutDeltaDir = (DeltaLen>UE_SMALL_NUMBER) ? -Delta/DeltaLen : FVector::ZeroVector;
+	
+	if (DistToEdge > 0) 
+	{ 
+		// Intersection
+		ClosestPoint1 = WorldCenter1-OutDeltaDir*(SphereRadius1-0.5*DistToEdge);
+		ClosestPoint2 = WorldCenter2+OutDeltaDir*(SphereRadius2-0.5*DistToEdge);
+	}
+	else
+	{
+		ClosestPoint1 = WorldCenter1-OutDeltaDir*SphereRadius1;
+		ClosestPoint2 = WorldCenter2+OutDeltaDir*SphereRadius2;
+	}
 	return DistToEdge;
 }
 
-double FBodyIntersectUtils::CalcSphereBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
+double FBodyIntersectUtils::CalcSphereBoxShapeDelta(FVector& OutDeltaDir, FVector& ClosestPoint1, FVector& ClosestPoint2, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
 {
 	const double SphereRadius1 = ShapeTfm1.GetScale3D().GetAbsMin() * ShapeElem1->Radius;
 	const FVector WorldCenter1 = ShapeTfm1.TransformPositionNoScale(ShapeElem1->Center);
@@ -448,10 +475,23 @@ double FBodyIntersectUtils::CalcSphereBoxShapeDelta(FVector& OutDeltaDir, const 
 	}
 	
 	OutDeltaDir = LocalToWorldTM2.TransformVectorNoScale(OutDeltaDir);
+	
+	if (DistToEdge > 0) 
+	{ 
+		// Intersection
+		ClosestPoint1 = WorldCenter1-OutDeltaDir*(SphereRadius1-0.5*DistToEdge);
+		ClosestPoint2 = LocalToWorldTM2.TransformPositionNoScale(ClosestLocalPosition)-0.5*DistToEdge*OutDeltaDir;
+	}
+	else
+	{
+		ClosestPoint1 = WorldCenter1-OutDeltaDir*SphereRadius1;
+		ClosestPoint2 = LocalToWorldTM2.TransformPositionNoScale(ClosestLocalPosition);
+	}
+	
 	return DistToEdge;
 }
 
-double FBodyIntersectUtils::CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
+double FBodyIntersectUtils::CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, FVector& ClosestPoint1, FVector& ClosestPoint2, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
 {
 	const double SphereRadius1 = ShapeTfm1.GetScale3D().GetAbsMin() * ShapeElem1->Radius;
 
@@ -472,17 +512,30 @@ double FBodyIntersectUtils::CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, co
 	const double DistToEdge = CapsuleRadius2 + SphereRadius1 - DeltaLen;
 	
 	OutDeltaDir = (DeltaLen > UE_SMALL_NUMBER) ? - Delta / DeltaLen : FVector::ZeroVector;
+	if (DistToEdge > 0) 
+	{ 
+		// Intersection
+		ClosestPoint1 = A1-OutDeltaDir*(SphereRadius1-0.5*DistToEdge);
+		ClosestPoint2 = P2+OutDeltaDir*(CapsuleRadius2-0.5*DistToEdge);
+	}
+	else
+	{
+		ClosestPoint1 = A1-OutDeltaDir*SphereRadius1;
+		ClosestPoint2 = P2+OutDeltaDir*CapsuleRadius2;
+	}
 	return DistToEdge;
 }
 
-double FBodyIntersectUtils::CalcBoxBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
+double FBodyIntersectUtils::CalcBoxBoxShapeDelta(FVector& OutDeltaDir, FVector& ClosestPoint1, FVector& ClosestPoint2, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
 {
 	// TODO: Warning for no implementation
 	OutDeltaDir = FVector::ZeroVector;
+	ClosestPoint1 = FVector::ZeroVector;
+	ClosestPoint2 = FVector::ZeroVector;
 	return 0;
 }
 
-double FBodyIntersectUtils::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
+double FBodyIntersectUtils::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, FVector& ClosestPoint1, FVector& ClosestPoint2, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
 {
 	FTransform ShapeTfm1NoScale = ShapeTfm1;
 	ShapeTfm1NoScale.RemoveScaling();
@@ -503,13 +556,19 @@ double FBodyIntersectUtils::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, const
 	double Dist = SegmentDistToAABB(A1, A2, -HalfBoxXYZ1, HalfBoxXYZ1, PSeg, PBox);
 	if (Dist >= CapsuleRadius2)
 	{
+		OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale((PBox-PSeg)/Dist);
+		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(PBox);
+		ClosestPoint2 = LocalToWorldTM1.TransformPositionNoScale(PSeg)+OutDeltaDir*CapsuleRadius2;
 		return 0.;
 	}
 	
 	if (Dist > UE_SMALL_NUMBER)
 	{
 		OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale((PBox-PSeg)/Dist);
-		return CapsuleRadius2-Dist;
+		double DistToEdge = CapsuleRadius2-Dist;
+		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(PBox)+0.5*DistToEdge*OutDeltaDir;
+		ClosestPoint2 = LocalToWorldTM1.TransformPositionNoScale(PSeg)+OutDeltaDir*(CapsuleRadius2-0.5*DistToEdge);
+		return DistToEdge;
 	}
 
 	// Use the segment midpoint as representative axis point
@@ -548,23 +607,26 @@ double FBodyIntersectUtils::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, const
 	{
 		if (Axis == 0)
 		{
-			DeltaDir = FVector( (Mid.X >= 0 ? 1 : -1), 0, 0 );
+			DeltaDir = FVector( (Mid.X >= 0 ? -1 : 1), 0, 0 );
 		}
 		else if (Axis == 1)
 		{
-			DeltaDir = FVector( 0, (Mid.Y >= 0 ? 1 : -1), 0 );
+			DeltaDir = FVector( 0, (Mid.Y >= 0 ? -1 : 1), 0 );
 		}
 		else
 		{
-			DeltaDir = FVector( 0, 0, (Mid.Z >= 0 ? 1 : -1) );
+			DeltaDir = FVector( 0, 0, (Mid.Z >= 0 ? -1 : 1) );
 		}
+		
+		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(0.5*(PBox+PSeg));
+		ClosestPoint2 = ClosestPoint1;
 	}
 	
 	OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale(DeltaDir);
 	return DistToEdge;
 }
 
-double FBodyIntersectUtils::CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphylElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
+double FBodyIntersectUtils::CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, FVector& ClosestPoint1, FVector& ClosestPoint2, const FTransform& ShapeTfm1, const FKSphylElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
 {
 	FTransform ShapeTfm1NoScale = ShapeTfm1;
 	ShapeTfm1NoScale.RemoveScaling();
@@ -592,6 +654,17 @@ double FBodyIntersectUtils::CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, c
 	const double DistToEdge = CapsuleRadius1 + CapsuleRadius2 - DeltaLen;
 	
 	OutDeltaDir = (DeltaLen > UE_SMALL_NUMBER) ? - Delta / DeltaLen : FVector::ZeroVector;
+	if (DistToEdge > 0)
+	{
+		// Intersection
+		ClosestPoint1 = P1-OutDeltaDir*(CapsuleRadius1-0.5*DistToEdge);
+		ClosestPoint2 = P2+OutDeltaDir*(CapsuleRadius2-0.5*DistToEdge);
+	}
+	else
+	{
+		ClosestPoint1 = P1-OutDeltaDir*CapsuleRadius1;
+		ClosestPoint2 = P2+OutDeltaDir*CapsuleRadius2;
+	}
 	return DistToEdge;
 }
 

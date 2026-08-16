@@ -1139,6 +1139,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), TargetBoneLoc, TargetBonePose.GetScale3D());
 				
 				FVector UpdateDelta = FVector::ZeroVector;
+				FVector GoalClosestPoint, TargetClosestPoint;
 				if (bAttachBone) // Props
 				{
 					int32 PinPropIdx = TargetPinIdx[GlueTargetIdx];
@@ -1186,7 +1187,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							}
 
 							FVector DeltaDir = FVector::ZeroVector;
-							double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PropAttachTransform*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+							double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(GoalClosestPoint, TargetClosestPoint, PropAttachTransform*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
 							if (Dist > 0.0)
 							{
 								UpdateDelta += Dist * DeltaDir;
@@ -1234,7 +1235,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 						}
 
 						FVector DeltaDir = FVector::ZeroVector;
-						double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+						double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(GoalClosestPoint, TargetClosestPoint, UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
 						if (Dist > 0.0)
 						{
 							UpdateDelta += Dist * DeltaDir;
@@ -1372,7 +1373,7 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		};
 
 		FVector SurfaceA, SurfaceB, Direction;
-		FRelativeBodyVolumeHelpers::ComputeVolumeSurfacePoints(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
+		FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
 
 		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
 		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.

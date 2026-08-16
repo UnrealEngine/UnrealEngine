@@ -7,6 +7,17 @@
 #include "RelativeBodyVolumeShape.h"
 
 class UPhysicsAsset;
+enum class ERelativeBodyVolumePairType : uint8 
+{
+	SphereSphere,
+	SphereBox,
+	BoxBox,
+	SphereCapsule,
+	BoxCapsule,
+	CapsuleCapsule,
+	
+	Unknown
+};
 
 struct FRelativeBodyVolumeHelpers
 {
@@ -35,6 +46,15 @@ struct FRelativeBodyVolumeHelpers
 		const FRelativeBodyVolumeShape& ShapeA,
 		const FTransform& BoneTransformB,
 		const FRelativeBodyVolumeShape& ShapeB);
+	
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta(
+		FVector& ClosestPointA, 
+		FVector& ClosestPointB, 
+		FVector& OutDeltaDir, 
+		const FTransform& BoneTransformA,
+		const FRelativeBodyVolumeShape& ShapeA,
+		const FTransform& BoneTransformB,
+		const FRelativeBodyVolumeShape& ShapeB);
 
 	// Bone-local translation/rotation/oriented-scale of a volume shape — the volume-shape analogue of
 	// FRelativeBodyPhysHelpers::GetBodyTranslation/GetBodyRotation/GetBodyOrientedScale, reading
@@ -42,4 +62,64 @@ struct FRelativeBodyVolumeHelpers
 	static RELATIVEBODYANIMINFO_API FVector GetVolumeTranslation(const FRelativeBodyVolumeShape& Shape);
 	static RELATIVEBODYANIMINFO_API FQuat GetVolumeRotation(const FRelativeBodyVolumeShape& Shape);
 	static RELATIVEBODYANIMINFO_API FVector GetVolumeOrientedScale(const FRelativeBodyVolumeShape& Shape);
+	
+	static RELATIVEBODYANIMINFO_API ERelativeBodyVolumePairType GetRelativeBodyVolumePairType(
+		bool &NeedInverse,
+		const FRelativeBodyVolumeShape& ShapeElem1, 
+		const FRelativeBodyVolumeShape& ShapeElem2);
+	
+private:
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta_SphereSphere(
+		FVector& ClosestPoint1,
+		FVector& ClosestPoint2,
+		FVector& OutDeltaDir,
+		const FTransform& BoneTransform1,
+		const FRelativeBodyVolumeShape& Shape1,
+		const FTransform& BoneTransform2,
+		const FRelativeBodyVolumeShape& Shape2);
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta_SphereBox(
+		FVector& ClosestPoint1,
+		FVector& ClosestPoint2,
+		FVector& OutDeltaDir,
+		const FTransform& BoneTransform1,
+		const FRelativeBodyVolumeShape& Shape1,
+		const FTransform& BoneTransform2,
+		const FRelativeBodyVolumeShape& Shape2);
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta_BoxBox(
+		FVector& ClosestPoint1,
+		FVector& ClosestPoint2,
+		FVector& OutDeltaDir,
+		const FTransform& BoneTransform1,
+		const FRelativeBodyVolumeShape& Shape1,
+		const FTransform& BoneTransform2,
+		const FRelativeBodyVolumeShape& Shape2);
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta_SphereCapsule(
+		FVector& ClosestPoint1,
+		FVector& ClosestPoint2,
+		FVector& OutDeltaDir,
+		const FTransform& BoneTransform1,
+		const FRelativeBodyVolumeShape& Shape1,
+		const FTransform& BoneTransform2,
+		const FRelativeBodyVolumeShape& Shape2);
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta_BoxCapsule(
+		FVector& ClosestPoint1,
+		FVector& ClosestPoint2,
+		FVector& OutDeltaDir,
+		const FTransform& BoneTransform1,
+		const FRelativeBodyVolumeShape& Shape1,
+		const FTransform& BoneTransform2,
+		const FRelativeBodyVolumeShape& Shape2);
+	static RELATIVEBODYANIMINFO_API double GetClosestPointsWithDelta_CapsuleCapsule(
+		FVector& ClosestPoint1,
+		FVector& ClosestPoint2,
+		FVector& OutDeltaDir,
+		const FTransform& BoneTransform1,
+		const FRelativeBodyVolumeShape& Shape1,
+		const FTransform& BoneTransform2,
+		const FRelativeBodyVolumeShape& Shape2);
+	
+	static RELATIVEBODYANIMINFO_API double SegmentDistToAABB(
+		const FVector& A1, const FVector& A2,
+		const FVector& BoxMin, const FVector& BoxMax,
+		FVector& OutSeg, FVector& OutBox);
 };

@@ -602,7 +602,8 @@ FVector FPoleVectorChainIntersector::GetIntersectDelta(
 		}
 
 		FVector DeltaDir = FVector::ZeroVector;
-		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PoleTfm, PoleSphere, BodyTfm, BodyAggGeom, DeltaDir);
+		FVector PoleClosestPoint, BodyClosestPoint;
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PoleClosestPoint, BodyClosestPoint, PoleTfm, PoleSphere, BodyTfm, BodyAggGeom, DeltaDir);
 		if (Dist > 0.0)
 		{
 			TotalDelta += DeltaDir * Dist;
@@ -775,7 +776,8 @@ FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 		}
 
 		FVector DeltaDir = FVector::ZeroVector;
-		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, IntersectShape, BodyTfm, BodyAggGeom, DeltaDir);
+		FVector SourceClosestPoint, TargetClosestPoint;
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(SourceClosestPoint, TargetClosestPoint, UpdateTfm, IntersectShape, BodyTfm, BodyAggGeom, DeltaDir);
 		if (Dist > 0.0)
 		{
 			IntersectDelta += Dist * DeltaDir;
@@ -833,7 +835,8 @@ FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 		}
 
 		FVector DeltaDir = FVector::ZeroVector;
-		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, IntersectAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+		FVector SourceClosestPoint, TargetClosestPoint;
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(SourceClosestPoint, TargetClosestPoint, UpdateTfm, IntersectAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
 		if (Dist > 0.0)
 		{
 			IntersectDelta += Dist * DeltaDir;

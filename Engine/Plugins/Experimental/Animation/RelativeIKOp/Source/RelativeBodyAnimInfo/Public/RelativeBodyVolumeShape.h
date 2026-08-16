@@ -11,15 +11,16 @@
 UENUM(BlueprintType)
 enum class ERelativeBodyVolumeShapeType : uint8
 {
+	// Sphere using the largest of (X, Y, Z) as its radius.
+	Sphere UMETA(DisplayName = "Sphere"),
+	
 	// Oriented bounding box defined by HalfExtents
 	Box UMETA(DisplayName = "Box"),
 	
 	// Capsule aligned to the local Z axis.
 	Capsule UMETA(DisplayName = "Capsule"),
 
-	// Sphere using the largest of (X, Y, Z) as its radius.
-	Sphere UMETA(DisplayName = "Sphere"),
-
+	//Below is not supported by "RelativeBodyPhysicsHelpers"
 	// Smooth ellipsoid with semi-axes equal to HalfExtents (X/Y/Z radii)
 	Ellipsoid UMETA(DisplayName = "Ellipsoid"),
 
