@@ -205,6 +205,10 @@ namespace uba
 		TC("listdir=d,2 listcontains=d,a listcontains=d,b read=f1,one read=f2,two"))
 	VN(NestedSpawn,   TC("touch=p spawn=stat=p;touch=c;spawn=stat=p;stat=c;touch=g stat=c stat=g unlink=p unlink=c unlink=g"))
 	VN(SpawnRewrite,  TC("write=sr,init spawn=read=sr,init;write=sr,after read=sr,after"))
+	VN(SpawnRewriteCached, TC("write=src,old read=src,old spawn=write=src,new read=src,new"))
+	VN(SpawnRewriteEmptyCached, TC("write=srec,nonempty read=srec,nonempty spawn=write=srec,;size=srec,0;read=srec, size=srec,0 read=srec,"))
+	VN(SpawnRewriteAlternating, TC("write=sra,p0 read=sra,p0 spawn=write=sra,c1;read=sra,c1 read=sra,c1 write=sra,p2 read=sra,p2 spawn=read=sra,p2;write=sra,c3;read=sra,c3 read=sra,c3"))
+	VN(SpawnDeleteRecreateCached, TC("write=sdrc,old read=sdrc,old spawn=unlink=sdrc notexists=sdrc touch=sdrc size=sdrc,0 read=sdrc,"))
 	VN(SpawnList,     TC("mkdir=sl nfiles=sl,e,4 spawn=listdir=sl,4;listcontains=sl,e0;listcontains=sl,e3"))
 	VN(MultiProcList,
 		TC("mkdir=mpl nfiles=mpl,k,6"),

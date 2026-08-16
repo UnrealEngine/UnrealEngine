@@ -34,7 +34,7 @@ namespace uba
 		// Holds previous file open access flags. Is used to figure out if file open is the first write
 		u32 lastDesiredAccess = 0;
 
-		// Last-seen offset in dirtable; if overlay has a newer one, Rpc_CheckRemapping is needed.
+		// Last-seen offset in dirtable; if overlay has a newer one, Rpc_CheckRemapping2 is needed.
 		DirTableOffset lastSeenTableOffset;
 
 		// This is the Filemap handle and mapped view that represents the File HANDLE.
@@ -99,15 +99,14 @@ namespace uba
 	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 accessFlags, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock);
 	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey);
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey);
-	void Rpc_CheckRemapping2(StringBufferBase& out, StringKey fileNameKey);
+	bool Rpc_CheckRemapping2(StringBufferBase& outBackedName, StringKey fileNameKey, SharedMemoryHandle* outMemoryHandle = nullptr, u64* outFileSize = nullptr);
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable = true);
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success);
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success, StringKey fileNameKey);
 	void Rpc_UpdateTables();
 	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
 	bool Rpc_GetEntryInformation(DirectoryTableEntryInformation& out, StringKey entryNameKey, StringView entryName, bool checkIfDir = false, bool followSymlink = true, StringBufferBase* outResolvedPath = nullptr, StringKey* outResolvedKey = nullptr);
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths = nullptr);
 	void Rpc_GetFullFileName2(const tchar* path, StringBufferBase& outReal, StringBufferBase& outVirtual, const tchar* const* loaderPaths = nullptr);
-	void Rpc_GetWrittenFiles();
 
 	SharedMemoryHandle Rpc_CreateSharedMemory(SharedMemoryView& out, SharedMemoryAllocatorHandle allocatorHandle, u64 capacity, u64 initialSize, const tchar* hint);
 	void Rpc_CommitSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 size);

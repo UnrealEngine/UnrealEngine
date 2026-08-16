@@ -2723,7 +2723,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 	DEBUG_LOG_TRUE(func, "%s to %s (%s to %s) -> %i (%s)", oldpath, newpath, newFromPath.data, newToPath.data, res, StrError(res, errno));
 
 	bool deleteOnClose = res != 0; // If failing to copy we set deleteOnClose
-	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, "", {}, fromEntryInfo.size, fromEntryInfo.lastWrite, fromEntryInfo.attributes, true);
+	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, "", {}, fromEntryInfo.size, fromEntryInfo.lastWrite, fromEntryInfo.attributes, true, toKey);
 
 	return res;
 }
@@ -3997,7 +3997,7 @@ namespace uba
 					u64 fileLastWriteTime = FromTimeSpec(attr.st_mtimespec);
 					u32 fileAttributes = attr.st_mode;
 					const tchar* path = fi.name;
-					Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, fileLastWriteTime, fileAttributes, true);
+					Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, fileLastWriteTime, fileAttributes, true, fi.fileNameKey);
 				}
 				Real_close(errno,fd);
 			}

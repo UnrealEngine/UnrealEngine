@@ -477,7 +477,7 @@ namespace uba
 		}
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent)
+	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent, DirTableOffset* outOffset)
 	{
 		UBA_ASSERTF(attributes != 0, TC("Registering file %.*s with 0 attributes"), filePath.count, filePath.data);
 		FileInformation info;
@@ -486,10 +486,10 @@ namespace uba
 		info.volumeSerialNumber = 1;
 		info.size = fileSize;
 		info.lastWriteTime = lastWriteTime;
-		return WriteOverlayEntry(scope, filePath, info, symlinkContent);
+		return WriteOverlayEntry(scope, filePath, info, symlinkContent, outOffset);
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath)
+	bool DirectoryTableHolder::RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, DirTableOffset* outOffset)
 	{
 		StringKey dirKey;
 		const tchar* lastSlash;
@@ -497,7 +497,7 @@ namespace uba
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
 			return false;
 		FileInformation fileInfo;
-		return WriteOverlayEntry(scope, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote);
+		return WriteOverlayEntry(scope, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote, {}, outOffset);
 	}
 
 	bool DirectoryTableHolder::RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath)
@@ -583,7 +583,7 @@ namespace uba
 
 		auto& fileOffset = dir.files[CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName)];
 		bool res = WriteOverlayEntry(scope, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent);
-		if (outOffset)
+		if (outOffset && res)
 			outOffset->internal = fileOffset;
 		return res;
 	}

@@ -209,13 +209,6 @@ namespace uba
 		m_readEvent.Create(EventResetType_Auto);
 	}
 
-	struct ProcessImpl::OverflowedWrittenFilesMessage
-	{
-		u8 buffer[CommunicationMemSize];
-		u64 written = 0;
-		OverflowedWrittenFilesMessage* next = nullptr;
-	};
-
 	ProcessImpl::~ProcessImpl()
 	{
 		UBA_ASSERT(m_refCount == 0);
@@ -234,12 +227,6 @@ namespace uba
 		{
 			InternalDestroyEvents();
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
-		}
-
-		while (auto msg = m_firstOverflowMessage)
-		{
-			m_firstOverflowMessage = msg->next;
-			delete msg;
 		}
 
 		if (!m_parentProcess)
@@ -1053,7 +1040,6 @@ namespace uba
 		//WrittenFile& writtenFile = m_writtenFiles[toName.data];
 		//writtenFile.key = toKey;
 		//writtenFile.name = toName.data;
-		//writtenFile.ownerId = GetId();
 		//writtenFile.attributes = DefaultAttributes();
 
 		StackBinaryWriter<1024> trackedInputs;
@@ -1252,6 +1238,7 @@ namespace uba
 		CloseFileResponse response;
 		CallSession(MessageType_CloseFile, m_session.CloseFile(response, msg));
 		writer.WriteU64(ToU64(response.directoryTableSize));
+		writer.WriteU32(response.dirTableOffset.internal);
 		return true;
 	}
 
@@ -1387,122 +1374,9 @@ namespace uba
 
 	bool ProcessImpl::HandleUpdateTables(BinaryReader& reader, BinaryWriter& writer)
 	{
-		bool isInit = reader.ReadBool();
+		reader.ReadBool();
 		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		writer.WriteU32(m_session.GetFileMappingSize());
-
-#if PLATFORM_LINUX
-		return true;
-#else
-		UBA_ASSERT(!m_firstOverflowMessage); // LD_PRELOAD drains under g_communicationLock so this should be empty; defensive drain below for the stub path.
-		while (auto msg = m_firstOverflowMessage)
-		{
-			m_firstOverflowMessage = msg->next;
-			delete msg;
-		}
-		return HandleGetWrittenFiles(isInit, writer);
-#endif
-	}
-
-	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
-	{
-		bool isInit = reader.ReadBool();
-		return HandleGetWrittenFiles(isInit, writer);
-	}
-
-	bool ProcessImpl::HandleGetWrittenFiles(bool isInit, BinaryWriter& writer)
-	{
-		if (auto msg = m_firstOverflowMessage)
-		{
-			writer.WriteBytes(msg->buffer, msg->written);
-			m_firstOverflowMessage = msg->next;
-			delete msg;
-			return true;
-		}
-
-		auto writtenCount = (u32*)writer.AllocWrite(4);
-		auto overflowed = (u8*)writer.AllocWrite(1);
-		*overflowed = 0;
-
-		BinaryWriter* w = &writer;
-		
-		BinaryWriter tempWriter(0, 0, 0);
-		OverflowedWrittenFilesMessage* activeOverflowMessage = nullptr;
-
-		u32 count = 0;
-		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
-		for (auto& kv : m_shared.writtenFiles)
-		{
-			WrittenFile& wf = kv.second;
-
-			if (!isInit)
-			{
-				// If file is owned by ancestor we also skip re-fetching it.. since we expect ancestor
-				// not to write to file while child process exists. if this changes we need to change approach
-				// and track write file stamp or something on the file and track what child processes have
-				bool ownedByThisOrAncestor = false;
-				for (ProcessImpl* it = this; it && !ownedByThisOrAncestor; it=it->m_parentProcess)
-					ownedByThisOrAncestor = wf.ownerId == it->m_id;
-				if (ownedByThisOrAncestor)
-					continue;
-			}
-
-			u64 fileSize;
-			if (wf.memoryHandle.IsValid())
-				fileSize = wf.memoryWritten;
-			else if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
-				continue;
-			else if (wf.name == wf.backedName)
-				continue;
-
-			if (w->GetCapacityLeft() < 1024)
-			{
-				// Close previous
-				*writtenCount = count;
-				*overflowed = 1;
-				count = 0;
-
-				// Create new message
-				auto newMsg = new OverflowedWrittenFilesMessage();
-
-				// Update active message if there is one
-				if (auto oldMsg = activeOverflowMessage)
-				{
-					oldMsg->written = w->GetPosition();
-					oldMsg->next = newMsg;
-				}
-				else
-				{
-					w = &tempWriter;
-					m_firstOverflowMessage = newMsg;
-				}
-				activeOverflowMessage = newMsg;
-
-				// Setup writer and variables
-				tempWriter.Reset(newMsg->buffer, 0, sizeof_array(OverflowedWrittenFilesMessage::buffer));
-				writtenCount = (u32*)w->AllocWrite(4);
-				overflowed = (u8*)w->AllocWrite(1);
-				*overflowed = 0;
-			}
-
-			// This is an attempt to reduce size because we hit message max size (65536). Will need to split up in multiple messages eventually
-			StringView fileName(wf.name);
-			bool isInTemp = fileName.StartsWith(m_shared.m_tempPath);
-			if (isInTemp)
-				fileName = fileName.Skip(u32(m_shared.m_tempPath.size()));
-			w->WriteStringKey(kv.first);
-			w->WriteBool(isInTemp);
-			w->WriteString(fileName);
-			w->WriteString(wf.backedName);
-			w->Write7BitEncoded(wf.memoryHandle.ToU64());
-			w->Write7BitEncoded(fileSize);
-			++count;
-		}
-
-		if (activeOverflowMessage)
-			activeOverflowMessage->written = w->GetPosition();
-
-		*writtenCount = count;
 		return true;
 	}
 
@@ -2058,12 +1932,19 @@ namespace uba
 	{
 		StringKey fileNameKey = reader.ReadStringKey();
 
-		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
 		auto findIt = m_shared.writtenFiles.find(fileNameKey);
-		if (findIt != m_shared.writtenFiles.end())
-			writer.WriteString(findIt->second.backedName);
-		else
-			writer.WriteString(StringView());
+		if (findIt == m_shared.writtenFiles.end())
+		{
+			writer.WriteBool(false);
+			return true;
+		}
+
+		const WrittenFile& writtenFile = findIt->second;
+		writer.WriteBool(true);
+		writer.WriteString(writtenFile.backedName);
+		writer.Write7BitEncoded(writtenFile.memoryHandle.ToU64());
+		writer.Write7BitEncoded(writtenFile.memoryWritten);
 		return true;
 	}
 
@@ -2167,7 +2048,6 @@ namespace uba
 			// But for now we only let the root process write out all output files
 			if (m_parentProcess)
 				continue;
-			kv.second.ownerId = 0;
 			if (kv.second.memoryHandle.IsValid())
 			{
 				files.push_back(&kv.second);

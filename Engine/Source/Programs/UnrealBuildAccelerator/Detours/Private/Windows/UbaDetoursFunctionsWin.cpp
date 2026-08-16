@@ -1418,9 +1418,6 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_permanentFilesMemory = permanentFilesView.DetachMemory();
 	}
 
-	if (g_isChild)
-		Rpc_GetWrittenFiles();
-
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;
 

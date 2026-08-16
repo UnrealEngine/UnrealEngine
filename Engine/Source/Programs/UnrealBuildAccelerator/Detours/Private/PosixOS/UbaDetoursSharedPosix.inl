@@ -1349,7 +1349,7 @@ namespace uba
 
 			Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose,
 				fo->newName.c_str(), SharedMemoryHandle{},
-				fileSize, lastWritten, attributes, true);
+				fileSize, lastWritten, attributes, true, fi.fileNameKey);
 
 			fo->closeId = 0; // sentinel: Shared_close skips RPC for already-finalized handle
 		}
@@ -1860,7 +1860,7 @@ namespace uba
 		DEBUG_LOG_TRUE(funcName, "(%i) Size: %llu -> %i", fd, fileSize, res);
 		(void)snapOk;
 
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), SharedMemoryHandle{}, fileSize, lastWritten, attributes, true);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), SharedMemoryHandle{}, fileSize, lastWritten, attributes, true, fi.fileNameKey);
 		if (res < 0)
 			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle
 		return res;

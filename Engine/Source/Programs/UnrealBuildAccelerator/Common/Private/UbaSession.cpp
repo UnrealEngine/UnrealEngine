@@ -2966,6 +2966,7 @@ namespace uba
 
 	bool Session::CloseFile(CloseFileResponse& out, const CloseFileMessage& msg)
 	{
+		out = {};
 		auto& process = msg.process;
 		auto& shared = process.m_shared;
 
@@ -3050,12 +3051,6 @@ namespace uba
 				}
 			}
 
-			if (m_allowOutputFiles && writtenFile.ownerId && writtenFile.ownerId != process.m_id)
-			{
-				// This can happen when library has /GL (whole program optimization) but target has not.. then link.exe will restart
-				//UBA_ASSERTF(false, TC("File %s changed owner.. should not happen (OldOwner: %s New owner: %s)"), name, writtenFile.owner->m_realApplication.c_str(), process.m_realApplication.c_str());
-			}
-
 			writtenFile.attributes = msg.attributes;
 
 			bool addMapping = true;
@@ -3064,7 +3059,6 @@ namespace uba
 				writtenFile.name = name.ToString();
 				writtenFile.key = key;
 				writtenFile.backedName = msgName.ToString();
-				writtenFile.ownerId = process.m_id;
 			}
 			else
 			{
@@ -3074,13 +3068,20 @@ namespace uba
 					writtenFile.backedName = msgName.ToString();
 				}
 
-				if (!msg.memoryHandle.IsValid() || (msg.memoryHandle == writtenFile.originalMemoryHandle && writtenFile.ownerId == process.m_id))
+				if (!msg.memoryHandle.IsValid())
 				{
-					if (msg.fileSize)
-					{
-						writtenFile.memoryWritten = msg.fileSize;
-						writtenFile.lastWriteTime = GetSystemTimeAsFileTime();
-					}
+					// memoryWritten is also the cached size for disk-backed files. A
+					// zero-byte close is an authoritative truncation, not "no update".
+					writtenFile.memoryWritten = msg.fileSize;
+					writtenFile.lastWriteTime = GetSystemTimeAsFileTime();
+					addMapping = false;
+				}
+				else if (msg.memoryHandle == writtenFile.originalMemoryHandle)
+				{
+					// This is another close of the same shared-memory generation. Keep the
+					// mapping, but always publish its final size (including truncation to 0).
+					writtenFile.memoryWritten = msg.fileSize;
+					writtenFile.lastWriteTime = GetSystemTimeAsFileTime();
 					addMapping = false;
 				}
 				else if (writtenFile.memoryHandle.IsValid())
@@ -3094,8 +3095,6 @@ namespace uba
 					writtenFile.memoryHandle = {};
 					writtenFile.originalMemoryHandle = {};
 				}
-
-				writtenFile.ownerId = process.m_id;
 			}
 
 			if (!m_runningRemote && HasVfs(startInfo.rootsHandle)) // For posix we write the dependency file directly to disk so we need to update it if vfs is enabled
@@ -3198,7 +3197,7 @@ namespace uba
 		{
 			OverlayEditScope scope(shared.overlay);
 			RegisterOverlayDelete(scope, activeFile.nameKey, activeFile.name);
-			RegisterOverlayCreateOrWrite(scope, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes);
+			RegisterOverlayCreateOrWrite(scope, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes, {}, &out.dirTableOffset);
 
 			// Atomic-replace (unlink A → open A.tmp → rename-while-open → close): clear any prior
 			// delete/move on newName so finalize doesn't leak a stale DeleteFile alongside upload.
@@ -3210,12 +3209,12 @@ namespace uba
 		else if (msg.deleteOnClose || unlinkedWhileOpen)
 		{
 			OverlayEditScope scope(shared.overlay);
-			RegisterOverlayDelete(scope, activeFile.nameKey, activeFile.name);
+			RegisterOverlayDelete(scope, activeFile.nameKey, activeFile.name, &out.dirTableOffset);
 		}
 		else
 		{
 			OverlayEditScope scope(shared.overlay);
-			RegisterOverlayCreateOrWrite(scope, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
+			RegisterOverlayCreateOrWrite(scope, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes, {}, &out.dirTableOffset);
 			//TraceWrittenFile(process.m_id, activeFile.name, fileSize);
 		}
 
@@ -4190,9 +4189,7 @@ namespace uba
 		auto insres = process.m_shared.writtenFiles.try_emplace(symFileKey);
 		WrittenFile& writtenFile = insres.first->second;
 
-		UBA_ASSERT(!writtenFile.ownerId || writtenFile.ownerId == process.m_id);
 		writtenFile.key = symFileKey;
-		writtenFile.ownerId = process.m_id;
 		writtenFile.attributes = attributes;
 		writtenFile.memoryHandle = symHandle;
 		writtenFile.memoryWritten = memoryBlock.writtenSize;

@@ -1482,7 +1482,18 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			return STATUS_OBJECT_PATH_NOT_FOUND;
 		}
 
-		if (CreateDisposition == FILE_CREATE && dirTable.ContainsFile(hash.open, dir, fileNameKey))
+		dirTable.PopulateDirectory(hash.open, dir);
+		{
+			SCOPED_READ_LOCK(dir.lock, dirLock);
+			auto fileIt = dir.files.find(fileNameKey);
+			if (fileIt != dir.files.end())
+				dirTableOffset = fileIt->second;
+		}
+
+		DirectoryTable::EntryInformation entryInfo;
+		if (IsValidEntry(dirTableOffset))
+			dirTable.GetEntryInformation(entryInfo, dirTableOffset);
+		if (CreateDisposition == FILE_CREATE && entryInfo.attributes)
 		{
 			IoStatusBlock->Information = FILE_EXISTS;
 			IoStatusBlock->Status = STATUS_OBJECT_NAME_COLLISION;
@@ -1494,7 +1505,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		UBA_ASSERT(CreateDisposition != FILE_CREATE); // It is extremely unlikely we end up here.
 	}
-
 	static constexpr GENERIC_MAPPING genericMapping = { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 	ACCESS_MASK desiredAccess = DesiredAccess;
 	if (desiredAccess & MAXIMUM_ALLOWED)
@@ -1628,10 +1638,65 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	FileInfo& info = insres.first->second;
 	UBA_ASSERT(!info.recursiveCall || !isWrite);
 	u32 lastDesiredAccess = info.lastDesiredAccess; // TODO: REVISIT lastDesiredAccess.. I don't like this one.. with overlays maybe it should simply be removed
-	if (insres.second || info.recursiveCall)
+	// Some operations (notably rename) deliberately leave an empty cache entry behind.
+	// Presence in the lookup alone therefore does not mean the backing name is usable.
+	bool hasFileInfo = info.name != nullptr;
+	if (!info.originalName)
+		info.originalName = g_memoryBlock.Strdup(fileName).data;
+
+	if (IsValidEntry(dirTableOffset))
+	{
+		DirTableOffset previousOffset = info.lastSeenTableOffset;
+		bool hasNewOverlayEntry = previousOffset.internal == InvalidTableOffset && IsOverlayOffset(dirTableOffset);
+		bool entryChanged = previousOffset.internal != InvalidTableOffset && previousOffset.internal != dirTableOffset.internal;
+		if (hasNewOverlayEntry || entryChanged)
+		{
+			StringBuffer<> backedName;
+			SharedMemoryHandle memoryHandle;
+			u64 fileSize = InvalidValue;
+			if (Rpc_CheckRemapping2(backedName, fileNameKey, &memoryHandle, &fileSize))
+			{
+				if (memoryHandle.IsValid())
+					backedName.Clear().Append(WrittenMemoryHandleChar).AppendBase62(memoryHandle.ToU64());
+
+				UBA_ASSERTF(!backedName.IsEmpty(), TC("CheckRemapping2 returned an empty backing name for %s"), fileName.data);
+				if (!backedName.IsEmpty())
+				{
+					info.name = g_memoryBlock.Strdup(backedName).data;
+					info.size = fileSize;
+					info.fileNameKey = fileNameKey;
+					info.created = true;
+					hasFileInfo = true;
+
+					// A process-tree write supersedes the old writable mapping. Existing
+					// handles already shared this FileInfo and keep the former bulk-update
+					// behavior.
+					if (auto mf = info.memoryFile)
+					{
+						if (info.refCount)
+							DEBUG_LOG(TC("File has memory file and refcount %u. Will drop memory file and use remapped file. %s (BackedFile: %s Size: %llu)"), info.refCount, info.originalName, info.name, info.size);
+						if (!mf->isLocalOnly)
+							DEBUG_LOG(TC("Unmapping old memoryfile for: %s"), info.originalName);
+						// Keep the old allocation alive because an
+						// already-open handle may still refer to it.
+						info.memoryFile = nullptr;
+					}
+				}
+			}
+			else
+			{
+				// The overlay generation can be a deletion, or the backing may
+				// already have been finalized. Do not reuse the previous generation;
+				// the ordinary CreateFile RPC below will resolve/create current state.
+				hasFileInfo = false;
+			}
+		}
+		info.lastSeenTableOffset = dirTableOffset;
+	}
+
+	if (!hasFileInfo || info.recursiveCall)
 	{
 		u64 size = InvalidValue;
-		info.originalName = g_memoryBlock.Strdup(fileName).data;
 		info.name = info.originalName;
 
 		u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
@@ -1646,8 +1711,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	}
 	else
 	{
-		if (!info.originalName)
-			info.originalName = g_memoryBlock.Strdup(fileName).data;
 		if (isWrite)
 		{
 			// THIS IS MEGA HACKY.. the whole KeepInMemory does not work well in process hierarchies with different rules.
@@ -1999,7 +2062,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			UBA_ASSERTF(res != STATUS_SHARING_VIOLATION, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %lu CreateOptions: %lu DesiredAccess: %lu). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res).data);
 			info.lastDesiredAccess = lastDesiredAccess;
-			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false);
+			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false, StringKeyZero);
 		}
 		DEBUG_LOG_TRUE(funcName, L"%ls(%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
 		return res;
@@ -2655,7 +2718,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	if (fo->closeId && !g_exitMessageSent)
 	{
 		DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) CloseId:%u, Size:%llu -> %ls", uintptr_t(handle), HandleToName(handle), fo->closeId, fileSize, ToString(res).data);
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWriteTime, attributes, true);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWriteTime, attributes, true, fi.fileNameKey);
 	}
 	else
 	{

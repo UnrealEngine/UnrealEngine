@@ -61,8 +61,8 @@ namespace uba
 		void PrintOverlay(DirectoryTableOverlay& overlay);
 		void PrintOverlay(DirectoryTableOverlay& overlay, DirectoryTableOverlay::Dir& dir, StringBufferBase& path);
 
-		bool RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {});
-		bool RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath);
+		bool RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
+		bool RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, DirTableOffset* outOffset = nullptr);
 		bool RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath); // Will not register parent dirs recursively
 
 		using GetOverlayFileInformation = Function<bool(FileInformation& out, StringKey, StringView)>;

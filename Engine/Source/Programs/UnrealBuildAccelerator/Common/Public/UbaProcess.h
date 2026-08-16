@@ -85,7 +85,6 @@ namespace uba
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleSpecialApplication();
-		bool HandleGetWrittenFiles(bool isInit, BinaryWriter& writer);
 		void CallSession(MessageType type, bool success);
 
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
@@ -144,7 +143,6 @@ namespace uba
 		HANDLE m_accountingJobObject = NULL;
 		#endif
 
-		struct OverflowedWrittenFilesMessage;
 
 		struct MoveSource { TString name; TString backedName; };
 
@@ -170,7 +168,6 @@ namespace uba
 			#endif
 		};
 
-		OverflowedWrittenFilesMessage* m_firstOverflowMessage = nullptr;
 		DirTableSnapshot* m_dirTableSnapshot = nullptr;
 
 		u32 m_nativeProcessId = 0;

@@ -1110,8 +1110,6 @@ namespace uba
 			toFile = std::move(temp); // Copy all state first and then fixup
 			toFile.key = msg.toKey;
 			toFile.name = toName.ToString();
-			toFile.ownerId = process.m_id;
-
 			// In remote mode rename is overlay-only (no disk rename), so backedName must stay pointing at the staged-output file.
 			// Exception: when the virtual name leaves session-temp but backing still lives there, kernel-rename the backing to m_sessionOutputDir before tree exit wipes it.
 			if (!toFile.memoryHandle.IsValid() && !toFile.backedName.empty() && StringView(toFile.backedName).StartsWith(m_tempPath) && !toName.StartsWith(m_tempPath))

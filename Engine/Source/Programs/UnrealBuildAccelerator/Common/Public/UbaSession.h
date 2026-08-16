@@ -492,6 +492,7 @@ namespace uba
 	struct CloseFileResponse
 	{
 		DirTableSize directoryTableSize;
+		DirTableOffset dirTableOffset;
 	};
 
 	struct DeleteFileMessage
@@ -677,8 +678,6 @@ namespace uba
 		u64 memoryWritten = 0;
 		u64 lastWriteTime = 0;
 		u32 attributes = 0;
-
-		u32 ownerId = 0; // Last process who write it
 
 		// TODO: Ugly placement of this pointer.
 		// Here to make sure FileMappingEntry is not garbage collecting before process exit callback is called

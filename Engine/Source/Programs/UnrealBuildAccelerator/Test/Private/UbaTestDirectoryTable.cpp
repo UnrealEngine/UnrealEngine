@@ -85,6 +85,63 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(DirectoryTable, OverlayMutationOffsets)
+	{
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
+
+		DirectoryTableOverlay overlay;
+		holder.CreateOverlay(overlay);
+
+		MemoryBlock dirMem(TC("Mem"));
+		DirectoryTable dir(dirMem);
+		dir.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		dir.InitOverlay(overlay.memory, overlay.size);
+
+		StringBuffer<> file(testRootDir);
+		file.Append(TCV("offset.txt"));
+		StringKey fileKey = CaseInsensitiveFs ? ToStringKeyLower(file) : ToStringKey(file);
+
+		DirTableOffset createOffset;
+		{
+			OverlayEditScope scope(overlay);
+			CHECK_TRUE(holder.RegisterOverlayCreateOrWrite(scope, fileKey, file, 3, 100, DefaultAttributes(), {}, &createOffset));
+		}
+		CHECK_TRUE(IsValidEntry(createOffset));
+		CHECK_TRUE(!IsOverlayOffset(createOffset)); // Host responses carry raw overlay offsets.
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		DirTableOffset parsedOffset;
+		CHECK_TRUE(dir.EntryExists(file, false, &parsedOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(parsedOffset.internal == (createOffset.internal | OverlayTableFlag));
+
+		DirTableOffset rewriteOffset;
+		{
+			OverlayEditScope scope(overlay);
+			CHECK_TRUE(holder.RegisterOverlayCreateOrWrite(scope, fileKey, file, 0, 101, DefaultAttributes(), {}, &rewriteOffset));
+		}
+		CHECK_TRUE(rewriteOffset.internal > createOffset.internal);
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		CHECK_TRUE(dir.EntryExists(file, false, &parsedOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(parsedOffset.internal == (rewriteOffset.internal | OverlayTableFlag));
+		DirectoryTable::EntryInformation entryInfo;
+		dir.GetEntryInformation(entryInfo, parsedOffset);
+		CHECK_TRUE(entryInfo.size == 0);
+
+		DirTableOffset deleteOffset;
+		{
+			OverlayEditScope scope(overlay);
+			CHECK_TRUE(holder.RegisterOverlayDelete(scope, fileKey, file, &deleteOffset));
+		}
+		CHECK_TRUE(deleteOffset.internal > rewriteOffset.internal);
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		CHECK_TRUE(dir.EntryExists(file, false, &parsedOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(parsedOffset.internal == (deleteOffset.internal | OverlayTableFlag));
+		CHECK_TRUE(dir.GetAttributes(parsedOffset) == 0);
+
+		return true;
+	}
+
 	static constexpr u64 TestSnapshotMappingSize = 16ull * 1024 * 1024;
 
 	UBA_TEST(DirectoryTable, Snapshot)
