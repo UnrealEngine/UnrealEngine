@@ -817,7 +817,8 @@ namespace UnrealToolbox
 			return MatchesToolExtensionSearchText(item.ExtensionName, normalizedSearch)
 				|| MatchesToolExtensionSearchText(item.ToolName, normalizedSearch)
 				|| MatchesToolExtensionSearchText(item.HostLabel, normalizedSearch)
-				|| MatchesToolExtensionSearchText(item.KindLabel, normalizedSearch);
+				|| MatchesToolExtensionSearchText(item.KindLabel, normalizedSearch)
+				|| item.Keywords.Any(keyword => MatchesToolExtensionSearchText(keyword, normalizedSearch));
 		}
 
 		static bool MatchesToolExtensionSearchText(string text, string normalizedSearch)

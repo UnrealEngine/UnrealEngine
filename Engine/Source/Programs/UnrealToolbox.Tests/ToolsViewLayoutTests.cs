@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,8 +13,10 @@ using Avalonia.Controls.Templates;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using FluentAvalonia.Styling;
@@ -44,11 +47,27 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void ToolExtensionActionTemplatesEvaluateAccessibleActionName()
+		public async Task ToolExtensionActionTemplatesShowReinstallPillsUsingUpdateStyling()
 		{
+			ClaudeHostToolExtensionManager manager = new ClaudeHostToolExtensionManager
+			{
+				State = ToolExtensionState.ReinstallAvailable("Local extension package changed."),
+			};
+			using ToolExtensionItemViewModel reinstallAction = new ToolExtensionItemViewModel(
+				CreateTemplateExtension(management: "install"),
+				manager);
+			TaskCompletionSource<bool> reinstallStateApplied = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			reinstallAction.PropertyChanged += (_, eventArgs) =>
+			{
+				if (eventArgs.PropertyName == nameof(ToolExtensionItemViewModel.ShowManageReinstall) && reinstallAction.ShowManageReinstall)
+				{
+					reinstallStateApplied.TrySetResult(true);
+				}
+			};
+			reinstallAction.EnsureStateRefreshStarted();
+			await reinstallStateApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
 			using ToolsView toolsView = new ToolsView();
-			using ToolExtensionItemViewModel retryAction = new ToolExtensionItemViewModel(CreateTemplateExtension(), NullToolExtensionManager.Instance);
-			retryAction.ActionText = "Retry";
 			List<Control> extensionTemplateRoots = toolsView.GetLogicalDescendants()
 				.OfType<ItemsControl>()
 				.Select(control => control.ItemTemplate)
@@ -59,16 +78,26 @@ namespace UnrealToolbox.Tests
 
 			foreach (Control templateRoot in extensionTemplateRoots)
 			{
-				templateRoot.DataContext = retryAction;
+				templateRoot.DataContext = reinstallAction;
 			}
 
-			List<Button> extensionActionButtons = extensionTemplateRoots
+			List<Button> reinstallButtons = extensionTemplateRoots
 				.SelectMany(control => control.GetLogicalDescendants().OfType<Button>())
-				.Where(button => button.Classes.Contains("ExtensionTextAction"))
+				.Where(button => AutomationProperties.GetName(button) == "Reinstall extension")
 				.ToList();
 
-			Assert.Equal(2, extensionActionButtons.Count);
-			Assert.All(extensionActionButtons, button => Assert.Equal("Retry", AutomationProperties.GetName(button)));
+			Assert.Equal(2, reinstallButtons.Count);
+			Assert.All(reinstallButtons, button =>
+			{
+				Assert.True(button.IsVisible);
+				Assert.DoesNotContain("ActionIconButton", button.Classes);
+				Assert.Contains("UpdateAction", button.Classes);
+				TextBlock label = Assert.IsType<TextBlock>(button.Content);
+				Assert.Equal("Reinstall", label.Text);
+				Assert.Equal(11, label.FontSize);
+				Assert.Equal(Avalonia.Media.FontWeight.SemiBold, label.FontWeight);
+				Assert.NotNull(button.Command);
+			});
 		}
 
 		[AvaloniaFact]
@@ -184,6 +213,83 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ToolListCardsReserveTwoDescriptionLines()
+		{
+			const string shortDescriptionText = "Short tool description.";
+			const string longDescriptionText = "This tool description is deliberately long enough to occupy more than one visual line in the constrained list card text column while still being trimmed after the second line.";
+			using ToolsWindowItemViewModel shortDescription = CreateToolItem("layout-tool-short", shortDescriptionText);
+			using ToolsWindowItemViewModel longDescription = CreateToolItem("layout-tool-long", longDescriptionText);
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			toolsView.DataContext = viewModel;
+			viewModel.FilteredItems.Add(shortDescription);
+			viewModel.FilteredItems.Add(longDescription);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				List<Border> cards = GetVisibleToolCards(toolsView);
+
+				Assert.Equal(2, cards.Count);
+				TextBlock shortDescriptionSlot = cards.SelectMany(card => card.GetVisualDescendants().OfType<TextBlock>())
+					.Single(textBlock => textBlock.Text == shortDescriptionText);
+				TextBlock longDescriptionSlot = cards.SelectMany(card => card.GetVisualDescendants().OfType<TextBlock>())
+					.Single(textBlock => textBlock.Text == longDescriptionText);
+
+				Assert.Equal(cards[0].Bounds.Height, cards[1].Bounds.Height, 2);
+				Assert.Equal(28, shortDescriptionSlot.Bounds.Height, 2);
+				Assert.Equal(28, longDescriptionSlot.Bounds.Height, 2);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
+		public void ToolDescriptionTooltipsApplyOnlyToTextAndShowFullContent()
+		{
+			const string description = "This tool description is long enough to test the full text tooltip content.";
+			using ToolsWindowItemViewModel listItem = CreateToolItem("layout-tool-tooltip-list", description);
+			using ToolsWindowItemViewModel gridItem = CreateToolItem("layout-tool-tooltip-grid", description);
+			using ToolsView listView = new ToolsView();
+			ToolsWindowViewModel listViewModel = new ToolsWindowViewModel();
+			listView.DataContext = listViewModel;
+			listViewModel.FilteredItems.Add(listItem);
+			using ToolsView gridView = new ToolsView();
+			ToolsWindowViewModel gridViewModel = new ToolsWindowViewModel
+			{
+				IsGridView = true,
+			};
+			gridView.DataContext = gridViewModel;
+			gridViewModel.FlattenedGridItems.Add(gridItem);
+
+			Window? listWindow = null;
+			Window? gridWindow = null;
+			try
+			{
+				listWindow = ShowWindow(listView);
+				gridWindow = ShowWindow(gridView);
+
+				Border listCard = Assert.Single(GetVisibleToolCards(listView));
+				Border gridCard = Assert.Single(GetVisibleToolTiles(gridView));
+				Assert.Null(ToolTip.GetTip(listCard));
+				Assert.Null(ToolTip.GetTip(gridCard));
+				AssertDescriptionTooltip(listCard, description);
+				AssertDescriptionTooltip(gridCard, description);
+			}
+			finally
+			{
+				gridWindow?.Close();
+				listWindow?.Close();
+				gridViewModel.Dispose();
+				listViewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
 		public void ToolExtensionListCardsReserveTwoDescriptionLines()
 		{
 			const string shortDescriptionText = "Short extension description.";
@@ -251,6 +357,172 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ToolListAlignsStatusAndVersionRightEdgesWhenRunActionIsShown()
+		{
+			using ToolsWindowItemViewModel readyToInstall = CreateToolItem(
+				"layout-tool-ready",
+				latest: new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000101")), "1.0"));
+			using ToolsWindowItemViewModel installed = CreateToolItem(
+				"layout-tool-installed",
+				current: new CurrentToolDeploymentInfo(
+					new ToolDeploymentId(BinaryId.Parse("000000000000000000000102")),
+					"2.0",
+					new DirectoryReference(Path.GetTempPath()),
+					new ToolConfig { RunCommand = new ToolCommand { FileName = "layout-tool.exe" } }));
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			toolsView.DataContext = viewModel;
+			viewModel.FilteredItems.Add(readyToInstall);
+			viewModel.FilteredItems.Add(installed);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				List<Border> cards = GetVisibleToolCards(toolsView);
+				Assert.Equal(2, cards.Count);
+				Assert.False(readyToInstall.ShowRun);
+				Assert.True(installed.ShowRun);
+
+				Button installPill = cards[0].GetVisualDescendants().OfType<Button>()
+					.Single(button => button.IsVisible && button.Classes.Contains("StatusBadge"));
+				Button installedPill = cards[1].GetVisualDescendants().OfType<Button>()
+					.Single(button => button.IsVisible && button.Classes.Contains("StatusBadge"));
+				TextBlock installVersion = cards[0].GetVisualDescendants().OfType<TextBlock>()
+					.Single(textBlock => textBlock.Text == readyToInstall.VersionText);
+				TextBlock installedVersion = cards[1].GetVisualDescendants().OfType<TextBlock>()
+					.Single(textBlock => textBlock.Text == installed.VersionText);
+
+				Assert.Equal(GetHorizontalRight(installPill, toolsView), GetHorizontalRight(installedPill, toolsView), 2);
+				Assert.Equal(GetHorizontalRight(installVersion, toolsView), GetHorizontalRight(installedVersion, toolsView), 2);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
+		public void ToolExtensionListAlignsStatusAndVersionRightEdges()
+		{
+			ClaudeHostToolExtensionManager manager = new ClaudeHostToolExtensionManager();
+			using ToolExtensionItemViewModel readyToInstall = new ToolExtensionItemViewModel(
+				CreateTemplateExtension("layout-extension-ready") with { Version = "1.0" },
+				manager);
+			using ToolExtensionItemViewModel installed = new ToolExtensionItemViewModel(
+				CreateTemplateExtension("layout-extension-installed") with { Version = "2.0" },
+				manager);
+			installed.StatusText = "Installed";
+			installed.ActionText = String.Empty;
+			installed.ShowAction = false;
+			installed.MatchesInstalledFilter = true;
+
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel
+			{
+				ShowToolExtensions = true,
+			};
+			toolsView.DataContext = viewModel;
+			viewModel.FilteredToolExtensions.Add(readyToInstall);
+			viewModel.FilteredToolExtensions.Add(installed);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				List<Border> cards = GetVisibleToolCards(toolsView);
+				Assert.Equal(2, cards.Count);
+
+				Button installPill = cards[0].GetVisualDescendants().OfType<Button>()
+					.Single(button => button.IsVisible && button.Classes.Contains("InstallAction"));
+				Border installedPill = cards[1].GetVisualDescendants().OfType<Border>()
+					.Single(border => border.IsVisible && border.Classes.Contains("StatusBadge"));
+				TextBlock installVersion = cards[0].GetVisualDescendants().OfType<TextBlock>()
+					.Single(textBlock => textBlock.Text == readyToInstall.VersionText);
+				TextBlock installedVersion = cards[1].GetVisualDescendants().OfType<TextBlock>()
+					.Single(textBlock => textBlock.Text == installed.VersionText);
+
+				Assert.Equal(GetHorizontalRight(installPill, toolsView), GetHorizontalRight(installedPill, toolsView), 2);
+				Assert.Equal(GetHorizontalRight(installVersion, toolsView), GetHorizontalRight(installedVersion, toolsView), 2);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
+		public void ToolExtensionListDoesNotShiftStatusAndVersionWhenUninstallActionAppears()
+		{
+			ClaudeHostToolExtensionManager manager = new ClaudeHostToolExtensionManager();
+			List<ToolExtensionItemViewModel> readyToInstall = Enumerable.Range(0, 12)
+				.Select(index => new ToolExtensionItemViewModel(
+					CreateTemplateExtension($"layout-extension-stable-ready-{index}") with { Version = "1.0" },
+					manager))
+				.ToList();
+			using ToolExtensionItemViewModel installed = new ToolExtensionItemViewModel(
+				CreateTemplateExtension("layout-extension-stable-installed") with { Version = "2.0" },
+				manager);
+			installed.StatusText = "Installed";
+			installed.ActionText = String.Empty;
+			installed.ShowAction = false;
+			installed.MatchesInstalledFilter = true;
+
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel
+			{
+				ShowToolExtensions = true,
+			};
+			toolsView.DataContext = viewModel;
+			foreach (ToolExtensionItemViewModel item in readyToInstall)
+			{
+				viewModel.FilteredToolExtensions.Add(item);
+			}
+			viewModel.FilteredToolExtensions.Add(installed);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border initialCard = GetVisibleToolCards(toolsView)[0];
+				Button initialPill = initialCard.GetVisualDescendants().OfType<Button>()
+					.Single(button => button.IsVisible && button.Classes.Contains("InstallAction"));
+				TextBlock initialVersion = initialCard.GetVisualDescendants().OfType<TextBlock>()
+					.Single(textBlock => textBlock.Text == readyToInstall[0].VersionText);
+				double initialPillRight = GetHorizontalRight(initialPill, toolsView);
+				double initialVersionRight = GetHorizontalRight(initialVersion, toolsView);
+
+				ListBox extensionList = toolsView.GetVisualDescendants().OfType<ListBox>()
+					.Single(listBox => listBox.Classes.Contains("ToolExtensionList"));
+				extensionList.ScrollIntoView(installed);
+				window.UpdateLayout();
+
+				Border updatedCard = GetVisibleToolCards(toolsView)
+					.First(card => card.GetVisualDescendants().OfType<Button>()
+						.Any(button => button.IsVisible && button.Classes.Contains("InstallAction")));
+				Button updatedPill = updatedCard.GetVisualDescendants().OfType<Button>()
+					.Single(button => button.IsVisible && button.Classes.Contains("InstallAction"));
+				TextBlock updatedVersion = updatedCard.GetVisualDescendants().OfType<TextBlock>()
+					.Single(textBlock => textBlock.Text == "Version 1.0");
+
+				Assert.True(installed.ShowUninstallActionIcon);
+				Assert.Equal(initialPillRight, GetHorizontalRight(updatedPill, toolsView), 2);
+				Assert.Equal(initialVersionRight, GetHorizontalRight(updatedVersion, toolsView), 2);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+				foreach (ToolExtensionItemViewModel item in readyToInstall)
+				{
+					item.Dispose();
+				}
+			}
+		}
+
+		[AvaloniaFact]
 		public void ToolExtensionListAlignsHostLogosAndStatusBadges()
 		{
 			ClaudeHostToolExtensionManager manager = new ClaudeHostToolExtensionManager();
@@ -261,6 +533,8 @@ namespace UnrealToolbox.Tests
 				CreateTemplateExtension("layout-extension-installed", "Another short description.", management: "guide", displayName: "Short extension"),
 				manager);
 			readyToInstall.StatusText = "Ready to install";
+			readyToInstall.ActionText = String.Empty;
+			readyToInstall.ShowAction = false;
 			installed.StatusText = "Installed";
 			installed.ActionText = String.Empty;
 			installed.ShowAction = false;
@@ -301,13 +575,19 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		static ToolsWindowItemViewModel CreateToolItem(string id)
+		static ToolsWindowItemViewModel CreateToolItem(
+			string id,
+			string description = "Tool card description.",
+			ToolDeploymentInfo? latest = null,
+			CurrentToolDeploymentInfo? current = null)
 		{
 			LayoutToolCatalogItem item = new LayoutToolCatalogItem
 			{
 				Id = new ToolId(id),
 				Name = "Layout tool",
-				Description = "Tool card description.",
+				Description = description,
+				Latest = latest,
+				Current = current,
 			};
 			return new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
 		}
@@ -354,6 +634,26 @@ namespace UnrealToolbox.Tests
 				.Where(border => border.Classes.Contains("ToolCard") && border.IsVisible && border.Bounds.Height > 0)
 				.OrderBy(border => GetVerticalOffset(border, view))
 				.ToList();
+		}
+
+		static List<Border> GetVisibleToolTiles(Control view)
+		{
+			return view.GetVisualDescendants()
+				.OfType<Border>()
+				.Where(border => border.Classes.Contains("ToolTile") && border.IsVisible && border.Bounds.Height > 0)
+				.ToList();
+		}
+
+		static void AssertDescriptionTooltip(Border card, string description)
+		{
+			TextBlock descriptionText = card.GetVisualDescendants().OfType<TextBlock>().Single(textBlock => textBlock.Text == description);
+			TextBlock tooltip = Assert.IsType<TextBlock>(ToolTip.GetTip(descriptionText));
+			tooltip.DataContext = card.DataContext;
+
+			Assert.Equal(description, tooltip.Text);
+			Assert.Equal(TextWrapping.Wrap, tooltip.TextWrapping);
+			Assert.Equal(TextTrimming.None, tooltip.TextTrimming);
+			Assert.Equal(0, tooltip.MaxLines);
 		}
 
 		static double GetVerticalOffset(Control control, Control root)
@@ -428,6 +728,8 @@ namespace UnrealToolbox.Tests
 
 		sealed class ClaudeHostToolExtensionManager : IToolExtensionManager
 		{
+			public ToolExtensionState State { get; init; } = ToolExtensionState.NotInstalled;
+
 			readonly ToolExtensionHostInfo _hostInfo = new ToolExtensionHostInfo
 			{
 				Host = "claude",
@@ -443,7 +745,7 @@ namespace UnrealToolbox.Tests
 			public bool CanUninstall(ToolExtensionInfo extension) => true;
 			public bool CanInstallHost(ToolExtensionInfo extension) => false;
 			public ToolExtensionHostInfo? GetHostInfo(ToolExtensionInfo extension) => _hostInfo;
-			public Task<ToolExtensionState> GetStateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken) => Task.FromResult(ToolExtensionState.NotInstalled);
+			public Task<ToolExtensionState> GetStateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken) => Task.FromResult(State);
 			public void InvalidateStateCache() { }
 			public Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken) => Task.FromResult(new ToolExtensionInstallResult(true, String.Empty));
 			public Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken) => Task.FromResult(new ToolExtensionInstallResult(true, String.Empty));

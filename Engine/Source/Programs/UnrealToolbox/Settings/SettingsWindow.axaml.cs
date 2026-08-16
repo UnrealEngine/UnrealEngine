@@ -34,6 +34,7 @@ namespace UnrealToolbox
 			InitializeComponent();
 
 			_serviceProvider = serviceProvider;
+			_aboutNavItem.Tag = AboutTag;
 			_navView.SelectionChanged += NavView_SelectionChanged;
 
 			Activated += OnActivated;
@@ -87,9 +88,6 @@ namespace UnrealToolbox
 				{
 					_navView.MenuItems.Add(item);
 				}
-
-				_navView.FooterMenuItems.Clear();
-				_navView.FooterMenuItems.Add(new FANavigationViewItem() { Content = "About", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Help }, Tag = AboutTag });
 
 				_navView.SelectedItem =
 					FindNavigationItemByTag(selectedItemTag)

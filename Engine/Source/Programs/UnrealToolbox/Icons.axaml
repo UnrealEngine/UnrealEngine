@@ -1,0 +1,11 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+	<!-- Canonical EDS source: epic-design-system/packages/eds-icons/assets/external-drive.svg -->
+	<StreamGeometry x:Key="ExternalDriveIconGeometry">M16.126 3.25a4.75 4.75 0 0 1 4.723 4.235l.855 7.86q.017.125.027.254l.014.12a1 1 0 0 1 .001.14q.003.07.004.141A4.75 4.75 0 0 1 17 20.75H7A4.75 4.75 0 0 1 2.25 16q0-.07.003-.14a1 1 0 0 1 .002-.141l.013-.12q.01-.129.028-.254l.855-7.86A4.75 4.75 0 0 1 7.874 3.25zM7 12.75a3.25 3.25 0 0 0 0 6.5h10a3.25 3.25 0 0 0 0-6.5zm5 2.5a.75.75 0 0 1 0 1.5H7a.75.75 0 0 1 0-1.5zm5 0a.75.75 0 0 1 0 1.5h-1.5a.75.75 0 0 1 0-1.5zM7.874 4.75a3.25 3.25 0 0 0-3.231 2.898l-.497 4.554A4.73 4.73 0 0 1 7 11.25h10c1.07 0 2.06.354 2.854.952l-.497-4.554a3.25 3.25 0 0 0-3.231-2.898z</StreamGeometry>
+
+	<!-- Canonical EDS source: epic-design-system/packages/eds-icons/assets/lines-horizontal.svg -->
+	<StreamGeometry x:Key="ListViewIconGeometry">M21 18.25a.75.75 0 0 1 0 1.5H3a.75.75 0 0 1 0-1.5zm0-7a.75.75 0 0 1 0 1.5H3a.75.75 0 0 1 0-1.5zm0-7a.75.75 0 0 1 0 1.5H3a.75.75 0 0 1 0-1.5z</StreamGeometry>
+
+	<!-- Canonical EDS source: epic-design-system/packages/eds-icons/assets/square-grid-2x2.svg -->
+	<StreamGeometry x:Key="GridViewIconGeometry">M8.5 13.25a2.25 2.25 0 0 1 2.25 2.25v3a2.25 2.25 0 0 1-2.25 2.25h-3a2.25 2.25 0 0 1-2.25-2.25v-3a2.25 2.25 0 0 1 2.25-2.25zm10 0a2.25 2.25 0 0 1 2.25 2.25v3a2.25 2.25 0 0 1-2.25 2.25h-3a2.25 2.25 0 0 1-2.25-2.25v-3a2.25 2.25 0 0 1 2.25-2.25zm-13 1.5a.75.75 0 0 0-.75.75v3c0 .414.336.75.75.75h3a.75.75 0 0 0 .75-.75v-3a.75.75 0 0 0-.75-.75zm10 0a.75.75 0 0 0-.75.75v3c0 .414.336.75.75.75h3a.75.75 0 0 0 .75-.75v-3a.75.75 0 0 0-.75-.75zm-7-11.5a2.25 2.25 0 0 1 2.25 2.25v3a2.25 2.25 0 0 1-2.25 2.25h-3A2.25 2.25 0 0 1 3.25 8.5v-3A2.25 2.25 0 0 1 5.5 3.25zm10 0a2.25 2.25 0 0 1 2.25 2.25v3a2.25 2.25 0 0 1-2.25 2.25h-3a2.25 2.25 0 0 1-2.25-2.25v-3a2.25 2.25 0 0 1 2.25-2.25zm-13 1.5a.75.75 0 0 0-.75.75v3c0 .414.336.75.75.75h3a.75.75 0 0 0 .75-.75v-3a.75.75 0 0 0-.75-.75zm10 0a.75.75 0 0 0-.75.75v3c0 .414.336.75.75.75h3a.75.75 0 0 0 .75-.75v-3a.75.75 0 0 0-.75-.75z</StreamGeometry>
+</ResourceDictionary>

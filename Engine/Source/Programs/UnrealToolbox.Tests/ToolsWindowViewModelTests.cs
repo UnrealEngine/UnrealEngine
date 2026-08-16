@@ -279,6 +279,22 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void RemoteToolExtensionSearchIncludesKeywords()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), new CountingToolExtensionManager(), extensionCatalog);
+
+			extensionCatalog.SetItems(
+				MakeRemoteExtension("build-plugin") with { Keywords = new[] { "automation" } },
+				MakeRemoteExtension("editor-plugin") with { Keywords = new[] { "editor" } });
+			viewModel.ShowToolExtensions = true;
+			viewModel.SearchText = "automation";
+
+			ToolExtensionItemViewModel extension = Assert.Single(viewModel.FilteredToolExtensions);
+			Assert.Equal("build-plugin", extension.ExtensionName);
+		}
+
+		[AvaloniaFact]
 		public async Task InstalledFilterAppliesToRemoteToolExtensionsAfterStateRefresh()
 		{
 			FakeCatalog catalog = new FakeCatalog();

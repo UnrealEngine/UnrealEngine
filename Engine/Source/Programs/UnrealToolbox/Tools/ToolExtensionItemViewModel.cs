@@ -77,6 +77,7 @@ namespace UnrealToolbox
 		public string HostKey { get; }
 		public string HostLabel { get; }
 		public string KindLabel { get; }
+		public IReadOnlyList<string> Keywords => _extension.Keywords;
 		public string PolicyText { get; }
 		public string ManagementText { get; }
 		public string VersionText { get; }
