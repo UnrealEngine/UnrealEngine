@@ -4,17 +4,20 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeAnimClassConstant.h"
 #include "MuCOE/Nodes/CONodeAnimClassParameter.h"
 #include "MuCOE/Nodes/CONodeAnimClassLink.h"
 #include "MuCOE/Nodes/CONodeAnimClassVariation.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeAnimClassConstant.h"
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
 #include "MuT/NodeScalarEnumParameter.h"
 
@@ -84,6 +87,51 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassSwitch> GenerateMut
 		GenerationContext.Log(LOCTEXT("NoEnumParamInSwitchAnimClass", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), &Node);
 		return Result;
 	}
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassConditional> GenerateMutableSourceAnimClassConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	Ptr<NodeAnimClassConditional> Result = new NodeAnimClassConditional();
+
+	// Condition
+	{
+		const UEdGraphPin* ConditionInputPin = Node.ConditionPinReference.Get();
+		check(ConditionInputPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ConditionInputPin))
+		{
+			Result->Condition = GenerateMutableSourceBool(ConnectedPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("AnimClassConditional_MissingCondition", "Unable to generate Anim Class conditional node. Required Conditional connection not found.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+		}
+	}
+
+	// True option
+	{
+		const UEdGraphPin* TrueOptionPin = Node.TrueOptionPinReference.Get();
+		check(TrueOptionPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TrueOptionPin))
+		{
+			Result->True = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
+		}
+	}
+
+	// False option
+	{
+		const UEdGraphPin* FalseOptionPin = Node.FalseOptionPinReference.Get();
+		check(FalseOptionPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*FalseOptionPin))
+		{
+			Result->False = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
+		}
+	}
+
+	return Result;
 }
 
 
@@ -262,6 +310,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> GenerateMutableSo
 	else if (UCONodeSwitch* AnimClassSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_AnimClass))
 	{
 		Result = GenerateMutableSourceAnimClassSwitch(*AnimClassSwitchNode, GenerationContext);
+	}
+
+	else if (const UCONodeConditional* AnimClassConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_AnimClass))
+	{
+		Result = GenerateMutableSourceAnimClassConditional(*AnimClassConditionalNode, GenerationContext);
 	}
 
 	else if (const UCONodeAnimClassVariation* TypedNodeVar = Cast<UCONodeAnimClassVariation>(Node))

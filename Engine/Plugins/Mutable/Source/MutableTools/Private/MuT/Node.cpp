@@ -149,6 +149,7 @@
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
@@ -233,6 +234,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeAnimClassParameter::StaticType = FNodeType(Node::EType::AnimClassParameter, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassLink::StaticType = FNodeType(Node::EType::AnimClassLink, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassSwitch::StaticType = FNodeType(Node::EType::AnimClassSwitch, NodeAnimClass::GetStaticType());
+	FNodeType NodeAnimClassConditional::StaticType = FNodeType(Node::EType::AnimClassConditional, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassVariation::StaticType = FNodeType(Node::EType::AnimClassVariation, NodeAnimClass::GetStaticType());
 
 	FNodeType NodeExtensionData::StaticType = FNodeType(Node::EType::ExtensionData, Node::GetStaticType());

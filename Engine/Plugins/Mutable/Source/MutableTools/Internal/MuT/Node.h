@@ -172,6 +172,7 @@ namespace UE::Mutable::Private
 			AnimClassParameter,
 			AnimClassLink,
 			AnimClassSwitch,
+			AnimClassConditional,
 			AnimClassVariation,
 
 			Component,

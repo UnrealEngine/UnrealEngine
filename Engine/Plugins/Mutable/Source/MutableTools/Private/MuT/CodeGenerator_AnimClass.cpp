@@ -12,6 +12,7 @@
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
 
 
@@ -56,6 +57,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::AnimClassSwitch:
 			GenerateAnimClass_Switch(Result, Options, static_cast<const NodeAnimClassSwitch*>(Node.get()));
+			break;
+
+		case Node::EType::AnimClassConditional:
+			GenerateAnimClass_Conditional(Result, Options, static_cast<const NodeAnimClassConditional*>(Node.get()));
 			break;
 
 		case Node::EType::AnimClassVariation:
@@ -187,6 +192,45 @@ namespace UE::Mutable::Private
 		}
 
 		OutResult.AnimClassOp = SwitchOp;
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_Conditional(FAnimClassGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeAnimClassConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::AC_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(ConditionalOp->condition);
+
+		// Options. Neither of them is required: a missing branch means no Anim Class.
+		if (Node->True)
+		{
+			FAnimClassGenerationResult TrueResult;
+			GenerateAnimClass(TrueResult, Options, Node->True);
+			ConditionalOp->yes = TrueResult.AnimClassOp;
+		}
+
+		if (Node->False)
+		{
+			FAnimClassGenerationResult FalseResult;
+			GenerateAnimClass(FalseResult, Options, Node->False);
+			ConditionalOp->no = FalseResult.AnimClassOp;
+		}
+
+		OutResult.AnimClassOp = ConditionalOp;
 	}
 
 

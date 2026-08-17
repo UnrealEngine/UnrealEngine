@@ -56,6 +56,7 @@ namespace UE::Mutable::Private
 	class NodeAnimClassParameter;
 	class NodeAnimClassLink;
 	class NodeAnimClassSwitch;
+	class NodeAnimClassConditional;
 	class NodeAnimClassVariation;
 	class NodeSkeletalMeshConvert;
 	class NodeExternalSwitch;
@@ -1019,6 +1020,7 @@ namespace UE::Mutable::Private
     	void GenerateAnimClass_Parameter(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassParameter*);
     	void GenerateAnimClass_Link(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassLink*);
     	void GenerateAnimClass_Switch(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassSwitch*);
+    	void GenerateAnimClass_Conditional(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassConditional*);
     	void GenerateAnimClass_Variation(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassVariation*);
 
     	//-----------------------------------------------------------------------------------------

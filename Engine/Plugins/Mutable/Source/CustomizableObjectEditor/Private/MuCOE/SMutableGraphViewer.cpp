@@ -252,6 +252,7 @@ static const char* MutableNodeNames[] =
 	"AnimClassParameter",
 	"AnimClassLink",
 	"AnimClassSwitch",
+	"AnimClassConditional",
 	"AnimClassVariation",
 
 	"Component",
