@@ -169,6 +169,13 @@ public:
 	DECLARE_EVENT(USocialUser, FOnUserGameSpecificStatusChanged)
 	FOnUserGameSpecificStatusChanged& OnUserGameSpecificStatusChanged() const { return OnUserGameSpecificStatusChangedEvent; }
 
+	// Notifies user lists that this user's sort-relevant data changed through something other than
+	// presence (e.g. social tags, reboot data), so any cached sort key for this user must be
+	// recomputed on the next list update. See FSocialUserListConfig::bUseSortDataCache.
+	DECLARE_EVENT(USocialUser, FOnSortDataCacheInvalidated)
+	FOnSortDataCacheInvalidated& OnSortDataCacheInvalidated() const { return OnSortDataCacheInvalidatedEvent; }
+	void InvalidateSortDataCache() const { OnSortDataCacheInvalidatedEvent.Broadcast(); }
+
 	DECLARE_EVENT_OneParam(USocialUser, FOnFriendRemoved, ESocialSubsystem)
 	FOnFriendRemoved& OnFriendRemoved() const { return OnFriendRemovedEvent; }
 	FOnFriendRemoved& OnFriendInviteRemoved() const { return OnFriendInviteRemovedEvent; }
@@ -298,6 +305,7 @@ private:
 	mutable FOnBlockedStatusChanged OnBlockedStatusChangedEvent;
 	mutable FOnSubsystemIdEstablished OnSubsystemIdEstablishedEvent;
 	mutable FOnUserGameSpecificStatusChanged OnUserGameSpecificStatusChangedEvent;
+	mutable FOnSortDataCacheInvalidated OnSortDataCacheInvalidatedEvent;
 };
 
 #undef UE_API

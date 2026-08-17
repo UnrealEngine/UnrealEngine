@@ -48,11 +48,17 @@ public:
 
 	bool bSortDuringUpdate = true;
 
+	// When set keeps a cache of sort data that can be updated on a user via InvalidateSortDataCache
+	// If this is on along with bSortDuringUpdate a sort will only occur 
+	// if a user's cached sort data has changed or users have been added/removed from it
+	bool bUseSortDataCache = false;
+
 	bool operator==(const FSocialUserListConfig& OtherConfig) const
 	{
 		bool bHasSameConfigs = RelationshipType == OtherConfig.RelationshipType &&
 			RequiredPresenceFlags == OtherConfig.RequiredPresenceFlags &&
 			ForbiddenPresenceFlags == OtherConfig.ForbiddenPresenceFlags &&
+			bUseSortDataCache == OtherConfig.bUseSortDataCache &&
 			CompoundSubsystemEnum(RelevantSubsystems) == CompoundSubsystemEnum(OtherConfig.RelevantSubsystems) &&
 			CompoundSubsystemEnum(ForbiddenSubsystems) == CompoundSubsystemEnum(OtherConfig.ForbiddenSubsystems);
 

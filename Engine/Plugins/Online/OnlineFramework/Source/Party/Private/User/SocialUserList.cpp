@@ -6,6 +6,13 @@
 
 #include "SocialManager.h"
 #include "Party/SocialParty.h"
+#include "HAL/IConsoleManager.h"
+
+static bool bCacheUserListSortData = true;
+static FAutoConsoleVariableRef CVarCacheUserListSortData(
+	TEXT("Social.UserList.CacheSortData"),
+	bCacheUserListSortData,
+	TEXT("Lists opt in via FSocialUserListConfig::bUseSortDataCache; setting this false disables the caching (and the no-op sort skip) everywhere."));
 
 TSharedRef<FSocialUserList> FSocialUserList::CreateUserList(const USocialToolkit& InOwnerToolkit, const FSocialUserListConfig& InConfig)
 {
@@ -131,6 +138,7 @@ void FSocialUserList::HandleOwnerToolkitReset()
 	PendingAdds.Reset();
 	PendingRemovals.Reset();
 	UsersWithDirtyPresence.Reset();
+	CachedSortData.Reset();
 	if (bTriggerChangeEvent)
 	{
 		OnUpdateComplete().Broadcast();
@@ -342,6 +350,11 @@ void FSocialUserList::TryAddUserFast(USocialUser& User)
 			break;
 		}
 
+		if (IsSortDataCacheEnabled() && !User.OnSortDataCacheInvalidated().IsBoundToObject(this))
+		{
+			User.OnSortDataCacheInvalidated().AddSP(this, &FSocialUserList::HandleUserSortDataInvalidated, &User);
+		}
+
 		PendingRemovals.Remove(&User);
 		PendingAdds.Add(&User);
 	}
@@ -398,6 +411,7 @@ void FSocialUserList::TryRemoveUserFast(USocialUser& User)
 		User.OnPartyInviteAccepted().RemoveAll(this);
 		User.OnPartyInviteRejected().RemoveAll(this);
 		User.OnBlockedStatusChanged().RemoveAll(this);
+		User.OnSortDataCacheInvalidated().RemoveAll(this);
 
 		if (bUnbindFromPresenceUpdates)
 		{
@@ -489,17 +503,53 @@ bool FSocialUserList::EvaluatePresenceFlag(bool bPresenceValue, ESocialUserState
 	return true;
 }
 
+namespace UserListSortPrivate
+{
+	static EOnlineStatusSort GetStatusSortValue(EOnlinePresenceState::Type Status)
+	{
+		switch (Status)
+		{
+		default:
+			ensureMsgf(false, TEXT("No case for %s in switch. Using default."), EOnlinePresenceState::ToString(Status));
+			// Intentionally fall through.
+		case EOnlinePresenceState::Offline:
+			return EOnlineStatusSort::Offline;
+		case EOnlinePresenceState::Online:
+			return EOnlineStatusSort::Online;
+		case EOnlinePresenceState::Away:
+		case EOnlinePresenceState::Chat:
+		case EOnlinePresenceState::ExtendedAway:
+			return EOnlineStatusSort::Away;
+		case EOnlinePresenceState::DoNotDisturb:
+			return EOnlineStatusSort::DoNotDisturb;
+		}
+	}
+
+	static EOnlineStatusSort GetStatusSortValueV2(UE::Online::EUserPresenceStatus Status)
+	{
+		switch (Status)
+		{
+		default:
+			ensureMsgf(false, TEXT("No case for %s in switch. Using default."), LexToString(Status));
+			// Intentionally fall through.
+		case UE::Online::EUserPresenceStatus::Unknown:
+		case UE::Online::EUserPresenceStatus::Offline:
+			return EOnlineStatusSort::Offline;
+		case UE::Online::EUserPresenceStatus::Online:
+			return EOnlineStatusSort::Online;
+		case UE::Online::EUserPresenceStatus::Away:
+		case UE::Online::EUserPresenceStatus::ExtendedAway:
+			return EOnlineStatusSort::Away;
+		case UE::Online::EUserPresenceStatus::DoNotDisturb:
+			return EOnlineStatusSort::DoNotDisturb;
+		}
+	}
+}
+
 // encapsulates UserList sorting comparator and supporting data needed
 struct FUserSortData
 {
-	enum class EOnlineStatusSort : uint8
-	{
-		Online,
-		Away,
-		DoNotDisturb,
-		Offline,
-		Max
-	};
+	using EOnlineStatusSort = UserListSortPrivate::EOnlineStatusSort;
 
 	FUserSortData(USocialUser* InUser, EOnlinePresenceState::Type InStatus, bool InPlayingThisGame, FString InDisplayName, TSharedRef<const TArray<int64>> InSortParams)
 		: User(InUser)
@@ -567,41 +617,11 @@ struct FUserSortData
 	{
 		if (OnlineStatus.IsSet())
 		{
-			switch (OnlineStatus.GetValue())
-			{
-			default:
-				ensureMsgf(false, TEXT("No case for %s in switch. Using default."), EOnlinePresenceState::ToString(OnlineStatus.GetValue()));
-				// Intentionally fall through.
-			case EOnlinePresenceState::Offline:
-				return EOnlineStatusSort::Offline;
-			case EOnlinePresenceState::Online:
-				return EOnlineStatusSort::Online;
-			case EOnlinePresenceState::Away:
-			case EOnlinePresenceState::Chat:
-			case EOnlinePresenceState::ExtendedAway:
-				return EOnlineStatusSort::Away;
-			case EOnlinePresenceState::DoNotDisturb:
-				return EOnlineStatusSort::DoNotDisturb;
+			return UserListSortPrivate::GetStatusSortValue(OnlineStatus.GetValue());
 			}
-		}
 		else if (OnlineStatusV2.IsSet())
 		{
-			switch (OnlineStatusV2.GetValue())
-			{
-			default:
-				ensureMsgf(false, TEXT("No case for %s in switch. Using default."), LexToString(OnlineStatusV2.GetValue()));
-				// Intentionally fall through.
-			case UE::Online::EUserPresenceStatus::Unknown:
-			case UE::Online::EUserPresenceStatus::Offline:
-				return EOnlineStatusSort::Offline;
-			case UE::Online::EUserPresenceStatus::Online:
-				return EOnlineStatusSort::Online;
-			case UE::Online::EUserPresenceStatus::Away:
-			case UE::Online::EUserPresenceStatus::ExtendedAway:
-				return EOnlineStatusSort::Away;
-			case UE::Online::EUserPresenceStatus::DoNotDisturb:
-				return EOnlineStatusSort::DoNotDisturb;
-			}
+			return UserListSortPrivate::GetStatusSortValueV2(OnlineStatusV2.GetValue());
 		}
 
 		return EOnlineStatusSort::Max;
@@ -615,11 +635,50 @@ bool FSocialUserList::HandleAutoUpdateList(float)
 	return true;
 }
 
+bool FSocialUserList::IsSortDataCacheEnabled() const
+{
+	return bCacheUserListSortData && ListConfig.bUseSortDataCache;
+}
+
+void FSocialUserList::HandleUserSortDataInvalidated(USocialUser* User)
+{
+	if (User)
+	{
+		MarkUserAsDirty(*User);
+	}
+}
+
+bool FSocialUserList::RefreshCachedSortData(USocialUser& User)
+{
+	FCachedSortData NewData;
+	NewData.bPlayingThisGame = User.IsPlayingThisGame();
+	NewData.DisplayName = User.GetDisplayName();
+	User.PopulateSortParameterList(NewData.SortParams);
+	if (USocialManager::ShouldReadPresenceFromOnlineServices())
+	{
+		NewData.OnlineStatusSortValue = UserListSortPrivate::GetStatusSortValueV2(User.GetOnlineStatusV2());
+	}
+	else
+	{
+		NewData.OnlineStatusSortValue = UserListSortPrivate::GetStatusSortValue(User.GetOnlineStatus());
+	}
+
+	FCachedSortData& CacheEntry = CachedSortData.FindOrAdd(&User);
+	if (CacheEntry == NewData)
+	{
+		return false;
+	}
+
+	CacheEntry = MoveTemp(NewData);
+	return true;
+}
+
 void FSocialUserList::UpdateListInternal()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SocialUserList_UpdateList);
 
 	// Re-evaluate whether each user with dirtied presence is still fit for the list
+	bool bAnySortKeyChanged = false;
 	for (TWeakObjectPtr<USocialUser> DirtyUser : UsersWithDirtyPresence)
 	{
 		if (DirtyUser.IsValid())
@@ -636,6 +695,15 @@ void FSocialUserList::UpdateListInternal()
 			{
 				TryRemoveUser(*DirtyUser);
 			}
+
+			if (IsSortDataCacheEnabled())
+			{
+				// Only track sort data for users that are (or are about to become) list members.
+				if(PendingAdds.Contains(DirtyUser) || (Users.Contains(DirtyUser) && !PendingRemovals.Contains(DirtyUser)))
+				{
+					bAnySortKeyChanged |= RefreshCachedSortData(*DirtyUser);
+				}
+			}
 		}
 	}
 	UsersWithDirtyPresence.Reset();
@@ -647,11 +715,12 @@ void FSocialUserList::UpdateListInternal()
 		bListUpdated = true;
 
 		Users.RemoveAllSwap(
-			[this] (TWeakObjectPtr<USocialUser> User)
+			[this, bAnySortKeyChanged] (TWeakObjectPtr<USocialUser> User)
 		{
 				if (PendingRemovals.Contains(User))
 				{
 					PendingRemovals.Remove(User);
+					CachedSortData.Remove(User);
 					OnUserRemoved().Broadcast(*User);
 					return true;
 				}
@@ -671,6 +740,10 @@ void FSocialUserList::UpdateListInternal()
 		{
 			if (USocialUser* User = UserPtr.Get(); ensure(User))
 			{
+				if (IsSortDataCacheEnabled())
+				{
+					RefreshCachedSortData(*User);
+				}
 				OnUserAdded().Broadcast(*User);
 			}
 		}
@@ -681,47 +754,104 @@ void FSocialUserList::UpdateListInternal()
 	{
 		if (ListConfig.bSortDuringUpdate)
 		{
-			bNeedsSort = false;
-			bListUpdated = true;
-
-			const int32 NumUsers = Users.Num();
-			if (NumUsers > 1)
+			if (IsSortDataCacheEnabled() && !bListUpdated && !bAnySortKeyChanged && !bPendingSortKeysChanged)
 			{
-				SCOPED_NAMED_EVENT(STAT_SocialUserList_Sort, FColor::Orange);
+				// No Changes so we don't need to sort. 
+				// If this was a sort marked pending prior to setting bSortDuringUpdate, we'll pick it up still since the sort key will have updated
+				bNeedsSort = false;
+			}
+			else
+			{
+				bNeedsSort = false;
+				bPendingSortKeysChanged = false;
+				bListUpdated = true;
 
-				UE_LOGF(LogParty, VeryVerbose, "%ls sorting list of [%d] users", ANSI_TO_TCHAR(__FUNCTION__), NumUsers);
+				const int32 NumUsers = Users.Num();
+				if (NumUsers > 1)
+				{
+					SCOPED_NAMED_EVENT(STAT_SocialUserList_Sort, FColor::Orange);
 
-				TArray<FUserSortData> SortedData;
-				SortedData.Reserve(NumUsers);
+					UE_LOGF(LogParty, VeryVerbose, "%ls sorting list of [%d] users", ANSI_TO_TCHAR(__FUNCTION__), NumUsers);
 
-				Algo::TransformIf(Users, SortedData,
-					[](const TWeakObjectPtr<USocialUser> UserPtr) { return UserPtr.IsValid(); },
-					[this](const TWeakObjectPtr<USocialUser> UserPtr) -> FUserSortData
+					if (IsSortDataCacheEnabled())
 					{
-						USocialUser* User = UserPtr.Get();
-						TSharedRef<TArray<int64>> SortParams = MakeShared<TArray<int64>>();
-						User->PopulateSortParameterList(SortParams.Get());
+						//Filter out any stale entries
+						CachedSortData = CachedSortData.FilterByPredicate([](const TPair<TWeakObjectPtr<USocialUser>, FCachedSortData>& Entry)
+																		   {
+																			   return Entry.Key.IsValid();
+																		   });
 
-						if (USocialManager::ShouldReadPresenceFromOnlineServices())
+						// First make sure every user has a cache entry (users may predate enabling the cache);
+						for (const TWeakObjectPtr<USocialUser>& UserPtr : Users)
 						{
-							return FUserSortData(User, User->GetOnlineStatusV2(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+							if (USocialUser* User = UserPtr.Get(); User && !CachedSortData.Contains(UserPtr))
+							{
+								RefreshCachedSortData(*User);
+							}
 						}
-						else
+
+						using FSortViewEntry = TPair<TWeakObjectPtr<USocialUser>, const FCachedSortData*>;
+						TArray<FSortViewEntry> SortView;
+						SortView.Reserve(NumUsers);
+						for (const TWeakObjectPtr<USocialUser>& UserPtr : Users)
 						{
-							return FUserSortData(User, User->GetOnlineStatus(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+							if (UserPtr.IsValid())
+							{
+								if (const FCachedSortData* Data = CachedSortData.Find(UserPtr))
+								{
+									SortView.Emplace(UserPtr, Data);
+								}
+							}
 						}
-					});
 
-				Algo::Sort(SortedData);
+						Algo::Sort(SortView, [](const FSortViewEntry& A, const FSortViewEntry& B)
+						{
+							return *A.Value < *B.Value;
+						});
 
-				// replace contents of Users from SortedData array
-				Users.Reset(SortedData.Num());
-				Algo::Transform(SortedData, Users, [](const FUserSortData& Data){ return Data.User; });
+						// replace contents of Users from the sorted view
+						Users.Reset(SortView.Num());
+						for (const FSortViewEntry& Entry : SortView)
+						{
+							Users.Add(Entry.Key);
+						}
+					}
+					else
+					{
+						TArray<FUserSortData> SortedData;
+						SortedData.Reserve(NumUsers);
+
+						Algo::TransformIf(Users, SortedData,
+							[](const TWeakObjectPtr<USocialUser> UserPtr) { return UserPtr.IsValid(); },
+							[this](const TWeakObjectPtr<USocialUser> UserPtr) -> FUserSortData
+							{
+								USocialUser* User = UserPtr.Get();
+								TSharedRef<TArray<int64>> SortParams = MakeShared<TArray<int64>>();
+								User->PopulateSortParameterList(SortParams.Get());
+
+								if (USocialManager::ShouldReadPresenceFromOnlineServices())
+								{
+									return FUserSortData(User, User->GetOnlineStatusV2(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+								}
+								else
+								{
+									return FUserSortData(User, User->GetOnlineStatus(), User->IsPlayingThisGame(), User->GetDisplayName(), SortParams);
+								}
+							});
+
+						Algo::Sort(SortedData);
+
+						// replace contents of Users from SortedData array
+						Users.Reset(SortedData.Num());
+						Algo::Transform(SortedData, Users, [](const FUserSortData& Data){ return Data.User; });
+					}
+				}
 			}
 		}
 		else
 		{
 			bNeedsSort = true;
+			bPendingSortKeysChanged |= bListUpdated || bAnySortKeyChanged;
 		}
 
 		if (bListUpdated)

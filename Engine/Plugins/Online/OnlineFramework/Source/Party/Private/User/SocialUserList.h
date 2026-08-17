@@ -16,6 +16,20 @@ class USocialUser;
 enum class EMemberExitedReason : uint8;
 typedef TSharedRef<const IOnlinePartyRequestToJoinInfo> IOnlinePartyRequestToJoinInfoConstRef;
 
+namespace UserListSortPrivate
+{
+	// Comparison rank for a user's online status. Shared by the cached-sort path (baked at refresh
+	// time) and the legacy per-sort path so the two can never disagree.
+	enum class EOnlineStatusSort : uint8
+	{
+		Online,
+		Away,
+		DoNotDisturb,
+		Offline,
+		Max
+	};
+}
+
 class FSocialUserList : public ISocialUserList, public TSharedFromThis<FSocialUserList>
 {
 	friend class USocialToolkit;
@@ -84,6 +98,56 @@ private:
 	USocialUser* FindOwnersRelationshipTo(UPartyMember& TargetPartyMember) const;
 	void MarkPartyMemberAsDirty(UPartyMember& PartyMember);
 
+	struct FCachedSortData
+	{
+		UserListSortPrivate::EOnlineStatusSort OnlineStatusSortValue = UserListSortPrivate::EOnlineStatusSort::Max;
+		bool bPlayingThisGame = false;
+		FString DisplayName;
+		TArray<int64> SortParams;
+
+		bool operator==(const FCachedSortData& Other) const
+		{
+			return OnlineStatusSortValue == Other.OnlineStatusSortValue
+				&& bPlayingThisGame == Other.bPlayingThisGame
+				&& SortParams == Other.SortParams
+				&& DisplayName == Other.DisplayName;
+		}
+
+		// Status rank, then playing-this-game, then the custom parameters (descending, only when
+		// counts match), then display name — matching FUserSortData::operator<.
+		bool operator<(const FCachedSortData& Other) const
+		{
+			if (OnlineStatusSortValue != Other.OnlineStatusSortValue)
+			{
+				return OnlineStatusSortValue < Other.OnlineStatusSortValue;
+			}
+			if (bPlayingThisGame != Other.bPlayingThisGame)
+			{
+				return bPlayingThisGame > Other.bPlayingThisGame;
+			}
+			if (SortParams.Num() == Other.SortParams.Num())
+			{
+				for (int32 SortIndex = 0; SortIndex < SortParams.Num(); ++SortIndex)
+				{
+					if (SortParams[SortIndex] != Other.SortParams[SortIndex])
+					{
+						return SortParams[SortIndex] > Other.SortParams[SortIndex];
+					}
+				}
+			}
+			return DisplayName < Other.DisplayName;
+		}
+	};
+
+	// Rebuilds the cache entry for User. Returns true when the sort-relevant key changed.
+	bool RefreshCachedSortData(USocialUser& User);
+
+	// True when this list opted into sort-data caching (config) and sort cache is enabled
+	bool IsSortDataCacheEnabled() const;
+
+	// A user's sort inputs changed through something other than presence; re-evaluate on the next update.
+	void HandleUserSortDataInvalidated(USocialUser* User);
+
 private:
 	FSocialUserList(const USocialToolkit& InOwnerToolkit, const FSocialUserListConfig& Config);
 	void InitializeList();
@@ -95,9 +159,12 @@ private:
 	TSet<TWeakObjectPtr<USocialUser>> UsersWithDirtyPresence;
 	TArray<TWeakObjectPtr<const USocialUser>> PendingRemovals;
 
+	TMap<TWeakObjectPtr<USocialUser>, FCachedSortData> CachedSortData;
+
 	FSocialUserListConfig ListConfig;
 
 	bool bNeedsSort = false;
+	bool bPendingSortKeysChanged = false;
 	int32 AutoUpdateRequests = 0;
 	float AutoUpdatePeriod = .5f;
 	FTSTicker::FDelegateHandle UpdateTickerHandle;
