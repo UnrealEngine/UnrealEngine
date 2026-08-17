@@ -906,16 +906,6 @@ void UE::SceneGraphEditorUtil::DeselectIncludingChildren(
 	UE::SceneGraphEditorUtilLocals::DeselectIncludingChildren(SelectionSet, EntitiesIn, SelectionOptions);
 }
 
-#if UE_ENABLE_NOTNULL_WRAPPER
-void UE::SceneGraphEditorUtil::DeselectIncludingChildren(
-	UTypedElementSelectionSet& SelectionSet,
-	TConstArrayView<TNotNull<verse::entity*>> EntitiesIn,
-	const FTypedElementSelectionOptions& SelectionOptions)
-{
-	UE::SceneGraphEditorUtilLocals::DeselectIncludingChildren(SelectionSet, EntitiesIn, SelectionOptions);
-}
-#endif //UE_ENABLE_NOTNULL_WRAPPER
-
 TSharedPtr<IAssetReferenceFilter> UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity)
 {
 	if (GEditor)

@@ -8,7 +8,9 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
+#include "Misc/NotNull.h"
 #include "Misc/UEOps.h"
+#include "Templates/CopyQualifiersFromTo.h"
 #include "Templates/Invoke.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/ElementType.h"
@@ -41,11 +43,37 @@ namespace UE::Core::ArrayView::Private
 		return reinterpret_cast<typename TContainerElementTypeCompatibility<NaturalElementType>::ReinterpretType*>(NaturalPtr);
 	}
 
+#if UE_ENABLE_NOTNULL_WRAPPER
+	template <typename T, typename QualifiedT = T>
+	struct TNotNullUnwrapper
+	{
+		static constexpr bool bIsNotNull = false;
+
+		using UnwrappedType = QualifiedT;
+	};
+	template <typename T, typename QualifiedT>
+	struct TNotNullUnwrapper<TNotNull<T>, QualifiedT>
+	{
+		static constexpr bool bIsNotNull = true;
+
+		using UnwrappedType = TCopyQualifiersFromTo_T<QualifiedT, T>;
+	};
+
+	template <typename T, typename QualifiedT> struct TNotNullUnwrapper<const          T, QualifiedT> : TNotNullUnwrapper<T, QualifiedT> {};
+	template <typename T, typename QualifiedT> struct TNotNullUnwrapper<      volatile T, QualifiedT> : TNotNullUnwrapper<T, QualifiedT> {};
+	template <typename T, typename QualifiedT> struct TNotNullUnwrapper<const volatile T, QualifiedT> : TNotNullUnwrapper<T, QualifiedT> {};
+#endif
+
 	/**
-	 * Trait testing whether a type is compatible with the view type
+	 * Struct which tests if a range element type is bindable to a view element type, and some associated functions for getting a bound
+	 * pointer from a source range or pointer.
 	 */
-	template <typename RangeElementType, typename ElementType>
-	struct TIsCompatibleElementType
+	template <typename RangeElementType, typename ElementType
+#if UE_ENABLE_NOTNULL_WRAPPER
+		, bool bIsTNotNullReinterpret = TNotNullUnwrapper<RangeElementType>::bIsNotNull
+#endif
+	>
+	struct TIsBindableElementType
 	{
 		static constexpr bool Value = TIsCompatibleElementType_V<RangeElementType, ElementType>;
 
@@ -54,7 +82,53 @@ namespace UE::Core::ArrayView::Private
 		{
 			return GetDataHelper(Forward<T>(Arg));
 		}
+
+		UE_REWRITE static constexpr ElementType* GetDataPtr(RangeElementType* Ptr)
+		{
+			return Ptr;
+		}
 	};
+#if UE_ENABLE_NOTNULL_WRAPPER
+	// This handles TNotNull for view types by unwrapping them first, so that these use cases are supported:
+	//
+	// TRangeOf<TNotNull<T*>> -> TArrayView<TNotNull<T*>>            // regular view behavior
+	// TRangeOf<TNotNull<T*>> -> TConstArrayView<TNotNull<const T*>> // allowed, but see the equivalent TArrayView case below
+	// TRangeOf<TNotNull<T*>> -> TConstArrayView<T*>                 // allowed, but see the equivalent TArrayView case below
+	// TRangeOf<TNotNull<T*>> -> TConstArrayView<const T*>           // allowed - both adding const and removing TNotNull
+	//
+	// Incompatible bindings are still rejected in the same way as if TNotNull was not present:
+	//
+	// TRangeOf<TNotNull<const T*>> -> TArrayView<TNotNull<T*>>       // loses const
+	// TRangeOf<TNotNull<Derived*>> -> TArrayView<TNotNull<Base*>>    // a thunk might be required to cast from Derived* -> Base* - disallowed in general
+	// TRangeOf<TNotNull<T*>>       -> TArrayView<TNotNull<const T*>> // would allow a const int* to be assigned into a int* container via the view - const-incorrect
+	//
+	// These are also not supported when UE_ENABLE_NOTNULL_WRAPPER is enabled:
+	//
+	// TRangeOf<T>            -> TArrayView<TNotNull<T>> // would require an O(N) validation of every nullable - bad when views are expected to be constructed in O(1)
+	// TRangeOf<TNotNull<T*>> -> TArrayView<T*>          // would allow a maybe-null nullable to be assigned into a not-null container via the view without being trapped - TNotNull-incorrect
+	template <typename RangeElementType, typename ElementType>
+	struct TIsBindableElementType<RangeElementType, ElementType, true> : TIsBindableElementType<typename TNotNullUnwrapper<RangeElementType>::UnwrappedType, typename TNotNullUnwrapper<ElementType>::UnwrappedType>
+	{
+	private:
+		using Super = TIsBindableElementType<typename TNotNullUnwrapper<RangeElementType>::UnwrappedType, typename TNotNullUnwrapper<ElementType>::UnwrappedType>;
+
+	public:
+		// This extra test handles the extra allowed special cases above - a const view of regular nullables over a range of not-null nullables is allowed
+		static constexpr bool Value = Super::Value && (std::is_const_v<ElementType> || TNotNullUnwrapper<ElementType>::bIsNotNull);
+
+		template <typename RangeType>
+		static constexpr ElementType* GetData(RangeType&& Range)
+		{
+			auto* Result = Super::GetData(Forward<RangeType>(Range));
+			return GetDataPtr(Result);
+		}
+
+		UE_REWRITE static constexpr ElementType* GetDataPtr(RangeElementType* Ptr)
+		{
+			return (ElementType*)Ptr;
+		}
+	};
+#endif
 
 	/**
 	 * Trait testing whether a type is reinterpretable in a way that permits use with the view type
@@ -151,7 +225,7 @@ public:
 
 private:
 	template <typename RangeType>
-	using TIsCompatibleRangeType = UE::Core::ArrayView::Private::TIsCompatibleElementType<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
+	using TIsBindableRangeType = UE::Core::ArrayView::Private::TIsBindableElementType<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
 
 	template <typename RangeType>
 	using TIsReinterpretableRangeType = UE::Core::ArrayView::Private::TIsReinterpretableElementType<std::remove_pointer_t<decltype(GetData(DeclVal<RangeType&>()))>, ElementType>;
@@ -169,7 +243,7 @@ public:
 			TAnd<
 				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
 				TOr<
-					TIsCompatibleRangeType<OtherRangeType>,
+					TIsBindableRangeType<OtherRangeType>,
 					TIsReinterpretableRangeType<OtherRangeType>
 				>
 			>::Value &&
@@ -179,8 +253,8 @@ public:
 	>
 	[[nodiscard]] constexpr TArrayView(OtherRangeType&& Other)
 		: DataPtr(std::conditional_t<
-						TIsCompatibleRangeType<OtherRangeType>::Value,
-						TIsCompatibleRangeType<OtherRangeType>,
+						TIsBindableRangeType<OtherRangeType>::Value,
+						TIsBindableRangeType<OtherRangeType>,
 						TIsReinterpretableRangeType<OtherRangeType>
 					>::GetData(Forward<OtherRangeType>(Other)))
 	{
@@ -202,7 +276,7 @@ public:
 			TAnd<
 				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
 				TOr<
-					TIsCompatibleRangeType<OtherRangeType>,
+					TIsBindableRangeType<OtherRangeType>,
 					TIsReinterpretableRangeType<OtherRangeType>
 				>
 			>::Value &&
@@ -211,8 +285,8 @@ public:
 	>
 	[[nodiscard]] constexpr TArrayView(OtherRangeType&& Other UE_LIFETIMEBOUND)
 		: DataPtr(std::conditional_t<
-			TIsCompatibleRangeType<OtherRangeType>::Value,
-			TIsCompatibleRangeType<OtherRangeType>,
+			TIsBindableRangeType<OtherRangeType>::Value,
+			TIsBindableRangeType<OtherRangeType>,
 			TIsReinterpretableRangeType<OtherRangeType>
 		>::GetData(Forward<OtherRangeType>(Other)))
 	{
@@ -237,10 +311,10 @@ public:
 	 */
 	template <
 		typename OtherElementType
-		UE_REQUIRES(UE::Core::ArrayView::Private::TIsCompatibleElementType_V<OtherElementType, ElementType>)
+		UE_REQUIRES(UE::Core::ArrayView::Private::TIsBindableElementType<OtherElementType, ElementType>::Value)
 	>
 	[[nodiscard]] constexpr TArrayView(OtherElementType* InData UE_LIFETIMEBOUND, SizeType InCount)
-		: DataPtr(InData)
+		: DataPtr(UE::Core::ArrayView::Private::TIsBindableElementType<OtherElementType, ElementType>::GetDataPtr(InData))
 		, ArrayNum(InCount)
 	{
 		check(ArrayNum >= 0);
@@ -267,7 +341,7 @@ public:
 	 * constructed temporary, because UE_LIFETIMEBOUND isn't transitive across implicit construction.
 	 */
 
-	 /**
+	/**
 	 * Assign from another range
 	 *
 	 * @param Other The source range to copy
@@ -279,7 +353,7 @@ public:
 			TAnd<
 				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
 				TOr<
-					TIsCompatibleRangeType<OtherRangeType>,
+					TIsBindableRangeType<OtherRangeType>,
 					TIsReinterpretableRangeType<OtherRangeType>
 				>
 			>::Value &&
@@ -298,7 +372,7 @@ public:
 			TAnd<
 				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
 				TOr<
-					TIsCompatibleRangeType<OtherRangeType>,
+					TIsBindableRangeType<OtherRangeType>,
 					TIsReinterpretableRangeType<OtherRangeType>
 				>
 			>::Value &&

@@ -6,7 +6,6 @@
 #include "DataStorage/Handles.h"
 #include "Containers/Array.h"
 #include "Elements/Framework/TypedElementHandle.h"
-#include "Misc/NotNull.h" // UE_ENABLE_NOTNULL_WRAPPER
 #include "Settings/LevelEditorMiscSettings.h"
 #include "Templates/Function.h" // TFunctionRef
 #include "UObject/OverridableManager.h"
@@ -252,16 +251,6 @@ namespace UE::SceneGraphEditorUtil
 		UTypedElementSelectionSet& SelectionSet,
 		TConstArrayView<TNotNull<const verse::entity*>> EntitiesIn,
 		const FTypedElementSelectionOptions& SelectionOptions);
-
-	//~ Currently need this wrapped in an #if because TArrayView<const TNotNull<const T*>> isn't constructible from 
-	//~  TArray<TNotNull<T*>>, but TArrayView<const T* const> (which it becomes without UE_ENABLE_NOTNULL_WRAPPER)
-	//~  is constructible from TArray<T*>, causing an ambiguous call error.
-#if UE_ENABLE_NOTNULL_WRAPPER
-	void DeselectIncludingChildren(
-		UTypedElementSelectionSet& SelectionSet,
-		TConstArrayView<TNotNull<verse::entity*>> EntitiesIn,
-		const FTypedElementSelectionOptions& SelectionOptions);
-#endif //UE_ENABLE_NOTNULL_WRAPPER
 
 	/**
 	 * Creates a IAssetReferenceFilter for the given entity that can be used to determine if the entity should be allowed to reference another entity or component.
