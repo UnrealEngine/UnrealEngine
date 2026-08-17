@@ -6,6 +6,7 @@
 #include "Algo/RemoveIf.h"
 
 #include "Assets/AssetTypes.h"
+#include "AsyncPreloadStallSimulatorInternal.h"
 
 #include "Entity.h"
 #include "EntityReplicationSupport.h"
@@ -475,6 +476,20 @@ bool replication_component::PreloadAllAssets()
 		}
 	});
 
+#if WITH_REPLICATION_COMPONENT_ASYNC_STALL_DEBUG
+	if (UE::SceneGraphUtil::Private::ShouldStallPreload(Entity.Get()))
+	{
+		UE::SceneGraphUtil::Private::RunStalledPreload(Entity.Get(), {}, EntityFinishedLoadingCallback, [this](const verse::Assets::FPreloadAssetsAsyncDelegate& HeldCallback)
+		{
+			return UE::SceneGraphAPI::PreloadEntityNative(Entity.Get(), HeldCallback);
+		});
+
+		bRunningAsyncLoadRequests = true;
+		UE_LOGF(LogNetEntity, Verbose, "replication_component::PreloadAllAssets entity: %ls preload completion is held by FAsyncPreloadStallSimulator", *GetNameSafe(Entity));
+		return true;
+	}
+#endif // WITH_REPLICATION_COMPONENT_ASYNC_STALL_DEBUG
+
 	bRunningAsyncLoadRequests = UE::SceneGraphAPI::PreloadEntityNative(Entity.Get(), EntityFinishedLoadingCallback);
 	UE_LOGF(LogNetEntity, Verbose, "replication_component::PreloadAllAssets entity: %ls %ls preload assets", *GetNameSafe(Entity), bRunningAsyncLoadRequests ? TEXT("is") : TEXT("is not"));
 
@@ -604,12 +619,25 @@ bool replication_component::PreloadComponentsAssets(TArrayView<const TNotNull<co
 		verse::Assets::CollectReferencedAssets(Component, AssetsToPreload);
 	}
 
+#if WITH_REPLICATION_COMPONENT_ASYNC_STALL_DEBUG
+	if (UE::SceneGraphUtil::Private::ShouldStallPreload(Entity.Get(), Components))
+	{
+		UE::SceneGraphUtil::Private::RunStalledPreload(Entity.Get(), Components, FinishedLoadingCallback, [&AssetsToPreload](const verse::Assets::FPreloadAssetsAsyncDelegate& HeldCallback)
+		{
+			return !AssetsToPreload.IsEmpty() && verse::Assets::PreloadAssets(AssetsToPreload, HeldCallback);
+		});
+
+		UE_LOGF(LogNetEntity, Verbose, "replication_component::PreloadComponentsAssets entity: %ls preload completion is held by FAsyncPreloadStallSimulator", *GetNameSafe(Entity));
+		return true;
+	}
+#endif // WITH_REPLICATION_COMPONENT_ASYNC_STALL_DEBUG
+
 	if (AssetsToPreload.IsEmpty())
 	{
 		// We have no preloading to do, tell the caller by returning false
 		return false;
 	}
-	
+
 
 	return verse::Assets::PreloadAssets(AssetsToPreload, FinishedLoadingCallback);
 }
