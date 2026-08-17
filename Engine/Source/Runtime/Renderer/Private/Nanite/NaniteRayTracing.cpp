@@ -304,8 +304,11 @@ DECLARE_FLOAT_COUNTER_STAT(TEXT("CLAS Quality Scale"), STAT_NaniteRayTracingCLAS
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Builds"), STAT_NaniteRayTracingBLASBuilds, STATGROUP_NaniteRayTracing);
 
-static const uint32 GMinAuxiliaryBufferEntries = 4 * 1024 * 1024; // buffer size will be 16MB
-static const uint32 GDisabledMinAuxiliaryBufferEntries = 8; // used when Nanite Ray Tracing is not enabled
+static constexpr uint32 GMinAuxiliaryBufferEntries = 4 * 1024 * 1024; // buffer size will be 16MB
+static constexpr uint32 GDisabledMinAuxiliaryBufferEntries = 8; // used when Nanite Ray Tracing is not enabled
+
+static constexpr uint32 GResourceLimitSizeMB = 2 * 1024;
+static constexpr uint32 GResourceLimitSize = GResourceLimitSizeMB * 1024 * 1024;
 
 namespace Nanite
 {
@@ -685,12 +688,10 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, NumCutRequests)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddressesBuffer)
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC>, RWBLASBuildBuffer)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheMetadata>, BLASCacheMetadata)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASCountBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
 			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 			SHADER_PARAMETER(float, CacheRelativeErrorTolerance)
@@ -757,11 +758,10 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
 			SHADER_PARAMETER(uint32, UseReferenceErrors)
 
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC>, RWBLASBuildDescs)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWCLASAddresses)
 			SHADER_PARAMETER(uint32, MaxCLASAddresses)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASDataBuffer)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASClusterCounts)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS); // don't need cluster permutation
@@ -787,6 +787,52 @@ namespace Nanite
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingGeometryClusterCutTraversalCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "HierarchyTraversalCS", SF_Compute);
 
+	class FNaniteRayTracingCompactBLASBuildsCS : public FNaniteGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingCompactBLASBuildsCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingCompactBLASBuildsCS, FNaniteGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGeometryClusterCutRequest>, CutRequests)
+			SHADER_PARAMETER(uint32, NumCutRequests)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddressesBuffer)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, BLASClusterCounts)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASCountBuffer)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC>, RWBLASBuildBuffer)
+
+			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
+		END_SHADER_PARAMETER_STRUCT()
+
+		class FGenerateStatsDim : SHADER_PERMUTATION_BOOL("NANITERT_GENERATE_STATS");
+		using FPermutationDomain = TShaderPermutationDomain<FGenerateStatsDim>;
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
+			{
+				return false;
+			}
+
+			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingCompactBLASBuildsCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "CompactBLASBuildsCS", SF_Compute);
+
 	class FNaniteRayTracingAllocateBLASCS : public FNaniteGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingAllocateBLASCS);
@@ -806,12 +852,12 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWDstAddresses)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGeometryClusterCutRequest>, CutRequests)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASCacheRequest)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRayTracingASCacheMetadata>, RWBLASCacheMetadata)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
 			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
@@ -1253,7 +1299,7 @@ namespace Nanite
 			Data->SegmentMapping = MeshInfo.SegmentMapping;
 			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
 			Data->NumAssemblyTransforms = MeshInfo.NumAssemblyTransforms;
-			Data->BLASDataOffset = BLASDataAllocator.Allocate(1);
+			Data->BLASDataOffset = BLASDataAllocator.Allocate(Data->GetNumBLAS());
 			Data->DebugName = MeshInfo.DebugName;
 
 			Data->NumResidentClusters = 0;
@@ -1944,7 +1990,11 @@ namespace Nanite
 							const FInternalData* Data = Geometries[*GeometryId];
 							if (Data->BLASDataOffset != INDEX_NONE)
 							{
-								BLASCache->InvalidateEntry(Data->BLASDataOffset);
+								const uint32 NumBLAS = Data->GetNumBLAS();
+								for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
+								{
+									BLASCache->InvalidateEntry(Data->BLASDataOffset + BLASIndex);
+								}
 							}
 						}
 					}
@@ -1998,14 +2048,18 @@ namespace Nanite
 
 					if (Data->BLASDataOffset != INDEX_NONE)
 					{
-						// Invalidate the cache slot before freeing them so a later geometry that reuses this BLAS data range
+						// Invalidate the cache slots before freeing them so a later geometry that reuses this BLAS data range
 						// cannot pick up a stale (false) cache hit on its first frame.
 						if (BLASCache)
 						{
-							BLASCache->InvalidateEntry(Data->BLASDataOffset);
+							const uint32 NumBLAS = Data->GetNumBLAS();
+							for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
+							{
+								BLASCache->InvalidateEntry(Data->BLASDataOffset + BLASIndex);
+							}
 						}
 
-						BLASDataAllocator.Free(Data->BLASDataOffset, 1);
+						BLASDataAllocator.Free(Data->BLASDataOffset, Data->GetNumBLAS());
 					}
 
 					if (Data->SegmentMappingOffset != INDEX_NONE)
@@ -2401,7 +2455,7 @@ namespace Nanite
 	void FRayTracingManager::ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder)
 	{
 		// D3D12 limits resources to 2048MB.
-		const uint32 CLASBufferSizeMB = FMath::Clamp(CVarNaniteRayTracingCLASBufferSizeMB.GetValueOnRenderThread(), 16, 2048);
+		const uint32 CLASBufferSizeMB = FMath::Clamp(CVarNaniteRayTracingCLASBufferSizeMB.GetValueOnRenderThread(), 16, GResourceLimitSizeMB);
 		const uint32 CLASBufferSize = CLASBufferSizeMB * 1024 * 1024;
 
 		FRDGBufferDesc CLASBufferDesc;
@@ -3614,32 +3668,48 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-		// BLAS update is requested for every geometry each frame since reference error changes dynamically.
-		// Update might be skipped in InitQueueCS if the BLAS cache already has a version within GNaniteRayTracingBLASCacheRelativeErrorTolerance of the current reference error
+		auto GetMaxEmittedClusters = [](const FInternalData& Data) -> uint32
+			{
+				// One BLAS per part (base + one per assembly transform); conservatively bound each part by the
+				// full resident cluster count. Must match the per-part CLAS address slices reserved below.
+				// TODO: Investigate a more conservative NumCLAS for assemblies.
+				return Data.GetNumBLAS() * Data.NumResidentClustersUpdate;
+			};
 
 		uint32 MaxCLASPerBLASCount = 0;
 		uint32 MaxTotalCLASCount = 0;
+		uint32 TotalBLAS = 0;
 
 		for (FInternalData* Data : Geometries)
 		{
 			check(Data->NumResidentClustersUpdate > 0);
 
-			const uint32 MaxEmittedClusters = Data->NumResidentClustersUpdate;
+			const uint32 MaxEmittedClusters = GetMaxEmittedClusters(*Data);
 
-			MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxEmittedClusters);
+			MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, Data->NumResidentClustersUpdate);
 			MaxTotalCLASCount += MaxEmittedClusters;
+
+			// One BLAS build slot (and one cut request) per assembly part.
+			TotalBLAS += Data->GetNumBLAS();
 		}
 
 		FRDGBufferDesc CLASAddressesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(GPU_VIRTUAL_ADDRESS), MaxTotalCLASCount);
 		FRDGBufferRef CLASAddressesBuffer = GraphBuilder.CreateBuffer(CLASAddressesBufferDesc, TEXT("NaniteRayTracing.CLASAddressesBuffer"));
 
-		FRDGBufferDesc BLASBuildBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC), Geometries.Num());
+		FRDGBufferDesc BLASBuildBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC), TotalBLAS);
 		FRDGBufferRef BLASBuildBuffer = GraphBuilder.CreateBuffer(BLASBuildBufferDesc, TEXT("NaniteRayTracing.BLASBuildBuffer"));
 
 		FRDGBufferDesc BLASCountBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1);
 		FRDGBufferRef BLASCountBuffer = GraphBuilder.CreateBuffer(BLASCountBufferDesc, TEXT("NaniteRayTracing.BLASCountBuffer"));
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASCountBuffer), 0u);
+
+		// One cluster counter per cut request.
+		// ProcessCluster accumulates into it during the cut and CompactBLASBuildsCS turns the non-zero counts into compacted BLAS build descriptors afterwards.
+		FRDGBufferDesc BLASClusterCountBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TotalBLAS);
+		FRDGBufferRef BLASClusterCountBuffer = GraphBuilder.CreateBuffer(BLASClusterCountBufferDesc, TEXT("NaniteRayTracing.BLASClusterCountBuffer"));
+
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASClusterCountBuffer), 0u);
 
 		FRDGBufferRef ReferenceErrorsBufferRDG = ReferenceErrorsBuffer ? GraphBuilder.RegisterExternalBuffer(ReferenceErrorsBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 
@@ -3652,26 +3722,37 @@ namespace Nanite
 		uint32 NumRequests = 0;
 
 		{
-			FRDGUploadData<FGeometryClusterCutRequest> UploadData(GraphBuilder, Geometries.Num());
+			// One cut request per assembly part.
+			// Each request records its geometry's base (part 0) BLAS data index so InitQueueCS can look up the base part's cache state from any part.
+			FRDGUploadData<FGeometryClusterCutRequest> UploadData(GraphBuilder, TotalBLAS);
 
 			uint32 BaseAddressIndex = 0;
 
 			for (FInternalData* Data : Geometries)
 			{
-				// Must match the per-geometry bound used to size CLASAddressesBuffer above,
-				// otherwise an assembly instanced clusters overrun into the next geometry's address slice.
-				const uint32 MaxEmittedClusters = Data->NumResidentClustersUpdate;
+				const uint32 NumBLAS = Data->GetNumBLAS();
 
-				FGeometryClusterCutRequest& Request = UploadData[NumRequests];
-				Request.HierarchyOffset = Data->HierarchyOffset;
-				Request.BaseAddressIndex = BaseAddressIndex;
-				Request.BLASDataIndex = Data->BLASDataOffset;
-				Request.RuntimeResourceID = Data->RuntimeResourceID;
-				Request.MaxClusters = MaxEmittedClusters;
+				for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
+				{
+					// Each part reserves NumResidentClustersUpdate CLAS address slots.
+					// Summed over all parts this matches the per-geometry MaxEmittedClusters bound used to size CLASAddressesBuffer,
+					// so a part's clusters never overrun into another part's or geometry's address slice.
+					FGeometryClusterCutRequest& Request = UploadData[NumRequests];
+					Request.HierarchyOffset = Data->HierarchyOffset;
+					Request.BaseAddressIndex = BaseAddressIndex;
+					Request.BLASDataIndex = Data->BLASDataOffset + BLASIndex;
+					Request.BaseBLASDataIndex = Data->BLASDataOffset;
+					Request.RuntimeResourceID = Data->RuntimeResourceID;
+					Request.MaxClusters = Data->NumResidentClustersUpdate;
+					Request.NumBLAS = NumBLAS;
 
-				BaseAddressIndex += MaxEmittedClusters;
-				++NumRequests;
+					BaseAddressIndex += Data->NumResidentClustersUpdate;
+					++NumRequests;
+				}
 			}
+
+			check(NumRequests == TotalBLAS);
+			check(NumRequests < (1ull << NANITE_RAYTRACING_CUT_REQUEST_INDEX_BITS) - 1);
 
 			RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.GeometryClusterCutRequestBuffer"), UploadData);
 		}
@@ -3707,7 +3788,7 @@ namespace Nanite
 		FRDGBufferRef ResourceAddressesBufferRDG = GraphBuilder.RegisterExternalBuffer(BLASResourceAddressesBuffer);
 
 		FRayTracingClusterOperationInitializer BLASOpInitializer = {};
-		BLASOpInitializer.MaxResultCount = Geometries.Num();
+		BLASOpInitializer.MaxResultCount = TotalBLAS;
 		BLASOpInitializer.Type = ERayTracingClusterOperationType::BLAS_BUILD;
 		BLASOpInitializer.Mode = ERayTracingClusterOperationMode::IMPLICIT_DESTINATIONS;
 		BLASOpInitializer.Flags = ERayTracingClusterOperationFlags::FAST_TRACE;
@@ -3715,6 +3796,9 @@ namespace Nanite
 		BLASOpInitializer.Operation.BLAS.MaxTotalCLASCount = MaxTotalCLASCount;
 
 		FRayTracingClusterOperationSize BLASOpSize = RHICalcRayTracingClusterOperationSize(BLASOpInitializer);
+		// TODO: properly handle this
+		check(BLASOpSize.ResultMaxSizeInBytes < GResourceLimitSize);
+		check(BLASOpSize.ScratchSizeInBytes < GResourceLimitSize);
 
 		check(StreamOutBuffers);
 		StreamOutBuffers->RequestScratch(GraphBuilder, BLASOpSize.ScratchSizeInBytes);
@@ -3768,12 +3852,10 @@ namespace Nanite
 			PassParameters->NumCutRequests = NumRequests;
 
 			PassParameters->ResourceAddressesBuffer = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
-			PassParameters->RWBLASBuildBuffer = GraphBuilder.CreateUAV(BLASBuildBuffer);
 
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
 			PassParameters->BLASCacheMetadata = GraphBuilder.CreateSRV(BLASCacheMetadataBufferRDG);
 			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
-			PassParameters->RWBLASCountBuffer = GraphBuilder.CreateUAV(BLASCountBuffer);
 
 			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
 			PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
@@ -3861,11 +3943,9 @@ namespace Nanite
 				PassParameters->PageDataBuffer = GraphBuilder.CreateSRV(PageDataBufferRDG);
 				PassParameters->CLASDataBuffer = GraphBuilder.CreateSRV(CLASDataBufferRDG);
 
-				PassParameters->RWBLASBuildDescs = GraphBuilder.CreateUAV(BLASBuildBuffer);
 				PassParameters->RWCLASAddresses = GraphBuilder.CreateUAV(CLASAddressesBuffer);
 				PassParameters->MaxCLASAddresses = MaxTotalCLASCount;
-
-				PassParameters->BLASDataBuffer = GraphBuilder.CreateSRV(BLASDataBufferRDG);
+				PassParameters->RWBLASClusterCounts = GraphBuilder.CreateUAV(BLASClusterCountBuffer);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -3878,11 +3958,36 @@ namespace Nanite
 			}
 		}
 
+		// The cut is complete, so hand out compacted build slots to the requests that actually emitted clusters.
+		// Requests with no clusters get no build slot, and therefore no BLAS build, staging allocation or cache request.
 		{
-			FRDGBufferDesc BLASSizesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), Geometries.Num());
+			FNaniteRayTracingCompactBLASBuildsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingCompactBLASBuildsCS::FParameters>();
+			PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
+			PassParameters->NumCutRequests = NumRequests;
+
+			PassParameters->ResourceAddressesBuffer = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
+			PassParameters->BLASClusterCounts = GraphBuilder.CreateSRV(BLASClusterCountBuffer);
+
+			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
+			PassParameters->RWBLASCountBuffer = GraphBuilder.CreateUAV(BLASCountBuffer);
+			PassParameters->RWBLASBuildBuffer = GraphBuilder.CreateUAV(BLASBuildBuffer);
+
+			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
+
+			FNaniteRayTracingCompactBLASBuildsCS::FPermutationDomain PermutationVector;
+			SetStatsArgsAndPermutation<FNaniteRayTracingCompactBLASBuildsCS>(StatsBufferUAV, PassParameters, PermutationVector);
+
+			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingCompactBLASBuildsCS>(PermutationVector);
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FNaniteRayTracingCompactBLASBuildsCS::ThreadGroupSize);
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::CompactBLASBuilds"), ComputeShader, PassParameters, GroupCount);
+		}
+
+		{
+			FRDGBufferDesc BLASSizesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TotalBLAS);
 			FRDGBufferRef BLASSizesBuffer = GraphBuilder.CreateBuffer(BLASSizesBufferDesc, TEXT("NaniteRayTracing.BLASSizesBuffer"));
 
-			FRDGBufferDesc BLASAddressesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(GPU_VIRTUAL_ADDRESS), Geometries.Num());
+			FRDGBufferDesc BLASAddressesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(GPU_VIRTUAL_ADDRESS), TotalBLAS);
 			FRDGBufferRef BLASAddressesBuffer = GraphBuilder.CreateBuffer(BLASAddressesBufferDesc, TEXT("NaniteRayTracing.BLASAddressesBuffer"));
 
 			{
@@ -3920,7 +4025,7 @@ namespace Nanite
 			FRDGBufferRef MoveCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("NaniteRayTracing.BLAS.MoveCountBuffer"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MoveCountBuffer), 0);
 
-			FRDGBufferDesc AddressesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(GPU_VIRTUAL_ADDRESS), Geometries.Num());
+			FRDGBufferDesc AddressesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(GPU_VIRTUAL_ADDRESS), TotalBLAS);
 			FRDGBufferRef SrcAddressesBuffer = GraphBuilder.CreateBuffer(AddressesBufferDesc, TEXT("NaniteRayTracing.BLAS.SrcAddressesBuffer"));
 			FRDGBufferRef DstAddressesBuffer = GraphBuilder.CreateBuffer(AddressesBufferDesc, TEXT("NaniteRayTracing.BLAS.DstAddressesBuffer"));
 
@@ -3928,25 +4033,25 @@ namespace Nanite
 				FNaniteRayTracingAllocateBLASCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingAllocateBLASCS::FParameters>();
 				PassParameters->BLASSizes = GraphBuilder.CreateSRV(BLASSizesBuffer);
 				PassParameters->BLASAddresses = GraphBuilder.CreateSRV(BLASAddressesBuffer);
-				PassParameters->NumBLAS = Geometries.Num();
+				PassParameters->NumBLAS = TotalBLAS;
 				PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 				PassParameters->BLASAlignment = GRHIGlobals.RayTracing.AccelerationStructureAlignment;
 				PassParameters->RWMoveCount = GraphBuilder.CreateUAV(MoveCountBuffer);
 				PassParameters->RWSrcAddresses = GraphBuilder.CreateUAV(SrcAddressesBuffer);
 				PassParameters->RWDstAddresses = GraphBuilder.CreateUAV(DstAddressesBuffer);
 				PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
+				PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
 				PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 				PassParameters->RWBLASCacheRequest = GraphBuilder.CreateUAV(BLASCacheRequestBuffer);
 				PassParameters->RWBLASCacheMetadata = GraphBuilder.CreateUAV(BLASCacheMetadataBufferRDG);
 				PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
-				PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
 				PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 
 				FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
 				SetStatsArgsAndPermutation<FNaniteRayTracingAllocateBLASCS>(StatsBufferUAV, PassParameters, PermutationVector);
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAllocateBLASCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(Geometries.Num(), FNaniteRayTracingAllocateBLASCS::ThreadGroupSize);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(TotalBLAS, FNaniteRayTracingAllocateBLASCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AllocateBLAS"), ComputeShader, PassParameters, GroupCount);
 
@@ -3959,7 +4064,7 @@ namespace Nanite
 			// Move cache-bound BLASes from staging to cache buffer
 			{
 				FRayTracingClusterOperationInitializer MoveOpInitializer = {};
-				MoveOpInitializer.MaxResultCount = Geometries.Num();
+				MoveOpInitializer.MaxResultCount = TotalBLAS;
 				MoveOpInitializer.Type = ERayTracingClusterOperationType::MOVE;
 				MoveOpInitializer.Mode = ERayTracingClusterOperationMode::EXPLICIT_DESTINATIONS;
 				MoveOpInitializer.Flags = ERayTracingClusterOperationFlags::NONE;
@@ -3996,7 +4101,7 @@ namespace Nanite
 					});
 			}
 
-			INC_DWORD_STAT_BY(STAT_NaniteRayTracingBLASBuilds, Geometries.Num());
+			INC_DWORD_STAT_BY(STAT_NaniteRayTracingBLASBuilds, TotalBLAS);
 		}
 
 	}

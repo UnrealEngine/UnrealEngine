@@ -203,6 +203,11 @@ namespace Nanite
 
 			uint32 BLASDataOffset = INDEX_NONE;
 
+			// Number of BLAS build slots this geometry needs.
+			// Slot 0 is the base geometry (clusters with no assembly transform).
+			// Slots 1..NumAssemblyTransforms are the instanced parts.
+			uint32 GetNumBLAS() const { return 1u + NumAssemblyTransforms; }
+
 			// Offset to store in the primitive shader data.
 			uint32 GetPrimitiveShaderDataOffset() const
 			{
