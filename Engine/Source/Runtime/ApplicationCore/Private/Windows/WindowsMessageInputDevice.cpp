@@ -653,18 +653,26 @@ void FWindowsMessageInputDevice::ProcessKeyDown(WPARAM wParam, LPARAM lParam)
 		break;
 	case VK_CAPITAL:
 		WindowsApplication.SetModifierKeyState(FWindowsApplication::EModifierKey::CapsLock, (::GetKeyState(VK_CAPITAL) & 0x0001) != 0);
+		bIsRepeat = bRawKeyDown[VK_CAPITAL];
 		break;
 	default:
-		// No translation needed
+		// The previous-state bit is unreliable for keys pressed or released while the raw input keyboard
+		// was registered, since no legacy messages updated the queue state then: a still held key repeats
+		// as a fresh press, and a released key comes back as a repeat, dropping the press for consumers
+		// that ignore repeats. Report repeats from our own tracking instead, as the modifier cases above do.
+		if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+		{
+			bIsRepeat = bRawKeyDown[ActualKey];
+		}
 		break;
 	}
 
-	// A key still held when the raw input keyboard unregisters repeats with the previous-state bit clear,
-	// since no legacy messages updated the queue state while raw input was active. Trust our own tracking
-	// so the transition does not surface a second key press.
-	if ((ActualKey < UE_ARRAY_COUNT(bRawKeyDown)) && bRawKeyDown[ActualKey])
+	// Track the key before emitting it: the emission can process messages reentrantly (opening a screen can
+	// unregister high-precision mouse mode, which pumps the queue), and this key's release may be handled in
+	// there. Writing afterwards would clobber that with stale held state.
+	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
 	{
-		bIsRepeat = true;
+		bRawKeyDown[ActualKey] = true;
 	}
 
 	// Get the character code from the virtual key pressed. If 0, no translation from virtual key to character exists
@@ -673,11 +681,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MessageHandler->OnKeyDown(ActualKey, CharCode, bIsRepeat);
-
-	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
-	{
-		bRawKeyDown[ActualKey] = true;
-	}
 }
 
 void FWindowsMessageInputDevice::ProcessKeyUp(WPARAM wParam, LPARAM lParam)
@@ -736,17 +739,18 @@ void FWindowsMessageInputDevice::ProcessKeyUp(WPARAM wParam, LPARAM lParam)
 	// Get the character code from the virtual key pressed. If 0, no translation from virtual key to character exists
 	uint32 CharCode = ::MapVirtualKey(Win32Key, MAPVK_VK_TO_CHAR);
 
+	// Track the key before emitting it, mirroring ProcessKeyDown's reentrancy handling
+	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+	{
+		bRawKeyDown[ActualKey] = false;
+	}
+
 	// Key up events are never repeats
 	const bool bIsRepeat = false;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MessageHandler->OnKeyUp(ActualKey, CharCode, bIsRepeat);
-
-	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
-	{
-		bRawKeyDown[ActualKey] = false;
-	}
 }
 
 void FWindowsMessageInputDevice::ProcessMouseButtonMessage(uint32 msg, HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window)
@@ -1137,6 +1141,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (!bRawKeyDown[ActualKey])
 				{
+					// Track the key before emitting it, mirroring ProcessKeyDown's reentrancy handling
+					bRawKeyDown[ActualKey] = true;
+
 					MessageHandler->OnKeyDown(ActualKey, CharCode, false);
 
 					// Close the window for Alt+F4 (raw keyboard uses RIDEV_NOLEGACY, so there is no DefWindowProc to do this).
@@ -1152,10 +1159,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
+				bRawKeyDown[ActualKey] = false;
+
 				MessageHandler->OnKeyUp(ActualKey, CharCode, false);
 			}
-
-			bRawKeyDown[ActualKey] = bKeyDown;
 		}
 		else
 		{
