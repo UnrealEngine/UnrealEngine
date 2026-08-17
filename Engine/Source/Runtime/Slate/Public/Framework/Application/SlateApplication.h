@@ -137,7 +137,13 @@ public:
 	virtual TOptional<int32> GetUserIndexForPlatformUser(FPlatformUserId PlatformUser) const
 	{
 		// There is a 1:1 mapping of the platform user ID to a slate user index.
-		return PlatformUser.GetInternalId();
+		// An invalid platform user (e.g. from an input device that is no longer mapped to a user) has no
+		// slate user index.
+		if (PlatformUser.IsValid())
+		{
+			return PlatformUser.GetInternalId();
+		}
+		return TOptional<int32>();
 	}
 
 	virtual int32 GetUserIndexForController(int32 ControllerId) const { return ControllerId; }

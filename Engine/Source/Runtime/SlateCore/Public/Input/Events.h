@@ -1195,17 +1195,23 @@ public:
 
 	FMotionEvent(
 		const FInputDeviceId InDeviceId,
-		const FVector& InTilt, 
-		const FVector& InRotationRate, 
-		const FVector& InGravity, 
-		const FVector& InAcceleration
+		const FVector& InTilt,
+		const FVector& InRotationRate,
+		const FVector& InGravity,
+		const FVector& InAcceleration,
+		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	)
 		: FInputEvent(FModifierKeysState(), InDeviceId, false)
 		, Tilt(InTilt)
 		, RotationRate(InRotationRate)
 		, Gravity(InGravity)
 		, Acceleration(InAcceleration)
-	{ }
+	{
+		if (InOptionalSlateUserIndex.IsSet())
+		{
+			UserIndex = InOptionalSlateUserIndex.GetValue();
+		}
+	}
 
 public:
 

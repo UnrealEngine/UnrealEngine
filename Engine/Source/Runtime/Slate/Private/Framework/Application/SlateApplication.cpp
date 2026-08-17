@@ -4666,10 +4666,14 @@ TSharedRef<FSlateUser> FSlateApplication::RegisterNewUser(int32 UserIndex, bool 
 TSharedRef<FSlateUser> FSlateApplication::RegisterNewUser(FPlatformUserId PlatformUserId, bool bIsVirtual)
 {
 	int32 UserIndex = PlatformUserId.GetInternalId();
-	
+
 	// We tolerate no shenanigans with inappropriate arguments here
 	// New users must be registered at a valid non-negative index that is not already occupied by another user
-	check(UserIndex >= 0);
+	if (!ensureMsgf(UserIndex >= 0, TEXT("Attempted to register a Slate user at invalid index %d - falling back to the default user"), UserIndex))
+	{
+		UE_LOG(LogSlate, Error, TEXT("RegisterNewUser: invalid platform user index %d, routing to default user"), UserIndex);
+		return GetOrCreateUser(CursorUserIndex);
+	}
 	check(!Users.IsValidIndex(UserIndex) || !Users[UserIndex]);
 
 	TSharedPtr<ICursor> UserCursor;
@@ -7048,16 +7052,25 @@ void FSlateApplication::ShouldSimulateGesture(EGestureEvent Gesture, bool bEnabl
 
 bool FSlateApplication::OnMotionDetected(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId)
 {
-	FMotionEvent MotionEvent( 
-		InputDeviceId,
-		Tilt,
-		RotationRate,
-		Gravity,
-		Acceleration
-		);
-	ProcessMotionDetectedEvent(MotionEvent);
+	// A device can lose its platform user with events still in flight (e.g. a controller disconnecting),
+	// leaving no user to route those events to
+	TOptional<int32> UserIndex = GetUserIndexForInputDevice(InputDeviceId);
+	
+	if (UserIndex.IsSet())
+	{
+		FMotionEvent MotionEvent(
+			InputDeviceId,
+			Tilt,
+			RotationRate,
+			Gravity,
+			Acceleration,
+			UserIndex
+			);
+		ProcessMotionDetectedEvent(MotionEvent);
 
-	return true;
+		return true;
+	}
+	return false;
 }
 
 void FSlateApplication::ProcessMotionDetectedEvent( const FMotionEvent& MotionEvent )
