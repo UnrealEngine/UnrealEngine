@@ -3241,13 +3241,11 @@ public:
 
 	virtual bool IsIntrusiveOptionalValueSet(const void* Data) const 
 	{
-		checkSlow(!IsNative());
 		return GetPropertyValue(Data) != nullptr;
 	}
 
 	virtual void ClearIntrusiveOptionalValue(void* Data) const 
 	{
-		checkSlow(!IsNative());
 		ClearValue(Data);
 	}
 
