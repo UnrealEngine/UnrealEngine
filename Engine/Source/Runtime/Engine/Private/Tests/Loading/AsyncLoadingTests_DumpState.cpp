@@ -334,7 +334,9 @@ bool FLoadingTests_DumpState_StalledWithConcurrentCompletions::RunTest(const FSt
 			ProcessAsyncLoadingUntilComplete([]() { return false; }, 0.01);
 			FPlatformProcess::SleepNoStats(0.005f);
 		}
-		TestTrue(TEXT("The blocker package should be holding the loader stalled"), Scope.BlockerEntered.IsNotified());
+		TestTrue(TEXT("The blocker package should be holding the loader stalled"), Scope.BlockerEntered.IsNotified() 
+			|| !IsAsyncLoadingMultithreaded() // Cannot guarantee we are stalled if we aren't using the ALT
+		);
 
 		// Dump the stuck graph once, mirroring what the stall detector does.
 		Dump();
