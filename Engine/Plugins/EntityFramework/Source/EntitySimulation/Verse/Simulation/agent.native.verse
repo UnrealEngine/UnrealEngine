@@ -13,7 +13,7 @@ user<epic_internal><native> := class<epic_internal>(){}
 unique_net_id_internal<native> := struct<concrete>{}
 
 @hide_in_editor
-agent<native><public> := class<unique><internal>(entity):
+agent<native><public> := class<unique><epic_internal>(entity):
 
     User<native><epic_internal>:?user = false
 
