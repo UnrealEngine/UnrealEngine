@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Misc/FrameRate.h"
@@ -25,6 +26,12 @@ namespace UE::Learning
 	struct FFrameSet;
 	struct FFrameRangeSet;
 }
+
+/** Predicate used to filter individual UAnimNotify instances when constructing a set of Frames or FrameRanges */
+DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FAnimDatabaseAnimNotifyPredicate, const UAnimNotify*, Notify);
+
+/** Predicate used to filter individual UAnimNotifyState instances when constructing a set of Frames or FrameRanges */
+DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FAnimDatabaseAnimNotifyStatePredicate, const UAnimNotifyState*, State);
 
 /**
  * Represents a set of frames within a UAnimDatabase.
@@ -129,6 +136,21 @@ public:
 	/** Make a set of Frames from the times given by all the instances of the given AnimNotify class in the database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotify(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify);
+
+	/**
+	 * Make a set of Frames from the times given by all the instances of the given AnimNotify class in the database for which the given Predicate
+	 * returns true. The Predicate is called with the UAnimNotify object associated with each instance and only those frames for which it returns
+	 * true are included in the output.
+	 */
+	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const TFunctionRef<bool(const UAnimNotify* Notify)> Predicate);
+
+	/**
+	 * Make a set of Frames from the times given by all the instances of the given AnimNotify class in the database for which the given Predicate
+	 * delegate returns true. The Predicate is called with the UAnimNotify object associated with each instance and only those frames for which it
+	 * returns true are included in the output.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const FAnimDatabaseAnimNotifyPredicate Predicate);
 
 	/** Make a set of Frames from the times given by all the instances of AnimNotifies in the database that are on a track with the given name */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
@@ -559,6 +581,20 @@ public:
 	/** Make a set of FrameRanges with ranges specified by the given anim notify state */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyState(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State);
+
+	/**
+	 * Make a set of FrameRanges with ranges specified by the given anim notify state, filtered by the given Predicate. The Predicate is called with
+	 * the UAnimNotifyState object associated with each instance and only those ranges for which it returns true are included in the output.
+	 */
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyStateWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const TFunctionRef<bool(const UAnimNotifyState* State)> Predicate);
+
+	/**
+	 * Make a set of FrameRanges with ranges specified by the given anim notify state, filtered by the given Predicate delegate. The Predicate is
+	 * called with the UAnimNotifyState object associated with each instance and only those ranges for which it returns true are included in the
+	 * output.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotifyStateWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const FAnimDatabaseAnimNotifyStatePredicate Predicate);
 
 	/** Make a set of FrameRanges with ranges specified by when the given anim notify state is not active */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")

@@ -230,6 +230,13 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify);
 
+	return MakeFramesFromAnimNotifyWithPredicate(Database, FrameRanges, Notify, [](const UAnimNotify*) { return true; });
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const TFunctionRef<bool(const UAnimNotify* Notify)> Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithPredicate);
+
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotify: Database is nullptr.");
@@ -275,7 +282,7 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 		FramesToAdd.Reset();
 		for (const FAnimNotifyEventReference& AnimNotifyRef : SortedReferences)
 		{
-			if (AnimNotifyRef.GetNotify()->Notify && AnimNotifyRef.GetNotify()->Notify->IsA(Notify))
+			if (AnimNotifyRef.GetNotify()->Notify && AnimNotifyRef.GetNotify()->Notify->IsA(Notify) && Predicate(AnimNotifyRef.GetNotify()->Notify.Get()))
 			{
 				const int32 AnimNotifyStart = FMath::Clamp(
 					FMath::RoundToInt(AnimNotifyRef.GetNotify()->GetTime() * Database->GetFrameRate().AsDecimal()),
@@ -291,7 +298,7 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 					{
 						FramesToAdd.Add(AnimNotifyStart);
 					}
-					
+
 					PreviousFramesTime = AnimNotifyStart;
 				}
 			}
@@ -301,6 +308,20 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 	}
 
 	return Out;
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const FAnimDatabaseAnimNotifyPredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifyWithDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrames();
+	}
+
+	return MakeFramesFromAnimNotifyWithPredicate(Database, FrameRanges, Notify,
+		[&Predicate](const UAnimNotify* AnimNotify) { return Predicate.Execute(AnimNotify); });
 }
 
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrack(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName TrackName)
@@ -1992,6 +2013,13 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState);
 
+	return MakeFrameRangesFromAnimNotifyStateWithPredicate(Database, FrameRanges, State, [](const UAnimNotifyState*) { return true; });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const TFunctionRef<bool(const UAnimNotifyState* State)> Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithPredicate);
+
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimNotifyState: Database is nullptr.");
@@ -2040,7 +2068,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 		RangeLengthsToAdd.Reset();
 		for (const FAnimNotifyEventReference& AnimNotifyRef : SortedReferences)
 		{
-			if (AnimNotifyRef.GetNotify()->NotifyStateClass && AnimNotifyRef.GetNotify()->NotifyStateClass->IsA(State))
+			if (AnimNotifyRef.GetNotify()->NotifyStateClass && AnimNotifyRef.GetNotify()->NotifyStateClass->IsA(State) && Predicate(AnimNotifyRef.GetNotify()->NotifyStateClass.Get()))
 			{
 				int32 AnimNotifyStart = FMath::Clamp(
 					FMath::RoundToInt(AnimNotifyRef.GetNotify()->GetTime() * Database->GetFrameRate().AsDecimal()),
@@ -2078,13 +2106,27 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 	}
 
 	Tmp.Check();
-	
+
 	// Perform a final intersection since some of the added ranges might go outside the ranges of the input FrameRanges
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
 	UE::Learning::FrameRangeSet::Intersection(*Out.FrameRangeSet, *FrameRanges.FrameRangeSet, Tmp);
 
 	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const FAnimDatabaseAnimNotifyStatePredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimNotifyStateWithDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesFromAnimNotifyStateWithPredicate(Database, FrameRanges, State,
+		[&Predicate](const UAnimNotifyState* AnimNotifyState) { return Predicate.Execute(AnimNotifyState); });
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateNotActive(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State)
