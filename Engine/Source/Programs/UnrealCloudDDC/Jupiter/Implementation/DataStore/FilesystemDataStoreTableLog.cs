@@ -109,8 +109,8 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		return new FileInfo(path);
 	}*/
 
-	public async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-	{	
+	public async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
 		DirectoryInfo di = GetStateDirectory();
 
 		if (!di.Exists)
@@ -183,12 +183,33 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				yield break;
 			}
 
-			await foreach ((DataStorePartitionKey key, byte[] b) in streamReader.GetObjectBuffersAsync(cancellationToken))
+			// Driven manually rather than with await foreach so a segment that cannot be read costs only that segment -
+			// letting the throw escape aborts the whole replay, and since a cold load is all or nothing that leaves the
+			// partition empty but still marked hydrated. A yield return cannot sit inside a try/catch, hence the enumerator.
+			await using IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)> entries = streamReader.GetObjectBuffersAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+			while (true)
 			{
-				yield return (segmentId, key, b);
-			}
+				(DataStorePartitionKey Key, byte[] Payload) current;
+				try
+				{
+					if (!await entries.MoveNextAsync())
+					{
+						break;
+					}
 
-			await fs.DisposeAsync();
+					current = entries.Current;
+				}
+				catch (Exception e) when (e is InvalidStreamException or EndOfStreamException)
+				{
+					// EndOfStreamException is the zero length or truncated header case, which is not an
+					// InvalidStreamException and used to escape and fault the hydration permanently
+					_logger.LogWarning(e, "Skipping unreadable segment {Segment} of table {Type} {Keyspace} {Prefix}. The entries it held are lost from the replay", segmentId, _type, _keyspaceId, _prefix);
+					onSegmentSkipped?.Invoke(segmentId, e);
+					break;
+				}
+
+				yield return (segmentId, current.Key, current.Payload);
+			}
 		}
 	}
 

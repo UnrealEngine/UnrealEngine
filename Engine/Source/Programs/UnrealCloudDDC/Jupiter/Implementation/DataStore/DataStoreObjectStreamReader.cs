@@ -188,7 +188,9 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 					if (length > reader.RemainingMemory.Length)
 					{
 						// fewer bytes left then what the encoded payload length is, indicates the file was not flushed correctly or that we haven't read it all
-						throw new Exception($"Payload size was {length} but only had {reader.RemainingMemory.Length} in stream");
+						// Reported as an InvalidStreamException like every other corruption in here so that the replay can
+						// isolate this segment rather than having a plain Exception abort the whole log.
+						throw new InvalidStreamException($"Payload size was {length} but only had {reader.RemainingMemory.Length} in stream for keyspace {keyspaceId} type {type} prefix {prefix} for segment {segmentId}");
 					}
 
 					byte[] b = reader.ReadFixedLengthBytes(length).ToArray();

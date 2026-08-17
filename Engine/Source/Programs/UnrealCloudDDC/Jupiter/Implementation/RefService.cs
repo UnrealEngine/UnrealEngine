@@ -47,7 +47,16 @@ namespace Jupiter.Implementation
 			_cloudDDCSettings = cloudDDCSettings;
 		}
 
-		public async Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool consistentRead = false, bool doLastAccessTracking = true, CancellationToken cancellationToken = default)
+		public Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool consistentRead = false, bool doLastAccessTracking = true, CancellationToken cancellationToken = default)
+		{
+			return GetInternalAsync(ns, bucket, key, fields, consistentRead, doLastAccessTracking, throwOnIncompleteState: false, cancellationToken);
+		}
+
+		/// <summary>
+		/// Backs both GetAsync and ExistsAsync. throwOnIncompleteState is kept off the public interface because only
+		/// ExistsAsync - and through it only the blob GC - has any business asking for it.
+		/// </summary>
+		private async Task<(RefRecord, BlobContents?)> GetInternalAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields, bool consistentRead, bool doLastAccessTracking, bool throwOnIncompleteState, CancellationToken cancellationToken)
 		{
 			// if no field filtering is being used we assume everything is needed
 			IReferencesStore.FieldFlags flags = IReferencesStore.FieldFlags.All;
@@ -70,6 +79,11 @@ namespace Jupiter.Implementation
 			if (consistentRead)
 			{
 				opFlags |= IReferencesStore.OperationFlags.BypassCache;
+			}
+
+			if (throwOnIncompleteState)
+			{
+				opFlags |= IReferencesStore.OperationFlags.ThrowOnIncompleteState;
 			}
 
 			IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
@@ -295,11 +309,13 @@ namespace Jupiter.Implementation
 			return _referencesStore.DeleteBucketAsync(ns, bucket, cancellationToken);
 		}
 
-		public async Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
+		public async Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, bool throwOnIncompleteState = false, CancellationToken cancellationToken = default)
 		{
 			try
 			{
-				(RefRecord, BlobContents?) _ = await GetAsync(ns, bucket, key, new string[] { "name" }, doLastAccessTracking: false, consistentRead: true, cancellationToken: cancellationToken);
+				// the incomplete state exception is deliberately not caught below - the whole point is that the caller sees
+				// it rather than a false "does not exist"
+				(RefRecord, BlobContents?) _ = await GetInternalAsync(ns, bucket, key, new string[] { "name" }, consistentRead: true, doLastAccessTracking: false, throwOnIncompleteState: throwOnIncompleteState, cancellationToken: cancellationToken);
 			}
 			catch (NamespaceNotFoundException)
 			{

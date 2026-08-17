@@ -309,6 +309,132 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(second, entries[1].Segment);
 		}
 
+		[TestMethod]
+		public async Task CorruptSegmentIsSkippedAndTheSegmentsEitherSideSurviveAsync()
+		{
+			// One unreadable segment must cost only that segment. Before the replay isolated them, the exception escaped
+			// the whole enumeration, which - since a cold load is all or nothing - left the partition empty.
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId first = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId corrupt = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+			DataStoreSegmentId last = await WriteSegmentAsync(log, (MakeKey(2), MakePayload(2)));
+
+			CorruptSegmentHeader(log, corrupt);
+
+			List<(DataStoreSegmentId Segment, Exception Exception)> skipped = new List<(DataStoreSegmentId, Exception)>();
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, onSegmentSkipped: (segment, e) => skipped.Add((segment, e)));
+
+			Assert.AreEqual(2, entries.Count, "a single corrupt segment took the whole replay with it");
+			Assert.AreEqual(first, entries[0].Segment);
+			Assert.AreEqual(last, entries[1].Segment, "the replay stopped at the corrupt segment instead of carrying on past it");
+
+			Assert.AreEqual(1, skipped.Count, "the skipped segment was not reported");
+			Assert.AreEqual(corrupt, skipped[0].Segment);
+			Assert.IsNotNull(skipped[0].Exception);
+		}
+
+		[TestMethod]
+		public async Task ZeroLengthSegmentIsSkippedRatherThanFatalAsync()
+		{
+			// A zero length segment fails in the header read with an EndOfStreamException, which is not an
+			// InvalidStreamException - it used to escape the hydration entirely and fault it on every retry.
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId empty = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId good = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+
+			TruncateSegment(log, empty, 0);
+
+			List<(DataStoreSegmentId Segment, Exception Exception)> skipped = new List<(DataStoreSegmentId, Exception)>();
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, onSegmentSkipped: (segment, e) => skipped.Add((segment, e)));
+
+			Assert.AreEqual(1, entries.Count);
+			Assert.AreEqual(good, entries[0].Segment);
+			Assert.AreEqual(1, skipped.Count);
+			Assert.AreEqual(empty, skipped[0].Segment);
+		}
+
+		[TestMethod]
+		public async Task SegmentWithATruncatedHeaderIsSkippedAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId truncated = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId good = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+
+			// less than the 16 byte header, so the header read runs out of stream part way through
+			TruncateSegment(log, truncated, 8);
+
+			List<(DataStoreSegmentId Segment, Exception Exception)> skipped = new List<(DataStoreSegmentId, Exception)>();
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, onSegmentSkipped: (segment, e) => skipped.Add((segment, e)));
+
+			Assert.AreEqual(1, entries.Count);
+			Assert.AreEqual(good, entries[0].Segment);
+			Assert.AreEqual(1, skipped.Count);
+			Assert.AreEqual(truncated, skipped[0].Segment);
+		}
+
+		[TestMethod]
+		public async Task EverySegmentBeingUnreadableYieldsNothingAndReportsEachOneAsync()
+		{
+			// The empty result is the honest answer here, but it is indistinguishable from an empty partition - which is
+			// exactly why the skip count has to come back to the caller.
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId first = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId second = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+
+			CorruptSegmentHeader(log, first);
+			TruncateSegment(log, second, 0);
+
+			List<(DataStoreSegmentId Segment, Exception Exception)> skipped = new List<(DataStoreSegmentId, Exception)>();
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log, onSegmentSkipped: (segment, e) => skipped.Add((segment, e)));
+
+			Assert.AreEqual(0, entries.Count);
+			Assert.AreEqual(2, skipped.Count, "every unreadable segment has to be reported, not just the first");
+			CollectionAssert.AreEquivalent(new List<DataStoreSegmentId> { first, second }, skipped.ConvertAll(s => s.Segment));
+		}
+
+		[TestMethod]
+		public async Task ReplayWithoutASkipCallbackStillSkipsRatherThanThrowsAsync()
+		{
+			// The callback is optional, and every existing caller that does not pass one still has to survive a bad segment
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			DataStoreSegmentId corrupt = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			DataStoreSegmentId good = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+
+			CorruptSegmentHeader(log, corrupt);
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+
+			Assert.AreEqual(1, entries.Count);
+			Assert.AreEqual(good, entries[0].Segment);
+		}
+
+		private static string SegmentPath(FilesystemDataStoreTableLog log, DataStoreSegmentId segmentId)
+		{
+			string path = Path.Combine(log.GetStateDirectory().FullName, segmentId + ".bulk");
+			// asserting the precondition, otherwise a naming change would leave these tests corrupting nothing at all
+			Assert.IsTrue(File.Exists(path), $"no segment file at {path} - the on disk naming has changed");
+			return path;
+		}
+
+		/// <summary>Replaces the stream magic so the segment fails as soon as its header is parsed.</summary>
+		private static void CorruptSegmentHeader(FilesystemDataStoreTableLog log, DataStoreSegmentId segmentId)
+		{
+			using FileStream fs = new FileStream(SegmentPath(log, segmentId), FileMode.Open, FileAccess.Write);
+			fs.Write(new byte[] { 0xde, 0xad, 0xbe, 0xef }, 0, 4);
+		}
+
+		/// <summary>Cuts a segment short, standing in for a download or a write that never completed.</summary>
+		private static void TruncateSegment(FilesystemDataStoreTableLog log, DataStoreSegmentId segmentId, int length)
+		{
+			using FileStream fs = new FileStream(SegmentPath(log, segmentId), FileMode.Open, FileAccess.Write);
+			fs.SetLength(length);
+		}
+
 		private FilesystemDataStoreTableLog CreateLog()
 		{
 			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir };
@@ -333,10 +459,10 @@ namespace Jupiter.Tests.Unit
 			return segmentId;
 		}
 
-		private static async Task<List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)>> ReadEntriesAsync(FilesystemDataStoreTableLog log, DataStoreSegmentId? startSegment = null)
+		private static async Task<List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)>> ReadEntriesAsync(FilesystemDataStoreTableLog log, DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null)
 		{
 			List<(DataStoreSegmentId, DataStorePartitionKey, byte[])> entries = new List<(DataStoreSegmentId, DataStorePartitionKey, byte[])>();
-			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] payload) in log.GetEntriesAsync(startSegment))
+			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] payload) in log.GetEntriesAsync(startSegment, onSegmentSkipped))
 			{
 				entries.Add((segmentId, key, payload));
 			}

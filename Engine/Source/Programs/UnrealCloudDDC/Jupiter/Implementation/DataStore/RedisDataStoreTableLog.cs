@@ -310,9 +310,9 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 		return _filesystemTableLog.ReconcileLogEntriesAsync(allowUploads: false, cancellationToken);
 	}
 
-	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default)
+	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default)
 	{
-		return _filesystemTableLog.GetEntriesAsync(startSegment, cancellationToken);
+		return _filesystemTableLog.GetEntriesAsync(startSegment, onSegmentSkipped, cancellationToken);
 	}
 
 	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken)

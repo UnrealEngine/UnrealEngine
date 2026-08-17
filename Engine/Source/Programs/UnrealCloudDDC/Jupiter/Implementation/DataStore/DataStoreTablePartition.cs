@@ -224,6 +224,25 @@ public interface IDataStoreTableObject<TObjectType>
 }
 
 /// <summary>
+/// Raised instead of reporting a lookup as not-found from a degraded partition, for callers that opted in. Such a
+/// partition skipped an unreadable segment, so it can not tell a record that was never written from one it failed to
+/// read. A hit is still answered normally - only the "does not exist" answer is withheld.
+/// </summary>
+public class PartitionStateIncompleteException : Exception
+{
+	public PartitionStateIncompleteException(TableType tableType, KeyspaceId keyspace, string prefix) : base($"Partition {prefix} in keyspace {keyspace} of type {tableType} is missing state from at least one unreadable log segment, so it can not answer whether a record exists")
+	{
+		TableType = tableType;
+		Keyspace = keyspace;
+		Prefix = prefix;
+	}
+
+	public TableType TableType { get; }
+	public KeyspaceId Keyspace { get; }
+	public string Prefix { get; }
+}
+
+/// <summary>
 /// Test-only seams into the partition rebuild. Left null in production; the rebuild only pays a null check for them.
 /// </summary>
 internal static class DataStoreRebuildTestHooks
@@ -248,6 +267,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly IDataStoreTableLog _tableLog;
 	private DataStoreSegmentId? _lastHydratedSegment;
 	private volatile bool _isHydrated;
+	/// <summary>
+	/// Set when the load that produced the resident state skipped an unreadable segment, so what we serve is known to be
+	/// missing records. We keep serving it - one bad segment must not take a partition offline - but callers that cannot
+	/// afford a false "does not exist" can ask to be told, see <see cref="PartitionStateIncompleteException"/>.
+	/// </summary>
+	private volatile bool _isDegraded;
 	private volatile Lazy<Task> _hydration = null!;
 	private DateTime _lastOperationTimeUtc = DateTime.UtcNow;
 	private int _inFlightOperations;
@@ -263,6 +288,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private static UpDownCounter<long>? s_partitionSizeCounter;
 	private static Histogram<double>? s_partitionLoadDuration;
 	private static Histogram<long>? s_partitionLoadEntries;
+	private static Counter<long>? s_partitionSegmentsSkipped;
 #pragma warning restore CA1000
 	private readonly KeyValuePair<string, object?>[] _metricTags;
 	private long _trackedBytes;
@@ -298,6 +324,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			meter.CreateHistogram<long>(
 				"datastore.partition.load.entries",
 				description: "Log entries replayed to load a DataStore partition into memory."));
+		// A partition quietly serving an incomplete view of its log is what this counter exists to make alertable
+		LazyInitializer.EnsureInitialized(ref s_partitionSegmentsSkipped, () =>
+			meter.CreateCounter<long>(
+				"datastore.partition.load.segments_skipped",
+				description: "Log segments that could not be read and were skipped while loading a DataStore partition, leaving it missing records."));
 
 		_metricTags = new KeyValuePair<string, object?>[]
 		{
@@ -354,13 +385,18 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public bool IsHydrated => _isHydrated;
 
+	/// <summary>True when the load that produced the resident state could not read every segment of the log.</summary>
+	public bool IsDegraded => _isDegraded;
+
 	/// <summary>
 	/// Reports what it cost to read this partition's log into memory. <paramref name="entriesRead"/> against
 	/// <paramref name="recordsResident"/> gives the duplicate ratio - how much of the replay was superseded by a later
 	/// entry for the same key - and <paramref name="merges"/> is how often the record store rebuilt its snapshot while
 	/// absorbing the load, which is what makes a large partition expensive to hydrate one entry at a time.
+	/// <paramref name="segmentsSkipped"/> is non zero when part of the log could not be read, so the records those
+	/// segments held are missing from what is now resident.
 	/// </summary>
-	private void ReportLoad(string operation, long startTimestamp, long entriesRead, long payloadBytes, int segmentsRead, int recordsResident, long merges)
+	private void ReportLoad(string operation, long startTimestamp, long entriesRead, long payloadBytes, int segmentsRead, int segmentsSkipped, int recordsResident, long merges)
 	{
 		double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
@@ -370,8 +406,17 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		s_partitionLoadDuration!.Record(elapsedMs, tags);
 		s_partitionLoadEntries!.Record(entriesRead, tags);
+		if (segmentsSkipped != 0)
+		{
+			s_partitionSegmentsSkipped!.Add(segmentsSkipped, tags);
+		}
 
-		_logger.LogInformation("Loaded partition {Type} {Keyspace} {Prefix} by {LoadOperation}: replayed {EntriesRead} entries from {SegmentsRead} segments ({PayloadBytes} payload bytes) leaving {RecordsResident} records resident, {SnapshotMerges} snapshot merges, in {ElapsedMs} ms", _type, _keyspaceId, _prefix, operation, entriesRead, segmentsRead, payloadBytes, recordsResident, merges, elapsedMs);
+		_logger.LogInformation("Loaded partition {Type} {Keyspace} {Prefix} by {LoadOperation}: replayed {EntriesRead} entries from {SegmentsRead} segments ({PayloadBytes} payload bytes) leaving {RecordsResident} records resident, {SnapshotMerges} snapshot merges, {SegmentsSkipped} segments skipped, in {ElapsedMs} ms", _type, _keyspaceId, _prefix, operation, entriesRead, segmentsRead, payloadBytes, recordsResident, merges, segmentsSkipped, elapsedMs);
+
+		if (segmentsSkipped != 0)
+		{
+			_logger.LogWarning("Partition {Type} {Keyspace} {Prefix} skipped {SegmentsSkipped} unreadable segments during {LoadOperation} and is serving an incomplete view of its log", _type, _keyspaceId, _prefix, segmentsSkipped, operation);
+		}
 	}
 
 	/// <summary>Applies a signed byte-size delta (returned by the record store) to the tracked size and the partition size counter.</summary>
@@ -486,6 +531,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		long entriesRead = 0;
 		long payloadBytes = 0;
 		int segmentsRead = 0;
+		int segmentsSkipped = 0;
 		DataStoreSegmentId? countedSegment = null;
 
 		int generation = Volatile.Read(ref _rebuildGeneration);
@@ -512,7 +558,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			// absorbing the replay one entry at a time.
 			async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ReadLogAsync()
 			{
-				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: null, cancellationToken: token))
+				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: null, onSegmentSkipped: (_, _) => segmentsSkipped++, cancellationToken: token))
 				{
 					if (token.IsCancellationRequested)
 					{
@@ -575,6 +621,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				s_partitionSizeCounter!.Add(shadowBytes - previousTrackedBytes, _metricTags);
 
 				_store = shadow;
+				// A rebuild reads the whole log, so it also decides completeness - this is what clears the flag once an
+				// unreadable segment has been re-downloaded or aged out.
+				_isDegraded = segmentsSkipped != 0;
 				// The full enumeration is authoritative for where an incremental hydration should resume. If one ran
 				// concurrently and got further, this walks it back and the next incremental re-reads a segment or two,
 				// which is harmless because applying an entry twice is idempotent.
@@ -583,7 +632,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 		catch (InvalidStreamException e)
 		{
-			// a corrupt segment means the rebuilt state cannot be trusted - keep serving what we already have
+			// The replay isolates bad segments, so reaching here means the failure was not contained to one of them and the
+			// rebuilt state cannot be trusted - keep serving what we already have, unchanged.
 			_logger.LogError(e, "Invalid stream when rebuilding table log {Type} {Keyspace} {Prefix}, keeping the current in memory state", _type, _keyspaceId, _prefix);
 		}
 		finally
@@ -591,7 +641,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			_dirtyKeys = null;
 			if (storeWasUpdated)
 			{
-				ReportLoad("rebuild", startTimestamp, entriesRead, payloadBytes, segmentsRead, shadow.Count, shadow.MergeCount);
+				ReportLoad("rebuild", startTimestamp, entriesRead, payloadBytes, segmentsRead, segmentsSkipped, shadow.Count, shadow.MergeCount);
 			}
 		}
 	}
@@ -656,6 +706,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
 		}
 		_lastHydratedSegment = null;
+		// nothing resident to be incomplete any more, and the next hydration re-reads the whole log and decides this again
+		_isDegraded = false;
 		// Publish a fresh single-flight gate before dropping _isHydrated so the next access re-hydrates via the
 		// new gate instead of awaiting the stale, already-completed hydration Task. The volatile write ordering
 		// guarantees any caller that observes _isHydrated == false also observes the new gate.
@@ -678,6 +730,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		long entriesRead = 0;
 		long payloadBytes = 0;
 		int segmentsRead = 0;
+		int segmentsSkipped = 0;
 		DataStoreSegmentId? countedSegment = null;
 
 		try
@@ -698,7 +751,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			DataStoreSegmentId? lastSegmentRead = null;
 			async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ReadLogAsync()
 			{
-				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
+				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, onSegmentSkipped: (_, _) => segmentsSkipped++, cancellationToken: cancellationToken))
 				{
 					if (cancellationToken.IsCancellationRequested)
 					{
@@ -756,15 +809,29 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				_lastHydratedSegment = lastSegmentRead;
 			}
 
+			// A cold hydration reads the whole log and so decides completeness outright. An incremental one only reads the
+			// tail: it can discover missing state but never establish that there is none, so it can only set the flag.
+			if (!incremental)
+			{
+				_isDegraded = segmentsSkipped != 0;
+			}
+			else if (segmentsSkipped != 0)
+			{
+				_isDegraded = true;
+			}
+
 			_isHydrated = true;
 		}
 		catch (InvalidStreamException e)
 		{
-			_logger.LogError(e, "Invalid stream when parsing table log {Type} {Keyspace} {Prefix}", _type, _keyspaceId, _prefix);
+			// The replay isolates bad segments, so reaching here means the load stopped part way through and what is
+			// resident is only what it managed to apply - flag that rather than serving it as if it were complete.
+			_isDegraded = true;
+			_logger.LogError(e, "Invalid stream when parsing table log {Type} {Keyspace} {Prefix}, the partition is missing records until it is rebuilt", _type, _keyspaceId, _prefix);
 		}
 		finally
 		{
-			ReportLoad(incremental ? "incremental hydration" : "hydration", startTimestamp, entriesRead, payloadBytes, segmentsRead, _store.Count, _store.MergeCount - mergesBefore);
+			ReportLoad(incremental ? "incremental hydration" : "hydration", startTimestamp, entriesRead, payloadBytes, segmentsRead, segmentsSkipped, _store.Count, _store.MergeCount - mergesBefore);
 		}
 	}
 
@@ -900,7 +967,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 	}
 
-	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, CancellationToken cancellationToken)
+	/// <summary>
+	/// Looks up a key. With <paramref name="throwOnIncompleteState"/> a miss against a degraded partition raises
+	/// <see cref="PartitionStateIncompleteException"/> instead of reporting the record as absent - for the callers where a
+	/// wrong "no" destroys data, not for ordinary reads which are happy to treat a degraded miss as a miss.
+	/// </summary>
+	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
 		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
@@ -941,6 +1013,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (value.IsDeleted())
 			{
+				// a skipped segment could hold a write that came after this delete, so on a degraded partition a tombstone
+				// is no more trustworthy than any other miss
+				ThrowIfStateIncomplete(throwOnIncompleteState);
 				return null;
 			}
 			return value;
@@ -958,7 +1033,20 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 		}
 
+		ThrowIfStateIncomplete(throwOnIncompleteState);
 		return null;
+	}
+
+	/// <summary>
+	/// Refuses to answer "this record does not exist" from a partition that is missing part of its log. Only misses need
+	/// this - finding a record proves it is there whatever else was lost.
+	/// </summary>
+	private void ThrowIfStateIncomplete(bool throwOnIncompleteState)
+	{
+		if (throwOnIncompleteState && _isDegraded)
+		{
+			throw new PartitionStateIncompleteException(_type, _keyspaceId, _prefix);
+		}
 	}
 
 	public async Task DeleteAsync(DataStorePartitionKey key, CancellationToken cancellationToken)

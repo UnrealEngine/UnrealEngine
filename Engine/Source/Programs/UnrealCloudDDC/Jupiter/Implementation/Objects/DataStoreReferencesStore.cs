@@ -33,8 +33,11 @@ public class DataStoreReferencesStore : IReferencesStore
 		//bool consistentRead = opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache);
 		// we always do consistent reads due make sure a ddc client can find its values in a different pod immediate
 		// if we used something like sticky sessions instead we could avoid this and just make sure the same client hit the same pod
-		bool consistentRead = true; 
-		DataStorePartitionValue? value = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: consistentRead, cancellationToken: cancellationToken);
+		bool consistentRead = true;
+		// the caller can not afford a false miss, so let the partition raise instead of us turning that into a
+		// RefNotFoundException below
+		bool throwOnIncompleteState = opFlags.HasFlag(IReferencesStore.OperationFlags.ThrowOnIncompleteState);
+		DataStorePartitionValue? value = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: consistentRead, throwOnIncompleteState: throwOnIncompleteState, cancellationToken: cancellationToken);
 
 		if (value == null)
 		{

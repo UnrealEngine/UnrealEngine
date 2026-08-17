@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
+using Jupiter.DataStore;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -167,7 +168,9 @@ namespace Jupiter.Implementation
 								noReferences = false;
 								try
 								{
-									bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
+									// a ref store that can not read part of its own state answers "not found" for refs that do
+								// exist, and we would delete the blob they hold alive - have it raise instead
+								bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, throwOnIncompleteState: true, cancellationToken: cancellationToken);
 
 									if (refFound)
 									{
@@ -219,6 +222,12 @@ namespace Jupiter.Implementation
 					{
 						// if we have an issue reaching dependent services we just ignore GCing this blob at this time
 						_logger.LogWarning(e, "Remote service issue when GCing blob {Blob}. Ignoring this blob", blob);
+						return false;
+					}
+					catch (PartitionStateIncompleteException e)
+					{
+						// the ref store can not tell us this blob is unreferenced, so leave it for a later pass
+						_logger.LogWarning(e, "Ref state was incomplete when GCing blob {Blob}. Ignoring this blob", blob);
 						return false;
 					}
 				}

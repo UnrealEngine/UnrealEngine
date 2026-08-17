@@ -47,10 +47,14 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		await partition.EnsureRefreshAsync(key, cancellationToken);
 	}
 
-	public async Task<DataStorePartitionValue?> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool consistentRead = false, CancellationToken cancellationToken = default(CancellationToken))
+	/// <summary>
+	/// Looks up a key. <paramref name="throwOnIncompleteState"/> opts in to a throw rather than a miss when the partition
+	/// is known to be missing part of its log, see <see cref="DataStoreTablePartition{TObjectType}.FindAsync"/>.
+	/// </summary>
+	public async Task<DataStorePartitionValue?> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool consistentRead = false, bool throwOnIncompleteState = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		DataStorePartitionValue? value = await partition.FindAsync(key, consistentRead: consistentRead, cancellationToken);
+		DataStorePartitionValue? value = await partition.FindAsync(key, consistentRead: consistentRead, throwOnIncompleteState: throwOnIncompleteState, cancellationToken);
 		return value;
 	}
 

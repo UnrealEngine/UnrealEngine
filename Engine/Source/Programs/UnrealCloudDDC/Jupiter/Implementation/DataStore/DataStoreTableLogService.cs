@@ -17,7 +17,12 @@ namespace Jupiter.DataStore;
 public interface IDataStoreTableLog
 {
 	public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default);
-	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Replays the log, yielding every entry it can read. <paramref name="onSegmentSkipped"/> is invoked for a segment
+	/// that could not be read; reading continues past it, so this is the only signal that the replay is incomplete.
+	/// </summary>
+	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default);
 	Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key);
 	public Task FlushAsync();
 	Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken);

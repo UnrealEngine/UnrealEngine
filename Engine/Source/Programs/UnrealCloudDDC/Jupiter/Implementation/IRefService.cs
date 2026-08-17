@@ -23,7 +23,12 @@ namespace Jupiter.Implementation
 		Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default);
 		Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default);
 
-		Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Checks whether a ref exists. <paramref name="throwOnIncompleteState"/> makes a store that knows its own state is
+		/// incomplete raise rather than answer false - for the blob GC, where "could not read the log" read as "the ref is
+		/// gone" deletes live blobs.
+		/// </summary>
+		Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, bool throwOnIncompleteState = false, CancellationToken cancellationToken = default);
 		Task<List<BlobId>> GetReferencedBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, bool ignoreMissingBlobs, CancellationToken cancellationToken = default);
 		Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default);
 	}

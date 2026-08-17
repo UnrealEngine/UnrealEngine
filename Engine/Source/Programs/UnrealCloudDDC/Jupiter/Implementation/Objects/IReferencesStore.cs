@@ -24,7 +24,14 @@ namespace Jupiter.Implementation
 		public enum OperationFlags
 		{
 			None = 0,
-			BypassCache = 1
+			BypassCache = 1,
+
+			/// <summary>
+			/// Throw rather than report a ref as missing from a store that knows its own state is incomplete. Only for
+			/// callers that destroy data on a wrong "does not exist" - the blob GC liveness check. Stores that always hold
+			/// their full state ignore it.
+			/// </summary>
+			ThrowOnIncompleteState = 2
 		}
 
 		Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default);

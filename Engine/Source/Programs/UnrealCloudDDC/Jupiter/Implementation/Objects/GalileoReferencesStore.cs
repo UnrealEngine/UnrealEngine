@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
+using Jupiter.DataStore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -57,6 +58,11 @@ namespace Jupiter.Implementation
 						}
 					}
 				}
+			}
+			catch (PartitionStateIncompleteException e)
+			{
+				// the datastore can not say whether this ref is there, which is not the same as it missing - do not repair
+				_logger.LogWarning(e, "Datastore state was incomplete when reading {Ref} in {Namespace} and {Bucket}, skipping the comparison against scylla", key, ns, bucket);
 			}
 			catch (RefNotFoundException)
 			{
