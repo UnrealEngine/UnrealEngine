@@ -6,13 +6,14 @@
 
 #include "AnimNode/UAFConditions/UAFVariableConditionBase.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "StateTreeTypes.h"
 
 #include "UAFDistanceThresholdCondition.generated.h"
 
 namespace UE::UAF::StateTree
 {
 
-// Checks whether a bindable vector is within a distance tolerance of a compare value.
+// Compares the distance between two bindable positions against a distance value.
 USTRUCT(MinimalAPI, DisplayName = "UAF Distance Threshold", meta = (Category = "Animation"))
 struct FUAFDistanceThresholdCondition : public FUAFVariableConditionBase
 {
@@ -31,15 +32,24 @@ struct FUAFDistanceThresholdCondition : public FUAFVariableConditionBase
 		EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 
+	// The position to measure from. Bind this to a variable or function.
 	UPROPERTY(EditAnywhere, Category = Default, meta = (RequireBinding))
 	FBindableVector Value;
 
-	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
-
+	// The position to measure to.
 	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableVector CompareValue;
 
+	// How the measured distance is compared against Compare Distance.
+	UPROPERTY(EditAnywhere, Category = Default)
+	UE::StateTree::EComparisonOperator Operator = UE::StateTree::EComparisonOperator::Equal;
+
+	// The distance to compare against, in world units.
+	UPROPERTY(EditAnywhere, Category = Default)
+	FBindableDouble CompareDistance;
+
+	// Slack allowed on the comparison, in world units. Equal passes when the measured
+	// distance lands within this much of Compare Distance.
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
 	double Tolerance = 1.0;
 };

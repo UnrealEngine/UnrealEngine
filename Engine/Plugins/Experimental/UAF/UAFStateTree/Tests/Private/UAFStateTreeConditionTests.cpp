@@ -578,28 +578,82 @@ TEST_CASE("FUAFDistanceThresholdCondition::OutsideTolerance", "[UAFStateTree][un
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
 }
 
-TEST_CASE("FUAFDistanceThresholdCondition::Inverted", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFDistanceThresholdCondition::GreaterThanCompareDistance", "[UAFStateTree][unit][MustPass]")
 {
 	FUAFDistanceThresholdCondition Cond;
-	Cond.Value.SetConstantValue(FVector(1.0, 0.0, 0.0));
 	Cond.CompareValue.SetConstantValue(FVector::ZeroVector);
-	Cond.Tolerance = 2.0;
-	Cond.Operator = EUAFEqualityOperator::NotEqual;
+	Cond.CompareDistance.SetConstantValue(10.0);
+	Cond.Tolerance = 0.0;
+	Cond.Operator = EComparisonOperator::Greater;
 
-	// Within tolerance + NotEqual -> false
+	Cond.Value.SetConstantValue(FVector(20.0, 0.0, 0.0));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.Value.SetConstantValue(FVector(5.0, 0.0, 0.0));
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
 }
 
-TEST_CASE("FUAFDistanceThresholdCondition::OutsideToleranceInverted", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFDistanceThresholdCondition::GreaterPassesJustShortOfCompareDistance", "[UAFStateTree][unit][MustPass]")
+{
+	// Tolerance is slack on the comparison, so a distance short of Compare Distance by
+	// less than Tolerance still counts as greater.
+	FUAFDistanceThresholdCondition Cond;
+	Cond.CompareValue.SetConstantValue(FVector::ZeroVector);
+	Cond.CompareDistance.SetConstantValue(10.0);
+	Cond.Tolerance = 0.25;
+	Cond.Operator = EComparisonOperator::Greater;
+
+	Cond.Value.SetConstantValue(FVector(9.875, 0.0, 0.0));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.Value.SetConstantValue(FVector(9.5, 0.0, 0.0));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::LessThanCompareDistance", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFDistanceThresholdCondition Cond;
+	Cond.CompareValue.SetConstantValue(FVector::ZeroVector);
+	Cond.CompareDistance.SetConstantValue(10.0);
+	Cond.Tolerance = 0.0;
+	Cond.Operator = EComparisonOperator::Less;
+
+	Cond.Value.SetConstantValue(FVector(10.0, 0.0, 0.0));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+
+	Cond.Value.SetConstantValue(FVector(9.5, 0.0, 0.0));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::GreaterOrEqualAtCompareDistance", "[UAFStateTree][unit][MustPass]")
+{
+	// At Compare Distance with no slack, GreaterOrEqual passes and Greater does not.
+	FUAFDistanceThresholdCondition Cond;
+	Cond.Value.SetConstantValue(FVector(10.0, 0.0, 0.0));
+	Cond.CompareValue.SetConstantValue(FVector::ZeroVector);
+	Cond.CompareDistance.SetConstantValue(10.0);
+	Cond.Tolerance = 0.0;
+	Cond.Operator = EComparisonOperator::GreaterOrEqual;
+
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.Operator = EComparisonOperator::Greater;
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::LessOrEqualAtCompareDistance", "[UAFStateTree][unit][MustPass]")
 {
 	FUAFDistanceThresholdCondition Cond;
 	Cond.Value.SetConstantValue(FVector(10.0, 0.0, 0.0));
 	Cond.CompareValue.SetConstantValue(FVector::ZeroVector);
-	Cond.Tolerance = 2.0;
-	Cond.Operator = EUAFEqualityOperator::NotEqual;
+	Cond.CompareDistance.SetConstantValue(10.0);
+	Cond.Tolerance = 0.0;
+	Cond.Operator = EComparisonOperator::LessOrEqual;
 
-	// Outside tolerance + NotEqual -> true
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.Operator = EComparisonOperator::Less;
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
 }
 
 TEST_CASE("FUAFDistanceThresholdCondition::AtToleranceBoundary", "[UAFStateTree][unit][MustPass]")
@@ -707,15 +761,50 @@ TEST_CASE("FUAFQuatThresholdCondition::NegatedQuatIsEqual", "[UAFStateTree][unit
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
 }
 
-TEST_CASE("FUAFQuatThresholdCondition::WithinToleranceInverted", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFQuatThresholdCondition::GreaterThanCompareAngle", "[UAFStateTree][unit][MustPass]")
+{
+	// 45 degrees apart clears a Compare Angle of 30 but not one of 60.
+	FUAFQuatThresholdCondition Cond;
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 45.0, 0.0)));
+	Cond.CompareValue.SetConstantValue(FQuat::Identity);
+	Cond.AngleToleranceDegrees = 0.0;
+	Cond.Operator = EComparisonOperator::Greater;
+
+	Cond.CompareAngleDegrees.SetConstantValue(30.0);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.CompareAngleDegrees.SetConstantValue(60.0);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFQuatThresholdCondition::LessThanCompareAngle", "[UAFStateTree][unit][MustPass]")
 {
 	FUAFQuatThresholdCondition Cond;
-	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 0.5, 0.0)));
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 45.0, 0.0)));
 	Cond.CompareValue.SetConstantValue(FQuat::Identity);
-	Cond.AngleToleranceDegrees = 1.0;
-	Cond.Operator = EUAFEqualityOperator::NotEqual;
+	Cond.AngleToleranceDegrees = 0.0;
+	Cond.Operator = EComparisonOperator::Less;
 
-	// Within tolerance + NotEqual -> false
+	Cond.CompareAngleDegrees.SetConstantValue(60.0);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.CompareAngleDegrees.SetConstantValue(30.0);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFQuatThresholdCondition::EqualAroundCompareAngle", "[UAFStateTree][unit][MustPass]")
+{
+	// 45 degrees apart matches a Compare Angle of 45 within tolerance, but not one of 50.
+	FUAFQuatThresholdCondition Cond;
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 45.0, 0.0)));
+	Cond.CompareValue.SetConstantValue(FQuat::Identity);
+	Cond.AngleToleranceDegrees = 0.5;
+	Cond.Operator = EComparisonOperator::Equal;
+
+	Cond.CompareAngleDegrees.SetConstantValue(45.0);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.CompareAngleDegrees.SetConstantValue(50.0);
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
 }
 
@@ -849,7 +938,7 @@ TEST_CASE("FUAFTransformThresholdCondition::BothOutsideFails", "[UAFStateTree][u
 }
 
 // ---------------------------------------------------------------------------
-// Angle Threshold
+// Angle Distance Threshold
 // ---------------------------------------------------------------------------
 
 TEST_CASE("FUAFAngleThresholdCondition::DegreesWithinTolerance", "[UAFStateTree][unit][MustPass]")
@@ -909,16 +998,55 @@ TEST_CASE("FUAFAngleThresholdCondition::RadiansWrapAround", "[UAFStateTree][unit
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
 }
 
-TEST_CASE("FUAFAngleThresholdCondition::NotEqualInverted", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFAngleThresholdCondition::GreaterThanCompareAngleDistance", "[UAFStateTree][unit][MustPass]")
+{
+	// Wrap-around aware: 350 and 5 are 15 degrees apart, which clears a Compare Angle
+	// Distance of 10 but not one of 20.
+	FUAFAngleThresholdCondition Cond;
+	Cond.Value.SetConstantValue(350.0f);
+	Cond.CompareValue.SetConstantValue(5.0f);
+	Cond.Tolerance = 0.0f;
+	Cond.Unit = EUAFAngleUnit::Degrees;
+	Cond.Operator = EComparisonOperator::Greater;
+
+	Cond.CompareAngleDistance.SetConstantValue(10.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.CompareAngleDistance.SetConstantValue(20.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFAngleThresholdCondition::LessThanCompareAngleDistance", "[UAFStateTree][unit][MustPass]")
 {
 	FUAFAngleThresholdCondition Cond;
 	Cond.Value.SetConstantValue(10.0f);
-	Cond.CompareValue.SetConstantValue(11.0f);
-	Cond.Tolerance = 2.0f;
+	Cond.CompareValue.SetConstantValue(15.0f);
+	Cond.Tolerance = 0.0f;
 	Cond.Unit = EUAFAngleUnit::Degrees;
-	Cond.Operator = EUAFEqualityOperator::NotEqual;
+	Cond.Operator = EComparisonOperator::Less;
 
-	// Within tolerance + NotEqual -> false
+	Cond.CompareAngleDistance.SetConstantValue(10.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.CompareAngleDistance.SetConstantValue(2.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFAngleThresholdCondition::EqualAroundCompareAngleDistance", "[UAFStateTree][unit][MustPass]")
+{
+	// 30 degrees apart matches a Compare Angle Distance of 30 within tolerance; widening the
+	// separation to 35 does not.
+	FUAFAngleThresholdCondition Cond;
+	Cond.Value.SetConstantValue(0.0f);
+	Cond.CompareValue.SetConstantValue(30.0f);
+	Cond.CompareAngleDistance.SetConstantValue(30.0f);
+	Cond.Tolerance = 1.0f;
+	Cond.Unit = EUAFAngleUnit::Degrees;
+	Cond.Operator = EComparisonOperator::Equal;
+
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.CompareValue.SetConstantValue(35.0f);
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
 }
 
@@ -1018,6 +1146,208 @@ TEST_CASE("FUAFObjectIsValidCondition::ValidInvertedIsFalse", "[UAFStateTree][un
 	Cond.Operator = EUAFEqualityOperator::NotEqual;
 
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+// ---------------------------------------------------------------------------
+// Threshold Equal and NotEqual semantics
+// ---------------------------------------------------------------------------
+
+TEST_CASE("FUAFAngleThresholdCondition::EqualNearZeroSeparation", "[UAFStateTree][unit][MustPass]")
+{
+	// A Compare Angle Distance of zero asks whether the two angles coincide within tolerance.
+	FUAFAngleThresholdCondition Cond;
+	Cond.CompareValue.SetConstantValue(355.0f);
+	Cond.CompareAngleDistance.SetConstantValue(0.0f);
+	Cond.Tolerance = 5.0f;
+	Cond.Operator = EComparisonOperator::Equal;
+
+	Cond.Value.SetConstantValue(350.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.Value.SetConstantValue(348.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFAngleThresholdCondition::NotEqualNearZeroSeparation", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFAngleThresholdCondition Cond;
+	Cond.CompareValue.SetConstantValue(355.0f);
+	Cond.CompareAngleDistance.SetConstantValue(0.0f);
+	Cond.Tolerance = 5.0f;
+	Cond.Operator = EComparisonOperator::NotEqual;
+
+	Cond.Value.SetConstantValue(350.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+
+	Cond.Value.SetConstantValue(348.0f);
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+}
+
+TEST_CASE("FUAFQuatThresholdCondition::EqualNearZeroSeparation", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFQuatThresholdCondition Cond;
+	Cond.CompareValue.SetConstantValue(FQuat::Identity);
+	Cond.CompareAngleDegrees.SetConstantValue(0.0);
+	Cond.AngleToleranceDegrees = 1.0;
+	Cond.Operator = EComparisonOperator::Equal;
+
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 0.5, 0.0)));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 2.0, 0.0)));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFQuatThresholdCondition::NotEqualNearZeroSeparation", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFQuatThresholdCondition Cond;
+	Cond.CompareValue.SetConstantValue(FQuat::Identity);
+	Cond.CompareAngleDegrees.SetConstantValue(0.0);
+	Cond.AngleToleranceDegrees = 1.0;
+	Cond.Operator = EComparisonOperator::NotEqual;
+
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 0.5, 0.0)));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+
+	Cond.Value.SetConstantValue(FQuat(FRotator(0.0, 2.0, 0.0)));
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+}
+
+// ---------------------------------------------------------------------------
+// Threshold operator truth table
+// ---------------------------------------------------------------------------
+
+namespace ThresholdTests
+{
+
+static constexpr EComparisonOperator AllOperators[] = {
+	EComparisonOperator::Less,
+	EComparisonOperator::LessOrEqual,
+	EComparisonOperator::Equal,
+	EComparisonOperator::NotEqual,
+	EComparisonOperator::GreaterOrEqual,
+	EComparisonOperator::Greater
+};
+
+// Evaluates the condition once per operator, in AllOperators order.
+static TArray<bool> RunAllOperators(FUAFDistanceThresholdCondition& Cond)
+{
+	TArray<bool> Results;
+	for (const EComparisonOperator Op : AllOperators)
+	{
+		Cond.Operator = Op;
+		Results.Add(Cond.TestCondition_Internal(nullptr));
+	}
+	return Results;
+}
+
+// Separates the two positions along X by Separation, then compares that separation
+// against CompareDistance with Tolerance of slack.
+static void SetupSeparation(FUAFDistanceThresholdCondition& Cond, double Separation,
+	double CompareDistance, double Tolerance)
+{
+	Cond.Value.SetConstantValue(FVector(Separation, 0.0, 0.0));
+	Cond.CompareValue.SetConstantValue(FVector::ZeroVector);
+	Cond.CompareDistance.SetConstantValue(CompareDistance);
+	Cond.Tolerance = Tolerance;
+}
+
+} // namespace ThresholdTests
+
+TEST_CASE("FUAFDistanceThresholdCondition::TruthTableWellBelowCompareDistance", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFDistanceThresholdCondition Cond;
+	ThresholdTests::SetupSeparation(Cond, /*Separation=*/ 5.0, /*CompareDistance=*/ 10.0, /*Tolerance=*/ 0.1);
+
+	// Less, LessOrEqual, Equal, NotEqual, GreaterOrEqual, Greater
+	const TArray<bool> Expected = {
+		true, // 5 < 10
+		true, // 5 <= 10
+		false, // 5 == 10
+		true, // 5 != 10
+		false, // 5 >= 10
+		false // 5 > 10
+	};
+	REQUIRE(ThresholdTests::RunAllOperators(Cond) == Expected);
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::TruthTableWithinTolerance", "[UAFStateTree][unit][MustPass]")
+{
+	// Less, LessOrEqual, Equal, NotEqual, GreaterOrEqual, Greater
+	const TArray<bool> Expected = {
+		true, // Sep < 10 + 0.1
+		true, // Sep <= 10 + 0.1
+		true, // |Sep - 10| <= 0.1
+		false, // Sep is within 0.1 of 10, so not unequal
+		true, // Sep >= 10 - 0.1
+		true // Sep > 10 - 0.1
+	};
+
+	// Every separation inside the tolerance band answers the same way.
+	for (const double Separation : { 9.95, 10.0, 10.05 })
+	{
+		FUAFDistanceThresholdCondition Cond;
+		ThresholdTests::SetupSeparation(Cond, Separation, /*CompareDistance=*/ 10.0, /*Tolerance=*/ 0.1);
+		REQUIRE(ThresholdTests::RunAllOperators(Cond) == Expected);
+	}
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::TruthTableWellAboveCompareDistance", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFDistanceThresholdCondition Cond;
+	ThresholdTests::SetupSeparation(Cond, /*Separation=*/ 20.0, /*CompareDistance=*/ 10.0, /*Tolerance=*/ 0.1);
+
+	// Less, LessOrEqual, Equal, NotEqual, GreaterOrEqual, Greater
+	const TArray<bool> Expected = {
+		false, // 20 < 10
+		false, // 20 <= 10
+		false, // 20 == 10
+		true, // 20 != 10
+		true, // 20 >= 10
+		true // 20 > 10
+	};
+	REQUIRE(ThresholdTests::RunAllOperators(Cond) == Expected);
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::DistanceHasNoDirection", "[UAFStateTree][unit][MustPass]")
+{
+	// Distance discards direction, so this node cannot order two positions: a point above
+	// the target and a point below it at the same separation answer identically.
+	FUAFDistanceThresholdCondition Above;
+	Above.Value.SetConstantValue(FVector(0.0, 0.0, 20.0));
+	Above.CompareValue.SetConstantValue(FVector(0.0, 0.0, 10.0));
+	Above.CompareDistance.SetConstantValue(10.0);
+	Above.Tolerance = 0.1;
+
+	FUAFDistanceThresholdCondition Below;
+	Below.Value.SetConstantValue(FVector(0.0, 0.0, 0.0));
+	Below.CompareValue.SetConstantValue(FVector(0.0, 0.0, 10.0));
+	Below.CompareDistance.SetConstantValue(10.0);
+	Below.Tolerance = 0.1;
+
+	REQUIRE(ThresholdTests::RunAllOperators(Above) == ThresholdTests::RunAllOperators(Below));
+}
+
+TEST_CASE("FUAFDistanceThresholdCondition::NearIdenticalPositions", "[UAFStateTree][unit][MustPass]")
+{
+	// Positions 1e-7 apart against a Compare Distance of zero: the separation sits inside
+	// the tolerance band, so Equal passes and NotEqual fails.
+	FUAFDistanceThresholdCondition Cond;
+	Cond.Value.SetConstantValue(FVector(0.0, 0.0, 9.9999999));
+	Cond.CompareValue.SetConstantValue(FVector(0.0, 0.0, 10.0));
+	Cond.CompareDistance.SetConstantValue(0.0);
+	Cond.Tolerance = 0.1;
+
+	// Less, LessOrEqual, Equal, NotEqual, GreaterOrEqual, Greater
+	const TArray<bool> Expected = {
+		true, // 1e-7 < 0 + 0.1
+		true, // 1e-7 <= 0 + 0.1
+		true, // |1e-7 - 0| <= 0.1
+		false, // 1e-7 is within 0.1 of 0, so not unequal
+		true, // 1e-7 >= 0 - 0.1
+		true // a Compare Distance of zero makes this tautological: any separation clears -0.1
+	};
+	REQUIRE(ThresholdTests::RunAllOperators(Cond) == Expected);
 }
 
 #if WITH_EDITOR

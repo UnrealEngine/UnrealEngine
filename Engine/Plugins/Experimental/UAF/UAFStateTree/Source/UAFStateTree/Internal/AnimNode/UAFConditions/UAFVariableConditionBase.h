@@ -48,8 +48,8 @@ struct FUAFVariableConditionBase : public FStateTreeConditionBase
 };
 
 // Equality test outcome mode. Used by conditions whose raw output is a single
-// "match / no match" bit (equality checks and threshold checks); replaces the
-// older bInvert flag with a self-describing two-value dropdown.
+// "match / no match" bit; replaces the older bInvert flag with a self-describing
+// two-value dropdown.
 UENUM()
 enum class EUAFEqualityOperator : uint8
 {
@@ -57,7 +57,7 @@ enum class EUAFEqualityOperator : uint8
 	NotEqual,
 };
 
-// Angular unit for FUAFAngleThresholdCondition.
+// Unit that a condition's angle inputs and thresholds are expressed in.
 UENUM()
 enum class EUAFAngleUnit : uint8
 {

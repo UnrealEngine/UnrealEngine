@@ -6,14 +6,15 @@
 
 #include "AnimNode/UAFConditions/UAFVariableConditionBase.h"
 #include "StateTreeExecutionContext.h"
+#include "StateTreeTypes.h"
 
 #if WITH_EDITOR
 #include "StateTreeNodeBase.h"
-#include "StateTreeTypes.h"
 #endif
 
 struct FUAFAssetInstance;
 struct FBindableValueBase;
+struct FBindableFloat;
 struct FBindableDouble;
 struct FBindableInt64;
 struct FBindableEnum;
@@ -34,6 +35,12 @@ FUAFAssetInstance* GetVariablesOwner(FStateTreeExecutionContext& Context,
 // Maps a raw "match" bit through the Equal/NotEqual operator.
 bool ApplyEqualityOperator(EUAFEqualityOperator Op, bool bMatch);
 
+// Compares a measured magnitude against Comparand, with Tolerance widening the range the
+// operator accepts. Equal passes within Tolerance of Comparand; Greater passes from
+// Comparand - Tolerance upwards.
+bool CompareWithTolerance(double Measured, double Comparand, double Tolerance,
+	UE::StateTree::EComparisonOperator Op);
+
 #if WITH_EDITOR
 
 // Enforces that every FBindable member marked meta = (RequireBinding) on a
@@ -49,6 +56,9 @@ EDataValidationResult ValidateRequireBindings(const FStateTreeNodeBase* Node,
 // - If unbound and bRequireBinding is true, returns "MISSING BINDING" (bold in rich text).
 // - If unbound and bRequireBinding is false, returns empty text (caller substitutes a constant value).
 FText GetBindableDisplayText(const FBindableValueBase& Bindable, EStateTreeNodeFormatting Formatting,
+	bool bRequireBinding = false);
+
+FText GetFloatDisplayText(const FBindableFloat& Bindable, EStateTreeNodeFormatting Formatting,
 	bool bRequireBinding = false);
 
 FText GetDoubleDisplayText(const FBindableDouble& Bindable, EStateTreeNodeFormatting Formatting,

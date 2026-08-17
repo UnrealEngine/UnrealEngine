@@ -6,13 +6,14 @@
 
 #include "AnimNode/UAFConditions/UAFVariableConditionBase.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "StateTreeTypes.h"
 
 #include "UAFQuatThresholdCondition.generated.h"
 
 namespace UE::UAF::StateTree
 {
 
-// Checks whether a bindable quaternion is within an angular tolerance of a compare value.
+// Compares the angle between two bindable rotations against an angle in degrees.
 USTRUCT(MinimalAPI, DisplayName = "UAF Quat Threshold", meta = (Category = "Animation"))
 struct FUAFQuatThresholdCondition : public FUAFVariableConditionBase
 {
@@ -31,16 +32,24 @@ struct FUAFQuatThresholdCondition : public FUAFVariableConditionBase
 		EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 
+	// The rotation to measure from. Bind this to a variable or function.
 	UPROPERTY(EditAnywhere, Category = Default, meta = (RequireBinding))
 	FBindableQuat Value;
 
-	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
-
+	// The rotation to measure to.
 	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableQuat CompareValue;
 
-	// Maximum angular difference in degrees.
+	// How the measured angle is compared against Compare Angle Degrees.
+	UPROPERTY(EditAnywhere, Category = Default)
+	UE::StateTree::EComparisonOperator Operator = UE::StateTree::EComparisonOperator::Equal;
+
+	// The angle to compare against, in degrees.
+	UPROPERTY(EditAnywhere, Category = Default)
+	FBindableDouble CompareAngleDegrees;
+
+	// Slack allowed on the comparison, in degrees. Equal passes when the measured angle
+	// lands within this much of Compare Angle Degrees.
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
 	double AngleToleranceDegrees = 1.0;
 };

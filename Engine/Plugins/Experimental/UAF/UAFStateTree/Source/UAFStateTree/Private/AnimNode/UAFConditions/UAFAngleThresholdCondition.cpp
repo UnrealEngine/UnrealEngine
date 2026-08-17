@@ -22,8 +22,8 @@ bool FUAFAngleThresholdCondition::TestCondition_Internal(FUAFAssetInstance* Inst
 	const float Delta = (Unit == EUAFAngleUnit::Degrees)
 		? FMath::FindDeltaAngleDegrees(Resolved, Compare)
 		: FMath::FindDeltaAngleRadians(Resolved, Compare);
-	const bool bWithin = FMath::Abs(Delta) <= Tolerance;
-	return ConditionHelpers::ApplyEqualityOperator(Operator, bWithin);
+	return ConditionHelpers::CompareWithTolerance(FMath::Abs(Delta),
+		CompareAngleDistance.GetValue(Instance), Tolerance, Operator);
 }
 
 bool FUAFAngleThresholdCondition::TestCondition(FStateTreeExecutionContext& Context) const
@@ -42,25 +42,39 @@ FText FUAFAngleThresholdCondition::GetDescription(const FGuid&, FStateTreeDataVi
 	const IStateTreeBindingLookup&, EStateTreeNodeFormatting Formatting) const
 {
 	const FText ValueText = ConditionHelpers::GetBindableDisplayText(Value, Formatting, /*bRequireBinding=*/ true);
-	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(Operator == EUAFEqualityOperator::NotEqual, Formatting);
+	const FText OperatorText = UE::StateTree::DescHelpers::GetOperatorText(Operator, Formatting);
+	const FText CompareText = ConditionHelpers::GetFloatDisplayText(CompareValue, Formatting);
+	const FText AngleText = ConditionHelpers::GetFloatDisplayText(CompareAngleDistance, Formatting);
 
-	FText CompareText = ConditionHelpers::GetBindableDisplayText(CompareValue, Formatting);
-	if (CompareText.IsEmpty())
+	FNumberFormattingOptions Options;
+	Options.MinimumFractionalDigits = 1;
+	Options.MaximumFractionalDigits = 3;
+	const FText ToleranceText = FText::AsNumber(Tolerance, &Options);
+
+	if (Tolerance > 0.0f)
 	{
-		FNumberFormattingOptions Options;
-		Options.MinimumFractionalDigits = 1;
-		Options.MaximumFractionalDigits = 3;
-		CompareText = FText::AsNumber(CompareValue.GetConstantValue(), &Options);
+		const FText ToleranceFormat = (Formatting == EStateTreeNodeFormatting::RichText)
+			? LOCTEXT("AngleThresholdToleranceRich",
+				"<s>angle</> {Value} <s>to</> {Compare} {Op} {Angle} +/- {Tol}")
+			: LOCTEXT("AngleThresholdTolerance", "angle {Value} to {Compare} {Op} {Angle} +/- {Tol}");
+
+		return FText::FormatNamed(ToleranceFormat,
+			TEXT("Value"), ValueText,
+			TEXT("Compare"), CompareText,
+			TEXT("Op"), OperatorText,
+			TEXT("Angle"), AngleText,
+			TEXT("Tol"), ToleranceText);
 	}
 
 	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
-		? LOCTEXT("AngleThresholdRich", "{EmptyOrNot}{Value} <s>within</> {Compare}")
-		: LOCTEXT("AngleThreshold", "{EmptyOrNot}{Value} within {Compare}");
+		? LOCTEXT("AngleThresholdRich", "<s>angle</> {Value} <s>to</> {Compare} {Op} {Angle}")
+		: LOCTEXT("AngleThreshold", "angle {Value} to {Compare} {Op} {Angle}");
 
 	return FText::FormatNamed(Format,
-		TEXT("EmptyOrNot"), InvertText,
 		TEXT("Value"), ValueText,
-		TEXT("Compare"), CompareText);
+		TEXT("Compare"), CompareText,
+		TEXT("Op"), OperatorText,
+		TEXT("Angle"), AngleText);
 }
 
 #endif // WITH_EDITOR
