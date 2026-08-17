@@ -1461,9 +1461,13 @@ void UShallowWaterRiverComponent::BuildCollision()
 		BuildHeightfieldGeometry(HeightfieldCollisionResolution);
 		CreateHeightfieldPhysicsActor();
 
-
-		// Set the flag and force spline meshes to re-evaluate collision.
-		SetHeightfieldCollisionActive(true);
+		// Only suppress the spline-mesh convexes if there is actually a heightfield to replace them with,
+		// otherwise a failed create leaves the river with no collision at all.
+		if (bHeightfieldPhysicsActive)
+		{
+			// Set the flag and force spline meshes to re-evaluate collision.
+			SetHeightfieldCollisionActive(true);
+		}
 	}
 	else
 	{
@@ -1696,6 +1700,13 @@ void UShallowWaterRiverComponent::CreateHeightfieldPhysicsActor()
 	HeightfieldBodyInstance.SetPhysicsActor(PhysHandle);
 	Body_External.SetUserData(&HeightfieldBodyInstance.PhysicsUserData);
 
+	// The heightfield lives in this FBodyInstance, not in the water body's own body, so the cached-overlap
+	// fast path re-test (ConvertSweptOverlapsToCurrentOverlaps -> ComponentOverlapComponent) finds nothing
+	// and discards the overlap, which kills NotifyActorBeginOverlap and everything downstream of it.
+	// bMultiBodyOverlap makes that path bail to a real ComponentOverlapMulti instead. This relies on the
+	// "Not handled yet" early-out in PrimitiveComponent.h; if that is ever implemented this stops working.
+	HitResolutionComponent->bMultiBodyOverlap = true;
+
 	// Add to physics scene
 	FPhysScene* PhysScene = World->GetPhysicsScene();
 	FPhysicsCommand::ExecuteWrite(PhysScene, [PhysHandle, PhysScene]()
@@ -1730,8 +1741,14 @@ void UShallowWaterRiverComponent::DestroyHeightfieldPhysicsActor()
 		return;
 	}
 
+	// Paired with the set in CreateHeightfieldPhysicsActor - the water body outlives the heightfield.
+	if (UPrimitiveComponent* HitResolutionComponent = HeightfieldBodyInstance.OwnerComponent.Get())
+	{
+		HitResolutionComponent->bMultiBodyOverlap = false;
+	}
+
 	if (UWorld* World = GetWorld())
-	{	
+	{
 		// unregister from buoyancy
 		if (UBuoyancySubsystem* BuoyancySub = World->GetSubsystem<UBuoyancySubsystem>())
 		{
