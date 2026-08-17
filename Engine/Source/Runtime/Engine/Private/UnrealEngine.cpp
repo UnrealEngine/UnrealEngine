@@ -3874,7 +3874,7 @@ void UEngine::InitializeObjectReferences()
 		}
 	}
 
-	UPhysicalMaterial::SetEngineDefaultDestructiblePhysMaterial(DefaultPhysMaterial);
+	UPhysicalMaterial::SetEngineDefaultDestructiblePhysMaterial(DefaultDestructiblePhysMaterial);
 
 	LoadEngineClass<UConsole>(ConsoleClassName, ConsoleClass);
 	LoadEngineClass<UGameViewportClient>(GameViewportClientClassName, GameViewportClientClass);
