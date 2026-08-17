@@ -732,6 +732,64 @@ bool FInputSystemFlushWithKeyHeldStillIgnoresTest::RunTest(const FString& Parame
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushHeldKeyCompletesWithReleasedValueTest, "Input.System.FlushPressedKeys.HeldKeyCompletesWithReleasedValue", BasicSystemTestFlags)
+
+bool FInputSystemFlushHeldKeyCompletesWithReleasedValueTest::RunTest(const FString& Parameters)
+{
+	// Regression test: flushing while a key is held marks the mapping ignored, which skips it in
+	// PrepareInputDelegatesForEvaluation - so the mapping can never evaluate the action back to
+	// zero. The post-tick Triggered -> None transition still fires Completed, but it used to carry
+	// the stale pre-flush value. Consumers that latch action values (physics-thread vehicle input
+	// holds the last applied value between events) then keep acting on the pre-flush value forever:
+	// hold-W-and-alt-tab left the vehicle driving at full throttle in the background.
+	//
+	// The value reset under test is gated behind EnhancedInput.ResetActionValuesForIgnoredKeysOnFlush.
+	// Force the CVar on so the test does not depend on the ambient value, and restore it afterwards.
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EnhancedInput.ResetActionValuesForIgnoredKeysOnFlush"));
+	const bool bRestoreValue = CVar ? CVar->GetBool() : true;
+	if (CVar)
+	{
+		CVar->Set(true);
+	}
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	// No explicit trigger: the action triggers while actuated, like a vehicle throttle held down.
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+
+	// 1 - Press and hold; the action triggers with a pressed value.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+	TestTrue(TEXT("Held action value must be pressed before the flush"), FInputTestHelper::GetTriggered<bool>(Data, TestAction));
+
+	// 2 - Flush while held, then tick so the post-tick state change runs.
+	WHEN(Data.PlayerInput->FlushPressedKeys());
+	AND(InputIsTicked(Data));
+
+	// 3 - The flush must complete the action, and the Completed event must carry a released value.
+	THEN(ReleasingKeyTriggersCompleted(Data, TestAction));
+	TestFalse(TEXT("Completed event fired by a flush must carry a released value"), FInputTestHelper::GetCompleted<bool>(Data, TestAction));
+
+	// 4 - Polling the action value after the flush must also report released.
+	TestFalse(TEXT("Action value polled after a flush must be released"),
+		Data.PlayerInput->GetActionValue(FInputTestHelper::FindAction(Data, TestAction)).Get<bool>());
+
+	if (CVar)
+	{
+		CVar->Set(bRestoreValue);
+	}
+
+	return true;
+}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushIgnoreClearsOnReleaseTest, "Input.System.FlushPressedKeys.IgnoreClearsImmediatelyOnRelease", BasicSystemTestFlags)
 
 bool FInputSystemFlushIgnoreClearsOnReleaseTest::RunTest(const FString& Parameters)

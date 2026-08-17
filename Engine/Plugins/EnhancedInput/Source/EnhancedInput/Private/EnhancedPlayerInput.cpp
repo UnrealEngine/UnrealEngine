@@ -83,6 +83,12 @@ namespace UE::Input
 		TEXT("If true, keys that are physically held when FlushPressedKeys is called will be ignored until released and re-pressed. ")
 		TEXT("This prevents triggers like Pressed from re-firing after a flush when auto-reconcile restores the key state. This will be removed in a future release."));
 
+	static bool bResetActionValuesForIgnoredKeysOnFlush = true;
+	static FAutoConsoleVariableRef CVarResetActionValuesForIgnoredKeysOnFlush(TEXT("EnhancedInput.ResetActionValuesForIgnoredKeysOnFlush"),
+		bResetActionValuesForIgnoredKeysOnFlush,
+		TEXT("If true, flushing pressed keys also resets the cached action value of any mapping whose held key the flush ignores, ")
+		TEXT("so the Completed/Canceled event fired by the flush carries a released (zero) value instead of the pre-flush value. This will be removed in a future release."));
+
 	static bool bApplyForcedInputAtConsumeTime = true;
 	static FAutoConsoleVariableRef CVarApplyForcedInputAtConsumeTime(TEXT("EnhancedInput.ApplyForcedInputAtConsumeTime"),
 		bApplyForcedInputAtConsumeTime,
@@ -1916,6 +1922,19 @@ void UEnhancedPlayerInput::FlushPressedKeys()
 
 					AddIgnoredKey(Mapping.Key, Mapping.Action);
 					UE_LOGF(LogEnhancedInput, Verbose, "Key %ls mapped to Input Action %ls will be ignored until released", *Mapping.Key.ToString(), *GetNameSafe(Mapping.Action));
+
+					// Reset the action instance value back to zero when the key is flushed. 
+					// Without this, the "Completed" events will fire, but the value wouldn't be
+					// zero'd out. Code which binds to multiple events (commonly for analog sticks) 
+					// like started, triggered, and then completed would not really be able to 
+					// know that the value should be reset just by the value, which is desirable.
+					if (UE::Input::bResetActionValuesForIgnoredKeysOnFlush)
+					{
+						if (FInputActionInstance* ActionData = ActionInstanceData.Find(Mapping.Action))
+						{
+							ActionData->Value.Reset();
+						}
+					}
 				}
 			}
 		}
