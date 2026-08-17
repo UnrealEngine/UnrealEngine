@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents;
@@ -86,7 +87,7 @@ namespace HordeServer.Experimental.Tests.Notifications
 	{
 		readonly SlackNotificationProcessor _slackNotificationProcessor;
 
-		public JobNotificationInformation? ProcessedJobNotification { get; set; } = null;
+		public ConcurrentQueue<JobNotificationInformation> ProcessedJobNotifications { get; } = new();
 
 		public Task NotifyJobScheduledAsync(List<JobScheduledNotification> notifications, CancellationToken cancellationToken) { throw new NotImplementedException(); }
 
@@ -99,19 +100,19 @@ namespace HordeServer.Experimental.Tests.Notifications
 			}
 
 			await _slackNotificationProcessor.ProcessJobStepCompleteAsync(job, step, jobStepEventData, cancellationToken);
-			ProcessedJobNotification = new JobNotificationInformation(job, step, jobStepEventData, usersToNotify);
+			ProcessedJobNotifications.Enqueue(new JobNotificationInformation(job, step, jobStepEventData, usersToNotify));
 		}
 
 		public async Task NotifyJobStepAbortedAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken)
 		{
 			await _slackNotificationProcessor.ProcessJobStepAbortedAsync(job, step, cancellationToken);
-			ProcessedJobNotification = new JobNotificationInformation(job, step, jobStepEventData, usersToNotify);
+			ProcessedJobNotifications.Enqueue(new JobNotificationInformation(job, step, jobStepEventData, usersToNotify));
 		}
 
 		public async Task NotifyJobCompleteAsync(IJob job, IGraph graph, LabelOutcome outcome, CancellationToken cancellationToken)
 		{
 			await _slackNotificationProcessor.ProcessJobCompleteAsync(job, cancellationToken);
-			ProcessedJobNotification = new JobNotificationInformation(job, null, null, null);
+			ProcessedJobNotifications.Enqueue(new JobNotificationInformation(job, null, null, null));
 		}
 
 		public Task NotifyJobCompleteAsync(IUser user, IJob job, IGraph graph, LabelOutcome outcome, CancellationToken cancellationToken)
@@ -472,7 +473,7 @@ namespace HordeServer.Experimental.Tests.Notifications
 
 			while (endTime >= DateTime.Now)
 			{
-				if (sink.ProcessedJobNotification is not null && sink.ProcessedJobNotification.Job == job && sink.ProcessedJobNotification.Step == jobStep)
+				if (sink.ProcessedJobNotifications.Any(x => x.Job == job && x.Step == jobStep))
 				{
 					return;
 				}
