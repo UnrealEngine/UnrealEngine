@@ -85,6 +85,15 @@ struct FMassCharacterISKMMeshEntry
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	FTransform LocalTransform = FTransform::Identity;
 
+	/**
+	 * Minimum LOD index this mesh may render at. Raises the floor only. 0, and any negative value,
+	 * leaves the component class default in place, which normally means the asset's own MinLOD.
+	 * No effect on Nanite-skinned assets, which select LOD per cluster. Entries differing only here
+	 * get separate instanced skinned mesh components and stop instancing together.
+	 */
+	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0", UIMin = "0"))
+	int32 MinimumAllowedLOD = 0;
+
 	/** Socket or bone name on the parent mesh to attach this mesh to. Leave None for no attachment. */
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	FName AttachSocketName;

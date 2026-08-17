@@ -153,6 +153,19 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	float AnimationMinScreenSize = 0.0f;
 
+	/**
+	 * Minimum LOD index this mesh may render at. Raises the floor only. 0, and any negative value,
+	 * leaves the component class default in place, which normally means the asset's own MinLOD.
+	 * No effect on Nanite-skinned assets, which select LOD per cluster.
+	 *
+	 * Contributes to GetTypeHash, which keys instanced skinned mesh component sharing, so two otherwise
+	 * identical descs differing only here get separate components and stop instancing together.
+	 * UMassCharacterISKMDataAsset::IsDataValid warns about that split for descs it authors.
+	 * @see GetAppliedMinimumAllowedLOD, USkinnedMeshComponent::ComputeMinLOD
+	 */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual", meta = (ClampMin = "0", UIMin = "0"))
+	int32 MinimumAllowedLOD = 0;
+
 	/** Socket or bone name on the parent mesh to attach this instance to. NAME_None means no attachment. */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	FName AttachSocketName;
@@ -165,8 +178,18 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	FName AttachChildBoneName;
 
+	/**
+	 * MinimumAllowedLOD as it is actually applied. Any value at or below 0 leaves the component class
+	 * default in place, so all of them are one state and must not key separate components. ClampMin only
+	 * constrains the details panel, so serialized and procedurally authored descs can still be negative.
+	 */
+	int32 GetAppliedMinimumAllowedLOD() const
+	{
+		return FMath::Max(0, MinimumAllowedLOD);
+	}
+
 	bool operator==(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Other) const
-	{		
+	{
 		return Asset == Other.Asset &&
 			TransformProvider == Other.TransformProvider &&
 			InstancedSkinnedMeshComponentClass == Other.InstancedSkinnedMeshComponentClass &&
@@ -177,6 +200,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 			Mobility == Other.Mobility &&
 			LocalTransform.Equals(Other.LocalTransform) &&
 			AnimationMinScreenSize == Other.AnimationMinScreenSize &&
+			GetAppliedMinimumAllowedLOD() == Other.GetAppliedMinimumAllowedLOD() &&
 			AttachSocketName == Other.AttachSocketName &&
 			AttachParentMeshIndex == Other.AttachParentMeshIndex &&
 			AttachChildBoneName == Other.AttachChildBoneName;
@@ -192,6 +216,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		Hash = HashCombine(GetTypeHash(MeshDesc.Mobility), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.LocalTransform), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.AnimationMinScreenSize), Hash);
+		Hash = HashCombine(GetTypeHash(MeshDesc.GetAppliedMinimumAllowedLOD()), Hash);
 		for (UMaterialInterface* MaterialOverride : MeshDesc.MaterialOverrides)
 		{
 			Hash = HashCombine(PointerHash(MaterialOverride), Hash);

@@ -6,6 +6,8 @@
 #include "MassCharacterTypes.h"
 #include "Misc/DataValidation.h"
 #include "Animation/Skeleton.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAsset.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -653,10 +655,41 @@ void UMassCharacterISKMDataAsset::Serialize(FArchive& Ar)
 
 // ---- end migration ----
 
+// Single source of truth for the entry to mesh desc mapping, shared by asset validation and the runtime
+// build below so the two cannot drift.
+static FMassSkinnedMeshInstanceVisualizationMeshDesc MakeMeshDescFromEntry(const FMassCharacterISKMMeshEntry& Entry)
+{
+	FMassSkinnedMeshInstanceVisualizationMeshDesc MeshDescription;
+	MeshDescription.Asset = Entry.SkinnedAsset;
+	MeshDescription.TransformProvider = Entry.TransformProvider;
+	MeshDescription.bCastShadows = Entry.bCastShadows;
+	MeshDescription.LocalTransform = Entry.LocalTransform;
+	MeshDescription.MinimumAllowedLOD = Entry.MinimumAllowedLOD;
+	MeshDescription.AttachSocketName = Entry.AttachSocketName;
+	MeshDescription.AttachParentMeshIndex = Entry.AttachParentMeshIndex;
+	MeshDescription.AttachChildBoneName = Entry.AttachChildBoneName;
+	MeshDescription.MaterialOverrides = Entry.MaterialOverrides;
+
+	return MeshDescription;
+}
+
 #if WITH_EDITOR
 EDataValidationResult UMassCharacterISKMDataAsset::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	// Two entries resolve to the same instanced skinned mesh component when their descs match, so compare
+	// descs built the way the runtime builds them rather than a hand-maintained field list. MinimumAllowedLOD
+	// is equalised because it is the field being reported on.
+	auto SharesComponentIdentity = [](const FMassCharacterISKMMeshEntry& A, const FMassCharacterISKMMeshEntry& B)
+		{
+			FMassSkinnedMeshInstanceVisualizationMeshDesc DescA = MakeMeshDescFromEntry(A);
+			FMassSkinnedMeshInstanceVisualizationMeshDesc DescB = MakeMeshDescFromEntry(B);
+			DescA.MinimumAllowedLOD = 0;
+			DescB.MinimumAllowedLOD = 0;
+
+			return DescA == DescB;
+		};
 
 	for (int32 Idx = 0; Idx < Meshes.Num(); ++Idx)
 	{
@@ -666,6 +699,59 @@ EDataValidationResult UMassCharacterISKMDataAsset::IsDataValid(FDataValidationCo
 		{
 			Context.AddError(FText::FromString(FString::Printf(TEXT("Meshes[%d]: SkinnedAsset is null."), Idx)));
 			Result = EDataValidationResult::Invalid;
+		}
+
+		// ClampMin only constrains the details panel, so already-serialized or procedurally authored
+		// values can still be negative. Inert at runtime and normalised out of the desc identity,
+		// so this reports authoring intent rather than guarding behaviour. Needs no asset.
+		if (Entry.MinimumAllowedLOD < 0)
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(
+				TEXT("Meshes[%d]: MinimumAllowedLOD %d is negative; use 0 to leave the component class default in place."),
+				Idx, Entry.MinimumAllowedLOD)));
+		}
+
+		if (Entry.SkinnedAsset != nullptr)
+		{
+			if (Entry.MinimumAllowedLOD > 0)
+			{
+				// Editor source model count; a cook can strip below this. Runtime clamps regardless.
+				const int32 LODNum = Entry.SkinnedAsset->GetLODNum();
+				if (Entry.MinimumAllowedLOD >= LODNum)
+				{
+					Context.AddError(FText::FromString(FString::Printf(
+						TEXT("Meshes[%d]: MinimumAllowedLOD %d is out of range; %ls has %d LOD(s), so the highest valid value is %d."),
+						Idx, Entry.MinimumAllowedLOD, *GetNameSafe(Entry.SkinnedAsset), LODNum, FMath::Max(0, LODNum - 1))));
+					Result = EDataValidationResult::Invalid;
+				}
+
+				const USkeletalMesh* SkeletalMesh = Cast<const USkeletalMesh>(Entry.SkinnedAsset);
+				if (SkeletalMesh != nullptr && SkeletalMesh->IsNaniteEnabled())
+				{
+					Context.AddWarning(FText::FromString(FString::Printf(
+						TEXT("Meshes[%d]: MinimumAllowedLOD %d does not change the render LOD of %ls, which is ")
+						TEXT("Nanite-enabled and selects LOD per cluster, but it still gives this entry its own ")
+						TEXT("instanced skinned mesh component. Set it to 0 unless that split is intended."),
+						Idx, Entry.MinimumAllowedLOD, *GetNameSafe(Entry.SkinnedAsset))));
+				}
+			}
+
+			// Runs whatever the value, including the default 0: what matters is that the pair differs, not
+			// which side carries the floor. Compared as applied, so a pair differing only below 0 is not
+			// reported as a split it does not cause.
+			const int32 EntryAppliedLOD = FMath::Max(0, Entry.MinimumAllowedLOD);
+			for (int32 OtherIdx = 0; OtherIdx < Idx; ++OtherIdx)
+			{
+				const FMassCharacterISKMMeshEntry& Other = Meshes[OtherIdx];
+				const int32 OtherAppliedLOD = FMath::Max(0, Other.MinimumAllowedLOD);
+				if (OtherAppliedLOD != EntryAppliedLOD && SharesComponentIdentity(Other, Entry))
+				{
+					Context.AddWarning(FText::FromString(FString::Printf(
+						TEXT("Meshes[%d] and Meshes[%d] are identical apart from MinimumAllowedLOD (%d vs %d); ")
+						TEXT("this forces a second instanced skinned mesh component and prevents the two from instancing together."),
+						OtherIdx, Idx, OtherAppliedLOD, EntryAppliedLOD)));
+				}
+			}
 		}
 
 		if (Entry.AttachParentMeshIndex != INDEX_NONE)
@@ -759,21 +845,9 @@ bool UMassCharacterSubsystem::MakeSkinnedMeshVisualizationDescFromDataAsset(cons
 		}
 	}
 
-	for (int32 Idx = 0; Idx < MeshEntries.Num(); ++Idx)
+	for (const FMassCharacterISKMMeshEntry& Entry : MeshEntries)
 	{
-		const FMassCharacterISKMMeshEntry& Entry = MeshEntries[Idx];
-
-		FMassSkinnedMeshInstanceVisualizationMeshDesc MeshDescription;
-		MeshDescription.Asset = Entry.SkinnedAsset;
-		MeshDescription.TransformProvider = Entry.TransformProvider;
-		MeshDescription.bCastShadows = Entry.bCastShadows;
-		MeshDescription.LocalTransform = Entry.LocalTransform;
-		MeshDescription.AttachSocketName = Entry.AttachSocketName;
-		MeshDescription.AttachParentMeshIndex = Entry.AttachParentMeshIndex;
-		MeshDescription.AttachChildBoneName = Entry.AttachChildBoneName;
-		MeshDescription.MaterialOverrides = Entry.MaterialOverrides;
-
-		OutDesc.Meshes.Add(MoveTemp(MeshDescription));
+		OutDesc.Meshes.Add(MakeMeshDescFromEntry(Entry));
 	}
 
 	OutDesc.TransformOffset = InDataAsset->GetLocalVisualizationTransform();

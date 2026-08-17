@@ -3,17 +3,21 @@
 #include "MassVisualizationComponent.h"
 #include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
+#include "MassRepresentationSubsystem.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "MassVisualizer.h"
 #include "MassRepresentationTypes.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "VisualLogger/VisualLogger.h"
 #include "AI/NavigationSystemBase.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizationComponent)
 
@@ -160,6 +164,100 @@ namespace UE::Mass::Representation
 {
 	int32 GCallUpdateInstances = 1;
 	FAutoConsoleVariableRef  CVarCallUpdateInstances(TEXT("Mass.CallUpdateInstances"), GCallUpdateInstances, TEXT("Toggle between UpdateInstances and BatchUpdateTransform."));
+
+#if !UE_BUILD_SHIPPING
+	static int32 GISKMForceMinimumAllowedLOD = INDEX_NONE;
+
+	static void OnISKMForceMinimumAllowedLODChanged(IConsoleVariable*);
+
+	static FAutoConsoleVariableRef CVarISKMForceMinimumAllowedLOD(
+		TEXT("mass.representation.ISKM.ForceMinimumAllowedLOD"),
+		GISKMForceMinimumAllowedLOD,
+		TEXT("Raises the render LOD floor on every Mass instanced skinned mesh component. Any value at or ")
+		TEXT("below 0 uses the per-mesh MinimumAllowedLOD authored in the visualization desc, so 0 and -1 ")
+		TEXT("both mean off. Recreates render state per component when changed, so this is for debug and ")
+		TEXT("perf comparisons only."),
+		FConsoleVariableDelegate::CreateStatic(&OnISKMForceMinimumAllowedLODChanged),
+		ECVF_Cheat);
+#endif // !UE_BUILD_SHIPPING
+
+	/** Authored floor, raised by the debug cvar when that is set to a positive value. */
+	static int32 GetEffectiveISKMMinimumAllowedLOD(const int32 DescMinimumAllowedLOD)
+	{
+#if !UE_BUILD_SHIPPING
+		return GISKMForceMinimumAllowedLOD >= 0 ? FMath::Max(DescMinimumAllowedLOD, GISKMForceMinimumAllowedLOD) : DescMinimumAllowedLOD;
+#else
+		return DescMinimumAllowedLOD;
+#endif
+	}
+
+	/**
+	 * Applies the effective floor, returning whether it changed so callers can skip a redundant render
+	 * state recreate. Sets the fields directly rather than calling OverrideMinLOD, which clamps against
+	 * render data that is not resolved yet during async compile and would discard the floor.
+	 * ComputeMinLOD applies the same clamp at proxy build time. Note MinLodModel is also read raw by
+	 * AnimUpdateRateTick when bShouldUseMinLod is set, so this raises the anim update rate floor too.
+	 */
+	static bool ApplyISKMMinimumAllowedLOD(UInstancedSkinnedMeshComponent& Component, const int32 DescMinimumAllowedLOD)
+	{
+		const int32 EffectiveMinimumAllowedLOD = GetEffectiveISKMMinimumAllowedLOD(DescMinimumAllowedLOD);
+		const bool bShouldOverrideMinLod = EffectiveMinimumAllowedLOD > 0;
+
+		// Recomputed from the class default and the desc rather than accumulated, so Mass is the sole
+		// writer of these two fields on the components it constructs (the only ones reaching here, since
+		// ConstructSkinnedMeshComponents is the only path populating the shared data map). Nothing on
+		// UInstancedSkinnedMeshComponent enforces that. Maxing against the class default keeps the floor
+		// raise-only, and an effective 0 restores it.
+		const UInstancedSkinnedMeshComponent& Defaults = *GetDefault<UInstancedSkinnedMeshComponent>(Component.GetClass());
+		const int32 AuthoredMinLodModel = Defaults.bOverrideMinLod ? Defaults.MinLodModel : 0;
+		const int32 TargetMinLodModel = bShouldOverrideMinLod ? FMath::Max(EffectiveMinimumAllowedLOD, AuthoredMinLodModel) : Defaults.MinLodModel;
+		const bool bTargetOverrideMinLod = bShouldOverrideMinLod || Defaults.bOverrideMinLod;
+
+		if (Component.MinLodModel == TargetMinLodModel && Component.bOverrideMinLod == bTargetOverrideMinLod)
+		{
+			return false;
+		}
+
+		Component.MinLodModel = TargetMinLodModel;
+		Component.bOverrideMinLod = bTargetOverrideMinLod;
+		return true;
+	}
+
+#if !UE_BUILD_SHIPPING
+	static void OnISKMForceMinimumAllowedLODChanged(IConsoleVariable*)
+	{
+		// Delegates fire on whichever thread called Set(), and the sweep is game thread only. The cvar
+		// itself is already assigned by now, so components constructed later still pick up the new floor.
+		if (!ensureMsgf(IsInGameThread(), TEXT("mass.representation.ISKM.ForceMinimumAllowedLOD was set off the game thread; ignoring.")))
+		{
+			return;
+		}
+
+		if (GEngine == nullptr)
+		{
+			return;
+		}
+
+		// Game worlds only, so toggling this during PIE leaves the editor and preview worlds alone.
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			const UWorld* World = WorldContext.World();
+			if (World == nullptr || !World->IsGameWorld())
+			{
+				continue;
+			}
+
+			// Derived representation subsystems register separately and each owns its own visualizer.
+			World->ForEachSubsystem<UMassRepresentationSubsystem>([](UMassRepresentationSubsystem* RepresentationSubsystem)
+				{
+					if (UMassVisualizationComponent* VisualizationComponent = RepresentationSubsystem->GetVisualizationComponent())
+					{
+						VisualizationComponent->RefreshInstancedSkinnedMeshMinimumAllowedLOD();
+					}
+				});
+		}
+	}
+#endif // !UE_BUILD_SHIPPING
 
 #if STATS
 	uint32 LastStatsResetFrame = 0;
@@ -1522,6 +1620,11 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 
 				InstancedSkinnedMeshComponent->SetCullDistances(0, 1000000); // @todo: Need to figure out what to do here, either LOD or cull distances.
 				InstancedSkinnedMeshComponent->SetAnimationMinScreenSize(InstancedSkinnedMeshDesc.AnimationMinScreenSize);
+
+				// Before RegisterComponent, so the first render state creation already has the floor.
+				UE::Mass::Representation::ApplyISKMMinimumAllowedLOD(
+					*InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.GetAppliedMinimumAllowedLOD());
+
 				InstancedSkinnedMeshComponent->SetupAttachment(ActorOwner->GetRootComponent());
 				InstancedSkinnedMeshComponent->SetCanEverAffectNavigation(false);
 				InstancedSkinnedMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
@@ -1562,6 +1665,53 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 		}
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+void UMassVisualizationComponent::RefreshInstancedSkinnedMeshMinimumAllowedLOD()
+{
+	UE_MT_SCOPED_READ_ACCESS(InstancedSkinnedMeshInfosDetector);
+
+	int32 ChangedComponentNum = 0;
+	int32 ChangedInstanceNum = 0;
+
+	// Resolved from the descs the same way ConstructSkinnedMeshComponents does, so no floor has to be
+	// cached per component just to serve this. One component can back several descs, hence the visited set.
+	TSet<UInstancedSkinnedMeshComponent*> VisitedComponents;
+	for (const FMassInstancedSkinnedMeshInfo& Info : InstancedSkinnedMeshInfos)
+	{
+		for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc : Info.GetDesc().Meshes)
+		{
+			const FInstancedSkinnedMeshComponentSharedDataKey* ComponentKey = MeshDescToInstancedSkinnedMeshComponentMap.Find(GetTypeHash(MeshDesc));
+			FMassInstancedSkinnedMeshComponentSharedData* SharedData = ComponentKey ? InstancedSkinnedMeshComponentSharedData.Find(*ComponentKey) : nullptr;
+			UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = SharedData ? SharedData->GetMutableInstancedSkinnedMeshComponent() : nullptr;
+			if (!IsValid(InstancedSkinnedMeshComponent))
+			{
+				continue;
+			}
+
+			bool bAlreadyVisited = false;
+			VisitedComponents.Add(InstancedSkinnedMeshComponent, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			if (UE::Mass::Representation::ApplyISKMMinimumAllowedLOD(*InstancedSkinnedMeshComponent, MeshDesc.GetAppliedMinimumAllowedLOD()))
+			{
+				InstancedSkinnedMeshComponent->MarkRenderStateDirty();
+				++ChangedComponentNum;
+				ChangedInstanceNum += InstancedSkinnedMeshComponent->GetInstanceCount();
+			}
+		}
+	}
+
+	// Warning level: each changed component costs a scene proxy teardown and rebuild once the dirty
+	// flag is serviced later in the frame.
+	UE_CLOGF(ChangedComponentNum > 0, LogMassRepresentation, Warning,
+		"ISKM MinimumAllowedLOD refresh marked %d component(s) covering %d instance(s) for render state recreation",
+		ChangedComponentNum, ChangedInstanceNum);
+}
+#endif // !UE_BUILD_SHIPPING
 
 void UMassVisualizationComponent::BuildLODSignificanceForInstancedSkinnedMeshInfo(FMassInstancedSkinnedMeshInfo& Info, TConstArrayView<UInstancedSkinnedMeshComponent*> MeshRefKeys)
 {

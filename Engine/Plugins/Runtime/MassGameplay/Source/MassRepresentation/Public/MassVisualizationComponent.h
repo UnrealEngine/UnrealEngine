@@ -169,6 +169,16 @@ public:
 		return ResolvedAnimStates.Find(EntityHandle);
 	}
 
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Re-applies each mesh desc's MinimumAllowedLOD, raised by mass.representation.ISKM.ForceMinimumAllowedLOD,
+	 * to every already-constructed instanced skinned mesh component. Marks render state dirty on each
+	 * component it changes, so this is for debug and perf iteration rather than per-frame use.
+	 * Game thread only: it calls MarkRenderStateDirty and does not guard the thread itself.
+	 */
+	MASSREPRESENTATION_API void RefreshInstancedSkinnedMeshMinimumAllowedLOD();
+#endif // !UE_BUILD_SHIPPING
+
 protected:
 	/**
 	 * Process all removed IDs in FMassInstancedSkinnedMeshComponentSharedData and apply to the Instanced Skinned Mesh component.

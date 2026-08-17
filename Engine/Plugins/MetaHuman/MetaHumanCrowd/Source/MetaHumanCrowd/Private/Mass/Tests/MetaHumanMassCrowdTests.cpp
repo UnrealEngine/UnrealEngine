@@ -28,6 +28,7 @@ bool FMeshDescDefaultConstructor::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Mobility should be Movable by default"), Desc.Mobility, EComponentMobility::Movable);
 	TestTrue(TEXT("ISKMComponentClass should default to UInstancedSkinnedMeshComponent"), Desc.InstancedSkinnedMeshComponentClass == UInstancedSkinnedMeshComponent::StaticClass());
 	TestTrue(TEXT("LocalTransform should be identity"), Desc.LocalTransform.Equals(FTransform::Identity));
+	TestEqual(TEXT("MinimumAllowedLOD should default to 0, meaning leave the component class default in place"), Desc.MinimumAllowedLOD, 0);
 
 	return true;
 }
@@ -52,6 +53,18 @@ bool FMeshDescEquality::RunTest(const FString& Parameters)
 	DescA.MinLODSignificance = 2.0f;
 	TestFalse(TEXT("Descs with different MinLODSignificance should not be equal"), DescA == DescB);
 
+	DescB.MinLODSignificance = 2.0f;
+	DescA.MinimumAllowedLOD = 2;
+	TestFalse(TEXT("Descs with different MinimumAllowedLOD should not be equal"), DescA == DescB);
+
+	DescB.MinimumAllowedLOD = 2;
+	TestTrue(TEXT("Descs with matching MinimumAllowedLOD should be equal"), DescA == DescB);
+
+	// Values at or below 0 all mean "leave the component class default alone", so they compare equal.
+	DescA.MinimumAllowedLOD = -1;
+	DescB.MinimumAllowedLOD = 0;
+	TestTrue(TEXT("Negative and zero MinimumAllowedLOD should be equal"), DescA == DescB);
+
 	return true;
 }
 
@@ -68,6 +81,16 @@ bool FMeshDescHash::RunTest(const FString& Parameters)
 
 	DescA.bCastShadows = true;
 	TestNotEqual(TEXT("Descs with different bCastShadows should have different hashes"), GetTypeHash(DescA), GetTypeHash(DescB));
+
+	// MinimumAllowedLOD has to contribute, or descs differing only in it share one ISKM component.
+	DescB.bCastShadows = true;
+	DescA.MinimumAllowedLOD = 2;
+	TestNotEqual(TEXT("Descs with different MinimumAllowedLOD should have different hashes"), GetTypeHash(DescA), GetTypeHash(DescB));
+
+	// Values at or below 0 are one state at runtime, so they must not key separate components.
+	DescA.MinimumAllowedLOD = -1;
+	DescB.MinimumAllowedLOD = 0;
+	TestEqual(TEXT("Negative and zero MinimumAllowedLOD should have the same hash"), GetTypeHash(DescA), GetTypeHash(DescB));
 
 	return true;
 }
