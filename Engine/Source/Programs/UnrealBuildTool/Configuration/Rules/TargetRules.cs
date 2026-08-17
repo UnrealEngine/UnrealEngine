@@ -1870,7 +1870,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the final executable should export symbols.
 		/// </summary>
-		[RequiresUniqueBuildEnvironment]
 		public bool bHasExports
 		{
 			get => bHasExportsOverride ?? (LinkType == TargetLinkType.Modular);
