@@ -79,6 +79,7 @@ void UMegaMeshTedsFactory::PreRegister(Editor::DataStorage::ICoreProvider& DataS
 	if (UMeshPartitionEditorSubsystem* EditorSubsystem = UMeshPartitionEditorSubsystem::Get())
 	{
 		EditorSubsystem->OnMegaMeshChanged().AddUObject(this, &UMegaMeshTedsFactory::OnMegaMeshChanged);
+		EditorSubsystem->OnMeshPartitionDefinitionModified().AddUObject(this, &UMegaMeshTedsFactory::OnMeshPartitionDefinitionModified);
 	}
 
 	using namespace Editor::DataStorage;
@@ -531,6 +532,7 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.Compile()
 	);
 
+	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::InvalidateLayerRows);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::RemoveEmptyLayerRows);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::ResolveLayerRows);
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UMegaMeshTedsFactory::ResolveBoundsFiltering);
@@ -911,6 +913,7 @@ void UMegaMeshTedsFactory::PreShutdown(Editor::DataStorage::ICoreProvider& DataS
 	if (UMeshPartitionEditorSubsystem* EditorSubsystem = UMeshPartitionEditorSubsystem::Get())
 	{
 		EditorSubsystem->OnMegaMeshChanged().RemoveAll(this);
+		EditorSubsystem->OnMeshPartitionDefinitionModified().RemoveAll(this);
 	}
 
 	DataStorage.OnUpdateCompleted().RemoveAll(this);
@@ -923,6 +926,122 @@ void UMegaMeshTedsFactory::PreShutdown(Editor::DataStorage::ICoreProvider& DataS
 void UMegaMeshTedsFactory::OnMegaMeshChanged(const FOnChangedEventInfo& Info)
 {
 	bShouldResolveBoundsFiltering.store(true);
+}
+
+void UMegaMeshTedsFactory::OnMeshPartitionDefinitionModified(const FName& InMemberName)
+{
+	if (InMemberName == MeshPartition::UMeshPartitionDefinition::GetModifierTypePrioritiesPropertyName() || InMemberName == NAME_None)
+	{
+		bShouldInvalidateLayerRows.store(true);
+	}
+}
+
+void UMegaMeshTedsFactory::InvalidateLayerRows()
+{
+	if (!bShouldInvalidateLayerRows.exchange(false))
+	{
+		return;
+	}
+
+	using namespace Editor::DataStorage;
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return;
+	}
+
+	FRowHandleArray LayerRows;
+	DataStorage->RunQuery(DefinitionLayerQueryRO, Queries::CreateDirectQueryCallbackBinding(
+		[&LayerRows](IDirectQueryContext& Context, const RowHandle* Rows)
+		{
+			LayerRows.Append(FRowHandleArrayView(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique));
+		}));
+
+	for (const RowHandle LayerRow : LayerRows.GetRows())
+	{
+		if (!DataStorage->IsRowAvailable(LayerRow))
+		{
+			continue;
+		}
+
+		FMegaMeshRowParentColumn* const LayerParentColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerRow);
+		if (!LayerParentColumn)
+		{
+			continue;
+		}
+
+		// Detach each child modifier and mark it unresolved so ResolveLayerRows re-groups it under the correct layer.
+		TArray<RowHandle> ChildModifierRows;
+		for (const TPair<RowHandle, int32>& Child : LayerParentColumn->ChildrenSet)
+		{
+			ChildModifierRows.Add(Child.Key);
+		}
+
+		for (const RowHandle ModifierRow : ChildModifierRows)
+		{
+			if (!DataStorage->IsRowAvailable(ModifierRow))
+			{
+				continue;
+			}
+
+			// Re-queue the modifier under its own assigned layer rather than the layer row's name;
+			// the modifier's layer assignment is authoritative. When the modifier object isn't
+			// available, fall back to the row's existing name column rather than the layer row's
+			// name, which can be a display label (e.g. "Unassigned Modifiers").
+			TOptional<FName> AssignedLayerName;
+			if (const FTypedElementUObjectColumn* const ModifierObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(ModifierRow))
+			{
+				if (const MeshPartition::UModifierComponent* const Modifier = Cast<MeshPartition::UModifierComponent>(ModifierObjectColumn->Object.Get()))
+				{
+					AssignedLayerName = Modifier->GetType();
+				}
+			}
+
+			FMegaMeshLayerNameColumn* const ModifierLayerColumn = DataStorage->GetColumn<FMegaMeshLayerNameColumn>(ModifierRow);
+			if (!AssignedLayerName.IsSet())
+			{
+				AssignedLayerName = ModifierLayerColumn ? ModifierLayerColumn->Name : NAME_None;
+			}
+
+			// Keep the TEDS name column in sync with the modifier's layer.
+			if (ModifierLayerColumn)
+			{
+				ModifierLayerColumn->Name = AssignedLayerName.GetValue();
+			}
+
+			if (FUnresolvedMegaMeshLayer* const UnresolvedLayerColumn = DataStorage->GetColumn<FUnresolvedMegaMeshLayer>(ModifierRow))
+			{
+				// Refresh a pending unresolved column so it doesn't resolve against a stale layer name.
+				UnresolvedLayerColumn->LayerName = AssignedLayerName.GetValue().ToString();
+				UnresolvedLayerColumn->Layer = AssignedLayerName.GetValue();
+			}
+			else
+			{
+				DataStorage->AddColumn(ModifierRow, FUnresolvedMegaMeshLayer{ .LayerName = AssignedLayerName.GetValue().ToString(), .Layer = AssignedLayerName.GetValue() });
+			}
+
+			FMegaMeshRowParentColumn* const ModifierParent = DataStorage->GetColumn<FMegaMeshRowParentColumn>(ModifierRow);
+			if (ModifierParent)
+			{
+				ModifierParent->Parent = InvalidRowHandle;
+			}
+			DataStorage->SetParentRow(MegaMeshHierarchy, ModifierRow, InvalidRowHandle);
+			DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(ModifierRow);
+		}
+
+		// Detach the layer row from its parent mesh row.
+		if (DataStorage->IsRowAvailable(LayerParentColumn->Parent))
+		{
+			FMegaMeshRowParentColumn* const MeshHierarchy = DataStorage->GetColumn<FMegaMeshRowParentColumn>(LayerParentColumn->Parent);
+			if (MeshHierarchy)
+			{
+				MeshHierarchy->ChildrenSet.Remove(LayerRow);
+				DataStorage->AddColumns<FTypedElementSyncBackToWorldTag>(LayerParentColumn->Parent);
+			}
+		}
+
+		DataStorage->RemoveRow(LayerRow);
+	}
 }
 
 void UMegaMeshTedsFactory::GenerateModifierSortKeys()

@@ -54,7 +54,9 @@ private:
 
 	std::atomic<bool> bShouldUpdateModifierSortKeys = false;
 	std::atomic<bool> bShouldResolveBoundsFiltering = false;
+	std::atomic<bool> bShouldInvalidateLayerRows = false;
 
+	void InvalidateLayerRows();
 	void ResolveLayerRows();
 	void RemoveEmptyLayerRows();
 	void GenerateModifierSortKeys();
@@ -62,6 +64,7 @@ private:
 	void CleanMegaMeshRows(uint32 MapFlags);
 
 	void OnMegaMeshChanged(const FOnChangedEventInfo&);
+	void OnMeshPartitionDefinitionModified(const FName& InMemberName);
 
 	Editor::DataStorage::TableHandle MegaMeshTable;
 	Editor::DataStorage::TableHandle MegaMeshDefinitionTable;

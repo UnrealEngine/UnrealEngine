@@ -418,6 +418,14 @@ protected:
 	*/
 	UE_API void OnDefinitionModified(const FName& InMemberName, const FName& InPropertyName);
 
+	/**
+	* Callback called when a layer is renamed in the owner's currently used UMeshPartitionDefinition.
+	* Reassigns the owner's currently-loaded modifiers to the new layer name, transacted alongside the definition change.
+	* @param InOldName The layer name before the rename.
+	* @param InNewName The layer name after the rename.
+	*/
+	UE_API void OnDefinitionLayerRenamed(const FName& InOldName, const FName& InNewName);
+
 	/** Resets the state of the interactive preview section and all preview sections intersecting it. */
 	UE_API void ResetInteractiveSection();
 
@@ -441,6 +449,12 @@ protected:
 	UE_API void OnPreviewSectionSimplificationEnabledChanged(IConsoleVariable* InConsoleVariable);
 
 private:
+	/**
+	* Unbinds this component's delegates from the previously bound definition and binds them to the given one.
+	* @param InDefinition The definition to bind to, or nullptr to only unbind.
+	*/
+	UE_API void BindDefinitionDelegates(UMeshPartitionDefinition* InDefinition);
+
 	/**
 	* Takes care of managing async tasks. Should be only called from gamethread.
 	* @param bInCompleteAllTasks If true, will try to finalize all completed tasks. False will just complete one task.
@@ -479,6 +493,10 @@ private:
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AActor> LastActorSelected = nullptr;
+
+	// The definition whose delegates this component is currently bound to.
+	UPROPERTY(Transient)
+	TWeakObjectPtr<MeshPartition::UMeshPartitionDefinition> BoundDefinition = nullptr;
 
 	UPROPERTY(Transient)
 	bool bHideBaseModifiers = true;

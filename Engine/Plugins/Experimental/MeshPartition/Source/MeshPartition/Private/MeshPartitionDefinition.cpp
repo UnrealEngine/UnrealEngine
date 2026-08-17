@@ -181,22 +181,68 @@ void UMeshPartitionDefinition::PostLoad()
 }
 	
 #if WITH_EDITOR
+void UMeshPartitionDefinition::PreEditChange(FProperty* InPropertyAboutToChange)
+{
+	Super::PreEditChange(InPropertyAboutToChange);
+
+	if (InPropertyAboutToChange && (InPropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities)))
+	{
+		PreEditModifierTypePriorities = ModifierTypePriorities;
+	}
+}
+
 void UMeshPartitionDefinition::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities))
 	{
+		const int32 ChangedIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities));
+
 		// Unspecified is included because scripted property access (e.g. Python set_editor_property)
 		// notifies with the default change type rather than ValueSet.
 		constexpr uint32 NameAffectingChangeTypes = EPropertyChangeType::ValueSet | EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::Unspecified;
 		if ((InPropertyChangedEvent.ChangeType & NameAffectingChangeTypes) != 0)
 		{
-			EnforceUniqueModifierTypePriorities(InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities)));
+			EnforceUniqueModifierTypePriorities(ChangedIndex);
 		}
+
+		BroadcastLayerRenameIfDetected(ChangedIndex, InPropertyChangedEvent.ChangeType);
 	}
 
 	OnDefinitionModified.Broadcast(InPropertyChangedEvent.GetMemberPropertyName(), InPropertyChangedEvent.GetPropertyName());
+
+	PreEditModifierTypePriorities.Reset();
+}
+
+void UMeshPartitionDefinition::BroadcastLayerRenameIfDetected(const int32 InChangedIndex, const EPropertyChangeType::Type InChangeType)
+{
+	constexpr uint32 NonRenameChangeTypes = EPropertyChangeType::ArrayAdd | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::Duplicate | EPropertyChangeType::ArrayMove;
+	if ((InChangeType & NonRenameChangeTypes) != 0)
+	{
+		return;
+	}
+
+	if (!PreEditModifierTypePriorities.IsSet())
+	{
+		return;
+	}
+
+	const TArray<FName>& PreEditPriorities = PreEditModifierTypePriorities.GetValue();
+	if (!ModifierTypePriorities.IsValidIndex(InChangedIndex) || !PreEditPriorities.IsValidIndex(InChangedIndex) || (PreEditPriorities.Num() != ModifierTypePriorities.Num()))
+	{
+		return;
+	}
+
+	const FName OldName = PreEditPriorities[InChangedIndex];
+	const FName NewName = ModifierTypePriorities[InChangedIndex];
+
+	if (OldName.IsNone() || NewName.IsNone() || (OldName == NewName) || ModifierTypePriorities.Contains(OldName))
+	{
+		return;
+	}
+
+	OnLayerRenamed.Broadcast(OldName, NewName);
 }
 
 void UMeshPartitionDefinition::EnforceUniqueModifierTypePriorities(const int32 InChangedIndex)

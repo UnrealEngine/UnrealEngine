@@ -234,7 +234,7 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 	
 	if (MeshPartition::UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
 	{
-		Definition->GetOnDefinitionModified().AddUObject(this, &UMeshPartitionEditorComponent::OnDefinitionModified);
+		BindDefinitionDelegates(Definition);
 
 		UpdateMaterial();
 	}
@@ -322,10 +322,7 @@ void UMeshPartitionEditorComponent::PostUnregisterMegaMeshComponents()
 	
 	USelection::SelectionChangedEvent.RemoveAll(this);
 
-    if (MeshPartition::UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
-    {
-        Definition->GetOnDefinitionModified().RemoveAll(this);
-    }
+	BindDefinitionDelegates(nullptr);
 
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
 }
@@ -982,8 +979,28 @@ MeshPartition::UMeshPartitionDefinition* UMeshPartitionEditorComponent::GetMegaM
 	return MeshPartition->GetMeshPartitionDefinition();
 }
 
+void UMeshPartitionEditorComponent::BindDefinitionDelegates(MeshPartition::UMeshPartitionDefinition* InDefinition)
+{
+	if (MeshPartition::UMeshPartitionDefinition* OldDefinition = BoundDefinition.Get())
+	{
+		OldDefinition->GetOnDefinitionModified().RemoveAll(this);
+		OldDefinition->GetOnLayerRenamed().RemoveAll(this);
+	}
+
+	BoundDefinition = nullptr;
+
+	if (InDefinition != nullptr)
+	{
+		InDefinition->GetOnDefinitionModified().AddUObject(this, &UMeshPartitionEditorComponent::OnDefinitionModified);
+		InDefinition->GetOnLayerRenamed().AddUObject(this, &UMeshPartitionEditorComponent::OnDefinitionLayerRenamed);
+		BoundDefinition = InDefinition;
+	}
+}
+
 void UMeshPartitionEditorComponent::OnDefinitionChanged(MeshPartition::UMeshPartitionDefinition* InNewDefinition)
 {
+	BindDefinitionDelegates(InNewDefinition);
+
 	UpdateMaterial();
 	
 	ForAllCurrentModifiers([InNewDefinition](MeshPartition::UModifierComponent* Modifier)
@@ -2088,7 +2105,10 @@ void UMeshPartitionEditorComponent::OnDefinitionModified(const FName& InMemberNa
 {
 	const MeshPartition::UMeshPartitionDefinition* Definition = GetMegaMeshDefinition();
 
-	if (MeshPartition::UMeshPartitionDefinition::IsMaterialPropertyName(InMemberName))
+	// NAME_None signals a full refresh.
+	const bool bFullRefresh = (InMemberName == NAME_None);
+
+	if (bFullRefresh || MeshPartition::UMeshPartitionDefinition::IsMaterialPropertyName(InMemberName))
 	{
 		UpdateMaterial();
 	}
@@ -2106,10 +2126,29 @@ void UMeshPartitionEditorComponent::OnDefinitionModified(const FName& InMemberNa
 		return true;
 	});
 
-	if (MeshPartition::UMeshPartitionDefinition::DoesPropertyNameRequireRebuild(InMemberName, InPropertyName))
+	if (bFullRefresh || MeshPartition::UMeshPartitionDefinition::DoesPropertyNameRequireRebuild(InMemberName, InPropertyName))
 	{
 		ForceRebuildAllSections(MeshPartition::EChangeType::StateChange);
 	}
+
+	if (UMeshPartitionEditorSubsystem* const EditorSubsystem = UMeshPartitionEditorSubsystem::Get())
+	{
+		EditorSubsystem->OnMeshPartitionDefinitionModified().Broadcast(InMemberName);
+	}
+}
+
+void UMeshPartitionEditorComponent::OnDefinitionLayerRenamed(const FName& InOldName, const FName& InNewName)
+{
+	ForAllCurrentModifiers([&InOldName, &InNewName](MeshPartition::UModifierComponent* Modifier)
+	{
+		if (Modifier->GetType() == InOldName)
+		{
+			// Joins the rename's still-open transaction, so undo/redo restores the layer assignment natively.
+			Modifier->Modify();
+			Modifier->SetType(InNewName);
+		}
+		return true;
+	});
 }
 
 

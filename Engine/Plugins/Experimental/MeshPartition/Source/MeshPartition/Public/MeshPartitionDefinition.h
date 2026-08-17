@@ -143,6 +143,10 @@ class UMeshPartitionDefinition : public UDataAsset, public IMaterialEnumerationP
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDefinitionModified, const FName&, const FName&);
 
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLayerRenamed, const FName& /*OldName*/, const FName& /*NewName*/);
+#endif // WITH_EDITOR
+
 public:
 	UE_API UMeshPartitionDefinition();
 	UE_API virtual ~UMeshPartitionDefinition();
@@ -151,18 +155,27 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
-#endif // WITH_EDITOR	
+#endif // WITH_EDITOR
 	// End UObject Implementation
 
 	UMaterialInterface* GetMaterial() const { return Material; }
 
 	FOnDefinitionModified& GetOnDefinitionModified() { return OnDefinitionModified; }
 
+#if WITH_EDITOR
+	// Broadcast when a layer in ModifierTypePriorities is renamed, while the edit's transaction is still
+	// open. Not re-broadcast on undo/redo, so listeners must transact persistent changes via Modify().
+	FOnLayerRenamed& GetOnLayerRenamed() { return OnLayerRenamed; }
+#endif // WITH_EDITOR
+
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
 	const TArray<FName>& GetModifierTypePriorities() const { return ModifierTypePriorities; }
 
 	static bool IsMaterialPropertyName(const FName& InName) { return InName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, Material); }
+
+	static FName GetModifierTypePrioritiesPropertyName() { return GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities); }
 
 	static UE_API const class UMeshPartitionDefinition* GetDefaultMegaMeshDefinition();
 	
@@ -237,11 +250,23 @@ private:
 	// lookups resolve to the first match) rather than dirtying packages on open.
 	void EnforceUniqueModifierTypePriorities(int32 InChangedIndex);
 
+	// Compares ModifierTypePriorities against the PreEditChange snapshot and broadcasts OnLayerRenamed
+	// if the change identifies an unambiguous rename of a single layer.
+	void BroadcastLayerRenameIfDetected(int32 InChangedIndex, EPropertyChangeType::Type InChangeType);
+
 #endif // WITH_EDITOR
 
 
 private:
 	FOnDefinitionModified OnDefinitionModified;
+
+#if WITH_EDITOR
+	FOnLayerRenamed OnLayerRenamed;
+
+	// Snapshot of ModifierTypePriorities captured in PreEditChange and consumed by the paired
+	// PostEditChangeProperty to recover pre-change names when detecting layer renames.
+	TOptional<TArray<FName>> PreEditModifierTypePriorities;
+#endif // WITH_EDITOR
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Material")

@@ -70,6 +70,7 @@ class UMeshPartitionEditorSubsystem : public UEditorSubsystem, public FTickableE
 	GENERATED_BODY()
 public:
 	DECLARE_EVENT_OneParam(UMeshPartitionEditorSubsystem, FOnMegaMeshChanged, const FOnChangedEventInfo&);
+	DECLARE_EVENT_OneParam(UMeshPartitionEditorSubsystem, FOnMeshPartitionDefinitionModified, const FName& /*MemberName*/);
 
 	UE_API UMeshPartitionEditorSubsystem();
 
@@ -143,6 +144,7 @@ public:
 	UE_API FTextFormat GetInteractiveSectionNameFormat() const;
 
 	FOnMegaMeshChanged& OnMegaMeshChanged() { return MegaMeshChangedEvent; }
+	FOnMeshPartitionDefinitionModified& OnMeshPartitionDefinitionModified() { return MeshPartitionDefinitionModifiedEvent; }
 
 	UE_API TSharedPtr<FMeshPartitionWorldUpdater> GetPIEWorldUpdaterForWorld(UWorld* World);
 	
@@ -184,6 +186,7 @@ private:
 	TUniquePtr<FAsyncCompilationNotification> InteractiveSectionBuildNotification;
 
 	FOnMegaMeshChanged MegaMeshChangedEvent;
+	FOnMeshPartitionDefinitionModified MeshPartitionDefinitionModifiedEvent;
 
 	bool bIsTickable = true;
 
