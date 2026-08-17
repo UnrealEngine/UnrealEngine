@@ -61,6 +61,7 @@ public:
 	// FEditorViewportSnapping interface
 	virtual void SnapScale(FVector& Point, const FVector& GridBase) override;
 	virtual void SnapPointToGrid(FVector& Point, const FVector& GridBase) override;
+	virtual void SnapPointToGrid(FVector& Point, const FVector& GridBase, UWorld* InWorld) override;
 	virtual void SnapRotatorToGrid(FRotator& Rotation) override;
 	virtual void ClearSnappingHelpers(bool bClearImmediately = false) override;
 	virtual void DrawSnappingHelpers(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
@@ -380,6 +381,15 @@ void FEditorViewportSnapping::SnapPointToGrid(FVector& Point, const FVector& Gri
 	}
 }
 
+void FEditorViewportSnapping::SnapPointToGrid(FVector& Point, const FVector& GridBase, UWorld* InWorld)
+{
+	if (IsSnapToGridEnabled())
+	{
+		TOptional<FTransform> GridOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(InWorld);
+		UE::Private::GridAlignment::SnapPointToGridWithOffset(Point, GridBase, GEditor->GetGridSize(), GridOffset);
+	}
+}
+
 void FEditorViewportSnapping::SnapRotatorToGrid(FRotator& Rotation)
 {
 	if( IsSnapRotationEnabled() )
@@ -657,13 +667,7 @@ void FSnappingUtils::SnapPointToGrid(FVector& Point, const FVector& GridBase)
 
 void FSnappingUtils::SnapPointToGrid(FVector& Point, const FVector& GridBase, UWorld* InWorld)
 {
-	if (!FSnappingUtils::IsSnapToGridEnabled())
-	{
-		return;
-	}
-
-	TOptional<FTransform> GridOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(InWorld);
-	UE::Private::GridAlignment::SnapPointToGridWithOffset(Point, GridBase, GEditor->GetGridSize(), GridOffset);
+	IViewportSnappingModule::GetSnapManager()->SnapPointToGrid(Point, GridBase, InWorld);
 }
 
 void FSnappingUtils::SnapRotatorToGrid(FRotator& Rotation)

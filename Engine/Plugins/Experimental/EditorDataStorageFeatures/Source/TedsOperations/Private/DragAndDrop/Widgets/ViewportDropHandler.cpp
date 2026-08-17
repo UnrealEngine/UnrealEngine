@@ -82,7 +82,7 @@ namespace ViewportDropHandler_Private
 			Positioning::TraceWorldForPositionWithDefault(Cursor, *View, &Params);
 
 		FVector Location = TraceResult.Location;
-		FSnappingUtils::SnapPointToGrid(Location, FVector::ZeroVector);
+		FSnappingUtils::SnapPointToGrid(Location, FVector::ZeroVector, Client.GetWorld());
 
 		FVector VertexNormal;
 		if (!FSnappingUtils::SnapLocationToNearestVertex(Location, FVector2D(CursorPos), &Client, VertexNormal, false, {}))

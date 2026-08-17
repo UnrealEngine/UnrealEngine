@@ -5570,11 +5570,11 @@ TArray<AActor*> UEditorEngine::AddExportTextActors(const FString& ExportText, bo
 				Origin /= NewActors.Num();
 
 				// Set up the spawn location
-				FSnappingUtils::SnapPointToGrid( ClickLocation, FVector(0, 0, 0) );
+				FSnappingUtils::SnapPointToGrid( ClickLocation, FVector(0, 0, 0), GWorld );
 				Location = ClickLocation;
 				FVector Collision = NewActors[0]->GetPlacementExtent();
 				Location += ClickPlane * (FVector::BoxPushOut(ClickPlane, Collision) + 0.1f);
-				FSnappingUtils::SnapPointToGrid( Location, FVector(0, 0, 0) );
+				FSnappingUtils::SnapPointToGrid( Location, FVector(0, 0, 0), GWorld );
 
 				// For every spawned actor, teleport to the target loction, preserving the relative translation to the other spawned actors.
 				ULayersSubsystem* LayersSubsystem = GetEditorSubsystem<ULayersSubsystem>();

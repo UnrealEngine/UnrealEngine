@@ -35,6 +35,14 @@ public:
 		}
 	}
 
+	virtual void SnapPointToGrid(FVector& Point, const FVector& GridBase, UWorld* InWorld) override
+	{
+		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
+		{
+			(*PolicyIt)->SnapPointToGrid(Point, GridBase, InWorld);
+		}
+	}
+
 	virtual void SnapRotatorToGrid(FRotator& Rotation) override
 	{
 		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)

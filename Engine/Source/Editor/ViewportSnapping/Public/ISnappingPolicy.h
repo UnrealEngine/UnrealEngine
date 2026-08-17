@@ -6,6 +6,7 @@
 
 class FPrimitiveDrawInterface;
 class FSceneView;
+class UWorld;
 
 class ISnappingPolicy
 {
@@ -27,6 +28,19 @@ public:
 	 * @param GridBase	Base grid offset
 	 */
 	virtual void SnapPointToGrid(FVector& Point, const FVector& GridBase)=0;
+
+	/**
+	 * Snaps a point value to the positional grid, using world context for grid offset.
+	 * Default implementation forwards to the 2-arg version (ignores InWorld).
+	 *
+	 * @param Point		The point to snap. This value will be modified to account for snapping
+	 * @param GridBase	Base grid offset
+	 * @param InWorld	The world whose grid alignment subsystem to query for the grid transform offset. May be nullptr.
+	 */
+	virtual void SnapPointToGrid(FVector& Point, const FVector& GridBase, UWorld* InWorld)
+	{
+		SnapPointToGrid(Point, GridBase);
+	}
 
 	/**
 	 * Snaps a rotator to the rotational grid

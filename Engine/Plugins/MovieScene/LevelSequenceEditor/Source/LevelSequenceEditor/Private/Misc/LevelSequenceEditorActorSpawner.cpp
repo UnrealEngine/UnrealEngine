@@ -178,7 +178,7 @@ static void PlaceActorInFrontOfCamera(AActor* ActorCDO)
 			const FVector CameraDirection = CameraRotation.Vector();
 
 			FVector NewLocation = CameraLocation + CameraDirection * (DistanceFromCamera + GetDefault<ULevelEditorViewportSettings>()->BackgroundDropDistance);
-			FSnappingUtils::SnapPointToGrid(NewLocation, FVector::ZeroVector);
+			FSnappingUtils::SnapPointToGrid(NewLocation, FVector::ZeroVector, GCurrentLevelEditingViewportClient->GetWorld());
 
 			CameraRotation.Roll = 0.f;
 			CameraRotation.Pitch = 0.f;

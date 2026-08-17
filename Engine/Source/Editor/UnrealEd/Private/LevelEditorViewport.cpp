@@ -355,7 +355,7 @@ TArray<FTypedElementHandle> FLevelEditorViewportClient::TryPlacingAssetObject(UL
 		if (DefaultBrush != NULL)
 		{
 			FVector ActorLoc = GEditor->ClickLocation + GEditor->ClickPlane * (FVector::BoxPushOut(GEditor->ClickPlane, DefaultBrush->GetPlacementExtent()));
-			FSnappingUtils::SnapPointToGrid(ActorLoc, FVector::ZeroVector);
+			FSnappingUtils::SnapPointToGrid(ActorLoc, FVector::ZeroVector, World);
 
 			DefaultBrush->SetActorLocation(ActorLoc);
 			AddActorToPlaced(DefaultBrush);
@@ -1581,7 +1581,7 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 	GEditor->ClickPlane = FPlane(TraceResult.Location, TraceResult.SurfaceNormal);
 
 	// Snap the new location if snapping is enabled
-	FSnappingUtils::SnapPointToGrid(GEditor->ClickLocation, FVector::ZeroVector);
+	FSnappingUtils::SnapPointToGrid(GEditor->ClickLocation, FVector::ZeroVector, GetWorld());
 
 	AActor* DroppedOnActor = Cast<AActor>(TraceResult.HitObject.Get());
 
@@ -1847,7 +1847,7 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 		GEditor->ClickPlane = FPlane(TraceResult.Location, TraceResult.SurfaceNormal);
 
 		// Snap the new location if snapping is enabled
-		FSnappingUtils::SnapPointToGrid(GEditor->ClickLocation, FVector::ZeroVector);
+		FSnappingUtils::SnapPointToGrid(GEditor->ClickLocation, FVector::ZeroVector, GetWorld());
 
 		EObjectFlags ObjectFlags = Options.bCreateDropPreview ? RF_Transient : RF_Transactional;
 		if (HitProxy == nullptr || HitProxy->IsA(HInstancedStaticMeshInstance::StaticGetType()))
@@ -3548,7 +3548,7 @@ bool FLevelEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 		GEditor->ClickPlane = FPlane(TraceResult.Location, TraceResult.SurfaceNormal);
 
 		// Snap the new location if snapping is enabled
-		FSnappingUtils::SnapPointToGrid(GEditor->ClickLocation, FVector::ZeroVector);
+		FSnappingUtils::SnapPointToGrid(GEditor->ClickLocation, FVector::ZeroVector, GetWorld());
 	}
 
 	if (GUnrealEd->ComponentVisManager.HandleInputKey(this, InEventArgs.Viewport, InEventArgs.Key, InEventArgs.Event))

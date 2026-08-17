@@ -210,7 +210,7 @@ FTransform FActorPositioning::GetSurfaceAlignedTransform(const FPositioningData&
 FTransform FActorPositioning::GetSnappedSurfaceAlignedTransform(const FSnappedPositioningData& Data)
 {
 	FVector SnappedLocation = Data.SurfaceLocation;
-	FSnappingUtils::SnapPointToGrid(SnappedLocation, FVector(0.f));
+	FSnappingUtils::SnapPointToGrid(SnappedLocation, FVector(0.f), Data.LevelViewportClient ? Data.LevelViewportClient->GetWorld() : nullptr);
 
 	// Secondly, attempt vertex snapping
 	FVector AlignToNormal;
