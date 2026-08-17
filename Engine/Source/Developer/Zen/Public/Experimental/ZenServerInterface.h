@@ -241,7 +241,9 @@ private:
 };
 
 UE_API bool IsLocalServiceRunning(const TCHAR* DataPath, uint16* OutPort = nullptr);
-UE_API bool StartLocalService(const FZenLocalServiceRunContext& Context);
+// Returns true once the launched server reports ready. bOutLeftRunningUnready is set when it did not,
+// but was left alive because it still holds its data dir lock.
+UE_API bool StartLocalService(const FZenLocalServiceRunContext& Context, bool* bOutLeftRunningUnready = nullptr);
 UE_API bool StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSeconds = 25.0);
 
 UE_API FString GetLocalServiceInstallPath();

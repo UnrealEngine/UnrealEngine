@@ -2216,8 +2216,13 @@ IsLocalServiceRunning(const TCHAR* DataPath, uint16* OutEffectivePort)
 }
 
 FProcHandle
-StartLocalService(const FZenLocalServiceRunContext& Context, FStringView TransientArgs)
+StartLocalService(const FZenLocalServiceRunContext& Context, FStringView TransientArgs, uint32* OutLaunchedPid = nullptr)
 {
+	if (OutLaunchedPid != nullptr)
+	{
+		*OutLaunchedPid = 0;
+	}
+
 	FString Parms = Context.GetCommandlineArguments();
 	if (Context.GetLimitProcessLifetime())
 	{
@@ -2269,6 +2274,10 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 			{
 				::CloseHandle(ProcInfo.hThread);
 				Proc = FProcHandle(ProcInfo.hProcess);
+				if (OutLaunchedPid != nullptr)
+				{
+					*OutLaunchedPid = ProcInfo.dwProcessId;
+				}
 				break;
 			}
 		}
@@ -2283,7 +2292,7 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 		bool bLaunchDetached = true;
 		bool bLaunchHidden = true;
 		bool bLaunchReallyHidden = !Context.GetShowConsole();
-		uint32* OutProcessID = nullptr;
+		uint32* OutProcessID = OutLaunchedPid;
 		int32 PriorityModifier = 0;
 		void* PipeWriteChild = nullptr;
 		void* PipeReadChild = nullptr;
@@ -2325,8 +2334,13 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 }
 
 bool
-StartLocalService(const FZenLocalServiceRunContext& Context)
+StartLocalService(const FZenLocalServiceRunContext& Context, bool* bOutLeftRunningUnready)
 {
+	if (bOutLeftRunningUnready != nullptr)
+	{
+		*bOutLeftRunningUnready = false;
+	}
+
 	FString TransientParms;
 	FString StartupEventName = ZenSharedEvent::GetStartupEventName();
 	ZenSharedEvent StartupEvent(StartupEventName);
@@ -2340,32 +2354,86 @@ StartLocalService(const FZenLocalServiceRunContext& Context)
 	TransientParms.Append(TEXT(" --detach"));
 #endif
 
-	FProcHandle Proc = StartLocalService(Context, TransientParms);
+	uint32		LaunchedPid = 0;
+	FProcHandle Proc = StartLocalService(Context, TransientParms, &LaunchedPid);
 	if (Proc.IsValid())
 	{
+		// The startup event is the fast path for observing readiness, not the only one: if the engine and the
+		// launched zenserver disagree on how that event is named or keyed it is never signalled, so the lock
+		// file the server writes serves as an independent source. The wait ends at a deadline; an interactive
+		// user answering the keep-waiting prompt extends it by one more interval rather than removing it.
+		const FString LockFilePath = FPaths::Combine(Context.GetDataPath(), TEXT(".lock"));
+		const double  WaitExtensionSeconds = 300.0;
+		double		  WaitDeadlineSeconds = 120.0;
+		double		  NextPromptSeconds = 20.0;
+
 		bool ZenServerIsReady = false;
+		bool StartupEventIsUsable = true;
+		bool ZenLaunchIsSlow = false;
 		FScopedSlowTask WaitForZenReadySlowTask(0, NSLOCTEXT("Zen", "Zen_WaitingForReady", "Waiting for ZenServer to be ready"));
 		uint64 ZenWaitStartTime = FPlatformTime::Cycles64();
 
-		enum class EWaitDurationPhase
-		{
-			Short,
-			Medium,
-			Long
-		} DurationPhase = EWaitDurationPhase::Short;
-
 		while (FPlatformProcess::IsProcRunning(Proc))
 		{
-			if (StartupEvent.Wait(5000))
+			if (StartupEventIsUsable)
 			{
-				ZenServerIsReady = true;
-				break;
+				EZenSharedEventWaitResult WaitResult = StartupEvent.Wait(5000);
+				if (WaitResult == EZenSharedEventWaitResult::Signalled)
+				{
+					ZenServerIsReady = true;
+					break;
+				}
+				if (WaitResult == EZenSharedEventWaitResult::Failed)
+				{
+					// Waiting again cannot succeed, fall through to polling the lock file instead of spinning on it.
+					UE_LOGF(LogZenServiceInstance, Warning, "Unable to wait for startup event '%ls', falling back to polling '%ls' for readiness", *StartupEventName, *LockFilePath);
+					StartupEventIsUsable = false;
+				}
+			}
+			else
+			{
+				FPlatformProcess::Sleep(0.5f);
 			}
 
 			double ZenWaitDuration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ZenWaitStartTime);
+			// With the event unusable the lock file is the only readiness source, so it is polled from the
+			// first iteration. While the event works it is the fast path and the lock file is a backstop,
+			// so it is only read once the launch is visibly slow.
+			if (!StartupEventIsUsable || ZenWaitDuration >= 10.0)
+			{
+				// Readiness has to come from the process this call launched, holding the lock. A leftover
+				// ready lock file whose pid has been recycled onto an unrelated live process passes every
+				// payload check, and a different zenserver owning the data dir says nothing about the
+				// child started here. The cleanup pass also drops a stale file rather than leaving it to
+				// be read again next iteration. Comparing pids assumes zenserver stays the process we
+				// spawned: --detach calls setsid and does not fork, so the pid it writes is LaunchedPid.
+				ZenLockFileData LockFileState;
+				if (ZenLockFileData::IsLockFileLocked(*LockFilePath, /*bAttemptCleanUp*/ true))
+				{
+					LockFileState = ZenLockFileData::ReadCbLockFile(*LockFilePath);
+				}
+				if (LockFileState.IsValid && LockFileState.IsReady && (LockFileState.ProcessId == LaunchedPid) &&
+					ZenServerState::IsProcessRunning(LockFileState.ProcessId))
+				{
+					// Only a still-usable event says anything about the handshake: with the wait failed the
+					// engine does not observe the event at all, so it cannot claim the server never signalled.
+					UE_LOGF(LogZenServiceInstance,
+							Warning,
+							"Unreal Zen Storage Server (pid %u, executable '%ls') reports ready in '%ls' after %.0f seconds of waiting but %ls startup event '%ls'; continuing using the lock file",
+							LockFileState.ProcessId,
+							*LockFileState.ExecutablePath,
+							*LockFilePath,
+							ZenWaitDuration,
+							StartupEventIsUsable ? TEXT("never signalled the engine's") : TEXT("the engine could not wait on"),
+							*StartupEventName);
+					ZenServerIsReady = true;
+					break;
+				}
+			}
+
 			if (ZenWaitDuration >= 10.0)
 			{
-				if (DurationPhase == EWaitDurationPhase::Short)
+				if (!ZenLaunchIsSlow)
 				{
 					if (!FPlatformProcess::IsProcRunning(Proc))
 					{
@@ -2395,10 +2463,10 @@ StartLocalService(const FZenLocalServiceRunContext& Context)
 					// the splash screen is refreshed with the appropriate text status message.
 					WaitForZenReadySlowTask.MakeDialog(true, false);
 					UE_LOGF(LogZenServiceInstance, Display, "Waiting for ZenServer to be ready...");
-					DurationPhase = EWaitDurationPhase::Medium;
+					ZenLaunchIsSlow = true;
 				}
 #if !IS_PROGRAM
-				else if (!(FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript) && ZenWaitDuration > 20.0 && (DurationPhase == EWaitDurationPhase::Medium))
+				else if (!(FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript) && ZenWaitDuration > NextPromptSeconds)
 				{
 					FText ZenLongWaitPromptTitle = NSLOCTEXT("Zen", "Zen_LongWaitPromptTitle", "Wait for ZenServer?");
 					FText ZenLongWaitPromptText = NSLOCTEXT("Zen", "Zen_LongWaitPromptText", "Unreal Zen Storage Server is taking a long time to launch. It may be performing maintenance. Keep waiting?");
@@ -2406,11 +2474,31 @@ StartLocalService(const FZenLocalServiceRunContext& Context)
 					{
 						break;
 					}
-					DurationPhase = EWaitDurationPhase::Long;
+					// Extend the deadline rather than removing it, and ask again when the extension runs out.
+					// The dialog blocks for an unbounded time, so extend from when the user answered rather
+					// than from when the prompt was raised.
+					ZenWaitDuration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ZenWaitStartTime);
+					NextPromptSeconds = ZenWaitDuration + WaitExtensionSeconds;
+					WaitDeadlineSeconds = ZenWaitDuration + WaitExtensionSeconds;
 				}
 #endif
 				if (WaitForZenReadySlowTask.ShouldCancel())
 				{
+					break;
+				}
+
+				if (ZenWaitDuration >= WaitDeadlineSeconds)
+				{
+					UE_LOGF(LogZenServiceInstance,
+							Error,
+							"Gave up waiting for Unreal Zen Storage Server '%ls' to become ready after %.0f seconds. %ls startup event '%ls' and '%ls' does not report it ready. "
+							"Check the ZenServer log in '%ls'",
+							*Context.GetExecutable(),
+							ZenWaitDuration,
+							StartupEventIsUsable ? TEXT("The server never signalled") : TEXT("The engine could not wait on"),
+							*StartupEventName,
+							*LockFilePath,
+							*FPaths::Combine(Context.GetDataPath(), TEXT("logs")));
 					break;
 				}
 			}
@@ -2418,10 +2506,36 @@ StartLocalService(const FZenLocalServiceRunContext& Context)
 
 		if (!ZenServerIsReady)
 		{
+			// A child still holding the data dir lock is alive and is left running, on every exit from the
+			// loop: a caller done waiting is not asking for it to be destroyed, and a launch performing
+			// maintenance can outlast the deadline, which unattended runs reach with nobody asked at all.
+			// The lock has to be held by this child - a different zenserver owning the data dir says
+			// nothing about the one started here, which is then a wedged process to terminate.
+			// This buys the child the time to the next AutoLaunch plus its 30s wait for a starting
+			// server, not indefinite survival: still unready by then, that call shuts it down once it
+			// has registered a state entry for the port, and before that collides on the held lock.
 			if (FPlatformProcess::IsProcRunning(Proc))
 			{
-				UE_LOGF(LogZenServiceInstance, Warning, "Terminating unresponsive process for executable '%ls'", *Context.GetExecutable());
-				FPlatformProcess::TerminateProc(Proc, true);
+				const ZenLockFileData HeldLockState = ZenLockFileData::IsLockFileLocked(*LockFilePath, /*bAttemptCleanUp*/ true)
+														  ? ZenLockFileData::ReadCbLockFile(*LockFilePath)
+														  : ZenLockFileData();
+				if (HeldLockState.IsValid && (HeldLockState.ProcessId == LaunchedPid))
+				{
+					if (bOutLeftRunningUnready != nullptr)
+					{
+						*bOutLeftRunningUnready = true;
+					}
+					UE_LOGF(LogZenServiceInstance,
+							Warning,
+							"Leaving process for executable '%ls' running: it still holds '%ls', so it is alive and may still be starting up",
+							*Context.GetExecutable(),
+							*LockFilePath);
+				}
+				else
+				{
+					UE_LOGF(LogZenServiceInstance, Warning, "Terminating unresponsive process for executable '%ls'", *Context.GetExecutable());
+					FPlatformProcess::TerminateProc(Proc, true);
+				}
 			}
 		}
 		FPlatformProcess::CloseProc(Proc);
@@ -4165,6 +4279,14 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 	FString WorkingDirectory = FPaths::GetPath(ExecutablePath);
 	FString SecurityConfigPath = (InSettings.RemoteNetworkService == ERemoteNetworkService::GeneratedStaticKey) ? GetSecurityConfigPath(GetLocalInstallPath()) : FString();
 
+	// Built once so the run context we compare against is the run context we launch with. Link mode
+	// runs zenserver in place, where it can't find OidcToken.exe next to itself the way copy mode can.
+	FString ParmsWithoutTransients = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.RemoteNetworkService, InSettings.DesiredPort, SecurityConfigPath);
+	if (InSettings.InstallMode == FServiceAutoLaunchSettings::EInstallMode::Link)
+	{
+		ParmsWithoutTransients.Appendf(TEXT(" --oidctoken-exe-path \"%s\""), *GetInTreeOidcTokenPath());
+	}
+
 	ZenLockFileData LockFileState;
 	{
 		const double MaxWaitDuration = 30;	// Same wait time as recovery timeout
@@ -4201,7 +4323,7 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 			{
 				FZenLocalServiceRunContext DesiredRunContext;
 				DesiredRunContext.Executable = ExecutablePath;
-				DesiredRunContext.CommandlineArguments = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.RemoteNetworkService, InSettings.DesiredPort, SecurityConfigPath);
+				DesiredRunContext.CommandlineArguments = ParmsWithoutTransients;
 				DesiredRunContext.WorkingDirectory = WorkingDirectory;
 				DesiredRunContext.DataPath = InSettings.DataPath;
 				DesiredRunContext.bShowConsole = InSettings.bShowConsole;
@@ -4309,13 +4431,6 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 			}
 		}
 
-		FString ParmsWithoutTransients = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.RemoteNetworkService, InSettings.DesiredPort, SecurityConfigPath);
-
-		if (InSettings.InstallMode == FServiceAutoLaunchSettings::EInstallMode::Link)
-		{
-			ParmsWithoutTransients.Appendf(TEXT(" --oidctoken-exe-path \"%s\""), *GetInTreeOidcTokenPath());
-		}
-
 		FZenLocalServiceRunContext EffectiveRunContext;
 		EffectiveRunContext.Executable = ExecutablePath;
 		EffectiveRunContext.CommandlineArguments = ParmsWithoutTransients;
@@ -4324,7 +4439,8 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		EffectiveRunContext.bShowConsole = InSettings.bShowConsole;
 		EffectiveRunContext.bLimitProcessLifetime = InSettings.bLimitProcessLifetime;
 
-		if (StartLocalService(EffectiveRunContext))
+		bool LeftRunningUnready = false;
+		if (StartLocalService(EffectiveRunContext, &LeftRunningUnready))
 		{
 			// Only write run context if we're using the default shared run context
 			if (InSettings.bIsDefaultSharedRunContext)
@@ -4334,6 +4450,14 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		}
 		else
 		{
+			// This launch left a live server holding the data dir. Persist its context so a later
+			// AutoLaunch that finds it ready compares equal and reuses it - without the write that server
+			// is shut down and relaunched once it does come up. A server still unready by then takes the
+			// same path it would have anyway.
+			if (InSettings.bIsDefaultSharedRunContext && LeftRunningUnready)
+			{
+				EffectiveRunContext.WriteToJsonFile(*ExecutionContextFilePath);
+			}
 			UE_LOGF(LogZenServiceInstance, Warning, "Failed launch service using executable '%ls' on port %u", *ExecutablePath, InSettings.DesiredPort);
 			return false;
 		}

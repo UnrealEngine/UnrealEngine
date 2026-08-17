@@ -4,6 +4,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
@@ -116,8 +117,10 @@ bool ZenServerState::IsProcessRunning(uint32 Pid)
 			// This occurs when running as a system service, as we're not the user that started the process.
 			return true;
 		}
-		UE_LOGF(LogZenServiceState, Warning, "Failed to open running process %d: %d, assuming it is not running", Pid, Error);
-		return false;
+		// An unreadable process is not proof of absence: Sweep() clears entries for pids reported
+		// not running, so a misread under handle pressure would drop a live server's entry.
+		UE_LOGF(LogZenServiceState, Warning, "Failed to open running process %d: %d, assuming it is running", Pid, Error);
+		return true;
 	}
 	ON_SCOPE_EXIT{ CloseHandle(Handle); };
 
@@ -482,9 +485,16 @@ bool ZenSharedEvent::Create()
 #elif PLATFORM_UNIX || PLATFORM_MAC
 	check(m_Fd == -1);
 	check(m_Semaphore == -1);
-	FAnsiString EventPath = GetEventPath();
-	// Create a file to back the semaphore
-	m_Fd = open(*EventPath, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+	// Retained so Close() can unlink the backing file the semaphore's key is derived from.
+	m_EventPath = GetEventPath();
+	const FAnsiString& EventPath = m_EventPath;
+	// Create a file to back the semaphore. O_NOFOLLOW keeps the fchmod below off a symlink planted at
+	// this predictable, world-writable path. It does not make the path safe: a local user can still
+	// pre-create a regular file here and so choose the inode the IPC key is derived from, and the fd
+	// the ownership election runs on. Closing that means moving the path out of /tmp, which zenserver
+	// derives independently and would have to change in the same release.
+	// O_EXCL stays out regardless: two engine processes legitimately create the same file.
+	m_Fd = open(*EventPath, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0666);
 	if (m_Fd < 0)
 	{
 		int LastError = errno;
@@ -493,7 +503,9 @@ bool ZenSharedEvent::Create()
 	}
 	fchmod(m_Fd, 0666);
 
-	// Use the backing file's identity to generate an IPC key
+	// Use the backing file's identity to generate an IPC key. Both failure paths below leave the file
+	// in place: a peer may have created it and be deriving its key from this inode, so removing it on
+	// a local failure would break them.
 	struct stat IpcStat;
 	if (fstat(m_Fd, &IpcStat) < 0)
 	{
@@ -539,16 +551,25 @@ bool ZenSharedEvent::Exists() const
 	if (EventHandle == NULL)
 	{
 		DWORD LastError = GetLastError();
+		// Being refused access proves the object is there - a zenserver installed as a system service
+		// owns its events under a different account.
+		if (LastError == ERROR_ACCESS_DENIED)
+		{
+			return true;
+		}
 		if (LastError != ERROR_FILE_NOT_FOUND)
 		{
-			UE_LOGF(LogZenServiceState, Warning, "Failed checking existance of named event '%ls' (err: %d)", *FullEventName, LastError);
+			// Only a missing name proves absence. Anything else (resource exhaustion, the name held
+			// by another object type) does not, and callers gate spawning a new instance on absence.
+			UE_LOGF(LogZenServiceState, Warning, "Failed checking existance of named event '%ls' (err: %d), treating it as existing", *FullEventName, LastError);
+			return true;
 		}
 		return false;
 	}
 	else
 	{
 		CloseHandle(EventHandle);
-		return false;
+		return true;
 	}
 #elif PLATFORM_UNIX || PLATFORM_MAC
 	FAnsiString EventPath = GetEventPath();
@@ -558,7 +579,10 @@ bool ZenSharedEvent::Exists() const
 		int LastError = errno;
 		if (LastError != ENOENT)
 		{
-			UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
+			// Only a missing file proves absence; an unreadable one does not, and callers gate
+			// spawning a new instance on absence.
+			UE_LOGF(LogZenServiceState, Warning, "Failed to stat backing file for named event '%s' (err: %d), treating it as existing", *EventPath, LastError);
+			return true;
 		}
 		return false;
 	}
@@ -567,9 +591,20 @@ bool ZenSharedEvent::Exists() const
 	if (Semaphore < 0)
 	{
 		int LastError = errno;
+		// Being refused the semaphore proves it is there, same as ERROR_ACCESS_DENIED above: a zenserver
+		// installed as a system service creates it 0600 under a different account. stat()'s EACCES is
+		// weaker - search permission on the path prefix - and lands in the treat-as-existing fallback
+		// above rather than here.
+		if (LastError == EACCES)
+		{
+			return true;
+		}
 		if (LastError != ENOENT)
 		{
-			UE_LOGF(LogZenServiceState, Warning, "Failed checking named event '%s' (err: %d)", *EventPath, LastError);
+			// Only a missing semaphore proves absence; an unreadable one does not, and callers
+			// gate spawning a new instance on absence.
+			UE_LOGF(LogZenServiceState, Warning, "Failed checking named event '%s' (err: %d), treating it as existing", *EventPath, LastError);
+			return true;
 		}
 		return false;
 	}
@@ -582,7 +617,8 @@ bool ZenSharedEvent::Open()
 #if PLATFORM_WINDOWS
 	check(m_EventHandle == NULL);
 	FString FullEventName = GetFullEventName();
-	m_EventHandle = (void*)OpenEventW(EVENT_MODIFY_STATE, false, *FullEventName);
+	// SYNCHRONIZE is required for Wait(); without it an opened event can only be signalled.
+	m_EventHandle = (void*)OpenEventW(EVENT_MODIFY_STATE | SYNCHRONIZE, false, *FullEventName);
 	if (m_EventHandle == NULL)
 	{
 		DWORD LastError = GetLastError();
@@ -603,7 +639,7 @@ bool ZenSharedEvent::Open()
 		int LastError = errno;
 		if (LastError != ENOENT)
 		{
-			UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed to stat backing file for named event '%s' (err: %d)", *EventPath, LastError);
 		}
 		return false;
 	}
@@ -622,7 +658,7 @@ bool ZenSharedEvent::Open()
 #endif
 }
 
-bool ZenSharedEvent::Wait(int TimeoutMs)
+EZenSharedEventWaitResult ZenSharedEvent::Wait(int TimeoutMs)
 {
 #if PLATFORM_WINDOWS
 	check(m_EventHandle != NULL);
@@ -635,10 +671,14 @@ bool ZenSharedEvent::Wait(int TimeoutMs)
 	{
 		DWORD LastError = GetLastError();
 		UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
-		return false;
+		return EZenSharedEventWaitResult::Failed;
 	}
 
-	return (Result == WAIT_OBJECT_0) || (Result == WAIT_ABANDONED_0);
+	if ((Result == WAIT_OBJECT_0) || (Result == WAIT_ABANDONED_0))
+	{
+		return EZenSharedEventWaitResult::Signalled;
+	}
+	return EZenSharedEventWaitResult::TimedOut;
 
 #elif PLATFORM_UNIX || PLATFORM_MAC
 	check(m_Semaphore != -1);
@@ -646,57 +686,90 @@ bool ZenSharedEvent::Wait(int TimeoutMs)
 	int			  Result;
 	struct sembuf SemOp = {};
 
+	// EINTR reaches no caller on any path below: an interruption is not the timeout expiring, so an
+	// unbounded wait resumes and a bounded one resumes with the time left, measured against a clock
+	// rather than assumed from the slice requested. TimedOut therefore means only that the caller's
+	// timeout elapsed.
+	const double WaitStartSeconds = FPlatformTime::Seconds();
+	auto		 RemainingMs = [WaitStartSeconds, TimeoutMs]() -> int {
+		 return TimeoutMs - int((FPlatformTime::Seconds() - WaitStartSeconds) * 1000.0);
+	};
+
 	if (TimeoutMs < 0)
 	{
-		Result = semop(m_Semaphore, &SemOp, 1);
-		if (Result != 0)
+		for (;;)
 		{
+			Result = semop(m_Semaphore, &SemOp, 1);
+			if (Result == 0)
+			{
+				return EZenSharedEventWaitResult::Signalled;
+			}
 			int LastError = errno;
-			UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
-			return false;
+			if (LastError == EINTR)
+			{
+				continue;
+			}
+			UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (sem: %d, err: %d)", *m_EventName, m_Semaphore, LastError);
+			return EZenSharedEventWaitResult::Failed;
 		}
-		return true;
 	}
 #if PLATFORM_UNIX
-	const int		TimeoutSec = TimeoutMs / 1000;
-	struct timespec TimeoutValue = {
-		.tv_sec = TimeoutSec,
-		.tv_nsec = (TimeoutMs - (TimeoutSec * 1000)) * 1000000,
-	};
-	Result = semtimedop(m_Semaphore, &SemOp, 1, &TimeoutValue);
-	if (Result == 0)
+	int RemainingWaitMs = TimeoutMs;
+	for (;;)
 	{
-		return true;
+		const int		TimeoutSec = RemainingWaitMs / 1000;
+		struct timespec TimeoutValue = {
+			.tv_sec = TimeoutSec,
+			.tv_nsec = (RemainingWaitMs - (TimeoutSec * 1000)) * 1000000,
+		};
+		Result = semtimedop(m_Semaphore, &SemOp, 1, &TimeoutValue);
+		if (Result == 0)
+		{
+			return EZenSharedEventWaitResult::Signalled;
+		}
+		int LastError = errno;
+		if (LastError == EAGAIN)
+		{
+			return EZenSharedEventWaitResult::TimedOut;
+		}
+		if (LastError == EINTR)
+		{
+			RemainingWaitMs = RemainingMs();
+			if (RemainingWaitMs <= 0)
+			{
+				return EZenSharedEventWaitResult::TimedOut;
+			}
+			continue;
+		}
+		UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (sem: %d, err: %d)", *m_EventName, m_Semaphore, LastError);
+		return EZenSharedEventWaitResult::Failed;
 	}
-	int LastError = errno;
-	if (LastError != EAGAIN)
-	{
-		UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
-	}
-	return false;
 #elif PLATFORM_MAC
-	const unsigned int SleepTimeMs = 10u;
+	// Mac has no semtimedop, so the wait polls. The budget is read from the clock before each sleep,
+	// so a zero timeout does not sleep, an interrupted sleep costs only the time it took, and the
+	// final slice cannot overshoot the deadline.
+	const int SleepSliceMs = 10;
 	SemOp.sem_flg = IPC_NOWAIT;
-	do
+	for (;;)
 	{
 		Result = semop(m_Semaphore, &SemOp, 1);
 		if (Result == 0)
 		{
-			return true;
+			return EZenSharedEventWaitResult::Signalled;
 		}
-		else
+		int LastError = errno;
+		if ((LastError != EAGAIN) && (LastError != EINTR))
 		{
-			int LastError = errno;
-			if (errno != EAGAIN)
-			{
-				UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
-				break;
-			}
+			UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (sem: %d, err: %d)", *m_EventName, m_Semaphore, LastError);
+			return EZenSharedEventWaitResult::Failed;
 		}
-		usleep(SleepTimeMs * 1000u);
-		TimeoutMs -= SleepTimeMs;
-	} while (TimeoutMs > 0);
-	return false;
+		const int RemainingSleepMs = RemainingMs();
+		if (RemainingSleepMs <= 0)
+		{
+			return EZenSharedEventWaitResult::TimedOut;
+		}
+		usleep((unsigned int)(RemainingSleepMs < SleepSliceMs ? RemainingSleepMs : SleepSliceMs) * 1000u);
+	}
 #endif // PLATFORM_MAC
 #endif
 }
@@ -741,18 +814,24 @@ void ZenSharedEvent::Close()
 #elif PLATFORM_UNIX || PLATFORM_MAC
 	if (m_Fd != -1)
 	{
+		// Taking the exclusive lock elects this holder to remove the semaphore and the backing file its
+		// key is derived from, and both removals happen while it is held. Only Create() holds a
+		// descriptor: a second creator tears down once the owner is gone, and the owner already holds
+		// the lock so it always tears down. Open() holders keep no descriptor and are invisible to this
+		// election - they must not outlive the owner. Every holder releases its own descriptor.
 		if (flock(m_Fd, LOCK_EX | LOCK_NB) == 0)
 		{
 			unlink(*m_EventPath);
 
-			flock(m_Fd, LOCK_UN | LOCK_NB);
-			close(m_Fd);
-
 			semctl(m_Semaphore, 0, IPC_RMID);
+
+			flock(m_Fd, LOCK_UN | LOCK_NB);
 		}
+		close(m_Fd);
 	}
 	m_Fd = -1;
 	m_Semaphore = -1;
+	m_EventPath.Empty();
 #endif
 }
 

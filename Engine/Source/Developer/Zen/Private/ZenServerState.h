@@ -55,6 +55,18 @@ private:
 	bool			m_IsReadOnly = true;
 };
 
+enum class EZenSharedEventWaitResult
+{
+	// The event was signalled.
+	Signalled,
+	// The timeout the caller asked for elapsed without the event being signalled. An interruption
+	// is never reported this way: a signal delivered mid-wait is resumed internally with the time
+	// that is left, so an unbounded wait never returns this. Waiting again may succeed.
+	TimedOut,
+	// The wait could not be performed. Waiting again will not succeed.
+	Failed,
+};
+
 class ZenSharedEvent
 {
 public:
@@ -70,7 +82,7 @@ public:
 	bool Create();
 	bool Exists() const;
 	bool Open();
-	bool Wait(int TimeoutMs = -1);
+	EZenSharedEventWaitResult Wait(int TimeoutMs = -1);
 	bool Set();
 	void Close();
 
