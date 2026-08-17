@@ -87,8 +87,9 @@ protected:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("TPartyDataReplicator::ProcessReceivedData");
 
-		// If the rep data can be edited locally, disregard any replication updates (they're the same at best or out of date at worst)
-		if (!static_cast<FOnlinePartyRepDataBase*>(RepDataPtr)->CanEditData())
+		// If the rep data cannot be edited locally, accept the full update. Otherwise allow a subclass to handle the update how it sees fit
+		const bool bShouldAcceptFullUpdate = !static_cast<FOnlinePartyRepDataBase*>(RepDataPtr)->CanEditData();
+		if (bShouldAcceptFullUpdate)
 		{
 			if (UE::Party::IsRepDataAsyncLoadingEnabled())
 			{
