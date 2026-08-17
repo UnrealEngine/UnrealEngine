@@ -502,7 +502,7 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 						if (SWidget* Widget = OverlayInfo.Widget.Get())
 						{
 							FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*Widget, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidationIfConstructed);
-							if (Widget->GetVisibility() == EVisibility::Visible)
+							if (Widget->GetVisibility().IsVisible())
 							{
 								// call SlatePrepass as these widgets are not in the 'normal' child hierarchy
 								Widget->SlatePrepass(AllottedGeometry.GetAccumulatedLayoutTransform().GetScale());
