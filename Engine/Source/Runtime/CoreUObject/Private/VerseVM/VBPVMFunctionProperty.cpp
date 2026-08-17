@@ -1,35 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VerseFunctionProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 
-#if WITH_VERSE_BPVM
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
+#include "Hash/Blake3.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
-#include "Serialization/ArchiveUObjectFromStructuredArchive.h"
-#include "Hash/Blake3.h"
 
-/**
-	* Imports a single-cast delegate as "object.function", or "function" (self is object) from a text buffer
-	*
-	* @param	Delegate			The delegate to import data into
-	* @param	SignatureFunction	The delegate property's signature function, used to validate parameters and such
-	* @param	Buffer				The text buffer to import from
-	* @param	Parent				The property object's parent object
-	* @param	ErrorText			Output device for emitting errors and warnings
-	*
-	* @return	The adjusted text buffer pointer on success, or NULL on failure
-	*/
-const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunction& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText)
+const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunctionRef& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText)
 {
 	while (FChar::IsWhitespace(*Buffer))
 	{
 		Buffer++;
 	}
 
+	// TODO: Parse into string views instead of fixed buffers, as
+	// DelegatePropertyTools::ImportDelegateFromText does.
 	TCHAR ObjName[NAME_SIZE];
 	TCHAR FuncName[NAME_SIZE];
 	// Get object name
@@ -40,6 +28,7 @@ const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunction& Functio
 	}
 	for (i = 0; *Buffer && *Buffer != TCHAR('.') && *Buffer != TCHAR(')') && *Buffer != TCHAR(','); Buffer++)
 	{
+		checkf(i < UE_ARRAY_COUNT(ObjName) - 1, TEXT("Object name exceeds %d characters"), int32(UE_ARRAY_COUNT(ObjName)) - 1);
 		ObjName[i++] = *Buffer;
 	}
 	ObjName[i] = TCHAR('\0');
@@ -51,6 +40,7 @@ const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunction& Functio
 		Buffer++;
 		for (i = 0; *Buffer && *Buffer != TCHAR(')') && *Buffer != TCHAR(','); Buffer++)
 		{
+			checkf(i < UE_ARRAY_COUNT(FuncName) - 1, TEXT("Function name exceeds %d characters"), int32(UE_ARRAY_COUNT(FuncName)) - 1);
 			FuncName[i++] = *Buffer;
 		}
 		FuncName[i] = TEXT('\0');
@@ -134,35 +124,31 @@ const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunction& Functio
 		ErrorText->Logf(ELogVerbosity::Warning, TEXT("Unable to find function %s in object %s for delegate (found class: %s)"), FuncName, ObjName, *GetNameSafe(Cls));
 	}
 
-	//UE_LOGF(LogProperty, Log, "... importing delegate FunctionName:'%ls'(%ls)   Object:'%ls'(%ls)",Func != nullptr ? *Func->GetName() : TEXT("nullptr"), FuncName, Object != nullptr ? *Object->GetFullName() : TEXT("nullptr"), ObjName);
-
 	if (Object && Func)
 	{
-		Function = FVerseFunction(Object, FuncName);
+		Function = FVerseFunctionRef(Object, FuncName);
 		return Buffer;
 	}
 	else
 	{
-		Function = FVerseFunction();
+		Function = FVerseFunctionRef();
 		return nullptr;
 	}
 }
 
-void FVerseFunctionProperty::ExportValueToText(FString& OutputString, const FVerseFunction& Function, UObject* Parent)
+void FVerseFunctionProperty::ExportValueToText(FString& OutputString, const FVerseFunctionRef& Function, UObject* Parent)
 {
 	OutputString += FString::Printf(TEXT("%s.%s"),
-		Function.GetUObject() != NULL ? *Function.GetUObject()->GetName() : TEXT("(null)"),
+		Function.GetUObject() != nullptr ? *Function.GetUObject()->GetName() : TEXT("(null)"),
 		*Function.GetFunctionName().ToString());
 }
 
-/*-----------------------------------------------------------------------------
-	FVerseFunctionProperty (from FDelegateProperty).
------------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FVerseFunctionProperty)
 
 FVerseFunctionProperty::FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop)
-	: FVerseFunctionProperty_Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
-{}
+	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
+{
+}
 
 void FVerseFunctionProperty::PostDuplicate(const FField& InField)
 {
@@ -175,9 +161,9 @@ void FVerseFunctionProperty::InstanceSubobjects(void* Data, void const* DefaultD
 {
 	for (int32 i = 0; i < ArrayDim; i++)
 	{
-		FVerseFunction& DestDelegate = reinterpret_cast<FVerseFunction*>(Data)[i];
+		FVerseFunctionRef& DestDelegate = reinterpret_cast<FVerseFunctionRef*>(Data)[i];
 		DestDelegate.InstanceSubobjects(
-			DefaultData ? &reinterpret_cast<FVerseFunction const*>(DefaultData)[i] : nullptr,
+			DefaultData ? &reinterpret_cast<FVerseFunctionRef const*>(DefaultData)[i] : nullptr,
 			InOwner,
 			InstanceGraph);
 	}
@@ -185,8 +171,8 @@ void FVerseFunctionProperty::InstanceSubobjects(void* Data, void const* DefaultD
 
 bool FVerseFunctionProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	const FVerseFunction* DA = (const FVerseFunction*)NotNullGet(A);
-	const FVerseFunction* DB = (const FVerseFunction*)B;
+	const FVerseFunctionRef* DA = (const FVerseFunctionRef*)NotNullGet(A);
+	const FVerseFunctionRef* DB = (const FVerseFunctionRef*)B;
 
 	if (!DB)
 	{
@@ -206,24 +192,21 @@ bool FVerseFunctionProperty::Identical(TNotNull<const void*> A, const void* B, u
 	return true;
 }
 
-
 void FVerseFunctionProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	Slot << *GetPropertyValuePtr(Value);
 }
 
-
 bool FVerseFunctionProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
-	// Do not allow replication of delegates, as there is no way to make this secure (it allows the execution of any function in any object, on the remote client/server)
+	// Do not allow replication, as there is no way to make this secure (it allows the execution of any function in any object, on the remote client/server)
 	return 1;
 }
 
-
-FString FVerseFunctionProperty::GetCPPType(FString* ExtendedTypeText/*=NULL*/, uint32 CPPExportFlags/*=0*/) const
+FString FVerseFunctionProperty::GetCPPType(FString* ExtendedTypeText /*=nullptr*/, uint32 CPPExportFlags /*=0*/) const
 {
 	check(SignatureFunction);
-	
+
 	return FString(TEXT("FVerseFunction"));
 }
 
@@ -231,17 +214,16 @@ void FVerseFunctionProperty::ExportText_Internal(FString& ValueStr, TNotNull<con
 {
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
 	{
-		FVerseFunction LocalScriptDelegate(EDefaultConstructVerseFunction::UnsafeDoNotUse);
+		FVerseFunctionRef LocalScriptDelegate;
 		GetValue_InContainer(PropertyValueOrContainer, &LocalScriptDelegate);
 		ExportValueToText(ValueStr, LocalScriptDelegate, Parent);
 	}
 	else
 	{
-		FVerseFunction* ScriptDelegate = (FVerseFunction*)PointerToValuePtr(PropertyValueOrContainer, PropertyPointerType);
+		FVerseFunctionRef* ScriptDelegate = (FVerseFunctionRef*)PointerToValuePtr(PropertyValueOrContainer, PropertyPointerType);
 		ExportValueToText(ValueStr, *ScriptDelegate, Parent);
 	}
 }
-
 
 const TCHAR* FVerseFunctionProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
@@ -250,14 +232,14 @@ const TCHAR* FVerseFunctionProperty::ImportText_Internal(const TCHAR* Buffer, TN
 	const TCHAR* Result = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
 	{
-		FVerseFunction LocalScriptDelegate(EDefaultConstructVerseFunction::UnsafeDoNotUse);
-		Result = ImportValueFromText(*(FVerseFunction*)&LocalScriptDelegate, SignatureFunction, Buffer, Parent, ErrorText);
+		FVerseFunctionRef LocalScriptDelegate;
+		Result = ImportValueFromText(LocalScriptDelegate, SignatureFunction, Buffer, Parent, ErrorText);
 		SetValue_InContainer(ContainerOrPropertyPtr, LocalScriptDelegate);
 	}
 	else
 	{
 		void* PropertyValue = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
-		Result = ImportValueFromText(*(FVerseFunction*)PropertyValue, SignatureFunction, Buffer, Parent, ErrorText);
+		Result = ImportValueFromText(*(FVerseFunctionRef*)PropertyValue, SignatureFunction, Buffer, Parent, ErrorText);
 	}
 
 	return Result;
@@ -289,8 +271,8 @@ EConvertFromTypeResult FVerseFunctionProperty::ConvertFromType(const FPropertyTa
 		Slot << InDelegate;
 
 		check(Tag.ArrayIndex == 0);
-		FVerseFunction* OutFunction = ContainerPtrToValuePtr<FVerseFunction>(Data);
-		*OutFunction = FVerseFunction(InDelegate.GetUObject(), InDelegate.GetFunctionName());
+		FVerseFunctionRef* OutFunction = ContainerPtrToValuePtr<FVerseFunctionRef>(Data);
+		*OutFunction = FVerseFunctionRef(InDelegate.GetUObject(), InDelegate.GetFunctionName());
 		return EConvertFromTypeResult::Converted;
 	}
 	return EConvertFromTypeResult::UseSerializeItem;
@@ -318,6 +300,5 @@ bool FVerseFunctionProperty::ContainsObjectReference(TArray<const FStructPropert
 void FVerseFunctionProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath)
 {
 	check(ArrayDim == 1);
-	Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC() + offsetof(FVerseFunction, SelfObject), UE::GC::EMemberType::Reference));
+	Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC() + offsetof(FVerseFunctionRef, SelfObject), UE::GC::EMemberType::Reference));
 }
-#endif

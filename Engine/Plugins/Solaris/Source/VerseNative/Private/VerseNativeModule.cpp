@@ -18,16 +18,16 @@
 #include "VerseInteropLogCategory.h"
 #include "VerseInteropUtils.h"
 #include "VerseJson.h"
-#include "VerseFunctionProperty.h"
 #include "VerseRuntimeTypeProperty.h"
 #include "VerseNativeGameFeatureObserver.h"
 #include "VersePredictsContext.h"
 #include "VerseStm.h"
-#include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMObjectPrinting.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 #include "Containers/StringConv.h"
@@ -158,8 +158,8 @@ void FVerseNativeModule::StartupModule()
 	FReferenceProperty::StaticClass();
 	FVerseStringProperty::StaticClass();
 	FVerseClassProperty::StaticClass();
-#if WITH_VERSE_BPVM
 	FVerseFunctionProperty::StaticClass();
+#if WITH_VERSE_BPVM
 	FVerseDynamicProperty::StaticClass();
 	FVerseRuntimeTypeProperty::StaticClass();
 #endif

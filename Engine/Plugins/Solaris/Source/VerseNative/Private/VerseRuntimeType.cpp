@@ -15,7 +15,7 @@
 #include "Templates/UniquePtr.h"
 #include "ULangUEUtils.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseFunctionProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 #include "VerseInteropTypes.h"
 #include "VerseVM/VVMFloatPrinting.h"
 #include "VerseVM/VVMNames.h"

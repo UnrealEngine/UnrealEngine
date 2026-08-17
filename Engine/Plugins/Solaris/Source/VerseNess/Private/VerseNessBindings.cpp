@@ -7,17 +7,11 @@
 #include "NessLoadMember.h"
 #include "NessUObjectBindingsInternal.h"
 #include "Containers/Map.h"
-#include "Misc/DefinePrivateMemberPtr.h"
 #include "Misc/StructBuilder.h"
 #include "Templates/Casts.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "PropertyReference.h"
 #include "VerseFunction.h"
-
-#if WITH_VERSE_BPVM
-UE_DEFINE_PRIVATE_MEMBER_PTR(TObjectPtr<UObject>, GVerseFunctionSelfObject, FVerseFunction, SelfObject);
-UE_DEFINE_PRIVATE_MEMBER_PTR(FName, GVerseFunctionName, FVerseFunction, FunctionName);
-#endif
 
 using namespace ::UE::Verse;
 
@@ -508,7 +502,7 @@ FVerseFunctionBinding::FVerseFunctionBinding(TPropertySpecifier<2>& Out)
 
 void FVerseFunctionBinding::Save(FMemberBuilder& Dst, const FVerseFunction& Src, const FVerseFunction* Default, const FSaveContext& Ctx) const
 {
-	if (!(Src.*GVerseFunctionName).IsNone())
+	if (!(Src.FunctionName).IsNone())
 	{
 		// Todo: There is currently an issue where the FunctionName field of FVerseFunction
 		// can be either mangled or unmangled. This is because FunctionName is mutable and
@@ -517,8 +511,8 @@ void FVerseFunctionBinding::Save(FMemberBuilder& Dst, const FVerseFunction& Src,
 		// will set the name to None when Find fails.
 		//Src.IsValid();
 
-		Dst.AddStruct(GUE.Members.Object, GUE.Structs.ObjectPtr, SaveStruct(&(Src.*GVerseFunctionSelfObject), GUE.Structs.ObjectPtr, Ctx));
-		Dst.AddStruct(GUE.Members.Function, GUE.Structs.Name, SaveStruct(&(Src.*GVerseFunctionName), GUE.Structs.Name, Ctx));
+		Dst.AddStruct(GUE.Members.Object, GUE.Structs.ObjectPtr, SaveStruct(&(Src.SelfObject), GUE.Structs.ObjectPtr, Ctx));
+		Dst.AddStruct(GUE.Members.Function, GUE.Structs.Name, SaveStruct(&(Src.FunctionName), GUE.Structs.Name, Ctx));
 	}
 }
 
@@ -527,13 +521,13 @@ void FVerseFunctionBinding::Load(FVerseFunction& Dst, FStructLoadView Src, ECust
 	FMemberLoader Members(Src);
 	if (Members.HasMore())
 	{
-		LoadStruct(&(Dst.*GVerseFunctionSelfObject), Members.GrabStruct());
-		LoadStruct(&(Dst.*GVerseFunctionName), Members.GrabStruct());
+		LoadStruct(&(Dst.SelfObject), Members.GrabStruct());
+		LoadStruct(&(Dst.FunctionName), Members.GrabStruct());
 	}
 	else
 	{
-		Dst.*GVerseFunctionSelfObject = nullptr;
-		Dst.*GVerseFunctionName = NAME_None;
+		Dst.SelfObject = nullptr;
+		Dst.FunctionName = NAME_None;
 	}
 }
 

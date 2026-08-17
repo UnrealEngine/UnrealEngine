@@ -2,7 +2,6 @@
 
 #include "VerseFunction.h"
 #include "Misc/StringBuilder.h"
-#include "UObject/ObjectInstancingGraph.h"
 #include "uLang/Common/Text/CppMangling.h"
 #include "ULangUEUtils.h"
 #include "VerseVM/VVMObjectPrinting.h"
@@ -34,53 +33,9 @@ void FVerseFunction::AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uin
 	Builder << DemangledFunctionName;
 }
 
-void FVerseFunction::InstanceSubobjects(FVerseFunction const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
-{
-	if (SelfObject)
-	{
-		UObject* DefaultObject = DefaultFunction ? DefaultFunction->SelfObject.Get() : nullptr;
-		UObject* InstancedObject = InstanceGraph->InstancePropertyValue(
-			DefaultObject,
-			SelfObject,
-			Owner,
-			EInstancePropertyValueFlags::CausesInstancing | EInstancePropertyValueFlags::AllowSelfReference);
-		SelfObject = InstancedObject;
-	}
-}
-
 FVerseValue FVerseFunction::GetSelf() const
 {
 	return FVerseValue(SelfObject);
-}
-
-bool FVerseFunction::CanBeCalledFromPredicts() const
-{
-	if (!ensureAlways(IsValid()))
-	{
-		return false;
-	}
-	UVerseClass* Class = Cast<UVerseClass>(SelfObject->GetClass());
-	if (!ensureAlways(Class))
-	{
-		return false;
-	}
-	return Class->CanMemberFunctionBeCalledFromPredicts(CoercedOriginalFunctionName());
-}
-
-FName FVerseFunction::CoercedOriginalFunctionName() const
-{
-	UVerseClass* Class = CastChecked<UVerseClass>(SelfObject->GetClass());
-
-	FName CandidateName = GetFunctionName();
-	while (true)
-	{
-		UVerseFunction* Coercion = Cast<UVerseFunction>(Class->FindFunctionByName(CandidateName));
-		if (!Coercion || Coercion->CoercedOriginalName.IsNone())
-		{
-			return CandidateName;
-		}
-		CandidateName = Coercion->CoercedOriginalName;
-	}
 }
 
 #else

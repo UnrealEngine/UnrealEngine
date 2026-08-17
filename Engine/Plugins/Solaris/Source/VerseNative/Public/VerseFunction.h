@@ -17,6 +17,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "VerseContentScope.h"
 #include "VerseCoroutine.h"
+#include "VerseVM/VBPVMFunctionRef.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -358,14 +359,6 @@ namespace _Verse_Private___
 		_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
 	}
 
-    inline FName GetFunctionMangledName(UObject* Object, FName MangledName)
-    {
-        if (UVerseClass* VerseClass = Cast<UVerseClass>(Object->GetClass()))
-        {
-            return VerseClass->GetFunctionMangledName(MangledName);
-        }
-        return MangledName;
-    }
 }
 
 // Forward declaration for friend declaration.
@@ -373,20 +366,21 @@ namespace UE { namespace Verse { struct FRuntimeTypeFunction; } }
 namespace UE { namespace Verse { namespace Private { template<typename> struct TRuntimeTypeFromCType; } } }
 
 // A Verse function with any signature.
-struct FVerseFunction
+//
+// The base lives in CoreUObject so FVerseFunctionProperty can be declared over it; what is added
+// here needs the VM to call a function, which CoreUObject cannot do. Add no data members - the
+// property describes this type using the base's layout.
+struct FVerseFunction : public FVerseFunctionRef
 {
 	friend struct UE::Verse::FRuntimeTypeFunction;
-	friend class FVerseFunctionProperty;
 	template<typename> friend struct UE::Verse::Private::TRuntimeTypeFromCType;
-	template<typename> friend class TPropertyTypeFundamentals;
 
 	FVerseFunction(EDefaultConstructVerseFunction) {}
 
 	VERSENATIVE_API FVerseFunction(verse::FExecutionContext ExecContext, UObject* InContext, FUtf8StringView DecoratedFunctionName);
 
 	FVerseFunction(UObject* InContext, const FName& InFunction)
-		: SelfObject(InContext)
-		, FunctionName(InFunction)
+		: FVerseFunctionRef(InContext, InFunction)
 	{
 	}
 
@@ -401,28 +395,6 @@ struct FVerseFunction
 	{
 		Swap(Right);
 		return *this;
-	}
-
-	~FVerseFunction()
-	{
-		SelfObject = nullptr;
-		FunctionName = NAME_None;
-	}
-
-	friend bool operator==(const FVerseFunction& Left, const FVerseFunction& Right)
-	{
-		return Left.SelfObject == Right.SelfObject && Left.FunctionName == Right.FunctionName;
-	}
-
-	void Swap(FVerseFunction& Right)
-	{
-		::Swap(SelfObject, Right.SelfObject);
-		::Swap(FunctionName, Right.FunctionName);
-	}
-
-	bool IsValid() const
-	{
-		return static_cast<bool>(FindFunction());
 	}
 
 	template <typename TResult, typename... TArgs>
@@ -535,82 +507,18 @@ struct FVerseFunction
 		return Invoke<TOptional<ReturnType>, ParamTypes...>(ExecContext, NamedArgs, Args...);
 	}
 
-	void AddReferencedObjects(FReferenceCollector& Collector)
-	{
-		Collector.AddReferencedObject(SelfObject);
-	}
-
-	friend uint32 GetTypeHash(const FVerseFunction& OtherFunction)
-	{
-		return HashCombine(GetTypeHash(OtherFunction.SelfObject), GetTypeHash(OtherFunction.GetFunctionName()));
-	}
-
-	friend void operator<<(FStructuredArchiveSlot Slot, FVerseFunction& OtherFunction)
-	{
-		FStructuredArchiveRecord Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("Object"), OtherFunction.SelfObject);
-		Record << SA_VALUE(TEXT("Function"), OtherFunction.FunctionName);
-	}
-
 	VERSENATIVE_API void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const;
 
-	UFunction* FindFunction() const
-	{
-		if (!SelfObject)
-		{
-			return nullptr;
-		}
-		if (FunctionName.IsNone())
-		{
-			return nullptr;
-		}
-		if (UFunction* Function = SelfObject->FindFunction(FunctionName))
-		{
-			return Function;
-		}
-		FunctionName = _Verse_Private___::GetFunctionMangledName(SelfObject, FunctionName);
-		if (FunctionName.IsNone())
-		{
-			return nullptr;
-		}
-		return SelfObject->FindFunction(FunctionName);
-	}
-
-	VERSENATIVE_API void InstanceSubobjects(FVerseFunction const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph);
-
 	VERSENATIVE_API FVerseValue GetSelf() const;
-
-	UObject* GetUObject() const
-	{
-		return SelfObject;
-	}
-
-	TObjectPtr<UObject>& GetUObjectPtr()
-	{
-		return SelfObject;
-	}
-
-	FName GetFunctionName() const 
-	{ 
-		return FunctionName; 
-	}
-
-	FName GetUFunctionName() const
-	{
-		return FunctionName;
-	}
-
-	VERSENATIVE_API bool CanBeCalledFromPredicts() const;
-
-	VERSENATIVE_API FName CoercedOriginalFunctionName() const;
 
 private:
 
 	FVerseFunction() = default;
-
-	TObjectPtr<UObject> SelfObject;
-	mutable FName FunctionName{NAME_None};
 };
+
+// FVerseFunctionProperty is declared over the base, so it addresses fields of this type using the
+// base's layout. Adding a member here would silently misdescribe every reflected function field.
+static_assert(sizeof(FVerseFunction) == sizeof(FVerseFunctionRef));
 
 #else
 
@@ -825,9 +733,12 @@ private:
 };
 #endif // WITH_VERSE_BPVM
 
+#if !WITH_VERSE_BPVM
 // Needs to be declared to support compilation by VC in non-standards-compliant mode.
 // See https://docs.microsoft.com/en-us/cpp/build/reference/permissive-standards-conformance
+// BPVM inherits its hash, and its declaration, from FVerseFunctionRef.
 uint32 GetTypeHash(const FVerseFunction&);
+#endif
 
 // A Verse function with a specific function type.
 //

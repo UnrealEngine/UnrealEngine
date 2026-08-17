@@ -30,7 +30,7 @@
 #include "SolBuildDiagnostic.h"
 #include "SolarisClassGenerator.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseFunctionProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 #include "VerseUObjectGenerator.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
