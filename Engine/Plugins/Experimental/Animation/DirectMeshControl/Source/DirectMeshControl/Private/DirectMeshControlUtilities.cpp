@@ -4,9 +4,14 @@
 
 #include "Animation/Skeleton.h"
 #include "DMCMeshGenerationSubsystem.h"
+#include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "DynamicSubmesh3.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Materials/Material.h"
 #include "MeshConversionOptions.h"
@@ -19,14 +24,36 @@
 #include "SkinnedAssetCompiler.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "StaticToSkeletalMeshConverter.h"
+#include "Styling/AppStyle.h"
 #include "UObject/Package.h"
 #include "Util/ColorConstants.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DirectMeshControlUtilities)
 
+DEFINE_LOG_CATEGORY_STATIC(LogDirectMeshControl, Log, All);
+
 namespace UE::DMC
 {
-	
+
+static void NotifyWarning(const FText& InNotification)
+{
+	// output log notification
+	UE_LOGF(LogDirectMeshControl, Warning, "%ls", *InNotification.ToString());
+
+	if (FApp::IsUnattended() || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	// editor notification
+	FNotificationInfo Info(InNotification);
+	Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Warning"));
+	Info.ExpireDuration = 5.0f;
+
+	FSlateNotificationManager::Get().AddNotification(Info);
+}
+
 const FName& GetSubToSourceAttrName()
 {
 	static FName VtxMappingAttrName(TEXT("SubToSource"));
@@ -126,7 +153,7 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 	
 	TMap<int32, TArray<int32>> PolyGroupToTri;
 	TMap<int32, FName> PolyGroupToName;
-	for (int32 TriIndex = 0; TriIndex < Mesh->TriangleCount(); TriIndex++)
+	for (const int32 TriIndex: Mesh->TriangleIndicesItr())
 	{
 		const int32 GroupID = Adapter.GetGroup(TriIndex);
 		const int32 Index = PolyGroupToTri.FindOrAdd(GroupID).Add(TriIndex);
@@ -154,7 +181,52 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 		return;
 	}
 	
-	const TArray<uint32>& RenderToImportedMap = SkeletalMeshModel->LODModels[0].GetRawPointIndices();
+	const FSkeletalMeshLODModel& LODModel = SkeletalMeshModel->LODModels[0];
+	const TArray<uint32>& RenderToImportedMap = LODModel.GetRawPointIndices();
+
+	uint32 MaxImportedIndex = 0;
+	for (const uint32 ImportedIndex : RenderToImportedMap)
+	{
+		MaxImportedIndex = FMath::Max(MaxImportedIndex, ImportedIndex);
+	}
+
+	const FSkeletalMeshLODInfo* LODInfo = InSkeletalMesh->GetLODInfo(0);
+	const bool bIndexMappingTrusted =
+		RenderToImportedMap.Num() == static_cast<int32>(LODModel.NumVertices) &&
+		(!LODInfo || !LODInfo->bHasBeenSimplified) &&
+		static_cast<int32>(MaxImportedIndex) < Mesh->VertexCount();
+
+	if (!bIndexMappingTrusted)
+	{
+		if (LODInfo && LODInfo->bHasBeenSimplified)
+		{
+			NotifyWarning(FText::Format(NSLOCTEXT("DirectMeshControl", "DirectMeshControl_ReducedVertexIndexMapping",
+				"'{0}': LOD0 has been reduced, which prevents DMC generation. Clear the LOD0 reduction settings to enable DMC."),
+				FText::FromString(InSkeletalMesh->GetName())));
+		}
+		else
+		{
+			NotifyWarning(FText::Format(NSLOCTEXT("DirectMeshControl", "DirectMeshControl_NoVertexIndexMapping",
+				"'{0}': LOD0 has no usable render-to-source vertex index mapping due to non-standard import data, so DMC is not supported."),
+				FText::FromString(InSkeletalMesh->GetName())));
+		}
+		return;
+	}
+	
+	TArray<int32> ImportedToRenderMap;
+	const uint64 ImportedIndexCount = RenderToImportedMap.IsEmpty() ? 0 : static_cast<uint64>(MaxImportedIndex) + 1;
+	ImportedToRenderMap.Init(INDEX_NONE, static_cast<int32>(FMath::Min(ImportedIndexCount, static_cast<uint64>(Mesh->MaxVertexID()))));
+	for (int32 RenderIndex = RenderToImportedMap.Num() - 1; RenderIndex >= 0; --RenderIndex)
+	{
+		const uint32 ImportedIndex = RenderToImportedMap[RenderIndex];
+		if (ImportedIndex < static_cast<uint32>(ImportedToRenderMap.Num()))
+		{
+			ImportedToRenderMap[ImportedIndex] = RenderIndex;
+		}
+	}
+
+	const FNonManifoldMappingSupport SourceVertexMapping(*Mesh);
+
 	const TArray<FSkeletalMaterial> Materials({Material});
 	const TArray<FName> AttributesToEnableForRender({GetSubToSourceAttrName()});
 	
@@ -212,11 +284,15 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 
 			for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
 			{
-				const int32 BaseIndex = SubMesh.MapVertexToBaseMesh(VertexID);
-				const int32 RenderIndex = RenderToImportedMap.Find(BaseIndex);
-				if (ensure(RenderToImportedMap.IsValidIndex(RenderIndex)))
+				const int32 BaseVertexIndex = SubMesh.MapVertexToBaseMesh(VertexID);
+				if (Mesh->IsVertex(BaseVertexIndex))
 				{
-					VtxMappingAttr.Set(VertexID, static_cast<float>(RenderIndex) + 0.5f);
+					const int32 SourceVertexIndex = SourceVertexMapping.GetOriginalNonManifoldVertexID(BaseVertexIndex);
+					const int32 RenderIndex = ImportedToRenderMap.IsValidIndex(SourceVertexIndex) ? ImportedToRenderMap[SourceVertexIndex] : INDEX_NONE;
+					if (ensure(RenderIndex != INDEX_NONE))
+					{
+						VtxMappingAttr.Set(VertexID, static_cast<float>(RenderIndex) + 0.5f);
+					}
 				}
 			}
 
