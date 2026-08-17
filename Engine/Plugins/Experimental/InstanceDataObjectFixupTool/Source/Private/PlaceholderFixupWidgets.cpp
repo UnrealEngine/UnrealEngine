@@ -4,6 +4,7 @@
 
 #include "Blueprint/BlueprintSupport.h"
 #include "Columns/SlateHeaderColumns.h"
+#include "Containers/Ticker.h"
 #include "Context/TedsPickerContextUtil.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
@@ -440,8 +441,8 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		DeleteAllPlaceholdersOfType(DataStorage, PlaceholderFixupHierarchy, ClassTypeRow, PlaceholderClass);
 	}
 
-	// Opens (or focuses) the prefab editor owning a CDO-tree entity and selects the given entity in it.
-	void NavigateToPlaceholderInPrefab(verse::entity* OwningEntity)
+	// Opens (or focuses) the prefab editor and selects the given component (if any) and the given entity.
+	void NavigateToPlaceholderInPrefab(verse::entity* OwningEntity, verse::component* OwningComponent = nullptr)
 	{
 		UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(OwningEntity);
 		if (!Prefab)
@@ -472,16 +473,39 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		}
 
 		constexpr bool bAllowCreate = true;
-		const FTypedElementHandle EntityHandle =
-			UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningEntity, bAllowCreate);
-		if (EntityHandle)
+		if (OwningComponent)
 		{
-			SelectionSet->SetSelection(TArray<FTypedElementHandle>{ EntityHandle }, FTypedElementSelectionOptions());
+			// Select the owning component first and then select the owning entity next tick.
+			// The component selection will be preserved in the subobject editor and the entity will be selected in the outliner.
+			// We do this because the user may have the "Show Components" filter turned off in the outliner.
+
+			if (FTypedElementHandle ComponentHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningComponent, bAllowCreate))
+			{
+				SelectionSet->SetSelection(TArray<FTypedElementHandle>{ ComponentHandle }, FTypedElementSelectionOptions());
+			}
+
+			if (FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningEntity, bAllowCreate))
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION,
+					[EntityHandle, WeakSelectionSet = TWeakObjectPtr<UTypedElementSelectionSet>(SelectionSet)]()
+				{
+					if (UTypedElementSelectionSet* PinnedSelectionSet = WeakSelectionSet.Get())
+					{
+						PinnedSelectionSet->SetSelection(TArray<FTypedElementHandle>{ EntityHandle }, FTypedElementSelectionOptions());
+					}
+				});
+			}
+		}
+		else
+		{
+			if (FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningEntity, bAllowCreate))
+			{
+				SelectionSet->SetSelection(TArray<FTypedElementHandle>{ EntityHandle }, FTypedElementSelectionOptions());
+			}
 		}
 	}
 
-	// Selects a placeholder's owning entity in either the level editor's outliner or the prefab editor.
-	// TODO: investigate a way to select the owning component in the subobject editor for component and subobject placeholders.
+	// Selects a placeholder's owning component (if any) and owning entity in either the level editor or the prefab editor.
 	void NavigateToPlaceholder(ICoreProvider& DataStorage, RowHandle PlaceholderRow)
 	{
 		const FTypedElementUObjectColumn* PlaceholderObjectColumn =
@@ -498,15 +522,17 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		}
 
 		verse::entity* OwningEntity = nullptr;
+		verse::component* OwningComponent = nullptr;
 		if (verse::entity* PlaceholderEntity = Cast<verse::entity>(PlaceholderObject))
 		{
 			OwningEntity = PlaceholderEntity;
 		}
 		else if (verse::component* PlaceholderComponent = Cast<verse::component>(PlaceholderObject))
 		{
+			OwningComponent = PlaceholderComponent;
 			OwningEntity = PlaceholderComponent->GetEntity();
 		}
-		else if (verse::component* OwningComponent = PlaceholderObject->GetTypedOuter<verse::component>())
+		else if (OwningComponent = PlaceholderObject->GetTypedOuter<verse::component>(); OwningComponent != nullptr)
 		{
 			OwningEntity = OwningComponent->GetEntity();
 		}
@@ -519,11 +545,13 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		// Prefab-asset (CDO-tree) owners can't be selected in the level editor — open the prefab editor and select there.
 		if (OwningEntity->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 		{
-			NavigateToPlaceholderInPrefab(OwningEntity);
+			NavigateToPlaceholderInPrefab(OwningEntity, OwningComponent);
 			return;
 		}
 
 		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LevelEditor"));
+
+		// TODO: investigate a way to select the owning component (if any) in the level editor.
 
 		const FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::GetEntitySelectionElement(OwningEntity);
 		if (!EntityHandle)
