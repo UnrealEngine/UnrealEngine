@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTest.h"
+#include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaStorageClient.h"
@@ -10,6 +11,30 @@ UBA_DEFINE_TEST_GROUP(Storage, 70)
 
 namespace uba
 {
+	UBA_TEST(Storage, NtfsCompressionPolicy)
+	{
+		WorkManagerImpl workManager(1);
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaNtfsCompressionPolicy"));
+
+		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer, workManager);
+		storageInfo.casCapacityBytes = 0;
+		{
+			StorageImpl storage(storageInfo);
+			CHECK_TRUE(!storage.ShouldUseNtfsCompression(TC("output.obj"), 2 * 1024 * 1024));
+		}
+
+		Config config;
+		config.AddTable(TC("Storage")).AddValue(TC("NtfsCompressionMinFileSize"), TC("1mb"));
+		storageInfo.Apply(config);
+
+		CHECK_TRUE(storageInfo.ntfsCompressionMinFileSize == 1024 * 1024);
+		StorageImpl storage(storageInfo);
+		CHECK_TRUE(!storage.ShouldUseNtfsCompression(TC("output.obj"), 1024 * 1024 - 1));
+		CHECK_TRUE(storage.ShouldUseNtfsCompression(TC("output.obj"), 1024 * 1024) == IsWindows);
+		return true;
+	}
+
 	UBA_TEST(Storage, Basic)
 	{
 		#if PLATFORM_LINUX

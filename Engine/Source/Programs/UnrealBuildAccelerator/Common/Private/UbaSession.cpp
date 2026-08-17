@@ -533,15 +533,17 @@ namespace uba
 		if (useOverlap)
 			attributes |= (FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
 
+		const bool useNtfsCompression = m_storage.ShouldUseNtfsCompression(destinationFile.GetFileName(), fileSize);
+
 		if (useFileMapForWrite)
 		{
-			if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data))
+			if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data, useNtfsCompression))
 				return false;
 			FileMapping_CopyMem(destinationFile.GetData(), fileMem, fileSize);
 		}
 		else
 		{
-			if (!destinationFile.CreateWrite(false, attributes, fileSize, m_tempPath.data))
+			if (!destinationFile.CreateWrite(false, attributes, fileSize, m_tempPath.data, useNtfsCompression))
 				return false;
 			if (!destinationFile.Write(fileMem, fileSize, 0, true))
 				return false;

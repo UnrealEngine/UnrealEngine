@@ -1159,7 +1159,7 @@ namespace uba
 			}
 			else
 			{
-				if (!destFile.CreateWrite())
+				if (!destFile.CreateWrite(false, DefaultAttributes(), localBlock.writtenSize))
 					return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
 				if (!destFile.Write(localBlock.memory, localBlock.writtenSize))
 					return false;
@@ -1194,7 +1194,7 @@ namespace uba
 
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
 			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
-			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes))
+			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes, &m_storage))
 				return logger.Debug(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription()).ToFalse();
 			
 			if (fetcher.sizeOnDisk == 0 && info.rules->SupportsPlaceholder(path))

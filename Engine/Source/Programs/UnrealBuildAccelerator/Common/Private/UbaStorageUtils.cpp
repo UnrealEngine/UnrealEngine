@@ -600,7 +600,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem, u32 attributes)
+	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem, u32 attributes, const Storage* storage)
 	{
 		TimerScope ts(m_stats.recvCas);
 		u8* slot = m_bufferSlots.Pop();
@@ -662,15 +662,17 @@ namespace uba
 
 		if (!destinationMem)
 		{
+			const bool useNtfsCompression = !writeCompressed && storage && storage->ShouldUseNtfsCompression(destination, sizeOnDisk);
+
 			if (useFileMapping)
 			{
-				if (!destinationFile.CreateMemoryWrite(false, attributes, sizeOnDisk))
+				if (!destinationFile.CreateMemoryWrite(false, attributes, sizeOnDisk, nullptr, useNtfsCompression))
 					return false;
 				fileMappingMem = destinationFile.GetData();
 			}
 			else
 			{
-				if (!destinationFile.CreateWrite(false, attributes, sizeOnDisk, m_tempPath.data))
+				if (!destinationFile.CreateWrite(false, attributes, sizeOnDisk, m_tempPath.data, useNtfsCompression))
 					return false;
 			}
 		}

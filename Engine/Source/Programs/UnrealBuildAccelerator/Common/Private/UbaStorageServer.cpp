@@ -1219,10 +1219,12 @@ namespace uba
 					StringBuffer<> casKeyName;
 					GetCasFileName(casKeyName, casKey);
 					
+					const bool useNtfsCompression = !IsCompressed(casKey) && ShouldUseNtfsCompression(casKeyName.data, fileSize);
+
 					UBA_SET_CURRENT_THREAD_WORK("StoreBegin.CreateFile");
 					const tchar* filename = TStrdup(casKeyName.data);
 					fileAccessor = new FileAccessor(m_logger, filename);
-					if (!fileAccessor->CreateMemoryWrite(false, DefaultAttributes(), fileSize, m_tempPath.data))
+					if (!fileAccessor->CreateMemoryWrite(false, DefaultAttributes(), fileSize, m_tempPath.data, useNtfsCompression))
 					{
 						delete fileAccessor;
 						free((void*)filename);

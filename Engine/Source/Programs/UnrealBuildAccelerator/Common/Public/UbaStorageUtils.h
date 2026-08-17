@@ -12,6 +12,7 @@ namespace uba
 	class FileAccessor;
 	class NetworkClient;
 	class SharedMemoryAllocator;
+	class Storage;
 	class WorkManager;
 	struct BufferCache;
 	struct StorageStats;
@@ -50,7 +51,7 @@ namespace uba
 
 	struct FileFetcher
 	{
-		bool RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem = nullptr, u32 attributes = DefaultAttributes());
+		bool RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem = nullptr, u32 attributes = DefaultAttributes(), const Storage* storage = nullptr);
 
 		BufferCache& m_bufferSlots;
 		StorageStats& m_stats;

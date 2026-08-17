@@ -45,6 +45,7 @@ namespace uba
 		table.GetValueAsBool(writeToDisk, TC("WriteToDisk"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
 		table.GetValueAsBytes(casCapacityBytes, TC("CasCapacityBytes"));
+		table.GetValueAsBytes(ntfsCompressionMinFileSize, TC("NtfsCompressionMinFileSize"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
 		table.GetValueAsBool(allowMemfd, TC("AllowMemfd"));
@@ -1141,6 +1142,7 @@ namespace uba
 	,	m_casDataBuffer(m_logger, m_sharedMemory)
 	{
 		m_casCapacityBytes = info.casCapacityBytes;
+		m_ntfsCompressionMinFileSize = info.ntfsCompressionMinFileSize;
 		m_fileEntryTableWipeThreshold = info.fileEntryTableWipeThreshold;
 		m_deleteCasBatchSize = info.deleteCasBatchSize;
 		m_storeCompressed = info.storeCompressed;
@@ -2789,6 +2791,7 @@ namespace uba
 				bool allowRead = !useNoBuffering;
 
 				FileAccessor destinationFile(m_logger, destination);
+				const bool useNtfsCompression = ShouldUseNtfsCompression(destination, decompressedSize);
 
 				SCOPED_FUTEX(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
@@ -2863,7 +2866,7 @@ namespace uba
 				}
 				else if (writeDirectlyToFile || !decompressedSize)
 				{
-					if (!destinationFile.CreateWrite(allowRead, writeFlags | fileAttributes, decompressedSize, m_tempPath.data))
+					if (!destinationFile.CreateWrite(allowRead, writeFlags | fileAttributes, decompressedSize, m_tempPath.data, useNtfsCompression))
 						return false;
 					if (decompressedSize)
 					{
@@ -2874,7 +2877,7 @@ namespace uba
 				}
 				else
 				{
-					if (!destinationFile.CreateMemoryWrite(allowRead, writeFlags | fileAttributes, decompressedSize, m_tempPath.data))
+					if (!destinationFile.CreateMemoryWrite(allowRead, writeFlags | fileAttributes, decompressedSize, m_tempPath.data, useNtfsCompression))
 						return false;
 					if (!decompressToMemory(destinationFile.GetData()))
 						return false;
@@ -2891,8 +2894,10 @@ namespace uba
 				MappedView mappedView = m_casDataBuffer.MapView(casEntry.memoryHandle, casEntry.memoryOffset, casEntry.memorySize, TC(""));
 				auto mapViewGuard = MakeGuard([&](){ m_casDataBuffer.UnmapView(mappedView, destination); });
 
+				const bool useNtfsCompression = ShouldUseNtfsCompression(destination, mappedView.size);
+
 				FileAccessor destinationFile(m_logger, destination);
-				if (!destinationFile.CreateMemoryWrite(false, fileAttributes, mappedView.size, m_tempPath.data))
+				if (!destinationFile.CreateMemoryWrite(false, fileAttributes, mappedView.size, m_tempPath.data, useNtfsCompression))
 					return false;
 				u8* writePos = destinationFile.GetData();
 				TimerScope cts(stats.memoryCopy);
@@ -3085,6 +3090,16 @@ namespace uba
 		str.Appendf(TC("DeferredCount  Cas: %llu Name: %llu"), byCas, byName);
 		trace.StatusUpdate(startRow, 7, str, LogEntryType_Info);
 		#endif
+	}
+
+	bool StorageImpl::StoreCompressed() const
+	{
+		return m_storeCompressed;
+	}
+
+	bool StorageImpl::ShouldUseNtfsCompression(const tchar* fileName, u64 fileSize) const
+	{
+		return IsWindows && fileSize >= m_ntfsCompressionMinFileSize;
 	}
 
 	void StorageImpl::PrintSummary(Logger& logger)

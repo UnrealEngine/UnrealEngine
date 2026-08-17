@@ -37,6 +37,7 @@ namespace uba
 	public:
 		virtual ~Storage() {}
 		virtual bool StoreCompressed() const = 0;
+		virtual bool ShouldUseNtfsCompression(const tchar*, u64) const { return false; }
 		virtual void PrintSummary(Logger& logger) = 0;
 		virtual bool Reset() = 0;
 		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) = 0;
@@ -125,6 +126,7 @@ namespace uba
 		WorkManager& workManager;
 		const tchar* rootDir;
 		u64 casCapacityBytes = 20llu * 1024 * 1024 * 1024;
+		u64 ntfsCompressionMinFileSize = InvalidValue; // Set to enable NTFS compression for files at or above this size
 		u32 fileEntryTableWipeThreshold = 1'000'000;
 		u32 maxParallelCopyOrLink = 1000;
 		u32 deleteCasBatchSize = 10;
@@ -170,7 +172,9 @@ namespace uba
 		bool DeleteAllCas();
 		bool IsCasTableLoaded() const { return m_casTableLoaded; }
 
-		virtual bool StoreCompressed() const final { return m_storeCompressed; }
+		virtual bool StoreCompressed() const final;
+		virtual bool ShouldUseNtfsCompression(const tchar* fileName, u64 fileSize) const final;
+
 		virtual void PrintSummary(Logger& logger) override;
 
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) override final;
@@ -341,6 +345,7 @@ namespace uba
 		u64 m_casQueuedDeleteBytes = 0;
 		u64 m_casMaxBytes = 0;
 		u64 m_casCapacityBytes = 0;
+		u64 m_ntfsCompressionMinFileSize = InvalidValue;
 		u64 m_casEvictedBytes = 0;
 		u32 m_casEvictedCount = 0;
 		u64 m_casDroppedBytes = 0;
