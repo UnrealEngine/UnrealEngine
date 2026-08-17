@@ -30,7 +30,7 @@ namespace MaterialCache
 
 // Builds the ".xy"-style swizzle for an attribute's slice of its packed layer. Ported verbatim from the legacy
 // FHLSLMaterialTranslator so the pack/unpack code is byte-identical.
-static FString GetSwizzleFromOffset(const FMaterialCacheLayer& Layer, EMaterialCacheAttribute Attribute, bool bIsStore)
+static FString GetAttributeSwizzleString(const FMaterialCacheLayer& Layer, EMaterialCacheAttribute Attribute, bool bIsStore)
 {
 	uint8 Offset         = GetMaterialCacheLayerAttributeSwizzleOffset(Layer, Attribute, bIsStore);
 	uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, bIsStore);
@@ -362,7 +362,7 @@ void GenerateHLSL(FMaterial const* Material, FModule const* Module, TMap<FString
 				{
 					for (EMaterialCacheAttribute Attribute : Layer.Attributes)
 					{
-						FString Value = FString::Printf(TEXT("Layer%i.%s"), i, *GetSwizzleFromOffset(Layer, Attribute, true));
+						FString Value = FString::Printf(TEXT("Layer%i.%s"), i, *GetAttributeSwizzleString(Layer, Attribute, true));
 
 						switch (Attribute)
 						{
@@ -675,7 +675,7 @@ void GenerateHLSL(FMaterial const* Material, FModule const* Module, TMap<FString
 						GeneratedPass += FString::Printf(
 							TEXT("\tLayer%u.%s = %s;\n"),
 							i,
-							*GetSwizzleFromOffset(Layer, Attribute, true),
+							*GetAttributeSwizzleString(Layer, Attribute, true),
 							*Value
 						);
 					}
