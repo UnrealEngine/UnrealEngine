@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -67,7 +68,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 	}
 
 	[TestInitialize]
-	public void SetUpPerforceConnection()
+	public async Task SetUpPerforceConnectionAsync()
 	{
 		string? serverUrl = Environment.GetEnvironmentVariable(EnvVar);
 		if (serverUrl == null)
@@ -77,6 +78,12 @@ public abstract class BasePerforceFixtureTest : IDisposable
 		}
 
 		PerforceConnection = GetPerforceConnection(serverUrl!);
+
+		PerforceResponse<PropertyRecord> response = await PerforceConnection.TryGetSinglePropertyAsync(PerforceFixture.SchemaPropertyName);
+		string actualVersion = response.Succeeded ? response.Data.Value : "<missing>";
+		Assert.AreEqual(PerforceFixture.SchemaVersion, actualVersion,
+			$"Perforce fixture server schema mismatch. Expected '{PerforceFixture.SchemaVersion}', got '{actualVersion}'. " +
+			$"Rebuild and restart it with EpicGames.Perforce.Fixture/start.sh. Property: {PerforceFixture.SchemaPropertyName}.");
 	}
 
 	protected DirectoryReference CreateTempDir()

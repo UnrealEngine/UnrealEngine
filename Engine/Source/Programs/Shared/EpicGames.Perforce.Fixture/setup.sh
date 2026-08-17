@@ -26,6 +26,10 @@ FullName:	Test User
 AuthMethod:	perforce
 EOF
 
+# Keep this value in sync with PerforceFixture.SchemaVersion. Tests use it to
+# distinguish a stale fixture container from a product failure.
+p4 property -a -n EpicGames.Perforce.Fixture.SchemaVersion -v 1
+
 # Set up triggers
 cat > /trigger-log.sh <<'EOF'
 #!/bin/bash
