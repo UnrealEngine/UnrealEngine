@@ -112,8 +112,12 @@ int32 CopyPropertiesToCDO(UAnimInstance* InAnimInstance, const FCopyOptions& Opt
 void SetObjectBeingDebugged(UAnimBlueprint* InAnimBlueprint, UAnimInstance* InAnimInstance)
 {
 	UAnimBlueprint* PreviewAnimBlueprint = InAnimBlueprint->GetPreviewAnimationBlueprint();
-		
-	if (PreviewAnimBlueprint)
+
+	// The preview mesh component legitimately has no anim instance in several cases -- the preview
+	// animation blueprint has no generated class, the component is not registered, or the preview
+	// mesh and skeleton are mismatched. There is no linked instance to look up then, so fall through
+	// and clear the debug target rather than dereferencing the null instance.
+	if (PreviewAnimBlueprint && InAnimInstance)
 	{
 		EPreviewAnimationBlueprintApplicationMethod ApplicationMethod = InAnimBlueprint->GetPreviewAnimationBlueprintApplicationMethod();
 		if(ApplicationMethod == EPreviewAnimationBlueprintApplicationMethod::LinkedLayers)
