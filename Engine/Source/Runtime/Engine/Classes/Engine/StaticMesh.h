@@ -2225,6 +2225,7 @@ public:
 	/**
 	 * Returns true if the mesh has valid Nanite render data.
 	 */
+	UFUNCTION(BlueprintPure, Category = StaticMesh)
 	ENGINE_API bool HasValidNaniteData() const;
 
 	/**

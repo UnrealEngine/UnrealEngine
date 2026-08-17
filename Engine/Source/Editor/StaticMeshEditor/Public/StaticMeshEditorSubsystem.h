@@ -267,6 +267,15 @@ public:
 	STATICMESHEDITOR_API TEnumAsByte<ECollisionTraceFlag> GetCollisionComplexity(const UStaticMesh* StaticMesh);
 
 	/**
+	 * Set the Collision Trace behavior of a static mesh.
+	 * @param	StaticMesh				Mesh to modify.
+	 * @param	CollisionTraceFlag		Collision Trace behavior to apply.
+	 * @return A boolean indicating if the change was successful or not.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	STATICMESHEDITOR_API bool SetCollisionComplexity(UStaticMesh* StaticMesh, TEnumAsByte<ECollisionTraceFlag> CollisionTraceFlag);
+
+	/**
 	 * Get number of convex collisions present on a static mesh.
 	 * @param	StaticMesh				Mesh to query on.
 	 * @return An integer representing the number of convex collisions on the input static mesh.

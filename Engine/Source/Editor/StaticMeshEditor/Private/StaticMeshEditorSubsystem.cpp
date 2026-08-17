@@ -1048,6 +1048,15 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 		return false;
 	}
 
+	// GetSourceModel(i) below is unchecked, so this must hold for every index the loop below touches.
+	if (StaticMesh->GetNumSourceModels() < StaticMesh->GetNumLODs())
+	{
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error,
+			"SetLodScreenSizes: %ls has no editable LOD source data resident (built LODs: %d, editable source models: %d).",
+			*StaticMesh->GetName(), StaticMesh->GetNumLODs(), StaticMesh->GetNumSourceModels());
+		return false;
+	}
+
 	if (ScreenSizes.Num() == 0)
 	{
 		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodScreenSizes: Input ScreenSizes array is empty.");
@@ -1453,6 +1462,62 @@ TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplex
 	}
 
 	return ECollisionTraceFlag::CTF_UseDefault;
+}
+
+bool UStaticMeshEditorSubsystem::SetCollisionComplexity(UStaticMesh* StaticMesh, TEnumAsByte<ECollisionTraceFlag> CollisionTraceFlag)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return false;
+	}
+
+	if (StaticMesh == nullptr)
+	{
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetCollisionComplexity: The StaticMesh is null.");
+		return false;
+	}
+
+	// Close the mesh editor to prevent crashing. Reopen it after the mesh has been built.
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	bool bStaticMeshIsEdited = false;
+	if (AssetEditorSubsystem->FindEditorForAsset(StaticMesh, false))
+	{
+		AssetEditorSubsystem->CloseAllEditorsForAsset(StaticMesh);
+		bStaticMeshIsEdited = true;
+	}
+
+	UBodySetup* BodySetup = StaticMesh->GetBodySetup();
+	if (BodySetup == nullptr)
+	{
+		StaticMesh->CreateBodySetup();
+		BodySetup = StaticMesh->GetBodySetup();
+	}
+
+	BodySetup->Modify();
+	BodySetup->CollisionTraceFlag = CollisionTraceFlag;
+
+	// The trace flag determines which shapes get cooked (see UBodySetup::GetCookInfo), so cooked
+	// physics data must be invalidated to force a re-cook matching the new flag.
+	BodySetup->InvalidatePhysicsData();
+
+	// refresh collision change back to static mesh components
+	RefreshCollisionChange(*StaticMesh);
+
+	// Mark mesh as dirty
+	StaticMesh->MarkPackageDirty();
+
+	// Request re-building of mesh with the new collision trace flag
+	StaticMesh->PostEditChange();
+
+	// Reopen MeshEditor on this mesh if the MeshEditor was previously opened in it
+	if (bStaticMeshIsEdited)
+	{
+		AssetEditorSubsystem->OpenEditorForAsset(StaticMesh);
+	}
+
+	return true;
 }
 
 int32 UStaticMeshEditorSubsystem::GetConvexCollisionCount(const UStaticMesh* StaticMesh)
