@@ -640,8 +640,27 @@ TEST_CASE_NAMED(FHashTypeHashFloatTest, "System::Core::Hash::FloatZeroSign", "[C
 	using namespace UE::HashComparison;
 
 	// -0.0 and +0.0 compare equal, so they must hash equally or a TSet/TMap could hold both.
-	CHECK(GetTypeHash(0.0f) == GetTypeHash(-0.0f));
-	CHECK(GetTypeHash(0.0)  == GetTypeHash(-0.0));
+	// Capture the hashes so a failure reports the actual bit patterns rather than "Condition failed":
+	// the sign-of-zero normalization in GetTypeHash is the usual suspect, and seeing 0x80000000-vs-0
+	// immediately distinguishes "normalization was optimized out" from "the mixer changed".
+	const uint32 FloatPosZeroHash  = GetTypeHash(0.0f);
+	const uint32 FloatNegZeroHash  = GetTypeHash(-0.0f);
+	const uint32 DoublePosZeroHash = GetTypeHash(0.0);
+	const uint32 DoubleNegZeroHash = GetTypeHash(-0.0);
+	const bool bFloatZeroSignOk  = (FloatPosZeroHash == FloatNegZeroHash);
+	const bool bDoubleZeroSignOk = (DoublePosZeroHash == DoubleNegZeroHash);
+
+	CHECK_MESSAGE(FString::Printf(
+		TEXT("GetTypeHash(float): +0.0f hashed to 0x%08X but -0.0f hashed to 0x%08X. They compare equal, so a ")
+		TEXT("TSet/TMap can now hold both as distinct keys. GetTypeHash normalizes the sign of zero via a ")
+		TEXT("float compare-and-assign (Templates/TypeHash.h); that is a no-op under -fno-signed-zeros, which ")
+		TEXT("/fp:fast and -ffast-math both imply, so check this target's FPSemantics before the mixer."),
+		FloatPosZeroHash, FloatNegZeroHash), bFloatZeroSignOk);
+
+	CHECK_MESSAGE(FString::Printf(
+		TEXT("GetTypeHash(double): +0.0 hashed to 0x%08X but -0.0 hashed to 0x%08X. Same signed-zero ")
+		TEXT("normalization issue as the float case above, on the 64-bit path."),
+		DoublePosZeroHash, DoubleNegZeroHash), bDoubleZeroSignOk);
 
 	// Mixing sanity: sequential small floats must spread. Hash into far more slots than keys (low
 	// load) so the collision count is birthday-meaningful, then require it near the uniform
@@ -660,9 +679,19 @@ TEST_CASE_NAMED(FHashTypeHashFloatTest, "System::Core::Hash::FloatZeroSign", "[C
 		Occupied[Slot] = 1;
 	}
 	const double ExpectedColl = KeyCount - SlotCount * (1.0 - FMath::Exp(-static_cast<double>(KeyCount) / SlotCount));
-	CHECK(static_cast<double>(MaskedCollisions) < ExpectedColl * 2.0);
+	CHECK_MESSAGE(FString::Printf(
+		TEXT("GetTypeHash(float) distribution: %d of %d sequential float keys collided in %d slots, but a ")
+		TEXT("uniform hash expects ~%.0f (limit %.0f). Low-bit mixing has regressed - raw unmixed float bits ")
+		TEXT("collapse to a handful of slots (~65k collisions), so a result near that end means the mixer is ")
+		TEXT("gone entirely rather than merely weakened."),
+		MaskedCollisions, KeyCount, SlotCount, ExpectedColl, ExpectedColl * 2.0),
+		static_cast<double>(MaskedCollisions) < ExpectedColl * 2.0);
 
-	UE_LOG(LogHashComparison, Display, TEXT("Float GetTypeHash: signed-zero ok, masked-collisions=%d (expected ~%d)"),
+	// Report the signed-zero outcome rather than asserting it: this line used to read "signed-zero ok"
+	// unconditionally, so a genuine failure still logged "ok" two lines above the error.
+	UE_LOG(LogHashComparison, Display, TEXT("Float GetTypeHash: signed-zero float=%s double=%s, masked-collisions=%d (expected ~%d)"),
+		bFloatZeroSignOk ? TEXT("ok") : TEXT("FAILED"),
+		bDoubleZeroSignOk ? TEXT("ok") : TEXT("FAILED"),
 		MaskedCollisions, static_cast<int32>(FMath::RoundToInt(ExpectedColl)));
 }
 
