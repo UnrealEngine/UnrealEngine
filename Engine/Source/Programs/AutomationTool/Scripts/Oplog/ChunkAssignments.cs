@@ -23,10 +23,8 @@ namespace AutomationScripts.Oplog
 
 	/// <summary>
 	/// One inline bulk-data segment (a sub-range inside another IO Store chunk).
-	/// <see cref="UfsPath"/> is the UFS path of the chunk this segment references, carried so
-	/// readers can interpret the segment without resolving <see cref="ChunkId"/> back to the oplog.
 	/// </summary>
-	public record BulkDataSegments(CbObjectId ChunkId, Int64 Offset, Int64 Size, string? UfsPath);
+	public record BulkDataSegments(CbObjectId ChunkId, Int64 Offset, Int64 Size);
 
 	/// <summary>
 	/// One file assigned to a <see cref="ContainerChunk"/>.
@@ -173,8 +171,7 @@ namespace AutomationScripts.Oplog
 						file.BulkDataSegments.Add(new BulkDataSegments(
 							ChunkId: segId,
 							Offset: (long)e["offset"].AsInt64(),
-							Size: (long)e["size"].AsInt64(),
-							UfsPath: ReadOptionalString(e, "ufs")
+							Size: (long)e["size"].AsInt64()
 						));
 					}
 				}
@@ -309,10 +306,6 @@ namespace AutomationScripts.Oplog
 					}
 					w.WriteInteger("offset", seg.Offset);
 					w.WriteInteger("size", seg.Size);
-					if (!string.IsNullOrEmpty(seg.UfsPath))
-					{
-						w.WriteString("ufs", seg.UfsPath);
-					}
 					w.EndObject();
 				}
 				w.EndArray();

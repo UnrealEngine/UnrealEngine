@@ -23,9 +23,6 @@ struct FBulkDataSegment
 	FIoChunkId	ChunkId{};
 	uint64		Offset = 0;
 	uint64		Size = 0;
-	// UFS path of the chunk this segment references, carried on the wire so the reader does
-	// not have to resolve ChunkId back to the oplog.
-	FString		UfsPath;
 };
 
 struct FContainerChunkFile

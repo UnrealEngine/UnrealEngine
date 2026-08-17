@@ -85,7 +85,6 @@ static void ParseBulkDataSegments(
 		SetChunkIdFromField(SegObj["id"], Segment.ChunkId);
 		Segment.Offset	= SegObj["offset"].AsUInt64();
 		Segment.Size	= SegObj["size"].AsUInt64();
-		Segment.UfsPath	= FString(SegObj["ufs"].AsString());
 	}
 }
 

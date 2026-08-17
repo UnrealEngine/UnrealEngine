@@ -477,8 +477,7 @@ namespace AutomationScripts.Oplog
 				bulkDataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
 					payload.ChunkId.AsObjectId,
 					payload.Offset,
-					payload.Size,
-					null));
+					payload.Size));
 
 				bulkDataIoChunk.Size += payload.Size;
 			}
