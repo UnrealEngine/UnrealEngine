@@ -193,6 +193,14 @@ namespace verse
 						CachedPhysicsObject = PhysObjArray[0];
 						GOnEntityPhysicsSimulationStarted.Broadcast(GetWorld(), CachedPhysicsObject);
 					}
+
+					// Earliest point where World and the rigid body are both valid, and the only client
+					// chance to register: PostNetReceive runs before the entity is in the scene, so
+					// GetWorld() is null there. The condition is a per-world role question, not a
+					// build-time one: the server tracks IsDynamic (set above), the client bRepPhysics.
+					const bool bIsServerWorld = UE::Net::EntityReplicationUtil::IsServerWorld(Entity.Get());
+					const bool bShouldRegisterForQuantization = bIsServerWorld ? static_cast<bool>(bSavedDynamic) : bSavedbRepPhysics;
+					UpdatePhysicsReplicationQuantizationRegistration(this, bShouldRegisterForQuantization);
 				}
 			}
 		}
@@ -338,6 +346,7 @@ namespace verse
 
 			// Register for quantization here for the initial state, OnRep_VerseReplicatedMovement
 			// will not see a transition because we just set bSavedbRepPhysics to the new value above.
+			// TODO: Verify if World is always null here and if this call is therefore superfluous
 			UpdatePhysicsReplicationQuantizationRegistration(this, /*bShouldBeRegistered*/bSavedbRepPhysics);
 		}
 	}
