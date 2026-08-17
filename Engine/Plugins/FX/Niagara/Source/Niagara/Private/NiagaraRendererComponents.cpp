@@ -188,7 +188,7 @@ void InvokeSetterFunction(UObject* InRuntimeObject, UFunction* Setter, const uin
 				if (Property->HasAnyPropertyFlags(CPF_Parm) && !Property->HasAnyPropertyFlags(CPF_ReturnParm) && bFirstProperty)
 				{
 					const FStructProperty* StructProperty = CastField<const FStructProperty>(Property);
-					UScriptStruct* ScriptStruct = StructProperty ? StructProperty->Struct : nullptr;
+					UScriptStruct* ScriptStruct = StructProperty ? StructProperty->Struct.Get() : nullptr;
 					// LWC backwards compatibility for old bindings
 					if (DataSize == sizeof(FVector3f) && Property->GetElementSize() == sizeof(FVector3d) && ScriptStruct && (ScriptStruct->GetFName() == NAME_Vector || ScriptStruct->GetFName() == NAME_Vector3d))
 					{
