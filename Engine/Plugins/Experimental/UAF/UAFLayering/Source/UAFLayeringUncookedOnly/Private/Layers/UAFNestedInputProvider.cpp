@@ -30,32 +30,37 @@ bool FUAFNestedInputProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Laye
 TSharedRef<SWidget> FUAFNestedInputProvider::CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	return SNew(SHorizontalBox)
-		.ToolTipText(LOCTEXT("OuterPoseInputTooltip", "Whatever pose is provided by the outer structure to this layer stack will be used as the base pose for this layer stack"))
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(0.0f, 4.0f, 4.0f, 4.0f)
+		.Padding(0.0f, 4.0f)
 		[
-			SNew(SBox)
-			.WidthOverride(48.0f)
-			.HeightOverride(48.0f)
+			SNew(SBorder)
+			.BorderImage(FUAFLayeringStyle::Get().GetBrush("Layer.ContentBoxBackground"))
+			.Padding(FMargin(10.0f))
+			.ToolTipText(LOCTEXT("OuterPoseInputTooltip", "Whatever pose is provided by the outer structure to this layer stack will be used as the base pose for this layer stack"))
 			[
-				SNew(SBorder)
-				.BorderImage(FUAFLayeringStyle::Get().GetBrush("Layer.ContentBoxBackground"))
-				.HAlign(HAlign_Center)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					SNew(SImage)
-					.Image(FUAFLayeringStyle::Get().GetBrush("Layer.NestedLayerPoseIconSmall"))
+					SNew(SBox)
+					.WidthOverride(32.0f)
+					.HeightOverride(32.0f)
+					[
+						SNew(SImage)
+						.Image(FUAFLayeringStyle::Get().GetBrush("Layer.NestedLayerPoseIconSmall"))
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("OuterPoseInputLabel", "Outer Pose Input"))
 				]
 			]
-		]
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Top)
-		.Padding(8.0f, 8.0f, 0.0f, 4.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("OuterPoseInputLabel", "Outer Pose Input"))
 		];
 }
 
