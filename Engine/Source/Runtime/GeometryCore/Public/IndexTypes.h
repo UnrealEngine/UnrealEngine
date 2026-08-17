@@ -54,6 +54,13 @@ struct FIndex2i
 		return FIndex2i(IndexConstants::InvalidID, IndexConstants::InvalidID);
 	}
 
+	/** @return pair with Func applied to each element; Func must return an int */
+	template<typename FuncType>
+	[[nodiscard]] constexpr FIndex2i GetMapped(FuncType&& Func) const
+	{
+		return FIndex2i(Func(A), Func(B));
+	}
+
 	int& operator[](int Idx)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -185,6 +192,13 @@ struct FIndex3i
 	constexpr static FIndex3i Invalid()
 	{
 		return FIndex3i(IndexConstants::InvalidID, IndexConstants::InvalidID, IndexConstants::InvalidID);
+	}
+
+	/** @return triplet with Func applied to each element; Func must return an int */
+	template<typename FuncType>
+	[[nodiscard]] constexpr FIndex3i GetMapped(FuncType&& Func) const
+	{
+		return FIndex3i(Func(A), Func(B), Func(C));
 	}
 
 	int& operator[](int Idx)
@@ -322,28 +336,29 @@ struct FIndex4i
 		int ABCD[4];
 	};
 
-	FIndex4i()
-	{
-	}
-	FIndex4i(int ValA, int ValB, int ValC, int ValD)
-	{
-		this->A = ValA;
-		this->B = ValB;
-		this->C = ValC;
-		this->D = ValD;
-	}
+	constexpr FIndex4i() = default;
+	constexpr FIndex4i(int ValA, int ValB, int ValC, int ValD)
+		: A(ValA), B(ValB), C(ValC), D(ValD)
+	{}
 
-	static FIndex4i Zero()
+	constexpr static FIndex4i Zero()
 	{
 		return FIndex4i(0, 0, 0, 0);
 	}
-	static FIndex4i Max()
+	constexpr static FIndex4i Max()
 	{
 		return FIndex4i(TNumericLimits<int>::Max(), TNumericLimits<int>::Max(), TNumericLimits<int>::Max(), TNumericLimits<int>::Max());
 	}
-	static FIndex4i Invalid()
+	constexpr static FIndex4i Invalid()
 	{
 		return FIndex4i(IndexConstants::InvalidID, IndexConstants::InvalidID, IndexConstants::InvalidID, IndexConstants::InvalidID);
+	}
+
+	/** @return tuple with Func applied to each element; Func must return an int */
+	template<typename FuncType>
+	[[nodiscard]] constexpr FIndex4i GetMapped(FuncType&& Func) const
+	{
+		return FIndex4i(Func(A), Func(B), Func(C), Func(D));
 	}
 
 	int& operator[](int Idx)
@@ -392,7 +407,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Ar;
 	}
 
-	/** Serialize FIndex3i to an archive */
+	/** Serialize FIndex4i to an archive */
 	void Serialize(FArchive& Ar)
 	{
 		Ar << A;
