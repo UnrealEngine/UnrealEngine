@@ -45,8 +45,14 @@ namespace UE::Mass::Test
 	};
 }
 
+// The failure lambda carries the same attributes UE_ENSURE_IMPL2 puts on ensureMsgf's, for the same reason: the
+// body expands to a UE_LOG plus a whole nested ensureMsgf, which the compiler will otherwise inline into every
+// caller. UE_COLD asks for it to be kept out of line - __declspec(noinline) on MSVC, which honours it on lambdas
+// at /std:c++20 and later, and a hint on clang - while UE_DEBUG_SECTION moves it into a separate code section,
+// hopefully out of the instruction cache, and is empty on PLATFORM_CPU_ARM_FAMILY. Worth having because callers
+// include per-entity paths such as FMassEntityView's fragment accessors.
 #define testableEnsureMsgf(InExpression, InFormat, ... ) \
-	(LIKELY(!!(InExpression)) || ([&]() \
+	(LIKELY(!!(InExpression)) || ([&]() UE_COLD UE_DEBUG_SECTION \
 		{ \
 			if (UNLIKELY(UE::Mass::Test::TestsInProgress > 0)) \
 			{ \
