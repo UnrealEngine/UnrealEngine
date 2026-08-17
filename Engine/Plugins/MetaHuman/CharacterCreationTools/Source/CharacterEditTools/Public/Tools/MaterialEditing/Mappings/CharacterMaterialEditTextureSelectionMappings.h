@@ -14,13 +14,35 @@
 
 #include "CharacterMaterialEditTextureSelectionMappings.generated.h"
 
+USTRUCT()
+struct FCharacterMaterialTextureSelection
+{
+	GENERATED_BODY()
+
+	/** Byte selection value this entry matches (the property named by the owning mapping's PropertyName). */
+	UPROPERTY(EditAnywhere, Category = "Texture Selection")
+	uint8 PropertyValue = 0;
+
+	/** Localizable label shown as this option's tooltip in the texture-selection picker. */
+	UPROPERTY(EditAnywhere, Category = "Texture Selection")
+	FText Label;
+
+	/** Preview image shown for this option in the texture-selection picker. Not written to the material. */
+	UPROPERTY(EditAnywhere, Category = "Texture Selection")
+	TSoftObjectPtr<UTexture2D> Thumbnail;
+
+	/** Textures applied when this entry is selected, index-aligned with the owning mapping's MaterialParameterNames. */
+	UPROPERTY(EditAnywhere, Category = "Texture Selection")
+	TArray<TSoftObjectPtr<UTexture2D>> MaterialParameterValues;
+};
+
 /**
  * A texture-selection entry: a byte/enum property selects one of TextureSelections (matched by PropertyValue),
  * writing the selection's MaterialParameterValues onto MaterialParameterNames. MaterialParameterNames is
  * filtered per-element by a type customization, like the direct mapping.
  */
 USTRUCT()
-struct CHARACTEREDITTOOLS_API FCharacterMaterialEditTextureSelectionMapping
+struct FCharacterMaterialEditTextureSelectionMapping
 {
 	GENERATED_BODY()
 
@@ -43,7 +65,7 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialEditTextureSelectionMapping
 
 /** Holds the config's texture-selection mappings. */
 UCLASS(EditInlineNew, DisplayName = "Texture Selection Mappings")
-class CHARACTEREDITTOOLS_API UCharacterMaterialEditTextureSelectionMappings : public UCharacterMaterialEditMapping
+class UCharacterMaterialEditTextureSelectionMappings : public UCharacterMaterialEditMapping
 {
 	GENERATED_BODY()
 

@@ -20,6 +20,8 @@
 
 #include "CharacterMaterialEditConfig.generated.h"
 
+#define UE_API CHARACTEREDITTOOLS_API
+
 class UMaterialInterface;
 class UCharacterMaterialEditMapping;
 class UScriptStruct;
@@ -42,7 +44,7 @@ enum class ECharacterMaterialEditParameterType : uint8
 
 /** One application target: a material slot on a named mesh (a ReferenceMeshes key). Mappings carry an array. */
 USTRUCT()
-struct CHARACTEREDITTOOLS_API FCharacterMaterialMeshSlot
+struct FCharacterMaterialMeshSlot
 {
 	GENERATED_BODY()
 
@@ -64,35 +66,13 @@ struct FCharacterMaterialTextureGroup
 	TSoftObjectPtr<UTexture2D> Texture;
 };
 
-USTRUCT()
-struct CHARACTEREDITTOOLS_API FCharacterMaterialTextureSelection
-{
-	GENERATED_BODY()
-
-	/** Byte selection value this entry matches (the property named by the owning mapping's PropertyName). */
-	UPROPERTY(EditAnywhere, Category = "Texture Selection")
-	uint8 PropertyValue = 0;
-
-	/** Localizable label shown as this option's tooltip in the texture-selection picker. */
-	UPROPERTY(EditAnywhere, Category = "Texture Selection")
-	FText Label;
-
-	/** Preview image shown for this option in the texture-selection picker. Not written to the material. */
-	UPROPERTY(EditAnywhere, Category = "Texture Selection")
-	TSoftObjectPtr<UTexture2D> Thumbnail;
-
-	/** Textures applied when this entry is selected, index-aligned with the owning mapping's MaterialParameterNames. */
-	UPROPERTY(EditAnywhere, Category = "Texture Selection")
-	TArray<TSoftObjectPtr<UTexture2D>> MaterialParameterValues;
-};
-
 /**
  * Declarative schema mapping a property-bag struct's fields to material parameters. Mappings is a list of
  * instanced UCharacterMaterialEditMapping kinds (each its own UClass, so the set is open); application lives
  * in each mapping's Apply(). Combobox options come from the owning ConfigSet's ReferenceMeshes.
  */
 UCLASS(EditInlineNew)
-class CHARACTEREDITTOOLS_API UCharacterMaterialEditConfig : public UObject
+class  UCharacterMaterialEditConfig : public UObject
 {
 	GENERATED_BODY()
 
@@ -107,13 +87,13 @@ public:
 
 public:
 	/** True when the property bag declares a non-empty schema. */
-	bool IsPropertyBagBacked() const;
+	UE_API bool IsPropertyBagBacked() const;
 
 	/** The schema struct (property bag's generated struct), or null when empty. Single point for schema reads. */
 	const UScriptStruct* GetPropertiesStruct() const;
 
 	/** True if InStruct maps as a whole value (e.g. FLinearColor) rather than a grouping struct to descend into. */
-	static bool IsLeafValueStruct(const UScriptStruct* InStruct);
+	UE_API static bool IsLeafValueStruct(const UScriptStruct* InStruct);
 
 	/** Every schema leaf, as candidates for a direct mapping's PropertyName combobox (no filtering). */
 	TArray<FName> GetPropertyOptions() const;
@@ -127,7 +107,7 @@ public:
 
 /** Authoring reference for one mesh: material per slot. Feeds the slot/parameter comboboxes. Not applied at runtime. */
 USTRUCT()
-struct CHARACTEREDITTOOLS_API FCharacterMaterialReferenceMesh
+struct FCharacterMaterialReferenceMesh
 {
 	GENERATED_BODY()
 
@@ -147,7 +127,7 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialReferenceMesh
 
 /** Named collection of per-tool UCharacterMaterialEditConfig assets, resolved by tool name. References, not copies. */
 UCLASS(BlueprintType)
-class CHARACTEREDITTOOLS_API UCharacterMaterialEditConfigSet : public UDataAsset
+class UCharacterMaterialEditConfigSet : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -159,9 +139,6 @@ public:
 	//~End UObject interface
 #endif
 
-	/** Returns the config registered under InToolName, or null if none is registered under that name. */
-	UCharacterMaterialEditConfig* FindConfig(FName InToolName) const;
-
 	/** Shared authoring reference (mesh -> slot -> material) feeding the mapping comboboxes. Not applied at runtime. */
 	UPROPERTY(EditAnywhere, Category = "Config")
 	TMap<FName, FCharacterMaterialReferenceMesh> ReferenceMeshes;
@@ -169,4 +146,9 @@ public:
 	/** Maps a tool name (e.g. "Eyes", "Makeup") to the material-edit config that drives that tool. */
 	UPROPERTY(EditAnywhere, Category = "Config", Instanced)
 	TMap<FName, TObjectPtr<UCharacterMaterialEditConfig>> Configs;
+
+	/** Returns the config registered under InToolName, or null if none is registered under that name. */
+	UE_API UCharacterMaterialEditConfig* FindConfig(FName InToolName) const;
 };
+
+#undef UE_API
