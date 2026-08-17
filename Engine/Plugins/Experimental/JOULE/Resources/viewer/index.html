@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JOULE Viewer</title>
+<link rel="stylesheet" href="/viewer/css/viewer.css">
+</head>
+<body>
+  <div class="bar">
+    <div class="brand"><b>JOULE</b> <i>Viewer</i></div>
+    <!-- MODE RAIL: radio-behaviour icon toggles. Each button is disabled until its mode's avail(M) is true. -->
+    <div class="mrail" id="mrail" role="radiogroup" aria-label="viewer mode"></div>
+    <span class="vsep"></span>
+    <!-- RES PROBE: fine (source mesh) / coarse (post-reduce mesh) / voxel (lattice leaves + depth) -->
+    <div class="resprobe" id="resprobe">
+      <span title="source mesh at pipeline entry">fine <b id="rp_fv">&mdash;</b>V <b id="rp_ff">&mdash;</b>F</span>
+      <span title="post-reduce (decimated) solve mesh">coarse <b id="rp_cv">&mdash;</b>V <b id="rp_cf">&mdash;</b>F</span>
+      <span title="JOULE volume lattice: adaptive = occupied leaves, uniform = res&sup3; cells; plus subdivision depth">voxel <b id="rp_vl">&mdash;</b> <span id="rp_vu">leaves</span>, depth <b id="rp_vd">&mdash;</b></span>
+    </div>
+    <div class="dispwrap">
+      <button id="dispbtn" class="cbx" title="display &amp; coloring options">&#9881; display &#9662;</button>
+      <div id="dispmenu" class="menu">
+        <label class="toggle" title="overlay the bijectivity air-mesh scaffold">
+          <input type="checkbox" id="scaf"><span class="sw"></span>scaffold</label>
+        <label class="toggle" title="draw the mesh at its trilinear-field UVs (W&middot;U evaluated from the streamed corner values)">
+          <input type="checkbox" id="field"><span class="sw"></span>field</label>
+        <label class="toggle" title="color each triangle by the voxel its JOULE sample falls in (the volume-encoding partition)">
+          <input type="checkbox" id="voxel"><span class="sw"></span>voxel</label>
+        <label class="toggle" title="overlay the JOULE voxel grid as wireframe lines on the 3D rest surface (the volume-encoding lattice)">
+          <input type="checkbox" id="voxgrid"><span class="sw"></span>voxel grid</label>
+        <label class="toggle" title="overlay the recorded genus + seam CUT PLANES -- the voxel faces the field is decoupled across -- as filled quads on the 3D rest surface">
+          <input type="checkbox" id="cutplanes"><span class="sw"></span>cut planes</label>
+        <label class="toggle" title="the ACTUAL quadrature points the volumetric energy was evaluated at, as streamed by the solver (not re-derived here)">
+          <input type="checkbox" id="fsamples"><span class="sw"></span>field samples</label>
+        <label class="toggle" title="auto-scale colors to each frame's 98th-percentile (relative spatial detail) instead of the fixed absolute threshold">
+          <input type="checkbox" id="autoscale"><span class="sw"></span>auto-scale colors</label>
+        <label class="toggle" title="relative-error value mapped to full red on the fixed (absolute) color scale &mdash; lower = stricter">
+          red threshold &ge;<input type="number" id="errthresh" class="num-in" value="0.5" min="0" step="0.05"></label>
+      </div>
+    </div>
+    <select id="colorby" class="cbx" title="color triangles by an energy the SOLVER computed (REAL, streamed from C++) or a quantity the viewer re-derives on the fly (ARTIFICIAL)">
+      <optgroup label="REAL &mdash; streamed from solver (C++ authoritative)">
+        <option value="blend">&#9679; Combined &middot; (1&minus;K)&middot;Vol + K&middot;(SD&minus;4)/4</option>
+        <option value="vol">&#9679; Vol &middot; JOULE residual (per-elem)</option>
+        <option value="sd">&#9679; SD &middot; symmetric-Dirichlet (per-elem)</option>
+        <option value="wzero">&#9679; w=0 set (solver's zeroed tris)</option>
+      </optgroup>
+      <optgroup label="ARTIFICIAL &mdash; re-derived in viewer (not the solver's value)">
+        <option value="uvgrad">&#9675; uvgrad (UVdiam/3Ddiam)</option>
+        <option value="density">&#9675; UV density (area ratio vs 1:1)</option>
+        <option value="uvcheck">&#9675; UV checker (on 3D inset)</option>
+        <option value="r7">&#9675; R7 |n&times;&nabla;u&minus;&nabla;v|&sup2;</option>
+        <option value="r8">&#9675; R8 |&nabla;v&times;n&minus;&nabla;u|&sup2;</option>
+        <option value="ortho">&#9675; &perp; orthogonality (&nabla;u&middot;&nabla;v)</option>
+        <option value="r9a">&#9675; R9a (area, &nabla;u&times;V&minus;r&middot;n)</option>
+        <option value="r9b">&#9675; R9b (area, U&times;&nabla;v&minus;r&middot;n)</option>
+        <option value="r9ab">&#9675; R9ab (area total)</option>
+        <option value="r10">&#9675; R10 (rel. Jacobian dev.)</option>
+      </optgroup>
+    </select>
+    <label class="toggle" title="uvgrad cutoff for the w=0 overlay &mdash; voxels at/above this are the ones the badfilter zeroes (matches JOULE_BADFILTER_UVGRAD; 1.0 = isometric)">uvgrad&ge;<input type="number" id="uvgthr" class="num-in" value="1.25" min="1" step="0.05"></label>
+    <div class="chip"><span class="dot" id="dot"></span><span id="status">connecting&hellip;</span></div>
+  </div>
+  <div id="ribbon"><span class="lbl">JOULE distortion &middot; global iteration</span><canvas id="ec"></canvas></div>
+  <div class="main">
+    <div class="stage">
+      <canvas id="glmesh"></canvas>
+      <canvas id="mesh" title="scroll: zoom &middot; drag: pan &middot; double-click: reset"></canvas>
+      <div id="insetbox" title="rest surface &middot; drag to rotate &middot; middle-drag (or shift-drag) to pan &middot; scroll to zoom &middot; click to maximize &middot; drag corner to resize">
+        <canvas id="insetgl"></canvas><canvas id="inset"></canvas><div id="insetgrip"></div>
+        <button id="insetzoom" title="inset zoom &mdash; click to reset to fit"></button>
+        <div id="cutlegend">
+          <div class="r"><i class="ln" style="background:rgb(255,64,205)"></i>ridge / growth</div>
+          <div class="r"><i class="ln" style="background:rgb(73,255,138)"></i>boundary connector</div>
+          <div class="r"><i class="sq" style="background:rgba(95,205,255,.30);border:1px solid rgba(95,205,255,.75)"></i>face the cut edge lies on</div>
+          <div class="r"><i class="sq" style="background:rgba(255,170,40,.32);border:1px solid rgba(255,170,40,.85)"></i>recorded cut (field decoupled)</div>
+        </div></div>
+      <div id="projpanel" class="ppanel">
+        <div class="hd">project &middot; off-surface</div>
+        <label title="how the sample QUERY points are scattered: surface = per-face centroid + normal offset (offset slider active); grid/jitter/random = points filling the mesh AABB (offset ignored). grid = uniform lattice, jitter = stratified (one random point per cell), random = uniform random.">scatter
+          <select id="scatter" class="cbx"><option value="surface" selected>surface + offset</option><option value="grid">AABB grid</option><option value="jitter">AABB jitter</option><option value="random">AABB random</option><option value="none">none (probe only)</option></select></label>
+        <label title="off-surface offset along the normal (&plusmn; ~3 voxel widths) &mdash; surface scatter only">offset
+          <input type="range" id="projoff" class="rng" min="-100" max="100" value="0" step="1" style="width:104px"></label>
+        <button id="projanim" class="pbtn" title="cosine-oscillate the offset: amp&middot;cos(2&pi;&middot;freq&middot;t)">&#9654; animate</button>
+        <label>amplitude <span><input type="number" id="projamp" class="num-in" value="100" min="0" max="100" step="5"> %</span></label>
+        <label>frequency <span><input type="number" id="projfreq" class="num-in" value="0.3" min="0.01" max="5" step="0.05"> Hz</span></label>
+        <button id="probebtn" class="pbtn" title="add a debug probe: click this, then click in the 3D view to drop it. Drag the gizmo axes to move it; the view still navigates normally. Click &#10005; to remove.">&#127919; probe</button>
+        <button id="mirrorbtn" class="pbtn" style="display:none" title="drop the probe at the selected sample's query point, so you can inspect + move it with the gizmo">&rarr; probe @ sample</button>
+        <label title="stage-1 GATE (where the field is READ): direct=@Q (read_direct), chosen=the baked per-cell method, force any menu method, or perfect=true closest foot">gate
+          <select id="dbggate" class="cbx"><option value="direct">direct @Q</option><option value="chosen" selected>chosen</option><option value="identity">identity</option><option value="planar">planar</option><option value="sdf">sdf</option><option value="skeleton">skeleton</option><option value="curvfit">curvfit</option><option value="perfect">perfect foot</option></select></label>
+        <label title="field to read: U' = near-surface-tolerant read-fit (fit_pareto); U = the energy field">field
+          <select id="dbgfield" class="cbx"><option value="Up">U' (read-fit)</option><option value="U">U (energy)</option></select></label>
+        <label title="color the samples by a per-stage error term (needs the bake) or the chosen method &mdash; localizes each failure mode">color
+          <select id="dbgcolor" class="cbx"><option value="drift">drift</option><option value="E_total">E_total</option><option value="E_field">E_field (ceiling)</option><option value="E_proj">E_proj</option><option value="E_sel_gap">E_sel_gap</option><option value="dFit">&Delta;U' gain</option><option value="geom">|Q'&minus;foot|</option><option value="method">method</option></select></label>
+        <label class="toggle" title="overlay the 3D projection field: each occupied cell (sample voxel) drawn as a wireframe cube colored by its chosen method">
+          <input type="checkbox" id="cellvis"><span class="sw"></span>cell method grid</label>
+        <label class="toggle" title="render the 3D geometry as shaded solid triangles (depth-sorted painter's fill, lit by a fixed light) instead of wireframe">
+          <input type="checkbox" id="filledgeo"><span class="sw"></span>filled geo</label>
+        <label title="overlay the baked narrow-band SDF in the 3D pane: &phi; as colored corner points and/or &nabla;&phi; as a vector field">SDF
+          <select id="sdfvis" class="cbx"><option value="off">off</option><option value="scalar">&phi; points</option><option value="vec">&nabla;&phi; vectors</option><option value="both">both</option></select></label>
+        <label class="toggle" title="adaptive SDF projection: take the FULL one-shot step where the field agrees (reaches the surface); only where it DISAGREES (medial/sheet conflict) fall back to conservative &alpha;&middot;&phi; steps that re-dispatch across cells. Reuses the same baked &phi;. Read mode only.">
+          <input type="checkbox" id="sdfiter"><span class="sw"></span>sdf-iter</label>
+        <div class="psub" id="sdfitersub">
+          <label title="disagreement tolerance &tau;: accept the full one-shot step when it lands within &tau;&middot;voxel of the surface; below that the field DISAGREES and we damp+iterate">&tau;<input type="number" id="sdfdistol" class="num-in" min="0.02" max="1" step="0.02" value="0.25"></label>
+          <label title="damping &alpha; for the disagreement branch (smaller = more conservative per-step)">&alpha;<input type="number" id="sdfitera" class="num-in" min="0.1" max="1" step="0.05" value="0.5"></label>
+          <label title="max iterations for the disagreement branch">its<input type="number" id="sdfitern" class="num-in" min="1" max="99" step="1" value="8"></label></div>
+        <label class="toggle" title="Newton surface refinement: AFTER the coarse projection, iterate q &larr; project-onto-plane(sample_uv(q)) using a baked per-texel tangent-plane atlas (normal + distance) unwrapped from the mesh. Resolves to the actual surface at texel resolution (for scattering / fine detail). Viewer only.">
+          <input type="checkbox" id="newton"><span class="sw"></span>newton refine</label>
+        <div class="psub" id="newtonsub">
+          <label title="Newton convergence threshold as a fraction of a voxel width">&epsilon;<input type="number" id="newteps" class="num-in" min="0.001" max="0.2" step="0.001" value="0.01"></label>
+          <label title="max Newton refinement iterations">its<input type="number" id="newtit" class="num-in" min="1" max="99" step="1" value="8"></label>
+          <label title="baked surface-atlas texture resolution per chart (higher = finer detail, larger bake)">res
+            <select id="newtres" class="cbx"><option value="512">512</option><option value="1024" selected>1024</option><option value="2048">2048</option></select></label></div>
+        <label title="what to draw for each bulk sample (the connector lines get dense) &mdash; the projected/read point, the line, both, or hide them">draw
+          <select id="sampdraw" class="cbx"><option value="both">point + line</option><option value="points">point only</option><option value="lines">line only</option><option value="off">hidden</option></select></label>
+        <button id="focusbtn" class="pbtn" title="drag a box in the 3D view to select the vertices it covers; their centre becomes the pivot and the view zooms to fit them">&#11034; focus region</button>
+        <div id="projinsp" style="display:none;margin-top:5px;padding:5px 7px;background:rgba(12,16,22,.72);border:1px solid #2a333e;border-radius:4px;font:11px/1.5 monospace;color:#c9d3de;max-width:320px"></div>
+        <div class="plegend">
+          <div><span class="dc" style="background:rgba(90,170,225,.95)"></span>true nearest UV (to the query)</div>
+          <div><span class="dc" style="background:#e0603c"></span>projected off-surface</div>
+          <div style="margin-top:3px">warmer = larger error &middot; cell chosen by where the point lands</div>
+        </div>
+      </div>
+      <div id="finepanel" class="ppanel">
+        <div class="hd">fine &middot; back-transfer</div>
+        <label title="which half of the transfer to show: the COARSE decimated+cut source mesh, the FINE mesh its UVs were transferred onto, or the coarse wireframe drawn over the fine fill">level
+          <select id="finelevel" class="cbx"><option value="fine" selected>fine (transferred)</option><option value="coarse">coarse (source)</option><option value="overlay">overlay: coarse on fine</option></select></label>
+        <label title="per-triangle coloring. UV checker is the at-a-glance read: a checkerboard laid out in UV space, so its cells stretch and shear on the 3D surface exactly where the map does, with the seams drawn over it. density and SD are computed here from (rest, uv) &mdash; the same metrics the solve view uses, now on the transferred map.">color
+          <select id="finecolor" class="cbx"><option value="uvcheck" selected>UV checker + seams</option><option value="density">UV density</option><option value="sd">SD distortion</option><option value="chart">chart id</option><option value="seam">UV boundary / seam</option><option value="flat">flat</option></select></label>
+        <label title="wireframe is auto-suppressed above ~300k triangles, where it just fills solid">draw
+          <select id="finedraw" class="cbx"><option value="both" selected>fill + wire</option><option value="fill">fill only</option><option value="wire">wire only</option></select></label>
+        <div id="finestats" style="margin-top:5px;padding:5px 7px;background:rgba(12,16,22,.72);border:1px solid #2a333e;border-radius:4px;font:11px/1.6 monospace;color:#c9d3de"></div>
+        <div class="plegend" id="finelegend"></div>
+      </div>
+      <div id="zoomL" class="zoomc" style="left:12px"><button id="zLp" title="zoom in &middot; 3D pane">+</button><button id="zLm" title="zoom out &middot; 3D pane">&minus;</button></div>
+      <div id="zoomR" class="zoomc" style="right:12px"><button id="zRp" title="zoom in &middot; UV pane">+</button><button id="zRm" title="zoom out &middot; UV pane">&minus;</button></div>
+      <div class="badge" id="badge"></div>
+      <div class="legend"><span id="leglbl">blend (1-K)&middot;JOULE + K&middot;SD</span><br><div class="ramp"></div>
+        <span style="float:left" id="leglo">isometric</span><span style="float:right" id="leghi">stretched</span></div>
+      <div class="banner" id="banner"></div>
+      <div class="transport">
+        <button id="first" title="first">&#9198;</button>
+        <button id="prev" title="step back">&#9666;</button>
+        <button id="play" title="play/pause">&#9654;</button>
+        <button id="next" title="step forward">&#9656;</button>
+        <button id="last" title="latest">&#9197;</button>
+        <button id="speed">1&times;</button>
+        <div class="read">
+          <span>frame <b id="fidx" class="num">0/0</b></span>
+          <span><b id="ftrack">&mdash;</b></span>
+          <span>JOULE <b id="fjoule" class="num">&mdash;</b></span>
+          <span>SD <b id="fsd" class="num">&mdash;</b></span>
+          <span>|g| <b id="fg" class="num">&mdash;</b></span>
+        </div>
+      </div>
+    </div>
+    <div class="log" id="log">
+      <div class="rtabs" id="rtabs" style="display:none"><button class="rtab on" id="tabTL">timeline</button><button class="rtab" id="tabERR">error</button><button class="rtab" id="tabMEM">memory</button></div>
+      <div id="rtimeline"><h2>decision timeline</h2></div>
+      <div id="rhist" style="display:none">
+        <h2>uv error spectrum</h2><canvas id="histc"></canvas><div class="histlbl" id="histlbl"></div>
+        <h2 style="margin-top:13px">off-surface distance</h2><canvas id="histoff"></canvas><div class="histlbl" id="histofflbl"></div>
+      </div>
+      <div id="rmem" style="display:none"></div>
+    </div>
+  </div>
+<script type="module" src="/viewer/js/app.js"></script>
+</body>
+</html>

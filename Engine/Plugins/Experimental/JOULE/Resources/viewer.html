@@ -1,0 +1,2409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>joule · solve recorder</title>
+<style>
+  :root{
+    --ink:#0d1014; --panel:#151a21; --panel2:#1b222c; --line:#232b35;
+    --text:#c9d3de; --muted:#6b7886; --dim:#3a4452;
+    --cool:#3aa6ff; --hot:#ff5a3c; --ok:#46d39a; --warn:#ffcf4a;
+    --mono:ui-monospace,'Cascadia Code','JetBrains Mono',Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,system-ui,'Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--ink);color:var(--text);font-family:var(--mono);font-size:13px;
+       display:flex;flex-direction:column;overflow:hidden}
+  .bar{display:flex;align-items:center;gap:18px;padding:10px 16px;border-bottom:1px solid var(--line);
+       background:linear-gradient(180deg,#10151c,#0d1014)}
+  .brand{font-weight:600;letter-spacing:.5px}
+  .brand b{color:var(--cool)} .brand i{color:var(--hot);font-style:normal}
+  .meta{color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+  .meta b{color:var(--text);font-weight:500}
+  .chip{margin-left:auto;display:flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--line);
+        border-radius:2px;background:var(--panel)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.live{background:var(--cool);animation:pulse 1.1s infinite}
+  .dot.done{background:var(--ok)} .dot.lost{background:var(--hot)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  @media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
+  .toggle{display:flex;align-items:center;gap:7px;color:var(--muted);cursor:pointer;user-select:none;
+          padding:5px 10px;border:1px solid var(--line);border-radius:2px;background:var(--panel)}
+  .toggle:hover{color:var(--text)}
+  .toggle input{accent-color:var(--cool);cursor:pointer;margin:0}
+  .cbx{font-family:var(--mono);font-size:12px;color:var(--text);background:var(--panel);
+       border:1px solid var(--line);border-radius:2px;padding:5px 8px;cursor:pointer}
+  .cbx:hover{border-color:var(--cool)} .cbx:focus-visible{outline:2px solid var(--cool)}
+  .num-in{font-family:var(--mono);font-size:12px;color:var(--text);background:var(--panel2);
+       border:1px solid var(--line);border-radius:2px;padding:2px 4px;width:52px;margin-left:5px}
+  .toggle .sw{width:11px;height:11px;display:inline-block;border:1px solid rgba(90,170,225,.85);
+              background:rgba(58,166,255,.18)}
+
+  #ribbon{height:104px;border-bottom:1px solid var(--line);position:relative;background:var(--panel)}
+  #ribbon canvas{display:block;width:100%;height:100%}
+  #ribbon .lbl{position:absolute;top:6px;left:12px;color:var(--muted);pointer-events:none;
+       text-transform:uppercase;letter-spacing:1px;font-size:11px}
+
+  .main{flex:1;display:grid;grid-template-columns:1fr 360px;min-height:0}
+  .stage{position:relative;min-width:0;border-right:1px solid var(--line)}
+  #glmesh{position:absolute;inset:0;width:100%;height:100%;z-index:0;display:block}
+  #mesh{position:absolute;inset:0;width:100%;height:100%;z-index:1;background:transparent;
+        cursor:grab;touch-action:none}
+  #mesh:active{cursor:grabbing}
+  #insetbox{position:absolute;top:12px;right:12px;width:150px;height:150px;border:1px solid var(--line);
+       background:#0b0e12cc;border-radius:2px;cursor:grab;z-index:6}
+  #insetbox:active{cursor:grabbing}
+  #insetgl{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0}
+  #inset{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;background:transparent}
+  /* cut-path legend: only meaningful while a probe candidate is inspected, so it shows/hides with that */
+  #cutlegend{position:absolute;top:4px;right:4px;z-index:3;display:none;padding:4px 6px;border-radius:4px;
+    background:rgba(9,12,16,.86);border:1px solid var(--line);pointer-events:none;
+    font:10px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--dim)}
+  #cutlegend .r{display:flex;align-items:center;gap:5px;white-space:nowrap}
+  #cutlegend .ln{width:10px;height:2.5px;border-radius:1px;flex:none}
+  #cutlegend .sq{width:8px;height:8px;border-radius:1px;flex:none}
+  #insetgrip{position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;opacity:.45;
+       background:linear-gradient(45deg,var(--cool) 0 45%,transparent 45%)}
+  #insetgrip:hover{opacity:.95}
+  /* zoom readout + reset-to-fit; only shown while the inset is zoomed/panned off its fit */
+  #insetzoom{position:absolute;right:0;bottom:0;z-index:2;display:none;padding:1px 5px 2px;cursor:pointer;
+       font-family:var(--mono);font-size:11px;line-height:1.4;color:var(--muted);background:#0b0e12ee;
+       border:1px solid var(--line);border-right:none;border-bottom:none;border-radius:2px 0 0 0}
+  #insetzoom:hover{color:var(--cool);border-color:var(--cool)}
+  .badge{position:absolute;left:12px;top:12px;display:flex;gap:8px;flex-direction:column}
+  .badge .k{background:#0b0e12cc;border:1px solid var(--line);padding:4px 9px;border-radius:2px;
+       color:var(--muted)} .badge .k b{color:var(--text)}
+  .legend{position:absolute;left:12px;bottom:64px;color:var(--muted);font-size:11px}
+  .legend .ramp{height:8px;width:160px;border:1px solid var(--line);margin-top:3px;
+       background:linear-gradient(90deg,#3030a0,#28bceb,#a4fc3c,#fb8022,#7a0403)}
+
+  .transport{position:absolute;left:0;right:0;bottom:0;height:48px;z-index:4;display:flex;align-items:center;gap:10px;
+       padding:0 14px;border-top:1px solid var(--line);background:#10151ccc;backdrop-filter:blur(4px)}
+  .transport button{font-family:var(--mono);background:var(--panel2);color:var(--text);border:1px solid var(--line);
+       padding:6px 10px;border-radius:2px;cursor:pointer;font-size:13px}
+  .transport button:hover{border-color:var(--cool)} .transport button:focus-visible{outline:2px solid var(--cool)}
+  .transport .read{margin-left:auto;color:var(--muted);display:flex;gap:14px}
+  .transport .read b{color:var(--text)}
+
+  .log{overflow-y:auto;background:var(--panel);padding:8px}
+  .rtabs{display:flex;gap:4px;margin-bottom:6px;position:sticky;top:0;z-index:2;background:var(--panel);padding-bottom:4px}
+  .rtab{flex:1;font:11px var(--sans);letter-spacing:.5px;text-transform:uppercase;color:var(--muted);background:rgba(255,255,255,.03);border:1px solid #2a333e;border-radius:4px;padding:4px 6px;cursor:pointer}
+  .rtab.on{color:#eef2f7;background:rgba(58,160,230,.16);border-color:#3aa0e6}
+  #rhist canvas{width:100%;display:block;border:1px solid #232b35;border-radius:3px;background:rgba(8,11,15,.6)}
+  .histlbl{font:10px monospace;color:#9aa4b0;margin-top:5px;line-height:1.5}
+  #rmem h2{font-family:var(--sans);font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+  .memlbl{font:10px monospace;color:#7d8794;margin:4px 0 8px;line-height:1.5}
+  .memrow{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;margin:3px 0;font:11px monospace;color:#c9d3de}
+  .memrow .memv{color:#9aa4b0}
+  .memrow .membar{grid-column:1/3;height:5px;background:rgba(255,255,255,.05);border-radius:2px;overflow:hidden}
+  .memrow .membar i{display:block;height:100%;border-radius:2px}
+  .memrow.tot{margin-top:6px;padding-top:6px;border-top:1px solid #2a333e;font-weight:600;color:#eef2f7}
+  .memrow.tot .memv{color:#eef2f7}
+  .log h2{font-family:var(--sans);font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);
+       margin:8px 6px}
+  .ev{border:1px solid var(--line);border-left:3px solid var(--dim);border-radius:2px;margin:6px 0;
+       padding:9px 11px;cursor:pointer;background:var(--panel2)}
+  .ev:hover{border-color:var(--line);border-left-color:var(--cool)}
+  .ev.sel{border-left-color:var(--cool);background:#1a222e}
+  .ev.acc{border-left-color:var(--ok)} .ev.rej{border-left-color:var(--hot)}
+  .ev .h{display:flex;justify-content:space-between;align-items:baseline}
+  .ev .t{font-weight:600} .ev .s{color:var(--muted)}
+  .ev .r{color:var(--muted);margin-top:3px;font-size:12px}
+  .ev .r .acc{color:var(--ok)} .ev .r .rej{color:var(--hot)}
+  .cands{margin-top:8px;display:none;grid-template-columns:1fr;gap:3px}
+  .ev.open .cands{display:grid}
+  .cand{display:flex;justify-content:space-between;gap:8px;padding:4px 7px;border:1px solid var(--line);
+       border-radius:2px;color:var(--muted);background:#10151c}
+  .cand:hover{border-color:var(--cool);color:var(--text)}
+  .cand.win{border-color:var(--cool);color:var(--text)} .cand.bad{opacity:.7}
+  .cand .sc{font-variant-numeric:tabular-nums}
+  .num{font-variant-numeric:tabular-nums}
+  .banner{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:8px 16px;border-radius:2px;
+       border:1px solid var(--line);background:#10151cf0;display:none;font-size:13px}
+  .banner.show{display:block}
+  .vsep{width:1px;align-self:stretch;background:var(--line);margin:3px 0}   /* group divider in the bar */
+  .rng{accent-color:var(--cool);cursor:pointer;vertical-align:middle}
+  /* project-mode floating panel (settings + legend) */
+  .ppanel{position:absolute;top:12px;left:12px;z-index:7;display:none;min-width:184px;font-size:12px;
+       background:#0b0e12ee;border:1px solid var(--line);border-radius:3px;padding:10px 12px}
+  .ppanel .hd{color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-size:10px;margin-bottom:9px;cursor:move;user-select:none}
+  .ppanel label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;color:var(--muted)}
+  .ppanel label.toggle{justify-content:flex-start;gap:7px}
+  .ppanel label .num-in{margin-left:0}
+  /* indented sub-controls under a toggle (sdf-iter / newton params) */
+  .ppanel .psub{display:none;flex-wrap:wrap;gap:5px 8px;margin:-2px 0 8px 14px;padding-left:9px;border-left:2px solid #232b35}
+  .ppanel .psub.on{display:flex}
+  .ppanel .psub label{display:inline-flex;justify-content:flex-start;gap:5px;margin:2px 0}
+  .ppanel .psub .num-in{width:44px;margin-left:0}
+  .ppanel .psub .cbx{padding:1px 4px}
+  .pbtn{width:100%;margin:2px 0 8px;padding:6px 8px;font-family:var(--mono);font-size:12px;color:var(--text);
+       background:var(--panel2);border:1px solid var(--line);border-radius:2px;cursor:pointer}
+  .pbtn:hover{border-color:var(--cool)}  .pbtn.on{border-color:var(--cool);color:var(--cool)}
+  .plegend{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);color:var(--muted);line-height:1.7}
+  .plegend .dc{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  /* per-pane zoom buttons (trackpad-friendly, no scroll wheel needed) */
+  .zoomc{position:absolute;bottom:46px;z-index:7;display:none;flex-direction:column;gap:5px}
+  .zoomc button{width:30px;height:30px;font-family:var(--mono);font-size:17px;line-height:1;color:var(--text);
+       background:#0b0e12ee;border:1px solid var(--line);border-radius:3px;cursor:pointer}
+  .zoomc button:hover{border-color:var(--cool);color:var(--cool)}
+  /* display/coloring options collapsed into a dropdown (declutters the bar) */
+  .dispwrap{position:relative;display:inline-flex}
+  .menu{position:absolute;top:calc(100% + 9px);left:0;z-index:20;display:none;flex-direction:column;gap:5px;
+       min-width:238px;padding:9px;background:var(--panel2);border:1px solid var(--line);border-radius:3px;box-shadow:0 10px 28px #000a}
+  .menu.open{display:flex}
+  .menu .toggle{border:none;background:transparent;padding:5px 7px}
+  .menu .toggle:hover{background:var(--panel)}
+  .menu .cbx{width:100%}
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="brand"><b>joule</b> · solve <i>recorder</i></div>
+    <div class="meta" id="meta"></div>
+    <div class="dispwrap">
+      <button id="dispbtn" class="cbx" title="display &amp; coloring options">⚙ display ▾</button>
+      <div id="dispmenu" class="menu">
+        <label class="toggle" title="overlay the bijectivity air-mesh scaffold">
+          <input type="checkbox" id="scaf"><span class="sw"></span>scaffold</label>
+        <label class="toggle" title="draw the mesh at its trilinear-field UVs (W·U evaluated from the streamed corner values)">
+          <input type="checkbox" id="field"><span class="sw"></span>field</label>
+        <label class="toggle" title="color each triangle by the voxel its JOULE sample falls in (the volume-encoding partition)">
+          <input type="checkbox" id="voxel"><span class="sw"></span>voxel</label>
+        <label class="toggle" title="overlay the JOULE voxel grid as wireframe lines on the 3D rest surface (the volume-encoding lattice)">
+          <input type="checkbox" id="voxgrid"><span class="sw"></span>voxel grid</label>
+        <label class="toggle" title="overlay the recorded genus + seam CUT PLANES -- the voxel faces the field is decoupled across -- as filled quads on the 3D rest surface">
+          <input type="checkbox" id="cutplanes"><span class="sw"></span>cut planes</label>
+          <label class="tg" title="the ACTUAL quadrature points the volumetric energy was evaluated at, as streamed by the solver (not re-derived here)">
+          <input type="checkbox" id="fsamples"><span class="sw"></span>field samples</label>
+        <label class="toggle" title="auto-scale colors to each frame's 98th-percentile (relative spatial detail) instead of the fixed absolute threshold">
+          <input type="checkbox" id="autoscale"><span class="sw"></span>auto-scale colors</label>
+        <label class="toggle" title="relative-error value mapped to full red on the fixed (absolute) color scale — lower = stricter">
+          red threshold ≥<input type="number" id="errthresh" class="num-in" value="0.5" min="0" step="0.05"></label>
+      </div>
+    </div>
+    <select id="colorby" class="cbx" title="color triangles by an energy the SOLVER computed (REAL, streamed from C++) or a quantity the viewer re-derives on the fly (ARTIFICIAL)">
+      <optgroup label="REAL — streamed from solver (C++ authoritative)">
+        <option value="blend">● Combined · (1−K)·Vol + K·(SD−4)/4</option>
+        <option value="vol">● Vol · JOULE residual (per-elem)</option>
+        <option value="sd">● SD · symmetric-Dirichlet (per-elem)</option>
+        <option value="wzero">● w=0 set (solver's zeroed tris)</option>
+      </optgroup>
+      <optgroup label="ARTIFICIAL — re-derived in viewer (not the solver's value)">
+        <option value="uvgrad">○ uvgrad (UVdiam/3Ddiam)</option>
+        <option value="density">○ UV density (area ratio vs 1:1)</option>
+        <option value="uvcheck">○ UV checker (on 3D inset)</option>
+        <option value="r7">○ R7 |n×∇u−∇v|²</option>
+        <option value="r8">○ R8 |∇v×n−∇u|²</option>
+        <option value="ortho">○ ⟂ orthogonality (∇u·∇v)</option>
+        <option value="r9a">○ R9a (area, ∇u×V−r·n)</option>
+        <option value="r9b">○ R9b (area, U×∇v−r·n)</option>
+        <option value="r9ab">○ R9ab (area total)</option>
+        <option value="r10">○ R10 (rel. Jacobian dev.)</option>
+      </optgroup>
+    </select>
+    <label class="toggle" title="uvgrad cutoff for the w=0 overlay — voxels at/above this are the ones the badfilter zeroes (matches JOULE_BADFILTER_UVGRAD; 1.0 = isometric)">uvgrad≥<input type="number" id="uvgthr" class="num-in" value="1.25" min="1" step="0.05"></label>
+    <span class="vsep"></span>
+    <label class="toggle" title="PROJECT mode (after solve): scatter surface samples, offset them off-surface along the normal, and project each through the trilinear voxel field — showing UV stays near the real value even off-surface (JOULE's orthogonal-reducing property). Controls appear in the panel.">
+      <input type="checkbox" id="projmode"><span class="sw"></span>project</label>
+    <label class="toggle" title="FINE mode (after solve): the UV BACK-TRANSFER artifact — the COARSE decimated+cut mesh carrying the solved UVs, and the FINE output mesh they were transferred onto, both in the same atlas space. The geometry is bulk data (tens of MB), fetched on first entry.">
+      <input type="checkbox" id="finemode"><span class="sw"></span>fine</label>
+    <div class="chip"><span class="dot" id="dot"></span><span id="status">connecting…</span></div>
+  </div>
+  <div id="ribbon"><span class="lbl">JOULE distortion · global iteration</span><canvas id="ec"></canvas></div>
+  <div class="main">
+    <div class="stage">
+      <canvas id="glmesh"></canvas>
+      <canvas id="mesh" title="scroll: zoom · drag: pan · double-click: reset"></canvas>
+      <div id="insetbox" title="rest surface · drag to rotate · middle-drag (or shift-drag) to pan · scroll to zoom · click to maximize · drag corner to resize">
+        <canvas id="insetgl"></canvas><canvas id="inset"></canvas><div id="insetgrip"></div>
+        <button id="insetzoom" title="inset zoom — click to reset to fit"></button>
+        <div id="cutlegend">
+          <div class="r"><i class="ln" style="background:rgb(255,64,205)"></i>ridge / growth</div>
+          <div class="r"><i class="ln" style="background:rgb(73,255,138)"></i>boundary connector</div>
+          <div class="r"><i class="sq" style="background:rgba(95,205,255,.30);border:1px solid rgba(95,205,255,.75)"></i>face the cut edge lies on</div>
+          <div class="r"><i class="sq" style="background:rgba(255,170,40,.32);border:1px solid rgba(255,170,40,.85)"></i>recorded cut (field decoupled)</div>
+        </div></div>
+      <div id="projpanel" class="ppanel">
+        <div class="hd">project · off-surface</div>
+        <label title="how the sample QUERY points are scattered: surface = per-face centroid + normal offset (offset slider active); grid/jitter/random = points filling the mesh AABB (offset ignored). grid = uniform lattice, jitter = stratified (one random point per cell), random = uniform random.">scatter
+          <select id="scatter" class="cbx"><option value="surface" selected>surface + offset</option><option value="grid">AABB grid</option><option value="jitter">AABB jitter</option><option value="random">AABB random</option><option value="none">none (probe only)</option></select></label>
+        <label title="off-surface offset along the normal (± ~3 voxel widths) — surface scatter only">offset
+          <input type="range" id="projoff" class="rng" min="-100" max="100" value="0" step="1" style="width:104px"></label>
+        <button id="projanim" class="pbtn" title="cosine-oscillate the offset: amp·cos(2π·freq·t)">▶ animate</button>
+        <label>amplitude <span><input type="number" id="projamp" class="num-in" value="100" min="0" max="100" step="5"> %</span></label>
+        <label>frequency <span><input type="number" id="projfreq" class="num-in" value="0.3" min="0.01" max="5" step="0.05"> Hz</span></label>
+        <button id="probebtn" class="pbtn" title="add a debug probe: click this, then click in the 3D view to drop it. Drag the gizmo axes to move it; the view still navigates normally. Click ✕ to remove.">🎯 probe</button>
+        <button id="mirrorbtn" class="pbtn" style="display:none" title="drop the probe at the selected sample's query point, so you can inspect + move it with the gizmo">→ probe @ sample</button>
+        <label title="stage-1 GATE (where the field is READ): direct=@Q (read_direct), chosen=the baked per-cell method, force any menu method, or perfect=true closest foot">gate
+          <select id="dbggate" class="cbx"><option value="direct">direct @Q</option><option value="chosen" selected>chosen</option><option value="identity">identity</option><option value="planar">planar</option><option value="sdf">sdf</option><option value="skeleton">skeleton</option><option value="curvfit">curvfit</option><option value="perfect">perfect foot</option></select></label>
+        <label title="field to read: U' = near-surface-tolerant read-fit (fit_pareto); U = the energy field">field
+          <select id="dbgfield" class="cbx"><option value="Up">U' (read-fit)</option><option value="U">U (energy)</option></select></label>
+        <label title="color the samples by a per-stage error term (needs the bake) or the chosen method — localizes each failure mode">color
+          <select id="dbgcolor" class="cbx"><option value="drift">drift</option><option value="E_total">E_total</option><option value="E_field">E_field (ceiling)</option><option value="E_proj">E_proj</option><option value="E_sel_gap">E_sel_gap</option><option value="dFit">ΔU' gain</option><option value="geom">|Q'−foot|</option><option value="method">method</option></select></label>
+        <label class="toggle" title="overlay the 3D projection field: each occupied cell (sample voxel) drawn as a wireframe cube colored by its chosen method">
+          <input type="checkbox" id="cellvis"><span class="sw"></span>cell method grid</label>
+        <label class="toggle" title="render the 3D geometry as shaded solid triangles (depth-sorted painter's fill, lit by a fixed light) instead of wireframe">
+          <input type="checkbox" id="filledgeo"><span class="sw"></span>filled geo</label>
+        <label title="overlay the baked narrow-band SDF in the 3D pane: φ as colored corner points and/or ∇φ as a vector field">SDF
+          <select id="sdfvis" class="cbx"><option value="off">off</option><option value="scalar">φ points</option><option value="vec">∇φ vectors</option><option value="both">both</option></select></label>
+        <label class="toggle" title="adaptive SDF projection: take the FULL one-shot step where the field agrees (reaches the surface); only where it DISAGREES (medial/sheet conflict) fall back to conservative α·φ steps that re-dispatch across cells. Reuses the same baked φ. Read mode only.">
+          <input type="checkbox" id="sdfiter"><span class="sw"></span>sdf-iter</label>
+        <div class="psub" id="sdfitersub">
+          <label title="disagreement tolerance τ: accept the full one-shot step when it lands within τ·voxel of the surface; below that the field DISAGREES and we damp+iterate">τ<input type="number" id="sdfdistol" class="num-in" min="0.02" max="1" step="0.02" value="0.25"></label>
+          <label title="damping α for the disagreement branch (smaller = more conservative per-step)">α<input type="number" id="sdfitera" class="num-in" min="0.1" max="1" step="0.05" value="0.5"></label>
+          <label title="max iterations for the disagreement branch">its<input type="number" id="sdfitern" class="num-in" min="1" max="99" step="1" value="8"></label></div>
+        <label class="toggle" title="Newton surface refinement: AFTER the coarse projection, iterate q ← project-onto-plane(sample_uv(q)) using a baked per-texel tangent-plane atlas (normal + distance) unwrapped from the mesh. Resolves to the actual surface at texel resolution (for scattering / fine detail). Viewer only.">
+          <input type="checkbox" id="newton"><span class="sw"></span>newton refine</label>
+        <div class="psub" id="newtonsub">
+          <label title="Newton convergence threshold as a fraction of a voxel width">ε<input type="number" id="newteps" class="num-in" min="0.001" max="0.2" step="0.001" value="0.01"></label>
+          <label title="max Newton refinement iterations">its<input type="number" id="newtit" class="num-in" min="1" max="99" step="1" value="8"></label>
+          <label title="baked surface-atlas texture resolution per chart (higher = finer detail, larger bake)">res
+            <select id="newtres" class="cbx"><option value="512">512</option><option value="1024" selected>1024</option><option value="2048">2048</option></select></label></div>
+        <label title="what to draw for each bulk sample (the connector lines get dense) — the projected/read point, the line, both, or hide them">draw
+          <select id="sampdraw" class="cbx"><option value="both">point + line</option><option value="points">point only</option><option value="lines">line only</option><option value="off">hidden</option></select></label>
+        <button id="focusbtn" class="pbtn" title="drag a box in the 3D view to select the vertices it covers; their centre becomes the pivot and the view zooms to fit them">⬚ focus region</button>
+        <div id="projinsp" style="display:none;margin-top:5px;padding:5px 7px;background:rgba(12,16,22,.72);border:1px solid #2a333e;border-radius:4px;font:11px/1.5 monospace;color:#c9d3de;max-width:320px"></div>
+        <div class="plegend">
+          <div><span class="dc" style="background:rgba(90,170,225,.95)"></span>true nearest UV (to the query)</div>
+          <div><span class="dc" style="background:#e0603c"></span>projected off-surface</div>
+          <div style="margin-top:3px">warmer = larger error · cell chosen by where the point lands</div>
+        </div>
+      </div>
+      <div id="finepanel" class="ppanel">
+        <div class="hd">fine · back-transfer</div>
+        <label title="which half of the transfer to show: the COARSE decimated+cut source mesh, the FINE mesh its UVs were transferred onto, or the coarse wireframe drawn over the fine fill">level
+          <select id="finelevel" class="cbx"><option value="fine" selected>fine (transferred)</option><option value="coarse">coarse (source)</option><option value="overlay">overlay: coarse on fine</option></select></label>
+        <label title="per-triangle coloring. UV checker is the at-a-glance read: a checkerboard laid out in UV space, so its cells stretch and shear on the 3D surface exactly where the map does, with the seams drawn over it. density and SD are computed here from (rest, uv) — the same metrics the solve view uses, now on the transferred map.">color
+          <select id="finecolor" class="cbx"><option value="uvcheck" selected>UV checker + seams</option><option value="density">UV density</option><option value="sd">SD distortion</option><option value="chart">chart id</option><option value="seam">UV boundary / seam</option><option value="flat">flat</option></select></label>
+        <label title="wireframe is auto-suppressed above ~300k triangles, where it just fills solid">draw
+          <select id="finedraw" class="cbx"><option value="both" selected>fill + wire</option><option value="fill">fill only</option><option value="wire">wire only</option></select></label>
+        <div id="finestats" style="margin-top:5px;padding:5px 7px;background:rgba(12,16,22,.72);border:1px solid #2a333e;border-radius:4px;font:11px/1.6 monospace;color:#c9d3de"></div>
+        <div class="plegend" id="finelegend"></div>
+      </div>
+      <div id="zoomL" class="zoomc" style="left:12px"><button id="zLp" title="zoom in · 3D pane">+</button><button id="zLm" title="zoom out · 3D pane">−</button></div>
+      <div id="zoomR" class="zoomc" style="right:12px"><button id="zRp" title="zoom in · UV pane">+</button><button id="zRm" title="zoom out · UV pane">−</button></div>
+      <div class="badge" id="badge"></div>
+      <div class="legend"><span id="leglbl">blend (1-K)·JOULE + K·SD</span><br><div class="ramp"></div>
+        <span style="float:left" id="leglo">isometric</span><span style="float:right" id="leghi">stretched</span></div>
+      <div class="banner" id="banner"></div>
+      <div class="transport">
+        <button id="first" title="first">⏮</button>
+        <button id="prev" title="step back">◂</button>
+        <button id="play" title="play/pause">▶</button>
+        <button id="next" title="step forward">▸</button>
+        <button id="last" title="latest">⏭</button>
+        <button id="speed">1×</button>
+        <div class="read">
+          <span>frame <b id="fidx" class="num">0/0</b></span>
+          <span><b id="ftrack">—</b></span>
+          <span>JOULE <b id="fjoule" class="num">—</b></span>
+          <span>SD <b id="fsd" class="num">—</b></span>
+          <span>|g| <b id="fg" class="num">—</b></span>
+        </div>
+      </div>
+    </div>
+    <div class="log" id="log">
+      <div class="rtabs" id="rtabs" style="display:none"><button class="rtab on" id="tabTL">timeline</button><button class="rtab" id="tabERR">error</button><button class="rtab" id="tabMEM">memory</button></div>
+      <div id="rtimeline"><h2>decision timeline</h2></div>
+      <div id="rhist" style="display:none">
+        <h2>uv error spectrum</h2><canvas id="histc"></canvas><div class="histlbl" id="histlbl"></div>
+        <h2 style="margin-top:13px">off-surface distance</h2><canvas id="histoff"></canvas><div class="histlbl" id="histofflbl"></div>
+      </div>
+      <div id="rmem" style="display:none"></div>
+    </div>
+  </div>
+<script>
+"use strict";
+// ---------- model ----------
+const M = { meta:null, topo:{}, field:{}, frames:[], steps:[], status:"connecting", done:false, t0:0, tDone:0,
+            scopes:{0:{parent:-1,depth:0,label:"main"}}, curScope:0, stepMap:{},
+            hoist:{}, atlas:null, atlasCharts:{}, bigView:null, xfer:{} };  // hierarchical timeline (main + hoist islands); hoist keyed by scope id
+const $ = s => document.querySelector(s);
+let inspect = null;     // {step, cand} when inspecting a step/candidate, else null
+let playhead = 0, playing = false, speed = 1;
+let view = {k:1, x:0, y:0};   // main-view zoom (k) + pan (x,y) in CSS px
+let showScaffold = false;     // overlay the air-mesh scaffold on the main view
+let showField = false;        // draw the mesh at its trilinear-field UVs (Ŭ = W·U) instead of V
+let showVoxel = false;        // color each triangle by its sample voxel (the volume partition)
+let showVoxGrid = false;      // overlay the voxel grid as 3D wireframe lines on the rest surface
+let showCutPlanes = false;    // overlay the recorded genus/seam CUT PLANES (decoupled voxel faces) on the rest surface
+let showSamples = false;    // overlay the ACTUAL volumetric-energy quadrature points (streamed, never re-derived)
+let projMode = false;         // PROJECT mode (post-solve): off-surface samples projected through the field
+let projOffset = 0;           // normal offset slider, -100..100 -> ±3 voxel-widths
+let fineMode = false;
+let fineLevel = "fine";       // which half: coarse | fine | overlay (coarse wire over fine fill)
+let fineColor = "uvcheck";    // per-tri coloring: uvcheck | density | sd | chart | seam | flat
+let fineDraw = "both";        // both | fill | wire  (wire auto-suppressed above FINE_WIRE_CAP tris)
+let fineRot = [.5,.6];        // independent camera (pitch,yaw) for the fine 3D pane
+let fview = [{k:1,x:0,y:0},{k:1,x:0,y:0}];   // per-pane zoom+pan: [0]=3D left, [1]=UV right
+const FINE_WIRE_CAP = 300000; // above this the wireframe is solid black noise -- drop it and say so
+const FINE_TRI_CAP  = 4000000;// above this the expanded flat-shaded VBOs stop being a sane thing to build
+const SEAM_DRAW_CAP = 200000; // seam edges drawn as one 2d path; past this say so instead of stalling the frame
+// debug projection mode state
+let dbgGate = "chosen";       // read point: direct @Q | chosen | identity|planar|sdf|skeleton|curvfit | perfect (default = select_2)
+let dbgField = "Up";          // field to read: Up (read-fit U') | U (energy)
+let dbgColorBy = "drift";     // sample coloring: drift | E_total | E_field | E_proj | E_sel_gap | dFit | geom | method
+let probeArmed = false;       // armed by the probe button: the NEXT 3D-view click drops the probe
+let selSample = null;         // clicked bulk sample {ci, id} (chart index + stable per-sample id) — highlighted
+let scatterMode = "surface";  // sample scatter: surface (tri centroid + normal offset) | grid | jitter | random (AABB) | none
+let sampDraw = "both";        // bulk sample rendering: both | points | lines | off
+let focusArm = false;         // armed: next 3D drag is a box-select to re-pivot/zoom
+let projSelRect = null;       // {x0,y0,x1,y1} live rubber-band (CSS px, canvas-relative)
+let projFocus = null;         // {pivot:[x,y,z], radius} — re-centres + fits the 3D pane on a selection
+let probe = null;             // {rc, Q:[x,y,z]}  (absolute world query; srcT derived per draw)
+let sdfVis = "off";           // SDF overlay: off | scalar (φ points) | vec (∇φ arrows) | both
+let cellVis = false;          // projection-field overlay: draw the occupied cells as cubes colored by chosen method
+let filledGeo = false;        // render the 3D geometry as shaded solid triangles (depth-sorted) vs wireframe
+let sdfIter = false;          // ADAPTIVE SDF projection (read mode; reuses baked φ, no extra bake)
+let sdfIterA = 0.5;           // damping factor α for the DISAGREEMENT branch (smaller = more conservative)
+let sdfIterN = 8;             // max iterations before giving up
+let sdfDisTol = 0.25;         // disagreement tolerance τ: full one-shot step is accepted if it lands within τ·voxel of the surface
+let newtRef = false;          // Newton surface refinement (read mode): iterate onto a baked UV-space tangent-plane atlas
+let newtThresh = 0.01;        // convergence threshold as a FRACTION of a voxel width
+let newtIterN = 8;            // max Newton iterations
+let newtRes = 1024;           // baked surface-atlas texture resolution (per chart)
+let rTab = "timeline";        // right-column tab in projMode: "timeline" | "error"
+let projHistData = null;      // {vals:[...], metric, max} — current sample set's UV error, for the spectrum histogram
+let projOffData = null;       // {vals:[...], metric, max} — off-surface residual (world dist of the read point to the surface)
+const histMax = {};           // per-metric session maxima {x,y} for the spectrum charts — grow only, so axes stay stable
+let _pv = null;               // last drawProject view transform (for probe/gizmo hit-testing from handlers)
+let _candMsg = null;          // drawMesh: banner when an inspected candidate has no renderable geometry (drawn over base)
+let projRot = [.5,.6];        // independent camera (pitch,yaw) for the project 3D pane
+let pview = [{k:1,x:0,y:0},{k:1,x:0,y:0}];   // per-pane zoom+pan: [0]=3D left, [1]=UV right
+let projAnim=false, projAmp=100, projFreq=0.3, _projRAF=null, _projT0=0;   // cosine offset animation
+let logDirty = true;
+// distinct categorical color per voxel id (golden-angle hue hash, so neighbors separate well)
+function voxColor(id){return `hsl(${(id*137.508)%360},58%,56%)`;}
+function voxIds(fld){ if(!fld)return null;
+  if(fld.leaves&&fld.cidx){const nT=fld.cidx.length/8,a=new Int32Array(nT);for(let t=0;t<nT;t++)a[t]=fld.cidx[8*t];return a;}
+  return fld.fvox; }
+function fieldUVof(tid,U){
+  const fd=tid!=null?M.field[tid]:null; if(!fd||!U||!fd.vdof||!fd.vw)return null;
+  const vdof=fd.vdof,vw=fd.vw,nV=vdof.length/8,out=new Float64Array(2*nV);
+  for(let v=0;v<nV;v++){let u=0,vv=0;
+    for(let l=0;l<8;l++){const d=vdof[8*v+l],w=vw[8*v+l];u+=w*U[2*d];vv+=w*U[2*d+1];}
+    out[2*v]=u;out[2*v+1]=vv;}
+  return out;}
+let colorBy = "blend";   // coloring source: blend | vol | sd (REAL, streamed) ; r7.. uvgrad.. (ARTIFICIAL, re-derived)
+// REAL (streamed from solver): blend (Combined), vol (Vol/JOULE residual), sd (SD/per-elem).
+function isReal(c){return c==="blend"||c==="vol"||c==="sd";}
+function isResid(c){return !isReal(c)&&c!=="uvgrad"&&c!=="wzero"&&c!=="density"&&c!=="uvcheck";}   // a viewer-re-derived JOULE residual term
+let autoScale = false;
+let errThresh = 0.5;     // relative-error value mapped to full red on the fixed scale
+let uvgradThr = 1.25;    // uvgrad cutoff for the "w=0 set" overlay (matches JOULE_BADFILTER_UVGRAD default)
+function errColor(v, scale98){
+  if(v<0) return "#000";                               // flipped/degenerate sentinel
+  const denom = autoScale ? Math.max(scale98,1e-12) : Math.max(errThresh,1e-9);
+  return turbo(Math.min(1.0, Math.sqrt(Math.max(0,v)/denom)));   // sqrt = perceptual spread
+}
+function _cr(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function _sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function _dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function _sq(a){return a[0]*a[0]+a[1]*a[1]+a[2]*a[2];}
+function _scl(a,s){return [a[0]*s,a[1]*s,a[2]*s];}
+function _nz(a){const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}
+function _gradUV(fld,U,t){              // ∇u,∇v (3-vectors) for triangle t
+  const ci=fld.cidx,gm=fld.gmat,gu=[0,0,0],gv=[0,0,0];
+  for(let i=0;i<8;i++){const d=ci[8*t+i],uu=U[2*d],uv=U[2*d+1];
+    for(let k=0;k<3;k++){const j=gm[24*t+k*8+i];gu[k]+=uu*j;gv[k]+=uv*j;}}
+  return [gu,gv];}
+function residualTri(fld,U,t,term){
+  const g=_gradUV(fld,U,t),gu=g[0],gv=g[1];
+  const n=[fld.nrm[3*t],fld.nrm[3*t+1],fld.nrm[3*t+2]],r=fld.rr[t];
+  if(term==="r7")return _sq(_sub(_cr(n,gu),gv))/r;
+  if(term==="r8")return _sq(_sub(_cr(gv,n),gu))/r;
+  if(term==="ortho"){const d=Math.max(1e-9,Math.sqrt(_sq(gu))*Math.sqrt(_sq(gv)));
+    const c=_dot(gu,gv)/d;return c*c;}                       // cos²∠(∇u,∇v): 0 = ⟂ (good), 1 = ∥
+  if(term==="r10"){const det=_dot(_cr(gu,gv),n);            // relative Jacobian/area deviation
+    return Math.abs(det/r-1.0);}                             // 0 = area-true; ≥1 = flipped/100%-off
+  // R9ab: build orthonormal target frame from the tangent-projected gradients
+  const pu=_sub(gu,_scl(n,_dot(gu,n))),pv=_sub(gv,_scl(n,_dot(gv,n)));
+  const T1=_nz(pu);let t2=_sub(pv,_scl(T1,_dot(pv,T1)));
+  if(Math.hypot(t2[0],t2[1],t2[2])<1e-9)t2=_cr(n,T1);
+  const T2=_nz(t2),ts=Math.sqrt(Math.max(0,r));
+  let Uf=_scl(T1,ts),Vf=_scl(T2,ts);
+  if(_dot(_cr(Uf,Vf),n)<0)Vf=_scl(Vf,-1);
+  const Rt=_scl(n,r);                                        // R9Target = r·n
+  const R9a=_sub(_cr(gu,Vf),Rt),R9b=_sub(_cr(Uf,gv),Rt);
+  const r2=r*r;
+  if(term==="r9a")return _sq(R9a)/r2;
+  if(term==="r9b")return _sq(R9b)/r2;
+  return (_sq(R9a)+_sq(R9b))/r2;}                            // r9ab
+let _rfMemo=null;   // {tid,U,term,res}
+function residualField(tid,U,term){
+  const fld=tid!=null?M.field[tid]:null;
+  if(!fld||!fld.cidx||!fld.gmat||!U)return null;
+  if(_rfMemo&&_rfMemo.tid===tid&&_rfMemo.U===U&&_rfMemo.term===term)return _rfMemo.res;
+  const nF=fld.rr.length,out=new Float64Array(nF);
+  for(let t=0;t<nF;t++)out[t]=residualTri(fld,U,t,term);
+  const sorted=Array.prototype.slice.call(out).sort((a,b)=>a-b);
+  const scale=sorted[Math.min(nF-1,Math.floor(nF*0.98))]||1e-12;   // robust max (98th pct)
+  const res={val:out,scale};_rfMemo={tid,U,term,res};return res;}
+let _uvgMemo=null;   // {tid,uv,val,scale98}
+function uvgradField(tid,uv,mode){
+  const fld=tid!=null?M.field[tid]:null, topo=tid!=null?M.topo[tid]:null;
+  if(!fld||!fld.fvox||!topo||!uv)return null;
+  if(!(_uvgMemo&&_uvgMemo.tid===tid&&_uvgMemo.uv===uv)){
+    const F=topo.F,rest=topo.rest,fvox=fld.fvox,nT=F.length/3;
+    const vmap=new Map();
+    for(let i=0;i<nT;i++){let s=vmap.get(fvox[i]);if(!s){s=new Set();vmap.set(fvox[i],s);}
+      s.add(F[3*i]);s.add(F[3*i+1]);s.add(F[3*i+2]);}
+    const vg=new Map();
+    for(const kv of vmap){const ids=Array.from(kv[1]);let d3=0,d2=0;
+      for(let a=0;a<ids.length;a++)for(let b=a+1;b<ids.length;b++){const i=ids[a],j=ids[b];
+        const q3=Math.hypot(rest[3*i]-rest[3*j],rest[3*i+1]-rest[3*j+1],rest[3*i+2]-rest[3*j+2]);if(q3>d3)d3=q3;
+        const q2=Math.hypot(uv[2*i]-uv[2*j],uv[2*i+1]-uv[2*j+1]);if(q2>d2)d2=q2;}
+      vg.set(kv[0],d2/Math.max(d3,1e-12));}
+    const out=new Float64Array(nT);for(let i=0;i<nT;i++)out[i]=vg.get(fvox[i]);
+    const sorted=Array.from(vg.values()).sort((a,b)=>a-b);
+    const scale98=sorted[Math.min(sorted.length-1,Math.floor(sorted.length*0.98))]||2;
+    _uvgMemo={tid,uv,val:out,scale98};
+  }
+  return {val:_uvgMemo.val, scale: mode==="wzero"?uvgradThr:_uvgMemo.scale98, kind:mode};
+}
+// TRUE w=0 set: the actual triangles the solver zeroed, streamed as M.wzero[tid] (NOT re-derived). val=1 flagged.
+function wzeroField(tid){
+  const topo=tid!=null?M.topo[tid]:null; if(!topo)return null;
+  const set=M.wzero&&M.wzero[tid]; const nT=topo.F.length/3; const out=new Float64Array(nT);
+  if(set)for(let t=0;t<nT;t++)out[t]=set.has(t)?1:0;   // no streamed set -> all 0 (nothing shown, honest)
+  return {val:out, scale:0.5, kind:"wzero", streamed:!!set};
+}
+let _densMemo=null;
+function densityField(tid,uv){
+  const topo=tid!=null?M.topo[tid]:null; if(!topo||!uv)return null;
+  if(_densMemo&&_densMemo.tid===tid&&_densMemo.uv===uv)return _densMemo.res;
+  const F=topo.F,rest=topo.rest,nT=F.length/3,ra=new Float64Array(nT),ua=new Float64Array(nT);
+  let sumR=0,sumU=0;
+  for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+    const e1x=rest[3*b]-rest[3*a],e1y=rest[3*b+1]-rest[3*a+1],e1z=rest[3*b+2]-rest[3*a+2];
+    const e2x=rest[3*c]-rest[3*a],e2y=rest[3*c+1]-rest[3*a+1],e2z=rest[3*c+2]-rest[3*a+2];
+    const cx=e1y*e2z-e1z*e2y,cy=e1z*e2x-e1x*e2z,cz=e1x*e2y-e1y*e2x;
+    ra[t]=0.5*Math.hypot(cx,cy,cz);
+    ua[t]=0.5*Math.abs((uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-(uv[2*b+1]-uv[2*a+1])*(uv[2*c]-uv[2*a]));
+    sumR+=ra[t];sumU+=ua[t];}
+  const mean=sumR>1e-20?sumU/sumR:1,val=new Float64Array(nT);
+  for(let t=0;t<nT;t++)val[t]=(ra[t]>1e-20&&mean>0)?(ua[t]/ra[t])/mean:0;
+  const logs=Array.from(val).filter(v=>v>1e-9).map(v=>Math.abs(Math.log2(v))).sort((a,b)=>a-b);
+  const L=logs.length?logs[Math.min(logs.length-1,Math.floor(logs.length*0.98))]:1;
+  const res={val,scale:Math.max(L,0.25),kind:"density"};_densMemo={tid,uv,res};return res;
+}
+function residRGB(r,i,out,o){
+  if(r.kind==="uvgrad"){turboRGB(Math.min(1,Math.max(0,(r.val[i]-1)/((r.scale-1)||1e-9))),out,o);return;}
+  if(r.kind==="wzero"){if(r.val[i]>=r.scale){out[o]=0.93;out[o+1]=0.20;out[o+2]=0.14;}
+    else{out[o]=0.17;out[o+1]=0.19;out[o+2]=0.22;}return;}
+  if(r.kind==="density"){const d=r.val[i];
+    if(!(d>0)){out[o]=out[o+1]=out[o+2]=0;return;}                 // degenerate -> black
+    const t=Math.max(-1,Math.min(1,Math.log2(d)/(r.scale||1)));    // -1 (compressed) .. 0 (1:1) .. +1 (stretched)
+    if(t<0){const s=-t;out[o]=1-0.75*s;out[o+1]=1-0.45*s;out[o+2]=1;}  // white -> blue
+    else{out[o]=1;out[o+1]=1-0.55*t;out[o+2]=1-0.8*t;}                 // white -> red
+    return;}
+  errColorRGB(r.val[i],r.scale,out,o);
+}
+let _bfMemo=null;   // {uv,vpe,K,res}
+function blendField(F,rest,uv,vpe,K){
+  if(!vpe)return null;
+  if(_bfMemo&&_bfMemo.uv===uv&&_bfMemo.vpe===vpe&&_bfMemo.K===K)return _bfMemo.res;
+  const nF=F.length/3,out=new Float64Array(nF),tmp=[];
+  for(let i=0;i<nF;i++){const t=3*i,a=F[t],b=F[t+1],c=F[t+2];
+    const sd=sdTri([rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],[rest[3*c],rest[3*c+1],rest[3*c+2]],
+                   [uv[2*a],uv[2*a+1]],[uv[2*b],uv[2*b+1]],[uv[2*c],uv[2*c+1]]);
+    if(sd>=998){out[i]=-1;continue;}                       // flipped -> black
+    const v=(1-K)*vpe[i]+K*Math.max(0,(sd-4)/4); out[i]=v; tmp.push(v);}
+  tmp.sort((a,b)=>a-b);
+  const scale=tmp.length?(tmp[Math.min(tmp.length-1,Math.floor(tmp.length*0.98))]||1e-12):1e-12;
+  const res={val:out,scale};_bfMemo={uv,vpe,K,res};return res;}
+let _realMemo=null;   // {kind,vpe,sdpe,comb,res}
+function realField(kind,vpe,sdpe,comb){
+  const src = kind==="vol"?vpe : kind==="sd"?sdpe : kind==="blend"?comb : null;
+  if(!src) return null;
+  if(_realMemo&&_realMemo.kind===kind&&_realMemo.vpe===vpe&&_realMemo.sdpe===sdpe&&_realMemo.comb===comb)return _realMemo.res;
+  const nF=src.length,out=new Float64Array(nF),tmp=[];
+  for(let i=0;i<nF;i++){
+    const v = kind==="sd" ? (src[i]>4?(src[i]-4)/4:0) : src[i];
+    out[i]=v; if(isFinite(v))tmp.push(v);}
+  tmp.sort((a,b)=>a-b);
+  const scale=tmp.length?(tmp[Math.min(tmp.length-1,Math.floor(tmp.length*0.98))]||1e-12):1e-12;
+  const res={val:out,scale,kind:"real"};_realMemo={kind,vpe,sdpe,comb,res};return res;}
+function curFrames(){ if(inspect&&inspect.cand!=null){const st=M.steps[inspect.step];
+  const c=st&&st.cands[inspect.cand];return c&&c.iters?c.iters:[];} return M.frames; }
+
+function unpackFrameBin(buf){
+  const dv=new DataView(buf), n0=dv.getUint32(0,true),n1=dv.getUint32(4,true),
+    n2=dv.getUint32(8,true),n3=dv.getUint32(12,true),n4=dv.getUint32(16,true),n5=dv.getUint32(20,true);
+  let off=24;
+  const take=n=>{const a=new Float32Array(buf,off,n);off+=4*n;return n?a:null;};
+  return {uv:take(n0),vpe:take(n1),U:take(n2),auv:take(n3),sdpe:take(n4),comb:take(n5)};}
+function loadFrameBin(fr){                          // returns true if ready now, else kicks a fetch
+  if(!fr||fr.bin==null)return true;                 // no binary side-channel (shouldn't happen)
+  if(fr._bs===2)return true;
+  if(fr._bs===1)return false;                        // already in flight
+  fr._bs=1;
+  fetch(`/bin?id=${fr.bin}`).then(r=>{if(!r.ok)throw new Error("bin "+r.status);return r.arrayBuffer();})
+    .then(buf=>{const d=unpackFrameBin(buf);fr.uv=d.uv;fr.vpe=d.vpe;fr.U=d.U;fr.auv=d.auv;fr.sdpe=d.sdpe;fr.comb=d.comb;fr._bs=2;
+      // only repaint if this is still the frame on screen (avoid thrashing during fast scrub)
+      if(curFrames()[playhead]===fr)renderAll();})
+    .catch(err=>{fr._bs=0;console.error("frame bin fetch failed",err);});
+  return false;}
+function ensureFrameBin(fr){
+  return new Promise(res=>{
+    if(!fr||fr.bin==null||fr._bs===2){res();return;}
+    fr._bs=1;
+    fetch(`/bin?id=${fr.bin}`).then(r=>{if(!r.ok)throw new Error("bin "+r.status);return r.arrayBuffer();})
+      .then(buf=>{const d=unpackFrameBin(buf);fr.uv=d.uv;fr.vpe=d.vpe;fr.U=d.U;fr.auv=d.auv;fr.sdpe=d.sdpe;fr.comb=d.comb;fr._bs=2;res();})
+      .catch(err=>{fr._bs=0;console.error("cand frame bin fetch failed",err);res();});
+  });}
+async function enterCandidate(si,ci){
+  const c = M.steps[si] && M.steps[si].cands[ci];
+  if(c && c.geom && !c.fetched){
+    c.fetched=true;
+    try{
+      const url = c.blob!=null ? `/cand?key=${encodeURIComponent(c.blob)}` : `/cand?step=${si}&i=${ci}`;
+      const r = await fetch(url);
+      const evs = await r.json();
+      const savedScope = M.curScope; M.curScope = (M.steps[si] && M.steps[si].scope!=null) ? M.steps[si].scope : M.curScope;
+      if(Array.isArray(evs)){ for(const ev of evs){ try{ onEvent(ev); }catch(e){ console.error("cand replay ev failed",ev&&ev.t,e); } } }
+      M.curScope = savedScope;
+    }catch(err){ c.fetched=false; console.error("candidate fetch failed",err); }
+  }
+  if(c && c.iters && c.iters.length){ for(const fr of c.iters) await ensureFrameBin(fr); }
+  inspect={step:si,cand:ci};playing=false;syncPlayBtn();
+  playhead=Math.max(0,curFrames().length-1);logDirty=true;renderAll();}
+
+function hash01(n){ let h=(n^0x9e3779b9)>>>0; h=Math.imul(h^(h>>>16),0x85ebca6b)>>>0; h=Math.imul(h^(h>>>13),0xc2b2ae35)>>>0; h^=h>>>16; return (h>>>0)/4294967296; }
+const RAMP=[[.19,.19,.63],[.16,.74,.92],[.64,.99,.23],[.98,.5,.13],[.48,.02,.01]];
+function turbo(t){t=t<0?0:t>1?1:t;const x=t*(RAMP.length-1),i=Math.floor(x),f=x-i,
+  a=RAMP[i],b=RAMP[Math.min(i+1,RAMP.length-1)];
+  return `rgb(${255*(a[0]+f*(b[0]-a[0]))|0},${255*(a[1]+f*(b[1]-a[1]))|0},${255*(a[2]+f*(b[2]-a[2]))|0})`;}
+function turboRGB(t,out,o){t=t<0?0:t>1?1:t;const x=t*(RAMP.length-1),i=Math.floor(x),f=x-i,
+  a=RAMP[i],b=RAMP[Math.min(i+1,RAMP.length-1)];
+  out[o]=a[0]+f*(b[0]-a[0]);out[o+1]=a[1]+f*(b[1]-a[1]);out[o+2]=a[2]+f*(b[2]-a[2]);}
+function errColorRGB(v,scale98,out,o){
+  if(v<0){out[o]=out[o+1]=out[o+2]=0;return;}
+  const denom=autoScale?Math.max(scale98,1e-12):Math.max(errThresh,1e-9);
+  turboRGB(Math.min(1.0,Math.sqrt(Math.max(0,v)/denom)),out,o);}
+function triColorRGB(sd,vp,K,out,o){
+  if(sd>=998){out[o]=out[o+1]=out[o+2]=0;return;}
+  if(vp!=null&&K!=null){const blend=(1-K)*vp+K*sd;turboRGB((blend-4*K)/(10*K),out,o);return;}
+  turboRGB((sd-4)/10,out,o);}
+function voxColorRGB(id,out,o){const h=((id*137.508)%360)/360,s=.58,l=.56;   // hsl -> rgb
+  const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q,hk=h;
+  const tc=[hk+1/3,hk,hk-1/3];for(let k=0;k<3;k++){let t=tc[k];if(t<0)t+=1;if(t>1)t-=1;
+    out[o+k]=t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p;}}
+
+// per-triangle symmetric-Dirichlet energy from rest(3D)+uv(2D); 4 = isometric
+function sdTri(p0,p1,p2,u0,u1,u2){
+  const e0=[p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]], e1=[p2[0]-p0[0],p2[1]-p0[1],p2[2]-p0[2]];
+  const l=Math.hypot(e0[0],e0[1],e0[2]); if(l<1e-12)return 4;
+  const dot=e0[0]*e1[0]+e0[1]*e1[1]+e0[2]*e1[2];
+  const cr=Math.hypot(e0[1]*e1[2]-e0[2]*e1[1], e0[2]*e1[0]-e0[0]*e1[2], e0[0]*e1[1]-e0[1]*e1[0]);
+  const x2x=dot/l, x2y=cr/l, det=l*x2y; if(det<1e-15)return 4;
+  const i00=x2y/det,i01=-x2x/det,i11=l/det;       // inv(Xe), Xe=[[l,x2x],[0,x2y]]
+  const U00=u1[0]-u0[0],U01=u2[0]-u0[0],U10=u1[1]-u0[1],U11=u2[1]-u0[1];
+  const a=U00*i00+U01*0, b=U00*i01+U01*i11, c=U10*i00+U11*0, d=U10*i01+U11*i11;
+  const T=a*a+b*b+c*c+d*d, D=a*d-b*c; if(D<=1e-12)return 999;
+  return T+T/(D*D);
+}
+function triColor(sd,vp,K){
+  if(sd>=998)return "#000";                                   // flipped/degenerate
+  if(vp!=null&&K!=null){const blend=(1-K)*vp+K*sd;return turbo((blend-4*K)/(10*K));}
+  return turbo((sd-4)/10);
+}
+
+// ---------- geometry helpers ----------
+function bbox2(uv){let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30;
+  for(let i=0;i<uv.length;i+=2){const x=uv[i],y=uv[i+1];if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y;}
+  return [mnx,mny,mxx,mxy];}
+const _beCache=new WeakMap();
+function boundaryEdges(F){
+  const hit=_beCache.get(F); if(hit)return hit;
+  const cnt=new Map();
+  for(let t=0;t<F.length;t+=3){const v=[F[t],F[t+1],F[t+2]];
+    for(let k=0;k<3;k++){const a=v[k],b=v[(k+1)%3],key=a<b?a*1e7+b:b*1e7+a;cnt.set(key,(cnt.get(key)||0)+1);}}
+  const out=[];for(let t=0;t<F.length;t+=3){const v=[F[t],F[t+1],F[t+2]];
+    for(let k=0;k<3;k++){const a=v[k],b=v[(k+1)%3],key=a<b?a*1e7+b:b*1e7+a;if(cnt.get(key)===1)out.push(a,b);}}
+  _beCache.set(F,out); return out;}
+function voxGridSegs(tid){
+  const fld=tid!=null?M.field[tid]:null, topo=tid!=null?M.topo[tid]:null;
+  if(fld&&fld._voxsegs)return fld._voxsegs;          // cached (constant per topology)
+  // ADAPTIVE grid: draw the octree LEAF BOXES (mixed sizes) rather than a uniform res lattice.
+  if(fld&&fld.leaves&&fld.leaves.length){
+    const segs=[];
+    const cor=(L,c)=>[ (c&4)?L[3]:L[0], (c&2)?L[4]:L[1], (c&1)?L[5]:L[2] ];   // corner bit = (x,y,z) hi/lo
+    for(const L of fld.leaves)
+      for(let c0=0;c0<8;c0++)for(let bit=1;bit<=4;bit<<=1){const c1=c0^bit; if(c1>c0){const p0=cor(L,c0),p1=cor(L,c1); segs.push(p0[0],p0[1],p0[2],p1[0],p1[1],p1[2]);}}
+    fld._voxsegs=segs; return segs;
+  }
+  const res=fld&&fld.res!=null?fld.res:(M.meta?M.meta.res:null);
+  if(!topo||!topo.rest||!res||res<1)return null;
+  const rest=topo.rest;let pmin=[1e30,1e30,1e30],pmax=[-1e30,-1e30,-1e30];
+  for(let i=0;i<rest.length;i+=3)for(let d=0;d<3;d++){const c=rest[i+d];if(c<pmin[d])pmin[d]=c;if(c>pmax[d])pmax[d]=c;}
+  for(let d=0;d<3;d++){const pad=(pmax[d]-pmin[d])*1e-3+1e-9;pmin[d]-=pad;pmax[d]+=pad;}
+  const ext=Math.max(pmax[0]-pmin[0],pmax[1]-pmin[1],pmax[2]-pmin[2]),s=res/(ext||1);
+  const step=1/s;                                     // world spacing between lattice planes
+  const segs=[];                                      // (res+1)^2 lines per axis, spanning the cube
+  for(let ax=0;ax<3;ax++){const u=(ax+1)%3,v=(ax+2)%3;
+    for(let iu=0;iu<=res;iu++)for(let iv=0;iv<=res;iv++){
+      const p0=[0,0,0],p1=[0,0,0];
+      p0[u]=p1[u]=pmin[u]+iu*step; p0[v]=p1[v]=pmin[v]+iv*step;
+      p0[ax]=pmin[ax]; p1[ax]=pmin[ax]+res*step;      // spans lc=0..res along ax
+      segs.push(p0[0],p0[1],p0[2],p1[0],p1[1],p1[2]);}}
+  if(fld)fld._voxsegs=segs;
+  return segs;}
+
+function voxGridParams(tid){
+  const topo=tid!=null?M.topo[tid]:null, fld=tid!=null?M.field[tid]:null;
+  const res=fld&&fld.res!=null?fld.res:(M.meta?M.meta.res:null);
+  if(!topo||!topo.rest||!res||res<1)return null;
+  const rest=topo.rest;let pmin=[1e30,1e30,1e30],pmax=[-1e30,-1e30,-1e30];
+  for(let i=0;i<rest.length;i+=3)for(let d=0;d<3;d++){const c=rest[i+d];if(c<pmin[d])pmin[d]=c;if(c>pmax[d])pmax[d]=c;}
+  for(let d=0;d<3;d++){const pad=(pmax[d]-pmin[d])*1e-3+1e-9;pmin[d]-=pad;pmax[d]+=pad;}
+  const s=res/(Math.max(pmax[0]-pmin[0],pmax[1]-pmin[1],pmax[2]-pmin[2])||1);
+  return {pmin,s,res};}
+function buildGridDof(tid){
+  const fld=tid!=null?M.field[tid]:null;if(!fld||!fld.fvox||!fld.cidx)return null;
+  if(fld._gridDof)return fld._gridDof;
+  const res=fld.res,R=res+1,gd=new Int32Array(R*R*R).fill(-1),fvox=fld.fvox,cidx=fld.cidx,nT=fvox.length;
+  for(let t=0;t<nT;t++){const vf=fvox[t],i=(vf/(res*res))|0,j=((vf/res)|0)%res,k=vf%res;
+    for(let l=0;l<8;l++){const a=(l>>2)&1,b=(l>>1)&1,d=l&1; gd[((i+a)*R+(j+b))*R+(k+d)]=cidx[8*t+l];}}
+  fld._gridDof=gd;return gd;}
+function projectField(tid,U,P,srcT,gOv){
+  const g=gOv||voxGridParams(tid),fld=M.field[tid];if(!g||!fld||!U)return null;   // gOv = explicit grid (frozen islands)
+  const gd=buildGridDof(tid),res=g.res,R=res+1;
+  const q=[(P[0]-g.pmin[0])*g.s,(P[1]-g.pmin[1])*g.s,(P[2]-g.pmin[2])*g.s];
+  for(let d=0;d<3;d++) if(q[d]<0||q[d]>res) return null;          // point escaped the voxel grid -> reject (caller hides it)
+  if(gd){const ijk=[0,0,0],fr=[0,0,0];let ok=true;
+    for(let d=0;d<3;d++){let c=Math.floor(q[d]);if(c<0){c=0;}if(c>res-1){c=res-1;}ijk[d]=c;fr[d]=Math.max(0,Math.min(1,q[d]-c));}
+    let u=0,v=0;
+    for(let l=0;l<8&&ok;l++){const a=(l>>2)&1,b=(l>>1)&1,d=l&1;
+      const dof=gd[((ijk[0]+a)*R+(ijk[1]+b))*R+(ijk[2]+d)];if(dof<0){ok=false;break;}
+      const w=(a?fr[0]:1-fr[0])*(b?fr[1]:1-fr[1])*(d?fr[2]:1-fr[2]);u+=w*U[2*dof];v+=w*U[2*dof+1];}
+    if(ok)return [u,v];}
+  if(srcT==null)return null;                                       // source-voxel extrapolation fallback
+  const vf=fld.fvox[srcT],si=(vf/(res*res))|0,sj=((vf/res)|0)%res,sk=vf%res,sfr=[q[0]-si,q[1]-sj,q[2]-sk];
+  let u=0,v=0;
+  for(let l=0;l<8;l++){const a=(l>>2)&1,b=(l>>1)&1,d=l&1,dof=fld.cidx[8*srcT+l];
+    const w=(a?sfr[0]:1-sfr[0])*(b?sfr[1]:1-sfr[1])*(d?sfr[2]:1-sfr[2]);u+=w*U[2*dof];v+=w*U[2*dof+1];}
+  return [u,v];}
+
+function voxTris(fld){ if(fld._voxTris)return fld._voxTris; const m=new Map(),fvox=fld.fvox;
+  if(fvox)for(let t=0;t<fvox.length;t++){const vf=fvox[t]; let a=m.get(vf); if(!a){a=[];m.set(vf,a);} a.push(t);}
+  fld._voxTris=m; return m; }
+function closestOnTri(P,A,B,C){ const sub=(u,v)=>[u[0]-v[0],u[1]-v[1],u[2]-v[2]],dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+  const ab=sub(B,A),ac=sub(C,A),ap=sub(P,A),d1=dot(ab,ap),d2=dot(ac,ap);
+  const bp=sub(P,B),d3=dot(ab,bp),d4=dot(ac,bp),cp=sub(P,C),d5=dot(ab,cp),d6=dot(ac,cp);
+  const va=d3*d6-d5*d4,vb=d5*d2-d1*d6,vc=d1*d4-d3*d2; let v,w;
+  if(d1<=0&&d2<=0){v=0;w=0;} else if(d3>=0&&d4<=d3){v=1;w=0;} else if(d6>=0&&d5<=d6){v=0;w=1;}
+  else if(vc<=0&&d1>=0&&d3<=0){const dn=d1-d3;v=dn?d1/dn:0;w=0;}
+  else if(vb<=0&&d2>=0&&d6<=0){const dn=d2-d6;v=0;w=dn?d2/dn:0;}
+  else if(va<=0&&(d4-d3)>=0&&(d5-d6)>=0){const dn=(d4-d3)+(d5-d6),t=dn?(d4-d3)/dn:0;v=1-t;w=t;}
+  else{const dn=va+vb+vc;v=vb/dn;w=vc/dn;}
+  return {p:[A[0]+v*ab[0]+w*ac[0], A[1]+v*ab[1]+w*ac[1], A[2]+v*ab[2]+w*ac[2]], bary:[1-v-w,v,w]}; }
+function chartGrid(rc){ return {pmin:rc.a.pmin, s:rc.a.gs, res:rc.fld.res}; }
+function candTris(rc,P,full){ const {fld}=rc,res=fld.res,g=chartGrid(rc);
+  if(full)return null;   // null = caller iterates all tris
+  const vt=voxTris(fld),ijk=[0,0,0];
+  if(g.pmin)for(let d=0;d<3;d++){let c=Math.floor((P[d]-g.pmin[d])*g.s);ijk[d]=Math.max(0,Math.min(res-1,c));}
+  const cand=[]; for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++)for(let dk=-1;dk<=1;dk++){
+    const i=ijk[0]+di,j=ijk[1]+dj,k=ijk[2]+dk; if(i<0||j<0||k<0||i>=res||j>=res||k>=res)continue;
+    const a=vt.get((i*res+j)*res+k); if(a)for(const t of a)cand.push(t);}
+  return cand; }
+function closestUV(rc,P,full){ const {topo}=rc,F=topo.F,rest=topo.rest,V=rc.proj.Vtilde;
+  let cand=candTris(rc,P,full); if(cand&&!cand.length)cand=null; const nT=cand?cand.length:F.length/3;
+  let bf=P,bb=[1,0,0],bt=-1,bd=1e30;
+  for(let ii=0;ii<nT;ii++){const t=cand?cand[ii]:ii,a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+    const r=closestOnTri(P,[rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],[rest[3*c],rest[3*c+1],rest[3*c+2]]);
+    const dd=(r.p[0]-P[0])**2+(r.p[1]-P[1])**2+(r.p[2]-P[2])**2; if(dd<bd){bd=dd;bf=r.p;bb=r.bary;bt=t;}}
+  const a=F[3*bt],b=F[3*bt+1],c=F[3*bt+2];
+  const uv=[bb[0]*V[2*a]+bb[1]*V[2*b]+bb[2]*V[2*c], bb[0]*V[2*a+1]+bb[1]*V[2*b+1]+bb[2]*V[2*c+1]];
+  return {foot:bf,uv,tri:bt,dist:Math.sqrt(bd)}; }
+// backward-compat wrapper (returns the closest surface point only).
+function projectToSurface(rc,P){ return closestUV(rc,P,false).foot; }
+
+// ---------- projection-asset math ports (mirror src/voxel/projection.cpp; run client-side) ----------
+const PM_NP=[0,4,0,9,18];                                   // fixed per-method float count (sdf is VARIABLE: cx*cy*cz+3; used for cost display, not the wire)
+const PM_NAME=["identity","planar","sdf","skeleton","curvfit"];
+const PM_COL=["#8a8f98","#5aa5e0","#e0a63c","#3ce0a6","#c060e0"];
+function decodeProj(P,buf){ const dv=new DataView(buf);
+  const ndof2=dv.getUint32(0,true),ncell=dv.getUint32(4,true),nv2=dv.getUint32(8,true);
+  let off=12;
+  P.Uprime=new Float32Array(buf,off,ndof2); off+=4*ndof2;
+  P.Vtilde=new Float32Array(buf,off,nv2); off+=4*nv2;
+  const getVec=()=>{const n=dv.getUint32(off,true);off+=4;const p=[];for(let k=0;k<n;k++){p.push(dv.getFloat32(off,true));off+=4;}return p;};
+  P.cells=new Map();
+  for(let i=0;i<ncell;i++){ const vf=dv.getInt32(off,true),m=dv.getInt32(off+4,true),m2=dv.getInt32(off+8,true); off+=12;
+    const nrm=[dv.getFloat32(off,true),dv.getFloat32(off+4,true),dv.getFloat32(off+8,true)]; off+=12;
+    const score=[]; for(let k=0;k<5;k++){score.push(dv.getFloat32(off,true));off+=4;}
+    const mp=[]; for(let mm=0;mm<5;mm++)mp.push(getVec());
+    const p2=getVec();
+    P.cells.set(vf,{method:m,method2:m2,normal:nrm,score,menuParams:mp,params2:p2}); }
+  P.res1=P.res+1; }
+// World box [o,o+cw]^3 of a flat cell index on the DECOUPLED cell grid (vf=(ix*ny+iy)*nz+iz).
+function cellBoxOf(P,vf){ const cw=1/P.cellS,pm=P.cellPmin,nz=P.cellN[2],ny=P.cellN[1];
+  const k=vf%nz,t=(vf/nz)|0,j=t%ny,i=(t/ny)|0;
+  return {o:[pm[0]+i*cw,pm[1]+j*cw,pm[2]+k*cw],cw}; }
+function sdfEval(o,cw,p,Q){ if(!p||p.length<4)return null;
+  const cx=p[0]|0,cy=p[1]|0,cz=p[2]|0,ni=[Math.max(1,cx-1),Math.max(1,cy-1),Math.max(1,cz-1)],sub=[0,0,0],loc=[0,0,0];
+  for(let d=0;d<3;d++){const f=Math.min(1,Math.max(0,(Q[d]-o[d])/cw)),tt=f*ni[d],s=Math.max(0,Math.min(ni[d]-1,Math.floor(tt)));sub[d]=s;loc[d]=tt-s;}
+  const pv=(i,j,k)=>p[3+((i*cy+j)*cz+k)];
+  let phi=0,gf=[0,0,0];
+  for(let da=0;da<2;da++)for(let db=0;db<2;db++)for(let dc=0;dc<2;dc++){const wx=da?loc[0]:1-loc[0],wy=db?loc[1]:1-loc[1],wz=dc?loc[2]:1-loc[2],sx=da?1:-1,sy=db?1:-1,sz=dc?1:-1;
+    const v=pv(sub[0]+da,sub[1]+db,sub[2]+dc);phi+=v*wx*wy*wz;gf[0]+=v*sx*wy*wz;gf[1]+=v*wx*sy*wz;gf[2]+=v*wx*wy*sz;}
+  return {phi,grad:[gf[0]*ni[0]/cw,gf[1]*ni[1]/cw,gf[2]*ni[2]/cw]}; }
+function projMethod(method,p,Q,cellO,cw){ switch(method){
+  case 0: return Q.slice();
+  case 1: {const d=p[0]*Q[0]+p[1]*Q[1]+p[2]*Q[2]-p[3];return [Q[0]-d*p[0],Q[1]-d*p[1],Q[2]-d*p[2]];}
+  case 2: {const r=cellO?sdfEval(cellO,cw,p,Q):null;if(!r)return Q.slice();const gn=Math.hypot(r.grad[0],r.grad[1],r.grad[2]);if(gn<=1e-12)return Q.slice();
+    return [Q[0]-r.phi*r.grad[0]/gn,Q[1]-r.phi*r.grad[1]/gn,Q[2]-r.phi*r.grad[2]/gn];}
+  case 3: {const c=[p[0],p[1],p[2]],ax=[p[3],p[4],p[5]];let s=(Q[0]-c[0])*ax[0]+(Q[1]-c[1])*ax[1]+(Q[2]-c[2])*ax[2];
+    s=Math.max(p[6],Math.min(p[7],s));const ft=[c[0]+s*ax[0],c[1]+s*ax[1],c[2]+s*ax[2]],rl=[Q[0]-ft[0],Q[1]-ft[1],Q[2]-ft[2]],rn=Math.hypot(rl[0],rl[1],rl[2])||1,R=p[8];
+    return [ft[0]+R*rl[0]/rn,ft[1]+R*rl[1]/rn,ft[2]+R*rl[2]/rn];}
+  case 4: {const o=[p[0],p[1],p[2]],e1=[p[3],p[4],p[5]],e2=[p[6],p[7],p[8]],n=[p[9],p[10],p[11]];
+    const rl=[Q[0]-o[0],Q[1]-o[1],Q[2]-o[2]],u=rl[0]*e1[0]+rl[1]*e1[1]+rl[2]*e1[2],v=rl[0]*e2[0]+rl[1]*e2[1]+rl[2]*e2[2],w=rl[0]*n[0]+rl[1]*n[1]+rl[2]*n[2];
+    const h=p[12]*u*u+p[13]*u*v+p[14]*v*v+p[15]*u+p[16]*v+p[17],hu=2*p[12]*u+p[13]*v+p[15],hv=p[13]*u+2*p[14]*v+p[16];
+    const F=w-h,g2=hu*hu+hv*hv+1,st=F/g2,u2=u+st*hu,v2=v+st*hv,w2=w-st;
+    return [o[0]+u2*e1[0]+v2*e2[0]+w2*n[0],o[1]+u2*e1[1]+v2*e2[1]+w2*n[1],o[2]+u2*e1[2]+v2*e2[2]+w2*n[2]];}
+  default: return Q.slice(); } }
+function sdfProjectIter(rc,Q){ const P=rc.proj; let p=Q.slice();
+  for(let it=0;it<sdfIterN;it++){ const co=cellOf(rc,p); if(!co)break;
+    const sp=co.rec.menuParams[2]; if(!sp||sp.length<4)break;                    // landed cell has no inline sdf grid
+    const cb=cellBoxOf(P,co.vf),r=sdfEval(cb.o,cb.cw,sp,p); if(!r)break;
+    const gn=Math.hypot(r.grad[0],r.grad[1],r.grad[2]); if(gn<=1e-12)break;
+    if(Math.abs(r.phi)<0.01*cb.cw)break;                                          // already on the surface
+    const gx=r.grad[0]/gn,gy=r.grad[1]/gn,gz=r.grad[2]/gn;
+    const full=[p[0]-r.phi*gx,p[1]-r.phi*gy,p[2]-r.phi*gz];                        // full one-shot candidate
+    let agree=false; const co1=cellOf(rc,full);                                   // does the field agree at the landing?
+    if(co1){ const sp1=co1.rec.menuParams[2]; if(sp1&&sp1.length>=4){ const cb1=cellBoxOf(P,co1.vf),r1=sdfEval(cb1.o,cb1.cw,sp1,full);
+      if(r1&&Math.abs(r1.phi)<sdfDisTol*cb1.cw)agree=true; } }
+    if(agree){ p=full; break; }                                                   // clean region -> full step reaches the surface
+    p=[p[0]-sdfIterA*r.phi*gx,p[1]-sdfIterA*r.phi*gy,p[2]-sdfIterA*r.phi*gz]; }    // disagreement -> conservative step, re-dispatch
+  return p; }
+function buildSurfTex(rc){ const P=rc.proj; if(!P||!P.Vtilde||!rc.topo||!rc.topo.rest)return null;
+  const rest=rc.topo.rest,F=rc.topo.F,nT=F.length/3,nV=rest.length/3,Vt=P.Vtilde,res=newtRes;
+  const vn=new Float32Array(nV*3);                                    // area-weighted rest vertex normals
+  for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+    const e1x=rest[3*b]-rest[3*a],e1y=rest[3*b+1]-rest[3*a+1],e1z=rest[3*b+2]-rest[3*a+2];
+    const e2x=rest[3*c]-rest[3*a],e2y=rest[3*c+1]-rest[3*a+1],e2z=rest[3*c+2]-rest[3*a+2];
+    const nx=e1y*e2z-e1z*e2y,ny=e1z*e2x-e1x*e2z,nz=e1x*e2y-e1y*e2x;   // 2·area·n̂ (area weight is intrinsic)
+    for(const v of [a,b,c]){vn[3*v]+=nx;vn[3*v+1]+=ny;vn[3*v+2]+=nz;}}
+  for(let v=0;v<nV;v++){const l=Math.hypot(vn[3*v],vn[3*v+1],vn[3*v+2])||1;vn[3*v]/=l;vn[3*v+1]/=l;vn[3*v+2]/=l;}
+  let u0=1e30,v0=1e30,u1=-1e30,v1=-1e30;                              // UV AABB (+pad) of this chart
+  for(let i=0;i<nV;i++){const u=Vt[2*i],v=Vt[2*i+1];if(u<u0)u0=u;if(u>u1)u1=u;if(v<v0)v0=v;if(v>v1)v1=v;}
+  const pad=(u1-u0+v1-v0)*0.01+1e-6;u0-=pad;v0-=pad;u1+=pad;v1+=pad;
+  const ue=Math.max(1e-9,u1-u0),ve=Math.max(1e-9,v1-v0);
+  const N=new Float32Array(res*res*3),Pp=new Float32Array(res*res*3),cov=new Uint8Array(res*res);
+  for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];        // rasterize the UV triangle
+    const uA=(Vt[2*a]-u0)/ue*res,vA=(Vt[2*a+1]-v0)/ve*res,uB=(Vt[2*b]-u0)/ue*res,vB=(Vt[2*b+1]-v0)/ve*res,uC=(Vt[2*c]-u0)/ue*res,vC=(Vt[2*c+1]-v0)/ve*res;
+    const minx=Math.max(0,Math.floor(Math.min(uA,uB,uC))),maxx=Math.min(res-1,Math.ceil(Math.max(uA,uB,uC)));
+    const miny=Math.max(0,Math.floor(Math.min(vA,vB,vC))),maxy=Math.min(res-1,Math.ceil(Math.max(vA,vB,vC)));
+    const det=(vB-vC)*(uA-uC)+(uC-uB)*(vA-vC); if(Math.abs(det)<1e-12)continue;
+    for(let py=miny;py<=maxy;py++)for(let px=minx;px<=maxx;px++){const sx=px+0.5,sy=py+0.5;
+      const l1=((vB-vC)*(sx-uC)+(uC-uB)*(sy-vC))/det,l2=((vC-vA)*(sx-uC)+(uA-uC)*(sy-vC))/det,l3=1-l1-l2;
+      if(l1<-1e-4||l2<-1e-4||l3<-1e-4)continue; const idx=py*res+px;
+      const nx=l1*vn[3*a]+l2*vn[3*b]+l3*vn[3*c],ny=l1*vn[3*a+1]+l2*vn[3*b+1]+l3*vn[3*c+1],nz=l1*vn[3*a+2]+l2*vn[3*b+2]+l3*vn[3*c+2],nl=Math.hypot(nx,ny,nz)||1;
+      N[3*idx]=nx/nl;N[3*idx+1]=ny/nl;N[3*idx+2]=nz/nl;
+      Pp[3*idx]=l1*rest[3*a]+l2*rest[3*b]+l3*rest[3*c];Pp[3*idx+1]=l1*rest[3*a+1]+l2*rest[3*b+1]+l3*rest[3*c+1];Pp[3*idx+2]=l1*rest[3*a+2]+l2*rest[3*b+2]+l3*rest[3*c+2];
+      cov[idx]=1;}}
+  return {res,u0,v0,ue,ve,N,P:Pp,cov}; }
+// Nearest-texel fetch of the surface atlas at chart-local UV. Returns {n, p} or null (outside / uncovered).
+function sampleSurfTex(T,uv){ if(!T)return null;
+  const px=Math.floor((uv[0]-T.u0)/T.ue*T.res),py=Math.floor((uv[1]-T.v0)/T.ve*T.res);
+  if(px<0||py<0||px>=T.res||py>=T.res)return null; const idx=py*T.res+px; if(!T.cov[idx])return null;
+  return {n:[T.N[3*idx],T.N[3*idx+1],T.N[3*idx+2]],p:[T.P[3*idx],T.P[3*idx+1],T.P[3*idx+2]]}; }
+function newtonRefine(rc,q){ const P=rc.proj; if(!P||P._bs!==2)return q;
+  const a=rc.a; if(!a.surfTex||a.surfTex.res!==newtRes)a.surfTex=buildSurfTex(rc); const T=a.surfTex; if(!T)return q;
+  const U=(dbgField==="Up"&&P.Uprime)?P.Uprime:rc.a.U, thr=newtThresh*(P.s?1/P.s:1);
+  let p=q.slice();
+  for(let it=0;it<newtIterN;it++){ const uv=readByPos(rc,U,p,0), pl=sampleSurfTex(T,uv); if(!pl)break;
+    const n=pl.n, sd=n[0]*(p[0]-pl.p[0])+n[1]*(p[1]-pl.p[1])+n[2]*(p[2]-pl.p[2]);   // signed dist to the plane through pl.p
+    p=[p[0]-sd*n[0],p[1]-sd*n[1],p[2]-sd*n[2]]; if(Math.abs(sd)<thr)break; }
+  return p; }
+function readCell(fld,U,g,srcT,Q){ const res=fld.res,vf=fld.fvox[srcT],si=(vf/(res*res))|0,sj=((vf/res)|0)%res,sk=vf%res;
+  const fr=[Math.max(0,Math.min(1,(Q[0]-g.pmin[0])*g.s-si)),Math.max(0,Math.min(1,(Q[1]-g.pmin[1])*g.s-sj)),Math.max(0,Math.min(1,(Q[2]-g.pmin[2])*g.s-sk))];
+  let u=0,v=0; for(let l=0;l<8;l++){const a=(l>>2)&1,b=(l>>1)&1,d=l&1,dof=fld.cidx[8*srcT+l],w=(a?fr[0]:1-fr[0])*(b?fr[1]:1-fr[1])*(d?fr[2]:1-fr[2]);u+=w*U[2*dof];v+=w*U[2*dof+1];}
+  return [u,v]; }
+const _d2=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);          // 2D UV distance
+function cellOf(rc,Q){ const P=rc.proj; if(!P||P._bs!==2||!P.cells)return null;
+  const pm=P.cellPmin,s=P.cellS,nx=P.cellN[0],ny=P.cellN[1],nz=P.cellN[2],ijk=[0,0,0],nn=[nx,ny,nz];
+  for(let d=0;d<3;d++){let c=Math.floor((Q[d]-pm[d])*s);ijk[d]=Math.max(0,Math.min(nn[d]-1,c));}
+  const idx=(i,j,k)=>(i*ny+j)*nz+k;
+  const r0=P.cells.get(idx(ijk[0],ijk[1],ijk[2])); if(r0)return {vf:idx(ijk[0],ijk[1],ijk[2]),rec:r0};
+  for(let rad=1;rad<=2;rad++)for(let di=-rad;di<=rad;di++)for(let dj=-rad;dj<=rad;dj++)for(let dk=-rad;dk<=rad;dk++){
+    const i=ijk[0]+di,j=ijk[1]+dj,k=ijk[2]+dk; if(i<0||j<0||k<0||i>=nx||j>=ny||k>=nz)continue;
+    const rr=P.cells.get(idx(i,j,k)); if(rr)return {vf:idx(i,j,k),rec:rr}; }
+  return null; }
+function repTri(rc,X,fallbackT){ const P=rc.proj,res=P.res,g=chartGrid(rc),ijk=[0,0,0];
+  for(let d=0;d<3;d++){let c=Math.floor((X[d]-g.pmin[d])*g.s);ijk[d]=Math.max(0,Math.min(res-1,c));}
+  const arr=voxTris(rc.fld).get((ijk[0]*res+ijk[1])*res+ijk[2]); if(!arr||!arr.length)return fallbackT;
+  const F=rc.topo.F,rest=rc.topo.rest; let best=arr[0],bd=1e30;                    // NEAREST tri in the voxel = correct sheet
+  for(const t of arr){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+    const q=closestOnTri(X,[rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],[rest[3*c],rest[3*c+1],rest[3*c+2]]).p;
+    const dd=(q[0]-X[0])**2+(q[1]-X[1])**2+(q[2]-X[2])**2; if(dd<bd){bd=dd;best=t;}}
+  return best; }
+// Trilinear read of field U at X through the corners of the voxel X lands in (by position, not source tri).
+function readByPos(rc,U,X,fallbackT){ return readCell(rc.fld,U,chartGrid(rc),repTri(rc,X,fallbackT),X); }
+
+function decompose(rc,Q,full){ const a=rc.a,P=rc.proj; if(!P||P._bs!==2||rc.fld._bs!==2)return null;
+  const co=cellOf(rc,Q); if(!co)return null; const cell=co.rec;               // cell = where Q LANDS
+  const cb=cellBoxOf(P,co.vf);                                                // cell box for the inline sdf read
+  const cw=closestUV(rc,Q,full),foot=cw.foot,uvT=cw.uv,ft=cw.tri;
+  const readUp=X=>readByPos(rc,P.Uprime,X,ft), readU=X=>readByPos(rc,a.U,X,ft);
+  const per=[]; for(let m=0;m<5;m++){ if(!isFinite(cell.score[m])){per.push(null);continue;}
+    const qp=(m===2&&sdfIter)?sdfProjectIter(rc,Q):projMethod(m,cell.menuParams[m],Q,cb.o,cb.cw),ruv=readUp(qp); per.push({qp,uv:ruv,err:_d2(ruv,uvT),bakedScore:cell.score[m]}); }
+  let bestM=0,bestE=1e30; for(let m=0;m<5;m++)if(per[m]&&per[m].err<bestE){bestE=per[m].err;bestM=m;}
+  const chosen=cell.method, qpC=per[chosen]?per[chosen].qp:foot;
+  const readFootUp=readUp(foot);
+  const E_field=_d2(readFootUp,uvT);                          // trilinear ceiling (perfect projection)
+  const E_total=per[chosen]?per[chosen].err:_d2(readFootUp,uvT);
+  const E_proj=per[chosen]?_d2(readUp(qpC),readFootUp):0;     // landing miss in UV
+  const geom=per[chosen]?Math.hypot(qpC[0]-foot[0],qpC[1]-foot[1],qpC[2]-foot[2]):0;
+  const E_sel_gap=E_total-bestE;
+  const dU=_d2(readU(qpC),uvT), dFit=dU-E_total;              // U vs U' at the chosen landing
+  let sheet=null;
+  if(cell.method2>=0){ const qb=projMethod(cell.method2,cell.params2,Q,cb.o,cb.cw);
+    const dA=Math.hypot(qpC[0]-Q[0],qpC[1]-Q[1],qpC[2]-Q[2]),dB=Math.hypot(qb[0]-Q[0],qb[1]-Q[1],qb[2]-Q[2]);
+    const inward=((Q[0]-qpC[0])*cell.normal[0]+(Q[1]-qpC[1])*cell.normal[1]+(Q[2]-qpC[2])*cell.normal[2])<0;
+    const mrg=0.15/P.s, pickB=inward&&dB<dA-mrg;
+    sheet={qb,errA:E_total,errB:_d2(readUp(qb),uvT),pickB,dA,dB};
+    const land=pickB?qb:qpC; sheet.correctErr=_d2(readByPos(rc,P.Uprime,land,ft),uvT); }
+  const sf=sdfEval(cb.o,cb.cw,cell.menuParams[2],Q);           // φ(Q) from the cell's own inline micro-grid (if any)
+  let refined=null;                                            // Newton surface refinement OF the chosen landing
+  if(newtRef){ const rq=newtonRefine(rc,qpC);
+    refined={q:rq,uv:readUp(rq),err:_d2(readUp(rq),uvT),geom:Math.hypot(rq[0]-foot[0],rq[1]-foot[1],rq[2]-foot[2])}; }
+  const nz=P.cellN[2],ny=P.cellN[1],cvk=co.vf%nz,cvt=(co.vf/nz)|0,cvj=cvt%ny,cvi=(cvt/ny)|0;   // cell grid coords
+  return {foot,uvT,cell,per,chosen,bestM,E_field,E_proj,E_total,E_sel_gap,geom,dFit,dU,sheet,refined,sdf:sf?sf.phi:null,cellVf:co.vf,cellIjk:[cvi,cvj,cvk]}; }
+
+// The read point for a query under the current gate — cell picked by WHERE Q LANDS, not a source tri.
+function gateReadPoint(rc,Q){ let base=Q;
+  if(dbgGate==="perfect")base=closestUV(rc,Q,false).foot;
+  else if(dbgGate!=="direct"){ const co=cellOf(rc,Q);
+    if(co){ const cell=co.rec; let m=dbgGate==="chosen"?cell.method:PM_NAME.indexOf(dbgGate);
+      if(m<0||!isFinite(cell.score[m])) m=cell.method;
+      if(m===2&&sdfIter) base=sdfProjectIter(rc,Q);          // damped cross-cell iteration for sdf reads
+      else { const cb=cellBoxOf(rc.proj,co.vf); base=projMethod(m,cell.menuParams[m],Q,cb.o,cb.cw); } } }
+  return newtRef?newtonRefine(rc,base):base; }               // Newton surface refinement (post-projection)
+// Read the selected field (U' read-fit / U energy) at X by position; fallbackT = a nearby tri (off-grid case).
+function readAtField(rc,X,fallbackT){ return (dbgField==="Up"&&rc.proj&&rc.proj._bs===2)
+    ? readByPos(rc,rc.proj.Uprime,X,fallbackT) : readByPos(rc,rc.a.U,X,fallbackT); }
+// Scalar/category for the bulk color-by (via decompose). Returns {v,mi} or null.
+function sampleMetric(rc,sp){ const dc=decompose(rc,sp.P,false); if(!dc)return null;
+  const M2={E_total:dc.E_total,E_field:dc.E_field,E_proj:dc.E_proj,E_sel_gap:dc.E_sel_gap,dFit:Math.abs(dc.dFit),geom:dc.geom};
+  return {v:(dbgColorBy in M2)?M2[dbgColorBy]:0, mi:dc.chosen}; }
+
+// ---------- mesh stage ----------
+const meshC=$("#mesh"), mctx=meshC.getContext("2d");
+function fit(canvas){const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  canvas.width=r.width*dpr;canvas.height=r.height*dpr;return {w:r.width,h:r.height,dpr};}
+
+const glC=$("#glmesh");
+let GL=null, glProg=null, glPosBuf=null, glColBuf=null, glLoc={}, glVerts=0;
+let glWireBuf=null, glWireN=0;                       // wireframe LINES (uv positions, indexed-expanded)
+let glKey=null;                                      // VBO cache: rebuild only when frame/color config changes
+function initGL(){
+  if(GL!==null)return GL;
+  const glopts={antialias:true,premultipliedAlpha:false,alpha:true,preserveDrawingBuffer:true};
+  GL=glC.getContext("webgl",glopts)||glC.getContext("experimental-webgl",glopts);
+  if(!GL){console.warn("WebGL unavailable — mesh fills disabled");return null;}
+  const vs=`attribute vec2 p;attribute vec3 c;uniform vec4 fit;uniform vec3 vw;uniform vec2 vp;
+    uniform vec2 res;varying vec3 vc;varying vec2 vuv;void main(){
+    float sx=vw.x*(fit.x+fit.z*p.x)+vp.x; float sy=vw.x*(fit.y-fit.z*p.y)+vp.y;  // screen px
+    gl_Position=vec4(2.0*sx/res.x-1.0, 1.0-2.0*sy/res.y, 0.0, 1.0); vc=c; vuv=p;}`;
+  const fs=`precision mediump float;varying vec3 vc;varying vec2 vuv;uniform float alpha;uniform float chk;
+    void main(){
+      if(chk>0.0){
+        vec2 uvc=vuv*chk;
+        float k=mod(floor(uvc.x)+floor(uvc.y),2.0);
+        vec3 base= k>0.5 ? vec3(0.94,0.94,0.97) : vec3(0.13,0.15,0.21);
+        vec2 fr=fract(uvc); vec2 dd=min(fr,1.0-fr);
+        float line=smoothstep(0.06,0.0,min(dd.x,dd.y));                     // UV grid lines
+        float ctr=smoothstep(0.5,0.0,min(dd.x,dd.y))*0.12;                  // faint shading toward cell centres
+        gl_FragColor=vec4(mix(base-ctr, vec3(0.20,0.72,1.0), line), alpha);  // cyan grid over the checker
+      } else gl_FragColor=vec4(vc,alpha);}`;
+  const mk=(t,src)=>{const s=GL.createShader(t);GL.shaderSource(s,src);GL.compileShader(s);
+    if(!GL.getShaderParameter(s,GL.COMPILE_STATUS))console.error(GL.getShaderInfoLog(s));return s;};
+  glProg=GL.createProgram();GL.attachShader(glProg,mk(GL.VERTEX_SHADER,vs));
+  GL.attachShader(glProg,mk(GL.FRAGMENT_SHADER,fs));GL.linkProgram(glProg);
+  if(!GL.getProgramParameter(glProg,GL.LINK_STATUS))console.error(GL.getProgramInfoLog(glProg));
+  glLoc={p:GL.getAttribLocation(glProg,"p"),c:GL.getAttribLocation(glProg,"c"),
+    fit:GL.getUniformLocation(glProg,"fit"),vw:GL.getUniformLocation(glProg,"vw"),
+    vp:GL.getUniformLocation(glProg,"vp"),res:GL.getUniformLocation(glProg,"res"),
+    alpha:GL.getUniformLocation(glProg,"alpha"),chk:GL.getUniformLocation(glProg,"chk")};
+  glPosBuf=GL.createBuffer();glColBuf=GL.createBuffer();glWireBuf=GL.createBuffer();
+  GL.enable(GL.BLEND);GL.blendFunc(GL.SRC_ALPHA,GL.ONE_MINUS_SRC_ALPHA);
+  return GL;}
+let _glPos=null,_glCol=null,_glWire=null;
+function _grow(a,n){return (a&&a.length>=n)?a:new Float32Array(n);}
+function buildGLFills(F,rest,uv,fvox,resid,blendF,vpe,Kb,colorByLocal){
+  const nT=F.length/3; _glPos=_grow(_glPos,nT*6); _glCol=_grow(_glCol,nT*9);
+  const pos=_glPos,col=_glCol,rgb=[0,0,0];
+  for(let i=0;i<nT;i++){const t=3*i,a=F[t],b=F[t+1],c=F[t+2];
+    if(fvox)voxColorRGB(fvox[i],rgb,0);
+    else if(resid)residRGB(resid,i,rgb,0);
+    else if(blendF)errColorRGB(blendF.val[i],blendF.scale,rgb,0);
+    else{const sd=sdTri([rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],
+        [rest[3*c],rest[3*c+1],rest[3*c+2]],[uv[2*a],uv[2*a+1]],[uv[2*b],uv[2*b+1]],[uv[2*c],uv[2*c+1]]);
+      triColorRGB(sd,colorByLocal==="sd"?null:(vpe?vpe[i]:null),Kb,rgb,0);}
+    const po=6*i,co=9*i;
+    pos[po]=uv[2*a];pos[po+1]=uv[2*a+1];pos[po+2]=uv[2*b];pos[po+3]=uv[2*b+1];pos[po+4]=uv[2*c];pos[po+5]=uv[2*c+1];
+    for(let k=0;k<3;k++)for(let j=0;j<3;j++)col[co+3*k+j]=rgb[j];}
+  return nT*3;}
+// Expand faces to a LINES position buffer (3 edges/tri) for the faint wireframe. Returns the float count used.
+function buildGLWire(F,uv){const nT=F.length/3; _glWire=_grow(_glWire,nT*12); const out=_glWire;
+  for(let i=0;i<nT;i++){const t=3*i,a=F[t],b=F[t+1],c=F[t+2],o=12*i;
+    out[o]=uv[2*a];out[o+1]=uv[2*a+1];out[o+2]=uv[2*b];out[o+3]=uv[2*b+1];
+    out[o+4]=uv[2*b];out[o+5]=uv[2*b+1];out[o+6]=uv[2*c];out[o+7]=uv[2*c+1];
+    out[o+8]=uv[2*c];out[o+9]=uv[2*c+1];out[o+10]=uv[2*a];out[o+11]=uv[2*a+1];}
+  return nT*12;}
+function drawMesh(){
+  const f=fit(meshC);
+  // Final-view override: clicking "kept vs hoisted" (per scope) / "packed atlas" shows it in the BIG canvas.
+  if(M.bigView&&M.bigView.kind==='hoist'){const H=M.hoist[M.bigView.scope];
+    if(H){drawTris(mctx,meshC.width,meshC.height,H.uv,H.tris,t=>hoistColor(H,t));return;}}
+  if(M.bigView&&M.bigView.kind==='atlas'&&M.atlas){drawTris(mctx,meshC.width,meshC.height,M.atlas.uv,M.atlas.tris,atlasColor);return;}
+  let topo,uv,fr=null,vpe=null,Kb=null,tid=null,Uc=null,sdpe=null,comb=null;   // sdpe/comb: REAL streamed SD + Combined
+  _candMsg=null;
+  if(inspect&&inspect.cand!=null){const c=M.steps[inspect.step].cands[inspect.cand];if(!c)return;
+    if(c.iters&&c.iters.length){fr=c.iters[Math.min(playhead,c.iters.length-1)];tid=fr.topo;uv=fr.uv;vpe=fr.vpe;Kb=fr.K;Uc=fr.U;sdpe=fr.sdpe;comb=fr.comb;}
+    else{tid=c.topo;uv=c.uv;vpe=c.vpe;Kb=c.K;Uc=c.U;sdpe=c.sdpe;comb=c.comb;}
+    // Always surface WHY a rejected candidate lost, even though we now render its (failed) geometry regardless.
+    if(!c.valid) _candMsg = "rejected: "+(c.reason||"?")+"  (showing the failed geometry)";
+    // Only truly-missing geometry falls back to the base mesh (should be rare now that enterCandidate awaits the bin).
+    if(!(tid!=null&&M.topo[tid]&&uv)){
+      const bf=M.frames[M.frames.length-1];
+      if(bf){tid=bf.topo;uv=bf.uv;vpe=bf.vpe;Kb=bf.K;Uc=bf.U;sdpe=bf.sdpe;comb=bf.comb;fr=bf;}
+      _candMsg = c.valid ? "probe geometry loading…" : ("rejected: "+(c.reason||"?")+"  (no geometry — base mesh)");
+    }}
+  else{fr=M.frames[playhead];if(!fr)return;tid=fr.topo;uv=fr.uv;vpe=fr.vpe;Kb=fr.K;Uc=fr.U;sdpe=fr.sdpe;comb=fr.comb;}
+  // severing candidate: the frame is all N sub-charts tiled side-by-side in UV -> label it
+  if(fr&&fr.nchart){const mt=$("#meta"); if(mt) mt.textContent=
+    `SEVER candidate · ${fr.nchart} sub-charts tiled side-by-side`;}
+  topo=M.topo[tid];
+  if(!topo||!uv)return;                                       // geometry not loaded yet -> keep last frame
+  // we have something to draw: NOW clear the 2d overlay + the WebGL fill layer and set the transform
+  mctx.setTransform(f.dpr,0,0,f.dpr,0,0); mctx.clearRect(0,0,f.w,f.h);
+  const gl=initGL();
+  if(gl){glC.width=meshC.width;glC.height=meshC.height;gl.viewport(0,0,glC.width,glC.height);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);}
+  mctx.translate(view.x,view.y); mctx.scale(view.k,view.k);   // zoom + pan (screen-space)
+  const LW=w=>w/view.k;                                       // keep stroke widths ~constant on screen
+  if(showField){const f=fieldUVof(tid,Uc); if(f){uv=f;vpe=null;sdpe=null;comb=null;}}   // draw at field UVs, color by field SD
+  const fvox = showVoxel && M.field[tid] ? voxIds(M.field[tid]) : null;   // per-tri voxel id (alt coloring)
+  // REAL (streamed) energies first: vol=vpe, sd=sdpe, blend=comb — displayed verbatim, never re-derived.
+  const realF = (!showVoxel && !showField && isReal(colorBy)) ? realField(colorBy,vpe,sdpe,comb) : null;
+  const resid = showVoxel ? null
+    : realF ? realF                                                    // REAL streamed SD / Vol / Combined
+    : colorBy==="wzero" ? wzeroField(tid)
+    : colorBy==="uvgrad" ? uvgradField(tid,uv,"uvgrad")
+    : colorBy==="density" ? densityField(tid,uv)
+    : isResid(colorBy) ? residualField(tid,Uc,colorBy) : null;         // ARTIFICIAL: re-derived residual / uvgrad / density
+  const dimMode = !!(M.meta && M.meta.dim);                            // production using dimensionless blend?
+  // Fallback ONLY when the frame didn't stream the real Combined (air pass / legacy log): client-side blend.
+  const blendF = (!realF && !showVoxel && colorBy==="blend" && dimMode) ? blendField(topo.F,topo.rest,uv,vpe,Kb) : null;
+  {const L=$("#leglbl"),lo=$("#leglo"),hi=$("#leghi");                  // legend reflects the color source
+   const note=s=>autoScale?("  auto (≤"+(s||0).toExponential(1)+")"):("  red≥"+errThresh+"  (max "+(s||0).toExponential(1)+")");
+   if(showVoxel){L.textContent="voxel id (sample partition)";lo.textContent="";hi.textContent="";}
+   else if(colorBy==="uvgrad"){L.textContent="uvgrad = UV-diam / 3D-diam per voxel"+(resid?"  (max "+(resid.scale||0).toFixed(2)+")":"");lo.textContent="1 (isometric)";hi.textContent="stretched";}
+   else if(colorBy==="density"){L.textContent="UV density = (UV area / 3D area) ÷ chart mean"+(resid?"  (±"+Math.pow(2,resid.scale).toFixed(1)+"×)":"");lo.textContent="compressed (blue)";hi.textContent="stretched (red) · white=1:1";}
+   else if(colorBy==="uvcheck"){L.textContent="UV checker on 3D (inset) · cell size = density · cyan grid = UV lines · orange = seams";lo.textContent="dense=compressed";hi.textContent="large=stretched";}
+   else if(colorBy==="wzero"){const n=resid?resid.val.reduce((a,v)=>a+(v>=resid.scale?1:0),0):0;
+     L.textContent=(resid&&resid.streamed)?("w=0 set (streamed from solver) · "+n+" tris zeroed"):"w=0 set · (no solver set streamed — filter off?)";
+     lo.textContent="kept";hi.textContent="zeroed";}
+   else if(isResid(colorBy)){const nm=colorBy==="ortho"?"⟂ orthogonality cos²(∇u,∇v)":colorBy.toUpperCase()+" rel. error";
+     L.textContent=nm+(resid?note(resid.scale):"  (no data)");lo.textContent="0";hi.textContent=autoScale?"high":"bad";}
+   else if(colorBy==="vol"){L.textContent="Vol · JOULE residual — REAL (streamed)"+(realF?note(realF.scale):"  (no data this frame)");lo.textContent="0 (ideal)";hi.textContent=autoScale?"high":"bad";}
+   else if(colorBy==="sd"){L.textContent="SD · (SD−4)/4 excess — "+(realF?"REAL (streamed)":"client estimate (fallback)")+(realF?note(realF.scale):"");lo.textContent="isometric";hi.textContent="stretched";}
+   else if(colorBy==="blend"){const s=realF||blendF;L.textContent="Combined · (1−K)·Vol + K·(SD−4)/4 — "+(realF?"REAL (streamed)":"client estimate (fallback)")+(s?note(s.scale):"");lo.textContent="ideal";hi.textContent=autoScale?"high":"bad";}
+   else{L.textContent="blend (1-K)·JOULE + K·SD";lo.textContent="isometric";hi.textContent="stretched";}}
+  const F=topo.F, rest=topo.rest;
+  const scaf = !showField && showScaffold && fr && fr.atopo!=null && M.topo[fr.atopo] && fr.auv;   // air present
+  let [mnx,mny,mxx,mxy]=bbox2(uv);
+  if(scaf){const [ax,ay,bx,by]=bbox2(fr.auv);   // fit to include the scaffold extent
+    mnx=Math.min(mnx,ax);mny=Math.min(mny,ay);mxx=Math.max(mxx,bx);mxy=Math.max(mxy,by);}
+  const pad=28, sw=mxx-mnx||1, sh=mxy-mny||1, s=Math.min((f.w-2*pad)/sw,(f.h-58-2*pad)/sh);
+  const ox=(f.w-s*sw)/2-s*mnx, oy=(f.h-58-s*sh)/2+s*mxy;   // flip Y
+  const X=i=>ox+s*uv[2*i], Y=i=>oy-s*uv[2*i+1];
+  if(gl){
+    const k={tid,uv,vpe,sdpe,comb,Kb,colorBy,showVoxel,showField,autoScale,errThresh,
+             rs:resid?resid.scale:0,bs:blendF?blendF.scale:0};
+    const changed=!glKey||glKey.tid!==k.tid||glKey.uv!==k.uv||glKey.vpe!==k.vpe||glKey.sdpe!==k.sdpe||glKey.comb!==k.comb||glKey.Kb!==k.Kb||
+      glKey.colorBy!==k.colorBy||glKey.showVoxel!==k.showVoxel||glKey.showField!==k.showField||
+      glKey.autoScale!==k.autoScale||glKey.errThresh!==k.errThresh||glKey.rs!==k.rs||glKey.bs!==k.bs;
+    if(changed){
+      const nv=buildGLFills(F,rest,uv,fvox,resid,blendF,vpe,Kb,colorBy);
+      gl.bindBuffer(gl.ARRAY_BUFFER,glPosBuf);gl.bufferData(gl.ARRAY_BUFFER,_glPos.subarray(0,nv*2),gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER,glColBuf);gl.bufferData(gl.ARRAY_BUFFER,_glCol.subarray(0,nv*3),gl.DYNAMIC_DRAW);
+      glVerts=nv;
+      const wn=buildGLWire(F,uv);glWireN=wn/2;
+      gl.bindBuffer(gl.ARRAY_BUFFER,glWireBuf);gl.bufferData(gl.ARRAY_BUFFER,_glWire.subarray(0,wn),gl.DYNAMIC_DRAW);
+      glKey=k;
+    }
+    gl.useProgram(glProg);
+    gl.uniform4f(glLoc.fit,ox*f.dpr,oy*f.dpr,s*f.dpr,0);
+    gl.uniform3f(glLoc.vw,view.k,0,0);
+    gl.uniform2f(glLoc.vp,view.x*f.dpr,view.y*f.dpr);
+    gl.uniform2f(glLoc.res,glC.width,glC.height);
+    gl.uniform1f(glLoc.chk,0);   // the checker belongs to fine mode; uniforms persist per program
+    // fills
+    gl.uniform1f(glLoc.alpha,1.0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,glPosBuf);gl.enableVertexAttribArray(glLoc.p);
+    gl.vertexAttribPointer(glLoc.p,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,glColBuf);gl.enableVertexAttribArray(glLoc.c);
+    gl.vertexAttribPointer(glLoc.c,3,gl.FLOAT,false,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,glVerts);
+    // faint wireframe (constant color via a 1-vertex disabled color attr -> use vertexAttrib)
+    gl.disableVertexAttribArray(glLoc.c);gl.vertexAttrib3f(glLoc.c,0.71,0.78,0.86);
+    gl.uniform1f(glLoc.alpha,0.07);
+    gl.bindBuffer(gl.ARRAY_BUFFER,glWireBuf);gl.enableVertexAttribArray(glLoc.p);
+    gl.vertexAttribPointer(glLoc.p,2,gl.FLOAT,false,0,0);
+    gl.drawArrays(gl.LINES,0,glWireN);
+  }
+  // scaffold (air mesh) overlay — a distinct cool lattice around the chart (kept on 2d: air is small)
+  if(scaf){const aF=M.topo[fr.atopo].F, auv=fr.auv;
+    const AX=i=>ox+s*auv[2*i], AY=i=>oy-s*auv[2*i+1];
+    mctx.fillStyle="rgba(58,166,255,.045)";mctx.strokeStyle="rgba(90,170,225,.42)";mctx.lineWidth=LW(.5);
+    for(let t=0;t<aF.length;t+=3){const a=aF[t],b=aF[t+1],c=aF[t+2];
+      mctx.beginPath();mctx.moveTo(AX(a),AY(a));mctx.lineTo(AX(b),AY(b));mctx.lineTo(AX(c),AY(c));mctx.closePath();mctx.fill();mctx.stroke();}}
+  const be=boundaryEdges(F);
+  mctx.lineWidth=LW(1.6);mctx.strokeStyle="rgba(255,230,200,.85)";mctx.beginPath();
+  for(let i=0;i<be.length;i+=2){mctx.moveTo(X(be[i]),Y(be[i]));mctx.lineTo(X(be[i+1]),Y(be[i+1]));}mctx.stroke();
+  // candidate fan overlay when inspecting a step
+  if(inspect&&inspect.cand==null){
+    const st=M.steps[inspect.step]; const sel=st?st.selected:-1;
+    const drawSeam=(seam,style,w)=>{if(!seam||!seam.length)return;mctx.lineWidth=LW(w);mctx.strokeStyle=style;mctx.beginPath();
+      for(let i=0;i<seam.length;i+=4){mctx.moveTo(ox+s*seam[i],oy-s*seam[i+1]);mctx.lineTo(ox+s*seam[i+2],oy-s*seam[i+3]);}mctx.stroke();};
+    (st?st.cands:[]).forEach((c,i)=>{ if(!c||i===sel||!c.valid)return; drawSeam(c.seam,"rgba(120,135,150,.45)",1);});
+    (st?st.cands:[]).forEach((c,i)=>{ if(!c||i===sel||c.valid)return; drawSeam(c.seam,"rgba(255,90,60,.25)",1);});
+    if(sel>=0&&st.cands[sel]) drawSeam(st.cands[sel].seam,"var(--cool)",3);
+  } else if(inspect&&inspect.cand!=null){
+    // highlight the inspected candidate's own cut
+    const c=M.steps[inspect.step].cands[inspect.cand];
+    if(c&&c.seam&&c.seam.length){mctx.lineWidth=LW(3);mctx.strokeStyle=c.valid?"var(--cool)":"var(--hot)";mctx.beginPath();
+      for(let i=0;i<c.seam.length;i+=4){mctx.moveTo(ox+s*c.seam[i],oy-s*c.seam[i+1]);mctx.lineTo(ox+s*c.seam[i+2],oy-s*c.seam[i+3]);}mctx.stroke();}
+  }
+  // reason banner when the inspected candidate has no geometry of its own (drawn on the base-mesh fallback)
+  if(_candMsg){mctx.setTransform(f.dpr,0,0,f.dpr,0,0);
+    mctx.font="12px monospace";const tw=mctx.measureText(_candMsg).width;
+    mctx.fillStyle="rgba(20,24,30,.82)";mctx.fillRect(10,10,tw+18,24);
+    mctx.fillStyle="#ffb86b";mctx.fillText(_candMsg,19,26);}
+}
+// ---------- zoom + pan on the main view ----------
+const projPane=cx=>{const r=meshC.getBoundingClientRect();return (cx-r.left)<r.width/2?0:1;};   // 0=3D left, 1=UV right
+meshC.addEventListener("wheel",e=>{
+  if(fineMode&&M.done){e.preventDefault();                                  // fine: per-pane cursor-anchored zoom
+    const r=meshC.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+    const pi=mx<r.width/2?0:1,v=fview[pi],lx=mx-(pi?r.width/2:0);
+    const nk=Math.max(0.2,Math.min(60,v.k*Math.exp(-e.deltaY*0.0015))),ef=nk/v.k;
+    v.x=lx-ef*(lx-v.x);v.y=my-ef*(my-v.y);v.k=nk;drawFine();return;}
+  if(projMode&&M.done){e.preventDefault();                                  // project: per-pane cursor-anchored zoom
+    const r=meshC.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,v=pview[mx<r.width/2?0:1];
+    const nk=Math.max(0.2,Math.min(60,v.k*Math.exp(-e.deltaY*0.0015))),ef=nk/v.k;
+    v.x=mx-ef*(mx-v.x);v.y=my-ef*(my-v.y);v.k=nk;drawProject();return;}
+  e.preventDefault();
+  const r=meshC.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  const nk=Math.max(0.2,Math.min(40,view.k*Math.exp(-e.deltaY*0.0015))),ef=nk/view.k;
+  view.x=mx-ef*(mx-view.x);view.y=my-ef*(my-view.y);view.k=nk;drawMesh();},{passive:false});
+let mpan=null, pdrag=null, fdrag=null;
+meshC.addEventListener("pointerdown",e=>{
+  if(fineMode&&M.done){const pi=projPane(e.clientX);                        // fine: left=rotate(3D)/shift=pan, right=pan
+    fdrag={pi,x:e.clientX,y:e.clientY,rot:(pi===0&&!e.shiftKey)};meshC.setPointerCapture(e.pointerId);return;}
+  if(projMode&&M.done){const pi=projPane(e.clientX);                        // project: left=rotate(3D)/shift=pan, right=pan
+    if(pi===0){const r=meshC.getBoundingClientRect(),cx=e.clientX-r.left,cy=e.clientY-r.top;
+      if(focusArm){pdrag={pi,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,rect:true};projSelRect={x0:cx,y0:cy,x1:cx,y1:cy};meshC.setPointerCapture(e.pointerId);return;}   // box-select drag
+      if(probeArmed){placeProbe(cx,cy);probeArmed=false;updateProbeBtn();return;}   // armed: this click drops the probe
+      if(probe&&_pv&&_pv.scr){const L=gizmoL(),Qs=_pv.scr(probe.Q);let ax=-1,hd=13; // else grab a gizmo axis?
+        for(let a=0;a<3;a++){const ev=[0,0,0];ev[a]=1;const es=_pv.scr([probe.Q[0]+L*ev[0],probe.Q[1]+L*ev[1],probe.Q[2]+L*ev[2]]);
+          const d=distPtSeg(cx,cy,Qs,es);if(d<hd){hd=d;ax=a;}}
+        if(ax>=0){pdrag={pi,x:e.clientX,y:e.clientY,gizmo:ax};meshC.setPointerCapture(e.pointerId);return;}}}
+    pdrag={pi,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,rot:(pi===0&&!e.shiftKey)};meshC.setPointerCapture(e.pointerId);return;}   // else navigate normally
+  mpan=[e.clientX,e.clientY];meshC.setPointerCapture(e.pointerId);meshC.style.cursor="grabbing";});
+meshC.addEventListener("pointermove",e=>{
+  if(fdrag){const dx=e.clientX-fdrag.x,dy=e.clientY-fdrag.y;fdrag.x=e.clientX;fdrag.y=e.clientY;
+    if(fdrag.rot){fineRot[0]+=dy*.01;fineRot[1]+=dx*.01;}else{fview[fdrag.pi].x+=dx;fview[fdrag.pi].y+=dy;}
+    drawFine();return;}
+  if(pdrag){const dx=e.clientX-pdrag.x,dy=e.clientY-pdrag.y;pdrag.x=e.clientX;pdrag.y=e.clientY;
+    if(pdrag.rect){const r=meshC.getBoundingClientRect();projSelRect.x1=e.clientX-r.left;projSelRect.y1=e.clientY-r.top;drawProject();return;}
+    if(pdrag.gizmo!=null){ if(pdrag.gizmo>=0&&probe&&_pv&&_pv.scr){const a=pdrag.gizmo,ev=[0,0,0];ev[a]=1;const L=gizmoL();
+        const Qs=_pv.scr(probe.Q),es=_pv.scr([probe.Q[0]+L*ev[0],probe.Q[1]+L*ev[1],probe.Q[2]+L*ev[2]]);
+        const dex=es[0]-Qs[0],dey=es[1]-Qs[1],den=dex*dex+dey*dey||1,t=L*(dx*dex+dy*dey)/den;
+        probe.Q[a]+=t;drawProject();} return;}
+    if(pdrag.rot){projRot[0]+=dy*.01;projRot[1]+=dx*.01;} else {pview[pdrag.pi].x+=dx;pview[pdrag.pi].y+=dy;}
+    drawProject();return;}
+  if(!mpan)return;view.x+=e.clientX-mpan[0];view.y+=e.clientY-mpan[1];mpan=[e.clientX,e.clientY];drawMesh();});
+meshC.addEventListener("pointerup",e=>{
+  if(fdrag){fdrag=null;return;}
+  if(pdrag&&pdrag.rect){ if(projSelRect)focusBox(projSelRect); projSelRect=null;focusArm=false;const b=$("#focusbtn");if(b)b.classList.remove("on");mpan=null;pdrag=null;return; }   // finalize box-select
+  // a CLICK (no drag, not a gizmo grab / probe placement) in EITHER pane -> select nearest sample
+  if(pdrag&&pdrag.gizmo==null&&!probeArmed&&Math.hypot(e.clientX-pdrag.x0,e.clientY-pdrag.y0)<4){
+    const r=meshC.getBoundingClientRect(); selectSampleAt(e.clientX-r.left,e.clientY-r.top); }
+  mpan=null;pdrag=null;meshC.style.cursor="grab";});
+meshC.addEventListener("dblclick",e=>{
+  if(fineMode&&M.done){const pi=projPane(e.clientX);fview[pi]={k:1,x:0,y:0};if(pi===0)fineRot=[.5,.6];drawFine();return;}
+  if(projMode&&M.done){const pi=projPane(e.clientX);pview[pi]={k:1,x:0,y:0};if(pi===0){projRot=[.5,.6];projFocus=null;}drawProject();return;}view={k:1,x:0,y:0};drawMesh();});   // reset view (+ clear focus)
+$("#dispbtn").onclick=e=>{e.stopPropagation();$("#dispmenu").classList.toggle("open");};   // display dropdown
+addEventListener("click",e=>{const m=$("#dispmenu");if(m&&m.classList.contains("open")&&!e.target.closest(".dispwrap"))m.classList.remove("open");});  // close on outside click
+$("#scaf").onchange=e=>{showScaffold=e.target.checked;drawMesh();};        // scaffold overlay
+$("#field").onchange=e=>{showField=e.target.checked;renderAll();};         // mesh at trilinear-field UVs
+$("#voxel").onchange=e=>{showVoxel=e.target.checked;renderAll();};         // color by sample voxel
+$("#voxgrid").onchange=e=>{showVoxGrid=e.target.checked;drawInset();};     // 3D voxel-grid wireframe
+$("#cutplanes").onchange=e=>{showCutPlanes=e.target.checked;drawInset();}; // 3D genus/seam cut planes
+$("#fsamples").onchange=e=>{showSamples=e.target.checked;drawInset();};   // actual field samples
+$("#colorby").onchange=e=>{colorBy=e.target.value;renderAll();};           // residual-term / uvgrad / w=0 coloring
+$("#uvgthr").oninput=e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&v>=1){uvgradThr=v;if(colorBy==="wzero")renderAll();}}; // w=0 cutoff
+$("#autoscale").onchange=e=>{autoScale=e.target.checked;renderAll();};     // per-frame vs fixed scale
+$("#errthresh").oninput=e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&v>0){errThresh=v;renderAll();}}; // fixed red threshold
+$("#projmode").onchange=e=>{projMode=e.target.checked;
+  if(projMode){setFineMode(false);inspect=null;playhead=Math.max(0,M.frames.length-1);setRTab("error");}
+  else{stopProjAnim();setRTab("timeline");}renderAll();};   // off-surface field-projection mode
+// FINE mode is a primary mode like project, and the two claim the same stage + panes, so they interlock.
+function setFineMode(on){ fineMode=on; const c=$("#finemode"); if(c)c.checked=on; }
+$("#finemode").onchange=e=>{fineMode=e.target.checked;
+  if(fineMode){projMode=false;$("#projmode").checked=false;stopProjAnim();inspect=null;M.bigView=null;setRTab("timeline");}
+  renderAll();};
+$("#finelevel").onchange=e=>{fineLevel=e.target.value;if(fineMode&&M.done)drawFine();};
+$("#finecolor").onchange=e=>{fineColor=e.target.value;if(fineMode&&M.done)drawFine();};
+$("#finedraw").onchange=e=>{fineDraw=e.target.value;if(fineMode&&M.done)drawFine();};
+$("#scatter").onchange=e=>{scatterMode=e.target.value;selSample=null;updateMirrorBtn();if(projMode&&M.done)drawProject();};
+$("#tabTL").onclick=()=>setRTab("timeline");
+$("#tabERR").onclick=()=>setRTab("error");
+$("#tabMEM").onclick=()=>setRTab("memory");
+$("#projoff").oninput=e=>{stopProjAnim();projOffset=parseFloat(e.target.value)||0;if(projMode&&M.done)drawProject();};   // manual offset (stops anim)
+// debug-mode controls
+$("#dbggate").onchange=e=>{dbgGate=e.target.value;if(projMode&&M.done)drawProject();};
+$("#dbgfield").onchange=e=>{dbgField=e.target.value;if(projMode&&M.done)drawProject();};
+$("#dbgcolor").onchange=e=>{dbgColorBy=e.target.value;if(projMode&&M.done)drawProject();};
+// probe button: 3 states — no probe -> "🎯 probe" (click to arm); armed -> "click view…"; probe present -> "✕ probe" (remove).
+function updateProbeBtn(){ const b=$("#probebtn"); if(!b)return;
+  if(probe){b.textContent="✕ probe";b.classList.add("on");b.title="remove the probe";}
+  else if(probeArmed){b.textContent="click view…";b.classList.add("on");b.title="click in the 3D view to drop the probe";}
+  else{b.textContent="🎯 probe";b.classList.remove("on");b.title="add a debug probe: click, then click in the 3D view; drag the gizmo to move it";} }
+$("#probebtn").onclick=()=>{ if(probe){probe=null;probeArmed=false;} else {probeArmed=!probeArmed;} updateProbeBtn(); if(projMode&&M.done)drawProject(); };
+// sample selection: resolve the currently-selected {ci,t} to the live {rc,sp}; pick nearest sample to a click.
+function findSel(){ if(!selSample||!_pv)return null;
+  for(const rc of _pv.ready)if(rc.ci===selSample.ci)for(const sp of (rc.samp||[]))if(sp.id===selSample.id)return {rc,sp}; return null; }
+function selectSampleAt(cx,cy){ if(!_pv)return; let best=null,bd=9*9;   // 9px pick radius; empty click deselects
+  const uvPane=cx>_pv.midX;                                              // right pane = UV/atlas, left = 3D
+  for(const rc of _pv.ready)for(const sp of (rc.samp||[])){
+    let dd; if(uvPane){ if(!_pv.uvScr)continue; const a=_pv.uvScr(sp.puv),b=_pv.uvScr(sp.ruv);   // pick either the read or real dot
+      dd=Math.min((a[0]-cx)**2+(a[1]-cy)**2,(b[0]-cx)**2+(b[1]-cy)**2); }
+    else { const q=_pv.scr(sp.Rp); dd=(q[0]-cx)**2+(q[1]-cy)**2; }
+    if(dd<bd){bd=dd;best={ci:rc.ci,id:sp.id};} }
+  selSample=best; updateMirrorBtn(); drawProject(); }
+function updateMirrorBtn(){ const b=$("#mirrorbtn"); if(b)b.style.display=selSample?"inline-block":"none"; }
+$("#mirrorbtn").onclick=()=>{ const s=findSel(); if(s){probe={rc:s.rc,Q:s.sp.P.slice()};probeArmed=false;updateProbeBtn();drawProject();} };
+// drag a mode panel by its header (they're floating overlays — let the user move them off the content).
+["#projpanel","#finepanel"].forEach(sel=>{ const pan=$(sel),hd=pan&&pan.querySelector(".hd"); if(!hd)return; let d=null;
+  hd.addEventListener("pointerdown",e=>{const cs=getComputedStyle(pan);
+    d={sx:e.clientX,sy:e.clientY,l:parseFloat(cs.left)||0,t:parseFloat(cs.top)||0};hd.setPointerCapture(e.pointerId);e.preventDefault();});
+  hd.addEventListener("pointermove",e=>{if(!d)return;pan.style.left=(d.l+e.clientX-d.sx)+"px";pan.style.top=(d.t+e.clientY-d.sy)+"px";pan.style.right="auto";});
+  hd.addEventListener("pointerup",()=>{d=null;}); });
+$("#cellvis").onchange=e=>{cellVis=e.target.checked;if(projMode&&M.done)drawProject();};
+$("#filledgeo").onchange=e=>{filledGeo=e.target.checked;if(projMode&&M.done)drawProject();};
+$("#sdfvis").onchange=e=>{sdfVis=e.target.value;if(projMode&&M.done)drawProject();};
+$("#sdfiter").onchange=e=>{sdfIter=e.target.checked;$("#sdfitersub").classList.toggle("on",sdfIter);if(projMode&&M.done)drawProject();};
+$("#sdfdistol").oninput=e=>{sdfDisTol=parseFloat(e.target.value)||0.25;if(sdfIter&&projMode&&M.done)drawProject();};
+$("#sdfitera").oninput=e=>{sdfIterA=parseFloat(e.target.value)||0.5;if(sdfIter&&projMode&&M.done)drawProject();};
+$("#sdfitern").oninput=e=>{sdfIterN=parseInt(e.target.value)||8;if(sdfIter&&projMode&&M.done)drawProject();};
+$("#newton").onchange=e=>{newtRef=e.target.checked;$("#newtonsub").classList.toggle("on",newtRef);if(projMode&&M.done)drawProject();};
+$("#newteps").oninput=e=>{newtThresh=parseFloat(e.target.value)||0.01;if(newtRef&&projMode&&M.done)drawProject();};
+$("#newtit").oninput=e=>{newtIterN=parseInt(e.target.value)||8;if(newtRef&&projMode&&M.done)drawProject();};
+$("#newtres").onchange=e=>{newtRes=parseInt(e.target.value)||1024;if(newtRef&&projMode&&M.done)drawProject();};   // res change -> surfTex rebuilds on next refine
+$("#sampdraw").onchange=e=>{sampDraw=e.target.value;if(projMode&&M.done)drawProject();};
+$("#focusbtn").onclick=()=>{focusArm=!focusArm;$("#focusbtn").classList.toggle("on",focusArm);};
+// finalize a box-select in the 3D pane: verts whose projection falls in the rect -> new pivot + fit radius.
+function focusBox(r){ if(!_pv||!_pv.ready)return; const xa=Math.min(r.x0,r.x1),xb=Math.max(r.x0,r.x1),ya=Math.min(r.y0,r.y1),yb=Math.max(r.y0,r.y1);
+  let sx=0,sy=0,sz=0,n=0; const pts=[];
+  for(const rc of _pv.ready){const rest=rc.topo.rest; for(let i=0;i<rest.length;i+=3){const p=[rest[i],rest[i+1],rest[i+2]],q=_pv.scr(p);
+    if(q[0]>=xa&&q[0]<=xb&&q[1]>=ya&&q[1]<=yb){sx+=p[0];sy+=p[1];sz+=p[2];++n;pts.push(p);}}}
+  if(!n)return; const piv=[sx/n,sy/n,sz/n]; let rad=0; for(const p of pts){const d=Math.hypot(p[0]-piv[0],p[1]-piv[1],p[2]-piv[2]);if(d>rad)rad=d;}
+  projFocus={pivot:piv,radius:Math.max(rad,1e-6)}; pview[0]={k:1,x:0,y:0}; drawProject(); }
+function placeProbe(cx,cy){ if(!_pv)return; const {p3,X3,Y3,kx,tx,ty,ready}=_pv; let best=null,bd=1e30;
+  const scr=w=>{const s=p3(w[0],w[1],w[2]);return [tx+kx*X3(s),ty+kx*Y3(s)];};
+  for(const rc of ready)for(const sp of (rc.samp||[])){const q=scr(sp.C),dd=(q[0]-cx)**2+(q[1]-cy)**2;if(dd<bd){bd=dd;best={rc,sp};}}
+  if(!best||bd>60*60)return; const {rc,sp}=best,t=sp.t,nrm=rc.fld.nrm,vw=rc.proj?1/rc.proj.s:0;
+  const Q=[sp.C[0]+0.5*vw*nrm[3*t], sp.C[1]+0.5*vw*nrm[3*t+1], sp.C[2]+0.5*vw*nrm[3*t+2]];
+  probe={rc,Q}; updateProbeBtn(); drawProject(); }
+// cosine offset animation: offset(t) = amp·cos(2π·freq·t), oscillating the samples ±amp off-surface
+function projTick(){ if(!projAnim||!projMode||!M.done){_projRAF=null;return;}
+  const t=(performance.now()-_projT0)/1000; projOffset=projAmp*Math.cos(2*Math.PI*projFreq*t);
+  const sl=$("#projoff"); if(sl)sl.value=Math.round(projOffset); drawProject(); _projRAF=requestAnimationFrame(projTick); }
+function stopProjAnim(){ projAnim=false; _projRAF=null; const b=$("#projanim"); if(b){b.textContent="▶ animate";b.classList.remove("on");} }
+$("#projanim").onclick=e=>{ projAnim=!projAnim; e.target.textContent=projAnim?"⏸ pause":"▶ animate"; e.target.classList.toggle("on",projAnim);
+  if(projAnim){_projT0=performance.now(); if(!_projRAF)_projRAF=requestAnimationFrame(projTick);} else _projRAF=null; };
+function zoomPane(p,dir){ const r=meshC.getBoundingClientRect(),my=r.height*0.5;
+  const fine=fineMode&&M.done, v=fine?fview[p]:pview[p];
+  const mx=fine?r.width*0.25:(p===0?r.width*0.25:r.width*0.75);
+  const nk=Math.max(0.2,Math.min(60,v.k*(dir>0?1.3:1/1.3))),ef=nk/v.k;
+  v.x=mx-ef*(mx-v.x); v.y=my-ef*(my-v.y); v.k=nk; if(fine)drawFine(); else drawProject(); }
+$("#zLp").onclick=()=>zoomPane(0,1); $("#zLm").onclick=()=>zoomPane(0,-1);
+$("#zRp").onclick=()=>zoomPane(1,1); $("#zRm").onclick=()=>zoomPane(1,-1);
+$("#projamp").oninput=e=>{const v=parseFloat(e.target.value); if(isFinite(v))projAmp=Math.max(0,Math.min(100,v));};
+$("#projfreq").oninput=e=>{const v=parseFloat(e.target.value); if(isFinite(v)&&v>0)projFreq=v;};
+
+// ---------- 3D rest inset (orthographic, drag to rotate, scroll to zoom) ----------
+const insC=$("#inset"), ictx=insC.getContext("2d"), insBox=$("#insetbox"), insGrip=$("#insetgrip"), insZoomBtn=$("#insetzoom");
+let rot=[.5,.6], drag=null, moved=0, insSize=150, insSaved=150, insMax=false;
+let insView={k:1,x:0,y:0};    // inset zoom (k) + pan (x,y) in CSS px, applied ON TOP of the cached rest fit
+let insPan=false;             // this drag pans (shift held) instead of rotating
+let _insCache=null;   // {sig,P,o,sc,zmn,zmx} — projected rest verts + depth range, keyed (tid,rot,S)
+const insGLC=$("#insetgl");
+let IGL=null,iProg=null,iPos=null,iCol=null,iUV=null,iLoc={},_iPos=null,_iCol=null,_iUV=null;
+function initInsetGL(){
+  if(IGL!==null)return IGL;
+  const o={antialias:true,premultipliedAlpha:false,alpha:true,preserveDrawingBuffer:true,depth:true};
+  IGL=insGLC.getContext("webgl",o)||insGLC.getContext("experimental-webgl",o);
+  if(!IGL){console.warn("WebGL unavailable — inset fills disabled");return null;}
+  const vs=`attribute vec3 p;attribute vec3 c;attribute vec2 uv;uniform vec2 res;varying vec3 vc;varying vec2 vuv;void main(){
+    gl_Position=vec4(2.0*p.x/res.x-1.0, 1.0-2.0*p.y/res.y, p.z, 1.0); vc=c; vuv=uv;}`;
+  const fs=`precision mediump float;varying vec3 vc;varying vec2 vuv;uniform float checkerN;void main(){
+    if(checkerN>0.0){
+      vec2 uvc=vuv*checkerN;
+      float chk=mod(floor(uvc.x)+floor(uvc.y),2.0);
+      vec3 base= chk>0.5 ? vec3(0.94,0.94,0.97) : vec3(0.13,0.15,0.21);      // checker: cell SIZE on the surface = density
+      vec2 fr=fract(uvc); vec2 dd=min(fr,1.0-fr);                            // distance to nearest cell edge
+      float line=smoothstep(0.06,0.0,min(dd.x,dd.y));                       // UV grid lines (flow with the map)
+      float fine=smoothstep(0.5,0.0,min(dd.x,dd.y))*0.12;                   // faint fine shading toward cell centers
+      vec3 col=mix(base-fine, vec3(0.20,0.72,1.0), line);                   // cyan grid over the checker
+      gl_FragColor=vec4(mix(col, vc, 0.14),1.0);                            // faint SD/blend tint underneath
+    } else gl_FragColor=vec4(vc,1.0);}`;
+  const mk=(t,src)=>{const s=IGL.createShader(t);IGL.shaderSource(s,src);IGL.compileShader(s);
+    if(!IGL.getShaderParameter(s,IGL.COMPILE_STATUS))console.error(IGL.getShaderInfoLog(s));return s;};
+  iProg=IGL.createProgram();IGL.attachShader(iProg,mk(IGL.VERTEX_SHADER,vs));
+  IGL.attachShader(iProg,mk(IGL.FRAGMENT_SHADER,fs));IGL.linkProgram(iProg);
+  iLoc={p:IGL.getAttribLocation(iProg,"p"),c:IGL.getAttribLocation(iProg,"c"),uv:IGL.getAttribLocation(iProg,"uv"),
+        res:IGL.getUniformLocation(iProg,"res"),checkerN:IGL.getUniformLocation(iProg,"checkerN")};
+  iPos=IGL.createBuffer();iCol=IGL.createBuffer();iUV=IGL.createBuffer();
+  IGL.enable(IGL.DEPTH_TEST);IGL.depthFunc(IGL.LEQUAL);
+  return IGL;}
+function setInset(px){const r=$(".stage").getBoundingClientRect(), prev=insSize;
+  insSize=Math.max(110, Math.min(px, Math.max(110, Math.min(r.width-24, r.height-64))));
+  const g=insSize/prev; insView.x*=g; insView.y*=g;
+  insBox.style.width=insBox.style.height=insSize+"px"; drawInset();}
+function maxInset(){
+  if(insMax){insMax=false; setInset(insSaved);}
+  else{insMax=true; insSaved=insSize; setInset(1e9);}}   // setInset clamps to the stage
+insBox.addEventListener("wheel",e=>{e.preventDefault();
+  const r=insBox.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  const nk=Math.max(0.25,Math.min(40,insView.k*Math.exp(-e.deltaY*0.0015))),ef=nk/insView.k;
+  insView.x=mx-ef*(mx-insView.x); insView.y=my-ef*(my-insView.y); insView.k=nk; drawInset();},{passive:false});
+// zoom readout doubles as the reset-to-fit control (hidden while the view IS the fit)
+insZoomBtn.onclick=e=>{e.stopPropagation(); insView={k:1,x:0,y:0}; drawInset();};
+function syncInsZoom(){const off=insView.k!==1||insView.x!==0||insView.y!==0;
+  insZoomBtn.style.display=off?"block":"none";
+  insZoomBtn.textContent=insView.k.toFixed(insView.k<10?2:1)+"×";}
+// left-drag rotates; MIDDLE-drag (or shift-drag) pans. A near-stationary LEFT press is a click -> toggle maximize.
+insBox.addEventListener("pointerdown",e=>{if(e.target===insGrip||e.target===insZoomBtn)return;
+  if(e.button===1)e.preventDefault();                              // kill the middle-click autoscroll/paste default
+  drag=[e.clientX,e.clientY]; moved=0; insPan=e.button===1||e.shiftKey; insBox.setPointerCapture(e.pointerId);});
+insBox.addEventListener("pointermove",e=>{if(!drag)return;
+  moved+=Math.abs(e.clientX-drag[0])+Math.abs(e.clientY-drag[1]);
+  if(insPan){insView.x+=e.clientX-drag[0]; insView.y+=e.clientY-drag[1];}
+  else{rot[0]+=(e.clientY-drag[1])*.01; rot[1]+=(e.clientX-drag[0])*.01;}
+  drag=[e.clientX,e.clientY]; drawInset();});
+insBox.addEventListener("pointerup",e=>{const wasDrag=drag&&moved>6; drag=null; insPan=false;
+  if(!wasDrag&&e.button===0&&e.target!==insGrip&&e.target!==insZoomBtn)maxInset();});   // middle-click must NOT maximize
+insBox.addEventListener("auxclick",e=>{if(e.button===1)e.preventDefault();});
+// drag the bottom-left grip to resize (anchored top-right, so left/down grows it)
+let rsz=null;
+insGrip.addEventListener("pointerdown",e=>{e.stopPropagation(); rsz=[e.clientX,e.clientY,insSize]; insGrip.setPointerCapture(e.pointerId);});
+insGrip.addEventListener("pointermove",e=>{if(!rsz)return; insMax=false;
+  setInset(rsz[2]+Math.max(rsz[0]-e.clientX, e.clientY-rsz[1])); insSaved=insSize;});
+insGrip.addEventListener("pointerup",()=>rsz=null);
+function drawInset(){
+  const dpr=devicePixelRatio||1, S=insSize;
+  syncInsZoom();
+  insC.width=S*dpr;insC.height=S*dpr;ictx.setTransform(dpr,0,0,dpr,0,0);ictx.clearRect(0,0,S,S);
+  const igl=initInsetGL();
+  if(igl){insGLC.width=S*dpr;insGLC.height=S*dpr;igl.viewport(0,0,insGLC.width,insGLC.height);
+    igl.clearColor(0,0,0,0);igl.clear(igl.COLOR_BUFFER_BIT|igl.DEPTH_BUFFER_BIT);}
+  let topo,uv,vpe=null,Kb=null,tid=null,Uc=null,sdpe=null,comb=null;   // sdpe/comb: REAL streamed SD + Combined
+  if(inspect&&inspect.cand!=null){const c=M.steps[inspect.step].cands[inspect.cand];
+    if(c&&c.iters&&c.iters.length){const fr=c.iters[Math.min(playhead,c.iters.length-1)];tid=fr.topo;uv=fr.uv;vpe=fr.vpe;Kb=fr.K;Uc=fr.U;sdpe=fr.sdpe;comb=fr.comb;}
+    else if(c){tid=c.topo;uv=c.uv;vpe=c.vpe;Kb=c.K;Uc=c.U;sdpe=c.sdpe;comb=c.comb;}}
+  else{const fr=M.frames[playhead];if(fr){tid=fr.topo;uv=fr.uv;vpe=fr.vpe;Kb=fr.K;Uc=fr.U;sdpe=fr.sdpe;comb=fr.comb;}}
+  topo=tid!=null?M.topo[tid]:null;
+  if(!topo)return;const rest=topo.rest,F=topo.F;
+  if(showField){const f=fieldUVof(tid,Uc); if(f){uv=f;vpe=null;sdpe=null;comb=null;}}   // color by field SD when on
+  const fvox = showVoxel && M.field[tid] ? voxIds(M.field[tid]) : null;   // per-tri voxel id (alt coloring)
+  // REAL (streamed) energies first: vol=vpe, sd=sdpe, blend=comb — displayed verbatim, never re-derived.
+  const realF = (!showVoxel && !showField && isReal(colorBy)) ? realField(colorBy,vpe,sdpe,comb) : null;
+  const resid = showVoxel ? null
+    : realF ? realF                                                    // REAL streamed SD / Vol / Combined
+    : colorBy==="wzero" ? wzeroField(tid)
+    : colorBy==="uvgrad" ? uvgradField(tid,uv,"uvgrad")
+    : colorBy==="density" ? densityField(tid,uv)
+    : isResid(colorBy) ? residualField(tid,Uc,colorBy) : null;         // ARTIFICIAL: re-derived residual / uvgrad / density
+  // Fallback ONLY when the real Combined wasn't streamed for this frame (air pass / legacy log): client-side blend.
+  const blendF = (!realF && !showVoxel && colorBy==="blend" && M.meta && M.meta.dim) ? blendField(F,rest,uv,vpe,Kb) : null;
+  const sa=Math.sin(rot[0]),ca=Math.cos(rot[0]),sb=Math.sin(rot[1]),cb=Math.cos(rot[1]);
+  const n=rest.length/3;
+  let _cc=null;
+  const centroid=()=>{if(_cc)return _cc;let cx=0,cy=0,cz=0;for(let i=0;i<rest.length;i+=3){cx+=rest[i];cy+=rest[i+1];cz+=rest[i+2];}return _cc=[cx/n,cy/n,cz/n];};
+  const proj3=(px,py,pz)=>{const c=centroid();let x=px-c[0],y=py-c[1],z=pz-c[2];   // project (mesh + grid)
+    let x1=cb*x+sb*z,z1=-sb*x+cb*z,y1=ca*y-sa*z1,z2=sa*y+ca*z1;return [x1,y1,z2];};
+  const insSig=tid+"|"+rot[0]+"|"+rot[1]+"|"+S;
+  let P,o,sc,zmn,zmx;
+  if(_insCache&&_insCache.sig===insSig){P=_insCache.P;o=_insCache.o;sc=_insCache.sc;zmn=_insCache.zmn;zmx=_insCache.zmx;}
+  else{
+    P=[];let mn=1e30,mx=-1e30,zn=1e30,zx=-1e30;
+    for(let i=0;i<n;i++){const p=proj3(rest[3*i],rest[3*i+1],rest[3*i+2]);P.push(p);
+      for(const cc of[p[0],p[1]]){if(cc<mn)mn=cc;if(cc>mx)mx=cc;} if(p[2]<zn)zn=p[2];if(p[2]>zx)zx=p[2];}
+    sc=S*0.8/((mx-mn)||1);o=S/2;zmn=zn;zmx=zx;
+    _insCache={sig:insSig,P,o,sc,zmn,zmx};
+  }
+  const ox=insView.x+insView.k*o, oy=insView.y+insView.k*o; sc*=insView.k;
+  let checkerN=0;
+  if(colorBy==="uvcheck"&&uv){let umn=1e30,umx=-1e30,vmn=1e30,vmx=-1e30;
+    for(let i=0;i<uv.length;i+=2){const U=uv[i],V=uv[i+1];if(U<umn)umn=U;if(U>umx)umx=U;if(V<vmn)vmn=V;if(V>vmx)vmx=V;}
+    const diag=Math.hypot(umx-umn,vmx-vmn)||1; checkerN=26/diag;}
+  if(igl){const nT=F.length/3; _iPos=_grow(_iPos,nT*9); _iCol=_grow(_iCol,nT*9); _iUV=_grow(_iUV,nT*6);
+    const pos=_iPos,col=_iCol,uvb=_iUV,rgb=[0,0,0],zr=(zmx-zmn)||1;
+    for(let i=0;i<nT;i++){const t=3*i,a=F[t],b=F[t+1],c=F[t+2];
+      if(fvox)voxColorRGB(fvox[i],rgb,0);
+      else if(resid)residRGB(resid,i,rgb,0);
+      else if(blendF)errColorRGB(blendF.val[i],blendF.scale,rgb,0);
+      else{const sd=uv?sdTri([rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],
+          [rest[3*c],rest[3*c+1],rest[3*c+2]],[uv[2*a],uv[2*a+1]],[uv[2*b],uv[2*b+1]],[uv[2*c],uv[2*c+1]]):4;
+        triColorRGB(sd,colorBy==="sd"?null:(vpe?vpe[i]:null),Kb,rgb,0);}
+      const idx=[a,b,c];
+      for(let k=0;k<3;k++){const vi=idx[k],po=9*i+3*k,uo=6*i+2*k;
+        pos[po]=ox+sc*P[vi][0]; pos[po+1]=oy-sc*P[vi][1]; pos[po+2]=(zmx-P[vi][2])/zr*2-1;
+        col[po]=rgb[0];col[po+1]=rgb[1];col[po+2]=rgb[2];
+        uvb[uo]=uv?uv[2*vi]:0; uvb[uo+1]=uv?uv[2*vi+1]:0;}}
+    igl.useProgram(iProg);
+    igl.bindBuffer(igl.ARRAY_BUFFER,iPos);igl.bufferData(igl.ARRAY_BUFFER,pos.subarray(0,nT*9),igl.DYNAMIC_DRAW);
+    igl.enableVertexAttribArray(iLoc.p);igl.vertexAttribPointer(iLoc.p,3,igl.FLOAT,false,0,0);
+    igl.bindBuffer(igl.ARRAY_BUFFER,iCol);igl.bufferData(igl.ARRAY_BUFFER,col.subarray(0,nT*9),igl.DYNAMIC_DRAW);
+    igl.enableVertexAttribArray(iLoc.c);igl.vertexAttribPointer(iLoc.c,3,igl.FLOAT,false,0,0);
+    igl.bindBuffer(igl.ARRAY_BUFFER,iUV);igl.bufferData(igl.ARRAY_BUFFER,uvb.subarray(0,nT*6),igl.DYNAMIC_DRAW);
+    igl.enableVertexAttribArray(iLoc.uv);igl.vertexAttribPointer(iLoc.uv,2,igl.FLOAT,false,0,0);
+    igl.uniform2f(iLoc.res,S,S); igl.uniform1f(iLoc.checkerN,checkerN);
+    igl.drawArrays(igl.TRIANGLES,0,nT*3);}
+  if(inspect&&inspect.cand!=null){const cc=M.steps[inspect.step]&&M.steps[inspect.step].cands[inspect.cand];
+    if(cc&&cc.cutpath){const cp=cc.cutpath, pr=(x,y,z)=>{const p=proj3(x,y,z);return[ox+sc*p[0],oy-sc*p[1]];};
+      ictx.lineJoin="round";
+      const quads=(arr,fill,stroke,lw)=>{for(const q of (arr||[])){
+        const a=pr(q[0],q[1],q[2]),b=pr(q[3],q[4],q[5]),c2=pr(q[6],q[7],q[8]),e2=pr(q[9],q[10],q[11]);
+        ictx.fillStyle=fill;ictx.strokeStyle=stroke;ictx.lineWidth=lw;
+        ictx.beginPath();ictx.moveTo(a[0],a[1]);ictx.lineTo(b[0],b[1]);ictx.lineTo(c2[0],c2[1]);ictx.lineTo(e2[0],e2[1]);ictx.closePath();ictx.fill();ictx.stroke();}};
+      quads(cp.faces,"rgba(95,205,255,.11)","rgba(95,205,255,.38)",.6);
+      quads(cp.membrane,"rgba(255,170,40,.15)","rgba(255,170,40,.62)",.9);
+      const drawSegs=(segs,style,w)=>{if(!segs)return;ictx.strokeStyle=style;ictx.lineWidth=w;ictx.beginPath();
+        for(const s of segs){const a=pr(s[0],s[1],s[2]),b=pr(s[3],s[4],s[5]);ictx.moveTo(a[0],a[1]);ictx.lineTo(b[0],b[1]);}ictx.stroke();};
+      drawSegs(cp.connector,"rgba(0,0,0,.5)",3.4); drawSegs(cp.connector,"rgba(73,255,138,.97)",2.0);   // boundary connection (green)
+      drawSegs(cp.growth,"rgba(0,0,0,.5)",3.8);    drawSegs(cp.growth,"rgba(255,64,205,.98)",2.4);       // growth arc/ridge (magenta)
+    }}
+  if(colorBy==="uvcheck"){const be=boundaryEdges(F);
+    ictx.lineJoin="round";
+    ictx.strokeStyle="rgba(0,0,0,.55)";ictx.lineWidth=3.2;ictx.beginPath();
+    for(let i=0;i<be.length;i+=2){const p0=P[be[i]],p1=P[be[i+1]];ictx.moveTo(ox+sc*p0[0],oy-sc*p0[1]);ictx.lineTo(ox+sc*p1[0],oy-sc*p1[1]);}ictx.stroke();
+    ictx.strokeStyle="rgba(255,170,30,.98)";ictx.lineWidth=1.7;ictx.beginPath();
+    for(let i=0;i<be.length;i+=2){const p0=P[be[i]],p1=P[be[i+1]];ictx.moveTo(ox+sc*p0[0],oy-sc*p0[1]);ictx.lineTo(ox+sc*p1[0],oy-sc*p1[1]);}ictx.stroke();}
+  // voxel grid wireframe overlay — subtle cool lattice on the 2d layer (few lines, cheap), same camera/scale
+  if(showVoxGrid){const segs=voxGridSegs(tid);
+    if(segs){ictx.strokeStyle="rgba(90,170,225,.28)";ictx.lineWidth=.5;ictx.beginPath();
+      for(let i=0;i<segs.length;i+=6){const p0=proj3(segs[i],segs[i+1],segs[i+2]),p1=proj3(segs[i+3],segs[i+4],segs[i+5]);
+        ictx.moveTo(ox+sc*p0[0],oy-sc*p0[1]);ictx.lineTo(ox+sc*p1[0],oy-sc*p1[1]);}ictx.stroke();}}
+  if(showCutPlanes){const fldc=tid!=null?M.field[tid]:null;
+    if(fldc&&fldc.cuts&&fldc.cuts.length){const cu=fldc.cuts;
+      ictx.fillStyle="rgba(37,208,208,.20)";ictx.strokeStyle="rgba(37,208,208,.92)";ictx.lineWidth=1;
+      for(let i=0;i+11<cu.length;i+=12){
+        const q0=proj3(cu[i],cu[i+1],cu[i+2]),q1=proj3(cu[i+3],cu[i+4],cu[i+5]),
+              q2=proj3(cu[i+6],cu[i+7],cu[i+8]),q3=proj3(cu[i+9],cu[i+10],cu[i+11]);
+        ictx.beginPath();ictx.moveTo(ox+sc*q0[0],oy-sc*q0[1]);ictx.lineTo(ox+sc*q1[0],oy-sc*q1[1]);
+        ictx.lineTo(ox+sc*q2[0],oy-sc*q2[1]);ictx.lineTo(ox+sc*q3[0],oy-sc*q3[1]);ictx.closePath();
+        ictx.fill();ictx.stroke();}
+      ictx.fillStyle="rgba(37,208,208,.85)";ictx.font="9px ui-monospace,monospace";
+      ictx.fillText((cu.length/12|0)+" cut faces",6,24);}
+    else{
+      ictx.fillStyle="rgba(37,208,208,.55)";ictx.font="9px ui-monospace,monospace";
+      ictx.fillText(fldc?"no cut faces recorded @ this chart":"no field snapshot @ this frame",6,24);}}
+  if(showSamples){const sp=M.samples&&M.samples[tid];
+    if(sp&&sp.pos){ictx.fillStyle="rgba(255,70,215,.9)";
+      for(let i=0;i<sp.pos.length;i+=3){const p=proj3(sp.pos[i],sp.pos[i+1],sp.pos[i+2]);
+        ictx.fillRect(ox+sc*p[0]-.9,oy-sc*p[1]-.9,1.8,1.8);}
+      ictx.fillStyle="rgba(255,70,215,.8)";ictx.font="9px ui-monospace,monospace";
+      ictx.fillText((sp.pos.length/3)+" samples",6,12);}}
+}
+
+// ---------- energy ribbon ----------
+const ec=$("#ec"),ectx=ec.getContext("2d");
+function drawEnergy(){
+  const f=fit(ec);ectx.setTransform(f.dpr,0,0,f.dpr,0,0);ectx.clearRect(0,0,f.w,f.h);
+  const candMode=!!(inspect&&inspect.cand!=null);
+  { const lg=$("#cutlegend"); if(lg) lg.style.display=candMode?"block":"none"; }
+  $("#ribbon .lbl").textContent=candMode
+    ?`candidate ${inspect.cand} · probe convergence (JOULE · iteration)`
+    :"JOULE distortion · global iteration";
+  const FR=curFrames();const n=FR.length;if(!n)return;
+  let mn=1e30,mx=-1e30;for(const fr of FR){const v=fr.joule;if(isFinite(v)){if(v<mn)mn=v;if(v>mx)mx=v;}}
+  if(mx<=mn)mx=mn+1;const pad=14,W=f.w,H=f.h;
+  const X=i=>pad+(W-2*pad)*(n<2?0:i/(n-1)), Y=v=>H-22-(H-34)*((v-mn)/(mx-mn));
+  if(!candMode){   // boundaries: mesh changes (solid) and phase changes (dashed), main timeline only
+    let lastLabelX=-1e9;
+    ectx.lineWidth=1;
+    FR.forEach((fr,i)=>{
+      if(!i)return;
+      const meshChanged=fr.topo!==FR[i-1].topo, phaseChanged=fr.track!==FR[i-1].track;
+      if(!meshChanged&&!phaseChanged)return;
+      const x=X(i);
+      ectx.strokeStyle=meshChanged?"rgba(255,90,60,.55)":"rgba(150,170,200,.35)";
+      ectx.setLineDash(meshChanged?[]:[3,3]);
+      ectx.beginPath();ectx.moveTo(x,14);ectx.lineTo(x,H-22);ectx.stroke();
+      ectx.setLineDash([]);
+      if(phaseChanged&&x-lastLabelX>42){          // labels only on phase changes, and only when they fit
+        ectx.save();ectx.fillStyle="var(--muted)";ectx.font="9px var(--mono)";
+        ectx.translate(x+2,16);ectx.fillText(fr.track,0,0);ectx.restore();
+        lastLabelX=x;
+      }
+    });}
+  ectx.strokeStyle=candMode?"var(--warn)":"var(--cool)";ectx.lineWidth=1.6;ectx.beginPath();
+  FR.forEach((fr,i)=>{const x=X(i),y=Y(fr.joule);i?ectx.lineTo(x,y):ectx.moveTo(x,y);});ectx.stroke();
+  // playhead
+  const px=X(playhead);ectx.strokeStyle="var(--warn)";ectx.lineWidth=1.5;
+  ectx.beginPath();ectx.moveTo(px,10);ectx.lineTo(px,H-18);ectx.stroke();
+  ectx.fillStyle="var(--warn)";ectx.fillRect(px-3,8,6,4);
+  ectx.fillStyle="var(--muted)";ectx.font="10px var(--mono)";
+  ectx.fillText(mx.toFixed(4),W-pad-46,20);ectx.fillText(mn.toFixed(4),W-pad-46,H-24);
+}
+// Boundary frame indices, same rule the bars are drawn from -- so shift-scrub lands exactly on a bar.
+function frameBoundaries(FR){
+  const b=[0];
+  for(let i=1;i<FR.length;i++){ if(FR[i].topo!==FR[i-1].topo||FR[i].track!==FR[i-1].track) b.push(i); }
+  return b;
+}
+function scrubAt(clientX,bSnap){const r=ec.getBoundingClientRect(),FR=curFrames(),n=FR.length;if(!n)return;
+  const t=(clientX-r.left-14)/(r.width-28);let p=Math.max(0,Math.min(n-1,Math.round(t*(n-1))));
+  if(bSnap&&!candMode){                       // shift: snap to the nearest mesh/phase boundary
+    const B=frameBoundaries(FR);
+    let best=p,bd=1e9;
+    for(const i of B){const d=Math.abs(i-p);if(d<bd){bd=d;best=i;}}
+    p=best;
+  }
+  playhead=p;playing=false;syncPlayBtn();renderAll();}
+let scrubbing=false;
+ec.addEventListener("pointerdown",e=>{scrubbing=true;ec.setPointerCapture(e.pointerId);scrubAt(e.clientX,e.shiftKey);});
+ec.addEventListener("pointermove",e=>{if(scrubbing)scrubAt(e.clientX,e.shiftKey);});
+addEventListener("pointerup",()=>scrubbing=false);
+addEventListener("keydown",e=>{
+  if(e.target&&/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
+  switch(e.key){
+    case "Escape": if(inspect){inspect=null;renderAll();} break;
+    case " ": e.preventDefault(); $("#play").onclick(); break;
+    case "ArrowLeft": $("#prev").onclick(); break;
+    case "ArrowRight": $("#next").onclick(); break;
+    case "Home": $("#first").onclick(); break;
+    case "End": $("#last").onclick(); break;
+    case "p": case "P": {const c=$("#projmode"); c.checked=!c.checked; c.onchange({target:c});} break;
+    case "f": case "F": {const c=$("#finemode"); c.checked=!c.checked; c.onchange({target:c});} break;
+  }});
+
+// ---------- decision log ----------
+function fmt(x){return x==null?"—":(+x).toFixed(4);}
+function slitStr(s){return (s??null)!==null?`(seed ${s})`:"—";}
+const PAL=['#7cc7ff','#ff9f40','#66c266','#e05a5a','#b48ead','#4bc0c0','#c9a227','#e78ac3'];  // island/chart colors
+// draw a flat triangulation (uv=[u0,v0,...], tris=[a,b,c,...]) into a 2d ctx of size WxH, fit to bbox, y-up, per-face color.
+function drawTris(ctx,W,H,uv,tris,colorFn){
+  ctx.clearRect(0,0,W,H);
+  let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30;
+  for(let i=0;i<uv.length;i+=2){mnx=Math.min(mnx,uv[i]);mxx=Math.max(mxx,uv[i]);mny=Math.min(mny,uv[i+1]);mxy=Math.max(mxy,uv[i+1]);}
+  const sc=0.94*Math.min(W/((mxx-mnx)||1),H/((mxy-mny)||1)),ox=(W-sc*(mxx-mnx))/2,oy=(H-sc*(mxy-mny))/2;
+  const X=i=>ox+sc*(uv[2*i]-mnx),Y=i=>H-(oy+sc*(uv[2*i+1]-mny)), lw=Math.max(0.4,W*0.0006);
+  for(let t=0;t<tris.length/3;t++){const a=tris[3*t],b=tris[3*t+1],c=tris[3*t+2];
+    ctx.beginPath();ctx.moveTo(X(a),Y(a));ctx.lineTo(X(b),Y(b));ctx.lineTo(X(c),Y(c));ctx.closePath();
+    const col=colorFn(t);if(col){ctx.fillStyle=col;ctx.fill();}
+    ctx.strokeStyle='rgba(0,0,0,0.3)';ctx.lineWidth=lw;ctx.stroke();}
+}
+// per-face color fns for the views (shared by thumbnail + big canvas)
+function hoistColor(H,t){const v=H.hoisted[t];return v<0?'#333':PAL[v%PAL.length];}
+function atlasColor(t){const ch=M.atlas.chart,tr=M.atlas.tris,c=ch[tr[3*t]];return c===0?'#555':PAL[(c-1)%PAL.length];}
+function buildLog(){
+  const scrollBox=$("#log"),log=$("#rtimeline");const scroll=scrollBox.scrollTop;log.innerHTML="<h2>decision timeline</h2>";
+  const initFr=M.frames.filter(f=>f.track==="init");
+  const kids={}; for(const id in M.scopes){const p=M.scopes[id].parent;(kids[p]=kids[p]||[]).push(+id);}
+  const byScope={}; M.steps.forEach((st,si)=>{if(st)(byScope[st.scope]=byScope[st.scope]||[]).push(si);});
+  function renderStep(si,indent){
+    const st=M.steps[si];const ev=document.createElement("div");
+    const v=st.verdict;ev.className="ev"+(v?(v.accepted?" acc":" rej"):"")+(inspect&&inspect.step===si?" open sel":"");
+    ev.style.marginLeft=(indent*14)+"px";
+    const sel=st.selected>=0?st.cands[st.selected]:null;
+    const b=st.baseline;
+    const bkey=b?(b.v0+(b.packw||0)*(b.pack0||0)):null;   // baseline packing-penalized key (ref to beat)
+    ev.innerHTML=`<div class="h"><span class="t">step ${(st.local!=null?st.local:si)+1}</span><span class="s">${st.cands.filter(Boolean).length}/${st.n||0} cands</span></div>
+      <div class="r">${sel?("pick "+slitStr(sel.seed)):"scoring…"} ${v?`· <span class="${v.accepted?'acc':'rej'}">${v.accepted?'✔ committed':'✘ '+v.reason}</span>`:""}
+      ${b?`<br><span style="color:var(--dim)">ref v0 <b style="color:#aeb9c6">${fmt(b.v0)}</b> = (1-K)·JOULE ${fmt(b.joule0)} + K·SD ${fmt(b.sd0)}${b.packw>0?` + ${b.packw}·pack ${fmt(b.pack0)}`:""} · must beat by ${fmt(b.thres)}</span>`:""}
+      ${v?`<br>E ${fmt(v.joule_before)} → ${fmt(v.joule_after)}  <span style="color:var(--dim)">(1-K)·JOULE+K·SD</span>`:""}</div>
+      <div class="cands"></div>`;
+    const cc=ev.querySelector(".cands");
+    st.cands.forEach((c,ci)=>{if(!c)return;const d=document.createElement("div");
+      const insp=inspect&&inspect.step===si&&inspect.cand===ci;
+      d.className="cand"+(ci===st.selected||insp?" win":"")+(c.valid?"":" bad");
+      const its=c.iters&&c.iters.length?` · ${c.iters.length} its ▸`:"";
+      // ΔE vs baseline on the packing-penalized key; beats iff ΔE <= -thres
+      let dE=null,beats=false;
+      if(b&&c.valid&&c.score!=null&&isFinite(c.score)){const key=c.score+(b.packw||0)*(c.pack!=null?c.pack:0);dE=key-bkey;beats=dE<=-b.thres;}
+      const dEtxt=dE==null?"":` <span style="color:${beats?'#7fd08f':'#d99'}">Δ${dE>=0?'+':''}${dE.toFixed(4)}</span>`;
+      d.innerHTML=`<span>${slitStr(c.seed)} <span style="color:var(--dim)">${c.valid?"":c.reason||""}${its}</span></span>
+        <span class="sc">${c.score==null?"—":(+c.score).toFixed(4)}${dEtxt}</span>`;
+      // full breakdown + why-lost in the hover title
+      d.title = c.valid
+        ? `blend ${fmt(c.score)} = (1-K)·JOULE ${fmt(c.joule)} + K·SD ${fmt(c.sd)}${b&&b.packw>0?`  (+${b.packw}·pack ${fmt(c.pack)})`:""}\n`+
+          (b?`vs baseline v0 ${fmt(b.v0)}  →  ΔE ${dE>=0?'+':''}${fmt(dE)}  (needs ≤ -${fmt(b.thres)})\n`+
+              (ci===st.selected?"→ PICKED (best that beats baseline)":beats?"beats baseline but not the pick":"does NOT beat baseline by thres"):"")+
+          (c.iters&&c.iters.length?"\n(click: scrub probe iterations)":"")
+        : `rejected: ${c.reason}`;
+      d.onclick=e=>{e.stopPropagation();M.bigView=null;enterCandidate(si,ci);};
+      cc.appendChild(d);});
+    ev.onclick=()=>{M.bigView=null;inspect=(inspect&&inspect.step===si&&inspect.cand==null)?null:{step:si,cand:null};logDirty=true;renderAll();};
+    log.appendChild(ev);
+  }
+  function renderScope(id,indent){
+    const sc=M.scopes[id]||{depth:indent,label:"scope "+id};
+    if(id!==0||Object.keys(M.scopes).length>1){                      // scope header (skip for a lone main solve)
+      const hd=document.createElement("div");
+      hd.style.cssText=`margin:7px 0 2px ${indent*14}px;font-weight:600;color:var(--acc,#7cc7ff)`;
+      hd.textContent=(indent?"↳ ":"")+sc.label; log.appendChild(hd);
+    }
+    if(id===0){                                                      // init solve under main
+      const ei=document.createElement("div");ei.className="ev";ei.style.marginLeft=((indent+1)*14)+"px";
+      ei.innerHTML=`<div class="h"><span class="t">init solve</span><span class="s">${initFr.length} its</span></div>
+        <div class="r">bijective relax · JOULE ${fmt(initFr.length?initFr[initFr.length-1].joule:null)}</div>`;
+      ei.onclick=()=>{inspect=null;const idx=M.frames.lastIndexOf(initFr[initFr.length-1]);if(idx>=0)playhead=idx;logDirty=true;renderAll();};
+      log.appendChild(ei);
+    }
+    (byScope[id]||[]).forEach(si=>renderStep(si,indent+1));
+    if(M.hoist[id]){                                                 // this scope's OWN kept-vs-hoisted (faithful hierarchy)
+      const H=M.hoist[id];const sel=M.bigView&&M.bigView.kind==='hoist'&&M.bigView.scope===id;
+      const ev=document.createElement("div");ev.className="ev"+(sel?" open sel":"");
+      ev.style.cssText="cursor:pointer;margin-left:"+((indent+1)*14)+"px";
+      ev.innerHTML=`<div class="h"><span class="t">◆ kept vs hoisted</span><span class="s">${H.nislands} hoisted · click ▸</span></div>
+        <div class="r"><span style="color:#666">gray</span> kept · <span style="color:#7cc7ff">colored</span> hoisted to the islands below</div>`;
+      const cv=document.createElement("canvas");cv.width=240;cv.height=170;cv.style.cssText="width:100%;margin-top:4px;background:#0d0d0d;border-radius:4px";
+      ev.appendChild(cv);
+      ev.onclick=()=>{M.bigView=sel?null:{kind:'hoist',scope:id};inspect=null;logDirty=true;renderAll();};
+      log.appendChild(ev);
+      drawTris(cv.getContext('2d'),cv.width,cv.height,H.uv,H.tris,t=>hoistColor(H,t));
+    }
+    (kids[id]||[]).sort((a,b)=>a-b).forEach(c=>renderScope(c,indent+1));
+  }
+  const roots=Object.keys(M.scopes).map(Number).filter(id=>!(M.scopes[id].parent in M.scopes)).sort((a,b)=>a-b);
+  const drawRoots=roots.filter(id=>id!==0||roots.length===1||(byScope[0]&&byScope[0].length));
+  drawRoots.forEach(r=>renderScope(r,0));
+  // FINAL view: the packed atlas (after the whole hierarchy). Kept-vs-hoisted is now per-scope (above, in the tree).
+  if(M.atlas){
+    const ch=M.atlas.chart,nch=1+(ch.length?Math.max.apply(null,ch):0);
+    const sel=M.bigView&&M.bigView.kind==='atlas';
+    const ev=document.createElement("div");ev.className="ev"+(sel?" open sel":"");ev.style.cursor="pointer";
+    ev.innerHTML=`<div class="h"><span class="t">◆ packed atlas</span><span class="s">${nch} charts · click ▸</span></div>
+      <div class="r">tight scanline pack · main + all islands (uniform texel density)</div>`;
+    const cv=document.createElement("canvas");cv.width=260;cv.height=230;
+    cv.style.cssText="width:100%;margin-top:4px;background:#0d0d0d;border-radius:4px";
+    ev.appendChild(cv);
+    ev.onclick=()=>{M.bigView=sel?null:{kind:'atlas'};inspect=null;logDirty=true;renderAll();};
+    log.appendChild(ev);
+    drawTris(cv.getContext('2d'),cv.width,cv.height,M.atlas.uv,M.atlas.tris,atlasColor);
+  }
+  scrollBox.scrollTop=scroll;   // keep the user's scroll position across rebuilds
+}
+// Right-column tabs: timeline (decision log) | error spectrum | memory. Tabs only show in projMode.
+function setRTab(name){ rTab=name; const on=projMode&&M.done;
+  const tabs=$("#rtabs"); if(tabs)tabs.style.display=on?"flex":"none";
+  const showErr=on&&name==="error", showMem=on&&name==="memory", showTL=!on||name==="timeline";
+  $("#rtimeline").style.display=showTL?"":"none";
+  $("#rhist").style.display=showErr?"":"none";
+  $("#rmem").style.display=showMem?"":"none";
+  const set=(id,v)=>{const b=$(id);if(b)b.classList.toggle("on",v);};
+  set("#tabTL",showTL); set("#tabERR",showErr); set("#tabMEM",showMem);
+  if(showErr)drawProjHists(); if(showMem)renderMem(); }
+function drawProjHists(){ drawSpectrum("histc","histlbl",projHistData); drawSpectrum("histoff","histofflbl",projOffData); }
+// ---- memory breakdown: the projection field's runtime footprint (what you'd actually store/ship) ----
+function fmtB(b){ return b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KiB":(b/1048576).toFixed(2)+" MiB"; }
+const _memCache=new WeakMap();   // P -> static field-size breakdown (assets are immutable once decoded)
+function chartMem(P){ let m=_memCache.get(P); if(m)return m;
+  let tril=P.Uprime.length*4, vtilde=P.Vtilde.length*4, sdf=0,prim=0,hdr=0,menu=0,sdfCells=0,sdfCorners=0;
+  P.cells.forEach(cell=>{
+    hdr+=1;                                                   // chosen method id (1 byte in a packed runtime)
+    const cp=cell.menuParams[cell.method]||[];
+    if(cell.method===2){ sdf+=cp.length*4; sdfCells++; sdfCorners+=(cp.length>=3?cp[0]*cp[1]*cp[2]:0); }
+    else prim+=cp.length*4;                                   // planar/skeleton/curvfit floats (identity = 0)
+    if(cell.method2>=0){ hdr+=1+3*4; prim+=(cell.params2||[]).length*4; }   // sheet-B: id + normal + params
+    let mm=5*4+3*4+2*4; for(let k=0;k<5;k++)mm+=(cell.menuParams[k]||[]).length*4;   // full debug menu wire
+    menu+=mm; });
+  m={tril,vtilde,sdf,prim,hdr,menu,cells:P.cells.size,sdfCells,sdfCorners,ndof:P.Uprime.length/2};
+  _memCache.set(P,m); return m; }
+function renderMem(){ const el=$("#rmem"); if(!el)return;
+  const charts=[]; for(const key in M.atlasCharts){const a=M.atlasCharts[key]; if(a&&a.proj&&a.proj._bs===2)charts.push(a);}
+  if(!charts.length){ el.innerHTML='<h2>memory</h2><div class="memlbl">projection assets not loaded yet</div>'; return; }
+  let tril=0,sdf=0,prim=0,hdr=0,menu=0,vtilde=0,cells=0,sdfCells=0,sdfCorners=0,ndof=0,newt=0,newtRes2=0;
+  for(const a of charts){ const m=chartMem(a.proj);
+    tril+=m.tril;sdf+=m.sdf;prim+=m.prim;hdr+=m.hdr;menu+=m.menu;vtilde+=m.vtilde;cells+=m.cells;sdfCells+=m.sdfCells;sdfCorners+=m.sdfCorners;ndof+=m.ndof;
+    const T=a.surfTex; if(T){newt+=T.res*T.res*25; newtRes2=T.res;} }   // newton atlas: 3 float N + 3 float P + 1 byte cov / texel
+  const field=tril+sdf+prim+hdr, barMax=Math.max(tril,sdf,prim,hdr,menu,vtilde,newt,1);
+  const row=(lbl,b,col)=>`<div class="memrow"><span>${lbl}</span><span class="memv">${fmtB(b)} · ${(100*b/field).toFixed(0)}%</span><div class="membar"><i style="width:${(100*b/barMax).toFixed(1)}%;background:${col}"></i></div></div>`;
+  const tot=(lbl,b)=>`<div class="memrow tot"><span>${lbl}</span><span class="memv">${fmtB(b)}</span><div class="membar"></div></div>`;
+  el.innerHTML=`<h2>memory · projection field</h2>`+
+    `<div class="memlbl">${charts.length} chart${charts.length>1?"s":""} · ${cells.toLocaleString()} cells · ${ndof.toLocaleString()} field DOFs · ${(field/Math.max(1,cells)).toFixed(1)} B/cell</div>`+
+    row("trilinear U' (field)",tril,"#5aa5e0")+
+    row("SDF inline φ",sdf,"#e0a63c")+
+    row("cell primitives",prim,"#3ce0a6")+
+    row("cell headers (ids)",hdr,"#8a8f98")+
+    tot("field total (shippable)",field)+
+    `<div class="memlbl">SDF: ${sdfCells.toLocaleString()} cells (${cells?(100*sdfCells/cells).toFixed(0):0}% of cells) · ${sdfCorners.toLocaleString()} φ samples · ${sdfCells?(sdfCorners/sdfCells).toFixed(1):0} corners/cell avg</div>`+
+    `<h2 style="margin-top:14px">debug / viewer-only</h2>`+
+    row("full menu (5 methods + scores)",menu,"#c060e0")+
+    row("Vtilde (ground-truth UV)",vtilde,"#6b7886")+
+    (newt?row(`newton atlas (baked @${newtRes2})`,newt,"#ff3ec8"):"")+
+    tot("grand total (in-viewer)",tril+vtilde+menu+newt); }
+function drawSpectrum(cvId,lblId,D){ const cv=$("#"+cvId); if(!cv)return;
+  const box=cv.parentElement, W=Math.max(80,box.clientWidth), H=132, dpr=devicePixelRatio||1;
+  cv.width=(W*dpr)|0; cv.height=(H*dpr)|0; cv.style.height=H+"px";
+  const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  const lbl=$("#"+lblId);
+  if(!D||!D.vals.length){ g.fillStyle="#6b7886";g.font="11px monospace";g.fillText("no samples",8,20); if(lbl)lbl.textContent=""; return; }
+  const vals=D.vals, n=vals.length;
+  const hm=histMax[D.metric]||(histMax[D.metric]={x:1e-9,y:1});
+  const mx=hm.x=Math.max(hm.x, D.max>1e-9?D.max:1e-9);           // session X max (grows only) -> stable X axis
+  const NB=56, bins=new Array(NB).fill(0);
+  for(let i=0;i<n;i++){let b=(vals[i]/mx*NB)|0; if(b<0)b=0; if(b>=NB)b=NB-1; bins[b]++;}
+  let cmax=1; for(let b=0;b<NB;b++)if(bins[b]>cmax)cmax=bins[b];
+  const ymax=hm.y=Math.max(hm.y, cmax);                          // session Y max (grows only) -> stable bar heights
+  const padL=4,padR=4,padT=6,padB=13,plotW=W-padL-padR,plotH=H-padT-padB,bw=plotW/NB;
+  for(let b=0;b<NB;b++){const h=plotH*bins[b]/ymax,x=padL+b*bw,y=padT+plotH-h;   // turbo-colored bars = spectral
+    g.fillStyle=turbo(b/(NB-1)); g.fillRect(x,y,Math.max(0.8,bw-0.4),h);}
+  const sorted=vals.slice().sort((a,b)=>a-b), pct=q=>sorted[Math.min(n-1,(q*n)|0)];
+  [[.5,"#eef2f7","p50"],[.9,"#e0a63c","p90"],[.99,"#d1495b","p99"]].forEach(([q,cl,nm])=>{
+    const xv=padL+plotW*Math.min(1,pct(q)/mx);
+    g.strokeStyle=cl;g.lineWidth=1;g.beginPath();g.moveTo(xv,padT);g.lineTo(xv,padT+plotH);g.stroke();
+    g.fillStyle=cl;g.font="9px monospace";g.fillText(nm,Math.min(W-20,xv+2),padT+8);});
+  g.fillStyle="#7d8794";g.font="10px monospace";g.fillText("0",padL,H-2);g.fillText(mx.toFixed(3),W-padR-42,H-2);
+  if(lbl)lbl.innerHTML=`<b style="color:#c9d3de">${D.metric}</b> · n ${n} · Xmax ${mx.toFixed(3)} · p50 ${pct(.5).toFixed(3)} · p90 ${pct(.9).toFixed(3)} · p99 ${pct(.99).toFixed(3)}`;
+}
+
+// ---------- readouts / status ----------
+function syncPlayBtn(){$("#play").textContent=playing?"⏸":"▶";}
+// wall-clock compute time: " · 12.3s" (live while streaming, frozen total once done). "" until the first event.
+function elapsedStr(){if(!M.t0)return"";const s=((M.tDone||performance.now())-M.t0)/1000;
+  return " · "+(s<60?s.toFixed(1)+"s":Math.floor(s/60)+"m"+String(Math.round(s%60)).padStart(2,"0")+"s");}
+function setStatus(){
+  const d=$("#dot"),s=$("#status"),b=$("#banner");
+  if(M.status==="lost"){d.className="dot lost";s.textContent="connection lost — solve may have crashed"+elapsedStr();
+    b.className="banner show";b.style.borderColor="var(--hot)";b.textContent="✕ connection lost";return;}
+  if(M.done){d.className="dot done";const last=M.steps.filter(s=>s&&s.verdict&&s.verdict.accepted).length;
+    s.textContent=`done · ${last} cut${last===1?"":"s"}`+elapsedStr();
+    if(last===0){b.className="banner show";b.style.borderColor="var(--warn)";b.textContent="Stopped — no beneficial cut";}
+    else b.className="banner";return;}
+  d.className="dot live";const cur=M.steps.length;
+  s.textContent=`streaming · step ${cur}`+(cur?`/${M.meta?M.meta.max_cuts:'?'}`:"")+elapsedStr();
+}
+setInterval(()=>{if(M.t0&&!M.done)setStatus();},250);   // tick the live compute timer even during long event-free gaps
+function renderReadout(){
+  const FR=curFrames(),fr=FR[playhead];$("#fidx").textContent=`${FR.length?playhead+1:0}/${FR.length}`;
+  $("#ftrack").textContent=fr?(fr.track+(fr.cand>=0?" #"+fr.cand:(fr.step>=0?" "+(fr.step+1):""))):"—";
+  $("#fjoule").textContent=fr?fmt(fr.joule):"—";$("#fsd").textContent=fr?(+fr.sd).toFixed(3):"—";
+  $("#fg").textContent=fr?(+fr.g).toExponential(2):"—";
+}
+function chartCol(c,a){return c===0?("rgba(150,163,180,"+a+")"):hexA(PAL[(c-1)%PAL.length],a);}
+function chartRGB(c){if(c===0)return [150,163,180];const n=parseInt(PAL[(c-1)%PAL.length].slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255];}
+function hexA(h,a){const n=parseInt(h.slice(1),16);return "rgba("+((n>>16)&255)+","+((n>>8)&255)+","+(n&255)+","+a+")";}
+// ---- free-probe rendering + inspector (debug mode) ----
+function drawProbe3D(PB,p3,X3,Y3,k0){ const {Q,dc}=PB;
+  const qs=p3(Q[0],Q[1],Q[2]),fs=p3(dc.foot[0],dc.foot[1],dc.foot[2]);
+  for(let m=0;m<5;m++){const pm=dc.per[m];if(!pm)continue;const ls=p3(pm.qp[0],pm.qp[1],pm.qp[2]);
+    mctx.strokeStyle=PM_COL[m]+"aa";mctx.lineWidth=(m===dc.chosen?1.4:.7)/k0;mctx.beginPath();mctx.moveTo(X3(qs),Y3(qs));mctx.lineTo(X3(ls),Y3(ls));mctx.stroke();
+    mctx.fillStyle=PM_COL[m];mctx.beginPath();mctx.arc(X3(ls),Y3(ls),(m===dc.chosen?2.6:1.8)/k0,0,6.29);mctx.fill();}
+  if(dc.refined){const cs=p3(dc.per[dc.chosen]?dc.per[dc.chosen].qp[0]:dc.foot[0],dc.per[dc.chosen]?dc.per[dc.chosen].qp[1]:dc.foot[1],dc.per[dc.chosen]?dc.per[dc.chosen].qp[2]:dc.foot[2]);
+    const rs=p3(dc.refined.q[0],dc.refined.q[1],dc.refined.q[2]);      // Newton-refined landing (magenta) from the chosen point
+    mctx.strokeStyle="#ff3ec8";mctx.lineWidth=1.4/k0;mctx.beginPath();mctx.moveTo(X3(cs),Y3(cs));mctx.lineTo(X3(rs),Y3(rs));mctx.stroke();
+    mctx.fillStyle="#ff3ec8";mctx.beginPath();mctx.arc(X3(rs),Y3(rs),2.8/k0,0,6.29);mctx.fill();}
+  mctx.strokeStyle="#eef2f7";mctx.lineWidth=1.2/k0;mctx.beginPath();mctx.arc(X3(fs),Y3(fs),3.2/k0,0,6.29);mctx.stroke();   // true foot
+  mctx.fillStyle="#ffffff";mctx.beginPath();mctx.arc(X3(qs),Y3(qs),3/k0,0,6.29);mctx.fill();                             // query Q
+  mctx.strokeStyle="#0b0e12";mctx.lineWidth=.6/k0;mctx.stroke(); }
+function drawProbeUV(PB,XU,YU,k1){ const {dc,rc}=PB,toA=rc.toA; if(!toA)return; const tu=toA(dc.uvT);
+  for(let m=0;m<5;m++){const pm=dc.per[m];if(!pm)continue;const pu=toA(pm.uv);
+    mctx.strokeStyle=PM_COL[m]+"88";mctx.lineWidth=.6/k1;mctx.beginPath();mctx.moveTo(XU(tu),YU(tu));mctx.lineTo(XU(pu),YU(pu));mctx.stroke();
+    mctx.fillStyle=PM_COL[m];mctx.beginPath();mctx.arc(XU(pu),YU(pu),(m===dc.chosen?2.6:1.8)/k1,0,6.29);mctx.fill();}
+  if(dc.refined){const ru=toA(dc.refined.uv);mctx.fillStyle="#ff3ec8";mctx.beginPath();mctx.arc(XU(ru),YU(ru),2.4/k1,0,6.29);mctx.fill();}   // Newton-refined read
+  mctx.fillStyle="#5aaae1";mctx.beginPath();mctx.arc(XU(tu),YU(tu),2.4/k1,0,6.29);mctx.fill(); }   // uv_true
+function inspectorHTML(dc){ const nm=PM_NAME,f=x=>x.toFixed(3);
+  const sp=dc.cell.menuParams[2],sdfShape=(sp&&sp.length>=4)?`${sp[0]|0}×${sp[1]|0}×${sp[2]|0}`:null;   // inline sdf micro-grid
+  const menu=[0,1,2,3,4].map(m=>{const p=dc.per[m];const on=(m===dc.chosen);const bst=(m===dc.bestM);
+    const tag=(m===2&&sdfShape)?` <span style="color:#6b7886">[${sdfShape}]</span>`:"";
+    return `<span style="color:${PM_COL[m]}">${nm[m]}</span> ${p?f(p.err):"—"}${on?"◄":bst?"★":""}${tag}`;}).join(" · ");
+  const ij=dc.cellIjk;
+  let s=`<b>cell (${ij[0]},${ij[1]},${ij[2]})</b> → <b style="color:${PM_COL[dc.chosen]}">${nm[dc.chosen]}</b>${dc.cell.method2>=0?` <span style="color:${PM_COL[dc.cell.method2]}">+sheet ${nm[dc.cell.method2]}</span>`:""}<br>`;
+  s+=`<b>E_total ${f(dc.E_total)}</b> = field ${f(dc.E_field)} + proj ${f(dc.E_proj)} <span style="color:#6b7886">(geom ${f(dc.geom)})</span><br>`;
+  s+=`chosen <b style="color:${PM_COL[dc.chosen]}">${nm[dc.chosen]}</b> · best <span style="color:${PM_COL[dc.bestM]}">${nm[dc.bestM]}</span> · sel_gap ${f(dc.E_sel_gap)}<br>`;
+  s+=`field  U ${f(dc.dU)} · U' ${f(dc.E_total)} · ΔU'gain ${(dc.dFit>=0?"+":"")}${f(dc.dFit)}<br>`;
+  s+=`menu ${menu}`;
+  if(dc.sdf!=null)s+=`<br><span style="color:#6b7886">φ(Q) ${dc.sdf>=0?"+":""}${f(dc.sdf)}</span>`;
+  if(dc.refined)s+=`<br><span style="color:#ff3ec8">newton</span> E ${f(dc.refined.err)} <span style="color:#6b7886">(was ${f(dc.E_total)})</span> · geom ${f(dc.refined.geom)}`;
+  if(dc.sheet)s+=`<br>sheet A ${f(dc.sheet.errA)} · B ${f(dc.sheet.errB)} · pick <b>${dc.sheet.pickB?"B":"A"}</b> · sheet-correct ${f(dc.sheet.correctErr)}`;
+  return s; }
+
+function gizmoL(){ return probe&&probe.rc&&probe.rc.proj?2.0/(probe.rc.proj.s||1):1.0; }   // 2 voxel widths
+// the probe's OWNING cell as a method-colored cube (emphasised) — the cell that produced `chosen`.
+function drawProbeCell(PB,p3,X3,Y3,k0){ const P=PB.rc.proj,dc=PB.dc; if(!dc||!dc.cellIjk)return;
+  const pm=P.cellPmin,cw=1/P.cellS,[i,j,k]=dc.cellIjk,col=PM_COL[dc.chosen]||"#888";
+  const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  const cor=[]; for(let a=0;a<2;a++)for(let b=0;b<2;b++)for(let c=0;c<2;c++)cor.push(p3(pm[0]+(i+a)*cw,pm[1]+(j+b)*cw,pm[2]+(k+c)*cw));
+  mctx.strokeStyle=col;mctx.lineWidth=2/k0;mctx.beginPath();
+  for(const uv of E){mctx.moveTo(X3(cor[uv[0]]),Y3(cor[uv[0]]));mctx.lineTo(X3(cor[uv[1]]),Y3(cor[uv[1]]));}mctx.stroke(); }
+// 3-axis translate gizmo at Q (drawn in the transformed 3D space). Axis length L world units.
+function drawGizmo(Q,p3,X3,Y3,k0,L){ const qs=p3(Q[0],Q[1],Q[2]),col=["#e5484d","#46c46a","#4c8ff0"];
+  mctx.fillStyle="#f5f7fa";mctx.beginPath();mctx.arc(X3(qs),Y3(qs),3.2/k0,0,6.29);mctx.fill();
+  for(let ax=0;ax<3;ax++){const e=[0,0,0];e[ax]=1;const es=p3(Q[0]+L*e[0],Q[1]+L*e[1],Q[2]+L*e[2]);
+    mctx.strokeStyle=col[ax];mctx.lineWidth=2.2/k0;mctx.beginPath();mctx.moveTo(X3(qs),Y3(qs));mctx.lineTo(X3(es),Y3(es));mctx.stroke();
+    mctx.fillStyle=col[ax];mctx.beginPath();mctx.arc(X3(es),Y3(es),3.4/k0,0,6.29);mctx.fill();} }
+// distance from point (px,py) to segment a-b (all CSS px)
+function distPtSeg(px,py,a,b){const vx=b[0]-a[0],vy=b[1]-a[1],wx=px-a[0],wy=py-a[1];
+  const L2=vx*vx+vy*vy||1;let t=(wx*vx+wy*vy)/L2;t=Math.max(0,Math.min(1,t));
+  const dx=px-(a[0]+t*vx),dy=py-(a[1]+t*vy);return Math.hypot(dx,dy);}
+// diverging SDF color: white at φ=0, blue inside (φ<0), orange outside (φ>0); saturates by ±2 voxel.
+function sdfColor(phi,vw){const t=Math.max(-1,Math.min(1,phi/(2*vw))),a=Math.abs(t),c=t<0?[80,150,240]:[240,150,70];
+  return `rgb(${Math.round(255+(c[0]-255)*a)},${Math.round(255+(c[1]-255)*a)},${Math.round(255+(c[2]-255)*a)})`;}
+// arrow in the transformed 3D space (screen coords already via X3/Y3); head size scales with 1/k0.
+function drawArrow2D(x0,y0,x1,y1,k0,col){ mctx.strokeStyle=col;mctx.lineWidth=1.1/k0;
+  mctx.beginPath();mctx.moveTo(x0,y0);mctx.lineTo(x1,y1);mctx.stroke();
+  const dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,h=4.5/k0;
+  mctx.beginPath();
+  mctx.moveTo(x1,y1);mctx.lineTo(x1-h*(ux*0.87-uy*0.5),y1-h*(uy*0.87+ux*0.5));
+  mctx.moveTo(x1,y1);mctx.lineTo(x1-h*(ux*0.87+uy*0.5),y1-h*(uy*0.87-ux*0.5));mctx.stroke(); }
+function drawSdfField(rc,p3,X3,Y3,k0,mode){ const P=rc.proj; if(!P||P._bs!==2||!P.cells)return;
+  const vw=1/P.s,doS=(mode==="scalar"||mode==="both"),doV=(mode==="vec"||mode==="both");
+  P.cells.forEach((cell,vf)=>{ const p=cell.menuParams[2]; if(!p||p.length<4)return;   // only cells carrying an inline sdf grid
+    const cb=cellBoxOf(P,vf),o=cb.o,cw=cb.cw,cx=p[0]|0,cy=p[1]|0,cz=p[2]|0,ni=[Math.max(1,cx-1),Math.max(1,cy-1),Math.max(1,cz-1)];
+    for(let i=0;i<cx;i++)for(let j=0;j<cy;j++)for(let k=0;k<cz;k++){const phi=p[3+((i*cy+j)*cz+k)];if(!isFinite(phi))continue;
+      const w=[o[0]+(cx>1?i/ni[0]:0)*cw,o[1]+(cy>1?j/ni[1]:0)*cw,o[2]+(cz>1?k/ni[2]:0)*cw],ps=p3(w[0],w[1],w[2]),col=sdfColor(phi,vw);
+      if(doV){const r=sdfEval(o,cw,p,w);if(r){const gn=Math.hypot(r.grad[0],r.grad[1],r.grad[2])||1;
+        const e=[w[0]-phi*r.grad[0]/gn,w[1]-phi*r.grad[1]/gn,w[2]-phi*r.grad[2]/gn],es=p3(e[0],e[1],e[2]);  // P − φ·∇φ̂
+        drawArrow2D(X3(ps),Y3(ps),X3(es),Y3(es),k0,col);}}
+      if(doS){mctx.fillStyle=col;mctx.beginPath();mctx.arc(X3(ps),Y3(ps),(doV?1.0:1.8)/k0,0,6.29);mctx.fill();}} }); }
+// projection field: draw each baked cell (on the DECOUPLED cell grid) as a wireframe cube colored by method.
+function drawCellMethods(rc,p3,X3,Y3,k0){ const P=rc.proj; if(!P||P._bs!==2||!P.cells)return;
+  const pm=P.cellPmin,cw=1/P.cellS,ny=P.cellN[1],nz=P.cellN[2];
+  const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];   // 12 cube edges (corner l=a*4+b*2+c)
+  P.cells.forEach((cell,vf)=>{ const k=vf%nz,t=(vf/nz)|0,j=t%ny,i=(t/ny)|0,col=PM_COL[cell.method]||"#888";
+    const cor=[]; for(let a=0;a<2;a++)for(let b=0;b<2;b++)for(let c=0;c<2;c++)cor.push(p3(pm[0]+(i+a)*cw,pm[1]+(j+b)*cw,pm[2]+(k+c)*cw));
+    mctx.strokeStyle=col+"99";mctx.lineWidth=1/k0;mctx.beginPath();
+    for(const uv of E){mctx.moveTo(X3(cor[uv[0]]),Y3(cor[uv[0]]));mctx.lineTo(X3(cor[uv[1]]),Y3(cor[uv[1]]));}mctx.stroke();
+    const cs=p3(pm[0]+(i+0.5)*cw,pm[1]+(j+0.5)*cw,pm[2]+(k+0.5)*cw);                    // center dot (method color)
+    mctx.fillStyle=col;mctx.beginPath();mctx.arc(X3(cs),Y3(cs),1.6/k0,0,6.29);mctx.fill(); }); }
+
+function scatterPoints(rc,isMain,hz,offW){
+  if(scatterMode==="none")return [];                                   // probe-only: no bulk sample set
+  const F=rc.topo.F,rest=rc.topo.rest,nrm=rc.fld.nrm,nT=F.length/3,pts=[];
+  if(scatterMode==="surface"){
+    const stepN=Math.max(1,Math.ceil(nT/(isMain?3500:1000)));
+    for(let t=0;t<nT;t+=stepN){ if(isMain&&hz&&hz[t]>=0)continue;
+      const A=F[3*t],B=F[3*t+1],Cc=F[3*t+2];
+      const C=[(rest[3*A]+rest[3*B]+rest[3*Cc])/3,(rest[3*A+1]+rest[3*B+1]+rest[3*Cc+1])/3,(rest[3*A+2]+rest[3*B+2]+rest[3*Cc+2])/3];
+      pts.push({P:[C[0]+offW*nrm[3*t],C[1]+offW*nrm[3*t+1],C[2]+offW*nrm[3*t+2]],C,t,id:t}); }
+    return pts; }
+  let mn,ex; const P=rc.proj;
+  if(P&&P._bs===2&&P.cellPmin){ const cw=1/P.cellS; mn=P.cellPmin.slice(); ex=[P.cellN[0]*cw,P.cellN[1]*cw,P.cellN[2]*cw]; }
+  else{ mn=[1e30,1e30,1e30]; let mx=[-1e30,-1e30,-1e30];
+    for(let i=0;i<rest.length;i+=3)for(let d=0;d<3;d++){const v=rest[i+d];if(v<mn[d])mn[d]=v;if(v>mx[d])mx[d]=v;}
+    ex=[mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]]; }
+  const T=isMain?3500:1000,seed=rc.ci*99173+1;
+  if(scatterMode==="random"){
+    for(let id=0;id<T;id++)pts.push({P:[mn[0]+hash01(seed+id*3)*ex[0],mn[1]+hash01(seed+id*3+1)*ex[1],mn[2]+hash01(seed+id*3+2)*ex[2]],C:null,t:null,id});
+    return pts; }
+  const gm=Math.cbrt(Math.max(1e-12,ex[0]*ex[1]*ex[2])),base=Math.cbrt(T),   // per-axis counts ∝ AABB extents
+    nd=[Math.max(2,Math.round(base*(ex[0]/gm))),Math.max(2,Math.round(base*(ex[1]/gm))),Math.max(2,Math.round(base*(ex[2]/gm)))];
+  const jit=scatterMode==="jitter"; let id=0;
+  for(let i=0;i<nd[0];i++)for(let j=0;j<nd[1];j++)for(let k=0;k<nd[2];k++){
+    const fx=(i+(jit?hash01(seed+id*3):0.5))/nd[0],fy=(j+(jit?hash01(seed+id*3+1):0.5))/nd[1],fz=(k+(jit?hash01(seed+id*3+2):0.5))/nd[2];
+    pts.push({P:[mn[0]+fx*ex[0],mn[1]+fy*ex[1],mn[2]+fz*ex[2]],C:null,t:null,id:id++}); }
+  return pts; }
+
+function drawProject(){
+  const f=fit(meshC),W=f.w,H=f.h,midX=W/2;
+  mctx.setTransform(f.dpr,0,0,f.dpr,0,0);mctx.clearRect(0,0,W,H);
+  const msg=t=>{mctx.fillStyle="#6b7886";mctx.font="13px monospace";mctx.fillText(t,20,30);};
+  const AC=M.atlasCharts;
+  if(!AC||!AC[0]||!M.atlas||!M.atlas.uv){msg("loading packed atlas…");return;}
+  // ready charts = those whose topo (rest+F), field operator, and corner-U bundle have all arrived
+  const ready=[];
+  for(const key in AC){const a=AC[key],tp=a.topo,topo=M.topo[tp],fld=M.field[tp];
+    if(topo&&topo.F&&fld&&fld._bs===2&&fld.nrm&&a._bs===2&&a.U&&a.pmin) ready.push({ci:+key,a,tp,topo,fld,proj:a.proj});}
+  if(!ready.length){msg("loading field operators…");return;}
+  const projReady=ready.some(r=>r.proj&&r.proj._bs===2);       // debug assets (U'/SDF/cells) available?
+  const useMetric=projReady&&dbgColorBy!=="drift";
+  const mainRC=ready.find(r=>r.ci===0)||ready[0];
+  const XF=(M.xfer.fine&&M.xfer.fine.xform)?M.xfer.fine.xform:null;
+  const toFin=(ch,q)=>(XF&&3*ch+2<XF.length)?[q[0]*XF[3*ch]+XF[3*ch+1],q[1]*XF[3*ch]+XF[3*ch+2]]:q;
+  const voxW=mainRC.a.gs?1/mainRC.a.gs:1, offW=(projOffset/100)*3*voxW;   // uniform world offset (all charts share the grid scale)
+  const hz=(M.hoist[0]&&M.hoist[0].hoisted)?M.hoist[0].hoisted:null;      // main-chart kept filter (hoisted faces live in islands)
+  // ---- per-chart samples: centroid on-surface + offset off-surface, both projected through THAT chart's field into its atlas cell ----
+  let maxDrift=1e-12,sumDrift=0,nd=0,nsamp=0,maxMetric=1e-12,maxOff=1e-12;
+  for(const rc of ready){const {ci,a,tp,topo,fld}=rc;
+    const toA=q=>toFin(ci,[a.s*q[0]-a.mn[0]+a.off[0], a.s*q[1]-a.mn[1]+a.off[1]]);  // chart-local UV -> atlas -> final frame
+    const isMain=(ci===0);
+    rc.toA=toA; rc.samp=[];
+    for(const pt of scatterPoints(rc,isMain,hz,offW)){
+      let {P,C,t,id}=pt;
+      if(C===null){const ch=closestUV(rc,P,false);C=ch.foot;t=ch.tri;}     // AABB scatter: resolve on-surface anchor + nearest tri
+      const Rp=gateReadPoint(rc,P);                                       // GATE: cell by where P lands
+      const rl=readAtField(rc,C,t), pl=readAtField(rc,Rp,t); if(!rl||!pl)continue;
+      const ruv=(rc.proj&&rc.proj._bs===2)?toA(closestUV(rc,P,false).uv):toA(rl);
+      const puv=toA(pl),dr=Math.hypot(puv[0]-ruv[0],puv[1]-ruv[1]);
+      if(dr>maxDrift)maxDrift=dr; sumDrift+=dr; nd++;
+      // "how off surface am I": world distance from the READ/landing point to the true surface (0 = on surface).
+      const off=(rc.proj&&rc.proj._bs===2)?(function(){const ft=closestUV(rc,Rp,false).foot;return Math.hypot(Rp[0]-ft[0],Rp[1]-ft[1],Rp[2]-ft[2]);})()/voxW:0;
+      if(off>maxOff)maxOff=off;
+      const sp={C,P,Rp,ruv,puv,dr,off,t,id};
+      if(useMetric){const mm=sampleMetric(rc,sp); if(mm){sp.mv=mm.v;sp.mi=mm.mi;if(mm.v>maxMetric)maxMetric=mm.v;}}
+      rc.samp.push(sp);}
+    nsamp+=rc.samp.length;}
+  const meanDrift=nd?sumDrift/nd:0;
+  { const useM=useMetric&&dbgColorBy!=="method", ev=[],ov=[]; for(const rc of ready)for(const sp of rc.samp){ev.push(useM?(sp.mv||0):sp.dr);ov.push(sp.off||0);}
+    projHistData={vals:ev, metric:(dbgColorBy==="method"?"drift":(useMetric?dbgColorBy:"drift"))+" (uv)", max:(useMetric&&dbgColorBy!=="method")?maxMetric:maxDrift};
+    projOffData ={vals:ov, metric:"|read − surface| (vox)", max:maxOff}; }
+  // color a sample dot by the active mode: categorical method, a decomposition metric, or drift.
+  const sampCol=sp=>dbgColorBy==="method"?(sp.mi!=null?PM_COL[sp.mi]:"#556"):
+    useMetric?turbo(Math.min(1,(sp.mv||0)/maxMetric)):turbo(Math.min(1,sp.dr/maxDrift));
+  // free probe: absolute world Q (moved by the gizmo); source tri = nearest surface tri; full decomposition.
+  let PB=null;
+  if(probe&&probe.rc&&probe.rc.proj&&probe.rc.proj._bs===2){ const rc=probe.rc,Q=probe.Q;
+    const dc=decompose(rc,Q,true); if(dc)PB={rc,Q,dc}; }
+  // resolve the clicked sample {ci,t} to the live sample in this frame (for highlighting).
+  let selSp=null; if(selSample)for(const rc of ready){ if(rc.ci!==selSample.ci)continue;
+    for(const sp of rc.samp)if(sp.id===selSample.id){selSp={rc,sp};break;} if(selSp)break; }
+  mctx.strokeStyle="#232b35";mctx.lineWidth=1;mctx.beginPath();mctx.moveTo(midX,0);mctx.lineTo(midX,H);mctx.stroke();
+  // ---- LEFT: whole 3D mesh (all charts' rest, world-consistent), tinted by chart; fit/centroid from the main chart ----
+  const mrest=mainRC.topo.rest;
+  const sa=Math.sin(projRot[0]),ca=Math.cos(projRot[0]),sb=Math.sin(projRot[1]),cb=Math.cos(projRot[1]);
+  let cx=0,cy=0,cz=0;                                                     // pivot = focus selection, else mesh centroid
+  if(projFocus){cx=projFocus.pivot[0];cy=projFocus.pivot[1];cz=projFocus.pivot[2];}
+  else{const mnv=mrest.length/3;for(let i=0;i<mrest.length;i+=3){cx+=mrest[i];cy+=mrest[i+1];cz+=mrest[i+2];}cx/=mnv;cy/=mnv;cz/=mnv;}
+  const p3=(x,y,z)=>{x-=cx;y-=cy;z-=cz;const x1=cb*x+sb*z,z1=-sb*x+cb*z;return [x1,ca*y-sa*z1];};
+  let S3;                                                                 // fit the focus radius, else the whole-mesh bbox
+  if(projFocus){S3=Math.min(midX,H)*0.42/(projFocus.radius||1);}
+  else{let mn=1e30,mx=-1e30;for(let i=0;i<mrest.length;i+=3){const p=p3(mrest[i],mrest[i+1],mrest[i+2]);if(p[0]<mn)mn=p[0];if(p[0]>mx)mx=p[0];if(p[1]<mn)mn=p[1];if(p[1]>mx)mx=p[1];}S3=Math.min(midX,H)*0.42/((mx-mn)||1);}
+  const ox3=midX/2,oy3=H/2,X3=p=>ox3+S3*p[0],Y3=p=>oy3-S3*p[1];
+  mctx.save();mctx.beginPath();mctx.rect(0,0,midX,H);mctx.clip();
+  mctx.translate(pview[0].x,pview[0].y);mctx.scale(pview[0].k,pview[0].k);const k0=pview[0].k;
+  // depth = the camera axis dropped by p3 (out-of-screen), for painter's sort; L = fixed world light dir.
+  const d3=(x,y,z)=>{x-=cx;y-=cy;z-=cz;const z1=-sb*x+cb*z;return sa*y+ca*z1;}, L=[0.33,0.5,0.8];
+  for(const rc of ready){const {ci,topo}=rc; const F=topo.F,rest=topo.rest,nrm=rc.fld.nrm,nT=F.length/3,PR=new Array(rest.length/3);
+    for(let i=0;i<PR.length;i++)PR[i]=p3(rest[3*i],rest[3*i+1],rest[3*i+2]); rc.PR=PR;
+    if(filledGeo){                                       // shaded solid triangles (depth-sorted painter's)
+      const base=chartRGB(ci),tris=[];
+      for(let t=0;t<nT;t++){ if(ci===0&&hz&&hz[t]>=0)continue; const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+        const dep=d3((rest[3*a]+rest[3*b]+rest[3*c])/3,(rest[3*a+1]+rest[3*b+1]+rest[3*c+1])/3,(rest[3*a+2]+rest[3*b+2]+rest[3*c+2])/3);
+        const lam=0.30+0.70*Math.abs(nrm[3*t]*L[0]+nrm[3*t+1]*L[1]+nrm[3*t+2]*L[2]);   // |n·L|: both sides lit
+        tris.push({a,b,c,dep,lam}); }
+      tris.sort((u,v)=>u.dep-v.dep);                     // far first
+      for(const tr of tris){const pa=PR[tr.a],pb=PR[tr.b],pc=PR[tr.c],sh=tr.lam;
+        mctx.fillStyle=mctx.strokeStyle=`rgb(${(base[0]*sh)|0},${(base[1]*sh)|0},${(base[2]*sh)|0})`;
+        mctx.lineWidth=.6/k0;mctx.beginPath();mctx.moveTo(X3(pa),Y3(pa));mctx.lineTo(X3(pb),Y3(pb));mctx.lineTo(X3(pc),Y3(pc));mctx.closePath();mctx.fill();mctx.stroke();}   // stroke closes hairline seams
+    } else {                                             // wireframe
+      mctx.strokeStyle=chartCol(ci,ci===0?.16:.5);mctx.lineWidth=.5/k0;mctx.beginPath();
+      for(let t=0;t<nT;t++){ if(ci===0&&hz&&hz[t]>=0)continue; const a=F[3*t],b=F[3*t+1],c=F[3*t+2],pa=PR[a],pb=PR[b],pc=PR[c];
+        mctx.moveTo(X3(pa),Y3(pa));mctx.lineTo(X3(pb),Y3(pb));mctx.lineTo(X3(pc),Y3(pc));mctx.lineTo(X3(pa),Y3(pa));}mctx.stroke();}}
+  if(sdfVis!=="off")for(const rc of ready)drawSdfField(rc,p3,X3,Y3,k0,sdfVis);   // SDF φ points / ∇φ vectors
+  if(cellVis)for(const rc of ready)drawCellMethods(rc,p3,X3,Y3,k0);              // cell grid colored by chosen method
+  const drawL=(sampDraw==="both"||sampDraw==="lines"),drawP=(sampDraw==="both"||sampDraw==="points");   // "draw" filter
+  if(sampDraw!=="off")for(const rc of ready)for(const sp of rc.samp){const s0=p3(sp.C[0],sp.C[1],sp.C[2]),s1=p3(sp.P[0],sp.P[1],sp.P[2]);
+    const rd=(sp.Rp!==sp.P)?p3(sp.Rp[0],sp.Rp[1],sp.Rp[2]):s1;   // read point (gate may snap it off Q)
+    if(drawL){mctx.strokeStyle="rgba(120,140,165,.3)";mctx.lineWidth=.5/k0;mctx.beginPath();mctx.moveTo(X3(s0),Y3(s0));mctx.lineTo(X3(s1),Y3(s1));
+      if(sp.Rp!==sp.P)mctx.lineTo(X3(rd),Y3(rd));mctx.stroke();}
+    if(drawP){mctx.fillStyle=sampCol(sp);mctx.beginPath();mctx.arc(X3(rd),Y3(rd),1.7/k0,0,6.29);mctx.fill();}}
+  if(selSp){const sp=selSp.sp,cw=closestUV(selSp.rc,sp.P,true),                 // reference = TRUE nearest point to the QUERY P
+      s0=p3(sp.C[0],sp.C[1],sp.C[2]),s1=p3(sp.P[0],sp.P[1],sp.P[2]),
+      fs=p3(cw.foot[0],cw.foot[1],cw.foot[2]),sr=p3(sp.Rp[0],sp.Rp[1],sp.Rp[2]);
+    mctx.strokeStyle="rgba(255,213,74,.3)";mctx.lineWidth=.7/k0;mctx.beginPath();mctx.moveTo(X3(s0),Y3(s0));mctx.lineTo(X3(s1),Y3(s1));mctx.stroke();  // faint: provenance (offset origin -> query)
+    mctx.strokeStyle="#ffd54a";mctx.lineWidth=1.8/k0;mctx.beginPath();mctx.moveTo(X3(s1),Y3(s1));mctx.lineTo(X3(fs),Y3(fs));mctx.stroke();              // query -> TRUE nearest point
+    mctx.fillStyle="#ffd54a";mctx.beginPath();mctx.arc(X3(fs),Y3(fs),2.6/k0,0,6.29);mctx.fill();          // reference (nearest to the query)
+    mctx.strokeStyle="#fff";mctx.lineWidth=1.4/k0;mctx.beginPath();mctx.arc(X3(sr),Y3(sr),3.6/k0,0,6.29);mctx.stroke();}  // read point ring
+  if(PB)drawProbeCell(PB,p3,X3,Y3,k0);                // the probe's owning cell (method-colored cube)
+  if(PB)drawProbe3D(PB,p3,X3,Y3,k0);
+  if(probe)drawGizmo(probe.Q,p3,X3,Y3,k0,gizmoL());   // translate gizmo at the probe
+  mctx.restore();
+  const _kx=pview[0].k,_tx=pview[0].x,_ty=pview[0].y;
+  _pv={p3,X3,Y3,kx:_kx,tx:_tx,ty:_ty,ready,rect:meshC.getBoundingClientRect(),midX,
+       scr:P=>{const s=p3(P[0],P[1],P[2]);return [_tx+_kx*X3(s), _ty+_kx*Y3(s)];}};   // world->CSS px for gizmo hit-test
+  // ---- RIGHT: whole packed atlas, tinted by chart; per-chart proj dots (real=blue, off-surface=warm) + drift ----
+  const AU=M.atlas.uv,ACH=M.atlas.chart,ATR=M.atlas.tris;
+  const atlUV=v=>toFin(ACH[v]||0,[AU[2*v],AU[2*v+1]]);   // backdrop vert, in the same frame as the samples
+  let ab=[1e30,1e30,-1e30,-1e30];for(let v=0;v<AU.length/2;v++){const q=atlUV(v),x=q[0],y=q[1];if(x<ab[0])ab[0]=x;if(y<ab[1])ab[1]=y;if(x>ab[2])ab[2]=x;if(y>ab[3])ab[3]=y;}
+  const paneW=W-midX,aw=ab[2]-ab[0]||1,ah=ab[3]-ab[1]||1,SU=Math.min(paneW-48,H-48)/Math.max(aw,ah);
+  const oxu=midX+(paneW-SU*aw)/2,oyu=(H-SU*ah)/2,XU=q=>oxu+SU*(q[0]-ab[0]),YU=q=>oyu+SU*(ab[3]-q[1]);
+  mctx.save();mctx.beginPath();mctx.rect(midX,0,W-midX,H);mctx.clip();
+  mctx.translate(pview[1].x,pview[1].y);mctx.scale(pview[1].k,pview[1].k);const k1=pview[1].k;
+  _pv.uvScr=q=>[pview[1].x+pview[1].k*XU(q), pview[1].y+pview[1].k*YU(q)];   // atlas-uv -> CSS px (UV-pane sample picking)
+  const nAT=ATR.length/3,natl=1+(ACH.length?Math.max.apply(null,ACH):0);
+  for(let ch=0;ch<natl;ch++){mctx.strokeStyle=chartCol(ch,ch===0?.22:.6);mctx.lineWidth=.5/k1;mctx.beginPath();
+    for(let t=0;t<nAT;t++){const a=ATR[3*t];if(ACH[a]!==ch)continue;const b=ATR[3*t+1],c=ATR[3*t+2];
+      const pa=atlUV(a),pb=atlUV(b),pc=atlUV(c);
+      mctx.moveTo(XU(pa),YU(pa));mctx.lineTo(XU(pb),YU(pb));mctx.lineTo(XU(pc),YU(pc));mctx.lineTo(XU(pa),YU(pa));}mctx.stroke();}
+  if(sampDraw!=="off")for(const rc of ready)for(const sp of rc.samp){
+    if(drawL){mctx.strokeStyle="rgba(200,210,225,.28)";mctx.lineWidth=.5/k1;mctx.beginPath();mctx.moveTo(XU(sp.ruv),YU(sp.ruv));mctx.lineTo(XU(sp.puv),YU(sp.puv));mctx.stroke();}
+    if(drawP){mctx.fillStyle="rgba(90,170,225,.95)";mctx.beginPath();mctx.arc(XU(sp.ruv),YU(sp.ruv),1.3/k1,0,6.29);mctx.fill();
+      mctx.fillStyle=sampCol(sp);mctx.beginPath();mctx.arc(XU(sp.puv),YU(sp.puv),1.7/k1,0,6.29);mctx.fill();}}
+  if(selSp){const sp=selSp.sp,tu=selSp.rc.toA(closestUV(selSp.rc,sp.P,true).uv);   // reference UV = nearest-to-query (not source)
+    mctx.strokeStyle="#ffd54a";mctx.lineWidth=1.6/k1;mctx.beginPath();mctx.moveTo(XU(tu),YU(tu));mctx.lineTo(XU(sp.puv),YU(sp.puv));mctx.stroke();
+    mctx.fillStyle="#ffd54a";mctx.beginPath();mctx.arc(XU(tu),YU(tu),2.4/k1,0,6.29);mctx.fill();
+    mctx.strokeStyle="#fff";mctx.lineWidth=1.2/k1;mctx.beginPath();mctx.arc(XU(sp.puv),YU(sp.puv),3.4/k1,0,6.29);mctx.stroke();}
+  if(PB)drawProbeUV(PB,XU,YU,k1);
+  mctx.restore();
+  mctx.fillStyle="#c9d3de";mctx.font="12px monospace";
+  mctx.fillText("3D whole mesh · "+ready.length+"/"+natl+" charts · "+nsamp+" samples · offset "+(projOffset>=0?"+":"")+((projOffset/100)*3).toFixed(2)+" vox"+(projReady?"":"  (baking…)"),12,20);
+  if(PB){const d=PB.dc,ij=d.cellIjk;mctx.fillStyle=PM_COL[d.chosen];   // probe's owning cell, at a glance
+    mctx.fillText("▮ cell ("+ij[0]+","+ij[1]+","+ij[2]+") → "+PM_NAME[d.chosen]+(d.cell.method2>=0?" +sheet":"")+"  E "+d.E_total.toFixed(3),12,36);}
+  mctx.fillText("packed atlas"+(XF?" (final frame)":"")+" · read "+dbgField+" · gate "+dbgGate+(sdfIter?` · sdf-iter τ${sdfDisTol} α${sdfIterA} ×${sdfIterN}`:"")+(newtRef?` · newton ε${newtThresh} ×${newtIterN} @${newtRes}`:"")+" · color "+dbgColorBy,midX+12,20);
+  mctx.fillStyle="#6b7886";
+  mctx.fillText((probeArmed?"click the 3D view to drop the probe":(probe?"probe: drag gizmo axes to move · view navigates normally · ✕ removes":"3D: drag rotate · shift-drag pan · scroll zoom"))+"  |  dbl-click reset",12,H-12);
+  const metricMax=useMetric?maxMetric:maxDrift;
+  mctx.fillText((useMetric?dbgColorBy:"drift")+"  max "+metricMax.toExponential(2)+(useMetric?"":("  mean "+meanDrift.toExponential(2)))+"  (uv)",midX+12,H-12);
+  // categorical legend for the method map
+  if(dbgColorBy==="method"||cellVis){let lx=midX+12;const ly=38;mctx.font="11px monospace";
+    for(let m=0;m<5;m++){mctx.fillStyle=PM_COL[m];mctx.fillRect(lx,ly-8,9,9);mctx.fillStyle="#9aa4af";mctx.fillText(PM_NAME[m],lx+13,ly);lx+=13+8*PM_NAME[m].length+10;}}
+  const insp=$("#projinsp"); if(insp){ if(PB){insp.style.display="block";insp.innerHTML=inspectorHTML(PB.dc);}
+    else if(insp)insp.style.display="none"; }
+  if(projSelRect){const r=projSelRect,x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);   // box-select rubber band
+    mctx.fillStyle="rgba(90,170,225,.12)";mctx.fillRect(x,y,w,h);mctx.strokeStyle="rgba(90,170,225,.9)";mctx.lineWidth=1;mctx.strokeRect(x,y,w,h);}
+  if(focusArm&&!projSelRect){mctx.fillStyle="#5aa5e0";mctx.font="12px monospace";mctx.fillText("drag a box in the 3D view to focus",12,H-30);}
+  if(rTab==="error"&&$("#rhist").style.display!=="none")drawProjHists();   // refresh the spectrum charts with this frame's samples
+  else if(rTab==="memory"&&$("#rmem").style.display!=="none")renderMem();   // keep the newton-atlas line live
+}
+
+function ensureXfer(part){
+  const x=M.xfer&&M.xfer[part]; if(!x)return false;
+  if(x._bs===2)return true;
+  if(x._bs)return false;                                    // 1 = in flight, 3 = unavailable (see x.err)
+  if(x.bin==null||x.bin<0){x._bs=3;return false;}            // emitter skipped this half (over VizTransferMaxMB)
+  x._bs=1;
+  fetch(`/bin?id=${x.bin}`).then(r=>{if(!r.ok)throw new Error("bin "+r.status);return r.arrayBuffer();})
+    .then(buf=>{const dv=new DataView(buf);
+      const L=[];for(let i=0;i<4;i++)L.push(dv.getUint32(4*i,true));let off=16;
+      const ti=n=>{const a=n?new Int32Array(buf,off,n):null;off+=4*n;return a;};
+      const tf=n=>{const a=n?new Float32Array(buf,off,n):null;off+=4*n;return a;};
+      x.F=ti(L[0]);x.chart=ti(L[1]);x.rest=tf(L[2]);x.uv=tf(L[3]);
+      if(x.F&&x.rest)M.topo[x.topo]={rest:x.rest,F:x.F};
+      x._bs=(x.F&&x.rest&&x.uv)?2:3;
+      if(fineMode&&M.done)drawFine();})
+    .catch(err=>{x._bs=3;x.err=String(err&&err.message||err);console.error("xfer bin",part,err);
+      if(fineMode&&M.done)drawFine();});
+  return false;}
+const _seamCache=new WeakMap();
+function seamFaces(F){
+  const hit=_seamCache.get(F); if(hit)return hit;
+  const cnt=new Map(),nT=F.length/3;
+  for(let t=0;t<nT;t++)for(let k=0;k<3;k++){const a=F[3*t+k],b=F[3*t+(k+1)%3];
+    const key=a<b?a*1e7+b:b*1e7+a;cnt.set(key,(cnt.get(key)||0)+1);}
+  const out=new Uint8Array(nT);
+  for(let t=0;t<nT;t++)for(let k=0;k<3;k++){const a=F[3*t+k],b=F[3*t+(k+1)%3];
+    const key=a<b?a*1e7+b:b*1e7+a;if(cnt.get(key)===1){out[t]=1;break;}}
+  _seamCache.set(F,out);return out;}
+const UV_FIT_LO=-0.5, UV_FIT_HI=1.5;
+function fineUVFit(x){
+  if(x._fit)return x._fit;
+  const uv=x.uv,n=uv.length/2,raw=bbox2(uv);
+  let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30,clipped=0;
+  for(let i=0;i<n;i++){const u=uv[2*i],v=uv[2*i+1];
+    if(u<UV_FIT_LO||u>UV_FIT_HI||v<UV_FIT_LO||v>UV_FIT_HI){clipped++;continue;}
+    if(u<mnx)mnx=u; if(u>mxx)mxx=u; if(v<mny)mny=v; if(v>mxy)mxy=v;}
+  const bogus=clipped>0.02*n;                       // not a few strays -> the map isn't in the expected space
+  if(bogus||clipped===n){mnx=raw[0];mny=raw[1];mxx=raw[2];mxy=raw[3];}
+  x._fit={mnx,mny,mxx,mxy,clipped,raw,bogus};
+  return x._fit;}
+function fineFrameUV(){
+  const halves=["coarse","fine"].map(p=>M.xfer[p]).filter(x=>x&&x._bs===2&&x.uv);
+  if(M._fineFUV&&M._fineFUV.key===halves.length)return M._fineFUV;
+  let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30;
+  for(const x of halves){const f=fineUVFit(x);
+    if(f.mnx<mnx)mnx=f.mnx; if(f.mny<mny)mny=f.mny; if(f.mxx>mxx)mxx=f.mxx; if(f.mxy>mxy)mxy=f.mxy;}
+  M._fineFUV={key:halves.length,mnx,mny,mxx,mxy};
+  return M._fineFUV;}
+function fineCheckerN(x){
+  const f=fineFrameUV();
+  return 26/(Math.hypot(f.mxx-f.mnx,f.mxy-f.mny)||1);}
+function fineNormals(x){
+  if(x._nrm)return x._nrm;
+  const F=x.F,P=x.rest,nV=P.length/3,nT=F.length/3;
+  const canon=new Int32Array(nV),seen=new Map();
+  for(let v=0;v<nV;v++){const k=P[3*v]+","+P[3*v+1]+","+P[3*v+2];
+    const hit=seen.get(k); if(hit===undefined){seen.set(k,v);canon[v]=v;} else canon[v]=hit;}
+  const acc=new Float64Array(3*nV);
+  for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+    const e1x=P[3*b]-P[3*a],e1y=P[3*b+1]-P[3*a+1],e1z=P[3*b+2]-P[3*a+2];
+    const e2x=P[3*c]-P[3*a],e2y=P[3*c+1]-P[3*a+1],e2z=P[3*c+2]-P[3*a+2];
+    const nx=e1y*e2z-e1z*e2y,ny=e1z*e2x-e1x*e2z,nz=e1x*e2y-e1y*e2x;   // length = 2·area -> area weighting
+    for(let k=0;k<3;k++){const o=3*canon[F[3*t+k]];acc[o]+=nx;acc[o+1]+=ny;acc[o+2]+=nz;}}
+  const N=new Float32Array(3*nV);
+  for(let v=0;v<nV;v++){const o=3*canon[v];
+    const l=Math.hypot(acc[o],acc[o+1],acc[o+2])||1;
+    N[3*v]=acc[o]/l;N[3*v+1]=acc[o+1]/l;N[3*v+2]=acc[o+2]/l;}
+  x._nrm=N;return N;}
+function fineDiag(x){
+  if(x._diag)return x._diag;
+  const F=x.F,uv=x.uv,rest=x.rest,nT=F.length/3;
+  let inv=0,degen=0;
+  for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+    const ar=(uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-(uv[2*b+1]-uv[2*a+1])*(uv[2*c]-uv[2*a]);
+    if(ar<0)inv++;
+    else if(!(Math.abs(ar)>1e-20)){                        // zero UV area: only a defect if it has 3D area
+      const e1x=rest[3*b]-rest[3*a],e1y=rest[3*b+1]-rest[3*a+1],e1z=rest[3*b+2]-rest[3*a+2];
+      const e2x=rest[3*c]-rest[3*a],e2y=rest[3*c+1]-rest[3*a+1],e2z=rest[3*c+2]-rest[3*a+2];
+      const nx=e1y*e2z-e1z*e2y,ny=e1z*e2x-e1x*e2z,nz=e1x*e2y-e1y*e2x;
+      if(Math.hypot(nx,ny,nz)>1e-20)degen++;}}
+  x._diag={inv,degen,offAtlas:fineUVFit(x).clipped,nT};
+  return x._diag;}
+function fineFrame3(){
+  const halves=["coarse","fine"].map(p=>M.xfer[p]).filter(x=>x&&x._bs===2&&x.rest);
+  if(M._fineF3&&M._fineF3.key===halves.length)return M._fineF3;
+  const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
+  for(const x of halves){const r=x.rest;
+    for(let i=0;i<r.length;i+=3)for(let k=0;k<3;k++){const v=r[i+k];if(v<mn[k])mn[k]=v;if(v>mx[k])mx[k]=v;}}
+  const piv=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2];
+  let rad=0;
+  for(const x of halves){const r=x.rest;
+    for(let i=0;i<r.length;i+=3){const d=Math.hypot(r[i]-piv[0],r[i+1]-piv[1],r[i+2]-piv[2]);if(d>rad)rad=d;}}
+  M._fineF3={key:halves.length,piv,rad:Math.max(rad,1e-9)};
+  return M._fineF3;}
+function fineTriColors(x){
+  const F=x.F,nT=F.length/3,col=new Uint8Array(3*nT),rgb=[0,0,0];
+  const put=t=>{col[3*t]=255*rgb[0];col[3*t+1]=255*rgb[1];col[3*t+2]=255*rgb[2];};
+  let legend="";
+  if(fineColor==="chart"){
+    const ch=x.chart;
+    for(let t=0;t<nT;t++){voxColorRGB(ch?ch[t]:0,rgb,0);put(t);}
+    legend=`chart id · ${x.nchart} chart${x.nchart===1?"":"s"}`+(ch?"":" (one chart — no per-face id streamed)");
+  }else if(fineColor==="seam"){
+    const sf=seamFaces(F);let n=0;
+    for(let t=0;t<nT;t++){if(sf[t]){rgb[0]=1;rgb[1]=.62;rgb[2]=.18;++n;}else{rgb[0]=.17;rgb[1]=.19;rgb[2]=.22;}put(t);}
+    legend=`orange = touches a UV boundary (seam or open edge) · ${n} of ${nT} faces`;
+  }else if(fineColor==="density"){
+    const d=densityField(x.topo,x.uv);
+    if(!d){for(let t=0;t<nT;t++){rgb[0]=rgb[1]=rgb[2]=.35;put(t);}legend="density unavailable";}
+    else{for(let t=0;t<nT;t++){residRGB(d,t,rgb,0);put(t);}
+      legend=`UV density (area ratio ÷ chart mean) · white 1:1, blue compressed, red stretched (±${Math.pow(2,d.scale).toFixed(1)}×)`;}
+  }else if(fineColor==="uvcheck"){
+    col.fill(128);
+    legend="UV checker · cell size on the 3D surface = texel density · cyan = UV grid lines · orange = seams / open edges";
+  }else if(fineColor==="sd"){
+    const rest=x.rest,uv=x.uv;
+    for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
+      const sd=sdTri([rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],
+                     [rest[3*c],rest[3*c+1],rest[3*c+2]],[uv[2*a],uv[2*a+1]],[uv[2*b],uv[2*b+1]],[uv[2*c],uv[2*c+1]]);
+      triColorRGB(sd,null,null,rgb,0);put(t);}
+    legend="SD distortion · 4 = isometric, black = flipped/degenerate";
+  }else{
+    for(let t=0;t<nT;t++){rgb[0]=.42;rgb[1]=.50;rgb[2]=.60;put(t);}
+    legend="flat";
+  }
+  return {col,legend};}
+let gl3Prog=null,gl3Loc=null;
+function initGL3(){
+  const gl=initGL(); if(!gl)return null;
+  if(gl3Prog)return gl3Prog;
+  const vs=`attribute vec3 p;attribute vec3 c;attribute float sh;attribute vec2 uv;
+    uniform vec3 piv;uniform mat3 rot;uniform vec4 fit;uniform vec2 res;uniform vec2 vp;uniform float zk;
+    varying vec3 vc;varying float vsh;varying vec2 vuv;void main(){
+    vec3 q=rot*(p-piv);
+    float sx=zk*(fit.y+fit.x*q.x)+vp.x, sy=zk*(fit.z-fit.x*q.y)+vp.y;   // pane-local device px
+    gl_Position=vec4(2.0*sx/res.x-1.0, 1.0-2.0*sy/res.y, clamp(-q.z*fit.w,-0.99,0.99), 1.0);
+    vc=c; vsh=sh; vuv=uv;}`;
+  const fs=`precision mediump float;varying vec3 vc;varying float vsh;varying vec2 vuv;
+    uniform float alpha;uniform float chk;
+    void main(){
+      vec3 base=vc;
+      if(chk>0.0){
+        vec2 uvc=vuv*chk;
+        float k=mod(floor(uvc.x)+floor(uvc.y),2.0);
+        vec3 ck= k>0.5 ? vec3(0.94,0.94,0.97) : vec3(0.13,0.15,0.21);
+        vec2 fr=fract(uvc); vec2 dd=min(fr,1.0-fr);
+        float line=smoothstep(0.06,0.0,min(dd.x,dd.y));
+        float ctr=smoothstep(0.5,0.0,min(dd.x,dd.y))*0.12;
+        base=mix(ck-ctr, vec3(0.20,0.72,1.0), line);
+      }
+      gl_FragColor=vec4(base*(0.30+0.70*vsh), alpha);}`;
+  const mk=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(s));return s;};
+  gl3Prog=gl.createProgram();gl.attachShader(gl3Prog,mk(gl.VERTEX_SHADER,vs));
+  gl.attachShader(gl3Prog,mk(gl.FRAGMENT_SHADER,fs));gl.linkProgram(gl3Prog);
+  if(!gl.getProgramParameter(gl3Prog,gl.LINK_STATUS))console.error(gl.getProgramInfoLog(gl3Prog));
+  gl3Loc={p:gl.getAttribLocation(gl3Prog,"p"),c:gl.getAttribLocation(gl3Prog,"c"),sh:gl.getAttribLocation(gl3Prog,"sh"),
+    uv:gl.getAttribLocation(gl3Prog,"uv"),
+    piv:gl.getUniformLocation(gl3Prog,"piv"),rot:gl.getUniformLocation(gl3Prog,"rot"),
+    fit:gl.getUniformLocation(gl3Prog,"fit"),res:gl.getUniformLocation(gl3Prog,"res"),
+    vp:gl.getUniformLocation(gl3Prog,"vp"),zk:gl.getUniformLocation(gl3Prog,"zk"),
+    alpha:gl.getUniformLocation(gl3Prog,"alpha"),chk:gl.getUniformLocation(gl3Prog,"chk")};
+  return gl3Prog;}
+const _fineGL={};
+function fineGL(gl,x,part){
+  const key=part+"|"+fineColor;
+  let g=_fineGL[part];
+  if(g&&g.key===key)return g;
+  const F=x.F,rest=x.rest,uv=x.uv,nT=F.length/3;
+  if(nT>FINE_TRI_CAP){console.warn("fine: "+nT+" tris exceeds FINE_TRI_CAP");return null;}
+  const tc=fineTriColors(x);
+  const p3=new Float32Array(9*nT),puv=new Float32Array(6*nT),cv=new Uint8Array(9*nT),sh=new Uint8Array(3*nT);
+  const N=fineNormals(x);
+  const ll=Math.hypot(.38,.55,.74),L=[.38/ll,.55/ll,.74/ll];   // fixed world light direction (unit)
+  for(let t=0;t<nT;t++){
+    for(let k=0;k<3;k++){const v=F[3*t+k],o=9*t+3*k;
+      p3[o]=rest[3*v];p3[o+1]=rest[3*v+1];p3[o+2]=rest[3*v+2];
+      cv[o]=tc.col[3*t];cv[o+1]=tc.col[3*t+1];cv[o+2]=tc.col[3*t+2];
+      // two-sided, so a back-facing patch reads instead of going black
+      sh[3*t+k]=Math.abs(N[3*v]*L[0]+N[3*v+1]*L[1]+N[3*v+2]*L[2])*255;
+      puv[6*t+2*k]=uv[2*v];puv[6*t+2*k+1]=uv[2*v+1];}}
+  const bWire=nT<=FINE_WIRE_CAP;
+  let w3=null,wuv=null;
+  if(bWire){w3=new Float32Array(18*nT);wuv=new Float32Array(12*nT);
+    for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2],e=[a,b,b,c,c,a];
+      for(let k=0;k<6;k++){const v=e[k];
+        w3[18*t+3*k]=rest[3*v];w3[18*t+3*k+1]=rest[3*v+1];w3[18*t+3*k+2]=rest[3*v+2];
+        wuv[12*t+2*k]=uv[2*v];wuv[12*t+2*k+1]=uv[2*v+1];}}}
+  if(!g){g={b:{p3:gl.createBuffer(),puv:gl.createBuffer(),col:gl.createBuffer(),sh:gl.createBuffer(),
+              w3:gl.createBuffer(),wuv:gl.createBuffer()}};_fineGL[part]=g;}
+  const up=(buf,data)=>{gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);};
+  up(g.b.p3,p3);up(g.b.puv,puv);up(g.b.col,cv);up(g.b.sh,sh);
+  if(bWire){up(g.b.w3,w3);up(g.b.wuv,wuv);}
+  g.key=key;g.n=3*nT;g.nw=bWire?6*nT:0;g.legend=tc.legend;
+  return g;}
+function fineRotMat(){
+  const sa=Math.sin(fineRot[0]),ca=Math.cos(fineRot[0]),sb=Math.sin(fineRot[1]),cb=Math.cos(fineRot[1]);
+  return new Float32Array([cb,sa*sb,-ca*sb, 0,ca,sa, sb,-sa*cb,ca*cb]);}   // column-major (rows above)
+function fineDrawPane(gl,g,x,pane,rect,dpr,wireOnly,wireRGB){
+  const pw=rect.w,ph=rect.h,v=fview[pane];
+  gl.viewport(Math.round(rect.x*dpr),0,Math.round(pw*dpr),Math.round(ph*dpr));   // viewport is integral
+  const bFill=!wireOnly&&fineDraw!=="wire", bWire=g.nw>0&&(wireOnly||fineDraw!=="fill");
+  const chk=(fineColor==="uvcheck")?fineCheckerN(x):0;
+  if(pane===0){
+    if(!initGL3())return null;
+    const fr=fineFrame3();
+    const S3=Math.min(pw,ph)*0.42/fr.rad, ox3=pw/2, oy3=ph/2, R=fineRotMat();
+    gl.useProgram(gl3Prog);
+    if(wireOnly){gl.disable(gl.DEPTH_TEST);}else{gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);}
+    gl.uniform3f(gl3Loc.piv,fr.piv[0],fr.piv[1],fr.piv[2]);
+    gl.uniformMatrix3fv(gl3Loc.rot,false,R);
+    gl.uniform4f(gl3Loc.fit,S3*dpr,ox3*dpr,oy3*dpr,0.9/fr.rad);
+    gl.uniform2f(gl3Loc.res,pw*dpr,ph*dpr);
+    gl.uniform2f(gl3Loc.vp,v.x*dpr,v.y*dpr);
+    gl.uniform1f(gl3Loc.zk,v.k);
+    if(bFill){
+      gl.uniform1f(gl3Loc.alpha,1.0);gl.uniform1f(gl3Loc.chk,chk);
+      gl.bindBuffer(gl.ARRAY_BUFFER,g.b.p3);gl.enableVertexAttribArray(gl3Loc.p);gl.vertexAttribPointer(gl3Loc.p,3,gl.FLOAT,false,0,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,g.b.col);gl.enableVertexAttribArray(gl3Loc.c);gl.vertexAttribPointer(gl3Loc.c,3,gl.UNSIGNED_BYTE,true,0,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,g.b.sh);gl.enableVertexAttribArray(gl3Loc.sh);gl.vertexAttribPointer(gl3Loc.sh,1,gl.UNSIGNED_BYTE,true,0,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,g.b.puv);gl.enableVertexAttribArray(gl3Loc.uv);gl.vertexAttribPointer(gl3Loc.uv,2,gl.FLOAT,false,0,0);
+      gl.drawArrays(gl.TRIANGLES,0,g.n);}
+    if(bWire){
+      gl.disableVertexAttribArray(gl3Loc.c);gl.disableVertexAttribArray(gl3Loc.sh);gl.disableVertexAttribArray(gl3Loc.uv);
+      gl.vertexAttrib3f(gl3Loc.c,wireRGB[0],wireRGB[1],wireRGB[2]);gl.vertexAttrib1f(gl3Loc.sh,1.0);
+      gl.uniform1f(gl3Loc.alpha,wireOnly?0.85:0.10);gl.uniform1f(gl3Loc.chk,0);   // a checkered wire is noise
+      gl.bindBuffer(gl.ARRAY_BUFFER,g.b.w3);gl.enableVertexAttribArray(gl3Loc.p);gl.vertexAttribPointer(gl3Loc.p,3,gl.FLOAT,false,0,0);
+      gl.drawArrays(gl.LINES,0,g.nw);}
+    gl.disable(gl.DEPTH_TEST);
+    gl.disableVertexAttribArray(gl3Loc.sh);gl.disableVertexAttribArray(gl3Loc.uv);
+    // Same transform the vertex shader just applied, in canvas CSS px (device px / dpr, plus the pane origin).
+    return vi=>{
+      const px=x.rest[3*vi]-fr.piv[0], py=x.rest[3*vi+1]-fr.piv[1], pz=x.rest[3*vi+2]-fr.piv[2];
+      const qx=R[0]*px+R[3]*py+R[6]*pz, qy=R[1]*px+R[4]*py+R[7]*pz;
+      return [rect.x+v.k*(ox3+S3*qx)+v.x, v.k*(oy3-S3*qy)+v.y];};
+  }
+  const ft=fineFrameUV(),mnx=ft.mnx,mny=ft.mny,mxx=ft.mxx,mxy=ft.mxy;
+  const pad=24,sw=mxx-mnx||1,sh2=mxy-mny||1;
+  const s=Math.min((pw-2*pad)/sw,(ph-2*pad)/sh2);
+  const ox=(pw-s*sw)/2-s*mnx, oy=(ph-s*sh2)/2+s*mxy;
+  gl.useProgram(glProg);
+  gl.uniform4f(glLoc.fit,ox*dpr,oy*dpr,s*dpr,0);
+  gl.uniform3f(glLoc.vw,v.k,0,0);
+  gl.uniform2f(glLoc.vp,v.x*dpr,v.y*dpr);
+  gl.uniform2f(glLoc.res,pw*dpr,ph*dpr);
+  if(bFill){
+    gl.uniform1f(glLoc.alpha,1.0);gl.uniform1f(glLoc.chk,chk);   // p IS the uv here, so the checker is free
+    gl.bindBuffer(gl.ARRAY_BUFFER,g.b.puv);gl.enableVertexAttribArray(glLoc.p);gl.vertexAttribPointer(glLoc.p,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,g.b.col);gl.enableVertexAttribArray(glLoc.c);gl.vertexAttribPointer(glLoc.c,3,gl.UNSIGNED_BYTE,true,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,g.n);}
+  if(bWire){
+    gl.disableVertexAttribArray(glLoc.c);gl.vertexAttrib3f(glLoc.c,wireRGB[0],wireRGB[1],wireRGB[2]);
+    gl.uniform1f(glLoc.alpha,wireOnly?0.85:0.10);gl.uniform1f(glLoc.chk,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,g.b.wuv);gl.enableVertexAttribArray(glLoc.p);gl.vertexAttribPointer(glLoc.p,2,gl.FLOAT,false,0,0);
+    gl.drawArrays(gl.LINES,0,g.nw);}
+  return vi=>[rect.x+v.k*(ox+s*x.uv[2*vi])+v.x, v.k*(oy-s*x.uv[2*vi+1])+v.y];}
+function fineStatLine(part){
+  const h=M.xfer[part];
+  const lbl=`<span style="color:#7d8794">${part}</span>`;
+  if(!h)return `<div style="display:flex;justify-content:space-between;gap:10px">${lbl}<span>—</span></div>`;
+  const inj=h.inj<0?"injectivity not checked":(h.inj?"injective":"HAS INVERTED TRIS");
+  const extra=(part==="fine"&&h.split>0)?` · +${h.split} seam dups`:"";
+  const state=h._bs===3?` · <span style="color:#ff8b6b">unavailable${h.err?" ("+h.err+")":""}</span>`:h._bs===1?" · loading…":"";
+  let defects="";
+  if(h._bs===2){                                   // measured here, not taken on trust from the inj flag
+    const d=fineDiag(h),f=fineUVFit(h),bad=[];
+    if(d.inv)bad.push(`${d.inv} inverted`);
+    if(d.degen)bad.push(`${d.degen} collapsed`);
+    if(d.offAtlas)bad.push(`${d.offAtlas} vert${d.offAtlas===1?"":"s"} off-atlas`);
+    defects=bad.length
+      ? `<div style="color:#ff8b6b">⚠ ${bad.join(" · ")}</div>`
+        +(d.offAtlas?`<div style="color:#7d8794">raw uv u[${f.raw[0].toFixed(2)},${f.raw[2].toFixed(2)}] `
+          +`v[${f.raw[1].toFixed(2)},${f.raw[3].toFixed(2)}] — `
+          +(f.bogus?"too many strays to reject; fitting the raw box":"fitted to the robust box")+`</div>`:"")
+      : `<div style="color:#7fd08f">map clean: no inverted, collapsed or off-atlas</div>`;}
+  return `<div style="display:flex;justify-content:space-between;gap:10px">${lbl}`
+    +`<span>${h.nv.toLocaleString()} v · ${h.nt.toLocaleString()} t · ${fmtB(h.bytes)}</span></div>`
+    +`<div style="color:#7d8794">${inj}${extra}${state}</div>`+defects;}
+function renderFineStats(nt){
+  const el=$("#finestats");if(!el)return;
+  const cap=(nt!=null&&nt>FINE_WIRE_CAP&&fineDraw!=="fill")
+    ? `<div style="color:#ffcf4a">wire suppressed above ${(FINE_WIRE_CAP/1000)|0}k tris</div>` : "";
+  el.innerHTML=fineStatLine("coarse")+fineStatLine("fine")+cap;}
+function drawFine(){
+  const f=fit(meshC),W=f.w,H=f.h,midX=W/2,dpr=f.dpr;
+  mctx.setTransform(dpr,0,0,dpr,0,0);mctx.clearRect(0,0,W,H);
+  const msg=t=>{mctx.fillStyle="#6b7886";mctx.font="13px monospace";mctx.fillText(t,20,30);};
+  const gl=initGL();
+  if(gl){glC.width=meshC.width;glC.height=meshC.height;
+    gl.viewport(0,0,glC.width,glC.height);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}
+  const prim=fineLevel==="coarse"?"coarse":"fine";
+  const ovl=fineLevel==="overlay"?"coarse":null;
+  const px=M.xfer[prim];
+  renderFineStats(px?px.nt:null);
+  const leg=$("#finelegend");
+  if(!px){msg("no back-transfer streamed — this capture predates the xfer events, or both halves were skipped");
+    if(leg)leg.innerHTML="";return;}
+  const bReady=ensureXfer(prim);
+  const ovReady=ovl?ensureXfer(ovl):false;
+  if(!bReady){
+    msg(px._bs===3 ? `${prim} half unavailable — ${px.err||"skipped by VizTransferMaxMB"}`
+                   : `loading ${prim} mesh… ${fmtB(px.bytes)}`);
+    if(leg)leg.innerHTML="";return;}
+  if(!gl){msg("WebGL unavailable — fine mode needs it (the meshes are far too heavy for canvas2d)");return;}
+  const g=fineGL(gl,px,prim);
+  if(!g){msg(`${px.nt.toLocaleString()} triangles exceeds the viewer's cap`);return;}
+  const gOv=(ovl&&ovReady)?fineGL(gl,M.xfer[ovl],ovl):null;
+  const panes=[{x:0,w:midX,h:H},{x:midX,w:W-midX,h:H}],scr=[];
+  for(let p=0;p<2;p++){
+    scr[p]=fineDrawPane(gl,g,px,p,panes[p],dpr,false,[0.71,0.78,0.86]);
+    if(gOv)fineDrawPane(gl,gOv,M.xfer[ovl],p,panes[p],dpr,true,[0.29,1.0,0.54]);}
+  gl.viewport(0,0,glC.width,glC.height);
+  if(fineColor==="uvcheck"){
+    const be=boundaryEdges(px.F);
+    if(be.length/2>SEAM_DRAW_CAP){mctx.fillStyle="#ffcf4a";mctx.font="12px monospace";
+      mctx.fillText(`${be.length/2} seam edges — too many to overlay`,12,38);}
+    else for(let p=0;p<2;p++){const sc=scr[p]; if(!sc)continue;
+      mctx.save();mctx.beginPath();mctx.rect(panes[p].x,0,panes[p].w,H);mctx.clip();mctx.lineJoin="round";
+      const path=()=>{mctx.beginPath();
+        for(let i=0;i<be.length;i+=2){const a=sc(be[i]),b=sc(be[i+1]);mctx.moveTo(a[0],a[1]);mctx.lineTo(b[0],b[1]);}};
+      mctx.strokeStyle="rgba(0,0,0,.55)";mctx.lineWidth=3.2;path();mctx.stroke();
+      mctx.strokeStyle="rgba(255,170,30,.98)";mctx.lineWidth=1.7;path();mctx.stroke();
+      mctx.restore();}}
+  // labels + divider on the 2d overlay
+  mctx.strokeStyle="#232b35";mctx.lineWidth=1;mctx.beginPath();mctx.moveTo(midX,0);mctx.lineTo(midX,H);mctx.stroke();
+  mctx.font="12px monospace";mctx.fillStyle="#8b97a5";
+  mctx.fillText(`${prim} · rest surface${gOv?"  (+ coarse wire)":""}`,12,20);
+  mctx.fillText(`${prim} · atlas UVs${gOv?"  (+ coarse wire)":""}`,midX+12,20);
+  mctx.fillStyle="#6b7886";
+  mctx.fillText("3D: drag rotate · shift-drag pan · scroll zoom  |  dbl-click reset",12,H-12);
+  if(ovl&&!ovReady)mctx.fillText("coarse overlay unavailable",midX+12,H-12);
+  if(leg)leg.innerHTML=g.legend||"";}
+
+function renderAll(){const FR=curFrames();if(playhead>=FR.length)playhead=Math.max(0,FR.length-1);
+  const proj=projMode&&M.done, fine=fineMode&&M.done;
+  const big=!!M.bigView||proj||fine;    // hide the solve UI for a clean focused view (kept-vs-hoisted / atlas / project / fine)
+  ["#insetbox","#ribbon",".transport",".legend",".badge"].forEach(s=>{const el=$(s);if(el)el.style.display=big?"none":"";});
+  {const el=$("#glmesh");if(el)el.style.display=(big&&!fine)?"none":"";}
+  {const el=$("#projpanel");if(el)el.style.display=proj?"block":"none";}
+  {const el=$("#finepanel");if(el)el.style.display=fine?"block":"none";}
+  ["#zoomL","#zoomR"].forEach(s=>{const el=$(s);if(el)el.style.display=(proj||fine)?"flex":"none";});   // per-pane zoom buttons
+  loadFrameBin(FR[playhead]);   // ensure the displayed frame's binary geometry is fetched (lazy)
+  if(fine){drawFine();if(logDirty){buildLog();logDirty=false;}setStatus();return;}
+  if(proj){drawProject();renderReadout();setStatus();return;}
+  drawMesh();if(!big){drawInset();drawEnergy();}if(logDirty){buildLog();logDirty=false;}renderReadout();setStatus();}
+
+// ---------- transport ----------
+$("#first").onclick=()=>{playhead=0;playing=false;syncPlayBtn();renderAll();};
+$("#last").onclick=()=>{playhead=Math.max(0,curFrames().length-1);playing=false;syncPlayBtn();renderAll();};
+$("#prev").onclick=()=>{playhead=Math.max(0,playhead-1);playing=false;syncPlayBtn();renderAll();};
+$("#next").onclick=()=>{playhead=Math.min(curFrames().length-1,playhead+1);playing=false;syncPlayBtn();renderAll();};
+$("#speed").onclick=()=>{speed=speed===1?2:speed===2?4:1;$("#speed").textContent=speed+"×";};
+let acc=0,lastT=0;
+$("#play").onclick=()=>{playing=!playing;
+  if(playing){const FR=curFrames();if(playhead>=FR.length-1)playhead=0;   // restart from 0 if at the end
+    acc=0;lastT=0;requestAnimationFrame(loop);}                            // RAF -> first loop() gets a real t
+  syncPlayBtn();};
+function loop(t){if(!playing)return;if(!lastT)lastT=t;acc+=(t-lastT)/1000;lastT=t;
+  const FR=curFrames();const stride=Math.floor(acc*speed*30);if(stride>=1){playhead+=stride;acc=0;
+    if(playhead>=FR.length-1){playhead=FR.length-1;playing=false;syncPlayBtn();}renderAll();}
+  if(playing)requestAnimationFrame(loop);else lastT=0;}
+
+function step(i){const key=M.curScope+":"+i;let g=M.stepMap[key];
+  if(g==null){g=M.steps.length;M.stepMap[key]=g;M.steps.push(null);}
+  if(!M.steps[g])M.steps[g]={n:0,cands:[],selected:-1,verdict:null,scope:M.curScope,local:i};
+  return M.steps[g];}
+function onEvent(e){
+  if(!M.t0)M.t0=performance.now();   // wall-clock start: first streamed event ≈ solve start (viewer launches with the solve)
+  if(e.t==="scope"){M.scopes[e.id]={parent:e.parent,depth:e.depth,label:e.label};M.curScope=e.id;logDirty=true;}
+  else if(e.t==="meta"){M.meta=e;$("#meta").innerHTML=
+    `<span>res <b>${e.res}</b></span><span>V <b>${e.V}</b></span><span>F <b>${e.F}</b></span>
+     <span>mode <b>${e.bijective?"bijective":"non-bij"}</b></span><span>probe <b>${e.probe_bijective?"bijective":"fast"}</b></span>`;}
+  else if(e.t==="topology"){M.topo[e.id]={rest:e.rest,F:e.F};}
+  else if(e.t==="wzero"){if(!M.wzero)M.wzero={};M.wzero[e.topo]=new Set(e.tris);renderAll();}   // TRUE solver w=0 set
+  else if(e.t==="samples"){                        // ACTUAL quadrature points (binary float32 xyz triples)
+    M.samples=M.samples||{};const sd={n:e.n,pos:null};M.samples[e.topo]=sd;
+    if(e.bin!=null){fetch(`/bin?id=${e.bin}`).then(r=>{if(!r.ok)throw new Error("samples bin "+r.status);return r.arrayBuffer();})
+      .then(buf=>{sd.pos=new Float32Array(buf);drawInset();}).catch(err=>console.error("samples bin",err));}}
+  else if(e.t==="field"){                          // operator arrays are BINARY (GET /bin?id=bin)
+    const fd={ndof:e.ndof,res:e.res,leaves:e.leaves||null,leafdepth:e.leafdepth||null,cuts:e.cuts||null,vdof:null,fvox:null,cidx:null,vw:null,gmat:null,nrm:null,rr:null,_bs:0};
+    M.field[e.topo]=fd;
+    if(e.bin!=null){fd._bs=1;
+      fetch(`/bin?id=${e.bin}`).then(r=>{if(!r.ok)throw new Error("field bin "+r.status);return r.arrayBuffer();})
+        .then(buf=>{const dv=new DataView(buf);   // 7 u32 lengths, then 3 int32 + 4 float32 arrays
+          const L=[];for(let i=0;i<7;i++)L.push(dv.getUint32(4*i,true));let off=28;
+          const ti=n=>{const a=new Int32Array(buf,off,n);off+=4*n;return a;};
+          const tf=n=>{const a=new Float32Array(buf,off,n);off+=4*n;return a;};
+          fd.vdof=ti(L[0]);fd.fvox=ti(L[1]);fd.cidx=ti(L[2]);
+          fd.vw=tf(L[3]);fd.gmat=tf(L[4]);fd.nrm=tf(L[5]);fd.rr=tf(L[6]);fd._bs=2;renderAll();})
+        .catch(err=>{fd._bs=0;console.error("field bin fetch failed",err);});}}
+  else if(e.t==="step_begin"){step(e.step).n=e.n;}
+  else if(e.t==="baseline"){const st=step(e.step);st.baseline={v0:e.v0,joule0:e.joule0,sd0:e.sd0,pack0:e.pack0,thres:e.thres,packw:e.packw,K:e.K};}
+  else if(e.t==="candidate"){const st=step(e.step);while(st.cands.length<=e.i)st.cands.push(null);
+    const prev=st.cands[e.i],iters=prev&&prev.iters?prev.iters:[];   // LIGHTWEIGHT: verdict + seam + score breakdown.
+    st.cands[e.i]={seed:e.seed,score:e.score,valid:e.valid,reason:e.reason,seam:e.seam,
+                   joule:e.joule,sd:e.sd,pack:e.pack,                                         // score breakdown
+                   geom:!!e.geom,blob:e.blob,fetched:false,iters};}                        // blob = globally-unique key (scope-proof)
+  else if(e.t==="selected"){step(e.step).selected=e.i;}
+  else if(e.t==="verdict"){step(e.step).verdict={accepted:e.accepted,reason:e.reason,joule_before:e.joule_before,joule_after:e.joule_after};}
+  else if(e.t==="iter"){
+    if(e.track==="probe"){const st=step(e.step);while(st.cands.length<=e.cand)st.cands.push(null);
+      if(!st.cands[e.cand])st.cands[e.cand]={iters:[]};if(!st.cands[e.cand].iters)st.cands[e.cand].iters=[];
+      st.cands[e.cand].iters.push(e);}
+    else{M.frames.push(e);
+      if(!inspect && !playing && (playhead>=M.frames.length-2)) playhead=M.frames.length-1;}}  // follow live
+  else if(e.t==="cutpath"){const st=step(e.step);while(st.cands.length<=e.cand)st.cands.push(null);
+    if(!st.cands[e.cand])st.cands[e.cand]={iters:[]};
+    st.cands[e.cand].cutpath={growth:e.growth,connector:e.connector,faces:e.faces,membrane:e.membrane};}   // 3D cut path for the inset
+  else if(e.t==="hoist"){M.hoist[e.scope]=e;logDirty=true;}   // per-scope kept-vs-hoisted (this solve's mesh + child ids)
+  else if(e.t==="atlas"){M.atlas=e;logDirty=true;}       // final packed atlas (uv, tris, per-vert chart)
+  else if(e.t==="atlaschart"){                            // per-chart field+U+transform+grid for project mode
+    const a={topo:e.topo,s:e.s,mn:e.mn,off:e.off,pmin:e.pmin,gs:e.gs,U:null,_bs:0};M.atlasCharts[e.chart]=a;
+    if(e.bin!=null){a._bs=1;fetch(`/bin?id=${e.bin}`).then(r=>r.arrayBuffer())
+      .then(buf=>{a.U=new Float32Array(buf);a._bs=2;if(projMode&&M.done)drawProject();}).catch(()=>{a._bs=0;});}}
+  else if(e.t==="projassets"){                           // debug bake: read-fit U' + per-cell menu (inline sdf)
+    let a=M.atlasCharts[e.chart]; if(!a){a={topo:e.topo,U:null,_bs:0};M.atlasCharts[e.chart]=a;}
+    a.proj={res:e.res,s:e.s,pmin:e.pmin,ndof:e.ndof,
+            cellPmin:e.cell_pmin,cellS:e.cell_s,cellN:e.cell_n,_bs:1};
+    if(e.bin!=null)fetch(`/bin?id=${e.bin}`).then(r=>r.arrayBuffer())
+      .then(buf=>{decodeProj(a.proj,buf);a.proj._bs=2;if(projMode&&M.done)drawProject();}).catch(()=>{a.proj._bs=0;});}
+  else if(e.t==="xfer"){                                 // one half of the UV back-transfer (geometry via /bin)
+    M.xfer[e.part]={topo:e.topo,nv:e.nv,nt:e.nt,nchart:e.nchart,split:e.split,inj:e.inj,bin:e.bin,
+      xform:e.xform||null,   // per-chart {s,ox,oy}: pipeline-atlas -> final packed frame (fine event only)
+      bytes:16+12*e.nt+(e.nchart>1?4*e.nt:0)+20*e.nv, F:null,chart:null,rest:null,uv:null,_bs:0};
+    logDirty=true;}
+  else if(e.t==="done"){M.done=true;M.tDone=performance.now();try{es.close();}catch(_){}}   // freeze compute time; stop auto-reconnect
+  if(e.t==="step_begin"||e.t==="candidate"||e.t==="selected"||e.t==="verdict"||e.t==="done")logDirty=true;
+}
+let pending=false;
+function schedule(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;renderAll();});}
+const es=new EventSource("/events");
+es.onmessage=ev=>{try{onEvent(JSON.parse(ev.data));}catch(err){console.error(err,ev.data);}schedule();};
+es.onerror=()=>{if(!M.done){M.status="lost";schedule();}};
+addEventListener("resize",schedule);
+renderAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+"use strict";
+
+export const M = {
+  meta:null, topo:{}, field:{}, frames:[], steps:[], status:"connecting", done:false, t0:0, tDone:0,
+  scopes:{0:{parent:-1,depth:0,label:"main"}}, curScope:0, stepMap:{},
+  hoist:{}, atlas:null, atlasCharts:{}, bigView:null, xfer:{},
+  // NEW (res probe): {src:{V,F}, reduced:{V,F}} from the meshres/srcmesh/reduced events
+  meshres:{},
+  grid:null, cutsets:[], genuscuts:[],
+  // partition charts: {i,n,topo,V,F} per component piece; topo indexes M.topo (full geometry)
+  charts:[],
+  // 1-complex audits (one per ledger build): {tag,seq,pmin,finew,audit1,chi_*,nodes,segs,arcs,gens}
+  complexes:[],
+  // playback + inspect cursor (the modes read these; enterCandidate writes them)
+  inspect:null,       // {step, cand} when inspecting a step/candidate, else null
+  playhead:0, playing:false, speed:1,
+  logDirty:true,      // the decision log is rebuilt only on STRUCTURAL change, never on the iter stream
+};
+
+let _onChange=null;
+export function notifyChange(structural){ if(structural)M.logDirty=true; if(_onChange)_onChange(!!structural); }
+
+export function resetModel(){
+  M.meta=null; M.topo={}; M.field={}; M.lastField=null; M.frames.length=0; M.steps.length=0;
+  M.status="connecting"; M.done=false; M.t0=0; M.tDone=0;
+  M.scopes={0:{parent:-1,depth:0,label:"main"}}; M.curScope=0; M.stepMap={};
+  M.hoist={}; M.atlas=null; M.atlasCharts={}; M.bigView=null; M.xfer={};
+  M.meshres={}; M.grid=null; M.cutsets=[]; M.genuscuts=[]; M.charts=[]; M.complexes=[];
+  M.wzero=undefined; M.samples=undefined;
+  M.inspect=null; M.playhead=0; M.playing=false; M.speed=1; M.logDirty=true;
+}
+
+export function curFrames(){ if(M.inspect&&M.inspect.cand!=null){const st=M.steps[M.inspect.step];
+  const c=st&&st.cands[M.inspect.cand];return c&&c.iters?c.iters:[];} return M.frames; }
+
+export function loadBin(id){
+  return fetch(`/bin?id=${id}`).then(r=>{if(!r.ok)throw new Error("bin "+r.status);return r.arrayBuffer();});
+}
+export function unpackFrameBin(buf){
+  const dv=new DataView(buf), n0=dv.getUint32(0,true),n1=dv.getUint32(4,true),
+    n2=dv.getUint32(8,true),n3=dv.getUint32(12,true),n4=dv.getUint32(16,true),n5=dv.getUint32(20,true);
+  let off=24;
+  const take=n=>{const a=new Float32Array(buf,off,n);off+=4*n;return n?a:null;};
+  return {uv:take(n0),vpe:take(n1),U:take(n2),auv:take(n3),sdpe:take(n4),comb:take(n5)};}
+function _applyFrameBin(fr,buf){const d=unpackFrameBin(buf);
+  fr.uv=d.uv;fr.vpe=d.vpe;fr.U=d.U;fr.auv=d.auv;fr.sdpe=d.sdpe;fr.comb=d.comb;fr._bs=2;}
+export function loadFrameBin(fr){                   // returns true if ready now, else kicks a fetch
+  if(!fr||fr.bin==null)return true;                 // no binary side-channel (shouldn't happen)
+  if(fr._bs===2)return true;
+  if(fr._bs===1)return false;                        // already in flight
+  fr._bs=1;
+  loadBin(fr.bin).then(buf=>{_applyFrameBin(fr,buf);
+      // only repaint if this is still the frame on screen (avoid thrashing during fast scrub)
+      if(curFrames()[M.playhead]===fr)notifyChange(false);})
+    .catch(err=>{fr._bs=0;console.error("frame bin fetch failed",err);});
+  return false;}
+export function ensureFrameBin(fr){
+  return new Promise(res=>{
+    if(!fr||fr.bin==null||fr._bs===2){res();return;}
+    fr._bs=1;
+    loadBin(fr.bin).then(buf=>{_applyFrameBin(fr,buf);res();})
+      .catch(err=>{fr._bs=0;console.error("cand frame bin fetch failed",err);res();});
+  });}
+
+export async function enterCandidate(si,ci){
+  const c = M.steps[si] && M.steps[si].cands[ci];
+  if(c && c.geom && !c.fetched){
+    c.fetched=true;
+    try{
+      const url = c.blob!=null ? `/cand?key=${encodeURIComponent(c.blob)}` : `/cand?step=${si}&i=${ci}`;
+      const r = await fetch(url);
+      const evs = await r.json();
+      const savedScope = M.curScope; M.curScope = (M.steps[si] && M.steps[si].scope!=null) ? M.steps[si].scope : M.curScope;
+      if(Array.isArray(evs)){ for(const ev of evs){ try{ onEvent(ev); }catch(e){ console.error("cand replay ev failed",ev&&ev.t,e); } } }
+      M.curScope = savedScope;
+    }catch(err){ c.fetched=false; console.error("candidate fetch failed",err); }
+  }
+  if(c && c.iters && c.iters.length){ for(const fr of c.iters) await ensureFrameBin(fr); }
+  M.inspect={step:si,cand:ci};M.playing=false;
+  M.playhead=Math.max(0,curFrames().length-1);notifyChange(true);}
+
+function step(i){const key=M.curScope+":"+i;let g=M.stepMap[key];
+  if(g==null){g=M.steps.length;M.stepMap[key]=g;M.steps.push(null);}
+  if(!M.steps[g])M.steps[g]={n:0,cands:[],selected:-1,verdict:null,scope:M.curScope,local:i};
+  return M.steps[g];}
+
+export function onEvent(e){
+  if(!M.t0)M.t0=performance.now();   // wall-clock start: first streamed event ~ solve start (viewer launches with the solve)
+  if(e.t==="scope"){M.scopes[e.id]={parent:e.parent,depth:e.depth,label:e.label,ts:e.ts};M.curScope=e.id;M.logDirty=true;}
+  else if(e.t==="meta"){M.meta=e;}   // the bar readout is app.js's job now (res probe), not the model's
+  else if(e.t==="meshres"){M.meshres[e.stage]={V:e.V,F:e.F};M.logDirty=true;}
+  else if(e.t==="srcmesh"){M.meshres.src={V:e.V,F:e.F};M.logDirty=true;}
+  else if(e.t==="reduced"){M.meshres.reduced={V:e.V,F:e.F};M.logDirty=true;}
+  else if(e.t==="topology"){M.topo[e.id]={rest:e.rest,F:e.F};}
+  else if(e.t==="wzero"){if(!M.wzero)M.wzero={};M.wzero[e.topo]=new Set(e.tris);notifyChange(false);}   // TRUE solver w=0 set
+  else if(e.t==="samples"){                        // ACTUAL quadrature points (binary float32 xyz triples)
+    M.samples=M.samples||{};const sd={n:e.n,pos:null};M.samples[e.topo]=sd;
+    if(e.bin!=null){loadBin(e.bin)
+      .then(buf=>{sd.pos=new Float32Array(buf);notifyChange(false);}).catch(err=>console.error("samples bin",err));}}
+  else if(e.t==="field"){                          // operator arrays are BINARY (GET /bin?id=bin)
+    const fd={ndof:e.ndof,res:e.res,leaves:e.leaves||null,leafdepth:e.leafdepth||null,cuts:e.cuts||null,
+              cutg:e.cutg||null,                           // per-quad flag: 1 = collar, 2 = insulation box
+              latdepth:e.latdepth!=null?e.latdepth:null,   // lattice subdivision depth (res probe)
+              nmasters:e.nmasters!=null?e.nmasters:null,   // master-DOF count after coupling
+              deadverts:e.deadverts||null,                 // off-grid insulation: field UNDEFINED at these verts
+              deadtris:e.deadtris||null,                   // ... and for these triangles' operators
+              vdof:null,fvox:null,cidx:null,vw:null,gmat:null,nrm:null,rr:null,_bs:0};
+    M.field[e.topo]=fd; M.lastField=fd;            // res probe reads the most recent field event
+    if(e.bin!=null){fd._bs=1;
+      loadBin(e.bin)
+        .then(buf=>{const dv=new DataView(buf);   // 7 u32 lengths, then 3 int32 + 4 float32 arrays
+          const L=[];for(let i=0;i<7;i++)L.push(dv.getUint32(4*i,true));let off=28;
+          const ti=n=>{const a=new Int32Array(buf,off,n);off+=4*n;return a;};
+          const tf=n=>{const a=new Float32Array(buf,off,n);off+=4*n;return a;};
+          fd.vdof=ti(L[0]);fd.fvox=ti(L[1]);fd.cidx=ti(L[2]);
+          fd.vw=tf(L[3]);fd.gmat=tf(L[4]);fd.nrm=tf(L[5]);fd.rr=tf(L[6]);fd._bs=2;notifyChange(false);})
+        .catch(err=>{fd._bs=0;console.error("field bin fetch failed",err);});}}
+  else if(e.t==="genuscut"){M.genuscuts.push(e);M.grid=e.grid||M.grid;M.logDirty=true;}
+  else if(e.t==="grid"){M.grid=e;M.logDirty=true;}
+  else if(e.t==="cutset"){M.cutsets.push(e);M.logDirty=true;}
+  else if(e.t==="chart"){M.charts.push(e);M.logDirty=true;}   // partition chart (topo registered separately)
+  // Homology-complete 1-complex audit: nodes/segs/arcs in fine-lattice coords + audits + generators.
+  else if(e.t==="complex"){M.complexes.push(e);M.logDirty=true;}
+  else if(e.t==="step_begin"){const st=step(e.step);st.n=e.n;if(st.ts==null)st.ts=e.ts;}
+  else if(e.t==="baseline"){const st=step(e.step);st.baseline={v0:e.v0,joule0:e.joule0,sd0:e.sd0,pack0:e.pack0,thres:e.thres,packw:e.packw,K:e.K};}
+  else if(e.t==="candidate"){const st=step(e.step);while(st.cands.length<=e.i)st.cands.push(null);
+    const prev=st.cands[e.i],iters=prev&&prev.iters?prev.iters:[];   // LIGHTWEIGHT: verdict + seam + score breakdown.
+    st.cands[e.i]={seed:e.seed,score:e.score,valid:e.valid,reason:e.reason,seam:e.seam,
+                   joule:e.joule,sd:e.sd,pack:e.pack,                                         // score breakdown
+                   geom:!!e.geom,blob:e.blob,fetched:false,iters};}                        // blob = globally-unique key (scope-proof)
+  else if(e.t==="selected"){step(e.step).selected=e.i;}
+  else if(e.t==="verdict"){const stv=step(e.step);if(stv.tsDone==null)stv.tsDone=e.ts;stv.verdict={accepted:e.accepted,reason:e.reason,joule_before:e.joule_before,joule_after:e.joule_after};}
+  else if(e.t==="iter"){
+    if(e.track==="probe"){const st=step(e.step);while(st.cands.length<=e.cand)st.cands.push(null);
+      if(!st.cands[e.cand])st.cands[e.cand]={iters:[]};if(!st.cands[e.cand].iters)st.cands[e.cand].iters=[];
+      st.cands[e.cand].iters.push(e);}
+    else{M.frames.push(e);
+      if(!M.inspect && !M.playing && (M.playhead>=M.frames.length-2)) M.playhead=M.frames.length-1;}}  // follow live
+  else if(e.t==="cutpath"){const st=step(e.step);while(st.cands.length<=e.cand)st.cands.push(null);
+    if(!st.cands[e.cand])st.cands[e.cand]={iters:[]};
+    st.cands[e.cand].cutpath={growth:e.growth,connector:e.connector,faces:e.faces,membrane:e.membrane};}   // 3D cut path for the inset
+  else if(e.t==="hoist"){M.hoist[e.scope]=e;M.logDirty=true;}   // per-scope kept-vs-hoisted (this solve's mesh + child ids)
+  else if(e.t==="atlas"){                                 // final packed atlas (uv+rest, tris, per-vert chart)
+    e.uv=Float32Array.from(e.uv);e.tris=Int32Array.from(e.tris);
+    if(e.rest){e.rest=Float32Array.from(e.rest);M.topo.atlas={rest:e.rest,F:e.tris};}
+    M.atlas=e;M.logDirty=true;}
+  else if(e.t==="atlaschart"){                            // per-chart field+U+transform+grid for project mode
+    const a={topo:e.topo,s:e.s,mn:e.mn,off:e.off,pmin:e.pmin,gs:e.gs,U:null,_bs:0};M.atlasCharts[e.chart]=a;
+    if(e.bin!=null){a._bs=1;loadBin(e.bin)
+      .then(buf=>{a.U=new Float32Array(buf);a._bs=2;notifyChange(false);}).catch(()=>{a._bs=0;});}}
+  else if(e.t==="projassets"){                           // debug bake: read-fit U' + per-cell menu (inline sdf)
+    let a=M.atlasCharts[e.chart]; if(!a){a={topo:e.topo,U:null,_bs:0};M.atlasCharts[e.chart]=a;}
+    a.proj={res:e.res,s:e.s,pmin:e.pmin,ndof:e.ndof,
+            cellPmin:e.cell_pmin,cellS:e.cell_s,cellN:e.cell_n,_bs:1};
+    // The decode is projection.js's (it owns the cell schema); the raw buffer is parked until then.
+    if(e.bin!=null)loadBin(e.bin)
+      .then(buf=>{a.proj.raw=buf;a.proj._bs=1;notifyChange(false);}).catch(()=>{a.proj._bs=0;});}
+  else if(e.t==="xfer"){                                 // one half of the UV back-transfer (geometry via /bin)
+    M.xfer[e.part]={topo:e.topo,nv:e.nv,nt:e.nt,nchart:e.nchart,split:e.split,inj:e.inj,bin:e.bin,
+      xform:e.xform||null,   // per-chart {s,ox,oy}: pipeline-atlas -> final packed frame (fine event only)
+      bytes:16+12*e.nt+(e.nchart>1?4*e.nt:0)+20*e.nv, F:null,chart:null,rest:null,uv:null,_bs:0};
+    M.logDirty=true;}
+  else if(e.t==="done"){M.done=true;M.tDone=performance.now();closeStream();}   // freeze compute time; stop auto-reconnect
+  if(e.t==="step_begin"||e.t==="candidate"||e.t==="selected"||e.t==="verdict"||e.t==="done")M.logDirty=true;
+}
+
+// ---------- transport ----------
+let es=null, pending=false, lostTimer=0;
+export function schedule(){if(pending)return;pending=true;
+  requestAnimationFrame(()=>{pending=false;if(_onChange)_onChange(M.logDirty);});}
+export function closeStream(){try{if(es)es.close();}catch(_){}
+  if(lostTimer){clearTimeout(lostTimer);lostTimer=0;}}
+export function connect(onChange){
+  _onChange=onChange;
+  es=new EventSource("/events");
+  const alive=()=>{if(lostTimer){clearTimeout(lostTimer);lostTimer=0;}
+    if(M.status==="lost"||M.status==="connecting"){M.status="live";schedule();}};
+  es.onopen=alive;
+  es.onmessage=ev=>{alive();try{onEvent(JSON.parse(ev.data));}catch(err){console.error(err,ev.data);}schedule();};
+  es.onerror=()=>{if(M.done||lostTimer)return;
+    lostTimer=setTimeout(()=>{lostTimer=0;
+      if(!M.done&&(!es||es.readyState!==EventSource.OPEN)){M.status="lost";schedule();}},3000);};
+  return es;
+}
