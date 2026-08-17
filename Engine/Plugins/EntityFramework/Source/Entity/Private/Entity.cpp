@@ -3921,25 +3921,7 @@ FVerseResult operator_U_2ePreload_U(TVerseCall<bool> Call, TNonNullPtr<verse::en
 		{
 			if (StrongCall)
 			{
-				// Need to delay by one tick in case this is called in the same frame Suspend is called (the Return will not unsuspend the task in that case)
-				// Can't use normal Timer as the Entity may not be in the world yet
-				FTSTicker::FDelegateHandle TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("VersePreloadResume"), 0.0f,
-					[StrongCall, InResult](float /* DeltaTime */)
-					{
-						if (StrongCall)
-						{
-							StrongCall.Return(verse::FExecutionContext::GetActiveContext(), InResult == EAsyncLoadingResult::Succeeded);
-						}
-						return false; // Only Run once
-					}
-				);
-
-				StrongCall.Defer(verse::FExecutionContext::GetActiveContext(),
-					[TickerHandle]()
-					{
-						FTSTicker::RemoveTicker(TickerHandle);
-					}
-				);
+				StrongCall.Return(verse::FExecutionContext::GetActiveContext(), InResult == EAsyncLoadingResult::Succeeded);
 			}
 		}
 	);
