@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -17,6 +18,9 @@ public record CbObjectStreamHeader
 {
 	private const uint ExpectedMagic = 0xb7756362;
 	private const uint CurrentVersion = 2;
+
+	/// <summary>Magic, version and two reserved uints.</summary>
+	private const int HeaderSize = 4 * sizeof(uint);
 
 	public CbObjectStreamHeader()
 	{
@@ -38,8 +42,11 @@ public record CbObjectStreamHeader
 	{
 		CbObjectStreamHeader header = new CbObjectStreamHeader();
 
-		using BinaryReader br = new BinaryReader(s, Encoding.ASCII, leaveOpen: true);
-		uint magic = br.ReadUInt32();
+		Span<byte> buffer = stackalloc byte[HeaderSize];
+		s.ReadExactly(buffer);
+
+		// BinaryWriter, which is what wrote these, is little endian
+		uint magic = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
 		if (magic != ExpectedMagic)
 		{
 			throw new InvalidStreamException("Magic did not match, stream was not a cb object stream");
@@ -47,7 +54,7 @@ public record CbObjectStreamHeader
 
 		header.Magic = magic;
 
-		uint version = br.ReadUInt32();
+		uint version = BinaryPrimitives.ReadUInt32LittleEndian(buffer[sizeof(uint)..]);
 		header.Version = version;
 
 		if (version != CurrentVersion)
@@ -55,9 +62,7 @@ public record CbObjectStreamHeader
 			throw new InvalidStreamException($"Unsupported version found version {version} but expected version {CurrentVersion}");
 		}
 
-		// skip the 2 reserved uints
-		uint reserved0 = br.ReadUInt32();
-		uint reserved1 = br.ReadUInt32();
+		// the remaining 2 uints are reserved and ignored
 
 		return header;
 	}

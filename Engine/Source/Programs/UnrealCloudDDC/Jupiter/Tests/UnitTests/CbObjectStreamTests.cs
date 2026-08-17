@@ -89,5 +89,44 @@ namespace Jupiter.Tests.Unit
 
 			Assert.AreEqual(87, countOfObjectsFound);
 		}
+
+		[TestMethod]
+		public void HeaderRoundTripsThroughAStream()
+		{
+			using MemoryStream ms = new MemoryStream();
+			new CbObjectStreamHeader().WriteToStream(ms);
+
+			// the header is what every segment read starts with, so its size is also the offset of the first entry
+			Assert.AreEqual(16, ms.Length, "header size changed - segment layout is not backwards compatible");
+
+			ms.Position = 0;
+			CbObjectStreamHeader header = CbObjectStreamHeader.ReadHeader(ms);
+
+			Assert.AreEqual(2u, header.Version);
+			Assert.AreEqual(0xb7756362u, header.Magic);
+			Assert.AreEqual(16, ms.Position, "reading the header left the stream somewhere other than the first entry");
+		}
+
+		[TestMethod]
+		public void HeaderWithWrongMagicIsRejected()
+		{
+			using MemoryStream ms = new MemoryStream(new byte[16]);
+
+			Assert.ThrowsExactly<InvalidStreamException>(() => CbObjectStreamHeader.ReadHeader(ms));
+		}
+
+		[TestMethod]
+		public void TruncatedHeaderStopsTheRead()
+		{
+			// a segment whose header is only partly on disk must not be read as if it were valid
+			using MemoryStream full = new MemoryStream();
+			new CbObjectStreamHeader().WriteToStream(full);
+
+			for (int length = 0; length < 16; length++)
+			{
+				using MemoryStream truncated = new MemoryStream(full.ToArray()[..length]);
+				Assert.ThrowsExactly<EndOfStreamException>(() => CbObjectStreamHeader.ReadHeader(truncated), $"a {length} byte header was accepted");
+			}
+		}
 	}
 }
