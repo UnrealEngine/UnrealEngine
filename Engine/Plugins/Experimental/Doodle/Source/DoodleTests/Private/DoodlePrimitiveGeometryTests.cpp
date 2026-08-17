@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "DoodlePrimitiveTestUtils.h"
 #include "DoodleScene.h"
@@ -29,6 +30,7 @@
 #include "Primitives/DoodlePrimitive.h"
 #include "Primitives/DoodleRectangle.h"
 #include "Primitives/DoodleTriangle.h"
+#include "TriangleTypes.h"
 
 namespace UE::Doodle
 {
@@ -86,6 +88,67 @@ FGeometrySize BuildGeometrySize(const InPrimitivesType& InPrimitives, const FGeo
 	}
 
 	return BuiltSize;
+}
+
+struct FBuiltGeometry
+{
+	TArray<FVector2f> Vertices;
+	TArray<int32> Indices;
+
+	bool Covers(const FVector2f& InPoint) const
+	{
+		for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+		{
+			const UE::Geometry::FTriangle2f Triangle(Vertices[Indices[Index]], Vertices[Indices[Index + 1]], Vertices[Indices[Index + 2]]);
+			if (!FMath::IsNearlyZero(Triangle.Area()) && Triangle.IsInsideOrOn(InPoint))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Returns the area of the built geometry by adding the area of all the triangles */
+	float GetArea() const
+	{
+		float TotalCross = 0.f;
+		for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+		{
+			const FVector2f& A = Vertices[Indices[Index]];
+			const FVector2f& B = Vertices[Indices[Index + 1]];
+			const FVector2f& C = Vertices[Indices[Index + 2]];
+			TotalCross += FMath::Abs(FVector2f::CrossProduct(B - A, C - A));
+		}
+		return TotalCross * 0.5f;
+	}
+};
+
+/** Builds the geometry of every given primitive and returns what got built */
+template<typename InPrimitivesType>
+FBuiltGeometry BuildGeometryData(const InPrimitivesType& InPrimitives, const FGeometryOptions& InOptions)
+{
+	FBuiltGeometry Built;
+
+	auto AddVertex = [&Built](FVector2f InPoint, FLinearColor)->int32
+		{
+			return Built.Vertices.Add(InPoint);
+		};
+	auto AddTriangle = [&Built](int32 InIndex0, int32 InIndex1, int32 InIndex2)
+		{
+			Built.Indices.Append({ InIndex0, InIndex1, InIndex2 });
+		};
+
+	const FGeometryBuilder GeometryBuilder{
+		.AddVertex = AddVertex,
+		.AddTriangle = AddTriangle,
+	};
+
+	for (int32 Index = 0; Index < InPrimitives.Num(); ++Index)
+	{
+		BuildGeometry(GeometryBuilder, InPrimitives, Index, InOptions);
+	}
+
+	return Built;
 }
 
 template<typename InPrimitivesType>
@@ -174,6 +237,189 @@ bool FDoodleFreeLinesGeometrySizeTest::RunTest(const FString& InParameters)
 			bResult &= TestEqual(Private::FormatString(TEXT("Single Point FreeLine"), TEXT("GetGeometrySize vertex count is two round caps"), OptionsStr), GeometrySize.VertexCount, CapGeometrySize.VertexCount * 2);
 			bResult &= TestEqual(Private::FormatString(TEXT("Single Point FreeLine"), TEXT("GetGeometrySize triangle count is two round caps"), OptionsStr), GeometrySize.TriangleCount, CapGeometrySize.TriangleCount * 2);
 			bResult &= Private::TestGeometry(this, SinglePointLine, TEXT("Single Point FreeLine"), InOptions);
+		});
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesZigZagJoinTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.ZigZagJoins", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesZigZagJoinTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize     = 16.f;
+	constexpr float BrushHalfSize = BrushSize * 0.5f;
+
+	// Zig zag points
+	const TArray<FVector2f> Points =
+		{
+			FVector2f(0.f, 0.f),
+			FVector2f(40.f, 100.f),
+			FVector2f(80.f, 0.f),
+			FVector2f(120.f, 100.f),
+		};
+
+	FDoodleFreeLines FreeLines;
+	FreeLines.AddFreeLine({
+		.Points = Points,
+		.BrushStyle =
+			{
+				.Size = BrushSize
+			},
+	});
+
+	bool bResult = true;
+
+	Private::ForEachGeometryOption(
+		[&bResult, &FreeLines, &Points, this](const FGeometryOptions& InOptions)
+		{
+			const FString OptionsStr = Private::ToString(InOptions);
+			const Private::FBuiltGeometry Built = Private::BuildGeometryData(FreeLines, InOptions);
+
+			for (int32 PointIndex = 1; PointIndex < Points.Num() - 1; ++PointIndex)
+			{
+				const FVector2f Point        = Points[PointIndex];
+				const FVector2f DirectionIn  = (Point - Points[PointIndex - 1]).GetSafeNormal();
+				const FVector2f DirectionOut = (Points[PointIndex + 1] - Point).GetSafeNormal();
+				const FVector2f Normal       = FVector2f(-DirectionIn.Y, DirectionIn.X);
+
+				const FVector2f Inwards = (DirectionOut - DirectionIn).GetSafeNormal();
+				const float OuterSign = FVector2f::DotProduct(Normal, Inwards) > 0.f ? -1.f : 1.f;
+
+				// Just inside the outer edge, measured off the incoming segment rather than the bisector
+				const FVector2f Probe = Point + Normal * (OuterSign * 0.9f * BrushHalfSize) - DirectionIn * (0.1f * BrushHalfSize);
+
+				const FString What = FString::Printf(TEXT("Corner %d keeps its full brush width on the outside of the turn"), PointIndex);
+				bResult &= TestTrue(*Private::FormatString(TEXT("ZigZag FreeLine"), *What, OptionsStr), Built.Covers(Probe));
+			}
+
+			bResult &= Private::TestGeometry(this, FreeLines, TEXT("ZigZag FreeLine"), InOptions);
+		});
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesSelfIntersectionTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.SelfIntersection", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesSelfIntersectionTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = 16.f;
+
+	// Points for a line intersecting at 50,50
+	const TArray<FVector2f> Points =
+		{
+			FVector2f(0.f, 0.f),
+			FVector2f(100.f, 100.f),
+			FVector2f(100.f, 0.f),
+			FVector2f(0.f, 100.f),
+		};
+	const FVector2f Intersection(50.f, 50.f);
+
+	FDoodleFreeLines FreeLines;
+	FreeLines.AddFreeLine({
+		.Points = Points,
+		.BrushStyle =
+			{
+				.Size = BrushSize
+			},
+	});
+
+	bool bResult = true;
+
+	FGeometryOptions Options;
+
+	Options.bPreview = true;
+	const Private::FBuiltGeometry PreviewGeometry = Private::BuildGeometryData(FreeLines, Options);
+
+	Options.bPreview = false;
+	const Private::FBuiltGeometry CommittedGeometry = Private::BuildGeometryData(FreeLines, Options);
+
+	bResult &= TestTrue(TEXT("Preview geometry covers the intersection"), PreviewGeometry.Covers(Intersection));
+	bResult &= TestTrue(TEXT("Committed geometry covers the intersection"), CommittedGeometry.Covers(Intersection));
+
+	// Offsetting the path is what sets the committed width, so it has to land on the same brush size the polyline draws
+	{
+		constexpr float BrushHalfSize = BrushSize * 0.5f;
+
+		// Off the first segment, far enough along that neither the cap nor the intersection reaches
+		const FVector2f OnSegment(25.f, 25.f);
+		const FVector2f Perpendicular(-UE_INV_SQRT_2, UE_INV_SQRT_2);
+
+		const FVector2f InsideProbe  = OnSegment + Perpendicular * (0.9f * BrushHalfSize);
+		const FVector2f OutsideProbe = OnSegment + Perpendicular * (1.1f * BrushHalfSize);
+
+		bResult &= TestTrue(TEXT("Committed geometry keeps its full brush width"), CommittedGeometry.Covers(InsideProbe));
+		bResult &= TestFalse(TEXT("Committed geometry does not spread past its brush width"), CommittedGeometry.Covers(OutsideProbe));
+	}
+
+	bResult &= TestLessThan(TEXT("Committed geometry stops counting the intersection twice"), CommittedGeometry.GetArea(), PreviewGeometry.GetArea());
+
+	Private::ForEachGeometryOption(
+		[&bResult, &FreeLines, this](const FGeometryOptions& InOptions)
+		{
+			bResult &= Private::TestGeometry(this, FreeLines, TEXT("Self Intersecting FreeLine"), InOptions);
+		});
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesRepeatedPointTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.RepeatedPoints", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesRepeatedPointTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = 16.f;
+	constexpr float BrushHalfSize = BrushSize * 0.5f;
+
+	const FVector2f Apex(100.f, 0.f);
+	const TArray<FVector2f> Points =
+		{
+			FVector2f(0.f, 0.f),
+			Apex,
+			Apex,
+			FVector2f(0.f, 1.f),
+		};
+
+	FDoodleFreeLines FreeLines;
+	FreeLines.AddFreeLine({
+		.Points = Points,
+		.BrushStyle =
+			{
+				.Size = BrushSize
+			},
+	});
+
+	bool bResult = true;
+
+	// Probe that there is a triangle along the arc from the apex
+	Private::ForEachGeometryOption(
+		[&bResult, &FreeLines, &Apex, this](const FGeometryOptions& InOptions)
+		{
+			const FString OptionsStr = Private::ToString(InOptions);
+			const Private::FBuiltGeometry Built = Private::BuildGeometryData(FreeLines, InOptions);
+
+			constexpr int32 ProbeCount = 16;
+			for (int32 ProbeIndex = 0; ProbeIndex < ProbeCount; ++ProbeIndex)
+			{
+				const float Angle = UE_PI * ((static_cast<float>(ProbeIndex) + 0.5f) / static_cast<float>(ProbeCount) - 0.5f);
+				const FVector2f Probe = Apex + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * (0.9f * BrushHalfSize);
+
+				const FString What = FString::Printf(TEXT("Apex covered %.0f degrees past the doubling back"), FMath::RadiansToDegrees(Angle));
+				bResult &= TestTrue(*Private::FormatString(TEXT("Repeated Point FreeLine"), *What, OptionsStr), Built.Covers(Probe));
+			}
+
+			bResult &= Private::TestGeometry(this, FreeLines, TEXT("Repeated Point FreeLine"), InOptions);
+		});
+
+	// A stroke that never moves forms a dot rather than dropping its geometry
+	FDoodleFreeLines StillLines;
+	StillLines.AddFreeLine({
+		.Points = { Apex, Apex, Apex },
+		.BrushStyle =
+			{
+				.Size = BrushSize
+			},
+	});
+
+	Private::ForEachGeometryOption(
+		[&bResult, &StillLines, this](const FGeometryOptions& InOptions)
+		{
+			bResult &= Private::TestGeometry(this, StillLines, TEXT("Repeated Point Only FreeLine"), InOptions);
 		});
 
 	return bResult;

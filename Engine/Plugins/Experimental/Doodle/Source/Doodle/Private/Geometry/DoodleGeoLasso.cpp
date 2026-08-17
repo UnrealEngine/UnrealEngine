@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Geometry/DoodleGeoLasso.h"
-#include "ConstrainedDelaunay2.h"
 #include "Containers/Array.h"
 #include "Curve/GeneralPolygon2.h"
-#include "Curve/PolygonOffsetUtils.h"
 #include "DoodleLog.h"
 #include "Geometry/DoodleGeo.h"
-#include "IndexTypes.h"
+#include "Geometry/DoodleGeometryUtils.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -20,63 +18,6 @@ namespace Private
 {
 namespace
 {
-
-/** The triangles a triangulation of the given number of vertices is expected to need. */
-int32 GetLassoTriangleCount(int32 InVertexCount)
-{
-	// A triangulation of V points has 2V - 2 - H triangles, where H is the number of those points on its convex hull,
-	// which is at least 3. Only the subset of those triangles that lands inside the polygons is kept.
-	return FMath::Max(0, 2 * InVertexCount - 5);
-}
-
-/**
- * Defines a limit on how many vertices/ steps a round join or cap may spend per radian for a turn 
- * With a limit set we can have a better estimate of the amount of vertices the lasso might need.
- */
-constexpr double LassoMaxStepsPerRadian = 10.0;
-
-/** Returns true if there are points in the lasso that differ from the first */
-bool IsValidLasso(TConstArrayView<FVector2f> InPoints)
-{
-	if (InPoints.IsEmpty())
-	{
-		return false;
-	}
-
-	const FVector2f FirstPoint = InPoints[0];
-	for (const FVector2f& Point : InPoints.RightChop(1))
-	{
-		if (!FirstPoint.Equals(Point))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-/** Offsets a closed lasso's path outwards by the brush size to get the ring its border occupies. */
-bool MakeLassoBorder(TConstArrayView<FVector2f> InPoints, float InBrushSize, TArray<Geometry::FGeneralPolygon2d>& OutBorderPolygons)
-{
-	// The offset works in double precision
-	TArray<FVector2d> PathVertices;
-	PathVertices.Reserve(InPoints.Num());
-	for (const FVector2f& Point : InPoints)
-	{
-		PathVertices.Add(FVector2d(Point));
-	}
-
-	OutBorderPolygons.Reset(1);
-	OutBorderPolygons.Add(Geometry::FGeneralPolygon2d(Geometry::FPolygon2d(MoveTemp(PathVertices))));
-
-	constexpr bool bCopyInputOnFailure = false;
-	constexpr double MiterLimit = 0.0; // Unused, as the join type is not miter
-	constexpr Geometry::EPolygonOffsetJoinType JoinType = Geometry::EPolygonOffsetJoinType::Round;
-
-	// Thickening the path as a closed polyline is what leaves the ring the holes the fill is taken from
-	constexpr Geometry::EPolygonOffsetEndType EndType = Geometry::EPolygonOffsetEndType::Joined;
-
-	return Geometry::PolygonsOffset(InBrushSize, OutBorderPolygons, OutBorderPolygons, bCopyInputOnFailure, MiterLimit, JoinType, EndType, LassoMaxStepsPerRadian);
-}
 
 /** Collects the holes a lasso's border ring left behind, each turned outside in so it reads as an area of its own */
 void GatherLassoHoles(TConstArrayView<Geometry::FGeneralPolygon2d> InRing, TArray<Geometry::FGeneralPolygon2d>& OutHoles)
@@ -93,56 +34,6 @@ void GatherLassoHoles(TConstArrayView<Geometry::FGeneralPolygon2d> InRing, TArra
 			}
 			OutHoles.Add(Geometry::FGeneralPolygon2d(MoveTemp(Area)));
 		}
-	}
-}
-
-/** Triangulates the given polygons and adds the result to the geometry. */
-void AddLassoPolygons(const FGeometryBuilder& InBuilder, TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, const FLinearColor& InColor, int32 InLassoIndex, const TCHAR* InDebugName)
-{
-	if (InPolygons.IsEmpty())
-	{
-		return;
-	}
-
-	Geometry::FConstrainedDelaunay2f Delaunay;
-	Delaunay.FillRule = Geometry::FConstrainedDelaunay2f::EFillRule::NonZero;
-	for (const Geometry::FGeneralPolygon2d& Polygon : InPolygons)
-	{
-		Delaunay.Add(Polygon); // Converts down to single precision on the way in
-	}
-
-	Delaunay.Triangulate();
-	if (Delaunay.Triangles.IsEmpty())
-	{
-		UE_LOG(LogDoodle, Verbose, TEXT("The %s of the lasso at index %d was left undrawn as its polygons could not be triangulated"), InDebugName, InLassoIndex);
-		return;
-	}
-
-	// Delaunay's fill rule drops every triangle outside the polygons,
-	// so emitting the whole triangulation would leave unreferenced vertices, causing padding in the scene buffer.
-	TArray<int32> VertexRemap;
-	VertexRemap.Init(INDEX_NONE, Delaunay.Vertices.Num());
-
-	auto MapVertex =
-		[&InBuilder, &Delaunay, &VertexRemap, &InColor](int32 InSourceIndex)->int32
-		{
-			int32& MappedIndex = VertexRemap[InSourceIndex];
-			if (MappedIndex == INDEX_NONE)
-			{
-				MappedIndex = InBuilder.AddVertex(Delaunay.Vertices[InSourceIndex], InColor);
-			}
-			return MappedIndex;
-		};
-
-	for (const Geometry::FIndex3i& Triangle : Delaunay.Triangles)
-	{
-		// Evaluation order is unspecified. Evaluate them as locals first.
-		// https://en.cppreference.com/cpp/language/eval_order
-		const int32 IndexA = MapVertex(Triangle.A);
-		const int32 IndexB = MapVertex(Triangle.B);
-		const int32 IndexC = MapVertex(Triangle.C);
-
-		InBuilder.AddTriangle(IndexA, IndexB, IndexC);
 	}
 }
 
@@ -186,14 +77,8 @@ FGeometrySize GetGeometrySize(const FDoodleLassos& InLassos, const FGeometryOpti
 		const TConstArrayView<FVector2f> Points = InLassos.GetPoints(Index);
 		const int32 PointCount = Points.Num();
 
-		// BuildGeometry earlies out for invalid lassos
-		if (PointCount < 3 || !Private::IsValidLasso(Points))
-		{
-			continue;
-		}
-
-		// A lasso in preview is an open path free line. Every other lasso is closed and pays for the offset and triangulation below.
-		if (InOptions.bPreview)
+		// A preview keeps the open path, and a lasso short of three distinct points encloses nothing and caps into a dot
+		if (InOptions.bPreview || PointCount < 3 || !HasValidPath(Points))
 		{
 			Size.Accumulate(GetPolylineGeometrySize(PointCount,
 				{
@@ -206,19 +91,20 @@ FGeometrySize GetGeometrySize(const FDoodleLassos& InLassos, const FGeometryOpti
 		// The border and the fill both come out of a triangulation of the offset path, so this is an estimate for now.
 		Size.Bound = EGeometrySizeBound::Estimate;
 
-		constexpr double HalfCircleStepCount = Private::LassoMaxStepsPerRadian * UE_DOUBLE_PI;
+		constexpr double HalfCircleStepCount = OffsetMaxStepsPerRadian * UE_DOUBLE_PI;
 
-		// Each side of the ring closes a full circle (2 sides * 2 halves * half circle)
+		// An estimated full circle of joins for each side of the ring.
+		// Self intersecting lassos can go well past this.
 		const int32 TotalRoundStepCount = 2 * FMath::CeilToInt32(2.0 * HalfCircleStepCount);
 
 		const int32 BorderVertexCount = PointCount * 2 + TotalRoundStepCount;
 		Size.VertexCount += BorderVertexCount;
-		Size.TriangleCount += Private::GetLassoTriangleCount(BorderVertexCount);
+		Size.TriangleCount += GetTriangulationTriangleCount(BorderVertexCount);
 
 		if (FillOpacities[Index] > 0.f)
 		{
 			Size.VertexCount += PointCount;
-			Size.TriangleCount += Private::GetLassoTriangleCount(PointCount);
+			Size.TriangleCount += GetTriangulationTriangleCount(PointCount);
 		}
 	}
 
@@ -229,15 +115,16 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 {
 	const TConstArrayView<FVector2f> Points = InLassos.GetPoints(InLassoIndex);
 	const float BrushSize = InLassos.GetBrushSizes()[InLassoIndex];
-	if (Points.Num() < 3 || BrushSize <= 0.f || !Private::IsValidLasso(Points))
+	if (Points.IsEmpty() || BrushSize <= 0.f)
 	{
 		return;
 	}
 
 	const FLinearColor BrushColor = InLassos.GetBrushColors()[InLassoIndex];
 
-	// Preview is an open lasso with no fill. Draw a normal polyline to skip the more expensive steps of path offset + triangulation.
-	if (InOptions.bPreview)
+	// A preview is an open lasso with no fill, and a lasso short of three distinct points encloses nothing and caps into a dot.
+	// Both skip the more expensive steps of path offset + triangulation.
+	if (InOptions.bPreview || Points.Num() < 3 || !HasValidPath(Points))
 	{
 		BuildPolylineGeometry(InBuilder, Points,
 			{
@@ -247,21 +134,23 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 		return;
 	}
 
+	constexpr bool bClosedPath = true;
+
 	TArray<Geometry::FGeneralPolygon2d> BorderPolygons;
-	if (!Private::MakeLassoBorder(Points, BrushSize, BorderPolygons))
+	if (!OffsetPath(Points, BrushSize, bClosedPath, BorderPolygons))
 	{
 		UE_LOG(LogDoodle, Verbose, TEXT("The lasso at index %d was left undrawn as its path could not be offset by the brush size"), InLassoIndex);
 		return;
 	}
 
-	Private::AddLassoPolygons(InBuilder, BorderPolygons, BrushColor, InLassoIndex, TEXT("border"));
+	AddPolygonsGeometry(InBuilder, BorderPolygons, BrushColor, InLassoIndex, TEXT("border"));
 
 	const float FillOpacity = InLassos.GetFillOpacities()[InLassoIndex];
 	if (FillOpacity > 0.f)
 	{
 		TArray<Geometry::FGeneralPolygon2d> LassoHoles;
 		Private::GatherLassoHoles(BorderPolygons, LassoHoles);
-		Private::AddLassoPolygons(InBuilder, LassoHoles, GetFillColor(BrushColor, FillOpacity), InLassoIndex, TEXT("fill"));
+		AddPolygonsGeometry(InBuilder, LassoHoles, GetFillColor(BrushColor, FillOpacity), InLassoIndex, TEXT("fill"));
 	}
 }
 

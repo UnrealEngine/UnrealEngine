@@ -88,6 +88,9 @@ UE_API uint32 HashPoints(TConstArrayView<FVector2f> InPoints);
 /** Hashes the brush style at the given index */
 UE_API uint32 HashBrushStyle(const FDoodleBrushStyles& InBrushStyles, int32 InIndex);
 
+/** Gets the number of segments used to approximate a semicircle of the given radius. */
+UE_API int32 GetSemiCircleSegmentCount(float InRadius);
+
 /** Gets the number of vertices and triangles a single round cap of the given radius will need */
 UE_API FGeometrySize GetRoundCapGeometrySize(float InRadius);
 
@@ -100,28 +103,6 @@ UE_API FGeometrySize GetRoundCapGeometrySize(float InRadius);
  * @param InColor the color to use
  */
 UE_API void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius, FLinearColor InColor);
-
-/** Style a polyline is stroked with */
-struct FPolylineStyle
-{
-	/** Color given to every vertex the stroke produces */
-	FLinearColor Color = FLinearColor::White;
-
-	/** Width of the stroke, centered on the polyline's points */
-	float BrushSize = 0.f;
-};
-
-/** Gets the number of vertices and triangles stroking a polyline of the given point count will need */
-UE_API FGeometrySize GetPolylineGeometrySize(int32 InPointCount, const FPolylineStyle& InStyle);
-
-/**
- * Strokes a polyline into a triangle strip of the style's brush size, centered on the given points.
- *
- * Each point is offset along its own normal, so where the polyline turns tightly enough for those offsets to
- * cross the triangles overlap rather than resolving into a single outline. Callers that need the union of the
- * stroke, rather than the triangles that cover it, have to resolve that themselves.
- */
-UE_API void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
 /** Gets the fill color given a border color with a given alpha */
 UE_API FLinearColor GetFillColor(const FLinearColor& InBorderColor, float InAlpha);

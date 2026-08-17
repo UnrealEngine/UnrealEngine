@@ -1,7 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Geometry/DoodleGeoFreeLine.h"
+#include "Containers/Array.h"
+#include "Curve/GeneralPolygon2.h"
+#include "DoodleLog.h"
 #include "Geometry/DoodleGeo.h"
+#include "Geometry/DoodleGeometryUtils.h"
+#include "Math/Color.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector2D.h"
 #include "Primitives/DoodleFreeLine.h"
 
 namespace UE::Doodle
@@ -14,8 +21,6 @@ uint32 HashGeometry(const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex)
 
 FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeometryOptions& InOptions)
 {
-	FGeometrySize Size;
-
 	const TConstArrayView<int32> PointRanges = InFreeLines.GetPointRanges();
 	const TConstArrayView<float> BrushSizes = InFreeLines.GetBrushSizes();
 
@@ -23,17 +28,42 @@ FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeomet
 		? PointRanges.Num()
 		: FMath::Min(PointRanges.Num(), BrushSizes.Num());
 
-	const int32 TotalPointCount = InFreeLines.GetAllPoints().Num();
+	FGeometrySize Size;
 
 	for (int32 Index = 0; Index < FreeLineCount; ++Index)
 	{
-		const int32 StartIndex = PointRanges[Index];
-		const int32 EndIndex   = PointRanges.IsValidIndex(Index + 1) ? PointRanges[Index + 1] : TotalPointCount;
+		// BuildGeometry earlies out for brush sizes less than 0
+		if (BrushSizes[Index] <= 0.f)
+		{
+			continue;
+		}
 
-		Size.Accumulate(GetPolylineGeometrySize(EndIndex - StartIndex,
-			{
-				.BrushSize = BrushSizes[Index],
-			}));
+		const TConstArrayView<FVector2f> Points = InFreeLines.GetPoints(Index);
+		const int32 PointCount = Points.Num();
+
+		// A preview keeps the polyline, and a stroke that never moved has no path to offset and caps into a dot instead
+		if (InOptions.bPreview || !HasValidPath(Points))
+		{
+			Size.Accumulate(GetPolylineGeometrySize(PointCount,
+				{
+					.BrushSize = BrushSizes[Index],
+				}));
+			continue;
+		}
+
+		// Downgrade bound to estimate once there is an offset stroke to draw.
+		// The stroke comes out of a triangulation of the offset path, so this is an estimate for now.
+		Size.Bound = EGeometrySizeBound::Estimate;
+
+		constexpr double HalfCircleStepCount = OffsetMaxStepsPerRadian * UE_DOUBLE_PI;
+
+		// A full circle for the two caps, and an estimated one for the joins.
+		// Self intersecting lines can go well past this.
+		const int32 TotalRoundStepCount = 2 * FMath::CeilToInt32(2.0 * HalfCircleStepCount);
+
+		const int32 StrokeVertexCount = PointCount * 2 + TotalRoundStepCount;
+		Size.VertexCount += StrokeVertexCount;
+		Size.TriangleCount += GetTriangulationTriangleCount(StrokeVertexCount);
 	}
 
 	return Size;
@@ -41,11 +71,37 @@ FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeomet
 
 void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex, const FGeometryOptions& InOptions)
 {
-	BuildPolylineGeometry(InBuilder, InFreeLines.GetPoints(InFreeLineIndex),
-		{
-			.Color = InFreeLines.GetBrushColors()[InFreeLineIndex],
-			.BrushSize = InFreeLines.GetBrushSizes()[InFreeLineIndex],
-		});
+	const TConstArrayView<FVector2f> Points = InFreeLines.GetPoints(InFreeLineIndex);
+	const float BrushSize = InFreeLines.GetBrushSizes()[InFreeLineIndex];
+	if (Points.IsEmpty() || BrushSize <= 0.f)
+	{
+		return;
+	}
+
+	const FLinearColor BrushColor = InFreeLines.GetBrushColors()[InFreeLineIndex];
+
+	// A preview rebuilds on every input sample, so use a fast path that skips the more expensive path offset + triangulation
+	if (InOptions.bPreview || !HasValidPath(Points))
+	{
+		BuildPolylineGeometry(InBuilder, Points,
+			{
+				.Color = BrushColor,
+				.BrushSize = BrushSize,
+			});
+		return;
+	}
+
+	constexpr bool bClosedPath = false;
+
+	// Thickening the path into the area it covers resolves the overlap a turn or a self crossing would otherwise double blend
+	TArray<Geometry::FGeneralPolygon2d> StrokePolygons;
+	if (!OffsetPath(Points, BrushSize, bClosedPath, StrokePolygons))
+	{
+		UE_LOG(LogDoodle, Verbose, TEXT("The free line at index %d was left undrawn as its path could not be offset by the brush size"), InFreeLineIndex);
+		return;
+	}
+
+	AddPolygonsGeometry(InBuilder, StrokePolygons, BrushColor, InFreeLineIndex, TEXT("stroke"));
 }
 
 } // UE::Doodle

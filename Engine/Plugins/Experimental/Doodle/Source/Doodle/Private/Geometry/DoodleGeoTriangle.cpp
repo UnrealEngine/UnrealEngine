@@ -13,14 +13,6 @@ namespace Private
 namespace
 {
 
-/** Number of segments used to approximate a rounded corner's arc, derived from the corner radius. */
-int32 GetTriangleCornerArcSegmentCount(float InRadius)
-{
-	// Mirrors the round cap segment count in DoodleGeo.cpp so corners match line caps.
-	// TODO: These are rough numbers that might need tweaking
-	return FMath::Clamp(FMath::CeilToInt(InRadius * 0.25f), 4, 32);
-}
-
 /** Returns true if any of the triangle's edges has no length */
 bool HasNearZeroLengthEdge(const FVector2f (&InEdges)[3])
 {
@@ -77,7 +69,7 @@ FGeometrySize GetGeometrySize(const FDoodleTriangles& InTriangles, const FGeomet
 			continue;
 		}
 
-		const int32 ArcSegmentCount = Private::GetTriangleCornerArcSegmentCount(*BrushSize * 0.5f);
+		const int32 ArcSegmentCount = GetSemiCircleSegmentCount(*BrushSize * 0.5f);
 
 		// Each corner has: 1 inner vertex and 2 outer (overshooting incoming and outgoing edge normals respectively)
 		// And (ArcSegmentCount-1) additional vertices for the arc segments.
@@ -138,7 +130,7 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleTriangles& In
 	const FLinearColor BrushColor = InTriangles.GetBrushColors()[InTriangleIndex];
 	const float FillOpacity       = InTriangles.GetFillOpacities()[InTriangleIndex];
 	const float BrushHalfSize     = BrushSize * 0.5f;
-	const int32 ArcSegmentCount   = Private::GetTriangleCornerArcSegmentCount(BrushHalfSize);
+	const int32 ArcSegmentCount   = GetSemiCircleSegmentCount(BrushHalfSize);
 
 	// https://mathworld.wolfram.com/Incenter.html
 	const FVector2f Incenter = (1.f / Perimeter) * FVector2f(
