@@ -7,6 +7,7 @@
 #include "UObject/Package.h"
 
 #include "HAL/ConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/ThreadHeartBeat.h"
 
 #include "Misc/PackageName.h"
@@ -296,6 +297,7 @@ UOnlineHotfixManager::UOnlineHotfixManager(FVTableHelper& Helper)
 
 UOnlineHotfixManager::~UOnlineHotfixManager()
 {
+	CancelHotfixDownloadInactivityTimer();
 	if (!UObject::IsGarbageEliminationEnabled())
 	{
 		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
@@ -405,6 +407,7 @@ void UOnlineHotfixManager::PostInitProperties()
 void UOnlineHotfixManager::BeginDestroy()
 {
 	CancelPendingAssetPatches();
+	CancelHotfixDownloadInactivityTimer();
 	TeardownHotfixOnLoad();
 	Super::BeginDestroy();
 }
@@ -464,6 +467,7 @@ void UOnlineHotfixManager::TeardownHotfixOnLoad()
 
 void UOnlineHotfixManager::Init()
 {
+	CancelHotfixDownloadInactivityTimer();
 	bHotfixingInProgress = true;
 	bHotfixNeedsMapReload = false;
 	TotalFiles = 0;
@@ -482,6 +486,7 @@ void UOnlineHotfixManager::Init()
 
 void UOnlineHotfixManager::Cleanup()
 {
+	CancelHotfixDownloadInactivityTimer();
 	PendingHotfixFiles.Empty();
 	if (OnlineTitleFile.IsValid())
 	{
@@ -917,6 +922,7 @@ void UOnlineHotfixManager::ReadHotfixFiles()
 			UE_LOGF(LogHotfixManager, VeryVerbose, "HF: %ls %ls %d ", *FileHeader.DLName, *FileHeader.FileName, FileHeader.FileSize);
 			PendingHotfixFiles.Add(FileHeader.DLName, FPendingFileDLProgress());
 		}
+		StartHotfixDownloadInactivityTimer();
 		for (const FCloudFileHeader& FileHeader : ChangedHotfixFileList)
 		{
 			OnlineTitleFile->ReadFile(FileHeader.DLName);
@@ -933,6 +939,7 @@ void UOnlineHotfixManager::OnReadFileComplete(bool bWasSuccessful, const FString
 {
 	if (PendingHotfixFiles.Contains(FileName))
 	{
+		ResetHotfixDownloadActivity();
 		if (bWasSuccessful)
 		{
 			FCloudFileHeader* Header = GetFileHeaderFromDLName(FileName);
@@ -943,6 +950,7 @@ void UOnlineHotfixManager::OnReadFileComplete(bool bWasSuccessful, const FString
 			PendingHotfixFiles.Remove(FileName);
 			if (PendingHotfixFiles.Num() == 0)
 			{
+				CancelHotfixDownloadInactivityTimer();
 				// Prevent async loading while applying hotfixes.
 				check(!AsyncFlushContext);
 				AsyncFlushContext = MakeUnique<FAsyncLoadingFlushContext>(TEXT("ApplyHotfix"));
@@ -959,6 +967,7 @@ void UOnlineHotfixManager::OnReadFileComplete(bool bWasSuccessful, const FString
 		else
 		{
 			UE_LOGF(LogHotfixManager, Error, "Hotfix file (%ls) failed to download", *GetFriendlyNameFromDLName(FileName));
+			CancelHotfixDownloadInactivityTimer();
 			FinalizeHotfixProcess(EHotfixResult::Failed);
 		}
 	}
@@ -1051,6 +1060,7 @@ void UOnlineHotfixManager::ApplyLocalTestHotfix(FString Filename)
 
 void UOnlineHotfixManager::FinalizeHotfixProcess(EHotfixResult HotfixResult)
 {
+	CancelHotfixDownloadInactivityTimer();
 #if !UE_BUILD_SHIPPING
 	// Apply this here so it overwrites any downloaded hotfix changes
 	FString IniFilename;
@@ -1528,14 +1538,75 @@ FCloudFileHeader* UOnlineHotfixManager::GetFileHeaderFromDLName(const FString& F
 
 void UOnlineHotfixManager::OnReadFileProgress(const FString& FileName, uint64 BytesRead)
 {
-	if (PendingHotfixFiles.Contains(FileName))
+	if (FPendingFileDLProgress* PendingFile = PendingHotfixFiles.Find(FileName))
 	{
-		// Since the title file is reporting absolute numbers subtract out the last update so we can add a delta
-		uint64 Delta = BytesRead - PendingHotfixFiles[FileName].Progress;
-		PendingHotfixFiles[FileName].Progress = BytesRead;
-		// Completion updates the file count and progress updates the byte count
-		UpdateProgress(0, Delta);
+		if (BytesRead > PendingFile->Progress)
+		{
+			// Since the title file is reporting absolute numbers subtract out the last update so we can add a delta
+			const uint64 Delta = BytesRead - PendingFile->Progress;
+			PendingFile->Progress = BytesRead;
+			ResetHotfixDownloadActivity();
+			// Completion updates the file count and progress updates the byte count
+			UpdateProgress(0, Delta);
+		}
 	}
+}
+
+void UOnlineHotfixManager::ResetHotfixDownloadActivity()
+{
+	LastHotfixDownloadActivitySeconds = FPlatformTime::Seconds();
+}
+
+void UOnlineHotfixManager::StartHotfixDownloadInactivityTimer()
+{
+	CancelHotfixDownloadInactivityTimer();
+	if (HotfixDownloadInactivityTimeoutSeconds <= 0.0f || PendingHotfixFiles.IsEmpty())
+	{
+		return;
+	}
+
+	ResetHotfixDownloadActivity();
+	HotfixDownloadInactivityTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			return CheckHotfixDownloadInactivity();
+		}),
+		FMath::Min(HotfixDownloadInactivityTimeoutSeconds, 1.0f));
+}
+
+void UOnlineHotfixManager::CancelHotfixDownloadInactivityTimer()
+{
+	if (HotfixDownloadInactivityTickerHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(HotfixDownloadInactivityTickerHandle);
+		HotfixDownloadInactivityTickerHandle.Reset();
+	}
+	LastHotfixDownloadActivitySeconds = 0.0;
+}
+
+bool UOnlineHotfixManager::CheckHotfixDownloadInactivity()
+{
+	if (HotfixDownloadInactivityTimeoutSeconds <= 0.0f || PendingHotfixFiles.IsEmpty())
+	{
+		HotfixDownloadInactivityTickerHandle.Reset();
+		return false;
+	}
+
+	const double InactivitySeconds = FPlatformTime::Seconds() - LastHotfixDownloadActivitySeconds;
+	if (InactivitySeconds < HotfixDownloadInactivityTimeoutSeconds)
+	{
+		return true;
+	}
+
+	UE_LOGF(LogHotfixManager, Warning, "Hotfix downloads timed out after %.2f seconds without activity. %d file(s) remain:", InactivitySeconds, PendingHotfixFiles.Num());
+	for (const TPair<FString, FPendingFileDLProgress>& PendingFile : PendingHotfixFiles)
+	{
+		UE_LOGF(LogHotfixManager, Warning, "  %ls: %" UINT64_FMT " bytes downloaded", *PendingFile.Key, PendingFile.Value.Progress);
+	}
+
+	HotfixDownloadInactivityTickerHandle.Reset();
+	FinalizeHotfixProcess(EHotfixResult::Failed);
+	return false;
 }
 
 UOnlineHotfixManager::FConfigFileBackup& UOnlineHotfixManager::BackupIniFile(const FString& IniName, const FConfigFile* ConfigFile)

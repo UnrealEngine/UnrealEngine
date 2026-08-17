@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetHotfixRegistry.h"
+#include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Interfaces/OnlineTitleFileInterface.h"
@@ -178,6 +179,10 @@ protected:
 
 	/** Holds which files are pending download */
 	TMap<FString, FPendingFileDLProgress> PendingHotfixFiles;
+	/** Ticker used to fail a hotfix download that has stopped making progress */
+	FTSTicker::FDelegateHandle HotfixDownloadInactivityTickerHandle;
+	/** Last time a pending hotfix download made byte or completion progress */
+	double LastHotfixDownloadActivitySeconds = 0.0;
 	/** The filtered list of files that are part of the hotfix */
 	TArray<FCloudFileHeader> HotfixFileList;
 	/** The last set of hotfix files that was applied so we can determine whether we are up to date or not */
@@ -257,6 +262,14 @@ protected:
 	UE_API void OnReadFileComplete(bool bWasSuccessful, const FString& FileName);
 	/** Called as files are downloaded to provide progress notifications */
 	UE_API void OnReadFileProgress(const FString& FileName, uint64 BytesRead);
+	/** Starts monitoring active hotfix downloads for inactivity. */
+	void StartHotfixDownloadInactivityTimer();
+	/** Stops monitoring hotfix downloads for inactivity. */
+	void CancelHotfixDownloadInactivityTimer();
+	/** Records the current time as the most recent hotfix download activity. */
+	void ResetHotfixDownloadActivity();
+	/** @return whether inactivity monitoring should continue. */
+	bool CheckHotfixDownloadInactivity();
 
 	/** @return the config file entry for the ini file name in question */
 	UE_API FConfigFile* GetConfigFile(const FString& IniName);
@@ -532,6 +545,10 @@ public:
 	/** List of classes that can be hotfixed with [AssetHotfix] from ini files */
 	UPROPERTY(Config)
 	TArray<FSoftClassPath> HotfixableAssetClasses;
+
+	/** Seconds without download byte or file-completion progress before the hotfix fails. Values <= 0 disable the timeout. */
+	UPROPERTY(Config)
+	float HotfixDownloadInactivityTimeoutSeconds = 60.0f;
 
 	/** Starts the fetching of hotfix data from the OnlineTitleFileInterface that is registered for this game */
 	UFUNCTION(BlueprintCallable, Category="Hotfix")
