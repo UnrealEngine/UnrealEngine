@@ -72,12 +72,9 @@ AUTORTFM_DISABLE TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationCont
 		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
 		{
 			VUniqueString& Name = *I->Key;
-			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, &I->Value);
-			if (!Result.IsReturn())
-			{
-				continue;
-			}
-			ClassPayload->Value.Emplace(FName(Verse::Names::RemoveQualifier(Name.AsStringView())), AttributeFromVValue(Context, Result.Value));
+			VValue Value = UVerseClass::PeekField(Context, AttributeUObject, &I->Value);
+			V_DIE_IF(Value.IsUninitialized());
+			ClassPayload->Value.Emplace(FName(Verse::Names::RemoveQualifier(Name.AsStringView())), AttributeFromVValue(Context, Value));
 		}
 		return ClassPayload;
 	}
