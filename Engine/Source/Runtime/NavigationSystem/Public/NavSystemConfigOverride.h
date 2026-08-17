@@ -77,7 +77,7 @@ protected:
 
 #if WITH_EDITOR
 	/** Called only in the editor mode*/
-	NAVIGATIONSYSTEM_API void InitializeForWorld(UNavigationSystemBase* NewNavSys, UWorld* World, const FNavigationSystemRunMode RunMode);
+	NAVIGATIONSYSTEM_API void InitializeForWorld(const TWeakObjectPtr<UNavigationSystemBase> NewNavSys, const TWeakObjectPtr<UWorld> World, const FNavigationSystemRunMode RunMode);
 #endif // WITH_EDITOR
 
 	NAVIGATIONSYSTEM_API void ApplyConfig();

@@ -135,15 +135,16 @@ void ANavSystemConfigOverride::OverrideNavSystem()
 		{
 			FNavigationSystem::AddNavigationSystemToWorld(*World, RunMode, NavigationSystemConfig, /*bInitializeForWorld=*/false, /*bOverridePreviousNavSys=*/true);
 #if WITH_EDITOR
-			UNavigationSystemBase* NewNavSys = World->GetNavigationSystem();
-			if (NewNavSys)
+			const TWeakObjectPtr<UNavigationSystemBase> NewNavSys = World->GetNavigationSystem();
+			if (NewNavSys.IsValid())
 			{
 				if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
 				{
 					if (FTimerManager* EditorTimerManager = Provider->GetEditorTimerManager())
 					{
+						const TWeakObjectPtr<UWorld> WorldWeak = World;
 						EditorTimerManager->SetTimerForNextTick(FTimerDelegate::CreateUObject(this
-							, &ANavSystemConfigOverride::InitializeForWorld, NewNavSys, World, RunMode));
+							, &ANavSystemConfigOverride::InitializeForWorld, NewNavSys, WorldWeak, RunMode));
 					}
 				}
 			}
@@ -223,12 +224,20 @@ void ANavSystemConfigOverride::PostUnregisterAllComponents()
 	}
 }
 
-void ANavSystemConfigOverride::InitializeForWorld(UNavigationSystemBase* NewNavSys, UWorld* World, const FNavigationSystemRunMode RunMode)
+void ANavSystemConfigOverride::InitializeForWorld(const TWeakObjectPtr<UNavigationSystemBase> NewNavSys, const TWeakObjectPtr<UWorld> World, const FNavigationSystemRunMode RunMode)
 {
-	if (NewNavSys && World)
+	if (!World.IsValid())
 	{
-		NewNavSys->InitializeForWorld(*World, RunMode);
+		return;
 	}
+	
+	if (!NewNavSys.IsValid())
+	{
+		UE_LOGF(LogNavigation, Warning, "Failed initialization of ANavSystemConfigOverride (%ls) due to stale memory. This could be caused by having multiple ANavSystemConfigOverride actors in your level.", *GetName());
+		return;
+	}
+	
+	NewNavSys->InitializeForWorld(*World, RunMode);
 }
 
 void ANavSystemConfigOverride::ApplyChanges()
