@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
@@ -14,7 +15,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public static string HeaderCopyright =
 			"// Copyright Epic Games, Inc. All Rights Reserved.\r\n" +
 			"/*===========================================================================\r\n" +
-			"\tGenerated code exported from UnrealHeaderTool.\r\n" +
+			$"\tGenerated code exported from {Assembly.GetExecutingAssembly().GetName().Name} v{Assembly.GetExecutingAssembly().GetName().Version}.\r\n" +
 			"\tDO NOT modify this manually! Edit the corresponding .h files instead!\r\n" +
 			"===========================================================================*/\r\n" +
 			"\r\n";
