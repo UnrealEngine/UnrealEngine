@@ -311,7 +311,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 #define PARSE_UNEXPECTED_SWITCH(Switch) \
 		if (PARSE_SWITCH(Switch) != false) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, #Switch SENTENCE_END); \
+			UE_LOGF(LogBuildPatchTool, Error, #Switch SENTENCE_END); \
 			bParametersOk = false; \
 		}
 
@@ -409,7 +409,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 	bool bParametersOk = true;
 	FString ClientId, OrganizationId, ProductId;
 	// TODOBPTONLINE
-#define SENTENCE_END TEXT(" is only supported when Epic services are available. Download an official build from Epic to enable this functionality.")
+#define SENTENCE_END " is only supported when Epic services are available. Download an official build from Epic to enable this functionality."
 	PARSE_UNEXPECTED_SWITCH(ClientId);
 	PARSE_UNEXPECTED_SWITCH(OrganizationId);
 	PARSE_UNEXPECTED_SWITCH(ProductId);

@@ -45,7 +45,7 @@ void FMetaHumanImportWorkflow::OnContentDownloadComplete(const FFabDownloadReque
 {
 	if (!DownloadStats.bIsSuccess)
 	{
-		FAB_LOG_ERROR("Failed to download FAB Asset %s", *AssetName);
+		FAB_LOG_ERROR("Failed to download FAB Asset %ls", *AssetName);
 		ExpireDownloadNotification(false);
 		CancelWorkflow();
 		return;

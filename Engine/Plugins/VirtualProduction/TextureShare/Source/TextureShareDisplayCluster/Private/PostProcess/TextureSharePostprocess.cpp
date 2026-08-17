@@ -132,7 +132,7 @@ bool FTextureSharePostprocess::HandleStartScene(IDisplayClusterViewportManager* 
 					UniqueProcessId = Object->GetObjectDesc().ProcessDesc.ProcessGuid.ToString(EGuidFormats::Digits);
 				}
 
-				UE_TS_LOG(LogTextureShareDisplayClusterPostProcess, Log, TEXT("%s:SetProcessName '%s'"), *Object->GetName(), *UniqueProcessId);
+				UE_TS_LOG(LogTextureShareDisplayClusterPostProcess, Log, "%ls:SetProcessName '%ls'", *Object->GetName(), *UniqueProcessId);
 				Object->SetProcessId(UniqueProcessId);
 
 			}

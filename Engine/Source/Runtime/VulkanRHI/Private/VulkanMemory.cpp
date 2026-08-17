@@ -48,9 +48,9 @@ static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForResourceDelete(
 #define VULKAN_TRACK_DOUBLE_DELETION 0 //debugging code to make sure the same handle doesn't make it in the deferred deletion queue twice
 
 #if VULKAN_LOG_MEMORY_UELOG
-#define VULKAN_LOGMEMORY(fmt, ...) UE_LOG(LogVulkanRHI, Display, fmt, ##__VA_ARGS__)
+#define VULKAN_LOGMEMORY(fmt, ...) UE_LOGF(LogVulkanRHI, Display, fmt, ##__VA_ARGS__)
 #else
-#define VULKAN_LOGMEMORY(fmt, ...) FPlatformMisc::LowLevelOutputDebugStringf(fmt TEXT("\n"), ##__VA_ARGS__)
+#define VULKAN_LOGMEMORY(fmt, ...) FPlatformMisc::LowLevelOutputDebugStringf(TEXT(fmt) TEXT("\n"), ##__VA_ARGS__)
 #endif
 
 
@@ -734,15 +734,15 @@ namespace VulkanRHI
 		auto ToPct = [](uint64 Used, uint64 Total) { return 100.f * (float)Used / (float)Total; };
 
 		const uint32 MaxAllocations = Device->GetLimits().maxMemoryAllocationCount;
-		VULKAN_LOGMEMORY(TEXT("Max memory allocations %u."), MaxAllocations);
+		VULKAN_LOGMEMORY("Max memory allocations %u.", MaxAllocations);
 
-		VULKAN_LOGMEMORY(TEXT("%d Device Memory Heaps:"), MemoryProperties.memoryHeapCount);
+		VULKAN_LOGMEMORY("%d Device Memory Heaps:", MemoryProperties.memoryHeapCount);
 		for (uint32 HeapIndex = 0; HeapIndex < MemoryProperties.memoryHeapCount; ++HeapIndex)
 		{
 			const bool bIsGPUHeap = VKHasAllFlags(MemoryProperties.memoryHeaps[HeapIndex].flags, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT);
 			const VkDeviceSize UsedMemory = (HeapIndex < (uint32)HeapInfos.Num()) ? HeapInfos[HeapIndex].UsedSize : 0;
 
-			VULKAN_LOGMEMORY(TEXT(" %2d: Flags 0x%x - Size %llu (%.2f MB) - Used %llu (%.2f%%)%s%s"),
+			VULKAN_LOGMEMORY(" %2d: Flags 0x%x - Size %llu (%.2f MB) - Used %llu (%.2f%%)%ls%ls",
 				HeapIndex,
 				MemoryProperties.memoryHeaps[HeapIndex].flags,
 				MemoryProperties.memoryHeaps[HeapIndex].size,
@@ -753,7 +753,7 @@ namespace VulkanRHI
 				(PrimaryHeapIndex == (int32)HeapIndex) ? TEXT(" - PrimaryHeap") : TEXT(""));
 		}
 
-		VULKAN_LOGMEMORY(TEXT("%d Device Memory Types (%sunified):"), MemoryProperties.memoryTypeCount, bHasUnifiedMemory ? TEXT("") : TEXT("Not "));
+		VULKAN_LOGMEMORY("%d Device Memory Types (%lsunified):", MemoryProperties.memoryTypeCount, bHasUnifiedMemory ? TEXT("") : TEXT("Not "));
 		for (uint32 HeapIndex = 0; HeapIndex < MemoryProperties.memoryHeapCount; ++HeapIndex)
 		{
 			for (uint32 TypeIndex = 0; TypeIndex < MemoryProperties.memoryTypeCount; ++TypeIndex)
@@ -761,7 +761,7 @@ namespace VulkanRHI
 				if(HeapIndex == MemoryProperties.memoryTypes[TypeIndex].heapIndex)
 				{
 					const VkMemoryPropertyFlags MemoryPropertyFlags = MemoryProperties.memoryTypes[TypeIndex].propertyFlags;
-					VULKAN_LOGMEMORY(TEXT(" %2d: Flags 0x%05x - Heap %2d - %s"),
+					VULKAN_LOGMEMORY(" %2d: Flags 0x%05x - Heap %2d - %ls",
 						TypeIndex, MemoryPropertyFlags, HeapIndex,
 						MemoryPropertyFlags ? VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, MemoryPropertyFlags) : TEXT(""));
 				}
@@ -770,9 +770,9 @@ namespace VulkanRHI
 
 		if(Device->GetOptionalExtensions().HasMemoryBudget)
 		{
-			VULKAN_LOGMEMORY(TEXT("Memory Budget Extension:"));
-			VULKAN_LOGMEMORY(TEXT("\t         | Usage                     | Budget          | Size            |"));
-			VULKAN_LOGMEMORY(TEXT("\t---------|------------------------------------------------------------------|"));
+			VULKAN_LOGMEMORY("Memory Budget Extension:");
+			VULKAN_LOGMEMORY("\t         | Usage                     | Budget          | Size            |");
+			VULKAN_LOGMEMORY("\t---------|------------------------------------------------------------------|");
 			for(uint32 HeapIndex = 0; HeapIndex < VK_MAX_MEMORY_HEAPS; ++HeapIndex)
 			{
 				const VkDeviceSize Budget = MemoryBudget.heapBudget[HeapIndex];
@@ -780,15 +780,15 @@ namespace VulkanRHI
 				if(0 != Budget || 0 != Usage)
 				{
 					const VkDeviceSize Size = MemoryProperties.memoryHeaps[HeapIndex].size;
-					VULKAN_LOGMEMORY(TEXT("\t HEAP %02d | %6.2f%% / %13.2f MB | %13.2f MB | %13.2f MB |"),
+					VULKAN_LOGMEMORY("\t HEAP %02d | %6.2f%% / %13.2f MB | %13.2f MB | %13.2f MB |",
 						HeapIndex, ToPct(Usage, Size), ToMB(Usage), ToMB(Budget), ToMB(Size));
 				}
 			}
-			VULKAN_LOGMEMORY(TEXT("\t---------|------------------------------------------------------------------|"));
+			VULKAN_LOGMEMORY("\t---------|------------------------------------------------------------------|");
 		}
 		else
 		{
-			VULKAN_LOGMEMORY(TEXT("Memory Budget unavailable"));
+			VULKAN_LOGMEMORY("Memory Budget unavailable");
 		}
 	}
 
@@ -1274,37 +1274,37 @@ namespace VulkanRHI
 
 	void FDeviceMemoryManager::DumpMemory()
 	{
-		VULKAN_LOGMEMORY(TEXT("/******************************************* Device Memory ********************************************\\"));
+		VULKAN_LOGMEMORY("/******************************************* Device Memory ********************************************\\");
 		PrintMemInfo();
-		VULKAN_LOGMEMORY(TEXT("Device Memory: %d allocations on %d heaps"), NumAllocations, HeapInfos.Num());
+		VULKAN_LOGMEMORY("Device Memory: %d allocations on %d heaps", NumAllocations, HeapInfos.Num());
 		for (int32 Index = 0; Index < HeapInfos.Num(); ++Index)
 		{
 			FHeapInfo& HeapInfo = HeapInfos[Index];
-			VULKAN_LOGMEMORY(TEXT("\tHeap %d, %d allocations"), Index, HeapInfo.Allocations.Num());
+			VULKAN_LOGMEMORY("\tHeap %d, %d allocations", Index, HeapInfo.Allocations.Num());
 			uint64 TotalSize = 0;
 
 			if (HeapInfo.Allocations.Num() > 0)
 			{
-				VULKAN_LOGMEMORY(TEXT("\t\tAlloc AllocSize(MB) TotalSize(MB)    Handle"));
+				VULKAN_LOGMEMORY("\t\tAlloc AllocSize(MB) TotalSize(MB)    Handle");
 			}
 
 			for (int32 SubIndex = 0; SubIndex < HeapInfo.Allocations.Num(); ++SubIndex)
 			{
 				FDeviceMemoryAllocation* Allocation = HeapInfo.Allocations[SubIndex];
-				VULKAN_LOGMEMORY(TEXT("\t\t%5d %13.3f %13.3f %p"), SubIndex, Allocation->Size / 1024.f / 1024.f, TotalSize / 1024.0f / 1024.0f, (void*)Allocation->Handle);
+				VULKAN_LOGMEMORY("\t\t%5d %13.3f %13.3f %p", SubIndex, Allocation->Size / 1024.f / 1024.f, TotalSize / 1024.0f / 1024.0f, (void*)Allocation->Handle);
 				TotalSize += Allocation->Size;
 			}
-			VULKAN_LOGMEMORY(TEXT("\t\tTotal Allocated %.2f MB, Peak %.2f MB"), TotalSize / 1024.0f / 1024.0f, HeapInfo.PeakSize / 1024.0f / 1024.0f);
+			VULKAN_LOGMEMORY("\t\tTotal Allocated %.2f MB, Peak %.2f MB", TotalSize / 1024.0f / 1024.0f, HeapInfo.PeakSize / 1024.0f / 1024.0f);
 		}
-		VULKAN_LOGMEMORY(TEXT("Blocks Kept alive Current Frame (%d) "), GFrameNumberRenderThread);
-		VULKAN_LOGMEMORY(TEXT("Free Blocks in Allocations:"));
+		VULKAN_LOGMEMORY("Blocks Kept alive Current Frame (%d) ", GFrameNumberRenderThread);
+		VULKAN_LOGMEMORY("Free Blocks in Allocations:");
 		for (TPair<FDeviceMemoryBlockKey, FDeviceMemoryBlock>& Pair : Allocations)
 		{
 			FDeviceMemoryBlock& Block = Pair.Value;
 			FDeviceMemoryBlockKey& Key = Pair.Key;
 			for(FDeviceMemoryBlock::FFreeBlock& FreeBlock : Block.Allocations)
 			{
-				VULKAN_LOGMEMORY(TEXT("%02d %12lld : %p/Frame %05d :: Size %6.2fMB"), Key.MemoryTypeIndex, Key.BlockSize, FreeBlock.Allocation, FreeBlock.FrameFreed, FreeBlock.Allocation->GetSize() / (1024.f * 1024.f));
+				VULKAN_LOGMEMORY("%02d %12lld : %p/Frame %05d :: Size %6.2fMB", Key.MemoryTypeIndex, Key.BlockSize, FreeBlock.Allocation, FreeBlock.FrameFreed, FreeBlock.Allocation->GetSize() / (1024.f * 1024.f));
 			}
 		}
 
@@ -1337,14 +1337,14 @@ namespace VulkanRHI
 			TVulkanTrackBase<FVulkanBuffer>::CollectAll(Collector);
 			for(auto& Itr : AllocationBuckets)
 			{
-				VULKAN_LOGMEMORY(TEXT("***** BUCKET < %d kb *****"), Itr.Key/1024);
+				VULKAN_LOGMEMORY("***** BUCKET < %d kb *****", Itr.Key/1024);
 				FVulkanMemoryBucket& B = Itr.Value;
 				uint32 Size = 0;
 				for (FVulkanMemoryAllocation& A : B.Allocations)
 				{
 					Size += A.Size;
 				}
-				VULKAN_LOGMEMORY(TEXT("\t\t%d / %d kb"), B.Allocations.Num(), Size / 1024);
+				VULKAN_LOGMEMORY("\t\t%d / %d kb", B.Allocations.Num(), Size / 1024);
 
 
 				B.Allocations.Sort([](const FVulkanMemoryAllocation& L, const FVulkanMemoryAllocation& R)
@@ -1354,7 +1354,7 @@ namespace VulkanRHI
 				);
 				for(FVulkanMemoryAllocation& A : B.Allocations)
 				{
-					VULKAN_LOGMEMORY(TEXT("\t\t%p/%p %6.2fkb (%d) %5d/%5d/%5d %s ::: %s"), A.Address, A.RHIResouce, A.Size / 1024.f, A.Size, A.Width, A.Height, A.Depth, A.Name, *A.ResourceName.ToString());
+					VULKAN_LOGMEMORY("\t\t%p/%p %6.2fkb (%d) %5d/%5d/%5d %ls ::: %ls", A.Address, A.RHIResouce, A.Size / 1024.f, A.Size, A.Width, A.Height, A.Depth, A.Name, *A.ResourceName.ToString());
 				}
 			}
 		}
@@ -1904,7 +1904,7 @@ namespace VulkanRHI
 
 			if (GVulkanLogDefrag)
 			{
-				VULKAN_LOGMEMORY(TEXT("Defragging heap [%d] Max %6.2fMB Free %6.2fMB   %2d"), CurrentDefragTarget->AllocatorIndex, MaxSize / (1024.f*1024.f), FreeSpace / (1024.f * 1024.f), DefragCountDown);
+				VULKAN_LOGMEMORY("Defragging heap [%d] Max %6.2fMB Free %6.2fMB   %2d", CurrentDefragTarget->AllocatorIndex, MaxSize / (1024.f*1024.f), FreeSpace / (1024.f * 1024.f), DefragCountDown);
 			}
 			if (CurrentDefragTarget->DefragTick(Device, Contexts, this, Count) > 0)
 			{
@@ -1953,7 +1953,7 @@ namespace VulkanRHI
 				SubAllocAllocatedMemory += UsedPages[Index]->MaxSize;
 				NumSuballocations += UsedPages[Index]->NumSubAllocations;
 
-				VULKAN_LOGMEMORY(TEXT("\t\t%s%d:(%6.2fmb/%6.2fmb) ID %4d %4d suballocs, %4d free chunks,DeviceMemory %p"),
+				VULKAN_LOGMEMORY("\t\t%ls%d:(%6.2fmb/%6.2fmb) ID %4d %4d suballocs, %4d free chunks,DeviceMemory %p",
 					TypeName,
 					Index,
 					UsedPages[Index]->UsedSize / (1024.f*1024.f),
@@ -2993,7 +2993,7 @@ namespace VulkanRHI
 		}
 		if(bLog && GVulkanLogEvictStatus)
 		{
-			VULKAN_LOGMEMORY(TEXT("EVICT STATUS %6.2f%%/%6.2f%% :: A:%8.3fMB / E:%8.3fMB / T:%8.3fMB\n"), AllocatedPercentage, EvictionLimit, PrimaryAllocated / (1024.f*1024.f), PendingEvictBytes/ (1024.f*1024.f), PrimaryLimit / (1024.f*1024.f));
+			VULKAN_LOGMEMORY("EVICT STATUS %6.2f%%/%6.2f%% :: A:%8.3fMB / E:%8.3fMB / T:%8.3fMB\n", AllocatedPercentage, EvictionLimit, PrimaryAllocated / (1024.f*1024.f), PendingEvictBytes/ (1024.f*1024.f), PrimaryLimit / (1024.f*1024.f));
 		}
 
 		bIsEvicting = AllocatedPercentage > EvictionLimit;
@@ -3237,8 +3237,8 @@ namespace VulkanRHI
 	{
 		FScopeLock ScopeLock(&UsedFreeBufferAllocationsLock);
 		Device.GetDeviceMemoryManager().DumpMemory();
-		VULKAN_LOGMEMORY(TEXT("/******************************************* FMemoryManager ********************************************\\"));
-		VULKAN_LOGMEMORY(TEXT("HEAP DUMP"));
+		VULKAN_LOGMEMORY("/******************************************* FMemoryManager ********************************************\\");
+		VULKAN_LOGMEMORY("HEAP DUMP");
 
 		const VkPhysicalDeviceMemoryProperties& MemoryProperties = DeviceMemoryManager->GetMemoryProperties();
 
@@ -3271,7 +3271,7 @@ namespace VulkanRHI
 			if (ResourceTypeHeaps[TypeIndex])
 			{
 				const uint32 MemoryTypeIndex = ResourceTypeHeaps[TypeIndex]->MemoryTypeIndex;
-				VULKAN_LOGMEMORY(TEXT("ResourceHeap %d, Memory Type Index %d"), TypeIndex, MemoryTypeIndex);
+				VULKAN_LOGMEMORY("ResourceHeap %d, Memory Type Index %d", TypeIndex, MemoryTypeIndex);
 				OverallSummary[TypeIndex].MemoryFlags = MemoryProperties.memoryTypes[MemoryTypeIndex].propertyFlags;
 				ResourceTypeHeaps[TypeIndex]->DumpMemory(OverallSummary[TypeIndex]);
 				const uint32 HeapIndex = MemoryProperties.memoryTypes[MemoryTypeIndex].heapIndex;
@@ -3279,11 +3279,11 @@ namespace VulkanRHI
 			}
 			else
 			{
-				VULKAN_LOGMEMORY(TEXT("ResourceHeap %d, NOT USED"), TypeIndex);
+				VULKAN_LOGMEMORY("ResourceHeap %d, NOT USED", TypeIndex);
 			}
 		}
 
-		VULKAN_LOGMEMORY(TEXT("BUFFER DUMP"));
+		VULKAN_LOGMEMORY("BUFFER DUMP");
 		uint64 UsedBinnedTotal = 0;
 		uint64 AllocBinnedTotal = 0;
 		uint64 UsedLargeTotal = 0;
@@ -3296,11 +3296,11 @@ namespace VulkanRHI
 			TArray<FVulkanSubresourceAllocator*>& FreeAllocations = FreeBufferAllocations[PoolSizeIndex];
 			if (PoolSizeIndex == (int32)EPoolSizes::SizesCount)
 			{
-				VULKAN_LOGMEMORY(TEXT("Buffer of large size Allocations: %d Used / %d Free"), UsedAllocations.Num(), FreeAllocations.Num());
+				VULKAN_LOGMEMORY("Buffer of large size Allocations: %d Used / %d Free", UsedAllocations.Num(), FreeAllocations.Num());
 			}
 			else
 			{
-				VULKAN_LOGMEMORY(TEXT("Buffer of %d size Allocations: %d Used / %d Free"), PoolSizes[PoolSizeIndex], UsedAllocations.Num(), FreeAllocations.Num());
+				VULKAN_LOGMEMORY("Buffer of %d size Allocations: %d Used / %d Free", PoolSizes[PoolSizeIndex], UsedAllocations.Num(), FreeAllocations.Num());
 			}
 			//Stats.Pages += UsedAllocations.Num() + FreeAllocations.Num();
 			//Stats.BufferPages += UsedAllocations.Num();
@@ -3336,11 +3336,11 @@ namespace VulkanRHI
 				uint64 _UsedLargeTotal = 0;
 				uint64 _AllocLargeTotal = 0;
 
-				VULKAN_LOGMEMORY(TEXT("Index  BufferHandle       DeviceMemoryHandle MemFlags BufferFlags #Suballocs #FreeChunks UsedSize/MaxSize"));
+				VULKAN_LOGMEMORY("Index  BufferHandle       DeviceMemoryHandle MemFlags BufferFlags #Suballocs #FreeChunks UsedSize/MaxSize");
 				for (int32 Index = 0; Index < UsedAllocations.Num(); ++Index)
 				{
 					FVulkanSubresourceAllocator* BA = UsedAllocations[Index];
-					VULKAN_LOGMEMORY(TEXT("%6d 0x%016llx 0x%016llx 0x%06x 0x%08x %6d   %6d        %llu/%u"), Index, (void*)BA->Buffer, (void*)BA->MemoryAllocation->GetHandle(), BA->MemoryPropertyFlags, BA->BufferUsageFlags, BA->NumSubAllocations, BA->FreeList.Num(), BA->UsedSize, BA->MaxSize);
+					VULKAN_LOGMEMORY("%6d 0x%016llx 0x%016llx 0x%06x 0x%08x %6d   %6d        %llu/%u", Index, (void*)BA->Buffer, (void*)BA->MemoryAllocation->GetHandle(), BA->MemoryPropertyFlags, BA->BufferUsageFlags, BA->NumSubAllocations, BA->FreeList.Num(), BA->UsedSize, BA->MaxSize);
 
 					if (PoolSizeIndex == (int32)EPoolSizes::SizesCount)
 					{
@@ -3386,18 +3386,18 @@ namespace VulkanRHI
 
 				if (PoolSizeIndex == (int32)EPoolSizes::SizesCount)
 				{
-					VULKAN_LOGMEMORY(TEXT(" Large Alloc Used/Max %llu/%llu %6.2f%%"), _UsedLargeTotal, _AllocLargeTotal, 100.0f * (float)_UsedLargeTotal / (float)_AllocLargeTotal);
+					VULKAN_LOGMEMORY(" Large Alloc Used/Max %llu/%llu %6.2f%%", _UsedLargeTotal, _AllocLargeTotal, 100.0f * (float)_UsedLargeTotal / (float)_AllocLargeTotal);
 				}
 				else
 				{
-					VULKAN_LOGMEMORY(TEXT(" Binned [%d] Alloc Used/Max %llu/%llu %6.2f%%"), PoolSizes[PoolSizeIndex], _UsedBinnedTotal, _AllocBinnedTotal, 100.0f * (float)_UsedBinnedTotal / (float)_AllocBinnedTotal);
+					VULKAN_LOGMEMORY(" Binned [%d] Alloc Used/Max %llu/%llu %6.2f%%", PoolSizes[PoolSizeIndex], _UsedBinnedTotal, _AllocBinnedTotal, 100.0f * (float)_UsedBinnedTotal / (float)_AllocBinnedTotal);
 				}
 			}
 		}
 
-		VULKAN_LOGMEMORY(TEXT("::Totals::"));
-		VULKAN_LOGMEMORY(TEXT("Large Alloc Used/Max %llu/%llu %.2f%%"), UsedLargeTotal, AllocLargeTotal, AllocLargeTotal > 0 ? 100.0f * (float)UsedLargeTotal / (float)AllocLargeTotal : 0.0f);
-		VULKAN_LOGMEMORY(TEXT("Binned Alloc Used/Max %llu/%llu %.2f%%"), UsedBinnedTotal, AllocBinnedTotal, AllocBinnedTotal > 0 ? 100.0f * (float)UsedBinnedTotal / (float)AllocBinnedTotal : 0.0f);
+		VULKAN_LOGMEMORY("::Totals::");
+		VULKAN_LOGMEMORY("Large Alloc Used/Max %llu/%llu %.2f%%", UsedLargeTotal, AllocLargeTotal, AllocLargeTotal > 0 ? 100.0f * (float)UsedLargeTotal / (float)AllocLargeTotal : 0.0f);
+		VULKAN_LOGMEMORY("Binned Alloc Used/Max %llu/%llu %.2f%%", UsedBinnedTotal, AllocBinnedTotal, AllocBinnedTotal > 0 ? 100.0f * (float)UsedBinnedTotal / (float)AllocBinnedTotal : 0.0f);
 		{
 			FResourceHeapStats& DedicatedStats = OverallSummary[DedicatedAllocatorSummary];
 
@@ -3429,7 +3429,7 @@ namespace VulkanRHI
 		{
 			const uint64 FreeMemory = Stat.TotalMemory - FMath::Min<uint64>(Stat.TotalMemory, Stat.UsedBufferMemory + Stat.UsedImageMemory);
 			FString HostString = (Stat.MemoryFlags != 0) ? VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, Stat.MemoryFlags) : TEXT("");
-			VULKAN_LOGMEMORY(TEXT("\t\t%-33s  |%8.2fmb / %8.2fmb / %11.2fmb / %11.2fmb | %10lld %10lld | %6lld %6lld %6lld | %05x | %s"),
+			VULKAN_LOGMEMORY("\t\t%-33ls  |%8.2fmb / %8.2fmb / %11.2fmb / %11.2fmb | %10lld %10lld | %6lld %6lld %6lld | %05x | %ls",
 				*Name,
 				Stat.UsedBufferMemory / (1024.f * 1024.f),
 				Stat.UsedImageMemory / (1024.f * 1024.f),
@@ -3451,9 +3451,9 @@ namespace VulkanRHI
 		Device.GetStagingManager().GetMemoryDump(Staging);
 		Device.GetDeviceMemoryManager().GetMemoryDump(DeviceHeaps);
 
-		VULKAN_LOGMEMORY(TEXT("SUMMARY"));
-		VULKAN_LOGMEMORY(TEXT("\t\tDevice Heaps                       |    Memory       Reserved      FreeMem       TotalMem   |  Allocs     -         |  Allocs              | Flags | Type   "));
-#define VULKAN_LOGMEMORY_PAD TEXT("\t\t---------------------------------------------------------------------------------------------------------------------------------------------------------")
+		VULKAN_LOGMEMORY("SUMMARY");
+		VULKAN_LOGMEMORY("\t\tDevice Heaps                       |    Memory       Reserved      FreeMem       TotalMem   |  Allocs     -         |  Allocs              | Flags | Type   ");
+#define VULKAN_LOGMEMORY_PAD "\t\t---------------------------------------------------------------------------------------------------------------------------------------------------------"
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
 		for (int32 Index = 0; Index < DeviceHeaps.Num(); ++Index)
 		{
@@ -3462,7 +3462,7 @@ namespace VulkanRHI
 		}
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
-		VULKAN_LOGMEMORY(TEXT("\t\tAllocators                         |    BufMem       ImgMem        FreeMem       TotalMem   |  BufAllocs  ImgAllocs |  Pages BufPgs ImgPgs | Flags | Type   "));
+		VULKAN_LOGMEMORY("\t\tAllocators                         |    BufMem       ImgMem        FreeMem       TotalMem   |  BufAllocs  ImgAllocs |  Pages BufPgs ImgPgs | Flags | Type   ");
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
 
 
@@ -3516,14 +3516,14 @@ namespace VulkanRHI
 			WriteLogLine(FString::Printf(TEXT("Allocated Device Heap %d"), HeapIndex), Stat);
 		}
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
-		VULKAN_LOGMEMORY(TEXT("\t\tSubsystems                         |    BufMem       ImgMem        FreeMem       TotalMem   |  BufAllocs  ImgAllocs |  Pages BufPgs ImgPgs | Flags | Type   "));
+		VULKAN_LOGMEMORY("\t\tSubsystems                         |    BufMem       ImgMem        FreeMem       TotalMem   |  BufAllocs  ImgAllocs |  Pages BufPgs ImgPgs | Flags | Type   ");
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
 		WriteLogLine(TEXT("Staging"), Staging);
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD);
 
-#define VULKAN_LOGMEMORY_PAD2 TEXT("\t\t------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------")
+#define VULKAN_LOGMEMORY_PAD2 "\t\t------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------"
 
-		VULKAN_LOGMEMORY(TEXT("\n\nSubAllocator Dump\n\n"));
+		VULKAN_LOGMEMORY("\n\nSubAllocator Dump\n\n");
 		auto WriteLogLineSubAllocator = [](const FString& Name, const FString& MemoryString, FVulkanSubresourceAllocator& Allocator)
 		{
 			TArrayView<uint32> MemoryUsed = Allocator.GetMemoryUsed();
@@ -3542,7 +3542,7 @@ namespace VulkanRHI
 			}
 			uint64 Free= TotalMemory - TotalUsed;
 			uint8 AllocatorFlags =  Allocator.GetSubresourceAllocatorFlags();
-			VULKAN_LOGMEMORY(TEXT("\t\t%-45s  | %4d %8d | %3d%% / %8.2fmb / %8.2fmb / %8.2fmb / %8.2fmb | %8.2fmb / %8.2fmb / %8.2fmb / %8.2fmb | %8.2fmb / %8.2fmb | %8.2fmb / %8.2fmb / %8.2fmb | %d %d | %s"),
+			VULKAN_LOGMEMORY("\t\t%-45ls  | %4d %8d | %3d%% / %8.2fmb / %8.2fmb / %8.2fmb / %8.2fmb | %8.2fmb / %8.2fmb / %8.2fmb / %8.2fmb | %8.2fmb / %8.2fmb | %8.2fmb / %8.2fmb / %8.2fmb | %d %d | %ls",
 				*Name,
 				FreeCount,
 				NumAllocations,
@@ -3592,7 +3592,7 @@ namespace VulkanRHI
 				}
 				FString MemoryString = (Flags != 0) ? VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, Flags) : TEXT("");
 				VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD2);
-				VULKAN_LOGMEMORY(TEXT("\t\t%-45s  | %4s %8s | %4s / %10s / %10s / %10s / %10s | %10s / %10s / %10s / %10s | %10s / %10s | %10s / %10s / %10s | Mapped/Evictable |"),
+				VULKAN_LOGMEMORY("\t\t%-45ls  | %4ls %8ls | %4ls / %10ls / %10ls / %10ls / %10ls | %10ls / %10ls / %10ls / %10ls | %10ls / %10ls | %10ls / %10ls / %10ls | Mapped/Evictable |",
 					TEXT(""),
 					TEXT("Free"),
 					TEXT("Count"),
@@ -3625,7 +3625,7 @@ namespace VulkanRHI
 
 
 		VULKAN_LOGMEMORY(VULKAN_LOGMEMORY_PAD2);
-		VULKAN_LOGMEMORY(TEXT("\t\t%-45s  | %4s %8s | %4s / %10s / %10s / %10s / %10s | %10s / %10s / %10s / %10s | %10s / %10s | %10s / %10s / %10s |"),
+		VULKAN_LOGMEMORY("\t\t%-45ls  | %4ls %8ls | %4ls / %10ls / %10ls / %10ls / %10ls | %10ls / %10ls / %10ls / %10ls | %10ls / %10ls | %10ls / %10ls / %10ls |",
 			TEXT(""),
 			TEXT("Free"),
 			TEXT("Count"),
@@ -4179,7 +4179,7 @@ namespace VulkanRHI
 		{
 			if(Entry.FreeListIndex >= 0)
 			{
-				VULKAN_LOGMEMORY(TEXT("\t\t    [%08x - %08x]  | %11.3fMB | **FREE** "), Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f));
+				VULKAN_LOGMEMORY("\t\t    [%08x - %08x]  | %11.3fMB | **FREE** ", Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f));
 			}
 			else
 			{
@@ -4203,7 +4203,7 @@ namespace VulkanRHI
 					}
 				}
 
-				VULKAN_LOGMEMORY(TEXT("\t\t    [%08x - %08x]  | %11.3fMB | %20s   %s"), Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f), TypeStr, Name);
+				VULKAN_LOGMEMORY("\t\t    [%08x - %08x]  | %11.3fMB | %20ls   %ls", Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f), TypeStr, Name);
 			}
 				else
 				{
@@ -4213,7 +4213,7 @@ namespace VulkanRHI
 						(Alloc.State == FVulkanAllocationInternal::EFREEDISCARDED) ? TEXT("**FreeDiscarded**") :
 						TEXT("< ? >");
 
-					VULKAN_LOGMEMORY(TEXT("\t\t    [%08x - %08x]  | %11.3fMB | %s"), Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f), StateStr);
+					VULKAN_LOGMEMORY("\t\t    [%08x - %08x]  | %11.3fMB | %ls", Entry.Offset, Entry.Offset + Entry.Size, Entry.Size / (1024.f * 1024.f), StateStr);
 				}
 			}
 		}
@@ -4255,12 +4255,12 @@ namespace VulkanRHI
 				mmax = FMath::Max(R.Size, mmax);
 			}
 
-			VULKAN_LOGMEMORY(TEXT("**** %d   %02d  %6.2fMB   %6.2fMB     : "), id, FreeList.Num(), mmax / (1024.f * 1024.f), mmin / (1024.f * 1024.f));
+			VULKAN_LOGMEMORY("**** %d   %02d  %6.2fMB   %6.2fMB     : ", id, FreeList.Num(), mmax / (1024.f * 1024.f), mmin / (1024.f * 1024.f));
 			for (FRange& R : FreeList)
 			{
-				VULKAN_LOGMEMORY(TEXT("[%08x / %6.2fMB / %08x]"), R.Offset, R.Size / (1024.f * 1024.f), R.Offset + R.Size);
+				VULKAN_LOGMEMORY("[%08x / %6.2fMB / %08x]", R.Offset, R.Size / (1024.f * 1024.f), R.Offset + R.Size);
 			}
-			VULKAN_LOGMEMORY(TEXT("\n"));
+			VULKAN_LOGMEMORY("\n");
 
 		};
 
@@ -4289,7 +4289,7 @@ namespace VulkanRHI
 
 								if (GVulkanLogDefrag)
 								{
-									VULKAN_LOGMEMORY(TEXT("Moving %6.2fMB : %d:%08x -> %d/%08x\n"), Alloc.Size / (1024.f * 1024.f),
+									VULKAN_LOGMEMORY("Moving %6.2fMB : %d:%08x -> %d/%08x\n", Alloc.Size / (1024.f * 1024.f),
 										AllocatorIndex,
 										Alloc.AllocationOffset,
 										Allocation.AllocatorIndex,
@@ -4555,31 +4555,31 @@ namespace VulkanRHI
 
 	void FStagingManager::DumpMemory()
 	{
-		VULKAN_LOGMEMORY(TEXT("/******************************************* STAGING *******************************************\\"));
-		VULKAN_LOGMEMORY(TEXT("StagingManager %d Used %d Pending Free %d Free"), UsedStagingBuffers.Num(), PendingFreeStagingBuffers.Num(), FreeStagingBuffers.Num());
-		VULKAN_LOGMEMORY(TEXT("Used   BufferHandle       ResourceAllocation Size"));
+		VULKAN_LOGMEMORY("/******************************************* STAGING *******************************************\\");
+		VULKAN_LOGMEMORY("StagingManager %d Used %d Pending Free %d Free", UsedStagingBuffers.Num(), PendingFreeStagingBuffers.Num(), FreeStagingBuffers.Num());
+		VULKAN_LOGMEMORY("Used   BufferHandle       ResourceAllocation Size");
 		for (int32 Index = 0; Index < UsedStagingBuffers.Num(); ++Index)
 		{
 			FStagingBuffer* Buffer = UsedStagingBuffers[Index];
-			VULKAN_LOGMEMORY(TEXT("%6d 0x%016llx 0x%016llx %6d"), Index, (void*)Buffer->GetHandle(), (void*)Buffer->Allocation.GetBufferHandle(), Buffer->BufferSize);
+			VULKAN_LOGMEMORY("%6d 0x%016llx 0x%016llx %6d", Index, (void*)Buffer->GetHandle(), (void*)Buffer->Allocation.GetBufferHandle(), Buffer->BufferSize);
 		}
 
-		VULKAN_LOGMEMORY(TEXT("Pending Fence    BufferHandle       ResourceAllocation Size"));
+		VULKAN_LOGMEMORY("Pending Fence    BufferHandle       ResourceAllocation Size");
 		int32 PendingFreeIndex = 0;
 		for (auto& Pair : PendingFreeStagingBuffers)
 		{
 			for (FStagingBuffer* StagingBuffer : Pair.Value)
 			{
-				VULKAN_LOGMEMORY(TEXT("%6d  %p 0x%016llx 0x%016llx %6d"), PendingFreeIndex++, Pair.Key.GetReference(),
+				VULKAN_LOGMEMORY("%6d  %p 0x%016llx 0x%016llx %6d", PendingFreeIndex++, Pair.Key.GetReference(),
 					(void*)StagingBuffer->GetHandle(), (void*)StagingBuffer->Allocation.GetBufferHandle(), StagingBuffer->BufferSize);
 			}
 		}
 
-		VULKAN_LOGMEMORY(TEXT("Free   BufferHandle     ResourceAllocation Size"));
+		VULKAN_LOGMEMORY("Free   BufferHandle     ResourceAllocation Size");
 		for (int32 Index = 0; Index < FreeStagingBuffers.Num(); ++Index)
 		{
 			FFreeEntry& Entry = FreeStagingBuffers[Index];
-			VULKAN_LOGMEMORY(TEXT("%6d 0x%016llx 0x%016llx %6d"), Index, (void*)Entry.StagingBuffer->GetHandle(), (void*)Entry.StagingBuffer->Allocation.GetBufferHandle(), Entry.StagingBuffer->BufferSize);
+			VULKAN_LOGMEMORY("%6d 0x%016llx 0x%016llx %6d", Index, (void*)Entry.StagingBuffer->GetHandle(), (void*)Entry.StagingBuffer->Allocation.GetBufferHandle(), Entry.StagingBuffer->BufferSize);
 		}
 	}
 

@@ -76,7 +76,7 @@ void FTextureShareResourcesProxy::RHIThreadFlush_RenderThread(FRHICommandListImm
 
 	if (bRHIFlushRequired || bRHIThreadChanged || bForceRHIFlush || PooledTempRTTs.Num())
 	{
-		UE_TS_LOG(LogTextureShareResource, Log, TEXT("RHIThreadFlush_RenderThread( %s%s%s%s)"),
+		UE_TS_LOG(LogTextureShareResource, Log, "RHIThreadFlush_RenderThread( %ls%ls%ls%ls)",
 			bRHIFlushRequired ? TEXT("bRHIFlushRequired ") : TEXT(""),
 			bRHIThreadChanged ? TEXT("bRHIThreadChanged ") : TEXT(""),
 			bForceRHIFlush ? TEXT("bForceRHIFlush ") : TEXT(""),
@@ -184,7 +184,7 @@ void FTextureShareResourcesProxy::PushReceiveResource_RenderThread(
 {
 	if (InSrcSharedResource && InDestTexture)
 	{
-		UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:PushReceiveResource_RenderThread(%s.%s)"), *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
+		UE_TS_LOG(LogTextureShareResource, Log, "%ls:PushReceiveResource_RenderThread(%ls.%ls)", *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
 		ReceiveResourceData.AddUnique(FReceiveResourceData(InResourceRequest, InSrcSharedResource, InDestTexture, InDestTextureColorDesc, InDestTextureSubRect));
 	}
 }
@@ -198,7 +198,7 @@ void FTextureShareResourcesProxy::PushReceiveResource_RenderThread(
 {
 	if (InSrcSharedResource && InDestRTT)
 	{
-		UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:PushReceiveResource_RenderThread(%s.%s) [RTT]"), *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
+		UE_TS_LOG(LogTextureShareResource, Log, "%ls:PushReceiveResource_RenderThread(%ls.%ls) [RTT]", *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
 		ReceiveResourceData.AddUnique(FReceiveResourceData(InResourceRequest, InSrcSharedResource, InDestRTT, InDestRTTColorDesc, InDestTextureSubRect));
 	}
 }
@@ -207,7 +207,7 @@ void FTextureShareResourcesProxy::RunReceiveResources_RenderThread(FRHICommandLi
 {
 	{
 		using namespace UE::TextureShareCore;
-		UE_TS_LOG(LogTextureShareResource, Log, TEXT("RunReceiveResources_RenderThread(%s) %d"), GetTEXT(InSyncStep), ReceiveResourceData.Num());
+		UE_TS_LOG(LogTextureShareResource, Log, "RunReceiveResources_RenderThread(%ls) %d", GetTEXT(InSyncStep), ReceiveResourceData.Num());
 	}
 
 	TArray<FReceiveResourceData> DelayedData;
@@ -296,7 +296,7 @@ bool FTextureShareResourcesProxy::WriteToShareTexture_RenderThread(
 	{
 		if (FRHITexture* DestSharedTexture = InDestSharedResource->GetResourceTextureRHI())
 		{
-			UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:WriteToShareTexture_RenderThread(%s.%s)"), *InDestSharedResource->GetCoreObjectName(), *InDestSharedResource->GetResourceDesc().ViewDesc.Id, *InDestSharedResource->GetResourceDesc().ResourceName);
+			UE_TS_LOG(LogTextureShareResource, Log, "%ls:WriteToShareTexture_RenderThread(%ls.%ls)", *InDestSharedResource->GetCoreObjectName(), *InDestSharedResource->GetResourceDesc().ViewDesc.Id, *InDestSharedResource->GetResourceDesc().ResourceName);
 
 			if (FTextureShareResourceUtils::WriteToShareTexture_RenderThread(
 				RHICmdList,
@@ -328,7 +328,7 @@ bool FTextureShareResourcesProxy::ReadFromShareTexture_RenderThread(
 	{
 		if (FRHITexture* SrcSharedTexture = InSrcSharedResource->GetResourceTextureRHI())
 		{
-			UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:ReadFromShareTexture_RenderThread(%s.%s)"), *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
+			UE_TS_LOG(LogTextureShareResource, Log, "%ls:ReadFromShareTexture_RenderThread(%ls.%ls)", *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
 
 			if (FTextureShareResourceUtils::ReadFromShareTexture_RenderThread(
 				RHICmdList,

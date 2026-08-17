@@ -100,7 +100,7 @@ void FPluginInstallWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 		const TSharedPtr<IPlugin> ExistingPlugin = IPluginManager::Get().FindPlugin(InstalledPluginName);
 		if (ExistingPlugin.IsValid() && ExistingPlugin->IsMounted())
 		{
-			FAB_LOG("Plugin '%s' is already mounted, skipping", *InstalledPluginName);
+			FAB_LOG("Plugin '%ls' is already mounted, skipping", *InstalledPluginName);
 			return;
 		}
 
@@ -127,7 +127,7 @@ void FPluginInstallWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 					FText FailReason;
 					if (!IProjectManager::Get().SetPluginEnabled(InstalledPluginName, true, FailReason))
 					{
-						FAB_LOG_ERROR("Failed to enable plugin '%s': %s", *InstalledPluginName, *FailReason.ToString());
+						FAB_LOG_ERROR("Failed to enable plugin '%ls': %ls", *InstalledPluginName, *FailReason.ToString());
 						return;
 					}
 
@@ -135,7 +135,7 @@ void FPluginInstallWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 					{
 						if (!IProjectManager::Get().SaveCurrentProjectToDisk(FailReason))
 						{
-							FAB_LOG_ERROR("Failed to save project after enabling plugin '%s': %s. Restarting to reconcile state.", *InstalledPluginName, *FailReason.ToString());
+							FAB_LOG_ERROR("Failed to save project after enabling plugin '%ls': %ls. Restarting to reconcile state.", *InstalledPluginName, *FailReason.ToString());
 						}
 					}
 				}
@@ -200,15 +200,15 @@ bool FPluginInstallWorkflow::RelocatePlugin(const FFabDownloadStats& DownloadSta
 
 	if (!PlatformFile.DirectoryExists(*PluginSrcDir))
 	{
-		FAB_LOG_ERROR("Plugin source directory not found after install: %s", *PluginSrcDir);
+		FAB_LOG_ERROR("Plugin source directory not found after install: %ls", *PluginSrcDir);
 		return false;
 	}
 
-	FAB_LOG("Relocating plugin from '%s' to '%s'", *PluginSrcDir, *PluginDestDir);
+	FAB_LOG("Relocating plugin from '%ls' to '%ls'", *PluginSrcDir, *PluginDestDir);
 
 	if (!PlatformFile.CopyDirectoryTree(*PluginDestDir, *PluginSrcDir, true))
 	{
-		FAB_LOG_ERROR("Failed to copy plugin directory to '%s'", *PluginDestDir);
+		FAB_LOG_ERROR("Failed to copy plugin directory to '%ls'", *PluginDestDir);
 		return false;
 	}
 

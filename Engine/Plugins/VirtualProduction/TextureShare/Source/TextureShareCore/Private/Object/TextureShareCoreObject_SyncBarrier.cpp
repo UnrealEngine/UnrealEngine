@@ -21,7 +21,7 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::BeginSyncBarrier(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject, const ETextureShareSyncStep InSyncStep, const ETextureShareSyncPass InSyncPass)
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:BeginSyncBarrier(%s[%s]) %s In << %s >>"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(GetFrameConnections()));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:BeginSyncBarrier(%ls[%ls]) %ls In << %ls >>", *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(GetFrameConnections()));
 
 	if (LocalObject.Sync.BeginSyncBarrier(InSyncStep, InSyncPass, FindNextSyncStep(InSyncStep)))
 	{
@@ -33,7 +33,7 @@ bool FTextureShareCoreObject::BeginSyncBarrier(FTextureShareCoreInterprocessMemo
 
 bool FTextureShareCoreObject::AcceptSyncBarrier(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject, const ETextureShareSyncStep InSyncStep, const ETextureShareSyncPass InSyncPass)
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:AcceptSyncBarrier(%s[%s]) %s In << %s >>"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(GetFrameConnections()));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:AcceptSyncBarrier(%ls[%ls]) %ls In << %ls >>", *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(GetFrameConnections()));
 
 	if (LocalObject.Sync.AcceptSyncBarrier(InSyncStep, InSyncPass))
 	{
@@ -86,7 +86,7 @@ bool FTextureShareCoreObject::PrepareSyncBarrierPass_RenderThread(const ETexture
 
 bool FTextureShareCoreObject::TryEnterSyncBarrier(const ETextureShareSyncStep InSyncStep) const
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryEnterSyncBarrier(%s)"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:TryEnterSyncBarrier(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 	switch (FrameSyncState)
 	{
@@ -98,7 +98,7 @@ bool FTextureShareCoreObject::TryEnterSyncBarrier(const ETextureShareSyncStep In
 				return true;
 			}
 
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s: Unsupported Frame sync pass '%s' - Ignored - sync logic broken"), *GetName(), GetTEXT(InSyncStep));
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls: Unsupported Frame sync pass '%ls' - Ignored - sync logic broken", *GetName(), GetTEXT(InSyncStep));
 
 			return false;
 		}
@@ -112,7 +112,7 @@ bool FTextureShareCoreObject::TryEnterSyncBarrier(const ETextureShareSyncStep In
 				return true;
 			}
 
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s: Unsupported FrameProxy sync pass '%s' - Ignored - sync logic broken"), *GetName(), GetTEXT(InSyncStep));
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls: Unsupported FrameProxy sync pass '%ls' - Ignored - sync logic broken", *GetName(), GetTEXT(InSyncStep));
 
 			return false;
 		}
@@ -122,7 +122,7 @@ bool FTextureShareCoreObject::TryEnterSyncBarrier(const ETextureShareSyncStep In
 		break;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:TryEnterSyncBarrier(%s) - Skip sync step - %s"), *GetName(), GetTEXT(InSyncStep), GetTEXT(FrameSyncState));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:TryEnterSyncBarrier(%ls) - Skip sync step - %ls", *GetName(), GetTEXT(InSyncStep), GetTEXT(FrameSyncState));
 
 	return false;
 }
@@ -134,14 +134,14 @@ bool FTextureShareCoreObject::TryFrameProcessesBarrier(FTextureShareCoreInterpro
 
 	if (IsEmptyFrameConnections())
 	{
-		UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:TryFrameProcessesBarrier(%s) Failed"), *GetName(), *ToString(LocalObject));
+		UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, "%ls:TryFrameProcessesBarrier(%ls) Failed", *GetName(), *ToString(LocalObject));
 
 		return false;
 	}
 
 #if TEXTURESHARECORE_BARRIER_DEBUGLOG
 	UpdateFrameConnections(InterprocessMemory);
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryFrameProcessesBarrier(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:TryFrameProcessesBarrier(%ls) %ls", *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
 #endif
 
 
@@ -180,7 +180,7 @@ bool FTextureShareCoreObject::TryFrameProcessesBarrier(FTextureShareCoreInterpro
 
 	HandleFrameLost(InterprocessMemory, LocalObject);
 
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:TryFrameProcessesBarrier(%s) BarrierState Failed"), *GetName(), *ToString(LocalObject));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:TryFrameProcessesBarrier(%ls) BarrierState Failed", *GetName(), *ToString(LocalObject));
 
 	// break wait
 	return false;
@@ -188,7 +188,7 @@ bool FTextureShareCoreObject::TryFrameProcessesBarrier(FTextureShareCoreInterpro
 
 bool FTextureShareCoreObject::SyncBarrierPass(const ETextureShareSyncStep InSyncStep, const ETextureShareSyncPass InSyncPass)
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:SyncBarrierPass(%s, %s)"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:SyncBarrierPass(%ls, %ls)", *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass));
 
 	bool bBarrierResult = false;
 	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
@@ -212,14 +212,14 @@ bool FTextureShareCoreObject::SyncBarrierPass(const ETextureShareSyncStep InSync
 		return true;
 	}
 
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:SyncBarrierPass()  FAILED"), *GetName());
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, "%ls:SyncBarrierPass()  FAILED", *GetName());
 
 	return false;
 }
 
 bool FTextureShareCoreObject::SyncBarrierPass_RenderThread(const ETextureShareSyncStep InSyncStep, const ETextureShareSyncPass InSyncPass)
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:SyncBarrierPass_RenderThread(%s, %s)"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:SyncBarrierPass_RenderThread(%ls, %ls)", *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass));
 
 	bool bBarrierResult = false;
 	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
@@ -243,7 +243,7 @@ bool FTextureShareCoreObject::SyncBarrierPass_RenderThread(const ETextureShareSy
 		return true;
 	}
 
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:SyncBarrierPass_RenderThread()  FAILED"), *GetName());
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, "%ls:SyncBarrierPass_RenderThread()  FAILED", *GetName());
 
 	return false;
 }

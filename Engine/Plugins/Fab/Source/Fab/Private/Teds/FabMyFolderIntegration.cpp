@@ -163,7 +163,7 @@ void FFabTedsMyFolderIntegration::ProcessSyncResults(uint32 BatchSize, HttpReque
 					}
 					else
 					{
-						FAB_LOG_ERROR("Unable to store My Folder data due missing results. An error may have occurred: %s", *Content);
+						FAB_LOG_ERROR("Unable to store My Folder data due missing results. An error may have occurred: %ls", *Content);
 					}
 				}
 				else

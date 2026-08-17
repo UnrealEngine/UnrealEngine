@@ -18,7 +18,7 @@
 
 #define LOG_INST_DATA(_Format_, ...) \
 { \
-	FString Tmp = FString::Printf(_Format_, ##__VA_ARGS__);\
+	FString Tmp = FString::Printf(TEXT(_Format_), ##__VA_ARGS__);\
 	UE_LOGF(LogInstanceProxy, Log, "%p, %ls", PrimitiveComponent.IsValid() ? PrimitiveComponent.Get() : nullptr, *Tmp);\
 }
 
@@ -79,7 +79,7 @@ FPrimitiveInstanceDataManager::FPrimitiveInstanceDataManager(UPrimitiveComponent
 	{
 		TrackingState = ETrackingState::Disabled;
 	}
-	LOG_INST_DATA(TEXT("FPrimitiveInstanceDataManager %s, TrackingState=%s"), *PrimitiveComponent->GetFullName(), TrackingState == ETrackingState::Disabled ? TEXT("Disabled") : TEXT("Initial"));
+	LOG_INST_DATA("FPrimitiveInstanceDataManager %ls, TrackingState=%ls", *PrimitiveComponent->GetFullName(), TrackingState == ETrackingState::Disabled ? TEXT("Disabled") : TEXT("Initial"));
 }
 
 void FPrimitiveInstanceDataManager::SetMode(EMode InMode)
@@ -123,7 +123,7 @@ void FPrimitiveInstanceDataManager::Add(int32 InInstanceAddAtIndex, bool bInsert
 		int32 InstanceId = NumInstances++;
 		MarkChangeHelper<EChangeFlag::Added>(InstanceId);
 
-		LOG_INST_DATA(TEXT("Add(IDX: %d, bInsert: %d) -> Id: %d"), InInstanceAddAtIndex, bInsert ? 1 : 0, InstanceId);
+		LOG_INST_DATA("Add(IDX: %d, bInsert: %d) -> Id: %d", InInstanceAddAtIndex, bInsert ? 1 : 0, InstanceId);
 		return;
 	}
 
@@ -141,7 +141,7 @@ void FPrimitiveInstanceDataManager::Add(int32 InInstanceAddAtIndex, bool bInsert
 	{
 		check(bInsert);
 		IdToIndexMap[InstanceId.Id] = InInstanceAddAtIndex;
-		LOG_INST_DATA(TEXT("IdToIndexMap[%d] = %d"), InstanceId.Id, InInstanceAddAtIndex);
+		LOG_INST_DATA("IdToIndexMap[%d] = %d", InstanceId.Id, InInstanceAddAtIndex);
 		// first move all the existing data down one step by inserting the new one
 		IndexToIdMap.Insert(InstanceId, InInstanceAddAtIndex);
 		// then update all the relevant id->index mappings
@@ -149,7 +149,7 @@ void FPrimitiveInstanceDataManager::Add(int32 InInstanceAddAtIndex, bool bInsert
 		{
 			FPrimitiveInstanceId MovedId = IndexToIdMap[Index];
 			IdToIndexMap[MovedId.Id] = Index;
-			LOG_INST_DATA(TEXT("IdToIndexMap[%d] = %d"), MovedId.GetAsIndex(), Index);
+			LOG_INST_DATA("IdToIndexMap[%d] = %d", MovedId.GetAsIndex(), Index);
 			InstanceUpdateTracker.MarkIndex<EChangeFlag::IndexChanged>(Index, GetMaxInstanceIndex());
 		}
 	}
@@ -157,14 +157,14 @@ void FPrimitiveInstanceDataManager::Add(int32 InInstanceAddAtIndex, bool bInsert
 	{
 		int32 InstanceIndex = IndexToIdMap.Num();
 		IdToIndexMap[InstanceId.Id] = InstanceIndex;
-		LOG_INST_DATA(TEXT("IdToIndexMap[%d] = %d"), InstanceId.Id, InstanceIndex);
+		LOG_INST_DATA("IdToIndexMap[%d] = %d", InstanceId.Id, InstanceIndex);
 
 		IndexToIdMap.Add(InstanceId);
 	}
 	NumInstances = IndexToIdMap.Num();
 	check(ValidInstanceIdMask.Num() >= NumInstances);
 	MarkChangeHelper<EChangeFlag::Added>(InstanceId);
-	LOG_INST_DATA(TEXT("Add(IDX: %d, bInsert: %d) -> Id: %d"), InInstanceAddAtIndex, bInsert, InstanceId.Id);
+	LOG_INST_DATA("Add(IDX: %d, bInsert: %d) -> Id: %d", InInstanceAddAtIndex, bInsert, InstanceId.Id);
 
 	ValidateMapping();
 }
@@ -200,7 +200,7 @@ void FPrimitiveInstanceDataManager::RemoveAtSwap(int32 InstanceIndex)
 	{
 		check(!bCausesReordering);
 		--NumInstances;
-		LOG_INST_DATA(TEXT("RemoveAtSwap(IDX: %d) -> Id: %d"), InstanceIndex, InstanceId.Id);
+		LOG_INST_DATA("RemoveAtSwap(IDX: %d) -> Id: %d", InstanceIndex, InstanceId.Id);
 		return;
 	}
 
@@ -211,11 +211,11 @@ void FPrimitiveInstanceDataManager::RemoveAtSwap(int32 InstanceIndex)
 	if (InstanceId != LastInstanceId)
 	{
 		IdToIndexMap[LastInstanceId.Id] = InstanceIndex;
-		LOG_INST_DATA(TEXT("IdToIndexMap[%d] = %d"), LastInstanceId.Id, InstanceIndex);
+		LOG_INST_DATA("IdToIndexMap[%d] = %d", LastInstanceId.Id, InstanceIndex);
 		IndexToIdMap[InstanceIndex] = LastInstanceId;
 	}
 	ValidateMapping();
-	LOG_INST_DATA(TEXT("RemoveAtSwap(IDX: %d) -> Id: %d"), InstanceIndex, InstanceId.Id);
+	LOG_INST_DATA("RemoveAtSwap(IDX: %d) -> Id: %d", InstanceIndex, InstanceId.Id);
 }
 	
 void FPrimitiveInstanceDataManager::RemoveAt(int32 InstanceIndex)
@@ -246,7 +246,7 @@ void FPrimitiveInstanceDataManager::RemoveAt(int32 InstanceIndex)
 	{
 		check(!bCausesReordering);
 		--NumInstances;
-		LOG_INST_DATA(TEXT("RemoveAt(IDX: %d) -> Id: %d"), InstanceIndex, InstanceId.Id);
+		LOG_INST_DATA("RemoveAt(IDX: %d) -> Id: %d", InstanceIndex, InstanceId.Id);
 		return;
 	}
 
@@ -261,25 +261,25 @@ void FPrimitiveInstanceDataManager::RemoveAt(int32 InstanceIndex)
 		{
 			FPrimitiveInstanceId MovedId = IndexToIdMap[Index];
 			IdToIndexMap[MovedId.Id] = Index;
-			LOG_INST_DATA(TEXT("IdToIndexMap[%d] = %d"), MovedId.GetAsIndex(), Index);
+			LOG_INST_DATA("IdToIndexMap[%d] = %d", MovedId.GetAsIndex(), Index);
 		}
 	}
 	NumInstances = IndexToIdMap.Num();
 	check(ValidInstanceIdMask.Num() >= NumInstances);
-	LOG_INST_DATA(TEXT("RemoveAt(IDX: %d) -> Id: %d"), InstanceIndex, InstanceId.Id);
+	LOG_INST_DATA("RemoveAt(IDX: %d) -> Id: %d", InstanceIndex, InstanceId.Id);
 
 	ValidateMapping();
 }
 
 void FPrimitiveInstanceDataManager::TransformChanged(int32 InstanceIndex)
 {
-	LOG_INST_DATA(TEXT("TransformChanged(IDX: %d)"), InstanceIndex);
+	LOG_INST_DATA("TransformChanged(IDX: %d)", InstanceIndex);
 	MarkChangeHelper<EChangeFlag::TransformChanged>( InstanceIndex);
 }
 
 void FPrimitiveInstanceDataManager::TransformChanged(FPrimitiveInstanceId InstanceId)
 {
-	LOG_INST_DATA(TEXT("TransformChanged(ID: %d)"), InstanceId.Id);
+	LOG_INST_DATA("TransformChanged(ID: %d)", InstanceId.Id);
 	MarkChangeHelper<EChangeFlag::TransformChanged>(InstanceId);
 }
 
@@ -290,20 +290,20 @@ void FPrimitiveInstanceDataManager::TransformsChangedAll()
 		return;
 	}
 
-	LOG_INST_DATA(TEXT("TransformsChangedAll(%s)"), TEXT(""));
+	LOG_INST_DATA("TransformsChangedAll(%ls)", TEXT(""));
 	bTransformChangedAllInstances = true;
 	MarkComponentRenderInstancesDirty();
 }
 
 void FPrimitiveInstanceDataManager::CustomDataChanged(int32 InstanceIndex)
 {
-	LOG_INST_DATA(TEXT("CustomDataChanged(IDX: %d)"), InstanceIndex);
+	LOG_INST_DATA("CustomDataChanged(IDX: %d)", InstanceIndex);
 	MarkChangeHelper<EChangeFlag::CustomDataChanged>(InstanceIndex);
 }
 
 void FPrimitiveInstanceDataManager::BakedLightingDataChanged(int32 InstanceIndex)
 {
-	LOG_INST_DATA(TEXT("BakedLightingDataChanged(IDX: %d)"), InstanceIndex);
+	LOG_INST_DATA("BakedLightingDataChanged(IDX: %d)", InstanceIndex);
 	bBakedLightingDataChanged = true;
 	MarkComponentRenderInstancesDirty();
 }
@@ -315,7 +315,7 @@ void FPrimitiveInstanceDataManager::BakedLightingDataChangedAll()
 		return;
 	}
 
-	LOG_INST_DATA(TEXT("BakedLightingDataChangedAll(%s)"), TEXT(""));
+	LOG_INST_DATA("BakedLightingDataChangedAll(%ls)", TEXT(""));
 	bBakedLightingDataChanged = true;
 	MarkComponentRenderInstancesDirty();
 }
@@ -327,7 +327,7 @@ void FPrimitiveInstanceDataManager::NumCustomDataChanged()
 		return;
 	}
 
-	LOG_INST_DATA(TEXT("NumCustomDataChanged(%s)"), TEXT(""));
+	LOG_INST_DATA("NumCustomDataChanged(%ls)", TEXT(""));
 	bNumCustomDataChanged = true;
 	MarkComponentRenderInstancesDirty();
 }
@@ -341,7 +341,7 @@ void FPrimitiveInstanceDataManager::EditorDataChangedAll()
 		return;
 	}
 
-	LOG_INST_DATA(TEXT("EditorDataChangedAll(%s)"), TEXT(""));
+	LOG_INST_DATA("EditorDataChangedAll(%ls)", TEXT(""));
 	bAnyEditorDataChanged = true;
 	MarkComponentRenderInstancesDirty();
 }
@@ -355,7 +355,7 @@ void FPrimitiveInstanceDataManager::PrimitiveTransformChanged()
 		return;
 	}
 
-	LOG_INST_DATA(TEXT("PrimitiveTransformChanged(%s)"), TEXT(""));
+	LOG_INST_DATA("PrimitiveTransformChanged(%ls)", TEXT(""));
 	bPrimitiveTransformChanged = true;
 	MarkComponentRenderInstancesDirty();
 }
@@ -493,7 +493,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 	// Marked for externally managed update, this may be combined with tracked changes (which results in double updates)
 	if (LegacyBuildData)
 	{
-		LOG_INST_DATA(TEXT("Rebuild with EState::External %s"), TEXT(""));
+		LOG_INST_DATA("Rebuild with EState::External %ls", TEXT(""));
 
 		if (Mode == EMode::ExternalLegacyData)
 		{
@@ -687,7 +687,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		// Special handling for the case of external data & transform change, may want to extend this to others (but need to send data in that case)
 		if (Mode == EMode::ExternalLegacyData && ChangeDesc.bPrimitiveTransformChanged)
 		{
-			LOG_INST_DATA(TEXT("Primitive Transform Update %s"), TEXT(""));
+			LOG_INST_DATA("Primitive Transform Update %ls", TEXT(""));
 			SuccessorTrackingState = ETrackingState::Initial;
 			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
 			{
@@ -697,13 +697,13 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		}
 		else if (bNeedFullUpdate)
 		{
-			LOG_INST_DATA(TEXT("Full Build %s"), TEXT(""));
+			LOG_INST_DATA("Full Build %ls", TEXT(""));
 			if (PrecomputedOptimizationData.IsValid())
 			{
 				check(Mode == EMode::Default);
 				check(ComponentData.ComponentMobility == EComponentMobility::Static || ComponentData.ComponentMobility == EComponentMobility::Stationary);
 
-				LOG_INST_DATA(TEXT("  Optimized Build (%s)"), PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
+				LOG_INST_DATA("  Optimized Build (%ls)", PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
 
 				if (PrecomputedOptimizationData->PrimitiveLocalToWorldHash == HashLocalToWorld(ComponentData.PrimitiveLocalToWorld))
 				{
@@ -725,7 +725,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		}
 		else
 		{
-			LOG_INST_DATA(TEXT("Delta Update %s"), TEXT(""));
+			LOG_INST_DATA("Delta Update %ls", TEXT(""));
 			check(!ChangeDesc.bUntrackedState);
 			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
 			{
@@ -869,7 +869,7 @@ bool FPrimitiveInstanceDataManager::HasIdentityMapping() const
 
 void FPrimitiveInstanceDataManager::FreeInstanceId(FPrimitiveInstanceId InstanceId)
 {
-	LOG_INST_DATA(TEXT("FreeInstanceId(Id: %d)"), InstanceId.Id);
+	LOG_INST_DATA("FreeInstanceId(Id: %d)", InstanceId.Id);
 
 	if (!HasIdentityMapping())
 	{
@@ -879,12 +879,12 @@ void FPrimitiveInstanceDataManager::FreeInstanceId(FPrimitiveInstanceId Instance
 		IdSearchStartIndex = FMath::Min(IdSearchStartIndex, InstanceId.Id);
 	}
 
-	LOG_INST_DATA(TEXT("IdToIndexMap[%d] = %d"), InstanceId.Id, INDEX_NONE);
+	LOG_INST_DATA("IdToIndexMap[%d] = %d", InstanceId.Id, INDEX_NONE);
 }
 
 TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> FPrimitiveInstanceDataManager::GetOrCreateProxy(ERHIFeatureLevel::Type InFeatureLevel)
 {
-	LOG_INST_DATA(TEXT("GetOrCreateProxy"));
+	LOG_INST_DATA("GetOrCreateProxy");
 	FStaticShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
 	if (Proxy && !Proxy->CheckPlatformFeatureLevel(ShaderPlatform, InFeatureLevel))
 	{
@@ -910,7 +910,7 @@ TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> FPrimitiveInstanceD
 
 void FPrimitiveInstanceDataManager::Invalidate(int32 InNumInstances)
 {
-	LOG_INST_DATA(TEXT("Invalidate"));
+	LOG_INST_DATA("Invalidate");
 	Proxy.Reset();
 	ClearIdTracking(InNumInstances);
 	// When the proxy is being replaced, we want to invalidate the owning proxy thing as the continuity is lost.
@@ -996,7 +996,7 @@ SIZE_T FPrimitiveInstanceDataManager::GetAllocatedSize() const
 
 void FPrimitiveInstanceDataManager::OnRegister(int32 InNumInstances)
 {
-	LOG_INST_DATA(TEXT("OnRegister(InNumInstances : %d) NumInstances: %d"), InNumInstances, NumInstances);
+	LOG_INST_DATA("OnRegister(InNumInstances : %d) NumInstances: %d", InNumInstances, NumInstances);
 
 	if (CVarInstanceDataResetTrackingOnRegister.GetValueOnGameThread())
 	{

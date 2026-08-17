@@ -111,7 +111,7 @@ ETextureShareInterprocessObjectSyncBarrierState FTextureShareCoreInterprocessMem
 			if (InObject.Sync.SyncState.Step != ETextureShareSyncStep::InterprocessConnection)
 			{
 				// accept this process
-				UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:GetBarrierState: skip sync for process %s"), *InObject.Desc.ShareName.ToString(), *InterprocessObject->Desc.ProcessName.ToString());
+				UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:GetBarrierState: skip sync for process %ls", *InObject.Desc.ShareName.ToString(), *InterprocessObject->Desc.ProcessName.ToString());
 				TotalAcceptedCnt++;
 				break;
 			}
@@ -133,7 +133,7 @@ FTextureShareCoreInterprocessObject* FTextureShareCoreInterprocessMemory::FindEm
 	{
 		if (Objects[ObjectIndex].Desc.IsEnabled() == false)
 		{
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("Found Empty Object slot %d"), ObjectIndex);
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "Found Empty Object slot %d", ObjectIndex);
 
 			return &Objects[ObjectIndex];
 		}
@@ -243,7 +243,7 @@ void FTextureShareCoreInterprocessMemory::ReleaseDirtyObjects(const FTextureShar
 		if (Objects[ObjectIndex].Desc.IsShareNameEquals(InShareNameHash)
 			&& Objects[ObjectIndex].Desc.ProcessName.Equals(InProcessNameHash))
 		{
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("Release lost object at slot %d, Guid='%s'"), ObjectIndex, *Objects[ObjectIndex].Desc.ObjectGuid.ToGuid().ToString(EGuidFormats::DigitsWithHyphens));
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "Release lost object at slot %d, Guid='%ls'", ObjectIndex, *Objects[ObjectIndex].Desc.ObjectGuid.ToGuid().ToString(EGuidFormats::DigitsWithHyphens));
 
 			// Release lost objects
 			Objects[ObjectIndex].Release();

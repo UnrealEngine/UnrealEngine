@@ -145,12 +145,12 @@ namespace FabAuthentication
 		else if (EOS_EResult_IsOperationComplete(Data->ResultCode))
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %s", *Code);
+			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 		else
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %s", *Code);
+			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 	}
 
@@ -189,12 +189,12 @@ namespace FabAuthentication
 		else if (EOS_EResult_IsOperationComplete(Data->ResultCode))
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %s", *Code);
+			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 		else
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %s", *Code);
+			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 
 		// Fallback login using exchange code
@@ -236,12 +236,12 @@ namespace FabAuthentication
 		else if (EOS_EResult_IsOperationComplete(Data->ResultCode))
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %s", *Code);
+			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 		else
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %s", *Code);
+			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 	}
 
@@ -355,9 +355,9 @@ namespace FabAuthentication
 
 	void PrintAuthToken(const EOS_Auth_Token* InAuthToken)
 	{
-		FAB_LOG("User client id: %s", *FString(InAuthToken->ClientId));
-		// FAB_LOG("User access token: %s", *FString(InAuthToken->AccessToken));
-		// FAB_LOG("User refresh token: %s", *FString(InAuthToken->RefreshToken));
+		FAB_LOG("User client id: %ls", *FString(InAuthToken->ClientId));
+		// FAB_LOG("User access token: %ls", *FString(InAuthToken->AccessToken));
+		// FAB_LOG("User refresh token: %ls", *FString(InAuthToken->RefreshToken));
 	}
 
 	void LoggedIn()

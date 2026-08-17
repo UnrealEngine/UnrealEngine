@@ -298,7 +298,7 @@ namespace UE::Mass
 	FTypeHandle FTypeManager::RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits)
 	{
 		testableCheckfReturn(UE::Mass::IsA<FMassSharedFragment>(InType), {}
-			, TEXT("%s is not a valid shared fragment type"), *InType->GetName());
+			, "%ls is not a valid shared fragment type", *InType->GetName());
 
 		FTypeInfo TypeInfo;
 		TypeInfo.TypeName = InType->GetFName();
@@ -310,10 +310,10 @@ namespace UE::Mass
 	{
 		TNotNull<const UScriptStruct*> InType = TypeTraits.GetRelationTagType();
 		testableCheckfReturn(UE::Mass::IsA<FMassRelation>(InType), return {}
-			, TEXT("%s is not a valid relation type"), *InType->GetName());
+			, "%ls is not a valid relation type", *InType->GetName());
 
 		testableCheckfReturn(TypeTraits.RelationFragmentType->IsChildOf(FMassRelationFragment::StaticStruct()), return {}
-			, TEXT("%s is not a valid TypeTraits.RelationFragmentType, needs to derive from FMassRelationFragment")
+			, "%ls is not a valid TypeTraits.RelationFragmentType, needs to derive from FMassRelationFragment"
 			, *TypeTraits.RelationFragmentType->GetName());
 
 		if (TypeTraits.RelationName.IsNone())
@@ -325,7 +325,7 @@ namespace UE::Mass
 		FTypeInfo* ExistingData = TypeDataMap.Find(FTypeHandle(InType));
 
 		if (!testableEnsureMsgf(bBuiltInTypesRegistered == false || ExistingData == nullptr
-			, TEXT("Modifying relationship after registration done is not supported")))
+			, "Modifying relationship after registration done is not supported"))
 		{
 			return {};
 		}

@@ -289,7 +289,7 @@ UObject* USpriterImporterFactory::FactoryCreateText(UClass* InClass, UObject* In
 
 					if (ImportTexture == nullptr)
 					{
-						SPRITER_IMPORT_ERROR(TEXT("Failed to import texture '%s' while importing '%s'"), *SourceSpriterFilePath, *CurrentFilename);
+						SPRITER_IMPORT_ERROR("Failed to import texture '%ls' while importing '%ls'", *SourceSpriterFilePath, *CurrentFilename);
 					}
 
 					// Create a sprite from it

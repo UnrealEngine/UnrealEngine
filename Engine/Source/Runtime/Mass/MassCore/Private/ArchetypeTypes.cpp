@@ -258,9 +258,9 @@ bool FMassArchetypeEntityCollection::ExportEntityHandles(TArray<FMassEntityHandl
 
 	const int32 InOutHandlesStartingNum = InOutHandles.Num();
 	const FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(Archetype);
-	if (testableEnsureMsgf(ArchetypeData, TEXT("This operation is supported only for collections containing created entities (i.e. not 'reserved'")))
+	if (testableEnsureMsgf(ArchetypeData, "This operation is supported only for collections containing created entities (i.e. not 'reserved'"))
 	{
-		testableCheckfReturn(IsUpToDate(), return false, TEXT("The entity collection is out of date. Unable to reliably generate handle list."));
+		testableCheckfReturn(IsUpToDate(), return false, "The entity collection is out of date. Unable to reliably generate handle list.");
 
 		ArchetypeData->ExportEntityHandles(Ranges, InOutHandles);
 		ensureMsgf(InOutHandlesStartingNum != InOutHandles.Num(), TEXT("Exporting non-empty ranges resulted in no entity handles"));

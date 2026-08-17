@@ -106,18 +106,18 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 	{
 		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
 		{
-			FAB_LOG("The listing with Id %s is already being processed.", *AssetMetadata.AssetId);
+			FAB_LOG("The listing with Id %ls is already being processed.", *AssetMetadata.AssetId);
 			return;
 		}
 	}
 
-	FAB_LOG("Add listing to project - %s", *AssetMetadata.AssetId);
-	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
+	FAB_LOG("Add listing to project - %ls", *AssetMetadata.AssetId);
+	FAB_LOG("Listing type - %ls", *AssetMetadata.AssetType);
 
 	if (AssetMetadata.AssetType == "unreal-engine")
 	{
 		const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
-		FAB_LOG("Base Url %s", *BaseUrls);
+		FAB_LOG("Base Url %ls", *BaseUrls);
 
 		FString FinalDownloadUrl = DownloadUrl;
 		if (DownloadUrl.StartsWith(TEXT("\\\\")))
@@ -177,7 +177,7 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		return;
 	}
 
-	FAB_LOG_ERROR("Asset type not handled %s", *AssetMetadata.AssetType);
+	FAB_LOG_ERROR("Asset type not handled %ls", *AssetMetadata.AssetType);
 }
 
 void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
@@ -186,12 +186,12 @@ void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAsse
 	{
 		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
 		{
-			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
+			FAB_LOG("The Plugin with Id %ls is already being processed.", *AssetMetadata.AssetId);
 			return;
 		}
 	}
 
-	FAB_LOG("Install plugin to project - %s", *AssetMetadata.AssetId);
+	FAB_LOG("Install plugin to project - %ls", *AssetMetadata.AssetId);
 
 	FString FinalDownloadUrl = DownloadUrl;
 	if (DownloadUrl.StartsWith(TEXT("\\\\")))
@@ -213,12 +213,12 @@ void UFabBrowserApi::InstallToEngine(const FString& DownloadUrl, const FFabAsset
 	{
 		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
 		{
-			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
+			FAB_LOG("The Plugin with Id %ls is already being processed.", *AssetMetadata.AssetId);
 			return;
 		}
 	}
 
-	FAB_LOG("Install plugin to engine - %s", *AssetMetadata.AssetId);
+	FAB_LOG("Install plugin to engine - %ls", *AssetMetadata.AssetId);
 
 	FString FinalDownloadUrl = DownloadUrl;
 	if (DownloadUrl.StartsWith(TEXT("\\\\")))
@@ -241,13 +241,13 @@ void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 	{
 		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
 		{
-			FAB_LOG("The listing with Id %s is already being processed.", *AssetMetadata.AssetId);
+			FAB_LOG("The listing with Id %ls is already being processed.", *AssetMetadata.AssetId);
 			return;
 		}
 	}
 
-	FAB_LOG("Drag listing to project - %s", *AssetMetadata.AssetId);
-	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
+	FAB_LOG("Drag listing to project - %ls", *AssetMetadata.AssetId);
+	FAB_LOG("Listing type - %ls", *AssetMetadata.AssetType);
 
 	if (AssetMetadata.IsQuixel)
 	{
@@ -317,7 +317,7 @@ void UFabBrowserApi::OnDragInfoSuccess(const FString& DownloadUrl, const FFabAss
 
 void UFabBrowserApi::OnDragInfoFailure(const FString& AssetId)
 {
-	FAB_LOG_ERROR("Drag drop failure for asset id %s", *AssetId);
+	FAB_LOG_ERROR("Drag drop failure for asset id %ls", *AssetId);
 	// Get the drag workflow
 	FFabAssetMetadata Metadata;
 	Metadata.AssetId = AssetId;
@@ -432,13 +432,13 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 
 void UFabBrowserApi::OpenInNewTab(const FString& Url)
 {
-	FAB_LOG("OpenInNewTab %s", *Url);
+	FAB_LOG("OpenInNewTab %ls", *Url);
 	FFabBrowser::OpenInNewTab(Url);
 }
 
 void UFabBrowserApi::OpenUrlInBrowser(const FString& Url)
 {
-	FAB_LOG("OpenUrlInBrowser %s", *Url);
+	FAB_LOG("OpenUrlInBrowser %ls", *Url);
 	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 }
 
@@ -474,7 +474,7 @@ FString UFabBrowserApi::GetAuthToken()
 	const UFabSettings* FabSettings = GetDefault<UFabSettings>();
 	if (!FabSettings->CustomAuthToken.IsEmpty())
 	{
-		FAB_LOG("Returning custom auth token: %s", *FabSettings->CustomAuthToken);
+		FAB_LOG("Returning custom auth token: %ls", *FabSettings->CustomAuthToken);
 		return FabSettings->CustomAuthToken;
 	}
 

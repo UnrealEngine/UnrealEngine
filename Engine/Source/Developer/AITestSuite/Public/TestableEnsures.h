@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "CoreGlobals.h"
 #include "HAL/Platform.h"
 
@@ -34,11 +35,11 @@ namespace UE::AITestSuite
 		{ \
 			if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
 			{ \
-				UE_LOG(LogTestableEnsures, Warning, InFormat, ##__VA_ARGS__); \
+				UE_LOGF(LogTestableEnsures, Warning, InFormat, ##__VA_ARGS__); \
 			} \
 			else \
 			{ \
-				ensureMsgf(InExpression, InFormat, ##__VA_ARGS__); \
+				ensureMsgf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 			} \
 		return false; \
 		} ()))
@@ -48,13 +49,13 @@ namespace UE::AITestSuite
 	{ \
 		if (!(InExpression))\
 		{ \
-			UE_LOG(LogTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
+			UE_LOGF(LogTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
 			return; \
 		}\
 	} \
 	else \
 	{ \
-		checkf(InExpression, InFormat, ##__VA_ARGS__); \
+		checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 	}
 
 #define aiTestableCheckfReturn(InExpression, ReturnExpression, InFormat, ... ) \
@@ -62,11 +63,11 @@ namespace UE::AITestSuite
 	{ \
 		if (!(InExpression)) \
 		{ \
-			UE_LOG(LogTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
+			UE_LOGF(LogTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
 			ReturnExpression; \
 		} \
 	} \
 	else \
 	{ \
-		checkf(InExpression, InFormat, ##__VA_ARGS__); \
+		checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 	}

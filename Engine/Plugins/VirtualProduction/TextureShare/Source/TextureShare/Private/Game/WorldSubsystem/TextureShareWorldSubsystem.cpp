@@ -93,7 +93,7 @@ void UTextureShareWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	bWorldPlay = true;
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Verbose, TEXT("OnWorldBeginPlay"));
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Verbose, "OnWorldBeginPlay");
 
 	FTextureShareSettings PluginSettings = FTextureShareSettings::GetSettings();
 	if (!PluginSettings.ProcessName.IsEmpty())
@@ -110,7 +110,7 @@ void UTextureShareWorldSubsystem::OnWorldEndPlay(UWorld& InWorld)
 {
 	if (bWorldPlay)
 	{
-		UE_TS_LOG(LogTextureShareWorldSubsystem, Verbose, TEXT("OnWorldEndPlay"));
+		UE_TS_LOG(LogTextureShareWorldSubsystem, Verbose, "OnWorldEndPlay");
 
 		TextureShareAPI().OnWorldEndPlay(InWorld);
 

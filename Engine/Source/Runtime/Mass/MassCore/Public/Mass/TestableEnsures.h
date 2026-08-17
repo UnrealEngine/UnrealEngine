@@ -9,6 +9,7 @@
 // @todo: if other engine systems need testable ensures, consider extracting
 // this to a standalone TestableAssertions module rather than duplicating.
 
+#include "Containers/Utf8String.h"
 #include "Misc/AssertionMacros.h"
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -56,11 +57,11 @@ namespace UE::Mass::Test
 		{ \
 			if (UNLIKELY(UE::Mass::Test::TestsInProgress > 0)) \
 			{ \
-				UE_LOG(LogMassTestableEnsures, Warning, InFormat, ##__VA_ARGS__); \
+				UE_LOGF(LogMassTestableEnsures, Warning, InFormat, ##__VA_ARGS__); \
 			} \
 			else \
 			{ \
-				ensureMsgf(InExpression, InFormat, ##__VA_ARGS__); \
+				ensureMsgf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 			} \
 		return false; \
 		} ()))
@@ -70,13 +71,13 @@ namespace UE::Mass::Test
 	{ \
 		if (!(InExpression))\
 		{ \
-			UE_LOG(LogMassTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
+			UE_LOGF(LogMassTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
 			return; \
 		}\
 	} \
 	else \
 	{ \
-		checkf(InExpression, InFormat, ##__VA_ARGS__); \
+		checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 	}
 
 #define testableCheckfReturn(InExpression, ReturnExpression, InFormat, ... ) \
@@ -84,13 +85,13 @@ namespace UE::Mass::Test
 	{ \
 		if (!(InExpression)) \
 		{ \
-			UE_LOG(LogMassTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
+			UE_LOGF(LogMassTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
 			ReturnExpression; \
 		} \
 	} \
 	else \
 	{ \
-		checkf(InExpression, InFormat, ##__VA_ARGS__); \
+		checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 	}
 
 #else // UE_BUILD_SHIPPING || UE_BUILD_TEST
@@ -111,8 +112,8 @@ namespace UE::Mass::Test
 	};
 }
 
-#define testableEnsureMsgf ensureMsgf
-#define testableCheckf checkf
-#define testableCheckfReturn(InExpression, ReturnValue, InFormat, ... ) checkf(InExpression, InFormat, ##__VA_ARGS__)
+#define testableEnsureMsgf(InExpression, InFormat, ... ) ensureMsgf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
+#define testableCheckf(InExpression, InFormat, ... ) checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
+#define testableCheckfReturn(InExpression, ReturnValue, InFormat, ... ) checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
 
 #endif

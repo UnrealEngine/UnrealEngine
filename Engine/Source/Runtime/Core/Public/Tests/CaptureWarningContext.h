@@ -13,7 +13,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/FeedbackContext.h"
 
-// A helper class that for the lifetime of the object, intercepts and records UE_LOG/LOGF/LOGFMT warnings.
+// A helper class that for the lifetime of the object, intercepts and records UE_LOGF/LOGFMT warnings.
 class AUTORTFM_OPEN FCaptureWarningContext : private FFeedbackContext
 {
 public:

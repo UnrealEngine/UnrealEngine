@@ -94,7 +94,7 @@ void FQuixelImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest*
 {
 	if (!Stats.bIsSuccess)
 	{
-		FAB_LOG_ERROR("Failed to download Megascans Asset %s", *AssetId);
+		FAB_LOG_ERROR("Failed to download Megascans Asset %ls", *AssetId);
 		ExpireDownloadNotification(false);
 		CancelWorkflow();
 		return;
@@ -104,7 +104,7 @@ void FQuixelImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest*
 	const FString ExtractLocation = FPaths::GetBaseFilename(ZipArchive, false) + "_extracted";
 	if (!FAssetUtils::Unzip(ZipArchive, ExtractLocation))
 	{
-		FAB_LOG_ERROR("Failed to unzip Megascans Asset %s", *AssetId);
+		FAB_LOG_ERROR("Failed to unzip Megascans Asset %ls", *AssetId);
 		ExpireDownloadNotification(false);
 		CancelWorkflow();
 		return;
@@ -118,7 +118,7 @@ void FQuixelImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest*
 
 	if (ImportFiles.Num() != 2)
 	{
-		FAB_LOG_ERROR("Import files not found for %s", *AssetId);
+		FAB_LOG_ERROR("Import files not found for %ls", *AssetId);
 		ExpireDownloadNotification(false);
 		CancelWorkflow();
 		return;
@@ -153,7 +153,7 @@ static FString MakeDestPackagePath(const FString& SourcePackagePath, const FStri
 static void GatherDependencies(const IAssetRegistry& AssetRegistry, const FName& PackageName, TSet<FName>& OutPackages)
 {
 	TArray<FName> Deps;
-	FAB_LOG("GatherDependencies for %s", *PackageName.ToString());
+	FAB_LOG("GatherDependencies for %ls", *PackageName.ToString());
 	AssetRegistry.GetDependencies(
 		PackageName,
 		Deps,
@@ -169,7 +169,7 @@ static void GatherDependencies(const IAssetRegistry& AssetRegistry, const FName&
 			OutPackages.Add(Dep, &bAlreadyInSet);
 			if (!bAlreadyInSet)
 			{
-				FAB_LOG("Dependency: %s", *DepStr);
+				FAB_LOG("Dependency: %ls", *DepStr);
 				GatherDependencies(AssetRegistry, Dep, OutPackages);
 			}
 		}
@@ -188,7 +188,7 @@ static FString CollectMaterialPackages(
 	const FString SourcePackageName = SourcePackageFName.ToString();
 	const FString SourceAssetName = SourceObjectPath.GetAssetName();
 
-	FAB_LOG("CollectMaterialPackages: %s", *SourcePackageName);
+	FAB_LOG("CollectMaterialPackages: %ls", *SourcePackageName);
 
 	TSet<FName> DependencyPackages;
 	GatherDependencies(AssetRegistry, SourcePackageFName, DependencyPackages);
@@ -228,16 +228,16 @@ void FQuixelImportWorkflow::CopyMaterialsToProject()
 			const FString& StoredVersion = Settings->CopiedMaterialVersion;
 			if (!StoredVersion.IsEmpty() && GetMajorVersion(StoredVersion) != GetMajorVersion(CurrentMaterialVersion))
 			{
-				FAB_LOG("Fab material version mismatch: project materials are version %s, plugin ships version %s. This is a breaking change.", *StoredVersion, *CurrentMaterialVersion);
+				FAB_LOG("Fab material version mismatch: project materials are version %ls, plugin ships version %ls. This is a breaking change.", *StoredVersion, *CurrentMaterialVersion);
 			}
 			else
 			{
-				FAB_LOG("%s already exists", *ProjectMaterialsPath);
+				FAB_LOG("%ls already exists", *ProjectMaterialsPath);
 			}
 			return;
 		}
 
-		FAB_LOG("Copying Fab parent materials to %s", *ProjectMaterialsPath);
+		FAB_LOG("Copying Fab parent materials to %ls", *ProjectMaterialsPath);
 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -338,7 +338,7 @@ void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 		}
 		else
 		{
-			FAB_LOG_ERROR("Failed to import Megascan asset: %s [%s]", *MegascanId, *AssetId);
+			FAB_LOG_ERROR("Failed to import Megascan asset: %ls [%ls]", *MegascanId, *AssetId);
 			ExpireImportNotification(false);
 			CancelWorkflow();
 		}
@@ -366,6 +366,6 @@ void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 	}
 	else
 	{
-		FAB_LOG_ERROR("Invalid Quixel asset type: %s", *SubType);
+		FAB_LOG_ERROR("Invalid Quixel asset type: %ls", *SubType);
 	}
 }

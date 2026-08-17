@@ -30,7 +30,7 @@ extern TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS;
 /*********************************************************************************************************************/
 #define ENABLE_DETAILED_LOG 0
 #if ENABLE_DETAILED_LOG
-#define DETAILLOG UE_LOG
+#define DETAILLOG UE_LOGF
 #else
 #define DETAILLOG(CategoryName, Verbosity, Format, ...) while(0){}
 #endif
@@ -406,7 +406,7 @@ IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH265_Android::IsCompatibl
 
 bool FElectraVideoDecoderH265_Android::ResetToCleanStart()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::ResetToCleanStart()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::ResetToCleanStart()");
 	InternalDecoderDestroy();
 
 	ConfigRecord.Reset();
@@ -483,7 +483,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::DecodeAccessUni
 	// Create decoder transform if necessary.
 	if (bNewDecoderRequired)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::DecodeAccessUnit() - require new decoder, destroying..."));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::DecodeAccessUnit() - require new decoder, destroying...");
 		InternalDecoderDestroy();
 	}
 	if (!DecoderInstance.IsValid())
@@ -510,7 +510,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::DecodeAccessUni
 			if (!DecoderPTSOffset.IsSet())
 			{
 				DecoderPTSOffset = PlatformElectraDecodersAndroid::CVarElectraDecoderAndroidRebasePTS.GetValueOnAnyThread() ? PTSTicks : 0;
-				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::DecodeAccessUnit() - Rebase PTS offset %lld"), (long long int)DecoderPTSOffset.GetValue());
+				DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::DecodeAccessUnit() - Rebase PTS offset %lld", (long long int)DecoderPTSOffset.GetValue());
 			}
 			PTSTicks -= DecoderPTSOffset.GetValue();
 			// Also the decoder internally truncates nanoseconds to microseconds which it then
@@ -537,7 +537,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::DecodeAccessUni
 			{
 				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, nullptr, 0, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::DecodeAccessUnit() - queue input %lld (%lld), 0x%x"), (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
+			DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::DecodeAccessUnit() - queue input %lld (%lld), 0x%x", (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
 			if (Result == 0)
 			{
 				LastPushedPresentationTime = PTSTicks;
@@ -584,7 +584,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::DecodeAccessUni
 
 IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::SendEndOfData()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::SendEndOfData()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::SendEndOfData()");
 	// If already in error do nothing!
 	if (LastError.IsSet())
 	{
@@ -594,7 +594,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::SendEndOfData()
 	// Already draining?
 	if (DecodeState == EDecodeState::Draining)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::SendEndOfData() - already sent"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::SendEndOfData() - already sent");
 		return IElectraDecoder::EDecoderError::EndOfData;
 	}
 	// If there is a transform send an end-of-stream and drain message.
@@ -612,7 +612,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::SendEndOfData()
 
 IElectraDecoder::EDecoderError FElectraVideoDecoderH265_Android::Flush()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::Flush()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::Flush()");
 	// If already in error do nothing!
 	if (LastError.IsSet())
 	{
@@ -648,13 +648,13 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH265_Android::HaveOutput()
 
 	if (CurrentOutput.IsValid())
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::HaveOutput() -> Have"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::HaveOutput() -> Have");
 		return IElectraDecoder::EOutputStatus::Available;
 	}
 
 	if (bNewDecoderRequired || !DecoderInstance.IsValid())
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::HaveOutput() no / need new decoder"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::HaveOutput() no / need new decoder");
 		return IElectraDecoder::EOutputStatus::NeedInput;
 	}
 
@@ -665,7 +665,7 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH265_Android::HaveOutput()
 	{
 		int32 Result = -1;
 		int32 InputBufferIndex = DecoderInstance->DequeueInputBuffer(0);
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::HaveOutput() Sending EOS"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::HaveOutput() Sending EOS");
 		if (InputBufferIndex >= 0)
 		{
 			Result = DecoderInstance->QueueEOSInputBuffer(InputBufferIndex, LastPushedPresentationTime);
@@ -707,7 +707,7 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH265_Android::HaveOutput()
 			// Is this a pure EOS buffer with no decoded data?
 			if (OutputBufferInfo.bIsEOS && OutputBufferInfo.Size == 0)
 			{
-				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::HaveOutput() got EOS, %d still in?"), InDecoderInput.Num());
+				DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::HaveOutput() got EOS, %d still in?", InDecoderInput.Num());
 				// We have to release that buffer even if it's empty.
 				Result = DecoderInstance->ReleaseOutputBuffer(OutputBufferInfo.BufferIndex, OutputBufferInfo.ValidCount, false, -1);
 
@@ -725,7 +725,7 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH265_Android::HaveOutput()
 				// On some Android versions there could be such empty buffers without us having requested an EOS.
 				else
 				{
-					DETAILLOG(LogElectraDecoders, Log, TEXT("  -> UNEXPECTED, continuing!"));
+					DETAILLOG(LogElectraDecoders, Log, "  -> UNEXPECTED, continuing!");
 					continue;
 				}
 			}
@@ -761,10 +761,10 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH265_Android::HaveOutput()
 		{
 			if (DecodeState == EDecodeState::Draining)
 			{
-				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::HaveOutput() - DRAINING - TRY AGAIN LATER!?!"));
+				DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::HaveOutput() - DRAINING - TRY AGAIN LATER!?!");
 				return IElectraDecoder::EOutputStatus::TryAgainLater;
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::HaveOutput() - TRY AGAIN LATER!?!"));
+			DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::HaveOutput() - TRY AGAIN LATER!?!");
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 		else if (OutputBufferInfo.BufferIndex == IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo::EBufferIndexValues::MediaCodec_INFO_OUTPUT_FORMAT_CHANGED)
@@ -796,13 +796,13 @@ TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraVideoDecoderH265_
 
 void FElectraVideoDecoderH265_Android::Suspend()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::Suspend()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::Suspend()");
 }
 
 
 void FElectraVideoDecoderH265_Android::Resume()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::Resume()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::Resume()");
 	// Increment the resume counter to re-create the decoder.
 	++CurrentResumeCount;
 }
@@ -946,7 +946,7 @@ bool FElectraVideoDecoderH265_Android::InternalDecoderDrain()
 
 void FElectraVideoDecoderH265_Android::InternalDecoderDestroy()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::InternalDecoderDestroy()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::InternalDecoderDestroy()");
 	if (DecoderInstance.IsValid())
 	{
 		CurrentSurfaceRequest.Reset();
@@ -960,7 +960,7 @@ void FElectraVideoDecoderH265_Android::InternalDecoderDestroy()
 
 FElectraVideoDecoderH265_Android::EConvertResult FElectraVideoDecoderH265_Android::ConvertDecoderOutput(const IElectraH265VideoDecoderAndroidJava::FOutputBufferInfo& InInfo)
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::ConvertDecoderOutput()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::ConvertDecoderOutput()");
 	if (!InDecoderInput.Num())
 	{
 		PostError(0, TEXT("There is no pending decoder input for the decoded output!"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
@@ -992,14 +992,14 @@ FElectraVideoDecoderH265_Android::EConvertResult FElectraVideoDecoderH265_Androi
 	// If this is a replay frame or a frame that will not be output, we do not need to set it up and merely release the buffer immediately.
 	if ((In->AccessUnit.Flags & (EElectraDecoderFlags::IsReplaySample | EElectraDecoderFlags::DoNotOutput)) != EElectraDecoderFlags::None)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::ConvertDecoderOutput() - Discard output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::ConvertDecoderOutput() - Discard output %lld (%lld), 0x%x", (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->ReleaseOutputBuffer(InInfo.BufferIndex, InInfo.ValidCount, false, -1);
 		}
 		return EConvertResult::Success;
 	}
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderH265::ConvertDecoderOutput() - Convert output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderH265::ConvertDecoderOutput() - Convert output %lld (%lld), 0x%x", (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 
 	TSharedPtr<FElectraVideoDecoderOutputH265_Android, ESPMode::ThreadSafe> NewOutput = MakeShared<FElectraVideoDecoderOutputH265_Android>();
 	NewOutput->PTS = In->AccessUnit.PTS;

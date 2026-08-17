@@ -6,6 +6,8 @@
 
 #include "VulkanRHIPrivate.h"
 
+#include "Containers/Utf8String.h"
+
 static FAutoConsoleVariable GCVarUniqueValidationMessages(
 	TEXT("r.Vulkan.UniqueValidationMessages"),
 	1,
@@ -19,13 +21,13 @@ DEFINE_LOG_CATEGORY(LogVulkanRHI);
 #if VULKAN_HAS_DEBUGGING_ENABLED
 
 #if PLATFORM_ANDROID
-	#define VULKAN_REPORT_LOG(Format, ...)	UE_LOG(LogVulkanRHI, Warning, Format, __VA_ARGS__)
+	#define VULKAN_REPORT_LOG(Format, ...)	UE_LOGF(LogVulkanRHI, Warning, Format, __VA_ARGS__)
 #else
 	#define VULKAN_REPORT_LOG(Format, ...)	do { if (FPlatformMisc::IsDebuggerPresent()) \
 											{ \
-												FPlatformMisc::LowLevelOutputDebugStringf(Format, __VA_ARGS__); FPlatformMisc::LowLevelOutputDebugString(TEXT("\n")); \
+												FPlatformMisc::LowLevelOutputDebugStringf(TEXT("%hs"), *FUtf8String::Printf(Format, __VA_ARGS__)); FPlatformMisc::LowLevelOutputDebugString(TEXT("\n")); \
 											} \
-											UE_LOG(LogVulkanRHI, Warning, Format, __VA_ARGS__); } while (0)
+											UE_LOGF(LogVulkanRHI, Warning, Format, __VA_ARGS__); } while (0)
 #endif // PLATFORM_ANDROID
 
 extern TAutoConsoleVariable<int32> GValidationCvar;
@@ -108,7 +110,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 
 	if (!CallbackData->pMessageIdName)
 	{
-		VULKAN_REPORT_LOG(TEXT("*** [%s:%s(NULL)%d] %s"), Severity, Type, CallbackData->messageIdNumber, ANSI_TO_TCHAR(CallbackData->pMessage));
+		VULKAN_REPORT_LOG("*** [%ls:%ls(NULL)%d] %ls", Severity, Type, CallbackData->messageIdNumber, ANSI_TO_TCHAR(CallbackData->pMessage));
 		ensure(0);
 		return VK_FALSE;
 	}
@@ -165,7 +167,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 
 	if (bPrintMessage)
 	{
-		VULKAN_REPORT_LOG(TEXT("*** [%s:%s(%s)] %s"), Severity, Type, ANSI_TO_TCHAR(CallbackData->pMessageIdName), ANSI_TO_TCHAR(CallbackData->pMessage));
+		VULKAN_REPORT_LOG("*** [%ls:%ls(%ls)] %ls", Severity, Type, ANSI_TO_TCHAR(CallbackData->pMessageIdName), ANSI_TO_TCHAR(CallbackData->pMessage));
 		if (bUniqueMessages)
 		{
 			SeenCodes[(int32)MsgBucket].Add(CRC);
@@ -424,7 +426,7 @@ namespace VulkanRHI
 	{
 		if (DebugLog.Len() > 0)
 		{
-			VULKAN_REPORT_LOG(TEXT("VULKANRHI: %s"), *DebugLog.Inner);
+			VULKAN_REPORT_LOG("VULKANRHI: %ls", *DebugLog.Inner);
 			//GLog->Flush();
 			//UE_LOGF(LogVulkanRHI, Display, "Vulkan Wrapper Log:\n%ls", *DebugLog);
 			//GLog->Flush();

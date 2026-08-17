@@ -49,7 +49,7 @@ void FQuixelDragDropWorkflow::Execute()
 	}
 	else
 	{
-		FAB_LOG_ERROR("Listing type not supported: %s", *ListingType);
+		FAB_LOG_ERROR("Listing type not supported: %ls", *ListingType);
 		return;
 	}
 
@@ -58,7 +58,7 @@ void FQuixelDragDropWorkflow::Execute()
 	{
 		const FString& ImportedAssetName = FPaths::GetPathLeaf(*CachedPath); // For example 3D
 		const FString& Type              = FPaths::GetPathLeaf(CachedPath->Left(CachedPath->Len() - ImportedAssetName.Len() - 1));
-		FAB_LOG("The type - %s", *Type);
+		FAB_LOG("The type - %ls", *Type);
 
 		// Get the preferred quality tier from settings
 		const UFabSettings* FabSettings = GetDefault<UFabSettings>();
@@ -81,7 +81,7 @@ void FQuixelDragDropWorkflow::Execute()
 		}
 
 		const FString FullAssetPath = *CachedPath / PreferredQuality;
-		FAB_LOG("Full path %s", *FullAssetPath);
+		FAB_LOG("Full path %ls", *FullAssetPath);
 
 		if (FAssetData CachedData; CheckForCachedAsset(FullAssetPath, CachedData))
 		{
@@ -182,7 +182,7 @@ void FQuixelDragDropWorkflow::CompleteWorkflow()
 	}
 	else
 	{
-		FAB_LOG_ERROR("Drag and Drop failed for Megascan Asset %s", *AssetName);
+		FAB_LOG_ERROR("Drag and Drop failed for Megascan Asset %ls", *AssetName);
 		CancelWorkflow();
 	}
 }

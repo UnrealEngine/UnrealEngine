@@ -122,7 +122,7 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 	{
 		if (!PlatformFile.CreateDirectoryTree(*Directory))
 		{
-			FAB_LOG_ERROR("Failed to create the dir for writing: %s", *Directory);
+			FAB_LOG_ERROR("Failed to create the dir for writing: %ls", *Directory);
 			DownloadStats.bIsSuccess = false;
 			OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
 			return;
@@ -134,7 +134,7 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 	TSharedPtr<FFileHandleWrapper> StreamToFileHandle = MakeShared<FFileHandleWrapper>(TUniquePtr<IFileHandle>(PlatformFile.OpenWrite(*DownloadFile)));
 	if (StreamToFileHandle == nullptr || StreamToFileHandle->FileHandle == nullptr)
 	{
-		FAB_LOG_ERROR("Failed to open file for writing: %s", *DownloadFile);
+		FAB_LOG_ERROR("Failed to open file for writing: %ls", *DownloadFile);
 		DownloadStats.bIsSuccess = false;
 		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
 		StreamToFileHandle.Reset();
@@ -212,7 +212,7 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 			}
 			else
 			{
-				FAB_LOG_ERROR("Failed to rename downloaded file from '%s' to '%s'", *DownloadFile, *SaveFilename);
+				FAB_LOG_ERROR("Failed to rename downloaded file from '%ls' to '%ls'", *DownloadFile, *SaveFilename);
 			}
 		}
 

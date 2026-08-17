@@ -87,7 +87,7 @@ void FTextureShareResource::CopyToDestResources_RenderThread(FRHICommandListImme
 
 		for (const FTextureShareExternalTextureRHI& DestTextureIt : InDestResources)
 		{
-			UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:CopyToDestResources() from %s.%s to %s.%s (GPU=%d)"), *CoreObject->GetName(), *ResourceDesc.ViewDesc.SrcId, *ResourceDesc.ResourceName, *DestTextureIt.ResourceHandle->ResourceDesc.ViewDesc.Id, *DestTextureIt.ResourceHandle->ResourceDesc.ResourceName, DestTextureIt.GPUIndex);
+			UE_TS_LOG(LogTextureShareResource, Log, "%ls:CopyToDestResources() from %ls.%ls to %ls.%ls (GPU=%d)", *CoreObject->GetName(), *ResourceDesc.ViewDesc.SrcId, *ResourceDesc.ResourceName, *DestTextureIt.ResourceHandle->ResourceDesc.ViewDesc.Id, *DestTextureIt.ResourceHandle->ResourceDesc.ResourceName, DestTextureIt.GPUIndex);
 
 #if WITH_MGPU
 			// UE2UE copy always over GPU0

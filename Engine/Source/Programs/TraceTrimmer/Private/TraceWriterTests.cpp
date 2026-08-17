@@ -15,8 +15,6 @@
 // TraceTrimmer
 #include "TraceTrimmer.h"
 
-UE_DISABLE_OPTIMIZATION
-
 namespace UE::Trace::Tests
 {
 
@@ -26,7 +24,7 @@ static uint64 GTestStartTime = 0;
 
 static void BeginTest(const TCHAR* TraceFile)
 {
-	LogTraceTrimmerMessage("Writing %s...", TraceFile);
+	LogTraceTrimmerMessage("Writing %ls...", TraceFile);
 
 	GTestStartTime = FPlatformTime::Cycles64();
 }
@@ -45,7 +43,7 @@ static void EndTest(FTraceWriter& Writer)
 		{
 			break;
 		}
-		LogTraceTrimmerError("%s", *Err);
+		LogTraceTrimmerError("%ls", *Err);
 	}
 
 	LogTraceTrimmerMessage("  done (%.6f seconds)", TestDurationSeconds);
@@ -1128,5 +1126,3 @@ void TraceWriterTestCpuProfiler(const TCHAR* TraceFile)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Trace::Tests
-
-UE_ENABLE_OPTIMIZATION

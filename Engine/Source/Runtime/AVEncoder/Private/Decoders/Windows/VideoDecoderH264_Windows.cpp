@@ -20,7 +20,7 @@
 Result = FNcall;									\
 if (FAILED(Result))									\
 {													\
-	UE_LOG(LogVideoDecoder, Error, __VA_ARGS__);	\
+	UE_LOGF(LogVideoDecoder, Error, __VA_ARGS__);	\
 	return false;									\
 }
 
@@ -1727,7 +1727,7 @@ bool FVideoDecoderH264_WindowsImpl::CreateDecoderOutputBuffer()
 	TUniquePtr<FDecoderOutputBuffer>	NewDecoderOutputBuffer(new FDecoderOutputBuffer());
 	HRESULT								Result;
 
-	VERIFY_HR(DecoderTransform->GetOutputStreamInfo(0, &NewDecoderOutputBuffer->OutputStreamInfo), TEXT("Failed to get video decoder output stream information"));
+	VERIFY_HR(DecoderTransform->GetOutputStreamInfo(0, &NewDecoderOutputBuffer->OutputStreamInfo), "Failed to get video decoder output stream information");
 	// Do we need to provide the sample output buffer or does the decoder create it for us?
 	if ((NewDecoderOutputBuffer->OutputStreamInfo.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) == 0)
 	{
@@ -1767,17 +1767,17 @@ bool FVideoDecoderH264_WindowsImpl::ProcessDecoding(FInputToDecode* InInput)
 		LONGLONG						llSampleTime = 0;
 		HRESULT							Result;
 
-		VERIFY_HR(MFCreateSample(InputSample.GetInitReference()), TEXT("Failed to create video decoder input sample"));
-		VERIFY_HR(MFCreateMemoryBuffer((DWORD)InInput->Data.Num(), InputSampleBuffer.GetInitReference()), TEXT("Failed to create video decoder input sample memory buffer"));
-		VERIFY_HR(InputSample->AddBuffer(InputSampleBuffer.GetReference()), TEXT("Failed to set video decoder input buffer with sample"));
-		VERIFY_HR(InputSampleBuffer->Lock(&pbNewBuffer, &dwMaxBufferSize, &dwSize), TEXT("Failed to lock video decoder input sample buffer"));
+		VERIFY_HR(MFCreateSample(InputSample.GetInitReference()), "Failed to create video decoder input sample");
+		VERIFY_HR(MFCreateMemoryBuffer((DWORD)InInput->Data.Num(), InputSampleBuffer.GetInitReference()), "Failed to create video decoder input sample memory buffer");
+		VERIFY_HR(InputSample->AddBuffer(InputSampleBuffer.GetReference()), "Failed to set video decoder input buffer with sample");
+		VERIFY_HR(InputSampleBuffer->Lock(&pbNewBuffer, &dwMaxBufferSize, &dwSize), "Failed to lock video decoder input sample buffer");
 		FMemory::Memcpy(pbNewBuffer, InInput->Data.GetData(), InInput->Data.Num());
-		VERIFY_HR(InputSampleBuffer->Unlock(), TEXT("Failed to unlock video decoder input sample buffer"));
-		VERIFY_HR(InputSampleBuffer->SetCurrentLength((DWORD) InInput->Data.Num()), TEXT("Failed to set video decoder input sample buffer length"));
+		VERIFY_HR(InputSampleBuffer->Unlock(), "Failed to unlock video decoder input sample buffer");
+		VERIFY_HR(InputSampleBuffer->SetCurrentLength((DWORD) InInput->Data.Num()), "Failed to set video decoder input sample buffer length");
 		// Set sample attributes
 		llSampleTime = InInput->PTS;
-		VERIFY_HR(InputSample->SetSampleTime(llSampleTime), TEXT("Failed to set video decoder input sample presentation time"));
-		VERIFY_HR(InputSample->SetUINT32(MFSampleExtension_CleanPoint, InInput->bIsKeyframe ? 1 : 0), TEXT("Failed to set video decoder input sample clean point"));
+		VERIFY_HR(InputSample->SetSampleTime(llSampleTime), "Failed to set video decoder input sample presentation time");
+		VERIFY_HR(InputSample->SetUINT32(MFSampleExtension_CleanPoint, InInput->bIsKeyframe ? 1 : 0), "Failed to set video decoder input sample clean point");
 
 		// The input dimensions are the active pixels, but H.264 operates on 16x16 pixel macroblocks and we need buffers accommodating the encoded resolution.
 		int32 InWidth  = (InInput->Width + 15) & ~15;
@@ -1832,7 +1832,7 @@ bool FVideoDecoderH264_WindowsImpl::ProcessDecoding(FInputToDecode* InInput)
 				if (InputSample.IsValid())
 				{
 
-					VERIFY_HR(DecoderTransform->ProcessInput(0, InputSample.GetReference(), 0), TEXT("Failed to process video decoder input"));
+					VERIFY_HR(DecoderTransform->ProcessInput(0, InputSample.GetReference(), 0), "Failed to process video decoder input");
 					// Used this sample. Have no further input data for now, but continue processing to produce output if possible.
 					InputSample = nullptr;
 					++NumFramesInDecoder;
@@ -2102,7 +2102,7 @@ bool FVideoDecoderH264_WindowsImpl::ConvertDecodedImage(const TRefCountPtr<IMFSa
 	CurrentApplicationOutputSample->SetAspectX(num);
 	CurrentApplicationOutputSample->SetAspectY(denom);
 
-	VERIFY_HR(DecodedOutputSample->GetSampleTime(&llTimeStamp), TEXT("Failed to get video decoder output sample timestamp"));
+	VERIFY_HR(DecodedOutputSample->GetSampleTime(&llTimeStamp), "Failed to get video decoder output sample timestamp");
 	CurrentApplicationOutputSample->SetPTS((int64) llTimeStamp);
 
 	FF5PlayerVideoDecoderOutputDX* DecoderOutput = new FF5PlayerVideoDecoderOutputDX;

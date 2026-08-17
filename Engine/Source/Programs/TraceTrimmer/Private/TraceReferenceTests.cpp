@@ -256,7 +256,7 @@ static void WriteTest(FString TraceFile, bool bUseImportant)
 		{
 			break;
 		}
-		LogTraceTrimmerError("%s", *Err);
+		LogTraceTrimmerError("%ls", *Err);
 	}
 }
 
@@ -314,11 +314,11 @@ void TraceTestReferences(const TCHAR* Directory)
 	const uint64 TestStartTime = FPlatformTime::Cycles64();
 
 	FString TraceFile = FString(Directory) / TEXT("DefRefTest");
-	LogTraceTrimmerMessage("Writing %s...", *TraceFile);
+	LogTraceTrimmerMessage("Writing %ls...", *TraceFile);
 	WriteTest(TraceFile, false);
 
 	FString TraceFile2 = FString(Directory) / TEXT("DefRefTest2");
-	LogTraceTrimmerMessage("Writing %s...", *TraceFile2);
+	LogTraceTrimmerMessage("Writing %ls...", *TraceFile2);
 	WriteTest(TraceFile2, true);
 
 	FReferencesAnalyzer Analyzer;

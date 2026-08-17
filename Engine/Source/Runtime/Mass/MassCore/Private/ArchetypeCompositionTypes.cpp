@@ -113,7 +113,7 @@ FSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FSharedStruct
 
 uint32 FMassArchetypeSharedFragmentValues::CalculateHash() const
 {
-	if (!testableEnsureMsgf(bSorted, TEXT("Expecting the containers to be sorted for the hash calculation to be consistent")))
+	if (!testableEnsureMsgf(bSorted, "Expecting the containers to be sorted for the hash calculation to be consistent"))
 	{
 		return 0;
 	}

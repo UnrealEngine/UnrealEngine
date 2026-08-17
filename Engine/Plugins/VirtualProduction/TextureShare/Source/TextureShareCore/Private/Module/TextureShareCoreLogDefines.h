@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Utf8String.h"
 
 #if TEXTURESHARECORE_SDK==1
 
@@ -28,13 +29,13 @@ struct FTextureShareCoreLogHelpers
 	FTextureShareCoreLogHelpers::WriteLine(FString::Printf(Format, ##__VA_ARGS__));
 
 #define UE_TS_LOG(CategoryName, Verbosity, Format, ...)\
-	FTextureShareCoreLogHelpers::WriteLine(FString::Printf(Format, ##__VA_ARGS__));
+	FTextureShareCoreLogHelpers::WriteLine(FString::Printf(TEXT("%hs"), *FUtf8String::Printf(Format, ##__VA_ARGS__)));
 
 // Enable more extra log
 #if TEXTURESHARECORE_BARRIER_DEBUGLOG
 
 #define UE_TS_BARRIER_LOG(CategoryName, Verbosity, Format, ...)\
-	FTextureShareCoreLogHelpers::WriteLine(FString::Printf(Format, ##__VA_ARGS__));
+	FTextureShareCoreLogHelpers::WriteLine(FString::Printf(TEXT("%hs"), *FUtf8String::Printf(Format, ##__VA_ARGS__)));
 
 #else
 // Disable extra log
@@ -61,7 +62,7 @@ struct FTextureShareCoreLogHelpers
 #if TEXTURESHARECORE_DEBUGLOG
 
 #define UE_TS_LOG(CategoryName, Verbosity, Format, ...)\
-	UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
+	UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #else
 // Disable extra log

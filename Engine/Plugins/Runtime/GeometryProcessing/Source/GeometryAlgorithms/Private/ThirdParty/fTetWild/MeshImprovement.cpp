@@ -437,7 +437,7 @@ void floatTetWild::output_info(Mesh& mesh, const AABBWrapper& tree) {
     if(mesh.params.log_level >= 2)
         return;
 
-    // TODO @jimmy: If this logging is useful, decide where it should be exposed (UE_LOG, or a different buffer somewhere?)
+    // TODO @jimmy: If this logging is useful, decide where it should be exposed (UE_LOGF, or a different buffer somewhere?)
 
 //     auto &tets = mesh.tets;
 //     auto &tet_vertices = mesh.tet_vertices;

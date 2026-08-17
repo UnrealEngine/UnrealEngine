@@ -322,7 +322,7 @@ void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
 
 FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterator()
 {
-	if (!testableEnsureMsgf(QueriesStack.Num(), TEXT("Attempting to create an Entity Iterator when no entity query is being executed.")))
+	if (!testableEnsureMsgf(QueriesStack.Num(), "Attempting to create an Entity Iterator when no entity query is being executed."))
 	{
 		return FEntityIterator(*this);
 	}
@@ -334,7 +334,7 @@ FMassExecutionContext::FSparseEntityIterator FMassExecutionContext::CreateSparse
 {
 	testableCheckfReturn(QueriesStack.Num()
 		, return {}
-		, TEXT("Attempting to create a Sparse Entity Iterator when no entity query is being executed."));
+		, "Attempting to create a Sparse Entity Iterator when no entity query is being executed.");
 	return FSparseEntityIterator(FEntityIterator(*this, QueriesStack.Last()));
 }
 

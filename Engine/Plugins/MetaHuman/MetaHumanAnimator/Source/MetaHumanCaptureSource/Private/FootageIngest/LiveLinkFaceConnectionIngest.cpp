@@ -17,7 +17,7 @@
 
 #define ENSURE_AND_RET(InCondition, InReturn, InFormat, ...) if (!ensureMsgf(InCondition, InFormat, ##__VA_ARGS__)) { return InReturn; }
 #define ENSURE_AND_RET_VOID(InCondition, InFormat, ...) if (!ensureMsgf(InCondition, InFormat, ##__VA_ARGS__)) { return; }
-#define CHECK_AND_PRINT_RET(InCondition, InReturn, InFormat, ...) if (!InCondition) { UE_LOG(LogMetaHumanCaptureSource, Warning, InFormat, ##__VA_ARGS__); return InReturn; }
+#define CHECK_AND_PRINT_RET(InCondition, InReturn, InFormat, ...) if (!InCondition) { UE_LOGF(LogMetaHumanCaptureSource, Warning, InFormat, ##__VA_ARGS__); return InReturn; }
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceConnectionIngest"
 

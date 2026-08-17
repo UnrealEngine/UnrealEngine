@@ -36,7 +36,7 @@ void* FMassEntityView::GetFragmentPtr(const UScriptStruct& FragmentType) const
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
 
-	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access fragments while no archetype set"), __FUNCTION__))
+	if (testableEnsureMsgf(Archetype, "%hs: Trying to access fragments while no archetype set", __FUNCTION__))
 	{
 		CA_ASSUME(Archetype);
 		if (const int32* FragmentIndex = Archetype->GetFragmentIndex(&FragmentType))
@@ -52,7 +52,7 @@ void* FMassEntityView::GetFragmentPtrChecked(const UScriptStruct& FragmentType) 
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
 
-	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access fragments while no archetype set"), __FUNCTION__))
+	if (testableEnsureMsgf(Archetype, "%hs: Trying to access fragments while no archetype set", __FUNCTION__))
 	{
 		CA_ASSUME(Archetype);
 		const int32 FragmentIndex = Archetype->GetFragmentIndexChecked(&FragmentType);
@@ -65,7 +65,7 @@ FStructView FMassEntityView::GetSparseFragmentPtr(const TNotNull<const UScriptSt
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
 
-	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access sparse fragments while no archetype set"), __FUNCTION__))
+	if (testableEnsureMsgf(Archetype, "%hs: Trying to access sparse fragments while no archetype set", __FUNCTION__))
 	{
 		CA_ASSUME(Archetype);
 		return Archetype->GetMutableSparseElementDataForEntity(FragmentType, Entity);
@@ -77,7 +77,7 @@ FConstStructView FMassEntityView::GetSparseFragmentPtr(const TNotNull<const UScr
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
 
-	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access sparse fragments while no archetype set"), __FUNCTION__))
+	if (testableEnsureMsgf(Archetype, "%hs: Trying to access sparse fragments while no archetype set", __FUNCTION__))
 	{
 		CA_ASSUME(Archetype);
 		return Archetype->GetSparseElementDataForEntity(FragmentType, Entity);

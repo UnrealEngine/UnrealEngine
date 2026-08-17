@@ -25,7 +25,7 @@ extern TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS;
 /*********************************************************************************************************************/
 #define ENABLE_DETAILED_LOG 0
 #if ENABLE_DETAILED_LOG
-#define DETAILLOG UE_LOG
+#define DETAILLOG UE_LOGF
 #else
 #define DETAILLOG(CategoryName, Verbosity, Format, ...) while(0){}
 #endif
@@ -255,7 +255,7 @@ IElectraDecoder::ECSDCompatibility FElectraAudioDecoderAAC_Android::IsCompatible
 
 bool FElectraAudioDecoderAAC_Android::ResetToCleanStart()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::ResetToCleanStart()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::ResetToCleanStart()");
 	InternalDecoderDestroy();
 
 	ConfigRecord.Reset();
@@ -313,7 +313,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::DecodeAccessUnit
 	// Create decoder transform if necessary.
 	if (bNewDecoderRequired)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::DecodeAccessUnit() - require new decoder, destroying..."));
+		DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::DecodeAccessUnit() - require new decoder, destroying...");
 		InternalDecoderDestroy();
 	}
 	if (!DecoderInstance.IsValid() && !InternalDecoderCreate())
@@ -333,7 +333,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::DecodeAccessUnit
 			if (!DecoderPTSOffset.IsSet())
 			{
 				DecoderPTSOffset = PlatformElectraDecodersAndroid::CVarElectraDecoderAndroidRebasePTS.GetValueOnAnyThread() ? PTSTicks : 0;
-				DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::DecodeAccessUnit() - Rebase PTS offset %lld"), (long long int)DecoderPTSOffset.GetValue());
+				DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::DecodeAccessUnit() - Rebase PTS offset %lld", (long long int)DecoderPTSOffset.GetValue());
 			}
 			PTSTicks -= DecoderPTSOffset.GetValue();
 			// Also the decoder internally truncates nanoseconds to microseconds which it then
@@ -341,7 +341,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::DecodeAccessUnit
 			// We truncate the value ourselves to account for this.
 			PTSTicks /= 10;		// Convert from HNS to microseconds
 
-			DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::DecodeAccessUnit() - queue input %lld (%lld)"), (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks());
+			DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::DecodeAccessUnit() - queue input %lld (%lld)", (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks());
 			int32 Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			if (Result == 0)
 			{
@@ -384,7 +384,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::DecodeAccessUnit
 
 IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::SendEndOfData()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::SendEndOfData()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::SendEndOfData()");
 	// If already in error do nothing!
 	if (LastError.IsSet())
 	{
@@ -394,7 +394,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::SendEndOfData()
 	// Already draining?
 	if (DecodeState == EDecodeState::Draining)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::SendEndOfData() - already sent"));
+		DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::SendEndOfData() - already sent");
 		return IElectraDecoder::EDecoderError::EndOfData;
 	}
 	// If there is a transform send an end-of-stream and drain message.
@@ -412,7 +412,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::SendEndOfData()
 
 IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_Android::Flush()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::Flush()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::Flush()");
 	// If already in error do nothing!
 	if (LastError.IsSet())
 	{
@@ -449,13 +449,13 @@ IElectraDecoder::EOutputStatus FElectraAudioDecoderAAC_Android::HaveOutput()
 
 	if (CurrentOutput.IsValid())
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() -> Have"));
+		DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() -> Have");
 		return IElectraDecoder::EOutputStatus::Available;
 	}
 
 	if (bNewDecoderRequired || !DecoderInstance.IsValid())
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() no / need new decoder"));
+		DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() no / need new decoder");
 		return IElectraDecoder::EOutputStatus::NeedInput;
 	}
 
@@ -466,7 +466,7 @@ IElectraDecoder::EOutputStatus FElectraAudioDecoderAAC_Android::HaveOutput()
 	{
 		int32 Result = -1;
 		int32 InputBufferIndex = DecoderInstance->DequeueInputBuffer(0);
-		DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() Sending EOS"));
+		DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() Sending EOS");
 		if (InputBufferIndex >= 0)
 		{
 			Result = DecoderInstance->QueueEOSInputBuffer(InputBufferIndex, LastPushedPresentationTimeUs);
@@ -508,7 +508,7 @@ IElectraDecoder::EOutputStatus FElectraAudioDecoderAAC_Android::HaveOutput()
 			// Is this a pure EOS buffer with no decoded data?
 			if (OutputBufferInfo.bIsEOS && OutputBufferInfo.Size == 0)
 			{
-				DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() got EOS, %d still in?"), InDecoderInput.Num());
+				DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() got EOS, %d still in?", InDecoderInput.Num());
 				// We have to release that buffer even if it's empty.
 				void* DummyData = FMemory::Malloc(16384);
 				DecoderInstance->GetOutputBufferAndRelease(DummyData, 16384, OutputBufferInfo);
@@ -528,7 +528,7 @@ IElectraDecoder::EOutputStatus FElectraAudioDecoderAAC_Android::HaveOutput()
 				// On some Android versions there could be such empty buffers without us having requested an EOS.
 				else
 				{
-					DETAILLOG(LogElectraDecoders, Log, TEXT("  -> UNEXPECTED, continuing!"));
+					DETAILLOG(LogElectraDecoders, Log, "  -> UNEXPECTED, continuing!");
 					continue;
 				}
 			}
@@ -557,17 +557,17 @@ IElectraDecoder::EOutputStatus FElectraAudioDecoderAAC_Android::HaveOutput()
 		{
 			if (DecodeState == EDecodeState::Draining)
 			{
-				DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() - DRAINING - TRY AGAIN LATER!?!"));
+				DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() - DRAINING - TRY AGAIN LATER!?!");
 				return IElectraDecoder::EOutputStatus::TryAgainLater;
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() - TRY AGAIN LATER!?!"));
+			DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() - TRY AGAIN LATER!?!");
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 		else if (OutputBufferInfo.BufferIndex == IElectraAACAudioDecoderAndroidJava::FOutputBufferInfo::EBufferIndexValues::MediaCodec_INFO_OUTPUT_FORMAT_CHANGED)
 		{
 			IElectraAACAudioDecoderAndroidJava::FOutputFormatInfo OutputFormatInfo;
 			Result = DecoderInstance->GetOutputFormatInfo(OutputFormatInfo, -1);
-			DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::HaveOutput() - Output format changed!"));
+			DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::HaveOutput() - Output format changed!");
 			if (Result == 0)
 			{
 				CurrentOutputFormatInfo = OutputFormatInfo;
@@ -604,13 +604,13 @@ TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraAudioDecoderAAC_A
 
 void FElectraAudioDecoderAAC_Android::Suspend()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::Suspend()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::Suspend()");
 }
 
 
 void FElectraAudioDecoderAAC_Android::Resume()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::Resume()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::Resume()");
 }
 
 
@@ -655,7 +655,7 @@ bool FElectraAudioDecoderAAC_Android::InternalDecoderDrain()
 
 void FElectraAudioDecoderAAC_Android::InternalDecoderDestroy()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::InternalDecoderDestroy()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::InternalDecoderDestroy()");
 	if (DecoderInstance.IsValid())
 	{
 		DecoderInstance->Flush();
@@ -670,7 +670,7 @@ void FElectraAudioDecoderAAC_Android::InternalDecoderDestroy()
 
 bool FElectraAudioDecoderAAC_Android::ConvertDecoderOutput(const IElectraAACAudioDecoderAndroidJava::FOutputBufferInfo& InInfo)
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("AudioDecoderAAC::ConvertDecoderOutput()"));
+	DETAILLOG(LogElectraDecoders, Log, "AudioDecoderAAC::ConvertDecoderOutput()");
 	// We take the frontmost entry of decoder inputs. The data is not expected to be decoded out of order.
 	// We also remove the frontmost entry even if conversion of the output actually fails.
 	if (!InDecoderInput.Num())

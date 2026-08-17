@@ -89,7 +89,7 @@ bool FTextureShareObject::BeginSession(FViewport* InViewport)
 	{
 		bSessionActive = true;
 
-		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:BeginSession"), *GetName());
+		UE_TS_LOG(LogTextureShareObject, Log, "%ls:BeginSession", *GetName());
 
 		FTextureShareObjectProxy::BeginSession_GameThread(*this);
 
@@ -115,7 +115,7 @@ bool FTextureShareObject::EndSession()
 	{
 		bSessionActive = false;
 
-		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:EndSession"), *GetName());
+		UE_TS_LOG(LogTextureShareObject, Log, "%ls:EndSession", *GetName());
 
 		FTextureShareObjectProxy::EndSession_GameThread(*this);
 
@@ -153,7 +153,7 @@ bool FTextureShareObject::BeginFrameSync()
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:BeginFrameSync"), *GetName());
+	UE_TS_LOG(LogTextureShareObject, Log, "%ls:BeginFrameSync", *GetName());
 
 	if (!CoreObject->LockThreadMutex(ETextureShareThreadMutex::GameThread))
 	{
@@ -184,7 +184,7 @@ bool FTextureShareObject::EndFrameSync()
 
 	if (!IsFrameSyncActive())
 	{
-		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:EndFrameSync: Canceled"), *GetName());
+		UE_TS_LOG(LogTextureShareObject, Log, "%ls:EndFrameSync: Canceled", *GetName());
 
 		bFrameSyncActive = false;
 
@@ -199,7 +199,7 @@ bool FTextureShareObject::EndFrameSync()
 	// Always force flush sync at the frame end
 	FrameSync(ETextureShareSyncStep::FrameFlush);
 
-	UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:EndFrameSync"), *GetName());
+	UE_TS_LOG(LogTextureShareObject, Log, "%ls:EndFrameSync", *GetName());
 
 	// Game thread data now sent to the proxy.Game-thread data can now be cleared
 	const bool bResult = CoreObject->EndFrameSync();
@@ -231,7 +231,7 @@ bool FTextureShareObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 
 	if (IsFrameSyncActive())
 	{
-		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:FrameSync(%s)"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObject, Log, "%ls:FrameSync(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 		// Recall all skipped sync steps
 		ETextureShareSyncStep SkippedSyncStep;
@@ -252,7 +252,7 @@ bool FTextureShareObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 	}
 
-	UE_TS_LOG(LogTextureShareObject, Error, TEXT("%s:FrameSync(%s) failed"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareObject, Error, "%ls:FrameSync(%ls) failed", *GetName(), GetTEXT(InSyncStep));
 
 	return false;
 }
@@ -260,7 +260,7 @@ bool FTextureShareObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareObject::DoFrameSync(const ETextureShareSyncStep InSyncStep)
 {
-	UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:DoFrameSync(%s)"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareObject, Log, "%ls:DoFrameSync(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 	if(CoreObject->FrameSync(InSyncStep))
 	{

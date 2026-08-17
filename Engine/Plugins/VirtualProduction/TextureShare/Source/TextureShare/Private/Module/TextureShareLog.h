@@ -6,7 +6,7 @@
 #if TEXTURESHARE_DEBUGLOG
 // Enable extra log
 #define UE_TS_LOG(CategoryName, Verbosity, Format, ...)\
-	UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
+	UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #else
 // Disable extra log

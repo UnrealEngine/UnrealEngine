@@ -26,7 +26,7 @@
 // logcat.
 
 DECLARE_LOG_CATEGORY_EXTERN(CurveClustering, Log, All)
-#define LOG(Msg, ...) UE_LOG(CurveClustering, Log, TEXT(Msg) __VA_OPT__(,) __VA_ARGS__)
+#define LOG(Msg, ...) UE_LOGF(CurveClustering, Log, Msg __VA_OPT__(,) __VA_ARGS__)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // curve clustering inputs

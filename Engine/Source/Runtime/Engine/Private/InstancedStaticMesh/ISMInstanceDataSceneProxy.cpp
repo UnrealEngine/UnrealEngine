@@ -13,7 +13,7 @@
 DEFINE_LOG_CATEGORY(LogInstanceProxy);
 
 #if 0
-#define LOG_INST_DATA(_Format_, ...) UE_LOG(LogInstanceProxy, Log, _Format_, ##__VA_ARGS__)
+#define LOG_INST_DATA(_Format_, ...) UE_LOGF(LogInstanceProxy, Log, _Format_, ##__VA_ARGS__)
 #else
 	#define LOG_INST_DATA(_Format_, ...) 
 #endif

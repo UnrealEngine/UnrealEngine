@@ -84,7 +84,7 @@ bool FTextureShareCoreObject::IsBeginFrameSyncActive() const
 
 	default:
 		// logic broken
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:BeginFrameSync() - frame logic broken = %s"), *GetName(), GetTEXT(FrameSyncState));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:BeginFrameSync() - frame logic broken = %ls", *GetName(), GetTEXT(FrameSyncState));
 
 		return false;
 	}
@@ -96,7 +96,7 @@ bool FTextureShareCoreObject::IsBeginFrameSyncActive_RenderThread() const
 {
 	if (IsEmptyFrameConnections())
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:IsBeginFrameSyncActive_RenderThread() - canceled: no connections"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:IsBeginFrameSyncActive_RenderThread() - canceled: no connections", *GetName());
 
 		return false;
 	}
@@ -106,7 +106,7 @@ bool FTextureShareCoreObject::IsBeginFrameSyncActive_RenderThread() const
 	case ETextureShareCoreInterprocessObjectFrameSyncState::FrameProxyBegin:
 	case ETextureShareCoreInterprocessObjectFrameSyncState::FrameProxyEnd:
 		// logic broken
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:BeginFrameProxySync() - frame logic broken = %s"), *GetName(), GetTEXT(FrameSyncState));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:BeginFrameProxySync() - frame logic broken = %ls", *GetName(), GetTEXT(FrameSyncState));
 
 		return false;
 

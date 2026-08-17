@@ -54,7 +54,7 @@ bool FTextureShareCoreObject::SetProcessId(const FString& InProcessId)
 
 	if (bShouldSetProcessId)
 	{
-		UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetProcessId('%s')"), *GetName(), *InProcessId);
+		UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:SetProcessId('%ls')", *GetName(), *InProcessId);
 	}
 
 	return true;
@@ -89,7 +89,7 @@ bool FTextureShareCoreObject::SetDeviceType(const ETextureShareDeviceType InDevi
 
 	if (bShouldSetDeviceType)
 	{
-		UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetDeviceType(%s)"), *GetName(), GetTEXT(InDeviceType));
+		UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:SetDeviceType(%ls)", *GetName(), GetTEXT(InDeviceType));
 	}
 
 	return true;
@@ -131,7 +131,7 @@ bool FTextureShareCoreObject::SetSyncSettings(const FTextureShareCoreSyncSetting
 		bShouldUpdateSyncSettings = SyncSettingsMT != InSyncSettings;
 		if (bShouldUpdateSyncSettings)
 		{
-			UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetSyncSettings()"), *GetName());
+			UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:SetSyncSettings()", *GetName());
 
 			SyncSettingsMT = InSyncSettings;
 
@@ -168,7 +168,7 @@ void FTextureShareCoreObject::AddNewSyncStep(const ETextureShareSyncStep InSyncS
 		bShouldUpdateSyncSettings = !SyncSettingsMT.FrameSyncSettings.Steps.Contains(InSyncStep);
 		if (bShouldUpdateSyncSettings)
 		{
-			UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:AddNewSyncStep(%s)"), *GetName(), GetTEXT(InSyncStep));
+			UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:AddNewSyncStep(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 			// Add requested sync step
 			SyncSettingsMT.FrameSyncSettings.Steps.AddSorted(InSyncStep);
@@ -206,7 +206,7 @@ void FTextureShareCoreObject::UpdateInterprocessObject()
 		Owner.UnlockInterprocessMemory();
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:UpdateInterprocessObject()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:UpdateInterprocessObject()", *GetName());
 }
 
 FTextureShareCoreFrameSyncSettings FTextureShareCoreObject::GetFrameSyncSettings(const ETextureShareFrameSyncTemplate InType) const

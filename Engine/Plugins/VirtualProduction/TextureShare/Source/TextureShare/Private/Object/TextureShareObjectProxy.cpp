@@ -193,7 +193,7 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 	if (!CoreObject->IsBeginFrameSyncActive_RenderThread())
 	{
 		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:BeginFrameSync_RenderThread() Failed: no active sync"), *GetName_RenderThread());
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:BeginFrameSync_RenderThread() Failed: no active sync", *GetName_RenderThread());
 
 		return false;
 	}
@@ -201,17 +201,17 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 	if (!CoreObject->LockThreadMutex(ETextureShareThreadMutex::RenderingThread))
 	{
 		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:BeginFrameSync_RenderThread() Failed: Tread mutex failed"), *GetName_RenderThread());
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:BeginFrameSync_RenderThread() Failed: Tread mutex failed", *GetName_RenderThread());
 
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:BeginFrameSync_RenderThread()"), *GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:BeginFrameSync_RenderThread()", *GetName_RenderThread());
 
 	if (!CoreObject->BeginFrameSync_RenderThread())
 	{
 		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:BeginFrameSync_RenderThread() Failed to begin proxy frame sync"), *GetName_RenderThread());
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:BeginFrameSync_RenderThread() Failed to begin proxy frame sync", *GetName_RenderThread());
 
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 
@@ -235,7 +235,7 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 
 	EnumAddFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:BeginFrameSync_RenderThread() Completed"), *GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:BeginFrameSync_RenderThread() Completed", *GetName_RenderThread());
 
 	if (ITextureShareCallbacks::Get().OnTextureShareBeginFrameSync_RenderThread().IsBound())
 	{
@@ -258,7 +258,7 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:EndFrameSync_RenderThread() Failed: no active sync"), *GetName_RenderThread());
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:EndFrameSync_RenderThread() Failed: no active sync", *GetName_RenderThread());
 
 		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 
@@ -268,7 +268,7 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:EndFrameSync_RenderThread()"), *GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:EndFrameSync_RenderThread()", *GetName_RenderThread());
 
 	// Always force RHI&sync flush for render proxy
 	FrameSync_RenderThread(RHICmdList, ETextureShareSyncStep::FrameProxyFlush);
@@ -295,7 +295,7 @@ bool FTextureShareObjectProxy::FrameSync_RenderThread(FRHICommandListImmediate& 
 
 	if (!ResourcesProxy.IsValid())
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:FrameSync_RenderThread(%s) Failed - Resources proxy invalid. Maybe session isn't started"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:FrameSync_RenderThread(%ls) Failed - Resources proxy invalid. Maybe session isn't started", *GetName_RenderThread(), GetTEXT(InSyncStep));
 		
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 
@@ -304,14 +304,14 @@ bool FTextureShareObjectProxy::FrameSync_RenderThread(FRHICommandListImmediate& 
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:FrameSync_RenderThread(%s) Failed - No active frame sync"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:FrameSync_RenderThread(%ls) Failed - No active frame sync", *GetName_RenderThread(), GetTEXT(InSyncStep));
 		
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:FrameSync_RenderThread(%s)"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:FrameSync_RenderThread(%ls)", *GetName_RenderThread(), GetTEXT(InSyncStep));
 
 	// Recall all skipped sync steps
 	ETextureShareSyncStep SkippedSyncStep;
@@ -319,7 +319,7 @@ bool FTextureShareObjectProxy::FrameSync_RenderThread(FRHICommandListImmediate& 
 	{
 		if (!DoFrameSync_RenderThread(RHICmdList, SkippedSyncStep))
 		{
-			UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:FrameSync_RenderThread(%s) failed handle skipped syncstep '%s'"), *GetName_RenderThread(), GetTEXT(InSyncStep), GetTEXT(SkippedSyncStep));
+			UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:FrameSync_RenderThread(%ls) failed handle skipped syncstep '%ls'", *GetName_RenderThread(), GetTEXT(InSyncStep), GetTEXT(SkippedSyncStep));
 			
 			CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 
@@ -330,7 +330,7 @@ bool FTextureShareObjectProxy::FrameSync_RenderThread(FRHICommandListImmediate& 
 	// call requested syncstep
 	if (!DoFrameSync_RenderThread(RHICmdList, InSyncStep))
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:FrameSync_RenderThread(%s) failed"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:FrameSync_RenderThread(%ls) failed", *GetName_RenderThread(), GetTEXT(InSyncStep));
 		
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 
@@ -345,19 +345,19 @@ bool FTextureShareObjectProxy::DoFrameSync_RenderThread(FRHICommandListImmediate
 {
 	if (!ResourcesProxy.IsValid())
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:DoFrameSync_RenderThread(%s) Failed - Resources proxy invalid. Maybe session isn't started"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:DoFrameSync_RenderThread(%ls) Failed - Resources proxy invalid. Maybe session isn't started", *GetName_RenderThread(), GetTEXT(InSyncStep));
 
 		return false;
 	}
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:DoFrameSync_RenderThread(%s) Failed - No active frame sync"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:DoFrameSync_RenderThread(%ls) Failed - No active frame sync", *GetName_RenderThread(), GetTEXT(InSyncStep));
 
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:DoFrameSync_RenderThread(%s)"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:DoFrameSync_RenderThread(%ls)", *GetName_RenderThread(), GetTEXT(InSyncStep));
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyFrameSync, "TextureShareObjectProxyFrameSync");
 
@@ -375,7 +375,7 @@ bool FTextureShareObjectProxy::DoFrameSync_RenderThread(FRHICommandListImmediate
 	// step 4: synchronize data between processes
 	if (!CoreObject->FrameSync_RenderThread(InSyncStep) || !ResourcesProxy.IsValid())
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:DoFrameSync_RenderThread(%s) Failed"), *GetName_RenderThread(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareObjectProxy, Error, "%ls:DoFrameSync_RenderThread(%ls) Failed", *GetName_RenderThread(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -578,7 +578,7 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 {
 	if (FTextureShareResource* SharedResource = ResourcesProxy->GetSharedTexture_RenderThread(RHICmdList, CoreObject, InTexture, InResourceRequest))
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:ShareResource_RenderThread(%s, from GPU=%d)"), *GetName_RenderThread(), *ToString(InResourceRequest), InTextureGPUIndex);
+		UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:ShareResource_RenderThread(%ls, from GPU=%d)", *GetName_RenderThread(), *ToString(InResourceRequest), InTextureGPUIndex);
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyShareResource, "TextureShareObjectProxyShareResource");
 
@@ -619,7 +619,7 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 		}
 	}
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Verbose, TEXT("%s:ShareResource_RenderThread('%s.%s', %s, LocalGPU=%d, RemoteGPU=%d) Skipped"), *GetName_RenderThread(),
+	UE_TS_LOG(LogTextureShareObjectProxy, Verbose, "%ls:ShareResource_RenderThread('%ls.%ls', %ls, LocalGPU=%d, RemoteGPU=%d) Skipped", *GetName_RenderThread(),
 		*InResourceRequest.ResourceDesc.ViewDesc.Id, *InResourceRequest.ResourceDesc.ResourceName, GetTEXT(InResourceRequest.ResourceDesc.OperationType), InTextureGPUIndex, InResourceRequest.GPUIndex);
 
 	return false;
@@ -641,7 +641,7 @@ bool FTextureShareObjectProxy::ShareRenderTargetResource_RenderThread(
 
 	if (FTextureShareResource* SharedResource = ResourcesProxy->GetSharedTexture_RenderThread(RHICmdList, CoreObject, InRenderTargetResource->TextureRHI, InResourceRequest))
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:ShareRenderTargetResource_RenderThread(%s, from GPU=%d)"), *GetName_RenderThread(), *ToString(InResourceRequest), InRenderTargetGPUIndex);
+		UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:ShareRenderTargetResource_RenderThread(%ls, from GPU=%d)", *GetName_RenderThread(), *ToString(InResourceRequest), InRenderTargetGPUIndex);
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyShareRenderTargetResource, "TextureShareObjectProxyShareRenderTargetResource");
 
@@ -682,7 +682,7 @@ bool FTextureShareObjectProxy::ShareRenderTargetResource_RenderThread(
 		}
 	}
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Verbose, TEXT("%s:ShareRenderTargetResource_RenderThread('%s.%s', %s, LocalGPU=%d, RemoteGPU=%d) Skipped"), *GetName_RenderThread(),
+	UE_TS_LOG(LogTextureShareObjectProxy, Verbose, "%ls:ShareRenderTargetResource_RenderThread('%ls.%ls', %ls, LocalGPU=%d, RemoteGPU=%d) Skipped", *GetName_RenderThread(),
 		*InResourceRequest.ResourceDesc.ViewDesc.Id, *InResourceRequest.ResourceDesc.ResourceName, GetTEXT(InResourceRequest.ResourceDesc.OperationType), InRenderTargetGPUIndex, InResourceRequest.GPUIndex);
 
 	return false;
@@ -693,7 +693,7 @@ bool FTextureShareObjectProxy::BeginSession_RenderThread()
 {
 	if (!EnumHasAnyFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted))
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:BeginSession_RenderThread()"), *GetName_RenderThread());
+		UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:BeginSession_RenderThread()", *GetName_RenderThread());
 
 		// Force locking for the render thread. Unlocked from the game thread
 		CoreObject->LockThreadMutex(ETextureShareThreadMutex::RenderingThread, true);
@@ -712,7 +712,7 @@ bool FTextureShareObjectProxy::EndSession_RenderThread()
 {
 	if (EnumHasAnyFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted))
 	{
-		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:EndSession_RenderThread()"), *GetName_RenderThread());
+		UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:EndSession_RenderThread()", *GetName_RenderThread());
 
 		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted);
 
@@ -731,7 +731,7 @@ void FTextureShareObjectProxy::HandleNewFrame_RenderThread(
 {
 	check(IsInRenderingThread());
 
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:HandleNewFrame_RenderThread()"), *GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:HandleNewFrame_RenderThread()", *GetName_RenderThread());
 
 	// Assign new frame data sent from game thread
 	TextureShareData = InTextureShareData;
@@ -753,7 +753,7 @@ void FTextureShareObjectProxy::HandleNewFrame_RenderThread(
 //////////////////////////////////////////////////////////////////////////////////////////////
 void FTextureShareObjectProxy::BeginSession_GameThread(const FTextureShareObject& In)
 {
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:BeginSession_GameThread()"), *In.GetName());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:BeginSession_GameThread()", *In.GetName());
 
 	ENQUEUE_RENDER_COMMAND(TextureShare_BeginSession)(
 		[ObjectProxyRef = In.GetObjectProxyRef()](FRHICommandListImmediate& RHICmdList)
@@ -764,7 +764,7 @@ void FTextureShareObjectProxy::BeginSession_GameThread(const FTextureShareObject
 
 void FTextureShareObjectProxy::EndSession_GameThread(const FTextureShareObject& In)
 {
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:EndSession_GameThread()"), *In.GetName());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:EndSession_GameThread()", *In.GetName());
 
 	ENQUEUE_RENDER_COMMAND(TextureShare_EndSession)(
 		[ObjectProxyRef = In.GetObjectProxyRef()](FRHICommandListImmediate& RHICmdList)
@@ -775,7 +775,7 @@ void FTextureShareObjectProxy::EndSession_GameThread(const FTextureShareObject& 
 
 void FTextureShareObjectProxy::UpdateProxy_GameThread(const FTextureShareObject& In)
 {
-	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:UpdateProxy_GameThread()"), *In.GetName());
+	UE_TS_LOG(LogTextureShareObjectProxy, Log, "%ls:UpdateProxy_GameThread()", *In.GetName());
 
 	ENQUEUE_RENDER_COMMAND(TextureShare_UpdateObjectProxy)(
 		[

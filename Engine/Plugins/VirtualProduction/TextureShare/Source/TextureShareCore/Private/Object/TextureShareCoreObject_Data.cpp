@@ -156,7 +156,7 @@ bool FTextureShareCoreObject::ReceiveFrameProxyData_RenderThread()
 
 void FTextureShareCoreObject::ReleaseData()
 {
-	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:ReleaseData()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:ReleaseData()", *GetName());
 
 	Data.ResetData();
 	ProxyData.ResetProxyData();

@@ -228,7 +228,7 @@ static int32 ParseCommandLine(FCmdLineParams& Parameters, int32 ArgC, TCHAR cons
 		}
 		else
 		{
-			LogTraceTrimmerWarning("Unknown cmd line argument '%s'!", Arg);
+			LogTraceTrimmerWarning("Unknown cmd line argument '%ls'!", Arg);
 		}
 	}
 
@@ -244,7 +244,7 @@ static int32 ParseCommandLine(FCmdLineParams& Parameters, int32 ArgC, TCHAR cons
 		{
 			Parameters.OutputTraceFile = FPaths::GetBaseFilename(Parameters.InputTraceFile, false) + TEXT(".out.utrace");
 			FPaths::NormalizeFilename(Parameters.OutputTraceFile);
-			LogTraceTrimmerWarning("The output trace is not specified. Will default to: \"%s\"", *Parameters.OutputTraceFile);
+			LogTraceTrimmerWarning("The output trace is not specified. Will default to: \"%ls\"", *Parameters.OutputTraceFile);
 		}
 		else
 		{
@@ -266,7 +266,7 @@ TUniquePtr<UE::Trace::IInDataStream> CreateInputStream(FCmdLineParams& Parameter
 		Input = OpenFile(*Parameters.InputTraceFile, false);
 		if (Input < 0)
 		{
-			LogTraceTrimmerError("Cannot open the input trace file ('%s')!", *Parameters.InputTraceFile);
+			LogTraceTrimmerError("Cannot open the input trace file ('%ls')!", *Parameters.InputTraceFile);
 			return nullptr;
 		}
 	}
@@ -321,7 +321,7 @@ TUniquePtr<UE::Trace::IOutDataStream> CreateOutputStream(FCmdLineParams& Paramet
 		Output = OpenFile(*Parameters.OutputTraceFile, true);
 		if (Output < 0)
 		{
-			LogTraceTrimmerError("Cannot write the output trace file ('%s')!", *Parameters.OutputTraceFile);
+			LogTraceTrimmerError("Cannot write the output trace file ('%ls')!", *Parameters.OutputTraceFile);
 			return nullptr;
 		}
 	}

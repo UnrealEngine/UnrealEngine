@@ -23,9 +23,9 @@
 
 #define LOCTEXT_NAMESPACE "Paper2D"
 #define TILED_IMPORT_ERROR(FormatString, ...) \
-	if (!bSilent) { UE_LOG(LogPaperTiledImporter, Warning, FormatString, __VA_ARGS__); }
+	if (!bSilent) { UE_LOGF(LogPaperTiledImporter, Warning, FormatString, __VA_ARGS__); }
 #define TILED_IMPORT_WARNING(FormatString, ...) \
-	if (!bSilent) { UE_LOG(LogPaperTiledImporter, Warning, FormatString, __VA_ARGS__); }
+	if (!bSilent) { UE_LOGF(LogPaperTiledImporter, Warning, FormatString, __VA_ARGS__); }
 
 //////////////////////////////////////////////////////////////////////////
 // FRequiredScalarField
@@ -68,7 +68,7 @@ bool ParseScalarFields(FRequiredScalarField<ScalarType>* FieldArray, int32 Array
 
 		if (!Tree->TryGetNumberField(Field.Key, /*out*/ Field.Value))
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Missing '%s' property"), *NameForErrors, *Field.Key);
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  Missing '%ls' property", *NameForErrors, *Field.Key);
 			bSuccessfullyParsed = false;
 			Field.Value = 0;
 		}
@@ -76,7 +76,7 @@ bool ParseScalarFields(FRequiredScalarField<ScalarType>* FieldArray, int32 Array
 		{
 			if (Field.Value < Field.MinValue)
 			{
-				TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' (%d but must be at least %d)"), *NameForErrors, *Field.Key, int(Field.Value), int(Field.MinValue));
+				TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' (%d but must be at least %d)", *NameForErrors, *Field.Key, int(Field.Value), int(Field.MinValue));
 				bSuccessfullyParsed = false;
 				Field.Value = Field.MinValue;
 			}
@@ -443,7 +443,7 @@ void UPaperTiledImporterFactory::ParseGlobalInfoFromJSON(TSharedPtr<FJsonObject>
 	}
 	else if (!StaggerAxisStr.IsEmpty())
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected 'x' or 'y')"), *NameForErrors, TEXT("staggeraxis"), *StaggerAxisStr);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected 'x' or 'y')", *NameForErrors, TEXT("staggeraxis"), *StaggerAxisStr);
 		bSuccessfullyParsed = false;
 	}
 
@@ -459,7 +459,7 @@ void UPaperTiledImporterFactory::ParseGlobalInfoFromJSON(TSharedPtr<FJsonObject>
 	}
 	else if (!StaggerIndexStr.IsEmpty())
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected 'x' or 'y')"), *NameForErrors, TEXT("staggerindex"), *StaggerIndexStr);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected 'x' or 'y')", *NameForErrors, TEXT("staggerindex"), *StaggerIndexStr);
 		bSuccessfullyParsed = false;
 	}
 
@@ -483,7 +483,7 @@ void UPaperTiledImporterFactory::ParseGlobalInfoFromJSON(TSharedPtr<FJsonObject>
 	}
 	else if (!RenderOrderStr.IsEmpty())
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected 'right-down', 'right-up', 'left-down', or 'left-up')"), *NameForErrors, TEXT("renderorder"), *RenderOrderStr);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected 'right-down', 'right-up', 'left-down', or 'left-up')", *NameForErrors, TEXT("renderorder"), *RenderOrderStr);
 		bSuccessfullyParsed = false;
 	}
 
@@ -514,7 +514,7 @@ void UPaperTiledImporterFactory::ParseGlobalInfoFromJSON(TSharedPtr<FJsonObject>
 	}
 	else
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected 'orthogonal', 'isometric', 'staggered', or 'hexagonal')"), *NameForErrors, TEXT("orientation"), *OrientationModeStr);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected 'orthogonal', 'isometric', 'staggered', or 'hexagonal')", *NameForErrors, TEXT("orientation"), *OrientationModeStr);
 		bSuccessfullyParsed = false;
 		OutParsedInfo.Orientation = ETiledOrientation::Unknown;
 	}
@@ -637,7 +637,7 @@ void FTileSetFromTiled::ParseTileSetFromJSON(TSharedPtr<FJsonObject> Tree, const
 			}
 			else
 			{
-				TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid or missing value for '%s'"), *NameForErrors, TEXT("tileoffset"));
+				TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid or missing value for '%ls'", *NameForErrors, TEXT("tileoffset"));
 				bSuccessfullyParsed = false;
 			}
 		}
@@ -647,7 +647,7 @@ void FTileSetFromTiled::ParseTileSetFromJSON(TSharedPtr<FJsonObject> Tree, const
 	Name = FPaperJSONHelpers::ReadString(Tree, TEXT("name"), FString());
 	if (Name.IsEmpty())
 	{
-		TILED_IMPORT_WARNING(TEXT("Expected a non-empty name for each tile set in '%s', generating a new name"), *NameForErrors);
+		TILED_IMPORT_WARNING("Expected a non-empty name for each tile set in '%ls', generating a new name", *NameForErrors);
 		Name = FString::Printf(TEXT("TileSetStartingAt%d"), FirstGID);
 	}
 
@@ -655,7 +655,7 @@ void FTileSetFromTiled::ParseTileSetFromJSON(TSharedPtr<FJsonObject> Tree, const
 	ImagePath = FPaperJSONHelpers::ReadString(Tree, TEXT("image"), FString());
 	if (ImagePath.IsEmpty())
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected a path to an image)"), *NameForErrors, TEXT("image"), *ImagePath);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected a path to an image)", *NameForErrors, TEXT("image"), *ImagePath);
 		bSuccessfullyParsed = false;
 	}
 
@@ -768,7 +768,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Expected a layer name"), *NameForErrors);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Expected a layer name", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -778,7 +778,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 	{
 		if ((Width < 1) || (Height < 1))
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Tile layers should be at least 1x1"), *NameForErrors);
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  Tile layers should be at least 1x1", *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 
@@ -794,7 +794,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 	}
 	else
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected 'tilelayer' or 'objectgroup')"), *NameForErrors, TEXT("type"), *LayerTypeStr);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected 'tilelayer' or 'objectgroup')", *NameForErrors, TEXT("type"), *LayerTypeStr);
 		bSuccessfullyParsed = false;
 	}
 
@@ -810,7 +810,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 	}
 	else if (!ObjectDrawOrderStr.IsEmpty())
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Invalid value for '%s' ('%s' but expected 'index' or 'topdown')"), *NameForErrors, TEXT("draworder"), *ObjectDrawOrderStr);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Invalid value for '%ls' ('%ls' but expected 'index' or 'topdown')", *NameForErrors, TEXT("draworder"), *ObjectDrawOrderStr);
 		bSuccessfullyParsed = false;
 	}
 
@@ -837,7 +837,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 		}
 		else
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Missing tile data for layer '%s'"), *NameForErrors, *Name);
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  Missing tile data for layer '%ls'", *NameForErrors, *Name);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -856,7 +856,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 		}
 		else
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Missing object data for layer '%s'"), *NameForErrors, *Name);
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  Missing object data for layer '%ls'", *NameForErrors, *Name);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -868,7 +868,7 @@ bool FTileLayerFromTiled::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 	{
 		if (bSuccessfullyParsed)
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Unknown layer type for layer '%s'"), *NameForErrors, *Name);
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  Unknown layer type for layer '%ls'", *NameForErrors, *Name);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -893,13 +893,13 @@ bool FTiledTerrain::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& N
 {
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ TerrainName))
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Terrain entry is missing the 'name' field"), *NameForErrors);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Terrain entry is missing the 'name' field", *NameForErrors);
 		return false;
 	}
 
 	if (!Tree->TryGetNumberField(TEXT("tile"), /*out*/ SolidTileLocalIndex))
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Terrain entry is missing the 'tile' field"), *NameForErrors);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Terrain entry is missing the 'tile' field", *NameForErrors);
 		return false;
 	}
 
@@ -934,14 +934,14 @@ bool FTiledTileInfo::ParseTileInfoFromJSON(int32 TileIndex, TSharedPtr<FJsonObje
 				
 				if (!MembershipIndex->TryGetNumber(TerrainIndices[Index]))
 				{
-					TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  The 'terrain' array for tile %d should contain 4 indices into the terrain array"), *NameForErrors, TileIndex);
+					TILED_IMPORT_ERROR("Failed to parse '%ls'.  The 'terrain' array for tile %d should contain 4 indices into the terrain array", *NameForErrors, TileIndex);
 					bSuccessfullyParsed = false;
 				}
 			}
 		}
 		else
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  The 'terrain' array for tile %d should contain 4 entries but it contained %d entries"), *NameForErrors, TileIndex, TerrainMembershipArray->Num());
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  The 'terrain' array for tile %d should contain 4 entries but it contained %d entries", *NameForErrors, TileIndex, TerrainMembershipArray->Num());
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -971,7 +971,7 @@ bool FTiledTileInfo::ParseTileInfoFromJSON(int32 TileIndex, TSharedPtr<FJsonObje
 		}
 		else
 		{
-			TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Expected an 'objects' entry inside 'objectgroup' for tile %d"), *NameForErrors, TileIndex);
+			TILED_IMPORT_ERROR("Failed to parse '%ls'.  Expected an 'objects' entry inside 'objectgroup' for tile %d", *NameForErrors, TileIndex);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -1029,19 +1029,19 @@ bool FTiledObject::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Expected an object name"), *NameForErrors);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Expected an object name", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
 	if (!Tree->TryGetStringField(TEXT("type"), /*out*/ UserType))
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Expected an object type"), *NameForErrors);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Expected an object type", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
 	if (!Tree->TryGetNumberField(TEXT("id"), /*out*/ ID))
 	{
-		TILED_IMPORT_ERROR(TEXT("Failed to parse '%s'.  Expected an object ID"), *NameForErrors);
+		TILED_IMPORT_ERROR("Failed to parse '%ls'.  Expected an object ID", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 

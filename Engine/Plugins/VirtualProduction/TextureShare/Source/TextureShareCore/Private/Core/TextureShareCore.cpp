@@ -82,7 +82,7 @@ bool FTextureShareCore::BeginSession()
 
 		bIsSessionActive = true;
 
-		UE_TS_LOG(LogTextureShareCore, Log, TEXT("Begin session '%s'"), *ProcessDesc.ProcessId);
+		UE_TS_LOG(LogTextureShareCore, Log, "Begin session '%ls'", *ProcessDesc.ProcessId);
 
 		return true;
 	}
@@ -112,7 +112,7 @@ void FTextureShareCore::EndSession()
 		// Reset this process
 		bIsSessionActive = false;
 
-		UE_TS_LOG(LogTextureShareCore, Log, TEXT("End session '%s'"), *ProcessDesc.ProcessId);
+		UE_TS_LOG(LogTextureShareCore, Log, "End session '%ls'", *ProcessDesc.ProcessId);
 	}
 }
 
@@ -402,7 +402,7 @@ void FTextureShareCore::SetProcessName(const FString& InProcessName)
 
 	ProcessDesc.ProcessId = GetValidTextureShareProcessName(InProcessName);
 
-	UE_TS_LOG(LogTextureShareCore, Log, TEXT("Set global process name '%s'"), *InProcessName);
+	UE_TS_LOG(LogTextureShareCore, Log, "Set global process name '%ls'", *InProcessName);
 }
 
 bool FTextureShareCore::SetProcessDeviceType(const ETextureShareDeviceType InDeviceType)
@@ -411,7 +411,7 @@ bool FTextureShareCore::SetProcessDeviceType(const ETextureShareDeviceType InDev
 
 	ProcessDesc.DeviceType = InDeviceType;
 
-	UE_TS_LOG(LogTextureShareCore, Log, TEXT("Set global device type to '%s'"), GetTEXT(InDeviceType));
+	UE_TS_LOG(LogTextureShareCore, Log, "Set global device type to '%ls'", GetTEXT(InDeviceType));
 
 	return true;
 }

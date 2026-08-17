@@ -23,8 +23,8 @@
 #include "MassProcessingThreadMark.h"
 #include <atomic>
 
-#define CHECK_SYNC_API() testableCheckf(IsProcessing() == false, TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
-#define CHECK_SYNC_API_RETURN(ReturnValue) testableCheckfReturn(IsProcessing() == false, ReturnValue , TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
+#define CHECK_SYNC_API() testableCheckf(IsProcessing() == false, "Synchronous API function %hs called during mass processing. Use asynchronous API instead.", __FUNCTION__)
+#define CHECK_SYNC_API_RETURN(ReturnValue) testableCheckfReturn(IsProcessing() == false, ReturnValue , "Synchronous API function %hs called during mass processing. Use asynchronous API instead.", __FUNCTION__)
 #define CHECK_ELEMENT(ElementType) checkf(UE::Mass::Private::IsElement(ElementType), TEXT("%hs: Only tags and fragments are considered 'elements', type provided: %s") \
 		, __FUNCTION__ , *ElementType->GetName())
 #define CHECK_SPARSE_ELEMENT(ElementType) checkf(UE::Mass::Private::IsSparseElement(ElementType), TEXT("%hs: Only sparse tags and fragments can be added or removed via this API, type provided: %s") \
@@ -869,7 +869,7 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 {
 	CHECK_SYNC_API_RETURN(return FMassObserverManager::FCreationContext::DebugCreateDummyCreationContext());
 	testableCheckfReturn(ArchetypeHandle.IsValid(), return FMassObserverManager::FCreationContext::DebugCreateDummyCreationContext()
-		, TEXT("%hs expecting a valid ArchetypeHandle"), __FUNCTION__);
+		, "%hs expecting a valid ArchetypeHandle", __FUNCTION__);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchCreateEntities);
 
@@ -887,7 +887,7 @@ void FMassEntityManager::BatchCreateEntitiesAsyncUnsafe(const FMassArchetypeHand
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchCreateEntitiesAsyncUnsafe);
 
-	testableCheckfReturn(ArchetypeHandle.IsValid(), return, TEXT("%hs expecting a valid ArchetypeHandle"), __FUNCTION__);
+	testableCheckfReturn(ArchetypeHandle.IsValid(), return, "%hs expecting a valid ArchetypeHandle", __FUNCTION__);
 
 	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
 
@@ -1540,9 +1540,9 @@ void FMassEntityManager::BatchAddElementToEntities(TConstArrayView<FMassEntityHa
 		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType)
 		&& !UE::Mass::IsA<FMassChunkFragment>(ElementType)
 		, return
-		, TEXT("%hs: Only tags, fragments, and sparse elements can be added via this API."
+		, "%hs: Only tags, fragments, and sparse elements can be added via this API."
 			" Shared fragments require a value, chunk fragments require dedicated APIs."
-			" Type provided: %s")
+			" Type provided: %ls"
 		, __FUNCTION__, *ElementType->GetName());
 
 	TArray<FMassArchetypeEntityCollection> EntityCollections;
@@ -1569,9 +1569,9 @@ void FMassEntityManager::AddElementToEntity(FMassEntityHandle EntityHandle, TNot
 		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType)
 		&& !UE::Mass::IsA<FMassChunkFragment>(ElementType)
 		, return
-		, TEXT("%hs: Only tags, fragments, and sparse elements can be added via this API."
+		, "%hs: Only tags, fragments, and sparse elements can be added via this API."
 			" Shared fragments require a value, chunk fragments require dedicated APIs."
-			" Type provided: %s")
+			" Type provided: %ls"
 		, __FUNCTION__, *ElementType->GetName());
 
 	if (UE::Mass::IsSparse(ElementType))
@@ -1656,7 +1656,7 @@ bool FMassEntityManager::SwapConstSharedFragmentForEntity(const FMassEntityHandl
 
 	testableCheckfReturn(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct()) != nullptr
 		, return false
-		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment)"));
+		, "Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment)");
 
 	CheckIfEntityIsActive(Entity);
 
@@ -1693,7 +1693,7 @@ bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle 
 
 	testableCheckfReturn(ConstSharedFragmentsContainer.Find(InConstSharedFragment.GetScriptStruct()) != nullptr
 		, return false
-		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment)"));
+		, "Provided shared struct requires to be registered first (i.e., GetGetOrCreateConstSharedFragment)");
 
 	CheckIfEntityIsActive(Entity);
 
@@ -1800,7 +1800,7 @@ bool FMassEntityManager::AddSharedFragmentToEntity(const FMassEntityHandle Entit
 
 	testableCheckfReturn(SharedFragmentsContainer.Find(InSharedFragment.GetScriptStruct()) != nullptr
 		, return false
-		, TEXT("Provided shared struct requires to be registered first (i.e., GetGetOrCreateSharedFragment)"));
+		, "Provided shared struct requires to be registered first (i.e., GetGetOrCreateSharedFragment)");
 
 	CheckIfEntityIsActive(Entity);
 
@@ -1904,8 +1904,8 @@ void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMass
 	// Removing shared fragments is supported (extracted in the implementation and passed to BatchMoveEntitiesToAnotherArchetype).
 	testableCheckfReturn(ElementsToAdd.ContainsOnlyTagsAndFragments() && ElementsToAdd.GetSparseElements().IsEmpty()
 		, return
-		, TEXT("%hs: ElementsToAdd contains shared, chunk, or sparse element types."
-			" Only non-sparse tags and fragments can be added via this API.")
+		, "%hs: ElementsToAdd contains shared, chunk, or sparse element types."
+			" Only non-sparse tags and fragments can be added via this API."
 		, __FUNCTION__);
 
 	static const FMassArchetypeSharedFragmentValues EmptySharedValues;
@@ -1924,8 +1924,8 @@ void FMassEntityManager::BatchChangeCompositionForEntities(
 
 	testableCheckfReturn(ElementsToAdd.GetSparseElements().IsEmpty()
 		, return
-		, TEXT("%hs: ElementsToAdd contains sparse element types."
-			" Sparse elements have separate storage and cannot be added via composition change.")
+		, "%hs: ElementsToAdd contains sparse element types."
+			" Sparse elements have separate storage and cannot be added via composition change."
 		, __FUNCTION__);
 
 	// Extract shared fragment removal bitsets for BatchMoveEntitiesToAnotherArchetype
@@ -2026,8 +2026,8 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 
 	testableCheckfReturn(FMassElementBitSet(TagsToAdd).GetSparseElements().IsEmpty()
 		, return
-		, TEXT("%hs: TagsToAdd contains sparse tag types."
-			" Sparse elements must be handled at the command level via BatchAddSparseElementToEntities before calling this function.")
+		, "%hs: TagsToAdd contains sparse tag types."
+			" Sparse elements must be handled at the command level via BatchAddSparseElementToEntities before calling this function."
 		, __FUNCTION__);
 
 	// Sparse fragments are excluded from composition but their values are set via BatchSetFragmentValues.
@@ -2097,8 +2097,8 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 				// This matches the explicit limitation in BatchAddSharedFragmentsForEntities.
 				testableCheckfReturn(SharedFragmentValuesToAdd.IsEmpty()
 					, continue
-					, TEXT("%hs: SharedFragmentValuesToAdd is non-empty but the entity composition is unchanged."
-						" Updating shared fragment values for already-present types is not supported via this API.")
+					, "%hs: SharedFragmentValuesToAdd is non-empty but the entity composition is unchanged."
+						" Updating shared fragment values for already-present types is not supported via this API."
 					, __FUNCTION__);
 			}
 
@@ -2140,7 +2140,7 @@ void FMassEntityManager::BatchAddSharedFragmentsForEntities(TConstArrayView<FMas
 	for (const FMassArchetypeEntityCollection& Collection : EntityCollections)
 	{
 		FMassArchetypeData* CurrentArchetype = Collection.GetArchetype().DataPtr.Get();
-		testableCheckfReturn(CurrentArchetype, continue, TEXT("Adding shared fragments to archetype-less entities is not supported"));
+		testableCheckfReturn(CurrentArchetype, continue, "Adding shared fragments to archetype-less entities is not supported");
 
 		FMassElementBitSet NewComposition(CurrentArchetype->GetCompositionBitSet());
 		NewComposition += ElementsToAddBitSet;
@@ -2149,7 +2149,7 @@ void FMassEntityManager::BatchAddSharedFragmentsForEntities(TConstArrayView<FMas
 		check(NewArchetypeHandle.IsValid());
 		FMassArchetypeData* NewArchetype = NewArchetypeHandle.DataPtr.Get();
 		check(NewArchetype);
-		if (!testableEnsureMsgf(CurrentArchetype != NewArchetype, TEXT("Setting shared fragment values without archetype change is not supported")))
+		if (!testableEnsureMsgf(CurrentArchetype != NewArchetype, "Setting shared fragment values without archetype change is not supported"))
 		{
 			UE_LOGF(LogMass, Warning, "Trying to set shared fragment values, without adding new shared fragments, is not supported.");
 			continue;
@@ -2644,7 +2644,7 @@ UE::Mass::FEntityBuilder FMassEntityManager::MakeEntityBuilder()
 void FMassEntityManager::OnNewTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle)
 {
 	const UE::Mass::FTypeInfo* NewTypeInfo = TypeManager->GetTypeInfo(RegisteredTypeHandle);
-	if (testableEnsureMsgf(NewTypeInfo, TEXT("%hs input handle doesn't represent a registered type"), __FUNCTION__))
+	if (testableEnsureMsgf(NewTypeInfo, "%hs input handle doesn't represent a registered type", __FUNCTION__))
 	{
 		if (const UE::Mass::FRelationTypeTraits* RelationTypeTraits = NewTypeInfo->GetAsRelationTraits())
 		{

@@ -36,7 +36,7 @@ bool FTextureShareCoreInterprocessMemoryRegion::Initialize()
 	FPlatformMemory::FSharedMemoryRegion* SharedMemoryRegion = FPlatformMemory::MapNamedSharedMemoryRegion(*SharedMemoryRegionName, false, AccessMode, SharedMemorySize);
 	if (SharedMemoryRegion)
 	{
-		UE_TS_LOG(LogTextureShareCore, Log, TEXT("Open exist shared memory region '%s'."), *SharedMemoryRegionName);
+		UE_TS_LOG(LogTextureShareCore, Log, "Open exist shared memory region '%ls'.", *SharedMemoryRegionName);
 
 		// Use exist shared memory
 		PlatformMemoryRegion = SharedMemoryRegion;
@@ -49,7 +49,7 @@ bool FTextureShareCoreInterprocessMemoryRegion::Initialize()
 		SharedMemoryRegion = FPlatformMemory::MapNamedSharedMemoryRegion(*SharedMemoryRegionName, true, AccessMode, SharedMemorySize);
 		if (SharedMemoryRegion)
 		{
-			UE_TS_LOG(LogTextureShareCore, Log, TEXT("Create new shared memory region '%s'. Memory cleared."), *SharedMemoryRegionName);
+			UE_TS_LOG(LogTextureShareCore, Log, "Create new shared memory region '%ls'. Memory cleared.", *SharedMemoryRegionName);
 
 			// initialize memory with zeroes
 			check(SharedMemoryRegion->GetAddress());
@@ -61,7 +61,7 @@ bool FTextureShareCoreInterprocessMemoryRegion::Initialize()
 		}
 	}
 
-	UE_TS_LOG(LogTextureShareCore, Error, TEXT("Failed to open shared memory area '%s'"), *SharedMemoryRegionName);
+	UE_TS_LOG(LogTextureShareCore, Error, "Failed to open shared memory area '%ls'", *SharedMemoryRegionName);
 
 	return false;
 }
@@ -88,7 +88,7 @@ void FTextureShareCoreInterprocessMemoryRegion::ReleaseInterprocessObjects()
 	{
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHAL, ELogVerbosity::Error);
 
-		UE_TS_LOG(LogTextureShareCore, Log, TEXT("Release shared memory area '%s'"), *SharedMemoryRegionName);
+		UE_TS_LOG(LogTextureShareCore, Log, "Release shared memory area '%ls'", *SharedMemoryRegionName);
 
 		FPlatformMemory::UnmapNamedSharedMemoryRegion(SharedMemoryRegion);
 		SharedMemoryRegion = nullptr;

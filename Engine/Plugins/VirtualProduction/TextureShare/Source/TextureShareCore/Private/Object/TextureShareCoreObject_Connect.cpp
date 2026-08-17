@@ -29,7 +29,7 @@ bool FTextureShareCoreObject::TryFrameProcessesConnection(FTextureShareCoreInter
 	// Collect valid processes to connect
 	const int32 ReadyToConnectObjectsCount = FindFrameConnections(InterprocessMemory, LocalObject);
 
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryFrameProcessesConnection(%s)=%d %s"), *GetName(), *ToString(LocalObject), ReadyToConnectObjectsCount, *ToString(GetFrameConnections()));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:TryFrameProcessesConnection(%ls)=%d %ls", *GetName(), *ToString(LocalObject), ReadyToConnectObjectsCount, *ToString(GetFrameConnections()));
 
 	// Handle sync logic
 	const ETextureShareCoreFrameConnectionsState ConnectionsState = GetSyncSettings().FrameConnectionSettings.GetConnectionsState(ReadyToConnectObjectsCount, GetFrameConnections().Num());
@@ -86,7 +86,7 @@ bool FTextureShareCoreObject::TryFrameProcessesConnection(FTextureShareCoreInter
 
 bool FTextureShareCoreObject::ConnectFrameProcesses()
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:ConnectFrameProcesses()"), *GetName());
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, "%ls:ConnectFrameProcesses()", *GetName());
 
 	ResetFrameConnections();
 
@@ -135,12 +135,12 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 			}
 			else
 			{
-				UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ConnectFrameProcesses: cant find local process desriptor in shared memory, GUID='%s'"), *GetName(), *GetObjectDesc().ObjectGuid.ToString(EGuidFormats::DigitsWithHyphens));
+				UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:ConnectFrameProcesses: cant find local process desriptor in shared memory, GUID='%ls'", *GetName(), *GetObjectDesc().ObjectGuid.ToString(EGuidFormats::DigitsWithHyphens));
 			}
 		}
 		else
 		{
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ConnectFrameProcesses Cant open Share memory"), *GetName());
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:ConnectFrameProcesses Cant open Share memory", *GetName());
 		}
 
 		// Wake up remote processes anywait, because we change mem object header
@@ -158,12 +158,12 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 			return true;
 		}
 
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ConnectFrameProcesses return FAILED (Exit barrier)"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:ConnectFrameProcesses return FAILED (Exit barrier)", *GetName());
 
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Warning, TEXT("%s:ConnectFrameProcesses - no processes"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Warning, "%ls:ConnectFrameProcesses - no processes", *GetName());
 
 	return false;
 }

@@ -2047,7 +2047,7 @@ namespace UnrealBuildTool
 		private bool? bRequireObjectPtrForAddReferencedObjectsPrivate;
 
 		/// <summary>
-		/// Emits compilation errors for incorrect UE_LOG format strings.
+		/// Emits compilation errors for incorrect UE_LOGF format strings.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bValidateFormatStrings
@@ -3846,7 +3846,7 @@ namespace UnrealBuildTool
 
 				if (BuildSettingsVersion.V5 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V5)
 				{
-					modifiedSettings.Add(Tuple.Create($"{nameof(bValidateFormatStrings)} = true", "Enables compile-time validation of strings+args passed to UE_LOG. (Previously: false)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(bValidateFormatStrings)} = true", "Enables compile-time validation of strings+args passed to UE_LOGF. (Previously: false)."));
 				}
 
 				if (BuildSettingsVersion.V6 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V6)

@@ -91,7 +91,7 @@ namespace BuildPatchTestHelpers
 	BuildPatchTestHelpers::WaitUntilTrue([this](){ return expression; }, [this](){ return TEST_EQUAL(expression, true); }, timeout)
 
 #define MOCK_FUNC_NOT_IMPLEMENTED(funcname) \
-	UE_LOG(LogBuildPatchServices, Error, TEXT(funcname) TEXT(": Called but there is no implementation."))
+	UE_LOGF(LogBuildPatchServices, Error, funcname ": Called but there is no implementation.")
 
 #define ARRAY(Type, ...) TArray<Type>({ __VA_ARGS__ })
 #define ARRAYU64(...) ARRAY(uint64, __VA_ARGS__)

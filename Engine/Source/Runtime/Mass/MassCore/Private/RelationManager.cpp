@@ -188,7 +188,7 @@ namespace UE::Mass
 		if (!ensureMsgf(Subjects.Num(), TEXT("Relation needs a valid Subjects entity"))
 			|| !ensureMsgf(Objects.Num(), TEXT("Relation needs a valid Objects entity"))
 			// we allow number mismatch if there's a single object or subject, then we create 1-to-many relation
-			|| !testableEnsureMsgf(Objects.Num() == Subjects.Num(), TEXT("Relation Objects count need match Subjects")))
+			|| !testableEnsureMsgf(Objects.Num() == Subjects.Num(), "Relation Objects count need match Subjects"))
 		{
 			return {};
 		}
@@ -202,18 +202,18 @@ namespace UE::Mass
 			const FMassEntityHandle Subject = Subjects[PairIndex];
 			bool bPairValid = true;
 
-			if (!testableEnsureMsgf(Subject.IsValid(), TEXT("Relation needs a valid Subject entity"))
-				|| !testableEnsureMsgf(Object.IsValid(), TEXT("Relation needs a valid Object entity")))
+			if (!testableEnsureMsgf(Subject.IsValid(), "Relation needs a valid Subject entity")
+				|| !testableEnsureMsgf(Object.IsValid(), "Relation needs a valid Object entity"))
 			{
 				bPairValid = false;
 			}
 			if (!testableEnsureMsgf(RelationData.Traits.bHierarchical == false || Subject != Object
-				, TEXT("Hierarchical relation requires the subject and object to be different")))
+				, "Hierarchical relation requires the subject and object to be different"))
 			{
 				bPairValid = false;
 			}
 			if (!testableEnsureMsgf(IsSubjectOfRelation(RelationData, Subject, Object) == false
-				, TEXT("Relation between the two entities already exists")))
+				, "Relation between the two entities already exists"))
 			{
 				bPairValid = false;
 			}

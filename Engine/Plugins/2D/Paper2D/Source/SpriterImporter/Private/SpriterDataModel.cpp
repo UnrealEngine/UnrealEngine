@@ -63,7 +63,7 @@ public:
 			if (!TestSet.Contains(KVP.Key))
 			{
 				const bool bSilent = false;
-				SPRITER_IMPORT_WARNING(TEXT("Unexpected field '%s' in context '%s'.  Parsing will continue but not all information is being imported."), *KVP.Key, *ContextString);
+				SPRITER_IMPORT_WARNING("Unexpected field '%ls' in context '%ls'.  Parsing will continue but not all information is being imported.", *KVP.Key, *ContextString);
 				static int32 A = 0;
 				++A;
 			}
@@ -390,7 +390,7 @@ bool FSpriterFile::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 	// Parse the name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the file object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the file object of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing file name)");
 		bSuccessfullyParsed = false;
 	}
@@ -402,7 +402,7 @@ bool FSpriterFile::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 		FileType = FSpriterEnumHelper::StringToFileType(FileTypeAsString);
 		if (FileType == ESpriterFileType::INVALID)
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Unknown value '%s' for 'type' in file '%s' in '%s'."), *FileTypeAsString, *Name, *NameForErrors);
+			SPRITER_IMPORT_ERROR("Unknown value '%ls' for 'type' in file '%ls' in '%ls'.", *FileTypeAsString, *Name, *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -436,7 +436,7 @@ bool FSpriterFolder::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& 
 	// Try parsing the folder name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the folder object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the folder object of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing folder name)");
 		bSuccessfullyParsed = false;
 	}
@@ -455,7 +455,7 @@ bool FSpriterFolder::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& 
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("JSON exported from Spriter in file '%s' has no entities."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("JSON exported from Spriter in file '%ls' has no entities.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -482,13 +482,13 @@ bool FSpriterMapInstruction::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const F
 	// These two are required
 	if (!Tree->TryGetNumberField(TEXT("file"), /*out*/ File))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'file' field in the map object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'file' field in the map object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
 	if (!Tree->TryGetNumberField(TEXT("folder"), /*out*/ Folder))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'folder' field in the map object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'folder' field in the map object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 	
@@ -535,7 +535,7 @@ bool FSpriterTagLineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStri
 			}
 			else
 			{
-				SPRITER_IMPORT_ERROR(TEXT("Expected a 't' field in the objects inside the tags array of '%s'."), *NameForErrors);
+				SPRITER_IMPORT_ERROR("Expected a 't' field in the objects inside the tags array of '%ls'.", *NameForErrors);
 				bSuccessfullyParsed = false;
 			}
 
@@ -544,7 +544,7 @@ bool FSpriterTagLineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStri
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'tag' field in the tag line key '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'tag' field in the tag line key '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -577,7 +577,7 @@ bool FSpriterTagLine::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString&
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'key' field in the tag line '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'key' field in the tag line '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -622,13 +622,13 @@ bool FSpriterValLineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStri
 		}
 		else
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Expected the 'val' field to be a string or number in the val line key of '%s'."), *NameForErrors);
+			SPRITER_IMPORT_ERROR("Expected the 'val' field to be a string or number in the val line key of '%ls'.", *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'val' field in the val line key of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'val' field in the val line key of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -652,7 +652,7 @@ bool FSpriterValLine::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString&
 	// Read the definition index
 	if (!Tree->TryGetNumberField(TEXT("def"), /*out*/ DefinitionIndex))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'def' field in the val line of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'def' field in the val line of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -669,7 +669,7 @@ bool FSpriterValLine::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString&
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'key' field in the val line '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'key' field in the val line '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -734,7 +734,7 @@ bool FSpriterRefCommon::ParseCommonFromJSON(TSharedPtr<FJsonObject> Tree, const 
 
 	if (!Tree->TryGetNumberField(TEXT("key"), /*out*/ KeyIndex))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'key' field in the ref object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'key' field in the ref object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -745,7 +745,7 @@ bool FSpriterRefCommon::ParseCommonFromJSON(TSharedPtr<FJsonObject> Tree, const 
 
 	if (!Tree->TryGetNumberField(TEXT("timeline"), /*out*/ TimelineIndex))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'timeline' field in the ref object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'timeline' field in the ref object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -778,7 +778,7 @@ bool FSpriterObjectRef::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 
 	if (!Tree->TryGetNumberField(TEXT("z_index"), /*out*/ ZIndex))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'z_index' field in the object ref object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'z_index' field in the object ref object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -820,7 +820,7 @@ bool FSpriterMainlineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'bone_ref' field in '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'bone_ref' field in '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -831,7 +831,7 @@ bool FSpriterMainlineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 		CurveType = FSpriterEnumHelper::StringToCurveType(CurveTypeAsString);
 		if (CurveType == ESpriterCurveType::INVALID)
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Unknown value '%s' for 'curve_type' in '%s'."), *CurveTypeAsString, *NameForErrors);
+			SPRITER_IMPORT_ERROR("Unknown value '%ls' for 'curve_type' in '%ls'.", *CurveTypeAsString, *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -854,7 +854,7 @@ bool FSpriterMainlineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStr
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'object_ref' field in '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'object_ref' field in '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -893,7 +893,7 @@ bool FSpriterTimelineKey::ParseBasicsFromJSON(TSharedPtr<FJsonObject> Tree, cons
 		CurveType = FSpriterEnumHelper::StringToCurveType(CurveTypeAsString);
 		if (CurveType == ESpriterCurveType::INVALID)
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Unknown value '%s' for 'curve_type' in '%s'."), *CurveTypeAsString, *NameForErrors);
+			SPRITER_IMPORT_ERROR("Unknown value '%ls' for 'curve_type' in '%ls'.", *CurveTypeAsString, *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -907,14 +907,14 @@ bool FSpriterTimelineKey::ParseBasicsFromJSON(TSharedPtr<FJsonObject> Tree, cons
 	Tree->TryGetNumberField(TEXT("c1"), /*out*/ C1);
 	if ((C1 < 0.0) || (C1 > 1.0))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Unexpected value '%f' for 'c1' in '%s' (expected 0..1)."), C1, *NameForErrors);
+		SPRITER_IMPORT_ERROR("Unexpected value '%f' for 'c1' in '%ls' (expected 0..1).", C1, *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
 	Tree->TryGetNumberField(TEXT("c2"), /*out*/ C2);
 	if ((C2 < 0.0) || (C2 > 1.0))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Unexpected value '%f' for 'c2' in '%s' (expected 0..1)."), C2, *NameForErrors);
+		SPRITER_IMPORT_ERROR("Unexpected value '%f' for 'c2' in '%ls' (expected 0..1).", C2, *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -922,7 +922,7 @@ bool FSpriterTimelineKey::ParseBasicsFromJSON(TSharedPtr<FJsonObject> Tree, cons
 	Tree->TryGetNumberField(TEXT("spin"), /*out*/ Spin);
 	if ((Spin != 1) && (Spin != -1) & (Spin != 0))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Unknown value '%d' for 'spin' in '%s' (expected -1, 0, or 1)."), Spin, *NameForErrors);
+		SPRITER_IMPORT_ERROR("Unknown value '%d' for 'spin' in '%ls' (expected -1, 0, or 1).", Spin, *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -959,7 +959,7 @@ bool FSpriterFatTimelineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const F
 		}
 		else
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Expected a 'bone' field in '%s'."), *NameForErrors);
+			SPRITER_IMPORT_ERROR("Expected a 'bone' field in '%ls'.", *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -974,7 +974,7 @@ bool FSpriterFatTimelineKey::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const F
 		}
 		else
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Expected a 'object' field in '%s'."), *NameForErrors);
+			SPRITER_IMPORT_ERROR("Expected a 'object' field in '%ls'.", *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -1023,7 +1023,7 @@ bool FSpriterTimeline::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString
 	// Try parsing the timeline name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the timeline object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the timeline object of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing timeline name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1036,7 +1036,7 @@ bool FSpriterTimeline::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString
 		ObjectType = FSpriterEnumHelper::StringToObjectType(ObjectTypeAsString);
 		if (ObjectType == ESpriterObjectType::INVALID)
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Unknown value '%s' for 'object_type' in '%s'."), *ObjectTypeAsString, *LocalNameForErrors);
+			SPRITER_IMPORT_ERROR("Unknown value '%ls' for 'object_type' in '%ls'.", *ObjectTypeAsString, *LocalNameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -1065,7 +1065,7 @@ bool FSpriterTimeline::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'key' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'key' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1121,7 +1121,7 @@ bool FSpriterEventLine::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	// Try parsing the event line name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the event line of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the event line of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing event line name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1130,7 +1130,7 @@ bool FSpriterEventLine::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	// Parse the object index
 	if (!Tree->TryGetNumberField(TEXT("obj"), /*out*/ ObjectIndex))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'obj' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'obj' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1147,7 +1147,7 @@ bool FSpriterEventLine::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'key' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'key' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1171,7 +1171,7 @@ bool FSpriterAnimation::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	// Try parsing the animation name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the animation object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the animation object of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing animation name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1180,7 +1180,7 @@ bool FSpriterAnimation::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	// Read the length of the animation (in milliseconds)
 	if (!Tree->TryGetNumberField(TEXT("length"), /*out*/ LengthInMS))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'length' field in the animation object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'length' field in the animation object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1204,7 +1204,7 @@ bool FSpriterAnimation::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 		}
 		else
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Expected a 'key' field in the 'mainline' object in '%s'."), *LocalNameForErrors);
+			SPRITER_IMPORT_ERROR("Expected a 'key' field in the 'mainline' object in '%ls'.", *LocalNameForErrors);
 			bSuccessfullyParsed = false;
 		}
 
@@ -1212,7 +1212,7 @@ bool FSpriterAnimation::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'mainline' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'mainline' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1236,7 +1236,7 @@ bool FSpriterAnimation::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStrin
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'timeline' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'timeline' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1281,7 +1281,7 @@ bool FSpriterCharacterMap::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FSt
 	// Try parsing the character map name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the character_map object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the character_map object of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing character_map name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1300,7 +1300,7 @@ bool FSpriterCharacterMap::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FSt
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'map' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'map' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1325,7 +1325,7 @@ bool FSpriterVariableDefinition::ParseFromJSON(TSharedPtr<FJsonObject> Tree, con
 	// Try parsing the variable name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the variable defintion of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the variable defintion of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing variable name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1339,7 +1339,7 @@ bool FSpriterVariableDefinition::ParseFromJSON(TSharedPtr<FJsonObject> Tree, con
 	}
 	if (VariableType == ESpriterVariableType::INVALID)
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Unknown value '%s' for 'type' in '%s'."), *VariableTypeAsString, *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Unknown value '%ls' for 'type' in '%ls'.", *VariableTypeAsString, *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1348,7 +1348,7 @@ bool FSpriterVariableDefinition::ParseFromJSON(TSharedPtr<FJsonObject> Tree, con
 	{
 		if (!Tree->TryGetNumberField(TEXT("default"), /*out*/ DefaultValueNumber))
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Expected a number field named 'default' in '%s'."), *LocalNameForErrors);
+			SPRITER_IMPORT_ERROR("Expected a number field named 'default' in '%ls'.", *LocalNameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
@@ -1356,13 +1356,13 @@ bool FSpriterVariableDefinition::ParseFromJSON(TSharedPtr<FJsonObject> Tree, con
 	{
 		if (!Tree->TryGetStringField(TEXT("default"), /*out*/ DefaultValueString))
 		{
-			SPRITER_IMPORT_ERROR(TEXT("Expected a string field named 'default' in '%s'."), *LocalNameForErrors);
+			SPRITER_IMPORT_ERROR("Expected a string field named 'default' in '%ls'.", *LocalNameForErrors);
 			bSuccessfullyParsed = false;
 		}
 	}
 	else if (VariableType != ESpriterVariableType::INVALID)
 	{
-		SPRITER_IMPORT_ERROR(TEXT("No handling for 'default' in '%s' for an unknown variable type (update this when a new type is added)."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("No handling for 'default' in '%ls' for an unknown variable type (update this when a new type is added).", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1391,7 +1391,7 @@ bool FSpriterObjectInfo::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStri
 	FString ObjectNameAsString;
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ ObjectNameAsString))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the object of '%ls'.", *NameForErrors);
 		ObjectNameAsString = TEXT("(missing object name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1406,7 +1406,7 @@ bool FSpriterObjectInfo::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FStri
 	}
 	if (ObjectType == ESpriterObjectType::INVALID)
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Unknown value '%s' for 'type' in '%s'."), *ObjectTypeAsString, *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Unknown value '%ls' for 'type' in '%ls'.", *ObjectTypeAsString, *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1451,7 +1451,7 @@ bool FSpriterEntity::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& 
 	// Try parsing the entity name
 	if (!Tree->TryGetStringField(TEXT("name"), /*out*/ Name))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the entity object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'name' field in the entity object of '%ls'.", *NameForErrors);
 		Name = TEXT("(missing entity name)");
 		bSuccessfullyParsed = false;
 	}
@@ -1470,7 +1470,7 @@ bool FSpriterEntity::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& 
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'obj_info' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'obj_info' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1499,7 +1499,7 @@ bool FSpriterEntity::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& 
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'animation' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'animation' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1516,7 +1516,7 @@ bool FSpriterEntity::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& 
 	}
 	else
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'character_map' field in '%s'."), *LocalNameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'character_map' field in '%ls'.", *LocalNameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1540,7 +1540,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 	// Try parsing the SCON version
 	if (!Tree->TryGetStringField(TEXT("scon_version"), /*out*/ SconVersion))
 	{
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'scon_version' field in the top level object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'scon_version' field in the top level object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1549,7 +1549,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 	{
 		// No good, probably isn't the right kind of file
 		Generator = FString();
-		SPRITER_IMPORT_ERROR(TEXT("Expected a 'generator' field in the top level object of '%s'."), *NameForErrors);
+		SPRITER_IMPORT_ERROR("Expected a 'generator' field in the top level object of '%ls'.", *NameForErrors);
 		bSuccessfullyParsed = false;
 	}
 
@@ -1563,7 +1563,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 	if (SconVersion != ExpectedSCONVersion)
 	{
 		// Not 100% we can handle it but we'll try
-		SPRITER_IMPORT_WARNING(TEXT("Unknown 'scon_version' '%s' (expected '%s') SCON file '%s'.  Parsing will continue but the format may not be fully supported"), *SconVersion, *ExpectedSCONVersion, *NameForErrors);
+		SPRITER_IMPORT_WARNING("Unknown 'scon_version' '%ls' (expected '%ls') SCON file '%ls'.  Parsing will continue but the format may not be fully supported", *SconVersion, *ExpectedSCONVersion, *NameForErrors);
 	}
 
 	// Validate the generator
@@ -1579,7 +1579,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 	else if (!Generator.IsEmpty())
 	{
 		// Not 100% we can handle it but we'll try
-		SPRITER_IMPORT_WARNING(TEXT("Unexpected 'generator' named '%s' '%s' while parsing SCON v%s file '%s'.  Parsing will continue but the format may not be fully supported"), *Generator, *GeneratorVersion, *SconVersion, *NameForErrors);
+		SPRITER_IMPORT_WARNING("Unexpected 'generator' named '%ls' '%ls' while parsing SCON v%ls file '%ls'.  Parsing will continue but the format may not be fully supported", *Generator, *GeneratorVersion, *SconVersion, *NameForErrors);
 	}
 	
 	// Load the rest of the data if we're doing a full parse
@@ -1598,7 +1598,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 		}
 		else
 		{
-			SPRITER_IMPORT_ERROR(TEXT("JSON exported from Spriter in file '%s' has no entities."), *NameForErrors);
+			SPRITER_IMPORT_ERROR("JSON exported from Spriter in file '%ls' has no entities.", *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 
@@ -1615,7 +1615,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 		}
 		else
 		{
-			SPRITER_IMPORT_ERROR(TEXT("JSON exported from Spriter in file '%s' has no folders."), *NameForErrors);
+			SPRITER_IMPORT_ERROR("JSON exported from Spriter in file '%ls' has no folders.", *NameForErrors);
 			bSuccessfullyParsed = false;
 		}
 
@@ -1634,7 +1634,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 				}
 				else
 				{
-					SPRITER_IMPORT_ERROR(TEXT("Expected a 'name' field in the tag object in file '%s'."), *NameForErrors);
+					SPRITER_IMPORT_ERROR("Expected a 'name' field in the tag object in file '%ls'.", *NameForErrors);
 					bSuccessfullyParsed = false;
 				}
 

@@ -30,7 +30,7 @@ extern TAutoConsoleVariable<bool> CVarElectraDecoderAndroidRebasePTS;
 /*********************************************************************************************************************/
 #define ENABLE_DETAILED_LOG 0
 #if ENABLE_DETAILED_LOG
-#define DETAILLOG UE_LOG
+#define DETAILLOG UE_LOGF
 #else
 #define DETAILLOG(CategoryName, Verbosity, Format, ...) while(0){}
 #endif
@@ -355,7 +355,7 @@ IElectraDecoder::ECSDCompatibility FElectraVideoDecoderVPx_Android::IsCompatible
 
 bool FElectraVideoDecoderVPx_Android::ResetToCleanStart()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ResetToCleanStart()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::ResetToCleanStart()");
 	InternalDecoderDestroy();
 
 	CurrentOutput.Reset();
@@ -420,7 +420,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 	// Create decoder transform if necessary.
 	if (bNewDecoderRequired)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::DecodeAccessUnit() - require new decoder, destroying..."));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::DecodeAccessUnit() - require new decoder, destroying...");
 		InternalDecoderDestroy();
 	}
 	if (!DecoderInstance.IsValid())
@@ -466,7 +466,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 			if (!DecoderPTSOffset.IsSet())
 			{
 				DecoderPTSOffset = PlatformElectraDecodersAndroid::CVarElectraDecoderAndroidRebasePTS.GetValueOnAnyThread() ? PTSTicks : 0;
-				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::DecodeAccessUnit() - Rebase PTS offset %lld"), (long long int)DecoderPTSOffset.GetValue());
+				DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::DecodeAccessUnit() - Rebase PTS offset %lld", (long long int)DecoderPTSOffset.GetValue());
 			}
 			PTSTicks -= DecoderPTSOffset.GetValue();
 			// Also the decoder internally truncates nanoseconds to microseconds which it then
@@ -486,7 +486,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 			{
 				Result = DecoderInstance->QueueInputBuffer(InputBufferIndex, nullptr, 0, InInputAccessUnit.Data, InInputAccessUnit.DataSize, PTSTicks);
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::DecodeAccessUnit() - queue input %lld (%lld), 0x%x"), (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
+			DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::DecodeAccessUnit() - queue input %lld (%lld), 0x%x", (long long int)PTSTicks, (long long int)InInputAccessUnit.PTS.GetTicks(), InInputAccessUnit.Flags);
 			if (Result == 0)
 			{
 				LastPushedPresentationTime = PTSTicks;
@@ -533,7 +533,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::DecodeAccessUnit
 
 IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::SendEndOfData()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::SendEndOfData()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::SendEndOfData()");
 	// If already in error do nothing!
 	if (LastError.IsSet())
 	{
@@ -543,7 +543,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::SendEndOfData()
 	// Already draining?
 	if (DecodeState == EDecodeState::Draining)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::SendEndOfData() - already sent"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::SendEndOfData() - already sent");
 		return IElectraDecoder::EDecoderError::EndOfData;
 	}
 	// If there is a transform send an end-of-stream and drain message.
@@ -561,7 +561,7 @@ IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::SendEndOfData()
 
 IElectraDecoder::EDecoderError FElectraVideoDecoderVPx_Android::Flush()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::Flush()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::Flush()");
 	// If already in error do nothing!
 	if (LastError.IsSet())
 	{
@@ -597,13 +597,13 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderVPx_Android::HaveOutput()
 
 	if (CurrentOutput.IsValid())
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::HaveOutput() -> Have"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::HaveOutput() -> Have");
 		return IElectraDecoder::EOutputStatus::Available;
 	}
 
 	if (bNewDecoderRequired || !DecoderInstance.IsValid())
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::HaveOutput() no / need new decoder"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::HaveOutput() no / need new decoder");
 		return IElectraDecoder::EOutputStatus::NeedInput;
 	}
 
@@ -614,7 +614,7 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderVPx_Android::HaveOutput()
 	{
 		int32 Result = -1;
 		int32 InputBufferIndex = DecoderInstance->DequeueInputBuffer(0);
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::HaveOutput() Sending EOS"));
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::HaveOutput() Sending EOS");
 		if (InputBufferIndex >= 0)
 		{
 			Result = DecoderInstance->QueueEOSInputBuffer(InputBufferIndex, LastPushedPresentationTime);
@@ -656,7 +656,7 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderVPx_Android::HaveOutput()
 			// Is this a pure EOS buffer with no decoded data?
 			if (OutputBufferInfo.bIsEOS && OutputBufferInfo.Size == 0)
 			{
-				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::HaveOutput() got EOS, %d still in?"), InDecoderInput.Num());
+				DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::HaveOutput() got EOS, %d still in?", InDecoderInput.Num());
 				// We have to release that buffer even if it's empty.
 				Result = DecoderInstance->ReleaseOutputBuffer(OutputBufferInfo.BufferIndex, OutputBufferInfo.ValidCount, false, -1);
 
@@ -674,7 +674,7 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderVPx_Android::HaveOutput()
 				// On some Android versions there could be such empty buffers without us having requested an EOS.
 				else
 				{
-					DETAILLOG(LogElectraDecoders, Log, TEXT("  -> UNEXPECTED, continuing!"));
+					DETAILLOG(LogElectraDecoders, Log, "  -> UNEXPECTED, continuing!");
 					continue;
 				}
 			}
@@ -710,10 +710,10 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderVPx_Android::HaveOutput()
 		{
 			if (DecodeState == EDecodeState::Draining)
 			{
-				DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::HaveOutput() - DRAINING - TRY AGAIN LATER!?!"));
+				DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::HaveOutput() - DRAINING - TRY AGAIN LATER!?!");
 				return IElectraDecoder::EOutputStatus::TryAgainLater;
 			}
-			DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::HaveOutput() - TRY AGAIN LATER!?!"));
+			DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::HaveOutput() - TRY AGAIN LATER!?!");
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 		else if (OutputBufferInfo.BufferIndex == IElectraVPxVideoDecoderAndroidJava::FOutputBufferInfo::EBufferIndexValues::MediaCodec_INFO_OUTPUT_FORMAT_CHANGED)
@@ -745,13 +745,13 @@ TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraVideoDecoderVPx_A
 
 void FElectraVideoDecoderVPx_Android::Suspend()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::Suspend()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::Suspend()");
 }
 
 
 void FElectraVideoDecoderVPx_Android::Resume()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::Resume()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::Resume()");
 	// Increment the resume counter to re-create the decoder.
 	++CurrentResumeCount;
 }
@@ -873,7 +873,7 @@ bool FElectraVideoDecoderVPx_Android::InternalDecoderDrain()
 
 void FElectraVideoDecoderVPx_Android::InternalDecoderDestroy()
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::InternalDecoderDestroy()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::InternalDecoderDestroy()");
 	if (DecoderInstance.IsValid())
 	{
 		CurrentSurfaceRequest.Reset();
@@ -887,7 +887,7 @@ void FElectraVideoDecoderVPx_Android::InternalDecoderDestroy()
 
 FElectraVideoDecoderVPx_Android::EConvertResult FElectraVideoDecoderVPx_Android::ConvertDecoderOutput(const IElectraVPxVideoDecoderAndroidJava::FOutputBufferInfo& InInfo)
 {
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput()"));
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::ConvertDecoderOutput()");
 	if (!InDecoderInput.Num())
 	{
 		PostError(0, TEXT("There is no pending decoder input for the decoded output!"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
@@ -914,14 +914,14 @@ FElectraVideoDecoderVPx_Android::EConvertResult FElectraVideoDecoderVPx_Android:
 	// If this is a replay frame or a frame that will not be output, we do not need to set it up and merely release the buffer immediately.
 	if ((In->AccessUnit.Flags & (EElectraDecoderFlags::IsReplaySample | EElectraDecoderFlags::DoNotOutput)) != EElectraDecoderFlags::None)
 	{
-		DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput() - Discard output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+		DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::ConvertDecoderOutput() - Discard output %lld (%lld), 0x%x", (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->ReleaseOutputBuffer(InInfo.BufferIndex, InInfo.ValidCount, false, -1);
 		}
 		return EConvertResult::Success;
 	}
-	DETAILLOG(LogElectraDecoders, Log, TEXT("VideoDecoderVPx::ConvertDecoderOutput() - Convert output %lld (%lld), 0x%x"), (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
+	DETAILLOG(LogElectraDecoders, Log, "VideoDecoderVPx::ConvertDecoderOutput() - Convert output %lld (%lld), 0x%x", (long long int)In->DecoderPTS, (long long int)In->AccessUnit.PTS.GetTicks(), In->AccessUnit.Flags);
 
 	IElectraVPxVideoDecoderAndroidJava::FOutputFormatInfo Info;
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetOutputFormatInfo(Info, InInfo.BufferIndex) != 0)

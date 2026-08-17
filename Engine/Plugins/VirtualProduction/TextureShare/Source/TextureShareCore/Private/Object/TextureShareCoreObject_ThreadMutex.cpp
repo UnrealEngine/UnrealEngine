@@ -57,35 +57,35 @@ bool FTextureShareCoreObject::LockThreadMutex(const ETextureShareThreadMutex InT
 	TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> ThreadMutex = GetThreadMutex(InThreadMutex);
 	if (!ThreadMutex.IsValid())
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:LockThreadMutex(%s) Mutex object not exist"), *GetName(), GetTEXT(InThreadMutex));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:LockThreadMutex(%ls) Mutex object not exist", *GetName(), GetTEXT(InThreadMutex));
 
 		return true;
 	}
 
 	if (bForceLockNoWait)
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:LockThreadMutex(%s) ForceLock"), *GetName(), GetTEXT(InThreadMutex));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:LockThreadMutex(%ls) ForceLock", *GetName(), GetTEXT(InThreadMutex));
 
 		return ThreadMutex->LockMutex(0);
 	}
 
 	if (InThreadMutex < ETextureShareThreadMutex::MAX_LOG)
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, VeryVerbose, TEXT("%s:LockThreadMutex(%s) try"), *GetName(), GetTEXT(InThreadMutex));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, VeryVerbose, "%ls:LockThreadMutex(%ls) try", *GetName(), GetTEXT(InThreadMutex));
 	}
 
 	if (ThreadMutex->LockMutex(GetTimeOutSettings().ThreadMutexTimeout))
 	{
 		if (InThreadMutex < ETextureShareThreadMutex::MAX_LOG)
 		{
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:LockThreadMutex(%s)"), *GetName(), GetTEXT(InThreadMutex));
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:LockThreadMutex(%ls)", *GetName(), GetTEXT(InThreadMutex));
 		}
 
 		return true;
 	}
 
 	// mutex deadlock
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:LockThreadMutex(%s) DEADLOCK"), *GetName(), GetTEXT(InThreadMutex));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:LockThreadMutex(%ls) DEADLOCK", *GetName(), GetTEXT(InThreadMutex));
 
 	// Unlock stale mutex
 	ThreadMutex->UnlockMutex();
@@ -103,14 +103,14 @@ bool FTextureShareCoreObject::UnlockThreadMutex(const ETextureShareThreadMutex I
 	TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> ThreadMutex = GetThreadMutex(InThreadMutex);
 	if (!ThreadMutex.IsValid())
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:UnlockThreadMutex(%s) Mutex object not exist"), *GetName(), GetTEXT(InThreadMutex));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:UnlockThreadMutex(%ls) Mutex object not exist", *GetName(), GetTEXT(InThreadMutex));
 
 		return true;
 	}
 
 	if (InThreadMutex < ETextureShareThreadMutex::MAX_LOG)
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:UnlockThreadMutex(%s)"), *GetName(), GetTEXT(InThreadMutex));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:UnlockThreadMutex(%ls)", *GetName(), GetTEXT(InThreadMutex));
 	}
 
 	ThreadMutex->UnlockMutex();

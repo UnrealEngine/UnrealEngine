@@ -149,7 +149,7 @@ void FTextureShareWorldSubsystemContext::Tick_GameThread(ITextureShareObject& Te
 
 		bGameThreadSynchronized = TextureShareObject.EndFrameSync();
 
-		UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:Tick_GameThread() %s"),
+		UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:Tick_GameThread() %ls",
 			*TextureShareObject.GetName(),
 			bGameThreadSynchronized ? TEXT("successfully completed") : TEXT("Failed."));
 	}
@@ -260,7 +260,7 @@ void FTextureShareWorldSubsystemContext::OnTextureSharePreRenderViewFamily_Rende
 		return;
 	}
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureSharePreRenderViewFamily_RenderThread()"), *ObjectProxy.GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:OnTextureSharePreRenderViewFamily_RenderThread()", *ObjectProxy.GetName_RenderThread());
 
 	bRenderThreadFrameStarted = true;
 
@@ -275,7 +275,7 @@ void FTextureShareWorldSubsystemContext::OnTextureSharePostRenderViewFamily_Rend
 		return;
 	}
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureSharePostRenderViewFamily_RenderThread()"), *ObjectProxy.GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:OnTextureSharePostRenderViewFamily_RenderThread()", *ObjectProxy.GetName_RenderThread());
 
 	ShareResources_RenderThread(RHICmdList, ObjectProxy);
 }
@@ -295,7 +295,7 @@ void FTextureShareWorldSubsystemContext::GameViewportEndDraw_RenderThread(FRHICo
 		return;
 	}
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:GameViewportEndDraw_RenderThread()"), *ObjectProxy.GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:GameViewportEndDraw_RenderThread()", *ObjectProxy.GetName_RenderThread());
 
 	// If the VE callbacks have not been called before, we must implement different logic here
 	bRenderThreadFrameStarted = true;
@@ -317,7 +317,7 @@ void FTextureShareWorldSubsystemContext::OnTextureShareBackBufferReadyToPresent_
 	}
 
 	using namespace UE::TextureShareWorldSubsystemContext;
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureShareBackBufferReadyToPresent_RenderThread()"), *ObjectProxy.GetName_RenderThread());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:OnTextureShareBackBufferReadyToPresent_RenderThread()", *ObjectProxy.GetName_RenderThread());
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
@@ -367,7 +367,7 @@ void FTextureShareWorldSubsystemContext::OnTextureShareGameViewportBeginDraw(ITe
 		return;
 	}
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureShareGameViewportBeginDraw()"), *Object.GetName());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:OnTextureShareGameViewportBeginDraw()", *Object.GetName());
 
 	if (!bGameThreadUpdated)
 	{
@@ -393,7 +393,7 @@ void FTextureShareWorldSubsystemContext::OnTextureShareGameViewportEndDraw(IText
 		return;
 	}
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureShareGameViewportEndDraw()"), *Object.GetName());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:OnTextureShareGameViewportEndDraw()", *Object.GetName());
 
 	ENQUEUE_RENDER_COMMAND(TextureShareWorldSubsystemContext_EndDraw)(
 		[
@@ -420,7 +420,7 @@ void FTextureShareWorldSubsystemContext::OnTextureShareBeginRenderViewFamily(FSc
 		return;
 	}
 
-	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureShareBeginRenderViewFamily()"), *Object.GetName());
+	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, "%ls:OnTextureShareBeginRenderViewFamily()", *Object.GetName());
 
 	// Game thread logic should be called once per frame
 	if (!bGameThreadUpdated)

@@ -818,7 +818,7 @@ namespace UnrealBuildTool
 		public bool bDeterministic;
 
 		/// <summary>
-		/// Emits compilation errors for incorrect UE_LOG format strings.
+		/// Emits compilation errors for incorrect UE_LOGF format strings.
 		/// </summary>
 		public bool bValidateFormatStrings = true;
 

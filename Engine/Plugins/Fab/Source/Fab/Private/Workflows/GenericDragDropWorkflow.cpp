@@ -115,7 +115,7 @@ void FGenericDragDropWorkflow::CompleteWorkflow()
 	}
 	else
 	{
-		FAB_LOG_ERROR("Drag and Drop failed for FAB Asset %s", *AssetName);
+		FAB_LOG_ERROR("Drag and Drop failed for FAB Asset %ls", *AssetName);
 		CancelWorkflow();
 	}
 }

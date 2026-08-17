@@ -62,7 +62,7 @@ void FTextureShareCoreObject::HandleResetSync(FTextureShareCoreInterprocessMemor
 {
 #if TEXTURESHARECORE_DEBUGLOG
 	UpdateFrameConnections(InterprocessMemory);
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ResetSync(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:ResetSync(%ls) %ls", *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
 #endif
 
 	// Reset GT+RT threads sync mutexes
@@ -135,7 +135,7 @@ void FTextureShareCoreObject::SendNotificationEvents(const bool bInterprocessMem
 
 void FTextureShareCoreObject::HandleFrameSkip(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject)
 {
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:FrameSkip()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:FrameSkip()", *GetName());
 
 	// Wake up remote processes anywait, because we change mem object header
 	SendNotificationEvents(false);
@@ -147,7 +147,7 @@ void FTextureShareCoreObject::HandleFrameSkip(FTextureShareCoreInterprocessMemor
 void FTextureShareCoreObject::HandleFrameLost(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject)
 {
 	// Local frame connection lost
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:HandleFrameLost()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:HandleFrameLost()", *GetName());
 
 	// Wake up remote processes anywait, because we change mem object header
 	SendNotificationEvents(false);

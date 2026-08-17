@@ -12,5 +12,5 @@
 #	pragma comment(lib, "ws2_32.lib")
 #endif
 
-#define TRACE_LOG(Format, ...) UE_LOG(LogCore, Log, TEXT(Format), __VA_ARGS__)
+#define TRACE_LOG(Format, ...) UE_LOGF(LogCore, Log, Format, __VA_ARGS__)
 #endif // 0

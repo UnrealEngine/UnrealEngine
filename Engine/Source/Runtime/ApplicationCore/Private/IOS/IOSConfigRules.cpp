@@ -12,6 +12,7 @@
 #include "String/ParseLines.h"
 #include "String/ParseTokens.h"
 #include "Containers/StringConv.h"
+#include "Containers/Utf8String.h"
 #include "Misc/ByteSwap.h"
 #include "Containers/Map.h"
 #include "Misc/Compression.h"
@@ -21,9 +22,9 @@
 #define USE_ODS_LOGGING 1
 
 #if USE_ODS_LOGGING
-	#define CONF_LOG(A,B, ...) FPlatformMisc::LowLevelOutputDebugStringf(__VA_ARGS__);
+	#define CONF_LOG(A, B, Format, ...) FPlatformMisc::LowLevelOutputDebugStringf(TEXT("%hs"), *FUtf8String::Printf(Format, ##__VA_ARGS__));
 #else
-	#define CONF_LOG(...) UE_LOG(__VA_ARGS__);
+	#define CONF_LOG(A, B, Format, ...) UE_LOGF(A, B, Format, ##__VA_ARGS__);
 #endif
 
 @implementation iOSConfigRuleProviders
@@ -98,7 +99,7 @@ public:
         }
 		else
 		{
-			CONF_LOG(LogConfigRules, Log, TEXT("ConfigRules: %s was not found."), *Path);	
+			CONF_LOG(LogConfigRules, Log, "ConfigRules: %ls was not found.", *Path);	
 		}
         return Version;
     }
@@ -217,18 +218,18 @@ bool FIOSConfigRules::Init(TMap<FString,FString>&& PredefinedVariables)
 			if (Pair.Split(TEXT("="), &Key, &Value))
 			{
 				Value.TrimQuotesInline();
-				CONF_LOG(LogConfigRules, Log, TEXT("crvars override: set %s = %s"), *Key, *Value);
+				CONF_LOG(LogConfigRules, Log, "crvars override: set %ls = %ls", *Key, *Value);
 				ConfigRuleVariablesMap.Add(Key, Value);
 			}
 			else if (Pair.StartsWith(TEXT("-")))
 			{
 				Key = Pair.RightChop(1);
-				CONF_LOG(LogConfigRules, Log, TEXT("crvars override: remove %s"), *Key);
+				CONF_LOG(LogConfigRules, Log, "crvars override: remove %ls", *Key);
 				ConfigRuleVariablesMap.Remove(Key);
 			}
 			else
 			{
-				CONF_LOG(LogConfigRules, Log, TEXT("crvars ignoring malformed parameter: %s"), *Pair);
+				CONF_LOG(LogConfigRules, Log, "crvars ignoring malformed parameter: %ls", *Pair);
 			}
 		}
 	}
@@ -298,7 +299,7 @@ namespace ConfigRules
 		}
 		else
 		{
-			CONF_LOG(LogConfigRules, Error, TEXT("ConfigRules: file read failed for %s!"), *Rules.Path);
+			CONF_LOG(LogConfigRules, Error, "ConfigRules: file read failed for %ls!", *Rules.Path);
 		}
 		return PredefinedVariables;
 	}

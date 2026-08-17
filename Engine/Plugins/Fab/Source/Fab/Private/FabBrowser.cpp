@@ -1223,7 +1223,7 @@ bool FFabBrowser::InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& Brows
 	const FString Remapped = BuildFabPluginUrl(CurrentUrl, BaseUrl);
 	if (!Remapped.Equals(CurrentUrl, ESearchCase::CaseSensitive))
 	{
-		FAB_LOG("Loading remapped URL [%s]", *Remapped);
+		FAB_LOG("Loading remapped URL [%ls]", *Remapped);
 		BrowserWindow->LoadURL(Remapped);
 		return true; // cancel original navigation
 	}

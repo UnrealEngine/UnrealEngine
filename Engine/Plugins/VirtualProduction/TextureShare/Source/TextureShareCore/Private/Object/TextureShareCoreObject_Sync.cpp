@@ -58,7 +58,7 @@ bool FTextureShareCoreObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 
 	if (!IsFrameSyncActive())
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:FrameSync(%s) failed: no sync for this frame"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:FrameSync(%ls) failed: no sync for this frame", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -68,7 +68,7 @@ bool FTextureShareCoreObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 		return true;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:FrameSync(%s)"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:FrameSync(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 	// Recall all skipped sync steps
 	ETextureShareSyncStep SkippedSyncStep;
@@ -76,7 +76,7 @@ bool FTextureShareCoreObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 	{
 		if (!DoFrameSync(SkippedSyncStep))
 		{
-			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:FrameSync(%s) failed handle skipped syncstep '%s'"), *GetName(), GetTEXT(InSyncStep), GetTEXT(SkippedSyncStep));
+			UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:FrameSync(%ls) failed handle skipped syncstep '%ls'", *GetName(), GetTEXT(InSyncStep), GetTEXT(SkippedSyncStep));
 
 			return false;
 		}
@@ -85,7 +85,7 @@ bool FTextureShareCoreObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 	// Call requested syncstep
 	if (!DoFrameSync(InSyncStep))
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:FrameSync(%s) failed"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:FrameSync(%ls) failed", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -99,7 +99,7 @@ bool FTextureShareCoreObject::FrameSync_RenderThread(const ETextureShareSyncStep
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:FrameSync_RenderThread(%s) failed: no sync for this frame"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:FrameSync_RenderThread(%ls) failed: no sync for this frame", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -110,7 +110,7 @@ bool FTextureShareCoreObject::FrameSync_RenderThread(const ETextureShareSyncStep
 		return true;
 	}
 	
-	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:FrameSync_RenderThread(%s)"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:FrameSync_RenderThread(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 	// Recall all skipped sync steps
 	ETextureShareSyncStep SkippedSyncStep;
@@ -118,7 +118,7 @@ bool FTextureShareCoreObject::FrameSync_RenderThread(const ETextureShareSyncStep
 	{
 		if (!DoFrameSync_RenderThread(SkippedSyncStep))
 		{
-			UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:FrameSync_RenderThread(%s) failed handle skipped syncstep '%s'"), *GetName(), GetTEXT(InSyncStep), GetTEXT(SkippedSyncStep));
+			UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:FrameSync_RenderThread(%ls) failed handle skipped syncstep '%ls'", *GetName(), GetTEXT(InSyncStep), GetTEXT(SkippedSyncStep));
 
 			return false;
 		}
@@ -127,7 +127,7 @@ bool FTextureShareCoreObject::FrameSync_RenderThread(const ETextureShareSyncStep
 	// call requested syncstep
 	if (!DoFrameSync_RenderThread(InSyncStep))
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:FrameSync_RenderThread(%s) failed"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:FrameSync_RenderThread(%ls) failed", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -139,7 +139,7 @@ bool FTextureShareCoreObject::BeginFrameSync()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::BeginFrameSync(%s)"), *GetName()));
 
-	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:BeginFrameSync()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:BeginFrameSync()", *GetName());
 
 	if (!IsBeginFrameSyncActive())
 	{
@@ -152,7 +152,7 @@ bool FTextureShareCoreObject::BeginFrameSync()
 	// And connect new frame processes (updates every frame)
 	if (!ConnectFrameProcesses())
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:BeginFrameSync() failed"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:BeginFrameSync() failed", *GetName());
 
 		return false;
 	}
@@ -167,7 +167,7 @@ bool FTextureShareCoreObject::BeginFrameSync_RenderThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::BeginFrameSync_RenderThread(%s)"), *GetName()));
 
-	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:BeginFrameSync_RenderThread()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:BeginFrameSync_RenderThread()", *GetName());
 
 	if (!IsBeginFrameSyncActive_RenderThread())
 	{
@@ -176,7 +176,7 @@ bool FTextureShareCoreObject::BeginFrameSync_RenderThread()
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:BeginFrameSync_RenderThread() failed: no sync for this frame"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:BeginFrameSync_RenderThread() failed: no sync for this frame", *GetName());
 
 		return false;
 	}
@@ -196,18 +196,18 @@ bool FTextureShareCoreObject::EndFrameSync()
 
 	if (!IsFrameSyncActive())
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:EndFrameSync() failed: no sync for this frame"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:EndFrameSync() failed: no sync for this frame", *GetName());
 
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:EndFrameSync()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:EndFrameSync()", *GetName());
 
 	// Always force flush sync
 	if (!FrameSync(ETextureShareSyncStep::FrameFlush) ||
 		FrameSyncState != ETextureShareCoreInterprocessObjectFrameSyncState::FrameBegin)
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:EndFrameSync() - failed"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:EndFrameSync() - failed", *GetName());
 
 		return false;
 	}
@@ -224,18 +224,18 @@ bool FTextureShareCoreObject::EndFrameSync_RenderThread()
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:EndFrameSync_RenderThread() failed: no sync for this frame"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:EndFrameSync_RenderThread() failed: no sync for this frame", *GetName());
 
 		return false;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:EndFrameSync_RenderThread()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:EndFrameSync_RenderThread()", *GetName());
 
 	// Always force flush sync
 	if(!FrameSync_RenderThread(ETextureShareSyncStep::FrameProxyFlush)
 	|| FrameSyncState != ETextureShareCoreInterprocessObjectFrameSyncState::FrameProxyBegin)
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:EndFrameSync_RenderThread() - failed"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:EndFrameSync_RenderThread() - failed", *GetName());
 
 		return false;
 	}
@@ -243,7 +243,7 @@ bool FTextureShareCoreObject::EndFrameSync_RenderThread()
 	// And finally disconnect frame processes
 	if (!DisconnectFrameProcesses())
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:EndFrameSync_RenderThread() DisconnectFrameProcesses failed"), *GetName());
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:EndFrameSync_RenderThread() DisconnectFrameProcesses failed", *GetName());
 
 		return false;
 	}
@@ -267,14 +267,14 @@ bool FTextureShareCoreObject::DoFrameSync(const ETextureShareSyncStep InSyncStep
 
 	if (!IsFrameSyncActive())
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:DoFrameSync(%s) - disabled sync"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:DoFrameSync(%ls) - disabled sync", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
 
 	if (!TryEnterSyncBarrier(InSyncStep))
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:DoFrameSync(%s) - failed entering to barriers"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:DoFrameSync(%ls) - failed entering to barriers", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -283,12 +283,12 @@ bool FTextureShareCoreObject::DoFrameSync(const ETextureShareSyncStep InSyncStep
 	{
 		// Skip this sync step - other processes not support
 		SetCurrentSyncStep(InSyncStep);
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:DoFrameSync(%s) - Skipped"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:DoFrameSync(%ls) - Skipped", *GetName(), GetTEXT(InSyncStep));
 
 		return true;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:DoFrameSync(%s)"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:DoFrameSync(%ls)", *GetName(), GetTEXT(InSyncStep));
 
 	// Write local data to the shared memory
 	SendFrameData();
@@ -296,7 +296,7 @@ bool FTextureShareCoreObject::DoFrameSync(const ETextureShareSyncStep InSyncStep
 	// Use 2 barriers to exchange data between all processes
 	if (!SyncBarrierPass(InSyncStep, ETextureShareSyncPass::Enter))
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:DoFrameSync(%s) - Enter barrier failed"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:DoFrameSync(%ls) - Enter barrier failed", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -310,7 +310,7 @@ bool FTextureShareCoreObject::DoFrameSync(const ETextureShareSyncStep InSyncStep
 	// Exit from current sync step barrier
 	if(!SyncBarrierPass(InSyncStep, ETextureShareSyncPass::Exit))
 	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:DoFrameSync(%s) - Exit barrier failed"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, "%ls:DoFrameSync(%ls) - Exit barrier failed", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -330,21 +330,21 @@ bool FTextureShareCoreObject::DoFrameSync_RenderThread(const ETextureShareSyncSt
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:FrameSync_RenderThread(%s) - disabled sync"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:FrameSync_RenderThread(%ls) - disabled sync", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
 
 	if (!TryEnterSyncBarrier(InSyncStep))
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:FrameSync_RenderThread(%s)  - failed entering to barriers"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:FrameSync_RenderThread(%ls)  - failed entering to barriers", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
 
 	if (!PrepareSyncBarrierPass_RenderThread(InSyncStep))
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:FrameSync_RenderThread(%s) - Skipped"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:FrameSync_RenderThread(%ls) - Skipped", *GetName(), GetTEXT(InSyncStep));
 
 		SetCurrentSyncStep(InSyncStep);
 
@@ -352,7 +352,7 @@ bool FTextureShareCoreObject::DoFrameSync_RenderThread(const ETextureShareSyncSt
 		return true;
 	}
 
-	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:DoFrameSync_RenderThread(%s)"), *GetName(), GetTEXT(InSyncStep));
+	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, "%ls:DoFrameSync_RenderThread(%ls)", *GetName(), GetTEXT(InSyncStep));
 	
 	// Write local frame proxy data to the shared memory
 	SendFrameProxyData_RenderThread();
@@ -360,7 +360,7 @@ bool FTextureShareCoreObject::DoFrameSync_RenderThread(const ETextureShareSyncSt
 	// Use 2 barriers to exchange data between all processes
 	if (!SyncBarrierPass_RenderThread(InSyncStep, ETextureShareSyncPass::Enter))
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:DoFrameSync_RenderThread(%s) - Enter barrier failed"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:DoFrameSync_RenderThread(%ls) - Enter barrier failed", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -374,7 +374,7 @@ bool FTextureShareCoreObject::DoFrameSync_RenderThread(const ETextureShareSyncSt
 	// Exit from current sync step barrier
 	if (!SyncBarrierPass_RenderThread(InSyncStep, ETextureShareSyncPass::Exit))
 	{
-		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:DoFrameSync_RenderThread(%s) - Exit barrier failed"), *GetName(), GetTEXT(InSyncStep));
+		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, "%ls:DoFrameSync_RenderThread(%ls) - Exit barrier failed", *GetName(), GetTEXT(InSyncStep));
 
 		return false;
 	}
@@ -385,14 +385,14 @@ bool FTextureShareCoreObject::DoFrameSync_RenderThread(const ETextureShareSyncSt
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void FTextureShareCoreObject::SetCurrentSyncStep(const ETextureShareSyncStep InCurrentSyncStep)
 {
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:SetCurrentSyncStep(%s->%s)"), *GetName(), GetTEXT(CurrentSyncStep), GetTEXT(InCurrentSyncStep));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:SetCurrentSyncStep(%ls->%ls)", *GetName(), GetTEXT(CurrentSyncStep), GetTEXT(InCurrentSyncStep));
 
 	CurrentSyncStep = InCurrentSyncStep;
 }
 
 void FTextureShareCoreObject::SetFrameSyncState(const ETextureShareCoreInterprocessObjectFrameSyncState InFrameSyncState)
 {
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:SetFrameSyncState(%s->%s)"), *GetName(), GetTEXT(FrameSyncState), GetTEXT(InFrameSyncState));
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Log, "%ls:SetFrameSyncState(%ls->%ls)", *GetName(), GetTEXT(FrameSyncState), GetTEXT(InFrameSyncState));
 
 	FrameSyncState = InFrameSyncState;
 }
@@ -417,7 +417,7 @@ void FTextureShareCoreObject::UpdateLastAccessTime() const
 
 void FTextureShareCoreObject::ReleaseSyncData()
 {
-	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:ReleaseSyncData()"), *GetName());
+	UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:ReleaseSyncData()", *GetName());
 
 	ResetFrameConnections();
 

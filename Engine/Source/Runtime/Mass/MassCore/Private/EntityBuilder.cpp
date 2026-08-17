@@ -149,7 +149,7 @@ FEntityBuilder::FEntityBuilder(const FEntityBuilder& Other)
 
 FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 {
-	if (testableEnsureMsgf(Other.IsValid(), TEXT("Copying invalid entity builder instances is not supported")))
+	if (testableEnsureMsgf(Other.IsValid(), "Copying invalid entity builder instances is not supported"))
 	{
 		// if we already have an EntityHandle reserved we might want to keep it - why reserve a handle again
 		// soon, the reserved handle doesn't have an archetype associated with it?
@@ -180,7 +180,7 @@ FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 
 FEntityBuilder& FEntityBuilder::operator=(FEntityBuilder&& Other)
 {
-	if (testableEnsureMsgf(Other.IsValid(), TEXT("Copying invalid entity builder instances is not supported")))
+	if (testableEnsureMsgf(Other.IsValid(), "Copying invalid entity builder instances is not supported"))
 	{
 		// if we already have an EntityHandle reserved we might want to keep it - why reserve a handle again
 		// soon, the reserved handle doesn't have an archetype associated with it?
@@ -275,7 +275,7 @@ FMassEntityHandle FEntityBuilder::Commit()
 {
 	// @todo consider locking every builder instance to a single thread to prevent concurrent add/flush
 
-	if (!testableEnsureMsgf(State != EState::Committed, TEXT("Trying to commit an already committed EntityBuilder. This request will be ignored.")))
+	if (!testableEnsureMsgf(State != EState::Committed, "Trying to commit an already committed EntityBuilder. This request will be ignored."))
 	{
 		return EntityHandle;
 	}
@@ -406,7 +406,7 @@ bool FEntityBuilder::SetReservedEntityHandle(const FMassEntityHandle ReservedEnt
 bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements)
 {
 	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
-		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
+		, "%hs expecting a valid, built entity as input", __FUNCTION__))
 	{
 		return false;
 	}
@@ -466,7 +466,7 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements)
 {
 	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
-		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
+		, "%hs expecting a valid, built entity as input", __FUNCTION__))
 	{
 		return false;
 	}

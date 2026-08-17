@@ -51,7 +51,7 @@ bool FTextureShareCoreObject::BeginSession()
 					ITextureShareCoreCallbacks::Get().OnTextureShareCoreBeginSession().Broadcast(*this);
 				}
 
-				UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:BeginSession()"), *GetName());
+				UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:BeginSession()", *GetName());
 			}
 		}
 
@@ -85,7 +85,7 @@ bool FTextureShareCoreObject::EndSession()
 						ITextureShareCoreCallbacks::Get().OnTextureShareCoreEndSession().Broadcast(*this);
 					}
 
-					UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:EndSession()"), *GetName());
+					UE_TS_LOG(LogTextureShareCoreObject, Log, "%ls:EndSession()", *GetName());
 
 					bResult = true;
 				}

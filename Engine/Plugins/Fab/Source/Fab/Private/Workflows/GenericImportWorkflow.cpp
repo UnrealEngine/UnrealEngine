@@ -47,7 +47,7 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 {
 	if (!DownloadStats.bIsSuccess)
 	{
-		FAB_LOG_ERROR("Failed to download FAB Asset %s", *AssetName);
+		FAB_LOG_ERROR("Failed to download FAB Asset %ls", *AssetName);
 		ExpireDownloadNotification(false);
 		CancelWorkflow();
 		return;
@@ -63,7 +63,7 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 		{
 			if (!FAssetUtils::Unzip(ZipFilename, ExtractLocation))
 			{
-				FAB_LOG_ERROR("Failed to unzip FAB Asset %s", *AssetName);
+				FAB_LOG_ERROR("Failed to unzip FAB Asset %ls", *AssetName);
 				ExpireDownloadNotification(false);
 				return false;
 			}
@@ -82,7 +82,7 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 		FileManager.FindFilesRecursively(ZipFiles, *ExtractLocation, TEXT(".rar"));
 		if (!ZipFiles.IsEmpty())
 		{
-			FAB_LOG_ERROR("'.rar' extract support is unavailable. Asset: %s", *AssetName);
+			FAB_LOG_ERROR("'.rar' extract support is unavailable. Asset: %ls", *AssetName);
 			if (FMessageDialog::Open(
 				EAppMsgCategory::Warning,
 				EAppMsgType::YesNo,
@@ -186,7 +186,7 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 
 	if (UpdatedImportFiles.IsEmpty())
 	{
-		FAB_LOG_ERROR("Import files not found for %s", *AssetName);
+		FAB_LOG_ERROR("Import files not found for %ls", *AssetName);
 		ExpireDownloadNotification(false);
 		CancelWorkflow();
 		return;
@@ -222,7 +222,7 @@ void FGenericImportWorkflow::ImportContent(const TArray<FString>& ImportFiles)
 			}
 			else
 			{
-				FAB_LOG_ERROR("Asset import failed: %s", *AssetName);
+				FAB_LOG_ERROR("Asset import failed: %ls", *AssetName);
 				ExpireImportNotification(false);
 				CancelWorkflow();
 			}
