@@ -274,6 +274,7 @@ struct FOnDemandChunkInfo
 	inline const FIASHostGroup&				HostGroup() const;
 	FName									HostGroupName() const { return SharedContainer->HostGroupName; }
 
+	bool									IsEncrypted() const { return SharedContainer->HasAnyFlags(EOnDemandContainerFlags::Encrypted); }
 	bool									IsValid() const { return SharedContainer.IsValid(); }
 	operator								bool() const { return IsValid(); }
 	
