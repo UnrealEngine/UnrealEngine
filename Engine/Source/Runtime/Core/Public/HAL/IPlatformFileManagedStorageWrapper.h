@@ -301,6 +301,22 @@ public:
 			}
 		}
 
+		// Will report 0 for an optional overage that does not exceed MinOptionalOverage
+		int64 GetBudgetOverage(int64 MinOptionalOverage = 0) const
+		{
+			if (TotalSize >= 0 && UsedSize > TotalSize)
+			{
+				return UsedSize - TotalSize;
+			}
+
+			if (TotalOptionalSize > 0 && UsedSize > TotalOptionalSize && UsedSize - TotalOptionalSize > MinOptionalOverage)
+			{
+				return UsedSize - TotalOptionalSize;
+			}
+
+			return 0;
+		}
+
 		FString CategoryName;
 		int64 UsedSize = 0;
 		int64 TotalSize = -1;
@@ -644,6 +660,25 @@ public:
 		for (const FPersistentStorageCategory& Category : Categories.GetCategories())
 		{
 			CategoryStats.Add(Category.GetCategoryName(), Category.GetStat());
+		}
+
+		return CategoryStats;
+	}
+
+	TMap<FString, FPersistentStorageCategory::CategoryStat> GenerateOverBudgetCategoryStats(int64 MinOptionalOverage = 0) const
+	{
+		TMap<FString, FPersistentStorageCategory::CategoryStat> CategoryStats;
+
+		for (const FPersistentStorageCategory& Category : Categories.GetCategories())
+		{
+			const int64 UsedSize = Category.GetUsedSize();
+			const int64 Quota = Category.GetCategoryQuota();
+			const int64 OptionalQuota = Category.GetCategoryOptionalQuota();
+			if ((Quota >= 0 && UsedSize > Quota) ||
+				(OptionalQuota > 0 && UsedSize > OptionalQuota && UsedSize - OptionalQuota > MinOptionalOverage))
+			{
+				CategoryStats.Add(Category.GetCategoryName(), Category.GetStat());
+			}
 		}
 
 		return CategoryStats;
