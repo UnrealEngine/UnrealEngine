@@ -162,6 +162,8 @@ public:
 private:
 	using FBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneData>;
 	using FBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindBoneData>;
+	using FDirectionalBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneDirectionalData>;
+	using FDirectionalBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindBoneDirectionalData>;
 #if UE_ENABLE_DEBUG_DRAWING
 	using FDebugBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindDebugBoneData>;
 	using FDebugBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindDebugBoneData>;
@@ -209,6 +211,7 @@ private:
 
 		FDynamicWindSkeletonData Data;
 		TArray<FDynamicWindBoneData>      PendingBoneData;
+		TArray<FDynamicWindBoneDirectionalData> PendingDirectionalBoneData;
 		TArray<uint32>                    PendingLeafPathData;
 #if UE_ENABLE_DEBUG_DRAWING
 		TArray<FDynamicWindDebugBoneData> PendingDebugBoneData;
@@ -222,6 +225,7 @@ private:
 	void FlushPendingUploads(
 		FRDGBuilder& GraphBuilder,
 		FRDGBufferRef& OutBoneDataBufferRDG,
+		FRDGBufferRef& OutDirectionalBoneDataBufferRDG,
 		FRDGBufferRef& OutLeafPathBufferRDG);
 
 	static void BuildLeafBonePathData(
@@ -254,6 +258,8 @@ private:
 	// BoneDataAllocator's offsets index both buffers.
 	FSpanAllocator BoneDataAllocator;
 	FBoneDataBuffer BoneDataBuffer;
+	FDirectionalBoneDataBuffer DirectionalBoneDataBuffer;
+
 #if UE_ENABLE_DEBUG_DRAWING
 	FDebugBoneDataBuffer DebugBoneDataBuffer;
 #endif

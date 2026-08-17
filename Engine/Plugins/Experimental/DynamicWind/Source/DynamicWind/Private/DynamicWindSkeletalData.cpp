@@ -31,6 +31,11 @@ static const FConsoleVariableDelegate GDefaultPhysicsCVarChanged =
 		FGlobalComponentRecreateRenderStateContext Context;
 	});
 
+static TAutoConsoleVariable<int32> CVarDynamicWindDirectionalTorsion(
+	TEXT("DynamicWind.DirectionalTorsion"), 1,
+	TEXT("Global switch for the directional-area, occlusion, and torsion permutation."),
+	GDefaultPhysicsCVarChanged, ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarUseGlobalDefaults(
 	TEXT("DynamicWind.UseGlobalDefaults"), 0,
 	TEXT("When 1, the per-group physics overrides resolved here are ignored and the DynamicWind.Default.* ")
@@ -555,6 +560,11 @@ bool UDynamicWindSkeletalData::ResolveIncludeAssemblyGeometry() const
 	return (Override < 0) ? bIncludeAssemblyGeometry : (Override != 0);
 }
 
+bool UDynamicWindSkeletalData::IsDirectionalTorsionEnabled()
+{
+	return CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0;
+}
+
 FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
 {
 	const USkeletalMesh* OuterMesh = Cast<USkeletalMesh>(GetOuter());
@@ -566,7 +576,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x4C7E23B1, 0x8A50D6F4, 0x2B91E70C, 0x53DA1847);
+	FGuid AnalyzerVersion(0x26C8EF9D, 0x7159034C, 0xF8D4B2B6, 0x4CAE1573);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -575,16 +585,31 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	UE::DynamicWind::FMeshAnalyzerSettings DefaultSettings;
 	float DensityCopy = Density;
 	float MinDominantWeight = DefaultSettings.MinDominantWeight;
-	float SurfaceToProjectedAreaScale = DefaultSettings.SurfaceToProjectedAreaScale;
+	float LeafDoubleSidedFactor = DefaultSettings.LeafDoubleSidedFactor;
+	float SelfOcclusionScale = DefaultSettings.SelfOcclusionScale;
 	bool  bResolvedIncludeAssembly = ResolveIncludeAssemblyGeometry();
 	float LeafArealDensityCopy = LeafArealDensity;
 	float MinBoneCrossSectionRadius = DefaultSettings.MinBoneCrossSectionRadius;
+	float LeafOpticalDepth = DefaultSettings.LeafOpticalDepth;
+	float WoodOpticalDepth = DefaultSettings.WoodOpticalDepth;
+	float MaxOpticalDepth = DefaultSettings.MaxOpticalDepth;
+	int32 OcclusionDirectionCount = DefaultSettings.OcclusionDirectionCount;
+	int32 OcclusionRaysPerAxis = DefaultSettings.OcclusionRaysPerAxis;
+	IConsoleVariable* OcclusionEnableVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Bake.OcclusionEnable"));
+	bool bOcclusionEnabled = !OcclusionEnableVariable || OcclusionEnableVariable->GetInt() != 0;
 	Writer << DensityCopy;
 	Writer << MinDominantWeight;
-	Writer << SurfaceToProjectedAreaScale;
+	Writer << LeafDoubleSidedFactor;
+	Writer << SelfOcclusionScale;
 	Writer << bResolvedIncludeAssembly;
 	Writer << LeafArealDensityCopy;
 	Writer << MinBoneCrossSectionRadius;
+	Writer << LeafOpticalDepth;
+	Writer << WoodOpticalDepth;
+	Writer << MaxOpticalDepth;
+	Writer << OcclusionDirectionCount;
+	Writer << OcclusionRaysPerAxis;
+	Writer << bOcclusionEnabled;
 	bool   GroundCover     = bIsGroundCover;
 	float  GustAttenCopy   = GustAttenuation;
 	uint64 AuthoringHashCopy = AuthoringDataHash;

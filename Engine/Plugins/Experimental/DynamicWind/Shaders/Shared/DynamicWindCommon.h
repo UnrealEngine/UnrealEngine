@@ -52,6 +52,9 @@
 // the bone exists in the path for math purposes but has no unified slot, so its transform is not written.
 #define DYNAMIC_WIND_INVALID_UNIFIED_BONE_INDEX 0x7FFFu
 
+// Reserved value for the 7-bit simulation-group field; valid groups are 0..0x7E.
+#define DYNAMIC_WIND_INVALID_SIMULATION_GROUP_INDEX 0x7Fu
+
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
 #include "Math/Float16.h"
@@ -86,6 +89,19 @@ struct FDynamicWindBoneData
 	float  DragArea;
 	float  NaturalFreqHz;
 };
+
+struct FDynamicWindBoneDirectionalData
+{
+	uint4  PackedDirectionalAero0;
+	uint4  PackedDirectionalAero1;
+	uint4  PackedOcclusionSH0;
+	uint4  PackedOcclusionSH1;
+};
+
+#ifdef __cplusplus
+static_assert(sizeof(FDynamicWindBoneData) == 64, "Base bone data is 64B; the directional split owns the rest.");
+static_assert(sizeof(FDynamicWindBoneDirectionalData) == 64, "Directional bone data is one 64B record per bone.");
+#endif
 
 struct FDynamicWindDebugBoneData
 {
@@ -136,8 +152,6 @@ struct FDynamicWindPushCapsule
 
 struct FDynamicWindBendState
 {
-	// Mode L — sway. Mode H — flutter; composed additively at output. Storage precision selected
-	// by DYNAMIC_WIND_BEND_STATE_FP32 (fp16 packed default, fp32 opt-in for precision/NaN debug).
 	DYNAMIC_WIND_BEND_VEC3 PackedBendDir;
 	DYNAMIC_WIND_BEND_VEC3 PackedBendVel;
 	DYNAMIC_WIND_BEND_VEC3 PackedBendDirH;
@@ -301,12 +315,12 @@ uint GetMaxActiveInstances (FDynamicWindAssetInfo I) { return I.PackedMaxActiveA
 uint GetHashCapacity       (FDynamicWindAssetInfo I) { return I.PackedMaxActiveAndHashCap >> 16; }
 #endif
 
-
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
 using FDynamicWindSkeletonData         = UE::HLSL::FDynamicWindSkeletonData;
 using FDynamicWindBoneData             = UE::HLSL::FDynamicWindBoneData;
+using FDynamicWindBoneDirectionalData  = UE::HLSL::FDynamicWindBoneDirectionalData;
 using FDynamicWindDebugBoneData        = UE::HLSL::FDynamicWindDebugBoneData;
 using FDynamicWindLeafTrackHeader      = UE::HLSL::FDynamicWindLeafTrackHeader;
 using FDynamicWindLeafPathNode         = UE::HLSL::FDynamicWindLeafPathNode;
@@ -348,17 +362,14 @@ inline void SetBoneIsTrunkBone(FDynamicWindBoneData& B, uint32 V) { B.PackedPare
 inline void SetBoneSimulationGroupIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(0x7Fu << 17)) | ((V & 0x7Fu) << 17); }
 inline void SetBoneUseHardBendClamp    (FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(1u    << 24)) | ((V & 1u)    << 24); }
 
-// Signed overload: maps INDEX_NONE to the unset sentinel (0x7F) and clamps positive
-// values to 0x7E (the largest representable group index in the 7-bit field).
 inline void SetBoneSimulationGroupIndex(FDynamicWindBoneData& B, int32 SignedIndex)
 {
-	constexpr uint32 UnsetSentinel = 0x7Fu;
-	constexpr int32  MaxValue      = 0x7E;
+	constexpr uint32 UnsetSentinel = DYNAMIC_WIND_INVALID_SIMULATION_GROUP_INDEX;
+	constexpr int32  MaxValue      = DYNAMIC_WIND_INVALID_SIMULATION_GROUP_INDEX - 1u;
 	const uint32 Packed = (SignedIndex == INDEX_NONE) ? UnsetSentinel : uint32(FMath::Clamp(SignedIndex, 0, MaxValue));
 	SetBoneSimulationGroupIndex(B, Packed);
 }
 
-// Pack a (low, high) pair of floats into a uint as half-precision.
 inline uint32 PackHalf2_CPU(float Low, float High)
 {
 	return FFloat16(Low).Encoded | (uint32(FFloat16(High).Encoded) << 16);
@@ -373,10 +384,41 @@ inline void SetBoneFlutterFrequency(FDynamicWindBoneData& B, float Mult) { B.Pac
 
 inline void SetBoneBindPoseRotation(FDynamicWindBoneData& B, FVector4f Q)
 {
-	// Canonicalize to w >= 0 so half precision unpacks unambiguously.
 	if (Q.W < 0.0f) { Q = -Q; }
 	B.PackedBindPoseRotation.X = PackHalf2_CPU(Q.X, Q.Y);
 	B.PackedBindPoseRotation.Y = PackHalf2_CPU(Q.Z, Q.W);
+}
+
+inline void SetBoneDirectionalAerodynamics(
+	FDynamicWindBoneDirectionalData& B,
+	FVector3f Diagonal,
+	FVector3f OffDiagonal,
+	FVector3f CoPX,
+	FVector3f CoPY,
+	FVector3f CoPZ)
+{
+	B.PackedDirectionalAero0.X = PackHalf2_CPU(Diagonal.X,    Diagonal.Y);
+	B.PackedDirectionalAero0.Y = PackHalf2_CPU(Diagonal.Z,    OffDiagonal.X);
+	B.PackedDirectionalAero0.Z = PackHalf2_CPU(OffDiagonal.Y, OffDiagonal.Z);
+	B.PackedDirectionalAero0.W = PackHalf2_CPU(CoPX.X,        CoPX.Y);
+	B.PackedDirectionalAero1.X = PackHalf2_CPU(CoPX.Z,        CoPY.X);
+	B.PackedDirectionalAero1.Y = PackHalf2_CPU(CoPY.Y,        CoPY.Z);
+	B.PackedDirectionalAero1.Z = PackHalf2_CPU(CoPZ.X,        CoPZ.Y);
+	B.PackedDirectionalAero1.W = PackHalf2_CPU(CoPZ.Z,        0.0f);
+}
+
+inline void SetBoneTorsionInertiaSqrtRatio(FDynamicWindBoneDirectionalData& B, float SqrtRatio)
+{
+	B.PackedDirectionalAero1.W = (B.PackedDirectionalAero1.W & 0x0000FFFFu) | (uint32(FFloat16(SqrtRatio).Encoded) << 16);
+}
+
+inline void SetBoneDirectionalOcclusionSH(FDynamicWindBoneDirectionalData& B, const float SH[9], float PhysicalAreaRatio)
+{
+	B.PackedOcclusionSH0.X = PackHalf2_CPU(SH[0], SH[1]);
+	B.PackedOcclusionSH0.Y = PackHalf2_CPU(SH[2], SH[3]);
+	B.PackedOcclusionSH0.Z = PackHalf2_CPU(SH[4], SH[5]);
+	B.PackedOcclusionSH0.W = PackHalf2_CPU(SH[6], SH[7]);
+	B.PackedOcclusionSH1.X = PackHalf2_CPU(SH[8], PhysicalAreaRatio);
 }
 
 inline void SetBoneCenterOfPressureOffset(FDynamicWindBoneData& B, FVector3f V)
@@ -410,7 +452,6 @@ uint GetIntegrateIsCardinal(FDynamicWindIntegrateTrackHeader H)        { return 
 uint GetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader H)  { return (H.PackedFlags >> 1)      & 1u; }
 float GetIntegrateFadeAlpha(FDynamicWindIntegrateTrackHeader H) { return asfloat(H.PackedFadeAlpha); }
 
-// Mutable setters for header packed flag fields. Used by the GPU header-emit passes.
 void SetLeafIsCardinalInPlace      (inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~1u)        | (V & 1u); }
 void SetLeafIsNewlyActivatedInPlace(inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 1)) | ((V & 1u) << 1); }
 void SetLeafWritePreviousInPlace   (inout FDynamicWindLeafTrackHeader H,      uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 2)) | ((V & 1u) << 2); }
@@ -422,9 +463,6 @@ uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags
 uint GetBoneSimulationGroupIndex(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 17) & 0x7Fu; }
 uint GetBoneUseHardBendClamp    (FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 24) & 1u; }
 
-// Bone data accessors. FDynamicWindBoneData keeps frequently-accessed authored values in
-// half-precision packed pairs; it totals 64B for cache alignment, which is what the packing exists to
-// preserve. These inline accessors hide the unpack ops at call sites.
 float4 GetBoneBindPoseRotation(FDynamicWindBoneData B)
 {
 	const float4 Q = float4(
@@ -459,6 +497,110 @@ float GetBoneSheddingCoefficient(FDynamicWindBoneData B) { return f16tof32(B.Pac
 float GetBoneChainLength(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 & 0xFFFFu); }
 float GetBoneFlutterFrequency(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 >> 16); }
 
+float DynamicWindUnpackLo(uint Packed) { return f16tof32(Packed & 0xFFFFu); }
+float DynamicWindUnpackHi(uint Packed) { return f16tof32(Packed >> 16); }
+
+float3 GetBoneDirectionalTensorDiagonal(FDynamicWindBoneDirectionalData B)
+{
+	return float3(
+		DynamicWindUnpackLo(B.PackedDirectionalAero0.x),
+		DynamicWindUnpackHi(B.PackedDirectionalAero0.x),
+		DynamicWindUnpackLo(B.PackedDirectionalAero0.y));
+}
+
+float3 GetBoneDirectionalTensorOffDiagonal(FDynamicWindBoneDirectionalData B)
+{
+	return float3(
+		DynamicWindUnpackHi(B.PackedDirectionalAero0.y),
+		DynamicWindUnpackLo(B.PackedDirectionalAero0.z),
+		DynamicWindUnpackHi(B.PackedDirectionalAero0.z));
+}
+
+void GetBoneAxisCentersOfPressure(FDynamicWindBoneDirectionalData B, out float3 OutCoPX, out float3 OutCoPY, out float3 OutCoPZ)
+{
+	OutCoPX = float3(
+		DynamicWindUnpackLo(B.PackedDirectionalAero0.w),
+		DynamicWindUnpackHi(B.PackedDirectionalAero0.w),
+		DynamicWindUnpackLo(B.PackedDirectionalAero1.x));
+	OutCoPY = float3(
+		DynamicWindUnpackHi(B.PackedDirectionalAero1.x),
+		DynamicWindUnpackLo(B.PackedDirectionalAero1.y),
+		DynamicWindUnpackHi(B.PackedDirectionalAero1.y));
+	OutCoPZ = float3(
+		DynamicWindUnpackLo(B.PackedDirectionalAero1.z),
+		DynamicWindUnpackHi(B.PackedDirectionalAero1.z),
+		DynamicWindUnpackLo(B.PackedDirectionalAero1.w));
+}
+
+float GetBoneTorsionInertiaSqrtRatio(FDynamicWindBoneDirectionalData B)
+{
+	return DynamicWindUnpackHi(B.PackedDirectionalAero1.w);
+}
+
+float EvaluateOcclusionOpticalDepthSH(float4 SH0, float4 SH1, float SH8, float3 D)
+{
+	const float Sum =
+		  0.2820947918f                             * SH0.x
+		+ 0.4886025119f * D.y                       * SH0.y
+		+ 0.4886025119f * D.z                       * SH0.z
+		+ 0.4886025119f * D.x                       * SH0.w
+		+ 1.0925484306f * D.x * D.y                 * SH1.x
+		+ 1.0925484306f * D.y * D.z                 * SH1.y
+		+ 0.3153915653f * (3.0f * D.z * D.z - 1.0f) * SH1.z
+		+ 1.0925484306f * D.x * D.z                 * SH1.w
+		+ 0.5462742153f * (D.x * D.x - D.y * D.y)   * SH8;
+	return max(Sum, 0.0f);
+}
+
+struct FDynamicWindBoneAero
+{
+	float3 TensorDiagonal;
+	float3 TensorOffDiagonal;
+	float3 CoPX;
+	float3 CoPY;
+	float3 CoPZ;
+	float  PhysicalAreaRatio;
+	float4 OcclusionSH0;
+	float4 OcclusionSH1;
+	float  OcclusionSH8;
+};
+
+FDynamicWindBoneAero DecodeBoneAero(FDynamicWindBoneDirectionalData B)
+{
+	FDynamicWindBoneAero A;
+	A.TensorDiagonal    = GetBoneDirectionalTensorDiagonal(B);
+	A.TensorOffDiagonal = GetBoneDirectionalTensorOffDiagonal(B);
+	GetBoneAxisCentersOfPressure(B, A.CoPX, A.CoPY, A.CoPZ);
+	A.PhysicalAreaRatio = DynamicWindUnpackHi(B.PackedOcclusionSH1.x);
+	A.OcclusionSH0 = float4(
+		DynamicWindUnpackLo(B.PackedOcclusionSH0.x), DynamicWindUnpackHi(B.PackedOcclusionSH0.x),
+		DynamicWindUnpackLo(B.PackedOcclusionSH0.y), DynamicWindUnpackHi(B.PackedOcclusionSH0.y));
+	A.OcclusionSH1 = float4(
+		DynamicWindUnpackLo(B.PackedOcclusionSH0.z), DynamicWindUnpackHi(B.PackedOcclusionSH0.z),
+		DynamicWindUnpackLo(B.PackedOcclusionSH0.w), DynamicWindUnpackHi(B.PackedOcclusionSH0.w));
+	A.OcclusionSH8 = DynamicWindUnpackLo(B.PackedOcclusionSH1.x);
+	return A;
+}
+
+float EvaluateProjectedAreaShape(FDynamicWindBoneAero A, float3 UnitDirection)
+{
+	const float3 D = UnitDirection;
+	const float Quadratic =
+		  D.x * D.x * A.TensorDiagonal.x
+		+ D.y * D.y * A.TensorDiagonal.y
+		+ D.z * D.z * A.TensorDiagonal.z
+		+ 2.0f * (D.x * D.y * A.TensorOffDiagonal.x + D.x * D.z * A.TensorOffDiagonal.y + D.y * D.z * A.TensorOffDiagonal.z);
+
+	return sqrt(max(Quadratic, 0.0f));
+}
+
+float3 EvaluateDirectionalCenterOfPressure(FDynamicWindBoneAero A, float3 UnitDirection)
+{
+	const float3 W   = UnitDirection * UnitDirection * A.TensorDiagonal;
+	const float  Sum = W.x + W.y + W.z;
+	return (A.CoPX * W.x + A.CoPY * W.y + A.CoPZ * W.z) / max(Sum, 1e-6f);
+}
+
 // State buffer pack/unpack helpers ===========================================================
 
 uint2 PackHalf3(float3 V)
@@ -473,8 +615,6 @@ float3 UnpackHalf3(uint2 Packed)
 
 uint2 PackUnitQuat(float4 Q)
 {
-	// Canonicalize w >= 0 for stable half-precision round-trip. Q and -Q represent
-	// the same rotation; choose the one with non-negative w.
 	if (Q.w < 0.0f) Q = -Q;
 	return uint2(f32tof16(Q.x) | (f32tof16(Q.y) << 16), f32tof16(Q.z) | (f32tof16(Q.w) << 16));
 }

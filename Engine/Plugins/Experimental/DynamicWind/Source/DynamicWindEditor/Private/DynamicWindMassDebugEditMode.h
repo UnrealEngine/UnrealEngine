@@ -69,6 +69,14 @@ struct FDynamicWindMassViewerState
 	 *  sqrt(A/pi). Drawn at world scale, facing along the bone axis. */
 	bool bShowDragAreaDisc = false;
 
+	/** Draw the three bind-space SGGX function slices at the directional center of pressure. */
+	bool bShowDirectionalAreaFunction = false;
+
+	/** Draw baked directional transmittance as heat-coloured slice rings: blue where the bone is
+	 *  sheltered from that direction, red where it is exposed. Radius is fixed, so only colour varies --
+	 *  a shape here would be read as area, which this is not. */
+	bool bShowDirectionalOcclusion = false;
+
 	/** Draw the bone's measured cross-section as a ring in its own section plane, at true geometric
 	 *  scale so it can be compared against the mesh silhouette. */
 	bool bShowSectionRing = false;

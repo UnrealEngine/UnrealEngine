@@ -10,6 +10,7 @@
 
 StructuredBuffer<FDynamicWindSkeletonData>      SkeletonBuffer;
 ByteAddressBuffer                               BoneDataBuffer;
+ByteAddressBuffer                               DirectionalBoneDataBuffer;
 FCompressedBoneTransformRWBuffer                TransformBuffer;
 Texture2D<float4>                               WindTexture;
 SamplerState                                    WindSampler;
@@ -61,6 +62,7 @@ float  LogFlutterFrequencyRange;   // precomputed log2(End/Start): geometric (lo
 float  FlutterAmplitudeScaleStart; // intensity multiplier on the shedding force at/below WindRampStart.
 float  LogFlutterAmplitudeRange;   // precomputed log2(End/Start): geometric (log) amplitude ramp.
 uint   FlutterDebugIsolate;        // debug: 1 = output flutter (mode H) only, suppress sway; 2 = sway only.
+float  TorsionRigiditySqrtScale;   // sqrt(GJ/EI). 0 disables twist (bending params applied to all three axes).
 float  FadeStagger;                // binary trunk/branch fade duration split.
 uint   NumBones;
 uint   TrackHeaderBaseIndex;
@@ -161,6 +163,11 @@ uint   TrackHeaderBaseIndex;
 uint GetBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
 {
 	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindBoneData));
+}
+
+uint GetDirectionalBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
+{
+	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindBoneDirectionalData));
 }
 
 float RemapValue(float Value, float InLow, float InHigh, float OutLow, float OutHigh)
@@ -317,9 +324,8 @@ FQuat EvaluateCardinalBoneRotation(
 	else // Branches
 	{
 		const float DistanceFromOrigin = distance(BoneData.BindPosePosition, float3(0.0f, 0.0f, 0.0f));
-		// Sentinel 255 (INDEX_NONE) treated as 0 for blending.
 		const uint  RawSimGroup  = GetBoneSimulationGroupIndex(BoneData);
-		const uint  SimGroup     = (RawSimGroup == 0xFFu) ? 0u : RawSimGroup;
+		const uint  SimGroup     = (RawSimGroup == DYNAMIC_WIND_INVALID_SIMULATION_GROUP_INDEX) ? 0u : RawSimGroup;
 		const float BlendByGroup = float(SimGroup) / float(MaxSimulationGroupIndex + 1);
 		const float TrunkBlend = (float)bIsTrunkBone;
 
@@ -415,6 +421,10 @@ void ClosestPointsBetweenSegments(
 }
 
 
+// Headroom below MaxBendAngle for the soft-limited equilibrium, so the oscillator can overshoot its
+// target without the recombined state meeting the hard clamp.
+static const float EquilibriumSoftLimitScale = 0.9f;
+
 // Soft-limit a vector magnitude. NewMag = Limit * tanh(Mag / Limit) — saturates smoothly at Limit.
 float3 SoftLimitMagnitude(float3 V, float Limit)
 {
@@ -470,6 +480,24 @@ FOscillatorParams MakeSwayOscillator(FDynamicWindBoneData B, bool bHardClamp)
 	return P;
 }
 
+FOscillatorParams MakeTwistOscillator(FOscillatorParams Bend, float SqrtInertiaRatio, float SqrtRigidityScale, float Dt)
+{
+	const float SafeSqrtRatio    = max(SqrtInertiaRatio, 1e-3f);
+	const float SafeSqrtRigidity = max(SqrtRigidityScale, 1e-4f);
+	const float MaxOmega         = (0.25f * PI) / max(Dt, 1e-4f);
+
+	FOscillatorParams P;
+	P.InvInertia                 = Bend.InvInertia / (SafeSqrtRatio * SafeSqrtRatio);
+	P.InverseEquilibriumRigidity = Bend.InverseEquilibriumRigidity / (SafeSqrtRigidity * SafeSqrtRigidity);
+	P.Omega                      = min(Bend.Omega * SafeSqrtRigidity / SafeSqrtRatio, MaxOmega);
+	P.Zeta                       = saturate(Bend.Zeta / (SafeSqrtRigidity * SafeSqrtRatio));
+	P.ZetaOmega                  = P.Zeta * P.Omega;
+	P.OmegaD                     = P.Omega * sqrt(max(1.0f - P.Zeta * P.Zeta, 1e-8f));
+	P.MaxBendAngle               = Bend.MaxBendAngle;
+	P.bUseHardBendClamp          = Bend.bUseHardBendClamp;
+	return P;
+}
+
 FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult, float MaxBendMult)
 {
 	// The multiplier reaches here straight from per-group bone data, which can author it at zero.
@@ -485,6 +513,21 @@ FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult, 
 	P.MaxBendAngle = Sway.MaxBendAngle * MaxBendMult;
 	P.bUseHardBendClamp = 0u;
 	return P;
+}
+
+void IntegrateOscillatorCore(inout float3 BendDir, inout float3 BendVel, float3 EquilibriumBend, FOscillatorParams P, float Dt)
+{
+	if (Dt > 0.0f && P.Omega > 1e-4f)
+	{
+		const float ExpDecay = exp(-P.ZetaOmega * Dt);
+		float SinTerm, CosTerm;
+		sincos(P.OmegaD * Dt, SinTerm, CosTerm);
+
+		const float3 A = BendDir - EquilibriumBend;
+		const float3 B = (BendVel + P.ZetaOmega * A) / P.OmegaD;
+		BendDir = EquilibriumBend + ExpDecay * (A * CosTerm + B * SinTerm);
+		BendVel = -P.ZetaOmega * (BendDir - EquilibriumBend) + P.OmegaD * ExpDecay * (B * CosTerm - A * SinTerm);
+	}
 }
 
 void IntegrateOscillator(inout float3 BendDir, inout float3 BendVel, float3 ExternalTorque, FOscillatorParams P, float Dt)
@@ -503,13 +546,10 @@ void IntegrateOscillator(inout float3 BendDir, inout float3 BendVel, float3 Exte
 		float3 EquilibriumBend = ExternalTorque * P.InverseEquilibriumRigidity;
 		if (!bHardClamp)
 		{
-			EquilibriumBend = SoftLimitMagnitude(EquilibriumBend, P.MaxBendAngle * 0.9f);
+			EquilibriumBend = SoftLimitMagnitude(EquilibriumBend, P.MaxBendAngle * EquilibriumSoftLimitScale);
 		}
 
-		const float3 A = BendDir - EquilibriumBend;
-		const float3 B = (BendVel + P.ZetaOmega * A) / P.OmegaD;
-		BendDir = EquilibriumBend + ExpDecay * (A * CosTerm + B * SinTerm);
-		BendVel = -P.ZetaOmega * (BendDir - EquilibriumBend) + P.OmegaD * ExpDecay * (B * CosTerm - A * SinTerm);
+		IntegrateOscillatorCore(BendDir, BendVel, EquilibriumBend, P, Dt);
 	}
 
 	if (bHardClamp)
@@ -566,6 +606,7 @@ float ComputeSpatialClumpPhase(float3 BindPosePosition)
 
 FWindTorque ComputeWindFieldTorque(
 	FDynamicWindBoneData BoneData,
+	FDynamicWindBoneAero Aero,
 	float3 BoneForwardCurrent,
 	float3 BoneGlobalPos,
 	float3 ParentGlobalPos,
@@ -613,34 +654,52 @@ FWindTorque ComputeWindFieldTorque(
 	const float3 ApparentWindVel = WindVel - BoneVel;
 	const float  RelSpeed = length(ApparentWindVel);
 
-	float3 DragForceVec = float3(0, 0, 0);
-	float3 LiftForceVec = float3(0, 0, 0);
+	FWindTorque Out;
+	Out.Drag            = float3(0, 0, 0);
+	Out.ShedAmp         = float3(0, 0, 0);
+	Out.ShedEnergy      = 0.0f;
+	Out.DynamicPressure = 0.5f * AirDensity * RelSpeed * RelSpeed;
+
 	if (RelSpeed > 1e-3f)
 	{
 		const float3 ApparentWindDir = ApparentWindVel / RelSpeed;
-		const float CosTheta = abs(dot(BoneForwardCurrent, ApparentWindDir));
-		const float ProjFactor = sqrt(saturate(1.0f - CosTheta * CosTheta));
-		const float DynamicPressure = 0.5f * AirDensity * RelSpeed * RelSpeed;
 
-		DragForceVec = ApparentWindDir * (DynamicPressure * DragArea * DragCoeff * ProjFactor);
+#if DYNAMIC_WIND_DIRECTIONAL_TORSION
+		const float3 LocalWindDir = QuatRotateVector(QuatConjugate(BoneGlobalRot), ApparentWindDir);
+		const float  OpticalDepth = EvaluateOcclusionOpticalDepthSH(Aero.OcclusionSH0, Aero.OcclusionSH1, Aero.OcclusionSH8, ApparentWindDir);
+		const float  Transmittance = exp(-OpticalDepth);
+		const float  PhysicalArea  = DragArea * Aero.PhysicalAreaRatio;
+		const float  ProjFactor    = EvaluateProjectedAreaShape(Aero, LocalWindDir) * Transmittance;
+		const float3 LocalCoP      = EvaluateDirectionalCenterOfPressure(Aero, LocalWindDir);
+#else
+		const float  CosTheta        = abs(dot(BoneForwardCurrent, ApparentWindDir));
+		const float  ProjFactor      = sqrt(saturate(1.0f - CosTheta * CosTheta));
+		const float3 LocalCoP        = GetBoneCenterOfPressureOffset(BoneData);
+#endif
 
+#if DYNAMIC_WIND_DIRECTIONAL_TORSION
+		const float ForceArea = PhysicalArea;
+#else
+		const float ForceArea = DragArea;
+#endif
+
+		const float3 DragForceVec = ApparentWindDir * (Out.DynamicPressure * ForceArea * DragCoeff * ProjFactor);
+
+		float3 LiftForceVec = float3(0, 0, 0);
 		if (SheddingCoeff > 0.0f)
 		{
 			const float3 LateralAxis = SafeNormalize(cross(ApparentWindDir, BoneForwardCurrent), AnyPerpendicular(ApparentWindDir));
-			const float LiftMag = SheddingCoeff * DynamicPressure * DragArea * ProjFactor;
-			LiftForceVec = LateralAxis * LiftMag;
+			LiftForceVec = LateralAxis * (SheddingCoeff * Out.DynamicPressure * ForceArea * ProjFactor);
 		}
+
+		const float3 ForcePoint = BoneGlobalPos + QuatRotateVector(BoneGlobalRot, LocalCoP);
+		const float3 Lever      = (ForcePoint - ParentGlobalPos) * 0.01f;
+
+		Out.Drag       = cross(Lever, DragForceVec);
+		Out.ShedAmp    = cross(Lever, LiftForceVec);
+		Out.ShedEnergy = length(Out.ShedAmp);
 	}
 
-	const float3 RotatedCoP = QuatRotateVector(BoneGlobalRot, GetBoneCenterOfPressureOffset(BoneData));
-	const float3 ForcePoint = BoneGlobalPos + RotatedCoP;
-	const float3 Lever      = (ForcePoint - ParentGlobalPos) * 0.01f;
-
-	FWindTorque Out;
-	Out.Drag            = cross(Lever, DragForceVec);
-	Out.ShedAmp         = cross(Lever, LiftForceVec);
-	Out.ShedEnergy      = length(Out.ShedAmp);
-	Out.DynamicPressure = 0.5f * AirDensity * RelSpeed * RelSpeed;
 	return Out;
 }
 
@@ -661,6 +720,7 @@ void AddExternalVolumeTorque(
 	float3 InstanceAxisX,
 	float3 InstanceAxisY,
 	float3 InstanceAxisZ,
+	FDynamicWindBoneAero Aero,
 	inout float3 DragTorque,
 	inout float3 ShedAmpAccum,
 	inout float  ShedEnergySum,
@@ -684,7 +744,7 @@ void AddExternalVolumeTorque(
 		dot(VolumeVelocityWS, InstanceAxisZ));
 
 	const FWindTorque T = ComputeWindFieldTorque(
-		BoneData, BoneForwardCurrent,
+		BoneData, Aero, BoneForwardCurrent,
 		BoneGlobalPos, ParentGlobalPos,
 		BoneGlobalRot, SkeletonBoneIndex,
 		VolumeVelocity, BoneVel, 0.0f, SpatialClumpPhase);
@@ -699,6 +759,7 @@ void AddExternalVolumeTorque(
 
 FWindTorque AccumulateExternalTorque(
 	FDynamicWindBoneData BoneData,
+	FDynamicWindBoneAero Aero,
 	float3 BoneGlobalPos,
 	float3 ParentGlobalPos,
 	FQuat  BoneGlobalRot,
@@ -744,7 +805,7 @@ FWindTorque AccumulateExternalTorque(
 			AddExternalVolumeTorque( \
 				VolumeTexture, VolumeIndex, BoneData, BoneForwardCurrent, BoneWorldPos, \
 				BoneGlobalPos, ParentGlobalPos, BoneGlobalRot, SkeletonBoneIndex, BoneVel, SpatialClumpPhase, \
-				InstanceAxisX, InstanceAxisY, InstanceAxisZ, \
+				InstanceAxisX, InstanceAxisY, InstanceAxisZ, Aero, \
 				DragTorque, ShedAmpAccum, ShedEnergySum, SumDynamicPressure)
 
 		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(0u, ExternalVolumeTextures_0);
@@ -775,7 +836,7 @@ FWindTorque AccumulateExternalTorque(
 		const float3 GlobalWindVel = GlobalWindDir_Local * WindSpeed;
 		const float GlobalSeed = float(DirectionalityIndex) * 7.391f;
 		const FWindTorque T = ComputeWindFieldTorque(
-			BoneData, BoneForwardCurrent,
+			BoneData, Aero, BoneForwardCurrent,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, SkeletonBoneIndex,
 			GlobalWindVel, BoneVel, GlobalSeed, SpatialClumpPhase);
@@ -820,7 +881,7 @@ FWindTorque AccumulateExternalTorque(
 		const float ForceSeed = 0;
 
 		const FWindTorque T = ComputeWindFieldTorque(
-			BoneData, BoneForwardCurrent,
+			BoneData, Aero, BoneForwardCurrent,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, SkeletonBoneIndex,
 			ForceWindVel, BoneVel, ForceSeed, SpatialClumpPhase);
@@ -1013,9 +1074,16 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		const FQuat BoneGlobalRot = bUseBindPoseLevers ? QuatIdentity() : UnpackUnitQuat(PrevWorld.PackedPrevGlobalRot);
 
 		const float SpatialClumpPhase = ComputeSpatialClumpPhase(BoneData.BindPosePosition);
+#if DYNAMIC_WIND_DIRECTIONAL_TORSION
+		const FDynamicWindBoneDirectionalData DirectionalData = DirectionalBoneDataBuffer.Load<FDynamicWindBoneDirectionalData>(GetDirectionalBoneDataAddress(SkeletonData.BoneDataOffset, BoneIndex));
+		const FDynamicWindBoneAero Aero = DecodeBoneAero(DirectionalData);
+#else
+		const FDynamicWindBoneAero Aero = (FDynamicWindBoneAero)0;
+#endif
 
 		const FWindTorque Torque = AccumulateExternalTorque(
 			BoneData,
+			Aero,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, ParentGlobalRot,
 			BoneVelocity,
@@ -1032,7 +1100,63 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// Underdamped, per-bone authored damping. Vortex shedding never folds in here — it drives
 		// the always-on flutter mode below.
 		const FOscillatorParams SwayParams = MakeSwayOscillator(BoneData, bUseHardBendClamp);
-		IntegrateOscillator(BendDir, BendVel, Torque.Drag * WindAmplitude, SwayParams, DeltaTime);
+		const float3 SwayTorque = Torque.Drag * WindAmplitude;
+
+#if DYNAMIC_WIND_DIRECTIONAL_TORSION
+		const float TorsionInertiaSqrtRatio = GetBoneTorsionInertiaSqrtRatio(DirectionalData);
+		const bool  bTorsionEnabled = (TorsionRigiditySqrtScale > 0.0f)
+			&& (TorsionInertiaSqrtRatio > 0.0f)
+			&& (ParentBoneIndex != DYNAMIC_WIND_INVALID_BONE_INDEX);
+
+		if (bTorsionEnabled)
+		{
+			const float3 BoneAxisLocal = SafeNormalize(BoneData.BindPosePosition - ParentBindPos, float3(0.0f, 0.0f, 1.0f));
+
+			float3 AxialDir = BoneAxisLocal * dot(BendDir, BoneAxisLocal);
+			float3 AxialVel = BoneAxisLocal * dot(BendVel, BoneAxisLocal);
+			float3 PerpDir  = BendDir - AxialDir;
+			float3 PerpVel  = BendVel - AxialVel;
+
+			const float3 AxialTorque = BoneAxisLocal * dot(SwayTorque, BoneAxisLocal);
+			const float3 PerpTorque  = SwayTorque - AxialTorque;
+
+			const FOscillatorParams TwistParams = MakeTwistOscillator(
+				SwayParams, TorsionInertiaSqrtRatio, TorsionRigiditySqrtScale, DeltaTime);
+
+			// A magnitude limit is a norm and does not decompose over orthogonal subspaces: limiting each
+			// half against the same budget would admit sqrt(2) times it. Limit the combined equilibrium,
+			// re-split it, and clamp the recombined state once.
+			const bool bJointHardClamp = (SwayParams.bUseHardBendClamp != 0u) || (SwayParams.MaxBendAngle <= 0.01f);
+
+			float3 EquilibriumAxial = AxialTorque * TwistParams.InverseEquilibriumRigidity;
+			float3 EquilibriumPerp  = PerpTorque  * SwayParams.InverseEquilibriumRigidity;
+			if (!bJointHardClamp)
+			{
+				const float3 LimitedEquilibrium = SoftLimitMagnitude(
+					EquilibriumPerp + EquilibriumAxial,
+					SwayParams.MaxBendAngle * EquilibriumSoftLimitScale);
+				EquilibriumAxial = BoneAxisLocal * dot(LimitedEquilibrium, BoneAxisLocal);
+				EquilibriumPerp  = LimitedEquilibrium - EquilibriumAxial;
+			}
+
+			IntegrateOscillatorCore(PerpDir,  PerpVel,  EquilibriumPerp,  SwayParams,  DeltaTime);
+			IntegrateOscillatorCore(AxialDir, AxialVel, EquilibriumAxial, TwistParams, DeltaTime);
+
+			BendDir = PerpDir + AxialDir;
+			BendVel = PerpVel + AxialVel;
+
+			if (bJointHardClamp)
+			{
+				ClampBendMagnitude(BendDir, BendVel, SwayParams.MaxBendAngle);
+			}
+		}
+		else
+		{
+			IntegrateOscillator(BendDir, BendVel, SwayTorque, SwayParams, DeltaTime);
+		}
+#else
+		IntegrateOscillator(BendDir, BendVel, SwayTorque, SwayParams, DeltaTime);
+#endif
 
 		// Mode H — high-frequency flutter: always-on, critically damped, driven by vortex-shedding lift.
 		// Frequency and amplitude ramp Start→End with the direction-agnostic total incident energy across

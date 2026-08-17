@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindMeshAnalyzer.h"
 
 #if WITH_EDITOR
 #include "DynamicWindSkeletalData.h"
 
+#include "Async/ParallelFor.h"
 #include "BoneWeights.h"
 #include "Engine/NaniteAssemblyData.h"
 #include "HAL/IConsoleManager.h"
@@ -14,6 +15,8 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkinWeightsAttributesRef.h"
 #include "StaticMeshAttributes.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindMeshAnalyzer, Log, All);
 
@@ -26,6 +29,22 @@ static TAutoConsoleVariable<bool> CVarLogAssemblySections(
 	TEXT("an origin-dependent artifact, so the net-normal fraction (netN) is logged alongside it: ")
 	TEXT("that is what classification actually keys off, and it is origin-independent. Diagnostic ")
 	TEXT("only, changes no behaviour."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarOcclusionEnable(
+	TEXT("DynamicWind.Bake.OcclusionEnable"),
+	true,
+	TEXT("Run the ray-traced canopy occlusion trace during the bake. When false every bone bakes ")
+	TEXT("fully exposed, which matches behaviour from before the feature existed."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarDumpOcclusionAtlas(
+	TEXT("DynamicWind.Bake.DumpOcclusionAtlas"),
+	false,
+	TEXT("Write a per-bone directional occlusion atlas to Saved/DynamicWind during the bake. Each ")
+	TEXT("bone gets two equirectangular tiles: the raw ray-traced transmission field and its ")
+	TEXT("spherical-harmonic reconstruction, so a bad trace and a bad fit can be told apart. Blue ")
+	TEXT("is sheltered, red is exposed. Diagnostic only, changes no behaviour."),
 	ECVF_Default);
 
 namespace UE::DynamicWind
@@ -47,22 +66,317 @@ namespace
 		return Result;
 	}
 
+	/**
+	 * Per-bone accumulators for the directional-area bake, in component space.
+	 *
+	 * The tensor is sum(TriArea * Normal x Normal), whose quadratic form gives projected area per
+	 * direction. Normal x Normal is invariant to the normal's sign, so a double-sided leaf card needs
+	 * no special case here -- both faces reinforce the same axis. That also makes the tensor immune to
+	 * the mixed winding common in foliage source meshes, unlike the signed-volume integration nearby.
+	 *
+	 * AxisMoment[j] is sum(TriArea * Normal_j^2 * Centroid): the area-weighted centroid seen by wind
+	 * along component axis j, before dividing by that axis's tensor diagonal. Keeping it unnormalised
+	 * lets the subtree pass merge bones by plain addition.
+	 */
+	/**
+	 * One aerodynamic surface triangle in component space, tagged with the bone that owns it and the
+	 * optical depth it presents. The occlusion trace consumes these; nothing else does.
+	 */
+	struct FOccluderTriangle
+	{
+		FVector3f P0;
+		FVector3f P1;
+		FVector3f P2;
+		int32     OwnerBone     = INDEX_NONE;
+		float     OpticalDepth  = 0.0f;
+	};
+
+	/**
+	 * One placement of a unique assembly part. Parts are shared by many instances -- a frond mesh
+	 * appears once but is placed hundreds of times -- so the trace stores the placement rather than a
+	 * transformed copy of the geometry, and expands it only into per-direction scratch.
+	 */
+	struct FOccluderInstance
+	{
+		int32      PartIndex       = INDEX_NONE;
+		int32      OwnerBone       = INDEX_NONE;
+		FMatrix44f PartToComponent = FMatrix44f::Identity;
+	};
+
+	/**
+	 * Flat binary BVH node over a part's own triangles. Built once per UNIQUE part and reused by every
+	 * placement of it, which is the entire point: a frond mesh placed three hundred times is built and
+	 * stored once.
+	 *
+	 * Count == 0 marks an interior node, where LeftOrFirst is the left child (right child is left + 1).
+	 * Count > 0 marks a leaf, where LeftOrFirst indexes into the part's TriOrder array.
+	 */
+	struct FOccluderBVHNode
+	{
+		FVector3f BoundsMin = FVector3f::ZeroVector;
+		FVector3f BoundsMax = FVector3f::ZeroVector;
+		int32     LeftOrFirst = 0;
+		int32     Count = 0;
+	};
+
+	/**
+	 * Unique aerodynamic geometry in its own local space, plus the acceleration structure over it.
+	 * TriangleBone is only populated for geometry whose bone ownership varies per triangle (the base
+	 * skeletal mesh); placed assembly parts take their owner from the placement instead.
+	 */
+	struct FOccluderPart
+	{
+		TArray<FVector3f> P0;
+		TArray<FVector3f> P1;
+		TArray<FVector3f> P2;
+		TArray<float>     Tau;
+		TArray<int32>     TriangleBone;
+		TArray<int32>     TriOrder;
+		TArray<FOccluderBVHNode> Nodes;
+	};
+
+	/**
+	 * Median-split BVH build, filling a node that the CALLER has already allocated. Children are
+	 * allocated as a contiguous pair so the right child is always left + 1, which is what lets
+	 * traversal push both from a single index. Deterministic, so the bake stays reproducible.
+	 */
+	void BuildOccluderBVHNode(FOccluderPart& Part, const TArray<FVector3f>& Centroids, int32 NodeIndex, int32 First, int32 Count)
+	{
+		FVector3f Min(TNumericLimits<float>::Max());
+		FVector3f Max(TNumericLimits<float>::Lowest());
+		for (int32 Index = First; Index < First + Count; ++Index)
+		{
+			const int32 TriIdx = Part.TriOrder[Index];
+			Min = FVector3f::Min(Min, FVector3f::Min(Part.P0[TriIdx], FVector3f::Min(Part.P1[TriIdx], Part.P2[TriIdx])));
+			Max = FVector3f::Max(Max, FVector3f::Max(Part.P0[TriIdx], FVector3f::Max(Part.P1[TriIdx], Part.P2[TriIdx])));
+		}
+		Part.Nodes[NodeIndex].BoundsMin = Min;
+		Part.Nodes[NodeIndex].BoundsMax = Max;
+
+		constexpr int32 MaxTrianglesPerLeaf = 8;
+		if (Count <= MaxTrianglesPerLeaf)
+		{
+			Part.Nodes[NodeIndex].LeftOrFirst = First;
+			Part.Nodes[NodeIndex].Count = Count;
+			return;
+		}
+
+		// Split along whichever axis the geometry spreads furthest across.
+		const FVector3f Extent = Max - Min;
+		const int32 Axis = (Extent.X > Extent.Y)
+			? ((Extent.X > Extent.Z) ? 0 : 2)
+			: ((Extent.Y > Extent.Z) ? 1 : 2);
+
+		// Partition about the spatial midpoint of that axis. Falls back to the object median when the
+		// split puts everything on one side, which happens with coincident or highly clustered
+		// geometry and would otherwise recurse forever.
+		const float SplitPos = 0.5f * (Min[Axis] + Max[Axis]);
+		int32 Left = First;
+		int32 Right = First + Count - 1;
+		while (Left <= Right)
+		{
+			if (Centroids[Part.TriOrder[Left]][Axis] < SplitPos)
+			{
+				++Left;
+			}
+			else
+			{
+				Swap(Part.TriOrder[Left], Part.TriOrder[Right]);
+				--Right;
+			}
+		}
+
+		int32 Mid = Left - First;
+		if (Mid == 0 || Mid == Count)
+		{
+			Mid = Count / 2;
+		}
+
+		const int32 LeftIndex = Part.Nodes.AddDefaulted(2);
+		Part.Nodes[NodeIndex].LeftOrFirst = LeftIndex;
+		Part.Nodes[NodeIndex].Count = 0;
+
+		BuildOccluderBVHNode(Part, Centroids, LeftIndex, First, Mid);
+		BuildOccluderBVHNode(Part, Centroids, LeftIndex + 1, First + Mid, Count - Mid);
+	}
+
+	void BuildOccluderBVH(FOccluderPart& Part)
+	{
+		const int32 NumTriangles = Part.P0.Num();
+		Part.TriOrder.SetNumUninitialized(NumTriangles);
+		for (int32 Index = 0; Index < NumTriangles; ++Index)
+		{
+			Part.TriOrder[Index] = Index;
+		}
+
+		if (NumTriangles == 0)
+		{
+			return;
+		}
+
+		TArray<FVector3f> Centroids;
+		Centroids.SetNumUninitialized(NumTriangles);
+		for (int32 Index = 0; Index < NumTriangles; ++Index)
+		{
+			Centroids[Index] = (Part.P0[Index] + Part.P1[Index] + Part.P2[Index]) / 3.0f;
+		}
+
+		Part.Nodes.Reserve(FMath::Max(1, NumTriangles / 2));
+		Part.Nodes.AddDefaulted(1);
+		BuildOccluderBVHNode(Part, Centroids, 0, 0, NumTriangles);
+	}
+
+	struct FBoneAeroAccumulators
+	{
+		TArray<FVector3f> TensorDiagonal;     // Sxx, Syy, Szz
+		TArray<FVector3f> TensorOffDiagonal;  // Sxy, Sxz, Syz
+		TArray<FVector3f> AxisMoment[3];
+
+		// Raw spatial second moment, sum(area * p (outer) p) in component space. The area tensor answers
+		// which way the cluster FACES; this answers how far it REACHES, which is what an occluder is made
+		// of. Covariance is recovered per bone as Moment/Area - c (outer) c at finalise time.
+		TArray<FVector3d> SpatialMomentDiagonal;
+		TArray<FVector3d> SpatialMomentOffDiagonal;
+
+		void Init(int32 NumBones)
+		{
+			TensorDiagonal.Init(FVector3f::ZeroVector, NumBones);
+			TensorOffDiagonal.Init(FVector3f::ZeroVector, NumBones);
+			AxisMoment[0].Init(FVector3f::ZeroVector, NumBones);
+			AxisMoment[1].Init(FVector3f::ZeroVector, NumBones);
+			AxisMoment[2].Init(FVector3f::ZeroVector, NumBones);
+			SpatialMomentDiagonal.Init(FVector3d::ZeroVector, NumBones);
+			SpatialMomentOffDiagonal.Init(FVector3d::ZeroVector, NumBones);
+		}
+	};
+
+	/**
+	 * Fold one area-weighted normal distribution into a bone. Takes the tensor already built rather
+	 * than a single normal, so assembly sections (whose tensors are conjugated by the node rotation
+	 * before they arrive) and base-mesh triangles can share the accumulation.
+	 */
+	void AccumulateAeroContribution(
+		const int32 OwnerBone,
+		const FVector3f& TensorDiagonal,
+		const FVector3f& TensorOffDiagonal,
+		const FVector3f& CentroidCm,
+		FBoneAeroAccumulators& Aero)
+	{
+		Aero.TensorDiagonal[OwnerBone]    += TensorDiagonal;
+		Aero.TensorOffDiagonal[OwnerBone] += TensorOffDiagonal;
+		Aero.AxisMoment[0][OwnerBone]     += CentroidCm * TensorDiagonal.X;
+		Aero.AxisMoment[1][OwnerBone]     += CentroidCm * TensorDiagonal.Y;
+		Aero.AxisMoment[2][OwnerBone]     += CentroidCm * TensorDiagonal.Z;
+	}
+
+	void AccumulateSpatialMoment(
+		const int32 OwnerBone,
+		const FVector3d& Diagonal,
+		const FVector3d& OffDiagonal,
+		FBoneAeroAccumulators& Aero)
+	{
+		Aero.SpatialMomentDiagonal[OwnerBone]    += Diagonal;
+		Aero.SpatialMomentOffDiagonal[OwnerBone] += OffDiagonal;
+	}
+
 	void IntegrateClusterTriangle(
 		const int32 OwnerBone,
 		const FVector3f& P0, const FVector3f& P1, const FVector3f& P2,
 		TArray<float>& BaseMeshVolumeCm3,
 		TArray<float>& SurfaceAreaCm2,
 		TArray<FVector3f>& MassWeightedSumCm,
-		TArray<FVector3f>& AreaWeightedSumCm)
+		TArray<FVector3f>& AreaWeightedSumCm,
+		FBoneAeroAccumulators& Aero)
 	{
-		const float TriAreaCm2 = FVector3f::CrossProduct(P1 - P0, P2 - P0).Size() * 0.5f;
+		const FVector3f Cross = FVector3f::CrossProduct(P1 - P0, P2 - P0);
+		const float TriAreaCm2 = Cross.Size() * 0.5f;
 		const FVector3f TriCentroid = (P0 + P1 + P2) / 3.0f;
 		SurfaceAreaCm2[OwnerBone]    += TriAreaCm2;
 		AreaWeightedSumCm[OwnerBone] += TriCentroid * TriAreaCm2;
 
+		if (TriAreaCm2 > UE_KINDA_SMALL_NUMBER)
+		{
+			const FVector3f N = Cross / (2.0f * TriAreaCm2);
+			AccumulateAeroContribution(
+				OwnerBone,
+				FVector3f(N.X * N.X, N.Y * N.Y, N.Z * N.Z) * TriAreaCm2,
+				FVector3f(N.X * N.Y, N.X * N.Z, N.Y * N.Z) * TriAreaCm2,
+				TriCentroid,
+				Aero);
+
+			// Exact second moment of a uniformly-sampled triangle about the component origin:
+			// E[p (outer) p] = c (outer) c + (1/12) * sum((p_i - c) (outer) (p_i - c)).
+			const FVector3d C = FVector3d(TriCentroid);
+			const FVector3d D0 = FVector3d(P0) - C;
+			const FVector3d D1 = FVector3d(P1) - C;
+			const FVector3d D2 = FVector3d(P2) - C;
+			const double A = double(TriAreaCm2);
+			AccumulateSpatialMoment(
+				OwnerBone,
+				A * FVector3d(
+					C.X * C.X + (D0.X * D0.X + D1.X * D1.X + D2.X * D2.X) / 12.0,
+					C.Y * C.Y + (D0.Y * D0.Y + D1.Y * D1.Y + D2.Y * D2.Y) / 12.0,
+					C.Z * C.Z + (D0.Z * D0.Z + D1.Z * D1.Z + D2.Z * D2.Z) / 12.0),
+				A * FVector3d(
+					C.X * C.Y + (D0.X * D0.Y + D1.X * D1.Y + D2.X * D2.Y) / 12.0,
+					C.X * C.Z + (D0.X * D0.Z + D1.X * D1.Z + D2.X * D2.Z) / 12.0,
+					C.Y * C.Z + (D0.Y * D0.Z + D1.Y * D1.Z + D2.Y * D2.Z) / 12.0),
+				Aero);
+		}
+
 		const float TetVolumeCm3 = FVector3f::DotProduct(P0, FVector3f::CrossProduct(P1, P2)) / 6.0f;
 		MassWeightedSumCm[OwnerBone] += (P0 + P1 + P2) * (TetVolumeCm3 / 4.0f);
 		BaseMeshVolumeCm3[OwnerBone] += TetVolumeCm3;
+	}
+
+	/**
+	 * Conjugate a symmetric tensor into the space Rotation maps into. Packed as (diagonal,
+	 * off-diagonal) in both directions, since that is how the bake stores it everywhere else.
+	 *
+	 * Two conventions have to line up here, and getting either wrong is silent rather than loud.
+	 *
+	 * FMatrix44f is row-vector: TransformPosition computes v*M, so the linear map in column notation
+	 * is M^T, and a normal maps as n' = M^T n. The tensor is a sum of n (outer) n, so it conjugates as
+	 * S' = M^T S M -- note the transpose lands on the LEFT. Writing the loop the other way round
+	 * yields M S M^T, which for a rotation is conjugation by the inverse: a part yawed +90 degrees
+	 * would have its broadside axis baked at -90. That reads as correct for identity, 180 degree and
+	 * axis-aligned mirrored placements, so it survives casual test content.
+	 *
+	 * Rotation must be scale-free. Area scaling is applied by the caller exactly once; passing a
+	 * matrix that still carries uniform scale s would contribute s^2 here and s^2 again there.
+	 */
+	void RotateSymmetricTensor(
+		const FMatrix44f& Rotation,
+		const FVector3f& InDiagonal,
+		const FVector3f& InOffDiagonal,
+		FVector3f& OutDiagonal,
+		FVector3f& OutOffDiagonal)
+	{
+		const float S[3][3] = {
+			{ InDiagonal.X,    InOffDiagonal.X, InOffDiagonal.Y },
+			{ InOffDiagonal.X, InDiagonal.Y,    InOffDiagonal.Z },
+			{ InOffDiagonal.Y, InOffDiagonal.Z, InDiagonal.Z    }
+		};
+
+		float Result[3][3] = {};
+		for (int32 Row = 0; Row < 3; ++Row)
+		{
+			for (int32 Col = 0; Col < 3; ++Col)
+			{
+				float Sum = 0.0f;
+				for (int32 I = 0; I < 3; ++I)
+				{
+					for (int32 J = 0; J < 3; ++J)
+					{
+						Sum += Rotation.M[I][Row] * S[I][J] * Rotation.M[J][Col];
+					}
+				}
+				Result[Row][Col] = Sum;
+			}
+		}
+
+		OutDiagonal    = FVector3f(Result[0][0], Result[1][1], Result[2][2]);
+		OutOffDiagonal = FVector3f(Result[0][1], Result[0][2], Result[1][2]);
 	}
 }
 
@@ -171,6 +485,19 @@ bool AnalyzeSkeletalMesh(
 	LeafAreaCm2.Init(0.0f, NumBones);
 	LeafAreaWeightedSumCm.Init(FVector3f::ZeroVector, NumBones);
 
+	FBoneAeroAccumulators Aero;
+	Aero.Init(NumBones);
+
+	// Aerodynamic geometry for the occlusion trace, kept INSTANCED. Base mesh triangles are unique so
+	// they are stored directly; assembly parts are shared across many placements, so the part geometry
+	// is stored once in part-local space and each placement is just a transform. Flattening these into
+	// one soup would duplicate every frond mesh per instance, which is the dominant memory cost on a
+	// dense asset.
+	TArray<FOccluderTriangle> BaseOccluderTriangles;
+	TArray<TArray<FOccluderTriangle>> OccluderPartTriangles;   // part-local, indexed by part
+	TArray<FOccluderInstance> OccluderInstances;
+	int32 OcclusionTriangleCount = 0;   // expanded count, for budgeting and logging
+
 	for (FTriangleID TriID : MeshDescription->Triangles().GetElementIDs())
 	{
 		TArrayView<const FVertexInstanceID> VertInstances = MeshDescription->GetTriangleVertexInstances(TriID);
@@ -195,7 +522,13 @@ bool AnalyzeSkeletalMesh(
 		const FVector3f P1 = VertexPositions[V1] - BoneBind;
 		const FVector3f P2 = VertexPositions[V2] - BoneBind;
 
-		IntegrateClusterTriangle(OwnerBone, P0, P1, P2, BaseMeshVolumeCm3, SurfaceAreaCm2, MassWeightedSumCm, AreaWeightedSumCm);
+		IntegrateClusterTriangle(OwnerBone, P0, P1, P2, BaseMeshVolumeCm3, SurfaceAreaCm2, MassWeightedSumCm, AreaWeightedSumCm, Aero);
+
+		// The occlusion trace works in absolute component space, so collect before the bone-relative
+		// shift above. Base skeletal geometry is the trunk and branch tubes: solid.
+		BaseOccluderTriangles.Add(FOccluderTriangle{
+			VertexPositions[V0], VertexPositions[V1], VertexPositions[V2],
+			OwnerBone, Settings.WoodOpticalDepth });
 	}
 
 	// Snapshot before assembly area folds in, so base-mesh-only volume is gated against base-mesh-only area.
@@ -250,11 +583,16 @@ bool AnalyzeSkeletalMesh(
 			// Leaf sections are open cards: area only, since their signed volume is meaningless.
 			double    LeafAreaCm2             = 0.0;
 			FVector3d LeafAreaFirstMomentCm   = FVector3d::ZeroVector;
+			FVector3d TensorDiagonal          = FVector3d::ZeroVector;
+			FVector3d TensorOffDiagonal       = FVector3d::ZeroVector;
+			FVector3d SpatialMomentDiagonal   = FVector3d::ZeroVector;
+			FVector3d SpatialMomentOffDiagonal = FVector3d::ZeroVector;
 		};
 
 		// Precompute each unique part's aggregate a single time.
 		TArray<FPartAggregate> PartAggregates;
 		PartAggregates.SetNum(AssemblySnapshot->Parts.Num());
+		OccluderPartTriangles.SetNum(AssemblySnapshot->Parts.Num());
 
 		for (int32 PartIdx = 0; PartIdx < AssemblySnapshot->Parts.Num(); ++PartIdx)
 		{
@@ -277,9 +615,14 @@ bool AnalyzeSkeletalMesh(
 				double    AreaCm2           = 0.0;
 				FVector3d AreaFirstMomentCm = FVector3d::ZeroVector;
 				FVector3d NetNormalCm2      = FVector3d::ZeroVector;
+				// Area tensor in PART-local space; the node loop conjugates it into component space.
+				FVector3d TensorDiagonal    = FVector3d::ZeroVector;
+				FVector3d TensorOffDiagonal = FVector3d::ZeroVector;
 				double    VolumeCm3         = 0.0;
 				FVector3d VolFirstMomentCm  = FVector3d::ZeroVector;
 				FVector3d CentroidCm        = FVector3d::ZeroVector;
+				FVector3d SpatialMomentDiagonal;
+				FVector3d SpatialMomentOffDiagonal;
 				bool      bTrusted          = false;
 				bool      bWood             = false;
 			};
@@ -308,6 +651,26 @@ bool AnalyzeSkeletalMesh(
 				Section.AreaCm2           += TriAreaCm2;
 				Section.AreaFirstMomentCm += FVector3d((P0 + P1 + P2) / 3.0f) * TriAreaCm2;
 				Section.NetNormalCm2      += FVector3d(Cross) * 0.5;
+
+				if (TriAreaCm2 > UE_KINDA_SMALL_NUMBER)
+				{
+					const FVector3d N = FVector3d(Cross) / (2.0 * TriAreaCm2);
+					Section.TensorDiagonal    += FVector3d(N.X * N.X, N.Y * N.Y, N.Z * N.Z) * TriAreaCm2;
+					Section.TensorOffDiagonal += FVector3d(N.X * N.Y, N.X * N.Z, N.Y * N.Z) * TriAreaCm2;
+
+					const FVector3d C  = FVector3d((P0 + P1 + P2) / 3.0f);
+					const FVector3d D0 = FVector3d(P0) - C;
+					const FVector3d D1 = FVector3d(P1) - C;
+					const FVector3d D2 = FVector3d(P2) - C;
+					Section.SpatialMomentDiagonal += TriAreaCm2 * FVector3d(
+						C.X * C.X + (D0.X * D0.X + D1.X * D1.X + D2.X * D2.X) / 12.0,
+						C.Y * C.Y + (D0.Y * D0.Y + D1.Y * D1.Y + D2.Y * D2.Y) / 12.0,
+						C.Z * C.Z + (D0.Z * D0.Z + D1.Z * D1.Z + D2.Z * D2.Z) / 12.0);
+					Section.SpatialMomentOffDiagonal += TriAreaCm2 * FVector3d(
+						C.X * C.Y + (D0.X * D0.Y + D1.X * D1.Y + D2.X * D2.Y) / 12.0,
+						C.X * C.Z + (D0.X * D0.Z + D1.X * D1.Z + D2.X * D2.Z) / 12.0,
+						C.Y * C.Z + (D0.Y * D0.Z + D1.Y * D1.Z + D2.Y * D2.Z) / 12.0);
+				}
 			}
 
 			for (FSectionGeometry& Section : Sections)
@@ -412,6 +775,10 @@ bool AnalyzeSkeletalMesh(
 				if (Section.bWood)
 				{
 					Agg.WoodAreaCm2           += Section.AreaCm2;
+					Agg.TensorDiagonal       += Section.TensorDiagonal;
+					Agg.SpatialMomentDiagonal    += Section.SpatialMomentDiagonal;
+					Agg.SpatialMomentOffDiagonal += Section.SpatialMomentOffDiagonal;
+					Agg.TensorOffDiagonal    += Section.TensorOffDiagonal;
 					Agg.WoodAreaFirstMomentCm += Section.CentroidCm * Section.AreaCm2;
 
 					// Moments are centroid-relative, so shift the volume centroid back to part-local space.
@@ -428,8 +795,31 @@ bool AnalyzeSkeletalMesh(
 				else
 				{
 					Agg.LeafAreaCm2           += Section.AreaCm2;
+					Agg.TensorDiagonal       += Section.TensorDiagonal;
+					Agg.SpatialMomentDiagonal    += Section.SpatialMomentDiagonal;
+					Agg.SpatialMomentOffDiagonal += Section.SpatialMomentOffDiagonal;
+					Agg.TensorOffDiagonal    += Section.TensorOffDiagonal;
 					Agg.LeafAreaFirstMomentCm += Section.CentroidCm * Section.AreaCm2;
 				}
+			}
+
+			// Cache the part's triangles with their resolved optical depth. Section classification is
+			// only in scope here, and the node loop below needs it once per placement.
+			for (FTriangleID TriID : PartMeshDescription.Triangles().GetElementIDs())
+			{
+				const int32 SectionIdx = PartMeshDescription.GetTrianglePolygonGroup(TriID).GetValue();
+				if (!Sections.IsValidIndex(SectionIdx))
+				{
+					continue;
+				}
+
+				TArrayView<const FVertexInstanceID> VertInstances = PartMeshDescription.GetTriangleVertexInstances(TriID);
+				OccluderPartTriangles[PartIdx].Add(FOccluderTriangle{
+					PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[0])],
+					PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[1])],
+					PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[2])],
+					INDEX_NONE,
+					Sections[SectionIdx].bWood ? Settings.WoodOpticalDepth : Settings.LeafOpticalDepth });
 			}
 		}
 
@@ -447,6 +837,9 @@ bool AnalyzeSkeletalMesh(
 
 			const int32 OwnerBone = Node.OwnerBoneIndex;
 			const FVector3f BoneBind = BindPosCS[OwnerBone];
+
+			// Record the placement; the geometry itself stays shared.
+			OccluderInstances.Add(FOccluderInstance{ Node.PartIndex, OwnerBone, Node.PartToComponent });
 			const FMatrix44f& PartToComponent = Node.PartToComponent;
 
 			// Uniform scale s gives det = s^3, so area (s^2) scales by det^(2/3); |det| covers mirroring.
@@ -458,6 +851,77 @@ bool AnalyzeSkeletalMesh(
 			const float VolumeScale = FMath::Abs(DetL);
 
 			const FPartAggregate& Agg = PartAggregates[Node.PartIndex];
+
+			// Assembly placements are rigid or uniform-scale. Strip the uniform scale before tensor
+			// conjugation; the area scale below is the sole s^2 factor.
+			FMatrix44f RotationOnly = PartToComponent;
+			for (int32 Row = 0; Row < 3; ++Row)
+			{
+				const float RowLength = FMath::Sqrt(
+					RotationOnly.M[Row][0] * RotationOnly.M[Row][0]
+					+ RotationOnly.M[Row][1] * RotationOnly.M[Row][1]
+					+ RotationOnly.M[Row][2] * RotationOnly.M[Row][2]);
+				if (RowLength > UE_KINDA_SMALL_NUMBER)
+				{
+					const float InvRowLength = 1.0f / RowLength;
+					RotationOnly.M[Row][0] *= InvRowLength;
+					RotationOnly.M[Row][1] *= InvRowLength;
+					RotationOnly.M[Row][2] *= InvRowLength;
+				}
+			}
+
+			FVector3f RotatedDiagonal;
+			FVector3f RotatedOffDiagonal;
+			RotateSymmetricTensor(
+				RotationOnly,
+				FVector3f(Agg.TensorDiagonal),
+				FVector3f(Agg.TensorOffDiagonal),
+				RotatedDiagonal,
+				RotatedOffDiagonal);
+			Aero.TensorDiagonal[OwnerBone] += RotatedDiagonal * AreaScale;
+			Aero.TensorOffDiagonal[OwnerBone] += RotatedOffDiagonal * AreaScale;
+
+			// The spatial moment transforms differently from the normal tensor: it is built from
+			// POSITIONS, so it takes the full placement -- rotation, scale and translation -- not the
+			// scale-stripped rotation. M' = A^T M A + c (outer) t + t (outer) c + Area * t (outer) t,
+			// with A the linear part in column convention (row-vector matrix transposed) and t the
+			// node's translation. Area scales by AreaScale as everywhere else.
+			{
+				const double InstanceAreaCm2 = (Agg.WoodAreaCm2 + Agg.LeafAreaCm2) * double(AreaScale);
+				const FVector3d T = FVector3d(PartToComponent.TransformPosition(FVector3f::ZeroVector));
+				const FVector3d FirstMoment = FVector3d(PartToComponent.TransformVector(
+					FVector3f(Agg.WoodAreaFirstMomentCm + Agg.LeafAreaFirstMomentCm))) * double(AreaScale);
+
+				FVector3f RotatedSpatialDiag;
+				FVector3f RotatedSpatialOff;
+				RotateSymmetricTensor(
+					PartToComponent,
+					FVector3f(Agg.SpatialMomentDiagonal),
+					FVector3f(Agg.SpatialMomentOffDiagonal),
+					RotatedSpatialDiag,
+					RotatedSpatialOff);
+
+				const FVector3d LinearMoment = FVector3d(RotatedSpatialDiag) * double(AreaScale);
+				const FVector3d LinearMomentOff = FVector3d(RotatedSpatialOff) * double(AreaScale);
+
+				Aero.SpatialMomentDiagonal[OwnerBone] += LinearMoment + FVector3d(
+					2.0 * FirstMoment.X * T.X + InstanceAreaCm2 * T.X * T.X,
+					2.0 * FirstMoment.Y * T.Y + InstanceAreaCm2 * T.Y * T.Y,
+					2.0 * FirstMoment.Z * T.Z + InstanceAreaCm2 * T.Z * T.Z);
+				Aero.SpatialMomentOffDiagonal[OwnerBone] += LinearMomentOff + FVector3d(
+					FirstMoment.X * T.Y + FirstMoment.Y * T.X + InstanceAreaCm2 * T.X * T.Y,
+					FirstMoment.X * T.Z + FirstMoment.Z * T.X + InstanceAreaCm2 * T.X * T.Z,
+					FirstMoment.Y * T.Z + FirstMoment.Z * T.Y + InstanceAreaCm2 * T.Y * T.Z);
+			}
+			const FVector3f PartCentroid = PartToComponent.TransformPosition(
+				FVector3f(Agg.LeafAreaFirstMomentCm + Agg.WoodAreaFirstMomentCm)
+				/ FMath::Max(static_cast<float>(Agg.LeafAreaCm2 + Agg.WoodAreaCm2), 1.0e-6f)) - BoneBind;
+			// The compact axis-CoP representation stores one centroid per part instance. A rotated
+			// part's full off-diagonal first moment would require a larger directional moment tensor;
+			// this part centroid is the deliberate phase-one approximation.
+			Aero.AxisMoment[0][OwnerBone] += PartCentroid * RotatedDiagonal.X * AreaScale;
+			Aero.AxisMoment[1][OwnerBone] += PartCentroid * RotatedDiagonal.Y * AreaScale;
+			Aero.AxisMoment[2][OwnerBone] += PartCentroid * RotatedDiagonal.Z * AreaScale;
 
 			if (Agg.WoodAreaCm2 > UE_KINDA_SMALL_NUMBER)
 			{
@@ -529,7 +993,17 @@ bool AnalyzeSkeletalMesh(
 		const float TotalAreaM2  = SurfaceAreaCm2[BoneIdx] * 1.0e-4f;
 		const float LeafAreaM2   = LeafAreaCm2[BoneIdx] * 1.0e-4f;
 
-		Bone.DragArea = TotalAreaM2 * Settings.SurfaceToProjectedAreaScale;
+		// Apply the physical-area correction and direction-independent self-shadowing attenuation. Leaf
+		// cards are commonly represented by two coincident back faces, so only LeafDoubleSidedFactor of
+		// their integrated area contributes to loading. Keep this scalar outside the tensor, which supplies
+		// the directional variation.
+		const float PhysicalAreaM2 =
+			(TotalAreaM2 - LeafAreaM2) + LeafAreaM2 * Settings.LeafDoubleSidedFactor;
+		const float EffectiveAerodynamicAreaM2 = PhysicalAreaM2 * Settings.SelfOcclusionScale;
+		Bone.DragArea = EffectiveAerodynamicAreaM2;
+		Bone.DirectionalPhysicalAreaRatio = (EffectiveAerodynamicAreaM2 > UE_KINDA_SMALL_NUMBER)
+			? PhysicalAreaM2 / EffectiveAerodynamicAreaM2
+			: 1.0f;
 
 		const float WoodMass = Settings.Density * WoodVolumeM3;
 		const float LeafMass = Settings.LeafArealDensity * LeafAreaM2;
@@ -576,7 +1050,734 @@ bool AnalyzeSkeletalMesh(
 		Bone.Mass = FMath::Max(GeometryMassKg, MinMassKg);
 
 		Bone.CrossSectionRadius = FMath::Sqrt((BaseWoodVolCm3 * 1.0e-6f) / (UE_PI * Bone.LengthInMeters));
+
+		Bone.DirectionalArea.TensorDiagonal = Aero.TensorDiagonal[BoneIdx];
+		Bone.DirectionalArea.TensorOffDiagonal = Aero.TensorOffDiagonal[BoneIdx];
+		const FVector3f TensorDiag = Bone.DirectionalArea.TensorDiagonal;
+		Bone.DirectionalArea.AxisCenterOfPressureX = (TensorDiag.X > UE_KINDA_SMALL_NUMBER) ? Aero.AxisMoment[0][BoneIdx] / TensorDiag.X : Bone.CenterOfPressureOffset;
+		Bone.DirectionalArea.AxisCenterOfPressureY = (TensorDiag.Y > UE_KINDA_SMALL_NUMBER) ? Aero.AxisMoment[1][BoneIdx] / TensorDiag.Y : Bone.CenterOfPressureOffset;
+		Bone.DirectionalArea.AxisCenterOfPressureZ = (TensorDiag.Z > UE_KINDA_SMALL_NUMBER) ? Aero.AxisMoment[2][BoneIdx] / TensorDiag.Z : Bone.CenterOfPressureOffset;
 	}
+
+	// Trace canopy transmission with shared part BVHs and instance transforms.
+	TArray<float> OcclusionTauSamples;   // [Bone * NumDirections + Direction], retained for the atlas dump
+	TArray<double> OcclusionInterceptedArea;
+	TArray<double> OcclusionUnshieldedArea;
+	TArray<FVector3f> OcclusionDirections;
+	{
+		const int32 NumDirections = FMath::Max(Settings.OcclusionDirectionCount, 1);
+
+		OcclusionDirections.Reserve(NumDirections);
+		const float GoldenAngle = 2.0f * UE_PI * (1.0f - 1.0f / 1.6180339887498949f);
+		for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+		{
+			const float Z   = 1.0f - 2.0f * (DirIdx + 0.5f) / float(NumDirections);
+			const float R   = FMath::Sqrt(FMath::Max(1.0f - Z * Z, 0.0f));
+			const float Phi = DirIdx * GoldenAngle;
+			OcclusionDirections.Add(FVector3f(R * FMath::Cos(Phi), R * FMath::Sin(Phi), Z));
+		}
+
+		OcclusionTauSamples.Init(0.0f, NumBones * NumDirections);
+		OcclusionInterceptedArea.Init(0.0, NumBones * NumDirections);
+		OcclusionUnshieldedArea.Init(0.0, NumBones * NumDirections);
+
+		TArray<FOccluderPart> Parts;
+		Parts.SetNum(1 + OccluderPartTriangles.Num());
+
+		auto FillPart = [](FOccluderPart& Part, const TArray<FOccluderTriangle>& Source, bool bPerTriangleBone)
+		{
+			const int32 Count = Source.Num();
+			Part.P0.SetNumUninitialized(Count);
+			Part.P1.SetNumUninitialized(Count);
+			Part.P2.SetNumUninitialized(Count);
+			Part.Tau.SetNumUninitialized(Count);
+			if (bPerTriangleBone)
+			{
+				Part.TriangleBone.SetNumUninitialized(Count);
+			}
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Part.P0[Index]  = Source[Index].P0;
+				Part.P1[Index]  = Source[Index].P1;
+				Part.P2[Index]  = Source[Index].P2;
+				Part.Tau[Index] = Source[Index].OpticalDepth;
+				if (bPerTriangleBone)
+				{
+					Part.TriangleBone[Index] = Source[Index].OwnerBone;
+				}
+			}
+			BuildOccluderBVH(Part);
+		};
+
+		FillPart(Parts[0], BaseOccluderTriangles, /*bPerTriangleBone*/ true);
+		for (int32 PartIdx = 0; PartIdx < OccluderPartTriangles.Num(); ++PartIdx)
+		{
+			FillPart(Parts[PartIdx + 1], OccluderPartTriangles[PartIdx], /*bPerTriangleBone*/ false);
+		}
+
+		struct FTraceInstance
+		{
+			int32      PartIndex = 0;
+			int32      OwnerBone = INDEX_NONE;   // INDEX_NONE means the part carries per-triangle bones
+			FMatrix44f ComponentToPart = FMatrix44f::Identity;
+			FVector3f  BoundsMin = FVector3f::ZeroVector;
+			FVector3f  BoundsMax = FVector3f::ZeroVector;
+		};
+
+		TArray<FTraceInstance> Instances;
+		Instances.Reserve(OccluderInstances.Num() + 1);
+
+		auto AddInstance = [&Parts, &Instances](int32 PartIndex, int32 OwnerBone, const FMatrix44f& PartToComponent)
+		{
+			const FOccluderPart& Part = Parts[PartIndex];
+			if (Part.Nodes.Num() == 0)
+			{
+				return;
+			}
+
+			const FVector3f LocalMin = Part.Nodes[0].BoundsMin;
+			const FVector3f LocalMax = Part.Nodes[0].BoundsMax;
+			FVector3f WorldMin(TNumericLimits<float>::Max());
+			FVector3f WorldMax(TNumericLimits<float>::Lowest());
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector3f LocalCorner(
+					(Corner & 1) ? LocalMax.X : LocalMin.X,
+					(Corner & 2) ? LocalMax.Y : LocalMin.Y,
+					(Corner & 4) ? LocalMax.Z : LocalMin.Z);
+				const FVector3f WorldCorner = PartToComponent.TransformPosition(LocalCorner);
+				WorldMin = FVector3f::Min(WorldMin, WorldCorner);
+				WorldMax = FVector3f::Max(WorldMax, WorldCorner);
+			}
+
+			FTraceInstance Instance;
+			Instance.PartIndex = PartIndex;
+			Instance.OwnerBone = OwnerBone;
+			Instance.ComponentToPart = PartToComponent.Inverse();
+			Instance.BoundsMin = WorldMin;
+			Instance.BoundsMax = WorldMax;
+			Instances.Add(Instance);
+		};
+
+		AddInstance(0, INDEX_NONE, FMatrix44f::Identity);
+		for (const FOccluderInstance& Instance : OccluderInstances)
+		{
+			AddInstance(Instance.PartIndex + 1, Instance.OwnerBone, Instance.PartToComponent);
+		}
+
+		OcclusionTriangleCount = BaseOccluderTriangles.Num();
+		for (const FOccluderInstance& Instance : OccluderInstances)
+		{
+			OcclusionTriangleCount += OccluderPartTriangles[Instance.PartIndex].Num();
+		}
+
+		if (CVarOcclusionEnable.GetValueOnAnyThread() && Instances.Num() > 0)
+		{
+			const int32 RaysPerAxis = FMath::Max(Settings.OcclusionRaysPerAxis, 16);
+
+			const int32 GridRes  = FMath::Clamp(FMath::RoundToInt(FMath::Sqrt(float(Instances.Num()))), 4, 128);
+			const int32 NumCells = GridRes * GridRes;
+
+			TArray<int32> CellStart;
+			CellStart.SetNumUninitialized(NumCells + 1);
+			TArray<int32> CellCount;
+			CellCount.SetNumUninitialized(NumCells);
+			TArray<int32> CellItems;
+			TArray<FVector2f> InstanceMinUV, InstanceMaxUV;
+			InstanceMinUV.SetNumUninitialized(Instances.Num());
+			InstanceMaxUV.SetNumUninitialized(Instances.Num());
+
+			struct FRowContext
+			{
+				TArray<double> Intercepted;
+				TArray<double> Unshielded;
+			};
+
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				const FVector3f Dir = OcclusionDirections[DirIdx];
+
+				// Orthographic frame with W along the flow, so ordering hits by the ray parameter is
+				// front-to-back.
+				FVector3f AxisU, AxisV;
+				Dir.FindBestAxisVectors(AxisU, AxisV);
+
+				FVector2f MinUV(TNumericLimits<float>::Max(), TNumericLimits<float>::Max());
+				FVector2f MaxUV(TNumericLimits<float>::Lowest(), TNumericLimits<float>::Lowest());
+
+				for (int32 InstIdx = 0; InstIdx < Instances.Num(); ++InstIdx)
+				{
+					const FTraceInstance& Instance = Instances[InstIdx];
+					FVector2f InstMin(TNumericLimits<float>::Max(), TNumericLimits<float>::Max());
+					FVector2f InstMax(TNumericLimits<float>::Lowest(), TNumericLimits<float>::Lowest());
+					for (int32 Corner = 0; Corner < 8; ++Corner)
+					{
+						const FVector3f P(
+							(Corner & 1) ? Instance.BoundsMax.X : Instance.BoundsMin.X,
+							(Corner & 2) ? Instance.BoundsMax.Y : Instance.BoundsMin.Y,
+							(Corner & 4) ? Instance.BoundsMax.Z : Instance.BoundsMin.Z);
+						const FVector2f UV(FVector3f::DotProduct(P, AxisU), FVector3f::DotProduct(P, AxisV));
+						InstMin = FVector2f::Min(InstMin, UV);
+						InstMax = FVector2f::Max(InstMax, UV);
+					}
+					InstanceMinUV[InstIdx] = InstMin;
+					InstanceMaxUV[InstIdx] = InstMax;
+					MinUV = FVector2f::Min(MinUV, InstMin);
+					MaxUV = FVector2f::Max(MaxUV, InstMax);
+				}
+
+				const FVector2f Extent = MaxUV - MinUV;
+				if (Extent.X <= UE_KINDA_SMALL_NUMBER || Extent.Y <= UE_KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+
+				const FVector2f InvCell(float(GridRes) / Extent.X, float(GridRes) / Extent.Y);
+
+				auto CellRange = [&](int32 InstIdx, int32& OutMinX, int32& OutMaxX, int32& OutMinY, int32& OutMaxY)
+				{
+					OutMinX = FMath::Clamp(int32((InstanceMinUV[InstIdx].X - MinUV.X) * InvCell.X), 0, GridRes - 1);
+					OutMaxX = FMath::Clamp(int32((InstanceMaxUV[InstIdx].X - MinUV.X) * InvCell.X), 0, GridRes - 1);
+					OutMinY = FMath::Clamp(int32((InstanceMinUV[InstIdx].Y - MinUV.Y) * InvCell.Y), 0, GridRes - 1);
+					OutMaxY = FMath::Clamp(int32((InstanceMaxUV[InstIdx].Y - MinUV.Y) * InvCell.Y), 0, GridRes - 1);
+				};
+
+				// Counting sort into flat bins: count, prefix-sum, scatter.
+				FMemory::Memzero(CellCount.GetData(), NumCells * sizeof(int32));
+				for (int32 InstIdx = 0; InstIdx < Instances.Num(); ++InstIdx)
+				{
+					int32 MinX, MaxX, MinY, MaxY;
+					CellRange(InstIdx, MinX, MaxX, MinY, MaxY);
+					for (int32 Y = MinY; Y <= MaxY; ++Y)
+					{
+						for (int32 X = MinX; X <= MaxX; ++X)
+						{
+							++CellCount[Y * GridRes + X];
+						}
+					}
+				}
+
+				int32 Running = 0;
+				for (int32 CellIdx = 0; CellIdx < NumCells; ++CellIdx)
+				{
+					CellStart[CellIdx] = Running;
+					Running += CellCount[CellIdx];
+				}
+				CellStart[NumCells] = Running;
+
+				CellItems.SetNumUninitialized(Running, EAllowShrinking::No);
+				FMemory::Memzero(CellCount.GetData(), NumCells * sizeof(int32));
+				for (int32 InstIdx = 0; InstIdx < Instances.Num(); ++InstIdx)
+				{
+					int32 MinX, MaxX, MinY, MaxY;
+					CellRange(InstIdx, MinX, MaxX, MinY, MaxY);
+					for (int32 Y = MinY; Y <= MaxY; ++Y)
+					{
+						for (int32 X = MinX; X <= MaxX; ++X)
+						{
+							const int32 CellIdx = Y * GridRes + X;
+							CellItems[CellStart[CellIdx] + CellCount[CellIdx]] = InstIdx;
+							++CellCount[CellIdx];
+						}
+					}
+				}
+
+				const float RayAreaCm2 = (Extent.X * Extent.Y) / float(RaysPerAxis * RaysPerAxis);
+
+				TArray<FRowContext> RowContexts;
+				ParallelForWithTaskContext(
+					RowContexts,
+					RaysPerAxis,
+					[NumBones](int32 /*ContextIndex*/, int32 /*NumContexts*/)
+					{
+						FRowContext Context;
+						Context.Intercepted.Init(0.0, NumBones);
+						Context.Unshielded.Init(0.0, NumBones);
+						return Context;
+					},
+					[&](FRowContext& Context, int32 RayY)
+					{
+						struct FRayHit
+						{
+							float Depth;
+							int32 OwnerBone;
+							float OpticalDepth;
+						};
+						TArray<FRayHit, TInlineAllocator<64>> Hits;
+						TArray<int32, TInlineAllocator<64>> NodeStack;
+
+						const float V = MinUV.Y + Extent.Y * (RayY + 0.5f) / float(RaysPerAxis);
+						const int32 CellY = FMath::Clamp(int32((V - MinUV.Y) * InvCell.Y), 0, GridRes - 1);
+
+						for (int32 RayX = 0; RayX < RaysPerAxis; ++RayX)
+						{
+							const float U = MinUV.X + Extent.X * (RayX + 0.5f) / float(RaysPerAxis);
+							const int32 CellX = FMath::Clamp(int32((U - MinUV.X) * InvCell.X), 0, GridRes - 1);
+
+							const int32 CellIdx  = CellY * GridRes + CellX;
+							const int32 ItemFrom = CellStart[CellIdx];
+							const int32 ItemTo   = CellStart[CellIdx + 1];
+							if (ItemFrom == ItemTo)
+							{
+								continue;
+							}
+
+							// Ray origin sits on the projection plane; t is measured from there and may
+							// be negative, which is fine because every hit is collected and sorted.
+							const FVector3f RayOrigin = AxisU * U + AxisV * V;
+
+							Hits.Reset();
+							for (int32 ItemIdx = ItemFrom; ItemIdx < ItemTo; ++ItemIdx)
+							{
+								const int32 InstIdx = CellItems[ItemIdx];
+								const FTraceInstance& Instance = Instances[InstIdx];
+								const FOccluderPart& Part = Parts[Instance.PartIndex];
+
+								// Transform the ray, not the geometry. Leaving the direction
+								// unnormalised is what keeps t comparable across instances.
+								const FVector3f LocalOrigin = Instance.ComponentToPart.TransformPosition(RayOrigin);
+								const FVector3f LocalDir    = Instance.ComponentToPart.TransformVector(Dir);
+								const FVector3f InvLocalDir(
+									(FMath::Abs(LocalDir.X) > UE_SMALL_NUMBER) ? 1.0f / LocalDir.X : TNumericLimits<float>::Max(),
+									(FMath::Abs(LocalDir.Y) > UE_SMALL_NUMBER) ? 1.0f / LocalDir.Y : TNumericLimits<float>::Max(),
+									(FMath::Abs(LocalDir.Z) > UE_SMALL_NUMBER) ? 1.0f / LocalDir.Z : TNumericLimits<float>::Max());
+
+								NodeStack.Reset();
+								NodeStack.Push(0);
+								while (NodeStack.Num() > 0)
+								{
+									const FOccluderBVHNode& Node = Part.Nodes[NodeStack.Pop(EAllowShrinking::No)];
+
+									// Slab test. The ray is infinite in both directions here, so only
+									// the near/far overlap matters, not their sign.
+									const float T1X = (Node.BoundsMin.X - LocalOrigin.X) * InvLocalDir.X;
+									const float T2X = (Node.BoundsMax.X - LocalOrigin.X) * InvLocalDir.X;
+									const float T1Y = (Node.BoundsMin.Y - LocalOrigin.Y) * InvLocalDir.Y;
+									const float T2Y = (Node.BoundsMax.Y - LocalOrigin.Y) * InvLocalDir.Y;
+									const float T1Z = (Node.BoundsMin.Z - LocalOrigin.Z) * InvLocalDir.Z;
+									const float T2Z = (Node.BoundsMax.Z - LocalOrigin.Z) * InvLocalDir.Z;
+									const float TNear = FMath::Max3(FMath::Min(T1X, T2X), FMath::Min(T1Y, T2Y), FMath::Min(T1Z, T2Z));
+									const float TFar  = FMath::Min3(FMath::Max(T1X, T2X), FMath::Max(T1Y, T2Y), FMath::Max(T1Z, T2Z));
+									if (TNear > TFar)
+									{
+										continue;
+									}
+
+									if (Node.Count == 0)
+									{
+										NodeStack.Push(Node.LeftOrFirst);
+										NodeStack.Push(Node.LeftOrFirst + 1);
+										continue;
+									}
+
+									for (int32 Slot = Node.LeftOrFirst; Slot < Node.LeftOrFirst + Node.Count; ++Slot)
+									{
+										// Moller-Trumbore in part space.
+										const int32 TriIdx = Part.TriOrder[Slot];
+										const FVector3f& A = Part.P0[TriIdx];
+										const FVector3f  Edge1 = Part.P1[TriIdx] - A;
+										const FVector3f  Edge2 = Part.P2[TriIdx] - A;
+										const FVector3f  PVec = FVector3f::CrossProduct(LocalDir, Edge2);
+										const float Det = FVector3f::DotProduct(Edge1, PVec);
+										if (FMath::Abs(Det) <= UE_SMALL_NUMBER)
+										{
+											continue;   // edge-on: presents no cross-section
+										}
+
+										const float InvDet = 1.0f / Det;
+										const FVector3f TVec = LocalOrigin - A;
+										const float Bary1 = FVector3f::DotProduct(TVec, PVec) * InvDet;
+										if (Bary1 < 0.0f || Bary1 > 1.0f)
+										{
+											continue;
+										}
+
+										const FVector3f QVec = FVector3f::CrossProduct(TVec, Edge1);
+										const float Bary2 = FVector3f::DotProduct(LocalDir, QVec) * InvDet;
+										if (Bary2 < 0.0f || Bary1 + Bary2 > 1.0f)
+										{
+											continue;
+										}
+
+										const float HitT = FVector3f::DotProduct(Edge2, QVec) * InvDet;
+										const int32 OwnerBone = (Instance.OwnerBone != INDEX_NONE)
+											? Instance.OwnerBone
+											: Part.TriangleBone[TriIdx];
+										Hits.Add(FRayHit{ HitT, OwnerBone, Part.Tau[TriIdx] });
+									}
+								}
+							}
+
+							if (Hits.Num() == 0)
+							{
+								continue;
+							}
+
+							Hits.Sort([](const FRayHit& A, const FRayHit& B) { return A.Depth < B.Depth; });
+
+							// Collapse coincident hits on the same bone into one obstacle: a leaf card's
+							// front and back faces are one leaf, and a closed branch's entry and exit are
+							// one branch. Counting them separately doubles every obstacle's depth.
+							const float MergeDistanceCm = 1.0f;
+
+							// A bone's OWN layered geometry shields itself, and that is deliberately part
+							// of the measurement. DragArea carries SelfOcclusionScale, which the directional
+							// path divides straight back out via PhysicalAreaRatio, so this traced
+							// transmission is the only thing accounting for self-shadowing on that path.
+							// Excluding same-bone hits here would drop the term entirely and overstate the
+							// force on anything with layered foliage.
+							float Transmission = 1.0f;
+
+							int32 HitIdx = 0;
+							while (HitIdx < Hits.Num())
+							{
+								const int32 OwnerBone     = Hits[HitIdx].OwnerBone;
+								const float ObstacleTau   = Hits[HitIdx].OpticalDepth;
+								const float ObstacleDepth = Hits[HitIdx].Depth;
+
+								int32 NextIdx = HitIdx + 1;
+								while (NextIdx < Hits.Num()
+									&& Hits[NextIdx].OwnerBone == OwnerBone
+									&& (Hits[NextIdx].Depth - ObstacleDepth) < MergeDistanceCm)
+								{
+									++NextIdx;
+								}
+
+								if (OwnerBone >= 0 && OwnerBone < NumBones)
+								{
+									const float Absorbed = 1.0f - FMath::Exp(-ObstacleTau);
+									Context.Intercepted[OwnerBone] += double(RayAreaCm2 * Transmission * Absorbed);
+									Context.Unshielded[OwnerBone]  += double(RayAreaCm2 * Absorbed);
+									Transmission *= FMath::Exp(-ObstacleTau);
+								}
+
+								HitIdx = NextIdx;
+								if (Transmission < 1.0e-4f)
+								{
+									break;   // everything downstream is in full shadow
+								}
+							}
+						}
+					},
+					EParallelForFlags::BackgroundPriority);
+
+				for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+				{
+					double Intercepted = 0.0;
+					double Unshielded  = 0.0;
+					for (const FRowContext& Context : RowContexts)
+					{
+						Intercepted += Context.Intercepted[BoneIdx];
+						Unshielded  += Context.Unshielded[BoneIdx];
+					}
+
+					OcclusionInterceptedArea[BoneIdx * NumDirections + DirIdx] = Intercepted;
+					OcclusionUnshieldedArea[BoneIdx * NumDirections + DirIdx]  = Unshielded;
+				}
+			}
+		}
+
+		// Project the directional samples onto a first-order spherical harmonic. The direction set is
+		// near-uniform over the sphere, so the Monte Carlo projection below is the least-squares fit.
+		// Aggregate physical areas through the bone hierarchy before converting to optical depth.
+		for (int32 BoneIdx = NumBones - 1; BoneIdx > 0; --BoneIdx)
+		{
+			const int32 ParentIdx = RefSkeleton.GetParentIndex(BoneIdx);
+			if (ParentIdx < 0 || ParentIdx >= NumBones)
+			{
+				continue;
+			}
+
+			const int32 ChildBase  = BoneIdx * NumDirections;
+			const int32 ParentBase = ParentIdx * NumDirections;
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				OcclusionInterceptedArea[ParentBase + DirIdx] += OcclusionInterceptedArea[ChildBase + DirIdx];
+				OcclusionUnshieldedArea[ParentBase + DirIdx]  += OcclusionUnshieldedArea[ChildBase + DirIdx];
+			}
+		}
+
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				const int32 Sample = BoneIdx * NumDirections + DirIdx;
+				const double Unshielded = OcclusionUnshieldedArea[Sample];
+				if (Unshielded <= UE_KINDA_SMALL_NUMBER)
+				{
+					continue;   // subtree presents nothing this way; leave tau at zero
+				}
+
+				const double Transmission = FMath::Clamp(OcclusionInterceptedArea[Sample] / Unshielded, 1.0e-6, 1.0);
+				OcclusionTauSamples[Sample] = FMath::Clamp(
+					float(-FMath::Loge(Transmission)), 0.0f, Settings.MaxOpticalDepth);
+			}
+		}
+
+		// Least-squares fit of the traced field to second-order SH. A finite direction set does not make
+		// the SH basis exactly orthogonal, so solving the normal equations minimises reconstruction error
+		// against the actual samples rather than assuming perfect quadrature. The Gram matrix depends only
+		// on the shared direction set, so it is factored once and reused for every bone.
+		constexpr int32 NumCoefficients = 9;
+
+		TArray<float> BasisSamples;
+		BasisSamples.SetNumUninitialized(NumDirections * NumCoefficients);
+		double Gram[NumCoefficients][NumCoefficients] = {};
+		for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+		{
+			float Basis[NumCoefficients];
+			DynamicWindOcclusionSHBasis(OcclusionDirections[DirIdx], Basis);
+			for (int32 Row = 0; Row < NumCoefficients; ++Row)
+			{
+				BasisSamples[DirIdx * NumCoefficients + Row] = Basis[Row];
+				for (int32 Col = 0; Col < NumCoefficients; ++Col)
+				{
+					Gram[Row][Col] += double(Basis[Row]) * double(Basis[Col]);
+				}
+			}
+		}
+
+		// Gauss-Jordan with partial pivoting into GramInverse.
+		double GramInverse[NumCoefficients][NumCoefficients] = {};
+		bool bGramInvertible = true;
+		{
+			double Work[NumCoefficients][NumCoefficients * 2] = {};
+			for (int32 Row = 0; Row < NumCoefficients; ++Row)
+			{
+				for (int32 Col = 0; Col < NumCoefficients; ++Col)
+				{
+					Work[Row][Col] = Gram[Row][Col];
+				}
+				Work[Row][NumCoefficients + Row] = 1.0;
+			}
+
+			for (int32 Pivot = 0; Pivot < NumCoefficients && bGramInvertible; ++Pivot)
+			{
+				int32 BestRow = Pivot;
+				for (int32 Row = Pivot + 1; Row < NumCoefficients; ++Row)
+				{
+					if (FMath::Abs(Work[Row][Pivot]) > FMath::Abs(Work[BestRow][Pivot]))
+					{
+						BestRow = Row;
+					}
+				}
+
+				if (FMath::Abs(Work[BestRow][Pivot]) < 1.0e-12)
+				{
+					bGramInvertible = false;
+					break;
+				}
+
+				if (BestRow != Pivot)
+				{
+					for (int32 Col = 0; Col < NumCoefficients * 2; ++Col)
+					{
+						Swap(Work[Pivot][Col], Work[BestRow][Col]);
+					}
+				}
+
+				const double InvPivot = 1.0 / Work[Pivot][Pivot];
+				for (int32 Col = 0; Col < NumCoefficients * 2; ++Col)
+				{
+					Work[Pivot][Col] *= InvPivot;
+				}
+
+				for (int32 Row = 0; Row < NumCoefficients; ++Row)
+				{
+					if (Row == Pivot)
+					{
+						continue;
+					}
+					const double Factor = Work[Row][Pivot];
+					if (Factor == 0.0)
+					{
+						continue;
+					}
+					for (int32 Col = 0; Col < NumCoefficients * 2; ++Col)
+					{
+						Work[Row][Col] -= Factor * Work[Pivot][Col];
+					}
+				}
+			}
+
+			if (bGramInvertible)
+			{
+				for (int32 Row = 0; Row < NumCoefficients; ++Row)
+				{
+					for (int32 Col = 0; Col < NumCoefficients; ++Col)
+					{
+						GramInverse[Row][Col] = Work[Row][NumCoefficients + Col];
+					}
+				}
+			}
+			else
+			{
+				// Degenerate direction set: fall back to quadrature so the bake still produces a field.
+				UE_LOG(LogDynamicWindMeshAnalyzer, Warning,
+					TEXT("DynamicWind: occlusion SH Gram matrix is singular for '%s'; using quadrature projection."),
+					Mesh ? *Mesh->GetName() : TEXT("UnknownMesh"));
+			}
+		}
+
+		const double SphereMeasure = 4.0 * UE_DOUBLE_PI / double(NumDirections);
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			double Projected[NumCoefficients] = {};
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				const double Tau = double(OcclusionTauSamples[BoneIdx * NumDirections + DirIdx]);
+				if (Tau <= 0.0)
+				{
+					continue;
+				}
+
+				for (int32 Coeff = 0; Coeff < NumCoefficients; ++Coeff)
+				{
+					Projected[Coeff] += Tau * double(BasisSamples[DirIdx * NumCoefficients + Coeff]);
+				}
+			}
+
+			FDynamicWindOcclusionSH& SH = OutBoneData[BoneIdx].DirectionalOcclusionSH;
+			for (int32 Row = 0; Row < NumCoefficients; ++Row)
+			{
+				if (!bGramInvertible)
+				{
+					SH[Row] = float(Projected[Row] * SphereMeasure);
+					continue;
+				}
+
+				double Solved = 0.0;
+				for (int32 Col = 0; Col < NumCoefficients; ++Col)
+				{
+					Solved += GramInverse[Row][Col] * Projected[Col];
+				}
+				SH[Row] = float(Solved);
+			}
+		}
+	}
+
+
+	// Debug dump: one equirectangular tile per bone, raw traced field on the left and the SH
+	// reconstruction on the right, so a bad trace and a bad fit are distinguishable at a glance.
+	if (CVarDumpOcclusionAtlas.GetValueOnAnyThread() && OcclusionTauSamples.Num() > 0)
+	{
+		const int32 NumDirections = OcclusionDirections.Num();
+		constexpr int32 TileW = 32;   // longitude samples
+		constexpr int32 TileH = 16;   // latitude samples
+		constexpr int32 Pad   = 1;
+		const int32 CellW = TileW * 2 + Pad * 3;   // raw | fit
+		const int32 CellH = TileH + Pad * 2;
+		const int32 Columns = FMath::Max(1, FMath::CeilToInt(FMath::Sqrt(float(NumBones))));
+		const int32 Rows    = FMath::DivideAndRoundUp(NumBones, Columns);
+		const int32 ImageW  = Columns * CellW;
+		const int32 ImageH  = Rows * CellH;
+
+		TArray<FColor> Pixels;
+		Pixels.Init(FColor(16, 16, 16, 255), ImageW * ImageH);
+
+		// Transmission 0..1: blue sheltered, through cyan, green and yellow, to red fully exposed.
+		// These stops must stay identical to the editor gizmo ramp, or the same bone reads as a
+		// different colour in the viewport than in the atlas.
+		auto HeatColor = [](float T) -> FColor
+		{
+			static const FLinearColor HeatStops[] = {
+				FLinearColor(0.05f, 0.10f, 1.00f),
+				FLinearColor(0.00f, 0.90f, 1.00f),
+				FLinearColor(0.10f, 1.00f, 0.20f),
+				FLinearColor(1.00f, 0.90f, 0.00f),
+				FLinearColor(1.00f, 0.10f, 0.00f),
+			};
+			constexpr int32 NumStops = UE_ARRAY_COUNT(HeatStops);
+
+			const float Scaled = FMath::Clamp(T, 0.0f, 1.0f) * float(NumStops - 1);
+			const int32 Low    = FMath::Clamp(int32(Scaled), 0, NumStops - 2);
+			const FLinearColor Blended = FMath::Lerp(HeatStops[Low], HeatStops[Low + 1], Scaled - float(Low));
+			return FColor(
+				uint8(FMath::Clamp(Blended.R, 0.0f, 1.0f) * 255.0f),
+				uint8(FMath::Clamp(Blended.G, 0.0f, 1.0f) * 255.0f),
+				uint8(FMath::Clamp(Blended.B, 0.0f, 1.0f) * 255.0f),
+				255);
+		};
+
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			const int32 CellX = (BoneIdx % Columns) * CellW;
+			const int32 CellY = (BoneIdx / Columns) * CellH;
+			const FDynamicWindOcclusionSH& SH = OutBoneData[BoneIdx].DirectionalOcclusionSH;
+
+			for (int32 Y = 0; Y < TileH; ++Y)
+			{
+				// Equirectangular: Y is polar angle, X is azimuth over the full sphere.
+				const float Theta = UE_PI * (Y + 0.5f) / float(TileH);
+				const float SinTheta = FMath::Sin(Theta);
+				const float CosTheta = FMath::Cos(Theta);
+
+				for (int32 X = 0; X < TileW; ++X)
+				{
+					const float Phi = 2.0f * UE_PI * (X + 0.5f) / float(TileW);
+					const FVector3f Dir(SinTheta * FMath::Cos(Phi), SinTheta * FMath::Sin(Phi), CosTheta);
+
+					// Tiles are indexed by the direction wind ARRIVES FROM, which is how a reader
+					// naturally interprets them, while the baked field is indexed by the direction wind
+					// FLOWS. Negate once here so the atlas and the viewport gizmo agree.
+					const FVector3f ArrivalDir = -Dir;
+
+					// Raw: nearest traced sample. Nearest rather than interpolated on purpose -- the
+					// Voronoi structure makes the actual sample coverage visible.
+					float BestDot = -2.0f;
+					float RawTau  = 0.0f;
+					for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+					{
+						const float D = FVector3f::DotProduct(ArrivalDir, OcclusionDirections[DirIdx]);
+						if (D > BestDot)
+						{
+							BestDot = D;
+							RawTau  = OcclusionTauSamples[BoneIdx * NumDirections + DirIdx];
+						}
+					}
+
+					const float FitTau = DynamicWindEvaluateOcclusionSH(SH, ArrivalDir);
+
+					const int32 RowBase = (CellY + Pad + Y) * ImageW;
+					Pixels[RowBase + CellX + Pad + X]                 = HeatColor(FMath::Exp(-RawTau));
+					Pixels[RowBase + CellX + Pad * 2 + TileW + X]     = HeatColor(FMath::Exp(-FitTau));
+				}
+			}
+		}
+
+		// Uncompressed 32-bit TGA: no image module dependency, opens anywhere.
+		TArray<uint8> Tga;
+		Tga.Reserve(18 + Pixels.Num() * 4);
+		const uint8 Header[18] = {
+			0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			uint8(ImageW & 0xFF), uint8((ImageW >> 8) & 0xFF),
+			uint8(ImageH & 0xFF), uint8((ImageH >> 8) & 0xFF),
+			32, 32 };  // 32 bpp, origin top-left
+		Tga.Append(Header, 18);
+		for (const FColor& Pixel : Pixels)
+		{
+			Tga.Add(Pixel.B);
+			Tga.Add(Pixel.G);
+			Tga.Add(Pixel.R);
+			Tga.Add(Pixel.A);
+		}
+
+		const FString MeshName = Mesh ? Mesh->GetName() : TEXT("UnknownMesh");
+		const FString AtlasPath = FPaths::ProjectSavedDir() / TEXT("DynamicWind") /
+			FString::Printf(TEXT("%s_OcclusionAtlas.tga"), *MeshName);
+		if (FFileHelper::SaveArrayToFile(Tga, *AtlasPath))
+		{
+			UE_LOG(LogDynamicWindMeshAnalyzer, Log,
+				TEXT("DynamicWind: wrote occlusion atlas for '%s' (%d bones, %d directions, %d occluder triangles) to %s"),
+				*MeshName, NumBones, NumDirections, OcclusionTriangleCount, *AtlasPath);
+		}
+		else
+		{
+			UE_LOG(LogDynamicWindMeshAnalyzer, Warning,
+				TEXT("DynamicWind: failed to write occlusion atlas to %s"), *AtlasPath);
+		}
+	}
+
 
 	if (GeometrylessBoneCount > 0)
 	{
@@ -615,6 +1816,10 @@ bool AnalyzeSkeletalMesh(
 		Bone.SubtreeInertiaAboutCOM        = Bone.GetRodInertiaAboutCenterOfMass();
 		Bone.SubtreeCenterOfMassOffset   = (BindPosCS[BoneIdx] + Bone.CenterOfMassOffset) * Bone.Mass;
 		Bone.SubtreeCenterOfPressureOffset = (BindPosCS[BoneIdx] + Bone.CenterOfPressureOffset) * Bone.DragArea;
+		Bone.SubtreeDirectionalArea = Bone.DirectionalArea;
+		Bone.SubtreeDirectionalArea.AxisCenterOfPressureX = (BindPosCS[BoneIdx] + Bone.DirectionalArea.AxisCenterOfPressureX) * Bone.DirectionalArea.TensorDiagonal.X;
+		Bone.SubtreeDirectionalArea.AxisCenterOfPressureY = (BindPosCS[BoneIdx] + Bone.DirectionalArea.AxisCenterOfPressureY) * Bone.DirectionalArea.TensorDiagonal.Y;
+		Bone.SubtreeDirectionalArea.AxisCenterOfPressureZ = (BindPosCS[BoneIdx] + Bone.DirectionalArea.AxisCenterOfPressureZ) * Bone.DirectionalArea.TensorDiagonal.Z;
 	}
 
 	for (int32 BoneIdx = NumBones - 1; BoneIdx >= 0; --BoneIdx)
@@ -656,6 +1861,12 @@ bool AnalyzeSkeletalMesh(
 		ParentBone.SubtreeDragArea               += ChildBone.SubtreeDragArea;
 		ParentBone.SubtreeCenterOfPressureOffset += ChildBone.SubtreeCenterOfPressureOffset;
 
+		ParentBone.SubtreeDirectionalArea.TensorDiagonal += ChildBone.SubtreeDirectionalArea.TensorDiagonal;
+		ParentBone.SubtreeDirectionalArea.TensorOffDiagonal += ChildBone.SubtreeDirectionalArea.TensorOffDiagonal;
+		ParentBone.SubtreeDirectionalArea.AxisCenterOfPressureX += ChildBone.SubtreeDirectionalArea.AxisCenterOfPressureX;
+		ParentBone.SubtreeDirectionalArea.AxisCenterOfPressureY += ChildBone.SubtreeDirectionalArea.AxisCenterOfPressureY;
+		ParentBone.SubtreeDirectionalArea.AxisCenterOfPressureZ += ChildBone.SubtreeDirectionalArea.AxisCenterOfPressureZ;
+
 		// Cuts the path length at simulation group boundaries.
 		if (GetGroupIdx(BoneIdx) == GetGroupIdx(ParentIdx))
 		{
@@ -693,6 +1904,11 @@ bool AnalyzeSkeletalMesh(
 		{
 			Bone.SubtreeCenterOfPressureOffset = (Bone.SubtreeCenterOfPressureOffset / Bone.SubtreeDragArea) - BindPosCS[BoneIdx];
 		}
+
+		const FVector3f SubtreeDiag = Bone.SubtreeDirectionalArea.TensorDiagonal;
+		Bone.SubtreeDirectionalArea.AxisCenterOfPressureX = (SubtreeDiag.X > UE_KINDA_SMALL_NUMBER) ? (Bone.SubtreeDirectionalArea.AxisCenterOfPressureX / SubtreeDiag.X) - BindPosCS[BoneIdx] : Bone.CenterOfPressureOffset;
+		Bone.SubtreeDirectionalArea.AxisCenterOfPressureY = (SubtreeDiag.Y > UE_KINDA_SMALL_NUMBER) ? (Bone.SubtreeDirectionalArea.AxisCenterOfPressureY / SubtreeDiag.Y) - BindPosCS[BoneIdx] : Bone.CenterOfPressureOffset;
+		Bone.SubtreeDirectionalArea.AxisCenterOfPressureZ = (SubtreeDiag.Z > UE_KINDA_SMALL_NUMBER) ? (Bone.SubtreeDirectionalArea.AxisCenterOfPressureZ / SubtreeDiag.Z) - BindPosCS[BoneIdx] : Bone.CenterOfPressureOffset;
 	}
 
 	return true;
