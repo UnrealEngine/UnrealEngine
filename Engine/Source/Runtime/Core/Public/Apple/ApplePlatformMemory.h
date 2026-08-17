@@ -67,6 +67,7 @@ struct FApplePlatformMemory : public FGenericPlatformMemory
 	static CORE_API bool PtrIsFromNanoMalloc( void* Ptr);
 	static CORE_API bool IsNanoMallocAvailable();
 	static CORE_API void NanoMallocInit();
+	static CORE_API void MiMallocInit();
 	UE_DEPRECATED(5.8, "This doesn't belong in a public interface")
 	inline void SetAllocatorToUse() {}
 

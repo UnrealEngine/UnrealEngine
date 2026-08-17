@@ -49,6 +49,9 @@
 #include <mach/vm_page_size.h>
 #include "HAL/LowLevelMemTracker.h"
 #include "Apple/AppleLLM.h"
+#if MIMALLOC_ENABLED
+#include "Thirdparty/IncludeMiMalloc.h"
+#endif
 
 #if PLATFORM_IOS
 #include <sys/resource.h> // On iOS, iPadOS and tvOS.
@@ -62,18 +65,26 @@ NS_ASSUME_NONNULL_BEGIN
 // It has impact on runtime performance, disabled by default. 
 #define USE_APPLE_SUPPORT_INSTRUMENTED_ALLOCS (0 && APPLE_SUPPORT_INSTRUMENTED_ALLOCS)
 
+static constexpr int32 MmapTagValueBinnedAllocFromOS			= VM_MEMORY_APPLICATION_SPECIFIC_1 + 0; // "Memory Tag 240"
+static constexpr int32 MmapTagValueAllocateVirtualMemoryBlock	= VM_MEMORY_APPLICATION_SPECIFIC_1 + 1; // "Memory Tag 241"
+static constexpr int32 MmapTagValueLLMAlloc						= VM_MEMORY_APPLICATION_SPECIFIC_1 + 2; // "Memory Tag 242"
+
 // This name is used in XCode instruments
 enum class MmapTag : int32
 {
-	BinnedAllocFromOS			= VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1 + 0), // "Memory Tag 240"
-	AllocateVirtualMemoryBlock	= VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1 + 1), // "Memory Tag 241"
-	LLMAlloc					= VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1 + 2), // "Memory Tag 242"
+	BinnedAllocFromOS			= VM_MAKE_TAG(MmapTagValueBinnedAllocFromOS),
+	AllocateVirtualMemoryBlock	= VM_MAKE_TAG(MmapTagValueAllocateVirtualMemoryBlock),
+	LLMAlloc					= VM_MAKE_TAG(MmapTagValueLLMAlloc),
 };
 
 static void* MmapWithTag(void* __nullable Addr, const size_t Len, const int Prot, const int Flags, const MmapTag Tag, const off_t Offset)
 {
 	// Replace Tag with -1 to disable
-	UE_CLANG_SUPPRESS return mmap(Addr, Len, Prot, Flags, (int32)Tag, Offset);
+	// Apple LLVM 21.0.0 (Xcode 27.0) and earlier throws an incorrect static analysis warning about Tag (passed as fd param) is negative
+#if (__clang_major__ <= 21)
+	UE_CLANG_SUPPRESS
+#endif
+	return mmap(Addr, Len, Prot, Flags, (int32)Tag, Offset);
 }
 
 static void* FApplePlatformAllocatorAllocate(CFIndex AllocSize, CFOptionFlags Hint, void* Info)
@@ -187,6 +198,13 @@ void FApplePlatformMemory::NanoMallocInit()
 //	{
 //		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Detected nanozone %p - %p\n"), (void*) NanoRegionStart, (void*) NanoRegionEnd);
 //	}
+}
+
+void FApplePlatformMemory::MiMallocInit()
+{
+#if MIMALLOC_ENABLED
+	mi_option_set(mi_option_os_tag, MmapTagValueBinnedAllocFromOS);
+#endif
 }
 
 void FApplePlatformMemory::Init()
