@@ -81,7 +81,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 		{
 			BeforeEach([this, IDOIteration]()
 			{
-				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[0]);
+				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[0], false /*bTrackFrequentCalls*/);
 				if (!IDOEnableCVar)
 				{
 					AddError(FString::Format(TEXT("Could not find CVar {0} — IDO iteration will not behave as expected."), {IDOEnableCVarNames[0]}));
@@ -103,7 +103,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 					{
 						for (int32 I = 0; I < IDOEnableCVarCount; ++I)
 						{
-							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I]))
+							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I], false /*bTrackFrequentCalls*/))
 							{
 								PreviousIDOCvarValues[I] = Cvar->GetBool();
 								Cvar->Set(true, ECVF_SetByConsole);
@@ -119,7 +119,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 
 			AfterEach([this, IDOIteration]()
 			{
-				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[0]);
+				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[0], false /*bTrackFrequentCalls*/);
 				if (!IDOEnableCVar)
 				{
 					AddError(TEXT("Could not find CVar 'IDO.Enable' — IDO iteration will not behave as expected."));
@@ -138,7 +138,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 					{
 						for (int32 I = 0; I < IDOEnableCVarCount; ++I)
 						{
-							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I]))
+							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I], false /*bTrackFrequentCalls*/))
 							{
 								Cvar->Set(PreviousIDOCvarValues[I], ECVF_SetByConsole);
 							}
