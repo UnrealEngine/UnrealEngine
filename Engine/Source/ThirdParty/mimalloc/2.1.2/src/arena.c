@@ -260,6 +260,12 @@ static mi_decl_noinline void* mi_arena_try_alloc_at(mi_arena_t* arena, size_t ar
         if (commit_zero) { memid->initially_zero = true; }
       }
     }
+    // BEGIN EPIC MOD - macOS reusable pages
+    else {
+      // all are already committed: signal that we are reusing memory in case it was purged before
+      _mi_os_reuse( p, mi_arena_block_size(needed_bcount) );
+    }
+    // END EPIC MOD - macOS reusable pages
   }
   else {
     // no need to commit, but check if already fully committed
