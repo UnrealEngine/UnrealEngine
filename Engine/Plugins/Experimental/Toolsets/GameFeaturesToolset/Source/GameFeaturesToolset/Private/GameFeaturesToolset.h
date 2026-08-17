@@ -9,6 +9,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogGameFeaturesToolset, Log, All);
 
+class UToolCallAsyncResultBool;
+
 /// Simplified Game Feature Plugin state for AI tools.
 /// Maps the engine's ~34 internal states to user-facing
 /// states that an LLM would act on.
@@ -56,7 +58,8 @@ struct FGameFeaturePluginDetailsToolsetInfo
 	TMap<FString, FString> AdditionalMetadata;
 };
 
-/// Provides tools for listing, activating, and deactivating, and editing Game Feature Plugins.
+/// Provides tools for inspecting Game Feature Plugins, driving them through their lifecycle of
+/// load, activate, deactivate and unload, and editing their descriptor metadata.
 UCLASS(BlueprintType, Hidden)
 class UGameFeaturesToolset : public UToolsetDefinition
 {
@@ -112,27 +115,40 @@ public:
 	static EPluginToolsetGFPState GetGameFeatureState(const FString& PluginName);
 
 	/**
-	 * Requests activation of a Game Feature Plugin.
-	 * Returns true if the activation request was submitted successfully. The actual activation
-	 * happens asynchronously -- poll GetGameFeatureState() or IsGameFeatureActive()
-	 * to confirm completion. Raises an error if the subsystem is unavailable
-	 * or the plugin is not found.
+	 * Requests activation of a Game Feature Plugin, loading it first if it is not already loaded.
 	 * @param PluginName Name of the GFP.
-	 * @return True if the request was submitted.
+	 * @return True once the plugin is active, or an error describing why it could not be.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
-	static bool RequestActivateGameFeature(const FString& PluginName);
+	static UToolCallAsyncResultBool* RequestActivateGameFeature(const FString& PluginName);
 
 	/**
-	 * Requests deactivation of a Game Feature Plugin.
-	 * Returns true if the deactivation request was submitted successfully. The actual deactivation
-	 * happens asynchronously -- poll GetGameFeatureState() to confirm completion.
-	 * Raises an error if the subsystem is unavailable or the plugin is not found.
+	 * Requests load of a Game Feature Plugin without activating it. Use RequestActivateGameFeature
+	 * instead to make the plugin's features live.
 	 * @param PluginName Name of the GFP.
-	 * @return True if the request was submitted.
+	 * @return True once the plugin is loaded, or an error describing why it could not be.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
-	static bool RequestDeactivateGameFeature(const FString& PluginName);
+	static UToolCallAsyncResultBool* RequestLoadGameFeature(const FString& PluginName);
+
+	/**
+	 * Requests deactivation of a Game Feature Plugin, which leaves it loaded.
+	 * @param PluginName Name of the GFP.
+	 * @return True once the plugin is deactivated, or an error describing why it could not be.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
+	static UToolCallAsyncResultBool* RequestDeactivateGameFeature(const FString& PluginName);
+
+	/**
+	 * Requests unload of a Game Feature Plugin, taking it out of the Loaded state.
+	 * @param PluginName Name of the GFP.
+	 * @param bKeepRegistered Leave the plugin registered so its assets stay discoverable and it
+	 *        can be reloaded without rescanning. Pass false to also unregister it, which is what
+	 *        makes the editor stop reporting a plugin whose files are gone.
+	 * @return True once the plugin is unloaded, or an error describing why it could not be.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
+	static UToolCallAsyncResultBool* RequestUnloadGameFeature(const FString& PluginName, bool bKeepRegistered = false);
 
 	/**
 	 * Reads the editable metadata on a Game Feature Plugin's .uplugin descriptor.

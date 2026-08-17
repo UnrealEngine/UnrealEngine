@@ -9,7 +9,11 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
+#include "Templates/SharedPointer.h"
+#include "Tests/GameFeaturePluginTestHelper.h"
+#include "ToolsetRegistry/ToolCallAsyncResultBool.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -52,6 +56,218 @@ void ExpectException()
 	ExceptionHandler.Reset();
 }
 
+// Ensure a transition tool handed back a result that has already failed, rather than a pending
+// result for work that never started. The result is the only failure channel for these tools, so
+// the reason has to arrive on it rather than as a raised script error.
+void ExpectAlreadyFailed(UToolCallAsyncResultBool* Result, const FString& ExpectedError)
+{
+	if (!TestNotNull(TEXT("Result"), Result))
+	{
+		return;
+	}
+	TestTrue(TEXT("Complete"), Result->bIsComplete);
+	TestTrue(
+		*FString::Printf(TEXT("Error contains '%s'"), *ExpectedError),
+		Result->Error.Contains(ExpectedError));
+}
+
+// Name of the throwaway plugin the transition tests drive.
+static const TCHAR* SyntheticPluginName() { return TEXT("GFPToolsetTestTarget"); }
+
+FString SyntheticPluginDir() const
+{
+	return FPaths::ProjectPluginsDir() / TEXT("GameFeatures") / SyntheticPluginName();
+}
+
+// Writes a content-free Game Feature Plugin to disk and registers it so the toolset can resolve it
+// by name. Returns the plugin name, or an empty string when creation failed.
+FString CreateSyntheticPlugin()
+{
+	UE::GameFeatures::Testing::FGameFeatureProperties Properties;
+	Properties.PluginName = SyntheticPluginName();
+	Properties.BuiltinAutoState = EGameFeatureTargetState::Installed;
+
+	FString PluginURL;
+	if (!UE::GameFeatures::Testing::CreateGameFeaturePlugin(Properties, PluginURL))
+	{
+		AddError(TEXT("Failed to write the synthetic Game Feature Plugin."));
+		return FString();
+	}
+
+	IPluginManager& PluginManager = IPluginManager::Get();
+	PluginManager.AddToPluginsList(SyntheticPluginDir() / (FString(SyntheticPluginName()) + TEXT(".uplugin")));
+	PluginManager.RefreshPluginsList();
+
+	// Registering with the plugin manager is not enough. The subsystem only learns a plugin's name
+	// once it processes that plugin, so a transition has to be kicked off by URL before the toolset,
+	// which takes names, can find it at all.
+	UGameFeaturesSubsystem* Subsystem = GEngine ?
+		GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
+	if (!Subsystem)
+	{
+		AddError(TEXT("GameFeaturesSubsystem was not available."));
+		return FString();
+	}
+
+	SyntheticPluginURL = PluginURL;
+	Subsystem->ChangeGameFeatureTargetState(
+		PluginURL,
+		EGameFeatureTargetState::Installed,
+		FGameFeaturePluginChangeStateComplete());
+
+	return SyntheticPluginName();
+}
+
+// Whether the subsystem can resolve the synthetic plugin by name yet.
+bool IsSyntheticPluginResolvableByName() const
+{
+	UGameFeaturesSubsystem* Subsystem = GEngine ?
+		GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
+
+	FString UnusedURL;
+	return Subsystem && Subsystem->GetPluginURLByName(SyntheticPluginName(), UnusedURL);
+}
+
+void RemoveSyntheticPluginFiles()
+{
+	IFileManager::Get().DeleteDirectory(*SyntheticPluginDir(), /*bRequireExists*/ false, /*Tree*/ true);
+	IPluginManager::Get().RefreshPluginsList();
+	SyntheticPluginURL.Reset();
+}
+
+// Takes the synthetic plugin back out of the subsystem before deleting its files. Terminating is the
+// only thing that clears the subsystem's name mapping, so deleting the files first would leave the
+// rest of the session able to resolve a plugin that no longer exists. Waiting for the name to stop
+// resolving also guarantees no transition is still in flight over files about to be removed.
+void TearDownSyntheticPlugin(const FDoneDelegate& Done)
+{
+	UGameFeaturesSubsystem* Subsystem = GEngine ?
+		GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
+
+	if (!Subsystem || SyntheticPluginURL.IsEmpty())
+	{
+		RemoveSyntheticPluginFiles();
+		Done.Execute();
+		return;
+	}
+
+	Subsystem->TerminateGameFeaturePlugin(SyntheticPluginURL);
+
+	const FDateTime Deadline = FDateTime::UtcNow() + FTimespan::FromSeconds(60.0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Done, Deadline]()
+	{
+		const bool bStillKnown = IsSyntheticPluginResolvableByName();
+		if (bStillKnown && FDateTime::UtcNow() <= Deadline)
+		{
+			return false;
+		}
+
+		if (bStillKnown)
+		{
+			// Deleting now would strand a plugin that resolves to files which no longer exist, which
+			// is the very state this teardown exists to avoid. Leaving them keeps the subsystem's view
+			// honest, and the next CreateGameFeaturePlugin removes the directory anyway, so a stale
+			// directory self-heals where a stranded name mapping would not.
+			AddError(TEXT("The synthetic plugin was still known to the subsystem after terminating. "
+				"Leaving its files in place rather than stranding a plugin that resolves to nothing."));
+		}
+		else
+		{
+			RemoveSyntheticPluginFiles();
+		}
+
+		Done.Execute();
+		return true;
+	}));
+}
+
+// Ensure a completed transition reported success rather than an error.
+void ExpectTransitionSucceeded(const FString& What, UToolCallAsyncResultBool* Result)
+{
+	if (!TestNotNull(*FString::Printf(TEXT("%s result"), *What), Result))
+	{
+		return;
+	}
+	TestEqual(*FString::Printf(TEXT("%s error"), *What), Result->Error, FString());
+	TestTrue(*FString::Printf(TEXT("%s value"), *What), Result->Value);
+}
+
+using FTransitionCall = TFunction<UToolCallAsyncResultBool*(const FString&)>;
+
+// Runs two transitions in sequence against the synthetic plugin, asserting each reports success,
+// then completes the test. A single latent command advances every step, so nothing is enqueued from
+// inside another command and the enqueue stays owned by the LatentIt that started it.
+void RunTransitionPair(
+	const FDoneDelegate& Done,
+	FTransitionCall First,
+	const FString& FirstName,
+	FTransitionCall Second,
+	const FString& SecondName)
+{
+	const FString PluginName = CreateSyntheticPlugin();
+	if (PluginName.IsEmpty())
+	{
+		Done.Execute();
+		return;
+	}
+
+	struct FTransitionPairState
+	{
+		int32 Step = 0;
+		TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+		FDateTime Deadline;
+	};
+
+	TSharedRef<FTransitionPairState> State = MakeShared<FTransitionPairState>();
+	State->Deadline = FDateTime::UtcNow() + FTimespan::FromSeconds(75.0);
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(
+		[this, Done, PluginName, First, FirstName, Second, SecondName, State]() -> bool
+		{
+			if (FDateTime::UtcNow() > State->Deadline)
+			{
+				AddError(TEXT("A transition did not complete before the deadline."));
+				Done.Execute();
+				return true;
+			}
+
+			switch (State->Step)
+			{
+			case 0:
+				if (!IsSyntheticPluginResolvableByName())
+				{
+					return false;
+				}
+				++State->Step;
+				return false;
+
+			case 1:
+				State->Result.Reset(First(PluginName));
+				++State->Step;
+				return false;
+
+			case 2:
+				if (!State->Result.IsValid() || !State->Result->bIsComplete)
+				{
+					return false;
+				}
+				ExpectTransitionSucceeded(FirstName, State->Result.Get());
+				State->Result.Reset(Second(PluginName));
+				++State->Step;
+				return false;
+
+			default:
+				if (!State->Result.IsValid() || !State->Result->bIsComplete)
+				{
+					return false;
+				}
+				ExpectTransitionSucceeded(SecondName, State->Result.Get());
+				Done.Execute();
+				return true;
+			}
+		}));
+}
+
 // Returns false when the descriptor file is read-only and source control is not
 // available to check it out -- typical of unattended CI runs where the workspace is
 // synced read-only and no Perforce client is configured. Used to skip the descriptor
@@ -66,6 +282,9 @@ bool CanModifyPluginDescriptor(const TSharedRef<IPlugin>& Plugin)
 }
 private:
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;
+
+	// URL of the synthetic plugin, needed to terminate it during teardown.
+	FString SyntheticPluginURL;
 
 END_DEFINE_SPEC(FGameFeaturesToolsetSpec)
 
@@ -300,6 +519,109 @@ void FGameFeaturesToolsetSpec::Define()
 				}
 			});
 			ExpectNoException();
+		});
+	});
+
+	// The transition tools hand back a pending result rather than a bool, so an unknown plugin has
+	// to come back as a result that is already complete and carrying an error. Reporting success
+	// for a transition that never started is the regression these guard.
+	Describe(TEXT("RequestActivateGameFeature"), [this]()
+	{
+		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
+		{
+			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result.Reset(UGameFeaturesToolset::RequestActivateGameFeature(TEXT("UnknownTestPluginXYZ123")));
+			});
+			ExpectNoException();
+			ExpectAlreadyFailed(Result.Get(), TEXT("GFP not found"));
+		});
+	});
+
+	Describe(TEXT("RequestLoadGameFeature"), [this]()
+	{
+		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
+		{
+			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result.Reset(UGameFeaturesToolset::RequestLoadGameFeature(TEXT("UnknownTestPluginXYZ123")));
+			});
+			ExpectNoException();
+			ExpectAlreadyFailed(Result.Get(), TEXT("GFP not found"));
+		});
+	});
+
+	Describe(TEXT("RequestDeactivateGameFeature"), [this]()
+	{
+		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
+		{
+			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result.Reset(UGameFeaturesToolset::RequestDeactivateGameFeature(TEXT("UnknownTestPluginXYZ123")));
+			});
+			ExpectNoException();
+			ExpectAlreadyFailed(Result.Get(), TEXT("GFP not found"));
+		});
+	});
+
+	Describe(TEXT("RequestUnloadGameFeature"), [this]()
+	{
+		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
+		{
+			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result.Reset(UGameFeaturesToolset::RequestUnloadGameFeature(TEXT("UnknownTestPluginXYZ123")));
+			});
+			ExpectNoException();
+			ExpectAlreadyFailed(Result.Get(), TEXT("GFP not found"));
+		});
+
+		It(TEXT("Nonexistent plugin produces an already-failed result when keeping it registered"), [this]()
+		{
+			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result.Reset(UGameFeaturesToolset::RequestUnloadGameFeature(TEXT("UnknownTestPluginXYZ123"), /*bKeepRegistered=*/true));
+			});
+			ExpectNoException();
+			ExpectAlreadyFailed(Result.Get(), TEXT("GFP not found"));
+		});
+	});
+
+	// Success-path coverage needs a real plugin to drive, so these build a throwaway content-free GFP
+	// and register it so the toolset can resolve it by name. Transitions are paired because the second
+	// of each pair needs the state the first leaves behind.
+	Describe(TEXT("Transitions against a synthetic Game Feature Plugin"), [this]()
+	{
+		LatentAfterEach(FTimespan::FromSeconds(90.0), [this](const FDoneDelegate& Done)
+		{
+			TearDownSyntheticPlugin(Done);
+		});
+
+		LatentIt(TEXT("Load then Unload both report success"), FTimespan::FromSeconds(120.0),
+			[this](const FDoneDelegate& Done)
+		{
+			RunTransitionPair(
+				Done,
+				[](const FString& Name) { return UGameFeaturesToolset::RequestLoadGameFeature(Name); },
+				TEXT("Load"),
+				[](const FString& Name) { return UGameFeaturesToolset::RequestUnloadGameFeature(Name); },
+				TEXT("Unload"));
+		});
+
+		LatentIt(TEXT("Activate then Deactivate both report success"), FTimespan::FromSeconds(120.0),
+			[this](const FDoneDelegate& Done)
+		{
+			RunTransitionPair(
+				Done,
+				[](const FString& Name) { return UGameFeaturesToolset::RequestActivateGameFeature(Name); },
+				TEXT("Activate"),
+				[](const FString& Name) { return UGameFeaturesToolset::RequestDeactivateGameFeature(Name); },
+				TEXT("Deactivate"));
 		});
 	});
 
