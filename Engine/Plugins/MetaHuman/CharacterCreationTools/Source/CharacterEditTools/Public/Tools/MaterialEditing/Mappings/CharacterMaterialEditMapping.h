@@ -42,6 +42,9 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialEditApplyContext
 	/** Reads a dot-path property as float (bool -> 0/1, double -> float). False when unresolved or non-scalar. */
 	bool TryReadScalar(FName InName, float& OutValue) const;
 
+	/** Reads a dot-path byte-backed property (a byte, or an enum with a byte base). False when unresolved or wider. */
+	bool TryReadByte(FName InName, uint8& OutValue) const;
+
 	/** Reads a dot-path FLinearColor property. False when unresolved or not an FLinearColor. */
 	bool TryReadColor(FName InName, FLinearColor& OutColor) const;
 

@@ -7,6 +7,7 @@
 #include "Math/Color.h"
 
 // CoreUObject
+#include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
 
 // Engine
@@ -101,6 +102,43 @@ bool FCharacterMaterialEditApplyContext::TryReadScalar(FName InName, float& OutV
 	if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
 	{
 		OutValue = static_cast<float>(DoubleProperty->GetPropertyValue_InContainer(Container));
+		return true;
+	}
+
+	return false;
+}
+
+bool FCharacterMaterialEditApplyContext::TryReadByte(FName InName, uint8& OutValue) const
+{
+	const void* Container = nullptr;
+	const FProperty* Property = ResolvePropertyPath(StateView, InName, Container);
+	if (!Property)
+	{
+		return false;
+	}
+
+	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+	{
+		OutValue = ByteProperty->GetPropertyValue_InContainer(Container);
+		return true;
+	}
+
+	// An FEnumProperty stores its value inline at its own container offset; the underlying numeric property
+	// only describes that value's width and signedness. A property bag's enum leaf takes this path, while a
+	// legacy TEnumAsByte leaf takes the FByteProperty one above.
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		// Only a byte-wide enum is supported, matching the editor's picker, which reads and writes the selection
+		// through the uint8 property-handle accessors. A wider enum is rejected rather than narrowed: a truncated
+		// value would still compare equal to some unrelated selection's PropertyValue and apply the wrong textures.
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (!UnderlyingProperty || UnderlyingProperty->GetElementSize() != sizeof(uint8))
+		{
+			return false;
+		}
+
+		const void* ValuePtr = EnumProperty->ContainerPtrToValuePtr<void>(Container);
+		OutValue = static_cast<uint8>(UnderlyingProperty->GetUnsignedIntPropertyValue(ValuePtr));
 		return true;
 	}
 

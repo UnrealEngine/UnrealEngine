@@ -51,8 +51,11 @@ public:
 	/**
 	 * InThumbnails and InOptionLabels are index-aligned with the selectable options (entry i is option i;
 	 * thumbnails may be null). The labels are shown as tooltips on the option grid and the collapsed button.
+	 *
+	 * Thumbnails are taken as strong pointers so the caller's references stay valid up to this call and are
+	 * simply copied here, rather than being unwrapped to raw pointers and re-wrapped across the boundary.
 	 */
-	void Construct(const FArguments& InArgs, TConstArrayView<UTexture2D*> InThumbnails, TConstArrayView<FText> InOptionLabels);
+	void Construct(const FArguments& InArgs, TConstArrayView<TStrongObjectPtr<UTexture2D>> InThumbnails, TConstArrayView<FText> InOptionLabels);
 
 private:
 	/** Builds the expanded grid of thumbnail options shown when the combo button is open. */

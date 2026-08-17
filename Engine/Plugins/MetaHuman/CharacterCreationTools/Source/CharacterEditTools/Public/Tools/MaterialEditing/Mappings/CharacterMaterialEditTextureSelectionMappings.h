@@ -15,8 +15,9 @@
 #include "CharacterMaterialEditTextureSelectionMappings.generated.h"
 
 /**
- * A texture-selection entry: a byte/enum property selects one of TextureSelections, driving MaterialParameterNames.
- * Applied by the details customization (not Apply()); MaterialParameterNames is filtered per-element by that customization.
+ * A texture-selection entry: a byte/enum property selects one of TextureSelections (matched by PropertyValue),
+ * writing the selection's MaterialParameterValues onto MaterialParameterNames. MaterialParameterNames is
+ * filtered per-element by a type customization, like the direct mapping.
  */
 USTRUCT()
 struct CHARACTEREDITTOOLS_API FCharacterMaterialEditTextureSelectionMapping
@@ -31,16 +32,16 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialEditTextureSelectionMapping
 	UPROPERTY(EditAnywhere, Category = "Texture Mapping", meta = (GetOptions = "GetTextureSelectionPropertyOptions"))
 	FName PropertyName;
 
-	/** The texture material parameters the selected entry's textures are written to. */
-	UPROPERTY(EditAnywhere, Category = "Texture Selection")
+	/** The texture material parameters written to, index-aligned with each selection's MaterialParameterValues. */
+	UPROPERTY(EditAnywhere, Category = "Texture Mapping")
 	TArray<FName> MaterialParameterNames;
 
-	/** The selectable entries, index-aligned with the source property's value. */
+	/** The selectable entries, each matched against the source property by its PropertyValue. */
 	UPROPERTY(EditAnywhere, Category = "Texture Mapping", meta = (TitleProperty = "{PropertyValue} - {Label}"))
 	TArray<FCharacterMaterialTextureSelection> TextureSelections;
 };
 
-/** Holds the config's texture-selection mappings (applied through the details customization, not Apply()). */
+/** Holds the config's texture-selection mappings. */
 UCLASS(EditInlineNew, DisplayName = "Texture Selection Mappings")
 class CHARACTEREDITTOOLS_API UCharacterMaterialEditTextureSelectionMappings : public UCharacterMaterialEditMapping
 {
@@ -50,4 +51,8 @@ public:
 	/** The texture-selection mapping entries. */
 	UPROPERTY(EditAnywhere, Category = "Mappings", meta = (TitleProperty = "PropertyName"))
 	TArray<FCharacterMaterialEditTextureSelectionMapping> Mappings;
+
+	//~Begin UCharacterMaterialEditMapping interface
+	virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const override;
+	//~End UCharacterMaterialEditMapping interface
 };

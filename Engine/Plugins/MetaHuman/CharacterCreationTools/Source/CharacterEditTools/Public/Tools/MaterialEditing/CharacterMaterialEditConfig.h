@@ -77,9 +77,11 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialTextureSelection
 	UPROPERTY(EditAnywhere, Category = "Texture Selection")
 	FText Label;
 
+	/** Preview image shown for this option in the texture-selection picker. Not written to the material. */
 	UPROPERTY(EditAnywhere, Category = "Texture Selection")
 	TSoftObjectPtr<UTexture2D> Thumbnail;
 
+	/** Textures applied when this entry is selected, index-aligned with the owning mapping's MaterialParameterNames. */
 	UPROPERTY(EditAnywhere, Category = "Texture Selection")
 	TArray<TSoftObjectPtr<UTexture2D>> MaterialParameterValues;
 };

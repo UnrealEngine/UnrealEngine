@@ -13,6 +13,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 // Engine
@@ -139,11 +140,14 @@ namespace
 
 			// A texture-selection leaf is rendered as a thumbnail combo box instead of the default enum
 			// dropdown. It is identified by being named in a texture-selection mapping (matched by leaf path).
-			const bool bIsTextureSelection = TextureSelectionMappings.ContainsByPredicate(
-				[&LeafPath](const FCharacterMaterialEditTextureSelectionMapping* InMapping) { return InMapping && InMapping->PropertyName == LeafPath; });
-			if (bIsTextureSelection)
+			const FCharacterMaterialEditTextureSelectionMapping* const* TextureSelectionMapping = TextureSelectionMappings.FindByPredicate(
+				[&LeafPath](const FCharacterMaterialEditTextureSelectionMapping* InMapping)
+				{
+					return InMapping && InMapping->PropertyName == LeafPath;
+				});
+			if (TextureSelectionMapping)
 			{
-				BuildTextureSelectionRow(ChildRow, Handle, Property);
+				BuildTextureSelectionRow(ChildRow, Handle, Property, **TextureSelectionMapping);
 				return;
 			}
 
@@ -324,63 +328,81 @@ namespace
 		}
 
 		/**
-		 * Replaces a texture-selection enum row with a thumbnail combo box. The enum's value indexes the
-		 * matching config mapping's TextureSelections (entry i = enum value i); the combo box shows each option's
-		 * thumbnail and writes the picked index back to the enum (a discrete commit).
+		 * Replaces a texture-selection enum row with a thumbnail combo box. The enum's value selects the matching
+		 * config mapping's TextureSelections entry by its PropertyValue; the combo box shows each option's
+		 * thumbnail and writes the picked option's PropertyValue back to the enum (a discrete commit). Matching on
+		 * PropertyValue rather than position keeps this in step with Apply(), which resolves the same way.
+		 *
+		 * Only byte-backed leaves get the picker, matching what Apply()'s TryReadByte() accepts -- the selection is
+		 * read and written here through the uint8 property-handle accessors, which a wider enum does not support.
 		 */
-		void BuildTextureSelectionRow(IDetailPropertyRow& ChildRow, const TSharedPtr<IPropertyHandle>& InHandle, const FProperty* InProperty)
+		void BuildTextureSelectionRow(IDetailPropertyRow& InChildRow, const TSharedPtr<IPropertyHandle>& InHandle, const FProperty* InProperty, const FCharacterMaterialEditTextureSelectionMapping& InMapping)
 		{
-			const FName PropertyPath(*MakeLeafPath(InProperty));
-			const FCharacterMaterialEditTextureSelectionMapping* const* MappingPtr = TextureSelectionMappings.FindByPredicate(
-				[&PropertyPath](const FCharacterMaterialEditTextureSelectionMapping* InMapping) { return InMapping && InMapping->PropertyName == PropertyPath; });
-			const FCharacterMaterialEditTextureSelectionMapping* Mapping = MappingPtr ? *MappingPtr : nullptr;
-			if (!Mapping || Mapping->TextureSelections.IsEmpty())
+			if (InMapping.TextureSelections.IsEmpty())
 			{
-				// No matching config entry; leave the default enum dropdown untouched.
+				// Nothing to pick from; leave the default enum dropdown untouched.
 				return;
 			}
 
-			// Resolve the option thumbnails, index-aligned with the enum's values.
-			TArray<UTexture2D*> Thumbnails;
-			Thumbnails.Reserve(Mapping->TextureSelections.Num());
-			for (const FCharacterMaterialTextureSelection& Selection : Mapping->TextureSelections)
-			{
-				Thumbnails.Add(Selection.Thumbnail.LoadSynchronous());
-			}
-
-			// Per-option tooltip labels: prefer each selection's explicit Label, falling back to the source
-			// enum's entry name (index-aligned) when a label is unset -- e.g. a legacy enum-backed selector,
-			// where a property bag would instead carry an explicit Label per option.
+			// The picker reads and writes the selection through the uint8 property-handle accessors, matching what
+			// Apply()'s TryReadByte() accepts; a leaf backed by a wider enum is rejected up front rather than
+			// offered a picker whose edits could never be committed.
 			const UEnum* SelectionEnum = nullptr;
 			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
 			{
+				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+				if (!UnderlyingProperty || UnderlyingProperty->GetElementSize() != sizeof(uint8))
+				{
+					return;
+				}
+
 				SelectionEnum = EnumProperty->GetEnum();
 			}
 			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
 			{
 				SelectionEnum = ByteProperty->Enum;
 			}
-
-			TArray<FText> OptionLabels;
-			OptionLabels.Reserve(Mapping->TextureSelections.Num());
-			for (int32 OptionIndex = 0; OptionIndex < Mapping->TextureSelections.Num(); ++OptionIndex)
+			else
 			{
-				const FText& SelectionLabel = Mapping->TextureSelections[OptionIndex].Label;
+				// Neither a byte nor an enum leaf, so it cannot drive a selection at all.
+				return;
+			}
+
+			// Resolve the option thumbnails, index-aligned with TextureSelections (not the enum's values --
+			// each option's PropertyValue is captured separately, since selections need not be contiguous).
+			// Held as TStrongObjectPtr so a GC pass between the load here and the widget's own references below
+			// can't collect a texture that nothing else happens to reference.
+			TArray<TStrongObjectPtr<UTexture2D>> Thumbnails;
+			TArray<uint8> PropertyValues;
+			Thumbnails.Reserve(InMapping.TextureSelections.Num());
+			PropertyValues.Reserve(InMapping.TextureSelections.Num());
+			for (const FCharacterMaterialTextureSelection& Selection : InMapping.TextureSelections)
+			{
+				Thumbnails.Emplace(Selection.Thumbnail.LoadSynchronous());
+				PropertyValues.Add(Selection.PropertyValue);
+			}
+
+			// Per-option tooltip labels: prefer each selection's explicit Label, falling back to the source
+			// enum's entry name for that PropertyValue when a label is unset -- e.g. a legacy enum-backed
+			// selector, where a property bag would instead carry an explicit Label per option.
+			TArray<FText> OptionLabels;
+			OptionLabels.Reserve(InMapping.TextureSelections.Num());
+			for (int32 OptionIndex = 0; OptionIndex < InMapping.TextureSelections.Num(); ++OptionIndex)
+			{
+				const FText& SelectionLabel = InMapping.TextureSelections[OptionIndex].Label;
 				if (!SelectionLabel.IsEmpty())
 				{
 					OptionLabels.Add(SelectionLabel);
 				}
 				else
 				{
-					OptionLabels.Add(SelectionEnum && OptionIndex < SelectionEnum->NumEnums()
-						? SelectionEnum->GetDisplayNameTextByIndex(OptionIndex)
+					OptionLabels.Add(SelectionEnum
+						? SelectionEnum->GetDisplayNameTextByValue(PropertyValues[OptionIndex])
 						: FText::GetEmpty());
 				}
 			}
 
-			const TSharedPtr<IPropertyHandle> LocalHandle = InHandle;
-
-			ChildRow.CustomWidget()
+			InChildRow.CustomWidget()
 				.NameContent()
 				[
 					InHandle->CreatePropertyNameWidget()
@@ -389,16 +411,27 @@ namespace
 				.MinDesiredWidth(64.0f)
 				[
 					SNew(STextureSelectionComboBox, Thumbnails, OptionLabels)
-					.SelectedIndex_Lambda([LocalHandle]()
+					.SelectedIndex_Lambda([InHandle, PropertyValues]()
 					{
+						// A failed or mixed read must not fall back to 0 -- that would confidently show whichever
+						// option happens to carry PropertyValue 0. INDEX_NONE renders as no selection instead.
 						uint8 Value = 0;
-						LocalHandle->GetValue(Value);
-						return static_cast<int32>(Value);
+						if (InHandle->GetValue(Value) != FPropertyAccess::Success)
+						{
+							return static_cast<int32>(INDEX_NONE);
+						}
+
+						return PropertyValues.IndexOfByKey(Value);
 					})
-					.OnSelectionChanged_Lambda([LocalHandle](int32 InNewIndex)
+					.OnSelectionChanged_Lambda([InHandle, PropertyValues](int32 InNewIndex)
 					{
+						if (!PropertyValues.IsValidIndex(InNewIndex))
+						{
+							return;
+						}
+
 						// A discrete pick commits immediately as its own edit (the tool's Commit).
-						LocalHandle->SetValue(static_cast<uint8>(InNewIndex), EPropertyValueSetFlags::DefaultFlags);
+						ensure(InHandle->SetValue(PropertyValues[InNewIndex], EPropertyValueSetFlags::DefaultFlags) == FPropertyAccess::Success);
 					})
 				];
 		}

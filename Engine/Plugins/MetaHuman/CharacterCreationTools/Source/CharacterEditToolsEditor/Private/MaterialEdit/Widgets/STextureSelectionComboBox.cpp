@@ -28,23 +28,22 @@ namespace
 	static constexpr float MenuThumbnailSize = 128.0f;
 }
 
-void STextureSelectionComboBox::Construct(const FArguments& InArgs, TConstArrayView<UTexture2D*> InThumbnails, TConstArrayView<FText> InOptionLabels)
+void STextureSelectionComboBox::Construct(const FArguments& InArgs, TConstArrayView<TStrongObjectPtr<UTexture2D>> InThumbnails, TConstArrayView<FText> InOptionLabels)
 {
 	SelectedIndex = InArgs._SelectedIndex;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	NumColumns = FMath::Max(InArgs._NumColumns, 1);
 	OptionLabels.Append(InOptionLabels);
 
-	Thumbnails.Reserve(InThumbnails.Num());
-	ThumbnailBrushes.Reserve(InThumbnails.Num());
-	for (UTexture2D* Thumbnail : InThumbnails)
-	{
-		Thumbnails.Emplace(Thumbnail);
+	Thumbnails.Append(InThumbnails);
 
+	ThumbnailBrushes.Reserve(Thumbnails.Num());
+	for (const TStrongObjectPtr<UTexture2D>& Thumbnail : Thumbnails)
+	{
 		FSlateBrush Brush;
 		if (Thumbnail)
 		{
-			Brush.SetResourceObject(Thumbnail);
+			Brush.SetResourceObject(Thumbnail.Get());
 			Brush.SetImageSize(FVector2f(MenuThumbnailSize, MenuThumbnailSize));
 		}
 		ThumbnailBrushes.Add(Brush);
