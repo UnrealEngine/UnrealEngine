@@ -22,7 +22,6 @@ class FParticleDynamicData;
 class FPrimitiveSceneProxy;
 class UParticleSystemReplay;
 class UPhysicalMaterial;
-struct EventData;
 struct FDynamicEmitterDataBase;
 struct FDynamicEmitterReplayDataBase;
 struct FParticleEmitterInstance;
