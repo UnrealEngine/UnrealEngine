@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Core/Mesh.h"
-#include "JOULECore/Internal/Core/Grid.h"
-#include "JOULECore/Internal/Topology/Edge.h"
-#include "JOULECore/Internal/Voxel/AdaptiveGrid.h"
+#include "JOULECore/Internal/JOULE/Core/Mesh.h"
+#include "JOULECore/Internal/JOULE/Core/Grid.h"
+#include "JOULECore/Internal/JOULE/Topology/Edge.h"
+#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"

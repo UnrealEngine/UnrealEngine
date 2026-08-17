@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Solve/Energy/Blend.h"
-#include "JOULECore/Internal/Voxel/FieldCache.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Solve/Energy/Blend.h"
+#include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
+#include "JOULE/Core/JouleConfig.h"
 
 double JOULE::EffectiveBlend(const FBuildContext& Ctx, FMesh& Mesh)
 {

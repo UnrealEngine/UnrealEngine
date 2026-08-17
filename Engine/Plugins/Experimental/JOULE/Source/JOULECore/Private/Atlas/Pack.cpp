@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Atlas/Pack.h"
+#include "JOULECore/Internal/JOULE/Atlas/Pack.h"
 
-#include "JOULECore/Internal/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 

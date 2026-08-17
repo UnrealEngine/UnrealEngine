@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Reduce/Reduce.h"
-#include "JOULECore/Internal/Core/Geometry.h"
-#include "JOULECore/Internal/Core/Grid.h"
-#include "JOULECore/Internal/Core/JOULE.h"
-#include "JOULECore/Internal/Reduce/Envelope.h"
-#include "JOULECore/Internal/Reduce/Quadric.h"
-#include "JOULECore/Internal/Reduce/WorkMesh.h"
-#include "JOULECore/Internal/Reduce/CollapseEngine.h"
+#include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
+#include "JOULECore/Internal/JOULE/Core/Geometry.h"
+#include "JOULECore/Internal/JOULE/Core/Grid.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Reduce/Envelope.h"
+#include "JOULECore/Internal/JOULE/Reduce/Quadric.h"
+#include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
+#include "JOULECore/Internal/JOULE/Reduce/CollapseEngine.h"
 #include "Async/ParallelFor.h"
 
 #include <algorithm>

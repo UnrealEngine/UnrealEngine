@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Core/CutFace.h"
-#include "JOULECore/Internal/Core/JOULE.h"
-#include "JOULECore/Internal/Cuts/Topology.h"
-#include "JOULECore/Internal/Partition/ComponentPartition.h"
-#include "JOULECore/Internal/Topology/Edge.h"
-#include "JOULECore/Internal/Voxel/AdaptiveGrid.h"
+#include "JOULECore/Internal/JOULE/Core/CutFace.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
+#include "JOULECore/Internal/JOULE/Partition/ComponentPartition.h"
+#include "JOULECore/Internal/JOULE/Topology/Edge.h"
+#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <algorithm>

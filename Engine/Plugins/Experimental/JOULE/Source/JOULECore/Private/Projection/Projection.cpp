@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Projection/Projection.h"
-#include "JOULECore/Internal/Core/ClosestPoint.h"
-#include "JOULECore/Internal/Core/JOULE.h"
-#include "JOULECore/Internal/Core/Mesh.h"
-#include "JOULECore/Internal/Voxel/FieldCache.h"
-#include "JOULECore/Internal/Voxel/JouleField.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Projection/Projection.h"
+#include "JOULECore/Internal/JOULE/Core/ClosestPoint.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/Mesh.h"
+#include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
+#include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
+#include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Async/ParallelFor.h"
 

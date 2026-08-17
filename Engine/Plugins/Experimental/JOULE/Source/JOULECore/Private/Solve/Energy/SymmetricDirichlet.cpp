@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Solve/Energy/SymmetricDirichlet.h"
-#include "JOULECore/Internal/Core/Geometry.h"
+#include "JOULECore/Internal/JOULE/Solve/Energy/SymmetricDirichlet.h"
+#include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "HAL/Platform.h"
 
 // TODO: SLIM

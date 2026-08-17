@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Solve/Relax/AirMesh.h"
-#include "JOULECore/Internal/Topology/CDTriangulation.h"
-#include "JOULECore/Internal/Topology/Edge.h"
-#include "JOULECore/Internal/Topology/Winding.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Solve/Relax/AirMesh.h"
+#include "JOULECore/Internal/JOULE/Topology/CDTriangulation.h"
+#include "JOULECore/Internal/JOULE/Topology/Edge.h"
+#include "JOULECore/Internal/JOULE/Topology/Winding.h"
+#include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "HAL/Platform.h"
 

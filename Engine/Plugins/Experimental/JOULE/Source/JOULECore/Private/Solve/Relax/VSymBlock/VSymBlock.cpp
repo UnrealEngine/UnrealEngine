@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Solve/Relax/VSymBlock/VSymBlock.h"
-#include "JOULECore/Internal/Solve/Relax/VSymBlock/SymBlockSolver.h"
-#include "JOULECore/Internal/Solve/Relax/VSymBlock/VSymBlockCore.h"
+#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/VSymBlock.h"
+#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/SymBlockSolver.h"
+#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/VSymBlockCore.h"
 #include "HAL/Platform.h"
 
 #include <Eigen/SparseCholesky>

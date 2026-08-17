@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Public/Core/JouleConfig.h"
+#include "JOULE/Core/JouleConfig.h"
 
 FJOULEConfig FJOULEConfig::Default = FJOULEConfig{};
 

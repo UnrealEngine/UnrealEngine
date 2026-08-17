@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULEDebugPanel.h"
-#include "JOULECore/Public/Viz/JouleVizCapture.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
-#include "JOULECore/Internal/Core/Mesh.h"
-#include "JOULECore/Internal/Core/JOULE.h"
+#include "JOULE/Viz/JouleVizCapture.h"
+#include "JOULE/Core/JouleConfig.h"
+#include "JOULE/Core/Mesh.h"
+#include "JOULE/Core/JOULE.h"
 #include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
@@ -24,7 +24,7 @@
 #include "WebBrowserModule.h"
 #include "IWebBrowserWindow.h"
 #include "UObject/StructOnScope.h"
-#include "JOULECore/Public/Optimizer.h"
+#include "JOULE/Optimizer.h"
 #include "IDesktopPlatform.h"
 #include "Async/Async.h"
 

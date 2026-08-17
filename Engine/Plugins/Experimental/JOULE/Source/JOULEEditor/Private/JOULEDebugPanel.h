@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SComboBox.h"
-#include "JOULECore/Public/Viz/JouleVizServer.h"
+#include "JOULE/Viz/JouleVizServer.h"
 
 namespace JOULE
 {

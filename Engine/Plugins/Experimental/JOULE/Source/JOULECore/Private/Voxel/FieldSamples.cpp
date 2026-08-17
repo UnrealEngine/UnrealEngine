@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Voxel/FieldSamples.h"
+#include "JOULECore/Internal/JOULE/Voxel/FieldSamples.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>

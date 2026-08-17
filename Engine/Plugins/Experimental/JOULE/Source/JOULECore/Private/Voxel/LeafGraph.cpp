@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Voxel/LeafGraph.h"
-#include "JOULECore/Internal/Voxel/AdaptiveGrid.h"
+#include "JOULECore/Internal/JOULE/Voxel/LeafGraph.h"
+#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>

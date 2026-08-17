@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Voxel/FieldCache.h"
-#include "JOULECore/Internal/Core/ClosestPoint.h"
-#include "JOULECore/Internal/Core/Grid.h"
-#include "JOULECore/Internal/Voxel/AdaptiveGrid.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
+#include "JOULECore/Internal/JOULE/Core/ClosestPoint.h"
+#include "JOULECore/Internal/JOULE/Core/Grid.h"
+#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
+#include "JOULE/Core/JouleConfig.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>

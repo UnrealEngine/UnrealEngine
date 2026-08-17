@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Voxel/AdaptiveGrid.h"
-#include "JOULECore/Internal/Core/Geometry.h"
-#include "JOULECore/Internal/Core/Grid.h"
-#include "JOULECore/Internal/Core/JOULE.h"
-#include "JOULECore/Internal/Voxel/FieldCache.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
-#include "JOULECore/Internal/Voxel/LatticeCore.h"
+#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
+#include "JOULECore/Internal/JOULE/Core/Geometry.h"
+#include "JOULECore/Internal/JOULE/Core/Grid.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
+#include "JOULE/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Voxel/LatticeCore.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "JOULECore/Internal/Voxel/LatticeDiag.h"
-#include "JOULECore/Internal/Voxel/CutCollar.h"
+#include "JOULECore/Internal/JOULE/Voxel/LatticeDiag.h"
+#include "JOULECore/Internal/JOULE/Voxel/CutCollar.h"
 #include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
@@ -2060,5 +2060,5 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 	return Out;
 }
 
-#include "JOULECore/Internal/Voxel/MapResidual.h"
+#include "JOULECore/Internal/JOULE/Voxel/MapResidual.h"
 

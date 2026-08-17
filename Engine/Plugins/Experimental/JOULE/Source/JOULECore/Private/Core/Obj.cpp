@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Core/Obj.h"
-#include "JOULECore/Internal/Core/Mesh.h"
+#include "JOULECore/Internal/JOULE/Core/Obj.h"
+#include "JOULECore/Internal/JOULE/Core/Mesh.h"
 
 #include <array>
 #include <fstream>

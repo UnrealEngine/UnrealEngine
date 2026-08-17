@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Core/Repair.h"
+#include "JOULECore/Internal/JOULE/Core/Repair.h"
 
-#include "JOULECore/Internal/Core/Geometry.h"
-#include "JOULECore/Internal/Core/JOULE.h"
-#include "JOULECore/Internal/Topology/Edge.h"
-#include "JOULECore/Internal/Topology/Health.h"
+#include "JOULECore/Internal/JOULE/Core/Geometry.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Topology/Edge.h"
+#include "JOULECore/Internal/JOULE/Topology/Health.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 

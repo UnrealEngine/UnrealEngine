@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Public/Viz/JouleVizCapture.h"
+#include "JOULE/Viz/JouleVizCapture.h"
 #include "Async/Async.h"
 
 JOULE::FJouleVizHistory& JOULE::FJouleVizHistory::Get()

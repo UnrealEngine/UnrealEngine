@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Viz/VizEvents.h"
+#include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 
 #include <cmath>
 #include <cstdio>

@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Internal/Cuts/Candidates.h"
-#include "JOULECore/Internal/Core/JOULE.h"
-#include "JOULECore/Internal/Solve/Energy/SymmetricDirichlet.h"
-#include "JOULECore/Internal/Voxel/JouleField.h"
-#include "JOULECore/Public/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Cuts/Candidates.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Solve/Energy/SymmetricDirichlet.h"
+#include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
+#include "JOULE/Core/JouleConfig.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>

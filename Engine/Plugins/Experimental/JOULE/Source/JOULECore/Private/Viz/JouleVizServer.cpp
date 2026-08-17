@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "JOULECore/Public/Viz/JouleVizServer.h"
-#include "JOULECore/Public/Viz/JouleVizCapture.h"
+#include "JOULE/Viz/JouleVizServer.h"
+#include "JOULE/Viz/JouleVizCapture.h"
 #include "HttpServerModule.h"
 #include "IHttpRouter.h"
 #include "HttpServerRequest.h"
@@ -10,7 +10,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "JOULECore/Internal/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
 
 namespace
 {
