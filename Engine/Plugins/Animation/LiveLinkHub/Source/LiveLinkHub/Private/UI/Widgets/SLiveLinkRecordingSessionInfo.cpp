@@ -2,6 +2,7 @@
 
 #include "SLiveLinkRecordingSessionInfo.h"
 
+#include "Layout/WidgetPath.h"
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -33,15 +34,12 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
-			SNew(SEditableTextBox)
+			SAssignNew(SessionNameField, SEditableTextBox)
 			.MinDesiredWidth(60)
 			.Padding(IntraElementPadding)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(SessionInfo.GetSessionName()); })
-			.OnTextCommitted_Lambda([&SessionInfo]
-				(const FText& InText, ETextCommit::Type)
-				{
-					SessionInfo.SetSessionName(InText.ToString());
-				})
+			.OnTextChanged(this, &SLiveLinkRecordingSessionInfo::HandleSessionNameChanged)
+			.OnTextCommitted(this, &SLiveLinkRecordingSessionInfo::HandleSessionNameCommitted)
 		]
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
@@ -55,15 +53,12 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
-			SNew(SEditableTextBox)
+			SAssignNew(SlateNameField, SEditableTextBox)
 			.Padding(IntraElementPadding)
 			.MinDesiredWidth(60)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(SessionInfo.GetSlateName()); })
-			.OnTextCommitted_Lambda([&SessionInfo]
-				(const FText& InText, ETextCommit::Type)
-				{
-					SessionInfo.SetSlateName(InText.ToString());
-				})
+			.OnTextChanged(this, &SLiveLinkRecordingSessionInfo::HandleSlateNameChanged)
+			.OnTextCommitted(this, &SLiveLinkRecordingSessionInfo::HandleSlateNameCommitted)
 		]
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
@@ -98,6 +93,83 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 				})
 		]
 	];
+}
+
+
+void SLiveLinkRecordingSessionInfo::OnFocusChanging(const FWeakWidgetPath& InPreviousFocusPath, const FWidgetPath& InNewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	if (PendingSessionName.IsSet() && HasFocusLeftField(SessionNameField, InPreviousFocusPath, InNewWidgetPath))
+	{
+		PushSessionName(PendingSessionName.GetValue());
+	}
+
+	if (PendingSlateName.IsSet() && HasFocusLeftField(SlateNameField, InPreviousFocusPath, InNewWidgetPath))
+	{
+		PushSlateName(PendingSlateName.GetValue());
+	}
+}
+
+
+void SLiveLinkRecordingSessionInfo::HandleSessionNameChanged(const FText& InSessionName)
+{
+	PendingSessionName = InSessionName;
+}
+
+
+void SLiveLinkRecordingSessionInfo::HandleSessionNameCommitted(const FText& InSessionName, ETextCommit::Type InCommitType)
+{
+	PushSessionName(InSessionName);
+}
+
+
+void SLiveLinkRecordingSessionInfo::HandleSlateNameChanged(const FText& InSlateName)
+{
+	PendingSlateName = InSlateName;
+}
+
+
+void SLiveLinkRecordingSessionInfo::HandleSlateNameCommitted(const FText& InSlateName, ETextCommit::Type InCommitType)
+{
+	PushSlateName(InSlateName);
+}
+
+
+void SLiveLinkRecordingSessionInfo::PushSessionName(const FText& InSessionName)
+{
+	PendingSessionName.Reset();
+
+	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
+
+	const FString SessionName = InSessionName.ToString();
+	if (!SessionName.Equals(SessionInfo.GetSessionName(), ESearchCase::CaseSensitive))
+	{
+		SessionInfo.SetSessionName(SessionName);
+	}
+}
+
+
+void SLiveLinkRecordingSessionInfo::PushSlateName(const FText& InSlateName)
+{
+	PendingSlateName.Reset();
+
+	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
+
+	const FString SlateName = InSlateName.ToString();
+	if (!SlateName.Equals(SessionInfo.GetSlateName(), ESearchCase::CaseSensitive))
+	{
+		SessionInfo.SetSlateName(SlateName);
+	}
+}
+
+
+bool SLiveLinkRecordingSessionInfo::HasFocusLeftField(const TSharedPtr<SEditableTextBox>& InField, const FWeakWidgetPath& InPreviousFocusPath, const FWidgetPath& InNewWidgetPath)
+{
+	if (!InField.IsValid())
+	{
+		return false;
+	}
+
+	return InPreviousFocusPath.ContainsWidget(InField.Get()) && !InNewWidgetPath.ContainsWidget(InField.Get());
 }
 
 
