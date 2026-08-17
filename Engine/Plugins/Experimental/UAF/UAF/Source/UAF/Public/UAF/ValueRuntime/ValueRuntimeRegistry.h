@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/SharedMutex.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "UAF/ValueRuntime/BoundValueMap.h"
@@ -68,16 +69,16 @@ namespace UE::UAF
 		// A map of ValueType -> Bound Value Map constructors
 		// This is used for indirect construction when we have a UScriptStruct value type
 		TMap<UScriptStruct*, BoundValueMapConstructorFun> BoundValueMapInitializers;
-		mutable FRWLock BoundValueMapInitializerLock;
+		mutable UE::FSharedMutex BoundValueMapInitializerLock;
 
 		// A map of ValueType -> Map constructors
 		// This is used for indirect construction when we have a UScriptStruct value type
 		TMap<UScriptStruct*, UnboundValueMapConstructorFun> UnboundValueMapInitializers;
-		mutable FRWLock UnboundValueMapInitializerLock;
+		mutable UE::FSharedMutex UnboundValueMapInitializerLock;
 
 		// A shared pointer to a map of transformer name -> transformer list (a transformer per value type)
 		FValueTransformerMapPtr TransformerMap;
-		mutable FRWLock TransformerMapLock;
+		mutable UE::FSharedMutex TransformerMapLock;
 
 		friend class FAnimNextModuleImpl;
 	};

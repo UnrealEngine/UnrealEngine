@@ -3,7 +3,10 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 
 #include "Animation/Skeleton.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/UniqueLock.h"
 #include "BoneIndices.h"
 #include "Containers/Ticker.h"
 #include "GenerationTools.h"
@@ -48,7 +51,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 	};
 
 	static TMap<TObjectKey<USkeleton>, FCachedDefaultBindings> DefaultBindingsCache;
-	static FRWLock DefaultBindingsCacheLock;
+	static UE::FSharedMutex DefaultBindingsCacheLock;
 
 	// A handle to our ticker when GC runs and we need to clean things up
 	static FTSTicker::FDelegateHandle DefaultBindingsCacheGCCleanupTickerHandle;
@@ -71,7 +74,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 
 	static constexpr double UnboundedTimeBudget = 0.0;
 
-	// Must be called under the write lock.
+	// Must be called under the exclusive lock.
 	static bool RunGCCleanup(double TimeBudget)
 	{
 		SCOPED_NAMED_EVENT(UAF_AbstractSkeleton_DefaultBindingsGCCleanup, FColor::Blue);
@@ -116,7 +119,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 	{
 		bool bIsDone;
 		{
-			FWriteScopeLock Lock(DefaultBindingsCacheLock);
+			UE::TUniqueLock Lock(DefaultBindingsCacheLock);
 			bIsDone = RunGCCleanup(GDefaultBindingsCacheGCCleanupTimeBudget);
 		}
 
@@ -126,7 +129,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 
 	static void HandlePostGarbageCollect()
 	{
-		FWriteScopeLock Lock(DefaultBindingsCacheLock);
+		UE::TUniqueLock Lock(DefaultBindingsCacheLock);
 
 		if (DefaultBindingsCache.IsEmpty())
 		{
@@ -162,10 +165,21 @@ namespace UE::UAF::AbstractSkeleton::Private
 		FCoreDelegates::OnEnginePreExit.Remove(DefaultBindingsCachePreExitHandle);
 		DefaultBindingsCachePreExitHandle.Reset();
 
-		if (!DefaultBindingsCacheGCKeysToCleanup.IsEmpty())
+		bool bHadPendingCleanup;
 		{
-			RunGCCleanup(UnboundedTimeBudget);
+			UE::TUniqueLock Lock(DefaultBindingsCacheLock);
 
+			bHadPendingCleanup = !DefaultBindingsCacheGCKeysToCleanup.IsEmpty();
+			if (bHadPendingCleanup)
+			{
+				RunGCCleanup(UnboundedTimeBudget);
+			}
+		}
+
+		// Removed outside the lock: RemoveTicker spin-waits for an in-flight GCCleanupTicker,
+		// which itself takes the exclusive lock.
+		if (bHadPendingCleanup)
+		{
 			FTSTicker::RemoveTicker(DefaultBindingsCacheGCCleanupTickerHandle);
 		}
 	}
@@ -178,7 +192,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 		DefaultBindingsCachePreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&HandleOnPreExit);
 	}
 
-	// Must be called under the write lock.
+	// Must be called under the exclusive lock.
 	static void Initialize()
 	{
 		if (IsInGameThread())
@@ -249,7 +263,7 @@ namespace UE::UAF::AbstractSkeleton
 
 		// Fast path: already generated for this skeleton.
 		{
-			FReadScopeLock Lock(DefaultBindingsCacheLock);
+			UE::TSharedLock Lock(DefaultBindingsCacheLock);
 			if (const FCachedDefaultBindings* Cached = DefaultBindingsCache.FindByHash(SkeletonKeyHash, SkeletonKey))
 			{
 				OutSetBinding = Cached->SetBinding.Get();
@@ -259,14 +273,14 @@ namespace UE::UAF::AbstractSkeleton
 		}
 
 		// We don't have an instance yet, create one now
-		FWriteScopeLock Lock(DefaultBindingsCacheLock);
+		UE::TUniqueLock Lock(DefaultBindingsCacheLock);
 
 		if (!bDefaultBindingsCacheInitialized)
 		{
 			Initialize();
 		}
 
-		// Another thread may have generated it while we waited on the write lock.
+		// Another thread may have generated it while we waited on the exclusive lock.
 		if (const FCachedDefaultBindings* Cached = DefaultBindingsCache.FindByHash(SkeletonKeyHash, SkeletonKey))
 		{
 			OutSetBinding = Cached->SetBinding.Get();

@@ -3,6 +3,8 @@
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 #include "Algo/BinarySearch.h"
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
 #include "UAF/ValueRuntime/DynamicBoundValueMap.h"
 #include "UAF/ValueRuntime/DynamicUnboundValueMap.h"
 
@@ -41,7 +43,7 @@ namespace UE::UAF
 	FBoundValueMap* FValueRuntimeRegistry::ConstructBoundValueMap(const FBoundValueMap::FConstructArgs& Args) const
 	{
 		{
-			FReadScopeLock Lock(BoundValueMapInitializerLock);
+			UE::TSharedLock Lock(BoundValueMapInitializerLock);
 			if (const BoundValueMapConstructorFun* ConstructorFun = BoundValueMapInitializers.Find(Args.ValueType))
 			{
 				return (*ConstructorFun)(Args);
@@ -55,7 +57,7 @@ namespace UE::UAF
 	FUnboundValueMap* FValueRuntimeRegistry::ConstructUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const
 	{
 		{
-			FReadScopeLock Lock(UnboundValueMapInitializerLock);
+			UE::TSharedLock Lock(UnboundValueMapInitializerLock);
 			if (const UnboundValueMapConstructorFun* ConstructorFun = UnboundValueMapInitializers.Find(ValueType))
 			{
 				return (*ConstructorFun)(ReallocFun);
@@ -68,25 +70,25 @@ namespace UE::UAF
 
 	FValueTransformerMapPtr FValueRuntimeRegistry::GetTransformerMap() const
 	{
-		FReadScopeLock Lock(TransformerMapLock);
+		UE::TSharedLock Lock(TransformerMapLock);
 		return TransformerMap;
 	}
 
 	void FValueRuntimeRegistry::RegisterBoundValueMapInitializer(UScriptStruct* ValueType, BoundValueMapConstructorFun Initializer)
 	{
-		FWriteScopeLock Lock(BoundValueMapInitializerLock);
+		UE::TUniqueLock Lock(BoundValueMapInitializerLock);
 		BoundValueMapInitializers.Add(ValueType, Initializer);
 	}
 
 	void FValueRuntimeRegistry::RegisterUnboundValueMapInitializer(UScriptStruct* ValueType, UnboundValueMapConstructorFun Initializer)
 	{
-		FWriteScopeLock Lock(UnboundValueMapInitializerLock);
+		UE::TUniqueLock Lock(UnboundValueMapInitializerLock);
 		UnboundValueMapInitializers.Add(ValueType, Initializer);
 	}
 
 	bool FValueRuntimeRegistry::RegisterBouneValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
-		FWriteScopeLock Lock(TransformerMapLock);
+		UE::TUniqueLock Lock(TransformerMapLock);
 
 		// If someone is already holding a reference to our named operators, we cannot mutate
 		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
@@ -119,7 +121,7 @@ namespace UE::UAF
 
 	bool FValueRuntimeRegistry::RegisterUnboundValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
-		FWriteScopeLock Lock(TransformerMapLock);
+		UE::TUniqueLock Lock(TransformerMapLock);
 
 		// If someone is already holding a reference to our named operators, we cannot mutate
 		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
@@ -154,10 +156,11 @@ namespace UE::UAF
 
 	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetBoundValueMapTypes() const
 	{
+		UE::TSharedLock Lock(BoundValueMapInitializerLock);
+
 		TArray<const UScriptStruct*> BoundTypes;
 		BoundTypes.Reserve(BoundValueMapInitializers.Num());
 		
-		FReadScopeLock Lock(BoundValueMapInitializerLock);
 		for (const TTuple<UScriptStruct*, BoundValueMapConstructorFun>& BoundInitializer : BoundValueMapInitializers)
 		{
 			BoundTypes.Add(BoundInitializer.Key);
@@ -168,10 +171,11 @@ namespace UE::UAF
 
 	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetUnboundValueMapTypes() const
 	{
+		UE::TSharedLock Lock(UnboundValueMapInitializerLock);
+
 		TArray<const UScriptStruct*> UnboundTypes;
 		UnboundTypes.Reserve(UnboundValueMapInitializers.Num());
 		
-		FReadScopeLock Lock(UnboundValueMapInitializerLock);
 		for (const TTuple<UScriptStruct*, UnboundValueMapConstructorFun>& UnboundInitializer : UnboundValueMapInitializers)
 		{
 			UnboundTypes.Add(UnboundInitializer.Key);
