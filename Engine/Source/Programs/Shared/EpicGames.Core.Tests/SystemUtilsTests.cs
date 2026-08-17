@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests;
@@ -143,6 +144,13 @@ public class SystemUtilsTests
 	[TestMethod]
 	public void GetCurrentCommittedMemoryBytes_NotGreaterThanMax()
 	{
+		// Linux overcommit modes 0 and 1 allow Committed_AS to exceed CommitLimit. The
+		// relationship is only guaranteed when strict accounting (mode 2) is enabled.
+		if (OperatingSystem.IsLinux() && File.ReadAllText("/proc/sys/vm/overcommit_memory").Trim() != "2")
+		{
+			return;
+		}
+
 		long current = SystemUtils.GetCurrentCommittedMemoryBytes();
 		long max = SystemUtils.GetMaxCommittedMemoryBytes();
 		if (current >= 0 && max >= 0)
