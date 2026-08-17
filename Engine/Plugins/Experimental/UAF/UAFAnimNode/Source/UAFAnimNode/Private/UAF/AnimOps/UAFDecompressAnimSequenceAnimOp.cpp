@@ -4,7 +4,6 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimRootMotionProvider.h"
-#include "EvaluationVM/EvaluationTaskContext.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "Notify/UAFAnimNotify.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
@@ -216,12 +215,9 @@ namespace UE::UAF
 
 			ValueBundle.InitWithValueSpace(ValueSpace, AnimOpEvaluationContext.GetBoneTransformType());
 
-			// Coerce for now
-			FEvaluationTaskContext VMContext(AnimOpEvaluationContext.GetSetBinding(), AnimOpEvaluationContext.GetSkeletalMesh(), AnimOpEvaluationContext.GetNamedSet().GetName());
-
-			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, ValueBundle, bUseRawData);
-			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, VMContext, ValueBundle, bUseRawData);
-			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, VMContext, ValueBundle, bUseRawData);
+			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, AnimOpEvaluationContext.GetSkeleton(), ValueBundle, bUseRawData);
+			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, ValueBundle, bUseRawData);
+			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, AnimOpEvaluationContext.GetNamedSet(), ValueBundle, bUseRawData);
 
 			// If the sequence has root motion enabled, extract it into its own attribute
 			if (AnimSequence->HasRootMotion())

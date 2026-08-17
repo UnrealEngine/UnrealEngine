@@ -16,11 +16,12 @@ struct FAnimExtractContext;
 struct FAnimSequenceDecompressionContext;
 struct FRootMotionReset;
 class UAnimSequence;
+class USkeleton;
 
 namespace UE::UAF
 {
+	class FAttributeNamedSet;
 	class FValueBundle;
-	class FEvaluationTaskContext;
 
 class FDecompressionTools
 {
@@ -31,7 +32,7 @@ public:
 	// Extracted from UAnimSequence
 	// Extracts Animation Data from the provided AnimSequence, using AnimExtractContext extraction parameters
 	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData, bool bForceUseRawData = false);
-	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData = false);
+	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const USkeleton* TargetSkeleton, FValueBundle& OutCollection, bool bForceUseRawData = false);
 
 	/**
 	 * Extracts a pose, optionally leaving the root bone animated even when the anim sequence has
@@ -55,10 +56,10 @@ public:
 	static UE_API void GetBonePose_AdditiveMeshRotationOnly(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData);
 
 	static UE_API void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FBlendedCurve& OutCurves, bool bForceUseRawData = false);
-	static UE_API void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData = false);
+	static UE_API void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FValueBundle& OutCollection, bool bForceUseRawData = false);
 
 	static UE_API void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FReferencePose& RefPose, UE::Anim::FStackAttributeContainer& OutAttributes, bool bForceUseRawData = false);
-	static UE_API void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData = false);
+	static UE_API void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FAttributeNamedSet& NamedSet, FValueBundle& OutCollection, bool bForceUseRawData = false);
 
 	// Decompress and retarget animation data using provided RetargetTransforms
 	static UE_API void DecompressPose(FLODPose& OutAnimationPoseData,
