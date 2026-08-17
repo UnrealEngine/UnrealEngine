@@ -63,10 +63,6 @@ struct FTwistSection
 	double WeightAtParent = 0.0;
 	double WeightAtChild = 1.0;
 
-	// frame-to-frame angle unwrapping state (source twist bones only)
-	TArray<double> PreviousSourceTwistAngles; // per source twist bone
-	bool bUnwrapInitialized = false;
-
 	bool HasTargetTwistBones() const { return !TargetBoneIndices.IsEmpty(); }
 	bool HasSourceTwistBones() const { return !SourceBoneIndices.IsEmpty(); }
 };
@@ -97,9 +93,6 @@ struct FTwistChainHandler
 		TArray<FTransform>& OutTargetGlobalPose,
 		double InGlobalAlpha);
 
-	/** Reset unwrapping state on all sections (called on playback reset). */
-	void ResetUnwrapState();
-
 private:
 
 	/** Build the section at InTargetSectionIdx (an index into InTargetChain's consecutive-pair
@@ -129,8 +122,7 @@ private:
 	 * GetRelativeTransform's translation/scale work). */
 	static FQuat ComputeRefLocalRot(int32 InBoneIdx, int32 InParentIdx, const TArray<FTransform>& InRetargetPose);
 
-	/** Step 1: extract per-source-bone twist angles for one section, with frame-to-frame
-	 * angle unwrapping. Mutates InOutSection.PreviousSourceTwistAngles and bUnwrapInitialized. */
+	/** Step 1: extract per-source-bone twist angles for one section. */
 	static void ExtractSourceTwistCurve(
 		FTwistSection& InOutSection,
 		const TArray<FTransform>& InSourceGlobalPose,
@@ -156,9 +148,6 @@ private:
 		const TArray<double>& InSourceParams,
 		double InTargetParam,
 		bool bParentOrigin = false);
-
-	/** Unwrap an angle relative to the previous frame to handle >180 degree continuity. */
-	static double UnwrapAngle(double InNewAngle, double InPreviousAngle);
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -323,8 +312,6 @@ struct FIKRetargetLimbTwistOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
-
-	UE_API virtual void OnPlaybackReset() override;
 
 	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 

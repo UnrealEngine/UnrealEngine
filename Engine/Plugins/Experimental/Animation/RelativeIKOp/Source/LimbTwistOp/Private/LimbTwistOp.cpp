@@ -264,10 +264,6 @@ bool FTwistChainHandler::BuildSection(
 	OutSection.TargetRefRelativeRot = ComputeRefLocalRot(TargetChildIdx, TargetParentIdx, TargetRetargetPose);
 	OutSection.SourceRefRelativeRot = ComputeRefLocalRot(SourceChildIdx, SourceParentIdx, SourceRetargetPose);
 
-	// initialize unwrap state
-	OutSection.PreviousSourceTwistAngles.SetNumZeroed(OutSection.SourceBoneIndices.Num());
-	OutSection.bUnwrapInitialized = false;
-
 	return true;
 }
 
@@ -420,26 +416,13 @@ double FTwistChainHandler::InterpolateSourceCurve(
 			const double LerpAlpha = Range > UE_DOUBLE_SMALL_NUMBER
 				? (InTargetParam - InSourceParams[i]) / Range
 				: 0.0;
-			return FMath::Lerp(InSourceAngles[i], InSourceAngles[i + 1], LerpAlpha);
+			// Wrap-aware: adjacent bones can straddle the +/-PI seam even within one frame, so take
+			// the shortest-path delta rather than a raw Lerp (same pattern as CorrectionAngle below).
+			return InSourceAngles[i] + FMath::UnwindRadians(InSourceAngles[i + 1] - InSourceAngles[i]) * LerpAlpha;
 		}
 	}
 
 	return InSourceAngles.Last();
-}
-
-double FTwistChainHandler::UnwrapAngle(const double InNewAngle, const double InPreviousAngle)
-{
-	// snap InNewAngle to the closest equivalent within PI of InPreviousAngle
-	// handles any number of revolutions (scrubbing, large frame jumps)
-	const double Delta = InNewAngle - InPreviousAngle;
-	const double Unwrapped = InNewAngle - FMath::RoundToDouble(Delta / UE_TWO_PI) * UE_TWO_PI;
-	// if unwrapped drifted more than a full revolution from canonical, snap back
-	// visually identical (same rotation mod 2PI) but prevents persistent bad states
-	if (FMath::Abs(Unwrapped - InNewAngle) > UE_TWO_PI)
-	{
-		return InNewAngle;
-	}
-	return Unwrapped;
 }
 
 void FTwistChainHandler::ExtractSourceTwistCurve(
@@ -462,20 +445,8 @@ void FTwistChainHandler::ExtractSourceTwistCurve(
 		// delta from ref pose
 		const FQuat DeltaRot = CurrentLocalRot * InOutSection.SourceRefLocalRotations[j].Inverse();
 
-		double TwistAngle = DeltaRot.GetTwistAngle(InOutSection.SourceTwistAxisLocal);
-
-		// Unconditional unwrap: snaps to the closest equivalent within ±PI of the previous
-		// frame. OnPlaybackReset() is the escape hatch for hard cuts.
-		if (InOutSection.bUnwrapInitialized)
-		{
-			TwistAngle = UnwrapAngle(TwistAngle, InOutSection.PreviousSourceTwistAngles[j]);
-		}
-		InOutSection.PreviousSourceTwistAngles[j] = TwistAngle;
-
-		OutAngles.Add(TwistAngle);
+		OutAngles.Add(DeltaRot.GetTwistAngle(InOutSection.SourceTwistAxisLocal));
 	}
-
-	InOutSection.bUnwrapInitialized = true;
 }
 
 void FTwistChainHandler::ApplyTwistToTargetBones(
@@ -513,9 +484,10 @@ void FTwistChainHandler::ApplyTwistToTargetBones(
 		if (!bSkipFromSource)
 		{
 			const double SourceCurveAngle = InterpolateSourceCurve(InSourceTwistAngles, InSection.SourceParams, Param, bParentOrigin);
-			const FQuat SourceCurveQuat(InSection.TargetTwistAxisLocal, SourceCurveAngle * InEffectiveAlpha);
+			const FQuat SourceCurveQuat = FQuat(InSection.TargetTwistAxisLocal, SourceCurveAngle);
+			const FQuat EffectiveSourceCurveQuat = FQuat::FastLerp(FQuat::Identity, SourceCurveQuat,InEffectiveAlpha).GetNormalized();
 			const FQuat ScaledCorrection = FQuat::FastLerp(FQuat::Identity, InCorrectionQuat, WeightedAlpha).GetNormalized();
-			FromSourceQuat = SourceCurveQuat * ScaledCorrection;
+			FromSourceQuat = EffectiveSourceCurveQuat * ScaledCorrection;
 		}
 
 		const FQuat TwistQuat = FQuat::FastLerp(ComputedQuat, FromSourceQuat, InEffectiveBlendToSource).GetNormalized();
@@ -633,18 +605,6 @@ void FTwistChainHandler::DistributeTwist(
 			EffectiveAlpha,
 			EffectiveBlendToSource,
 			OutTargetGlobalPose);
-	}
-}
-
-void FTwistChainHandler::ResetUnwrapState()
-{
-	for (FTwistSection& Section : Sections)
-	{
-		for (double& Angle : Section.PreviousSourceTwistAngles)
-		{
-			Angle = 0.0;
-		}
-		Section.bUnwrapInitialized = false;
 	}
 }
 
@@ -851,14 +811,6 @@ void FIKRetargetLimbTwistOp::Run(
 		DebugDrawInfo.bValid = false;
 	}
 #endif
-}
-
-void FIKRetargetLimbTwistOp::OnPlaybackReset()
-{
-	for (FTwistChainHandler& Handler : ChainHandlers)
-	{
-		Handler.ResetUnwrapState();
-	}
 }
 
 void FIKRetargetLimbTwistOp::OnAddedToStack(
