@@ -17,7 +17,8 @@
 #include "HAL/ConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "EvaluationVM/EvaluationTaskContext.h"
+#include "UAF/ValueRuntime/PoseValueBundle.h"
+#include "UAF/Attributes/AttributeNamedSet.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "RetargetingTools.h"
 
@@ -101,7 +102,7 @@ namespace Private
 		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
 		const FCompressedAnimSequence& CompressedData,
 		const FAnimExtractContext& ExtractionContext,
-		const FEvaluationTaskContext& VMContext,
+		const USkeleton* TargetSkeleton,
 		FAnimSequenceDecompressionContext& DecompressionContext,
 		const TArray<FTransform>& RetargetTransforms,
 		const FRootMotionReset& RootMotionReset)
@@ -111,7 +112,6 @@ namespace Private
 		const int32 NumTracks = CompressedData.CompressedTrackToSkeletonMapTable.Num();
 
 		const USkeleton* SourceSkeleton = DecompressionContext.GetSourceSkeleton();
-		const USkeleton* TargetSkeleton = VMContext.GetSkeleton();
 		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
 		const bool bIsSkeletonRemappingValid = SkeletonRemapping.IsValid();
 
@@ -335,7 +335,7 @@ namespace Private
 	static void GetBoneTransforms(
 		const UAnimSequence* AnimSequence,
 		const FAnimExtractContext& ExtractionContext,
-		const FEvaluationTaskContext& VMContext,
+		const USkeleton* TargetSkeleton,
 		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
 		bool bForceUseRawData)
 	{
@@ -432,7 +432,7 @@ namespace Private
 					, AnimSequence->IsValidAdditive()
 					, AnimSequence->GetAdditiveAnimType());
 
-				DecompressBoneTransforms(OutBoneTransforms, PlatformCompressedData.Get(), ExtractionContext, VMContext, DecompContext, AnimSequence->GetRetargetTransforms(), RootMotionReset);
+				DecompressBoneTransforms(OutBoneTransforms, PlatformCompressedData.Get(), ExtractionContext, TargetSkeleton, DecompContext, AnimSequence->GetRetargetTransforms(), RootMotionReset);
 			}
 		}
 	}
@@ -507,7 +507,7 @@ void FDecompressionTools::GetAnimationPose(
 
 }
 
-void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const USkeleton* TargetSkeleton, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	using namespace UE::UAF;
 
@@ -519,9 +519,9 @@ void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, co
 		return;
 	}
 
-	check(VMContext.IsValid());
+	check(TargetSkeleton != nullptr);
 
-	// @todo anim: if compressed and baked in the future, we don't have to do this 
+	// @todo anim: if compressed and baked in the future, we don't have to do this
 	if (bForceUseRawData && AnimSequence->IsValidAdditive())
 	{
 		switch (AnimSequence->GetAdditiveAnimType())
@@ -544,7 +544,7 @@ void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, co
 	}
 	else
 	{
-		Private::GetBoneTransforms(AnimSequence, ExtractionContext, VMContext, *BoneTransforms, bForceUseRawData);
+		Private::GetBoneTransforms(AnimSequence, ExtractionContext, TargetSkeleton, *BoneTransforms, bForceUseRawData);
 	}
 
 	// Check that all bone atoms coming from animation are normalized
@@ -697,16 +697,11 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 	AnimSequence->EvaluateCurveData(OutCurves, ExtractionContext.CurrentTime, bForceUseRawData);
 }
 
-void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	using namespace UE::UAF;
 
 	SCOPE_CYCLE_COUNTER(STAT_AnimSeq_EvalCurveData);
-
-	if (!VMContext.IsValid())
-	{
-		return;
-	}
 
 	UAnimSequence::FScopedCompressedAnimSequence PlatformCompressedData = AnimSequence->GetCompressedData(ExtractionContext);
 	const FCompressedAnimSequence& CompressedData = PlatformCompressedData.Get();
@@ -827,14 +822,9 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 	}
 }
 
-void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FAttributeNamedSet& NamedSet, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_EvaluateAttributes);
-
-	if (!VMContext.IsValid())
-	{
-		return;
-	}
 
 #if WITH_EDITOR && 0	// TODO: Add support for raw attributes
 	if (bForceUseRawData)
@@ -859,13 +849,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 			return;
 		}
 
-		const FAttributeNamedSet* NamedSet = VMContext.GetNamedSet();
-		if (!ensure(NamedSet != nullptr))
-		{
-			return;
-		}
-
-		const FAttributeTypedSet* BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FAttributeTypedSet* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
 
 		for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& BakedAttribute : AnimSequence->AttributeCurves)
 		{
@@ -881,7 +865,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					// Our parent bone is present within the current named set
 					const FName AttributeName = BakedAttribute.Key.GetName();
 
-					if (const FAttributeTypedSet* AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
+					if (const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet(AttributeType))
 					{
 						if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 						{
@@ -923,7 +907,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 #if 0
 				const FName AttributeName = BakedAttribute.Key.GetName();
 
-				if (const FAttributeTypedSet* AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
+				if (const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet(AttributeType))
 				{
 					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 					{
