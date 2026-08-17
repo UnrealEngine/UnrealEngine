@@ -662,6 +662,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool WithLowLevelTests => (IsTestTarget && !ExplicitTestsTarget) || bWithLowLevelTestsOverride;
 
 		/// <summary>
@@ -797,6 +798,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the project uses visual Slate UI (as opposed to the low level windowing/messaging, which is always available).
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bUsesSlate { get; set; } = true;
 
 		/// <summary>
@@ -809,6 +811,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to depend on IntelTBB.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bUsesIntelTBB { get; set; } = true;
 
 		/// <summary>
@@ -979,6 +982,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allow target module to override UHT code generation version.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public EGeneratedCodeVersion GeneratedCodeVersion { get; set; } = EGeneratedCodeVersion.None;
 
 		/// <summary>
@@ -1509,12 +1513,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Enable Position Independent Executable (PIE). Has an overhead cost
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-pie")]
 		public bool bEnablePIE { get; set; }
 
 		/// <summary>
 		/// Enable Stack Protection. Has an overhead cost
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-stack-protect")]
 		public bool bEnableStackProtection { get; set; }
 
@@ -1696,6 +1702,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to check that the process was launched through an external launcher.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bUseLauncherChecks { get; set; }
 
 		/// <summary>
@@ -1794,16 +1801,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to compile development automation tests.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bForceCompileDevelopmentAutomationTests { get; set; }
 
 		/// <summary>
 		/// Whether to compile performance automation tests.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bForceCompilePerformanceAutomationTests { get; set; }
 
 		/// <summary>
 		/// Whether to override the defaults for automation tests (Debug/Development configs)
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bForceDisableAutomationTests { get; set; }
 
 		/// <summary>
@@ -1860,6 +1870,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the final executable should export symbols.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bHasExports
 		{
 			get => bHasExportsOverride ?? (LinkType == TargetLinkType.Modular);
@@ -1876,17 +1887,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bEnableOSX109Support { get; set; }
 
 		/// <summary>
 		/// True if this is a console application that's being built.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bIsBuildingConsoleApplication { get; set; }
 
 		/// <summary>
 		/// If true, creates an additional console application. Hack for Windows, where it's not possible to conditionally inherit a parent's console Window depending on how
 		/// the application is invoked; you have to link the same executable with a different subsystem setting.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bBuildAdditionalConsoleApp
 		{
 			get => bBuildAdditionalConsoleAppOverride ?? (Type == TargetType.Editor);
@@ -1897,6 +1911,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If true, only creates an additional console application. Overrides bBuildAdditionalConsoleApp.		
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bBuildConsoleAppOnly { get; set; } = false;
 		/// <summary>
 		/// True if debug symbols that are cached for some platforms should not be created.
@@ -2454,6 +2469,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the target requires code coverage compilation and linking.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-CodeCoverage", Value = "true")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bCodeCoverage { get; set; }
@@ -2479,6 +2495,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to enable support for C++20 modules
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bEnableCppModules { get; set; }
 
 		/// <summary>
@@ -2486,6 +2503,7 @@ namespace UnrealBuildTool
 		/// This option requires some environment setup on Linux, that's why it's disabled by default.
 		/// Project has to opt-in this feature as it has to guarantee correct setup.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bEnableProcessPriorityControl { get; set; }
 
 		/// <summary>
@@ -2634,6 +2652,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to expose all symbols as public by default on POSIX platforms
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-PublicSymbolsByDefault")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bPublicSymbolsByDefault { get; set; }
@@ -2652,6 +2671,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allows overriding the toolchain to be created for this target. This must match the name of a class declared in the UnrealBuildTool assembly.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-ToolChain")]
 		public string? ToolChainName { get; set; }
 
@@ -2750,6 +2770,7 @@ namespace UnrealBuildTool
 		/// Direct the compiler to compile with APX support for X64.
 		/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-APX")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bMinCpuArchAPX { get; set; } = false;
@@ -2841,16 +2862,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Experimental: List of merged plugins to move common dependencies to a shared library, requires MergePlugins. Can be chained
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public Dictionary<string, HashSet<string>> MergePluginsShared { get; } = [];
 
 		/// <summary>
 		/// Experimental: List of merged plugins to move to the main executable, requires MergePlugins. "Engine" for all shared engine modules and "Common" for shared project modules.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public List<string> MergePluginsLaunch { get; } = [];
 
 		/// <summary>
 		/// Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bMergeOnlyGameFeatures { get; set; } = true;
 
 		/// <summary>
