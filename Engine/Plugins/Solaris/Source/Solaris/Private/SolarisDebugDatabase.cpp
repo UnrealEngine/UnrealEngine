@@ -32,9 +32,9 @@ static FAutoConsoleVariableRef CVarVerseGetDebugCallstackShouldDumpTimeTaken(TEX
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisDebugDatabase, Log, All);
 
-static bool ShouldUseClientDebugData()
+static bool ShouldUseCompactDebugData(const UVerseDebugData* Package)
 {
-	return IsRunningClientOnly();
+	return Package->ClientDebugData.IsValid();
 }
 
 /* FSolarisClientDebugData
@@ -176,6 +176,139 @@ void FSolarisClientDebugData::SerializeFromPackageDebugDataArchive(FArchive& Ar,
 	{
 		LogMemoryStats(OwnerPath);
 	}
+}
+
+void FSolarisClientDebugData::SerializeFromPackageDebugData(const FSolarisPackageDebugData& PackageDebugData, const TCHAR* OwnerPath)
+{
+	FunctionLookup.Reset();
+	CollisionLookup.Reset();
+	SnippetPaths.Reset();
+	Functions.Reset();
+	SmallTracepoints.Reset();
+	LargeTracepoints.Reset();
+
+	SnippetPaths.Reserve(PackageDebugData.Snippets.Num());
+	for (const FSolarisPackageDebugData::FSnippet& Snippet : PackageDebugData.Snippets)
+	{
+		SnippetPaths.Add(Snippet.Path);
+	}
+
+	const int32 NumFunctions = PackageDebugData.Functions.Num();
+	Functions.Reserve(NumFunctions);
+	FunctionLookup.Reserve(NumFunctions);
+	for (int32 FunctionIndex = 0; FunctionIndex < NumFunctions; ++FunctionIndex)
+	{
+		const FSolarisPackageDebugData::FFunctionDebugInfo& FunctionInfo = PackageDebugData.Functions[FunctionIndex];
+		const FString& FunctionPathName = FunctionInfo.FunctionPathName;
+		const uint64 FunctionPathHash = GetFunctionPathNameHash(FunctionPathName);
+		const TArray<FTracepoint>& FunctionTracepoints = FunctionInfo.Tracepoints;
+
+		bool bLargeTracepoints = false;
+		for (const FTracepoint& Tracepoint : FunctionTracepoints)
+		{
+			if (!FSmallTracepoint::CanRepresent(Tracepoint))
+			{
+				bLargeTracepoints = true;
+				break;
+			}
+		}
+
+		const int32 FirstTracepointIndex = bLargeTracepoints ? LargeTracepoints.Num() : SmallTracepoints.Num();
+		if (bLargeTracepoints)
+		{
+			LargeTracepoints.Append(FunctionTracepoints);
+		}
+		else
+		{
+			SmallTracepoints.Reserve(SmallTracepoints.Num() + FunctionTracepoints.Num());
+			for (const FTracepoint& Tracepoint : FunctionTracepoints)
+			{
+				SmallTracepoints.Emplace(Tracepoint);
+			}
+		}
+
+		Functions.Add({EncodeTracepointRef(FirstTracepointIndex, bLargeTracepoints), FunctionTracepoints.Num()});
+
+		int32* ExistingFunctionIndex = FunctionLookup.Find(FunctionPathHash);
+		if (!ExistingFunctionIndex)
+		{
+			FunctionLookup.Add(FunctionPathHash, FunctionIndex);
+			continue;
+		}
+
+		if (*ExistingFunctionIndex == INDEX_NONE)
+		{
+			CollisionLookup.Add(FunctionPathName, FunctionIndex);
+			continue;
+		}
+
+		// First collision on this hash. Unlike the archive-based path, the previously-seen function's path name is
+		// just an index away, so there is no need to track offsets and seek back for it.
+		CollisionLookup.Add(PackageDebugData.Functions[*ExistingFunctionIndex].FunctionPathName, *ExistingFunctionIndex);
+		CollisionLookup.Add(FunctionPathName, FunctionIndex);
+		*ExistingFunctionIndex = INDEX_NONE;
+	}
+
+	if (UE_LOG_ACTIVE(LogSolarisDebugDatabase, Verbose))
+	{
+		LogMemoryStats(OwnerPath);
+	}
+}
+
+FArchive& operator<<(FArchive& Ar, FSolarisClientDebugData& DebugData)
+{
+	int32 NumSnippetPaths = DebugData.SnippetPaths.Num();
+	Ar << NumSnippetPaths;
+	if (Ar.IsLoading())
+	{
+		DebugData.SnippetPaths.SetNum(NumSnippetPaths);
+	}
+	for (uLang::CUTF8String& SnippetPath : DebugData.SnippetPaths)
+	{
+		int32 Length = SnippetPath.ByteLen();
+		Ar << Length;
+		if (Ar.IsLoading())
+		{
+			SnippetPath = uLang::CUTF8String(Length, [&Ar, Length](uLang::UTF8Char* Memory) { Ar.Serialize(Memory, Length); });
+		}
+		else
+		{
+			Ar.Serialize(const_cast<uLang::UTF8Char*>(SnippetPath.AsUTF8()), Length);
+		}
+	}
+
+	int32 NumFunctions = DebugData.Functions.Num();
+	Ar << NumFunctions;
+	if (Ar.IsLoading())
+	{
+		DebugData.Functions.SetNum(NumFunctions);
+	}
+	for (FSolarisClientDebugData::FFunction& Function : DebugData.Functions)
+	{
+		Ar << Function.FirstTracepointRef;
+		Ar << Function.NumTracepoints;
+	}
+
+	int32 NumSmallTracepoints = DebugData.SmallTracepoints.Num();
+	Ar << NumSmallTracepoints;
+	if (Ar.IsLoading())
+	{
+		DebugData.SmallTracepoints.SetNum(NumSmallTracepoints);
+	}
+	for (FSolarisClientDebugData::FSmallTracepoint& SmallTracepoint : DebugData.SmallTracepoints)
+	{
+		Ar << SmallTracepoint.ByteCodeOffset;
+		Ar << SmallTracepoint.SnippetIndex;
+		Ar << SmallTracepoint.Row;
+		Ar << SmallTracepoint.Column;
+	}
+
+	Ar << DebugData.LargeTracepoints;
+
+	Ar << DebugData.FunctionLookup;
+	Ar << DebugData.CollisionLookup;
+
+	return Ar;
 }
 
 int32 FSolarisClientDebugData::FindFunction(const FString& FunctionPathName) const
@@ -507,7 +640,7 @@ TOptional<FSolarisDebugDatabase::FTracepoint> FSolarisDebugDatabase::GetTracepoi
 
 	const int32 FunctionIndex = GetFunctionIndexFromId(Id);
 	const int32 TracepointIndex = GetTracepointIndexFromId(Id);
-	if (ShouldUseClientDebugData())
+	if (ShouldUseCompactDebugData(Package))
 	{
 		FSolarisClientDebugData* ClientDebugData = Package->ClientDebugData.Get();
 		if (!ClientDebugData)
@@ -558,7 +691,7 @@ const uLang::CUTF8String& FSolarisDebugDatabase::GetSnippetPath(ESnippetId Id) c
 		return uLang::CUTF8String::GetEmpty();
 	}
 
-	if (ShouldUseClientDebugData())
+	if (ShouldUseCompactDebugData(Package))
 	{
 		FSolarisClientDebugData* ClientDebugData = Package->ClientDebugData.Get();
 		if (!ClientDebugData)
@@ -636,7 +769,7 @@ FSolarisDebugDatabase::ETracepointId FSolarisDebugDatabase::FindLastTracepointBe
 		return ETracepointId::Unspecified;
 	}
 
-	if (ShouldUseClientDebugData())
+	if (ShouldUseCompactDebugData(Package))
 	{
 		FSolarisClientDebugData* ClientDebugData = Package->ClientDebugData.Get();
 		if (!ClientDebugData)
@@ -783,7 +916,7 @@ FSolarisDebugDatabase::FFoundFunction FSolarisDebugDatabase::FindFunction(UFunct
         }
 
         int32 FunctionIndex = INDEX_NONE;
-        if (ShouldUseClientDebugData())
+        if (ShouldUseCompactDebugData(Package))
         {
             FSolarisClientDebugData* ClientDebugData = Package->ClientDebugData.Get();
             if (!ClientDebugData)

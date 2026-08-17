@@ -3,15 +3,37 @@
 // Must include its own header first
 #include "VerseDebugData.h"
 
-#include "SolarisDebugDatabase.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
 #include "Misc/CoreMisc.h"
+#include "SolarisDebugDatabase.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
 
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseDebugData)
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseDebugData, Log, All);
+
+namespace
+{
+enum class EVerseDebugDataPayload : int32
+{
+	None = 0,
+	Package = 1,
+	Compact = 2,
+};
+
+static bool ShouldLoadCompactDebugData()
+{
+	return IsRunningClientOnly();
+}
+
+}	 // namespace
 
 void UVerseDebugData::PostLoad()
 {
@@ -28,33 +50,71 @@ void UVerseDebugData::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	// Serialize embedded debug data
-	bool bHasDebugData = DebugData.IsValid();
-	Ar << bHasDebugData;
-	if (!bHasDebugData)
-	{
-		return;
-	}
-
 	if (Ar.IsLoading())
 	{
-		if (IsRunningClientOnly())
+		int32 PayloadValue = 0;
+		Ar << PayloadValue;
+
+		switch (static_cast<EVerseDebugDataPayload>(PayloadValue))
 		{
-			ClientDebugData = MakeShared<FSolarisClientDebugData>();
-			ClientDebugData->SerializeFromPackageDebugDataArchive(Ar, *GetPathName());
+			case EVerseDebugDataPayload::None:
+				return;
+
+			case EVerseDebugDataPayload::Compact:
+				ClientDebugData = MakeShared<FSolarisClientDebugData>();
+				Ar << *ClientDebugData;
+				return;
+
+			case EVerseDebugDataPayload::Package:
+				if (ShouldLoadCompactDebugData())
+				{
+					ClientDebugData = MakeShared<FSolarisClientDebugData>();
+					ClientDebugData->SerializeFromPackageDebugDataArchive(Ar, *GetPathName());
+				}
+				else
+				{
+					if (!DebugData.IsValid())
+					{
+						DebugData = MakeShared<FSolarisPackageDebugData>();
+					}
+					Ar << *DebugData;
+				}
+				return;
+
+			default:
+				UE_LOG(LogVerseDebugData, Error, TEXT("Unknown Verse debug data type: %d in package: %s!"), PayloadValue, *GetPathName());
+				Ar.SetError();
+				return;
 		}
-		else
-		{
-			if (!DebugData.IsValid())
-			{
-				DebugData = MakeShared<FSolarisPackageDebugData>();
-			}
-			Ar << *DebugData;
-		}
-		return;
 	}
 
-	Ar << *DebugData;
+	// NOTE: (yiliang.siew) Only servers need the full debug data payload today, and clients/editors can just use
+	// the compact represenation for generating callstacks.
+	bool bShouldWriteCompactData = false;
+#if WITH_EDITOR
+	const ITargetPlatform* CookTarget = Ar.CookingTarget();
+	bShouldWriteCompactData = CookTarget && !CookTarget->IsServerOnly();
+#endif	  // WITH_EDITOR
+
+	EVerseDebugDataPayload Payload = EVerseDebugDataPayload::None;
+	if (DebugData.IsValid())
+	{
+		Payload = bShouldWriteCompactData ? EVerseDebugDataPayload::Compact : EVerseDebugDataPayload::Package;
+	}
+
+	int32 PayloadValue = static_cast<int32>(Payload);
+	Ar << PayloadValue;
+
+	if (Payload == EVerseDebugDataPayload::Package)
+	{
+		Ar << *DebugData;
+	}
+	else if (Payload == EVerseDebugDataPayload::Compact)
+	{
+		FSolarisClientDebugData ClientDebugDataToWrite;
+		ClientDebugDataToWrite.SerializeFromPackageDebugData(*DebugData, *GetPathName());
+		Ar << ClientDebugDataToWrite;
+	}
 }
 
 void UVerseDebugData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

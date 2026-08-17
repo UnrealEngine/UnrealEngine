@@ -91,6 +91,13 @@ public:
 	using FTracepoint = FSolarisPackageDebugData::FFunctionTracepoint;
 
 	void SerializeFromPackageDebugDataArchive(FArchive& Ar, const TCHAR* OwnerPath);
+
+	// Same result as `SerializeFromPackageDebugDataArchive`, for when the package debug data is already in memory
+	// (i.e. when writing the compact payload at cook time) rather than being streamed in from an archive.
+	void SerializeFromPackageDebugData(const FSolarisPackageDebugData& PackageDebugData, const TCHAR* OwnerPath);
+
+	friend FArchive& operator<<(FArchive& Ar, FSolarisClientDebugData& DebugData);
+
 	int32 FindFunction(const FString& FunctionPathName) const;
 	int32 GetNumTracepoints(int32 FunctionIndex) const;
 	bool GetTracepoint(int32 FunctionIndex, int32 TracepointIndex, FTracepoint& OutTracepoint) const;
