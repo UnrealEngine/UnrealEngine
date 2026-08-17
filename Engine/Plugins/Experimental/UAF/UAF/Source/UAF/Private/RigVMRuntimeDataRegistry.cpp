@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMRuntimeDataRegistry.h"
-#include "Misc/ScopeRWLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
 #include "RigVMCore/RigVM.h"
 
 namespace UE::UAF
@@ -15,7 +16,7 @@ static FDelegateHandle PostGarbageCollectHandle;
 
 static std::atomic<uint32> GCCycle = 0; // Main thread GC counter, incremented on each main thread GC cycle
 
-static FRWLock GlobalRuntimeDataStorageLock;
+static UE::FSharedMutex GlobalRuntimeDataStorageLock;
 static TMultiMap<FRigVMRuntimeDataID, TSharedPtr<FRigVMRuntimeData>> GlobalRuntimeDataStorage;
 
 
@@ -43,6 +44,8 @@ static thread_local TMap<FRigVMRuntimeDataID, TWeakPtr<FRigVMRuntimeData>> Local
 		Private::bInitialized = false;
 
 		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(Private::PostGarbageCollectHandle);
+
+		UE::TUniqueLock Lock(Private::GlobalRuntimeDataStorageLock);
 		Private::GlobalRuntimeDataStorage.Empty();
 	}
 }
@@ -114,7 +117,7 @@ static thread_local TMap<FRigVMRuntimeDataID, TWeakPtr<FRigVMRuntimeData>> Local
 	TSharedPtr<FRigVMRuntimeData> RigVMRuntimeData = nullptr;
 
 	{
-		FRWScopeLock Lock(Private::GlobalRuntimeDataStorageLock, SLT_Write);
+		UE::TUniqueLock Lock(Private::GlobalRuntimeDataStorageLock);
 		RigVMRuntimeData = Private::GlobalRuntimeDataStorage.Add(RigVMRuntimeDataID, MakeShared<FRigVMRuntimeData>());
 		RigVMRuntimeData->Context = ReferenceContext;
 	}
@@ -124,7 +127,7 @@ static thread_local TMap<FRigVMRuntimeDataID, TWeakPtr<FRigVMRuntimeData>> Local
 
 /*static*/ void FRigVMRuntimeDataRegistry::ReleaseAllGlobalRuntimeData(const FRigVMRuntimeDataID& RigVMRuntimeDataID)
 {
-	FRWScopeLock Lock(Private::GlobalRuntimeDataStorageLock, SLT_Write);
+	UE::TUniqueLock Lock(Private::GlobalRuntimeDataStorageLock);
 	Private::GlobalRuntimeDataStorage.Remove(RigVMRuntimeDataID);
 }
 
@@ -139,6 +142,8 @@ static thread_local TMap<FRigVMRuntimeDataID, TWeakPtr<FRigVMRuntimeData>> Local
 
 /*static*/ void FRigVMRuntimeDataRegistry::PerformGlobalStorageCompaction()
 {
+	UE::TUniqueLock Lock(Private::GlobalRuntimeDataStorageLock);
+
 	for (auto Iter = Private::GlobalRuntimeDataStorage.CreateIterator(); Iter; ++Iter)
 	{
 		const FRigVMRuntimeDataID& RuntimeDataID = Iter.Key();

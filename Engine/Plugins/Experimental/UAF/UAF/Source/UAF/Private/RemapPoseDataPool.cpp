@@ -2,6 +2,8 @@
 
 #include "RemapPoseDataPool.h"
 #include "ReferencePose.h"
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
 
 namespace UE::UAF
 {
@@ -16,9 +18,9 @@ const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InS
 {
 	const FRefPosePair Key{ &InSourceRefPose, &InTargetRefPose };
 
-	// Fast path: Read lock for lookup (concurrent, no contention).
+	// Fast path: shared lock for lookup (concurrent, no contention).
 	{
-		FRWScopeLock ReadLock(PoolLock, SLT_ReadOnly);
+		UE::TSharedLock ReadLock(PoolLock);
 		if (TUniquePtr<FRemapPoseData>* Found = Pool.Find(Key))
 		{
 			FRemapPoseData& Entry = **Found;
@@ -30,11 +32,11 @@ const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InS
 		}
 	}
 
-	// Slow path: Write lock for creation or reinit.
+	// Slow path: exclusive lock for creation or reinit.
 	// If multiple threads race here with the same key, the first one creates/reinits
 	// and subsequent ones find the existing entry with ShouldReinit() == false.
 	{
-		FRWScopeLock WriteLock(PoolLock, SLT_Write);
+		UE::TUniqueLock WriteLock(PoolLock);
 		TUniquePtr<FRemapPoseData>& Entry = Pool.FindOrAdd(Key);
 		if (!Entry)
 		{
@@ -52,7 +54,7 @@ const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InS
 
 void FRemapPoseDataPool::GarbageCollect()
 {
-	FRWScopeLock WriteLock(PoolLock, SLT_Write);
+	UE::TUniqueLock WriteLock(PoolLock);
 	for (auto It = Pool.CreateIterator(); It; ++It)
 	{
 		const FRefPosePair& Key = It.Key();

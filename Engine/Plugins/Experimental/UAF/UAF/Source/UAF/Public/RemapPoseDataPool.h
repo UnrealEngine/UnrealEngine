@@ -4,7 +4,7 @@
 
 #include "RemapPoseData.h"
 #include "ReferencePose.h"
-#include "Misc/ScopeRWLock.h"
+#include "Async/SharedMutex.h"
 
 #define UE_API UAF_API
 
@@ -14,7 +14,7 @@ namespace UE::UAF
 /**
  * Shared pool for FRemapPoseData instances, keyed by (source, target) reference pose pairs.
  * Avoids per-node caching and provides fast lookup with minimal locking.
- * Uses a read-write lock: concurrent reads are lock-free, writes only lock when a new pair is first encountered or needs to be reinited.
+ * Uses a shared mutex: lookups take a shared lock, and an exclusive lock is only taken when a new pair is first encountered or needs to be reinited.
  */
 class FRemapPoseDataPool
 {
@@ -63,7 +63,7 @@ private:
 	};
 
 	TMap<FRefPosePair, TUniquePtr<FRemapPoseData>> Pool;
-	mutable FRWLock PoolLock;
+	mutable UE::FSharedMutex PoolLock;
 };
 
 } // namespace UE::UAF

@@ -3,6 +3,9 @@
 #include "RewindDebugger/UAFTrace.h"
 
 #include "ObjectTrace.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
 #include "Chaos/ParticleDirtyFlags.h"
 #include "AnimNextRigVMAsset.h"
 #include "UAFAssetInstance.h"
@@ -53,10 +56,10 @@ UE_TRACE_CHANNEL_DEFINE(UAFChannel);
 namespace UE::UAF
 {
 
-FRWLock GTracedInstancesRWLock;
+UE::FSharedMutex GTracedInstancesLock;
 TSet<uint64> GTracedInstances;
 
-FRWLock GTracedPropertiesRWLock;
+UE::FSharedMutex GTracedPropertiesLock;
 TMap<uint32, const UPropertyBag*> GTracedPropertyDescs;
 
 const FGuid FUAFTrace::CustomVersionGUID = FGuid(0x83E9BE13, 0xB1C845DC, 0x86C4D3E5, 0xE66CBE91);
@@ -78,8 +81,16 @@ FCustomVersionRegistration GPropertyBagCustomVersion(FUAFTrace::CustomVersionGUI
 
 void FUAFTrace::Reset()
 {
-	GTracedInstances.Empty();
-	GTracedPropertyDescs.Empty();
+	// Locked separately; the two containers are independent and are never held at the same time.
+	{
+		UE::TUniqueLock InstancesLock(GTracedInstancesLock);
+		GTracedInstances.Empty();
+	}
+
+	{
+		UE::TUniqueLock PropertiesLock(GTracedPropertiesLock);
+		GTracedPropertyDescs.Empty();
+	}
 }
 
 void FUAFTrace::OutputUAFInstance(const FUAFAssetInstance* AnimNextInstance, const UObject* OuterObject)
@@ -100,15 +111,20 @@ void FUAFTrace::OutputUAFInstance(const FUAFAssetInstance* AnimNextInstance, con
 	bool bTrace = false;
 
 	{
-		FRWScopeLock RWScopeLock(GTracedInstancesRWLock, SLT_ReadOnly);
-		
-		if (!GTracedInstances.Contains(InstanceId))
-		{
-			RWScopeLock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
+		UE::TSharedLock SharedLock(GTracedInstancesLock);
+		bTrace = !GTracedInstances.Contains(InstanceId);
+	}
 
-			// Note that we might double add here due to 2x people writing at the same time, but it doesn't matter
+	if (bTrace)
+	{
+		// A shared lock cannot be upgraded, so re-test under the exclusive lock. This also ensures
+		// exactly one thread traces a given instance when several race to trace it at the same time.
+		UE::TUniqueLock UniqueLock(GTracedInstancesLock);
+
+		bTrace = !GTracedInstances.Contains(InstanceId);
+		if (bTrace)
+		{
 			GTracedInstances.Add(InstanceId);
-			bTrace = true;
 		}
 	}
 
@@ -291,16 +307,21 @@ bool FUAFTrace::OutputVariablePropertyBag(FInstancedPropertyBag& InBag, const TC
 	TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = InBag.GetPropertyBagStruct()->GetPropertyDescs();
 	const uint32 PropertyDescHash = GetPropertyDescHash(PropertyDescs);
 
-	FRWScopeLock RWScopeLock(GTracedPropertiesRWLock, SLT_ReadOnly);
 	TArray<uint8> ArchiveData;
 	ArchiveData.Reserve(1024 * 10);
 
-	if (!GTracedPropertyDescs.Contains(PropertyDescHash))
+	bool bNeedsPropertyDescs;
 	{
-		// Upgrade to write lock
-		RWScopeLock.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
+		UE::TSharedLock SharedLock(GTracedPropertiesLock);
+		bNeedsPropertyDescs = !GTracedPropertyDescs.Contains(PropertyDescHash);
+	}
 
-		// Check in case someone just serialized before we acquired the write lock
+	if (bNeedsPropertyDescs)
+	{
+		// A shared lock cannot be upgraded, so take the exclusive lock and check again in case
+		// someone just serialized before we acquired it
+		UE::TUniqueLock UniqueLock(GTracedPropertiesLock);
+
 		if (!GTracedPropertyDescs.Contains(PropertyDescHash))
 		{
 			GTracedPropertyDescs.Add(PropertyDescHash, InBag.GetPropertyBagStruct());
