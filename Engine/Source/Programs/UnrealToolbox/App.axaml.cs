@@ -72,6 +72,10 @@ namespace UnrealToolbox
 				FileReference.Combine(Program.DataDir, "GeneralSettings.json"));
 			_generalConfig.LoadSettings();
 
+			JsonConfig<ToolsSettings> toolsConfig = new JsonConfig<ToolsSettings>(
+				FileReference.Combine(Program.DataDir, "ToolsSettings.json"));
+			toolsConfig.LoadSettings();
+
 			ServiceCollection serviceCollection = new ServiceCollection();
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
 			serviceCollection.AddSingleton(deployConfig.Current.SelfUpdate);
@@ -147,6 +151,7 @@ namespace UnrealToolbox
 
 			serviceCollection.AddSingleton<IReadOnlyList<ToolMigrationEntry>>(migrationEntries);
 			serviceCollection.AddSingleton(_generalConfig);
+			serviceCollection.AddSingleton(toolsConfig);
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();

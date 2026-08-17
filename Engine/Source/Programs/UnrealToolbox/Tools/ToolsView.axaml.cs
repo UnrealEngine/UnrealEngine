@@ -34,8 +34,10 @@ namespace UnrealToolbox
 				IToolExtensionCatalog? toolExtensionCatalog = serviceProvider.GetService<IToolExtensionCatalog>();
 				IToolboxTelemetry telemetry = serviceProvider.GetRequiredService<IToolboxTelemetry>();
 				ToolboxTelemetryEventBuilder telemetryEventBuilder = serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
+				JsonConfig<ToolsSettings> settings = serviceProvider.GetRequiredService<JsonConfig<ToolsSettings>>();
 				_logger = serviceProvider.GetService<ILogger<ToolsView>>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder);
+				ILogger<ToolsWindowViewModel> viewModelLogger = serviceProvider.GetRequiredService<ILogger<ToolsWindowViewModel>>();
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger);
 				DataContext = _viewModel;
 			}
 

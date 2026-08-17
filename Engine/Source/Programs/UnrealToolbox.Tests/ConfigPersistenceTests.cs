@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Text;
 using EpicGames.Core;
 using Xunit;
 
@@ -53,6 +54,19 @@ namespace UnrealToolbox.Tests
 			Assert.True(reader.LoadSettings());
 			Assert.False(reader.Current.AutoUpdate);
 			Assert.Equal(@"C:\Downloads", reader.Current.OutputDir);
+		}
+
+		[Fact]
+		public void JsonConfigLoadAcceptsUtf8Bom()
+		{
+			// Existing settings written by text-based tools may include a UTF-8 byte-order mark.
+			FileReference file = FileReference.Combine(_tempRoot, "test.json");
+			File.WriteAllText(file.FullName, "{\"autoUpdate\":false}", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+			JsonConfig<TestSettings> config = new JsonConfig<TestSettings>(file);
+
+			Assert.True(config.LoadSettings());
+			Assert.False(config.Current.AutoUpdate);
 		}
 
 		[Fact]
@@ -124,6 +138,23 @@ namespace UnrealToolbox.Tests
 			JsonConfig<TestSettings> reader = new JsonConfig<TestSettings>(file);
 			Assert.True(reader.LoadSettings());
 			Assert.Equal("updated", reader.Current.OutputDir);
+		}
+
+		[Fact]
+		public void JsonConfigRecoversCompletedIncomingTransaction()
+		{
+			// A failed final move must not discard the completed replacement on the next launch.
+			FileReference file = FileReference.Combine(_tempRoot, "test.json");
+			FileReference incomingFile = FileReference.Combine(_tempRoot, "test.json.incoming");
+			File.WriteAllText(incomingFile.FullName, "{\"autoUpdate\":false,\"outputDir\":\"recovered\"}");
+
+			JsonConfig<TestSettings> config = new JsonConfig<TestSettings>(file);
+
+			Assert.True(config.LoadSettings());
+			Assert.False(config.Current.AutoUpdate);
+			Assert.Equal("recovered", config.Current.OutputDir);
+			Assert.True(FileReference.Exists(file));
+			Assert.False(FileReference.Exists(incomingFile));
 		}
 
 		[Fact]

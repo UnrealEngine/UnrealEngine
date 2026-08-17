@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -202,6 +203,123 @@ namespace UnrealToolbox.Tests
 				viewModel.FilteredItems,
 				x => Assert.Equal("Installed Tool", x.Name),
 				x => Assert.Equal("Update Tool", x.Name));
+		}
+
+		[AvaloniaFact]
+		public void InstalledFilterSettingSurvivesViewModelRestart()
+		{
+			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "InstalledFilter", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(tempDir);
+			FileReference settingsFile = FileReference.Combine(tempDir, "ToolsSettings.json");
+
+			try
+			{
+				JsonConfig<ToolsSettings> firstConfig = new JsonConfig<ToolsSettings>(settingsFile);
+				using (ToolsWindowViewModel firstViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: firstConfig))
+				{
+					firstViewModel.ShowInstalledOnly = true;
+				}
+
+				JsonConfig<ToolsSettings> enabledConfig = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(enabledConfig.LoadSettings());
+				using (ToolsWindowViewModel enabledViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: enabledConfig))
+				{
+					Assert.True(enabledViewModel.ShowInstalledOnly);
+					enabledViewModel.ShowInstalledOnly = false;
+				}
+
+				JsonConfig<ToolsSettings> disabledConfig = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(disabledConfig.LoadSettings());
+				using ToolsWindowViewModel disabledViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: disabledConfig);
+				Assert.False(disabledViewModel.ShowInstalledOnly);
+			}
+			finally
+			{
+				Directory.Delete(tempDir.FullName, recursive: true);
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task PersistedInstalledFilterAppliesToToolsAndExtensionsAfterRestart()
+		{
+			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "InstalledFilter", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(tempDir);
+			FileReference settingsFile = FileReference.Combine(tempDir, "ToolsSettings.json");
+
+			try
+			{
+				JsonConfig<ToolsSettings> writer = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(writer.UpdateSettings(new ToolsSettings { ShowInstalledOnly = true }));
+
+				FakeCatalogItem installedTool = new FakeCatalogItem
+				{
+					Name = "Installed Tool",
+					Current = MakeCurrent("000000000000000000000001")
+				};
+				FakeCatalogItem availableTool = new FakeCatalogItem
+				{
+					Name = "Available Tool",
+					Latest = MakeDeployment("000000000000000000000002")
+				};
+				FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+				extensionCatalog.SetItems(MakeRemoteExtension("installed-plugin"), MakeRemoteExtension("available-plugin"));
+				CountingToolExtensionManager extensionManager = new CountingToolExtensionManager();
+				extensionManager.States["installed-plugin"] = ToolExtensionState.Installed;
+				extensionManager.States["available-plugin"] = ToolExtensionState.NotInstalled;
+
+				JsonConfig<ToolsSettings> restartedConfig = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(restartedConfig.LoadSettings());
+				using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(
+					new FakeCatalog(installedTool, availableTool),
+					extensionManager,
+					extensionCatalog,
+					settings: restartedConfig);
+
+				Assert.True(viewModel.ShowInstalledOnly);
+				Assert.Collection(viewModel.FilteredItems, x => Assert.Equal("Installed Tool", x.Name));
+
+				viewModel.ShowToolExtensions = true;
+				await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+				await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+				Assert.Collection(viewModel.FilteredToolExtensions, x => Assert.Equal("installed-plugin", x.ExtensionName));
+			}
+			finally
+			{
+				Directory.Delete(tempDir.FullName, recursive: true);
+			}
+		}
+
+		[AvaloniaFact]
+		public void CorruptToolsSettingsCannotBeOverwrittenByFilterToggle()
+		{
+			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "InstalledFilter", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(tempDir);
+			FileReference settingsFile = FileReference.Combine(tempDir, "ToolsSettings.json");
+			const string malformedJson = "{ malformed json";
+
+			try
+			{
+				File.WriteAllText(settingsFile.FullName, malformedJson);
+				JsonConfig<ToolsSettings> config = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.False(config.LoadSettings());
+				using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(
+					new FakeCatalog(),
+					NullToolExtensionManager.Instance,
+					null,
+					settings: config,
+					logger: NullLogger<ToolsWindowViewModel>.Instance);
+
+				Exception? exception = Record.Exception(() => viewModel.ShowInstalledOnly = true);
+
+				Assert.Null(exception);
+				Assert.False(viewModel.ShowInstalledOnly);
+				Assert.Equal(malformedJson, File.ReadAllText(settingsFile.FullName));
+			}
+			finally
+			{
+				Directory.Delete(tempDir.FullName, recursive: true);
+			}
 		}
 
 		[AvaloniaFact]

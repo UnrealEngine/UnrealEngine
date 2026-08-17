@@ -39,20 +39,24 @@ namespace UnrealToolbox
 
 		public bool LoadSettings(bool throwOnError = false)
 		{
-			if (!FileReference.Exists(_file))
-			{
-				_data = Array.Empty<byte>();
-				_loadFailed = false;
-				_loadException = null;
-				return false;
-			}
-
 			try
 			{
-				byte[] data = FileReference.ReadAllBytes(_file);
+				byte[]? data = FileTransaction.ReadAllBytes(_file);
+				if (data == null)
+				{
+					_data = Array.Empty<byte>();
+					_loadFailed = false;
+					_loadException = null;
+					return false;
+				}
 				if (_loadFailed || !data.SequenceEqual(_data))
 				{
-					string text = FileReference.ReadAllText(_file, Encoding.UTF8);
+					ReadOnlySpan<byte> jsonData = data;
+					if (jsonData.StartsWith(Encoding.UTF8.Preamble))
+					{
+						jsonData = jsonData[Encoding.UTF8.Preamble.Length..];
+					}
+					string text = Encoding.UTF8.GetString(jsonData);
 					T? settings = JsonSerializer.Deserialize<T>(text, s_jsonSerializerOptions);
 					if (settings == null)
 					{

@@ -7,7 +7,7 @@
 	<Agent Name="UnrealToolbox Tests" Type="Win64">
 		<Node Name="Test UnrealToolbox">
 			<Delete Directories="$(ToolboxTestResultsDir)"/>
-			<DotNet Arguments="test &quot;$(ToolboxTestsDir)/UnrealToolbox.Tests.csproj&quot; -c Analyze --nologo --logger:trx --logger:&quot;console;verbosity=normal&quot; --results-directory &quot;$(ToolboxTestResultsDir)&quot; --diag &quot;$(ToolboxTestResultsDir)/vstest.diag.log&quot; --blame-hang-timeout 5m --blame-hang-dump-type mini"/>
+			<DotNet Arguments="test &quot;$(ToolboxTestsDir)/UnrealToolbox.Tests.csproj&quot; -c Analyze --nologo --logger:trx --logger:&quot;console;verbosity=normal&quot; --results-directory &quot;$(ToolboxTestResultsDir)&quot; --diag &quot;$(ToolboxTestResultsDir)/vstest.diag.log&quot; --blame-hang-timeout 5m --blame-hang-dump-type mini -- xUnit.ParallelizeTestCollections=false"/>
 		</Node>
 	</Agent>
 

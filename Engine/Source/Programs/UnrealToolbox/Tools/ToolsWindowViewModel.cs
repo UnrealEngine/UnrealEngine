@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -88,6 +89,8 @@ namespace UnrealToolbox
 		readonly IToolCatalog? _catalog;
 		readonly IToolExtensionManager _toolExtensionManager;
 		readonly IToolExtensionCatalog? _toolExtensionCatalog;
+		readonly JsonConfig<ToolsSettings>? _settings;
+		readonly ILogger<ToolsWindowViewModel>? _logger;
 		readonly IToolboxTelemetry? _telemetry;
 		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly Dictionary<IToolCatalogItem, ToolsWindowItemViewModel> _items = new Dictionary<IToolCatalogItem, ToolsWindowItemViewModel>();
@@ -165,13 +168,16 @@ namespace UnrealToolbox
 			: this(catalog, toolExtensionManager, null, telemetry, telemetryEventBuilder)
 		{ }
 
-		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
+		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null)
 		{
 			_catalog = catalog;
 			_toolExtensionManager = toolExtensionManager;
 			_toolExtensionCatalog = toolExtensionCatalog;
+			_settings = settings;
+			_logger = logger;
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
+			_showInstalledOnly = settings?.Current.ShowInstalledOnly ?? false;
 			UpdateViewModeState();
 			if (_catalog != null)
 			{
@@ -201,6 +207,20 @@ namespace UnrealToolbox
 
 		partial void OnShowInstalledOnlyChanged(bool value)
 		{
+			if (_settings != null)
+			{
+				bool previousValue = _settings.Current.ShowInstalledOnly;
+				try
+				{
+					_settings.UpdateSettings(new ToolsSettings { ShowInstalledOnly = value });
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+				{
+					_logger?.LogWarning(ex, "Unable to persist the Installed filter setting. Restoring the previous value.");
+					_showInstalledOnly = previousValue;
+					OnPropertyChanged(nameof(ShowInstalledOnly));
+				}
+			}
 			ApplyFilter();
 		}
 

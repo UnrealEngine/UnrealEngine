@@ -3,10 +3,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Transformation;
+using EpicGames.Core;
 using EpicGames.Horde.Tools;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +48,8 @@ namespace UnrealToolbox.Tests
 		[AvaloniaFact]
 		public async Task MigratedAvaloniaShellWindowsConstruct()
 		{
+			JsonConfig<ToolsSettings> toolsSettings = new JsonConfig<ToolsSettings>(new FileReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "Smoke", "ToolsSettings.json")));
+			toolsSettings.Current.ShowInstalledOnly = true;
 			await using ServiceProvider services = new ServiceCollection()
 				.AddLogging()
 				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
@@ -53,6 +57,7 @@ namespace UnrealToolbox.Tests
 				.AddSingleton<IToolCatalog, NullToolCatalog>()
 				.AddSingleton<IToolLaunchSettingsService>(_ => NullToolLaunchSettingsService.Instance)
 				.AddSingleton<IToolExtensionManager>(_ => NullToolExtensionManager.Instance)
+				.AddSingleton(toolsSettings)
 				.AddSingleton<IToolboxTelemetry>(_ => new NullToolboxTelemetry("smoke-test"))
 				.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, "test", "test"))
 				.AddSingleton<ToolsPlugin>()
@@ -76,6 +81,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.NotNull(generalSettingsPage);
 			Assert.NotNull(toolsView);
+			Assert.True(Assert.IsType<ToolsWindowViewModel>(toolsView.DataContext).ShowInstalledOnly);
 			Assert.NotNull(migrationWindow);
 			Assert.NotNull(gitHubMarketplaceSettingsPage);
 			Assert.NotNull(downloadOptionsWindow);
