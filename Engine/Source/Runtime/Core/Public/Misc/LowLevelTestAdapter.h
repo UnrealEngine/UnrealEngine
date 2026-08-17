@@ -130,10 +130,17 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 #define DISABLED_SCENARIO(...)						static void MAKE_UNIQUE_IDENT(disabled_scenario_)()
 #define DISABLED_SECTION(...)						auto MAKE_UNIQUE_IDENT(disabled_section_) = []()
 
+// These report the failing expression and its source location. The Catch2 harness prints file/line
+// natively, but on this path the only other source of location info is the framework's stack capture,
+// which RunSmokeTests disables for speed (SetCaptureStack(false)) and which
+// DumpAutomationTestExecutionInfo drops anyway - it logs Event.Message alone. Stringifying at compile
+// time is free on the passing path and survives both, which matters because a bare "Condition failed"
+// in a smoke-test run is unattributable: the per-test header is Log verbosity and so never reaches
+// the console that CI captures.
 //-V:CHECK:571,501,547
-#define CHECK(...) if (!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(TEXT("Condition failed")); }
+#define CHECK(...) if (!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(FString::Printf(TEXT("Condition failed: %hs [%hs:%d]"), #__VA_ARGS__, __FILE__, __LINE__)); }
 //-V:CHECK_FALSE:571,501,547
-#define CHECK_FALSE(...) if (!!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(TEXT("Condition expected to return false but returned true")); }
+#define CHECK_FALSE(...) if (!!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(FString::Printf(TEXT("Condition expected to return false but returned true: %hs [%hs:%d]"), #__VA_ARGS__, __FILE__, __LINE__)); }
 #define CHECKED_IF(...) if (!!(__VA_ARGS__))
 #define CHECKED_ELSE(...) if (!(__VA_ARGS__))
 //-V:CHECK_MESSAGE:571,501,547
@@ -141,7 +148,7 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 //-V:CHECK_FALSE_MESSAGE:571,501,547
 #define CHECK_FALSE_MESSAGE(Message, ...) if (!!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(Message); }
 //-V:REQUIRE:571,501,547
-#define REQUIRE(...) if (!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(TEXT("Required condition failed, interrupting test")); return; }
+#define REQUIRE(...) if (!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(FString::Printf(TEXT("Required condition failed, interrupting test: %hs [%hs:%d]"), #__VA_ARGS__, __FILE__, __LINE__)); return; }
 //-V:REQUIRE_MESSAGE:571,501,547
 #define REQUIRE_MESSAGE(Message, ...) if (!(__VA_ARGS__)) { FAutomationTestFramework::Get().GetCurrentTest()->AddError(Message); return; }
 #define STATIC_REQUIRE(...) static_assert(__VA_ARGS__, #__VA_ARGS__);
