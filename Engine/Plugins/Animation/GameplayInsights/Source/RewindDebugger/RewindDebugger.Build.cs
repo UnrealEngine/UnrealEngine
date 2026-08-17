@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 				"TraceLog",
 				"TraceServices",
 				"UnrealEd",
+				"WorkspaceMenuStructure",
 			});
 
 			PrivateIncludePathModuleNames.AddRange(

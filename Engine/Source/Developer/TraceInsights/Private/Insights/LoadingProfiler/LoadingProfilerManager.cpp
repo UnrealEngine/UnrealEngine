@@ -2,11 +2,10 @@
 
 #include "LoadingProfilerManager.h"
 
+#include "Framework/Docking/WorkspaceItem.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "WorkspaceMenuStructure.h"
-#include "WorkspaceMenuStructureModule.h"
 
 // TraceServices
 #include "TraceServices/Model/LoadTimeProfiler.h"

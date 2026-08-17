@@ -25,6 +25,7 @@ public class InsightsEditor : ModuleRules
 				"SlateCore",
 				"ToolMenus",
 				"TraceLog",
+				"WorkspaceMenuStructure",
 			}
 		);
 	}

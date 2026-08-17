@@ -5,8 +5,11 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Testing/SStarshipSuite.h"
+
+#if WITH_EDITOR
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#endif
 
 // TraceInsightsCore
 #include "InsightsCore/Common/InsightsCoreStyle.h"

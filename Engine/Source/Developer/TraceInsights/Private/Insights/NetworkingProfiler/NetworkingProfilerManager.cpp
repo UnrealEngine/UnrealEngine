@@ -2,14 +2,13 @@
 
 #include "NetworkingProfilerManager.h"
 
+#include "Framework/Docking/WorkspaceItem.h"
 #include "MessageLogModule.h"
 #include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "WorkspaceMenuStructure.h"
-#include "WorkspaceMenuStructureModule.h"
 
 // TraceServices
 #include "TraceServices/Model/NetProfiler.h"
