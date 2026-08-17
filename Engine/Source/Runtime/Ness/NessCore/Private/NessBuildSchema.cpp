@@ -8,6 +8,7 @@
 #include "Algo/Find.h"
 #include "Containers/Map.h"
 #include "Containers/StringConv.h"
+#include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 
 namespace UE::Ness
