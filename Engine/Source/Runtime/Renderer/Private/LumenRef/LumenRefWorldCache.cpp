@@ -606,14 +606,12 @@ void LumenRefWorldCache::Update(
 	LumenRef::SetRayTracingParameters(GraphBuilder, View, RayTracingParameters);
 
 	// Selected table entry for debugging
-	FRDGBufferRef WorldCacheSelectedEntry = nullptr;
+	FRDGBufferRef WorldCacheSelectedEntry = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenRef.WorldCacheSelectedEntry"));
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheSelectedEntry), 0xFFFFFFFFu);
 
 	#if RHI_RAYTRACING
 	if (LumenRef::IsDebugEnabled())
 	{
-		WorldCacheSelectedEntry = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenRef.WorldCacheSelectedEntry"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheSelectedEntry), 0xFFFFFFFFu);
-
 		FLumenRefWorldCacheVisualize::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheVisualize::FParameters>();
 		PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
 		PassParameters->RayTracingParameters = RayTracingParameters;
@@ -682,7 +680,7 @@ void LumenRefWorldCache::Update(
 
 			PassParameters->WorldCacheCompactedEntryList = GraphBuilder.CreateSRV(WorldCacheCompactedEntryList);
 			PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
-			PassParameters->WorldCacheSelectedEntry = WorldCacheSelectedEntry ? GraphBuilder.CreateSRV(WorldCacheSelectedEntry) : nullptr;
+			PassParameters->WorldCacheSelectedEntry = GraphBuilder.CreateSRV(WorldCacheSelectedEntry);
 			PassParameters->HardwareRayTracingIndirectArgs = WorldCacheSampleMaterialIndirectArgs;
 
 			FLumenRefWorldCacheSampleMaterial::FPermutationDomain PermutationVector;
@@ -719,7 +717,7 @@ void LumenRefWorldCache::Update(
 
 		PassParameters->WorldCacheCompactedEntryList = GraphBuilder.CreateSRV(WorldCacheCompactedEntryList);
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
-		PassParameters->WorldCacheSelectedEntry = WorldCacheSelectedEntry ? GraphBuilder.CreateSRV(WorldCacheSelectedEntry) : nullptr;
+		PassParameters->WorldCacheSelectedEntry = GraphBuilder.CreateSRV(WorldCacheSelectedEntry);
 		PassParameters->MaxFramesAccumulated = FMath::Max(CVarLumenRefWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f);
 		PassParameters->bWorldCacheDirectLighting = CVarLumenRefWorldCacheDirectLighting.GetValueOnRenderThread() ? 1 : 0;
 		PassParameters->bWorldCacheIndirectLighting = CVarLumenRefWorldCacheIndirectLighting.GetValueOnRenderThread() ? 1 : 0;

@@ -352,26 +352,28 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 
 		if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
 		{
-			uint PrevHeader = 0;
-			InterlockedOr(RWLumenRefWorldCacheHeader[HashTableIndex], bLumenRefWorldCacheMark != 0 ? WORLD_CACHE_HEADER_MARKED : 0, PrevHeader);
-
-			if ((PrevHeader == 0))
+			if (bLumenRefWorldCacheMark != 0)
 			{
-				// Wasn't ever allocated. Fill entry with new data
-				FWorldCacheEntry WorldCacheEntry;
-				WorldCacheEntry.TranslatedWorldPosition = TranslatedWorldPosition;
-				WorldCacheEntry.WorldNormal = WorldNormal;
-				RWLumenRefWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
+				uint PrevHeader = 0;
+				InterlockedOr(RWLumenRefWorldCacheHeader[HashTableIndex], WORLD_CACHE_HEADER_MARKED, PrevHeader);
 
-				#if DEBUG_MODE
-				if (WorldCacheDebugMaxEntries > 0)
+				if ((PrevHeader & WORLD_CACHE_HEADER_MARKED) == 0)
 				{
-					FWorldCacheDebugData DebugData;
-					DebugData.bValid = true;
-					DebugData.RayTranslatedWorldOrigin = RayOrigin;
-					RWLumenRefWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
+					FWorldCacheEntry WorldCacheEntry;
+					WorldCacheEntry.TranslatedWorldPosition = TranslatedWorldPosition;
+					WorldCacheEntry.WorldNormal = WorldNormal;
+					RWLumenRefWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
+
+					#if DEBUG_MODE
+					if (WorldCacheDebugMaxEntries > 0)
+					{
+						FWorldCacheDebugData DebugData;
+						DebugData.bValid = true;
+						DebugData.RayTranslatedWorldOrigin = RayOrigin;
+						RWLumenRefWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
+					}
+					#endif
 				}
-				#endif
 			}
 
 			MarkedEntryIndex = HashTableIndex;

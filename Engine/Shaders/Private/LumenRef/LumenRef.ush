@@ -51,12 +51,12 @@ FDebugContext InitDebugContext(uint2 ScreenCoord, float2 StartPos)
 	return DebugContext;
 }
 
-FDebugContext InitDebugContext(uint HashTableIndex, StructuredBuffer<uint> WorldCacheSelectedEntry, float2 StartPos)
+FDebugContext InitDebugContext(bool bEnable, float2 StartPos)
 {
 	FDebugContext DebugContext;
 
 #if DEBUG_MODE
-	DebugContext = InitShaderPrintContext(HashTableIndex == WorldCacheSelectedEntry[0], StartPos);
+	DebugContext = InitShaderPrintContext(bEnable, StartPos);
 
 	if (DebugContext.IsDrawLocked())
 	{
