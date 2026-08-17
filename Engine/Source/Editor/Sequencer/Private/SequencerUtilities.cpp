@@ -1056,9 +1056,12 @@ FGuid FSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer, const 
 		return CameraGuid;
 	}
 
-	OutActor->SetActorLocation(GCurrentLevelEditingViewportClient->GetViewLocation(), false);
-	OutActor->SetActorRotation(GCurrentLevelEditingViewportClient->GetViewRotation());
-	//OutActor->CameraComponent->FieldOfView = ViewportClient->ViewFOV; //@todo set the focal length from this field of view
+	if (GCurrentLevelEditingViewportClient)
+	{
+		OutActor->SetActorLocation(GCurrentLevelEditingViewportClient->GetViewLocation(), false);
+		OutActor->SetActorRotation(GCurrentLevelEditingViewportClient->GetViewRotation());
+		//OutActor->CameraComponent->FieldOfView = ViewportClient->ViewFOV; //@todo set the focal length from this field of view
+	}
 
 	FActorLabelUtilities::SetActorLabelUnique(OutActor, ACineCameraActor::StaticClass()->GetName());
 
