@@ -30,19 +30,25 @@ public:
 	// Uploads CachedASes to a transient GPU structured buffer and returns an SRV.
 	FRDGBufferSRV* UploadAllocationTable(FRDGBuilder& GraphBuilder) const;
 
-	FRDGBufferRef RegisterOrCreateMetadataBuffer(FRDGBuilder& GraphBuilder);
+	// Returns the metadata buffer, growing it to cover GetNumSlots() while preserving existing contents.
+	FRDGBufferRef GetMetadataBuffer(FRDGBuilder& GraphBuilder);
 
 	// Creates and clears the per-frame cache request buffer for GPU to write into
-	FRDGBufferRef CreateRequestBuffer(FRDGBuilder& GraphBuilder, uint32 NumRootPages);
+	FRDGBufferRef CreateRequestBuffer(FRDGBuilder& GraphBuilder);
 
 	// Submits the request buffer for readback after GPU has written to it
-	void SubmitRequestBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef RequestBuffer, uint32 NumRootPages);
+	void SubmitRequestBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef RequestBuffer);
 
-	uint32 GetMaxSize() const { return MaxSizeBytes; }
+	void GrowToNumSlots(uint32 NumSlots);
+
+	uint32 GetNumSlots() const { return (uint32)CachedASes.Num(); }
+
+	uint32 GetMaxSizeBytes() const { return MaxSizeBytes; }
 
 	TRefCountPtr<FRDGPooledBuffer>& GetBuffer() { return Buffer; }
 
-	void InvalidateEntry(uint32 RuntimeResourceId) { InvalidateEntry(GetEntry(RuntimeResourceId)); }
+	// CacheIndex is the BLAS data index of the entry.
+	void InvalidateEntry(uint32 CacheIndex);
 
 private:
 	// Process GPU readback for one frame.
@@ -50,11 +56,11 @@ private:
 	// Allocates space for any new requests.
 	void ProcessCacheRequests(TConstArrayView<FNaniteRayTracingASCacheRequest> Requests);
 
-	FNaniteRayTracingASCacheEntry& GetEntry(uint32 RuntimeResourceId);
+	FNaniteRayTracingASCacheEntry& GetEntry(uint32 CacheIndex);
 
 	static void InvalidateEntry(FNaniteRayTracingASCacheEntry& Entry);
 
-	// Indexed by root page index; sized to NANITE_MAX_GPU_PAGES. Empty entries have ByteSize == 0.
+	// Indexed by BLAS data index. Empty entries have ByteSize == 0.
 	TArray<FNaniteRayTracingASCacheEntry> 	CachedASes;
 
 	FSpanAllocator                          Allocator;

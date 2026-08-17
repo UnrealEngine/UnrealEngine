@@ -73,6 +73,8 @@ namespace Nanite
 
 		bool CheckModeChanged();
 
+		void OnModeChanged();
+
 		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetUniformBuffer() const
 		{
 			return UniformBuffer;
@@ -199,6 +201,17 @@ namespace Nanite
 			TArray<uint32> SegmentMapping;
 			uint32 SegmentMappingOffset = INDEX_NONE;
 
+			uint32 BLASDataOffset = INDEX_NONE;
+
+			// Offset to store in the primitive shader data.
+			uint32 GetPrimitiveShaderDataOffset() const
+			{
+				// The GPUScene field is shared between the mutually exclusive ray tracing modes:
+				// - StreamOut: auxiliary (per-triangle) data offset;
+				// - CLAS: BLAS data index;
+				return GetRayTracingMode() == ERayTracingMode::CLAS ? BLASDataOffset : AuxiliaryDataOffset;
+			}
+
 			FDebugName DebugName;
 
 			FRayTracingGeometryRHIRef RayTracingGeometryRHI;
@@ -296,6 +309,7 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> BLASStagingBuffer;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
+		FSpanAllocator BLASDataAllocator;
 
 		uint32 MaxGPUPageIndex = 0;
 		uint32 MaxRootPageIndex = 0;
