@@ -1493,8 +1493,8 @@ static D3D12_BOX GetBoxAdjustedForPixelFormat(const D3D12_BOX& SourceBox, const 
 
 static uint64 GetPlacedBufferRequiredSize(FD3D12CommandContext& Context, const D3D12_SUBRESOURCE_FOOTPRINT& Footprint, const FPixelFormatInfo& Format, const FName& DebugName)
 {
-	RHI_BREADCRUMB_CHECK_SHIPPINGF(Context, (Footprint.Width % Format.BlockSizeX) == 0, TEXT("Width not aligned to block size for: '%s'"), *DebugName.ToString());
-	RHI_BREADCRUMB_CHECK_SHIPPINGF(Context, (Footprint.Height % Format.BlockSizeY) == 0, TEXT("Height not aligned to block size for: '%s'"), *DebugName.ToString());
+	RHI_BREADCRUMB_CHECK_SHIPPINGF(Context, (Footprint.Width % Format.BlockSizeX) == 0, "Width not aligned to block size for: '%ls'", *DebugName.ToString());
+	RHI_BREADCRUMB_CHECK_SHIPPINGF(Context, (Footprint.Height % Format.BlockSizeY) == 0, "Height not aligned to block size for: '%ls'", *DebugName.ToString());
 	
 	const uint32 NumColumns = FMath::DivideAndRoundUp(Footprint.Width, static_cast<uint32>(Format.BlockSizeX));
 	const uint32 NumRows    = FMath::DivideAndRoundUp(Footprint.Height, static_cast<uint32>(Format.BlockSizeY));
@@ -1545,12 +1545,12 @@ FORCENOINLINE void FD3D12CommandContext::CopyTextureRegionChecked(
 			const uint32 SubresourceHeight = AlignArbitrary<uint32>(FMath::Max<uint32>(1u, SourceDesc.Height >> Indices.MipIndex), SourcePixelFormatInfo.BlockSizeY);
 			const uint32 SubresourceDepth  = AlignArbitrary<uint32>(SourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? FMath::Max<uint32>(1u, SourceDesc.DepthOrArraySize >> Indices.MipIndex) : 1, SourcePixelFormatInfo.BlockSizeZ);
 
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, (CopyBox.left % SourcePixelFormatInfo.BlockSizeX) == 0 && (CopyBox.right % SourcePixelFormatInfo.BlockSizeX) == 0, TEXT("Width not aligned to block size for: '%s' -> '%s', %s"), *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, (CopyBox.top % SourcePixelFormatInfo.BlockSizeY) == 0 && (CopyBox.bottom % SourcePixelFormatInfo.BlockSizeY) == 0, TEXT("Height not aligned to block size for: '%s' -> '%s', %s"), *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, (CopyBox.left % SourcePixelFormatInfo.BlockSizeX) == 0 && (CopyBox.right % SourcePixelFormatInfo.BlockSizeX) == 0, "Width not aligned to block size for: '%ls' -> '%ls', %ls", *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, (CopyBox.top % SourcePixelFormatInfo.BlockSizeY) == 0 && (CopyBox.bottom % SourcePixelFormatInfo.BlockSizeY) == 0, "Height not aligned to block size for: '%ls' -> '%ls', %ls", *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
 				
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, CopyBox.left <= CopyBox.right && CopyBox.right <= SubresourceWidth, TEXT("Source width out of bounds for: '%s' -> '%s', %s"), *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, CopyBox.top <= CopyBox.bottom && CopyBox.bottom <= SubresourceHeight, TEXT("Source height out of bounds for: '%s' -> '%s', %s"), *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, CopyBox.front <= CopyBox.back && CopyBox.back <= SubresourceDepth, TEXT("Source depth out of bounds for:  '%s' -> '%s', %s"), *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, CopyBox.left <= CopyBox.right && CopyBox.right <= SubresourceWidth, "Source width out of bounds for: '%ls' -> '%ls', %ls", *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, CopyBox.top <= CopyBox.bottom && CopyBox.bottom <= SubresourceHeight, "Source height out of bounds for: '%ls' -> '%ls', %ls", *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, CopyBox.front <= CopyBox.back && CopyBox.back <= SubresourceDepth, "Source depth out of bounds for:  '%ls' -> '%ls', %ls", *SourceName.ToString(), *DestName.ToString(), LAZY_COPY_DECORATOR);
 			break;
 		}
 
@@ -1558,7 +1558,7 @@ FORCENOINLINE void FD3D12CommandContext::CopyTextureRegionChecked(
 		case D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT:
 		{
 			const uint32 RequiredPlacedSize = GetPlacedBufferRequiredSize(*this, SourceCopyLocation->PlacedFootprint.Footprint, SourcePixelFormatInfo, SourceName);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, SourceCopyLocation->PlacedFootprint.Offset + RequiredPlacedSize <= SourceDesc.Width, TEXT("Source placed buffer width out of bounds for: '%s' -> '%s'"), *SourceName.ToString(), *DestName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, SourceCopyLocation->PlacedFootprint.Offset + RequiredPlacedSize <= SourceDesc.Width, "Source placed buffer width out of bounds for: '%ls' -> '%ls'", *SourceName.ToString(), *DestName.ToString());
 			break;
 		}
 	}
@@ -1575,12 +1575,12 @@ FORCENOINLINE void FD3D12CommandContext::CopyTextureRegionChecked(
 			const uint32 SubresourceHeight = AlignArbitrary<uint32>(FMath::Max<uint32>(1u, DestDesc.Height >> Indices.MipIndex), DestPixelFormatInfo.BlockSizeY);
 			const uint32 SubresourceDepth  = AlignArbitrary<uint32>(DestDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? FMath::Max<uint32>(1u, DestDesc.DepthOrArraySize >> Indices.MipIndex) : 1, DestPixelFormatInfo.BlockSizeZ);
 
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestX % DestPixelFormatInfo.BlockSizeX == 0 && (CopyBox.right - CopyBox.left) % DestPixelFormatInfo.BlockSizeX == 0, TEXT("Width not aligned to block size for: '%s' <- '%s', %s"), *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestY % DestPixelFormatInfo.BlockSizeY == 0 && (CopyBox.bottom - CopyBox.top) % DestPixelFormatInfo.BlockSizeY == 0, TEXT("Height not aligned to block size for: '%s' <- '%s', %s"), *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestX % DestPixelFormatInfo.BlockSizeX == 0 && (CopyBox.right - CopyBox.left) % DestPixelFormatInfo.BlockSizeX == 0, "Width not aligned to block size for: '%ls' <- '%ls', %ls", *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestY % DestPixelFormatInfo.BlockSizeY == 0 && (CopyBox.bottom - CopyBox.top) % DestPixelFormatInfo.BlockSizeY == 0, "Height not aligned to block size for: '%ls' <- '%ls', %ls", *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
 				
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestX + (CopyBox.right - CopyBox.left) <= SubresourceWidth, TEXT("Dest width out of bounds for: '%s' <- '%s', %s"), *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestY + (CopyBox.bottom - CopyBox.top) <= SubresourceHeight, TEXT("Dest height out of bounds for: '%s' <- '%s', %s"), *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestZ + (CopyBox.back - CopyBox.front) <= SubresourceDepth, TEXT("Dest depth out of bounds for: '%s' <- '%s', %s"), *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestX + (CopyBox.right - CopyBox.left) <= SubresourceWidth, "Dest width out of bounds for: '%ls' <- '%ls', %ls", *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestY + (CopyBox.bottom - CopyBox.top) <= SubresourceHeight, "Dest height out of bounds for: '%ls' <- '%ls', %ls", *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestZ + (CopyBox.back - CopyBox.front) <= SubresourceDepth, "Dest depth out of bounds for: '%ls' <- '%ls', %ls", *DestName.ToString(), *SourceName.ToString(), LAZY_COPY_DECORATOR);
 			break;
 		}
 
@@ -1588,7 +1588,7 @@ FORCENOINLINE void FD3D12CommandContext::CopyTextureRegionChecked(
 		case D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT:
 		{
 			const uint32 RequiredPlacedSize = GetPlacedBufferRequiredSize(*this, DestCopyLocation->PlacedFootprint.Footprint, DestPixelFormatInfo, DestName);
-			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestCopyLocation->PlacedFootprint.Offset + RequiredPlacedSize <= DestDesc.Width, TEXT("Dest placed buffer width out of bounds for: '%s' <- '%s'"), *DestName.ToString(), *SourceName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestCopyLocation->PlacedFootprint.Offset + RequiredPlacedSize <= DestDesc.Width, "Dest placed buffer width out of bounds for: '%ls' <- '%ls'", *DestName.ToString(), *SourceName.ToString());
 			break;
 		}
 	}
