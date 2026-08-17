@@ -158,7 +158,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		{
 			DataStoreSegmentId segmentId = orderedSegments[segmentIndex];
 
-			const int BufferSize = 4096;
+			// No FileStream buffer: the reader below asks for MaxObjectSize * 2 at a time, so an intermediate buffer
+			// would copy every byte of the segment through a staging array a fraction of that size for nothing. A
+			// size of 1 is how FileStream is told to read straight into the caller's buffer.
+			const int BufferSize = 1;
 			FileStream? fs;
 
 			try

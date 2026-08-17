@@ -126,6 +126,132 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public async Task SegmentWithFarMoreEntriesThanTheReadPipelineHoldsIsReplayedInFullAsync()
+		{
+			// The reader hands entries to its consumer through a bounded channel, so a segment holding many times the
+			// channel's capacity only survives if the producer blocks and resumes correctly. Payload sizes are varied
+			// so entries also straddle the read buffer boundaries while that is happening.
+			const int EntryCount = 5000;
+
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			(DataStorePartitionKey Key, byte[] Payload)[] written = new (DataStorePartitionKey, byte[])[EntryCount];
+			for (int i = 0; i < EntryCount; i++)
+			{
+				written[i] = (MakeKey(i), MakePayload(i));
+			}
+
+			await WriteSegmentAsync(log, written);
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+
+			Assert.AreEqual(EntryCount, entries.Count, "the replay lost entries somewhere in the read pipeline");
+			for (int i = 0; i < EntryCount; i++)
+			{
+				Assert.AreEqual(written[i].Key, entries[i].Key, $"entry {i} came back out of order");
+				CollectionAssert.AreEqual(written[i].Payload, entries[i].Payload, $"payload {i} did not survive the round trip");
+			}
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task AbandoningAReplayPartWayThroughDoesNotHangAsync()
+		{
+			// The consumer stopping early is normal - it is how the partition reacts to cancellation. The reader's
+			// producer must be released rather than left parked on a channel nobody is draining, so this test is
+			// really asserting that the enumeration can be disposed without deadlocking.
+			const int EntryCount = 5000;
+
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			(DataStorePartitionKey Key, byte[] Payload)[] written = new (DataStorePartitionKey, byte[])[EntryCount];
+			for (int i = 0; i < EntryCount; i++)
+			{
+				written[i] = (MakeKey(i), MakePayload(i));
+			}
+			await WriteSegmentAsync(log, written);
+
+			// stop well inside the segment, and while the producer is still busy filling the channel behind us
+			int read = 0;
+			await foreach ((DataStoreSegmentId _, DataStorePartitionKey _, byte[] _) in log.GetEntriesAsync())
+			{
+				if (++read == 10)
+				{
+					break;
+				}
+			}
+
+			Assert.AreEqual(10, read);
+
+			// and the log is still usable afterwards - an abandoned read must not leave the segment locked or the
+			// reader's state poisoned for the next replay
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(EntryCount, entries.Count, "a later full replay was affected by the abandoned one");
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task CancellingAReplayStopsItWithoutHangingAsync()
+		{
+			const int EntryCount = 5000;
+
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			(DataStorePartitionKey Key, byte[] Payload)[] written = new (DataStorePartitionKey, byte[])[EntryCount];
+			for (int i = 0; i < EntryCount; i++)
+			{
+				written[i] = (MakeKey(i), MakePayload(i));
+			}
+			await WriteSegmentAsync(log, written);
+
+			using CancellationTokenSource cts = new CancellationTokenSource();
+			int read = 0;
+			try
+			{
+				await foreach ((DataStoreSegmentId _, DataStorePartitionKey _, byte[] _) in log.GetEntriesAsync(cancellationToken: cts.Token))
+				{
+					if (++read == 10)
+					{
+						await cts.CancelAsync();
+					}
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				// cancelling mid-enumeration is allowed to surface either way, what matters is that it terminates
+			}
+
+			Assert.IsTrue(read >= 10, "the enumeration stopped before the cancellation point");
+			Assert.IsTrue(read < EntryCount, "cancelling did not stop the replay");
+		}
+
+		[TestMethod]
+		public async Task EntriesLargerThanTheReadBufferRoundTripAsync()
+		{
+			// MaxObjectSize payloads are the case most likely to straddle the reader's buffer boundaries and land in
+			// its saved-bytes path, which the channel rework had to keep intact.
+			using FilesystemDataStoreTableLog log = CreateLog();
+
+			(DataStorePartitionKey Key, byte[] Payload)[] written = new (DataStorePartitionKey, byte[])[40];
+			for (int i = 0; i < written.Length; i++)
+			{
+				byte[] payload = new byte[FilesystemDataStoreTableLog.MaxObjectSize - 24];
+				new Random(9000 + i).NextBytes(payload);
+				written[i] = (MakeKey(i), payload);
+			}
+
+			await WriteSegmentAsync(log, written);
+
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+
+			Assert.AreEqual(written.Length, entries.Count);
+			for (int i = 0; i < written.Length; i++)
+			{
+				CollectionAssert.AreEqual(written[i].Payload, entries[i].Payload, $"large payload {i} did not survive the round trip");
+			}
+		}
+
+		[TestMethod]
 		public async Task IncrementalReplayCoversTheStartSegmentAndEverythingNewerAsync()
 		{
 			using FilesystemDataStoreTableLog log = CreateLog();
