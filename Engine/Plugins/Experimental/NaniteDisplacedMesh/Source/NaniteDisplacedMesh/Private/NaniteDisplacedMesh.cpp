@@ -986,6 +986,18 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 			Writer << DisplacementMap.UVChannel;
 			Writer << DisplacementMap.MaskUVChannel;
 		}
+
+		if (DisplacementMap.UVScale != FVector2f(1.0f, 1.0f) || DisplacementMap.UVBias != FVector2f(0.0f, 0.0f))
+		{
+			// Unique guid (as above) so these optional settings are distinguishable in the key stream, and
+			// so default (1,1)/(0,0) maps keep the existing key (no DDC invalidation for current assets).
+			FGuid UVTransformGuid(0x7a3c1e94, 0x4d2b5f81, 0x9e0a6c37, 0x12f8b4d6);
+			Writer << UVTransformGuid;
+			Writer << DisplacementMap.UVScale.X;
+			Writer << DisplacementMap.UVScale.Y;
+			Writer << DisplacementMap.UVBias.X;
+			Writer << DisplacementMap.UVBias.Y;
+		}
 	}
 
 #if PLATFORM_CPU_ARM_FAMILY
@@ -1206,6 +1218,11 @@ FString UNaniteDisplacedMesh::GetDerivedDataKeyDescription(const ITargetPlatform
 		{
 			Out += FString::Printf(TEXT("disp_map[%d].uv_channel      = %d\n"), i, Map.UVChannel);
 			Out += FString::Printf(TEXT("disp_map[%d].mask_uv_channel = %d\n"), i, Map.MaskUVChannel);
+		}
+		if (Map.UVScale != FVector2f(1.0f, 1.0f) || Map.UVBias != FVector2f(0.0f, 0.0f))
+		{
+			Out += FString::Printf(TEXT("disp_map[%d].uv_scale        = %.9g,%.9g\n"), i, Map.UVScale.X, Map.UVScale.Y);
+			Out += FString::Printf(TEXT("disp_map[%d].uv_bias         = %.9g,%.9g\n"), i, Map.UVBias.X, Map.UVBias.Y);
 		}
 	}
 

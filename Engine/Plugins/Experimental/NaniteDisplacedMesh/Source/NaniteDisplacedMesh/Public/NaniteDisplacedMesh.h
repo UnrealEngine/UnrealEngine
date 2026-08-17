@@ -47,6 +47,14 @@ struct FNaniteDisplacedMeshDisplacementMap
 	UPROPERTY(EditAnywhere, Category = Texture, AdvancedDisplay, meta = (ClampMin = -1, ClampMax = 7))
 	int32 MaskUVChannel = 1;
 
+	/** Tiling applied to the sampling UVs before reading the displacement texture (per axis). */
+	UPROPERTY(EditAnywhere, Category = Texture, meta = (AllowPreserveRatio))
+	FVector2f UVScale = FVector2f(1.0f, 1.0f);
+
+	/** Offset applied to the sampling UVs (after UVScale) before reading the displacement texture. */
+	UPROPERTY(EditAnywhere, Category = Texture)
+	FVector2f UVBias = FVector2f(0.0f, 0.0f);
+
 	bool operator==(const FNaniteDisplacedMeshDisplacementMap& Other) const = default;
 	bool operator!=(const FNaniteDisplacedMeshDisplacementMap& Other) const = default;
 

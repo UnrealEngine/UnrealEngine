@@ -41,6 +41,8 @@ static FVector3f UserGetDisplacement(
 	int32 MaterialIndex,
 	TArrayView<UE::Geometry::FDisplacementMap> DisplacementMaps,
 	TArrayView<int32> MappedUVs,
+	TArrayView<FVector2f> UVScales,
+	TArrayView<FVector2f> UVBiases,
 	int32 MaskUVChannel,
 	UE::NaniteDisplacedMesh::EDisplacementOptions Options)
 {
@@ -91,7 +93,14 @@ static FVector3f UserGetDisplacement(
 		Normal.Normalize();
 	}
 
-	const float Displacement = DisplacementMaps[DisplacementIndex].Sample(UV);
+	// Tile/offset the displacement texture lookup (atlas region selection above uses the raw UV).
+	FVector2f SampleUV = UV;
+	if (UVScales.IsValidIndex(DisplacementIndex) && UVBiases.IsValidIndex(DisplacementIndex))
+	{
+		SampleUV = UV * UVScales[DisplacementIndex] + UVBiases[DisplacementIndex];
+	}
+
+	const float Displacement = DisplacementMaps[DisplacementIndex].Sample(SampleUV);
 
 	return Normal * (Displacement * DisplacementWeight);
 }
@@ -107,6 +116,8 @@ static FVector2f UserGetErrorBounds(
 	int32 MaterialIndex,
 	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps,
 	TArrayView<int32> MappedUVs,
+	TArrayView<FVector2f> UVScales,
+	TArrayView<FVector2f> UVBiases,
 	int32 MaskUVChannel)
 {
 	using namespace UE::Geometry;
@@ -162,9 +173,19 @@ static FVector2f UserGetErrorBounds(
 			MaxUV = FVector2f::Max(MaxUV, UV);
 		}
 
-		DisplacementBounds = DisplacementMaps[ DisplacementIndex ].Sample( MinUV, MaxUV );
+		FVector2f SampleMinUV = MinUV;
+		FVector2f SampleMaxUV = MaxUV;
+		if (UVScales.IsValidIndex(DisplacementIndex) && UVBiases.IsValidIndex(DisplacementIndex))
+		{
+			const FVector2f Corner0 = MinUV * UVScales[DisplacementIndex] + UVBiases[DisplacementIndex];
+			const FVector2f Corner1 = MaxUV * UVScales[DisplacementIndex] + UVBiases[DisplacementIndex];
+			SampleMinUV = FVector2f::Min(Corner0, Corner1);
+			SampleMaxUV = FVector2f::Max(Corner0, Corner1);
+		}
+
+		DisplacementBounds = DisplacementMaps[ DisplacementIndex ].Sample( SampleMinUV, SampleMaxUV );
 	}
-	
+
 	TAffine< float, 2 > Displacement( DisplacementBounds.X, DisplacementBounds.Y );
 	TAffine< float, 2 > Error = ( Normal * Displacement - LerpedDisplacement ).SizeSquared();
 
@@ -217,6 +238,8 @@ static int32 UserGetNumSamples(
 	int32 MaterialIndex,
 	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps,
 	TArrayView<int32> MappedUVs,
+	TArrayView<FVector2f> UVScales,
+	TArrayView<FVector2f> UVBiases,
 	int32 MaskUVChannel)
 {
 	// Assume index is constant across triangle
@@ -232,6 +255,11 @@ static int32 UserGetNumSamples(
 			UVs[k]  = Vert0.UVs[SamplingUVChannel] * Barycentrics[k].X;
 			UVs[k] += Vert1.UVs[SamplingUVChannel] * Barycentrics[k].Y;
 			UVs[k] += Vert2.UVs[SamplingUVChannel] * Barycentrics[k].Z;
+
+			if (UVScales.IsValidIndex(DisplacementIndex) && UVBiases.IsValidIndex(DisplacementIndex))
+			{
+				UVs[k] = UVs[k] * UVScales[DisplacementIndex] + UVBiases[DisplacementIndex];
+			}
 
 			UVs[k].X *= (float)DisplacementMaps[ DisplacementIndex ].GetSizeX();
 			UVs[k].Y *= (float)DisplacementMaps[ DisplacementIndex ].GetSizeY();
@@ -404,6 +432,15 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 			return FMath::IsWithin(DisplacementMap.UVChannel, 0, static_cast<int32>(MAX_STATIC_TEXCOORDS)) ? DisplacementMap.UVChannel : 0;
 		});
 
+	// Per-map sampling-UV transform (tiling + offset), applied to the displacement texture lookup.
+	TArray<FVector2f> UVScales;
+	Algo::Transform(Parameters.DisplacementMaps, UVScales,
+		[](const FNaniteDisplacedMeshDisplacementMap& DisplacementMap) { return DisplacementMap.UVScale; });
+
+	TArray<FVector2f> UVBiases;
+	Algo::Transform(Parameters.DisplacementMaps, UVBiases,
+		[](const FNaniteDisplacedMeshDisplacementMap& DisplacementMap) { return DisplacementMap.UVBias; });
+
 	Nanite::AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
 		[&](const FVector3f& Barycentrics,
 			const FLerpVert& Vert0,
@@ -419,6 +456,8 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				MaterialIndex,
 				DisplacementMaps,
 				MappedUVs,
+				UVScales,
+				UVBiases,
 				SanitizedMaskUV,
 				Options );
 		},
@@ -442,6 +481,8 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				MaterialIndex,
 				DisplacementMaps,
 				MappedUVs,
+				UVScales,
+				UVBiases,
 				SanitizedMaskUV);
 		},
 		[&](const FVector3f Barycentrics[3],
@@ -458,6 +499,8 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				MaterialIndex,
 				DisplacementMaps,
 				MappedUVs,
+				UVScales,
+				UVBiases,
 				SanitizedMaskUV);
 		} );
 
