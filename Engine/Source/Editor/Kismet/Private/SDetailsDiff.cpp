@@ -410,8 +410,14 @@ SDetailsDiff::FDiffControl SDetailsDiff::GenerateDetailsPanel(const TFunction<co
 	NewDiffControl->OrganizeEntriesCallback = OnOrganizeDiffEntries;
 	if (OnCustomizeDetailsWidget.IsBound())
 	{
-		OnCustomizeDetailsWidget.Execute(NewDiffControl->GetDetailsWidget(OldObject));
-		OnCustomizeDetailsWidget.Execute(NewDiffControl->GetDetailsWidget(NewObject));
+		if (OldObject)
+		{
+			OnCustomizeDetailsWidget.Execute(NewDiffControl->GetDetailsWidget(OldObject));
+		}
+		if (NewObject)
+		{
+			OnCustomizeDetailsWidget.Execute(NewDiffControl->GetDetailsWidget(NewObject));
+		}
 	}
 
 	const TSharedRef<SDetailsSplitter> Splitter = SNew(SDetailsSplitter)

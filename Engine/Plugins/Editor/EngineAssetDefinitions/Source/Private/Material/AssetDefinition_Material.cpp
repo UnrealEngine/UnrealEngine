@@ -26,23 +26,30 @@ EAssetCommandResult UAssetDefinition_Material::PerformAssetDiff(const FAssetDiff
 	UMaterial* OldMaterial = Cast<UMaterial>(DiffArgs.OldAsset);
 	UMaterial* NewMaterial = Cast<UMaterial>(DiffArgs.NewAsset);
 
-	if (OldMaterial && NewMaterial)
+	if (OldMaterial == nullptr && NewMaterial == nullptr)
 	{
-		/** We create transient graphs so that the material asset is not dirtied by graph/package modifications */
-		UMaterialGraph* OldMaterialGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialGraph::StaticClass()), UMaterialGraph::StaticClass(), UMaterialGraphSchema::StaticClass()));
-		UMaterialGraph* NewMaterialGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialGraph::StaticClass()), UMaterialGraph::StaticClass(), UMaterialGraphSchema::StaticClass()));
-		OldMaterialGraph->Material = OldMaterial;
-		OldMaterialGraph->MaterialFunction = nullptr;
-
-		NewMaterialGraph->Material = NewMaterial;
-		NewMaterialGraph->MaterialFunction = nullptr;
-
-		OldMaterialGraph->RebuildGraph();
-		NewMaterialGraph->RebuildGraph();
-
-		SMaterialDiff::CreateDiffWindow(OldMaterialGraph, NewMaterialGraph, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
-		return EAssetCommandResult::Handled;
+		return EAssetCommandResult::Unhandled;
 	}
 
-	return EAssetCommandResult::Unhandled;
+	/** We create transient graphs so that the material asset is not dirtied by graph/package modifications */
+	UMaterialGraph* OldMaterialGraph = nullptr;
+	if (OldMaterial)
+	{
+		OldMaterialGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialGraph::StaticClass()), UMaterialGraph::StaticClass(), UMaterialGraphSchema::StaticClass()));
+		OldMaterialGraph->Material = OldMaterial;
+		OldMaterialGraph->MaterialFunction = nullptr;
+		OldMaterialGraph->RebuildGraph();
+	}
+
+	UMaterialGraph* NewMaterialGraph = nullptr;
+	if (NewMaterial)
+	{
+		NewMaterialGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialGraph::StaticClass()), UMaterialGraph::StaticClass(), UMaterialGraphSchema::StaticClass()));
+		NewMaterialGraph->Material = NewMaterial;
+		NewMaterialGraph->MaterialFunction = nullptr;
+		NewMaterialGraph->RebuildGraph();
+	}
+
+	SMaterialDiff::CreateDiffWindow(OldMaterialGraph, NewMaterialGraph, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
+	return EAssetCommandResult::Handled;
 }

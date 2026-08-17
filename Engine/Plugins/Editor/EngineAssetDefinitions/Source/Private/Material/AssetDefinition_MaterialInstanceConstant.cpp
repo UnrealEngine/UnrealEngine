@@ -30,14 +30,13 @@ EAssetCommandResult UAssetDefinition_MaterialInstanceConstant::PerformAssetDiff(
 	UMaterialInstance* OldMaterialInstance = Cast<UMaterialInstance>(DiffArgs.OldAsset);
 	UMaterialInstance* NewMaterialInstance = Cast<UMaterialInstance>(DiffArgs.NewAsset);
 
-	if (OldMaterialInstance && NewMaterialInstance)
+	if (OldMaterialInstance == nullptr && NewMaterialInstance == nullptr)
 	{
-		SMaterialDiff::CreateDiffWindow(OldMaterialInstance, NewMaterialInstance, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
-
-		return EAssetCommandResult::Handled;
+		return EAssetCommandResult::Unhandled;
 	}
 
-	return EAssetCommandResult::Unhandled;
+	SMaterialDiff::CreateDiffWindow(OldMaterialInstance, NewMaterialInstance, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
+	return EAssetCommandResult::Handled;
 }
 
 // Menu Extensions
