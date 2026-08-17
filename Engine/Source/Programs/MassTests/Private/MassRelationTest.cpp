@@ -19,7 +19,7 @@ using namespace UE::Mass;
 using namespace UE::Mass::Relations;
 
 //-----------------------------------------------------------------------------
-// Relation test base — mirrors the original FRelationTestBase
+// Relation test base - mirrors the original FRelationTestBase
 //-----------------------------------------------------------------------------
 struct FMassLLTRelationFixture : FMassLLTEntityFixture
 {
@@ -101,7 +101,7 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 };
 
 //-----------------------------------------------------------------------------
-// Symmetric cleanup fixture — overrides TweakRelation
+// Symmetric cleanup fixture - overrides TweakRelation
 //-----------------------------------------------------------------------------
 struct FMassLLTSymmetricCleanupFixture : FMassLLTRelationFixture
 {
@@ -693,14 +693,14 @@ TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::Type::Registration", 
 	}
 	{
 		FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestFragmentB");
-		// register with existing name — ensure suppressed by ensureMsgf one-time-per-callsite guard
+		// register with existing name - ensure suppressed by ensureMsgf one-time-per-callsite guard
 		// (the ensure at MassTypeManager.cpp already fired above)
 		FEnsureScope EnsureScope;
 		EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
 	}
 	{
 		FRelationTypeTraits LocalRelationTraits = CreateRelationTypeDescription("TestFragmentA");
-		// register existing traits — ensure suppressed (same callsite, same one-time guard)
+		// register existing traits - ensure suppressed (same callsite, same one-time guard)
 		FEnsureScope EnsureScope;
 		EntityManager->GetTypeManager().RegisterType(MoveTemp(LocalRelationTraits));
 	}

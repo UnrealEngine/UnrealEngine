@@ -23,7 +23,7 @@ static FName GetProcessorName()
 }
 
 //----------------------------------------------------------------------//
-// Multithreading.Trivial — single processor, TaskGraph-based parallel exec
+// Multithreading.Trivial - single processor, TaskGraph-based parallel exec
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Multithreading::Trivial", "[Mass][Multithreading]")
 {
@@ -56,7 +56,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Multithreading::Trivial", "[Mass]
 }
 
 //----------------------------------------------------------------------//
-// Multithreading.Basic — 3 processors with ordering dependencies,
+// Multithreading.Basic - 3 processors with ordering dependencies,
 // verify data flows correctly through the pipeline.
 // A sets Int=index, B sets Float=Int*Int, C sets Int=Float+Int
 // Expected: Int = i*i + i

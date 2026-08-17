@@ -23,7 +23,7 @@ namespace UE::Mass::LLT
 #if WITH_MASSENTITY_DEBUG
 
 //-----------------------------------------------------------------------------
-// Helpers — ported from the AI test suite's helper structs
+// Helpers - ported from the AI test suite's helper structs
 //-----------------------------------------------------------------------------
 static TNotNull<UScriptStruct*> MakeElement(FName TypeName, TNotNull<UScriptStruct*> BaseElementType)
 {
@@ -104,7 +104,7 @@ struct FFragmentTestOperations : FAutoCleanupOperations
 //-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
-// FSparseElements_Add — Tag
+// FSparseElements_Add - Tag
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::Add", "[Mass][SparseElements]")
 {
@@ -137,7 +137,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::Add", "[Mass
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_Add — Fragment
+// FSparseElements_Add - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::Add", "[Mass][SparseElements]")
 {
@@ -170,7 +170,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::Add", "
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_Remove — Tag
+// FSparseElements_Remove - Tag
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::Remove", "[Mass][SparseElements]")
 {
@@ -213,7 +213,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::Remove", "[M
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_Remove — Fragment
+// FSparseElements_Remove - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::Remove", "[Mass][SparseElements]")
 {
@@ -256,7 +256,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::Remove"
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_MoveEntity — Tag
+// FSparseElements_MoveEntity - Tag
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::Move", "[Mass][SparseElements]")
 {
@@ -283,7 +283,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::Move", "[Mas
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_MoveEntity — Fragment
+// FSparseElements_MoveEntity - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::Move", "[Mass][SparseElements]")
 {
@@ -310,7 +310,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::Move", 
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_BatchMoveEntities — Tag
+// FSparseElements_BatchMoveEntities - Tag
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::BatchMove", "[Mass][SparseElements]")
 {
@@ -345,7 +345,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::BatchMove", 
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_BatchMoveEntities — Fragment
+// FSparseElements_BatchMoveEntities - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::BatchMove", "[Mass][SparseElements]")
 {
@@ -380,7 +380,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::BatchMo
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_BatchAdd — Tag
+// FSparseElements_BatchAdd - Tag
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::BatchAdd", "[Mass][SparseElements]")
 {
@@ -412,7 +412,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::BatchAdd", "
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_BatchAdd — Fragment
+// FSparseElements_BatchAdd - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::BatchAdd", "[Mass][SparseElements]")
 {
@@ -444,7 +444,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::BatchAd
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_BatchRemove — Tag
+// FSparseElements_BatchRemove - Tag
 //   (inherits logic from BatchAdd, then removes)
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::BatchRemove", "[Mass][SparseElements]")
@@ -495,7 +495,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Tag::BatchRemove"
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_BatchRemove — Fragment
+// FSparseElements_BatchRemove - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::BatchRemove", "[Mass][SparseElements]")
 {
@@ -545,7 +545,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Fragment::BatchRe
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_Query — Tag
+// FSparseElements_Query - Tag
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Query::Tag", "[Mass][SparseElements]")
 {
@@ -637,7 +637,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Query::Tag", "[Ma
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElements_Query — Fragment
+// FSparseElements_Query - Fragment
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SparseElements::Query::Fragment", "[Mass][SparseElements]")
 {

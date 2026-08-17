@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Included by MassElementExpressionTestCommon.h — do not include directly.
+// Included by MassElementExpressionTestCommon.h - do not include directly.
 
 namespace MassElementExpressionTestCommon
 {

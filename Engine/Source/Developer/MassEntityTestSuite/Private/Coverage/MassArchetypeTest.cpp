@@ -65,7 +65,7 @@ struct FArchetype_SharedFragmentPerChunkStorage : FEntityTestBase
 		TArray<FMassEntityHandle> EntitiesB;
 		EntityManager->BatchCreateEntities(Archetype, SharedValuesB, 5, EntitiesB);
 
-		// Different shared values → same archetype (archetype is defined by types, not values)
+		// Different shared values -> same archetype (archetype is defined by types, not values)
 		const FMassArchetypeHandle ArchA = EntityManager->GetArchetypeForEntity(EntitiesA[0]);
 		const FMassArchetypeHandle ArchB = EntityManager->GetArchetypeForEntity(EntitiesB[0]);
 		AITEST_EQUAL("Different shared values produce SAME archetype", ArchA, ArchB);

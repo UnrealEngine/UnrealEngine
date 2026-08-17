@@ -1203,7 +1203,7 @@ struct FCommands_AddSparseFragmentInstances_MixedAlreadyPresent : FEntityTestBas
 			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d's sparse value matches the latest write"), i), Fragment->Value, 500 + i);
 		}
 
-		// Storage pool must have exactly one slot per entity — no double-counting on re-add.
+		// Storage pool must have exactly one slot per entity - no double-counting on re-add.
 		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
 		AITEST_EQUAL(TEXT("Storage pool count equals entity count (no double-add)"),
 			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), Count);
@@ -1277,7 +1277,7 @@ struct FCommands_AddSparseFragmentInstances_CrossArchetype : FEntityTestBase
 IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_CrossArchetype, "System.Mass.Commands.AddSparseFragmentInstances.CrossArchetype");
 
 /** Two PushCommand calls of the same type must coalesce into one command instance and dispatch a single
- *  BatchAddSparseElementInstancesToEntities call — confirming the cross-chunk batching contract. */
+ *  BatchAddSparseElementInstancesToEntities call - confirming the cross-chunk batching contract. */
 struct FCommands_AddSparseFragmentInstances_Coalesce : FEntityTestBase
 {
 	virtual bool InstantTest() override

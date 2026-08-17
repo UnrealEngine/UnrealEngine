@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassElementExpression.h"
 #include "MassElementExpressionMatcher.h"
@@ -97,7 +97,7 @@ namespace ElementMatcherTest
 		{}
 	};
 
-	// Const aliases — FExpression elements are immutable after Compile().
+	// Const aliases - FExpression elements are immutable after Compile().
 	using FTestElement = const FTrackedTestElement;
 	using FVarElement = const FVariableInstanceElement;
 
@@ -146,7 +146,7 @@ namespace ElementMatcherTest
 using namespace ElementMatcherTest;
 
 // =======================================================================
-// TMassElementExpressionMatcher — boolean expression correctness
+// TMassElementExpressionMatcher - boolean expression correctness
 // Truth-table tests for all operator combinations.
 // =======================================================================
 
@@ -317,7 +317,7 @@ TEST_CASE("Mass::ElementMatcher::MatchExpression::FreeFunction", "[Mass][Element
 }
 
 // =======================================================================
-// TraverseExpression — base traversal behaviour (always evaluates all elements)
+// TraverseExpression - base traversal behaviour (always evaluates all elements)
 // =======================================================================
 
 TEST_CASE("Mass::ElementMatcher::Traversal::ElementIndexOrder", "[Mass][ElementExpression][Matcher]")
@@ -407,7 +407,7 @@ TEST_CASE("Mass::ElementMatcher::Traversal::NotPrefix", "[Mass][ElementExpressio
 }
 
 // =======================================================================
-// Compile-time expression data — masks and scope table
+// Compile-time expression data - masks and scope table
 // =======================================================================
 
 TEST_CASE("Mass::ElementMatcher::Expression::Compile::PerInstanceNarrowingMask::AllArchetype", "[Mass][ElementExpression][Matcher]")
@@ -466,7 +466,7 @@ TEST_CASE("Mass::ElementMatcher::Expression::Compile::ScopeTable::NoScopes", "[M
 }
 
 // =======================================================================
-// TMassInstanceExpressionMatcher — cache and narrowing correctness
+// TMassInstanceExpressionMatcher - cache and narrowing correctness
 // =======================================================================
 
 TEST_CASE("Mass::ElementMatcher::InstanceMatcher::NonNarrowingUsesCacheAfterConstruct", "[Mass][ElementExpression][Matcher]")
@@ -663,7 +663,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::NegatedNarrowing", "[Mass][Ele
 }
 
 // =======================================================================
-// TMassInstanceExpressionMatcher — early-out: call count verification
+// TMassInstanceExpressionMatcher - early-out: call count verification
 // =======================================================================
 
 TEST_CASE("Mass::ElementMatcher::InstanceMatcher::EarlyOut::NonNarrowingMatchCalledOnce", "[Mass][ElementExpression][Matcher]")
@@ -721,7 +721,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::EarlyOut::NarrowingMatchNeverC
 }
 
 // =======================================================================
-// TShortCircuitExpressionTraversal — AND/OR short-circuit
+// TShortCircuitExpressionTraversal - AND/OR short-circuit
 // Verifies that SkipValue() fires for both leaf and scope operands,
 // and that Not-prefixed operands are handled correctly.
 // =======================================================================
@@ -782,7 +782,7 @@ TEST_CASE("Mass::ElementMatcher::ShortCircuit::Table", "[Mass][ElementExpression
 }
 
 // =======================================================================
-// TMassInstanceExpressionMatcher — scope cache
+// TMassInstanceExpressionMatcher - scope cache
 // =======================================================================
 
 TEST_CASE("Mass::ElementMatcher::InstanceMatcher::ScopeCache::True", "[Mass][ElementExpression][Matcher]")
@@ -951,7 +951,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::MixedScope", "[Mass][ElementEx
 }
 
 // =======================================================================
-// TMassInstanceExpressionMatcher — IsNarrowingRequired() flag
+// TMassInstanceExpressionMatcher - IsNarrowingRequired() flag
 // =======================================================================
 
 // Five single-assertion cases share: build expression, optionally set element 0
@@ -1033,7 +1033,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::EmptyExpression", "[Mass][Elem
 }
 
 // =======================================================================
-// MatchExpressionWithMask — bitmask contribution tracking
+// MatchExpressionWithMask - bitmask contribution tracking
 //
 // Element callback returns {1<<Index, true} when the element's index is in
 // the caller-supplied match set, {0, false} otherwise. This isolates the
@@ -1041,7 +1041,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::EmptyExpression", "[Mass][Elem
 // =======================================================================
 
 // NOT operands contribute 0 to the mask even when the expression matches.
-// AND clears the accumulated mask on failure — no spurious bits leak through.
+// AND clears the accumulated mask on failure - no spurious bits leak through.
 // Greedy OR: first matching branch wins; Inclusive OR: all matching branches contribute.
 TEST_CASE("Mass::ElementMatcher::MaskMatch::Table", "[Mass][ElementExpression][Matcher]")
 {
@@ -1106,7 +1106,7 @@ TEST_CASE("Mass::ElementMatcher::MaskMatch::Table", "[Mass][ElementExpression][M
 // Verifies the always-evaluate contract of TExpressionTraversal (Inclusive mode):
 // every element's callback must be called regardless of accumulated result, because
 // ReadNextValue() advances the token cursor and must not be skipped via short-circuit.
-// Greedy mode (TShortCircuitExpressionTraversal) skips B when A fails — included here
+// Greedy mode (TShortCircuitExpressionTraversal) skips B when A fails - included here
 // to document the intended difference between the two modes.
 TEST_CASE("Mass::ElementMatcher::MaskMatch::InclusiveAlwaysEvaluates", "[Mass][ElementExpression][Matcher]")
 {
@@ -1132,7 +1132,7 @@ TEST_CASE("Mass::ElementMatcher::MaskMatch::InclusiveAlwaysEvaluates", "[Mass][E
 }
 
 // =======================================================================
-// ComputeExpressionMinPositive — minimum positive element count
+// ComputeExpressionMinPositive - minimum positive element count
 // Ported from WidgetExpressionMatcherTests: same token-fold semantics,
 // no domain-specific element evaluation needed.
 // =======================================================================
@@ -1177,7 +1177,7 @@ TEST_CASE("Mass::ElementMatcher::MinPositive::Table", "[Mass][ElementExpression]
 }
 
 // =======================================================================
-// TMassInstanceExpressionMatcher — BatchMatchInstances
+// TMassInstanceExpressionMatcher - BatchMatchInstances
 //
 // Verifies the batch per-instance path: PassMask initialisation, correct
 // bit-setting for failing instances, and the non-narrowing early-out.
@@ -1358,7 +1358,7 @@ TEST_CASE("Mass::ElementMatcher::BatchMatchInstances::LargeBatch::CrossWordBound
 }
 
 // =======================================================================
-// BatchMatchInstances free function — correctness and WorkMask short-circuit
+// BatchMatchInstances free function - correctness and WorkMask short-circuit
 //
 // Uses UE::Mass::BatchMatchInstances(Results, Expression, Context, Instances)
 // where Results bit i=1 means instance i passed the expression.
@@ -1370,7 +1370,7 @@ TEST_CASE("Mass::ElementMatcher::BatchMatchInstances::LargeBatch::CrossWordBound
 // =======================================================================
 
 // -----------------------------------------------------------------------
-// AND — basic correctness
+// AND - basic correctness
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::AND::BothPass", "[Mass][ElementExpression][Matcher]")
@@ -1433,7 +1433,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::AND::MixedBatch", "[Mass][Elemen
 }
 
 // -----------------------------------------------------------------------
-// OR — basic correctness
+// OR - basic correctness
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::OR::BothFail", "[Mass][ElementExpression][Matcher]")
@@ -1491,7 +1491,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::OR::MixedBatch", "[Mass][Element
 }
 
 // -----------------------------------------------------------------------
-// NOT — basic correctness
+// NOT - basic correctness
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::NOT::AllPassInverted", "[Mass][ElementExpression][Matcher]")
@@ -1517,7 +1517,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::NOT::AllPassInverted", "[Mass][E
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::NOT::MixedBatch", "[Mass][ElementExpression][Matcher]")
 {
-	// !A where A passes {0,2,4} — those rows should fail after inversion.
+	// !A where A passes {0,2,4} - those rows should fail after inversion.
 	FMassExpression Expr = (!FVariableInstanceElementBuilder({true, false, true, false, true}))
 		.Compile(FMassNoCompileArguments{});
 
@@ -1541,7 +1541,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::NOT::MixedBatch", "[Mass][Elemen
 }
 
 // -----------------------------------------------------------------------
-// Group 1 — Early exit: WorkMask reaches zero and SkipValue fires
+// Group 1 - Early exit: WorkMask reaches zero and SkipValue fires
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::EarlyExit::AND_FirstDecidesAll", "[Mass][ElementExpression][Matcher]")
@@ -1628,13 +1628,13 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::EarlyExit::AND_ThreeWay_MixedBat
 }
 
 // -----------------------------------------------------------------------
-// Group 2 — Compound / scoped expressions
+// Group 2 - Compound / scoped expressions
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::Compound::AndOfOr_MixedBatch", "[Mass][ElementExpression][Matcher]")
 {
 	// (A || B) && C, 4 rows.
-	// A passes {0,3}; B (WorkMask {1,2}) passes row 1 only — (A||B) passes {0,1,3}.
+	// A passes {0,3}; B (WorkMask {1,2}) passes row 1 only - (A||B) passes {0,1,3}.
 	// C only evaluated for {0,1,3} (row 2 excluded). C passes all its WorkMask rows.
 	FMassExpression Expr = (
 		(FVariableInstanceElementBuilder({true, false, false, true}) ||
@@ -1666,7 +1666,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::Compound::AndOfOr_MixedBatch", "
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::Compound::OrOfAnd_MixedBatch", "[Mass][ElementExpression][Matcher]")
 {
 	// (A && B) || C, 4 rows.
-	// A passes {0,1,2}; B passes {0,1} — (A&&B) passes {0,1}.
+	// A passes {0,1,2}; B passes {0,1} - (A&&B) passes {0,1}.
 	// C evaluated for {2,3}. C.Results[0]=row2=false, [1]=row3=true.
 	FMassExpression Expr = (
 		(FVariableInstanceElementBuilder({true, true, true, false}) &&
@@ -1695,7 +1695,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::Compound::OrOfAnd_MixedBatch", "
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::Compound::NOT_Scope_MixedBatch", "[Mass][ElementExpression][Matcher]")
 {
-	// !(A && B), 4 rows. A passes all; B passes {0,1} — (A&&B) passes {0,1}.
+	// !(A && B), 4 rows. A passes all; B passes {0,1} - (A&&B) passes {0,1}.
 	// NOT inverts: rows {0,1} fail, rows {2,3} pass.
 	FMassExpression Expr = (!(
 		FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) &&
@@ -1721,7 +1721,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::Compound::NOT_Scope_MixedBatch",
 }
 
 // -----------------------------------------------------------------------
-// Group 3 — Non-narrowing elements in batch expressions
+// Group 3 - Non-narrowing elements in batch expressions
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::NonNarrowing::CachedPass_AND_Narrowing", "[Mass][ElementExpression][Matcher]")
@@ -1781,7 +1781,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::NonNarrowing::Narrowing_OR_Cache
 }
 
 // -----------------------------------------------------------------------
-// Group 4 — Cross-word boundary (> 32 instances)
+// Group 4 - Cross-word boundary (> 32 instances)
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::CrossWord::AND_MixedBatch", "[Mass][ElementExpression][Matcher]")
@@ -1830,7 +1830,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::CrossWord::AND_MixedBatch", "[Ma
 }
 
 // -----------------------------------------------------------------------
-// Group 5 — Three-way operators at the same scope level
+// Group 5 - Three-way operators at the same scope level
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementMatcher::BatchEvaluate::ThreeWay::AND_ProgressiveWorkMask", "[Mass][ElementExpression][Matcher]")
@@ -1901,7 +1901,7 @@ TEST_CASE("Mass::ElementMatcher::BatchEvaluate::ThreeWay::OR_ProgressiveWorkMask
 }
 
 // =======================================================================
-// Multi-element expression — scope table integrity and matcher correctness
+// Multi-element expression - scope table integrity and matcher correctness
 // =======================================================================
 
 TEST_CASE("Mass::ElementMatcher::Expression::Compile::MultiElement::ScopeTableIntegrity", "[Mass][ElementExpression][Matcher]")
@@ -1977,7 +1977,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::NarrowingScopeInsideAnd", "[Ma
 	CHECK(Matcher.IsNarrowingRequired());
 
 	// (b) The Archetype element (index 1) had Match() called during cache build and was
-	//     cached — MatchInstance() has not been called.
+	//     cached - MatchInstance() has not been called.
 	FTestElement& Archetype = GetTrackedElement(Expr, 1);
 	INFO("(b) Archetype.Match called once during cache build");
 	CHECK(Archetype.MatchCalls == 1);
@@ -1995,7 +1995,7 @@ TEST_CASE("Mass::ElementMatcher::InstanceMatcher::NarrowingScopeInsideAnd", "[Ma
 }
 
 // =======================================================================
-// BatchMatchInstances free function — non-narrowing archetype result
+// BatchMatchInstances free function - non-narrowing archetype result
 //
 // The free function has no upstream archetype filter. When IsNarrowingRequired()
 // is false it must still evaluate the archetype level explicitly and fill Results

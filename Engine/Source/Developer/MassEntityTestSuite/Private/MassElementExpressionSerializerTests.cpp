@@ -123,7 +123,7 @@ namespace FMassElementExpressionSerializerTest
 	IMPLEMENT_AI_INSTANT_TEST(FSerializer_LiteralFormat, "System.Mass.ElementSerializer.LiteralFormat");
 
 	// -----------------------------------------------------------------------
-	// Round-trip — each case also verifies the intermediate export string
+	// Round-trip - each case also verifies the intermediate export string
 	// to catch symmetric bugs where Export and Import errors cancel each other.
 	// -----------------------------------------------------------------------
 
@@ -269,7 +269,7 @@ namespace FMassElementExpressionSerializerTest
 	IMPLEMENT_AI_INSTANT_TEST(FSerializer_FromString_WithHandlers, "System.Mass.ElementSerializer.FromString_WithHandlers");
 
 	// -----------------------------------------------------------------------
-	// TMassElement<void> variant — exact format verified
+	// TMassElement<void> variant - exact format verified
 	// -----------------------------------------------------------------------
 
 	struct FSerializer_VoidVariant : FAITestBase
@@ -344,15 +344,15 @@ namespace FMassElementExpressionSerializerTest
 		{
 			FMassExpression Expr = FMassExpressionBuilder(ElemA()).Compile(FMassNoCompileArguments{});
 
-			// Known keyword, struct name not in the type registry — ImportFailure.
+			// Known keyword, struct name not in the type registry - ImportFailure.
 			AITEST_FALSE("Unknown typed struct",
 				FSerializer::FromString(Expr, TEXT("TMassElement<FNoSuchStructDefinitelyNotRegistered>()")));
 
-			// Known keyword, fully-qualified path that doesn't resolve — ImportFailure.
+			// Known keyword, fully-qualified path that doesn't resolve - ImportFailure.
 			AITEST_FALSE("Unresolvable path",
 				FSerializer::FromString(Expr, TEXT("TMassElement(\"/Script/Nonexistent.DefinitelyMissingStruct\")")));
 
-			// Unterminated quoted string — tokenizer marks bSuccess=false before Import is attempted.
+			// Unterminated quoted string - tokenizer marks bSuccess=false before Import is attempted.
 			AITEST_FALSE("Unterminated quoted string",
 				FSerializer::FromString(Expr, TEXT("TMassElement(\"/Script/Foo")));
 
@@ -400,7 +400,7 @@ namespace FMassElementExpressionSerializerTest
 	IMPLEMENT_AI_INSTANT_TEST(FSerializer_SemanticRoundTrip, "System.Mass.ElementSerializer.SemanticRoundTrip");
 
 	// -----------------------------------------------------------------------
-	// Over-limit expressions — FromString must return false, not crash
+	// Over-limit expressions - FromString must return false, not crash
 	// -----------------------------------------------------------------------
 
 	// 65 elements joined by && exceeds MaxElementCount (64); FromString must reject without

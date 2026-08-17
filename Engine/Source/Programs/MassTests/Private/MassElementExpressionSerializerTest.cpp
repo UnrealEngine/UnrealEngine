@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassElementExpression.h"
 #include "MassElementExpressionMatcher.h"
@@ -133,7 +133,7 @@ TEST_CASE("Mass::ElementSerializer::LiteralFormat", "[Mass][ElementExpression][S
 }
 
 // -----------------------------------------------------------------------
-// Round-trip — each case also verifies the intermediate export string
+// Round-trip - each case also verifies the intermediate export string
 // to catch symmetric bugs where Export and Import errors cancel each other.
 // -----------------------------------------------------------------------
 
@@ -285,7 +285,7 @@ TEST_CASE("Mass::ElementSerializer::FromString_WithHandlers", "[Mass][ElementExp
 }
 
 // -----------------------------------------------------------------------
-// TMassElement<void> variant — exact format verified
+// TMassElement<void> variant - exact format verified
 // -----------------------------------------------------------------------
 
 TEST_CASE("Mass::ElementSerializer::VoidVariant", "[Mass][ElementExpression][Serializer]")
@@ -362,15 +362,15 @@ TEST_CASE("Mass::ElementSerializer::ImportFailurePaths", "[Mass][ElementExpressi
 
 	FMassExpression Expr = FMassExpressionBuilder(ElemA()).Compile(FMassNoCompileArguments{});
 
-	// Known keyword, struct name not in the type registry — ImportFailure.
+	// Known keyword, struct name not in the type registry - ImportFailure.
 	INFO("Unknown typed struct");
 	CHECK_FALSE(FSerializer::FromString(Expr, TEXT("TMassElement<FNoSuchStructDefinitelyNotRegistered>()")));
 
-	// Known keyword, fully-qualified path that doesn't resolve — ImportFailure.
+	// Known keyword, fully-qualified path that doesn't resolve - ImportFailure.
 	INFO("Unresolvable path");
 	CHECK_FALSE(FSerializer::FromString(Expr, TEXT("TMassElement(\"/Script/Nonexistent.DefinitelyMissingStruct\")")));
 
-	// Unterminated quoted string — tokenizer marks bSuccess=false before Import is attempted.
+	// Unterminated quoted string - tokenizer marks bSuccess=false before Import is attempted.
 	INFO("Unterminated quoted string");
 	CHECK_FALSE(FSerializer::FromString(Expr, TEXT("TMassElement(\"/Script/Foo")));
 }
@@ -418,7 +418,7 @@ TEST_CASE("Mass::ElementSerializer::SemanticRoundTrip", "[Mass][ElementExpressio
 }
 
 // -----------------------------------------------------------------------
-// Over-limit expressions — FromString must return false, not crash
+// Over-limit expressions - FromString must return false, not crash
 // -----------------------------------------------------------------------
 
 // 65 elements joined by && exceeds MaxElementCount (64); FromString must reject without

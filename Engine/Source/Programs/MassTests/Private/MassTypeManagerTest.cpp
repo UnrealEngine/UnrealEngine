@@ -59,7 +59,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 	INFO("Handle is valid after registration");
 	CHECK(Handle.IsValid());
 
-	// Create a fresh entity manager and initialize it — this triggers RegisterBuiltInTypes
+	// Create a fresh entity manager and initialize it - this triggers RegisterBuiltInTypes
 	TSharedRef<FMassEntityManager> TestEntityManager = MakeInitializedEntityManager();
 
 	// The statically registered type should be in the new TypeManager
@@ -125,7 +125,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 		CHECK_FALSE(SourceHandle.IsValid());
 		INFO("Move target handle is valid");
 		CHECK(TargetHandle.IsValid());
-		// SourceHandle goes out of scope — should NOT deregister
+		// SourceHandle goes out of scope - should NOT deregister
 	}
 
 	// Type should still be in the static registry because TargetHandle holds ownership
@@ -138,7 +138,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 
 	TestEntityManager->Deinitialize();
 
-	// Now destroy target handle — cleanup
+	// Now destroy target handle - cleanup
 	TargetHandle = FTypeManager::FStaticTypeRegistrationHandle();
 }
 
@@ -159,7 +159,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 		Manager1->Deinitialize();
 	}
 
-	// Second entity manager lifecycle — static registration should still be there
+	// Second entity manager lifecycle - static registration should still be there
 	{
 		TSharedRef<FMassEntityManager> Manager2 = MakeInitializedEntityManager();
 		const FTypeInfo* TypeInfo = Manager2->GetTypeManager().GetTypeInfo(TypeHandle);
@@ -168,7 +168,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 		Manager2->Deinitialize();
 	}
 
-	// Third — for good measure
+	// Third - for good measure
 	{
 		TSharedRef<FMassEntityManager> Manager3 = MakeInitializedEntityManager();
 		const FTypeInfo* TypeInfo = Manager3->GetTypeManager().GetTypeInfo(TypeHandle);
@@ -240,13 +240,13 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::TypeManager::StaticRegistration::
 	// Create a manager, register the same type with different traits BEFORE PostInitialize
 	TSharedRef<FMassEntityManager> TestManager = MakeInitializedEntityManager(/*bCallPostInitialize=*/false);
 
-	// Simulate what a subsystem's Initialize() would do — register before PostInitialize
+	// Simulate what a subsystem's Initialize() would do - register before PostInitialize
 	FSystemTypeTraits InstanceTraits = FSystemTypeTraits::Make<UMassLLTEngineSubsystem>();
 	InstanceTraits.bGameThreadOnly = true;
 	InstanceTraits.bThreadSafeWrite = false;
 	TestManager->GetTypeManager().RegisterType(UMassLLTEngineSubsystem::StaticClass(), MoveTemp(InstanceTraits));
 
-	// Now PostInitialize — this drains static types (which re-registers with static traits)
+	// Now PostInitialize - this drains static types (which re-registers with static traits)
 	TestManager->PostInitialize();
 
 	const FTypeHandle TypeHandle = FTypeManager::MakeTypeHandle(UMassLLTEngineSubsystem::StaticClass());

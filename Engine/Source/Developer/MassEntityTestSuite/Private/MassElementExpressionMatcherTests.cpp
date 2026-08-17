@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
 #include "MassElementExpression.h"
@@ -24,7 +24,7 @@ namespace FMassElementExpressionMatcherTest
 	}
 
 	// =======================================================================
-	// TMassElementExpressionMatcher — boolean expression correctness
+	// TMassElementExpressionMatcher - boolean expression correctness
 	// Truth-table tests for all operator combinations.
 	// =======================================================================
 
@@ -195,15 +195,15 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext ContextWithA{ WithA };
 			FMassMatchContext ContextWithoutA{ WithoutA };
 
-			AITEST_TRUE("MatchExpression(expr, ctx) with A present → true",  MatchExpression(ExprA, ContextWithA));
-			AITEST_FALSE("MatchExpression(expr, ctx) with A absent → false", MatchExpression(ExprA, ContextWithoutA));
+			AITEST_TRUE("MatchExpression(expr, ctx) with A present -> true",  MatchExpression(ExprA, ContextWithA));
+			AITEST_FALSE("MatchExpression(expr, ctx) with A absent -> false", MatchExpression(ExprA, ContextWithoutA));
 			return true;
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FMatchExpression_FreeFunction, "System.Mass.ElementMatcher.MatchExpression.FreeFunction");
 
 	// =======================================================================
-	// TraverseExpression — base traversal behaviour (always evaluates all elements)
+	// TraverseExpression - base traversal behaviour (always evaluates all elements)
 	// =======================================================================
 
 	struct FTraversal_ElementIndexOrder : FAITestBase
@@ -241,7 +241,7 @@ namespace FMassElementExpressionMatcherTest
 				return false;  // always fail
 			});
 
-			AITEST_FALSE("AND all-false → false", bResult);
+			AITEST_FALSE("AND all-false -> false", bResult);
 			AITEST_EQUAL("All elements evaluated (no base-level short-circuit)", CallCount, 3);
 			return true;
 		}
@@ -261,7 +261,7 @@ namespace FMassElementExpressionMatcherTest
 				return true;  // always succeed
 			});
 
-			AITEST_TRUE("OR all-true → true", bResult);
+			AITEST_TRUE("OR all-true -> true", bResult);
 			AITEST_EQUAL("All elements evaluated (no base-level short-circuit)", CallCount, 3);
 			return true;
 		}
@@ -282,7 +282,7 @@ namespace FMassElementExpressionMatcherTest
 					return true;  // callback says "present"
 				});
 
-			AITEST_FALSE("!A with callback=true → Not negates to false", bResult);
+			AITEST_FALSE("!A with callback=true -> Not negates to false", bResult);
 			AITEST_EQUAL("Callback fired once for the negated element", CallCount, 1);
 
 			CallCount = 0;
@@ -293,7 +293,7 @@ namespace FMassElementExpressionMatcherTest
 					return false;  // callback says "absent"
 				});
 
-			AITEST_TRUE("!A with callback=false → Not negates to true", bResult);
+			AITEST_TRUE("!A with callback=false -> Not negates to true", bResult);
 			AITEST_EQUAL("Callback fired once in second traversal", CallCount, 1);
 			return true;
 		}
@@ -301,7 +301,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FTraversal_NotPrefix, "System.Mass.ElementMatcher.Traversal.NotPrefix");
 
 	// =======================================================================
-	// Compile-time expression data — masks and scope table
+	// Compile-time expression data - masks and scope table
 	// =======================================================================
 
 	struct FExpression_Compile_PerInstanceNarrowingMask_AllArchetype : FAITestBase
@@ -313,9 +313,9 @@ namespace FMassElementExpressionMatcherTest
 			FMassExpression ExprAAndB   = (ElemA() && ElemB()).Compile(FMassNoCompileArguments{});
 			FMassExpression ExprComplex = ((ElemA() || ElemB()) && ElemC()).Compile(FMassNoCompileArguments{});
 
-			AITEST_EQUAL("Single element → mask 0",  ExprA.GetPerInstanceNarrowingMask(),       uint64(0));
-			AITEST_EQUAL("A&&B → mask 0",            ExprAAndB.GetPerInstanceNarrowingMask(),   uint64(0));
-			AITEST_EQUAL("Complex → mask 0",         ExprComplex.GetPerInstanceNarrowingMask(), uint64(0));
+			AITEST_EQUAL("Single element -> mask 0",  ExprA.GetPerInstanceNarrowingMask(),       uint64(0));
+			AITEST_EQUAL("A&&B -> mask 0",            ExprAAndB.GetPerInstanceNarrowingMask(),   uint64(0));
+			AITEST_EQUAL("Complex -> mask 0",         ExprComplex.GetPerInstanceNarrowingMask(), uint64(0));
 			AITEST_FALSE("HasPerInstanceNarrowing false for archetype expr", ExprComplex.HasPerInstanceNarrowing());
 			return true;
 		}
@@ -326,7 +326,7 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			// (A&&B)||(C&&D): two multi-element collectors → two scopes, both pure archetype.
+			// (A&&B)||(C&&D): two multi-element collectors -> two scopes, both pure archetype.
 			FMassExpression Expr = ((ElemA() && ElemB()) || (ElemC() && ElemD())).Compile(FMassNoCompileArguments{});
 
 			const TConstArrayView<FMassExpression::FScopeEntry> Scopes = Expr.GetScopeTable();
@@ -364,7 +364,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			FMassExpression ExprSingle = FMassExpressionBuilder(ElemA()).Compile(FMassNoCompileArguments{});
-			AITEST_EQUAL("Single element → no scopes", ExprSingle.GetScopeTable().Num(), 0);
+			AITEST_EQUAL("Single element -> no scopes", ExprSingle.GetScopeTable().Num(), 0);
 			return true;
 		}
 	};
@@ -447,7 +447,7 @@ namespace FMassElementExpressionMatcherTest
 		{}
 	};
 
-	// Const aliases — FExpression elements are immutable after Compile().
+	// Const aliases - FExpression elements are immutable after Compile().
 	using FTestElement = const FTrackedTestElement;
 	using FVarElement = const FVariableInstanceElement;
 
@@ -462,7 +462,7 @@ namespace FMassElementExpressionMatcherTest
 	}
 
 	// =======================================================================
-	// TMassInstanceExpressionMatcher — cache and narrowing correctness
+	// TMassInstanceExpressionMatcher - cache and narrowing correctness
 	// =======================================================================
 
 	struct FInstanceMatcher_NonNarrowingUsesCacheAfterConstruct : FAITestBase
@@ -476,7 +476,7 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext Context{ WithA };
 			FInstanceMatcher Matcher(Expr, Context);
 
-			AITEST_TRUE("A present at construction → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("A present at construction -> true", Matcher.Match(FMassEntityHandle{}));
 
 			Context.AvailableTypes = WithoutA;
 			AITEST_TRUE("Context mutated to remove A; cache keeps result true", Matcher.Match(FMassEntityHandle{}));
@@ -498,13 +498,13 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext ContextWithoutA{ WithoutA };
 
 			FInstanceMatcher Matcher(Expr, ContextWithA);
-			AITEST_TRUE("A present at construction → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("A present at construction -> true", Matcher.Match(FMassEntityHandle{}));
 
 			Matcher.ResetMatchArguments(ContextWithoutA);
-			AITEST_FALSE("After reset to empty context → false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("After reset to empty context -> false", Matcher.Match(FMassEntityHandle{}));
 
 			Matcher.ResetMatchArguments(ContextWithA);
-			AITEST_TRUE("After reset back to context with A → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("After reset back to context with A -> true", Matcher.Match(FMassEntityHandle{}));
 			return true;
 		}
 	};
@@ -524,13 +524,13 @@ namespace FMassElementExpressionMatcherTest
 			FInstanceMatcher Matcher(Expr, Context);
 
 			Element.bInstanceResult = true;
-			AITEST_TRUE("bInstanceResult=true → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("bInstanceResult=true -> true", Matcher.Match(FMassEntityHandle{}));
 
 			Element.bInstanceResult = false;
-			AITEST_FALSE("bInstanceResult=false → false (re-evaluated, not cached)", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("bInstanceResult=false -> false (re-evaluated, not cached)", Matcher.Match(FMassEntityHandle{}));
 
 			Element.bInstanceResult = true;
-			AITEST_TRUE("bInstanceResult=true again → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("bInstanceResult=true again -> true", Matcher.Match(FMassEntityHandle{}));
 			return true;
 		}
 	};
@@ -551,14 +551,14 @@ namespace FMassElementExpressionMatcherTest
 			FInstanceMatcher Matcher(Expr, Context);
 
 			ElementB.bInstanceResult = true;
-			AITEST_TRUE("A cached true + B instance true → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("A cached true + B instance true -> true", Matcher.Match(FMassEntityHandle{}));
 
 			Context.AvailableTypes = WithoutA;
-			AITEST_TRUE("A removed from context (cache holds true) + B instance true → true",
+			AITEST_TRUE("A removed from context (cache holds true) + B instance true -> true",
 				Matcher.Match(FMassEntityHandle{}));
 
 			ElementB.bInstanceResult = false;
-			AITEST_FALSE("A cached true + B instance false → false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("A cached true + B instance false -> false", Matcher.Match(FMassEntityHandle{}));
 			return true;
 		}
 	};
@@ -581,22 +581,22 @@ namespace FMassElementExpressionMatcherTest
 
 			AITEST_EQUAL("A.Match() never called (narrowing)", EA.MatchCalls, 0);
 			AITEST_EQUAL("B.Match() never called (narrowing)", EB.MatchCalls, 0);
-			AITEST_TRUE("Both narrowing → narrowing required", Matcher.IsNarrowingRequired());
+			AITEST_TRUE("Both narrowing -> narrowing required", Matcher.IsNarrowingRequired());
 
 			EA.bInstanceResult = true;
 			EB.bInstanceResult = true;
-			AITEST_TRUE("A=true && B=true → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("A=true && B=true -> true", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("A.MatchInstance called", EA.MatchInstanceCalls, 1);
 			AITEST_EQUAL("B.MatchInstance called", EB.MatchInstanceCalls, 1);
 
 			EA.MatchInstanceCalls = EB.MatchInstanceCalls = 0;
 			EB.bInstanceResult = false;
-			AITEST_FALSE("A=true && B=false → false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("A=true && B=false -> false", Matcher.Match(FMassEntityHandle{}));
 
 			EA.MatchInstanceCalls = EB.MatchInstanceCalls = 0;
 			EA.bInstanceResult = false;
 			EB.bInstanceResult = true;
-			AITEST_FALSE("A=false && B=true → false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("A=false && B=true -> false", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("B skipped when A=false (AND short-circuit)", EB.MatchInstanceCalls, 0);
 			return true;
 		}
@@ -624,16 +624,16 @@ namespace FMassElementExpressionMatcherTest
 			AITEST_TRUE("Narrowing required (A is narrowing and reachable)", Matcher.IsNarrowingRequired());
 
 			EA.bInstanceResult = true;
-			AITEST_TRUE("A=true → OR short-circuits → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("A=true -> OR short-circuits -> true", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("B.MatchInstance not called when A=true", EB.MatchInstanceCalls, 0);
 
 			EA.bInstanceResult = false;
-			AITEST_TRUE("A=false → B cached true → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("A=false -> B cached true -> true", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("B.MatchInstance not called (non-narrowing, uses cache)", EB.MatchInstanceCalls, 0);
 
 			EB.bMatchResult = false;
 			Matcher.ResetMatchArguments(Context);
-			AITEST_FALSE("After reset with B=false: A=false → B cached false → false",
+			AITEST_FALSE("After reset with B=false: A=false -> B cached false -> false",
 				Matcher.Match(FMassEntityHandle{}));
 			return true;
 		}
@@ -656,11 +656,11 @@ namespace FMassElementExpressionMatcherTest
 			AITEST_TRUE("Narrowing required", Matcher.IsNarrowingRequired());
 
 			EA.bInstanceResult = true;
-			AITEST_FALSE("!A with A_instance=true → false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("!A with A_instance=true -> false", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("MatchInstance called once", EA.MatchInstanceCalls, 1);
 
 			EA.bInstanceResult = false;
-			AITEST_TRUE("!A with A_instance=false → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("!A with A_instance=false -> true", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("MatchInstance called again", EA.MatchInstanceCalls, 2);
 			return true;
 		}
@@ -669,7 +669,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.InstanceMatcher.NegatedNarrowing");
 
 	// =======================================================================
-	// TMassInstanceExpressionMatcher — early-out: call count verification
+	// TMassInstanceExpressionMatcher - early-out: call count verification
 	// =======================================================================
 
 	struct FInstanceMatcher_EarlyOut_NonNarrowingMatchCalledOnce : FAITestBase
@@ -729,7 +729,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.InstanceMatcher.EarlyOut.NarrowingMatchNeverCalled");
 
 	// =======================================================================
-	// TShortCircuitExpressionTraversal — AND/OR short-circuit
+	// TShortCircuitExpressionTraversal - AND/OR short-circuit
 	// Verifies that SkipValue() fires for both leaf and scope operands,
 	// and that Not-prefixed operands are handled correctly.
 	// =======================================================================
@@ -792,7 +792,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FShortCircuit_Table, "System.Mass.ElementMatcher.ShortCircuit.Table");
 
 	// =======================================================================
-	// TMassInstanceExpressionMatcher — scope cache
+	// TMassInstanceExpressionMatcher - scope cache
 	// =======================================================================
 
 	struct FInstanceMatcher_ScopeCache_True : FAITestBase
@@ -811,7 +811,7 @@ namespace FMassElementExpressionMatcherTest
 			FInstanceMatcher Matcher(Expr, Context);
 
 			const int32 MatchCallsAfterConstruct = EA.MatchCalls + EB.MatchCalls;
-			AITEST_TRUE("Scope cached true → Match returns true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("Scope cached true -> Match returns true", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("No additional Match() calls after construction", EA.MatchCalls + EB.MatchCalls, MatchCallsAfterConstruct);
 			return true;
 		}
@@ -834,7 +834,7 @@ namespace FMassElementExpressionMatcherTest
 			FInstanceMatcher Matcher(Expr, Context);
 
 			const int32 CallsAfterConstruct = EA.MatchCalls + EB.MatchCalls;
-			AITEST_FALSE("Scope cached false → Match returns false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("Scope cached false -> Match returns false", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("No additional Match() calls after construction", EA.MatchCalls + EB.MatchCalls, CallsAfterConstruct);
 			return true;
 		}
@@ -859,13 +859,13 @@ namespace FMassElementExpressionMatcherTest
 			FInstanceMatcher Matcher(Expr, Context);
 
 			const int32 MatchCallsAfterConstruct = EA.MatchCalls + EB.MatchCalls;
-			AITEST_FALSE("!(A&&B) with A&&B both matching → false", Matcher.Match(FMassEntityHandle{}));
-			AITEST_EQUAL("Scope served from cache — no additional Match() calls",
+			AITEST_FALSE("!(A&&B) with A&&B both matching -> false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_EQUAL("Scope served from cache - no additional Match() calls",
 				EA.MatchCalls + EB.MatchCalls, MatchCallsAfterConstruct);
 
 			EA.bMatchResult = false;
 			Matcher.ResetMatchArguments(Context);
-			AITEST_TRUE("!(A&&B) with A failing → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("!(A&&B) with A failing -> true", Matcher.Match(FMassEntityHandle{}));
 			return true;
 		}
 	};
@@ -891,7 +891,7 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext Context{ Empty };
 			FInstanceMatcher Matcher(Expr, Context);
 
-			AITEST_TRUE("(A&&B) cached true || C_narrowing → true", Matcher.Match(FMassEntityHandle{}));
+			AITEST_TRUE("(A&&B) cached true || C_narrowing -> true", Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("C MatchInstance never called (OR short-circuit on cached scope)", EC.MatchInstanceCalls, 0);
 			return true;
 		}
@@ -930,7 +930,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// (A(non-narrowing) && B(narrowing)) || C(non-narrowing)
-			// Left scope is mixed → PureArchetypeScopeMask bit 0 = 0 (not cached).
+			// Left scope is mixed -> PureArchetypeScopeMask bit 0 = 0 (not cached).
 			FMassExpression Expr =
 				((FTrackedTestElementBuilder(EPerInstanceNarrowing::Disabled) &&
 				 FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled)) ||
@@ -952,25 +952,25 @@ namespace FMassElementExpressionMatcherTest
 			AITEST_EQUAL("C.Match() called in Pass 1", EC.MatchCalls, 1);
 
 			EB.bInstanceResult = true;
-			AITEST_TRUE("A=true(cached) && B=true(instance) → scope true, C skipped",
+			AITEST_TRUE("A=true(cached) && B=true(instance) -> scope true, C skipped",
 				Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("C.MatchInstance not called (OR short-circuit)", EC.MatchInstanceCalls, 0);
 
 			EB.MatchInstanceCalls = EC.MatchInstanceCalls = 0;
 			EB.bInstanceResult = false;
-			AITEST_TRUE("A=true(cached) && B=false(instance) || C=true(cached) → true",
+			AITEST_TRUE("A=true(cached) && B=false(instance) || C=true(cached) -> true",
 				Matcher.Match(FMassEntityHandle{}));
 
 			EC.bMatchResult = false;
 			Matcher.ResetMatchArguments(Context);
 			EB.MatchInstanceCalls = EC.MatchInstanceCalls = 0;
 			EB.bInstanceResult = false;
-			AITEST_FALSE("A=true && B=false || C=false → false", Matcher.Match(FMassEntityHandle{}));
+			AITEST_FALSE("A=true && B=false || C=false -> false", Matcher.Match(FMassEntityHandle{}));
 
 			EA.bMatchResult = false;
 			Matcher.ResetMatchArguments(Context);
 			EB.MatchInstanceCalls = EC.MatchInstanceCalls = 0;
-			AITEST_FALSE("A=false(cached) → B skipped, C=false(cached) → false",
+			AITEST_FALSE("A=false(cached) -> B skipped, C=false(cached) -> false",
 				Matcher.Match(FMassEntityHandle{}));
 			AITEST_EQUAL("B.MatchInstance not called when A=false (AND short-circuit)",
 				EB.MatchInstanceCalls, 0);
@@ -981,7 +981,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.InstanceMatcher.MixedScope");
 
 	// =======================================================================
-	// TMassInstanceExpressionMatcher — IsNarrowingRequired() flag
+	// TMassInstanceExpressionMatcher - IsNarrowingRequired() flag
 	// =======================================================================
 
 	// Five single-assertion cases share: build expression, optionally set element 0
@@ -1043,15 +1043,15 @@ namespace FMassElementExpressionMatcherTest
 
 			EA.bMatchResult = true;
 			FInstanceMatcher Matcher(Expr, Context);
-			AITEST_FALSE("A=true → B short-circuited → IsNarrowingRequired()=false", Matcher.IsNarrowingRequired());
+			AITEST_FALSE("A=true -> B short-circuited -> IsNarrowingRequired()=false", Matcher.IsNarrowingRequired());
 
 			EA.bMatchResult = false;
 			Matcher.ResetMatchArguments(Context);
-			AITEST_TRUE("A=false after reset → B now needed → IsNarrowingRequired()=true", Matcher.IsNarrowingRequired());
+			AITEST_TRUE("A=false after reset -> B now needed -> IsNarrowingRequired()=true", Matcher.IsNarrowingRequired());
 
 			EA.bMatchResult = true;
 			Matcher.ResetMatchArguments(Context);
-			AITEST_FALSE("A=true after second reset → IsNarrowingRequired()=false", Matcher.IsNarrowingRequired());
+			AITEST_FALSE("A=true after second reset -> IsNarrowingRequired()=false", Matcher.IsNarrowingRequired());
 			return true;
 		}
 	};
@@ -1076,7 +1076,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FInstanceMatcher_EmptyExpression, "System.Mass.ElementMatcher.InstanceMatcher.EmptyExpression");
 
 	// =======================================================================
-	// MatchExpressionWithMask — bitmask contribution tracking
+	// MatchExpressionWithMask - bitmask contribution tracking
 	//
 	// Element callback returns {1<<Index, true} when the element's index is in
 	// the caller-supplied match set, {0, false} otherwise. This isolates the
@@ -1108,7 +1108,7 @@ namespace FMassElementExpressionMatcherTest
 	}
 
 	// NOT operands contribute 0 to the mask even when the expression matches.
-	// AND clears the accumulated mask on failure — no spurious bits leak through.
+	// AND clears the accumulated mask on failure - no spurious bits leak through.
 	// Greedy OR: first matching branch wins; Inclusive OR: all matching branches contribute.
 	struct FMaskMatch_Table : FAITestBase
 	{
@@ -1172,7 +1172,7 @@ namespace FMassElementExpressionMatcherTest
 	// Verifies the always-evaluate contract of TExpressionTraversal (Inclusive mode):
 	// every element's callback must be called regardless of accumulated result, because
 	// ReadNextValue() advances the token cursor and must not be skipped via short-circuit.
-	// Greedy mode (TShortCircuitExpressionTraversal) skips B when A fails — included here
+	// Greedy mode (TShortCircuitExpressionTraversal) skips B when A fails - included here
 	// to document the intended difference between the two modes.
 	struct FMaskMatch_InclusiveAlwaysEvaluates : FAITestBase
 	{
@@ -1202,7 +1202,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FMaskMatch_InclusiveAlwaysEvaluates, "System.Mass.ElementMatcher.MaskMatch.InclusiveAlwaysEvaluates");
 
 	// =======================================================================
-	// ComputeExpressionMinPositive — minimum positive element count
+	// ComputeExpressionMinPositive - minimum positive element count
 	// Ported from WidgetExpressionMatcherTests: same token-fold semantics,
 	// no domain-specific element evaluation needed.
 	// =======================================================================
@@ -1254,7 +1254,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FMinPositive_Table, "System.Mass.ElementMatcher.MinPositive.Table");
 
 	// =======================================================================
-	// TMassInstanceExpressionMatcher — BatchMatchInstances
+	// TMassInstanceExpressionMatcher - BatchMatchInstances
 	//
 	// Verifies the batch per-instance path: PassMask initialisation, correct
 	// bit-setting for failing instances, and the non-narrowing early-out.
@@ -1283,7 +1283,7 @@ namespace FMassElementExpressionMatcherTest
 			TArray<TWeakObjectPtr<const UScriptStruct>> Empty = MakeAvailable<>();
 			FMassMatchContext Context{ Empty };
 			FInstanceMatcher Matcher(Expr, Context);
-			AITEST_FALSE("Non-narrowing → IsNarrowingRequired() false", Matcher.IsNarrowingRequired());
+			AITEST_FALSE("Non-narrowing -> IsNarrowingRequired() false", Matcher.IsNarrowingRequired());
 
 			TArray<FMassEntityHandle> Handles = MakeFakeHandles(5);
 			TBitArray<> PassMask;
@@ -1363,7 +1363,7 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			// Alternating pass/fail: T,F,T,F,T,F → bits 0,2,4 set; bits 1,3,5 clear.
+			// Alternating pass/fail: T,F,T,F,T,F -> bits 0,2,4 set; bits 1,3,5 clear.
 			FMassExpression Expr = FMassExpressionBuilder(
 				FVariableInstanceElementBuilder({true, false, true, false, true, false}))
 				.Compile(FMassNoCompileArguments{});
@@ -1453,7 +1453,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.BatchMatchInstances.LargeBatch.CrossWordBoundary");
 
 	// =======================================================================
-	// BatchMatchInstances free function — correctness and WorkMask short-circuit
+	// BatchMatchInstances free function - correctness and WorkMask short-circuit
 	//
 	// Uses UE::Mass::BatchMatchInstances(Results, Expression, Context, Instances)
 	// where Results bit i=1 means instance i passed the expression.
@@ -1465,7 +1465,7 @@ namespace FMassElementExpressionMatcherTest
 	// =======================================================================
 
 	// -----------------------------------------------------------------------
-	// AND — basic correctness
+	// AND - basic correctness
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_AND_BothPass : FAITestBase
@@ -1527,7 +1527,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FBatchEvaluate_AND_MixedBatch, "System.Mass.ElementMatcher.BatchEvaluate.AND.MixedBatch");
 
 	// -----------------------------------------------------------------------
-	// OR — basic correctness
+	// OR - basic correctness
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_OR_BothFail : FAITestBase
@@ -1585,7 +1585,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FBatchEvaluate_OR_MixedBatch, "System.Mass.ElementMatcher.BatchEvaluate.OR.MixedBatch");
 
 	// -----------------------------------------------------------------------
-	// NOT — basic correctness
+	// NOT - basic correctness
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_NOT_AllPassInverted : FAITestBase
@@ -1615,7 +1615,7 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			// !A where A passes {0,2,4} — those rows should fail after inversion.
+			// !A where A passes {0,2,4} - those rows should fail after inversion.
 			FMassExpression Expr = (!FVariableInstanceElementBuilder({true, false, true, false, true}))
 				.Compile(FMassNoCompileArguments{});
 
@@ -1636,7 +1636,7 @@ namespace FMassElementExpressionMatcherTest
 	IMPLEMENT_AI_INSTANT_TEST(FBatchEvaluate_NOT_MixedBatch, "System.Mass.ElementMatcher.BatchEvaluate.NOT.MixedBatch");
 
 	// -----------------------------------------------------------------------
-	// Group 1 — Early exit: WorkMask reaches zero and SkipValue fires
+	// Group 1 - Early exit: WorkMask reaches zero and SkipValue fires
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_EarlyExit_AND_FirstDecidesAll : FAITestBase
@@ -1657,7 +1657,7 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext Context{ Available };
 			BatchMatchInstances(Results, Expr, Context, TConstArrayView<FMassEntityHandle>(Handles));
 
-			AITEST_EQUAL("B never called — WorkMask exhausted after A", ElementB.MatchInstanceCalls, 0);
+			AITEST_EQUAL("B never called - WorkMask exhausted after A", ElementB.MatchInstanceCalls, 0);
 			for (int32 Index = 0; Index < 4; ++Index)
 			{
 				AITEST_FALSE("All rows fail", IsBitSet(Results, Index));
@@ -1686,7 +1686,7 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext Context{ Available };
 			BatchMatchInstances(Results, Expr, Context, TConstArrayView<FMassEntityHandle>(Handles));
 
-			AITEST_EQUAL("B never called — WorkMask exhausted after A", ElementB.MatchInstanceCalls, 0);
+			AITEST_EQUAL("B never called - WorkMask exhausted after A", ElementB.MatchInstanceCalls, 0);
 			for (int32 Index = 0; Index < 4; ++Index)
 			{
 				AITEST_TRUE("All rows pass", IsBitSet(Results, Index));
@@ -1717,7 +1717,7 @@ namespace FMassElementExpressionMatcherTest
 			FMassMatchContext Context{ Available };
 			BatchMatchInstances(Results, Expr, Context, TConstArrayView<FMassEntityHandle>(Handles));
 
-			AITEST_EQUAL("C never called — WorkMask exhausted by A then B", ElementC.MatchInstanceCalls, 0);
+			AITEST_EQUAL("C never called - WorkMask exhausted by A then B", ElementC.MatchInstanceCalls, 0);
 			for (int32 Index = 0; Index < 4; ++Index)
 			{
 				AITEST_FALSE("All rows fail", IsBitSet(Results, Index));
@@ -1729,7 +1729,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.BatchEvaluate.EarlyExit.AND_ThreeWay_MixedBatch");
 
 	// -----------------------------------------------------------------------
-	// Group 2 — Compound / scoped expressions
+	// Group 2 - Compound / scoped expressions
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_Compound_AndOfOr_MixedBatch : FAITestBase
@@ -1737,7 +1737,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// (A || B) && C, 4 rows.
-			// A passes {0,3}; B (WorkMask {1,2}) passes row 1 only — (A||B) passes {0,1,3}.
+			// A passes {0,3}; B (WorkMask {1,2}) passes row 1 only - (A||B) passes {0,1,3}.
 			// C only evaluated for {0,1,3} (row 2 excluded). C passes all its WorkMask rows.
 			FMassExpression Expr = (
 				(FVariableInstanceElementBuilder({true, false, false, true}) ||
@@ -1769,7 +1769,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// (A && B) || C, 4 rows.
-			// A passes {0,1,2}; B passes {0,1} — (A&&B) passes {0,1}.
+			// A passes {0,1,2}; B passes {0,1} - (A&&B) passes {0,1}.
 			// C evaluated for {2,3}. C.Results[0]=row2=false, [1]=row3=true.
 			FMassExpression Expr = (
 				(FVariableInstanceElementBuilder({true, true, true, false}) &&
@@ -1798,7 +1798,7 @@ namespace FMassElementExpressionMatcherTest
 	{
 		virtual bool InstantTest() override
 		{
-			// !(A && B), 4 rows. A passes all; B passes {0,1} — (A&&B) passes {0,1}.
+			// !(A && B), 4 rows. A passes all; B passes {0,1} - (A&&B) passes {0,1}.
 			// NOT inverts: rows {0,1} fail, rows {2,3} pass.
 			FMassExpression Expr = (!(
 				FTrackedTestElementBuilder(EPerInstanceNarrowing::Enabled) &&
@@ -1823,7 +1823,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.BatchEvaluate.Compound.NOT_Scope_MixedBatch");
 
 	// -----------------------------------------------------------------------
-	// Group 3 — Non-narrowing elements in batch expressions
+	// Group 3 - Non-narrowing elements in batch expressions
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_NonNarrowing_CachedPass_AND_Narrowing : FAITestBase
@@ -1884,7 +1884,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.BatchEvaluate.NonNarrowing.Narrowing_OR_CachedFail");
 
 	// -----------------------------------------------------------------------
-	// Group 4 — Cross-word boundary (> 32 instances)
+	// Group 4 - Cross-word boundary (> 32 instances)
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_CrossWord_AND_MixedBatch : FAITestBase
@@ -1931,7 +1931,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.BatchEvaluate.CrossWord.AND_MixedBatch");
 
 	// -----------------------------------------------------------------------
-	// Group 5 — Three-way operators at the same scope level
+	// Group 5 - Three-way operators at the same scope level
 	// -----------------------------------------------------------------------
 
 	struct FBatchEvaluate_ThreeWay_AND_ProgressiveWorkMask : FAITestBase
@@ -1939,7 +1939,7 @@ namespace FMassElementExpressionMatcherTest
 		virtual bool InstantTest() override
 		{
 			// A && B && C (tokens: [And, And]), 5 rows.
-			// A fails {0,1} → WorkMask={2,3,4}. B fails row 2 (first WorkMask row) → WorkMask={3,4}.
+			// A fails {0,1} -> WorkMask={2,3,4}. B fails row 2 (first WorkMask row) -> WorkMask={3,4}.
 			// C evaluated for {3,4} and passes both.
 			FMassExpression Expr = (
 				FVariableInstanceElementBuilder({false, false, true, true, true}) &&
@@ -2000,7 +2000,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.BatchEvaluate.ThreeWay.OR_ProgressiveWorkMask");
 
 	// =======================================================================
-	// Multi-element expression — scope table integrity and matcher correctness
+	// Multi-element expression - scope table integrity and matcher correctness
 	// =======================================================================
 
 	struct FExpression_Compile_MultiElement_ScopeTableIntegrity : FAITestBase
@@ -2033,15 +2033,15 @@ namespace FMassElementExpressionMatcherTest
 					Tokens[Entry.CloseTokenPos] == EMassExpressionToken::ScopeClose);
 			}
 
-			// Matcher correctness: ElemA present → match, nothing → no match.
+			// Matcher correctness: ElemA present -> match, nothing -> no match.
 			TArray<TWeakObjectPtr<const UScriptStruct>> WithA = MakeAvailable<FTestFragment_Float>();
 			TArray<TWeakObjectPtr<const UScriptStruct>> Empty;
-			AITEST_TRUE("5-elem OR with A present → match",   RunMatch(Expr, WithA));
-			AITEST_FALSE("5-elem OR with nothing → no match", RunMatch(Expr, Empty));
+			AITEST_TRUE("5-elem OR with A present -> match",   RunMatch(Expr, WithA));
+			AITEST_FALSE("5-elem OR with nothing -> no match", RunMatch(Expr, Empty));
 
 			FMassMatchContext ContextWithA{ WithA };
 			FInstanceMatcher InstanceMatcher(Expr, ContextWithA);
-			AITEST_FALSE("No narrowing elements → IsNarrowingRequired false", InstanceMatcher.IsNarrowingRequired());
+			AITEST_FALSE("No narrowing elements -> IsNarrowingRequired false", InstanceMatcher.IsNarrowingRequired());
 
 			return true;
 		}
@@ -2078,7 +2078,7 @@ namespace FMassElementExpressionMatcherTest
 			AITEST_TRUE("(a) IsNarrowingRequired", Matcher.IsNarrowingRequired());
 
 			// (b) The Archetype element (index 1) had Match() called during cache build and was
-			//     cached — MatchInstance() has not been called.
+			//     cached - MatchInstance() has not been called.
 			FTestElement& Archetype = GetTrackedElement(Expr, 1);
 			AITEST_EQUAL("(b) Archetype.Match called once during cache build", Archetype.MatchCalls, 1);
 			AITEST_EQUAL("(b) Archetype.MatchInstance not called during cache build", Archetype.MatchInstanceCalls, 0);
@@ -2097,7 +2097,7 @@ namespace FMassElementExpressionMatcherTest
 		"System.Mass.ElementMatcher.InstanceMatcher.NarrowingScopeInsideAnd");
 
 	// =======================================================================
-	// BatchMatchInstances free function — non-narrowing archetype result
+	// BatchMatchInstances free function - non-narrowing archetype result
 	//
 	// The free function has no upstream archetype filter. When IsNarrowingRequired()
 	// is false it must still evaluate the archetype level explicitly and fill Results
