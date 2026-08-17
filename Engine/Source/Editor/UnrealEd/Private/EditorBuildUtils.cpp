@@ -1781,7 +1781,18 @@ bool FEditorBuildUtils::EditorBuildVirtualTexture(UWorld* InWorld)
 
 	TArray<URuntimeVirtualTextureComponent*> Components = Module->GatherRuntimeVirtualTextureComponents(InWorld);
 	FBuildAllStreamedMipsResult Result = Module->BuildAllStreamedMips({ .World = InWorld, .Components = Components, .bRestoreFeatureLevelAfterBuilding = true });
-	return Result.bSuccess;
+	if (!Result.bSuccess)
+	{
+		return false;
+	}
+
+	// For now, build the material cache SVT here
+	if (!Module->BuildMaterialCacheStreamingMips(InWorld))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 void FEditorBuildUtils::EditorBuildAllLandscape(UWorld* InWorld)

@@ -8,6 +8,7 @@
 
 class IAllocatedVirtualTexture;
 class FMaterialCacheVirtualProducer;
+struct FVirtualTextureBuiltData;
 
 struct FMaterialCacheVirtualTextureDescription
 {
@@ -19,6 +20,12 @@ struct FMaterialCacheVirtualTextureDescription
 		
 	/** Physical memory layout of the cache */
 	FMaterialCacheTagLayout TagLayout;
+
+	/** Optional, pre-built streaming VT data for coarse mips. */
+	FVirtualTextureBuiltData* StreamingVTData = nullptr;
+
+	/** Number of coarse mip levels served by the streaming VT. */
+	int32 StreamLowMips = 0;
 };
 
 struct FMaterialCacheVirtualTextureAllocation
@@ -48,3 +55,10 @@ struct FMaterialCacheVirtualTextureAllocation
 	/** Stable allocation index */
 	uint32_t AllocationIndex = 0;
 };
+
+ENGINE_API IVirtualTexture* CreateMaterialCacheStreamingProducer(
+	IVirtualTexture* InProducer,
+	FVirtualTextureBuiltData* InStreamingVTData,
+	const FVTProducerDescription& InProducerDesc,
+	int32 InStreamLowMips
+);

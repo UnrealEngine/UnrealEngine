@@ -42,6 +42,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Material Cache")
 	bool bWorldSpaceNormals = true;
 
+	/** Number of streaming low mips to build */
+	UPROPERTY(EditAnywhere, Category="Material Cache", meta = (UIMin = "0", UIMax = "12", DisplayName = "Streaming Low Mips"))
+	int32 StreamLowMips = 0;
+
 	/** Generated, the packed runtime layers of this tag */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache", AdvancedDisplay)
 	TArray<FMaterialCacheLayer> RuntimeLayers;

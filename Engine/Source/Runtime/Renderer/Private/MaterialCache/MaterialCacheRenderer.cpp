@@ -268,6 +268,8 @@ struct FMaterialCacheABuffer
 
 struct FMaterialCacheRenderData
 {
+	FViewInfo* View = nullptr;
+	
 	FMaterialCachePendingTagBucket* Bucket = nullptr;
 	
 	FMaterialCachePageCollection PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::Count)];
@@ -1090,9 +1092,9 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 	{
 		InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(
 			TEXT("FInstanceCullingContext"),
-			Renderer->Views[0].GetShaderPlatform(),
+			RenderData.View->GetShaderPlatform(),
 			nullptr,
-			TArrayView<const int32>(&Renderer->Views[0].SceneRendererPrimaryViewId, 1),
+			TArrayView<const int32>(&RenderData.View->SceneRendererPrimaryViewId, 1),
 			nullptr
 		);
 
@@ -1112,16 +1114,16 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 		InstanceCullingContext->BuildRenderingCommands(
 			GraphBuilder,
 			Renderer->Scene->GPUScene,
-			Renderer->Views[0].DynamicPrimitiveCollector.GetInstanceSceneDataOffset(),
-			Renderer->Views[0].DynamicPrimitiveCollector.NumInstances(),
+			RenderData.View->DynamicPrimitiveCollector.GetInstanceSceneDataOffset(),
+			RenderData.View->DynamicPrimitiveCollector.NumInstances(),
 			InstanceCullingResult
 		);
 	}
 
 	FMaterialCacheRastShadeParameters* MeshPassParameters = GraphBuilder.AllocParameters<FMaterialCacheRastShadeParameters>();
-	MeshPassParameters->View = GraphBuilder.CreateUniformBuffer(GraphBuilder.AllocParameters(Renderer->Views[0].CachedViewUniformShaderParameters.Get()));
+	MeshPassParameters->View = GraphBuilder.CreateUniformBuffer(GraphBuilder.AllocParameters(RenderData.View->CachedViewUniformShaderParameters.Get()));
 	MeshPassParameters->Pass = GraphBuilder.CreateUniformBuffer(Context.PassUniformParameters);
-	MeshPassParameters->Scene = Renderer->Views[0].GetSceneUniforms().GetBuffer(GraphBuilder);
+	MeshPassParameters->Scene = RenderData.View->GetSceneUniforms().GetBuffer(GraphBuilder);
 	InstanceCullingResult.GetDrawParameters(MeshPassParameters->InstanceCullingDrawParams);
 
 	// Blend mode for development
@@ -1327,9 +1329,9 @@ static void MaterialCacheRenderVertexInvariantPages(FSceneRendererBase* Renderer
 	}
 	
 	FMaterialCacheCSStackShadeParameters* Params = GraphBuilder.AllocParameters<FMaterialCacheCSStackShadeParameters>();
-	Params->View = Renderer->Views[0].GetShaderParameters();
+	Params->View = RenderData.View->GetShaderParameters();
 	Params->Pass = GraphBuilder.CreateUniformBuffer(Context.PassUniformParameters);
-	Params->Scene = Renderer->Views[0].GetSceneUniforms().GetBuffer(GraphBuilder);
+	Params->Scene = RenderData.View->GetSceneUniforms().GetBuffer(GraphBuilder);
 	Params->PageIndirections = GraphBuilder.CreateSRV(LayerRenderData.VertexInvariant.GenericCSBatch.PageIndirectionBuffer, PF_R32_UINT);
 	
 	// Blend mode for development
@@ -1462,7 +1464,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	Nanite::FPackedViewArray* NaniteViews = Nanite::FPackedViewArray::CreateWithSetupTask(
 		GraphBuilder,
 		Collection.Pages.Num(),
-		[RenderTileSize, RasterContextSize, Renderer, &TileOffsets, &Collection](Nanite::FPackedViewArray::ArrayType& OutViews)
+		[&RenderData, RenderTileSize, RasterContextSize, &TileOffsets, &Collection](Nanite::FPackedViewArray::ArrayType& OutViews)
 		{
 			const FMatrix ProjectionMatrix = FReversedZOrthoMatrix(
 				0, RenderTileSize.X,
@@ -1475,8 +1477,8 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 			Initializer.ViewRotationMatrix = FMatrix::Identity;
 			Initializer.ViewOrigin = FVector::Zero();
 			Initializer.ProjectionMatrix = ProjectionMatrix;
-			Initializer.ConstrainedViewRect = Renderer->Views[0].SceneViewInitOptions.GetConstrainedViewRect();
-			Initializer.StereoPass = Renderer->Views[0].SceneViewInitOptions.StereoPass;
+			Initializer.ConstrainedViewRect = RenderData.View->SceneViewInitOptions.GetConstrainedViewRect();
+			Initializer.StereoPass = RenderData.View->SceneViewInitOptions.StereoPass;
 			FViewMatrices ViewMatrices = FViewMatrices(Initializer);
 
 			// Shared view parameters
@@ -1487,11 +1489,11 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 			Params.Flags = 0x0;
 			Params.StreamingPriorityCategory = 3;
 			Params.MinBoundsRadius = 0;
-			Params.ViewLODDistanceFactor = Renderer->Views[0].LODDistanceFactor;
-			Params.HZBTestViewRect = Renderer->Views[0].PrevViewInfo.ViewRect;
+			Params.ViewLODDistanceFactor = RenderData.View->LODDistanceFactor;
+			Params.HZBTestViewRect = RenderData.View->PrevViewInfo.ViewRect;
 			Params.MaxPixelsPerEdgeMultipler = 1.0f;
-			Params.GlobalClippingPlane = Renderer->Views[0].GlobalClippingPlane;
-			Params.SceneRendererPrimaryViewId = Renderer->Views[0].SceneRendererPrimaryViewId;
+			Params.GlobalClippingPlane = RenderData.View->GlobalClippingPlane;
+			Params.SceneRendererPrimaryViewId = RenderData.View->SceneRendererPrimaryViewId;
 
 			// Setup pages
 			for (int32 PageIndex = 0; PageIndex < Collection.Pages.Num(); PageIndex++)
@@ -1572,7 +1574,8 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 		.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
 		.RectMinMaxBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RasterRectBuffer, PF_R32G32B32A32_UINT)),
 		.NumRects = uint32(Collection.Pages.Num()),
-		.bAsyncCompute = false
+		.bAsyncCompute = false,
+		.bAllowTessellation = false
 	};
 	Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 		GraphBuilder,
@@ -1583,7 +1586,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 
 	// Setup object space config
 	Nanite::FConfiguration CullingConfig = { 0 };
-	CullingConfig.SetViewFlags(Renderer->Views[0]);
+	CullingConfig.SetViewFlags(*RenderData.View);
 	CullingConfig.bIsMaterialCache = true;
 	CullingConfig.bForceHWRaster = true;
 	CullingConfig.bUpdateStreaming = true;
@@ -1591,7 +1594,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	TUniquePtr<Nanite::IRenderer> NaniteRenderer = Nanite::IRenderer::Create(
 		GraphBuilder,
 		*Renderer->Scene,
-		Renderer->Views[0],
+		*RenderData.View,
 		Renderer->GetSceneUniforms(),
 		SharedContext,
 		RasterContext,
@@ -1645,8 +1648,8 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	FMaterialCacheNaniteShadeParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialCacheNaniteShadeParameters>();
 	PassParameters->NaniteRaster = GraphBuilder.CreateUniformBuffer(RasterUniformParameters);
 	PassParameters->NaniteShading = GraphBuilder.CreateUniformBuffer(ShadingUniformParameters);
-	PassParameters->View = Renderer->Views[0].GetShaderParameters();
-	PassParameters->Scene = Renderer->Views[0].GetSceneUniforms().GetBuffer(GraphBuilder);
+	PassParameters->View = RenderData.View->GetShaderParameters();
+	PassParameters->Scene = RenderData.View->GetSceneUniforms().GetBuffer(GraphBuilder);
 	Context.PassShadeParameters = PassParameters;
 
 	FMaterialCacheUniformParameters* PassUniformParameters = GraphBuilder.AllocParameters<FMaterialCacheUniformParameters>();
@@ -1701,11 +1704,11 @@ static void MaterialCacheBorderFillHardwarePages(FSceneRendererBase* Renderer, F
 			RDG_EVENT_NAME("BorderFillHardwarePages"),
 			PassParameters,
 			ERDGPassFlags::Compute,
-			[Renderer, &Collection, PassParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+			[&RenderData, &Collection, PassParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			FComputeShaderUtils::Dispatch(
 				RHICmdList,
-				Renderer->Views[0].ShaderMap->GetShader<FMaterialCacheABufferFillBorderHardwarePagesCS>(),
+				RenderData.View->ShaderMap->GetShader<FMaterialCacheABufferFillBorderHardwarePagesCS>(),
 				*PassParameters,
 				FIntVector(
 					FMath::DivideAndRoundUp(PassParameters->ThreadCount, 8u),
@@ -1800,7 +1803,7 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 		{
 			FComputeShaderUtils::Dispatch(
 				RHICmdList,
-				Renderer->Views[0].ShaderMap->GetShader<FMaterialCacheABufferWritePagesCS>(PermutationVector),
+				RenderData.View->ShaderMap->GetShader<FMaterialCacheABufferWritePagesCS>(PermutationVector),
 				*PassParameters,
 				FIntVector(
 					FMath::DivideAndRoundUp(PassParameters->BlockOrThreadCount, 8u),
@@ -1944,6 +1947,42 @@ void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder)
 		return;
 	}
 
+	FViewInfo* View = nullptr;
+	
+	// We may be within a stub renderer for SVT baking, if so, set up a basic view
+	if (Renderer->Views.IsEmpty())
+	{
+		// Standard family
+		FSceneViewFamily::ConstructionValues ViewFamilyInit(nullptr, Renderer->Scene, FEngineShowFlags(ESFIM_Game));
+		ViewFamilyInit.SetTime(FGameTime {});
+		
+		// Create family for renderer
+		FViewFamilyInfo& ViewFamily = *GraphBuilder.AllocObject<FViewFamilyInfo>(ViewFamilyInit);
+		ViewFamily.SetSceneRenderer(Renderer);
+
+		// Standard view options
+		FSceneViewInitOptions ViewInitOptions;
+		ViewInitOptions.ViewFamily = &ViewFamily;
+		ViewInitOptions.ViewOrigin = FVector::ZeroVector;
+		ViewInitOptions.ViewRotationMatrix = FMatrix::Identity;
+		ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(1.0f, 1.0f, 1.0f, 0.0f);
+		ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint(0, 0), FIntPoint(1, 1)));
+
+		// Create dummy view
+		View = GraphBuilder.AllocObject<FViewInfo>(ViewInitOptions);
+		View->bIsVirtualTexture = true;
+		View->ViewRect = View->UnconstrainedViewRect;
+		View->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
+		View->SetupUniformBufferParameters(nullptr, 0, *View->CachedViewUniformShaderParameters);
+		View->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*View->CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
+		ViewFamily.Views.Add(View);
+	}
+	else
+	{
+		// Just re-use the available view, same uniforms between the primary render and tile render
+		View = &Renderer->Views[0];
+	}
+
 	FMaterialCacheSceneExtension& SceneExtension = Renderer->Scene->GetExtension<FMaterialCacheSceneExtension>();
 
 	// TODO: We should just have a single finalizer, which avoids all the trouble around command invalidation
@@ -1969,6 +2008,7 @@ void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder)
 		{
 			// Create render data on the graph's lifetime
 			FMaterialCacheRenderData& RenderData = *GraphBuilder.AllocObject<FMaterialCacheRenderData>();
+			RenderData.View = View;
 			RenderData.Bucket = &Bucket;
 
 			// First, allocate and batch all pages

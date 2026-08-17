@@ -24,6 +24,7 @@ public:
 public: /** IMaterialCacheVirtualTextureAllocator */
 	virtual FMaterialCacheVirtualTextureAllocation* Allocate(FRHICommandListBase& RHICmdList, FSceneInterface* Scene, const FMaterialCacheVirtualTextureDescription& Desc) override;
 	virtual void Reallocate(FRHICommandListBase& RHICmdList, FMaterialCacheVirtualTextureAllocation* Allocation) override;
+	virtual void UpdateStreamingData(FRHICommandListBase& RHICmdList, FMaterialCacheVirtualTextureAllocation* Allocation, FVirtualTextureBuiltData* InStreamingVTData, int32 InStreamLowMips) override;
 	virtual void Deallocate(FMaterialCacheVirtualTextureAllocation* Texture) override;
 	virtual void Flush(FMaterialCacheVirtualTextureAllocation* Allocation, const FVector2f& MinUV, const FVector2f& MaxUV) override;
 

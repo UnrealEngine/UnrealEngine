@@ -16,19 +16,26 @@
 #include "MaterialCache/MaterialCacheStackProvider.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "VT/VirtualTextureBuildSettings.h"
+#include "VT/VirtualTextureBuilder.h"
+#include "VT/VirtualTexture.h"
+#include "VT/VirtualTextureLevelRedirector.h"
+#include "VT/UploadingVirtualTexture.h"
+#include "TextureDerivedDataTask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTexture)
 
 class FMaterialCacheVirtualTextureResource : public FTextureResource
 {
 public:
-	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, const FMaterialCacheTagLayout& TagLayout, FIntPoint InTileCount, int32 InTileSize, int32 InTileBorderSize, bool bSharedShading)
+	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, const FMaterialCacheTagLayout& TagLayout, FIntPoint InTileCount, int32 InTileSize, int32 InTileBorderSize, bool bSharedShading, FVirtualTextureBuiltData* InStreamingVTData = nullptr, int32 InStreamLowMips = 0)
 		: Scene(Scene)
 		, TagLayout(TagLayout)
 		, TileCount(InTileCount)
 		, TileSize(InTileSize)
 		, TileBorderSize(InTileBorderSize)
 		, bSharedShading(bSharedShading)
+		, StreamingVTData(InStreamingVTData)
+		, StreamLowMips(InStreamLowMips)
 	{
 		MaxLevel = FMath::CeilLogTwo(FMath::Max(InTileCount.X, InTileCount.Y));
 	}
@@ -71,6 +78,8 @@ public:
 		Desc.ProducerDesc = ProducerDesc;
 		Desc.bSharedShading = bSharedShading;
 		Desc.TagLayout = TagLayout;
+		Desc.StreamingVTData = StreamingVTData;
+		Desc.StreamLowMips = StreamLowMips;
 
 		IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
 		Allocation = Allocator->Allocate(RHICmdList, Scene, Desc);
@@ -112,6 +121,10 @@ private:
 	uint32    MaxLevel       = 0;
 	uint32    NumSourceMips  = 1;
 	bool      bSharedShading = false;
+	
+	/** Streaming data */
+	FVirtualTextureBuiltData* StreamingVTData = nullptr;
+	int32 StreamLowMips = 0;
 };
 
 UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
@@ -319,13 +332,28 @@ FTextureResource* UMaterialCacheVirtualTexture::CreateResource()
 	DefaultSettings.Init();
 	GetVirtualTextureBuildSettings(DefaultSettings);
 
+	// Get streaming VT data if available
+	FVirtualTextureBuiltData* BuiltVTData = nullptr;
+	if (StreamingTexture && GetStreamLowMips() > 0)
+	{
+		if (UVirtualTexture2D* StreamingVT = StreamingTexture->GetVirtualTexture(EShadingPath::Deferred))
+		{
+			if (FTexturePlatformData* PlatformData = StreamingVT->GetPlatformData())
+			{
+				BuiltVTData = PlatformData->VTData;
+			}
+		}
+	}
+
 	return new FMaterialCacheVirtualTextureResource(
 		OwningComponent->GetScene(),
 		GetRuntimeLayout(),
 		GetRuntimeTileCount(),
 		DefaultSettings.TileSize,
 		DefaultSettings.TileBorderSize,
-		bSharedShading
+		bSharedShading,
+		BuiltVTData,
+		GetStreamLowMips()
 	);
 }
 
@@ -339,6 +367,161 @@ FMaterialCacheVirtualTextureResource* UMaterialCacheVirtualTexture::GetPrivateRe
 	
 	return static_cast<FMaterialCacheVirtualTextureResource*>(Resource);
 }
+
+FMaterialCacheVirtualTextureAllocation* UMaterialCacheVirtualTexture::GetAllocation(FTextureResource* Resource)
+{
+	return static_cast<FMaterialCacheVirtualTextureResource*>(Resource)->GetAllocation();
+}
+
+#if WITH_EDITOR
+
+void UMaterialCacheVirtualTexture::InitializeStreamingTexture(uint32 InSizeX, uint32 InSizeY, uint8* InData)
+{
+	if (!StreamingTexture)
+	{
+		UE_LOG(LogVirtualTexturing, Error, TEXT("MaterialCache::InitializeStreamingTexture - No streaming texture"));
+		return;
+	}
+
+	// Get the resource on the game thread
+	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
+	if (!Resource)
+	{
+		UE_LOG(LogVirtualTexturing, Warning, TEXT("MaterialCache::InitializeStreamingTexture - Invalid resource"));
+		return;
+	}
+	
+	// Ignore empty tags
+	FMaterialCacheTagLayout Layout = GetRuntimeLayout();
+	if (Layout.Layers.IsEmpty())
+	{
+		UE_LOG(LogVirtualTexturing, Warning, TEXT("MaterialCache::InitializeStreamingTexture - Empty tag"));
+		return;
+	}
+	
+	const int32 StreamLowMips = GetStreamLowMips();
+
+	// Setup build
+	FVirtualTextureBuildDesc BuildDesc;
+	BuildDesc.TileSize = GetMaterialCacheTileWidth();
+	BuildDesc.TileBorderSize = GetMaterialCacheTileBorderWidth();
+	BuildDesc.bSinglePhysicalSpace = true;
+	BuildDesc.LayerCount = Layout.Layers.Num();
+	BuildDesc.LayerFormats.AddDefaulted(BuildDesc.LayerCount);
+	BuildDesc.LayerFormatSettings.AddDefaulted(BuildDesc.LayerCount);
+	BuildDesc.InSizeX = InSizeX;
+	BuildDesc.InSizeY = InSizeY;
+	BuildDesc.InData = InData;
+	
+	// Hash for invalidation queries
+	StreamingBuildHash = CalculateStreamingBuildHash();
+	BuildDesc.BuildHash = StreamingBuildHash;
+
+	// Per layer properties
+	for (int32 LayerIndex = 0; LayerIndex < BuildDesc.LayerCount; LayerIndex++)
+	{
+		const FMaterialCacheLayer& Layer = Layout.Layers[LayerIndex];
+
+		// Expected source format, compression handled by the builder
+		const EPixelFormat StorageFormat = Layer.StorageFormat;
+		BuildDesc.LayerFormats[LayerIndex] = IsMaterialCacheFormatSingleSource(StorageFormat) ? TSF_G16 : TSF_BGRA8;
+
+		// Derive compression settings from the format
+		FTextureFormatSettings& FormatSettings = BuildDesc.LayerFormatSettings[LayerIndex];
+		FormatSettings.CompressionSettings = (StorageFormat == PF_BC5) ? TC_Normalmap
+			: (StorageFormat == PF_BC4) ? TC_Alpha
+			: IsMaterialCacheFormatSingleSource(StorageFormat) ? TC_Grayscale
+			: TC_Default;
+		FormatSettings.CompressionNone       = !IsBlockCompressedFormat(StorageFormat);
+		FormatSettings.CompressionNoAlpha    = (StorageFormat == PF_DXT1 || StorageFormat == PF_BC5);
+		FormatSettings.CompressionForceAlpha = (StorageFormat == PF_DXT5);
+		FormatSettings.CompressionYCoCg      = Layer.bYCoCg;
+		FormatSettings.SRGB                  = Layer.bIsSRGB;
+	}
+
+	// Avoid dangling streaming data in allocated VT
+	ENQUEUE_RENDER_COMMAND(ClearStreamingData)([Resource](FRHICommandListImmediate& RHICmdList)
+	{
+		if (FMaterialCacheVirtualTextureAllocation* Allocation = Resource->GetAllocation())
+		{
+			IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+			Allocator->UpdateStreamingData(RHICmdList, Allocation, nullptr, 0);
+		}
+	});
+	
+	// Wait for clear
+	FlushRenderingCommands();
+
+	// Actually invoke the build, async
+	StreamingTexture->BuildTexture(EShadingPath::Deferred, BuildDesc, false);
+	StreamingTexture->Modify();
+
+	// Get built data
+	FVirtualTextureBuiltData* BuiltData = nullptr;
+	if (UVirtualTexture2D* BuiltVT = StreamingTexture->GetVirtualTexture(EShadingPath::Deferred))
+	{
+		if (FTexturePlatformData* PlatformData = BuiltVT->GetPlatformData())
+		{
+			BuiltData = PlatformData->VTData;
+		}
+	}
+
+	// Update streaming data on allocation
+	ENQUEUE_RENDER_COMMAND(UpdateMaterialCacheStreamingData)([Resource, BuiltData, StreamLowMips](FRHICommandListImmediate& RHICmdList)
+	{
+		if (FMaterialCacheVirtualTextureAllocation* Allocation = Resource->GetAllocation())
+		{
+			IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+			Allocator->UpdateStreamingData(RHICmdList, Allocation, BuiltData, StreamLowMips);
+		}
+	});
+}
+
+uint64 UMaterialCacheVirtualTexture::CalculateStreamingBuildHash() const
+{
+	FMaterialCacheTagLayout Layout = GetRuntimeLayout();
+
+	uint64 Hash = 0;
+	Hash = HashCombine(Hash, GetTypeHash(GetRuntimeTileCount().X));
+	Hash = HashCombine(Hash, GetTypeHash(GetRuntimeTileCount().Y));
+	Hash = HashCombine(Hash, GetTypeHash(GetMaterialCacheTileWidth()));
+	Hash = HashCombine(Hash, GetTypeHash(GetMaterialCacheTileBorderWidth()));
+	Hash = HashCombine(Hash, GetTypeHash(GetStreamLowMips()));
+	Hash = HashCombine(Hash, GetTypeHash(Layout.Layers.Num()));
+
+	for (const FMaterialCacheLayer& Layer : Layout.Layers)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Layer.StorageFormat));
+		Hash = HashCombine(Hash, GetTypeHash(Layer.RenderFormat));
+		Hash = HashCombine(Hash, GetTypeHash(Layer.bIsSRGB));
+		Hash = HashCombine(Hash, GetTypeHash(Layer.bYCoCg));
+	}
+
+	if (UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get())
+	{
+		Hash = HashCombine(Hash, GetTypeHash(TagHandle->GetRuntimeLayout().Guid));
+	}
+
+	return Hash;
+}
+
+bool UMaterialCacheVirtualTexture::IsStreamingTextureInvalid() const
+{
+	if (GetStreamLowMips() <= 0 || !StreamingTexture)
+	{
+		return false;
+	}
+
+	UVirtualTexture2D* BuiltTexture = StreamingTexture->GetVirtualTexture(EShadingPath::Deferred);
+	if (!BuiltTexture)
+	{
+		return true;
+	}
+
+	return StreamingBuildHash != CalculateStreamingBuildHash();
+}
+
+#endif // WITH_EDITOR
 
 FSceneInterface* UMaterialCacheVirtualTexture::GetScene()
 {
@@ -355,4 +538,31 @@ void FMaterialCacheVirtualTextureRenderProxy::Flush(FSceneInterface* Scene)
 {
 	IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
 	Allocator->Flush(Allocation, FVector2f::Zero(), FVector2f::One());
+}
+
+IVirtualTexture* CreateMaterialCacheStreamingProducer(
+	IVirtualTexture* InProducer,
+	FVirtualTextureBuiltData* InStreamingVTData,
+	const FVTProducerDescription& InProducerDesc,
+	int32 InStreamLowMips)
+{
+	// Just use the existing producer if not applicable
+	if (!InStreamingVTData || InStreamLowMips <= 0)
+	{
+		return InProducer;
+	}
+
+	// Create underlying producer
+	IVirtualTexture* StreamingProducer = new FUploadingVirtualTexture(
+		FName(TEXT("MaterialCache::StreamingProducer")),
+		InStreamingVTData,
+		0
+	);
+
+	// Standard redirector for coarse -> SVT
+	return new FVirtualTextureLevelRedirector(
+		InProducer,
+		StreamingProducer,
+		FMath::Max(0, static_cast<int32>(InProducerDesc.MaxLevel) - InStreamLowMips)
+	);
 }

@@ -88,6 +88,11 @@ inline bool IsMaterialAttribute(EMaterialCacheAttribute Attribute)
 	}
 }
 
+inline bool IsMaterialCacheFormatSingleSource(EPixelFormat Format)
+{
+	return GPixelFormats[Format].NumComponents == 1;
+}
+
 USTRUCT()
 struct FMaterialCacheLayer
 {

@@ -684,6 +684,9 @@ public:
 	ENGINE_API virtual TArray<FName> GetMaterialSlotNames() const override;
 	ENGINE_API virtual bool IsMaterialSlotNameValid(FName MaterialSlotName) const override;
 
+#if WITH_EDITOR
+	ENGINE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+#endif // WITH_EDITOR	
 	ENGINE_API virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
 
 	ENGINE_API virtual bool IsShown(const FEngineShowFlags& ShowFlags) const override;

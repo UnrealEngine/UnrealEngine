@@ -27,6 +27,15 @@ FMaterialCacheTagLayout UMaterialCacheVirtualTextureTag::GetRuntimeLayout()
 #if WITH_EDITOR
 void UMaterialCacheVirtualTextureTag::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	
+	// Low mips do not invalidate material data, so dont invalidate the GUID
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialCacheVirtualTextureTag, StreamLowMips))
+	{
+		UObject::PostEditChangeProperty(PropertyChangedEvent);
+		return;
+	}
+
 	// Treat this as an entirely new tag type
 	Guid = FGuid::NewGuid();
 	

@@ -313,6 +313,18 @@ void FMaterialCacheVirtualTextureAllocator::Reallocate(FRHICommandListBase& RHIC
 	ReallocateBackingAllocation(RHICmdList, Entry, 0, false);
 }
 
+void FMaterialCacheVirtualTextureAllocator::UpdateStreamingData(FRHICommandListBase& RHICmdList, FMaterialCacheVirtualTextureAllocation* Allocation, FVirtualTextureBuiltData* InStreamingVTData, int32 InStreamLowMips)
+{
+	FAllocationEntry& Entry = AllocationEntries[Allocation->AllocationIndex];
+
+	// Update the streaming data on the description
+	Entry.Allocation->Description.StreamingVTData = InStreamingVTData;
+	Entry.Allocation->Description.StreamLowMips = InStreamLowMips;
+
+	// Reallocate the backing to pick up the new streaming producer
+	ReallocateBackingAllocation(RHICmdList, Entry, 0, false);
+}
+
 void FMaterialCacheVirtualTextureAllocator::Deallocate(FMaterialCacheVirtualTextureAllocation* Allocation)
 {
 	FAllocationEntry& Entry = AllocationEntries[Allocation->AllocationIndex];
@@ -446,12 +458,20 @@ bool FMaterialCacheVirtualTextureAllocator::TryAllocateBackingAllocation(FRHICom
 		ProducerDesc,
 		Entry.Allocation
 	);
-	
+
+	// Optionally wrap with streaming VT for coarse mips
+	IVirtualTexture* VirtualTextureProducer = CreateMaterialCacheStreamingProducer(
+		Entry.Allocation->Producer,
+		Entry.Allocation->Description.StreamingVTData,
+		ProducerDesc,
+		Entry.Allocation->Description.StreamLowMips
+	);
+
 	// Register producer
 	Entry.Allocation->ProducerHandle = GetRendererModule().RegisterVirtualTextureProducer(
 		RHICmdList, 
 		ProducerDesc,
-		Entry.Allocation->Producer
+		VirtualTextureProducer
 	);
 	
 	// Setup virtual texture

@@ -37,6 +37,19 @@ public:
 	) = 0;
 
 	/**
+	 * Update streaming data on an allocation
+	 * @param Allocation must originate from Allocate(...) 
+	 * @param StreamingVTData Streaming data to assign
+	 * @param StreamLowMips Number of coarse mips
+	 */
+	virtual void UpdateStreamingData(
+		FRHICommandListBase& RHICmdList,
+		FMaterialCacheVirtualTextureAllocation* Allocation,
+		FVirtualTextureBuiltData* StreamingVTData,
+		int32 StreamLowMips
+	) = 0;
+
+	/**
 	 * Deallocate a virtual texture
 	 * @param Allocation must originate from Allocate(...) 
 	 */

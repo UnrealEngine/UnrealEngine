@@ -4,6 +4,8 @@
 
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "IPlacementModeModule.h"
+#include "MaterialCacheBuildStreamingMips.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MeshPaintVirtualTextureThumbnailRenderer.h"
 #include "PropertyEditorModule.h"
 #include "RuntimeVirtualTextureBuildStreamingMips.h"
@@ -42,6 +44,7 @@ public:
 	virtual void ConvertVirtualTextures(const TArray<UTexture2D *>& Textures, bool bConvertBackToNonVirtual, const TArray<UMaterial *>* RelatedMaterials /* = nullptr */) const override;
 	virtual void ConvertVirtualTexturesWithDialog(const TArray<UTexture2D *>& Textures, bool bConvertBackToNonVirtual) const override;
 	virtual TArray<URuntimeVirtualTextureComponent*> GatherRuntimeVirtualTextureComponents(UWorld* InWorld) const override;
+	virtual bool BuildMaterialCacheStreamingMips(UWorld* InWorld) const override;
 	//~ End IVirtualTexturingEditorModule Interface.
 
 private:
@@ -145,6 +148,49 @@ TArray<URuntimeVirtualTextureComponent*> FVirtualTexturingEditorModule::GatherRu
 		}
 	}
 	return Components;
+}
+
+bool FVirtualTexturingEditorModule::BuildMaterialCacheStreamingMips(UWorld* InWorld) const
+{
+	if (!InWorld)
+	{
+		return false;
+	}
+
+	bool bAllSucceeded = true;
+
+	// Build all resident virtual textures
+	for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
+	{
+		UMaterialCacheVirtualTexture* Texture = *It;
+		if (!Texture || Texture->GetStreamLowMips() <= 0)
+		{
+			continue;
+		}
+
+		// Check world
+		USceneComponent* Owner = Texture->OwningComponent.Get();
+		if (!Owner || Owner->GetWorld() != InWorld)
+		{
+			continue;
+		}
+
+		// Create streaming texture if needed
+		if (!Texture->StreamingTexture)
+		{
+			Texture->Modify();
+			Texture->StreamingTexture = NewObject<UVirtualTextureBuilder>(Texture, TEXT("StreamingTexture"));
+		}
+
+		Texture->StreamingTexture->Modify();
+
+		if (!MaterialCacheStreamingMips::Build(Texture, InWorld))
+		{
+			bAllSucceeded = false;
+		}
+	}
+
+	return bAllSucceeded;
 }
 
 #undef LOCTEXT_NAMESPACE

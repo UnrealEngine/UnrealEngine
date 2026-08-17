@@ -35,7 +35,7 @@ struct FMaterialCacheSetup
 };
 
 /** Enqueue a set of pages for rendering */
-void MaterialCacheEnqueuePages(
+RENDERER_API void MaterialCacheEnqueuePages(
 	FRDGBuilder& GraphBuilder,
 	const FMaterialCacheTagLayout& TagLayout,
 	const FMaterialCacheSetup& Setup,
@@ -43,4 +43,4 @@ void MaterialCacheEnqueuePages(
 );
 
 /** Process all enqueued pages */
-void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder);
+RENDERER_API void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder);

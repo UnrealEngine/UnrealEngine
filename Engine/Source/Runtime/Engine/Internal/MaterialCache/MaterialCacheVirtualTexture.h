@@ -13,6 +13,7 @@ class UMaterialCacheStackProvider;
 class FMaterialCacheVirtualTextureRenderProxy;
 class FMaterialCacheVirtualTextureResource;
 class FSceneInterface;
+class UVirtualTextureBuilder;
 struct FMaterialCacheVirtualBaton;
 
 UCLASS(MinimalAPI, Experimental)
@@ -43,6 +44,14 @@ public:
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
 	bool bSharedShading = false;
 
+	/** Built streaming virtual texture data */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Streaming Virtual Texture")
+	TObjectPtr<UVirtualTextureBuilder> StreamingTexture = nullptr;
+
+	/** Build hash for invalidation tracking */
+	UPROPERTY()
+	uint64 StreamingBuildHash = 0;
+
 public:
 	/** Flush all relevant pages and re-composite */
 	UE_API void Flush();
@@ -61,6 +70,23 @@ public:
 
 	/** Get the tag runtime layer layout */
 	UE_API FMaterialCacheTagLayout GetRuntimeLayout() const;
+
+	/** Get the number of streaming low mips (derived from tag) */
+	int32 GetStreamLowMips() const { return Tag.Get() ? Tag->StreamLowMips : 0; }
+	
+	/** Get the underlying allocation of the resource */
+	static UE_API FMaterialCacheVirtualTextureAllocation* GetAllocation(FTextureResource* Resource);
+
+#if WITH_EDITOR
+	/** Initialize the streaming texture from rendered pixel data */
+	UE_API void InitializeStreamingTexture(uint32 InSizeX, uint32 InSizeY, uint8* InData);
+
+	/** Calculate a hash of the settings that affect the streaming texture build */
+	UE_API uint64 CalculateStreamingBuildHash() const;
+
+	/** Returns true if the streaming texture is stale or missing */
+	UE_API bool IsStreamingTextureInvalid() const;
+#endif
 
 public: /** UTexture */
 	UE_API virtual void GetVirtualTextureBuildSettings(FVirtualTextureBuildSettings& OutSettings) const override;

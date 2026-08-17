@@ -2915,6 +2915,22 @@ bool UStaticMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) const
 	return GetMaterialIndex(MaterialSlotName) >= 0;
 }
 
+#if WITH_EDITOR
+void UStaticMeshComponent::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const
+{
+	Super::GetActorDescProperties(PropertyPairsMap);
+	
+	for (UMaterialCacheVirtualTexture* Texture : MaterialCacheTextures)
+	{
+		if (Texture)
+		{
+			PropertyPairsMap.AddProperty(UPrimitiveComponent::RVTActorDescProperty);
+			break;
+		}
+	}
+}
+#endif // WITH_EDITOR
+
 UMaterialInterface* UStaticMeshComponent::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
 	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);

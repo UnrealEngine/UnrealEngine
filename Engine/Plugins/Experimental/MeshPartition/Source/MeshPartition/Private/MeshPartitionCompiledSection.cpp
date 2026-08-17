@@ -254,6 +254,15 @@ void ACompiledSection::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMa
 		return;
 	}
 
+	for (UMaterialCacheVirtualTexture* Texture : MaterialCacheTextures)
+	{
+		if (Texture)
+		{
+			PropertyPairsMap.AddProperty(UPrimitiveComponent::RVTActorDescProperty);
+			break;
+		}
+	}
+	
 	PropertyPairsMap.AddProperty(MegaMeshCompiledSectionProperties::MegaMeshCompiledSectionVersion, MegaMeshCompiledSectionProperties::CurrentVersionFName);
 }
 
