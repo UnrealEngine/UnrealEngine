@@ -151,10 +151,10 @@ namespace UnrealBuildTool
 						}
 
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
-						if (bNoManifestChanges)
+						string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
+						if (CurrentText != OutputText)
 						{
-							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
-							if (CurrentText != OutputText)
+							if (bNoManifestChanges)
 							{
 								Logger.LogError(
 									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
@@ -162,10 +162,14 @@ namespace UnrealBuildTool
 									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
 									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
-						}
 
-						// Write it to disk
-						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
+							// Write it to disk
+							await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
+						}
+						else
+						{
+							FileReference.SetLastWriteTime(ManifestFile, DateTime.Now);
+						}
 					}
 				}
 			}
@@ -195,10 +199,10 @@ namespace UnrealBuildTool
 						}
 
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
-						if (bNoManifestChanges)
+						string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
+						if (CurrentText != OutputText)
 						{
-							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
-							if (CurrentText != OutputText)
+							if (bNoManifestChanges)
 							{
 								Logger.LogError(
 									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
@@ -206,10 +210,14 @@ namespace UnrealBuildTool
 									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
 									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
-						}
 
-						// Write it to disk
-						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
+							// Write it to disk
+							await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
+						}
+						else
+						{
+							FileReference.SetLastWriteTime(ManifestFile, DateTime.Now);
+						}
 					}
 				}
 			}
