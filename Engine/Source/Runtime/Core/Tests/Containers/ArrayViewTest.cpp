@@ -210,6 +210,12 @@ TEST_CASE_NAMED(FArrayViewNotNullBehaviorTest, "System::Core::Containers::ArrayV
 	int32 Second = 2;
 	int32 Third  = 3;
 
+	// Sections must not depend on state left by an earlier section, and must not disturb state a
+	// later one reads. Catch2 re-runs this whole body once per SECTION, but the automation adapter
+	// defines SECTION as nothing more than a log line, so under automation every section below runs
+	// in sequence against this one array. A section that needs to mutate builds its own range.
+	// For the same reason, keep REQUIRE for things that make the rest of a section meaningless: the
+	// automation adapter implements it as a return, so it abandons every later section too.
 	TArray<TNotNull<int32*>> Ptrs;
 	Ptrs.Add(&First);
 	Ptrs.Add(&Second);
@@ -236,12 +242,18 @@ TEST_CASE_NAMED(FArrayViewNotNullBehaviorTest, "System::Core::Containers::ArrayV
 
 	SECTION("Writing through a retained-TNotNull view writes into the source range")
 	{
+		// Mutates a range of its own rather than the shared one, because this file has to behave
+		// under both harnesses and only one of them isolates sections. See the note above Ptrs.
+		TArray<TNotNull<int32*>> Mutable;
+		Mutable.Add(&First);
+		Mutable.Add(&Second);
+
 		// This is why dropping TNotNull from a mutable view has to be rejected: the slot really is
 		// the array's own element, and only the TNotNull element type keeps the write checked.
-		TArrayView<TNotNull<int32*>> View = Ptrs;
+		TArrayView<TNotNull<int32*>> View = Mutable;
 		View[0] = &Third;
 
-		int32* Raw = Ptrs[0];
+		int32* Raw = Mutable[0];
 		CHECK(Raw == &Third);
 	}
 
