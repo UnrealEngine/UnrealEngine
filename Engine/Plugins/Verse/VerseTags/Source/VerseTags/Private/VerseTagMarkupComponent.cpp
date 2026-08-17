@@ -21,7 +21,10 @@ UVerseTagMarkupComponent::UVerseTagMarkupComponent()
 void UVerseTagMarkupComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
-	
+
+	// Always register, in both lazy and eager mode. In eager mode the owning actor is migrated at world begin
+	// play and unregisters itself again; registering here first means an actor that turns out not to be
+	// eligible for entity interop stays findable through the authoring index instead of falling out of both.
 	if (IsValid(this) && !IsUnreachable() && !HasAnyFlags(RF_ClassDefaultObject))
 	{
 		Register();
@@ -43,17 +46,17 @@ void UVerseTagMarkupComponent::GetTagTypeInfos(FVerseTagTypeInfoContainer& TagTy
 	TagTypeInfos.AppendTags(InternalTags);
 }
 
-bool UVerseTagMarkupComponent::HasMatchingTag(FVerseTagTypeInfo TagTypeInfos) const
+bool UVerseTagMarkupComponent::ContainsTag(const FVerseTagTypeInfo& TagTypeInfo) const
 {
-	return InternalTags.Has(TagTypeInfos);
+	return InternalTags.Has(TagTypeInfo);
 }
 
-bool UVerseTagMarkupComponent::HasAllMatchingTags(const FVerseTagTypeInfoContainer& TagTypeInfos) const
+bool UVerseTagMarkupComponent::ContainsAllTags(const FVerseTagTypeInfoContainer& TagTypeInfos) const
 {
 	return InternalTags.HasAll(TagTypeInfos);
 }
 
-bool UVerseTagMarkupComponent::HasAnyMatchingTags(const FVerseTagTypeInfoContainer& TagTypeInfos) const
+bool UVerseTagMarkupComponent::ContainsAnyTag(const FVerseTagTypeInfoContainer& TagTypeInfos) const
 {
 	return InternalTags.HasAny(TagTypeInfos);
 }

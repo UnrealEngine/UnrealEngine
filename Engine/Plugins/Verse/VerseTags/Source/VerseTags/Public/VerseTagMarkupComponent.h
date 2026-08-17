@@ -4,14 +4,16 @@
 
 #include "Components/ActorComponent.h"
 #include "VerseTagTypeInfoContainer.h"
-#include "VerseTagAssetInterface.h"
 
 #include "VerseTagMarkupComponent.generated.h"
 
 #define UE_API VERSETAGS_API
 
+// Store for the Verse tags placed on an actor in the editor, and the authoritative source for them until the
+// actor migrates to entity-backed tags, at which point this component unregisters itself so the actor is only
+// ever found through one index. See VerseTagEntityBacking.h for when migration happens.
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
-class UVerseTagMarkupComponent: public UActorComponent, public IVerseTagAssetInterface
+class UVerseTagMarkupComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
@@ -19,18 +21,25 @@ public:
 
 	UE_API UVerseTagMarkupComponent();
 
-	//UEntityComponent
+	//~UActorComponent interface
 	UE_API virtual void InitializeComponent() override;
 	UE_API virtual void UninitializeComponent() override;
-	// End UEntityComponent
+	//~End of UActorComponent interface
 
-	//IVerseTagAssetInterface
-	UE_API virtual void GetTagTypeInfos(FVerseTagTypeInfoContainer& TagTypeInfos) const override;
-	UE_API virtual bool HasMatchingTag(FVerseTagTypeInfo TagTypeInfo) const override;
-	UE_API virtual bool HasAllMatchingTags(const FVerseTagTypeInfoContainer& TagTypeInfos) const;
-	UE_API virtual bool HasAnyMatchingTags(const FVerseTagTypeInfoContainer& TagTypeInfos) const override;
-	// End ITagAssetInterface
+	// Returns the authored tag type infos, used to seed the entity tag_component when the actor migrates.
+	UE_API void GetTagTypeInfos(FVerseTagTypeInfoContainer& TagTypeInfos) const;
 
+	// Authored-tag queries, expanded to include parent tag types. These never reflect runtime changes, so for
+	// a migrated actor read through the entity's tag_component instead.
+	UE_API bool ContainsTag(const FVerseTagTypeInfo& TagTypeInfo) const;
+	UE_API bool ContainsAllTags(const FVerseTagTypeInfoContainer& TagTypeInfos) const;
+	UE_API bool ContainsAnyTag(const FVerseTagTypeInfoContainer& TagTypeInfos) const;
+
+	// True if any tags were authored on this component.
+	bool HasAuthoredTags() const { return InternalTags.Num() > 0; }
+
+	// Registers/unregisters the authored tags with the tagged-object query subsystem. Both are idempotent, so
+	// migration can call Unregister unconditionally to keep the actor out of both indices.
 	UE_API void Register();
 	UE_API void Unregister();
 
@@ -39,7 +48,6 @@ public:
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-	//~ End UObject Interface.
 
 protected:
 

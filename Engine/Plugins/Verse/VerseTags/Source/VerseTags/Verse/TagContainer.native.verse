@@ -6,6 +6,7 @@ using { /Verse.org/Native }
 tag_container_base<native> := class<abstract>:
 
 @doc("A mutable collection of tags.")
+@deprecated{Message := "`tag_container` is part of the old tag API. Use `has_tags` via entity or the experimental `tag_set` instead."}
 tag_container<native><epic_internal> := class<concrete>(tag_container_base, tag_view):
 
     @doc("Add the specified tag to the container.")
@@ -54,10 +55,13 @@ tag_container<native><epic_internal> := class<concrete>(tag_container_base, tag_
     GetTags<native><epic_internal>()<transacts>:generator(tag)
 
 @doc("Returns abbreviated human readable Tag list. Useful for debugging.")
+@deprecated{Message := "Part of the old `tag_container` API. Use `has_tags` via entity or the experimental `tag_set` instead.."}
 ToString<native><epic_internal>(:tag_container)<computes>:string
 
 @doc("Create a tag container from an array of tags.")
+@deprecated{Message := "Part of the old `tag_container` API. Use `has_tags` via entity or the experimental `tag_set` instead.."}
 MakeTagContainer<native><epic_internal>(InTags:[]tag)<transacts>:tag_container
 
 @doc("Succeeds if all tags in Left are found in Right and all tags in Right are found in Left.")
+@deprecated{Message := "Part of the old `tag_container` API. To \"compare\" sets of tags use `tag_set` in combination with a setup of `[]castable_concrete_subtype(tag)`."}
 Equals<native><epic_internal>(Left:tag_container, Right:tag_container)<decides><transacts>:void

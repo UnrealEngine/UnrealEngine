@@ -10,20 +10,7 @@
 
 #define UE_API VERSETAGS_API
 
-USTRUCT()
-struct FTaggedObjectFinderEntry
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditDefaultsOnly, Category = TaggedObject)
-	FVerseTagTypeInfoContainer RequiredTags;
-
-	UPROPERTY(EditDefaultsOnly, Category = TaggedObject)
-	FVerseTagTypeInfoContainer PreferredTags;
-
-	UPROPERTY(EditDefaultsOnly, Category = TaggedObject, meta = (DisplayName = "Exclusion Tags"))
-	FVerseTagTypeInfoContainer ExclusionTags;
-};
+class UVerseTagMarkupComponent;
 
 namespace TagQueryUtils
 {
@@ -33,7 +20,9 @@ namespace TagQueryUtils
 	VERSETAGS_API const AActor* GetActorFromActiveVerseExecutionContentScope();
 }
 
-// The Tag Query World Subsystem keeps track of tagged objects spawned in the world.
+// The Tag Query World Subsystem keeps track of the authored tags of tagged objects spawned in the world.
+// Actors that migrate to entity-backed tags unregister from here, so an actor is only ever in one of the two
+// indices. See VerseTagEntityBacking.h.
 UCLASS(MinimalAPI, Abstract)
 class UTaggedObjectQueryWorldSubsystemBase : public UWorldSubsystem
 {
@@ -43,22 +32,16 @@ public:
 
 	static UE_API UTaggedObjectQueryWorldSubsystemBase* GetFromWorld(const UWorld* World);
 
-	// Called on PostInitializeComponent to add an object to TaggedObjects map
-	// The object must support the VerseTagAssetInterface
-	virtual void RegisterObjectWithTags(UObject* TaggedObject) {};
+	// Called on InitializeComponent to add a markup component's authored tags to the TaggedObjects map
+	virtual void RegisterObjectWithTags(UVerseTagMarkupComponent* TaggedObject) {};
 
-	// Called on Remove to remove an object from TaggedObjects map
-	// The object must support the VerseTagAssetInterface
-	virtual void UnregisterObjectWithTags(UObject* TaggedObject) PURE_VIRTUAL(UTaggedObjectQueryWorldSubsystemBase::UnregisterObjectWithTags, );
+	// Called on Remove, and on migration to entity-backed tags, to remove a markup component from the
+	// TaggedObjects map
+	virtual void UnregisterObjectWithTags(UVerseTagMarkupComponent* TaggedObject) PURE_VIRTUAL(UTaggedObjectQueryWorldSubsystemBase::UnregisterObjectWithTags, );
 
-	// Return the first object that has a specific tag. No other logic, like exclusion rules is run. Use FindObjectsWithTags if more complex logic is needed.
-	virtual UObject* FindObjectWithTag(const FVerseTagTypeInfo& RequiredTag, const AActor* QueryingActor) PURE_VIRTUAL(UTaggedObjectQueryWorldSubsystemBase::FindObjectWithTag, return nullptr;);
-
-	// Return objects that have a specific tag. No other logic, like exclusion rules is run. Use FindObjectsWithTags if more complex logic is needed.
+	// Return objects that have a specific tag. Matching expands parent tag types; callers apply any further
+	// filtering themselves.
 	virtual void FindObjectsWithTag(const FVerseTagTypeInfo& RequiredTag, const AActor* QueryingActor, TArray<UObject*>& OutObjects) PURE_VIRTUAL(UTaggedObjectQueryWorldSubsystemBase::FindObjectsWithTag, );
-
-	// Return objects that match the set of tag requirements specified
-	virtual int FindObjectsWithTags(const FTaggedObjectFinderEntry& TagRequirements, const AActor* QueryingActor, TArray<UObject*>& OutObjects, bool bSortFoundObjects = false) PURE_VIRTUAL(UTaggedObjectQueryWorldSubsystemBase::FindObjectsWithTags, return 0;);
 };
 
 #undef UE_API

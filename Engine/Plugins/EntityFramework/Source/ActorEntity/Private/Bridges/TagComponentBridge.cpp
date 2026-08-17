@@ -21,6 +21,7 @@ void FTagComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNull<verse
 		FVerseTagTypeInfoContainer TypeInfos;
 		TagMarkupComponent->GetTagTypeInfos(TypeInfos);
 		VerseTagComponent->AddTags(TypeInfos);
+		TagMarkupComponent->Unregister();
 	}
 
 	TagComponent = VerseTagComponent;

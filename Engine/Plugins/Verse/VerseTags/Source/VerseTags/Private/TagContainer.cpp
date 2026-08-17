@@ -154,6 +154,22 @@ TOptional<TNonNullPtr<verse::tag_container>> verse::Tags::MakeTagContainer(verse
 	return tag_container::CreateFromTags(Selector);
 }
 
+TArray<verse::castable_concrete_subtype<verse::tag>> verse::Tags::GetTagTypes(verse::tag_type_info_container const& TagTypeInfoContainer)
+{
+	TArray<verse::castable_concrete_subtype<verse::tag>> TagTypes;
+	TagTypes.Reserve(TagTypeInfoContainer.Num());
+	for (auto It = TagTypeInfoContainer.CreateTypeInfoIterator(); It; ++It)
+	{
+		// Stale and abstract entries have no castable_concrete_subtype representation.
+		if (It->IsInstantiable() && It->GetInternalType()->IsChildOf(verse::tag::StaticClass()))
+		{
+			TagTypes.Emplace(It->GetInternalType().Get());
+		}
+	}
+
+	return TagTypes;
+}
+
 const FVerseTagTypeInfoContainer& UVerseTagContainerBase::GetNativeTagContainer() const
 {
 	return InternalTags;

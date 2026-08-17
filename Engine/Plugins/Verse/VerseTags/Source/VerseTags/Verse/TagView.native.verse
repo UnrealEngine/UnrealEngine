@@ -6,6 +6,7 @@ using { /Verse.org/Native }
 # This allows API authors to create tags on objects they use internally, but are not visible by other parties if they
 # Are not publicly accessible.
 @doc("A queryable collection of tags.")
+@deprecated{Message := "`tag_view` is part of the old tag API. Use the `has_tags` interface instead."}
 tag_view<native><public> := interface<epic_internal>:
     @doc("Determine if TagToCheck is present in this container, also checking against parent tags \{\"A.1\"\}.Has(\"A\") will return True, \{\"A\"\}.Has(\"A.1\") will return False If TagToCheck is not Valid it will always return False.")
     Has<public>(TagToCheck:tag)<decides><reads>:void

@@ -7,6 +7,7 @@ tag_search_sort_type<native><public>:=enum:
     Sorted
 
 @doc("Advanced tag search criteria")
+@deprecated{Message := "`tag_search_criteria` is part of the old tag API. Use `FindCreativeObjectsWithTag` with a `tag` type instead."}
 tag_search_criteria<native><public> := class:
     @doc("Tags required to be on the object.")
     
