@@ -162,6 +162,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 		RenderThreadDataPtr.Reset(new NiagaraStateless::FEmitterInstance_RT());
 		RenderThreadDataPtr->EmitterData = EmitterData;
 		RenderThreadDataPtr->WeakOwnerComponent = ParentSystemInstance->GetAttachComponent();
+		LastSentOwnerComponent = RenderThreadDataPtr->WeakOwnerComponent;
 		RenderThreadDataPtr->RandomSeed = RandomSeed;
 		RenderThreadDataPtr->Age = 0.0f;
 		RenderThreadDataPtr->DeltaTime = 0.0f;
@@ -606,6 +607,23 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 	// If GPU simulation send data to the RT
 	else if ( FEmitterInstance_RT* RenderThreadData = RenderThreadDataPtr.Get() )
 	{
+		const TWeakObjectPtr<USceneComponent> OwnerComponent = ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
+
+		// Common case where only the age needs updating, the capture fits TFunction's inline storage so the command does not heap allocate
+		if (!bNeedsParametersUpdate && !bNeedsShaderParametersUpdate && !bSpawnInfosDirty && OwnerComponent == LastSentOwnerComponent)
+		{
+			ENQUEUE_RENDER_COMMAND(UpdateStatelessAge)(
+				[RenderThreadData, Age=Age, ExecutionState=InternalExecutionState](FRHICommandListImmediate& RHICmdList)
+				{
+					RenderThreadData->DeltaTime			= FMath::Max(Age - RenderThreadData->Age, 0.0f);
+					RenderThreadData->Age				= Age;
+					RenderThreadData->ExecutionState	= ExecutionState;
+				}
+			);
+			return;
+		}
+		LastSentOwnerComponent = OwnerComponent;
+
 		struct FDataForRenderThread
 		{
 			float Age = 0.0f;
@@ -625,7 +643,7 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 		FDataForRenderThread DataForRenderThread;
 		DataForRenderThread.Age				= Age;
 		DataForRenderThread.ExecutionState	= InternalExecutionState;
-		DataForRenderThread.OwnerComponent	= ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
+		DataForRenderThread.OwnerComponent	= OwnerComponent;
 
 		if (bNeedsParametersUpdate)
 		{
