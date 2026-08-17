@@ -607,7 +607,7 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 	// If GPU simulation send data to the RT
 	else if ( FEmitterInstance_RT* RenderThreadData = RenderThreadDataPtr.Get() )
 	{
-		const TWeakObjectPtr<USceneComponent> OwnerComponent = ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
+		const TWeakObjectPtr<USceneComponent> OwnerComponent = ParentSystemInstance->GetAttachComponent();
 
 		// Common case where only the age needs updating, the capture fits TFunction's inline storage so the command does not heap allocate
 		if (!bNeedsParametersUpdate && !bNeedsShaderParametersUpdate && !bSpawnInfosDirty && OwnerComponent == LastSentOwnerComponent)
