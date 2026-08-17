@@ -75,7 +75,7 @@ public:
 	 * @param EntityHandles The typed element handles to select. Clears selection if empty.
 	 * @param SelectionType Specification of the selection behavior.
 	 */
-	void SelectEntities(TArrayView<FTypedElementHandle> EntityHandles, ESelectionType SelectionType = ESelectionType::Replace);
+	UE_API void SelectEntities(TArrayView<FTypedElementHandle> EntityHandles, ESelectionType SelectionType = ESelectionType::Replace);
 
 	/**
 	 * Convenience method to query  because it handles caching the result. It can also be used if TEDS is not enabled.
@@ -227,6 +227,10 @@ private:
 
 	void CreateHierarchyViewer();
 	void OnHierarchyViewerSelectionChanged(UE::Editor::DataStorage::RowHandle SelectedRow, ESelectInfo::Type SelectInfo);
+	
+	void SelectComponentInSubobjectEditor(const verse::component* Component, bool bSelectUsingCtrlDown);
+	void SelectComponentsInSubobjectEditor(TConstArrayView<TWeakObjectPtr<verse::component>> Components);
+	
 	void GetHierarchyViewerCustomMapping(const FName& HierarchyId, const UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::FMapKey& OutMapKey) const;
 	FText GetOutlinerStatusBarText() const;
 	void OnModelChanged();

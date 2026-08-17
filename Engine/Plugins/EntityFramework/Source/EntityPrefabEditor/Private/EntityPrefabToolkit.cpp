@@ -1845,10 +1845,8 @@ bool FEntityPrefabToolkit::IsComponentSelectionValid() const
 	return bComponentSelectionValid;
 }
 
-void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataStorage::RowHandle, ESelectInfo::Type SelectInfo)
+void FEntityPrefabToolkit::SelectComponentInSubobjectEditor(const verse::component* Component, bool bSelectUsingCtrlDown)
 {
-	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(PrefabEditorScopeRow);
-
 	auto SearchEditorTree = [](auto&& Self, const FSubobjectEditorTreeNodePtrType& Node, TFunctionRef<void(FSubobjectEditorTreeNodePtrType Ptr)> Ftor) -> void
 	{
 		for (const FSubobjectEditorTreeNodePtrType& Child : Node->GetChildren())
@@ -1858,7 +1856,7 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 		Ftor(Node);
 	};
 
-	auto GetComponentDataStorageRowHandles = [this](UE::Editor::DataStorage::RowHandle RowHandle, const verse::component* Component) -> TArray<UE::Editor::DataStorage::RowHandle>
+	auto GetComponentDataStorageRowHandles = [this](UE::Editor::DataStorage::RowHandle RowHandle, const verse::component* InComponent) -> TArray<UE::Editor::DataStorage::RowHandle>
 	{
 		TArray<UE::Editor::DataStorage::RowHandle> FoundRows;
 
@@ -1870,7 +1868,7 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 
 				if (UObjectColumn && DataStorage->HasColumns<FEntityComponentTag>(Row))
 				{
-					if (Component == Cast<verse::component>(UObjectColumn->Object.Get()))
+					if (InComponent == Cast<verse::component>(UObjectColumn->Object.Get()))
 					{
 						FoundRows.Add(Row);
 					}
@@ -1881,43 +1879,62 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 		return FoundRows;
 	};
 
-	auto SelectComponentInSubobjectEditor = [SubobjectEditor = this->SubobjectEditor, SearchEditorTree, GetComponentDataStorageRowHandles](const verse::component* Component, bool bSelectUsingCtrlDown)
+	const TArray<FSubobjectEditorTreeNodePtrType>& RootNodes = SubobjectEditor->GetRootNodes();
+
+	for (const FSubobjectEditorTreeNodePtrType& Root : RootNodes)
 	{
-		const TArray<FSubobjectEditorTreeNodePtrType>& RootNodes = SubobjectEditor->GetRootNodes();
-
-		for (const FSubobjectEditorTreeNodePtrType& Root : RootNodes)
+		if (const FSubobjectDataSubsystemContextData_TedsRow* const RootRow = Root->GetDataHandle().GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
 		{
-			if (const FSubobjectDataSubsystemContextData_TedsRow* const RootRow = Root->GetDataHandle().GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
+			// Search through the TreeNodes and look through FSubobjectDataSubsystemRowReferenceCollection for each visited node to find Component
+			FSubobjectEditorTreeNodePtrType FoundTreeNode = nullptr;
+			SearchEditorTree(SearchEditorTree, Root, [Component, GetComponentDataStorageRowHandles, &FoundTreeNode](FSubobjectEditorTreeNodePtrType TreeNode) -> void
 			{
-				// Search through the TreeNodes and look through FSubobjectDataSubsystemRowReferenceCollection for each visited node to find Component
-				FSubobjectEditorTreeNodePtrType FoundTreeNode = nullptr;
-				SearchEditorTree(SearchEditorTree, Root, [Component, GetComponentDataStorageRowHandles, &FoundTreeNode](FSubobjectEditorTreeNodePtrType TreeNode) -> void
+				const FSubobjectDataHandle DataHandle = TreeNode->GetDataHandle();
+				if (const FSubobjectDataSubsystemContextData_TedsRow* const TRow = DataHandle.GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
 				{
-					const FSubobjectDataHandle DataHandle = TreeNode->GetDataHandle();
-					if (const FSubobjectDataSubsystemContextData_TedsRow* const TRow = DataHandle.GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
+					const UE::Editor::DataStorage::RowHandle ComponentRowHandle = TRow->GetRow();
+					const TArray<UE::Editor::DataStorage::RowHandle> FoundRows = GetComponentDataStorageRowHandles(ComponentRowHandle, Component);
+					if (FoundRows.Num())
 					{
-						const UE::Editor::DataStorage::RowHandle ComponentRowHandle = TRow->GetRow();
-						const TArray<UE::Editor::DataStorage::RowHandle> FoundRows = GetComponentDataStorageRowHandles(ComponentRowHandle, Component);
-						if (FoundRows.Num())
-						{
-							FoundTreeNode = TreeNode;
-							return;
-						}
+						FoundTreeNode = TreeNode;
+						return;
 					}
-				});
-
-				if (FoundTreeNode)
-				{
-					if (!SubobjectEditor->GetSelectedNodes().Contains(FoundTreeNode))
-					{
-						SubobjectEditor->SelectNode(FoundTreeNode, bSelectUsingCtrlDown);
-					}
-					return;
 				}
+			});
+
+			if (FoundTreeNode)
+			{
+				if (!SubobjectEditor->GetSelectedNodes().Contains(FoundTreeNode))
+				{
+					SubobjectEditor->SelectNode(FoundTreeNode, bSelectUsingCtrlDown);
+				}
+				return;
 			}
 		}
-	};
+	}
+}
 
+void FEntityPrefabToolkit::SelectComponentsInSubobjectEditor(TConstArrayView<TWeakObjectPtr<verse::component>> Components)
+{
+	SubobjectEditor->ClearSelection();
+
+	const TArray<FSubobjectEditorTreeNodePtrType>& RootNodes = SubobjectEditor->GetRootNodes();
+
+	// Incompatible when the selected components belong to a different entity type than what the outliner resolved (No root node found for the selected components)
+	bComponentSelectionValid = !(RootNodes.IsEmpty() && Components.Num() > 0);
+
+	for (const TWeakObjectPtr<verse::component>& ComponentWeak : Components)
+	{
+		if (const verse::component* Component = ComponentWeak.Get())
+		{
+			SelectComponentInSubobjectEditor(Component, /*bSelectUsingCtrlDown*/ true);
+		}
+	}
+}
+
+void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataStorage::RowHandle, ESelectInfo::Type SelectInfo)
+{
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(PrefabEditorScopeRow);
 
 	if (!bSelectionDirty)
 	{
@@ -1950,10 +1967,8 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 		}
 
 		ClearSelection();
-	
-		TArray<verse::component*> SelectedComponents;
 
-		HierarchyViewer->ForEachSelectedRow([this, &SelectedComponents](UE::Editor::DataStorage::RowHandle Row)
+		HierarchyViewer->ForEachSelectedRow([this](UE::Editor::DataStorage::RowHandle Row)
 		{
 			if (FTypedElementUObjectColumn* Object = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
 			{
@@ -1966,33 +1981,9 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 					// Add components to TypedElementSelectionSet
 					FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Component, /*bAllowCreate =*/ true);
 					SelectEntities(Handle.IsSet() ? MakeArrayView(&Handle, 1) : TArrayView<FTypedElementHandle>(), ESelectionType::Append);
-
-					SelectedComponents.Add(Component);
 				}
 			}
 		});
-
-		// Select Components in Subobject Editor
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis = SharedThis(this).ToWeakPtr(), SelectComponentInSubobjectEditor, SelectedComponents](float Delta) -> bool
-		{
-			if (TSharedPtr<FEntityPrefabToolkit> This = WeakThis.Pin())
-			{
-				UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(This->PrefabEditorScopeRow);
-
-				This->SubobjectEditor->ClearSelection();
-
-				const TArray<FSubobjectEditorTreeNodePtrType>& RootNodes = This->SubobjectEditor->GetRootNodes();
-
-				// Incompatible when the selected components belong to a different entity type than what the outliner resolved (No root node found for the selected components)
-				This->bComponentSelectionValid = !(RootNodes.IsEmpty() && SelectedComponents.Num() > 0);
-
-				for (const verse::component* Component : SelectedComponents)
-				{
-					SelectComponentInSubobjectEditor(Component, true);
-				}
-			}
-			return false;
-		}));
 	}
 }
 
@@ -3620,6 +3611,8 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		// and re-applies selection. GetSelectedNodes() called before UpdateTree() would return stale results causing RequestScrollIntoView to fail
 		if (bSelectionDirty && bAnyComponentSelected)
 		{
+			SelectComponentsInSubobjectEditor(PreviousFrameComponentSelection);
+
 			const TArray<FSubobjectEditorTreeNodePtrType> SelectedNodes = SubobjectEditor->GetSelectedNodes();
 			if (!SelectedNodes.IsEmpty())
 			{
@@ -4057,7 +4050,7 @@ void FEntityPrefabToolkit::SetupQueries()
 					}
 				})
 				.Where()
-					.All<FEntityTag>()
+					.Any<FEntityTag, FEntityComponentTag>()
  			.Compile()));
 
 		/* Register a query to select nothing if the currently selected item was deleted
