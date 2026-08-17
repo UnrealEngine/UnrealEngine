@@ -114,15 +114,15 @@ private:
 			WorkerReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
 			if (Worker.Value)
 			{
-				UE_LOGF(LogDerivedDataCache, Warning,
-					"Replay: Skipped replay file '%ls' because its worker has not detached.", *WorkerReplayPath);
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Replay: Skipped replay file '{ReplayPath}' because its worker has not detached.", WorkerReplayPath);
 				continue;
 			}
 			if (ReadReplayFromFile(ForwardReplay, *WorkerReplayPath))
 			{
 				IFileManager::Get().Delete(*WorkerReplayPath);
-				UE_LOGF(LogDerivedDataCache, Display,
-					"Replay: Merged replay file '%ls' from a worker process.", *WorkerReplayPath);
+				UE_LOGFMT(LogDerivedDataCache, Display,
+					"Replay: Merged replay file '{ReplayPath}' from a worker process.", WorkerReplayPath);
 			}
 		}
 	}
@@ -423,9 +423,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		FCbFieldView Field = LoadAndValidateCompactBinaryView(Ar, Alloc, ValidateMode);
 		if (!Field)
 		{
-			UE_LOGF(LogDerivedDataCache, Error,
-				"Replay: Failed to load compact binary at offset %" INT64_FMT ". "
-				"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+			UE_LOGFMT(LogDerivedDataCache, Error,
+				"Replay: Failed to load compact binary at offset {FieldOffset}. "
+				"Archive is at offset {ArchiveOffset} and has total size {ArchiveSize}.",
 				Offset, Ar.Tell(), Ar.TotalSize());
 			return false;
 		}
@@ -436,9 +436,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 			FCompressedBuffer CompressedBuffer = FCompressedBuffer::FromCompressed(FSharedBuffer::MakeView(Field.AsBinaryView()));
 			if (!CompressedBuffer)
 			{
-				UE_LOGF(LogDerivedDataCache, Warning,
-					"Replay: Failed to load compressed buffer from binary field at offset %" INT64_FMT ". "
-					"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Replay: Failed to load compressed buffer from binary field at offset {FieldOffset}. "
+					"Archive is at offset {ArchiveOffset} and has total size {ArchiveSize}.",
 					Offset, Ar.Tell(), Ar.TotalSize());
 				bOk = false;
 				continue;
@@ -458,9 +458,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 			const FMutableMemoryView RawBlockView = BlockScratch.GetView().Left(RawBlockSize);
 			if (!CompressedBuffer.TryDecompressTo(RawBlockView))
 			{
-				UE_LOGF(LogDerivedDataCache, Warning,
-					"Replay: Failed to decompress compressed buffer from binary field at offset %" INT64_FMT ". "
-					"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Replay: Failed to decompress compressed buffer from binary field at offset {FieldOffset}. "
+					"Archive is at offset {ArchiveOffset} and has total size {ArchiveSize}.",
 					Offset, Ar.Tell(), Ar.TotalSize());
 				bOk = false;
 				continue;
@@ -486,16 +486,18 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 				continue;
 			}
 		}
-
 		// An object field is used to store one batch of cache requests.
-		if (Field.IsObject() && !Reader.SerializeBatch(Field.AsObjectView()))
+		else if (Field.IsObject())
 		{
-			UE_LOGF(LogDerivedDataCache, Warning,
-				"Replay: Failed to load cache request from object field at offset %" INT64_FMT ". "
-				"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
-				Offset, Ar.Tell(), Ar.TotalSize());
-			bOk = false;
-			continue;
+			if (!Reader.SerializeBatch(Field.AsObjectView()))
+			{
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Replay: Failed to load cache request from object field at offset {FieldOffset}. "
+					"Archive is at offset {ArchiveOffset} and has total size {ArchiveSize}.",
+					Offset, Ar.Tell(), Ar.TotalSize());
+				bOk = false;
+				continue;
+			}
 		}
 	}
 	return bOk;
@@ -627,7 +629,7 @@ public:
 	{
 		if (--State.DispatchScope == 0)
 		{
-			UE_LOGF(LogDerivedDataCache, Display, "Replay: Dispatched %d requests in %.3lf seconds.",
+			UE_LOGFMT(LogDerivedDataCache, Display, "Replay: Dispatched {DispatchCount:L} requests in {DispatchDuration:.3} seconds.",
 				State.DispatchCount - StartDispatchCount, FPlatformTime::Seconds() - StartTime);
 		}
 	}
