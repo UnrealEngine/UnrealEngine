@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -3175,11 +3176,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="rulesAssembly">Assembly containing the target</param>
 		/// <param name="arguments">Commandline options that may affect the target creation</param>
-		/// <param name="propNamesThatRequireUnique">If the target requires a unique build environment, this will contain the names of the field/property that require unique, mapped to a pair of base and current value</param>
+		/// <param name="propNamesThatRequireUnique">If the target requires a unique build environment, this will contain the names of the field/property that require unique, mapped to the current and base value. Sub-object members are qualified with their type.</param>
 		/// <param name="baseTargetName">If the target requires a unique build environment, this will contain the name of the target this was based on (UnrealGame, UnrealEditor, etc)/property</param>
 		/// <returns>true if a property was set such that it requires a unique build environment</returns>
 		/// <exception cref="BuildException"></exception>
-		public bool RequiresUniqueEnvironment(RulesAssembly rulesAssembly, CommandLineArguments? arguments, Dictionary<string, (string?, string?)> propNamesThatRequireUnique, [NotNullWhen(true)] out string? baseTargetName)
+		public bool RequiresUniqueEnvironment(RulesAssembly rulesAssembly, CommandLineArguments? arguments, Dictionary<string, UniqueBuildEnvironmentValue> propNamesThatRequireUnique, [NotNullWhen(true)] out string? baseTargetName)
 		{
 			baseTargetName = null;
 
@@ -3221,58 +3222,87 @@ namespace UnrealBuildTool
 				throw new BuildException("Expected same number of configurable objects from base rules object.");
 			}
 
-			// Iterate through all fields with the [SharedBuildEnvironment] attribute
+			// Iterate through all fields with the [SharedBuildEnvironment] or [ApplyWarnings] attributes
 			for (int idx = 0; idx < baseObjects.Length; idx++)
 			{
 				Type objectType = baseObjects[idx].GetType();
-				foreach (FieldInfo field in objectType.GetFields().Where(field => field.GetCustomAttribute<RequiresUniqueBuildEnvironmentAttribute>() != null))
+				foreach ((string name, Func<object, object?> getValue) in GetSharedEnvironmentMembers(objectType))
 				{
-					object? thisValue = field.GetValue(thisObjects[idx]);
-					object? baseValue = field.GetValue(baseObjects[idx]);
-					if (!CheckValuesMatch(field.FieldType, thisValue, baseValue))
+					object? thisValue = getValue(thisObjects[idx]);
+					object? baseValue = getValue(baseObjects[idx]);
+					if (!RulesValue.Matches(thisValue, baseValue))
 					{
-						propNamesThatRequireUnique.Add(field.Name, (ValueAsString(field.FieldType, thisValue), ValueAsString(field.FieldType, baseValue)));
-					}
-				}
-
-				foreach (PropertyInfo property in objectType.GetProperties().Where(property => property.GetCustomAttribute<RequiresUniqueBuildEnvironmentAttribute>() != null))
-				{
-					object? thisValue = property.GetValue(thisObjects[idx]);
-					object? baseValue = property.GetValue(baseObjects[idx]);
-					if (!CheckValuesMatch(property.PropertyType, thisValue, baseValue))
-					{
-						propNamesThatRequireUnique.Add(property.Name, (ValueAsString(property.PropertyType, thisValue), ValueAsString(property.PropertyType, baseValue)));
-					}
-				}
-			}
-
-			// Iterate through all fields with the [ApplyWarnings] attribute, which are consumed by the CppCompileWarnings system and inserted into the compile arguments
-			for (int idx = 0; idx < baseObjects.Length; idx++)
-			{
-				Type objectType = baseObjects[idx].GetType();
-				foreach (FieldInfo field in objectType.GetFields().Where(field => field.GetCustomAttributes<ApplyWarningsAttribute>().FirstOrDefault() != null))
-				{
-					object? thisValue = field.GetValue(thisObjects[idx]);
-					object? baseValue = field.GetValue(baseObjects[idx]);
-					if (!CheckValuesMatch(field.FieldType, thisValue, baseValue))
-					{
-						propNamesThatRequireUnique.Add(field.Name, (ValueAsString(field.FieldType, thisValue), ValueAsString(field.FieldType, baseValue)));
-					}
-				}
-
-				foreach (PropertyInfo property in objectType.GetProperties().Where(property => property.GetCustomAttributes<ApplyWarningsAttribute>().FirstOrDefault() != null))
-				{
-					object? thisValue = property.GetValue(thisObjects[idx]);
-					object? baseValue = property.GetValue(baseObjects[idx]);
-					if (!CheckValuesMatch(property.PropertyType, thisValue, baseValue))
-					{
-						propNamesThatRequireUnique.Add(property.Name, (ValueAsString(property.PropertyType, thisValue), ValueAsString(property.PropertyType, baseValue)));
+						// Sub-objects (everything after the target itself) can share member names, so qualify them
+						propNamesThatRequireUnique[idx == 0 ? name : $"{objectType.Name}.{name}"] = new UniqueBuildEnvironmentValue(thisValue, baseValue);
 					}
 				}
 			}
 
 			// if any properties require a unique build environment, return true
 			return propNamesThatRequireUnique.Count > 0;
+		}
+
+		/// <summary>
+		/// Formats the properties that require a unique build environment for display, one per line
+		/// </summary>
+		/// <param name="propNamesThatRequireUnique">Properties returned by <see cref="RequiresUniqueEnvironment"/></param>
+		/// <returns>Readable list of the properties, with the target value and the base value they differ from</returns>
+		public static string FormatUniqueEnvironmentProperties(IReadOnlyDictionary<string, UniqueBuildEnvironmentValue> propNamesThatRequireUnique)
+		{
+			return String.Join('\n', propNamesThatRequireUnique.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"\t{x.Key}: {x.Value}"));
+		}
+
+		/// <summary>
+		/// Serializes the value of every member compared by <see cref="RequiresUniqueEnvironment"/>, grouped by the object declaring it
+		/// </summary>
+		/// <returns>Indented json describing the state of every unique build environment property</returns>
+		public string ExportUniqueBuildEnvironmentPropertiesToJson()
+		{
+			// Sorted ordinally so the output is stable to diff
+			SortedDictionary<string, object?> state = new(StringComparer.Ordinal);
+			foreach (object configurableObject in GetConfigurableObjects())
+			{
+				Type objectType = configurableObject.GetType();
+
+				SortedDictionary<string, object?> values = new(StringComparer.Ordinal);
+				foreach ((string name, Func<object, object?> getValue) in GetSharedEnvironmentMembers(objectType))
+				{
+					values[name] = RulesValue.ToJson(getValue(configurableObject));
+				}
+
+				if (values.Count > 0)
+				{
+					state[objectType.Name] = values;
+				}
+			}
+			return JsonSerializer.Serialize(state, s_uniqueBuildEnvironmentJsonOptions);
+		}
+
+		static readonly JsonSerializerOptions s_uniqueBuildEnvironmentJsonOptions = new() { WriteIndented = true };
+
+		/// <summary>
+		/// Finds the members of an object whose values must match the base target to use the shared build environment.
+		/// [ApplyWarnings] members are included, as they are inserted into the compile arguments by CppCompileWarnings.
+		/// </summary>
+		static IEnumerable<(string Name, Func<object, object?> GetValue)> GetSharedEnvironmentMembers(Type objectType)
+		{
+			return GetMembersWithAttribute<RequiresUniqueBuildEnvironmentAttribute>(objectType).Concat(GetMembersWithAttribute<ApplyWarningsAttribute>(objectType));
+		}
+
+		/// <summary>
+		/// Finds the members of an object marked with the given attribute, or one derived from it
+		/// </summary>
+		static IEnumerable<(string Name, Func<object, object?> GetValue)> GetMembersWithAttribute<TAttribute>(Type objectType) where TAttribute : Attribute
+		{
+			foreach (FieldInfo field in objectType.GetFields().Where(field => field.GetCustomAttributes<TAttribute>().Any()))
+			{
+				yield return (field.Name, field.GetValue);
+			}
+
+			foreach (PropertyInfo property in objectType.GetProperties().Where(property => property.GetCustomAttributes<TAttribute>().Any()))
+			{
+				yield return (property.Name, property.GetValue);
+			}
 		}
 
 		/// <summary>
@@ -3317,12 +3347,12 @@ namespace UnrealBuildTool
 			// if we didn't set it above, check the properties
 			if (BuildEnvironmentOverride.Value == TargetBuildEnvironment.UniqueIfNeeded)
 			{
-				Dictionary<string, (string?, string?)> propNames = [];
+				Dictionary<string, UniqueBuildEnvironmentValue> propNames = [];
 				string? baseTargetName;
 				if (RequiresUniqueEnvironment(rulesAssembly, arguments, propNames, out baseTargetName))
 				{
-					logger.LogInformation("Setting {Target}'s BuildEnvironment to Unique, because it had changed the values of the propertues [ {Props} ] away from the values specified in {BaseTarget}",
-						Name, String.Join(", ", propNames.Select(x => $"{x.Key}: {x.Value.Item1} != {x.Value.Item2}")), baseTargetName);
+					logger.LogInformation("Setting {Target}'s BuildEnvironment to Unique, because it changed the values of the following properties away from the values specified in {BaseTarget}:\n{Props}",
+						Name, baseTargetName, FormatUniqueEnvironmentProperties(propNames));
 					BuildEnvironment = TargetBuildEnvironment.Unique;
 				}
 				else
@@ -3330,49 +3360,6 @@ namespace UnrealBuildTool
 					BuildEnvironment = TargetBuildEnvironment.Shared;
 				}
 			}
-		}
-
-		static bool CheckValuesMatch(Type valueType, object? thisValue, object? baseValue)
-		{
-			// Check if the fields match, treating lists of strings (eg. definitions) differently to value types.
-			bool bFieldsMatch;
-			if (thisValue == null || baseValue == null)
-			{
-				bFieldsMatch = (thisValue == baseValue);
-			}
-			else if (typeof(IEnumerable<string>).IsAssignableFrom(valueType))
-			{
-				bFieldsMatch = Enumerable.SequenceEqual((IEnumerable<string>)thisValue, (IEnumerable<string>)baseValue);
-			}
-			else if (typeof(IDictionary<string, string>).IsAssignableFrom(valueType))
-			{
-				bFieldsMatch = Enumerable.SequenceEqual((IDictionary<string, string>)thisValue, (IDictionary<string, string>)baseValue);
-			}
-			else
-			{
-				bFieldsMatch = thisValue.Equals(baseValue);
-			}
-
-			return bFieldsMatch;
-		}
-
-		static string ValueAsString(Type valueType, object? value)
-		{
-			if (value == null)
-			{
-				return "null";
-			}
-			else if (typeof(IEnumerable<string>).IsAssignableFrom(valueType))
-			{
-				IEnumerable<string> enumerable = (IEnumerable<string>)value;
-				return String.Join(',', (IEnumerable<string>)value);
-			}
-			else if (typeof(IDictionary<string, string>).IsAssignableFrom(valueType))
-			{
-				IDictionary<string, string> dictionary = (IDictionary<string, string>)value;
-				return String.Join(',', dictionary.Select(x => $"{x.Key}:{x.Value}"));
-			}
-			return value.ToString() ?? String.Empty;
 		}
 
 		/// <summary>
