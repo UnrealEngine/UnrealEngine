@@ -77,49 +77,49 @@ private:
 		FVector& ClosestPoint2,
 		FVector& OutDeltaDir,
 		const FTransform& BoneTransform1,
-		const FRelativeBodyVolumeShape& Shape1,
+		const FRelativeBodyVolumeShape& Sphere1,
 		const FTransform& BoneTransform2,
-		const FRelativeBodyVolumeShape& Shape2);
+		const FRelativeBodyVolumeShape& Sphere2);
 	static double GetClosestPointsWithDelta_SphereBox(
 		FVector& ClosestPoint1,
 		FVector& ClosestPoint2,
 		FVector& OutDeltaDir,
 		const FTransform& BoneTransform1,
-		const FRelativeBodyVolumeShape& Shape1,
+		const FRelativeBodyVolumeShape& Sphere1,
 		const FTransform& BoneTransform2,
-		const FRelativeBodyVolumeShape& Shape2);
+		const FRelativeBodyVolumeShape& Box2);
 	static double GetClosestPointsWithDelta_BoxBox(
 		FVector& ClosestPoint1,
 		FVector& ClosestPoint2,
 		FVector& OutDeltaDir,
 		const FTransform& BoneTransform1,
-		const FRelativeBodyVolumeShape& Shape1,
+		const FRelativeBodyVolumeShape& Box1,
 		const FTransform& BoneTransform2,
-		const FRelativeBodyVolumeShape& Shape2);
+		const FRelativeBodyVolumeShape& Box2);
 	static double GetClosestPointsWithDelta_SphereCapsule(
 		FVector& ClosestPoint1,
 		FVector& ClosestPoint2,
 		FVector& OutDeltaDir,
 		const FTransform& BoneTransform1,
-		const FRelativeBodyVolumeShape& Shape1,
+		const FRelativeBodyVolumeShape& Sphere1,
 		const FTransform& BoneTransform2,
-		const FRelativeBodyVolumeShape& Shape2);
+		const FRelativeBodyVolumeShape& Capsule2);
 	static double GetClosestPointsWithDelta_BoxCapsule(
 		FVector& ClosestPoint1,
 		FVector& ClosestPoint2,
 		FVector& OutDeltaDir,
 		const FTransform& BoneTransform1,
-		const FRelativeBodyVolumeShape& Shape1,
+		const FRelativeBodyVolumeShape& Box1,
 		const FTransform& BoneTransform2,
-		const FRelativeBodyVolumeShape& Shape2);
+		const FRelativeBodyVolumeShape& Capsule2);
 	static double GetClosestPointsWithDelta_CapsuleCapsule(
 		FVector& ClosestPoint1,
 		FVector& ClosestPoint2,
 		FVector& OutDeltaDir,
 		const FTransform& BoneTransform1,
-		const FRelativeBodyVolumeShape& Shape1,
+		const FRelativeBodyVolumeShape& Capsule1,
 		const FTransform& BoneTransform2,
-		const FRelativeBodyVolumeShape& Shape2);
+		const FRelativeBodyVolumeShape& Capsule2);
 	
 	static UE_API double SegmentDistToAABB(
 		const FVector& A1, const FVector& A2,
