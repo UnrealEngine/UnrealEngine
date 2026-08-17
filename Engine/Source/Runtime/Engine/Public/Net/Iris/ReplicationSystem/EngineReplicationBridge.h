@@ -164,6 +164,7 @@ public:
 protected:
 	// UReplicationBridge
 	virtual void OnPreSeamlessTravelGarbageCollect() override;
+	virtual void OnInstanceAttachedToNetRefHandle(FNetRefHandle RefHandle, const UObject* Instance) override;
 
 	// UObjectReplicationBridge
 	virtual void Initialize(UReplicationSystem* ReplicationSystem) override;

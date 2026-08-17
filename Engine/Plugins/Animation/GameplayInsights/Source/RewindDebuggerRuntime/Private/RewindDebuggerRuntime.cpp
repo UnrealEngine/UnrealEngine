@@ -100,7 +100,7 @@ namespace RewindDebugger
 						}
 					}
 
-					// Emit already-assigned replication identities up front rather than waiting for the first periodic sweep of each world.
+					// Identities assigned before the recording started were dropped by the emitter's channel gate, so re-emit them; registration paths only cover later arrivals.
 					FObjectTrace::OutputObjectNetIdsForWorld(*World);
 				}
 			});

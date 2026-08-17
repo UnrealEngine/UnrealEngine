@@ -310,6 +310,12 @@ void UEngineReplicationBridge::OnPreSeamlessTravelGarbageCollect()
 	ensureMsgf(UE::Net::Private::bAlwaysCreateLevelFilteringGroupsForPersistentLevels, TEXT("Seamless travel requires setting cvar net.Iris.AlwaysCreateLevelFilteringGroupsForPersistentLevels to true"));
 }
 
+void UEngineReplicationBridge::OnInstanceAttachedToNetRefHandle(FNetRefHandle RefHandle, const UObject* Instance)
+{
+	// Trace the replication identity the instance is known by, which is what pairs it with its copies on other connections in trace tooling.
+	TRACE_OBJECT_NET_ID(Instance, UE::Net::FNetIDVariant(RefHandle));
+}
+
 UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* Actor)
 {
 	using namespace UE::Net;
@@ -431,9 +437,6 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 
 		return FNetRefHandle::GetInvalid();
 	}
-
-	// Trace the replication identity the actor is known by, which is what pairs it with its copies on other connections in trace tooling.
-	TRACE_OBJECT_NET_ID(Actor, UE::Net::FNetIDVariant(ActorRefHandle));
 
     UE_CLOGF(Actor->bAlwaysRelevant, LogIris, Verbose, "StartReplicatingActor of AlwaysRelevant actor %ls", *PrintObjectFromNetRefHandle(ActorRefHandle));
 

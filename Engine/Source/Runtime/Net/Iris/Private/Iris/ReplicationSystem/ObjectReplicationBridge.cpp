@@ -645,6 +645,22 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::GetReplicatedRefHandle(FNetHand
 	return ObjectData.RefHandle;
 }
 
+void UObjectReplicationBridge::ForEachReplicatedInstance(TFunctionRef<void(FNetRefHandle, const UObject*)> Function) const
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	NetRefHandleManager->GetAssignedInternalIndicesView().ForAllSetBits([this, &Function](uint32 ObjectInternalIndex)
+		{
+			// IsValid rather than a null check: an instance destroyed without notifying the replication system stays in this array until PruneStaleObjects runs.
+			const UObject* Instance = NetRefHandleManager->GetReplicatedObjectInstance(ObjectInternalIndex);
+			if (IsValid(Instance))
+			{
+				Function(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ObjectInternalIndex), Instance);
+			}
+		});
+}
+
 bool UObjectReplicationBridge::IsNetRefHandlePreRegistered(FNetRefHandle Handle)
 {
 	return ObjectReferenceCache->IsNetRefHandlePreRegistered(Handle);

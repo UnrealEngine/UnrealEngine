@@ -222,15 +222,6 @@ static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType
 					<< RecordingInfo.ElapsedTime(Subsystem->ElapsedTime)
 					<< RecordingInfo.FrameIndex(Subsystem->FrameIndex)
 					<< RecordingInfo.RecordingIndex(Subsystem->RecordingIndex);
-
-				// Replication identities registered after a recording started have no event-driven trace on every path, most notably remote Iris instantiation.
-				// A periodic re-sweep bounds how long a new arrival can stay identity-less without paying the per-object walk every frame.
-				constexpr double NetIdSweepPeriodSeconds = 1.0;
-				if (Subsystem->ElapsedTime >= Subsystem->NextNetIdSweepTime)
-				{
-					Subsystem->NextNetIdSweepTime = Subsystem->ElapsedTime + NetIdSweepPeriodSeconds;
-					FObjectTrace::OutputObjectNetIdsForWorld(InWorld);
-				}
 			}
 		}
 	}
@@ -365,7 +356,6 @@ void FObjectTrace::ResetWorldElapsedTime(const UWorld* World)
 	if (UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 	{
 		WorldSubsystem->ElapsedTime = 0;
-		WorldSubsystem->NextNetIdSweepTime = 0;
 	}
 }
 
@@ -669,7 +659,7 @@ void FObjectTrace::OutputObjectNetId(const UObject* InObject, const UE::Net::FNe
 		return;
 	}
 
-	// Callers re-emit freely (the periodic world sweep revisits every replicated object), so already-traced pairs are dropped here.
+	// Callers re-emit freely (the recording-start snapshot revisits every replicated object), so already-traced pairs are dropped here.
 	const uint64 ObjectId = GetObjectId(InObject);
 	if (!AddObjectNetIdToTracedSet(ObjectId, PackedNetId))
 	{
@@ -685,7 +675,7 @@ void FObjectTrace::OutputObjectNetId(const UObject* InObject, const UE::Net::FNe
 
 void FObjectTrace::OutputObjectNetIdsForWorld(const UWorld* InWorld)
 {
-	// Checked up front, as OutputWorld does: the walks below visit the whole guid cache and every actor in the world.
+	// Checked up front, as OutputWorld does: the walks below visit the whole guid cache and every replicated instance.
 	const bool bChannelEnabled = UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InWorld == nullptr || CANNOT_TRACE_OBJECT(InWorld))
 	{
@@ -715,22 +705,10 @@ void FObjectTrace::OutputObjectNetIdsForWorld(const UWorld* InWorld)
 	const UReplicationSystem* const ReplicationSystem = NetDriver->GetReplicationSystem();
 	if (const UObjectReplicationBridge* const Bridge = ReplicationSystem != nullptr ? ReplicationSystem->GetReplicationBridge() : nullptr)
 	{
-		// IrisCore exposes no public enumeration of its replicated instances, so ask from the actor side instead.
-		// Actor-level identities are all the pairing consumer reads; components and other subobjects reach it through their owning actor.
-		for (const ULevel* Level : InWorld->GetLevels())
-		{
-			for (AActor* Actor : Level->Actors)
+		Bridge->ForEachReplicatedInstance([](UE::Net::FNetRefHandle RefHandle, const UObject* Instance)
 			{
-				if (IsValid(Actor))
-				{
-					const UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Actor);
-					if (RefHandle.IsValid())
-					{
-						TRACE_OBJECT_NET_ID(Actor, UE::Net::FNetIDVariant(RefHandle));
-					}
-				}
-			}
-		}
+				TRACE_OBJECT_NET_ID(Instance, UE::Net::FNetIDVariant(RefHandle));
+			});
 	}
 #endif // UE_WITH_IRIS
 }

@@ -17,7 +17,7 @@ class UObjectTraceWorldSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 	UObjectTraceWorldSubsystem()
-		: FrameIndex(0), RecordingIndex(0), ElapsedTime(0.0), NextNetIdSweepTime(0.0)
+		: FrameIndex(0), RecordingIndex(0), ElapsedTime(0.0)
 	{}
 
 #if !OBJECT_TRACE_ENABLED
@@ -34,8 +34,6 @@ public:
 	uint16 RecordingIndex;
 	/** Elapsed time since recording started  (or since start of game if RewindDebugger didn't start the trace) */
 	double ElapsedTime;
-	/** ElapsedTime at which the world's replication identities are next re-swept into the trace */
-	double NextNetIdSweepTime;
 };
 
 class UClass;
@@ -154,8 +152,8 @@ struct FObjectTrace
 	ENGINE_API static void OutputObjectNetId(const UObject* InObject, const UE::Net::FNetIDVariant& InNetId);
 
 	/**
-	 * Emits the replication identities currently assigned in a world, so identities registered before a recording started or between sweeps still reach the trace.
-	 * Recording start calls this up front and the world tick re-runs it periodically.
+	 * Emits the replication identities currently assigned in a world, so identities registered before a recording started still reach the trace.
+	 * Recording start calls this up front; identities assigned after that are traced from the replication systems' registration paths.
 	 * Only the world's own net driver is walked: an object known only to a beacon or demo driver is not picked up.
 	 */
 	ENGINE_API static void OutputObjectNetIdsForWorld(const UWorld* InWorld);

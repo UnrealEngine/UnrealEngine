@@ -252,6 +252,8 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 		FReplicationInstanceOperationsInternal::BindInstanceProtocol(NetHandle, InstanceProtocol, NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).Protocol);
 		ForceNetUpdate(ReplicationSystemId, InternalReplicationIndex);
 	}
+
+	OnInstanceAttachedToNetRefHandle(RefHandle, Instance);
 }
 
 void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::FInternalNetRefIndex InternalObjectIndex, bool bUnBindInstanceProtocol)

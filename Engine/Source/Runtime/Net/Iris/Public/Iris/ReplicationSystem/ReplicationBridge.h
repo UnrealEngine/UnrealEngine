@@ -190,6 +190,9 @@ protected:
 	/** Update world locations in FWorldLocations for objects that support it. */
 	virtual void UpdateInstancesWorldLocation() {}
 
+	/** Invoked when an object instance is attached to a NetRefHandle, on the authority when it begins replication and on the remote end when it is instantiated. */
+	virtual void OnInstanceAttachedToNetRefHandle(FNetRefHandle RefHandle, const UObject* Instance) {}
+
 	// Remote interface, invoked from Replication code during serialization
 	
 	/**

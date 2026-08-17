@@ -20,6 +20,8 @@
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 
+#include "Templates/Function.h"
+
 #include "ObjectReplicationBridge.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIrisFilterConfig, Log, All);
@@ -135,6 +137,13 @@ public:
 
 	/** Get NetRefHandle from a NetHandle. */
 	IRISCORE_API FNetRefHandle GetReplicatedRefHandle(FNetHandle Handle) const;
+
+	/**
+	 * Invoke Function on every object instance currently attached to a replicated handle.
+	 * Instances destroyed without notifying the replication system are skipped until PruneStaleObjects reclaims them.
+	 * Walks the whole assigned-handle range, so it suits snapshot-style consumers rather than per-frame queries.
+	 */
+	IRISCORE_API void ForEachReplicatedInstance(TFunctionRef<void(FNetRefHandle, const UObject*)> Function) const;
 
 	/** Try to resolve UObject from NetObjectReference, this function tries to resolve the object by loading if necessary. */
 	IRISCORE_API UObject* ResolveObjectReference(const UE::Net::FNetObjectReference& ObjectRef, const UE::Net::FNetObjectResolveContext& ResolveContext);
