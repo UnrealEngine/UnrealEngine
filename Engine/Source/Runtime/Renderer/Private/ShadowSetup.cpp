@@ -2462,26 +2462,25 @@ void FProjectedShadowInfo::AddCachedMeshDrawCommands_AnyThread(
 
 FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(FViewInfo& CurrentView, const FBoxSphereBounds& Bounds, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 ForcedLOD) const
 {
-	const int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
-	const FPersistentPrimitiveIndex PersistentPrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+	const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
 
 	// must match logic in FProjectedShadowInfo::ModifyViewForShadow(...)
 	const float ShadowLODDistanceFactor = GetLODDistanceFactor();
 	const bool bNeedsIndependentLODMask = ShadowLODDistanceFactor != 1.0f
 		// Must always trigger the culling calculations for this case as they compute both the LOD mask and culling result.
-		|| (SceneCullingRendererCullingQuery && SceneCullingRendererCullingQuery->HasCullingInfo(PrimitiveId));
+		|| (SceneCullingRendererCullingQuery && SceneCullingRendererCullingQuery->HasCullingInfo(ScenePrimitiveId));
 
-	FLODMask ShadowLODToRender = CurrentView.PrimitivesLODMask[PersistentPrimitiveId];
+	FLODMask ShadowLODToRender = CurrentView.PrimitivesLODMask[ScenePrimitiveId];
 	// calculate it it's not set OR if LOD is overridden
 	if (ForcedLOD > -1 || !ShadowLODToRender.IsValid() || bNeedsIndependentLODMask)
 	{
 		const float LODScale = ShadowLODDistanceFactor * CurrentView.LODDistanceFactor * GetCachedScalabilityCVars().StaticMeshLODDistanceScale;
-		ShadowLODToRender = ComputePrimitiveMeshLODs(CurrentView, ForcedLOD, LODScale, PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo, PrimitiveId, Bounds, SceneCullingRendererCullingQuery);
+		ShadowLODToRender = ComputePrimitiveMeshLODs(CurrentView, ForcedLOD, LODScale, PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds, SceneCullingRendererCullingQuery);
 
 		// TODO: support caching when ShadowLODDistanceFactorEnabled (cascades of the same type (regular/far) could reuse results)
 		if (!bNeedsIndependentLODMask)
 		{
-			CurrentView.PrimitivesLODMask[PersistentPrimitiveId] = ShadowLODToRender;
+			CurrentView.PrimitivesLODMask[ScenePrimitiveId] = ShadowLODToRender;
 		}
 	}
 
@@ -6285,6 +6284,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 			.Read(Scene->PrimitiveData.PrimitiveBounds)
 			.Read(Scene->PrimitiveData.PrimitiveFlagsCompact);
 
+		Scene->GetExtension<FSceneCulling>().DeclareCullingInfoReadAccess(SceneDataParams);
 		Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().DeclareReadAccess(SceneDataParams);
 
 		if (TaskData->bUseOctreeForShadowCulling)

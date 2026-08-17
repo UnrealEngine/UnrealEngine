@@ -2705,6 +2705,7 @@ FSceneCulling::FSceneCulling(FScene& InScene)
 	, CellBlockDataBuffer(16, TEXT("SceneCulling.CellBlockData"))
 	, ExplicitChunkBoundsBuffer(16, TEXT("SceneCulling.ExplicitChunkBounds"))
 	, ExplicitChunkCellIdsBuffer(16, TEXT("SceneCulling.ExplicitChunkBounds"))
+	, CPUCullingInfos(InScene.PrimitiveData)
 {
 }
 
@@ -2771,18 +2772,17 @@ void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 	if (SceneCulling.bHierarchicalCPUCullingEnabled)
 	{
 		// TODO, run async?
-		bool bWasAnyRemoved = false;
-		for (FPersistentPrimitiveIndex Id : ChangeSet.RemovedPrimitiveIds)
-		{
-			bWasAnyRemoved = SceneCulling.CPUCullingInfos.Remove(Id) || bWasAnyRemoved;
+		auto& PrimitiveData = SceneCulling.Scene.PrimitiveData;
+		auto Filter = PrimitiveData.MakeFilter()
+			.OnlyDeleted()
+			.All(SceneCulling.CPUCullingInfos);
 
-		}
-		if (bWasAnyRemoved)
+		if (PrimitiveData.GetIdView(Filter).AreAnyValid())
 		{
-			// Reset to trigger recompute
+			// Reset to trigger recompute if any was removed
 			SceneCulling.MaxHashGroupVisibilityWord = -1;
 			SceneCulling.MaxHashGroupLODOffset = -1;
-		}	
+		}
 	}
 
 	// TODO:
@@ -2826,67 +2826,72 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 	LLM_SCOPE_BYTAG(SceneCulling);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FSceneCulling_PostSceneUpdate);
 
-	auto AddOrUpdateHierarchicalCPUCUlling = [&](FPersistentPrimitiveIndex PersistentPrimitiveId, FPrimitiveSceneInfo* PrimitiveSceneInfo, auto& InstanceDatas) -> bool
-	{
-		const auto& InstanceData = InstanceDatas[PersistentPrimitiveId];
-		if (InstanceData.GetHeader().Flags.bHasCompressedSpatialHash && PrimitiveSceneInfo->GpuLodInstanceRadius > 0.0f && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
-		{
-			// Note: this causes stall, can we move precomputed ref to Header?
-			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceData.GetDataBuffers();
-			if (TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable())
-			{
-				const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
-				FPrimitiveCullingInfo* PrimitiveCullingInfo = SceneCulling.CPUCullingInfos.FindOrAdd(PersistentPrimitiveId, FPrimitiveCullingInfo{});
-
-				// Maintain reference to avoid keep Hashes alive
-				PrimitiveCullingInfo->InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
-				PrimitiveCullingInfo->NumItems = Hashes.Num();
-				PrimitiveCullingInfo->HashGroupVisibilityOffset = -1;
-				PrimitiveCullingInfo->PersistentPrimitiveId = PersistentPrimitiveId;
-				PrimitiveCullingInfo->Items = PrimitiveCullingInfo->InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
-					
-				FVector2f MinMaxDrawDistance;
-				if (PrimitiveSceneInfo->Proxy->GetInstanceDrawDistanceMinMax(MinMaxDrawDistance))
-				{
-					PrimitiveCullingInfo->MaxInstanceDrawDistance = MinMaxDrawDistance.Y;
-				}
-					
-				SceneCulling.MaxHashGroupVisibilityWord = -1;
-				SceneCulling.MaxHashGroupLODOffset = -1;
-
-				return true;
-			}
-		}
-		return false;
-	};
-
 	auto& PrimitiveData = SceneCulling.Scene.PrimitiveData;
 	// Note: we rely on FGlobalComponentRecreateRenderStateContext to re-add everything on cvar toggle.
 	SceneCulling.bHierarchicalCPUCullingEnabled = UseHierarchicalCPUCulling();
-	
+
 	if (SceneCulling.bHierarchicalCPUCullingEnabled)
 	{
+		auto CPUCullingInfosRW = SceneCulling.CPUCullingInfos.GetWriteView();
+		auto InstanceDatas = PrimitiveData.InstanceData.GetReadView();
+		auto PrimitiveFlagsCompact = PrimitiveData.PrimitiveFlagsCompact.GetReadView();
+		auto PrimitiveSceneInfos = PrimitiveData.SceneInfos.GetReadView();
+
+		auto AddOrUpdateHierarchicalCPUCUlling = [&](FPersistentPrimitiveIndex PersistentPrimitiveId) -> bool
+		{
+			const auto& InstanceData = InstanceDatas[PersistentPrimitiveId];
+			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[PersistentPrimitiveId];
+
+			// TODO: move GpuLodInstanceRadius to SceneData
+			if (InstanceData.GetHeader().Flags.bHasCompressedSpatialHash && PrimitiveSceneInfo->GpuLodInstanceRadius > 0.0f)
+			{
+				// Note: this causes stall, can we move precomputed ref to Header?
+				const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceData.GetDataBuffers();
+				if (TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable())
+				{
+					const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
+					FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfosRW[PersistentPrimitiveId];
+
+					// Maintain reference to avoid keep Hashes alive
+					PrimitiveCullingInfo.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
+					PrimitiveCullingInfo.NumItems = Hashes.Num();
+					PrimitiveCullingInfo.HashGroupVisibilityOffset = -1;
+					PrimitiveCullingInfo.Items = PrimitiveCullingInfo.InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
+
+					// TODO: move this data to SceneData
+					FVector2f MinMaxDrawDistance;
+					if (PrimitiveSceneInfo->Proxy->GetInstanceDrawDistanceMinMax(MinMaxDrawDistance))
+					{
+						PrimitiveCullingInfo.MaxInstanceDrawDistance = MinMaxDrawDistance.Y;
+					}
+
+					SceneCulling.MaxHashGroupVisibilityWord = -1;
+					SceneCulling.MaxHashGroupLODOffset = -1;
+
+					return true;
+				}
+			}
+			return false;
+		};
+
 		auto Filter = PrimitiveData.MakeFilter()
 			.Dirty(PrimitiveData.InstanceData);
 
-		auto InstanceDatas = PrimitiveData.InstanceData.GetReadView();
 		// TODO, run async?
 		for (FPersistentPrimitiveIndex PersistentPrimitiveId : PrimitiveData.GetIdView(Filter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneCulling.Scene.GetPrimitiveSceneInfo(PersistentPrimitiveId);
-
 			bool bWasAddedOrUpdated = false;
-			if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+			if (!PrimitiveFlagsCompact[PersistentPrimitiveId].bIsNaniteMesh)
 			{
-				bWasAddedOrUpdated = AddOrUpdateHierarchicalCPUCUlling(PersistentPrimitiveId, PrimitiveSceneInfo, InstanceDatas);
-				// It was an update, but it no longer is a valid (e.g., spatial hashes were removed)
-				if (!bWasAddedOrUpdated && !PrimitiveData.DirtyState.IsAdded(PersistentPrimitiveId))
+				bWasAddedOrUpdated = AddOrUpdateHierarchicalCPUCUlling(PersistentPrimitiveId);
+				// It was an update, but it no longer is a valid (e.g., spatial hashes were removed). Sparse entries cannot be removed individually, so reset in place.
+				if (!bWasAddedOrUpdated && CPUCullingInfosRW.Contains(PersistentPrimitiveId))
 				{
-					SceneCulling.CPUCullingInfos.Remove(PersistentPrimitiveId);
+					CPUCullingInfosRW[PersistentPrimitiveId] = FPrimitiveCullingInfo{};
 				}
 			}
 			// Make sure we're not leaving any that are not supposed to have an entry in the map
-			check(bWasAddedOrUpdated || !SceneCulling.CPUCullingInfos.Find(PersistentPrimitiveId));
+			check(bWasAddedOrUpdated || !SceneCulling.GetCullingInfo(PersistentPrimitiveId));
 		}
 
 		// Something has changed wrt the allocation of the bits in the bit vector, recompute the offsets as needed
@@ -2894,9 +2899,12 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 		{
 			uint32 Offset = 0u;
 			uint32 LODOffset = 0u;
-			for (auto& CPUCullingInfoItem : SceneCulling.CPUCullingInfos)
+			auto OffsetFilter = PrimitiveData.MakeFilter()
+				.All(SceneCulling.CPUCullingInfos);
+
+			for (FPersistentPrimitiveIndex PersistentPrimitiveId : PrimitiveData.GetIdView(OffsetFilter))
 			{
-				FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfoItem.Value;
+				FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfosRW[PersistentPrimitiveId];
 				PrimitiveCullingInfo.HashGroupVisibilityOffset = Offset;
 				PrimitiveCullingInfo.HashGroupLODOffset = LODOffset;
 				Offset += PrimitiveCullingInfo.GetNumWords();
@@ -2911,8 +2919,13 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 		// reset everything when it is turned off.
 		SceneCulling.MaxHashGroupVisibilityWord = -1;
 		SceneCulling.MaxHashGroupLODOffset = -1;
-		SceneCulling.CPUCullingInfos.Empty();
-		SceneCulling.bHierarchicalCPUCullingEnabled = false;
+
+		// TODO: Make data arrays toggleable and turn off here.
+		auto CPUCullingInfosRW = SceneCulling.CPUCullingInfos.GetWriteView();
+		for (FPrimitiveCullingInfo& PrimitiveCullingInfo : CPUCullingInfosRW)
+		{
+			PrimitiveCullingInfo = FPrimitiveCullingInfo{};
+		}
 	}
 
 	if (!SceneCulling.ActiveUpdaterImplementation.IsValid())

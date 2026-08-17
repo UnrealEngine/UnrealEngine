@@ -1578,14 +1578,14 @@ void FRelevancePacket::Finalize()
 	}
 }
 
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveIndex, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
 {
 	const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
 	// Always perform this first, since it will also calculate culling results that are needed for rendering (not just LOD selection).
 	TOptional<FLODMask> InstanceLODMask;
 	if (SceneCullingQuery)
 	{
-		InstanceLODMask = SceneCullingQuery->ComputeCulling(PrimitiveIndex, Bounds, View, ViewForcedLODLevel, DesiredLODLevel, ViewLODScale);
+		InstanceLODMask = SceneCullingQuery->ComputeCulling(ScenePrimitiveId, Bounds, View, ViewForcedLODLevel, DesiredLODLevel, ViewLODScale);
 	}
 
 	check(DesiredLODLevel.LOD >= 0);
@@ -1724,7 +1724,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			const FPrimitiveBounds& Bounds = ScenePrimitiveBounds[ScenePrimitiveId];
 			const bool bIsPrimitiveDistanceCullFading = View.PrimitiveFadeUniformBufferMap[ScenePrimitiveId];
 
-			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, PrimitiveSceneProxy, PrimitiveSceneInfo, PrimitiveSceneInfo->GetIndex(), Bounds.BoxSphereBounds, SceneCullingQuery);
+			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, PrimitiveSceneProxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds.BoxSphereBounds, SceneCullingQuery);
 			PrimitivesLODMask.AddPrim(FRelevancePacket::FPrimitiveLODMask(ScenePrimitiveId, LODToRender));
 
 			const bool bIsHLODFading = HLODState ? HLODState->IsNodeFading(ScenePrimitiveId) : false;

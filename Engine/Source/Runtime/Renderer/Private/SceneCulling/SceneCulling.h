@@ -199,7 +199,6 @@ public:
 		uint32 HashGroupLODOffset = 0u;
 		uint32 NumItems = 0u;
 		float MaxInstanceDrawDistance = -1.0f;
-		FPersistentPrimitiveIndex PersistentPrimitiveId;
 		TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable;
 	public:
 		friend class FSceneCulling;
@@ -212,11 +211,26 @@ public:
 
 	/**
 	 * Scene culling info for a given primitive for CPU-side culling.
+	 * Null if the primitive has none (not allocated, or no items).
 	 */
-	FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+	const FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex) const
 	{
-		return CPUCullingInfos.Find(PersistentPrimitiveIndex);			
+		if (CPUCullingInfos.Contains(PersistentPrimitiveIndex))
+		{
+			const FPrimitiveCullingInfo& CullingInfo = CPUCullingInfos[PersistentPrimitiveIndex];
+			if (CullingInfo.NumItems > 0u)
+			{
+				return &CullingInfo;
+			}
+		}
+		return nullptr;
 	}
+
+	SceneData::FParameters& DeclareCullingInfoReadAccess(SceneData::FParameters& Params) const
+	{
+		return Params.Read(CPUCullingInfos);
+	}
+
 private:
 
 	// Returns the number of bits required to store the state for all hierarchical culling ranges.
@@ -412,5 +426,5 @@ private:
 	// Used to allocate ranges of bits for the cpu-side instance culling state.
 	int32 MaxHashGroupVisibilityWord = -1;
 	int32 MaxHashGroupLODOffset = -1;
-	Experimental::TRobinHoodHashMap<FPersistentPrimitiveIndex, FPrimitiveCullingInfo> CPUCullingInfos;
+	FScenePrimitiveData::TDataArraySparse<FPrimitiveCullingInfo> CPUCullingInfos;
 };

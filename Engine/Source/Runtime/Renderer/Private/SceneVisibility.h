@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PersistentPrimitiveIndex.h"
 #include "SceneManagement.h"
 #include "SceneRendererInterface.h"
 #include "StaticMeshBatch.h"
@@ -97,4 +98,4 @@ inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& B
 /**
  * Compute the static mesh LODs for a primitive.
  */
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveIndex, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);

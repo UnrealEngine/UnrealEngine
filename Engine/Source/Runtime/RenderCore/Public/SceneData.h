@@ -2722,7 +2722,18 @@ public:
 		TChunkBitMask<SceneRenderingAllocator> IterChunkMask;
 		bool bIsEmptySet = false;
 
-		bool AreAnyValid() const { return !bIsEmptySet; }
+		/**
+		 * True iff iterating this view would yield at least one id.
+		 */
+		bool AreAnyValid() const
+		{
+			if (bIsEmptySet)
+			{
+				return false;
+			}
+			const FIterator FirstValid(*this);
+			return static_cast<bool>(FirstValid);
+		}
 
 		/**
 		 * Upper bound on the number of IDs this view will yield. Counted in units of 64 items.
@@ -2877,9 +2888,9 @@ public:
 
 			SCENE_DATA_FORCEINLINE FIterator(const TFilteredIdView& InView, bool bIsTheEnd = false)
 				: View(InView)
-				, SummaryIt(InView.IterChunkMask, /*bIsEnd*/ bIsTheEnd || !InView.AreAnyValid())
+				, SummaryIt(InView.IterChunkMask, /*bIsEnd*/ bIsTheEnd || InView.bIsEmptySet)
 			{
-				if (bIsTheEnd || !InView.AreAnyValid())
+				if (bIsTheEnd || InView.bIsEmptySet)
 				{
 					ChunkIndex  = InView.IterChunkMask.NumChunks() * FChunkBitMask::BitsPerWord;
 					CurrentBits = 0ULL;

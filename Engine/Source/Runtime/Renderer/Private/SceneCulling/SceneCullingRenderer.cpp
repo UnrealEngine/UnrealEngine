@@ -48,21 +48,6 @@ void FSceneCullingRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
 		{
 			PrimaryCullingQueries.Add(CreateHierarchicalCullingQuery(FCullingVolume(View.GetCullingFrustum())));
 		}
-
-		// Mark all primitives (using the compact ID so we don't have to translate before looking up in the culling loop).
-		FScene& Scene = SceneCulling.Scene;
-		PrimitivesWithHierachicalCullingInfoMap.SetNum(Scene.GetNumPrimitives(), false);
-
-		for (const auto& InfoItem : SceneCulling.CPUCullingInfos)
-		{
-			FPersistentPrimitiveIndex PersistentPrimitiveIndex = InfoItem.Key;
-
-			int32 Index = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
-			if (Scene.IsValidPackedPrimitiveIndex(Index) && !InfoItem.Value.Items.IsEmpty())
-			{
-				PrimitivesWithHierachicalCullingInfoMap[Index] = true;
-			}
-		}
 	}
 }
 
@@ -367,11 +352,10 @@ FSceneInstanceCullingQuery::FSceneInstanceCullingQuery(FSceneCullingRenderer& In
 {
 }
 
-TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(int32 ScenePrimitiveIndex, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
+TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
 {
-	const FScene& Scene = SceneCullingRenderer.SceneCulling.Scene;
-	check(Scene.IsValidPackedPrimitiveIndex(ScenePrimitiveIndex));
-	if (!SceneCullingRenderer.PrimitivesWithHierachicalCullingInfoMap[ScenePrimitiveIndex])
+	const FSceneCulling::FPrimitiveCullingInfo* CullingInfoPtr = GetCullingInfo(ScenePrimitiveId);
+	if (CullingInfoPtr == nullptr)
 	{
 		return TOptional<FLODMask>{};
 	}
@@ -383,15 +367,14 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 	const float ScreenMultipleForLOD = FMath::Max(ProjMatrix.M[0][0], ProjMatrix.M[1][1]) / LODScale;
 	const FVector ViewOriginForLOD = LODView.ViewMatrices.GetViewOrigin();
 
-	const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.PrimitiveData.SceneInfos[Scene.GetPersistentPrimitiveIndex(ScenePrimitiveIndex)];
+	const FScene& Scene = SceneCullingRenderer.SceneCulling.Scene;
+	const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.PrimitiveData.SceneInfos[ScenePrimitiveId];
 	const float InstanceSphereRadius = PrimitiveSceneInfo->GpuLodInstanceRadius;
 	
 	// This is guaranteed by the setup, there should never be a culling info set up for a primitive without instance radius.
 	check(InstanceSphereRadius > 0.0f);
 
 	// Run per-cell frustum + distance culling: populates HashGroupVisibilityMask and HashGroupMinMaxFootprints.
-	const FSceneCulling::FPrimitiveCullingInfo* CullingInfoPtr = GetCullingInfo(PrimitiveSceneInfo->GetPersistentIndex());
-	check(CullingInfoPtr != nullptr);
 	const FSceneCulling::FPrimitiveCullingInfo& CullingInfo = *CullingInfoPtr;
 	check(!CullingInfo.Items.IsEmpty());
 
@@ -551,7 +534,7 @@ FSceneCullingRendererHierarchicalCullingQuery::FSceneCullingRendererHierarchical
 	HashGroupMinMaxFootprints.SetNum(SceneCullingRenderer.SceneCulling.GetMaxHashGroupLODOffset());
 }
 
-const FSceneCulling::FPrimitiveCullingInfo* FSceneCullingRendererHierarchicalCullingQuery::GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+const FSceneCulling::FPrimitiveCullingInfo* FSceneCullingRendererHierarchicalCullingQuery::GetCullingInfo(FPersistentPrimitiveIndex ScenePrimitiveId) const
 {
-	return SceneCullingRenderer.SceneCulling.GetCullingInfo(PersistentPrimitiveIndex);
+	return SceneCullingRenderer.SceneCulling.GetCullingInfo(ScenePrimitiveId);
 }

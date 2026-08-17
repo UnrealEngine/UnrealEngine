@@ -106,8 +106,6 @@ private:
 	FRDGBuffer* UsedChunkIdMaskRDG = nullptr;
 
 	TArray<FSceneCullingRendererHierarchicalCullingQuery*, TInlineAllocator<4, SceneRenderingAllocator>> PrimaryCullingQueries;
-	// Bit map using non-persistent primitive index to determine if a primitive has any culling data.
-	TBitArray<SceneRenderingAllocator> PrimitivesWithHierachicalCullingInfoMap;
 	bool bIsHierarchicalCPUCullingActive = false;
 	bool bUseExplicitBounds = false;
 };
@@ -220,12 +218,11 @@ public:
 	/**
 	 * returns true if the primitive has per instance culling info & therefore requires culling to be run for each view (including shadow views).
 	 */
-	bool HasCullingInfo(int32 ScenePrimitiveIndex) const { return SceneCullingRenderer.PrimitivesWithHierachicalCullingInfoMap[ScenePrimitiveIndex]; }
+	bool HasCullingInfo(FPersistentPrimitiveIndex ScenePrimitiveId) const { return GetCullingInfo(ScenePrimitiveId) != nullptr; }
 
 	/**
-	 * 
 	 */
-	const FSceneCulling::FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex);
+	const FSceneCulling::FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex ScenePrimitiveId) const;
 
 	bool IsVisible(const FSceneCulling::FPrimitiveCullingInfo& PrimitiveCullingInfo, int32 SubIndex) const
 	{ 
@@ -246,7 +243,7 @@ public:
 	 * Returns a set valid FLODMask with the tight LOD range otherwise.
 	 * Thread safe in the case that no two threads call with the same primitive.
 	 */
-	TOptional<FLODMask> ComputeCulling(int32 ScenePrimitiveIndex, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
+	TOptional<FLODMask> ComputeCulling(FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
 
 private:
 	FSceneCullingRenderer& SceneCullingRenderer;
