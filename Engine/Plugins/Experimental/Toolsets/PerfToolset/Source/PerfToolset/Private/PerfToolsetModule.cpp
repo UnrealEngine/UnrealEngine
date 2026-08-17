@@ -14,15 +14,23 @@ class FPerfToolsetModule : public IModuleInterface
 	void StartupModule()
 	{
 		UToolsetRegistry::RegisterToolsetClass(UCsvProfilerToolset::StaticClass());
+#if STATS
 		UToolsetRegistry::RegisterToolsetClass(UStatsToolset::StaticClass());
+#endif
+#if WITH_PROFILEGPU
 		UToolsetRegistry::RegisterToolsetClass(UGpuProfilerToolset::StaticClass());
+#endif
 		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("PerfToolset"));
 	}
 
 	void ShutdownModule()
 	{
+#if WITH_PROFILEGPU
 		UToolsetRegistry::UnregisterToolsetClass(UGpuProfilerToolset::StaticClass());
+#endif
+#if STATS
 		UToolsetRegistry::UnregisterToolsetClass(UStatsToolset::StaticClass());
+#endif
 		UToolsetRegistry::UnregisterToolsetClass(UCsvProfilerToolset::StaticClass());
 	}
 };
