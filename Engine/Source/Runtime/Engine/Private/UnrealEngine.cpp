@@ -587,6 +587,12 @@ static FAutoConsoleVariableRef CVarVerifyLoadMapWorldCleanup_TraceMode(
 	ECVF_Default
 );
 
+TAutoConsoleVariable<int32> CVarGameMessageStartY(
+	TEXT("Debug.GameMessageStartY"),
+	-1,
+	TEXT("Override debug message Y position in game worlds; no override if < 0")
+);
+
 #if !UE_BUILD_SHIPPING
 TAutoConsoleVariable<bool> CVarCsvAlwaysShowFrameCount(
 	TEXT("csv.AlwaysShowFrameCount"),
@@ -13205,7 +13211,8 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 	const int32 FPSXOffset	= (FPlatformProperties::SupportsWindowedMode() ? 110 : 250);
 	const int32 StatsXOffset = 100;// FPlatformProperties::SupportsWindowedMode() ? 4 : 100;
 
-	static const int32 MessageStartY = GIsEditor ? 45 : 100; // Account for safe frame
+	const int32 MessageStartYOverride = World->IsGameWorld() ? CVarGameMessageStartY.GetValueOnGameThread() : -1;
+	const int32 MessageStartY = MessageStartYOverride >= 0 ? MessageStartYOverride : (GIsEditor ? 45 : 100); // Account for safe frame
 	int32 MessageY = MessageStartY;
 
 	const FVector2D FontScale(1, 1);
