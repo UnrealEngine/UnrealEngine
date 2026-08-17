@@ -2264,7 +2264,10 @@ namespace Jupiter.Controllers
 					{
 						Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
 						Response.StatusCode = 200;
-						await Response.Body.WriteAsync(responseObject.ToByteArray());
+						foreach (ReadOnlyMemory<byte> segment in responseObject.GetSegments())
+						{
+							await Response.Body.WriteAsync(segment);
+						}
 						return new EmptyResult();
 					}
 				case MediaTypeNames.Application.Json:
@@ -2453,12 +2456,14 @@ namespace Jupiter.Controllers
 						Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
 						Response.StatusCode = 200;
 
-						byte[] payload = responseObject.ToByteArray();
-
 						using (TelemetrySpan writeScope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write"))
 						{
-							writeScope.SetAttribute("response-length", payload.Length);
-							await Response.Body.WriteAsync(payload);
+							writeScope.SetAttribute("response-length", responseObject.GetSize());
+
+							foreach (ReadOnlyMemory<byte> segment in responseObject.GetSegments())
+							{
+								await Response.Body.WriteAsync(segment);
+							}
 						}
 						return new EmptyResult();
 					}
