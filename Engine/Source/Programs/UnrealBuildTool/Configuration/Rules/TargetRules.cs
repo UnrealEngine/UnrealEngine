@@ -1900,7 +1900,6 @@ namespace UnrealBuildTool
 		/// If true, creates an additional console application. Hack for Windows, where it's not possible to conditionally inherit a parent's console Window depending on how
 		/// the application is invoked; you have to link the same executable with a different subsystem setting.
 		/// </summary>
-		[RequiresUniqueBuildEnvironment]
 		public bool bBuildAdditionalConsoleApp
 		{
 			get => bBuildAdditionalConsoleAppOverride ?? (Type == TargetType.Editor);
