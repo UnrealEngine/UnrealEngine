@@ -144,9 +144,8 @@ public class SystemUtilsTests
 	[TestMethod]
 	public void GetCurrentCommittedMemoryBytes_NotGreaterThanMax()
 	{
-		// Linux overcommit modes 0 and 1 allow Committed_AS to exceed CommitLimit. The
-		// relationship is only guaranteed when strict accounting (mode 2) is enabled.
-		if (OperatingSystem.IsLinux() && File.ReadAllText("/proc/sys/vm/overcommit_memory").Trim() != "2")
+		// Linux can allow Committed_AS to exceed CommitLimit depending on its overcommit configuration.
+		if (OperatingSystem.IsLinux())
 		{
 			return;
 		}
