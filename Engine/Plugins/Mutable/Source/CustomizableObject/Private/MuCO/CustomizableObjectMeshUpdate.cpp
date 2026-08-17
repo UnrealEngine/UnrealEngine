@@ -81,17 +81,6 @@ void FCustomizableObjectMeshStreamIn::Abort()
 
 		// At this point task synchronization might hold the number of pending requests.
 		TaskSynchronization.Set(0);
-
-		// UpdateContext is reset once the meshes have been converted. When set, the constructor guarantees
-		// both the mesh context and its system, which keeps the latter alive for us to reach its task graph.
-		if (MutableTaskId != FMutableTaskGraph::INVALID_ID && UpdateContext)
-		{
-			if (TSharedPtr<FMutableTaskGraph> TaskGraph = UpdateContext->MeshContext->System->GetTaskGraph())
-			{
-				// Cancel task if not launched yet.
-				TaskGraph->CancelMutableThreadTaskLowPriority(MutableTaskId);
-			}
-		}
 	}
 	else
 	{
@@ -270,25 +259,11 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 
 	TaskSynchronization.Increment();
 
-	if (CVarEnableParallelUpdates.GetValueOnAnyThread())
+	TaskGraph->AddMeshStreamingTask(TEXT("Mutable_MeshUpdate"), 
+	[SharedUpdateContext = UpdateContext, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
 	{
-		TaskGraph->AddMeshStreamingTask(
-			TEXT("Mutable_MeshUpdate"),
-			[SharedUpdateContext = UpdateContext, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
-			{
-				impl::Task_Mutable_UpdateMesh(SharedUpdateContext, RefThis);
-			});
-	}
-	else
-	{
-		MutableTaskId = TaskGraph->AddMutableThreadTaskLowPriority(
-			TEXT("Mutable_MeshUpdate"),
-			[SharedUpdateContext = UpdateContext, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
-			{
-				impl::Task_Mutable_UpdateMesh(SharedUpdateContext, RefThis);
-			});
-	}
-
+		impl::Task_Mutable_UpdateMesh(SharedUpdateContext, RefThis);
+	});
 	
 	if (IsCancelled() && TaskSynchronization.GetValue() > 0)
 	{

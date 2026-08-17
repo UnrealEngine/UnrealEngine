@@ -351,10 +351,7 @@ public:
 	
 	/** Whether the mesh to generate should support Mesh LOD streaming or not. */
 	uint8 bStreamMeshLODs : 1 = false;
-
-	/** true if the Update has blocked Low Priority Tasks from launching. */
-	uint8 bLowPriorityTasksBlocked : 1 = false;
-
+	
 	/** Add to the high priority queue or not */
 	uint8 bIsHighPriority : 1 = false;
 	

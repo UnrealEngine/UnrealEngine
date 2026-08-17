@@ -601,9 +601,6 @@ void UCustomizableObjectSystem::BeginDestroy()
 		FTSTicker::RemoveTicker(Private->TickWarningsDelegateHandle);
 #endif // !UE_SERVER
 		
-		// Stop accepting new work, then drain whatever is already in flight.
-		Private->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(false, false);
-
 		// Detach MutableTaskGraph from the FSystem to prevent scheduling more work. 
 		if (Private->MutableSystem)
 		{
@@ -823,21 +820,6 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	
 	Context->UpdateCallback.ExecuteIfBound(ContextPublic);
 	Context->UpdateNativeCallback.Broadcast(ContextPublic);
-	
-	if (CVarFixLowPriorityTasksOverlap.GetValueOnGameThread())
-	{
-		if (SystemPrivate && Context->bLowPriorityTasksBlocked)
-		{
-			SystemPrivate->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, false);
-		}
-	}
-	else
-	{
-		if (SystemPrivate)
-		{
-			SystemPrivate->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, false);
-		}
-	}
 	
 	if (Context->StartUpdateTime != 0.0) // Update started.
 	{
@@ -2456,8 +2438,6 @@ namespace impl
 			const bool bFreeCache = true;
 			MutableSystem->EndUpdate(LiveInstance.ToSharedRef(), bClearRoms, bFreeCache);
 		}
-		
-		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, true);
 	}
 	
 	
@@ -2635,7 +2615,7 @@ namespace impl
 		//-------------------------------------------------------------
 		SystemPrivate->MutableTaskGraph->AddGameThreadTask(
 			TEXT("Task_Game_Callbacks"),
-			[OperationData](float RemainingTime)
+			[OperationData]()
 			{
 				Task_Game_Callbacks(OperationData);
 			});
@@ -2794,10 +2774,7 @@ namespace impl
 			// Prepare streaming for the current customizable object
 			check(SystemPrivate->Streamer != nullptr);
 			SystemPrivate->Streamer->PrepareStreamingForObject(Operation->Object.Get());			
-
-			Operation->bLowPriorityTasksBlocked = true;
-			SystemPrivate->MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(false, false);
-
+			
 			const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = SystemPrivate->MutableSystem;
 			
 			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(&ModelResources.PassthroughObjects);
@@ -2880,7 +2857,7 @@ namespace impl
 						[
 							Event, 
 							SkeletalMesh = TStrongObjectPtr(SkeletalMesh)
-						](float) mutable
+						]() mutable
 						{
 							FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh.Get() });
 							Event.Trigger();
@@ -2996,7 +2973,7 @@ namespace impl
 		//-------------------------------------------------------------
 		SystemPrivate->MutableTaskGraph->AddGameThreadTask(
 		TEXT("Task_Game_ConvertResources"),
-		[Operation](float RemainingTime)
+		[Operation]()
 		{
 			Task_Game_ConvertResources(Operation);
 		},
@@ -3091,10 +3068,6 @@ void UCustomizableObjectSystemPrivate::MainTick(const bool bBlocking)
 
 	if (IsEngineExitRequested())
 	{	
-		// TODO BEGIN. Remove once UE-281921  
-		MutableTaskGraph->AllowLaunchingMutableTaskLowPriority(true, false);
-		// TODO END
-
 		return;
 	}
 	
@@ -3720,7 +3693,7 @@ void UCustomizableObjectSystemPrivate::StartUpdate(const TSharedRef<FUpdateConte
 
 	MutableTaskGraph->AddGameThreadTask(
 		TEXT("Task_Game_StartUpdate"),
-		[Context](float RemainingTime)
+		[Context]()
 		{
 			impl::Task_Game_StartUpdate(Context);
 		},

@@ -554,12 +554,11 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 			UE::Tasks::FTaskEvent SkeletalMeshCompilationFinishedEvent{TEXT("SkeletalMeshCompilationFinishedEvent")};
 
 			UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph->
-			AddStandaloneGameThreadTask(TEXT("FinishSkeletalMeshCompilationGameThreadTask"),
+			AddGameThreadTask(TEXT("FinishSkeletalMeshCompilationGameThreadTask"),
 			[
-				StrongObject, 
 				SkeletalMesh,
 				SkeletalMeshCompilationFinishedEvent
-			](float) mutable
+			]() mutable
 			{
 				MUTABLE_EDITOR_CPUPROFILER_SCOPE(GetLoadedObjectAsync::FinishSkeletalMeshCompilationFastPath)
 				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });	
@@ -584,8 +583,8 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 	UE::Tasks::FTask ReadyMeshEvent = LoadCompletedEvent;
 
 	FMutableTaskGraph& MutableTaskGraph = *UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
-	MutableTaskGraph.AddStandaloneGameThreadTask(TEXT("LoadObjectGameThreadTask"),
-		[Result, LoadCompletedEvent, Id, Path = SoftObject->ToSoftObjectPath()](float) mutable
+	MutableTaskGraph.AddGameThreadTask(TEXT("LoadObjectGameThreadTask"),
+		[Result, LoadCompletedEvent, Id, Path = SoftObject->ToSoftObjectPath()]() mutable
 		{
 			const TSharedRef<FMutableStreamableManager>& StreamableManager = 
 					UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->StreamableManager;
@@ -628,11 +627,11 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 		UE::Tasks::FTaskEvent ObjectCompilationFinishedEvent{ TEXT("ObjectCompilationFinished") };
 
 		ReadyMeshEvent = ObjectCompilationFinishedEvent;
-		MutableTaskGraph.AddStandaloneGameThreadTask(TEXT("FinishObjectCompilationGameThread"),
+		MutableTaskGraph.AddGameThreadTask(TEXT("FinishObjectCompilationGameThread"),
 		[
 			Result, 
 			ObjectCompilationFinishedEvent
-		](float) mutable
+		]() mutable
 		{
 			MUTABLE_EDITOR_CPUPROFILER_SCOPE(GetLoadedObjectAsync::FinishSkeletalMeshCompilation)
 

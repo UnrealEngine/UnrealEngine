@@ -93,8 +93,6 @@ struct FMutableImageOperationData
 
 	TArray<FMutableMipUpdateLevel> Levels;
 
-	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
-
 	using FPrefetchArray = TArray<uint8, UE::Mutable::Private::FDefaultMemoryTrackingAllocator<UE::Mutable::Private::MemoryCounters::FPrefetchMemoryCounter>>;
 	FPrefetchArray AllocatedMemory;
 
