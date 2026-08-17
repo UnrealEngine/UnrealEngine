@@ -424,7 +424,10 @@ struct FMaterialLWCData
 	FWSVector3 PrevWorldCameraOrigin;
 };
 
-/** 
+// Material cache ABuffer types must precede FMaterialPixelParameters, which may declare an ABuffer field (MIR translator).
+%{material_cache_types}
+
+/**
  * Parameters needed by pixel shader material inputs, related to Geometry.
  * These are independent of vertex factory.
  */
@@ -650,8 +653,6 @@ struct FMaterialPixelParameters
 
 %{material_pixel_parameter_decls}
 };
-
-%{material_cache_types}
 
 /**
  * Compile out calls to StoreTexCoordScale if we're not doing texcoord scale analysis

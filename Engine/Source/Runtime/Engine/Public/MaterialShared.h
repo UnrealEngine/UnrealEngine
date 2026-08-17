@@ -474,6 +474,9 @@ public:
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
+// Defined in MaterialCache/MaterialCacheAttribute.h. Forward-declared here for FindOrAddMaterialCacheTagStack.
+struct FMaterialCacheTagLayout;
+
 /**
 * Represents the evaluation of a material parameter directly to a word offset in the preshader uniform buffer.
 * A UniformParameterEvaluation avoids the overhead of executing an entire preshader when all it does is 
@@ -779,6 +782,10 @@ public:
 	{
 		VTStacks[Index].ShaderFrequencyMask |= Mask;
 	}
+	void AddMaterialCacheTagStackShaderFrequencyMask(int32 Index, EShaderFrequencyMask Mask)
+	{
+		MaterialCacheTagStacks[Index].ShaderFrequencyMask |= Mask;
+	}
 	void AddTextureCollectionShaderFrequencyMask(int32 Index, EShaderFrequencyMask Mask)
 	{
 		UniformTextureCollectionParameters[Index].ShaderFrequencyMask |= Mask;
@@ -836,7 +843,13 @@ public:
 	uint32 GetTemporaryBufferSize() const { return UniformPreshaderData.Preshader2TemporarySize; }
 	
 	TConstArrayView<FMaterialCacheTagStack> GetMaterialCacheTagStacks() const { return MaterialCacheTagStacks; }
-	
+
+#if WITH_EDITOR
+	// Finds the material cache tag stack matching Layout.Guid, or appends a new one, returning its stack index.
+	// Editor-only: mutates MaterialCacheTagStacks during translation. Mirrors FHLSLMaterialTranslator::FindOrAddMaterialTagStack.
+	ENGINE_API int32 FindOrAddMaterialCacheTagStack(FMaterialCacheTagLayout const& Layout);
+#endif
+
 	TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const { return VTStacks; }
 	const FMaterialVirtualTextureStack& GetVTStack(int32 Index) const { return VTStacks[Index]; }
 	int32 AddVTStack(int32 InPreallocatedStackTextureIndex);

@@ -28,12 +28,14 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(RuntimeVirtualTexture)
 		CASE(AdaptiveRuntimeVirtualTexture)
 		CASE(MeshPaintVirtualTexture)
+		CASE(MaterialCacheVirtualTexture)
 		CASE(SparseVolumeTexture)
 		CASE(TextureCollection)
 		CASE(ParameterCollection)
 		CASE(SubstrateData)
 		CASE(ToonProfileId)
 		CASE(VTPageTableResult)
+		CASE(MaterialCacheABuffer)
 		default: UE_MIR_UNREACHABLE();
 	}
 	
@@ -274,6 +276,13 @@ FType FType::MakeMeshPaintVirtualTexture()
 	return Type;
 }
 
+FType FType::MakeMaterialCacheVirtualTexture()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::MaterialCacheVirtualTexture;
+	return Type;
+}
+
 FType FType::MakeSparseVolumeTexture()
 {
 	FType Type{};
@@ -309,6 +318,14 @@ FType FType::MakeVTPageTableResult()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::VTPageTableResult;
+	return Type;
+}
+
+FType FType::MakeMaterialCacheABuffer(int32 StackIndex)
+{
+	FType Type{};
+	Type.Kind = ETypeKind::MaterialCacheABuffer;
+	Type.MaterialCacheABufferStackIndex = StackIndex;
 	return Type;
 }
 
@@ -359,6 +376,16 @@ FString FType::GetSpelling() const
 	else if (const UMaterialAggregate* MatAggregate = AsAggregate())
 	{
 		return MatAggregate->GetName();
+	}
+	else if (IsMaterialCacheABuffer())
+	{
+		return FString::Printf(TEXT("FMaterialCacheABuffer_%d"), MaterialCacheABufferStackIndex);
+	}
+	else if (IsMaterialCacheVirtualTexture())
+	{
+		// A material cache VT binding lowers to a per-primitive tag descriptor entry. If the binding is materialized to
+		// a local, it must be typed with the concrete HLSL struct rather than the abstract kind name.
+		return FString(TEXT("FMaterialCacheTagEntry"));
 	}
 
 	return TypeKindToString(Kind);
@@ -440,6 +467,8 @@ bool FType::operator==(FType Other) const
 			return Primitive == Other.Primitive;
 		case ETypeKind::Aggregate: 
 			return Aggregate == Other.Aggregate;
+		case ETypeKind::MaterialCacheABuffer: 
+			return MaterialCacheABufferStackIndex == Other.MaterialCacheABufferStackIndex;
 		default: return true;
 	}
 }
@@ -461,6 +490,10 @@ uint32 GetTypeHash(const FType& T)
 	else if (T.Kind == ETypeKind::Aggregate)
 	{
 		Hash = HashCombine(Hash, ::GetTypeHash(T.Aggregate));
+	}
+	else if (T.Kind == ETypeKind::MaterialCacheABuffer)
+	{
+		Hash = HashCombine(Hash, ::GetTypeHash(T.MaterialCacheABufferStackIndex));
 	}
 	return Hash;
 }

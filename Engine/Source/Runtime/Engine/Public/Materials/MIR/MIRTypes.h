@@ -33,12 +33,14 @@ enum class ETypeKind : uint8
 	RuntimeVirtualTexture,			// A non-adaptive runtime virtual texture object (URuntimeVirtualTexture).
 	AdaptiveRuntimeVirtualTexture,	// An adaptive runtime virtual texture object (URuntimeVirtualTexture with bAdaptive=true).
 	MeshPaintVirtualTexture,		// A mesh-paint virtual texture object (sampled via Scene.MeshPaint).
+	MaterialCacheVirtualTexture,	// A material cache virtual texture object (sampled via a per-primitive tag descriptor table).
 	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
 	TextureCollection,				// A texture collection object (UTextureCollection).
 	ToonProfileId,					// A toon profile ID. Used for uniform parameter binding Toon profile index as float.
 	ParameterCollection,			// Material parameter collection object.
 	SubstrateData,					// Substrate-specific data structure.
 	VTPageTableResult,				// A virtual texture page table lookup result.
+	MaterialCacheABuffer,			// An opaque per-tag material cache attribute set (lowers to FMaterialCacheABuffer_<N>); carries the tag stack index.
 };
 
 // Returns the string representation of a ETypeKind.
@@ -232,6 +234,9 @@ struct FType
 	// Returns the MeshPaintVirtualTexture object type.
 	UE_API static FType MakeMeshPaintVirtualTexture();
 
+	// Returns the MaterialCacheVirtualTexture object type.
+	UE_API static FType MakeMaterialCacheVirtualTexture();
+
 	// Returns the SparseVolumeTexture object type.
 	UE_API static FType MakeSparseVolumeTexture();
 
@@ -246,6 +251,9 @@ struct FType
 	
 	// Returns the VTPageTableResult object type.
 	UE_API static FType MakeVTPageTableResult();
+
+	// Returns the MaterialCacheABuffer type for the given material cache tag stack index. Lowers to FMaterialCacheABuffer_<StackIndex>.
+	UE_API static FType MakeMaterialCacheABuffer(int32 StackIndex);
 
 	// Returns the this type name spelling (e.g. float4x4).
 	UE_API FString GetSpelling() const;
@@ -316,8 +324,11 @@ struct FType
 	// Returns whether this type is a MeshPaintVirtualTexture object.
 	bool IsMeshPaintVirtualTexture() const { return Kind == ETypeKind::MeshPaintVirtualTexture; }
 
-	// Returns whether this type is any virtual texture variant (asset VT, RVT, adaptive RVT, mesh-paint VT).
-	bool IsAnyVirtualTexture() const { return IsVirtualTexture() || IsRuntimeVirtualTexture() || IsMeshPaintVirtualTexture(); }
+	// Returns whether this type is a MaterialCacheVirtualTexture object.
+	bool IsMaterialCacheVirtualTexture() const { return Kind == ETypeKind::MaterialCacheVirtualTexture; }
+
+	// Returns whether this type is any virtual texture variant (asset VT, RVT, adaptive RVT, mesh-paint VT, material-cache VT).
+	bool IsAnyVirtualTexture() const { return IsVirtualTexture() || IsRuntimeVirtualTexture() || IsMeshPaintVirtualTexture() || IsMaterialCacheVirtualTexture(); }
 
 	// Returns whether this type is a SparseVolumeTexture object.
 	bool IsSparseVolumeTexture() const { return Kind == ETypeKind::SparseVolumeTexture; }
@@ -330,6 +341,12 @@ struct FType
 
 	// Returns whether this type is a VTPageTableResult object.
 	bool IsVTPageTableResult() const { return Kind == ETypeKind::VTPageTableResult; }
+
+	// Returns whether this type is a MaterialCacheABuffer (opaque per-tag attribute set).
+	bool IsMaterialCacheABuffer() const { return Kind == ETypeKind::MaterialCacheABuffer; }
+
+	// Returns the material cache tag stack index this ABuffer type belongs to. Asserts this is a MaterialCacheABuffer.
+	int32 GetMaterialCacheABufferStackIndex() const { check(IsMaterialCacheABuffer()); return MaterialCacheABufferStackIndex; }
 
 	// Returns the primitive type information. It asserts that this type is primitive.
 	FPrimitive GetPrimitive() const { check(Is(ETypeKind::Primitive)); return Primitive; }
@@ -365,6 +382,9 @@ private:
 
 		// Pointer to the material aggregate.
 		const UMaterialAggregate* Aggregate;
+
+		// Material cache tag stack index. Valid only when Kind == MaterialCacheABuffer.
+		int32 MaterialCacheABufferStackIndex;
 	};
 
 	// Identifies the high-level kind of this type.

@@ -48,6 +48,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureFromCollection: return TEXT("TextureFromCollection");
 		case VK_IndirectVTFromCollection: return TEXT("IndirectVTFromCollection");
 		case VK_TextureCollectionCount: return TEXT("TextureCollectionCount");
+		case VK_MaterialCacheTextureBinding: return TEXT("MaterialCacheTextureBinding");
 		case VK_Extern: return TEXT("Extern");
 		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
 		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
@@ -154,6 +155,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureFromCollection: return sizeof(FTextureFromCollection);
 		case VK_IndirectVTFromCollection: return sizeof(FIndirectVTFromCollection);
 		case VK_TextureCollectionCount: return sizeof(FTextureCollectionCount);
+		case VK_MaterialCacheTextureBinding: return sizeof(FMaterialCacheTextureBinding);
 		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
 		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
@@ -273,6 +275,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FIndirectVTFromCollection*>(this);
 			return { &This->Collection, FIndirectVTFromCollection::NumStaticUses };
+		}
+
+		case VK_MaterialCacheTextureBinding:
+		{
+			auto This = static_cast<const FMaterialCacheTextureBinding*>(this);
+			return { &This->TextureUniform, FMaterialCacheTextureBinding::NumStaticUses };
 		}
 
 		case VK_TextureCollectionCount:
@@ -801,6 +809,10 @@ const FTextureUniform* FValue::GetTextureUniform() const
 	if (const FSideEffect* SideEffect = As<FSideEffect>())
 	{
 		return SideEffect->PassthroughValue->GetTextureUniform();
+	}
+	if (const FMaterialCacheTextureBinding* Binding = As<FMaterialCacheTextureBinding>())
+	{
+		return Binding->TextureUniform->GetTextureUniform();
 	}
 	return nullptr;
 }

@@ -383,6 +383,25 @@ FString FUniformExpressionSet::GetSummaryString() const
 		);
 }
 
+#if WITH_EDITOR
+int32 FUniformExpressionSet::FindOrAddMaterialCacheTagStack(FMaterialCacheTagLayout const& Layout)
+{
+	for (int32 i = 0; i < MaterialCacheTagStacks.Num(); i++)
+	{
+		if (MaterialCacheTagStacks[i].TagGuid == Layout.Guid)
+		{
+			return i;
+		}
+	}
+
+	const int32 StackIndex = MaterialCacheTagStacks.Num();
+	FMaterialCacheTagStack& TagStack = MaterialCacheTagStacks.Emplace_GetRef();
+	TagStack.TagGuid = Layout.Guid;
+	TagStack.ShaderFrequencyMask = 0;
+	return StackIndex;
+}
+#endif // WITH_EDITOR
+
 void FUniformExpressionSet::SetParameterCollections(TConstArrayView<const UMaterialParameterCollection*> InCollections)
 {
 	ParameterCollections.Empty(InCollections.Num());

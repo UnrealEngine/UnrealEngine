@@ -101,6 +101,7 @@ enum EValueKind
 	VK_TextureFromCollection,
 	VK_IndirectVTFromCollection,
 	VK_TextureCollectionCount,
+	VK_MaterialCacheTextureBinding,
 	VK_Extern,
 	VK_SubstrateDefaultSlab,
 	VK_SubstrateSlab,
@@ -504,10 +505,11 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 	FScriptName Name; // Is FMinimalName ok too?
 
 	// The texture-like UObject this uniform binds. Concrete class depends on Type:
-	//   Type.IsTexture()                  -> UTexture*
-	//   Type.IsVirtualTexture()           -> UTexture* (with bVirtualTextureStreaming=true)
-	//   Type.IsRuntimeVirtualTexture()    -> URuntimeVirtualTexture* (does not extend UTexture)
-	//   Type.IsSparseVolumeTexture()      -> USparseVolumeTexture* (does not extend UTexture)
+	//   Type.IsTexture()                     -> UTexture*
+	//   Type.IsVirtualTexture()              -> UTexture* (with bVirtualTextureStreaming=true)
+	//   Type.IsRuntimeVirtualTexture()       -> URuntimeVirtualTexture* (does not extend UTexture)
+	//   Type.IsSparseVolumeTexture()         -> USparseVolumeTexture* (does not extend UTexture)
+	//   Type.IsMaterialCacheVirtualTexture() -> may be null; canonical identity is the tag layout Guid (FMaterialCacheTagLayout), not this object.
 	UObject* Texture;
 
 	// The sampler type associated to this texture object.
@@ -523,13 +525,23 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 	int32 Analysis_TextureReferenceIndex;
 
 	// Index of this uniform in the uniform expression set generated during analysis.
+	// When Type.IsMaterialCacheVirtualTexture(), this instead holds the material cache tag stack index
+	// (the slot in FUniformExpressionSet::MaterialCacheTagStacks), not a texture-parameter index.
 	int16 Analysis_UniformIndex;
 
 	// VT stack layer index baked by the asset. Meaningful only when Type.IsRuntimeVirtualTexture().
+	// When Type.IsMaterialCacheVirtualTexture(), this holds the material cache layer index within the tag layout.
 	int16 VTLayerIndex;
 
 	// VT page-table index baked by the asset, paired with VTLayerIndex. Meaningful only when Type.IsRuntimeVirtualTexture().
+	// Unused when Type.IsMaterialCacheVirtualTexture() (the per-primitive descriptor table supplies the page table).
 	uint16 VTPageTableIndex;
+
+	// Material cache tag stack index, valid only for MaterialCacheVirtualTexture (stored in Analysis_UniformIndex).
+	int32 GetMaterialCacheTagStackIndex() const { check(Type.IsMaterialCacheVirtualTexture()); return Analysis_UniformIndex; }
+
+	// Material cache layer index within the tag layout, valid only for MaterialCacheVirtualTexture (stored in VTLayerIndex).
+	int32 GetMaterialCacheLayerIndex() const { check(Type.IsMaterialCacheVirtualTexture()); return VTLayerIndex; }
 };
 
 // A UTextureCollection uniform value. The Type is always ETypeKind::TextureCollection. Virtual
@@ -1158,6 +1170,22 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 
 	// Determines whether adaptive or regular VT page table loads will be emitted.
 	bool IsAdaptive() const { return TextureUniform && TextureUniform->Type.IsAdaptiveRuntimeVirtualTexture(); }
+};
+
+// Binds a material cache virtual texture to a specific primitive's per-tag descriptor for sampling.
+//
+// The result is typed MaterialCacheVirtualTexture and is consumed by Em.TextureSample like any other virtual
+// texture. It lowers to the descriptor lookup expression
+//   <UB>.MaterialCacheTagBuffer_<TagStackIndex>[GetMaterialCacheTagOffset(GetPrimitiveData(<PrimitiveId>))]
+// where the tag stack index is taken from TextureUniform (an FTextureUniform of MaterialCacheVirtualTexture kind).
+// When PrimitiveId is null, the lowering substitutes the implicit Parameters.PrimitiveId.
+struct FMaterialCacheTextureBinding : TInstruction<VK_MaterialCacheTextureBinding, 2>
+{
+	// The source FTextureUniform value (Type.IsMaterialCacheVirtualTexture()) carrying the tag stack and layer indices.
+	FValue* TextureUniform;
+
+	// Optional. The primitive whose material cache is sampled. Null means the currently shaded primitive (Parameters.PrimitiveId).
+	FValue* PrimitiveId;
 };
 
 // Resolves a member texture from a non-virtual UTextureCollection at runtime. The instruction's Type encodes

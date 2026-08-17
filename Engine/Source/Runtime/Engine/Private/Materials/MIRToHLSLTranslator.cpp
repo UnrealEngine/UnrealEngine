@@ -16,6 +16,8 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRInternal.h"
+#include "Materials/MIR/MIRMaterialCache.h"
+#include "MaterialCache/MaterialCacheAttribute.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -324,6 +326,8 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 			case MIR::ETypeKind::TextureCollection: Printer << TEXTVIEW("FResourceCollection"); break;
 			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
 			case MIR::ETypeKind::VTPageTableResult: Printer << TEXTVIEW("VTPageTableResult"); break;
+			case MIR::ETypeKind::MaterialCacheVirtualTexture: Printer << TEXTVIEW("FMaterialCacheTagEntry"); break;
+			case MIR::ETypeKind::MaterialCacheABuffer: Printer << TEXTVIEW("FMaterialCacheABuffer_") << Type.GetMaterialCacheABufferStackIndex(); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
@@ -612,6 +616,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_TextureFromCollection: LowerTextureFromCollection(static_cast<const MIR::FTextureFromCollection*>(Instr)); break;
 			case MIR::VK_IndirectVTFromCollection: LowerIndirectVTFromCollection(static_cast<const MIR::FIndirectVTFromCollection*>(Instr)); break;
+			case MIR::VK_MaterialCacheTextureBinding: LowerMaterialCacheTextureBinding(static_cast<const MIR::FMaterialCacheTextureBinding*>(Instr)); break;
 			case MIR::VK_TextureCollectionCount: LowerTextureCollectionCount(static_cast<const MIR::FTextureCollectionCount*>(Instr)); break;
 			case MIR::VK_Extern: LowerExtern(static_cast<const MIR::FExtern*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
@@ -964,6 +969,25 @@ struct FEntryPointCodeGen
 		Printer << TEXTVIEW("LoadIndirectVirtualTexture(") << LowerValue(Indirect->Collection) << TEXTVIEW(", GetIndirectVirtualTextureUniform(");
 		PrintIndirectVTCollectionUniformArgs(TPI);
 		Printer << TEXTVIEW("), ") << LowerValue(Indirect->Index) << TEXT(')');
+	}
+
+	void LowerMaterialCacheTextureBinding(const MIR::FMaterialCacheTextureBinding* Binding)
+	{
+		// Per-primitive tag descriptor lookup, producing the FMaterialCacheTagEntry for this tag stack:
+		//   <UB>.MaterialCacheTagBuffer_<T>[GetMaterialCacheTagOffset(GetPrimitiveData(<Prim or Parameters.PrimitiveId>))]
+		const MIR::FTextureUniform* CacheUniform = Binding->TextureUniform->As<MIR::FTextureUniform>();
+		const int32 T = CacheUniform->GetMaterialCacheTagStackIndex();
+
+		Printer << GetMaterialUBName() << TEXTVIEW(".MaterialCacheTagBuffer_") << T << TEXTVIEW("[GetMaterialCacheTagOffset(GetPrimitiveData(");
+		if (Binding->PrimitiveId)
+		{
+			Printer << LowerValue(Binding->PrimitiveId);
+		}
+		else
+		{
+			Printer << TEXTVIEW("Parameters.PrimitiveId");
+		}
+		Printer << TEXTVIEW("))]");
 	}
 
 	void LowerTextureCollectionCount(const MIR::FTextureCollectionCount* Count)
@@ -2084,6 +2108,24 @@ struct FEntryPointCodeGen
 					<< TEXTVIEW("VTUniform_Unpack(Scene.MeshPaint.PackedUniform)");
 				break;
 			}
+			case MIR::ETypeKind::MaterialCacheVirtualTexture:
+			{
+				// One physical texture per (tag, layer): MaterialCacheTagPhysical_<T*MaterialCacheMaxRuntimeLayers + L>.
+				// Each such texture holds a single layer, so the sampled layer index is always 0. The packed uniform
+				// comes from the compact page-table-uniform array (VS-aware via GetMaterialUBName).
+				const MIR::FTextureUniform* CacheUniform = TextureRead->TextureUniform->As<MIR::FMaterialCacheTextureBinding>()->TextureUniform->As<MIR::FTextureUniform>();
+				const int32 T = CacheUniform->GetMaterialCacheTagStackIndex();
+				const int32 L = CacheUniform->GetMaterialCacheLayerIndex();
+				const FStringView UB = GetMaterialUBName();
+
+				Printer << UB << TEXTVIEW(".MaterialCacheTagPhysical_") << (T * (int32)MaterialCacheMaxRuntimeLayers + L)
+					<< TEXTVIEW(", View.SharedBilinearClampedSampler")
+					<< ListSeparator << LowerValue(TextureRead->VTPageTable)
+					<< ListSeparator << 0
+					<< ListSeparator
+					<< TEXTVIEW("VTUniform_Unpack(") << UB << TEXTVIEW(".MaterialCacheTagPageTableUniform[") << T << TEXTVIEW("])");
+				break;
+			}
 			default:
 				UE_MIR_UNREACHABLE();
 		}
@@ -2161,6 +2203,15 @@ struct FEntryPointCodeGen
 			Printer << TEXTVIEW(").PackedPageTableUniform[0], GetIndirectVirtualTextureUniform(");
 			PrintIndirectVTCollectionUniformArgs(TPI);
 			Printer << TEXTVIEW(").PackedPageTableUniform[1])");
+		}
+		else if (const MIR::FMaterialCacheTextureBinding* Binding = VTPageTableRead->TextureUniform->As<MIR::FMaterialCacheTextureBinding>())
+		{
+			// The page table comes from the tag's UB member; the packed uniform is carried per-primitive in the tag
+			// descriptor entry that the binding lowers to (its uint2 PackedUniform field).
+			const int32 T = Binding->TextureUniform->As<MIR::FTextureUniform>()->GetMaterialCacheTagStackIndex();
+
+			Printer << GetMaterialUBName() << TEXTVIEW(".MaterialCacheTagPageTable0_") << T
+				<< ListSeparator << TEXTVIEW("MaterialCacheUnpackPageTableUniform(") << LowerValue(VTPageTableRead->TextureUniform) << TEXTVIEW(".PackedUniform)");
 		}
 		else
 		{
@@ -3594,6 +3645,9 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	OutEnvironment.SetDefine(TEXT("DUAL_SOURCE_COLOR_BLENDING_ENABLED"), Material->IsDualBlendingEnabled() ? 1 : 0);
 	OutEnvironment.SetDefine(TEXT("TEXTURE_SAMPLE_DEBUG"), false);
 
+	// Default materials always get the cache scaffolding even when they do not sample it (matches legacy).
+	OutEnvironment.SetDefine(TEXT("MATERIAL_SAMPLES_CACHE"), Material->SamplesMaterialCache() || Material->IsDefaultMaterial());
+
 	for (int32 VTStackIndex = 0; VTStackIndex < CompilationOutput.UniformExpressionSet.GetVTStacks().Num(); ++VTStackIndex)
 	{
 		const FMaterialVirtualTextureStack& VTStack = CompilationOutput.UniformExpressionSet.GetVTStack(VTStackIndex);
@@ -3634,6 +3688,12 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 				OutEnvironment.SetDefine(
 					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex),
 					TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
+				break;
+			}
+			case MIR::ETypeKind::MaterialCacheVirtualTexture:
+			{
+				// No VIRTUALTEXTURE_PAGETABLE_<N> / _UNIFORM_<N> defines: the page table and packed uniform come from the
+				// per-primitive tag descriptor at lower time (see LowerVTPageTableRead), not from static UB members.
 				break;
 			}
 			default:
@@ -3689,6 +3749,7 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	MIR::MaterialCache::GenerateHLSL(Material, Module, OutShaderParameters);
 	GenerateMaterialAggregatesDeclarations(OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GetShaderCompilerEnvironment(Material, Module, TargetPlatform, OutEnvironment);
 }

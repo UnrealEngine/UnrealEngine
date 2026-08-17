@@ -11,6 +11,7 @@
 #include "MaterialShared.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIR/MIRInternal.h"
+#include "Materials/MIR/MIRMaterialCache.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRModuleGeneration.h"
@@ -1669,6 +1670,65 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* Vi
 	const FType TextureType = VirtualTexture->GetAdaptivePageTable() ? FType::MakeAdaptiveRuntimeVirtualTexture() : FType::MakeRuntimeVirtualTexture();
 
 	return EmitTextureUniformPrototype(*this, Name, VirtualTexture, TextureType, SamplerType, (int16)VTLayerIndex, (uint16)VTPageTableIndex);
+}
+
+int32 FEmitter::MaterialCacheRegisterTagStack(FMaterialCacheTagLayout const& Layout)
+{
+	FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+	const int32 StackIndex = UniformExpressionSet.FindOrAddMaterialCacheTagStack(Layout);
+
+	// StackLayouts shadows MaterialCacheTagStacks so the backend can recover the full layout (which the UES stack, keyed
+	// only by Guid, does not retain). Keep them in lockstep: a brand new stack index equals the pre-add StackLayouts count.
+	FMaterialCacheTranslationData& Data = ModuleUserData().GetOrSetNew<FMaterialCacheTranslationData>();
+	if (StackIndex == Data.StackLayouts.Num())
+	{
+		Data.StackLayouts.Add(Layout);
+	}
+	check(Data.StackLayouts.Num() == UniformExpressionSet.GetMaterialCacheTagStacks().Num());
+
+	return StackIndex;
+}
+
+FValueRef FEmitter::MaterialCacheTextureUniform(FMaterialCacheTagLayout const& Layout, int32 LayerIndex)
+{
+	check(LayerIndex >= 0 && LayerIndex <= INT16_MAX);
+
+	const int32 StackIndex = MaterialCacheRegisterTagStack(Layout);
+
+	// Encode the tag Guid and layer into the uniform name so distinct tags (and layers) produce distinct, non-deduped
+	// FTextureUniform values. This keeps the per-value lookups below unambiguous.
+	const FName Name(*FString::Printf(TEXT("MaterialCache_%s_%d"), *Layout.Guid.ToString(EGuidFormats::Digits), LayerIndex));
+
+	// The legacy descriptor uniform is SAMPLERTYPE_Color; the sample itself (BuildSampleMode) uses SAMPLERTYPE_LinearColor.
+	// There is no backing UObject -- the canonical identity is the tag layout Guid carried in module user data.
+	FValueRef Result = EmitTextureUniformPrototype(*this, Name, /* TextureObject */ nullptr, FType::MakeMaterialCacheVirtualTexture(), SAMPLERTYPE_Color, (int16)LayerIndex, /* VTPageTableIndex */ 0);
+
+	// Stash the resolved stack index (module lifetime). The analyzer copies the stack index onto the value's
+	// Analysis_UniformIndex; we deliberately do not set that here (it participates in the emitter's value dedup key).
+	FMaterialCacheTranslationData& Data = ModuleUserData().GetOrSetNew<FMaterialCacheTranslationData>();
+	Data.UniformStackIndices.Add(Result, StackIndex);
+
+	return Result;
+}
+
+FValueRef FEmitter::MaterialCacheTextureBinding(FValueRef TextureUniform, FValueRef PrimitiveId)
+{
+	// Note: PrimitiveId is optional (null => Parameters.PrimitiveId at lower time), so it is not null/poison checked here.
+	if (IsAnyNull(TextureUniform))
+	{
+		return {};
+	}
+	if (IsAnyPoison(TextureUniform))
+	{
+		return FPoison::Get();
+	}
+
+	check(TextureUniform->Type.IsMaterialCacheVirtualTexture());
+
+	FMaterialCacheTextureBinding Prototype = MakePrototype<FMaterialCacheTextureBinding>(FType::MakeMaterialCacheVirtualTexture());
+	Prototype.TextureUniform = TextureUniform;
+	Prototype.PrimitiveId = PrimitiveId;
+	return EmitPrototype(*this, Prototype);
 }
 
 // For now, only a small subset of opcodes are supported: TextureSize, TexelSize, and RuntimeVirtualTextureUniform.
@@ -4694,7 +4754,9 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 	}
 
 	const bool bIsVirtualTexture = TextureValue->Type.IsAnyVirtualTexture();
-	const bool bForceVirtualTexture = TextureValue->Type.IsMeshPaintVirtualTexture();
+	// MeshPaint and MaterialCache VTs are always sampled as virtual regardless of the UseVirtualTexturing platform flag
+	// (legacy folds bMaterialCache into bVirtualTexture unconditionally).
+	const bool bForceVirtualTexture = TextureValue->Type.IsMeshPaintVirtualTexture() || TextureValue->Type.IsMaterialCacheVirtualTexture();
 	return (bIsVirtualTexture && (UseVirtualTexturing(ShaderPlatform) || bForceVirtualTexture)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
 }
 

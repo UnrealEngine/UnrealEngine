@@ -15,6 +15,7 @@
 #define UE_MIR_CHECKPOINT(Emitter) if (Emitter.IsInvalid()) return
 
 struct FMaterialAggregateAttribute;
+struct FMaterialCacheTagLayout;
 
 namespace MIR {
 
@@ -634,6 +635,25 @@ public:
 	// Overload for runtime virtual textures. Adaptive vs non-adaptive RVT is picked from the URVT's
 	// own GetAdaptivePageTable() flag and surfaces as the MIR Type's ETypeKind.
 	UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = 0);
+
+	// Finds or adds the tag stack for Layout on the compilation output's FUniformExpressionSet and returns its stack
+	// index. Kept parallel to MIR::FMaterialCacheTranslationData::StackLayouts. Registration happens at emit time (not
+	// analysis) because the ABuffer FType spelling (FMaterialCacheABuffer_<N>) and the backend externs both need the
+	// stack index while emitting. Both write and sample nodes call this so a tag with only a writer or only a sampler
+	// still gets a stack.
+	UE_API int32 MaterialCacheRegisterTagStack(FMaterialCacheTagLayout const& Layout);
+
+	// Emits a MaterialCacheVirtualTexture uniform for one layer of a material cache tag. Registers the tag stack (see
+	// MaterialCacheRegisterTagStack, which also stashes the Layout per stack index) and records the value's resolved
+	// stack index in module user data (MIR::FMaterialCacheTranslationData) so analysis can copy it onto the value and
+	// the backend can generate per-tag HLSL. The uniform name encodes the tag Guid and LayerIndex so distinct tags produce distinct
+	// (non-deduped) uniform values. The result has Type=MakeMaterialCacheVirtualTexture().
+	UE_API FValueRef MaterialCacheTextureUniform(FMaterialCacheTagLayout const& Layout, int32 LayerIndex);
+
+	// Binds a material cache texture uniform to a primitive's per-tag descriptor for sampling. PrimitiveId may be null
+	// (defaults to the currently shaded primitive's Parameters.PrimitiveId at lower time). The result is a
+	// MaterialCacheVirtualTexture value consumable by TextureSample like any other virtual texture.
+	UE_API FValueRef MaterialCacheTextureBinding(FValueRef TextureUniform, FValueRef PrimitiveId);
 
 	// Emits a UTextureCollection uniform value. The result has Type=MakeTextureCollection(); virtual vs non-virtual
 	// is captured from the asset and threaded through analysis and lowering. Errors and returns Poison if Texture is null.

@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MIR/MIRMaterialCache.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRDebug.h"
@@ -746,6 +747,15 @@ struct MIR::Internal::FModuleAnalyzer
 		// Distinct texture source values that have reserved a layer on this stack. Used for capacity
 		// checks before layers are actually allocated during texture read analysis.
 		TArray<MIR::FValue const*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>> ReservedTextureSources;
+
+		// Material cache tag stack index (INDEX_NONE for non-material-cache stacks). Distinct tags never share a stack;
+		// the layers of one tag do (they differ only by physical texture, resolved at lowering from the layer index).
+		int32 MaterialCacheTagStackIndex{ INDEX_NONE };
+
+		// Material cache binding primitive (null for non-material-cache stacks and for the implicit shaded primitive).
+		// Two samples of one tag share a per-primitive page table only when they bind the same primitive, so the
+		// primitive joins the match key. The layers of one tag carry the same primitive and still merge.
+		MIR::FValue const* MaterialCachePrimitiveId{};
 	};
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
@@ -830,10 +840,43 @@ struct MIR::Internal::FModuleAnalyzer
 				// MeshPaint has no UB-allocated texture parameter, so no info to populate.
 				break;
 			}
+			case MIR::ETypeKind::MaterialCacheVirtualTexture:
+			{
+				// Like MeshPaint, no UB-allocated per-layer texture parameter -- the per-primitive descriptor supplies the
+				// page table. The tag stack index that keeps distinct tags on distinct VT stacks is resolved in
+				// GetMaterialCacheVTStackTagIndex, not here.
+				break;
+			}
 			default:
 				checkf(false, TEXT("PopulateVTSourceBindingInfo: unsupported source ETypeKind"));
 				break;
 		}
+	}
+
+	// Returns the material cache tag stack index for MaterialCacheVirtualTexture sources, INDEX_NONE for every other
+	// kind. Reads the emit-time registry (module user data) rather than FTextureUniform::Analysis_UniformIndex because
+	// the pre-analysis merge in TryMergeVTPageTableRead calls FindVTStackForPageTableRead before the uniform has been
+	// analyzed.
+	int32 GetMaterialCacheVTStackTagIndex(MIR::FValue const* Source) const
+	{
+		if (Source->Type.GetKind() != MIR::ETypeKind::MaterialCacheVirtualTexture)
+		{
+			return INDEX_NONE;
+		}
+
+		MIR::FTextureUniform const* Uniform = Source->GetTextureUniform();
+		checkf(Uniform, TEXT("MaterialCache VT source must resolve to an FTextureUniform"));
+		return MIR::MaterialCacheGetUniformTagStackIndex(*Module, Uniform);
+	}
+
+	// Returns the primitive a material cache VT source binds, null for every other kind and for the implicit shaded
+	// primitive (Parameters.PrimitiveId). Part of the stack match key: the per-primitive descriptor supplies the page
+	// table, so samples binding different primitives must land on different stacks (mirrors legacy, whose stack key
+	// hashes the page-table-uniform chunk with the primitive override embedded in it).
+	static MIR::FValue const* GetMaterialCacheVTStackPrimitiveId(MIR::FValue const* Source)
+	{
+		MIR::FMaterialCacheTextureBinding const* Binding = Source->As<MIR::FMaterialCacheTextureBinding>();
+		return Binding ? Binding->PrimitiveId : nullptr;
 	}
 
 	// Finds an existing VT stack the given page table read can share, or INDEX_NONE. The match key ignores
@@ -843,6 +886,8 @@ struct MIR::Internal::FModuleAnalyzer
 	int32 FindVTStackForPageTableRead(MIR::FVTPageTableRead const& VTPageTableRead, const int32 PreallocatedStackTextureIndex) const
 	{
 		const MIR::ETypeKind SourceTypeKind = VTPageTableRead.TextureUniform->Type.GetKind();
+		const int32 MaterialCacheTagStackIndex = GetMaterialCacheVTStackTagIndex(VTPageTableRead.TextureUniform);
+		MIR::FValue const* MaterialCachePrimitiveId = GetMaterialCacheVTStackPrimitiveId(VTPageTableRead.TextureUniform);
 
 		// Indirect-VT-from-collection sources carry their own per-collection page-table source and unpacking,
 		// so two such samples can only share a stack if they reference the exact same source value.
@@ -868,7 +913,9 @@ struct MIR::Internal::FModuleAnalyzer
 				VTStack.MipValueMode == VTPageTableRead.MipValueMode &&
 				VTStack.bIsAdaptive == VTPageTableRead.IsAdaptive() &&
 				VTStack.AspectRatio == VTPageTableRead.AspectRatio &&
-				VTStack.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex)
+				VTStack.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex &&
+				VTStack.MaterialCacheTagStackIndex == MaterialCacheTagStackIndex &&
+				VTStack.MaterialCachePrimitiveId == MaterialCachePrimitiveId)
 			{
 				return VTStackIndex;
 			}
@@ -890,6 +937,8 @@ struct MIR::Internal::FModuleAnalyzer
 
 		// Add new VT stack entry
 		FVTStackEntry& VTStack = VTStacks.AddDefaulted_GetRef();
+		VTStack.MaterialCacheTagStackIndex = GetMaterialCacheVTStackTagIndex(VTPageTableRead.TextureUniform);
+		VTStack.MaterialCachePrimitiveId = GetMaterialCacheVTStackPrimitiveId(VTPageTableRead.TextureUniform);
 		VTStack.TexCoord = VTPageTableRead.TexCoord;
 		VTStack.bGenerateFeedback = bGenerateFeedback;
 		VTStack.AddressU = VTPageTableRead.AddressU;
@@ -1094,6 +1143,20 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureUniform_Analyze(MIR::FTextureUniform* TextureUniform)
 	{
+		if (TextureUniform->Type.IsMaterialCacheVirtualTexture())
+		{
+			// No backing UTexture and no UB texture parameter (so we skip the check(AssetTexture) path below). The tag
+			// stack index was assigned at emit time; copy it onto the value here rather than at emit, where it would
+			// participate in -- and corrupt -- the emitter's value dedup key.
+			//
+			// This must precede the referenced-texture resolution below: the uniform is emitted with a null
+			// TextureObject, so that lookup yields INDEX_NONE and its guard would reject every material cache sample.
+			// Analysis_TextureReferenceIndex stays at its emit-time INDEX_NONE, which is correct, there is no
+			// referenced texture for the streaming markup to attribute a sample to.
+			TextureUniform->Analysis_UniformIndex = MIR::MaterialCacheGetUniformTagStackIndex(*Module, TextureUniform);
+			return;
+		}
+
 		const int32 TextureReferenceIndex = GetTextureReferenceIndex(TextureUniform->Texture);
 		TextureUniform->Analysis_TextureReferenceIndex = TextureReferenceIndex;
 
@@ -1324,6 +1387,26 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureUniform_AnalyzeInStage(MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
 	{
+		if (TextureUniform->Type.IsMaterialCacheVirtualTexture())
+		{
+			// There is no UB texture parameter slot, so we do not call AddTextureShaderFrequencyMask. Only the vertex-stage
+			// usage matters -- it drives whether the tag's page-table uniform is included in the compact VS uniform buffer
+			// (ports the legacy VS frequency fixup). Pixel/compute leave the mask at 0 for byte parity of the serialized mask.
+			// The index is INDEX_NONE for a uniform whose tag stack was never registered at emit time, which must not index
+			// MaterialCacheTagStacks. Note the asset-backed path below does not guard its own Analysis_UniformIndex: an
+			// asset-backed uniform always has a UB parameter slot by the time it is analyzed, whereas an unregistered tag
+			// stack is reachable here because MaterialCacheGetUniformTagStackIndex is documented to return INDEX_NONE.
+			const int32 TagStackIndex = TextureUniform->GetMaterialCacheTagStackIndex();
+			if (Stage == MIR::Stage_Vertex && TagStackIndex != INDEX_NONE)
+			{
+				Module->GetCompilationOutput().UniformExpressionSet.AddMaterialCacheTagStackShaderFrequencyMask(
+					TagStackIndex,
+					StageToShaderFrequencyMask(Stage)
+				);
+			}
+			return;
+		}
+
 		if (TextureUniform->Analysis_UniformIndex < 0)
 		{
 			// TextureUniform_Analyze reported an error and never registered this uniform.
