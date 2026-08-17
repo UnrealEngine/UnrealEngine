@@ -1596,6 +1596,21 @@ void FActorReplacementHelper::Finalize(const TMap<UObject*, UObject*>& OldToNewI
 		bool bCanReRun = UBlueprint::IsBlueprintHierarchyErrorFree(NewActor->GetClass());
 		if (NewActor->CurrentTransactionAnnotation.IsValid() && bCanReRun)
 		{
+			// An annotation kept alive by a failed reconstruction (e.g. the Blueprint was in an error
+			// state when the map loaded) may lack cached root component data. RerunConstructionScripts
+			// would then fall back to the live root component for the actor's transform, but a
+			// deferred-construction replacement actor has no root component yet, so it would be
+			// reconstructed at the origin. Seed the annotation with the old actor's transform instead.
+			// The record's attachment fields are deliberately left empty: they must not be restored
+			// by RerunConstructionScripts here, because attach parents/children may themselves be
+			// reinstanced in this batch — ApplyAttachments restores them after old->new remapping.
+			FActorTransactionAnnotationData& AnnotationData = NewActor->CurrentTransactionAnnotation->ActorTransactionAnnotationData;
+			if (!AnnotationData.bRootComponentDataCached && NewActor->GetRootComponent() == nullptr)
+			{
+				AnnotationData.bRootComponentDataCached = true;
+				AnnotationData.RootComponentData.Transform = TargetWorldTransform;
+			}
+
 			NewActor->CurrentTransactionAnnotation->ActorTransactionAnnotationData.ComponentInstanceData.FindAndReplaceInstances(OldToNewInstanceMap);
 			NewActor->RerunConstructionScripts();
 		}
