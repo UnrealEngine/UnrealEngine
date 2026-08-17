@@ -1194,7 +1194,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		{
 			FScene* Scene = MainView.Family->Scene->GetRenderScene();
 
-			// Add a readback real tiem capture irradiance buffer
+			// Add a readback real time capture irradiance buffer
 
 			TSharedPtr<FRHIGPUBufferReadback> AvailableReadback;
 			Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Peek(AvailableReadback);
@@ -1218,6 +1218,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				{
 					check(sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap) <= SizeBytes);
 					memcpy(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap, SrcSkyIrradianceEnvironmentMap, sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap));
+					AvailableReadback->Unlock();
 				}
 			}
 			// else, we keep the last value
