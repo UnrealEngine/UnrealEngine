@@ -18,8 +18,9 @@ bool FUAFDistanceThresholdCondition::TestCondition_Internal(FUAFAssetInstance* I
 {
 	const FVector Resolved = Value.GetValue(Instance);
 	const FVector Compare = CompareValue.GetValue(Instance);
-	const bool bNear = FVector::DistSquared(Resolved, Compare) <= FMath::Square(Tolerance);
-	return ConditionHelpers::ApplyEqualityOperator(Operator, bNear);
+	const double Distance = FVector::Dist(Resolved, Compare);
+	return ConditionHelpers::CompareWithTolerance(Distance, CompareDistance.GetValue(Instance),
+		Tolerance, Operator);
 }
 
 bool FUAFDistanceThresholdCondition::TestCondition(FStateTreeExecutionContext& Context) const
@@ -38,24 +39,44 @@ FText FUAFDistanceThresholdCondition::GetDescription(const FGuid&, FStateTreeDat
 	const IStateTreeBindingLookup&, EStateTreeNodeFormatting Formatting) const
 {
 	const FText ValueText = ConditionHelpers::GetBindableDisplayText(Value, Formatting, /*bRequireBinding=*/ true);
-	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(Operator == EUAFEqualityOperator::NotEqual, Formatting);
+	const FText OperatorText = UE::StateTree::DescHelpers::GetOperatorText(Operator, Formatting);
 
-	// Vector falls back to a compact numeric form; Quat/Transform lack a similarly
-	// short formatter and fall back to the literal "target".
 	FText CompareText = ConditionHelpers::GetBindableDisplayText(CompareValue, Formatting);
 	if (CompareText.IsEmpty())
 	{
 		CompareText = CompareValue.GetConstantValue().ToCompactText();
 	}
 
+	FNumberFormattingOptions Options;
+	Options.MinimumFractionalDigits = 1;
+	Options.MaximumFractionalDigits = 3;
+	const FText DistanceText = ConditionHelpers::GetDoubleDisplayText(CompareDistance, Formatting);
+	const FText ToleranceText = FText::AsNumber(Tolerance, &Options);
+
+	if (Tolerance > 0.0)
+	{
+		const FText ToleranceFormat = (Formatting == EStateTreeNodeFormatting::RichText)
+			? LOCTEXT("DistanceThresholdToleranceRich",
+				"<s>distance</> {Value} <s>to</> {Compare} {Op} {Dist} +/- {Tol}")
+			: LOCTEXT("DistanceThresholdTolerance", "distance {Value} to {Compare} {Op} {Dist} +/- {Tol}");
+
+		return FText::FormatNamed(ToleranceFormat,
+			TEXT("Value"), ValueText,
+			TEXT("Compare"), CompareText,
+			TEXT("Op"), OperatorText,
+			TEXT("Dist"), DistanceText,
+			TEXT("Tol"), ToleranceText);
+	}
+
 	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
-		? LOCTEXT("DistanceThresholdRich", "{EmptyOrNot}{Value} <s>within</> {Compare}")
-		: LOCTEXT("DistanceThreshold", "{EmptyOrNot}{Value} within {Compare}");
+		? LOCTEXT("DistanceThresholdRich", "<s>distance</> {Value} <s>to</> {Compare} {Op} {Dist}")
+		: LOCTEXT("DistanceThreshold", "distance {Value} to {Compare} {Op} {Dist}");
 
 	return FText::FormatNamed(Format,
-		TEXT("EmptyOrNot"), InvertText,
 		TEXT("Value"), ValueText,
-		TEXT("Compare"), CompareText);
+		TEXT("Compare"), CompareText,
+		TEXT("Op"), OperatorText,
+		TEXT("Dist"), DistanceText);
 }
 
 #endif // WITH_EDITOR

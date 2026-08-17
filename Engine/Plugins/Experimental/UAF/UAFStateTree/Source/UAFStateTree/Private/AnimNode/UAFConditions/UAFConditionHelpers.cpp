@@ -29,6 +29,28 @@ bool ApplyEqualityOperator(EUAFEqualityOperator Op, bool bMatch)
 	return (Op == EUAFEqualityOperator::Equal) ? bMatch : !bMatch;
 }
 
+bool CompareWithTolerance(double Measured, double Comparand, double Tolerance,
+	UE::StateTree::EComparisonOperator Op)
+{
+	switch (Op)
+	{
+	case UE::StateTree::EComparisonOperator::Equal:
+		return FMath::Abs(Measured - Comparand) <= Tolerance;
+	case UE::StateTree::EComparisonOperator::NotEqual:
+		return FMath::Abs(Measured - Comparand) > Tolerance;
+	case UE::StateTree::EComparisonOperator::Less:
+		return Measured < Comparand + Tolerance;
+	case UE::StateTree::EComparisonOperator::LessOrEqual:
+		return Measured <= Comparand + Tolerance;
+	case UE::StateTree::EComparisonOperator::Greater:
+		return Measured > Comparand - Tolerance;
+	case UE::StateTree::EComparisonOperator::GreaterOrEqual:
+		return Measured >= Comparand - Tolerance;
+	}
+
+	return false;
+}
+
 #if WITH_EDITOR
 
 EDataValidationResult ValidateRequireBindings(const FStateTreeNodeBase* Node,
@@ -117,6 +139,20 @@ FText GetBindableDisplayText(const FBindableValueBase& Bindable, EStateTreeNodeF
 		return FText::FromString(FString::Printf(TEXT("<b>%ls</>"), *Name));
 	}
 	return FText::FromString(Name);
+}
+
+FText GetFloatDisplayText(const FBindableFloat& Bindable, EStateTreeNodeFormatting Formatting,
+	bool bRequireBinding)
+{
+	FText Text = GetBindableDisplayText(Bindable, Formatting, bRequireBinding);
+	if (!Text.IsEmpty())
+	{
+		return Text;
+	}
+	FNumberFormattingOptions Options;
+	Options.MinimumFractionalDigits = 1;
+	Options.MaximumFractionalDigits = 3;
+	return FText::AsNumber(Bindable.GetConstantValue(), &Options);
 }
 
 FText GetDoubleDisplayText(const FBindableDouble& Bindable, EStateTreeNodeFormatting Formatting,
