@@ -429,11 +429,12 @@ const TCHAR* FObjectPropertyBase::ImportText_Internal(const TCHAR* InBuffer, TNo
 		}
 		else if (Parent && Parent->GetClass()->ShouldUseDynamicSubobjectInstancing())
 		{
-			// Only duplicate the imported reference when scoped to the parent or its archetype.
-			if (Result->IsInOuter(Parent) || Result->IsInOuter(Parent->GetArchetype()))
-			{
-				bNeedsInstancing = true;
-			}
+			// Always duplicate the imported reference in the following conditions under dynamic instancing.
+			// @todo - Currently we cannot import a direct reference to a subobject without also duplicating it.
+			bNeedsInstancing = Result->IsInOuter(Parent)		// exists within the destination's object graph
+				|| Result->IsInOuter(Parent->GetArchetype())	// exists within the destination's archetype graph (importing a default value to a non-default parent)
+				|| Result->IsDefaultSubobject()					// exists as a direct child of a CDO (an archetype), or instanced from an archetype other than its CDO
+				|| Result->IsTemplateForSubobjects();			// exists as a child at any depth that's explicitly flagged as an archetype and scoped to class defaults
 		}
 	}
 

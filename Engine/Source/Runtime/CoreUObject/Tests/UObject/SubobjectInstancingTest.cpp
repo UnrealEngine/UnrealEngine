@@ -3056,6 +3056,183 @@ namespace SubobjectInstancingTest::Private
 		}
 	}
 
+	void RunSubobjectInstancingTests_ImportExport(UClass* InstancingTestClass)
+	{
+		const FName PropertyName = FSubobjectInstancingTestUtils::GetNonNativeEditTimeInnerObjectPropertyName();
+		FProperty* FoundProperty = InstancingTestClass->FindPropertyByName(PropertyName);
+		if (!FoundProperty)
+		{
+			FoundProperty = InstancingTestClass->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, EditTimeInnerObject));
+		}
+
+		REQUIRE(FoundProperty != nullptr);
+		FObjectProperty* ObjectProperty = CastFieldChecked<FObjectProperty>(FoundProperty);
+		const bool bAlwaysInstancesImports = ObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference);
+
+		UPackage* SourcePackage = CreatePackage(TEXT("/Temp/SubobjectInstancingTest/ImportTextSource"));
+		REQUIRE(SourcePackage != nullptr);
+		UPackage* DestPackage = CreatePackage(TEXT("/Temp/SubobjectInstancingTest/ImportTextDest"));
+		REQUIRE(DestPackage != nullptr);
+
+		SECTION("Re-importing a direct child duplicates it")
+		{
+			USubobjectInstancingTestOuterObject* Template = NewObject<USubobjectInstancingTestOuterObject>(SourcePackage, InstancingTestClass, MakeUniqueObjectName(SourcePackage, InstancingTestClass, TEXT("DirectChildTemplate")), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* ChildState = NewObject<USubobjectInstancingTestObject>(Template, MakeUniqueObjectName(Template, USubobjectInstancingTestObject::StaticClass(), TEXT("DirectChildState")), RF_Public | RF_ArchetypeObject);
+			ObjectProperty->SetObjectPropertyValue_InContainer(Template, ChildState);
+
+			ObjectProperty->ImportText_InContainer(*ChildState->GetPathName(), Template, Template, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ObjectProperty->GetObjectPropertyValue_InContainer(Template);
+			REQUIRE(ImportedValue != nullptr);
+			CHECK(ImportedValue != ChildState);
+			CHECK(ImportedValue->GetOuter() == Template);
+		}
+
+		SECTION("Re-importing a nested subobject duplicates it into the importer")
+		{
+			USubobjectInstancingTestOuterObject* Template = NewObject<USubobjectInstancingTestOuterObject>(SourcePackage, InstancingTestClass, MakeUniqueObjectName(SourcePackage, InstancingTestClass, TEXT("NestedTemplate")), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* MidState = NewObject<USubobjectInstancingTestObject>(Template, MakeUniqueObjectName(Template, USubobjectInstancingTestObject::StaticClass(), TEXT("NestedMidState")), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* LeafState = NewObject<USubobjectInstancingTestObject>(MidState, MakeUniqueObjectName(MidState, USubobjectInstancingTestObject::StaticClass(), TEXT("NestedLeafState")), RF_Public | RF_ArchetypeObject);
+
+			ObjectProperty->ImportText_InContainer(*LeafState->GetPathName(), Template, Template, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ObjectProperty->GetObjectPropertyValue_InContainer(Template);
+			REQUIRE(ImportedValue != nullptr);
+			CHECK(ImportedValue != LeafState);
+			CHECK(ImportedValue->IsInOuter(Template));
+
+			// The original stays where it was authored.
+			CHECK(LeafState->GetOuter() == MidState);
+		}
+
+		SECTION("Importing a template subobject owned by another object instances a copy")
+		{
+			// UE-389704: a subobject owned by one asset's template, pasted onto a peer in another asset.
+			// Storing the reference as-is leaves a cross-package pointer that cannot cook.
+			// The source chain must root at a class default object (prefab CDO -> component -> state):
+			// IsTemplateForSubobjects' template-type walk keys on RF_ClassDefaultObject in the outer chain,
+			// not on RF_ArchetypeObject.
+			USubobjectInstancingTestOuterObject* SourceCDO = CastChecked<USubobjectInstancingTestOuterObject>(InstancingTestClass->GetDefaultObject());
+			USubobjectInstancingTestObject* SourceComponent = NewObject<USubobjectInstancingTestObject>(SourceCDO, MakeUniqueObjectName(SourceCDO, USubobjectInstancingTestObject::StaticClass(), TEXT("SourceComponent")), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* SourceState = NewObject<USubobjectInstancingTestObject>(SourceComponent, MakeUniqueObjectName(SourceComponent, USubobjectInstancingTestObject::StaticClass(), TEXT("SourceState")), RF_Public | RF_ArchetypeObject);
+			REQUIRE(SourceState->IsTemplateForSubobjects());
+
+			USubobjectInstancingTestOuterObject* DestTemplate = NewObject<USubobjectInstancingTestOuterObject>(DestPackage, InstancingTestClass, MakeUniqueObjectName(DestPackage, InstancingTestClass, TEXT("DestTemplate")), RF_Public | RF_ArchetypeObject);
+
+			ObjectProperty->ImportText_InContainer(*SourceState->GetPathName(), DestTemplate, DestTemplate, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ObjectProperty->GetObjectPropertyValue_InContainer(DestTemplate);
+			REQUIRE(ImportedValue != nullptr);
+			CHECK(ImportedValue != SourceState);
+			CHECK(ImportedValue->IsInOuter(DestTemplate));
+			CHECK(ImportedValue->GetPackage() == DestPackage);
+
+			// The source must be left untouched.
+			CHECK(SourceState->GetOuter() == SourceComponent);
+		}
+
+		SECTION("Importing an external reference")
+		{
+			// A package-outered object (e.g. an asset) is not template data: dynamic instancing keeps the
+			// reference; an explicitly-instanced property duplicates it like everything else.
+			USubobjectInstancingTestObject* ExternalObject = NewObject<USubobjectInstancingTestObject>(SourcePackage, MakeUniqueObjectName(SourcePackage, USubobjectInstancingTestObject::StaticClass(), TEXT("ExternalObject")), RF_Public);
+			REQUIRE(!ExternalObject->IsTemplateForSubobjects());
+
+			USubobjectInstancingTestOuterObject* DestTemplate = NewObject<USubobjectInstancingTestOuterObject>(DestPackage, InstancingTestClass, MakeUniqueObjectName(DestPackage, InstancingTestClass, TEXT("ExternalRefDestTemplate")), RF_Public | RF_ArchetypeObject);
+
+			ObjectProperty->ImportText_InContainer(*ExternalObject->GetPathName(), DestTemplate, DestTemplate, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ObjectProperty->GetObjectPropertyValue_InContainer(DestTemplate);
+			if (bAlwaysInstancesImports)
+			{
+				REQUIRE(ImportedValue != nullptr);
+				CHECK(ImportedValue != ExternalObject);
+				CHECK(ImportedValue->GetOuter() == DestTemplate);
+			}
+			else
+			{
+				CHECK(ImportedValue == ExternalObject);
+			}
+		}
+
+		SECTION("Importing a live instance's subobject")
+		{
+			// A subobject of a non-template owner is runtime data, not authored defaults: dynamic
+			// instancing keeps the reference; an explicitly-instanced property duplicates it.
+			USubobjectInstancingTestOuterObject* LiveOwner = NewObject<USubobjectInstancingTestOuterObject>(SourcePackage, InstancingTestClass, MakeUniqueObjectName(SourcePackage, InstancingTestClass, TEXT("LiveOwner")), RF_Public);
+			USubobjectInstancingTestObject* LiveState = NewObject<USubobjectInstancingTestObject>(LiveOwner, MakeUniqueObjectName(LiveOwner, USubobjectInstancingTestObject::StaticClass(), TEXT("LiveState")), RF_Public);
+			REQUIRE(!LiveState->IsTemplateForSubobjects());
+
+			USubobjectInstancingTestOuterObject* DestTemplate = NewObject<USubobjectInstancingTestOuterObject>(DestPackage, InstancingTestClass, MakeUniqueObjectName(DestPackage, InstancingTestClass, TEXT("LiveSourceDestTemplate")), RF_Public | RF_ArchetypeObject);
+
+			ObjectProperty->ImportText_InContainer(*LiveState->GetPathName(), DestTemplate, DestTemplate, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ObjectProperty->GetObjectPropertyValue_InContainer(DestTemplate);
+			if (bAlwaysInstancesImports)
+			{
+				REQUIRE(ImportedValue != nullptr);
+				CHECK(ImportedValue != LiveState);
+				CHECK(ImportedValue->GetOuter() == DestTemplate);
+			}
+			else
+			{
+				CHECK(ImportedValue == LiveState);
+			}
+		}
+
+		SECTION("Importing a sibling component's subobject within one template duplicates it")
+		{
+			// Deliberate contract: pasting states between two components under the same prefab CDO gives
+			// the destination its own copies (supersedes the earlier expectation that same-asset paste
+			// aliases). The components get their own class, matching the instancing mode under test, so
+			// their archetype resolves to that class's CDO, mirroring the editor where component
+			// archetypes live in the class package.
+			UClass* ComponentClass = bAlwaysInstancesImports
+				? FSubobjectInstancingTestUtils::CreateNonNativeInstancingTestClass(USubobjectInstancingTestOuterObject::StaticClass())
+				: FSubobjectInstancingTestUtils::CreateDynamicallyInstancedTestClass(USubobjectInstancingTestOuterObject::StaticClass());
+			REQUIRE(ComponentClass != nullptr);
+			FObjectProperty* ComponentObjectProperty = CastFieldChecked<FObjectProperty>(ComponentClass->FindPropertyByName(PropertyName));
+
+			USubobjectInstancingTestOuterObject* PrefabCDO = CastChecked<USubobjectInstancingTestOuterObject>(InstancingTestClass->GetDefaultObject());
+			USubobjectInstancingTestOuterObject* ComponentA = NewObject<USubobjectInstancingTestOuterObject>(PrefabCDO, ComponentClass, MakeUniqueObjectName(PrefabCDO, ComponentClass, TEXT("SiblingComponentA")), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestOuterObject* ComponentB = NewObject<USubobjectInstancingTestOuterObject>(PrefabCDO, ComponentClass, MakeUniqueObjectName(PrefabCDO, ComponentClass, TEXT("SiblingComponentB")), RF_Public | RF_ArchetypeObject);
+
+			USubobjectInstancingTestObject* StateA = NewObject<USubobjectInstancingTestObject>(ComponentA, MakeUniqueObjectName(ComponentA, USubobjectInstancingTestObject::StaticClass(), TEXT("SiblingStateA")), RF_Public | RF_ArchetypeObject);
+			ComponentObjectProperty->SetObjectPropertyValue_InContainer(ComponentA, StateA);
+			REQUIRE(StateA->IsTemplateForSubobjects());
+			REQUIRE(!StateA->IsInOuter(ComponentB->GetArchetype()));
+
+			ComponentObjectProperty->ImportText_InContainer(*StateA->GetPathName(), ComponentB, ComponentB, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ComponentObjectProperty->GetObjectPropertyValue_InContainer(ComponentB);
+			REQUIRE(ImportedValue != nullptr);
+			CHECK(ImportedValue != StateA);
+			CHECK(ImportedValue->GetOuter() == ComponentB);
+			CHECK(ComponentObjectProperty->GetObjectPropertyValue_InContainer(ComponentA) == StateA);
+		}
+
+		SECTION("Importing a template subobject into a live instance duplicates it")
+		{
+			// Deliberate contract: a non-template destination still gets its own copy. This matches the
+			// details-panel propagation path, which re-imports a changed default into every placed
+			// instance and relies on each instance receiving its own duplicate.
+			USubobjectInstancingTestOuterObject* SourceCDO = CastChecked<USubobjectInstancingTestOuterObject>(InstancingTestClass->GetDefaultObject());
+			USubobjectInstancingTestObject* SourceState = NewObject<USubobjectInstancingTestObject>(SourceCDO, MakeUniqueObjectName(SourceCDO, USubobjectInstancingTestObject::StaticClass(), TEXT("LiveDestSourceState")), RF_Public | RF_ArchetypeObject);
+			REQUIRE(SourceState->IsTemplateForSubobjects());
+
+			USubobjectInstancingTestOuterObject* LiveInstance = NewObject<USubobjectInstancingTestOuterObject>(DestPackage, InstancingTestClass, MakeUniqueObjectName(DestPackage, InstancingTestClass, TEXT("LiveDestInstance")), RF_Public);
+			REQUIRE(!LiveInstance->IsTemplate());
+
+			ObjectProperty->ImportText_InContainer(*SourceState->GetPathName(), LiveInstance, LiveInstance, PPF_InstanceSubobjects);
+
+			UObject* ImportedValue = ObjectProperty->GetObjectPropertyValue_InContainer(LiveInstance);
+			REQUIRE(ImportedValue != nullptr);
+			CHECK(ImportedValue != SourceState);
+			CHECK(ImportedValue->GetOuter() == LiveInstance);
+			CHECK(SourceState->GetOuter() == SourceCDO);
+		}
+	}
+
 	void RunSubobjectInstancingTests(UClass* InstancingTestClass)
 	{
 		RunSubobjectInstancingTests_Base(InstancingTestClass);
@@ -3069,6 +3246,7 @@ namespace SubobjectInstancingTest::Private
 		RunSubobjectInstancingTests_SelfReferencing(InstancingTestClass);
 		RunSubobjectInstancingTests_NonNullable(InstancingTestClass);
 		RunSubobjectInstancingTests_Other(InstancingTestClass);
+		RunSubobjectInstancingTests_ImportExport(InstancingTestClass);
 	}
 }
 
