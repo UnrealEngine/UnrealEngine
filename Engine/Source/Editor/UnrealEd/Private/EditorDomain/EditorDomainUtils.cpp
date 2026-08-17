@@ -466,7 +466,7 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 					NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
 					checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
 				}
-				check(NativeData->bNative);
+				checkf(NativeData->bNative, TEXT("NativeData isn't native. Class: %s"), *ClassPath.ToString());
 				Writer.Update(&NativeData->InclusiveSchemaHash, sizeof(NativeData->InclusiveSchemaHash));
 				if (bDumpCurrentPackage)
 				{
@@ -583,7 +583,7 @@ static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, F
 		NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
 		checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
 	}
-	check(NativeData->bNative);
+	checkf(NativeData->bNative, TEXT("NativeData isn't native. Class: %s"), *ClassPath.ToString());
 
 	return &NativeData->InclusiveSchemaHash;
 }
@@ -796,13 +796,15 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 			ParentClassPath = AncestorClassPaths[0];
 			for (const FTopLevelAssetPath& AncestorClassPath : AncestorClassPaths)
 			{
-				if (UStruct* CurrentStruct = FindObject<UStruct>(AncestorClassPath))
+				// While it might be tempting check the Native flag on the structure referenced by the AncenstorClassPath,
+				// doing so exposes a problem with UHT generated Verse classes which aren't in a script package.
+				// In the case of a UHT verse class derived from another UHT verse class, the ClosestNative would end up
+				// pointing to the base UHT verse class.  However, since the check above only checks for IsScriptPackage,
+				// then the ClosestNative would itself not be native which isn't allowed.
+				if (FPackageName::IsScriptPackage(WriteToString<256>(AncestorClassPath.GetPackageName())))
 				{
-					if (CurrentStruct->IsNative())
-					{
-						DigestData->ClosestNative = AncestorClassPath;
-						break;
-					}
+					DigestData->ClosestNative = AncestorClassPath;
+					break;
 				}
 			}
 		}
