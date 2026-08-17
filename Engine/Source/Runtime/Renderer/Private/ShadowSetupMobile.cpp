@@ -17,6 +17,7 @@ ShadowSetupMobile.cpp: Shadow setup implementation for mobile specific features.
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "PrimitiveOctreeExtension.h"
 #include "MeshPassProcessor.h"
 #include "UObject/UObjectIterator.h"
 #include "RenderCore.h"
@@ -205,11 +206,11 @@ static bool MobileDetermineStaticMeshesCSMVisibilityState(FScene* Scene, FViewIn
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ShadowOctreeTraversal);
 		// Find primitives that are in a shadow frustum in the octree.
-		Scene->PrimitiveOctree.FindElementsWithPredicate([&IsReceiverFunc](FScenePrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FScenePrimitiveOctree::FNodeIndex /*NodeIndex*/, const FBoxCenterAndExtent& NodeBounds)
+		Scene->GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView()->FindElementsWithPredicate([&IsReceiverFunc](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FPrimitiveOctree::FNodeIndex /*NodeIndex*/, const FBoxCenterAndExtent& NodeBounds)
 		{
 			return IsReceiverFunc(FVector(NodeBounds.Center), FVector(NodeBounds.Extent), NodeBounds.Extent.Size3());
 		},
-		[&bFoundReceiver, Scene, &View, WholeSceneShadow, &IsReceiverFunc](FScenePrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, const FPrimitiveSceneInfoCompact& Primitive)
+		[&bFoundReceiver, Scene, &View, WholeSceneShadow, &IsReceiverFunc](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, const FPrimitiveSceneInfoCompact& Primitive)
 		{
 			// gather the shadows for this one primitive
 			bFoundReceiver = MobileDetermineStaticMeshesCSMVisibilityStateInner(Scene, View, Primitive, WholeSceneShadow, IsReceiverFunc) || bFoundReceiver;

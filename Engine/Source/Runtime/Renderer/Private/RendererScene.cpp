@@ -116,6 +116,7 @@
 #include "RenderTargetPool.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "LevelCommandSceneExtension.h"
+#include "PrimitiveOctreeExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 
@@ -681,7 +682,7 @@ SIZE_T FScene::GetSizeBytes() const
 		+ SpeedTreeVertexFactoryMap.GetAllocatedSize()
 		+ SpeedTreeWindComputationMap.GetAllocatedSize()
 		+ LocalShadowCastingLightOctree.GetSizeBytes()
-		+ PrimitiveOctree.GetSizeBytes();
+		+ GetExtension<FPrimitiveOctreeExtension>().GetAllocatedSize();
 }
 
 void FScene::OnWorldCleanup()
@@ -691,7 +692,6 @@ void FScene::OnWorldCleanup()
 
 void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 {
-	check(PackedToPersistentIndexMap.Num() == PrimitiveOctreeIndex.Num());
 #if RHI_RAYTRACING
 	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingFlags.Num());
 	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingDatas.Num());
@@ -990,7 +990,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	VolumetricCloud(NULL)
 ,	PrecomputedVisibilityHandler(NULL)
 ,	LocalShadowCastingLightOctree(FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
-,	PrimitiveOctree(FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
 ,	bIsEditorScene(bInIsEditorScene)
 ,	NumUncachedStaticLightingInteractions(0)
@@ -2983,7 +2982,7 @@ void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightScen
 
 		if (bUpdatePrimitiveInteractions && DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 		{
-			using PrimitiveSceneInfoSet = TSet<FPrimitiveSceneInfo*, DefaultKeyFuncs<FPrimitiveSceneInfo*>, SceneRenderingSetAllocator>;
+			using PrimitiveSceneInfoSet = TSet<const FPrimitiveSceneInfo*, DefaultKeyFuncs<const FPrimitiveSceneInfo*>, SceneRenderingSetAllocator>;
 			PrimitiveSceneInfoSet PrevPrimitivesInBounds;
 
 			TMap<FPrimitiveSceneInfo*, FLightPrimitiveInteraction*, SceneRenderingSetAllocator> PrimitivesToInteractions;
@@ -3016,7 +3015,7 @@ void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightScen
 				LocalShadowCastingLightOctree.AddElement(LightSceneInfoCompact);
 			}
 
-			PrimitiveOctree.FindElementsWithBoundsTest(LightSceneInfo->GetBoundingBox(), [&LightSceneInfoCompact, &CurrentPrimitivesInBounds, this](const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+			GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView()->FindElementsWithBoundsTest(LightSceneInfo->GetBoundingBox(), [&LightSceneInfoCompact, &CurrentPrimitivesInBounds, this](const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
 				{
 					CurrentPrimitivesInBounds.Add(PrimitiveSceneInfoCompact.PrimitiveSceneInfo);
 				});
@@ -3024,14 +3023,14 @@ void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightScen
 			PrimitiveSceneInfoSet PrimitivesToBeRemoved = PrevPrimitivesInBounds.Difference(CurrentPrimitivesInBounds);
 			PrimitiveSceneInfoSet PrimitivesToAdd = CurrentPrimitivesInBounds.Difference(PrevPrimitivesInBounds);
 
-			for (FPrimitiveSceneInfo* PrimitiveToRemove : PrimitivesToBeRemoved)
+			for (const FPrimitiveSceneInfo* PrimitiveToRemove : PrimitivesToBeRemoved)
 			{
 				FLightPrimitiveInteraction::Destroy(PrimitivesToInteractions[PrimitiveToRemove]);
 			}
 
-			for (FPrimitiveSceneInfo* PrimitiveToAdd : PrimitivesToAdd)
+			for (const FPrimitiveSceneInfo* PrimitiveToAdd : PrimitivesToAdd)
 			{
-				LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveToAdd);
+				LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, FPrimitiveSceneInfoCompact(PrimitiveData, PrimitiveToAdd->GetPersistentIndex()));
 			}
 		}
 	}
@@ -3690,7 +3689,17 @@ void FScene::GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* Primiti
 		if (PrimitiveSceneProxy->GetLightingChannelMask() != 0)
 		{
 			const FBoxSphereBounds& Bounds = PrimitiveSceneProxy->GetBounds();
-			const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+			// Legacy build as this path does not neccesarily occur when the scene has set up the primitive data.
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->PrimitiveSceneInfo;
+			FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact;
+			PrimitiveSceneInfoCompact.Bounds = FCompactBoxSphereBounds(Bounds);
+			PrimitiveSceneInfoCompact.PrimitiveSceneInfo = PrimitiveSceneInfo;
+			PrimitiveSceneInfoCompact.Proxy = PrimitiveSceneInfo->Proxy;
+			PrimitiveSceneInfoCompact.MinDrawDistance = PrimitiveSceneProxy->GetMinDrawDistance();
+			PrimitiveSceneInfoCompact.MaxDrawDistance = PrimitiveSceneProxy->GetMaxDrawDistance();
+			PrimitiveSceneInfoCompact.PrimitiveFlagsCompact = FPrimitiveFlagsCompact(PrimitiveSceneProxy);
+			PrimitiveSceneInfoCompact.ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+
 			auto TestAddLight = [&](const FLightSceneInfoCompact& LightSceneInfoCompact)
 			{
 				if (LightSceneInfoCompact.LightSceneInfo->ShouldCreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact))
@@ -4192,7 +4201,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	}
 	
 	// Primitives octree
-	PrimitiveOctree.ApplyOffset(InOffset, /*bGlobalOctee*/ true);
+	GetExtension<FPrimitiveOctreeExtension>().ApplyWorldOffset(InOffset);
 
 	// Lights
 	VectorRegister OffsetReg = VectorLoadFloat3_W0(&InOffset);
@@ -4934,7 +4943,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 							PrimitiveData.SceneInfos[PackedToPersistentIndexMap[SourceIndex]]->PackedIndex = DestIndex;
 
-							TArraySwapElements(PrimitiveOctreeIndex, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
@@ -4969,9 +4977,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				checkf(RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex >= PackedToPersistentIndexMap.Num() - RemovedLocalPrimitiveSceneInfos.Num(), TEXT("Removed item should be at the end"));
 
 				// Set the PackedIndex member to invalid.
-				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the
-				// PrimitiveOctreeIndex.  Since the elements have already been swapped, this will cause an invalid change to PrimitiveOctreeIndex.
-				// Setting the packed index to INDEX_NONE prevents this from happening.
 				PrimitiveSceneInfo->PackedIndex = INDEX_NONE;
 			}
 
@@ -4979,7 +4984,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			int RemoveCount = RemovedLocalPrimitiveSceneInfos.Num() - StartIndex;
 			int SourceIndex = PackedToPersistentIndexMap.Num() - RemoveCount;
 
-			PrimitiveOctreeIndex.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
 			PackedToPersistentIndexMap.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
 			#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.RemoveAt(SourceIndex, RemoveCount);
@@ -5175,7 +5179,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					TransformsRW[ScenePrimitiveId] = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 					PrimitiveData.AlwaysVisible.Set(ScenePrimitiveId, PrimitiveSceneInfo->Proxy->IsAlwaysVisible());
 
-					PrimitiveOctreeIndex.Add(0);
 				#if RHI_RAYTRACING
 					PrimitiveRayTracingFlags.AddZeroed();
 					PrimitiveRayTracingDatas.AddZeroed();
@@ -5267,7 +5270,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							PersistentToPackedIndexMap[DestSceneInfo->PersistentIndex.Index] = SourceIndex;
 							PersistentToPackedIndexMap[SourceSceneInfo->PersistentIndex.Index] = DestIndex;
 
-							TArraySwapElements(PrimitiveOctreeIndex, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
@@ -5385,7 +5387,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			if (QueueAddToScene(PersistentIndex))
 			{
 				// Remove the primitive from the scene at its old location
-				// (note that the octree update relies on the bounds not being modified yet).
 				PrimitiveSceneInfo->RemoveFromScene(bUpdateStaticDrawLists);
 
 				if (bUpdateStaticDrawLists)
@@ -5550,14 +5551,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				Bounds.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
 				Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
 			}
-
-			// Update the primitive info in octree.
-			if (SceneInfo->OctreeId.IsValidId())
-			{
-				FPrimitiveSceneInfoCompact& CompactPrimitiveSceneInfo = PrimitiveOctree.GetElementById(SceneInfo->OctreeId);
-				CompactPrimitiveSceneInfo.MinDrawDistance = SceneProxy->GetMinDrawDistance();
-				CompactPrimitiveSceneInfo.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
-			}
 		}
 	}
 
@@ -5646,6 +5639,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		auto LPITaskParameters = PrimitiveData.MakeParameters()
 			.Read(PrimitiveData.SceneInfos)
+			.Read(PrimitiveData.PrimitiveSceneProxies)
+			.Read(PrimitiveData.PrimitiveBounds)
+			.Read(PrimitiveData.PrimitiveFlagsCompact)
 			.Read(PrimitiveData.PendingAddToScene);
 
 		if (MobileRequiresStaticMeshUpdateOnLocalLightChange(GetShaderPlatform()))
@@ -5677,7 +5673,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					}
 
 					const FBoxSphereBounds& Bounds = Proxy->GetBounds();
-					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(&PrimitiveSceneInfo);
+					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(PrimitiveData, Id);
 
 					if (DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 					{

@@ -9,6 +9,7 @@
 #include "SceneCore.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "PrimitiveOctreeExtension.h"
 #include "DistanceFieldLightingShared.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "LocalLightSceneProxy.h"
@@ -104,9 +105,9 @@ void FLightSceneInfo::AddToScene()
 			Scene->DirectionalShadowCastingLightIDs.Add(Id);
 
 			// All primitives may interact with a directional light
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
 			{
-				CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfo);
+				CreateLightPrimitiveInteraction(LightSceneInfoCompact, FPrimitiveSceneInfoCompact(Scene->PrimitiveData, ScenePrimitiveId));
 			}
 		}
 		else
@@ -114,7 +115,7 @@ void FLightSceneInfo::AddToScene()
 			// Add the light to the scene's light octree.
 			Scene->LocalShadowCastingLightOctree.AddElement(LightSceneInfoCompact);
 
-			Scene->PrimitiveOctree.FindElementsWithBoundsTest(GetBoundingBox(), [&LightSceneInfoCompact, this](const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+			Scene->GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView()->FindElementsWithBoundsTest(GetBoundingBox(), [&LightSceneInfoCompact, this](const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
 			{
 				CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
 			});

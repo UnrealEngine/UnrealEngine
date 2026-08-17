@@ -3279,6 +3279,20 @@ namespace Detail
 	}
 }
 
+/**
+ * Declares the data accesses of task(s) launched outside the SceneData task wrappers (e.g. an externally-owned
+ * task graph). Extends Prerequisites with the pending accesses the tasks must be ordered after; the caller must
+ * launch the task(s) gated on them. The returned handle grants the declared rights to any task body that enters
+ * it via FTaskAccessScope (and can be propagated to nested tasks with CaptureTaskAccess).
+ * AccessCompleteEvent marks the end of all access under the handle: later writers (and the frame-end flush)
+ * wait on it, so it must complete only after every task using the handle has finished.
+ */
+inline FTaskAccessHandle DeclareExternalTaskAccess(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, const UE::Tasks::FTask& AccessCompleteEvent, const TCHAR* DebugName)
+{
+	FTaskAccessHandle AccessHandle = Detail::PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, DebugName);
+	Params.DependencyManager.OnTaskLaunched(AccessCompleteEvent);
+	return AccessHandle;
+}
 
 template <typename TaskLambdaType>
 inline auto AddProcessingTask(FParameters& Params, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda)

@@ -10,7 +10,6 @@
 #include "Containers/IndirectArray.h"
 #include "RenderDeferredCleanup.h"
 #include "HitProxies.h"
-#include "Math/GenericOctreePublic.h"
 #include "PrimitiveComponentId.h"
 #include "PrimitiveDirtyState.h"
 #include "MeshPassProcessor.h"
@@ -45,8 +44,6 @@ struct FMeshBatch;
 struct FRayTracingInstance;
 struct FRayTracingSBTAllocation;
 struct FRayTracingMaskAndFlags;
-
-template<typename ElementType,typename OctreeSemantics> class TOctree2;
 
 namespace Nanite
 {
@@ -90,26 +87,6 @@ struct FPrimitiveFlagsCompact
 
 	FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy);
 };
-
-/** The information needed to determine whether a primitive is visible. */
-class FPrimitiveSceneInfoCompact
-{
-public:
-	FPrimitiveSceneInfo* PrimitiveSceneInfo;
-	FPrimitiveSceneProxy* Proxy;
-	FCompactBoxSphereBounds Bounds;
-	float MinDrawDistance;
-	float MaxDrawDistance;
-	/** Used for precomputed visibility */
-	int32 VisibilityId;
-	FPrimitiveFlagsCompact PrimitiveFlagsCompact;
-
-	/** Initialization constructor. */
-	FPrimitiveSceneInfoCompact(FPrimitiveSceneInfo* InPrimitiveSceneInfo);
-};
-
-/** The type of the octree used by FScene to find primitives. */
-typedef TOctree2<FPrimitiveSceneInfoCompact,struct FPrimitiveOctreeSemantics> FScenePrimitiveOctree;
 
 /** Nanite mesh pass types. */
 namespace ENaniteMeshPass
@@ -163,9 +140,6 @@ public:
 
 	/** The primitive's static meshes. */
 	TArray<class FStaticMeshBatch> StaticMeshes;
-
-	/** The identifier for the primitive in Scene->PrimitiveOctree. */
-	FOctreeElementId2 OctreeId;
 
 	static const uint32 MaxCachedReflectionCaptureProxies = 3;
 	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
@@ -495,39 +469,5 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FPrimitiveSceneInfoEvent);
 	RENDERER_API static FPrimitiveSceneInfoEvent OnGPUSceneInstancesAllocated;
 	RENDERER_API static FPrimitiveSceneInfoEvent OnGPUSceneInstancesFreed;
-};
-
-/** Defines how the primitive is stored in the scene's primitive octree. */
-struct FPrimitiveOctreeSemantics
-{
-	/** Note: this is coupled to shadow gather task granularity, see r.ParallelGatherShadowPrimitives. */
-	enum { MaxElementsPerLeaf = 256 };
-	enum { MinInclusiveElementsPerNode = 7 };
-	enum { MaxNodeDepth = 12 };
-
-	typedef FDefaultAllocator ElementAllocator;
-
-	inline static const FCompactBoxSphereBounds& GetBoundingBox(const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
-	{
-		return PrimitiveSceneInfoCompact.Bounds;
-	}
-
-	inline static bool AreElementsEqual(const FPrimitiveSceneInfoCompact& A,const FPrimitiveSceneInfoCompact& B)
-	{
-		return A.PrimitiveSceneInfo == B.PrimitiveSceneInfo;
-	}
-
-	inline static void SetElementId(const FPrimitiveSceneInfoCompact& Element,FOctreeElementId2 Id)
-	{
-		Element.PrimitiveSceneInfo->OctreeId = Id;
-		SetOctreeNodeIndex(Element, Id);
-	}
-
-	inline static void ApplyOffset(FPrimitiveSceneInfoCompact& Element, FVector Offset)
-	{
-		Element.Bounds.Origin+= Offset;
-	}
-
-	static void SetOctreeNodeIndex(const FPrimitiveSceneInfoCompact& Element, FOctreeElementId2 Id);
 };
 

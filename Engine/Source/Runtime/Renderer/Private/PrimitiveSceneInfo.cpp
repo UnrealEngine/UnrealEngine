@@ -183,18 +183,6 @@ FPrimitiveFlagsCompact::FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy
 	, bIsForceHidden(Proxy->IsForceHidden())
 {}
 
-FPrimitiveSceneInfoCompact::FPrimitiveSceneInfoCompact(FPrimitiveSceneInfo* InPrimitiveSceneInfo) :
-	PrimitiveFlagsCompact(InPrimitiveSceneInfo->Proxy)
-{
-	PrimitiveSceneInfo = InPrimitiveSceneInfo;
-	Proxy = PrimitiveSceneInfo->Proxy;
-	Bounds = FCompactBoxSphereBounds(PrimitiveSceneInfo->Proxy->GetBounds());
-	MinDrawDistance = PrimitiveSceneInfo->Proxy->GetMinDrawDistance();
-	MaxDrawDistance = PrimitiveSceneInfo->Proxy->GetMaxDrawDistance();
-
-	VisibilityId = PrimitiveSceneInfo->Proxy->GetVisibilityId();
-}
-
 struct FPrimitiveSceneInfoAdapter
 {
 	void CreateHitProxies()
@@ -349,7 +337,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(FPrimitiveSceneDesc* InPrimitiveSceneDe
 
 FPrimitiveSceneInfo::~FPrimitiveSceneInfo()
 {
-	check(!OctreeId.IsValidId());
 	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
 	{
 		check(StaticMeshCommandInfos.Num() == 0);
@@ -1383,25 +1370,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 	}
 
 	{
-		const bool bSkipNaniteInOctree = ShouldSkipNaniteLPIs(Scene->GetShaderPlatform());
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_AddToPrimitiveOctree, FColor::Red);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			// doing this check after updating PrimitiveFlagsCompact (next loop) would be more efficient.
-			if (!bSkipNaniteInOctree || !SceneInfo->Proxy->IsNaniteMesh())
-			{
-				// create potential storage for our compact info
-				FPrimitiveSceneInfoCompact CompactPrimitiveSceneInfo(SceneInfo);
-
-				// Add the primitive to the octree.
-				check(!SceneInfo->OctreeId.IsValidId());
-				Scene->PrimitiveOctree.AddElement(CompactPrimitiveSceneInfo);
-				check(SceneInfo->OctreeId.IsValidId());
-			}
-		}
-	}
-
-	{
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_UpdateBounds, FColor::Cyan);
 
 		auto PrimitiveSceneProxies = Scene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
@@ -1513,15 +1481,6 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 	{
 		FLightPrimitiveInteraction::Destroy(LightList);
 	}
-
-	// Remove the primitive from the octree.
-	if (OctreeId.IsValidId())
-	{
-		check(Scene->PrimitiveOctree.GetElementById(OctreeId).PrimitiveSceneInfo == this);
-		Scene->PrimitiveOctree.RemoveElement(OctreeId);
-	}
-
-	OctreeId = FOctreeElementId2();
 
 	DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*this) + StaticMeshes.GetAllocatedSize() + StaticMeshRelevances.GetAllocatedSize() + Proxy->GetMemoryFootprint());
 
@@ -1713,16 +1672,6 @@ void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, 
 #if UE_WITH_PSO_PRECACHING
 	Proxy->BoostPrecachedPSORequestsOnDraw();
 #endif
-}
-
-void FPrimitiveOctreeSemantics::SetOctreeNodeIndex(const FPrimitiveSceneInfoCompact& Element, FOctreeElementId2 Id)
-{
-	// When a Primitive is removed from the renderer, it's index will be invalidated.  Only update if the primitive still
-	// has a valid index.
-	if (Element.PrimitiveSceneInfo->IsIndexValid())
-	{
-		Element.PrimitiveSceneInfo->Scene->PrimitiveOctreeIndex[Element.PrimitiveSceneInfo->GetIndex()] = Id.GetNodeIndex();
-	}
 }
 
 FString FPrimitiveSceneInfo::GetFullnameForDebuggingOnly() const

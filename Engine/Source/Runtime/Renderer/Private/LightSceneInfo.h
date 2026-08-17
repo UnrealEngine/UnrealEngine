@@ -225,7 +225,7 @@ public:
 	/** If bVisible == true, this is the index of the primitive in Scene->Lights. */
 	FLightSceneId Id;
 
-	/** The identifier for the primitive in Scene->PrimitiveOctree. */
+	/** The identifier for the light in Scene->LocalShadowCastingLightOctree. */
 	FOctreeElementId2 OctreeId;
 
 	/** Persistent shadow state used for HZB occlusion culling. */

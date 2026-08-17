@@ -51,6 +51,12 @@ public:
 	 */
 	FBoxSphereBounds GetAttachmentGroupBounds(FPersistentPrimitiveIndex InPersistentIndex) const;
 
+	/** Declares the read access a declared task needs to call the attachment queries above. */
+	SceneData::FParameters& DeclareReadAccess(SceneData::FParameters& Params) const
+	{
+		return Params.Read(Attachments).Read(Groups);
+	}
+
 private:
 	friend class FLightingAttachmentGroupSceneExtensionUpdater;
 

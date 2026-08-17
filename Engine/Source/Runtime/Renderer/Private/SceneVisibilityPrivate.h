@@ -393,6 +393,10 @@ public:
 
 	EVisibilityTaskSchedule Schedule;
 
+	// Snapshot of the octree culling cvar, taken once at launch so the declared scene data accesses and
+	// the task bodies' reads cannot diverge if the cvar changes mid-frame.
+	bool bUseVisibilityOctree = false;
+
 	// Task priorities for non-specific tasks related to visibility.
 	UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
 

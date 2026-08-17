@@ -496,8 +496,6 @@ public:
 	/** Read/write accessible data interface (alias into SceneDataImpl). */
 	FScenePrimitiveDataRenderer& PrimitiveData;
 
-	/**Array of primitive octree node index, indexed by packed index. **/
-	TArray<uint32> PrimitiveOctreeIndex;
 	/** Map from FPrimitiveComponentId to FPrimitiveSceneInfo*. */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> PrimitiveComponentIdToInfoMap;
 
@@ -824,9 +822,6 @@ public:
 	FSceneLightOctree LocalShadowCastingLightOctree;
 	/** An array containing IDs of shadow-casting directional lights in the scene. */
 	TArray<FLightSceneId> DirectionalShadowCastingLightIDs;
-
-	/** An octree containing the primitives in the scene. */
-	FScenePrimitiveOctree PrimitiveOctree;
 
 	/** Indicates whether this scene requires hit proxy rendering. */
 	bool bRequiresHitProxies;

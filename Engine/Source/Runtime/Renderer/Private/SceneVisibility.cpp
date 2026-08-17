@@ -61,6 +61,7 @@
 #include "VT/VirtualTextureSystem.h"
 #include "NaniteSceneProxy.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
+#include "PrimitiveOctreeExtension.h"
 #include "ViewDebug.h"
 #include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
@@ -744,11 +745,13 @@ static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCulli
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_CullOctree);
 
-	// Two bits per octree node, 1st bit is Inside Frustum, 2nd bit is Outside Frustum
-	OutVisibleNodes.Init(false, Scene.PrimitiveOctree.GetNumNodes() * 2);
+	const auto PrimitiveOctree = Scene.GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView();
 
-	Scene.PrimitiveOctree.FindNodesWithPredicate(
-		[&View, &OutVisibleNodes, &Flags, &ViewCullingFrustum](FScenePrimitiveOctree::FNodeIndex ParentNodeIndex, FScenePrimitiveOctree::FNodeIndex NodeIndex, const FBoxCenterAndExtent& NodeBounds)
+	// Two bits per octree node, 1st bit is Inside Frustum, 2nd bit is Outside Frustum
+	OutVisibleNodes.Init(false, PrimitiveOctree->GetNumNodes() * 2);
+
+	PrimitiveOctree->FindNodesWithPredicate(
+		[&View, &OutVisibleNodes, &Flags, &ViewCullingFrustum](FPrimitiveOctree::FNodeIndex ParentNodeIndex, FPrimitiveOctree::FNodeIndex NodeIndex, const FBoxCenterAndExtent& NodeBounds)
 		{
 			// If the parent node is completely contained there is no need to test containment
 			if (ParentNodeIndex != INDEX_NONE && !OutVisibleNodes[(ParentNodeIndex * 2) + 1])
@@ -778,7 +781,7 @@ static void CullOctree(const FScene& Scene, FViewInfo& View, const FFrustumCulli
 
 			return bIntersects;
 		},
-		[](FScenePrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FScenePrimitiveOctree::FNodeIndex /*NodeIndex*/, const FBoxCenterAndExtent& /*NodeBounds*/)
+		[](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FPrimitiveOctree::FNodeIndex /*NodeIndex*/, const FBoxCenterAndExtent& /*NodeBounds*/)
 		{
 
 		});
@@ -914,6 +917,8 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 	// One uint64 word per 64-id allocator chunk - bit set iff the slot holds a live primitive.
 	const SceneData::FChunkBitMask& AllocatedIdMask = Scene.PrimitiveData.GetAllocatedIdMask();
 
+	const FPrimitiveOctreeExtension* OctreeExtension = Flags.bUseVisibilityOctree ? &Scene.GetExtension<FPrimitiveOctreeExtension>() : nullptr;
+
 	constexpr int32 IdChunkSize = SceneData::FIdAllocator::ChunkSize;
 	static_assert(IdChunkSize == 2 * NumBitsPerDWORD, "Frustum culling assumes an id chunk covers exactly two visibility map words");
 
@@ -944,6 +949,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 		const FPrimitiveBounds* RESTRICT BoundsChunk = Scene.PrimitiveData.PrimitiveBounds.GetIdChunkData(ChunkIndex);
 		FPrimitiveSceneProxy* const* RESTRICT ProxiesChunk = Scene.PrimitiveData.PrimitiveSceneProxies.GetIdChunkData(ChunkIndex);
 		const uint8* RESTRICT OcclusionFlagsChunk = Scene.PrimitiveData.OcclusionFlags.GetIdChunkData(ChunkIndex);
+		const FOctreeElementId2* RESTRICT OctreeElementIdsChunk = Flags.bUseVisibilityOctree ? OctreeExtension->ElementIds.GetIdChunkData(ChunkIndex) : nullptr;
 
 		if (SliceIndex + 1 < TestedChunks.Num())
 		{
@@ -1016,10 +1022,14 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 					{
 						// If the parent octree node was completely contained by the frustum, there is no need do an additional frustum test on the primitive bounds
 						// If the parent octree node is partially in the frustum, perform an additional test on the primitive bounds
-						uint32 OctreeNodeIndex = Scene.PrimitiveOctreeIndex[Scene.GetPrimitiveIndex(ScenePrimitiveId)];
-
-						bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
-						bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
+						// Primitives without an octree element (e.g. Nanite when skipped) fall through to the per-primitive test.
+						const FOctreeElementId2 OctreeElementId = OctreeElementIdsChunk[IndexInChunk];
+						if (OctreeElementId.IsValidId())
+						{
+							const uint32 OctreeNodeIndex = OctreeElementId.GetNodeIndex();
+							bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
+							bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
+						}
 					}
 
 					if (bIsVisible)
@@ -3765,6 +3775,8 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 {
 	Schedule = GVisibilityTaskSchedule != 0 ? EVisibilityTaskSchedule::Parallel : EVisibilityTaskSchedule::RenderThread;
 
+	bUseVisibilityOctree = GFrustumCullUseOctree;
+
 	if (Schedule == EVisibilityTaskSchedule::Parallel)
 	{
 		if (!FApp::ShouldUseThreadingForPerformance() || !GIsThreadedRendering || !GSupportsParallelOcclusionQueries || GVisualizeOccludedPrimitives > 0 || GVisualizePrimitiveBBoxes > 0)
@@ -4115,7 +4127,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 	Flags.bUseCustomCulling      = View.CustomVisibilityQuery && View.CustomVisibilityQuery->Prepare();
 	Flags.bUseSphereTestFirst    = GFrustumCullUseSphereTestFirst;
 	Flags.bUseFastIntersect      = (View.GetCullingFrustum().PermutedPlanes.Num() == 8) && GFrustumCullUseFastIntersect;
-	Flags.bUseVisibilityOctree   = GFrustumCullUseOctree;
+	Flags.bUseVisibilityOctree   = TaskConfig.bUseVisibilityOctree;
 	Flags.bHasHiddenPrimitives   = View.HiddenPrimitives.Num() > 0;
 	Flags.bHasShowOnlyPrimitives = View.ShowOnlyPrimitives.IsSet();
 
@@ -4175,10 +4187,11 @@ void FVisibilityViewPacket::BeginInitVisibility()
 			for (uint32 TaskIndex = 0; TaskIndex < TaskConfig.AlwaysVisible.NumTasks; ++TaskIndex)
 			{
 				Tasks.AlwaysVisible.AddPrerequisites(
-					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Flags, TaskIndex]
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Flags, TaskIndex, AccessHandle = SceneData::CaptureTaskAccess()]
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_AlwaysVisible);
 					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+					SceneData::FTaskAccessScope AccessScope(AccessHandle);
 					UpdateAlwaysVisible(Scene, View, Flags, TaskConfig.GetAlwaysVisibleChunkSlice(TaskIndex));
 
 				}, PrerequisiteTask, TaskConfig.AlwaysVisible.TaskPriority, UE::Tasks::EExtendedTaskPriority::None));
@@ -4198,10 +4211,11 @@ void FVisibilityViewPacket::BeginInitVisibility()
 			for (uint32 TaskIndex = 0; TaskIndex < TaskConfig.FrustumCull.NumTasks; ++TaskIndex)
 			{
 				Tasks.FrustumCull.AddPrerequisites(
-					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Flags, MaxDrawDistanceScale, HLODState, VisibleNodes, TaskIndex]() mutable
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Flags, MaxDrawDistanceScale, HLODState, VisibleNodes, TaskIndex, AccessHandle = SceneData::CaptureTaskAccess()]() mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_FrustumCull);
 					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+					SceneData::FTaskAccessScope AccessScope(AccessHandle);
 
 					FPrimitiveRange PrimitiveRange;
 					PrimitiveRange.Chunks = TaskConfig.GetTestedChunkSlice(TaskIndex);
@@ -4801,6 +4815,25 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 		check(!Views.IsEmpty())
 		checkf(!Views[0]->UsesMobileMultiViewShaders(), TEXT("This culling path was not tested with MMV"));
 
+		// Declare the scene data read by BeginInitVisibility and the cull tasks it spawns, so they are ordered
+		// after pending writers (the octree update task) by prerequisites instead of racing them through
+		// unsynchronized root-context access from workers. Tasks.FrustumCull completes after all of them.
+		auto SceneDataParams = Scene.PrimitiveData.MakeParameters()
+			.Read(Scene.PrimitiveData.SceneInfos)
+			.Read(Scene.PrimitiveData.PrimitiveBounds)
+			.Read(Scene.PrimitiveData.PrimitiveSceneProxies)
+			.Read(Scene.PrimitiveData.OcclusionFlags);
+
+		if (TaskConfig.bUseVisibilityOctree)
+		{
+			FPrimitiveOctreeExtension& OctreeExtension = Scene.GetExtension<FPrimitiveOctreeExtension>();
+			SceneDataParams.Read(OctreeExtension.Octree).Read(OctreeExtension.ElementIds);
+		}
+
+		TArray<UE::Tasks::FTask> InitVisibilityPrerequisites;
+		InitVisibilityPrerequisites.Add(BeginInitVisibilityPrerequisites);
+		const SceneData::FTaskAccessHandle SceneDataAccess = SceneData::DeclareExternalTaskAccess(SceneDataParams, /*bIsRunningAsync*/ true, InitVisibilityPrerequisites, Tasks.FrustumCull, TEXT("VisibilityTasks"));
+
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
 			if (ViewPacket.OcclusionCull.ContextIfParallel)
@@ -4808,12 +4841,13 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 				ViewPacket.OcclusionCull.ContextIfParallel->Map(RHICmdList);
 			}
 
-			Tasks.BeginInitVisibility.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewPacket]
+			Tasks.BeginInitVisibility.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewPacket, SceneDataAccess]
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+				SceneData::FTaskAccessScope AccessScope(SceneDataAccess);
 				ViewPacket.BeginInitVisibility();
 
-			}, BeginInitVisibilityPrerequisites, TaskConfig.TaskPriority));
+			}, InitVisibilityPrerequisites, TaskConfig.TaskPriority));
 		}
 
 		// Static relevance is finalized for ALL views after each view completes static mesh filtering tasks.
