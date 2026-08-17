@@ -115,9 +115,19 @@ const uint32 UGeometryCacheTrack::FindSampleIndexFromTime(const TArray<float>& S
 		SampleTime = GeometyCacheHelpers::WrapAnimationTime(Time, Duration);
 	}
 
-	// Binary searching for closest (floored) SampleIndex 
-	uint32 MinIndex = 0;
-	uint32 MaxIndex = SampleTimes.Num() - 1;
+	// A non-finite time compares false against every sample, which would skip both of the endpoint
+	// early-outs below and leave the search to walk off the start of the array. There is no
+	// meaningful sample for such a time, so use the first one.
+	if (!FMath::IsFinite(SampleTime))
+	{
+		return 0;
+	}
+
+	// Binary searching for closest (floored) SampleIndex.
+	// These are deliberately signed: MaxIndex is decremented to Mid - 1 below, which underflows on an
+	// unsigned type when Mid is 0 and turns the next Mid into a wildly out of bounds index.
+	int32 MinIndex = 0;
+	int32 MaxIndex = SampleTimes.Num() - 1;
 	if (SampleTime >= SampleTimes[MaxIndex])
 	{
 		return MaxIndex;
@@ -129,7 +139,7 @@ const uint32 UGeometryCacheTrack::FindSampleIndexFromTime(const TArray<float>& S
 
 	while (MaxIndex > 0 && MaxIndex >= MinIndex)
 	{
-		uint32 Mid = (MinIndex + MaxIndex) / 2;
+		int32 Mid = (MinIndex + MaxIndex) / 2;
 		if (SampleTime > SampleTimes[Mid])
 		{
 			MinIndex = Mid + 1;

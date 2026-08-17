@@ -7225,6 +7225,36 @@ void UsdUtils::AuthorIdentityTransformGprimAttributes(const pxr::UsdPrim& UsdPri
 	}
 }
 
+namespace UE::UsdGeomMeshConversion::Private
+{
+	// Unions the time codes of every animated UsdGeomMesh attribute at or under Prim into
+	// InOutMinStartTimeCode / InOutMaxEndTimeCode.
+	void CollectAnimatedMeshTimeCodes(
+		const pxr::UsdPrim& Prim,
+		TOptional<double>& InOutMinStartTimeCode,
+		TOptional<double>& InOutMaxEndTimeCode
+	)
+	{
+		for (const UE::FUsdAttribute& Attribute : UsdUtils::GetAnimatedMeshAttributes(Prim))
+		{
+			TArray<double> TimeSamples;
+			if (Attribute.GetTimeSamples(TimeSamples) && TimeSamples.Num() > 0)
+			{
+				InOutMinStartTimeCode = FMath::Min(InOutMinStartTimeCode.Get(TNumericLimits<double>::Max()), TimeSamples[0]);
+				InOutMaxEndTimeCode = FMath::Max(
+					InOutMaxEndTimeCode.Get(TNumericLimits<double>::Lowest()),
+					TimeSamples[TimeSamples.Num() - 1]
+				);
+			}
+		}
+
+		for (const pxr::UsdPrim& ChildPrim : Prim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies()))
+		{
+			CollectAnimatedMeshTimeCodes(ChildPrim, InOutMinStartTimeCode, InOutMaxEndTimeCode);
+		}
+	}
+}	 // namespace UE::UsdGeomMeshConversion::Private
+
 void UsdUtils::GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FString& PrimPath, int32& OutStartFrame, int32& OutEndFrame)
 {
 	if (!Stage || PrimPath.IsEmpty())
@@ -7238,20 +7268,15 @@ void UsdUtils::GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FStrin
 		return;
 	}
 
-	TArray<UE::FUsdAttribute> Attributes = UsdUtils::GetAnimatedMeshAttributes(UsdPrim);
-
 	TOptional<double> MinStartTimeCode;
 	TOptional<double> MaxEndTimeCode;
 
-	for (const UE::FUsdAttribute& Attribute : Attributes)
-	{
-		TArray<double> TimeSamples;
-		if (Attribute.GetTimeSamples(TimeSamples) && TimeSamples.Num() > 0)
-		{
-			MinStartTimeCode = FMath::Min(MinStartTimeCode.Get(TNumericLimits<double>::Max()), TimeSamples[0]);
-			MaxEndTimeCode = FMath::Max(MaxEndTimeCode.Get(TNumericLimits<double>::Lowest()), TimeSamples[TimeSamples.Num() - 1]);
-		}
-	}
+	// We must consider the whole subtree and not just PrimPath itself. When a geometry cache collapses a
+	// subtree, the root it is keyed on is usually an Xform, which has no UsdGeomMesh attributes of its
+	// own and could end up producing a [0,0] range. If collapsing is disabled, we're just looking at
+	// a single Mesh prim directly which shouldn't really have any children, so attempting to traverse
+	// the subtree won't do much harm anyway
+	UsdGeomMeshImpl::CollectAnimatedMeshTimeCodes(UsdPrim, MinStartTimeCode, MaxEndTimeCode);
 
 	if (MinStartTimeCode.IsSet() && MaxEndTimeCode.IsSet())
 	{

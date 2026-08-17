@@ -524,6 +524,12 @@ namespace UsdUtils
 	/** Returns true if Prim is a GeomMesh with animated attributes */
 	USDUTILITIES_API bool IsAnimatedMesh(const pxr::UsdPrim& Prim);
 
+	/**
+	 * Widens [OutStartFrame, OutEndFrame] to span the animated UsdGeomMesh attributes of the prim at
+	 * PrimPath *and its descendants*, leaving them untouched if no animated mesh is found. The subtree is
+	 * included because the prim a geometry cache is keyed on is often an Xform that has no mesh
+	 * attributes of its own.
+	 */
 	USDUTILITIES_API void GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FString& PrimPath, int32& OutStartFrame, int32& OutEndFrame);
 
 	/** Returns all of the Prim UsdGeomMesh-related attributes (points, faceVertexIndices, etc.) that contain timeSamples */
