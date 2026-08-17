@@ -105,6 +105,14 @@ static TAutoConsoleVariable<int32> CVarExperimentalShaderModels(
 	TEXT("Controls whether D3D12 experimental shader models should be allowed. Not available in shipping builds. (default = 0)."),
 	ECVF_ReadOnly
 );
+
+static TAutoConsoleVariable<int32> CVarExperimentalStateObjects(
+	TEXT("r.D3D12.ExperimentalStateObjects"),
+	1,
+	TEXT("Controls whether D3D12 experimental state objects (partial programs) should be enabled.\n")
+	TEXT("Requires the 1.720.0-preview Agility SDK. Not available in shipping builds. (default = 1)."),
+	ECVF_ReadOnly
+);
 #endif // !UE_BUILD_SHIPPING
 
 // See https://microsoft.github.io/DirectX-Specs/d3d/BackgroundProcessing.html.
@@ -824,10 +832,10 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	check(!ChosenAdapter.IsValid());
 
 #if !UE_BUILD_SHIPPING
+	// Experimental features must be enabled before doing anything else with D3D.
+
 	if (CVarExperimentalShaderModels.GetValueOnAnyThread() == 1)
 	{
-		// Experimental features must be enabled before doing anything else with D3D.
-
 		UUID ExperimentalFeatures[] =
 		{
 			D3D12ExperimentalShaderModels
@@ -838,6 +846,21 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			UE_LOGF(LogD3D12RHI, Log, "D3D12 experimental shader models enabled");
 		}
 	}
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	if (CVarExperimentalStateObjects.GetValueOnAnyThread() == 1)
+	{
+		UUID ExperimentalFeatures[] =
+		{
+			D3D12StateObjectsExperiment
+		};
+		HRESULT hr = D3D12EnableExperimentalFeatures(UE_ARRAY_COUNT(ExperimentalFeatures), ExperimentalFeatures, nullptr, nullptr);
+		if (SUCCEEDED(hr))
+		{
+			UE_LOGF(LogD3D12RHI, Log, "D3D12 experimental state objects enabled");
+		}
+	}
+#endif
 #endif
 
 	// Try to create the DXGIFactory.

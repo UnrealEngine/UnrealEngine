@@ -119,6 +119,18 @@ struct FD3D12ShaderData
 	FORCEINLINE bool UsesRootConstants() const { return EnumHasAnyFlags(ResourceCounts.UsageFlags, EShaderResourceUsageFlags::RootConstants); }
 
 	bool InitCommon(TArrayView<const uint8> InCode);
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Partial Graphics Program state object (COLLECTION) created at shader load time.
+	// Currently populated only for vertex and pixel shaders; mesh partials are disabled.
+	TRefCountPtr<ID3D12StateObject> PartialStateObject;
+
+	// Root signature baked into PartialStateObject. The generic program that links these
+	// collections adds no root signature of its own, so a PSO may only take the partial path
+	// when it binds this same signature -- see GetLowLevelGraphicsPipelineStateDesc().
+	const FD3D12RootSignature* PartialRootSignature = nullptr;
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 };
 
 /** This represents a vertex shader that hasn't been combined with a specific declaration to create a bound shader. */
@@ -126,12 +138,20 @@ class FD3D12VertexShader : public FRHIVertexShader, public FD3D12ShaderData
 {
 public:
 	enum { StaticFrequency = SF_Vertex };
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	FString EntryPoint;
+#endif
 };
 
 class FD3D12MeshShader : public FRHIMeshShader, public FD3D12ShaderData
 {
 public:
 	enum { StaticFrequency = SF_Mesh };
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	FString EntryPoint;
+#endif
 };
 
 class FD3D12AmplificationShader : public FRHIAmplificationShader, public FD3D12ShaderData
@@ -151,7 +171,7 @@ class FD3D12PixelShader : public FRHIPixelShader, public FD3D12ShaderData
 public:
 	enum { StaticFrequency = SF_Pixel };
 
-#if D3D12_RHI_WORKGRAPHS_GRAPHICS
+#if D3D12_RHI_WORKGRAPHS_GRAPHICS || D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	FString EntryPoint;
 #endif
 };

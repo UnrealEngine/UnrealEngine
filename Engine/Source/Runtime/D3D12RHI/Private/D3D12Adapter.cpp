@@ -1485,6 +1485,22 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 #endif // D3D12_RHI_WORKGRAPHS_GRAPHICS
 #endif // D3D12_MAX_FEATURE_OPTIONS
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+				{
+					D3D12_FEATURE_DATA_PARTIAL_GRAPHICS_PROGRAMS PartialProgramsData = {};
+					if (SUCCEEDED(RootDevice->CheckFeatureSupport(D3D12_FEATURE_PARTIAL_GRAPHICS_PROGRAMS,
+						&PartialProgramsData, sizeof(PartialProgramsData))))
+					{
+						GRHIGlobals.SupportsPartialPrograms = 
+							(PartialProgramsData.PartialGraphicsProgramsTier >= D3D12_PARTIAL_GRAPHICS_PROGRAMS_TIER_1_0);
+						if (GRHISupportsPartialPrograms)
+						{
+							UE_LOG(LogD3D12RHI, Log, TEXT("Partial Graphics Programs (Tier 1.0) are supported"));
+						}
+					}
+				}
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 				GRHIGlobals.SupportsShaderTimestamp = IsRHIDeviceNVIDIA();
 			}
 #endif // PLATFORM_WINDOWS

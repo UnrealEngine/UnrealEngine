@@ -391,10 +391,11 @@ bool FD3D12StateCache::InternalSetRootSignature(ED3D12PipelineType InPipelineTyp
 	else if (InPipelineType == ED3D12PipelineType::Graphics)
 	{
 		// See if we need to set a graphics root signature
-		if (PipelineState.Graphics.bNeedSetRootSignature || bForce)
+		if (PipelineState.Graphics.bNeedSetRootSignature || PipelineState.Graphics.CurrentRootSignature != InRootSignature || bForce)
 		{
 			CmdContext.GraphicsCommandList()->SetGraphicsRootSignature(InRootSignature->GetRootSignature());
 			PipelineState.Graphics.bNeedSetRootSignature = false;
+			PipelineState.Graphics.CurrentRootSignature = InRootSignature;
 
 			// After setting a root signature, all root parameters are undefined and must be set again.
 			PipelineState.Common.SRVCache.DirtyGraphics();
@@ -416,14 +417,31 @@ void FD3D12StateCache::InternalSetPipelineState(FD3D12PipelineState* InPipelineS
 	// In D3D11, you could Set dispatch arguments, then set Draw arguments, then call Draw/Dispatch/Draw/Dispatch without setting arguments again.
 	// In D3D12, we need to understand when the app switches between Draw/Dispatch and make sure the correct PSO is set.
 
-	ID3D12PipelineState* const CurrentD3DPipelineState = PipelineState.Common.CurrentPipelineStateObject;
-	ID3D12PipelineState* const PendingD3DPipelineState = InPipelineState->GetPipelineState();
+	FD3D12PipelineState* const CurrentState = PipelineState.Common.CurrentPipelineStateObject;
 
-	if (PipelineState.Common.bNeedSetPSO || CurrentD3DPipelineState == nullptr || CurrentD3DPipelineState != PendingD3DPipelineState)
+	if (PipelineState.Common.bNeedSetPSO || CurrentState == nullptr || CurrentState != InPipelineState)
 	{
-		PipelineState.Common.CurrentPipelineStateObject = PendingD3DPipelineState;
+		PipelineState.Common.CurrentPipelineStateObject = InPipelineState;
 
-		CmdContext.GraphicsCommandList()->SetPipelineState(PendingD3DPipelineState);
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+		if (InPipelineState->HasStateObject())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GraphicsCommandList10()->SetProgram);
+
+			// Generic pipeline (partial program) path: use SetProgram instead of SetPipelineState.
+			D3D12_SET_PROGRAM_DESC SetProgramDesc = {};
+			SetProgramDesc.Type = D3D12_PROGRAM_TYPE_GENERIC_PIPELINE;
+			SetProgramDesc.GenericPipeline.ProgramIdentifier = InPipelineState->GetProgramIdentifier();
+			CmdContext.GraphicsCommandList10()->SetProgram(&SetProgramDesc);
+
+			// Root-signature binding and root-argument invalidation are handled by InternalSetRootSignature.
+		}
+		else
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+		{
+			// Classic path.
+			CmdContext.GraphicsCommandList()->SetPipelineState(InPipelineState->GetPipelineState());
+		}
 
 		PipelineState.Common.bNeedSetPSO = false;
 	}

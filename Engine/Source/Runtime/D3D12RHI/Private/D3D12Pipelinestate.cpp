@@ -102,6 +102,56 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 	COPY_SHADER(G, Geometry);
 #undef COPY_SHADER
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
+	// Populate partial state object pointers directly from the shader objects.
+	// These are non-owning raw pointers into the live RHI shader objects -- the shaders
+	// are kept alive by the PSO initializer for the duration of this call.
+	// A collection is only usable when it was built with the root signature this PSO binds: the
+	// generic program that links the collections adds no root signature of its own.
+	auto GetUsablePartialCollection = [RootSignature](const FD3D12ShaderData* ShaderData) -> ID3D12StateObject*
+	{
+		if (!ShaderData || !ShaderData->PartialStateObject)
+		{
+			return nullptr;
+		}
+
+		if (ShaderData->PartialRootSignature != RootSignature)
+		{
+			static bool bLoggedPartialRootSignatureMismatch = false;
+			if (!bLoggedPartialRootSignatureMismatch)
+			{
+				bLoggedPartialRootSignatureMismatch = true;
+				UE_LOG(LogD3D12RHI, Warning, TEXT("Partial program root signature does not match the PSO root signature; using classic PSO path."));
+			}
+			return nullptr;
+		}
+
+		return ShaderData->PartialStateObject.GetReference();
+	};
+
+	if (const FD3D12MeshShader* MS = static_cast<const FD3D12MeshShader*>(Initializer.BoundShaderState.GetMeshShader()))
+	{
+		Desc.PreRasterPartial = GetUsablePartialCollection(MS);
+	}
+	else if (const FD3D12VertexShader* VS = static_cast<const FD3D12VertexShader*>(Initializer.BoundShaderState.GetVertexShader()))
+	{
+		Desc.PreRasterPartial = GetUsablePartialCollection(VS);
+	}
+
+	if (const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Initializer.BoundShaderState.GetPixelShader()))
+	{
+		Desc.PSPartial = GetUsablePartialCollection(PS);
+	}
+
+	// The generic program requires both collections. A missing collection disables the partial path.
+	if (!Desc.PreRasterPartial || !Desc.PSPartial)
+	{
+		Desc.PreRasterPartial = nullptr;
+		Desc.PSPartial = nullptr;
+	}
+#endif
+
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
 #define EXT_SHADER(Initial, Name) \
 	if (FD3D12##Name##Shader* Shader = (FD3D12##Name##Shader*) Initializer.BoundShaderState.Get##Name##Shader()) \
@@ -314,7 +364,14 @@ FD3D12PipelineState::~FD3D12PipelineState()
 		Worker = nullptr;
 	}
 
-	if (UsePSORefCounting())
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	if (UsePSORefCounting() && StateObject != nullptr)
+	{
+		StateObject->AddRef(); // AddRef for DeferredDelete to take over the actual deletion
+		FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(StateObject);
+	}
+#endif
+	if (UsePSORefCounting() && PipelineState)
 	{
 		PipelineState->AddRef(); // AddRef for DeferredDelete to take over the actual deletion
 		FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(PipelineState);
@@ -342,7 +399,7 @@ ID3D12PipelineState* FD3D12PipelineState::InternalGetPipelineState()
 
 	if (Worker)
 	{
-		check(InitState == PSOInitState::Uninitialized);
+		check(InitState.load(std::memory_order_acquire) == PSOInitState::Uninitialized);
 
 		Worker->EnsureCompletion(true);
 		check(Worker->IsWorkDone());
@@ -353,16 +410,17 @@ ID3D12PipelineState* FD3D12PipelineState::InternalGetPipelineState()
 		delete Worker;
 		Worker = nullptr;
 
-		InitState = (PipelineState.GetReference() != nullptr)? PSOInitState::Initialized : PSOInitState::CreationFailed;
+		// Release store: publishes PipelineState to any thread spinning on InitState below.
+		InitState.store((PipelineState.GetReference() != nullptr) ? PSOInitState::Initialized : PSOInitState::CreationFailed, std::memory_order_release);
 	}
 	else
 	{
 		// Busy-wait for the PSO. This avoids giving up our time slice.
-		if (InitState == PSOInitState::Uninitialized)
+		if (InitState.load(std::memory_order_acquire) == PSOInitState::Uninitialized)
 		{
 			double StartTime = FPlatformTime::Seconds();
 			double BusyWaitWarningTime = CVarPSOStallWarningThresholdInMs.GetValueOnAnyThread() * 0.001;
-			while (InitState == PSOInitState::Uninitialized)
+			while (InitState.load(std::memory_order_acquire) == PSOInitState::Uninitialized)
 			{
 				const double Time = FPlatformTime::Seconds();
 

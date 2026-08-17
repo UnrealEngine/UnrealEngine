@@ -19,10 +19,18 @@ static void ReadEntryPoint(FBufferReader& InReader, TShaderType& OutShader) {}
 constexpr bool CanReadEntryPoint(const FD3D12WorkGraphShader& InShader) { return true; }
 static void ReadEntryPoint(FBufferReader& InReader, FD3D12WorkGraphShader& OutShader) { InReader << OutShader.EntryPoint; }
 
-// Pixels shaders need to store EntryPoint whenever work graphs are supported because they can be used in work graph graphics nodes.
-#if D3D12_RHI_WORKGRAPHS_GRAPHICS
+// Pixel shaders need to store EntryPoint whenever work graphs or partial programs are supported.
+#if D3D12_RHI_WORKGRAPHS_GRAPHICS || D3D12_SUPPORTS_PARTIAL_PROGRAMS
 constexpr bool CanReadEntryPoint(const FD3D12PixelShader& InShader) { return true; }
 static void ReadEntryPoint(FBufferReader& InReader, FD3D12PixelShader& OutShader) { InReader << OutShader.EntryPoint; }
+#endif
+
+// VS and MS need to store EntryPoint for partial program state object creation.
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+constexpr bool CanReadEntryPoint(const FD3D12VertexShader& InShader) { return true; }
+static void ReadEntryPoint(FBufferReader& InReader, FD3D12VertexShader& OutShader) { InReader << OutShader.EntryPoint; }
+constexpr bool CanReadEntryPoint(const FD3D12MeshShader& InShader) { return true; }
+static void ReadEntryPoint(FBufferReader& InReader, FD3D12MeshShader& OutShader) { InReader << OutShader.EntryPoint; }
 #endif
 
 template <typename TShaderType>
@@ -216,14 +224,205 @@ TShaderType* InitStandardShader(TShaderType* InShader, TArrayView<const uint8> I
 	return InitStandardShaderWithCustomSerialization<TShaderType>(InShader, InCode, CustomSerialization);
 }
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
+// Creates a vertex or pixel shader collection for the partial-program path. Mesh and
+// amplification collections are currently disabled. Records the collection and root signature
+// on success.
+static bool CreatePartialProgramStateObject(
+	FD3D12ShaderData& Shader,
+	EShaderFrequency Frequency,
+	const FString& EntryPointName,
+	ID3D12Device9* Device9,
+	const FD3D12RootSignature* InRootSignature)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreatePartialProgramStateObject);
+
+	check(Device9);
+	check(InRootSignature);
+
+	const bool bIsPreRaster = (Frequency == SF_Vertex || Frequency == SF_Mesh || Frequency == SF_Amplification);
+	const bool bIsPixelShader = (Frequency == SF_Pixel);
+	if (!bIsPreRaster && !bIsPixelShader)
+	{
+		// Only VS, MS, AS and PS support partial programs.
+		return false;
+	}
+
+	const D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE ProgramType = bIsPreRaster
+		? D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER
+		: D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PIXEL_SHADER;
+	const bool bIsMeshShader = (Frequency == SF_Mesh);
+	if (EntryPointName.IsEmpty())
+	{
+		UE_LOG(LogD3D12RHI, Warning,
+			TEXT("CreatePartialProgramStateObject: No entry point name available -- shader was likely compiled without entry point storage. Falling back to classic path."));
+		return false;
+	}
+
+	const D3D12_SHADER_BYTECODE Bytecode = Shader.GetShaderBytecode();
+	if (Bytecode.BytecodeLength == 0 || !Bytecode.pShaderBytecode)
+	{
+		return false;
+	}
+
+	wchar_t ProgramName[32];
+	wchar_t ExportName[32];
+	BuildPartialProgramName(ProgramName, Shader.GetBytecodeHash());
+	// Use a distinct prefix for the DXIL export so it doesn't collide with the partial
+	// program name (PP_<hash>) and doesn't shadow an internally-defined symbol of the same
+	// name as the entry point (e.g. "Main") inside the DXIL library.
+	FCStringWide::Sprintf(ExportName, L"EX_%016llX", Shader.GetBytecodeHash().Hash[0]);
+
+	// Build the collection's state subobjects in declaration order.
+	static constexpr uint32 MaxSubobjects = 8;
+	D3D12_STATE_SUBOBJECT Subobjects[MaxSubobjects];
+	uint32 NumSubobjects = 0;
+
+	D3D12_STATE_OBJECT_CONFIG SOConfig = {};
+	SOConfig.Flags = D3D12_STATE_OBJECT_FLAG_ALLOW_LOCAL_DEPENDENCIES_ON_EXTERNAL_DEFINITIONS;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_STATE_OBJECT_CONFIG, &SOConfig };
+
+	// Co-locate the root signature with the collection so it is available when the executable links.
+	// the root sig is co-located with the program in the COLLECTION so the linker associates
+	// it with the partial program at EXECUTABLE-link time. Without this, the EXECUTABLE's
+	// top-level root sig does not flow into programs imported via EXISTING_COLLECTION on
+	// (at least) AMD's preview driver, and DrawIndexedInstanced fails the D3D debug-layer
+	// "PSO doesn't have a Root Signature set" check.
+	D3D12_GLOBAL_ROOT_SIGNATURE GlobalRootSignature = { InRootSignature->GetRootSignature() };
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE, &GlobalRootSignature };
+
+	// Rename the entry point to a unique export name (EX_<hash>).
+	// The export name must differ from the partial program name (PP_<hash>) AND from any
+	// symbol already defined inside the library (e.g. "Main") -- both share the state
+	// object's symbol namespace.
+	D3D12_DXIL_LIBRARY_DESC LibraryDesc = {};
+	LibraryDesc.DXILLibrary = Bytecode;
+	LibraryDesc.NumExports = 1;
+	D3D12_EXPORT_DESC ExportDesc = {};
+	ExportDesc.Name = ExportName;
+	ExportDesc.ExportToRename = *EntryPointName;
+	ExportDesc.Flags = D3D12_EXPORT_FLAG_NONE;
+	LibraryDesc.pExports = &ExportDesc;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY, &LibraryDesc };
+
+	// Partial graphics program descriptor; its referenced subobjects are filled in below.
+	// ProgramName is PP_<hash>; pExports points to the renamed DXIL export EX_<hash>.
+	D3D12_PARTIAL_GRAPHICS_PROGRAM_DESC PartialDesc = {};
+	PartialDesc.ProgramName = ProgramName;
+	PartialDesc.NumExports = 1;
+	const wchar_t* ExportNamePtr = ExportName;
+	PartialDesc.pExports = &ExportNamePtr;
+	PartialDesc.ProgramType = ProgramType;
+	PartialDesc.NumSubobjects = 0; // filled after type-specific subobject is added
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PARTIAL_GRAPHICS_PROGRAM, &PartialDesc };
+
+	// Add the fields for the selected partial-program type.
+	D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC PreRasterFields = {};
+	D3D12_PIXEL_SHADER_PARTIAL_PROGRAM_FIELDS_DESC PSFields = {};
+
+	if (ProgramType == D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER)
+	{
+		// If an input layout is provided, bake it in. Otherwise late-link it (deferred to PSO creation).
+		// Mesh shaders have no input assembler; only VS collections late-link input layout.
+		PreRasterFields.LateLinkInputLayoutSubobject = !bIsMeshShader;
+		PreRasterFields.ExcludePS = false;
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS, &PreRasterFields };
+	}
+	else // PIXEL_SHADER
+	{
+		// Hardcode code-gen-affecting fields to defaults; CanUsePartialProgramPath enforces
+		// that non-default values fall back to the classic PSO path.
+		PSFields.AlphaToCoverageEnable = false;
+		PSFields.DualSourceBlendEnable = false;
+		PSFields.LineRasterizationMode = D3D12_LINE_RASTERIZATION_MODE_ALIASED;
+		PSFields.ForcedSampleCount     = 0;
+		// Late-link everything else that varies between PSOs:
+		PSFields.LateLinkRasterizerSubobject          = true;
+		PSFields.LateLinkBlendSubobject               = true;
+		PSFields.LateLinkSampleMaskSubobject          = true;
+		PSFields.LateLinkSampleDescSubobject          = true;
+		PSFields.LateLinkDepthStencilFormatSubobject  = true;
+		PSFields.LateLinkRenderTargetFormatSubobject  = true;
+		PSFields.LateLinkDepthStencilSubobject        = true;
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PIXEL_SHADER_PARTIAL_PROGRAM_FIELDS, &PSFields };
+	}
+
+	// Build the array of sub-subobject pointers for the partial program desc.
+	// Fields subobject is always present; topology and input layout added for VS pre-raster only.
+	const D3D12_STATE_SUBOBJECT* PartialSubobjects[4] = {};
+	uint32 NumPartialSubobjects = 0;
+
+	PartialSubobjects[NumPartialSubobjects++] = &Subobjects[NumSubobjects - 1]; // fields subobject
+
+	// Slot 4+ (VS pre-raster only): topology + optional input layout.
+	// The spec requires topology for VS pre-raster partials ("Yes, excluding MS").
+	// We only create VS partials for triangle topology; CanUsePartialProgramPath enforces this.
+	// MS shaders encode topology internally, so no subobject is needed there.
+	D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	if (ProgramType == D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER && !bIsMeshShader)
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, &TopologyType };
+		PartialSubobjects[NumPartialSubobjects++] = &Subobjects[NumSubobjects - 1]; // topology subobject
+	}
+
+	PartialDesc.NumSubobjects = NumPartialSubobjects;
+	PartialDesc.ppSubobjects  = PartialSubobjects;
+
+	check(NumSubobjects <= MaxSubobjects);
+
+	D3D12_STATE_OBJECT_DESC SODesc = {};
+	SODesc.Type          = D3D12_STATE_OBJECT_TYPE_COLLECTION;
+	SODesc.NumSubobjects = NumSubobjects;
+	SODesc.pSubobjects   = Subobjects;
+
+	TRefCountPtr<ID3D12StateObject> StateObject;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(D3D12::CreatePartialStateObject);
+
+		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(StateObject.GetInitReference()));
+		if (FAILED(HR))
+		{
+			UE_LOG(LogD3D12RHI, Warning,
+				   TEXT("CreatePartialProgramStateObject failed for '%s' (hr=0x%08X) -- PSOs using this shader will use the classic path"),
+				   ProgramName, (uint32)HR);
+			return false;
+		}
+	}
+
+	// PartialStateObject is written before the shader is returned to callers.
+	Shader.PartialStateObject = MoveTemp(StateObject);
+	Shader.PartialRootSignature = InRootSignature;
+
+	return true;
+}
+
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12VertexShader(), CreateShaderDesc.Code);
+	FD3D12VertexShader* Shader = InitStandardShader(new FD3D12VertexShader(), CreateShaderDesc.Code);
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	if (Shader && GRHISupportsPartialPrograms)
+	{
+		// Create the collection after shader loading with the static root signature.
+		FD3D12Adapter& Adapter = GetAdapter();
+		const FD3D12RootSignature* RootSig = Adapter.GetStaticGraphicsRootSignature();
+		if (RootSig)
+		{
+			CreatePartialProgramStateObject(*Shader, SF_Vertex, Shader->EntryPoint, Adapter.GetD3DDevice9(), RootSig);
+		}
+	}
+#endif
+	return Shader;
 }
 
 FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12MeshShader(), CreateShaderDesc.Code);
+	FD3D12MeshShader* Shader = InitStandardShader(new FD3D12MeshShader(), CreateShaderDesc.Code);
+	// Mesh partial programs are disabled because they currently fail on supported drivers.
+	// Only vertex and pixel shader partial programs are supported for now.
+	return Shader;
 }
 
 FAmplificationShaderRHIRef FD3D12DynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
@@ -233,7 +432,23 @@ FAmplificationShaderRHIRef FD3D12DynamicRHI::RHICreateAmplificationShader(const 
 
 FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12PixelShader(), CreateShaderDesc.Code);
+	FD3D12PixelShader* Shader = InitStandardShader(new FD3D12PixelShader(), CreateShaderDesc.Code);
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	if (Shader && GRHISupportsPartialPrograms)
+	{
+		FD3D12Adapter& Adapter = GetAdapter();
+		const FD3D12RootSignature* RootSig = Adapter.GetStaticGraphicsRootSignature();
+		if (RootSig)
+		{
+			CreatePartialProgramStateObject(*Shader,
+				(EShaderFrequency)FD3D12PixelShader::StaticFrequency,
+				Shader->EntryPoint,
+				GetAdapter().GetD3DDevice9(),
+				RootSig);
+		}
+	}
+#endif
+	return Shader;
 }
 
 FGeometryShaderRHIRef FD3D12DynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)

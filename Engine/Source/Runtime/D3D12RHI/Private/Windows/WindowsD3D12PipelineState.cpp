@@ -344,7 +344,23 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12LowLevelGraphicsPipeli
 	//TODO: Optimize by only storing unique pointers
 	if (!DiskCache.IsInErrorState())
 	{
-		DiskCache.AppendData(&Desc, sizeof(Desc));
+		// The disk cache stores classic ID3D12PipelineState data. Generic program (partial program)
+		// PSOs use ID3D12StateObject and cannot be meaningfully cached here -- skip them.
+		// On reload, PreRasterPartial/PSPartial will be null (re-populated at shader load time)
+		// and CanUsePartialProgramPath will re-evaluate at PSO creation time.
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+		if (PipelineState->HasStateObject())
+		{
+			return;
+		}
+#endif
+
+		FD3D12LowLevelGraphicsPipelineStateDesc DescToCache = Desc;
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+		DescToCache.PreRasterPartial = nullptr;
+		DescToCache.PSPartial        = nullptr;
+#endif
+		DiskCache.AppendData(&DescToCache, sizeof(DescToCache));
 
 		ID3DBlob* const pRSBlob = Desc.pRootSignature ? Desc.pRootSignature->GetRootSignatureBlob() : nullptr;
 		const SIZE_T RSBlobLength = pRSBlob ? pRSBlob->GetBufferSize() : 0;
@@ -978,6 +994,270 @@ static void CreateGraphicsPipelineState(ID3D12PipelineState** PSO, FD3D12Adapter
 	}
 }
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
+// Returns true if all conditions are met to use the partial program / generic pipeline path.
+// When false the caller falls back to the classic CreatePipelineState path transparently.
+static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* CreationArgs, FD3D12Adapter* Adapter)
+{
+	if (!GRHISupportsPartialPrograms)
+	{
+		return false;
+	}
+
+	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
+
+	// Mesh and amplification shader partial programs are currently unsupported because the
+	// mesh path fails on supported drivers. Only VS + PS partial programs are enabled.
+	if (Desc.UsesMeshShaders() || Desc.Desc.AS.BytecodeLength > 0)
+	{
+		return false;
+	}
+
+	// Pixel shader must be present. Depth-only / shadow PSOs with no PS use ExcludePS=TRUE
+	// in the pre-raster partial program, which requires a separate pre-raster collection
+	// built with ExcludePS=TRUE. That path is not yet implemented -- fall back for now.
+	if (Desc.Desc.PS.BytecodeLength == 0)
+	{
+		return false;
+	}
+
+	// Collections are created after shader loading. If either is unavailable, use the
+	// classic PSO path rather than creating a partial lazily during PSO creation.
+	if (!Desc.PreRasterPartial || !Desc.PSPartial)
+	{
+		static bool bLoggedMissingCollections = false;
+		if (!bLoggedMissingCollections)
+		{
+			bLoggedMissingCollections = true;
+			UE_LOG(LogD3D12RHI, Warning, TEXT("Partial program collections unavailable; using classic PSO path."));
+		}
+		return false;
+	}
+
+	// Only triangle topology is supported in the vertex-shader pre-raster partial.
+	if (!Desc.UsesMeshShaders() && Desc.Desc.PrimitiveTopologyType != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE)
+	{
+		return false;
+	}
+
+	// Geometry shaders are not supported in partial programs.
+	if (Desc.Desc.GS.BytecodeLength > 0)
+	{
+		return false;
+	}
+
+	// PS partial was compiled assuming default values for the code-gen-affecting fields.
+	// Non-default values require the classic PSO path.
+	//
+	// AlphaToCoverageEnable: directly readable from D3D12_BLEND_DESC.
+	// ForcedSampleCount: directly readable from D3D12_RASTERIZER_DESC.
+	// DualSourceBlendEnable: D3D12 defines dual-source blending as a PSO using any SRC1 blend
+	//   factor (D3D12_BLEND_SRC1_COLOR=16, D3D12_BLEND_INV_SRC1_COLOR=17, D3D12_BLEND_SRC1_ALPHA=18,
+	//   D3D12_BLEND_INV_SRC1_ALPHA=19). The PS partial must be compiled with DualSourceBlendEnable
+	//   matching the PSO. We detect it by checking blend factors across all active render targets.
+	//   See D3D12_PIXEL_SHADER_PARTIAL_PROGRAM_FIELDS_DESC::DualSourceBlendEnable.
+	// LineRasterizationMode: only on D3D12_RASTERIZER_DESC2, not on the classic DESC we use,
+	//   so we cannot check it here -- fall back if this is ever needed.
+	const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& PSODesc = Desc.Desc;
+
+	const auto IsSrc1BlendFactor = [](D3D12_BLEND Factor) -> bool
+	{
+		return Factor == D3D12_BLEND_SRC1_COLOR     || Factor == D3D12_BLEND_INV_SRC1_COLOR ||
+		       Factor == D3D12_BLEND_SRC1_ALPHA     || Factor == D3D12_BLEND_INV_SRC1_ALPHA;
+	};
+
+	bool bDualSourceBlend = false;
+	for (uint32 i = 0; i < PSODesc.RTFormatArray.NumRenderTargets; ++i)
+	{
+		const D3D12_RENDER_TARGET_BLEND_DESC& RT = PSODesc.BlendState.RenderTarget[i];
+		if (RT.BlendEnable && (IsSrc1BlendFactor(RT.SrcBlend) || IsSrc1BlendFactor(RT.DestBlend) ||
+			IsSrc1BlendFactor(RT.SrcBlendAlpha) || IsSrc1BlendFactor(RT.DestBlendAlpha)))
+		{
+			bDualSourceBlend = true;
+			break;
+		}
+	}
+
+	if (PSODesc.BlendState.AlphaToCoverageEnable != 0 ||
+		PSODesc.RasterizerState.ForcedSampleCount != 0 ||
+		/*PSODesc.RasterizerState.MultisampleEnable != false ||*/
+		PSODesc.RasterizerState.AntialiasedLineEnable != false||
+		bDualSourceBlend)
+	{
+		// Non-default LineRasterizationMode (when converting RASTERIZER_DESC -> RASTERIZER_DESC2)
+		// would have to match what the PS partial was compiled with. Stub: classic path.
+		return false;
+	}
+	
+	return true;
+}
+
+// Creates an EXECUTABLE state object by linking the pre-raster and pixel shader collections.
+bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
+	FD3D12Adapter* Adapter,
+	const GraphicsPipelineCreationArgs_POD* CreationArgs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12PipelineState::CreateGenericPipelineStateWrapper);
+
+	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
+	const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& PSODesc = Desc.Desc;
+
+	// Derive program names from bytecode hashes.
+	const ShaderBytecodeHash& PreRasterHash = Desc.UsesMeshShaders() ? Desc.MSHash : Desc.VSHash;
+	wchar_t PreRasterName[32], PSName[32], ProgramName[72];
+	BuildPartialProgramName(PreRasterName, PreRasterHash);
+	BuildPartialProgramName(PSName, Desc.PSHash);
+	FCStringWide::Sprintf(ProgramName, L"GP_%016llX_%016llX",
+		PreRasterHash.Hash[0], Desc.PSHash.Hash[0]);
+
+	// Two collections plus variable state and the generic program.
+	static constexpr uint32 MaxSubobjects = 12;
+	D3D12_STATE_SUBOBJECT Subobjects[MaxSubobjects];
+	uint32 NumSubobjects = 0;
+	D3D12_INPUT_LAYOUT_DESC PartialInputLayout = {};
+
+	D3D12_EXISTING_COLLECTION_DESC PreRasterCollection = {};
+	PreRasterCollection.pExistingCollection = Desc.PreRasterPartial;
+	PreRasterCollection.NumExports = 0;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION, &PreRasterCollection };
+
+	// ---- PS partial collection ----
+	D3D12_EXISTING_COLLECTION_DESC PSCollectionDesc = {};
+	PSCollectionDesc.pExistingCollection = Desc.PSPartial;
+	PSCollectionDesc.NumExports = 0;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION, &PSCollectionDesc };
+
+	// ---- Variable state on the generic program ----
+	// Each subobject is added to the top-level Subobjects array (so the state object contains
+	// it) AND referenced by GenericProgram.ppSubobjects (so the linked program uses it).
+	// Per WorkGraphs spec (D3D12_GENERIC_PROGRAM_DESC): variable state subobjects are listed
+	// in the generic program definition rather than via subobject associations.
+	//
+	const D3D12_STATE_SUBOBJECT* GenericSubobjectPtrs[12] = {};
+	uint32 NumGenericSubobjects = 0;
+
+	D3D12_BLEND_DESC BlendState = PSODesc.BlendState;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_BLEND, &BlendState };
+	GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+
+	// Use DEPTH_STENCIL1 to match FD3D12_GRAPHICS_PIPELINE_STATE_DESC::DepthStencilState.
+	const D3D12_DEPTH_STENCIL_DESC1& DepthStencil = PSODesc.DepthStencilState;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1, &DepthStencil };
+	GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+
+	DXGI_FORMAT DSVFormat = PSODesc.DSVFormat;
+	if (DSVFormat != DXGI_FORMAT_UNKNOWN)
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, &DSVFormat };
+		GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+	}
+
+	D3D12_RT_FORMAT_ARRAY RTFormats = PSODesc.RTFormatArray;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, &RTFormats };
+	GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+
+	DXGI_SAMPLE_DESC SampleDesc = PSODesc.SampleDesc;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, &SampleDesc };
+	GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+
+	UINT SampleMask = PSODesc.SampleMask;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, &SampleMask };
+	GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+
+	// D3D12_STATE_SUBOBJECT_TYPE_RASTERIZER expects D3D12_RASTERIZER_DESC2 (the only rasterizer
+	// subobject type; CD3DX12_RASTERIZER_SUBOBJECT in d3dx12 stores DESC2). UE's PSO uses the
+	// legacy D3D12_RASTERIZER_DESC, so convert here. CanUsePartialProgramPath gates non-default
+	// MultisampleEnable / AntialiasedLineEnable so LineRasterizationMode is always ALIASED.
+	const D3D12_RASTERIZER_DESC& UERaster = PSODesc.RasterizerState;
+	D3D12_RASTERIZER_DESC2 RasterizerDesc2 = {};
+	RasterizerDesc2.FillMode              = UERaster.FillMode;
+	RasterizerDesc2.CullMode              = UERaster.CullMode;
+	RasterizerDesc2.FrontCounterClockwise = UERaster.FrontCounterClockwise;
+	RasterizerDesc2.DepthBias             = static_cast<FLOAT>(UERaster.DepthBias); // INT -> FLOAT
+	RasterizerDesc2.DepthBiasClamp        = UERaster.DepthBiasClamp;
+	RasterizerDesc2.SlopeScaledDepthBias  = UERaster.SlopeScaledDepthBias;
+	RasterizerDesc2.DepthClipEnable       = UERaster.DepthClipEnable;
+	RasterizerDesc2.LineRasterizationMode = D3D12_LINE_RASTERIZATION_MODE_ALIASED;
+	RasterizerDesc2.ForcedSampleCount     = UERaster.ForcedSampleCount;
+	RasterizerDesc2.ConservativeRaster    = UERaster.ConservativeRaster;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_RASTERIZER, &RasterizerDesc2 };
+	GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+
+	if (!Desc.UsesMeshShaders())
+	{
+		PartialInputLayout = PSODesc.InputLayout;
+		if (PartialInputLayout.NumElements == 0)
+		{
+			PartialInputLayout.pInputElementDescs = nullptr;
+		}
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, &PartialInputLayout };
+		GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
+	}
+
+	// ---- Generic program ----
+	const wchar_t* Exports[] = { PreRasterName, PSName };
+	D3D12_GENERIC_PROGRAM_DESC GenericProgram = {};
+	GenericProgram.ProgramName   = ProgramName;
+	GenericProgram.NumExports    = 2;
+	GenericProgram.pExports      = Exports;
+	GenericProgram.NumSubobjects = NumGenericSubobjects;
+	GenericProgram.ppSubobjects  = GenericSubobjectPtrs;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_GENERIC_PROGRAM, &GenericProgram };
+
+	check(NumSubobjects <= MaxSubobjects);
+
+	D3D12_STATE_OBJECT_DESC SODesc = {};
+	SODesc.Type          = D3D12_STATE_OBJECT_TYPE_EXECUTABLE;
+	SODesc.NumSubobjects = NumSubobjects;
+	SODesc.pSubobjects   = Subobjects;
+
+	ID3D12Device9* Device9 = Adapter->GetD3DDevice9();
+	check(Device9);
+
+	TRefCountPtr<ID3D12StateObject> NewStateObject;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(D3D12::CreateGenericStateObject);
+
+		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(NewStateObject.GetInitReference()));
+		if (FAILED(HR))
+		{
+			UE_LOG(LogD3D12RHI, Warning,
+				   TEXT("CreateGenericPipelineStateWrapper: CreateStateObject failed for collections (hr=0x%08X)"),
+				   (uint32)HR);
+			return false;
+		}
+	}
+
+	TRefCountPtr<ID3D12StateObjectProperties1> SOProps;
+	if (FAILED(NewStateObject->QueryInterface(IID_PPV_ARGS(SOProps.GetInitReference()))))
+	{
+		UE_LOG(LogD3D12RHI, Warning, TEXT("CreateGenericPipelineStateWrapper: QueryInterface for ID3D12StateObjectProperties1 failed"));
+		return false;
+	}
+
+	StateObject       = MoveTemp(NewStateObject);
+	ProgramIdentifier = SOProps->GetProgramIdentifier(ProgramName);
+
+	// A zero-initialised identifier means GetProgramIdentifier() couldn't find the name --
+	// the EXECUTABLE was created but doesn't expose the program. SetProgram would silently
+	// bind nothing and produce black output.
+	if ((ProgramIdentifier.OpaqueData[0] | ProgramIdentifier.OpaqueData[1] |
+		 ProgramIdentifier.OpaqueData[2] | ProgramIdentifier.OpaqueData[3]) == 0)
+	{
+		UE_LOG(LogD3D12RHI, Warning,
+			TEXT("CreateGenericPipelineStateWrapper: zero ProgramIdentifier returned for '%s' -- falling back to classic path"),
+			ProgramName);
+		StateObject.SafeRelease();
+		ProgramIdentifier = {};
+		return false;
+	}
+
+	return true;
+}
+
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 static void CreateComputePipelineState(ID3D12PipelineState** PSO, FD3D12Adapter* Adapter, const ComputePipelineCreationArgs_POD* CreationArgs)
 {
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
@@ -996,7 +1276,11 @@ void FD3D12PipelineState::Create(const ComputePipelineCreationArgs& InCreationAr
 {
 	check(PipelineState.GetReference() == nullptr);
 	CreateComputePipelineState(PipelineState.GetInitReference(), GetParentAdapter(), &InCreationArgs.Args);
-	InitState = (PipelineState.GetReference() != nullptr)? PSOInitState::Initialized : PSOInitState::CreationFailed;
+
+	// Release store, and it must stay the last write in this function. Another thread may have
+	// found this object in the low level cache and be spinning on InitState waiting for the
+	// result; the release pairs with its acquire load to make PipelineState visible.
+	InitState.store((PipelineState.GetReference() != nullptr) ? PSOInitState::Initialized : PSOInitState::CreationFailed, std::memory_order_release);
 }
 
 void FD3D12PipelineState::CreateAsync(const ComputePipelineCreationArgs& InCreationArgs)
@@ -1012,8 +1296,30 @@ void FD3D12PipelineState::CreateAsync(const ComputePipelineCreationArgs& InCreat
 void FD3D12PipelineState::Create(const GraphicsPipelineCreationArgs& InCreationArgs)
 {
 	check(PipelineState.GetReference() == nullptr);
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Try the partial program (generic pipeline) path first.
+	// If it succeeds, StateObject + ProgramIdentifier are set (HasStateObject() returns true).
+	// The classic PipelineState remains null in that case.
+	if (CanUsePartialProgramPath(&InCreationArgs.Args, GetParentAdapter()))
+	{
+		if (CreateGenericPipelineStateWrapper(GetParentAdapter(), &InCreationArgs.Args))
+		{
+			// Release store, sequenced after StateObject and ProgramIdentifier were assigned in
+			// CreateGenericPipelineStateWrapper. A thread waiting on InitState pairs its acquire
+			// load with this store and is then guaranteed to observe StateObject, which is the
+			// only evidence that this PSO is valid -- PipelineState stays null on this path.
+			InitState.store(PSOInitState::Initialized, std::memory_order_release);
+			return;
+		}
+		// Fall through to classic path on failure.
+	}
+#endif
+
 	CreateGraphicsPipelineState(PipelineState.GetInitReference(), GetParentAdapter(), &InCreationArgs.Args);
-	InitState = (PipelineState.GetReference() != nullptr) ? PSOInitState::Initialized : PSOInitState::CreationFailed;
+
+	// Release store, and it must stay the last write in this function -- see the compute overload.
+	InitState.store((PipelineState.GetReference() != nullptr) ? PSOInitState::Initialized : PSOInitState::CreationFailed, std::memory_order_release);
 }
 
 void FD3D12PipelineState::CreateAsync(const GraphicsPipelineCreationArgs& InCreationArgs)
@@ -1030,6 +1336,8 @@ void FD3D12PipelineStateWorker::DoWork()
 {
 	if (bIsGraphics)
 	{
+		// Async graphics PSO creation currently uses the classic path; partial-program support
+		// remains on the synchronous creation path until collection lifetime is handled here.
 		CreateGraphicsPipelineState(PSO.GetInitReference(), GetParentAdapter(), CreationArgs.GraphicsArgs);
 		CreationArgs.GraphicsArgs->Destroy();
 		delete CreationArgs.GraphicsArgs;

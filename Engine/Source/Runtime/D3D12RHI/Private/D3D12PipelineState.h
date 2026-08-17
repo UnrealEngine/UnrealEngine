@@ -129,12 +129,31 @@ struct FD3D12LowLevelGraphicsPipelineStateDesc
 	}
 #endif
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Pre-compiled partial program COLLECTION state objects, populated from the shader objects
+	// at GetLowLevelGraphicsPipelineStateDesc() time. Not part of the PSO hash.
+	// PreRasterPartial: the VS (or MS) pre-raster collection. PSPartial: the PS collection.
+	// Both non-null when the partial program path is available for this PSO.
+	ID3D12StateObject* PreRasterPartial = nullptr;
+	ID3D12StateObject* PSPartial        = nullptr;
+#endif
+
 	FORCEINLINE FString GetName() const { return FString::Printf(TEXT("%llu"), CombinedHash); }
 
 #if D3D12_USE_DERIVED_PSO
 	void Destroy();
 #endif
 };
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+// Build the partial program name (PP_<16 hex chars>) from its bytecode hash.
+template <uint32 NameCapacity>
+FORCEINLINE void BuildPartialProgramName(wchar_t (&OutName)[NameCapacity], const ShaderBytecodeHash& Hash)
+{
+	static_assert(NameCapacity >= 20, "Partial program name buffer is too small");
+	FCStringWide::Sprintf(OutName, L"PP_%016llX", Hash.Hash[0]);
+}
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 // Compute pipeline struct that represents the latest versions of PSO subobjects currently supported by the RHI.
 struct FD3D12_COMPUTE_PIPELINE_STATE_DESC : public D3D12_COMPUTE_PIPELINE_STATE_DESC
@@ -312,21 +331,28 @@ public:
 	void Create(const GraphicsPipelineCreationArgs& InCreationArgs);
 	void CreateAsync(const GraphicsPipelineCreationArgs& InCreationArgs);
 
+	// Resolve initialization before inspecting the result. The partial program path leaves
+	// PipelineState null and publishes StateObject separately, so InitState is the single
+	// authoritative success value for both representations.
 	FORCEINLINE bool IsValid()
 	{
-		return (GetPipelineState() != nullptr);
+		WaitForCreation();
+		return InitState.load(std::memory_order_acquire) == PSOInitState::Initialized;
 	}
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	FORCEINLINE bool HasStateObject() const
+	{
+		return StateObject.GetReference() != nullptr;
+	}
+
+	FORCEINLINE D3D12_PROGRAM_IDENTIFIER GetProgramIdentifier() const { return ProgramIdentifier; }
+#endif
 
 	FORCEINLINE ID3D12PipelineState* GetPipelineState()
 	{
-		if (InitState == PSOInitState::Initialized)
-		{
-			return PipelineState.GetReference();
-		}
-		else
-		{
-			return InternalGetPipelineState();
-		}
+		WaitForCreation();
+		return PipelineState.GetReference();
 	}
 
 	FORCEINLINE uint64 GetContextSortKey() const
@@ -344,6 +370,14 @@ public:
     static bool UsePSORefCounting();
 
 private:
+	void WaitForCreation()
+	{
+		if (InitState.load(std::memory_order_acquire) == PSOInitState::Uninitialized)
+		{
+			InternalGetPipelineState();
+		}
+	}
+
 	ID3D12PipelineState* InternalGetPipelineState();
 
 protected:
@@ -351,13 +385,27 @@ protected:
 	FAsyncTask<FD3D12PipelineStateWorker>* Worker;
 	FRWLock GetPipelineStateMutex;
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Generic pipeline (partial program) path -- mutually exclusive with PipelineState.
+	TRefCountPtr<ID3D12StateObject> StateObject;
+	D3D12_PROGRAM_IDENTIFIER ProgramIdentifier = {};
+
+	// Links the pre-raster and PS partial program collections with variable PSO state to
+	// produce an EXECUTABLE state object.
+	bool CreateGenericPipelineStateWrapper(FD3D12Adapter* Adapter, const GraphicsPipelineCreationArgs_POD* CreationArgs);
+#endif
+
 	enum class PSOInitState
 	{
 		Initialized,
 		Uninitialized,
 		CreationFailed,
 	};
-	volatile PSOInitState InitState;
+	// Publication flag for PipelineState / StateObject. Written with release semantics once
+	// the creating thread has finished populating whichever of the two it produced; read with
+	// acquire semantics by threads that found this object in the low level cache while it was
+	// still being created. volatile is not sufficient here -- it carries no ordering guarantee.
+	std::atomic<PSOInitState> InitState;
 
 	// GRHISupportsPipelineStateSortKey
 	uint64 ContextSortKey = 0;

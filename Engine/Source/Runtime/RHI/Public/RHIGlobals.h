@@ -695,6 +695,9 @@ struct FRHIGlobals
 	/** Whether current RHI supports work graphs with tier1_1 capability. */
 	bool SupportsShaderWorkGraphsTier1_1 = false;
 
+	/** Whether current RHI supports Partial Programs */
+	bool SupportsPartialPrograms = false;
+
 	/**
 	* True if the RHI supports reading system timer in shaders via GetShaderTimestamp().
 	* Individual shaders must be compiled with an appropriate vendor extension and check PLATFORM_SUPPORTS_SHADER_TIMESTAMP.
@@ -970,6 +973,7 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GRHISupportsMeshShadersTier0                           GRHIGlobals.SupportsMeshShadersTier0
 #define GRHISupportsMeshShadersTier1                           GRHIGlobals.SupportsMeshShadersTier1
 #define GRHISupportsShaderWorkGraphsTier1                      GRHIGlobals.SupportsShaderWorkGraphsTier1
+#define GRHISupportsPartialPrograms                            GRHIGlobals.SupportsPartialPrograms
 #define GRHISupportsShaderTimestamp                            GRHIGlobals.SupportsShaderTimestamp
 #define GRHISupportsEfficientUploadOnResourceCreation          GRHIGlobals.SupportsEfficientUploadOnResourceCreation
 #define GRHISupportsMapWriteNoOverwrite                        GRHIGlobals.SupportsMapWriteNoOverwrite

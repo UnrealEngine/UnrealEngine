@@ -272,6 +272,9 @@ public:
 
 	const FD3D12RootSignature* GetLocalRootSignature(const class FD3D12RayTracingShader* Shader);
 	const FD3D12RootSignature* GetGlobalRayTracingRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout);
+	
+	const FD3D12RootSignature* GetStaticGraphicsRootSignature() const { return &StaticGraphicsRootSignature; }
+	const FD3D12RootSignature* GetStaticGraphicsWithConstantsRootSignature() const { return &StaticGraphicsWithConstantsRootSignature; }
 
 	FORCEINLINE FD3D12RootSignatureManager* GetRootSignatureManager()
 	{

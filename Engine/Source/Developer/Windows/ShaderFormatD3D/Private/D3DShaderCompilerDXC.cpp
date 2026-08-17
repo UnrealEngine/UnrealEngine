@@ -721,7 +721,7 @@ bool CompileAndProcessD3DShaderDXC(
 
 	if (bIsRayTracingShader)
 	{
-		UE::ShaderCompilerCommon::ParseRayTracingEntryPoint(Input.EntryPointName, RayEntryPoint, RayAnyHitEntryPoint, RayIntersectionEntryPoint);
+		UE::ShaderCompilerCommon::ParseRayTracingEntryPoint(EntryPointName, RayEntryPoint, RayAnyHitEntryPoint, RayIntersectionEntryPoint);
 
 		RayTracingExports = RayEntryPoint;
 
@@ -959,7 +959,7 @@ bool CompileAndProcessD3DShaderDXC(
 			}
 			else
 			{
-				EntryPoints.Add(Input.EntryPointName);
+				EntryPoints.Add(EntryPointName);
 			}
 
 			uint32 NumFoundEntryPoints = 0;
@@ -1200,12 +1200,16 @@ bool CompileAndProcessD3DShaderDXC(
 					ShaderCode.AddOptionalData(EShaderOptionalDataKey::ShaderModel6, &IsSM6, 1);
 				}
 
-				// Store EntryPointName for possible use in work graph state object creation.
-				if (bIsWorkGraphShader || Input.Target.GetFrequency() == SF_Pixel)
+				// Store EntryPointName for use in work graph and partial program state object creation.
+				if (bIsWorkGraphShader || Input.Target.GetFrequency() == SF_Pixel
+					|| Input.Target.GetFrequency() == SF_Vertex
+					|| Input.Target.GetFrequency() == SF_Mesh
+					|| Input.Target.GetFrequency() == SF_Amplification
+					|| Input.Target.GetFrequency() == SF_Geometry)
 				{
 					TArray<uint8> NameData;
 					FMemoryWriter NameWriter(NameData);
-					FString Name = Input.EntryPointName;
+					FString Name = EntryPointName;
 					NameWriter << Name;
 					ShaderCode.AddOptionalData(EShaderOptionalDataKey::EntryPoint, NameData.GetData(), NameData.Num());
 				}

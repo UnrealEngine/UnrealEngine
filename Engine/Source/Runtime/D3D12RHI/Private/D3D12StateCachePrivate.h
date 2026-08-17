@@ -323,6 +323,7 @@ protected:
 
 			// Note: Current root signature is part of the bound shader state, which is part of the PSO
 			bool bNeedSetRootSignature;
+			const FD3D12RootSignature* CurrentRootSignature = nullptr;
 
 			// Depth Stencil State Cache
 			uint32 CurrentReferenceStencil = D3D12_DEFAULT_STENCIL_REFERENCE;
@@ -400,8 +401,7 @@ protected:
 			FD3D12UnorderedAccessViewCache UAVCache     = {};
 			FD3D12SamplerStateCache        SamplerCache = {};
 
-			// PSO
-			ID3D12PipelineState* CurrentPipelineStateObject = nullptr;
+			FD3D12PipelineState* CurrentPipelineStateObject = nullptr;
 			bool bNeedSetPSO;
 
 			// Root Constants
