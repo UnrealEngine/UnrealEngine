@@ -251,6 +251,7 @@ struct VValue
 	}
 
 	bool IsEnumerator() const;
+	bool IsUnionVariantTag() const;
 
 	bool IsUninitialized() const { return EncodedBits == UninitializedValue; }
 

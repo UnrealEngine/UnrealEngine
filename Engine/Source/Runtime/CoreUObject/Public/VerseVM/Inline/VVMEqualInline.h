@@ -70,6 +70,11 @@ inline ECompares VValue::Equal(FAllocationContext Context, VValue Left, VValue R
 		checkSlow(Left != Right);
 		return ECompares::Neq;
 	}
+	if (Left.IsUnionVariantTag() || Right.IsUnionVariantTag())
+	{
+		checkSlow(Left != Right);
+		return ECompares::Neq;
+	}
 	if (Left.IsCell() && Right.IsCell())
 	{
 		VCell* LeftCell = &Left.AsCell();

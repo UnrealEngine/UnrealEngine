@@ -827,7 +827,6 @@ class AUTORTFM_DISABLE CExprUnionLiteral : public CExprIdentifierBase
 {
 public:
     const CUnionVariant* _Variant;
-    bool _bIsInvocationCallee{false};
 
     explicit CExprUnionLiteral(const CUnionVariant* Variant, const CTypeBase* ResultType, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr)
         : CExprIdentifierBase(Move(Context), Move(Qualifier))

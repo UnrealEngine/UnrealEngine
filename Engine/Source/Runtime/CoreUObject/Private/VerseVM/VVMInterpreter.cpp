@@ -68,6 +68,7 @@
 #include "VerseVM/VVMSuspension.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMUnionVariant.h"
+#include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
@@ -2767,6 +2768,11 @@ class AUTORTFM_DISABLE FInterpreter
 				FAIL();
 			}
 		}
+		else if (VUnionVariantTag* VariantTag = Callee.DynamicCast<VUnionVariantTag>())
+		{
+			REQUIRE_CONCRETE(Argument);
+			DEF(Op.Dest, VUnionVariant::New(Context, VariantTag, Argument));
+		}
 		else
 		{
 			V_DIE("Unknown callee");
@@ -2949,7 +2955,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue Payload = GetOperand(Op.Payload);
 		REQUIRE_CONCRETE(Payload)
 
-		VEnumerator* Tag = &TagVal.StaticCast<VEnumerator>();
+		VUnionVariantTag* Tag = &TagVal.StaticCast<VUnionVariantTag>();
 
 		DEF(Op.Dest, VUnionVariant::New(Context, Tag, Payload));
 

@@ -33,6 +33,9 @@ public:
     int32_t _TagOrdinal{-1};
     TSPtr<CDataDefinition> _PayloadField;
 
+    // Static type of a first-class reference to this variant; built in Deferred_PropagateAttributes.
+    const CFunctionType* _ConstructorType{nullptr};
+
     UE_API CUnionVariant(CUnion& Union, const CSymbol& Name, int32_t TagOrdinal);
 
     const TSPtr<CDataDefinition>& GetPayloadField() const { return _PayloadField; }

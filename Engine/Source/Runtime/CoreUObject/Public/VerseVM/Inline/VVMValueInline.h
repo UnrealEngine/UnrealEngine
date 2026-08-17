@@ -14,6 +14,7 @@
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerse.h"
@@ -126,6 +127,11 @@ inline bool VValue::AsBool() const
 inline bool VValue::IsEnumerator() const
 {
 	return IsCellOfType<VEnumerator>();
+}
+
+inline bool VValue::IsUnionVariantTag() const
+{
+	return IsCellOfType<VUnionVariantTag>();
 }
 
 template <typename ObjectType>

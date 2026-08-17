@@ -138,7 +138,7 @@ assert_valid:
     ru := union{ U : ru, V : void}
     U : ru = ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.V()))))))))))))))))))))))))
 
-assert_semantic_error(3502):
+assert_semantic_error(3509):
     ru := union{ U : ru, V : void}
     U : ru = ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.U(ru.V))))))))))))))))))))))))
 
@@ -244,13 +244,54 @@ assert:
     SomeUnionMap[0] = u1.N(6)
     SomeUnionMap[0] <> u1.N(7)
 
-assert_semantic_error(3547, 3502):
+assert_valid:
     u1 := union:
         N:int
         S : string
         V : void
+    Foo():void=
+        SomeUnion := u1.S
+
+assert_valid:
+    u1 := union:
+        N:int
+        S : string
+        V : void
+    Foo():void=
+        SomeUnion := u1.S
+
+# First class variants can't be defined in module scope regardless of a type being specified
+assert_semantic_error(3547):
+    u1 := union:
+        N:int
+        S : string
+        V : void
+
     SomeUnion := u1.S
-    
+    Foo():void=
+        SomeUnion("Hello")
+
+# First class variants CAN be defined in module scope if a type is specified
+assert_valid:
+    u1 := union:
+        N:int
+        S : string
+        V : void
+
+    SomeUnion : type{_(:string)<closed>:u1} = u1.S
+
+# First class functions also can't be defined in module/global scope
+assert_valid:
+    Foo():int=
+        0
+    Main():void=
+        MyF := Foo
+
+assert_semantic_error(3547):
+    Foo():int=
+        0
+    MyF := Foo
+
 assert:
     logic{U1Map[u1.S("Buzz")]} = false
 
@@ -1066,7 +1107,7 @@ enum1 := enum:
     N
 
 # Enums should not be comparable to variants
-assert_semantic_error(3502):
+assert_semantic_error(3509):
     union1 := union:
         N:int
     enum1 := enum:
@@ -1074,8 +1115,8 @@ assert_semantic_error(3502):
     Main()<decides>:void=
         enum1.N = union1.N
 
-#  First class variants are not yet supported
-assert_semantic_error(3509, 3502):
+#  First class variants are supported
+assert_valid:
     union1 := union:
         N:int
     Main():void =
@@ -1083,7 +1124,7 @@ assert_semantic_error(3509, 3502):
         F(1)
 
 # Can't case over a first class variant that doesn't have a payload
-assert_semantic_error(3502):
+assert_semantic_error(3506, 3509, 3617, 3618, 3512):
     union1 := union:
         N:int
 
@@ -1092,15 +1133,13 @@ assert_semantic_error(3502):
         case(F):
             union1.N(N : int) => N
    
-# Can't compare a variant to a function
-assert_semantic_error(3502, 3502):
-    Equal(X:t, Y:comparable where t:subtype(comparable))<computes><decides>:t =
-        X = Y
+# Can't compare a variant to a variant constructor
+assert_semantic_error(3509):
     union1 := union:
         N:int
     Main()<decides>:void=
         F := union1.N
-        Equal[union1.N, union1.N(5)]
+        F = union1.N(5)
 
 # Nested case with union variants
 assert_valid:
@@ -1637,4 +1676,181 @@ assert_valid:
         case(U):
             u.A(X : int) =>
             u.B(X : int) =>
-}
+
+fcu := union{Number : int}
+
+assert:
+    Expected : fcu = fcu.Number(6)
+    Main(FCU: fcu):logic=
+        Actual := fcu.Number
+        case(Actual(6)):
+            fcu.Number(6) => return true
+            fcu.Number( Number : int) => return false
+
+    Main(Expected) = true
+
+assert:
+    Expected : fcu = fcu.Number(7)
+    Main(FCU: fcu):logic=
+        Actual := fcu.Number
+        case(Actual(7)):
+            fcu.Number(5) => return false
+            fcu.Number(6) => return false
+            fcu.Number( Number : int) => return true
+
+    Main(Expected) = true
+
+assert:
+    Main():logic=
+        FCU1 := fcu.Number
+        FCU2 := fcu.Number
+        return logic{FCU1(1) = FCU2(2)}
+    Main() = false
+
+# Can pattern match against first class variants when payload is not a type binding
+assert_valid:
+    fcu := union{Number : int}
+
+    Main(FCU: fcu):logic=
+        Actual := fcu.Number
+        case(Actual(6)):
+            fcu.Number(5) => return false
+            fcu.Number(6) => return true
+            fcu.Number( Number : int) => return false
+
+# Variant constructors are not supported in pattern matching (expects 'int->fcu', gets 'fcu')
+assert_semantic_error(3618):
+    fcu := union{Number : int}
+
+    Main(FCU: fcu):logic=
+        Actual := fcu.Number
+        case(Actual):
+            fcu.Number(5) => return false
+            fcu.Number(6) => return true
+            fcu.Number( Number : int) => return false
+
+# Duplicate payload if a first class variant and regular variant have same payload
+assert_semantic_error(3616):
+    fcu := union{Number : int}
+
+    Main(FCU: fcu):logic=
+        Actual := fcu.Number
+        case(Actual(6)):
+            fcu.Number(6) => return false
+            fcu.Number(6) => return true
+            fcu.Number(Number : int) => return false
+
+# First class union variant constructor must take in a bound value payload
+assert_semantic_error(3509):
+    fcu := union{Number : int}
+    Foo():void=
+        FCU := fcu.Number(Num : int)
+        Result:comparable = FCU(5)
+
+assert_semantic_error(3509):
+    fcu := union{Number : int}
+    Foo():void=
+        FCU := fcu.Number(Num : int)
+        case(FCU):
+            _=>
+
+# Join supported for first class variants of the same unions
+assert_valid:
+    fcu0 := union{Number : int}
+    Foo():void=
+        F0 := fcu0.Number
+        F1 := fcu0.Number
+        FCU := if(false?). F0 else. F1
+
+        case(FCU(5)):
+            fcu0.Number(Num : int) =>
+
+# Join supported for first class variants from different unions in case blocks
+assert_valid:
+    fcu0 := union{Number : int}
+    fcu1 := union{Number : int}
+    Foo():void=
+        F := fcu0.Number
+        G := fcu1.Number
+        FCU := if(false?). fcu0.Number else. fcu1.Number
+        FCU(5)
+
+# Join supported for first class variants of the same unions
+assert_valid:
+    fcu0 := union{Number : int}
+    Func(Number : int):void=
+        0
+
+    Foo():void=
+        F := fcu0.Number
+        FCU := if(false?). Func else. F 
+
+        FCU(5) 
+
+assert_valid:
+    fcu0 := union{Number : int}
+    
+    Foo(NumVariant : type{_(:int):fcu0}):void=
+        F := fcu0.Number
+        FCU := if(false?). NumVariant else. F
+
+        FCU(5)
+
+fcu0 := union{Number : int}
+fcu1 := union{Number : int}
+
+assert:
+    Expected : fcu1 = fcu1.Number(5)
+    Foo():logic=
+        F := fcu0.Number
+        G := fcu1.Number
+        FCU := if(false?). F else. G
+        return logic{FCU(5) = Expected}
+        
+    Foo() = true
+
+assert_valid:
+    fcu0 := union{Number : int}
+
+    Foo(NumVariant : type{_(:int)<converges>:fcu0}):logic=
+        Expected : fcu0 = fcu0.Number(5)
+        F := fcu0.Number
+        FCU := if(false?). NumVariant else. F
+
+        return logic{FCU(5) = Expected}
+
+assert:
+    Expected : fcu0 = fcu0.Number(5)
+    
+    F := fcu0.Number
+    G := fcu0.Number
+    FCU := if(false?). G else. F
+
+    var Result : logic = false
+    case(FCU(5)):
+        fcu0.Number(4) =>
+        fcu0.Number(Num : int) => set Result = true
+
+    Result = true
+
+# Attempting to use a union variant constructor to implicitly construct a new union variant variable is not yet supported
+assert_semantic_error(3547):
+    union1 := union:
+        X:int
+    F:type{_(:int)<converges><closed>:union1} = union1.X
+    Y := F(1) 
+
+assert_semantic_error(3509):
+    union1 := union:
+        X:int
+    Y: union1 = 1
+
+# Attempting to set a union variant equal to its payload type value is not supported
+assert_semantic_error(3512):
+    union1 := union:
+        X:int
+    F:type{_(:int)<closed><computes>:union1} = union1.X
+    Y:F = 1
+
+
+} # Verse VM Only

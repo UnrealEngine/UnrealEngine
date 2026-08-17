@@ -6466,44 +6466,33 @@ private:
                 TSRef<CDataDefinition> AnonField = TSRef<CDataDefinition>::New(AnonName, *Variant._Union);
                 Variant._PayloadField = AnonField;
 
-                if (const TSPtr<CExpressionBase>& TypeAst = DefAst.ValueDomain())
-                {
-                    TSPtr<CExpressionBase> CapturedTypeAst = TypeAst;
-                    TSRef<CDataDefinition> CapturedField = AnonField;
-
-                    // All this extra work to handle void variant type payloads
-                    EnqueueDeferredTask(Deferred_Type, [this, CapturedTypeAst, CapturedField, &Union, &Variant]() mutable {
-                        TSRef<CExpressionBase> TypeRef = CapturedTypeAst.AsRef();
-                        if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(TypeRef, SExprCtx::Default().WithResultIsUsedAsType()))
-                        {
-                            TypeRef = Analyzed.AsRef();
-                        }
-                        STypeTypes TypeTypes = GetTypeTypes(*TypeRef);
-                        const CTypeBase* PositiveType = TypeTypes._PositiveType;
-                        CapturedField->SetType(PositiveType);
-                    });
-                }
-
                 TSRef<CExprUnionVariant> VariantAst = TSRef<CExprUnionVariant>::New(Variant);
-
                 TSRef<CExprUnionVariant> CapturedVariantAst = VariantAst;
 
-                EnqueueDeferredTask(Deferred_PropagateAttributes, [this, CapturedVariantAst, &Variant, &Union]() mutable {
+                TSPtr<CExpressionBase> CapturedTypeAst = DefAst.ValueDomain();
+
+                EnqueueDeferredTask(Deferred_Type, [this, CapturedTypeAst, AnonField, CapturedVariantAst, &Union, &Variant]() mutable {
+                        if (CapturedTypeAst)
+                        {
+                            TSRef<CExpressionBase> TypeRef = CapturedTypeAst.AsRef();
+                            if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(TypeRef, SExprCtx::Default().WithResultIsUsedAsType()))
+                            {
+                                TypeRef = Analyzed.AsRef();
+                            }
+                            STypeTypes TypeTypes = GetTypeTypes(*TypeRef);
+                            AnonField->SetType(TypeTypes._PositiveType);
+                        }
+
                         CTupleType::ElementArray PayloadElements;
                         const CDataDefinition& Field = *Variant.GetPayloadField();
                         PayloadElements.Add(Field.GetType() ? Field.GetType() : &_Program->_anyType);
-                        const CTupleType& ParamsType = _Program->GetOrCreateTupleType(Move(PayloadElements));
+                        const CTypeBase& ParamsType = *CFunctionType::GetOrCreateParamType(*_Program, Move(PayloadElements));
 
                         TArray<const CClass*> EffectClasses;
-                        for (const SAttribute& Attr : Union._EffectAttributable._Attributes)
+                        for (const SAttributeIdentiferSearchResult& Found :
+                             FindAllAttributeIdentifiersHack(Union._EffectAttributable, _Program->GetAllEffectClasses(), /*bReportDuplicates*/ false))
                         {
-                            const CTypeBase* AttrType = GetAttributeType(*Attr._Expression);
-                            if (!SemanticTypeUtils::IsAttributeType(AttrType)) { continue; }
-                            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
-                            if (_Program->GetAllEffectClasses().Contains(AttrClass))
-                            {
-                                EffectClasses.Add(AttrClass);
-                            }
+                            EffectClasses.Add(Found._Class);
                         }
                         const SEffectSet EffectSet = _Program->ConvertEffectClassesToEffectSet(
                             EffectClasses, EffectSets::Converges, nullptr,
@@ -6513,6 +6502,7 @@ private:
                             ParamsType, Union, EffectSet,
                             /*bIsClosed*/ true, {}, /*bImplicitlySpecialized*/ false);
                         CapturedVariantAst->RefineResultType(&CtorType);
+                        Variant._ConstructorType = &CtorType;
                     });
 
                 Member = ReplaceMapping(*Member, Move(VariantAst));
@@ -12830,21 +12820,14 @@ private:
         case CDefinition::EKind::UnionVariant:
         {
             const CUnionVariant* Variant = &Definition->AsChecked<CUnionVariant>();
-            const CUnion* Union = Variant->_Union;
 
             MaybeAppendAttributesNotAllowedError(Identifier);
 
-            TSRef<CExprUnionLiteral> Literal = TSRef<CExprUnionLiteral>::New(Variant, Union, Move(Context), Move(Qualifier));
-            TSRef<CExprUnionLiteral> CapturedLiteral = Literal;
-            EnqueueDeferredTask(Deferred_FinalValidation, [this, CapturedLiteral]()
-            {
-                if (!CapturedLiteral->_bIsInvocationCallee)
-                {
-                    AppendGlitch(*CapturedLiteral, EDiagnostic::ErrSemantic_Unimplemented,
-                        "First-class union variant references are not yet supported. "
-                        "Use `Name(args)` to construct a value of this variant.");
-                }
-            });
+            const CTypeBase* ResultType = Variant->_ConstructorType;
+
+            TSRef<CExprUnionLiteral> Literal = TSRef<CExprUnionLiteral>::New(
+                Variant, ResultType, Move(Context), Move(Qualifier));
+
             return ReplaceMapping(Identifier, Move(Literal));
         }
         default:
@@ -14275,7 +14258,6 @@ private:
     TSPtr<CExpressionBase> AnalyzeUnionVariantType(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
     {
         CExprUnionLiteral& VariantRef = static_cast<CExprUnionLiteral&>(*Invocation.GetCallee());
-        VariantRef._bIsInvocationCallee = true;
         const CUnionVariant* Variant = VariantRef._Variant;
         const CUnion* Union = Variant->_Union;
 
@@ -16545,7 +16527,8 @@ private:
 
                 if (CaseDomain->GetNodeType() == EAstNodeType::Literal_UnionVariant)
                 {
-                    static_cast<CExprUnionLiteral&>(*CaseDomain)._bIsInvocationCallee = true;
+                    CExprUnionLiteral& UnionLiteral = static_cast<CExprUnionLiteral&>(*CaseDomain);
+                    UnionLiteral.RefineResultType(UnionLiteral._Variant->_Union);
                 }
 
                 const CTypeBase* CaseType = CaseDomain->GetResultType(*_Program);

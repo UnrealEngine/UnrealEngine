@@ -7,10 +7,10 @@
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEnumeration.h"
-#include "VerseVM/VVMEnumerator.h"
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTextPrinting.h"
+#include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -48,7 +48,7 @@ uint32 VUnionVariant::GetTypeHashImpl()
 
 void VUnionVariant::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	if (VEnumerator* MyTag = GetTag())
+	if (VUnionVariantTag* MyTag = GetTag())
 	{
 		MyTag->AppendToStringImpl(Context, Builder, Format, VisitedObjects, RecursionDepth);
 	}
@@ -64,7 +64,7 @@ TSharedPtr<FJsonValue> VUnionVariant::ToJSONImpl(FRunningContext Context, EValue
 {
 	// Minimal JSON shape: { "tag": <tag json>, "payload": <payload json> }.
 	TSharedPtr<FJsonObject> Object = MakeShared<FJsonObject>();
-	if (VEnumerator* MyTag = GetTag())
+	if (VUnionVariantTag* MyTag = GetTag())
 	{
 		Object->SetField(TEXT("tag"), MyTag->ToJSONImpl(Context, Format, VisitedObjects, Callback, RecursionDepth + 1, Defs));
 	}

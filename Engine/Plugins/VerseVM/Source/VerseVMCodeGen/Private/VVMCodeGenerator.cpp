@@ -40,6 +40,7 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerse.h"
 #include "uLang/Common/Text/FilePathUtils.h"
@@ -1780,7 +1781,6 @@ public:
 				}
 				return CCodeResult(*TupleType);
 			}
-
 			case uLang::ETypeKind::Function:
 				return CCodeResult(*VFunctionType::Singleton);
 
@@ -6174,20 +6174,19 @@ public:
 		uLang::CUTF8String RelativePath = Union._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
 		VUniqueString& UnionName = ToUniqueString(Config.Context, Union.GetName());
 
-		TArray<VEnumerator*> VariantCells;
-		VariantCells.Reserve(Union.GetVariants().Num() + 1);
+		TArray<VUnionVariantTag*> VariantCells;
+		VariantCells.Reserve(Union.GetVariants().Num());
 		for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union.GetVariants())
 		{
-			VariantCells.Add(&Outer->Lookup(Variant.Get()).AsValue().StaticCast<VEnumerator>());
+			VariantCells.Add(&Outer->Lookup(Variant.Get()).AsValue().StaticCast<VUnionVariantTag>());
 		}
 
 		VEnumeration& UnionCell = VEnumeration::New(
 			Config.Context, &Package, &ToUniqueString(Config.Context, RelativePath), &UnionName,
-			/*AttributeIndicesArray=*/nullptr, /*AttributesArray=*/nullptr, /*ImportAsType=*/nullptr, /*bNative=*/false, VariantCells);
-		for (int32 Index = 0; Index < UnionCell.NumEnumerators; ++Index)
+			/*AttributeIndicesArray=*/nullptr, /*AttributesArray=*/nullptr, /*ImportAsType=*/nullptr, /*bNative=*/false, TArray<VEnumerator*>{});
+		for (VUnionVariantTag* Variant : VariantCells)
 		{
-			VEnumerator& Variant = UnionCell.GetEnumeratorChecked(Index);
-			Variant.SetEnumeration(Config.Context, &UnionCell);
+			Variant->SetUnion(Config.Context, &UnionCell);
 		}
 
 		VPlaceholder& Placeholder = Outer->Lookup(&Definition).AsValue().AsPlaceholder();
@@ -6326,7 +6325,7 @@ public:
 					for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union.GetVariants())
 					{
 						VUniqueString& UniqueVariantName = ToUniqueString(Config.Context, Variant->GetName());
-						VEnumerator& VariantCell = VEnumerator::New(Config.Context, &UniqueVariantName, Variant->_TagOrdinal);
+						VUnionVariantTag& VariantCell = VUnionVariantTag::New(Config.Context, &UniqueVariantName);
 						Environment.Prepare(Variant.Get(), VariantCell);
 						Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*Variant)), VariantCell);
 					}

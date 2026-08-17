@@ -6,8 +6,8 @@
 
 #include "Containers/StringFwd.h"
 #include "VVMCell.h"
-#include "VVMEnumerator.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
+#include "VVMUnionVariantTag.h"
 #include "VVMValue.h"
 #include "VVMWriteBarrier.h"
 
@@ -20,10 +20,10 @@ struct VUnionVariant : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	VEnumerator* GetTag() const { return Tag.Get(); }
+	VUnionVariantTag* GetTag() const { return Tag.Get(); }
 	VValue GetPayload() const { return Payload.Get().Follow(); }
 
-	AUTORTFM_DISABLE static VUnionVariant& New(FAllocationContext Context, VEnumerator* InTag, VValue InPayload)
+	AUTORTFM_DISABLE static VUnionVariant& New(FAllocationContext Context, VUnionVariantTag* InTag, VValue InPayload)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VUnionVariant))) VUnionVariant(Context, InTag, InPayload);
 	}
@@ -36,14 +36,14 @@ struct VUnionVariant : VHeapValue
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	AUTORTFM_DISABLE VUnionVariant(FAllocationContext Context, VEnumerator* InTag, VValue InPayload)
+	AUTORTFM_DISABLE VUnionVariant(FAllocationContext Context, VUnionVariantTag* InTag, VValue InPayload)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Tag(Context, InTag)
 		, Payload(Context, InPayload)
 	{
 	}
 
-	TWriteBarrier<VEnumerator> Tag;
+	TWriteBarrier<VUnionVariantTag> Tag;
 	TWriteBarrier<VValue> Payload;
 };
 
