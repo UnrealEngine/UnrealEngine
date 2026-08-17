@@ -50,7 +50,8 @@ namespace UE::ToolsetRegistry
 		 * Generates a default object from the FProperty.
 		 * @param Property The FProperty to convert.
 		 * @param DefaultString The default value of the property as a string.
-		 * @return JSON data that represents the FProperty.
+		 * @return JSON data that represents the FProperty, or an invalid pointer if there's no
+		 *         valid default; the caller then omits "default" from the schema.
 		 */
 		virtual TSharedPtr<FJsonValue> PropertyToDefault(
 			TNotNull<const FProperty*> Property, const FString& DefaultString) = 0;

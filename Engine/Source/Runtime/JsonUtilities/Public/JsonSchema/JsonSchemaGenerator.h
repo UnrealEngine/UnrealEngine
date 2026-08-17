@@ -240,4 +240,10 @@ public:
 			return UStructToJsonSchemaString(*InStructType::StaticStruct(), PropertyFilter, CachedEditorMetadata, Indent, bPrettyPrint);
 		}
 	}
+
+	/**
+	 * Indices of Enum's entries that should be advertised in a schema's enum value list, excluding
+	 * any entry whose authored name is "_MAX"-suffixed.
+	 */
+	JSONUTILITIES_API static TArray<int32> GetSchemaVisibleEnumIndices(TNotNull<const UEnum*> Enum);
 };

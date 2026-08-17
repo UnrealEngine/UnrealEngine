@@ -26,14 +26,29 @@ enum class EJsonSchemaGeneratorFakeEnum : uint8
 	One = 1
 };
 
+// Old-style namespaced enum, reflected as an FByteProperty (via TEnumAsByte) rather than the
+// FEnumProperty an "enum class" produces, for the byte-backed enum map-key schema test.
+UENUM()
+namespace EJsonSchemaGeneratorFakeByteEnum
+{
+	enum Type : uint8
+	{
+		Zero = 0,
+		One = 1
+	};
+}
+
 // Enum whose DisplayNames differ meaningfully from the identifiers, for the enum-DisplayName
-// schema-description test.
+// schema-description test. MAX is explicit and not last, with its own DisplayName; Alias follows
+// it, sharing Air's value.
 UENUM()
 enum class EJsonSchemaGeneratorDisplayEnum : uint8
 {
 	Ground UMETA(DisplayName="Walking"),
 	Air UMETA(DisplayName="Flying"),
-	Water UMETA(DisplayName="Swimming", Hidden)
+	Water UMETA(DisplayName="Swimming", Hidden),
+	MAX UMETA(DisplayName="Sentinel"),
+	Alias = Air,
 };
 
 USTRUCT()
@@ -46,6 +61,27 @@ struct FJsonSchemaGeneratorDisplayStruct
 	 */
 	UPROPERTY(EditAnywhere, Category="Main")
 	EJsonSchemaGeneratorDisplayEnum TestDisplayEnum = EJsonSchemaGeneratorDisplayEnum::Ground;
+};
+
+UENUM()
+enum class EJsonSchemaGeneratorAutoMaxEnum : uint8
+{
+	Red UMETA(DisplayName="Crimson"),
+	Green,
+	EJsonSchemaGeneratorAutoMaxEnum_MAX UMETA(DisplayName="Sentinel"),
+	Blue,
+};
+
+USTRUCT()
+struct FJsonSchemaGeneratorAutoMaxStruct
+{
+	GENERATED_BODY()
+
+	/**
+	 * TestAutoMaxEnumDesc
+	 */
+	UPROPERTY(EditAnywhere, Category="Main")
+	EJsonSchemaGeneratorAutoMaxEnum TestAutoMaxEnum = EJsonSchemaGeneratorAutoMaxEnum::Red;
 };
 
 /**
@@ -161,6 +197,18 @@ struct FJsonSchemaGeneratorFakeStruct
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
 	TMap<FName, float> TestNameMap;
+
+	/**
+	 * TestEnumMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<EJsonSchemaGeneratorFakeEnum, float> TestEnumMap;
+
+	/**
+	 * TestByteEnumMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<TEnumAsByte<EJsonSchemaGeneratorFakeByteEnum::Type>, float> TestByteEnumMap;
 
 	/**
 	 * TestFixedArrayDesc

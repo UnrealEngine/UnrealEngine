@@ -32,6 +32,10 @@ void TestBasics(
 	const TOptional<FString>& Title = TOptional<FString>())
 {
 	Test.TestTrue("Valid schema", Schema.IsValid());
+	if (!Schema.IsValid())
+	{
+		return;
+	}
 	FString FieldType;
 	Test.TestEqual("Type", Schema->TryGetStringField(TEXT("type"), FieldType), !Type.IsEmpty());
 	if (!Type.IsEmpty())
@@ -573,6 +577,11 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEnum");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
 					TestEnum(*this, Schema, "TestEnumDesc", "EJsonSchemaGeneratorFakeEnum", TArray<FString>({"Zero", "One"}));
 				});
 
@@ -583,13 +592,39 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorDisplayStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestDisplayEnum");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					// The property tooltip is combined with the DisplayName mapping rather than overwritten.
-					// Water is UMETA(Hidden): the description skips it (its DisplayName isn't advertised),
-					// but this shared enum-array generator still emits every authored name -- Hidden
-					// filtering of the value list is done only in the ToolsetRegistry converter, not here.
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					// Includes Water's (Hidden) and MAX's DisplayNames too -- this shared layer only
+					// skips the literal "_MAX" suffix, same as the "enum" array below.
 					TestEnum(*this, Schema,
-						"TestDisplayEnumDesc Value display names: Ground = \"Walking\", Air = \"Flying\".",
-						"EJsonSchemaGeneratorDisplayEnum", TArray<FString>({"Ground", "Air", "Water"}));
+						"TestDisplayEnumDesc Value display names: Ground = \"Walking\", Air = \"Flying\", "
+						"Water = \"Swimming\", MAX = \"Sentinel\".",
+						"EJsonSchemaGeneratorDisplayEnum",
+						TArray<FString>({"Ground", "Air", "Water", "MAX", "Alias"}));
+				});
+
+			It(
+				"Should exclude an auto-generated-style _MAX sentinel from the description",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorAutoMaxStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestAutoMaxEnum");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					// Named "EJsonSchemaGeneratorAutoMaxEnum_MAX" to mimic UHT's auto-generated sentinel
+					// naming; the same literal "_MAX" suffix check the "enum" array below uses also
+					// excludes it here.
+					TestEnum(*this, Schema,
+						"TestAutoMaxEnumDesc Value display names: Red = \"Crimson\".",
+						"EJsonSchemaGeneratorAutoMaxEnum",
+						TArray<FString>({"Red", "Green", "Blue"}));
 				});
 
 			It(
@@ -837,6 +872,65 @@ void FJsonSchemaGeneratorSpec::Define()
 					if (Items)
 					{
 						TestFloat(*this, *Items, "");
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ Enum key",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEnumMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestEnumMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					// Enum keys get a propertyNames constraint, unlike bare string/name keys.
+					const TSharedPtr<FJsonObject>* PropertyNames = nullptr;
+					TestTrue("PropertyNames", Schema->TryGetObjectField(TEXT("propertyNames"), PropertyNames));
+					if (PropertyNames)
+					{
+						TestEnum(*this, *PropertyNames, "", "EJsonSchemaGeneratorFakeEnum",
+							TArray<FString>({"Zero", "One"}));
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ byte-backed enum key",
+				[this]() -> void
+				{
+					// TestByteEnumMap's key reflects as an FByteProperty (TEnumAsByte), not the
+					// FEnumProperty TestEnumMap's key does; both must get the same treatment.
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestByteEnumMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestByteEnumMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					const TSharedPtr<FJsonObject>* PropertyNames = nullptr;
+					TestTrue("PropertyNames", Schema->TryGetObjectField(TEXT("propertyNames"), PropertyNames));
+					if (PropertyNames)
+					{
+						TestEnum(*this, *PropertyNames, "", "EJsonSchemaGeneratorFakeByteEnum",
+							TArray<FString>({"Zero", "One"}));
 					}
 				});
 

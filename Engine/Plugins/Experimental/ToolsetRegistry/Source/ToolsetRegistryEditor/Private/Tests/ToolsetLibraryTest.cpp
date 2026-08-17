@@ -11,6 +11,7 @@
 #include "PropertyPermissionList.h"
 
 #include "Animation/AnimNode_Root.h"
+#include "Tests/EnumConverterTest.h"
 #include "Tests/FunctionLibraryToolsetTest.h"
 #include "Tests/ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"

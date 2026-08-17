@@ -85,8 +85,12 @@ bool CustomJsonSchema(
 			}
 			else
 			{
-				OutputSchema->SetField(
-					TEXT("default"), Converter->PropertyToDefault(Property, ParameterDefaultString));
+				// Leave "default" unset if the converter has no valid default to give.
+				if (const TSharedPtr<FJsonValue> Default = Converter->PropertyToDefault(Property, ParameterDefaultString);
+					Default.IsValid())
+				{
+					OutputSchema->SetField(TEXT("default"), Default);
+				}
 			}
 			return true;
 		}

@@ -39,15 +39,18 @@ namespace UE::ToolsetRegistry
 			return CastField<FByteProperty>(Property);
 		}
 
-		// True when Value is the enum's trailing MAX sentinel. UHT appends (or the author writes) a
-		// MAX entry as the last enumerator; ContainsExistingMax() reports its presence. It passes
-		// IsValidEnumValue but isn't a real value and is the one most likely to fall into a
-		// default-less switch. Detecting it by position (rather than a "_MAX" name suffix) avoids
-		// false-rejecting a legitimately-authored value whose name merely ends in "_MAX".
-		bool IsMaxSentinel(const UEnum* Enum, int64 Value)
+		// Index of the enum's MAX sentinel entry, found by name (not position), or INDEX_NONE if
+		// none.
+		int32 IndexOfMaxSentinel(const UEnum* Enum)
 		{
-			const int32 Num = Enum->NumEnums();
-			return Enum->ContainsExistingMax() && Num > 0 && Value == Enum->GetValueByIndex(Num - 1);
+			int32 Index = Enum->GetIndexByName(*Enum->GenerateFullEnumName(TEXT("MAX")), EGetByNameFlags::CaseSensitive);
+			if (Index == INDEX_NONE)
+			{
+				Index = Enum->GetIndexByName(
+					*Enum->GenerateFullEnumName(*(Enum->GenerateEnumPrefix() + TEXT("_MAX"))),
+					EGetByNameFlags::CaseSensitive);
+			}
+			return Index;
 		}
 
 		// Whether the enumerator at Index is marked UMETA(Hidden) -- an editor-only convention for a
@@ -62,82 +65,292 @@ namespace UE::ToolsetRegistry
 #endif
 		}
 
-		// Whether Value maps to a Hidden enumerator. INDEX_NONE (value not a defined enumerator) is
-		// not hidden -- range validation handles that case.
-		bool IsHiddenValue(const UEnum* Enum, int64 Value)
+		// Whether the enumerator at Index should never be advertised or accepted: the MAX sentinel
+		// (by index, at MaxIndex), Hidden, or -- for a runtime Flags enum -- the positionally-last
+		// enumerator, matching UEnum::IsValidEnumValueOrBitfield's own blind spot.
+		bool IsExcludedIndex(const UEnum* Enum, int32 Index, int32 MaxIndex)
 		{
-			const int32 Index = Enum->GetIndexByValue(Value);
-			return Index != INDEX_NONE && IsHiddenEnumerator(Enum, Index);
+			const int32 LastIndex = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? Enum->NumEnums() - 1 : INDEX_NONE;
+			return Index == MaxIndex || Index == LastIndex || IsHiddenEnumerator(Enum, Index);
 		}
 
-		// "0=Off, 1=On" for rejection messages; skips the trailing MAX sentinel and Hidden enumerators,
-		// matching the (non-hidden) values the agent is actually allowed to set.
+		// Scans every index since a value can have more than one holder. Only meaningful for a
+		// single value, not a bit combination -- a Flags enum's combined values can match no single
+		// enumerator.
+		int32 FindSettableIndexForValue(const UEnum* Enum, int64 Value)
+		{
+			const int32 MaxIndex = IndexOfMaxSentinel(Enum);
+			const int32 Num = Enum->NumEnums();
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				if (Enum->GetValueByIndex(Index) == Value && !IsExcludedIndex(Enum, Index, MaxIndex))
+				{
+					return Index;
+				}
+			}
+			return INDEX_NONE;
+		}
+
+		// Whether Value has no settable holder.
+		bool IsUnsettableValue(const UEnum* Enum, int64 Value)
+		{
+			return FindSettableIndexForValue(Enum, Value) == INDEX_NONE;
+		}
+
+		// "0=Off, 1=On" for rejection messages, skipping excluded enumerators.
 		FString ValidValues(const UEnum* Enum)
 		{
 			FString Result;
-			const int32 Count = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
-			for (int32 Index = 0; Index < Count; ++Index)
+			const int32 MaxIndex = IndexOfMaxSentinel(Enum);
+			const int32 Num = Enum->NumEnums();
+			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				if (IsHiddenEnumerator(Enum, Index))
+				if (IsExcludedIndex(Enum, Index, MaxIndex))
 				{
 					continue;
 				}
 				Result += FString::Printf(TEXT("%s%lld=%s"),
 					Result.IsEmpty() ? TEXT("") : TEXT(", "),
-					Enum->GetValueByIndex(Index), *Enum->GetNameStringByIndex(Index));
+					Enum->GetValueByIndex(Index), *Enum->GetAuthoredNameStringByIndex(Index));
 			}
 			return Result;
 		}
 
-		// The bitwise OR of every settable flag value: defined flags, excluding the trailing MAX
-		// sentinel and any Hidden enumerator (so a bit reachable only through a hidden flag is not
-		// settable). A bit shared by a hidden composite flag and a visible single flag stays settable
-		// because the visible flag contributes it. Hidden is editor-only, so in non-editor this is the
-		// full set of defined bits (nothing is stripped).
-		int64 SettableFlagBits(const UEnum* Enum)
+		// "Identifier = \"DisplayName\"" for enumerators whose DisplayName differs meaningfully from
+		// the identifier, skipping excluded ones -- this converter's own value list, not
+		// JsonSchemaGeneratorEditor's unfiltered default (which only skips the _MAX sentinel).
+		FString SettableDisplayNameList(const UEnum* Enum, int32 MaxIndex)
 		{
-			int64 Bits = 0;
-			const int32 Count = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
-			for (int32 Index = 0; Index < Count; ++Index)
+			FString Result;
+			const int32 Num = Enum->NumEnums();
+			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				if (IsHiddenEnumerator(Enum, Index))
+				if (IsExcludedIndex(Enum, Index, MaxIndex))
 				{
 					continue;
 				}
-				Bits |= Enum->GetValueByIndex(Index);
+				const FString Id = Enum->GetAuthoredNameStringByIndex(Index);
+				const FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+				if (Display == Id || Display == FName::NameToDisplayString(Id, false))
+				{
+					continue;
+				}
+				Result += FString::Printf(TEXT("%s%s = \"%s\""),
+					Result.IsEmpty() ? TEXT("") : TEXT(", "), *Id, *Display);
 			}
-			return Bits;
+			return Result;
 		}
 
-		// Whether Value is acceptable for this enum, honoring bitmask semantics:
-		//  - UENUM(Flags) (runtime flag, all builds): the engine's bitfield-aware validator, further
-		//    restricted so no bit reachable only through a Hidden flag can be set.
-		//  - UENUM(meta=(Bitflags)) (editor only): every set bit must belong to a settable (defined,
-		//    non-Hidden) flag.
-		//  - plain enum: a single defined enumerator that isn't the trailing MAX sentinel or Hidden.
+		// Whether Enum should be parsed and validated as a bitmask: a runtime UENUM(Flags) enum
+		// (recognized in every build) or a UENUM(meta=(Bitflags)) enum (recognized only where
+		// WITH_METADATA is set, e.g. not in Test/Shipping builds). Checked independently: plenty
+		// of engine enums carry meta=(Bitflags) alone, with no Flags specifier at all.
+		bool IsBitmaskEnum(const UEnum* Enum)
+		{
+#if WITH_METADATA
+			return Enum->HasAnyEnumFlags(EEnumFlags::Flags) || Enum->HasMetaData(TEXT("Bitflags"));
+#else
+			return Enum->HasAnyEnumFlags(EEnumFlags::Flags);
+#endif
+		}
+
+		// One term covering part of a bitmask value: which enumerator, and whether it's settable.
+		struct FBitfieldTerm
+		{
+			int32 Index = INDEX_NONE;
+			bool bSettable = false;
+		};
+
+		// One enumerator eligible as a bitmask term: its index and value.
+		struct FBitfieldCandidate
+		{
+			int32 Index = INDEX_NONE;
+			uint64 Value = 0;
+		};
+
+		// Backtracking cover search over Candidates (sorted ascending by value, already filtered to
+		// exactly the pool this search should draw from). FailedRemainders memoizes dead states, so
+		// the same set of removed terms in a different order isn't re-explored from scratch.
+		bool TryCoverRemainder(
+			const TArray<FBitfieldCandidate>& Candidates, uint64 Remaining, TArray<int32>& OutIndices,
+			TSet<uint64>& FailedRemainders)
+		{
+			if (Remaining == 0)
+			{
+				return true;
+			}
+			if (FailedRemainders.Contains(Remaining))
+			{
+				return false;
+			}
+
+			auto Fits = [Remaining](const FBitfieldCandidate& Candidate)
+			{
+				return (Remaining & Candidate.Value) == Candidate.Value;
+			};
+			auto TryCandidate = [Remaining, &Candidates, &OutIndices, &FailedRemainders](
+				const FBitfieldCandidate& Candidate)
+			{
+				OutIndices.Add(Candidate.Index);
+				if (TryCoverRemainder(Candidates, Remaining & ~Candidate.Value, OutIndices, FailedRemainders))
+				{
+					return true;
+				}
+				OutIndices.Pop();
+				return false;
+			};
+
+			// An exact match wins outright (e.g. ReadWrite=3 over its disjoint bits), tried first.
+			for (const FBitfieldCandidate& Candidate : Candidates)
+			{
+				if (Candidate.Value == Remaining && Fits(Candidate) && TryCandidate(Candidate))
+				{
+					return true;
+				}
+			}
+			for (const FBitfieldCandidate& Candidate : Candidates)
+			{
+				if (Candidate.Value != Remaining && Fits(Candidate) && TryCandidate(Candidate))
+				{
+					return true;
+				}
+			}
+
+			FailedRemainders.Add(Remaining);
+			return false;
+		}
+
+		// Covers Value with Enum's own declared values, preferring an all-settable cover when one
+		// exists over one that requires an excluded term.
+		bool CoverValueWithTerms(const UEnum* Enum, int64 Value, TArray<FBitfieldTerm>& OutTerms)
+		{
+			const uint64 Remaining = static_cast<uint64>(Value);
+			const int32 MaxIndex = IndexOfMaxSentinel(Enum);
+
+			// Partitioned once per call rather than re-testing IsExcludedIndex() per candidate at
+			// every search state -- its result doesn't depend on Remaining.
+			TArray<FBitfieldCandidate> SettableCandidates;
+			TArray<FBitfieldCandidate> AllCandidates;
+			const int32 Num = Enum->NumEnums();
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				const uint64 EnumValue = static_cast<uint64>(Enum->GetValueByIndex(Index));
+				if (EnumValue == 0)
+				{
+					continue;
+				}
+				AllCandidates.Add({Index, EnumValue});
+				if (!IsExcludedIndex(Enum, Index, MaxIndex))
+				{
+					SettableCandidates.Add({Index, EnumValue});
+				}
+			}
+			auto ByValue = [](const FBitfieldCandidate& A, const FBitfieldCandidate& B) { return A.Value < B.Value; };
+			SettableCandidates.Sort(ByValue);
+			AllCandidates.Sort(ByValue);
+
+			TArray<int32> Indices;
+			TSet<uint64> FailedRemainders;
+			if (!TryCoverRemainder(SettableCandidates, Remaining, Indices, FailedRemainders))
+			{
+				Indices.Reset();
+				FailedRemainders.Reset();
+				if (!TryCoverRemainder(AllCandidates, Remaining, Indices, FailedRemainders))
+				{
+					return false;
+				}
+			}
+			for (int32 Index : Indices)
+			{
+				OutTerms.Add({Index, !IsExcludedIndex(Enum, Index, MaxIndex)});
+			}
+			return true;
+		}
+
+		// Whether Value decomposes entirely into settable terms -- covering zero requires its own
+		// settable holder rather than vacuously succeeding with no terms.
+		bool DecomposesIntoSettableTerms(const UEnum* Enum, int64 Value)
+		{
+			if (Value == 0)
+			{
+				return FindSettableIndexForValue(Enum, 0) != INDEX_NONE;
+			}
+			TArray<FBitfieldTerm> Terms;
+			if (!CoverValueWithTerms(Enum, Value, Terms))
+			{
+				return false;
+			}
+			for (const FBitfieldTerm& Term : Terms)
+			{
+				if (!Term.bSettable)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Composes Value into "A | B" authored-name text. Doesn't require a settable holder per
+		// term, so a Hidden-only value still gets a name (e.g. for exporting native-set data) --
+		// but that name isn't guaranteed to re-import: DecomposesIntoSettableTerms rejects an
+		// all-Hidden term set. Raises a script error and returns an empty string, rather than
+		// silently truncating, if Value can't be expressed as any combination of Enum's declared
+		// values.
+		FString ComposeBitfieldAuthoredNameString(const UEnum* Enum, int64 Value)
+		{
+			if (Value == 0)
+			{
+				const int32 SettableIndex = FindSettableIndexForValue(Enum, 0);
+				const int32 Index = SettableIndex != INDEX_NONE ? SettableIndex : Enum->GetIndexByValue(0);
+				if (Index == INDEX_NONE)
+				{
+					UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+						TEXT("0 is not a valid value for enum %s: no enumerator represents zero."),
+						*Enum->GetName()));
+					return FString();
+				}
+				return Enum->GetAuthoredNameStringByIndex(Index);
+			}
+
+			TArray<FBitfieldTerm> Terms;
+			if (!CoverValueWithTerms(Enum, Value, Terms))
+			{
+				UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+					TEXT("%lld is not a valid value for enum %s: no combination of its declared values covers it."),
+					Value, *Enum->GetName()));
+				return FString();
+			}
+
+			FString Result;
+			for (const FBitfieldTerm& Term : Terms)
+			{
+				Result += FString::Printf(TEXT("%s%s"), Result.IsEmpty() ? TEXT("") : TEXT(" | "),
+					*Enum->GetAuthoredNameStringByIndex(Term.Index));
+			}
+			return Result;
+		}
+
+		// Whether Value is acceptable: for a bitmask enum, whether it decomposes into settable
+		// terms; for a plain enum, accepted if any holder of Value is neither the MAX sentinel nor
+		// Hidden.
 		bool IsAcceptableEnumValue(const UEnum* Enum, int64 Value)
 		{
-			if (Enum->HasAnyEnumFlags(EEnumFlags::Flags))
+			if (IsBitmaskEnum(Enum))
 			{
-				return Enum->IsValidEnumValueOrBitfield(Value) && (Value & ~SettableFlagBits(Enum)) == 0;
+				return DecomposesIntoSettableTerms(Enum, Value);
 			}
-#if WITH_METADATA
-			if (Enum->HasMetaData(TEXT("Bitflags")))
-			{
-				return (Value & ~SettableFlagBits(Enum)) == 0;
-			}
-#endif
-			return Enum->IsValidEnumValue(Value) && !IsMaxSentinel(Enum, Value) && !IsHiddenValue(Enum, Value);
+			return Enum->IsValidEnumValue(Value) && !IsUnsettableValue(Enum, Value);
 		}
 
 		// Index of the enumerator whose editor-facing DisplayName matches Input (case-insensitive),
-		// skipping the trailing MAX sentinel; INDEX_NONE if none. Resolving by index (not value) keeps
-		// a legitimately -1-valued enumerator distinguishable from "not found". First match wins on the
-		// rare duplicate-DisplayName collision.
+		// or INDEX_NONE if none. Resolving by index (not value) keeps a legitimately -1-valued
+		// enumerator distinguishable from "not found". Doesn't exclude the MAX sentinel itself,
+		// since settability is decided later, by the resolved value. First match wins on the rare
+		// duplicate-DisplayName collision.
 		int32 IndexByDisplayName(const UEnum* Enum, const FString& Input)
 		{
-			const int32 Count = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
-			for (int32 Index = 0; Index < Count; ++Index)
+			const int32 Num = Enum->NumEnums();
+			for (int32 Index = 0; Index < Num; ++Index)
 			{
 				if (Input.Equals(Enum->GetDisplayNameTextByIndex(Index).ToString(), ESearchCase::IgnoreCase))
 				{
@@ -145,6 +358,45 @@ namespace UE::ToolsetRegistry
 				}
 			}
 			return INDEX_NONE;
+		}
+
+		// Resolves a "|"-joined bitfield string to a settable value: each token is looked up by
+		// index, not value, so a legitimate combined value of -1 isn't mistaken for an unresolved
+		// token. Falls back to the full decomposition search only when a token's own value isn't
+		// individually settable (e.g. an excluded composite reachable via unrelated settable bits).
+		bool TryResolveBitfieldValue(const UEnum* Enum, const FString& Input, int64& OutValue)
+		{
+			TArray<FString> Tokens;
+			Input.ParseIntoArray(Tokens, TEXT("|"), /*InCullEmpty=*/true);
+			if (Tokens.IsEmpty())
+			{
+				return false;
+			}
+
+			int64 Value = 0;
+			bool bAllSettable = true;
+			for (FString& Token : Tokens)
+			{
+				Token.TrimStartAndEndInline();
+				int32 Index = Enum->GetIndexByNameString(Token, EGetByNameFlags::CheckAuthoredName);
+				if (Index == INDEX_NONE)
+				{
+					Index = IndexByDisplayName(Enum, Token);
+				}
+				if (Index == INDEX_NONE)
+				{
+					return false;
+				}
+				const int64 TokenValue = Enum->GetValueByIndex(Index);
+				Value |= TokenValue;
+				bAllSettable &= !IsUnsettableValue(Enum, TokenValue);
+			}
+			if (!bAllSettable && !DecomposesIntoSettableTerms(Enum, Value))
+			{
+				return false;
+			}
+			OutValue = Value;
+			return true;
 		}
 	}
 
@@ -181,66 +433,129 @@ namespace UE::ToolsetRegistry
 		TNotNull<const FProperty*> Property)
 	{
 		// Delegate to the engine default enum schema (a name-based string enum whose values are the
-		// authored identifiers). The schema generator itself advertises meaningfully-different
-		// DisplayNames in the property description. A plain filter (no custom callback) prevents
-		// recursing back into this converter.
+		// authored identifiers). A plain filter (no custom callback) prevents recursing back into
+		// this converter.
 		FJsonSchemaPropertyFilter Filter;
 		TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Property, Filter);
 
-		// Drop Hidden enumerators from the advertised value list so the agent never sees a value it
-		// isn't allowed to set (import rejects them too). The engine's shared generator emits every
-		// authored name; the filtering is kept local to this converter rather than changing the shape
-		// for the generator's other consumers. In non-editor IsHiddenEnumerator is always false, so the
-		// list is unchanged there. IndexByNameString(CheckAuthoredName) maps each schema entry (an
-		// authored name) back to its enumerator; an unrecognized entry is kept.
+		// The plain filter above still fetches editor metadata for this property (description,
+		// min/max, and any Blueprint-authored default) as a side effect, computed via a generic,
+		// unfiltered fallback rather than a settability check. "default" is this converter's own,
+		// separate responsibility; drop whatever this pass picked up so it can't leak an unfiltered
+		// value into the caller's merged schema.
+		if (Schema.IsValid())
+		{
+			Schema->RemoveField(TEXT("default"));
+		}
+
 		const UEnum* Enum = GetPropertyEnum(Property);
+		if (!Enum || !Schema.IsValid())
+		{
+			return Schema;
+		}
+		const int32 MaxIndex = IndexOfMaxSentinel(Enum);
+
+		// Drop excluded enumerators from the advertised value list. The engine's shared generator
+		// emits every authored name; filtering is kept local to this converter.
 		const TArray<TSharedPtr<FJsonValue>>* EnumArray = nullptr;
-		if (Enum && Schema.IsValid() && Schema->TryGetArrayField(TEXT("enum"), EnumArray))
+		if (Schema->TryGetArrayField(TEXT("enum"), EnumArray))
 		{
 			TArray<TSharedPtr<FJsonValue>> Filtered;
 			for (const TSharedPtr<FJsonValue>& Entry : *EnumArray)
 			{
 				const int32 Index = Enum->GetIndexByNameString(
 					Entry->AsString(), EGetByNameFlags::CheckAuthoredName);
-				if (Index == INDEX_NONE || !IsHiddenEnumerator(Enum, Index))
+				if (Index == INDEX_NONE || !IsExcludedIndex(Enum, Index, MaxIndex))
 				{
 					Filtered.Add(Entry);
 				}
 			}
 			Schema->SetArrayField(TEXT("enum"), Filtered);
 		}
+
+		// Replace the generic pass's unfiltered "Value display names: ..." clause, if any, with
+		// this converter's own filtered version.
+		FString Description;
+		if (Schema->TryGetStringField(TEXT("description"), Description))
+		{
+			static const FString DisplayNamesMarker = TEXT("Value display names: ");
+			const int32 MarkerIndex = Description.Find(DisplayNamesMarker);
+			if (MarkerIndex != INDEX_NONE)
+			{
+				Description.LeftInline(MarkerIndex);
+				Description.TrimEndInline();
+				const FString DisplayNames = SettableDisplayNameList(Enum, MaxIndex);
+				if (!DisplayNames.IsEmpty())
+				{
+					Description += FString::Printf(TEXT("%s%s%s."),
+						Description.IsEmpty() ? TEXT("") : TEXT(" "), *DisplayNamesMarker, *DisplayNames);
+				}
+				Schema->SetStringField(TEXT("description"), Description);
+			}
+		}
+
 		return Schema;
 	}
 
 	TSharedPtr<FJsonValue> FToolsetEnumConverter::PropertyToDefault(
 		TNotNull<const FProperty*> Property, const FString& DefaultString)
 	{
-		// Match the string-typed schema: emit the default as its enumerator name. CheckAuthoredName
-		// mirrors the import path so Blueprint (UUserDefinedEnum) authored names resolve.
-		if (const UEnum* Enum = GetPropertyEnum(Property))
+		// Emits the default as its enumerator's authored name, preferring a settable holder's name
+		// over the MAX sentinel's or a Hidden entry's own name. Resolves by index rather than by a
+		// value-returning lookup, so a name that legitimately resolves to -1 isn't mistaken for an
+		// unknown one. Returns an invalid pointer (caller omits "default") when the value has no
+		// settable name.
+		const UEnum* Enum = GetPropertyEnum(Property);
+		if (!Enum)
 		{
-			const int64 Value = Enum->GetValueByNameString(DefaultString, EGetByNameFlags::CheckAuthoredName);
-			if (Value != INDEX_NONE)
-			{
-				return MakeShared<FJsonValueString>(Enum->GetNameStringByValue(Value));
-			}
+			return MakeShared<FJsonValueString>(DefaultString);
 		}
-		return MakeShared<FJsonValueString>(DefaultString);
+
+		if (IsBitmaskEnum(Enum))
+		{
+			// A bitmask default may be a single name or an "A | B" combo, resolved as a bitfield
+			// rather than a single enumerator name.
+			int64 Value = 0;
+			if (TryResolveBitfieldValue(Enum, DefaultString, Value))
+			{
+				const FString Composed = ComposeBitfieldAuthoredNameString(Enum, Value);
+				if (Composed.IsEmpty())
+				{
+					return nullptr;
+				}
+				return MakeShared<FJsonValueString>(Composed);
+			}
+			return nullptr;
+		}
+
+		const int32 NameIndex = Enum->GetIndexByNameString(DefaultString, EGetByNameFlags::CheckAuthoredName);
+		if (NameIndex != INDEX_NONE)
+		{
+			const int64 Value = Enum->GetValueByIndex(NameIndex);
+			const int32 SettableIndex = FindSettableIndexForValue(Enum, Value);
+			if (SettableIndex != INDEX_NONE)
+			{
+				return MakeShared<FJsonValueString>(Enum->GetAuthoredNameStringByIndex(SettableIndex));
+			}
+			return nullptr;
+		}
+		// DefaultString doesn't resolve to any enumerator name; it can't be a member of the
+		// schema's filtered "enum" array either, so advertising it as "default" would violate the
+		// schema's own constraint. Omit it instead of echoing an unresolvable value.
+		return nullptr;
 	}
 
 	TSharedPtr<FJsonValue> FToolsetEnumConverter::PropertyToJsonData(
 		TNotNull<FProperty*> Property, const void* Value)
 	{
-		// For a runtime Flags enum, emit the "A | B" authored-name bitfield string so a bit
-		// combination round-trips; the engine default (GetAuthoredNameStringByValue) returns an empty
-		// string for a value that isn't a single enumerator. Every other enum returns null to fall
-		// back to the default enum export (the enumerator name string) -- export is otherwise
-		// unchanged; only import validation is added.
+		// A bitmask enum emits the "A | B" authored-name bitfield string so a bit combination
+		// round-trips; every other enum returns null to fall back to the default enum export (the
+		// enumerator name string).
 		const UEnum* Enum = GetPropertyEnum(Property);
-		if (Enum && Enum->HasAnyEnumFlags(EEnumFlags::Flags))
+		if (Enum && IsBitmaskEnum(Enum))
 		{
 			const FNumericProperty* Underlying = GetEnumUnderlyingNumeric(Property);
-			// A Flags enum here is always an FEnumProperty or enum FByteProperty, so the underlying
+			// A bitmask enum here is always an FEnumProperty or enum FByteProperty, so the underlying
 			// numeric is non-null; guard the deref defensively and fall back to the default enum export
 			// rather than crash if that ever changes.
 			if (!ensure(Underlying))
@@ -248,7 +563,7 @@ namespace UE::ToolsetRegistry
 				return nullptr;
 			}
 			return MakeShared<FJsonValueString>(
-				Enum->GetValueOrBitfieldAsAuthoredNameString(Underlying->GetSignedIntPropertyValue(Value)));
+				ComposeBitfieldAuthoredNameString(Enum, Underlying->GetSignedIntPropertyValue(Value)));
 		}
 		return nullptr;
 	}
@@ -271,13 +586,17 @@ namespace UE::ToolsetRegistry
 		{
 			const FString StringValue = JsonValue->AsString();
 			bool bResolved = false;
-			if (Enum->HasAnyEnumFlags(EEnumFlags::Flags))
+			if (IsBitmaskEnum(Enum))
 			{
-				// Runtime Flags enum: accept the "A | B" bitfield syntax (and single names), matching
-				// the engine's own text/copy-paste round-trip. Returns INDEX_NONE if any token is
-				// unknown. CheckAuthoredName matches the authored names the schema advertises.
-				EnumValue = Enum->GetValueOrBitfieldFromString(StringValue, EGetByNameFlags::CheckAuthoredName);
-				bResolved = EnumValue != INDEX_NONE;
+				// A bitmask enum's string import accepts the "A | B" bitfield syntax as well as
+				// single names; TryResolveBitfieldValue already confirms the result is settable,
+				// so there's nothing left to range-validate below.
+				if (TryResolveBitfieldValue(Enum, StringValue, EnumValue))
+				{
+					check(IsAcceptableEnumValue(Enum, EnumValue));
+					Underlying->SetIntPropertyValue(OutValue, EnumValue);
+					return true;
+				}
 			}
 			else
 			{
@@ -340,8 +659,8 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 
-		// Range-validate honoring bitmask semantics: bit combinations for Flags/Bitflags enums, a
-		// single defined enumerator for a plain enum, and never the trailing MAX sentinel.
+		// Range-validate: bitmask semantics for Flags/Bitflags enums, or for a plain enum, accept if
+		// any holder of the value isn't the MAX sentinel or Hidden.
 		if (!IsAcceptableEnumValue(Enum, EnumValue))
 		{
 			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(

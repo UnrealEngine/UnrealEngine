@@ -7,28 +7,19 @@
 namespace UE::ToolsetRegistry
 {
 	/**
-	 * Validates enum properties on import. Without a converter, enum properties fall through to
-	 * FJsonObjectConverter, whose numeric path writes the raw integer to the enum with no range
-	 * check (only the name-string path validates) -- so an agent could pass e.g. 7 for a two-value
-	 * enum and drive a tool's switch into an undefined case and crash the editor.
+	 * Customizes enum properties' JSON schema and import/export so the schema advertises only
+	 * settable values and import validates what the engine's default converter does not.
 	 *
-	 * A plain enum rejects an out-of-range number or an unknown name string with a clear error. A
-	 * bitmask enum is validated as a bitfield instead: any combination of defined flags is accepted
-	 * and only undefined bits are rejected. UENUM(Flags) is recognized in every build; the editor-
-	 * only UENUM(meta=(Bitflags)) is recognized in editor builds, and in non-editor a non-Flags enum
-	 * is left to the default importer (without the metadata it can't be told apart from a plain enum).
+	 * Without this converter, an enum property's numeric import path writes the raw integer with
+	 * no range check (only the name-string path validates) -- so an agent could pass e.g. 7 for a
+	 * two-value enum and drive a tool's switch into an undefined case and crash the editor.
 	 *
-	 * A value may be given as a number, an enumerator name, or (as a fallback) an editor-facing
-	 * DisplayName; for a UENUM(Flags) enum a combination is also accepted on import and emitted on
-	 * export in the engine's "A | B" bitfield form (matching editor copy-paste), which the default
-	 * JSON path does not round-trip. The schema's enum values stay the authored identifiers; the
-	 * schema generator separately advertises meaningfully-different DisplayNames in the description,
-	 * which is why this converter accepts a DisplayName on import.
-	 *
-	 * Enumerators marked UMETA(Hidden) are excluded from the schema's advertised value list (and its
-	 * description) and rejected on import, so the agent is never offered a value that isn't user-
-	 * selectable. Hidden is editor-only metadata, so this filtering only applies in editor builds; in
-	 * non-editor a hidden enumerator is indistinguishable from a plain one and is left settable.
+	 * This converter's import is both stricter and more permissive than that default: stricter
+	 * because out-of-range numbers and undefined bits are rejected outright, and more permissive
+	 * because a value may be given as a number, an identifier, an editor-facing DisplayName, or
+	 * (for a bitmask enum) a combination of flags -- and whichever spelling is used, acceptance is
+	 * decided by the resolved value, not by whether it matches the schema's advertised name. A
+	 * bitmask enum's export is also fully replaced, composing "A | B" name text for any value.
 	 */
 	class FToolsetEnumConverter : public FToolsetJsonConverter
 	{

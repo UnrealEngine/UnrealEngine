@@ -197,13 +197,16 @@ public:
 			}
 		}
 
-		// Add all property metadata, if any.
+		// Add all property metadata, if any -- skipping anything already set on OutputSchema.
 		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath())
 		{
 			for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
 			{
 				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(FString(Tuple.Key));
-				OutputSchema->SetField(*JsonMemberName, Tuple.Value);
+				if (!OutputSchema->HasField(*JsonMemberName))
+				{
+					OutputSchema->SetField(*JsonMemberName, Tuple.Value);
+				}
 			}
 		}
 
@@ -400,15 +403,9 @@ private:
 		}
 
 		FJsonDomBuilder::FArray EnumNames;
-		const int32 NumEnum = EnumDef->NumEnums();
-		for (int32 EnumIndex = 0; EnumIndex < NumEnum; ++EnumIndex)
+		for (int32 EnumIndex : FJsonSchemaGenerator::GetSchemaVisibleEnumIndices(EnumDef))
 		{
-			const FString StringValue = EnumDef->GetAuthoredNameStringByIndex(EnumIndex);
-			if (StringValue.EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive))
-			{
-				continue;
-			}
-			EnumNames.Add(StringValue);
+			EnumNames.Add(EnumDef->GetAuthoredNameStringByIndex(EnumIndex));
 		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
@@ -611,8 +608,27 @@ private:
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
 		const void* InstanceMemory)
 	{
-		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>())
+		const UEnum* KeyEnum = nullptr;
+		if (const FEnumProperty* KeyEnumProperty = CastField<FEnumProperty>(MapProperty.KeyProp))
 		{
+			KeyEnum = KeyEnumProperty->GetEnum();
+		}
+		else if (const FByteProperty* KeyByteProperty = CastField<FByteProperty>(MapProperty.KeyProp))
+		{
+			KeyEnum = KeyByteProperty->Enum;
+		}
+
+		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>() || KeyEnum)
+		{
+			// Enum keys are a closed set; constrain them via propertyNames (mirroring the enum
+			// list a bare enum property gets) instead of leaving callers to guess.
+			TSharedPtr<FJsonObject> KeyNamesJson;
+			if (KeyEnum)
+			{
+				KeyNamesJson = MakeShared<FJsonObject>();
+				BuildJsonForEnumDefinition(KeyEnum, KeyNamesJson.ToSharedRef());
+			}
+
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
 			VisitorStack.Emplace(
 				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp),
@@ -626,6 +642,11 @@ private:
 
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetObjectField(TEXT("additionalProperties"), MapValuesJson);
+
+			if (KeyNamesJson)
+			{
+				OutputSchema->SetObjectField(TEXT("propertyNames"), KeyNamesJson.ToSharedRef());
+			}
 
 			if (InstanceMemory && MapProperty.HasAnyPropertyFlags(CPF_EditFixedSize))
 			{
@@ -706,6 +727,20 @@ private:
 /*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const UField*> Field)
 {
 	return Field->GetName();
+}
+
+/*static*/ TArray<int32> FJsonSchemaGenerator::GetSchemaVisibleEnumIndices(TNotNull<const UEnum*> Enum)
+{
+	TArray<int32> Indices;
+	const int32 Num = Enum->NumEnums();
+	for (int32 Index = 0; Index < Num; ++Index)
+	{
+		if (!Enum->GetAuthoredNameStringByIndex(Index).EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive))
+		{
+			Indices.Add(Index);
+		}
+	}
+	return Indices;
 }
 
 /*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const FProperty*> Property)

@@ -35,21 +35,13 @@ namespace
 		return nullptr;
 	}
 
-	// Lists "Identifier = \"DisplayName\"" for enumerators whose DisplayName differs meaningfully from
-	// the identifier -- i.e. not just its nicified form -- so a schema consumer can map a user-facing
-	// label to the value. Skips the trailing MAX sentinel and Hidden (non-user-selectable) enumerators;
-	// empty when nothing qualifies.
+	// Lists "Identifier = \"DisplayName\"" for enumerators with a meaningfully different DisplayName.
 	FString BuildEnumDisplayNameList(const UEnum* Enum)
 	{
 		FString Result;
-		const int32 Count = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
-		for (int32 Index = 0; Index < Count; ++Index)
+		for (int32 Index : FJsonSchemaGenerator::GetSchemaVisibleEnumIndices(Enum))
 		{
-			if (Enum->HasMetaData(TEXT("Hidden"), Index))
-			{
-				continue;
-			}
-			const FString Id = Enum->GetNameStringByIndex(Index);
+			const FString Id = Enum->GetAuthoredNameStringByIndex(Index);
 			const FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
 			if (Display == Id || Display == FName::NameToDisplayString(Id, false))
 			{
@@ -366,7 +358,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					if (int64 Value = 0;
 						LexTryParseString(Value, *ParameterDefaultString))
 					{
-						const FString Name = Enum->GetNameStringByValue(Value);
+						const FString Name = Enum->GetAuthoredNameStringByValue(Value);
 						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
 					}
 					else
@@ -392,7 +384,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					if (int64 Value = 0;
 						LexTryParseString(Value, *ParameterDefaultString))
 					{
-						const FString Name = Enum->GetNameStringByValue(Value);
+						const FString Name = Enum->GetAuthoredNameStringByValue(Value);
 						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
 					}
 					else
