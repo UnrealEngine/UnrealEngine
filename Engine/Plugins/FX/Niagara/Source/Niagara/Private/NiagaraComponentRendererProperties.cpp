@@ -361,7 +361,7 @@ bool UNiagaraComponentRendererProperties::IsSupportedVariableForBinding(const FN
 			InSourceForBinding.IsInNameSpace(FNiagaraConstants::EmitterNamespace);
 	}
 
-	return false;
+	return InSourceForBinding.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString);
 }
 #endif
 
