@@ -43,23 +43,23 @@ namespace UE::UAF
 		UE_API FValueBundle(const FAttributeNamedSet& NamedSet, FReallocFun InReallocFun);
 		UE_API FValueBundle(const FValueBundle& Other);
 		UE_API FValueBundle(FValueBundle&& Other);
-		UE_API ~FValueBundle();
+		~FValueBundle();
 
 		UE_API FValueBundle& operator=(const FValueBundle& Other);
 		UE_API FValueBundle& operator=(FValueBundle&& Other);
 
 		// Returns whether or not we are empty
-		[[nodiscard]] UE_API bool IsEmpty() const;
+		[[nodiscard]] bool IsEmpty() const;
 
 		// Returns the named set this collection maps to
-		[[nodiscard]] UE_API const FAttributeNamedSet& GetNamedSet() const;
+		[[nodiscard]] const FAttributeNamedSet& GetNamedSet() const;
 
 		// Returns the space our values live in
-		[[nodiscard]] UE_API FValueSpace GetValueSpace() const;
+		[[nodiscard]] FValueSpace GetValueSpace() const;
 
 		// Sets the space our values live in
 		// Note that care must be taken when changing the value space as all values within the collection must be migrated accordingly
-		UE_API void SetValueSpace(FValueSpace ValueSpace);
+		void SetValueSpace(FValueSpace ValueSpace);
 
 		// Sets the space our values line in and default initializes this collection
 		// For local/component space, we initialize with the reference pose
@@ -70,24 +70,24 @@ namespace UE::UAF
 		UE_API void InitWithValueSpace(FValueSpace ValueSpace, EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE);
 
 		// Returns whether or not the space our values live in is additive
-		[[nodiscard]] UE_API bool IsAdditive() const;
+		[[nodiscard]] bool IsAdditive() const;
 
 		// Drops every value we hold and rebases the bundle onto the specified named set
-		UE_API void Reset(const FAttributeNamedSet& NamedSet);
+		void Reset(const FAttributeNamedSet& NamedSet);
 
 		// Drops every value we hold, retaining our named set
-		UE_API void Empty();
+		void Empty();
 
 		// Returns the allocator function this collection was initialized with
-		[[nodiscard]] UE_API FReallocFun GetAllocator() const;
+		[[nodiscard]] FReallocFun GetAllocator() const;
 
 		// Returns a collection of bound value maps
-		[[nodiscard]] UE_API FBoundMapCollection& GetBoundValueMaps();
-		[[nodiscard]] UE_API const FBoundMapCollection& GetBoundValueMaps() const;
+		[[nodiscard]] FBoundMapCollection& GetBoundValueMaps();
+		[[nodiscard]] const FBoundMapCollection& GetBoundValueMaps() const;
 
 		// Returns a collection of unbound value maps
-		[[nodiscard]] UE_API FUnboundMapCollection& GetUnboundValueMaps();
-		[[nodiscard]] UE_API const FUnboundMapCollection& GetUnboundValueMaps() const;
+		[[nodiscard]] FUnboundMapCollection& GetUnboundValueMaps();
+		[[nodiscard]] const FUnboundMapCollection& GetUnboundValueMaps() const;
 
 		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 		using IntrusiveUnsetOptionalStateType = FValueBundle;
@@ -242,10 +242,80 @@ private:
 };
 
 //////////////////////////////////////////////////////////////////////////
-// Implementation
+// Inline implementation
 
 namespace UE::UAF
 {
+	// Both map collections free their own memory, we have nothing to do here
+	inline FValueBundle::~FValueBundle() = default;
+
+	inline bool FValueBundle::IsEmpty() const
+	{
+		return BoundMaps.IsEmpty() && UnboundMaps.IsEmpty();
+	}
+
+	inline const FAttributeNamedSet& FValueBundle::GetNamedSet() const
+	{
+		return *NamedSet;
+	}
+
+	inline FValueSpace FValueBundle::GetValueSpace() const
+	{
+		return ValueSpace;
+	}
+
+	inline void FValueBundle::SetValueSpace(FValueSpace InValueSpace)
+	{
+		ValueSpace = InValueSpace;
+	}
+
+	inline bool FValueBundle::IsAdditive() const
+	{
+		return ValueSpace.IsAdditive();
+	}
+
+	inline void FValueBundle::Reset(const FAttributeNamedSet& InNamedSet)
+	{
+		BoundMaps.Reset(InNamedSet);
+		UnboundMaps.Reset();
+
+		NamedSet = &InNamedSet;
+		ValueSpace = FValueSpace();
+	}
+
+	inline void FValueBundle::Empty()
+	{
+		BoundMaps.Empty();
+		UnboundMaps.Empty();
+
+		ValueSpace = FValueSpace();
+	}
+
+	inline FReallocFun FValueBundle::GetAllocator() const
+	{
+		return ReallocFun;
+	}
+
+	inline FBoundMapCollection& FValueBundle::GetBoundValueMaps()
+	{
+		return BoundMaps;
+	}
+
+	inline const FBoundMapCollection& FValueBundle::GetBoundValueMaps() const
+	{
+		return BoundMaps;
+	}
+
+	inline FUnboundMapCollection& FValueBundle::GetUnboundValueMaps()
+	{
+		return UnboundMaps;
+	}
+
+	inline const FUnboundMapCollection& FValueBundle::GetUnboundValueMaps() const
+	{
+		return UnboundMaps;
+	}
+
 	inline FValueBundleHeap::FValueBundleHeap(const FAttributeNamedSet& NamedSet)
 		: FValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
