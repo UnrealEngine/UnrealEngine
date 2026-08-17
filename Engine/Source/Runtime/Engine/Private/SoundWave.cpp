@@ -2895,35 +2895,26 @@ void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 			}
 
 			uint8* TempDataPtr = nullptr;
-			if (CompressedData.IsDataMemoryMapped())
-			{
-				CompressedData.GetCopy((void**)&TempDataPtr, false);
-			}
-			else
-			{
-				FOwnedBulkDataPtr* OwnedBulkDataPtr = CompressedData.StealFileMapping();
-				TempDataPtr = (uint8*)(OwnedBulkDataPtr)->GetPointer();
-			}
+			// Non-mapped data is transferred out (discard); memory-mapped keeps its mapping. GetCopy owns the copy either way.
+			CompressedData.GetCopy((void**)&TempDataPtr, !CompressedData.IsDataMemoryMapped());
 			GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 			if (!TempDataPtr)
 			{
 				UE_LOGF(LogAudio, Error, "Soundwave '%ls' was not loaded when it should have been, forcing a sync load.", *GetFullName());
 
 				CompressedData.ForceBulkDataResident();
-				if (CompressedData.IsDataMemoryMapped())
-				{
-					CompressedData.GetCopy((void**)&TempDataPtr, false);
-				}
-				else
-				{
-					FOwnedBulkDataPtr* OwnedBulkDataPtr = CompressedData.StealFileMapping();
-					TempDataPtr = (uint8*)(OwnedBulkDataPtr)->GetPointer();
-				}
+				CompressedData.GetCopy((void**)&TempDataPtr, !CompressedData.IsDataMemoryMapped());
 
 				GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 				if (!TempDataPtr)
 				{
-					UE_LOGF(LogAudio, Fatal, "Soundwave '%ls' failed to load even after forcing a sync load.", *GetFullName());
+					UE_LOGF(LogAudio, Error, "Soundwave '%ls' failed to load even after forcing a sync load.", *GetFullName());
+
+					// Could not make the compressed payload resident. Treat any failed sync load as terminal:
+					// clear the resource state and flag the wave errored, so playback is rejected and this is
+					// distinguished from an unexpected no-data bug at the asserts below.
+					RemoveAudioResource();
+					SetError(TEXT("InitAudioResource failed to make compressed payload resident"));
 				}
 			}
 #endif
@@ -2951,7 +2942,9 @@ bool USoundWave::InitAudioResource(FName Format)
 
 #else
 			InitAudioResource(*Bulk);
-			check(GetWorkingSoundWaveData()->ResourceSize > 0);
+			// A zero resource size is valid if the load failed (flagged via SetError above); the assert only
+			// catches an unexpected no-data bug, and is compiled out in Test/Shipping.
+			check(GetWorkingSoundWaveData()->ResourceSize > 0 || HasError());
 #endif
 		}
 		else
@@ -5547,11 +5540,11 @@ void FSoundWaveProxy::InitializeFromWave(USoundWave& InWave)
 		UE_LOGF(LogAudio, Warning, "FSoundWaveProxy failed to InitAudioResource: %ls, format %ls", *InWave.GetName(), *WriteToString<64>(InWave.GetRuntimeFormat()));
 	}
 
-	// We must either be able to stream data, or have the data already.
-	
 	bool bHasResourceData = InWave.GetResourceSize() > 0;
 
-	check(bIsStreaming || bHasResourceData);
+	// No resource data on a non-streaming wave means the load failed (flagged via SetError) or an
+	// unexpected no-data bug; the assert catches the latter and is compiled out in Test/Shipping.
+	check(bIsStreaming || bHasResourceData || InWave.HasError());
 	if (!bIsStreaming && !bHasResourceData)
 	{
 		UE_LOGF(LogAudio, Warning, "FSoundWaveProxy doesn't have audio data! bIsStreaming = %d, bHasResourceData = %d, Sound = %ls", bIsStreaming, bHasResourceData, *InWave.GetName());

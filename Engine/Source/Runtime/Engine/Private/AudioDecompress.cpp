@@ -118,6 +118,13 @@ bool IStreamedCompressedInfo::ReadCompressedInfo(const uint8* InSrcBufferData, u
 {
 	check(!SrcBufferData);
 
+	// No compressed data to parse (for example the payload could not be made resident); fail gracefully
+	// here rather than letting each format's ParseHeader assert or deref on a null/zero-size buffer.
+	if (!InSrcBufferData || InSrcBufferDataSize == 0)
+	{
+		return false;
+	}
+
 	SCOPE_CYCLE_COUNTER(STAT_AudioStreamedDecompressTime);
 
 	// Parse the format header, this is done different for each format
