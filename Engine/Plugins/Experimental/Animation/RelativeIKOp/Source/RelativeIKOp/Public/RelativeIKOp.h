@@ -237,7 +237,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 #if WITH_EDITORONLY_DATA
 	// Debug-only prop meshes to test runtime pin-attach
-	UPROPERTY(Transient, EditAnywhere, Category = "Debug", meta=(ReinitializeOnEdit,NotOverrideable))
+	UPROPERTY(EditAnywhere, Category = "Debug", meta=(ReinitializeOnEdit,NotOverrideable))
 	TArray<FDebugAttachMesh> DebugAttachMeshes;
 #endif
 
@@ -484,8 +484,14 @@ private:
 	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
 	// Convenience mapping to pass effector-effector edge weights to real edges per-frame
 	TArray<int32> EffectorEdgeToGraphEdge;
+	
+	// TODO: Potentially put this in "PinContainer" similar to targets
 	// Runtime pin components/associated structures
 	TArray<int32> SettingsPinIndex;
+	// Node-to-pinbone index map to reduce per-frame lookups
+	TArray<int32> NodePinIndex;
+	// Pin-to-node (per-frame) index map
+	TArray<int32> PinNodeFrameIndex;
 
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;

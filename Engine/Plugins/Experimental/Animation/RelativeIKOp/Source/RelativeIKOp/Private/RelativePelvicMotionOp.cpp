@@ -377,8 +377,6 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
 		
-		PinData.PropPhysicsAsset = nullptr;
-		
 		CheckPinData.Add(PinData);
 	}
 }
@@ -591,15 +589,8 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 				}
 				
 				// Set up here so we don't need to redo this later
-				const FVector Ss = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(RuntimeVolumes[NodeIdx].SourceVolume);
-				const FVector Ts = FRelativeBodyVolumeHelpers::GetVolumeTranslation(RuntimeVolumes[NodeIdx].SourceVolume);
-				const FQuat Rs = FRelativeBodyVolumeHelpers::GetVolumeRotation(RuntimeVolumes[NodeIdx].SourceVolume);
-				NodeFrameData[NodeIdx].SourceOffsetTfm = FTransform(Rs, Ts, Ss);
-
-				const FVector St = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(RuntimeVolumes[NodeIdx].TargetVolume);
-				const FVector Tt = FRelativeBodyVolumeHelpers::GetVolumeTranslation(RuntimeVolumes[NodeIdx].TargetVolume);
-				const FQuat Rt = FRelativeBodyVolumeHelpers::GetVolumeRotation(RuntimeVolumes[NodeIdx].TargetVolume);
-				NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(Rt, Tt, St);
+				NodeFrameData[NodeIdx].SourceOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].SourceVolume);
+				NodeFrameData[NodeIdx].TargetOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].TargetVolume);
 				
 				// Also set pull weight over if we're looking at runtime data
 				NodeFrameData[NodeIdx].Weight = EntryPtr->Weight; 

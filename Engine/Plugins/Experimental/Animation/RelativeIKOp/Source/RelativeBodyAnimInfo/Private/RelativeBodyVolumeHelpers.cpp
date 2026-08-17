@@ -303,6 +303,10 @@ FVector FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(const FRelativeBodyVo
 	return Shape.Radius;
 }
 
+FTransform FRelativeBodyVolumeHelpers::GetVolumePackedTransform(const FRelativeBodyVolumeShape& Shape)
+{
+	return FTransform{Shape.Rotation, Shape.Offset, Shape.Radius}; 
+}
 
 double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereSphere(
 		FVector& ClosestPoint1,

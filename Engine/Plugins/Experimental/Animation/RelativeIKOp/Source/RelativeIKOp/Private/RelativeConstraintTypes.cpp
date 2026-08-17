@@ -69,6 +69,10 @@ void FRelativeNodeTargetContainer::AddTargetEffects(int32 NumEdgeNodes, const TA
 
 int32 FRelativeNodeTargetContainer::FindTargetIndex(int32 NodeIdx) const
 {
+	if (NodeIdx == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
 	// TODO: Use sorted or to pull out w/ binsearch/heapsearch (profile)
 	return Targets.IndexOfByPredicate([NodeIdx](const FConstraintTargetData& Elem){return Elem.NodeIdx == NodeIdx;});
 }

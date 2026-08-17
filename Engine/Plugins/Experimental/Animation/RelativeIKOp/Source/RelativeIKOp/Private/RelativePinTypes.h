@@ -56,15 +56,20 @@ struct FRelativePinBoneData
 	// TODO: Do we still need bone?
 	FName TargetBone;
 
-	int32 SourceBoneIndex;
-	int32 TargetBoneIndex;
+	int32 SourceBoneIndex = INDEX_NONE;
+	int32 TargetBoneIndex = INDEX_NONE;
 
-	double AttachScale;
-	FTransform SourceTargetOffsetTfm;
-	FTransform SourceLocalRefTfm;
-	FTransform TargetLocalRefTfm;
-	FQuat RefRotDelta;
-
-	// TODO: Ideally remove this and have data baked in if necessary
-	TObjectPtr<UPhysicsAsset> PropPhysicsAsset;
+	double AttachScale = 1.0;
+	FTransform SourceTargetOffsetTfm = FTransform::Identity;
+	FTransform SourceLocalRefTfm = FTransform::Identity;
+	FTransform TargetLocalRefTfm = FTransform::Identity;
+	FQuat RefRotDelta = FQuat::Identity;
+	
+	// Data for (runtime) attached component info
+	bool bAttached = false;
+	FVector VolumeOffset = FVector::ZeroVector;
+	FQuat VolumeRotation = FQuat::Identity;
+	FVector VolumeExtents = FVector::OneVector;
+	// TArray<FRelativeBodyVolumeShape> VolumeShapes;
+	TWeakObjectPtr<UPhysicsAsset> PropPhysicsAsset = nullptr;
 };
