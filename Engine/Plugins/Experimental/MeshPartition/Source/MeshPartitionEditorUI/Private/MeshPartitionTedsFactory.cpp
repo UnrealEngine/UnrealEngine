@@ -29,6 +29,7 @@
 #include "Widgets/SceneOutlinerWidget.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionInteractiveSection.h"
+#include "MeshPartitionOutlinerFilterUtils.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
 #include "UI/MeshPartitionLayerVisibilityWidget.h"
@@ -64,6 +65,18 @@ namespace UMegaMeshEditorUISubsystem::Local
 	{
 		return "Layer_" + FString::FromInt(LayerIndex) + "_M" + FString::FromInt(MegaMeshOwner.GetUniqueID());
 	}
+
+#if WITH_EDITOR
+
+	class FInverseTedsOutlinerFilter final : public UE::Editor::Outliner::FTedsOutlinerFilter
+	{
+	public:
+		using FTedsOutlinerFilter::FTedsOutlinerFilter;
+		virtual bool IsInverseFilter() const override { return true; }
+	};
+
+#endif
+
 }
 
 uint8 UMegaMeshTedsFactory::GetOrder() const
@@ -120,68 +133,114 @@ void UMegaMeshTedsFactory::PostRegister(Editor::DataStorage::ICoreProvider& Data
 				LOCTEXT("MeshPartitionFilterCategoryTooltip", "Mesh Partition Filters")
 			);
 
+			//
+			// Note: these filters run over all actors whenever a row is added/removed from the outliner. If they start showing up in performance testing we should
+			// investigate replacing them with tag columns which can be folded into the query
+			//
+
     		Filters.Add(MakeShared<FTedsOutlinerFilter>(
     			FName("MeshPartitionFilter"),
     			LOCTEXT("MeshPartitionFilterName", "Mesh Partition"),
-    			LOCTEXT("MeshPartitionFilterTooltip", "Show only Mesh Partition objects"),
+    			LOCTEXT("MeshPartitionFilterTooltip", "Only show actors which are relevant to the Mesh Partition system."),
     			FName(),
     			MeshPartitionCategory,
-    			BuildConstQueryFunction<bool>([](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
+    			BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
     			{
-    				return Context.CurrentTableHasColumns<FIsMegaMeshObjectTag>()
+    				if (Context.CurrentTableHasColumns<FIsMegaMeshObjectTag>()
     					|| Context.CurrentTableHasColumns<FIsMegaMeshModifierTag>()
-    					|| Context.CurrentTableHasColumns<FIsMegaMeshDefinitionLayerTag>();
-    			})
-    		));
-
-    		Filters.Add(MakeShared<FTedsOutlinerFilter>(
-    			FName("MeshPartitionBaseModifierFilter"),
-    			LOCTEXT("MeshPartitionBaseModifierFilterName", "Mesh Partition Base Modifiers"),
-    			LOCTEXT("MeshPartitionBaseModifierFilterTooltip", "Show only non-base Mesh Partition modifiers"),
-    			FName(),
-    			MeshPartitionCategory,
-    			BuildConstQueryFunction<bool>([](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
-    			{
-    				if (Context.CurrentTableHasColumns<FIsMegaMeshModifierTag>())
+    					|| Context.CurrentTableHasColumns<FIsMegaMeshDefinitionLayerTag>())
     				{
-    					return !Context.CurrentTableHasColumns<FMegaMeshNotHiddenInOutlinerTag>();
+    					return true;
     				}
+
+    				if (DataStorage)
+    				{
+    					if (const FTypedElementUObjectColumn* const ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
+    					{
+    						if (const AActor* const Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+    						{
+    							return OutlinerFilterUtils::IsRelevantToMeshPartition(*Actor);
+    						}
+    					}
+
+    					if (const FWorldPartitionHandleColumn* const HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
+    					{
+    						if (HandleColumn->Handle.IsValid())
+    						{
+    							if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
+    							{
+    								return OutlinerFilterUtils::IsRelevantToMeshPartition(*ActorDescInstance);
+    							}
+    						}
+    					}
+    				}
+
     				return true;
     			})
     		));
 
-    		Filters.Add(MakeShared<FTedsOutlinerFilter>(
-    			FName("MeshPartitionBuiltSectionFilter"),
-    			LOCTEXT("MeshPartitionBuiltSectionFilterName", "Mesh Partition Built Sections"),
-    			LOCTEXT("MeshPartitionBuiltSectionFilterTooltip", "Hide preview and compiled Mesh Partition sections"),
+    		Filters.Add(MakeShared<UMegaMeshEditorUISubsystem::Local::FInverseTedsOutlinerFilter>(
+    			FName("MeshPartitionShowBasesFilter"),
+    			LOCTEXT("MeshPartitionShowBasesFilterName", "Show Mesh Partition Bases"),
+    			LOCTEXT("MeshPartitionShowBasesFilterTooltip", "Show all actors with base mesh partition modifiers"),
     			FName(),
     			MeshPartitionCategory,
     			BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
     			{
     				if (DataStorage)
     				{
-    					if (const FTypedElementUObjectColumn* ObjectColumn =
-    						DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
+    					if (const FTypedElementUObjectColumn* const ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
     					{
-    						if (const AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+    						if (const AActor* const Actor = Cast<AActor>(ObjectColumn->Object.Get()))
     						{
-								return !Actor->IsA<APreviewSection>()
-									&& !Actor->IsA<ACompiledSection>()
-									&& !Actor->IsA<AInteractiveSection>();
-							}
+    							// show the actor unless all of its modifiers are bases
+    							return !OutlinerFilterUtils::HasOnlyBaseModifiers(*Actor);
+    						}
     					}
-    					if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow());
-    						HandleColumn && HandleColumn->Handle.IsValid())
+
+    					if (const FWorldPartitionHandleColumn* const HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
     					{
-							if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
-							{
-								UClass* NativeClass = ActorDescInstance->GetActorNativeClass();
-								if (ensure(NativeClass))
-								{
-									return !NativeClass->IsChildOf<ACompiledSection>();
-								}
-							}
-						}
+    						if (HandleColumn->Handle.IsValid())
+    						{
+    							if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
+    							{
+    								return !OutlinerFilterUtils::HasOnlyBaseModifiers(*ActorDescInstance);
+    							}
+    						}
+    					}
+    				}
+    				return true;
+    			})
+    		));
+
+    		Filters.Add(MakeShared<UMegaMeshEditorUISubsystem::Local::FInverseTedsOutlinerFilter>(
+    			FName("MeshPartitionShowBuiltSectionsFilter"),
+    			LOCTEXT("MeshPartitionShowBuiltSectionsFilterName", "Show Built Mesh Partition Sections"),
+    			LOCTEXT("MeshPartitionShowBuiltSectionsFilterTooltip", "Show all built Mesh Partition sections"),
+    			FName(),
+    			MeshPartitionCategory,
+    			BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
+    			{
+    				if (DataStorage)
+    				{
+    					if (const FTypedElementUObjectColumn* const ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
+    					{
+    						if (const AActor* const Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+    						{
+    							return !OutlinerFilterUtils::IsBuiltSection(*Actor);
+    						}
+    					}
+
+    					if (const FWorldPartitionHandleColumn* const HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
+    					{
+    						if (HandleColumn->Handle.IsValid())
+    						{
+    							if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
+    							{
+    								return !OutlinerFilterUtils::IsBuiltSection(*ActorDescInstance);
+    							}
+    						}
+    					}
     				}
     				return true;
     			})

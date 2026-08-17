@@ -7,12 +7,8 @@
 #include "ActorDescTreeItem.h"
 #include "GameFramework/Actor.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
-#include "MeshPartition.h"
 #include "MeshPartitionModifierComponent.h"
-#include "MeshPartitionPreviewSection.h"
-#include "MeshPartitionInteractiveSection.h"
-#include "MeshPartitionCompiledSection.h"
-#include "MeshPartitionModifierComponentDesc.h"
+#include "MeshPartitionOutlinerFilterUtils.h"
 
 #define LOCTEXT_NAMESPACE "MegaMeshOutlinerFilter"
 
@@ -30,10 +26,7 @@ bool FMeshPartitionOutlinerFilter::PassesFilter(const ISceneOutlinerTreeItem& In
 	{
 		if (const AActor* Actor = ActorItem->Actor.Get())
 		{
-			const bool bHasModifier = Actor->GetComponentByClass<MeshPartition::UModifierComponent>() != nullptr;
-			const bool bIsMeshPartitionActor = Actor->IsA<AMeshPartition>();
-			const bool bIsABuiltMeshPartitionSection = Actor->IsA<MeshPartition::APreviewSection>() || Actor->IsA<MeshPartition::ACompiledSection>();
-			return bHasModifier || bIsMeshPartitionActor || bIsABuiltMeshPartitionSection;
+			return OutlinerFilterUtils::IsRelevantToMeshPartition(*Actor);
 		}
 	}
 	else if (const FComponentTreeItem* ComponentItem = InItem.CastTo<FComponentTreeItem>())
@@ -48,28 +41,7 @@ bool FMeshPartitionOutlinerFilter::PassesFilter(const ISceneOutlinerTreeItem& In
 	{
 		if (const FWorldPartitionActorDescInstance* ActorDescInstance = ActorDescItem->ActorDescHandle.GetInstance())
 		{
-			// don't filter out compiled sections
-			if (ActorDescInstance->GetActorNativeClass()->IsChildOf<ACompiledSection>())
-			{
-				return true;
-			}
-
-			// don't filter out any actors with modifier components
-			// check all the unloaded actor's components to see if it has any modifier components.
-			const FWorldPartitionActorDesc* ActorDesc = ActorDescInstance->GetActorDesc();
-			for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ActorDesc->GetComponentDescs())
-			{
-				if (!ensure(ComponentDesc.IsValid()))
-				{
-					continue;
-				}
-
-				UClass* ComponentDescClass = ComponentDesc->GetComponentNativeClass();
-				if (ComponentDescClass->IsChildOf<MeshPartition::UModifierComponent>())
-				{
-					return true;
-				}
-			}
+			return OutlinerFilterUtils::IsRelevantToMeshPartition(*ActorDescInstance);
 		}
 		return false;
 	}
@@ -89,14 +61,8 @@ bool FBaseModifierFilter::PassesFilter(const ISceneOutlinerTreeItem& InItem) con
 	{
 		if (const AActor* Actor = ActorItem->Actor.Get())
 		{
-			int32 NumBases = 0;
-			TInlineComponentArray<const MeshPartition::UModifierComponent*> Modifiers(Actor);
-			for (const MeshPartition::UModifierComponent* Modifier : Modifiers)
-			{
-				NumBases += static_cast<int32>(Modifier->IsBase());
-			}
-			// show the actor if it has no modifiers or if not all the modifiers are bases.
-			return Modifiers.Num() == 0 || (NumBases != Modifiers.Num());
+			// show the actor unless all of its modifiers are bases
+			return !OutlinerFilterUtils::HasOnlyBaseModifiers(*Actor);
 		}
 	}
 	else if (const FComponentTreeItem* ComponentItem = InItem.CastTo<FComponentTreeItem>())
@@ -114,27 +80,7 @@ bool FBaseModifierFilter::PassesFilter(const ISceneOutlinerTreeItem& InItem) con
 	{
 		if (const FWorldPartitionActorDescInstance* ActorDescInstance = ActorDescItem->ActorDescHandle.GetInstance())
 		{
-			const FWorldPartitionActorDesc* ActorDesc = ActorDescInstance->GetActorDesc();
-			int32 NumModifiers = 0;
-			int32 NumBases = 0;
-			for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ActorDesc->GetComponentDescs())
-			{
-				if (!ensure(ComponentDesc.IsValid()))
-				{
-					continue;
-				}
-
-				UClass* ComponentDescClass = ComponentDesc->GetComponentNativeClass();
-				if (ComponentDescClass->IsChildOf<MeshPartition::UModifierComponent>())
-				{
-					NumModifiers++;
-					const MeshPartition::FWorldPartitionModifierComponentDesc* ModifierComponentDesc = static_cast<const MeshPartition::FWorldPartitionModifierComponentDesc*>(ComponentDesc.Get());
-					const MeshPartition::FModifierDesc ModifierDesc(*ActorDescInstance, *ModifierComponentDesc);
-
-					NumBases += static_cast<int32>(ModifierDesc.IsBase());
-				}
-			}
-			return NumModifiers == 0 || (NumBases != NumModifiers);
+			return !OutlinerFilterUtils::HasOnlyBaseModifiers(*ActorDescInstance);
 		}
 		return false;
 	}
@@ -153,18 +99,14 @@ bool FBuiltSectionFilter::PassesFilter(const ISceneOutlinerTreeItem& InItem) con
 	{
 		if (const AActor* Actor = ActorItem->Actor.Get())
 		{
-			return !Actor->IsA<MeshPartition::APreviewSection>() && !Actor->IsA<MeshPartition::ACompiledSection>() && !Actor->IsA<MeshPartition::AInteractiveSection>();
+			return !OutlinerFilterUtils::IsBuiltSection(*Actor);
 		}
 	}
 	else if (const FActorDescTreeItem* ActorDescItem = InItem.CastTo<FActorDescTreeItem>())
 	{
 		if (const FWorldPartitionActorDescInstance* ActorDescInstance = ActorDescItem->ActorDescHandle.GetInstance())
 		{
-			UClass* NativeClass = ActorDescInstance->GetActorNativeClass();
-			if (ensure(NativeClass))
-			{
-				return !NativeClass->IsChildOf<MeshPartition::ACompiledSection>();
-			}
+			return !OutlinerFilterUtils::IsBuiltSection(*ActorDescInstance);
 		}
 	}
 
