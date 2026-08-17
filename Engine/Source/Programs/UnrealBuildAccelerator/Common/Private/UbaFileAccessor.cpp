@@ -7,6 +7,10 @@
 #include "UbaLogger.h"
 #include "UbaStats.h"
 
+#if PLATFORM_WINDOWS
+#pragma comment(lib, "Advapi32.lib")
+#endif
+
 #if PLATFORM_LINUX
 #include <sys/sendfile.h>
 #elif PLATFORM_MAC
@@ -26,6 +30,58 @@ namespace uba
 	#endif
 		
 #if PLATFORM_WINDOWS
+	bool EnableManageVolumePrivilege(HANDLE token)
+	{
+		TOKEN_PRIVILEGES privileges = {};
+		privileges.PrivilegeCount = 1;
+		privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+		if (!::LookupPrivilegeValueW(NULL, SE_MANAGE_VOLUME_NAME, &privileges.Privileges[0].Luid))
+			return false;
+
+		::SetLastError(ERROR_SUCCESS);
+		return ::AdjustTokenPrivileges(token, FALSE, &privileges, 0, NULL, NULL) && ::GetLastError() == ERROR_SUCCESS;
+	}
+
+	bool EnableManageVolumePrivilege()
+	{
+		// SetFileValidData requires SeManageVolumePrivilege to be present and enabled.
+		// Cache the result since this is a process-wide token change and file creation is hot.
+		static Atomic<u8> state = 0; // 0 = uninitialized, 1 = initializing, 2 = enabled, 3 = unavailable
+		u8 current = state.load(std::memory_order_acquire);
+		if (current >= 2)
+			return current == 2;
+
+		u8 expected = 0;
+		if (!state.compare_exchange_strong(expected, 1, std::memory_order_acq_rel))
+		{
+			while ((current = state.load(std::memory_order_acquire)) == 1)
+				YieldProcessor();
+			return current == 2;
+		}
+
+		bool enabled = false;
+		HANDLE token = NULL;
+		if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token))
+		{
+			enabled = EnableManageVolumePrivilege(token);
+			::CloseHandle(token);
+		}
+
+		state.store(enabled ? 2 : 3, std::memory_order_release);
+		return enabled;
+	}
+
+	bool EnableThreadManageVolumePrivilege()
+	{
+		HANDLE token = NULL;
+		if (!::OpenThreadToken(::GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, TRUE, &token))
+			return false;
+
+		bool enabled = EnableManageVolumePrivilege(token);
+		::CloseHandle(token);
+		return enabled;
+	}
+
 	bool SetDeleteOnClose(Logger& logger, const tchar* fileName, FileHandle& handle, bool value)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo);
@@ -67,6 +123,8 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		UBA_ASSERT((flagsAndAttributes & FILE_FLAG_OVERLAPPED) == 0 || EventIsNative);
 		#endif
+		if (enableCompression)
+			flagsAndAttributes &= ~(FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
 
 
 		UBA_ASSERT(flagsAndAttributes != 0);
@@ -180,6 +238,28 @@ namespace uba
 				if (!::SetFileInformationByHandle(AsHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
 					if (!IsRunningWine())
 						return m_logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(m_fileHandle), realFileName, LastErrorToText().data);
+
+				if ((m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0)
+				{
+					// FileAllocationInfo reserves clusters but leaves EOF and valid-data length at zero.
+					// Without this, each sequential write extends valid data and NTFS serializes the
+					// supposedly overlapped writes. InternalClose truncates the aligned tail to m_size.
+					if (!SetEndOfFile(m_logger, realFileName, m_fileHandle, allocSize))
+						return false;
+
+					// This is an optimization. Non-elevated processes normally lack the privilege,
+					// in which case writes retain the existing, safe EOF-extension behavior.
+					if (EnableManageVolumePrivilege())
+					{
+						if (!::SetFileValidData(AsHANDLE(m_fileHandle), LONGLONG(allocSize)) && ::GetLastError() == ERROR_PRIVILEGE_NOT_HELD)
+						{
+							// An impersonating thread uses its thread token for the privilege check.
+							// Enable the privilege there and retry without adding token calls to the normal path.
+							if (EnableThreadManageVolumePrivilege())
+								::SetFileValidData(AsHANDLE(m_fileHandle), LONGLONG(allocSize));
+						}
+					}
+				}
 			}
 			#endif
 		}
