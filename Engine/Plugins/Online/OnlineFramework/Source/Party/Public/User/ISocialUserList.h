@@ -53,6 +53,9 @@ public:
 	// if a user's cached sort data has changed or users have been added/removed from it
 	bool bUseSortDataCache = false;
 
+	// If we have custom filters bound to this list, use the config name as an id to make sure we consider them equivalent
+	bool bUseConfigNameForComparerIfCustomFilterOrGameSpecificBound = false;
+
 	bool operator==(const FSocialUserListConfig& OtherConfig) const
 	{
 		bool bHasSameConfigs = RelationshipType == OtherConfig.RelationshipType &&
@@ -64,8 +67,18 @@ public:
 
 		if (bHasSameConfigs && (OnCustomFilterUser.IsBound() || OtherConfig.OnCustomFilterUser.IsBound() || GameSpecificStatusFilters.Num() > 0 || OtherConfig.GameSpecificStatusFilters.Num() > 0))
 		{
-			UE_LOGF(LogParty, Verbose, "Userlist %ls and Userlist %ls has the exact same list config, but one (or both) have custom filters or game specific filters so we are treating them as separate lists.", *Name, *OtherConfig.Name);
-			return false;
+			if (bUseConfigNameForComparerIfCustomFilterOrGameSpecificBound && OtherConfig.bUseConfigNameForComparerIfCustomFilterOrGameSpecificBound)
+			{
+				UE_LOGF(LogParty, Verbose, "Userlist %ls and Userlist %ls has the exact same list config, but still want to reuse if the same id so comparing names", *Name, *OtherConfig.Name);
+				return OnCustomFilterUser.IsBound() == OtherConfig.OnCustomFilterUser.IsBound() 
+					&& GameSpecificStatusFilters.Num() == OtherConfig.GameSpecificStatusFilters.Num()
+					&& Name.Equals(OtherConfig.Name);
+			}
+			else
+			{
+				UE_LOGF(LogParty, Verbose, "Userlist %ls and Userlist %ls has the exact same list config, but one (or both) have custom filters or game specific filters so we are treating them as separate lists.", *Name, *OtherConfig.Name);
+				return false;
+			}
 		}
 
 		return bHasSameConfigs;
