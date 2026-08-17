@@ -200,6 +200,15 @@ void UCurveTable::Serialize(FArchive& Ar)
 	}
 	else if (Ar.IsSaving())
 	{
+		if (!ShouldSerializeRowCurves(Ar))
+		{
+			int32 NumRows = 0;
+			Ar << NumRows;
+			ECurveTableMode EmptyMode = ECurveTableMode::Empty;
+			Ar << EmptyMode;
+			return;
+		}
+
 		int32 NumRows = RowMap.Num();
 		Ar << NumRows;
 

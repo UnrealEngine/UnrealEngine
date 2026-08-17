@@ -75,6 +75,12 @@ protected:
 	 */
 	TMap<FName, FRealCurve*>	RowMap;
 
+	/**
+	 * Whether Serialize should write the curve rows to a saving archive.
+	 * Tables whose rows are procedurally rebuilt on load can skip persisting them.
+	 */
+	virtual bool ShouldSerializeRowCurves(const FArchive& Ar) const { return true; }
+
 	static FTransactionallySafeCriticalSection& GetCurveTableChangeCriticalSection();
 
 public:

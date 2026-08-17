@@ -70,6 +70,14 @@ void UCompositeCurveTable::Serialize(FArchive& Ar)
 	}
 }
 
+bool UCompositeCurveTable::ShouldSerializeRowCurves(const FArchive& Ar) const
+{
+	// Transaction loads skip the rebuild, so transaction archives must carry rows. They are not
+	// persistent today, making the first check redundant, but that is their contract, not ours.
+	// Duplication archives are persistent and skip rows: the duplicate rebuilds like a load.
+	return Ar.IsTransacting() || !Ar.IsPersistent();
+}
+
 void UCompositeCurveTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 {
 	bool bLeaveEmpty = false;

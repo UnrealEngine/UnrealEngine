@@ -34,6 +34,14 @@ class UCompositeCurveTable
 
 protected:
 
+	/**
+	 * Composed rows are rebuilt from ParentTables on load, so persistent saves (disk, cook,
+	 * duplication) skip writing them. Transaction archives must still carry rows because
+	 * transaction loads skip the rebuild; other non-persistent archives keep rows so that
+	 * scanning archives observe unchanged state.
+	 */
+	ENGINE_API virtual bool ShouldSerializeRowCurves(const FArchive& Ar) const override;
+
 	// Searches the parent tables to see if there are any loops.
 	// Returns a pointer to the first table found that depends on itself if a loop exists. Returns nullptr if no loops are found.
 	const UCompositeCurveTable* FindLoops(TArray<const UCompositeCurveTable*> AlreadySeenTables) const;
