@@ -2,13 +2,16 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
-#include "GameFeaturePluginTestsHelper.h"
+#include "Tests/GameFeaturePluginTestHelper.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 
-FString GeneratePluginString(const TArray<FGameFeatureDependsProperties>& Depends)
+namespace UE::GameFeatures::Testing
+{
+
+static FString GeneratePluginString(const TArray<FGameFeatureDependsProperties>& Depends)
 {
 	TStringBuilder<512> Out;
 	for (const FGameFeatureDependsProperties& Depend : Depends)
@@ -69,5 +72,7 @@ bool CreateGameFeaturePlugin(FGameFeatureProperties Properties, FString& OutPlug
 	OutPluginURL = UGameFeaturesSubsystem::GetPluginURL_FileProtocol(IFileManager::Get().ConvertToRelativePath(*UPluginPath));
 	return bSavedFile;
 }
+
+} // namespace UE::GameFeatures::Testing
 
 #endif
