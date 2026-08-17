@@ -99,7 +99,6 @@ public class LiveLinkHubTarget : TargetRules
 		}
 
 		bAllowEnginePluginsEnabledByDefault = false;
-		bBuildAdditionalConsoleApp = false;
 
 		// Based loosely on the VCProject.cs logic to construct NMakePath.
 		string BaseExeName = "LiveLinkHub";
