@@ -47,7 +47,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
 		SHADER_PARAMETER(FIntPoint, GridOriginCell)
 		SHADER_PARAMETER(FUintVector4, GridParams)		// x: grid resolution, y: slots per cell axis, z: placement seed, w: num types
-		SHADER_PARAMETER(FUintVector4, BinParams)		// x: rings in use, y: azimuths, z: forced ring (0xffffffff = off), w: flag bits
+		SHADER_PARAMETER(FUintVector4, BinParams)		// x: rings in use, y: azimuths, z: forced ring low 16 + forced type high 16 (0xffff = off each), w: flag bits
 		SHADER_PARAMETER(FVector4f, ViewParams)			// xy: view position cm, z: view height above the plane, w: plane Z cm
 		SHADER_PARAMETER(FVector4f, PlaneRect)			// xy: plane centre cm, zw: plane half extent cm
 		SHADER_PARAMETER(FVector4f, DistanceParams)		// x: cell size cm, y: cull margin cm, z: card band start cm, w: far card ramp start cm

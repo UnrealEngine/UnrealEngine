@@ -61,9 +61,10 @@ uint GridSampleGrassSelectUint4(uint4 V, uint Index)
 	return (Index == 0u) ? V.x : ((Index == 1u) ? V.y : ((Index == 2u) ? V.z : V.w));
 }
 
-uint PackUnorm8(half Value)
+// float, not half: On some drivers, fp16 float-to-uint chain returns out-of-range values, and one bad field smears every byte through the OR.
+uint PackUnorm8(float Value)
 {
-	return (uint)round(saturate(Value) * half(255.0));
+	return min((uint)round(saturate(Value) * 255.0), 255u);
 }
 
 uint PackUnorm16(float Value)
@@ -102,7 +103,9 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 
 	const half4 Seed = half4(SeedTexture.Load(int3(Texel, 0)));
-	const uint TypeId = min((uint)round(Seed.x * half(255.0)), GridParams.w - 1u);
+	// High half of BinParams.z; already clamped to the type count on the CPU.
+	const uint ForcedType = BinParams.z >> 16u;
+	const uint TypeId = (ForcedType != 0xffffu) ? ForcedType : min((uint)round(Seed.x * half(255.0)), GridParams.w - 1u);
 
 	const float Dist = length(float3(WorldPosCm - ViewParams.xy, ViewParams.z));
 
@@ -121,9 +124,10 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	if (BinParams.z != 0xffffffffu)
+	const uint ForcedRing = BinParams.z & 0xffffu;
+	if (ForcedRing != 0xffffu)
 	{
-		Ring = BinParams.z;
+		Ring = ForcedRing;
 	}
 
 	const uint RingContent = GridSampleGrassSelectUint4(RingContents, Ring);

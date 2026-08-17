@@ -188,6 +188,20 @@ struct FGridSampleGrassRing
 {
 	GENERATED_BODY()
 
+	FGridSampleGrassRing() = default;
+
+	/** Positional braces cannot initialize this struct: the editor-only summary member would shift them per build config. */
+	FGridSampleGrassRing(float InEndCm, EGridSampleGrassRingContent InContent, int32 InClumpLod = 0, int32 InBladesPerClump = GridSampleGrassBladesPerClumpLod0, float InMergedFootprintScale = 0.0f)
+		: EndCm(InEndCm), Content(InContent), ClumpLod(InClumpLod), BladesPerClump(InBladesPerClump), MergedFootprintScale(InMergedFootprintScale)
+	{
+	}
+
+#if WITH_EDITORONLY_DATA
+	/** What this band resolves to at the current quality tier and platform. Read-only. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Ring", meta = (MultiLine = true))
+	FString ResolvedSummary;
+#endif
+
 	/** How far from the camera this band reaches, in cm.*/
 	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 50.0))
 	float EndCm = 500.0f;
@@ -242,6 +256,16 @@ namespace GridSampleGrassPlatform
 		return Value.GetValue();
 #endif
 	}
+}
+
+namespace GridSampleGrassQuality
+{
+	/** Per-tier scales indexed by r.GridSampleGrass.Quality (0..3). Tiers shorten range and drop a detail
+	 *  step, they never thin density. Shared so the editor readouts resolve exactly what the proxy will. */
+	inline constexpr float GridScale[4] = { 0.4f, 0.7f, 0.9f, 1.0f };
+	inline constexpr float RingScale[4] = { 0.4f, 0.65f, 0.9f, 1.0f };
+	inline constexpr bool DemoteRings[4] = { true, true, false, false };
+	inline constexpr float BladeTriangleScale[4] = { 0.0f, 0.0f, 0.5f, 1.0f };
 }
 
 /** Distance bands, with optional per-platform overrides so a phone can use a shorter, cheaper set than a
@@ -428,9 +452,21 @@ struct FGridSampleGrassTuning
 
 	GRIDSAMPLEGRASS_API FGridSampleGrassTuning();
 
+#if WITH_EDITORONLY_DATA
+	/** Final blade height range once the per-clump size and height variation multiply the authored heights. Read-only. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Grass")
+	FString ResolvedBladeSummary;
+#endif
+
 	/** The kinds of grass in this field. Each patch of ground picks one at random, biased by its Weight. */
 	UPROPERTY(EditAnywhere, Category = "Grass")
 	TArray<FGridSampleGrassTypeDesc> GrassTypes;
+
+#if WITH_EDITORONLY_DATA
+	/** What the current quality tier and preview platform resolve the gridmap to. Read-only. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Gridmap")
+	FString ResolvedGridSummary;
+#endif
 
 	/** Size of one grid square, in cm. With Max Slots Per Cell this sets how tightly clumps are packed */
 	UPROPERTY(EditAnywhere, Category = "Gridmap", meta = (ClampMin = 10.0))
@@ -473,19 +509,13 @@ struct FGridSampleGrassTuning
 	UPROPERTY(EditAnywhere, Category = "Placement", AdvancedDisplay, meta = (ClampMin = 1, ClampMax = 32))
 	int32 CoverageSplineSamplesPerSegment = 8;
 
+	// Hard references on purpose: a CDO-default soft pointer is delta-serialized away, so cooked builds never packaged the materials.
 	/** Material for real grass blades. It must use vertex colour as its base colour, which is how the root-to-tip gradient gets in. */
 	UPROPERTY(EditAnywhere, Category = "Materials")
-	TSoftObjectPtr<UMaterialInterface> BladeMaterial;
+	TObjectPtr<UMaterialInterface> BladeMaterial;
 
 	/** Material for the cut-out cards. It must be Masked and have a GrassAtlas texture parameter, so the gaps between blades are cut away and whatever your real ground is shows through them. */
 	UPROPERTY(EditAnywhere, Category = "Materials")
-	TSoftObjectPtr<UMaterialInterface> ImpostorMaterial;
+	TObjectPtr<UMaterialInterface> ImpostorMaterial;
 
-	/** How many clumps one draw call can hold. Anything past it is dropped, so raise it if dense settings make patches of grass go missing. */
-	UPROPERTY(EditAnywhere, Category = "Budget", meta = (ClampMin = 4096, ClampMax = 1048576))
-	int32 GeoBinCapacity = 32768;
-
-	/** How many impostors one draw call can hold. Anything past it is dropped, so raise it if dense settings make patches of grass go missing. */
-	UPROPERTY(EditAnywhere, Category = "Budget", meta = (ClampMin = 64, ClampMax = 262144))
-	int32 ImpostorBinCapacity = 8192;
 };

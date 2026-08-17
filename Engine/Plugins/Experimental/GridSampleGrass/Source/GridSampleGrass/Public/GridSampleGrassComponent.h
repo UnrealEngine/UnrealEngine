@@ -59,7 +59,7 @@ public:
 #endif
 	//~ End UPrimitiveComponent Interface
 
-	UMaterialInterface* GetBladeMaterial() const { return LoadedBladeMaterial; }
+	UMaterialInterface* GetBladeMaterial() const { return Tuning.BladeMaterial; }
 	UTexture2D* GetSplineCoverageMask() const { return SplineMaskTexture; }
 	/** The outline's bounds, not the plane rect, plus the cm its 0.5 = boundary encoding spans. */
 	FVector2f GetSplineMaskCenterCm() const { return SplineMaskCenterCm; }
@@ -69,8 +69,10 @@ public:
 	UTextureRenderTarget2D* GetImpostorAtlas() const { return ImpostorAtlasRT; }
 
 private:
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> LoadedBladeMaterial;
+#if WITH_EDITOR
+	/** Fills the read-only Resolved* display strings inside Tuning, one per ring set entry. */
+	void RefreshResolvedSummaries();
+#endif
 
 	/** Mask baked from CoverageSpline; null when no usable spline is assigned. */
 	UPROPERTY(Transient)

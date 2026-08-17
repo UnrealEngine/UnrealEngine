@@ -58,6 +58,8 @@ namespace GridSampleGrassExpansion
 		uint32 NumAzimuths = 8;
 		/** Debug ring override from r.GridSampleGrass.ForceRing; < 0 keeps the distance rings. */
 		int32 ForceRing = -1;
+		/** Debug type override from r.GridSampleGrass.ForceType; < 0 keeps the seed layer's types. */
+		int32 ForceType = -1;
 		/** Per-ring placement thinning; 1 for rings that are not merged. */
 		FVector4f RingPassRateScales = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		float ImpostorDensityScale = 0.4f;
@@ -224,16 +226,16 @@ namespace GridSampleGrassImpostor
 class UGridSampleGrassComponent;
 struct FGridSampleGrassInteractor;
 
-/** Values match r.GridSampleGrass.Debug; the gaps are modes that were removed. */
+/** Values match r.GridSampleGrass.Debug. */
 enum class EGridSampleGrassDebugMode : int32
 {
 	Off = 0,
 	/** Tint by ring content: red clump, yellow merged, blue cards, dimmed with ring index. */
 	LodTint = 1,
 	/** Bypass the compute frustum cull. */
-	DisableCull = 4,
+	DisableCull = 2,
 	/** Seed, deformation and impostor atlas overlays at once. */
-	AllOverlays = 9,
+	AllOverlays = 3,
 };
 
 /** Modes that must see a fresh expansion every frame, so static-camera reuse has to stay off. */
@@ -250,6 +252,29 @@ enum class EGridSampleGrassDebugTexture : int32
 	ImpostorAtlas,
 };
 
+namespace GridSampleGrassBinSizing
+{
+	struct FRingDemandArgs
+	{
+		float RingStartCm = 0.0f;
+		float RingEndCm = 0.0f;
+		float BoundaryJitterCm = 120.0f;
+		/** (SlotsPerCellAxis / CellSizeCm)^2. */
+		float SlotsPerCmSqr = 0.0f;
+		/** Card rings: the pass rate peaks at ImpostorDensityScale x NearBoost; every other shader factor only reduces it. */
+		float ImpostorDensityScale = 0.4f;
+		float NearBoost = 2.2f;
+		float AzimuthDitherFraction = 0.8f;
+		uint32 NumAzimuths = 8;
+	};
+
+	/** Every slot the ring can reach. Merged thinning is a per-slot roll, so sizing deliberately ignores it to stay a hard bound. */
+	uint32 GeoBinCapacity(const FRingDemandArgs& Args);
+
+	/** Bound for one card (ring, type, azimuth) bin: the ring at peak card density times the dither-widened wedge share. */
+	uint32 CardBinCapacity(const FRingDemandArgs& Args);
+}
+
 namespace GridSampleGrassCVars
 {
 	bool IsEnabled();
@@ -260,6 +285,7 @@ namespace GridSampleGrassCVars
 	bool IsGridmapUpdateForced();
 	float GetDeformationRecoverySecondsOverride();
 	int32 GetForceRing();
+	int32 GetForceType();
 	EGridSampleGrassDebugMode GetDebugMode();
 }
 
@@ -341,8 +367,6 @@ public:
 		uint32 NumAzimuths = 8;
 		/** Full artist tuning snapshot. */
 		FGridSampleGrassTuning Tuning;
-		uint32 GeoBinCapacity = 16384;
-		uint32 ImpostorBinCapacity = 8192;
 		float ImpostorDensityScale = 0.4f;
 		float MaxBladeRadiusCm = 50.0f;
 		float MaxBladeHeightCm = 32.0f;
@@ -400,6 +424,8 @@ private:
 	FIntPoint LastExpandOriginCell = FIntPoint::ZeroValue;
 	uint32 LastExpandRings = 0;
 	int32 LastExpandForceRing = -1;
+	int32 LastExpandForceType = -1;
+	float LastExpandDensityScale = 1.0f;
 	bool bLoggedMultiViewWarning = false;
 	double LastDeformationActivitySeconds = 0.0;
 	float DeformationDeltaAccum = 0.0f;
