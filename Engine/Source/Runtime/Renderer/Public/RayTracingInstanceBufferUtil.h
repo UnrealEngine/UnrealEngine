@@ -60,19 +60,6 @@ public:
 	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
 	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
 
-	UE_DEPRECATED(5.8, "Use the version that takes FGPUSceneResourceParametersRHI* and (optionally) provides NaniteBLASDataSRV instead.")
-	RENDERER_API void BuildRayTracingInstanceBuffer(
-		FRHICommandList& RHICmdList,
-		const FGPUScene* GPUScene,
-		const FRayTracingCullingParameters* CullingParameters,
-		FRHIUnorderedAccessView* InstancesUAV,
-		FRHIUnorderedAccessView* HitGroupContributionsUAV,
-		uint32 MaxNumInstances,
-		bool bCompactOutput,
-		FRHIUnorderedAccessView* OutputStatsUAV,
-		uint32 OutputStatsOffset,
-		FRHIUnorderedAccessView* InstanceExtraDataUAV);
-
 	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
 	RENDERER_API void BuildRayTracingInstanceBuffer(
 		FRHICommandList& RHICmdList,

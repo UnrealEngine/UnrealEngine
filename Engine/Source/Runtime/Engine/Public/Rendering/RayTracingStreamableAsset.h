@@ -26,7 +26,4 @@ public:
 	virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
 	virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
 	virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) = 0;
-
-	UE_DEPRECATED(5.8, "Please specify EAsyncIOPriorityAndFlags")
-	virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) = 0;
 };

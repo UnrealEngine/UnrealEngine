@@ -736,12 +736,6 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 	ENGINE_API virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 	ENGINE_API virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 	ENGINE_API virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
-
-	UE_DEPRECATED(5.8, "Please specify EAsyncIOPriorityAndFlags")
-	void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) override
-	{
-		IssueRequest(Request, RequestBuffer, AIOP_Low, bBuffersOnly);
-	}
 };
 
 using FStaticMeshRayTracingProxyLODArray = TIndirectArray<FStaticMeshRayTracingProxyLOD>;

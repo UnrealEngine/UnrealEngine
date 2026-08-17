@@ -47,18 +47,6 @@ namespace RayTracing
 		{
 		}
 
-		UE_DEPRECATED(5.8, "Use RayTracing::FGeometryHandle instead of int32.")
-		FGeometryHandle(int32 InInternal)
-			: FGeometryManagerHandle(InInternal)
-		{
-		}
-
-		UE_DEPRECATED(5.8, "Use RayTracing::FGeometryHandle instead of int32.")
-		bool operator==(int32 Handle) const
-		{
-			return Internal == Handle;
-		}
-
 		friend bool operator==(const FGeometryHandle&, const FGeometryHandle&) = default;
 		bool operator==(const FGeometryManagerHandle&) const = delete;
 
@@ -79,18 +67,6 @@ namespace RayTracing
 		{
 		}
 
-		UE_DEPRECATED(5.8, "Use RayTracing::FGeometryGroupHandle instead of int32.")
-		FGeometryGroupHandle(int32 InInternal)
-			: FGeometryManagerHandle(InInternal)
-		{
-		}
-
-		UE_DEPRECATED(5.8, "Use RayTracing::FGeometryGroupHandle instead of int32.")
-		bool operator==(int32 Handle) const
-		{
-			return Internal == Handle;
-		}
-
 		friend bool operator==(const FGeometryGroupHandle&, const FGeometryGroupHandle&) = default;
 		bool operator==(const FGeometryManagerHandle&) const = delete;
 
@@ -108,18 +84,6 @@ namespace RayTracing
 		FBuildRequestHandle()
 			: FGeometryManagerHandle()
 		{
-		}
-
-		UE_DEPRECATED(5.8, "Use RayTracing::FBuildRequestHandle instead of int32.")
-		FBuildRequestHandle(int32 InInternal)
-			: FGeometryManagerHandle(InInternal)
-		{
-		}
-
-		UE_DEPRECATED(5.8, "Use RayTracing::FBuildRequestHandle instead of int32.")
-		bool operator==(int32 Handle) const
-		{
-			return Internal == Handle;
 		}
 
 		friend bool operator==(const FBuildRequestHandle&, const FBuildRequestHandle&) = default;
