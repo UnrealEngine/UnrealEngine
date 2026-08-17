@@ -16,6 +16,7 @@
 #include "MaterialEdit/Customization/CharacterMaterialEditMeshSlotCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditTextureSelectionMappingCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditUVMappingCustomization.h"
+#include "MaterialEdit/Customization/CharacterMaterialTextureSelectionCustomization.h"
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
@@ -46,6 +47,10 @@ public:
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FCharacterMaterialEditTextureSelectionMapping::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialEditTextureSelectionMappingCustomization::MakeInstance));
+
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			FCharacterMaterialTextureSelection::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialTextureSelectionCustomization::MakeInstance));
 	}
 
 	virtual void ShutdownModule() override
@@ -62,6 +67,7 @@ public:
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditDirectMapping::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditUVMapping::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditTextureSelectionMapping::StaticStruct()->GetFName());
+				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialTextureSelection::StaticStruct()->GetFName());
 			}
 		}
 	}
