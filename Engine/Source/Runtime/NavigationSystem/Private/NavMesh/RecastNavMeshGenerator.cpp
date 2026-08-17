@@ -6653,8 +6653,14 @@ bool FRecastNavMeshGenerator::RebuildAll()
 	// If there is nowhere to build, leave the existing mesh intact to avoid a broken null-mesh state.
 	if (NavSysForRebuild && NavSysForRebuild->IsThereAnywhereToBuildNavigation())
 	{
+		FPImplRecastNavMesh* const RecastNavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
+		if (!RecastNavMeshImpl)
+		{
+			return false;
+		}
+
 		// Recreate recast navmesh
-		DestNavMesh->GetRecastNavMeshImpl()->ReleaseDetourNavMesh();
+		RecastNavMeshImpl->ReleaseDetourNavMesh();
 
 		// Detour tiles were wiped without going through RemoveTileLayers, so the per-tile clear hook never fired.
 		ClearAllTileBuildPriorities();

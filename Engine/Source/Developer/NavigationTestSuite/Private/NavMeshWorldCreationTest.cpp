@@ -4,6 +4,7 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
+#include "NavMesh/RecastNavMeshGenerator.h"
 #include "NavMeshTestWorld.h"
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
@@ -22,6 +23,25 @@ bool FNavMeshWorldCreation_Exists::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("NavMesh should have tiles"), Environment.NavMesh->GetNumActiveTiles() > 0);
 	TestTrue(TEXT("Origin should be on navmesh"), Environment.IsPointOnNavMesh(Environment.NavMeshOrigin));
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_RebuildAfterCleanup,
+	"System.Navigation.NavMesh.Setup.RebuildAfterCleanup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshWorldCreation_RebuildAfterCleanup::RunTest(const FString& Parameters)
+{
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return false;
+	}
+
+	Environment.NavMesh->CleanUp();
+	FRecastNavMeshGenerator Generator(*Environment.NavMesh);
+	TestFalse(TEXT("A cleaned navmesh rebuild should fail safely"), Generator.RebuildAll());
 
 	return !HasAnyErrors();
 }
