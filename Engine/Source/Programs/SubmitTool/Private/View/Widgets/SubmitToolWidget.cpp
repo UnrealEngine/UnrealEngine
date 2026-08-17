@@ -197,6 +197,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 		.OnTextChanged_Lambda([&ModelInterface = ModelInterface](const FText& newText) { ModelInterface->SetCLDescription(newText); })
 		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType) { if(CommitType != ETextCommit::OnEnter) { ModelInterface->ValidateCLDescription(); }})
 		.AutoWrapText(true)
+		.Font_Lambda([]() { return FCoreStyle::GetDefaultFontStyle(FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont ? TEXT("Mono") : TEXT("Regular"), 9); })
 		.OnIsTypedCharValid(FOnIsTypedCharValid::CreateLambda([](const TCHAR) { return true; }))
 		.IsReadOnly_Lambda([this]{ return !FModelInterface::GetInputEnabled() || ModelInterface->IsDescriptionGenerationRunning();});
 	
@@ -634,6 +635,45 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
 					.Text(FText::FromString(TEXT("Close on Submit")))
+				]
+			]
+		]
+		+SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.HAlign(HAlign_Right)
+		.MaxWidth(700)
+		.AutoWidth()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState)
+				{
+					FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont = !FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont;
+				})
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.IsFocusable(false)
+				.OnClicked_Lambda([this]()
+				{
+					FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont = !FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont;
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Left)
+					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					.MinDesiredWidth(60)
+					.Text(FText::FromString(TEXT("Monospace Description")))
 				]
 			]
 		]

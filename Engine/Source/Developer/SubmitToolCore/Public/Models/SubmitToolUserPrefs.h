@@ -70,6 +70,9 @@ struct FSubmitToolUserPrefs
 	UPROPERTY()
 	bool bAppendAtForP4Groups = true;
 
+	UPROPERTY()
+	bool bUseMonospaceDescriptionFont = false;
+
 	virtual ~FSubmitToolUserPrefs();
 
 	static FSubmitToolUserPrefs* Get()
