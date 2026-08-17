@@ -660,16 +660,17 @@ void FModularTestViewModel::UnmountPlugins(const TArray<TSharedPtr<FTestItemBase
 		? FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "UnmountingPluginTask", "Unmounting test plugins for {0}..."), FText::FromString(UnmountablePlugins[0]->GetDisplayName()))
 		: FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "UnmountingPluginsTask", "Unmounting test plugins for {0} plugins..."), FText::AsNumber(UnmountablePlugins.Num()));
 
-	FScopedSlowTask SlowTask(1.0f, UnmountLabel);
-	SlowTask.MakeDialog();
-	SlowTask.EnterProgressFrame(1.0f);
+	TSharedPtr<FScopedSlowTask> SlowTask = MakeShared<FScopedSlowTask>(1.0f, UnmountLabel);
+	SlowTask->MakeDialog();
+	SlowTask->EnterProgressFrame(1.0f);
 
 	FModularTestRunner::UnmountPlugins(MoveTemp(TargetRefs),
-		[WeakThis = AsWeak()](FModularTestUnmountResult Result)
+		[WeakThis = AsWeak(), SlowTask = MoveTemp(SlowTask)](FModularTestUnmountResult Result) mutable
 		{
 			TSharedPtr<FModularTestViewModel> Self = WeakThis.Pin();
 			if (!Self)
 			{
+				SlowTask.Reset();
 				return;
 			}
 
@@ -692,6 +693,8 @@ void FModularTestViewModel::UnmountPlugins(const TArray<TSharedPtr<FTestItemBase
 			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
 			Self->RebuildTree(Result.RegisteredParents, CompanionSkipReasons);
 			Self->ApplyUnmountFailures(FailuresByRefString);
+
+			SlowTask.Reset();
 		});
 }
 
@@ -741,9 +744,9 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 {
 	// The local resolver completes synchronously, blocking the game thread before the row's Mounting state can paint;
 	// the undelayed dialog is created and painted up front because no progress ticks happen during the block.
-	FScopedSlowTask SlowTask(1.0f, SlowTaskLabel);
-	SlowTask.MakeDialog();
-	SlowTask.EnterProgressFrame(1.0f);
+	TSharedPtr<FScopedSlowTask> SlowTask = MakeShared<FScopedSlowTask>(1.0f, SlowTaskLabel);
+	SlowTask->MakeDialog();
+	SlowTask->EnterProgressFrame(1.0f);
 
 	FModularTestRunParams Params;
 	Params.PluginNames = MountedRefs;
@@ -752,11 +755,12 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 	bMountedUnionInFlight = true;
 
 	FModularTestRunner::RegisterWithAutomation(MoveTemp(Params),
-		[WeakThis = AsWeak()](TArray<FString> RegisteredParents)
+		[WeakThis = AsWeak(), SlowTask = MoveTemp(SlowTask)](TArray<FString> RegisteredParents) mutable
 		{
 			TSharedPtr<FModularTestViewModel> Self = WeakThis.Pin();
 			if (!Self)
 			{
+				SlowTask.Reset();
 				return;
 			}
 
@@ -773,6 +777,8 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 			{
 				Self->ScheduleQueueAdvance();
 			}
+
+			SlowTask.Reset();
 		});
 }
 
