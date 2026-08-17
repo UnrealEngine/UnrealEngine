@@ -39,9 +39,6 @@ namespace UE::UAF
 	{
 	}
 
-	// Both map collections free their own memory, we have nothing to do here
-	FValueBundle::~FValueBundle() = default;
-
 	FValueBundle& FValueBundle::operator=(const FValueBundle& Other)
 	{
 		if (this != &Other)
@@ -72,26 +69,6 @@ namespace UE::UAF
 		}
 
 		return *this;
-	}
-
-	bool FValueBundle::IsEmpty() const
-	{
-		return BoundMaps.IsEmpty() && UnboundMaps.IsEmpty();
-	}
-
-	const FAttributeNamedSet& FValueBundle::GetNamedSet() const
-	{
-		return *NamedSet;
-	}
-
-	FValueSpace FValueBundle::GetValueSpace() const
-	{
-		return ValueSpace;
-	}
-
-	void FValueBundle::SetValueSpace(FValueSpace InValueSpace)
-	{
-		ValueSpace = InValueSpace;
 	}
 
 	void FValueBundle::InitWithValueSpace(FValueSpace InValueSpace, EBoneTransformType TransformType)
@@ -164,52 +141,5 @@ namespace UE::UAF
 		}
 
 		ValueSpace = InValueSpace;
-	}
-
-	bool FValueBundle::IsAdditive() const
-	{
-		return ValueSpace.IsAdditive();
-	}
-
-	void FValueBundle::Reset(const FAttributeNamedSet& InNamedSet)
-	{
-		BoundMaps.Reset(InNamedSet);
-		UnboundMaps.Reset();
-
-		NamedSet = &InNamedSet;
-		ValueSpace = FValueSpace();
-	}
-
-	void FValueBundle::Empty()
-	{
-		BoundMaps.Empty();
-		UnboundMaps.Empty();
-
-		ValueSpace = FValueSpace();
-	}
-
-	FReallocFun FValueBundle::GetAllocator() const
-	{
-		return ReallocFun;
-	}
-
-	FBoundMapCollection& FValueBundle::GetBoundValueMaps()
-	{
-		return BoundMaps;
-	}
-
-	const FBoundMapCollection& FValueBundle::GetBoundValueMaps() const
-	{
-		return BoundMaps;
-	}
-
-	FUnboundMapCollection& FValueBundle::GetUnboundValueMaps()
-	{
-		return UnboundMaps;
-	}
-
-	const FUnboundMapCollection& FValueBundle::GetUnboundValueMaps() const
-	{
-		return UnboundMaps;
 	}
 }
