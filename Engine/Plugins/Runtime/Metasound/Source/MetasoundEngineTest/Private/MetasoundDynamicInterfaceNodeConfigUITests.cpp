@@ -193,8 +193,18 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 				}
 				
 				// Async registration of the temp graph used in the test sometimes (e.g. AutoUpdate) requires that the node being tested is still registered.
-				// Wait for registration of the temp graph to complete here so we can safely unregister the node within it. 
+				// Wait for registration of the temp graph to complete here so we can safely unregister the node within it.
 				Metasound::Frontend::INodeClassRegistry::Get()->WaitForAsyncGraphRegistration(Patch->GetGraphRegistryKey());
+
+				// Unregister and destroy the transient asset to avoid polluting other tests with transient assets
+				static_cast<FMetasoundAssetBase*>(Patch)->UnregisterGraphWithFrontend();
+				Patch->ClearFlags(RF_Public | RF_Standalone);
+				Patch->MarkAsGarbage();
+			}
+
+			if (AssetPackage)
+			{
+				AssetPackage->MarkAsGarbage();
 			}
 
 			Patch = nullptr;
