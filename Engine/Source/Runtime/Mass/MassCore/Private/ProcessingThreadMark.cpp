@@ -74,7 +74,7 @@ namespace UE::Mass
 			// An ensure rather than checkSlow: checkSlow needs DO_GUARD_SLOW and so compiles out of Development
 			// builds this code runs in, and a continuable diagnostic beats crashing a debug detector even in Debug.
 			if (LIKELY(testableEnsureMsgf(Private::GProcessingThreadScopeHead == this
-				, TEXT("FProcessingThreadScope destroyed out of creation order or on a different thread than it was created on"))))
+				, "FProcessingThreadScope destroyed out of creation order or on a different thread than it was created on")))
 			{
 				Private::GProcessingThreadScopeHead = Prev;
 			}

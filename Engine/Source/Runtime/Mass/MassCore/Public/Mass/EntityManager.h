@@ -116,8 +116,8 @@ public:
 				// legitimate off-game-thread scope nests inside a window already opened on the game thread, so any
 				// firing indicates a real bug.
 				testableEnsureMsgf(PreviousCount > 0 || IsInGameThread()
-					, TEXT("Opening the first Mass processing scope of a window is only supported on the game thread. ")
-					  TEXT("Off-thread scopes must nest inside a window opened by the game thread."));
+					, "Opening the first Mass processing scope of a window is only supported on the game thread. "
+					  "Off-thread scopes must nest inside a window opened by the game thread.");
 			};
 			AutoRTFM::PushOnAbortHandler(this, [this]
 				{

@@ -81,7 +81,7 @@ namespace UE::Mass
 			if (Mode >= 2)
 			{
 				// The ensure supplies its own callstack when it fires.
-				testableEnsureMsgf(false, TEXT("%s"), *Message);
+				testableEnsureMsgf(false, "%ls", *Message);
 			}
 			else
 			{
@@ -93,7 +93,7 @@ namespace UE::Mass
 						, HumanReadable, sizeof(HumanReadable));
 					StackString << HumanReadable << TEXT("\n");
 				}
-				UE_LOG(LogMass, Error, TEXT("%s\n%s"), *Message, StackString.ToString());
+				UE_LOGF(LogMass, Error, "%ls\n%ls", *Message, StackString.ToString());
 			}
 		}
 #endif // WITH_MASSENTITY_DEBUG

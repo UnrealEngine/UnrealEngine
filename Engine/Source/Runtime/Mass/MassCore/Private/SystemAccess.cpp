@@ -47,11 +47,11 @@ UObject* FSystemAccess::ResolveSystemInstanceSlow(const int32 SystemIndex)
 			// about this world, so the next access retries instead of pinning the null. Still distinct from the
 			// legitimate "this world provides no such system" null: with the hook unbound every requirement
 			// fails to cache and queries silently skip their bodies, so report it loudly.
-			testableEnsureMsgf(false, TEXT("%hs: UE::Mass::ResolveSystemInstanceHook is unbound (MassEntity module %s)"
-				" - system instances cannot be resolved and dependent processors will not run"), __FUNCTION__
+			testableEnsureMsgf(false, "%s: UE::Mass::ResolveSystemInstanceHook is unbound (MassEntity module %s)"
+				" - system instances cannot be resolved and dependent processors will not run", __FUNCTION__
 				, UE::Mass::Private::bModuleDefaultsPublished.load(std::memory_order_acquire)
-					? TEXT("is loaded but its hooks are not bound; this is unexpected, report it")
-					: TEXT("not started yet or already shut down"));
+					? "is loaded but its hooks are not bound; this is unexpected, report it"
+					: "not started yet or already shut down");
 		}
 	}
 	return SystemInstance;

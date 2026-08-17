@@ -237,9 +237,9 @@ void FAccumulatingCommandBufferPool::DrainTo(FMassCommandBuffer& TargetBuffer)
 	};
 	// testable so a test can drive this path, and so one violation does not latch the check off process-wide
 	testableEnsureMsgf(OutstandingAcquisitions == 0
-		, TEXT("Draining an accumulating command buffer pool while %d buffer(s) are still acquired - their ")
-			TEXT("commands will apply a run late. The host is missing a wait: the drain is running before every ")
-			TEXT("producer's hand-over, which task nesting or an explicit Wait is supposed to order before it")
+		, "Draining an accumulating command buffer pool while %d buffer(s) are still acquired - their "
+			"commands will apply a run late. The host is missing a wait: the drain is running before every "
+			"producer's hand-over, which task nesting or an explicit Wait is supposed to order before it"
 		, OutstandingAcquisitions);
 #endif // WITH_MASSENTITY_DEBUG
 
