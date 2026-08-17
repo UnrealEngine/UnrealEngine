@@ -162,6 +162,15 @@ namespace UE::GameFeatures
 		TEXT("Don't fail on missing on demand (IAD) asset dependencies"));
 
 
+	// when true request install of iad content on gfp load, ForceEntireGFPDownload is only enabled when EnableBuiltinGFPStreaming is enabled
+	static TAutoConsoleVariable<bool> CVarEnableBuiltinGFPStreaming(TEXT("GameFeaturePlugin.EnableBuiltinGFPStreaming"),
+		false,
+		TEXT("Enable downloading through streamable manager requests for gfp installs for built in content."));
+
+	static TAutoConsoleVariable<bool> CVarForceEntireGFPDownload(TEXT("GameFeaturePlugin.ForceEntireGFPDownload"),
+		true,
+		TEXT("Force entire gfp to be downloaded on mount only used if EnabledBuiltinGFPStreaming."));
+
 	static TAutoConsoleVariable<bool> CVarForceGFPIADDownload(TEXT("GameFeaturePlugin.ForceGFPIADDownload"),
 		false,
 		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
@@ -3288,10 +3297,27 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
+
+			if (UE::GameFeatures::CVarEnableBuiltinGFPStreaming.GetValueOnGameThread())
+			{
+				if (UE::GameFeatures::CVarForceEntireGFPDownload.GetValueOnGameThread())
+				{
+					InstallArgs.TagSets.Emplace(StateProperties.PluginName);
+				}
+				else
+				{
+					// Horde builds tag each GFP's GameFeatureData under "<PluginName>_GFD" because
+					// multiple GFPs share one pakchunk and "required" would be ambiguous; UEFN uses
+					// "required", so requesting both works across build types. Depends on the cooked
+					// _GFD tagset (FortProductChunkAssigner / FortCosmeticsBundlingCommandlet), which
+					// does not exist until that content ships -- so this path is inert until then.
+					InstallArgs.TagSets.Emplace(FString::Printf(TEXT("%s_GFD"), *StateProperties.PluginName));
+				}
+			}
+
 			if (InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
 			{
 				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));
-				InstallArgs.TagSets.Emplace(StateProperties.PluginName);
 			}
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;

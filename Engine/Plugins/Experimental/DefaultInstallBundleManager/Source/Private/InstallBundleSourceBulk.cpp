@@ -410,8 +410,12 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 				TArray<FSectionParallelData> ParallelData;
 				ParallelData.AddDefaulted(SectionNames.Num());
 				
-				// If the file was matched by a bundle with higher priority we can skip it
-				// Used as an optimization - don't trust the value in here!
+				// Lowest SectionIndex whose base FileRegex matched each file, i.e. the owning bundle
+				// (SectionNames is sorted by Order, so lowest index == highest priority). Maintained as an
+				// atomic min so it is authoritative regardless of the order the ParallelFor runs sections in:
+				// the assembly loop below uses it to decide ownership, and the match loop uses it to skip files
+				// already claimed by a higher priority bundle. Do not weaken this to a plain load/store - losing
+				// an update lets a lower priority bundle claim a file the owning bundle's subset excluded.
 				TArray<std::atomic<int32>> MatchedBy;
 				MatchedBy.AddDefaulted(FoundFiles->Num());
 				for (int32 I = 0; I < MatchedBy.Num(); ++I)
@@ -525,12 +529,11 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 							}
 						}
 						
-						// This should really be a locked min - which we don't have.
-						// Would have to be a CAS loop but from my testing that was slower than doing this.
-						// This will give us some false positives but it's "good enough" and saves quite a bit of time.
-						if (MatchedBy[I].load(std::memory_order_relaxed) > SectionIndex)
+						// Atomic min - see the MatchedBy declaration for why this cannot be a plain load/store.
+						int32 PrevMatchedBy = MatchedBy[I].load(std::memory_order_relaxed);
+						while (PrevMatchedBy > SectionIndex
+							&& !MatchedBy[I].compare_exchange_weak(PrevMatchedBy, SectionIndex, std::memory_order_relaxed))
 						{
-							MatchedBy[I].store(SectionIndex, std::memory_order_relaxed);
 						}
 
 						Data.MatchedFiles[I] = bMatches;
@@ -554,7 +557,11 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 						for (int32 I = 0; I < FoundFiles->Num(); ++I)
 						{
 							FString& File = (*FoundFiles)[I];
-							if (Data.MatchedFiles[I] && !FoundFilesBits[I])
+							// Only the owning section may contribute the file. Sections that evaluated it before the
+							// owner claimed it also have MatchedFiles set; without this check a file the owner's
+							// subset deliberately excluded falls through to a lower priority bundle (e.g. the
+							// FileRegex=".*" catch-all, which has no subsets and so matches unconditionally).
+							if (Data.MatchedFiles[I] && MatchedBy[I].load(std::memory_order_relaxed) == SectionIndex && !FoundFilesBits[I])
 							{
 								FoundFilesBits[I] = true;
 								BundleFileList.AddUnique(MoveTemp(File));
