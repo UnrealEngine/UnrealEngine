@@ -955,6 +955,63 @@ namespace UE::Learning
 		}
 
 		/**
+		* Check if the contents of one array view is nearly equal to the contents of another, i.e. that no
+		* element differs by more than the given tolerance.
+		*/
+		template<uint8 InDimNum, typename InElementType>
+		inline bool IsNearlyEqual(
+			const TLearningArrayView<InDimNum, const InElementType> Lhs,
+			const TLearningArrayView<InDimNum, const InElementType> Rhs,
+			const InElementType Tolerance = UE_KINDA_SMALL_NUMBER)
+		{
+			CheckShapesEqual<InDimNum>(Lhs.Shape(), Rhs.Shape());
+
+			for (int64 Idx = 0; Idx < Lhs.Num(); Idx++)
+			{
+				if (!FMath::IsNearlyEqual(Lhs.GetData()[Idx], Rhs.GetData()[Idx], Tolerance))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/**
+		* Check if every element of an array view is zero.
+		*/
+		template<uint8 InDimNum, typename InElementType>
+		inline bool IsZero(const TLearningArrayView<InDimNum, const InElementType> View)
+		{
+			for (int64 Idx = 0; Idx < View.Num(); Idx++)
+			{
+				if (View.GetData()[Idx] != (InElementType)0)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/**
+		* Check if every element of an array is zero.
+		*/
+		template<uint8 InDimNum, typename InElementType, typename Allocator>
+		inline bool IsZero(const TLearningArray<InDimNum, InElementType, Allocator>& Array)
+		{
+			for (int64 Idx = 0; Idx < Array.Num(); Idx++)
+			{
+				if (Array.GetData()[Idx] != (InElementType)0)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/**
 		* Shift all elements in an array to the left. Data at the end of the array will remain the same.
 		*/
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
