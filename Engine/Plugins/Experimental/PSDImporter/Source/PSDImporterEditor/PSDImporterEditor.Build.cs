@@ -29,11 +29,12 @@ public class PSDImporterEditor : ModuleRules
 				"MaterialEditor",
 				"PSDImporter",
 				"Projects",
-				"PsdSDK",
 				"SequencerCore",
 				"Slate",
 				"SlateCore",
 				"UnrealEd",
 			});
+
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "PsdSDK");
 	}
 }

@@ -4,7 +4,7 @@
   <!-- Software Name and Version  -->
   <!-- Software Name: psd_sdk 
     Version: unversioned-->
-<Location>Engine/Plugins/Experimental/PhotoshopIO</Location>
+<Location>Engine/Source/ThirdParty/PsdSDK</Location>
   <Function>Handles the import (and  export) of Adobe Photoshop files</Function>
   <Eula>https://github.com/MolecularMatters/psd_sdk/blob/master/LICENSE</Eula>
   <RedistributeTo>

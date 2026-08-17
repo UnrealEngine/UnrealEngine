@@ -92529,10 +92529,6 @@
     <File Name="Engine/Plugins/Experimental/PSDImporter/Content/PSDImporter/M_PSDImporter_Quad_Mask_Clipping.uasset" Hash="619fea06a98eed46355914e6a81d47ae188e185d" />
     <File Name="Engine/Plugins/Experimental/PSDImporter/Content/PSDImporter/M_PSDImporter_Quad_Mask_Clipping_ClippingMask.uasset" Hash="8f58cb049979c41381a2f24ffb751a43993482b6" />
     <File Name="Engine/Plugins/Experimental/PSDImporter/Content/PSDImporter/QuadMesh.uasset" Hash="ca3069a57160d76f32714222f3376c23feb55ea1" />
-    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/arm64/Debug/Psd.lib" Hash="f5071a9d7358042533b3b525ed0d6e01f8df906f" />
-    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/arm64/Release/Psd.lib" Hash="700dce4eada3a7b22719e0a8b3e25612469e0fb0" />
-    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/x64/Debug/Psd.lib" Hash="5cd9b813d6bf2e371d8643a8b129c2da4ccc733a" />
-    <File Name="Engine/Plugins/Experimental/PSDImporter/Source/ThirdParty/PsdSDK/Libraries/Win64/x64/Release/Psd.lib" Hash="19d9af7f08aca7e6ec261337bdecb88c8e2d4536" />
     <File Name="Engine/Plugins/Experimental/PSDImporterMaterialDesignerBridge/Content/PSDImporterMaterialDesignerBridge/MD_PSDImporter_Quad.uasset" Hash="d3473e33ddac78ff54f4073ca769d8ca33b03f53" />
     <File Name="Engine/Plugins/Experimental/PSDImporterMaterialDesignerBridge/Content/PSDImporterMaterialDesignerBridge/MD_PSDImporter_Quad_Mask_Crop.uasset" Hash="83879af0dfac4ab6f780d9be879316831554da82" />
     <File Name="Engine/Plugins/Experimental/PSDImporterMaterialDesignerBridge/Content/PSDImporterMaterialDesignerBridge/MD_PSDImporter_Quad_Mask_NoCrop.uasset" Hash="e3b7227bb0d7cf2b77a31bc06e65c4ed12c2ad15" />
@@ -120812,6 +120808,10 @@
     <File Name="Engine/Source/ThirdParty/Protobuf/30.0/lib/Win64/x64/Release/libutf8_range.lib" Hash="ca1f1dee0087d29968c7af3716057b68500be03d" />
     <File Name="Engine/Source/ThirdParty/Protobuf/30.0/lib/Win64/x64/Release/libutf8_validity.lib" Hash="1ae00218d50f5efb3dbb9bb5ec03e33db754f679" />
     <File Name="Engine/Source/ThirdParty/Protobuf/protobuf-30.0.zip" Hash="e0bdf961737dcf5e11d9773f85ed4cde1df39261" />
+    <File Name="Engine/Source/ThirdParty/PsdSDK/Libraries/Win64/arm64/Debug/Psd.lib" Hash="f5071a9d7358042533b3b525ed0d6e01f8df906f" />
+    <File Name="Engine/Source/ThirdParty/PsdSDK/Libraries/Win64/arm64/Release/Psd.lib" Hash="700dce4eada3a7b22719e0a8b3e25612469e0fb0" />
+    <File Name="Engine/Source/ThirdParty/PsdSDK/Libraries/Win64/x64/Debug/Psd.lib" Hash="5cd9b813d6bf2e371d8643a8b129c2da4ccc733a" />
+    <File Name="Engine/Source/ThirdParty/PsdSDK/Libraries/Win64/x64/Release/Psd.lib" Hash="19d9af7f08aca7e6ec261337bdecb88c8e2d4536" />
     <File Name="Engine/Source/ThirdParty/Python3/Linux/lib/libpython3.11.a" Hash="a0a3005296e9d0d04f95dd73a58349ae063f80cb" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/Python3/Win64/libs/_tkinter.lib" Hash="56dd49140f3ffbb89de038a8c9a22cc51e65086e" />
     <File Name="Engine/Source/ThirdParty/Python3/Win64/libs/python3.lib" Hash="d8e4cbe2cac4e1a4a18fb731fc1ede2289f24163" />
