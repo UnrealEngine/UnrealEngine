@@ -65,7 +65,7 @@ public:
 
 /** Catalog of selectable appearances plus the meshes they target. */
 UCLASS()
-class CHARACTEREDITTOOLS_API UCharacterPreviewMaterialsConfig : public UDataAsset
+class UCharacterPreviewMaterialsConfig : public UDataAsset
 {
 	GENERATED_BODY()
 

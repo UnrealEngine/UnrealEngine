@@ -28,7 +28,7 @@ class UTexture;
  * Apply-time context for UCharacterMaterialEditMapping::Apply(): the source state, the target meshes, and
  * reflection helpers to read a property and resolve a slot's MID. Holds references; must not outlive the caller.
  */
-struct CHARACTEREDITTOOLS_API FCharacterMaterialEditApplyContext
+struct FCharacterMaterialEditApplyContext
 {
 	/** The source value being applied (the tool's working state). */
 	FConstStructView StateView;
@@ -59,7 +59,7 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialEditApplyContext
  * against this group object); per-element filtering is done by the entries' type customizations.
  */
 UCLASS(Abstract, EditInlineNew, CollapseCategories)
-class CHARACTEREDITTOOLS_API UCharacterMaterialEditMapping : public UObject
+class UCharacterMaterialEditMapping : public UObject
 {
 	GENERATED_BODY()
 

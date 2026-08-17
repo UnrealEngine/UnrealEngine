@@ -16,6 +16,8 @@
 
 #include "CharacterCameraConfig.generated.h"
 
+#define UE_API CHARACTEREDITTOOLS_API
+
 /**
  * A single named camera framing: which focus target to frame (resolved by name via the focus-target provider)
  * plus the framing policy applied to that target's bounds. Authored as content in a UCharacterCameraConfig, so
@@ -57,7 +59,7 @@ struct FCharacterCameraFrame
 
 /** An ordered set of selectable camera framings for a character editor, authored as content. */
 UCLASS(BlueprintType)
-class CHARACTEREDITTOOLS_API UCharacterCameraConfig : public UDataAsset
+class UCharacterCameraConfig : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -78,10 +80,12 @@ public:
 	FName FallbackFocusTarget;
 
 	/** Returns the frame whose Name matches InName, or nullptr if none. */
-	const FCharacterCameraFrame* FindFrameByName(FName InName) const;
+	UE_API const FCharacterCameraFrame* FindFrameByName(FName InName) const;
 
 private:
 	/** Editor combo-box source for DefaultFrame (frame Names, in order). */
 	UFUNCTION()
 	TArray<FName> GetFrameNames() const;
 };
+
+#undef UE_API

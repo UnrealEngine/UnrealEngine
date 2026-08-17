@@ -20,7 +20,7 @@
  * it resolves against the owning group, not the element); PropertyName needs only the schema, so it uses GetOptions.
  */
 USTRUCT()
-struct CHARACTEREDITTOOLS_API FCharacterMaterialEditDirectMapping
+struct FCharacterMaterialEditDirectMapping
 {
 	GENERATED_BODY()
 
@@ -43,7 +43,7 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialEditDirectMapping
 
 /** Holds the config's direct (1:1) mappings. */
 UCLASS(EditInlineNew, DisplayName = "Direct Mappings")
-class CHARACTEREDITTOOLS_API UCharacterMaterialEditDirectMappings : public UCharacterMaterialEditMapping
+class UCharacterMaterialEditDirectMappings : public UCharacterMaterialEditMapping
 {
 	GENERATED_BODY()
 

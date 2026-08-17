@@ -23,7 +23,7 @@ class UTexture2D;
  * for display only, not written). ParameterU/V are filtered per-element by a type customization, like the direct mapping.
  */
 USTRUCT()
-struct CHARACTEREDITTOOLS_API FCharacterMaterialEditUVMapping
+struct FCharacterMaterialEditUVMapping
 {
 	GENERATED_BODY()
 
@@ -58,7 +58,7 @@ struct CHARACTEREDITTOOLS_API FCharacterMaterialEditUVMapping
 
 /** Holds the config's UV-based mappings. */
 UCLASS(EditInlineNew, DisplayName = "UV Mappings")
-class CHARACTEREDITTOOLS_API UCharacterMaterialEditUVMappings : public UCharacterMaterialEditMapping
+class UCharacterMaterialEditUVMappings : public UCharacterMaterialEditMapping
 {
 	GENERATED_BODY()
 
