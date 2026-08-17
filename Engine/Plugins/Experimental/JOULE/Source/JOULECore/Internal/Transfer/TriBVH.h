@@ -141,7 +141,8 @@ namespace JOULE
 
 			while (StackTop > 0)
 			{
-				const FNode& Node = Nodes[Stack[--StackTop]];
+				--StackTop;
+				const FNode& Node = Nodes[Stack[StackTop]];
 				if (AabbDistSq(P, Node.BoxMin, Node.BoxMax) >= BestDistSq)
 				{
 					continue;
@@ -196,7 +197,8 @@ namespace JOULE
 
 			while (StackTop > 0)
 			{
-				const FNode& Node = Nodes[Stack[--StackTop]];
+				--StackTop;
+				const FNode& Node = Nodes[Stack[StackTop]];
 				if (AabbDistSq(P, Node.BoxMin, Node.BoxMax) > BoundSq)
 				{
 					continue;

@@ -6,8 +6,11 @@
 #include "JOULECore/Internal/Topology/Winding.h"
 #include "JOULECore/Public/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "JOULECore/Private/ThirdParty/earcut.hpp"
 #include "HAL/Platform.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "JOULECore/Private/ThirdParty/earcut.hpp"
+THIRD_PARTY_INCLUDES_END
 
 #include <algorithm>
 #include <array>

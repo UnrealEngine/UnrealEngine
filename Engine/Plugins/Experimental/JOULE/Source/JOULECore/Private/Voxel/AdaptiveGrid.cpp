@@ -160,6 +160,7 @@ static void SplitFrags(const JOULE::FRefineContext& Ctx, int32 Depth, const int3
 			}
 		}
 
+		JOULE_CHECK(Octant >= 0 && Octant < 8);
 		Out[Octant].push_back(Frag);
 	}
 }
@@ -1599,7 +1600,7 @@ static void FillSlotPositions(JOULE::FAdaptiveGrid& Out, const JOULE::Vec3& PMin
 	int32 SlotCount, int32 MasterCount, const std::vector<std::array<int32, 3>>& NodeCoords,
 	const std::vector<int32>& MasterIds)
 {
-	const double FinestCellWidth = RootWidth / (1 << FineDepth);
+	const double FinestCellWidth = RootWidth / static_cast<double>(int64(1) << FineDepth);
 	Out.SlotPos = JOULE::MatX::Zero(SlotCount, 3);
 	Out.MasterPos = JOULE::MatX::Zero(MasterCount, 3);
 

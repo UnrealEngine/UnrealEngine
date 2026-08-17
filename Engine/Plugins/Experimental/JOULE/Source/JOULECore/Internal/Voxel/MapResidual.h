@@ -99,10 +99,10 @@ namespace JOULE
 
 				int32 Cell[3];
 				bool bInside = true;
-				for (int32 k = 0; k < 3; ++k)
+				for (int32 Axis = 0; Axis < 3; ++Axis)
 				{
-					Cell[k] = static_cast<int32>(std::floor((Sample.Nudged(k) - PMin(k)) / FineWidth));
-					bInside = bInside && Cell[k] >= 0 && Cell[k] < FineCells;
+					Cell[Axis] = static_cast<int32>(std::floor((Sample.Nudged(Axis) - PMin(Axis)) / FineWidth));
+					bInside = bInside && Cell[Axis] >= 0 && Cell[Axis] < FineCells;
 				}
 
 				if (!bInside)

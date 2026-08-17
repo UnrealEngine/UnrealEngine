@@ -205,7 +205,7 @@ namespace JOULE
 			}
 
 			const int32 Axis = Face->Axis;
-			const double PlaneWorld = PMin(Axis) + static_cast<double>(Face->I[Axis]) * RootWidth / (1 << Face->Depth);
+			const double PlaneWorld = PMin(Axis) + static_cast<double>(Face->I[Axis]) * RootWidth / static_cast<double>(int64(1) << Face->Depth);
 
 			auto CenAxis = [&](int32 Tri)
 			{

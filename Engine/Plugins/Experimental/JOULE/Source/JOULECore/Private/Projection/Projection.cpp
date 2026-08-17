@@ -572,7 +572,7 @@ JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FMesh& 
 
 	Assets.bBaked = true;
 
-	const FJouleCache& Cache = GetCache(Mesh);
+	FJouleCache& Cache = GetCache(Mesh);
 	Assets.Res   = Cache.Res;
 	Assets.Scale = Cache.Coupling.Scale;
 	Assets.PMin  = Cache.Coupling.PMin;
@@ -592,17 +592,14 @@ JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FMesh& 
 	Assets.CellNy = std::max(1, static_cast<int32>(std::ceil((AabbMax(1) - AabbMin(1)) * Assets.Scale)) + 2 * Dilate);
 	Assets.CellNz = std::max(1, static_cast<int32>(std::ceil((AabbMax(2) - AabbMin(2)) * Assets.Scale)) + 2 * Dilate);
 
+	EnsureFieldStateful(Mesh, Cache);
+
+	if (Mesh.Field.UState.rows() != Cache.Coupling.NumMasters)
 	{
-		FJouleCache& Cache = GetCache(Mesh);
-		EnsureFieldStateful(Mesh, Cache);
-
-		if (Mesh.Field.UState.rows() != Cache.Coupling.NumMasters)
-		{
-			AnchorUstate(Mesh, Mesh.V);
-		}
-
-		Assets.UPrime = Mesh.Field.UState;
+		AnchorUstate(Mesh, Mesh.V);
 	}
+
+	Assets.UPrime = Mesh.Field.UState;
 
 	int32 K = Settings.Projection.CellSamp;
 	K = std::max(GCellSampMin, std::min(GCellSampMax, K));
