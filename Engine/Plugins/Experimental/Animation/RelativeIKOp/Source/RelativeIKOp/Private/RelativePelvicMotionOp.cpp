@@ -736,7 +736,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 			VolShapeA.ShapeType,
 			VolShapeA.Offset*SourceScale,
 			VolShapeA.Rotation,
-			VolShapeA.Radius*SourceScale
+			VolShapeA.ScaleSize*SourceScale
 		};
 		
 		const FVector SurfaceA = FRelativeBodyVolumeHelpers::ComputeSupportPoint(SourceBoneTfmA, ScaledShapeA, -FloorDir);

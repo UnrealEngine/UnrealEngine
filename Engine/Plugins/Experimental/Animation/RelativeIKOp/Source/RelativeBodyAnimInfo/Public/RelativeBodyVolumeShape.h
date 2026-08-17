@@ -49,9 +49,9 @@ struct FRelativeBodyVolumeShape
 	// Half-extents in bone-local space (cm). Interpretation depends on the shape type:
 	//  - Box: X/Y/Z are half-edge distances from center.
 	//  - Ellipsoid / Half Ellipsoid: X/Y/Z are semi-axis radii.
-	//  - Capsule: Z = half-length along local Z, X=Y cap radius
+	//  - Capsule: X=Y cap radius, Z = half-length along local Z + X
 	//  - Sphere: X=Y=Z (by default always use Z) radius
 	// TODO: Could make this more like FKShapeElem (and store different settings per-subtype)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shape", meta = (ClampMin = "0.1"))
-	FVector Radius = FVector::OneVector;
+	FVector ScaleSize = FVector::OneVector;
 };

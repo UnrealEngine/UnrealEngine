@@ -33,24 +33,24 @@ bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
 		{
 			const FKBoxElem* BoxElem = static_cast<const FKBoxElem*>(ShapeElem);
 			// FKBoxElem::X/Y/Z are FULL box dimensions (see GetScaledVolume: X*Y*Z with no factor of 8).
-			OutShape.Radius = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z) * 0.5;
+			OutShape.ScaleSize = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z) * 0.5;
 			OutShape.ShapeType = (bBoxAsEllipsoid) ? ERelativeBodyVolumeShapeType::Ellipsoid : ERelativeBodyVolumeShapeType::Box;
 			return true;
 		}
 	case EAggCollisionShape::Sphere:
 		{
 			const FKSphereElem* SphereElem = static_cast<const FKSphereElem*>(ShapeElem);
-			OutShape.Radius = FVector(SphereElem->Radius);
+			OutShape.ScaleSize = FVector(SphereElem->Radius);
 			OutShape.ShapeType = ERelativeBodyVolumeShapeType::Sphere;
 			return true;
 		}
 	case EAggCollisionShape::Sphyl:
 		{
 			const FKSphylElem* SphylElem = static_cast<const FKSphylElem*>(ShapeElem);
-			// Our capsule convention: Z = half-length of the CYLINDRICAL SEGMENT only (radius excluded),
+			// Our capsule convention: Z = X + half-length of the CYLINDRICAL SEGMENT only (radius excluded),
 			// X = Y = cap radius — matches FKSphylElem's own axis (Z) and its "Length is segment-only,
 			// add Radius to both ends for total length" convention.
-			OutShape.Radius = FVector(SphylElem->Radius, SphylElem->Radius, SphylElem->Length * 0.5);
+			OutShape.ScaleSize = FVector(SphylElem->Radius, SphylElem->Radius, SphylElem->Length * 0.5+SphylElem->Radius);
 			OutShape.ShapeType = ERelativeBodyVolumeShapeType::Capsule;
 			return true;
 		}
@@ -72,7 +72,7 @@ FVector FRelativeBodyVolumeHelpers::ComputeSupportPoint(
 	const FVector AxisY = VolumeRot.GetAxisY();
 	const FVector AxisZ = VolumeRot.GetAxisZ();
 
-	const FVector& Extents = Shape.Radius;
+	const FVector& Extents = Shape.ScaleSize;
 
 	const double DotX = Direction | AxisX;
 	const double DotY = Direction | AxisY;
@@ -135,8 +135,8 @@ FVector FRelativeBodyVolumeHelpers::ComputeSupportPoint(
 		}
 	case ERelativeBodyVolumeShapeType::Capsule:
 		{
-			// Z-axis aligned: Z = cylindrical segment half-length, X = Y = cap radius.
-			const double HalfLen = Extents.Z;
+			// Z-axis aligned: Z = X + cylindrical segment half-length, X = Y = cap radius.
+			const double HalfLen = Extents.Z-Extents.X;
 			const double Radius = Extents.X;
 			const FVector ShiftedCenter = Center + AxisZ * (HalfLen * (DotZ >= 0.0 ? 1.0 : -1.0));
 			return ShiftedCenter + Direction * Radius;
@@ -281,12 +281,12 @@ FQuat FRelativeBodyVolumeHelpers::GetVolumeRotation(const FRelativeBodyVolumeSha
 
 FVector FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(const FRelativeBodyVolumeShape& Shape)
 {
-	return Shape.Radius;
+	return Shape.ScaleSize;
 }
 
 FTransform FRelativeBodyVolumeHelpers::GetVolumePackedTransform(const FRelativeBodyVolumeShape& Shape)
 {
-	return FTransform{Shape.Rotation, Shape.Offset, Shape.Radius}; 
+	return FTransform{Shape.Rotation, Shape.Offset, Shape.ScaleSize}; 
 }
 
 double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereSphere(
@@ -298,9 +298,9 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereSphere(
 		const FTransform& BoneTransform2,
 		const FRelativeBodyVolumeShape& Sphere2)
 {
-	const double SphereRadius1 = BoneTransform1.GetScale3D().GetAbsMin() * Sphere1.Radius.Z;
+	const double SphereRadius1 = BoneTransform1.GetScale3D().GetAbsMin() * Sphere1.ScaleSize.Z;
 	const FVector WorldCenter1 = BoneTransform1.TransformPositionNoScale(Sphere1.Offset);
-	const double SphereRadius2 = BoneTransform2.GetScale3D().GetAbsMin() * Sphere2.Radius.Z;
+	const double SphereRadius2 = BoneTransform2.GetScale3D().GetAbsMin() * Sphere2.ScaleSize.Z;
 	const FVector WorldCenter2 = BoneTransform2.TransformPositionNoScale(Sphere2.Offset);
 
 	const FVector Delta = WorldCenter2 - WorldCenter1;
@@ -331,14 +331,14 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereBox(
 		const FTransform& BoneTransform2,
 		const FRelativeBodyVolumeShape& Box2)
 {
-	const double SphereRadius1 = BoneTransform1.GetScale3D().GetAbsMin() * Sphere1.Radius.Z;
+	const double SphereRadius1 = BoneTransform1.GetScale3D().GetAbsMin() * Sphere1.ScaleSize.Z;
 	const FVector WorldCenter1 = BoneTransform1.TransformPositionNoScale(Sphere1.Offset);
 	
 	FTransform ShapeTfm2NoScale = BoneTransform2;
 	ShapeTfm2NoScale.RemoveScaling();
 	const FTransform LocalToWorldTM2 = FTransform(Box2.Rotation, Box2.Offset) * ShapeTfm2NoScale;
 	const FVector SphereBoxWorldCenter2 = LocalToWorldTM2.InverseTransformPositionNoScale(WorldCenter1);
-	const FVector HalfBoxXYZ = Box2.Radius * BoneTransform2.GetScale3D();
+	const FVector HalfBoxXYZ = Box2.ScaleSize * BoneTransform2.GetScale3D();
 	
 	const FVector ClosestLocalPosition(FMath::Clamp<FVector::FReal>(SphereBoxWorldCenter2.X, -HalfBoxXYZ.X, HalfBoxXYZ.X), FMath::Clamp<FVector::FReal>(SphereBoxWorldCenter2.Y, -HalfBoxXYZ.Y, HalfBoxXYZ.Y), FMath::Clamp<double>(SphereBoxWorldCenter2.Z, -HalfBoxXYZ.Z, HalfBoxXYZ.Z));
 	double DistToEdge = UE_BIG_NUMBER;
@@ -413,14 +413,14 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_SphereCapsule(
 		const FTransform& BoneTransform2,
 		const FRelativeBodyVolumeShape& Capsule2)
 {
-	const double SphereRadius1 = BoneTransform1.GetScale3D().GetAbsMin() * Sphere1.Radius.Z;
+	const double SphereRadius1 = BoneTransform1.GetScale3D().GetAbsMin() * Sphere1.ScaleSize.Z;
 
 	FTransform ShapeTfm2NoScale = BoneTransform2;
 	ShapeTfm2NoScale.RemoveScaling();
 	const FTransform LocalToWorldTM2 = FTransform(Capsule2.Rotation, Capsule2.Offset) *  ShapeTfm2NoScale;
 	const FVector Scale3DAbs2 = BoneTransform2.GetScale3D().GetAbs();
-	const double CapsuleRadius2 = Capsule2.Radius.X*Scale3DAbs2.X;
-	const double CapsuleHalfLen2 = Capsule2.Radius.Z*Scale3DAbs2.Z;
+	const double CapsuleRadius2 = Capsule2.ScaleSize.X*Scale3DAbs2.X;
+	const double CapsuleHalfLen2 = (Capsule2.ScaleSize.Z-Capsule2.ScaleSize.X)*Scale3DAbs2.Z;
 	
 	const FVector A1 = BoneTransform1.TransformPositionNoScale(Sphere1.Offset);
 	const FVector B1 = LocalToWorldTM2.TransformPositionNoScale(FVector(0.f, 0.f, CapsuleHalfLen2));
@@ -458,14 +458,14 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 	FTransform ShapeTfm1NoScale = BoneTransform1;
 	ShapeTfm1NoScale.RemoveScaling();
 	const FTransform LocalToWorldTM1 = FTransform(Box1.Rotation, Box1.Offset) * ShapeTfm1NoScale;
-	const FVector HalfBoxXYZ1 = Box1.Radius * BoneTransform1.GetScale3D();
+	const FVector HalfBoxXYZ1 = Box1.ScaleSize * BoneTransform1.GetScale3D();
 	
 	FTransform ShapeTfm2NoScale = BoneTransform2;
 	ShapeTfm2NoScale.RemoveScaling();
 	const FTransform LocalToWorldTM2 = FTransform(Capsule2.Rotation, Capsule2.Offset) * ShapeTfm2NoScale;
 	const FVector Scale3DAbs2 = BoneTransform2.GetScale3D().GetAbs();
-	const double CapsuleRadius2 = Capsule2.Radius.X*Scale3DAbs2.X;
-	const double CapsuleHalfLen2 = Capsule2.Radius.Z*Scale3DAbs2.Z;
+	const double CapsuleRadius2 = Capsule2.ScaleSize.X*Scale3DAbs2.X;
+	const double CapsuleHalfLen2 = (Capsule2.ScaleSize.Z-Capsule2.ScaleSize.X)*Scale3DAbs2.Z;
 
 	const FVector A1 = LocalToWorldTM1.InverseTransformPositionNoScale(LocalToWorldTM2.TransformPositionNoScale(FVector(0.f, 0.f, CapsuleHalfLen2)));
 	const FVector A2 = LocalToWorldTM1.InverseTransformPositionNoScale(LocalToWorldTM2.TransformPositionNoScale(FVector(0.f, 0.f, -CapsuleHalfLen2)));
@@ -556,15 +556,15 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_CapsuleCapsule(
 	ShapeTfm1NoScale.RemoveScaling();
 	const FTransform LocalToWorldTM1 = FTransform(Capsule1.Rotation, Capsule1.Offset) * ShapeTfm1NoScale;
 	const FVector Scale3DAbs1 = BoneTransform1.GetScale3D().GetAbs();
-	const double CapsuleRadius1 = Capsule1.Radius.X*Scale3DAbs1.X;
-	const double CapsuleHalfLen1 = Capsule1.Radius.Z*Scale3DAbs1.Z;
+	const double CapsuleRadius1 = Capsule1.ScaleSize.X*Scale3DAbs1.X;
+	const double CapsuleHalfLen1 = (Capsule1.ScaleSize.Z-Capsule1.ScaleSize.X)*Scale3DAbs1.Z;
 
 	FTransform ShapeTfm2NoScale = BoneTransform2;
 	ShapeTfm2NoScale.RemoveScaling();
 	const FTransform LocalToWorldTM2 = FTransform(Capsule2.Rotation, Capsule2.Offset) * ShapeTfm2NoScale;
 	const FVector Scale3DAbs2 = BoneTransform2.GetScale3D().GetAbs();
-	const double CapsuleRadius2 = Capsule2.Radius.X*Scale3DAbs2.X;
-	const double CapsuleHalfLen2 = Capsule2.Radius.Z*Scale3DAbs2.Z;
+	const double CapsuleRadius2 = Capsule2.ScaleSize.X*Scale3DAbs2.X;
+	const double CapsuleHalfLen2 = (Capsule2.ScaleSize.Z-Capsule2.ScaleSize.X)*Scale3DAbs2.Z;
 	
 	const FVector A1 = LocalToWorldTM1.TransformPositionNoScale(FVector(0.f, 0.f, CapsuleHalfLen1));
 	const FVector A2 = LocalToWorldTM1.TransformPositionNoScale(FVector(0.f, 0.f, -CapsuleHalfLen1));

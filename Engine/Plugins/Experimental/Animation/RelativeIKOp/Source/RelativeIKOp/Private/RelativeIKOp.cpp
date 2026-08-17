@@ -156,7 +156,7 @@ void FIKRetargetRelativeIKOp::Run(
 	// // TODO: Remove old cache data
 	// LoadAttribsFromNotifyCache();
 	// bUseBakedData = !BakeFrameData.LocalPairPts.IsEmpty();
-	bUseBakedData = bValidBakeData;
+	bUseBakedData = bValidBakeData && !Settings.bDebugUseRunTimeOnly;
 	
 	// NOTE: baked pair data is already populated, but we compute runtime data later
 	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
@@ -1370,8 +1370,8 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		// TODO: Verify how useful this actually is in profiling
 		const FVector CenterA = SourceBoneTfmA.TransformPosition(VolShapeA.Offset * SourceScale);
 		const FVector CenterB = SourceBoneTfmB.TransformPosition(VolShapeB.Offset * SourceScale);
-		const double MaxReachA = VolShapeA.Radius.GetMax() * SourceScale;
-		const double MaxReachB = VolShapeB.Radius.GetMax() * SourceScale;
+		const double MaxReachA = VolShapeA.ScaleSize.GetMax() * SourceScale;
+		const double MaxReachB = VolShapeB.ScaleSize.GetMax() * SourceScale;
 		const double CenterDistSq = FVector::DistSquared(CenterA, CenterB);
 		const double RadThresh = ScaledDistThresh + MaxReachA + MaxReachB;
 		if (CenterDistSq > RadThresh*RadThresh)
@@ -1386,13 +1386,13 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 			VolShapeA.ShapeType,
 			VolShapeA.Offset*SourceScale,
 			VolShapeA.Rotation,
-			VolShapeA.Radius*SourceScale
+			VolShapeA.ScaleSize*SourceScale
 		};
 		FRelativeBodyVolumeShape ScaledShapeB{
 			VolShapeB.ShapeType,
 			VolShapeB.Offset*SourceScale,
 			VolShapeB.Rotation,
-			VolShapeB.Radius*SourceScale
+			VolShapeB.ScaleSize*SourceScale
 		};
 
 		FVector SurfaceA, SurfaceB, Direction;

@@ -241,6 +241,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	TArray<FDebugAttachMesh> DebugAttachMeshes;
 #endif
 
+	// Run runtime baking only even if there exists baked data
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugUseRunTimeOnly = false;
+	
 	// Run op and display debug info but DON'T update IK Goals
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;

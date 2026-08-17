@@ -65,7 +65,7 @@ void DrawOrientedVolume(
 	const FVector UnitY = BodyFrame.GetUnitAxis(EAxis::Y);
 	const FVector UnitZ = BodyFrame.GetUnitAxis(EAxis::Z);
 
-	const FVector HalfExtents = Shape.Radius * BodyScale;
+	const FVector HalfExtents = Shape.ScaleSize * BodyScale;
 
 	constexpr int32 NumSegments = 32;
 	constexpr double AngleStep = 2.0 * PI / NumSegments;
@@ -145,7 +145,7 @@ void DrawOrientedVolume(
 	}
 	else if (ShapeType == ERelativeBodyVolumeShapeType::Capsule)
 	{
-		const double HalfLen = HalfExtents.Z;
+		const double HalfLen = HalfExtents.Z-HalfExtents.X;
 		const double Radius = HalfExtents.X;
 		const FVector CapA = Center + UnitZ * HalfLen;   // +Z cap
 		const FVector CapB = Center - UnitZ * HalfLen;   // -Z cap
