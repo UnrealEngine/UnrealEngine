@@ -154,7 +154,10 @@ void InvokeSetterFunction(UObject* InRuntimeObject, UFunction* Setter, const uin
 	check(InRuntimeObject && Setter && ParmsSize > 0);
 
 	uint8* Params = const_cast<uint8*>(InData);
-	if (Setter->ReturnValueOffset != MAX_uint16 || Setter->NumParms > 1)
+
+	// We need to narrow bools to a byte
+	const bool bHasBoolParm = Setter->PropertyLink && Setter->PropertyLink->IsA<FBoolProperty>();
+	if (Setter->ReturnValueOffset != MAX_uint16 || Setter->NumParms > 1 || bHasBoolParm)
 	{
 		// Function has a return value or multiple parameters, we need to initialize memory for the entire parameter pack
 		// We use alloca here (as in UObject::ProcessEvent) to avoid a heap allocation. Alloca memory survives the current function's stack frame.
@@ -184,13 +187,23 @@ void InvokeSetterFunction(UObject* InRuntimeObject, UFunction* Setter, const uin
 				// The first encountered property is assumed to be the input value so initialize this with the user-specified value from InPropertyValue
 				if (Property->HasAnyPropertyFlags(CPF_Parm) && !Property->HasAnyPropertyFlags(CPF_ReturnParm) && bFirstProperty)
 				{
+					const FStructProperty* StructProperty = CastField<const FStructProperty>(Property);
+					UScriptStruct* ScriptStruct = StructProperty ? StructProperty->Struct : nullptr;
 					// LWC backwards compatibility for old bindings
-					UScriptStruct* ScriptStruct = ((FStructProperty*)Property)->Struct;
 					if (DataSize == sizeof(FVector3f) && Property->GetElementSize() == sizeof(FVector3d) && ScriptStruct && (ScriptStruct->GetFName() == NAME_Vector || ScriptStruct->GetFName() == NAME_Vector3d))
 					{
 						FVector3f* Vec3f = (FVector3f*)InData;
 						FVector Vec3d(*Vec3f);
 						Property->CopyCompleteValue(Property->ContainerPtrToValuePtr<void>(Params), &Vec3d);
+					}
+					else if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
+					{
+						const bool bIsValid = ensureMsgf(DataSize == (int32)sizeof(FNiagaraBool), TEXT("Bool property type does not match for setter function %s::%s (%ibytes != %ibytes"), *InRuntimeObject->GetName(), *Setter->GetName(), DataSize, (int32)sizeof(FNiagaraBool));
+						if (!bIsValid)
+						{
+							return;
+						}
+						BoolProperty->SetPropertyValue_InContainer(Params, reinterpret_cast<const FNiagaraBool*>(InData)->GetValue());
 					}
 					else
 					{
@@ -609,6 +622,7 @@ void FNiagaraRendererComponents::PostSystemTick_GameThread(const UNiagaraRendere
 			{
 				// This should only happen if the component was destroyed externally
 				ComponentPool[PoolIndex].Component = SceneComponent;
+				ComponentPool[PoolIndex].PropertyAddressMapping.Reset();
 			}
 			else
 			{
@@ -834,12 +848,21 @@ void FNiagaraRendererComponents::TickPropertyBindings(
 				PoolEntry.PropertyAddressMapping.Add(PropertyBinding.PropertyName, FNiagaraRendererComponents::FindProperty(*Component, PropertyBinding.PropertyName.ToString()));
 			}
 			FComponentPropertyAddress PropertyAddress = PoolEntry.PropertyAddressMapping[PropertyBinding.PropertyName];
-			if (!PropertyAddress.GetProperty())
+			FProperty* TargetProperty = PropertyAddress.GetProperty();
+			if (!TargetProperty)
 			{
 				continue;
 			}
-			uint8* Dest = (uint8*)Component + PropertyAddress.GetProperty()->GetOffset_ForInternal();
-			FMemory::Memcpy(Dest, TargetData.GetData(), TargetData.Num());
+			if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(TargetProperty))
+			{
+				if (TargetData.Num() == (int32)sizeof(FNiagaraBool))
+				{
+					BoolProperty->SetPropertyValue_InContainer(PropertyAddress.Address, reinterpret_cast<const FNiagaraBool*>(TargetData.GetData())->GetValue());
+				}
+				continue;
+			}
+			uint8* Dest = TargetProperty->ContainerPtrToValuePtr<uint8>(PropertyAddress.Address);
+			FMemory::Memcpy(Dest, TargetData.GetData(), FMath::Min(TargetData.Num(), TargetProperty->GetElementSize()));
 		}
 	}
 }
