@@ -46,4 +46,8 @@ public:
 	class FShaderLibraryInstance* LibraryInstance;
 	int32 ShaderMapIndex;
 	bool bEntireShaderMapPreloaded;
+	/** A release was approved by TryRemoveResource (guarded by the library's ResourceLock). A resurrection
+	    lets the reference count hit zero more than once, so a second release attempt for the same object can
+	    exist - it must not be approved again. */
+	bool bReleaseClaimed = false;
 };

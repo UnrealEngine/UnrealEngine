@@ -46,6 +46,11 @@ public:
 	/** Tries to insert the specified shadermap resource into this library instance. */
 	bool TryInsertResource(FShaderMapResource_SharedCode* Resource);
 
+	/**
+	 * Unregisters the resource and answers whether the caller may proceed with releasing it: false when a
+	 * concurrent lookup resurrected it or a racing release was already approved, true otherwise (including
+	 * for resources this library no longer tracks - suppressing their release would leak them).
+	 */
 	bool TryRemoveResource(FShaderMapResource_SharedCode* Resource, bool bForceRemoval = false);
 
 	TRefCountPtr<FRHIShader> GetOrCreateShader(int32 ShaderIndex, bool bRequired = true);

@@ -263,13 +263,11 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 
 bool FShaderMapResource_SharedCode::TryRelease()
 {
-	// TryRemoveResource returns false for detached resources (LibraryInstance set but its Resources[ShaderMapIndex]
-	// is occupied by a different resource). The library still cannot reach us in that case, so cleanup is safe and
-	// we must return true unconditionally - returning TryRemoveResource's result would leak detached resources at
-	// refs=0 by suppressing BeginCleanup in the base class Release().
 	if (LibraryInstance)
 	{
-		LibraryInstance->TryRemoveResource(this);
+		// False when this release lost a race (resurrection, or an already-approved racing release) - see
+		// FShaderLibraryInstance::TryRemoveResource for the contract.
+		return LibraryInstance->TryRemoveResource(this);
 	}
 	return true;
 }

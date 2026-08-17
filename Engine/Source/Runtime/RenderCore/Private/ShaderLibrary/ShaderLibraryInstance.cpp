@@ -302,21 +302,37 @@ bool FShaderLibraryInstance::HasAnyShaderRHICreated() const
 
 bool FShaderLibraryInstance::TryRemoveResource(FShaderMapResource_SharedCode* Resource, bool bForceRemoval)
 {
-	if (Resource->GetNumRefs() == 0 || bForceRemoval)
-	{
-		FRWScopeLock Locker(ResourceLock, SLT_Write);
+	FRWScopeLock Locker(ResourceLock, SLT_Write);
 
-		// If this resource is not registered in this library instance, it must have been transferred from another library for a slot that was already occupied
-		const int32 ShaderMapIndex = Resource->ShaderMapIndex;
-		if (Resources[ShaderMapIndex] == Resource)
+	if (!bForceRemoval)
+	{
+		// Both checks are only conclusive under the write lock, which excludes the read-locked handouts
+		// (GetResource / AddResource's existing-resource path).
+		if (Resource->bReleaseClaimed)
 		{
-			Resources[ShaderMapIndex] = nullptr;
-			return true;
+			// Another release attempt was already approved. Possible because a resurrection lets the count
+			// hit zero more than once: this thread decremented to zero, then a full resurrect-and-release
+			// cycle completed on another thread before this thread reached the lock.
+			return false;
 		}
+		if (Resource->GetNumRefs() > 0)
+		{
+			// Resurrected: a lookup re-referenced the resource after the caller's decrement-to-zero.
+			// The new holder owns the eventual release.
+			return false;
+		}
+		// Claiming makes this the only release attempt ever approved for this object. The transfer path
+		// (bForceRemoval) must not claim: its return value is ignored and the resource's real release is
+		// still owed. No handout can follow the claim - the slot is cleared below or already re-occupied.
+		Resource->bReleaseClaimed = true;
 	}
 
-	// Another thread found the resource after ref-count was decremented to zero
-	return false;
+	const int32 ShaderMapIndex = Resource->ShaderMapIndex;
+	if (Resources[ShaderMapIndex] == Resource)
+	{
+		Resources[ShaderMapIndex] = nullptr;
+	}
+	return true;
 }
 
 TRefCountPtr<FRHIShader> FShaderLibraryInstance::GetOrCreateShader(int32 ShaderIndex, bool bRequired)
