@@ -266,17 +266,6 @@ public:
 
 	bool IsCachedRayTracingGeometryValid(int8 LODIndex, int32 InstanceIndex) const;
 
-	UE_DEPRECATED(5.8, "Please specify both LODIndex and InstanceIndex.")
-	bool IsCachedRayTracingGeometryValid(int8 LODIndex) const
-	{
-		return IsCachedRayTracingGeometryValid(LODIndex, 0);
-	}
-
-	UE_DEPRECATED(5.8, "Use GetRayTracingLODData() instead.")
-	RENDERER_API const FRayTracingGeometry* GetStaticRayTracingGeometry(int8 LODIndex) const;
-	UE_DEPRECATED(5.8, "Use GetRayTracingLODData() instead.")
-	RENDERER_API const FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
-
 	int32 GetStaticRayTracingGeometryNum() const { return RayTracingLODData.Num(); }
 #endif
 
@@ -405,28 +394,6 @@ public:
 	const FRayTracingLODData& GetRayTracingLODData(uint32 Index) const
 	{
 		return RayTracingLODData[Index];
-	}
-
-	UE_DEPRECATED(5.8, "Get index for specific instances via FRayTracingLODData instead.")
-	const uint32 GetMainRayTracingInstanceIndex() const
-	{
-		if (RayTracingLODData.IsEmpty() || RayTracingLODData[0].Instances.IsEmpty())
-		{
-			return UINT32_MAX;
-		}
-
-		return RayTracingLODData[0].Instances[0].RayTracingInstanceIndexMain;
-	}
-
-	UE_DEPRECATED(5.8, "Get index for specific instances via FRayTracingLODData instead.")
-	const uint32 GetDecalRayTracingInstanceIndex() const
-	{
-		if (RayTracingLODData.IsEmpty() || RayTracingLODData[0].Instances.IsEmpty())
-		{
-			return UINT32_MAX;
-		}
-
-		return RayTracingLODData[0].Instances[0].RayTracingInstanceIndexDecal;
 	}
 
 	// TODO: rename to SetStaticRayTracingLODData ?

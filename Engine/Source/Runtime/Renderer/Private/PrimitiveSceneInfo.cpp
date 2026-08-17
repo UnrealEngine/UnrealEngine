@@ -497,41 +497,6 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingInstanceData& Insta
 
 	bIsCachedRayTracingInstanceValid = Instance.GeometryRHI != nullptr || EnumHasAllFlags(Instance.Flags, ERayTracingInstanceFlags::NaniteRayTracing);
 }
-
-const FRayTracingGeometry* FPrimitiveSceneInfo::GetStaticRayTracingGeometry(int8 LODIndex) const
-{
-	check(LODIndex >= 0);
-
-	if (LODIndex < RayTracingLODData.Num())
-	{
-		return RayTracingLODData[LODIndex].Instances[0].RayTracingGeometry;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
-const FRayTracingGeometry* FPrimitiveSceneInfo::GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const
-{
-	// TODO: Move HasPendingBuildRequest() / BoostBuildPriority() out of this function
-
-	for (; InOutLODIndex < RayTracingLODData.Num(); ++InOutLODIndex)
-	{
-		const FRayTracingGeometry* RayTracingGeometry = RayTracingLODData[InOutLODIndex].Instances[0].RayTracingGeometry;
-
-		if (RayTracingGeometry->HasPendingBuildRequest())
-		{
-			RayTracingGeometry->BoostBuildPriority();
-		}
-		else if (RayTracingGeometry->IsValid() && !RayTracingGeometry->IsEvicted())
-		{
-			return RayTracingGeometry;
-		}
-	}
-
-	return nullptr;
-}
 #endif
 
 
