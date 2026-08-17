@@ -4,6 +4,7 @@ using AutomationTool;
 using AutomationTool.DeviceReservation;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
+using System.Net.Http;
 using UnrealBuildTool;
 
 #nullable enable
@@ -33,6 +35,17 @@ namespace Gauntlet
 		void ReleaseDevices(IEnumerable<ITargetDevice> Devices) => ReleaseDevices(Devices, null);
 		void ReleaseDevices(IEnumerable<ITargetDevice> Devices, Options? Options);
 		void ReportDeviceError(string DeviceName, string ErrorMessage);
+	}
+
+	/// <summary>
+	/// Implemented by devices that can report the major version of the OS they are running
+	/// </summary>
+	public interface IDeviceOSVersion
+	{
+		/// <summary>
+		/// Major version of the device OS, or 0 if it could not be determined
+		/// </summary>
+		int OSMajorVersion { get; }
 	}
 
 	/// <summary>
@@ -375,6 +388,12 @@ namespace Gauntlet
 					ServiceDeviceInfo.Add(TargetDevice, DeviceDefinition);
 					ServiceReservations.Add(TargetDevice, DeviceReservation);
 					InitialConnectionState.Add(TargetDevice, TargetDevice.IsConnected);
+
+					if (!UpdateAndVerifyDeviceOSTags(TargetDevice, DeviceDefinition, Tags))
+					{
+						ReleaseDevices(ScopeReservedDevices);
+						return false;
+					}
 				}
 			}
 
@@ -385,6 +404,68 @@ namespace Gauntlet
 
 			Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to reserve all devices from service.");
 			return false;
+		}
+
+		// Tag writes replace the whole list, so this prefix is what separates our tags from everyone else's
+		private const string OSTagPrefix = "OS-";
+
+		/// <summary>
+		/// Records the reserved device's OS version as a Tag, so later reservations can filter on it.
+		/// </summary>
+		/// <returns>False if the device reports a different OS than was required, meaning it must not be used</returns>
+		private static bool UpdateAndVerifyDeviceOSTags(ITargetDevice Device, DeviceDefinition Definition, Reservation.Tags? RequestedTags)
+		{
+			// Only build machines should mutate shared farm records, and only some platforms can report a version
+			if (HordeClient == null || !CommandUtils.IsBuildMachine || Device is not IDeviceOSVersion VersionSource || Device.Platform == null)
+			{
+				return true;
+			}
+
+			try
+			{
+				int MajorVersion = VersionSource.OSMajorVersion;
+				if (MajorVersion <= 0)
+				{
+					return true;
+				}
+
+				// Hyphenated so the tag survives BuildGraph -> UAT -> Gauntlet without quoting
+				string OSTag = $"{OSTagPrefix}{Device.Platform.Value}-{MajorVersion}";
+				List<string> ExistingTags = Definition.Tags ?? new List<string>();
+				List<string> NewTags = ExistingTags
+					.Where(Tag => !Tag.StartsWith(OSTagPrefix, StringComparison.OrdinalIgnoreCase))
+					.Append(OSTag)
+					.ToList();
+
+				if (NewTags.Count != ExistingTags.Count || !ExistingTags.Contains(OSTag, StringComparer.OrdinalIgnoreCase))
+				{
+					HttpResponseMessage Response = HordeClient.PutDeviceUpdateAsync(DeviceId.Sanitize(Definition.Name).ToString(), new UpdateDeviceRequest { Tags = NewTags }).Result;
+
+					if (Response.IsSuccessStatusCode)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Tagged device {DeviceName} with {Tag}", Definition.Name, OSTag);
+					}
+					else
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to update OS tags on device {DeviceName}: {StatusCode}", Definition.Name, Response.StatusCode);
+					}
+				}
+
+				// Reserving on a stale tag would test the wrong OS. The record is corrected above first, so the retry can't be handed this device again
+				string? RequiredOSTag = RequestedTags?.RequiredTags?.FirstOrDefault(Tag => Tag.StartsWith(OSTagPrefix, StringComparison.OrdinalIgnoreCase));
+				if (RequiredOSTag != null && !RequiredOSTag.Equals(OSTag, StringComparison.OrdinalIgnoreCase))
+				{
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} reports {ActualTag} but {RequiredTag} was required. Releasing it so the request can be re-matched.", Definition.Name, OSTag, RequiredOSTag);
+					return false;
+				}
+
+				return true;
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to update OS tags on device {DeviceName}: {Message}", Definition.Name, Ex.Message);
+				return true;
+			}
 		}
 
 		void IDeviceReservationService.ReleaseDevices(IEnumerable<ITargetDevice> Devices, IDeviceReservationService.Options? Options)

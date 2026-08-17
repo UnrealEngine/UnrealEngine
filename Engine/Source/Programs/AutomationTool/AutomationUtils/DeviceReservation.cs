@@ -423,7 +423,12 @@ namespace AutomationTool.DeviceReservation
 			{
 				if (!string.IsNullOrWhiteSpace(Tag))
 				{
-					TagList.Add(FormatTag(Tag));
+					string Formatted = FormatTag(Tag);
+					// A BuildGraph property can expand into the same commandline twice, and the server rejects duplicate tag entries with a 400
+					if (!TagList.Contains(Formatted, StringComparer.OrdinalIgnoreCase))
+					{
+						TagList.Add(Formatted);
+					}
 				}
 			}
 

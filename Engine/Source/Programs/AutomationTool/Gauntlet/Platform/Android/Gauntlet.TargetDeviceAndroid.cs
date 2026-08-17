@@ -22,7 +22,7 @@ namespace Gauntlet
 	/// <summary>
 	/// Android implementation of a device that can run applications
 	/// </summary>
-	public class TargetDeviceAndroid : ITargetDevice
+	public class TargetDeviceAndroid : ITargetDevice, IDeviceOSVersion
 	{
 		#region ITargetDevice
 		public string Name { get; protected set; }
@@ -67,6 +67,16 @@ namespace Gauntlet
 			}
 		}
 		#endregion
+
+		public int OSMajorVersion
+		{
+			get
+			{
+				// getprop reports the full version, e.g. '16' or '16.0.1'
+				Match Major = Regex.Match(RunAdbDeviceCommandAndGetOutput("shell getprop ro.build.version.release") ?? string.Empty, @"\d+");
+				return Major.Success && int.TryParse(Major.Value, out int Version) ? Version : 0;
+			}
+		}
 
 		/// <summary>
 		/// Low-level device name

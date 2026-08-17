@@ -50,7 +50,7 @@ namespace Gauntlet
 	/// <summary>
 	/// iOS implementation of a device to run applications
 	/// </summary>
-	public class TargetDeviceIOS : ITargetDevice
+	public class TargetDeviceIOS : ITargetDevice, IDeviceOSVersion
 	{
 		public class ConnectedDevice
 		{
@@ -117,6 +117,8 @@ namespace Gauntlet
 
 		public bool IsAvailable => true;
 		#endregion
+
+		public int OSMajorVersion => ConnectedDevices != null && ConnectedDevices.TryGetValue(UUID, out ConnectedDevice Device) ? Device.IOSMajorVersion : 0;
 
 		[AutoParam((int)(60 * 60 * 2.5))] // iOS installs can be slow... 2.5 hour default
 		public int MaxInstallTime { get; protected set; }
