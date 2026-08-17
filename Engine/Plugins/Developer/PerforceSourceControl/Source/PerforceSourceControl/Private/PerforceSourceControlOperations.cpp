@@ -2665,46 +2665,46 @@ bool FPerforceCopyWorker::Execute(FPerforceSourceControlCommand& InCommand)
 		TSharedRef<FCopy, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCopy>(InCommand.Operation);
 
 		FString DestinationPath = FPaths::ConvertRelativePathToFull(Operation->GetDestination());
-
-		TArray<FString> Parameters;
-
-		AppendChangelistParameter(GetSCCProvider(), Parameters);
-
 		FP4RecordSet Records;
-		if (Operation->CopyMethod == FCopy::ECopyMethod::Branch || GAlwaysBranchFilesOnCopy)
+		
+		// Always run the add, as we are not guaranteed to have called add if the setting for auto add new files is turned off
 		{
-			Parameters.Append(InCommand.Files);
+			TArray<FString> Parameters;
+			AppendChangelistParameter(GetSCCProvider(), Parameters);
 			Parameters.Add(DestinationPath);
-
-			InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("integrate"), Parameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
-
-			// We now need to do a p4 resolve.
-			// This is because when we copy a file in the Editor, we first make the copy on disk before attempting to branch. This causes a conflict in P4's eyes.
-			// We must do this to prevent the asset registry from picking up what it thinks is a newly-added file (which would be created by the p4 integrate command)
-			// and then the package system getting very confused about where to save the now-duplicated assets.
-			if (InCommand.bCommandSuccessful)
-			{
-				TArray<FString> ResolveParameters;
-				switch (Operation->ResolveMethod)
-				{
-					case FCopy::EResolveMethod::AcceptTarget:
-						ResolveParameters.Add(TEXT("-ay"));	// 'accept yours' to leave the target unchanged
-					break;
-					case FCopy::EResolveMethod::AcceptSource:
-						ResolveParameters.Add(TEXT("-at")); // 'accept theirs' to allow branch over deleted files
-					break;
-				}
-				ResolveParameters.Add(MoveTemp(DestinationPath));
-				InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("resolve"), ResolveParameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
-			}
-		}
-		else
-		{
-			Parameters.Add(MoveTemp(DestinationPath));
-
-			check(Operation->CopyMethod == FCopy::ECopyMethod::Add);
-
 			InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("add"), Parameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
+		}
+		
+		if (Operation->CopyMethod == FCopy::ECopyMethod::Add && !GAlwaysBranchFilesOnCopy)
+		{
+			return InCommand.bCommandSuccessful;	
+		}
+		
+		TArray<FString> Parameters;
+		AppendChangelistParameter(GetSCCProvider(), Parameters);
+		Parameters.Append(InCommand.Files);
+		Parameters.Add(DestinationPath);
+
+		InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("integrate"), Parameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
+
+		// We now need to do a p4 resolve.
+		// This is because when we copy a file in the Editor, we first make the copy on disk before attempting to branch. This causes a conflict in P4's eyes.
+		// We must do this to prevent the asset registry from picking up what it thinks is a newly-added file (which would be created by the p4 integrate command)
+		// and then the package system getting very confused about where to save the now-duplicated assets.
+		if (InCommand.bCommandSuccessful)
+		{
+			TArray<FString> ResolveParameters;
+			switch (Operation->ResolveMethod)
+			{
+			case FCopy::EResolveMethod::AcceptTarget:
+				ResolveParameters.Add(TEXT("-ay"));	// 'accept yours' to leave the target unchanged
+				break;
+			case FCopy::EResolveMethod::AcceptSource:
+				ResolveParameters.Add(TEXT("-at")); // 'accept theirs' to allow branch over deleted files
+				break;
+			}
+			ResolveParameters.Add(MoveTemp(DestinationPath));
+			InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("resolve"), ResolveParameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
 		}
 	}
 	return InCommand.bCommandSuccessful;
