@@ -102,8 +102,6 @@ void FNiagaraDataChannelGameData::WriteToDataSet(FNiagaraDataBuffer* DestBuffer,
 {
 	const FNiagaraDataSetCompiledData& CompiledData = DestBuffer->GetOwner()->GetCompiledData();
 
-	static TArray<uint8> LWCConversionBuffer;
-
 	int32 NumInstances = NumElements;
 
 	if (NumInstances == 0)
@@ -150,8 +148,8 @@ void FNiagaraDataChannelGameData::WriteToDataSet(FNiagaraDataBuffer* DestBuffer,
 		int32 IntCompIdx = SimLayout.GetInt32ComponentStart();
 		int32 HalfCompIdx = SimLayout.GetHalfComponentStart();
 
-		TFunction<void(UScriptStruct*, UScriptStruct*, uint8*)> WriteData;
-		WriteData = [&](UScriptStruct* SrcStruct, UScriptStruct* DestStruct, uint8* SrcPropertyBase)
+		//Self passing lambda allows recursion without a heap allocating TFunction.
+		auto WriteData = [&](auto& Self, UScriptStruct* SrcStruct, UScriptStruct* DestStruct, uint8* SrcPropertyBase) -> void
 		{
 			//TODO: why doesn't this just use FNiagaraLwcStructConverter?
 			
@@ -235,7 +233,7 @@ void FNiagaraDataChannelGameData::WriteToDataSet(FNiagaraDataBuffer* DestBuffer,
 					else if (FStructProperty* StructProp = CastField<FStructProperty>(SrcProperty))
 					{
 						FStructProperty* DestStructProp = CastField<FStructProperty>(DestProperty);
-						WriteData(StructProp->Struct, DestStructProp->Struct, SrcData);
+						Self(Self, StructProp->Struct, DestStructProp->Struct, SrcData);
 					}
 					else
 					{
@@ -244,7 +242,7 @@ void FNiagaraDataChannelGameData::WriteToDataSet(FNiagaraDataBuffer* DestBuffer,
 				}
 			}
 		};
-		WriteData(Var.GetType().GetScriptStruct(), SimVar.GetType().GetScriptStruct(), SrcDataBase);
+		WriteData(WriteData, Var.GetType().GetScriptStruct(), SimVar.GetType().GetScriptStruct(), SrcDataBase);
 	}
 }
 void FNiagaraDataChannelGameData::AppendFromGameData(const FNiagaraDataChannelGameData& GameData)
@@ -264,8 +262,6 @@ void FNiagaraDataChannelGameData::AppendFromGameData(const FNiagaraDataChannelGa
 void FNiagaraDataChannelGameData::AppendFromDataSet(const FNiagaraDataBuffer* SrcBuffer, FVector3f SimulationLwcTile)
 {
 	const FNiagaraDataSetCompiledData& CompiledData = SrcBuffer->GetOwner()->GetCompiledData();
-
-	static TArray<uint8> LWCConversionBuffer;
 
 	int32 NumInstances = SrcBuffer->GetNumInstances();
 	int32 StartIndex = NumElements;
@@ -307,8 +303,8 @@ void FNiagaraDataChannelGameData::AppendFromDataSet(const FNiagaraDataBuffer* Sr
 		int32 IntCompIdx = SimLayout.GetInt32ComponentStart();
 		int32 HalfCompIdx = SimLayout.GetHalfComponentStart();
 		
-		TFunction<void(UScriptStruct*, UScriptStruct*, uint8*)> ReadData;
-		ReadData = [&](UScriptStruct* SrcStruct, UScriptStruct* DestStruct, uint8* DestDataBase)
+		//Self passing lambda allows recursion without a heap allocating TFunction.
+		auto ReadData = [&](auto& Self, UScriptStruct* SrcStruct, UScriptStruct* DestStruct, uint8* DestDataBase) -> void
 		{
 			//Read all data from the simulation and place in the game level buffers. Converting from LWC local tile space where needed.
 
@@ -386,7 +382,7 @@ void FNiagaraDataChannelGameData::AppendFromDataSet(const FNiagaraDataBuffer* Sr
 					else if (FStructProperty* SrcStructProp = CastField<FStructProperty>(SrcProperty))
 					{
 						FStructProperty* DestStructProp = CastField<FStructProperty>(DestProperty);
-						ReadData(SrcStructProp->Struct, DestStructProp->Struct, DestData);
+						Self(Self, SrcStructProp->Struct, DestStructProp->Struct, DestData);
 					}
 					else
 					{
@@ -395,7 +391,7 @@ void FNiagaraDataChannelGameData::AppendFromDataSet(const FNiagaraDataBuffer* Sr
 				}
 			}
 		};
-		ReadData(SimVar.GetType().GetScriptStruct(), Var.GetType().GetScriptStruct(), DestDataBase);
+		ReadData(ReadData, SimVar.GetType().GetScriptStruct(), Var.GetType().GetScriptStruct(), DestDataBase);
 	}
 }
 
