@@ -165,6 +165,12 @@ public:
 		, OverlayOffset(0.f, 0.f)
 	{
 	}
+
+	FOverlayWidgetInfo(TSharedPtr<SWidget> InWidget, FVector2f InOverlayOffset)
+		: Widget(InWidget)
+		, OverlayOffset(InOverlayOffset)
+	{
+	}
 };
 
 // Entry for an information popup in the node panel
