@@ -1482,6 +1482,10 @@ struct TSparseStorage
 			DefaultConstructItems<DataType>(&Chunks.ElementAt(Index), 1);
 			ValidMask.PadToNum(Index + 1, false);
 			ValidMask.SetBit(Index);
+
+			const int32 ChunkIndex = Index / FChunkBitMask::BitsPerWord;
+			ValidChunkSummary.PadToNum(ChunkIndex + 1, false);
+			ValidChunkSummary.SetBit(ChunkIndex);
 		}
 	}
 
@@ -1493,6 +1497,8 @@ struct TSparseStorage
 
 	template <typename FBaseDataManagerType>
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask(const FBaseDataManagerType& /*Mgr*/) const { return ValidMask; }
+
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidChunkSummary() const { return ValidChunkSummary; }
 
 	void UpdateAllocations(int32 NewNum, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask)
 	{
@@ -1517,6 +1523,7 @@ struct TSparseStorage
 
 		Chunks.SetNum(NewNum);
 		ValidMask.SetNum(NewNum, false);
+		ValidChunkSummary.SetNum(FMath::DivideAndRoundUp(NewNum, FChunkBitMask::BitsPerWord), false);
 
 		// Free any chunks within the retained range that are now entirely empty.
 		// TODO: maybe make more efficient by tracking chunks that are empty for all and pass in.
@@ -1529,16 +1536,30 @@ struct TSparseStorage
 				{
 					FMemory::Free(Chunks.Chunks[ChunkIndex]);
 					Chunks.Chunks[ChunkIndex] = nullptr;
+					check(ValidChunkSummary.IsValidIndex(ChunkIndex));
+					ValidChunkSummary.ClearBit(ChunkIndex);
 				}
 			}
 		}
+
+#if DO_CHECK
+		// The summary is exact at the end of an update: bits only get set between updates (construction),
+		// and this function is the only clearer, so summary bit set <=> chunk word non-zero holds here.
+		for (int32 ChunkIndex = 0; ChunkIndex < ValidMask.NumChunks(); ++ChunkIndex)
+		{
+			const bool bSummarySet = ValidChunkSummary.IsValidIndex(ChunkIndex) && ValidChunkSummary[ChunkIndex];
+			check(bSummarySet == (ValidMask.GetChunkWord(ChunkIndex) != 0ULL));
+		}
+#endif
 	}
 
-	SIZE_T GetAllocatedSize() const { return Chunks.GetAllocatedSize() + ValidMask.GetAllocatedSize(); }
+	SIZE_T GetAllocatedSize() const { return Chunks.GetAllocatedSize() + ValidMask.GetAllocatedSize() + ValidChunkSummary.GetAllocatedSize(); }
 
 	TChunkedStorage<DataType, ChunkSize, /*bLazyAlloc=*/true> Chunks;
 	/** One bit per ID slot; true when the element at that slot is constructed in Storage. */
 	FChunkBitMask                                            ValidMask;
+	/** One bit per ValidMask chunk word; true when any bit in that word is set. Lets filters narrow the chunk scan on existence terms. */
+	FChunkBitMask                                            ValidChunkSummary;
 };
 
 
@@ -1679,6 +1700,13 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	/** 
 	 */
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask() const { return Live.GetValidMask(DataManager); }
+
+	/** One bit per valid-mask chunk word; see TSparseStorage::ValidChunkSummary. */
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidChunkSummary() const
+	{
+		static_assert(SceneDataMapping == EMapping::Sparse, "The valid-mask chunk summary only exists for sparse storage");
+		return Live.GetValidChunkSummary();
+	}
 
 	struct FIterator
 	{
@@ -2609,8 +2637,7 @@ public:
 		template <typename DataType>
 		FFilter& Any(const TDataArray<DataType, EMapping::Sparse>& Array)
 		{
-			// Untracked sparse mask: no ChunkSummary available, so TFilteredIdView cannot narrow Any-side.
-			AnyItems.Emplace(FItem{ &Array.GetValidMask(), nullptr });
+			AnyItems.Emplace(FItem{ &Array.GetValidMask(), &Array.GetValidChunkSummary() });
 			return *this;
 		}
 
@@ -2641,8 +2668,7 @@ public:
 		template <typename DataType>
 		FFilter& All(const TDataArray<DataType, EMapping::Sparse>& Array)
 		{
-			// Untracked sparse mask: no ChunkSummary available, so TFilteredIdView cannot narrow the chunk scan.
-			AllItems.Emplace(FItem{ &Array.GetValidMask(), nullptr });
+			AllItems.Emplace(FItem{ &Array.GetValidMask(), &Array.GetValidChunkSummary() });
 			return *this;
 		}
 
