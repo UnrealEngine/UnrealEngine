@@ -117,6 +117,27 @@ float3 LinToLog( float3 LinearColor )
 	return LogColor;
 }
 
+// Extended variant of the log shaper for indexing LUTs whose content covers the ACES tone scale's full
+// scene-referred input range: 19 stops with grey at code 390/1023 reaches ~623 in linear (~62000 nits),
+// past the input at which the ACES 2.0 tone scale attains a 10000-nit display peak.
+float3 ExtendedLogToLin( float3 LogColor )
+{
+	const float LinearRange = 19;
+	const float LinearGrey = 0.18;
+	const float ExposureGrey = 390;
+
+	return exp2( ( LogColor - ExposureGrey / 1023.0 ) * LinearRange ) * LinearGrey;
+}
+
+float3 LinToExtendedLog( float3 LinearColor )
+{
+	const float LinearRange = 19;
+	const float LinearGrey = 0.18;
+	const float ExposureGrey = 390;
+
+	return saturate( log2(LinearColor) / LinearRange - log2(LinearGrey) / LinearRange + ExposureGrey / 1023.0 );
+}
+
 //
 // Pseudo-ACES 100 nit transforms
 //

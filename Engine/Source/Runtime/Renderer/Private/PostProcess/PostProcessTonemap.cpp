@@ -70,13 +70,6 @@ static TAutoConsoleVariable<int32> CVarBackbufferQuantizationDitheringOverride(
 	TEXT("Disabled by default. Instead is automatically found out by FSceneViewFamily::RenderTarget's pixel format of the backbuffer."),
 	ECVF_RenderThreadSafe);
 
-TAutoConsoleVariable<int32> CVarLUTShaper(
-	TEXT("r.LUT.Shaper"), 0,
-	TEXT("Which shaper to use for addressing the LUT\n")
-	TEXT(" 0: Log2 (fast)\n")
-	TEXT(" 1: PQ"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
 const int32 GTonemapComputeTileSizeX = 8;
 const int32 GTonemapComputeTileSizeY = 8;
 
@@ -294,7 +287,6 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084 ||
 		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB ||
 		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB) ? 1 : 0;
-	Parameters.LUTShaper = CVarLUTShaper.GetValueOnRenderThread();
 	return Parameters;
 }
 
@@ -362,6 +354,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(uint32, Flags)
 	SHADER_PARAMETER(float, SharpenDiv6)
 	SHADER_PARAMETER(float, LUTMax)
+	SHADER_PARAMETER(uint32, LUTMethodACES)
 	SHADER_PARAMETER(float, LUTSize)
 	SHADER_PARAMETER(float, InvLUTSize)
 	SHADER_PARAMETER(float, LUTScale)
@@ -611,7 +604,7 @@ bool ShouldOverrideOutputLoadActionToClear(const FScreenPassRenderTarget& Output
 	return bShouldOverride;
 }
 
-extern ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings);
+extern ETonemappingMethod GetTonemappingMethod(const FSceneView& View);
 extern float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod);
 FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTonemapInputs& Inputs)
 {
@@ -942,7 +935,9 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 			}
 		}
 	}
-	CommonParameters.LUTMax = GetTonemappingMax(CommonParameters.OutputDevice, GetTonemappingMethod(PostProcessSettings));
+	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View);
+	CommonParameters.LUTMax = GetTonemappingMax(CommonParameters.OutputDevice, TonemappingMethod);
+	CommonParameters.LUTMethodACES = TonemappingMethod == ETonemappingMethod::StandardACES ? 1 : 0;
 	CommonParameters.LUTSize = LUTSize;
 	CommonParameters.InvLUTSize = 1.0f / LUTSize;
 	CommonParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
@@ -1164,7 +1159,7 @@ class FMobileCustomResolvePS : public FGlobalShader
 		SHADER_PARAMETER(float, InvLUTSize)
 		SHADER_PARAMETER(float, LUTScale)
 		SHADER_PARAMETER(float, LUTOffset)
-		SHADER_PARAMETER(uint32, LUTShaper)
+		SHADER_PARAMETER(uint32, LUTMethodACES)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTonemapperSubpassMsaaDim : SHADER_PERMUTATION_SPARSE_INT("SUBPASS_MSAA_SAMPLES", 0, 1, 2, 4, 8);
@@ -1207,12 +1202,13 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	PSShaderParameters.ColorGradingLUT = ColorGradingLUT ? ColorGradingLUT->GetRHI() : GBlackVolumeTexture->TextureRHI.GetReference();
 	PSShaderParameters.ColorGradingLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*View.Family);
-	PSShaderParameters.LUTMax = GetTonemappingMax(OutputDeviceParameters, GetTonemappingMethod(Settings));
+	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View);
+	PSShaderParameters.LUTMax = GetTonemappingMax(OutputDeviceParameters, TonemappingMethod);
 	PSShaderParameters.LUTSize = LUTSize;
 	PSShaderParameters.InvLUTSize = 1.0f / LUTSize;
 	PSShaderParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
 	PSShaderParameters.LUTOffset = 0.5f / LUTSize;
-	PSShaderParameters.LUTShaper = CVarLUTShaper.GetValueOnRenderThread();
+	PSShaderParameters.LUTMethodACES = TonemappingMethod == ETonemappingMethod::StandardACES ? 1 : 0;
 	if (SubpassMSAASamples == 0u)
 	{
 		PSShaderParameters.ColorTexture = SceneTextures.Color.Resolve;

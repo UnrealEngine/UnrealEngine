@@ -42,6 +42,24 @@
 #define TONEMAPPER_GAMUT_ACES_D60 3
 #define TONEMAPPER_GAMUT_ACEScg_D60 4
 
+/** Outer LUT index shapers */
+#define LUT_INDEX_SHAPER_Log 0
+#define LUT_INDEX_SHAPER_ExtendedLog 1
+#define LUT_INDEX_SHAPER_PQ 2
+
+// Outer LUT index shaper selection: the single policy for the bake decode (PostProcessCombineLUTs.usf)
+// and the sampling encodes (PostProcessTonemap.usf).
+uint GetLUTIndexShaper(bool bMethodACES, uint InOutputDevice)
+{
+	// The pass-through outputs apply no tone curve, so the tonemapping method has no bearing on their
+	// content. The PQ index pairs with the LinearEXR output's PQ storage and matches its 10000-nit ceiling.
+	if (InOutputDevice == TONEMAPPER_OUTPUT_LinearEXR || InOutputDevice == TONEMAPPER_OUTPUT_NoToneCurve)
+	{
+		return LUT_INDEX_SHAPER_PQ;
+	}
+	return bMethodACES ? LUT_INDEX_SHAPER_ExtendedLog : LUT_INDEX_SHAPER_Log;
+}
+
 
 // usually 1/2.2, the .y is used for inverse gamma when "gamma only" mode is not used
 half3 InverseGamma;

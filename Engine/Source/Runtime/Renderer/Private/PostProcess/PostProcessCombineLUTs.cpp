@@ -323,7 +323,7 @@ ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
 	}
 
 	const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
-	if (TonemappingMethodOverride >= 0)
+	if (TonemappingMethodOverride >= 0 && TonemappingMethodOverride < static_cast<int32>(ETonemappingMethod::MAX))
 	{
 		TonemappingMethodInt = TonemappingMethodOverride;
 	}
@@ -331,6 +331,17 @@ ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
 	// Anything else, including Project Default arriving from a CVar, falls back to Filmic.
 	return TonemappingMethodInt == static_cast<int32>(ETonemappingMethod::StandardACES) ?
 		ETonemappingMethod::StandardACES : ETonemappingMethod::Filmic;
+}
+
+ETonemappingMethod GetTonemappingMethod(const FSceneView& View)
+{
+	// Resolves the method against the settings the LUT bake uses: the defaults while color grading is
+	// disabled. The method selects the LUT index shaper, so a sampling pass must agree with the bake.
+	const FPostProcessSettings& Settings = (
+		View.Family->EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
+		? View.FinalPostProcessSettings
+		: FPostProcessSettings::GetDefault();
+	return GetTonemappingMethod(Settings);
 }
 
 float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod)
@@ -425,7 +436,6 @@ struct FCachedLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputGamut, TonemapperOutputDeviceParameters.OutputGamut, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputMaxLuminance, TonemapperOutputDeviceParameters.OutputMaxLuminance, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.bOutputDeviceIsHDR, TonemapperOutputDeviceParameters.bOutputDeviceIsHDR, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.LUTShaper, TonemapperOutputDeviceParameters.LUTShaper, bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.ColorScale, FVector3f(View.ColorScale), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.OverlayColor, FVector4f(View.OverlayColor), bHasChanged);

@@ -109,7 +109,8 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 	BRANCH
 	if (TonemappingMethod == TONEMAPPING_METHOD_ACES)
 	{
-		float3 GradedColorAP1 = ST2084ToLinear(LUTEncodedColor) * LinearToNitsScaleInverse;
+		// Extended-log index; must match the encode in PostProcessCombineLUTs.usf.
+		float3 GradedColorAP1 = ExtendedLogToLin(LUTEncodedColor) - ExtendedLogToLin(0);
 		GradedColor = mul( (float3x3)WorkingColorSpace.FromAP1, GradedColorAP1 );
 	}
 	else // TonemappingMethod == TONEMAPPING_METHOD_Filmic

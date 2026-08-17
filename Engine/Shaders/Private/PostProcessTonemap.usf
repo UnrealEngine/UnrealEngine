@@ -107,7 +107,7 @@ float EditorNITLevel;
 uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
-uint LUTShaper;
+uint LUTMethodACES;
 
 float4 BloomDirtMaskTint;
 Texture2D BloomDirtMaskTexture;
@@ -189,15 +189,21 @@ float LUTOffset; // 0.5 / LUTSize
 
 half3 ColorLookupTable( half3 LinearColor )
 {
+	// Must match the decode in PostProcessCombineLUTs.usf.
 	float3 LUTEncodedColor;
-	// Encode as ST-2084 (Dolby PQ) values
+	const uint LUTIndexShaper = GetLUTIndexShaper(LUTMethodACES != 0, GetOutputDevice());
 	BRANCH
-	if (LUTShaper)
+	if (LUTIndexShaper == LUT_INDEX_SHAPER_PQ)
 	{
 		// ST2084 expects to receive linear values 0-10000 in nits.
 		// So the linear value must be multiplied by a scale factor to convert to nits.
 		// We don't send negative values to LinearToST2084 as it will result in NaN because of pow.
 		LUTEncodedColor = LinearToST2084(clamp(LinearColor * LinearToNitsScale, 0.0, 10000.0));
+	}
+	else BRANCH if (LUTIndexShaper == LUT_INDEX_SHAPER_ExtendedLog)
+	{
+		// ACES tonemapping method: extended-log index covering the tone scale's full input range.
+		LUTEncodedColor = LinToExtendedLog( LinearColor + ExtendedLogToLin( 0 ) );
 	}
 	else
 	{

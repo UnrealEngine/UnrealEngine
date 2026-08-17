@@ -126,7 +126,6 @@ float3 ColorCorrectAll( float3 WorkingColor )
 uint OutputDevice;
 uint OutputGamut;
 uint bOutputDeviceIsHDR;
-uint LUTShaper;
 
 uint GetOutputDevice()
 {
@@ -280,7 +279,8 @@ float3 ApplyToneCurve(float3 ColorAP1, float3x3 AP1_2_Output, int InvEOTF)
 #if TONEMAPPING_METHOD == TONEMAPPING_METHOD_ACES
 	float3 GradedColor = ComputeGradedColor(ColorAP1);
 	float3 GradedColorAP1 = mul( (float3x3)WorkingColorSpace.ToAP1, GradedColor );
-	float3 LUTEncodedColor = LinearToST2084(clamp(GradedColorAP1 * LinearToNitsScale, 0.0, 10000.0));
+	// Extended-log index; must match the decode in PostProcessCombineLUTsInner.usf.
+	float3 LUTEncodedColor = LinToExtendedLog(GradedColorAP1 + ExtendedLogToLin(0));
 	float3 OutputGamutColor = InnerLookupTable(LUTEncodedColor, InvEOTF);
 #elif TONEMAPPING_METHOD == TONEMAPPING_METHOD_Filmic
 	float3 FilmColorNoGamma = ComputeFilmColorNoGamma(ColorAP1);
@@ -338,19 +338,29 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	const float3x3 AP1_2_sRGB = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
 	const float3x3 AP1_2_Output = OutputGamutMappingMatrix( OutputGamut );
 
+#if TONEMAPPING_METHOD == TONEMAPPING_METHOD_ACES
+	const bool bMethodACES = true;
+#else
+	const bool bMethodACES = false;
+#endif
+
+	// Must match the encodes in PostProcessTonemap.usf.
 	float3 LinearColor;
-	// Decode texture values as ST-2084 (Dolby PQ)
+	const uint LUTIndexShaper = GetLUTIndexShaper(bMethodACES, GetOutputDevice());
 	BRANCH
-	if (LUTShaper)
+	if (LUTIndexShaper == LUT_INDEX_SHAPER_PQ)
 	{
-		// Since ST2084 returns linear values in nits, divide by a scale factor to convert
-		// the reference nit result to be 1.0 in linear.
-		// (for efficiency multiply by precomputed inverse)
+		// PQ linear values are in nits; invert the encode's nits scale to return 1.0 at the reference nit level.
 		LinearColor = ST2084ToLinear(LUTEncodedColor) * LinearToNitsScaleInverse;
 	}
-	// Decode log values
+	else BRANCH if (LUTIndexShaper == LUT_INDEX_SHAPER_ExtendedLog)
+	{
+		// ACES method: extended-log index covering the tone scale's full input range.
+		LinearColor = ExtendedLogToLin(LUTEncodedColor) - ExtendedLogToLin(0);
+	}
 	else
 	{
+		// Decode log values
 		LinearColor = LogToLin(LUTEncodedColor) - LogToLin(0);
 	}
 
