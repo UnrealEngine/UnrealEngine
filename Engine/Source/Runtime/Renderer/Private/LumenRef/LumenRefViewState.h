@@ -13,6 +13,7 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> CacheData;
 	TRefCountPtr<FRDGPooledBuffer> CacheMaterial;
 	TRefCountPtr<FRDGPooledBuffer> CacheLighting;
+	TRefCountPtr<FRDGPooledBuffer> CacheDebugData;
 
 	uint32 MaxCacheEntries = 0;
 	FVector3d UpdateOrigin = FVector3d(0.0, 0.0, 0.0);
@@ -24,6 +25,7 @@ public:
 		CacheData.SafeRelease();
 		CacheMaterial.SafeRelease();
 		CacheLighting.SafeRelease();
+		CacheDebugData.SafeRelease();
 
 		MaxCacheEntries = 0;
 		UpdateOrigin = FVector3d(0.0, 0.0, 0.0);

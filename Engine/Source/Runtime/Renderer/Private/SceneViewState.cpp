@@ -381,7 +381,8 @@ uint64 FLumenRefWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(CacheHeader, bLogSizes) +
 		GetBufferGPUSizeBytes(CacheData, bLogSizes) +
 		GetBufferGPUSizeBytes(CacheMaterial, bLogSizes) +
-		GetBufferGPUSizeBytes(CacheLighting, bLogSizes);
+		GetBufferGPUSizeBytes(CacheLighting, bLogSizes) +
+		GetBufferGPUSizeBytes(CacheDebugData, bLogSizes);
 }
 
 uint64 FLumenRefViewState::GetGPUSizeBytes(bool bLogSizes) const

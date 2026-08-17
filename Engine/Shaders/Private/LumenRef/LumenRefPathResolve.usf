@@ -23,6 +23,8 @@ void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	if (all(DispatchThreadId.xy < (uint2)View.ViewRectMinAndSize.zw))
 	{
+		FDebugContext DebugContext = InitDebugContext(ScreenCoord, float2(0.05, 0.3));
+
 		float3 Radiance = PathRadiance[ScreenCoord];
 
 		uint WorldCacheEntryIndex = PathWorldCacheEntryIndex[ScreenCoord];
@@ -36,6 +38,18 @@ void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			Radiance *= MaxRayIntensity / MaxRadianceComponent;
 		}
+
+		#if DEBUG_MODE
+		if (DebugContext.bIsActive)
+		{
+			Print(DebugContext, TEXT("PathResolve"), FontTitle);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("Radiance           : "));
+			Print(DebugContext, Radiance, FontValue, 8, 3);
+			Newline(DebugContext);
+		}
+		AddTextBackground(DebugContext, FontBackground);
+		#endif
 
 		RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + float4(Radiance, 0.0);
 	}

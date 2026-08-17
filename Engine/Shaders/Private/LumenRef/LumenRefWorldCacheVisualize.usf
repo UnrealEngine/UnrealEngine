@@ -23,6 +23,7 @@ StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 RWStructuredBuffer<uint> RWWorldCacheSelectedEntry;
 
 float LumenRefMaxTraceDistance;
+int DebugMode;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 {
@@ -65,7 +66,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 
 	FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
 
-	FShaderPrintContext DebugContext = InitShaderPrintContext(true, float2(0.05, 0.05));
+	FDebugContext DebugContext = InitDebugContext(true, float2(0.7, 0.05));
 	Print(DebugContext, TEXT("WorldCache"), FontTitle);
 	Newline(DebugContext);
 
@@ -110,9 +111,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 			// Output the selected cell for other debug passes (e.g. world cache lighting trace visualization)
 			RWWorldCacheSelectedEntry[0] = WorldCacheSample.HashTableIndex;
 
-			AddCrossTWS(DebugContext, WorldCacheSample.TranslatedWorldPosition, 5.0, ColorYellow);
-			AddLineTWS(DebugContext, WorldCacheSample.TranslatedWorldPosition, WorldCacheSample.TranslatedWorldPosition + 50.0 * WorldCacheSample.WorldNormal, ColorBlue);
-			AddAABBTWS(DebugContext, WorldCacheSample.CellMinTranslatedWorldPosition, WorldCacheSample.CellMinTranslatedWorldPosition + WorldCacheSample.CellSize, ColorGreen);
+			if (DebugMode == DEBUG_MODE_WORLD_CACHE)
+			{
+				AddCrossTWS(DebugContext, WorldCacheSample.TranslatedWorldPosition, 5.0, ColorYellow);
+				AddLineTWS(DebugContext, WorldCacheSample.TranslatedWorldPosition, WorldCacheSample.TranslatedWorldPosition + 50.0 * WorldCacheSample.WorldNormal, ColorBlue);
+				AddAABBTWS(DebugContext, WorldCacheSample.CellMinTranslatedWorldPosition, WorldCacheSample.CellMinTranslatedWorldPosition + WorldCacheSample.CellSize, ColorGreen);
+
+				// Visualize ray which marked this entry
+				FWorldCacheDebugData EntryDebugData = UnpackWorldCacheDebugData(LumenRefWorldCacheDebugData[WorldCacheSample.HashTableIndex]);
+				if (EntryDebugData.bValid)
+				{
+					AddLineTWS(DebugContext, EntryDebugData.RayTranslatedWorldOrigin, WorldCacheSample.TranslatedWorldPosition, ColorOrange);
+				}
+			}
 
 			Print(DebugContext, TEXT("HashIndex      : "));
 			Print(DebugContext, WorldCacheSample.HashTableIndex, FontValue, 8, 3);

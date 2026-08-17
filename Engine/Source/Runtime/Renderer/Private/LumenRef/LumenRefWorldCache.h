@@ -12,7 +12,6 @@ class FLumenRefViewContext;
 namespace LumenRefWorldCache
 {
 	bool IsEnabled(const FViewInfo& View);
-	bool IsDebugEnabled(const FViewInfo& View);
 
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);

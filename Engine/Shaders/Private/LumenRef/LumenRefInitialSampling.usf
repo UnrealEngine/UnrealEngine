@@ -45,6 +45,7 @@ uint LumenRefMaxBounces;
 uint LumenRefDirectLighting;
 uint LumenRefIndirectLighting;
 uint LumenRefScreenTraces;
+int DebugMode;
 
 float LumenRefMaxTraceDistance;
 
@@ -249,7 +250,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 							float3 Jitter = 0.0;
 
 							float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayHitT;
-							PathWorldCacheEntryIndex = MarkWorldCache(RayHitTranslatedWorldPosition, RayHitGeometryWorldNormal, Jitter);
+							PathWorldCacheEntryIndex = MarkWorldCache(Ray.Origin, RayHitTranslatedWorldPosition, RayHitGeometryWorldNormal, Jitter);
 						}
 					}
 					else
@@ -270,7 +271,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
 
 					#if DEBUG_MODE
-					if (DebugContext.bIsActive)
+					if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_OPAQUE)
 					{
 						float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
 						float3 RayEnd = Ray.Origin + Ray.Direction * (Payload.IsHit() ? Payload.HitT : Ray.TMax);
@@ -325,6 +326,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					Print(DebugContext, TEXT("RayHit             : "));
 					Print(DebugContext, bRayHit ? 1u : 0u, FontValue, 8);
 					Newline(DebugContext);
+					Print(DebugContext, TEXT("RayHitT            : "));
+					Print(DebugContext, RayHitT, FontValue, 8, 3);
+					Newline(DebugContext);
 					Print(DebugContext, TEXT("HitGeoWorldNormal  : "));
 					Print(DebugContext, RayHitGeometryWorldNormal, FontValue, 8, 3);
 					Newline(DebugContext);
@@ -335,7 +339,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				#endif
 
 				#if DEBUG_MODE
-				if (DebugContext.bIsActive)
+				if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_OPAQUE)
 				{
 					float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
 					float3 RayEnd = Ray.Origin + Ray.Direction * RayHitT;

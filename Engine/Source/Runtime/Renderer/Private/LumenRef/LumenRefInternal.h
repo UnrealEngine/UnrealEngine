@@ -27,6 +27,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefParameters, )
 	SHADER_PARAMETER(float, MaxRayIntensity)
 	SHADER_PARAMETER(float, LumenRefCachedLightingPreExposure)
 	SHADER_PARAMETER(float, LumenRefOneOverCachedLightingPreExposure)
+	SHADER_PARAMETER(int32, DebugMode)
 	SHADER_PARAMETER(FIntPoint, DebugCursorPosition)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -50,6 +51,7 @@ END_SHADER_PARAMETER_STRUCT()
 // No resources here in order not to bind SRV and UAV of the same resource
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefWorldCacheParameters, )
 	SHADER_PARAMETER(uint32, WorldCacheMaxEntries)
+	SHADER_PARAMETER(uint32, WorldCacheDebugMaxEntries)
 	SHADER_PARAMETER(FVector3f, WorldCacheDebugOriginOffset)
 	SHADER_PARAMETER(float, OneOverWorldCacheCellSizeScale)
 	SHADER_PARAMETER(uint32, bLumenRefWorldCacheMark)
@@ -66,6 +68,7 @@ public:
 	FRDGBufferRef WorldCacheData = nullptr;
 	FRDGBufferRef WorldCacheMaterial = nullptr;
 	FRDGBufferRef WorldCacheLighting = nullptr;
+	FRDGBufferRef WorldCacheDebugData = nullptr;
 };
 
 // Temporaries valid only in a single frame
@@ -79,4 +82,5 @@ namespace LumenRef
 {
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenRefRayTracingParameters& RayTracingParameters);
+	bool IsDebugEnabled();
 };

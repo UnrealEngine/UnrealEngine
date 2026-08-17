@@ -35,14 +35,17 @@ RWStructuredBuffer<uint> RWLumenRefWorldCacheHeader;
 RWStructuredBuffer<uint4> RWLumenRefWorldCacheData;
 RWStructuredBuffer<uint2> RWLumenRefWorldCacheMaterial;
 RWStructuredBuffer<uint> RWLumenRefWorldCacheLighting;
+RWStructuredBuffer<uint4> RWLumenRefWorldCacheDebugData;
 
 StructuredBuffer<uint> LumenRefWorldCacheHashTable;
 StructuredBuffer<uint> LumenRefWorldCacheHeader;
 StructuredBuffer<uint4> LumenRefWorldCacheData;
 StructuredBuffer<uint2> LumenRefWorldCacheMaterial;
 StructuredBuffer<uint> LumenRefWorldCacheLighting;
+StructuredBuffer<uint4> LumenRefWorldCacheDebugData;
 
 uint WorldCacheMaxEntries;
+uint WorldCacheDebugMaxEntries;
 float3 WorldCacheDebugOriginOffset; // Offset used for freezing World Cache updates
 uint bLumenRefWorldCacheMark;
 float OneOverWorldCacheCellSizeScale;
@@ -240,6 +243,34 @@ FWorldCacheMaterial UnpackWorldCacheMaterial(uint2 PackedMaterial)
 	return Material;
 }
 
+struct FWorldCacheDebugData
+{
+	bool bValid;
+	float3 RayTranslatedWorldOrigin;
+};
+
+uint4 PackWorldCacheDebugData(FWorldCacheDebugData DebugData)
+{
+	// #LUMEN_REF_TODO: support LWC and minimize storage by storing position relative to clipmap position
+	DebugData.RayTranslatedWorldOrigin -= DFHackToFloat(PrimaryView.PreViewTranslation);
+
+	uint4 PackedDebugData;
+	PackedDebugData.x = asuint(DebugData.RayTranslatedWorldOrigin.x);
+	PackedDebugData.y = asuint(DebugData.RayTranslatedWorldOrigin.y);
+	PackedDebugData.z = asuint(DebugData.RayTranslatedWorldOrigin.z);
+	PackedDebugData.w = DebugData.bValid ? 1u : 0u;
+	return PackedDebugData;
+}
+
+FWorldCacheDebugData UnpackWorldCacheDebugData(uint4 PackedDebugData)
+{
+	FWorldCacheDebugData DebugData;
+	DebugData.RayTranslatedWorldOrigin = asfloat(PackedDebugData.xyz);
+	DebugData.RayTranslatedWorldOrigin += DFHackToFloat(PrimaryView.PreViewTranslation);
+	DebugData.bValid = PackedDebugData.w != 0;
+	return DebugData;
+}
+
 uint PackWorldCacheLighting(float3 Lighting)
 {
 	return PackR11G11B10F(Lighting * LumenRefCachedLightingPreExposure);
@@ -294,7 +325,7 @@ FWorldCacheSample InitWorldCacheSample()
 	return WorldCacheSample;
 }
 
-uint MarkWorldCache(float3 TranslatedWorldPosition, float3 WorldNormal, float3 Jitter)
+uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 WorldNormal, float3 Jitter)
 {
 	uint MarkedEntryIndex = WORLD_CACHE_MAX_ENTRY_INDEX;
 
@@ -331,6 +362,16 @@ uint MarkWorldCache(float3 TranslatedWorldPosition, float3 WorldNormal, float3 J
 				WorldCacheEntry.TranslatedWorldPosition = TranslatedWorldPosition;
 				WorldCacheEntry.WorldNormal = WorldNormal;
 				RWLumenRefWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
+
+				#if DEBUG_MODE
+				if (WorldCacheDebugMaxEntries > 0)
+				{
+					FWorldCacheDebugData DebugData;
+					DebugData.bValid = true;
+					DebugData.RayTranslatedWorldOrigin = RayOrigin;
+					RWLumenRefWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
+				}
+				#endif
 			}
 
 			MarkedEntryIndex = HashTableIndex;

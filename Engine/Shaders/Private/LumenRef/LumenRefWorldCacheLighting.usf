@@ -29,6 +29,7 @@ float LumenRefMaxTraceDistance;
 float MaxFramesAccumulated;
 uint bWorldCacheDirectLighting;
 uint bWorldCacheIndirectLighting;
+int DebugMode;
 
 float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 TranslatedWorldPosition, float3 WorldNormal, inout FDebugContext DebugContext)
 {
@@ -231,6 +232,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		}
 
 		#if DEBUG_MODE
+		if (DebugMode == DEBUG_MODE_WORLD_CACHE)
 		{
 			const float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
 			const float3 RayEnd = Ray.Origin + Ray.Direction * (TraceResult.bHit ? TraceResult.HitT : Ray.TMax);
@@ -263,13 +265,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheLighting)
 	const FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenRefWorldCacheData[HashTableIndex]);
 	const FWorldCacheMaterial WorldCacheMaterial = UnpackWorldCacheMaterial(LumenRefWorldCacheMaterial[HashTableIndex]);
 
-	FDebugContext DebugContext = InitDebugContext(0, float2(0.05, 0.5));	
-	#if DEBUG_MODE
-	{
-		// Only visualize the ray traced from the cell selected by the world cache visualization
-		DebugContext.bIsActive = (HashTableIndex == WorldCacheSelectedEntry[0]);
-	}
-	#endif
+	// Only visualize the ray traced from the cell selected by the world cache visualization
+	FDebugContext DebugContext = InitDebugContext(HashTableIndex, WorldCacheSelectedEntry, float2(0.05, 0.5));
 
 	FRandomSequence RandSequence = RandomSequenceCreate(HashTableIndex, LumenRefFrameIndex);
 
