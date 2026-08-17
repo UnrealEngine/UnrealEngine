@@ -75,6 +75,11 @@ class UAnimGenAutoEncoderViewportSettings : public UObject
 {
 	GENERATED_BODY()
 
+public:
+
+	/** These objects only exist as editor-only default subobjects, so they must be stripped when cooking */
+	virtual bool IsEditorOnly() const override { return true; }
+
 #if WITH_EDITORONLY_DATA
 
 public:
@@ -312,6 +317,9 @@ class UAnimGenAutoEncoderTrainingSettings : public UObject, public IBoneReferenc
 	GENERATED_BODY()
 
 public:
+
+	/** These objects only exist as editor-only default subobjects, so they must be stripped when cooking */
+	virtual bool IsEditorOnly() const override { return true; }
 
 #if WITH_EDITOR
 
