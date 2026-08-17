@@ -64,31 +64,40 @@ static int32 OnAudioCaptureCallback(void *OutBuffer, void* InBuffer, uint32 InBu
 }
 #endif // WITH_RTAUDIO
 
-
 bool Audio::FAudioCaptureRtAudioStream::GetCaptureDeviceInfo(FCaptureDeviceInfo& OutInfo, int32 DeviceIndex)
+{
+#if WITH_RTAUDIO
+	// DeviceIndex is the index inside the sublist of devices including only the Input devices.
+	uint32 InputDeviceId = GetDefaultInputDevice();
+	if (DeviceIndex != DefaultDeviceIndex && !GetRtAudioDeviceIdFromInputDeviceIndex(DeviceIndex, InputDeviceId))
+	{
+		return false;
+	}
+
+	return GetDeviceInfoByRtAudioId(OutInfo, InputDeviceId);
+#else // ^^^ WITH_RTAUDIO vvv !WITH_RTAUDIO
+	return false;
+#endif // !WITH_RTAUDIO
+}
+
+bool Audio::FAudioCaptureRtAudioStream::GetDeviceInfoByRtAudioId(FCaptureDeviceInfo& OutInfo, uint32 InRtAudioDeviceId)
 {
 #if WITH_RTAUDIO
 	static const TCHAR* Action = TEXT("get device info");
 	try
 	{
-		uint32 InputDeviceId = GetDefaultInputDevice();
-		if (DeviceIndex != DefaultDeviceIndex)
-		{
-			InputDeviceId = DeviceIndex;
-		}
+		RtAudio::DeviceInfo DeviceInfo = CaptureDevice.getDeviceInfo(InRtAudioDeviceId);
 
-		RtAudio::DeviceInfo DeviceInfo = CaptureDevice.getDeviceInfo(InputDeviceId);
-		
 		OutInfo.DeviceName = FString(FUTF8ToTCHAR(DeviceInfo.name.c_str()));
 		OutInfo.DeviceId = FString(FUTF8ToTCHAR(DeviceInfo.deviceId.c_str()));
 		OutInfo.InputChannels = DeviceInfo.inputChannels;
 		OutInfo.PreferredSampleRate = DeviceInfo.preferredSampleRate;
-        
+
         if (OutInfo.DeviceId.IsEmpty())
         {
             // Some platforms (such as Mac) don't use string identifiers so synthesize one from
 			// the device name and index
-            OutInfo.DeviceId = FString::Printf(TEXT("%s_%d"), *OutInfo.DeviceName, InputDeviceId);
+            OutInfo.DeviceId = FString::Printf(TEXT("%s_%d"), *OutInfo.DeviceName, InRtAudioDeviceId);
         }
 	}
 	catch (const std::exception& e)
@@ -109,6 +118,47 @@ bool Audio::FAudioCaptureRtAudioStream::GetCaptureDeviceInfo(FCaptureDeviceInfo&
 #endif // !WITH_RTAUDIO
 }
 
+bool Audio::FAudioCaptureRtAudioStream::GetRtAudioDeviceIdFromInputDeviceIndex(int32 InInputDeviceIndex, uint32& OutRtAudioDeviceId)
+{
+#if WITH_RTAUDIO
+	static const TCHAR* Action = TEXT("find input device");
+	try
+	{
+		int32 NumInputDevices = 0;
+		uint32 NumDevices = CaptureDevice.getDeviceCount();
+		for (uint32 RtAudioDeviceId = 0; RtAudioDeviceId < NumDevices; RtAudioDeviceId++)
+		{
+			FCaptureDeviceInfo DeviceInfo;
+			if (!GetDeviceInfoByRtAudioId(DeviceInfo, RtAudioDeviceId) || DeviceInfo.InputChannels <= 0)
+			{
+				continue;
+			}
+
+			if (NumInputDevices == InInputDeviceIndex)
+			{
+				OutRtAudioDeviceId = RtAudioDeviceId;
+				return true;
+			}
+
+			NumInputDevices++;
+		}
+	}
+	catch (const std::exception& e)
+	{
+		FString Message(e.what());
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
+	}
+	catch (...)
+	{
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
+	}
+
+	return false;
+#else // ^^^ WITH_RTAUDIO vvv !WITH_RTAUDIO
+	return false;
+#endif // !WITH_RTAUDIO
+}
+
 bool Audio::FAudioCaptureRtAudioStream::OpenAudioCaptureStream(const FAudioCaptureDeviceParams& InParams, FOnAudioCaptureFunction InOnCapture, uint32 NumFramesDesired)
 {
 #if WITH_RTAUDIO
@@ -120,27 +170,7 @@ bool Audio::FAudioCaptureRtAudioStream::OpenAudioCaptureStream(const FAudioCaptu
 		{
 			// InParams.DeviceIndex is the index inside the sublist of devices including only
 			// the Input devices.
-			uint32 NumInputDevices = 0;
-			bool DeviceFound = false;
-			uint32 NumDevices = CaptureDevice.getDeviceCount();
-			for (uint32 DeviceIndex = 0; DeviceIndex < NumDevices; DeviceIndex++)
-			{
-				FCaptureDeviceInfo DeviceInfo;
-				GetCaptureDeviceInfo(DeviceInfo, DeviceIndex);
-				bool IsInput = DeviceInfo.InputChannels > 0;
-				if (!IsInput)
-				{
-					continue;
-				}
-				if (NumInputDevices == InParams.DeviceIndex)
-				{
-					DeviceFound = true;
-					InputDeviceId = DeviceIndex;
-					break;
-				}
-				NumInputDevices++;
-			}
-			if (!DeviceFound)
+			if (!GetRtAudioDeviceIdFromInputDeviceIndex(InParams.DeviceIndex, InputDeviceId))
 			{
 				return false;
 			}
@@ -413,14 +443,12 @@ bool Audio::FAudioCaptureRtAudioStream::GetInputDevicesAvailable(TArray<FCapture
 		uint32 NumDevices = CaptureDevice.getDeviceCount();
 		OutDevices.Reset();
 		// Iterate over all devices and include in the output only the ones that are input devices
-		for (uint32 DeviceIndex = 0; DeviceIndex < NumDevices; DeviceIndex++)
+		for (uint32 RtAudioDeviceId = 0; RtAudioDeviceId < NumDevices; RtAudioDeviceId++)
 		{
 			FCaptureDeviceInfo DeviceInfo;
-			GetCaptureDeviceInfo(DeviceInfo, DeviceIndex);
-			bool IsInput = DeviceInfo.InputChannels > 0;
-			if (IsInput)
+			if (GetDeviceInfoByRtAudioId(DeviceInfo, RtAudioDeviceId) && DeviceInfo.InputChannels > 0)
 			{
-				OutDevices.Add(DeviceInfo);
+				OutDevices.Add(MoveTemp(DeviceInfo));
 			}
 		}
 

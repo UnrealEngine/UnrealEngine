@@ -43,6 +43,8 @@ namespace Audio
 		int32 SampleRate;
 
 		uint32 GetDefaultInputDevice();
+		bool GetDeviceInfoByRtAudioId(FCaptureDeviceInfo& OutInfo, uint32 InRtAudioDeviceId);
+		bool GetRtAudioDeviceIdFromInputDeviceIndex(int32 InInputDeviceIndex, uint32& OutRtAudioDeviceId);
 
 #if WITH_RTAUDIO
 		RtAudio CaptureDevice;
