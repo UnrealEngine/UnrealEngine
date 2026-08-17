@@ -83,7 +83,6 @@ FNiagaraTransform DecomposeMatrix(float4x4 InMatrix)
 // PackedMatrix here is a linear matrix packed for serialization.  Effectively a float4x3 transposed into vec4s
 FNiagaraTransform DecomposePackedMatrix(float3x4 InPackedMatrix)
 {
-	float4x4 Matrix = transpose(float4x4(InPackedMatrix, float4(0.0f, 0.0f, 0.0f, 1.0f)));
-
-	return DecomposeMatrix(Matrix);
+	const float4x4 M = transpose(float4x4(InPackedMatrix, float4(0.0f, 0.0f, 0.0f, 1.0f)));
+	return DecomposeMatrix(M);
 }
