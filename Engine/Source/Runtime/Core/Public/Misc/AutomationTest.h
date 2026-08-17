@@ -1870,9 +1870,10 @@ public:
 	/**
 	* Returns whether this test has encountered all expected log messages defined for it
 	* @param VerbosityType Optionally specify to check by log level. Defaults to all.
+	* @param bQueryOnly If set to true, then we'll not log results, only return.
 	* @return true if this test has encountered all expected messages; false if not
 	*/
-	CORE_API bool HasMetExpectedMessages(ELogVerbosity::Type VerbosityType = ELogVerbosity::All);
+	CORE_API bool HasMetExpectedMessages(ELogVerbosity::Type VerbosityType = ELogVerbosity::All, bool bQueryOnly = false);
 
 	/**
 	* Returns whether this test has encountered all expected errors defined for it

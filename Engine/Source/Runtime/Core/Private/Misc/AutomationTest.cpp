@@ -1942,7 +1942,7 @@ bool FAutomationTestBase::HasAnyErrors() const
 	return ExecutionInfo.GetErrorTotal() > 0;
 }
 
-bool FAutomationTestBase::HasMetExpectedMessages(ELogVerbosity::Type VerbosityType)
+bool FAutomationTestBase::HasMetExpectedMessages(ELogVerbosity::Type VerbosityType, bool bQueryOnly)
 {
 	bool bHasMetAllExpectedMessages = true;
 	TArray<FAutomationExpectedMessage> ExpectedMessagesArray;
@@ -1962,6 +1962,11 @@ bool FAutomationTestBase::HasMetExpectedMessages(ELogVerbosity::Type VerbosityTy
 
 		if (ExpectedMessage.ExpectedNumberOfOccurrences > 0 && (ExpectedMessage.ExpectedNumberOfOccurrences != ExpectedMessage.ActualNumberOfOccurrences))
 		{
+			if (bQueryOnly)
+			{
+				return false;
+			}
+
 			UE::TWriteScopeLock WLock(ActionCS);
 			bHasMetAllExpectedMessages = false;
 
@@ -1976,19 +1981,25 @@ bool FAutomationTestBase::HasMetExpectedMessages(ELogVerbosity::Type VerbosityTy
 		}
 		else if (ExpectedMessage.ExpectedNumberOfOccurrences == 0)
 		{
-			UE::TWriteScopeLock WLock(ActionCS);
 			if (ExpectedMessage.ActualNumberOfOccurrences == 0)
 			{
+				if (bQueryOnly)
+				{
+					return false;
+				}
+
 				bHasMetAllExpectedMessages = false;
 
+				UE::TWriteScopeLock WLock(ActionCS);
 				ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Error,
 					FString::Printf(TEXT("Expected suppressed ('%s') level log message or higher matching '%s' did not occur.")
 						, LogVerbosityString
 						, *ExpectedMessage.MessagePatternString)
 					, ExecutionInfo.GetContext()));
 			}
-			else
+			else if (!bQueryOnly)
 			{
+				UE::TWriteScopeLock WLock(ActionCS);
 				ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info,
 					FString::Printf(TEXT("Suppressed expected ('%s') level log message or higher matching '%s' %d times.")
 						, LogVerbosityString
