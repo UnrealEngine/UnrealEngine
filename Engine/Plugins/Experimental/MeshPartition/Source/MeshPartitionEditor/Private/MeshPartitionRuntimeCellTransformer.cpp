@@ -116,7 +116,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					}
 
 					// otherwise warn that we are somehow getting unknown compiled sections, and remove it
-					UE_LOGF(LogMegaMeshEditor, Warning, "Encountered unknown compiled section, removing it: %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+					UE_LOGF(LogMegaMeshEditor, Log, "Encountered unknown compiled section, removing it: %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 					if (MeshPartitionUpdater)
 					{
 						MeshPartitionUpdater->RemovedUnknown++;
