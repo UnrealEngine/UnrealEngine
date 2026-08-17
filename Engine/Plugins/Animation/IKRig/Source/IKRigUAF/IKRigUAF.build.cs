@@ -7,6 +7,7 @@ namespace UnrealBuildTool.Rules
 		public IKRigUAF(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+			bAllowUETypesInNamespaces = true;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]
@@ -18,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"UAF",
 					"UAFAnimGraph",
+					"UAFAnimNode",
 					
 					"IKRig"
 				}
