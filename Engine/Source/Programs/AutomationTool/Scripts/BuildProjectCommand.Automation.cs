@@ -117,6 +117,12 @@ namespace AutomationScripts
 					ProjectAgenda.AddTargets(new string[] { "UnrealPak" }, HostPlatform.Current.HostEditorPlatform, UnrealTargetConfiguration.Development, Params.CodeBasedUprojectPath, InAddArgs: ProgramBuildArgs);
 				}
 
+				// LocResChunker splits localization data into per-chunk LocRes/LocMeta during the chunk-assignment staging
+				if (!Params.HasEditorTargets || Params.EditorTargets.Contains("LocResChunker") == false)
+				{
+					NoProjectAgenda.AddTargets(new string[] { "LocResChunker" }, HostPlatform.Current.HostEditorPlatform, UnrealTargetConfiguration.Development, InAddArgs: ProgramBuildArgs);
+				}
+
 				// If IoStoreOnDemand is being forced onto a project then we will also need to compile IasTool for use during staging
 				if (Params.ApplyIoStoreOnDemand && (!Params.HasEditorTargets || Params.EditorTargets.Contains("IasTool") == false))
 				{
