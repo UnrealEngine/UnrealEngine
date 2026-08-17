@@ -18,7 +18,7 @@ namespace AutomationTool.Tasks
 	public class DotNetTaskParameters
 	{
 		/// <summary>
-		/// Docker command line arguments
+		/// DotNet command line arguments
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string Arguments { get; set; }
@@ -55,7 +55,7 @@ namespace AutomationTool.Tasks
 	}
 
 	/// <summary>
-	/// Spawns Docker and waits for it to complete.
+	/// Spawns DotNet and waits for it to complete.
 	/// </summary>
 	[TaskElement("DotNet", typeof(DotNetTaskParameters))]
 	public class DotNetTask : SpawnTaskBase
@@ -63,7 +63,7 @@ namespace AutomationTool.Tasks
 		readonly DotNetTaskParameters _parameters;
 
 		/// <summary>
-		/// Construct a Docker task
+		/// Construct a DotNet task
 		/// </summary>
 		/// <param name="parameters">Parameters for the task</param>
 		public DotNetTask(DotNetTaskParameters parameters)
@@ -144,8 +144,8 @@ namespace AutomationTool.Tasks
 			IProcessResult result = await ExecuteAsync(dotNetFile.FullName, _parameters.Arguments, workingDir: _parameters.BaseDir, envVars: envVars);
 			if (result.ExitCode < 0 || result.ExitCode >= _parameters.ErrorLevel)
 			{
-				Logger.LogError(KnownLogEvents.ExitCode, "Docker terminated with an exit code indicating an error ({ExitCode})", result.ExitCode);
-				throw new AutomationException("Docker terminated with an exit code indicating an error ({0})", result.ExitCode) { OutputFormat = AutomationExceptionOutputFormat.Silent };
+				Logger.LogError(KnownLogEvents.ExitCode, "DotNet terminated with an exit code indicating an error ({ExitCode})", result.ExitCode);
+				throw new AutomationException("DotNet terminated with an exit code indicating an error ({0})", result.ExitCode) { OutputFormat = AutomationExceptionOutputFormat.Silent };
 			}
 		}
 
@@ -173,31 +173,6 @@ namespace AutomationTool.Tasks
 		public override IEnumerable<string> FindProducedTagNames()
 		{
 			yield break;
-		}
-	}
-
-	public static partial class StandardTasks
-	{
-		/// <summary>
-		/// Runs a command using dotnet.
-		/// </summary>
-		/// <param name="arguments">Command-line arguments.</param>
-		/// <param name="baseDir">Base directory for running the command.</param>
-		/// <param name="environment">Environment variables to set.</param>
-		/// <param name="environmentFile">File to read environment variables from.</param>
-		/// <param name="errorLevel">The minimum exit code, which is treated as an error.</param>
-		/// <param name="dotNetPath">Override path to dotnet executable.</param>
-		public static async Task DotNetAsync(string arguments = null, DirectoryReference baseDir = null, string environment = null, FileReference environmentFile = null, int errorLevel = 1, FileReference dotNetPath = null)
-		{
-			DotNetTaskParameters parameters = new DotNetTaskParameters();
-			parameters.Arguments = arguments;
-			parameters.BaseDir = baseDir?.FullName;
-			parameters.Environment = environment;
-			parameters.EnvironmentFile = environmentFile?.FullName;
-			parameters.ErrorLevel = errorLevel;
-			parameters.DotNetPath = dotNetPath;
-
-			await ExecuteAsync(new DotNetTask(parameters));
 		}
 	}
 }
