@@ -1519,6 +1519,11 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 
 		for (FInstance& Instance : Instances)
 		{
+			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
+			{
+				continue;
+			}
+
 			if (DiffStructs(Instance.Orig, Instance.Ness, Instance.Id, /* in-out */ DiffCtx))
 			{
 				check(!DiffCtx.Diffs.IsEmpty());
