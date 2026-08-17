@@ -129,7 +129,7 @@ namespace EpicGames.UHT.Utils
 		public bool VerseValueProperty { get; set; } = false;
 
 		/// <summary>
-		/// If true, VerseFunctionProperty.h is required 
+		/// If true, VerseVM/VBPVMFunctionProperty.h is required
 		/// </summary>
 		public bool VerseFunctionProperty { get; set; } = false;
 

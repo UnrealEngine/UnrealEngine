@@ -479,7 +479,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (headerInfo.Headers.VerseFunctionProperty)
 			{
-				includesToAdd.Add("VerseFunctionProperty.h");
+				includesToAdd.Add("VerseVM/VBPVMFunctionProperty.h");
 			}
 			if (headerInfo.Headers.PartialCount > 0)
 			{
