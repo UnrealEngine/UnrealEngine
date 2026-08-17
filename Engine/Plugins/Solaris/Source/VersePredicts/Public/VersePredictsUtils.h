@@ -18,6 +18,12 @@ public:
 	{
 	}
 
+	/**
+	 * How our epoch compares to the one the server just reported, by version (epoch magnitude):
+	 * Behind - the server is at a later version, or resolved our version to the opposite value
+	 * InSync - the server has caught up to us and agrees
+	 * Ahead  - we hold writes the server has not acknowledged yet
+	 */
 	enum class EPredictionState { Behind, InSync, Ahead };
 	UE_API FPredictedBool& operator=(bool Rhs);
 	UE_API EPredictionState OnServerValueChanged(int64 NewServerEpoch);
