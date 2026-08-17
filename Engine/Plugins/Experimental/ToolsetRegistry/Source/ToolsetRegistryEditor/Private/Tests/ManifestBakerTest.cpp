@@ -339,7 +339,7 @@ void FManifestBakerSpec::Define()
 		});
 	});
 
-	Describe(TEXT("FilterManifestToRuntimeCallable"), [this]()
+	Describe(TEXT("FilterEntryToRuntimeCallable"), [this]()
 	{
 		BeforeEach([this]()
 		{
@@ -358,10 +358,10 @@ void FManifestBakerSpec::Define()
 		It(TEXT("drops AICallable-only tools from Entry.Tools"), [this]()
 		{
 			if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
-			FilterManifestToRuntimeCallable(Manifest.Get());
 			FToolsetManifestEntry* Entry =
 				FindToolsetEntryOrError(*this, Manifest.Get());
 			if (!Entry) { return; }
+			UE::ToolsetRegistry::FilterEntryToRuntimeCallable(*Entry, TestToolsetKey.ToString());
 			TestTrue(TEXT("RuntimeTool kept"),
 				Entry->Tools.Contains(FName("RuntimeTool")));
 			TestFalse(TEXT("DocumentedTool dropped"),
@@ -373,10 +373,10 @@ void FManifestBakerSpec::Define()
 		It(TEXT("rebuilds the catalog tools array to match"), [this]()
 		{
 			if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
-			FilterManifestToRuntimeCallable(Manifest.Get());
 			FToolsetManifestEntry* Entry =
 				FindToolsetEntryOrError(*this, Manifest.Get());
 			if (!Entry) { return; }
+			UE::ToolsetRegistry::FilterEntryToRuntimeCallable(*Entry, TestToolsetKey.ToString());
 			const TSharedPtr<FJsonObject> Schema =
 				UE::ToolsetRegistry::Internal::JsonStringToJsonObject(Entry->JsonSchema);
 			const TArray<TSharedPtr<FJsonValue>>* CatalogTools = nullptr;
@@ -390,11 +390,9 @@ void FManifestBakerSpec::Define()
 				CatalogTools->Num(), Entry->Tools.Num());
 		});
 
-		It(TEXT("drops toolset entries with no surviving tools"), [this]()
+		It(TEXT("empties Tools when only AICallable-only tools were present"), [this]()
 		{
 			if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
-			// Synthesise an entry with only an AICallable-only tool to prove the entry-level
-			// drop path runs. Re-using the fixture's DocumentedTool entry is enough.
 			FToolsetManifestEntry* Source = Manifest->Toolsets.Find(TestToolsetKey);
 			if (!Source) { AddError(TEXT("Fixture entry missing")); return; }
 			FToolsetManifestEntry AICallableOnly = *Source;
@@ -403,12 +401,9 @@ void FManifestBakerSpec::Define()
 			{
 				AICallableOnly.Tools.Add(FName("DocumentedTool"), *DocTool);
 			}
-			const FName SyntheticKey(TEXT("Synthetic.AICallableOnlyToolset"));
-			Manifest->Toolsets.Add(SyntheticKey, MoveTemp(AICallableOnly));
 
-			FilterManifestToRuntimeCallable(Manifest.Get());
-			TestFalse(TEXT("Synthetic entry dropped"),
-				Manifest->Toolsets.Contains(SyntheticKey));
+			UE::ToolsetRegistry::FilterEntryToRuntimeCallable(AICallableOnly, TEXT("Synthetic.AICallableOnlyToolset"));
+			TestTrue(TEXT("Tools ended up empty"), AICallableOnly.Tools.IsEmpty());
 		});
 	});
 

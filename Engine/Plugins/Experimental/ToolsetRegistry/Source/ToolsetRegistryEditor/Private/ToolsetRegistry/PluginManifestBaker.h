@@ -32,18 +32,6 @@ namespace UE::ToolsetRegistry
 
 	/// Bakes (or returns cached) per-plugin manifest
 	UToolsetRegistryManifest* GetOrBakeManifestForPlugin(FName PluginName);
-
-
-	/// Strips non-runtime-callable tools from a single entry and rebuilds the entry's catalog
-	/// JSON ("tools" array) to match. The TMap key passed as ToolsetName is the qualified
-	/// "QualifierName.ClassName" produced by FFunctionLibraryToolset::GetToolsetClassName;
-	/// it's needed because per-tool catalog names are "ToolsetName.FunctionShortName" while
-	/// the Tools-map key is the bare UFunction FName.
-	void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName);
-
-	/// Walks every entry in Manifest, applies FilterEntryToRuntimeCallable, and drops entries
-	/// that end up with no surviving tools.
-	void FilterManifestToRuntimeCallable(TNotNull<UToolsetRegistryManifest*> Manifest);
 }
 
 #endif // WITH_EDITOR

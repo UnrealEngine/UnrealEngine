@@ -2,18 +2,14 @@
 
 #include "ToolsetRegistry/PluginManifestBaker.h"
 
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 #include "Interfaces/IPluginManager.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
-#include "UObject/FieldIterator.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
-#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
@@ -113,67 +109,6 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 	}
 
 	return Manifest;
-}
-
-void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName)
-{
-	TSet<FString> SurvivingFullNames;
-	for (auto It = Entry.Tools.CreateIterator(); It; ++It)
-	{
-		if (!It->Value.bRuntimeCallable)
-		{
-			It.RemoveCurrent();
-			continue;
-		}
-		SurvivingFullNames.Add(
-			FString::Printf(TEXT("%s.%s"), *ToolsetName, *It->Key.ToString()));
-	}
-
-	if (!ensureMsgf(!Entry.JsonSchema.IsEmpty(),
-		TEXT("Entry for toolset '%s' has empty JsonSchema; skipping schema rewrite"),
-		*ToolsetName))
-	{
-		return;
-	}
-
-	const TSharedPtr<FJsonObject> SchemaObject = Internal::JsonStringToJsonObject(Entry.JsonSchema);
-	const TArray<TSharedPtr<FJsonValue>>* CatalogTools = nullptr;
-	if (!ensureMsgf(SchemaObject.IsValid() &&
-			SchemaObject->TryGetArrayField(TEXT("tools"), CatalogTools),
-		TEXT("Entry for toolset '%s' has malformed JsonSchema (missing 'tools' array); skipping schema rewrite"),
-		*ToolsetName))
-	{
-		return;
-	}
-
-	TArray<TSharedPtr<FJsonValue>> Filtered;
-	Filtered.Reserve(SurvivingFullNames.Num());
-	for (const TSharedPtr<FJsonValue>& ToolValue : *CatalogTools)
-	{
-		const TSharedPtr<FJsonObject>* ToolObject = nullptr;
-		FString CatalogName;
-		if (ToolValue.IsValid() &&
-			ToolValue->TryGetObject(ToolObject) &&
-			(*ToolObject)->TryGetStringField(TEXT("name"), CatalogName) &&
-			SurvivingFullNames.Contains(CatalogName))
-		{
-			Filtered.Add(ToolValue);
-		}
-	}
-	SchemaObject->SetArrayField(TEXT("tools"), Filtered);
-	Entry.JsonSchema = Internal::JsonToString(SchemaObject.ToSharedRef());
-}
-
-void FilterManifestToRuntimeCallable(TNotNull<UToolsetRegistryManifest*> Manifest)
-{
-	for (auto It = Manifest->Toolsets.CreateIterator(); It; ++It)
-	{
-		FilterEntryToRuntimeCallable(It->Value, It->Key.ToString());
-		if (It->Value.Tools.IsEmpty())
-		{
-			It.RemoveCurrent();
-		}
-	}
 }
 
 } // namespace UE::ToolsetRegistry

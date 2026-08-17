@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/NotNull.h"
+#include "Misc/Optional.h"
 #include "UObject/Object.h"
 
 #include "ToolsetRegistry/ToolAccessMode.h"
@@ -78,4 +80,19 @@ namespace UE::ToolsetRegistry
 {
 	/// Returns whether ParamName on OwningFunction is allowed to receive null at dispatch.
 	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
+
+	TOOLSETREGISTRY_API FName GetOwningPluginName(const UPackage* Package);
+
+	/// Returns the enabled-plugin name that owns ToolsetClass's /Script/ module, or NAME_None
+	/// if the class is not in a /Script/ package or no enabled plugin owns the module.
+	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass);
+
+	/// NullOpt if the class's plugin, its baked manifest, or its manifest entry can't be
+	/// resolved, or if the resolved entry has no Tools. Loaded entries are therefore
+	/// guaranteed non-empty.
+	TOptional<FToolsetManifestEntry> TryLoadManifestEntryForClass(TNotNull<UClass*> ToolsetClass);
+
+	/// Removes tools without bRuntimeCallable from Entry and rewrites its catalog JSON to
+	/// match. ToolsetName is the qualified "QualifierName.ClassName" the catalog uses.
+	TOOLSETREGISTRY_API void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName);
 }

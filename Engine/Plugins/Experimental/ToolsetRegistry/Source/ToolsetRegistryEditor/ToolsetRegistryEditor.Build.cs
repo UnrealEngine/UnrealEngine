@@ -13,6 +13,8 @@ public class ToolsetRegistryEditor : ModuleRules
 
 		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
 
+		PrivateDefinitions.Add(Target.Configuration == UnrealTargetConfiguration.Shipping ? "WITH_TOOLSET_SEED_AUTOCREATE=0" : "WITH_TOOLSET_SEED_AUTOCREATE=1");
+
 
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private"));
 

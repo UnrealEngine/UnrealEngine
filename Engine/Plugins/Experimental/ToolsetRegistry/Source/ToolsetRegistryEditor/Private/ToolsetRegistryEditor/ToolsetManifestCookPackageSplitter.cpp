@@ -3,8 +3,6 @@
 #if WITH_EDITOR
 
 #include "CookPackageSplitter.h"
-#include "Interfaces/IPluginManager.h"
-#include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
 #include "ToolsetRegistry/Module.h"
@@ -12,19 +10,6 @@
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetManifestSeed.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
-
-namespace UE::ToolsetRegistry::Private
-{
-	static FName GetOwningPluginName(const UPackage* OwnerPackage)
-	{
-		if (!OwnerPackage)
-		{
-			return NAME_None;
-		}
-		FString MountPoint = FPackageName::GetPackageMountPoint(OwnerPackage->GetName()).ToString();
-		return MountPoint.IsEmpty() ? NAME_None : FName(*MountPoint);
-	}
-}
 
 /**
  * Splits UToolsetManifestSeed assets to emit a UToolsetRegistryManifest at cook time.
@@ -59,8 +44,8 @@ public:
 		// source content mounted.
 		Manifest.bCookSaveGeneratorPackage = true;
 
-		const FName PluginName = UE::ToolsetRegistry::Private::GetOwningPluginName(OwnerPackage);
-		if (PluginName.IsNone() || !IPluginManager::Get().FindPlugin(PluginName.ToString()).IsValid())
+		const FName PluginName = UE::ToolsetRegistry::GetOwningPluginName(OwnerPackage);
+		if (PluginName.IsNone())
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
 				"ToolsetManifestSeed at %ls is not under a known plugin mount point; no manifest will be generated.",
@@ -84,9 +69,14 @@ public:
 			return false;
 		}
 
-		const FName PluginName = UE::ToolsetRegistry::Private::GetOwningPluginName(PopulateContext.GetOwnerPackage());
+		const FName PluginName = UE::ToolsetRegistry::GetOwningPluginName(PopulateContext.GetOwnerPackage());
 		if (PluginName.IsNone())
 		{
+			const UPackage* OwnerPackage = PopulateContext.GetOwnerPackage();
+			UE_LOGF(LogToolsetRegistry, Error,
+				"ToolsetManifestSeed at %ls is not under a known plugin mount point; "
+				"cannot populate cooked toolset manifest.",
+				OwnerPackage ? *OwnerPackage->GetName() : TEXT("<null>"));
 			return false;
 		}
 
@@ -94,7 +84,6 @@ public:
 		if (UToolsetRegistryManifest* CachedManifest = UE::ToolsetRegistry::GetOrBakeManifestForPlugin(PluginName))
 		{
 			Manifest = DuplicateObject<UToolsetRegistryManifest>(CachedManifest, TargetPackage, UE::ToolsetRegistry::GeneratedManifestName);
-			UE::ToolsetRegistry::FilterManifestToRuntimeCallable(Manifest);
 		}
 		else
 		{
@@ -108,9 +97,14 @@ public:
 				*PluginName.ToString());
 
 			Manifest = NewObject<UToolsetRegistryManifest>(
-				TargetPackage, UE::ToolsetRegistry::GeneratedManifestName, RF_Public | RF_Standalone);
+				TargetPackage, UE::ToolsetRegistry::GeneratedManifestName);
 			Manifest->PluginName = PluginName;
 		}
+
+		// Cooked runtime resolves this by external path (UToolsetRegistry::RegisterToolsetClass
+		// calls LoadObject with GetCookedManifestObjectPath), so the saved object needs RF_Public
+		// to be resolvable across packages and RF_Standalone to survive GC in the cook process.
+		Manifest->SetFlags(RF_Public | RF_Standalone);
 
 		PopulateContext.ReportObjectToMove(Manifest);
 		return true;

@@ -4,12 +4,15 @@
 #include "ToolsetRegistryEditor/Module.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "SourceControlHelpers.h"
 #include "UObject/ICookInfo.h"
@@ -28,6 +31,11 @@ namespace UE::ToolsetRegistry::Private
 {
 	static FDelegateHandle GModifyCookHandle;
 	static TSet<FName> GRuntimeEnabledPlugins;
+#if WITH_TOOLSET_SEED_AUTOCREATE
+	static TArray<FDelegateHandle> GDeferredAutoCreateHandles;
+
+	static void DoAutoCreateSeed(FName PluginName, const FString& SeedPackageName);
+#endif
 
 	static void OnEnableCookedRuntimeSupport(FName PluginName)
 	{
@@ -48,18 +56,60 @@ namespace UE::ToolsetRegistry::Private
 			return; // seed exists so we're done
 		}
 
+#if !WITH_TOOLSET_SEED_AUTOCREATE
+		UE_LOGF(LogToolsetRegistry, Error,
+			"Plugin '%ls' has cooked-runtime toolsets but no ToolsetManifestSeed at '%ls'. "
+			"Run a Development editor to create the seed, submit it, and rebuild.",
+			*PluginName.ToString(), *SeedPackageName);
+#else
 		if (IsRunningCommandlet() || !GIsEditor)
 		{
 			UE_LOGF(LogToolsetRegistry, Error,
 				"Plugin '%ls' has cooked-runtime toolsets but no ToolsetManifestSeed at '%ls'. "
-				"Cooked builds will fail to register the plugin's toolsets. Open the editor "
-				"interactively on a developer machine; ToolsetRegistryEditor will auto-create "
-				"the missing seed (unsaved) so it can be saved and committed.",
+				"Open the editor interactively on a developer machine; ToolsetRegistryEditor will "
+				"create the seed, save it to disk, and open it for add in source control.",
 				*PluginName.ToString(), *SeedPackageName);
 			return;
 		}
 
-		//we're in an interactive editor, so just make the seed for the user and notify them of it
+		if (IsEngineStartupModuleLoadingComplete())
+		{
+			DoAutoCreateSeed(PluginName, SeedPackageName);
+		}
+		else
+		{
+			FDelegateHandle Handle = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([PluginName, SeedPackageName]() { DoAutoCreateSeed(PluginName, SeedPackageName); });
+			GDeferredAutoCreateHandles.Add(Handle);
+		}
+#endif
+	}
+
+#if WITH_TOOLSET_SEED_AUTOCREATE
+	static void DoAutoCreateSeed(FName PluginName, const FString& SeedPackageName)
+	{
+		// Re-check existence: the OnEnableCookedRuntimeSupport gate ran at plugin StartupModule,
+		// before all mounts and the asset registry scan are guaranteed complete. Skipping this
+		// would clobber a committed seed with an empty one.
+		if (FPackageName::DoesPackageExist(SeedPackageName))
+		{
+			return;
+		}
+
+		// Resolve the filename before mutating any in-memory state: plugins with no Content
+		// directory have no mount point, and LongPackageNameToFilename fatal-logs in that case.
+		FString FilePath;
+		if (!FPackageName::TryConvertLongPackageNameToFilename(
+			SeedPackageName, FilePath, FPackageName::GetAssetPackageExtension()))
+		{
+			UE_LOGF(LogToolsetRegistry, Error,
+				"Plugin '%ls' opted into cooked-runtime toolsets but has no mounted content root "
+				"(is the plugin missing a Content directory?). Cannot auto-create ToolsetManifestSeed "
+				"at '%ls'. Add a Content directory to the plugin, or drop the "
+				"EnableCookedRuntimeSupport call.",
+				*PluginName.ToString(), *SeedPackageName);
+			return;
+		}
+
 		UPackage* Package = CreatePackage(*SeedPackageName);
 		if (!Package)
 		{
@@ -75,12 +125,34 @@ namespace UE::ToolsetRegistry::Private
 		FAssetRegistryModule::AssetCreated(Seed);
 		Package->MarkPackageDirty();
 
-		const FString FilePath = FPackageName::LongPackageNameToFilename(
-			SeedPackageName, FPackageName::GetAssetPackageExtension());
-
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-		const bool bSaved = UPackage::SavePackage(Package, Seed, *FilePath, SaveArgs);
+
+		// In non-shipping, punch through Valkyrie's writable-folder sandbox for our seed only,
+		// scoped to this SavePackage call.
+		bool bSaved = false;
+		{
+			const TSharedRef<bool> bPolicyActive = MakeShared<bool>(true);
+			FCoreUObjectDelegates::FIsPackageOKToSaveDelegate PreviousIsPackageOKToSaveDelegate = FCoreUObjectDelegates::IsPackageOKToSaveDelegate;
+			FCoreUObjectDelegates::IsPackageOKToSaveDelegate.BindLambda([SeedPackageName, PreviousIsPackageOKToSaveDelegate, PolicyActiveWeak = TWeakPtr<bool>(bPolicyActive)](UPackage* InPackage, const FString& InFilename, FOutputDevice* Error) -> bool
+				{
+					if (PolicyActiveWeak.IsValid() && InPackage && InPackage->GetName() == SeedPackageName)
+					{
+						return true;
+					}
+					return PreviousIsPackageOKToSaveDelegate.IsBound() ? PreviousIsPackageOKToSaveDelegate.Execute(InPackage, InFilename, Error) : true;
+				});
+			const FDelegateHandle OurBindingHandle = FCoreUObjectDelegates::IsPackageOKToSaveDelegate.GetHandle();
+			ON_SCOPE_EXIT
+			{
+				if (FCoreUObjectDelegates::IsPackageOKToSaveDelegate.GetHandle() == OurBindingHandle)
+				{
+					FCoreUObjectDelegates::IsPackageOKToSaveDelegate = PreviousIsPackageOKToSaveDelegate;
+				}
+			};
+
+			bSaved = UPackage::SavePackage(Package, Seed, *FilePath, SaveArgs);
+		}
 		if (!bSaved)
 		{
 			UE_LOGF(LogToolsetRegistry, Error,
@@ -125,6 +197,7 @@ namespace UE::ToolsetRegistry::Private
 
 		UE_LOGF(LogToolsetRegistry, Warning, "%ls", *Message.ToString());
 	}
+#endif
 }
 
 
@@ -186,6 +259,14 @@ namespace UE::ToolsetRegistry::Private
 {
 	UE::Cook::FDelegates::ModifyCook.Remove(UE::ToolsetRegistry::Private::GModifyCookHandle);
 	UE::ToolsetRegistry::Private::GModifyCookHandle.Reset();
+
+#if WITH_TOOLSET_SEED_AUTOCREATE
+	for (const FDelegateHandle& Handle : UE::ToolsetRegistry::Private::GDeferredAutoCreateHandles)
+	{
+		FCoreDelegates::OnFEngineLoopInitComplete.Remove(Handle);
+	}
+	UE::ToolsetRegistry::Private::GDeferredAutoCreateHandles.Empty();
+#endif
 
 	UE::ToolsetRegistry::SetEnableCookedRuntimeSupportCallback({});
 }

@@ -4,7 +4,6 @@
 
 #include "Async/Future.h"
 #include "Interfaces/IPluginManager.h"
-#include "Misc/PackageName.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
@@ -90,42 +89,42 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		return;
 	}
 
-	// Editor: bake the entry live from the class's UFunction metadata.
+  #if UE_BUILD_SHIPPING
+	// Editor built in Shipping: UHT strips some UFunction metadata for game-tree modules
+	// in this configuration, so live-baking is unreliable. Prefer the pre-baked manifest.
+	if (TOptional<FToolsetManifestEntry> Loaded = UE::ToolsetRegistry::TryLoadManifestEntryForClass(InToolsetClass.Get()))
+	{
+		Entry = MoveTemp(*Loaded);
+	}
+	else
+	{
+		// Fall back to live-baking whenever the manifest lookup misses (plugin didn't opt in via EnableCookedRuntimeSupport)
+		// Engine-plugin metadata survives UHT stripping so the fallback is full-fidelity there; game-plugin metadata may be partial
+		const FName OwningPluginName = UE::ToolsetRegistry::GetOwningPluginNameForClass(InToolsetClass.Get());
+		const TSharedPtr<IPlugin> OwningPlugin = OwningPluginName.IsNone() ? nullptr : IPluginManager::Get().FindPlugin(OwningPluginName.ToString());
+		if (OwningPlugin.IsValid() && OwningPlugin->GetLoadedFrom() == EPluginLoadedFrom::Project)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning, "Toolset %ls registered in a shipping build without baked information. See UToolsetRegistry::EnableCookedRuntimeSupport", *ToolsetName);
+		}
+		Entry = BakeEntryForToolsetClass(InToolsetClass);
+	}
+  #else
+	// Editor built in Dev/Test: full UFunction metadata is available, bake the entry live.
 	Entry = BakeEntryForToolsetClass(InToolsetClass);
+  #endif
 #else
-	// Cooked: UFunction metadata is stripped, so look up the pre-baked entry from the
-	// UToolsetRegistryManifest that ships under the owning plugin's content dir.
+	// Cooked non-editor: UFunction metadata is stripped, use the pre-baked manifest.
 	const FString PackageName = InToolsetClass->GetPackage()->GetName();
-	static const FString ScriptPrefix(TEXT("/Script/"));
-	if (!PackageName.StartsWith(ScriptPrefix))
+	const FName PluginName = UE::ToolsetRegistry::GetOwningPluginNameForClass(InToolsetClass.Get());
+	if (PluginName.IsNone())
 	{
 		UE_LOGF(LogToolsetRegistry, Warning,
-			"Cannot register Toolset %ls: class package %ls is not a /Script/ module",
+			"Cannot register Toolset %ls: %ls is not owned by any /Script/ module in an enabled plugin",
 			*ToolsetName, *PackageName);
 		return;
 	}
-	const FName ModuleName(*PackageName.RightChop(ScriptPrefix.Len()));
-	TSharedPtr<IPlugin> Plugin;
-	for (const TSharedRef<IPlugin>& Candidate : IPluginManager::Get().GetEnabledPlugins())
-	{
-		if (Candidate->GetDescriptor().Modules.ContainsByPredicate(
-			[ModuleName](const FModuleDescriptor& Module) { return Module.Name == ModuleName; }))
-		{
-			Plugin = Candidate;
-			break;
-		}
-	}
-	if (!Plugin.IsValid())
-	{
-		UE_LOGF(LogToolsetRegistry, Warning,
-			"Cannot register Toolset %ls: module %ls is not owned by any plugin",
-			*ToolsetName, *ModuleName.ToString());
-		return;
-	}
-	const FString ManifestObjectPath =
-		UE::ToolsetRegistry::GetCookedManifestObjectPath(FName(*Plugin->GetName()));
-	UToolsetRegistryManifest* Manifest =
-		LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
+	const FString ManifestObjectPath = UE::ToolsetRegistry::GetCookedManifestObjectPath(PluginName);
+	UToolsetRegistryManifest* Manifest = LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
 	if (!Manifest)
 	{
 		UE_LOGF(LogToolsetRegistry, Warning,
@@ -145,6 +144,7 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 	// Copy: the manifest UAsset is shared and may be re-consulted (e.g. re-registration
 	// after unregister). Copies of FToolsetManifestEntry are cheap-ish and correct.
 	Entry = *EntryPtr;
+	UE::ToolsetRegistry::FilterEntryToRuntimeCallable(Entry, ToolsetName);
 #endif
 
 	if (Entry.Tools.IsEmpty())
@@ -289,25 +289,56 @@ namespace UE::ToolsetRegistry
 {
 	namespace
 	{
-		// Installed by ToolsetRegistryEditor's StartupModule; empty in cooked builds where
-		// the editor module never loads. EnableCookedRuntimeSupport fans through this.
 		TFunction<void(FName)>& GetEnableCookedRuntimeSupportCallback()
 		{
 			static TFunction<void(FName)> Callback;
 			return Callback;
 		}
+
+#if WITH_EDITOR
+		// Plugins that opted in before the editor module installed its callback. Drained on callback install.
+		TSet<FName>& GetPendingRuntimeEnabledPlugins()
+		{
+			static TSet<FName> Pending;
+			return Pending;
+		}
+#endif
 	}
 
 	void SetEnableCookedRuntimeSupportCallback(TFunction<void(FName)> Callback)
 	{
-		GetEnableCookedRuntimeSupportCallback() = MoveTemp(Callback);
+		TFunction<void(FName)>& Slot = GetEnableCookedRuntimeSupportCallback();
+		Slot = MoveTemp(Callback);
+#if WITH_EDITOR
+		if (!Slot)
+		{
+			return;
+		}
+		// Drain to locals: the callback can load modules that call EnableCookedRuntimeSupport
+		// re-entrantly, so we can't iterate the static set nor rely on Slot staying alive.
+		TSet<FName> ToReplay = MoveTemp(GetPendingRuntimeEnabledPlugins());
+		TFunction<void(FName)> LocalCallback = Slot;
+		for (const FName& PluginName : ToReplay)
+		{
+			LocalCallback(PluginName);
+		}
+#endif
 	}
 }
 
 void UToolsetRegistry::EnableCookedRuntimeSupport(FName PluginName)
 {
-	if (const TFunction<void(FName)>& Callback = UE::ToolsetRegistry::GetEnableCookedRuntimeSupportCallback())
+	// Copy the slot before invoking: the callback can load modules whose StartupModules
+	// reassign the slot, which would destroy the TFunction we're mid-invocation of.
+	TFunction<void(FName)> LocalCallback = UE::ToolsetRegistry::GetEnableCookedRuntimeSupportCallback();
+	if (LocalCallback)
 	{
-		Callback(PluginName);
+		LocalCallback(PluginName);
 	}
+#if WITH_EDITOR
+	else
+	{
+		UE::ToolsetRegistry::GetPendingRuntimeEnabledPlugins().Add(PluginName);
+	}
+#endif
 }
