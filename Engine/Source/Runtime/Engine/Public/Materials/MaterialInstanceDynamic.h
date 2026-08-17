@@ -19,6 +19,8 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	ENGINE_API virtual void UpdateCachedData() override;
 #endif
 
+	virtual ENGINE_API void PostInitProperties() override;
+
 	/** Set a MID scalar (float) parameter value */
 	UFUNCTION(BlueprintCallable, meta=(Keywords = "SetFloatParameterValue"), Category="Rendering|Material")
 	ENGINE_API void SetScalarParameterValue(FName ParameterName, float Value);

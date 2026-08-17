@@ -27,6 +27,12 @@ void UMaterialInstanceConstant::FinishDestroy()
 	Super::FinishDestroy();
 }
 
+void UMaterialInstanceConstant::PostInitProperties()
+{
+	Super::PostInitProperties();
+	InitializeRenderProxy();
+}
+
 void UMaterialInstanceConstant::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Materials);
