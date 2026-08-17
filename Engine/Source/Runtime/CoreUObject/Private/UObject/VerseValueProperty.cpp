@@ -76,7 +76,7 @@ void FVRestValueProperty::Serialize(FArchive& Ar)
 	Verse::VCell* ScratchType = nullptr;
 	if (Type)
 	{
-		ScratchType = &Type.Get().StaticCast<Verse::VType>();
+		ScratchType = &Type.Follow().StaticCast<Verse::VType>();
 	}
 
 	Ar << ScratchType;
