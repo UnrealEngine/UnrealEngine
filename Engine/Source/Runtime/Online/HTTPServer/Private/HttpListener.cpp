@@ -48,17 +48,6 @@ bool FHttpListener::StartListening()
 		return false;
 	}
 
-	FUniqueSocket NewSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpListenerSocket"));
-	if (!NewSocket)
-	{
-		UE_LOGF(LogHttpListener, Error, 
-			"HttpListener - Unable to allocate stream socket");
-		return false;
-	}
-
-	NewSocket->SetNonBlocking(true);
-
-	// Bind to config-driven address
 	TSharedRef<FInternetAddr> BindAddress = SocketSubsystem->CreateInternetAddr();
 	Config = FHttpServerConfig::GetListenerConfig(ListenPort);
 	if (0 == Config.BindAddress.Compare(TEXT("any"), ESearchCase::IgnoreCase))
@@ -90,6 +79,17 @@ bool FHttpListener::StartListening()
 		return false;
 	}
 	BindAddress->SetPort(ListenPort);
+
+	FUniqueSocket NewSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpListenerSocket"),
+		BindAddress->GetProtocolType());
+	if (!NewSocket)
+	{
+		UE_LOGF(LogHttpListener, Error,
+			"HttpListener - Unable to allocate stream socket");
+		return false;
+	}
+
+	NewSocket->SetNonBlocking(true);
 
 	if (Config.bReuseAddressAndPort)
 	{
