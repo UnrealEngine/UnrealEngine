@@ -2,10 +2,14 @@
 
 #include "Widgets/Composite/STedsCompositeHierarchyViewer.h"
 
+#include "DataStorage/Features.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "HAL/IConsoleManager.h"
 #include "Styling/AppStyle.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsRowMergeNode.h"
+#include "TedsTableViewerColumn.h"
 #include "QueryStack/HierarchyAncestorsNode.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/STedsFilterBar.h"
@@ -216,6 +220,8 @@ namespace UE::Editor::DataStorage
 			.ShowHiddenRows(HierarchyViewerArgs._ShowHiddenRows)
 			.AllowDragToScroll(HierarchyViewerArgs._AllowDragToScroll)
 			.OnModelChanged(InArgs._OnModelChanged);
+
+		AddDebugRowHandleColumnIfEnabled();
 
 		ContentWidget->AddSlot()
 		[
@@ -428,6 +434,31 @@ namespace UE::Editor::DataStorage
 					QueryStack::FRowMergeNode::EMergeApproach::Repeating);
 			}
 		}
+	}
+
+	void STedsCompositeHierarchyViewer::AddDebugRowHandleColumnIfEnabled()
+	{
+		const IConsoleVariable* ShowRowHandlesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.ShowTedsOutlinerRowHandles"));
+		if (!ShowRowHandlesCVar || !ShowRowHandlesCVar->GetBool())
+		{
+			return;
+		}
+
+		IUiProvider* DataStorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		if (!DataStorageUi)
+		{
+			return;
+		}
+
+		auto AssignRowHandleWidget = [this](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>) -> bool
+		{
+			AddCustomRowWidget(MakeShared<FTedsTableViewerColumn>(TEXT("Row Handle"), WidgetConstructor));
+			return false;
+		};
+
+		DataStorageUi->CreateWidgetConstructors(
+			DataStorageUi->FindPurpose(IUiProvider::FPurposeInfo("General", "Cell", "RowHandle").GeneratePurposeID()),
+			FMetaDataView(), AssignRowHandleWidget);
 	}
 
 	TSharedRef<SWidget> STedsCompositeHierarchyViewer::GetSettingsButtonContent()

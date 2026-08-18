@@ -199,6 +199,9 @@ namespace UE::Editor::DataStorage
 	private:
 		void AddFilteredParentRowsToQueryStack(TSharedPtr<QueryStack::IRowNode>* QueryStack, const TSharedPtr<IHierarchyViewerDataInterface>& HierarchyInterface);
 
+		// Adds a debug column showing the row handle of each item, gated behind the TEDS.UI.ShowTedsOutlinerRowHandles cvar
+		void AddDebugRowHandleColumnIfEnabled();
+
 		// Build a menu of Toggle Buttons from the ShowOptions objects
 		TSharedRef<SWidget> GetSettingsButtonContent();
 		
