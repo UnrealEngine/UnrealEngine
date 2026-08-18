@@ -9,6 +9,7 @@
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerBlueprintLibrary.h"
+#include "AudioThread.h"
 #include "Containers/Ticker.h"
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "IAudioParameterInterfaceRegistry.h"
@@ -16,6 +17,7 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Internationalization/Text.h"
+#include "MetaSoundParameterOverrides.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAudioFormats.h"
@@ -351,6 +353,21 @@ namespace Metasound
 			}
 
 			return Params;
+		}
+
+		static bool LookUpRuntimeInputParamType(
+			const Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput>& InInputMap,
+			FName InInputName,
+			EAudioParameterType& OutParamType)
+		{
+			const UMetaSoundSource::FRuntimeInput* Input = InInputMap.Find(InInputName);
+			if (Input == nullptr)
+			{
+				return false;
+			}
+
+			OutParamType = Input->DefaultParameter.ParamType;
+			return true;
 		}
 
 	} // namespace SourcePrivate
@@ -1721,9 +1738,20 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 		TArray<FName> ValidParameters;
 		for (const TPair<FVertexName, FRuntimeInput>& Pair : InInputMap)
 		{
-			if (Pair.Value.bIsTransmittable && (Pair.Value.AccessType == EMetasoundFrontendVertexAccessType::Reference))
+			if (!Pair.Value.bIsTransmittable || Pair.Value.AccessType != EMetasoundFrontendVertexAccessType::Reference)
 			{
-				ValidParameters.Add(Pair.Value.Name);
+				continue;
+			}
+
+			ValidParameters.Add(Pair.Value.Name);
+
+			// An overridden default has to be forwarded explicitly, because the generator is built from this
+			// array and not from the input map. Authored defaults reach the graph by being baked into it;
+			// preset inflation is the only path that reads an overridden DefaultParameter straight off the
+			// map, and only for the inputs its template already flags.
+			if (Pair.Value.bIsOverridden && FAudioParameter::FindParam(InParams.DefaultParams, Pair.Value.Name) == nullptr)
+			{
+				InParams.DefaultParams.Add(Pair.Value.DefaultParameter);
 			}
 		}
 
@@ -1759,12 +1787,25 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 		// stored there will not be used. The necessary proxies in the ParametersToInit 
 		// will be created and used instead. 
 		constexpr bool bCreateUObjectProxiesInRuntimeInputMap = false; 
+
+		// This is the only runtime input map built off the game thread, so it is also the only place the
+		// override store is read from the audio thread.
 		return CreateParameterTransmitterInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap, UMetaSoundSettings::GetPageOrder()), InParams);
 	}
 	else
 	{
 		return CreateParameterTransmitterInternal(RuntimeInputData.InputMap, InParams);
 	}
+}
+
+bool UMetaSoundSource::TryGetRuntimeInputType(FName InInputName, EAudioParameterType& OutParamType) const
+{
+	if (!RuntimeInputData.bIsValid.load())
+	{
+		return false;
+	}
+
+	return Metasound::SourcePrivate::LookUpRuntimeInputParamType(RuntimeInputData.InputMap, InInputName, OutParamType);
 }
 
 Metasound::FOperatorSettings UMetaSoundSource::GetOperatorSettings(Metasound::FSampleRate InDeviceSampleRate) const
@@ -2033,7 +2074,12 @@ TSharedPtr<Metasound::DynamicGraph::FDynamicOperatorTransactor> UMetaSoundSource
 	return DynamicTransactor;
 }
 
-UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder)
+UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(
+	const Metasound::Frontend::IDataTypeRegistry& Registry,
+	const FMetasoundFrontendClassInput& Input,
+	bool bCreateUObjectProxies,
+	TArrayView<const FGuid> InPageOrder,
+	const TMap<FName, FString>& InRawOverrides) const
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -2058,7 +2104,7 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metas
 		, bCreateUObjectProxies
 	);
 
-	return FRuntimeInput
+	FRuntimeInput RuntimeInput
 	{
 		  Input.Name
 		, Input.TypeName
@@ -2069,9 +2115,51 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metas
 		, bIsPaged
 #endif // #if WITH_EDITORONLY_DATA
 	};
+
+	const FString* RawOverride = InRawOverrides.Find(Input.Name);
+	if (RawOverride == nullptr)
+	{
+		return RuntimeInput;
+	}
+
+	// Only a transmittable Reference input can carry an override through to playback
+	if (!bIsTransmittable || Input.AccessType != EMetasoundFrontendVertexAccessType::Reference)
+	{
+		UE_LOGF(LogMetaSound, Warning, "MetaSound parameter override skipped (%ls.%ls=%ls): graph input is not transmittable at runtime",
+			*GetOwningAssetName(), *Input.Name.ToString(), **RawOverride);
+		return RuntimeInput;
+	}
+
+	FString ResolveError;
+	FAudioParameter ResolvedOverride;
+	if (!UMetaSoundParameterOverrides::TryResolveOverrideValue(Input.Name, *RawOverride, DefaultParameter.ParamType, ResolvedOverride, ResolveError))
+	{
+		UE_LOGF(LogMetaSound, Warning, "MetaSound parameter override skipped (%ls.%ls=%ls): %ls",
+			*GetOwningAssetName(), *Input.Name.ToString(), **RawOverride, *ResolveError);
+		return RuntimeInput;
+	}
+
+	RuntimeInput.DefaultParameter = MoveTemp(ResolvedOverride);
+	RuntimeInput.bIsOverridden = true;
+	return RuntimeInput;
 }
 
-Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const
+Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(
+	bool bCreateUObjectProxies,
+	TArrayView<const FGuid> InPageOrder) const
+{
+	// Empty for any asset with nothing recorded, which is virtually all of them, and an empty map builds the
+	// authored defaults.
+	TMap<FName, FString> RawOverrides;
+	GetRawParameterOverrides(RawOverrides);
+
+	return CreateRuntimeInputMap(bCreateUObjectProxies, InPageOrder, RawOverrides);
+}
+
+Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(
+	bool bCreateUObjectProxies,
+	TArrayView<const FGuid> InPageOrder,
+	const TMap<FName, FString>& InRawOverrides) const
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -2108,7 +2196,7 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 	{
 		if (!PrivateInputs.Contains(Input.Name))
 		{
-			PublicInputs.Add(Input.Name, CreateRuntimeInput(DataTypeRegistry, Input, bCreateUObjectProxies, InPageOrder));
+			PublicInputs.Add(Input.Name, CreateRuntimeInput(DataTypeRegistry, Input, bCreateUObjectProxies, InPageOrder, InRawOverrides));
 		}
 	}
 
@@ -2119,6 +2207,53 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 	PublicInputs.Add(ParameterPackInput.Name, FRuntimeInput{ParameterPackInput.Name, ParameterPackInput.TypeName, ParameterPackInput.AccessType, ParameterPackDefaultParameter, true /* bIsTransmittable */});
 	
 	return PublicInputs;
+}
+
+void UMetaSoundSource::GetRawParameterOverrides(TMap<FName, FString>& OutRaw) const
+{
+	const UMetaSoundBuilderSubsystem* BuilderSubsystem = UMetaSoundBuilderSubsystem::Get();
+	const UMetaSoundParameterOverrides* OverrideStore = BuilderSubsystem ? BuilderSubsystem->GetParameterOverrides() : nullptr;
+	if (OverrideStore == nullptr || !OverrideStore->HasAnyOverrides())
+	{
+		OutRaw.Reset();
+		return;
+	}
+
+	OverrideStore->GetRawOverridesForSource(GetFName(), OutRaw);
+}
+
+void UMetaSoundSource::RebuildRuntimeInputMap(const TMap<FName, FString>& InRawOverrides)
+{
+	using namespace Metasound;
+
+	check(IsInGameThread());
+
+	if (!RuntimeInputData.bIsValid.load())
+	{
+		// Not registered yet. CacheRuntimeInputData will build the map, records included.
+		return;
+	}
+
+	// The page order comes from settings rather than from whatever registration was handed, matching how the
+	// builder already rebuilds a single input into this map.
+	constexpr bool bCreateUObjectProxies = true;
+	TSortedVertexNameMap<FRuntimeInput> Rebuilt = CreateRuntimeInputMap(bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder(), InRawOverrides);
+
+	// Published on the audio thread so a play starting concurrently reads either the whole old map or the
+	// whole new one, never a half-assigned one. Weak, because outside the editor this command is batched
+	// rather than run inline, so the source can be destroyed before it fires.
+	//
+	// Game-thread readers of InputMap (GetAllDefaultParameters, CalculateAutoSourceFormat) are NOT covered by
+	// this: they can be iterating while the assignment lands. Registration does not have that exposure
+	// because bIsValid is false until it completes.
+	TWeakObjectPtr<UMetaSoundSource> WeakSource(this);
+	FAudioThread::RunCommandOnAudioThread([WeakSource, Rebuilt = MoveTemp(Rebuilt)]() mutable
+	{
+		if (UMetaSoundSource* Source = WeakSource.Get())
+		{
+			Source->RuntimeInputData.InputMap = MoveTemp(Rebuilt);
+		}
+	});
 }
 
 void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder)

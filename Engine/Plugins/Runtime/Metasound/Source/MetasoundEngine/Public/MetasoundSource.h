@@ -124,6 +124,8 @@ public:
 		// True if the data / default value deviates from the default page (graph)
 		bool bIsPaged = false;
 #endif // #if WITH_EDITORONLY_DATA
+		// True when DefaultParameter holds a recorded parameter override rather than the authored default.
+		bool bIsOverridden = false;
 	};
 private:
 
@@ -428,6 +430,21 @@ public:
 	UE_INTERNAL
 	UE_API const UMetaSoundSource& FindFirstNoninflatableSource(Metasound::FMetasoundEnvironment& InOutEnvironment, TFunctionRef<void(const UMetaSoundSource&)> OnTraversal) const;
 
+	/**
+	 * Reports the declared parameter type of a graph input on this asset. False when the input does not
+	 * exist or the asset's runtime input data has not been cached yet.
+	 */
+	UE_INTERNAL
+	UE_API bool TryGetRuntimeInputType(FName InInputName, EAudioParameterType& OutParamType) const;
+
+	/**
+	 * Rebuilds this asset's runtime input map from InRawOverrides and publishes it to the audio thread.
+	 * Game thread. Call after the store's records change for this asset; a no-op before registration, which
+	 * builds the map itself. An empty map restores the authored defaults, which is how an override is undone.
+	 */
+	UE_INTERNAL
+	UE_API void RebuildRuntimeInputMap(const TMap<FName, FString>& InRawOverrides);
+
 private:
 	UE_API const UMetaSoundSource& FindFirstNoninflatableSourceInternal(TArray<FGuid>& OutHierarchy, TFunctionRef<void(const UMetaSoundSource&)> OnTraversal) const;
 	UE_API TSharedPtr<const Metasound::IGraph> FindFirstNoninflatableGraph(UMetaSoundSource::FAudioParameterCollector& InOutParameterCollector, Metasound::FMetasoundEnvironment& InOutEnvironment) const;
@@ -442,11 +459,29 @@ private:
 	UE_API void ForgetGenerator(ISoundGeneratorPtr Generator);
 
 	PRAGMA_DISABLE_INTERNAL_WARNINGS
-	static UE_API FRuntimeInput CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder);
-	UE_API Metasound::TSortedVertexNameMap<FRuntimeInput> CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const;
+	UE_API FRuntimeInput CreateRuntimeInput(
+		const Metasound::Frontend::IDataTypeRegistry& Registry,
+		const FMetasoundFrontendClassInput& Input,
+		bool bCreateUObjectProxies,
+		TArrayView<const FGuid> InPageOrder,
+		const TMap<FName, FString>& InRawOverrides) const;
+
+	// Builds from this asset's currently recorded overrides.
+	UE_API Metasound::TSortedVertexNameMap<FRuntimeInput> CreateRuntimeInputMap(
+		bool bCreateUObjectProxies,
+		TArrayView<const FGuid> InPageOrder) const;
+
+	// Builds from records the caller already holds, so the republish path can look them up once and share
+	// them across every loaded source of that name instead of re-reading the store per source.
+	UE_API Metasound::TSortedVertexNameMap<FRuntimeInput> CreateRuntimeInputMap(
+		bool bCreateUObjectProxies,
+		TArrayView<const FGuid> InPageOrder,
+		const TMap<FName, FString>& InRawOverrides) const;
 	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	UE_API void CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder);
 	UE_API void InvalidateCachedRuntimeInputData();
+
+	UE_API void GetRawParameterOverrides(TMap<FName, FString>& OutRaw) const;
 
 	FRuntimeInputData RuntimeInputData;
 

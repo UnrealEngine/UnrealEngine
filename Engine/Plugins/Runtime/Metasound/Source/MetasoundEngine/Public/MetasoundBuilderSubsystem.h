@@ -28,6 +28,7 @@
 class FMetasoundAssetBase;
 class UAudioComponent;
 class UMetaSound;
+class UMetaSoundParameterOverrides;
 class UMetaSoundPatch;
 class UMetaSoundSource;
 
@@ -169,7 +170,16 @@ private:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMetaSoundBuilderBase>> NamedBuilders;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMetaSoundParameterOverrides> ParameterOverrides;
+
 public:	
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
+
+	UE_API UMetaSoundParameterOverrides* GetParameterOverrides();
+	UE_API const UMetaSoundParameterOverrides* GetParameterOverrides() const;
+
 	static UE_API UMetaSoundBuilderSubsystem* Get();
 	static UE_API UMetaSoundBuilderSubsystem& GetChecked();
 	static UE_API const UMetaSoundBuilderSubsystem* GetConst();
