@@ -92,9 +92,20 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 			for (const FModularTestUnresolvedPluginRef& Unresolved : RequestedPluginNames)
 			{
 				const bool bResolved = ConfigResults.ContainsByPredicate([&Unresolved](const FModularTestResolvedConfigResult& R) { return R.UnresolvedName == Unresolved; });
-				if (!bResolved)
+				if (bResolved)
 				{
-					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No TestConfig found for '%ls'. Check .uplugin.", *Unresolved.ToString());
+					continue;
+				}
+
+				// A resolver that drops a candidate without returning a result leaves no error to print; the recorded reason is the only account of why.
+				FString SkipReason;
+				if (UE::MTF::FindCompanionSkipReason(Unresolved.ToString(), SkipReason))
+				{
+					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No TestConfig found for '%ls': %ls", *Unresolved.ToString(), *SkipReason);
+				}
+				else
+				{
+					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No TestConfig found for '%ls': no resolver returned a result for it.", *Unresolved.ToString());
 				}
 			}
 

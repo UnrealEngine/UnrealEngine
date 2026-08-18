@@ -240,6 +240,7 @@ void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModula
 		const FString ResolvedName = LocalModularTestResolver::ResolvePluginName(Input, VersePathToNameMap);
 		if (ResolvedName.IsEmpty())
 		{
+			UE::MTF::RecordCompanionSkipReason(Input.ToString(), TEXT("does not resolve to a plugin name in this process"));
 			continue;
 		}
 
@@ -260,6 +261,9 @@ void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModula
 			Results.Add(MoveTemp(Result.GetValue()));
 			continue;
 		}
+
+		// This is the lowest-priority resolver in the waterfall, so a candidate reaching here has no TestConfig anywhere.
+		UE::MTF::RecordCompanionSkipReason(Input.ToString(), TEXT("has no TestConfig and is not a self-referential test companion"));
 	}
 
 	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
