@@ -27,14 +27,21 @@ class FSensitiveName;
 class FUObjectPacket;
 
 ////////////////////////////////////////////////////////////////////////////////
+inline consteval uint32 MakeMagic(const char (&Value)[4])
+{
+	return uint32(Value[0]) | (Value[1] << 8) | (Value[2] << 16);
+}
+
+enum { MagicSize = 3 };
+
 inline constexpr uint32 Magics[] = {
-	0xFEEDF00D, // [0] Header + stable names
-	0xABCD1234, // [1] Schemas
-	0xDADADAAA, // [2] Objects
-	0x99887766, // [3] Per-object slice marker
-	0xF0F1F2F3, // [4] Object map
-	0xDEFA17DE, // [5] Default instances
-	0xBA6BA6BA  // [6] Property bags
+	MakeMagic("nam"), // [0] Header + stable names
+	MakeMagic("sch"), // [1] Schemas
+	MakeMagic("obj"), // [2] Objects
+	MakeMagic("mrk"), // [3] Per-object slice marker
+	MakeMagic("map"), // [4] Object map
+	MakeMagic("def"), // [5] Default instances
+	MakeMagic("bag"), // [6] Property bags
 };
 
 
