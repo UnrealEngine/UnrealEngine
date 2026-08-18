@@ -45,6 +45,7 @@ struct FWaveInstance;
 class FSoundSource;
 class FViewportClient;
 class USoundSubmix;
+class USoundSubmixWithParentBase;
 class USoundWave;
 class UWorld;
 
@@ -199,8 +200,8 @@ namespace Audio
 		void RefreshComputedSubmixMuteSoloChain();
 		void ProcessExplicitlySoloedSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
 		void ProcessExplicitlySoloedMainSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
-		void AddImplicitSolosFromHierarchy(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
-		void CollectSubmixHierarchyNames(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutNames) const;
+		void AddImplicitSolosFromHierarchy(const TObjectPtr<USoundSubmixWithParentBase>& InSubmix, const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames);
+		void CollectSubmixHierarchyNames(const TObjectPtr<USoundSubmixWithParentBase>& InSubmix, const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutNames) const;
 
 		FDelegateHandle WorldRegisteredWithDeviceHandle;
 
