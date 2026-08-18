@@ -30,7 +30,7 @@ namespace uba
 	#endif
 		
 #if PLATFORM_WINDOWS
-	bool EnableManageVolumePrivilege(HANDLE token)
+	static bool EnableManageVolumePrivilege(HANDLE token)
 	{
 		TOKEN_PRIVILEGES privileges = {};
 		privileges.PrivilegeCount = 1;
@@ -42,7 +42,7 @@ namespace uba
 		return ::AdjustTokenPrivileges(token, FALSE, &privileges, 0, NULL, NULL) && ::GetLastError() == ERROR_SUCCESS;
 	}
 
-	bool EnableManageVolumePrivilege()
+	static bool EnableManageVolumePrivilege()
 	{
 		// SetFileValidData requires SeManageVolumePrivilege to be present and enabled.
 		// Cache the result since this is a process-wide token change and file creation is hot.
@@ -68,17 +68,6 @@ namespace uba
 		}
 
 		state.store(enabled ? 2 : 3, std::memory_order_release);
-		return enabled;
-	}
-
-	bool EnableThreadManageVolumePrivilege()
-	{
-		HANDLE token = NULL;
-		if (!::OpenThreadToken(::GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, TRUE, &token))
-			return false;
-
-		bool enabled = EnableManageVolumePrivilege(token);
-		::CloseHandle(token);
 		return enabled;
 	}
 
@@ -125,6 +114,13 @@ namespace uba
 		#endif
 		if (enableCompression)
 			flagsAndAttributes &= ~(FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
+
+		#if PLATFORM_WINDOWS
+		// SetFileValidData checks the security context captured when the file handle
+		// is opened, so enable the privilege before CreateFile. The helper caches its
+		// result; after the first eligible file this is only an atomic load.
+		bool canSetValidData = fileSize != 0 && (flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0 && EnableManageVolumePrivilege();
+		#endif
 
 
 		UBA_ASSERT(flagsAndAttributes != 0);
@@ -247,18 +243,11 @@ namespace uba
 					if (!SetEndOfFile(m_logger, realFileName, m_fileHandle, allocSize))
 						return false;
 
-					// This is an optimization. Non-elevated processes normally lack the privilege,
-					// in which case writes retain the existing, safe EOF-extension behavior.
-					if (EnableManageVolumePrivilege())
-					{
-						if (!::SetFileValidData(AsHANDLE(m_fileHandle), LONGLONG(allocSize)) && ::GetLastError() == ERROR_PRIVILEGE_NOT_HELD)
-						{
-							// An impersonating thread uses its thread token for the privilege check.
-							// Enable the privilege there and retry without adding token calls to the normal path.
-							if (EnableThreadManageVolumePrivilege())
-								::SetFileValidData(AsHANDLE(m_fileHandle), LONGLONG(allocSize));
-						}
-					}
+					// This is an optimization. Processes without the privilege retain the
+					// existing, safe EOF-extension behavior.
+					if (canSetValidData)
+						if (!::SetFileValidData(AsHANDLE(m_fileHandle), LONGLONG(allocSize)))
+							m_logger.Error(TC("SetFileValidData failed %s"), LastErrorToText().data);
 				}
 			}
 			#endif
@@ -320,6 +309,17 @@ namespace uba
 		ExtendedTimerScope ts(stats.writeFile);
 		if (!m_isWrite)
 			return m_logger.Error(TC("File %s is not opened for write"), m_fileName);
+
+		#if PLATFORM_WINDOWS
+		if ((m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0)
+		{
+			if (offset > m_size || dataLen > m_size - offset)
+				return m_logger.Error(TC("NoBuffering write is outside declared file size. Offset: %llu Size: %llu FileSize: %llu (%s)"), offset, dataLen, m_size, m_fileName);
+			if (lastWrite && dataLen != m_size - offset)
+				return m_logger.Error(TC("NoBuffering last write does not end at declared file size. Offset: %llu Size: %llu FileSize: %llu (%s)"), offset, dataLen, m_size, m_fileName);
+		}
+		#endif
+
 		stats.writeFile.bytes += dataLen;
 		return InternalWrite(data, dataLen, offset, lastWrite);
 	}
@@ -359,7 +359,7 @@ namespace uba
 			u64 writeLeft = dataLen;
 			u8* pos = (u8*)data;
 			u64 i = 0;
-			u8 tailBuffer[WriteUnit];
+			alignas(WriteUnit) u8 tailBuffer[WriteUnit] = {};
 
 			auto WaitAndCheckError = [&](u64 index)
 				{
@@ -449,6 +449,9 @@ namespace uba
 				ol[index].Offset = ToLow(writeOffset);
 				ol[index].OffsetHigh = ToHigh(writeOffset);
 				ev[index].Reset();
+
+				if (noBuffering && (((u64)pos | writeOffset | toActuallyWrite) & (WriteUnit - 1)) != 0)
+					return m_logger.Error(TC("NoBuffering write is not %llu-byte aligned. Buffer: 0x%llx Offset: %llu Size: %llu (%s)"), WriteUnit, (u64)pos, writeOffset, toActuallyWrite, m_fileName);
 
 				if (!::WriteFile(AsHANDLE(m_fileHandle), pos, u32(toActuallyWrite), NULL, ol + index))
 				{

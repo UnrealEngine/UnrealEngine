@@ -337,21 +337,29 @@ namespace uba
 		StringBuffer<> testFileName(testRootDir);
 		testFileName.Append(TCV("UbaTestFile"));
 
-		u64 left = 2*1024*1024;
+		constexpr u64 fileSize = 2*1024*1024 + 123;
+		u64 left = fileSize;
 
 		FileAccessor fileHandle(logger, testFileName.data);
-		CHECK_TRUEF(fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED, left), TC("Failed to create file for write"));
+		CHECK_TRUEF(fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, fileSize), TC("Failed to create file for write"));
 
-		constexpr u64 oddSize = 277872ull;
-		u8 buffer[oddSize];
+		constexpr u64 writeSize = 256*1024;
+		alignas(4096) u8 buffer[writeSize];
+		u64 offset = 0;
 
 		while (left)
 		{
-			u64 toWrite = Min(left, oddSize);
-			CHECK_TRUEF(fileHandle.Write(buffer, toWrite), TC("Failed to create file for write"));
+			u64 toWrite = Min(left, writeSize);
+			CHECK_TRUEF(fileHandle.Write(buffer, toWrite, offset, toWrite == left), TC("Failed to write file"));
+			offset += toWrite;
 			left -= toWrite;
 		}
 		CHECK_TRUE(fileHandle.Close());
+
+		FileAccessor readHandle(logger, testFileName.data);
+		CHECK_TRUE(readHandle.OpenMemoryRead());
+		CHECK_TRUE(readHandle.GetSize() == fileSize);
+		CHECK_TRUE(readHandle.Close());
 		return true;
 	}
 
