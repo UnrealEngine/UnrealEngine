@@ -71,6 +71,32 @@ static void ConvertGeometryScriptWriteLOD(const FGeometryScriptMeshWriteLOD& Wri
 	OutLODIndex = WriteLOD.LODIndex;
 }
 
+static FGeometryScriptCopyMeshToAssetOptionsV2 ConvertToCopyMeshToAssetOptionsV2(const FGeometryScriptCopyMeshToAssetOptions& Options)
+{
+	FGeometryScriptCopyMeshToAssetOptionsV2 OptionsV2;
+
+	OptionsV2.BuildSettings.bApplyBuildSettings = Options.bApplyBuildSettings;
+	OptionsV2.BuildSettings.bRecomputeNormals = Options.bEnableRecomputeNormals;
+	OptionsV2.BuildSettings.bRecomputeTangents = Options.bEnableRecomputeTangents;
+	OptionsV2.BuildSettings.bRemoveDegenerates = Options.bEnableRemoveDegenerates;
+
+	OptionsV2.BoneHierarchyMismatchHandling = Options.BoneHierarchyMismatchHandling;
+	OptionsV2.bUseOriginalVertexOrder = Options.bUseOriginalVertexOrder;
+	OptionsV2.bUseBuildScale = Options.bUseBuildScale;
+	OptionsV2.bReplaceMaterials = Options.bReplaceMaterials;
+	OptionsV2.NewMaterialUsage = Options.NewMaterialUsage;
+	OptionsV2.NewMaterials = Options.NewMaterials;
+	OptionsV2.NewMaterialSlotNames = Options.NewMaterialSlotNames;
+	OptionsV2.bCleanAssignedMaterials = Options.bCleanAssignedMaterials;
+	OptionsV2.GenerateLightmapUVs = Options.GenerateLightmapUVs;
+	OptionsV2.bApplyNaniteSettings = Options.bApplyNaniteSettings;
+	OptionsV2.NewNaniteSettings = Options.NewNaniteSettings;
+	OptionsV2.bEmitTransaction = Options.bEmitTransaction;
+	OptionsV2.bDeferMeshPostEditChange = Options.bDeferMeshPostEditChange;
+
+	return OptionsV2;
+}
+
 
 UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(
 	UStaticMesh* FromStaticMeshAsset, 
@@ -125,10 +151,10 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMes
 
 
 
-UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
+UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMeshV2(
 	UDynamicMesh* FromDynamicMesh,
 	UStaticMesh* ToStaticMeshAsset,
-	FGeometryScriptCopyMeshToAssetOptions Options,
+	FGeometryScriptCopyMeshToAssetOptionsV2 Options,
 	FGeometryScriptMeshWriteLOD TargetLOD,
 	EGeometryScriptOutcomePins& Outcome,
 	bool bUseSectionMaterials,
@@ -210,12 +236,15 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 		bShouldGenerateLightmapUVs = (Options.GenerateLightmapUVs == EGeometryScriptGenerateLightmapUVOptions::GenerateLightmapUVs);
 	}
 	
-	auto ConfigureBuildSettingsFromOptions = [bShouldGenerateLightmapUVs](FStaticMeshSourceModel& SourceModel, FGeometryScriptCopyMeshToAssetOptions& Options) -> FVector
+	auto ConfigureBuildSettingsFromOptions = [bShouldGenerateLightmapUVs](FStaticMeshSourceModel& SourceModel, FGeometryScriptCopyMeshToAssetOptionsV2& Options) -> FVector
 												{
 													FMeshBuildSettings& BuildSettings = SourceModel.BuildSettings;
-													BuildSettings.bRecomputeNormals  = Options.bEnableRecomputeNormals;
-													BuildSettings.bRecomputeTangents = Options.bEnableRecomputeTangents;
-													BuildSettings.bRemoveDegenerates = Options.bEnableRemoveDegenerates;
+													if (Options.BuildSettings.bApplyBuildSettings)
+													{
+														BuildSettings.bRecomputeNormals  = Options.BuildSettings.bRecomputeNormals;
+														BuildSettings.bRecomputeTangents = Options.BuildSettings.bRecomputeTangents;
+														BuildSettings.bRemoveDegenerates = Options.BuildSettings.bRemoveDegenerates;
+													}
 													BuildSettings.bGenerateLightmapUVs = bShouldGenerateLightmapUVs;
 													if (!Options.bUseBuildScale) // if we're not using build scale, set asset BuildScale to 1,1,1
 													{
@@ -241,6 +270,8 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 		FStaticMeshOperations::ApplyTransform(MeshDescription, InverseBuildScaleTransform, true /*use correct normal transforms*/);
 	};
 
+	const bool bAssetRecomputesTangents = Options.BuildSettings.bApplyBuildSettings && Options.BuildSettings.bRecomputeTangents;
+
 	if (TargetLOD.bWriteHiResSource)
 	{
 		// update model build settings
@@ -263,7 +294,7 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 		FDynamicMeshToMeshDescription Converter(ConversionOptions);
 		FromDynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
 			{
-				Converter.Convert(&ReadMesh, *NewHiResMD, !Options.bEnableRecomputeTangents);
+				Converter.Convert(&ReadMesh, *NewHiResMD, !bAssetRecomputesTangents);
 			});
 
 		ApplyInverseBuildScale(*NewHiResMD, BuildScale);
@@ -321,7 +352,7 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 		}
 		FromDynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
 		{
-			Converter.Convert(&ReadMesh, *MeshDescription, !Options.bEnableRecomputeTangents);
+			Converter.Convert(&ReadMesh, *MeshDescription, !bAssetRecomputesTangents);
 		});
 
 		ApplyInverseBuildScale(*MeshDescription, BuildScale);
@@ -475,6 +506,18 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 }
 
 
+UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
+	UDynamicMesh* FromDynamicMesh,
+	UStaticMesh* ToStaticMeshAsset,
+	FGeometryScriptCopyMeshToAssetOptions Options,
+	FGeometryScriptMeshWriteLOD TargetLOD,
+	EGeometryScriptOutcomePins& Outcome,
+	bool bUseSectionMaterials,
+	UGeometryScriptDebug* Debug)
+{
+	return CopyMeshToStaticMeshV2(FromDynamicMesh, ToStaticMeshAsset, ConvertToCopyMeshToAssetOptionsV2(Options),
+		TargetLOD, Outcome, bUseSectionMaterials, Debug);
+}
 
 
 bool UGeometryScriptLibrary_StaticMeshFunctions::CheckStaticMeshHasAvailableLOD(
@@ -958,10 +1001,11 @@ static FName GenerateNewMaterialSlotName(
 #endif
 
 
-UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh(
-		UDynamicMesh* FromDynamicMesh, 
+// Shared implementation for the CopyMeshToSkeletalMesh entry points.
+static UDynamicMesh* CopyMeshToSkeletalMeshImpl(
+		UDynamicMesh* FromDynamicMesh,
 		USkeletalMesh* ToSkeletalMeshAsset,
-		FGeometryScriptCopyMeshToAssetOptions Options,
+		FGeometryScriptCopyMeshToAssetOptionsV2 Options,
 		FGeometryScriptMeshWriteLOD TargetLOD,
 		EGeometryScriptOutcomePins& Outcome,
 		UGeometryScriptDebug* Debug)
@@ -999,14 +1043,6 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 	if (Options.bEmitTransaction)
 	{
 		GEditor->BeginTransaction(LOCTEXT("UpdateSkeletalMesh", "Update Skeletal Mesh"));
-	}
-
-	// If this option is set, override the bone hierarchy mismatch settings and warn the user that we're doing so.
-	if (Options.bRemapBoneIndicesToMatchAsset)
-	{
-		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs,
-			LOCTEXT("RemapBoneIndicesToMatchAssetDeprecated", "The bRemapBoneIndicesToMatchAsset option is deprecated. Use BoneHierarchyMismatchHandling instead."));
-		Options.BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::RemapGeometryToReferenceSkeleton;
 	}
 
 	// make sure transactional flag is on for this asset
@@ -1135,11 +1171,6 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 	}
 
 	
-	FDynamicMeshToMeshDescription Converter(ConversionOptions);
-	if (MatIDInverseMap)
-	{
-		Converter.SetMaterialIDMapFromInverseMap(*MatIDInverseMap);
-	}
 	if (Options.bCleanAssignedMaterials)
 	{
 		if (Options.bReplaceMaterials)
@@ -1161,9 +1192,17 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 		}
 	}
 
+	FDynamicMeshToMeshDescription Converter(ConversionOptions);
+	if (MatIDInverseMap)
+	{
+		Converter.SetMaterialIDMapFromInverseMap(*MatIDInverseMap);
+	}
+
+	const bool bAssetRecomputesTangents = Options.BuildSettings.bApplyBuildSettings && Options.BuildSettings.bRecomputeTangents;
+
 	FromDynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
 	{
-		Converter.Convert(&ReadMesh, *MeshDescription, !Options.bEnableRecomputeTangents);
+		Converter.Convert(&ReadMesh, *MeshDescription, !bAssetRecomputesTangents);
 	});
 
 	bool bForceRootBinding = false;
@@ -1241,8 +1280,12 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 	}
 	
 	FSkeletalMeshLODInfo* SkeletalLODInfo = ToSkeletalMeshAsset->GetLODInfo(TargetLOD.LODIndex);
-	SkeletalLODInfo->BuildSettings.bRecomputeNormals = Options.bEnableRecomputeNormals;
-	SkeletalLODInfo->BuildSettings.bRecomputeTangents = Options.bEnableRecomputeTangents;
+	if (Options.BuildSettings.bApplyBuildSettings)
+	{
+		SkeletalLODInfo->BuildSettings.bRecomputeNormals = Options.BuildSettings.bRecomputeNormals;
+		SkeletalLODInfo->BuildSettings.bRecomputeTangents = Options.BuildSettings.bRecomputeTangents;
+		SkeletalLODInfo->BuildSettings.bRemoveDegenerates = Options.BuildSettings.bRemoveDegenerates;
+	}
 	
 	// Prevent decimation of this LOD.
 	SkeletalLODInfo->ReductionSettings.NumOfTrianglesPercentage = 1.0;
@@ -1309,6 +1352,47 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 #endif
 	
 	return FromDynamicMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMeshV2(
+		UDynamicMesh* FromDynamicMesh,
+		USkeletalMesh* ToSkeletalMeshAsset,
+		FGeometryScriptCopyMeshToAssetOptionsV2 Options,
+		FGeometryScriptMeshWriteLOD TargetLOD,
+		EGeometryScriptOutcomePins& Outcome,
+		UGeometryScriptDebug* Debug)
+{
+	return CopyMeshToSkeletalMeshImpl(FromDynamicMesh, ToSkeletalMeshAsset, MoveTemp(Options), TargetLOD, Outcome, Debug);
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh(
+		UDynamicMesh* FromDynamicMesh,
+		USkeletalMesh* ToSkeletalMeshAsset,
+		FGeometryScriptCopyMeshToAssetOptions Options,
+		FGeometryScriptMeshWriteLOD TargetLOD,
+		EGeometryScriptOutcomePins& Outcome,
+		UGeometryScriptDebug* Debug)
+{
+	FGeometryScriptCopyMeshToAssetOptionsV2 OptionsV2 = ConvertToCopyMeshToAssetOptionsV2(Options);
+
+	// If this option is set, override the bone hierarchy mismatch settings and warn the user that we're doing so.
+	if (Options.bRemapBoneIndicesToMatchAsset)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs,
+			LOCTEXT("RemapBoneIndicesToMatchAssetDeprecated", "The bRemapBoneIndicesToMatchAsset option is deprecated. Use BoneHierarchyMismatchHandling instead."));
+		OptionsV2.BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::RemapGeometryToReferenceSkeleton;
+	}
+
+	// To preserve legacy behavior, this method does not write Remove Degenerates; instead, pass through the value the target LOD already has, or default if LOD doesn't exist yet.
+	const FSkeletalMeshLODInfo* LODInfo = ToSkeletalMeshAsset ? ToSkeletalMeshAsset->GetLODInfo(TargetLOD.LODIndex) : nullptr;
+	OptionsV2.BuildSettings.bRemoveDegenerates = LODInfo ? LODInfo->BuildSettings.bRemoveDegenerates : FSkeletalMeshBuildSettings().bRemoveDegenerates;
+
+	// Likewise, material cleanup never took effect for skeletal meshes on this path.
+	OptionsV2.bCleanAssignedMaterials = false;
+
+	return CopyMeshToSkeletalMeshImpl(FromDynamicMesh, ToSkeletalMeshAsset, MoveTemp(OptionsV2), TargetLOD, Outcome, Debug);
 }
 
 

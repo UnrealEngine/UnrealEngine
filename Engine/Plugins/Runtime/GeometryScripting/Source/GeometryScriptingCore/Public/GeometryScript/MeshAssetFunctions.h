@@ -106,19 +106,49 @@ enum class ECopyMeshToAssetUseNewMaterialsOptions : uint8
 };
 
 
-
+/**
+ * Build Settings to write into the LOD of a Mesh Asset
+ */
 USTRUCT(BlueprintType)
+struct FGeometryScriptTargetLODBuildSettings
+{
+	GENERATED_BODY()
+
+	/** Whether to write the settings below into the target LOD's Build Settings. Otherwise, the settings are left as-is. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bApplyBuildSettings = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "bApplyBuildSettings"))
+	bool bRecomputeNormals = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "bApplyBuildSettings"))
+	bool bRecomputeTangents = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "bApplyBuildSettings"))
+	bool bRemoveDegenerates = false;
+};
+
+
+// Legacy struct. Prefer the subsequent v2 struct instead, which by-default keeps more build settings as-is, and drops some deprecated options.
+USTRUCT(BlueprintType, meta = (DisplayName = "Geometry Script Copy Mesh To Asset Options with Legacy Build Settings"))
 struct FGeometryScriptCopyMeshToAssetOptions
 {
 	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+
+	/** Whether to write the Recompute Normals, Recompute Tangents and (for Static Meshes) Remove Degenerates options below into the target LOD's Build Settings.
+	  * Note that Generate Lightmap UVs and Use Build Scale options are considered separately.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings)
+	bool bApplyBuildSettings = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings, meta = (EditCondition = "bApplyBuildSettings"))
 	bool bEnableRecomputeNormals = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings, meta = (EditCondition = "bApplyBuildSettings"))
 	bool bEnableRecomputeTangents = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	// Note: for legacy behavior, not applied to skeletal meshes. Use the v2 options / methods instead.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings, meta = (EditCondition = "bApplyBuildSettings"))
 	bool bEnableRemoveDegenerates = false;
 
 	/** An option that specifies, for skeletal mesh assets, how mismatches between the existing reference skeleton on the asset, and the bone
@@ -159,6 +189,7 @@ struct FGeometryScriptCopyMeshToAssetOptions
 	TArray<FName> NewMaterialSlotNames;
 
 	// Whether to apply a cleanup pass to assigned materials -- fixing invalid material assignments
+	// Note: for legacy behavior, not applied to skeletal meshes. Use the v2 options / methods instead.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bCleanAssignedMaterials = false;
 
@@ -173,6 +204,73 @@ struct FGeometryScriptCopyMeshToAssetOptions
 	/** Replaced FGeometryScriptNaniteOptions with usage of Engine FMeshNaniteSettings */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Deprecated, AdvancedDisplay, meta=(DisplayName = "DEPRECATED NANITE SETTING") )
 	FGeometryScriptNaniteOptions NaniteSettings = FGeometryScriptNaniteOptions();
+
+	/** Nanite Settings applied to the target Asset, if bApplyNaniteSettings = true */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (DisplayName = "Nanite Settings"))
+	FMeshNaniteSettings NewNaniteSettings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bEmitTransaction = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bDeferMeshPostEditChange = false;
+};
+
+
+/**
+ * Options for copying a mesh to a StaticMesh or SkeletalMesh Asset.
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Geometry Script Copy Mesh To Asset Options"))
+struct FGeometryScriptCopyMeshToAssetOptionsV2
+{
+	GENERATED_BODY()
+
+	/** Build Settings to write into the target LOD, if Apply Build Settings is enabled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptTargetLODBuildSettings BuildSettings;
+
+	/** An option that specifies, for skeletal mesh assets, how mismatches between the existing reference skeleton on the asset, and the bone
+	  * hierarchy stored on the geometry are handled. By default, no attempt is made to resolve this mismatch.
+	  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptBoneHierarchyMismatchHandling BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::DoNothing;
+
+	/** Use the original vertex order found in the source data. This is useful if the inbound mesh was originally non-manifold, and needs to keep
+	 *  the non-manifold structure when re-created. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bUseOriginalVertexOrder = false;
+
+	// Whether to use the build scale on the target asset. If enabled, the inverse scale will be applied when saving to the asset, and the BuildScale will be preserved. Otherwise, BuildScale will be set to 1.0 on the asset BuildSettings.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bUseBuildScale = true;
+
+	// Whether to update the materials on the asset with those in the New Materials array
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(DisplayName = "Use New Materials"))
+	bool bReplaceMaterials = false;
+
+	// If using New Materials, whether to use them as a full replacement of all asset materials, or just to update the target LOD
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	ECopyMeshToAssetUseNewMaterialsOptions NewMaterialUsage = ECopyMeshToAssetUseNewMaterialsOptions::ReplaceAssetMaterials;
+
+	// New materials to set if Replace Materials is enabled. Ignored otherwise.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	TArray<TObjectPtr<UMaterialInterface>> NewMaterials;
+
+	// Optional slot names for the New Materials. Ignored if not the same length as the New Materials array.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	TArray<FName> NewMaterialSlotNames;
+
+	// Whether to apply a cleanup pass to assigned materials -- fixing invalid material assignments
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bCleanAssignedMaterials = false;
+
+	// Whether to generate lightmap UVs. Considered separately from the Build Settings above.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptGenerateLightmapUVOptions GenerateLightmapUVs = EGeometryScriptGenerateLightmapUVOptions::MatchTargetLODSetting;
+
+	/** If enabled, NaniteSettings will be applied to the target Asset if possible */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bApplyNaniteSettings = false;
 
 	/** Nanite Settings applied to the target Asset, if bApplyNaniteSettings = true */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (DisplayName = "Nanite Settings"))
@@ -296,7 +394,23 @@ public:
 	*
 	* @param bUseSectionMaterials Whether to assume Dynamic Mesh material IDs are section indices in the target Static Mesh. Should match the value passed to CopyMeshFromStaticMesh. Has no effect if replacing the asset materials.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", DisplayName = "Copy Mesh To Static Mesh", ExpandEnumAsExecs = "Outcome"))
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
+	CopyMeshToStaticMeshV2(
+		UDynamicMesh* FromDynamicMesh,
+		UStaticMesh* ToStaticMeshAsset,
+		FGeometryScriptCopyMeshToAssetOptionsV2 Options,
+		FGeometryScriptMeshWriteLOD TargetLOD,
+		EGeometryScriptOutcomePins& Outcome,
+		bool bUseSectionMaterials = true,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	* Legacy method to update a static mesh with new geometry. Prefer the v2 method instead. Note this version overwrites build settings by default.
+	*
+	* @param bUseSectionMaterials Whether to assume Dynamic Mesh material IDs are section indices in the target Static Mesh. Should match the value passed to CopyMeshFromStaticMesh. Has no effect if replacing the asset materials.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", DisplayName = "Copy Mesh To Static Mesh with Legacy Build Settings", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyMeshToStaticMesh(
 		UDynamicMesh* FromDynamicMesh,
@@ -418,7 +532,20 @@ public:
 	/** 
 	* Updates a Skeletal Mesh Asset with new geometry and bone weights data from a Dynamic Mesh.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", DisplayName = "Copy Mesh To Skeletal Mesh", ExpandEnumAsExecs = "Outcome"))
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
+	CopyMeshToSkeletalMeshV2(
+		UDynamicMesh* FromDynamicMesh,
+		USkeletalMesh* ToSkeletalMeshAsset,
+		FGeometryScriptCopyMeshToAssetOptionsV2 Options,
+		FGeometryScriptMeshWriteLOD TargetLOD,
+		EGeometryScriptOutcomePins& Outcome,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	* Legacy method to update a Skeletal Mesh Asset with new geometry and bone weights. Prefer the v2 method instead. Note this version overwrites the recompute-normals/tangents build settings by default.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", DisplayName = "Copy Mesh To Skeletal Mesh with Legacy Build Settings", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	CopyMeshToSkeletalMesh(
 		UDynamicMesh* FromDynamicMesh, 
