@@ -5,6 +5,7 @@
 #include "Algo/RemoveIf.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
+#include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DataInterface/NiagaraDataInterfaceStaticMesh.h"
 #include "HAL/PlatformFileManager.h"
@@ -13,6 +14,7 @@
 #include "Misc/Compression.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraAnalytics.h"
@@ -155,61 +157,72 @@ namespace NiagaraScriptInternal
 #if WITH_EDITORONLY_DATA
 	TOptional<ERHIFeatureLevel::Type> PreviewFeatureLevel;
 
-	static FNiagaraCompileHash& CompileHashAllDataInterfaces()
+	static FNiagaraCompileHash BuildCompileHashAllDataInterfaces()
 	{
-		static TOptional<FNiagaraCompileHash> AllDataInterfacesHash;
-		if (AllDataInterfacesHash.IsSet() == false || GNiagaraCompileHashAllDataInterfaces > 1)
+		FSHA1 HashState;
+
+		// only try to access the shader source if we are allowed to compile shaders
+		if (AllowShaderCompiling())
 		{
-			UE_CALL_ONCE(
-				[]()
+			TArray<UClass*> DataInterfaceClasses;
+			for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
+			{
+				UClass* Class = *ClassIterator;
+				if (Class == nullptr ||
+					Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+					!ClassIterator->IsChildOf(UNiagaraDataInterface::StaticClass()))
 				{
-					FSHA1 HashState;
+					continue;
+				}
+				DataInterfaceClasses.Add(Class);
+			}
 
-					// only try to access the shader source if we are allowed to compile shaders
-					if (AllowShaderCompiling())
-					{
-						TArray<UClass*> DataInterfaceClasses;
-						for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
-						{
-							UClass* Class = *ClassIterator;
-							if (Class == nullptr ||
-								Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
-								!ClassIterator->IsChildOf(UNiagaraDataInterface::StaticClass()))
-							{
-								continue;
-							}
-							DataInterfaceClasses.Add(Class);
-						}
-						Algo::Sort(
-							DataInterfaceClasses,
-							[](UClass* Lhs, UClass* Rhs)
-							{
-								return Lhs->GetName() < Rhs->GetName();
-							}
-						);
-
-						FNiagaraCompileHashVisitor Visitor(HashState);
-						for (UClass* DIClass : DataInterfaceClasses)
-						{
-							UNiagaraDataInterface* CDODataInterface = DIClass->GetDefaultObject<UNiagaraDataInterface>();
-							CDODataInterface->AppendCompileHash(&Visitor);
-						}
-					}
-					else
-					{
-						const FGuid DISourcePlaceholder = FGuid(0x17B53667, 0x0A08411A, 0xBDD134D5, 0x039F91C2);
-						HashState.Update((const uint8*) &DISourcePlaceholder, sizeof(DISourcePlaceholder));
-					}
-
-					HashState.Final();
-
-					TArray<uint8> DataHash;
-					DataHash.AddUninitialized(FSHA1::DigestSize);
-					HashState.GetHash(DataHash.GetData());
-
-					AllDataInterfacesHash.Emplace(DataHash);
+			Algo::Sort(
+				DataInterfaceClasses,
+				[](UClass* Lhs, UClass* Rhs)
+				{
+					return Lhs->GetPathName() < Rhs->GetPathName();
 				}
 			);
+
+			FNiagaraCompileHashVisitor Visitor(HashState);
+			for (UClass* DIClass : DataInterfaceClasses)
+			{
+				UNiagaraDataInterface* CDODataInterface = DIClass->GetDefaultObject<UNiagaraDataInterface>();
+				CDODataInterface->AppendCompileHash(&Visitor);
+			}
+		}
+		else
+		{
+			const FGuid DISourcePlaceholder = FGuid(0x17B53667, 0x0A08411A, 0xBDD134D5, 0x039F91C2);
+			HashState.Update((const uint8*) &DISourcePlaceholder, sizeof(DISourcePlaceholder));
+		}
+
+		HashState.Final();
+
+		TArray<uint8> DataHash;
+		DataHash.AddUninitialized(FSHA1::DigestSize);
+		HashState.GetHash(DataHash.GetData());
+
+		return FNiagaraCompileHash(DataHash);
+	}
+
+	static FNiagaraCompileHash CompileHashAllDataInterfaces()
+	{
+		static FCriticalSection AllDataInterfacesHashGuard;
+		static TOptional<FNiagaraCompileHash> AllDataInterfacesHash;
+
+		// Don't allow caching until the startup is complete to avoid a partial incorrect hash
+		const bool bCanCache = IsEngineStartupModuleLoadingComplete() && GNiagaraCompileHashAllDataInterfaces <= 1;
+		if (!bCanCache)
+		{
+			return BuildCompileHashAllDataInterfaces();
+		}
+
+		FScopeLock AllDataInterfacesHashLock(&AllDataInterfacesHashGuard);
+		if (AllDataInterfacesHash.IsSet() == false)
+		{
+			AllDataInterfacesHash.Emplace(BuildCompileHashAllDataInterfaces());
 		}
 		return AllDataInterfacesHash.GetValue();
 	}
