@@ -31,7 +31,7 @@ FBasePIENetworkComponent::FBasePIENetworkComponent(FAutomationTestBase* InTestRu
 	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	CommandBuilder
 		->Do(TEXT("Stop PIE"), [this]() { StopPie(); })
-		.Then(TEXT("Create New Map"), [this]() { FAutomationEditorCommonUtils::CreateNewMap(); })
+		.Then(TEXT("Load Entry Map"), [this]() { FAutomationEditorCommonUtils::LoadMap(TEXT("/Engine/Maps/Entry")); })
 		.Then(TEXT("Start PIE"), [this]() { StartPie(); })
 		.Until(TEXT("Set Worlds"), [this]() { return SetWorlds(); }, TimeoutValue)
 		.Then(TEXT("Setup Packet Settings"), [this]() { SetPacketSettings(); })
