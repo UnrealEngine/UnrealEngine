@@ -426,6 +426,7 @@ void FLane::LeaveAll()
 	while (Buffer.IsInScope())
 	{
 		Buffer.Leave(Timestamp);
+		Buffer.Flush(false);
 	}
 	Buffer.Flush(true);
 }
