@@ -5,6 +5,7 @@
 
 #include "INiagaraEditorOnlyDataUtlities.h"
 #include "NiagaraAnalytics.h"
+#include "NiagaraAssetRegistryTagHelpers.h"
 #include "NiagaraBoundsCalculator.h"
 #include "NiagaraCustomVersion.h"
 #include "NiagaraComponentSettings.h"
@@ -981,83 +982,86 @@ void UNiagaraEmitter::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 		}
 	}
 
-	TMap<FName, uint32> NumericKeys;
-	TMap<FName, FString> StringKeys;
-	// Gather up custom asset tags for  RendererProperties
+	if (NiagaraAssetRegistryTagHelpers::ShouldGatherAllTags(Context))
 	{
-		TArray<UClass*> RendererClasses;
-		GetDerivedClasses(UNiagaraRendererProperties::StaticClass(), RendererClasses);
-
-		for (UClass* RendererClass : RendererClasses)
+		TMap<FName, uint32> NumericKeys;
+		TMap<FName, FString> StringKeys;
+		// Gather up custom asset tags for  RendererProperties
 		{
-			const UNiagaraRendererProperties* PropDefault = RendererClass->GetDefaultObject< UNiagaraRendererProperties>();
-			if (PropDefault)
-			{
-				PropDefault->GetAssetTagsForContext(this, EmitterData.Version.VersionGuid, ActiveRenderers, NumericKeys, StringKeys);
-			}
-		}
-	}
+			TArray<UClass*> RendererClasses;
+			GetDerivedClasses(UNiagaraRendererProperties::StaticClass(), RendererClasses);
 
-	// Gather up custom asset tags for DataInterfaces
-	{
-		TArray<const UNiagaraDataInterface*> DataInterfaces;
-		auto AddDIs = [&](UNiagaraScript* Script)
-		{
-			if (Script)
+			for (UClass* RendererClass : RendererClasses)
 			{
-				for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
+				const UNiagaraRendererProperties* PropDefault = RendererClass->GetDefaultObject<UNiagaraRendererProperties>();
+				if (PropDefault)
 				{
-					const UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
-					if (DefaultDataInterface != nullptr)
-					{
-						DataInterfaces.AddUnique(DefaultDataInterface);
-					}
+					PropDefault->GetAssetTagsForContext(this, EmitterData.Version.VersionGuid, ActiveRenderers, NumericKeys, StringKeys);
 				}
 			}
-		};
-
-	
-		TArray<UNiagaraScript*> Scripts;
-		EmitterData.GetScripts(Scripts);
-		for (UNiagaraScript* Script : Scripts)
-		{
-			AddDIs(Script);
 		}
 
-		TArray<UClass*> DIClasses;
-		GetDerivedClasses(UNiagaraDataInterface::StaticClass(), DIClasses);
-
-		for (UClass* DIClass : DIClasses)
+		// Gather up custom asset tags for DataInterfaces
 		{
-			const UNiagaraDataInterface* PropDefault = DIClass->GetDefaultObject< UNiagaraDataInterface>();
-			if (PropDefault)
+			TArray<const UNiagaraDataInterface*> DataInterfaces;
+			auto AddDIs = [&DataInterfaces](UNiagaraScript* Script)
 			{
-				PropDefault->GetAssetTagsForContext(this, EmitterData.Version.VersionGuid, DataInterfaces, NumericKeys, StringKeys);
+				if (Script)
+				{
+					for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
+					{
+						const UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
+						if (DefaultDataInterface != nullptr)
+						{
+							DataInterfaces.AddUnique(DefaultDataInterface);
+						}
+					}
+				}
+			};
+
+
+			TArray<UNiagaraScript*> Scripts;
+			EmitterData.GetScripts(Scripts);
+			for (UNiagaraScript* Script : Scripts)
+			{
+				AddDIs(Script);
 			}
+
+			TArray<UClass*> DIClasses;
+			GetDerivedClasses(UNiagaraDataInterface::StaticClass(), DIClasses);
+
+			for (UClass* DIClass : DIClasses)
+			{
+				const UNiagaraDataInterface* PropDefault = DIClass->GetDefaultObject< UNiagaraDataInterface>();
+				if (PropDefault)
+				{
+					PropDefault->GetAssetTagsForContext(this, EmitterData.Version.VersionGuid, DataInterfaces, NumericKeys, StringKeys);
+				}
+			}
+			Context.AddTag(FAssetRegistryTag("ActiveDIs", LexToString(DataInterfaces.Num()), FAssetRegistryTag::TT_Numerical));
 		}
-		Context.AddTag(FAssetRegistryTag("ActiveDIs", LexToString(DataInterfaces.Num()), FAssetRegistryTag::TT_Numerical));
+
+
+		// Now propagate the custom numeric and string tags from the DataInterfaces and RendererProperties above
+		auto NumericIter = NumericKeys.CreateConstIterator();
+		while (NumericIter)
+		{
+
+			Context.AddTag(FAssetRegistryTag(NumericIter.Key(), LexToString(NumericIter.Value()), FAssetRegistryTag::TT_Numerical));
+			++NumericIter;
+		}
+
+		auto StringIter = StringKeys.CreateConstIterator();
+		while (StringIter)
+		{
+
+			Context.AddTag(FAssetRegistryTag(StringIter.Key(), LexToString(StringIter.Value()), FAssetRegistryTag::TT_Alphabetical));
+			++StringIter;
+		}
+
+		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
+		Context.AddTag(NiagaraModule.GetEditorOnlyDataUtilities().CreateClassUsageAssetRegistryTag(this));
 	}
-
-
-	// Now propagate the custom numeric and string tags from the DataInterfaces and RendererProperties above
-	auto NumericIter = NumericKeys.CreateConstIterator();
-	while (NumericIter)
-	{
-
-		Context.AddTag(FAssetRegistryTag(NumericIter.Key(), LexToString(NumericIter.Value()), FAssetRegistryTag::TT_Numerical));
-		++NumericIter;
-	}
-
-	auto StringIter = StringKeys.CreateConstIterator();
-	while (StringIter)
-	{
-
-		Context.AddTag(FAssetRegistryTag(StringIter.Key(), LexToString(StringIter.Value()), FAssetRegistryTag::TT_Alphabetical));
-		++StringIter;
-	}
-	
-	INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
-	Context.AddTag(NiagaraModule.GetEditorOnlyDataUtilities().CreateClassUsageAssetRegistryTag(this));
 
 #endif
 	Super::GetAssetRegistryTags(Context);

@@ -13,6 +13,7 @@
 #include "NiagaraAnalytics.h"
 #include "Materials/MaterialInterface.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
+#include "NiagaraAssetRegistryTagHelpers.h"
 #include "NiagaraAsyncCompile.h"
 #include "NiagaraConstants.h"
 #include "NiagaraBakerSettings.h"
@@ -1972,104 +1973,107 @@ void UNiagaraSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	}
 
 
-	TMap<FName, uint32> NumericKeys;
-	TMap<FName, FString> StringKeys;
-
-	// Gather up custom asset tags for  RendererProperties
+	if (NiagaraAssetRegistryTagHelpers::ShouldGatherAllTags(Context))
 	{
-		TArray<UClass*> RendererClasses;
-		GetDerivedClasses(UNiagaraRendererProperties::StaticClass(), RendererClasses);
+		TMap<FName, uint32> NumericKeys;
+		TMap<FName, FString> StringKeys;
 
-		for (UClass* RendererClass : RendererClasses)
+		// Gather up custom asset tags for  RendererProperties
 		{
-			const UNiagaraRendererProperties* PropDefault = RendererClass->GetDefaultObject< UNiagaraRendererProperties>();
-			if (PropDefault)
-			{
-				PropDefault->GetAssetTagsForContext(this, FGuid(), ActiveRenderers, NumericKeys, StringKeys);
-			}
-		}
-	}
+			TArray<UClass*> RendererClasses;
+			GetDerivedClasses(UNiagaraRendererProperties::StaticClass(), RendererClasses);
 
-	// Gather up custom asset tags for DataInterfaces
-	{
-		TArray<const UNiagaraDataInterface*> DataInterfaces;
-		auto AddDIs = [&](UNiagaraScript* Script)
-		{
-			if (Script)
+			for (UClass* RendererClass : RendererClasses)
 			{
-				for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
+				const UNiagaraRendererProperties* PropDefault = RendererClass->GetDefaultObject< UNiagaraRendererProperties>();
+				if (PropDefault)
 				{
-					UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
-					DataInterfaces.AddUnique(DefaultDataInterface);
+					PropDefault->GetAssetTagsForContext(this, FGuid(), ActiveRenderers, NumericKeys, StringKeys);
 				}
 			}
-		};
+		}
 
-		AddDIs(SystemSpawnScript);
-		AddDIs(SystemUpdateScript);
-		for (const FNiagaraEmitterHandle& Handle : EmitterHandles)
+		// Gather up custom asset tags for DataInterfaces
 		{
-			if (Handle.GetIsEnabled())
+			TArray<const UNiagaraDataInterface*> DataInterfaces;
+			auto AddDIs = [&DataInterfaces](UNiagaraScript* Script)
 			{
-				if (FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
+				if (Script)
 				{
-					TArray<UNiagaraScript*> Scripts;
-					EmitterData->GetScripts(Scripts);
-					for (UNiagaraScript* Script : Scripts)
+					for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
 					{
-						AddDIs(Script);
+						UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
+						DataInterfaces.AddUnique(DefaultDataInterface);
+					}
+				}
+			};
+
+			AddDIs(SystemSpawnScript);
+			AddDIs(SystemUpdateScript);
+			for (const FNiagaraEmitterHandle& Handle : EmitterHandles)
+			{
+				if (Handle.GetIsEnabled())
+				{
+					if (FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
+					{
+						TArray<UNiagaraScript*> Scripts;
+						EmitterData->GetScripts(Scripts);
+						for (UNiagaraScript* Script : Scripts)
+						{
+							AddDIs(Script);
+						}
 					}
 				}
 			}
-		}
 
-		TArray<UClass*> DIClasses;
-		GetDerivedClasses(UNiagaraDataInterface::StaticClass(), DIClasses);
+			TArray<UClass*> DIClasses;
+			GetDerivedClasses(UNiagaraDataInterface::StaticClass(), DIClasses);
 
-		for (UClass* DIClass : DIClasses)
-		{
-			const UNiagaraDataInterface* PropDefault = DIClass->GetDefaultObject< UNiagaraDataInterface>();
-			if (PropDefault)
+			for (UClass* DIClass : DIClasses)
 			{
-				PropDefault->GetAssetTagsForContext(this, FGuid(), DataInterfaces, NumericKeys, StringKeys);
+				const UNiagaraDataInterface* PropDefault = DIClass->GetDefaultObject< UNiagaraDataInterface>();
+				if (PropDefault)
+				{
+					PropDefault->GetAssetTagsForContext(this, FGuid(), DataInterfaces, NumericKeys, StringKeys);
+				}
 			}
+			Context.AddTag(FAssetRegistryTag(NiagaraSystemPrivate::NAME_ActiveDIs, LexToString(DataInterfaces.Num()), FAssetRegistryTag::TT_Numerical));
 		}
-		Context.AddTag(FAssetRegistryTag(NiagaraSystemPrivate::NAME_ActiveDIs, LexToString(DataInterfaces.Num()), FAssetRegistryTag::TT_Numerical));
+
+
+		// Now propagate the custom numeric and string tags from the DataInterfaces and RendererProperties above
+		auto NumericIter = NumericKeys.CreateConstIterator();
+		while (NumericIter)
+		{
+
+			Context.AddTag(FAssetRegistryTag(NumericIter.Key(), LexToString(NumericIter.Value()), FAssetRegistryTag::TT_Numerical));
+			++NumericIter;
+		}
+
+		auto StringIter = StringKeys.CreateConstIterator();
+		while (StringIter)
+		{
+
+			Context.AddTag(FAssetRegistryTag(StringIter.Key(), LexToString(StringIter.Value()), FAssetRegistryTag::TT_Alphabetical));
+			++StringIter;
+		}
+
+		/*for (const UNiagaraDataInterface* DI : DataInterfaces)
+		{
+			FString ClassName;
+			DI->GetClass()->GetName(ClassName);
+			Context.AddTag(FAssetRegistryTag(*(TEXT("bHas")+ClassName), TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
+		}*/
+
+		//Context.AddTag(FAssetRegistryTag("CPUCollision", UsesCPUCollision() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+		//Context.AddTag(FAssetRegistryTag("Looping", bAnyEmitterLoopsForever ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+		//Context.AddTag(FAssetRegistryTag("Immortal", IsImmortal() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+		//Context.AddTag(FAssetRegistryTag("Becomes Zombie", WillBecomeZombie() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+		//Context.AddTag(FAssetRegistryTag("CanBeOccluded", OcclusionBoundsMethod == EParticleSystemOcclusionBoundsMethod::EPSOBM_None ? TEXT("False") : TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
+
+		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
+		Context.AddTag(NiagaraModule.GetEditorOnlyDataUtilities().CreateClassUsageAssetRegistryTag(this));
 	}
-
-
-	// Now propagate the custom numeric and string tags from the DataInterfaces and RendererProperties above
-	auto NumericIter = NumericKeys.CreateConstIterator();
-	while (NumericIter)
-	{
-
-		Context.AddTag(FAssetRegistryTag(NumericIter.Key(), LexToString(NumericIter.Value()), FAssetRegistryTag::TT_Numerical));
-		++NumericIter;
-	}
-
-	auto StringIter = StringKeys.CreateConstIterator();
-	while (StringIter)
-	{
-
-		Context.AddTag(FAssetRegistryTag(StringIter.Key(), LexToString(StringIter.Value()), FAssetRegistryTag::TT_Alphabetical));
-		++StringIter;
-	}
-
-	/*for (const UNiagaraDataInterface* DI : DataInterfaces)
-	{
-		FString ClassName;
-		DI->GetClass()->GetName(ClassName);
-		Context.AddTag(FAssetRegistryTag(*(TEXT("bHas")+ClassName), TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
-	}*/
-	
-	//Context.AddTag(FAssetRegistryTag("CPUCollision", UsesCPUCollision() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
-	//Context.AddTag(FAssetRegistryTag("Looping", bAnyEmitterLoopsForever ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
-	//Context.AddTag(FAssetRegistryTag("Immortal", IsImmortal() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
-	//Context.AddTag(FAssetRegistryTag("Becomes Zombie", WillBecomeZombie() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
-	//Context.AddTag(FAssetRegistryTag("CanBeOccluded", OcclusionBoundsMethod == EParticleSystemOcclusionBoundsMethod::EPSOBM_None ? TEXT("False") : TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
-
-	INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
-	Context.AddTag(NiagaraModule.GetEditorOnlyDataUtilities().CreateClassUsageAssetRegistryTag(this));
 #endif
 	Super::GetAssetRegistryTags(Context);
 }
