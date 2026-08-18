@@ -2,6 +2,7 @@
 
 #include "TedsActorComponentFactory.h"
 
+#include "Compatibility/TedsActorCompatibilityConfig.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -85,7 +86,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 			Select(
 				TEXT("Register ActorComponent Ownership"),
 				FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
-				.SetExecutionMode(EExecutionMode::GameThread),
+				.SetExecutionMode(&ResolveActorSyncExecutionMode),
 				[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
 				{
 					if (AActor* Actor = static_cast<AActor*>(ObjectColumn.Object.Get()))
@@ -123,7 +124,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 			Select(
 				TEXT("Set ActorComponent Hierarchy"),
 				FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
-				.SetExecutionMode(EExecutionMode::GameThread),
+				.SetExecutionMode(&ResolveActorSyncExecutionMode),
 				[](IQueryContext& Context, RowHandle ComponentRow, const FTypedElementUObjectColumn& ObjectColumn)
 				{
 					if (UActorComponent* ActorComponent = Cast<UActorComponent>(ObjectColumn.Object.Get()))
@@ -161,7 +162,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 			Select(
 				TEXT("Sync actorcomponent label to column"),
 				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
+				.SetExecutionMode(&ResolveActorSyncExecutionMode),
 				[](const FTypedElementUObjectColumn& Actor, FTypedElementLabelColumn& Label, FTypedElementLabelHashColumn& LabelHash)
 				{
 					if (const UActorComponent* ComponentInstance = Cast<UActorComponent>(Actor.Object); ComponentInstance != nullptr)
@@ -186,7 +187,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 			Select(
 				TEXT("Sync ActorComponent level to column"),
 				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
+				.SetExecutionMode(&ResolveActorSyncExecutionMode),
 				[](const FTypedElementUObjectColumn& Actor, FLevelColumn& LevelColumn)
 				{
 					if (const UActorComponent* ComponentInstance = Cast<UActorComponent>(Actor.Object); ComponentInstance != nullptr)

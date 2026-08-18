@@ -3,6 +3,8 @@
 #include "Compatibility/TedsActorRootObjectQueries.h"
 
 #include "ActorFolders/ActorFolderColumns.h"
+#include "Compatibility/TedsActorCompatibilityConfig.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -17,6 +19,7 @@ void UActorRootObjectDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 
 void UActorRootObjectDataStorageFactory::RegisterActorAddRootObjectColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
@@ -24,7 +27,7 @@ void UActorRootObjectDataStorageFactory::RegisterActorAddRootObjectColumn(UE::Ed
 		Select(
 			TEXT("Actor Root Object to New Column"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-			.SetExecutionMode(EExecutionMode::GameThread),
+			.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object)
 			{
 				if (const AActor* Actor = Cast<AActor>(Object.Object); Actor != nullptr)
@@ -49,7 +52,7 @@ void UActorRootObjectDataStorageFactory::RegisterActorRootObjectToColumnQuery(UE
 		Select(
 			TEXT("Actor Root Object to Column"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-			.SetExecutionMode(EExecutionMode::GameThread),
+			.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext&, RowHandle, const FTypedElementUObjectColumn& Object, FRootObjectColumn& RootObjectColumn)
 			{
 				if (const AActor* Actor = Cast<AActor>(Object.Object); Actor != nullptr)

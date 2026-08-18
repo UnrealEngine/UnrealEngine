@@ -2,6 +2,8 @@
 
 #include "Compatibility/TedsActorLabelQueries.h"
 
+#include "Compatibility/TedsActorCompatibilityConfig.h"
+#include "DataStorage/Features.h"
 #include "Editor/EditorEngine.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -26,17 +28,19 @@ void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(UE::Editor::
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::ActorCompatibility;
-	
+
+	using namespace UE::Editor::DataStorage;
+
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync actor label to column"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
+				.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](const FTypedElementUObjectColumn& Actor, FTypedElementLabelColumn& Label, FTypedElementLabelHashColumn& LabelHash)
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object); ActorInstance != nullptr)
 				{
-					const FString& ActorLabel = ActorInstance->GetActorLabel();
+					const FString& ActorLabel = ActorInstance->GetActorLabel(false);
 					uint64 ActorLabelHash = CityHash64(reinterpret_cast<const char*>(*ActorLabel), ActorLabel.Len() * sizeof(**ActorLabel));
 					if (LabelHash.LabelHash != ActorLabelHash)
 					{
@@ -67,17 +71,18 @@ void UActorLabelDataStorageFactory::RegisterLabelColumnToActorQuery(UE::Editor::
 				const FScopedTransaction Transaction(LOCTEXT("RenameActorTransaction", "Rename Actor"));
 				FActorLabelUtilities::RenameExistingActor(PinnedActor.Get(), NewLabel);
 			}
-			
+
 		}
 		TWeakObjectPtr<AActor> Actor;
 		FString NewLabel;
 	};
-	
+
+	// The rename is deferred via PushCommand, so it runs single-threaded at flush.
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync label column to actor"),
 			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
-				.SetExecutionMode(EExecutionMode::GameThread),
+				.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext& Context, FTypedElementUObjectColumn& Actor, const FTypedElementLabelColumn& Label, const FTypedElementLabelHashColumn& LabelHash)
 			{
 				if (AActor* ActorInstance = Cast<AActor>(Actor.Object); ActorInstance != nullptr)

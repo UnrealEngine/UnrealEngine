@@ -3,11 +3,14 @@
 #include "Compatibility/TedsActorParentQueries.h"
 
 #include "ActorFolders/TedsActorFolderUtils.h"
+#include "Compatibility/TedsActorCompatibilityConfig.h"
+#include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "TedsActorTableNames.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -55,11 +58,12 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
+	// The SetParentRow/SetUnresolvedParent hierarchy writes are deferred, pushed as commands flushed later on the game thread.
 	InDataStorage.RegisterQuery(
 		Select(
 			TEXT("Add parent column to actor"),
 			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-			.SetExecutionMode(EExecutionMode::GameThread),
+			.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Actor)
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object))
@@ -94,7 +98,7 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 		Select(
 			TEXT("Sync actor's parent to column"),
 			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-			.SetExecutionMode(EExecutionMode::GameThread),
+			.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext& Context, RowHandle TargetRow, const FTypedElementUObjectColumn& Actor)
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object))

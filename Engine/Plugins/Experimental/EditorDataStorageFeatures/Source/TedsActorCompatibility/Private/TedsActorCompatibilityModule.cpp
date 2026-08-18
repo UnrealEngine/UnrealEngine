@@ -3,6 +3,7 @@
 #include "TedsActorCompatibilityModule.h"
 
 #include "ActorComponentDebugHierarchyWidget/ActorComponentTree.h"
+#include "Compatibility/TedsActorCompatibilityConfig.h"
 #include "GameFramework/Actor.h"
 #include "Components/ActorComponent.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -32,6 +33,8 @@ namespace UE::Editor::DataStorage
 		FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
 		FModuleManager::Get().LoadModule(TEXT("EditorDataStorageHierarchy"));
 
+		ActorCompatibility::BindConsoleVariableCallbacks();
+
 		if (bEnableDemoTab)
 		{
 			UE::Editor::DataStorage::ActorCompatibility::RegisterActionComponentDebugHierarchyWidget();
@@ -40,6 +43,8 @@ namespace UE::Editor::DataStorage
 
 	void FTedsActorCompatibilityModule::ShutdownModule()
 	{
+		ActorCompatibility::UnbindConsoleVariableCallbacks();
+
 		IModuleInterface::ShutdownModule();
 	}
 } // namespace UE::Editor::DataStorage

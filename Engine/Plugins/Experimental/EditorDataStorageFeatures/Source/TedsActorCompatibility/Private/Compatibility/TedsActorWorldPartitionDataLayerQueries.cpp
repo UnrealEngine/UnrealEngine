@@ -4,6 +4,8 @@
 
 #include "Algo/Find.h"
 #include "Columns/TedsActorWorldPartitionColumns.h"
+#include "Compatibility/TedsActorCompatibilityConfig.h"
+#include "DataStorage/Features.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -75,13 +77,15 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterQueries(UE::Editor
 
 void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldPartitionDataLayerColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Actor World Partition Data Layer Object to New Column"),
-			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object, const FTypedElementWorldColumn& WorldColumn)
 			{
 				// Return if not a WP World
@@ -111,7 +115,8 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorWorldPartitio
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Actor World Partition Data Layer Object to Column"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			.SetExecutionMode(&ResolveActorSyncExecutionMode),
 			[](IQueryContext&, RowHandle, const FTypedElementUObjectColumn& Object, FWorldPartitionDataLayerColumn& DataLayerColumn)
 			{
 				if (const AActor* Actor = Cast<AActor>(Object.Object))
