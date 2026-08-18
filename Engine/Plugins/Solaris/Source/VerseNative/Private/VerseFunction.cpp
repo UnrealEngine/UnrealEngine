@@ -7,7 +7,6 @@
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMValuePrinting.h"
-#include "VerseValue.h"
 
 #if WITH_VERSE_BPVM
 
@@ -33,36 +32,29 @@ void FVerseFunction::AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uin
 	Builder << DemangledFunctionName;
 }
 
-FVerseValue FVerseFunction::GetSelf() const
-{
-	return FVerseValue(SelfObject);
-}
-
 #else
 
 bool FVerseFunction::IsValid() const
 {
-	return Function.Get() && GetSelf();
+	return Function.Get() && Function->Self.Get();
 }
 
 UObject* FVerseFunction::GetUObject() const
 {
-	return GetSelf().AsUObjectChecked();
-}
-
-FVerseValue FVerseFunction::GetSelf() const
-{
 	V_DIE_UNLESS(Function);
-	return FVerseValue(Function->Self.Get());
+	return Function->Self.Get().AsUObject();
 }
 
 bool FVerseFunction::CanBeCalledFromPredicts() const
 {
-	if (UObject* AsUObject = GetSelf().ExtractUObject())
+	if (Function)
 	{
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(AsUObject->GetClass()))
+		if (UObject* AsUObject = Function->Self.Get().ExtractUObject())
 		{
-			return VerseClass->CanMemberFunctionBeCalledFromPredicts(GetUFunctionName());
+			if (UVerseClass* VerseClass = Cast<UVerseClass>(AsUObject->GetClass()))
+			{
+				return VerseClass->CanMemberFunctionBeCalledFromPredicts(GetUFunctionName());
+			}
 		}
 	}
 	return false;

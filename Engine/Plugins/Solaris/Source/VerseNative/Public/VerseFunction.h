@@ -55,8 +55,6 @@
 #define VERSE_FUNCTION_AMBIGUOUS_ERROR_TEXT \
 	TEXT("Attempting to lookup a function using an old mangled name that produces multiple results using the current mangled name")
 
-struct FVerseValue;
-
 // Helper struct to allow native <decides> functions to fail
 struct FDecidesContext
 {
@@ -509,8 +507,6 @@ struct FVerseFunction : public FVerseFunctionRef
 
 	VERSENATIVE_API void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const;
 
-	VERSENATIVE_API FVerseValue GetSelf() const;
-
 private:
 
 	FVerseFunction() = default;
@@ -564,8 +560,6 @@ struct FVerseFunction
 	{
 		return UVerseFunction::GetUFunctionFName(*Function);
 	}
-
-	VERSENATIVE_API FVerseValue GetSelf() const;
 
 	void AddReferencedObjects(FReferenceCollector& Collector)
 	{
