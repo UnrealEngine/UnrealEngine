@@ -21,8 +21,12 @@
     "mode": "managed",
     "max_local_workers": 3,
     "default_workers_per_job": 1,
-    "memory_restart_threshold_mib": 32768,
     "shutdown_timeout_seconds": 60.0,
+    "memory": {
+      "sample_interval_seconds": 2.0,
+      "task_abort_threshold_mb": 48000,
+      "worker_restart_threshold_mb": 32000
+    },
     "launch": {
       "program": "UnrealEditor",
       "args": [
