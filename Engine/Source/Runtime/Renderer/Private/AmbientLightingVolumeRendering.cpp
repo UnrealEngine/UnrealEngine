@@ -10,6 +10,11 @@
 #include "Engine/Engine.h"
 #include "CanvasTypes.h"
 
+#if UE_ENABLE_DEBUG_DRAWING
+#include "PrimitiveDrawingUtils.h"
+#include "UnrealEngine.h"
+#endif
+
 
 // The runtime ON/OFF toggle
 static TAutoConsoleVariable<bool> CVarAmbientLightingVolume(
@@ -44,6 +49,19 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileDebug(
 	TEXT("Debug the ambient lighting volume tiled rendering data complexity. 1: show per tile ALV count as color ; 2: same as one but also show the effect of pixel discard/clipping."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframe(
+	TEXT("r.AmbientLightingVolume.DebugWireframe"), 0,
+	TEXT("Draws every ambient lighting volume in the scene as a wireframe colored by its VolumeSortPriority.\n")
+	TEXT("Hue ramps from blue (lowest priority present in the scene) to red (highest). Dimmed volumes were skipped when building\n")
+	TEXT("the instance buffer (tint disabled, or a neutral tint under TintBlendMode 0) or culled by the r.AmbientLightingVolume.TileMaxInstanceCount budget."),
+	ECVF_RenderThreadSafe | ECVF_Cheat);
+
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframeLegend(
+	TEXT("r.AmbientLightingVolume.DebugWireframe.Legend"), 1,
+	TEXT("When r.AmbientLightingVolume.DebugWireframe is enabled, draws an on-screen gradient strip labelled with the range of\n")
+	TEXT("VolumeSortPriority values present in the scene, plus the submitted volume count and the active tint blend mode."),
+	ECVF_RenderThreadSafe | ECVF_Cheat);
+
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTintBlendMode(
 	TEXT("r.AmbientLightingVolume.TintBlendMode"), 0,
 	TEXT("How overlapping ambient lighting volumes combine their skylight tint.\n")
@@ -77,6 +95,24 @@ static uint32 GetAmbientLightingVolumeTileMaxInstanceCount()
 static int32 GetAmbientLightingVolumeTileDebugMode(const FEngineShowFlags& EngineShowFlags)
 {
 	return EngineShowFlags.VisualizeAmbientLightingVolumes ? 2 : FMath::Clamp(CVarAmbientLightingVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
+}
+
+static bool ShouldDrawAmbientLightingVolumeDebugWireframes()
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	return CVarAmbientLightingVolumeDebugWireframe.GetValueOnRenderThread() != 0;
+#else
+	return false;
+#endif // UE_ENABLE_DEBUG_DRAWING
+}
+
+static bool ShouldDrawAmbientLightingVolumeDebugWireframeLegend()
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	return ShouldDrawAmbientLightingVolumeDebugWireframes() && CVarAmbientLightingVolumeDebugWireframeLegend.GetValueOnRenderThread() != 0;
+#else
+	return false;
+#endif // UE_ENABLE_DEBUG_DRAWING
 }
 
 static EAmbientLightingVolumeTintBlendMode GetAmbientLightingVolumeTintBlendMode()
@@ -587,10 +623,230 @@ IMPLEMENT_GLOBAL_SHADER(FAmbientLightingVolumeVisualisePS, "/Engine/Private/Ambi
 
 
 /*=============================================================================
+	Ambient lighting volume priority debug coloring
+=============================================================================*/
+
+#if UE_ENABLE_DEBUG_DRAWING
+
+namespace AmbientLightingVolumeDebug
+{
+	// Hue 170 (blue) to 0 (red).
+	static constexpr float LowestPriorityHue = 170.0f; // Blue
+	static constexpr float HighestPriorityHue = 0.0f; // Red
+
+	// Scale applied to volumes that were culled never reached the GPU instance buffer.
+	static constexpr float DroppedVolumeColorScale = 0.25f;
+
+	/**
+	 * The proxy caches the packed priority (PackVolumeSortPriority stores MaxAbsVolumeSortPriority - Priority), which
+	 * inverts the ordering, so unpack back to the value authored on the component before displaying or coloring by it.
+	 */
+	static int32 GetAuthoredPriority(const FAmbientLightingVolumeSceneProxy* Proxy)
+	{
+		return FAmbientLightingVolumeRenderData::MaxAbsVolumeSortPriority - int32(Proxy->VolumeSortPriority);
+	}
+
+	/** Range of authored priorities across the scene's volumes.  False when the scene has none, leaving the outputs untouched. */
+	static bool GetScenePriorityRange(const FScene* Scene, int32& OutMinPriority, int32& OutMaxPriority)
+	{
+		if (Scene->AmbientLightingVolumes.IsEmpty())
+		{
+			return false;
+		}
+
+		OutMinPriority = MAX_int32;
+		OutMaxPriority = MIN_int32;
+		for (const FAmbientLightingVolumeSceneProxy* Proxy : Scene->AmbientLightingVolumes)
+		{
+			const int32 Priority = GetAuthoredPriority(Proxy);
+			OutMinPriority = FMath::Min(OutMinPriority, Priority);
+			OutMaxPriority = FMath::Max(OutMaxPriority, Priority);
+		}
+
+		return true;
+	}
+
+	/** Using a precalculated Min/MaxPriority from GetScenePriorityRange, return the color corresponding to a given VolumeSortPriority for this scene. */
+	static FLinearColor GetPriorityRampColor(int32 Priority, int32 MinPriority, int32 MaxPriority)
+	{
+		check(MaxPriority >= MinPriority);
+
+		// If MaxPriority == MinPriority, then all volumes in the scene share a priority. Default to the middle hue.
+		// Saturate so a Priority outside the range cannot push the hue outside [HighestPriorityHue, LowestPriorityHue] and wrap the uint8.
+		const float Alpha = (MaxPriority > MinPriority) ? FMath::Clamp(float(Priority - MinPriority) / float(MaxPriority - MinPriority), 0.0f, 1.0f) : 0.5f;
+		const uint8 Hue = uint8(FMath::RoundToInt(FMath::Lerp(LowestPriorityHue, HighestPriorityHue, Alpha)));
+
+		FLinearColor Color = FLinearColor::MakeFromHSV8(Hue, 0xFF, 0xFF);
+		Color.A = 1.0f;
+		return Color;
+	}
+}
+
+static void DrawAmbientLightingVolumeDebugWireframes(const FScene* Scene, FViewInfo& View, const TBitArray<>& SubmittedMask)
+{
+	int32 MinPriority = 0;
+	int32 MaxPriority = 0;
+	if (!ShouldDrawAmbientLightingVolumeDebugWireframes() || !AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority))
+	{
+		return;
+	}
+
+	FSimpleElementCollector& DebugPDI = View.DebugSimpleElementCollector;
+
+	for (int32 VolumeIndex = 0; VolumeIndex < Scene->AmbientLightingVolumes.Num(); ++VolumeIndex)
+	{
+		FAmbientLightingVolumeSceneProxy* Proxy = Scene->AmbientLightingVolumes[VolumeIndex];
+
+		FLinearColor Color = AmbientLightingVolumeDebug::GetPriorityRampColor(AmbientLightingVolumeDebug::GetAuthoredPriority(Proxy), MinPriority, MaxPriority);
+		if (!SubmittedMask.IsValidIndex(VolumeIndex) || !SubmittedMask[VolumeIndex])
+		{
+			Color *= AmbientLightingVolumeDebug::DroppedVolumeColorScale;
+			Color.A = 1.0f;
+		}
+
+		if (Proxy->VolumeShape == EAmbientLightingVolumeShape::Sphere)
+		{
+			DrawWireSphereAutoSides(&DebugPDI, Proxy->VolumeTransform, Color, 1.0f, SDPG_Foreground);
+		}
+		else
+		{
+			DrawWireBox(&DebugPDI, Proxy->VolumeTransform.ToMatrixWithScale(), FBox::BuildAABB(FVector::Zero(), FVector::One()), Color, SDPG_Foreground);
+		}
+	}
+}
+
+#else // UE_ENABLE_DEBUG_DRAWING
+
+static void DrawAmbientLightingVolumeDebugWireframes(const FScene* Scene, FViewInfo& View, const TBitArray<>& SubmittedMask)
+{
+}
+
+#endif // UE_ENABLE_DEBUG_DRAWING
+
+
+/*=============================================================================
+	Ambient lighting volume priority legend
+=============================================================================*/
+
+bool ShouldRenderAmbientLightingVolumePriorityLegend(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	int32 MinPriority = 0;
+	int32 MaxPriority = 0;
+
+	return Scene != nullptr
+		&& ShouldRenderAmbientLightingVolume(Scene, SceneViewFamily)
+		&& SceneViewFamily.EngineShowFlags.OnScreenDebug
+		&& ShouldDrawAmbientLightingVolumeDebugWireframeLegend()
+		&& AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority);
+#else
+	return false;
+#endif // UE_ENABLE_DEBUG_DRAWING
+}
+
+void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output)
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	int32 MinPriority = 0;
+	int32 MaxPriority = 0;
+	if (!Output.IsValid() || !AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority))
+	{
+		return;
+	}
+
+	// Snapshot everything the canvas lambda reads, so it does not reach back into the scene or the view.
+	const uint32 SubmittedCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
+	const int32 TotalCount = Scene->AmbientLightingVolumes.Num();
+	const bool bPriorityDecidesTint = GetAmbientLightingVolumeTintBlendMode() == EAmbientLightingVolumeTintBlendMode::Priority;
+
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("AmbientLightingVolume.PriorityLegend"), View, Output,
+		[MinPriority, MaxPriority, SubmittedCount, TotalCount, bPriorityDecidesTint](FCanvas& Canvas)
+		{
+			const FIntRect& OutputViewRect = Canvas.GetViewRect();
+
+			const float DPIScale = Canvas.GetDPIScale();
+			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(OutputViewRect.Width(), OutputViewRect.Height())));
+
+			const UFont* StatsFont = GetStatsFont();
+
+			auto GetStringWidth = [StatsFont](const FString& Text)
+			{
+				int32 SizeX = 0;
+				int32 SizeY = 0;
+				StringSize(StatsFont, SizeX, SizeY, Text);
+				return float(SizeX);
+			};
+
+			auto DrawString = [&Canvas, StatsFont](float X, float Y, const FString& Text)
+			{
+				Canvas.DrawShadowedString(X, Y, Text, StatsFont, FLinearColor::White);
+			};
+
+			const int32 BorderWidth = 2;
+			const int32 OffsetFromViewBottom = 90;
+			const int32 LegendWidth = 400;
+			const int32 LegendHeight = 20;
+			const int32 NumSlices = 64;
+			const float LineHeight = 16.0f;
+
+			const float LegendPosX = float(OutputViewRect.Min.X + (OutputViewRect.Width() / 2) - (LegendWidth / 2));
+			const float LegendPosY = float(OutputViewRect.Max.Y - OffsetFromViewBottom);
+
+			// Title, centered over the bar.
+			const FString Title(TEXT("Ambient Lighting Volume Priority"));
+			int32 TitleSizeX = 0;
+			int32 TitleSizeY = 0;
+			StringSize(StatsFont, TitleSizeX, TitleSizeY, Title);
+			DrawString(LegendPosX + (LegendWidth * 0.5f) - (float(TitleSizeX) * 0.5f), LegendPosY - float(TitleSizeY) - 4.0f, Title);
+
+			// Thin black border, drawn behind the ramp so the slices cover its interior.
+			Canvas.DrawTile(LegendPosX - BorderWidth, LegendPosY - BorderWidth, LegendWidth + BorderWidth * 2, LegendHeight + BorderWidth * 2, 0, 0, 1, 1, FLinearColor::Black);
+
+			// The ramp.  Slice edges are computed in float and rounded, and each slice is widened by a pixel, so integer
+			// truncation cannot leave the black border showing through as seams between slices.
+			const bool bHasRange = MaxPriority > MinPriority;
+			for (int32 SliceIndex = 0; SliceIndex < NumSlices; ++SliceIndex)
+			{
+				const float SliceMinX = FMath::RoundToFloat(float(LegendWidth) * float(SliceIndex) / float(NumSlices));
+				const float SliceMaxX = FMath::RoundToFloat(float(LegendWidth) * float(SliceIndex + 1) / float(NumSlices));
+
+				const int32 SlicePriority = bHasRange
+					? FMath::RoundToInt(FMath::Lerp(float(MinPriority), float(MaxPriority), float(SliceIndex) / float(NumSlices - 1)))
+					: MinPriority;
+
+				Canvas.DrawTile(LegendPosX + SliceMinX, LegendPosY, SliceMaxX - SliceMinX + 1.0f, LegendHeight, 0, 0, 1, 1, AmbientLightingVolumeDebug::GetPriorityRampColor(SlicePriority, MinPriority, MaxPriority));
+			}
+
+			// Range labels under the bar. A degenerate range gets a single centered label rather than two identical ends.
+			float TextY = LegendPosY + LegendHeight + 4.0f;
+			if (bHasRange)
+			{
+				const FString MaxLabel = FString::Printf(TEXT("%+d"), MaxPriority);
+				DrawString(LegendPosX, TextY, FString::Printf(TEXT("%+d"), MinPriority));
+				DrawString(LegendPosX + LegendWidth - GetStringWidth(MaxLabel), TextY, MaxLabel);
+			}
+			else
+			{
+				const FString OnlyLabel = FString::Printf(TEXT("all volumes at %+d"), MinPriority);
+				DrawString(LegendPosX + (LegendWidth * 0.5f) - (GetStringWidth(OnlyLabel) * 0.5f), TextY, OnlyLabel);
+			}
+
+			// Info on how many volumes have been culled, and what blend mode we're using.
+			TextY += LineHeight;
+			DrawString(LegendPosX, TextY, FString::Printf(TEXT("Skylight Tint Volumes: %u / %d submitted (%d culled)"), SubmittedCount, TotalCount, TotalCount - SubmittedCount));
+
+			TextY += LineHeight;
+			DrawString(LegendPosX, TextY, FString::Printf(TEXT("TintBlendMode: %s"), bPriorityDecidesTint ? TEXT("Priority") : TEXT("Multiply")));
+		});
+#endif // UE_ENABLE_DEBUG_DRAWING
+}
+
+
+/*=============================================================================
 	GPU instance buffer creation + culling dispatch
 =============================================================================*/
 
-static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRDGBuilder& GraphBuilder)
+static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRDGBuilder& GraphBuilder, TBitArray<>* OutDebugSubmittedMask)
 {
 	const uint32 InstanceCount = (uint32)Scene->AmbientLightingVolumes.Num();
 	if (InstanceCount == 0)
@@ -605,6 +861,15 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	TArray<FAmbientLightingVolumeSortKey> SortKeys;
 	SortKeys.SetNumUninitialized(InstanceCount);
 
+#if UE_ENABLE_DEBUG_DRAWING
+	TArray<int32> UnsortedSceneIndices;
+	if (OutDebugSubmittedMask)
+	{
+		OutDebugSubmittedMask->Init(false, int32(InstanceCount));
+		UnsortedSceneIndices.SetNumUninitialized(int32(InstanceCount));
+	}
+#endif // UE_ENABLE_DEBUG_DRAWING
+
 	auto AsUint32 = [](float X)
 	{
 		union { float F; uint32 U; } FU = { X };
@@ -617,8 +882,10 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	const bool bSkipTrivialTints = (TintBlendMode == EAmbientLightingVolumeTintBlendMode::Multiply);
 
 	uint32 FinalCount = 0;
-	for (FAmbientLightingVolumeSceneProxy* Proxy : Scene->AmbientLightingVolumes)
+	for (int32 VolumeIndex = 0; VolumeIndex < Scene->AmbientLightingVolumes.Num(); ++VolumeIndex)
 	{
+		FAmbientLightingVolumeSceneProxy* Proxy = Scene->AmbientLightingVolumes[VolumeIndex];
+
 		const bool bIsTrivial = (Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f);
 
 		if (!Proxy->bTintEnabled || (bSkipTrivialTints && bIsTrivial))
@@ -668,6 +935,13 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		// Cache the world-space center so we can compute the per-view distance for sorting below.
 		UnsortedCenterPos[FinalCount] = Proxy->VolumeTransform.GetTranslation();
 
+#if UE_ENABLE_DEBUG_DRAWING
+		if (OutDebugSubmittedMask)
+		{
+			UnsortedSceneIndices[int32(FinalCount)] = VolumeIndex;
+		}
+#endif // UE_ENABLE_DEBUG_DRAWING
+
 		FAmbientLightingVolumeSortKey* SortKey	= &SortKeys[FinalCount];
 		SortKey->AmbientLightVolume.Index			= FinalCount;
 		SortKey->AmbientLightVolume.Distance		= 0;	// Filled up right before sorting according to a view
@@ -706,11 +980,20 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	for (uint32 i = 0; i < FinalCount; ++i)
 	{
 		const FAmbientLightingVolumeSortKey SortedKey = SortKeys[i + DiscardedOffset];
-		InstanceData[i] = UnsortedInstanceData[SortedKey.AmbientLightVolume.Index];
+		const int32 CompactedIndex = int32(SortedKey.AmbientLightVolume.Index);
+		InstanceData[i] = UnsortedInstanceData[CompactedIndex];
 
 		// Culling data is a bounding sphere (center in world space, radius = maximum axis scale).
-		const FVector& WorldCenter = UnsortedCenterPos[SortedKey.AmbientLightVolume.Index];
+		const FVector& WorldCenter = UnsortedCenterPos[CompactedIndex];
 		CullingData[i] = FVector4f((float)WorldCenter.X, (float)WorldCenter.Y, (float)WorldCenter.Z, InstanceData[i].GetMaximumScale());
+
+#if UE_ENABLE_DEBUG_DRAWING
+		if (OutDebugSubmittedMask)
+		{
+			const int32 SceneIndex = UnsortedSceneIndices[CompactedIndex];
+			(*OutDebugSubmittedMask)[SceneIndex] = true;
+		}
+#endif // UE_ENABLE_DEBUG_DRAWING
 	}
 
 	const uint32 AllBytes = sizeof(FAmbientLightingVolumeGPUInstanceData) * FinalCount;
@@ -771,13 +1054,21 @@ void InitAmbientLightingVolumesForViews(
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolumes");
 
+		const bool bDrawDebugWireframes = ShouldDrawAmbientLightingVolumeDebugWireframes();
+
 		for (FViewInfo& View : Views)
 		{
-			CreateViewAmbientLightingVolumeBufferSRV(Scene, View, GraphBuilder);
+			TBitArray<> DebugSubmittedMask;
+			CreateViewAmbientLightingVolumeBufferSRV(Scene, View, GraphBuilder, bDrawDebugWireframes ? &DebugSubmittedMask : nullptr);
 
 			if (View.AmbientLightingVolumeViewData.GPUInstanceCount > 0)
 			{
 				AmbientLightingVolumeViewTiledCullingPass(View, GraphBuilder);
+			}
+
+			if (bDrawDebugWireframes)
+			{
+				DrawAmbientLightingVolumeDebugWireframes(Scene, View, DebugSubmittedMask);
 			}
 		}
 	}
