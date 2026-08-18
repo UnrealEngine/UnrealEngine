@@ -102,7 +102,7 @@ public:
 	/**  */
 	virtual int32 Paint(FMouseDrawInputData& MouseDrawInput) const = 0;
 
-	/** Returns the range in tick resolution frames that the tool is currently operating on. */
+	/** Returns the range in tick resolution frames that the tool is currently operating on, using TRange bound semantics [InclusiveStart, ExclusiveEnd). */
 	virtual TRange<FFrameNumber> GetToolRange() const = 0;
 
 	/** @return Array of keys that the tool is currently operating on. */
