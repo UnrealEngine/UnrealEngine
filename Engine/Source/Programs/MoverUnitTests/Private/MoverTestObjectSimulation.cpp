@@ -62,7 +62,7 @@ void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSt
 	FMoverSimContext SimContext;
 	SimContext.Simulation = this;
 	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
-	SimContext.SimulationOwner = GetOuter();
+	SimContext.SimulationOwner = InitParams.SimulationOwner.Get();
 
 	RollbackBlackboard->BeginSimulationFrame(InTimeStep);
 

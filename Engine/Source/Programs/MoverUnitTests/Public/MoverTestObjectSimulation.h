@@ -42,6 +42,7 @@ public:
 	struct FInitParams
 	{
 		UWorld* World = nullptr;
+		TObjectPtr<UObject> SimulationOwner = nullptr;
 		FVector InitialLocation = FVector::ZeroVector;
 		FRotator InitialRotation = FRotator::ZeroRotator;
 		FVector InitialVelocity = FVector::ZeroVector;

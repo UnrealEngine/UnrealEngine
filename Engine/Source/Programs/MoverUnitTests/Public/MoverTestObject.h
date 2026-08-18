@@ -63,11 +63,23 @@ public:
 			Sim->CancelModifierFromHandle(ModifierHandle);
 		}
 	}
+
+	virtual void QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			FScheduledInstantMovementEffect ScheduledEffect;
+			ScheduledEffect.SchedulingInfo.bIsFixedDt = true;
+			ScheduledEffect.SchedulingInfo.ServerExecutionTime.FrameCount = 0;
+			ScheduledEffect.Effect = Params.Effect;
+			Sim->QueueInstantMovementEffect(ScheduledEffect);
+		}
+	}
 	// ── end IMoverObjectInterface ───────────────────────────────
 
 
 	/** Movement-input scaling factor, range [-1, 1]. Set before each tick. */
-	float WantsToMovePct = 1.0f;
+	float WantsToMovePct = 0.0f;
 
 	/** Turn-input scaling factor, range [-1, 1]. Set before each tick. */
 	float WantsToTurnPct = 0.0f;

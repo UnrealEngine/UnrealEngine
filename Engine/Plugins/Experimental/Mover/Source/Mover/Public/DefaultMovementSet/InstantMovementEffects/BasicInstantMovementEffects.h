@@ -31,7 +31,7 @@ struct FTeleportEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(EditCondition="bUseActorRotation==false", EditConditionHides))
 	FRotator TargetRotation;
 	
-	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyInstantMovementEffectParams& ApplyEffectParams) override;
 	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
 	UE_API virtual FInstantMovementEffect* Clone() const override;
@@ -51,7 +51,7 @@ struct FAsyncTeleportEffect : public FTeleportEffect
 {
 	GENERATED_BODY()
 
-	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyInstantMovementEffectParams& ApplyEffectParams) override;
 
 	UE_API virtual FInstantMovementEffect* Clone() const override;
 
@@ -76,7 +76,7 @@ struct FJumpImpulseEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float UpwardsSpeed;
 
-	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyInstantMovementEffectParams& ApplyEffectParams) override;
 
 	UE_API virtual FInstantMovementEffect* Clone() const override;
 
@@ -112,7 +112,7 @@ struct FApplyVelocityEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FName ForceMovementMode;
 
-	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyInstantMovementEffectParams& ApplyEffectParams) override;
 	
 	UE_API virtual FInstantMovementEffect* Clone() const override;
 

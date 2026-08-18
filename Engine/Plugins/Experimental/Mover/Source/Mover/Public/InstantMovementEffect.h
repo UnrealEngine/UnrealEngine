@@ -3,29 +3,37 @@
 #pragma once
 
 #include "MoveLibrary/MovementUtilsTypes.h"
+struct FMoverSimContext;
+struct FApplyInstantMovementEffectParams;
 
 #include "InstantMovementEffect.generated.h"
 
 #define UE_API MOVER_API
 
 class UMoverComponent;
+class USceneComponent;
+class UPrimitiveComponent;
 class UMoverSimulation;
-struct FMoverTimeStep;
 struct FMoverTickStartData;
+struct FMoverTimeStep;
 struct FMoverSyncState;
 struct FMoverSimulationEventData;
 
+/**
+ * Legacy parameters for the deprecated ApplyMovementEffect() overload. Retained so effects written against the
+ * component-based API keep working; FInstantMovementEffect fills one in from the sim context when forwarding.
+ */
 struct FApplyMovementEffectParams
 {
-	USceneComponent* UpdatedComponent;
+	USceneComponent* UpdatedComponent = nullptr;
 
-	UPrimitiveComponent* UpdatedPrimitive;
+	UPrimitiveComponent* UpdatedPrimitive = nullptr;
 
-	const UMoverComponent* MoverComp;
+	const UMoverComponent* MoverComp = nullptr;
 
-	const FMoverTickStartData* StartState;
+	const FMoverTickStartData* StartState = nullptr;
 
-	const FMoverTimeStep* TimeStep;
+	const FMoverTimeStep* TimeStep = nullptr;
 
 	TArray<TSharedPtr<FMoverSimulationEventData>> OutputEvents;
 };
@@ -80,8 +88,13 @@ struct FInstantMovementEffect
 		return GetScriptStruct()->CompareScriptStruct(this, &Other, /* PortFlags = */ 0);
 	}
 
-	// Return false is the effect didn't apply at all, true if anything was modified, especially the output state's movement mode
+	UE_DEPRECATED(5.9, "This ApplyMovementEffect() overload has been replaced by the one receiving an FApplyInstantMovementEffectParams. Update your override.")
 	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) { return false; }
+
+	// Applies this effect to ApplyEffectParams.OutputState. Return false if the effect didn't apply at all, true if
+	// anything was modified, especially the output state's movement mode.
+	UE_API virtual bool ApplyMovementEffect(FApplyInstantMovementEffectParams& ApplyEffectParams);
+
 	virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) { return false; }
 };
 

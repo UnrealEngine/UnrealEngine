@@ -158,7 +158,7 @@ private:
 	UE_API void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
 	UE_API void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);
 	UE_API bool HasAnyInstantEffectsQueued() const;
- 	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
+ 	UE_API bool ApplyInstantEffects(FApplyInstantMovementEffectParams& ApplyEffectParams);
  	UE_API bool UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState);
 	UE_API FMoverSimContext GetSimContext() const;
 };

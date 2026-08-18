@@ -34,6 +34,7 @@ void UMoverTestBackendLiaison::Initialize(IMoverObjectInterface* InMoverObject)
 
 	UMoverTestObjectSimulation::FInitParams Params;
 	Params.World = TestObj->GetWorld();
+	Params.SimulationOwner = TestObj;
 	Params.InitialLocation = TestObj->GetMoverLocation();
 	Params.InitialRotation = TestObj->GetMoverRotation();
 	Params.InitialVelocity = TestObj->GetMoverVelocity();

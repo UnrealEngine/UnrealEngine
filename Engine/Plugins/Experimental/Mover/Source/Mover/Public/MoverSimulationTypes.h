@@ -549,6 +549,27 @@ struct FMovementModifierDeactivatedParams
 	const FMoverAuxStateContext& AuxState;
 };
 
+/** Parameters passed to ApplyMovementEffect. Only valid for the duration of the call. Do not store. */
+struct FApplyInstantMovementEffectParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Simulation state at the start of the tick the effect is being applied during
+	const FMoverTickStartData& StartState;
+
+	// Time and frame information for the substep the effect is being applied during. This is a snapshot taken when
+	// the params are built, so they must be constructed fresh for each apply pass rather than reused across substeps.
+	FMoverTimeStep TimeStep;
+
+	// State the effect writes its changes into. Effects may also read it, since earlier effects and the
+	// movement mode contribute to it during the same substep.
+	FMoverSyncState& OutputState;
+
+	// Events authored by the effect, drained and dispatched by the caller
+	TArray<TSharedPtr<FMoverSimulationEventData>> OutputEvents;
+};
+
 
 UINTERFACE(MinimalAPI, BlueprintType)
 class UMoverInputProducerInterface : public UInterface
@@ -998,6 +1019,19 @@ struct FQueueModifierParams
 
 	/** The modifier to activate on the next simulation tick. */
 	TSharedPtr<FMovementModifierBase> Modifier;
+};
+
+/** Parameters used when queueing an instant movement effect through IMoverObjectInterface. */
+struct FQueueInstantMovementEffectParams
+{
+	FQueueInstantMovementEffectParams() = default;
+	explicit FQueueInstantMovementEffectParams(TSharedPtr<FInstantMovementEffect> InEffect)
+		: Effect(InEffect)
+	{
+	}
+
+	/** The effect to queue, matching UMoverComponent::QueueInstantMovementEffect. */
+	TSharedPtr<FInstantMovementEffect> Effect;
 };
 
 

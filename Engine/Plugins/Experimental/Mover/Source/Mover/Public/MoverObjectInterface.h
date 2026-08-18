@@ -13,6 +13,7 @@ struct FMoverSyncState;
 struct FMoverAuxStateContext;
 struct FModeChangeParams;
 struct FQueueModifierParams;
+struct FQueueInstantMovementEffectParams;
 
 class UMoverSimulation;
 
@@ -57,4 +58,8 @@ public:
 
 	/** Cancel an active or queued movement modifier. If active, it will deactivate at the next opportunity. */
 	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) { }
+
+	/** Queue an instant movement effect for the next simulation tick. */
+	virtual void QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params) {}
+
 };

@@ -284,16 +284,16 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		FlushQueuedModifiersToGroup(WorkingSubstepStartData.SyncState.MovementModifiers);
 		OutputState.SyncState.MovementModifiers = WorkingSubstepStartData.SyncState.MovementModifiers;
 		
-		FApplyMovementEffectParams EffectParams;
-		EffectParams.MoverComp = MoverComp;
-		EffectParams.StartState = &WorkingSubstepStartData;
-		EffectParams.TimeStep = &SubTimeStep;
-		EffectParams.UpdatedComponent = UpdatedComponent;
-		EffectParams.UpdatedPrimitive = UpdatedPrimitive;
+		FApplyInstantMovementEffectParams EffectParams{
+			SimContext,
+			WorkingSubstepStartData,
+			SubTimeStep,
+			OutputState.SyncState
+		};
 		
 		bool bModeSetFromInstantEffect = false;
 		// Apply any instant effects that were queued up between ticks
-		if (ApplyInstantEffects(EffectParams, OutputState.SyncState))
+		if (ApplyInstantEffects(EffectParams))
 		{
 			bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(OutputState.SyncState);
 		}
@@ -361,7 +361,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		}
 		
 		// Apply any instant effects that were queued from various movement effects - Modifiers, layered moves, etc.
-		if (ApplyInstantEffects(EffectParams, OutputState.SyncState))
+		if (ApplyInstantEffects(EffectParams))
 		{
 			bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(OutputState.SyncState);
 		}
@@ -520,15 +520,15 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	
 		if (HasAnyInstantEffectsQueued())
 		{
-			FApplyMovementEffectParams EndSubStepEffectParams;
-			EndSubStepEffectParams.MoverComp = MoverComp;
-			EndSubStepEffectParams.StartState = &WorkingSubstepStartData;
-			EndSubStepEffectParams.TimeStep = &SubTimeStep;
-			EndSubStepEffectParams.UpdatedComponent = UpdatedComponent;
-			EndSubStepEffectParams.UpdatedPrimitive = UpdatedPrimitive;
+			FApplyInstantMovementEffectParams EndSubStepEffectParams{
+				SimContext,
+				WorkingSubstepStartData,
+				SubTimeStep,
+				OutputState.SyncState
+			};
 	
 			// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
-			if (ApplyInstantEffects(EndSubStepEffectParams, OutputState.SyncState))
+			if (ApplyInstantEffects(EndSubStepEffectParams))
 			{
 				if (CurrentModeName != OutputState.SyncState.MovementMode)
 				{
@@ -1082,7 +1082,7 @@ bool UMovementModeStateMachine::HasAnyInstantEffectsQueued() const
 	return !QueuedInstantEffects.IsEmpty();
 }
 
-bool UMovementModeStateMachine::ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState)
+bool UMovementModeStateMachine::ApplyInstantEffects(FApplyInstantMovementEffectParams& ApplyEffectParams)
 {
 	bool bInstantMovementEffectApplied = false;
 
@@ -1094,16 +1094,16 @@ bool UMovementModeStateMachine::ApplyInstantEffects(FApplyMovementEffectParams& 
 		bool bShouldApplyEffect = false;
 		if (QueuedEffect.SchedulingInfo.bIsFixedDt)
 		{
-			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtFrame(ApplyEffectParams.TimeStep->ServerFrame);
+			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtFrame(ApplyEffectParams.TimeStep.ServerFrame);
 		}
 		else
 		{
-			double MaxServerTimeMsThisFrame = ApplyEffectParams.TimeStep->BaseSimTimeMs + ApplyEffectParams.TimeStep->StepMs;
+			double MaxServerTimeMsThisFrame = ApplyEffectParams.TimeStep.BaseSimTimeMs + ApplyEffectParams.TimeStep.StepMs;
 			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtTimeMs(MaxServerTimeMsThisFrame);
 		}
 		if (bShouldApplyEffect)
 		{
-			bInstantMovementEffectApplied |= QueuedEffect.Effect->ApplyMovementEffect(ApplyEffectParams, OutputState);
+			bInstantMovementEffectApplied |= QueuedEffect.Effect->ApplyMovementEffect(ApplyEffectParams);
 			QueuedInstantEffects.RemoveAt(EffectIndex);
 			ProcessEvents(ApplyEffectParams.OutputEvents);
 			ApplyEffectParams.OutputEvents.Empty();

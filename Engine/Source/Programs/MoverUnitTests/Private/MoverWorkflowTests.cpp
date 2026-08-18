@@ -3,6 +3,7 @@
 #include "MoverTestObject.h"
 #include "MoverTestBackendLiaison.h"
 #include "MoverTestTypes.h"
+#include "MoverTestInstantEffects.h"
 #include "MoverTestModifiers.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
@@ -182,6 +183,37 @@ TEST_CASE("Mover::Workflow::MoveForwardThenTurn", "[Mover][Workflow]")
 	Liaison->Uninitialize();
 	TestObj->MarkAsGarbage();
 	SUCCEED("Moved forward, transitioned to TurnClockwise mode, and accumulated rotation");
+}
+
+TEST_CASE("Mover::Workflow::InstantMovementEffectParams", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	TSharedPtr<FTestContextAwareInstantEffect> Effect = MakeShared<FTestContextAwareInstantEffect>();
+	Effect->ModeToForce = TurnClockwiseModeName;
+	TSharedPtr<FTestContextAwareInstantEffect> EffectLog = Effect;
+	TestObj->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(Effect));
+
+	Liaison->Tick(0.1f);
+
+	CHECK(EffectLog->ApplyCallCount == 1);
+	CHECK(EffectLog->bSawSimulationContext);
+	CHECK(TestObj->LastSyncState.MovementMode == TurnClockwiseModeName);
+
+	TSharedPtr<FTestLegacyInstantEffect> LegacyEffect = MakeShared<FTestLegacyInstantEffect>();
+	TSharedPtr<FTestLegacyInstantEffect> LegacyEffectLog = LegacyEffect;
+	TestObj->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(LegacyEffect));
+	Liaison->Tick(0.1f);
+	// The standalone harness has no UMoverComponent; this verifies the deprecated overload was dispatched.
+	CHECK(LegacyEffectLog->ApplyCallCount == 1);
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
 }
 
 TEST_CASE("Mover::Workflow::MovementModifierPreMovementParams", "[Mover][Workflow]")

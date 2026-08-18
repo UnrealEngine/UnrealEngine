@@ -5,7 +5,6 @@
 const FName MoveForwardModeName = TEXT("MoveForward");
 const FName TurnClockwiseModeName = TEXT("TurnClockwise");
 
-
 FMoverDataStructBase* FTestMoveInputs::Clone() const
 {
 	FTestMoveInputs* CopyPtr = new FTestMoveInputs(*this);
@@ -14,13 +13,13 @@ FMoverDataStructBase* FTestMoveInputs::Clone() const
 
 bool FTestMoveInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
-	Super::NetSerialize(Ar, Map, bOutSuccess);
+	const bool bBaseSerializeSuccess = Super::NetSerialize(Ar, Map, bOutSuccess);
 
 	Ar << WantsToMovePct;
 	Ar << WantsToTurnPct;
 
-	bOutSuccess = true;
-	return true;
+	bOutSuccess = bBaseSerializeSuccess && bOutSuccess;
+	return bOutSuccess;
 }
 
 void FTestMoveInputs::ToString(FAnsiStringBuilderBase& Out) const
@@ -40,7 +39,6 @@ void FTestMoveInputs::Interpolate(const FMoverDataStructBase& From, const FMover
 	const FTestMoveInputs& TypedFrom = static_cast<const FTestMoveInputs&>(From);
 	const FTestMoveInputs& TypedTo = static_cast<const FTestMoveInputs&>(To);
 
-	// Linear interpolation between the two values for both float fields
 	WantsToMovePct = FMath::Lerp(TypedFrom.WantsToMovePct, TypedTo.WantsToMovePct, Pct);
 	WantsToTurnPct = FMath::Lerp(TypedFrom.WantsToTurnPct, TypedTo.WantsToTurnPct, Pct);
 }
@@ -48,7 +46,6 @@ void FTestMoveInputs::Interpolate(const FMoverDataStructBase& From, const FMover
 void FTestMoveInputs::Merge(const FMoverDataStructBase& From)
 {
 	const FTestMoveInputs& TypedFrom = static_cast<const FTestMoveInputs&>(From);
-	// Merge takes the maximum magnitude for each independent input
 	if (FMath::Abs(TypedFrom.WantsToMovePct) > FMath::Abs(WantsToMovePct))
 	{
 		WantsToMovePct = TypedFrom.WantsToMovePct;
@@ -61,9 +58,6 @@ void FTestMoveInputs::Merge(const FMoverDataStructBase& From)
 
 void FTestMoveInputs::Decay(float DecayAmount)
 {
-	// DecayAmount is a proportional multiplier rather than an absolute decrement - 10% decay arrives
-	// as 0.1 - so scale the inputs instead of stepping them towards zero. Matches how
-	// FCharacterDefaultInputs decays its MoveInput.
 	WantsToMovePct *= (1.0f - DecayAmount);
 	WantsToTurnPct *= (1.0f - DecayAmount);
 }
