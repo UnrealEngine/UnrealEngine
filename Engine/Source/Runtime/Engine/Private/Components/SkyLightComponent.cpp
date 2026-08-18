@@ -136,6 +136,14 @@ FAutoConsoleVariableRef CVarSkylightCubemapMaxResolution(
 	TEXT("Force max resolution of skylight cubemap (default to -1: takes default property value of USkyLightComponent::CubeMapResolution)")
 );
 
+// Cook-only cap, so assets can bake above the runtime value. <=0 uses the runtime cap.
+int32 GSkylightCubemapMaxResolutionCook = -1;
+FAutoConsoleVariableRef CVarSkylightCubemapMaxResolutionCook(
+	TEXT("r.SkyLight.CubemapMaxResolutionCook"),
+	GSkylightCubemapMaxResolutionCook,
+	TEXT("Max skylight cubemap resolution used during cook only. <=0 falls back to r.SkyLight.CubemapMaxResolution.")
+);
+
 constexpr EPixelFormat SKYLIGHT_CUBEMAP_FORMAT = PF_FloatRGBA;
 
 void FSkyTextureCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
@@ -372,7 +380,9 @@ void USkyLightComponent::SetCaptureIsDirty()
 void USkyLightComponent::SanitizeCubemapSize()
 {
 	const int32 MinCubemapResolution = 8;
-	const int32 MaxCubemapResolution = GSkylightCubemapMaxResolution > 0 ? FMath::Clamp(uint32(GSkylightCubemapMaxResolution), uint32(MinCubemapResolution), GetMaxCubeTextureDimension()) : GetMaxCubeTextureDimension();
+	// Cook clamps the stored resolution value against its own cap, not the runtime one.
+	const int32 EffectiveMaxCubemapCVar = (IsRunningCookCommandlet() && GSkylightCubemapMaxResolutionCook > 0) ? GSkylightCubemapMaxResolutionCook : GSkylightCubemapMaxResolution;
+	const int32 MaxCubemapResolution = EffectiveMaxCubemapCVar > 0 ? FMath::Clamp(uint32(EffectiveMaxCubemapCVar), uint32(MinCubemapResolution), GetMaxCubeTextureDimension()) : GetMaxCubeTextureDimension();
 
 	CubemapResolution = FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(CubemapResolution)), MinCubemapResolution, MaxCubemapResolution);
 
