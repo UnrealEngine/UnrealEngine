@@ -55,7 +55,7 @@ private:
 	void OnMountRequested(const TArray<FTestItemPtr>& Items) const;
 	void OnUnmountRequested(const TArray<FTestItemPtr>& Items) const;
 
-	void OnCheckStateChanged(ECheckBoxState NewState, FTestItemPtr Item);
+	MODULARTESTRUNNERUI_API void OnCheckStateChanged(ECheckBoxState NewState, FTestItemPtr Item);
 	void OnDataChanged();
 	void ReselectRebuiltItem();
 	MODULARTESTRUNNERUI_API FReply OnClickRunButton();

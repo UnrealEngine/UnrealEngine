@@ -78,6 +78,11 @@ ECheckBoxState FModularTestRunnerWindowTestAccessor::GetCheckState(const SModula
 	return Window.GetCheckState(Item);
 }
 
+void FModularTestRunnerWindowTestAccessor::OnCheckStateChanged(SModularTestRunnerWindow& Window, ECheckBoxState NewState, const FTestItemPtr& Item)
+{
+	Window.OnCheckStateChanged(NewState, Item);
+}
+
 ECheckBoxState FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(const SModularTestRunnerWindow& Window)
 {
 	return Window.GetAllItemsCheckState();
@@ -1647,6 +1652,36 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(*Runner, true);
 			TEST_ASSERT_TRUE(TEXT("Check all arms the filter-visible leaf"), VisibleLeaf->IsChecked());
 			TEST_ASSERT_FALSE(TEXT("Check all leaves the filter-hidden leaf unarmed"), HiddenLeaf->IsChecked());
+		});
+	});
+
+	Describe(TEXT("ItemCheckbox"), [this]()
+	{
+		It(TEXT("Widget_SingleClickChecksAllOptOutParent"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			// A freshly mounted opt-out leaf draws the parent row unchecked while the parent's own check bit still reads checked.
+			const TSharedPtr<FTestCaseItem> OptOutLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIOptOutTest>());
+			Suite->AddChild(OptOutLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			// A mount reaches the checkbox path only after OnDataChanged builds the filter map; without it the filtered cascade sees no rows.
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
+
+			TEST_REQUIRE_FALSE(TEXT("The opt-out leaf starts unchecked"), OptOutLeaf->IsChecked());
+			TEST_REQUIRE_TRUE(TEXT("The parent row draws unchecked over its opt-out child"), FModularTestRunnerWindowTestAccessor::GetCheckState(*Runner, Suite) == ECheckBoxState::Unchecked);
+
+			FModularTestRunnerWindowTestAccessor::OnCheckStateChanged(*Runner, ECheckBoxState::Checked, Suite);
+
+			TEST_ASSERT_TRUE(TEXT("One click on the parent row checks its opt-out child"), OptOutLeaf->IsChecked());
+			TEST_ASSERT_TRUE(TEXT("One click on the parent row draws the parent checked"), FModularTestRunnerWindowTestAccessor::GetCheckState(*Runner, Suite) == ECheckBoxState::Checked);
 		});
 	});
 

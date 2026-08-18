@@ -1200,7 +1200,9 @@ void SModularTestRunnerWindow::OnCheckStateChanged(ECheckBoxState NewState, FTes
 {
 	if (Item)
 	{
-		SetCheckState(Item, !Item->IsChecked());
+		const bool bWantChecked = Item->GetCheckState() != ECheckBoxState::Checked;
+
+		SetCheckState(Item, bWantChecked);
 		TreeView->RequestTreeRefresh();
 	}
 }

@@ -50,6 +50,7 @@ public:
 
 	static void SetCheckStateForAllItems(SModularTestRunnerWindow& Window, bool bCheckAllItems);
 	static void OnAllItemsCheckStateChanged(SModularTestRunnerWindow& Window, ECheckBoxState NewState);
+	static void OnCheckStateChanged(SModularTestRunnerWindow& Window, ECheckBoxState NewState, const FTestItemPtr& Item);
 	static void OnItemDoubleClicked(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void OnSelectionChanged(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void OnFilterTextChanged(SModularTestRunnerWindow& Window, const FText& FilterText);
