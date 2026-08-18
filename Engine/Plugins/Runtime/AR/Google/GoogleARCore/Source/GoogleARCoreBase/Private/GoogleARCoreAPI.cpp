@@ -1689,11 +1689,11 @@ void UGoogleARCorePointCloud::GetPointInTrackingSpace(int Index, FVector& OutTra
 void UGoogleARCorePointCloud::ReleasePointCloud()
 {
 #if PLATFORM_ANDROID
-	if (PointCloudHandle)
+	if (PointCloudHandle && CheckIsSessionValid("ARCorePointCloud", Session))
 	{
 		ArPointCloud_release(PointCloudHandle);
-		PointCloudHandle = nullptr;
 	}
+	PointCloudHandle = nullptr;
 #endif
 }
 

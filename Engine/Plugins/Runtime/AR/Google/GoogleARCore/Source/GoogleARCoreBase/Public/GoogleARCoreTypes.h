@@ -414,7 +414,7 @@ private:
 	TWeakPtr<FGoogleARCoreSession> Session;
 	bool bIsUpdated = false;
 #if PLATFORM_ANDROID
-	ArPointCloud* PointCloudHandle;
+	ArPointCloud* PointCloudHandle = nullptr;
 #endif
 };
 
