@@ -1694,22 +1694,36 @@ void DispatchBasePass(
 	}
 
 	// Validate that all shading pipelines have up-to-date MaterialUB pointers.
-	if (GNaniteValidateShadingBinUB && ShadingCommands.bBindless)
+	if (GNaniteValidateShadingBinUB)
 	{
 		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+
+		auto ValidatePipeline = [FeatureLevel](const FNaniteShadingPipeline& Pipeline)
+		{
+			FRHIUniformBuffer* CachedUB = Pipeline.MaterialUB;
+			FRHIUniformBuffer* CurrentUB = Pipeline.MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+
+			const int32 CachedSerialNumber = Pipeline.MaterialUBSerialNumber;
+			const int32 CurrentSerialNumber = Pipeline.MaterialProxy->GetExpressionCacheSerialNumber();
+
+			checkf(CachedUB == CurrentUB,
+				TEXT("Nanite shading pipeline has stale MaterialUB for material '%s'. Cached=%p, Current=%p. SerialNumber at capture: %d, current: %d"),
+				*Pipeline.MaterialProxy->GetMaterialName(), CachedUB, CurrentUB,
+				CachedSerialNumber, CurrentSerialNumber);
+		};
+
 		for (const FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
 		{
 			if (ShadingCommand.PipelineGroup)
 			{
-				for (const auto& Pipeline : ShadingCommand.PipelineGroup->Pipelines)
+				for (const TSharedPtr<FNaniteShadingPipeline>& Pipeline : ShadingCommand.PipelineGroup->Pipelines)
 				{
-					FRHIUniformBuffer* CachedUB = Pipeline->MaterialUB;
-					FRHIUniformBuffer* CurrentUB = Pipeline->MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
-					ensureMsgf(CachedUB == CurrentUB,
-						TEXT("Nanite shading pipeline has stale MaterialUB for material '%s'. Cached=%p, Current=%p. SerialNumber at capture: %d, current: %d"),
-						*Pipeline->MaterialProxy->GetMaterialName(), CachedUB, CurrentUB,
-						Pipeline->MaterialUBSerialNumber, Pipeline->MaterialProxy->GetExpressionCacheSerialNumber());
+					ValidatePipeline(*Pipeline);
 				}
+			}
+			else if (ShadingCommand.Pipeline)
+			{
+				ValidatePipeline(*ShadingCommand.Pipeline);
 			}
 		}
 	}
