@@ -917,7 +917,7 @@ public:
 			ObjectRequests->ObjectId = ObjectId;
 		}
 
-		// first search the list to see if we have a request with the same DestinationServerId - if so, overwrite the priority
+		// first search the list to see if we have a request with the same DestinationServerId - if so, keep the highest priority
 		// otherwise, insert the request in priority sorted order
 		FObjectMigrationRequest* Request = nullptr;
 
@@ -935,9 +935,14 @@ public:
 			Request = &ObjectRequests->IndividualRequests.Emplace_GetRef();
 			Request->ObjectId = ObjectId;
 			Request->DestinationServerId = DestinationServerId;
+			Request->RequestPriority = RequestPriority;
 		}
-
-		Request->RequestPriority = RequestPriority;
+		else if (IsHigherPriority(RequestPriority, Request->RequestPriority))
+		{
+			// Escalate only, never downgrade: duplicate requests for this object+destination are drained in priority order,
+			// so overwriting the priority could let a stale lower-priority one clobber a higher priority and deadlock arbitration.
+			Request->RequestPriority = RequestPriority;
+		}
 
 		// re-sort the list by priority
 		ObjectRequests->IndividualRequests.Sort([](const FObjectMigrationRequest& Lhs, const FObjectMigrationRequest& Rhs) -> bool
