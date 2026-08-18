@@ -30,6 +30,20 @@ public class DataStoreSettings
 	public int MaxParallelReconcileTasks { get; set; } = Environment.ProcessorCount;
 
 	/// <summary>
+	/// Enables speculative startup hydration. Per-namespace opt-in is
+	/// NamespacePolicy.SpeculativelyHydrateOnStartup; set this to false to disable it everywhere without
+	/// touching namespace policies.
+	/// </summary>
+	public bool SpeculativeHydrationEnabled { get; set; } = true;
+
+	/// <summary>
+	/// Max number of partitions hydrated concurrently during the startup reconcile, which is what bounds peak startup
+	/// memory - MaxParallelReconcileTasks bounds the reconcile only, never the hydrations it starts. Defaults to
+	/// processor count; any value of zero or less means no limit.
+	/// </summary>
+	public int MaxParallelHydrationTasks { get; set; } = Environment.ProcessorCount;
+
+	/// <summary>
 	/// Enable to use the new more compact in memory representation of partitions which uses much fewer objects
 	/// </summary>
 	public bool CompactPartitionsEnabled { get; set; } = false;

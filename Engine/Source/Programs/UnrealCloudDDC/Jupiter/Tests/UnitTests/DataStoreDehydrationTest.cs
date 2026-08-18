@@ -15,7 +15,7 @@ namespace Jupiter.UnitTests
 		{
 			NamespacePolicy policy = new NamespacePolicy { DehydrationIdleThreshold = TimeSpan.FromMinutes(15) };
 
-			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: true, policy, out TimeSpan idleThreshold);
+			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: true, speculativeHydrationEnabled: true, policy, out TimeSpan idleThreshold);
 
 			Assert.IsTrue(result);
 			Assert.AreEqual(TimeSpan.FromMinutes(15), idleThreshold);
@@ -26,7 +26,7 @@ namespace Jupiter.UnitTests
 		{
 			NamespacePolicy policy = new NamespacePolicy { DehydrationIdleThreshold = TimeSpan.FromMinutes(5) };
 
-			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: true, policy, out TimeSpan idleThreshold);
+			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: true, speculativeHydrationEnabled: true, policy, out TimeSpan idleThreshold);
 
 			Assert.IsTrue(result);
 			Assert.AreEqual(TimeSpan.FromMinutes(5), idleThreshold);
@@ -37,7 +37,7 @@ namespace Jupiter.UnitTests
 		{
 			NamespacePolicy policy = new NamespacePolicy { DehydrationIdleThreshold = null };
 
-			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: true, policy, out _);
+			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: true, speculativeHydrationEnabled: true, policy, out _);
 
 			Assert.IsFalse(result);
 		}
@@ -47,8 +47,8 @@ namespace Jupiter.UnitTests
 		{
 			NamespacePolicy policy = new NamespacePolicy { DehydrationIdleThreshold = TimeSpan.FromMinutes(15) };
 
-			Assert.IsFalse(DataStoreTableLogService.ShouldDehydratePartition(TableType.Blob, globalEnabled: true, policy, out _));
-			Assert.IsFalse(DataStoreTableLogService.ShouldDehydratePartition(TableType.Cid, globalEnabled: true, policy, out _));
+			Assert.IsFalse(DataStoreTableLogService.ShouldDehydratePartition(TableType.Blob, globalEnabled: true, speculativeHydrationEnabled: true, policy, out _));
+			Assert.IsFalse(DataStoreTableLogService.ShouldDehydratePartition(TableType.Cid, globalEnabled: true, speculativeHydrationEnabled: true, policy, out _));
 		}
 
 		[TestMethod]
@@ -56,7 +56,7 @@ namespace Jupiter.UnitTests
 		{
 			NamespacePolicy policy = new NamespacePolicy { DehydrationIdleThreshold = TimeSpan.FromMinutes(15) };
 
-			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: false, policy, out _);
+			bool result = DataStoreTableLogService.ShouldDehydratePartition(TableType.Ref, globalEnabled: false, speculativeHydrationEnabled: true, policy, out _);
 
 			Assert.IsFalse(result);
 		}

@@ -3,6 +3,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
@@ -56,10 +59,15 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 	private readonly IOptionsMonitor<UnrealCloudDDCSettings> _globalSettings;
 	private readonly ILogger<DataStoreTableLogService> _logger;
 	private readonly Tracer _tracer;
+	// nothing is scraped during the reconcile itself as it runs before kestrel binds, so these are all recorded once it is over
+	private readonly Histogram<double> _startupReconcileDuration;
+	private readonly Histogram<double> _reconcileDuration;
+	private readonly Counter<long> _hydratedPrefixes;
+	private readonly Counter<long> _failedHydrations;
 
 	private readonly ConcurrentDictionary<string, IDataStoreTableLog> _instances = new ConcurrentDictionary<string, IDataStoreTableLog>();
 
-	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
+	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer, Meter meter) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
 	{
 		_provider = provider;
 		_objectStore = objectStore;
@@ -68,6 +76,21 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		_globalSettings = globalSettings;
 		_logger = logger;
 		_tracer = tracer;
+
+		_startupReconcileDuration = meter.CreateHistogram<double>(
+			"datastore.startup.reconcile.duration",
+			unit: "ms",
+			description: "Wall time of the data store startup reconcile. No traffic is served until it completes, so it has to fit inside the kubernetes startup probe budget.");
+		_reconcileDuration = meter.CreateHistogram<double>(
+			"datastore.reconcile.duration",
+			unit: "ms",
+			description: "Wall time spent reconciling one table type, including any speculative hydration it triggered.");
+		_hydratedPrefixes = meter.CreateCounter<long>(
+			"datastore.reconcile.hydrated_prefixes",
+			description: "Prefixes successfully hydrated by the reconcile rather than lazily on first access.");
+		_failedHydrations = meter.CreateCounter<long>(
+			"datastore.reconcile.hydration_failures",
+			description: "Prefixes the reconcile failed to hydrate. Those fall back to hydrating on first access, so a startup with these did not actually remove the stall.");
 
 		_cloudEventSource.OnNewDataStoreSegment += OnNewDataStoreSegmentAsync;
 	}
@@ -144,16 +167,31 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		// Loop across all types
 		// Download any segment that might be missing
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
+		INamespacePolicyResolver policyResolver = _provider.GetRequiredService<INamespacePolicyResolver>();
+		bool speculativeHydrationEnabled = _settings.CurrentValue.SpeculativeHydrationEnabled;
+
+		// MaxParallelReconcileTasks bounds the reconcile but not the hydrations it starts, and a ref partition can be multiple
+		// GB with a transient copy of it held while the bulk load builds. One limiter shared by both passes and all table
+		// types, so what is capped is the total in flight.
+		int maxParallelHydrations = _settings.CurrentValue.MaxParallelHydrationTasks;
+		using SemaphoreSlim hydrationLimiter = new SemaphoreSlim(maxParallelHydrations <= 0 ? int.MaxValue : maxParallelHydrations);
+
 		//await Parallel.ForEachAsync(tableService.GetTableTypes(), cancellationToken, async (type, token) =>
 		foreach (TableType type in tableService.GetTableTypes())
 		{
 			CancellationToken token = cancellationToken;
 			_logger.LogInformation("Reconciling table type \"{TableType}\"", type);
 
+			long typeStartTimestamp = Stopwatch.GetTimestamp();
 			ConcurrentDictionary<KeyspaceId, HashSet<string>> processedPrefixes = new ConcurrentDictionary<KeyspaceId, HashSet<string>>();
 
 			int countOfRemotePrefixes = 0;
 			int countOfLocalPrefixes = 0;
+			// attempted versus completed - a failed prefix falls back to hydrating on first access, so a startup where they all
+			// failed must not report itself as a hydrated one
+			int countOfAttemptedHydrations = 0;
+			int countOfHydratedRemotePrefixes = 0;
+			int countOfHydratedLocalPrefixes = 0;
 
 			void PrintProgress(int count)
 			{
@@ -163,27 +201,9 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				}
 			}
 
-			// fetch prefixes from the object store
-			// only hydrate the blob and cid tables as these always needs to be available for performance reasons, refs can be dynamically hydrated
-			bool shouldHydrate = ShouldTypeHydrate(type);
-
-			bool ShouldTypeHydrate(TableType tableType)
-			{
-				switch (tableType)
-				{
-					case TableType.Blob:
-					case TableType.Cid:
-						return true;
-					case TableType.Ref:
-						return false;
-					default:
-						throw new ArgumentOutOfRangeException(nameof(tableType), tableType, null);
-				}
-			}
-
 			{
 				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
-				ConcurrentBag<Task> pendingHydrationTasks = new ConcurrentBag<Task>();
+				ConcurrentBag<Task<bool>> pendingHydrationTasks = new ConcurrentBag<Task<bool>>();
 				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (entry, innertoken) =>
 				{
 					KeyspaceId keyspaceId = entry.keyspace;
@@ -201,11 +221,12 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 					_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
 					await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
 
-					if (shouldHydrate)
+					if (ShouldHydratePrefix(type, keyspaceId, policyResolver, speculativeHydrationEnabled, _logger))
 					{
 						//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
 						// we start all the hydration tasks in parallel and wait for them after wards
-						pendingHydrationTasks.Add(HydratePrefixAsync(type, keyspaceId, prefix, innertoken));
+						Interlocked.Increment(ref countOfAttemptedHydrations);
+						pendingHydrationTasks.Add(HydratePrefixBoundedAsync(type, keyspaceId, prefix, hydrationLimiter, innertoken));
 					}
 
 					//_logger.LogInformation("Finished processing log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
@@ -213,16 +234,18 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 					PrintProgress(i);
 				});
 
-				span.SetAttribute("countOfPrefixes", countOfRemotePrefixes);
+				bool[] hydrationResults = await Task.WhenAll(pendingHydrationTasks);
+				countOfHydratedRemotePrefixes = hydrationResults.Count(hydrated => hydrated);
 
-				await Task.WhenAll(pendingHydrationTasks);
+				span.SetAttribute("countOfPrefixes", countOfRemotePrefixes);
+				span.SetAttribute("countOfHydratedPrefixes", countOfHydratedRemotePrefixes);
 			}
 
 			{
 				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileLocalPrefixes").SetAttribute("operation.name", "datastore.reconcileLocalPrefixes").SetAttribute("tableType", type.ToString());
 				// verify consistency on any prefix that only exists locally
-				ConcurrentBag<Task> pendingHydrationTasks = new ConcurrentBag<Task>();
-				await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), token,
+				ConcurrentBag<Task<bool>> pendingHydrationTasks = new ConcurrentBag<Task<bool>>();
+				await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks },
 					async (tuple, innertoken) =>
 					{
 						KeyspaceId keyspaceId = tuple.Item1;
@@ -245,9 +268,10 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 							await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
 
 							//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-							if (shouldHydrate)
+							if (ShouldHydratePrefix(type, keyspaceId, policyResolver, speculativeHydrationEnabled, _logger))
 							{
-								pendingHydrationTasks.Add(HydratePrefixAsync(type, keyspaceId, prefix, innertoken));
+								Interlocked.Increment(ref countOfAttemptedHydrations);
+								pendingHydrationTasks.Add(HydratePrefixBoundedAsync(type, keyspaceId, prefix, hydrationLimiter, innertoken));
 							}
 
 							//_logger.LogInformation("Finished processing log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
@@ -257,12 +281,31 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 						PrintProgress(i);
 					}
 				);
-				span.SetAttribute("countOfPrefixes", countOfLocalPrefixes);
+				bool[] hydrationResults = await Task.WhenAll(pendingHydrationTasks);
+				countOfHydratedLocalPrefixes = hydrationResults.Count(hydrated => hydrated);
 
-				await Task.WhenAll(pendingHydrationTasks);
+				// different populations: every prefix on local disk, versus only the local-only ones this pass hydrated
+				span.SetAttribute("countOfPrefixes", countOfLocalPrefixes);
+				span.SetAttribute("countOfHydratedLocalOnlyPrefixes", countOfHydratedLocalPrefixes);
 			}
-			
-			_logger.LogInformation("Done reconciling table type \"{TableType}\"", type);
+
+			int countOfHydratedPrefixes = countOfHydratedRemotePrefixes + countOfHydratedLocalPrefixes;
+			int countOfFailedHydrations = countOfAttemptedHydrations - countOfHydratedPrefixes;
+			double typeElapsedMs = Stopwatch.GetElapsedTime(typeStartTimestamp).TotalMilliseconds;
+			KeyValuePair<string, object?>[] typeTags = new KeyValuePair<string, object?>[] { new("datastore.table_type", type.ToString()) };
+			_reconcileDuration.Record(typeElapsedMs, typeTags);
+			if (countOfHydratedPrefixes != 0)
+			{
+				_hydratedPrefixes.Add(countOfHydratedPrefixes, typeTags);
+			}
+			if (countOfFailedHydrations != 0)
+			{
+				_failedHydrations.Add(countOfFailedHydrations, typeTags);
+				_logger.LogWarning("{CountOfFailedHydrations} of {CountOfAttemptedHydrations} {TableType} hydrations failed during the reconcile, those prefixes will be hydrated on first access instead", countOfFailedHydrations, countOfAttemptedHydrations, type);
+			}
+
+			// the remote and local counts overlap, so they are deliberately not summed into a total
+			_logger.LogInformation("Done reconciling table type \"{TableType}\": {CountOfRemotePrefixes} prefixes in the object store, {CountOfLocalPrefixes} on local disk, {CountOfHydratedPrefixes} of {CountOfAttemptedHydrations} attempted hydrations completed ({CountOfHydratedRemotePrefixes} remote, {CountOfHydratedLocalPrefixes} local only), in {ElapsedMs} ms", type, countOfRemotePrefixes, countOfLocalPrefixes, countOfHydratedPrefixes, countOfAttemptedHydrations, countOfHydratedRemotePrefixes, countOfHydratedLocalPrefixes, typeElapsedMs);
 		}
 		//)
 		;
@@ -275,7 +318,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	/// <summary>
 	/// A dehydration idle threshold must stay below PendingValueTTLSeconds so a not-yet-finalized write always flushes
-	/// before its partition is considered idle and evicted. Warn about any configured policy that violates this.
+	/// before its partition is considered idle and evicted. Warn about any policy that violates this, or that sets a
+	/// threshold which <see cref="NamespacePolicy.SpeculativelyHydrateOnStartup"/> then makes unreachable.
 	/// </summary>
 	private void WarnOnUnsafeDehydrationThresholds()
 	{
@@ -286,19 +330,21 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 		UnrealCloudDDCSettings globalSettings = _provider.GetRequiredService<IOptionsMonitor<UnrealCloudDDCSettings>>().CurrentValue;
 		// it's okay to dehydrate more aggressively when using redis as pending writes always reside there
-		if (globalSettings.DataStoreImplementation == UnrealCloudDDCSettings.DataStoreImplementations.Redis)
-		{
-			return;
-		}
+		bool pendingWritesCanBeLost = globalSettings.DataStoreImplementation != UnrealCloudDDCSettings.DataStoreImplementations.Redis;
 
 		TimeSpan pendingValueTtl = TimeSpan.FromSeconds(_settings.CurrentValue.PendingValueTTLSeconds);
 		NamespaceSettings namespaceSettings = _provider.GetRequiredService<IOptionsMonitor<NamespaceSettings>>().CurrentValue;
 		foreach (KeyValuePair<string, NamespacePolicy> pair in namespaceSettings.Policies)
 		{
 			TimeSpan? threshold = pair.Value.DehydrationIdleThreshold;
-			if (threshold.HasValue && threshold.Value >= pendingValueTtl)
+			if (pendingWritesCanBeLost && threshold.HasValue && threshold.Value >= pendingValueTtl)
 			{
 				_logger.LogWarning("Namespace policy \"{Namespace}\" has a DehydrationIdleThreshold ({Threshold}) that is not below PendingValueTTLSeconds ({PendingValueTTL}). Pending writes could be dehydrated before they flush - lower the threshold.", pair.Key, threshold.Value, pendingValueTtl);
+			}
+
+			if (_settings.CurrentValue.SpeculativeHydrationEnabled && pair.Value.SpeculativelyHydrateOnStartup && threshold.HasValue && threshold.Value != TimeSpan.Zero)
+			{
+				_logger.LogWarning("Namespace policy \"{Namespace}\" sets both SpeculativelyHydrateOnStartup and a non-zero DehydrationIdleThreshold ({Threshold}). Dehydration is disabled for this namespace - set DehydrationIdleThreshold to 0 to make the configuration explicit.", pair.Key, threshold.Value);
 			}
 		}
 	}
@@ -316,17 +362,85 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 		_logger.LogInformation("Starting data store reconcile with object store");
 
+		long startTimestamp = Stopwatch.GetTimestamp();
+
 		// Download any missing log entry on startup
 		await ReconcilePrefixesAsync(CancellationToken.None);
 
-		_logger.LogInformation("Finished data store reconcile with object store");
+		double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+		_startupReconcileDuration.Record(elapsedMs);
 
+		// kestrel is the last hosted service to start, so nothing is served until this returns - this duration is what the
+		// kubernetes startup probe budget has to cover
+		_logger.LogInformation("Finished data store reconcile with object store in {ElapsedMs} ms", elapsedMs);
+	}
+
+	/// <summary>
+	/// Resolves <see cref="ShouldSpeculativelyHydrate"/> for a single prefix. A keyspace with no namespace policy resolves to
+	/// "do not hydrate" rather than throwing, as this runs inside host.Start() where a throw crash loops the pod.
+	/// </summary>
+	public static bool ShouldHydratePrefix(TableType type, KeyspaceId keyspace, INamespacePolicyResolver policyResolver, bool speculativeHydrationEnabled, ILogger logger)
+	{
+		if (type != TableType.Ref)
+		{
+			// blob and cid keyspaces are storage pools rather than namespaces, so a policy lookup for them would either throw
+			// or silently pick up a "*" policy
+			return true;
+		}
+
+		NamespacePolicy policy;
+		try
+		{
+			// for Ref tables the keyspace is the namespace (see KeyspaceId.FromNamespace), so this round-trips exactly
+			policy = policyResolver.GetPoliciesForNs(keyspace.ToNamespaceId());
+		}
+		catch (NamespaceNotFoundException)
+		{
+			// a namespace removed from the config, or a stale local directory - the local pass enumerates raw directory names
+			logger.LogDebug("No namespace policy found for keyspace \"{Keyspace}\", its {Type} prefixes will not be speculatively hydrated", keyspace, type);
+			return false;
+		}
+
+		return ShouldSpeculativelyHydrate(type, speculativeHydrationEnabled, policy);
 	}
 
 	private async Task HydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
 	{
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
 		await tableService.HydratePrefixAsync(type, keyspace, prefix, cancellationToken);
+	}
+
+	/// <summary>
+	/// Hydrates one prefix while holding <paramref name="limiter"/>, returning whether it succeeded. Never faults: one
+	/// unreadable partition must not fail host startup, it stays cold and hydrates on first access instead. Not faulting is
+	/// also what keeps the caller's Task.WhenAll from disposing the limiter out from under a task still holding it.
+	/// </summary>
+	private async Task<bool> HydratePrefixBoundedAsync(TableType type, KeyspaceId keyspace, string prefix, SemaphoreSlim limiter, CancellationToken cancellationToken)
+	{
+		try
+		{
+			await limiter.WaitAsync(cancellationToken);
+			try
+			{
+				await HydratePrefixAsync(type, keyspace, prefix, cancellationToken);
+				return true;
+			}
+			finally
+			{
+				limiter.Release();
+			}
+		}
+		catch (ObjectDisposedException)
+		{
+			// the limiter is scoped to the reconcile, so it is already gone if a pass threw - that failure is the one to report
+			_logger.LogDebug("Abandoned hydration of {Type} {Keyspace} {Prefix} because the reconcile it belonged to failed", type, keyspace, prefix);
+			return false;
+		}
+		catch (Exception e)
+		{
+			_logger.LogError(e, "Failed to hydrate {Type} {Keyspace} {Prefix} during the reconcile, it will be hydrated on first access instead", type, keyspace, prefix);
+			return false;
+		}
 	}
 
 	private async Task IncrementallyHydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
@@ -418,7 +532,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				continue;
 			}
 
-			if (!ShouldDehydratePartition(tableLog.Type, _settings.CurrentValue.DehydrationEnabled, policy, out TimeSpan idleThreshold))
+			if (!ShouldDehydratePartition(tableLog.Type, _settings.CurrentValue.DehydrationEnabled, _settings.CurrentValue.SpeculativeHydrationEnabled, policy, out TimeSpan idleThreshold))
 			{
 				continue;
 			}
@@ -435,11 +549,36 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	/// <summary>
 	/// Decides whether a partition is eligible for dehydration based on its table type and the owning namespace's policy.
-	/// Zero <see cref="NamespacePolicy.DehydrationIdleThreshold"/> means the namespace should never be dehydrated.
+	/// Zero <see cref="NamespacePolicy.DehydrationIdleThreshold"/> means never dehydrate, and an effective
+	/// <see cref="NamespacePolicy.SpeculativelyHydrateOnStartup"/> means the same: hydrating every partition at startup only
+	/// to throw it away again is wasted, and worse, a speculative hydration never runs BeginOperation so the idle timer still
+	/// reads from construction time - a long enough startup wave would let the first poll evict partitions that never served
+	/// a request. Taking <paramref name="speculativeHydrationEnabled"/> too keeps the kill switch a complete revert.
 	/// </summary>
-	public static bool ShouldDehydratePartition(TableType type, bool globalEnabled, NamespacePolicy policy, out TimeSpan idleThreshold)
+	public static bool ShouldDehydratePartition(TableType type, bool globalEnabled, bool speculativeHydrationEnabled, NamespacePolicy policy, out TimeSpan idleThreshold)
 	{
 		idleThreshold = policy.DehydrationIdleThreshold ?? TimeSpan.Zero;
-		return globalEnabled && type == TableType.Ref && policy.DehydrationIdleThreshold.HasValue && !policy.DehydrationIdleThreshold.Equals(TimeSpan.Zero);
+		bool hydratedOnStartup = ShouldSpeculativelyHydrate(TableType.Ref, speculativeHydrationEnabled, policy);
+		return globalEnabled && type == TableType.Ref && !hydratedOnStartup && policy.DehydrationIdleThreshold.HasValue && !policy.DehydrationIdleThreshold.Equals(TimeSpan.Zero);
+	}
+
+	/// <summary>
+	/// Decides whether a partition is hydrated during the reconcile rather than lazily on first access. Blob and Cid always
+	/// are - they need to be resident for lookups to be fast, and their prefix is a single hex shard byte so there are only
+	/// 256 small partitions per keyspace. Ref prefixes are one per bucket, client chosen with no upper bound and can hold
+	/// tens of millions of entries, so they need the opt in.
+	/// </summary>
+	public static bool ShouldSpeculativelyHydrate(TableType type, bool globalEnabled, NamespacePolicy policy)
+	{
+		switch (type)
+		{
+			case TableType.Blob:
+			case TableType.Cid:
+				return true;
+			case TableType.Ref:
+				return globalEnabled && policy.SpeculativelyHydrateOnStartup;
+			default:
+				throw new ArgumentOutOfRangeException(nameof(type), type, null);
+		}
 	}
 }

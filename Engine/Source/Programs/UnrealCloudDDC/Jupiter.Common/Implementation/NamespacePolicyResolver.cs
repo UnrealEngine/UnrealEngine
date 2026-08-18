@@ -79,6 +79,13 @@ namespace Jupiter.Common
 		/// logs and is lazily reloaded on the next access. Set to zero to never dehydrate this namespace.
 		/// </summary>
 		public TimeSpan? DehydrationIdleThreshold { get; set; } = TimeSpan.FromMinutes(30);
+
+		/// <summary>
+		/// Hydrate every DataStore partition (one per bucket) of this namespace during startup instead of
+		/// lazily on the first request that touches each bucket. Blob and Cid partitions are always hydrated at startup regardless
+		/// of this setting. Implies that this namespace is never dehydrated, see <see cref="DehydrationIdleThreshold"/>.
+		/// </summary>
+		public bool SpeculativelyHydrateOnStartup { get; set; } = false;
 	}
 
 	public class NamespacePolicyResolver : INamespacePolicyResolver

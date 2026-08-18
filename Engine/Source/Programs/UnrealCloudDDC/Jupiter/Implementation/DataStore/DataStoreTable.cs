@@ -121,7 +121,8 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 	public async Task HydratePrefixAsync(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		await partition.EnsureHydrationAsync(cancellationToken);
+		// the reconcile deliberately hydrating up front, not a request waiting on a cold partition
+		await partition.EnsureHydrationAsync(cancellationToken, onRequestPath: false);
 	}
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync(KeyspaceId keyspace, string prefix, [EnumeratorCancellation] CancellationToken cancellationToken)

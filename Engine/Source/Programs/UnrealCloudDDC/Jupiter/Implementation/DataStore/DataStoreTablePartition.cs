@@ -289,6 +289,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private static Histogram<double>? s_partitionLoadDuration;
 	private static Histogram<long>? s_partitionLoadEntries;
 	private static Counter<long>? s_partitionSegmentsSkipped;
+	private static Counter<long>? s_partitionHydrationWaits;
 #pragma warning restore CA1000
 	private readonly KeyValuePair<string, object?>[] _metricTags;
 	private long _trackedBytes;
@@ -329,6 +330,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			meter.CreateCounter<long>(
 				"datastore.partition.load.segments_skipped",
 				description: "Log segments that could not be read and were skipped while loading a DataStore partition, leaving it missing records."));
+		// The count of reqiests that has needed to wait on hydration.
+		LazyInitializer.EnsureInitialized(ref s_partitionHydrationWaits, () =>
+			meter.CreateCounter<long>(
+				"datastore.partition.hydration.waits",
+				description: "Requests that had to wait for a DataStore partition to be hydrated before they could be served."));
 
 		_metricTags = new KeyValuePair<string, object?>[]
 		{
@@ -486,11 +492,26 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		public void Dispose() => Interlocked.Decrement(ref partition._inFlightOperations);
 	}
 
-	public async Task<bool> EnsureHydrationAsync(CancellationToken token)
+	/// <summary>
+	/// Makes sure the partition is resident, hydrating it if it is not, and returns true when this call was the one that
+	/// performed the hydration rather than joining one already in flight.
+	/// </summary>
+	/// <param name="token">Cancels this caller's wait only, never the shared hydration.</param>
+	/// <param name="onRequestPath">
+	/// Clear for the speculative startup hydration and the background incremental hydration, which exist precisely to pay
+	/// this cost off the request path. Those calls are excluded from the hydration wait counter - counting the work that
+	/// removes request stalls as if it were one would make the counter useless.
+	/// </param>
+	public async Task<bool> EnsureHydrationAsync(CancellationToken token, bool onRequestPath = true)
 	{
 		if (_isHydrated)
 		{
 			return false;
+		}
+
+		if (onRequestPath)
+		{
+			s_partitionHydrationWaits!.Add(1, _metricTags);
 		}
 
 		Lazy<Task> hydration = _hydration;
@@ -1064,7 +1085,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
-		await EnsureHydrationAsync(cancellationToken);
+		// this is a full scan, used by the ref GC to walk every record, so a hydration here is not a request stalling on a
+		// cold partition - counting it would drown out the signal the wait counter exists for
+		await EnsureHydrationAsync(cancellationToken, onRequestPath: false);
 
 		foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in _store.Enumerate())
 		{
@@ -1133,7 +1156,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task IncrementallyHydrateAsync(DataStoreSegmentId newSegment, CancellationToken cancellationToken)
 	{
-		bool hydrationHappened = await EnsureHydrationAsync(cancellationToken);
+		// driven by a cloud event announcing a new segment, so this is a background hydration and not a request stalling on one
+		bool hydrationHappened = await EnsureHydrationAsync(cancellationToken, onRequestPath: false);
 		if (hydrationHappened)
 		{
 			// we were not hydrated at all so this hydration will have included the latest segment

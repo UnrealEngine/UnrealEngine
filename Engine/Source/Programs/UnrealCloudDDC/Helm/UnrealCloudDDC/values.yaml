@@ -16,6 +16,12 @@ replicaCount: 2
 ##
 strategy: {}
 
+## How long a rollout is allowed to make no progress before it is reported as failed, kubernetes defaults to 600
+## Set this above the startup probe budget plus terminationGracePeriodSeconds, otherwise a long startup is reported
+## as ProgressDeadlineExceeded - the kubernetes default of 600 is exactly the budget this chart ships below
+##
+# progressDeadlineSeconds: 1800
+
 ## Docker image configuration
 image:
   repository: "ghcr.io/epicgames/unreal-cloud-ddc"
@@ -124,6 +130,11 @@ resources:
   #   memory: 256Mi
 
 ## Liveness, startup and readiness probes, defaults to corresponding endpoints
+## The startup budget is periodSeconds x failureThreshold, exceeding it kills and restarts the container
+## The process does not bind its http ports until every hosted service has started, so the probes fail with a
+## connection refused rather than a http error
+## Liveness and readiness are suppressed while the startup probe is still pending, so their budgets do not apply yet
+## Deployments that enable the data store must size the budget to cover their reconcile, which can take minutes
 ##
 livenessProbe:
   enabled: true
@@ -141,11 +152,11 @@ readinessProbe:
   failureThreshold: 5
 startupProbe:
   enabled: true
-  initialDelaySeconds: 5
+  initialDelaySeconds: 5 # not rendered, so not part of the startup budget
   periodSeconds: 10
   timeoutSeconds: 5
   successThreshold: 1
-  failureThreshold: 30
+  failureThreshold: 60 # 600s at periodSeconds 10, raise if the data store reconcile takes longer
 
 ## Enable persistence using Persistent Volume Claims
 ## ref: http://kubernetes.io/docs/user-guide/persistent-volumes/
@@ -418,11 +429,11 @@ nginx:
     failureThreshold: 5
   startupProbe:
     enabled: true
-    initialDelaySeconds: 5
+    initialDelaySeconds: 5 # not rendered, so not part of the startup budget
     periodSeconds: 10
     timeoutSeconds: 5
     successThreshold: 1
-    failureThreshold: 30
+    failureThreshold: 60 # in lockstep with the api startupProbe, nginx proxies health to the api
 
 ## Sidecar (dotnet-monitor) configuration
 sidecar:
