@@ -9,7 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/IConsoleManager.h"
-#include "PersistentCVarSettings.h"
+#include "Misc/PersistentCVarSettings.h"
 
 namespace UE::IoStore
 {
@@ -629,7 +629,7 @@ static void DrawStatLines(
 
 FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 {
-	HudSettings = MakeUnique<FPersistentCVarSettings>(
+	HudSettings = MakeUnique<UE::FPersistentCVarSettings>(
 		TEXT("IoStoreOnDemand.DebugHud"),
 		GHudPersistentCVarNames,
 		TEXT("iax.HudResetSettings"),

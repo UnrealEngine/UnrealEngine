@@ -5,13 +5,14 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "CoreTypes.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/UniquePtr.h"
 
 class FAutoConsoleCommand;
 class IConsoleVariable;
 
-namespace UE::IoStore
+namespace UE
 {
 
 /**
@@ -40,13 +41,13 @@ public:
 	 *								defaults. Pass nullptr to register no command.
 	 * @param InResetCommandHelp	Help text shown for the reset command.
 	 */
-	FPersistentCVarSettings(
+	CORE_API FPersistentCVarSettings(
 		const TCHAR* InSettingsSection,
 		TConstArrayView<const TCHAR*> InCVarNames,
 		const TCHAR* InResetCommandName = nullptr,
 		const TCHAR* InResetCommandHelp = nullptr);
 
-	~FPersistentCVarSettings();
+	CORE_API ~FPersistentCVarSettings();
 
 	FPersistentCVarSettings(const FPersistentCVarSettings&) = delete;
 	FPersistentCVarSettings& operator=(const FPersistentCVarSettings&) = delete;
@@ -54,7 +55,7 @@ public:
 	FPersistentCVarSettings& operator=(FPersistentCVarSettings&&) = delete;
 
 	/** Clears the saved settings and restores the built-in default of every managed cvar. */
-	void ResetToDefault();
+	CORE_API void ResetToDefault();
 
 private:
 	/** A managed cvar resolved to its console object, paired with the name used as its config key. */
@@ -90,4 +91,4 @@ private:
 	TUniquePtr<FAutoConsoleCommand> ResetCommand;
 };
 
-} // namespace UE::IoStore
+} // namespace UE

@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PersistentCVarSettings.h"
+#include "Misc/PersistentCVarSettings.h"
 
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Templates/UnrealTemplate.h"
 
-namespace UE::IoStore
+namespace UE
 {
 
 FPersistentCVarSettings::FPersistentCVarSettings(
@@ -123,4 +123,4 @@ void FPersistentCVarSettings::ResetToDefault()
 	}
 }
 
-} // namespace UE::IoStore
+} // namespace UE

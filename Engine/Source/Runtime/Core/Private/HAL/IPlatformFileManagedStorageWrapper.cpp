@@ -5,8 +5,24 @@
 #include "HAL/FileManager.h"
 #include "Algo/Accumulate.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogPlatformFileManagedStorage);
+
+// Conditions under which Core.Build.cs adds ManagedStorageDebug to DynamicallyLoadedModuleNames.
+#if WITH_ENGINE && !UE_BUILD_SHIPPING && !IS_PROGRAM
+// Load the module that provides the persistent storage debug hud. It registers with the engine's debug draw
+// service, which needs the show flag system, so this can't happen any earlier than the end of engine init.
+static FDelayedAutoRegisterHelper GLoadManagedStorageDebugModule(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+{
+	if (!FModuleManager::Get().LoadModule(TEXT("ManagedStorageDebug")))
+	{
+		UE_LOGF(LogPlatformFileManagedStorage, Warning,
+			"Failed to load ManagedStorageDebug; the persistent storage debug hud will be unavailable.");
+	}
+});
+#endif // WITH_ENGINE && !UE_BUILD_SHIPPING && !IS_PROGRAM
 
 #if !UE_BUILD_SHIPPING
 static FAutoConsoleCommand PersistentStorageCategoryStatsCommand
@@ -126,9 +142,10 @@ static FAutoConsoleCommand CreateDummyFileInPersistentStorageCommand(
 	// Args[0]: FilePath
 	// Args[1]: Size
 	const FString& DummyFilePath = Args[0];
-	if (!FPaths::IsUnderDirectory(DummyFilePath, TEXT("/download0")))
+	if (!FPaths::IsUnderDirectory(DummyFilePath, FPaths::ProjectPersistentDownloadDir()))
 	{
-		UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write dummy file %ls.  File path is not under /download0", *DummyFilePath);
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write dummy file %ls.  File path is not under %ls",
+			*DummyFilePath, *FPaths::ProjectPersistentDownloadDir());
 		return;
 	}
 

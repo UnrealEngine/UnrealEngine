@@ -276,6 +276,15 @@ public class Core : ModuleRules
 			DynamicallyLoadedModuleNames.AddRange(new string[] { "Virtualization" });
 		}
 
+		// Debug hud for FPersistentStorageManager. It draws through the engine's debug draw service, so it can only
+		// be loaded when we're compiling against the engine, and it isn't shipped.
+		if (Target.bCompileAgainstEngine
+			&& Target.Configuration != UnrealTargetConfiguration.Shipping
+			&& Target.Type != TargetType.Program)
+		{
+			DynamicallyLoadedModuleNames.Add("ManagedStorageDebug");
+		}
+
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
         {
 			// Enabling more crash information on Desktop platforms.

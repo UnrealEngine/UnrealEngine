@@ -10,10 +10,13 @@
 class UCanvas;
 class APlayerController;
 
+namespace UE
+{
+class FPersistentCVarSettings;
+}
+
 namespace UE::IoStore
 {
-
-class FPersistentCVarSettings;
 
 class FIoStoreOnDemandHudPanel
 {
@@ -50,7 +53,7 @@ private:
 	FDelegateHandle DebugDrawDelegateHandle;
 
 	/** Persists the hud's customization cvars across sessions and provides the iax.HudResetToDefault command. */
-	TUniquePtr<FPersistentCVarSettings> HudSettings;
+	TUniquePtr<UE::FPersistentCVarSettings> HudSettings;
 
 	/**
 	 * Stabilized throughput samples, newest first. One entry is pushed per sample bucket reported by the marker delta,
