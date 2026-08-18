@@ -6892,7 +6892,13 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 {
 	using namespace UE::Sequencer;
 
-	SynchronizeExternalSelectionWithSequencerSelection();
+	// At the end of the transaction FSequencer::PostUndo is going to call SynchronizeSequencerSelectionWithExternalSelection.
+	// Calling SynchronizeExternalSelectionWithSequencerSelection may call SelectNone.
+	// So we want to prevent the bug of clearing viewport selection and then clearing Sequencer selection as result.
+	if (!GIsTransacting)
+	{
+		SynchronizeExternalSelectionWithSequencerSelection();
+	}
 
 	TSet<UMovieSceneTrack*> SelectedTracks;
 	for (TViewModelPtr<ITrackExtension> TrackModel : ViewModel->GetSelection()->Outliner.Filter<ITrackExtension>())
