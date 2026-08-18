@@ -13,8 +13,9 @@ void UTypedElementHiearchyQueriesFactory::RegisterQueries(UE::Editor::DataStorag
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Resolve hierarchy rows"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
+			TEXT("Resolve hierarchy rows (table row parents)"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+				.SetExecutionMode(EExecutionMode::ThreadedChunks),
 			[](IQueryContext& Context, RowHandle Row, const FUnresolvedTableRowParentColumn& UnresolvedParent)
 			{
 				RowHandle ParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, UnresolvedParent.ParentIdKey);

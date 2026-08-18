@@ -227,6 +227,61 @@ namespace UE::Editor::DataStorage::Tests
 			TedsInterface->BatchRemoveRows(RowHandlesAddedByQuery);
 			TedsInterface->UnregisterQuery(Query);
 		}
+
+		// Records how a query callback was invoked so a per-batch binding can be told apart from a per-row one.
+		struct FCallbackInvocations
+		{
+			int32 Count = 0;
+			TMap<RowHandle, int32> TimesSeenPerRow;
+			bool bRowCountMatchedHandles = true;
+
+			void Record(IQueryContext& Context)
+			{
+				++Count;
+				TConstArrayView<RowHandle> Rows = Context.GetRowHandles();
+				bRowCountMatchedHandles &= static_cast<int32>(Context.GetRowCount()) == Rows.Num();
+				for (RowHandle Row : Rows)
+				{
+					++TimesSeenPerRow.FindOrAdd(Row);
+				}
+			}
+		};
+
+		// Callback is taken as a template parameter because its signature is what selects the binding under test.
+		template<typename CallbackType>
+		void TestBatchCallbackBinding(FName QueryName, CallbackType&& Callback, const FCallbackInvocations& Invocations)
+		{
+			using namespace Queries;
+
+			QueryHandle Query = TedsInterface->RegisterQuery(
+				Select(
+					QueryName,
+					FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+					Forward<CallbackType>(Callback))
+				.ReadOnly<FTestColumnA>()
+				.Where(TColumn<FTestTagColumnA>() && TColumn<FTestTagColumnB>())
+				.Compile());
+
+			// Tick Mass
+			FTickableEditorObject::TickObjects(-1.f);
+
+			TestTrue("Expect the callback to have been invoked", Invocations.Count > 0);
+			TestTrue("Expect GetRowCount to match the number of row handles", Invocations.bRowCountMatchedHandles);
+			// A per-row binding calls back once for every matched row while still reporting the whole batch,
+			// so both of the checks below fail if the callback stops being bound per batch.
+			TestTrue("Expect fewer invocations than rows, otherwise the callback is bound per row",
+				Invocations.Count < CreatedRows.Num());
+			for (RowHandle Row : CreatedRows)
+			{
+				const int32* TimesSeen = Invocations.TimesSeenPerRow.Find(Row);
+				if (TestNotNull(TEXT("Expect the callback to have been given the created row"), TimesSeen))
+				{
+					TestEqual("Expect the created row to be handed to the callback exactly once", *TimesSeen, 1);
+				}
+			}
+
+			TedsInterface->UnregisterQuery(Query);
+		}
 #endif // WITH_EDITOR
 
 	END_DEFINE_SPEC(EditorDataStorageTestsFixture)
@@ -765,6 +820,28 @@ namespace UE::Editor::DataStorage::Tests
 								{
 									constexpr bool bIsTestingBatchModifications = true;
 									TestDeferredModifications(bIsTestingBatchModifications, NumberOfTestRows);
+								});
+
+							It("should bind a callback taking only a context per batch", [this]()
+								{
+									FCallbackInvocations Invocations;
+									TestBatchCallbackBinding(TEXT("Test context only callback binding"),
+										[&Invocations](IQueryContext& Context)
+										{
+											Invocations.Record(Context);
+										},
+										Invocations);
+								});
+
+							It("should bind a callback taking a row handle pointer per batch", [this]()
+								{
+									FCallbackInvocations Invocations;
+									TestBatchCallbackBinding(TEXT("Test row handle pointer callback binding"),
+										[&Invocations](IQueryContext& Context, const RowHandle*)
+										{
+											Invocations.Record(Context);
+										},
+										Invocations);
 								});
 						});
 #endif // WITH_EDITOR

@@ -522,30 +522,42 @@ namespace UE::Editor::DataStorage
 		const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
 		checkf(Hierarchy, TEXT("Couldn't find hierarchy that was just registered, processors for the hierarchy could not be registered successfully"));
 
+		// One of these processors is registered per hierarchy.
 		auto ProcessorQuery = Select(
-			TEXT("Resolve hierarchy rows"),
-			FProcessor(EQueryTickPhase::PrePhysics, CoreProvider.GetQueryTickGroupName(EQueryTickGroups::Default)),
-			[this, Handle](IQueryContext& Context, RowHandle Row)
+			FName(*FString::Printf(TEXT("Resolve hierarchy rows: %s"), *Hierarchy->Name.ToString())),
+			FProcessor(EQueryTickPhase::PrePhysics, CoreProvider.GetQueryTickGroupName(EQueryTickGroups::Default))
+				.SetExecutionMode(EExecutionMode::ThreadedChunks),
+			[this, Handle](IQueryContext& Context)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
+				checkf(Hierarchy, TEXT("Unable to find hierarchy with handle %llu"), Handle.Reserved);
+				const int32 ColumnSize = Hierarchy->UnresolvedParentColumn->GetStructureSize();
+				const uint8* UnresolvedParentIt = static_cast<const uint8*>(Context.GetColumn(Hierarchy->UnresolvedParentColumn));
+				checkf(UnresolvedParentIt != nullptr, TEXT("Hierarchy column '%s' is not available in this table."),
+					*Hierarchy->Name.ToString());
 
-				FEditorDataHierarchyUnresolvedParent_Template* UnresolvedParentColumn;
+				// Educated guess, sized to absorb a burst of resolves in one chunk without reallocating.
+				static constexpr int32 InlineResolvedRowCount = 1024;
+				TArray<RowHandle, TInlineAllocator<InlineResolvedRowCount>> ResolvedRows;
+
+				for (RowHandle Row : Context.GetRowHandles())
 				{
-					const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Row);
-					check(RowIndexInChunk != INDEX_NONE);
-					void* HierarchyDataComponentArrayStart = Context.GetMutableColumn(Hierarchy->UnresolvedParentColumn);
-					uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->UnresolvedParentColumn->GetStructureSize());
-					UnresolvedParentColumn = reinterpret_cast<FEditorDataHierarchyUnresolvedParent_Template*>(HierarchyDataComponentObjectAddress);
+					const FEditorDataHierarchyUnresolvedParent_Template* UnresolvedParent =
+						reinterpret_cast<const FEditorDataHierarchyUnresolvedParent_Template*>(UnresolvedParentIt);
+
+					RowHandle ParentRow = Context.LookupMappedRow(UnresolvedParent->MappingDomain, UnresolvedParent->ParentId);
+					if (Context.IsRowAvailable(ParentRow))
+					{
+						// Routes through HierarchyAccessInterface -- each backend's SetParentRow
+						// handles the correct storage (Legacy: adjacency-list column; Relations: CreateRelation).
+						Context.SetParentRow(Row, ParentRow);
+						ResolvedRows.Add(Row);
+					}
+					UnresolvedParentIt += ColumnSize;
 				}
 
-				RowHandle ParentRow = Context.LookupMappedRow(UnresolvedParentColumn->MappingDomain, UnresolvedParentColumn->ParentId);
-				if (Context.IsRowAvailable(ParentRow))
-				{
-					// Routes through HierarchyAccessInterface -- each backend's SetParentRow
-					// handles the correct storage (Legacy: adjacency-list column; Relations: CreateRelation).
-					Context.SetParentRow(Row, ParentRow);
-					Context.RemoveColumns(Row, {Hierarchy->UnresolvedParentColumn});
-				}
+				// Relations' SetParentRow doesn't touch this column, so the removal has to happen here.
+				Context.RemoveColumns(ResolvedRows, { Hierarchy->UnresolvedParentColumn });
 			});
 
 		// AccessesHierarchy wires HierarchyAccessInterface into the query context so
@@ -556,7 +568,7 @@ namespace UE::Editor::DataStorage
 
 		CoreProvider.RegisterQuery(
 			ProcessorQuery
-			.ReadWrite(Hierarchy->UnresolvedParentColumn)
+			.ReadOnly(Hierarchy->UnresolvedParentColumn)
 			.Compile());
 	}
 

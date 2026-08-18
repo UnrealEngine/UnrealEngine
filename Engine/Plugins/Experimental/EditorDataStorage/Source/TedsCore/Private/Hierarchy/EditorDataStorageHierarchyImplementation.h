@@ -67,6 +67,8 @@ namespace UE::Editor::DataStorage
 		const FRegisteredHierarchy* FindRegisteredHierarchy(const FHierarchyHandle& Handle);
 
 	private:
+		// Registration is setup-only. FindRegisteredHierarchy hands out pointers into this array
+		// and processors read them from worker threads, so registering during a tick is not safe.
 		TArray<FRegisteredHierarchy> RegisteredHierarchies;
 	};
 
