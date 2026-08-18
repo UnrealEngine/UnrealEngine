@@ -871,6 +871,26 @@ void UEditorAppToolset::FocusOnActors(const TArray<AActor*>& Actors)
 	GEditor->MoveViewportCamerasToActor(Actors, true);
 }
 
+FVector UEditorAppToolset::GetPivotLocation()
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return FVector::ZeroVector;
+	}
+	return GEditor->GetPivotLocation();
+}
+
+void UEditorAppToolset::SetPivotLocation(const FVector& Location, bool bSnapToGrid)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	GEditor->SetPivot(Location, bSnapToGrid, /*bIgnoreAxis=*/true, /*bAssignPivot=*/false);
+}
+
 TArray<AActor*> UEditorAppToolset::GetVisibleActors()
 {
 	TArray<AActor*> Result;

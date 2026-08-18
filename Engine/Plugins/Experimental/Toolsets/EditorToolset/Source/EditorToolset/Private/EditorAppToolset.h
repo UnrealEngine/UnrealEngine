@@ -113,11 +113,11 @@ struct FViewportLabel
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
 	FIntPoint ScreenPosition = FIntPoint(0, 0);
 
-	/** World-space location of the actor origin (cm). */
+	/** World-space location of the actor origin. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
 	FVector WorldLocation = FVector::ZeroVector;
 
-	/** Distance from the camera to the actor origin (cm). */
+	/** Distance from the camera to the actor origin. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
 	float DistanceCm = 0.f;
 };
@@ -128,11 +128,11 @@ struct FViewportGrid
 {
 	GENERATED_BODY()
 
-	/** World-space distance between grid lines (cm). Zero if the grid was disabled. */
+	/** World-space distance between grid lines. Zero if the grid was disabled. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
 	float SpacingCm = 0.f;
 
-	/** How far the grid extends from the origin in each axis (cm). */
+	/** How far the grid extends from the origin in each axis. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
 	float ExtentCm = 0.f;
 
@@ -149,11 +149,11 @@ struct FViewportAnnotationConfig
 {
 	GENERATED_BODY()
 
-	/** World-space distance between grid lines (cm). Pass 0 to disable the grid overlay while still drawing actor labels. */
+	/** World-space distance between grid lines. Pass 0 to disable the grid overlay while still drawing actor labels. */
 	UPROPERTY()
 	float GridSpacing = 500.f;
 
-	/** How far the grid extends from the origin in each axis (cm). */
+	/** How far the grid extends from the origin in each axis. */
 	UPROPERTY()
 	float GridExtent = 5000.f;
 
@@ -161,7 +161,7 @@ struct FViewportAnnotationConfig
 	UPROPERTY()
 	float GridHeight = 0.f;
 
-	/** Maximum distance (cm) for labeling actors and grid coordinates. Pass 0 to disable actor labels while still drawing the grid. */
+	/** Maximum distance for labeling actors and grid coordinates. Pass 0 to disable actor labels while still drawing the grid. */
 	UPROPERTY()
 	float MaxLabelDistance = 5000.f;
 
@@ -440,6 +440,21 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void FocusOnActors(const TArray<AActor*>& Actors);
+
+	/*
+	 * Gets the current location of the editor's transform-gizmo pivot.
+	 * @return The pivot's world-space location.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	static FVector GetPivotLocation();
+
+	/*
+	 * Sets the location of the editor's transform-gizmo pivot.
+	 * @param Location The world-space location to move the pivot to.
+	 * @param bSnapToGrid Snaps the pivot to the active editor grid after moving it.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	static void SetPivotLocation(const FVector& Location, bool bSnapToGrid = false);
 
 	/*
 	 * Returns all actors in the current level whose bounds intersect the viewport frustum.

@@ -380,6 +380,24 @@ void FEditorAppToolsetSpec::Define()
 			UEditorAppToolset::GetSelectedActors().Contains(TempActor));
 	});
 
+	It(TEXT("GetPivotLocation and SetPivotLocation round-trip"), [this]()
+	{
+		if (!GEditor || !GCurrentLevelEditingViewportClient)
+		{
+			return;
+		}
+
+		const FVector OriginalPivot = UEditorAppToolset::GetPivotLocation();
+		ON_SCOPE_EXIT
+		{
+			UEditorAppToolset::SetPivotLocation(OriginalPivot);
+		};
+
+		const FVector TestLocation(1234.f, -567.f, 89.f);
+		UEditorAppToolset::SetPivotLocation(TestLocation);
+		TestEqual("Pivot moved to location", UEditorAppToolset::GetPivotLocation(), TestLocation);
+	});
+
 	It(TEXT("GetAssetEditorSelection returns empty for an asset not open in an editor"), [this]()
 	{
 		// A transient object is never open in an asset editor, so FindEditorForAsset yields null and
