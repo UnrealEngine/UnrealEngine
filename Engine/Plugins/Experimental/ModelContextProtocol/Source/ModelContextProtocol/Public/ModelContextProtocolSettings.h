@@ -12,6 +12,7 @@ namespace UE::ModelContextProtocol
 	MODELCONTEXTPROTOCOL_API FString GetServerUrlPath();
 	MODELCONTEXTPROTOCOL_API uint32 GetServerPortNumber();
 	MODELCONTEXTPROTOCOL_API bool ShouldAutoStartServer();
+	MODELCONTEXTPROTOCOL_API const TArray<FString>& GetAdditionalAllowedOrigins();
 }
 
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(DisplayName="Model Context Protocol"))
@@ -28,11 +29,16 @@ public:
 	/** If InOutPath fails FHttpPath::IsValidPath, replaces it with UE::ModelContextProtocol::DefaultServerUrlPath and logs a warning. Exposed so the editor-side guard and direct tests can share the same logic. */
 	static MODELCONTEXTPROTOCOL_API void EnforceValidServerUrlPath(FString& InOutPath);
 
-#if WITH_EDITOR
+	/** Keeps a blank row so the editor's array add button can create an entry for the user to edit. */
+	static MODELCONTEXTPROTOCOL_API void EnforceValidAdditionalAllowedOrigins(TArray<FString>& InOutOrigins);
+
 	//~ Begin UObject Interface
+	MODELCONTEXTPROTOCOL_API virtual void PostInitProperties() override;
+	MODELCONTEXTPROTOCOL_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+#if WITH_EDITOR
 	MODELCONTEXTPROTOCOL_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~ End UObject Interface
 #endif
+	//~ End UObject Interface
 
 	/** The port number to serve from e.g: 8000 -> http://localhost:8000/mcp */
 	UPROPERTY(Config, EditAnywhere, Category="Server")
@@ -41,6 +47,10 @@ public:
 	/** If true, the HTTP server route will be automatically registered and HTTP listeners started during module startup. */
 	UPROPERTY(Config, EditAnywhere, Category="Server")
 	bool bAutoStartServer = false;
+
+	/** Origins accepted in addition to localhost, 127.0.0.1 and [::1], each a bare scheme://host[:port] such as "http://192.168.1.10:3000". The Origin allow-list is what stops a web page reaching this server through DNS rebinding, so every entry here widens that surface. Only loopback origins are verified end to end: a browser applies its own private-network rules on top of CORS when a page from a less private address space reaches this server, and satisfying those is not implemented. */
+	UPROPERTY(Config, EditAnywhere, Category="Server")
+	TArray<FString> AdditionalAllowedOrigins;
 
 	/** If true, tools/list returns only list_toolsets, describe_toolset, and call_tool. The LLM discovers toolset tools on demand and dispatches them through call_tool without ever registering them as native MCP tools. If false, every toolset tool is registered natively at startup. */
 	UPROPERTY(Config, EditAnywhere, Category="Tools")

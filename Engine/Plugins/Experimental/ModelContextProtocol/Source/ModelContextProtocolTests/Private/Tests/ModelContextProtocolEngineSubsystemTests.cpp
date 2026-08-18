@@ -5,6 +5,7 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolResources.h"
+#include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 #include "Mocks/MockModelContextProtocolResourceProvider.h"
@@ -16,6 +17,7 @@
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -25,6 +27,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextPro
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TArray<TSharedPtr<FMockModelContextProtocolTool>> AdditionalMockTools;
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockResourceProvider;
+	TArray<FString> SavedAdditionalAllowedOrigins;
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
@@ -127,6 +130,7 @@ void FModelContextProtocolServerTests::Define()
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockResourceProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
 		SessionId.Reset();
+		SavedAdditionalAllowedOrigins = GetDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins;
 		TestFalse(TEXT("MCP server should be running - FModelContextProtocolServerGuard failed to resolve a live URL"), ServerGuard->GetUrl().IsEmpty());
 	});
 
@@ -154,6 +158,9 @@ void FModelContextProtocolServerTests::Define()
 		AdditionalMockTools.Reset();
 		MockResourceProvider.Reset();
 		ServerGuard.Reset();
+
+		// Restored here rather than in the spec that set it, because a latent spec that times out never reaches its own completion handler and would leave the CDO polluted for the rest of the process.
+		GetMutableDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins = SavedAdditionalAllowedOrigins;
 	});
 
 	Describe("HTTP Method Handling", [this]()
@@ -944,7 +951,8 @@ void FModelContextProtocolServerTests::Define()
 	{
 		LatentIt("should reject request with disallowed Origin header", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains);
+			// Several specs here log this same warning, so a count of one would also fail on a late request from a timed-out sibling landing in this spec's window.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
 			HttpRequest->SetURL(ServerGuard->GetUrl());
@@ -963,20 +971,40 @@ void FModelContextProtocolServerTests::Define()
 			HttpRequest->ProcessRequest();
 		});
 
-		LatentIt("should accept request with localhost Origin header", [this](const FDoneDelegate& Done)
+		LatentIt("should accept request with case-insensitive localhost Origin header", [this](const FDoneDelegate& Done)
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
 			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://LOCALHOST:3000"));
 			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 			{
 				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 				{
 					TestTrue("Should not return 403 for localhost Origin", Response->GetResponseCode() != 403);
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should accept request with bracketed IPv6 loopback Origin header", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://[::1]:8080"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestTrue("Should not return 403 for bracketed IPv6 loopback Origin", Response->GetResponseCode() != 403);
 				}
 				Done.Execute();
 			});
@@ -1015,6 +1043,426 @@ void FModelContextProtocolServerTests::Define()
 				}
 				Done.Execute();
 			});
+		});
+
+		LatentIt("should reject an Origin whose host is reached through userinfo", [this](const FDoneDelegate& Done)
+		{
+			// The host that actually served the page is evil.example.com, so reading the text before the first colon as the host would grant it loopback's trust.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000@evil.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for a userinfo Origin", Response->GetResponseCode(), 403);
+					TestTrue("Should not echo a userinfo Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an Origin whose port is not a bare number", [this](const FDoneDelegate& Done)
+		{
+			// Reaches the port-digit check specifically: with no slash in the authority the earlier path guard does not fire, so deleting the digit loop would fail this spec.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:80abc"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for a non-numeric port", Response->GetResponseCode(), 403);
+					TestTrue("Should not echo an Origin with a non-numeric port", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an Origin with a trailer after a bracketed IPv6 host", [this](const FDoneDelegate& Done)
+		{
+			// The text after the closing bracket is the authority that actually served the page, so keeping only the bracketed part would grant it loopback's trust.
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://[::1]evil.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for a bracketed host with a trailer", Response->GetResponseCode(), 403);
+					TestTrue("Should not echo a bracketed host with a trailer", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject the opaque null Origin", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("null"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for the null Origin", Response->GetResponseCode(), 403);
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+	});
+
+	Describe("Cross-Origin Resource Sharing", [this]()
+	{
+		LatentIt("should echo the allowed Origin rather than a wildcard", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+					TestEqual("Should mark the response as varying by Origin", Response->GetHeader(TEXT("Vary")), TEXT("Origin"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should expose Mcp-Session-Id to browser clients", [this](const FDoneDelegate& Done)
+		{
+			// Mcp-Session-Id is not CORS-safelisted, so a browser client cannot resume a session without this header.
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should expose the session id header", Response->GetHeader(TEXT("Access-Control-Expose-Headers")), TEXT("Mcp-Session-Id"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should grant nothing on a rejected Origin but still mark it as varying", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden", Response->GetResponseCode(), 403);
+					TestTrue("Should not grant an origin on a rejection", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+					TestTrue("Should not expose headers on a rejection", Response->GetHeader(TEXT("Access-Control-Expose-Headers")).IsEmpty());
+					TestEqual("Should still mark the rejection as varying by Origin", Response->GetHeader(TEXT("Vary")), TEXT("Origin"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should grant nothing when no Origin header is present but still mark it as varying", [this](const FDoneDelegate& Done)
+		{
+			// A native client sends no Origin, so it is granted nothing. It still gets Vary, because an absent grant is itself a variant a cache must not hand to a browser.
+			TSharedRef<FJsonObject> PingRequest = MakeJsonRpcRequest(TEXT("ping"));
+			SendJsonRpcRequest(PingRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestTrue("Should not grant an origin to a native client", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+					TestTrue("Should not expose headers to a native client", Response->GetHeader(TEXT("Access-Control-Expose-Headers")).IsEmpty());
+					TestEqual("Should still mark the response as varying by Origin", Response->GetHeader(TEXT("Vary")), TEXT("Origin"));
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("should answer an OPTIONS preflight from an allowed Origin", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Method"), TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Headers"), TEXT("content-type"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 200 for the preflight", Response->GetResponseCode(), 200);
+					TestEqual("Should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+					TestTrue("Should allow the POST method", Response->GetHeader(TEXT("Access-Control-Allow-Methods")).Contains(TEXT("POST")));
+					TestTrue("Should allow the session id request header", Response->GetHeader(TEXT("Access-Control-Allow-Headers")).Contains(TEXT("Mcp-Session-Id")));
+					TestTrue("Should allow the protocol version request header", Response->GetHeader(TEXT("Access-Control-Allow-Headers")).Contains(TEXT("Mcp-Protocol-Version")));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an OPTIONS preflight from a disallowed Origin", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Method"), TEXT("POST"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for the preflight", Response->GetResponseCode(), 403);
+					TestTrue("Should not grant an origin on a rejected preflight", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should accept an Origin equivalent to a listed default-port Origin", [this](const FDoneDelegate& Done)
+		{
+			// AfterEach puts this back, so a timeout before the completion handler cannot leak it into the next spec.
+			GetMutableDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins = {TEXT("https://tools.example.com:443")};
+
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("https://tools.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestTrue("Should not return 403 for an equivalent listed Origin", Response->GetResponseCode() != 403);
+					TestEqual("Should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("https://tools.example.com"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should reject an Origin absent from a populated AdditionalAllowedOrigins", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			// A different entry rather than an empty list, so this fails if the allow-list ever behaves as an on switch instead of matching each entry. AfterEach puts it back.
+			GetMutableDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins = {TEXT("https://other.example.com")};
+
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("https://tools.example.com"));
+			HttpRequest->SetContentAsString(JsonObjectToString(MakeJsonRpcRequest(TEXT("ping"))));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 403 Forbidden for an unlisted Origin", Response->GetResponseCode(), 403);
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should answer an OPTIONS carrying no Origin as a capability probe", [this](const FDoneDelegate& Done)
+		{
+			// A probe from curl or a health check is not a preflight, so it gets the method list and none of the CORS grant.
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 200 for the probe", Response->GetResponseCode(), 200);
+					TestEqual("Should name the supported methods", Response->GetHeader(TEXT("Allow")), TEXT("POST, DELETE, OPTIONS"));
+					TestTrue("Should not grant an origin to a probe", Response->GetHeader(TEXT("Access-Control-Allow-Origin")).IsEmpty());
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should answer an Origin-only OPTIONS as a capability probe", [this](const FDoneDelegate& Done)
+		{
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 200 for the probe", Response->GetResponseCode(), 200);
+					TestEqual("Should name the supported methods", Response->GetHeader(TEXT("Allow")), TEXT("POST, DELETE, OPTIONS"));
+					TestTrue("Should not return preflight methods", Response->GetHeader(TEXT("Access-Control-Allow-Methods")).IsEmpty());
+					TestEqual("Should echo the allowed Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should advertise the permitted methods the preflight is built with", [this](const FDoneDelegate& Done)
+		{
+			// Pins the advertised value so a change to CorsPermittedMethods has to be made deliberately. It cannot see the bound routes, so a verb routed without a matching entry still passes.
+			FHttpModule& HttpModule = FHttpModule::Get();
+			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+			HttpRequest->SetURL(ServerGuard->GetUrl());
+			HttpRequest->SetVerb(TEXT("OPTIONS"));
+			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+			HttpRequest->SetHeader(TEXT("Access-Control-Request-Method"), TEXT("POST"));
+			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should advertise the permitted methods", Response->GetHeader(TEXT("Access-Control-Allow-Methods")), TEXT("POST, GET, DELETE, OPTIONS"));
+				}
+				Done.Execute();
+			});
+			HttpRequest->ProcessRequest();
+		});
+
+		LatentIt("should carry CORS headers on a DELETE", [this](const FDoneDelegate& Done)
+		{
+			// DELETE is how a browser client ends its session, so it needs the headers as much as the POST path does.
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				FHttpModule& HttpModule = FHttpModule::Get();
+				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+				HttpRequest->SetURL(ServerGuard->GetUrl());
+				HttpRequest->SetVerb(TEXT("DELETE"));
+				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
+				HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TestEqual("Should echo the request Origin on the session teardown", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+					}
+					// A succeeded DELETE already removed the session, so leaving the id set would have CleanupSession issue a second one against an id the server no longer knows.
+					if (Response.IsValid() && Response->GetResponseCode() < 400)
+					{
+						SessionId.Empty();
+						Done.Execute();
+						return;
+					}
+					CleanupSession(Done);
+				});
+				HttpRequest->ProcessRequest();
+			}));
+		});
+
+		LatentIt("should carry CORS headers on the SSE stream-opening write", [this](const FDoneDelegate& Done)
+		{
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				MockTool->Name = TEXT("test_cors_progress_tool");
+				MockTool->Description = TEXT("A test tool that returns immediately so only the response framing is under test");
+				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({});
+				MockTool->RunFunction = [](const TSharedPtr<FJsonObject>&)
+				{
+					return UE::ModelContextProtocol::MakeTextResult(FString(TEXT("streamed")));
+				};
+				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+				{
+					Module->AddTool(MockTool.ToSharedRef());
+				}
+
+				// A progressToken selects the streaming path, whose stream-opening write is the one SSE response that does not set SkipHeaderWrite and so is the only one whose headers reach the wire.
+				TSharedRef<FJsonObject> MetaParams = MakeShared<FJsonObject>();
+				MetaParams->SetNumberField(TEXT("progressToken"), 1);
+
+				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+				CallParams->SetStringField(TEXT("name"), TEXT("test_cors_progress_tool"));
+				CallParams->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
+				CallParams->SetObjectField(TEXT("_meta"), MetaParams);
+
+				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(11), CallParams);
+
+				FHttpModule& HttpModule = FHttpModule::Get();
+				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
+				HttpRequest->SetURL(ServerGuard->GetUrl());
+				HttpRequest->SetVerb(TEXT("POST"));
+				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
+				HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
+				HttpRequest->SetContentAsString(JsonObjectToString(CallRequest));
+				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TestTrue("A progress tools/call should open the SSE stream", Response->GetContentType().Contains(TEXT("text/event-stream")));
+						TestEqual("Stream-opening write should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
+						TestEqual("Stream-opening write should expose the session id header", Response->GetHeader(TEXT("Access-Control-Expose-Headers")), TEXT("Mcp-Session-Id"));
+					}
+					CleanupSession(Done);
+				});
+				HttpRequest->ProcessRequest();
+			}));
 		});
 	});
 

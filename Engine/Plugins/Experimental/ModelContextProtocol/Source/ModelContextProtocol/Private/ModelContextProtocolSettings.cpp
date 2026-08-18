@@ -6,6 +6,7 @@
 #include "HttpPath.h"
 #include "Misc/CommandLine.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelContextProtocolSettings)
 
@@ -60,6 +61,11 @@ bool UE::ModelContextProtocol::ShouldAutoStartServer()
 	return GetDefault<UModelContextProtocolSettings>()->bAutoStartServer;
 }
 
+const TArray<FString>& UE::ModelContextProtocol::GetAdditionalAllowedOrigins()
+{
+	return GetDefault<UModelContextProtocolSettings>()->AdditionalAllowedOrigins;
+}
+
 UModelContextProtocolSettings::UModelContextProtocolSettings()
 {
 	CategoryName = TEXT("Plugins");
@@ -73,6 +79,48 @@ void UModelContextProtocolSettings::EnforceValidServerUrlPath(FString& InOutPath
 		UE_LOGF(LogModelContextProtocol, Warning, "ServerUrlPath '%ls' is not a valid HTTP path; falling back to '%ls'.", *InOutPath, UE::ModelContextProtocol::DefaultServerUrlPath);
 		InOutPath = UE::ModelContextProtocol::DefaultServerUrlPath;
 	}
+}
+
+void UModelContextProtocolSettings::EnforceValidAdditionalAllowedOrigins(TArray<FString>& InOutOrigins)
+{
+	for (int32 Index = InOutOrigins.Num() - 1; Index >= 0; --Index)
+	{
+		const FString Original = InOutOrigins[Index];
+		const FString TrimmedOrigin = UE::ModelContextProtocol::TrimOriginForConfiguration(Original);
+
+		if (TrimmedOrigin.IsEmpty() && Original.TrimStartAndEnd().IsEmpty())
+		{
+			InOutOrigins[Index] = TrimmedOrigin;
+			continue;
+		}
+
+		FString Host;
+		FString NormalizedOrigin;
+		if (!UE::ModelContextProtocol::TryParseBareOrigin(TrimmedOrigin, Host, NormalizedOrigin))
+		{
+			UE_LOGF(LogModelContextProtocol, Warning, "AdditionalAllowedOrigins entry '%ls' is not a scheme://host[:port] origin and was removed. A browser sends its Origin in that form, so an entry in any other form can never match.", *Original);
+			InOutOrigins.RemoveAt(Index);
+			continue;
+		}
+
+		InOutOrigins[Index] = NormalizedOrigin;
+	}
+}
+
+void UModelContextProtocolSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	EnforceValidServerUrlPath(ServerUrlPath);
+	EnforceValidAdditionalAllowedOrigins(AdditionalAllowedOrigins);
+}
+
+void UModelContextProtocolSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	EnforceValidServerUrlPath(ServerUrlPath);
+	EnforceValidAdditionalAllowedOrigins(AdditionalAllowedOrigins);
 }
 
 #if WITH_EDITOR
@@ -89,6 +137,10 @@ void UModelContextProtocolSettings::PostEditChangeProperty(FPropertyChangedEvent
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UModelContextProtocolSettings, ServerUrlPath))
 	{
 		EnforceValidServerUrlPath(ServerUrlPath);
+	}
+	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UModelContextProtocolSettings, AdditionalAllowedOrigins))
+	{
+		EnforceValidAdditionalAllowedOrigins(AdditionalAllowedOrigins);
 	}
 }
 #endif

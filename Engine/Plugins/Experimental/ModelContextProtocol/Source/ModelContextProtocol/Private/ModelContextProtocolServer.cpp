@@ -6,6 +6,8 @@
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolAnalytics.h"
+#include "ModelContextProtocolSettings.h"
+#include "ModelContextProtocolUtils.h"
 
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
@@ -23,9 +25,27 @@ namespace UE::ModelContextProtocol::Private
 	static constexpr const TCHAR* McpSessionIdHeader = TEXT("Mcp-Session-Id");
 	static constexpr const TCHAR* McpProtocolVersionHeader = TEXT("Mcp-Protocol-Version");
 
+	static constexpr const TCHAR* OriginHeader = TEXT("Origin");
+	static constexpr const TCHAR* VaryHeader = TEXT("Vary");
+	static constexpr const TCHAR* AccessControlAllowOriginHeader = TEXT("Access-Control-Allow-Origin");
+	static constexpr const TCHAR* AccessControlAllowMethodsHeader = TEXT("Access-Control-Allow-Methods");
+	static constexpr const TCHAR* AccessControlAllowHeadersHeader = TEXT("Access-Control-Allow-Headers");
+	static constexpr const TCHAR* AccessControlExposeHeadersHeader = TEXT("Access-Control-Expose-Headers");
+	static constexpr const TCHAR* AccessControlMaxAgeHeader = TEXT("Access-Control-Max-Age");
+	static constexpr const TCHAR* AccessControlRequestMethodHeader = TEXT("Access-Control-Request-Method");
+	static constexpr const TCHAR* AllowHeader = TEXT("Allow");
+
+	/** GET appears here although ProcessGetRequest always answers BadMethod: the browser has to be permitted to send the GET for the client to receive that 405 rather than an opaque CORS failure it cannot act on. */
+	static constexpr const TCHAR* CorsPermittedMethods = TEXT("POST, GET, DELETE, OPTIONS");
+
+	/** GET is absent because every GET answers BadMethod, and RFC 9110 defines Allow as the methods the resource actually serves. */
+	static constexpr const TCHAR* ServedMethods = TEXT("POST, DELETE, OPTIONS");
+
+	/** Kept short because a browser caches the whole allow-decision for this long, so a longer window strands a user who has just corrected an AdditionalAllowedOrigins entry. */
+	static constexpr const TCHAR* PreflightMaxAgeSeconds = TEXT("60");
+
 	/** Caps a session's `CancelledRequestsPendingCompletion`; only a client that never lets its cancelled tools complete can reach it. */
 	static constexpr int32 MaxCancelledRequestsPendingCompletionPerSession = 1024;
-
 	/** JSON-RPC method names dispatched by the server. Single source of truth referenced by ProcessJsonRpcCall and GetPostInitMethods. */
 	namespace Methods
 	{
@@ -68,14 +88,92 @@ namespace UE::ModelContextProtocol::Private
 
 	void CompleteWithResponseCode(const FHttpResultCallback& OnComplete, EHttpServerResponseCodes ResponseCode);
 
+	bool IsOriginAllowed(const FString& Origin)
+	{
+		// Browsers send the opaque "null" origin for sandboxed iframes and cross-origin redirects as well as for file:// pages, so it cannot be granted to the local-file case alone.
+		if (Origin.Equals(TEXT("null"), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+
+		// An Origin a browser could not have sent is forged, so it must not reach the allow-list either.
+		FString Host;
+		FString NormalizedOrigin;
+		if (!TryParseBareOrigin(Origin, Host, NormalizedOrigin))
+		{
+			return false;
+		}
+
+		// Host names are case-insensitive per RFC 3986, so `http://LOCALHOST:3000` names the same host as `http://localhost:3000`.
+		if (Host.Equals(TEXT("localhost"), ESearchCase::IgnoreCase) || Host.Equals(TEXT("127.0.0.1"), ESearchCase::IgnoreCase) || Host.Equals(TEXT("[::1]"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+
+		for (const FString& AdditionalAllowedOrigin : GetAdditionalAllowedOrigins())
+		{
+			FString AdditionalAllowedHost;
+			FString NormalizedAdditionalAllowedOrigin;
+			if (TryParseBareOrigin(TrimOriginForConfiguration(AdditionalAllowedOrigin), AdditionalAllowedHost, NormalizedAdditionalAllowedOrigin) && NormalizedOrigin == NormalizedAdditionalAllowedOrigin)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Every response from this endpoint differs by request Origin, and an absent Access-Control-Allow-Origin is itself one of those variants, so the negative answers carry this too. */
+	void AddVaryOriginHeader(FHttpServerResponse& Response)
+	{
+		Response.Headers.Add(VaryHeader, {OriginHeader});
+	}
+
+	/** Echoing the one accepted Origin rather than "*" grants exactly what ValidateOriginHeader already allowed and nothing wider. */
+	void AddCorsHeaders(FHttpServerResponse& Response, const FString& AllowedOrigin)
+	{
+		AddVaryOriginHeader(Response);
+		Response.Headers.Add(AccessControlAllowOriginHeader, {AllowedOrigin});
+
+		// Mcp-Session-Id is not a CORS-safelisted response header, so without this a browser client cannot read the session it was just issued.
+		Response.Headers.Add(AccessControlExposeHeadersHeader, {McpSessionIdHeader});
+	}
+
+	/**
+	 * Wrapping is what spares every response construction site from adding the CORS headers itself, and it is the only thing that reaches the SSE stream-opening write, which no factory owns.
+	 * Headers is a TMap, so a response that sets one of these itself would be overwritten here.
+	 */
+	FHttpResultCallback MakeCorsResultCallback(const FHttpResultCallback& OnComplete, const FString& AllowedOrigin)
+	{
+		return [OnComplete, AllowedOrigin](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			// A response whose headers are never serialized cannot carry these, and stamping it would only churn the map.
+			if (Response.IsValid() && !EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::SkipHeaderWrite))
+			{
+				if (AllowedOrigin.IsEmpty())
+				{
+					AddVaryOriginHeader(*Response);
+				}
+				else
+				{
+					AddCorsHeaders(*Response, AllowedOrigin);
+				}
+			}
+			OnComplete(MoveTemp(Response));
+		};
+	}
+
 	/**
 	 * Validates the Origin header to prevent DNS rebinding attacks per MCP spec.
-	 * Allows requests with no Origin (non-browser clients), or Origin matching localhost variants.
+	 * Allows requests with no Origin (non-browser clients), or Origin accepted by IsOriginAllowed.
 	 * Returns true if the request is allowed, false if it was rejected (and OnComplete was called).
+	 * OutAllowedOrigin receives the accepted Origin so the response can echo it, and stays empty when the request carried none.
 	 */
-	bool ValidateOriginHeader(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	bool ValidateOriginHeader(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete, FString& OutAllowedOrigin)
 	{
-		const TArray<FString>* OriginHeaders = Request.Headers.Find(TEXT("Origin"));
+		OutAllowedOrigin.Reset();
+
+		const TArray<FString>* OriginHeaders = Request.Headers.Find(OriginHeader);
 		if (!OriginHeaders || OriginHeaders->IsEmpty())
 		{
 			// No Origin header: non-browser client, allow
@@ -83,44 +181,42 @@ namespace UE::ModelContextProtocol::Private
 		}
 
 		const FString& Origin = (*OriginHeaders)[0];
-
-		// Extract the host portion from the Origin (scheme://host[:port])
-		FString OriginHost;
-		FString SchemeAndRest;
-		if (Origin.Split(TEXT("://"), &SchemeAndRest, &OriginHost))
+		if (!IsOriginAllowed(Origin))
 		{
-			// Strip port if present, handling bracketed IPv6 addresses (e.g., [::1]:8080)
-			FString Host;
-			if (OriginHost.StartsWith(TEXT("[")))
-			{
-				int32 CloseBracket;
-				if (OriginHost.FindChar(TEXT(']'), CloseBracket))
-				{
-					Host = OriginHost.Left(CloseBracket + 1);
-				}
-				else
-				{
-					Host = OriginHost;
-				}
-			}
-			else
-			{
-				FString Port;
-				if (!OriginHost.Split(TEXT(":"), &Host, &Port))
-				{
-					Host = OriginHost;
-				}
-			}
-
-			if (Host == TEXT("localhost") || Host == TEXT("127.0.0.1") || Host == TEXT("[::1]"))
-			{
-				return true;
-			}
+			// Counts the configured entries rather than listing them, because any page can drive this path at request rate and the list would size the output.
+			UE_LOGF(LogModelContextProtocol, Warning, "Rejected request with disallowed Origin: %ls. Allowed are localhost, 127.0.0.1, [::1] and %d configured entries.", *Origin, GetAdditionalAllowedOrigins().Num());
+			CompleteWithResponseCode(MakeCorsResultCallback(OnComplete, FString()), EHttpServerResponseCodes::Forbidden);
+			return false;
 		}
 
-		UE_LOGF(LogModelContextProtocol, Warning, "Rejected request with disallowed Origin: %ls", *Origin);
-		CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Forbidden);
-		return false;
+		UE_LOGF(LogModelContextProtocol, Verbose, "Accepted request with Origin: %ls", *Origin);
+
+		OutAllowedOrigin = Origin;
+		return true;
+	}
+
+	/** Access-Control-Allow-Headers must name every request header the transport sends, or the browser blocks the real request before it is ever issued. The origin grant itself comes from MakeCorsResultCallback, like every other response. */
+	TUniquePtr<FHttpServerResponse> CreatePreflightResponse()
+	{
+		TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+		Response->Code = EHttpServerResponseCodes::Ok;
+
+		Response->Headers.Add(AccessControlAllowMethodsHeader, {CorsPermittedMethods});
+		Response->Headers.Add(AccessControlAllowHeadersHeader, {FString::Printf(TEXT("Content-Type, Accept, %s, %s"), McpSessionIdHeader, McpProtocolVersionHeader)});
+		Response->Headers.Add(AccessControlMaxAgeHeader, {PreflightMaxAgeSeconds});
+
+		return Response;
+	}
+
+	/** Answers a plain OPTIONS carrying no Origin, which is a capability probe rather than a preflight, so RFC 9110 asks for the method list instead of the CORS block. */
+	TUniquePtr<FHttpServerResponse> CreateOptionsProbeResponse()
+	{
+		TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+		Response->Code = EHttpServerResponseCodes::Ok;
+
+		Response->Headers.Add(AllowHeader, {ServedMethods});
+
+		return Response;
 	}
 
 	enum class EJsonRpcErrorCode : int32
@@ -549,6 +645,9 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 
 		DeleteMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_DELETE,
 			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessDeleteRequest));
+
+		OptionsMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_OPTIONS,
+			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessOptionsRequest));
 	}
 
 	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u at URL path '%ls' (override with -ModelContextProtocolPort=N).", ActivePort, *ActiveUrlPath);
@@ -605,11 +704,17 @@ void FModelContextProtocolServer::Stop()
 		{
 			HttpRouter->UnbindRoute(DeleteMcpRoute);
 		}
+
+		if (OptionsMcpRoute.IsValid())
+		{
+			HttpRouter->UnbindRoute(OptionsMcpRoute);
+		}
 	}
 
 	MainMcpRoute.Reset();
 	SseMcpRoute.Reset();
 	DeleteMcpRoute.Reset();
+	OptionsMcpRoute.Reset();
 	HttpRouter.Reset();
 	ActivePort = 0;
 	ActiveUrlPath.Reset();
@@ -650,15 +755,19 @@ void FModelContextProtocolServer::ScheduleToolsListChangedBroadcast()
 
 bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
-	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete))
+	FString AllowedOrigin;
+	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete, AllowedOrigin))
 	{
 		return true;
 	}
 
+	// The wrapped callback is what travels onward, so the SSE stream-opening write that ProcessJsonRpcCall reaches carries the CORS headers too.
+	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
+
 	TSharedPtr<FJsonObject> RequestBodyObject = UE::ModelContextProtocol::Private::GetJsonObjectFromRequestBody(Request.Body);
 	if (!RequestBodyObject.IsValid())
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::ParseError, TEXT("Invalid JSON body!"));
+		UE::ModelContextProtocol::Private::CompleteWithError(CorsOnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::ParseError, TEXT("Invalid JSON body!"));
 		return true;
 	}
 
@@ -666,7 +775,7 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 	FString RequestJsonRpcVersion;
 	if (!RequestBodyObject->TryGetStringField(TEXT("jsonrpc"), RequestJsonRpcVersion) || RequestJsonRpcVersion != UE::ModelContextProtocol::JsonRpcVersion)
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Unexpected jsonrpc version %s. Must be %s"), *RequestJsonRpcVersion, UE::ModelContextProtocol::JsonRpcVersion));
+		UE::ModelContextProtocol::Private::CompleteWithError(CorsOnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Unexpected jsonrpc version %s. Must be %s"), *RequestJsonRpcVersion, UE::ModelContextProtocol::JsonRpcVersion));
 		return true;
 	}
 
@@ -677,7 +786,7 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 	FString Method;
 	if (!RequestBodyObject->TryGetStringField(TEXT("method"), Method))
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("Missing required field \"method\""));
+		UE::ModelContextProtocol::Private::CompleteWithError(CorsOnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("Missing required field \"method\""));
 		return true;
 	}
 
@@ -685,7 +794,7 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 	const TSharedPtr<FJsonObject>* ParamsObject = nullptr;
 	RequestBodyObject->TryGetObjectField(TEXT("params"), ParamsObject);
 
-	return ProcessJsonRpcCall(Request, RequestId, Method, ParamsObject ? *ParamsObject : nullptr, OnComplete);
+	return ProcessJsonRpcCall(Request, RequestId, Method, ParamsObject ? *ParamsObject : nullptr, CorsOnComplete);
 }
 
 bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
@@ -1252,22 +1361,46 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 
 bool FModelContextProtocolServer::ProcessGetRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
-	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete))
+	FString AllowedOrigin;
+	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete, AllowedOrigin))
 	{
 		return true;
 	}
 
 	// We do not currently support sse on a separate endpoint
-	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::BadMethod);
+	UE::ModelContextProtocol::Private::CompleteWithResponseCode(UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin), EHttpServerResponseCodes::BadMethod);
+	return true;
+}
+
+bool FModelContextProtocolServer::ProcessOptionsRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	FString AllowedOrigin;
+	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete, AllowedOrigin))
+	{
+		return true;
+	}
+
+	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
+	const TArray<FString>* RequestedMethods = Request.Headers.Find(UE::ModelContextProtocol::Private::AccessControlRequestMethodHeader);
+	if (AllowedOrigin.IsEmpty() || !RequestedMethods || RequestedMethods->IsEmpty())
+	{
+		CorsOnComplete(UE::ModelContextProtocol::Private::CreateOptionsProbeResponse());
+		return true;
+	}
+
+	CorsOnComplete(UE::ModelContextProtocol::Private::CreatePreflightResponse());
 	return true;
 }
 
 bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
-	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete))
+	FString AllowedOrigin;
+	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete, AllowedOrigin))
 	{
 		return true;
 	}
+
+	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
 
 	FString SessionId;
 	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
@@ -1295,16 +1428,16 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 			{
 				UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(SessionId);
 			}
-			UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
+			UE::ModelContextProtocol::Private::CompleteWithResponseCode(CorsOnComplete, EHttpServerResponseCodes::Accepted);
 		}
 		else
 		{
-			UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::BadRequest);
+			UE::ModelContextProtocol::Private::CompleteWithResponseCode(CorsOnComplete, EHttpServerResponseCodes::BadRequest);
 		}
 	}
 	else
 	{
-		UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::BadRequest);
+		UE::ModelContextProtocol::Private::CompleteWithResponseCode(CorsOnComplete, EHttpServerResponseCodes::BadRequest);
 	}
 
 	return true;

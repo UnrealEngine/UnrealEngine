@@ -106,6 +106,7 @@ private:
 	FHttpRouteHandle MainMcpRoute;
 	FHttpRouteHandle SseMcpRoute;
 	FHttpRouteHandle DeleteMcpRoute;
+	FHttpRouteHandle OptionsMcpRoute;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 
@@ -116,6 +117,7 @@ private:
 
 	bool ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool ProcessGetRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	bool ProcessOptionsRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool ProcessDeleteRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
 	bool ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete);

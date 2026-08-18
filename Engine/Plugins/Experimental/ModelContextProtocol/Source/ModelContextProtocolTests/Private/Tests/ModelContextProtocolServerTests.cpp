@@ -211,6 +211,63 @@ void FModelContextProtocolSettingsEnforceValidServerUrlPathTests::Define()
 	});
 }
 
+BEGIN_DEFINE_SPEC(FModelContextProtocolSettingsEnforceValidAdditionalAllowedOriginsTests, "AIAssistant.ModelContextProtocol.Settings.EnforceValidAdditionalAllowedOrigins", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+END_DEFINE_SPEC(FModelContextProtocolSettingsEnforceValidAdditionalAllowedOriginsTests)
+
+void FModelContextProtocolSettingsEnforceValidAdditionalAllowedOriginsTests::Define()
+{
+	Describe("Additional Allowed Origins Validation", [this]()
+	{
+		It("should keep an entry the server would accept and drop every entry it would refuse", [this]()
+		{
+			// The validator and the matcher share TryParseBareOrigin, so an entry stored here is one IsOriginAllowed can match. Storing a shape the matcher refuses would leave the user a silent 403 and no log line.
+			TArray<FString> Origins = {
+				TEXT("https://tools.example.com"),
+				TEXT("  https://spaced.example.com:8080/  "),
+				TEXT("https://default.example.com:443"),
+				TEXT("https://max.example.com:65535"),
+				TEXT(""),
+				TEXT("///"),
+				TEXT("tools.example.com"),
+				TEXT("http://:8080"),
+				TEXT("https://tools.example.com:80abc"),
+				TEXT("https://tools.example.com:65536"),
+				TEXT("http://user@tools.example.com"),
+				TEXT("https://tools.example.com/path"),
+				TEXT("https://tools.example.com?q=1"),
+				// The parser is the only gate in front of a verbatim echo into Access-Control-Allow-Origin, so a scheme carrying a control character must not reach it.
+				TEXT("\r\nX-Evil:1://tools.example.com"),
+				TEXT("1http://tools.example.com")
+			};
+
+			// Matched literally, because AddExpectedError treats its pattern as a regex by default and the `[:port]` in this message would parse as a bracket expression.
+			AddExpectedError(TEXT("is not a scheme://host[:port] origin and was removed"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0, /*IsRegex*/ false);
+			UModelContextProtocolSettings::EnforceValidAdditionalAllowedOrigins(Origins);
+
+			TestEqual("Should keep only the four well-formed entries and the blank row", Origins.Num(), 5);
+			TestTrue("Should keep a bare origin", Origins.Contains(TEXT("https://tools.example.com")));
+			TestTrue("Should normalize a padded entry rather than drop it", Origins.Contains(TEXT("https://spaced.example.com:8080")));
+			TestTrue("Should remove the default HTTPS port", Origins.Contains(TEXT("https://default.example.com")));
+			TestTrue("Should keep the largest valid port", Origins.Contains(TEXT("https://max.example.com:65535")));
+			TestTrue("Should keep the blank row the array add button creates", Origins.Contains(FString()));
+		});
+
+		It("should validate settings after config reload", [this]()
+		{
+			UModelContextProtocolSettings* Settings = NewObject<UModelContextProtocolSettings>();
+			Settings->ServerUrlPath = TEXT("not-a-path");
+			Settings->AdditionalAllowedOrigins = {TEXT("not-an-origin")};
+
+			AddExpectedError(TEXT("ServerUrlPath"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0);
+			AddExpectedError(TEXT("is not a scheme://host[:port] origin and was removed"), EAutomationExpectedErrorFlags::Contains, /*Occurrences*/ 0, /*IsRegex*/ false);
+			Settings->PostReloadConfig(nullptr);
+
+			TestEqual("Should restore the default server path", Settings->ServerUrlPath, UE::ModelContextProtocol::DefaultServerUrlPath);
+			TestTrue("Should remove an invalid reloaded Origin", Settings->AdditionalAllowedOrigins.IsEmpty());
+		});
+	});
+}
+
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerToolCallFramingTests
 //
