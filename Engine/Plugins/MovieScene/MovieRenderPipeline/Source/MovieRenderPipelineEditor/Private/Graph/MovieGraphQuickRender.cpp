@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "HAL/FileManager.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
@@ -727,34 +728,6 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Ap
 			VisibleActorEntry.ActorToMatch = Actor;
 		}
 
-		// The control rig actor class name is referenced by name here in order to prevent a dependency.
-		static const FName ControlRigShapeActorName(TEXT("ControlRigShapeActor"));
-
-		// The Control Rig manipulation gizmos are important to show in the editor-only actor mode, but they will not be copied into the PIE world
-		// because they're marked as Transient. To work around this, we can temporarily mark them as RF_NonPIEDuplicateTransient which will inform
-		// the serialization process that it's OK to copy these actors to PIE.
-		if (Actor->HasAnyFlags(RF_Transient) && (Actor->GetClass()->GetName() == ControlRigShapeActorName))
-		{
-			// Since we need to un-set this flag after the render is done, only apply RF_NonPIEDuplicateTransient if it's not already applied (ie,
-			// we don't want to remove RF_NonPIEDuplicateTransient after the render finishes if Quick Render didn't originally apply it).
-			if (!Actor->HasAnyFlags(RF_NonPIEDuplicateTransient))
-			{
-				CachedPrePieData.TemporarilyNonTransientActors.Add(MakeWeakObjectPtr(Actor));
-				Actor->SetFlags(RF_NonPIEDuplicateTransient);
-			}
-
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (Component->HasAnyFlags(RF_Transient))
-				{
-					if (!Component->HasAnyFlags(RF_NonPIEDuplicateTransient))
-					{
-						CachedPrePieData.TemporarilyNonTransientComponents.Add(MakeWeakObjectPtr(Component));
-						Component->SetFlags(RF_NonPIEDuplicateTransient);
-					}
-				}
-			}
-		}
 	}
 
 	constexpr bool bModifierShouldHide = false;
@@ -1058,25 +1031,9 @@ void UMovieGraphQuickRenderSubsystem::RestorePreRenderState()
 		RenderingLevelSequence->GetMovieScene()->RemoveTrack(*TrackToRemove);
 	}
 
-	// Strip any transient flags off of relevant components and actors
-	for (const TWeakObjectPtr<UActorComponent>& SceneComponent : CachedPrePieData.TemporarilyNonTransientComponents)
-	{
-		if (SceneComponent.IsValid())
-		{
-			SceneComponent->ClearFlags(RF_NonPIEDuplicateTransient);
-		}
-	}
-
-	for (const TWeakObjectPtr<AActor>& Actor : CachedPrePieData.TemporarilyNonTransientActors)
-	{
-		if (Actor.IsValid())
-		{
-			Actor->ClearFlags(RF_NonPIEDuplicateTransient);
-		}
-	}
-
-	CachedPrePieData.TemporarilyNonTransientComponents.Empty();
-	CachedPrePieData.TemporarilyNonTransientActors.Empty();
+	DestroyControlRigShapeActorsInPIE();
+	QuickRenderPIEWorld.Reset();
+	QuickRenderPIEEntityLinker.Reset();
 	CachedPrePieData.ViewportActorLock.Reset();
 	CachedPrePieData.ViewportActorLockCameraComponent.Reset();
 	CachedPrePieData.bUseViewportActorLockWorldTransform = false;
@@ -1298,6 +1255,10 @@ FFrameNumber UMovieGraphQuickRenderSubsystem::ConvertSubSequenceFrameToRootFrame
 
 void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorld)
 {
+	UWorld* PieWorld = GetWorldOfType(EWorldType::PIE);
+	QuickRenderPIEWorld = PieWorld;
+	QuickRenderPIEEntityLinker = FindQuickRenderPIEEntityLinker(PieWorld, RenderingLevelSequence.Get());
+
 	// Adds the specified camera to the Camera Cut track in the given level sequence.
 	// If there's already a camera cut section within the Camera Cut track, a new one will be added immediately after.
 	// The added section is only one frame long unless OptionalFrameRangeOverride is provided.
@@ -1348,12 +1309,9 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 	};
 	
 	// Spawn a new camera which mimics the viewport's camera 
-	auto DuplicateViewportCamera = [this]() -> ACameraActor*
+	auto DuplicateViewportCamera = [this, PieWorld]() -> ACameraActor*
 	{
-		// Get the PIE world, this is where we need to target the changes (not the editor world). Otherwise we'll have to deal with deleting actors
-		// after the render finishes, which isn't ideal (and this will also create entries in the undo stack, also not ideal).
-		UWorld* PieWorld = GetWorldOfType(EWorldType::PIE);
-		
+		// Target the PIE world rather than the editor world so spawned cameras are naturally cleaned up after the render.
 		FActorSpawnParameters CameraSpawnParams;
 		CameraSpawnParams.ObjectFlags |= RF_Transient;
 		CameraSpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -1542,6 +1500,14 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 	if (IsViewportLookFlagActive(EMovieGraphQuickRenderViewportLookFlags::Visibility))
 	{
 		AddLevelVisibilityTracks();
+	}
+
+	if (IsViewportLookFlagActive(EMovieGraphQuickRenderViewportLookFlags::EditorOnlyActors))
+	{
+		if (UWorld* CachedPIEWorld = QuickRenderPIEWorld.Get())
+		{
+			SpawnControlRigShapeActorsInPIE(InEditorWorld, CachedPIEWorld);
+		}
 	}
 }
 
