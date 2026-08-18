@@ -732,7 +732,13 @@ IFileHandle* FApplePlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, 
 		// Truncate after locking as lock may fail - don't use O_TRUNC in open flags
 		if(!bAppend)
 		{
-			ftruncate(Handle, 0);
+			// An ftruncate() of an already empty file still dirties it, which makes FSEvents report a file we
+			// have just created as modified as well as created
+			struct stat FileInfo;
+			if (fstat(Handle, &FileInfo) != 0 || FileInfo.st_size > 0)
+			{
+				ftruncate(Handle, 0);
+			}
 		}
 
 		FFileHandleApple* FileHandleApple = new FFileHandleApple(Handle, *NormalizeDirectory(Filename), false);
