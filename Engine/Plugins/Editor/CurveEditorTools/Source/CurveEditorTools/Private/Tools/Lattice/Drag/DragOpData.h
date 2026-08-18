@@ -6,8 +6,7 @@
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
-#include "Tools/Lattice/Mirror/LatticeEdgeTangentMirrorOp.h"
-#include "Tools/Lattice/Mirror/LatticePointTangentMirrorOp.h"
+#include "Tools/Lattice/Mirror/LatticeTangentsPivotOp.h"
 
 namespace UE::CurveEditorTools
 {
@@ -21,10 +20,8 @@ struct FDragOpData
 	/** Transactions the key changes */
 	TUniquePtr<CurveEditor::FScopedCurveChange> KeyChange;
 		
-	/** Adjust tangents while dragging on an edge.*/
-	TMap<FCurveModelID, FLatticeEdgeTangentsMirrorOp> EdgeTangentMirroringOps;
-	/** Adjusts tangents while dragging on a control point. */
-	TMap<FCurveModelID, FLatticePointTangentsMirrorOp> PointTangentMirroringOps;
+	/** Adjusts tangents while dragging a control point or edge. */
+	TMap<FCurveModelID, FLatticeTangentsPivotOp> TangentPivotOps;
 
 	/** False until the first drag actually changes keys. We only need to capture undo state just before the first change. */
 	bool bSavedUndoState = false;
