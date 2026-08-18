@@ -144,6 +144,12 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 
 			if (InAssetData.IsRedirector())
 			{
+				// Skip "does not exist" for redirectors used as external objects, as these do not appear in the outliner so cannot be re-saved/fixed
+				if (!InAssetData.GetOptionalOuterPathName().IsNone())
+				{
+					return true;
+				}
+
 				// Skip "does not exist" for redirectors that redirect to not-loaded plugins
 				const int32 SecondSlashIdx = PackageDependencyString.ToView().Find(TEXT("/"), 1);
 				if (SecondSlashIdx != INDEX_NONE && !FPackageName::MountPointExists(PackageDependencyString.ToView().Left(SecondSlashIdx + 1)))
