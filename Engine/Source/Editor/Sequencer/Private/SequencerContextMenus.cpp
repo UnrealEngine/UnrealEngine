@@ -56,6 +56,7 @@
 #include "IKeyArea.h"
 #include "SequencerToolMenuContext.h"
 #include "ToolMenus.h"
+#include "ToolableTimeline/Menus/ToolableTimelineMenuContext.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 
 #define LOCTEXT_NAMESPACE "SequencerContextMenus"
@@ -230,13 +231,29 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 				return;
 			}
 
-			if (HotspotCast<FKeyHotspot>(Sequencer->GetViewModel()->GetHotspot()))
+			const UToolableTimelineMenuContext* const SimpleViewTimelineContext = Sequencer->IsSimpleView()
+				? InMenu->FindContext<UToolableTimelineMenuContext>() : nullptr;
+			const TWeakPtr<ToolableTimeline::FToolableTimeline> WeakSimpleViewTimeline = SimpleViewTimelineContext
+				? SimpleViewTimelineContext->WeakTimeline : nullptr;
+
+			// Full view only adds the Edit section when a key hotspot is active. Simple view has no
+			// FKeyHotspot, so also add it when the simple-view timeline context is present. These command
+			// entries resolve against whichever command list the menu context supplies - the timeline
+			// command list in simple view, the Sequencer bindings in full view.
+			const bool bSimpleView = SimpleViewTimelineContext != nullptr;
+			const bool bShowKeyEditSection = bSimpleView || HotspotCast<FKeyHotspot>(Sequencer->GetViewModel()->GetHotspot());
+			if (bShowKeyEditSection)
 			{
 				FToolMenuSection& Section = InMenu->AddSection(TEXT("SequencerKeyEdit"), LOCTEXT("EditMenu", "Edit"));
 
 				Section.AddMenuEntry(FGenericCommands::Get().Cut);
 				Section.AddMenuEntry(FGenericCommands::Get().Copy);
-				Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+
+				// Duplicate intentionally omitted in simple view: duplicating keys in place isn't a meaningful operation here
+				if (!bSimpleView)
+				{
+					Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+				}
 			}
 
 			FToolMenuSection& KeysRemovalSection = InMenu->AddSection(TEXT("KeyRemoval")
@@ -250,8 +267,14 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 				LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 				FUIAction(
-					FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(Sequencer)]
+					FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(Sequencer), WeakSimpleViewTimeline]
 					{
+						if (const TSharedPtr<ToolableTimeline::FToolableTimeline> Timeline = WeakSimpleViewTimeline.Pin())
+						{
+							Timeline->GetCommandList()->TryExecuteAction(FGenericCommands::Get().Delete.ToSharedRef());
+							return;
+						}
+
 						if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 						{
 							Sequencer->DeleteSelectedKeys();

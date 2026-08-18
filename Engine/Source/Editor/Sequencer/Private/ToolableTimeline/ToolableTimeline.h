@@ -295,6 +295,15 @@ protected:
 	void DeleteSelectedKeys();
 	bool CanDeleteSelectedKeys() const;
 
+	void SetKeyTime();
+	bool CanSetKeyTime() const;
+
+	void Rekey();
+	bool CanRekey() const;
+
+	void SnapToFrame();
+	bool CanSnapToFrame() const;
+
 	void SetKey();
 	bool CanSetKey() const;
 

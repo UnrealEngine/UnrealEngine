@@ -90,8 +90,10 @@ bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMo
 
 int32 FSimpleViewMoveFrameKeysTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 {
+	// Use IsDragging() (drag trigger distance crossed) rather than HasDragOp() (drag op merely created on mouse down).
+	// Otherwise, a plain click briefly flashes the move indicators before any drag has actually started.
 	if (!MouseDownOp.IsSet()
-		|| !MouseDownOp->HasDragOp()
+		|| !MouseDownOp->IsDragging()
 		|| !MouseDownOp->HasCachedKeys())
 	{
 		return MouseDrawInput.LayerId;

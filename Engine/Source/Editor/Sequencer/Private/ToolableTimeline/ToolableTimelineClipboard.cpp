@@ -7,6 +7,7 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
 #include "SequencerClipboardReconciler.h"
+#include "SequencerCommonHelpers.h"
 #include "SequencerSelectedKey.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
@@ -431,6 +432,30 @@ bool PasteClipboardIntoCachedChannels(ToolableTimeline::FToolableTimeline& InTim
 
 	if (bAnythingPasted)
 	{
+		// Pasting adds keys without overwriting, so a paste on top of an existing key leaves a duplicate at
+		// that time. Route the pasted keys through the shared duplicate-key removal so paste merges onto
+		// existing keys (the pasted key is kept, overlapping originals are removed). Full view gets this
+		// cleanup for free when the pasted keys are later deselected, but simple view keeps the Sequencer
+		// key selection empty, so that path never runs - do it explicitly here.
+		TArray<FKeyHandle> PastedKeyHandles;
+		PastedKeyHandles.Reserve(PastedKeys.Num());
+		TMap<FKeyHandle, TSharedPtr<FChannelModel>> PastedKeyToChannel;
+
+		for (const FSequencerSelectedKey& PastedKey : PastedKeys)
+		{
+			if (const TSharedPtr<FChannelModel> Channel = PastedKey.WeakChannel.Pin())
+			{
+				PastedKeyHandles.AddUnique(PastedKey.KeyHandle);
+				PastedKeyToChannel.Add(PastedKey.KeyHandle, Channel);
+			}
+		}
+
+		SequencerHelpers::RemoveDuplicateKeys(MakeArrayView(PastedKeyHandles)
+			, [&PastedKeyToChannel](FKeyHandle InKeyHandle) -> TViewModelPtr<FChannelModel>
+			{
+				return PastedKeyToChannel.FindRef(InKeyHandle);
+			});
+
 		InTimeline.GetKeySelection().SetSelectedKeys(PastedKeys, true);
 	}
 

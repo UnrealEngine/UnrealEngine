@@ -36,6 +36,7 @@ protected:
 	static void AddParentChainSection(UToolMenu* const InMenu);
 	static void AddMarksSection(UToolMenu* const InMenu);
 
+	static void AddEditSection(UToolMenu* const InMenu);
 	static void AddGeneralSection(UToolMenu* const InMenu);
 	static void AddKeyDisplaySection(UToolMenu* const InMenu);
 	static void AddSnapSection(UToolMenu* const InMenu);

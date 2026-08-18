@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "CurveEditorCommands.h"
 #include "Filters/SequencerFilterBar.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Docking/TabManager.h"
 #include "IKeyArea.h"
@@ -23,6 +24,7 @@
 #include "SequencerCommands.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerSettings.h"
+#include "SequencerUtilities.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenu.h"
 #include "ToolableTimeline/ToolableTimelineClipboard.h"
 #include "ToolableTimeline/ToolableTimelineCommands.h"
@@ -30,6 +32,8 @@
 #include "ToolableTimeline/ToolableTimeSliderController.h"
 #include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 #include "ToolableTimeline/Widgets/SToolableTimeline.h"
+#include "Widgets/Input/NumericTypeInterface.h"
+#include "Widgets/Input/STextEntryPopup.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimeline"
 
@@ -40,6 +44,26 @@ static const TSet<TWeakViewModelPtr<FChannelModel>>& GetEmptyChannelModelSet()
 {
 	static const TSet<TWeakViewModelPtr<FChannelModel>> EmptyChannelModels;
 	return EmptyChannelModels;
+}
+
+/** Groups the timeline's currently selected keys by their owning channel model, mirroring the
+ *  enumeration used by Internal_DeleteSelectedKeys so the key-edit operations share one source. */
+static TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> BuildSelectedKeysByChannel(const FToolableTimeline& InTimeline)
+{
+	TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel;
+
+	for (const FSequencerSelectedKey& SelectedKey : InTimeline.GetKeySelection().GetSelectedKeys())
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		KeysByChannel.FindOrAdd(ChannelModel).Add(SelectedKey.KeyHandle);
+	}
+
+	return KeysByChannel;
 }
 
 static void AddChannelModelToKeyIfKeyable(const FToolableTimeline& InTimeline
@@ -563,6 +587,18 @@ void FToolableTimeline::BindCommands()
 	CommandList->MapAction(GenericCommands.SelectAll
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::SelectAllKeys));
 
+	CommandList->MapAction(SequencerCommands.SetKeyTime
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetKeyTime)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetKeyTime));
+
+	CommandList->MapAction(SequencerCommands.Rekey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::Rekey)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanRekey));
+
+	CommandList->MapAction(SequencerCommands.SnapToFrame
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SnapToFrame)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSnapToFrame));
+
 	CommandList->MapAction(SequencerCommands.AddTransformKey
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetTransformKey, EMovieSceneTransformChannel::All)
 		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetTransformKey, EMovieSceneTransformChannel::All));
@@ -637,6 +673,10 @@ void FToolableTimeline::UnbindCommands()
 	CommandList->UnmapAction(GenericCommands.Paste);
 	CommandList->UnmapAction(GenericCommands.Delete);
 	CommandList->UnmapAction(GenericCommands.SelectAll);
+
+	CommandList->UnmapAction(SequencerCommands.SetKeyTime);
+	CommandList->UnmapAction(SequencerCommands.Rekey);
+	CommandList->UnmapAction(SequencerCommands.SnapToFrame);
 
 	CommandList->UnmapAction(SequencerCommands.AddTransformKey);
 	CommandList->UnmapAction(SequencerCommands.AddTranslationKey);
@@ -1099,13 +1139,17 @@ void FToolableTimeline::CutSelectedKeys()
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("CutSelectedKeys_Transaction", "Cut Selected Keys"));
-
-	TimelineKeyClipboard = Clipboard;
+	FScopedTransaction Transaction(LOCTEXT("CutSelectedKeys_Transaction", "Cut Selected Keys"));
 
 	if (Internal_DeleteSelectedKeys())
 	{
+		TimelineKeyClipboard = Clipboard;
+
 		KeySelection.ClearSelectedAndHoveredKeys(/*bInSync=*/false);
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 
@@ -1133,8 +1177,14 @@ bool FToolableTimeline::CanCopySelectedKeys() const
 void FToolableTimeline::PasteSelectedKeys()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	if (!Sequencer.IsValid())
 	{
+		return;
+	}
+
+	if (Sequencer->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
 		return;
 	}
 
@@ -1143,9 +1193,19 @@ void FToolableTimeline::PasteSelectedKeys()
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("PasteSelectedKeys_Transaction", "Paste Keys"));
+	FScopedTransaction Transaction(LOCTEXT("PasteSelectedKeys_Transaction", "Paste Keys"));
 
-	ToolableTimelineClipboard::PasteClipboardIntoCachedChannels(*this, *Sequencer, *TimelineKeyClipboard);
+	if (ToolableTimelineClipboard::PasteClipboardIntoCachedChannels(*this, *Sequencer, *TimelineKeyClipboard))
+	{
+		// Pasting modifies the movie scene but does not broadcast a data change on its own, so without this
+		// the Simple View renderer cache keeps showing the pre-paste state and the pasted keys never appear.
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		TimeSliderController->InvalidateKeyRendererCache();
+	}
+	else
+	{
+		Transaction.Cancel();
+	}
 }
 
 bool FToolableTimeline::CanPasteSelectedKeys() const
@@ -1159,11 +1219,15 @@ bool FToolableTimeline::CanPasteSelectedKeys() const
 
 void FToolableTimeline::DeleteSelectedKeys()
 {
-	const FScopedTransaction Transaction(LOCTEXT("DeleteSelectedKeys_Transaction", "Delete Selected Keys"));
+	FScopedTransaction Transaction(LOCTEXT("DeleteSelectedKeys_Transaction", "Delete Selected Keys"));
 
 	if (Internal_DeleteSelectedKeys())
 	{
 		KeySelection.ClearSelectedAndHoveredKeys(/*bInSync=*/false);
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 
@@ -1176,6 +1240,298 @@ bool FToolableTimeline::CanDeleteSelectedKeys() const
 	}
 
 	return ToolableTimelineClipboard::HasAnyKeysForClipboardOperation(*this);
+}
+
+void FToolableTimeline::SetKeyTime()
+{
+	if (!TimelineWidget.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (Sequencer->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
+		return;
+	}
+
+	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = BuildSelectedKeysByChannel(*this);
+	if (KeysByChannel.IsEmpty())
+	{
+		return;
+	}
+
+	// Seed the popup with the first selected key's time.
+	FFrameNumber CurrentKeyTime(0);
+	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
+	{
+		const TSharedPtr<IKeyArea> KeyArea = Pair.Key.IsValid() ? Pair.Key->GetKeyArea() : nullptr;
+		if (KeyArea.IsValid() && Pair.Value.Num() > 0)
+		{
+			CurrentKeyTime = KeyArea->GetKeyTime(Pair.Value[0]);
+			break;
+		}
+	}
+
+	const TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface = Sequencer->GetNumericTypeInterface();
+	const FText DefaultText = NumericTypeInterface.IsValid()
+		? FText::FromString(NumericTypeInterface->ToString(CurrentKeyTime.Value))
+		: FText::AsNumber(CurrentKeyTime.Value);
+
+	const TWeakPtr<FToolableTimeline> WeakTimeline = SharedThis(this);
+
+	auto OnTimeCommitted = [WeakTimeline, KeysByChannel, NumericTypeInterface](const FText& InText, ETextCommit::Type InCommitType)
+	{
+		FSlateApplication::Get().DismissAllMenus();
+
+		if (InCommitType != ETextCommit::OnEnter)
+		{
+			return;
+		}
+
+		const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin();
+		const TSharedPtr<FSequencer> Sequencer = Timeline.IsValid() ? Timeline->GetSequencer() : nullptr;
+		if (!Sequencer.IsValid())
+		{
+			return;
+		}
+
+		if (Sequencer->IsReadOnly())
+		{
+			FSequencerUtilities::ShowReadOnlyError();
+			return;
+		}
+
+		const TOptional<double> NewValue = NumericTypeInterface.IsValid()
+			? NumericTypeInterface->FromString(InText.ToString(), 0)
+			: TOptional<double>(FCString::Atod(*InText.ToString()));
+		if (!NewValue.IsSet())
+		{
+			return;
+		}
+
+		const FFrameNumber NewFrame(static_cast<int32>(NewValue.GetValue()));
+
+		FScopedTransaction Transaction(LOCTEXT("SetKeyTime_Transaction", "Set Key Time"));
+
+		TSet<UMovieSceneSection*> ModifiedSections;
+		bool bAnythingChanged = false;
+
+		for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
+		{
+			const TSharedPtr<FChannelModel>& ChannelModel = Pair.Key;
+			UMovieSceneSection* const Section = ChannelModel.IsValid() ? ChannelModel->GetSection() : nullptr;
+			const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
+			if (!Section || Section->IsReadOnly() || !KeyArea.IsValid())
+			{
+				continue;
+			}
+
+			if (!ModifiedSections.Contains(Section))
+			{
+				if (!Section->TryModify())
+				{
+					continue;
+				}
+				ModifiedSections.Add(Section);
+			}
+
+			for (const FKeyHandle KeyHandle : Pair.Value)
+			{
+				KeyArea->SetKeyTime(KeyHandle, NewFrame);
+				bAnythingChanged = true;
+			}
+
+			Section->ExpandToFrame(NewFrame);
+		}
+
+		if (bAnythingChanged)
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+			Timeline->GetTimeSliderController()->InvalidateKeyRendererCache();
+		}
+		else
+		{
+			Transaction.Cancel();
+		}
+	};
+
+	const TSharedRef<STextEntryPopup> TextEntry = SNew(STextEntryPopup)
+		.Label(LOCTEXT("SetKeyTimePopup", "New Time"))
+		.DefaultText(DefaultText)
+		.OnTextCommitted_Lambda(OnTimeCommitted)
+		.ClearKeyboardFocusOnCommit(false)
+		.SelectAllTextWhenFocused(true)
+		.MaxWidth(1024.0f);
+
+	FSlateApplication::Get().PushMenu(
+		TimelineWidget.ToSharedRef(),
+		FWidgetPath(),
+		TextEntry,
+		FSlateApplication::Get().GetCursorPos(),
+		FPopupTransitionEffect(FPopupTransitionEffect::TypeInPopup)
+	);
+}
+
+bool FToolableTimeline::CanSetKeyTime() const
+{
+	return !GetKeySelection().GetSelectedKeys().IsEmpty();
+}
+
+void FToolableTimeline::Rekey()
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (Sequencer->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
+		return;
+	}
+
+	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = BuildSelectedKeysByChannel(*this);
+	if (KeysByChannel.IsEmpty())
+	{
+		return;
+	}
+
+	const FFrameNumber CurrentTime = Sequencer->GetLocalTime().Time.FrameNumber;
+
+	FScopedTransaction Transaction(LOCTEXT("Rekey_Transaction", "Rekey"));
+
+	TSet<UMovieSceneSection*> ModifiedSections;
+	bool bAnythingChanged = false;
+
+	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
+	{
+		const TSharedPtr<FChannelModel>& ChannelModel = Pair.Key;
+		UMovieSceneSection* const Section = ChannelModel.IsValid() ? ChannelModel->GetSection() : nullptr;
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
+		if (!Section || Section->IsReadOnly() || !KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		if (!ModifiedSections.Contains(Section))
+		{
+			if (!Section->TryModify())
+			{
+				continue;
+			}
+			ModifiedSections.Add(Section);
+		}
+
+		for (const FKeyHandle KeyHandle : Pair.Value)
+		{
+			KeyArea->SetKeyTime(KeyHandle, CurrentTime);
+			bAnythingChanged = true;
+		}
+
+		Section->ExpandToFrame(CurrentTime);
+	}
+
+	if (bAnythingChanged)
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		TimeSliderController->InvalidateKeyRendererCache();
+	}
+	else
+	{
+		Transaction.Cancel();
+	}
+}
+
+bool FToolableTimeline::CanRekey() const
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	return Sequencer.IsValid()
+		&& !Sequencer->IsReadOnly()
+		&& !GetKeySelection().GetSelectedKeys().IsEmpty();
+}
+
+void FToolableTimeline::SnapToFrame()
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (Sequencer->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
+		return;
+	}
+
+	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = BuildSelectedKeysByChannel(*this);
+	if (KeysByChannel.IsEmpty())
+	{
+		return;
+	}
+
+	const TSharedRef<FToolableTimeSliderController> Controller = GetTimeSliderController();
+	const FFrameRate TickResolution = Controller->GetTickResolution();
+	const FFrameRate DisplayRate = Controller->GetDisplayRate();
+
+	FScopedTransaction Transaction(LOCTEXT("SnapToFrame_Transaction", "Snap Selected Keys to Frame"));
+
+	TSet<UMovieSceneSection*> ModifiedSections;
+	bool bAnythingChanged = false;
+
+	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
+	{
+		const TSharedPtr<FChannelModel>& ChannelModel = Pair.Key;
+		UMovieSceneSection* const Section = ChannelModel.IsValid() ? ChannelModel->GetSection() : nullptr;
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
+		if (!Section || Section->IsReadOnly() || !KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		if (!ModifiedSections.Contains(Section))
+		{
+			if (!Section->TryModify())
+			{
+				continue;
+			}
+			ModifiedSections.Add(Section);
+		}
+
+		for (const FKeyHandle KeyHandle : Pair.Value)
+		{
+			// Round the key to the nearest display-rate frame, then back to tick resolution.
+			const FFrameNumber KeyTime = KeyArea->GetKeyTime(KeyHandle);
+			const FFrameNumber PlayFrame = FFrameRate::TransformTime(KeyTime, TickResolution, DisplayRate).RoundToFrame();
+			const FFrameNumber SnappedTime = FFrameRate::TransformTime(PlayFrame, DisplayRate, TickResolution).RoundToFrame();
+
+			KeyArea->SetKeyTime(KeyHandle, SnappedTime);
+			bAnythingChanged = true;
+		}
+	}
+
+	if (bAnythingChanged)
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		TimeSliderController->InvalidateKeyRendererCache();
+	}
+	else
+	{
+		Transaction.Cancel();
+	}
+}
+
+bool FToolableTimeline::CanSnapToFrame() const
+{
+	return !GetKeySelection().GetSelectedKeys().IsEmpty();
 }
 
 void FToolableTimeline::SelectAllKeys()
@@ -1300,8 +1656,14 @@ bool FToolableTimeline::HasToolRangeKeys() const
 void FToolableTimeline::SetKey()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	if (!Sequencer.IsValid())
 	{
+		return;
+	}
+
+	if (Sequencer->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
 		return;
 	}
 
@@ -1347,8 +1709,14 @@ bool FToolableTimeline::CanSetKey() const
 void FToolableTimeline::SetTransformKey(const EMovieSceneTransformChannel InChannel)
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	if (!Sequencer.IsValid())
 	{
+		return;
+	}
+
+	if (Sequencer->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
 		return;
 	}
 
