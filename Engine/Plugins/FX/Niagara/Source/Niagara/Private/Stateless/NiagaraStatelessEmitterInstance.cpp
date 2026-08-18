@@ -162,7 +162,6 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 		RenderThreadDataPtr.Reset(new NiagaraStateless::FEmitterInstance_RT());
 		RenderThreadDataPtr->EmitterData = EmitterData;
 		RenderThreadDataPtr->WeakOwnerComponent = ParentSystemInstance->GetAttachComponent();
-		LastSentOwnerComponent = RenderThreadDataPtr->WeakOwnerComponent;
 		RenderThreadDataPtr->RandomSeed = RandomSeed;
 		RenderThreadDataPtr->Age = 0.0f;
 		RenderThreadDataPtr->DeltaTime = 0.0f;
@@ -607,10 +606,8 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 	// If GPU simulation send data to the RT
 	else if ( FEmitterInstance_RT* RenderThreadData = RenderThreadDataPtr.Get() )
 	{
-		const TWeakObjectPtr<USceneComponent> OwnerComponent = ParentSystemInstance->GetAttachComponent();
-
 		// Common case where only the age needs updating, the capture fits TFunction's inline storage so the command does not heap allocate
-		if (!bNeedsParametersUpdate && !bNeedsShaderParametersUpdate && !bSpawnInfosDirty && OwnerComponent == LastSentOwnerComponent)
+		if (!bNeedsParametersUpdate && !bNeedsShaderParametersUpdate && !bSpawnInfosDirty)
 		{
 			ENQUEUE_RENDER_COMMAND(UpdateStatelessAge)(
 				[RenderThreadData, Age=Age, ExecutionState=InternalExecutionState](FRHICommandListImmediate& RHICmdList)
@@ -622,7 +619,6 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 			);
 			return;
 		}
-		LastSentOwnerComponent = OwnerComponent;
 
 		struct FDataForRenderThread
 		{
@@ -636,14 +632,11 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 
 			bool bHasSpawnInfoData = false;
 			TArray<FNiagaraStatelessRuntimeSpawnInfo>	SpawnInfos;
-
-			TWeakObjectPtr<USceneComponent> OwnerComponent;
 		};
 
 		FDataForRenderThread DataForRenderThread;
 		DataForRenderThread.Age				= Age;
 		DataForRenderThread.ExecutionState	= InternalExecutionState;
-		DataForRenderThread.OwnerComponent	= OwnerComponent;
 
 		if (bNeedsParametersUpdate)
 		{
@@ -672,7 +665,6 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 				RenderThreadData->DeltaTime			= FMath::Max(EmitterData.Age - RenderThreadData->Age, 0.0f);
 				RenderThreadData->Age				= EmitterData.Age;
 				RenderThreadData->ExecutionState	= EmitterData.ExecutionState;
-				RenderThreadData->WeakOwnerComponent = EmitterData.OwnerComponent;
 
 				if (EmitterData.ShaderParameters)
 				{

@@ -141,7 +141,6 @@ private:
 	float										CurrentLoopAgeEnd = 0.0f;
 
 	TUniquePtr<NiagaraStateless::FEmitterInstance_RT>	RenderThreadDataPtr;
-	TWeakObjectPtr<USceneComponent>						LastSentOwnerComponent;
 
 	NiagaraStateless::FShaderParametersPtr			ShaderParameters;
 };
