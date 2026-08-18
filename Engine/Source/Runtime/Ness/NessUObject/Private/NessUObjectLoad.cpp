@@ -112,10 +112,10 @@ void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
 	}
 
 	// Schemas
-	verify(It.Grab<uint32>() == Magics[1]);
 	It.SkipAlignmentPadding<uint32>();
-	const uint32 SchemasSize = It.Grab<uint32>();
+	verify(It.Grab<uint32>() == Magics[1]);
 	RecordOffset(ESection::Schemas);
+	const uint32 SchemasSize = It.Grab<uint32>();
 	(void)It.GrabSlice(SchemasSize);
 
 	// Objects
@@ -147,10 +147,13 @@ void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
 FMemoryView FUObjectPacketToc::GetSchemas(const uint8* Begin) const
 {
 	check(IsRead());
-	const uint32 SchemasBegin = SectionOffsets[(int32)ESection::Schemas];
-	// The objects offset points past Magics[2]; the schemas content ends where that magic begins.
-	const uint32 SchemasEnd = SectionOffsets[(int32)ESection::Objects] - sizeof(Magics[0]);
-	return FMemoryView(Begin + SchemasBegin, SchemasEnd - SchemasBegin);
+
+	Begin += SectionOffsets[(int32)ESection::Schemas];
+
+	uint32 SchemasSize;
+	std::memcpy(&SchemasSize, Begin, sizeof(uint32));
+
+	return FMemoryView(Begin + sizeof(SchemasSize), SchemasSize);
 }
 
 FByteReader FUObjectPacketToc::GetNameStream(const uint8* Begin, const uint8* End) const

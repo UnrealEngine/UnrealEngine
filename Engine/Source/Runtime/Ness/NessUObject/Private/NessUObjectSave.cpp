@@ -262,8 +262,8 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	}
 
 	// Write schemas
-	WriteInt(Out, Magics[1]);
 	WriteAlignmentPadding<uint32>(Out);
+	WriteInt(Out, Magics[1]);
 	TArray64<uint8> Tmp;
 	Writer.WriteSchemas(/* Out */ Tmp);
 	WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
