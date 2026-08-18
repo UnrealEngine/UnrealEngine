@@ -4096,6 +4096,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 	SetMetadataInternal(TEXT("StartTimestamp"), *FString::Printf(TEXT("%lld"), FDateTime::UtcNow().ToUnixTimestamp()));
 	SetMetadataInternal(TEXT("NamedEvents"), (GCycleStatsShouldEmitNamedEvents > 0) ? TEXT("1") : TEXT("0"));
 	SetMetadataInternal(TEXT("HasGtStalls"), TEXT("0"));
+	SetMetadataInternal(TEXT("MemoryFreeBallastMB"), *FString::SanitizeFloat((float)FPlatformMemory::GetMemoryFreeBallastSize() / 1024.0f / 1024.0f));
 
 	static IConsoleVariable* VSyncCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
 	if (VSyncCVar)
@@ -4218,9 +4219,11 @@ void FCsvProfiler::EndFrame()
 #if !UE_BUILD_SHIPPING
 		// Subtract any extra development memory from physical free. This can result in negative values in cases where we would have crashed OOM
 		PhysicalMBFree -= float(FPlatformMemory::GetExtraDevelopmentMemorySize() / 1024ull / 1024ull);
+		PhysicalMBFree -= float(FPlatformMemory::GetMemoryFreeBallastSize() / 1024ull / 1024ull);
 		UsedExtendedMB = PhysicalMBFree < 0.0f ? -PhysicalMBFree : 0;
 
 		TotalSystemMB -= float(FPlatformMemory::GetExtraDevelopmentMemorySize() / 1024ull / 1024ull);
+		TotalSystemMB -= float(FPlatformMemory::GetMemoryFreeBallastSize() / 1024ull / 1024ull);
 #endif
 		
 		CSV_CUSTOM_STAT_MINIMAL_GLOBAL(MemoryFreeMB, PhysicalMBFree, ECsvCustomStatOp::Set);

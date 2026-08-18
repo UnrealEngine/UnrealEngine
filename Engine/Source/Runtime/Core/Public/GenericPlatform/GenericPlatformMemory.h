@@ -148,7 +148,7 @@ struct FGenericPlatformMemoryStats : public FPlatformMemoryConstants
 
 	/** The peak amount of virtual memory used by the process. */
 	uint64 PeakUsedVirtual;
-	
+
 	/** Memory pressure states, useful for platforms in which the available memory estimate
 	 	may not take in to account memory reclaimable from closing inactive processes or resorting to swap. */
 	enum class EMemoryPressureStatus : uint8 
@@ -176,7 +176,7 @@ struct FGenericPlatformMemoryStats : public FPlatformMemoryConstants
 
 	CORE_API TArray<FPlatformSpecificStat> GetPlatformSpecificStats() const;
 
-	CORE_API uint64 GetAvailablePhysical(bool bExcludeExtraDevMemory) const;
+	CORE_API uint64 GetAvailablePhysical(bool bExcludeExtraDevMemory, bool bExcludeBallastMemory=false) const;
 
 	/** Called by FCsvProfiler::EndFrame to set platform specific CSV stats. */
 	void SetEndFrameCsvStats() const {}
@@ -932,6 +932,13 @@ public:
 		return true;
 	}
 
+	/**
+	* Use to specify a "safety margin" for memory reporting in development scenarios. The MemoryFreeMB stat 
+	* reported in CSVs will be adjusted by this. Critical memory heuristics may also take it into account. 
+	*/
+	static CORE_API uint64 GetMemoryFreeBallastSize();
+	static CORE_API void SetMemoryFreeBallastSize(uint64 BallastSize);
+
 	// This bit is always zero in user mode addresses and most likely won't be used by current or future
 	// CPU features like ARM's PAC / Top-Byte Ignore or Intel's Linear Address Masking / 5-Level Paging
 #if defined(__x86_64__) || defined(_M_X64)
@@ -948,4 +955,6 @@ protected:
 
 	/** Program memory allocation in bytes. */
 	static CORE_API uint64 ProgramSize;
+
+	static CORE_API uint64 MemoryFreeBallastSize;
 };

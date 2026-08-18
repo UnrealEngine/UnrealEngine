@@ -1534,14 +1534,6 @@ static void UpdateCoreCsvStats_EndFrame()
 	    {
 			CSV_CUSTOM_STAT_MINIMAL_GLOBAL(InputLatencyTime, FPlatformTime::ToMilliseconds64(GInputLatencyTime), ECsvCustomStatOp::Set);
 	    }
-	    FPlatformMemoryStats MemoryStats = PlatformMemoryHelpers::GetFrameMemoryStats();
-	    float PhysicalMBFree = float(MemoryStats.AvailablePhysical / 1024) / 1024.0f;
-#if !UE_BUILD_SHIPPING
-	    // Subtract any extra development memory from physical free. This can result in negative values in cases where we would have crashed OOM
-	    PhysicalMBFree -= float(FPlatformMemory::GetExtraDevelopmentMemorySize() / 1024ull / 1024ull);
-#endif
-		CSV_CUSTOM_STAT_MINIMAL_GLOBAL(MemoryFreeMB, PhysicalMBFree, ECsvCustomStatOp::Set);
-
 #if !UE_BUILD_SHIPPING && !CSV_PROFILER_MINIMAL
 	    float TargetFPS = 30.0f;
 	    static IConsoleVariable* MaxFPSCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
@@ -6290,14 +6282,14 @@ void FEngineLoop::Tick()
 			GFrameCounterRenderThread = CurrentFrameCounter;
 		});
 
-#if WITH_ENGINE && CSV_PROFILER
-		// By design, update this after incrementing GFrameCounter.  Calls PlatformMemoryHelpers::GetFrameMemoryStats, which caches
-		// memory stats based on the value of GFrameCounter.  Placing this after the increment guarantees that cached memory stats are
-		// canonically updated at this same point each frame, as opposed to arbitrarily in various other code paths (at least when the
-		// CSV profiler is compiled in, which is true in all builds except shipping).
+#if WITH_ENGINE
+		// Make sure per frame memory stats are cached at a fixed point immediately after FrameCounter increments. This guarantees that 
+		// cached memory stats are canonically updated at this same point each frame, as opposed to arbitrarily in various other code paths.
+		PlatformMemoryHelpers::GetFrameMemoryStats();
+#if CSV_PROFILER
 		UpdateCoreCsvStats_EndFrame();
 #endif
-
+#endif //WITH_ENGINE
 		{
 			SCOPED_NAMED_EVENT(Render_EndFrame, SystemColor);
 

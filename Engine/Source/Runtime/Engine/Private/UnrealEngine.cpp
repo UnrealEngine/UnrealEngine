@@ -1812,6 +1812,17 @@ static FAutoConsoleVariableRef CVarLowMemoryIncrementalGCTimePerFrame(
 	ECVF_Default
 );
 
+#if !UE_BUILD_SHIPPING
+static bool GLowMemoryIncludeBallast = false;
+static FAutoConsoleVariableRef CVarLowMemoryIncludeBallast(
+	TEXT("gc.LowMemory.IncludeBallast"),
+	GLowMemoryIncludeBallast,
+	TEXT("Should low memory calculations take into account the ballast value?"),
+	ECVF_Default
+);
+#endif
+
+
 static float GIncrementalGCTimePerFrame = 0.002f; // 2ms
 static FAutoConsoleVariableRef CVarIncrementalGCTimePerFrame(
 	TEXT("gc.IncrementalGCTimePerFrame"),
@@ -2065,8 +2076,11 @@ float GetLowMemoryGCTimer(const float DefaultTimeBetweenGC)
 	float MBFree = float(PlatformMemoryHelpers::GetFrameMemoryStats().AvailablePhysical / 1024 / 1024);
 #if !UE_BUILD_SHIPPING
 	MBFree -= float(FPlatformMemory::GetExtraDevelopmentMemorySize() / 1024 / 1024);
+	if (GLowMemoryIncludeBallast)
+	{
+		MBFree -= float(FPlatformMemory::GetMemoryFreeBallastSize() / 1024 / 1024);
+	}
 #endif
-
 	GIsLowMemory = (MBFree <= GLowMemoryMemoryThresholdMB);
 	if (GIsLowMemory)
 	{

@@ -207,6 +207,7 @@ uint32 FGenericPlatformMemory::OOMAllocationAlignment = 0;
 FGenericPlatformMemory::EMemoryAllocatorToUse FGenericPlatformMemory::AllocatorToUse = Platform;
 void* FGenericPlatformMemory::BackupOOMMemoryPool = nullptr;
 uint64 FGenericPlatformMemory::ProgramSize = 0;
+uint64 FGenericPlatformMemory::MemoryFreeBallastSize = 0;
 
 void FGenericPlatformMemory::SetupMemoryPools()
 {
@@ -611,7 +612,7 @@ TArray<typename FGenericPlatformMemoryStats::FPlatformSpecificStat> FGenericPlat
 	return TArray<FPlatformSpecificStat>();
 }
 
-uint64 FGenericPlatformMemoryStats::GetAvailablePhysical(bool bExcludeExtraDevMemory) const
+uint64 FGenericPlatformMemoryStats::GetAvailablePhysical(bool bExcludeExtraDevMemory, bool bExcludeBallastMemory) const
 {
 	uint64 BytesAvailable = AvailablePhysical;
 
@@ -622,6 +623,11 @@ uint64 FGenericPlatformMemoryStats::GetAvailablePhysical(bool bExcludeExtraDevMe
 		BytesAvailable -= FMath::Min(FPlatformMemory::GetExtraDevelopmentMemorySize(), BytesAvailable);
 	}
 #endif
+	if (bExcludeBallastMemory)
+	{
+		// FMath:Min to clamp at zero when Ballast > AvailablePhysical
+		BytesAvailable -= FMath::Min(FPlatformMemory::GetMemoryFreeBallastSize(), BytesAvailable);
+	}
 
 	return BytesAvailable;
 }
@@ -653,4 +659,15 @@ FString FGenericPlatformMemory::PrettyMemory(uint64 Memory)
 	}
 
 	return FString::Printf(TEXT("%llu%s"), Memory, Units[UnitIndex]);
+}
+
+uint64 FGenericPlatformMemory::GetMemoryFreeBallastSize()
+{
+	return MemoryFreeBallastSize;
+}
+
+void FGenericPlatformMemory::SetMemoryFreeBallastSize(uint64 BallastSize)
+{
+	UE_LOGF(LogHAL, Display, "MemoryFreeBallast set to %.2f MB", float(BallastSize/1024ull/1024ull));
+	MemoryFreeBallastSize = BallastSize;
 }

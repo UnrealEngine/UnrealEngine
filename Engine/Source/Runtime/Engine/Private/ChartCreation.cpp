@@ -848,7 +848,7 @@ void FPerformanceTrackingChart::ProcessFrame(const FFrameData& FrameData)
 		MaxVirtualMemory = FMath::Max(MaxVirtualMemory, static_cast<uint64>(MemoryStats.UsedVirtual));
 		MinPhysicalMemory = FMath::Min(MinPhysicalMemory, static_cast<uint64>(MemoryStats.UsedPhysical));
 		MinVirtualMemory = FMath::Min(MinVirtualMemory, static_cast<uint64>(MemoryStats.UsedVirtual));
-		MinAvailablePhysicalMemory = FMath::Min(MinAvailablePhysicalMemory, static_cast<uint64>(MemoryStats.GetAvailablePhysical(true)));
+		MinAvailablePhysicalMemory = FMath::Min(MinAvailablePhysicalMemory, static_cast<uint64>(MemoryStats.GetAvailablePhysical(true,true)));
 		TotalPhysicalMemoryUsed += MemoryStats.UsedPhysical;
 		TotalVirtualMemoryUsed += MemoryStats.UsedVirtual;
 		NumFramesAtCriticalMemoryPressure += MemoryStats.GetMemoryPressureStatus() == FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical ? 1 : 0;
