@@ -12,6 +12,7 @@
 
 #include "Styling/AppStyle.h"
 #include "Styling/MVVMEditorStyle.h"
+#include "Styling/StyleColors.h"
 
 #include "Dialog/SCustomDialog.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -86,6 +87,46 @@ void SBindingRow::Construct(const FArguments& Args, SBindingsList* InBindingsLis
 
 TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 {
+	if (GetEntry()->IsInherited())
+	{
+		const FString& DisplayString = GetEntry()->GetInheritedDisplayString();
+
+		return SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("PlainBorder"))
+		.Padding(0)
+		.BorderBackgroundColor(FStyleColors::Transparent)
+		[
+			SNew(SBox)
+			.HeightOverride(30)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.Padding(8.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.FillWidth(1.0f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(DisplayString))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				]
+
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("InheritedTag", "[Inherited]"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Font(FAppStyle::GetFontStyle("SmallFont"))
+				]
+			]
+		];
+	}
+
 	FMVVMBlueprintViewBinding* ViewBinding = GetThisViewBinding();
 	
 	return SNew(SBorder)
