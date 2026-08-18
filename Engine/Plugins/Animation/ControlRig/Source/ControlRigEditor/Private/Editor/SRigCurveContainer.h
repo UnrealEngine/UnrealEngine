@@ -27,12 +27,16 @@ class FDisplayedRigCurveInfo
 public:
 	const FName CurveName;
 	const FSlateColor TextColor;
+
+	/** True when the curve is in the running instance but not in the asset, so renaming and deleting cannot reach it */
+	const bool bIsProcedural;
+
 	float Value;
 
 	/** Static function for creating a new item, but ensures that you can only have a TSharedRef to one */
-	static TSharedRef<FDisplayedRigCurveInfo> Make(const FName& InCurveName, const FSlateColor& InTextColor)
+	static TSharedRef<FDisplayedRigCurveInfo> Make(const FName& InCurveName, const FSlateColor& InTextColor, bool bInIsProcedural)
 	{
-		return MakeShareable(new FDisplayedRigCurveInfo(InCurveName, InTextColor));
+		return MakeShareable(new FDisplayedRigCurveInfo(InCurveName, InTextColor, bInIsProcedural));
 	}
 
 	// editable text
@@ -40,9 +44,10 @@ public:
 
 protected:
 	/** Hidden constructor, always use Make above */
-	FDisplayedRigCurveInfo(const FName& InCurveName, const FSlateColor& InTextColor)
+	FDisplayedRigCurveInfo(const FName& InCurveName, const FSlateColor& InTextColor, bool bInIsProcedural)
 		: CurveName(InCurveName)
 		, TextColor(InTextColor)
+		, bIsProcedural(bInIsProcedural)
 		, Value(0.f)
 	{}
 };
@@ -240,6 +245,13 @@ private:
 	void OnRenameClicked();
 	bool CanRename();
 
+	/** True when any selected row is a curve the construction event created, which the asset cannot edit. */
+	bool IsProceduralSelected() const;
+
+	/** Tooltips for the rename and delete entries, which say why they are disabled on a procedural curve */
+	FText GetRenameToolTip() const;
+	FText GetDeleteToolTip() const;
+
 	void OnAddClicked();
 
 	// Adds a new smartname entry to the skeleton in the container we are managing
@@ -256,8 +268,20 @@ private:
 	FReply OnCurveDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	bool bIsChangingRigHierarchy;
+
+	/** True while the debugged rig runs its construction event */
+	bool bIsConstructionEventRunning = false;
+
+	/**
+	 * Topology version the list was last built against, so that a construction event which produced the same
+	 * hierarchy as the previous one does not rebuild the list. Non-topological notifications suppressed during
+	 * that event are lost too, since only the rebuild would have recovered them.
+	 */
+	uint32 LastHierarchyVersion = TNumericLimits<uint32>::Max();
+
 	void OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
+	void OnPreConstruction(UControlRig* InControlRig, const FName& InName);
 	void OnPostConstruction(UControlRig* InControlRig, const FName& InName);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
 	void HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint);
