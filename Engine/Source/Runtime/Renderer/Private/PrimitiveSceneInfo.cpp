@@ -1492,6 +1492,8 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 			.Dirty(RayTracingSceneExtension->CachedRayTracingData)
 			.Dirty(Scene->PrimitiveData.PendingAddStaticMeshes)
 			.Dirty(Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
+			.Dirty(Scene->PrimitiveData.IsDrawnChanged)
+			.Dirty(Scene->PrimitiveData.LightingChannelMask)
 			.IncludeAdded();
 
 		auto IdView = Scene->PrimitiveData.GetIdView(Filter);

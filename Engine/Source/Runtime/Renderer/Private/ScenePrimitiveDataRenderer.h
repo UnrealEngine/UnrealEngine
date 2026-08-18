@@ -72,6 +72,8 @@ public:
 	FDataArrayDirty PendingAddToScene;
 	// Marked if changed by FScene::UpdatePrimitivesIsDrawn_RenderThread (runs between scene updates).
 	FDataArrayDirty IsDrawnChanged;
+	// Primitives whose LightingChannelMask changed.
+	FDataArrayDirty LightingChannelMask;
 	// Primitives whose cached static mesh state (draw commands, Nanite bins, ray tracing) must be rebuilt.
 	// The marks are locked partway through the scene update, once the consumers start reading them.
 	FDataArrayDirty PrimitivesNeedingStaticMeshUpdate;

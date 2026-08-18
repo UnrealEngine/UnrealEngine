@@ -1213,11 +1213,12 @@ public:
 	}
 
 #if RHI_RAYTRACING
-	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) override;
-	using FSceneInterface::UpdateCachedRayTracingState;
+	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) override;
 
 	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager();
 #endif
+
+	virtual void UpdateCachedLightingChannelMask(FPrimitiveSceneInfo& PrimitiveSceneInfo) override;
 
 	/**
 	 * Sets the FX system associated with the scene.

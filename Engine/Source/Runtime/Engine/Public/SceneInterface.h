@@ -103,7 +103,7 @@ enum class EUpdateAllPrimitiveSceneInfosAsyncOps
 };
 ENUM_CLASS_FLAGS(EUpdateAllPrimitiveSceneInfosAsyncOps);
 
-enum class EPrimitiveDirtyRayTracingState
+enum class UE_DEPRECATED(6.0, "No longer used.") EPrimitiveDirtyRayTracingState
 {
 	None = 0,
 	MeshCommandsAndInstances = 1 << 0,
@@ -113,7 +113,9 @@ enum class EPrimitiveDirtyRayTracingState
 	Default = MeshCommandsAndInstances,
 	All = MeshCommandsAndInstances | DrawInGame | LightingChannelMask
 };
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ENUM_CLASS_FLAGS(EPrimitiveDirtyRayTracingState);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * An interface to the private scene manager implementation of a scene.  Use GetRendererModule().AllocateScene to create.
@@ -825,12 +827,18 @@ public:
 	virtual uint32 GetFrameNumber() const { return 0; }
 	virtual void IncrementFrameNumber() {}
 
-	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) {}
+	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) {}
 
-	void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "EPrimitiveDirtyRayTracingState is no longer used.")
+	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UpdateCachedRayTracingState(SceneProxy, EPrimitiveDirtyRayTracingState::Default);
+		UpdateCachedRayTracingState(SceneProxy);
 	}
+
+	/** Notifies the renderer that the primitive's lighting channel mask changed, so cached state embedding it is refreshed. */
+	virtual void UpdateCachedLightingChannelMask(FPrimitiveSceneInfo& PrimitiveSceneInfo) {}
 
 	virtual bool RequestGPUSceneUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo, EPrimitiveDirtyState PrimitiveDirtyState) { return false; }
 	virtual bool RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo) { return false; }

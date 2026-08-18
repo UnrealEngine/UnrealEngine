@@ -22,6 +22,7 @@ public:
 	explicit FRayTracingSceneExtension(FScene& InScene);
 
 	static bool ShouldCreateExtension(FScene& Scene);
+	virtual ISceneExtensionUpdater* CreateUpdater() override;
 
 	FRayTracingScene& GetHeterogeneousVolumesRayTracingScene()
 	{
@@ -36,6 +37,8 @@ public:
 	FScenePrimitiveData::FDataArrayDirty CachedRayTracingData;
 
 private:
+	friend class FRayTracingSceneExtensionUpdater;
+
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;
 
 	TPimplPtr<FRayTracingDynamicGeometryUpdateManager> DynamicGeometryUpdateManager;

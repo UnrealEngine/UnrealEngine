@@ -11,6 +11,7 @@ FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FDependencyM
 	, PendingAddStaticMeshes(*this, TEXT("PendingAddStaticMeshes"))
 	, PendingAddToScene(*this, TEXT("PendingAddToScene"))
 	, IsDrawnChanged(*this, TEXT("IsDrawnChanged"))
+	, LightingChannelMask(*this, TEXT("LightingChannelMask"))
 	, PrimitivesNeedingStaticMeshUpdate(*this, TEXT("PrimitivesNeedingStaticMeshUpdate"))
 	, SceneInfos(*this)
 	, PrimitiveSceneProxies(*this)

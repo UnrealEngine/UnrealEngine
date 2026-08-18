@@ -663,6 +663,16 @@ bool FScene::RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo)
 	return PrimitiveSceneInfo.RequestUniformBufferUpdate();
 }
 
+void FScene::UpdateCachedLightingChannelMask(FPrimitiveSceneInfo& PrimitiveSceneInfo)
+{
+	check(IsInRenderingThread());
+
+	if (PrimitiveSceneInfo.IsIndexValid())
+	{
+		PrimitiveData.LightingChannelMask.MarkDirty(PrimitiveSceneInfo.GetPersistentIndex());
+	}
+}
+
 void FScene::ReloadNaniteFixedFunctionBins()
 {
 	if (auto MaterialsExtension = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
@@ -1628,13 +1638,6 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 			{
 				PrimitiveData.IsDrawnChanged.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
 			}
-
-#if RHI_RAYTRACING
-			if (bPrimitiveIndexValid)
-			{
-				UpdateCachedRayTracingState(PrimitiveSceneProxy, EPrimitiveDirtyRayTracingState::Default | EPrimitiveDirtyRayTracingState::DrawInGame);
-			}
-#endif
 		}
 	}
 }
@@ -3814,33 +3817,18 @@ FRayTracingDynamicGeometryUpdateManager* FScene::GetRayTracingDynamicGeometryUpd
 	return Extension ? Extension->GetDynamicGeometryUpdateManager() : nullptr;
 }
 
-void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState)
+void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 {
 	check(IsInRenderingThread());
 
 	if (FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy->GetPrimitiveSceneInfo())
 	{
-		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
-		const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-		if (PrimitiveIndex != INDEX_NONE)
+		if (PrimitiveSceneInfo->IsIndexValid())
 		{
-			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::DrawInGame))
+			FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
+			if (RayTracingSceneExtension != nullptr)
 			{
-				PrimitiveRayTracingDatas[PrimitiveIndex].bDrawInGame = SceneProxy->IsDrawnInGame();
-			}
-
-			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::LightingChannelMask))
-			{
-				PrimitiveRayTracingDatas[PrimitiveIndex].LightingChannelMask = SceneProxy->GetLightingChannelMask();
-			}
-
-			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::MeshCommandsAndInstances))
-			{
-				FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
-				if (RayTracingSceneExtension != nullptr)
-				{
-					RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PersistentIndex);
-				}
+				RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
 			}
 		}
 	}
@@ -5769,7 +5757,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			.Read(PrimitiveData.PendingAddStaticMeshes)
 			.Read(PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
 			.Read(PrimitiveData.InstanceDataAllocations)
-			.Read(PrimitiveData.SceneInfos);
+			.Read(PrimitiveData.SceneInfos)
+			.Read(PrimitiveData.IsDrawnChanged)
+			.Read(PrimitiveData.LightingChannelMask);
 
 		if (IndirectLightingExtension)
 		{
