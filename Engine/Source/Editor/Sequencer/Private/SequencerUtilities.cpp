@@ -1041,8 +1041,22 @@ FGuid FSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer, const 
 
 	const FScopedTransaction Transaction(LOCTEXT("CreateCamera", "Create Camera"));
 
-	FActorSpawnParameters SpawnParams;
+	// Only create a camera spawnable if the UMovieSceneSpawnableActorBinding custom binding type exists
+	bool bCreateSpawnable = false;
 	if (bSpawnable)
+	{
+		for (const TSubclassOf<UMovieSceneCustomBinding>& SupportedCustomBindingType : Sequencer->GetSupportedCustomBindingTypes())
+		{
+			if (SupportedCustomBindingType && SupportedCustomBindingType->IsChildOf(UMovieSceneSpawnableActorBinding::StaticClass()))
+			{
+				bCreateSpawnable = true;
+				break;
+			}
+		}
+	}
+
+	FActorSpawnParameters SpawnParams;
+	if (bCreateSpawnable)
 	{
 		// Don't bother transacting this object if we're creating a spawnable since it's temporary
 		SpawnParams.ObjectFlags &= ~RF_Transactional;
@@ -1066,7 +1080,7 @@ FGuid FSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer, const 
 
 	CameraGuid = CreateBinding(Sequencer, *OutActor);
 
-	TSubclassOf<UMovieSceneCustomBinding> CustomBindingClass = bSpawnable ? UMovieSceneSpawnableActorBinding::StaticClass() : UMovieSceneReplaceableActorBinding::StaticClass();
+	const TSubclassOf<UMovieSceneCustomBinding> CustomBindingClass = bCreateSpawnable ? UMovieSceneSpawnableActorBinding::StaticClass() : UMovieSceneReplaceableActorBinding::StaticClass();
 
 	const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
 
