@@ -423,6 +423,24 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		OutConfig.JournalMaxSize = JournalMaxSize;
 	}
 
+	const int64 MemoryQuota = [CommandLine]
+	{
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.MemoryQuota="), ParamValue))
+		{
+			return Config::ParseSizeParam(ParamValue);
+		}
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.MemoryQuota"), ValueStr, GEngineIni))
+		{
+			return Config::ParseSizeParam(ValueStr);
+		}
+		return int64(-1);
+	}();
+
+	if (MemoryQuota > 0)
+	{
+		OutConfig.MemoryQuota = MemoryQuota;
+	}
+
 #if !UE_BUILD_SHIPPING
 	OutConfig.bDropCache = FParse::Param(CommandLine, TEXT("Iad.DropCache"));
 #endif

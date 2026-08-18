@@ -2756,11 +2756,10 @@ private:
 
 	struct FPendingChunks
 	{
-		static constexpr uint64 MaxPendingBytes = 4ull << 20;
-
-		void Configure(const FCas& Cas)
+		void Configure(uint64 InMaxSize, bool bInChunkCreationTimeEnabled)
 		{
-			bChunkCreationTimeEnabled = Cas.IsChunkCreationTimeEnabled();
+			MaxSize						= FMath::Clamp(InMaxSize, 1ull << 20, 64ull << 20);
+			bChunkCreationTimeEnabled	= bInChunkCreationTimeEnabled;
 		}
 
 		bool IsEmpty() const
@@ -2822,12 +2821,15 @@ private:
 			return ChunkAddrs.Contains(ChunkAddr);
 		}
 
+		bool IsMaxSizeExceeded() const { return TotalSize >= MaxSize; }
+
 		TArray<FIoBuffer>		Chunks;
 		TArray<FCasAddr>		ChunkAddrs;
 		TArray<int64>			CreationUtcTicks;
 		uint64					TotalSize = 0;
+		uint64					MaxSize = 0;
 		mutable FSharedMutex	SharedMutex;
-		bool bChunkCreationTimeEnabled = false;
+		bool					bChunkCreationTimeEnabled = false;
 	};
 
 	struct FCacheState
@@ -2982,10 +2984,10 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			return;
 		}
 
-		CacheState.PendingChunks.Configure(CacheState.Cas);
+		CacheState.PendingChunks.Configure(FMath::Min(Config.MemoryQuota, CasConfig.DiskQuota), CacheState.Cas.IsChunkCreationTimeEnabled());
 
-		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxCacheSize=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
-			LexToString(CasConfig.Type), ToMiB(CacheState.MaxCacheSize), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
+		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxMemoryCacheSize=%.2lf MiB, MaxCacheSize=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
+			LexToString(CasConfig.Type), ToMiB(CacheState.PendingChunks.MaxSize), ToMiB(CacheState.MaxCacheSize), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
 
 		const uint64 MinDiskQuota = 2 * CacheState.Cas.GetMaxBlockSize();
 		if (CacheState.MaxCacheSize < MinDiskQuota)
@@ -3890,7 +3892,7 @@ FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType,
 			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
-	if (CacheState->PendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
+	if (CacheState->PendingChunks.IsMaxSizeExceeded())
 	{
 		if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
 		{
@@ -5478,7 +5480,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 	// Move chunks to new blocks and delete old blocks
 	FPendingChunks DefragPendingChunks;
-	DefragPendingChunks.Configure(CacheState.Cas);
+	DefragPendingChunks.Configure(CacheState.PendingChunks.MaxSize, CacheState.Cas.IsChunkCreationTimeEnabled());
 	for (FDefragBlock& DefragBlock : BlocksToDefrag)
 	{
 		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
@@ -5581,7 +5583,7 @@ FResult FOnDemandInstallCache::Defrag(
 					return Result;
 				}
 
-				if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
+				if (DefragPendingChunks.IsMaxSizeExceeded())
 				{
 					if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
@@ -5859,7 +5861,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	int32 ChunkIdx = 0;
 
 	// Computed once so a multi-cycle flush (block rollover, throttling) keeps the urgency it started with, instead of decaying as RemainingBytes drains
-	const uint32 IadDemand = bFromDefrag ? 100 : uint32(FMath::Min(RemainingBytes * 100 / FPendingChunks::MaxPendingBytes, uint64(100)));
+	const uint32 IadDemand = bFromDefrag ? 100 : uint32(FMath::Min(RemainingBytes * 100 / Chunks.MaxSize, uint64(100)));
 
 	OutFlushedChunkCount = 0;
 	while (ChunkIdx < Chunks.Chunks.Num())

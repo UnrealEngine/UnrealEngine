@@ -91,6 +91,7 @@ struct FOnDemandInstallCacheConfig
 
 	FString IndexedCacheStorageName;
 	uint64	JournalMaxSize	= 2ull << 20;
+	uint64	MemoryQuota		= 4ull << 20;
 	bool	bDropCache		= false;
 };
 
