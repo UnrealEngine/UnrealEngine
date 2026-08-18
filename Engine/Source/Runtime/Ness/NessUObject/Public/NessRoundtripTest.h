@@ -24,23 +24,19 @@ enum class EBatchType : uint8 { Plain, Linker} ; // todo: Iostore, Zen
 enum class ERoundtrip : uint8
 {
 	None 		= 0,
-	Ness 			= 1 << 0,
-	TPS 		= 1 << 1,
-	UPS 		= 1 << 2,
-	TextMemory	= 1 << 3,
-	TextStable	= 1 << 4,
-	JSON		= 1 << 5,
+	TPS 		= 1 << 0,
+	UPS 		= 1 << 1,
 };
 ENUM_CLASS_FLAGS(ERoundtrip);
 
-enum class EResave : uint8
+enum class EPrint : uint8
 {
 	None 		= 0,
 	Stringify	= 1 << 0,
 	Yaml		= 1 << 1,
 	Json		= 1 << 2,
 };
-ENUM_CLASS_FLAGS(EResave);
+ENUM_CLASS_FLAGS(EPrint);
 
 using FDiffStructFunction = TFunction<bool(const void*, const void*, const FStructProperty*, struct FDiffObjectContext&)>;
 
@@ -63,8 +59,8 @@ struct FLinkerDiffSettings
 using FDropPackagesFunc = void (*)(TArray<UPackage*>&&, int32);
 
 UE_API void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType);
-UE_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, TConstArrayView<FName> SkipPackages = {});
-UE_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
+UE_API int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags);
+UE_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
 
 struct FDiffObjectContext;
 
@@ -76,7 +72,7 @@ class FLinkerRoundtrip
 public:
 	UE_API FLinkerRoundtrip();
 	UE_API ~FLinkerRoundtrip();
-	UE_API FString Save(TConstArrayView<UObject*> Objects, ERoundtrip Options, TConstArrayView<FName> SkipPackages = {});
+	UE_API FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
 	UE_API int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 private:

@@ -33,7 +33,7 @@ namespace UE::Ness
 {
 
 NESSUOBJECT_API EBatchType	GetBatchTypeFromCommandLine();
-NESSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
+NESSUOBJECT_API EBindMode	GetBindModeFromCommandLine();
 
 struct FDiffObjectContext;
 
@@ -279,6 +279,29 @@ static TArray<FName> ParseSkipAssets(FStringView Params)
 	return SkipPackages;
 }
 
+static UE::Ness::EPrint ParsePrintFlags(FStringView Params)
+{
+	using namespace UE::Ness;
+	EPrint PrintFlags = EPrint::None;
+	if (Params.Find(TEXT("-text")) != INDEX_NONE)
+	{
+		PrintFlags |= EPrint::Stringify | EPrint::Yaml | EPrint::Json;
+	}
+	if (Params.Find(TEXT("-stringify")) != INDEX_NONE)
+	{
+		PrintFlags |= EPrint::Stringify;
+	}
+	if (Params.Find(TEXT("-yaml")) != INDEX_NONE)
+	{
+		PrintFlags |= EPrint::Yaml;
+	}
+	if (Params.Find(TEXT("-json")) != INDEX_NONE)
+	{
+		PrintFlags |= EPrint::Json;
+	}
+	return PrintFlags;
+}
+
 static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE)
 {
 	if (NewNumber == INDEX_NONE)
@@ -448,11 +471,11 @@ struct FScopedSandboxFile
 
 //////////////////////////////////////////////////////////////////////////
 
-UTestNessCommandlet::UTestNessCommandlet(const FObjectInitializer& Init)
+UNessMemoryRoundtripCommandlet::UNessMemoryRoundtripCommandlet(const FObjectInitializer& Init)
 : Super(Init)
 {}
 
-int32 UTestNessCommandlet::Main(const FString& Params)
+int32 UNessMemoryRoundtripCommandlet::Main(const FString& Params)
 {
 	using namespace UE::Ness;
 
@@ -461,96 +484,73 @@ int32 UTestNessCommandlet::Main(const FString& Params)
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
+	ERoundtrip RoundtripFlags = ERoundtrip::UPS | ERoundtrip::TPS;
+	EPrint PrintFlags = ParsePrintFlags(Params);
 
 	InitWorlds();
 	SchemaBindAllTypes(Mode, BatchType);
 
-	// Default roundtrip options
-	ERoundtrip Options = ERoundtrip::Ness | ERoundtrip::UPS | ERoundtrip::TPS;
+	UE_LOGFMT(LogNessEngine, Display, "Starting memory roundtrip test...");
 
-	// For linker batches always load Ness with either one of TPS or UPS as a base
-	if (BatchType == EBatchType::Linker)
-	{
-		Options = (Params.Find("-ups") != INDEX_NONE) ?
-			ERoundtrip::Ness | ERoundtrip::UPS :
-			ERoundtrip::Ness | ERoundtrip::TPS;
-	}
-
-	// Parse roundtrip options
-	if (Params.Find("-ness") != INDEX_NONE)
-	{
-		Options = ERoundtrip::Ness | ERoundtrip::TextMemory;
-	}
-	if (Params.Find("-text") != INDEX_NONE)
-	{
-		Options |= ERoundtrip::TextMemory | ERoundtrip::TextStable;
-	}
-
-	if (Params.Find("-json") != INDEX_NONE)
-	{
-		Options |= ERoundtrip::JSON;
-	}
-
-	UE_LOGFMT(LogNessEngine, Display, "Starting roundtrip test...");
-
-	// Roundtrip
-	int32 Result;
-	if (BatchType == EBatchType::Linker)
-	{
-		FLinkerRoundtrip Roundtrip;
-		FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, Options, SkipPackages));
-		Result = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
-	}
-	else
-	{
-		Result = RoundtripViaPlainBatch(Objects, Options);
-	}
+	int32 Result = RoundtripViaPlainBatch(Objects, SkipPackages, RoundtripFlags, PrintFlags);
 	
 	TRACE_CPUPROFILER_EVENT_FLUSH();
-	FPlatformMisc::RequestExit(true, TEXT("TestNess"));
+	FPlatformMisc::RequestExit(true, TEXT("NessMemoryRoundtrip"));
 	UE_LOGFMT(LogNessEngine, Display, "Done!");
 	return Result;
 }
 
+UNessLinkerRoundtripCommandlet::UNessLinkerRoundtripCommandlet(const FObjectInitializer& Init)
+: Super(Init)
+{}
 
+int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
+{
+	using namespace UE::Ness;
+
+	EBatchType BatchType = GetBatchTypeFromCommandLine();
+	EBindMode Mode = GetBindModeFromCommandLine();
+
+	TArray<UObject*> Objects = LoadObjects(Params);
+	TArray<FName> SkipPackages = ParseSkipAssets(Params);
+	ERoundtrip RoundtripFlags = (Params.Find("-ups") != INDEX_NONE) ? ERoundtrip::UPS : ERoundtrip::TPS;
+	EPrint PrintFlags = ParsePrintFlags(Params);
+
+	InitWorlds();
+	SchemaBindAllTypes(Mode, BatchType);
+
+	UE_LOGFMT(LogNessEngine, Display, "Starting linker roundtrip test...");
+
+	FLinkerRoundtrip Roundtrip;
+	FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, SkipPackages, RoundtripFlags, PrintFlags));
+	int32 Result = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
+	
+	TRACE_CPUPROFILER_EVENT_FLUSH();
+	FPlatformMisc::RequestExit(true, TEXT("NessLinkerRoundtrip"));
+	UE_LOGFMT(LogNessEngine, Display, "Done!");
+	return Result;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
-UResaveNessCommandlet::UResaveNessCommandlet(const FObjectInitializer& Init)
+UNessResaveCommandlet::UNessResaveCommandlet(const FObjectInitializer& Init)
 : Super(Init)
 {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 UResaveNessCommandlet::Main(const FString& Params)
+int32 UNessResaveCommandlet::Main(const FString& Params)
 {
 	using namespace UE::Ness;
-
-	EResave Options{};
-	if (Params.Find("-text") != INDEX_NONE)
-	{
-		Options = EResave::Stringify | EResave::Yaml | EResave::Json;
-	}
-	if (Params.Find("-stringify") != INDEX_NONE)
-	{
-		Options |= EResave::Stringify;
-	}
-	if (Params.Find("-yaml") != INDEX_NONE)
-	{
-		Options |= EResave::Yaml;
-	}
-	if (Params.Find("-json") != INDEX_NONE)
-	{
-		Options |= EResave::Json;
-	}
 
 	InitWorlds();
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
+	EPrint PrintFlags = ParsePrintFlags(Params);
 
 	EBindMode Mode = GetBindModeFromCommandLine();
 	EBatchType BatchType = GetBatchTypeFromCommandLine();
 	SchemaBindAllTypes(Mode, BatchType);
 
-	return RoundtripSavePackages(MoveTemp(Objects), Options, SkipPackages);
+	return ResavePackages(MoveTemp(Objects), SkipPackages, PrintFlags);
 }

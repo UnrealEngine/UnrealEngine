@@ -8,14 +8,21 @@
 #include "NessCommandlets.generated.h"
 
 UCLASS()
-class UTestNessCommandlet : public UCommandlet
+class UNessMemoryRoundtripCommandlet : public UCommandlet
 {
 	GENERATED_UCLASS_BODY()
 	virtual int32 Main(const FString& Params) override;
 };
 
 UCLASS()
-class UResaveNessCommandlet : public UCommandlet
+class UNessLinkerRoundtripCommandlet : public UCommandlet
+{
+	GENERATED_UCLASS_BODY()
+	virtual int32 Main(const FString& Params) override;
+};
+
+UCLASS()
+class UNessResaveCommandlet : public UCommandlet
 {
 	GENERATED_UCLASS_BODY()
 	virtual int32 Main(const FString& Params) override;

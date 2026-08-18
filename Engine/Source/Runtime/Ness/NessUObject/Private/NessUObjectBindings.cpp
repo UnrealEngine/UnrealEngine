@@ -5669,9 +5669,13 @@ void FNessUObjectModule::StartupModule()
 
 	if (BindMode == EBindMode::None)
 	{
+		UE_LOGFMT(LogNessUObject, Log, "Ness is disabled (BindMode={BindMode}, BatchType={BatchType}).", uint8(BindMode), uint8(BatchType));
 		return;
 	}
 
+	UE_LOGFMT(LogNessUObject, Display,
+		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}, BatchType={BatchType}).",
+		uint8(BindMode), uint8(BatchType));
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
 	BindingScopePtr = MakeUnique<FNessBindingScope>();
 

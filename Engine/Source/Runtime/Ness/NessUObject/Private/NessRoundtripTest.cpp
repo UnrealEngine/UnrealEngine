@@ -54,6 +54,28 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static bool IsNessCommandlineEnabled()
+{
+#if WITH_EDITOR
+	const TCHAR* Params = FCommandLine::Get();
+	if (FParse::Param(Params, TEXT("ness")) || FParse::Param(Params, TEXT("nesshooks")))
+	{
+		return true;
+	}
+	if (IsRunningCommandlet())
+	{
+		FString CommandletName = GetCommandletNameFromCmdline();
+		return CommandletName.StartsWith(TEXT("Ness")) || CommandletName.StartsWith(TEXT("/Script/Ness"));
+	}
+#endif
+	return false;
+}
+
+static bool IsRunningMemoryRoundtripCommandlet()
+{
+	return GetCommandletNameFromCmdline().Contains(TEXT("NessMemoryRoundtrip"));
+}
+
 bool IsHookingEditor()
 {
 #if WITH_EDITOR
@@ -74,46 +96,36 @@ bool IsHookingEditor()
 
 bool IsRunningResaveCommandlet()
 {
-	return (GetCommandletNameFromCmdline() == TEXT("ResaveNess"));
+	return GetCommandletNameFromCmdline().Contains(TEXT("NessResave"));
 }
 
 NESSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 {
-	if (!IsRunningCommandlet())
-	{
-		return IsHookingEditor() ? EBindMode::Source : EBindMode::None;
-	}
-
 	FStringView Params = FCommandLine::Get();
-
-	if (Params.Find(TEXT("-bind=source")) != INDEX_NONE)
-	{
-		return EBindMode::Source;
-	}
 
 	if (Params.Find(TEXT("-bind=runtime")) != INDEX_NONE)
 	{
 		return EBindMode::Runtime;
 	}
+	if (Params.Find(TEXT("-bind=source")) != INDEX_NONE)
+	{
+		return EBindMode::Source;
+	}
+	if (Params.Find(TEXT("-bind=all")) != INDEX_NONE)
+	{
+		return EBindMode::All;
+	}
 
-	return IsRunningResaveCommandlet() ? EBindMode::Source : EBindMode::All;
+	if (IsRunningMemoryRoundtripCommandlet())
+	{
+		return EBindMode::All;
+	}
+	return IsNessCommandlineEnabled() ? EBindMode::Source : EBindMode::None;
 }
 
 NESSUOBJECT_API EBatchType GetBatchTypeFromCommandLine()
 {
-	if (!IsRunningCommandlet())
-	{
-		return EBatchType::Linker;
-	}
-
-	FStringView Params = FCommandLine::Get();
-
-	if (Params.Find(TEXT("-batch=linker")) != INDEX_NONE)
-	{
-		return EBatchType::Linker;
-	}
-
-	return IsRunningResaveCommandlet() ? EBatchType::Linker : EBatchType::Plain;
+	return IsRunningMemoryRoundtripCommandlet() ? EBatchType::Plain : EBatchType::Linker;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1051,7 +1063,7 @@ public:
 	{}
 
 	// Roundtrip api
-	FString Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions, TConstArrayView<FName> SkipPackages = {});
+	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
 	int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 	// Hooks api
@@ -1084,7 +1096,8 @@ private:
 
 	FString SandboxDir;
 	bool bAllAssets = false;
-	ERoundtrip SaveOptions = ERoundtrip::None;
+	ERoundtrip RoundtripFlags = ERoundtrip::TPS;
+	EPrint PrintFlags = EPrint::None;
 	uint32 NumExcludedPackages = 0;
 	uint32 NumSkippedPackages = 0;
 	TArray<FName> PackageNames;
@@ -1111,10 +1124,14 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 	}
 	WriteUObjectPacket(LinkerSave, Packet);
 
-	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable))
+	if (EnumHasAnyFlags(PrintFlags, EPrint::Yaml))
 	{
-		EMarkupFormat MarkupFormat = EnumHasAnyFlags(SaveOptions, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-		FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, MarkupFormat);
+		FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Yaml);
+		StableBatch.RoundtripTextForPackage();
+	}
+	if (EnumHasAnyFlags(PrintFlags, EPrint::Json))
+	{
+		FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Json);
 		StableBatch.RoundtripTextForPackage();
 	}
 }
@@ -1319,22 +1336,27 @@ FDiffSet Flatten(const FDiffTree& DiffTree)
 	return DiffSet;
 }
 
-int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaPlainBatch);
 
+	const TSet<FName> SkipPackageSet(SkipPackages);
 	TArray<FInstance> Instances;
 	if (Objects.Num())
 	{
 		UE_LOGFMT(LogNessUObject, Display, "Gathering UObjects in Assets...");
 		for (UObject* Object : Objects)
 		{
+			if (SkipPackageSet.Num() && SkipPackageSet.Contains(Object->GetPackage()->GetFName()))
+			{
+				continue;
+			}
 			if (Object->IsA<UPackage>())
 			{
 				ForEachObjectWithPackage(Object->GetPackage(), [&Instances](UObject* Obj)
 				{
 					UClass* Class = Obj->GetClass();
-					if (ShouldBind(Class) && IncludeClass(Class))
+					if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Obj))
 					{
 						Instances.Emplace(Obj->GetPathName(), Obj);
 					}
@@ -1355,6 +1377,10 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		{
 			UObject* Object = *It;
 			UClass* Class = Object->GetClass();
+			if (SkipPackageSet.Num() && SkipPackageSet.Contains(Object->GetPackage()->GetFName()))
+			{
+				continue;
+			}
 			if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Object))
 			{
 				Instances.Emplace(Object->GetPathName(), Object);
@@ -1380,20 +1406,17 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 	{
 		uint32 N = static_cast<uint32>(1 + &Instance - Instances.GetData());
 		Instance.Base = Instance.Arch ? MakeEmptyInstance(Instance.Orig, FName("Base", N)) : nullptr;
-		if (EnumHasAnyFlags(Options, ERoundtrip::Ness))
-		{
-			Instance.Ness = MakeEmptyInstance(Instance.Orig, FName("Ness", N));
-		}
-		if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+		Instance.Ness = MakeEmptyInstance(Instance.Orig, FName("Ness", N));
+		if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::TPS))
 		{
 			Instance.TPS = MakeEmptyInstance(Instance.Orig, FName("TPS", N));
 		}
-		if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
+		if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::UPS))
 		{
 			Instance.UPS = MakeEmptyInstance(Instance.Orig, FName("UPS", N));
 		}
 
-		check(!Instance.Ness  || (Instance.Ness  != Instance.Base));
+		check(!Instance.Ness || (Instance.Ness != Instance.Base));
 		check(!Instance.TPS || (Instance.TPS != Instance.Base));
 		check(!Instance.UPS || (Instance.UPS != Instance.Base));
 	}
@@ -1405,14 +1428,14 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 	// results of UE::Ness serialization. For this reason we start with TPS. Such
 	// differences could be a result of the way objects are instantiated in the test.
 	FArchivedProperties Tps;
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+	if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::TPS))
 	{
 		UE_LOGFMT(LogNessUObject, Display, "Saving UObjects to TPS archive...");
 		FPropertyWriter Archive(/* out */ Tps);
 		SaveArchive<false>(Archive, Instances);
 	}
 
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+	if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::TPS))
 	{
 		UE_LOGFMT(LogNessUObject, Display, "Loading UObjects from TPS archive...");
 		FPropertyReader Archive(Tps);
@@ -1431,7 +1454,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 	// exclude it during the original vs UE::Ness comparison.
 	TMap<UObject*, FDiffSet> IgnoreDiffMap;
 
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+	if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::TPS))
 	{
 		// Diff original vs TPS
 		UE_LOGFMT(LogNessUObject, Display, "Diffing UObjects roundtripped via TPS...");
@@ -1487,26 +1510,20 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		SaveNess(Batch, Instances);
 		Plain.Data = Batch.Write(/* out */ &Plain.RuntimeIds);
 
-		if (EnumHasAnyFlags(Options, ERoundtrip::TextMemory))
+		if (EnumHasAnyFlags(PrintFlags, EPrint::Yaml))
 		{
-			EMarkupFormat MarkupFormat = EnumHasAnyFlags(Options, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames, MarkupFormat);
+			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames, EMarkupFormat::Yaml);
 			NumTextDiffs += MemoryBatch.RoundtripTextForDiffTest(Instances);
 		}
-		if (EnumHasAnyFlags(Options, ERoundtrip::TextStable))
+		if (EnumHasAnyFlags(PrintFlags, EPrint::Json))
 		{
-			UE_LOGFMT(LogNessUObject, Display, "Saving UObjects to Ness with StableNames...");
-			TArray64<uint8> StableData = Batch.Write();
-
-			EMarkupFormat MarkupFormat = EnumHasAnyFlags(Options, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-			FBatchTextRoundtripper StableBatch(MakeMemoryView(StableData), ESchemaFormat::StableNames, MarkupFormat);
-			NumTextDiffs += StableBatch.RoundtripTextForDiffTest(Instances);
+			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames, EMarkupFormat::Json);
+			NumTextDiffs += MemoryBatch.RoundtripTextForDiffTest(Instances);
 		}
 	}
 
 	// Load
 	uint32 NumNessDiffs = 0;
-	if (EnumHasAnyFlags(Options, ERoundtrip::Ness))
 	{
 		UE_LOGFMT(LogNessUObject, Display, "Loading UObjects from Ness...");
 		FMemoryBatchLoader Batch(Customs.Overlay, MakeMemoryView(Plain.Data), Plain.RuntimeIds);
@@ -1564,7 +1581,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		}
 	}
 
-	if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
+	if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::UPS))
 	{
 		FArchivedProperties Ups;
 		UE_LOGFMT(LogNessUObject, Display, "Saving UObjects to UPS archive...");
@@ -1703,7 +1720,7 @@ struct FScopedLoadHooks : public FScopeEmptyBase
 class FLinkerSandbox
 {
 public:
-	FString Save(TConstArrayView<UObject*>, ERoundtrip, TConstArrayView<FName>) { return {}; }
+	FString Save(TConstArrayView<UObject*>, TConstArrayView<FName>, ERoundtrip, EPrint) { return {}; }
 	int32 LoadAndDiff(const FLinkerDiffSettings&, FDropPackagesFunc) { return 0; }
 };
 #endif // NESS_WITH_ENGINE_HOOKS
@@ -1804,10 +1821,11 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 }
 
 #if NESS_WITH_ENGINE_HOOKS
-FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions, TConstArrayView<FName> SkipPackages)
+FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip InRoundtripFlags, EPrint InPrintFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
-	SaveOptions = InOptions;
+	RoundtripFlags = InRoundtripFlags;
+	PrintFlags = InPrintFlags;
 
 	const TSet<FName> SkipPackageSet(SkipPackages);
 
@@ -1877,7 +1895,7 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOpt
 			SaveArgs.TopLevelFlags = RF_Standalone;
 			SaveArgs.SaveFlags = SAVE_Async;
 			// Always use either one of TPS (default) or UPS for saving the baseline package
-			if (EnumHasAnyFlags(SaveOptions, ERoundtrip::UPS))
+			if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::UPS))
 			{
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
@@ -1922,167 +1940,164 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	uint32 NumTextDiffs = 0;
 
 	// Roundtrip Ness and diff against baseline (TPS or UPS)
-	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::Ness))
+	// Fresh skip set for this pass; the Ness load below fills it (per-object and whole-package skips).
+	SkippedObjects.Reset();
+
+	TBitArray<> InstancedSet;
+	InstancedSet.Reserve(NumPackages);
 	{
-		// Fresh skip set for this pass; the Ness load below fills it (per-object and whole-package skips).
-		SkippedObjects.Reset();
-
-		TBitArray<> InstancedSet;
-		InstancedSet.Reserve(NumPackages);
+		TRACE_CPUPROFILER_EVENT_SCOPE(DropSavedPackages);
+		DropPackages(CopyTemp(SavedPackages), DropPackagesFunc);
+		// Some packages may have been reloaded as a result of the drop package callbacks,
+		// mark that these should be loaded as instanced packages, i.e. with new unique in-memory package names
+		for (FName PackageName : PackageNames)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(DropSavedPackages);
-			DropPackages(CopyTemp(SavedPackages), DropPackagesFunc);
-			// Some packages may have been reloaded as a result of the drop package callbacks,
-			// mark that these should be loaded as instanced packages, i.e. with new unique in-memory package names
-			for (FName PackageName : PackageNames)
+			InstancedSet.Add(FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName) != nullptr);
+		}
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MountNessPackages);
+		UE_LOGFMT(LogNessUObject, Display, "Mounting {Num} Ness packages...", NumPackages);
+		for (int32 I = 0; I < NumPackages; ++I)
+		{
+			NessPackages.Add(MountNessPackage(PackageNames[I], InstancedSet[I]));
+		}
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LoadNessPackages);
+		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} Ness packages...", NumPackages);
+		FScopedLoadHooks LoadScope(this);
+		double Start = FPlatformTime::Seconds();
+		for (UPackage* Package : NessPackages)
+		{
+			LoadNessPackage(Package);
+		}
+		UE_LOGF(LogNessUObject, Display, "Loaded %d ness packages in %.2f s",
+			NumPackages, FPlatformTime::Seconds() - Start);
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DropNessPackages);
+		DropPackages(CopyTemp(NessPackages), DropPackagesFunc, FLinkerSandbox::NessNumber);
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MountBaselinePackages);
+		UE_LOGFMT(LogNessUObject, Display, "Mounting {Num} baseline packages...", NumPackages);
+		for (int32 I = 0; I < NumPackages; ++I)
+		{
+			BaselinePackages.Add(MountBaselinePackage(PackageNames[I], InstancedSet[I]));
+		}
+	}
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LoadBaselinePackages);
+		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} baseline packages...", NumPackages);
+		double Start = FPlatformTime::Seconds();
+		for (UPackage* Package : BaselinePackages)
+		{
+			LoadBaselinePackage(Package);
+		}
+		UE_LOGF(LogNessUObject, Display, "Loaded %d baseline packages in %.2f s",
+			NumPackages, FPlatformTime::Seconds() - Start);
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DropBaselinePackages);
+		DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
+	}
+
+	PrintStrictSaveReport(StrictSaveReport);
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DiffPackages);
+		UE_LOGFMT(LogNessUObject, Display, "Diffing {Num} packages...", NumPackages);
+
+		EParallelForFlags Flags = EParallelForFlags::Unbalanced;
+		Flags |= FPlatformMisc::IsDebuggerPresent() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
+
+		FDiffObjectFilter Filter =
+		{
+			DiffSettings.BypassNativeIdenticalStructs,
+			DiffSettings.IgnoreStructs,
+			DiffSettings.IgnorePropertiesForStructs,
+			DiffSettings.IgnorePropertiesForBases,
+			DiffSettings.IgnoreCastFlags,
+		};
+
+		std::atomic<uint32> NumDiffs = 0;
+		std::atomic<uint32> NumIgnored = 0;
+
+		FGCScopeGuard GCGuard;
+		// Make batches big enough to dispatch to around the number of allowed reference collector worker context
+		constexpr int32 MaxConcurrentBatches = 16;
+		const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
+		ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
+			[this, &NumDiffs, &NumIgnored, &BaselinePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
+		{
+			FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], NessPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::NessNumber);
+			Ctx.SkippedObjects = SkippedObjects.Num() ? &SkippedObjects : nullptr;
 			{
-				InstancedSet.Add(FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName) != nullptr);
+				TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
+				DiffObjects(Ctx);
 			}
-		}
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(MountNessPackages);
-			UE_LOGFMT(LogNessUObject, Display, "Mounting {Num} Ness packages...", NumPackages);
-			for (int32 I = 0; I < NumPackages; ++I)
+			if (Ctx.Diffs.Num())
 			{
-				NessPackages.Add(MountNessPackage(PackageNames[I], InstancedSet[I]));
-			}
-		}
+				TUtf8StringBuilder<2048> Diff;
+				PrintDiff(Diff, Ctx);
+				UE_LOGFMT(LogNessUObject, Display, "");
+				UE_LOGFMT(LogNessUObject, Display, "Detected diff in package {PackageName}:\n{Diff}",
+					PackageNames[I], Diff.ToString());
+				++NumDiffs;
 
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(LoadNessPackages);
-			UE_LOGFMT(LogNessUObject, Display, "Loading {Num} Ness packages...", NumPackages);
-			FScopedLoadHooks LoadScope(this);
-			double Start = FPlatformTime::Seconds();
-			for (UPackage* Package : NessPackages)
-			{
-				LoadNessPackage(Package);
-			}
-			UE_LOGF(LogNessUObject, Display, "Loaded %d ness packages in %.2f s",
-				NumPackages, FPlatformTime::Seconds() - Start);
-		}
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(DropNessPackages);
-			DropPackages(CopyTemp(NessPackages), DropPackagesFunc, FLinkerSandbox::NessNumber);
-		}
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(MountBaselinePackages);
-			UE_LOGFMT(LogNessUObject, Display, "Mounting {Num} baseline packages...", NumPackages);
-			for (int32 I = 0; I < NumPackages; ++I)
-			{
-				BaselinePackages.Add(MountBaselinePackage(PackageNames[I], InstancedSet[I]));
-			}
-		}
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(LoadBaselinePackages);
-			UE_LOGFMT(LogNessUObject, Display, "Loading {Num} baseline packages...", NumPackages);
-			double Start = FPlatformTime::Seconds();
-			for (UPackage* Package : BaselinePackages)
-			{
-				LoadBaselinePackage(Package);
-			}
-			UE_LOGF(LogNessUObject, Display, "Loaded %d baseline packages in %.2f s",
-				NumPackages, FPlatformTime::Seconds() - Start);
-		}
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(DropBaselinePackages);
-			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
-		}
-
-		PrintStrictSaveReport(StrictSaveReport);
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(DiffPackages);
-			UE_LOGFMT(LogNessUObject, Display, "Diffing {Num} packages...", NumPackages);
-
-			EParallelForFlags Flags = EParallelForFlags::Unbalanced;
-			Flags |= FPlatformMisc::IsDebuggerPresent() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
-
-			FDiffObjectFilter Filter =
-			{
-				DiffSettings.BypassNativeIdenticalStructs,
-				DiffSettings.IgnoreStructs,
-				DiffSettings.IgnorePropertiesForStructs,
-				DiffSettings.IgnorePropertiesForBases,
-				DiffSettings.IgnoreCastFlags,
-			};
-
-			std::atomic<uint32> NumDiffs = 0;
-			std::atomic<uint32> NumIgnored = 0;
-
-			FGCScopeGuard GCGuard;
-			// Make batches big enough to dispatch to around the number of allowed reference collector worker context
-			constexpr int32 MaxConcurrentBatches = 16;
-			const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
-			ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
-				[this, &NumDiffs, &NumIgnored, &BaselinePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
-			{
-				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], NessPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::NessNumber);
-				Ctx.SkippedObjects = SkippedObjects.Num() ? &SkippedObjects : nullptr;
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
-					DiffObjects(Ctx);
+					TRACE_CPUPROFILER_EVENT_SCOPE(PrintToMarkup);
+					PrintPackageToFile(PackageNames[I], NessPackages[I]->GetLoadedPath(), EMarkupFormat::Json);
+					PrintPackageToFile(PackageNames[I], NessPackages[I]->GetLoadedPath(), EMarkupFormat::Yaml);
 				}
-				if (Ctx.Diffs.Num())
+
 				{
-					TUtf8StringBuilder<2048> Diff;
-					PrintDiff(Diff, Ctx);
-					UE_LOGFMT(LogNessUObject, Display, "");
-					UE_LOGFMT(LogNessUObject, Display, "Detected diff in package {PackageName}:\n{Diff}",
-						PackageNames[I], Diff.ToString());
-					++NumDiffs;
-
+					TRACE_CPUPROFILER_EVENT_SCOPE(StringifyToJson);
+					const FDiffObjectNode& RootNode = Ctx.Diffs.Last();
+					const FDiffObjectNode* ObjectDiffNode = GetObjectDiffNode(Ctx);
+					StringifyUObjectToJsonFile(static_cast<const UObject*>(RootNode.A));
+					StringifyUObjectToJsonFile(static_cast<const UObject*>(RootNode.B));
+					if (ObjectDiffNode && ObjectDiffNode != &RootNode)
 					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(PrintToMarkup);
-						EMarkupFormat MarkupFormat = EnumHasAnyFlags(SaveOptions, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
-						PrintPackageToFile(PackageNames[I], NessPackages[I]->GetLoadedPath(), MarkupFormat);
-					}
-
-					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(StringifyToJson);
-						const FDiffObjectNode& RootNode = Ctx.Diffs.Last();
-						const FDiffObjectNode* ObjectDiffNode = GetObjectDiffNode(Ctx);
-						StringifyUObjectToJsonFile(static_cast<const UObject*>(RootNode.A));
-						StringifyUObjectToJsonFile(static_cast<const UObject*>(RootNode.B));
-						if (ObjectDiffNode && ObjectDiffNode != &RootNode)
-						{
-							StringifyUObjectToJsonFile(static_cast<const UObject*>(ObjectDiffNode->A));
-							StringifyUObjectToJsonFile(static_cast<const UObject*>(ObjectDiffNode->B));
-						}
+						StringifyUObjectToJsonFile(static_cast<const UObject*>(ObjectDiffNode->A));
+						StringifyUObjectToJsonFile(static_cast<const UObject*>(ObjectDiffNode->B));
 					}
 				}
-				else if (Ctx.NumIgnoredDiffs)
+			}
+			else if (Ctx.NumIgnoredDiffs)
+			{
+				++NumIgnored;
+			}
+
+			if (Ctx.OverrideDiffs.Num())
+			{
+				UE_LOGFMT(LogNessUObject, Display, "");
+				UE_LOGFMT(LogNessUObject, Display, "Detected override diff in package {PackageName}",
+					PackageNames[I]);
+
+				FOverridableManager& OverrideManager = FOverridableManager::Get();
+
+				for (FDiffOverride& Diff : Ctx.OverrideDiffs)
 				{
-					++NumIgnored;
+					const FOverriddenPropertySet* OverridesA = OverrideManager.GetOverriddenProperties(Diff.A);
+					const FOverriddenPropertySet* OverridesB = OverrideManager.GetOverriddenProperties(Diff.B);
+
+					UE_LOGF(LogNessUObject, Display, "A: %ls", *Diff.A->GetPathName());
+					UE_LOGF(LogNessUObject, Display, "A overrides:");
+					UE_LOGF(LogNessUObject, Display, "\n%ls", OverridesA ? *OverridesA->ToDebugString() : TEXT("NULL"));
+					UE_LOGF(LogNessUObject, Display, "B overrides");
+					UE_LOGF(LogNessUObject, Display, "\n%ls", OverridesB ? *OverridesB->ToDebugString() : TEXT("NULL"));
 				}
-
-				if (Ctx.OverrideDiffs.Num())
-				{
-					UE_LOGFMT(LogNessUObject, Display, "");
-					UE_LOGFMT(LogNessUObject, Display, "Detected override diff in package {PackageName}",
-						PackageNames[I]);
-
-					FOverridableManager& OverrideManager = FOverridableManager::Get();
-
-					for (FDiffOverride& Diff : Ctx.OverrideDiffs)
-					{
-						const FOverriddenPropertySet* OverridesA = OverrideManager.GetOverriddenProperties(Diff.A);
-						const FOverriddenPropertySet* OverridesB = OverrideManager.GetOverriddenProperties(Diff.B);
-
-						UE_LOGF(LogNessUObject, Display, "A: %ls", *Diff.A->GetPathName());
-						UE_LOGF(LogNessUObject, Display, "A overrides:");
-						UE_LOGF(LogNessUObject, Display, "\n%ls", OverridesA ? *OverridesA->ToDebugString() : TEXT("NULL"));
-						UE_LOGF(LogNessUObject, Display, "B overrides");
-						UE_LOGF(LogNessUObject, Display, "\n%ls", OverridesB ? *OverridesB->ToDebugString() : TEXT("NULL"));
-					}
-				}
-			}, Flags);
-			NumIgnoredDiffs = NumIgnored;
-			NumDetectedDiffs = NumDiffs;
-		}
+			}
+		}, Flags);
+		NumIgnoredDiffs = NumIgnored;
+		NumDetectedDiffs = NumDiffs;
 	}
 
 	RoundtripResult = NumDetectedDiffs + NumTextDiffs;
@@ -2101,7 +2116,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);
 	UE_LOGFMT(LogNessUObject, Display, "Ignored diffs:        {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Detected diffs:       {NumDiffs}", NumDetectedDiffs);
-	UE_CLOGFMT(EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable),
+	UE_CLOGFMT(EnumHasAnyFlags(PrintFlags, EPrint::Yaml | EPrint::Json),
 			  LogNessUObject, Display, "Text diffs:           {NumTextDiffs}", NumTextDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogNessUObject, Display, "Result: {Status}", RoundtripResult ? "Failure" : "Success");
@@ -2132,9 +2147,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 FLinkerRoundtrip::FLinkerRoundtrip() : Impl(MakeUnique<FLinkerSandbox>()) {}
 FLinkerRoundtrip::~FLinkerRoundtrip() = default;
-FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, ERoundtrip Options, TConstArrayView<FName> SkipPackages)
+FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags)
 {
-	return Impl->Save(Objects, Options, SkipPackages);
+	return Impl->Save(Objects, SkipPackages, RoundtripFlags, PrintFlags);
 }
 int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc)
 {
@@ -2194,32 +2209,38 @@ UPackage* LoadTestPackage(const FString& Filename)
 
 ////////////////////////////////////////////////////////////////////////////////
 
-static void RoundtripSavePrint(const FLinkerSave& Linker, EResave Options)
+static void ResavePrintPackage(const FLinkerSave& Linker, EPrint PrintFlags)
 {
-	FUObjectPacket Packet = ReadUObjectPacket(Linker);
-
-	EMarkupFormat Format = EMarkupFormat::Json;
-	if (EnumHasAnyFlags(Options, EResave::Yaml))
+	auto LaunchPrintPackageTask = [&Linker](EMarkupFormat Format)
 	{
-		Format = EMarkupFormat::Yaml;
+		FUObjectPacket Packet = ReadUObjectPacket(Linker);
+		const UPackage* Package = Linker.LinkerRoot;
+		FName Name = Package->GetFName();
+		FPackagePath PackagePath = Package->GetLoadedPath();
+
+		::UE::Tasks::Launch(TEXT("RoundtripPrint"), [
+			Packet = MoveTemp(Packet),
+			Format,
+			Name = Name,
+			PackagePath = MoveTemp(PackagePath)
+		] () {
+			FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, Format);
+			StableBatch.PrintPackageToFile(Name, PackagePath);
+		});
+	};
+
+	if (EnumHasAnyFlags(PrintFlags, EPrint::Yaml))
+	{
+		LaunchPrintPackageTask(EMarkupFormat::Yaml);
+	}
+	if (EnumHasAnyFlags(PrintFlags, EPrint::Json))
+	{
+		LaunchPrintPackageTask(EMarkupFormat::Json);
 	}
 
-	const UPackage* Package = Linker.LinkerRoot;
-	FName Name = Package->GetFName();
-	FPackagePath PackagePath = Package->GetLoadedPath();
-
-	::UE::Tasks::Launch(TEXT("RoundtripPrint"), [
-		Packet = MoveTemp(Packet),
-		Format,
-		Name = Name,
-		PackagePath = MoveTemp(PackagePath)
-	] () {
-		FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, Format);
-		StableBatch.PrintPackageToFile(Name, PackagePath);
-	});
 }
 
-static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
+static bool ResavePackagesInner(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
 	bool bDidSave = false;
 
@@ -2233,7 +2254,7 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 	return SavePackageResult.IsSuccessful();
 }
 
-int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, TConstArrayView<FName> SkipPackages)
+int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags)
 {
 	const TSet<FName> SkipPackageSet(SkipPackages);
 
@@ -2265,7 +2286,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, 
 		GetObjectsOfClass(UPackage::StaticClass(), AllPackages);
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripSavePackages);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ResavePackages);
 
 	TSet<UPackage*> Packages;
 	for (UObject* PackageAsObject : AllPackages)
@@ -2286,8 +2307,8 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, 
 #if NESS_WITH_ENGINE_HOOKS
 	static decltype(GSerializeOverride) PrevOverride = GSerializeOverride;
 	{
-		static EResave SaveOptions;
-		SaveOptions = Options;
+		static EPrint SavePrintFlags;
+		SavePrintFlags = PrintFlags;
 		static auto SaveThunk = [] (const FSerializeOverrideContext& Context)
 		{
 			check(PrevOverride != nullptr);
@@ -2298,12 +2319,12 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, 
 				return bRet;
 			}
 
-			if (!EnumHasAnyFlags(SaveOptions, EResave::Json | EResave::Yaml))
+			if (!EnumHasAnyFlags(SavePrintFlags, EPrint::Json | EPrint::Yaml))
 			{
 				return bRet;
 			}
 
-			RoundtripSavePrint(*Context.LinkerSave, SaveOptions);
+			ResavePrintPackage(*Context.LinkerSave, SavePrintFlags);
 
 			return true;
 		};
@@ -2321,7 +2342,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, 
 	for (UPackage* Package : Packages)
 	{
 		FString FileName = GetResavePackageFilename(Package);
-		if (!RoundtripSavePackagesInner(Package, FileName, SaveArgs))
+		if (!ResavePackagesInner(Package, FileName, SaveArgs))
 		{
 			continue;
 		}
@@ -2329,7 +2350,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, 
 		++NumSaved;
 
 #if NESS_WITH_ENGINE_HOOKS
-		if (EnumHasAnyFlags(Options, EResave::Stringify))
+		if (EnumHasAnyFlags(PrintFlags, EPrint::Stringify))
 		{
 			StringifyUObjectToJsonFile(Package);
 		}
