@@ -648,7 +648,9 @@ namespace EpicGames.Perforce
 			Stopwatch timer = Stopwatch.StartNew();
 			Logger.LogTrace("Conn {ConnectionId}: {Command} {Args}", _uniqueId, command, argList.ToString());
 
-			using IDisposable scope = _hangMonitor.Start($"{command} {argList}");
+			using IDisposable scope = command.Equals("sync", StringComparison.OrdinalIgnoreCase)
+				? _hangMonitor.StartQuietOperation($"{command} {argList}", TimeSpan.FromMinutes(5.0))
+				: _hangMonitor.Start($"{command} {argList}");
 			long initialAllocatedSize = GetAllocatedSize();
 
 			List<IntPtr> nativeArgs = [];

@@ -10,21 +10,26 @@ using Microsoft.Extensions.Logging;
 namespace EpicGames.Perforce
 {
 	/// <summary>
-	/// Runs a background task that logs warnings if the Tick method isn't called within a certain time period
+	/// Runs a background task that reports if the Tick method isn't called within a certain time period
 	/// </summary>
 	public sealed class HangMonitor : IDisposable
 	{
 		class Scope : IDisposable
 		{
 			readonly HangMonitor _hangMonitor;
-			readonly string _activity;
 
-			public string Activity => _activity;
+			public string Activity { get; }
+			public TimeSpan ReportInterval { get; }
+			public bool QuietOperation { get; }
+			public long LastReportTicks { get; set; }
 
-			public Scope(HangMonitor hangMonitor, string activity)
+			public Scope(HangMonitor hangMonitor, string activity, TimeSpan reportInterval, bool quietOperation)
 			{
 				_hangMonitor = hangMonitor;
-				_activity = activity;
+				Activity = activity;
+				ReportInterval = reportInterval;
+				QuietOperation = quietOperation;
+				LastReportTicks = Stopwatch.GetTimestamp();
 			}
 
 			public void Dispose()
@@ -33,22 +38,27 @@ namespace EpicGames.Perforce
 			}
 		}
 
-		readonly AsyncEvent _activeEvent = new();
+		readonly SemaphoreSlim _wakeEvent = new(0, 1);
 		readonly TimeSpan _interval;
 		readonly string _context;
 		readonly ILogger _logger;
 		long _lastUpdateTicks;
 		Scope? _scope;
 		BackgroundTask? _hangTask;
+		bool _disposed;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="interval">Interval after which to log a message</param>
+		/// <param name="interval">Default interval after which to log a message</param>
 		/// <param name="context">Context for hang messages</param>
 		/// <param name="logger">Logger to write to </param>
 		public HangMonitor(TimeSpan interval, string context, ILogger logger)
 		{
+			if (interval <= TimeSpan.Zero)
+			{
+				throw new ArgumentOutOfRangeException(nameof(interval), "The interval must be greater than zero.");
+			}
 			_interval = interval;
 			_context = context;
 			_logger = logger;
@@ -57,11 +67,18 @@ namespace EpicGames.Perforce
 		/// <inheritdoc/>
 		public void Dispose()
 		{
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
+
 			if (_hangTask != null)
 			{
 				Task.Run(async () => await _hangTask.DisposeAsync()).Wait();
 				_hangTask = null;
 			}
+			_wakeEvent.Dispose();
 		}
 
 		/// <summary>
@@ -70,15 +87,43 @@ namespace EpicGames.Perforce
 		/// <param name="activity">Activity to log if a hang is detected</param>
 		public IDisposable Start(string activity)
 		{
-			Scope scope = new(this, activity);
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			return Start(activity, _interval, false);
+		}
+
+		/// <summary>
+		/// Start monitoring a quiet operation which is not expected to call <see cref="Tick"/> regularly.
+		/// </summary>
+		/// <param name="activity">Activity to log</param>
+		/// <param name="reportInterval">Minimum interval without a call to <see cref="Tick"/> after which to report that the operation is still running</param>
+		public IDisposable StartQuietOperation(string activity, TimeSpan reportInterval)
+		{
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			if (reportInterval <= TimeSpan.Zero)
+			{
+				throw new ArgumentOutOfRangeException(nameof(reportInterval), "The report interval must be greater than zero.");
+			}
+			return Start(activity, reportInterval, true);
+		}
+
+		IDisposable Start(string activity, TimeSpan reportInterval, bool quietOperation)
+		{
+			Scope scope = new(this, activity, reportInterval, quietOperation);
 			if (Interlocked.CompareExchange(ref _scope, scope, null) != null)
 			{
 				throw new InvalidOperationException();
 			}
 
 			_lastUpdateTicks = Stopwatch.GetTimestamp();
+			if (quietOperation)
+			{
+				_logger.LogInformation("Perforce command started ({Context}): {Activity}", _context, activity);
+			}
+			if (_wakeEvent.CurrentCount == 0)
+			{
+				_wakeEvent.Release();
+			}
 			_hangTask ??= BackgroundTask.StartNew(CheckStatusAsync);
-			_activeEvent.Pulse();
 
 			return scope;
 		}
@@ -96,30 +141,40 @@ namespace EpicGames.Perforce
 			TimeSpan nextInterval = TimeSpan.Zero;
 			for (; ; )
 			{
-				await Task.Delay(nextInterval, cancellationToken);
-				nextInterval = _interval;
+				await _wakeEvent.WaitAsync(nextInterval, cancellationToken);
 
-				Task activeTask = _activeEvent.Task;
-
-				Scope? scope = Interlocked.CompareExchange(ref _scope, null, null);
+				Scope? scope = Volatile.Read(ref _scope);
 				if (scope == null)
 				{
-					await activeTask.WaitAsync(cancellationToken);
+					await _wakeEvent.WaitAsync(cancellationToken);
+					nextInterval = TimeSpan.Zero;
 					continue;
 				}
+				nextInterval = _interval < scope.ReportInterval ? _interval : scope.ReportInterval;
 
 				long currentTicks = Stopwatch.GetTimestamp();
-				long lastUpdateTicks = Interlocked.CompareExchange(ref _lastUpdateTicks, 0, 0);
+				long lastUpdateTicks = Interlocked.Read(ref _lastUpdateTicks);
 				if (currentTicks > lastUpdateTicks)
 				{
-					TimeSpan time = TimeSpan.FromSeconds((double)(currentTicks - lastUpdateTicks) / Stopwatch.Frequency);
-					if (time >= _interval)
+					TimeSpan timeSinceLastUpdate = Stopwatch.GetElapsedTime(lastUpdateTicks, currentTicks);
+					TimeSpan timeSinceLastReport = Stopwatch.GetElapsedTime(scope.LastReportTicks, currentTicks);
+					TimeSpan timeSinceUpdateOrReport = timeSinceLastUpdate < timeSinceLastReport ? timeSinceLastUpdate : timeSinceLastReport;
+					if (timeSinceUpdateOrReport >= scope.ReportInterval)
 					{
-						_logger.LogWarning("Hang detected ({Context}): {Activity} ({Time}s)", _context, scope.Activity, (int)time.TotalSeconds);
+						scope.LastReportTicks = currentTicks;
+						if (scope.QuietOperation)
+						{
+							_logger.LogInformation("Perforce command still running ({Context}): {Activity}; no output received for {Time}s", _context, scope.Activity, (int)timeSinceLastUpdate.TotalSeconds);
+						}
+						else
+						{
+							_logger.LogWarning("Hang detected ({Context}): {Activity} ({Time}s)", _context, scope.Activity, (int)timeSinceLastUpdate.TotalSeconds);
+						}
 					}
 					else
 					{
-						nextInterval = _interval - time;
+						TimeSpan timeUntilReport = scope.ReportInterval - timeSinceUpdateOrReport;
+						nextInterval = nextInterval < timeUntilReport ? nextInterval : timeUntilReport;
 					}
 				}
 			}
