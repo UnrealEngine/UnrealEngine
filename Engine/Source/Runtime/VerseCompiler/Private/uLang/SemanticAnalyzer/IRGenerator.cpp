@@ -1296,6 +1296,27 @@ private:
         {
             return Move(Result.AsRef());
         }
+        if (IrNode->GetNodeType() == EAstNodeType::Identifier_Function)
+        {
+            // Report a specific error for unsupported cross-package coercion of an instance member
+            const CFunction& Function = static_cast<const CExprIdentifierFunction&>(*IrNode)._Function;
+            if (IsUnsupportedCrossPackageFunctionCoercion(Function))
+            {
+                AppendGlitch(
+                    *IrNode,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "Coercing the function %s from package %s to type %s in package %s is unsupported. Consider writing a wrapper function in package %s.",
+                        Function.GetName().AsCString(),
+                        Function._EnclosingScope.GetPackage()->_Name.AsCString(),
+                        SemanticTypeUtils::Canonicalize(*ResultType).AsCode().AsCString(),
+                        _Scope->GetPackage()->_Name.AsCString(),
+                        _Scope->GetPackage()->_Name.AsCString()));
+                TSRef<CExprError> Error = NewIrNode<CExprError>();
+                Error->AppendChild(IrNode);
+                return Error;
+            }
+        }
         const CTypeBase* SourceType = IrNode->GetResultType(*_SemanticProgram);
         AppendCoerceToTypeGlitch(*IrNode, *SourceType, *ResultType);
         // To prevent redundant coercion errors from being produced, replace the subexpression
@@ -1425,13 +1446,28 @@ private:
         return CoercedFunctionDefinition;
     }
 
+    // (BPVM) Coercing an instance member requires adding the coerced function to the member's own
+    // class which is only supported for classes in the package currently being compiled
+    bool IsUnsupportedCrossPackageFunctionCoercion(const CFunction& Function) const
+    {
+        auto GetPackage = [this](const CScope& Scope) -> const CAstPackage*
+        {
+            const CAstPackage* Package = Scope.GetPackage();
+            if (TSPtr<CAstPackage> IrPackage = _PackageCache.TryLookup(Package))
+            {
+                return IrPackage.Get();
+            }
+            return Package;
+        };
+        return Function.IsInstanceMember()
+            && GetPackage(Function._EnclosingScope) != GetPackage(*_Scope);
+    }
+
     CScope* GetScopeForCoercedFunction(const CFunction& Function)
     {
         if (Function.IsInstanceMember())
         {
-            // The coerced function of an instance member must be added to the
-            // same class.  This is only possible for classes in non-external packages.
-            if (Function._EnclosingScope.GetPackage()->_Role == EPackageRole::External)
+            if (IsUnsupportedCrossPackageFunctionCoercion(Function))
             {
                 return nullptr;
             }
