@@ -2,6 +2,9 @@
 
 #include "AITestsCommon.h"
 #include "Async/ParallelFor.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Thread.h"
 #include "Mass/EntityManager.h"
 #include "MassEntityTestTypes.h"
 #include "Mass/CommandBuffer.h"
@@ -419,15 +422,31 @@ struct FCommandBufferPool_ConcurrentAcquireRelease : FEntityTestBase
 IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_ConcurrentAcquireRelease, "System.Mass.Coverage.CommandBuffer.PoolConcurrentAcquireRelease");
 
 #if WITH_MASSENTITY_DEBUG
-// Pins the pool's lock-contention fallback deterministically: with the pool lock held via the debug lock scope,
-// Acquire cannot inspect the pool and must take the allocate-instead-of-blocking path, incrementing the
-// contention counter. No timing or scheduling assumptions involved. The whole test exists only in
-// WITH_MASSENTITY_DEBUG builds - everything it observes does too - so it never reports a vacuous pass elsewhere.
+// Pins the pool's lock-contention fallback deterministically: the pool lock is held from a second thread while
+// Acquire runs on the test thread, so contention is judged by every write lock's actual job - rejecting a
+// concurrent writer - rather than by how a given platform's primitive treats a *same-thread* re-lock attempt.
+// POSIX leaves same-thread re-entry into a held rwlock undefined, and at least one first-party platform's
+// TryWriteLock quietly succeeds in that case, which starved the fallback path this test exists to pin (the
+// original same-thread FDebugPoolLockScope version of this test deterministically reported a miss count of 0 on
+// that platform). Cross-thread contention has no such ambiguity: no thread but the lock holder can win a write
+// lock while it's held. No timing or scheduling assumptions involved beyond the holder signalling once it has
+// the lock. Everything is observed while the lock is contended but asserted only once the holder is released
+// and joined and the handle is gone: an assertion failing any earlier would unwind the handle's release into
+// the lock the holder still owns and hang the run instead of reporting. The whole test exists only in
+// WITH_MASSENTITY_DEBUG builds - everything it observes does too - so it never reports a vacuous pass
+// elsewhere, except on single-threaded configurations, which cannot produce cross-thread contention and bail
+// out early.
 struct FCommandBufferPool_ContentionFallback : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
 		CA_ASSUME(EntityManager);
+
+		// without threads FThread never runs the holder lambda below and the handshake would wait forever
+		if (FPlatformProcess::SupportsMultithreading() == false)
+		{
+			return true;
+		}
 
 		UE::Mass::FCommandBufferPool& Pool = EntityManager->GetCommandBufferPool();
 
@@ -435,20 +454,33 @@ struct FCommandBufferPool_ContentionFallback : FEntityTestBase
 		// independent of any pool history accumulated by the fixture
 		const int32 MissCountBefore = Pool.DebugGetContentionMissCount();
 
-		TUniquePtr<UE::Mass::FCommandBufferPool::FScopedCommandBuffer> ContendedBuffer;
+		FEventRef LockHeldEvent(EEventMode::ManualReset);
+		FEventRef ReleaseLockEvent(EEventMode::ManualReset);
+
+		FThread LockHolderThread(TEXT("PoolContentionFallbackLockHolder"), [&Pool, &LockHeldEvent, &ReleaseLockEvent]()
+			{
+				UE::Mass::FCommandBufferPool::FDebugPoolLockScope LockScope(Pool);
+				LockHeldEvent->Trigger();
+				ReleaseLockEvent->Wait();
+			});
+		LockHeldEvent->Wait();
+
+		// observed now, asserted only below - an assertion failing while the holder owns the lock would unwind
+		// the handle's release into that lock and hang instead of reporting (see the comment above the test)
+		int32 MissCountAfterAcquire = 0;
 		bool bContendedBufferValid = false;
 		{
-			UE::Mass::FCommandBufferPool::FDebugPoolLockScope LockScope(Pool);
-			ContendedBuffer = MakeUnique<UE::Mass::FCommandBufferPool::FScopedCommandBuffer>(Pool);
-			AITEST_EQUAL("Acquiring while the pool lock is held takes the contention fallback"
-				, Pool.DebugGetContentionMissCount(), MissCountBefore + 1);
-			// observed here, asserted only after the handle is gone - a failing assertion while the handle is
-			// alive would unwind through the pool's release checks on the very state being reported bad
-			bContendedBufferValid = ContendedBuffer->GetCommandBuffer().IsValid();
+			UE::Mass::FCommandBufferPool::FScopedCommandBuffer ContendedBuffer(Pool);
+			MissCountAfterAcquire = Pool.DebugGetContentionMissCount();
+			bContendedBufferValid = ContendedBuffer.GetCommandBuffer().IsValid();
+
+			// release the holder's lock before the handle destructs - Release blocks on the pool lock
+			ReleaseLockEvent->Trigger();
+			LockHolderThread.Join();
 		}
-		// hand the buffer back only once the pool lock is available again - releasing under the debug lock scope
-		// would deadlock (see FDebugPoolLockScope)
-		ContendedBuffer.Reset();
+
+		AITEST_EQUAL("Acquiring while another thread holds the pool lock takes the contention fallback"
+			, MissCountAfterAcquire, MissCountBefore + 1);
 		AITEST_TRUE("The contention fallback still hands out a valid buffer", bContendedBufferValid);
 
 		return true;
