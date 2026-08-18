@@ -193,16 +193,6 @@ static int32 EngineLoop(FModelInterface* ModelInterface)
 		FSlateApplication::Get().PumpMessages();
 		FSlateApplication::Get().Tick();
 
-		if (IsEngineExitRequested())
-		{
-			if (TSharedPtr<ITelemetryService> TelemetryService = ModelInterface->GetServiceProvider()->GetService<ITelemetryService>())
-			{
-				TelemetryService->Exit();
-			}
-			// Dispose here so SCCProvider has time to clean up
-			ModelInterface->Dispose();
-		}
-
 		const float FrameTime = !FPlatformApplicationMisc::IsThisApplicationForeground() && (FPlatformTime::Seconds() - FSlateApplication::Get().GetLastUserInteractionTime()) > 5 ? BackgroundFrameTime : IdealFrameTime;
 		FPlatformProcess::Sleep(FMath::Max<float>(0.f, FrameTime - static_cast<float>(FPlatformTime::Seconds() - LastTime)));
 
@@ -214,6 +204,14 @@ static int32 EngineLoop(FModelInterface* ModelInterface)
 
 		GFrameCounter++;
 	}
+
+	// Outside the loop so it still runs when exit was requested before the first iteration.
+	if (TSharedPtr<ITelemetryService> TelemetryService = ModelInterface->GetServiceProvider()->GetService<ITelemetryService>())
+	{
+		TelemetryService->Exit();
+	}
+	ModelInterface->Dispose();
+	ModelInterface->WaitForSCCDrain();
 
 	GIsRunning = false;
 	// The GUI has no machine exit-code contract; only headless -validate carries a verdict code.
@@ -271,7 +269,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// Tell the module manager it may now process newly-loaded UObjects when new C++ modules are loaded
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
-	// Load optional restricted module if present — silently no-ops if not found
+	// Load optional restricted module if present, silently no-ops if not found
 	FModuleManager::Get().LoadModule(TEXT("SubmitToolRestricted"));
 
 	// initialize the configuration system

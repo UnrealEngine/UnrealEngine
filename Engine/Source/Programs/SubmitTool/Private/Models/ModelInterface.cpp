@@ -32,6 +32,9 @@
 #include "Logic/Services/DialogService.h"
 #include "SubmitToolCoreUtils.h"
 
+constexpr float ShutdownSCCDrainSeconds = 2.f;
+constexpr float ShutdownSCCDrainPollTime = 0.1f;
+
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
 FOnStateChanged FModelInterface::OnStateChanged;
 
@@ -184,11 +187,18 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 	OnPresubmitFinishedHandle = PresubmitOperationsService->OnTasksQueueFinished.Add(FOnTaskFinished::FDelegate::CreateRaw(this, &FModelInterface::OnPresubmitOperationsComplete));
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModelInterface::Tick));
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModelInterface::Tick));
 }
 
 FModelInterface::~FModelInterface()
 {
+	// Both ticker delegates bind raw this.
+	FTSTicker::RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(ValidateTickHandle);
+
+	// Ahead of the ServiceProvider.Reset() below.
+	SourceControlService->StopCompletionCallbacks();
+
 	PrepareSubmitCallBack.Clear();
 	FileRefreshedCallback.Clear();
 	SubmitFinishedCallback.Clear();
@@ -234,6 +244,29 @@ void FModelInterface::Dispose() const
 
 	ServiceProvider->GetService<ICacheDataService>()->SaveCacheToDisk();
 	ValidationService->StopTasks();
+}
+
+void FModelInterface::WaitForSCCDrain() const
+{
+	if (!SourceControlService->IsBusy())
+	{
+		return;
+	}
+
+	const double Deadline = FPlatformTime::Seconds() + ShutdownSCCDrainSeconds;
+
+	UE_LOGF(LogSubmitToolP4, Log, "Waiting up to %.1fs for in-flight source control commands to finish.", ShutdownSCCDrainSeconds);
+
+	while (SourceControlService->IsBusy())
+	{
+		if (FPlatformTime::Seconds() >= Deadline)
+		{
+			UE_LOGF(LogSubmitToolP4, Warning, "Gave up after %.1fs waiting for in-flight source control commands, closing connections anyway.", ShutdownSCCDrainSeconds);
+			return;
+		}
+
+		FPlatformProcess::Sleep(ShutdownSCCDrainPollTime);
+	}
 }
 
 void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConfig, TSharedRef<FTasksService> InOutTaskService)
@@ -1054,7 +1087,8 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 					&& !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate))
 				{
 					// Delay auto-queuing of validators to allow the UI to be initialized
-					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
+					FTSTicker::RemoveTicker(ValidateTickHandle);
+					ValidateTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
 				}
 			}
 

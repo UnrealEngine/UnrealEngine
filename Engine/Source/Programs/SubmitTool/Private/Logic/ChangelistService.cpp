@@ -13,6 +13,8 @@
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "HAL/FileManagerGeneric.h"
+#include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Utils/SubmitToolUtils.h"
 #include "SubmitToolCoreUtils.h"
@@ -275,7 +277,7 @@ FChangelistData FChangelistData::Parse(
 		{
 			if (*Change == CLID)
 			{
-				Out.Files.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action)));
+				Out.Files.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action), Record.FindRef(TEXT("type"))));
 			}
 			Out.AllOpenFiles.Add(*DepotFile, *Change);
 		}
@@ -295,7 +297,7 @@ FChangelistData FChangelistData::Parse(
 			const FString* Action = Record.Find(FString::Printf(TEXT("action%d"), I));
 			if (Action)
 			{
-				Out.ShelvedFiles.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action)));
+				Out.ShelvedFiles.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action), Record.FindRef(FString::Printf(TEXT("type%d"), I))));
 			}
 			++I;
 		}
@@ -695,6 +697,7 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 	TArray<FSCFileRef> NewShelvedFiles;
 	TArray<FString> WhereFiles;
 	TMap<FString, ESCFileState> WhereStates;
+	TMap<FString, FString> WhereTypes;
 	for (const FSCCRecord& Record : InCmd.Values)
 	{
 		const FString* DepotFile = Record.Find(TEXT("depotFile"));
@@ -702,12 +705,17 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 		if (DepotFile && Action)
 		{
 			ESCFileState State = GetLocalFileState(*Action);
+			const FString FileType = Record.FindRef(TEXT("type"));
 
 			// Check if it was already in the shelf before
 			FSCFileRef* FoundFile = Changelist.ShelvedFiles.FindByPredicate([&DepotFile](const FSCFileRef& InFileRef) { return InFileRef->GetDepotPath().Equals(*DepotFile, ESearchCase::IgnoreCase); });
 			if (FoundFile != nullptr)
 			{
 				(*FoundFile)->UpdateState(State);
+				if (!FileType.IsEmpty())
+				{
+					(*FoundFile)->UpdateFileType(FileType);
+				}
 				NewShelvedFiles.Add(*FoundFile);
 			}
 			else
@@ -716,13 +724,14 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 				FoundFile = Changelist.Files.FindByPredicate([&DepotFile](const FSCFileRef& InFileRef) { return InFileRef->GetDepotPath().Equals(*DepotFile, ESearchCase::IgnoreCase); });
 				if (FoundFile != nullptr)
 				{
-					NewShelvedFiles.Add(MakeShared<FSCFile>((*FoundFile)->GetFilename(), *DepotFile, State));
+					NewShelvedFiles.Add(MakeShared<FSCFile>((*FoundFile)->GetFilename(), *DepotFile, State, FileType.IsEmpty() ? (*FoundFile)->GetFileType() : FileType));
 				}
 				else
 				{
 					// Needs a p4 where to figure out the local filepath
 					WhereFiles.Add(*DepotFile);
 					WhereStates.Add(*DepotFile, State);
+					WhereTypes.Add(*DepotFile, FileType);
 				}
 			}
 		}
@@ -734,7 +743,15 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 
 		for (const TPair<FString, FString>& WhereEntry : WhereResults)
 		{
-			NewShelvedFiles.Add(MakeShared<FSCFile>(WhereEntry.Value, WhereEntry.Key, WhereStates[WhereEntry.Key]));
+			// p4 where keys its own output, so a path missing here is left out rather than given a fabricated state.
+			const ESCFileState* State = WhereStates.Find(WhereEntry.Key);
+			if (State == nullptr)
+			{
+				UE_LOGF(LogSubmitToolP4, Warning, "No shelved file state for %ls, leaving it out of the shelf list", *WhereEntry.Key);
+				continue;
+			}
+
+			NewShelvedFiles.Add(MakeShared<FSCFile>(WhereEntry.Value, WhereEntry.Key, *State, WhereTypes.FindRef(WhereEntry.Key)));
 		}
 	}
 
@@ -892,68 +909,233 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 	if (!bDiffTaskRunning)
 	{
 		bDiffTaskRunning = true;
-		// Real p4 diff
 		UE_LOGF(LogSubmitToolP4Debug, Log, "Checking Shelf diff with local files...");
+
+		// Binary compares from the shelved digest and transfers no content. Other types need the content diff.
+		TArray<FSCFileRef> DigestFiles;
+		TArray<FString> DigestArgs;
 		TArray<FString> DiffArgs;
 		DiffArgs.Reserve(GetFilesInCL().Num());
 		for (const FSCFileRef& File : GetFilesInCL())
 		{
-			if (!File->IsDeleted())
+			if (File->IsDeleted())
+			{
+				continue;
+			}
+
+			if (File->CanCompareLocalMD5())
+			{
+				DigestFiles.Add(File);
+				DigestArgs.Emplace(*WriteToString<256>(File->GetDepotPath(), "@=", CLID));
+			}
+			else
 			{
 				DiffArgs.Emplace(*WriteToString<256>(File->GetDepotPath(), "@=", CLID));
 			}
 		}
-		DiffArgs.Insert(TEXT("-ds"), 0);
-		DiffArgs.Insert(TEXT("-Od"), 0);
+
+		bShelfCheckFailed = false;
+		ShelfCheckFilesWithChanges.Reset();
+		PendingShelfQueries = (DigestArgs.Num() > 0 ? 1 : 0) + (DiffArgs.Num() > 0 ? 1 : 0);
+
+		if (PendingShelfQueries == 0)
+		{
+			// Cannot fall through: p4 diff with no paths widens to every open file in the workspace.
+			PendingShelfQueries = 1;
+			CompleteShelfQuery(true, TArray<FString>());
+			return;
+		}
 
 		FSCCommandConfig AdditionalConfig;
 		AdditionalConfig.bSilentErrors = true;
-		SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
-			[this](const FSCCommand& Cmd)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate_DiffResult);
 
-				TArray<FString> FilesWithChanges;
-				if (Cmd.bSuccess)
+		if (DigestArgs.Num() > 0)
+		{
+			DigestArgs.Insert(TEXT("-Ol"), 0);
+			UE::Tasks::TTask<TSharedRef<FSCCommand>> DigestTask = SourceControlService->RunCommand(TEXT("fstat"), MoveTemp(DigestArgs), AdditionalConfig);
+
+			// Hash on a task thread: RunCommand's completion delegate runs on the game thread and would stall the UI.
+			// CLID by value so the hashing does not read it from the service.
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, DigestTask, DigestFiles = MoveTemp(DigestFiles), CapturedCLID = CLID]() mutable
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate_DigestCompare);
+
+				const FSCCommand& Cmd = *DigestTask.GetResult();
+
+				// @=CL resolves to the shelved revision for adds as well as edits, so these are the shelf's values, not the head ones
+				TMap<FString, const FSCCRecord*> ShelfRecords;
+				ShelfRecords.Reserve(Cmd.Values.Num());
+				for (const FSCCRecord& Record : Cmd.Values)
 				{
-					for (const TMap<FString, FString>& Record : Cmd.Values)
+					if (const FString* DepotFile = Record.Find(TEXT("depotFile")))
 					{
-						if (Record.Contains(TEXT("clientFile")))
-						{
-							FilesWithChanges.Add(Record[TEXT("clientFile")]);
-						}
-						else
-						{
-							const FString Base = TEXT("clientFile");
-							size_t i = 0;
-							FString PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
-							while (Record.Contains(PathsKey))
-							{
-								FilesWithChanges.Add(Record[PathsKey]);
-								++i;
-								PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
-							}
-						}
+						ShelfRecords.Add(DepotFile->ToLower(), &Record);
 					}
 				}
 
-				bIsShelfReady = Cmd.bSuccess && FilesWithChanges.Num() == 0;
-				// If we've checked that there are no diffs, register it to avoid future diffs
-				if (bIsShelfReady)
+				TArray<FString> FilesWithChanges;
+				bool bHasUnresolvedPath = false;
+				for (const FSCFileRef& File : DigestFiles)
 				{
-					ServiceProvider.Pin()->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
-				}
-				const bool bReady = bIsShelfReady;
-				// Clear and reset Callbacks so that future diff checks are a fresh state
-				TArray<TFunction<void(bool, TArray<FString>)>> Callbacks = MoveTemp(PendingShelfCheckCallbacks);
-				PendingShelfCheckCallbacks.Reset();
-				bDiffTaskRunning = false;
+					const FSCCRecord* const* FoundRecord = ShelfRecords.Find(File->GetDepotPath().ToLower());
+					const FSCCRecord* ShelfRecord = FoundRecord != nullptr ? *FoundRecord : nullptr;
 
-				for (const TFunction<void(bool, TArray<FString>)>& Callback : Callbacks)
-				{
-					Callback(bReady, FilesWithChanges);
+					// p4's own clientFile, because EnsureShelfIsCurrent feeds this list straight back into p4 shelve.
+					FString ReportPath = ShelfRecord != nullptr ? ShelfRecord->FindRef(TEXT("clientFile")) : FString();
+					if (ReportPath.IsEmpty())
+					{
+						ReportPath = File->GetFilename();
+						FPaths::MakePlatformFilename(ReportPath);
+					}
+
+					// Unnameable in a reshelve, so fail the check rather than pass an empty argument to p4 shelve.
+					if (ReportPath.IsEmpty())
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "No local path for %ls, can't verify it against the shelf", *File->GetDepotPath());
+						bHasUnresolvedPath = true;
+						continue;
+					}
+
+					const FString* ShelfDigest = ShelfRecord != nullptr ? ShelfRecord->Find(TEXT("digest")) : nullptr;
+					if (ShelfDigest == nullptr)
+					{
+						UE_LOGF(LogSubmitToolP4Debug, Log, "No shelved digest for %ls, treating it as out of date", *File->GetDepotPath());
+						FilesWithChanges.Add(MoveTemp(ReportPath));
+						continue;
+					}
+
+					// ReportPath, not GetFilename(): fstat's clientFile resolves files that p4 where did not.
+					const int64 LocalSize = IFileManager::Get().FileSize(*ReportPath);
+					if (LocalSize < 0)
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "Couldn't read local file %ls to compare it with the shelf, treating it as out of date", *ReportPath);
+						FilesWithChanges.Add(MoveTemp(ReportPath));
+						continue;
+					}
+
+					// Reject on size before paying for the hash. A matching size proves nothing, so it still has to fall through
+					const FString* ShelfSize = ShelfRecord->Find(TEXT("fileSize"));
+					if (ShelfSize != nullptr && LocalSize != FCString::Atoi64(**ShelfSize))
+					{
+						UE_LOGF(LogSubmitToolP4Debug, Log, "Size mismatch against the shelved revision for %ls", *ReportPath);
+						FilesWithChanges.Add(MoveTemp(ReportPath));
+						continue;
+					}
+
+					// p4 reports digests as uppercase hex, LexToString is lowercase
+					const FMD5Hash LocalHash = FMD5Hash::HashFile(*ReportPath);
+					if (!LocalHash.IsValid() || !LexToString(LocalHash).ToUpper().Equals(*ShelfDigest, ESearchCase::CaseSensitive))
+					{
+						UE_LOGF(LogSubmitToolP4Debug, Log, "%ls does not match the shelved revision", *ReportPath);
+						FilesWithChanges.Add(MoveTemp(ReportPath));
+					}
 				}
-			}), AdditionalConfig);
+
+				// Per-path errors still return other records; a cancel or whole-command failure returns none.
+				const bool bCommandUsable = Cmd.bSuccess || (!Cmd.bDroppedConnection && ShelfRecords.Num() > 0);
+				if (!bCommandUsable && !Cmd.bDroppedConnection)
+				{
+					UE_LOGF(LogSubmitToolP4, Warning, "CL %ls shelf digest query failed, treating the shelf as out of date", *CapturedCLID);
+				}
+
+				const bool bQuerySucceeded = !bHasUnresolvedPath && bCommandUsable;
+
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, WeakProvider = ServiceProvider, bQuerySucceeded, FilesWithChanges = MoveTemp(FilesWithChanges)]() mutable
+				{
+					if (!WeakProvider.IsValid())
+					{
+						return;
+					}
+
+					CompleteShelfQuery(bQuerySucceeded, MoveTemp(FilesWithChanges));
+				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+			}, DigestTask);
+		}
+
+		if (DiffArgs.Num() > 0)
+		{
+			DiffArgs.Insert(TEXT("-ds"), 0);
+			DiffArgs.Insert(TEXT("-Od"), 0);
+			SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
+				[this](const FSCCommand& Cmd)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate_DiffResult);
+
+					TArray<FString> FilesWithChanges;
+					if (Cmd.bSuccess)
+					{
+						for (const TMap<FString, FString>& Record : Cmd.Values)
+						{
+							if (Record.Contains(TEXT("clientFile")))
+							{
+								FilesWithChanges.Add(Record[TEXT("clientFile")]);
+							}
+							else
+							{
+								const FString Base = TEXT("clientFile");
+								size_t i = 0;
+								FString PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
+								while (Record.Contains(PathsKey))
+								{
+									FilesWithChanges.Add(Record[PathsKey]);
+									++i;
+									PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
+								}
+							}
+						}
+					}
+					else if (!Cmd.bDroppedConnection)
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "CL %ls shelf content diff failed, treating the shelf as out of date", *GetCLID());
+					}
+
+					CompleteShelfQuery(Cmd.bSuccess, MoveTemp(FilesWithChanges));
+				}), AdditionalConfig);
+		}
+	}
+}
+
+void FChangelistService::CompleteShelfQuery(bool bQuerySucceeded, TArray<FString>&& InFilesWithChanges)
+{
+	check(IsInGameThread());
+	check(PendingShelfQueries > 0);
+
+	if (!bQuerySucceeded)
+	{
+		bShelfCheckFailed = true;
+	}
+
+	ShelfCheckFilesWithChanges.Append(MoveTemp(InFilesWithChanges));
+
+	if (--PendingShelfQueries > 0)
+	{
+		return;
+	}
+
+	bIsShelfReady = !bShelfCheckFailed && ShelfCheckFilesWithChanges.Num() == 0;
+	// If we've checked that there are no diffs, register it to avoid future diffs
+	if (bIsShelfReady)
+	{
+		TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
+		if (CacheService.IsValid())
+		{
+			CacheService->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
+		}
+	}
+	const bool bReady = bIsShelfReady;
+	// Intentional: an empty list makes EnsureShelfIsCurrent recreate the shelf, the safe answer when it was not verified.
+	const TArray<FString> FilesWithChanges = bShelfCheckFailed ? TArray<FString>() : MoveTemp(ShelfCheckFilesWithChanges);
+	ShelfCheckFilesWithChanges.Reset();
+	bShelfCheckFailed = false;
+
+	// Clear and reset Callbacks so that future diff checks are a fresh state
+	TArray<TFunction<void(bool, TArray<FString>)>> Callbacks = MoveTemp(PendingShelfCheckCallbacks);
+	PendingShelfCheckCallbacks.Reset();
+	bDiffTaskRunning = false;
+
+	for (const TFunction<void(bool, TArray<FString>)>& Callback : Callbacks)
+	{
+		Callback(bReady, FilesWithChanges);
 	}
 }
 

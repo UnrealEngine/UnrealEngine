@@ -174,6 +174,9 @@ private:
 	FString CLDescription;
 	bool bIsShelfReady = false;
 	bool bDiffTaskRunning = false;
+	int32 PendingShelfQueries = 0;			// Reports outstanding before bIsShelfReady latches: a digest query, a content diff, or one synthetic report when neither was issued
+	bool bShelfCheckFailed = false;
+	TArray<FString> ShelfCheckFilesWithChanges;
 	TArray<TFunction<void(bool, TArray<FString>)>> PendingShelfCheckCallbacks; // Keep track of callbacks to ensure a continuation (Swarm review creation) is not silently dropped
 	TOptional<bool> BroadcastReadyIsValid;
 	TOptional<ETaskArea> BroadcastRefreshChangeType;
@@ -188,6 +191,7 @@ private:
 	void CacheChangelistData();
 	void UpdateCachedChangelistData();
 	void PrintFilesAndShelvedFiles() const;
+	void CompleteShelfQuery(bool bQuerySucceeded, TArray<FString>&& InFilesWithChanges);
 	TArray<FSCFileRef> ParseShelvedFilesFromP4(const FSCCommand& InCmd);
 	TMap<FString, FString> RunWhereCommandSync(TArray<FString>&& InDepotPaths);
 };

@@ -84,6 +84,16 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 	SwarmService->FetchReview(OnGetReviewComplete::CreateLambda(
 	[this, SwarmService, OnComplete](const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage)
 	{
+		// Only creating needs Swarm to have answered. InErrorMessage is not the test, it is also set when Swarm
+		// reports no reviews.
+		FString KnownReviewUrl;
+		if (!SwarmService->GetCurrentReviewUrl(KnownReviewUrl) && !SwarmService->IsReviewStateKnown())
+		{
+			UE_LOGF(LogSubmitTool, Error, "Could not confirm whether this changelist already has a Swarm review (%ls), integration request cancelled", *InErrorMessage);
+			OnComplete.ExecuteIfBound(false);
+			return;
+		}
+
 		TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 		TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 		TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
@@ -116,6 +126,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 						else
 						{
 							UE_LOGF(LogSubmitTool, Error, "Failed to create swarm review, Integration request is cancelled");
+							OnComplete.ExecuteIfBound(false);
 						}
 						}));
 				}
@@ -138,7 +149,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 				EDialogFactoryResult Result = ServiceProvider.Pin()->GetService<IDialogService>()->ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
 				if(Result == EDialogFactoryResult::Confirm)
 				{
-					ChangelistService->ReplaceShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)
+					ChangelistService->ReplaceShelvedFiles([this, CreateSwarm, OnComplete](const FSCCommand& InCmd)
 					{
 						if(InCmd.bSuccess)
 						{
@@ -147,13 +158,19 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 						else
 						{
 							UE_LOGF(LogSubmitTool, Error, "Failed to replace shelve, Integration request is cancelled");
+							OnComplete.ExecuteIfBound(false);
 						}
 					});
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Log, "Shelve declined, Integration request is cancelled");
+					OnComplete.ExecuteIfBound(false);
 				}
 			}
 			else
 			{
-				ChangelistService->CreateShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)
+				ChangelistService->CreateShelvedFiles([this, CreateSwarm, OnComplete](const FSCCommand& InCmd)
 				{
 					if (InCmd.bSuccess)
 					{
@@ -162,6 +179,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					else
 					{
 						UE_LOGF(LogSubmitTool, Error, "Failed to shelve files, Integration request is cancelled");
+						OnComplete.ExecuteIfBound(false);
 					}
 				});
 			}
@@ -192,9 +210,15 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					else
 					{
 						UE_LOGF(LogSubmitTool, Error, "Failed to create swarm review, Integration request is cancelled");
+						OnComplete.ExecuteIfBound(false);
 					}
 					}));
 			}
+		}
+		else
+		{
+			UE_LOGF(LogSubmitTool, Error, "Changelist has no open or shelved files to review, Integration request is cancelled");
+			OnComplete.ExecuteIfBound(false);
 		}
 	}));
 }

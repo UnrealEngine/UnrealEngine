@@ -41,6 +41,8 @@ struct FClientApiWrapper
 		Connection->SetBreak(&KeepAlive);
 	}
 
+	~FClientApiWrapper();
+
 	std::atomic<bool> bCanCancel = true;
 	std::atomic<bool> bIsReady = true;
 	FSTP4KeepAlive KeepAlive;
@@ -51,13 +53,16 @@ struct FClientApiWrapper
 struct FP4Connection
 {
 public:
-	FP4Connection(FClientApiWrapper& InConnection);
+	explicit FP4Connection(TSharedRef<FClientApiWrapper, ESPMode::ThreadSafe> InConnection);
 	~FP4Connection();
 
-	ClientApi& GetConnection() const { return *Connection.Connection; }
+	FP4Connection(const FP4Connection&) = delete;
+	FP4Connection& operator=(const FP4Connection&) = delete;
+
+	ClientApi& GetConnection() const { return *Connection->Connection; }
 
 private:
-	FClientApiWrapper& Connection;
+	TSharedRef<FClientApiWrapper, ESPMode::ThreadSafe> Connection;
 };
 
 class FConnectionPool
@@ -71,7 +76,7 @@ public:
 private:
 	int32 CreateConnection();
 	std::atomic<bool> bConnectionFailed = false;
-	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
+	TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>> P4Connections;
 	mutable FCriticalSection Mutex;
 };
 
@@ -101,7 +106,7 @@ public:
 	virtual const FString GetRootStreamName() override;
 	virtual const FString GetCurrentStreamName() override;
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
-	virtual const FAuthTicket& GetAuthTicket() override;
+	virtual FAuthTicket GetAuthTicket() override;
 	virtual void RequestCancel() override;
 	virtual bool CanCancel() const override;
 	virtual bool IsBusy() const override;
@@ -115,6 +120,7 @@ private:
 	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetStream(const FString& InStream = FString());
 	void ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream = FString(), bool bParseHierarchy = true);
 	void WaitForInitialStreamTask();
+	void CacheAuthTicket(ClientApi& InClient);
 
 	TArray<FString> GroupsToExclude;
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
@@ -146,8 +152,10 @@ private:
 	TMap<FString, int32> DepotStreamDepths;
 
 	TArray<FSCCStream*> StreamHierarchy;
+
 	FAuthTicket P4Ticket;
-	
+	mutable FCriticalSection TicketMutex;
+
 	FConnectionPool Connections;
 
 	static constexpr EP4ClientUserFlags DefaultFlags = EP4ClientUserFlags::UseClient | EP4ClientUserFlags::UseUser | EP4ClientUserFlags::UseZTag;

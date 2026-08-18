@@ -669,6 +669,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		TelemetryService->Exit();
 	}
 	ModelInterface->Dispose();
+	ModelInterface->WaitForSCCDrain();
 	if (TelemetryService.IsValid())
 	{
 		TelemetryService->BlockFlush(5.f);

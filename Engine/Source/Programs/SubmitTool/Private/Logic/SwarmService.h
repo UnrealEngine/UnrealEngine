@@ -50,9 +50,19 @@ public:
 
 	void CancelOperations()
 	{
+		if(FetchSwarmRequest.IsValid())
+		{
+			FetchSwarmRequest->CancelRequest();
+		}
+
 		if(CreateSwarmRequest.IsValid())
 		{
 			CreateSwarmRequest->CancelRequest();
+		}
+
+		if(UpdateSwarmRequest.IsValid())
+		{
+			UpdateSwarmRequest->CancelRequest();
 		}
 	}
 

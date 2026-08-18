@@ -81,6 +81,7 @@ public:
 	FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService);
 	~FModelInterface();
 	void Dispose() const;
+	void WaitForSCCDrain() const;
 	void ParseTasksConfig(const TMap<FString, FString>& InTasksConfig, TSharedRef<FTasksService> InOutTaskService);
 
 	void SetMainTab(TSharedPtr<SDockTab> InMainTab)									{ MainTab = InMainTab; }
@@ -268,8 +269,10 @@ public:
 	// True while we're still waiting on Swarm to tell us whether this changelist has a review. Callers must not offer to create one until this is false.
 	bool IsSwarmReviewPending() const { return SwarmService.IsValid() && !SwarmService->IsReviewStateKnown(); }
 
-private:	
+private:
 	const FSubmitToolParameters Parameters;
+	FTSTicker::FDelegateHandle TickHandle;
+	FTSTicker::FDelegateHandle ValidateTickHandle;
 	void OnChangelistRefresh(ETaskArea InChangeType);
 	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const;
 	void RefreshStateBasedOnFiles();

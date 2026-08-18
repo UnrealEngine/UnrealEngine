@@ -8,6 +8,8 @@
 #include "Memory/SharedBuffer.h"
 #include "Tasks/Task.h"
 #include "Misc/Base64.h"
+#include "Logging/SubmitToolLog.h"
+#include <atomic>
 
 struct FAuthTicket
 {
@@ -132,7 +134,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUsersAndGroupsGet, TArray<TSharedPtr<FUs
 
 using FOnSCCCommandComplete = TDelegate<void(const FSCCommand&)>;
 
-class ISTSourceControlService : public ISubmitToolService
+class ISTSourceControlService : public ISubmitToolService, public TSharedFromThis<ISTSourceControlService, ESPMode::ThreadSafe>
 {
 public:
 	virtual void InitializeParameters(const FSubmitToolParameters& InParameters) = 0;
@@ -158,23 +160,42 @@ public:
 	virtual const FString GetP4StreamName() { return GetCurrentStreamName(); }
 	
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) = 0;
-	virtual const FAuthTicket& GetAuthTicket() = 0;
+	// By value: implementations cache this from a task thread, so a reference into their member would race the caller.
+	virtual FAuthTicket GetAuthTicket() = 0;
 	virtual void RequestCancel() = 0;
 	virtual bool CanCancel() const = 0;
 	virtual bool IsBusy() const = 0;
+
+	TSharedPtr<ISTSourceControlService, ESPMode::ThreadSafe> KeepAliveWhileRunning()
+	{
+		return DoesSharedInstanceExist() ? AsShared().ToSharedPtr() : nullptr;
+	}
+
+	// Completion callbacks bind raw pointers into services the model owns.
+	void StopCompletionCallbacks() { bDispatchCompletionCallbacks = false; }
 
 	void RunCommand(FSCCommand&& InCommand, FOnSCCCommandComplete InCompleteCallback)
 	{
 		check(InCompleteCallback.IsBound());
 		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand));
 
-		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, InCompleteCallback]
+		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Self = KeepAliveWhileRunning(), Command, InCompleteCallback]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [Self, InCompleteCallback, Command]
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
-				InCompleteCallback.Execute(*Command);
+
+				if (!Self.IsValid())
+				{
+					UE_LOGF(LogSubmitToolP4, Warning, "Dropped the completion callback for p4 %ls, the source control service has no shared reference.", *Command->Command);
+					return;
+				}
+
+				if (Self->bDispatchCompletionCallbacks)
+				{
+					InCompleteCallback.Execute(*Command);
+				}
 			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		});
 	}
@@ -190,7 +211,7 @@ public:
 	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, const FSCCommandConfig& AdditionalConfig = FSCCommandConfig())
 	{
 		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), AdditionalConfig);
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Self = KeepAliveWhileRunning(), Command]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
 			return Command;
@@ -212,6 +233,8 @@ public:
 protected:
 	virtual bool RunCommandInternal(FSCCommand& InCommand) = 0;
 
+private:
+	std::atomic<bool> bDispatchCompletionCallbacks = true;
 };
 
 Expose_TNameOf(ISTSourceControlService);

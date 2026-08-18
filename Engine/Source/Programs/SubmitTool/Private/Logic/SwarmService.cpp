@@ -30,7 +30,15 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 	{
 		// There is no changelist to have a review, so the state is as known as it will get.
 		bReviewFetchCompleted = true;
+		OnComplete.ExecuteIfBound(Review, TEXT("No changelist to fetch a review for."));
 		return;
+	}
+
+	bReviewFetchCompleted = false;
+
+	if(FetchSwarmRequest.IsValid())
+	{
+		FetchSwarmRequest->CancelRequest();
 	}
 
 	// Kept as a member so callers can see that a re-fetch is in flight and hold off on offering to create a review.
@@ -48,9 +56,6 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 	FetchSwarmRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
 		{
-			// Swarm has answered, so the UI can stop treating the review state as unknown. Set this before OnComplete so callbacks see the settled state.
-			bReviewFetchCompleted = true;
-
 			if (!bConnectedSuccessfully || !Response.IsValid())
 			{
 				OnComplete.ExecuteIfBound(Review, TEXT("Connection Failed"));
@@ -64,6 +69,9 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 				FSwarmReviewCollection ReviewCollection;
 				if(FJsonObjectConverter::JsonObjectStringToUStruct<FSwarmReviewCollection>(Response->GetContentAsString(), &ReviewCollection, 0, 0))
 				{
+					// Only where Swarm listed the reviews, so an empty list reads as "none".
+					bReviewFetchCompleted = true;
+
 					if(ReviewCollection.Reviews.Num() > 0)
 					{
 						Review = MakeUnique<FSwarmReview>(ReviewCollection.Reviews[0]);
@@ -71,6 +79,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 					}
 					else
 					{
+						// Intentional: a swarm review cannot be deleted, so an empty result is not proof it is gone.
 						OnComplete.ExecuteIfBound(Review, TEXT("No available reviews."));
 					}
 				}
@@ -88,8 +97,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 	if (!FetchSwarmRequest->ProcessRequest())
 	{
-		// The request never left (no Swarm URL, for instance), so don't leave the UI waiting on a response that isn't coming.
-		bReviewFetchCompleted = true;
+		UE_LOGF(LogSubmitTool, Error, "Could not send the swarm review request for CL %ls", *Changelist);
 	}
 }
 
@@ -188,19 +196,38 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 					TSharedPtr<FJsonObject> JsonObj;
 					if(!FJsonSerializer::Deserialize(Reader, JsonObj))
 					{
-						UE_LOGF(LogSubmitTool, Error, "Unable to deserialize swarm create response");
+						UE_LOGF(LogSubmitTool, Error, "Unable to deserialize swarm create response, a review may have been created");
+						OnComplete.ExecuteIfBound(false, FString());
+						return;
+					}
+
+					const TSharedPtr<FJsonObject>* ReviewField = nullptr;
+					if(!JsonObj->TryGetObjectField(TEXT("review"), ReviewField) || !ReviewField->IsValid())
+					{
+						UE_LOGF(LogSubmitTool, Error, "Swarm create response carried no review object, a review may have been created");
+						OnComplete.ExecuteIfBound(false, FString());
+						return;
+					}
+
+					// Ahead of the conversion below: a review object with no id still converts, leaving Id at its
+					// default, and GetCurrentReviewUrl would then build a URL from that.
+					FString ReviewId;
+					if(!(*ReviewField)->TryGetStringField(TEXT("id"), ReviewId))
+					{
+						UE_LOGF(LogSubmitTool, Error, "Swarm create response carried no review id, a review may have been created");
+						OnComplete.ExecuteIfBound(false, FString());
 						return;
 					}
 
 					FSwarmReview ReviewObj;
-					if (FJsonObjectConverter::JsonObjectToUStruct<FSwarmReview>(JsonObj->GetObjectField(TEXT("review")).ToSharedRef(), &ReviewObj))
+					if (FJsonObjectConverter::JsonObjectToUStruct<FSwarmReview>(ReviewField->ToSharedRef(), &ReviewObj))
 					{
 						Review = MakeUnique<FSwarmReview>(ReviewObj);
 						bReviewFetchCompleted = true;
 					}
-					FString ReviewId = JsonObj->GetObjectField(TEXT("review"))->GetStringField(TEXT("id"));
-					FString ReviewURL = BuildReviewURL(ReviewId);
-					OnComplete.ExecuteIfBound(true, ReviewURL);
+
+					// Intentional: the review exists and the URL is valid, only the local copy is missing.
+					OnComplete.ExecuteIfBound(true, BuildReviewURL(ReviewId));
 				}
 				else
 				{
