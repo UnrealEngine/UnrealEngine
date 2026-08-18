@@ -97,15 +97,14 @@ void FMeshAutoUVImpl::GenerateUVs(FMeshDescription& InOutMesh, const IGeometryPr
 		// meaningless in the newly packed layout. Give them the UVs of the coincident triangle that
 		// was kept, or collapse them to a single point so they cannot bleed over other charts when
 		// the mesh is rasterized in UV space.
-		int32 NumSkippedTriangles = 0;
+		int32 NumRecoveredTriangles = 0;
+		int32 NumCollapsedTriangles = 0;
 		for (const FTriangleID TriangleID : InOutMesh.Triangles().GetElementIDs())
 		{
 			if (AssignedTriangles.Contains(TriangleID))
 			{
 				continue;
 			}
-
-			NumSkippedTriangles++;
 
 			TArrayView<const FVertexID> TriangleVertices = InOutMesh.GetTriangleVertices(TriangleID);
 
@@ -126,6 +125,8 @@ void FMeshAutoUVImpl::GenerateUVs(FMeshDescription& InOutMesh, const IGeometryPr
 
 			if (CoincidentTriangleID != INDEX_NONE)
 			{
+				NumRecoveredTriangles++;
+
 				TArrayView<const FVertexID> CoincidentVertices = InOutMesh.GetTriangleVertices(CoincidentTriangleID);
 				TArrayView<const FVertexInstanceID> CoincidentInstances = InOutMesh.GetTriangleVertexInstances(CoincidentTriangleID);
 				for (int32 Corner = 0; Corner < 3; ++Corner)
@@ -142,6 +143,8 @@ void FMeshAutoUVImpl::GenerateUVs(FMeshDescription& InOutMesh, const IGeometryPr
 			}
 			else
 			{
+				NumCollapsedTriangles++;
+
 				// No coincident triangle to borrow from: sample a UV from any assigned triangle
 				// sharing one of our vertices so the collapsed triangle still points at a valid chart.
 				FVector2f FallbackUV = FVector2f::ZeroVector;
@@ -178,10 +181,8 @@ void FMeshAutoUVImpl::GenerateUVs(FMeshDescription& InOutMesh, const IGeometryPr
 			}
 		}
 
-		if (NumSkippedTriangles > 0)
-		{
-			UE_LOGF(LogMeshAutoUV, Warning, "GenerateUVs: %d triangle(s) were not processed by UV generation (coincident duplicates or degenerates) and were assigned UVs from coincident or neighboring triangles.", NumSkippedTriangles);
-		}
+		UE_CLOGF(NumRecoveredTriangles > 0, LogMeshAutoUV, Display, "GenerateUVs: %d triangle(s) were not processed by UV generation and were assigned UVs from their coincident triangle.", NumRecoveredTriangles);
+		UE_CLOGF(NumCollapsedTriangles > 0, LogMeshAutoUV, Warning, "GenerateUVs: %d triangle(s) were not processed by UV generation and had no coincident triangle to take UVs from, so they no longer occupy valid UV space. Clean up the source geometry to resolve this.", NumCollapsedTriangles);
 
 		ResultsOut.ResultCode = IGeometryProcessing_MeshAutoUV::EResultCode::Success;
 	}
