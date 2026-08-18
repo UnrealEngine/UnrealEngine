@@ -24,7 +24,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	~UAmbientLightingVolumeComponent();
 
 	/** Shape of the ambient lighting volume. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rendering")
 	UAmbientLightingVolumeComponentShape VolumeShape = UAmbientLightingVolumeComponentShape::Box;
 
 	/** The distance over which the volume's influence transitions from full to zero. Does not apply to spherical runtime reflection captures. */
@@ -32,7 +32,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	float SoftTransitionDistance = 50.0f;
 
 	/** Whether to appply a tint to the skylighting contribution of this volume. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sky Lighting Tint")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint")
 	bool bUseSkyLightingTint = true;
 
 	/** Tint applied to the sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
@@ -45,7 +45,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	 * With r.AmbientLightingVolume.TintBlendMode 1, priority additionally decides which single volume tints an overlapped location.
 	 * In that mode volumes sharing a priority are resolved by distance to the view, so give overlapping volumes distinct priorities for a stable result.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
 
 	/** Whether to create a runtime reflection capture corresponding to this volume. */
@@ -165,6 +165,15 @@ private:
 	 * on whether a proxy currently exists.
 	 */
 	void ApplySkyLightingTintEnabledChange();
+
+#if WITH_EDITOR
+	/**
+	 * Requests a re-render of this volume's runtime reflection capture after an edit, so its content tracks the volume's
+	 * parameters and transform. Editor (non-game) worlds only -- in PIE and in game, refreshes are driven explicitly by
+	 * RefreshCapture().
+	 */
+	void RequestEditorRecapture();
+#endif // WITH_EDITOR
 
 	/** Last frame this runtime reflection capture was rendered. */
 	uint32 RuntimeLastRenderedFrame = 0;

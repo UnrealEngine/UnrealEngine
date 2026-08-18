@@ -47,6 +47,26 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeAllowSkylightTint(
 	})
 );
 
+static void RefreshAllAmbientLightingVolumeCaptures()
+{
+	for (TObjectIterator<UAmbientLightingVolumeComponent> It; It; ++It)
+	{
+		UAmbientLightingVolumeComponent* Component = *It;
+
+		// Skipping tint-only volumes keeps RefreshCapture from warning about a refresh it has nothing to service.
+		if (Component->bUseRuntimeReflectionCapture && !Component->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			Component->RefreshCapture();
+		}
+	}
+}
+
+static FAutoConsoleCommand RefreshAllAmbientLightingVolumeCapturesCmd(
+	TEXT("r.ReflectionCapture.Runtime.RefreshAll"),
+	TEXT("Requests a re-render of every runtime reflection capture.  Useful with r.ReflectionCapture.Runtime.Mode 1 or 2, where captures otherwise render only once unless edited."),
+	FConsoleCommandDelegate::CreateStatic(&RefreshAllAmbientLightingVolumeCaptures)
+);
+
 UAmbientLightingVolumeComponent::UAmbientLightingVolumeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, SceneProxy(nullptr)
@@ -106,6 +126,11 @@ void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
 	if (SceneProxy && GetWorld() && GetWorld()->Scene)
 	{
 		GetWorld()->Scene->UpdateAmbientLightingVolumeTransform(SceneProxy, GetComponentTransform().ToMatrixWithScale());
+
+#if WITH_EDITOR
+		// Moving the volume changes what its runtime capture should see, and the proxy transform update alone won't re-render it.
+		RequestEditorRecapture();
+#endif // WITH_EDITOR
 	}
 }
 
@@ -114,6 +139,12 @@ void UAmbientLightingVolumeComponent::SendRenderDataCommand()
 	if (SceneProxy && GetWorld() && GetWorld()->Scene)
 	{
 		GetWorld()->Scene->UpdateAmbientLightingVolumeData(SceneProxy, FAmbientLightingVolumeRenderData::FromComponent(*this));
+
+#if WITH_EDITOR
+		// Tint is applied while the capture's cube faces are rendered, so it feeds back into the captured content, as do
+		// the shape and transition parameters that decide where this volume applies.
+		RequestEditorRecapture();
+#endif // WITH_EDITOR
 	}
 }
 
@@ -292,11 +323,29 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, PostProcessMaterial))
 	{
 		// Read off the component on the game thread when the runtime capture is dispatched, never mirrored onto the proxy, so
-		// these need no render-state work at all -- they take effect on the volume's next capture.
+		// nothing needs to be sent - we only need the volume to capture again.
+		RequestEditorRecapture();
 	}
 	else
 	{
 		MarkRenderStateDirty();
+	}
+}
+
+void UAmbientLightingVolumeComponent::RequestEditorRecapture()
+{
+	if (!bUseRuntimeReflectionCapture)
+	{
+		return;
+	}
+
+	// Game worlds, PIE included, drive their own refreshes through RefreshCapture(), so only editor worlds recapture on edit.
+	const UWorld* World = GetWorld();
+	if (World && !World->IsGameWorld())
+	{
+		// Plain refresh: a fast render would hitch the editor with all six faces in one frame, and a cross-fade would only
+		// smear the old content over an edit the user is watching for.
+		RefreshCapture();
 	}
 }
 

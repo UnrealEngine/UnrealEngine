@@ -176,10 +176,13 @@ static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeTranslucency(
 
 static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeMode(
 	TEXT("r.ReflectionCapture.Runtime.Mode"),
-	1,
-	TEXT("Controls the runtime reflection capture update mode (ignored in editor, only active in PIE/runtime).\n")
-	TEXT("0: Continuous - captures update indefinitely, nearest to camera first.\n")
-	TEXT("1: Once - each runtime capture renders once (default).  Can optionally use RefreshCapture() blueprint function to re-trigger.\n")
+	2,
+	TEXT("Controls whether runtime reflection captures should capture continuously or just once.\n")
+	TEXT("0: Continuous everywhere\n")
+	TEXT("1: Continuous in the editor, once in game\n")
+	TEXT("2: Once everywhere (default)\n")
+	TEXT("Where captures aren't continuous they can still be re-triggered with the RefreshCapture() blueprint function, with\n")
+	TEXT("r.ReflectionCapture.Runtime.RefreshAll, or in the editor by editing the volume.")
 );
 
 static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeBudget(
@@ -1219,9 +1222,10 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 			ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
 		}
 
-		// In non-editor scenes, use distance-based priority and respect the runtime capture mode CVar.
-		// Editor scenes always use frame-age priority.
-		const int32 RuntimeCaptureMode = bIsEditorScene ? 0 : CVarReflectionCaptureRuntimeMode.GetValueOnGameThread();
+		// In non-editor scenes, use distance-based priority.  Editor scenes always use frame-age priority.
+		// Mode 0 refreshes captures continuously everywhere, mode 1 only in editor scenes, mode 2 nowhere.
+		const int32 RuntimeCaptureMode = CVarReflectionCaptureRuntimeMode.GetValueOnGameThread();
+		const bool bRefreshContinuously = (RuntimeCaptureMode <= 0) || (RuntimeCaptureMode == 1 && bIsEditorScene);
 
 		// Get camera position for distance-based priority.
 		FVector CameraLocation = FVector::ZeroVector;
@@ -1504,8 +1508,8 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 			}
 			else
 			{
-				// In "once" mode, skip captures that have already been rendered.
-				if (RuntimeCaptureMode == 1 && Capture->RuntimeLastRenderedFrame != 0)
+				// Outside continuous mode, skip captures that have already been rendered.
+				if (!bRefreshContinuously && Capture->RuntimeLastRenderedFrame != 0)
 				{
 					continue;
 				}
