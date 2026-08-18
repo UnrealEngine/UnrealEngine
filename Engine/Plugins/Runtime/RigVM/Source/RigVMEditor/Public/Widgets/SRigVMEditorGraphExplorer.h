@@ -190,6 +190,8 @@ private:
 	bool CanPasteVariable() const;
 	void OnPasteLocalVariable();
 	bool CanPasteLocalVariable() const;
+	FString GetElementCopyText(const FRigVMExplorerElementKey& InKey) const;
+	void PasteLocalVariableFromText(const FString& InText);
 
 
 
