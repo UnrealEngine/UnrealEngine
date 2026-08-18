@@ -170,7 +170,6 @@ static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 
 namespace UE::Sequencer
 {
-
 	bool IteratePathToObject(UObject* CurrentObject, TFunctionRef<void(UObject*, const IObjectSchema&)> InCallback)
 	{
 		static ISequencerModule& Module = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
@@ -3606,14 +3605,35 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	UObject* Context = Sequencer ? Sequencer->GetPlaybackContext() : nullptr;
 
 	FGuid ParentID;
+	int32 StartObjectIndex = 0;
+	bool bUsingParentBinding = false;
 
-	for (int32 Index = 0; Index < ObjectsToPossess.Num(); ++Index)
+	if (InParams.ParentBindingGuid.IsValid() && ObjectsToPossess.Num() > 0)
+	{
+		const bool bParentBindingExists =
+			OwnerMovieScene->FindPossessable(InParams.ParentBindingGuid) != nullptr ||
+			OwnerMovieScene->FindSpawnable(InParams.ParentBindingGuid) != nullptr;
+
+		if (bParentBindingExists)
+		{
+			ParentID = InParams.ParentBindingGuid;
+			StartObjectIndex = ObjectsToPossess.Num() - 1;
+			bUsingParentBinding = true;
+
+			if (bParentContextsAreSignificant && StartObjectIndex > 0)
+			{
+				Context = ObjectsToPossess[StartObjectIndex - 1].Key;
+			}
+		}
+	}
+
+	for (int32 Index = StartObjectIndex; Index < ObjectsToPossess.Num(); ++Index)
 	{
 		UObject*             CurrentObject = ObjectsToPossess[Index].Key;
 		const IObjectSchema* Schema        = ObjectsToPossess[Index].Value;
 
 		// If we're not purposefully replacing a binding, then check to see if we already have one, and use that
-		if (Sequencer && !InParams.ReplacementGuid.IsValid() && CurrentObject)
+		if (Sequencer && !bUsingParentBinding && !InParams.ReplacementGuid.IsValid() && CurrentObject)
 		{
 			FGuid    ObjectGuid = Sequencer->FindCachedObjectId(*CurrentObject, Sequencer->GetFocusedTemplateID());
 

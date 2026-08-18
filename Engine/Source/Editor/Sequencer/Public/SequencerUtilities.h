@@ -83,6 +83,8 @@ struct FCreateBindingParams
 	TObjectPtr<UActorFactory> ActorFactory = nullptr;
 	/* Whether to set up default tracks and child components for a new binding. May be set false for example by a copy/paste which won't want that.*/
 	bool bSetupDefaults = true;
+	/* Optional parent binding to attach a newly created leaf binding beneath. */
+	FGuid ParentBindingGuid;
 };
 
 SEQUENCER_API bool GetPathToObject(UObject* InObject, TArray<UObject*>& OutObjectPath);
