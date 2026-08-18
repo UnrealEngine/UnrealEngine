@@ -608,7 +608,37 @@ int wmain(int argc, wchar_t* argv[])
 					return 6;
 				CloseHandle(pi.hProcess);
 			}
-			wprintf(L"%s\n", str);
+			if (wcscmp(str, L"interleaved") == 0)
+			{
+				DWORD written;
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "out", 3, &written, nullptr))
+					return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_ERROR_HANDLE), "err\n", 4, &written, nullptr))
+					return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "put\n", 4, &written, nullptr))
+					return GetLastError();
+			}
+			else if (wcscmp(str, L"unterminated") == 0)
+			{
+				DWORD written;
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "unterminated", 12, &written, nullptr))
+					return GetLastError();
+			}
+			else if (wcscmp(str, L"wide") == 0)
+			{
+				const wchar_t text[] = L"wide text\n";
+				const unsigned char* bytes = (const unsigned char*)text;
+				DWORD byteCount = DWORD(sizeof(text) - sizeof(wchar_t));
+				DWORD written;
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), bytes, 4, &written, nullptr))
+					return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), bytes + 4, 3, &written, nullptr))
+					return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), bytes + 7, byteCount - 7, &written, nullptr))
+					return GetLastError();
+			}
+			else
+				wprintf(L"%s\n", str);
 		}
 		else if (wcsncmp(arg, L"-virtualFile", 12) == 0)
 		{

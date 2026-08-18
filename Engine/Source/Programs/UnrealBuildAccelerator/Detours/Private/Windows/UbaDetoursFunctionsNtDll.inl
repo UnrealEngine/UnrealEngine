@@ -2060,7 +2060,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (closeId)
 		{
-			UBA_ASSERTF(res != STATUS_SHARING_VIOLATION, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %lu CreateOptions: %lu DesiredAccess: %lu). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res).data);
+			UBA_ASSERTF(res != STATUS_SHARING_VIOLATION, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %lu CreateOptions: %lu DesiredAccess: %lu). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res));
 			info.lastDesiredAccess = lastDesiredAccess;
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false, StringKeyZero);
 		}
@@ -2240,8 +2240,115 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 thread_local bool t_ntWriteFileCalled;
 #endif
 
-StringBuffer<32 * 1024> g_stdFile;
+StringBuffer<32 * 1024> g_stdFile[2];
 ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
+enum StdFileEncoding : u8 { StdFileEncoding_Unknown, StdFileEncoding_Utf16Le };
+StdFileEncoding g_stdFileEncoding[2];
+u8 g_stdFilePendingByte[2];
+bool g_stdFileHasPendingByte[2];
+
+void FlushStdFile(StringBufferBase& stdFile, bool isError)
+{
+	Rpc_WriteLog(stdFile.data, stdFile.count, false, isError);
+	stdFile.Clear();
+}
+
+template<typename CharType>
+void AppendStdFile(StringBufferBase& stdFile, const CharType* str, u32 charCount, bool isError)
+{
+	while (charCount)
+	{
+		u32 capacityLeft = stdFile.capacity - stdFile.count - 1;
+		if (!capacityLeft)
+		{
+			FlushStdFile(stdFile, isError);
+			capacityLeft = stdFile.capacity - 1;
+		}
+
+		u32 appendCount = Min(charCount, capacityLeft);
+		stdFile.Append(str, appendCount);
+		str += appendCount;
+		charCount -= appendCount;
+	}
+}
+
+template<typename CharType>
+void WriteStdFileChars(StringBufferBase& stdFile, const CharType* str, u32 charCount, bool isError)
+{
+	u32 start = 0;
+	for (u32 i = 0; i != charCount; ++i)
+	{
+		if (str[i] != '\n')
+			continue;
+
+		AppendStdFile(stdFile, str + start, i - start, isError);
+		if (stdFile.count && stdFile[stdFile.count - 1] == '\r')
+			stdFile.Resize(stdFile.count - 1);
+		FlushStdFile(stdFile, isError);
+		start = i + 1;
+	}
+	if (u32 left = charCount - start)
+		AppendStdFile(stdFile, str + start, left, isError);
+}
+
+bool IsLikelyUtf16Le(const u8* str, u32 byteCount)
+{
+	if (byteCount < sizeof(wchar_t) || byteCount % sizeof(wchar_t))
+		return false;
+	if (str[0] == 0xff && str[1] == 0xfe)
+		return true;
+
+	u32 charCount = byteCount / sizeof(wchar_t);
+	u32 highByteZeroCount = 0;
+	u32 lowByteZeroCount = 0;
+	for (u32 i = 0; i != byteCount; i += sizeof(wchar_t))
+	{
+		highByteZeroCount += str[i + 1] == 0;
+		lowByteZeroCount += str[i] == 0;
+		if ((str[i] == '\r' || str[i] == '\n') && str[i + 1] == 0)
+			return true;
+	}
+	return highByteZeroCount >= (charCount + 1) / 2 && highByteZeroCount > lowByteZeroCount;
+}
+
+void WriteStdFileUtf16Le(StringBufferBase& stdFile, const u8* str, u32 byteCount, bool isError, u32 streamIndex)
+{
+	tchar converted[1024];
+	u32 convertedCount = 0;
+	auto append = [&](tchar c)
+		{
+			if (c == 0xfeff)
+				return;
+			converted[convertedCount++] = c;
+			if (convertedCount == sizeof_array(converted))
+			{
+				WriteStdFileChars(stdFile, converted, convertedCount, isError);
+				convertedCount = 0;
+			}
+		};
+
+	if (g_stdFileHasPendingByte[streamIndex] && byteCount)
+	{
+		append(tchar(g_stdFilePendingByte[streamIndex] | (u16(str[0]) << 8)));
+		g_stdFileHasPendingByte[streamIndex] = false;
+		++str;
+		--byteCount;
+	}
+
+	while (byteCount >= sizeof(wchar_t))
+	{
+		append(tchar(u16(str[0]) | (u16(str[1]) << 8)));
+		str += sizeof(wchar_t);
+		byteCount -= sizeof(wchar_t);
+	}
+	if (byteCount)
+	{
+		g_stdFilePendingByte[streamIndex] = str[0];
+		g_stdFileHasPendingByte[streamIndex] = true;
+	}
+	if (convertedCount)
+		WriteStdFileChars(stdFile, converted, convertedCount, isError);
+}
 
 void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
 {
@@ -2249,26 +2356,30 @@ void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
 		return;
 
 	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
-	u32 start = 0;
-	u32 i = 0;
-	auto bufferStr = (const char*)lpBuffer;
-	while (i != nNumberOfBytesToWrite)
+	u32 streamIndex = isError ? 0 : 1;
+	auto& stdFile = g_stdFile[streamIndex];
+	auto bytes = (const u8*)lpBuffer;
+	if (g_stdFileEncoding[streamIndex] == StdFileEncoding_Utf16Le || IsLikelyUtf16Le(bytes, nNumberOfBytesToWrite))
 	{
-		if (bufferStr[i] == '\n')
+		if (g_stdFileEncoding[streamIndex] == StdFileEncoding_Unknown)
 		{
-			int len = i - start;
-			if (len > 0 && bufferStr[i - 1] == '\r')
-				--len;
-			if (len)
-				g_stdFile.Appendf(L"%.*hs", len, bufferStr + start);
-			Rpc_WriteLog(g_stdFile.data, g_stdFile.count, false, isError);
-			g_stdFile.Clear();
-			start = i + 1;
+			if (!stdFile.IsEmpty())
+				FlushStdFile(stdFile, isError);
+			g_stdFileEncoding[streamIndex] = StdFileEncoding_Utf16Le;
 		}
-		++i;
+		WriteStdFileUtf16Le(stdFile, bytes, nNumberOfBytesToWrite, isError, streamIndex);
 	}
-	if (u32 left = nNumberOfBytesToWrite - start)
-		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
+	else
+		WriteStdFileChars(stdFile, (const char*)lpBuffer, nNumberOfBytesToWrite, isError);
+}
+
+void FlushStdFiles()
+{
+	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
+	if (!g_stdFile[1].IsEmpty())
+		FlushStdFile(g_stdFile[1], false);
+	if (!g_stdFile[0].IsEmpty())
+		FlushStdFile(g_stdFile[0], true);
 }
 
 int WriteFileAccessViolation(PEXCEPTION_POINTERS ep)

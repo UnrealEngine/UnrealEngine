@@ -12,7 +12,13 @@ namespace uba
 {
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
 
-	bool TestStdOut(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote, const tchar* app = nullptr, const tchar* arg = nullptr, const tchar* expectedOut = nullptr)
+	struct ExpectedStdOutLine
+	{
+		const tchar* text;
+		LogEntryType type;
+	};
+
+	bool TestStdOut(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote, const tchar* app = nullptr, const tchar* arg = nullptr, const ExpectedStdOutLine* expectedLines = nullptr, u32 expectedLineCount = 0)
 	{
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcp networkBackend(logWriter);
@@ -51,10 +57,12 @@ namespace uba
 			GetTestAppPath(logger, testApp);
 			app = testApp.data;
 		}
+		ExpectedStdOutLine defaultExpectedLine{ TC("rootprocess"), LogEntryType_Info };
 		if (!arg)
 		{
 			arg = TC("-stdout=rootprocess");
-			expectedOut = TC("rootprocess");
+			expectedLines = &defaultExpectedLine;
+			expectedLineCount = 1;
 		}
 
 		ProcessStartInfo pi;
@@ -74,8 +82,12 @@ namespace uba
 		sessionServer.WaitOnAllTasks();
 
 		auto& logLines = ph.GetLogLines();
-		CHECK_TRUEF(!(logLines.size() != 1), TC("Application %s produced %u log line(s) but expected 1"), app, u32(logLines.size()));
-		CHECK_TRUEF(Equals(logLines[0].text.c_str(), expectedOut), TC("Application %s produced non-matching log line: %s"), app, logLines[0].text.c_str());
+		CHECK_TRUEF(logLines.size() == expectedLineCount, TC("Application %s produced %u log line(s) but expected %u"), app, u32(logLines.size()), expectedLineCount);
+		for (u32 i = 0; i != expectedLineCount; ++i)
+		{
+			CHECK_TRUEF(Equals(logLines[i].text.c_str(), expectedLines[i].text), TC("Application %s produced non-matching log line %u: %s"), app, i, logLines[i].text.c_str());
+			CHECK_TRUEF(logLines[i].type == expectedLines[i].type, TC("Application %s produced log line %u with type %u but expected %u"), app, i, u32(logLines[i].type), u32(expectedLines[i].type));
+		}
 
 		return true;
 	}
@@ -96,6 +108,29 @@ namespace uba
 		args.Append(TCV("/c \""));
 		GetTestAppPath(logger, args);
 		args.Append(TCV(" -stdout=foo\""));
-		return TestStdOut(logger, testRootDir, false, TC("c:\\windows\\system32\\cmd.exe"), args.data, TC("foo"));
+		ExpectedStdOutLine expectedLines[] = { { TC("foo"), LogEntryType_Info } };
+		return TestStdOut(logger, testRootDir, false, TC("c:\\windows\\system32\\cmd.exe"), args.data, expectedLines, sizeof_array(expectedLines));
+	}
+
+	UBA_TEST_IF(StdOut, InterleavedStreams, IsWindows)
+	{
+		ExpectedStdOutLine expectedLines[] =
+		{
+			{ TC("err"), LogEntryType_Error },
+			{ TC("output"), LogEntryType_Info },
+		};
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=interleaved"), expectedLines, sizeof_array(expectedLines));
+	}
+
+	UBA_TEST_IF(StdOut, Unterminated, IsWindows)
+	{
+		ExpectedStdOutLine expectedLines[] = { { TC("unterminated"), LogEntryType_Info } };
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=unterminated"), expectedLines, sizeof_array(expectedLines));
+	}
+
+	UBA_TEST_IF(StdOut, Wide, IsWindows)
+	{
+		ExpectedStdOutLine expectedLines[] = { { TC("wide text"), LogEntryType_Info } };
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=wide"), expectedLines, sizeof_array(expectedLines));
 	}
 }

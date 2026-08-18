@@ -653,6 +653,7 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	if (g_exitMessageSent)
 		return;
 	g_exitMessageSent = true;
+	FlushStdFiles();
 
 	PROCESS_MEMORY_COUNTERS_EX pmc;
 	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
