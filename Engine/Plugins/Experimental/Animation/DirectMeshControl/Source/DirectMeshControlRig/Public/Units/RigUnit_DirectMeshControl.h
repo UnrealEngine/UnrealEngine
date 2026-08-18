@@ -29,6 +29,10 @@ struct FRigUnit_SetupShapeLibraryFromLayer : public FRigUnit_DynamicHierarchyBas
 	UPROPERTY(meta = (Input))
 	FName LayerName;
 	
+	/* Sub-component name to extract the data from */
+	UPROPERTY(meta = (Input))
+	FName SubComponent;
+	
 	/* The extracted groups */
 	UPROPERTY(meta = (Output))
 	TArray<FName> GroupNames;
