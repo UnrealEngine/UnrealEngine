@@ -30,6 +30,12 @@ namespace Chaos::VisualDebugger::Cvars
 		TEXT("p.Chaos.VD.Tool.PlayAllPreviousFrameSteps"),
 		bPlayAllPreviousFrameSteps,
 		TEXT("If true, each time we get playback a solver frame in a specific stage, we will play all the previous steps from that frame in sequence to ensure we have the correct visualization for what happened in that frame."));
+
+	static bool bForceEnableFakeNetworkTickSync = false;
+	static FAutoConsoleVariableRef CVarChaosVDForceEnableFakeNetworkTickSync(
+		TEXT("p.Chaos.VD.ForceEnableFakeNetworkTickSync"),
+		bForceEnableFakeNetworkTickSync,
+		TEXT("Temporary workaround to Chaos Visual Debugger locking the timeline when syncing client server timelines from remote servers. This bypasses a bug where network tick data is not properly detected which causes synchronization to fail."));
 }
 
 bool FChaosVDTrackInfo::operator==(const FChaosVDTrackInfo& Other) const
@@ -1423,7 +1429,7 @@ bool FChaosVDPlaybackController::IsCompatibleWithSyncMode(const TSharedRef<const
 			{
 				return false;
 			}
-			return InTrackRef->bHasNetworkSyncData;
+			return Chaos::VisualDebugger::Cvars::bForceEnableFakeNetworkTickSync || InTrackRef->bHasNetworkSyncData;
 		}
 		case EChaosVDSyncTimelinesMode::Manual:
 			return true;

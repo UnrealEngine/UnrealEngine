@@ -6,6 +6,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDRecording)
 
+namespace Chaos::VisualDebugger::Cvars
+{
+	bool bForceAddCVDSolverFrames = false;
+	FAutoConsoleVariableRef CVarForceAddCVDSolverFrames(TEXT("p.Chaos.VD.ForceAddCVDSolverFrames"), bForceAddCVDSolverFrames, TEXT("Bypasses Chaos Visual Debugger's check that frame cycle intervals overlap for multi file recordings. Intended as a temporary bypass for deployed server/client recordings."));
+}
+
 FName FChaosVDCustomUserDataHandle::GetTypeName() const
 {
 	const UStruct* Struct = DataStruct->GetStruct();

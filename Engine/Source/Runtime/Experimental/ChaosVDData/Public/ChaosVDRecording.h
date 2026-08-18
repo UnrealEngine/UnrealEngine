@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
+#include "HAL/IConsoleManager.h"
 #include "Chaos/Core.h"
 #include "Containers/UnrealString.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
@@ -23,6 +24,12 @@
 #include "ChaosVDRecording.generated.h"
 
 #define UE_API CHAOSVDDATA_API
+
+namespace Chaos::VisualDebugger::Cvars
+{
+	extern CHAOSVDDATA_API bool bForceAddCVDSolverFrames;
+	extern CHAOSVDDATA_API FAutoConsoleVariableRef CVarForceAddCVDSolverFrames;
+}
 
 namespace Chaos::VisualDebugger
 {
@@ -813,6 +820,12 @@ void FChaosVDRecording::GetAvailableSolverIDsAtGameFrame_AssumesLocked(const FCh
 	{
 		if (SolverFramesWithIDPair.Value.IsEmpty())
 		{
+			continue;
+		}
+
+		if (Chaos::VisualDebugger::Cvars::bForceAddCVDSolverFrames)
+		{
+			OutSolversID.Add(SolverFramesWithIDPair.Key);
 			continue;
 		}
 
