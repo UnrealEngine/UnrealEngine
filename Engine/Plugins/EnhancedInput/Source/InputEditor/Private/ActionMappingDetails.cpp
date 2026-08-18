@@ -608,12 +608,9 @@ void FActionMappingsNodeBuilderEx::OnActionMappingActionChanged(const FAssetData
 		// small toast up to tell them about it if we can
 		{
 			bool bHasExistingAction = false;
-				
-			for (int32 Index = 0; Index < MappingSet.Mappings.Num(); ++Index)
+			for (const ActionMappingDetails::FMappingSet& Set : GroupedMappings)
 			{
-				const UObject* Action;
-				MappingSet.Mappings[Index]->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Action))->GetValue(Action);
-				if (Action == SelectedAction)
+				if (Set.SharedAction == SelectedAction)
 				{
 					bHasExistingAction = true;
 					break;
