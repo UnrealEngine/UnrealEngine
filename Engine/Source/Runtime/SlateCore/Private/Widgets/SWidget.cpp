@@ -908,7 +908,11 @@ void SWidget::UpdateFastPathVisibility(FSlateInvalidationWidgetVisibility Parent
 		HittestGridToRemoveFrom->RemoveWidget(this);
 	}
 
-	PersistentState.CachedElementHandle.ClearCachedElements();
+	// Clearing the cached elements of a widget that is still visible would make it blink for one frame
+	if (!NewVisibility.IsVisible())
+	{
+		PersistentState.CachedElementHandle.ClearCachedElements();
+	}
 
 	// Loop through children
 	GetAllChildren()->ForEachWidget([NewVisibility, HittestGridToRemoveFrom](SWidget& Child)
@@ -1802,7 +1806,7 @@ void SWidget::ArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildr
 	{
 		// Update the Widgets visibility before getting the ArrangeChildren
 		//const-casting for TSlateAttribute has the same behavior as previously with TAttribute. The const was hidden from the user.
-		FSlateAttributeMetaData::UpdateChildrenOnlyVisibilityAttributes(const_cast<SWidget&>(*this), FSlateAttributeMetaData::EInvalidationPermission::DelayInvalidation, false);
+		FSlateAttributeMetaData::UpdateChildrenOnlyVisibilityAttributes(const_cast<SWidget&>(*this), FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation, false);
 	}
 
 	OnArrangeChildren(AllottedGeometry, ArrangedChildren);

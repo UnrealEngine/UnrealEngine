@@ -358,9 +358,6 @@ void FSlateAttributeMetaData::InvalidateWidget(SWidget& OwningWidget, const FSla
 		{
 			Reason = UE::Private::InvalidateForMember(OwningWidget, Attribute, Reason);
 		}
-
-		Reason |= AttributeMetaData->CachedInvalidationReason;
-		AttributeMetaData->CachedInvalidationReason = EInvalidateWidgetReason::None;
 	}
 	else if (AttributeType == ESlateAttributeType::Member)
 	{
@@ -406,9 +403,6 @@ void FSlateAttributeMetaData::InvalidateWidget(ISlateAttributeContainer& OwningC
 		{
 			Reason = UE::Private::InvalidateForContained(OwningContainer, Widget, Attribute, Reason);
 		}
-
-		Reason |= AttributeMetaData->CachedInvalidationReason;
-		AttributeMetaData->CachedInvalidationReason = EInvalidateWidgetReason::None;
 	}
 	else
 	{
@@ -481,22 +475,10 @@ void FSlateAttributeMetaData::UpdateChildrenOnlyVisibilityAttributes(SWidget& Ow
 }
 
 
-void FSlateAttributeMetaData::ApplyDelayedInvalidation(SWidget& OwningWidget)
-{
-	if (FSlateAttributeMetaData* AttributeMetaData = FSlateAttributeMetaData::FindMetaData(OwningWidget))
-	{
-		if (AttributeMetaData->CachedInvalidationReason != EInvalidateWidgetReason::None)
-		{
-			OwningWidget.Invalidate(AttributeMetaData->CachedInvalidationReason);
-		}
-	}
-}
-
-
 void FSlateAttributeMetaData::UpdateAttributesImpl(SWidget& OwningWidget, EInvalidationPermission InvalidationStyle, int32 StartIndex, int32 IndexNum)
 {
-	bool bInvalidateIfNeeded = (InvalidationStyle == EInvalidationPermission::AllowInvalidation) || (InvalidationStyle == EInvalidationPermission::AllowInvalidationIfConstructed && OwningWidget.IsConstructed());
-	bool bAllowInvalidation = bInvalidateIfNeeded || InvalidationStyle == EInvalidationPermission::DelayInvalidation;
+	const bool bInvalidateIfNeeded = (InvalidationStyle == EInvalidationPermission::AllowInvalidation)
+		|| (InvalidationStyle == EInvalidationPermission::AllowInvalidationIfConstructed && OwningWidget.IsConstructed());
 	EInvalidateWidgetReason InvalidationReason = EInvalidateWidgetReason::None;
 	for (int32 Index = StartIndex; Index < IndexNum; ++Index)
 	{
@@ -508,12 +490,12 @@ void FSlateAttributeMetaData::UpdateAttributesImpl(SWidget& OwningWidget, EInval
 			if (GetterItem.CachedAttributeDescriptor)
 			{
 				GetterItem.CachedAttributeDescriptor->ExecuteOnValueChangedIfBound(OwningWidget);
-				if (bAllowInvalidation)
+				if (bInvalidateIfNeeded)
 				{
 					InvalidationReason |= GetterItem.CachedAttributeDescriptor->GetInvalidationReason(OwningWidget);
 				}
 			}
-			else if (bAllowInvalidation)
+			else if (bInvalidateIfNeeded)
 			{
 				InvalidationReason |= Result.InvalidationReason;
 			}
@@ -526,16 +508,7 @@ void FSlateAttributeMetaData::UpdateAttributesImpl(SWidget& OwningWidget, EInval
 
 	if (bInvalidateIfNeeded)
 	{
-		OwningWidget.Invalidate(InvalidationReason | CachedInvalidationReason);
-		CachedInvalidationReason = EInvalidateWidgetReason::None;
-	}
-	else if (InvalidationStyle == EInvalidationPermission::DelayInvalidation)
-	{
-		CachedInvalidationReason |= InvalidationReason;
-	}
-	else if (InvalidationStyle == EInvalidationPermission::DenyAndClearDelayedInvalidation)
-	{
-		CachedInvalidationReason = EInvalidateWidgetReason::None;
+		OwningWidget.Invalidate(InvalidationReason);
 	}
 }
 
@@ -562,8 +535,7 @@ void FSlateAttributeMetaData::UpdateAttribute(SWidget& OwningWidget, FSlateAttri
 #if WITH_SLATE_DEBUGGING
 				ensureAlwaysMsgf(FSlateAttributeBase::IsInvalidateWidgetReasonSupported(InvalidationReason), TEXT("%s is not an EInvalidateWidgetReason supported by SlateAttribute."), *LexToString(InvalidationReason));
 #endif
-				OwningWidget.Invalidate(InvalidationReason | AttributeMetaData->CachedInvalidationReason);
-				AttributeMetaData->CachedInvalidationReason = EInvalidateWidgetReason::None;
+				OwningWidget.Invalidate(InvalidationReason);
 			}
 		}
 	}

@@ -1103,50 +1103,34 @@ void FSlateInvalidationRoot::ProcessAttributeUpdate()
 	{
 		FSlateInvalidationWidgetList::InvalidationWidgetType& InvalidationWidget = (*FastWidgetPathList)[AttributeItt.GetCurrentIndex()];
 		SWidget* WidgetPtr = InvalidationWidget.GetWidget();
-		if (ensureAlways(WidgetPtr))
+		// if the widget parent is not collapsed, then update its visible state
+		if (ensureAlways(WidgetPtr) && !InvalidationWidget.Visibility.IsCollapseIndirectly())
 		{
-			if (!InvalidationWidget.Visibility.IsCollapseIndirectly())
+			FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*WidgetPtr, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
+			if (!InvalidationWidget.Visibility.IsCollapsed())
 			{
-				// if my parent is not collapse, then update my visible state
-				FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*WidgetPtr, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
-				if (!InvalidationWidget.Visibility.IsCollapsed())
-				{
 #if UE_SLATE_WITH_INVALIDATIONWIDGETLIST_DEBUGGING
-					ensureAlwaysMsgf(!GSlateInvalidationRootVerifySlateAttribute || InvalidationWidget.bDebug_AttributeUpdated == false, TEXT("Attribute should only be updated once per frame."));
-					InvalidationWidget.bDebug_AttributeUpdated = true;
+				ensureAlwaysMsgf(!GSlateInvalidationRootVerifySlateAttribute || InvalidationWidget.bDebug_AttributeUpdated == false, TEXT("Attribute should only be updated once per frame."));
+				InvalidationWidget.bDebug_AttributeUpdated = true;
 #endif
 
 #if WITH_SLATE_DEBUGGING
-					FSlateInvalidationWidgetVisibility PreviousVisibility = InvalidationWidget.Visibility;
-					FSlateInvalidationWidgetIndex PreviousLeafMostChildIndex = InvalidationWidget.LeafMostChildIndex;
+				FSlateInvalidationWidgetVisibility PreviousVisibility = InvalidationWidget.Visibility;
+				FSlateInvalidationWidgetIndex PreviousLeafMostChildIndex = InvalidationWidget.LeafMostChildIndex;
 #endif
 
-					FSlateAttributeMetaData::UpdateExceptVisibilityAttributes(*WidgetPtr, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
-					AttributeItt.Advance();
+				FSlateAttributeMetaData::UpdateExceptVisibilityAttributes(*WidgetPtr, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
 
 #if WITH_SLATE_DEBUGGING
-					// visibility is updated with FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes
-					ensureMsgf(PreviousVisibility == InvalidationWidget.Visibility, TEXT("The visibility of widget '%s' doesn't match the previous visibility after the attribute update."), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
-					// childorder is not support as an invalidation with attribute
-					ensureMsgf(PreviousLeafMostChildIndex == InvalidationWidget.LeafMostChildIndex, TEXT("The number of child of widget '%s' doesn't match the previous count after the attribute update."), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
+				// visibility is updated with FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes
+				ensureMsgf(PreviousVisibility == InvalidationWidget.Visibility, TEXT("The visibility of widget '%s' doesn't match the previous visibility after the attribute update."), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
+				// childorder is not support as an invalidation with attribute
+				ensureMsgf(PreviousLeafMostChildIndex == InvalidationWidget.LeafMostChildIndex, TEXT("The number of child of widget '%s' doesn't match the previous count after the attribute update."), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 #endif
-				}
-				else
-				{
-					FSlateAttributeMetaData::ApplyDelayedInvalidation(*WidgetPtr);
-					AttributeItt.Advance();
-				}
-			}
-			else
-			{
-				FSlateAttributeMetaData::ApplyDelayedInvalidation(*WidgetPtr);
-				AttributeItt.Advance();
 			}
 		}
-		else
-		{
-			AttributeItt.Advance();
-		}
+
+		AttributeItt.Advance();
 	}
 
 #if UE_SLATE_WITH_INVALIDATIONWIDGETLIST_DEBUGGING

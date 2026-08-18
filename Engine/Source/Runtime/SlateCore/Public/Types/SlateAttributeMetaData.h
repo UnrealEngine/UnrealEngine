@@ -36,12 +36,10 @@ public:
 		AllowInvalidationIfConstructed,
 		/** Invalidate the widget if it's needed. */
 		AllowInvalidation,
-		/** Cache the invalidation. On any future update, if it's needed, invalidate the widget. */
-		DelayInvalidation,
+		DelayInvalidation UE_DEPRECATED(6.0, "Invalidation is no longer delayed. Use AllowInvalidation instead.") = AllowInvalidation,
 		/** Never invalidate the widget. */
 		DenyInvalidation,
-		/** Never invalidate the widget and clear any delayed invalidation. */
-		DenyAndClearDelayedInvalidation,
+		DenyAndClearDelayedInvalidation UE_DEPRECATED(6.0, "Invalidation is no longer delayed. Use DenyInvalidation instead.") = DenyInvalidation,
 	};
 
 	/**
@@ -64,10 +62,11 @@ public:
 	 * @param InvalidationStyle if we should invalidate the widget.
 	 */
 	static SLATECORE_API void UpdateChildrenOnlyVisibilityAttributes(SWidget& OwningWidget, EInvalidationPermission InvalidationStyle, bool bRecursive);
-	/**
-	 * Apply any delayed invalidation previously delayed with EInvalidationPermission::DelayInvalidation.
-	 */
-	static SLATECORE_API void ApplyDelayedInvalidation(SWidget& OwningWidget);
+
+	UE_DEPRECATED(6.0, "ApplyDelayedInvalidation is deprecated. Invalidation is no longer delayed, so the call can be removed.")
+	static void ApplyDelayedInvalidation(SWidget& OwningWidget)
+	{
+	}
 
 public:
 	bool IsBound(const FSlateAttributeBase& Attribute) const
@@ -186,11 +185,6 @@ private:
 	static_assert(sizeof(FGetterItem) <= 32, "The size of FGetterItem is bigger than expected.");
 
 	TArray<FGetterItem, TInlineAllocator<4>> Attributes;
-	//~ There is a possibility that the widget has a CachedInvalidationReason and a parent become collapsed.
-	//~The invalidation will probably never get executed but
-	//~1. The widget is collapsed indirectly, so we do not care if it's invalidated.
-	//~2. The parent widget will clear this widget PersistentState.
-	EInvalidateWidgetReason CachedInvalidationReason = EInvalidateWidgetReason::None;
 	uint8 AffectVisibilityCounter = 0;
 };
 

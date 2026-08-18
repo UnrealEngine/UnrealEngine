@@ -103,7 +103,7 @@ bool FSlateWindowHelper::FindPathToWidget( const TArray<TSharedRef<SWindow>>& Wi
 		while (true)
 		{
 			// Update the Widgets visibility before getting the ArrangeChildren
-			FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*CurWidget.Get(), FSlateAttributeMetaData::EInvalidationPermission::DelayInvalidation);
+			FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*CurWidget.Get(), FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
 			EVisibility CurWidgetVisibility = CurWidget->GetVisibility();
 			if (OutWidgetPath.Widgets.Accepts(CurWidgetVisibility))
 			{
