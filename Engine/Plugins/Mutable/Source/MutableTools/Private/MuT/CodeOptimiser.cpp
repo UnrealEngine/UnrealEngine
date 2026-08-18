@@ -342,13 +342,12 @@ namespace UE::Mutable::Private
 					case EOpType::SC_PARAMETER:
 					case EOpType::CO_PARAMETER:
 					case EOpType::PR_PARAMETER:
-					case EOpType::IM_PARAMETER:
-					case EOpType::AC_PARAMETER:
-					case EOpType::OBJ_SKPARAMETER:
+					case EOpType::SO_PARAMETER:
 					case EOpType::MA_PARAMETER:
-					case EOpType::MI_PARAMETER:
 					case EOpType::IM_PARAMETER_FROM_MATERIAL:
 					case EOpType::IS_PARAMETER:
+					case EOpType::HO_LOAD:
+					case EOpType::SO_CONSTANT:
 						bIsConstantSubgraph = false;
 						break;
 					default:

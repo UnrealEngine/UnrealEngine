@@ -1063,6 +1063,7 @@ namespace ProgramCacheInternals
 		TOpCacheData<int32> IntegerCache;
 		TOpCacheData<float> ScalarCache;
 		TOpCacheData<TStrongObjectPtr<UObject>> StrongObjectCache;
+		TOpCacheData<TSoftObjectPtr<UObject>> SoftObjectCache;
 
 		TOpCacheData<TManagedPtr<const FInstance>> InstanceCache;
 		TOpCacheData<TManagedPtr<const String>> StringCache;
@@ -1169,6 +1170,10 @@ namespace ProgramCacheInternals
 			case EDataType::StrongObject:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->StrongObjectCache);
+			}
+			case EDataType::SoftObject:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->SoftObjectCache);
 			}
 			default:
 			{
@@ -1443,6 +1448,14 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
+	void FProgramCache::StoreSoftObject(FCacheAddress Address, const TSoftObjectPtr<UObject>& Value)
+	{
+		check(Address.Type == static_cast<uint16>(FScheduledOp::EType::Full));
+
+		bool bSuccess = GetInternals()->SoftObjectCache.SetValue(Address, Value);
+		check(bSuccess);
+	}
+
 	bool FProgramCache::GetBoolIfSet(FCacheAddress Address, bool& OutResult)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Bool);
@@ -1655,6 +1668,17 @@ namespace ProgramCacheInternals
 	}
 
 
+	TSoftObjectPtr<UObject> FProgramCache::LoadSoftObject(FCacheAddress Address)
+	{
+		check(Address.Type ==  static_cast<uint16>(FScheduledOp::EType::Full));
+
+		TSoftObjectPtr<UObject> Value;
+		GetInternals()->SoftObjectCache.GetValue(Address, Value);
+
+		return Value;
+	}
+
+
 	void FProgramCache::LoadVoid(FCacheAddress Address)
 	{
 		check(Address.Type !=  static_cast<uint16>(FScheduledOp::EType::Full));
@@ -1687,6 +1711,7 @@ namespace ProgramCacheInternals
 		GetInternals()->MatrixCache.Clear(ClearFlags);
 		
 		GetInternals()->StrongObjectCache.Clear(ClearFlags);
+		GetInternals()->SoftObjectCache.Clear(ClearFlags);
 
 		EClearFlags FullClearFlags = 
 				EClearFlags::Locked | EClearFlags::Unlocked | (ClearFlags & EClearFlags::FreeMemory);

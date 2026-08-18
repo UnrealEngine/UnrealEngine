@@ -4,6 +4,7 @@
 
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/SoftObjectPtr.h"
 #include "Animation/AnimInstance.h"
 
 #include "CustomizableObjectParameterTypeDefinitions.generated.h"

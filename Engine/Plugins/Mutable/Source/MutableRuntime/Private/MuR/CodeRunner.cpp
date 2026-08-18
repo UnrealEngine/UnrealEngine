@@ -314,16 +314,27 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
-	UE::Tasks::TTask<TStrongObjectPtr<UObject>> CodeRunner::LoadObjectAsync(uint32 Id)
+	UE::Tasks::TTask<TStrongObjectPtr<UObject>> CodeRunner::LoadObjectAsync(const TSoftObjectPtr<UObject>& SoftObject)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadObjectAsync);
 
 		if (ExternalResourceProvider)
 		{
-			return ExternalResourceProvider->GetLoadedObjectAsync(Id);
+			return ExternalResourceProvider->LoadSoftObject(SoftObject);
 		}
-		
+
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+	}
+
+
+	TSoftObjectPtr<UObject> CodeRunner::GetSoftObject(uint32 Id)
+	{
+		if (ExternalResourceProvider)
+		{
+			return ExternalResourceProvider->GetSoftObject(Id);
+		}
+
+		return TSoftObjectPtr<UObject>();
 	}
 
 	
@@ -409,6 +420,7 @@ namespace UE::Mutable::Private
             case EDataType::InstancedStruct:	StoreInstancedStruct( cat, LoadInstancedStruct(rat) ); break;
             case EDataType::LOD:				StoreLOD( cat, LoadLOD(rat) ); break;
 			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
+			case EDataType::StrongObject:	StoreStrongObject( cat, LoadStrongObject(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -469,6 +481,7 @@ namespace UE::Mutable::Private
 				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
 				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
 				case EDataType::AnimClass:			StoreAnimClass(Item, MakeManaged<FAnimClass>()); break;
+				case EDataType::StrongObject:		StoreStrongObject(Item, nullptr); break;
 				default:
 					// Not implemented
 					check(false);
@@ -559,6 +572,7 @@ namespace UE::Mutable::Private
 			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
 			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
 			case EDataType::AnimClass:			StoreAnimClass(ItemAddress, LoadAnimClass(ResultAddress)); break;
+			case EDataType::StrongObject:		StoreStrongObject(ItemAddress, LoadStrongObject(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -2930,7 +2944,7 @@ namespace UE::Mutable::Private
 			switch (Item.Stage)
 			{
 			case 0:
-				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMeshParameter, Item));
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMeshObject, Item));
 				break;
 
 			case 1:
@@ -4625,16 +4639,25 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER:
-        {
-			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-			UTexture* Image = Parameters.GetTextureValue(Args.variable, Index.Get());
+		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		{
+			FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.MaterialObject, Item));
+				break;
 
-       		TPassthroughObjectPtr<UTexture> ExternalObject(Image);
-			TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
-        		
-			StoreImage(Item, Result);
+			case 1:
+				// IssueOp only builds a load task when the material actually exposes the texture parameter,
+				// so reaching this means there is no image to produce.
+				StoreImage(Item, nullptr);
+				break;
+
+			default:
+				check(false);
+			}
+
 			break;
 		}
 
@@ -5538,19 +5561,25 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_CONVERT:
+		case EOpType::IM_TOMUTABLE:
         {
-        	FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
+        	FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
         	switch (Item.Stage)
         	{
         	case 0:
-        		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.ImageParameter, Item));
+        		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
         		break;
 
         	case 1:
         	{
-        		// This has been moved to a task. It should have been intercepted in IssueOp.
-        		check(false);
+        		// The real Mutable conversion is tasked. The Cast (aka passtrough wrapper) is not tasked, hence this check.
+        		check(Args.bAsPassthrough);
+
+        		TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+
+        		TPassthroughObjectPtr<UTexture> ExternalObject(Cast<UTexture>(Object.Get()));
+        		StoreImage(Item, FImage::CreateAsReference(ExternalObject, FImageDesc(), false));
+        		break;
         	}
 
         	default:
@@ -6450,66 +6479,79 @@ namespace UE::Mutable::Private
 
 		switch (type)
 		{
-		case EOpType::MI_PARAMETER:
+		case EOpType::MI_TOMUTABLE:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_MI_PARAMETER);
-			check(Item.Stage == 0);
+			MUTABLE_CPUPROFILER_SCOPE(RunCode_MI_TOMUTABLE);
 
-			FOperation::MaterialParameterArgs Args = Program.GetOpArgs<FOperation::MaterialParameterArgs >(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.Variable);
-
-			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.Variable, Index.Get());
-			TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
-			
-			Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
- 
-			if (MaterialInterface)
+			FOperation::FMaterialConvertArgs Args = Program.GetOpArgs<FOperation::FMaterialConvertArgs>(Item.At);
+			switch (Item.Stage)
 			{
-				// Get Name indexes for each type of parameters
-				//Images
-				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
-				const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
+				break;
 
-				// Get Parameter layers from program bytecode
-				const uint8* Data = Program.GetOpArgsPointer(Item.At);
-				Data += sizeof(FOperation::MaterialParameterArgs);
+			case 1:
+			{
+				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+				UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get());
 
-				// Textures
-				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
+				TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
+
+				Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
+
+				if (MaterialInterface)
 				{
-					// Get Image Parameter Name
-					const FName& ParameterName = Program.ConstantNames[ImageParameterNames[ParameterIndex]];
+					// Get Name indexes for each type of parameters
+					//Images
+					const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
+					const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
 
-					// Get Image Parameter Layer
-					int8 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
-					Data += sizeof(int8);
+					// Get Parameter layers from program bytecode
+					const uint8* Data = Program.GetOpArgsPointer(Item.At);
+					Data += sizeof(FOperation::FMaterialConvertArgs);
 
-					// Construct image parameter info
-					FHashedMaterialParameterInfo ImageParameterInfo;
-					ImageParameterInfo.Name = FScriptName(ParameterName);
-					ImageParameterInfo.Index = (int32)LayerIndex;
-					ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
-
-					// Find Texture using the parameter info
-					UTexture* Texture = nullptr;
-					bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
-
-					// Store Texture into the FMaterial
-					if (bParameterFound)
+					// Textures
+					for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
 					{
-						TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
-						NewParameterImage.Set<FOperation::ADDRESS>(ImageParameterOperations[ParameterIndex]);
+						// Get Image Parameter Name
+						const FName& ParameterName = Program.ConstantNames[ImageParameterNames[ParameterIndex]];
 
-						FMaterial::FImageParameterData NewImageParameter;
-						NewImageParameter.ImageParameter = NewParameterImage;
+						// Get Image Parameter Layer
+						int8 LayerIndex;
+						FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+						Data += sizeof(int8);
 
-						Material->ImageParameters.Add({ParameterName, LayerIndex}, NewImageParameter);
+						// Construct image parameter info
+						FHashedMaterialParameterInfo ImageParameterInfo;
+						ImageParameterInfo.Name = FScriptName(ParameterName);
+						ImageParameterInfo.Index = (int32)LayerIndex;
+						ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+						// Find Texture using the parameter info
+						UTexture* Texture = nullptr;
+						bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
+
+						// Store Texture into the FMaterial
+						if (bParameterFound)
+						{
+							TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<FOperation::ADDRESS>(ImageParameterOperations[ParameterIndex]);
+
+							FMaterial::FImageParameterData NewImageParameter;
+							NewImageParameter.ImageParameter = NewParameterImage;
+
+							Material->ImageParameters.Add({ParameterName, LayerIndex}, NewImageParameter);
+						}
 					}
 				}
+
+				StoreMaterial(Item, Material);
+				break;
 			}
 
-			StoreMaterial(Item, Material);
+			default:
+				unimplemented();
+			}
 
 			break;
 		}
@@ -6704,21 +6746,16 @@ namespace UE::Mutable::Private
 				}
 			case 1:
 				{
-					TManagedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
-					
-					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh;
-					if (LoadedSkeletalMesh)
-					{
-						PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
-					}
+					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
-					if (!PassthroughMesh)
+					USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
+					if (!EngineSkeletalMesh)
 					{
 						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Material SkeletalMeshObjectBreak. Material not set.");
 					}
-					
+
 					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
-					if (USkeletalMesh* EngineSkeletalMesh = PassthroughMesh.Get())
+					if (EngineSkeletalMesh)
 					{
 						// From the Skeletal mesh get the material in the override slot with the provided name.
 						const FName& SlotName = Program.ConstantNames[Args.SlotName];
@@ -7044,6 +7081,7 @@ namespace UE::Mutable::Private
 		case EOpType::IS_CONDITIONAL:
 		case EOpType::MA_CONDITIONAL:
 		case EOpType::PR_CONDITIONAL:
+		case EOpType::HO_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
 
@@ -7066,6 +7104,7 @@ namespace UE::Mutable::Private
 		case EOpType::SK_SWITCH:
 		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
+		case EOpType::HO_SWITCH:
             RunCode_Switch(Item);
             break;
 
@@ -7287,25 +7326,67 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-		case EOpType::OBJ_SKPARAMETER:
+		case EOpType::SO_PARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-				USkeletalMesh* SkeletalMesh = Parameters.GetSkeletalMeshValue(Args.variable, Index.Get());
 
-				StoreStrongObject(Item, TStrongObjectPtr<UObject>(SkeletalMesh));
+				StoreSoftObject(Item, Parameters.GetSoftObjectValue(Args.variable, Index.Get()));
 				break;
 			}
-		case EOpType::AC_PARAMETER:
+
+		case EOpType::SO_CONSTANT:
 			{
-				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-				UClass* AnimClass = Parameters.GetAnimClassValue(Args.variable, Index.Get());
+				FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<FOperation::FSoftObjectConstantArgs>(Item.At);
 
-				TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
-				Result->PassthroughObject = TPassthroughObjectPtr<UClass>(AnimClass);
+				StoreSoftObject(Item, GetSoftObject(Args.ObjectID));
+				break;
+			}
 
-				StoreAnimClass(Item, Result);
+		case EOpType::HO_LOAD:
+			{
+				FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SoftObject, Item));
+					break;
+
+				case 1:
+					// The load itself is a task. It should have been intercepted in IssueOp.
+					check(false);
+					break;
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+		case EOpType::AC_TOMUTABLE:
+			{
+				FOperation::FAnimClassConvertArgs Args = Program.GetOpArgs<FOperation::FAnimClassConvertArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
+					break;
+
+				case 1:
+					{
+						TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+
+						TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+						Result->PassthroughObject = TPassthroughObjectPtr<UClass>(Cast<UClass>(Object.Get()));
+
+						StoreAnimClass(Item, Result);
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
 				break;
 			}
 
@@ -7787,7 +7868,7 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-		case EOpType::SK_CONVERT:
+		case EOpType::SK_TOMUTABLE:
         {
         	FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
         	switch (Item.Stage)
@@ -8570,24 +8651,28 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_CONVERT:
+		case EOpType::IM_TOMUTABLE:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER_CONVERT);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_TOMUTABLE);
 
-			FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
+			FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
 			{
-				AddOp(FScheduledOp(Item.At, Item, 1), 
-						FScheduledOp(Args.ImageParameter, Item));
-					
+				// The descriptor comes from the resolved engine texture, so the object has to be fully loaded.
+				FScheduledOp FullObjectOp(Args.Object, Item);
+				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
+
+				AddOp(FScheduledOp(Item.At, Item, 1), FullObjectOp);
 				break;
 			}
 
 			case 1:
 			{
-				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.ImageParameter, Item)));
+				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item.ExecutionIndex, Item.ExecutionOptions));
+
+				StoreImageDesc(Item, GetExternalImageDesc(Cast<UTexture>(Object.Get())));
 				break;
 			}
 
@@ -8606,18 +8691,6 @@ namespace UE::Mutable::Private
 			FOperation::ResourceReferenceArgs Args = Program.GetOpArgs<FOperation::ResourceReferenceArgs>(Item.At);	
 
 			StoreImageDesc(Item, FExtendedImageDesc{ Args.ImageDesc, 0 });
-			break;
-		}
-
-		case EOpType::IM_PARAMETER:
-		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER);
-			check(Item.Stage == 0);
-
-			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-			UTexture* Image = Parameters.GetTextureValue(Args.variable);
-
-			StoreImageDesc(Item, GetExternalImageDesc(Image));
 			break;
 		}
 
@@ -9746,39 +9819,55 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 		{
-			check(Item.Stage == 0);
-
 			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
-
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
-
-			// Get material parameter from the array of parameters
-			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
-
-			// Get the texture parameter name
-			const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-
-			UTexture* Image = nullptr;
-
-			// Get the parameter texture from the UMaterial
-			if (MaterialInterface)
+			switch (Item.Stage)
 			{
-				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(ParameterName);
-				ParameterInfo.Index = (int32)Args.LayerIndex;
-				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+			case 0:
+			{
+				// The descriptor comes from the resolved engine material, so the object has to be fully loaded.
+				FScheduledOp FullObjectOp(Args.MaterialObject, Item);
+				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
-				MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);
+				AddOp(FScheduledOp(Item.At, Item, 1), FullObjectOp);
+				break;
 			}
 
-			if (Image)
+			case 1:
 			{
-				StoreImageDesc(Item, GetExternalImageDesc(Image));
+				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.MaterialObject, Item.ExecutionIndex, Item.ExecutionOptions));
+				UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get());
+
+				// Get the texture parameter name
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+
+				UTexture* Image = nullptr;
+
+				// Get the parameter texture from the UMaterial
+				if (MaterialInterface)
+				{
+					FHashedMaterialParameterInfo ParameterInfo;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)Args.LayerIndex;
+					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);
+				}
+
+				if (Image)
+				{
+					StoreImageDesc(Item, GetExternalImageDesc(Image));
+				}
+				else
+				{
+					StoreImageDesc(Item, FExtendedImageDesc{});
+				}
+				break;
 			}
-			else
-			{
-				StoreImageDesc(Item, FExtendedImageDesc{});
+
+			default:
+				check(false);
 			}
+
 			break;
 		}
 

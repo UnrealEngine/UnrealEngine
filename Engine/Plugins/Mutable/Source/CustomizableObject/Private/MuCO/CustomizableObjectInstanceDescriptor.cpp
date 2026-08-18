@@ -14,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
+#include "UObject/SoftObjectPath.h"
  
 #if WITH_EDITOR
 #include "Editor.h"
@@ -897,12 +898,12 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < TextureParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetTextureValue(ParamIndex, TextureParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
+							MutableParameters->SetSoftObjectValue(ParamIndex, TextureParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetTextureValue(ParamIndex, TextureParameter.ParameterValue);
+						MutableParameters->SetSoftObjectValue(ParamIndex, TextureParameter.ParameterValue);
 					}
  
 					break;
@@ -923,12 +924,12 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < MeshParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetSkeletalMeshValue(ParamIndex, MeshParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
+							MutableParameters->SetSoftObjectValue(ParamIndex, MeshParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetSkeletalMeshValue(ParamIndex, MeshParameter.ParameterValue);
+						MutableParameters->SetSoftObjectValue(ParamIndex, MeshParameter.ParameterValue);
 					}
 
 					break;
@@ -949,12 +950,12 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < AnimClassParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetAnimClassValue(ParamIndex, AnimClassParameter.ParameterRangeValues[RangeIndex].Get(), RangeIdxPtr.Get());
+							MutableParameters->SetSoftObjectValue(ParamIndex, AnimClassParameter.ParameterRangeValues[RangeIndex].Get(), RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetAnimClassValue(ParamIndex, AnimClassParameter.ParameterValue.Get());
+						MutableParameters->SetSoftObjectValue(ParamIndex, AnimClassParameter.ParameterValue.Get());
 					}
 
 					break;
@@ -975,12 +976,12 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < MaterialParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetMaterialValue(ParamIndex, MaterialParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
+							MutableParameters->SetSoftObjectValue(ParamIndex, MaterialParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetMaterialValue(ParamIndex, MaterialParameter.ParameterValue);
+						MutableParameters->SetSoftObjectValue(ParamIndex, MaterialParameter.ParameterValue);
 					}
 
 					break;
@@ -1094,8 +1095,9 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 		UE_LOGF(LogMutable, Warning, "[ReloadParametersFromObject] No model resources in object [%ls], generated empty parameters for [%ls] ", *CustomizableObject->GetName(), *CustomizableObject->GetName());
 		return;
 	}
-	
-	TSharedPtr<UE::Mutable::Private::FParameters> MutableParameters = UE::Mutable::Private::FModel::NewParameters(CustomizableObject->GetPrivate()->GetModel(), nullptr);
+
+	TSharedPtr<UE::Mutable::Private::FModel> Model = CustomizableObject->GetPrivate()->GetModel();
+	TSharedPtr<UE::Mutable::Private::FParameters> MutableParameters = UE::Mutable::Private::FModel::NewParameters(Model, nullptr);
  
 	int32 ParamCount = MutableParameters->GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < ParamCount; ++ParamIndex)
@@ -1121,9 +1123,9 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			{	
 				Param.ParameterValue = Result->ParameterValue;
 			} 
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				Param.ParameterValue = MutableParameters->GetBoolValue(ParamIndex);
+				Param.ParameterValue = Model->GetBoolDefaultValue(ParamIndex);
 			}
  
 			BoolParameters.Add(Param);
@@ -1201,30 +1203,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					}
 				}
 			} 
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
- 
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{	
-						const TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						const int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
- 
-						if (!Param.ParameterRangeValueNames.IsValidIndex(RangeIndex))
-						{
-							Param.ParameterRangeValueNames.AddDefaulted(RangeIndex + 1 - Param.ParameterRangeValueNames.Num());
-						}
- 
-						const int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeValueIdxPtr.Get());
-						const FString AuxParameterValueName = CustomizableObject->GetPrivate()->FindIntParameterValueName(ParamIndex, Value);
-						Param.ParameterRangeValueNames[RangeIndex] = AuxParameterValueName;
-					}
-				}
-				else
-				{
-					const int32 ParamValue = MutableParameters->GetIntValue(ParamIndex);
+					const int32 ParamValue = Model->GetIntDefaultValue(ParamIndex);
 					Param.ParameterValueName = CustomizableObject->GetPrivate()->FindIntParameterValueName(ParamIndex, ParamValue);
 				}
 			}
@@ -1256,28 +1239,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.ParameterValue = Result->ParameterValue;
 				}
 			} 
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
- 
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{	
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
- 
-						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
-						{
-							Param.ParameterRangeValues.AddDefaulted(RangeIndex + 1 - Param.ParameterRangeValues.Num());
-						}
- 
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetFloatValue(ParamIndex, RangeValueIdxPtr.Get());
-					}
-				}
-				else
-				{
-					Param.ParameterValue = MutableParameters->GetFloatValue(ParamIndex);
+					Param.ParameterValue = Model->GetFloatDefaultValue(ParamIndex);
 				}
 			}
  
@@ -1300,10 +1266,10 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			{	
 				Param.ParameterValue = Result->ParameterValue;
 			}
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
 				FVector4f V;
-				MutableParameters->GetColorValue(ParamIndex, V);
+				Model->GetColorDefaultValue(ParamIndex, V);
 				Param.ParameterValue = V;
 			}
  
@@ -1326,10 +1292,9 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 				{	
 					Param.ParameterValue = Result->ParameterValue;
 				}
-				else // Not found in Instance Parameters. Use Mutable Parameters.
+				else // Not found in Instance Parameters. Use the Model default value.
 				{
-					FMatrix44f Matrix;
-					MutableParameters->GetMatrixValue(ParamIndex, Matrix);
+					const FMatrix44f Matrix = Model->GetMatrixDefaultValue(ParamIndex);
 					Param.ParameterValue = FTransform(FMatrix(Matrix));
 				}
  
@@ -1369,50 +1334,27 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.Value.ProjectionType = DefaultProjectorValue.ProjectionType;
 				}
 			} 
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				auto GetProjector = [&MutableParameters, ParamIndex](FCustomizableObjectProjector &Value, const TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIndex = nullptr)
+				// Multidimensional parameters have no layers until the Instance adds them, so RangeValues is left empty.
+				UE::Mutable::Private::EProjectorType Type;
+				Model->GetProjectorDefaultValue(ParamIndex,
+					&Type,
+					&Param.Value.Position,
+					&Param.Value.Direction,
+					&Param.Value.Up,
+					&Param.Value.Scale,
+					&Param.Value.Angle);
+
+				Param.Value.ProjectionType = ProjectorUtils::GetEquivalentProjectorType(Type);
+				if (Param.Value.ProjectionType == ECustomizableObjectProjectorType::Cylindrical)
 				{
-					UE::Mutable::Private::EProjectorType Type;
-					MutableParameters->GetProjectorValue(ParamIndex,
-						&Type,
-						&Value.Position,
-						&Value.Direction,
-						&Value.Up,
-						&Value.Scale,
-						&Value.Angle,
-						RangeIndex.Get());
-					
-					Value.ProjectionType = ProjectorUtils::GetEquivalentProjectorType(Type);
-					if (Value.ProjectionType == ECustomizableObjectProjectorType::Cylindrical)
-					{
-						// Unapply strange swizzle for scales.
-						// TODO: try to avoid this
-						Value.Direction = -Value.Direction;
-						Value.Up = -Value.Up;
-						Value.Scale[2] = -Value.Scale[0];
-						Value.Scale[0] = Value.Scale[1] = Value.Scale[1] * 2.0f;
-					}
-				};
- 
-				GetProjector(Param.Value);
- 
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
-				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
- 
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{	
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
- 
-						if (!Param.RangeValues.IsValidIndex(RangeIndex))
-						{
-							Param.RangeValues.AddDefaulted(RangeIndex + 1 - Param.RangeValues.Num());
-						}
- 
-						GetProjector(Param.RangeValues[RangeIndex], RangeValueIdxPtr);
-					}
+					// Unapply strange swizzle for scales.
+					// TODO: try to avoid this
+					Param.Value.Direction = -Param.Value.Direction;
+					Param.Value.Up = -Param.Value.Up;
+					Param.Value.Scale[2] = -Param.Value.Scale[0];
+					Param.Value.Scale[0] = Param.Value.Scale[1] = Param.Value.Scale[1] * 2.0f;
 				}
 			}
  
@@ -1442,34 +1384,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.ParameterValue = Result->ParameterValue;
 				}
 			} 
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
- 
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{	
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
- 
-						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
-						{
-							const int32 PreviousNum = Param.ParameterRangeValues.Num();
-							Param.ParameterRangeValues.AddUninitialized(RangeIndex + 1 - Param.ParameterRangeValues.Num());
- 
-							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
-							{
-								Param.ParameterRangeValues[Index] = nullptr;
-							}
-						}
- 
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetTextureValue(ParamIndex, RangeValueIdxPtr.Get());
-					}
-				}
-				else
-				{
-					Param.ParameterValue = MutableParameters->GetTextureValue(ParamIndex);
+					Param.ParameterValue = CustomizableObject->GetTextureParameterDefaultValue(Name);
 				}
 			}
  
@@ -1500,34 +1419,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.ParameterValue = Result->ParameterValue;
 				}
 			}
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
- 
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
- 
-						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
-						{
-							const int32 PreviousNum = Param.ParameterRangeValues.Num();
-							Param.ParameterRangeValues.AddUninitialized(RangeIndex + 1 - Param.ParameterRangeValues.Num());
- 
-							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
-							{
-								Param.ParameterRangeValues[Index] = nullptr;
-							}
-						}
- 
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetSkeletalMeshValue(ParamIndex, RangeValueIdxPtr.Get());
-					}
-				}
-				else
-				{
-					Param.ParameterValue = MutableParameters->GetSkeletalMeshValue(ParamIndex);
+					Param.ParameterValue = CustomizableObject->GetSkeletalMeshParameterDefaultValue(Name);
 				}
 			}
  
@@ -1557,34 +1453,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.ParameterValue = Result->ParameterValue;
 				}
 			}
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
-
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
-
-						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
-						{
-							const int32 PreviousNum = Param.ParameterRangeValues.Num();
-							Param.ParameterRangeValues.AddDefaulted(RangeIndex + 1 - Param.ParameterRangeValues.Num());
-
-							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
-							{
-								Param.ParameterRangeValues[Index] = nullptr;
-							}
-						}
-
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetAnimClassValue(ParamIndex, RangeValueIdxPtr.Get());
-					}
-				}
-				else
-				{
-					Param.ParameterValue = MutableParameters->GetAnimClassValue(ParamIndex);
+					Param.ParameterValue = CustomizableObject->GetAnimClassParameterDefaultValue(Name);
 				}
 			}
 
@@ -1614,34 +1487,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.ParameterValue = Result->ParameterValue;
 				}
 			}
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
-
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
-
-						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
-						{
-							const int32 PreviousNum = Param.ParameterRangeValues.Num();
-							Param.ParameterRangeValues.AddUninitialized(RangeIndex + 1 - Param.ParameterRangeValues.Num());
-
-							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
-							{
-								Param.ParameterRangeValues[Index] = nullptr;
-							}
-						}
-
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetMaterialValue(ParamIndex, RangeValueIdxPtr.Get());
-					}
-				}
-				else
-				{
-					Param.ParameterValue = MutableParameters->GetMaterialValue(ParamIndex);
+					Param.ParameterValue = CustomizableObject->GetMaterialParameterDefaultValue(Name);
 				}
 			}
 
@@ -1672,34 +1522,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					Param.ParameterValue = Result->ParameterValue;
 				}
 			}
-			else // Not found in Instance Parameters. Use Mutable Parameters.
+			else // Not found in Instance Parameters. Use the Model default value.
 			{
-				if (TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (!Model->IsParameterMultidimensional(ParamIndex))
 				{
-					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
-
-					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-					{
-						TSharedPtr<UE::Mutable::Private::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
-						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
-
-						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
-						{
-							const int32 PreviousNum = Param.ParameterRangeValues.Num();
-							Param.ParameterRangeValues.AddUninitialized(RangeIndex + 1 - Param.ParameterRangeValues.Num());
-
-							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
-							{
-								Param.ParameterRangeValues[Index] = FInstancedStruct();
-							}
-						}
-
-						Param.ParameterRangeValues[RangeIndex] = *MutableParameters->GetInstancedStructValue(ParamIndex, RangeValueIdxPtr.Get());
-					}
-				}
-				else
-				{
-					Param.ParameterValue = *MutableParameters->GetInstancedStructValue(ParamIndex);
+					Param.ParameterValue = CustomizableObject->GetExternalTypeParameterDefaultValue(Name);
 				}
 			}
 
@@ -2040,20 +1867,20 @@ USkeletalMesh* FCustomizableObjectInstanceDescriptor::GetSkeletalMeshParameterSe
 	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(SkeletalMeshParamName);
 	const int32 ParameterIndexInInstance = FindTypedParameterIndex(SkeletalMeshParamName, EMutableParameterType::SkeletalMesh);
  
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
+	if (ParameterIndexInObject >= 0 && SkeletalMeshParameters.IsValidIndex(ParameterIndexInInstance))
 	{
 		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
 		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
 		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
 		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
 		{
-			return SkeletalMeshParameters[ParameterIndexInInstance].ParameterValue;
+			return SkeletalMeshParameters[ParameterIndexInInstance].ParameterValue.Get();
 		}
 		else
 		{
 			if (SkeletalMeshParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex))
 			{
-				return SkeletalMeshParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex];
+				return SkeletalMeshParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex].Get();
 			}
 		}
 	}

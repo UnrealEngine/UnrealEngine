@@ -25,11 +25,6 @@ namespace UE::Mutable::Private
 		{
 			f(c.rangeSize);
 		}
-		
-		for (TPair<FParameterKey, ASTChild>& Element : ImageOperations)
-		{
-			f(Element.Value);
-		}
 	}
 
 
@@ -40,8 +35,7 @@ namespace UE::Mutable::Private
 			const ASTOpParameter* Other = static_cast<const ASTOpParameter*>(&OtherUntyped);
 			return Type == Other->Type &&
 				Parameter == Other->Parameter &&
-				Ranges == Other->Ranges &&
-				ImageOperations == Other->ImageOperations;
+				Ranges == Other->Ranges;
 		}
 		return false;
 	}
@@ -56,11 +50,6 @@ namespace UE::Mutable::Private
 		for (const FRangeData& c : Ranges)
 		{
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
-		}
-		
-		for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
-		{
-			n->ImageOperations.Add(ImageOperation.Key, ASTChild(n, MapChild(ImageOperation.Value.child())));
 		}
 
 		return n;
@@ -105,59 +94,20 @@ namespace UE::Mutable::Private
 			LinkedAddress = MakeProgramAddress(Type, Program.ByteCode.Num());
 			
 			AppendCode(Program.ByteCode, Type);
-		
-			if (Type == EOpType::MI_PARAMETER)
+
+			FOperation::ParameterArgs Args;
+			FMemory::Memzero(Args);
+			Args.variable = (FOperation::ADDRESS)LinkedParameterIndex;
+
+			for (const FRangeData& d : Ranges)
 			{
-				FOperation::MaterialParameterArgs Args;
-				FMemory::Memzero(Args);
-				Args.Variable = (FOperation::ADDRESS)LinkedParameterIndex;
-				
-				// Images
-				TArray<FName> ImageParameterNames;
-				TArray<uint32> ImageParameterOperations;
-				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
-				{
-					ImageParameterNames.Add(Element.Key.ParameterName);
-					ImageParameterOperations.Add(Element.Value->LinkedAddress);
-		 		}
-
-				Args.ImageParameterNames = Program.AddConstant(ImageParameterNames);
-				Args.ImageParameterAddress = Program.AddConstant(ImageParameterOperations);
-
-				// Ranges
-				for (const FRangeData& d : Ranges)
-				{
-					FOperation::ADDRESS sizeAt = 0;
-					uint16 rangeId = 0;
-					LinkRange(Program, d, sizeAt, rangeId);
-					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
-				}
-
-				AppendCode(Program.ByteCode, Args);
-
-				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
-				{
-					AppendCode(Program.ByteCode, Element.Key.LayerIndex);
-				}
+				FOperation::ADDRESS sizeAt = 0;
+				uint16 rangeId = 0;
+				LinkRange(Program, d, sizeAt, rangeId);
+				Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
 			}
 
-			else
-			{
-				FOperation::ParameterArgs Args;
-				FMemory::Memzero(Args);
-				Args.variable = (FOperation::ADDRESS)LinkedParameterIndex;
-
-				for (const FRangeData& d : Ranges)
-				{
-					FOperation::ADDRESS sizeAt = 0;
-					uint16 rangeId = 0;
-					LinkRange(Program, d, sizeAt, rangeId);
-					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
-				}
-
-				AppendCode(Program.ByteCode, Args);
-			}
-
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -194,26 +144,6 @@ namespace UE::Mutable::Private
 	{
 		check(Type == EOpType::BO_PARAMETER);
 		return BET_UNKNOWN;
-	}
-
-
-	FImageDesc ASTOpParameter::GetImageDesc(bool, FGetImageDescContext* Context) const
-	{
-		FImageDesc Result;
-
-		if (Type == EOpType::MI_PARAMETER)
-		{
-			if (Context)
-			{
-				if (const ASTChild* Image = ImageOperations.Find(Context->ParameterKey))
-				{
-					check(Image->Child);
-					Result = Image->Child->GetImageDesc();
-				}
-			}
-		}
-
-		return Result;
 	}
 
 

@@ -876,11 +876,8 @@ namespace UE::Mutable::Private
             case EOpType::SC_PARAMETER:
             case EOpType::CO_PARAMETER:
             case EOpType::PR_PARAMETER:
-			case EOpType::IM_PARAMETER:
-			case EOpType::AC_PARAMETER:
-			case EOpType::OBJ_SKPARAMETER:
+			case EOpType::SO_PARAMETER:
 			case EOpType::MA_PARAMETER:
-			case EOpType::MI_PARAMETER:
 			case EOpType::IS_PARAMETER:
             {
 				FOperation::ParameterArgs args = Program.GetOpArgs<FOperation::ParameterArgs>(At);
@@ -1566,72 +1563,13 @@ namespace UE::Mutable::Private
 			}
 
 			case EParameterType::Texture:
-			{
-				TStrongObjectPtr<UTexture> Object = Params.Values[ParamIndex].Get<FParamTextureType>();
-				FString Path = Object ? Object->GetPathName() : FString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Object = v.Value.Get<FParamTextureType>();
-						Path = Object ? Object->GetPathName() : FString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
-				}
-				break;
-			}
-
 			case EParameterType::SkeletalMesh:
-			{
-				TStrongObjectPtr<USkeletalMesh> Object = Params.Values[ParamIndex].Get<FParamSkeletalMeshType>();
-				FString Path = Object ? Object->GetPathName() : FString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Object = v.Value.Get<FParamSkeletalMeshType>();
-						Path = Object ? Object->GetPathName() : FString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
-				}
-				break;
-			}
-
 			case EParameterType::AnimClass:
-			{
-				TStrongObjectPtr<UClass> Object = Params.Values[ParamIndex].Get<FParamAnimClassType>();
-				FString Path = Object ? Object->GetPathName() : FString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Object = v.Value.Get<FParamAnimClassType>();
-						Path = Object ? Object->GetPathName() : FString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
-				}
-				break;
-			}
-
 			case EParameterType::Material:
 			{
-				TStrongObjectPtr<UMaterialInterface> Object = Params.Values[ParamIndex].Get<FParamMaterialType>();
-				FString Path = Object ? Object->GetPathName() : FString();
+				// Use the soft path: a soft value may not be resident, and hashing the resident object
+				// would make every unloaded object collide on the same key.
+				FString Path = Params.Values[ParamIndex].Get<FParamSoftObjectType>().ToString();
 				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
 
 				// Multi-values
@@ -1641,8 +1579,7 @@ namespace UE::Mutable::Private
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Object = v.Value.Get<FParamMaterialType>();
-						Path = Object ? Object->GetPathName() : FString();
+						Path = v.Value.Get<FParamSoftObjectType>().ToString();
 						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
 					}
 				}

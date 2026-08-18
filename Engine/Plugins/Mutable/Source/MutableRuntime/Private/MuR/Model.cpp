@@ -844,20 +844,11 @@ namespace UE::Mutable::Private
                         }
 
                         case EParameterType::Texture:
-                            pRes->SetTextureValue(thisP, OldParameters->GetTextureValue(p));
-                            break;
-                        	
                         case EParameterType::SkeletalMesh:
-                        	pRes->SetSkeletalMeshValue(thisP, OldParameters->GetSkeletalMeshValue(p));
-                        	break;
-
                         case EParameterType::AnimClass:
-                        	pRes->SetAnimClassValue(thisP, OldParameters->GetAnimClassValue(p));
-                        	break;
-
 	        			case EParameterType::Material:
-	        				pRes->SetMaterialValue(thisP, OldParameters->GetMaterialValue(p));
-	        				break;
+                            pRes->SetSoftObjectValue(thisP, OldParameters->GetSoftObjectValue(p));
+                            break;
                         	
 	        			case EParameterType::InstancedStruct:
 	        				pRes->SetInstancedStructValue(thisP, OldParameters->GetInstancedStructValue(p));

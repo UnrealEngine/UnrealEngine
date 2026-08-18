@@ -452,8 +452,7 @@ namespace UE::Mutable::Private
 
 		EMutableMeshConversionFlags ConversionFlags = GenerationContext.MeshGenerationFlags.Last();
 
-		constexpr bool bNeedsCast = false;
-		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectParameter(Node, GenerationContext, bNeedsCast);
+		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectParameter(Node, GenerationContext);
 		
 		if (GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled)
 		{
@@ -471,8 +470,7 @@ namespace UE::Mutable::Private
 
 		EMutableMeshConversionFlags ConversionFlags = GenerationContext.MeshGenerationFlags.Last();
 		
-		constexpr bool bNeedsCast = false;
-		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectReference(Node, GenerationContext, bNeedsCast);
+		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectReference(Node, GenerationContext);
 		
 		if (GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled)
 		{

@@ -9,7 +9,7 @@
 namespace UE::Mutable::Private
 {
 	ASTOpMeshSkeletalMeshBreak::ASTOpMeshSkeletalMeshBreak() :
-		SkeletalMeshParameter(this)
+		SkeletalMeshObject(this)
 	{
 	}
 
@@ -22,7 +22,7 @@ namespace UE::Mutable::Private
 
 	void ASTOpMeshSkeletalMeshBreak::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
-		Func(SkeletalMeshParameter);
+		Func(SkeletalMeshObject);
 	}
 
 
@@ -37,7 +37,7 @@ namespace UE::Mutable::Private
 				LODBias == Other->LODBias &&
 				ConversionFlags == Other->ConversionFlags &&
 				MeshID == Other->MeshID &&
-				SkeletalMeshParameter == Other->SkeletalMeshParameter;
+				SkeletalMeshObject == Other->SkeletalMeshObject;
 		}
 		
 		return false;
@@ -53,7 +53,7 @@ namespace UE::Mutable::Private
 		New->LODBias = LODBias;
 		New->ConversionFlags = ConversionFlags;
 		New->MeshID = MeshID;
-		New->SkeletalMeshParameter = ASTChild(New, MapChild(SkeletalMeshParameter.child()));
+		New->SkeletalMeshObject = ASTChild(New, MapChild(SkeletalMeshObject.child()));
 
 		return New;
 	}
@@ -69,7 +69,7 @@ namespace UE::Mutable::Private
 	{
 		uint32 Result = GetTypeHash(GetOpType());
 
-		Result = HashCombineFast(Result, GetTypeHash(SkeletalMeshParameter));
+		Result = HashCombineFast(Result, GetTypeHash(SkeletalMeshObject));
 		Result = HashCombineFast(Result, GetTypeHash(BaseLODIndex));
 		Result = HashCombineFast(Result, GetTypeHash(BaseSectionIndex));
 		Result = HashCombineFast(Result, GetTypeHash(LODBias));
@@ -94,8 +94,8 @@ namespace UE::Mutable::Private
 			FOperation::MeshSkeletalMeshBreakArgs Args;
 			FMemory::Memzero(Args);
 
-			check(SkeletalMeshParameter->LinkedAddress);
-			Args.SkeletalMeshParameter = SkeletalMeshParameter->LinkedAddress;
+			check(SkeletalMeshObject->LinkedAddress);
+			Args.SkeletalMeshObject = SkeletalMeshObject->LinkedAddress;
 
 			Args.BaseLOD = BaseLODIndex;
 			Args.BaseSection = BaseSectionIndex;

@@ -501,19 +501,29 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetS
 	);
 }
 
-UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetLoadedObjectAsync(uint32 Id)
+TSoftObjectPtr<UObject> FUnrealMutableResourceProvider::GetSoftObject(uint32 Id)
 {
 	if (!PassthroughObjectsRef)
 	{
-		UE_LOGF(LogMutable, Error, "Id to Object path map not available, Object %d not loaded.", Id);
-		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
+		UE_LOGF(LogMutable, Error, "Id to Object path map not available, Object %d not resolved.", Id);
+		return TSoftObjectPtr<UObject>();
 	}
 
 	const TSoftObjectPtr<UObject>* SoftObject = PassthroughObjectsRef->Find(Id);
 
 	if (!SoftObject)
 	{
-		UE_LOGF(LogMutable, Error, "Object with ID %d requested for load but there is no known path.", Id);
+		UE_LOGF(LogMutable, Error, "Object with ID %d requested but there is no known path.", Id);
+		return TSoftObjectPtr<UObject>();
+	}
+
+	return *SoftObject;
+}
+
+UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::LoadSoftObject(const TSoftObjectPtr<UObject>& SoftObject)
+{
+	if (SoftObject.IsNull())
+	{
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
 	}
 
@@ -534,7 +544,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 
 		if (GCGuard.LockSucceeded())
 		{
-			StrongObject = TStrongObjectPtr<UObject>(SoftObject->Get());
+			StrongObject = TStrongObjectPtr<UObject>(SoftObject.Get());
 		}
 	}
 
@@ -560,7 +570,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 				SkeletalMeshCompilationFinishedEvent
 			]() mutable
 			{
-				MUTABLE_EDITOR_CPUPROFILER_SCOPE(GetLoadedObjectAsync::FinishSkeletalMeshCompilationFastPath)
+				MUTABLE_EDITOR_CPUPROFILER_SCOPE(LoadSoftObject::FinishSkeletalMeshCompilationFastPath)
 				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });	
 				SkeletalMeshCompilationFinishedEvent.Trigger();
 			});
@@ -584,7 +594,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 
 	FMutableTaskGraph& MutableTaskGraph = *UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->MutableTaskGraph;
 	MutableTaskGraph.AddGameThreadTask(TEXT("LoadObjectGameThreadTask"),
-		[Result, LoadCompletedEvent, Id, Path = SoftObject->ToSoftObjectPath()]() mutable
+		[Result, LoadCompletedEvent, Path = SoftObject.ToSoftObjectPath()]() mutable
 		{
 			const TSharedRef<FMutableStreamableManager>& StreamableManager = 
 					UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->StreamableManager;
@@ -633,7 +643,7 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::GetL
 			ObjectCompilationFinishedEvent
 		]() mutable
 		{
-			MUTABLE_EDITOR_CPUPROFILER_SCOPE(GetLoadedObjectAsync::FinishSkeletalMeshCompilation)
+			MUTABLE_EDITOR_CPUPROFILER_SCOPE(LoadSoftObject::FinishSkeletalMeshCompilation)
 
 			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Result->Get()))
 			{

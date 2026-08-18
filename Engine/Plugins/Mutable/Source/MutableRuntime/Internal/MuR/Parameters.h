@@ -11,12 +11,13 @@
 #include "Templates/SharedPointer.h"
 #include "VectorTypes.h"
 #include "Misc/TVariant.h"
+#include "UObject/SoftObjectPtr.h"
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Animation/AnimInstance.h"
 
 struct FInstancedStruct;
-class UClass;
 
 
 #define UE_API MUTABLERUNTIME_API
@@ -80,6 +81,17 @@ namespace UE::Mutable::Private
 	inline uint32 GetTypeHash(const EParameterType& Type)
 	{
 		return static_cast<uint32>(Type);
+	}
+
+
+	/** Parameter types whose value is an externally provided object, referenced softly and shared by the
+	  * SO_PARAMETER operation and the FParameters soft object accessors. */
+	inline bool IsSoftObjectParameterType(EParameterType Type)
+	{
+		return Type == EParameterType::Texture
+			|| Type == EParameterType::SkeletalMesh
+			|| Type == EParameterType::Material
+			|| Type == EParameterType::AnimClass;
 	}
 
 
@@ -380,13 +392,13 @@ namespace UE::Mutable::Private
 	using FParamFloatType = float;
 	using FParamColorType = FVector4f;
 	using FParamProjectorType = TIndirectObject<FProjector>;
-	using FParamTextureType = TStrongObjectPtr<UTexture>;
-	using FParamSkeletalMeshType = TStrongObjectPtr<USkeletalMesh>;
 	using FParamStringType = TIndirectObject<FString>;
 	using FParamMatrixType = TIndirectObject<FMatrix44f>;
-	using FParamMaterialType = TStrongObjectPtr<UMaterialInterface>;
 	using FParamInstancedStructType = TManagedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
-	using FParamAnimClassType = TStrongObjectPtr<UClass>;
+
+	/** Value of every soft object parameter type (\see IsSoftObjectParameterType). The concrete type is
+	  * not part of the value: EParameterType tells the consumers what the referenced object is. */
+	using FParamSoftObjectType = TSoftObjectPtr<UObject>;
 
 	using FParameterValue = TVariant<
 		FParamBoolType,
@@ -394,16 +406,13 @@ namespace UE::Mutable::Private
 		FParamFloatType,
 		FParamColorType,
 		FParamProjectorType,
-		FParamTextureType,
-		FParamSkeletalMeshType,
 		FParamStringType,
 		FParamMatrixType,
-		FParamMaterialType,
 		FParamInstancedStructType,
-		FParamAnimClassType>;
+		FParamSoftObjectType>;
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
-    static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");
+    static_assert(sizeof(FParameterValue) == 64 || sizeof(FParameterValue) == 48, "ParameterValue size has changed.");
 
     struct FParameterDesc
     {
@@ -694,37 +703,29 @@ namespace UE::Mutable::Private
 								float ProjectionAngle,
 								const FRangeIndex*  RangePosition=nullptr );
 
-        //! Return the value of a Texture parameter.
-        //! \pre The parameter specified by index is a Texture.
+        //! Return the value of a soft object parameter.
+        //! \pre The parameter specified by index is a soft object parameter (\see IsSoftObjectParameterType)
         //! \param Index Index of the parameter from 0 to GetCount()-1
-		//! \param Pos Only for multidimensional parameters: relevant position to set in the ranges
-	    //! \return The UTexture specified when setting the image value (\see SetTextureValue)
-		UE_API UTexture* GetTextureValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
+		//! \param Pos Only for multidimensional parameters: relevant position to get in the ranges
+	    //! \return The object specified when setting the value (\see SetSoftObjectValue). The class of the
+	    //! referenced object is the one matching the parameter type, so callers that need a specific class
+	    //! can cast the soft pointer once they know GetType(Index).
+		UE_API TSoftObjectPtr<UObject> GetSoftObjectValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
 
-		/** */
-		UE_API USkeletalMesh* GetSkeletalMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
-
-		/** Return the value of an Anim Class parameter (a UAnimInstance subclass). */
-		UE_API UClass* GetAnimClassValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
-
-        //! If the parameter is of the Texture type, set its value.
+        //! If the parameter is of a soft object type, set its value.
         //! \param Index Index of the parameter from 0 to GetCount()-1
-        //! \param Pos Only for multidimensional parameters: relevant position to set in the ranges
-		UE_API void SetTextureValue(int32 Index, UTexture* Value, const FRangeIndex* Pos = nullptr);
+        //! \param Value Object to reference. It must match the class expected by the parameter type.
+        //! \param Pos Only for multidimensional parameters: relevant position to set in the ranges. If it is null
+        //! on a multidimensional parameter, every value already set in the ranges is discarded.
+		UE_API void SetSoftObjectValue(int32 Index, const TSoftObjectPtr<UObject>& Value, const FRangeIndex* Pos = nullptr);
 
-		/** */
-		UE_API void SetSkeletalMeshValue(int32 Index, USkeletalMesh* Value, const FRangeIndex* = nullptr);
-
-		/** If the parameter is of the Anim Class type, set its value. */
-		UE_API void SetAnimClassValue(int32 Index, UClass* Value, const FRangeIndex* = nullptr);
-
-        //! Return the value of a float parameter.
-        //! \pre The parameter specified by index is a T_FLOAT.
+        //! Return the value of a string parameter.
+        //! \pre The parameter specified by index is a T_STRING.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
         UE_API void GetStringValue( int32 Index, FString& OutValue, const FRangeIndex* = nullptr) const;
 
-        //! If the parameter is of the float type, set its value.
+        //! If the parameter is of the string type, set its value.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param value new value of the parameter
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
@@ -741,19 +742,6 @@ namespace UE::Mutable::Private
 		//! \param value new value of the parameter
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
 		UE_API void SetMatrixValue( int32 Index, const FMatrix44f& Value, const FRangeIndex* Pos = nullptr );
-
-		//! Return the value of a Material parameter.
-		//! \pre The parameter specified by index is a T_MATERIAL.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		//! \return The Material interface specified when setting the Material value (\see SetMaterialValue)
-		UE_API UMaterialInterface* GetMaterialValue(int32 Index, const FRangeIndex* RangeIndex = nullptr) const;
-
-		//! If the parameter is of the material type, set its value.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param Value Material interface to set as value.
-		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		UE_API void SetMaterialValue(int32 Index, UMaterialInterface* Value, const FRangeIndex* RangeIndex = nullptr);
 
 		/** Return the value of a Instanced Struct parameter.
 		* @pre The parameter specified by index is a T_INSTANCEDSTRUCT.

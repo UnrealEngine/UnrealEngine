@@ -232,7 +232,6 @@ namespace UE::Mutable::Private
     	TEXT("PR_CONDITIONAL"),
 
 		TEXT("IM_CONSTANT"),
-		TEXT("IM_PARAMETER"),
 		TEXT("IM_REFERENCE"),
 		TEXT("IM_CONDITIONAL"),
 		TEXT("IM_SWITCH"),
@@ -265,7 +264,7 @@ namespace UE::Mutable::Private
 		TEXT("IM_INVERT"),
 		TEXT("IM_NORMALCOMPOSITE"),
 		TEXT("IM_TRANSFORM"),
-		TEXT("IM_PARAMETER_CONVERT"),
+		TEXT("IM_TOMUTABLE"),
 		TEXT("IM_EXTERNAL"),
 
 		TEXT("ME_CONSTANT"),
@@ -307,7 +306,7 @@ namespace UE::Mutable::Private
     	TEXT("SK_SWITCH"),
     	TEXT("SK_NEW"),
 		TEXT("SK_MERGE"),
-    	TEXT("SK_CONVERT"),
+    	TEXT("SK_TOMUTABLE"),
     	TEXT("SK_MORPH"),
 		TEXT("SK_RESHAPE"),
 		TEXT("SK_MATERIALMODIFY"),
@@ -335,7 +334,7 @@ namespace UE::Mutable::Private
 		TEXT("LA_FROMMESH"),
 
 		TEXT("MI_CONSTANT"),
-		TEXT("MI_PARAMETER"),
+		TEXT("MI_TOMUTABLE"),
 		TEXT("MI_CONDITIONAL"),
 		TEXT("MI_SWITCH"),
 		TEXT("MI_SKELETALMESHOBJECT_BREAK"),
@@ -358,13 +357,17 @@ namespace UE::Mutable::Private
 		TEXT("IS_SWITCH"),
 
 		TEXT("AC_CONSTANT"),
-		TEXT("AC_PARAMETER"),
+		TEXT("AC_TOMUTABLE"),
 		TEXT("AC_LINK"),
 		TEXT("AC_CONDITIONAL"),
 		TEXT("AC_SWITCH"),
 
-		TEXT("OBJ_LOAD"),
-		TEXT("OBJ_SKPARAMETER"),
+		TEXT("HO_LOAD"),
+		TEXT("HO_CONDITIONAL"),
+		TEXT("HO_SWITCH"),
+
+		TEXT("SO_CONSTANT"),
+		TEXT("SO_PARAMETER"),
 	};
 
 	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));

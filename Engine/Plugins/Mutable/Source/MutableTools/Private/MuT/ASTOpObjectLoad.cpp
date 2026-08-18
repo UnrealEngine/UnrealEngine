@@ -8,6 +8,11 @@
 
 namespace UE::Mutable::Private
 {
+	ASTOpObjectLoad::ASTOpObjectLoad()
+		: SoftObject(this)
+	{
+	}
+
 	ASTOpObjectLoad::~ASTOpObjectLoad()
 	{
 		// Explicit call needed to avoid recursive destruction
@@ -19,33 +24,34 @@ namespace UE::Mutable::Private
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
 			const ASTOpObjectLoad* Other = static_cast<const ASTOpObjectLoad*>(&OtherUntyped);
-			return ObjectId == Other->ObjectId;
+			return SoftObject == Other->SoftObject;
 		}
 
 		return false;
 	}
 
-	void ASTOpObjectLoad::ForEachChild(const TFunctionRef<void(ASTChild&)>)
+	void ASTOpObjectLoad::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
+		Func(SoftObject);
 	}
 
 	UE::Mutable::Private::Ptr<ASTOp> ASTOpObjectLoad::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpObjectLoad> New = new ASTOpObjectLoad();
-		New->ObjectId = ObjectId;
+		New->SoftObject = MapChild(SoftObject.child());
 
 		return New;
 	}
 
 	EOpType ASTOpObjectLoad::GetOpType() const 
 	{ 
-		return EOpType::OBJ_LOAD;
+		return EOpType::HO_LOAD;
 	}
 
 	uint32 ASTOpObjectLoad::Hash() const
 	{
 		uint32 Result = GetTypeHash(GetOpType());
-		Result = HashCombineFast(Result, GetTypeHash(ObjectId));
+		Result = HashCombineFast(Result, GetTypeHash(SoftObject));
 
 		return Result;
 	}
@@ -63,7 +69,7 @@ namespace UE::Mutable::Private
 			FOperation::FObjectLoadArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.ObjectID = ObjectId;
+			Args.SoftObject = SoftObject ? SoftObject->LinkedAddress : 0;
 
 			++Program.NumOps;
 			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());

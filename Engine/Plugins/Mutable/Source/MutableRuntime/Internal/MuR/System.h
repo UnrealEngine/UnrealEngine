@@ -115,9 +115,12 @@ namespace UE::Mutable::Private
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeleltalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FMesh>)>& ResultCallback) = 0;
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetSkeletalMeshAsync(
 				USkeletalMesh* SkeleltalMesh, int32 InLODBegin, int32 InLODEnd, int32 InGeometryLODBegin, int32 InGeometryLODEnd, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FSkeletalMesh>)>& ResultCallback) = 0;
+    	
+		/** Resolve a passthrough object id into the soft pointer it was compiled from. */
+		virtual TSoftObjectPtr<UObject> GetSoftObject(uint32 Id) = 0;
 
-
-		virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> GetLoadedObjectAsync(uint32 Id) = 0;
+    	// TODO GMT This should not be part of the FExternalResourceProvider. Move it to somewhere else once the MutableTaskGraph is in core.
+		virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadSoftObject(const TSoftObjectPtr<UObject>& SoftObject) = 0;
     };
 
 	

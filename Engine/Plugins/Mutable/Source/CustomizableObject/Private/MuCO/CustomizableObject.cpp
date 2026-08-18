@@ -2156,19 +2156,19 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 			switch (Parameter.Type)
 			{
 			case UE::Mutable::Private::EParameterType::Texture:
-				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamTextureType>(TStrongObjectPtr<UTexture>(LocalModelResources->TextureParameterDefaultValues[Parameter.Name]));
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSoftObjectType>(LocalModelResources->TextureParameterDefaultValues[Parameter.Name].Get());
 				break;
-				
+
 			case UE::Mutable::Private::EParameterType::SkeletalMesh:
-				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSkeletalMeshType>(TStrongObjectPtr<USkeletalMesh>(LocalModelResources->SkeletalMeshParameterDefaultValues[Parameter.Name]));
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSoftObjectType>(LocalModelResources->SkeletalMeshParameterDefaultValues[Parameter.Name].Get());
 				break;
 
 			case UE::Mutable::Private::EParameterType::AnimClass:
-				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamAnimClassType>(TStrongObjectPtr<UClass>(LocalModelResources->AnimClassParameterDefaultValues[Parameter.Name].Get()));
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSoftObjectType>(LocalModelResources->AnimClassParameterDefaultValues[Parameter.Name].Get());
 				break;
 
 			case UE::Mutable::Private::EParameterType::Material:
-				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamMaterialType>(TStrongObjectPtr<UMaterialInterface>(LocalModelResources->MaterialParameterDefaultValues[Parameter.Name]));
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSoftObjectType>(LocalModelResources->MaterialParameterDefaultValues[Parameter.Name].Get());
 				break;
 				
 			case UE::Mutable::Private::EParameterType::InstancedStruct:

@@ -2834,72 +2834,13 @@ namespace impl
 				UE::Mutable::Private::FSystem::AllLODs);
 		}
 		
-		TArray<	UE::Tasks::FTask> Prerequisites;
-		Prerequisites.Add(CacheRuntimeTexturesEvent);
-		
-#if WITH_EDITOR
-		// Add to the prerequisites of the operation the compilation of all the Skeletal Mesh Parameters
-		// Note : We are accessing the internal parameters (no the ones on the COI) as those do change in a later stage and may not yet have the SKM parameters in them
-		// at this point.
-		{
-			const int32 ParameterCount = Operation->Parameters->Values.Num();
-			for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
-			{
-				auto AddToPrerequisites = [SystemPrivate, &Prerequisites](USkeletalMesh* SkeletalMesh) -> void
-				{
-					// If the skeletal mesh is compiling wait for it to be done before proceeding
-					if (SkeletalMesh && SkeletalMesh->IsCompiling())
-					{
-						UE::Tasks::FTaskEvent Event { UE_SOURCE_LOCATION };
-						Prerequisites.Add(Event);
-
-						SystemPrivate->MutableTaskGraph->AddGameThreadTask(TEXT("FinishMeshCompilation"), 
-						[
-							Event, 
-							SkeletalMesh = TStrongObjectPtr(SkeletalMesh)
-						]() mutable
-						{
-							FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh.Get() });
-							Event.Trigger();
-						});
-					}
-				};
-
-				if (!Operation->Parameters->HasMultipleValues(ParameterIndex))
-				{
-					// Add the non ranged value
-					UE::Mutable::Private::FParameterValue& ParameterValue = Operation->Parameters->Values[ParameterIndex];
-					if (TStrongObjectPtr<USkeletalMesh>* SkeletalMeshParameterValue = ParameterValue.TryGet<UE::Mutable::Private::FParamSkeletalMeshType>())
-					{
-						AddToPrerequisites(SkeletalMeshParameterValue->Get());
-					}
-				}
-				else
-				{
-					const TMap<TArray<int32>, UE::Mutable::Private::FParameterValue>& MultiValueParameterData = Operation->Parameters->MultiValues[ParameterIndex];
-
-					TArray<UE::Mutable::Private::FParameterValue> MultiDimensionalParameterValues;
-					MultiValueParameterData.GenerateValueArray(MultiDimensionalParameterValues);
-				
-					for (UE::Mutable::Private::FParameterValue& MultiDimensionalParameterValue : MultiDimensionalParameterValues)
-					{
-						if (TStrongObjectPtr<USkeletalMesh>* MultiDimensionalSkeletalMeshParameterValue = MultiDimensionalParameterValue.TryGet<UE::Mutable::Private::FParamSkeletalMeshType>())
-						{
-							AddToPrerequisites(MultiDimensionalSkeletalMeshParameterValue->Get());
-						}
-					}
-				}
-			}
-		}
-#endif
-				
 		UE::Tasks::FTask Mutable_GetSkeletalMeshesTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetSkeletalMeshes"),
 		[Operation]()
 		{
 			Task_Mutable_GetSkeletalMeshes(Operation);
 		},
-		{ Prerequisites});
+		{ CacheRuntimeTexturesEvent });
 		
 		UE::Tasks::FTask Mutable_GetLODsTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetLODs"),

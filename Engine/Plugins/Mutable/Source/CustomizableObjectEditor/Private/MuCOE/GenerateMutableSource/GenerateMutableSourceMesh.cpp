@@ -2819,16 +2819,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		const ICustomizableObjectNodeMeshInterface* MeshInterface = nullptr;
 
-		constexpr bool bNeedsCast = true;
 		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 		{
 			MeshInterface = TypedNodeParam;
-			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext, bNeedsCast);
+			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
 		}
 		else if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeRef = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
 	{
 			MeshInterface = TypedNodeRef;
-			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectReference(*TypedNodeRef, GenerationContext, bNeedsCast);
+			ObjectNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectReference(*TypedNodeRef, GenerationContext);
 		}
 
 		check(MeshInterface);

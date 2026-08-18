@@ -1363,6 +1363,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	DDCBump,
 	
+	SO_PARAMETER,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

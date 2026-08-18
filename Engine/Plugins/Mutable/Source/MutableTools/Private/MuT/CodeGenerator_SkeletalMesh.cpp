@@ -11,7 +11,7 @@
 #include "MuT/ASTOpSkeletalMeshReshape.h"
 #include "MuT/ASTOpSkeletalMeshMerge.h"
 #include "MuT/ASTOpSkeletalMeshClipWithMesh.h"
-#include "MuT/ASTOpSkeletalMeshConvert.h"
+#include "MuT/ASTOpSkeletalMeshToMutable.h"
 #include "MuT/ASTOpSkeletalMeshTransform.h"
 #include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMesh.h"
@@ -223,15 +223,15 @@ namespace UE::Mutable::Private
 
     void CodeGenerator::GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshConvert* Node)
     {
-		Ptr<ASTOpSkeletalMeshConvert> SkeletalMeshConvertOp = new ASTOpSkeletalMeshConvert();
+		Ptr<ASTOpSkeletalMeshToMutable> SkeletalMeshToMutableOp = new ASTOpSkeletalMeshToMutable();
 		
 		FSkeletalMeshObjectGenerationResult SkeletalMeshObjectResult;
 		GenerateSkeletalMeshObject(SkeletalMeshObjectResult, Options, Node->SkeletalMesh);
-		SkeletalMeshConvertOp->SkeletalMeshObject = SkeletalMeshObjectResult.SkeletalMeshOp;
-		SkeletalMeshConvertOp->ConversionFlags = Node->ConversionFlags;
-		SkeletalMeshConvertOp->bAsPassthrough = Node->bAsPassthrough;
+		SkeletalMeshToMutableOp->SkeletalMeshObject = SkeletalMeshObjectResult.SkeletalMeshOp;
+		SkeletalMeshToMutableOp->ConversionFlags = Node->ConversionFlags;
+		SkeletalMeshToMutableOp->bAsPassthrough = Node->bAsPassthrough;
 
-		OutResult.SkeletalMeshOp = SkeletalMeshConvertOp;
+		OutResult.SkeletalMeshOp = SkeletalMeshToMutableOp;
     }
 
 	

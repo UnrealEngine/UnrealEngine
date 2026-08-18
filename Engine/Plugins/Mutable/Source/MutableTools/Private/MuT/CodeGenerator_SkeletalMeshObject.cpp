@@ -3,8 +3,9 @@
 #include "ASTOpConditional.h"
 #include "ASTOpSkeletalMeshMerge.h"
 #include "ASTOpSkeletalMeshObjectConvert.h"
-#include "ASTOpSkeletalMeshConvert.h"
+#include "ASTOpSkeletalMeshToMutable.h"
 #include "ASTOpObjectLoad.h"
+#include "ASTOpSoftObjectConstant.h"
 #include "CodeGenerator.h"
 
 #include "ASTOpSkeletalMeshNew.h"
@@ -157,17 +158,17 @@ namespace UE::Mutable::Private
 		// Typed PassthroughObject (e.g. FSkeletalMesh with a passthrough Object). This should be removed in favour
 		// of using references or objects types. 
 
-		Ptr<ASTOpSkeletalMeshConvert> ConvertOp = new ASTOpSkeletalMeshConvert();
-		ConvertOp->bAsPassthrough = true;
+		Ptr<ASTOpSkeletalMeshToMutable> ToMutableOp = new ASTOpSkeletalMeshToMutable();
+		ToMutableOp->bAsPassthrough = true;
 
 		FSkeletalMeshObjectGenerationResult ObjectResult;
 		
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options);
 		GenerateSkeletalMeshObject(ObjectResult, SkeletalMeshOptions, Node->Object);
 
-		ConvertOp->SkeletalMeshObject = ObjectResult.SkeletalMeshOp; 
+		ToMutableOp->SkeletalMeshObject = ObjectResult.SkeletalMeshOp; 
 
-		Result.SkeletalMeshOp = ConvertOp;
+		Result.SkeletalMeshOp = ToMutableOp;
 	}
 
     void CodeGenerator::GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectParameter* Node)
@@ -181,13 +182,13 @@ namespace UE::Mutable::Private
 			if (!Found)
 			{
 				op = new ASTOpParameter();
-				op->Type = EOpType::OBJ_SKPARAMETER;
+				op->Type = EOpType::SO_PARAMETER;
 
 				op->Parameter.Name = Node->Name;
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
 				check(bParseOk);
 				op->Parameter.Type = EParameterType::SkeletalMesh;
-				op->Parameter.DefaultValue.Set<FParamSkeletalMeshType>(nullptr);
+				op->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
 
 				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
 			}
@@ -208,16 +209,21 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		Result.SkeletalMeshOp = op;
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = op;
+
+		Result.SkeletalMeshOp = LoadOp;
 	}
 
     void CodeGenerator::GenerateSkeletalMeshObject_Reference(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectReference* Node)
 	{
-		Ptr<ASTOpObjectLoad> SkeletalMeshObjectLoadOp = new ASTOpObjectLoad();
-		
-		SkeletalMeshObjectLoadOp->ObjectId = Node->ObjectId;
+		Ptr<ASTOpSoftObjectConstant> SoftObjectOp = new ASTOpSoftObjectConstant();
+		SoftObjectOp->ObjectId = Node->ObjectId;
 
-		Result.SkeletalMeshOp = SkeletalMeshObjectLoadOp;
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = SoftObjectOp;
+
+		Result.SkeletalMeshOp = LoadOp;
 	}
 
 	void CodeGenerator::GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectSwitch* Node)
@@ -231,7 +237,7 @@ namespace UE::Mutable::Private
 		}
 
 		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
-		SwitchOp->Type = EOpType::SK_SWITCH;
+		SwitchOp->Type = EOpType::HO_SWITCH;
 
 		// Variable value
 		if (Node->Parameter)
@@ -268,7 +274,7 @@ namespace UE::Mutable::Private
 	void CodeGenerator::GenerateSkeletalMeshObject_Conditional(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectConditional* Node)
 	{
 		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-		ConditionalOp->type = EOpType::SK_CONDITIONAL;
+		ConditionalOp->type = EOpType::HO_CONDITIONAL;
 
 		// Condition
 		if (Node->Condition)

@@ -184,9 +184,6 @@ namespace UE::Mutable::Private
         PR_RANGE_END   = IM_CONSTANT,
         IM_RANGE_BEGIN = PR_RANGE_END,
         
-        /** User parameter */
-		IM_PARAMETER,
-        
 		/** A referenced, but opaque engine image */
 		IM_REFERENCE,
         
@@ -197,7 +194,7 @@ namespace UE::Mutable::Private
         
         IM_MATERIAL_BREAK,
 
-		/** Converts a texture of a material parameter into a texture parameter to process it at runtime. */
+		/** Read the texture bound to a parameter of a loaded engine material, to process it at runtime. */
 		IM_PARAMETER_FROM_MATERIAL,
         
         /** Combine an image on top of another one using a specific effect (Blend, SoftLight,
@@ -285,8 +282,8 @@ namespace UE::Mutable::Private
 		/** Apply linear transform to Image content. Resulting samples outside the original image are tiled. */
 		IM_TRANSFORM,
 
-        /** Convert an FIamge in Passthrough Parameter mode to an FImage with data. */
-    	IM_PARAMETER_CONVERT,
+        /** Turn a loaded engine texture into an FImage, either as a passthrough reference or with its data. */
+    	IM_TOMUTABLE,
 			
         /** External operation */
 		IM_EXTERNAL,
@@ -420,8 +417,8 @@ namespace UE::Mutable::Private
 	
 		SK_MERGE,
     
-        /** Convert a SkeletalMesh in Passthrough mode to an FSkeletalMesh with data. */
-		SK_CONVERT,
+        /** Turn a loaded engine skeletal mesh into an FSkeletalMesh, either as a passthrough reference or with its data. */
+		SK_TOMUTABLE,
 
 		/** Apply a morph to a Skeletal Mesh */
 		SK_MORPH,
@@ -517,9 +514,9 @@ namespace UE::Mutable::Private
         LA_RANGE_END   = MI_CONSTANT,
         MI_RANGE_BEGIN = LA_RANGE_END,
 
-        /** User parameter */
-    	MI_PARAMETER,
-        
+        /** Turn a loaded engine material into an FMaterial. */
+    	MI_TOMUTABLE,
+
         /** Select one value or the other depending on a boolean input */
 		MI_CONDITIONAL,
         
@@ -600,8 +597,8 @@ namespace UE::Mutable::Private
         IS_RANGE_END   = AC_CONSTANT,
         AC_RANGE_BEGIN = IS_RANGE_END,
 
-        /** User parameter (passthrough anim class) */
-        AC_PARAMETER,
+        /** Wrap a loaded object into a passthrough Anim Class. */
+        AC_TOMUTABLE,
 
         /** Link an added Anim Class onto a base Anim Class by tag (UAnimInstance::LinkAnimGraphByTag). */
         AC_LINK,
@@ -615,22 +612,38 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 		// StrongObjectPtr operations
 		//-----------------------------------------------------------------------------------------
-		OBJ_LOAD,
+		HO_LOAD,
 
-        AC_RANGE_END    = OBJ_LOAD,
-        OBJ_RANGE_BEGIN = AC_RANGE_END,
+        AC_RANGE_END   = HO_LOAD,
+        HO_RANGE_BEGIN = AC_RANGE_END,
     	
-		/** User parameter */
-		OBJ_SKPARAMETER,
+		/** Select between two objects based on a boolean condition. */
+		HO_CONDITIONAL,
 
-		OBJ_RANGE_END,
+		/** Select an object from a set of options based on an int parameter. */
+		HO_SWITCH,
+
+		//-----------------------------------------------------------------------------------------
+		// SoftObjectPtr operations
+		//-----------------------------------------------------------------------------------------
+
+		/** Reference to a passthrough object that has not been loaded yet. */
+		SO_CONSTANT,
+
+		HO_RANGE_END   = SO_CONSTANT,
+		SO_RANGE_BEGIN = HO_RANGE_END,
+
+		/** User parameter. The parameter type tells which kind of object is referenced. */
+		SO_PARAMETER,
+
+		SO_RANGE_END,
 
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
 
         /** */
-        COUNT = OBJ_RANGE_END, 
+        COUNT = SO_RANGE_END,
     };
 
 	inline uint32 GetTypeHash(const EOpType& OpType)
@@ -660,6 +673,7 @@ namespace UE::Mutable::Private
 		LOD,
 		AnimClass,
 		StrongObject,
+		SoftObject,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
@@ -724,11 +738,14 @@ namespace UE::Mutable::Private
     	uint8 OpAc = static_cast<uint8>(((OpType >= EOpType::AC_RANGE_BEGIN) & (OpType < EOpType::AC_RANGE_END))
 			? EDataType::AnimClass : EDataType::None);
 
-    	uint8 OpObj = static_cast<uint8>(((OpType >= EOpType::OBJ_RANGE_BEGIN) & (OpType < EOpType::OBJ_RANGE_END)) 
+    	uint8 OpHo = static_cast<uint8>(((OpType >= EOpType::HO_RANGE_BEGIN) & (OpType < EOpType::HO_RANGE_END))
 			? EDataType::StrongObject : EDataType::None);
 
+    	uint8 OpSo = static_cast<uint8>(((OpType >= EOpType::SO_RANGE_BEGIN) & (OpType < EOpType::SO_RANGE_END))
+			? EDataType::SoftObject : EDataType::None);
+
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpObj);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpHo | OpSo);
     }
 
 	enum class EMeshBindShapeFlags : uint32
@@ -846,12 +863,19 @@ namespace UE::Mutable::Private
 
 		struct FObjectLoadArgs
 		{
+			/** Soft object to resolve into a loaded object. */
+			ADDRESS SoftObject;
+		};
+
+		struct FSoftObjectConstantArgs
+		{
 			PASSTHROUGH_ID ObjectID;
 		};
 
-		struct MaterialParameterArgs
+		struct FMaterialConvertArgs
 		{
-			PARAMETER Variable;
+			/** Loaded object to wrap as an FMaterial. */
+			ADDRESS Object;
 
 			CONSTANT_LIST_UINT32 ImageParameterNames;
 			CONSTANT_LIST_UINT32 ImageParameterAddress;
@@ -871,7 +895,7 @@ namespace UE::Mutable::Private
     	
     	struct MeshSkeletalMeshBreakArgs
     	{
-    		PARAMETER SkeletalMeshParameter;
+    		ADDRESS SkeletalMeshObject;
     		uint8 BaseLOD = 0;
 			uint8 BaseSection = 0;
 			uint8 LODBias = 0;
@@ -1568,6 +1592,12 @@ namespace UE::Mutable::Private
 			ADDRESS AddedAnimClass;
 		};
 
+		struct FAnimClassConvertArgs
+		{
+			/** Loaded object to wrap as a passthrough Anim Class. */
+			ADDRESS Object;
+		};
+
 		struct FSkeletalMeshClipMeshWithMeshArgs
 		{
 			ADDRESS Source;
@@ -1698,7 +1728,8 @@ namespace UE::Mutable::Private
 
 		struct MaterialBreakImageParameterArgs
 		{
-			ADDRESS MaterialParameter;
+			/** Loaded object of the material parameter to read the texture from. */
+			ADDRESS MaterialObject;
 			CONSTANT_STRING ParameterName;
 			int8 LayerIndex;
 		};
@@ -1708,9 +1739,13 @@ namespace UE::Mutable::Private
     		int32 NumOperants;
     	};
 
-    	struct ImageParameterConvertArgs
+    	struct FImageConvertArgs
     	{
-    		ADDRESS ImageParameter;
+    		/** Loaded object to turn into an FImage. */
+    		ADDRESS Object;
+
+    		/** If true the image only references the object, without pulling in its pixel data. */
+    		uint8 bAsPassthrough;
     	};
 
     	struct MaterialModifyArgs
@@ -1777,6 +1812,7 @@ namespace UE::Mutable::Private
 		case EDataType::AnimClass: return EOpType::AC_SWITCH;
 		case EDataType::LOD: return EOpType::LD_SWITCH;
 		case EDataType::Material: return EOpType::MI_SWITCH;
+		case EDataType::StrongObject: return EOpType::HO_SWITCH;
 
 		default:
 			check(false);
@@ -1804,6 +1840,7 @@ namespace UE::Mutable::Private
 		case EDataType::Material: return EOpType::MI_CONDITIONAL;
 		case EDataType::Matrix: return EOpType::MA_CONDITIONAL;
 		case EDataType::Projector: return EOpType::PR_CONDITIONAL;
+		case EDataType::StrongObject: return EOpType::HO_CONDITIONAL;
 
 		default:
 			check(false);

@@ -149,10 +149,12 @@ namespace UE::Mutable::Private
                     case EOpType::SC_PARAMETER:
                     case EOpType::CO_PARAMETER:
                     case EOpType::PR_PARAMETER:
-					case EOpType::IM_PARAMETER:
-					case EOpType::AC_PARAMETER:
-					case EOpType::OBJ_SKPARAMETER:
+					case EOpType::SO_PARAMETER:
 					case EOpType::MA_PARAMETER:
+					case EOpType::IS_PARAMETER:
+					case EOpType::ME_PARAMETER:
+					case EOpType::ST_PARAMETER:
+					case EOpType::IM_PARAMETER_FROM_MATERIAL:
 					{
 						const ASTOpParameter* Typed = static_cast<const ASTOpParameter*>(Op.get());
                         const TArray<FString>& Params = State->nodeState.RuntimeParams;
@@ -1590,9 +1592,7 @@ namespace UE::Mutable::Private
     	case EOpType::BO_PARAMETER:
     	case EOpType::CO_PARAMETER:
     	case EOpType::PR_PARAMETER:
-    	case EOpType::IM_PARAMETER:
-    	case EOpType::AC_PARAMETER:
-    	case EOpType::OBJ_SKPARAMETER:
+    	case EOpType::SO_PARAMETER:
     	case EOpType::MA_PARAMETER:
     	case EOpType::IS_PARAMETER:
     		{

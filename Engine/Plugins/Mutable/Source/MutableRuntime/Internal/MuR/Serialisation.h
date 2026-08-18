@@ -21,6 +21,7 @@
 #include "Containers/Map.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 struct FMeshToMeshVertData;
 class UTexture;
@@ -388,7 +389,31 @@ namespace UE::Mutable::Private
 	template<typename T>
 	void operator>>(FInputArchive& Arch, TStrongObjectPtr<T>& V)
 	{
-    	// Do Nothing. UObjects values are saved in the CO.	
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator<<(FOutputArchive& Arch, const TSoftObjectPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator>>(FInputArchive& Arch, TSoftObjectPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator<<(FOutputArchive& Arch, const TSoftClassPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator>>(FInputArchive& Arch, TSoftClassPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
 	}
 
 	MUTABLERUNTIME_API void operator<<(FOutputArchive& Arch, const TManagedPtr<const FInstancedStruct>& V);

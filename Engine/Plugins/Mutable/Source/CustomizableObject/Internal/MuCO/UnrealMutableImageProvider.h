@@ -10,7 +10,8 @@ class UModelResources;
 class UTexture;
 class USkeletalMesh;
 
-/** Implementation of a mutable core provider for image parameters that are application-specific. */
+/** Implementation of a mutable core provider for the engine resources that are application-specific: images, meshes and
+ * the soft object references behind object parameters. */
 class FUnrealMutableResourceProvider : public UE::Mutable::Private::FExternalResourceProvider
 {
 public:
@@ -31,7 +32,9 @@ public:
 	CUSTOMIZABLEOBJECT_API virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetSkeletalMeshAsync(
 			USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>)>& ResultCallback) override;
 
-	CUSTOMIZABLEOBJECT_API virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> GetLoadedObjectAsync(uint32 Id);
+	CUSTOMIZABLEOBJECT_API virtual TSoftObjectPtr<UObject> GetSoftObject(uint32 Id) override;
+
+	CUSTOMIZABLEOBJECT_API virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadSoftObject(const TSoftObjectPtr<UObject>& SoftObject) override;
 
 #if WITH_EDITOR
 	void CacheRuntimeReferencedImages(const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures);

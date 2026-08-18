@@ -1648,14 +1648,14 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		FSkeletalMeshObjectGenerationResult SkeletalMeshResult;
-		FSkeletalMeshGenerationOptions SkeletalMeshOptions(StaticOptions, nullptr);
-		GenerateSkeletalMeshObject(SkeletalMeshResult, SkeletalMeshOptions, Node->SkeletalMeshObject);
+		FSkeletalMeshObjectGenerationResult SkeletalMeshObjectResult;
+		FSkeletalMeshGenerationOptions SkeletalMeshObjectOptions(StaticOptions, nullptr);
+		GenerateSkeletalMeshObject(SkeletalMeshObjectResult, SkeletalMeshObjectOptions, Node->SkeletalMeshObject);
 
-		Ptr<ASTOp> SkeletalMeshParameter = SkeletalMeshResult.SkeletalMeshOp;
+		Ptr<ASTOp> SkeletalMeshObject = SkeletalMeshObjectResult.SkeletalMeshOp;
 		
 		FMeshTask MeshParamTask = UE::Tasks::Launch(TEXT("MutableMeshParameter"),
-			[InOptions, Node, ReferenceMesh, StaticOptions, SkeletalMeshParameter, this]() mutable
+			[InOptions, Node, ReferenceMesh, StaticOptions, SkeletalMeshObject, this]() mutable
 			{
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 
@@ -1663,7 +1663,7 @@ namespace UE::Mutable::Private
 				Ptr<ASTOpMeshSkeletalMeshBreak> Op;
 					
 				Op = new ASTOpMeshSkeletalMeshBreak();
-				Op->SkeletalMeshParameter = SkeletalMeshParameter;
+				Op->SkeletalMeshObject = SkeletalMeshObject;
 				Op->BaseLODIndex = Node->BaseLODIndex;
 				Op->BaseSectionIndex = Node->BaseSectionIndex;
 				Op->LODBias = Node->LODBias;

@@ -13,6 +13,7 @@
 
 namespace UE::Mutable::Private
 {
+	// TODO GMT Hack. This node should not exist.
 	class NodeSkeletalMeshObjectCast : public NodeSkeletalMeshObject
 	{
 	public:

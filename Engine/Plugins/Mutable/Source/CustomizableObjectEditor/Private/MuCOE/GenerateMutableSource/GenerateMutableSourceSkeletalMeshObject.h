@@ -17,8 +17,8 @@ class UEdGraphPin;
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options);
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& InOptions);
 	
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext, bool bNeedsCast);
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext, bool bNeedsCast);
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext);
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext);
 }

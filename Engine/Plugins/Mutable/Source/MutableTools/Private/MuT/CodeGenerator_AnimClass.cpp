@@ -3,8 +3,10 @@
 #include "CodeGenerator.h"
 
 #include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpAnimClassToMutable.h"
 #include "MuT/ASTOpAnimClassLink.h"
 #include "MuT/ASTOpConstantAnimClass.h"
+#include "MuT/ASTOpObjectLoad.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/NodeAnimClass.h"
@@ -99,13 +101,13 @@ namespace UE::Mutable::Private
 			if (!Found)
 			{
 				Op = new ASTOpParameter();
-				Op->Type = EOpType::AC_PARAMETER;
+				Op->Type = EOpType::SO_PARAMETER;
 
 				Op->Parameter.Name = Node->Name;
 				bool bParseOk = FGuid::Parse(Node->UID, Op->Parameter.UID);
 				check(bParseOk);
 				Op->Parameter.Type = EParameterType::AnimClass;
-				Op->Parameter.DefaultValue.Set<FParamAnimClassType>(nullptr);
+				Op->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
 
 				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, Op);
 			}
@@ -126,7 +128,14 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		Result.AnimClassOp = Op;
+		// The parameter yields a soft object, so it has to be loaded and then wrapped as an Anim Class.
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = Op;
+
+		Ptr<ASTOpAnimClassToMutable> ToMutableOp = new ASTOpAnimClassToMutable();
+		ToMutableOp->Object = LoadOp;
+
+		Result.AnimClassOp = ToMutableOp;
 	}
 
 

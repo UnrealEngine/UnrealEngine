@@ -1470,9 +1470,10 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::PR_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::AC_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::HO_CONDITIONAL:
 			{
 				uint32 ChildIndex = 0;
-			
+
 				UE::Mutable::Private::FOperation::ConditionalArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ConditionalArgs>(Address);
 				AddOpFunc(Address, Args.condition, TEXT("cond "), ChildIndex);
 				AddOpFunc(Address, Args.yes, TEXT("true "), ChildIndex);
@@ -1493,6 +1494,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::IS_SWITCH:
 		case UE::Mutable::Private::EOpType::MI_SWITCH:
 		case UE::Mutable::Private::EOpType::LD_SWITCH:
+		case UE::Mutable::Private::EOpType::HO_SWITCH:
 			{
 				uint32 ChildIndex = 0;
 
@@ -1793,6 +1795,56 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 			UE::Mutable::Private::FOperation::FSkeletalMeshMergeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshMergeArgs>(Address);
 			AddOpFunc(Address, Args.BaseMesh, TEXT("Base "), ChildIndex);
 			AddOpFunc(Address, Args.AddedMesh, TEXT("Added "), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::HO_LOAD:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FObjectLoadArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FObjectLoadArgs>(Address);
+			AddOpFunc(Address, Args.SoftObject, TEXT("softObject "), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::AC_TOMUTABLE:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FAnimClassConvertArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FAnimClassConvertArgs>(Address);
+			AddOpFunc(Address, Args.Object, TEXT("object "), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::IM_TOMUTABLE:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FImageConvertArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FImageConvertArgs>(Address);
+			AddOpFunc(Address, Args.Object, TEXT("object "), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::MI_TOMUTABLE:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FMaterialConvertArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FMaterialConvertArgs>(Address);
+			AddOpFunc(Address, Args.Object, TEXT("object "), ChildIndex);
+
+			break;
+		}
+
+		case UE::Mutable::Private::EOpType::IM_PARAMETER_FROM_MATERIAL:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::MaterialBreakImageParameterArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MaterialBreakImageParameterArgs>(Address);
+			AddOpFunc(Address, Args.MaterialObject, TEXT("material "), ChildIndex);
 
 			break;
 		}
@@ -3474,8 +3526,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::ME_PARAMETER:
 	case UE::Mutable::Private::EOpType::MA_PARAMETER:
 	case UE::Mutable::Private::EOpType::IS_PARAMETER:
-	case UE::Mutable::Private::EOpType::AC_PARAMETER:
-	case UE::Mutable::Private::EOpType::OBJ_SKPARAMETER:
+	case UE::Mutable::Private::EOpType::SO_PARAMETER:
 	{
 		UE::Mutable::Private::FOperation::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
@@ -3604,9 +3655,9 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::OBJ_LOAD:
+	case UE::Mutable::Private::EOpType::SO_CONSTANT:
 	{
-		UE::Mutable::Private::FOperation::FObjectLoadArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::FObjectLoadArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::FSoftObjectConstantArgs>(MutableOperation);
 		OpName += FString::Printf(TEXT(" ID %d"), Args.ObjectID);
 		break;
 	}

@@ -92,7 +92,4 @@ private:
 
 	/** Data of the MeshUpdate. */
 	TSharedPtr<FMutableMeshUpdateContext> UpdateContext;
-
-	/** MeshUpdate task Id to cancel the task if the stream in task is aborted. */
-	uint32 MutableTaskId = 0;
 };

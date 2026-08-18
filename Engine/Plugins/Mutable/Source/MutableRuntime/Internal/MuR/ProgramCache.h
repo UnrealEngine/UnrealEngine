@@ -5,6 +5,7 @@
 #include "MuR/SystemTypes.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/Parameters.h"
+#include "UObject/SoftObjectPtr.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -79,7 +80,7 @@ namespace UE::Mutable::Private
 	class FProgramCache
 	{
 		static constexpr uint32 InternalsAlign = 8;
-		static constexpr uint32 InternalsSize  = 1200;
+		static constexpr uint32 InternalsSize  = 1280;
 
 		struct alignas(InternalsAlign) FInternalsStorage
 		{
@@ -154,6 +155,7 @@ namespace UE::Mutable::Private
 		[[nodiscard]] UE_API TManagedPtr<const FExtensionData> LoadExtensionData(FCacheAddress Address);	
 		[[nodiscard]] UE_API TManagedPtr<const FInstancedStruct> LoadInstancedStruct(FCacheAddress Address);
 		[[nodiscard]] UE_API TStrongObjectPtr<UObject> LoadStrongObject(FCacheAddress Address);
+		[[nodiscard]] UE_API TSoftObjectPtr<UObject> LoadSoftObject(FCacheAddress Address);
 		[[nodiscard]] UE_API FExtendedImageDesc LoadImageDesc(FCacheAddress Address);
 		UE_API void LoadVoid(FCacheAddress Address);
 	
@@ -175,6 +177,7 @@ namespace UE::Mutable::Private
 		UE_API void StoreInstance(FCacheAddress Address, const TManagedPtr<const FInstance>& Value);
 		UE_API void StoreExtensionData(FCacheAddress Address, const TManagedPtr<const FExtensionData>& Value);
 		UE_API void StoreStrongObject(FCacheAddress Address, const TStrongObjectPtr<UObject>& Value);
+		UE_API void StoreSoftObject(FCacheAddress Address, const TSoftObjectPtr<UObject>& Value);
 		UE_API void StoreImageDesc(FCacheAddress Address, const FExtendedImageDesc& Value);
 		UE_API void StoreVoid(FCacheAddress Address);
 

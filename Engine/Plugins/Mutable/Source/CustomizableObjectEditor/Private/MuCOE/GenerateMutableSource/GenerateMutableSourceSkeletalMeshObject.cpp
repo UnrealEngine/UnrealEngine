@@ -144,24 +144,15 @@ namespace UE::Mutable::Private
 	}
 	
 	
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext, bool bNeedsCast)
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext)
 	{
-		Ptr<NodeSkeletalMeshObject> Result;
-
 		const FGeneratedParameterKey Key = { Node.NodeGuid, Node.GetParameterName(&GenerationContext.MacroNodesStack) };
-		if (const Ptr<NodeSkeletalMeshObjectParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(Key))
+		if (const Ptr<NodeSkeletalMeshObjectParameter>* Result = GenerationContext.GeneratedSkeletalMeshParameters.Find(Key))
 		{
-			Result = *GeneratedSkeletalMeshParameter;
-			if (bNeedsCast)
-			{
-				Ptr<NodeSkeletalMeshObjectCast> NodeCast = new NodeSkeletalMeshObjectCast();
-				NodeCast->Object = *GeneratedSkeletalMeshParameter;
-
-				Result = NodeCast;
-			}
-
-			return Result;
+			return *Result;
 		}
+		
+		Ptr<NodeSkeletalMeshObject> Result;
 		
 		Ptr<NodeSkeletalMeshObjectParameter> SkeletalMeshNode;
 		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(&Node))
@@ -177,14 +168,6 @@ namespace UE::Mutable::Private
 				EMutableParameterType::SkeletalMesh));
 
 			Result = SkeletalMeshNode;
-
-			if (bNeedsCast)
-			{
-				Ptr<NodeSkeletalMeshObjectCast> NodeCast = new NodeSkeletalMeshObjectCast();
-				NodeCast->Object = Result;
-
-				Result = NodeCast;
-			}
 		}
 		else
 		{
@@ -201,7 +184,7 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext, bool bNeedsCast)
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObjectReference(const UCustomizableObjectNodeSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext)
 	{
 	
 		Ptr<NodeSkeletalMeshObjectReference> NodeObjectReference = new UE::Mutable::Private::NodeSkeletalMeshObjectReference();
@@ -212,18 +195,9 @@ namespace UE::Mutable::Private
 		{
 			constexpr bool bDuplicate = false;
 			NodeObjectReference->ObjectId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*LoadedSkeletalMesh, bDuplicate); 
-		}	
-
-		Ptr<NodeSkeletalMeshObject> Result = NodeObjectReference;
-		if (bNeedsCast)
-		{
-			Ptr<NodeSkeletalMeshObjectCast> NodeCast = new UE::Mutable::Private::NodeSkeletalMeshObjectCast();
-			NodeCast->Object = Result;
-			
-			Result = NodeCast; 
 		}
 
-		return Result;
+		return NodeObjectReference;
 	}
 
 	Ptr<NodeSkeletalMeshObjectSwitch> GenerateMutableSourceSkeletalMeshObjectSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
@@ -334,7 +308,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& InOptions)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMeshObject);
 
@@ -346,7 +320,7 @@ namespace UE::Mutable::Private
 		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 		
 		FGeneratedSourceSkeletalMeshObjectKey Key;
-		Key.Options = Options;
+		Key.Options = InOptions;
 		Key.Pin = Pin;
 		Key.MacroContext = GenerationContext.MacroNodesStack;
 
@@ -360,41 +334,63 @@ namespace UE::Mutable::Private
 
 		if (UCONodeSkeletalMeshObjectMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshObjectMake>(Node))
 		{
+			FSourceSkeletalMeshObjectOptions Options = InOptions;
+			Options.bNeedsCast = false;
+			
 			Result = GenerateMutableSourceSkeletalMeshObjectConvert(*CONodeSkeletalMeshMake, GenerationContext, Options);
 		}
 		else if (UCustomizableObjectNodeSkeletalMeshParameter* CONodeSkeletalMeshParameter = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 		{
-			constexpr bool bNeedsCast = true;
-			Result = GenerateMutableSourceSkeletalMeshObjectParameter(*CONodeSkeletalMeshParameter, GenerationContext, bNeedsCast);
+			Result = GenerateMutableSourceSkeletalMeshObjectParameter(*CONodeSkeletalMeshParameter, GenerationContext);
 		}
 		else if (UCustomizableObjectNodeSkeletalMesh* CustomizableObjectNodeSkeletalMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
 		{
-			constexpr bool bNeedsCast = true;
-			Result = GenerateMutableSourceSkeletalMeshObjectReference(*CustomizableObjectNodeSkeletalMesh, GenerationContext, bNeedsCast);
+			Result = GenerateMutableSourceSkeletalMeshObjectReference(*CustomizableObjectNodeSkeletalMesh, GenerationContext);
 		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
 		{
+			FSourceSkeletalMeshObjectOptions Options = InOptions;
+			Options.bNeedsCast = false;
+			
 			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
 		}
 		else if (UCONodeConditional* SkeletalMeshConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
 		{
+			FSourceSkeletalMeshObjectOptions Options = InOptions;
+			Options.bNeedsCast = false;
+			
 			Result = GenerateMutableSourceSkeletalMeshObjectConditional(*SkeletalMeshConditionalNode, GenerationContext, Options);
 		}
 		else if (Cast<UCustomizableObjectNodeMacroInstance>(Node))
 		{
-			bCacheNode = false;
+			FSourceSkeletalMeshObjectOptions Options = InOptions;
+			Options.bNeedsCast = false;
 			
-			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, Options);
+			bCacheNode = false;
+
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(Options));
 		}
 		else if (Cast<UCustomizableObjectNodeTunnel>(Node))
 		{
-			bCacheNode = false;
+			FSourceSkeletalMeshObjectOptions Options = InOptions;
+			Options.bNeedsCast = false;
 			
-			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, Options);
+			bCacheNode = false;
+
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMeshObject>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMeshObject, AsConst(Options));
 		}
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
+		}
+		
+		// TODO GMT Temporal hack. Once the SKM is created in Core this is no longer needed.
+		if (InOptions.bNeedsCast && !Cast<UCONodeSkeletalMeshObjectMake>(Node))
+		{
+			Ptr<NodeSkeletalMeshObjectCast> NodeCast = new NodeSkeletalMeshObjectCast();
+			NodeCast->Object = Result;
+
+			Result = NodeCast;
 		}
 		
 		if (Result)
@@ -404,14 +400,13 @@ namespace UE::Mutable::Private
 
 		if (bCacheNode)
 		{
-		FGeneratedSourceSkeletalMeshObjectData Data;
-		Data.Node = Result;
-		
-		GenerationContext.GeneratedSourceSkeletalMeshObject.Add(Key, Data);
-		GenerationContext.GeneratedNodes.Add(Node);
+			FGeneratedSourceSkeletalMeshObjectData Data;
+			Data.Node = Result;
+			
+			GenerationContext.GeneratedSourceSkeletalMeshObject.Add(Key, Data);
+			GenerationContext.GeneratedNodes.Add(Node);
 		}
-
-
+		
 		return Result;
 	}
 }

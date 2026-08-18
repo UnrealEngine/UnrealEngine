@@ -93,17 +93,36 @@ namespace UE::Mutable::Private
         case EOpType::SC_PARAMETER:
         case EOpType::CO_PARAMETER:
         case EOpType::PR_PARAMETER:
-		case EOpType::IM_PARAMETER:
-		case EOpType::AC_PARAMETER:
-		case EOpType::OBJ_SKPARAMETER:
+		case EOpType::SO_PARAMETER:
 		case EOpType::MA_PARAMETER:
-		case EOpType::MI_PARAMETER:
 		case EOpType::IS_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
-		case EOpType::IM_PARAMETER_FROM_MATERIAL:
-		case EOpType::OBJ_LOAD:
+		case EOpType::SO_CONSTANT:
 			break;
+
+		case EOpType::HO_LOAD:
+		{
+			FOperation::FObjectLoadArgs Args = program.GetOpArgs<FOperation::FObjectLoadArgs>(at);
+			f(Args.SoftObject);
+			break;
+		}
+
+		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		{
+			FOperation::MaterialBreakImageParameterArgs Args = program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(at);
+			f(Args.MaterialObject);
+			break;
+		}
+
+		case EOpType::MI_TOMUTABLE:
+		{
+			// The image parameter branches are lazy: they are only referenced through the constant address
+			// list in ImageParameterAddress, and must not be walked here.
+			FOperation::FMaterialConvertArgs Args = program.GetOpArgs<FOperation::FMaterialConvertArgs>(at);
+			f(Args.Object);
+			break;
+		}
 
         case EOpType::SC_CURVE:
         {
@@ -127,6 +146,7 @@ namespace UE::Mutable::Private
 		case EOpType::PR_CONDITIONAL:
 		case EOpType::LD_CONDITIONAL:
         case EOpType::IS_CONDITIONAL:
+		case EOpType::HO_CONDITIONAL:
         {
 			FOperation::ConditionalArgs args = program.GetOpArgs<FOperation::ConditionalArgs>(at);
             f(args.condition );
@@ -148,6 +168,7 @@ namespace UE::Mutable::Private
 		case EOpType::SK_SWITCH:
 		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
+		case EOpType::HO_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			
@@ -557,10 +578,10 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-        case EOpType::IM_PARAMETER_CONVERT:
+        case EOpType::IM_TOMUTABLE:
         {
-        	FOperation::ImageParameterConvertArgs Args = program.GetOpArgs<FOperation::ImageParameterConvertArgs>(at);
-        	f(Args.ImageParameter);
+        	FOperation::FImageConvertArgs Args = program.GetOpArgs<FOperation::FImageConvertArgs>(at);
+        	f(Args.Object);
         	break;
         }
 
@@ -778,7 +799,7 @@ namespace UE::Mutable::Private
         case EOpType::ME_SKELETALMESH_BREAK:
         {
         	FOperation::MeshSkeletalMeshBreakArgs args = program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(at);
-        	f(args.SkeletalMeshParameter);
+        	f(args.SkeletalMeshObject);
         	break;
         }
         
@@ -829,7 +850,7 @@ namespace UE::Mutable::Private
         	break;
         }
 		
-		case EOpType::SK_CONVERT:
+		case EOpType::SK_TOMUTABLE:
 		{
 			FOperation::FSkeletalMeshConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(at);
 			f(Args.SkeletalMeshObject);
@@ -873,6 +894,15 @@ namespace UE::Mutable::Private
 
 			f(Args.BaseAnimClass);
 			f(Args.AddedAnimClass);
+
+			break;
+		}
+
+		case EOpType::AC_TOMUTABLE:
+		{
+			FOperation::FAnimClassConvertArgs Args = program.GetOpArgs<FOperation::FAnimClassConvertArgs>(at);
+
+			f(Args.Object);
 
 			break;
 		}

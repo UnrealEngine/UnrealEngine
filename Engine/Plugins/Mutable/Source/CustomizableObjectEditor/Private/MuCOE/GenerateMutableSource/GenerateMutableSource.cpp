@@ -373,6 +373,7 @@ uint32 GetTypeHash(const FSourceSkeletalMeshObjectOptions& Key)
 	uint32 Hash = 0;
 
 	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceSkeletalMesh));
+	Hash = HashCombine(Hash, GetTypeHash(Key.bNeedsCast));
 	
 	return Hash;
 }

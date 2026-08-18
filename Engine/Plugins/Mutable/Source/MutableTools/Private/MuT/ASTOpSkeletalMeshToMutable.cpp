@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuT/ASTOpSkeletalMeshConvert.h"
+#include "MuT/ASTOpSkeletalMeshToMutable.h"
 
 #include "MuT/ASTOpBoolEqualIntConst.h"
 #include "MuR/Model.h"
@@ -8,29 +8,29 @@
 
 namespace UE::Mutable::Private
 {
-	ASTOpSkeletalMeshConvert::ASTOpSkeletalMeshConvert() :
+	ASTOpSkeletalMeshToMutable::ASTOpSkeletalMeshToMutable() :
 		SkeletalMeshObject(this)
 	{
 	}
 
-	ASTOpSkeletalMeshConvert::~ASTOpSkeletalMeshConvert()
+	ASTOpSkeletalMeshToMutable::~ASTOpSkeletalMeshToMutable()
 	{
 		// Explicit call needed to avoid recursive destruction
 		RemoveChildren();
 	}
 
 
-	void ASTOpSkeletalMeshConvert::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
+	void ASTOpSkeletalMeshToMutable::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
 		Func(SkeletalMeshObject);
 	}
 
 
-	bool ASTOpSkeletalMeshConvert::IsEqual(const ASTOp& OtherUntyped) const
+	bool ASTOpSkeletalMeshToMutable::IsEqual(const ASTOp& OtherUntyped) const
 	{
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
-			const ASTOpSkeletalMeshConvert* Other = static_cast<const ASTOpSkeletalMeshConvert*>(&OtherUntyped);
+			const ASTOpSkeletalMeshToMutable* Other = static_cast<const ASTOpSkeletalMeshToMutable*>(&OtherUntyped);
 
 			return
 				ConversionFlags == Other->ConversionFlags &&
@@ -43,9 +43,9 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<ASTOp> ASTOpSkeletalMeshConvert::Clone(MapChildFuncRef MapChild) const
+	Ptr<ASTOp> ASTOpSkeletalMeshToMutable::Clone(MapChildFuncRef MapChild) const
 	{
-		Ptr<ASTOpSkeletalMeshConvert> New = new ASTOpSkeletalMeshConvert();
+		Ptr<ASTOpSkeletalMeshToMutable> New = new ASTOpSkeletalMeshToMutable();
 
 		New->ConversionFlags = ConversionFlags;
 		New->bAsPassthrough = bAsPassthrough;
@@ -55,7 +55,7 @@ namespace UE::Mutable::Private
 		return New;
 	}
 
-	uint32 ASTOpSkeletalMeshConvert::Hash() const
+	uint32 ASTOpSkeletalMeshToMutable::Hash() const
 	{
 		uint32 Result = GetTypeHash(GetOpType());
 
@@ -68,12 +68,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpSkeletalMeshConvert::Assert()
+	void ASTOpSkeletalMeshToMutable::Assert()
 	{
 		ASTOp::Assert();
 	}
 
-	void ASTOpSkeletalMeshConvert::Link(FProgram& Program, FLinkerOptions*)
+	void ASTOpSkeletalMeshToMutable::Link(FProgram& Program, FLinkerOptions*)
 	{
 		if (!LinkedAddress)
 		{

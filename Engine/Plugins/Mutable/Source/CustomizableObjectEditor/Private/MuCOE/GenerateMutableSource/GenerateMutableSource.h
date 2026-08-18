@@ -258,6 +258,8 @@ struct FSourceSkeletalMeshObjectOptions
 {
 	USkeletalMesh* ReferenceSkeletalMesh = nullptr;
 	
+	bool bNeedsCast = false;
+	
 	bool operator==(const FSourceSkeletalMeshObjectOptions& Other) const = default;
 };
 

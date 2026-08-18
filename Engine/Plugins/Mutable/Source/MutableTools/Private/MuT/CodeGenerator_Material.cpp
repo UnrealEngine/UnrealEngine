@@ -19,6 +19,8 @@
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageResize.h"
 #include "MuT/ASTOpMaterialModify.h"
+#include "MuT/ASTOpMaterialToMutable.h"
+#include "MuT/ASTOpObjectLoad.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -343,31 +345,48 @@ namespace UE::Mutable::Private
 
 	void CodeGenerator::GenerateMaterial_Parameter(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialParameter* InNode)
 	{
+		Ptr<ASTOpParameter> MaterialOp;
+
+		Ptr<ASTOpParameter>* Found = nullptr;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			if (Ptr<ASTOpParameter>* Found = FirstPass.ParameterNodes.GenericParametersCache.Find(InNode))
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(InNode);
+			if (!Found)
 			{
-				Result.op = *Found;
-				return;
+				MaterialOp = new ASTOpParameter();
+				MaterialOp->Type = EOpType::SO_PARAMETER;
+
+				MaterialOp->Parameter.Name = InNode->Name;
+				bool bParseOk = FGuid::Parse(InNode->UID, MaterialOp->Parameter.UID);
+				check(bParseOk);
+				MaterialOp->Parameter.Type = EParameterType::Material;
+				MaterialOp->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
+
+				FirstPass.ParameterNodes.GenericParametersCache.Add(InNode, MaterialOp);
+			}
+			else
+			{
+				MaterialOp = *Found;
 			}
 		}
-			
-		Ptr<ASTOpParameter> MaterialOp = new ASTOpParameter();
-		MaterialOp->Type = EOpType::MI_PARAMETER;
 
-		MaterialOp->Parameter.Name = InNode->Name;
-		bool bParseOk = FGuid::Parse(InNode->UID, MaterialOp->Parameter.UID);
-		check(bParseOk);
-		MaterialOp->Parameter.Type = EParameterType::Material;
-		MaterialOp->Parameter.DefaultValue.Set<FParamMaterialType>(nullptr);
-
-		// Generate the code for the ranges
-		for (const Ptr<NodeRange>& RangeNode : InNode->Ranges)
+		if (!Found)
 		{
-			FRangeGenerationResult RangeResult;
-			GenerateRange(RangeResult, InOptions.GenericOptions, RangeNode);
-			MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
+			// Generate the code for the ranges
+			for (const Ptr<NodeRange>& RangeNode : InNode->Ranges)
+			{
+				FRangeGenerationResult RangeResult;
+				GenerateRange(RangeResult, InOptions.GenericOptions, RangeNode);
+				MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
+			}
 		}
+
+		// The parameter yields a soft object, so it has to be loaded before it can be turned into a material.
+		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
+		LoadOp->SoftObject = MaterialOp;
+
+		Ptr<ASTOpMaterialToMutable> ToMutableOp = new ASTOpMaterialToMutable();
+		ToMutableOp->Object = LoadOp;
 
 		// Generate Image Nodes
 		FImageGenerationResult ImageResult;
@@ -376,19 +395,17 @@ namespace UE::Mutable::Private
 		ImageOptions.RectSize = InOptions.RectSize;
 		ImageOptions.LayoutBlockId = InOptions.LayoutBlockId;
 		ImageOptions.LayoutToApply = InOptions.LayoutToApply;
-		ImageOptions.MaterialParameter = MaterialOp->Parameter;
+		ImageOptions.MaterialObject = LoadOp;
 
 		for (const TPair<FParameterKey, Ptr<NodeImage>>& ImageNode : InNode->ImageParametersToCompile)
 		{
 			GenerateImage(ImageOptions, ImageResult, ImageNode.Value);
 
 			// Store lazy branches
-			MaterialOp->ImageOperations.Add(ImageNode.Key, ASTChild(MaterialOp, ImageResult.op));
+			ToMutableOp->ImageOperations.Add(ImageNode.Key, ASTChild(ToMutableOp, ImageResult.op));
 		}
 
-		Result.op = MaterialOp;
-
-		FirstPass.ParameterNodes.GenericParametersCache.Add(InNode, MaterialOp);
+		Result.op = ToMutableOp;
 	}
 
 	

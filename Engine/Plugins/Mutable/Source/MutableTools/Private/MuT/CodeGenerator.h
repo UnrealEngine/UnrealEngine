@@ -540,8 +540,8 @@ namespace UE::Mutable::Private
 			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
 			TManagedPtr<const FLayout> LayoutToApply;
 
-			/**(Optional) Parameter Descriptor of the material where this image belongs. */
-			FParameterDesc MaterialParameter;
+			/**(Optional) Operation resolving the material where this image belongs, as a loaded object. */
+			Ptr<ASTOp> MaterialObject;
 
 			friend FORCEINLINE uint32 GetTypeHash(const FImageGenerationOptions& InKey)
 			{
@@ -627,6 +627,9 @@ namespace UE::Mutable::Private
 		void GenerateImage_FromMaterialParameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFromMaterialParameter*);
 		void GenerateImage_External(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageExternal*);
 		void GenerateImage_ParameterConvert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConvert*);
+
+		/** Generate the operation resolving an image object node into a loaded engine texture. */
+		Ptr<ASTOp> GenerateImageObject(const FImageGenerationOptions&, const NodeImageObject*);
 
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 

@@ -600,17 +600,17 @@ namespace UE::Mutable::Private
     }
 
 
-	USkeletalMesh* FParameters::GetSkeletalMeshValue(int32 Index, const FRangeIndex* Pos) const
+	TSoftObjectPtr<UObject> FParameters::GetSoftObjectValue(int32 Index, const FRangeIndex* Pos) const
 	{
 		check(Index >= 0 && Index < (int32)Values.Num());
-		check(GetType(Index) == EParameterType::SkeletalMesh);
+		check(IsSoftObjectParameterType(GetType(Index)));
 
 		// Early out in case of invalid parameters
 		if (Index < 0
 			||
 			Index >= (int32)Values.Num()
 			||
-			GetType(Index) != EParameterType::SkeletalMesh)
+			!IsSoftObjectParameterType(GetType(Index)))
 		{
 			return {};
 		}
@@ -618,7 +618,7 @@ namespace UE::Mutable::Private
 		// Single value case
 		if (!Pos)
 		{
-			return Values[Index].Get<FParamSkeletalMeshType>().Get();
+			return Values[Index].Get<FParamSoftObjectType>();
 		}
 
 		// Multivalue case
@@ -630,91 +630,42 @@ namespace UE::Mutable::Private
 			const FParameterValue* it = m.Find(Pos->Values);
 			if (it)
 			{
-				return it->Get<FParamSkeletalMeshType>().Get();
+				return it->Get<FParamSoftObjectType>();
 			}
 		}
 
 		// Multivalue parameter, but no multivalue set. Return single value.
-		return Values[Index].Get<FParamSkeletalMeshType>().Get();
+		return Values[Index].Get<FParamSoftObjectType>();
 	}
 
 
-	void FParameters::SetSkeletalMeshValue(int32 Index, USkeletalMesh* Value, const FRangeIndex* Pos)
+	void FParameters::SetSoftObjectValue(int32 Index, const TSoftObjectPtr<UObject>& Value, const FRangeIndex* Pos)
 	{
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+
 		check(Index >= 0 && Index < (int32)Values.Num());
-		check(GetType(Index) == EParameterType::SkeletalMesh);
-
-		// Single value case
-		if (!Pos)
-		{
-			Values[Index].Set<FParamSkeletalMeshType>(TStrongObjectPtr(Value));
-		}
-
-		// Multivalue case
-		else
-		{
-			check(Pos->Parameter == Index);
-
-			if (Index >= int32(MultiValues.Num()))
-			{
-				MultiValues.SetNum(Index + 1);
-			}
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-			it.Set<FParamSkeletalMeshType>(TStrongObjectPtr(Value));
-		}
-	}
-
-
-	UClass* FParameters::GetAnimClassValue(int32 Index, const FRangeIndex* Pos) const
-	{
-		check(Index >= 0 && Index < (int32)Values.Num());
-		check(GetType(Index) == EParameterType::AnimClass);
+		check(IsSoftObjectParameterType(GetType(Index)));
 
 		// Early out in case of invalid parameters
 		if (Index < 0
 			||
 			Index >= (int32)Values.Num()
 			||
-			GetType(Index) != EParameterType::AnimClass)
+			!IsSoftObjectParameterType(GetType(Index)))
 		{
-			return {};
+			return;
 		}
 
 		// Single value case
 		if (!Pos)
 		{
-			return Values[Index].Get<FParamAnimClassType>().Get();
-		}
-
-		// Multivalue case
-		check(Pos->Parameter == Index);
-
-		if (Index < int32(MultiValues.Num()))
-		{
-			const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-			if (it)
+			// Clear multivalue, if set.
+			if (Index < int32(MultiValues.Num()))
 			{
-				return it->Get<FParamAnimClassType>().Get();
+				MultiValues[Index].Empty();
 			}
-		}
 
-		// Multivalue parameter, but no multivalue set. Return single value.
-		return Values[Index].Get<FParamAnimClassType>().Get();
-	}
-
-
-	void FParameters::SetAnimClassValue(int32 Index, UClass* Value, const FRangeIndex* Pos)
-	{
-		check(Index >= 0 && Index < (int32)Values.Num());
-		check(GetType(Index) == EParameterType::AnimClass);
-
-		// Single value case
-		if (!Pos)
-		{
-			Values[Index].Set<FParamAnimClassType>(TStrongObjectPtr(Value));
+			Values[Index].Set<FParamSoftObjectType>(Value);
 		}
 
 		// Multivalue case
@@ -729,76 +680,9 @@ namespace UE::Mutable::Private
 
 			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
 			FParameterValue& it = m.FindOrAdd(Pos->Values);
-			it.Set<FParamAnimClassType>(TStrongObjectPtr(Value));
+			it.Set<FParamSoftObjectType>(Value);
 		}
 	}
-
-
-	UTexture* FParameters::GetTextureValue( int32 Index, const FRangeIndex* Pos ) const
-    {
-        check( Index >= 0 && Index < (int32)Values.Num() );
-        check( GetType( Index ) == EParameterType::Texture );
-
-		// Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Texture )
-        {
-            return {};
-        }
-		
-		// Single value case
-		if (!Pos)
-		{
-			return Values[Index].Get<FParamTextureType>().Get();
-		}
-
-		// Multivalue case
-		check(Pos->Parameter == Index);
-
-		if (Index < int32(MultiValues.Num()))
-		{
-			const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-			if (it)
-			{
-				return it->Get<FParamTextureType>().Get();
-			}
-		}
-
-		// Multivalue parameter, but no multivalue set. Return single value.
-		return Values[Index].Get<FParamTextureType>().Get();
-    }
-
-
-    void FParameters::SetTextureValue( int32 Index, UTexture* Value, const FRangeIndex* Pos )
-    {
-        check( Index >= 0 && Index < (int32)Values.Num() );
-        check( GetType( Index ) == EParameterType::Texture );
-
-		// Single value case
-		if (!Pos)
-		{
-			Values[Index].Set<FParamTextureType>(TStrongObjectPtr(Value));
-		}
-
-		// Multivalue case
-		else
-		{
-			check(Pos->Parameter == Index);
-
-			if (Index >= int32(MultiValues.Num()))
-			{
-				MultiValues.SetNum(Index + 1);
-			}
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-			it.Set<FParamTextureType>(TStrongObjectPtr(Value));
-		}
-    }
 
 
     void FParameters::GetStringValue( int32 Index, FString& OutValue, const FRangeIndex* Pos ) const
@@ -847,11 +731,11 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
         check( Index >= 0 && Index < (int32)Values.Num() );
-        check( GetType( Index ) == EParameterType::Float );
+        check( GetType( Index ) == EParameterType::String );
 
         // Early out in case of invalid parameters
         if ( Index < 0 || Index >= (int32)Values.Num() ||
-             GetType( Index ) != EParameterType::Float )
+             GetType( Index ) != EParameterType::String )
         {
             return;
         }
@@ -964,86 +848,6 @@ namespace UE::Mutable::Private
     		it.Set<FParamMatrixType>(Value);
     	}
     }
-
-
-	UMaterialInterface* FParameters::GetMaterialValue(int32 Index, const FRangeIndex* RangeIndex) const
-	{
-		check(Index >= 0 && Index < (int32)Values.Num());
-		check(GetType(Index) == EParameterType::Material);
-
-		// Early out in case of invalid parameters
-		if (Index < 0 || Index >= (int32)Values.Num() ||
-			GetType(Index) != EParameterType::Material)
-		{
-			return nullptr;
-		}
-
-		// Single value case
-		if (!RangeIndex)
-		{
-			// Return the single value
-			return Values[Index].Get<FParamMaterialType>().Get();
-		}
-
-		// Multivalue case
-		check(RangeIndex->Parameter == Index);
-
-		if (Index < int32(MultiValues.Num()))
-		{
-			const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(RangeIndex->Values);
-			if (it)
-			{
-				return it->Get<FParamMaterialType>().Get();
-			}
-		}
-
-		// Multivalue parameter, but no multivalue set. Return single value.
-		return Values[Index].Get<FParamMaterialType>().Get();
-	}
-
-
-	void FParameters::SetMaterialValue(int32 Index, UMaterialInterface* Material, const FRangeIndex* RangeIndex)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		check(Index >= 0 && Index < (int32)Values.Num());
-		check(GetType(Index) == EParameterType::Material);
-
-		// Early out in case of invalid parameters
-		if (Index < 0 || Index >= (int32)Values.Num() ||
-			GetType(Index) != EParameterType::Material)
-		{
-			return;
-		}
-
-		// Single value case
-		if (!RangeIndex)
-		{
-			// Clear multivalue, if set.
-			if (Index < int32(MultiValues.Num()))
-			{
-				MultiValues[Index].Empty();
-			}
-
-			Values[Index].Set<FParamMaterialType>(TStrongObjectPtr(Material));
-		}
-
-		// Multivalue case
-		else
-		{
-			check(RangeIndex->Parameter == Index);
-
-			if (Index >= int32(MultiValues.Num()))
-			{
-				MultiValues.SetNum(Index + 1);
-			}
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(RangeIndex->Values);
-			it.Set<FParamMaterialType>(TStrongObjectPtr(Material));
-		}
-	}
 
 
 	TManagedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex) const

@@ -283,6 +283,7 @@ namespace UE::Mutable::Private
 				case EDataType::Matrix:
 				case EDataType::LOD:
 				case EDataType::StrongObject:
+				case EDataType::SoftObject:
 					break;
 
 				default:
@@ -305,11 +306,7 @@ namespace UE::Mutable::Private
 			case EOpType::CO_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
-			case EOpType::AC_PARAMETER:
-			case EOpType::OBJ_SKPARAMETER:
-			case EOpType::MI_PARAMETER:
-			case EOpType::IM_PARAMETER:
-			case EOpType::IM_PARAMETER_FROM_MATERIAL:
+			case EOpType::SO_PARAMETER:
 			case EOpType::IS_PARAMETER:
 				{
 					check(!Item.bEvaluate);
@@ -317,12 +314,45 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-			case EOpType::OBJ_LOAD:
+
+			case EOpType::IM_PARAMETER_FROM_MATERIAL:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.MaterialObject, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::MI_TOMUTABLE:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FMaterialConvertArgs Args = Program.GetOpArgs<FOperation::FMaterialConvertArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Object, Item));
+
+					StoreNone(Item);
+					break;
+				}
+			case EOpType::SO_CONSTANT:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<FOperation::FSoftObjectConstantArgs>(Item.At);
+					PassthroughObjectLoader->Add<UObject>(Args.ObjectID);
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::HO_LOAD:
 				{
 					check(!Item.bEvaluate);
 
 					FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
-					PassthroughObjectLoader->Add<UObject>(Args.ObjectID);
+					PushOp(FScheduledOpInline(Args.SoftObject, Item));
 
 					StoreNone(Item);
 					break;
@@ -334,6 +364,17 @@ namespace UE::Mutable::Private
 
 					FOperation::FAnimClassConstantArgs Args = Program.GetOpArgs<FOperation::FAnimClassConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UClass>(Args.AnimClassId);
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::AC_TOMUTABLE:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FAnimClassConvertArgs Args = Program.GetOpArgs<FOperation::FAnimClassConvertArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Object, Item));
 
 					StoreNone(Item);
 					break;
@@ -355,6 +396,7 @@ namespace UE::Mutable::Private
 			case EOpType::PR_CONDITIONAL:
 			case EOpType::AC_CONDITIONAL:
 			case EOpType::IS_CONDITIONAL:
+			case EOpType::HO_CONDITIONAL:
 				{
 					FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
 
@@ -410,6 +452,7 @@ namespace UE::Mutable::Private
 								case EDataType::SkeletalMesh:
 								case EDataType::AnimClass:
 								case EDataType::Matrix:
+								case EDataType::StrongObject:
 									StoreNone(Item);
 									break;
 
@@ -448,6 +491,7 @@ namespace UE::Mutable::Private
 			case EOpType::SK_SWITCH:
 			case EOpType::AC_SWITCH:
 			case EOpType::LD_SWITCH:
+			case EOpType::HO_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -502,6 +546,7 @@ namespace UE::Mutable::Private
 									case EDataType::Material:
 									case EDataType::SkeletalMesh:
 									case EDataType::AnimClass:
+									case EDataType::StrongObject:
 										StoreNone(Item);
 										break;
 								
@@ -596,15 +641,18 @@ namespace UE::Mutable::Private
 									break;
 
 								case EDataType::ExtensionData:
-								case EDataType::Color:
-								case EDataType::Projector:
-								case EDataType::Mesh:
-								case EDataType::Image:
-								case EDataType::Layout:
+								case EDataType::Color:			
+								case EDataType::Projector:		
+								case EDataType::Mesh:			
+								case EDataType::Image:			
+								case EDataType::Layout:			
 								case EDataType::InstancedStruct:
 								case EDataType::Instance:
 								case EDataType::String:
 								case EDataType::Material:
+								case EDataType::SkeletalMesh:
+								case EDataType::AnimClass:
+								case EDataType::StrongObject:
 									StoreNone(Item);
 									break;
 
@@ -742,11 +790,11 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::SK_CONVERT:
+			case EOpType::SK_TOMUTABLE:
 				{
 					check(!Item.bEvaluate);
 					
-					MUTABLE_CPUPROFILER_SCOPE(SK_CONVERT);
+					MUTABLE_CPUPROFILER_SCOPE(SK_TOMUTABLE);
 					FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
 
 					PushOp(FScheduledOpInline(Args.SkeletalMeshObject, Item));
@@ -1801,7 +1849,7 @@ namespace UE::Mutable::Private
 					check(!Item.bEvaluate);
 					
 					FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.SkeletalMeshParameter, Item));
+					PushOp(FScheduledOpInline(Args.SkeletalMeshObject, Item));
 
 					StoreNone(Item);
 					break;
@@ -2203,12 +2251,12 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::IM_PARAMETER_CONVERT:
+			case EOpType::IM_TOMUTABLE:
 				{
 					check(!Item.bEvaluate);
-					
-					FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.ImageParameter, Item));
+
+					FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Object, Item));
 
 					StoreNone(Item);
 					break;

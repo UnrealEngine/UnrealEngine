@@ -77,6 +77,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 				
 				FSourceSkeletalMeshObjectOptions Options;
 				Options.ReferenceSkeletalMesh = NodeComponentMesh->ReferenceSkeletalMesh;
+				Options.bNeedsCast = true;
 				NodeComponentNew->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedSkeletalMeshPin, GenerationContext, Options);
 				
 				GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;

@@ -13,13 +13,15 @@ namespace UE::Mutable::Private
 	struct FProgram;
 
 
-	/** Object load operation. */
+	/** Resolve a soft object into a loaded object. */
 	class ASTOpObjectLoad final : public ASTOp
 	{
 	public:
+		/** Soft object to load. */
+		ASTChild SoftObject;
 
-		PASSTHROUGH_ID ObjectId = PASSTHROUGH_ID_INVALID;
-
+		ASTOpObjectLoad();
+		ASTOpObjectLoad(const ASTOpObjectLoad&) = delete;
 		virtual ~ASTOpObjectLoad() override;
 
 		// ASTOp interface.
