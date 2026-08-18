@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ESelectionTypeFlags.h"
 #include "MVVM/Selection/SequencerCoreSelectionTypes.h"
 #include "MVVM/Selection/SequencerCoreSelection.h"
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
@@ -115,7 +116,7 @@ public:
 	/**
 	 * Empty every selection set represented by this class
 	 */
-	SEQUENCER_API void Empty();
+	SEQUENCER_API void Empty(ESelectionTypeFlags InFlags = ESelectionTypeFlags::All);
 
 	/**
 	 * Iterate all the outliner nodes that are considered 'indirectly' selected because they have

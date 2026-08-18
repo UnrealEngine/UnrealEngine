@@ -3066,7 +3066,8 @@ void FSequencerTimeSliderController::HandleDragMark_NoDragType(const int32 InMar
 	{
 		if (!SequencerSelection.MarkedFrames.IsSelected(InMarkIndex))
 		{
-			SequencerSelection.Empty();
+			// We want to retain whatever is selected in the viewport
+			SequencerSelection.Empty(~ESelectionTypeFlags::Outliner);
 			SequencerSelection.MarkedFrames.Select(InMarkIndex);
 		}
 	}
