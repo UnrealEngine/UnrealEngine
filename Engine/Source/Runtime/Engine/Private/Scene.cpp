@@ -697,7 +697,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if DO_CHECK && WITH_EDITOR
 	static bool bCheckedMembers = false;
-	if (!bCheckedMembers)
+	if (!bCheckedMembers && UObjectInitialized())
 	{
 		bCheckedMembers = true;
 		DoPostProcessSettingsSanityCheck();
