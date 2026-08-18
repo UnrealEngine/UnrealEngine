@@ -979,6 +979,10 @@ namespace Gauntlet
 
 			ReserveArtifactPath();
 
+			// Drop anything a previous job or test left on the clipboard before we launch, so it cannot affect the outcome of this test.
+			// We do not clear when running the test locally to avoid silently clearing the user's clipboard.
+			ClipboardUtils.ClearOnBuildMachine("before launching session");
+
 			// Launch the test
 			TestInstance = UnrealApp.LaunchSession();
 			if (TestInstance == null)
@@ -1231,6 +1235,10 @@ namespace Gauntlet
 					UnrealApp.ShutdownInstance();
 				}
 			}
+
+			// Drop anything this test left on the clipboard, so it cannot affect the outcome of a future test or job.
+			// We do not clear when running the test locally to avoid silently clearing the user's clipboard.
+			ClipboardUtils.ClearOnBuildMachine("after cleaning up session");
 		}
 
 		/// <summary>
