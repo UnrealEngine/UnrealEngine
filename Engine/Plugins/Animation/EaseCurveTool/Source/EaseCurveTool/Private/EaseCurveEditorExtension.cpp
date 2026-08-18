@@ -92,15 +92,18 @@ void FEaseCurveEditorExtension::PopupToolbarMenu()
 		return;
 	}
 
-	const FVector2D SummonLocation = FSlateApplication::Get().GetCursorPos();
+	const FArrangedWidget& ArrangedButton = WidgetPath.Widgets.Last();
+	const FSlateRect ButtonRect = ArrangedButton.Geometry.GetLayoutBoundingRect();
 
 	ButtonMenu = MakeShared<FCurveEditorToolBarMenu>(GetToolInstance());
 
 	FSlateApplication::Get().PushMenu(FSlateApplication::Get().GetActiveTopLevelWindow().ToSharedRef()
-		, WidgetPath//FWidgetPath()
+		, WidgetPath
 		, ButtonMenu->GenerateWidget()
-		, SummonLocation
-		, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		, ButtonRect.GetTopLeft()
+		, FPopupTransitionEffect(FPopupTransitionEffect::ComboButton)
+		, /*bFocusImmediately=*/true
+		, ButtonRect.GetSize());
 }
 
 TSharedRef<SWidget> FEaseCurveEditorExtension::GetToolbarButtonMenuContent()
