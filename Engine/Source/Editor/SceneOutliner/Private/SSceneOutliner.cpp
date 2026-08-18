@@ -2928,4 +2928,15 @@ bool SSceneOutliner::IsFilterActive(const FString& FilterName) const
 	return false;
 }
 
+void SSceneOutliner::SetFilterActive(const FString& FilterName, bool bActive)
+{
+	if (FilterBar.IsValid())
+	{
+		if (TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>> FoundFilter = FilterBar->GetFilter(FilterName))
+		{
+			FilterBar->SetFilterCheckState(FoundFilter, bActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

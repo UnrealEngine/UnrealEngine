@@ -1096,6 +1096,12 @@ public:
 
 	UE_API void FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData);
 	UE_API void FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes);
+
+	/** 
+	 * Activate/deactivate a filter registered in the filter bar for this Outliner, does not work on the asset class 
+	 * filters built from FCustomClassFilterData, which are toggled through FilterByType
+	 */
+	UE_API void SetFilterActive(const FString& FilterName, bool bActive);
 	UE_API bool NeedsRefresh() const;
 
 	/**
