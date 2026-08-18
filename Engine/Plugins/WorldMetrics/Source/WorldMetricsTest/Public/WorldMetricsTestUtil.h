@@ -8,11 +8,11 @@
 
 #include "WorldMetricsLog.h"
 
-#define REQUIRE_MESSAGE(Message, Expr)           \
-	if (!(Expr))                                 \
-	{                                            \
-		UE_LOG(LogWorldMetrics, Error, Message); \
-		return;                                  \
+#define REQUIRE_MESSAGE(Message, Expr)                   \
+	if (!(Expr))                                         \
+	{                                                    \
+		UE_LOGF(LogWorldMetrics, Error, "%ls", Message); \
+		return;                                          \
 	}
 #endif // REQUIRE_MESSAGE
 
