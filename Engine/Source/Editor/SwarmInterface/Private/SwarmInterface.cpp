@@ -150,13 +150,13 @@ extern "C" DLLEXPORT void SwarmInterfaceLog(TVerbosityLevel Verbosity, const TCH
 	switch (Verbosity)
 	{
 	case VERBOSITY_Critical:
-		UE_LOG_CLINKAGE(LogSwarmInterface, Error, TEXT("%s"), Message);
+		UE_LOGF(LogSwarmInterface, Error, "%ls", Message);
 		break;
 	case VERBOSITY_Complex:
-		UE_LOG_CLINKAGE(LogSwarmInterface, Warning, TEXT("%s"), Message);
+		UE_LOGF(LogSwarmInterface, Warning, "%ls", Message);
 		break;
 	default:
-		UE_LOG_CLINKAGE(LogSwarmInterface, Log, TEXT("%s"), Message);
+		UE_LOGF(LogSwarmInterface, Log, "%ls", Message);
 		break;
 	}
 }

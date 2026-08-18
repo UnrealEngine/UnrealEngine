@@ -12,6 +12,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
+#include "Misc/StringBuilder.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Misc/FileHelper.h"
@@ -1899,14 +1900,13 @@ static OO_BOOL OODLE_CALLBACK TFO_OodleAssert(const char* file, const int line, 
 
 static void OODLE_CALLBACK TFO_OodleLog(int verboseLevel, const char* file, int line, const char* InFormat, ...)
 {
-	ANSICHAR TempString[1024];
 	va_list Args;
-
 	va_start(Args, InFormat);
-	FCStringAnsi::GetVarArgs(TempString, UE_ARRAY_COUNT(TempString), InFormat, Args);
+	TUtf8StringBuilder<1024> Message;
+	Message.AppendV((const UTF8CHAR*)InFormat, Args);
 	va_end(Args);
 
-	UE_LOG_CLINKAGE(LogTextureFormatOodle, Display, TEXT("Oodle Log: %s"), ANSI_TO_TCHAR(TempString));
+	UE_LOGF(LogTextureFormatOodle, Display, "Oodle Log: %s", *Message);
 }
 
 
