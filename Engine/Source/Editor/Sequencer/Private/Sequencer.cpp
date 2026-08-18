@@ -1277,6 +1277,15 @@ void FSequencer::Tick(float InDeltaTime)
 		PendingScrubPosition.Reset();
 
 		bNeedsEvaluate = true;
+
+		// If playback already resumed (e.g. a click that committed its scrub position through the pending path without
+		// any intermediate scrubbing state frames), the time controller is still anchored at the pre-scrub time and would
+		// snap playback back to it. Re-anchor it to the position we just applied so playback continues from there.
+		// Drags don't need this. They re-anchor naturally while sitting in the non-playing branch above for several frames.
+		if (PlaybackState == EMovieScenePlayerStatus::Playing)
+		{
+			TimeController->Reset(GetGlobalTime());
+		}
 	}
 
 	UpdateSubSequenceData();
@@ -6115,6 +6124,10 @@ void FSequencer::OnScrubPositionChanged( FFrameTime NewScrubPosition, bool bScru
 
 void FSequencer::OnBeginScrubbing()
 {
+	// Remember whether playback was active so OnEndScrubbing can resume it, letting the user scrub
+	// to a new position without interrupting playback. Must be read before SetPlaybackStatus below.
+	bWasPlayingBeforeScrubbing = (PlaybackState == EMovieScenePlayerStatus::Playing);
+
 	SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
 	SequencerWidget->RegisterActiveTimerForPlayback();
 
@@ -6127,7 +6140,22 @@ void FSequencer::OnBeginScrubbing()
 
 void FSequencer::OnEndScrubbing()
 {
-	SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
+	// Only change the playback status when we're genuinely ending a scrub (PlaybackState == Scrubbing).
+	// OnEndScrubbing can be invoked when no scrub actually began - e.g. a plain click in the full
+	// Sequencer view fires the end-scrub delegate without a matching OnBeginScrubbing - and it can fire
+	// twice for a single scrub-end (CommitScrubPosition -> OnScrubPositionChanged, then the
+	// OnEndScrubberMovement delegate). Gating on Scrubbing makes those cases no-ops, so a stale
+	// bWasPlayingBeforeScrubbing can't force a spurious stop/resume and the second call does nothing.
+	if (PlaybackState == EMovieScenePlayerStatus::Scrubbing)
+	{
+		// If playback was running when scrubbing started, resume it from the new (scrubbed) position
+		// rather than stopping. Playback is now only stopped via the explicit stop hotkey/button.
+		const EMovieScenePlayerStatus::Type PlaybackStatus = bWasPlayingBeforeScrubbing
+			? EMovieScenePlayerStatus::Playing : EMovieScenePlayerStatus::Stopped;
+		SetPlaybackStatus(PlaybackStatus);
+		bWasPlayingBeforeScrubbing = false;
+	}
+
 	AutoscrubOffset.Reset();
 	StopAutoscroll();
 

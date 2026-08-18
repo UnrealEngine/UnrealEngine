@@ -1470,6 +1470,9 @@ private:
 	/** A linear offset to apply to time operations when scrubbing. Used for traversing loop boundaries etc. */
 	FFrameTime ScrubLinearOffset;
 
+	/** Whether playback was active when the current scrub began, so OnEndScrubbing can resume it instead of stopping. */
+	bool bWasPlayingBeforeScrubbing = false;
+
 	/** The time range target to be viewed */
 	TRange<double> TargetViewRange;
 

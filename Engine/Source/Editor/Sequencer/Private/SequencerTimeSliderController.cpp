@@ -1278,6 +1278,61 @@ FReply FSequencerTimeSliderController::OnMouseButtonDown(SWidget& WidgetOwner, c
 {
 	ResetMouseDown(InGeometry, InPointerEvent);
 
+	// Begin scrubbing immediately on a plain left/middle press in the scrub region, so the playhead
+	// jumps to (and holds at) the click location while the button is held, matching the SimpleView
+	// timeline, rather than only moving on drag or release. Presses on the playback-range or
+	// selection-range handles, on a mark, or with Ctrl held (range zoom) are left for OnMouseMove to
+	// resolve so those drags are unaffected. This mirrors the drag-type determination in
+	// OnMouseMove_LeftAndMiddleMouseDown, just performed up-front on mouse-down.
+	const FKey EffectingButton = InPointerEvent.GetEffectingButton();
+	const bool bLeftOrMiddleButton = EffectingButton == EKeys::LeftMouseButton || EffectingButton == EKeys::MiddleMouseButton;
+
+	if (bLeftOrMiddleButton
+		&& bMouseDownInRegion
+		&& MouseDownPosition.IsSet()
+		&& !InPointerEvent.IsControlDown())
+	{
+		const FScrubRangeToScreen RangeToScreen(GetViewRange(), InGeometry.Size);
+		const FFrameRate TickResolution = GetTickResolution();
+		const FFrameTime MouseDownFree = ComputeFrameTimeFromMouse(InGeometry, MouseDownPosition.GetValue(), RangeToScreen, false);
+		const float MouseDownPixel = RangeToScreen.InputToLocalX(MouseDownFree / TickResolution);
+		const bool bHitScrubber = GetHitTestScrubPixelMetrics(RangeToScreen).HandleRangePx.Contains(MouseDownPixel);
+
+		const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
+		const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
+		const bool bLockedPlayRange = TimeSliderArgs.IsPlaybackRangeLocked.Get();
+		const bool bMarksLocked = TimeSliderArgs.AreMarkedFramesLocked.Get();
+
+		auto HitsRangeEdge = [this, &RangeToScreen, MouseDownPixel](const TRange<double>& InRange)
+		{
+			return HitTestRangeStart(RangeToScreen, InRange, MouseDownPixel)
+				|| HitTestRangeEnd(RangeToScreen, InRange, MouseDownPixel);
+		};
+
+		int32 HitMarkIndex = INDEX_NONE;
+
+		const bool bHitSelectionRangeEdge = !SelectionRange.IsEmpty() && HitsRangeEdge(SelectionRange);
+		const bool bHitPlaybackRangeEdge = !bLockedPlayRange && HitsRangeEdge(PlaybackRange);
+		const bool bHitMark = !bMarksLocked && HitTestMark(InGeometry, RangeToScreen, MouseDownPixel, /*bTestLabelBox=*/true, &HitMarkIndex);
+
+		// Clicking the scrub handle itself still scrubs; any other handle/mark hit means this press is
+		// the start of that drag, so defer to OnMouseMove and don't scrub.
+		const bool bHitDraggableHandle = !bHitScrubber && (bHitSelectionRangeEdge || bHitPlaybackRangeEdge || bHitMark);
+		if (!bHitDraggableHandle)
+		{
+			MouseDragType = DRAG_SCRUBBING_TIME;
+			TimeSliderArgs.OnBeginScrubberMovement.ExecuteIfBound();
+
+			const bool bMiddleMouseButton = EffectingButton == EKeys::MiddleMouseButton;
+			const FFrameTime ScrubTime = ComputeScrubTimeFromMouse(InGeometry, InPointerEvent, RangeToScreen);
+			CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseButton);
+
+			return FReply::Handled()
+				.CaptureMouse(WidgetOwner.AsShared())
+				.PreventThrottling();
+		}
+	}
+
 	return FReply::Unhandled();
 }
 
