@@ -141,7 +141,7 @@ void FGaussianSplatViewExtension::SubscribeToPostProcessingPass(EPostProcessingP
 	//if (PassId == EPostProcessingPass::VisualizeDepthOfField)
 	if (PassId == EPostProcessingPass::BeforeDOF)
 	{
-		if (GaussianSplat::IsEnabled() && View.Family && View.Family->Scene && View.Family->Scene->GetShadingPath() == EShadingPath::Deferred)
+		if (GaussianSplat::IsEnabled() && View.Family && View.Family->Scene)
 		{
 			InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FGaussianSplatViewExtension::PostProcessPass_RenderThread));
 		}
@@ -155,12 +155,32 @@ bool FGaussianSplatViewExtension::IsActiveThisFrame_Internal(const FSceneViewExt
 		return false;
 	}
 
-	if (Context.Scene && Context.Scene->GetShadingPath() != EShadingPath::Deferred)
-	{
-		return false;
-	}
-
 	return true;
+}
+
+namespace
+{
+	void GetSceneDepthAndVelocityTextures(
+		const FPostProcessMaterialInputs& Inputs,
+		FRDGTextureRef& OutSceneDepthTexture,
+		FRDGTextureRef& OutSceneVelocityTexture)
+	{
+		OutSceneDepthTexture = nullptr;
+		OutSceneVelocityTexture = nullptr;
+
+		if (Inputs.SceneTextures.SceneTextures)
+		{
+			const FSceneTextureUniformParameters* Contents = Inputs.SceneTextures.SceneTextures->GetContents();
+			OutSceneDepthTexture = Contents->SceneDepthTexture;
+			OutSceneVelocityTexture = Contents->GBufferVelocityTexture;
+		}
+		else if (Inputs.SceneTextures.MobileSceneTextures)
+		{
+			const FMobileSceneTextureUniformParameters* Contents = Inputs.SceneTextures.MobileSceneTextures->GetContents();
+			OutSceneDepthTexture = Contents->SceneDepthTexture;
+			OutSceneVelocityTexture = Contents->SceneVelocityTexture;
+		}
+	}
 }
 
 FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
@@ -172,7 +192,7 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 
 	FScreenPassRenderTarget Output = InOutInputs.OverrideOutput;
 
-	if (GaussianSplat::IsHardwareRasterization())
+	if (GaussianSplat::IsHardwareRasterization(View.GetShaderPlatform()))
 	{
 		if (!Output.IsValid())
 		{
@@ -183,8 +203,9 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 			AddDrawTexturePass(GraphBuilder, View, SceneColorSlice, Output);
 		}
 
-		FRDGTextureRef SceneDepthTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->SceneDepthTexture;
-		FRDGTextureRef SceneVelocityTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->GBufferVelocityTexture;
+		FRDGTextureRef SceneDepthTexture = nullptr;
+		FRDGTextureRef SceneVelocityTexture = nullptr;
+		GetSceneDepthAndVelocityTextures(InOutInputs, SceneDepthTexture, SceneVelocityTexture);
 		Render(GraphBuilder, View, Output, SceneDepthTexture, SceneVelocityTexture);
 	}
 	else
@@ -201,8 +222,9 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 
 		FScreenPassRenderTarget ColorRT(ColorTexture, SceneColor.ViewRect, ERenderTargetLoadAction::ELoad);
 
-		FRDGTextureRef SceneDepthTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->SceneDepthTexture;
-		FRDGTextureRef SceneVelocityTexture = InOutInputs.SceneTextures.SceneTextures->GetContents()->GBufferVelocityTexture;
+		FRDGTextureRef SceneDepthTexture = nullptr;
+		FRDGTextureRef SceneVelocityTexture = nullptr;
+		GetSceneDepthAndVelocityTextures(InOutInputs, SceneDepthTexture, SceneVelocityTexture);
 		Render(GraphBuilder, View, ColorRT, SceneDepthTexture, SceneVelocityTexture);
 
 		// Write the composited result to the engine's expected output.

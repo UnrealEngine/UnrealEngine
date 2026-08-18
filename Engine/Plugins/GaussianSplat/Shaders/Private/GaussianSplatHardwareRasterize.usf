@@ -21,10 +21,22 @@
 #define WRITE_VELOCITY 0
 #endif // WRITE_VELOCITY
 
+#ifndef GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
+#define GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS 0
+#endif // GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
+
+#ifndef GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
+#define GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH 0
+#endif // GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
+
 float OpacityThreshold;
 float ExpectedDepthScale;
+#if !GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
 StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+#if !GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
 Buffer<uint> SortedIndexBuffer;
+#endif // !GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
+#endif // !GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
 
 static const float2 QuadCorners[4] =
 {
@@ -42,12 +54,9 @@ struct FVertexOutput
 	nointerpolation uint SplatIndex : TEXCOORD2;
 };
 
-FVertexOutput MainVS(uint VertexID : SV_VertexID, uint InstanceID : SV_InstanceID)
+FVertexOutput CreateGaussianSplatVertex(FShadedGaussianSplatData SplatData, uint VertexID, uint SplatIndex)
 {
 	FVertexOutput Output;
-
-	uint SplatIndex = SortedIndexBuffer[InstanceID];
-	FShadedGaussianSplatData SplatData = UnpackShadedGaussianSplat(ShadedGaussianSplatBuffer[SplatIndex]);
 
 	// Discard if behind camera
 	if (SplatData.Position.w <= 0.0f)
@@ -78,6 +87,37 @@ FVertexOutput MainVS(uint VertexID : SV_VertexID, uint InstanceID : SV_InstanceI
 	Output.SplatIndex = SplatIndex;
 
 	return Output;
+}
+
+FVertexOutput MainVS(
+	uint VertexID : SV_VertexID,
+	uint InstanceID : SV_InstanceID
+#if GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
+	// Per-instance stream matching FPackedShadedGaussianSplatData's 24-byte layout.
+	, uint2 InViewZAndNDC : ATTRIBUTE0
+	, uint2 InAxes        : ATTRIBUTE1
+	, uint2 InColor       : ATTRIBUTE2
+#endif // GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
+)
+{
+	FPackedShadedGaussianSplatData PackedSplatData;
+
+#if GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
+	PackedSplatData.ViewZ = asfloat(InViewZAndNDC.x);
+	PackedSplatData.NDC   = InViewZAndNDC.y;
+	PackedSplatData.Axes  = InAxes;
+	PackedSplatData.Color = InColor;
+	const uint SplatIndex = InstanceID;
+#elif GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
+	// Records are already in sorted order: read them sequentially.
+	const uint SplatIndex = InstanceID;
+	PackedSplatData = ShadedGaussianSplatBuffer[SplatIndex];
+#else
+	const uint SplatIndex = SortedIndexBuffer[InstanceID];
+	PackedSplatData = ShadedGaussianSplatBuffer[SplatIndex];
+#endif // GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
+
+	return CreateGaussianSplatVertex(UnpackShadedGaussianSplat(PackedSplatData), VertexID, SplatIndex);
 }
 
 float WangHash(uint2 PixelCoord, uint Seed)
