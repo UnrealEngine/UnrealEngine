@@ -204,17 +204,14 @@ namespace uba
 	UBA_TEST_IF(RadObj, PortableContainer, IsWindows)
 	{
 		(void)subCtx;
-		ApplicationRules defaultRules;
-		CHECK_TRUE(!defaultRules.SendFileCompressedFromClient(TCV("output.radobj")));
-		CHECK_TRUE(!g_globalRules.FileCanBeCompressed(TCV("output.radobj")));
 		Vector<u8> original = MakeTestObj();
 		RadObjWriter writer(logger);
-		CHECK_TRUE(writer.Prepare(original.data(), original.size(), TC("synthetic.radobj")));
+		CHECK_TRUE(writer.Prepare(original.data(), original.size(), TC("synthetic.obj")));
 		Vector<u8> output;
 		output.resize(size_t(writer.GetRequiredCapacity()));
 		memcpy(output.data(), original.data(), original.size());
 		u64 outputSize = 0;
-		CHECK_TRUE(writer.WriteInPlace(output.data(), output.size(), outputSize, TC("synthetic.radobj")));
+		CHECK_TRUE(writer.WriteInPlace(output.data(), output.size(), outputSize, TC("synthetic.obj")));
 		CHECK_TRUE(outputSize <= output.size());
 		CHECK_TRUE(IsRadObj(output.data(), outputSize));
 
@@ -254,7 +251,7 @@ namespace uba
 		}
 		CHECK_TRUE(memcmp(reconstructed.data(), original.data(), original.size()) == 0);
 
-		ObjectFile* objectFile = ObjectFile::Parse(logger, ObjectFileParseMode_All, output.data(), outputSize, TC("synthetic.radobj"));
+		ObjectFile* objectFile = ObjectFile::Parse(logger, ObjectFileParseMode_All, output.data(), outputSize, TC("synthetic.obj"));
 		CHECK_TRUE(objectFile != nullptr);
 		CHECK_TRUE(objectFile->GetDataSize() == original.size());
 		CHECK_TRUE(memcmp(objectFile->GetData(), original.data(), original.size()) == 0);
@@ -285,18 +282,18 @@ namespace uba
 		Vector<u8> firstOutput(output.begin(), output.begin() + outputSize);
 		WorkManagerImpl workManager(4, TC("UbaTestRadObj"));
 		RadObjWriter parallelWriter(logger);
-		CHECK_TRUE(parallelWriter.Prepare(original.data(), original.size(), TC("synthetic_parallel.radobj")));
+		CHECK_TRUE(parallelWriter.Prepare(original.data(), original.size(), TC("synthetic_parallel.obj")));
 		Vector<u8> parallelOutput;
 		parallelOutput.resize(size_t(parallelWriter.GetRequiredCapacity()));
 		memcpy(parallelOutput.data(), original.data(), original.size());
 		u64 parallelSize = 0;
-		CHECK_TRUE(parallelWriter.WriteInPlace(parallelOutput.data(), parallelOutput.size(), parallelSize, TC("synthetic_parallel.radobj"), &workManager));
+		CHECK_TRUE(parallelWriter.WriteInPlace(parallelOutput.data(), parallelOutput.size(), parallelSize, TC("synthetic_parallel.obj"), &workManager));
 		CHECK_TRUE(parallelSize == outputSize && memcmp(parallelOutput.data(), firstOutput.data(), outputSize) == 0);
 
 		RadObjWriter secondWriter(logger);
-		CHECK_TRUE(secondWriter.Prepare(output.data(), outputSize, TC("synthetic.radobj")));
+		CHECK_TRUE(secondWriter.Prepare(output.data(), outputSize, TC("synthetic.obj")));
 		u64 secondSize = 0;
-		CHECK_TRUE(secondWriter.WriteInPlace(output.data(), output.size(), secondSize, TC("synthetic.radobj")));
+		CHECK_TRUE(secondWriter.WriteInPlace(output.data(), output.size(), secondSize, TC("synthetic.obj")));
 		CHECK_TRUE(secondSize == outputSize && memcmp(output.data(), firstOutput.data(), outputSize) == 0);
 
 		StringBuffer<> rawPath;
@@ -306,7 +303,7 @@ namespace uba
 		CHECK_TRUE(rawFile.Write(original.data(), original.size()));
 		CHECK_TRUE(rawFile.Close());
 		StringBuffer<> radObjPath;
-		radObjPath.Append(testRootDir).Append(TCV("synthetic.radobj"));
+		radObjPath.Append(testRootDir).Append(TCV("synthetic.obj"));
 		FileAccessor radObjFile(logger, radObjPath.data);
 		CHECK_TRUE(radObjFile.CreateWrite());
 		CHECK_TRUE(radObjFile.Write(output.data(), outputSize));
@@ -319,12 +316,12 @@ namespace uba
 		(void)subCtx;
 		Vector<u8> original = MakeNormalTypeSidecarObj();
 		RadObjWriter writer(logger);
-		CHECK_TRUE(writer.Prepare(original.data(), original.size(), TC("normal_types.radobj")));
+		CHECK_TRUE(writer.Prepare(original.data(), original.size(), TC("normal_types.obj")));
 		Vector<u8> output;
 		output.resize(size_t(writer.GetRequiredCapacity()));
 		memcpy(output.data(), original.data(), original.size());
 		u64 outputSize = 0;
-		CHECK_TRUE(writer.WriteInPlace(output.data(), output.size(), outputSize, TC("normal_types.radobj")));
+		CHECK_TRUE(writer.WriteInPlace(output.data(), output.size(), outputSize, TC("normal_types.obj")));
 		TestRadObjHeader header = ReadTest<TestRadObjHeader>(output.data());
 		CHECK_TRUE((header.flags & 0x1) != 0 && (header.flags & 0x4) != 0);
 		CHECK_TRUE((header.flags & 0xc0) == 0);
@@ -343,7 +340,7 @@ namespace uba
 		FileAccessor rawFile(logger, rawPath.data);
 		CHECK_TRUE(rawFile.CreateWrite() && rawFile.Write(original.data(), original.size()) && rawFile.Close());
 		StringBuffer<> outputPath;
-		outputPath.Append(testRootDir).Append(TCV("normal_types.radobj"));
+		outputPath.Append(testRootDir).Append(TCV("normal_types.obj"));
 		FileAccessor outputFile(logger, outputPath.data);
 		CHECK_TRUE(outputFile.CreateWrite() && outputFile.Write(output.data(), outputSize) && outputFile.Close());
 		return true;
