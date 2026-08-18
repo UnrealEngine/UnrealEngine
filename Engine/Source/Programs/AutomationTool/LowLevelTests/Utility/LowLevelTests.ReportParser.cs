@@ -21,7 +21,7 @@ namespace LowLevelTests
 			}
 			catch (Exception ParseEx)
 			{
-				Log.Warning("Encountered error while parsing report {0}", ParseEx.ToString());
+				Log.Info("Encountered error while parsing report {0}", ParseEx.Message);
 				IsValid = false;
 			}
 		}

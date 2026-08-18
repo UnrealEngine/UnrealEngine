@@ -20,7 +20,7 @@ namespace LowLevelTests
 			}
 			catch (Exception ParseEx)
 			{
-				Log.Warning("Encountered error while parsing report {0}", ParseEx.ToString());
+				Log.Info("Encountered error while parsing report {0}", ParseEx.Message);
 				IsValid = false;
 			}
 		}
@@ -45,7 +45,7 @@ namespace LowLevelTests
 			}
 			catch (Exception Ex)
 			{
-				Log.Warning("Encountered error while reading test results from report: {0}", Ex.ToString());
+				Log.Info("Encountered error while reading test results from report: {0}", Ex.Message);
 				return false;
 			}
 		}
