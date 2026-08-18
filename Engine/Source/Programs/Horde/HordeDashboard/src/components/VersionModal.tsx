@@ -1,20 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import { DetailsList, DetailsListLayoutMode, IColumn, IconButton, Label, Modal, PrimaryButton, SelectionMode, Stack, Text } from '@fluentui/react';
+import { DefaultButton, DetailsList, DetailsListLayoutMode, IColumn, IconButton, Label, Modal, PrimaryButton, SelectionMode, Stack, Text } from '@fluentui/react';
 import React, { useState } from 'react';
 import backend from '../backend';
 import { GetServerInfoResponse } from '../backend/Api';
+import { copyToClipboardAsync } from '../base/utilities/clipboard';
 import { getHordeStyling } from '../styles/Styles';
+import { formatVersionsForClipboard, GeneralItem, pluginHeadingName } from './VersionModalUtilities';
 
 export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({ show, onClose }) => {
 
    const [version, setVersion] = useState<{ serverInfo?: GetServerInfoResponse, querying?: boolean }>({});
+   const [versionsCopied, setVersionsCopied] = useState(false);
    const { hordeClasses } = getHordeStyling();
-
-   type GeneralItem = {
-      name: string;
-      value?: string;
-      userAcls?: string[];
-   }
 
    const close = () => {
       onClose();
@@ -36,8 +33,11 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
    const versionItems: GeneralItem[] = [];
 
    const columns = [
-      { key: 'column1', name: 'Name', fieldName: 'name', minWidth: 120, maxWidth: 120 },
-      { key: 'column2', name: 'Value', fieldName: 'value', minWidth: 100, maxWidth: 200 },
+      // Wide enough for a 20 character plugin name.
+      { key: 'column1', name: 'Name', fieldName: 'name', minWidth: 170, maxWidth: 170 },
+      // Version strings are short, and justified layout hands the slack to the last column, so
+      // capping this tightly is what keeps the ACLs column from being ellipsized.
+      { key: 'column2', name: 'Value', fieldName: 'value', minWidth: 100, maxWidth: 150 },
       { key: 'column3', name: 'User ACLs', fieldName: 'userAcls', minWidth: 200, maxWidth: 400 },
    ];
 
@@ -64,7 +64,7 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
 
    if (version.serverInfo?.plugins?.length) {
 
-      versionItems.push({ name: "Plugins:", value: "" });
+      versionItems.push({ name: pluginHeadingName, value: "" });
 
       version.serverInfo?.plugins.forEach(p => {
          versionItems.push({ name: p.name, value: p.version ?? "", userAcls: p.userAcls });
@@ -99,7 +99,10 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
    }
 
 
-   return <Modal className={hordeClasses.modal} isOpen={show} styles={{ main: { padding: 4, width: 800 } }} onDismiss={() => { if (show) close() }}>
+   // maxHeight rather than a fixed height, so a server with only a handful of plugins still gets a
+   // small modal. hordeClasses.modal turns off the overflow Fluent puts on main, so this bound clips
+   // rather than scrolls - the list bound below is what keeps content from ever reaching it.
+   return <Modal className={hordeClasses.modal} isOpen={show} styles={{ main: { padding: 4, width: 800, maxHeight: "calc(100vh - 80px)" } }} onDismiss={() => { if (show) close() }}>
       <Stack tokens={{ childrenGap: 12 }}>
          <Stack horizontal styles={{ root: { paddingLeft: 12 } }}>
             <Stack grow style={{ paddingTop: 12, paddingLeft: 8 }}>
@@ -118,15 +121,21 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
 
             <Stack horizontal>
                <Stack style={{ minWidth: 760 }}>
-                  <DetailsList
-                     items={versionItems}
-                     columns={columns}
-                     setKey="set"
-                     layoutMode={DetailsListLayoutMode.justified}
-                     isHeaderVisible={false}
-                     selectionMode={SelectionMode.none}
-                     onRenderItemColumn={onRenderItemColumn}
-                  />
+                  {/* Scroll the list rather than the modal, so the title bar and the Ok button stay
+                      on screen no matter how many plugins the server has loaded. The 260 is the
+                      modal's own 80 plus the ~150 of title bar and footer that sit outside this
+                      div, so the list always stops short of the maxHeight set on main. */}
+                  <div style={{ overflowY: 'auto', overflowX: 'hidden', maxHeight: "calc(100vh - 260px)" }} data-is-scrollable={true}>
+                     <DetailsList
+                        items={versionItems}
+                        columns={columns}
+                        setKey="set"
+                        layoutMode={DetailsListLayoutMode.justified}
+                        isHeaderVisible={false}
+                        selectionMode={SelectionMode.none}
+                        onRenderItemColumn={onRenderItemColumn}
+                     />
+                  </div>
                </Stack>
             </Stack>
 
@@ -135,6 +144,17 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
          <Stack styles={{ root: { padding: 12 } }}>
             <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 12, paddingLeft: 8, paddingBottom: 8 } }}>
                <Stack grow />
+               {/* Disabled until the fetch lands, so a copy can never capture the "Querying" placeholder. */}
+               <DefaultButton text={versionsCopied ? "Copied!" : "Quick Copy"} style={{ width: 110 }} disabled={!version.serverInfo}
+                  onClick={async () => {
+                     // Only confirm on a copy that actually landed - copyToClipboardAsync falls back to
+                     // execCommand in non secure contexts, and that can still fail.
+                     const copied = await copyToClipboardAsync(formatVersionsForClipboard(versionItems));
+                     if (copied) {
+                        setVersionsCopied(true);
+                        setTimeout(() => setVersionsCopied(false), 5000);
+                     }
+                  }} />
                <PrimaryButton text="Ok" disabled={false} onClick={() => { close(); }} />
             </Stack>
          </Stack>
