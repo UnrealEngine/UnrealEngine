@@ -295,7 +295,7 @@ TSharedPtr<SWidget> FSectionOutlinerModel::CreateOutlinerViewForColumn(const FCr
 		TSharedPtr<FChannelGroupModel> TopLevelChannel = TopLevelChannels ? TopLevelChannels->FindFirstChildOfType<FChannelGroupModel>() : nullptr;
 		if (TopLevelChannel)
 		{
-			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor);
+			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor, SharedThis(this));
 		}
 	}
 

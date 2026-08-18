@@ -270,7 +270,8 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 		TSharedPtr<FChannelGroupModel> TopLevelChannel  = TopLevelChannels ? TopLevelChannels->FindFirstChildOfType<FChannelGroupModel>() : nullptr;
 		if (TopLevelChannel)
 		{
-			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor);
+			TSharedPtr<FViewModel> OwnerModel = Params.ViewModel;
+			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor, OwnerModel);
 		}
 
 		TAttribute<bool> IsHovered = MakeAttributeSP(Params.TreeViewRow, &ISequencerTreeViewRow::IsHovered);
