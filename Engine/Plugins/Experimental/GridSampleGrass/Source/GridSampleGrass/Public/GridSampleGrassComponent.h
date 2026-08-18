@@ -58,13 +58,16 @@ public:
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UPrimitiveComponent Interface
-
-	UMaterialInterface* GetBladeMaterial() const { return Tuning.BladeMaterial; }
+	/** Set parameters here to drive the blades at runtime.*/
+	UFUNCTION(BlueprintPure, Category = "Grass")
+	UMaterialInstanceDynamic* GetBladeMaterial() const { return BladeMID; }
 	UTexture2D* GetSplineCoverageMask() const { return SplineMaskTexture; }
 	/** The outline's bounds, not the plane rect, plus the cm its 0.5 = boundary encoding spans. */
 	FVector2f GetSplineMaskCenterCm() const { return SplineMaskCenterCm; }
 	FVector2f GetSplineMaskHalfExtentCm() const { return SplineMaskHalfExtentCm; }
 	float GetSplineMaskDistanceRangeCm() const { return SplineMaskDistanceRangeCm; }
+	/** Card material instance. Null until a card ring exists, since the atlas is only allocated then.*/
+	UFUNCTION(BlueprintPure, Category = "Grass")
 	UMaterialInstanceDynamic* GetImpostorMaterial() const { return ImpostorMID; }
 	UTextureRenderTarget2D* GetImpostorAtlas() const { return ImpostorAtlasRT; }
 
@@ -91,6 +94,10 @@ private:
 	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
 	float SplineMaskDistanceRangeCm = 1.0f;
+
+	/** Blade material instance, so parameters can be driven while the game runs. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BladeMID;
 
 	/** Masked card material instance with the runtime capture atlas bound as GrassAtlas. */
 	UPROPERTY(Transient)

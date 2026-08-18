@@ -245,6 +245,13 @@ void UGridSampleGrassComponent::OnRegister()
 		return;
 	}
 	FGridSampleGrassSceneRegistry::Get().EnsureViewExtension_GameThread();
+	if (!BladeMID)
+	{
+		if (UMaterialInterface* BladeBase = Tuning.BladeMaterial)
+		{
+			BladeMID = UMaterialInstanceDynamic::Create(BladeBase, this);
+		}
+	}
 
 	RebuildCoverageMask();
 	// No card ring means nothing to capture into, and the atlas is the largest allocation here.
@@ -311,7 +318,8 @@ void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	{
 		Tuning.GrassTypes.SetNum(GridSampleGrassMaxTypes);
 	}
-	// OnRegister only fills the MID when null, so a details-panel swap needs it dropped first.
+	// OnRegister only fills the MIDs when null, so a details-panel swap needs them dropped first.
+	BladeMID = nullptr;
 	ImpostorMID = nullptr;
 	RebuildCoverageMask();
 	RefreshResolvedSummaries();
@@ -658,9 +666,9 @@ FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalTo
 
 void UGridSampleGrassComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
-	if (Tuning.BladeMaterial)
+	if (BladeMID)
 	{
-		OutMaterials.Add(Tuning.BladeMaterial);
+		OutMaterials.Add(BladeMID);
 	}
 	if (ImpostorMID)
 	{
