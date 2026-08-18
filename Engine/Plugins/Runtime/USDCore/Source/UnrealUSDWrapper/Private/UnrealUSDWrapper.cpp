@@ -31,8 +31,7 @@
 
 #define LOCTEXT_NAMESPACE "UnrealUSDWrapper"
 
-// Temporarily set to true as it causes issues with some targets
-static bool GPatchPlugInfoFilesAtStartup = true;
+static bool GPatchPlugInfoFilesAtStartup = false;
 static FAutoConsoleVariableRef CVarPatchPlugInfoFilesAtStartup(
 	TEXT("USD.PatchPlugInfoFilesAtStartup"),
 	GPatchPlugInfoFilesAtStartup,
@@ -1202,9 +1201,17 @@ public:
 		
 		// Path to USD base plugins
 #if PLATFORM_WINDOWS
-		// On Windows the USD SDK libraries are deployed next to the executable, so we anchor the resources
-		// (and their baked LibraryPaths) to the executable folder
-		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
+		// On Windows the USD SDK libraries are deployed next to the executable, and the checked-in
+		// plugInfo.json files carry runtime-relative LibraryPaths meant to resolve against that same
+		// executable folder. Anchor the resources to the executable directory explicitly instead of
+		// relying on FPlatformProcess::BaseDir() (which is what ConvertRelativePathToFull uses for
+		// relative paths). Otherwise, if we receive a -BaseDir argument we may end up with our plugins
+		// pointing at a different folder tree than where the executable is, meaning our LibraryPaths
+		// could end up pointing at different .dlls than the ones that are loaded
+		FString ExecutableFolder = FPlatformProcess::ExecutablePath();
+		FPaths::NormalizeFilename(ExecutableFolder);
+		ExecutableFolder = FPaths::GetPath(ExecutableFolder);
+		FString UsdPluginsPath = FPaths::Combine(ExecutableFolder, TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
 #else
 		// On Linux/Mac USD is editor-only, and the SDK libraries are referenced in place from the engine
 		// plugin's ThirdParty folder. Anchoring the resources to the engine binaries keeps them at a fixed,
@@ -1231,6 +1238,8 @@ public:
 #elif PLATFORM_MAC
 		UsdPluginsPath /= FPaths::Combine(TEXT("Mac"), TEXT("plugins"));
 #endif	  // PLATFORM_WINDOWS
+
+		UE_LOG(LogUsd, Log, TEXT("UsdPluginsPath '%s'"), *UsdPluginsPath);
 
 		// Path to the MaterialX standard data libraries.
 		FString MaterialXStdDataLibsPath = FPaths::Combine(
@@ -1278,6 +1287,10 @@ public:
 
 			// Have to do this in USDClasses as we need the Json module, which is RTTI == false
 			IUsdClassesModule::UpdatePlugInfoFiles(UsdPluginsPath, TargetDllFolder);
+		}
+		else
+		{
+			UE_LOG(LogUsd, Log, TEXT("Did not check plugInfo.json USD files at startup as USD.PatchPlugInfoFilesAtStartup is false"));
 		}
 
 		UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
