@@ -240,6 +240,8 @@ void AInstancedActorsManager::BeginPlay()
 	UWorld* World = GetWorld();
 	check(World);
 
+	Super::BeginPlay();
+
 #if WITH_EDITORONLY_DATA
 	if (bIsEditorOnlyActor && World && World->IsPlayInEditor())
 	{
@@ -247,8 +249,6 @@ void AInstancedActorsManager::BeginPlay()
 		return;
 	}
 #endif
-
-	Super::BeginPlay();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(AInstancedActorsManager::BeginPlay);
 
@@ -386,10 +386,17 @@ void AInstancedActorsManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	DespawnAllEntities();
 
-	for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
+	if (MassEntityManager.IsValid())
 	{
-		check(InstanceData);
-		InstanceData->Deinitialize();
+		for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
+		{
+			check(InstanceData);
+			InstanceData->Deinitialize();
+		}
+	}
+	else
+	{
+		UE_LOGF(LogInstancedActors, Log, "%ls EndPlay (reason %d) skipping instance data deinitialization, BeginPlay never acquired a MassEntityManager", *GetPathName(), (int)EndPlayReason);
 	}
 
 	// Deregister with UInstancedActorsSubsystem
