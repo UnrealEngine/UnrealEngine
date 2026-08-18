@@ -65,6 +65,21 @@ namespace HordeServer
 		public TimeSpan? AgentShutdownIfDisabledGracePeriod { get; set; } = null;
 
 		/// <summary>
+		/// How many schedules to update at once. A stuck update occupies one of these until it hits
+		/// ScheduleTriggerTimeoutSeconds, so it takes this many stuck at once to stop new jobs being created
+		/// at all. Each queries Perforce independently, so raising this raises load on the Perforce server.
+		/// Clamped to 1-64.
+		/// </summary>
+		public int ScheduleUpdateParallelism { get; set; } = 3;
+
+		/// <summary>
+		/// Maximum time to spend updating a single schedule before abandoning it and logging an error.
+		/// Longer than the two minute budget for searching commit history within one schedule, so that it
+		/// only fires for an update which is genuinely stuck. Clamped to 1 second - 1 day.
+		/// </summary>
+		public int ScheduleTriggerTimeoutSeconds { get; set; } = 300;
+
+		/// <summary>
 		/// RoboMerge branchmap file configuration for the merge graph service.
 		/// When null or empty, the service is inert (no Perforce connections, no API data).
 		/// </summary>

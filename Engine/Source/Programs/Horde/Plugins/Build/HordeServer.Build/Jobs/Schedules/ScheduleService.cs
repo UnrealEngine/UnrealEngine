@@ -154,7 +154,25 @@ namespace HordeServer.Jobs.Schedules
 				}
 			}
 
-			// Keep updating schedules
+			// Keep updating schedules, several at a time. A stuck update then occupies one worker rather than
+			// the whole queue, so it takes this many stuck at once to stop scheduling entirely.
+			int parallelism = Math.Clamp(_buildConfig.CurrentValue.ScheduleUpdateParallelism, 1, 64);
+			span.SetAttribute("horde.parallelism", parallelism);
+
+			Task[] workers = new Task[parallelism];
+			for (int idx = 0; idx < parallelism; idx++)
+			{
+				workers[idx] = UpdateQueuedSchedulesAsync(utcNow, cancellationToken);
+			}
+			await Task.WhenAll(workers);
+		}
+
+		/// <summary>
+		/// Takes schedules off the queue and updates them until it is empty. Several of these run at a time:
+		/// only one caller can claim a given item, and each schedule is locked, so they never overlap.
+		/// </summary>
+		async Task UpdateQueuedSchedulesAsync(DateTime utcNow, CancellationToken cancellationToken)
+		{
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				// Get the item with the lowest score (ie. the one that hasn't been updated in the longest time)
@@ -167,27 +185,51 @@ namespace HordeServer.Jobs.Schedules
 				// Acquire the lock for this schedule and update it
 				await using (RedisLock sharedLock = new RedisLock<QueueItem>(_redis.GetDatabase(), s_baseLockKey, item))
 				{
+					// Span name unchanged from when this ran inline in TickAsync, so existing traces still match
 					using TelemetrySpan baseLockSpan = _tracer.StartActiveSpan($"{nameof(ScheduleService)}.{nameof(TickAsync)}.Tick");
 					bool baseLockAcquired = await sharedLock.AcquireAsync(TimeSpan.FromMinutes(1.0));
-					span.SetAttribute("horde.lock_acquired", baseLockAcquired);
-					span.SetAttribute("horde.stream_id", item.StreamId);
-					span.SetAttribute("horde.template_id", item.TemplateId);
+					baseLockSpan.SetAttribute("horde.lock_acquired", baseLockAcquired);
+					baseLockSpan.SetAttribute("horde.stream_id", item.StreamId);
+					baseLockSpan.SetAttribute("horde.template_id", item.TemplateId);
 					if (baseLockAcquired)
 					{
-						try
-						{
-							await TriggerAsync(item.StreamId, item.TemplateId, utcNow, cancellationToken);
-						}
-						catch (OperationCanceledException)
-						{
-							throw;
-						}
-						catch (Exception ex)
-						{
-							_logger.LogError(ex, "Error while updating schedule for {StreamId}/{TemplateId}", item.StreamId, item.TemplateId);
-						}
+						await TriggerGuardedAsync(item, utcNow, cancellationToken);
 					}
 				}
+			}
+		}
+
+		/// <summary>
+		/// Updates one schedule under a deadline, reporting a timeout rather than propagating it. Without the
+		/// deadline a query which never returns holds its worker for as long as it takes - 42 minutes, once.
+		/// </summary>
+		async Task TriggerGuardedAsync(QueueItem item, DateTime utcNow, CancellationToken cancellationToken)
+		{
+			// Clamped: an out-of-range value would throw from CancelAfter below and fault the whole tick
+			TimeSpan timeout = TimeSpan.FromSeconds(Math.Clamp(_buildConfig.CurrentValue.ScheduleTriggerTimeoutSeconds, 1, 86400));
+
+			using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeoutSource.CancelAfter(timeout);
+			try
+			{
+				// Pass the token in AND wait on it: a query which ignores cancellation must not be able to keep
+				// this worker waiting either. TriggerAsync checks the token before each job, so an abandoned
+				// update starts at most the one already in flight.
+				await TriggerAsync(item.StreamId, item.TemplateId, utcNow, timeoutSource.Token).WaitAsync(timeoutSource.Token);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw; // Shutting down
+			}
+			catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
+			{
+				// Also to the schedule's own audit channel, which is what can be read per stream
+				ForwardingLogger scheduleLogger = new ForwardingLogger(_logger, GetAuditLog(item.StreamId, item.TemplateId));
+				scheduleLogger.LogError("Abandoned update of schedule for {StreamId}/{TemplateId} after {Timeout}. Continuing with the next schedule.", item.StreamId, item.TemplateId, timeout);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error while updating schedule for {StreamId}/{TemplateId}", item.StreamId, item.TemplateId);
 			}
 		}
 
@@ -337,6 +379,11 @@ namespace HordeServer.Jobs.Schedules
 			try
 			{
 				await TriggerAsync(stream, templateId, templateRef, schedule, schedule.ActiveJobs.Count - removeJobIds.Count, utcNow, scheduleLogger, span, cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				// Not a failure to report here: falling through would log the timing below as a success
+				throw;
 			}
 			catch (Exception ex)
 			{
@@ -556,7 +603,10 @@ namespace HordeServer.Jobs.Schedules
 
 				IJob newJob = await _jobService.CreateJobAsync(null, streamConfig, templateId, template.Hash, graph, template.Name, commitId, codeCommitId, options, cancellationToken);
 				scheduleLogger.LogInformation("Started new job for {StreamId} template {TemplateId} at CL {Change} (Code CL {CodeChange}): {JobId}", stream.Id, templateId, commitId, codeCommitId, newJob.Id);
-				await stream.TryUpdateScheduleTriggerAsync(templateId, utcNow, commitId, new List<JobId> { newJob.Id }, new List<JobId>(), cancellationToken);
+
+				// Not cancellable: the job exists now, and skipping this leaves LastTriggerCommitId behind it,
+				// so the next tick triggers the same commit again
+				await stream.TryUpdateScheduleTriggerAsync(templateId, utcNow, commitId, new List<JobId> { newJob.Id }, new List<JobId>(), CancellationToken.None);
 			}
 		}
 

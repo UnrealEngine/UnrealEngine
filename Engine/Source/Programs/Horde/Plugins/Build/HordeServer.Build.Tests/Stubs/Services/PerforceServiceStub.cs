@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -97,6 +98,18 @@ namespace HordeServer.Tests.Stubs.Services
 		}
 
 		public Dictionary<StreamId, SortedDictionary<int, Commit>> Changes { get; } = new Dictionary<StreamId, SortedDictionary<int, Commit>>();
+
+		/// <summary>
+		/// Streams whose commit queries block until the given task completes, standing in for a Perforce
+		/// query which does not return.
+		/// </summary>
+		public Dictionary<StreamId, Task> BlockedStreams { get; } = new Dictionary<StreamId, Task>();
+
+		/// <summary>
+		/// Commit queries started per stream, for asserting what was queried or coordinating with a query in
+		/// flight rather than on timing. Concurrent: callers may query several streams at once.
+		/// </summary>
+		public ConcurrentDictionary<StreamId, int> CommitQueryCount { get; } = new ConcurrentDictionary<StreamId, int>();
 
 		readonly IUserCollection _userCollection;
 
@@ -254,6 +267,15 @@ namespace HordeServer.Tests.Stubs.Services
 
 			public async IAsyncEnumerable<ICommit> FindAsync(CommitId? minChange, bool includeMinChange, CommitId? maxChange, bool includeMaxChange, int? maxResults, IReadOnlyList<CommitTag>? tags, CommitSortOrder sortOrder = CommitSortOrder.Descending, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
+				_owner.CommitQueryCount.AddOrUpdate(_streamConfig.Id, 1, (_, count) => count + 1);
+
+				if (_owner.BlockedStreams.TryGetValue(_streamConfig.Id, out Task? blocked))
+				{
+					// No cancellation token on purpose: a query which keeps running after being cancelled is
+					// the case a caller's deadline has to survive
+					await blocked;
+				}
+
 				IEnumerable<ICommit> commits = await _owner.GetChangesAsync(_streamConfig, minChange?.GetPerforceChange(), includeMinChange, maxChange?.GetPerforceChange(), includeMaxChange, null, cancellationToken);
 
 				// Handle sort order - the test stub stores in descending order by default

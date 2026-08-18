@@ -762,6 +762,139 @@ namespace HordeServer.Tests.Jobs.Schedules
 			Assert.AreEqual("-Bool=Scheduled", jobs3[0].Arguments[2]);
 		}
 
+		[TestMethod]
+		public async Task HungScheduleDoesNotBlockOtherStreamsAsync()
+		{
+			IUser bob = await UserCollection.FindOrAddUserByLoginAsync("Bob");
+
+			StreamId hungStreamId = new StreamId("ue5-hung");
+			StreamId otherStreamId = new StreamId("ue5-other");
+
+			PerforceService.Changes.Clear();
+			PerforceService.AddChange(hungStreamId, 100, bob, "", new[] { "code.cpp" });
+			PerforceService.AddChange(otherStreamId, 100, bob, "", new[] { "code.cpp" });
+
+			DateTime startTime = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Local); // Friday Jan 1, 2021
+			Clock.UtcNow = startTime;
+			Clock.TimeZone = TimeZoneInfo.Local;
+
+			await ScheduleService.ResetAsync();
+
+			// Staggered so the hung stream is taken off the queue first
+			StreamConfig hungStream = CreateScheduledStream(hungStreamId, "//UE5/Hung", "12:30");
+			StreamConfig otherStream = CreateScheduledStream(otherStreamId, "//UE5/Other", "13:00");
+
+			await UpdateConfigAsync(x =>
+			{
+				BuildConfig buildConfig = x.Plugins.GetBuildConfig();
+
+				// Short, but with enough headroom that the healthy stream's own update is not abandoned too
+				buildConfig.ScheduleTriggerTimeoutSeconds = 3;
+
+				buildConfig.Projects[0].Streams = new List<StreamConfig> { hungStream, otherStream };
+			});
+
+			// The first tick starts nothing; it records the baseline each schedule triggers from
+			await ScheduleService.TickForTestingAsync();
+			Assert.AreEqual(0, (await GetNewJobsAsync()).Count);
+
+			// Blocks forever, and the stub ignores cancellation, so only the deadline ends this update
+			PerforceService.BlockedStreams[hungStreamId] = new TaskCompletionSource().Task;
+
+			await Clock.AdvanceAsync(TimeSpan.FromHours(1.25));
+
+			// The wait is half of what this asserts: without the deadline, the worker holding the hung stream
+			// never finishes, so the tick never returns
+			await ScheduleService.TickForTestingAsync().WaitAsync(TimeSpan.FromSeconds(60));
+
+			List<IJob> jobs = await GetNewJobsAsync();
+			Assert.AreEqual(1, jobs.Count);
+			Assert.AreEqual(otherStreamId, jobs[0].StreamId);
+
+			// Queried once, then abandoned rather than starting a job
+			Assert.AreEqual(1, PerforceService.CommitQueryCount[hungStreamId]);
+		}
+
+		[TestMethod]
+		public async Task ScheduleUpdatesRunInParallelAsync()
+		{
+			IUser bob = await UserCollection.FindOrAddUserByLoginAsync("Bob");
+
+			StreamId firstStreamId = new StreamId("ue5-first");
+			StreamId secondStreamId = new StreamId("ue5-second");
+
+			PerforceService.Changes.Clear();
+			PerforceService.AddChange(firstStreamId, 100, bob, "", new[] { "code.cpp" });
+			PerforceService.AddChange(secondStreamId, 100, bob, "", new[] { "code.cpp" });
+
+			DateTime startTime = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Local); // Friday Jan 1, 2021
+			Clock.UtcNow = startTime;
+			Clock.TimeZone = TimeZoneInfo.Local;
+
+			await ScheduleService.ResetAsync();
+
+			await UpdateConfigAsync(x =>
+			{
+				BuildConfig buildConfig = x.Plugins.GetBuildConfig();
+
+				// High enough that updating one at a time cannot pass by waiting the deadline out and then
+				// getting on with the second stream
+				buildConfig.ScheduleTriggerTimeoutSeconds = 3600;
+
+				buildConfig.Projects[0].Streams = new List<StreamConfig>
+				{
+					CreateScheduledStream(firstStreamId, "//UE5/First", "12:30"),
+					CreateScheduledStream(secondStreamId, "//UE5/Second", "13:00"),
+				};
+			});
+
+			await ScheduleService.TickForTestingAsync();
+			Assert.AreEqual(0, (await GetNewJobsAsync()).Count);
+
+			// Each query completes only once the OTHER stream has started its own, so both finish only if both
+			// were in flight at once. Makes this a test of concurrency rather than of timing.
+			PerforceService.BlockedStreams[firstStreamId] = WaitForCommitQueryAsync(secondStreamId);
+			PerforceService.BlockedStreams[secondStreamId] = WaitForCommitQueryAsync(firstStreamId);
+
+			await Clock.AdvanceAsync(TimeSpan.FromHours(1.25));
+			await ScheduleService.TickForTestingAsync().WaitAsync(TimeSpan.FromSeconds(60));
+
+			List<IJob> jobs = await GetNewJobsAsync();
+			Assert.AreEqual(2, jobs.Count);
+			CollectionAssert.AreEquivalent(new[] { firstStreamId, secondStreamId }, jobs.Select(x => x.StreamId).ToArray());
+		}
+
+		/// <summary>
+		/// Completes once a commit query has been started against the given stream. Gives up after 30s, so a
+		/// test coordinating two queries fails on its own assertions rather than hanging.
+		/// </summary>
+		async Task WaitForCommitQueryAsync(StreamId streamId)
+		{
+			for (int attempt = 0; attempt < 3000; attempt++)
+			{
+				if (PerforceService.CommitQueryCount.TryGetValue(streamId, out int count) && count > 0)
+				{
+					return;
+				}
+				await Task.Delay(10);
+			}
+			throw new TimeoutException($"Timed out waiting for a commit query against {streamId}");
+		}
+
+		StreamConfig CreateScheduledStream(StreamId streamId, string name, string minTime)
+		{
+			ScheduleConfig schedule = new ScheduleConfig();
+			schedule.Enabled = true;
+			schedule.Patterns.Add(new SchedulePatternConfig { MinTime = ScheduleTimeOfDay.Parse(minTime), MaxTime = ScheduleTimeOfDay.Parse("14:00"), Interval = ScheduleInterval.Parse("15m") });
+
+			StreamConfig streamConfig = new StreamConfig();
+			streamConfig.Id = streamId;
+			streamConfig.Name = name;
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { TemplateId } });
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = TemplateId, Name = "Test", Schedule = schedule });
+			return streamConfig;
+		}
+
 		async Task<List<IJob>> GetNewJobsAsync()
 		{
 			List<IJob> jobs = (await JobCollection.FindAsync(new FindJobOptions())).ToList();
