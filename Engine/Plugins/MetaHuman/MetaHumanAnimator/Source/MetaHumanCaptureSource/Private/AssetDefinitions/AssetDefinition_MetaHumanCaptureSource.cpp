@@ -25,5 +25,5 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaHumanCaptureSource::GetAssetClass() 
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanCaptureSource::GetAssetCategories() const
 {
-	return FModuleManager::GetModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAssetCategoryPath();
+	return FModuleManager::LoadModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAssetCategoryPath();
 }

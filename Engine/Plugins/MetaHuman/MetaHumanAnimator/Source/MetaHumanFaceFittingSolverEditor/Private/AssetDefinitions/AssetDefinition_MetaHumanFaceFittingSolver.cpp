@@ -23,5 +23,5 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaHumanFaceFittingSolver::GetAssetClas
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanFaceFittingSolver::GetAssetCategories() const
 {
-	return FModuleManager::GetModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAdvancedAssetCategoryPath();
+	return FModuleManager::LoadModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAdvancedAssetCategoryPath();
 }

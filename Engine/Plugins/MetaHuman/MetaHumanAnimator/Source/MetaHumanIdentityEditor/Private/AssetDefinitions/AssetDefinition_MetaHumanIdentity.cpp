@@ -70,7 +70,7 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaHumanIdentity::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanIdentity::GetAssetCategories() const
 {
-	return FModuleManager::GetModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAssetCategoryPath();
+	return FModuleManager::LoadModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAssetCategoryPath();
 }
 
 UThumbnailInfo* UAssetDefinition_MetaHumanIdentity::LoadThumbnailInfo(const FAssetData& InAssetData) const

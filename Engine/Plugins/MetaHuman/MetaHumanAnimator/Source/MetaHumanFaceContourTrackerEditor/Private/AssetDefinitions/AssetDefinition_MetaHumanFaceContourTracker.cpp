@@ -27,7 +27,9 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaHumanFaceContourTracker::GetAssetCla
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanFaceContourTracker::GetAssetCategories() const
 {
-	return FModuleManager::GetModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAdvancedAssetCategoryPath();
+	// In merged-module builds this asset definition can be registered before the MetaHumanCoreEditor
+	// module has started up, so load on demand rather than assuming it is already loaded.
+	return FModuleManager::LoadModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAdvancedAssetCategoryPath();
 }
 
 EAssetCommandResult UAssetDefinition_MetaHumanFaceContourTracker::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
