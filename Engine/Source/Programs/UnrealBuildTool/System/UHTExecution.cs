@@ -620,16 +620,17 @@ namespace UnrealBuildTool
 				GatherVerseDependencies(Idx, ModulesSortedByType, ModuleInfoArray, ModuleToIndex, ModuleHasBeenGathered);
 			}
 
-			// Filter out all the modules with reflection data
+			// Include all the modules with reflection data or that have verse without VNI being enabled
 			for (int Idx = 0; Idx < ModulesSortedByType.Count; Idx++)
 			{
 				UEBuildModuleCPP Module = ModulesSortedByType[Idx];
 				UHTModuleInfo Info = ModuleInfoArray[Idx];
 				Info.PublicDefines.AddRange(Module.PublicDefinitions);
 
-				if (Info.PublicUObjectClassesHeaders.Count > 0 || Info.PrivateUObjectHeaders.Count > 0 || Info.PublicUObjectHeaders.Count > 0 || Info.InternalUObjectHeaders.Count > 0)
+				bool bHasUObjects = Info.PublicUObjectClassesHeaders.Count > 0 || Info.PrivateUObjectHeaders.Count > 0 || Info.PublicUObjectHeaders.Count > 0 || Info.InternalUObjectHeaders.Count > 0;
+				if (bHasUObjects || (Module.bHasVerse && !Module.Rules.VerseEnableVNI))
 				{
-					Module.bHasUObjects = true;
+					Module.bHasUObjects = bHasUObjects;
 
 					// If we've got this far and there are no source files then it's likely we're installed and ignoring
 					// engine files, so we don't need a .gen.cpp either

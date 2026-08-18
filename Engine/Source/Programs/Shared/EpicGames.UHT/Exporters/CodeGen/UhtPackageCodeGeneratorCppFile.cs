@@ -55,8 +55,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				// No need to generate output if we have no declarations
-				if (declarations.Length == 0)
+				// No need to generate output if we have no declarations and we don't have verse
+				bool hasDeclarations = declarations.Length > 0;
+				if (!hasDeclarations && !Module.Module.HasVerse)
 				{
 					if (SaveExportedHeaders)
 					{
@@ -68,6 +69,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				IoHash declarationsHash = IoHash.Compute(declarations.ToString());
 
 				singletons.Sort((lhs, rhs) => Comparer<int>.Default.Compare(lhs.ObjectSortIndex, rhs.ObjectSortIndex));
+
+				ref UhtTypeInfo.ModuleInfo moduleInfo = ref TypeInfo.Modules[Module.ModuleIndex];
+				List<UhtObject> linkableObjectsOrdered = [.. moduleInfo.LinkableObjects!
+						.Select((int order, UhtObject obj) (p) => (p.Value, p.Key))
+						.OrderBy(p => p.order)
+						.Select(p => p.obj)];
+
+				List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
 
 				builder.Append(HeaderCopyright);
 				builder.Append(RequiredCPPIncludes);
@@ -101,76 +110,51 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("#if 0\r\n");
 					foreach (UhtHeaderFile headerFile in packageSortedHeaders)
 					{
-						builder.Append('\t').Append(headerFile.FilePath).Append("\r\n");
+						builder.Append($"\t{headerFile.FilePath}\r\n");
 					}
 					builder.Append(declarations);
 					builder.Append("#endif\r\n");
 				}
 
-				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+				// Generate the UE packages if we have any declarations
+				if (hasDeclarations)
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-					foreach (UhtObject obj in singletons)
+					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
-					}
-				}
-
-				ref UhtTypeInfo.ModuleInfo moduleInfo = ref TypeInfo.Modules[Module.ModuleIndex];
-				List<UhtObject> linkableObjectsOrdered = [.. moduleInfo.LinkableObjects!
-					.Select((int order, UhtObject obj) (p) => (p.Value, p.Key))
-					.OrderBy(p => p.order)
-					.Select(p => p.obj)];
-
-				List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
-
-				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-					foreach (UhtObject obj in singletons)
-					{
-						builder.Append($"\t{obj.ConstInitExternalDecl}\r\n");
-					}
-					foreach ((UhtObject obj, int index) in moduleInfo.LinkableObjects!)
-					{
-						builder.Append($"\t{obj.ConstInitExternalDecl}\r\n");
-					}
-
-					foreach (UhtPartial partial in partials)
-					{
-						builder.Append($"\t{partial.ConstInitExternalDecl}\r\n");
-					}
-
-					builder.AppendLine($$"""
-						extern {{Module.Api}}UObject* const {{ModuleLinkableObjects(Module)}}[{{linkableObjectsOrdered.Count}}] = 
+						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						foreach (UhtObject obj in singletons)
 						{
-						""");
-					foreach (UhtObject obj in linkableObjectsOrdered)
-					{
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, obj.DefineScope);
-						builder.AppendLine($"\t{Linker.ConstInitSingletonRef(obj)}, ");
-						if (obj.DefineScope != UhtDefineScope.None)
-						{
-							macroBlockEmitter.SetElse(UhtDefineScope.None);
-							builder.AppendLine("\tnullptr, ");
+							builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 						}
 					}
-					builder.AppendLine($$"""
-						};	
 
-						""");
-
-					if (partials.Count != 0)
+					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						builder.AppendLine($$"""
-							extern UE::CoreUObject::Private::FPartialClass* const Z_Partials_{{Module.ShortName}}[{{partials.Count}}] = 
-							{
-							""");
+						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						foreach (UhtObject obj in singletons)
+						{
+							builder.Append($"\t{obj.ConstInitExternalDecl}\r\n");
+						}
+
+						foreach ((UhtObject obj, int index) in moduleInfo.LinkableObjects!)
+						{
+							builder.Append($"\t{obj.ConstInitExternalDecl}\r\n");
+						}
+
 						foreach (UhtPartial partial in partials)
 						{
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
-							builder.AppendLine($"\t{Linker.ConstInitSingletonRef(partial)}, ");
-							if (partial.DefineScope != UhtDefineScope.None)
+							builder.Append($"\t{partial.ConstInitExternalDecl}\r\n");
+						}
+
+						builder.AppendLine($$"""
+							extern {{Module.Api}}UObject* const {{ModuleLinkableObjects(Module)}}[{{linkableObjectsOrdered.Count}}] = 
+							{
+							""");
+						foreach (UhtObject obj in linkableObjectsOrdered)
+						{
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, obj.DefineScope);
+							builder.AppendLine($"\t{Linker.ConstInitSingletonRef(obj)}, ");
+							if (obj.DefineScope != UhtDefineScope.None)
 							{
 								macroBlockEmitter.SetElse(UhtDefineScope.None);
 								builder.AppendLine("\tnullptr, ");
@@ -180,68 +164,89 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							};	
 
 							""");
-					}
 
-					List<UhtModule> orderedLinkedModules = [.. moduleInfo.ReferencedModules!
-						.Select((int Index, UhtModule M) (p) => (p.Value, p.Key))
-						.OrderBy(p => p.Index)
-						.Select(p => p.M)
-						];
-					if (orderedLinkedModules.Count > 0)
-					{
-						builder.AppendLine("// Linkable object arrays from other modules");
-						builder.AppendLine("#if !IS_MONOLITHIC");
-						foreach (UhtModule otherModule in orderedLinkedModules)
+						if (partials.Count != 0)
 						{
-							builder.AppendLine($"extern {otherModule.Api}UObject* const {ModuleLinkableObjects(otherModule)}[{TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}];");
-						}
-
-						builder.AppendLine($$"""
-							const TConstArrayView<UObject* const> {{ModuleLinkedModules(Module)}}[{{orderedLinkedModules.Count}}] = 
+							builder.AppendLine($$"""
+								extern UE::CoreUObject::Private::FPartialClass* const Z_Partials_{{Module.ShortName}}[{{partials.Count}}] = 
+								{
+								""");
+							foreach (UhtPartial partial in partials)
 							{
-							""");
-						foreach (UhtModule otherModule in orderedLinkedModules)
-						{
-							builder.AppendLine($"\tMakeArrayView({ModuleLinkableObjects(otherModule)}, {TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}), ");
+								using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
+								builder.AppendLine($"\t{Linker.ConstInitSingletonRef(partial)}, ");
+								if (partial.DefineScope != UhtDefineScope.None)
+								{
+									macroBlockEmitter.SetElse(UhtDefineScope.None);
+									builder.AppendLine("\tnullptr, ");
+								}
+							}
+							builder.AppendLine($$"""
+								};	
+
+								""");
 						}
-						builder.AppendLine($$"""
-							};	
 
-							""");
-						builder.AppendLine("#endif // !IS_MONOLITHIC");
-					}
-				}
+						List<UhtModule> orderedLinkedModules = [.. moduleInfo.ReferencedModules!
+							.Select((int Index, UhtModule M) (p) => (p.Value, p.Key))
+							.OrderBy(p => p.Index)
+							.Select(p => p.M)
+							];
+						if (orderedLinkedModules.Count > 0)
+						{
+							builder.AppendLine("// Linkable object arrays from other modules");
+							builder.AppendLine("#if !IS_MONOLITHIC");
+							foreach (UhtModule otherModule in orderedLinkedModules)
+							{
+								builder.AppendLine($"extern {otherModule.Api}UObject* const {ModuleLinkableObjects(otherModule)}[{TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}];");
+							}
 
-				builder.AppendLinkingMacros(Session, moduleInfo.ReferencedModules!.Keys);
+							builder.AppendLine($$"""
+								const TConstArrayView<UObject* const> {{ModuleLinkedModules(Module)}}[{{orderedLinkedModules.Count}}] = 
+								{
+								""");
+							foreach (UhtModule otherModule in orderedLinkedModules)
+							{
+								builder.AppendLine($"\tMakeArrayView({ModuleLinkableObjects(otherModule)}, {TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}), ");
+							}
+							builder.AppendLine($$"""
+								};	
 
-				foreach (UhtPackage package in Module.Packages)
-				{
-					UhtUsedDefineScopes<UhtField> packageSingletons = new([.. singletons.Where(x => x.Package == package)]);
-					EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
-
-					// Entire loop body is #if/#else/#endif
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						builder.Append($"constinit UPackage {package.ConstInitSingletonName}( \r\n")
-							.Append("\tUE::CodeGen::ConstInit::FPackageParams{\r\n")
-							.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
-							.Append("\t\t\t.Flags = RF_Public,\r\n")
-							.Append($"\t\t\t.Class = {Linker.ConstInitSingletonRef(Session.UPackage)},\r\n")
-							.Append("\t\t\t.NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(package.SourceName).Append("),\r\n")
-							.Append("\t\t\t.Outer = nullptr,\r\n")
-							.Append("\t\t},\r\n")
-							.Append($"\t\t.Flags = EPackageFlags(PKG_CompiledIn | 0x{(uint)flags:X8}),\r\n")
-							.Append($"\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(package.MetaData, UhtNames.TypeId, 0, ",)\r\n")
-							.Append($"\t\t.BodiesHash = 0x{(uint)bodiesHash:X8},\r\n")
-							.Append($"\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n")
-							.Append("});\r\n")
-							.Append("\r\n");
+								""");
+							builder.AppendLine("#endif // !IS_MONOLITHIC");
+						}
 					}
 
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+					builder.AppendLinkingMacros(Session, moduleInfo.ReferencedModules!.Keys);
+
+					foreach (UhtPackage package in Module.Packages)
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						UhtUsedDefineScopes<UhtField> packageSingletons = new([.. singletons.Where(x => x.Package == package)]);
+						EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
+
+						// Entire loop body is #if/#else/#endif
+						if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+						{
+							using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+							builder.Append($"constinit UPackage {package.ConstInitSingletonName}( \r\n")
+								.Append("\tUE::CodeGen::ConstInit::FPackageParams{\r\n")
+								.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
+								.Append("\t\t\t.Flags = RF_Public,\r\n")
+								.Append($"\t\t\t.Class = {Linker.ConstInitSingletonRef(Session.UPackage)},\r\n")
+								.Append("\t\t\t.NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(package.SourceName).Append("),\r\n")
+								.Append("\t\t\t.Outer = nullptr,\r\n")
+								.Append("\t\t},\r\n")
+								.Append($"\t\t.Flags = EPackageFlags(PKG_CompiledIn | 0x{(uint)flags:X8}),\r\n")
+								.Append($"\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(package.MetaData, UhtNames.TypeId, 0, ",)\r\n")
+								.Append($"\t\t.BodiesHash = 0x{(uint)bodiesHash:X8},\r\n")
+								.Append($"\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n")
+								.Append("});\r\n")
+								.Append("\r\n");
+						}
+
+						if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+						{
+							using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append($"\tstatic FPackageRegistrationInfo Z_Registration_Info_UPackage_{package.StrippedName};\r\n")
 							.Append($"\tFORCENOINLINE UPackage* {package.RegisteredSingletonName}(ETypeConstructPhase)\r\n")
 							.Append("\t{\r\n")
@@ -249,65 +254,66 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("\t\t{\r\n");
 
 						builder.AppendInstances(packageSingletons, 
-							builder => builder.Append("\t\tstatic FTypeConstructFunc* SingletonFuncArray[] = {\r\n"),
-							(builder, fieldObj, _) => builder.Append($"\t\t\t(FTypeConstructFunc*){fieldObj.RegisteredSingletonName},\r\n"),
-							builder => builder.Append("\t\t};\r\n"));
+								builder => builder.Append("\t\tstatic FTypeConstructFunc* SingletonFuncArray[] = {\r\n"),
+								(builder, fieldObj, _) => builder.Append($"\t\t\t(FTypeConstructFunc*){fieldObj.RegisteredSingletonName},\r\n"),
+								builder => builder.Append("\t\t};\r\n"));
 
-						builder.Append("\t\tstatic const UECodeGen_Private::FPackageParams PackageParams = {\r\n");
-						builder.Append("\t\t\t").AppendUTF8LiteralString(package.SourceName).Append(",\r\n");
-						builder.AppendArrayPtrLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
-						builder.AppendArrayCountLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
-						builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");
-						builder.Append("\t\t\t").Append($"0x{(uint)bodiesHash:X8}").Append(",\r\n");
-						builder.Append("\t\t\t").Append($"0x{(uint)declarationsHash:X8}").Append(",\r\n");
-						builder.Append("\t\t\t").AppendMetaDataParams(package, UhtNames.TypeId).Append("\r\n");
-						builder.Append("\t\t};\r\n");
-						builder.Append($"\t\tUECodeGen_Private::ConstructUPackage(Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton, PackageParams);\r\n");
-						builder.Append("\t}\r\n");
-						builder.Append($"\treturn Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton;\r\n");
-						builder.Append("}\r\n");
+							builder.Append("\t\tstatic const UECodeGen_Private::FPackageParams PackageParams = {\r\n");
+							builder.Append("\t\t\t").AppendUTF8LiteralString(package.SourceName).Append(",\r\n");
+							builder.AppendArrayPtrLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
+							builder.AppendArrayCountLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
+							builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");
+							builder.Append("\t\t\t").Append($"0x{(uint)bodiesHash:X8}").Append(",\r\n");
+							builder.Append("\t\t\t").Append($"0x{(uint)declarationsHash:X8}").Append(",\r\n");
+							builder.Append("\t\t\t").AppendMetaDataParams(package, UhtNames.TypeId).Append("\r\n");
+							builder.Append("\t\t};\r\n");
+							builder.Append($"\t\tUECodeGen_Private::ConstructUPackage(Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton, PackageParams);\r\n");
+							builder.Append("\t}\r\n");
+							builder.Append($"\treturn Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton;\r\n");
+							builder.Append("}\r\n");
 
-						// Do not change the Z_CompiledInDeferPackage_UPackage_ without changing LC_SymbolPatterns
-						builder.Append($"static FRegisterCompiledInInfo Z_CompiledInDeferPackage_UPackage_{package.StrippedName}({package.RegisteredSingletonName}")
-							.Append($", TEXT(\"{package.SourceName}\"), Z_Registration_Info_UPackage_{package.StrippedName}, CONSTRUCT_RELOAD_VERSION_INFO(FPackageReloadVersionInfo, ")
-							.Append($"0x{(uint)bodiesHash:X8}, 0x{(uint)declarationsHash:X8}").Append("));\r\n");
+							// Do not change the Z_CompiledInDeferPackage_UPackage_ without changing LC_SymbolPatterns
+							builder.Append($"static FRegisterCompiledInInfo Z_CompiledInDeferPackage_UPackage_{package.StrippedName}({package.RegisteredSingletonName}")
+								.Append($", TEXT(\"{package.SourceName}\"), Z_Registration_Info_UPackage_{package.StrippedName}, CONSTRUCT_RELOAD_VERSION_INFO(FPackageReloadVersionInfo, ")
+								.Append($"0x{(uint)bodiesHash:X8}, 0x{(uint)declarationsHash:X8}").Append("));\r\n");
+						}
 					}
-				}
 
-				// In constinit format, emit one registration struct per module, not per-package
-				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-
-					builder.AppendLine($"static UPackage* const Z_Packages_{Module.ShortName}[] = {{");
-					foreach (UhtPackage package in Module.Packages)
+					// In constinit format, emit one registration struct per module, not per-package
+					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						builder.AppendLine($"\t{Linker.ConstInitSingletonRef(package)}, ");
-					}
-					builder.AppendLine($"}};");
+						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
-					// UhtSession orders types according to UhtObject.LinkOrder to guarantee this ordering
-					(int classesStart, int classesEnd) = GetTypeRange<UhtClass>(linkableObjectsOrdered.AsReadOnly(), 0);
-					(int structsStart, int structsEnd) = GetTypeRange<UhtScriptStruct>(linkableObjectsOrdered.AsReadOnly(), classesEnd);
-					(int enumsStart, int enumsEnd) = GetTypeRange<UhtEnum>(linkableObjectsOrdered.AsReadOnly(), structsEnd);
-					int othersStart = enumsEnd;
-					builder.AppendLine($$"""
-						static FRegisterCompiledInObjects Z_Register_Module{{Module.ShortName}}{ {
-						#if !IS_MONOLITHIC
-							.LinkedModules = {{ModuleLinkedModules(Module)}},
-							.LinkableObjects = MakeConstArrayView({{ModuleLinkableObjects(Module)}}),
-						#endif // !IS_MONOLITHIC
-							.Packages = MakeConstArrayView(Z_Packages_{{Module.ShortName}}),
-							.Classes = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{classesStart}}, {{classesEnd - classesStart}}),
-							.Structs = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{structsStart}}, {{structsEnd - structsStart}}),
-							.Enums = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{enumsStart}}, {{enumsEnd - enumsStart}}),
-							.Others = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).RightChop({{othersStart}}),
-						""");
-					if (partials.Count > 0)
-					{
-						builder.Append($"\t.Partials = MakeConstArrayView(Z_Partials_{Module.ShortName}),\r\n");
+						builder.AppendLine($"static UPackage* const Z_Packages_{Module.ShortName}[] = {{");
+						foreach (UhtPackage package in Module.Packages)
+						{
+							builder.AppendLine($"\t{Linker.ConstInitSingletonRef(package)}, ");
+						}
+						builder.AppendLine($"}};");
+
+						// UhtSession orders types according to UhtObject.LinkOrder to guarantee this ordering
+						(int classesStart, int classesEnd) = GetTypeRange<UhtClass>(linkableObjectsOrdered.AsReadOnly(), 0);
+						(int structsStart, int structsEnd) = GetTypeRange<UhtScriptStruct>(linkableObjectsOrdered.AsReadOnly(), classesEnd);
+						(int enumsStart, int enumsEnd) = GetTypeRange<UhtEnum>(linkableObjectsOrdered.AsReadOnly(), structsEnd);
+						int othersStart = enumsEnd;
+						builder.AppendLine($$"""
+							static FRegisterCompiledInObjects Z_Register_Module{{Module.ShortName}}{ {
+							#if !IS_MONOLITHIC
+								.LinkedModules = {{ModuleLinkedModules(Module)}},
+								.LinkableObjects = MakeConstArrayView({{ModuleLinkableObjects(Module)}}),
+							#endif // !IS_MONOLITHIC
+								.Packages = MakeConstArrayView(Z_Packages_{{Module.ShortName}}),
+								.Classes = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{classesStart}}, {{classesEnd - classesStart}}),
+								.Structs = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{structsStart}}, {{structsEnd - structsStart}}),
+								.Enums = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).Mid({{enumsStart}}, {{enumsEnd - enumsStart}}),
+								.Others = MakeConstArrayView({{ModuleLinkableObjects(Module)}}).RightChop({{othersStart}}),
+							""");
+						if (partials.Count > 0)
+						{
+							builder.Append($"\t.Partials = MakeConstArrayView(Z_Partials_{Module.ShortName}),\r\n");
+						}
+						builder.AppendLine("} };");
 					}
-					builder.AppendLine("} };");
 				}
 
 				// Verse registration
