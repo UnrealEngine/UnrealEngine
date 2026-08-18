@@ -25,6 +25,10 @@ TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef
 	const TSharedPtr<SWidget> Content = InOverriddenContent.IsValid()
 		? InOverriddenContent : InSequencer->MakeTransportControls(true);
 
+	// NOTE: Do NOT pop out synchronously here. This widget is constructed mid layout-restore (the Sequencer
+	// is built while FTabManager::RestoreFrom is still running), so popping out now spawns the tab as a
+	// floating window because its docked stack isn't live yet. The owner (SSequencer) defers the popped-out
+	// restore to the next tick so the tab returns to its previously docked location.
 	return SNew(SPopoutTabInlineContent)
 		.TabManager(InTabManager)
 		.TabRole(ETabRole::PanelTab)
@@ -35,7 +39,6 @@ TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef
 		.AutosizeWhenFloating(true)
 		.HideDockTabStackTab(true)
 		.ContentHAlign(HAlign_Fill)
-		.InitiallyPoppedOut(SequencerSettings->ShouldRestoreTransportControlsPoppedOut())
 		.OnPopoutStateChanged_Lambda([WeakSequencer](const bool bInPoppedOut)
 			{
 				const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();

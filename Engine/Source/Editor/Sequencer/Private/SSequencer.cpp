@@ -465,6 +465,17 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 				if (const TSharedPtr<SSequencer> This = ThisWeak.Pin())
 				{
 					This->EnableSimpleView(This->IsSimpleView());
+
+					// Restore the popped-out transport controls now that layout restore is complete, so the
+					// tab returns to its previously docked location instead of floating.
+					const USequencerSettings* const SequencerSettings = This->GetSequencerSettings();
+					if (SequencerSettings
+						&& SequencerSettings->ShouldShowTransportControls()
+						&& SequencerSettings->ShouldRestoreTransportControlsPoppedOut()
+						&& This->TransportControlsPopoutTab.IsValid())
+					{
+						This->TransportControlsPopoutTab->Popout(true);
+					}
 				}
 			});
 	}
@@ -4674,9 +4685,14 @@ void SSequencer::EnableSimpleView(const bool bInEnable)
 {
 	if (SimpleViewTimeline.IsValid())
 	{
+		const bool bWasInSimpleView = IsSimpleView();
+
 		SimpleViewTimeline->EnableSimpleView(bInEnable);
 
-		RebuildMainContent();
+		if (bWasInSimpleView != IsSimpleView())
+		{
+			RebuildMainContent();
+		}
 	}
 }
 
