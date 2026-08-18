@@ -4,14 +4,19 @@
 
 #include "Algo/RandomShuffle.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/Ticker.h"
 #include "Engine/StreamableManager.h"
 #include "GameFeatureData.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameplayTagsManager.h"
 #include "Engine/AssetManager.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PreprocessorHelpers.h"
 #include "IPlatformFilePak.h"
 #include "InstallBundleUtils.h"
 #include "BundlePrereqCombinedStatusHelper.h"
@@ -178,6 +183,14 @@ namespace UE::GameFeatures
 	static TAutoConsoleVariable<bool> CVarEnableActiveMountsUnregister(TEXT("GameFeaturePlugin.EnableActiveMountsUnregister"),
 		false,
 		TEXT("Enable the unregister of per-plugin AssetRegistry.bin files from plugins that have them when unmounted."));
+
+	static TAutoConsoleVariable<bool> CVarEnableActiveMountsRegister(TEXT("GameFeaturePlugin.EnableActiveMountsRegister"),
+		false,
+		TEXT("Enable the Register of per-plugin AssetRegistry.bin files from plugins that have them when registered."));
+
+	static TAutoConsoleVariable<float> CVarActiveMountsTimeoutSeconds(TEXT("GameFeaturePlugin.ActiveMountsTimeoutSeconds"),
+		30.0,
+		TEXT("Max number of seconds to wait for AR active mounts to finish loading."));
 
 #if !UE_BUILD_SHIPPING
 	FString DebugGFPNameMatch = "";
@@ -3505,7 +3518,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 {
 	using FGameFeaturePluginState::FGameFeaturePluginState;
 
-	enum class ELoadGFDState : uint8
+	enum class ELoadState : uint8
 	{
 		Pending = 0,
 		Success,
@@ -3514,18 +3527,20 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 	};
 
 	TSharedPtr<FStreamableHandle> GameFeatureDataHandle;
-	ELoadGFDState LoadGFDState = ELoadGFDState::Pending;
+	ELoadState LoadGFDState = ELoadState::Pending;
+	std::atomic<ELoadState> LoadARState = ELoadState::Pending;
 	bool bCheckedRealtimeMode = false;
 	TArray<FString, TInlineAllocator<2>> GameFeatureDataPaths;
+	float ARLoadStartTime = 0.f;
 
 	void TryAsyncLoadGameFeatureData(int32 Attempt = 0)
 	{
-		check(LoadGFDState == ELoadGFDState::Pending);
+		check(LoadGFDState == ELoadState::Pending);
 
 		if (!GameFeatureDataPaths.IsValidIndex(Attempt))
 		{
 			GFP_STATE_LOG(VeryVerbose, "Ran out of game feature paths to try");
-			LoadGFDState = ELoadGFDState::Failed;
+			LoadGFDState = ELoadState::Failed;
 			UpdateStateMachineDeferred();
 			return;
 		}
@@ -3552,7 +3567,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
 				GFP_STATE_LOG(Error, "Game Feature Data loading was cancelled for URL {ShortURL}", ShortUrl);
 
-				LoadGFDState = ELoadGFDState::Cancelled;
+				LoadGFDState = ELoadState::Cancelled;
 				UpdateStateMachineDeferred();
 			}));
 
@@ -3575,7 +3590,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 				if (StateProperties.GameFeatureData)
 				{
 					GFP_STATE_LOG(VeryVerbose, "Loaded GameFeatureData {GameFeatureData}", FSoftObjectPath(StateProperties.GameFeatureData));
-					LoadGFDState = ELoadGFDState::Success;
+					LoadGFDState = ELoadState::Success;
 				}
 				else
 				{
@@ -3621,7 +3636,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			UE_LOGF(LogGameFeatures, Log, "Game Feature Data package not found for URL %.*ls. Creating a transient GameFeatureData as a placeholder.", ShortUrl.Len(), ShortUrl.GetData());
 			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
 
-			LoadGFDState = ELoadGFDState::Success;
+			LoadGFDState = ELoadState::Success;
 		}
 		else
 		{
@@ -3642,7 +3657,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 				UE_LOGF(LogGameFeatures, Error, "Game Feature Data package not found for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
 			}
 
-			LoadGFDState = ELoadGFDState::Failed;
+			LoadGFDState = ELoadState::Failed;
 		}
 	}
 
@@ -3659,7 +3674,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			UGameplayTagsManager::Get().AddTagIniSearchPath(PluginFolder / TEXT("Config") / TEXT("Tags"), GConfig->GetStagedPluginConfigCache(FName(*StateProperties.PluginName)));
 		}
 
-		LoadGFDState = ELoadGFDState::Pending;
+		LoadGFDState = ELoadState::Pending;
+		LoadARState = ELoadState::Pending;
 
 		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
 		ensure(Plugin.IsValid());
@@ -3669,7 +3685,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		{
 			GFP_STATE_LOG(VeryVerbose, "Creating transient GameFeatureData for non-content plugin");
 			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
-			LoadGFDState = ELoadGFDState::Success;
+			LoadGFDState = ELoadState::Success;
+			LoadARState = ELoadState::Success;
 			return;
 		}
 
@@ -3710,45 +3727,113 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		{
 			// This will set LoadGFDState
 			HandleMissingGameFeatureData();
-			return;
 		}
+		// If we didn't find any GameFeatureDataPaths, we should have called HandleMissingGameFeatureData to leave Pending state.
+		check(!GameFeatureDataPaths.IsEmpty() || LoadGFDState != ELoadState::Pending);
 
-		if (UseAsyncLoading())
+		// Load AR Active Mount
+		if (UE::GameFeatures::CVarEnableActiveMountsRegister->GetBool())
 		{
-			TryAsyncLoadGameFeatureData();
+			ARLoadStartTime = FPlatformTime::Seconds();
+
+			FSharedEventRef WaitOnComplete;
+			const bool bAsyncLoading = UseAsyncLoading();
+
+			IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, [this, WaitCopy = WaitOnComplete, bAsyncLoading](bool bCanceled) {
+				if (!bAsyncLoading)
+				{
+					// It is safe to set AR state here because GT wait for event.
+					if (bCanceled)
+					{
+						LoadARState = IAssetRegistry::GetChecked().ActiveMountsIsEnabled() ? ELoadState::Failed : ELoadState::Cancelled; 
+					}
+					else
+					{
+						LoadARState = ELoadState::Success;
+					}
+					WaitCopy->Trigger();
+				}
+				else
+				{
+					// Have to force strict ordering of LoadARState by setting it on GT
+					// otherwise the GT will race with this callback in timeout handling.
+					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, bCanceled] () {
+						if (bCanceled)
+						{
+							LoadARState = IAssetRegistry::GetChecked().ActiveMountsIsEnabled() ? ELoadState::Failed : ELoadState::Cancelled; 
+						}
+						else
+						{
+							LoadARState = ELoadState::Success;
+						}
+						const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+						UE_LOGF(LogGameFeatures, Verbose, "AR Active Mount finished for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+						UpdateStateMachineImmediate();
+					});
+				}
+			});
+
+			if (!bAsyncLoading)
+			{
+				FScopedSlowTask LoadingAssetRegistry(1.0f, 
+					FText::Format(
+						LOCTEXT("LoadingAssetRegistryActiveMount", "Loading Asset Registry Data for Plugin: {0}"), 
+						FText::FromString(StateProperties.PluginName)));
+				LoadingAssetRegistry.Visibility = ESlowTaskVisibility::Important;
+
+				const uint32 MillisecondsToWait = UE::GameFeatures::CVarActiveMountsTimeoutSeconds->GetFloat() * 1000.f;
+				if (!WaitOnComplete->Wait(MillisecondsToWait))
+				{
+					const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+					UE_LOGF(LogGameFeatures, Error, "Timeout exceeded for loading AR Active Mount for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+					LoadARState = ELoadState::Failed;
+				}
+			}
 		}
 		else
 		{
-			FScopedSlowTask LoadingGameFeatureData(1.0f, 
-				FText::Format(
-					LOCTEXT("LoadingGameFeatureData", "Loading Game Feature Data for Plugin: {0}"), 
-					FText::FromString(StateProperties.PluginName)));
-			LoadingGameFeatureData.Visibility = ESlowTaskVisibility::Important;
-			
-			for (const FString& Path : GameFeatureDataPaths)
-			{
-				GFP_STATE_LOG(VeryVerbose, "Synchronously loading GameFeatureData {Path}", Path);
-				GameFeatureDataHandle = UGameFeaturesSubsystem::LoadGameFeatureData(Path);
-				if (GameFeatureDataHandle)
-				{
-					GameFeatureDataHandle->WaitUntilComplete(0.0f, false);
-					StateProperties.GameFeatureData = Cast<UGameFeatureData>(GameFeatureDataHandle->GetLoadedAsset());
-				}
-				if (StateProperties.GameFeatureData)
-				{
-					break;
-				}
-			}
+			LoadARState = ELoadState::Success;
+		}
 
-			if (StateProperties.GameFeatureData)
+		if (!GameFeatureDataPaths.IsEmpty())
+		{
+			if (UseAsyncLoading())
 			{
-				LoadGFDState = ELoadGFDState::Success;
+				TryAsyncLoadGameFeatureData();
 			}
 			else
 			{
-				GFP_STATE_LOG(VeryVerbose, "Failed to synchronously load GameFeatureData");
-				// This will set LoadGFDState
-				HandleMissingGameFeatureData();
+				FScopedSlowTask LoadingGameFeatureData(1.0f, 
+					FText::Format(
+						LOCTEXT("LoadingGameFeatureData", "Loading Game Feature Data for Plugin: {0}"), 
+						FText::FromString(StateProperties.PluginName)));
+				LoadingGameFeatureData.Visibility = ESlowTaskVisibility::Important;
+				
+				for (const FString& Path : GameFeatureDataPaths)
+				{
+					GFP_STATE_LOG(VeryVerbose, "Synchronously loading GameFeatureData {Path}", Path);
+					GameFeatureDataHandle = UGameFeaturesSubsystem::LoadGameFeatureData(Path);
+					if (GameFeatureDataHandle)
+					{
+						GameFeatureDataHandle->WaitUntilComplete(0.0f, false);
+						StateProperties.GameFeatureData = Cast<UGameFeatureData>(GameFeatureDataHandle->GetLoadedAsset());
+					}
+					if (StateProperties.GameFeatureData)
+					{
+						break;
+					}
+				}
+	
+				if (StateProperties.GameFeatureData)
+				{
+					LoadGFDState = ELoadState::Success;
+				}
+				else
+				{
+					GFP_STATE_LOG(VeryVerbose, "Failed to synchronously load GameFeatureData");
+					// This will set LoadGFDState
+					HandleMissingGameFeatureData();
+				}
 			}
 		}
 	}
@@ -3774,16 +3859,33 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 		}
 
+		switch (LoadARState)
+		{
+			case ELoadState::Failed:
+				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Load_Failed_AssetRegistry")));
+				return;
+			case ELoadState::Pending:
+			{
+				const float TimeoutSeconds = UE::GameFeatures::CVarActiveMountsTimeoutSeconds->GetFloat();
+				const bool bTimeoutExceeded = (FPlatformTime::Seconds() - ARLoadStartTime) > TimeoutSeconds;
+				if (bTimeoutExceeded)
+				{
+					StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Load_Timeout_AssetRegistry")));
+				}
+				return;
+			}
+		}
+
 		if (!StateProperties.GameFeatureData)
 		{
-			check(LoadGFDState != ELoadGFDState::Success);
+			check(LoadGFDState != ELoadState::Success);
 
-			if (LoadGFDState == ELoadGFDState::Pending)
+			if (LoadGFDState == ELoadState::Pending)
 			{
 				return;
 			}
 
-			if (LoadGFDState == ELoadGFDState::Cancelled)
+			if (LoadGFDState == ELoadState::Cancelled)
 			{
 				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Load_Cancelled_GameFeatureData")));
 				return;
@@ -3792,7 +3894,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 		if (StateProperties.GameFeatureData)
 		{
-			check(LoadGFDState == ELoadGFDState::Success);
+			check(LoadGFDState == ELoadState::Success);
 
 			static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Registering] == EGameFeaturePluginState::Registered);
 			static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Registering] == EGameFeaturePluginState::Registered);
@@ -3805,7 +3907,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		}
 		else
 		{
-			check(LoadGFDState == ELoadGFDState::Failed);
+			check(LoadGFDState == ELoadState::Failed);
 
 			// The gamefeaturedata does not exist. The pak file may not be openable or this is a builtin plugin where the pak file does not exist.
 			StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorRegistering, GetErrorResult(TEXT("Plugin_Missing_GameFeatureData")));
