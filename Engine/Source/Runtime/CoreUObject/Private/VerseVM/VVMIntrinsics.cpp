@@ -18,6 +18,7 @@
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
@@ -54,8 +55,8 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 {
-	auto MakeFunction = [](FAllocationContext Context, uint32 NumPositionalParameters, VNativeProcedure::FThunkFn Thunk, FUtf8StringView QualifiedName) -> VFunction& {
-		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, NumPositionalParameters, Thunk, VUniqueString::New(Context, QualifiedName));
+	auto MakeFunction = [&BuiltInPackage](FAllocationContext Context, uint32 NumPositionalParameters, VNativeProcedure::FThunkFn Thunk, FUtf8StringView QualifiedName) -> VFunction& {
+		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, NumPositionalParameters, Thunk, VUniqueString::New(Context, QualifiedName), &BuiltInPackage);
 		return VFunction::New(Context, NativeProcedure, GlobalFalse());
 	};
 
@@ -98,21 +99,8 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	NotifyPersistentMapMutation.Set(Context, MakeFunction(Context, 3, &NotifyPersistentMapMutationImpl, "(/Verse.org/Verse:)NotifyPersistentMapMutation"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
 
-	// Character conversion intrinsics
-	ToIntFromChar.Set(Context, MakeFunction(Context, 1, &ToIntFromCharImpl, "(/Verse.org/Verse:)ToInt"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToInt:)char"), *ToIntFromChar);
-
-	ToIntFromChar32.Set(Context, MakeFunction(Context, 1, &ToIntFromChar32Impl, "(/Verse.org/Verse:)ToInt"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToInt:)char32"), *ToIntFromChar32);
-
-	ToCharFromInt.Set(Context, MakeFunction(Context, 1, &ToCharFromIntImpl, "(/Verse.org/Verse:)ToChar"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToChar:)int"), *ToCharFromInt);
-
-	ToChar32FromInt.Set(Context, MakeFunction(Context, 1, &ToChar32FromIntImpl, "(/Verse.org/Verse:)ToChar32"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToChar32:)int"), *ToChar32FromInt);
-
-	ToChar32FromChar.Set(Context, MakeFunction(Context, 1, &ToChar32FromCharImpl, "(/Verse.org/Verse:)ToChar32"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToChar32:)char"), *ToChar32FromChar);
+	MissingProcedure.Set(Context, MakeFunction(Context, 0, &MissingProcedureImpl, "(/Verse.org/Verse:)MissingProcedure"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MissingProcedure:)Native"), *MissingProcedure);
 }
 
 FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -209,7 +197,7 @@ FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VVal
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_FAIL_UNLESS(VerseVM::GetEngineEnvironment()->FitsInPlayerMap(Arguments[0]));
-	V_RETURN(VValue());
+	V_RETURN(Arguments[0]);
 }
 
 FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -257,65 +245,10 @@ FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext C
 	V_RETURN(VValue());
 }
 
-FNativeCallResult VIntrinsics::ToIntFromCharImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+FNativeCallResult VIntrinsics::MissingProcedureImpl(FRunningContext Context, VValue, VNativeProcedure::Args)
 {
-	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-	checkSlow(Arguments[0].IsChar());
-	V_RETURN(VValue::FromInt32(static_cast<int32>(Arguments[0].AsChar())));
-}
-
-FNativeCallResult VIntrinsics::ToIntFromChar32Impl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-	checkSlow(Arguments[0].IsChar32());
-	V_RETURN(VValue::FromInt32(static_cast<int32>(Arguments[0].AsChar32())));
-}
-
-FNativeCallResult VIntrinsics::ToCharFromIntImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-
-	VInt IntValue(Arguments[0]);
-
-	// Fail if value doesn't fit in int64 or is out of char range (0-255)
-	V_FAIL_UNLESS(IntValue.IsInt64());
-	int64 Value = IntValue.AsInt64();
-	V_FAIL_UNLESS(Value >= 0 && Value <= 255);
-
-	V_RETURN(VValue::Char(static_cast<UTF8CHAR>(Value)));
-}
-
-FNativeCallResult VIntrinsics::ToChar32FromIntImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-
-	VInt IntValue(Arguments[0]);
-
-	// Fail if value doesn't fit in int64 or is not a valid Unicode scalar value
-	V_FAIL_UNLESS(IntValue.IsInt64());
-	int64 Value = IntValue.AsInt64();
-	// Valid: 0 <= Value <= 0x10FFFF, Invalid: surrogate range (0xD800-0xDFFF)
-	V_FAIL_UNLESS(Value >= 0 && Value <= 0x10FFFF && !(Value >= 0xD800 && Value <= 0xDFFF));
-
-	V_RETURN(VValue::Char32(static_cast<UTF32CHAR>(Value)));
-}
-
-FNativeCallResult VIntrinsics::ToChar32FromCharImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-	checkSlow(Arguments[0].IsChar());
-
-	UTF8CHAR ByteValue = Arguments[0].AsChar();
-
-	// Validate ASCII range: Byte <= 0x7F
-	V_FAIL_UNLESS(ByteValue <= 0x7F);
-
-	V_RETURN(VValue::Char32(static_cast<UTF32CHAR>(ByteValue)));
+	Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_InvalidFunctionCall, FText::FromString("Attempted to call an uninitialized function."));
+	return {FOpResult::Error};
 }
 
 template <typename TVisitor>
@@ -334,11 +267,7 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));
 	Visitor.Visit(MakeSessionVar, TEXT("MakeSessionVar"));
 	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
-	Visitor.Visit(ToIntFromChar, TEXT("ToIntFromChar"));
-	Visitor.Visit(ToIntFromChar32, TEXT("ToIntFromChar32"));
-	Visitor.Visit(ToCharFromInt, TEXT("ToCharFromInt"));
-	Visitor.Visit(ToChar32FromInt, TEXT("ToChar32FromInt"));
-	Visitor.Visit(ToChar32FromChar, TEXT("ToChar32FromChar"));
+	Visitor.Visit(MissingProcedure, TEXT("MissingProcedure"));
 }
 
 } // namespace Verse

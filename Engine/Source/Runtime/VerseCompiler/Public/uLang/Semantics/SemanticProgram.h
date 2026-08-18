@@ -8,6 +8,7 @@
 #include "uLang/Common/Containers/UniquePointerArray.h"
 #include "uLang/Common/Containers/UniquePointerSet.h"
 #include "uLang/Common/Containers/Map.h"
+#include "uLang/Common/Containers/Set.h"
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticClass.h"
@@ -105,6 +106,7 @@ public:
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
+    virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
 
     // CLogicalScope interface
     UE_API virtual SmallDefinitionArray FindDefinitions(
@@ -239,9 +241,6 @@ public:
     CSymbol _FuncNameBitNot;
     CSymbol _FuncNameCeil;
     CSymbol _FuncNameFloor;
-    CSymbol _FuncNameToInt;
-    CSymbol _FuncNameToChar;
-    CSymbol _FuncNameToChar32;
     CSymbol _FuncNameWeakMap;
     CSymbol _FuncNameFitsInPlayerMap;
 
@@ -347,10 +346,6 @@ public:
     UE_API const CClass* GetTaskClass() const;
     UE_API const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
 
-    // Awaitable class
-    UE_API const CFunction* GetAwaitableFunction() const;
-    UE_API const CClass* GetAwaitableInterface() const;
-
     // Leaderboard class
     UE_API const CClass* GetLeaderboardClassDefinition() const;
 
@@ -435,6 +430,19 @@ public:
     CClass* _expose_to_web_data_sync_service_reads{nullptr};
     CClass* _expose_to_web_data_sync_service_writes{nullptr};
 
+    // Whether type constraints involving `Definition` are exempt from
+    // FixSubtypingIgnoringInheritedFields. The exempt definitions are resolved on first use and
+    // the result (including misses) is cached, so this amortizes to a hash lookup. Must not be
+    // called until all non-local definitions are created.
+    UE_API bool IsExemptFromFixSubtypingIgnoringInheritedFields(const CDefinition& Definition) const;
+
+    // Tracks whether all non-local definitions are created, and thus definition path resolutions
+    // are definitive and safe to cache.
+    void SetAllNonLocalDefinitionsCreated()
+    {
+        _bAllNonLocalDefinitionsCreated = true;
+    }
+
     // Cached references to some attributes that are defined in code, but commonly interpreted by the compiler.
     template<typename DefinitionType>
     struct TCachedIntrinsicDefinition
@@ -470,8 +478,6 @@ public:
 
     TCachedIntrinsicDefinition<CFunction> _taskFunction{ *this, "/Verse.org/Concurrency/task" };
 
-    TCachedIntrinsicDefinition<CFunction> _awaitableFunction{ *this, "/Verse.org/Concurrency/awaitable" };
-
     TCachedIntrinsicDefinition<CClass> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
     TCachedIntrinsicDefinition<CClass> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
@@ -483,10 +489,11 @@ public:
 
     TCachedIntrinsicDefinition<CClass> _preload{ *this, "/Verse.org/Native/preload" };
 
+    TCachedIntrinsicDefinition<CClass> _tag_class{ *this, "/Verse.org/Simulation/Tags/tag" };
+
     TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
     TCachedIntrinsicDefinition<CFunction> _MakeCollisionProfileFunction{ *this, "/Verse.org/SceneGraph/MakeCollisionProfile" };
-    TCachedIntrinsicDefinition<CFunction> _InitializeComponentFieldFunction{ *this, "/Verse.org/SceneGraph/InitializeComponentField" };
 
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
@@ -505,13 +512,6 @@ public:
     CFunction* _IntBitOr{nullptr};
     CFunction* _IntBitXor{nullptr};
     CFunction* _IntBitNot{nullptr};
-
-    // Char/Char32 conversion functions
-    CFunction* _ToIntFromChar{nullptr};
-    CFunction* _ToIntFromChar32{nullptr};
-    CFunction* _ToCharFromInt{nullptr};
-    CFunction* _ToChar32FromInt{nullptr};
-    CFunction* _ToChar32FromChar{nullptr};
 
     CFunction* _IntGreaterOp{nullptr};
     CFunction* _IntGreaterEqualOp{nullptr};
@@ -799,6 +799,10 @@ private:
     UE_API const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
 
     mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
+
+    mutable TOptional<TSet<const CDefinition*>> _FixSubtypingIgnoringInheritedFieldsExemptDefinitions;
+
+    bool _bAllNonLocalDefinitionsCreated{false};
 
     TMap<CSymbol, SSymbolDefinitionArray> _GlobalSymbolMap;
 
