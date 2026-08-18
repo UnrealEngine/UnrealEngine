@@ -331,6 +331,13 @@ public:
 		// finish dragging the marquee selection
 		FSequencerSelection& Selection = *Sequencer.GetViewModel()->GetSelection();
 		FSequencerSelectionPreview& SelectionPreview = Sequencer.GetSelectionPreview();
+		
+		// Intention: Unless user wants to add to selection (using shift), we should clear most selection items, like marked frames - not just keys.
+		if (!MouseEvent.IsShiftDown())
+		{
+			// Viewport selection should remain so don't clear outliner (clearing outliner would cause external selection to be synced to Sequencer).
+			Selection.Empty(~ESelectionTypeFlags::Outliner);
+		}
 
 		// Patch everything from the selection preview into the actual selection
 		for (const TPair<FKeyHandle, ESelectionPreviewState>& Pair : SelectionPreview.GetDefinedKeyStates())
