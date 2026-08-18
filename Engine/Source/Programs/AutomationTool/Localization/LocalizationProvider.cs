@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+using AutomationTool;
+using AutomationTool.Tasks;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using AutomationTool;
-using UnrealBuildTool;
-using EpicGames.Core;
-using System.Threading.Tasks;
 using System.Reflection;
-using Microsoft.Extensions.Logging;
-
+using System.Threading.Tasks;
 using static AutomationTool.CommandUtils;
 
 namespace EpicGames.Localization
@@ -243,6 +242,26 @@ namespace EpicGames.Localization
 			}
 
 			return null;
+		}
+
+		protected string GetEnvironmentVariableSecret(string env, string key = "", bool bSetHordeEnvironment = false)
+		{
+			if (CommandUtils.IsBuildMachine && bSetHordeEnvironment)
+			{
+				var Task = StandardTasks.ExecuteAsync(new HordeSetSecretEnvVarTask(new HordeSetSecretEnvVarTaskParameters
+				{
+					Name = env,
+					Secret = key,
+				}));
+				Task.Wait();
+			}
+			var Value = Environment.GetEnvironmentVariable(env);
+			if (string.IsNullOrEmpty(Value))
+			{
+				Logger.LogError($"Environment Variable: '{env}' is not set(expected from horde secret '{key}'.");
+				throw new ArgumentNullException(nameof(Value), $"Environment Variable: '{env}' is not set(expected from horde secret '{key}'.");
+			}
+			return Value;
 		}
 
 		protected string RootWorkingDirectory;
