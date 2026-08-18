@@ -1893,8 +1893,9 @@ void entity::Initialize(entity* InParent)
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// There seems to be entities that are not resaved during cook so we need to do this even none editor builds
 
-	// Removing invalid components and the one of the same type
-	FEntitySerializedDataAccess::RemoveComponentByPredicate(this, [this](component* Component)
+	// Removing invalid components, repeated references to the same component, and the one of the same type
+	TSet<const component*> SeenComponents;
+	FEntitySerializedDataAccess::RemoveComponentByPredicate(this, [this, &SeenComponents](component* Component)
 	{
 		if (!IsValid(Component) || Component->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 		{
@@ -1921,7 +1922,23 @@ void entity::Initialize(entity* InParent)
 			}
 			return false;
 		};
-		return FEntitySerializedDataAccess::FindComponentByPredicate(this, SecondComponentTypePredicate) != nullptr;
+		if (FEntitySerializedDataAccess::FindComponentByPredicate(this, SecondComponentTypePredicate) != nullptr)
+		{
+			return true;
+		}
+
+		// Recorded only after the checks above, so a repeat of a removed pointer is not treated as a duplicate
+		bool bIsAlreadyInSet = false;
+		SeenComponents.Add(Component, &bIsAlreadyInSet);
+		if (bIsAlreadyInSet)
+		{
+			UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is already in the components list",
+				*GetNameSafe(this), this,
+				*GetNameSafe(Component), Component);
+			return true;
+		}
+
+		return false;
 	}, /*bSkipValidCheck =*/ true);
 
 	// This is used as a safety against UE-202028, force delete of a prefab creates null entries in the array of entities
