@@ -12,6 +12,7 @@
 #include "IInputDeviceModule.h"
 #include "InputCoreTypes.h"
 #include "Misc/App.h"
+#include "Misc/AppTime.h"
 #include "Misc/CoreDelegates.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "Roles/LiveLinkInputDeviceTypes.h"
@@ -254,7 +255,11 @@ TOptional<FLiveLinkFrameDataStruct> FLiveLinkInputDeviceSource::PollGamepadFrame
 
 		*FrameData = MessageHandler->GetLatestValue({});
 		FrameData->WorldTime = FPlatformTime::Seconds();
-		const TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime();
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const TOptional<FQualifiedFrameTime> CurrentFrameTime = FAppTime::Get_UnsafeNoCheck().CurrentFrameTime;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		if (CurrentFrameTime)
 		{
 			FrameData->MetaData.SceneTime = *CurrentFrameTime;
