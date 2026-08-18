@@ -26,6 +26,12 @@ namespace UE::PixelStreaming2Servers
 
 	void FSignallingServer::Stop()
 	{
+		// Players first: their message handlers reach into StreamersWS, so it must outlive them.
+		if (PlayersWS)
+		{
+			PlayersWS->Stop();
+			PlayersWS.Reset();
+		}
 		if (StreamersWS)
 		{
 			StreamersWS->Stop();
@@ -481,14 +487,19 @@ namespace UE::PixelStreaming2Servers
 	{
 		UE_LOGF(LogPixelStreaming2Servers, Log, "Streamer websocket disconnected, id=%d", ConnectionId);
 
-		for (auto& ConnectionPair : PlayerSubscriptions)
+		// Gathered first because UnsubscribePlayer removes from the map, which would invalidate this iteration.
+		TArray<uint16> SubscribedPlayers;
+		for (const TPair<uint16, uint16>& ConnectionPair : PlayerSubscriptions)
 		{
-			const uint16 StreamerConnectionId = ConnectionPair.Key;
-			const uint16 PlayerConnectionId = ConnectionPair.Value;
-			if (StreamerConnectionId == ConnectionId)
+			if (ConnectionPair.Value == ConnectionId)
 			{
-				UnsubscribePlayer(PlayerConnectionId);
+				SubscribedPlayers.Add(ConnectionPair.Key);
 			}
+		}
+
+		for (const uint16 PlayerConnectionId : SubscribedPlayers)
+		{
+			UnsubscribePlayer(PlayerConnectionId);
 		}
 	}
 
