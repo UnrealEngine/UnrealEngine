@@ -3,8 +3,8 @@
 
 #include "HAL/LowLevelMemTracker.h"
 
-// FVirtualAllocPageTracker is only referenced by LLM-specific code
-#define UE_VIRTUALALLOC_PAGE_STATUS_ENABLED ENABLE_LOW_LEVEL_MEM_TRACKER
+// FVirtualAllocPageTracker is only referenced by LLM-specific code. Gated for platforms having VirtualAlloc/mmap.
+#define UE_VIRTUALALLOC_PAGE_STATUS_ENABLED (ENABLE_LOW_LEVEL_MEM_TRACKER && (PLATFORM_MICROSOFT || PLATFORM_UNIX || PLATFORM_APPLE || PLATFORM_ANDROID))
 
 #if UE_VIRTUALALLOC_PAGE_STATUS_ENABLED
 
@@ -13,14 +13,11 @@
 #include "Math/NumericLimits.h"
 
 /**
- * A private implementation of a hashmap for FVirtualAllocPageStatus. Maps uint64 -> uint64 and allocates its
- * memory using VirtualAlloc/VirtualFree.
- * 
+ * A private implementation of a hashmap for FVirtualAllocPageStatus. Maps uint64 -> uint64 and allocates its memory using raw OS allocation primitives.
+ *
  * 1) Uses linear probing to resolve collisions - this keeps number of allocations small.
- * 2) Uses VirtualAlloc/VirtualFree to allocate memory - this makes it suitable for being called from inside memory
- * management systems rather than going through FMalloc and encountering reentry during its allocations.
- * 3) Hardcoded with key,value,desiredpopulation rate appropriate for tracking POD payload associated with
- * an address.
+ * 2) Relies on raw OS primitives to avoid calling back into the allocator.
+ * 3) Hardcoded with key,value,desiredpopulation rate appropriate for tracking POD payload associated with an address.
  */
 struct FHashMapLinearProbingVAlloc
 {
@@ -62,6 +59,7 @@ private:
 	FBucketEntry* Buckets = nullptr;
 	int64 NumBuckets = 0;
 	int64 NumActive = 0;
+	int64 NumTombstones = 0;
 	static constexpr float DesiredPopulation = 0.3f;
 	static constexpr uint64 MaxKey = MAX_uint64 - static_cast<uint64>(EValueType::Active);
 	static constexpr uint64 CollisionResolutionDeltaFraction = 32;
@@ -70,7 +68,7 @@ private:
 /**
  * Tracks the data necessary to record how much memory is committed and decommitted during calls to VirtualAlloc (and
  * its family of similar functions) and Virtual Free. Threadsafe.
- * 
+ *
  * (1) Tracks size of the reservation made by VirtualAlloc with MEM_RESERVE, as this size must be looked up during
  * VirtualFree to know how many pages are decommitted and released by MEM_RELEASE.
  * (2) Tracks for every page whether that page has been present in any range passed to VirtualAlloc with MEM_COMMIT

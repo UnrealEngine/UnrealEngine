@@ -52,6 +52,14 @@ void mi_ext_set_os_tracking(const mi_ext_os_tracking_t* tracking) {
     _mi_ext_os_tracking.on_commit((addr), (size))
   #define _mi_ext_os_track_decommit(addr,size,needs_recommit) \
     _mi_ext_os_tracking.on_decommit((addr), (size), (needs_recommit))
+
+  void _mi_ext_os_track_commit_range(void* addr, size_t size) {
+    _mi_ext_os_track_commit(addr, size);
+  }
+
+  void _mi_ext_os_track_decommit_range(void* addr, size_t size) {
+    _mi_ext_os_track_decommit(addr, size, false);
+  }
 #else // MI_USE_EXTERNAL_OS_TRACKING
   #define _mi_ext_os_track_alloc(addr,size,is_large,committed)
   #define _mi_ext_os_track_free(addr,size)
@@ -193,6 +201,10 @@ static void mi_os_prim_free(void* addr, size_t size, bool still_committed, mi_st
   MI_UNUSED(tld_stats);
   mi_assert_internal((size % _mi_os_page_size()) == 0);
   if (addr == NULL || size == 0) return; // || _mi_os_is_huge_reserved(addr)
+  // BEGIN EPIC MOD - OsAllocatorTrackingHooks
+  // Track the free before the OS call so another thread cannot re-allocate this address and track it.
+  _mi_ext_os_track_free(addr, size);
+  // END EPIC MOD - OsAllocatorTrackingHooks
   int err = _mi_prim_free(addr, size);
   if (err != 0) {
     _mi_warning_message("unable to free OS memory (error: %d (0x%x), size: 0x%zx bytes, address: %p)\n", err, err, size, addr);
@@ -200,9 +212,6 @@ static void mi_os_prim_free(void* addr, size_t size, bool still_committed, mi_st
   mi_stats_t* stats = &_mi_stats_main;
   if (still_committed) { _mi_stat_decrease(&stats->committed, size); }
   _mi_stat_decrease(&stats->reserved, size);
-  // BEGIN EPIC MOD - OsAllocatorTrackingHooks
-  _mi_ext_os_track_free(addr, size);
-  // END EPIC MOD
 }
 
 void _mi_os_free_ex(void* addr, size_t size, bool still_committed, mi_memid_t memid, mi_stats_t* tld_stats) {
@@ -268,7 +277,7 @@ static void* mi_os_prim_alloc(size_t size, size_t try_alignment, bool commit, bo
     }
     // BEGIN EPIC MOD - OsAllocatorTrackingHooks
     _mi_ext_os_track_alloc(p, size, *is_large, commit);
-    // END EPIC MOD
+    // END EPIC MOD - OsAllocatorTrackingHooks
   }
   return p;
 }
@@ -475,7 +484,7 @@ bool _mi_os_commit(void* addr, size_t size, bool* is_zero, mi_stats_t* tld_stats
 
   // BEGIN EPIC MOD - OsAllocatorTrackingHooks
   _mi_ext_os_track_commit(start, csize);
-  // END EPIC MOD
+  // END EPIC MOD - OsAllocatorTrackingHooks
   return true;
 }
 
@@ -492,7 +501,7 @@ static bool mi_os_decommit_ex(void* addr, size_t size, bool* needs_recommit, mi_
 
   // decommit
   *needs_recommit = true;
-  int err = _mi_prim_decommit(start,csize,needs_recommit);  
+  int err = _mi_prim_decommit(start,csize,needs_recommit);
   if (err != 0) {
     _mi_warning_message("cannot decommit OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n", err, err, start, csize);
   }
@@ -500,7 +509,7 @@ static bool mi_os_decommit_ex(void* addr, size_t size, bool* needs_recommit, mi_
   if (err == 0) {
     _mi_ext_os_track_decommit(start, csize, *needs_recommit);
   }
-  // END EPIC MOD
+  // END EPIC MOD - OsAllocatorTrackingHooks
   mi_assert_internal(err == 0);
   return (err == 0);
 }
@@ -531,6 +540,12 @@ bool _mi_os_reset(void* addr, size_t size, mi_stats_t* stats) {
   if (err != 0) {
     _mi_warning_message("cannot reset OS memory (error: %d (0x%x), address: %p, size: 0x%zx bytes)\n", err, err, start, csize);
   }
+  // BEGIN EPIC MOD - OsAllocatorTrackingHooks
+  if (err == 0) {
+    // `needs_recommit` is false as the range can be used later without an explicit commit, it is re-reported as committed from `mi_segment_span_allocate`.
+    _mi_ext_os_track_decommit(start, csize, false /* needs_recommit */);
+  }
+  // END EPIC MOD - OsAllocatorTrackingHooks
   return (err == 0);
 }
 

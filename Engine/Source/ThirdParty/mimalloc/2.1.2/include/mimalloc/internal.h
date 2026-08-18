@@ -118,6 +118,13 @@ size_t     _mi_os_large_page_size(void);
 
 void*      _mi_os_alloc_huge_os_pages(size_t pages, int numa_node, mi_msecs_t max_secs, size_t* pages_reserved, size_t* psize, mi_memid_t* memid);
 
+// BEGIN EPIC MOD - OsAllocatorTrackingHooks
+#if MI_USE_EXTERNAL_OS_TRACKING
+  void _mi_ext_os_track_commit_range(void* addr, size_t size);
+  void _mi_ext_os_track_decommit_range(void* addr, size_t size);
+#endif
+// END EPIC MOD - OsAllocatorTrackingHooks
+
 // arena.c
 mi_arena_id_t _mi_arena_id_none(void);
 void       _mi_arena_free(void* p, size_t size, size_t still_committed_size, mi_memid_t memid, mi_stats_t* stats);

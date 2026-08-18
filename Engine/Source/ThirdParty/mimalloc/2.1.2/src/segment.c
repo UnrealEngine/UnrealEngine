@@ -705,6 +705,13 @@ static mi_page_t* mi_segment_span_allocate(mi_segment_t* segment, size_t slice_i
   if (!mi_segment_ensure_committed(segment, _mi_segment_page_start_from_slice(segment, slice, 0, NULL), slice_count * MI_SEGMENT_SLICE_SIZE, tld->stats)) {
     return NULL;  // commit failed!
   }
+  // BEGIN EPIC MOD - OsAllocatorTrackingHooks
+#if MI_USE_EXTERNAL_OS_TRACKING
+  // Mimalloc over-commits a lot, so we only track memory as committed, when span is allocated out of an arena segment (going to be touched and physical page baked then).
+  // This also covers reuse after a reset. The real decommit is later tracked in `mi_os_decommit_ex` via the segment purge.
+  _mi_ext_os_track_commit_range(_mi_segment_page_start_from_slice(segment, slice, 0, NULL), slice_count * MI_SEGMENT_SLICE_SIZE);
+#endif
+  // END EPIC MOD - OsAllocatorTrackingHooks
 
   // convert the slices to a page
   slice->slice_offset = 0;

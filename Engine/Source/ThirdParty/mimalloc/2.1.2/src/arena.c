@@ -819,6 +819,16 @@ int mi_reserve_os_memory_ex(size_t size, bool commit, bool allow_large, bool exc
   void* start = _mi_os_alloc_aligned(size, MI_SEGMENT_ALIGN, commit, allow_large, &memid, &_mi_stats_main);
   if (start == NULL) return ENOMEM;
   const bool is_large = memid.is_pinned; // todo: use separate is_large field?
+  // BEGIN EPIC MOD - OsAllocatorTrackingHooks
+#if MI_USE_EXTERNAL_OS_TRACKING
+  if (commit && !memid.is_pinned) {
+    // _mi_os_alloc_aligned above charged the whole arena, but we want to do that when allocations are handed out later.
+    // Hence, we debit it back. Must be done before mi_manage_os_memory_ex2 as it publishes the arena.
+    // Otherwise, threads can concurrently alloc/free spans messing the tracking.
+    _mi_ext_os_track_decommit_range(start, size);
+  }
+#endif
+  // END EPIC MOD - OsAllocatorTrackingHooks
   if (!mi_manage_os_memory_ex2(start, size, is_large, -1 /* numa node */, exclusive, memid, arena_id)) {
     _mi_os_free_ex(start, size, commit, memid, &_mi_stats_main);
     _mi_verbose_message("failed to reserve %zu k memory\n", _mi_divide_up(size, 1024));

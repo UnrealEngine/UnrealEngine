@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VirtualAllocPageStatus.h"
+#include "HAL/VirtualAllocPageStatus.h"
 
 #if UE_VIRTUALALLOC_PAGE_STATUS_ENABLED 
 
@@ -8,7 +8,12 @@
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformMemory.h"
 #include "Math/UnrealMathUtility.h"
-#include "Windows/WindowsHWrapper.h"
+#if PLATFORM_MICROSOFT
+	#include "Microsoft/WindowsHWrapper.h"
+#else
+	#include <sys/mman.h>
+	#include <unistd.h>
+#endif
 
 void FHashMapLinearProbingVAlloc::Init(uint64 PageSize)
 {
@@ -57,12 +62,21 @@ void FHashMapLinearProbingVAlloc::FBucketEntry::SetAsTombstone()
 
 void* FHashMapLinearProbingVAlloc::Malloc(size_t Size)
 {
+#if PLATFORM_MICROSOFT
 	return VirtualAlloc(nullptr, Size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#else
+	void* Result = mmap(nullptr, Size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	return Result == MAP_FAILED ? nullptr : Result;
+#endif
 }
 
 void FHashMapLinearProbingVAlloc::Free(void* Addr, size_t Size)
 {
+#if PLATFORM_MICROSOFT
 	VirtualFree(Addr, 0, MEM_RELEASE);
+#else
+	munmap(Addr, Size);
+#endif
 }
 
 void FHashMapLinearProbingVAlloc::Realloc(int64 InNum)
@@ -85,6 +99,7 @@ void FHashMapLinearProbingVAlloc::Realloc(int64 InNum)
 		Bucket.SetAsUnallocated();
 	}
 	NumActive = 0;
+	NumTombstones = 0;
 
 	if (OldBuckets)
 	{
@@ -143,9 +158,10 @@ uint64& FHashMapLinearProbingVAlloc::FindOrAdd(uint64 Key, uint64 ValueIfMissing
 {
 	LLMCheck(Key <= MaxKey);
 
-	if (NumActive > static_cast<int64>(static_cast<float>(NumBuckets) * DesiredPopulation))
+	int64 Threshold = static_cast<int64>(static_cast<float>(NumBuckets) * DesiredPopulation);
+	if (NumActive + NumTombstones > Threshold)
 	{
-		Realloc(NumBuckets * 2);
+		Realloc(NumActive > Threshold / 2 ? NumBuckets * 2 : NumBuckets);
 		LLMCheck(NumActive < static_cast<int64>(static_cast<float>(NumBuckets) * DesiredPopulation));
 	}
 
@@ -160,6 +176,8 @@ uint64& FHashMapLinearProbingVAlloc::FindOrAdd(uint64 Key, uint64 ValueIfMissing
 	int64 DeltaIndex = (NumBuckets / CollisionResolutionDeltaFraction) + 1;
 	LLMCheck(DeltaIndex % 2 == 1);
 
+	int64 TombstoneIndex = -1;
+	int64 InsertIndex = -1;
 	do
 	{
 		FBucketEntry& Bucket = Buckets[BucketIndex];
@@ -168,19 +186,36 @@ uint64& FHashMapLinearProbingVAlloc::FindOrAdd(uint64 Key, uint64 ValueIfMissing
 		{
 			return Bucket.Value;
 		}
-		else if (ValueType != EValueType::Active)
+		else if (ValueType == EValueType::Tombstone && TombstoneIndex == -1)
 		{
-			Bucket.SetAsActive(Key);
-			Bucket.Value = ValueIfMissing;
-			++NumActive;
-			LLMCheck(NumActive <= MaxKey);
-			return Bucket.Value;
+			TombstoneIndex = BucketIndex;
+		}
+		else if (ValueType == EValueType::Unallocated)
+		{
+			InsertIndex = BucketIndex;
+			break;
 		}
 		BucketIndex = (BucketIndex + DeltaIndex) & (NumBuckets - 1);
 	} while (BucketIndex != FirstBucketIndex);
 
-	LLMCheckf(false, TEXT("Could not find writable bucket; this is supposed to be prevented by not asking for a writable bucket if the container is full."));
-	return Buckets[0].Value;
+	if (TombstoneIndex != -1)
+	{
+		InsertIndex = TombstoneIndex;
+		--NumTombstones;
+		LLMCheck(NumTombstones >= 0);
+	}
+	LLMCheckf(InsertIndex != -1, TEXT("Could not find writable bucket; this is supposed to be prevented by not asking for a writable bucket if the container is full."));
+	if (InsertIndex == -1)
+	{
+		return Buckets[0].Value;
+	}
+
+	FBucketEntry& Bucket = Buckets[InsertIndex];
+	Bucket.SetAsActive(Key);
+	Bucket.Value = ValueIfMissing;
+	++NumActive;
+	LLMCheck(NumActive <= MaxKey);
+	return Bucket.Value;
 }
 
 uint64 FHashMapLinearProbingVAlloc::RemoveAndGetValue(uint64 Key, uint64 ValueIfMissing)
@@ -206,6 +241,7 @@ uint64 FHashMapLinearProbingVAlloc::RemoveAndGetValue(uint64 Key, uint64 ValueIf
 	if (Buckets[NextIndex].GetValueType() != EValueType::Unallocated)
 	{
 		Bucket->SetAsTombstone();
+		++NumTombstones;
 		return Result;
 	}
 	Bucket->SetAsUnallocated();
@@ -216,6 +252,8 @@ uint64 FHashMapLinearProbingVAlloc::RemoveAndGetValue(uint64 Key, uint64 ValueIf
 	while (Buckets[PreviousIndex].GetValueType() == EValueType::Tombstone)
 	{
 		Buckets[PreviousIndex].SetAsUnallocated();
+		--NumTombstones;
+		LLMCheck(NumTombstones >= 0);
 		PreviousIndex = (PreviousIndex + InverseDeltaIndex) & (NumBuckets - 1);
 	}
 
@@ -224,12 +262,17 @@ uint64 FHashMapLinearProbingVAlloc::RemoveAndGetValue(uint64 Key, uint64 ValueIf
 
 FVirtualAllocPageStatus::FVirtualAllocPageStatus()
 {
+#if PLATFORM_MICROSOFT
 	SYSTEM_INFO SystemInfo;
 	FPlatformMemory::Memzero(&SystemInfo, sizeof(SystemInfo));
 	::GetSystemInfo(&SystemInfo);
 
 	PageSize = SystemInfo.dwPageSize;
 	ReservationAlignment = SystemInfo.dwAllocationGranularity;
+#else
+	PageSize = static_cast<uint64>(sysconf(_SC_PAGESIZE));
+	ReservationAlignment = PageSize;
+#endif
 
 	GroupToPageBitsMap.Init(PageSize);
 	PageToReservationSizeMap.Init(PageSize);

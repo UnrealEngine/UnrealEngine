@@ -12,8 +12,11 @@
 #include "HAL/UnrealMemory.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/VirtualAllocPageStatus.h"
 #include "Math/UnrealMathUtility.h"
 #include "Thirdparty/IncludeMiMalloc.h"
+
+#include <new>
 
 #if PLATFORM_MAC
 #include "Templates/AlignmentTemplates.h"
@@ -52,37 +55,55 @@ namespace UE::Mimalloc
 		ECVF_Default
 	);
 
-#if ENABLE_LOW_LEVEL_MEM_TRACKER && MI_MALLOC_VERSION == 212
+#if UE_VIRTUALALLOC_PAGE_STATUS_ENABLED && MI_MALLOC_VERSION == 212
+	static FVirtualAllocPageStatus& GetOsTrackingPageStatus()
+	{
+		// Intentionally leaked: the mimalloc hooks are never uninstalled, so threads that are still running
+		// during static destruction may still call into it.
+		alignas(FVirtualAllocPageStatus) static uint8 Storage[sizeof(FVirtualAllocPageStatus)];
+		static FVirtualAllocPageStatus* PageStatus = new (Storage) FVirtualAllocPageStatus();
+		return *PageStatus;
+	}
+
+	static void TrackOsPages(void* Ptr, size_t Size, bool bCommitted)
+	{
+		if (!FLowLevelMemTracker::IsEnabled())
+		{
+			return;
+		}
+		int64 DeltaSize = GetOsTrackingPageStatus().MarkChangedAndReturnDeltaSize(Ptr, Size, bCommitted);
+		if (DeltaSize != 0)
+		{
+			LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+			FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, DeltaSize);
+		}
+	}
+
 	// Called when OS memory was allocated.
 	static void OnAlloc(void* Ptr, size_t Size, bool bIsLarge, bool bCommitted)
 	{
 		if (bCommitted)
 		{
-			LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
+			TrackOsPages(Ptr, Size, true);
 		}
 	}
 
-	// Called when OS memory was freed.
+	// Called when OS memory is about to be freed.
 	static void OnFree(void* Ptr, size_t Size)
 	{
-		(void)Size;
-		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+		TrackOsPages(Ptr, Size, false);
 	}
 
 	// Called when OS memory was committed.
 	static void OnCommit(void* Ptr, size_t Size)
 	{
-		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
+		TrackOsPages(Ptr, Size, true);
 	}
 
-	// Called when OS memory was decommitted.
+	// Called when OS memory was decommitted or purged.
 	static void OnDecommit(void* Ptr, size_t Size, bool /*bNeedsRecommit*/)
 	{
-		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+		TrackOsPages(Ptr, Size, false);
 	}
 
 	static void SetupTrackingIfAvailable()
@@ -101,6 +122,10 @@ namespace UE::Mimalloc
 
 FMallocMimalloc::FMallocMimalloc()
 {
+	// It is critical that mi_process_init is called prior to FPlatformMemory::MiMallocInit.  There is 
+	// no locking when setting the virtual allocation function pointers so by invoking mi_process_init 
+	UE::Mimalloc::SetupTrackingIfAvailable();
+
 #if AGGRESSIVE_MEMORY_SAVING && MI_MALLOC_VERSION == 30302
 	// Abandon full pages to the arena instead of retaining them, so they can be purged on the
 	// last cross-thread free. Must be set before mi_process_init snapshots it into the main theap.
@@ -139,8 +164,6 @@ FMallocMimalloc::FMallocMimalloc()
 #		error "Unknown MI_MALLOC_VERSION! Please add the equivalent mi_option_set block for this version of mimalloc."
 #	endif
 #endif
-
-	UE::Mimalloc::SetupTrackingIfAvailable();
 }
 
 void* FMallocMimalloc::TryMalloc( SIZE_T Size, uint32 Alignment )

@@ -33,7 +33,7 @@
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER && MIMALLOC_ENABLED
 #include "Thirdparty/IncludeMiMalloc.h"
-#include "VirtualAllocPageStatus.h"
+#include "HAL/VirtualAllocPageStatus.h"
 #include <winternl.h>
 #endif
 
