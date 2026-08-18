@@ -7,7 +7,7 @@
       </SnippetTypes>
       <Title>unreal-loguobj</Title>
       <Author>Epic Games</Author>
-      <Description>Unreal Engine UE_LOG snippet</Description>
+      <Description>Unreal Engine UE_LOGF snippet</Description>
       <HelpUrl>
       </HelpUrl>
       <Shortcut>unreal-loguobj</Shortcut>
@@ -43,7 +43,7 @@
           </Function>
         </Literal>
       </Declarations>
-      <Code Language="cpp"><![CDATA[UE_LOG($category$, $level$, TEXT("[%s] $text$"), *($object$->GetName()));
+      <Code Language="cpp"><![CDATA[UE_LOGF($category$, $level$, "[%ls] $text$", *($object$->GetName()));
 $selected$ $end$]]></Code>
     </Snippet>
   </CodeSnippet>

@@ -132,12 +132,12 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 
 - (void)netServiceBrowserWillSearch:(NSNetServiceBrowser*)Browser
 {
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Browser started searching"));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Browser started searching");
 }
 
 - (void)netServiceBrowserDidStopSearch:(NSNetServiceBrowser*)Browser
 {
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Browser stopped searching"));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Browser stopped searching");
 }
 
 - (void)netServiceBrowser:(NSNetServiceBrowser*)Browser didFindService:(NSNetService*)Service moreComing:(BOOL)MoreComing
@@ -147,7 +147,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	Info.ServiceType = FString(Service.type);
 	Info.HostName = Service.hostName ? FString(Service.hostName) : FString();
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Found service '%s' of type '%s'"), *Info.ServiceName, *Info.ServiceType);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Found service '%ls' of type '%ls'", *Info.ServiceName, *Info.ServiceType);
 
 	AsyncTask(ENamedThreads::GameThread, [WeakOwner = Owner, Info]()
 	{
@@ -164,7 +164,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	Info.ServiceName = FString(Service.name);
 	Info.ServiceType = FString(Service.type);
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Lost service '%s'"), *Info.ServiceName);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Lost service '%ls'", *Info.ServiceName);
 
 	AsyncTask(ENamedThreads::GameThread, [WeakOwner = Owner, Info]()
 	{
@@ -180,7 +180,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	NSNumber* ErrorCode = ErrorDict[NSNetServicesErrorCode];
 	FString ErrorMsg = FString::Printf(TEXT("Apple: Browse failed with error code %d"), ErrorCode ? [ErrorCode intValue] : -1);
 
-	UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("%s"), *ErrorMsg);
+	UE_LOGF(LogNetworkServiceDiscovery, Error, "%ls", *ErrorMsg);
 
 	AsyncTask(ENamedThreads::GameThread, [WeakOwner = Owner, ErrorMsg]()
 	{
@@ -228,7 +228,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 			uint32_t addr = ntohl(Addr4->sin_addr.s_addr);
 			if ((addr & 0xFFFF0000) == 0xA9FE0000) // 169.254.0.0/16
 			{
-				UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — deferred (link-local/APIPA)"),
+				UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Candidate IPv4 %ls — deferred (link-local/APIPA)",
 					*FString(Str));
 				if (FallbackAddrStr == nil)
 				{
@@ -238,7 +238,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 			}
 
 			bool bRoutable = CanRouteToAddress(SockAddr, AddrLen);
-			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — %s"),
+			UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Candidate IPv4 %ls — %ls",
 				*FString(Str), bRoutable ? TEXT("routable") : TEXT("not routable"));
 
 			if (FallbackAddrStr == nil)
@@ -261,7 +261,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 			{
 				char AddrBuf[INET6_ADDRSTRLEN];
 				inet_ntop(AF_INET6, &Addr6->sin6_addr, AddrBuf, sizeof(AddrBuf));
-				UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv6 %s — skipped (link-local)"),
+				UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Candidate IPv6 %ls — skipped (link-local)",
 					*FString([NSString stringWithUTF8String:AddrBuf]));
 				continue;
 			}
@@ -271,7 +271,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 			NSString* Str = [NSString stringWithUTF8String:AddrBuf];
 
 			bool bRoutable = CanRouteToAddress(SockAddr, AddrLen);
-			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv6 %s — %s"),
+			UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Candidate IPv6 %ls — %ls",
 				*FString(Str), bRoutable ? TEXT("routable") : TEXT("not routable"));
 
 			if (FallbackAddrStr == nil)
@@ -289,7 +289,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	// If no address was routable (shouldn't happen), use the first candidate
 	if (Info.Address.IsEmpty() && FallbackAddrStr != nil)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Apple: No routable address found, falling back to %s"), *FString(FallbackAddrStr));
+		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Apple: No routable address found, falling back to %ls", *FString(FallbackAddrStr));
 		Info.Address = FString(FallbackAddrStr);
 	}
 
@@ -338,7 +338,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	FString ServiceName = FString(Service.name);
 	FString ErrorMsg = FString::Printf(TEXT("Apple: Failed to resolve '%s' (error %d)"), *ServiceName, ErrorCode ? [ErrorCode intValue] : -1);
 
-	UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("%s"), *ErrorMsg);
+	UE_LOGF(LogNetworkServiceDiscovery, Warning, "%ls", *ErrorMsg);
 
 	[ResolvingServices removeObject:Service];
 	Service.delegate = nil;
@@ -432,7 +432,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	Info.Port = (int32)Service.port;
 	Info.bIsResolved = true;
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Published service '%s' on port %d"), *Info.ServiceName, Info.Port);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Published service '%ls' on port %d", *Info.ServiceName, Info.Port);
 
 	AsyncTask(ENamedThreads::GameThread, [WeakOwner = Owner, Info]()
 	{
@@ -448,7 +448,7 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 	NSNumber* ErrorCode = ErrorDict[NSNetServicesErrorCode];
 	FString ErrorMsg = FString::Printf(TEXT("Apple: Failed to publish service (error %d)"), ErrorCode ? [ErrorCode intValue] : -1);
 
-	UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("%s"), *ErrorMsg);
+	UE_LOGF(LogNetworkServiceDiscovery, Error, "%ls", *ErrorMsg);
 
 	AsyncTask(ENamedThreads::GameThread, [WeakOwner = Owner, ErrorMsg]()
 	{
