@@ -7,6 +7,8 @@
 #include "Templates/SharedPointer.h"
 #include "Mass/ProcessingTypes.h"
 
+#define UE_API MASSCORE_API
+
 struct FMassArchetypeData;
 struct FMassEntityHandle;
 
@@ -234,7 +236,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual int32 ComputeFreeSize() const override;
 #if WITH_MASSENTITY_DEBUG
 		/** @return whether the assumptions are still valid */
-		MASSCORE_API static bool DebugAssumptionsSelfTest();
+		UE_API static bool DebugAssumptionsSelfTest();
 #endif // WITH_MASSENTITY_DEBUG
 	private:
 
@@ -284,3 +286,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 } // namespace UE::Mass
+
+#undef UE_API

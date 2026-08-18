@@ -19,6 +19,8 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MASSCORE_API
+
 class UScriptStruct;
 
 namespace UE::Mass
@@ -724,7 +726,7 @@ namespace UE::Mass
 	{
 		TWeakObjectPtr<const UScriptStruct> Type;
 
-		MASSCORE_API explicit FMassDefaultElementBase(TWeakObjectPtr<const UScriptStruct> InType);
+		UE_API explicit FMassDefaultElementBase(TWeakObjectPtr<const UScriptStruct> InType);
 	};
 
 	/**
@@ -733,15 +735,15 @@ namespace UE::Mass
 	 */
 	struct FMassTypedElement final : public FMassDefaultElementBase
 	{
-		MASSCORE_API explicit FMassTypedElement(TWeakObjectPtr<const UScriptStruct> InType);
+		UE_API explicit FMassTypedElement(TWeakObjectPtr<const UScriptStruct> InType);
 
-		MASSCORE_API bool Match(FMassMatchContext& Context) const override;
+		UE_API bool Match(FMassMatchContext& Context) const override;
 
 #if WITH_MASS_EXPRESSION_SERIALIZATION
 		static constexpr FStringView ExportKeyword = TEXTVIEW("TMassElement");
 
-		MASSCORE_API void Export(FMassExpressionStream& Stream) const override;
-		MASSCORE_API static EImportResult Import(
+		UE_API void Export(FMassExpressionStream& Stream) const override;
+		UE_API static EImportResult Import(
 			FMassExpressionBuilder& Builder, FTokenIterator& Iterator, const FMassNoCompileArguments& Args);
 #endif
 	};
@@ -758,15 +760,15 @@ namespace UE::Mass
 	 */
 	struct FMassRuntimeElement final : public FMassDefaultElementBase
 	{
-		MASSCORE_API explicit FMassRuntimeElement(TWeakObjectPtr<const UScriptStruct> InType);
+		UE_API explicit FMassRuntimeElement(TWeakObjectPtr<const UScriptStruct> InType);
 
-		MASSCORE_API bool Match(FMassMatchContext& Context) const override;
+		UE_API bool Match(FMassMatchContext& Context) const override;
 
 #if WITH_MASS_EXPRESSION_SERIALIZATION
 		static constexpr FStringView ExportKeyword = TEXTVIEW("TMassElement");
 
-		MASSCORE_API void Export(FMassExpressionStream& Stream) const override;
-		MASSCORE_API static EImportResult Import(
+		UE_API void Export(FMassExpressionStream& Stream) const override;
+		UE_API static EImportResult Import(
 			FMassExpressionBuilder& Builder, FTokenIterator& Iterator, const FMassNoCompileArguments& Args);
 #endif
 	};
@@ -788,10 +790,12 @@ namespace UE::Mass
 	template<>
 	struct TMassElement<void> final : public TMassDefaultExpressionDomain::FElement
 	{
-		MASSCORE_API explicit TMassElement(const UScriptStruct* InType);
+		UE_API explicit TMassElement(const UScriptStruct* InType);
 	};
 	TMassElement(const UScriptStruct*) -> TMassElement<void>;
 
 } // namespace UE::Mass
 
 #include "MassElementExpression.inl"
+
+#undef UE_API

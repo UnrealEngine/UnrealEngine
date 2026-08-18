@@ -12,6 +12,8 @@
 #include "MassProcessingThreadMark.h"
 #include "HAL/LowLevelMemTracker.h"
 
+#define UE_API MASSCORE_API
+
 #if UE_MASS_TRACE_ENABLED
 #include <atomic>
 #endif
@@ -33,7 +35,7 @@ namespace UE::Mass
 	struct FSparseElementsStorage;
 	struct FChunkSparseElements;
 
-	MASSCORE_API uint32 SanitizeChunkMemorySize(const uint32 InChunkMemorySize, const bool bLogMismatch = true);
+	UE_API uint32 SanitizeChunkMemorySize(const uint32 InChunkMemorySize, const bool bLogMismatch = true);
 
 	struct FChunkSparseElements
 	{
@@ -878,7 +880,7 @@ public:
 	 */
 	void DebugPrintEntity(FMassEntityHandle Entity, FOutputDevice& Ar, const TCHAR* InPrefix = TEXT("")) const;
 
-	MASSCORE_API const FMassArchetypeChunk& DebugGetChunk(const int32 Index) const;
+	UE_API const FMassArchetypeChunk& DebugGetChunk(const int32 Index) const;
 
 	/**
 	 * Verifies that handing out a fragment pointer right now is sanctioned: outside any processing or command-flush
@@ -891,7 +893,7 @@ public:
 	 * GetFragmentConfigs' layout metadata turns it into fragment addresses with no accessor involved), and the
 	 * sparse-element and chunk/shared-fragment accessors, which are deliberately not wired to this check.
 	 */
-	MASSCORE_API void DebugCheckExternalAccess(UE::Mass::Debug::EFragmentAccessIntent Intent, const UScriptStruct* FragmentType) const;
+	UE_API void DebugCheckExternalAccess(UE::Mass::Debug::EFragmentAccessIntent Intent, const UScriptStruct* FragmentType) const;
 
 	/**
 	 * Inline gate for DebugCheckExternalAccess at hot acquisition sites: with the detector disabled the cost is one
@@ -1037,7 +1039,7 @@ public:
 	}
 
 protected:
-	MASSCORE_API void SetSharedFragmentsData(FMassEntityHandle Entity, FMassEntityInChunkDataHandle EntityInChunkHandle, FMassArchetypeSharedFragmentValues&& SharedFragmentValues);
+	UE_API void SetSharedFragmentsData(FMassEntityHandle Entity, FMassEntityInChunkDataHandle EntityInChunkHandle, FMassArchetypeSharedFragmentValues&& SharedFragmentValues);
 
 	FMassArchetypeEntityCollection::FArchetypeEntityRange PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues, const int32 StartingChunk = 0);
 	void BatchRemoveEntitiesInternal(const int32 ChunkIndex, const int32 StartIndexWithinChunk, const int32 NumberToRemove);
@@ -1112,13 +1114,13 @@ struct FMassArchetypeHelper
 	 *	is used when looking for matching archetypes. For debugging purposes use `false` to list all the mismatching elements.
 	 */
 #if WITH_MASSENTITY_DEBUG
-	MASSCORE_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements
+	UE_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements
 		, const bool bBailOutOnFirstFail = true, FOutputDevice* OutputDevice = nullptr);
 #endif // WITH_MASSENTITY_DEBUG
 
-	MASSCORE_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements);
-	MASSCORE_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassFragmentRequirements& Requirements);
-	MASSCORE_API static bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet, const FMassFragmentRequirements& Requirements);
+	UE_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements);
+	UE_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassFragmentRequirements& Requirements);
+	UE_API static bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet, const FMassFragmentRequirements& Requirements);
 };
 
 //-----------------------------------------------------------------------------
@@ -1300,3 +1302,5 @@ inline const FMassElementBitSet& FMassArchetypeData::GetSparseElementsBitSet() c
 
 	return CachedSparseElementsBitSet;
 }
+
+#undef UE_API

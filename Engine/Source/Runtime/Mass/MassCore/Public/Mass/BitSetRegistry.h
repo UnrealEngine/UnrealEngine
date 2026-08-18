@@ -7,6 +7,8 @@
 #include "Mass/EntityElementTypes.h"
 #include "MassCoreConcepts.h"
 
+#define UE_API MASSCORE_API
+
 /** Specialization of TTypeBitSetTraits for FMassTag */
 template <>
 struct TTypeBitSetTraits<FMassTag> final
@@ -173,12 +175,14 @@ namespace UE::Mass
 
 	/** The per-domain struct trackers are defined out of line in MassBitSetRegistry.cpp. */
 	template<>
-	MASSCORE_API FStructTracker& FFragmentBitRegistry::GetStructTracker();
+	UE_API FStructTracker& FFragmentBitRegistry::GetStructTracker();
 
 	template<>
-	MASSCORE_API FStructTracker& FTagBitRegistry::GetStructTracker();
+	UE_API FStructTracker& FTagBitRegistry::GetStructTracker();
 
 } // namespace UE::Mass
 
 using FMassFragmentBitSet_WIP = UE::Mass::FFragmentBitRegistry::FBitSet;
 using FMassTagBitSet_WIP = UE::Mass::FTagBitRegistry::FBitSet;
+
+#undef UE_API

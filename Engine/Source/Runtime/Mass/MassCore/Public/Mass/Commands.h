@@ -11,6 +11,8 @@
 #include "Mass/DebuggerBreakpoints.h"
 #include "Commands.generated.h"
 
+#define UE_API MASSCORE_API
+
 /**
  * =====================================================================================================================
  * Mass Commands Quick Reference
@@ -258,7 +260,7 @@ protected:
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
 private:
-	static MASSCORE_API std::atomic<uint32> CommandsCounter;
+	static UE_API std::atomic<uint32> CommandsCounter;
 };
 
 struct FMassBatchedEntityCommand : public FMassBatchedCommand
@@ -2132,3 +2134,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #undef DEBUG_NAME
 #undef DEBUG_NAME_PARAM
 #undef FORWARD_DEBUG_NAME_PARAM
+
+#undef UE_API

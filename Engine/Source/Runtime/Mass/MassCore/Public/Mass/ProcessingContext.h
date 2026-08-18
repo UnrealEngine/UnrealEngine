@@ -7,6 +7,7 @@
 #include "Mass/EntityManager.h"
 #include "StructUtils/InstancedStruct.h"
 
+#define UE_API MASSCORE_API
 
 namespace UE::Mass
 {
@@ -18,7 +19,7 @@ namespace UE::Mass
 		explicit FProcessingContext(const TSharedRef<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
 		explicit FProcessingContext(TSharedRef<FMassEntityManager>&& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
 		explicit FProcessingContext(const TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
-		MASSCORE_API ~FProcessingContext();
+		UE_API ~FProcessingContext();
 
 		[[nodiscard]] FMassExecutionContext& GetExecutionContext() &;
 		[[nodiscard]] FMassExecutionContext&& GetExecutionContext() &&;
@@ -156,3 +157,5 @@ namespace UE::Mass
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 } // namespace UE::Mass
+
+#undef UE_API

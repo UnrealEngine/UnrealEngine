@@ -7,6 +7,8 @@
 #include "Mass/ExternalSubsystemTraits.h"
 #include <atomic>
 
+#define UE_API MASSCORE_API
+
 class UClass;
 class UObject;
 struct FMassEntityManager;
@@ -25,7 +27,7 @@ namespace UE::Mass
  * overlap in-flight readers.
  */
 using FResolveSystemInstanceFn = UObject* (*)(FMassEntityManager& EntityManager, int32 SystemIndex);
-extern MASSCORE_API std::atomic<FResolveSystemInstanceFn> ResolveSystemInstanceHook;
+extern UE_API std::atomic<FResolveSystemInstanceFn> ResolveSystemInstanceHook;
 
 /**
  * Tracks which systems a given calculation has declared access to (split into read-only and read-write sets)
@@ -38,7 +40,7 @@ extern MASSCORE_API std::atomic<FResolveSystemInstanceFn> ResolveSystemInstanceH
  */
 struct FSystemAccess
 {
-	MASSCORE_API explicit FSystemAccess(FMassEntityManager* InEntityManager);
+	UE_API explicit FSystemAccess(FMassEntityManager* InEntityManager);
 
 	/** Skips the instance-cache preallocation, leaving a fully inert instance; meant for objects that are
 	 *  copy-assigned over immediately after construction. */
@@ -142,8 +144,8 @@ struct FSystemAccess
 	//-----------------------------------------------------------------------------
 	// remaining API
 	//-----------------------------------------------------------------------------
-	MASSCORE_API bool CacheSystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
-	MASSCORE_API void SetSystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
+	UE_API bool CacheSystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
+	UE_API void SetSystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
 	void GetSystemRequirementBits(FMassSystemBitSet& OutConstSystemsBitSet, FMassSystemBitSet& OutMutableSystemsBitSet)
 	{
@@ -173,10 +175,10 @@ protected:
 	/** Cold half of GetOrResolveSystemInstance: grows the cache, resolves through the hook, and records the
 	 *  resolution in ResolvedSystemsBitSet - but only when the hook actually dispatched - so null answers
 	 *  don't re-walk the chain on every access while an unbound hook still retries. */
-	MASSCORE_API UObject* ResolveSystemInstanceSlow(const int32 SystemIndex);
+	UE_API UObject* ResolveSystemInstanceSlow(const int32 SystemIndex);
 
-	MASSCORE_API bool CacheSystem(const uint32 SystemIndex);
-	MASSCORE_API int32 FindSystemIndex(const UClass* SystemClass) const;
+	UE_API bool CacheSystem(const uint32 SystemIndex);
+	UE_API int32 FindSystemIndex(const UClass* SystemClass) const;
 
 	/** Helper: resolve the FMassSystemBitSet index for a system type.
 	 *  Uses TMassExternalSubsystemTraits<T>::FSystem if available, otherwise falls back
@@ -229,3 +231,5 @@ protected:
 };
 
 } // namespace UE::Mass
+
+#undef UE_API

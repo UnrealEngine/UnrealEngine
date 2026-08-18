@@ -4,6 +4,8 @@
 
 #include "Mass/FragmentAccessDetection.h"
 
+#define UE_API MASSCORE_API
+
 struct FMassEntityManager;
 
 namespace UE::Mass
@@ -22,14 +24,14 @@ namespace UE::Mass
 	 */
 	struct FProcessingThreadScope
 	{
-		MASSCORE_API explicit FProcessingThreadScope(const FMassEntityManager& InManager);
+		UE_API explicit FProcessingThreadScope(const FMassEntityManager& InManager);
 		/**
 		 * Conditional variant: marks the thread only when bInActive is true, otherwise the scope is inert. Used where
 		 * the same code path serves both framework-driven execution (which must mark) and ad hoc external callers
 		 * (which must remain unmarked so fragment-access detection can see them).
 		 */
-		MASSCORE_API FProcessingThreadScope(const FMassEntityManager& InManager, bool bInActive);
-		MASSCORE_API ~FProcessingThreadScope();
+		UE_API FProcessingThreadScope(const FMassEntityManager& InManager, bool bInActive);
+		UE_API ~FProcessingThreadScope();
 
 		/**
 		 * @return whether any scope on the calling thread's stack names the given manager. Takes a pointer because
@@ -65,7 +67,7 @@ namespace UE::Mass
 	namespace Debug
 	{
 		/** @return whether any FProcessingThreadScope on the calling thread's stack names the given manager */
-		MASSCORE_API bool IsCurrentThreadInsideMassProcessing(const FMassEntityManager& Manager);
+		UE_API bool IsCurrentThreadInsideMassProcessing(const FMassEntityManager& Manager);
 
 		/** Implementation details of the external-access detector's reporting path. */
 		void IncrementExternalAccessReportCount();
@@ -73,3 +75,5 @@ namespace UE::Mass
 	} // namespace Debug
 #endif // WITH_MASSENTITY_DEBUG
 } // namespace UE::Mass
+
+#undef UE_API

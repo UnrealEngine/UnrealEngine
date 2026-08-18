@@ -12,6 +12,8 @@
 #include <type_traits>
 #include "Concepts/ConvertibleTo.h"
 
+#define UE_API MASSCORE_API
+
 struct FMassEntityManager;
 
 //@TODO: Consider debug information in case there is an assert when replaying the command buffer
@@ -72,8 +74,8 @@ namespace UE::Mass::Debug
 
 struct FMassCommandBuffer
 {
-	MASSCORE_API FMassCommandBuffer();
-	MASSCORE_API ~FMassCommandBuffer();
+	UE_API FMassCommandBuffer();
+	UE_API ~FMassCommandBuffer();
 
 	/** Adds a new entry to a given TCommand batch command instance */
 	template<template<typename... TArgs> typename TCommand, typename... TArgs>
@@ -341,14 +343,14 @@ struct FMassCommandBuffer
 		PushCommand<FMassCommandDestroyEntities>(MoveTemp(InEntitiesToDestroy));
 	}
 
-	MASSCORE_API SIZE_T GetAllocatedSize() const;
+	UE_API SIZE_T GetAllocatedSize() const;
 
 	/**
 	 * Appends the commands from the passed buffer into this one
 	 * @param InOutOther the source buffer to copy the commands from. Note that after the call the InOutOther will be
 	 *	emptied due to the function using Move semantics
 	 */
-	MASSCORE_API void MoveAppend(FMassCommandBuffer& InOutOther);
+	UE_API void MoveAppend(FMassCommandBuffer& InOutOther);
 
 	bool HasPendingCommands() const
 	{
@@ -414,7 +416,7 @@ private:
 	 * @return whether any commands have actually been executed
 	 */
 	bool Flush(FMassEntityManager& EntityManager);
-	MASSCORE_API void CleanUp();
+	UE_API void CleanUp();
 
 	FTransactionallySafeCriticalSection AppendingCommandsCS;
 
@@ -445,3 +447,5 @@ private:
 };
 
 #undef COMMAND_PUSHING_CHECK
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Mass/EntityHandle.h"
 #include "Mass/ArchetypeTypes.h"
 
+#define UE_API MASSCORE_API
+
 namespace UE::Mass
 {
 	/**
@@ -30,10 +32,10 @@ namespace UE::Mass
 		 * The following constructor are equivalent to using the default constructor and subsequently
 		 * calling AppendCollection or AppendHandles.
 		 */
-		MASSCORE_API explicit FEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
-		MASSCORE_API explicit FEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
-		MASSCORE_API explicit FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles);
-		MASSCORE_API FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles, FMassArchetypeEntityCollection&& InEntityCollection);
+		UE_API explicit FEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
+		UE_API explicit FEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
+		UE_API explicit FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles);
+		UE_API FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles, FMassArchetypeEntityCollection&& InEntityCollection);
 
 		//-----------------------------------------------------------------------------
 		// mutating API
@@ -41,7 +43,7 @@ namespace UE::Mass
 		/**
 		 * Appends Handles to stored EntityHandles. Results in marking cached FMassArchetypeEntityCollection as dirty.
 		 */
-		MASSCORE_API void AppendHandles(TConstArrayView<FMassEntityHandle> Handles);
+		UE_API void AppendHandles(TConstArrayView<FMassEntityHandle> Handles);
 
 		/**
 		 * Appends Handles to stored EntityHandles.
@@ -50,17 +52,17 @@ namespace UE::Mass
 		 * FMassArchetypeEntityCollection). If that's the case then the InEntityCollection gets stored along with
 		 * existing collections. Otherwise, InEntityCollection will be ignored.
 		 */
-		MASSCORE_API void AppendHandles(TConstArrayView<FMassEntityHandle> Handles, FMassArchetypeEntityCollection&& InEntityCollection);
+		UE_API void AppendHandles(TConstArrayView<FMassEntityHandle> Handles, FMassArchetypeEntityCollection&& InEntityCollection);
 
 		/**
 		 * Appends Handles to stored EntityHandles. Results in marking cached FMassArchetypeEntityCollection as dirty.
 		 */
-		MASSCORE_API void AppendHandles(TArray<FMassEntityHandle>&& Handles);
+		UE_API void AppendHandles(TArray<FMassEntityHandle>&& Handles);
 
 		/**
 		 * Appends the Handle to stored EntityHandles. Results in marking cached FMassArchetypeEntityCollection as dirty.
 		 */
-		MASSCORE_API void AddHandle(FMassEntityHandle Handle);
+		UE_API void AddHandle(FMassEntityHandle Handle);
 
 		/**
 		 * Based on the provided FMassArchetypeEntityCollection creates an array of entity handles and stores them.
@@ -93,7 +95,7 @@ namespace UE::Mass
 		 *
 		 * @return whether any duplicates were detected
 		 */
-		MASSCORE_API bool UpdateAndRemoveDuplicates(const FMassEntityManager& EntityManager, bool bForceOperation = false);
+		UE_API bool UpdateAndRemoveDuplicates(const FMassEntityManager& EntityManager, bool bForceOperation = false);
 
 		//-----------------------------------------------------------------------------
 		// state-querying API
@@ -114,7 +116,7 @@ namespace UE::Mass
 		 * If CachedCollections are not up-to-date we reset them to cache the information (and make the subsequent tests cheaper)
 		 * Note that, depending on the contents, the test might be non-trivial. Use responsibly.
 		 */
-		MASSCORE_API bool IsUpToDate() const;
+		UE_API bool IsUpToDate() const;
 
 		//-----------------------------------------------------------------------------
 		// data reading API
@@ -178,7 +180,7 @@ namespace UE::Mass
 			}
 		}
 
-		MASSCORE_API void ConditionallyUpdate(const FMassEntityManager& EntityManager) const;
+		UE_API void ConditionallyUpdate(const FMassEntityManager& EntityManager) const;
 
 		/**
 		 * these are the entities represented by given instance of FEntityCollection.
@@ -200,3 +202,5 @@ namespace UE::Mass
 		FMassArchetypeEntityCollection::EDuplicatesHandling CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::NoDuplicates;
 	};
 } // namespace UE::Mass
+
+#undef UE_API

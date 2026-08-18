@@ -11,6 +11,8 @@
 
 #if WITH_MASS_EXPRESSION_SERIALIZATION
 
+#define UE_API MASSCORE_API
+
 namespace UE::Mass
 {
 
@@ -85,7 +87,7 @@ namespace UE::Mass
 		static constexpr int32 MaxDepth = 32;
 
 		/** Reads the next token, sets TokenType and TokenValue, and returns the token type. */
-		MASSCORE_API EToken Next();
+		UE_API EToken Next();
 
 	private:
 		void SkipWhitespace();
@@ -129,6 +131,8 @@ namespace UE::Mass
 		TMassDefaultExpressionDomain, FMassTypedElement, FMassRuntimeElement>;
 
 } // namespace UE::Mass
+
+#undef UE_API
 
 #include "MassElementExpressionSerializer.inl"
 

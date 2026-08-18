@@ -14,6 +14,8 @@
 #include "Mass/Element.h"
 #include "MassCoreTypes.h"
 
+#define UE_API MASSCORE_API
+
 struct FMassArchetypeData;
 struct FMassArchetypeHandle;
 
@@ -86,7 +88,7 @@ struct FMassArchetypeCompositionDescriptor
 		: ElementsBitSet(InElements)
 	{}
 
-	explicit MASSCORE_API FMassArchetypeCompositionDescriptor(const FMassArchetypeHandle& ArchetypeHandle);
+	explicit UE_API FMassArchetypeCompositionDescriptor(const FMassArchetypeHandle& ArchetypeHandle);
 
 	void Reset()
 	{
@@ -151,9 +153,9 @@ struct FMassArchetypeCompositionDescriptor
 		return GetTypeHash(InFragments + InTags + InChunkFragments + InSharedFragmentBitSet + InConstSharedFragmentBitSet);
 	}
 
-	MASSCORE_API int32 CountStoredTypes() const;
+	UE_API int32 CountStoredTypes() const;
 
-	MASSCORE_API void DebugOutputDescription(FOutputDevice& Ar) const;
+	UE_API void DebugOutputDescription(FOutputDevice& Ar) const;
 
 	template<typename T>
 	auto GetContainer() const;
@@ -345,7 +347,7 @@ struct FMassArchetypeSharedFragmentValues
 	 *	Needs to be consistent with NewSharedElementComposition, meaning, not add anything that's not already in the bitset.
 	 * Also, if NewSharedElementComposition contains elements not in Original, then SharedFragmentValuesModification has to provide a value for it.
 	 */
-	MASSCORE_API static FMassArchetypeSharedFragmentValues CreateCombined(const FMassArchetypeSharedFragmentValues& Original
+	UE_API static FMassArchetypeSharedFragmentValues CreateCombined(const FMassArchetypeSharedFragmentValues& Original
 		, const FMassElementBitSet& NewSharedElementComposition, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesModification);
 
 	/**
@@ -372,7 +374,7 @@ struct FMassArchetypeSharedFragmentValues
 	 * does care however about matching "mode", meaning ConstSharedFragments and SharedFragments arrays are compared
 	 * independently.
 	 */
-	MASSCORE_API bool HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const;
+	UE_API bool HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const;
 
 	inline bool ContainsType(const UScriptStruct* FragmentType) const
 	{
@@ -408,7 +410,7 @@ struct FMassArchetypeSharedFragmentValues
 	 * In that case the method will return the previously added instance if the given type has been added
 	 * as a CONST shared fragment and if not it will return an empty FConstSharedStruct.
 	 */
-	MASSCORE_API FConstSharedStruct Add_GetRef(const FConstSharedStruct& Fragment);
+	UE_API FConstSharedStruct Add_GetRef(const FConstSharedStruct& Fragment);
 
 	/**
 	 * Adds Fragment to the collection.
@@ -425,7 +427,7 @@ struct FMassArchetypeSharedFragmentValues
 	 * In that case the method will return the previously added instance if the given type has been added
 	 * as a NON-CONST shared fragment and if not it will return an empty FSharedStruct.
 	 */
-	MASSCORE_API FSharedStruct Add_GetRef(const FSharedStruct& Fragment);
+	UE_API FSharedStruct Add_GetRef(const FSharedStruct& Fragment);
 
 	/**
 	 * Finds instances of fragment types given by Fragments and replaces their values with contents of respective
@@ -464,9 +466,9 @@ struct FMassArchetypeSharedFragmentValues
 	 * ensure when that is attempted.
 	 * @return number of fragments added or changed
 	 */
-	MASSCORE_API int32 Append(const FMassArchetypeSharedFragmentValues& Other);
+	UE_API int32 Append(const FMassArchetypeSharedFragmentValues& Other);
 
-	MASSCORE_API int32 Remove(const FMassElementBitSet& ElementBitSet);
+	UE_API int32 Remove(const FMassElementBitSet& ElementBitSet);
 
 	/**
 	 * Note that the function removes the shared fragments by type
@@ -585,7 +587,7 @@ struct FMassArchetypeSharedFragmentValues
 		return SharedFragmentValues.CacheHash();
 	}
 
-	MASSCORE_API uint32 CalculateHash() const;
+	UE_API uint32 CalculateHash() const;
 	SIZE_T GetAllocatedSize() const;
 
 	void Sort()
@@ -827,3 +829,5 @@ inline TArray<FConstSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutabl
 {
 	return ConstSharedFragments;
 }
+
+#undef UE_API

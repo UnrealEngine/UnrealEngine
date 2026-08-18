@@ -24,6 +24,8 @@ class UWorld;
 class UMassProcessor;
 #endif // WITH_MASSENTITY_DEBUG
 
+#define UE_API MASSCORE_API
+
 #define MASS_CHECK_IF_VALID(View, Type) \
 	checkf(View \
 		, TEXT("Requested fragment type not bound, type %s. Make sure it has been listed as required."), *GetNameSafe(Type))
@@ -192,27 +194,27 @@ private:
 		return SharedFragmentViews;
 	}
 
-	MASSCORE_API void GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet);
-	MASSCORE_API void SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet);
+	UE_API void GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet);
+	UE_API void SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet);
 
-	MASSCORE_API FStructView GetSparseElementInternal(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
+	UE_API FStructView GetSparseElementInternal(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 
 	/**
 	 * Explicit assignment used by copy ctor and internal helpers. Intentionally does NOT copy
 	 * QueriesStack (callers manage it explicitly) or processing callbacks (set by FProcessorWorker
 	 * on the copy after construction).
 	 */
-	MASSCORE_API FMassExecutionContext& operator=(const FMassExecutionContext& Other);
+	UE_API FMassExecutionContext& operator=(const FMassExecutionContext& Other);
 
 public:
-	MASSCORE_API explicit FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds = 0.f, const bool bInFlushDeferredCommands = true);
-	MASSCORE_API FMassExecutionContext(FMassExecutionContext&& Other);
-	MASSCORE_API FMassExecutionContext(const FMassExecutionContext& Other);
-	MASSCORE_API FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer = {});
-	MASSCORE_API ~FMassExecutionContext();
+	UE_API explicit FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds = 0.f, const bool bInFlushDeferredCommands = true);
+	UE_API FMassExecutionContext(FMassExecutionContext&& Other);
+	UE_API FMassExecutionContext(const FMassExecutionContext& Other);
+	UE_API FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer = {});
+	UE_API ~FMassExecutionContext();
 
 	/** For internal use only, should never be exported as part of API */
-	MASSCORE_API static FMassExecutionContext& GetDummyInstance();
+	UE_API static FMassExecutionContext& GetDummyInstance();
 
 	FMassEntityManager& GetEntityManagerChecked() const;
 	const TSharedRef<FMassEntityManager>& GetSharedEntityManager();
@@ -315,7 +317,7 @@ public:
 			return End;
 		}
 
-		MASSCORE_API FEntityIterator();
+		UE_API FEntityIterator();
 		FEntityIterator(FEntityIterator&&) = default;
 
 		FEntityIterator& operator=(const FEntityIterator&) = delete;
@@ -337,7 +339,7 @@ public:
 		FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime);
 
 #if WITH_MASSENTITY_DEBUG
-		MASSCORE_API void TestBreakpoints();
+		UE_API void TestBreakpoints();
 #endif //!WITH_MASSENTITY_DEBUG
 
 		const FMassExecutionContext& ExecutionContext;
@@ -351,7 +353,7 @@ public:
 	 * Creates an Entity Iterator for the current chunk.
 	 * Supports range-based for loop and can be used directly as an entity index for the current chunk.
 	 */
-	MASSCORE_API FEntityIterator CreateEntityIterator();
+	UE_API FEntityIterator CreateEntityIterator();
 
 	/**
 	 * A flavor of FEntityIterator that skips all the entities that don't match current query's sparse element requirements.
@@ -411,7 +413,7 @@ public:
 	 * Creates an entity iterator for the current chunk that's configured to skip entities that are not matching
 	 * the current query's sparse element requirements.
 	 */
-	MASSCORE_API FSparseEntityIterator CreateSparseEntityIterator();
+	UE_API FSparseEntityIterator CreateSparseEntityIterator();
 	// @todo we need AnySparseElementsBitSet and NoneSparseElementsBitSet
 
 	/** Sets bFlushDeferredCommands. Note that setting to True while the system is being executed doesn't result in
@@ -432,8 +434,8 @@ public:
 	 * dereferences it with validation active only in debug builds (checkSlow).
 	 */
 	void SetDeferredCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InDeferredCommandBuffer);
-	MASSCORE_API void SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
-	MASSCORE_API void SetEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
+	UE_API void SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
+	UE_API void SetEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
 	void ClearEntityCollection();
 	void SetAuxData(const FInstancedStruct& InAuxData);
 
@@ -441,17 +443,17 @@ public:
 	EMassExecutionContextType GetExecutionType() const;
 
 	/** Binds a linked entity with a specific link type, use this if you already have the link fragment you wish to bind */
-	MASSCORE_API void BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment);
+	UE_API void BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment);
 	/**
 	 * Binds a linked entity with the link type specified in the current query.
 	 * @return `true` if the chunk should be processed: no linked entity requirement, or the linked entity is valid
 	 *		and satisfies all required fragment types. `false` if the chunk should be skipped.
 	 */
-	MASSCORE_API bool BindLinkedEntity();
+	UE_API bool BindLinkedEntity();
 
 	float GetDeltaTimeSeconds() const;
 
-	MASSCORE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const;
 
 	/**
 	 * Note that within processor code the returned pointer must not be retained past UMassProcessor::Execute's
@@ -837,7 +839,7 @@ public:
 			: FConstStructView();
 	}
 
-	MASSCORE_API bool HasSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const;
+	UE_API bool HasSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const;
 
 	/** Sparse chunk related operation */
 	const FMassArchetypeEntityCollection& GetEntityCollection() const
@@ -861,7 +863,7 @@ public:
 		return FragmentType != nullptr && FragmentType == TFragment::StaticStruct();
 	}
 
-	MASSCORE_API void FlushDeferred();
+	UE_API void FlushDeferred();
 
 	void ClearExecutionData();
 
@@ -880,10 +882,10 @@ public:
 	* Validates creation request by the active FMassEntityCreationRequirements and creates an entity
 	* of the declared archetype. Will assert on validation failure.
 	*/
-	MASSCORE_API FMassEntityHandle CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
-	MASSCORE_API void BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
+	UE_API FMassEntityHandle CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
+	UE_API void BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
 
-	MASSCORE_API void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle,
+	UE_API void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle,
 		const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities);
 	void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
 	{
@@ -916,7 +918,7 @@ public:
 	bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
 protected:
-	MASSCORE_API void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
+	UE_API void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
 	void SetFragmentRequirements(const FMassFragmentRequirements& FragmentRequirements);
 
@@ -940,7 +942,7 @@ protected:
 		}
 	}
 
-	MASSCORE_API bool ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const;
+	UE_API bool ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const;
 	bool ExecuteSparseChunkFilterImpl(const FMassArchetypeChunk& Chunk) const;
 
 protected:
@@ -1150,3 +1152,5 @@ const T& FMassExecutionContext::GetSubsystemChecked(const TSubclassOf<USubsystem
 {
 	return SystemAccess.GetSystemChecked<T>(SubsystemClass.Get());
 }
+
+#undef UE_API

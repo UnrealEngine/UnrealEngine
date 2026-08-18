@@ -36,11 +36,11 @@ namespace UE::Mass
 	 * required. Lives in MassCore (not MassTypeManager) so any module that includes a wrapped subsystem header
 	 * can link it, even ones that depend on MassCore but not MassEntity. Idempotent per subsystem class.
 	 */
-	MASSCORE_API void RegisterStaticSubsystemWrapper(UClass* (*GetSubsystemClass)(), UScriptStruct* (*GetWrapperStruct)()
+	UE_API void RegisterStaticSubsystemWrapper(UClass* (*GetSubsystemClass)(), UScriptStruct* (*GetWrapperStruct)()
 		, const bool bGameThreadOnly, const bool bThreadSafeWrite);
 
 	/** Returns all statically-registered subsystem wrappers, for the Mass type manager to drain. */
-	MASSCORE_API TConstArrayView<FStaticSubsystemWrapperEntry> GetStaticSubsystemWrappers();
+	UE_API TConstArrayView<FStaticSubsystemWrapperEntry> GetStaticSubsystemWrappers();
 } // namespace UE::Mass
 
 /**

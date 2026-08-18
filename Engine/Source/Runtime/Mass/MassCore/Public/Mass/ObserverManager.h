@@ -9,6 +9,7 @@
 #include "Misc/Fork.h"
 #include "ObserverManager.generated.h"
 
+#define UE_API MASSCORE_API
 
 struct FMassObserverExecutionContext;
 struct FMassEntityManager;
@@ -71,7 +72,7 @@ struct FMassObserverManager
 	/** Required by the reflection machinery; creates a non-functional instance bound to an inert dummy manager. */
 	UE_DEPRECATED_FORGAME(5.9, "FMassObserverManager's default constructor no longer binds to the default UMassEntitySubsystem's"
 		" entity manager and the resulting instance is non-functional. Construct with the owning FMassEntityManager instead.")
-	MASSCORE_API FMassObserverManager();
+	UE_API FMassObserverManager();
 
 	FMassEntityManager& GetEntityManager();
 
@@ -91,10 +92,10 @@ struct FMassObserverManager
 	}
 
 	/** @return whether there are observers watching affected elements */
-	MASSCORE_API bool OnPostEntitiesCreated(const FMassArchetypeEntityCollection& EntityCollection);
+	UE_API bool OnPostEntitiesCreated(const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSCORE_API bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
+	UE_API bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
 
 	bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
 	{
@@ -102,13 +103,13 @@ struct FMassObserverManager
 	}
 
 	/** @return whether there are observers watching affected elements */
-	MASSCORE_API bool OnPreEntitiesDestroyed(const FMassArchetypeEntityCollection& EntityCollection);
+	UE_API bool OnPreEntitiesDestroyed(const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSCORE_API bool OnPreEntitiesDestroyed(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection);
+	UE_API bool OnPreEntitiesDestroyed(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSCORE_API bool OnPreEntityDestroyed(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
+	UE_API bool OnPreEntityDestroyed(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
 
 	bool OnPreEntityDestroyed(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassEntityHandle Entity)
 	{
@@ -165,7 +166,7 @@ protected:
 		FMassEntityHandle EntityHandle;
 		const FMassArchetypeEntityCollection& EntityCollection;
 	};
-	MASSCORE_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassElementBitSet& Composition
+	UE_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassElementBitSet& Composition
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr);
 
 public:
@@ -197,16 +198,16 @@ public:
 		return OnCompositionChanged(Entity, FMassElementBitSet(MoveTemp(BitSet)), Operation, ProcessingContext);
 	}
 
-	MASSCORE_API void AddObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
-	MASSCORE_API void AddObserverInstance(const UScriptStruct& ElementType, EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
-	MASSCORE_API void AddObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor);
-	MASSCORE_API void RemoveObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor);
-	MASSCORE_API void RemoveObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
-	MASSCORE_API void RemoveObserverInstance(const UScriptStruct& ElementType, EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
+	UE_API void AddObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
+	UE_API void AddObserverInstance(const UScriptStruct& ElementType, EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
+	UE_API void AddObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor);
+	UE_API void RemoveObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor);
+	UE_API void RemoveObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
+	UE_API void RemoveObserverInstance(const UScriptStruct& ElementType, EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
 
-	MASSCORE_API void ReleaseCreationHandle(UE::Mass::ObserverManager::FCreationNotificationHandle InCreationNotificationHandle);
+	UE_API void ReleaseCreationHandle(UE::Mass::ObserverManager::FCreationNotificationHandle InCreationNotificationHandle);
 
-	MASSCORE_API void DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
+	UE_API void DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
 
 	/**
 	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive, meaning observer
@@ -219,28 +220,28 @@ public:
 
 protected:
 	friend FMassEntityManager;
-	MASSCORE_API explicit FMassObserverManager(FMassEntityManager& Owner);
+	UE_API explicit FMassObserverManager(FMassEntityManager& Owner);
 
-	MASSCORE_API void Initialize();
-	MASSCORE_API void DeInitialize();
+	UE_API void Initialize();
+	UE_API void DeInitialize();
 
 	friend UE::Mass::ObserverManager::FBufferedNotificationExecutioner;
 	friend UE::Mass::ObserverManager::FBufferedCreationNotificationExecutioner;
 
-	static MASSCORE_API void HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+	static UE_API void HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassObserverExecutionContext&& ObserverContext, FMassObserversMap& HandlersContainer);
 
 	/** Coalesces all the elements observed in all the collections and executes all the observers at once */
-	MASSCORE_API bool OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections);
+	UE_API bool OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections);
 
-	MASSCORE_API void OnPostFork(EForkProcessRole);
+	UE_API void OnPostFork(EForkProcessRole);
 
-	MASSCORE_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+	UE_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
 
-	MASSCORE_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
+	UE_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
-	MASSCORE_API TSharedRef<FCreationContext> GetOrMakeCreationContext();
-	MASSCORE_API TSharedRef<FCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
+	UE_API TSharedRef<FCreationContext> GetOrMakeCreationContext();
+	UE_API TSharedRef<FCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	TSharedPtr<FCreationContext> GetCreationContext() const;
 
 	//-----------------------------------------------------------------------------
@@ -257,7 +258,7 @@ protected:
 	 *
 	 * Intended to be called automatically by ~FObserverLock
 	 */
-	MASSCORE_API void ResumeExecution(FObserverLock& LockBeingReleased);
+	UE_API void ResumeExecution(FObserverLock& LockBeingReleased);
 
 	/**
 	 * Never access directly, use GetOrMakeObserverLock or GetOrMakeCreationContext instead.
@@ -296,7 +297,7 @@ protected:
 		, TArrayView<const UScriptStruct*> ObservedTypes, FMassObserversMap& HandlersContainer);
 
 	UE_DEPRECATED(5.7, "Rvalue ref implementation is no longer available, it didn't do anything special. Please use the other OnCollectionsCreatedImpl implementation instead.")
-	MASSCORE_API bool OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TArray<FMassArchetypeEntityCollection>&& EntityCollections);
+	UE_API bool OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TArray<FMassArchetypeEntityCollection>&& EntityCollections);
 
 	friend UE::Mass::ObserverManager::FDeprecationHelper;
 };
@@ -327,3 +328,5 @@ inline TSharedPtr<FMassObserverManager::FCreationContext> FMassObserverManager::
 {
 	return ActiveCreationContext.Pin();
 }
+
+#undef UE_API

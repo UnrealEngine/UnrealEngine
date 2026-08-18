@@ -262,13 +262,13 @@ struct alignas(8) FMassRelationRoleInstanceHandle
 	{
 		return (RoleEntity & EntityIndexMask);
 	}
-	MASSCORE_API FMassEntityHandle GetRoleEntityHandle(const FMassEntityManager& EntityManager) const;
+	UE_API FMassEntityHandle GetRoleEntityHandle(const FMassEntityManager& EntityManager) const;
 
 	int32 GetRelationEntityIndex() const
 	{
 		return (RelationEntity & EntityIndexMask);
 	}
-	MASSCORE_API FMassEntityHandle GetRelationEntityHandle(const FMassEntityManager& EntityManager) const;
+	UE_API FMassEntityHandle GetRelationEntityHandle(const FMassEntityManager& EntityManager) const;
 
 	UE::Mass::Relations::ERelationRole GetRole() const
 	{

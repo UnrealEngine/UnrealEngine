@@ -11,6 +11,8 @@
 #include "Mass/ArchetypeTypes.h"
 #include "Templates/SubclassOf.h"
 
+#define UE_API MASSCORE_API
+
 struct FMassDebugger;
 struct FMassArchetypeHandle;
 struct FMassExecutionRequirements;
@@ -27,10 +29,10 @@ class USubsystem;
 struct FMassSubsystemRequirements
 {
 	FMassSubsystemRequirements() = default;
-	MASSCORE_API FMassSubsystemRequirements(const FMassSubsystemRequirements& Other);
-	MASSCORE_API FMassSubsystemRequirements(FMassSubsystemRequirements&& Other);
-	MASSCORE_API FMassSubsystemRequirements& operator=(const FMassSubsystemRequirements& Other);
-	MASSCORE_API FMassSubsystemRequirements& operator=(FMassSubsystemRequirements&& Other);
+	UE_API FMassSubsystemRequirements(const FMassSubsystemRequirements& Other);
+	UE_API FMassSubsystemRequirements(FMassSubsystemRequirements&& Other);
+	UE_API FMassSubsystemRequirements& operator=(const FMassSubsystemRequirements& Other);
+	UE_API FMassSubsystemRequirements& operator=(FMassSubsystemRequirements&& Other);
 
 	friend FMassDebugger;
 	friend FMassRequirementAccessDetector;
@@ -87,19 +89,19 @@ struct FMassSubsystemRequirements
 	 *  Runtime non-template overload. Looks up the FMassSystem wrapper via the type manager.
 	 *  SubsystemClass is expected to be a USubsystem-derived class; TSubclassOf<USubsystem> arguments convert implicitly. 
 	 */
-	MASSCORE_API FMassSubsystemRequirements& AddSubsystemRequirement(UClass* SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API FMassSubsystemRequirements& AddSubsystemRequirement(UClass* SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	/** Resolves subsystem requirements deferred by the template AddSubsystemRequirement<T>() for subsystems
 	 *  that have no static FMassSystem wrapper, now that an EntityManager (and its type manager) is available.
 	 *  Called by the owning processor/query right after ConfigureQueries. Idempotent; clears the pending list.
 	 *  Part of the wrapper-less back-compat bridge; scheduled for removal after UE 6.0 along with the deferred
 	 *  AddSubsystemRequirement<T>() path it drains. */
-	MASSCORE_API void ResolveDeferredSystemRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void ResolveDeferredSystemRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
 
 	UE_DEPRECATED(5.8, "Use the overload taking FMassEntityManager, or call FMassEntityQuery::AddSubsystemRequirement.")
-	MASSCORE_API FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly);
+	UE_API FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly);
 
-	MASSCORE_API void Reset();
+	UE_API void Reset();
 
 	const FMassSystemBitSet& GetRequiredConstSystems() const;
 	const FMassSystemBitSet& GetRequiredMutableSystems() const;
@@ -115,7 +117,7 @@ struct FMassSubsystemRequirements
 		bRequiresGameThreadExecution = true;
 	}
 
-	MASSCORE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
+	UE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
 	friend uint32 GetTypeHash(const FMassSubsystemRequirements& Instance);
 
@@ -136,7 +138,7 @@ struct FMassSubsystemRequirements
 
 protected:
 	UE_DEPRECATED(5.9, "Use UE::Mass::Utils::IsGameThreadOnlySubsystem from MassWorldUtils.h instead.")
-	MASSCORE_API static bool IsGameThreadOnlySubsystem(const UClass* SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API static bool IsGameThreadOnlySubsystem(const UClass* SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	FMassSystemBitSet RequiredConstSystems;
 	FMassSystemBitSet RequiredMutableSystems;
@@ -193,10 +195,10 @@ struct FMassFragmentRequirements
 	friend FMassRequirementAccessDetector;
 
 	FMassFragmentRequirements() = default;
-	MASSCORE_API explicit FMassFragmentRequirements(const TSharedPtr<FMassEntityManager>& EntityManager);
-	MASSCORE_API explicit FMassFragmentRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API explicit FMassFragmentRequirements(const TSharedPtr<FMassEntityManager>& EntityManager);
+	UE_API explicit FMassFragmentRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
 
-	MASSCORE_API void Initialize(const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void Initialize(const TSharedRef<FMassEntityManager>& EntityManager);
 
 	FMassFragmentRequirements& AddElementRequirement(TNotNull<const UScriptStruct*> ElementType, const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
@@ -369,7 +371,7 @@ struct FMassFragmentRequirements
 	}
 
 	/** Clears given tags out of all collected requirements, including negative ones */
-	MASSCORE_API FMassFragmentRequirements& ClearTagRequirements(const FMassTagBitSet& TagsToRemoveBitSet);
+	UE_API FMassFragmentRequirements& ClearTagRequirements(const FMassTagBitSet& TagsToRemoveBitSet);
 
 	/**
 	 * Adds given sparse element type as a requirement.
@@ -721,7 +723,7 @@ struct FMassFragmentRequirements
 		return AddIndirectFragmentRequirement(T::StaticStruct(), AccessMode);
 	}
 
-	MASSCORE_API void Reset();
+	UE_API void Reset();
 
 	/**
 	 * The function validates requirements we make for queries. See the FMassFragmentRequirements struct description for details.
@@ -730,7 +732,7 @@ struct FMassFragmentRequirements
 	 * Note: sparse-elements-only requirements are not valid. Use FMassSparseElementIterator instead
 	 * @return whether this query's requirements follow the rules.
 	 */
-	MASSCORE_API bool CheckValidity() const;
+	UE_API bool CheckValidity() const;
 
 	TConstArrayView<FMassFragmentRequirementDescription> GetFragmentRequirements() const;
 	TConstArrayView<FMassFragmentRequirementDescription> GetChunkFragmentRequirements() const;
@@ -761,7 +763,7 @@ struct FMassFragmentRequirements
 	const FMassElementBitSet& GetRequiredNoneSparseElements() const;
 
 	bool IsInitialized() const;
-	MASSCORE_API bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 	bool HasPositiveRequirements() const;
 	bool HasNegativeRequirements() const;
 	bool HasOptionalRequirements() const;
@@ -774,32 +776,32 @@ struct FMassFragmentRequirements
 	 * Used as a fast conservative pre-filter: if (ArchSig & QuerySig) != QuerySig,
 	 * the archetype is guaranteed to NOT match. Lazily computed and cached.
 	 */
-	MASSCORE_API uint64 GetCompositionSignature() const;
+	UE_API uint64 GetCompositionSignature() const;
 
 	/**
 	 * Note that DoesArchetypeMatchRequirements functions do not check sparse elements. Sparse elements are not
 	 * a part of immutable composition of a given archetype and can change at runtime, and as such cannot be used
 	 * for filtering archetypes when the results of that filtering get cached (like in FMassEntityQuery)
 	 */
-	MASSCORE_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const;
-	MASSCORE_API bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
+	UE_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const;
+	UE_API bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
 	bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
 	{
 		return DoesArchetypeMatchRequirements(ArchetypeComposition.GetElementsBitSet());
 	}
-	MASSCORE_API bool DoesMatchAnyOptionals(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
+	UE_API bool DoesMatchAnyOptionals(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
 	bool DoesMatchAnyOptionals(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
 	{
 		return DoesMatchAnyOptionals(ArchetypeComposition.GetElementsBitSet());
 	}
 
 	bool DoesRequireGameThreadExecution() const;
-	MASSCORE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
+	UE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
-	MASSCORE_API friend uint32 GetTypeHash(const FMassFragmentRequirements& Instance);
+	UE_API friend uint32 GetTypeHash(const FMassFragmentRequirements& Instance);
 
 protected:
-	MASSCORE_API void SortRequirements();
+	UE_API void SortRequirements();
 
 	void IncrementChangeCounter();
 	void ConsumeIncrementalChangesCount();
@@ -810,7 +812,7 @@ protected:
 	 * Main purpose is to have the implementation in cpp and not include the EntityManager header here
 	 * @todo this function always returns True at the moment, proper implementation waiting for implementation of "type trait information" (WIP)
 	 */
-	MASSCORE_API bool IsGameThreadOnlySharedFragment(TNotNull<const UScriptStruct*> SharedFragmentType) const;
+	UE_API bool IsGameThreadOnlySharedFragment(TNotNull<const UScriptStruct*> SharedFragmentType) const;
 
 	friend FMassRequirementAccessDetector;
 
@@ -869,7 +871,7 @@ protected:
 	TSharedPtr<FMassEntityManager> CachedEntityManager;
 
 private:
-	MASSCORE_API void CacheProperties() const;
+	UE_API void CacheProperties() const;
 	mutable uint16 bPropertiesCached : 1 = false;
 	mutable uint16 bHasPositiveRequirements : 1 = false;
 	mutable uint16 bHasNegativeRequirements : 1 = false;
@@ -916,10 +918,10 @@ public:
 	}
 
 	/** Export as "write" access to all fragment types contained in the declared archetypes */
-	MASSCORE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
+	UE_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
 	/** Populates ArchetypeHandles with all created entity archetypes (EntityManager creates those that don't exist) */
-	MASSCORE_API void ResolveArchetypes(const FMassEntityManager& EntityManager);
+	UE_API void ResolveArchetypes(const FMassEntityManager& EntityManager);
 
 	/** Gets the cached array of archetype handles allowed */
 	const TArray<FMassArchetypeHandle>& GetCreatedArchetypes()
@@ -1239,3 +1241,5 @@ inline bool FMassFragmentRequirements::HasIncrementalChanges() const
 {
 	return IncrementalChangesCount > 0;
 }
+
+#undef UE_API

@@ -17,7 +17,9 @@
 #include "Logging/LogCategory.h"
 #include <atomic>
 
-MASSCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassTestableEnsures, Log, All);
+#define UE_API MASSCORE_API
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassTestableEnsures, Log, All);
 
 namespace UE::Mass::Test
 {
@@ -25,7 +27,7 @@ namespace UE::Mass::Test
 	// When > 0, testable macros log instead of crashing.
 	// FBreakpoint::DebugBreak() (in MassDebuggerBreakpoints.cpp) also skips UE_DEBUG_BREAK() so an attached debugger isn't halted by test-driven breakpoint hits.
 	// Atomic because testable macros can fire on worker threads while a test scope is being entered or exited.
-	MASSCORE_API extern std::atomic<int32> TestsInProgress;
+	UE_API extern std::atomic<int32> TestsInProgress;
 
 	// RAII scope that bumps TestsInProgress for its lifetime.
 	// Use in tests that exercise runtime validation paths which would otherwise crash or (for Mass breakpoints) trip UE_DEBUG_BREAK() on an attached debugger.
@@ -117,3 +119,5 @@ namespace UE::Mass::Test
 #define testableCheckfReturn(InExpression, ReturnValue, InFormat, ... ) checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
 
 #endif
+
+#undef UE_API

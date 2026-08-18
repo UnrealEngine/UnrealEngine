@@ -5,6 +5,8 @@
 #include "Mass/EntityMacros.h"
 #include "HAL/Platform.h"
 
+#define UE_API MASSCORE_API
+
 namespace UE::Mass::Debug
 {
 	/** Declared intent of a fragment-memory acquisition, as classified by the accessor handing out the pointer. */
@@ -24,8 +26,8 @@ namespace UE::Mass::Debug
 	struct FScopedSanctionedFragmentAccess
 	{
 #if WITH_MASSENTITY_DEBUG
-		MASSCORE_API FScopedSanctionedFragmentAccess();
-		MASSCORE_API ~FScopedSanctionedFragmentAccess();
+		UE_API FScopedSanctionedFragmentAccess();
+		UE_API ~FScopedSanctionedFragmentAccess();
 #else
 		FScopedSanctionedFragmentAccess()
 		{
@@ -44,10 +46,10 @@ namespace UE::Mass::Debug
 	 * variable: 0 disabled, 1 log each unique offending callstack once, 2 ensure. Exported so the check can be
 	 * gated inline at hot call sites; treat as read-only outside the detector implementation.
 	 */
-	extern MASSCORE_API int32 GDetectExternalFragmentAccessMode;
+	extern UE_API int32 GDetectExternalFragmentAccessMode;
 
 	/** @return whether the calling thread holds at least one FScopedSanctionedFragmentAccess */
-	MASSCORE_API bool IsCurrentThreadSanctionedForFragmentAccess();
+	UE_API bool IsCurrentThreadSanctionedForFragmentAccess();
 
 	/**
 	 * @return whether any processing scope or command-flush window is currently open on any entity manager.
@@ -55,14 +57,14 @@ namespace UE::Mass::Debug
 	 * per-manager window state remains authoritative. May read stale-low for the instants around a window opening
 	 * on another thread - the accepted consequence is a missed report at that boundary, never a false positive.
 	 */
-	MASSCORE_API bool HasAnyOpenProcessingScope();
+	UE_API bool HasAnyOpenProcessingScope();
 
 	/**
 	 * Total number of external fragment-access violations reported since process start, exposed for tests. Never
 	 * reset - unlike the once-per-callstack throttle, which restarts on every detector mode change - so consume it
 	 * via deltas, the way the tests do. Mode-1 duplicates suppressed by that throttle are not counted.
 	 */
-	MASSCORE_API int32 GetExternalAccessReportCount();
+	UE_API int32 GetExternalAccessReportCount();
 
 	/**
 	 * RAII contribution to the global open-window count behind HasAnyOpenProcessingScope. AutoRTFM-aware: the
@@ -70,8 +72,8 @@ namespace UE::Mass::Debug
 	 */
 	struct FScopedProcessingWindowCount
 	{
-		MASSCORE_API FScopedProcessingWindowCount();
-		MASSCORE_API ~FScopedProcessingWindowCount();
+		UE_API FScopedProcessingWindowCount();
+		UE_API ~FScopedProcessingWindowCount();
 
 		FScopedProcessingWindowCount(const FScopedProcessingWindowCount&) = delete;
 		FScopedProcessingWindowCount(FScopedProcessingWindowCount&&) = delete;
@@ -80,3 +82,5 @@ namespace UE::Mass::Debug
 	};
 #endif // WITH_MASSENTITY_DEBUG
 } // namespace UE::Mass::Debug
+
+#undef UE_API

@@ -10,12 +10,12 @@
 #include "Trace/Config.h"
 #include <atomic>
 
-MASSCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMass, Warning, All);
+#define UE_API MASSCORE_API
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogMass, Warning, All);
 
 DECLARE_STATS_GROUP(TEXT("Mass"), STATGROUP_Mass, STATCAT_Advanced);
-DECLARE_CYCLE_STAT_EXTERN(TEXT("Mass Total Frame Time"), STAT_Mass_Total, STATGROUP_Mass, MASSCORE_API);
-
-#define UE_API MASSCORE_API
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Mass Total Frame Time"), STAT_Mass_Total, STATGROUP_Mass, UE_API);
 
 struct FLogCategoryBase;
 class UObject;

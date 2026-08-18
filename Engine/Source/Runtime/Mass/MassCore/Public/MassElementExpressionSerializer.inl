@@ -8,14 +8,16 @@
 
 #if WITH_MASS_EXPRESSION_SERIALIZATION
 
+#define UE_API MASSCORE_API
+
 namespace UE::Mass
 {
 	namespace Private
 	{
 		using FExportElementCallback = TFunctionRef<void(int32 ElementIndex, FMassExpressionStream& Stream)>;
 
-		MASSCORE_API FString ToStringImpl(TConstArrayView<EMassExpressionToken> Tokens, int32 NumElements, FExportElementCallback ExportElement);
-		MASSCORE_API bool IsWhitespaceOnly(FStringView ExpressionString);
+		UE_API FString ToStringImpl(TConstArrayView<EMassExpressionToken> Tokens, int32 NumElements, FExportElementCallback ExportElement);
+		UE_API bool IsWhitespaceOnly(FStringView ExpressionString);
 	}
 
 	// ---------------------------------------------------------------------------
@@ -196,5 +198,7 @@ namespace UE::Mass
 	}
 
 } // namespace UE::Mass
+
+#undef UE_API
 
 #endif // WITH_MASS_EXPRESSION_SERIALIZATION

@@ -45,14 +45,14 @@ struct FMassArchetypeHandle final
 	bool operator==(const FMassArchetypeHandle& Other) const;
 	bool operator!=(const FMassArchetypeHandle& Other) const;
 
-	MASSCORE_API friend uint32 GetTypeHash(const FMassArchetypeHandle& Instance);
+	UE_API friend uint32 GetTypeHash(const FMassArchetypeHandle& Instance);
 
 	void Reset();
 
 	/**
 	 * Returns the composition bitset for the archetype, asserts if archetype is invalid
 	 */
-	MASSCORE_API const FMassElementBitSet& GetCompositionBitSetChecked() const;
+	UE_API const FMassElementBitSet& GetCompositionBitSetChecked() const;
 
 private:
 	FMassArchetypeHandle(const TSharedPtr<FMassArchetypeData>& InDataPtr);
@@ -67,17 +67,17 @@ private:
 struct FMassArchetypeVersionedHandle final
 {
 	FMassArchetypeVersionedHandle() = default;
-	MASSCORE_API FMassArchetypeVersionedHandle(const FMassArchetypeHandle& InHandle);
+	UE_API FMassArchetypeVersionedHandle(const FMassArchetypeHandle& InHandle);
 	FMassArchetypeVersionedHandle(FMassArchetypeHandle&& InHandle);
 
 	bool IsValid() const;
 	bool operator==(const FMassArchetypeVersionedHandle& Other) const;
 	bool operator!=(const FMassArchetypeVersionedHandle& Other) const;
-	MASSCORE_API bool IsUpToDate() const;
+	UE_API bool IsUpToDate() const;
 
 	operator FMassArchetypeHandle() const;
 
-	MASSCORE_API friend uint32 GetTypeHash(const FMassArchetypeHandle& Instance);
+	UE_API friend uint32 GetTypeHash(const FMassArchetypeHandle& Instance);
 private:
 	FMassArchetypeHandle ArchetypeHandle;
 	/**
@@ -351,8 +351,8 @@ struct FMassEntityInChunkDataHandle : FMassRawEntityInChunkData
 	FMassEntityInChunkDataHandle(uint8* InChunkRawMemory, const int32 InIndexWithinChunk, const int32 InChunkIndex, const int32 InChunkSerialNumber);
 	FMassEntityInChunkDataHandle(const FMassEntityInChunkDataHandle& Source, const int32 InIndexWithinChunk);
 
-	MASSCORE_API bool IsValid(const FMassArchetypeData* ArchetypeData) const;
-	MASSCORE_API bool IsValid(const FMassArchetypeHandle& ArchetypeHandle) const;
+	UE_API bool IsValid(const FMassArchetypeData* ArchetypeData) const;
+	UE_API bool IsValid(const FMassArchetypeHandle& ArchetypeHandle) const;
 	bool operator==(const FMassEntityInChunkDataHandle& Other) const;
 
 	int32 GetAbsoluteIndex(const int32 NumEntitiesPerChunk) const;

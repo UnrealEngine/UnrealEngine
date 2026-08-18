@@ -12,7 +12,7 @@
 
 // Exported so tests can scope-override the dependency solver's intentional error/warning logging
 // (see MassEntityLLTFixture.h); mirrors LogMass in MassLogging.h.
-MASSCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassDependencies, Warning, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassDependencies, Warning, All);
 
 class UMassProcessor;
 namespace UE::Mass
@@ -182,13 +182,13 @@ public:
 		}
 	};
 
-	MASSCORE_API FMassProcessorDependencySolver(TArrayView<UMassProcessor* const> InProcessors, const bool bIsGameRuntime = true);
-	MASSCORE_API void ResolveDependencies(TArray<FMassProcessorOrderInfo>& OutResult, TSharedPtr<FMassEntityManager> EntityManager = nullptr, FResult* InOutOptionalResult = nullptr);
+	UE_API FMassProcessorDependencySolver(TArrayView<UMassProcessor* const> InProcessors, const bool bIsGameRuntime = true);
+	UE_API void ResolveDependencies(TArray<FMassProcessorOrderInfo>& OutResult, TSharedPtr<FMassEntityManager> EntityManager = nullptr, FResult* InOutOptionalResult = nullptr);
 
-	MASSCORE_API static void CreateSubGroupNames(FName InGroupName, TArray<FString>& SubGroupNames);
+	UE_API static void CreateSubGroupNames(FName InGroupName, TArray<FString>& SubGroupNames);
 
 	/** Determines whether the dependency solving that produced InResult will produce different results if run with a given EntityManager */
-	static MASSCORE_API bool IsResultUpToDate(const FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager);
+	static UE_API bool IsResultUpToDate(const FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager);
 
 	/**
 	 * Incremental alternative to IsResultUpToDate: rather than treating every archetype creation as invalidating,

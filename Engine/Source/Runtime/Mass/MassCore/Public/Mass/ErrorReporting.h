@@ -4,9 +4,11 @@
 
 #include "Misc/OutputDevice.h"
 
+#define UE_API MASSCORE_API
+
 namespace UE::Mass::ErrorReporting
 {
-MASSCORE_API FOutputDevice& GetOutputDevice();
+UE_API FOutputDevice& GetOutputDevice();
 
 /**
  * Helper struct that can be used to set up a threadsafe global output device
@@ -15,8 +17,8 @@ MASSCORE_API FOutputDevice& GetOutputDevice();
  */
 struct FScopedOutputDevice
 {
-	MASSCORE_API explicit FScopedOutputDevice(FOutputDevice& OutputDevice);
-	MASSCORE_API ~FScopedOutputDevice();
+	UE_API explicit FScopedOutputDevice(FOutputDevice& OutputDevice);
+	UE_API ~FScopedOutputDevice();
 
 	// Non-copyable / non-movable: this is a save-on-construct, restore-on-destruct guard over a thread-local
 	// global output device. Copying it would restore that global twice (once per destructor), corrupting the
@@ -31,3 +33,5 @@ private:
 };
 
 } // namespace UE::Mass::ErrorReporting
+
+#undef UE_API

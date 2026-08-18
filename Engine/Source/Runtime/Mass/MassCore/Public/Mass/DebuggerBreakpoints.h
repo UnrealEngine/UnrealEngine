@@ -193,7 +193,7 @@ namespace UE::Mass::Debug
 		 *
 		 * @return True if any breakpoints are set and enabled that match this event
 		 */
-		static MASSCORE_API bool CheckCreateEntityBreakpoints(TArray<const UScriptStruct*> Fragments);
+		static UE_API bool CheckCreateEntityBreakpoints(TArray<const UScriptStruct*> Fragments);
 
 		/**
 		 * Checks if an entity creation event should trigger a breakpoint (archetype version)

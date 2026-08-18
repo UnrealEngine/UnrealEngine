@@ -8,6 +8,8 @@
 #include "Trace/Config.h"
 #include "Trace/Trace.h"
 
+#define UE_API MASSCORE_API
+
 #ifndef UE_MASS_TRACE_ENABLED
 #define UE_MASS_TRACE_ENABLED (UE_TRACE_ENABLED && WITH_MASSENTITY_DEBUG && !IS_PROGRAM && !UE_BUILD_SHIPPING)
 #endif
@@ -22,7 +24,7 @@ struct FMassArchetypeHandle;
 struct FMassArchetypeCompositionDescriptor;
 class UMassProcessor;
 
-UE_TRACE_CHANNEL_EXTERN(MassChannel, MASSCORE_API);
+UE_TRACE_CHANNEL_EXTERN(MassChannel, UE_API);
 
 class FMassTrace : public FNoncopyable
 {
@@ -43,23 +45,23 @@ public:
 	 *  Should be called once per frame/phase from code that has UWorld access.
 	 *  This allows Mass trace events to be aligned with the RewindDebugger's
 	 *  ElapsedTime-based scrub time, which pauses when the simulation pauses. */
-	MASSCORE_API static void SetRecordingTime(double InRecordingTime);
+	UE_API static void SetRecordingTime(double InRecordingTime);
 
-	MASSCORE_API static uint64 OutputBeginPhaseWithID(const TCHAR* PhaseName);
-	MASSCORE_API static void OutputBeginPhaseRegion(const TCHAR* PhaseName);
-	MASSCORE_API static void OutputEndPhaseRegion(const TCHAR* PhaseName);
-	MASSCORE_API static void OutputEndPhaseRegion(uint64 PhaseId);
+	UE_API static uint64 OutputBeginPhaseWithID(const TCHAR* PhaseName);
+	UE_API static void OutputBeginPhaseRegion(const TCHAR* PhaseName);
+	UE_API static void OutputEndPhaseRegion(const TCHAR* PhaseName);
+	UE_API static void OutputEndPhaseRegion(uint64 PhaseId);
 
 	/** Only valid for the canonical phases - PhaseId is interpreted as an EMassProcessingPhase value. */
-	MASSCORE_API static void OnPhaseBegin(uint64 PhaseId);
-	MASSCORE_API static void OnPhaseEnd(uint64 PhaseId);
+	UE_API static void OnPhaseBegin(uint64 PhaseId);
+	UE_API static void OnPhaseEnd(uint64 PhaseId);
 
-	MASSCORE_API static void OnPhaseBegin(FName PhaseName);
-	MASSCORE_API static void OnPhaseEnd(FName PhaseName);
+	UE_API static void OnPhaseBegin(FName PhaseName);
+	UE_API static void OnPhaseEnd(FName PhaseName);
 
-	MASSCORE_API static uint64 OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor);
-	MASSCORE_API static uint64 RegisterArchetype(const FMassArchetypeHandle& ArchetypeHandle);
-	MASSCORE_API static uint64 RegisterArchetype(const FMassArchetypeData& Data);
+	UE_API static uint64 OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor);
+	UE_API static uint64 RegisterArchetype(const FMassArchetypeHandle& ArchetypeHandle);
+	UE_API static uint64 RegisterArchetype(const FMassArchetypeData& Data);
 
 	/**
 	 * Advance the per-trace-session generation counter so subsequent FMassTrace::RegisterArchetype
@@ -67,20 +69,20 @@ public:
 	 * Must be called by trace-session lifecycle hooks (e.g. FTraceAuxiliary::OnTraceStarted)
 	 * BEFORE any bulk archetype re-registration so the emitted events carry the new generation.
 	 */
-	MASSCORE_API static void AdvanceRegistrationGeneration();
+	UE_API static void AdvanceRegistrationGeneration();
 
-	MASSCORE_API static void OutputRegisterFragment(const UScriptStruct* Struct);
-	MASSCORE_API static void RegisterFragment(const UScriptStruct* Struct);
+	UE_API static void OutputRegisterFragment(const UScriptStruct* Struct);
+	UE_API static void RegisterFragment(const UScriptStruct* Struct);
 
-	MASSCORE_API static void EntityCreated(FMassEntityHandle Entity, const FMassArchetypeData& Archetype);
-	MASSCORE_API static void EntityMoved(FMassEntityHandle Entity, const FMassArchetypeData& NewArchetype);
-	MASSCORE_API static void EntityDestroyed(FMassEntityHandle Entity);
-	MASSCORE_API static void EntitiesDestroyed(TConstArrayView<FMassEntityHandle> Entities);
+	UE_API static void EntityCreated(FMassEntityHandle Entity, const FMassArchetypeData& Archetype);
+	UE_API static void EntityMoved(FMassEntityHandle Entity, const FMassArchetypeData& NewArchetype);
+	UE_API static void EntityDestroyed(FMassEntityHandle Entity);
+	UE_API static void EntitiesDestroyed(TConstArrayView<FMassEntityHandle> Entities);
 
-	MASSCORE_API static void QueryCreated(const FMassEntityQuery* Query);
-	MASSCORE_API static void QueryDestroyed(const FMassEntityQuery* Query);
-	MASSCORE_API static void QueryRegisteredToProcessor(const FMassEntityQuery* Query, TNotNull<const UMassProcessor*> Processor);
-	MASSCORE_API static void QueryArchetypeAdded(const FMassEntityQuery* Query, const FMassArchetypeHandle& Archetype);
+	UE_API static void QueryCreated(const FMassEntityQuery* Query);
+	UE_API static void QueryDestroyed(const FMassEntityQuery* Query);
+	UE_API static void QueryRegisteredToProcessor(const FMassEntityQuery* Query, TNotNull<const UMassProcessor*> Processor);
+	UE_API static void QueryArchetypeAdded(const FMassEntityQuery* Query, const FMassArchetypeHandle& Archetype);
 };
 
 #define UE_TRACE_MASS_ARCHETYPE_CREATED(Archetype) \
@@ -167,3 +169,5 @@ public:
 #define UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(Archetype)
 
 #endif //UE_MASS_TRACE_ENABLED
+
+#undef UE_API
