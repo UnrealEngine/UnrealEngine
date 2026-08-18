@@ -1271,23 +1271,9 @@ bool ImportFBXPropertyToPropertyTrack(UMovieScene* MovieScene, const FGuid Prope
 	for (auto SourceIt = Source.GetKeyHandleIterator(); SourceIt; ++SourceIt)
 	{
 		FRichCurveKey &Key = Source.GetKey(*SourceIt);
-		float ArriveTangent = Key.ArriveTangent;
-		FKeyHandle PrevKeyHandle = Source.GetPreviousKey(*SourceIt);
-		if (Source.IsKeyHandleValid(PrevKeyHandle))
-		{
-			FRichCurveKey &PrevKey = Source.GetKey(PrevKeyHandle);
-			ArriveTangent = ArriveTangent / (Key.Time - PrevKey.Time);
-
-		}
-		float LeaveTangent = Key.LeaveTangent;
-		FKeyHandle NextKeyHandle = Source.GetNextKey(*SourceIt);
-		if (Source.IsKeyHandleValid(NextKeyHandle))
-		{
-			FRichCurveKey &NextKey = Source.GetKey(NextKeyHandle);
-			LeaveTangent = LeaveTangent / (NextKey.Time - Key.Time);
-		}
-
 		FFrameNumber KeyTime = (Key.Time * FrameRate).RoundToFrame();
+		const float ArriveTangent = Key.ArriveTangent;
+		const float LeaveTangent = Key.LeaveTangent;
 		MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, Key.Value, ArriveTangent, LeaveTangent,
 				Key.InterpMode, Key.TangentMode, FrameRate, Key.TangentWeightMode,
 				Key.ArriveTangentWeight, Key.LeaveTangentWeight);
