@@ -414,7 +414,6 @@ bool MovieSceneToolHelpers::ParseShotName(const FString& InShotName, FString& Sh
 
 	uint32 FirstTakeNumberIndex = INDEX_NONE;
 	uint32 LastTakeNumberIndex = INDEX_NONE;
-	bool bInTakeNumber = false;
 
 	bool bFoundTakeSeparator = false;
 	TOptional<uint32> ParsedTakeNumber;
@@ -422,44 +421,42 @@ bool MovieSceneToolHelpers::ParseShotName(const FString& InShotName, FString& Sh
 
 	for (int32 CharIndex = 0; CharIndex < ShotName.Len(); ++CharIndex)
 	{
-		if (FChar::IsDigit(ShotName[CharIndex]))
+		const bool bIsDigit = FChar::IsDigit(ShotName[CharIndex]);
+
+		if (!bFoundTakeSeparator)
 		{
-			// Find shot number indices
-			if (FirstShotNumberIndex == INDEX_NONE)
+			// The shot number is the run of digits immediately preceding the take separator, so
+			// restart the run after any other character. Without this, a take separator that
+			// differs from a separator already present in the name (eg. a "-" take separator in
+			// "sq050_sh0010") makes the shot number span multiple digit groups and produces a
+			// malformed name. See UE-383821.
+			if (bIsDigit)
 			{
-				bInShotNumber = true;
-				FirstShotNumberIndex = CharIndex;
-			}
-			if (bInShotNumber)
-			{
+				if (!bInShotNumber)
+				{
+					bInShotNumber = true;
+					FirstShotNumberIndex = CharIndex;
+				}
 				LastShotNumberIndex = CharIndex;
 			}
-
-			if (FirstShotNumberIndex != INDEX_NONE && LastShotNumberIndex != INDEX_NONE)
-			{
-				if (bFoundTakeSeparator)
-				{
-					// Find take number indices
-					if (FirstTakeNumberIndex == INDEX_NONE)
-					{
-						bInTakeNumber = true;
-						FirstTakeNumberIndex = CharIndex;
-					}
-					if (bInTakeNumber)
-					{
-						LastTakeNumberIndex = CharIndex;
-					}
-				}
-			}
-		}
-
-		if (FirstShotNumberIndex != INDEX_NONE && LastShotNumberIndex != INDEX_NONE)
-		{
-			if (ShotName[CharIndex] == ProjectSettings->TakeSeparator[0])
+			else if (FirstShotNumberIndex != INDEX_NONE && ShotName[CharIndex] == ProjectSettings->TakeSeparator[0])
 			{
 				bFoundTakeSeparator = true;
 				ShotNumberDigits = LastShotNumberIndex - FirstShotNumberIndex + 1;
 			}
+			else
+			{
+				bInShotNumber = false;
+			}
+		}
+		else if (bIsDigit)
+		{
+			// Find take number indices
+			if (FirstTakeNumberIndex == INDEX_NONE)
+			{
+				FirstTakeNumberIndex = CharIndex;
+			}
+			LastTakeNumberIndex = CharIndex;
 		}
 	}
 
