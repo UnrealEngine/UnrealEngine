@@ -123,7 +123,7 @@ namespace Metasound
 				[this](int32 StartFrame, int32 EndFrame)
 				{
 					// Get a new value to sample and hold
-					HoldValue = AudioInput->GetData()[StartFrame];
+					HoldValue = AudioInput->GetView().GetData()[StartFrame];
 					SetToHold(StartFrame, EndFrame);
 				}
 			);
@@ -131,7 +131,7 @@ namespace Metasound
 
 		void Reset(const IOperator::FResetParams& InParams)
 		{
-			HoldValue = AudioInput->GetData()[0];
+			HoldValue = AudioInput->GetView().GetData()[0];
 			SetToHold(0, AudioOutput->Num());
 		}
 
@@ -140,7 +140,7 @@ namespace Metasound
 		void SetToHold(int32 StartFrame, int32 EndFrame)
 		{
 			check(AudioOutput->Num() >= EndFrame);
-			float* OutputBufferPtr = AudioOutput->GetData();
+			float* OutputBufferPtr = AudioOutput->GetOrCreateView().GetData();
 			float* CurrOutputPtr = &OutputBufferPtr[StartFrame];
 
 			const int32 NumSamples = EndFrame - StartFrame;

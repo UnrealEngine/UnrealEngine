@@ -126,7 +126,7 @@ namespace Metasound
 			Result.SetNum(InArrayOfCat.Num());
 			for (int32 i = 0; i < InArrayOfCat.Num(); ++i)
 			{
-				Result[i] = InArrayOfCat[i]->GetData();
+				Result[i] = InArrayOfCat[i]->GetOrCreateView().GetData();
 			}
 			return Result;
 		}

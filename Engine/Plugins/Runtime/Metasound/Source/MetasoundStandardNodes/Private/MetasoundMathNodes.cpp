@@ -813,7 +813,7 @@ namespace Metasound
 				return;
 			}
 
-			FMemory::Memcpy(OutResult->GetData(), InPrimaryOperand->GetData(), sizeof(float) * NumSamples);
+			FMemory::Memcpy(OutResult->GetOrCreateView().GetData(), InPrimaryOperand->GetView().GetData(), sizeof(float) * NumSamples);
 
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
@@ -825,8 +825,8 @@ namespace Metasound
 					return;
 				}
 
-				TArrayView<const float> OperandDataView(InAdditionalOperands[i]->GetData(), NumSamples);
-				TArrayView<float> OutDataView(OutResult->GetData(), NumSamples);
+				TArrayView<const float> OperandDataView(InAdditionalOperands[i]->GetView().GetData(), NumSamples);
+				TArrayView<float> OutDataView(OutResult->GetOrCreateView().GetData(), NumSamples);
 
 				if (NumSamples % AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
 				{
@@ -943,9 +943,8 @@ namespace Metasound
 
 		static void Calculate(TMathOpAdd& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
 		{
-			FMemory::Memcpy(OutResult->GetData(), InPrimaryOperand->GetData(), sizeof(float) * OutResult->Num());
-
-			TArrayView<float> OutResultView(OutResult->GetData(), OutResult->Num());
+			const TArrayView<float> OutResultView = OutResult->GetOrCreateView();
+			FMemory::Memcpy(OutResultView.GetData(), InPrimaryOperand->GetView().GetData(), sizeof(float) * OutResultView.Num());
 
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
@@ -1009,7 +1008,7 @@ namespace Metasound
 				return;
 			}
 
-			FMemory::Memcpy(OutResult->GetData(), InPrimaryOperand->GetData(), sizeof(float) * NumSamples);
+			FMemory::Memcpy(OutResult->GetOrCreateView().GetData(), InPrimaryOperand->GetView().GetData(), sizeof(float) * NumSamples);
 
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
@@ -1021,8 +1020,8 @@ namespace Metasound
 					return;
 				}
 
-				TArrayView<const float> OperandDataView(InAdditionalOperands[i]->GetData(), NumSamples);
-				TArrayView<float> OutDataView(OutResult->GetData(), NumSamples);
+				TArrayView<const float> OperandDataView(InAdditionalOperands[i]->GetView().GetData(), NumSamples);
+				TArrayView<float> OutDataView(OutResult->GetOrCreateView().GetData(), NumSamples);
 
 				Audio::ArraySubtractInPlace2(OutDataView, OperandDataView);
 			}
@@ -1154,15 +1153,15 @@ namespace Metasound
 					return;
 				}
 
-				TArrayView<const float> OperandADataView(InPrimaryOperand->GetData(), NumSamples);
-				TArrayView<const float> OperandBDataView(Operand.GetData(), NumSamples);
-				TArrayView<float> OutDataView(OutResult->GetData(), NumSamples);
+				TArrayView<const float> OperandADataView(InPrimaryOperand->GetView().GetData(), NumSamples);
+				TArrayView<const float> OperandBDataView(Operand.GetView().GetData(), NumSamples);
+				TArrayView<float> OutDataView(OutResult->GetOrCreateView().GetData(), NumSamples);
 
 				Audio::ArrayMultiply(OperandADataView, OperandBDataView, OutDataView);
 			}
 			else
 			{
-				FMemory::Memcpy(OutResult->GetData(), InPrimaryOperand->GetData(), sizeof(float) * NumSamples);
+				FMemory::Memcpy(OutResult->GetOrCreateView().GetData(), InPrimaryOperand->GetView().GetData(), sizeof(float) * NumSamples);
 			}
 
 			for (int32 i = 1; i < InAdditionalOperands.Num(); ++i)
@@ -1175,8 +1174,8 @@ namespace Metasound
 					return;
 				}
 
-				TArrayView<const float> OperandDataView(InAdditionalOperands[i]->GetData(), NumSamples);
-				TArrayView<float> OutDataView(OutResult->GetData(), NumSamples);
+				TArrayView<const float> OperandDataView(InAdditionalOperands[i]->GetView().GetData(), NumSamples);
+				TArrayView<float> OutDataView(OutResult->GetOrCreateView().GetData(), NumSamples);
 
 				Audio::ArrayMultiplyInPlace(OperandDataView, OutDataView);
 			}
@@ -1241,14 +1240,14 @@ namespace Metasound
 				}
 			}
 
-			FMemory::Memcpy(OutResult->GetData(), InPrimaryOperand->GetData(), sizeof(float) * InPrimaryOperand->Num());
+			FMemory::Memcpy(OutResult->GetOrCreateView().GetData(), InPrimaryOperand->GetView().GetData(), sizeof(float) * InPrimaryOperand->GetView().Num());
 
 			float NewGain = 1.0f;
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
 				const float Gain = FMath::Clamp(*InAdditionalOperands[i], MinGain, MaxGain);
 
-				Audio::ArrayFade(*OutResult, InInstanceData.LastGain, Gain);
+				Audio::ArrayFade(OutResult->GetOrCreateView(), InInstanceData.LastGain, Gain);
 
 				NewGain *= Gain;
 			}

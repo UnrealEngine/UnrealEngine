@@ -505,10 +505,10 @@ class FSubharmonizerOperator : public TExecutableOperator<FSubharmonizerOperator
 		const int32 Frames = AudioIn->Num();
 
 		// Calculate Envelope
-		EnvelopeFollower.ProcessAudio(AudioIn->GetData(), Frames, EnvelopeBuffer.GetData());
+		EnvelopeFollower.ProcessAudio(AudioIn->GetView().GetData(), Frames, EnvelopeBuffer.GetData());
 		
 		// Process Input Lowpass Filter
-		InputLowPassFilter.ProcessAudio(AudioIn->GetData(), Frames, ScratchBufferA.GetData());
+		InputLowPassFilter.ProcessAudio(AudioIn->GetView().GetData(), Frames, ScratchBufferA.GetData());
 
 		// Process Subharmonizer
 		Subharmonizer.Process(ScratchBufferA.GetData(), Frames, ScratchBufferB.GetData());
@@ -523,7 +523,7 @@ class FSubharmonizerOperator : public TExecutableOperator<FSubharmonizerOperator
 		Audio::ArrayMultiply(ScratchBufferB, EnvelopeBuffer, ScratchBufferA);
 
 		// Apply Linear Gain Interpolation
-		Audio::ArrayFade(ScratchBufferA, PreviousLinearGain, LinearGain, *AudioOut);
+		Audio::ArrayFade(ScratchBufferA, PreviousLinearGain, LinearGain, AudioOut->GetOrCreateView());
 
 		// Update previous gain
 		PreviousLinearGain = LinearGain;

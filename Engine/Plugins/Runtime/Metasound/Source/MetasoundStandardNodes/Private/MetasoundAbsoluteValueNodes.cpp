@@ -108,8 +108,8 @@ namespace Metasound
 		{
 			static void GetAbs(const FAudioBuffer& In, FAudioBuffer& OutAbs)
 			{
-				TArrayView<float> OutAbsView(OutAbs.GetData(), OutAbs.Num());
-				TArrayView<const float> InView(In.GetData(), OutAbs.Num());
+				TArrayView<float> OutAbsView = OutAbs.GetOrCreateView();
+				TArrayView<const float> InView = In.GetView();
 				
 				Audio::ArrayAbs(InView, OutAbsView);
 			}

@@ -160,7 +160,7 @@ namespace Metasound
 				PrevBitDepth = CurrBitDepth;
 			}
 
-			Bitcrusher.ProcessAudio(AudioInput->GetData(), NumFrames, AudioOutput->GetData());
+			Bitcrusher.ProcessAudio(AudioInput->GetView().GetData(), NumFrames, AudioOutput->GetOrCreateView().GetData());
 		}
 
 

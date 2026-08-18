@@ -49,7 +49,9 @@ public class HarmonixMetasound : ModuleRules
 			new string[]
 			{
 				"METASOUND_PLUGIN=Harmonix",
-				"METASOUND_MODULE=HarmonixMetasound"
+				"METASOUND_MODULE=HarmonixMetasound",
+				// Not yet converted to GetView/GetOrCreateView - UE-391737.
+				"UE_VALIDATE_METASOUND_BUFFER_API=0"
 			}
 		);
 	}

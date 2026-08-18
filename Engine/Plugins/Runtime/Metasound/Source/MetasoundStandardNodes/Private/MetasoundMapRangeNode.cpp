@@ -254,9 +254,9 @@ namespace Metasound
 			void DoMapping()
 			{
 				FAudioBuffer& OutBuffer = *OutputValue;
-				float* OutBufferPtr = OutBuffer.GetData();
+				float* OutBufferPtr = OutBuffer.GetOrCreateView().GetData();
 				const FAudioBuffer& InBuffer = *Value;
-				const float* InBufferPtr = InBuffer.GetData();
+				const float* InBufferPtr = InBuffer.GetView().GetData();
 				int32 NumSamples = InBuffer.Num();
 
 				FVector2f InputRange = { *InRangeA, *InRangeB };

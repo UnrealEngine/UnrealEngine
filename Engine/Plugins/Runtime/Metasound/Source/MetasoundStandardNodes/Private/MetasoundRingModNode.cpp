@@ -113,10 +113,7 @@ namespace Metasound
 
 		void Execute()
 		{
-			*AudioOutput = *AudioInputCarrier;
-			
-			// @TODO Add Array Multiply Ain, Bin, Cout
-			Audio::ArrayMultiplyInPlace(*AudioInputModulator, *AudioOutput);
+			Audio::ArrayMultiply(AudioInputCarrier->GetView(), AudioInputModulator->GetView(), AudioOutput->GetOrCreateView());
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)

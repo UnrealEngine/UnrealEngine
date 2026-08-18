@@ -731,8 +731,8 @@ namespace Metasound
 
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToPush; ChannelIndex++)
 			{
-				const FAudioBuffer& ChannelBuffer = *InputBuffers[ChannelIndex];
-				DelayLines[ChannelIndex].Push(ChannelBuffer.GetData(), ChannelBuffer.Num());
+				const TArrayView<const float> ChannelView = InputBuffers[ChannelIndex]->GetView();
+				DelayLines[ChannelIndex].Push(ChannelView.GetData(), ChannelView.Num());
 
 				if (DelayLines[ChannelIndex].Num() > DelayTimeInFrames)
 				{
@@ -832,8 +832,8 @@ namespace Metasound
 
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToPop; ChannelIndex++)
 			{
-				FAudioBuffer& OutBuffer = *OutputBuffers[ChannelIndex];
-				DataChannelOutputs[ChannelIndex]->PopAudio(OutBuffer.GetData(), OutBuffer.Num(), false);
+				const TArrayView<float> OutView = OutputBuffers[ChannelIndex]->GetOrCreateView();
+				DataChannelOutputs[ChannelIndex]->PopAudio(OutView.GetData(), OutView.Num(), false);
 			}
 
 			return true;

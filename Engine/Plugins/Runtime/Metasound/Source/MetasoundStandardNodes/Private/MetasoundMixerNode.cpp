@@ -222,10 +222,10 @@ namespace Metasound
 			// initialize the output buffers w/ the first set of input buffers 
 			for (uint32 Idx = 0; Idx < NumChannels; ++Idx)
 			{
-				TArrayView<float> OutputView = *Outputs[Idx];
+				TArrayView<float> OutputView = Outputs[Idx]->GetOrCreateView();
 				if (const FAudioBufferReadRef *InputPtr = Inputs[Idx].GetPtrOrNull())
 				{
-					TArrayView<const float> InputView = **InputPtr;
+					TArrayView<const float> InputView = (*InputPtr)->GetView();
 					check(InputView.Num() == OutputView.Num());
 					Audio::ArrayFade(InputView, PrevGain, NextGain, OutputView);
 				}
@@ -249,7 +249,7 @@ namespace Metasound
 					int32 InputBufferIndex = InputIndex * NumChannels + ChanIndex;
 					if (const FAudioBufferReadRef* InputPtr = Inputs[InputBufferIndex].GetPtrOrNull())
 					{
-						Audio::ArrayMixIn(**InputPtr, *Outputs[ChanIndex], PrevGain, NextGain);
+						Audio::ArrayMixIn((*InputPtr)->GetView(), Outputs[ChanIndex]->GetOrCreateView(), PrevGain, NextGain);
 					}
 				}
 

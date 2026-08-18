@@ -80,8 +80,11 @@ namespace MetasoundNodeTestsPrivate
 				Expected[Index] = FMath::Abs(Signal[Index]);
 			}
 
+			// Length comes from the same view as the pointer, rather than pairing it with the stored Num().
+			const TArrayView<const float> OutputView = OutputBuffer->GetView();
+
 			Audio::FAlignedFloatBuffer ActualOutput;
-			ActualOutput.Append(OutputBuffer->GetData(), OutputBuffer->Num());
+			ActualOutput.Append(OutputView.GetData(), OutputView.Num());
 
 			return InTest.TestTrue(*FString::Printf(TEXT("%s: output equals the absolute value of the input"), InLabel),
 				AudioTest::BuffersAreNearlyEqual(ActualOutput, Expected, 0.f));

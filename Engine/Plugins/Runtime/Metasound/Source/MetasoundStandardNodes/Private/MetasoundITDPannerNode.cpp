@@ -208,12 +208,14 @@ namespace Metasound
 			UpdateParams(false);
 		}
 
-		const float* InputBufferPtr = AudioInput->GetData();
-		int32 InputSampleCount = AudioInput->Num();
-		float* OutputLeftBufferPtr = AudioLeftOutput->GetData();
-		float* OutputRightBufferPtr = AudioRightOutput->GetData();
-		TArrayView<float> OutputLeftBufferView(AudioLeftOutput->GetData(), InputSampleCount);
-		TArrayView<float> OutputRightBufferView(AudioRightOutput->GetData(), InputSampleCount);
+		const TArrayView<const float> InputView = AudioInput->GetView();
+		const TArrayView<float> OutputLeftBufferView = AudioLeftOutput->GetOrCreateView();
+		const TArrayView<float> OutputRightBufferView = AudioRightOutput->GetOrCreateView();
+
+		const float* InputBufferPtr = InputView.GetData();
+		int32 InputSampleCount = InputView.Num();
+		float* OutputLeftBufferPtr = OutputLeftBufferView.GetData();
+		float* OutputRightBufferPtr = OutputRightBufferView.GetData();
 
 		// Feed the input audio into the left and right delays
 		for (int32 i = 0; i < InputSampleCount; ++i)

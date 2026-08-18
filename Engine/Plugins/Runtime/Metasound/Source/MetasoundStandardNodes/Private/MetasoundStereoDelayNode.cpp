@@ -226,11 +226,11 @@ namespace Metasound
 			RightDelayBuffer.SetEasedDelayMsec(PrevDelayTimeMsec * (1.0f - PrevDelayRatio));
 		}
 
-		const float* LeftInput = LeftAudioInput->GetData();
-		const float* RightInput = RightAudioInput->GetData();
+		const float* LeftInput = LeftAudioInput->GetView().GetData();
+		const float* RightInput = RightAudioInput->GetView().GetData();
 
-		float* LeftOutput = LeftAudioOutput->GetData();
-		float* RightOutput = RightAudioOutput->GetData();
+		float* LeftOutput = LeftAudioOutput->GetOrCreateView().GetData();
+		float* RightOutput = RightAudioOutput->GetOrCreateView().GetData();
 
 		int32 NumFrames = LeftAudioInput->Num();
 

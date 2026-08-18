@@ -53,7 +53,8 @@ namespace Metasound::Engine
 	void FVertexAnalyzerAudioBusWriter::Execute()
 	{
 		const FAudioBuffer& AudioBuffer = GetVertexData<FAudioBuffer>();
-		AudioBusPatchInput.PushAudio(AudioBuffer.GetData(), AudioBuffer.Num());
+		const TArrayView<const float> AudioView = AudioBuffer.GetView();
+		AudioBusPatchInput.PushAudio(AudioView.GetData(), AudioView.Num());
 	}
 
 	FString FVertexAnalyzerAudioBusWriter::FBusAddress::ToString() const

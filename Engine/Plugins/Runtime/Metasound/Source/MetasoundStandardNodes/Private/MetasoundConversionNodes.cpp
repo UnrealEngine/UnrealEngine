@@ -65,7 +65,7 @@ namespace Metasound
 			static void GetConvertedValue(float InValue, FAudioBuffer& OutValue)
 			{
 				int32 NumSamples = OutValue.Num();
-				float* OutValuePtr = OutValue.GetData();
+				float* OutValuePtr = OutValue.GetOrCreateView().GetData();
 				for (int32 i = 0; i < NumSamples; ++i)
 				{
 					OutValuePtr[i] = InValue;
@@ -138,7 +138,7 @@ namespace Metasound
 			{
 				OutValue = 0.0f;
 				int32 NumSamples = InValue.Num();
-				const float* InValuePtr = InValue.GetData();
+				const float* InValuePtr = InValue.GetView().GetData();
 				for (int32 i = 0; i < NumSamples; ++i)
 				{
 					OutValue += InValuePtr[i];

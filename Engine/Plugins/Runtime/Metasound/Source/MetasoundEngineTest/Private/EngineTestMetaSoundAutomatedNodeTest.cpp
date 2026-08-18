@@ -115,8 +115,12 @@ namespace Metasound::EngineTest
 	};
 
 	template<>
-	struct TTestTypeInfo<FAudioBuffer> : TTestTypeInfo<TArray<float>>
+	struct TTestTypeInfo<FAudioBuffer>
 	{
+		static FString ToString(const FAudioBuffer& InData)
+		{
+			return TTestTypeInfo<TArray<float>>::ToString(InData.GetView());
+		}
 	};
 	
 
@@ -173,8 +177,17 @@ namespace Metasound::EngineTest
 
 	// Specialize type analysis for audio buffers.
 	template<>
-	struct TTestTypeAnalysis<FAudioBuffer> : TTestTypeAnalysis<TArray<float>>
+	struct TTestTypeAnalysis<FAudioBuffer>
 	{
+		static bool IsValid(const FAudioBuffer& InBuffer)
+		{
+			return TTestTypeAnalysis<TArray<float>>::IsValid(InBuffer.GetView());
+		}
+
+		static bool IsEqual(const FAudioBuffer& InLHS, const FAudioBuffer& InRHS)
+		{
+			return TTestTypeAnalysis<TArray<float>>::IsEqual(InLHS.GetView(), InRHS.GetView());
+		}
 	};
 
 	// Specialize type analysis for float

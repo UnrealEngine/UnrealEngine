@@ -308,8 +308,8 @@ namespace Metasound
 					Audio::ArraySetToConstantInplace(RemainingValueView, InactiveValue);
 				}
 
-				// Copy samples out
-				memcpy(OutFloat, Value.GetData(), Value.GetAllocatedSize());
+				// Copy samples out. Bound by Num(), not GetAllocatedSize() - the allocator rounds capacity up.
+				memcpy(OutFloat, Value.GetData(), Value.Num() * sizeof(float));
 
 				// Update index
 				CurrentIndex = bIncrementIndex ? ActualSamplesToGenerate + CurrentIndex : CurrentIndex;
@@ -872,7 +872,17 @@ namespace Metasound
 				// If the Output Type is Audio Buffer, copy buffer over
 				else
 				{
-					memcpy(AudioFadeValue->GetData(), FadeValue.GetData(), FadeValue.GetAllocatedSize());
+					// FadeValue is ActualFramesPerBlock long, derived from the actual block rate, so it need not
+					// match the buffer. Hold the last fade value across any shortfall - a zeroed tail would
+					// notch every block.
+					const TArrayView<float> OutView = AudioFadeValue->GetOrCreateView();
+					const int32 NumToCopy = FMath::Min(FadeValue.Num(), OutView.Num());
+					memcpy(OutView.GetData(), FadeValue.GetData(), NumToCopy * sizeof(float));
+
+					if (NumToCopy > 0 && NumToCopy < OutView.Num())
+					{
+						Audio::ArraySetToConstantInplace(OutView.RightChop(NumToCopy), FadeValue[NumToCopy - 1]);
+					}
 				}
 			}
 		}

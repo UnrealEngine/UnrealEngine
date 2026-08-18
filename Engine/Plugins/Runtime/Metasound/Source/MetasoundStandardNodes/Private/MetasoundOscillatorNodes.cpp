@@ -194,7 +194,7 @@ namespace Metasound
 					InClampedGlideEase,
 					0.f,
 					*this->BiPolar,
-					MakeArrayView(this->AudioBuffer->GetData() + InStartFrame, NumFrames), // Not aligned.
+					MakeArrayView(this->AudioBuffer->GetOrCreateView().GetData() + InStartFrame, NumFrames), // Not aligned.
 				});
 			}			
 		}
@@ -243,8 +243,8 @@ namespace Metasound
 					InClampedGlideEase,
 					0.f,
 					*this->BiPolar,
-					MakeArrayView(this->AudioBuffer->GetData() + InStartFrame, NumFrames), // Not aligned.
-					MakeArrayView(this->Fm->GetData() + InStartFrame, NumFrames) // Not aligned.
+					MakeArrayView(this->AudioBuffer->GetOrCreateView().GetData() + InStartFrame, NumFrames), // Not aligned.
+					MakeArrayView(this->Fm->GetView().GetData() + InStartFrame, NumFrames) // Not aligned.
 				});
 			}
 		}		
@@ -604,7 +604,7 @@ namespace Metasound
 					InClampedGlideEase,
 					ClampedPulseWidth,
 					*this->BiPolar, 
-					MakeArrayView(this->AudioBuffer->GetData() + InStartFrame, NumFrames), // Not aligned.
+					MakeArrayView(this->AudioBuffer->GetOrCreateView().GetData() + InStartFrame, NumFrames), // Not aligned.
 				});
 			}
 		}
@@ -625,7 +625,7 @@ namespace Metasound
 			, FM(InFm)
 			, GeneratorType(InGeneratorType)
 		{
-			check(InFm->GetData());
+			check(InFm->GetView().GetData());
 			check(InConstructParams.Settings.GetNumFramesPerBlock() == InFm->Num());
 		}
 		void Generate(int32 InStartFrame, int32 InEndFrame, float InClampedFreq, float InClampedGlideEase)
@@ -641,8 +641,8 @@ namespace Metasound
 					InClampedGlideEase,
 					ClampedPulseWidth,
 					*this->BiPolar,
-					MakeArrayView(this->AudioBuffer->GetData() + InStartFrame, NumFrames), // Not aligned.
-					MakeArrayView(this->FM->GetData() + InStartFrame, NumFrames), // Not aligned.
+					MakeArrayView(this->AudioBuffer->GetOrCreateView().GetData() + InStartFrame, NumFrames), // Not aligned.
+					MakeArrayView(this->FM->GetView().GetData() + InStartFrame, NumFrames), // Not aligned.
 				});
 			}
 		}

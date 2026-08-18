@@ -242,7 +242,8 @@ namespace Metasound
 			PreviousResonance = CurrentResonance;
 		}
 
-		LadderFilter.ProcessAudio(AudioInput->GetData(), AudioInput->Num(), AudioOutput->GetData());
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		LadderFilter.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 	}
 
 #pragma endregion
@@ -445,12 +446,12 @@ namespace Metasound
 		}
 
 		StateVariableFilter.ProcessAudio(
-			AudioInput->GetData()
+			AudioInput->GetView().GetData()
 			, AudioInput->Num()
-			, LowPassOutput->GetData()
-			, HighPassOutput->GetData()
-			, BandPassOutput->GetData()
-			, BandStopOutput->GetData()
+			, LowPassOutput->GetOrCreateView().GetData()
+			, HighPassOutput->GetOrCreateView().GetData()
+			, BandPassOutput->GetOrCreateView().GetData()
+			, BandStopOutput->GetOrCreateView().GetData()
 		);
 	}
 
@@ -585,7 +586,8 @@ namespace Metasound
 	{
 		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
 		OnePoleLowPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInput->Num());
-		OnePoleLowPassFilter.ProcessAudioBuffer(AudioInput->GetData(), AudioOutput->GetData(), AudioInput->Num());
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		OnePoleLowPassFilter.ProcessAudioBuffer(AudioInputView.GetData(), AudioOutput->GetOrCreateView().GetData(), AudioInputView.Num());
 		OnePoleLowPassFilter.StopFrequencyInterpolation();
 	}
 
@@ -720,7 +722,8 @@ namespace Metasound
 	{
 		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
 		OnePoleHighPassFilter.StartFrequencyInterpolation(ClampedFreq, BlockSize);
-		OnePoleHighPassFilter.ProcessAudioBuffer(AudioInput->GetData(), AudioOutput->GetData(), AudioInput->Num());
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		OnePoleHighPassFilter.ProcessAudioBuffer(AudioInputView.GetData(), AudioOutput->GetOrCreateView().GetData(), AudioInputView.Num());
 		OnePoleHighPassFilter.StopFrequencyInterpolation();
 	}
 
@@ -937,7 +940,8 @@ namespace Metasound
 			PreviousFilterType = *FilterType;
 		}
 
-		BiquadFilter.ProcessAudio(AudioInput->GetData(), AudioInput->Num(), AudioOutput->GetData());
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		BiquadFilter.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 	}
 
 

@@ -188,10 +188,13 @@ namespace Metasound
 		{
 			const FDiscreteChannelTypeFamily& Discrete = *OutputPannedAudio->GetType().Cast<FDiscreteChannelTypeFamily>();
 
-			const int32 InputSampleCount = InputAudio->Num();
-
 			auto ApplyGain = [](float& Prev, const float Current, TArrayView<const float> Src, TArrayView<float> Dst)
 				{
+					// ArrayFade asserts Src <= Dst internally; the memcpy path needs it too, and needs it
+					// tighter: a short source would copy less than a full block and leave the tail of Dst
+					// holding the previous one.
+					check(Src.Num() == Dst.Num());
+
 					if (FMath::IsNearlyZero(Current))
 					{
 						// Nothing so far and zero gain. No nothing.
@@ -239,7 +242,7 @@ namespace Metasound
 						});
 
 				const float TargetGain = ActiveSpeaker ? ActiveSpeaker->Gain : 0.f;
-				ApplyGain(LastUpdateGainsPerChannel[i], TargetGain, *InputAudio, OutputPannedAudio->GetChannel(i));
+				ApplyGain(LastUpdateGainsPerChannel[i], TargetGain, InputAudio->GetView(), OutputPannedAudio->GetChannel(i));
 			}
 		}
 	

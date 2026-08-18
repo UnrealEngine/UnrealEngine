@@ -29,5 +29,8 @@ public class HarmonixMetasoundTests : ModuleRules
 				"SignalProcessing"
 			}
 		);
+
+		// Not yet converted to GetView/GetOrCreateView - UE-391737.
+		PrivateDefinitions.Add("UE_VALIDATE_METASOUND_BUFFER_API=0");
 	}
 }

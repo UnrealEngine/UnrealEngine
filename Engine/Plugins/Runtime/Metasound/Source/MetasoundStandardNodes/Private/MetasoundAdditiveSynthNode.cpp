@@ -146,8 +146,8 @@ namespace Metasound
 			int32 NumSamples = LeftAudioOut->Num();
 
 			// Zero out output buffers since we'll sum directly into them
-			FMemory::Memzero(LeftAudioOut->GetData(), sizeof(float) * NumSamples);
-			FMemory::Memzero(RightAudioOut->GetData(), sizeof(float) * NumSamples);
+			FMemory::Memzero(LeftAudioOut->GetOrCreateView().GetData(), sizeof(float) * NumSamples);
+			FMemory::Memzero(RightAudioOut->GetOrCreateView().GetData(), sizeof(float) * NumSamples);
 			// Clear temporary buffers
 			if (ScratchBuffer.Num() != NumSamples)
 			{
@@ -247,8 +247,8 @@ namespace Metasound
 
 				// Mix into output buffer
 				TArrayView<const float> ScratchBufferView(ScratchBuffer.GetData(), NumSamples);
-				TArrayView<float> LeftAudioOutView(LeftAudioOut->GetData(), NumSamples);
-				TArrayView<float> RightAudioOutView(RightAudioOut->GetData(), NumSamples);
+				TArrayView<float> LeftAudioOutView(LeftAudioOut->GetOrCreateView().GetData(), NumSamples);
+				TArrayView<float> RightAudioOutView(RightAudioOut->GetOrCreateView().GetData(), NumSamples);
 				Audio::ArrayMixIn(ScratchBufferView, LeftAudioOutView, NewLeftGain);
 				Audio::ArrayMixIn(ScratchBufferView, RightAudioOutView, NewRightGain);
 			}

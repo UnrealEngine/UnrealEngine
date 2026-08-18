@@ -172,8 +172,8 @@ namespace Metasound::DynamicGraph
 				const FAudioBuffer& WrappedBuffer = *InSrc[i];
 				FAudioBuffer& OutputBuffer = *InDst[i];
 
-				FMemory::Memcpy(OutputBuffer.GetData(), WrappedBuffer.GetData(), WrappedBuffer.Num() * sizeof(float));
-				Audio::ArrayFade(OutputBuffer, 0.f, 1.f);
+				FMemory::Memcpy(OutputBuffer.GetOrCreateView().GetData(), WrappedBuffer.GetView().GetData(), WrappedBuffer.GetView().Num() * sizeof(float));
+				Audio::ArrayFade(OutputBuffer.GetOrCreateView(), 0.f, 1.f);
 			}
 		}
 		else if (FadeState == EFadeState::FadingOut)
@@ -183,8 +183,8 @@ namespace Metasound::DynamicGraph
 				const FAudioBuffer& WrappedBuffer = *InSrc[i];
 				FAudioBuffer& OutputBuffer = *InDst[i];
 
-				FMemory::Memcpy(OutputBuffer.GetData(), WrappedBuffer.GetData(), WrappedBuffer.Num() * sizeof(float));
-				Audio::ArrayFade(OutputBuffer, 1.f, 0.f);
+				FMemory::Memcpy(OutputBuffer.GetOrCreateView().GetData(), WrappedBuffer.GetView().GetData(), WrappedBuffer.GetView().Num() * sizeof(float));
+				Audio::ArrayFade(OutputBuffer.GetOrCreateView(), 1.f, 0.f);
 			}
 		}
 		else if (FadeState == EFadeState::FullVolume)
@@ -194,7 +194,7 @@ namespace Metasound::DynamicGraph
 				const FAudioBuffer& WrappedBuffer = *InSrc[i];
 				FAudioBuffer& OutputBuffer = *InDst[i];
 
-				FMemory::Memcpy(OutputBuffer.GetData(), WrappedBuffer.GetData(), WrappedBuffer.Num() * sizeof(float));
+				FMemory::Memcpy(OutputBuffer.GetOrCreateView().GetData(), WrappedBuffer.GetView().GetData(), WrappedBuffer.GetView().Num() * sizeof(float));
 			}
 		}
 	}

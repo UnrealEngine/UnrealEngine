@@ -293,7 +293,7 @@ namespace Metasound
 					DetuneChannelGain,
 					GetStereoWidth(),
 					MakeArrayView(ScratchBuffer.GetData(), NumFrames),
-					MakeArrayView(Fm->GetData(), NumFrames)
+					MakeArrayView(Fm->GetView().GetData(), NumFrames)
 				};
 
 				const auto GenerateFunc = [&Args](auto& Osc) -> float
@@ -499,12 +499,13 @@ namespace Metasound
 		
 		virtual void FillOutputs(const float Gain = 1.f, const float LinearPan = 0.f) final override
 		{
-			Audio::ArrayMixIn(ScratchBuffer, *AudioBuffer, Gain * PreLimiterGain);
+			Audio::ArrayMixIn(ScratchBuffer, AudioBuffer->GetOrCreateView(), Gain * PreLimiterGain);
 		}
 
 		virtual void LimitOutput() override
 		{
-			Limiter.ProcessAudio(AudioBuffer->GetData(), AudioBuffer->Num(), AudioBuffer->GetData());
+			const TArrayView<float> AudioBufferView = AudioBuffer->GetOrCreateView();
+			Limiter.ProcessAudio(AudioBufferView.GetData(), AudioBufferView.Num(), AudioBufferView.GetData());
 		}
 
 		virtual void ResetLimiters() override
@@ -636,8 +637,8 @@ namespace Metasound
 			
 			Audio::GetStereoPan(LinearPan, PanLeftGain, PanRightGain);
 
-			Audio::ArrayMixIn(ScratchBuffer, *AudioLeft, Gain * PanLeftGain * PreLimiterGain);
-			Audio::ArrayMixIn(ScratchBuffer, *AudioRight, Gain * PanRightGain * PreLimiterGain);
+			Audio::ArrayMixIn(ScratchBuffer, AudioLeft->GetOrCreateView(), Gain * PanLeftGain * PreLimiterGain);
+			Audio::ArrayMixIn(ScratchBuffer, AudioRight->GetOrCreateView(), Gain * PanRightGain * PreLimiterGain);
 		}
 
 		virtual void ResetLimiters() override
@@ -648,8 +649,8 @@ namespace Metasound
 
 		virtual void LimitOutput() override
 		{
-			LimiterLeft.ProcessAudio(AudioLeft->GetData(), AudioLeft->Num(), AudioLeft->GetData());
-			LimiterRight.ProcessAudio(AudioRight->GetData(), AudioRight->Num(), AudioRight->GetData());
+			LimiterLeft.ProcessAudio(AudioLeft->GetOrCreateView().GetData(), AudioLeft->GetOrCreateView().Num(), AudioLeft->GetOrCreateView().GetData());
+			LimiterRight.ProcessAudio(AudioRight->GetOrCreateView().GetData(), AudioRight->GetOrCreateView().Num(), AudioRight->GetOrCreateView().GetData());
 		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override

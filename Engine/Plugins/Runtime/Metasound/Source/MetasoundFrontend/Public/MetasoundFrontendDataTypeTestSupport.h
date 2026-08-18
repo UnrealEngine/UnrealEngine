@@ -84,10 +84,14 @@ namespace Metasound::Frontend
 		}
 	};
 
-	// Reuses the TArray<float> path: FAudioBuffer converts implicitly to TArrayView<const float>, so ToString prints every sample.
+	// Reuses the TArray<float> path so ToString prints every sample.
 	template<>
-	struct TTestTypeInfo<FAudioBuffer> : TTestTypeInfo<TArray<float>>
+	struct TTestTypeInfo<FAudioBuffer>
 	{
+		static FString ToString(const FAudioBuffer& InData)
+		{
+			return TTestTypeInfo<TArray<float>>::ToString(InData.GetView());
+		}
 	};
 
 	template<>
@@ -283,7 +287,7 @@ namespace Metasound::Frontend
 		{
 			FAudioBuffer Buffer{ InSettings.GetNumFramesPerBlock() };
 
-			float* Data = Buffer.GetData();
+			float* Data = Buffer.GetOrCreateView().GetData();
 			const int32 NumSamples = Buffer.Num();
 			for (int32 Index = 0; Index < NumSamples; ++Index)
 			{
@@ -322,8 +326,8 @@ namespace Metasound::Frontend
 			return false;
 		}
 
-		const float* DataA = InA.GetData();
-		const float* DataB = InB.GetData();
+		const float* DataA = InA.GetView().GetData();
+		const float* DataB = InB.GetView().GetData();
 		for (int32 Index = 0; Index < InA.Num(); ++Index)
 		{
 			if (!FloatingPointEquivalent(DataA[Index], DataB[Index], InTolerance))

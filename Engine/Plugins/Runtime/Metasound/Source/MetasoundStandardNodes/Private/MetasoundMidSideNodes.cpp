@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Internationalization/Text.h"
 #include "MetasoundExecutableOperator.h"
@@ -160,13 +160,13 @@ namespace Metasound
 			// SideScale never changes quickly without MidScale also changing quickly
 			if (FMath::IsNearlyEqual(PrevMidScale, MidScale))
 			{
-				Audio::ArrayMultiplyByConstantInPlace(*AudioOutputMid, MidScale);
-				Audio::ArrayMultiplyByConstantInPlace(*AudioOutputSide, SideScale);
+				Audio::ArrayMultiplyByConstantInPlace(AudioOutputMid->GetOrCreateView(), MidScale);
+				Audio::ArrayMultiplyByConstantInPlace(AudioOutputSide->GetOrCreateView(), SideScale);
 			}
 			else
 			{
-				Audio::ArrayFade(*AudioOutputMid, PrevMidScale, MidScale);
-				Audio::ArrayFade(*AudioOutputSide, PrevSideScale, SideScale);
+				Audio::ArrayFade(AudioOutputMid->GetOrCreateView(), PrevMidScale, MidScale);
+				Audio::ArrayFade(AudioOutputSide->GetOrCreateView(), PrevSideScale, SideScale);
 				
 				PrevMidScale = MidScale;
 				PrevSideScale = SideScale;
@@ -184,8 +184,8 @@ namespace Metasound
 
 			// Encode the signal to to MS
 			Audio::EncodeMidSide(*AudioInputLeft, *AudioInputRight, *AudioOutputMid, *AudioOutputSide);			
-			Audio::ArrayMultiplyByConstantInPlace(*AudioOutputMid, MidScale);
-			Audio::ArrayMultiplyByConstantInPlace(*AudioOutputSide, SideScale);
+			Audio::ArrayMultiplyByConstantInPlace(AudioOutputMid->GetOrCreateView(), MidScale);
+			Audio::ArrayMultiplyByConstantInPlace(AudioOutputSide->GetOrCreateView(), SideScale);
 		}
 
 	private:
@@ -392,16 +392,20 @@ namespace Metasound
 			// SideScale never changes quickly without MidScale also changing quickly
 			if (FMath::IsNearlyEqual(PrevMidScale, MidScale))
 			{
-				Audio::ArrayMultiplyByConstant(*AudioInputMid, MidScale, MidInBuffer);
-				Audio::ArrayMultiplyByConstant(*AudioInputSide, SideScale, SideInBuffer);
+				Audio::ArrayMultiplyByConstant(AudioInputMid->GetView(), MidScale, MidInBuffer);
+				Audio::ArrayMultiplyByConstant(AudioInputSide->GetView(), SideScale, SideInBuffer);
 			}
 			else
 			{
-				MidInBuffer = *AudioInputMid;
+				MidInBuffer.Reset();
+				const TArrayView<const float> AudioInputMidView = AudioInputMid->GetView();
+				MidInBuffer.Append(AudioInputMidView.GetData(), AudioInputMidView.Num());
 				Audio::ArrayFade(MidInBuffer, PrevMidScale, MidScale);
 				PrevMidScale = MidScale;
 
-				SideInBuffer = *AudioInputSide;
+				SideInBuffer.Reset();
+				const TArrayView<const float> AudioInputSideView = AudioInputSide->GetView();
+				SideInBuffer.Append(AudioInputSideView.GetData(), AudioInputSideView.Num());
 				Audio::ArrayFade(SideInBuffer, PrevSideScale, SideScale);
 				PrevSideScale = SideScale;
 			}

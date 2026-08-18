@@ -122,8 +122,8 @@ namespace Metasound
 			// Lambda is used for both pre and post trigger frames
 			auto RunRampLambda = [this](int32 StartFrame, int32 EndFrame)
 			{
-				const float* InputAudio = AudioIn->GetData();
-				float* OutputAudio = AudioOut->GetData();
+				const float* InputAudio = AudioIn->GetView().GetData();
+				float* OutputAudio = AudioOut->GetOrCreateView().GetData();
 
 				//apply the ramp offset, if it's still running
 				int32 RampSamplesLeft = NumRampSamples - RampSampleIndex;
@@ -161,7 +161,7 @@ namespace Metasound
 					if (EndFrame > StartFrame)
 					{
 						float RampFromValue = MostRecentOutputValue;
-						float RampToValue = AudioIn->GetData()[StartFrame];
+						float RampToValue = AudioIn->GetView().GetData()[StartFrame];
 						DiscontinuityAmount = RampFromValue - RampToValue;
 
 						float SmoothTimeSeconds = SmoothTime->GetSeconds();

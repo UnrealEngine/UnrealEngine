@@ -235,7 +235,8 @@ namespace Metasound
 				if (PhaseModReadRef.IsSet())
 				{
 					const FAudioBuffer& Buffer = *(*PhaseModReadRef);
-					PhaseMod = { Buffer.GetData(), Buffer.Num() };
+					const TArrayView<const float> BufferView = Buffer.GetView();
+					PhaseMod = { BufferView.GetData(), BufferView.Num() };
 				}
 
 				const FWaveTableBankAsset& BankAsset = *WaveTableBankReadRef;
@@ -263,12 +264,13 @@ namespace Metasound
 						const bool bIsLooping = *LoopReadRef;
 						Sampler.SetOneShot(!bIsLooping);
 
-						Sampler.Process(WaveTableData[TableIndex], {}, PhaseMod, SyncBufferView, OutBuffer);
+						Sampler.Process(WaveTableData[TableIndex], {}, PhaseMod, SyncBufferView, OutBuffer.GetOrCreateView());
 
 						if (LastCompleteFrame > 0)
 						{
 							checkf(LastCompleteFrame < OutBuffer.Num(), TEXT("LastCompleteFrame/output buffer size mismatch"));
-							FMemory::Memzero(OutBuffer.GetData() + LastCompleteFrame, sizeof(float) * (OutBuffer.Num() - LastCompleteFrame));
+							const TArrayView<float> OutBufferView = OutBuffer.GetOrCreateView();
+							FMemory::Memzero(OutBufferView.GetData() + LastCompleteFrame, sizeof(float) * (OutBufferView.Num() - LastCompleteFrame));
 						}
 						else
 						{

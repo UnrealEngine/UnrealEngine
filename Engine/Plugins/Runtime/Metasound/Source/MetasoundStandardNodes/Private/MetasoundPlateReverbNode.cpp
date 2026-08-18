@@ -197,14 +197,14 @@ namespace Metasound
 			// Pass through audio if bypassed
 			if (*Inputs.Bypass)
 			{
-				FMemory::Memcpy(Outputs.AudioLeft->GetData(), Inputs.AudioLeft->GetData(), Inputs.AudioLeft->Num() * sizeof(float));
-				FMemory::Memcpy(Outputs.AudioRight->GetData(), Inputs.AudioRight->GetData(), Inputs.AudioRight->Num() * sizeof(float));
+				FMemory::Memcpy(Outputs.AudioLeft->GetOrCreateView().GetData(), Inputs.AudioLeft->GetView().GetData(), Inputs.AudioLeft->GetView().Num() * sizeof(float));
+				FMemory::Memcpy(Outputs.AudioRight->GetOrCreateView().GetData(), Inputs.AudioRight->GetView().GetData(), Inputs.AudioRight->GetView().Num() * sizeof(float));
 				return;
 			}
 
 			// Sum to mono. This happens in the late reflections code when you pass in interleaved, stereo audio.
 			// Doing it here and scaling below avoids the extra interleave memory and time.
-			Audio::ArraySum(*Inputs.AudioLeft, *Inputs.AudioRight, WorkBuffer);
+			Audio::ArraySum(Inputs.AudioLeft->GetView(), Inputs.AudioRight->GetView(), WorkBuffer);
 			
 			const float CurrentWetLevel = FMath::Clamp(*Inputs.WetLevel, 0.0f, 1.0f);
 
@@ -231,8 +231,8 @@ namespace Metasound
 
 			// Mix in the dry signal
 			const float DryLevel = FMath::Clamp(*Inputs.DryLevel, 0.0f, 1.0f);
-			Audio::ArrayMixIn(*Inputs.AudioLeft, *Outputs.AudioLeft, DryLevel);
-			Audio::ArrayMixIn(*Inputs.AudioRight, *Outputs.AudioRight, DryLevel);
+			Audio::ArrayMixIn(Inputs.AudioLeft->GetView(), Outputs.AudioLeft->GetOrCreateView(), DryLevel);
+			Audio::ArrayMixIn(Inputs.AudioRight->GetView(), Outputs.AudioRight->GetOrCreateView(), DryLevel);
 		}
 
 	private:

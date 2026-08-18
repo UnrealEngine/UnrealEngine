@@ -78,7 +78,7 @@ namespace Metasound
 				if (InFrameIndex < 0 || InFrameIndex >= InDelayParam->Num())
 					return 0.0f;
 
-				const float* Data = InDelayParam->GetData();
+				const float* Data = InDelayParam->GetView().GetData();
 				// the first sample of the audio buffer is the initial delay length
 				return Data[InFrameIndex];
 			}
@@ -260,9 +260,9 @@ namespace Metasound
 		{
 			using namespace DelayNodePrivate;
 
-			const float* InputAudio = AudioInput->GetData();
+			const float* InputAudio = AudioInput->GetView().GetData();
 
-			float* OutputAudio = AudioOutput->GetData();
+			float* OutputAudio = AudioOutput->GetOrCreateView().GetData();
 			int32 NumFrames = AudioInput->Num();
 
 			// Clamp the feedback amount to make sure it's bounded. Clamp to a number slightly less than 1.0

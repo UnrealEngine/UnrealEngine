@@ -289,7 +289,7 @@ namespace Metasound
 		{
 			if (*bIsBypassedInput)
 			{
-				FMemory::Memcpy(AudioOutput->GetData(), AudioInput->GetData(), AudioInput->Num() * sizeof(float));
+				FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), AudioInput->GetView().GetData(), AudioInput->GetView().Num() * sizeof(float));
 				if (!bEnvelopeOutputIsZero)
 				{
 					EnvelopeOutput->Zero();
@@ -377,12 +377,12 @@ namespace Metasound
 			}
 
 			// Apply lookahead delay to dry signal
-			InputDelay.ProcessAudio(*AudioInput, TArrayView<float>(DelayedInputSignal));
+			InputDelay.ProcessAudio(AudioInput->GetView(), DelayedInputSignal.GetOrCreateView());
 
-			const float* InSamples = AudioInput->GetData();
-			float* OutSamples      = AudioOutput->GetData();
-			const float* InKey     = SidechainInput->GetData();
-			float* OutEnvelope     = EnvelopeOutput->GetData();
+			const float* InSamples = AudioInput->GetView().GetData();
+			float* OutSamples      = AudioOutput->GetOrCreateView().GetData();
+			const float* InKey     = SidechainInput->GetView().GetData();
+			float* OutEnvelope     = EnvelopeOutput->GetOrCreateView().GetData();
 
 			Compressor.ProcessAudio(&InSamples, AudioInput->Num(), &OutSamples, bUseSidechain ? &InKey : nullptr, &OutEnvelope);
 
@@ -391,9 +391,9 @@ namespace Metasound
 			// Calculate Wet/Dry mix
 			float NewWetDryMix = FMath::Clamp(*WetDryMixInput, 0.0f, 1.0f);
 			// Wet signal
-			Audio::ArrayMultiplyByConstantInPlace(*AudioOutput, NewWetDryMix);
+			Audio::ArrayMultiplyByConstantInPlace(AudioOutput->GetOrCreateView(), NewWetDryMix);
 			// Add Dry signal
-			Audio::ArrayMultiplyAddInPlace(DelayedInputSignal, 1.0f - NewWetDryMix, *AudioOutput);
+			Audio::ArrayMultiplyAddInPlace(DelayedInputSignal.GetView(), 1.0f - NewWetDryMix, AudioOutput->GetOrCreateView());
 			
 		}
 

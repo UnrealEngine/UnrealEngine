@@ -90,11 +90,6 @@ namespace Metasound
 			if (NumInputChannels > 1)
 			{
 				InterleaveBuffer.SetNum(InSettings.GetNumFramesPerBlock() * NumInputChannels);
-				AudioInputBufferPtrs.SetNum(NumInputChannels);
-				for (int32 i = 0; i < NumInputChannels; ++i)
-				{
-					AudioInputBufferPtrs[i] = AudioInputs[i]->GetData();
-				}
 			}
 		}
 
@@ -214,12 +209,25 @@ namespace Metasound
 				// Need to Interleave?
 				if (NumInputChannels > 1)
 				{
+					// Built here, never cached: the inputs are upstream-owned and their backing memory is not
+					// guaranteed to be the same from one Execute to the next. Inline for the channel counts
+					// this node registers (1-8, matching AUDIO_MIXER_MAX_OUTPUT_CHANNELS, which this module
+					// does not depend on); TInlineAllocator falls back to the heap above that.
+					constexpr int32 MaxInlineChannels = 8;
+					TArray<const float*, TInlineAllocator<MaxInlineChannels>> AudioInputBufferPtrs;
+					AudioInputBufferPtrs.Reserve(NumInputChannels);
+					for (int32 i = 0; i < NumInputChannels; ++i)
+					{
+						AudioInputBufferPtrs.Add(AudioInputs[i]->GetView().GetData());
+					}
+
 					InterleaveChannels(AudioInputBufferPtrs.GetData(), NumInputChannels, AudioInputs[0]->Num(), InterleaveBuffer.GetData());
 					Writer->Write(MakeArrayView(InterleaveBuffer.GetData(), InterleaveBuffer.Num()));
 				}
 				else if (NumInputChannels == 1)
 				{
-					Writer->Write(MakeArrayView(AudioInputs[0]->GetData(), AudioInputs[0]->Num()));
+					const TArrayView<const float> AudioInputsView = AudioInputs[0]->GetView();
+					Writer->Write(MakeArrayView(AudioInputsView.GetData(), AudioInputsView.Num()));
 				}
 			}
 		}
@@ -332,7 +340,6 @@ namespace Metasound
 		}
 
 		TArray<FAudioBufferReadRef> AudioInputs;
-		TArray<const float*> AudioInputBufferPtrs;
 		TArray<float> InterleaveBuffer;
 		FBoolReadRef Enabled;
 		TUniquePtr<Audio::FSimpleWaveWriter> Writer;

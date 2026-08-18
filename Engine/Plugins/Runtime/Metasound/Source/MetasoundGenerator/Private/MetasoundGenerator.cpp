@@ -62,7 +62,7 @@ namespace Metasound
 				for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 				{
 					const FAudioBuffer& Buffer = *InAudioBuffers[ChannelIndex];
-					const float* Data = Buffer.GetData();
+					const float* Data = Buffer.GetView().GetData();
 					const int32 Num = Buffer.Num();
 
 					for (int32 i = 0; i < Num; i++)
@@ -78,7 +78,7 @@ namespace Metasound
 					if (ConsoleVariables::bEnableMetaSoundGeneratorInvalidSampleValueLogging)
 					{
 						const float Threshold = FMath::Abs(ConsoleVariables::MetasoundGeneratorSampleValueThreshold);
-						const float MaxAbsValue = Audio::ArrayMaxAbsValue(Buffer);
+						const float MaxAbsValue = Audio::ArrayMaxAbsValue(Buffer.GetView());
 						if (MaxAbsValue > Threshold)
 						{
 							UE_LOGF(LogMetaSound, Warning, "Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %ls", MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());
@@ -908,7 +908,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 			{
-				ChannelPtrs.Add(GraphOutputAudio[ChannelIndex]->GetData());
+				ChannelPtrs.Add(GraphOutputAudio[ChannelIndex]->GetView().GetData());
 			}
 		}
 

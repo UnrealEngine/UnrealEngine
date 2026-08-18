@@ -215,14 +215,7 @@ namespace Metasound
 
 				FAudioBufferWriteRef AudioBuffer = FAudioBufferWriteRef::CreateNew(InArgs.Settings);
 				OutputAudioBuffers.Add(AudioBuffer);
-
-				// Hold on to a view of the output audio. Audio buffers are only writable
-				// by this object and will not be reallocated.
-				MultiChannelOutputView.Emplace(AudioBuffer->GetData(), AudioBuffer->Num());
 			}
-
-			// Sized once: the channel count is fixed for the operator's lifetime, so slicing never allocates.
-			ScratchOutputSlice.SetNum(MultiChannelOutputView.Num());
 
 			const float SampleRate = InArgs.Settings.GetSampleRate();
 			const int32 NumChannels = OutputAudioBuffers.Num();
@@ -272,11 +265,14 @@ namespace Metasound
 			}
 		}
 
+		// Output buffer memory is not guaranteed to be the same from one Execute to the next, so these are built
+		// at the top of Execute and passed down. Deliberately not members: a view outliving an Execute is the
+		// bug this whole change exists to prevent, and holding one here would invite the next author to copy it.
 		void Execute()
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::Execute);
 
-			// Advance all triggers owned by this operator. 
+			// Advance all triggers owned by this operator.
 			TriggerOnDone->AdvanceBlock();
 			TriggerOnNearlyDone->AdvanceBlock();
 			TriggerOnCuePoint->AdvanceBlock();
@@ -481,8 +477,16 @@ namespace Metasound
 			TArray<FSoundWaveProxyPlayer::FSourceEvent> SourceEvents;
 			if (NumFramesToGenerate > 0)
 			{
-				Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToGenerate, ScratchOutputSlice);
-				ProxyPlayer->RenderMultiChannelAudio(StartFrame, ScratchOutputSlice, SourceEvents);
+				// Sized to the subblock, so the player needs no slicing of its own: it takes its frame count
+				// from the view it is given and uses StartFrame only to offset event frames.
+				Audio::FMultichannelBufferView OutputSlice;
+				OutputSlice.Reserve(OutputAudioBuffers.Num());
+				for (const FAudioBufferWriteRef& OutputBuffer : OutputAudioBuffers)
+				{
+					OutputSlice.Add(OutputBuffer->GetOrCreateView().Slice(StartFrame, NumFramesToGenerate));
+				}
+
+				ProxyPlayer->RenderMultiChannelAudio(StartFrame, OutputSlice, SourceEvents);
 				bIsPlaying = !ProxyPlayer->IsFinished();
 			}
 
@@ -517,10 +521,12 @@ namespace Metasound
 			const int32 NumFramesToZero = EndFrame - StartFrame;
 			if (NumFramesToZero > 0)
 			{
-				Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToZero, ScratchOutputSlice);
-				for (TArrayView<float>& ChannelView : ScratchOutputSlice)
+				// Views taken fresh, and sliced straight to the subblock - no intermediate array is needed
+				// here at all, because nothing downstream wants them collected together.
+				for (const FAudioBufferWriteRef& OutputBuffer : OutputAudioBuffers)
 				{
-					FMemory::Memset(ChannelView.GetData(), 0, ChannelView.Num() * ChannelView.GetTypeSize());
+					const TArrayView<float> ChannelSlice = OutputBuffer->GetOrCreateView().Slice(StartFrame, NumFramesToZero);
+					FMemory::Memset(ChannelSlice.GetData(), 0, ChannelSlice.Num() * sizeof(float));
 				}
 			}
 		}
@@ -595,10 +601,6 @@ namespace Metasound
 		bool bDidWaveRenderThisBlock = false;
 		FWaveAsset CurrentWaveAsset;
 		TUniquePtr<FSoundWaveProxyPlayer> ProxyPlayer;
-		Audio::FMultichannelBufferView MultiChannelOutputView;
-		// Reused per-subblock slice of MultiChannelOutputView, sized to the channel count in the constructor so
-		// RenderFrameRange/ZeroFrameRange never heap-allocate a view array per audio block.
-		Audio::FMultichannelBufferView ScratchOutputSlice;
 	};
 
 	class FWavePlayerOperatorFactory : public IOperatorFactory

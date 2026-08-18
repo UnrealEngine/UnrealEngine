@@ -140,14 +140,14 @@ namespace Metasound
 	{
 		float CurrentPanningAmount = FMath::Clamp(*PanningAmount, -1.0f, 1.0f);
 
-		const float* InputBufferPtr = AudioInput->GetData();
+		const float* InputBufferPtr = AudioInput->GetView().GetData();
 		int32 InputSampleCount = AudioInput->Num();
-		float* OutputLeftBufferPtr = AudioLeftOutput->GetData();
-		float* OutputRightBufferPtr = AudioRightOutput->GetData();
+		float* OutputLeftBufferPtr = AudioLeftOutput->GetOrCreateView().GetData();
+		float* OutputRightBufferPtr = AudioRightOutput->GetOrCreateView().GetData();
 
-		TArrayView<const float> InputBufferView(AudioInput->GetData(), InputSampleCount);
-		TArrayView<float> OutputLeftBufferView(AudioLeftOutput->GetData(), InputSampleCount);
-		TArrayView<float> OutputRightBufferView(AudioRightOutput->GetData(), InputSampleCount);
+		TArrayView<const float> InputBufferView(AudioInput->GetView().GetData(), InputSampleCount);
+		TArrayView<float> OutputLeftBufferView(AudioLeftOutput->GetOrCreateView().GetData(), InputSampleCount);
+		TArrayView<float> OutputRightBufferView(AudioRightOutput->GetOrCreateView().GetData(), InputSampleCount);
 
 		if (FMath::IsNearlyEqual(PrevPanningAmount, CurrentPanningAmount))
 		{

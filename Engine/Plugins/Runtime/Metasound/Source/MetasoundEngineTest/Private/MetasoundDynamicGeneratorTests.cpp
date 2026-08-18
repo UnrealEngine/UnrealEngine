@@ -142,7 +142,8 @@ namespace Metasound::Test::Generator::Dynamic
 
 		void Execute()
 		{
-			Generator.OnGenerateAudio(RenderBuffer.GetData(), RenderBuffer.Num());
+			const TArrayView<float> RenderBufferView = RenderBuffer.GetOrCreateView();
+			Generator.OnGenerateAudio(RenderBufferView.GetData(), RenderBufferView.Num());
 		}
 
 		const FOperatorSettings OperatorSettings;

@@ -193,14 +193,15 @@ namespace Metasound
 				if (PhaseModReadRef.IsSet())
 				{
 					const FAudioBuffer& Buffer = *(*PhaseModReadRef);
-					PhaseMod = { Buffer.GetData(), Buffer.Num() };
+					const TArrayView<const float> BufferView = Buffer.GetView();
+					PhaseMod = { BufferView.GetData(), BufferView.Num() };
 				}
 
 				// Limit wrap operations running off toward infinity while allowing sampler to play in reverse
 				Sampler.SetFreq(FMath::Clamp(*FreqReadRef, -20000.f, 20000.f) * BlockPeriod);
 
 				const FWaveTable& InputTable = *WaveTableReadRef;
-				Sampler.Process(InputTable.GetView(), { }, PhaseMod, SyncBufferView, OutBuffer);
+				Sampler.Process(InputTable.GetView(), { }, PhaseMod, SyncBufferView, OutBuffer.GetOrCreateView());
 			}
 		}
 

@@ -298,7 +298,7 @@ namespace Metasound
 			const float* AudioInputBufferPtrs[NumChannels];
 			for (uint32 ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
 			{
-				AudioInputBufferPtrs[ChannelIndex] = AudioInputs[ChannelIndex]->GetData();
+				AudioInputBufferPtrs[ChannelIndex] = AudioInputs[ChannelIndex]->GetView().GetData();
 			}
 			float* InterleavedBufferPtr = InterleavedBuffer.GetData();
 

@@ -192,7 +192,8 @@ namespace Metasound
 		}
 
 		// Process the audio through the envelope follower
-		EnvelopeFollower.ProcessAudio(AudioInput->GetData(), AudioInput->Num(), EnvelopeAudioOutput->GetData());
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		EnvelopeFollower.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), EnvelopeAudioOutput->GetOrCreateView().GetData());
 		if (const float* MaxElement = Algo::MaxElement(EnvelopeFollower.GetEnvelopeValues()))
 		{
 			*EnvelopeFloatOutput = *MaxElement;

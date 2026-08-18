@@ -309,11 +309,11 @@ namespace Metasound
 
 				MultiBandBuffers[ChannelIndex].SetSamples(NumFrames);
 
-				Filters[ChannelIndex].ProcessAudioBuffer(AudioInputs[ChannelIndex]->GetData(), MultiBandBuffers[ChannelIndex], NumFrames);
+				Filters[ChannelIndex].ProcessAudioBuffer(AudioInputs[ChannelIndex]->GetView().GetData(), MultiBandBuffers[ChannelIndex], NumFrames);
 
 				for (int32 BandIndex = 0; BandIndex < NumBands; BandIndex++)
 				{
-					FMemory::Memcpy(AudioOutputs[BandIndex * NumChannels + ChannelIndex]->GetData(), MultiBandBuffers[ChannelIndex][BandIndex], NumFrames * sizeof(float));
+					FMemory::Memcpy(AudioOutputs[BandIndex * NumChannels + ChannelIndex]->GetOrCreateView().GetData(), MultiBandBuffers[ChannelIndex][BandIndex], NumFrames * sizeof(float));
 				}
 			}
 		}

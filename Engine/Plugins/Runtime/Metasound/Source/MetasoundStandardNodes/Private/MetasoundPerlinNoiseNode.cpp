@@ -277,7 +277,7 @@ namespace Metasound
 		void GenerateTimeArray()
 		{
 			// Not integrating here, for fear of discontinuities with floating point error
-			float* TimePtr = TimeBuffer.GetData();
+			float* TimePtr = TimeBuffer.GetOrCreateView().GetData();
 			const float SampleRateReciprocal = 1.f / SampleRate;
 			const int32 StopTime = NumFramesElapsed + NumFramesPerBlock;
 			for (int32 i = NumFramesElapsed; i < StopTime; ++i)
@@ -288,8 +288,11 @@ namespace Metasound
 
 		void GenerateScaledOutput()
 		{
-			float* ScaledPtr = OutputScaled->GetData();
-			const float* NormalizedPtr = OutputNormalized->GetData();
+			const TArrayView<float> ScaledView = OutputScaled->GetOrCreateView();
+			const TArrayView<const float> NormalizedView = OutputNormalized->GetView();
+
+			float* ScaledPtr = ScaledView.GetData();
+			const float* NormalizedPtr = NormalizedView.GetData();
 			const FVector2f MinMax{ *Pins.MinValue, *Pins.MaxValue };
 			const FVector2f NormRange{ -1.0f, 1.0f };
 
@@ -318,10 +321,10 @@ namespace Metasound
 			int32 OctavesClamped = FMath::Clamp(*Pins.Octaves,1,MaxOctaves);
 
 			Audio::PerlinValueNoise1DBuffer(
-				*XBuffer,
+				XBuffer->GetView(),
 				Pins.Offset, 
 				OctavesClamped, 
-				*OutputNormalized
+				OutputNormalized->GetOrCreateView()
 			);
 			
 			GenerateScaledOutput();

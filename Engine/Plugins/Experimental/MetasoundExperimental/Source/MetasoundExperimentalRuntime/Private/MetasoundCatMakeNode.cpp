@@ -193,10 +193,12 @@ namespace Metasound
 			// Copy each input channel into the CAT.
 			for (int32 Index = 0; Index < InputAudioVertices.Num(); Index++)
 			{
-				const FAudioBuffer& Src = *InputAudioVertices[Index]; 
+				const TArrayView<const float> Src = InputAudioVertices[Index]->GetView();
 				TArrayView<float> Dst = OutputCat->GetChannel(Index);
-				checkSlow(Src.Num() == Dst.Num());
-				FMemory::Memcpy(Dst.GetData(), Src.GetData(), Dst.Num() * sizeof(float));
+				// Length comes from the source so an absent source can never over-read. Equality rather than
+				// <= on purpose: a short source would leave the tail of Dst holding the previous block.
+				check(Src.Num() == Dst.Num());
+				FMemory::Memcpy(Dst.GetData(), Src.GetData(), Src.Num() * sizeof(float));
 
 				// REWRITE ME TO BE REFERENCE FORWARD.
 			}

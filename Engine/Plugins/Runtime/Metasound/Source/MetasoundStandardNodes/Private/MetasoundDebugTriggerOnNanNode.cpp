@@ -89,7 +89,7 @@ namespace Metasound
 		const bool bShouldTriggerOnce = *bTriggerOnce;
 		TriggerOutput->AdvanceBlock();
 
-		const float* AudioPtr = AudioInput->GetData();
+		const float* AudioPtr = AudioInput->GetView().GetData();
 		const int32 NumSamples = AudioInput->Num();
 
 		for(int32 i = 0; i < NumSamples; ++i)

@@ -104,9 +104,9 @@ namespace Metasound
 		{
 			static void GetMax(const FAudioBuffer& InA, const FAudioBuffer& InB, FAudioBuffer& OutMax)
 			{
-				float* OutMaxBufferPtr = OutMax.GetData();
-				const float* APtr = InA.GetData();
-				const float* BPtr = InB.GetData();
+				float* OutMaxBufferPtr = OutMax.GetOrCreateView().GetData();
+				const float* APtr = InA.GetView().GetData();
+				const float* BPtr = InB.GetView().GetData();
 				int32 NumSamples = InA.Num();
 				for (int32 i = 0; i < NumSamples; ++i)
 				{

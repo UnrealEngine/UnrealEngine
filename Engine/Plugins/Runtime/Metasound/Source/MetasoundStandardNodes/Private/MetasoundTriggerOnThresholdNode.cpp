@@ -125,7 +125,7 @@ namespace Metasound
 		template <typename PREDICATE>
 		static void Generate(const PREDICATE& ValueTester, const FAudioBuffer& Input, const float& Threshold, float& LastSample, FTriggerWriteRef& Out)
 		{
-			const float* InputBuffer = Input.GetData();
+			const float* InputBuffer = Input.GetView().GetData();
 			const int32 NumFrames = Input.Num();
 
 			float Previous = LastSample;
@@ -149,7 +149,7 @@ namespace Metasound
 
 		static void GenerateAbs(const FAudioBuffer& Input, const float& Threshold, bool& bTriggered, FTriggerWriteRef& Out)
 		{
-			const float* InputBuffer = Input.GetData();
+			const float* InputBuffer = Input.GetView().GetData();
 			const int32 NumFrames = Input.Num();
 			const float ThresholdSqr = Threshold * Threshold;
 

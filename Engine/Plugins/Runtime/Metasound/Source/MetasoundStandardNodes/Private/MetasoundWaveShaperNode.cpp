@@ -114,9 +114,9 @@ namespace Metasound
 
 	void FWaveShaperOperator::Execute()
 	{
-		const float* InputAudio = AudioInput->GetData();
+		const float* InputAudio = AudioInput->GetView().GetData();
 
-		float* OutputAudio = AudioOutput->GetData();
+		float* OutputAudio = AudioOutput->GetOrCreateView().GetData();
 		int32 NumFrames = AudioInput->Num();
 
 		WaveShaper.SetAmount(*Amount);

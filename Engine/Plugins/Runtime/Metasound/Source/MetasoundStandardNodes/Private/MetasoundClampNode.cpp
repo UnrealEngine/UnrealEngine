@@ -115,10 +115,10 @@ namespace Metasound
 		{
 			static void GetClamped(const FAudioBuffer& InValue, const FAudioBuffer& InMin, const FAudioBuffer& InMax, FAudioBuffer& OutClamped)
 			{
-				float* OutClampedBufferPtr = OutClamped.GetData();
-				const float* InBufferPtr = InValue.GetData();
-				const float* MinBufferPtr = InMin.GetData();
-				const float* MaxBufferPtr = InMax.GetData();
+				float* OutClampedBufferPtr = OutClamped.GetOrCreateView().GetData();
+				const float* InBufferPtr = InValue.GetView().GetData();
+				const float* MinBufferPtr = InMin.GetView().GetData();
+				const float* MaxBufferPtr = InMax.GetView().GetData();
 				int32 NumSamples = InValue.Num();
 				for (int32 i = 0; i < NumSamples; ++i)
 				{

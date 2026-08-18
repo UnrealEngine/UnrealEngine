@@ -336,7 +336,7 @@ namespace Metasound
 			// render audio (while loop handles looping audio)
 			while (CurrAudioFrame != NextAudioFrame)
 			{
-				GrainDelayProcessor.SynthesizeAudio(CurrAudioFrame, NextAudioFrame, AudioInput->GetData(), AudioOutput->GetData());
+				GrainDelayProcessor.SynthesizeAudio(CurrAudioFrame, NextAudioFrame, AudioInput->GetView().GetData(), AudioOutput->GetOrCreateView().GetData());
 				
 				CurrAudioFrame = NextAudioFrame;
 			}

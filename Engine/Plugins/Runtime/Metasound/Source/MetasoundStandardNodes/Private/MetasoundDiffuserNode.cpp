@@ -145,7 +145,7 @@ namespace Metasound
 		{
 			const int32 NumSamples = AudioInput->Num();
 
-			FMemory::Memcpy(AudioOutput->GetData(), AudioInput->GetData(), NumSamples * sizeof(float));
+			FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), AudioInput->GetView().GetData(), NumSamples * sizeof(float));
 
 			const float FeedbackClamped = FMath::Clamp(*Feedback, 0.0f, 1.0f - KINDA_SMALL_NUMBER);
 

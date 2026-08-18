@@ -263,7 +263,7 @@ namespace Metasound
 				int32 EndAttackFrame = StartFrame;
 				int32 EndDecayFrame = StartFrame;
 
-				float* OutEnvPtr = OutEnvelopeValue.GetData();
+				float* OutEnvPtr = OutEnvelopeValue.GetOrCreateView().GetData();
 				int32 AttackSamplesLeft = InState.AttackSampleCount - InState.CurrentSampleIndex;
 
 				// We are in attack

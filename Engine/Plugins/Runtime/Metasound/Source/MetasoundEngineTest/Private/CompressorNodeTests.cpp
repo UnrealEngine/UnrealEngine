@@ -54,15 +54,16 @@ namespace Metasound::Test::Nodes::Compressor
 		Generator->SetInputValue("Bypass", true);
 
 		//generate a block
-		Generator->OnGenerateAudio(TestBufferBypassed.GetData(), TestBufferBypassed.Num());
+		const TArrayView<float> TestBufferBypassedView = TestBufferBypassed.GetOrCreateView();
+		Generator->OnGenerateAudio(TestBufferBypassedView.GetData(), TestBufferBypassedView.Num());
 
 		//check results
 		{
-			UTEST_EQUAL ("Output Envelope outputs 0 if bypassed", (*OutputEnvelope)->GetData()[0], 0.0f);
+			UTEST_EQUAL ("Output Envelope outputs 0 if bypassed", (*OutputEnvelope)->GetView().GetData()[0], 0.0f);
 			bool HadNonZeroEnvelope = false;
 			for (int32 i = 0; i < BlockSize; ++i)
 			{
-				const float Value = (*OutputEnvelope)->GetData()[i];
+				const float Value = (*OutputEnvelope)->GetView().GetData()[i];
 				if (Value != 0.0f)
 				{
 					HadNonZeroEnvelope = true;
@@ -77,18 +78,22 @@ namespace Metasound::Test::Nodes::Compressor
 
 		//generate a few blocks
 		constexpr int32 NumBlocksToRender = 4;
+		// Safe to hoist out of the render loop, unlike a graph buffer: this is the test's own scratch that the
+		// generator writes into by pointer, so nothing reallocates it between blocks.
+		const TArrayView<float> TestBufferWithCompressionView = TestBufferWithCompression.GetOrCreateView();
 		for (int32 i = 0; i < NumBlocksToRender; ++i)
 		{
-			Generator->OnGenerateAudio(TestBufferWithCompression.GetData(), TestBufferWithCompression.Num());
+			Generator->OnGenerateAudio(TestBufferWithCompressionView.GetData(), TestBufferWithCompressionView.Num());
 		}
 
 		//check results
 		{
-			UTEST_TRUE("Output Envelope should have non-zero values if enabled", (*OutputEnvelope)->GetData()[0] != 0.0f);
+			const TArrayView<const float> EnvelopeView = (*OutputEnvelope)->GetView();
+			UTEST_TRUE("Output Envelope should have non-zero values if enabled", EnvelopeView[0] != 0.0f);
 			bool HadNonZeroEnvelope = true;
 			for (int32 i = 0; i < BlockSize; ++i)
 			{
-				const float Value = (*OutputEnvelope)->GetData()[i];
+				const float Value = EnvelopeView[i];
 				if (Value == 0.0f)
 				{
 					HadNonZeroEnvelope = false;
@@ -103,8 +108,8 @@ namespace Metasound::Test::Nodes::Compressor
 			bool BuffersContainDifferentOutputs = false;
 			for (int32 i = 0; i < BlockSize; ++i)
 			{
-				const float ByPassedValue = TestBufferBypassed.GetData()[i];
-				const float CompressedValue = TestBufferWithCompression.GetData()[i];
+				const float ByPassedValue = TestBufferBypassed.GetOrCreateView().GetData()[i];
+				const float CompressedValue = TestBufferWithCompression.GetOrCreateView().GetData()[i];
 				if (ByPassedValue != CompressedValue)
 				{
 					BuffersContainDifferentOutputs = true;

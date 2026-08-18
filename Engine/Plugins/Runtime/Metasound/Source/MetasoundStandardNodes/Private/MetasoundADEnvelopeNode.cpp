@@ -162,7 +162,7 @@ namespace Metasound
 					return;
 				}
 
-				float* OutEnvPtr = OutEnvelopeValue.GetData();
+				float* OutEnvPtr = OutEnvelopeValue.GetOrCreateView().GetData();
 				for (int32 i = StartFrame; i < EndFrame; ++i)
 				{
 					// We are in attack

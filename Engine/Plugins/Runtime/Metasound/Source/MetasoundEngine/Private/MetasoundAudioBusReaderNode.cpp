@@ -222,7 +222,7 @@ namespace Metasound
 			{
 				for (uint32 ChannelIndex = 0; ChannelIndex < MinChannels; ++ChannelIndex)
 				{
-					float* RESTRICT AudioOutputBufferPtr = AudioOutputs[ChannelIndex]->GetData();
+					float* RESTRICT AudioOutputBufferPtr = AudioOutputs[ChannelIndex]->GetOrCreateView().GetData();
 					for (int32 FrameIndex = 0; FrameIndex < FramesPopped; ++FrameIndex)
 					{
 						const int32 InterleavedIdx = FrameIndex * AudioBusChannels + (int32)ChannelIndex;
@@ -246,7 +246,7 @@ namespace Metasound
 					const int32 NumFramesToZero = FramesToPop - FramesPopped;
 					for (uint32 ChannelIndex = 0; ChannelIndex < MinChannels; ++ChannelIndex)
 					{
-						float* RESTRICT AudioOutputBufferPtr = AudioOutputs[ChannelIndex]->GetData();
+						float* RESTRICT AudioOutputBufferPtr = AudioOutputs[ChannelIndex]->GetOrCreateView().GetData();
 						TArrayView<float> FadeView(AudioOutputBufferPtr, FramesPopped);
 						Audio::ArrayFade(FadeView, 1.0f, 0.0f);
 

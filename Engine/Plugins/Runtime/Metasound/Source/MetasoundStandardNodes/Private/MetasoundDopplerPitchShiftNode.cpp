@@ -84,7 +84,8 @@ namespace Metasound
 	{
 		DelayPitchShifter.SetDelayLength(*DelayLength);
 		DelayPitchShifter.SetPitchShift(*PitchShift);
-		DelayPitchShifter.ProcessAudio(DelayBuffer, AudioInput->GetData(), AudioInput->Num(), AudioOutput->GetData());
+		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		DelayPitchShifter.ProcessAudio(DelayBuffer, AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 	}
 
 	const FVertexInterface& FDopplerPitchShiftOperator::GetVertexInterface()

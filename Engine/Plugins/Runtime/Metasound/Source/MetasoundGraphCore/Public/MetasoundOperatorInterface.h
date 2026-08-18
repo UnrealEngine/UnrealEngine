@@ -77,27 +77,27 @@ namespace Metasound
 		 * Note: The virtual function IOPerator::BindInputs(...) will be made a
 		 * pure virtual when IOperator::GetInputs() is removed at or after release 5.5
 		 *
-		 * Note: Binding an data reference may update the which underlying object 
-		 * the reference points to. Any operator which caches pointers or values 
-		 * from data references must update their cached pointers in the call to 
-		 * BindInputs(...).  Operators which do not cache the underlying pointer 
-		 * of a data reference do not need to update anything after BindInputs(...)
+		 * Note: Binding a data reference may update which underlying object the
+		 * reference points to, so anything cached from a data reference must be
+		 * refreshed here. Do not cache audio buffer views or pointers at all - take
+		 * them fresh in Execute(), which leaves nothing to refresh. See FAudioBuffer.
 		 *
 		 * Example:
 		 * 	FMyOperator::FMyOperator(TDataReadReference<float> InGain, TDataReadReference<FAudioBuffer> InAudioBuffer)
 		 * 	: Gain(InGain)
 		 * 	, AudioBuffer(InAudioBuffer)
 		 * 	{
-		 * 		MyBufferPtr = AudioBuffer->GetData();		
 		 * 	}
 		 *
 		 * 	void FMyOperator::BindInputs(FInputVertexInterfaceData& InVertexData)
 		 * 	{
 		 * 		InVertexData.BindReadVertex("Gain", Gain);
 		 * 		InVertexData.BindReadVertex("Audio", AudioBuffer);
+		 * 	}
 		 *
-		 * 		// Update MyBufferPtr in case AudioBuffer references a new FAudioBuffer.
-		 * 		MyBufferPtr = AudioBuffer->GetData();
+		 * 	void FMyOperator::Execute()
+		 * 	{
+		 * 		const TArrayView<const float> Audio = AudioBuffer->GetView();
 		 * 	}
 		 */
 		virtual void METASOUNDGRAPHCORE_API BindInputs(FInputVertexInterfaceData& InVertexData);
@@ -111,27 +111,27 @@ namespace Metasound
 		 * Note: The virtual function IOPerator::BindOutputs(...) will be made a
 		 * pure virtual when IOperator::GetOutputs() is removed at or after release 5.5
 		 *
-		 * Note: Binding an data reference may update the which underlying object 
-		 * the reference points to. Any operator which caches pointers or values 
-		 * from data references must update their cached pointers in the call to 
-		 * BindOutputs(...).  Operators which do not cache the underlying pointer 
-		 * of a data reference do not need to update anything after BindOutputs(...)
+		 * Note: Binding a data reference may update which underlying object the
+		 * reference points to, so anything cached from a data reference must be
+		 * refreshed here. Do not cache audio buffer views or pointers at all - take
+		 * them fresh in Execute(), which leaves nothing to refresh. See FAudioBuffer.
 		 *
 		 * Example:
 		 * 	FMyOperator::FMyOperator(TDataWriteReference<float> InGain, TDataWriteReference<FAudioBuffer> InAudioBuffer)
 		 * 	: Gain(InGain)
 		 * 	, AudioBuffer(InAudioBuffer)
 		 * 	{
-		 * 		MyBufferPtr = AudioBuffer->GetData();		
 		 * 	}
 		 *
 		 * 	void FMyOperator::BindOutputs(FOutputVertexInterfaceData& InVertexData)
 		 * 	{
-		 * 		InVertexData.BindReadVertex("Gain", Gain);
-		 * 		InVertexData.BindReadVertex("Audio", AudioBuffer);
+		 * 		InVertexData.BindWriteVertex("Gain", Gain);
+		 * 		InVertexData.BindWriteVertex("Audio", AudioBuffer);
+		 * 	}
 		 *
-		 * 		// Update MyBufferPtr in case AudioBuffer references a new FAudioBuffer.
-		 * 		MyBufferPtr = AudioBuffer->GetData();
+		 * 	void FMyOperator::Execute()
+		 * 	{
+		 * 		const TArrayView<float> Audio = AudioBuffer->GetOrCreateView();
 		 * 	}
 		 */
 		virtual void METASOUNDGRAPHCORE_API BindOutputs(FOutputVertexInterfaceData& InVertexData);

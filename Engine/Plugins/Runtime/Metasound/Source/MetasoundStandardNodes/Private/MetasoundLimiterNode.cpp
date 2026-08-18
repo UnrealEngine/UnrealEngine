@@ -223,7 +223,8 @@ namespace Metasound
 				PrevKneeMode = *KneeModeInput;
 			}
 
-			Limiter.ProcessAudio(AudioInput->GetData(), AudioInput->Num(), AudioOutput->GetData());
+			const TArrayView<const float> AudioInputView = AudioInput->GetView();
+			Limiter.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 		}
 
 	private:
