@@ -20,36 +20,36 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VerseMatcher::AttributeTests", "[VerseMatche
 	uLang::SBuildResults Result = ParseVerseOneFileHelper(MatchAttrTestsVerseScript, Program);
 	REQUIRE_FALSE(Result.HasFailure());
 
-	auto TestModuleDef = AstMatcher<CExprModuleDefinition, EAstNodeType::Definition_Module>(HasModuleName("TestModule")).First(*Program->_AstProject);
+	auto TestModuleDef = TAstMatcher<CExprModuleDefinition, EAstNodeType::Definition_Module>(HasModuleName("TestModule")).First(*Program->_AstProject);
 	REQUIRE(TestModuleDef);
 
 	CExprClassDefinition* AttributeClass =
-		AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("my_class_attrib")).
+		TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("my_class_attrib")).
 		First(*Program->_AstProject);
 	REQUIRE(AttributeClass);
 
 	CExprClassDefinition* UnusedAttributeClass =
-		AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("unused_attrib")).
+		TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("unused_attrib")).
 		First(*Program->_AstProject);
 	REQUIRE(UnusedAttributeClass);
 
-	uLang::TArray<CExprClassDefinition*> ClassList = AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>().GetList(
+	uLang::TArray<CExprClassDefinition*> ClassList = TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>().GetList(
 		*TestModuleDef);
 	CHECK(ClassList.Num() == 2);
 	CHECK(ClassList.FindByPredicate([](const CExprClassDefinition* ClassDefinition)-> bool{ return ClassDefinition->_Class.GetName().AsString() == "no_attr_class"; }));
 	CHECK(ClassList.FindByPredicate([](const CExprClassDefinition* ClassDefinition)-> bool{ return ClassDefinition->_Class.GetName().AsString() == "with_attr_class"; }));
 
-	uLang::TArray<CExprClassDefinition*> ClassList_WithAnyAttribute = AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasAttrib()).GetList(
+	uLang::TArray<CExprClassDefinition*> ClassList_WithAnyAttribute = TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasAttrib()).GetList(
 		*TestModuleDef);
 	CHECK(ClassList_WithAnyAttribute.Num() == 1);
 	CHECK(ClassList_WithAnyAttribute.FindByPredicate([](const CExprClassDefinition* ClassDefinition)-> bool{ return ClassDefinition->_Class.GetName().AsString() == "with_attr_class"; }));
 	
-	uLang::TArray<CExprClassDefinition*> ClassList_WithMyAttribute = AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasAttrib(&AttributeClass->_Class)).GetList(
+	uLang::TArray<CExprClassDefinition*> ClassList_WithMyAttribute = TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasAttrib(&AttributeClass->_Class)).GetList(
 		*TestModuleDef);
 	CHECK(ClassList_WithMyAttribute.Num() == 1);
 	CHECK(ClassList_WithMyAttribute.FindByPredicate([](const CExprClassDefinition* ClassDefinition)-> bool{ return ClassDefinition->_Class.GetName().AsString() == "with_attr_class"; }));
 
-	uLang::TArray<CExprClassDefinition*> ClassList_WithUnusedAttribute = AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasAttrib(&UnusedAttributeClass->_Class)).GetList(
+	uLang::TArray<CExprClassDefinition*> ClassList_WithUnusedAttribute = TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasAttrib(&UnusedAttributeClass->_Class)).GetList(
 		*TestModuleDef);
 	CHECK(ClassList_WithUnusedAttribute.IsEmpty());
 }

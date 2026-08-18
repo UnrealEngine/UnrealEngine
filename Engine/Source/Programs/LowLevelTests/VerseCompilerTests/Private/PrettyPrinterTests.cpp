@@ -19,7 +19,7 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VstPrettyPrintTest", "")
 	uLang::SBuildResults Result = ParseVerseOneFileHelper(LocusTestsVerseScript, OrigProgram);
 	REQUIRE_FALSE(Result.HasFailure());
 
-	CAstPackage* CurrentPackage = AstMatcher<CAstPackage, EAstNodeType::Context_Package>(PackageHasVersePath(PackageVersePath)).First(
+	CAstPackage* CurrentPackage = TAstMatcher<CAstPackage, EAstNodeType::Context_Package>(PackageHasVersePath(PackageVersePath)).First(
 		*OrigProgram->_AstProject);
 	Verse::CUTF8String PrintedNode = Verse::PrettyPrintVst(
 		Verse::Vst::TNodeRef<Verse::Vst::Node>::MakeSharedFromThis(CurrentPackage->GetMappedVstNode()));
@@ -31,20 +31,20 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VstPrettyPrintTest", "")
 	
 	
 	CExprClassDefinition* AttributeClass =
-		AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("my_class_attrib")).
+		TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("my_class_attrib")).
 		First(*PrintProgram->_AstProject);
 	REQUIRE(AttributeClass);
 
 	
 	CExprClassDefinition* PrintBaseClassDefinition =
-		AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("base_class")).
+		TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("base_class")).
 		First(*PrintProgram->_AstProject);
 	REQUIRE(PrintBaseClassDefinition);
 	
 	CHECK(PrintBaseClassDefinition->_Class.GetName().AsString() == "base_class");
 
 	CExprClassDefinition* PrintDerivedClassDefinition =
-		AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("derived_class_2")).
+		TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("derived_class_2")).
 		First(*PrintProgram->_AstProject);
 	REQUIRE(PrintDerivedClassDefinition);
 	

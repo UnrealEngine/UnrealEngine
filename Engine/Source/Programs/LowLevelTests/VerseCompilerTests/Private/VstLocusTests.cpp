@@ -19,20 +19,20 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VstLocusTest", "")
 	uLang::SBuildResults Result = ParseVerseOneFileHelper(LocusTestsVerseScript, Program);
 	REQUIRE_FALSE(Result.HasFailure());
 
-	CExprModuleDefinition* TestModuleDef = AstMatcher<CExprModuleDefinition, EAstNodeType::Definition_Module>(HasModuleName("BaseModule")).First(
+	CExprModuleDefinition* TestModuleDef = TAstMatcher<CExprModuleDefinition, EAstNodeType::Definition_Module>(HasModuleName("BaseModule")).First(
 		*Program->_AstProject);
 	REQUIRE(TestModuleDef);
 	CHECK(TestModuleDef->GetMappedVstNode()->Whence() ==  Verse::SLocus{3, 22, 20, 0});
 
 	CExprClassDefinition* AttributeClass =
-		AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("my_class_attrib")).
+		TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("my_class_attrib")).
 		First(*Program->_AstProject);
 	REQUIRE(AttributeClass);
 	CHECK(AttributeClass->GetMappedVstNode()->Whence() ==  Verse::SLocus{6, 23, 7, 0});
 	
 	
-	auto [FirstDerivedClassDefinition, FirstDerivedClassDeclaration] = AstMatcher<CExprDefinition, EAstNodeType::Definition>().
-	Then(AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("derived_class_1"))).
+	auto [FirstDerivedClassDefinition, FirstDerivedClassDeclaration] = TAstMatcher<CExprDefinition, EAstNodeType::Definition>().
+	Then(TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("derived_class_1"))).
 	First2(*Program->_AstProject);
 	REQUIRE(FirstDerivedClassDefinition);
 	REQUIRE(FirstDerivedClassDeclaration);
@@ -40,8 +40,8 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VstLocusTest", "")
 	CHECK(FirstDerivedClassDeclaration->GetMappedVstNode()->Whence() ==  Verse::SLocus{12, 23, 14, 0});
 
 
-	auto [SecondDerivedClassDefinition, SecondDerivedClassDeclaration] = AstMatcher<CExprDefinition, EAstNodeType::Definition>().
-	Then(AstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("derived_class_2"))).
+	auto [SecondDerivedClassDefinition, SecondDerivedClassDeclaration] = TAstMatcher<CExprDefinition, EAstNodeType::Definition>().
+	Then(TAstMatcher<CExprClassDefinition, EAstNodeType::Definition_Class>(ClassHasName("derived_class_2"))).
 	First2(*Program->_AstProject);
 	REQUIRE(SecondDerivedClassDefinition);
 	REQUIRE(SecondDerivedClassDeclaration);
