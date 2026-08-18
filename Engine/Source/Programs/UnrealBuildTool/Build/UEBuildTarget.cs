@@ -2409,24 +2409,32 @@ namespace UnrealBuildTool
 
 				List<Tuple<UEBuildModule, UEBuildModule>> Dependencies = new List<Tuple<UEBuildModule, UEBuildModule>>();
 
-				// Gather information about all dependencies between primary modules (binaries).
-				foreach (KeyValuePair<UEBuildModule, UEBuildBinary> ModuleInfo in PrimaryModules)
+				// Gather information about all dependencies between primary modules (binaries). Where several modules share a binary,
+				// every one of them contributes its dependencies to the binary's primary module.
+				foreach (UEBuildBinary Binary in Binaries.Where(x => x.Type == UEBuildBinaryType.DynamicLinkLibrary))
 				{
-					// Combine Private and Public dependencies and add a graph edge for each that is a primary module of some binary
-					// i.e. we care only about dependencies between primary modules.
-					// We remove Circular dependencies because we need to have a directed acyclic graph to be able to sort it.
-					// The convention seems to be that if we have
-					//     A -> B and B -> A (Circular: B)
-					// B -> A is considered secondary i.e. less important and we choose to remove this one.
-					(ModuleInfo.Key.PrivateDependencyModules ?? new List<UEBuildModule>())
-						.Union(ModuleInfo.Key.PublicDependencyModules ?? new List<UEBuildModule>())
-						.Where(x => PrimaryModules.ContainsKey(x) && !ModuleInfo.Key.Rules.CircularlyReferencedDependentModules.Contains(x.Name))
-						.ToList()
-						.ForEach(x => Dependencies.Add(new Tuple<UEBuildModule, UEBuildModule>(x, ModuleInfo.Key)));
+					UEBuildModule PrimaryModule = Binary.PrimaryModule;
+					foreach (UEBuildModule Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+					{
+						// Combine Private and Public dependencies and add a graph edge for each that resolves to a primary module of
+						// another binary i.e. we care only about dependencies between binaries.
+						// We remove Circular dependencies because we need to have a directed acyclic graph to be able to sort it.
+						// The convention seems to be that if we have
+						//     A -> B and B -> A (Circular: B)
+						// B -> A is considered secondary i.e. less important and we choose to remove this one.
+						// The circular list names the declared dependency, so it has to be tested before mapping to the owning binary.
+						(Module.PrivateDependencyModules ?? [])
+							.Union(Module.PublicDependencyModules ?? [])
+							.Where(x => !Module.Rules.CircularlyReferencedDependentModules.Contains(x.Name))
+							.Select(x => (x.Binary != null && x.Binary.Type == UEBuildBinaryType.DynamicLinkLibrary) ? (UEBuildModule)x.Binary.PrimaryModule : x)
+							.Where(x => x != PrimaryModule && PrimaryModules.ContainsKey(x))
+							.ToList()
+							.ForEach(x => Dependencies.Add(new Tuple<UEBuildModule, UEBuildModule>(x, PrimaryModule)));
+					}
 				}
 
 				// Sort the dependencies to generate a sequence of libraries to load respecting all the given dependencies.
-				TopologicalSorter<UEBuildModule> Sorter = new TopologicalSorter<UEBuildModule>(Dependencies);
+				TopologicalSorter<UEBuildModule> Sorter = new TopologicalSorter<UEBuildModule>(Dependencies.Distinct().ToList());
 				Sorter.CycleHandling = TopologicalSorter<UEBuildModule>.CycleMode.BreakWithInfo;
 				Sorter.Logger = Logger;
 				Sorter.NodeToString = Module => Module.Name;
@@ -4054,56 +4062,61 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Picks the single module in a binary that emits the PerModuleInline file, preferring one that supplies its own
+		/// PER_MODULE_INLINE_FILE over Core's default.
+		/// </summary>
+		/// <param name="binary">The binary to pick a module for</param>
+		private static void SetPerModuleInline(UEBuildBinary binary)
+		{
+			binary.PrimaryModule.bCreatePerModuleFile = false;
+
+			Queue<(UEBuildModule Module, UEBuildModule Source)> queue = new();
+			HashSet<UEBuildModule> visited = new();
+
+			// Queue up primary module and all direct dependencies
+			queue.Enqueue((binary.PrimaryModule, binary.PrimaryModule));
+			foreach (UEBuildModule m in binary.Modules)
+			{
+				if (visited.Add(m))
+				{
+					queue.Enqueue((m, m));
+				}
+			}
+
+			// Search for non-engine PerModuleInlineFile..
+			while (queue.Count > 0)
+			{
+				(UEBuildModule Module, UEBuildModule Source) current = queue.Dequeue();
+				if (current.Module.RulesFile.IsUnderDirectory(Unreal.EngineDirectory))
+				{
+					continue;
+				}
+				if (current.Module.Rules.PublicDefinitions.Exists(x => x.StartsWith("PER_MODULE_INLINE_FILE", StringComparison.Ordinal)))
+				{
+					((UEBuildModuleCPP)current.Source).bCreatePerModuleFile = true;
+					return;
+				}
+
+				foreach (UEBuildModule? dep in current.Module.PublicDependencyModules!.Union(current.Module.PrivateDependencyModules!))
+				{
+					if (visited.Add(dep))
+					{
+						queue.Enqueue((dep, current.Source));
+					}
+				}
+			}
+
+			// No non-engine PerModuleInline files found, fall back to Core or primary module
+			UEBuildModuleCPP module = binary.Modules.OfType<UEBuildModuleCPP>().FirstOrDefault(x => x.Name == "Core") ?? binary.PrimaryModule;
+			module.bCreatePerModuleFile = true;
+		}
+
+		/// <summary>
 		/// Dynamically merge modules into libraries based on target settings
 		/// </summary>
 		/// <param name="Logger"></param>
 		protected void SetupMergeModules(ILogger Logger)
 		{
-			void SetPerModuleInline(UEBuildBinary binary)
-			{
-				binary.PrimaryModule.bCreatePerModuleFile = false;
-
-				Queue<(UEBuildModule Module, UEBuildModule Source)> queue = new();
-				HashSet<UEBuildModule> visited = new();
-
-				// Queue up primary module and all direct dependencies
-				queue.Enqueue((binary.PrimaryModule, binary.PrimaryModule));
-				foreach (UEBuildModule m in binary.Modules)
-				{
-					if (visited.Add(m))
-					{
-						queue.Enqueue((m, m));
-					}
-				}
-
-				// Search for non-engine PerModuleInlineFile.. 
-				while (queue.Count > 0)
-				{
-					(UEBuildModule Module, UEBuildModule Source) current = queue.Dequeue();
-					if (current.Module.RulesFile.IsUnderDirectory(Unreal.EngineDirectory))
-					{
-						continue;
-					}
-					if (current.Module.Rules.PublicDefinitions.Exists(x => x.StartsWith("PER_MODULE_INLINE_FILE", StringComparison.Ordinal)))
-					{
-						((UEBuildModuleCPP)current.Source).bCreatePerModuleFile = true;
-						return;
-					}
-
-					foreach (UEBuildModule? dep in current.Module.PublicDependencyModules!.Union(current.Module.PrivateDependencyModules!))
-					{
-						if (visited.Add(dep))
-						{
-							queue.Enqueue((dep, current.Source));
-						}
-					}
-				}
-
-				// No non-engine PerModuleInline files found, fall back to Core or primary module
-				UEBuildModuleCPP module = binary.Modules.OfType<UEBuildModuleCPP>().FirstOrDefault(x => x.Name == "Core") ?? binary.PrimaryModule;
-				module.bCreatePerModuleFile = true;
-			}
-
 			void MergeModulesToDLL(string name, IEnumerable<UEBuildModuleCPP> modules)
 			{
 				if (!modules.Any())
@@ -4552,6 +4565,147 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Links each plugin that sets MergeModules in its descriptor into a single binary, instead of one binary per module.
+		/// Unlike SetupMergeModules this never moves modules across plugin boundaries, so it needs no target configuration.
+		/// </summary>
+		/// <param name="Logger"></param>
+		private void SetupPluginModuleMerging(ILogger Logger)
+		{
+			List<UEBuildBinary> mergedBinaries = [];
+
+			foreach (UEBuildPlugin plugin in (BuildPlugins ?? []).Where(x => x.Descriptor.bMergeModules))
+			{
+				// Note there is no lower bound: a single module still gets the plugin-named binary, so the output layout
+				// doesn't depend on how many modules a plugin happens to build for this target.
+				if (plugin.Modules.Count == 0)
+				{
+					continue;
+				}
+
+				// Modules bound to the executable can't be relinked into a merged library. Precompiled modules can: the descriptor
+				// travels with the plugin, so prebuilt binaries were produced by this same merge and already match.
+				List<UEBuildModuleCPP> unmergableModules = plugin.Modules
+					.Where(x => x.Binary == null || x.Binary == Binaries[0] || x.Binary.Type != UEBuildBinaryType.DynamicLinkLibrary)
+					.ToList();
+				if (unmergableModules.Count > 0)
+				{
+					Logger.LogWarning("Plugin '{PluginName}' sets MergeModules but module(s) {ModuleNames} cannot be merged, so the plugin is left unmerged.",
+						plugin.Name, String.Join(", ", unmergableModules.Select(x => x.Name)));
+					continue;
+				}
+
+				UEBuildModuleCPP primaryModule = SelectPluginPrimaryModule(plugin);
+
+				IEnumerable<UEBuildModuleCPP> modulesInOtherSubFolders = plugin.Modules.Where(x => x.Rules.BinariesSubFolder != primaryModule.Rules.BinariesSubFolder);
+				if (modulesInOtherSubFolders.Any())
+				{
+					Logger.LogWarning("Plugin '{PluginName}' sets MergeModules but module(s) {ModuleNames} declare a different BinariesSubFolder to '{PrimaryModuleName}'. The merged binary uses '{BinariesSubFolder}'.",
+						plugin.Name, String.Join(", ", modulesInOtherSubFolders.Select(x => x.Name)), primaryModule.Name, primaryModule.Rules.BinariesSubFolder);
+				}
+
+				UEBuildBinary mergedBinary = CreateDynamicLibraryForPlugin(plugin, primaryModule);
+				foreach (UEBuildModuleCPP module in plugin.Modules)
+				{
+					module.Binary = mergedBinary;
+					module.bCreatePerModuleFile = false;
+				}
+				Binaries.Add(mergedBinary);
+				mergedBinaries.Add(mergedBinary);
+
+				Logger.LogDebug("Plugin '{PluginName}': merged {NumModules} modules into {BinaryName} ({ModuleNames})",
+					plugin.Name, plugin.Modules.Count, mergedBinary.OutputFilePath.GetFileName(), String.Join(", ", plugin.Modules.Select(x => x.Name)));
+			}
+
+			if (mergedBinaries.Count == 0)
+			{
+				return;
+			}
+
+			// Remove any binaries that no longer have modules due to merging
+			Binaries.ForEach(x => x.Modules.RemoveAll(y => y.Binary != x));
+			Binaries.RemoveAll(x => !x.Modules.Any());
+
+			mergedBinaries.ForEach(SetPerModuleInline);
+
+			// A plugin name that collides with an unrelated module name in this target produces two binaries with the same file name in
+			// different directories. Grouping by file name rather than full path is what catches that, since the loader keys on file name.
+			List<IGrouping<string, UEBuildBinary>> collisions = Binaries
+				.SelectMany(x => x.OutputFilePaths.Select(y => (Name: y.GetFileName(), Binary: x)))
+				.GroupBy(x => x.Name, x => x.Binary, StringComparer.OrdinalIgnoreCase)
+				.Where(x => x.Distinct().Count() > 1)
+				.ToList();
+			foreach (IGrouping<string, UEBuildBinary> collision in collisions)
+			{
+				Logger.LogError("Merging plugin modules produced two binaries named '{OutputFileName}': {PrimaryModuleNames}. Rename the plugin or the conflicting module.",
+					collision.Key, String.Join(", ", collision.Distinct().Select(x => x.PrimaryModule.Name)));
+			}
+			if (collisions.Count > 0)
+			{
+				throw new BuildException("Errors merging plugin modules.");
+			}
+		}
+
+		/// <summary>
+		/// Chooses which of a plugin's modules owns the merged binary. The primary module determines the intermediate and output
+		/// directories, whether the binary counts as a game binary in the module manifest, and which module stays hot reloadable.
+		/// </summary>
+		/// <param name="plugin">The plugin being merged</param>
+		/// <returns>The module to use as the primary module</returns>
+		private static UEBuildModuleCPP SelectPluginPrimaryModule(UEBuildPlugin plugin)
+		{
+			UEBuildModuleCPP? moduleNamedAfterPlugin = plugin.Modules.FirstOrDefault(x => x.Name.Equals(plugin.Name, StringComparison.Ordinal));
+			if (moduleNamedAfterPlugin != null)
+			{
+				return moduleNamedAfterPlugin;
+			}
+
+			int CountDependentsWithinPlugin(UEBuildModuleCPP module) => plugin.Modules.Count(x =>
+				(x.PublicDependencyModules ?? []).Contains(module) || (x.PrivateDependencyModules ?? []).Contains(module));
+
+			return plugin.Modules.OrderByDescending(CountDependentsWithinPlugin).ThenBy(x => x.Name, StringComparer.Ordinal).First();
+		}
+
+		/// <summary>
+		/// Creates a dynamic library holding every module of the given plugin, named after the plugin and output alongside the
+		/// per-module libraries it replaces. Does not add the binary to the target.
+		/// </summary>
+		/// <param name="plugin">The plugin to create a binary for</param>
+		/// <param name="primaryModule">The module that owns the binary</param>
+		/// <returns>The new binary</returns>
+		private UEBuildBinary CreateDynamicLibraryForPlugin(UEBuildPlugin plugin, UEBuildModuleCPP primaryModule)
+		{
+			DirectoryReference outputDirectory = DirectoryReference.Combine(GetBaseOutputDirectory(primaryModule.Rules), "Binaries", Platform.ToString());
+			if (!String.IsNullOrEmpty(primaryModule.Rules.BinariesSubFolder))
+			{
+				outputDirectory = DirectoryReference.Combine(outputDirectory, primaryModule.Rules.BinariesSubFolder);
+			}
+
+			// Only stay in DebugGame if every merged module can be built for it, since they now share one output path.
+			UnrealTargetConfiguration moduleConfiguration = Configuration;
+			if (Configuration == UnrealTargetConfiguration.DebugGame && !plugin.Modules.All(x => x.Rules.Context.bCanBuildDebugGame))
+			{
+				moduleConfiguration = UnrealTargetConfiguration.Development;
+			}
+
+			FileReference baseBinaryPath = FileReference.Combine(outputDirectory, MakeBinaryFileName($"{AppName}{Rules.DecoratedSeparator}{plugin.Name}", Rules.DecoratedSeparator, Platform, moduleConfiguration, Architectures, Rules.UndecoratedConfiguration, UEBuildBinaryType.DynamicLinkLibrary));
+			List<FileReference> outputFilePaths = UEBuildPlatform.GetBuildPlatform(Platform).FinalizeBinaryPaths(baseBinaryPath, ProjectFile, Rules);
+
+			UEBuildBinary binary = new UEBuildBinary(
+				Type: UEBuildBinaryType.DynamicLinkLibrary,
+				OutputFilePaths: outputFilePaths,
+				IntermediateDirectory: primaryModule.IntermediateDirectory,
+				bAllowExports: true,
+				bBuildAdditionalConsoleApp: false,
+				bBuildConsoleAppOnly: false,
+				PrimaryModule: primaryModule,
+				bUsePrecompiled: plugin.Modules.All(x => x.Rules.bUsePrecompiled)
+			);
+
+			binary.Modules.AddRange(plugin.Modules.Where(x => x != primaryModule));
+			return binary;
+		}
+
+		/// <summary>
 		/// Setup target before build. This method finds dependencies, sets up global environment etc.
 		/// </summary>
 		public void PreBuildSetup(ILogger Logger)
@@ -4626,6 +4780,10 @@ namespace UnrealBuildTool
 			if (Rules.bMergeModules)
 			{
 				SetupMergeModules(Logger);
+			}
+			else if (!bCompileMonolithic)
+			{
+				SetupPluginModuleMerging(Logger);
 			}
 
 			// Add the external and non-C++ referenced modules to the binaries that reference them.
@@ -4962,6 +5120,14 @@ namespace UnrealBuildTool
 				foreach (UEBuildBinary Binary in ValidBinaries)
 				{
 					IEnumerable<UEBuildModule> GameModules = Binary.FindHotReloadModules();
+
+					// Hot reload renames a module's library by substituting a suffix into its file name, which can't work for a module
+					// whose name isn't in the merged library's file name.
+					if (Binary.Modules.OfType<UEBuildModuleCPP>().Count() > 1)
+					{
+						GameModules = GameModules.Where(x => x == Binary.PrimaryModule);
+					}
+
 					if (GameModules.Any())
 					{
 						if (!Unreal.IsProjectInstalled() || EnabledPlugins!.Where(x => x.Type == PluginType.Mod).Any(x => Binary.OutputFilePaths[0].IsUnderDirectory(x.Directory)))

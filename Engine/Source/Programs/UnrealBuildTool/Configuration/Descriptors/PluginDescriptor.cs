@@ -231,6 +231,12 @@ namespace UnrealBuildTool
 		public bool bNoCode;
 
 		/// <summary>
+		/// When true, link all plugin modules into one binary in modular builds.
+		/// Ignored in a platform extension, which only contributes SupportedTargetPlatforms and Modules to its parent.
+		/// </summary>
+		public bool bMergeModules;
+
+		/// <summary>
 		/// If true, the GameFeaturePlugin this is on should have no content other than the GameFeatureData asset.
 		/// </summary>
 		public bool bNoGameFeatureContent;
@@ -441,6 +447,7 @@ namespace UnrealBuildTool
 			RawObject.TryGetBoolField("RequiresBuildPlatform", out bRequiresBuildPlatform);
 			RawObject.TryGetBoolField("Sealed", out bIsSealed);
 			RawObject.TryGetBoolField("NoCode", out bNoCode);
+			RawObject.TryGetBoolField("MergeModules", out bMergeModules);
 			RawObject.TryGetBoolField("NoGameFeatureContent", out bNoGameFeatureContent);
 			RawObject.TryGetBoolField("ExplicitlyLoaded", out bExplicitlyLoaded);
 			RawObject.TryGetBoolField("TestPlugin", out bTestPlugin);
@@ -590,6 +597,11 @@ namespace UnrealBuildTool
 				Writer.WriteValue("NoCode", bNoCode);
 			}
 
+			if (bMergeModules)
+			{
+				Writer.WriteValue("MergeModules", bMergeModules);
+			}
+
 			if (bNoGameFeatureContent)
 			{
 				Writer.WriteValue("NoGameFeatureContent", bNoGameFeatureContent);
@@ -709,6 +721,15 @@ namespace UnrealBuildTool
 			if (bIsSealed)
 			{
 				CachedJson.AddOrSetFieldValue("Sealed", bIsSealed);
+			}
+
+			if (bMergeModules)
+			{
+				CachedJson.AddOrSetFieldValue("MergeModules", bMergeModules);
+			}
+			else
+			{
+				CachedJson.RemoveField("MergeModules");
 			}
 
 			if (bExplicitlyLoaded)

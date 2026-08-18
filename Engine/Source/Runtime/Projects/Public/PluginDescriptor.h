@@ -157,6 +157,9 @@ struct FPluginDescriptor
 	/** Prevents this plugin from containing code or modules. */
 	bool bNoCode;
 
+	/** Link all plugin modules into one binary in modular builds. */
+	bool bMergeModules;
+
 	/** When true, this plugin's modules will not be loaded automatically nor will it's content be mounted automatically. It will load/mount when explicitly requested and LoadingPhases will be ignored */
 	bool bExplicitlyLoaded;
 

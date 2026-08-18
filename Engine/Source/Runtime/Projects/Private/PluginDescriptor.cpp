@@ -90,6 +90,7 @@ FPluginDescriptor::FPluginDescriptor()
 	, bIsHidden(false)
 	, bIsSealed(false)
 	, bNoCode(false)
+	, bMergeModules(false)
 	, bExplicitlyLoaded(false)
 	, bHasExplicitPlatforms(false)
 	, bIsPluginExtension(false)
@@ -380,6 +381,7 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetBoolField(Object, TEXT("CanContainContent"), Result.bCanContainContent);
 	TryGetBoolField(Object, TEXT("CanContainVerse"), Result.bCanContainVerse);
 	TryGetBoolField(Object, TEXT("NoCode"), Result.bNoCode);
+	TryGetBoolField(Object, TEXT("MergeModules"), Result.bMergeModules);
 	TryGetBoolField(Object, TEXT("NoGameFeatureContent"), Result.bNoGameFeatureContent);
 	TryGetBoolField(Object, TEXT("IsBetaVersion"), Result.bIsBetaVersion);
 	TryGetBoolField(Object, TEXT("IsExperimentalVersion"), Result.bIsExperimentalVersion);
@@ -626,6 +628,14 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	if (bNoCode)
 	{
 		JsonObject.SetBoolField(TEXT("NoCode"), bNoCode);
+	}
+	if (bMergeModules)
+	{
+		JsonObject.SetBoolField(TEXT("MergeModules"), bMergeModules);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("MergeModules"));
 	}
 	if (bNoGameFeatureContent)
 	{

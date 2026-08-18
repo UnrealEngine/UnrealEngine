@@ -282,8 +282,12 @@ namespace UnrealBuildTool
 			{
 				if (Target.LinkType == TargetLinkType.Modular)
 				{
-					// Make sure we record these files as outputs for this particular module.
-					Graph.SetOutputItemsForModule(PrimaryModule.Name, BinaryLinkEnvironment.InputFiles.ToArray());
+					// Make sure we record these files as outputs for every module in this binary.
+					FileItem[] InputItems = BinaryLinkEnvironment.InputFiles.ToArray();
+					foreach (UEBuildModuleCPP Module in Modules.OfType<UEBuildModuleCPP>())
+					{
+						Graph.SetOutputItemsForModule(Module.Name, InputItems);
+					}
 				}
 
 				return BinaryLinkEnvironment.InputFiles;
@@ -339,9 +343,14 @@ namespace UnrealBuildTool
 			OutputFiles.AddRange(Executables);
 
 			// Save all the output items for this binary. This is used for hot-reload, and excludes any items added in PostBuild (such as additional files copied into the app).
+			// Every module in the binary is recorded, not just the primary one, so that -Module= resolves any module of a merged plugin.
 			if (Target.LinkType == TargetLinkType.Modular)
 			{
-				Graph.SetOutputItemsForModule(PrimaryModule.Name, OutputFiles.ToArray());
+				FileItem[] OutputItems = OutputFiles.ToArray();
+				foreach (UEBuildModuleCPP Module in Modules.OfType<UEBuildModuleCPP>())
+				{
+					Graph.SetOutputItemsForModule(Module.Name, OutputItems);
+				}
 			}
 
 			foreach (FileItem Executable in Executables)

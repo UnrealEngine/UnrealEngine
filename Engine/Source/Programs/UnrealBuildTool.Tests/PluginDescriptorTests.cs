@@ -194,6 +194,74 @@ namespace UnrealBuildTool.Tests
 			Assert.IsFalse(saveContents.Contains("ExplicitlyLoaded", StringComparison.Ordinal));
 		}
 
+		[TestMethod]
+		public void MergeModules_True_WhenFieldSet()
+		{
+			string json = CreateUpluginWithMergeModules(true);
+			string filename = "MergeModules-True.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+			Assert.IsTrue(descriptor.bMergeModules);
+		}
+
+		[TestMethod]
+		public void MergeModules_False_WhenAbsent()
+		{
+			string json = CreateUpluginWithMergeModules(false);
+			string filename = "MergeModules-Absent.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+			Assert.IsFalse(descriptor.bMergeModules);
+		}
+
+		[TestMethod]
+		public void MergeModules_RoundTrip_Preserved()
+		{
+			string json = CreateUpluginWithMergeModules(true);
+			string filename = "MergeModules-RoundTrip.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+
+			string fileToSave = GetAbsolutePathToTempFile("MergeModules-RoundTripResults.uplugin");
+			descriptor.Save2(fileToSave);
+
+			Assert.IsTrue(File.ReadAllText(fileToSave).Contains("MergeModules", StringComparison.Ordinal));
+			Assert.IsTrue(PluginDescriptor.FromFile(new FileReference(fileToSave)).bMergeModules);
+		}
+
+		[TestMethod]
+		public void MergeModules_ExplicitFalse_ReadsFalseAndIsStripped()
+		{
+			string json = CreateUpluginWithMergeModules(false).Replace(@"""Category"": ""Testing"",",
+				@"""Category"": ""Testing"",
+					""MergeModules"": false,", StringComparison.Ordinal);
+			string filename = "MergeModules-ExplicitFalse.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+			Assert.IsFalse(descriptor.bMergeModules);
+
+			string fileToSave = GetAbsolutePathToTempFile("MergeModules-ExplicitFalseResults.uplugin");
+			descriptor.Save2(fileToSave);
+
+			// Save2 mutates the source json, so an explicit false must be removed rather than left behind.
+			string saveContents = File.ReadAllText(fileToSave);
+			Assert.IsFalse(saveContents.Contains("MergeModules", StringComparison.Ordinal));
+		}
+
+		[TestMethod]
+		public void MergeModules_RoundTrip_NotInjectedWhenAbsent()
+		{
+			string json = CreateUpluginWithMergeModules(false);
+			string filename = "MergeModules-NotInjected.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+
+			string fileToSave = GetAbsolutePathToTempFile("MergeModules-NotInjectedResults.uplugin");
+			descriptor.Save2(fileToSave);
+
+			Assert.IsFalse(File.ReadAllText(fileToSave).Contains("MergeModules", StringComparison.Ordinal));
+		}
+
 		private static string GetAbsolutePathToTempFile(string fileName)
 		{
 			return String.IsNullOrEmpty(fileName) || s_tempDirectory == null ? "" : Path.Join(s_tempDirectory.FullName, fileName);
@@ -394,6 +462,33 @@ namespace UnrealBuildTool.Tests
 						{{
 							""Name"": ""C"",
 							""Type"": ""Runtime"",
+							""LoadingPhase"": ""Default""
+						}}
+					]
+				}}";
+			return FixVerbatimStringIdentation(json);
+		}
+
+		private static string CreateUpluginWithMergeModules(bool bIncludeMergeModules)
+		{
+			string mergeModulesField = bIncludeMergeModules ? @"
+					""MergeModules"": true," : "";
+			string json = $@"
+				{{
+					""FileVersion"": 3,
+					""FriendlyName"": ""Merged"",
+					""Description"": ""m"",
+					""Category"": ""Testing"",
+					""CanContainContent"": false,{mergeModulesField}
+					""Modules"": [
+						{{
+							""Name"": ""MergedRuntime"",
+							""Type"": ""Runtime"",
+							""LoadingPhase"": ""Default""
+						}},
+						{{
+							""Name"": ""MergedEditor"",
+							""Type"": ""Editor"",
 							""LoadingPhase"": ""Default""
 						}}
 					]
