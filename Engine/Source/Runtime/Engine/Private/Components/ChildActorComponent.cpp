@@ -489,33 +489,8 @@ void UChildActorComponent::ApplyComponentInstanceData(FChildActorComponentInstan
 	if (!ChildActor ||
 		ChildActor->GetClass() != ChildActorClass)
 	{
-		CreateChildActor();
+		CreateChildActor(); 
 	}
-
-#if WITH_EDITOR
-	// During cook, construction-script reruns recreate this component and spawn its child actor - from
-	// OnRegister, or from CreateChildActor above - under a transient name embedding a freshly minted actor
-	// UAID. The cook spawn path derives the ActorGuid from that transient path, so the guid differs every
-	// cook; the cooked package writes it through FActorInstanceGuid::Serialize (which serializes the
-	// ActorGuid as its first field), making cooked bytes non-deterministic across cooks and machines.
-	// Restore the preserved authored guid in place, once the child exists, so cooked data matches the
-	// authored data. Only the ActorGuid needs restoring: these SCS children are spawned, not streamed, so
-	// their transient ActorInstanceGuid stays unset and FActorInstanceGuid::Serialize derives the cooked
-	// instance guid from the ActorGuid restored here. In
-	// place, and not via
-	// FActorSpawnParameters::OverrideActorGuid through CreateChildActor: ChildActorInstanceData is owned by
-	// the caller's instance data cache, and CreateChildActor unconditionally deletes CachedInstanceData, so
-	// tunnelling the guid through that member would delete - and later double free - instance data this
-	// component does not own.
-	if (IsRunningCookCommandlet()
-		&& ChildActor
-		&& ChildActor->GetClass() == ChildActorClass
-		&& ChildActorInstanceData->ChildActorGUID.IsValid()
-		&& ChildActor->GetActorGuid() != ChildActorInstanceData->ChildActorGUID)
-	{
-		FSetActorGuid SetActorGuid(ChildActor, ChildActorInstanceData->ChildActorGUID);
-	}
-#endif
 
 	if (ChildActor)
 	{
