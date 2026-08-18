@@ -1236,7 +1236,14 @@ namespace UE::InterchangeUsdPipeline::Private
 							continue;
 						}
 
-						if (bGenerateCompatibleMaterials)
+						// Only consider the Mesh prim that this factory node was directly built from: The primvar-compatible
+						// material generation compares the primvar to UV index mapping of a single Mesh prim against the
+						// material's, which is meaningless if the asset combines multiple Mesh prims that disagree on that
+						// mapping. If we let those through we'd generate "compatible" materials that disable textures for
+						// which some of the combined prims *do* provide primvars.
+						// See the comment inside GeneratePrimvarCompatibleMaterials
+						if (bGenerateCompatibleMaterials
+							&& MeshFactoryNode->GetUniqueID() == UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TargetUid))
 						{
 							MeshNodeToMeshFactoryNode.Add(TargetMeshNode, MeshFactoryNode);
 						}
