@@ -71,6 +71,7 @@ void ImportAsResolve(
 #endif
 
 	const bool bIsEnum = TypeClass == UEnum::StaticClass();
+	const bool bIsModule = Definition->IsA<uLang::CModule>();
 
 	// If VNI is disabled, with a few exceptions, we assume all types are native backed
 	const bool bIsVNIEnabled = ParametricScope->GetPackage()->_bEnableVNI;
@@ -110,7 +111,7 @@ void ImportAsResolve(
 		// If this isn't native, then this is not an import.
 		// Modules are optionally backed by UHT types, so we have to check
 		// regardless.
-		if (!Definition->IsA<uLang::CModule>() && !Definition->IsNative())
+		if (!bIsModule && !Definition->IsNative())
 		{
 			return;
 		}
@@ -143,6 +144,15 @@ void ImportAsResolve(
 			}
 			FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopeName().AsStringView());
 			ImportAs.ImportPath = FString::Format(TEXT("{0}.{1}E{2}"), {PackagePath, ParentPath, ObjectName});
+		}
+		else if (bIsModule)
+		{
+			FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative));
+			if (ObjectName.IsEmpty())
+			{
+				ObjectName = TEXT("_Root");
+			}
+			ImportAs.ImportPath = FString::Format(TEXT("{0}.{1}"), {PackagePath, ObjectName});
 		}
 		else
 		{
@@ -213,7 +223,7 @@ void ImportAsResolve(
 	}
 
 	// This ignores any failure to find an assumed UHT native module when it doesn't actually exist.
-	if (bAssumedIsNative && Definition->IsA<uLang::CModule>())
+	if (bAssumedIsNative && bIsModule)
 	{
 		ImportAs.ImportPath.Reset();
 		ImportAs.Results = EImportAsResults::NA;

@@ -925,8 +925,9 @@ FSolClassGenerator::EEnsure FSolClassGenerator::CommonPrepare(BindingDataType* B
 
 	if constexpr (FQuery::bIsClass || FQuery::bIsModule || FQuery::bIsEnum)
 	{
-		// Create/find the class's CDO and instance init functions for verse imports
-		if (BindingData->ImportType == ESolarisImportType::Verse)
+		// Create/find the class's CDO and instance init functions for verse and UHT verse classes
+		if (BindingData->ImportType == ESolarisImportType::Verse ||
+			BindingData->ImportType == ESolarisImportType::UHT)
 		{
 			// We need to also filter on UEType since bIsClass will catch both classes and structs.  
 			// bIsClass represents that the semantic type is a class.
@@ -1631,7 +1632,8 @@ bool FSolClassGenerator::PopulateInterfaceDataMemberInitializers(const uLang::CC
 	FSolarisScopeBindingData* ScopeBindingData = FindBindingDataForScope(SemanticInterface);
 	ULANG_ASSERTF(ScopeBindingData, "Missing expected interface binding data!");
 
-	if (ScopeBindingData->ImportType != ESolarisImportType::Verse)
+	if (ScopeBindingData->ImportType != ESolarisImportType::Verse &&
+		ScopeBindingData->ImportType != ESolarisImportType::UHT)
 	{
 		return true;
 	}
@@ -1659,7 +1661,8 @@ bool FSolClassGenerator::PopulateClassDataMemberInitializers(const uLang::CClass
 	FSolarisScopeBindingData* ScopeBindingData = FindBindingDataForScope(SemanticClass);
 	ULANG_ASSERTF(ScopeBindingData, "Missing expected binding data!");
 
-	if (ScopeBindingData->ImportType != ESolarisImportType::Verse)
+	if (ScopeBindingData->ImportType != ESolarisImportType::Verse &&
+		ScopeBindingData->ImportType != ESolarisImportType::UHT)
 	{
 		return true;
 	}
@@ -1689,7 +1692,8 @@ bool FSolClassGenerator::PopulateDataMemberInitializers(const uLang::CScope* Sco
 	FSolarisScopeBindingData* ScopeBindingData = FindBindingDataForScope(Scope);
 	ULANG_ASSERTF(ScopeBindingData, "Missing expected binding data!");
 
-	if (ScopeBindingData->ImportType != ESolarisImportType::Verse)
+	if (ScopeBindingData->ImportType != ESolarisImportType::Verse &&
+		ScopeBindingData->ImportType != ESolarisImportType::UHT)
 	{
 		return true;
 	}

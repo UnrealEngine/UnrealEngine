@@ -263,13 +263,14 @@ struct AUTORTFM_DISABLE ValidateArgsBPVM
 	FName Name;
 	const uLang::CTypeBase* Type;
 	const FProperty* ExistingProperty;
+	bool bIsNative;
 
 	template<typename TypeTraits>
 	bool Execute() const
 	{
 		TypeTraits Traits{Generator};
 		auto Data = Traits.FetchData(Type);
-		return Traits.Validate(Name, ExistingProperty, Data);
+		return Traits.Validate(Name, ExistingProperty, bIsNative, Data);
 	}
 };
 
@@ -297,13 +298,14 @@ struct AUTORTFM_DISABLE ValidateArgs
 	FName Name;
 	Verse::VType* Type;
 	const FProperty* ExistingProperty;
+	bool bIsNative;
 
 	template<typename TypeTraits>
 	bool Execute() const
 	{
 		TypeTraits Traits{Generator};
 		auto Data = Traits.FetchData(Type);
-		return Traits.Validate(Name, ExistingProperty, Data);
+		return Traits.Validate(Name, ExistingProperty, bIsNative, Data);
 	}
 };
 
@@ -378,7 +380,7 @@ struct AUTORTFM_DISABLE FEnumTraits
 		return CreateEnumProperty(Outer, Name, PropertyFlags, StaticEnum<EnumType>());
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		const FEnumProperty* AsEnumProperty = ValidatePropertyType<FEnumProperty>(ExistingProperty);
 		if (AsEnumProperty == nullptr)
@@ -419,7 +421,7 @@ struct AUTORTFM_DISABLE FDynamicTraits
 		return CreateProperty<PropertyType>(Outer, Name, PropertyFlags);
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		return ValidatePropertyType<PropertyType>(ExistingProperty) != nullptr;
 	}
@@ -447,7 +449,7 @@ struct AUTORTFM_DISABLE FSimpleTraits
 		return CreateProperty<PropertyType>(Outer, Name, PropertyFlags);
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		return ValidatePropertyType<PropertyType>(ExistingProperty) != nullptr;
 	}
@@ -470,7 +472,7 @@ struct AUTORTFM_DISABLE FStructTraits
 		return StructProperty;
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		const FStructProperty* AsStructProperty = ValidatePropertyType<FStructProperty>(ExistingProperty);
 		if (AsStructProperty == nullptr)
@@ -555,7 +557,7 @@ struct AUTORTFM_DISABLE FIntTraits
 		}
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		return ValidatePropertyType<FInt64Property>(ExistingProperty) != nullptr;
 	}
@@ -573,7 +575,7 @@ struct AUTORTFM_DISABLE FLogicTraits
 		return property;
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		return ValidatePropertyType<FBoolProperty>(ExistingProperty) != nullptr;
 	}
@@ -641,7 +643,7 @@ struct AUTORTFM_DISABLE FFloatTraits
 		}
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		return ValidatePropertyType<FDoubleProperty>(ExistingProperty) != nullptr;
 	}
@@ -808,7 +810,7 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 		}
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data& Data)
 	{
 		UClass* MetaClass;
 		ResolveData(Data, MetaClass);
@@ -869,7 +871,7 @@ struct AUTORTFM_DISABLE FVerseTypeTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		return ValidatePropertyType<FVRestValueProperty>(ExistingProperty) != nullptr;
 	}
@@ -995,7 +997,7 @@ struct AUTORTFM_DISABLE FClassTraits
 	}
 
 	template <typename ClassType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<ClassType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<ClassType>& Data)
 	{
 		if (Data.ClassKind == uLang::EClassKind::Interface)
 		{
@@ -1085,7 +1087,7 @@ struct AUTORTFM_DISABLE FEnumerationTraits
 #endif
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		const FEnumProperty* EnumProperty = ValidatePropertyType<FEnumProperty>(ExistingProperty);
 		if (EnumProperty == nullptr)
@@ -1172,7 +1174,7 @@ struct AUTORTFM_DISABLE FArrayTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		if (Data.bIsString)
 		{
@@ -1238,7 +1240,7 @@ struct AUTORTFM_DISABLE FGeneratorTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		const FArrayProperty* AsArrayProperty = ValidatePropertyType<FArrayProperty>(ExistingProperty);
 		if (AsArrayProperty == nullptr)
@@ -1294,7 +1296,7 @@ struct AUTORTFM_DISABLE FMapTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		const FMapProperty* AsMapProperty = ValidatePropertyType<FMapProperty>(ExistingProperty);
 		if (AsMapProperty == nullptr)
@@ -1342,13 +1344,13 @@ struct AUTORTFM_DISABLE FPointerTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 #if WITH_VERSE_BPVM
-		return Generator.ValidateProperty(Name, Data.Inner, ExistingProperty, true);
+		return Generator.ValidateProperty(Name, Data.Inner, ExistingProperty, bIsNative);
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		return Generator.ValidateProperty(Name, Data.Inner, ExistingProperty, true);
+		return Generator.ValidateProperty(Name, Data.Inner, ExistingProperty, bIsNative);
 #endif
 	}
 };
@@ -1390,7 +1392,7 @@ struct AUTORTFM_DISABLE FOptionTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		const FOptionalProperty* AsOptionalProperty = ValidatePropertyType<FOptionalProperty>(ExistingProperty);
 		if (AsOptionalProperty == nullptr)
@@ -1442,7 +1444,7 @@ struct AUTORTFM_DISABLE FTupleTraits
 		return StructProperty;
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<const uLang::CTypeBase>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<const uLang::CTypeBase>& Data)
 	{
 		const FStructProperty* AsStructProperty = ValidatePropertyType<FStructProperty>(ExistingProperty);
 		if (AsStructProperty == nullptr)
@@ -1469,7 +1471,7 @@ struct AUTORTFM_DISABLE FTupleTraits
 		return StructProperty;
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<VTupleType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<VTupleType>& Data)
 	{
 		const FStructProperty* AsStructProperty = ValidatePropertyType<FStructProperty>(ExistingProperty);
 		if (AsStructProperty == nullptr)
@@ -1570,7 +1572,7 @@ struct AUTORTFM_DISABLE FFunctionTraits
 		return FunctionProperty;
 	}
 
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<const uLang::CTypeBase>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<const uLang::CTypeBase>& Data)
 	{
 		//TODO Implement validation
 		return ValidatePropertyType<FVerseFunctionProperty>(ExistingProperty) != nullptr;
@@ -1585,7 +1587,7 @@ struct AUTORTFM_DISABLE FFunctionTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		//TODO Implement validation
 		return ValidatePropertyType<FVRestValueProperty>(ExistingProperty) != nullptr;
@@ -1629,7 +1631,7 @@ struct AUTORTFM_DISABLE FNamedTraits
 	}
 
 	template <typename InputType>
-	bool Validate(FName Name, const FProperty* ExistingProperty, const Data<InputType>& Data)
+	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
 		const FOptionalProperty* AsOptionalProperty = ValidatePropertyType<FOptionalProperty>(ExistingProperty);
 		if (AsOptionalProperty == nullptr)
@@ -1724,7 +1726,7 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, const uLang::CTypeB
 	ULANG_ASSERT(Type);
 	const uLang::CTypeBase* CanonicalizedType = &uLang::SemanticTypeUtils::Canonicalize(*Type);
 	bool bResults = ValidateIsNative(ExistingProperty, bIsNative);
-	TOptional<bool> Result = SwitchType<ValidateArgsBPVM, TOptional<bool>>(ValidateArgsBPVM{ *this, Name, CanonicalizedType, ExistingProperty });
+	TOptional<bool> Result = SwitchType<ValidateArgsBPVM, TOptional<bool>>(ValidateArgsBPVM{ *this, Name, CanonicalizedType, ExistingProperty, bIsNative });
 	bResults &= Result && Result.GetValue();
 	return bResults;
 }
@@ -1792,7 +1794,7 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, VType* Type, const 
 		return bResults;
 	}
 
-	TOptional<bool> Result = SwitchType<ValidateArgs, TOptional<bool>>(ValidateArgs{ *this, Name, Type, ExistingProperty });
+	TOptional<bool> Result = SwitchType<ValidateArgs, TOptional<bool>>(ValidateArgs{ *this, Name, Type, ExistingProperty, bIsNative });
 	bResults &= Result && Result.GetValue();
 	return bResults;
 }
@@ -1854,7 +1856,7 @@ bool FPropertyGenerator::ValidateLegacyProperty(const FVRestValueProperty* Prope
 	}
 	else if (Type && Type->IsA<VTypeType>())
 	{
-		Private::ValidateArgs Args{ *this, UEVerseName, Type };
+		Private::ValidateArgs Args{ *this, UEVerseName, Type, LegacyProperty, true };
 		return Args.Execute<Private::VersePropertyTypeTraits::FSubclassOfTraits>();
 	}
 	else

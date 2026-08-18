@@ -295,22 +295,28 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 				{
 					EVersePackageType PackageType;
 					FUtf8String PackageName = FUtf8String(Verse::Names::GetUPackagePath(VersePackageName, &PackageType));
-					uLang::UTF8Char ModuleSeparator = PackageType == EVersePackageType::VNI ? '_' : '-';
-					uLang::CUTF8String AssetName = Scope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative);
-					if (AssetName.IsEmpty())
-					{
-						AssetName = Verse::FPackageName::RootModuleClassName;
-					}
 
 					Verse::uLangUtils::TImportAs<UVerseClass> ImportAs(Config.Diagnostics.Get(), &Config.InProgram, Scope->GetModule(), Scope, Scope);
 					if (ImportAs.Type != nullptr)
 					{
+						uLang::CUTF8String AssetName = Scope->GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
 						TUtf8StringBuilder<Names::DefaultNameLength> Builder;
-						Builder << CurrentPackage->GetRootPath().AsStringView() << '/' << AssetName.AsCString();
+						Builder << CurrentPackage->GetRootPath().AsStringView();
+						if (AssetName.IsFilled())
+						{
+							Builder << '/' << AssetName.AsCString();
+						}
 						ImportAs.Type->BindVerseCallableFunctions(CurrentPackage, Builder.ToView());
 					}
 					else
 					{
+						uLang::UTF8Char ModuleSeparator = PackageType == EVersePackageType::VNI ? '_' : '-';
+						uLang::CUTF8String AssetName = Scope->GetScopePath(ModuleSeparator, uLang::CScope::EPathMode::PackageRelative);
+						if (AssetName.IsEmpty())
+						{
+							AssetName = Verse::FPackageName::RootModuleClassName;
+						}
+
 						FTopLevelAssetPath AssetPath(FName(PackageName), FULangConversionUtils::ULangStrToFName(AssetName));
 						Engine->TryBindVniModule(CurrentPackage, AssetPath);
 					}

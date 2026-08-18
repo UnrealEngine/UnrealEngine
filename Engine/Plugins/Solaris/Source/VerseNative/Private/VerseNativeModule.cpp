@@ -9,7 +9,6 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/Script.h"
-#include "UObject/UObjectGlobalsInternal.h"
 #include "UObject/VerseClassProperty.h"
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
@@ -57,14 +56,6 @@ struct FVniPackageBinding
 };
 
 class UVerseNativeGameFeatureObserver;
-
-#if WITH_VERSE_BPVM && !UE_WITH_CONSTINIT_UOBJECT
-static FProperty* CreateVerseFunctionProperty(FFieldVariant Outer, const UECodeGen_Private::FPropertyParamsBase& PropBase, uint32& ReadMore)
-{
-	return UECodeGen_Private::NewFProperty<FVerseFunctionProperty, UECodeGen_Private::FGenericPropertyParams>(Outer, PropBase);
-}
-UECodeGen_Private::PropertyCreatorRegisteree FunctionRegisteree(UECodeGen_Private::EPropertyGenFlags::VerseFunction, CreateVerseFunctionProperty);
-#endif
 
 class FVerseNativeModule : public IVerseNativeModule
 {

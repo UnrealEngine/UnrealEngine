@@ -50,7 +50,7 @@ public:
 #if WITH_VERSE_BPVM
 	virtual verse::task_group* GetTaskGroup() = 0;
 #else
-	virtual Verse::VTaskGroup* GetTaskGroup() = 0;
+	virtual ::Verse::VTaskGroup* GetTaskGroup() = 0;
 #endif
 
 	virtual bool HasActiveTasks() const = 0;

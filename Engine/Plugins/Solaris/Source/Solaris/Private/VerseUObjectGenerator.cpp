@@ -582,6 +582,12 @@ void FUObjectGenerator::SetInitCDOFunction(UObject* Object, UFunction* InitCDO)
 {
 	FTaskInfo& TaskInfo = GetOrAddTaskInfo(Object);
 	TaskInfo.InitCDO = InitCDO;
+
+	// Force InitCDO on for UHT imported classes since it wouldn't have been enabled yet.
+	if (Object->IsA<UClass>())
+	{
+		TaskInfo.Tasks |= ETaskMask::InitCDO;
+	}
 }
 
 void FUObjectGenerator::SetExistingObject(UObject* Object, UObject* Existing)
