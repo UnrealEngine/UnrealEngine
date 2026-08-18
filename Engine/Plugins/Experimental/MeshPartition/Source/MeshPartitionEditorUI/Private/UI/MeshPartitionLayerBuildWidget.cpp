@@ -145,7 +145,7 @@ TSharedPtr<SWidget> FMegaMeshLayerBuildWidget::CreateWidget(Editor::DataStorage:
 		.VAlign(VAlign_Center)
 		[
 			SNew(SMegaMeshLayerBuildWidget, TargetRow, WidgetRow)
-				.ToolTipText(LOCTEXT("MegaMeshVisibilityToggleTooltip", "Toggles the visibility."))
+				.ToolTipText(LOCTEXT("MegaMeshBuildToTooltip", "Builds up to and including this item."))
 		];
 }
 
@@ -198,7 +198,7 @@ FReply SMegaMeshLayerBuildWidget::HandleClick()
 	}
 
 	// Open an undo transaction
-	UndoTransaction.Reset(new FScopedTransaction(LOCTEXT("SetMegaMeshLayerVisibility", "Set Layer Visibility")));
+	UndoTransaction.Reset(new FScopedTransaction(LOCTEXT("SetMegaMeshBuildTo", "Set Build Target")));
 
 	SetIsVisible(true);
 
