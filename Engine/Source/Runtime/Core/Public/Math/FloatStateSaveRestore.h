@@ -2,11 +2,10 @@
 
 #pragma once
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 
-namespace Verse
+namespace UE
 {
 
 /// Scope guard that saves current FP state (rounding mode, flush-to-zero etc.)
@@ -14,8 +13,8 @@ namespace Verse
 class FFloatStateSaveRestoreGuard final
 {
 public:
-	COREUOBJECT_API FFloatStateSaveRestoreGuard();
-	COREUOBJECT_API ~FFloatStateSaveRestoreGuard();
+	CORE_API FFloatStateSaveRestoreGuard();
+	CORE_API ~FFloatStateSaveRestoreGuard();
 
 private:
 	// The relevant control register is 32-bit on all current targets.
@@ -25,5 +24,8 @@ private:
 	bool bWasSet;
 };
 
-} // namespace Verse
-#endif // WITH_VERSE_VM
+/// Sets machine floating point state to problematic values (round to zero, flush-to-zero on).
+/// Intended for FP state save/restore tests.
+AUTORTFM_DISABLE CORE_API void SetProblematicFloatingPointStateForTesting();
+
+} // namespace UE

@@ -2,16 +2,16 @@
 
 #include "Colors/VerseColor.h"
 
+#include "Math/FloatStateSaveRestore.h"
 #include "Math/PreciseFP.h"
 #include "Math/UnrealMathSSE.h"
-#include "uLang/Common/Misc/FloatingPointState.h"
 #include "VerseColors.Colors.gen.ipp"
 
 namespace verse
 {
 namespace Colors
 {
-using uLang::CFloatStateSaveRestore;
+using UE::FFloatStateSaveRestoreGuard;
 
 /**
  * Applies a power law function with a linear segment near the origin.
@@ -27,7 +27,7 @@ VectorRegister4Double SIMDMonCurveFwd(const VectorRegister4Double& Color, const 
 {
 	ensureMsgf(Offset < 0.9 && Offset > 0.0, TEXT("The offset must be between [0, 0.9]. Inputs specified were: exponent: %lf and offset: %lf"), Exponent, Offset);
 	ensureMsgf(Exponent > 1.0 && Exponent < 10.0, TEXT("The gamma must be between [1, 10]. Inputs specified were: exponent: %lf and offset: %lf"), Exponent, Offset);
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const double Threshold = Offset / (Exponent - 1.0);
 	/*
 	 * This SSE math implements:
@@ -82,7 +82,7 @@ VectorRegister4Double SIMDMonCurveRev(const VectorRegister4Double& Color, const 
  */
 	ensureMsgf(Offset < 0.9 && Offset > 0.0, TEXT("The offset must be between [0, 0.9]. Inputs specified were: exponent: %lf and offset: %lf"), Exponent, Offset);
 	ensureMsgf(Exponent > 1.0 && Exponent < 10.0, TEXT("The gamma must be between [1, 10]. Inputs specified were: exponent: %lf and offset: %lf"), Exponent, Offset);
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	// NOTE: (yiliang.siew) We don't need to use SSE math just to calculate a single threshold component or the SFactor.
 	// Even if it means the math is somewhat inconsistent here in terms of the threshold cutoff point.
 	// const double Threshold = FGenericPlatformMath::Pow((Offset * Exponent) / ((Exponent - 1.0) * (1.0 + Offset)), Exponent);
@@ -103,48 +103,48 @@ VectorRegister4Double SIMDMonCurveRev(const VectorRegister4Double& Color, const 
 /// Native operator'+' overload.
 void operator_U_2b_U(const color& C0, const color& C1, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C0.R + C1.R, C0.G + C1.G, C0.B + C1.B};
 }
 
 /// Native operator'-' overload.
 void operator_U_2d_U(const color& C0, const color& C1, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C0.R - C1.R, C0.G - C1.G, C0.B - C1.B};
 }
 
 /// Native operator'*' overloads.
 void operator_U_2a_U(const color& C0, const color& C1, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C0.R * C1.R, C0.G * C1.G, C0.B * C1.B};
 }
 void operator_U_2a_U(const color& C, const double Factor, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C.R * Factor, C.G * Factor, C.B * Factor};
 }
 void operator_U_2a_U(const color& C, const int64 Factor, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C.R * Factor, C.G * Factor, C.B * Factor};
 }
 void operator_U_2a_U(const double Factor, const color& C, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C.R * Factor, C.G * Factor, C.B * Factor};
 }
 void operator_U_2a_U(const int64 Factor, const color& C, color& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	OutColor = {C.R * Factor, C.G * Factor, C.B * Factor};
 }
 
 /// Native operator'/' overloads.
 void operator_U_2f_U(const color& C, const double Factor, TOptional<color>& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	if (Factor == 0.0)
 	{
 		OutColor.Reset();
@@ -154,7 +154,7 @@ void operator_U_2f_U(const color& C, const double Factor, TOptional<color>& OutC
 }
 void operator_U_2f_U(const color& C, const int64 Factor, TOptional<color>& OutColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	if (Factor == 0)
 	{
 		OutColor.Reset();
@@ -166,7 +166,7 @@ void operator_U_2f_U(const color& C, const int64 Factor, TOptional<color>& OutCo
 void MakeColorFromSRGB(const double Red, const double Green, const double Blue, color& Output)
 {
 	// NOTE: (yiliang.siew) Using SSE registers VS normal `pow()` gives about a difference of ~-0.0000000402823313 in the result.
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	VectorRegister4Double SRGBColor = MakeVectorRegisterDouble(Red, Green, Blue, 0.0);
 	// For the conversion of linear values to sRGB encoded values, the result is undefined for
 	// negative input (since the encoding function involves an exponent.) We therefore arbitrarily
@@ -213,7 +213,7 @@ verse::tuple<double, double, double> MakeSRGBFromColor(const color& InColor)
 		- !<ExponentWithLinearTransform> {gamma: 2.4, offset: 0.055, direction: inverse}
 
 	 */
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	// For the conversion of linear values to sRGB encoded values, the result is undefined for
 	// negative input (since the encoding function involves an exponent.) We therefore arbitrarily
 	// take the modulus of all negative inputs here. (`y = f(x) where x > 0 and y = f(-x) where x < 0`.)
@@ -232,13 +232,13 @@ verse::tuple<double, double, double> MakeSRGBFromColor(const color& InColor)
 
 void MakeColorFromSRGBValues(const int64 Red, const int64 Green, const int64 Blue, color& Output)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	return MakeColorFromSRGB(static_cast<double>(Red) / 255.0, static_cast<double>(Green) / 255.0, static_cast<double>(Blue) / 255.0, Output);
 }
 
 void MakeColorFromHex(verse::string const& HexString, color& Output)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const FColor HexColor = FColor::FromHex(VerseStringToFString(HexString));
 	const FLinearColor LinearColor{HexColor.R / 255.0f, HexColor.G / 255.0f, HexColor.B / 255.0f, HexColor.A / 255.0f};
 	MakeColorFromSRGB(LinearColor.R, LinearColor.G, LinearColor.B, Output);
@@ -246,13 +246,13 @@ void MakeColorFromHex(verse::string const& HexString, color& Output)
 
 color ToColor(FLinearColor Color)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	return color{Color.R, Color.G, Color.B};
 }
 
 color ToColor(const FColor Color)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const FLinearColor LinearColor{Color.R / 255.0f, Color.G / 255.0f, Color.B / 255.0f, Color.A / 255.0f};
 	color Result = {};
 	MakeColorFromSRGB(LinearColor.R, LinearColor.G, LinearColor.B, Result);
@@ -261,13 +261,13 @@ color ToColor(const FColor Color)
 
 color_alpha ToColorAlpha(FLinearColor Color)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	return color_alpha{color{Color.R, Color.G, Color.B}, Color.A};
 }
 
 color_alpha ToColorAlpha(FColor Color)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const FLinearColor LinearColor{Color.R / 255.0f, Color.G / 255.0f, Color.B / 255.0f, Color.A / 255.0f};
 	color_alpha Result = {};
 	MakeColorFromSRGB(LinearColor.R, LinearColor.G, LinearColor.B, Result.Color);
@@ -277,14 +277,14 @@ color_alpha ToColorAlpha(FColor Color)
 
 FLinearColor ToFLinearColor(const color& InColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	//Accept precision loss here until we find better general solutions for supporting doubles across the engine.
 	return FLinearColor(static_cast<float>(InColor.R), static_cast<float>(InColor.G), static_cast<float>(InColor.B), 1.0);
 }
 
 FColor ToFColor(const color& InColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const verse::tuple<double, double, double> Color = MakeSRGBFromColor(InColor);
 	const FLinearColor LinearColor(Color.Get<0>(), Color.Get<1>(), Color.Get<2>(), 1.0);
 	return LinearColor.ToFColor(false);	   // We've already done the conversion in `MakeSRGBFromColor`.
@@ -297,7 +297,7 @@ FLinearColor ToFLinearColor(const color_alpha& InColorAlpha)
 
 FColor ToFColor(const color_alpha& InColorAlpha)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const verse::tuple<double, double, double> Color = MakeSRGBFromColor(InColorAlpha.Color);
 	const FLinearColor LinearColor(Color.Get<0>(), Color.Get<1>(), Color.Get<2>(), InColorAlpha.A);
 	return LinearColor.ToFColor(false);
@@ -305,7 +305,7 @@ FColor ToFColor(const color_alpha& InColorAlpha)
 
 void MakeColorFromHSV(const double Hue, const double Saturation, const double Value, color& Output)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const FLinearColor HSVColor(Hue, Saturation, Value);
 	const FLinearColor RGBColor = HSVColor.HSVToLinearRGB();
 	MakeColorFromSRGB(RGBColor.R, RGBColor.G, RGBColor.B, Output);
@@ -313,7 +313,7 @@ void MakeColorFromHSV(const double Hue, const double Saturation, const double Va
 
 verse::tuple<double, double, double> MakeHSVFromColor(const color& InColor)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const verse::tuple<double, double, double> SRGBLinearValues = MakeSRGBFromColor(InColor);
 	const FLinearColor RGBColor(SRGBLinearValues.Get<0>(), SRGBLinearValues.Get<1>(), SRGBLinearValues.Get<2>(), 1.0);
 	const FLinearColor HSVColor = RGBColor.LinearRGBToHSV();
@@ -337,7 +337,7 @@ VectorRegister4Float SIMDLinearToSRGB(const VectorRegister4Float& AlignedColor)
 			}
 		}
 	 */
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const VectorRegister4Float AlignedColorLinearLE = VectorMultiply(AlignedColor, VectorSetFloat1(12.92f));
 	const VectorRegister4Float CompareMask = VectorCompareGT(AlignedColor, VectorSetFloat1(0.0031308f));
 	if (VectorMaskBits(CompareMask) == 0)
@@ -353,7 +353,7 @@ VectorRegister4Float SIMDLinearToSRGB(const VectorRegister4Float& AlignedColor)
 
 void MakeColorFromTemperature(const double Temperature, color& Output)
 {
-	const CFloatStateSaveRestore FPState;
+	const FFloatStateSaveRestoreGuard FPState;
 	const double ClampedTemperature = FGenericPlatformMath::Max(Temperature, 0.0);
 	alignas(16) FLinearColor Color = FLinearColor::MakeFromColorTemperature(ClampedTemperature);
 	Color.A = 0.0f;	   // Do this since we only want to care about RGB and avoid the `pow()` path on this component.

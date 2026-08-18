@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Toolchain/Toolchain.h"
+#include "Math/FloatStateSaveRestore.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
@@ -8,7 +9,6 @@
 #include "uLang/Semantics/Expression.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseVersion.h"
-#include "uLang/Common/Misc/FloatingPointState.h"
 #include "uLang/VerseLocalizationGen.h"
 #include "uLang/Syntax/vsyntax_types.h" // HACK_VMSWITCH
 #include "uLang/Semantics/QualifierUtils.h"
@@ -378,7 +378,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
 
 SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
     SBuildResults BuildResults;
 
@@ -553,7 +553,7 @@ ECompilerResult CToolchain::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::
                                          const uint32_t UploadedAtFNVersion)
 {
     using namespace Private_ToolchainImpl;
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
     ECompilerResult Result = RunCompilerPrePass(_Params.Parser, _Params.LayerInjections._PreParseInjections, BuildContext._AddedInjections._PreParseInjections, BuildContext, TextViewSnippet);
 
     if (!IsAbortedCompile(Result))
@@ -595,7 +595,7 @@ ECompilerResult CToolchain::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::
 
 ECompilerResult CToolchain::CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
     TOptional<TSRef<CSemanticProgram>> Program;
 
     BuildContext._Diagnostics->BeginPhase(EBuildPhase::SemanticAnalysis);
@@ -632,7 +632,7 @@ ECompilerResult CToolchain::CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Pr
 ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     using namespace Private_ToolchainImpl;
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
     ECompilerResult Result = RunCompilerPrePass(_Params.SemanticAnalyzer, _Params.LayerInjections._PreSemAnalysisInjections, BuildContext._AddedInjections._PreSemAnalysisInjections, BuildContext, Vst, ProgramContext);
 
@@ -703,7 +703,7 @@ void CToolchain::SetPathToSource(uLang::TMap<uLang::CUTF8String, uLang::CUTF8Str
 ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     using namespace Private_ToolchainImpl;
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
     TSRef<IIrGeneratorPass> IrGenerator = *_Params.IrGenerator;
     IrGenerator->Initialize(BuildContext, ProgramContext);
@@ -728,7 +728,7 @@ ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Pro
 ECompilerResult CToolchain::AssembleProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     using namespace Private_ToolchainImpl;
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
 
     ECompilerResult Result = RunCompilerPrePass(_Params.Assembler, _Params.LayerInjections._PreTranslateInjections, BuildContext._AddedInjections._PreTranslateInjections, BuildContext, Program, ProgramContext);
     if (!IsAbortedCompile(Result))
@@ -747,7 +747,7 @@ ECompilerResult CToolchain::AssembleProgram(const TSRef<CSemanticProgram>& Progr
 
 ELinkerResult CToolchain::Link(const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
-    CFloatStateSaveRestore FloatStateScopeGuard;
+    UE::FFloatStateSaveRestoreGuard FloatStateScopeGuard;
     ELinkerResult Result = ELinkerResult::Link_Success;
     if (Private_ToolchainImpl::InvokeApiInjections(_Params.LayerInjections._PreLinkInjections, BuildContext._AddedInjections._PreLinkInjections, BuildContext, ProgramContext))
     {

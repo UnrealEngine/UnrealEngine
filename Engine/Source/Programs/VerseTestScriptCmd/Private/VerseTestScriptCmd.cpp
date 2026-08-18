@@ -35,9 +35,9 @@
 #include "VerseVM/VVMRuntimeError.h"
 #include "test_vni.h"
 
+#include "Math/FloatStateSaveRestore.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Containers/Set.h"
-#include "uLang/Common/Misc/FloatingPointState.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/Unicode.h"
@@ -7020,7 +7020,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         // This is to test what happens when the compiler or runtime are invoked in a FP environment
         // with problematic settings.
-        uLang::SetProblematicFloatingPointStateForTesting();
+        UE::SetProblematicFloatingPointStateForTesting();
 
         GState.bAmalgamateDigests = CmdLine._Switches.Contains("-amalgamate-digests");
         // NOTE: (yiliang.siew) If the end-user requested to amalgamate digests, we enable incremental compilation

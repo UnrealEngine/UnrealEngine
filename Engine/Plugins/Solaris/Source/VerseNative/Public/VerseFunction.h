@@ -27,7 +27,7 @@
 #include "VerseString.h"
 #include "VerseTuple.h"
 
-#include "uLang/Common/Misc/FloatingPointState.h"
+#include "Math/FloatStateSaveRestore.h"
 #include "ULangUEUtils.h"
 
 #include <utility> // For `std::index_sequence_for`, used for unpacking tuple parameters
@@ -208,7 +208,7 @@ namespace _Verse_Private___
 
 	inline void InvokeInternal(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, char* Buffer)
 	{
-		uLang::CFloatStateSaveRestore FloatStateGuard;
+		UE::FFloatStateSaveRestoreGuard FloatStateGuard;
 		verse::FEnsureGameThreadScope EnsureGameThreadScope;
 		if (AutoRTFM::IsClosed())
 		{

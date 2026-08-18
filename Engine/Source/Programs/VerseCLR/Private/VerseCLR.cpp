@@ -17,7 +17,6 @@
 #include "VerseCLR.gen.h"
 #include "VerseCLR.gen.ipp"
 #include "uLang/Common/Common.h"
-#include "uLang/Common/Misc/FloatingPointState.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/StringUtils.h"
 #include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()

@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Math/FloatStateSaveRestore.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
@@ -11,7 +12,6 @@
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
-#include "VerseVM/VVMFloatStateSaveRestore.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMTask.h"
@@ -35,7 +35,7 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 
 	// As we enter the VM we need to ensure that we are running in the correct floating-point state for the
 	// VM's operations.
-	FFloatStateSaveRestoreGuard Guard;
+	UE::FFloatStateSaveRestoreGuard Guard;
 
 	FContextImpl* Impl = GetImpl();
 

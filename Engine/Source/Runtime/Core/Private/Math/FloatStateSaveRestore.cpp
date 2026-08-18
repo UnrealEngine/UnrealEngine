@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
-#include "VerseVM/VVMFloatStateSaveRestore.h"
+#include "Math/FloatStateSaveRestore.h"
 #include "Misc/AssertionMacros.h"
 
 #include "AutoRTFM.h"
 
+// Not built on Core's VectorGet/SetControlRegister: the setter compiles to nothing where
+// PLATFORM_SUPPORTS_VECTOR_CONTROL_REGISTERS is 0, so the state would silently go unset
+// rather than fail the build. The masks below have no VECTOR_* equivalent either.
 struct AUTORTFM_DISABLE Helpers final
 {
 	static uint32 ReadFloatingPointState();
@@ -41,6 +42,8 @@ uint32 Helpers::DesiredFloatingPointState()
 
 // Of these fields, we want to check the rounding mode, FTZ and DAZ fields, but don't care about exceptions.
 static constexpr uint32 FloatingPointStateCheckMask = _MM_ROUND_MASK | _MM_FLUSH_ZERO_MASK | _MM_DENORMALS_ZERO_MASK;
+// Our problematic state for x86-64 is FTZ enabled, DAZ off (it's SSE3+), rounding mode=RZ
+static constexpr uint32 ProblematicFloatingPointState = _MM_MASK_MASK | _MM_ROUND_TOWARD_ZERO | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_OFF;
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
 
@@ -97,6 +100,7 @@ uint32 Helpers::DesiredFloatingPointState()
 
 // We care about FZ (bit 24) = Flush-To-Zero enable and RMode (bits [23:22]) = rounding mode.
 static constexpr uint32 FloatingPointStateCheckMask = 0x01c00000;
+static constexpr uint32 ProblematicFloatingPointState = 0x01c00000;
 
 #else
 
@@ -109,7 +113,7 @@ bool Helpers::DoRelevantBitsMatchInFloatingPointState(uint32 A, uint32 B)
 	return (A & FloatingPointStateCheckMask) == (B & FloatingPointStateCheckMask);
 }
 
-namespace Verse
+namespace UE
 {
 
 struct PreviousSavedStateAndWasSetPair final
@@ -123,6 +127,11 @@ struct PreviousSavedStateAndWasSetPair final
 
 	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 };
+
+void SetProblematicFloatingPointStateForTesting()
+{
+	Helpers::WriteFloatingPointState(ProblematicFloatingPointState);
+}
 
 FFloatStateSaveRestoreGuard::FFloatStateSaveRestoreGuard()
 {
@@ -166,6 +175,4 @@ FFloatStateSaveRestoreGuard::~FFloatStateSaveRestoreGuard()
 	}
 }
 
-} // namespace Verse
-
-#endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
+} // namespace UE
