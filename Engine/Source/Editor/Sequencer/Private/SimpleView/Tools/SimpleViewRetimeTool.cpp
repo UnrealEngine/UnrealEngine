@@ -1,13 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewRetimeTool.h"
-#include "EditorFontGlyphs.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
-#include "SequencerSettings.h"
 #include "SimpleView/SimpleViewCommands.h"
 #include "SimpleView/Tools/DragOperations/SimpleViewRetimeDragOperation.h"
 #include "SimpleView/Tools/Factories/SimpleViewRetimeToolFactory.h"
@@ -15,8 +13,9 @@
 #include "SimpleView/Tools/SimpleViewTimelineAnchor.h"
 #include "ToolableTimeline/Drawing/FrameRangeBubbleDrawer.h"
 #include "ToolableTimeline/MouseInputData.h"
-#include "ToolableTimeline/ToolableTimelineSettings.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/ToolableTimelineSettings.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 #include "ToolableTimeline/Widgets/SToolableTimeline.h"
 
@@ -1196,6 +1195,15 @@ bool FSimpleViewRetimeTool::ShouldPassThroughToScrub(const FMouseInputData& InMo
 		|| ToolFactoryWantsToActivate(InMouseInput))
 	{
 		return false;
+	}
+
+	// In control-modifier mode a plain LMB drag over the tool range must not move keys. Ctrl is already
+	// excluded above (WantsInputPrepass) and Shift via ToolFactoryWantsToActivate, so anything reaching here
+	// is an unmodified drag: pass it through to scrubbing rather than moving the range. In direct-drag mode,
+	// fall back to the scrub-time hotkey behavior so plain drags keep moving the range.
+	if (ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys())
+	{
+		return true;
 	}
 
 	return CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
