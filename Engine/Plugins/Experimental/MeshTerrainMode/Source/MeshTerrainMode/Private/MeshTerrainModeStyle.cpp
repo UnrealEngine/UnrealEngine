@@ -97,6 +97,9 @@ void FMeshTerrainModeStyle::Initialize()
 			// This arrow is 25x13, but 20x13 looks better
 			TEXT("../Editor/Slate/Persona/BlendSpace/arrow_right_12x.png")), FVector2D(20,13)));
 
+		StyleSet->Set("MeshTerrainModeManagerCommands.OpenMeshPartitionOutliner", new FSlateVectorImageBrush(
+			StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Starship/Common/WorldOutliner.svg")), Icon20x20));
+
 		// NOTE:  Old-style, need to be replaced: 
 		StyleSet->Set("MeshTerrainModeManagerCommands.CancelActiveTool", new IMAGE_PLUGIN_BRUSH("Icons/icon_ActiveTool_Cancel_40x", Icon20x20));
 		StyleSet->Set("MeshTerrainModeManagerCommands.CancelActiveTool.Small", new IMAGE_PLUGIN_BRUSH("Icons/icon_ActiveTool_Cancel_40x", Icon20x20));

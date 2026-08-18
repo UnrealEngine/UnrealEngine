@@ -276,6 +276,8 @@ public:
 
 	TSharedPtr<FUICommandInfo> RelaunchLastTool;
 
+	TSharedPtr<FUICommandInfo> OpenMeshPartitionOutliner;
+
 	// Submodes
 	TSharedPtr<FUICommandInfo> EnterShapesSubmode;
 	TSharedPtr<FUICommandInfo> EnterCreateSubmode;

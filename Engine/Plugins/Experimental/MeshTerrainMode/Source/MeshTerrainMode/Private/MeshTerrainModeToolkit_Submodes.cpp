@@ -2,9 +2,12 @@
 
 #include "InteractiveToolManager.h"
 #include "InteractiveToolQueryInterfaces.h"
+#include "MeshTerrainModeManagerActions.h"
 #include "MeshTerrainModeToolkit.h"
 #include "MeshTerrainModeStyle.h"
 #include "MeshTerrainModeSettings.h"
+
+#include "Framework/Docking/TabManager.h"
 
 #include "Submodes/CreateSubmode.h"
 #include "Submodes/EditSubmode.h"
@@ -91,7 +94,17 @@ void FMeshTerrainModeToolkit::MakeSubmodePaletteOverlayWidget()
 		// keep track of submodes we've added
 		SubmodePalette->AddSubmode(SubmodePtr);
 	}
-	
+
+	// standalone commands shown below the submodes
+	const FMeshTerrainModeManagerCommands& ManagerCommands = FMeshTerrainModeManagerCommands::Get();
+	SubmodePalette->GetSubmodePaletteCommandList()->MapAction(
+		ManagerCommands.OpenMeshPartitionOutliner,
+		FExecuteAction::CreateLambda([]()
+		{
+			FGlobalTabmanager::Get()->TryInvokeTab(FTabId("MeshPartitionOutliner"));
+		}));
+	SubmodePalette->AddCommand(ManagerCommands.OpenMeshPartitionOutliner);
+
 	SubmodePalette->CreateSubmodesPalette();
 
 	// Activate Create Submode by default

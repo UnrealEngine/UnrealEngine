@@ -6,6 +6,7 @@
 #include "Types/SlateStructs.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FUICommandInfo;
 class FUICommandList;
 struct FButtonArgs;
 class SVerticalBox;
@@ -72,6 +73,9 @@ public:
 	/** Register a submode with the palette. */
 	void AddSubmode(const TSharedPtr<UE::MeshTerrain::FSubmode>& SubmodePtr);
 
+	/** Register a standalone command, displayed as a button below the submodes. */
+	void AddCommand(const TSharedPtr<FUICommandInfo>& Command);
+
 	/** Gets the pointer to the FUICommandList for the FUICommandInfos which load a tool palette. */
 	const TSharedPtr<FUICommandList>& GetSubmodePaletteCommandList();
 
@@ -90,15 +94,23 @@ public:
 private:
 	EVisibility LabelVisibility = EVisibility::Visible;
 	
+	/** Creates the buttons for the registered standalone commands. */
+	void CreateCommandButtons();
+
 	TArray<TSharedPtr<UE::MeshTerrain::FSubmode>> SubmodeList;
-	
+
+	TArray<TSharedPtr<FUICommandInfo>> CommandList;
+
 	TSharedPtr<FUICommandList> SubmodePaletteCommandList;
-	
+
 	/** A pointer to the currently active palette. */
 	TSharedPtr<UE::MeshTerrain::FSubmode> ActiveSubmodePtr = nullptr;
 
 	/** Containers for the change submode widgets. */
 	TSharedPtr<SVerticalBox> SubmodeContainer;
+
+	/** Container for the standalone command buttons, shown below the submodes. */
+	TSharedPtr<SVerticalBox> CommandsContainer;
 };
 
 // -----------------------------------------------------------------------------------
@@ -119,6 +131,9 @@ public:
 
 	/** Register a submode with the palette. */
 	void AddSubmode(const TSharedPtr<UE::MeshTerrain::FSubmode>& SubmodePtr) { SubmodeContainer->AddSubmode(SubmodePtr); };
+
+	/** Register a standalone command, displayed as a button below the submodes. */
+	void AddCommand(const TSharedPtr<FUICommandInfo>& Command) { SubmodeContainer->AddCommand(Command); };
 
 	/** Gets the pointer to the FUICommandList for the FUICommandInfos which load a tool palette. */
 	const TSharedPtr<FUICommandList>& GetSubmodePaletteCommandList() { return SubmodeContainer->GetSubmodePaletteCommandList(); };

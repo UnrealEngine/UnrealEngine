@@ -8,11 +8,13 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Submodes/Submode.h"
 #include "MeshTerrainModeStyle.h"
 #include "Styling/StyleColors.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Framework/Commands/UICommandInfo.h"
 
 namespace UE::MeshTerrain
 {
@@ -121,6 +123,11 @@ void SSubmodesPanel::Construct(const FArguments& InArgs)
 			.Padding(4.f)
 			[
 				SAssignNew(SubmodeContainer, SVerticalBox)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SAssignNew(CommandsContainer, SVerticalBox)
 			]
 		]
 	];
@@ -295,6 +302,60 @@ void SSubmodesPanel::CreateSubmodesPalette()
 	[
 		SArgumentNew(SubmodesArgs, SVerticalBox)
 	];
+
+	CreateCommandButtons();
+}
+
+void SSubmodesPanel::CreateCommandButtons()
+{
+	CommandsContainer->ClearChildren();
+
+	if (CommandList.IsEmpty())
+	{
+		return;
+	}
+
+	CommandsContainer->AddSlot()
+	.AutoHeight()
+	.MaxHeight(1.0f)
+	.Padding(8.0f, 0.0f)
+	[
+		SNew(SSeparator)
+		.SeparatorImage(FMeshTerrainModeStyle::Get()->GetBrush("ToolPanel.SeparatorBrush"))
+		.Thickness(1.0f)
+	];
+
+	for (const TSharedPtr<FUICommandInfo>& Command : CommandList)
+	{
+		CommandsContainer->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Center)
+		.Padding(8.f)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(Command->GetDescription())
+			.ContentPadding(4.f)
+			.IsEnabled_Lambda([this, Command]()
+			{
+				return SubmodePaletteCommandList.IsValid() && SubmodePaletteCommandList->CanExecuteAction(Command.ToSharedRef());
+			})
+			.OnClicked_Lambda([this, Command]()
+			{
+				if (SubmodePaletteCommandList.IsValid())
+				{
+					SubmodePaletteCommandList->ExecuteAction(Command.ToSharedRef());
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(Command->GetIcon().GetIcon())
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.DesiredSizeOverride(FVector2D(20, 20))
+			]
+		];
+	}
 }
 
 void SSubmodesPanel::AddSubmode(const TSharedPtr<FSubmode>& SubmodePtr)
@@ -302,6 +363,14 @@ void SSubmodesPanel::AddSubmode(const TSharedPtr<FSubmode>& SubmodePtr)
 	if (SubmodePtr)
 	{
 		SubmodeList.Add(SubmodePtr);
+	}
+}
+
+void SSubmodesPanel::AddCommand(const TSharedPtr<FUICommandInfo>& Command)
+{
+	if (Command)
+	{
+		CommandList.Add(Command);
 	}
 }
 

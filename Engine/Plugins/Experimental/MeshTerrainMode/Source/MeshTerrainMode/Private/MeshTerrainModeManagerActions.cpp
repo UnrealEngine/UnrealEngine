@@ -333,6 +333,8 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 	UI_COMMAND(BeginAddSplineRemeshModifierTool, "Spline Remesh", "Add Spline Remesh Modifier", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(RelaunchLastTool, "Relaunch Last MeshTerrain Tool", "Re-select the last target and restart the last tool", EUserInterfaceActionType::Button, FInputChord());
 
+	UI_COMMAND(OpenMeshPartitionOutliner, "Mesh Partition Outliner", "Open the Mesh Partition Outliner", EUserInterfaceActionType::Button, FInputChord());
+
 	UI_COMMAND(EnterShapesSubmode, "Shapes", "Shapes", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(EnterCreateSubmode, "Create", "Create", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(EnterEditSubmode, "Edit", "Edit", EUserInterfaceActionType::ToggleButton, FInputChord());
