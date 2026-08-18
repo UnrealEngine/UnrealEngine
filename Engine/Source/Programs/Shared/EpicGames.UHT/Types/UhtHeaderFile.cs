@@ -265,11 +265,6 @@ namespace EpicGames.UHT.Types
 		public int HeaderFileTypeIndex { get; }
 
 		/// <summary>
-		/// Stable index of the header file in the module 
-		/// </summary>
-		public int HeaderIndexInModule { get; set; } = 0;
-
-		/// <summary>
 		/// If true, this header file came from the input cache
 		/// </summary>
 		[JsonIgnore]
