@@ -1302,6 +1302,11 @@ public:
 
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override
 	{
+		if (!this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+		{
+			return;
+		}
+
 		if (IsToolActive())
 		{
 			if (InteractorPositions.Num() > 0)
