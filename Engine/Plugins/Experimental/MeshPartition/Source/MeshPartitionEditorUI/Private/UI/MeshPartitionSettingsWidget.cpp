@@ -794,7 +794,7 @@ void SMegaMeshSettingsWidget::RebuildMegaMeshSelectionList()
 					Entry->MegaMeshRow = Row;
 					if (Entry->MegaMesh.IsValid())
 					{
-						Entry->MegaMeshLabel = Entry->MegaMesh.Pin()->GetName();
+						Entry->MegaMeshLabel = Entry->MegaMesh.Pin()->GetActorLabel();
 					}
 					MegaMeshListTemp.Add(Entry);
 
