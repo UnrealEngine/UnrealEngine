@@ -993,6 +993,31 @@ func (b *Builder) substedCmakeArgs(args []string) []string {
 	return out
 }
 
+// asmSimulateIDMSVC pins CMAKE_ASM_SIMULATE_ID for the clang-cl based Windows
+// configurations, which is what keeps the generated ninja files stable.
+//
+// CMake's Ninja generator decides between native backslashes and forward
+// slashes for the paths it writes into build.ninja by asking, for each enabled
+// language, whether the compiler is GCC-like on Windows. The test in
+// cmGlobalNinjaGenerator treats any compiler whose id ends in "Clang" as
+// GCC-like unless its CMAKE_<LANG>_SIMULATE_ID is "MSVC". CMake detects that
+// clang-cl simulates MSVC, but CMakeDetermineASMCompiler does not persist
+// CMAKE_ASM_SIMULATE_ID into the CMakeASMCompiler.cmake it writes, unlike the C
+// and CXX equivalents. The configure that detects the compilers therefore sees
+// the value and picks backslashes, while every later run over the same cache
+// sees it empty and picks forward slashes. Ninja re-runs cmake that cached way
+// through its own regeneration rule whenever a cmake input changes, so a build
+// tree flips spelling behind our backs and rebuilds everything.
+//
+// The flip is not cosmetic. Clang derives the hash it embeds in the MS-ABI
+// mangling of anonymous namespaces from the main file path exactly as spelled on
+// the command line, and no prefix-map option rewrites it, so the two spellings
+// produce different mangled names and different objects from identical sources.
+// Seeding the cache with the value CMake itself detects makes both runs agree,
+// so a build tree yields the same artifacts however many times it has been
+// configured and on whichever machine it was created.
+const asmSimulateIDMSVC = `-DCMAKE_ASM_SIMULATE_ID=MSVC`
+
 // performs a git fetch of the LLVM source and syncs patches between the source
 // commits and the P4 patch directory.
 // Each patch file corresponds to one commit on top of the LLVM tag.
@@ -1467,6 +1492,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			// target's .asm files (arm64 compiler-rt uses .S handled by the C
 			// compiler).
 			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
+			asmSimulateIDMSVC,
 			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
 			`-DCMAKE_C_FLAGS=`+cFlags,
 			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
@@ -1770,6 +1796,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			// The bootstrap MASM assembler is x64-only, but assembly files are
 			// disabled below, so it is never invoked for either host.
 			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
+			asmSimulateIDMSVC,
 			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
 
 			// enable generating debuginfo from RELEASE
