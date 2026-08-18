@@ -13,10 +13,12 @@
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Processor.h"
 #include "MassSettings.h"
+#include "Misc/Optional.h"
 #include "PropertyHandle.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -151,6 +153,167 @@ namespace UE::Mass::Editor::Private
 		// no category path to recover - fall back to the display name's source string, which unlike the
 		// localized text doesn't change with the editor language
 		return FTextInspector::GetSourceStringRef(InCategoryHandle->GetPropertyDisplayName());
+	}
+
+	/** Walks up the handle chain to the property directly owned by a UClass, whose flags decide config-ness for the whole subtree. */
+	const FProperty* FindClassOwnedMemberProperty(const TSharedPtr<IPropertyHandle>& InHandle)
+	{
+		for (TSharedPtr<IPropertyHandle> Handle = InHandle; Handle.IsValid(); Handle = Handle->GetParentHandle())
+		{
+			const FProperty* Property = Handle->GetProperty();
+			if (Property != nullptr && Property->GetOwner<UClass>() != nullptr)
+			{
+				return Property;
+			}
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Config-default string for a (possibly nested) property of a processor CDO; mirrors FSettingsEditorCustomization.
+	 * A throwaway object built like a CDO holds the on-disk config values, untouched by unsaved edits sitting on the real CDO.
+	 * Cached per class and property path, so the baseline is deliberately session-relative: the config state at first evaluation, unmoved by later saves.
+	 * An unset cache entry means the default object has no matching value.
+	 * Restricted to UMassProcessor owners: the recipe runs PostInitProperties, and a UMassModuleSettings temp would hijack the live UMassSettings::ModuleSettings entry.
+	 */
+	bool GetProcessorConfigDefaultString(const TSharedPtr<IPropertyHandle>& InHandle, FString& OutDefaultValue)
+	{
+		TArray<UObject*> OuterObjects;
+		InHandle->GetOuterObjects(OuterObjects);
+		// multi-object editing has no single default to diff against
+		if (OuterObjects.Num() != 1 || OuterObjects[0] == nullptr)
+		{
+			return false;
+		}
+
+		UClass& OwnerClass = *OuterObjects[0]->GetClass();
+		if (OuterObjects[0]->IsA<UMassProcessor>() == false
+			|| OwnerClass.HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+		{
+			return false;
+		}
+
+		static TMap<FString, TMap<FString, TOptional<FString>>> DefaultValuesPerClass;
+		TMap<FString, TOptional<FString>>& ClassDefaults = DefaultValuesPerClass.FindOrAdd(OwnerClass.GetPathName());
+
+		const FString PropertyPath = InHandle->GeneratePathToProperty();
+		if (const TOptional<FString>* CachedDefault = ClassDefaults.Find(PropertyPath))
+		{
+			if (CachedDefault->IsSet())
+			{
+				OutDefaultValue = CachedDefault->GetValue();
+				return true;
+			}
+			return false;
+		}
+
+		TOptional<FString>& DefaultValue = ClassDefaults.Add(PropertyPath);
+
+		// RF_ClassDefaultObject makes FObjectInitializer::PostConstructInit run LoadConfig on top of the constructor defaults
+		UObject* ConfigDefaultObject = StaticAllocateObject(&OwnerClass, GetTransientPackage(), NAME_None, EObjectFlags(RF_ClassDefaultObject | RF_Transient));
+
+		EObjectInitializerOptions InitOptions = EObjectInitializerOptions::None;
+		if (!OwnerClass.HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
+		{
+			// Blueprint CDOs have their properties always initialized.
+			InitOptions |= EObjectInitializerOptions::InitializeProperties;
+		}
+		(*OwnerClass.ClassConstructor)(FObjectInitializer(ConfigDefaultObject, /*InObjectArchetype=*/nullptr, InitOptions));
+
+		// the property node chain resolves addresses relative to the nearest object node, so a standalone processor object works at any depth
+		// null when the shapes differ, e.g. a dynamic-array element the default array is too short for
+		if (const uint8* DefaultAddress = InHandle->GetValueBaseAddress(reinterpret_cast<uint8*>(ConfigDefaultObject)))
+		{
+			FString Value;
+			InHandle->GetProperty()->ExportTextItem_Direct(Value, DefaultAddress, /*DefaultValue=*/nullptr, /*Parent=*/nullptr, PPF_None);
+			DefaultValue = MoveTemp(Value);
+		}
+
+		ConfigDefaultObject->MarkAsGarbage();
+
+		if (DefaultValue.IsSet())
+		{
+			OutDefaultValue = DefaultValue.GetValue();
+			return true;
+		}
+		return false;
+	}
+
+	bool IsProcessorResetToDefaultVisible(TSharedPtr<IPropertyHandle> InHandle)
+	{
+		if (InHandle.IsValid() == false || InHandle->IsValidHandle() == false || InHandle->GetProperty() == nullptr)
+		{
+			return false;
+		}
+
+		const FProperty* MemberProperty = FindClassOwnedMemberProperty(InHandle);
+		if (MemberProperty == nullptr || MemberProperty->HasAnyPropertyFlags(CPF_Config | CPF_GlobalConfig) == false)
+		{
+			// non-config rows keep the stock behavior the override would otherwise mask
+			return InHandle->CanResetToDefault();
+		}
+
+		if (InHandle->IsEditConst())
+		{
+			return false;
+		}
+
+		// static-array header rows aggregate their elements; the per-element child rows carry the arrow
+		if (InHandle->GetProperty()->ArrayDim > 1 && InHandle->GetArrayIndex() == INDEX_NONE)
+		{
+			return false;
+		}
+
+		FString DefaultValue;
+		if (GetProcessorConfigDefaultString(InHandle, DefaultValue) == false)
+		{
+			return false;
+		}
+
+		FString CurrentValue;
+		constexpr EPropertyPortFlags PortFlags = PPF_None;
+		if (InHandle->GetValueAsFormattedString(CurrentValue, PortFlags) != FPropertyAccess::Success)
+		{
+			return false;
+		}
+
+		return CurrentValue.Equals(DefaultValue, ESearchCase::CaseSensitive) == false;
+	}
+
+	void OnProcessorResetToDefault(TSharedPtr<IPropertyHandle> InHandle)
+	{
+		if (InHandle.IsValid() == false || InHandle->IsValidHandle() == false || InHandle->GetProperty() == nullptr)
+		{
+			return;
+		}
+
+		const FProperty* MemberProperty = FindClassOwnedMemberProperty(InHandle);
+		if (MemberProperty == nullptr || MemberProperty->HasAnyPropertyFlags(CPF_Config | CPF_GlobalConfig) == false)
+		{
+			InHandle->ResetToDefault();
+			return;
+		}
+
+		FString DefaultValue;
+		if (GetProcessorConfigDefaultString(InHandle, DefaultValue))
+		{
+			// runs the full edit path (transaction, Pre/PostEditChange), matching a manual edit to the same value
+			InHandle->SetValueFromFormattedString(DefaultValue);
+		}
+	}
+
+	/**
+	 * Reset-to-default override giving processor properties the "differs from default" arrow.
+	 * The stock arrow cannot appear here: FPropertyHandleBase::CanResetToDefault vetoes CPF_Config properties, and a CDO's archetype is not a meaningful default anyway.
+	 * FSettingsEditorCustomization only covers the section object's own top-level properties, so this list installs the equivalent override itself.
+	 * Propagates to children so the auto-generated rows under each element row pick it up.
+	 */
+	FResetToDefaultOverride CreateProcessorResetToDefaultOverride()
+	{
+		return FResetToDefaultOverride::Create(
+			FIsResetToDefaultVisible::CreateStatic(&IsProcessorResetToDefaultVisible),
+			FResetToDefaultHandler::CreateStatic(&OnProcessorResetToDefault),
+			/*InPropagateToChildren=*/true);
 	}
 
 } // namespace UE::Mass::Editor::Private
@@ -639,6 +802,7 @@ void FMassProcessorListBuilder::GenerateChildContent(IDetailChildrenBuilder& Chi
 		}
 
 		Row->ShowPropertyButtons(false);
+		Row->OverrideResetToDefault(CreateProcessorResetToDefaultOverride());
 
 		// a baked snapshot is safe here because OnProcessorPropertyChanged regenerates the list on edits,
 		// and it keeps the description consistent with the row's group and the group counts
