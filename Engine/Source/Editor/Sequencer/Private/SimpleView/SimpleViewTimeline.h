@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "SimpleView/SimpleViewTabAutosizeHelper.h"
 
 class SDockTab;
 
