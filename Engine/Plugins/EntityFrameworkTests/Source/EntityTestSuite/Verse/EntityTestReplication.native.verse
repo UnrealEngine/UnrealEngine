@@ -1,5 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+using { /Verse.org/Assets }
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
@@ -178,3 +179,51 @@ test_subobject_infunction_component<native><epic_internal> := class<final_super>
 	OnBeginSimulation<override>():void =
 		(super:)OnBeginSimulation()
 		AssignSubObject(test_subobject_value{ VarInt := 1111 })
+
+# ----------------------------------------------------------------------------
+# Component reentrancy during replication dispatch (GetOrCreateComponent).
+# A "creator" component calls GetOrCreateComponent for a "follower" type from a
+# lifecycle callback that also runs on the client during Iris dispatch. When the
+# creator attaches during the entity scene-attach (a class-default component) and
+# the follower is a dynamic sibling replicated in the same batch, the client
+# creates a local follower before Iris attaches the replicated one.
+# ----------------------------------------------------------------------------
+
+# Dynamic replicated component used as the reentrantly-created target.
+@hide_in_editor
+test_reentrant_follower<native><epic_internal> := class<final_super>(component):
+
+	@replicated("RepNotify")
+	var Payload<native>:int = 0
+	OnRep_Payload<native>():void
+
+# Component whose class defaults reference a plugin asset, so the client
+# defers its attach through the preload path (replication_component::PreloadComponentsAssets).
+@hide_in_editor
+test_asset_follower_anim<native><epic_internal> := class<final_super>(component):
+
+	PreloadedAsset:asset = MakeAsset(asset, "/EntityFrameworkTests/AnimationTest/TestAnimation.TestAnimation")
+
+	@replicated("RepNotify")
+	var Payload<native>:int = 0
+	OnRep_Payload<native>():void
+
+# Component that reentrantly calls GetOrCreateComponent from a client lifecycle
+# callback. The phase and target type are driven by native static config.
+@hide_in_editor
+test_reentrant_creator<native><epic_internal> := class<final_super>(component):
+
+	@replicated("RepNotify")
+	var TriggerValue<native>:int = 0
+	OnRep_TriggerValue<native>():void
+
+	@replicated("")
+	var DelayedRef<native><epic_internal>:?entity = false
+
+# Entity owning a class-default creator so the creator attaches during the entity
+# scene-attach, before dynamic sibling components are attached.
+@hide_in_editor
+test_reentrant_entity<native><epic_internal> := class<concrete>(entity):
+
+	@field("Components")
+	Creator<native>:test_reentrant_creator = test_reentrant_creator{ Entity:=GetSelfEntityForComponentInitialization() }

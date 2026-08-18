@@ -39,6 +39,12 @@
 #include "EntityTestSuite.test_subobject_runtime_component.gen.ipp"
 #include "EntityTestSuite.test_subobject_infunction_component.gen.ipp"
 
+#include "EntityTestSuite.test_reentrant_follower.gen.ipp"
+#include "EntityTestSuite.test_reentrant_creator.gen.ipp"
+#include "EntityTestSuite.test_reentrant_entity.gen.ipp"
+#include "EntityTestSuite.test_asset_follower_anim.gen.ipp"
+
+
 namespace verse
 {
 
@@ -735,5 +741,106 @@ TEST_SUBOBJECT_RUNTIME_COMPONENT_IMPL()
 
 TEST_SUBOBJECT_INFUNCTION_COMPONENT_IMPL()
 
-} // end namespace verse
+//------------------------------------------------------------------------
 
+TEST_REENTRANT_FOLLOWER_IMPL()
+
+void test_reentrant_follower::OnRep_Payload()
+{
+}
+
+//------------------------------------------------------------------------
+
+TEST_REENTRANT_CREATOR_IMPL()
+
+EReentrantCreatePhase test_reentrant_creator::CreatePhase = EReentrantCreatePhase::None;
+TSubclassOf<verse::component> test_reentrant_creator::TargetClass = nullptr;
+EReentrantTargetRelation test_reentrant_creator::TargetRelation = EReentrantTargetRelation::Self;
+
+verse::entity* test_reentrant_creator::ResolveTargetEntity() const
+{
+	switch (TargetRelation)
+	{
+		case EReentrantTargetRelation::Self:
+		{
+			return Entity.Get();
+		}
+		case EReentrantTargetRelation::Parent:
+		{
+			return Entity->GetParentNative();
+		}
+		case EReentrantTargetRelation::Sibling:
+		{
+			if (verse::entity* Parent = Entity->GetParentNative())
+			{
+				for (verse::entity* SiblingEntity : Parent->GetEntities())
+				{
+					if (SiblingEntity != Entity.Get())
+					{
+						return SiblingEntity;
+					}
+				}
+			}
+			return nullptr;
+		}
+		case EReentrantTargetRelation::Child:
+		{
+			const TArray<TNonNullPtr<verse::entity>> Children = Entity->GetEntities();
+			return Children.IsEmpty() ? nullptr : Children[0].Get();
+		}
+	}
+
+	return nullptr;
+}
+
+void test_reentrant_creator::MaybeCreateTarget(EReentrantCreatePhase Phase)
+{
+	if (CreatePhase == Phase && TargetClass)
+	{
+		// A callback can fire while the component is still detached (e.g. an OnRep dispatched while
+		// a delayed component awaits preloading), where Entity is not even bound yet.
+		verse::entity* TargetEntity = IsInEntity() ? ResolveTargetEntity() : nullptr;
+
+		if (verse::component* Created = TargetEntity ? TargetEntity->GetOrCreateComponentByType(TargetClass) : nullptr)
+		{
+			CreatedTarget = Created;
+		}
+	}
+}
+
+void test_reentrant_creator::OnInitializedInternal()
+{
+	Super::OnInitializedInternal();
+	MaybeCreateTarget(EReentrantCreatePhase::OnInitialized);
+}
+
+void test_reentrant_creator::OnAddedToSceneInternal()
+{
+	Super::OnAddedToSceneInternal();
+	MaybeCreateTarget(EReentrantCreatePhase::OnAddedToScene);
+}
+
+void test_reentrant_creator::OnBeginSimulationInternal()
+{
+	Super::OnBeginSimulationInternal();
+	MaybeCreateTarget(EReentrantCreatePhase::OnBeginSimulation);
+}
+
+void test_reentrant_creator::OnRep_TriggerValue()
+{
+	MaybeCreateTarget(EReentrantCreatePhase::OnRep);
+}
+
+//------------------------------------------------------------------------
+
+TEST_REENTRANT_ENTITY_IMPL()
+
+//------------------------------------------------------------------------
+
+TEST_ASSET_FOLLOWER_ANIM_IMPL()
+
+void test_asset_follower_anim::OnRep_Payload()
+{
+}
+
+} // end namespace verse

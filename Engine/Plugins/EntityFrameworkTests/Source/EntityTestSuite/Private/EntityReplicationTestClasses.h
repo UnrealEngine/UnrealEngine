@@ -32,7 +32,12 @@
 
 #include "EntityTestSuite.test_subobject_runtime_component.gen.h"
 
-namespace verse 
+#include "EntityTestSuite.test_reentrant_follower.gen.h"
+#include "EntityTestSuite.test_reentrant_creator.gen.h"
+#include "EntityTestSuite.test_reentrant_entity.gen.h"
+#include "EntityTestSuite.test_asset_follower_anim.gen.h"
+
+namespace verse
 {
 
 //------------------------------------------------------------------------
@@ -437,6 +442,112 @@ class test_subobject_runtime_component : public test_subobject_base_component
 	TEST_SUBOBJECT_RUNTIME_COMPONENT_DEF();
 };
 
+//------------------------------------------------------------------------
+// Component reentrancy during replication dispatch.
+//
+// The lifecycle phase in which test_reentrant_creator reentrantly calls
+// GetOrCreateComponentByType for its target type.
+enum class EReentrantCreatePhase : uint8
+{
+	None,
+	OnInitialized,
+	OnAddedToScene,
+	OnBeginSimulation,
+	OnRep,
+};
 
+// Which entity test_reentrant_creator targets with its reentrant GetOrCreateComponentByType
+// call, navigated from its own entity at callback time.
+enum class EReentrantTargetRelation : uint8
+{
+	Self,
+	Parent,
+	Sibling,
+	Child,
+};
+
+//------------------------------------------------------------------------
+// Dynamic replicated component used as the reentrantly-created target ("follower").
+class test_reentrant_follower : public component
+{
+	TEST_REENTRANT_FOLLOWER_DEF();
+
+public:
+
+	ENTITYTESTSUITE_API void OnRep_Payload();
+
+	verse::TPtr<int64> Payload;
+};
+
+//------------------------------------------------------------------------
+// Component that reentrantly calls GetOrCreateComponentByType from a lifecycle
+// callback (which also runs on the client during Iris dispatch). Which phase
+// triggers the call, and the target type, are driven by native static config so
+// a single class covers every scenario. The same code runs on both server and
+// client: on the server it creates the target (which then replicates), on the
+// client it re-creates a local target during dispatch.
+class test_reentrant_creator : public component
+{
+	TEST_REENTRANT_CREATOR_DEF();
+
+public:
+
+	// Static config shared across all instances. Reset via ResetConfig() at the start of each test.
+	static EReentrantCreatePhase CreatePhase;
+	static TSubclassOf<verse::component> TargetClass;
+	static EReentrantTargetRelation TargetRelation;
+
+	static void ResetConfig()
+	{
+		CreatePhase = EReentrantCreatePhase::None;
+		TargetClass = nullptr;
+		TargetRelation = EReentrantTargetRelation::Self;
+	}
+
+	virtual void OnInitializedInternal() override;
+	virtual void OnAddedToSceneInternal() override;
+	virtual void OnBeginSimulationInternal() override;
+
+	ENTITYTESTSUITE_API void OnRep_TriggerValue();
+
+	verse::TPtr<int64> TriggerValue;
+	verse::TPtr<TOptional<TNonNullPtr<verse::entity>>> DelayedRef;
+
+	// Cached result of the reentrant GetOrCreateComponentByType call.
+	UPROPERTY(Transient)
+	TObjectPtr<verse::component> CreatedTarget = nullptr;
+
+private:
+
+	void MaybeCreateTarget(EReentrantCreatePhase Phase);
+
+	verse::entity* ResolveTargetEntity() const;
+};
+
+//------------------------------------------------------------------------
+// Entity owning a class-default creator so the creator attaches during the
+// entity scene-attach, before any dynamic sibling components are attached.
+class test_reentrant_entity : public entity
+{
+	TEST_REENTRANT_ENTITY_DEF();
+
+public:
+
+	TVal<TNonNullPtr<test_reentrant_creator>> Creator{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+};
+
+//------------------------------------------------------------------------
+// Dynamic replicated component whose verse class defaults reference a plugin asset, so the
+// client's replication_component preload path engages when it is discovered.
+class test_asset_follower_anim : public component
+{
+	TEST_ASSET_FOLLOWER_ANIM_DEF();
+
+public:
+
+	ENTITYTESTSUITE_API void OnRep_Payload();
+
+	verse::TPtr<int64> Payload;
+};
 
 } // end namespace verse
