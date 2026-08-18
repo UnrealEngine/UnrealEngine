@@ -11,7 +11,9 @@ class ISequencer;
 class UMovieSceneSection;
 enum class EMovieSceneTransformChannel : uint32;
 struct FFrameNumber;
+struct FFrameRate;
 struct FFrameTime;
+struct FSelectedKeysByChannel;
 struct FSequencerSelectedKey;
 
 namespace UE::Sequencer
@@ -129,5 +131,23 @@ bool TransformSectionSelection(ISequencer& InSequencer
 	, const FFrameTime InDeltaTime
 	, const float InScale
 	, const bool bInTransact = true);
+
+/**
+ * Sets every key in the supplied per-channel selection to a single time, expanding each owning section
+ * to fit. Shared by Sequencer full view and simple view so both apply Set Key Time / Rekey identically.
+ * Read-only or unmodifiable sections are skipped. Does not create a transaction or notify - the caller
+ * owns those.
+ *
+ * @return True if any key time was changed, false otherwise.
+ */
+bool SetKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameNumber InNewTime);
+
+/**
+ * Snaps every key in the supplied per-channel selection to the nearest display-rate frame. Read-only or
+ * unmodifiable sections are skipped. Does not create a transaction or notify - the caller owns those.
+ *
+ * @return True if any key time was changed, false otherwise.
+ */
+bool SnapKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameRate& InTickResolution, const FFrameRate& InDisplayRate);
 
 } // namespace UE::Sequencer::KeyHelperUtils

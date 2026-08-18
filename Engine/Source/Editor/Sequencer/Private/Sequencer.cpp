@@ -2405,50 +2405,16 @@ assign_weights:
 
 void FSequencer::SnapToFrame()
 {
-	FScopedTransaction SnapToFrameTransaction(NSLOCTEXT("Sequencer", "SnapToFrame_Transaction", "Snap Selected Keys to Frame"));
-	bool bAnythingChanged = false;
+	FScopedTransaction Transaction(LOCTEXT("SnapToFrame_Transaction", "Snap Selected Keys to Frame"));
 
-	FSelectedKeysByChannel KeysByChannel(ViewModel->GetSelection()->KeySelection);
-	TSet<UMovieSceneSection*> ModifiedSections;
-
-	TArray<FFrameNumber> KeyTimesScratch;
-	for (const FSelectedChannelInfo& ChannelInfo : KeysByChannel.SelectedChannels)
+	const FSelectedKeysByChannel KeysByChannel(ViewModel->GetSelection()->KeySelection);
+	if (UE::Sequencer::KeyHelperUtils::SnapKeyTimes(KeysByChannel, GetFocusedTickResolution(), GetFocusedDisplayRate()))
 	{
-		FMovieSceneChannel* Channel = ChannelInfo.Channel.Get();
-		if (Channel)
-		{
-			if (!ModifiedSections.Contains(ChannelInfo.OwningSection))
-			{
-				ChannelInfo.OwningSection->Modify();
-				ModifiedSections.Add(ChannelInfo.OwningSection);
-			}
-
-			const int32 NumKeys = ChannelInfo.KeyHandles.Num();
-			KeyTimesScratch.Reset(NumKeys);
-			KeyTimesScratch.SetNum(NumKeys);
-
-			Channel->GetKeyTimes(ChannelInfo.KeyHandles, KeyTimesScratch);
-
-			FFrameRate TickResolution  = GetFocusedTickResolution();
-			FFrameRate DisplayRate     = GetFocusedDisplayRate();
-
-			for (FFrameNumber& Time : KeyTimesScratch)
-			{
-				// Convert to frame
-				FFrameNumber PlayFrame    = FFrameRate::TransformTime(Time,      TickResolution, DisplayRate).RoundToFrame();
-				FFrameNumber SnappedFrame = FFrameRate::TransformTime(PlayFrame, DisplayRate, TickResolution).RoundToFrame();
-
-				Time = SnappedFrame;
-			}
-
-			Channel->SetKeyTimes(ChannelInfo.KeyHandles, KeyTimesScratch);
-			bAnythingChanged = true;
-		}
+		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 	}
-
-	if (bAnythingChanged)
+	else
 	{
-		NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );
+		Transaction.Cancel();
 	}
 }
 
@@ -10674,22 +10640,13 @@ void FSequencer::OnSetKeyTimeTextCommitted(const FText& InText, ETextCommit::Typ
 
 		FFrameNumber NewFrame = FFrameNumber((int32)NewFrameTime.GetValue());
 
-		FScopedTransaction SetKeyTimeTransaction(NSLOCTEXT("Sequencer", "SetKeyTime_Transaction", "Set Key Time"));
-		const FKeySelection& KeySelection = ViewModel->GetSelection()->KeySelection;
-		for (FKeyHandle Key : KeySelection)
-		{
-			TSharedPtr<FChannelModel> Channel = KeySelection.GetModelForKey(Key);
-			UMovieSceneSection*       Section = Channel ? Channel->GetSection() : nullptr;
-			if (Channel && Section)
-			{
-	 			if (Section->TryModify())
-	 			{
-	 				Channel->GetKeyArea()->SetKeyTime(Key, NewFrame);
-	 				bAnythingChanged = true;
+		FScopedTransaction SetKeyTimeTransaction(LOCTEXT("SetKeyTime_Transaction", "Set Key Time"));
 
-					Section->ExpandToFrame(NewFrame);
-	 			}
-			}
+		const FSelectedKeysByChannel KeysByChannel(ViewModel->GetSelection()->KeySelection);
+		bAnythingChanged = KeyHelperUtils::SetKeyTimes(KeysByChannel, NewFrame);
+		if (!bAnythingChanged)
+		{
+			SetKeyTimeTransaction.Cancel();
 		}
 	}
 
@@ -10708,35 +10665,17 @@ bool FSequencer::CanRekey() const
 
 void FSequencer::Rekey()
 {
-	using namespace UE::Sequencer;
+	FScopedTransaction Transaction(LOCTEXT("Rekey_Transaction", "Rekey"));
 
-	bool bAnythingChanged = false;
-
-	FQualifiedFrameTime CurrentTime = GetLocalTime();
-
-	FScopedTransaction RekeyTransaction(NSLOCTEXT("Sequencer", "Rekey_Transaction", "Rekey"));
-	const FKeySelection& KeySelection = ViewModel->GetSelection()->KeySelection;
-
-	for (FKeyHandle Key : KeySelection)
-	{
-		TSharedPtr<FChannelModel> Channel = KeySelection.GetModelForKey(Key);
-		UMovieSceneSection*       Section = Channel ? Channel->GetSection() : nullptr;
-
-		if (Channel && Section)
-		{
-	 		if (Section->TryModify())
-	 		{
-	 			Channel->GetKeyArea()->SetKeyTime(Key, CurrentTime.Time.FrameNumber);
-	 			bAnythingChanged = true;
-
-				Section->ExpandToFrame(CurrentTime.Time.FrameNumber);
-	 		}
-		}
-	}
-
-	if (bAnythingChanged)
+	const FSelectedKeysByChannel KeysByChannel(ViewModel->GetSelection()->KeySelection);
+	const FQualifiedFrameTime CurrentTime = GetLocalTime();
+	if (UE::Sequencer::KeyHelperUtils::SetKeyTimes(KeysByChannel, CurrentTime.Time.FrameNumber))
 	{
 		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 
