@@ -492,6 +492,7 @@ namespace uba
 		BinaryReader reader = writer.Flush();
 		u64 start = view.GetMappedSize();
 		view.AddRequestedMemory(allocatorHandle, reader);
+		RPC_MESSAGE_END
 		memset(view.GetMemory() + start, 0, view.GetMappedSize() - start);
 	}
 
