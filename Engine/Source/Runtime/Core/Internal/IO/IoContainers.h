@@ -206,7 +206,7 @@ public:
 			return false;
 		}
 
-		It->Next = TypeTraits::GetNext(Element);
+		TypeTraits::SetNext(It, TypeTraits::GetNext(Element));
 		TypeTraits::SetNext(Element, nullptr);
 		if (Element == Tail)
 		{
@@ -417,7 +417,7 @@ public:
 		}
 		else if (Tail == Element)
 		{
-			check(Element->Next == nullptr);
+			check(TypeTraits::GetNext(Element) == nullptr);
 
 			Tail = TypeTraits::GetPrev(Element);
 			TypeTraits::SetNext(Tail, nullptr);
