@@ -27,6 +27,8 @@ DECLARE_DELEGATE_TwoParams(FInstallBundleRequestCompletedDelegate, const FName& 
 
 DECLARE_DELEGATE_TwoParams(FInstallBundleSourceContentPatchResultDelegate, TSharedRef<IInstallBundleSource> /*Source*/, bool /*bContentPatchRequired*/);
 
+// Intent, expectations and invariants for bundle sources - how subsets are meant to be honored and how
+// several sources combine into one bundle - are in ../../../../Plugins/Experimental/DefaultInstallBundleManager/Docs/InstallBundleSourceConcepts.md
 class IInstallBundleSource : public TSharedFromThis<IInstallBundleSource>
 {
 public:

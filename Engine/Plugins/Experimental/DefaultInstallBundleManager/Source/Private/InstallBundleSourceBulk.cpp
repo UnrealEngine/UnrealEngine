@@ -476,6 +476,12 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 					{
 						const FString SubsetSection = InstallBundleUtil::GetInstallBundleSubsetSectionPrefix() + BundleSubsets[iSubset];
 						InstallBundleConfig->GetArray(*SubsetSection, TEXT("FileRegex"), StrSubsetSearchRegexPatterns);
+
+						if (StrSubsetSearchRegexPatterns.IsEmpty())
+						{
+							LOG_SOURCE_BULK(Log, "Bundle %ls selected subset %ls, which defines no FileRegex - this source will contribute no files for it",
+								*BundleName, *BundleSubsets[iSubset]);
+						}
 					}
 					
 					TArray<FRegexPattern> SearchRegexPatterns;
@@ -519,7 +525,9 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 
 						LOG_SOURCE_BULK(Verbose, "Adding %ls to Bundle %ls", *File, *BundleName);
 
-						bMatches = SubsetSearchRegexPatterns.IsEmpty();
+						// A selected subset that defines no FileRegex matches nothing, as InstallBundleUtil::MatchBundleSubsetRegex
+						// does for the other bundle sources - its files belong to whichever source does define them.
+						bMatches = !BundleSubsets.IsValidIndex(iSubset);
 						for (const FRegexPattern& Pattern : SubsetSearchRegexPatterns)
 						{
 							if (FRegexMatcher(Pattern, File).FindNext())
