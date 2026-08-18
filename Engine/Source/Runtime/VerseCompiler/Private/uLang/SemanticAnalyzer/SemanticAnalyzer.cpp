@@ -9787,9 +9787,20 @@ private:
 
                 const SSignature& Signature = (*Accessor)->_Signature;
 
-                if (!Signature.GetFunctionType()->GetEffects().HasAll(EffectSets::Transacts))
+                const SEffectSet Effects = Signature.GetFunctionType()->GetEffects();
+
+                const SEffectSet RequiredEffects =
+                    bSetters ? EffectSets::Transacts : (EffectSets::Transacts & ~EffectSets::Dictates);
+                if (!Effects.HasAll(RequiredEffects))
                 {
-                    AddError(EAccessorErrorType::Wrong, "needs the <transacts> effect");
+                    if (bSetters && Effects.HasAll(EffectSets::Transacts & ~EffectSets::Dictates))
+                    {
+                        AddError(EAccessorErrorType::Wrong, "must not have the <predicts> effect");
+                    }
+                    else
+                    {
+                        AddError(EAccessorErrorType::Wrong, "needs the <transacts> effect");
+                    }
                 }
 
                 if (Signature.GetFunctionType()->GetEffects().HasAny(EEffect::suspends))
