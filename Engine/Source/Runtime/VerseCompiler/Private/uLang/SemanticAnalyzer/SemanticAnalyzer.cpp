@@ -22162,7 +22162,7 @@ private:
             if (!SemanticTypeUtils::IsUnknownType(TransformedLeftType) &&
                 !SemanticTypeUtils::IsUnknownType(&RightType))
             {
-                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(TransformedLeftType, &RightType);
+                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&RightType, TransformedLeftType);
                 AppendGlitch(
                     Node,
                     TypeError,
