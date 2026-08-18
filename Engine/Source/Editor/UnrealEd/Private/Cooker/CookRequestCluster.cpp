@@ -2533,7 +2533,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				}
 
 				// Replay the package's saved data into our collectors of packagedata
-				FEDLCookCheckerThreadState::Get().Add(QueryPlatformData.CookAttachments.ImportsCheckerData,
+				FEDLCookCheckerThreadState::Get().Add(TargetPlatform, QueryPlatformData.CookAttachments.ImportsCheckerData,
 					PackageData->GetPackageName());
 				TConstArrayView<FReplicatedLogData> LogMessages = QueryPlatformData.CookAttachments.LogMessages;
 				if (!LogMessages.IsEmpty() && !PackageData->HasReplayedLogMessages())

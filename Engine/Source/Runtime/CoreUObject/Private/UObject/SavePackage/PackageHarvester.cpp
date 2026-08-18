@@ -1403,22 +1403,22 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	// We have a contract for HardImports that improves usability, and we want to extend this as much as possible to
 	// SoftObjectPaths. The contract is:
 	// For each Import of an object that is not needed for cook on the target platform,
-	// (1) Do not report a Content is Missing from Cook issue if the package of the target is not cooked
-	// (2) Do not request that the package of the target be cooked
-	// (3) Set the path in source package to nullptr, so that the runtime loader does not try to load it (which would
+	// (1) Do not request that the package of the target be cooked
+	// (2) Set the path in source package to nullptr, so that the runtime loader does not try to load it (which would
 	//     waste time and possibly report errors).
-	// Currently for soft object paths we only support (1), we may add support for (2) and (3) later.
 	// 
 	// We only partially support detection of objects that are not needed for cook on the target platform, because we
 	// require that we can calculate NeedsCookForTargetPlatform et al per object class rather than per object, so that
 	// we do not have to load the object. And classes can opt out of that requirement, by declaring
 	// UCLASS(NeedsCookRequiresInstanceData).
 	// 
-	// For the classes that opt out, we conservatively keep the path non-nulled (3) and add the target to the cook (2),
-	// but do not report a Content is Missing from Cook issue if the target package is suppressed from cooking (1).
+	// For the classes that opt out, we conservatively keep the path non-nulled and added to the cook.
 	// 
-	// For the classes that do not opt out, we do not report a Content is Missing from Cook issue if the target
-	// package is suppressed from cooking (1), and in the future may implement (2) and (3) as well.
+	// For the classes that do not opt out, and that identify the target is suppressed from cooking, we null out the
+	// path and do not add it to the cook.
+	//
+	// TODO: Finish implementation. We have added detection of uncooked softreferences but not yet enabled nulling
+	// them out.
 
 	using namespace UE::SavePackageUtilities;
 	FSoftObjectStatus* TargetStatus = &SaveContext.FindOrAddSoftObjectStatus(Value);
@@ -1447,10 +1447,10 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 		}
 	}
 
+	bool bIncludeInRealm = true;
 	if (!TargetStatus->ClassOfTarget)
 	{
-		// If we can't find the class, treat it conservatively as NeedsCook=true, and do not log a Content
-		// is Missing from Cook issue about it.
+		// If we can't find the class, treat it conservatively as NeedsCook=true
 
 		// We don't currently handle finding the class of SoftObjectPaths from generated packages, and we
 		// do not need to report those for Content is Missing from Cook issues. Silently
@@ -1462,22 +1462,17 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			// depending on whether the object was previously loaded.
 			UE_LOGF(LogSavePackage, Display,
 				"SoftObjectPath possible Content is Missing from Cook Issue: when saving %ls, we can not identify the class of a SoftObjectPath it imports: %ls. "
-				"We can not verify whether it is safe to exclude this SoftObjectPath from the cook. We are including it in the cook but suppressing Content is Missing from Cook messages for it.",
+				"We can not verify whether it is safe to exclude this SoftObjectPath from the cook. We are including it in the cook.",
 				*SaveContext.GetPackage()->GetName(), *Value.ToString());
 		}
-
-		TargetStatus->SetIncludedInRealm(ESaveRealm::Game, true);
-		TargetStatus->bRequestCookOfTarget = true;
-		TargetStatus->bReportToCookImportChecker = false;
+		bIncludeInRealm = true;
 	}
 	else if (TargetStatus->ClassOfTarget->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
 	{
 		// For a SoftObjectPath to a class that requires instance data, even if we have it loaded, we always mark
-		// it conservatively as NeedsCook=true, and do not log a Content is Missing from Cook issue about it.
+		// it conservatively as NeedsCook=true.
 		// We ignore whether we have it loaded to avoid cook indeterminism. 
-		TargetStatus->SetIncludedInRealm(ESaveRealm::Game, true);
-		TargetStatus->bRequestCookOfTarget = true;
-		TargetStatus->bReportToCookImportChecker = false;
+		bIncludeInRealm = true;
 	}
 	else
 	{
@@ -1486,19 +1481,17 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 		bool bNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
 				TargetStatus->ClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
 				SaveContext.GetTargetPlatform());
-
-		// Currently we do not support feature (3): "Set the path in source package to nullptr", we always keep the
-		// path in the cooked package. TODO: Remove these requests from the cook by default, with a project setting to
-		// opt out, after verifying that the nulling is permissible for all engine classes holding SoftObjectPaths.
-		TargetStatus->SetIncludedInRealm(ESaveRealm::Game, true);
-		// Currently we do not support feature (2): "Do not request that the package of the target be cooked", we
-		// always request the cook. TODO: Remove these requests from the cook by default, with a project setting to
-		// opt out.
-		TargetStatus->bRequestCookOfTarget = true;
-		// We support feature (1): "Suppress Content is Missing from Cook reports" for objects that do not NeedCook.
-		TargetStatus->bReportToCookImportChecker = bNeedsCook;
+		// TODO: Set bIncludeInRealm = bNeedsCook to conditionally remove it from the package
+		bIncludeInRealm = true;
+		(void)bNeedsCook;
 	}
 	TargetStatus->bCookInclusionDataIsSet = true;
+	TargetStatus->SetIncludedInRealm(ESaveRealm::Game, bIncludeInRealm);
+
+	// TODO: remove bools for bRequestCookOfTarget and bReportToCookImportChecker; we need to report and request every
+	// SoftObjectPath that is referenced from the package.
+	TargetStatus->bRequestCookOfTarget = bIncludeInRealm;
+	TargetStatus->bReportToCookImportChecker = bIncludeInRealm;
 
 	// We don't support changing bIncludedInRealm yet; it must always be true for SoftObjectPath stored in the package.
 	// We would need to change the reader of bIncludedInRealm in BuildLinker to allow setting it to false, and remove

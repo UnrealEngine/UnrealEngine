@@ -357,15 +357,15 @@ void FEDLCookChecker::FEDLNodeData::Merge(FEDLCookChecker::FEDLNodeData&& Other)
 
 FEDLCookCheckerThreadState::FEDLCookCheckerThreadState()
 {
-	Checker.SetActiveIfNeeded();
-
 	FScopeLock CookCheckerInstanceLock(&FEDLCookChecker::CookCheckerInstanceCritical);
+	Checker.SetActiveIfNeeded(FEDLCookChecker::GlobalTargetPlatform);
 	FEDLCookChecker::CookCheckerInstances.Add(&Checker);
 }
 
-void FEDLCookChecker::SetActiveIfNeeded()
+void FEDLCookChecker::SetActiveIfNeeded(const ITargetPlatform* InTargetPlatform)
 {
-	bIsActive = !FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker"));
+	TargetPlatform = InTargetPlatform;
+	bIsActive = TargetPlatform != nullptr;
 }
 
 void FEDLCookChecker::Reset()
@@ -375,7 +375,9 @@ void FEDLCookChecker::Reset()
 	Nodes.Reset();
 	NodeHashToNodeID.Reset();
 	NodePrereqs.Reset();
+	PackagesWithUnknownExports.Reset();
 	bIsActive = false;
+	TargetPlatform = nullptr;
 }
 
 void FEDLCookChecker::RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName, bool bHard)
@@ -439,9 +441,10 @@ void FEDLCookChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportE
 	}
 }
 
-void FEDLCookChecker::Add(const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+void FEDLCookChecker::Add(const ITargetPlatform* InTargetPlatform,
+	const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
 {
-	if (!bIsActive)
+	if (!bIsActive || InTargetPlatform != TargetPlatform)
 	{
 		return;
 	}
@@ -477,25 +480,29 @@ void FEDLCookChecker::Add(const UE::Cook::FImportsCheckerData& ImportsCheckerDat
 		});
 }
 
-void FEDLCookChecker::AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
+void FEDLCookChecker::AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
+	UObject* Export, bool bExportIsSerialize)
 {
-	if (bIsActive)
+	if (!bIsActive || InTargetPlatform != TargetPlatform)
 	{
-		LLM_SCOPE_BYTAG(EDLCookChecker);
-		FEDLNodeID ExportID = FindOrAddNode(FEDLNodeHash(Export, bExportIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
-		FEDLNodeID DepID = FindOrAddNode(FEDLNodeHash(DepObject, bDepIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
-		AddDependency(ExportID, DepID);
+		return;
 	}
+
+	LLM_SCOPE_BYTAG(EDLCookChecker);
+	FEDLNodeID ExportID = FindOrAddNode(FEDLNodeHash(Export, bExportIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
+	FEDLNodeID DepID = FindOrAddNode(FEDLNodeHash(DepObject, bDepIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
+	AddDependency(ExportID, DepID);
 }
 
-void FEDLCookChecker::AddPackageWithUnknownExports(FName LongPackageName)
+void FEDLCookChecker::AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName)
 {
-	LLM_SCOPE_BYTAG(EDLCookChecker);
-	if (bIsActive)
+	if (!bIsActive || InTargetPlatform != TargetPlatform)
 	{
-		LLM_SCOPE_BYTAG(EDLCookChecker);
-		PackagesWithUnknownExports.Add(LongPackageName);
+		return;
 	}
+
+	LLM_SCOPE_BYTAG(EDLCookChecker);
+	PackagesWithUnknownExports.Add(LongPackageName);
 }
 
 
@@ -506,15 +513,33 @@ void FEDLCookChecker::AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID)
 	NodePrereqs.FindOrAdd(SourceID).Add(TargetID);
 }
 
-void FEDLCookChecker::StartSavingEDLCookInfoForVerification()
+void FEDLCookChecker::StartSavingEDLCookInfoForVerification(const ITargetPlatform* InTargetPlatform)
 {
 	LLM_SCOPE_BYTAG(EDLCookChecker);
+
+	bool bGlobalIsActive = !FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker"));
+	if (!bGlobalIsActive)
+	{
+		InTargetPlatform = nullptr;
+	}
+
+	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
+	GlobalTargetPlatform = InTargetPlatform;
+	for (FEDLCookChecker* Checker : CookCheckerInstances)
+	{
+		Checker->Reset();
+		Checker->SetActiveIfNeeded(GlobalTargetPlatform);
+	}
+}
+
+void FEDLCookChecker::Shutdown()
+{
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 	for (FEDLCookChecker* Checker : CookCheckerInstances)
 	{
 		Checker->Reset();
-		Checker->SetActiveIfNeeded();
 	}
+	GlobalTargetPlatform = nullptr;
 }
 
 void FEDLCookChecker::UniquifyNodePrereqsEdgeList(TArray<FEDLNodeID>& EdgeList)
@@ -699,317 +724,379 @@ FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
 	{
 		if (Checker->bIsActive)
 		{
-			Accumulator.bIsActive = true;
+			if (!Accumulator.bIsActive)
+			{
+				Accumulator.TargetPlatform = GlobalTargetPlatform;
+				Accumulator.bIsActive = true;
+			}
 			Accumulator.Merge(MoveTemp(*Checker));
 			Checker->Reset();
-			Checker->bIsActive = true;
+			Checker->SetActiveIfNeeded(GlobalTargetPlatform);
 		}
 	}
 	return Accumulator;
 }
 
-void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExpected)
+TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(const ITargetPlatform* InTargetPlatform) const
 {
 	LLM_SCOPE_BYTAG(EDLCookChecker);
 
-	check(!UE::IsSavingPackage());
-	FEDLCookChecker Accumulator = AccumulateAndClear();
+	TMultiMap<FName, FName> Result;
+	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	{
+		return Result;
+	}
+
+	for (const FEDLNodeData& NodeData : Nodes)
+	{
+		if (NodeData.bIsExport)
+		{
+			// The node was cooked; references to it are valid
+			continue;
+		}
+
+		if (PackagesWithUnknownExports.Contains(NodeData.GetPackageName(*this)))
+		{
+			// The node is an object in a package that exists, but for which we do not know the exports
+			// because e.g. it was skipped by LegacyIterative in the current cook. It is not known-missing.
+			continue;
+		}
+
+		if (NodeData.ImportingPackagesSorted.IsEmpty())
+		{
+			continue;
+		}
+
+		const FEDLNodeData* NodeDataOfExportPackage = &NodeData;
+		while (NodeDataOfExportPackage->ParentID != NodeIDInvalid)
+		{
+			int32 ParentNodeIndex = static_cast<int32>(NodeDataOfExportPackage->ParentID);
+			check(Nodes.IsValidIndex(ParentNodeIndex));
+			NodeDataOfExportPackage = &Nodes[ParentNodeIndex];
+		}
+		if (NodeDataOfExportPackage->bIsExport)
+		{
+			// The package was cooked and only the object inside it is missing. Currently we only record SoftObject
+			// imports of packages, so this can only be reached from a hard import, which we do not report here.
+			continue;
+		}
+		FName TargetPackageName = NodeDataOfExportPackage->Name;
+
+		for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+		{
+			if (ImportData.bHard)
+			{
+				// Hard references to uncooked packages are cook errors rather than known-missing references;
+				// Verify reports them and we do not record them in the artifact.
+				continue;
+			}
+			// Multiple nodes (e.g. the Create and Serialize events of the same object) can map onto the same
+			// (TargetPackage, SourcePackage) pair, so deduplicate.
+			Result.AddUnique(ImportData.PackageName, TargetPackageName);
+		}
+	}
+
+	return Result;
+}
+
+void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
+{
+	LLM_SCOPE_BYTAG(EDLCookChecker);
 
 	FString SeverityStr;
 	FString SoftSeverityStr;
 	GConfig->GetString(TEXT("CookSettings"), TEXT("CookContentMissingSeverity"), SeverityStr, GEditorIni);
 	GConfig->GetString(TEXT("CookSettings"), TEXT("CookSoftContentMissingSeverity"), SoftSeverityStr, GEditorIni);
 	ELogVerbosity::Type MissingContentSeverity = ParseLogVerbosityFromString(SeverityStr);
-	ELogVerbosity::Type MissingSoftContentSeverity = MissingContentSeverity;
+	ELogVerbosity::Type MissingSoftContentSeverity = ELogVerbosity::NoLogging;
 	if (!SoftSeverityStr.IsEmpty())
 	{
 		MissingSoftContentSeverity = ParseLogVerbosityFromString(SoftSeverityStr);
 	}
-	else
-	{
-		// During shakedown of this new warning, clamp its default severity.
-		if (MissingSoftContentSeverity < ELogVerbosity::Verbose // lower integers is higher severity
-			&& MissingSoftContentSeverity != ELogVerbosity::NoLogging) // Except for NoLogging
-		{
-			MissingSoftContentSeverity = ELogVerbosity::Verbose;
-		}
-	}
-	const ITargetPlatform* TargetPlatform = COTFS.PlatformManager->GetNumSessionPlatforms() == 0 ?
-		nullptr : COTFS.PlatformManager->GetSessionPlatforms()[0];
-	if (!TargetPlatform)
+
+	if (!bIsActive || InTargetPlatform != TargetPlatform)
 	{
 		return;
 	}
+
 	TSet<FName>* PlatformSpecificNeverCook = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform);
 
-	if (Accumulator.bIsActive)
-	{
-		double StartTime = FPlatformTime::Seconds();
+	double StartTime = FPlatformTime::Seconds();
 #if !NO_LOGGING
-		if (bFullReferencesExpected)
-		{
-			double LoadDuration = 0.0;
-			double LoadDurationSinceGC = 0.0;
-			constexpr double LoadDurationMax = 60.;
-			constexpr double LoadDurationBeforeGC = 20.;
-			TSet<FName> NeedsCookCheckedPackages;
-			TSet<FTopLevelAssetPath> NeedsCookReportedClasses;
+	if (bFullReferencesExpected)
+	{
+		double LoadDuration = 0.0;
+		double LoadDurationSinceGC = 0.0;
+		constexpr double LoadDurationMax = 60.;
+		constexpr double LoadDurationBeforeGC = 20.;
+		TSet<FName> NeedsCookCheckedPackages;
+		TSet<FTopLevelAssetPath> NeedsCookReportedClasses;
 
-			// imports to things that are not exports...
-			for (const FEDLNodeData& NodeData : Accumulator.Nodes)
+		// imports to things that are not exports...
+		for (const FEDLNodeData& NodeData : Nodes)
+		{
+			if (NodeData.bIsExport)
 			{
-				if (NodeData.bIsExport)
-				{
-					// The node is an export; imports of it are valid
-					continue;
-				}
-
-				if (Accumulator.PackagesWithUnknownExports.Contains(NodeData.GetPackageName(Accumulator)))
-				{
-					// The node is an object in a package that exists, but for which we do not know the exports
-					// because e.g. it was skipped by LegacyIterative in the current cook. Suppress warnings about it
-					continue;
-				}
-
-				// Any imports of this non-exported node are an error; log them all if they exist
-				if (NodeData.ImportingPackagesSorted.IsEmpty())
-				{
-					continue;
-				}
-
-				bool bHasHardImport = false;
-				for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
-				{
-					if (ImportData.bHard)
-					{
-						bHasHardImport = true;
-						break;
-					}
-				}
-
-				const FEDLNodeData* NodeDataOfExportPackage = &NodeData;
-				while (NodeDataOfExportPackage->ParentID != NodeIDInvalid)
-				{
-					int32 ParentNodeIndex = static_cast<int32>(NodeDataOfExportPackage->ParentID);
-					check(Accumulator.Nodes.IsValidIndex(ParentNodeIndex));
-					NodeDataOfExportPackage = &Accumulator.Nodes[ParentNodeIndex];
-				}
-				FName TargetPackageName = NodeDataOfExportPackage->Name;
-				FString TargetPackageNameStr = TargetPackageName.ToString();
-				UPackage* TargetPackage = nullptr;
-
-				auto TryLoadTargetPackageForDiagnostics =
-					[&TargetPackage, TargetPackageName, &LoadDurationSinceGC, &LoadDuration]()
-					{
-						bool bAllowedToLoadTargetPackage = LoadDuration < LoadDurationMax;
-						if (bAllowedToLoadTargetPackage)
-						{
-							if (LoadDurationSinceGC > LoadDurationBeforeGC)
-							{
-								CollectGarbage(RF_NoFlags);
-								LoadDurationSinceGC = 0.;
-							}
-
-							double PackageLoadTime = 0.0;
-							{
-								FScopedDurationTimer Timer(PackageLoadTime);
-								TargetPackage = LoadPackage(nullptr,
-									FPackagePath::FromPackageNameChecked(TargetPackageName), LOAD_Quiet);
-							}
-							LoadDurationSinceGC += PackageLoadTime;
-							LoadDuration += PackageLoadTime;
-						}
-						return TargetPackage != nullptr;
-					};
-
-				bool bCouldBeDueToMissingDeclarationOfRequiresInstanceData = true;
-				const TCHAR* UnknownReasonForNotCookedMessage = TEXT("the target package was not cooked");
-				const TCHAR* ReasonExportIsMissing = TEXT("");
-				if (NodeDataOfExportPackage->bIsExport)
-				{
-					ReasonExportIsMissing = TEXT("the object was stripped out of the target package when saved");
-					// Currently we only record SoftObject imports of package.
-					bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
-				}
-				else
-				{
-					FPackagePath TargetPackagePath;
-					UE::Cook::FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
-						TargetPackageName);
-					if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == UE::Cook::ECookResult::Failed)
-					{
-						ReasonExportIsMissing = TEXT("the target package failed to cook or contained only types that are not cookable for the target platform");
-					}
-					else if (COTFS.PackageTracker->NeverCookPackageList.Contains(TargetPackageName))
-					{
-						ReasonExportIsMissing = TEXT("the target package was marked NeverCook");
-					}
-					else if (PlatformSpecificNeverCook && PlatformSpecificNeverCook->Contains(TargetPackageName))
-					{
-						ReasonExportIsMissing = TEXT("the target package was marked NeverCook for the target platform");
-					}
-					else if (!FPackagePath::TryFromMountedName(TargetPackageNameStr, TargetPackagePath))
-					{
-						ReasonExportIsMissing = TEXT("the target package is not in a mounted path on disk");
-						// Diagnostics only are available on loadable packages
-						bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
-					}
-					else if (!FPackageName::DoesPackageExist(TargetPackageNameStr))
-					{
-						ReasonExportIsMissing = TEXT("the target package does not exist on disk");
-						// Diagnostics only are available on loadable packages
-						bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
-					}
-					else if (!bHasHardImport || !TryLoadTargetPackageForDiagnostics())
-					{
-						ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
-					}
-					else if (!UAssetManager::Get().ShouldCookForPlatform(TargetPackage, TargetPlatform))
-					{
-						ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
-					}
-					else
-					{
-						ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
-					}
-				}
-
-				constexpr const UTF8CHAR* HardReferenceFormat =
-					UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
-					UTF8TEXT("\n\tSource package: {Source}")
-					UTF8TEXT("\n\tTarget package: {Target}")
-					UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
-					UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
-				constexpr const UTF8CHAR* SoftReferenceFormat =
-					UTF8TEXT("Content is missing from cook (SOFT REFERENCE). Source package has a soft reference to an object in target package but {Reason}.")
-					UTF8TEXT("\n\tSource package: {Source}")
-					UTF8TEXT("\n\tTarget package: {Target}")
-					UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
-					UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
-
-				for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
-				{
-					FName PackageName = ImportData.PackageName;
-					FString SourceInstigator = UE::Cook::InstigatorChainToString(
-						COTFS.GetInstigatorChain(PackageName), PackageName.ToString());
-
-					UE::FLogRecord Record;
-					Record.SetCategory(LogCook.GetCategoryName());
-					Record.SetVerbosity(ImportData.bHard ? MissingContentSeverity : MissingSoftContentSeverity);
-					Record.SetTime(UE::FLogTime::Now());
-					Record.SetFormat(ImportData.bHard ? HardReferenceFormat : SoftReferenceFormat);
-					{
-						FCbWriter Writer;
-						Writer.BeginObject();
-						Writer << "Reason" << ReasonExportIsMissing;
-						Writer << "Source" << WriteToUtf8String<256>(PackageName);
-						Writer << "Target" << WriteToUtf8String<256>(NodeDataOfExportPackage->Name);
-						{
-							TStringBuilder<256> ReferencedObjectStr;
-							NodeData.AppendPathName(Accumulator, ReferencedObjectStr);
-							Writer << "ReferencedObject" << ReferencedObjectStr;
-						}
-						Writer << "SourceInstigator" << SourceInstigator;
-						Writer.EndObject();
-						Record.SetFields(Writer.Save().AsObject());
-					}
-					Record.SetFile(__FILE__);
-					Record.SetLine(__LINE__);
-
-					UE::DispatchDynamicLogRecord(Record);
-				}
-
-				// Missing content can be caused by a class whose NeedsCook decision is instance-specific, but it doesn't tell
-				// that to SavePackage and SavePackage decides based on the CDO for an unloaded SoftObjectPath.
-				// Detect and report those classes so they can be fixed. For each object in the loaded target package,
-				// if its class does not declare that it needs instance data yet its per-instance verdict differs from
-				// the CDO verdict, report a cook error.
-				if (!bHasHardImport && bCouldBeDueToMissingDeclarationOfRequiresInstanceData &&
-					(MissingSoftContentSeverity < ELogVerbosity::Verbose
-						&& MissingSoftContentSeverity != ELogVerbosity::NoLogging) &&
-					!NeedsCookCheckedPackages.Contains(TargetPackageName))
-				{
-					NeedsCookCheckedPackages.Add(TargetPackageName);
-					if (TryLoadTargetPackageForDiagnostics())
-					{
-						TArray<UObject*> ObjectsInPackage;
-						GetObjectsWithPackage(TargetPackage, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects,
-							RF_ClassDefaultObject /* Exclusion Flags */);
-						for (UObject* Object : ObjectsInPackage)
-						{
-							UClass* Class = Object->GetClass();
-							FTopLevelAssetPath ClassPath = Class->GetClassPathName();
-							if (NeedsCookReportedClasses.Contains(ClassPath))
-							{
-								continue;
-							}
-							// If the class claims its cook-need is uniform across instances (it does not declare
-							// UCLASS(NeedsCookRequiresInstanceData)) but the verdict actually differs between this instance
-							// and the class default object, a soft reference to an unloaded instance of it is misclassified.
-							if (!Class->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData)
-								&& UE::Cook::Private::DoesNeedsCookVaryForInstance(Class, Object, TargetPlatform))
-							{
-								NeedsCookReportedClasses.Add(ClassPath);
-								UE::FLogRecord Record;
-								Record.SetCategory(LogCook.GetCategoryName());
-								Record.SetVerbosity(MissingSoftContentSeverity);
-								Record.SetTime(UE::FLogTime::Now());
-								Record.SetFormat(
-									UTF8TEXT("Class '{ClassPath}' has instance-specific NeedsCook functions (IsEditorOnly, NeedsLoadForTargetPlatform, others) ")
-									UTF8TEXT("but it does not declare the NeedsCookRequiresInstanceData class specifier. Add NeedsCookRequiresInstanceData to ")
-									UTF8TEXT("this class's UCLASS(...) specifier list. See MD_NeedsCookRequiresInstanceData in CookEvents.h. ")
-									UTF8TEXT("Object that differs: {ObjectPath}"));
-								{
-									FCbWriter Writer;
-									Writer.BeginObject();
-									Writer << "ClassPath" << Class->GetPathName();
-									Writer << "ObjectPath" << Object->GetPathName();
-									Writer.EndObject();
-									Record.SetFields(Writer.Save().AsObject());
-								}
-								Record.SetFile(__FILE__);
-								Record.SetLine(__LINE__);
-
-								UE::DispatchDynamicLogRecord(Record);
-							}
-						}
-					}
-				}
+				// The node is an export; imports of it are valid
+				continue;
 			}
-			UE_LOGF(LogCook, Display,
-				"ContentIsMissingFromCook.Diagnostics.LoadDuration == %.2lfs.", LoadDuration);
-			UE_LOGF(LogCook, Display,
-				"ContentIsMissingFromCook.Diagnostics.LoadDurationMax == %.2lfs.", LoadDurationMax);
-		}
-#endif // !NO_LOGGING
 
-		// cycles in the dep graph
-		TSet<FEDLNodeID> Visited;
-		TSet<FEDLNodeID> Stack;
-		bool bHadCycle = false;
-		for (TPair<FEDLNodeID, TArray<FEDLNodeID>>& NodePreqsPair : Accumulator.NodePrereqs)
-		{
-			UniquifyNodePrereqsEdgeList(NodePreqsPair.Value);
-		}
-		for (const FEDLNodeData& NodeData : Accumulator.Nodes)
-		{
-			if (!NodeData.bIsExport)
+			if (PackagesWithUnknownExports.Contains(NodeData.GetPackageName(*this)))
+			{
+				// The node is an object in a package that exists, but for which we do not know the exports
+				// because e.g. it was skipped by LegacyIterative in the current cook. Suppress warnings about it
+				continue;
+			}
+
+			// Any imports of this non-exported node are an error; log them all if they exist
+			if (NodeData.ImportingPackagesSorted.IsEmpty())
 			{
 				continue;
 			}
-			FEDLNodeID FailNode;
-			if (Accumulator.CheckForCyclesInner(Visited, Stack, NodeData.ID, FailNode))
+
+			bool bHasHardImport = false;
+			for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 			{
-				UE_LOGF(LogSavePackage, Error, "----- %ls contained a cycle (listed above).", *Accumulator.Nodes[FailNode].ToString(Accumulator));
-				bHadCycle = true;
+				if (ImportData.bHard)
+				{
+					bHasHardImport = true;
+					break;
+				}
+			}
+			if (!bHasHardImport && MissingSoftContentSeverity == ELogVerbosity::NoLogging)
+			{
+				continue;
+			}
+
+			const FEDLNodeData* NodeDataOfExportPackage = &NodeData;
+			while (NodeDataOfExportPackage->ParentID != NodeIDInvalid)
+			{
+				int32 ParentNodeIndex = static_cast<int32>(NodeDataOfExportPackage->ParentID);
+				check(Nodes.IsValidIndex(ParentNodeIndex));
+				NodeDataOfExportPackage = &Nodes[ParentNodeIndex];
+			}
+			FName TargetPackageName = NodeDataOfExportPackage->Name;
+			FString TargetPackageNameStr = TargetPackageName.ToString();
+			UPackage* TargetPackage = nullptr;
+
+			auto TryLoadTargetPackageForDiagnostics =
+				[&TargetPackage, TargetPackageName, &LoadDurationSinceGC, &LoadDuration]()
+				{
+					bool bAllowedToLoadTargetPackage = LoadDuration < LoadDurationMax;
+					if (bAllowedToLoadTargetPackage)
+					{
+						if (LoadDurationSinceGC > LoadDurationBeforeGC)
+						{
+							CollectGarbage(RF_NoFlags);
+							LoadDurationSinceGC = 0.;
+						}
+
+						double PackageLoadTime = 0.0;
+						{
+							FScopedDurationTimer Timer(PackageLoadTime);
+							TargetPackage = LoadPackage(nullptr,
+								FPackagePath::FromPackageNameChecked(TargetPackageName), LOAD_Quiet);
+						}
+						LoadDurationSinceGC += PackageLoadTime;
+						LoadDuration += PackageLoadTime;
+					}
+					return TargetPackage != nullptr;
+				};
+
+			bool bCouldBeDueToMissingDeclarationOfRequiresInstanceData = true;
+			const TCHAR* UnknownReasonForNotCookedMessage = TEXT("the target package was not cooked");
+			const TCHAR* ReasonExportIsMissing = TEXT("");
+			if (NodeDataOfExportPackage->bIsExport)
+			{
+				ReasonExportIsMissing = TEXT("the object was stripped out of the target package when saved");
+				// Currently we only record SoftObject imports of package.
+				bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
+			}
+			else
+			{
+				FPackagePath TargetPackagePath;
+				UE::Cook::FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
+					TargetPackageName);
+				if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == UE::Cook::ECookResult::Failed)
+				{
+					ReasonExportIsMissing = TEXT("the target package failed to cook or contained only types that are not cookable for the target platform");
+				}
+				else if (COTFS.PackageTracker->NeverCookPackageList.Contains(TargetPackageName))
+				{
+					ReasonExportIsMissing = TEXT("the target package was marked NeverCook");
+				}
+				else if (PlatformSpecificNeverCook && PlatformSpecificNeverCook->Contains(TargetPackageName))
+				{
+					ReasonExportIsMissing = TEXT("the target package was marked NeverCook for the target platform");
+				}
+				else if (!FPackagePath::TryFromMountedName(TargetPackageNameStr, TargetPackagePath))
+				{
+					ReasonExportIsMissing = TEXT("the target package is not in a mounted path on disk");
+					// Diagnostics only are available on loadable packages
+					bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
+				}
+				else if (!FPackageName::DoesPackageExist(TargetPackageNameStr))
+				{
+					ReasonExportIsMissing = TEXT("the target package does not exist on disk");
+					// Diagnostics only are available on loadable packages
+					bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
+				}
+				// Only hard imports try to get extended diagnostics that require a PackageLoad, soft imports, or hard imports
+				// where the PackageLoad is unavailable, stop here with the generic message.
+				else if (!bHasHardImport || !TryLoadTargetPackageForDiagnostics())
+				{
+					ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
+				}
+				else if (!UAssetManager::Get().ShouldCookForPlatform(TargetPackage, TargetPlatform))
+				{
+					ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
+				}
+				else
+				{
+					ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
+				}
+			}
+
+			constexpr const UTF8CHAR* HardReferenceFormat =
+				UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
+				UTF8TEXT("\n\tSource package: {Source}")
+				UTF8TEXT("\n\tTarget package: {Target}")
+				UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
+				UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
+			constexpr const UTF8CHAR* SoftReferenceFormat =
+				UTF8TEXT("Content is missing from cook (SOFT REFERENCE). Source package has a soft reference to an object in target package but {Reason}.")
+				UTF8TEXT("\n\tSource package: {Source}")
+				UTF8TEXT("\n\tTarget package: {Target}")
+				UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
+				UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
+
+			for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+			{
+				ELogVerbosity::Type Verbosity = ImportData.bHard ? MissingContentSeverity : MissingSoftContentSeverity;
+				if (Verbosity == ELogVerbosity::NoLogging)
+				{
+					continue;
+				}
+				FName PackageName = ImportData.PackageName;
+				FString SourceInstigator = UE::Cook::InstigatorChainToString(
+					COTFS.GetInstigatorChain(PackageName), PackageName.ToString());
+
+				UE::FLogRecord Record;
+				Record.SetCategory(LogCook.GetCategoryName());
+				Record.SetVerbosity(Verbosity);
+				Record.SetTime(UE::FLogTime::Now());
+				Record.SetFormat(ImportData.bHard ? HardReferenceFormat : SoftReferenceFormat);
+				{
+					FCbWriter Writer;
+					Writer.BeginObject();
+					Writer << "Reason" << ReasonExportIsMissing;
+					Writer << "Source" << WriteToUtf8String<256>(PackageName);
+					Writer << "Target" << WriteToUtf8String<256>(NodeDataOfExportPackage->Name);
+					{
+						TStringBuilder<256> ReferencedObjectStr;
+						NodeData.AppendPathName(*this, ReferencedObjectStr);
+						Writer << "ReferencedObject" << ReferencedObjectStr;
+					}
+					Writer << "SourceInstigator" << SourceInstigator;
+					Writer.EndObject();
+					Record.SetFields(Writer.Save().AsObject());
+				}
+				Record.SetFile(__FILE__);
+				Record.SetLine(__LINE__);
+
+				UE::DispatchDynamicLogRecord(Record);
+			}
+
+			// Missing content can be caused by a class whose NeedsCook decision is instance-specific, but it doesn't tell
+			// that to SavePackage and SavePackage decides based on the CDO for an unloaded SoftObjectPath.
+			// Detect and report those classes so they can be fixed. For each object in the loaded target package,
+			// if its class does not declare that it needs instance data yet its per-instance verdict differs from
+			// the CDO verdict, report a cook error.
+			if (!bHasHardImport && bCouldBeDueToMissingDeclarationOfRequiresInstanceData &&
+				(MissingSoftContentSeverity < ELogVerbosity::Verbose
+					&& MissingSoftContentSeverity != ELogVerbosity::NoLogging) &&
+				!NeedsCookCheckedPackages.Contains(TargetPackageName))
+			{
+				NeedsCookCheckedPackages.Add(TargetPackageName);
+				if (TryLoadTargetPackageForDiagnostics())
+				{
+					TArray<UObject*> ObjectsInPackage;
+					GetObjectsWithPackage(TargetPackage, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects,
+						RF_ClassDefaultObject /* Exclusion Flags */);
+					for (UObject* Object : ObjectsInPackage)
+					{
+						UClass* Class = Object->GetClass();
+						FTopLevelAssetPath ClassPath = Class->GetClassPathName();
+						if (NeedsCookReportedClasses.Contains(ClassPath))
+						{
+							continue;
+						}
+						// If the class claims its cook-need is uniform across instances (it does not declare
+						// UCLASS(NeedsCookRequiresInstanceData)) but the verdict actually differs between this instance
+						// and the class default object, a soft reference to an unloaded instance of it is misclassified.
+						if (!Class->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData)
+							&& UE::Cook::Private::DoesNeedsCookVaryForInstance(Class, Object, TargetPlatform))
+						{
+							NeedsCookReportedClasses.Add(ClassPath);
+							UE::FLogRecord Record;
+							Record.SetCategory(LogCook.GetCategoryName());
+							Record.SetVerbosity(MissingSoftContentSeverity);
+							Record.SetTime(UE::FLogTime::Now());
+							Record.SetFormat(
+								UTF8TEXT("Class '{ClassPath}' has instance-specific NeedsCook functions (IsEditorOnly, NeedsLoadForTargetPlatform, others) ")
+								UTF8TEXT("but it does not declare the NeedsCookRequiresInstanceData class specifier. Add NeedsCookRequiresInstanceData to ")
+								UTF8TEXT("this class's UCLASS(...) specifier list. See MD_NeedsCookRequiresInstanceData in CookEvents.h. ")
+								UTF8TEXT("Object that differs: {ObjectPath}"));
+							{
+								FCbWriter Writer;
+								Writer.BeginObject();
+								Writer << "ClassPath" << Class->GetPathName();
+								Writer << "ObjectPath" << Object->GetPathName();
+								Writer.EndObject();
+								Record.SetFields(Writer.Save().AsObject());
+							}
+							Record.SetFile(__FILE__);
+							Record.SetLine(__LINE__);
+
+							UE::DispatchDynamicLogRecord(Record);
+						}
+					}
+				}
 			}
 		}
-		if (bHadCycle)
-		{
-			UE_LOGF(LogSavePackage, Fatal, "EDL dep graph contained a cycle (see errors, above). This is fatal at runtime so it is fatal at cook time.");
-		}
-		UE_LOGF(LogSavePackage, Display, "Took %fs to verify the EDL loading graph.", float(FPlatformTime::Seconds() - StartTime));
+		UE_LOGF(LogCook, Display,
+			"ContentIsMissingFromCook.Diagnostics.LoadDuration == %.2lfs.", LoadDuration);
+		UE_LOGF(LogCook, Display,
+			"ContentIsMissingFromCook.Diagnostics.LoadDurationMax == %.2lfs.", LoadDurationMax);
 	}
+#endif // !NO_LOGGING
+
+	// cycles in the dep graph
+	TSet<FEDLNodeID> Visited;
+	TSet<FEDLNodeID> Stack;
+	bool bHadCycle = false;
+	for (TPair<FEDLNodeID, TArray<FEDLNodeID>>& NodePreqsPair : NodePrereqs)
+	{
+		UniquifyNodePrereqsEdgeList(NodePreqsPair.Value);
+	}
+	for (const FEDLNodeData& NodeData : Nodes)
+	{
+		if (!NodeData.bIsExport)
+		{
+			continue;
+		}
+		FEDLNodeID FailNode;
+		if (CheckForCyclesInner(Visited, Stack, NodeData.ID, FailNode))
+		{
+			UE_LOGF(LogSavePackage, Error, "----- %ls contained a cycle (listed above).", *Nodes[FailNode].ToString(*this));
+			bHadCycle = true;
+		}
+	}
+	if (bHadCycle)
+	{
+		UE_LOGF(LogSavePackage, Fatal, "EDL dep graph contained a cycle (see errors, above). This is fatal at runtime so it is fatal at cook time.");
+	}
+	UE_LOGF(LogSavePackage, Display, "Took %fs to verify the EDL loading graph.", float(FPlatformTime::Seconds() - StartTime));
 }
 
 void FEDLCookChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData)
@@ -1039,8 +1126,14 @@ bool FEDLCookChecker::AppendFromCompactBinary(FCbFieldView Field)
 	{
 		return false;
 	}
-	FEDLCookChecker& CurrentChecker = FEDLCookCheckerThreadState::Get().Checker;
-	CurrentChecker.Merge(MoveTemp(Instance));
+	if (!Instance.Nodes.IsEmpty()
+		|| !Instance.NodePrereqs.IsEmpty()
+		|| !Instance.PackagesWithUnknownExports.IsEmpty())
+	{
+		FEDLCookChecker& CurrentChecker = FEDLCookCheckerThreadState::Get().Checker;
+		CurrentChecker.Merge(MoveTemp(Instance));
+	}
+
 	return true;
 }
 
@@ -1200,7 +1293,6 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 	{
 		NodeHashToNodeID.Add(Node.GetNodeHash(*this), Node.ID);
 	}
-	bIsActive = !Nodes.IsEmpty() || !NodePrereqs.IsEmpty() || !PackagesWithUnknownExports.IsEmpty();
 
 	bSuccess = true;
 	return true;
@@ -1208,6 +1300,7 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 
 FCriticalSection FEDLCookChecker::CookCheckerInstanceCritical;
 TArray<FEDLCookChecker*> FEDLCookChecker::CookCheckerInstances;
+const ITargetPlatform* FEDLCookChecker::GlobalTargetPlatform = nullptr;
 
 namespace UE::Cook
 {

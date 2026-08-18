@@ -8231,7 +8231,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 							COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
 						}
 						// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-						FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(PackageName);
+						FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageName);
 					}
 					else
 					{
@@ -10010,6 +10010,9 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		GenerateCachedEditorThumbnails();
 	}
 
+	// Accumulate the per-thread EDLCookCheckers
+	FEDLCookChecker EDLCookChecker = FEDLCookChecker::AccumulateAndClear();
+
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(FinalizePackageStore);
 		UE_LOGF(LogCook, Display, "Finalize package store(s)...");
@@ -10017,14 +10020,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
 			FEndCookPlatformData& EndCookPlatformData = EndCookPlatformDatas[PlatformIndex++];
-			FinalizePackageStore(TargetPlatform, EndCookPlatformData.CookedPackageNames);
+			FinalizePackageStore(TargetPlatform, EndCookPlatformData.CookedPackageNames, &EDLCookChecker);
 		}
-	}
-
-	if (ShouldVerifyEDLCookInfo())
-	{
-		bool bFullReferencesExpected = !(CookByTheBookOptions->StartupOptions & ECookByTheBookOptions::SkipHardReferences);
-		FEDLCookChecker::Verify(*this, bFullReferencesExpected);
 	}
 
 	UE_LOGF(LogCookStatus, Display, "FinishedInternal: Done");
@@ -10045,6 +10042,8 @@ bool UCookOnTheFlyServer::IsForceNoFilterAssetsFromAssetRegistry()
 void UCookOnTheFlyServer::ShutdownCookSession()
 {
 	ODSCClientData.Reset();
+
+	FEDLCookChecker::Shutdown();
 
 	if (CookDirector)
 	{
@@ -11194,7 +11193,8 @@ void UCookOnTheFlyServer::DeleteOutputForPackage(FName PackageName, const ITarge
 	FindOrCreatePackageWriter(TargetPlatform).RemoveCookedPackages(TArrayView<FName>(&PackageName, 1));
 }
 
-void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames)
+void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
+	FEDLCookChecker* EDLCookChecker)
 {
 	using namespace UE::Cook;
 
@@ -11211,9 +11211,20 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 	}
 
 	ICookedPackageWriter& CookWriter = FindOrCreatePackageWriter(TargetPlatform);
-	// Collect end-of-cook metadata from artifacts and the asset manager.
 	if (!CookInfo.bWorkerOnSharedSandbox)
 	{
+		if (EDLCookChecker)
+		{
+			if (ShouldVerifyEDLCookInfo())
+			{
+				bool bFullReferencesExpected = !(CookByTheBookOptions->StartupOptions & ECookByTheBookOptions::SkipHardReferences);
+				EDLCookChecker->Verify(*this, TargetPlatform, bFullReferencesExpected);
+			}
+			// TODO: Read ReferencesOfUncooked and store it in the oplog.
+			// TMultiMap<FName, FName> ReferencesOfUncooked = EDLCookChecker->GetReferencesOfUncookedPackages(TargetPlatform);
+		}
+
+		// Collect end-of-cook metadata from artifacts and the asset manager.
 		Artifact::FStoreDataInOplogContext StoreDataContext;
 		StoreDataContext.TargetPlatform = TargetPlatform;
 		for (const TRefCountPtr<ICookArtifact>& Artifact : CookArtifacts)
@@ -11769,7 +11780,7 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 		UE_LOGF(LogCook, Display, "Finalize package store(s)...");
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
-			FinalizePackageStore(TargetPlatform, TSet<FName>());
+			FinalizePackageStore(TargetPlatform, TSet<FName>(), nullptr /* EDLCookChecker */);
 		}
 	}
 
@@ -12558,7 +12569,16 @@ void UCookOnTheFlyServer::BeginCookEDLCookInfo(FBeginCookContext& BeginContext)
 	{
 		return;
 	}
-	FEDLCookChecker::StartSavingEDLCookInfoForVerification();
+	if (!IsDirectorCookByTheBook())
+	{
+		return;
+	}
+	if (PlatformManager->GetSessionPlatforms().IsEmpty())
+	{
+		return;
+	}
+	const ITargetPlatform* FirstPlatform = PlatformManager->GetSessionPlatforms()[0];
+	FEDLCookChecker::StartSavingEDLCookInfoForVerification(FirstPlatform);
 	if (CookDirector)
 	{
 		CookDirector->Register(new UE::Cook::FEDLMPCollector());

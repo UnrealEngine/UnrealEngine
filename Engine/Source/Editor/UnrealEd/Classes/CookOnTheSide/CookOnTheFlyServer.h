@@ -1233,8 +1233,9 @@ private:
 	void SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings);
 	void SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings);
 
-	/** Finalize the package store */
-	void FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames);
+	/** Finalize the package store. Behaves differently on Director or Worker, and EDLCookChecker is null on worker. */
+	void FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
+		FEDLCookChecker* EDLCookChecker);
 	/**
 	 * Calculate which Plugins (and also /Game and /Engine) had packages referenced in the current session,
 	 * this is important to know for DLC cooks.

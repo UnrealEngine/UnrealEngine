@@ -14,10 +14,10 @@
 
 class FCbFieldView;
 class FCbWriter;
+class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE { class FLogRecord; }
 namespace UE::SavePackageUtilities { struct FSavePackageImport; }
-
 struct FEDLCookCheckerThreadState;
 
 namespace UE::Cook
@@ -108,21 +108,34 @@ private:
  */
 struct FEDLCookChecker
 {
-	void SetActiveIfNeeded();
+	void SetActiveIfNeeded(const ITargetPlatform* InTargetPlatform);
 
 	void Reset();
 
-	void Add(const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName);
-	void AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize);
-	void AddPackageWithUnknownExports(FName LongPackageName);
+	void Add(const ITargetPlatform* InTargetPlatform, const UE::Cook::FImportsCheckerData& ImportsCheckerData,
+		FName PackageName);
+	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
+		UObject* Export, bool bExportIsSerialize);
+	void AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName);
 
-	static void StartSavingEDLCookInfoForVerification();
-	static void Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExpected);
+	static void StartSavingEDLCookInfoForVerification(const ITargetPlatform* InTargetPlatform);
+	static void Shutdown();
+
+	/**
+	 * Merge the data from every per-thread FEDLCookChecker, clear data, and return the merge. Caller should call
+	 * per-platform reporting functions on the returned instance.
+	 */
+	static FEDLCookChecker AccumulateAndClear();
+	/**
+	 * Report ImportPackageName -> MissingPackageName pairs for every Importer package that was cooked but has
+	 * SoftObjectPaths to target packages that were omitted from the cook.
+	 */
+	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(const ITargetPlatform* InTargetPlatform) const;
+	void Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
 	static void MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
 	static bool AppendFromCompactBinary(FCbFieldView Field);
 
 private:
-	static FEDLCookChecker AccumulateAndClear();
 	void WriteToCompactBinary(FCbWriter& Writer);
 	bool ReadFromCompactBinary(FCbFieldView Field);
 
@@ -286,12 +299,21 @@ private:
 	 * We suppress warnings for exports missing from these packages.
 	 */
 	TSet<FName> PackagesWithUnknownExports;
+	/** The TargetPlatform being monitored; we currently support only a single TargetPlatform. */
+	const ITargetPlatform* TargetPlatform = nullptr;
+
 	/** True if the EDLCookChecker should be active; it is turned off if the runtime will not be using EDL. */
 	bool bIsActive = false;
 
 	/** When cooking with concurrent saving, each thread has its own FEDLCookChecker, and these are merged after the cook is complete. */
 	static FCriticalSection CookCheckerInstanceCritical;
 	static TArray<FEDLCookChecker*> CookCheckerInstances;
+	/**
+	 * The TargetPlatform set from the cooker. Passed through to FEDLCookChecker.TargetPlatform for each thread.
+	 * Note that this must match on CookWorkers and CookDirector, currently we rely on SessionPlatforms having the
+	 * same order on Director and Workers.
+	 */
+	static const ITargetPlatform* GlobalTargetPlatform;
 
 	friend FEDLCookCheckerThreadState;
 };
@@ -301,17 +323,17 @@ struct FEDLCookCheckerThreadState : public TThreadSingleton<FEDLCookCheckerThrea
 {
 	FEDLCookCheckerThreadState();
 
-	void Add(const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+	void Add(const ITargetPlatform* InTargetPlatform, const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
 	{
-		Checker.Add(ImportsCheckerData, PackageName);
+		Checker.Add(InTargetPlatform, ImportsCheckerData, PackageName);
 	}
-	void AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
+	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
 	{
-		Checker.AddArc(DepObject, bDepIsSerialize, Export, bExportIsSerialize);
+		Checker.AddArc(InTargetPlatform, DepObject, bDepIsSerialize, Export, bExportIsSerialize);
 	}
-	void AddPackageWithUnknownExports(FName LongPackageName)
+	void AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName)
 	{
-		Checker.AddPackageWithUnknownExports(LongPackageName);
+		Checker.AddPackageWithUnknownExports(InTargetPlatform, LongPackageName);
 	}
 
 private:
