@@ -119,12 +119,7 @@ void UViewportInteraction::Initialize(UViewportInteractionsBehaviorSource* const
 
 UViewportInteractionsBehaviorSource* UViewportInteraction::GetViewportInteractionsBehaviorSource() const
 {
-	if (TStrongObjectPtr<UViewportInteractionsBehaviorSource> BehaviorSource = ViewportInteractionsBehaviorSource.Pin())
-	{
-		return BehaviorSource.Get();
-	}
-
-	return nullptr;
+	return ViewportInteractionsBehaviorSource.Get();
 }
 
 void UViewportInteraction::BeginDestroy()
