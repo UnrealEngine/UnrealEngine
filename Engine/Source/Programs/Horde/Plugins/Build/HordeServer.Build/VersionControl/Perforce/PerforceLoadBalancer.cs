@@ -411,67 +411,33 @@ namespace HordeServer.VersionControl.Perforce
 			string? prevServerAndPort = await _redisService.GetDatabase().StringGetAsync(redisKey);
 			PerforceServerEntry? prevCandidate = candidates.FirstOrDefault(x => x.ServerAndPort.Equals(prevServerAndPort, StringComparison.Ordinal));
 
-			// Use the previous server by default, if it's still available. If we don't have one, select which to use with a weighted average of the number of active leases
-			PerforceServerEntry? nextCandidate = prevCandidate;
-			if (nextCandidate == null)
+			// Keep using the previous server if it's still available. Leaving the key untouched preserves
+			// its TTL without the KEEPTTL option, which requires Redis 6+.
+			if (prevCandidate != null)
 			{
-				int index = 0;
+				_logger.LogDebug("Reusing preferred server for {Key}: {ServerAndPort}", key, prevCandidate.ServerAndPort);
+				return prevCandidate;
+			}
 
-				int totalLeases = candidates.Sum(x => x.NumLeases);
-				int totalWeight = candidates.Sum(x => GetWeight(x, prevCandidate, totalLeases));
-
-				int weight = _random.Next(totalWeight);
-				for (; index + 1 < candidates.Count; index++)
+			// Select a server using a weighted average of the number of active leases.
+			int totalLeases = candidates.Sum(x => x.NumLeases);
+			int totalWeight = candidates.Sum(x => 20 + totalLeases - x.NumLeases);
+			int weight = _random.Next(totalWeight);
+			int index = 0;
+			for (; index + 1 < candidates.Count; index++)
+			{
+				weight -= 20 + totalLeases - candidates[index].NumLeases;
+				if (weight < 0)
 				{
-					weight -= GetWeight(candidates[index], prevCandidate, totalLeases);
-					if (weight < 0)
-					{
-						break;
-					}
+					break;
 				}
+			}
+			PerforceServerEntry nextCandidate = candidates[index];
 
-				nextCandidate = candidates[index];
-			}
-
-			// Update redis with the chosen candidate. Only allow selecting a new server every day -
-			// preserve the existing 1-day countdown when the key still exists, and seed a fresh TTL
-			// if it has expired in the window between the get above and this set. Specifying both
-			// expiry and keepTtl in a single call is rejected by newer StackExchange.Redis versions.
-			IDatabase redis = _redisService.GetDatabase();
-			bool updated = await redis.StringSetAsync(redisKey, nextCandidate.ServerAndPort, expiry: null, keepTtl: true, when: When.Exists);
-			if (!updated)
-			{
-				await redis.StringSetAsync(redisKey, nextCandidate.ServerAndPort, expiry: TimeSpan.FromDays(1.0), flags: CommandFlags.FireAndForget);
-			}
-
-			if (prevCandidate == null)
-			{
-				_logger.LogDebug("Adding new preferred server for {Key}: {ServerAndPort}", key, nextCandidate.ServerAndPort);
-			}
-			else if (prevCandidate == nextCandidate)
-			{
-				_logger.LogDebug("Reusing preferred server for {Key}: {ServerAndPort}", key, nextCandidate.ServerAndPort);
-			}
-			else
-			{
-				_logger.LogDebug("Changing preferred server for {Key}: {PrevServerAndPort} -> {NextServerAndPort}", key, prevCandidate.ServerAndPort, nextCandidate.ServerAndPort);
-			}
+			await _redisService.GetDatabase().StringSetAsync(redisKey, nextCandidate.ServerAndPort, expiry: TimeSpan.FromDays(1.0), flags: CommandFlags.FireAndForget);
+			_logger.LogDebug("Adding new preferred server for {Key}: {ServerAndPort}", key, nextCandidate.ServerAndPort);
 
 			return nextCandidate;
-		}
-
-		static int GetWeight(PerforceServerEntry candidate, PerforceServerEntry? prevCandidate, int totalLeases)
-		{
-			int baseWeight;
-			if (candidate == prevCandidate)
-			{
-				baseWeight = 200;
-			}
-			else
-			{
-				baseWeight = 20;
-			}
-			return baseWeight + (totalLeases - candidate.NumLeases);
 		}
 		
 		internal ValueTask TickInternalTestOnlyAsync(CancellationToken cancellationToken)

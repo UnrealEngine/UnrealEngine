@@ -6,6 +6,7 @@ using HordeServer.VersionControl.Perforce;
 using HordeServer.Server;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using StackExchange.Redis;
 
 namespace HordeServer.Tests.Perforce;
 
@@ -395,6 +396,48 @@ public class PerforceLoadBalancerTests : BuildTestSetup
 
 		// No server is returned for a cluster with no healthy candidates
 		Assert.IsNull(await plb.GetServerAsync("someOtherCluster", CancellationToken.None));
+	}
+
+	[TestMethod]
+	public async Task SelectServerSupportsRedisFiveAndPreservesTtlAsync()
+	{
+		const string Cluster = "myCluster";
+		const string Server = "server1:1666";
+		const string Key = "redis-five-compatibility";
+		GlobalConfig gc = GetConfigWithClusterName(Cluster, resolveDns: false, Server);
+		PerforceCluster cluster = gc.Plugins.GetBuildConfig().PerforceClusters.Single();
+		PerforceLoadBalancer plb = Create(gc, "");
+		plb._p4InfoProbeOverride = CreateProbeStub(PerforceServerStatus.Healthy);
+		await plb.UpdateHealthTestOnlyAsync(Cluster, Server, null, CancellationToken.None);
+
+		IDatabase redis = GetRedisServiceSingleton().GetDatabase();
+		RedisKey redisKey = $"perforce-lb:{Key}";
+		await redis.StringSetAsync(redisKey, Server, expiry: TimeSpan.FromMinutes(10.0));
+		TimeSpan? ttlBefore = await redis.KeyTimeToLiveAsync(redisKey);
+
+		IPerforceServer? reusedServer = await plb.SelectServerAsync(Key, cluster, [], CancellationToken.None);
+		TimeSpan? ttlAfter = await redis.KeyTimeToLiveAsync(redisKey);
+		Assert.AreEqual(Server, reusedServer?.ServerAndPort);
+		Assert.IsNotNull(ttlBefore);
+		Assert.IsNotNull(ttlAfter);
+		Assert.IsTrue(ttlAfter <= ttlBefore, $"TTL increased from {ttlBefore} to {ttlAfter}");
+		Assert.IsTrue(ttlAfter > ttlBefore - TimeSpan.FromSeconds(30.0), $"TTL was reset or removed: {ttlBefore} -> {ttlAfter}");
+
+		await redis.StringSetAsync(redisKey, "stale-server:1666", expiry: TimeSpan.FromMinutes(10.0));
+		IPerforceServer? replacementServer = await plb.SelectServerAsync(Key, cluster, [], CancellationToken.None);
+		Assert.AreEqual(Server, replacementServer?.ServerAndPort);
+		Assert.AreEqual(Server, (string?)await redis.StringGetAsync(redisKey));
+		TimeSpan? replacementTtl = await redis.KeyTimeToLiveAsync(redisKey);
+		Assert.IsNotNull(replacementTtl);
+		Assert.IsTrue(replacementTtl > TimeSpan.FromHours(23.0), $"Expected a fresh one-day TTL, got {replacementTtl}");
+
+		await redis.KeyDeleteAsync(redisKey);
+		IPerforceServer? newServer = await plb.SelectServerAsync(Key, cluster, [], CancellationToken.None);
+		Assert.AreEqual(Server, newServer?.ServerAndPort);
+		Assert.AreEqual(Server, (string?)await redis.StringGetAsync(redisKey));
+		TimeSpan? newTtl = await redis.KeyTimeToLiveAsync(redisKey);
+		Assert.IsNotNull(newTtl);
+		Assert.IsTrue(newTtl > TimeSpan.FromHours(23.0), $"Expected a fresh one-day TTL, got {newTtl}");
 	}
 
 	[TestMethod]
