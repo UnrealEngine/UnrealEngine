@@ -2047,6 +2047,19 @@ void UNiagaraExternalEditUtilities::AddUserVariable(UNiagaraSystem* System, cons
 		return;
 	}
 
+	if (Variable.Name.IsNone())
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_NoName", "Cannot add a user variable without a name."));
+		return;
+	}
+
+	// An unresolved type reports a size of zero, which leaves an unreadable parameter in the exposed parameter store.
+	if (!Variable.Type.IsValid())
+	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_InvalidType", "Cannot add user variable '{0}': its type did not resolve to a script struct, class or enum."), FText::FromName(Variable.Name)));
+		return;
+	}
+
 	const FScopedTransaction Transaction(LOCTEXT("ExternalAddUserVariable", "External System Add User Variable"));
 	System->Modify();
 

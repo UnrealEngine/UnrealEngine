@@ -392,6 +392,13 @@ void UNiagaraToolset_System::AddUserVariables(UNiagaraSystem* System, const TArr
 	FNiagaraExternalEditContext Context(System);
 	for (const FNiagaraExt_UserVariable& VarToAdd : VariablesToAdd)
 	{
+		// An unresolved type is also zero sized, so it has to be rejected here rather than by the size check below.
+		if (!VarToAdd.Type.IsValid())
+		{
+			Context.Error(FText::Format(LOCTEXT("AddUserVariables_InvalidType", "Cannot add user variable '{0}': its type did not resolve to a script struct, class or enum."), FText::FromName(VarToAdd.Name)));
+			continue;
+		}
+
 		if (!VarToAdd.DefaultValue.IsValid())
 		{
 			const int32 TypeSize = VarToAdd.Type.GetSize();

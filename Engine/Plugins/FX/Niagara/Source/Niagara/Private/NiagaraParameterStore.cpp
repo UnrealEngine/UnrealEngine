@@ -1533,9 +1533,14 @@ void FNiagaraParameterStore::GetParameter_InternalUseOnly(const FNiagaraVariable
 	}
 	else
 	{
-		if (const uint8* Data = GetParameterData(Key))
+		// A parameter whose type failed to resolve reports a size of zero but still has an entry in the store.
+		const int32 SizeInBytes = Key.GetSizeInBytes();
+		if (SizeInBytes > 0)
 		{
-			Value.SetBytes(Data, Key.GetSizeInBytes());
+			if (const uint8* Data = GetParameterData(Key))
+			{
+				Value.SetBytes(Data, SizeInBytes);
+			}
 		}
 	}
 }
