@@ -168,7 +168,7 @@ namespace Chaos
 		{
 			if (InGroundParticle != nullptr && InGroundParticle == ConstrainedParticles[ConstraintIndex])
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Rejected suspension ground particle: same as the vehicle particle (%s)."),
+				UE_LOGF(LogChaos, Warning, "Rejected suspension ground particle: same as the vehicle particle (%ls).",
 					*InGroundParticle->GetDebugName());
 				InGroundParticle = nullptr;
 			}

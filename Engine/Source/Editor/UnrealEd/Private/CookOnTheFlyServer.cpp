@@ -13677,11 +13677,11 @@ static void WritePreContentInitEndSignal()
 	{
 		if (FFileHelper::SaveStringToFile(FString(), *PreContentInitializationEndSignalPath))
 		{
-			UE_LOG(LogCook, Display, TEXT("Created Pre Content Initialization End Signal: %s"), *PreContentInitializationEndSignalPath);
+			UE_LOGF(LogCook, Display, "Created Pre Content Initialization End Signal: %ls", *PreContentInitializationEndSignalPath);
 		}
 		else
 		{
-			UE_LOG(LogCook, Error, TEXT("Failed to create %s"), *PreContentInitializationEndSignalPath);
+			UE_LOGF(LogCook, Error, "Failed to create %ls", *PreContentInitializationEndSignalPath);
 		}
 	}
 }

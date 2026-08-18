@@ -232,8 +232,8 @@ namespace UE::USDPregenInterchange::Private
 			}
 			else
 			{
-				UE_LOG(LogUSDPregenInterchange, Warning,
-					TEXT("Pregen: unrecognized USD purpose token '%s' - ignoring when configuring translator"),
+				UE_LOGF(LogUSDPregenInterchange, Warning,
+					"Pregen: unrecognized USD purpose token '%ls' - ignoring when configuring translator",
 					*Purpose);
 			}
 		}
@@ -270,8 +270,8 @@ namespace UE::USDPregenInterchange::Private
 			}
 			else
 			{
-				UE_LOG(LogUSDPregenInterchange, Warning,
-					TEXT("Pregen: unrecognized USD prim kind token '%s' - ignoring when configuring translator"),
+				UE_LOGF(LogUSDPregenInterchange, Warning,
+					"Pregen: unrecognized USD prim kind token '%ls' - ignoring when configuring translator",
 					*Kind);
 			}
 		}

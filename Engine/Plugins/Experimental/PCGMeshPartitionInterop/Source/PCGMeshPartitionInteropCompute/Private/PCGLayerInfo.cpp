@@ -49,7 +49,7 @@ namespace UE::MeshPartition::PCGLayerInfo
 		if (!MaskTexture || !LayerDataBuffer || !TexelSizeBuffer || !NumTilesBuffer
 			|| TexelSizeBuffer->Desc.GetSize() < sizeof(uint32) || NumTilesBuffer->Desc.GetSize() < sizeof(uint32))
 		{
-			UE_LOG(LogPCGLayerInfo, Error, TEXT("PCGLayerInfo::AddLayerInfoPass: null or undersized input resource."));
+			UE_LOGF(LogPCGLayerInfo, Error, "PCGLayerInfo::AddLayerInfoPass: null or undersized input resource.");
 			return Outputs;
 		}
 
@@ -63,7 +63,7 @@ namespace UE::MeshPartition::PCGLayerInfo
 		const uint32 NumLayerDataValues = LayerDataBuffer->Desc.GetSize() / sizeof(uint32);
 		if (NumLayerDataValues < static_cast<uint32>(NumSlices))
 		{
-			UE_LOG(LogPCGLayerInfo, Verbose, TEXT("PCGLayerInfo: LayerData has %u value(s) but the mask has %d slice(s); the missing layers will read zero density and be marked empty."), NumLayerDataValues, NumSlices);
+			UE_LOGF(LogPCGLayerInfo, Verbose, "PCGLayerInfo: LayerData has %u value(s) but the mask has %d slice(s); the missing layers will read zero density and be marked empty.", NumLayerDataValues, NumSlices);
 		}
 
 		// Byte-address so downstream raw buffer data interfaces can create views on it directly; SourceCopy for GPU->CPU readback.

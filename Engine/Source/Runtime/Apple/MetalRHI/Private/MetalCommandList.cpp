@@ -48,7 +48,7 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 	FString FailureString = FailureDesc ? FString(FailureDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
 	FString RecoveryString = RecoveryDesc ? FString(RecoveryDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
 
-	UE_LOG(LogMetal, Warning, TEXT("Metal Command Buffer Failure: %s"), ErrorType);
+	UE_LOGF(LogMetal, Warning, "Metal Command Buffer Failure: %ls", ErrorType);
 
 #if METAL_DEBUG_OPTIONS
 	if (GMetalCommandTracingEnabled && CommandBuffer != nullptr)
@@ -56,13 +56,13 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 		const TArray<FMetalTraceEntry>& Trace = CommandBuffer->GetCommandTrace();
 		if (Trace.Num() > 0)
 		{
-			UE_LOG(LogMetal, Error, TEXT(""));
-			UE_LOG(LogMetal, Error, TEXT("=== Metal Command Trace for Failed Command Buffer ==="));
-			UE_LOG(LogMetal, Error, TEXT("Command Trace (%d entries):"), Trace.Num());
-			UE_LOG(LogMetal, Error, TEXT("--------------------------------------------------------------------------------"));
+			UE_LOGF(LogMetal, Error, "");
+			UE_LOGF(LogMetal, Error, "=== Metal Command Trace for Failed Command Buffer ===");
+			UE_LOGF(LogMetal, Error, "Command Trace (%d entries):", Trace.Num());
+			UE_LOGF(LogMetal, Error, "--------------------------------------------------------------------------------");
 
-			// Batch entries together based on character limit to avoid UE_LOG truncation while maintaining readability
-			constexpr int32 MaxLineLength = 900; // Safe limit below UE_LOG's ~1024 char limit
+			// Batch entries together based on character limit to avoid UE_LOGF truncation while maintaining readability
+			constexpr int32 MaxLineLength = 900; // Safe limit below UE_LOGF's ~1024 char limit
 			FString BatchedLine;
 			BatchedLine.Reserve(MaxLineLength + 128);
 
@@ -76,7 +76,7 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 
 				if (BatchedLine.Len() > 0 && (BatchedLine.Len() + EntryStr.Len() + 3) > MaxLineLength)
 				{
-					UE_LOG(LogMetal, Error, TEXT("%s"), *BatchedLine);
+					UE_LOGF(LogMetal, Error, "%ls", *BatchedLine);
 					BatchedLine.Reset();
 				}
 
@@ -89,14 +89,14 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 
 			if (BatchedLine.Len() > 0)
 			{
-				UE_LOG(LogMetal, Error, TEXT("%s"), *BatchedLine);
+				UE_LOGF(LogMetal, Error, "%ls", *BatchedLine);
 			}
 
-			UE_LOG(LogMetal, Error, TEXT("--------------------------------------------------------------------------------"));
+			UE_LOGF(LogMetal, Error, "--------------------------------------------------------------------------------");
 		}
 		else
 		{
-			UE_LOG(LogMetal, Warning, TEXT("Command tracing enabled but no trace entries recorded for this command buffer."));
+			UE_LOGF(LogMetal, Warning, "Command tracing enabled but no trace entries recorded for this command buffer.");
 		}
 	}
 #endif // METAL_DEBUG_OPTIONS

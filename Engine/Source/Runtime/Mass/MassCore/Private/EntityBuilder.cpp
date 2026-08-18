@@ -98,13 +98,13 @@ namespace UE::Mass
 					if (Bitset.Contains(Element.GetScriptStruct()) == false)
 					{
 						bIssuesFound = true;
-						UE_MASS_DEBUG_LOG(LogOwner, LogMass, Error, TEXT("%hs: input Composition doesn't contain %s"), __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()));
+						UE_MASS_DEBUG_LOGF(LogOwner, LogMass, Error, "%hs: input Composition doesn't contain %ls", __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()));
 					}
 				}
 				else
 				{
 					bIssuesFound = true;
-					UE_MASS_DEBUG_LOG(LogOwner, LogMass, Error, TEXT("%hs: %s is not a valid %s type")
+					UE_MASS_DEBUG_LOGF(LogOwner, LogMass, Error, "%hs: %ls is not a valid %ls type"
 						, __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()), *TElement::StaticStruct()->GetName());
 				}
 			}
@@ -281,8 +281,8 @@ FMassEntityHandle FEntityBuilder::Commit()
 	}
 	if (Composition.IsEmpty())
 	{
-		UE_MASS_DEBUG_LOG(EntityManager->GetOwner(), LogMass, Warning, TEXT("%hs: Attempting to commit while no composition has been configured."), __FUNCTION__);
-		UE_MASS_DEBUG_CLOG(EntityHandle.IsValid(), EntityManager->GetOwner(), LogMass, Error, TEXT("Failing to commit while the entity handle has already been reserved."));
+		UE_MASS_DEBUG_LOGF(EntityManager->GetOwner(), LogMass, Warning, "%hs: Attempting to commit while no composition has been configured.", __FUNCTION__);
+		UE_MASS_DEBUG_CLOGF(EntityHandle.IsValid(), EntityManager->GetOwner(), LogMass, Error, "Failing to commit while the entity handle has already been reserved.");
 		return FMassEntityHandle();
 	}
 

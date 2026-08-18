@@ -33,7 +33,7 @@ void FClusterDAG::AddMesh(
 		{
 			PositionCrc = FCrc::MemCrc32( &P, sizeof( P ), PositionCrc );
 		}
-		UE_LOG( LogStaticMesh, Log, TEXT("Verts.Position CRC %u"), PositionCrc );
+		UE_LOGF( LogStaticMesh, Log, "Verts.Position CRC %u", PositionCrc );
 	}
 #endif
 	LOG_CRC( Indexes );

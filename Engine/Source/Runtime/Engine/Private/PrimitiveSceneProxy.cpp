@@ -1237,7 +1237,7 @@ uint32 FPrimitiveSceneProxy::GetMaterialCacheDescriptor() const
 		static bool bOnce = false;
 		if (!bOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("Primitive '%s' writes to material cache with an unallocated descriptor"), *GetOwnerName().ToString());
+			UE_LOGF(LogMaterial, Warning, "Primitive '%ls' writes to material cache with an unallocated descriptor", *GetOwnerName().ToString());
 			bOnce = true;
 		}
 	}

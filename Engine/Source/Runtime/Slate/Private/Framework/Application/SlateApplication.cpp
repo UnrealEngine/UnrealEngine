@@ -4671,7 +4671,7 @@ TSharedRef<FSlateUser> FSlateApplication::RegisterNewUser(FPlatformUserId Platfo
 	// New users must be registered at a valid non-negative index that is not already occupied by another user
 	if (!ensureMsgf(UserIndex >= 0, TEXT("Attempted to register a Slate user at invalid index %d - falling back to the default user"), UserIndex))
 	{
-		UE_LOG(LogSlate, Error, TEXT("RegisterNewUser: invalid platform user index %d, routing to default user"), UserIndex);
+		UE_LOGF(LogSlate, Error, "RegisterNewUser: invalid platform user index %d, routing to default user", UserIndex);
 		return GetOrCreateUser(CursorUserIndex);
 	}
 	check(!Users.IsValidIndex(UserIndex) || !Users[UserIndex]);

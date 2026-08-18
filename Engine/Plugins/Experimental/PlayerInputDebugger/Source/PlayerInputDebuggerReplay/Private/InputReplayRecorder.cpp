@@ -137,7 +137,7 @@ bool FInputReplayRecorder::Start(const FString& InFilePath, bool bInWriteToFile,
 	bRecording = true;
 	ArmSource();
 
-	UE_LOG(LogInputReplay, Log, TEXT("Recording input to '%s' (%s source)."), *FilePath, bPipelineSourceActive ? TEXT("input-thread pipeline") : TEXT("direct handler"));
+	UE_LOGF(LogInputReplay, Log, "Recording input to '%ls' (%ls source).", *FilePath, bPipelineSourceActive ? TEXT("input-thread pipeline") : TEXT("direct handler"));
 	return true;
 }
 
@@ -163,7 +163,7 @@ void FInputReplayRecorder::Stop()
 	}
 	bRecording = false;
 
-	UE_LOG(LogInputReplay, Log, TEXT("Stopped recording '%s' (%d events, %.2fs)."), *FilePath, EventCount, ElapsedSeconds);
+	UE_LOGF(LogInputReplay, Log, "Stopped recording '%ls' (%d events, %.2fs).", *FilePath, EventCount, ElapsedSeconds);
 }
 
 double FInputReplayRecorder::GetElapsedSeconds() const
@@ -209,7 +209,7 @@ void FInputReplayRecorder::Tick()
 	const bool bPipelineNow = FInputThread::IsRunning();
 	if (bPipelineNow != bPipelineSourceActive)
 	{
-		UE_LOG(LogInputReplay, Log, TEXT("input.UseInputThread changed mid-recording; switching to %s source."), bPipelineNow ? TEXT("input-thread pipeline") : TEXT("direct handler"));
+		UE_LOGF(LogInputReplay, Log, "input.UseInputThread changed mid-recording; switching to %ls source.", bPipelineNow ? TEXT("input-thread pipeline") : TEXT("direct handler"));
 		DisarmSource();
 		ArmSource();
 	}
@@ -303,7 +303,7 @@ void FInputReplayRecorder::WritePendingEvents()
 		for (const FInputReplayEvent& Event : EventsToWrite)
 		{
 			const FString Line = UE::InputReplay::EventToJsonLine(Event);
-			UE_LOG(LogInputReplay, Verbose, TEXT("Recorded %s"), *Line);
+			UE_LOGF(LogInputReplay, Verbose, "Recorded %ls", *Line);
 			Batch += Line;
 			Batch += LINE_TERMINATOR;
 		}
@@ -395,7 +395,7 @@ void FInputReplayRecorder::ArmDirectSource()
 	TSharedPtr<GenericApplication> App = FGenericPlatformInputPump::Get().GetApplication();
 	if (!App.IsValid())
 	{
-		UE_LOG(LogInputReplay, Warning, TEXT("Cannot install recording handler: no platform application."));
+		UE_LOGF(LogInputReplay, Warning, "Cannot install recording handler: no platform application.");
 		return;
 	}
 
@@ -439,7 +439,7 @@ void FInputReplayRecorder::DisarmDirectSource()
 			// consume as well as the sink so it degrades to a pure pass-through
 			// rather than a permanent input black hole (see SetSink).
 			WrapperHandler->SetConsumeRealInput(false);
-			UE_LOG(LogInputReplay, Warning, TEXT("Message handler chain changed while recording; leaving detached pass-through wrapper in place."));
+			UE_LOGF(LogInputReplay, Warning, "Message handler chain changed while recording; leaving detached pass-through wrapper in place.");
 		}
 	}
 

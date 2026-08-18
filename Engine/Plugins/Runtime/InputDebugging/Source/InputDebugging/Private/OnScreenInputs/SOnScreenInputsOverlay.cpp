@@ -181,7 +181,7 @@ void SOnScreenInputsOverlay::DetachState()
 // -----------------------------------------------------------------------------
 // Frame counter text — raw GFrameCounter.
 // GFrameCounter is a CORE_API uint64 global (CoreGlobals.h) incremented once
-// per game-thread frame.  The processor's UE_LOG lines format it the same way
+// per game-thread frame.  The processor's UE_LOGF lines format it the same way
 // (see the "[Frame %llu]" format strings in OnScreenInputProcessor.cpp), so
 // this on-screen counter and any log line printed the same frame carry the
 // identical numeric value.

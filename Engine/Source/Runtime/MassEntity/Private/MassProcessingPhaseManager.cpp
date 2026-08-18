@@ -188,7 +188,7 @@ void FMassProcessingPhaseManager::Start(UWorld& World)
 	}
 	else
 	{
-		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Error, TEXT("Called %s while missing the EntitySubsystem"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Error, "Called %ls while missing the EntitySubsystem", ANSI_TO_TCHAR(__FUNCTION__));
 	}
 }
 
@@ -254,7 +254,7 @@ void FMassProcessingPhaseManager::EnableTickFunctions(const UWorld& World)
 			// not logging this in the editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
 			FStringOutputDevice Ar;
 			Phase.DebugGetPhaseProcessor()->DebugOutputDescription(Ar);
-			UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Enabling phase %s tick:\n%s")
+			UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Log, "Enabling phase %ls tick:\n%ls"
 				, *UEnum::GetValueAsString(Phase.Phase), *Ar);
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -263,7 +263,7 @@ void FMassProcessingPhaseManager::EnableTickFunctions(const UWorld& World)
 	if (bIsGameWorld)
 	{
 		// not logging this in the editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
-		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been started")
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Log, "MassProcessingPhaseManager %ls.%ls has been started"
 			, *GetNameSafe(Owner.Get()), *GetName());
 	}
 }
@@ -283,7 +283,7 @@ void FMassProcessingPhaseManager::Stop()
 		if (World && World->IsGameWorld())
 		{
 			// not logging this in editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
-			UE_MASS_DEBUG_LOG(LocalOwner, LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been stopped")
+			UE_MASS_DEBUG_LOGF(LocalOwner, LogMass, Log, "MassProcessingPhaseManager %ls.%ls has been stopped"
 				, *GetNameSafe(LocalOwner), *GetName());
 		}
 	}
@@ -293,7 +293,7 @@ void FMassProcessingPhaseManager::Pause()
 {
 	if (IsPaused() == false)
 	{
-		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Pause for next FrameEnd phase"));
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Log, "Scheduling Pause for next FrameEnd phase");
 	}
 
 	Coordinator.Pause();
@@ -303,7 +303,7 @@ void FMassProcessingPhaseManager::Resume()
 {
 	if (IsPaused())
 	{
-		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Resume for next PrePhysics phase"));
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Log, "Scheduling Resume for next PrePhysics phase");
 	}
 
 	Coordinator.Resume();

@@ -39,7 +39,7 @@ namespace UE::Mass::Debug
 
 // change to 1 to enable more detailed processing tasks logging
 #if 0
-#define PROCESSOR_TASK_LOG(Fmt, ...) UE_MASS_DEBUG_LOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
+#define PROCESSOR_TASK_LOG(Fmt, ...) UE_MASS_DEBUG_LOGF(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
 #else
 #define PROCESSOR_TASK_LOG(...)
 #endif // 0
@@ -77,7 +77,7 @@ public:
 	{
 		checkf(Processor, TEXT("Expecting a valid processor to execute"));
 
-		PROCESSOR_TASK_LOG(TEXT("+--+ Task %s started on %u"), *Processor->GetProcessorName(), FPlatformTLS::GetCurrentThreadId());
+		PROCESSOR_TASK_LOG("+--+ Task %ls started on %u", *Processor->GetProcessorName(), FPlatformTLS::GetCurrentThreadId());
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(MassProcessorTask);
 		SCOPE_CYCLE_COUNTER(STAT_Mass_DoTask);
 		SCOPE_CYCLE_COUNTER(STAT_Mass_Total);
@@ -127,7 +127,7 @@ public:
 		{
 			Processor->CallExecute(EntityManagerRef, ExecutionContext);
 		}
-		PROCESSOR_TASK_LOG(TEXT("+--+ Task %s finished"), *Processor->GetProcessorName());
+		PROCESSOR_TASK_LOG("+--+ Task %ls finished", *Processor->GetProcessorName());
 	}
 
 private:
@@ -299,8 +299,8 @@ void UMassProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&)
 	}
 	else
 	{
-		UE_MASS_DEBUG_CLOG(OwnedQueries.Num(), this, LogMass, Warning
-			, TEXT("%s has entity queries registered. Make sure to override ConfigureQueries to configure the queries, and do not call the Super implementation")
+		UE_MASS_DEBUG_CLOGF(OwnedQueries.Num(), this, LogMass, Warning
+			, "%ls has entity queries registered. Make sure to override ConfigureQueries to configure the queries, and do not call the Super implementation"
 			, *GetProcessorName());
 	}
 }
@@ -466,7 +466,7 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 			bAllRequirementsMet = Context.CacheSubsystemRequirements(ProcessorRequirements);
 			if (!bAllRequirementsMet)
 			{
-				UE_MASS_DEBUG_LOG(this, LogMass, Log, TEXT("%s Skipping Execute due to subsystem requirements not being met: %s"), *GetProcessorName(), *ErrorOutput);
+				UE_MASS_DEBUG_LOGF(this, LogMass, Log, "%ls Skipping Execute due to subsystem requirements not being met: %ls", *GetProcessorName(), *ErrorOutput);
 			}
 		}
 
@@ -697,13 +697,13 @@ FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<
 			check(ProcessingNode.Processor);
 			if (Events[i].IsValid())
 			{
-				PROCESSOR_TASK_LOG(TEXT("Task %u %s%s%s"), Events[i]->GetTraceId(), *ProcessingNode.Processor->GetProcessorName()
+				PROCESSOR_TASK_LOG("Task %u %ls%ls%ls", Events[i]->GetTraceId(), *ProcessingNode.Processor->GetProcessorName()
 					, DependenciesDesc.Len() > 0 ? TEXT(" depends on ") : TEXT(""), *DependenciesDesc);
 			}
 			else
 			{
 				ensureMsgf(ProcessingNode.Processor->IsActive() == false, TEXT("This path is expected to trigger only for inactive processors"))
-				PROCESSOR_TASK_LOG(TEXT("Task [INACTIVE] %s%s%s"), *ProcessingNode.Processor->GetProcessorName()
+				PROCESSOR_TASK_LOG("Task [INACTIVE] %ls%ls%ls", *ProcessingNode.Processor->GetProcessorName()
 					, DependenciesDesc.Len() > 0 ? TEXT(" depends on ") : TEXT(""), *DependenciesDesc);
 			}
 		}

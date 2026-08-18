@@ -84,8 +84,8 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 		Row = Storage.AddRow(StubTable);
 		if (GTedsVprLogPathInterning != 0)
 		{
-			UE_LOG(LogTedsVersePathSync, Log,
-				TEXT("Intern[EnsureStubRow]: path='%s' len=%d"),
+			UE_LOGF(LogTedsVersePathSync, Log,
+				"Intern[EnsureStubRow]: path='%ls' len=%d",
 				*FString(NormalizedPath), NormalizedPath.Len());
 		}
 		Storage.MapRow(VersePathMappingDomain, FMapKey(FString(NormalizedPath)), Row);

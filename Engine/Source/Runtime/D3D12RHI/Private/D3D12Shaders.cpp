@@ -255,8 +255,8 @@ static bool CreatePartialProgramStateObject(
 	const bool bIsMeshShader = (Frequency == SF_Mesh);
 	if (EntryPointName.IsEmpty())
 	{
-		UE_LOG(LogD3D12RHI, Warning,
-			TEXT("CreatePartialProgramStateObject: No entry point name available -- shader was likely compiled without entry point storage. Falling back to classic path."));
+		UE_LOGF(LogD3D12RHI, Warning,
+			"CreatePartialProgramStateObject: No entry point name available -- shader was likely compiled without entry point storage. Falling back to classic path.");
 		return false;
 	}
 
@@ -383,9 +383,9 @@ static bool CreatePartialProgramStateObject(
 		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(StateObject.GetInitReference()));
 		if (FAILED(HR))
 		{
-			UE_LOG(LogD3D12RHI, Warning,
-				   TEXT("CreatePartialProgramStateObject failed for '%s' (hr=0x%08X) -- PSOs using this shader will use the classic path"),
-				   ProgramName, (uint32)HR);
+			UE_LOGF(LogD3D12RHI, Warning,
+					"CreatePartialProgramStateObject failed for '%ls' (hr=0x%08X) -- PSOs using this shader will use the classic path",
+					ProgramName, (uint32)HR);
 			return false;
 		}
 	}

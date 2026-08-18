@@ -392,7 +392,7 @@ FMVVMBlueprintPropertyPath MigratePropertyPathSource(const UMVVMBlueprintView* T
 
 			if (MatchCount > 1)
 			{
-				UE_LOG(LogMVVM, Verbose, TEXT("MVVM: Multiple viewmodels of class %s in target view; using %s for pasted binding."),
+				UE_LOGF(LogMVVM, Verbose, "MVVM: Multiple viewmodels of class %ls in target view; using %ls for pasted binding.",
 					*SourceViewModelClass->GetName(),
 					*TargetMatch->GetViewModelName().ToString());
 			}
@@ -827,7 +827,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		FMVVMBlueprintViewBinding* BindingSelected = Entry->GetBinding(BlueprintView);
 		if (BindingSelected == nullptr)
 		{
-			UE_LOG(LogMVVM, Error, TEXT("Failed to paste into Property Binding, binding not found."));
+			UE_LOGF(LogMVVM, Error, "Failed to paste into Property Binding, binding not found.");
 			return;
 		}
 

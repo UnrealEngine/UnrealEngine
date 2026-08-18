@@ -128,7 +128,7 @@ void FRuntimeTypeKindBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustom
 	}
 
 	default:
-		UE_LOG(LogVerseNess, Warning, TEXT("Cannot load Verse runtime type kind %u"), static_cast<uint32>(Kind));
+		UE_LOGF(LogVerseNess, Warning, "Cannot load Verse runtime type kind %u", static_cast<uint32>(Kind));
 		break;
 	}
 

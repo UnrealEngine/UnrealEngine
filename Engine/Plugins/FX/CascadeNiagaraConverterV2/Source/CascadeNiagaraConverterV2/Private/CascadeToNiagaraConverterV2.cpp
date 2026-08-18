@@ -143,12 +143,12 @@ namespace
 		}
 
 		// Log the emitter's type-data + module set (useful when diagnosing conversions).
-		UE_LOG(LogFXConverterV2, Display, TEXT("[EmitterDbg] '%s' typedata=%s screenAlign=%d"), *CascadeEmitter->GetEmitterName().ToString(), TypeData ? *TypeData->GetClass()->GetName() : TEXT("Sprite"), Required ? (int32)Required->ScreenAlignment.GetValue() : -1);
+		UE_LOGF(LogFXConverterV2, Display, "[EmitterDbg] '%ls' typedata=%ls screenAlign=%d", *CascadeEmitter->GetEmitterName().ToString(), TypeData ? *TypeData->GetClass()->GetName() : TEXT("Sprite"), Required ? (int32)Required->ScreenAlignment.GetValue() : -1);
 		for (UParticleModule* DbgMod : Modules)
 		{
 			if (DbgMod != nullptr && DbgMod->bEnabled)
 			{
-				UE_LOG(LogFXConverterV2, Display, TEXT("[EmitterDbg]   module: %s"), *DbgMod->GetClass()->GetName());
+				UE_LOGF(LogFXConverterV2, Display, "[EmitterDbg]   module: %ls", *DbgMod->GetClass()->GetName());
 			}
 		}
 
@@ -220,7 +220,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	UNiagaraSystem* NewSystem = Cast<UNiagaraSystem>(AssetTools.CreateAsset(OutAssetName, FPackageName::GetLongPackagePath(OutPackageName), UNiagaraSystem::StaticClass(), Factory));
 	if (NewSystem == nullptr)
 	{
-		UE_LOG(LogFXConverterV2, Error, TEXT("Failed to create Niagara system asset for \"%s\"."), *CascadeSystem->GetPathName());
+		UE_LOGF(LogFXConverterV2, Error, "Failed to create Niagara system asset for \"%ls\".", *CascadeSystem->GetPathName());
 		return nullptr;
 	}
 
@@ -294,6 +294,6 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	// Force a GC so dangling Niagara view models are released.
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
-	UE_LOG(LogFXConverterV2, Log, TEXT("Converted Cascade system \"%s\" -> \"%s\"."), *CascadeSystem->GetName(), *NewSystem->GetPathName());
+	UE_LOGF(LogFXConverterV2, Log, "Converted Cascade system \"%ls\" -> \"%ls\".", *CascadeSystem->GetName(), *NewSystem->GetPathName());
 	return NewSystem;
 }

@@ -2890,7 +2890,7 @@ USkeletalMeshComponent* FMetaHumanPerformanceEditorToolkit::GetFaceSkeletalMeshC
 
 			if (!FaceSkeletalMeshComponent)
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Face skel mesh not found"));
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Face skel mesh not found");
 			}
 		}
 	}
@@ -2917,7 +2917,7 @@ USkeletalMeshComponent* FMetaHumanPerformanceEditorToolkit::GetBodySkeletalMeshC
 
 		if (!BodySkeletalMeshComponent)
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Body skel mesh not found"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Body skel mesh not found");
 		}
 	}
 

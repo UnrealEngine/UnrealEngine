@@ -103,7 +103,7 @@ void UCharacterMaterialEditInteractiveTool::Setup()
 	}
 	else
 	{
-		UE_LOG(LogCharacterEditTools, Warning, TEXT("Data-driven tool '%s' could not resolve its host tool from the registry; it will have no editable properties."), *ToolName.ToString());
+		UE_LOGF(LogCharacterEditTools, Warning, "Data-driven tool '%ls' could not resolve its host tool from the registry; it will have no editable properties.", *ToolName.ToString());
 	}
 }
 

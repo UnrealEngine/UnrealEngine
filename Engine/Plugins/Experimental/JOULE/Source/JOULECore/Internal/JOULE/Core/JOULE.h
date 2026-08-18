@@ -7,7 +7,7 @@
 
 JOULECORE_API DECLARE_LOG_CATEGORY_EXTERN(LogJoule, Log, All);
 
-#define JOULE_LOG(Severity, Category, Format, ...) UE_LOG(LogJoule, Severity, TEXT("[" #Category "] " Format), ##__VA_ARGS__)
+#define JOULE_LOG(Severity, Category, Format, ...) UE_LOGF(LogJoule, Severity, "[" #Category "] " Format, ##__VA_ARGS__)
 
 #define JOULE_CHECK(Expr) checkf((Expr), TEXT("JOULE: Check failed: %hs"), #Expr)
 

@@ -46,7 +46,7 @@ namespace UE::MeshPartition::PCGScatteringData
 
 		if (!MaskTexture || !LayerInfoBuffer || !TileCoordsBuffer || TotalCells <= 0)
 		{
-			UE_LOG(LogPCGScatteringData, Error, TEXT("PCGScatteringData::AddScatteringDataPass: null input resource or invalid cell count."));
+			UE_LOGF(LogPCGScatteringData, Error, "PCGScatteringData::AddScatteringDataPass: null input resource or invalid cell count.");
 			return Outputs;
 		}
 
@@ -54,7 +54,7 @@ namespace UE::MeshPartition::PCGScatteringData
 		const int64 MaxCells = FMath::Min<int64>(static_cast<int64>(GRHIMaxDispatchThreadGroupsPerDimension.X) * 64, MAX_int32 / 16);
 		if (TotalCells > MaxCells)
 		{
-			UE_LOG(LogPCGScatteringData, Error, TEXT("PCGScatteringData::AddScatteringDataPass: TotalCells %d exceeds the dispatchable maximum %d; skipping."), TotalCells, static_cast<int32>(MaxCells));
+			UE_LOGF(LogPCGScatteringData, Error, "PCGScatteringData::AddScatteringDataPass: TotalCells %d exceeds the dispatchable maximum %d; skipping.", TotalCells, static_cast<int32>(MaxCells));
 			return Outputs;
 		}
 

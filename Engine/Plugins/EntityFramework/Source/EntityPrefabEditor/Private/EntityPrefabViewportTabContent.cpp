@@ -64,9 +64,9 @@ TSharedPtr<SEditorViewport> FEntityPrefabViewportTabContent::GetFirstViewport()
 	// Not an error: a viewport supplied through the "PrefabEditor.Viewport" purpose is free not to be an SEditorViewport,
 	// in which case it advertises what it can do with the columns in PrefabEditorViewportCapabilityColumns.h and callers
 	// should go through those instead of asking for a viewport widget.
-	UE_LOG(LogEntityPrefabViewport, Warning,
-		TEXT("No viewport in the Entity Prefab Editor's active layout is an SEditorViewport. If the '%s.%s' purpose was ")
-		TEXT("overridden, use the viewport capability columns rather than GetFirstViewport()."),
+	UE_LOGF(LogEntityPrefabViewport, Warning,
+		"No viewport in the Entity Prefab Editor's active layout is an SEditorViewport. If the '%ls.%ls' purpose was "
+		"overridden, use the viewport capability columns rather than GetFirstViewport().",
 		*UE::EntityPrefabEditor::ViewportPurposeNamespace.ToString(),
 		*UE::EntityPrefabEditor::ViewportPurposeName.ToString());
 

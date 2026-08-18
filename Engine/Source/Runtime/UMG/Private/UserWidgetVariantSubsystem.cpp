@@ -167,8 +167,8 @@ UClass* UUserWidgetVariantSubsystem::ResolveClass(UClass* RequestedClass, UWorld
 			{
 				// NewObject would assert on such a class, and widget creation only validates the
 				// originally requested class. Fall back to RequestedClass, which already passed.
-				UE_LOG(LogUMGVariant, Warning,
-					TEXT("ResolveVariantClass on %s returned %s which is abstract, deprecated, or replaced; ignoring."),
+				UE_LOGF(LogUMGVariant, Warning,
+					"ResolveVariantClass on %ls returned %ls which is abstract, deprecated, or replaced; ignoring.",
 					*RequestedClass->GetName(), *Candidate->GetName());
 			}
 			else if (ContractBase && ContractBase != UUserWidget::StaticClass() && Candidate->IsChildOf(ContractBase))
@@ -181,8 +181,8 @@ UClass* UUserWidgetVariantSubsystem::ResolveClass(UClass* RequestedClass, UWorld
 			}
 			else
 			{
-				UE_LOG(LogUMGVariant, Warning,
-					TEXT("ResolveVariantClass on %s returned %s which does not share a valid immediate base; ignoring."),
+				UE_LOGF(LogUMGVariant, Warning,
+					"ResolveVariantClass on %ls returned %ls which does not share a valid immediate base; ignoring.",
 					*RequestedClass->GetName(), *Candidate->GetName());
 			}
 		}
@@ -219,8 +219,8 @@ UClass* UUserWidgetVariantSubsystem::DispatchResolveClass(UClass* RequestedClass
 		}
 	}
 
-	UE_LOG(LogUMGVariant, Verbose,
-		TEXT("DispatchResolveClass: no World for %s; skipping variant resolution."),
+	UE_LOGF(LogUMGVariant, Verbose,
+		"DispatchResolveClass: no World for %ls; skipping variant resolution.",
 		*GetNameSafe(RequestedClass));
 
 	return RequestedClass;

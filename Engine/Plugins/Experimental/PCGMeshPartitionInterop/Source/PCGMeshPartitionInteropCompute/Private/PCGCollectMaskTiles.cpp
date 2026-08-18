@@ -42,7 +42,7 @@ namespace UE::MeshPartition::PCGCollectMaskTiles
 
 		if (!MaskTexture)
 		{
-			UE_LOG(LogPCGCollectMaskTiles, Error, TEXT("PCGCollectMaskTiles::AddCollectMaskTilesPass: MaskTexture is null."));
+			UE_LOGF(LogPCGCollectMaskTiles, Error, "PCGCollectMaskTiles::AddCollectMaskTilesPass: MaskTexture is null.");
 			return Outputs;
 		}
 
@@ -50,7 +50,7 @@ namespace UE::MeshPartition::PCGCollectMaskTiles
 		const uint32 ClampedMipLevel = FMath::Min<uint32>(MipLevel, Desc.NumMips - 1);
 		if (ClampedMipLevel != MipLevel)
 		{
-			UE_LOG(LogPCGCollectMaskTiles, Warning, TEXT("PCGCollectMaskTiles::AddCollectMaskTilesPass: requested mip %u but texture has %d mips; using mip %u."), MipLevel, Desc.NumMips, ClampedMipLevel);
+			UE_LOGF(LogPCGCollectMaskTiles, Warning, "PCGCollectMaskTiles::AddCollectMaskTilesPass: requested mip %u but texture has %d mips; using mip %u.", MipLevel, Desc.NumMips, ClampedMipLevel);
 		}
 
 		const FIntPoint MipResolution(FMath::Max(1, Desc.Extent.X >> ClampedMipLevel), FMath::Max(1, Desc.Extent.Y >> ClampedMipLevel));

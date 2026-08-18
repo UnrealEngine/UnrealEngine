@@ -114,8 +114,8 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 			UToolsetDefinition::IsFunctionAICallable(Function);
 		if (IsCallable.HasError())
 		{
-			UE_LOG(LogToolsetRegistry, Error,
-				TEXT("UFunction '%ls' %ls and will not be added as a Tool."),
+			UE_LOGF(LogToolsetRegistry, Error,
+				"UFunction '%ls' %ls and will not be added as a Tool.",
 				*Function->GetPathName(), *IsCallable.GetError());
 			continue;
 		}

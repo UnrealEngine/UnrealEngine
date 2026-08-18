@@ -1351,7 +1351,7 @@ void UContextualAnimSceneActorComponent::ServerEarlyOutContextualAnimScene_Imple
 
 void UContextualAnimSceneActorComponent::OnRep_TransitionData()
 {
-	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_TransitionData Actor: %s Bindings Num: %d RepCounter: %d"),
+	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::OnRep_TransitionData Actor: %ls Bindings Num: %d RepCounter: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), RepTransitionData.Bindings.Num(), RepTransitionData.RepCounter);
 
 	if (!RepTransitionData.IsValid())

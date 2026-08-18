@@ -55,7 +55,7 @@ FMetal4CommandEncoder::FMetal4CommandEncoder(FMetalDevice& InDevice, FMetal4Comm
 	: FMetalEncoderCommon(InDevice)
 	, CommandQueue(InCommandQueue)
 {
-	UE_LOG(LogMetal, Verbose, TEXT("FMetal4CommandEncoder created"));
+	UE_LOGF(LogMetal, Verbose, "FMetal4CommandEncoder created");
 }
 
 FMetal4CommandEncoder::~FMetal4CommandEncoder()
@@ -240,14 +240,14 @@ MTL::ComputeCommandEncoder* FMetal4CommandEncoder::GetComputeCommandEncoder(void
 
 MTL::BlitCommandEncoder* FMetal4CommandEncoder::GetBlitCommandEncoder(void)
 {
-	UE_LOG(LogMetal, Fatal, TEXT("Metal 4 does not have separate blit encoder - use compute encoder"));
+	UE_LOGF(LogMetal, Fatal, "Metal 4 does not have separate blit encoder - use compute encoder");
 	return nullptr;
 }
 
 #if METAL_RHI_RAYTRACING
 MTL::AccelerationStructureCommandEncoder* FMetal4CommandEncoder::GetAccelerationStructureCommandEncoder(void)
 {
-	UE_LOG(LogMetal, Fatal, TEXT("Metal 4 does not have separate AS encoder - use compute encoder"));
+	UE_LOGF(LogMetal, Fatal, "Metal 4 does not have separate AS encoder - use compute encoder");
 	return nullptr;
 }
 #endif // METAL_RHI_RAYTRACING
@@ -315,7 +315,7 @@ MTLParallelRenderCommandEncoderPtr FMetal4CommandEncoder::BeginParallelRenderCom
 
 void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL::RenderPassDescriptor* InRenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder)
 {
-	UE_LOG(LogMetal, Fatal, TEXT("BeginRenderCommandEncoding not implemented for Metal 4"));
+	UE_LOGF(LogMetal, Fatal, "BeginRenderCommandEncoding not implemented for Metal 4");
 }
 
 void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescriptor* InRenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder)

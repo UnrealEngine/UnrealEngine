@@ -404,7 +404,7 @@ namespace Metasound::Frontend
 			if (Value == nullptr)
 			{
 				// Data references should never be null once bound.
-				UE_LOG(LogMetaSound, Error, TEXT("MetaSound test support failed to read a value of type %s"), *GetMetasoundDataTypeString<DataType>());
+				UE_LOGF(LogMetaSound, Error, "MetaSound test support failed to read a value of type %ls", *GetMetasoundDataTypeString<DataType>());
 			}
 			return Value;
 		}

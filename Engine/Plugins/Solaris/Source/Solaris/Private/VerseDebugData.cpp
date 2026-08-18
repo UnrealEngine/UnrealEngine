@@ -82,7 +82,7 @@ void UVerseDebugData::Serialize(FArchive& Ar)
 				return;
 
 			default:
-				UE_LOG(LogVerseDebugData, Error, TEXT("Unknown Verse debug data type: %d in package: %s!"), PayloadValue, *GetPathName());
+				UE_LOGF(LogVerseDebugData, Error, "Unknown Verse debug data type: %d in package: %ls!", PayloadValue, *GetPathName());
 				Ar.SetError();
 				return;
 		}

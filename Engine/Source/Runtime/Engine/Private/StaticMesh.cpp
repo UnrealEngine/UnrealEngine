@@ -2194,7 +2194,7 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 			}
 			else if (!RayTracingGeometry->RawData.IsEmpty())
 			{
-				UE_LOG(LogStaticMesh, Error, TEXT("Offline ray tracing BVH for '%s' failed integrity validation (corrupt or stale streamed data); building the BLAS at runtime."), *IntermediateInitializer.DebugName.ToString());
+				UE_LOGF(LogStaticMesh, Error, "Offline ray tracing BVH for '%ls' failed integrity validation (corrupt or stale streamed data); building the BLAS at runtime.", *IntermediateInitializer.DebugName.ToString());
 			}
 
 			FRayTracingGeometryRHIRef IntermediateRayTracingGeometry = RHICmdList.CreateRayTracingGeometry(IntermediateInitializer);

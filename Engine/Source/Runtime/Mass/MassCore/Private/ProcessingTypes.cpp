@@ -100,7 +100,7 @@ void FMassRuntimePipeline::InitializeFromClassArray(TConstArrayView<TSubclassOf<
 			}
 			else
 			{
-				UE_MASS_DEBUG_CLOG(CDO, &InOwner, LogMass, Verbose, TEXT("Skipping %s due to ExecutionFlags"), *CDO->GetName());
+				UE_MASS_DEBUG_CLOGF(CDO, &InOwner, LogMass, Verbose, "Skipping %ls due to ExecutionFlags", *CDO->GetName());
 			}
 		}
 	}
@@ -133,11 +133,11 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 		{
 			if (Proc->ShouldExecute(WorldExecutionFlags) == false)
 			{
-				UE_MASS_DEBUG_LOG(&InOwner, LogMass, Verbose, TEXT("Skipping %s due to ExecutionFlags"), *Proc->GetName());
+				UE_MASS_DEBUG_LOGF(&InOwner, LogMass, Verbose, "Skipping %ls due to ExecutionFlags", *Proc->GetName());
 			}
 			else if (Proc->ShouldAllowMultipleInstances() == false)
 			{
-				UE_MASS_DEBUG_LOG(&InOwner, LogMass, Verbose, TEXT("Skipping %s due to it being a duplicate"), *Proc->GetName());
+				UE_MASS_DEBUG_LOGF(&InOwner, LogMass, Verbose, "Skipping %ls due to it being a duplicate", *Proc->GetName());
 			}
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -192,7 +192,7 @@ void FMassRuntimePipeline::AppendOrOverrideRuntimeProcessorCopies(TConstArrayVie
 		}
 		else
 		{
-			UE_MASS_DEBUG_CLOG(Proc, &InOwner, LogMass, Verbose, TEXT("Skipping %s due to ExecutionFlags"), *Proc->GetName());
+			UE_MASS_DEBUG_CLOGF(Proc, &InOwner, LogMass, Verbose, "Skipping %ls due to ExecutionFlags", *Proc->GetName());
 		}
 	}
 }

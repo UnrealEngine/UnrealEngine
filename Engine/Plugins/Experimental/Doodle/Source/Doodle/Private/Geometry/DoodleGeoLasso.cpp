@@ -139,7 +139,7 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 	TArray<Geometry::FGeneralPolygon2d> BorderPolygons;
 	if (!OffsetPath(Points, BrushSize, bClosedPath, BorderPolygons))
 	{
-		UE_LOG(LogDoodle, Verbose, TEXT("The lasso at index %d was left undrawn as its path could not be offset by the brush size"), InLassoIndex);
+		UE_LOGF(LogDoodle, Verbose, "The lasso at index %d was left undrawn as its path could not be offset by the brush size", InLassoIndex);
 		return;
 	}
 

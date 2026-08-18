@@ -133,7 +133,7 @@ void FSuspensionConstraintPhysicsProxy::UpdateTargetOnPhysicsThread(FPBDRigidsSo
 
 		if (GroundParticle && GroundParticle == Constraint_PT->GetVehicleParticle())
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Rejected suspension ground particle: resolves to the vehicle particle (%s)."),
+			UE_LOGF(LogChaos, Warning, "Rejected suspension ground particle: resolves to the vehicle particle (%ls).",
 				*GroundParticle->GetDebugName());
 			GroundParticle = nullptr;
 		}

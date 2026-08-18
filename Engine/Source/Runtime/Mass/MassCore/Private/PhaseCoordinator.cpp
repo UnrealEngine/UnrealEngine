@@ -108,10 +108,10 @@ void FPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* co
 
 	if (TmpPipeline.Num())
 	{
-		UE_MASS_DEBUG_LOG(&PhaseProcessor, LogMass, Verbose, TEXT("Discarding processors due to not having anything to do (no relevant Archetypes):"));
+		UE_MASS_DEBUG_LOGF(&PhaseProcessor, LogMass, Verbose, "Discarding processors due to not having anything to do (no relevant Archetypes):");
 		for (UMassProcessor* Processor : TmpPipeline.GetProcessors())
 		{
-			UE_MASS_DEBUG_LOG(&PhaseProcessor, LogMass, Verbose, TEXT("\t%s"), *Processor->GetProcessorName());
+			UE_MASS_DEBUG_LOGF(&PhaseProcessor, LogMass, Verbose, "\t%ls", *Processor->GetProcessorName());
 		}
 	}
 #endif // WITH_MASSENTITY_DEBUG
@@ -288,7 +288,7 @@ void FPhaseCoordinator::Initialize(UObject& InOwner, TConstArrayView<FPhaseDescr
 #if WITH_MASSENTITY_DEBUG
 		FStringOutputDevice Ar;
 		PhaseProcessor->DebugOutputDescription(Ar);
-		UE_MASS_DEBUG_LOG(&InOwner, LogMass, Verbose, TEXT("Setting new group processor for phase %s:\n%s"), *PhaseState.Name.ToString(), *Ar);
+		UE_MASS_DEBUG_LOGF(&InOwner, LogMass, Verbose, "Setting new group processor for phase %ls:\n%ls", *PhaseState.Name.ToString(), *Ar);
 #endif // WITH_MASSENTITY_DEBUG
 	}
 
@@ -561,13 +561,13 @@ void FPhaseCoordinator::ApplyPendingPauseToggle(const bool bAtCycleStart, const 
 	{
 		bIsPaused = false;
 		bIsPauseTogglePending = false;
-		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Resumed"));
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Log, "Phase Processing is now Resumed");
 	}
 	else if (bIsPaused == false && bAtCycleEnd)
 	{
 		bIsPaused = true;
 		bIsPauseTogglePending = false;
-		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Paused"));
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Log, "Phase Processing is now Paused");
 	}
 }
 
@@ -662,11 +662,11 @@ void FPhaseCoordinator::RebuildPhaseGraphIfNeeded(FPhaseState& Phase, const int3
 #if WITH_MASSENTITY_DEBUG
 		UObject* OwnerPtr = Owner.Get();
 		// print it all out to vislog
-		UE_MASS_DEBUG_LOG(OwnerPtr, LogMass, Verbose, TEXT("Phases initialization done. Current composition:"));
+		UE_MASS_DEBUG_LOGF(OwnerPtr, LogMass, Verbose, "Phases initialization done. Current composition:");
 
 		FStringOutputDevice OutDescription;
 		PhaseProcessor->DebugOutputDescription(OutDescription);
-		UE_MASS_DEBUG_LOG(OwnerPtr, LogMass, Verbose, TEXT("--- %s"), *OutDescription);
+		UE_MASS_DEBUG_LOGF(OwnerPtr, LogMass, Verbose, "--- %ls", *OutDescription);
 		OutDescription.Reset();
 #endif // WITH_MASSENTITY_DEBUG
 	}

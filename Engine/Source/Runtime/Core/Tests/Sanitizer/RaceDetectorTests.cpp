@@ -1341,7 +1341,7 @@ namespace UE { namespace TasksTests
 		// back, so there would be no rollback write to race against.
 		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("AutoRTFMRollbackRace: AutoRTFM runtime disabled - test skipped"));
+			UE_LOGF(LogTemp, Warning, "AutoRTFMRollbackRace: AutoRTFM runtime disabled - test skipped");
 			return;
 		}
 

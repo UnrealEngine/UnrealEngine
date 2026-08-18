@@ -323,13 +323,13 @@ static FAutoConsoleCommand GSpanAllocatorStatsListCommand(
 		TArray<FSpanAllocatorStatsRegistry::FEntry> Snapshot;
 		FSpanAllocatorStatsRegistry::Get().GetSnapshot(FString(), bPrimaryOnly, Snapshot);
 
-		UE_LOG(LogSpanAllocatorStats, Display, TEXT("%d FSpanAllocator instance(s) registered (%s):"),
+		UE_LOGF(LogSpanAllocatorStats, Display, "%d FSpanAllocator instance(s) registered (%ls):",
 			Snapshot.Num(), bPrimaryOnly ? TEXT("primary scenes; set SpanAllocator.Stats.AllScenes 1 for all") : TEXT("all scenes"));
 		for (const FSpanAllocatorStatsRegistry::FEntry& Entry : Snapshot)
 		{
 			const FSpanAllocatorStats& S = Entry.Stats;
-			UE_LOG(LogSpanAllocatorStats, Display,
-				TEXT("  %-40s used %8d / %-8d  util %5.1f%%  frag %5.1f%%  holes %d (largest %d, pending %d)  bookkeeping %" SIZE_T_FMT " bytes"),
+			UE_LOGF(LogSpanAllocatorStats, Display,
+				"  %-40ls used %8d / %-8d  util %5.1f%%  frag %5.1f%%  holes %d (largest %d, pending %d)  bookkeeping %" SIZE_T_FMT " bytes",
 				*MakeSpanAllocatorStatsLabel(Entry), S.AllocatedCount, S.MaxSize,
 				S.Utilization * 100.0f, S.ExternalFragmentation * 100.0f,
 				S.NumFreeSpans, S.LargestFreeSpan, S.NumPendingFreeSpans, S.BookkeepingBytes);

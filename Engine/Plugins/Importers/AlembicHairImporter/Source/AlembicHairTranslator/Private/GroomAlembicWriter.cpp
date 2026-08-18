@@ -145,7 +145,7 @@ bool FGroomAlembicWriter::Export(const FHairDescription& HairDescription, const 
 
 	if (!HairDescription.IsValid())
 	{
-		UE_LOG(LogAlembicHairExporter, Warning, TEXT("Cannot export an invalid hair description to '%s'."), *Filename);
+		UE_LOGF(LogAlembicHairExporter, Warning, "Cannot export an invalid hair description to '%ls'.", *Filename);
 		return false;
 	}
 
@@ -157,7 +157,7 @@ bool FGroomAlembicWriter::Export(const FHairDescription& HairDescription, const 
 	TVertexAttributesConstRef<FVector3f> PositionRef = HairDescription.VertexAttributes().GetAttributesRef<FVector3f>(HairAttribute::Vertex::Position);
 	if (!VertexCountRef.IsValid() || !PositionRef.IsValid())
 	{
-		UE_LOG(LogAlembicHairExporter, Warning, TEXT("Hair description is missing position or vertex-count attributes; cannot export '%s'."), *Filename);
+		UE_LOGF(LogAlembicHairExporter, Warning, "Hair description is missing position or vertex-count attributes; cannot export '%ls'.", *Filename);
 		return false;
 	}
 
@@ -192,7 +192,7 @@ bool FGroomAlembicWriter::Export(const FHairDescription& HairDescription, const 
 	// an opaque error.
 	if (TotalCurveVertices != NumVertices)
 	{
-		UE_LOG(LogAlembicHairExporter, Warning, TEXT("Cannot export '%s': the sum of per-strand vertex counts (%lld) does not match the number of vertices (%d)."), *Filename, TotalCurveVertices, NumVertices);
+		UE_LOGF(LogAlembicHairExporter, Warning, "Cannot export '%ls': the sum of per-strand vertex counts (%lld) does not match the number of vertices (%d).", *Filename, TotalCurveVertices, NumVertices);
 		return false;
 	}
 
@@ -357,10 +357,10 @@ bool FGroomAlembicWriter::Export(const FHairDescription& HairDescription, const 
 	}
 	catch (const std::exception& Exception)
 	{
-		UE_LOG(LogAlembicHairExporter, Warning, TEXT("Failed to write Alembic file '%s': %hs"), *Filename, Exception.what());
+		UE_LOGF(LogAlembicHairExporter, Warning, "Failed to write Alembic file '%ls': %hs", *Filename, Exception.what());
 		return false;
 	}
 
-	UE_LOG(LogAlembicHairExporter, Log, TEXT("Exported groom to '%s' (%d strands, %d vertices)."), *Filename, NumStrands, NumVertices);
+	UE_LOGF(LogAlembicHairExporter, Log, "Exported groom to '%ls' (%d strands, %d vertices).", *Filename, NumStrands, NumVertices);
 	return true;
 }

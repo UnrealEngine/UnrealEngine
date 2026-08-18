@@ -23,13 +23,13 @@
  * "Only while the overlay is open" gate:
  *   FOnScreenInputsManager::Show() registers this processor with FSlateApplication;
  *   Hide() unregisters it.  While unregistered, Slate never dispatches Handle*
- *   callbacks to us, so the UE_LOG calls below are naturally reachable only
+ *   callbacks to us, so the UE_LOGF calls below are naturally reachable only
  *   when the overlay is shown — no additional visibility check needed.
  */
 DEFINE_LOG_CATEGORY_STATIC(LogOnScreenInputs, Log, All);
 
-// Note on log-message format: every UE_LOG in this file INTENTIONALLY starts
-// with the literal "LogOnScreenInputs: " even though UE_LOG already prepends
+// Note on log-message format: every UE_LOGF in this file INTENTIONALLY starts
+// with the literal "LogOnScreenInputs: " even though UE_LOGF already prepends
 // the category name.  The resulting doubled prefix ("LogOnScreenInputs:
 // LogOnScreenInputs: [Frame N] ...") is deliberate — it lets us grep the
 // combined game log for the doubled token to isolate this feature's lines
@@ -161,7 +161,7 @@ void FOnScreenInputProcessor::SetKeyPressed(const FKey& Key, const bool bPressed
 
 		if (!bAlreadyHeld)
 		{
-			UE_LOG(LogOnScreenInputs, Log, TEXT("LogOnScreenInputs: [Frame %llu] KeyDown  %s"),
+			UE_LOGF(LogOnScreenInputs, Log, "LogOnScreenInputs: [Frame %llu] KeyDown  %ls",
 				(unsigned long long)GFrameCounter, *Key.ToString());
 		}
 	}
@@ -327,7 +327,7 @@ bool FOnScreenInputProcessor::HandleMouseButtonDownEvent(FSlateApplication& /*Sl
 	State.PressedKeys.Add(Button, &bAlreadyPresent);
 	if (!bAlreadyPresent)
 	{
-		UE_LOG(LogOnScreenInputs, Log, TEXT("LogOnScreenInputs: [Frame %llu] MouseDown %s"),
+		UE_LOGF(LogOnScreenInputs, Log, "LogOnScreenInputs: [Frame %llu] MouseDown %ls",
 			(unsigned long long)GFrameCounter, *Button.ToString());
 	}
 	// Mouse buttons render live-state on the mouse graphic — no PressedKeyOrder,
@@ -361,7 +361,7 @@ bool FOnScreenInputProcessor::HandleMouseWheelOrGestureEvent(FSlateApplication& 
 
 		State.ScrollDirection = (Delta > 0.f) ? +1 : -1;
 		State.ScrollFlashTime = FPlatformTime::Seconds();
-		UE_LOG(LogOnScreenInputs, Log, TEXT("LogOnScreenInputs: [Frame %llu] MouseWheel %s (%.2f)"),
+		UE_LOGF(LogOnScreenInputs, Log, "LogOnScreenInputs: [Frame %llu] MouseWheel %ls (%.2f)",
 			(unsigned long long)GFrameCounter,
 			State.ScrollDirection > 0 ? TEXT("Up") : TEXT("Down"),
 			Delta);

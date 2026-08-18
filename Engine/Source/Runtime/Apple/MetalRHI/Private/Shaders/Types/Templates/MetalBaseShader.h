@@ -599,8 +599,8 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		Descriptor->setConstantValues(ConstantValues);
 	}
 
-	UE_CLOG(!Library, LogMetal, Fatal,
-		TEXT("GetCompiledFunction: Library is null! SourceLen=%u, SourceCRC=%u, bAsync=%d, FunctionIndex=%d"),
+	UE_CLOGF(!Library, LogMetal, Fatal,
+		"GetCompiledFunction: Library is null! SourceLen=%u, SourceCRC=%u, bAsync=%d, FunctionIndex=%d",
 		SourceLen, SourceCRC, bAsync, FunctionIndex);
 
 	if (bAsync)

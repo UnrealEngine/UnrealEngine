@@ -314,7 +314,7 @@ FMetalPipelineResult FMetal3Compiler::CreateRenderPipeline(const FMetalRenderPip
 
 	if (!Config.VertexShader.IsValid())
 	{
-		UE_LOG(LogMetal, Error, TEXT("CreateRenderPipeline: Invalid vertex shader reference - Library=%p, FunctionName='%s'"),
+		UE_LOGF(LogMetal, Error, "CreateRenderPipeline: Invalid vertex shader reference - Library=%p, FunctionName='%ls'",
 			Config.VertexShader.Library.get(),
 			*Config.VertexShader.FunctionName);
 		Desc->release();
@@ -324,7 +324,7 @@ FMetalPipelineResult FMetal3Compiler::CreateRenderPipeline(const FMetalRenderPip
 	MTLFunctionPtr VertexFunc = GetFunctionFromReference(Config.VertexShader, &FuncError);
 	if (!VertexFunc)
 	{
-		UE_LOG(LogMetal, Error, TEXT("CreateRenderPipeline: Failed to get vertex function from library for '%s'"),
+		UE_LOGF(LogMetal, Error, "CreateRenderPipeline: Failed to get vertex function from library for '%ls'",
 			*Config.VertexShader.FunctionName);
 		Result.Error = FuncError;
 		Desc->release();

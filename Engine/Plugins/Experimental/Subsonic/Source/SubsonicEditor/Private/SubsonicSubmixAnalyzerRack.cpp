@@ -158,7 +158,7 @@ namespace UE::Subsonic::Editor
 		if (!MixerSubmixWeakPtr.IsValid())
 		{
 			// A submix asset only gains an instance once its registration reaches the audio thread.
-			UE_LOG(LogSubsonic, Warning, TEXT("Submix '%s' has no instance on the Subsonic preview audio device and cannot be analyzed."), *SoundSubmix->GetName());
+			UE_LOGF(LogSubsonic, Warning, "Submix '%ls' has no instance on the Subsonic preview audio device and cannot be analyzed.", *SoundSubmix->GetName());
 			return;
 		}
 
@@ -177,8 +177,8 @@ namespace UE::Subsonic::Editor
 		{
 			// Processing into a bus that does not exist is silence the meters cannot be told apart from
 			// a quiet submix, so the rack is put back rather than left running against nothing.
-			UE_LOG(LogSubsonic, Warning,
-				TEXT("Analyzer rack for submix '%s' produced no audio bus and cannot be patched."),
+			UE_LOGF(LogSubsonic, Warning,
+				"Analyzer rack for submix '%ls' produced no audio bus and cannot be patched.",
 				*SoundSubmix->GetName());
 			StopMonitoring();
 			return;
@@ -187,8 +187,8 @@ namespace UE::Subsonic::Editor
 		UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
 		if (!AudioBusSubsystem)
 		{
-			UE_LOG(LogSubsonic, Warning,
-				TEXT("Subsonic preview audio device has no audio bus subsystem, so submix '%s' cannot be analyzed."),
+			UE_LOGF(LogSubsonic, Warning,
+				"Subsonic preview audio device has no audio bus subsystem, so submix '%ls' cannot be analyzed.",
 				*SoundSubmix->GetName());
 			StopMonitoring();
 			return;

@@ -191,8 +191,8 @@ TOptional<TArray<FGuid>> FMediaViewerLibraryDynamicGroup::GetUpdatedIds(const TA
 
 			if (!UnclaimedStringValues.Contains(StringValue))
 			{
-				UE_LOG(LogMediaViewer, Warning,
-					TEXT("Dynamic group '%s' could not claim id %s for '%s'. The entry has been left out."),
+				UE_LOGF(LogMediaViewer, Warning,
+					"Dynamic group '%ls' could not claim id %ls for '%ls'. The entry has been left out.",
 					*Name.ToString(), *ItemId.ToString(), *StringValue);
 			}
 

@@ -57,7 +57,7 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 
 	if (!NewAllocator)
 	{
-		UE_LOG(LogMetal, Error, TEXT("Failed to create MTL4CommandAllocator: %s"),
+		UE_LOGF(LogMetal, Error, "Failed to create MTL4CommandAllocator: %ls",
 			Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("Unknown error"));
 		return nullptr;
 	}
@@ -295,7 +295,7 @@ FMetal4CommandQueue::FMetal4CommandQueue(FMetalDevice& MetalDevice)
 	NS::Error* Error = nullptr;
 	ResidencySet = NS::TransferPtr(Device.GetDevice()->newResidencySet(ResidencySetDesc, &Error));
 	
-	UE_CLOG((ResidencySet.get() == nullptr), LogMetal, Fatal, TEXT("Failed to create residency set:\n\n %s\n\n"), Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("Unknown error"));
+	UE_CLOGF((ResidencySet.get() == nullptr), LogMetal, Fatal, "Failed to create residency set:\n\n %ls\n\n", Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("Unknown error"));
 	
 	CommandQueue = Device.GetDevice()->newMTL4CommandQueue();
 	CommandQueue->addResidencySet(ResidencySet.get());

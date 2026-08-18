@@ -3230,7 +3230,7 @@ bool FExecutionManager::Execute(float DT)
 		if (bBulkDrain)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Execute::BulkDrainFallback);
-			UE_LOG(LogExecutionManager, Verbose, TEXT("Execute: bulk-drain fallback (%d pending inserts, %d pending unregisters, %d live nodes)"),
+			UE_LOGF(LogExecutionManager, Verbose, "Execute: bulk-drain fallback (%d pending inserts, %d pending unregisters, %d live nodes)",
 				NumPendingInsertOps, NumPendingUnregisterOps, NumLiveNodes);
 			for (TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
 			{
@@ -3523,7 +3523,7 @@ void FExecutionManager::DumpGraphs()
 	FArchive* GraphFile = IFileManager::Get().CreateFileWriter(TEXT("ExecutionGraph.dot"));
 	if (!GraphFile)
 	{
-		UE_LOG(LogExecutionManager, Warning, TEXT("DumpGraphs: failed to open ExecutionGraph.dot for writing"));
+		UE_LOGF(LogExecutionManager, Warning, "DumpGraphs: failed to open ExecutionGraph.dot for writing");
 		return;
 	}
 
@@ -3623,7 +3623,7 @@ void FExecutionManager::DumpState()
 	FArchive* StateFile = IFileManager::Get().CreateFileWriter(TEXT("ExecutionState.dot"));
 	if (!StateFile)
 	{
-		UE_LOG(LogExecutionManager, Warning, TEXT("DumpState: failed to open ExecutionState.dot for writing"));
+		UE_LOGF(LogExecutionManager, Warning, "DumpState: failed to open ExecutionState.dot for writing");
 		return;
 	}
 

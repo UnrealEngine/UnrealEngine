@@ -101,7 +101,7 @@ namespace IPropertyReflection
 		}
 
 		// We failed to resolve the plugin this type belongs to
-		UE_LOG(LogVerseAssets, Warning, TEXT("FVerseTypeReference: Failed to find plugin for type asset path '%s'"), *AssetPath.ToString());
+		UE_LOGF(LogVerseAssets, Warning, "FVerseTypeReference: Failed to find plugin for type asset path '%ls'", *AssetPath.ToString());
 	}
 
 	void InstancedReflection::AddRequiredDependencies(const FPropertyGeneratorOutput& VerseProperties, FInstancedAssetReflectionOutput& Output) const

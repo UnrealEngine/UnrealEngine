@@ -276,7 +276,7 @@ void FSimulationExecution::ThreadWorker_SimulationThread()
 			}
 			case ECommand::ResumeCondition:
 			{
-				UE_LOG(LogStateTree, Verbose, TEXT("Dropped command: ResumeCondition."));
+				UE_LOGF(LogStateTree, Verbose, "Dropped command: ResumeCondition.");
 				break;
 			}
 			case ECommand::Stop:

@@ -199,7 +199,7 @@ namespace verse
 		entity* TargetEntity = HitComponent->GetEntity();
 		if (TargetEntity == nullptr)
 		{
-			UE_LOG(LogVerseCollision, Verbose, TEXT("Hit target '%s' has no entity yet"), *HitComponent->GetName());
+			UE_LOGF(LogVerseCollision, Verbose, "Hit target '%ls' has no entity yet", *HitComponent->GetName());
 			return false;
 		}
 
@@ -365,7 +365,7 @@ namespace verse
 			|| (TargetMeshHitData.HitMeshComponent.IsSet() && !IsValid(TargetMeshHitData.HitMeshComponent.GetValue().Get()))
 			|| (TargetMeshHitData.HitMeshPart.IsSet() && !IsValid(TargetMeshHitData.HitMeshPart.GetValue().Get())))
 		{
-			UE_LOG(LogVerseCollision, Verbose, TEXT("Dropping collision exit: the recorded target is gone"));
+			UE_LOGF(LogVerseCollision, Verbose, "Dropping collision exit: the recorded target is gone");
 			return {};
 		}
 
@@ -375,7 +375,7 @@ namespace verse
 		{
 			// FromFCollidingData drops the enter for a source with no entity, so emitting the exit would
 			// leave an exit with no matching enter.
-			UE_LOG(LogVerseCollision, Verbose, TEXT("Dropping collision exit: the source has no entity"));
+			UE_LOGF(LogVerseCollision, Verbose, "Dropping collision exit: the source has no entity");
 			return {};
 		}
 

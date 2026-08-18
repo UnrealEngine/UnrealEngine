@@ -27,7 +27,7 @@ The main unit test suite for all physics modules is present in the HeadlessChaos
 ## Deviations
 
 - `UnsafeTypeCastWarningLevel = Error` in `ChaosCore.Build.cs`, stricter than the engine default. Reason: narrowing casts in precision-sensitive math silently corrupt simulation values.
-- `CHAOS_CHECK` / `CHAOS_ENSURE` / `CHAOS_LOG` (`ChaosCheck.h`) wrap `check`/`ensure`/`UE_LOG` behind `CHAOS_CHECKED` (target `bUseChaosChecked`, off by default) instead of calling them directly. Reason: physics assertions must be toggleable independently of the engine's global `DO_CHECK` and strippable from hot simulation code; the non-checked forms still evaluate their condition, so side effects are preserved.
+- `CHAOS_CHECK` / `CHAOS_ENSURE` / `CHAOS_LOGF` (`ChaosCheck.h`) wrap `check`/`ensure`/`UE_LOGF` behind `CHAOS_CHECKED` (target `bUseChaosChecked`, off by default) instead of calling them directly. Reason: physics assertions must be toggleable independently of the engine's global `DO_CHECK` and strippable from hot simulation code; the non-checked forms still evaluate their condition, so side effects are preserved.
 
 ## Performance Expectations
 

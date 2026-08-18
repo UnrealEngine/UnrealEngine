@@ -248,7 +248,7 @@ void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterCompo
 						"For performance reason, prefer binding a single Clothing Data to multiple LOD sections instead."));
 					NotificationInfo.ExpireDuration = 10.f;
 					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-					UE_LOG(LogChaosDeformableSKMClothing, Warning, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+					UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *NotificationInfo.Text.Get().ToString());
 					break;
 				}
 			}
@@ -386,7 +386,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 		{
 			if (bIsInsideThisMeshBuild)
 			{
-				UE_LOG(LogChaosDeformableSKMClothing, Warning, TEXT("%s"), *Text.ToString());
+				UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *Text.ToString());
 			}
 			else
 			{

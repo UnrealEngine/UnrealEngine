@@ -332,8 +332,8 @@ bool UCompositeDepthMeshComponent::GenerateGridMesh()
 			UE::Geometry::FDynamicMesh3 GridMesh;
 			if (!BuildGridMesh(GridResolution, GridMesh))
 			{
-				UE_LOG(LogComposite, Warning,
-					TEXT("Depth grid resolution %dx%d needs %lld vertices, over the %lld the editor can build. Lower GridResolution."),
+				UE_LOGF(LogComposite, Warning,
+					"Depth grid resolution %dx%d needs %lld vertices, over the %lld the editor can build. Lower GridResolution.",
 					GridResolution.X, GridResolution.Y, GetTotalVertexCount(GridResolution), MaxNumVertices);
 
 				return false;
@@ -346,7 +346,7 @@ bool UCompositeDepthMeshComponent::GenerateGridMesh()
 	if (!IsValid(NewStaticMesh))
 	{
 		// Keep whatever is assigned rather than clearing it, so a failure is recoverable.
-		UE_LOG(LogComposite, Warning, TEXT("Failed to obtain a depth grid mesh for resolution %dx%d"),
+		UE_LOGF(LogComposite, Warning, "Failed to obtain a depth grid mesh for resolution %dx%d",
 			GridResolution.X, GridResolution.Y);
 
 		return false;

@@ -1732,7 +1732,7 @@ void FShaderRuntimeMaterializerDXIL::Commit(FShaderRuntimeCanonicalTable* Opaque
 
 void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCanonicalTable* OpaqueTable)
 {
-	UE_LOG(LogShaderRuntime, Display, TEXT("Building canonical dematerialization tree"));
+	UE_LOGF(LogShaderRuntime, Display, "Building canonical dematerialization tree");
 	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
 
 	// Build helper

@@ -97,9 +97,9 @@ namespace UE::Subsonic::Editor
 		}
 		else
 		{
-			UE_LOG(LogSubsonic, Warning,
-				TEXT("Subsonic preview scene is sharing audio device %u. Audition will be heard through the same device ")
-				TEXT("as other editor audio, and will neither be reset after PIE nor silenced on focus loss."),
+			UE_LOGF(LogSubsonic, Warning,
+				"Subsonic preview scene is sharing audio device %u. Audition will be heard through the same device "
+				"as other editor audio, and will neither be reset after PIE nor silenced on focus loss.",
 				AudioDevice.GetDeviceID());
 		}
 

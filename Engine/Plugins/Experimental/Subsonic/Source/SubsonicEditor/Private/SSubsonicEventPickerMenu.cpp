@@ -509,7 +509,7 @@ namespace UE::Subsonic::Editor
 		{
 			if (!bLoggedNodeBudget)
 			{
-				UE_LOG(LogSubsonic, Warning, TEXT("Subsonic event picker exceeded its node budget; some deeply nested inherited collections were omitted from the Copy Event tree."));
+				UE_LOGF(LogSubsonic, Warning, "Subsonic event picker exceeded its node budget; some deeply nested inherited collections were omitted from the Copy Event tree.");
 				bLoggedNodeBudget = true;
 			}
 			return nullptr;

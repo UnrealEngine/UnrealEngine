@@ -34,8 +34,8 @@ namespace
 		FVersePathAssetPathMap Exports;
 		if (Runtime.GetAssetPackageExports(VersePackageName, Exports) && Exports.Num() > 0)
 		{
-			UE_LOG(LogVerseAssetGraphDebug, Display,
-				TEXT("[DumpVerseAssetGraph] %s: %d verse definition(s):"), *VersePackageName.ToString(), Exports.Num());
+			UE_LOGF(LogVerseAssetGraphDebug, Display,
+				"[DumpVerseAssetGraph] %ls: %d verse definition(s):", *VersePackageName.ToString(), Exports.Num());
 			for (const TPair<uLang::CUTF8String, TSet<FName>>& Pair : Exports)
 			{
 				FString AssetsStr;
@@ -44,7 +44,7 @@ namespace
 					AssetsStr += (AssetsStr.IsEmpty() ? TEXT("") : TEXT(", "));
 					AssetsStr += Asset.ToString();
 				}
-				UE_LOG(LogVerseAssetGraphDebug, Display, TEXT("    %s -> {%s}"),
+				UE_LOGF(LogVerseAssetGraphDebug, Display, "    %ls -> {%ls}",
 					*FULangConversionUtils::ULangStrToFString(Pair.Key), *AssetsStr);
 
 				// Also show this definition's DIRECT (single-hop) assets + definition edges,
@@ -65,14 +65,14 @@ namespace
 						EdgesStr += (EdgesStr.IsEmpty() ? TEXT("") : TEXT(", "));
 						EdgesStr += FString::Printf(TEXT("%s:%s"), *Edge.Key.ToString(), *FULangConversionUtils::ULangStrToFString(Edge.Value));
 					}
-					UE_LOG(LogVerseAssetGraphDebug, Display, TEXT("        direct {%s} edges -> [%s]"), *DirectStr, *EdgesStr);
+					UE_LOGF(LogVerseAssetGraphDebug, Display, "        direct {%ls} edges -> [%ls]", *DirectStr, *EdgesStr);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogVerseAssetGraphDebug, Display,
-				TEXT("[DumpVerseAssetGraph] %s: no per-definition asset exports (package not compiled, or it references no assets)."),
+			UE_LOGF(LogVerseAssetGraphDebug, Display,
+				"[DumpVerseAssetGraph] %ls: no per-definition asset exports (package not compiled, or it references no assets).",
 				*VersePackageName.ToString());
 		}
 	}
@@ -91,8 +91,8 @@ namespace
 			TArray<FName> PackageNames;
 			Runtime.GetAllCompiledPackageNames(PackageNames);
 			PackageNames.Sort(FNameLexicalLess());
-			UE_LOG(LogVerseAssetGraphDebug, Display,
-				TEXT("[DumpVerseAssetGraph] %d compiled package(s). Pass a package name to narrow, + an asset package for reverse refs."),
+			UE_LOGF(LogVerseAssetGraphDebug, Display,
+				"[DumpVerseAssetGraph] %d compiled package(s). Pass a package name to narrow, + an asset package for reverse refs.",
 				PackageNames.Num());
 			for (const FName PackageName : PackageNames)
 			{
@@ -111,18 +111,18 @@ namespace
 			TArray<TPair<FName, uLang::CUTF8String>> Referencers;
 			if (Runtime.GetVersePathsReferencingAsset(AssetPackageName, /*MaxDepth*/ -1, Referencers))
 			{
-				UE_LOG(LogVerseAssetGraphDebug, Display,
-					TEXT("[DumpVerseAssetGraph] %d verse definition(s) reference %s:"), Referencers.Num(), *AssetPackageName.ToString());
+				UE_LOGF(LogVerseAssetGraphDebug, Display,
+					"[DumpVerseAssetGraph] %d verse definition(s) reference %ls:", Referencers.Num(), *AssetPackageName.ToString());
 				for (const TPair<FName, uLang::CUTF8String>& Ref : Referencers)
 				{
-					UE_LOG(LogVerseAssetGraphDebug, Display, TEXT("    %s : %s"),
+					UE_LOGF(LogVerseAssetGraphDebug, Display, "    %ls : %ls",
 						*Ref.Key.ToString(), *FULangConversionUtils::ULangStrToFString(Ref.Value));
 				}
 			}
 			else
 			{
-				UE_LOG(LogVerseAssetGraphDebug, Display,
-					TEXT("[DumpVerseAssetGraph] no verse definitions reference %s."), *AssetPackageName.ToString());
+				UE_LOGF(LogVerseAssetGraphDebug, Display,
+					"[DumpVerseAssetGraph] no verse definitions reference %ls.", *AssetPackageName.ToString());
 			}
 		}
 	}
@@ -172,13 +172,13 @@ namespace
 				if (GraphOnly.Num() > 0)
 				{
 					++Divergent;
-					UE_LOG(LogVerseAssetGraphDebug, Warning,
-						TEXT("[VerifyVerseAssetGraph] DIVERGENT %s : %s -- DAG INVENTED a dep: graph=%d AssetExports=%d (extra-in-graph=%d, flatten-only=%d)"),
+					UE_LOGF(LogVerseAssetGraphDebug, Warning,
+						"[VerifyVerseAssetGraph] DIVERGENT %ls : %ls -- DAG INVENTED a dep: graph=%d AssetExports=%d (extra-in-graph=%d, flatten-only=%d)",
 						*PackageName.ToString(), *FULangConversionUtils::ULangStrToFString(Pair.Key),
 						GraphClosure.Num(), Pair.Value.Num(), GraphOnly.Num(), FlattenOnly.Num());
 					for (const FName Asset : GraphOnly)
 					{
-						UE_LOG(LogVerseAssetGraphDebug, Warning, TEXT("        extra-in-graph: %s"), *Asset.ToString());
+						UE_LOGF(LogVerseAssetGraphDebug, Warning, "        extra-in-graph: %ls", *Asset.ToString());
 					}
 				}
 				else if (FlattenOnly.Num() == 0)
@@ -193,21 +193,21 @@ namespace
 					{
 						++TighterNoNode;
 					}
-					UE_LOG(LogVerseAssetGraphDebug, Display,
-						TEXT("[VerifyVerseAssetGraph] TIGHTER %s : %s -- graph=%d AssetExports=%d; flatten over-reports %d asset(s)%s:"),
+					UE_LOGF(LogVerseAssetGraphDebug, Display,
+						"[VerifyVerseAssetGraph] TIGHTER %ls : %ls -- graph=%d AssetExports=%d; flatten over-reports %d asset(s)%ls:",
 						*PackageName.ToString(), *FULangConversionUtils::ULangStrToFString(Pair.Key),
 						GraphClosure.Num(), Pair.Value.Num(), FlattenOnly.Num(),
 						bHasNode ? TEXT("") : TEXT(" [no graph node]"));
 					for (const FName Asset : FlattenOnly)
 					{
-						UE_LOG(LogVerseAssetGraphDebug, Display, TEXT("        flatten-only: %s"), *Asset.ToString());
+						UE_LOGF(LogVerseAssetGraphDebug, Display, "        flatten-only: %ls", *Asset.ToString());
 					}
 				}
 			}
 		}
 
-		UE_LOG(LogVerseAssetGraphDebug, Display,
-			TEXT("[VerifyVerseAssetGraph] %d definition(s): %d MATCH, %d TIGHTER (DAG more precise; flatten over-reports; %d of these had no graph node), %d DIVERGENT (DAG invented a dep). DAG %s a subset of AssetExports."),
+		UE_LOGF(LogVerseAssetGraphDebug, Display,
+			"[VerifyVerseAssetGraph] %d definition(s): %d MATCH, %d TIGHTER (DAG more precise; flatten over-reports; %d of these had no graph node), %d DIVERGENT (DAG invented a dep). DAG %ls a subset of AssetExports.",
 			TotalDefs, Match, Tighter, TighterNoNode, Divergent,
 			(Divergent == 0) ? TEXT("IS") : TEXT("is NOT"));
 	}

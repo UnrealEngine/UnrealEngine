@@ -12,7 +12,7 @@ namespace AudioTest
 		// Mismatched lengths cannot be equal: report it and fail the comparison rather than crashing the test run.
 		if (BufferA.Num() != BufferB.Num())
 		{
-			UE_LOG(LogAudioTestHelper, Warning, TEXT("BuffersAreNearlyEqual: buffer sizes differ (%d vs %d), treating as not equal."), BufferA.Num(), BufferB.Num());
+			UE_LOGF(LogAudioTestHelper, Warning, "BuffersAreNearlyEqual: buffer sizes differ (%d vs %d), treating as not equal.", BufferA.Num(), BufferB.Num());
 			return false;
 		}
 

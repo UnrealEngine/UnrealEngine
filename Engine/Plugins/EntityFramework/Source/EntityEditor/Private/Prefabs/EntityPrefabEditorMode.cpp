@@ -588,8 +588,8 @@ bool UEntityPrefabEditorMode::PushPrefabScope()
 
 	if (PrefabEntry.VersePath.IsEmpty())
 	{
-		UE_LOG(LogEntityPrefabEditorMode, Warning,
-			TEXT("Prefab being edited in place has no Verse path, so its contents will not be access checked. Build Verse and reopen it."));
+		UE_LOGF(LogEntityPrefabEditorMode, Warning,
+			"Prefab being edited in place has no Verse path, so its contents will not be access checked. Build Verse and reopen it.");
 	}
 
 	// The archetype of the prefab being edited roots this scope: everything at or under it resolves here rather than to the enclosing scope.
@@ -607,8 +607,8 @@ bool UEntityPrefabEditorMode::PushPrefabScope()
 
 	if (!PrefabEntry.RootRow.IsValid())
 	{
-		UE_LOG(LogEntityPrefabEditorMode, Warning,
-			TEXT("Prefab archetype has no data storage row, so edits inside it will be gated by the enclosing scope instead of the prefab."));
+		UE_LOGF(LogEntityPrefabEditorMode, Warning,
+			"Prefab archetype has no data storage row, so edits inside it will be gated by the enclosing scope instead of the prefab.");
 	}
 
 	ScopeStack.Stack.Add(MoveTemp(PrefabEntry));
@@ -862,8 +862,8 @@ void UEntityPrefabEditorMode::StepOut()
 	if (!PopPrefabScope())
 	{
 		// Unexpected: either the stack is unreachable or something else already removed the entry
-		UE_LOG(LogEntityPrefabEditorMode, Warning,
-			TEXT("Stepped out of the prefab on '%s' without removing its editing scope; access checks will keep resolving against it."),
+		UE_LOGF(LogEntityPrefabEditorMode, Warning,
+			"Stepped out of the prefab on '%ls' without removing its editing scope; access checks will keep resolving against it.",
 			*Instance->GetName());
 	}
 
@@ -1020,8 +1020,8 @@ bool UEntityPrefabEditorMode::StepIntoInternal(TNotNull<verse::entity*> Instance
 	// A failed push is not fatal to the step-in, but it leaves access gating resolving against the level rather than the prefab.
 	if (!PushPrefabScope())
 	{
-		UE_LOG(LogEntityPrefabEditorMode, Warning,
-			TEXT("Stepped into '%s' without publishing its editing scope; access checks will resolve against the enclosing level."),
+		UE_LOGF(LogEntityPrefabEditorMode, Warning,
+			"Stepped into '%ls' without publishing its editing scope; access checks will resolve against the enclosing level.",
 			*Archetype->GetName());
 	}
 

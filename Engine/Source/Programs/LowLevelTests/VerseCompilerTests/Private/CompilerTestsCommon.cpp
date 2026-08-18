@@ -61,7 +61,7 @@ namespace Private
 		uLang::CUTF8String Message(Format, Args);
 		va_end(Args);
 
-		UE_LOG(LogVerseMatcher, Error, TEXT("%s"), UTF8_TO_TCHAR(*Message));
+		UE_LOGF(LogVerseMatcher, Error, "%ls", UTF8_TO_TCHAR(*Message));
 
 		return (Severity == uLang::EAssertSeverity::Fatal || FPlatformMisc::IsDebuggerPresent())
 			? uLang::EErrorAction::Break
@@ -161,7 +161,7 @@ uLang::SBuildResults CMatcherBaseTest::BuildPackagesHelper(const uLang::TArray<S
 	{
 		for (auto G : Diagnostics->GetGlitches())
 		{
-			UE_LOG(LogVerseMatcher, Error, TEXT("%hs"), G->AsFormattedString().AsCString());
+			UE_LOGF(LogVerseMatcher, Error, "%hs", G->AsFormattedString().AsCString());
 		}
 	}
 	if (OutDiagnostics != nullptr)
@@ -187,7 +187,7 @@ uLang::SBuildResults CMatcherBaseTest::ParseVerseFilesHelper(const uLang::TArray
 		if (!FFileHelper::LoadFileToString(FileContent, *FilePath))
 		{
 			// Failure: File could not be read
-			UE_LOG(LogTemp, Error, TEXT("Failed to read file at: %s"), *FilePath);
+			UE_LOGF(LogTemp, Error, "Failed to read file at: %ls", *FilePath);
 			return {._IOErrorsFound = true};
 		}
 		SnippetMapping.Emplace(SnippetFileName, FULangConversionUtils::FStringToULangStr(FileContent));

@@ -67,7 +67,7 @@ namespace UE::MovieScene::Tests
 
 		if (TestWorld == nullptr)
 		{
-			UE_LOG(LogAudioModulation, Error, TEXT("Test world failed to create"));
+			UE_LOGF(LogAudioModulation, Error, "Test world failed to create");
 			return nullptr;
 		}
 		 
@@ -85,14 +85,14 @@ namespace UE::MovieScene::Tests
 		USoundModulationParameterVolume* Param = NewObject<USoundModulationParameterVolume>(GetTransientPackage(), NAME_None, RF_Transient);
 		if (Param == nullptr)
 		{
-			UE_LOG(LogAudioModulation, Error, TEXT("Modulation parameter failed to create"));
+			UE_LOGF(LogAudioModulation, Error, "Modulation parameter failed to create");
 			return nullptr;
 		}
 
 		USoundControlBus* ControlBus = NewObject<USoundControlBus>(Sequence, NAME_None, RF_Transient);
 		if (ControlBus == nullptr)
 		{
-			UE_LOG(LogAudioModulation, Error, TEXT("Control Bus failed to create"));
+			UE_LOGF(LogAudioModulation, Error, "Control Bus failed to create");
 			return nullptr;
 		}
 
@@ -106,14 +106,14 @@ namespace UE::MovieScene::Tests
 		USoundModulationParameterFrequency* Param = NewObject<USoundModulationParameterFrequency>(GetTransientPackage(), NAME_None, RF_Transient);
 		if (Param == nullptr)
 		{
-			UE_LOG(LogAudioModulation, Error, TEXT("Parameter failed to create"));
+			UE_LOGF(LogAudioModulation, Error, "Parameter failed to create");
 			return nullptr;
 		}
 
 		USoundControlBus* ControlBus = NewObject<USoundControlBus>(Sequence, NAME_None, RF_Transient);
 		if (ControlBus == nullptr)
 		{
-			UE_LOG(LogAudioModulation, Error, TEXT("Control bus failed to create"));
+			UE_LOGF(LogAudioModulation, Error, "Control bus failed to create");
 			return nullptr;
 		}
 
@@ -127,7 +127,7 @@ namespace UE::MovieScene::Tests
 		USoundControlBusMix* ControlBusMix = NewObject<USoundControlBusMix>(Sequence, NAME_None, RF_Transient);
 		if (ControlBusMix == nullptr)
 		{
-			UE_LOG(LogAudioModulation, Error, TEXT("Control bus mix failed to create"));
+			UE_LOGF(LogAudioModulation, Error, "Control bus mix failed to create");
 			return nullptr;
 		}
 

@@ -128,7 +128,7 @@ namespace UE::InputReplay::Private
 		{
 			if (!FInputReplayService::IsAvailable())
 			{
-				UE_LOG(LogInputReplay, Warning, TEXT("Input replay is unavailable in this process."));
+				UE_LOGF(LogInputReplay, Warning, "Input replay is unavailable in this process.");
 				return;
 			}
 			FInputReplayStartOptions Options;
@@ -138,7 +138,7 @@ namespace UE::InputReplay::Private
 
 			FString Message;
 			const bool bOk = FInputReplayService::Get().StartRecording(FileName, Message, Options);
-			UE_LOG(LogInputReplay, Log, TEXT("Record.Start: %s%s"), bOk ? TEXT("") : TEXT("FAILED - "), *Message);
+			UE_LOGF(LogInputReplay, Log, "Record.Start: %ls%ls", bOk ? TEXT("") : TEXT("FAILED - "), *Message);
 		}));
 
 	static FAutoConsoleCommand CmdRecordStop(
@@ -152,7 +152,7 @@ namespace UE::InputReplay::Private
 			}
 			FString Message;
 			const bool bOk = FInputReplayService::Get().StopRecording(Message);
-			UE_LOG(LogInputReplay, Log, TEXT("Record.Stop: %s"), *Message);
+			UE_LOGF(LogInputReplay, Log, "Record.Stop: %ls", *Message);
 		}));
 
 	static FAutoConsoleCommand CmdPlay(
@@ -165,7 +165,7 @@ namespace UE::InputReplay::Private
 		{
 			if (!FInputReplayService::IsAvailable())
 			{
-				UE_LOG(LogInputReplay, Warning, TEXT("Input replay is unavailable in this process."));
+				UE_LOGF(LogInputReplay, Warning, "Input replay is unavailable in this process.");
 				return;
 			}
 			FInputReplayStartOptions Options;
@@ -173,13 +173,13 @@ namespace UE::InputReplay::Private
 			const FString FileName = ParseStartArgs(Args, Options);
 			if (FileName.IsEmpty())
 			{
-				UE_LOG(LogInputReplay, Warning, TEXT("Usage: Input.Replay.Play <file> [Delay=seconds]"));
+				UE_LOGF(LogInputReplay, Warning, "Usage: Input.Replay.Play <file> [Delay=seconds]");
 				return;
 			}
 
 			FString Message;
 			const bool bOk = FInputReplayService::Get().StartPlayback(FileName, Message, Options);
-			UE_LOG(LogInputReplay, Log, TEXT("Play: %s%s"), bOk ? TEXT("") : TEXT("FAILED - "), *Message);
+			UE_LOGF(LogInputReplay, Log, "Play: %ls%ls", bOk ? TEXT("") : TEXT("FAILED - "), *Message);
 		}));
 
 	static FAutoConsoleCommand CmdStop(
@@ -193,7 +193,7 @@ namespace UE::InputReplay::Private
 			}
 			FString Message;
 			FInputReplayService::Get().StopPlayback(Message);
-			UE_LOG(LogInputReplay, Log, TEXT("Stop: %s"), *Message);
+			UE_LOGF(LogInputReplay, Log, "Stop: %ls", *Message);
 		}));
 
 	static FAutoConsoleCommand CmdOpenFolder(
@@ -207,7 +207,7 @@ namespace UE::InputReplay::Private
 			IFileManager::Get().MakeDirectory(*Folder, /*Tree*/ true);
 			FPlatformProcess::ExploreFolder(*Folder);
 #else
-			UE_LOG(LogInputReplay, Warning, TEXT("Input.Replay.OpenFolder is only supported on desktop platforms."));
+			UE_LOGF(LogInputReplay, Warning, "Input.Replay.OpenFolder is only supported on desktop platforms.");
 #endif
 		}));
 
@@ -218,22 +218,22 @@ namespace UE::InputReplay::Private
 		{
 			if (!FInputReplayService::IsAvailable())
 			{
-				UE_LOG(LogInputReplay, Log, TEXT("Status: unavailable in this process."));
+				UE_LOGF(LogInputReplay, Log, "Status: unavailable in this process.");
 				return;
 			}
 			const FInputReplayStatus Status = FInputReplayService::Get().GetStatus();
 			switch (Status.State)
 			{
 			case FInputReplayStatus::EState::Recording:
-				UE_LOG(LogInputReplay, Log, TEXT("Status: RECORDING '%s' - %d events, %.1fs, %s source."),
+				UE_LOGF(LogInputReplay, Log, "Status: RECORDING '%ls' - %d events, %.1fs, %ls source.",
 					*Status.File, Status.EventCount, Status.ElapsedSeconds, Status.bPipelineSource ? TEXT("input-thread pipeline") : TEXT("direct handler"));
 				break;
 			case FInputReplayStatus::EState::Playing:
-				UE_LOG(LogInputReplay, Log, TEXT("Status: PLAYING '%s' - %d/%d events, %.1fs."),
+				UE_LOGF(LogInputReplay, Log, "Status: PLAYING '%ls' - %d/%d events, %.1fs.",
 					*Status.File, Status.EventsDispatched, Status.EventCount, Status.ElapsedSeconds);
 				break;
 			default:
-				UE_LOG(LogInputReplay, Log, TEXT("Status: idle."));
+				UE_LOGF(LogInputReplay, Log, "Status: idle.");
 				break;
 			}
 		}));
@@ -322,7 +322,7 @@ void FInputReplayService::Tick()
 		const float Duration = ActiveRecordingDurationSeconds;
 		FString Message;
 		StopRecording(Message);
-		UE_LOG(LogInputReplay, Log, TEXT("Recording auto-stopped after %.1fs: %s"), Duration, *Message);
+		UE_LOGF(LogInputReplay, Log, "Recording auto-stopped after %.1fs: %ls", Duration, *Message);
 	}
 
 	UpdateCountdownOverlay();
@@ -380,7 +380,7 @@ void FInputReplayService::TickPendingAction()
 		}
 	}
 
-	UE_LOG(LogInputReplay, Log, TEXT("Delayed %s start: %s%s"),
+	UE_LOGF(LogInputReplay, Log, "Delayed %ls start: %ls%ls",
 		Action == EPendingReplayAction::Record ? TEXT("recording") : TEXT("playback"),
 		bOk ? TEXT("") : TEXT("FAILED - "), *Message);
 
@@ -571,7 +571,7 @@ bool FInputReplayService::SaveUploadedRecording(const FString& BaseName, const T
 		return false;
 	}
 
-	UE_LOG(LogInputReplay, Log, TEXT("Cached uploaded recording (%d bytes) to '%s'."), Bytes.Num(), *OutPath);
+	UE_LOGF(LogInputReplay, Log, "Cached uploaded recording (%d bytes) to '%ls'.", Bytes.Num(), *OutPath);
 	return true;
 }
 
@@ -1016,7 +1016,7 @@ void FInputReplayService::ApplyConsumeRealInput()
 {
 	if (FInputThread::IsRunning())
 	{
-		UE_LOG(LogInputReplay, Warning, TEXT("Input.Replay.ConsumeRealInputDuringPlayback is not supported while the input thread is running (consumers cannot swallow events); real input will mix into the playback."));
+		UE_LOGF(LogInputReplay, Warning, "Input.Replay.ConsumeRealInputDuringPlayback is not supported while the input thread is running (consumers cannot swallow events); real input will mix into the playback.");
 		return;
 	}
 
@@ -1065,7 +1065,7 @@ void FInputReplayService::ClearConsumeRealInput()
 			else
 			{
 				ConsumeOnlyWrapper->SetConsumeRealInput(false);
-				UE_LOG(LogInputReplay, Warning, TEXT("Message handler chain changed during exclusive playback; leaving detached pass-through wrapper in place."));
+				UE_LOGF(LogInputReplay, Warning, "Message handler chain changed during exclusive playback; leaving detached pass-through wrapper in place.");
 			}
 		}
 		ConsumeOnlyWrapper.Reset();

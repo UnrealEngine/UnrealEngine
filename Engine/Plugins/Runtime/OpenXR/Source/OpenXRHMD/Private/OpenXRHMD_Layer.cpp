@@ -91,7 +91,7 @@ TArray<FXrCompositionLayerUnion> FOpenXRLayer::CreateOpenXRLayer(FTransform InvT
 			// Warn about multiple plugins attempting to provide custom layers
 			else
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Extension plugin %s tried to provide custom layers via OnCreateCompositionLayer, but we are already using custom layers provided by extension plugin %s."), 
+				UE_LOGF(LogHMD, Warning, "Extension plugin %ls tried to provide custom layers via OnCreateCompositionLayer, but we are already using custom layers provided by extension plugin %ls.", 
 					*Plugin->GetDisplayName(),
 					*CustomLayersPluginName);
 			}

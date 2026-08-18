@@ -392,7 +392,7 @@ static void DrawDebugFrustums(UCanvas* Canvas, APlayerController* PlayerControll
 	FVector HmdPosition;
 	if (!XRSystem.GetCurrentPose(IXRTrackingSystem::HMDDeviceId, HmdOrientation, HmdPosition))
 	{
-		UE_LOG(LogHeadMountedDisplayCommand, Warning, TEXT("Unable to draw XR frustums. The HMD pose is unavailable."));
+		UE_LOGF(LogHeadMountedDisplayCommand, Warning, "Unable to draw XR frustums. The HMD pose is unavailable.");
 		return;
 	}
 
@@ -414,7 +414,7 @@ static void DrawDebugFrustums(UCanvas* Canvas, APlayerController* PlayerControll
 		FVector ViewPosition;
 		if (!XRSystem.GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, ViewIndex, ViewOrientation, ViewPosition))
 		{
-			UE_LOG(LogHeadMountedDisplayCommand, Warning, TEXT("Unable to draw XR frustum. The eye pose for view %d is unavailable."), ViewIndex);
+			UE_LOGF(LogHeadMountedDisplayCommand, Warning, "Unable to draw XR frustum. The eye pose for view %d is unavailable.", ViewIndex);
 			return NullOpt;
 		}
 
@@ -433,7 +433,7 @@ static void DrawDebugFrustums(UCanvas* Canvas, APlayerController* PlayerControll
 
 		if (!UE::XRMath::GetTanBoundsFromProjectionMatrix(GEngine->StereoRenderingDevice->GetStereoProjectionMatrix(ViewIndex), Data.Bounds))
 		{
-			UE_LOG(LogHeadMountedDisplayCommand, Warning, TEXT("Unable to draw XR frustum. The projection matrix for view %d is invalid."), ViewIndex);
+			UE_LOGF(LogHeadMountedDisplayCommand, Warning, "Unable to draw XR frustum. The projection matrix for view %d is invalid.", ViewIndex);
 			return NullOpt;
 		}
 

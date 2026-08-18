@@ -74,7 +74,7 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 		}
 		else
 		{
-			UE_LOG(LogCatSchemaMigration, Error, TEXT("Could not resolve MetasoundExperimental plugin content dir; pass -ContentPath=<dir>."));
+			UE_LOGF(LogCatSchemaMigration, Error, "Could not resolve MetasoundExperimental plugin content dir; pass -ContentPath=<dir>.");
 			return 1;
 		}
 	}
@@ -94,17 +94,17 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 	const int32 TotalRead = Discrete.Num() + Soundfield.Num() + Composite.Num();
 	if (TotalRead == 0)
 	{
-		UE_LOG(LogCatSchemaMigration, Error, TEXT("No CAT schema .json found under [%s]. Nothing to migrate."), *ContentPath);
+		UE_LOGF(LogCatSchemaMigration, Error, "No CAT schema .json found under [%ls]. Nothing to migrate.", *ContentPath);
 		return 1;
 	}
-	UE_LOG(LogCatSchemaMigration, Display, TEXT("Read %d CAT schemas (%d discrete, %d soundfield, %d composite) from [%s]."),
+	UE_LOGF(LogCatSchemaMigration, Display, "Read %d CAT schemas (%d discrete, %d soundfield, %d composite) from [%ls].",
 		TotalRead, Discrete.Num(), Soundfield.Num(), Composite.Num(), *ContentPath);
 
 	// 2. Create the package + asset.
 	UPackage* Package = CreatePackage(*PackagePath);
 	if (!Package)
 	{
-		UE_LOG(LogCatSchemaMigration, Error, TEXT("Failed to create package [%s]."), *PackagePath);
+		UE_LOGF(LogCatSchemaMigration, Error, "Failed to create package [%ls].", *PackagePath);
 		return 1;
 	}
 
@@ -112,7 +112,7 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 	UCatChannelSchemaSet* Asset = NewObject<UCatChannelSchemaSet>(Package, AssetName, RF_Public | RF_Standalone);
 	if (!Asset)
 	{
-		UE_LOG(LogCatSchemaMigration, Error, TEXT("Failed to create UCatChannelSchemaSet [%s]."), *AssetName.ToString());
+		UE_LOGF(LogCatSchemaMigration, Error, "Failed to create UCatChannelSchemaSet [%ls].", *AssetName.ToString());
 		return 1;
 	}
 
@@ -146,10 +146,10 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 
 	if (!UPackage::SavePackage(Package, Asset, *Filename, SaveArgs))
 	{
-		UE_LOG(LogCatSchemaMigration, Error, TEXT("Failed to save package [%s]."), *Filename);
+		UE_LOGF(LogCatSchemaMigration, Error, "Failed to save package [%ls].", *Filename);
 		return 1;
 	}
 
-	UE_LOG(LogCatSchemaMigration, Display, TEXT("Saved CAT schema asset to [%s] (%d schemas)."), *Filename, TotalRead);
+	UE_LOGF(LogCatSchemaMigration, Display, "Saved CAT schema asset to [%ls] (%d schemas).", *Filename, TotalRead);
 	return 0;
 }

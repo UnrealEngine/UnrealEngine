@@ -45,7 +45,7 @@ namespace CascadeConv
 		}
 		else
 		{
-			UE_LOG(LogScript, Error, TEXT("Failed to make path %ls"), *InPath);
+			UE_LOGF(LogScript, Error, "Failed to make path %ls", *InPath);
 		}
 		return Out;
 	}

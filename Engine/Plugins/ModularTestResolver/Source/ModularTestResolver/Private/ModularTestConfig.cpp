@@ -16,7 +16,7 @@ static bool ParseSingleEntry(const TSharedPtr<FJsonObject>& JsonObject, const FS
 {
 	if (!JsonObject.IsValid())
 	{
-		UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig[%d] must be an object"), *SourceLabel, EntryIndex);
+		UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig[%d] must be an object", *SourceLabel, EntryIndex);
 		return false;
 	}
 
@@ -29,7 +29,7 @@ static bool ParseSingleEntry(const TSharedPtr<FJsonObject>& JsonObject, const FS
 			continue;
 		}
 
-		UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig[%d] has unknown field \"%ls\" (allowed: TestPlugin, Suites, TagFilter, Then)"), *SourceLabel, EntryIndex, *Pair.Key);
+		UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig[%d] has unknown field \"%ls\" (allowed: TestPlugin, Suites, TagFilter, Then)", *SourceLabel, EntryIndex, *Pair.Key);
 		return false;
 	}
 
@@ -41,7 +41,7 @@ static bool ParseSingleEntry(const TSharedPtr<FJsonObject>& JsonObject, const FS
 
 	if (OutEntry.TestPlugin.IsEmpty())
 	{
-		UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig[%d] missing required field \"TestPlugin\""), *SourceLabel, EntryIndex);
+		UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig[%d] missing required field \"TestPlugin\"", *SourceLabel, EntryIndex);
 		return false;
 	}
 
@@ -64,7 +64,7 @@ static bool ParseSingleEntry(const TSharedPtr<FJsonObject>& JsonObject, const FS
 		FString TagFilterString;
 		if (!TagFilterValue->TryGetString(TagFilterString))
 		{
-			UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig[%d].TagFilter must be a string expression (e.g. \"[Smoke] AND NOT [Slow]\")"), *SourceLabel, EntryIndex);
+			UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig[%d].TagFilter must be a string expression (e.g. \"[Smoke] AND NOT [Slow]\")", *SourceLabel, EntryIndex);
 			return false;
 		}
 		OutEntry.TagFilter = MoveTemp(TagFilterString);
@@ -85,7 +85,7 @@ static bool ParseEntryAndThenForTest(const TSharedPtr<FJsonObject>& JsonObject, 
 
 	if (AncestorCompanions.Contains(Entry.TestPlugin))
 	{
-		UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig \"Then\" nesting forms a cycle on TestPlugin '%ls'."), *SourceLabel, *Entry.TestPlugin.ToString());
+		UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig \"Then\" nesting forms a cycle on TestPlugin '%ls'.", *SourceLabel, *Entry.TestPlugin.ToString());
 		return false;
 	}
 
@@ -93,7 +93,7 @@ static bool ParseEntryAndThenForTest(const TSharedPtr<FJsonObject>& JsonObject, 
 	{
 		if (Existing.TestPlugin == Entry.TestPlugin)
 		{
-			UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig duplicates TestPlugin '%ls' (including across \"Then\" nesting); runner lookup is keyed by TestPlugin, so each value must appear at most once."), *SourceLabel, *Entry.TestPlugin.ToString());
+			UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig duplicates TestPlugin '%ls' (including across \"Then\" nesting); runner lookup is keyed by TestPlugin, so each value must appear at most once.", *SourceLabel, *Entry.TestPlugin.ToString());
 			return false;
 		}
 	}
@@ -115,7 +115,7 @@ static bool ParseEntryAndThenForTest(const TSharedPtr<FJsonObject>& JsonObject, 
 		const TSharedPtr<FJsonObject>* ChildObject = nullptr;
 		if (!ChildValue.IsValid() || !ChildValue->TryGetObject(ChildObject) || !ChildObject || !(*ChildObject).IsValid())
 		{
-			UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig \"Then\" under '%ls' must contain only objects."), *SourceLabel, *ThisCompanion.ToString());
+			UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig \"Then\" under '%ls' must contain only objects.", *SourceLabel, *ThisCompanion.ToString());
 			return false;
 		}
 
@@ -163,7 +163,7 @@ bool FModularTestConfig::TryParseEntriesArray(const TArray<TSharedPtr<FJsonValue
 		const TSharedPtr<FJsonObject>* EntryObject = nullptr;
 		if (!Value.IsValid() || !Value->TryGetObject(EntryObject) || !EntryObject || !(*EntryObject).IsValid())
 		{
-			UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig[%d] must be an object"), *SourceLabel, OutConfig.Entries.Num());
+			UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig[%d] must be an object", *SourceLabel, OutConfig.Entries.Num());
 			OutConfig.Entries.Reset();
 			return false;
 		}
@@ -182,7 +182,7 @@ bool FModularTestConfig::TryParseTestConfigValue(const TSharedPtr<FJsonValue>& V
 {
 	if (!Value.IsValid())
 	{
-		UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig field is missing or null"), *SourceLabel);
+		UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig field is missing or null", *SourceLabel);
 		return false;
 	}
 
@@ -200,7 +200,7 @@ bool FModularTestConfig::TryParseTestConfigValue(const TSharedPtr<FJsonValue>& V
 		return TryParseEntriesArray(SyntheticArray, SourceLabel, OutConfig);
 	}
 
-	UE_LOG(LogModularTestConfig, Error, TEXT("%ls: TestConfig must be an object (single entry) or array (multiple entries)"), *SourceLabel);
+	UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig must be an object (single entry) or array (multiple entries)", *SourceLabel);
 	return false;
 }
 

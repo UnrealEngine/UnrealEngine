@@ -228,7 +228,7 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	{
 		if (!ManifestA->DecryptData(AvailableEncryptionSecrets))
 		{
-			UE_LOG(LogMergeManifests, Error, TEXT("Failed to decrypt manifest %s"), *ManifestFilePathA);
+			UE_LOGF(LogMergeManifests, Error, "Failed to decrypt manifest %ls", *ManifestFilePathA);
 			return false;
 		}
 	}
@@ -236,7 +236,7 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	{
 		if (!ManifestB->DecryptData(AvailableEncryptionSecrets))
 		{
-			UE_LOG(LogMergeManifests, Error, TEXT("Failed to decrypt manifest %s"), *ManifestFilePathB);
+			UE_LOGF(LogMergeManifests, Error, "Failed to decrypt manifest %ls", *ManifestFilePathB);
 			return false;
 		}
 	}

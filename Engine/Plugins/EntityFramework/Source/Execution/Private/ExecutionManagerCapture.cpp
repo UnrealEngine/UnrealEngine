@@ -196,7 +196,7 @@ void FExecutionCaptureRecorder::StartCapture(FExecutionManager& Manager, const F
 	Archive = IFileManager::Get().CreateFileWriter(*FilePath, 0);
 	if (!Archive)
 	{
-		UE_LOG(LogExecutionManager, Error, TEXT("ExecutionCapture: failed to open '%s' for writing"), *FilePath);
+		UE_LOGF(LogExecutionManager, Error, "ExecutionCapture: failed to open '%ls' for writing", *FilePath);
 		return;
 	}
 
@@ -595,7 +595,7 @@ bool FExecutionCapturePlayer::Load(const FString& FilePath)
 		TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionCapturePlayer::Load::ReadFile);
 		if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
 		{
-			UE_LOG(LogExecutionManager, Error, TEXT("ExecutionCapture: failed to read '%s'"), *FilePath);
+			UE_LOGF(LogExecutionManager, Error, "ExecutionCapture: failed to read '%ls'", *FilePath);
 			return false;
 		}
 	}
@@ -609,12 +609,12 @@ bool FExecutionCapturePlayer::Load(const FString& FilePath)
 
 	if (Magic != GCaptureFileMagic)
 	{
-		UE_LOG(LogExecutionManager, Error, TEXT("ExecutionCapture: bad magic in '%s'"), *FilePath);
+		UE_LOGF(LogExecutionManager, Error, "ExecutionCapture: bad magic in '%ls'", *FilePath);
 		return false;
 	}
 	if (Version != GCaptureFileVersion)
 	{
-		UE_LOG(LogExecutionManager, Error, TEXT("ExecutionCapture: version mismatch in '%s' (got %u, expected %u)"), *FilePath, Version, GCaptureFileVersion);
+		UE_LOGF(LogExecutionManager, Error, "ExecutionCapture: version mismatch in '%ls' (got %u, expected %u)", *FilePath, Version, GCaptureFileVersion);
 		return false;
 	}
 
@@ -763,8 +763,8 @@ void FExecutionCapturePlayer::DrainNodeBatch(uint32 CapturedId)
 			uint32& LateCount = LateDrainedBatchesPerNode.FindOrAdd(CapturedId);
 			if (LateCount++ == 0)
 			{
-				UE_LOG(LogExecutionManager, Warning,
-					TEXT("ExecutionCapture replay: %s draining missed window late (captured ExecSeq %u, now %u, %d event(s)); totals in the report"),
+				UE_LOGF(LogExecutionManager, Warning,
+					"ExecutionCapture replay: %ls draining missed window late (captured ExecSeq %u, now %u, %d event(s)); totals in the report",
 					*DescribeNode(CapturedId), Missed.ExecSeq, ExecSequenceNumber, Missed.Events.Num());
 			}
 			for (const FEventRecord& Ev : Missed.Events)
@@ -923,8 +923,8 @@ void FExecutionCapturePlayer::LogUnresolvedEvent(const TCHAR* EventName, uint32 
 	++NumUnresolvedEvents;
 	if (NumUnresolvedEvents <= MaxDivergenceLogLines)
 	{
-		UE_LOG(LogExecutionManager, Warning,
-			TEXT("ExecutionCapture replay: %s event dropped: %s not in connector map (registration lost to divergence, or node already released)"),
+		UE_LOGF(LogExecutionManager, Warning,
+			"ExecutionCapture replay: %ls event dropped: %ls not in connector map (registration lost to divergence, or node already released)",
 			EventName, *DescribeNode(NodeId));
 	}
 }
@@ -967,8 +967,8 @@ void FExecutionCapturePlayer::LogDivergenceReport() const
 			TotalLostEvents  += LostEvents;
 			if (++DetailLines <= MaxDivergenceLogLines)
 			{
-				UE_LOG(LogExecutionManager, Warning,
-					TEXT("ExecutionCapture replay: %s lost %d event(s) across %d unconsumed window(s), first at ExecSeq %u (consumed %d/%d windows)"),
+				UE_LOGF(LogExecutionManager, Warning,
+					"ExecutionCapture replay: %ls lost %d event(s) across %d unconsumed window(s), first at ExecSeq %u (consumed %d/%d windows)",
 					*DescribeNode(Pair.Key), LostEvents, LostWindows, FirstLostSeq, Consumed, Pair.Value.Num());
 			}
 		}
@@ -986,8 +986,8 @@ void FExecutionCapturePlayer::LogDivergenceReport() const
 			OutTotal += Pair.Value;
 			if (++Lines <= MaxDivergenceLogLines)
 			{
-				UE_LOG(LogExecutionManager, Warning,
-					TEXT("ExecutionCapture replay: %s %s x%u"),
+				UE_LOGF(LogExecutionManager, Warning,
+					"ExecutionCapture replay: %ls %ls x%u",
 					*DescribeNode(Pair.Key), What, Pair.Value);
 			}
 		}
@@ -1002,8 +1002,8 @@ void FExecutionCapturePlayer::LogDivergenceReport() const
 
 	if (NodesWithLostEvents || NumUnresolvedEvents || TotalSkipped || TotalLate || TotalExtra)
 	{
-		UE_LOG(LogExecutionManager, Warning,
-			TEXT("ExecutionCapture replay: DIVERGENCE SUMMARY: %u node(s) lost %u event(s) across %u unconsumed window(s); %u unresolved event(s) dropped; %u empty missed window(s) skipped (%d node(s)); %u late-drained window(s) (%d node(s)); %u extra run(s) (%d node(s))"),
+		UE_LOGF(LogExecutionManager, Warning,
+			"ExecutionCapture replay: DIVERGENCE SUMMARY: %u node(s) lost %u event(s) across %u unconsumed window(s); %u unresolved event(s) dropped; %u empty missed window(s) skipped (%d node(s)); %u late-drained window(s) (%d node(s)); %u extra run(s) (%d node(s))",
 			NodesWithLostEvents, TotalLostEvents, TotalLostWindows, NumUnresolvedEvents,
 			TotalSkipped, SkippedEmptyWindowsPerNode.Num(),
 			TotalLate, LateDrainedBatchesPerNode.Num(),
@@ -1011,8 +1011,8 @@ void FExecutionCapturePlayer::LogDivergenceReport() const
 	}
 	else
 	{
-		UE_LOG(LogExecutionManager, Log,
-			TEXT("ExecutionCapture replay: no divergence detected (all windows consumed at their captured seq, all events resolved)"));
+		UE_LOGF(LogExecutionManager, Log,
+			"ExecutionCapture replay: no divergence detected (all windows consumed at their captured seq, all events resolved)");
 	}
 }
 
@@ -1030,8 +1030,8 @@ void FExecutionCapturePlayer::AddConnectorMapping(FExecutionManager& Manager, ui
 		// consumed, typically a node that executed fewer times than in the capture). Release
 		// the stale node so the slot tracks the capture as closely as possible; replacing a live
 		// connector in the map would trip its still-connected destructor ensure.
-		UE_LOG(LogExecutionManager, Warning,
-			TEXT("ExecutionCapture replay: %s reused while still live; replay diverged (unconsumed Unregister); releasing stale node"), *DescribeNode(CapturedId));
+		UE_LOGF(LogExecutionManager, Warning,
+			"ExecutionCapture replay: %ls reused while still live; replay diverged (unconsumed Unregister); releasing stale node", *DescribeNode(CapturedId));
 		if (Existing->IsConnected())
 		{
 			Manager.Unregister(*Existing);
@@ -1278,23 +1278,23 @@ namespace
 		{
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogExecutionManager, Warning, TEXT("ExecutionCapture: usage: StartCapture <filename>"));
+				UE_LOGF(LogExecutionManager, Warning, "ExecutionCapture: usage: StartCapture <filename>");
 				return;
 			}
 			FExecutionManager* Manager = FExecutionManager::TryGet();
 			if (!Manager)
 			{
-				UE_LOG(LogExecutionManager, Warning, TEXT("ExecutionCapture: no active FExecutionManager"));
+				UE_LOGF(LogExecutionManager, Warning, "ExecutionCapture: no active FExecutionManager");
 				return;
 			}
 			if (GActiveRecorder && GActiveRecorder->IsActive())
 			{
-				UE_LOG(LogExecutionManager, Warning, TEXT("ExecutionCapture: already capturing"));
+				UE_LOGF(LogExecutionManager, Warning, "ExecutionCapture: already capturing");
 				return;
 			}
 			GActiveRecorder = MakeUnique<FExecutionCaptureRecorder>();
 			GActiveRecorder->StartCapture(*Manager, Args[0]);
-			UE_LOG(LogExecutionManager, Log, TEXT("ExecutionCapture: started capture to '%s'"), *Args[0]);
+			UE_LOGF(LogExecutionManager, Log, "ExecutionCapture: started capture to '%ls'", *Args[0]);
 		}));
 
 	static FAutoConsoleCommand CmdStopCapture(
@@ -1307,7 +1307,7 @@ namespace
 				GActiveRecorder->StopCapture();
 				GActiveRecorder.Reset();
 			}
-			UE_LOG(LogExecutionManager, Log, TEXT("ExecutionCapture: capture stopped"));
+			UE_LOGF(LogExecutionManager, Log, "ExecutionCapture: capture stopped");
 		}));
 
 	static FAutoConsoleCommand CmdReplay(
@@ -1317,13 +1317,13 @@ namespace
 		{
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogExecutionManager, Warning, TEXT("ExecutionCapture: usage: Replay <filename>"));
+				UE_LOGF(LogExecutionManager, Warning, "ExecutionCapture: usage: Replay <filename>");
 				return;
 			}
 			UExecutionSubsystem* Subsystem = UExecutionSubsystem::Get();
 			if (!Subsystem)
 			{
-				UE_LOG(LogExecutionManager, Warning, TEXT("ExecutionCapture: no active UExecutionSubsystem"));
+				UE_LOGF(LogExecutionManager, Warning, "ExecutionCapture: no active UExecutionSubsystem");
 				return;
 			}
 			FExecutionCapturePlayer Player;
@@ -1331,9 +1331,9 @@ namespace
 			{
 				return;
 			}
-			UE_LOG(LogExecutionManager, Log, TEXT("ExecutionCapture: replaying '%s'"), *Args[0]);
+			UE_LOGF(LogExecutionManager, Log, "ExecutionCapture: replaying '%ls'", *Args[0]);
 			Player.Replay(*Subsystem);
-			UE_LOG(LogExecutionManager, Log, TEXT("ExecutionCapture: replay complete"));
+			UE_LOGF(LogExecutionManager, Log, "ExecutionCapture: replay complete");
 		}));
 }
 

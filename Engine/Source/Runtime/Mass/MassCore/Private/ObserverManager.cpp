@@ -356,9 +356,9 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 			CreationContext->MarkDirty();
 			return false;
 		}
-		UE_MASS_DEBUG_CLOG(Operation == EMassObservedOperation::RemoveElement || Operation == EMassObservedOperation::DestroyEntity
+		UE_MASS_DEBUG_CLOGF(Operation == EMassObservedOperation::RemoveElement || Operation == EMassObservedOperation::DestroyEntity
 			, EntityManager.GetOwner(), LogMass, Log
-			, TEXT("%hs: Remove operation while observers are locked - the remove-observer will be executed after the data has already been removed."), __FUNCTION__);
+			, "%hs: Remove operation while observers are locked - the remove-observer will be executed after the data has already been removed.", __FUNCTION__);
 	}
 
 	const int32 OperationIndex = static_cast<int32>(Operation);

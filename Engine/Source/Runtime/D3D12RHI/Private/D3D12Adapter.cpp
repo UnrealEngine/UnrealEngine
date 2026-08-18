@@ -1495,7 +1495,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 							(PartialProgramsData.PartialGraphicsProgramsTier >= D3D12_PARTIAL_GRAPHICS_PROGRAMS_TIER_1_0);
 						if (GRHISupportsPartialPrograms)
 						{
-							UE_LOG(LogD3D12RHI, Log, TEXT("Partial Graphics Programs (Tier 1.0) are supported"));
+							UE_LOGF(LogD3D12RHI, Log, "Partial Graphics Programs (Tier 1.0) are supported");
 						}
 					}
 				}

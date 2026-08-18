@@ -122,7 +122,7 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 			if (!bLoggedPartialRootSignatureMismatch)
 			{
 				bLoggedPartialRootSignatureMismatch = true;
-				UE_LOG(LogD3D12RHI, Warning, TEXT("Partial program root signature does not match the PSO root signature; using classic PSO path."));
+				UE_LOGF(LogD3D12RHI, Warning, "Partial program root signature does not match the PSO root signature; using classic PSO path.");
 			}
 			return nullptr;
 		}

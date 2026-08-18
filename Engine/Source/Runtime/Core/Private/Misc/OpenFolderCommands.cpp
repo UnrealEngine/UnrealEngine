@@ -24,7 +24,7 @@ static void OpenFolderInFileExplorer(const FString& Dir)
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Cannot open folder in file explorer, directory does not exist: %s"), *AbsoluteDir);
+		UE_LOGF(LogCore, Warning, "Cannot open folder in file explorer, directory does not exist: %ls", *AbsoluteDir);
 	}
 }
 

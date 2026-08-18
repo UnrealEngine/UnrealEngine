@@ -172,7 +172,7 @@ namespace MaterialCacheStreamingMips
 		FTextureResource* Resource = InTexture->GetResource();
 		if (!Resource)
 		{
-			UE_LOG(LogVirtualTexturing, Warning, TEXT("MaterialCache::SVT - Invalid resource"));
+			UE_LOGF(LogVirtualTexturing, Warning, "MaterialCache::SVT - Invalid resource");
 			return false;
 		}
 
@@ -180,7 +180,7 @@ namespace MaterialCacheStreamingMips
 		const FMaterialCacheTagLayout Layout = InTexture->GetRuntimeLayout();
 		if (Layout.Layers.IsEmpty())
 		{
-			UE_LOG(LogVirtualTexturing, Warning, TEXT("MaterialCache::SVT - Tag has no runtime data"));
+			UE_LOGF(LogVirtualTexturing, Warning, "MaterialCache::SVT - Tag has no runtime data");
 			return false;
 		}
 
@@ -261,7 +261,7 @@ namespace MaterialCacheStreamingMips
 					FMaterialCacheVirtualTextureAllocation* Allocation = UMaterialCacheVirtualTexture::GetAllocation(Resource);
 					if (!Allocation)
 					{
-						UE_LOG(LogVirtualTexturing, Error, TEXT("MaterialCache::SVT - Texture has no allocation"));
+						UE_LOGF(LogVirtualTexturing, Error, "MaterialCache::SVT - Texture has no allocation");
 						return;
 					}
 						
@@ -323,7 +323,7 @@ namespace MaterialCacheStreamingMips
 						// May fail
 						if (!TilePixels)
 						{
-							UE_LOG(LogVirtualTexturing, Error, TEXT("MaterialCache::SVT - Failed to map staging data"));
+							UE_LOGF(LogVirtualTexturing, Error, "MaterialCache::SVT - Failed to map staging data");
 							continue;
 						}
 						

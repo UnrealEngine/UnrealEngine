@@ -129,7 +129,7 @@ void FMassEntityManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (InitializationState == EInitializationState::Uninitialized)
 	{
-		UE_MASS_DEBUG_LOG(GetOwner(), LogMass, Log, TEXT("AddReferencedObjects called before Initialize call"));
+		UE_MASS_DEBUG_LOGF(GetOwner(), LogMass, Log, "AddReferencedObjects called before Initialize call");
 		return;
 	}
 
@@ -194,7 +194,7 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 {
 	if (InitializationState == EInitializationState::Initialized)
 	{
-		UE_MASS_DEBUG_LOG(GetOwner(), LogMass, Log, TEXT("Calling %hs on already initialized entity manager owned by %s")
+		UE_MASS_DEBUG_LOGF(GetOwner(), LogMass, Log, "Calling %hs on already initialized entity manager owned by %ls"
 			, __FUNCTION__, *GetNameSafe(Owner.Get()));
 		return;
 	}
@@ -340,7 +340,7 @@ void FMassEntityManager::Deinitialize()
 	}
 	else
 	{
-		UE_MASS_DEBUG_LOG(GetOwner(), LogMass, Log, TEXT("Calling %hs on already deinitialized entity manager owned by %s")
+		UE_MASS_DEBUG_LOGF(GetOwner(), LogMass, Log, "Calling %hs on already deinitialized entity manager owned by %ls"
 			, __FUNCTION__, *GetNameSafe(Owner.Get()));
 	}
 }
@@ -631,7 +631,7 @@ void FMassEntityManager::DoEntityCompaction(const double TimeAllowed)
 		}
 	}
 
-	UE_MASS_DEBUG_CLOG(TotalEntitiesMoved, GetOwner(), LogMass, Verbose, TEXT("Entity Compaction: moved %d entities"), TotalEntitiesMoved);
+	UE_MASS_DEBUG_CLOGF(TotalEntitiesMoved, GetOwner(), LogMass, Verbose, "Entity Compaction: moved %d entities", TotalEntitiesMoved);
 }
 
 FMassEntityHandle FMassEntityManager::CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
@@ -2507,7 +2507,7 @@ void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& 
 #if WITH_MASSENTITY_DEBUG
 		else
 		{
-			UE_MASS_DEBUG_LOG(GetOwner(), LogMass, VeryVerbose, TEXT("%s")
+			UE_MASS_DEBUG_LOGF(GetOwner(), LogMass, VeryVerbose, "%ls"
 				, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, Archetype.GetCompositionBitSet()));
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -2555,10 +2555,10 @@ void FMassEntityManager::FlushCommands(const TSharedPtr<FMassCommandBuffer>& InC
 
 	if (UNLIKELY(InitializationState != EInitializationState::Initialized))
 	{
-		UE_MASS_DEBUG_CLOG(InitializationState == EInitializationState::Uninitialized, GetOwner(), LogMass, Warning
-			, TEXT("FlushCommands called before Initialize call, which means this FMassEntityManager instance is not ready to process commands and will cancel them."));
-		UE_MASS_DEBUG_CLOG(InitializationState == EInitializationState::Deinitialized, GetOwner(), LogMass, Log
-			, TEXT("FlushCommands called after Deinitialize call, which means this FMassEntityManager instance is going away, can't process commands and will cancel them."));
+		UE_MASS_DEBUG_CLOGF(InitializationState == EInitializationState::Uninitialized, GetOwner(), LogMass, Warning
+			, "FlushCommands called before Initialize call, which means this FMassEntityManager instance is not ready to process commands and will cancel them.");
+		UE_MASS_DEBUG_CLOGF(InitializationState == EInitializationState::Deinitialized, GetOwner(), LogMass, Log
+			, "FlushCommands called after Deinitialize call, which means this FMassEntityManager instance is going away, can't process commands and will cancel them.");
 		InCommandBuffer->CancelCommands();
 		return;
 	}
@@ -2616,7 +2616,7 @@ void FMassEntityManager::FlushCommands()
 			// repeat if there were commands submitted while commands were being flushed (by observers for example)
 		} while (DeferredCommandBuffers[OpenedCommandBufferIndex]->HasPendingCommands() && ++IterationCount < MaxIterations);
 
-		UE_MASS_DEBUG_CLOG(IterationCount >= MaxIterations, GetOwner(), LogMass, Error, TEXT("Reached loop count limit while flushing commands. Limiting the number of commands pushed during commands flushing could help."));
+		UE_MASS_DEBUG_CLOGF(IterationCount >= MaxIterations, GetOwner(), LogMass, Error, "Reached loop count limit while flushing commands. Limiting the number of commands pushed during commands flushing could help.");
 	}
 }
 

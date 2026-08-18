@@ -32,8 +32,8 @@ FNumericProperty::FNumericProperty(UField* InField)
 
 void FNumericProperty::ReportConversionDataLoss(const FProperty& Property, const FArchive& Ar, const FString& OldValue, const FString& NewValue)
 {
-	UE_LOG(LogClass, Warning,
-		TEXT("Potential data loss during conversion of integer property %s of %s - was (%s) now (%s) - for package: %s"),
+	UE_LOGF(LogClass, Warning,
+		"Potential data loss during conversion of integer property %ls of %ls - was (%ls) now (%ls) - for package: %ls",
 		*Property.GetName(),
 		*Ar.GetArchiveName(),
 		*OldValue,

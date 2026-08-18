@@ -189,7 +189,7 @@ namespace MetasoundNodeTestsPrivate
 		}
 #else // WITH_EDITORONLY_DATA
 		// FindClassWithHighestVersion is editor only, so a non-editor build can only honor an explicit version.
-		UE_LOG(LogMetaSound, Error, TEXT("Resolving the highest registered version of '%s' needs editor-only data. Pin a version with AtVersion instead."), *ClassName.ToString());
+		UE_LOGF(LogMetaSound, Error, "Resolving the highest registered version of '%ls' needs editor-only data. Pin a version with AtVersion instead.", *ClassName.ToString());
 #endif // WITH_EDITORONLY_DATA
 
 		return FNodeClassRegistryKey::GetInvalid();
@@ -248,7 +248,7 @@ namespace MetasoundNodeTestsPrivate
 
 		if (!InInputData.IsVertexBound(InInputVertex))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not bind the test signal to input vertex '%s': the node has no input with that name."), InInputVertex);
+			UE_LOGF(LogMetaSound, Error, "Could not bind the test signal to input vertex '%ls': the node has no input with that name.", InInputVertex);
 			
 			return false;
 		}

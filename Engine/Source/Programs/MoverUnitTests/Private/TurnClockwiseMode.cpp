@@ -25,7 +25,7 @@ void UTurnClockwiseMode::SimulationTick_Implementation(const FSimulationTickPara
 	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!StartingSyncState)
 	{
-		UE_LOG(LogMoverUnitTests, Warning, TEXT("TurnClockwise::SimulationTick - StartingSyncState is NULL!"));
+		UE_LOGF(LogMoverUnitTests, Warning, "TurnClockwise::SimulationTick - StartingSyncState is NULL!");
 		return;
 	}
 

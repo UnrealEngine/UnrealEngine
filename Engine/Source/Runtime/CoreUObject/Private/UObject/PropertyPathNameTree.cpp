@@ -107,8 +107,8 @@ void FPropertyPathNameTree::FNode::SetTag(const FPropertyTag& Tag)
 			const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 			if (SerializeContext && SerializeContext->bIsLoadingToUnknownPropertyTree)
 			{
-				UE_CLOG(LocalValue->Tag.GetType() != Tag.GetType(),
-					LogCore, Verbose, TEXT("Tag mismatch in property path name tree during speculative load for property %s of type %s."),
+				UE_CLOGF(LocalValue->Tag.GetType() != Tag.GetType(),
+					LogCore, Verbose, "Tag mismatch in property path name tree during speculative load for property %ls of type %ls.",
 					*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()));
 			}
 			else

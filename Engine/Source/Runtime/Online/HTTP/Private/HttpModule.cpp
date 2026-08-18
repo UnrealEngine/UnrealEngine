@@ -60,7 +60,7 @@ void FHttpModule::UpdateConfigs()
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpTimeout"), HttpActivityTimeout, GEngineIni);
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpTotalTimeout"), HttpTotalTimeout, GEngineIni);
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpConnectionTimeout"), HttpConnectionTimeout, GEngineIni);
-	UE_CLOG(HttpConnectionTimeout <= 0.0f, LogHttp, Warning, TEXT("HttpConnectionTimeout is %.2f, expected a positive value. The platform default connection timeout will be used instead"), HttpConnectionTimeout);
+	UE_CLOGF(HttpConnectionTimeout <= 0.0f, LogHttp, Warning, "HttpConnectionTimeout is %.2f, expected a positive value. The platform default connection timeout will be used instead", HttpConnectionTimeout);
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpActivityTimeout"), HttpActivityTimeout, GEngineIni);
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpReceiveTimeout"), HttpReceiveTimeout, GEngineIni);
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpSendTimeout"), HttpSendTimeout, GEngineIni);

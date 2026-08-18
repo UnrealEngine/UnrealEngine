@@ -16,7 +16,7 @@ namespace UE::StructUtils
 		{
 			// neutralized stragglers flowing through bitset queries get silently neutral answers; log so they
 			// remain observable without ensure noise
-			UE_LOG(LogStructUtils, Verbose, TEXT("A neutralized shared-struct block's sentinel type flowed through a bitset query"));
+			UE_LOGF(LogStructUtils, Verbose, "A neutralized shared-struct block's sentinel type flowed through a bitset query");
 			return true;
 		}
 		return false;
@@ -534,7 +534,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 						}
 						else
 						{
-							UE_LOG(LogStructUtils, Warning, TEXT("Serialized type %s no longer resolves to a live struct. Bitsets stored with it will load degraded, with its bits dropped.")
+							UE_LOGF(LogStructUtils, Warning, "Serialized type %ls no longer resolves to a live struct. Bitsets stored with it will load degraded, with its bits dropped."
 								, TypePath.IsValid() ? *TypePath.ToString() : TEXT("<empty>"));
 							LocalBitMapping[Index] = INDEX_NONE;
 							bAllTypesResolved = false;
@@ -569,7 +569,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 						{
 							// the bit's type didn't resolve while the mapping was being built (logged with its
 							// struct path at that point); load the bitset degraded rather than asserting
-							UE_LOG(LogStructUtils, Warning, TEXT("Dropping serialized bitset bit %d - its type no longer resolves to a live struct."), It.GetIndex());
+							UE_LOGF(LogStructUtils, Warning, "Dropping serialized bitset bit %d - its type no longer resolves to a live struct.", It.GetIndex());
 							continue;
 						}
 						StructTypesBitArray.AddAtIndex(TranslatedIndex);

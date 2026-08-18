@@ -761,9 +761,9 @@ bool AnalyzeSkeletalMesh(
 
 				if (CVarLogAssemblySections.GetValueOnAnyThread())
 				{
-					UE_LOG(LogDynamicWindMeshAnalyzer, Log,
-						TEXT("AssemblySection: part %3d section %d slot '%s' tris %6d area %9.2f cm2 vol %9.2f cm3 ")
-						TEXT("thick %8.5f cm netN %6.2f%% %s -> %s%s"),
+					UE_LOGF(LogDynamicWindMeshAnalyzer, Log,
+						"AssemblySection: part %3d section %d slot '%ls' tris %6d area %9.2f cm2 vol %9.2f cm3 "
+						"thick %8.5f cm netN %6.2f%% %ls -> %ls%ls",
 						PartIdx, SectionIdx, *SlotName.ToString(), Section.Triangles, Section.AreaCm2,
 						Section.VolumeCm3, FMath::Abs(Section.VolumeCm3) / Section.AreaCm2,
 						100.0 * Section.NetNormalCm2.Size() / Section.AreaCm2,
@@ -1613,8 +1613,8 @@ bool AnalyzeSkeletalMesh(
 			else
 			{
 				// Degenerate direction set: fall back to quadrature so the bake still produces a field.
-				UE_LOG(LogDynamicWindMeshAnalyzer, Warning,
-					TEXT("DynamicWind: occlusion SH Gram matrix is singular for '%s'; using quadrature projection."),
+				UE_LOGF(LogDynamicWindMeshAnalyzer, Warning,
+					"DynamicWind: occlusion SH Gram matrix is singular for '%ls'; using quadrature projection.",
 					Mesh ? *Mesh->GetName() : TEXT("UnknownMesh"));
 			}
 		}
@@ -1767,23 +1767,23 @@ bool AnalyzeSkeletalMesh(
 			FString::Printf(TEXT("%s_OcclusionAtlas.tga"), *MeshName);
 		if (FFileHelper::SaveArrayToFile(Tga, *AtlasPath))
 		{
-			UE_LOG(LogDynamicWindMeshAnalyzer, Log,
-				TEXT("DynamicWind: wrote occlusion atlas for '%s' (%d bones, %d directions, %d occluder triangles) to %s"),
+			UE_LOGF(LogDynamicWindMeshAnalyzer, Log,
+				"DynamicWind: wrote occlusion atlas for '%ls' (%d bones, %d directions, %d occluder triangles) to %ls",
 				*MeshName, NumBones, NumDirections, OcclusionTriangleCount, *AtlasPath);
 		}
 		else
 		{
-			UE_LOG(LogDynamicWindMeshAnalyzer, Warning,
-				TEXT("DynamicWind: failed to write occlusion atlas to %s"), *AtlasPath);
+			UE_LOGF(LogDynamicWindMeshAnalyzer, Warning,
+				"DynamicWind: failed to write occlusion atlas to %ls", *AtlasPath);
 		}
 	}
 
 
 	if (GeometrylessBoneCount > 0)
 	{
-		UE_LOG(LogDynamicWindMeshAnalyzer, Log,
-			TEXT("DynamicWind: %d of %d bones own no skinned geometry; their mass was floored to a thin rod ")
-			TEXT("(MinBoneCrossSectionRadius=%.3g m) so they do not act as free hinges."),
+		UE_LOGF(LogDynamicWindMeshAnalyzer, Log,
+			"DynamicWind: %d of %d bones own no skinned geometry; their mass was floored to a thin rod "
+			"(MinBoneCrossSectionRadius=%.3g m) so they do not act as free hinges.",
 			GeometrylessBoneCount, NumBones, Settings.MinBoneCrossSectionRadius);
 	}
 

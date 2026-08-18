@@ -476,16 +476,16 @@ TEST_CASE_NAMED(FHashComparisonDistributionTest, "System::Core::Hash::Comparison
 	// good hash (worst observed good value ~1.13). The old regression sat in the hundreds.
 	constexpr double ChiSquareGuard = 1.3;
 
-	UE_LOG(LogHashComparison, Display, TEXT("Hash distribution comparison: %d keys, MaskColl into %d slots, chi-square over %d buckets"),
+	UE_LOGF(LogHashComparison, Display, "Hash distribution comparison: %d keys, MaskColl into %d slots, chi-square over %d buckets",
 		KeyCount, 1 << MaskBits, 1 << ChiBits);
-	UE_LOG(LogHashComparison, Display, TEXT("(ChiSqRatio ~1.0 = uniform; MaskColl near its Expected = uniform; lower FullColl is better)"));
+	UE_LOGF(LogHashComparison, Display, "(ChiSqRatio ~1.0 = uniform; MaskColl near its Expected = uniform; lower FullColl is better)");
 
 	for (const FCorpus& Corpus : Corpora)
 	{
 		const bool bFixedSizeKeys = Corpus.Keys.Num() > 0 && Corpus.Keys[0].Num() <= PtrBytes;
 
-		UE_LOG(LogHashComparison, Display, TEXT("--- Corpus: %s ---"), Corpus.Name);
-		UE_LOG(LogHashComparison, Display, TEXT("%s %s %s %s %s"),
+		UE_LOGF(LogHashComparison, Display, "--- Corpus: %ls ---", Corpus.Name);
+		UE_LOGF(LogHashComparison, Display, "%ls %ls %ls %ls %ls",
 			*PadRight(TEXT("Hasher"), 16), *PadRight(TEXT("Crypto"), 7),
 			*PadRight(TEXT("FullColl"), 10), *PadRight(TEXT("MaskColl"), 14), *PadRight(TEXT("ChiSqRatio"), 12));
 
@@ -495,7 +495,7 @@ TEST_CASE_NAMED(FHashComparisonDistributionTest, "System::Core::Hash::Comparison
 			// values of at most pointer size. Report N/A elsewhere rather than a misleading row.
 			if (Hasher.Hash64 == &Hash_PointerHash && (!Corpus.bValueKeys || !bFixedSizeKeys))
 			{
-				UE_LOG(LogHashComparison, Display, TEXT("%s %s %s"),
+				UE_LOGF(LogHashComparison, Display, "%ls %ls %ls",
 					*PadRight(Hasher.Name, 16),
 					*PadRight(Hasher.bCryptographic ? TEXT("yes") : TEXT("no"), 7),
 					TEXT("N/A (key is not a pointer-sized value)"));
@@ -503,7 +503,7 @@ TEST_CASE_NAMED(FHashComparisonDistributionTest, "System::Core::Hash::Comparison
 			}
 
 			const FDistributionResult Dist = MeasureDistribution(Hasher, Corpus.Keys, MaskBits, ChiBits);
-			UE_LOG(LogHashComparison, Display, TEXT("%s %s %s %s %0.4f"),
+			UE_LOGF(LogHashComparison, Display, "%ls %ls %ls %ls %0.4f",
 				*PadRight(Hasher.Name, 16),
 				*PadRight(Hasher.bCryptographic ? TEXT("yes") : TEXT("no"), 7),
 				*PadRight(*FString::FromInt(Dist.FullCollisions), 10),
@@ -529,17 +529,17 @@ TEST_CASE_NAMED(FHashComparisonAvalancheTest, "System::Core::Hash::Comparison::A
 	constexpr int32 SampleCount = 512;
 	constexpr int32 KeySize     = 8; // 8 bytes so PointerHash (which reads a single pointer) is measured fairly
 
-	UE_LOG(LogHashComparison, Display, TEXT("Hash avalanche comparison: %d samples x %d input bits, measured over each hash's natural width"),
+	UE_LOGF(LogHashComparison, Display, "Hash avalanche comparison: %d samples x %d input bits, measured over each hash's natural width",
 		SampleCount, KeySize * 8);
-	UE_LOG(LogHashComparison, Display, TEXT("(MeanFlip ~0.5 ideal; MaxBias lower is better)"));
-	UE_LOG(LogHashComparison, Display, TEXT("%s %s %s %s %s"),
+	UE_LOGF(LogHashComparison, Display, "(MeanFlip ~0.5 ideal; MaxBias lower is better)");
+	UE_LOGF(LogHashComparison, Display, "%ls %ls %ls %ls %ls",
 		*PadRight(TEXT("Hasher"), 16), *PadRight(TEXT("Crypto"), 7), *PadRight(TEXT("OutBits"), 8),
 		*PadRight(TEXT("MeanFlip"), 10), *PadRight(TEXT("MaxBias"), 10));
 
 	for (const FHasher& Hasher : GHashers)
 	{
 		const FAvalancheResult Aval = MeasureAvalanche(Hasher, SampleCount, KeySize, 98765);
-		UE_LOG(LogHashComparison, Display, TEXT("%s %s %s %0.4f     %0.4f"),
+		UE_LOGF(LogHashComparison, Display, "%ls %ls %ls %0.4f     %0.4f",
 			*PadRight(Hasher.Name, 16),
 			*PadRight(Hasher.bCryptographic ? TEXT("yes") : TEXT("no"), 7),
 			*PadRight(*FString::FromInt(Hasher.OutBits), 8),
@@ -589,13 +589,13 @@ TEST_CASE_NAMED(FHashComparisonPerformanceTest, "System::Core::Hash::Comparison:
 		}
 	}
 
-	UE_LOG(LogHashComparison, Display, TEXT("Hash performance comparison. SmallKey: %d x %dB keys (contiguous). Bulk: %d MiB buffer."),
+	UE_LOGF(LogHashComparison, Display, "Hash performance comparison. SmallKey: %d x %dB keys (contiguous). Bulk: %d MiB buffer.",
 		SmallKeyCount, SmallKeyStride, BulkSize >> 20);
-	UE_LOG(LogHashComparison, Display, TEXT("(min secs is the comparable figure; crypto rows include full-digest cost they then truncate)"));
+	UE_LOGF(LogHashComparison, Display, "(min secs is the comparable figure; crypto rows include full-digest cost they then truncate)");
 
 	for (const FHasher& Hasher : GHashers)
 	{
-		UE_LOG(LogHashComparison, Display, TEXT("=== %s (small-key, then bulk) ==="), Hasher.Name);
+		UE_LOGF(LogHashComparison, Display, "=== %ls (small-key, then bulk) ===", Hasher.Name);
 
 		// The hash target is an opaque function pointer the optimizer can't see through, and the
 		// volatile Sink forces the reduction to be observed - together these keep the calls from
@@ -619,7 +619,7 @@ TEST_CASE_NAMED(FHashComparisonPerformanceTest, "System::Core::Hash::Comparison:
 		// PointerHash only reads a pointer-sized prefix, so a bulk-buffer timing is meaningless for it.
 		if (Hasher.Hash64 == &Hash_PointerHash)
 		{
-			UE_LOG(LogHashComparison, Display, TEXT("(bulk N/A - PointerHash reads only a pointer-sized prefix)"));
+			UE_LOGF(LogHashComparison, Display, "(bulk N/A - PointerHash reads only a pointer-sized prefix)");
 		}
 		else
 		{
@@ -689,7 +689,7 @@ TEST_CASE_NAMED(FHashTypeHashFloatTest, "System::Core::Hash::FloatZeroSign", "[C
 
 	// Report the signed-zero outcome rather than asserting it: this line used to read "signed-zero ok"
 	// unconditionally, so a genuine failure still logged "ok" two lines above the error.
-	UE_LOG(LogHashComparison, Display, TEXT("Float GetTypeHash: signed-zero float=%s double=%s, masked-collisions=%d (expected ~%d)"),
+	UE_LOGF(LogHashComparison, Display, "Float GetTypeHash: signed-zero float=%ls double=%ls, masked-collisions=%d (expected ~%d)",
 		bFloatZeroSignOk ? TEXT("ok") : TEXT("FAILED"),
 		bDoubleZeroSignOk ? TEXT("ok") : TEXT("FAILED"),
 		MaskedCollisions, static_cast<int32>(FMath::RoundToInt(ExpectedColl)));
@@ -744,7 +744,7 @@ TEST_CASE_NAMED(FHashComparisonInt128Test, "System::Core::Hash::Comparison::Int1
 	const double ExpectedColl = KeyCount - SlotCount * (1.0 - FMath::Exp(-static_cast<double>(KeyCount) / SlotCount));
 	CHECK(static_cast<double>(MaskedCollisions) < ExpectedColl * 2.0);
 
-	UE_LOG(LogHashComparison, Display, TEXT("Int128 GetTypeHash: swap-collisions=%d, masked-collisions=%d (expected ~%d)"),
+	UE_LOGF(LogHashComparison, Display, "Int128 GetTypeHash: swap-collisions=%d, masked-collisions=%d (expected ~%d)",
 		SwapCollisions, MaskedCollisions, static_cast<int32>(FMath::RoundToInt(ExpectedColl)));
 }
 #endif // __SIZEOF_INT128__ && !_MSC_VER

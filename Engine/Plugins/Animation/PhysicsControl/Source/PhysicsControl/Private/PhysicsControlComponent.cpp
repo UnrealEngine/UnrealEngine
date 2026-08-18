@@ -271,8 +271,8 @@ bool UPhysicsControlComponent::CreateNamedControl(
 		FString OwnerName = ParentComponent->GetOwner() ? ParentComponent->GetOwner()->GetName() : "Unknown";				
 		// this warning may trigger when bAlwaysCreatePhysicsState is false or the mesh doesn't have
 		// any collision bodies
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("The parent component '%s' on '%s' doesn't have a valid physics state, Control may behave unexpectedly"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"The parent component '%ls' on '%ls' doesn't have a valid physics state, Control may behave unexpectedly", 
 			*ParentComponent->GetName(), *OwnerName);
 	}
 #endif

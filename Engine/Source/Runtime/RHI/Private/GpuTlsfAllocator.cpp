@@ -86,8 +86,8 @@ void FGpuTlsfAllocator::Initialize(const FGpuTlsfConfig& Config)
 	FirstBlockIdx = RootIdx;
 	InsertFreeBlock(RootIdx);
 
-	UE_LOG(LogGpuTlsf, Log,
-		TEXT("FGpuTlsfAllocator '%s' initialized: %.2f MiB, granularity=%u, FL=%u, SL=%u"),
+	UE_LOGF(LogGpuTlsf, Log,
+		"FGpuTlsfAllocator '%ls' initialized: %.2f MiB, granularity=%u, FL=%u, SL=%u",
 		DebugName,
 		(double)AlignedSize / (1024.0 * 1024.0),
 		(uint32)MinBlockSize, FL_INDEX_COUNT, SL_INDEX_COUNT);
@@ -155,7 +155,7 @@ void FGpuTlsfAllocator::Grow(uint64 NewTotalSize)
 	Stats.FreeBytes  += Delta;
 	TotalSize = AlignedNewSize;
 
-	UE_LOG(LogGpuTlsf, Log, TEXT("FGpuTlsfAllocator '%s' grew to %.2f MiB (+%.2f MiB)."),
+	UE_LOGF(LogGpuTlsf, Log, "FGpuTlsfAllocator '%ls' grew to %.2f MiB (+%.2f MiB).",
 		DebugName, (double)AlignedNewSize / (1024.0 * 1024.0), (double)Delta / (1024.0 * 1024.0));
 }
 
@@ -562,8 +562,8 @@ FGpuTlsfAllocation FGpuTlsfAllocator::Allocate(uint64 Size, uint32 Alignment, co
 
 	if (BlockIdx == INDEX_NONE)
 	{
-		UE_LOG(LogGpuTlsf, Warning,
-			TEXT("FGpuTlsfAllocator '%s': out of memory (requested %llu bytes, alignment %u)."),
+		UE_LOGF(LogGpuTlsf, Warning,
+			"FGpuTlsfAllocator '%ls': out of memory (requested %llu bytes, alignment %u).",
 			DebugName, (unsigned long long)Size, Alignment);
 		return FGpuTlsfAllocation{};
 	}
@@ -1163,30 +1163,30 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 #if ENABLE_GPU_TLSF_VALIDATION
 		if (B.Magic != BLOCK_MAGIC || B.Crc != ComputeCrc(B))
 		{
-			UE_LOG(LogGpuTlsf, Error,
-				TEXT("Integrity: header corruption at index %d (offset %llu)."),
+			UE_LOGF(LogGpuTlsf, Error,
+				"Integrity: header corruption at index %d (offset %llu).",
 				Cur, (unsigned long long)B.Offset);
 			bOk = false;
 		}
 #endif
 		if (B.Offset != ExpectedOffset)
 		{
-			UE_LOG(LogGpuTlsf, Error,
-				TEXT("Integrity: gap at index %d. Offset %llu, expected %llu."),
+			UE_LOGF(LogGpuTlsf, Error,
+				"Integrity: gap at index %d. Offset %llu, expected %llu.",
 				Cur, (unsigned long long)B.Offset, (unsigned long long)ExpectedOffset);
 			bOk = false;
 		}
 		if (B.PrevPhysIdx != Prev)
 		{
-			UE_LOG(LogGpuTlsf, Error,
-				TEXT("Integrity: PrevPhys mismatch at %d. Expected %d, got %d."),
+			UE_LOGF(LogGpuTlsf, Error,
+				"Integrity: PrevPhys mismatch at %d. Expected %d, got %d.",
 				Cur, Prev, B.PrevPhysIdx);
 			bOk = false;
 		}
 		if ((B.Size & (MinBlockSize - 1)) != 0)
 		{
-			UE_LOG(LogGpuTlsf, Error,
-				TEXT("Integrity: misaligned size %llu at index %d."),
+			UE_LOGF(LogGpuTlsf, Error,
+				"Integrity: misaligned size %llu at index %d.",
 				(unsigned long long)B.Size, Cur);
 			bOk = false;
 		}
@@ -1199,8 +1199,8 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 		const bool bRealPrevFree = (Prev != INDEX_NONE) && ((Block(Prev).Flags & BLOCK_FLAG_FREE) != 0);
 		if (bPrevFree != bRealPrevFree)
 		{
-			UE_LOG(LogGpuTlsf, Error,
-				TEXT("Integrity: PREV_FREE flag mismatch at %d."), Cur);
+			UE_LOGF(LogGpuTlsf, Error,
+				"Integrity: PREV_FREE flag mismatch at %d.", Cur);
 			bOk = false;
 		}
 
@@ -1212,8 +1212,8 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 
 	if (SumSize != Stats.TotalBytes)
 	{
-		UE_LOG(LogGpuTlsf, Error,
-			TEXT("Integrity: physical-chain sum %llu does not match total %llu."),
+		UE_LOGF(LogGpuTlsf, Error,
+			"Integrity: physical-chain sum %llu does not match total %llu.",
 			(unsigned long long)SumSize, (unsigned long long)Stats.TotalBytes);
 		bOk = false;
 	}
@@ -1226,7 +1226,7 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 		const bool bFlReal = SlBitmap[Fl] != 0;
 		if (bFlSet != bFlReal)
 		{
-			UE_LOG(LogGpuTlsf, Error, TEXT("Integrity: FL bitmap mismatch at %u."), Fl);
+			UE_LOGF(LogGpuTlsf, Error, "Integrity: FL bitmap mismatch at %u.", Fl);
 			bOk = false;
 		}
 		for (uint32 Sl = 0; Sl < SL_INDEX_COUNT; ++Sl)
@@ -1235,8 +1235,8 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 			const int32 Head = Blocks[Fl * SL_INDEX_COUNT + Sl];
 			if (bSlSet != (Head != INDEX_NONE))
 			{
-				UE_LOG(LogGpuTlsf, Error,
-					TEXT("Integrity: SL bitmap mismatch at (%u,%u)."), Fl, Sl);
+				UE_LOGF(LogGpuTlsf, Error,
+					"Integrity: SL bitmap mismatch at (%u,%u).", Fl, Sl);
 				bOk = false;
 			}
 
@@ -1249,8 +1249,8 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 				const FBlockHeader& F = Block(ListCur);
 				if ((F.Flags & BLOCK_FLAG_FREE) == 0)
 				{
-					UE_LOG(LogGpuTlsf, Error,
-						TEXT("Integrity: allocated block %d sits in free list (%u,%u)."),
+					UE_LOGF(LogGpuTlsf, Error,
+						"Integrity: allocated block %d sits in free list (%u,%u).",
 						ListCur, Fl, Sl);
 					bOk = false;
 				}
@@ -1258,15 +1258,15 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 				MappingInsert(F.Size, ExpFl, ExpSl);
 				if (ExpFl != Fl || ExpSl != Sl)
 				{
-					UE_LOG(LogGpuTlsf, Error,
-						TEXT("Integrity: block %d in wrong bucket. Found (%u,%u), expected (%u,%u)."),
+					UE_LOGF(LogGpuTlsf, Error,
+						"Integrity: block %d in wrong bucket. Found (%u,%u), expected (%u,%u).",
 						ListCur, Fl, Sl, ExpFl, ExpSl);
 					bOk = false;
 				}
 				if (F.PrevFreeIdx != ListPrev)
 				{
-					UE_LOG(LogGpuTlsf, Error,
-						TEXT("Integrity: free-list PrevFreeIdx mismatch at %d."), ListCur);
+					UE_LOGF(LogGpuTlsf, Error,
+						"Integrity: free-list PrevFreeIdx mismatch at %d.", ListCur);
 					bOk = false;
 				}
 				ListPrev = ListCur;
@@ -1281,15 +1281,15 @@ bool FGpuTlsfAllocator::CheckIntegrity() const
 	// LiveCount AND to Stats.LiveAllocations — they must not be added on top.
 	if (LiveCount != Stats.LiveAllocations)
 	{
-		UE_LOG(LogGpuTlsf, Error,
-			TEXT("Integrity: live-block count %u does not match Stats.LiveAllocations %u (%d pending sources)."),
+		UE_LOGF(LogGpuTlsf, Error,
+			"Integrity: live-block count %u does not match Stats.LiveAllocations %u (%d pending sources).",
 			LiveCount, Stats.LiveAllocations, PendingSourceBlocks.Num());
 		bOk = false;
 	}
 	if (FreeCount != Stats.FreeBlocks)
 	{
-		UE_LOG(LogGpuTlsf, Error,
-			TEXT("Integrity: free-block count %u does not match Stats.FreeBlocks %u."),
+		UE_LOGF(LogGpuTlsf, Error,
+			"Integrity: free-block count %u does not match Stats.FreeBlocks %u.",
 			FreeCount, Stats.FreeBlocks);
 		bOk = false;
 	}

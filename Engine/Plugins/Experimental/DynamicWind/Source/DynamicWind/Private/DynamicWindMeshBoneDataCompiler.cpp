@@ -617,8 +617,8 @@ void FDynamicWindMeshBoneDataAsyncCacheTask::EndCache(UE::DerivedData::FCacheGet
 				// base-mesh-only result would be indistinguishable and never invalidated. Next run retries.
 				if (Impl->bResultIsBaseMeshOnly.load())
 				{
-					UE_LOG(LogDynamicWindMeshBoneDataCompiler, Verbose,
-						TEXT("Skipping DDC store: assembly gather failed, result is base-mesh only."));
+					UE_LOGF(LogDynamicWindMeshBoneDataCompiler, Verbose,
+						"Skipping DDC store: assembly gather failed, result is base-mesh only.");
 				}
 				else if (Impl->WeakSkeletalData.Get() && Impl->TargetData)
 				{
@@ -672,8 +672,8 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 	if (OuterMesh->IsCompiling())
 	{
 		Impl->bAbortedWhileCompiling = true;
-		UE_LOG(LogDynamicWindMeshBoneDataCompiler, Verbose,
-			TEXT("Deferring analysis of %s: outer mesh %s is still asynchronously compiling."),
+		UE_LOGF(LogDynamicWindMeshBoneDataCompiler, Verbose,
+			"Deferring analysis of %ls: outer mesh %ls is still asynchronously compiling.",
 			*OuterMesh->GetName(), *OuterMesh->GetPathName());
 		*Impl->TargetData = {};
 		return false;

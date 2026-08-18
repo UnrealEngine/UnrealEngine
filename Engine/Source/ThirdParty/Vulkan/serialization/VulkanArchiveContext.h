@@ -13,7 +13,7 @@
 //     destroyed, so the reconstructed Vulkan struct graph is valid for the context's
 //     lifetime.
 //   * LogError(Message) — report a (de)serialization error. The derived class prints the
-//     message appropriately for its platform (e.g. UE_LOG in the engine, stderr in a
+//     message appropriately for its platform (e.g. UE_LOGF in the engine, stderr in a
 //     standalone service). Message is a null-terminated string only valid for the duration
 //     of the call.
 // The save/load direction is fixed at construction.

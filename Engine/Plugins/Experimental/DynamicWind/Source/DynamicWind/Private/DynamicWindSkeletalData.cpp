@@ -520,9 +520,9 @@ bool UDynamicWindSkeletalData::IsCachedCookedPlatformDataLoaded(const ITargetPla
 				return false;
 			}
 
-			UE_LOG(LogDynamicWindSkeletalData, Error,
-				TEXT("Cooking %s with base-mesh-only wind data: Nanite assembly geometry could not be gathered ")
-				TEXT("after %d attempts. Foliage driven by assembly geometry will under-respond to wind."),
+			UE_LOGF(LogDynamicWindSkeletalData, Error,
+				"Cooking %ls with base-mesh-only wind data: Nanite assembly geometry could not be gathered "
+				"after %d attempts. Foliage driven by assembly geometry will under-respond to wind.",
 				*GetName(), MaxAssemblyGatherAttempts);
 		}
 	}
@@ -746,9 +746,9 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 		{
 			const int32 Attempts = ++AssemblyGatherAttemptsByKey.FindOrAdd(KeyHash).For(bForCook);
 			const bool bRetriesRemain = Attempts < MaxAssemblyGatherAttempts;
-			UE_LOG(LogDynamicWindSkeletalData, Warning,
-				TEXT("Failed to gather Nanite assembly geometry for %s (attempt %d/%d): %s. Baking base mesh only; ")
-				TEXT("result will not be cached%s."),
+			UE_LOGF(LogDynamicWindSkeletalData, Warning,
+				"Failed to gather Nanite assembly geometry for %ls (attempt %d/%d): %ls. Baking base mesh only; "
+				"result will not be cached%ls.",
 				*OuterMesh->GetName(), Attempts, MaxAssemblyGatherAttempts, *GatherError,
 				bRetriesRemain ? TEXT(" and will be retried") : TEXT("; retries exhausted"));
 			*AssemblySnapshot = {};

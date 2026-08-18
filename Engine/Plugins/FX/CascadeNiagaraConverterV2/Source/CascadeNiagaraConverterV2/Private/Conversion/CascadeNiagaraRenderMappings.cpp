@@ -44,7 +44,7 @@ namespace CascadeConv
 			OutFacingMode = ENiagaraSpriteFacingMode::FaceCameraDistanceBlend;
 			return;
 		default:
-			UE_LOG(LogFXConverterV2, Error, TEXT("Unknown EParticleScreenAlignment encountered!"));
+			UE_LOGF(LogFXConverterV2, Error, "Unknown EParticleScreenAlignment encountered!");
 			OutAlignment = ENiagaraSpriteAlignment::Unaligned;
 			OutFacingMode = ENiagaraSpriteFacingMode::FaceCamera;
 			return;
@@ -62,7 +62,7 @@ namespace CascadeConv
 		case PSORTMODE_Age_OldestFirst:	OutSortMode = ENiagaraSortMode::CustomAscending; OutCustomBinding = FName(TEXT("Particles.Age")); return;
 		case PSORTMODE_Age_NewestFirst:	OutSortMode = ENiagaraSortMode::CustomDecending; OutCustomBinding = FName(TEXT("Particles.Age")); return;
 		default:
-			UE_LOG(LogFXConverterV2, Error, TEXT("Unknown EParticleSortMode encountered!"));
+			UE_LOGF(LogFXConverterV2, Error, "Unknown EParticleSortMode encountered!");
 			OutSortMode = ENiagaraSortMode::None;
 			return;
 		}
@@ -79,7 +79,7 @@ namespace CascadeConv
 		case PSUVIM_Random:			bOutEnableBlend = false; return;
 		case PSUVIM_Random_Blend:	bOutEnableBlend = true; return;
 		default:
-			UE_LOG(LogFXConverterV2, Error, TEXT("Unknown EParticleSubUVInterpMethod encountered!"));
+			UE_LOGF(LogFXConverterV2, Error, "Unknown EParticleSubUVInterpMethod encountered!");
 			bOutEnableBlend = false;
 			return;
 		}

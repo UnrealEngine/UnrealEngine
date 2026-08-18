@@ -5,6 +5,7 @@
 #include "Stats/Stats.h"
 
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
 #include "Trace/Config.h"
@@ -82,14 +83,33 @@ inline void Redirect(const UObject* FromObject, const UObject* ToObject)
 
 /**
  * Logging macros for Mass code below the Engine module; the Mass equivalents of UE_VLOG_UELOG /
- * UE_CVLOG_UELOG / REDIRECT_OBJECT_TO_VLOG. Every call emits a regular UE_LOG line; additionally, when a
+ * UE_CVLOG_UELOG / REDIRECT_OBJECT_TO_VLOG. Every call emits a regular UE_LOGF line; additionally, when a
  * recording sink is bound and recording, the message gets recorded there too. Formatting for the recording
- * side (FString::Printf, which also re-imposes the usual format-argument checks) happens only once the
- * recording check passed, through a hook set read once per invocation.
+ * side happens only once the recording check passed, through a hook set read once per invocation. It goes
+ * through FUtf8String::Printf so the narrow format string keeps its narrow specifier meanings (which also
+ * re-imposes the usual format-argument checks), then converts once to the TCHAR the hook takes.
  */
 #if UE_MASS_RECORDING_ENABLED
 
-#define UE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ...) \
+#define UE_MASS_DEBUG_LOGF(LogOwner, CategoryName, Verbosity, Format, ...) \
+	do \
+	{ \
+		UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); \
+		if (const UE::Mass::Logging::FHooks* MassLoggingHooks = UE::Mass::Logging::GetHooks(); MassLoggingHooks && (*MassLoggingHooks->IsRecordingFn)()) \
+		{ \
+			(*MassLoggingHooks->CategorizedLogFn)(LogOwner, CategoryName, ELogVerbosity::Verbosity, *FString(FUtf8String::Printf(Format, ##__VA_ARGS__))); \
+		} \
+	} while (false)
+#define UE_MASS_DEBUG_CLOGF(Condition, LogOwner, CategoryName, Verbosity, Format, ...) \
+	do \
+	{ \
+		if (Condition) \
+		{ \
+			UE_MASS_DEBUG_LOGF(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); \
+		} \
+	} while (false)
+// Wide-format body shared by the deprecated UE_MASS_DEBUG_LOG and UE_MASS_DEBUG_CLOG, so that each of them reports itself rather than the other.
+#define UE_PRIVATE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ...) \
 	do \
 	{ \
 		UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); \
@@ -98,20 +118,24 @@ inline void Redirect(const UObject* FromObject, const UObject* ToObject)
 			(*MassLoggingHooks->CategorizedLogFn)(LogOwner, CategoryName, ELogVerbosity::Verbosity, *FString::Printf(Format, ##__VA_ARGS__)); \
 		} \
 	} while (false)
-#define UE_MASS_DEBUG_CLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) \
+#define UE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_MASS_DEBUG_LOG has been deprecated, please use UE_MASS_DEBUG_LOGF instead.") \
+	UE_PRIVATE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__)
+#define UE_MASS_DEBUG_CLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_MASS_DEBUG_CLOG has been deprecated, please use UE_MASS_DEBUG_CLOGF instead.") \
 	do \
 	{ \
 		if (Condition) \
 		{ \
-			UE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); \
+			UE_PRIVATE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); \
 		} \
 	} while (false)
 #define UE_MASS_DEBUG_REDIRECT(Src, Dest) UE::Mass::Logging::Redirect(Src, Dest)
 
 #else
 
-#define UE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ...) do { UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); } while (false)
-#define UE_MASS_DEBUG_CLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) do { UE_CLOG(Condition, CategoryName, Verbosity, Format, ##__VA_ARGS__); } while (false)
+#define UE_MASS_DEBUG_LOGF(LogOwner, CategoryName, Verbosity, Format, ...) do { UE_LOGF(CategoryName, Verbosity, Format, ##__VA_ARGS__); } while (false)
+#define UE_MASS_DEBUG_CLOGF(Condition, LogOwner, CategoryName, Verbosity, Format, ...) do { UE_CLOGF(Condition, CategoryName, Verbosity, Format, ##__VA_ARGS__); } while (false)
+#define UE_MASS_DEBUG_LOG(LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_MASS_DEBUG_LOG has been deprecated, please use UE_MASS_DEBUG_LOGF instead.") do { UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__); } while (false)
+#define UE_MASS_DEBUG_CLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_MASS_DEBUG_CLOG has been deprecated, please use UE_MASS_DEBUG_CLOGF instead.") do { UE_CLOG(Condition, CategoryName, Verbosity, Format, ##__VA_ARGS__); } while (false)
 #define UE_MASS_DEBUG_REDIRECT(Src, Dest)
 
 #endif // UE_MASS_RECORDING_ENABLED

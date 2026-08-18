@@ -72,12 +72,12 @@ void FInputDebugCaptureService::Initialize()
 	if (Endpoint.IsValid())
 	{
 		Endpoint->Subscribe<FPlayerInputDebuggerServicePing>();
-		UE_LOG(LogPlayerInputDebugger, Log, TEXT("Player Input Debugger capture service listening (instance %s)."),
+		UE_LOGF(LogPlayerInputDebugger, Log, "Player Input Debugger capture service listening (instance %ls).",
 			*FApp::GetInstanceId().ToString());
 	}
 	else
 	{
-		UE_LOG(LogPlayerInputDebugger, Warning, TEXT("Player Input Debugger capture service failed to create a message endpoint."));
+		UE_LOGF(LogPlayerInputDebugger, Warning, "Player Input Debugger capture service failed to create a message endpoint.");
 	}
 }
 
@@ -150,7 +150,7 @@ void FInputDebugCaptureService::HandleSubscribe(const FPlayerInputDebuggerSubscr
 	{
 		Subscriber = &Subscribers.AddDefaulted_GetRef();
 		Subscriber->Address = Context->GetSender();
-		UE_LOG(LogPlayerInputDebugger, Log, TEXT("Debugger tool subscribed: %s"), *Context->GetSender().ToString());
+		UE_LOGF(LogPlayerInputDebugger, Log, "Debugger tool subscribed: %ls", *Context->GetSender().ToString());
 	}
 
 	Subscriber->TopicMask                = Message.TopicMask;
@@ -316,7 +316,7 @@ void FInputDebugCaptureService::HandleConsoleCommand(const FPlayerInputDebuggerC
 	// Queue for the next tick so it runs in the normal deferred-command context
 	// rather than mid message-dispatch.
 	GEngine->DeferredCommands.Add(Command);
-	UE_LOG(LogPlayerInputDebugger, Log, TEXT("Remote console command queued: %s"), *Command);
+	UE_LOGF(LogPlayerInputDebugger, Log, "Remote console command queued: %ls", *Command);
 	SendCommandAck(Message.CommandId, true, FString(), Context->GetSender());
 }
 
@@ -366,7 +366,7 @@ void FInputDebugCaptureService::Activate()
 	LastPlayerControllerRevalidateTime = Now;
 	LastSentPlayerControllers.Reset();
 
-	UE_LOG(LogPlayerInputDebugger, Log, TEXT("Player Input Debugger capture activated."));
+	UE_LOGF(LogPlayerInputDebugger, Log, "Player Input Debugger capture activated.");
 }
 
 void FInputDebugCaptureService::Deactivate()
@@ -412,7 +412,7 @@ void FInputDebugCaptureService::Deactivate()
 	bDeviceSnapshotDirty = false;
 	bPlayerControllerListDirty = false;
 
-	UE_LOG(LogPlayerInputDebugger, Log, TEXT("Player Input Debugger capture deactivated."));
+	UE_LOGF(LogPlayerInputDebugger, Log, "Player Input Debugger capture deactivated.");
 }
 
 bool FInputDebugCaptureService::TickActive(float DeltaTime)
@@ -428,7 +428,7 @@ bool FInputDebugCaptureService::TickActive(float DeltaTime)
 		{
 			if (Now - Subscribers[Index].LastHeartbeatTime > HeartbeatTimeoutSeconds)
 			{
-				UE_LOG(LogPlayerInputDebugger, Log, TEXT("Debugger tool timed out: %s"), *Subscribers[Index].Address.ToString());
+				UE_LOGF(LogPlayerInputDebugger, Log, "Debugger tool timed out: %ls", *Subscribers[Index].Address.ToString());
 				Subscribers.RemoveAt(Index);
 				bRemovedAny = true;
 			}
@@ -803,7 +803,7 @@ void FInputDebugCaptureService::RemoveSubscriber(const FMessageAddress& Address)
 
 	if (NumRemoved > 0)
 	{
-		UE_LOG(LogPlayerInputDebugger, Log, TEXT("Debugger tool unsubscribed: %s"), *Address.ToString());
+		UE_LOGF(LogPlayerInputDebugger, Log, "Debugger tool unsubscribed: %ls", *Address.ToString());
 		RecomputeSubscriberUnion();
 
 		if (Subscribers.IsEmpty() && bActive)

@@ -131,7 +131,7 @@ QueryHandle MyQuery = DataStorage->RegisterQuery(
 DataStorage->RunQuery(MyQuery, CreateDirectQueryCallbackBinding(
     [](RowHandle Row, const FMyPluginLabelColumn& Label)
     {
-        UE_LOG(LogTemp, Log, TEXT("Row: %s"), *Label.Label);
+        UE_LOGF(LogTemp, Log, "Row: %ls", *Label.Label);
     }));
 
 DataStorage->UnregisterQuery(MyQuery);

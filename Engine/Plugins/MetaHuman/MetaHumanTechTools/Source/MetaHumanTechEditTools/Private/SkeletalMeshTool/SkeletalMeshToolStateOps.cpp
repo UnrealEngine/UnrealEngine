@@ -15,7 +15,7 @@ namespace UE::MetaHuman::StateOps
 	{
 		if (InTextureHFIndex >= InFaceState.GetNumHighFrequencyVariants())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Number of character Identity variants %i less than input texture index %i, max variant will be used"), InFaceState.GetNumHighFrequencyVariants(), InTextureHFIndex);
+			UE_LOGF(LogMetaHumanTechEditTools, Warning, "Number of character Identity variants %i less than input texture index %i, max variant will be used", InFaceState.GetNumHighFrequencyVariants(), InTextureHFIndex);
 			return InFaceState.GetNumHighFrequencyVariants() - 1;
 		}
 		return InTextureHFIndex;
@@ -37,7 +37,7 @@ namespace UE::MetaHuman::StateOps
 		const TArray<int32> NumVerticesPerLOD = InOutBodyState.GetNumVerticesPerLOD();
 		if (NumVerticesPerLOD.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body state reports no LODs; cannot migrate a legacy face state"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Body state reports no LODs; cannot migrate a legacy face state");
 			return false;
 		}
 
@@ -60,7 +60,7 @@ namespace UE::MetaHuman::StateOps
 			const int32 NumVertices = InIdentityModels.Face->GetNumLOD0MeshVertices(MeshType);
 			if (NumVertices <= 0)
 			{
-				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Face model reports %i vertices for part %i; cannot migrate a legacy face state"), NumVertices, (int32)MeshType);
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Face model reports %i vertices for part %i; cannot migrate a legacy face state", NumVertices, (int32)MeshType);
 				return false;
 			}
 			TArray<FVector3f>& PartVerts = FacePartsVertices.FindOrAdd(DNAMeshIndex);
@@ -94,7 +94,7 @@ namespace UE::MetaHuman::StateOps
 		InOutBodyState.GetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
 		if (!InOutBodyState.SetMesh(BodyVertices.Vertices, /*bRepositionHelperJoints*/ false))
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to write the migrated mesh into the body state"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to write the migrated mesh into the body state");
 			return false;
 		}
 		InOutBodyState.SetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
@@ -107,7 +107,7 @@ namespace UE::MetaHuman::StateOps
 		Options.AlignmentOptions = EAlignmentOptions::None;
 		if (!InOutFaceState.FitToTarget(FacePartsVertices, Options))
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to fit the migrated face state to the body-derived parts"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to fit the migrated face state to the body-derived parts");
 			return false;
 		}
 
@@ -229,7 +229,7 @@ namespace UE::MetaHuman::StateOps
 		// function is also reachable directly, so it validates rather than trusting the caller.
 		if (!InFaceDna.IsValid() || !InBodyDna.IsValid())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Cannot merge face DNA: face DNA valid=%d, body DNA valid=%d"), InFaceDna.IsValid(), InBodyDna.IsValid());
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot merge face DNA: face DNA valid=%d, body DNA valid=%d", InFaceDna.IsValid(), InBodyDna.IsValid());
 			return nullptr;
 		}
 
@@ -241,14 +241,14 @@ namespace UE::MetaHuman::StateOps
 		InBodyState.CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);
 		if (!Dna.IsValid())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to copy body joints into face DNA"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to copy body joints into face DNA");
 			return nullptr;
 		}
 
 		Dna = InIdentityModels.Face->UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedModelVertexInfluenceWeights, Dna->Unwrap(), InFaceState);
 		if (!Dna.IsValid())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to update face skin weights from body"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to update face skin weights from body");
 			return nullptr;
 		}
 
@@ -388,7 +388,7 @@ namespace UE::MetaHuman::StateOps
 		{
 			// Body-only measurements are a legitimate degraded result, but it is worth knowing that the face
 			// contribution was skipped rather than silently measuring zero head vertices.
-			UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Face archetype DNA reader missing from identity models; returning body-only measurements"));
+			UE_LOGF(LogMetaHumanTechEditTools, Warning, "Face archetype DNA reader missing from identity models; returning body-only measurements");
 		}
 
 		if (TSharedPtr<IDNAReader> ArchetypeDNAReader = InIdentityModels.FaceArchetypeDna)
@@ -446,7 +446,7 @@ namespace UE::MetaHuman::StateOps
 		// An all-null non-empty array may produce a no-op blended copy, and the start state is not mutated.
 		if (InPresetStates.IsEmpty() || InPresetStates.Num() > InPresetWeights.Num())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Face region blend rejected: %i preset states, %i weights"), InPresetStates.Num(), InPresetWeights.Num());
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Face region blend rejected: %i preset states, %i weights", InPresetStates.Num(), InPresetWeights.Num());
 			return nullptr;
 		}
 
@@ -473,7 +473,7 @@ namespace UE::MetaHuman::StateOps
 		// An all-null non-empty array may produce a no-op blended copy, and the start state is not mutated.
 		if (InPresetStates.IsEmpty() || InPresetStates.Num() > InPresetWeights.Num())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body region blend rejected: %i preset states, %i weights"), InPresetStates.Num(), InPresetWeights.Num());
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Body region blend rejected: %i preset states, %i weights", InPresetStates.Num(), InPresetWeights.Num());
 			return nullptr;
 		}
 
@@ -546,7 +546,7 @@ namespace UE::MetaHuman::StateOps
 		const int32 VariantCount = InOutFaceState.GetVariantsCount(TEXT("teeth"));
 		if (VariantCount < RequiredVariantCount)
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Face model reports %i teeth variants but %i are required; teeth variant not applied"), VariantCount, RequiredVariantCount);
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Face model reports %i teeth variants but %i are required; teeth variant not applied", VariantCount, RequiredVariantCount);
 			return;
 		}
 
@@ -640,7 +640,7 @@ namespace UE::MetaHuman::StateOps
 		// Fits a copied state to target vertices without applying the result to a live state.
 		if (!InTargetVertices.Find(EHeadFitToTargetMeshes::Head))
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Target vertices must contain a conformed head mesh to fit"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Target vertices must contain a conformed head mesh to fit");
 			return nullptr;
 		}
 
@@ -651,7 +651,7 @@ namespace UE::MetaHuman::StateOps
 			const int32 ExpectedVertexCount = GetNumFaceLOD0MeshVertices(InIdentityModels, PartMesh.Key);
 			if (ExpectedVertexCount <= 0 || PartMesh.Value.Num() != ExpectedVertexCount)
 			{
-				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Target vertices for face part %i have %i vertices, expected %i"), (int32)PartMesh.Key, PartMesh.Value.Num(), ExpectedVertexCount);
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Target vertices for face part %i have %i vertices, expected %i", (int32)PartMesh.Key, PartMesh.Value.Num(), ExpectedVertexCount);
 				return nullptr;
 			}
 		}
@@ -699,7 +699,7 @@ namespace UE::MetaHuman::StateOps
 		// but an empty target is rejected here so the failure is attributable.
 		if (InVertices.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Cannot conform body state: no target vertices supplied"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot conform body state: no target vertices supplied");
 			return nullptr;
 		}
 
@@ -716,7 +716,7 @@ namespace UE::MetaHuman::StateOps
 		// Translations and rotations are parallel per-joint arrays.
 		if (InTranslations.IsEmpty() || InTranslations.Num() != InRotations.Num())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Cannot set body joints: %i translations, %i rotations"), InTranslations.Num(), InRotations.Num());
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot set body joints: %i translations, %i rotations", InTranslations.Num(), InRotations.Num());
 			return nullptr;
 		}
 
@@ -724,12 +724,12 @@ namespace UE::MetaHuman::StateOps
 		TSharedRef<FBodyState> BodyState = MakeShared<FBodyState>(InState);
 		if (!BodyState->SetJointTranslations(InTranslations, bInImportHelperJoints))
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to set body joint translations"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to set body joint translations");
 			return nullptr;
 		}
 		if (!BodyState->SetJointRotations(InRotations, bInImportHelperJoints))
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to set body joint rotations"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to set body joint rotations");
 			return nullptr;
 		}
 		return BodyState;
@@ -740,7 +740,7 @@ namespace UE::MetaHuman::StateOps
 		// Sets the mesh on a copied body state.
 		if (InVertices.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Cannot set body mesh: no vertices supplied"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot set body mesh: no vertices supplied");
 			return nullptr;
 		}
 
@@ -786,7 +786,7 @@ namespace UE::MetaHuman::StateOps
 		// never masquerade as a fitted one.
 		if (InBodyVertices.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Cannot fit face from body: no body vertices supplied"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot fit face from body: no body vertices supplied");
 			return nullptr;
 		}
 
@@ -795,7 +795,7 @@ namespace UE::MetaHuman::StateOps
 		Options.AlignmentOptions = EAlignmentOptions::None;
 		if (!FaceState->FitFromBodyVertices(InBodyVertices, Options))
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to fit face state from body vertices"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to fit face state from body vertices");
 			return nullptr;
 		}
 		return FaceState;
@@ -856,7 +856,7 @@ namespace UE::MetaHuman::StateOps
 			TSharedPtr<IDNAReader> HeadArchetypeReader = InIdentityModels.FaceArchetypeDna;
 			if (!HeadArchetypeReader)
 			{
-				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Face archetype DNA reader missing from identity models"));
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Face archetype DNA reader missing from identity models");
 				return EImportErrorCode::GeneralError;
 			}
 			if (InHeadDna->GetVertexPositionCount(0) != HeadArchetypeReader->GetVertexPositionCount(0))
@@ -877,7 +877,7 @@ namespace UE::MetaHuman::StateOps
 
 			if (Mapping.Num() != BodyVertices.Num())
 			{
-				UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body-to-combined mapping has %i entries for %i body vertices"), Mapping.Num(), BodyVertices.Num());
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Body-to-combined mapping has %i entries for %i body vertices", Mapping.Num(), BodyVertices.Num());
 				return EImportErrorCode::GeneralError;
 			}
 
@@ -888,7 +888,7 @@ namespace UE::MetaHuman::StateOps
 				const int32 CombinedVertexIndex = Mapping[BodyVertexIndex];
 				if (!CombinedVertices.IsValidIndex(CombinedVertexIndex))
 				{
-					UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body-to-combined mapping entry %i is out of range for a combined mesh of %i vertices"), CombinedVertexIndex, CombinedVertices.Num());
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Body-to-combined mapping entry %i is out of range for a combined mesh of %i vertices", CombinedVertexIndex, CombinedVertices.Num());
 					return EImportErrorCode::GeneralError;
 				}
 				CombinedVertices[CombinedVertexIndex] = BodyVertices[BodyVertexIndex];
@@ -912,7 +912,7 @@ namespace UE::MetaHuman::StateOps
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = InIdentityModels.BodyArchetypeDna;
 		if (!ArchetypeDnaReader)
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body archetype DNA reader missing from identity models"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Body archetype DNA reader missing from identity models");
 			return EImportErrorCode::GeneralError;
 		}
 		if (ArchetypeDnaReader->GetJointCount() != InBodyDna->GetJointCount())
@@ -935,7 +935,7 @@ namespace UE::MetaHuman::StateOps
 		// reporting Success here would hand the solver two arrays of different lengths.
 		if (OutJointWorldTranslations.Num() != OutJointRotations.Num())
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Body DNA yielded %i joint translations for %i joints"), OutJointWorldTranslations.Num(), OutJointRotations.Num());
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Body DNA yielded %i joint translations for %i joints", OutJointWorldTranslations.Num(), OutJointRotations.Num());
 			OutJointWorldTranslations.Empty();
 			OutJointRotations.Empty();
 			return EImportErrorCode::GeneralError;

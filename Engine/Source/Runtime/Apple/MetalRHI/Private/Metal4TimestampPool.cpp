@@ -24,7 +24,7 @@ FMetal4TimestampPool::FMetal4TimestampPool(FMetalDevice& InDevice)
 		static bool bLoggedWarning = false;
 		if (!bLoggedWarning)
 		{
-			UE_LOG(LogMetal, Warning, TEXT("MTL4 queryTimestampFrequency() returned 0; all GPU timestamps will resolve to 0."));
+			UE_LOGF(LogMetal, Warning, "MTL4 queryTimestampFrequency() returned 0; all GPU timestamps will resolve to 0.");
 			bLoggedWarning = true;
 		}
 	}
@@ -49,7 +49,7 @@ FMetal4TimestampPool::FHeapPage* FMetal4TimestampPool::AllocatePage()
 		static bool bLoggedWarning = false;
 		if (!bLoggedWarning)
 		{
-			UE_LOG(LogMetal, Warning, TEXT("Failed to allocate MTL4 timestamp counter heap; GPU timings will be missing. Error: %s"),
+			UE_LOGF(LogMetal, Warning, "Failed to allocate MTL4 timestamp counter heap; GPU timings will be missing. Error: %ls",
 				Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("unknown"));
 			bLoggedWarning = true;
 		}

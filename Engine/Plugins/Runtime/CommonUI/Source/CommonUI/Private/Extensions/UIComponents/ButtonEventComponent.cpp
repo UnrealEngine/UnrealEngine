@@ -68,9 +68,9 @@ void UButtonEventComponent::OnConstruct()
 
 	if (!FoundButton)
 	{
-		UE_LOG(LogCommonUI, Warning,
-			TEXT("UButtonEventComponent on widget '%s' could not resolve an enclosing UCommonButtonBase. ")
-			TEXT("This component must live inside a UCommonButtonBase's widget tree to forward events."),
+		UE_LOGF(LogCommonUI, Warning,
+			"UButtonEventComponent on widget '%ls' could not resolve an enclosing UCommonButtonBase. "
+			"This component must live inside a UCommonButtonBase's widget tree to forward events.",
 			*OwningWidget->GetName());
 		return;
 	}

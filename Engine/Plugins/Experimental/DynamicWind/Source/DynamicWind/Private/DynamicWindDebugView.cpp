@@ -970,9 +970,9 @@ void FDynamicWindDebugViewExtension::RenderExternalOccupancyVolume(FRDGBuilder& 
 		if (GLastReportedCellCount != NumCells)
 		{
 			GLastReportedCellCount = NumCells;
-			UE_LOG(LogDynamicWind, Warning,
-				TEXT("DynamicWind.Debug.Occupancy is drawing %u of %u cells at level %u; everything above ")
-				TEXT("that z height is cut off. Raise DynamicWind.Debug.Occupancy.MaxCells, or the Level."),
+			UE_LOGF(LogDynamicWind, Warning,
+				"DynamicWind.Debug.Occupancy is drawing %u of %u cells at level %u; everything above "
+				"that z height is cut off. Raise DynamicWind.Debug.Occupancy.MaxCells, or the Level.",
 				DrawCells, NumCells, Level);
 		}
 	}

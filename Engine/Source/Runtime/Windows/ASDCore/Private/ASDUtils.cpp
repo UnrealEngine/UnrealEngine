@@ -72,9 +72,9 @@ FString SanitizeAdapterFamilyName(const FString& RawName)
 
 	if (FirstUnexpectedCharacter != 0)
 	{
-		UE_LOG(LogASDCore, Warning,
-			TEXT("SanitizeAdapterFamilyName: replaced unexpected filesystem-unsafe character "
-			     "U+%04X in adapter family name '%s' with '_'."),
+		UE_LOGF(LogASDCore, Warning,
+			"SanitizeAdapterFamilyName: replaced unexpected filesystem-unsafe character "
+			"U+%04X in adapter family name '%ls' with '_'.",
 			(uint32)FirstUnexpectedCharacter, *RawName);
 	}
 	return Safe;

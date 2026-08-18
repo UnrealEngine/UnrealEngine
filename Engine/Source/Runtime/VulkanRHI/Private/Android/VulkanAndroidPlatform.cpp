@@ -1576,7 +1576,7 @@ public:
 
 	virtual void LogError(const char* Message) override
 	{
-		UE_LOG(LogTemp, Error, TEXT("%hs"), Message);
+		UE_LOGF(LogTemp, Error, "%hs", Message);
 	}
 
 private:

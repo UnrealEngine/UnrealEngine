@@ -82,8 +82,8 @@ namespace UE::Editor::DataStorage::VersePathClassRowPrivate
 
 			if (GranteeRow == InvalidRowHandle)
 			{
-				UE_LOG(LogTedsVersePathSync, Warning,
-					TEXT("CreateVersePathClassRow: could not resolve or mint a row for grant path '%s', the grant is lost."),
+				UE_LOGF(LogTedsVersePathSync, Warning,
+					"CreateVersePathClassRow: could not resolve or mint a row for grant path '%ls', the grant is lost.",
 					*GrantPath);
 				continue;
 			}
@@ -218,8 +218,8 @@ namespace UE::Editor::DataStorage
 		if (ClassTable == InvalidTableHandle || DomainTable == InvalidTableHandle
 			|| ChildOfRelation == InvalidRelationTypeHandle)
 		{
-			UE_LOG(LogTedsVersePathSync, Verbose,
-				TEXT("CreateVersePathClassRow: tables are not registered yet, skipping '%s'."),
+			UE_LOGF(LogTedsVersePathSync, Verbose,
+				"CreateVersePathClassRow: tables are not registered yet, skipping '%ls'.",
 				*Class.GetName());
 			return InvalidRowHandle;
 		}
@@ -255,8 +255,8 @@ namespace UE::Editor::DataStorage
 			}
 			else
 			{
-				UE_LOG(LogTedsVersePathSync, Warning,
-					TEXT("CreateVersePathClassRow: '%s' is already mapped to a row that is neither a class nor a promotable stub, refusing to set it."),
+				UE_LOGF(LogTedsVersePathSync, Warning,
+					"CreateVersePathClassRow: '%ls' is already mapped to a row that is neither a class nor a promotable stub, refusing to set it.",
 					*NormalizedPath);
 				return InvalidRowHandle;
 			}
@@ -359,8 +359,8 @@ namespace UE::Editor::DataStorage
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
 		if (FieldTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
 		{
-			UE_LOG(LogTedsVersePathSync, Verbose,
-				TEXT("SyncVersePathClassMemberRows: tables are not registered yet, skipping '%s'."),
+			UE_LOGF(LogTedsVersePathSync, Verbose,
+				"SyncVersePathClassMemberRows: tables are not registered yet, skipping '%ls'.",
 				*Class.GetName());
 			return;
 		}
@@ -462,8 +462,8 @@ namespace UE::Editor::DataStorage
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
 		if (DomainTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
 		{
-			UE_LOG(LogTedsVersePathSync, Verbose,
-				TEXT("RenameVersePathClassRow: tables are not registered yet, skipping '%s'."),
+			UE_LOGF(LogTedsVersePathSync, Verbose,
+				"RenameVersePathClassRow: tables are not registered yet, skipping '%ls'.",
 				*Class.GetName());
 			return InvalidRowHandle;
 		}
@@ -496,8 +496,8 @@ namespace UE::Editor::DataStorage
 		if (DestinationRow != InvalidRowHandle && DestinationRow != SourceRow
 			&& Storage.IsRowAvailable(DestinationRow))
 		{
-			UE_LOG(LogTedsVersePathSync, Warning,
-				TEXT("RenameVersePathClassRow: destination '%s' is already occupied by a different row, refusing to rename '%s'."),
+			UE_LOGF(LogTedsVersePathSync, Warning,
+				"RenameVersePathClassRow: destination '%ls' is already occupied by a different row, refusing to rename '%ls'.",
 				*NewPath, *OldPath);
 			return InvalidRowHandle;
 		}
@@ -539,8 +539,8 @@ namespace UE::Editor::DataStorage
 				if (OccupyingRow != InvalidRowHandle && OccupyingRow != DescendantRow
 					&& Storage.IsRowAvailable(OccupyingRow))
 				{
-					UE_LOG(LogTedsVersePathSync, Warning,
-						TEXT("RenameVersePathClassRow: descendant destination '%s' is already occupied by a different row, dropping the old mapping without remapping."),
+					UE_LOGF(LogTedsVersePathSync, Warning,
+						"RenameVersePathClassRow: descendant destination '%ls' is already occupied by a different row, dropping the old mapping without remapping.",
 						*NewKey);
 					return;
 				}

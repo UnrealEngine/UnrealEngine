@@ -278,8 +278,8 @@ void UMetaHumanSkeletalMeshEditTool::Setup(const FEditState& InEditState, const 
 	if (!FaceMesh || !BodyMesh)
 	{
 		// Detached or stale targets make setup a no-op.
-		UE_LOG(LogMetaHumanTechEditTools, Warning,
-			TEXT("Setup: no-op for tool '%s' - %s target is detached or stale"),
+		UE_LOGF(LogMetaHumanTechEditTools, Warning,
+			"Setup: no-op for tool '%ls' - %ls target is detached or stale",
 			*ToolName.ToString(), !FaceMesh ? TEXT("face mesh") : TEXT("body mesh"));
 		return;
 	}
@@ -1057,7 +1057,7 @@ void UMetaHumanSkeletalMeshEditTool::CommitBodyState()
 	FSharedBuffer BodyBuffer;
 	if (!BodyState->Serialize(BodyBuffer))
 	{
-		UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("CommitBodyState: the body state failed to serialize; the committed state is unchanged."));
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitBodyState: the body state failed to serialize; the committed state is unchanged.");
 		return;
 	}
 
@@ -1092,7 +1092,7 @@ void UMetaHumanSkeletalMeshEditTool::Commit()
 	FSharedBuffer BodyBuffer;
 	if (bDoBody && !BodyState->Serialize(BodyBuffer))
 	{
-		UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("Commit: the body state failed to serialize; only the face half will be committed."));
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "Commit: the body state failed to serialize; only the face half will be committed.");
 		bDoBody = false;
 	}
 
@@ -1195,7 +1195,7 @@ void UMetaHumanSkeletalMeshEditTool::ReconcileAfterUndo()
 	TSharedPtr<FBodyState> HydratedBody;
 	if (!UE::MetaHuman::StateOps::HydrateStates(CommittedEditState, *IdentityModels, HydratedFace, HydratedBody))
 	{
-		UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("ReconcileAfterUndo: the committed state failed to hydrate; the live state is unchanged."));
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "ReconcileAfterUndo: the committed state failed to hydrate; the live state is unchanged.");
 		return;
 	}
 
@@ -1226,7 +1226,7 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 	// Validate the template before requesting conforming data; failures leave live face state unchanged.
 	if (!IsValid(InTemplateMeshes.TemplateMesh))
 	{
-		UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("ImportFromTemplateMeshes called with an invalid template mesh"));
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ImportFromTemplateMeshes called with an invalid template mesh");
 		return EImportErrorCode::InvalidHeadMesh;
 	}
 
@@ -1234,7 +1234,7 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 	const EImportErrorCode ErrorCode = GetDataForConforming(InIdentityModels, InTemplateMeshes, InImportParams, ConformalVertices);
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-		UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported"));
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported");
 		return ErrorCode;
 	}
 
@@ -1247,7 +1247,7 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 	// Require a head entry before fitting target vertices into a candidate face state.
 	if (!InTargetVertices.Contains(EHeadFitToTargetMeshes::Head))
 	{
-		UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("The target vertices must contain a head mesh entry"));
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "The target vertices must contain a head mesh entry");
 		return EImportErrorCode::NoHeadMeshPresent;
 	}
 
@@ -1561,7 +1561,7 @@ TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::ApplyFaceDna(const FEditS
 			const float Tolerance = 0.001f;
 			if (!FMetaHumanSkeletalMeshUtils::CompareDnaToStateVertices(MergedFaceDna, VerticesAndNormals.Vertices, FaceState.ToSharedPtr(), Tolerance))
 			{
-				UE_LOG(LogMetaHumanTechEditTools, Warning, TEXT("DNA vertices mismatch with the State"));
+				UE_LOGF(LogMetaHumanTechEditTools, Warning, "DNA vertices mismatch with the State");
 			}
 		}
 

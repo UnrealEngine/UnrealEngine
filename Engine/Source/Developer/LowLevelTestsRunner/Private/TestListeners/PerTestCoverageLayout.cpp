@@ -153,16 +153,16 @@ FCoverageCounterLayout DiscoverCoverageCounterLayout()
 			FCoverageCounterLayout Layout;
 			if (TryDecode(Stride, bRelative, DataBegin, DataEnd, CountersBegin, CountersEnd, Layout))
 			{
-				UE_LOG(LogLowLevelTestsCoverage, Log,
-					TEXT("Per-test coverage: decoded profile record layout (stride=%" SIZE_T_FMT ", relative=%d, %d functions, %" SIZE_T_FMT " counters)."),
+				UE_LOGF(LogLowLevelTestsCoverage, Log,
+					"Per-test coverage: decoded profile record layout (stride=%" SIZE_T_FMT ", relative=%d, %d functions, %" SIZE_T_FMT " counters).",
 					Stride, bRelative ? 1 : 0, Layout.NameRefs.Num(), static_cast<size_t>(CountersEnd - CountersBegin));
 				return Layout;
 			}
 		}
 	}
 
-	UE_LOG(LogLowLevelTestsCoverage, Warning,
-		TEXT("Per-test coverage: could not self-validate a profile record layout against this build's LLVM version; disabling per-test attribution for this run."));
+	UE_LOGF(LogLowLevelTestsCoverage, Warning,
+		"Per-test coverage: could not self-validate a profile record layout against this build's LLVM version; disabling per-test attribution for this run.");
 	return FCoverageCounterLayout();
 }
 

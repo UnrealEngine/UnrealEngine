@@ -50,11 +50,11 @@ static FMetalRenderPipelineConfig BuildRenderPipelineConfig(
 		Config.VertexShader.ConstantValues = NS::TransferPtr(
 			VertexShader->BuildFunctionConstantValues(Init.BoundShaderState.VertexShaderSpecializationConstants));
 
-		UE_CLOG(!Config.VertexShader.Library, LogMetal, Error,
-			TEXT("BuildRenderPipelineConfig: VertexShader Library is null! SourceLen=%u, SourceCRC=%u"),
+		UE_CLOGF(!Config.VertexShader.Library, LogMetal, Error,
+			"BuildRenderPipelineConfig: VertexShader Library is null! SourceLen=%u, SourceCRC=%u",
 			VertexShader->SourceLen, VertexShader->SourceCRC);
-		UE_CLOG(Config.VertexShader.FunctionName.IsEmpty(), LogMetal, Error,
-			TEXT("BuildRenderPipelineConfig: VertexShader FunctionName is empty! SourceLen=%u, SourceCRC=%u"),
+		UE_CLOGF(Config.VertexShader.FunctionName.IsEmpty(), LogMetal, Error,
+			"BuildRenderPipelineConfig: VertexShader FunctionName is empty! SourceLen=%u, SourceCRC=%u",
 			VertexShader->SourceLen, VertexShader->SourceCRC);
 	}
 
@@ -1400,7 +1400,7 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 #if METAL_DEBUG_OPTIONS
 		if (GFrameCounter > 3)
 		{
-			UE_LOG(LogMetal, Verbose, TEXT("Created a hitchy pipeline state for hash %llx %llx %llx"), (uint64)Key.RenderPipelineHash.RasterBits, (uint64)(Key.RenderPipelineHash.TargetBits), (uint64)Key.VertexDescriptorHash.VertexDescHash);
+			UE_LOGF(LogMetal, Verbose, "Created a hitchy pipeline state for hash %llx %llx %llx", (uint64)Key.RenderPipelineHash.RasterBits, (uint64)(Key.RenderPipelineHash.TargetBits), (uint64)Key.VertexDescriptorHash.VertexDescHash);
 		}
 #endif
     }

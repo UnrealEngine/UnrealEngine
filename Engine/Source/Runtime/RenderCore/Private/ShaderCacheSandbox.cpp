@@ -58,9 +58,9 @@ static FDelayedAutoRegisterHelper GAnnounceCacheSandbox(EDelayedRegisterRunPhase
 
 	if (bActive)
 	{
-		UE_LOG(LogShaderCacheSandbox, Display,
-			TEXT("Shader cache sandboxing is ACTIVE on '%s' (%s). Shader DDC writes are routed to a machine-local ")
-			TEXT("bucket and will not propagate to shared/remote DDC."),
+		UE_LOGF(LogShaderCacheSandbox, Display,
+			"Shader cache sandboxing is ACTIVE on '%ls' (%ls). Shader DDC writes are routed to a machine-local "
+			"bucket and will not propagate to shared/remote DDC.",
 			FPlatformProcess::ComputerName(),
 			bDetected ? TEXT("local edits to shader-affecting code detected")
 					  : TEXT("forced on via r.Shaders.CacheSandbox"));
@@ -68,9 +68,9 @@ static FDelayedAutoRegisterHelper GAnnounceCacheSandbox(EDelayedRegisterRunPhase
 	else if (bDetected)
 	{
 		// Edits were detected but the override disabled sandboxing: warn, since the shared cache is at risk.
-		UE_LOG(LogShaderCacheSandbox, Warning,
-			TEXT("Shader cache sandboxing is DISABLED via r.Shaders.CacheSandbox despite local edits to ")
-			TEXT("shader-affecting code; shader DDC writes from this build may pollute the shared cache."));
+		UE_LOGF(LogShaderCacheSandbox, Warning,
+			"Shader cache sandboxing is DISABLED via r.Shaders.CacheSandbox despite local edits to "
+			"shader-affecting code; shader DDC writes from this build may pollute the shared cache.");
 	}
 });
 

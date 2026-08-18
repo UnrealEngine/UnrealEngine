@@ -6033,14 +6033,14 @@ void FEntityReplication_EntityName::Define()
 			// Default-named entity, ex: entity_1. Should not be replicated
 			{
 				verse::entity* ServerEntity = NewObject<verse::entity>(ServerSimulation);
-				UE_LOG(LogNet, Display, TEXT("Server entity name:%s"), *ServerEntity->GetFName().ToString());
+				UE_LOGF(LogNet, Display, "Server entity name:%ls", *ServerEntity->GetFName().ToString());
 				ServerEntity->CreateComponentNative<verse::replication_component>();
 				ServerSimulation->AddEntitiesNative({ServerEntity});
 
 				// Create a dummy client entity so the entity_1 name is already used.
 				{
 					verse::entity* ClientDummyEntity = NewObject<verse::entity>(ClientSimulation);
-					UE_LOG(LogNet, Display, TEXT("Dummy Client name:%s"), *ClientDummyEntity->GetFName().ToString());
+					UE_LOGF(LogNet, Display, "Dummy Client name:%ls", *ClientDummyEntity->GetFName().ToString());
 				}
 
 				TestWorld->TickAll();

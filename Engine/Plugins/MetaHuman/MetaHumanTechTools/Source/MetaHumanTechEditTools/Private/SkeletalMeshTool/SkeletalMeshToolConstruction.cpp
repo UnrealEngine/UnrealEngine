@@ -77,7 +77,7 @@ namespace UE::MetaHuman::Construction
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details."));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details.");
 		}
 
 		return CreatedFaceMesh;
@@ -97,7 +97,7 @@ namespace UE::MetaHuman::Construction
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to generate Body Skeletal Mesh from DNA"));
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Body Skeletal Mesh from DNA");
 		}
 
 		return CreatedBodyMesh;
@@ -130,7 +130,7 @@ namespace UE::MetaHuman::Construction
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details."));
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details.");
 				}
 			}
 		}
@@ -150,7 +150,7 @@ namespace UE::MetaHuman::Construction
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to generate Body Skeletal Mesh from DNA"));
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to generate Body Skeletal Mesh from DNA");
 				}
 			}
 		}
@@ -168,7 +168,7 @@ namespace UE::MetaHuman::Construction
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to load the face archetype DNA file from plugin content"));
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to load the face archetype DNA file from plugin content");
 				}
 			}
 			else
@@ -190,7 +190,7 @@ namespace UE::MetaHuman::Construction
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to load the body archetype DNA file from plugin content"));
+					UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to load the body archetype DNA file from plugin content");
 				}
 			}
 			else
@@ -213,7 +213,7 @@ namespace UE::MetaHuman::Construction
 		UPhysicsAsset* PhysicsAsset = DuplicateObject(static_cast<UPhysicsAsset*>(InArchetype), InOuter, AssetName);
         if (!PhysicsAsset)
         {
-            UE_LOG(LogMetaHumanTechEditTools, Error, TEXT("Failed to duplicate physics asset for character '%s'."), *InCharacterName);
+            UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to duplicate physics asset for character '%ls'.", *InCharacterName);
             return nullptr;
         }
 

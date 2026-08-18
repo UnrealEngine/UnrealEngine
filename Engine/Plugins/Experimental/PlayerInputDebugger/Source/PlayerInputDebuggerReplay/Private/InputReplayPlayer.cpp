@@ -98,7 +98,7 @@ bool FInputReplayPlayer::LoadFromLines(const TArray<FString>& Lines, const FStri
 
 	if (MalformedLines > 0)
 	{
-		UE_LOG(LogInputReplay, Warning, TEXT("Skipped %d malformed line(s) in '%s'."), MalformedLines, *SourceLabel);
+		UE_LOGF(LogInputReplay, Warning, "Skipped %d malformed line(s) in '%ls'.", MalformedLines, *SourceLabel);
 	}
 
 	// The recorder appends in drain order, which can interleave the two channel
@@ -143,7 +143,7 @@ bool FInputReplayPlayer::StartLoaded(FString& OutError)
 	StartCycles = FPlatformTime::Cycles64();
 	bPlaying = true;
 
-	UE_LOG(LogInputReplay, Log, TEXT("Playing back %d input events from '%s' (%.2fs span, x%.2f)%s."),
+	UE_LOGF(LogInputReplay, Log, "Playing back %d input events from '%ls' (%.2fs span, x%.2f)%ls.",
 		Events.Num(), *FilePath, Events.Last().TimeSeconds, Options.TimeScale, Options.bLoop ? TEXT(", looping") : TEXT(""));
 	return true;
 }
@@ -175,7 +175,7 @@ void FInputReplayPlayer::Stop()
 	ReleaseHeldInputs();
 	bPlaying = false;
 
-	UE_LOG(LogInputReplay, Log, TEXT("Stopped playback of '%s' (%d/%d events dispatched)."), *FilePath, DispatchedCount, Events.Num());
+	UE_LOGF(LogInputReplay, Log, "Stopped playback of '%ls' (%d/%d events dispatched).", *FilePath, DispatchedCount, Events.Num());
 }
 
 double FInputReplayPlayer::GetElapsedSeconds() const
@@ -218,7 +218,7 @@ void FInputReplayPlayer::Tick()
 
 			if (UE_LOG_ACTIVE(LogInputReplay, Verbose))
 			{
-				UE_LOG(LogInputReplay, Verbose, TEXT("Played %s"), *UE::InputReplay::EventToJsonLine(EventCopy));
+				UE_LOGF(LogInputReplay, Verbose, "Played %ls", *UE::InputReplay::EventToJsonLine(EventCopy));
 			}
 			OnEventDispatched.ExecuteIfBound(EventCopy);
 		}
@@ -240,7 +240,7 @@ void FInputReplayPlayer::Tick()
 			}
 			else
 			{
-				UE_LOG(LogInputReplay, Log, TEXT("Playback of '%s' finished (%d events)."), *FilePath, DispatchedCount);
+				UE_LOGF(LogInputReplay, Log, "Playback of '%ls' finished (%d events).", *FilePath, DispatchedCount);
 				ReleaseHeldInputs();
 				bPlaying = false;
 			}

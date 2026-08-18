@@ -117,7 +117,7 @@ namespace CascadeConv
 				break;
 			}
 
-			UE_LOG(LogFXConverterV2, Error, TEXT("MakeConstInput: unhandled swizzle case."));
+			UE_LOGF(LogFXConverterV2, Error, "MakeConstInput: unhandled swizzle case.");
 			return CreateScriptInputFloat(Val.bVector ? Val.V.X : Val.F);
 		}
 
@@ -158,7 +158,7 @@ namespace CascadeConv
 				return Input;
 			}
 
-			UE_LOG(LogFXConverterV2, Warning, TEXT("ExpandValueWidth: unsupported width conversion; returning input unchanged."));
+			UE_LOGF(LogFXConverterV2, Warning, "ExpandValueWidth: unsupported width conversion; returning input unchanged.");
 			return Input;
 		}
 
@@ -175,7 +175,7 @@ namespace CascadeConv
 			case ECascadeConvScriptInputType::Vec2: DIPath = CascadeConvPaths::DI_RandomRangeVec2; break;
 			case ECascadeConvScriptInputType::Vec3: DIPath = CascadeConvPaths::DI_RandomRangeVector; break;
 			default:
-				UE_LOG(LogFXConverterV2, Error, TEXT("BuildRandomRangeScript: input type was not float, vec2 or vec3."));
+				UE_LOGF(LogFXConverterV2, Error, "BuildRandomRangeScript: input type was not float, vec2 or vec3.");
 				return MinIn;
 			}
 
@@ -279,7 +279,7 @@ namespace CascadeConv
 				return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec3);
 			}
 
-			UE_LOG(LogFXConverterV2, Error, TEXT("CreateCurveInput: unhandled curve data interface type."));
+			UE_LOGF(LogFXConverterV2, Error, "CreateCurveInput: unhandled curve data interface type.");
 			return CurveDIInput;
 		}
 
@@ -292,7 +292,7 @@ namespace CascadeConv
 			case 2: return CreateVec2CurveDI(ComponentKeys[0], ComponentKeys[1]);
 			case 3: return CreateVec3CurveDI(ComponentKeys[0], ComponentKeys[1], ComponentKeys[2]);
 			default:
-				UE_LOG(LogFXConverterV2, Error, TEXT("MakeCurveDI: unhandled number of key components."));
+				UE_LOGF(LogFXConverterV2, Error, "MakeCurveDI: unhandled number of key components.");
 				return CreateFloatCurveDI(ComponentKeys.Num() > 0 ? ComponentKeys[0] : TArray<FCascadeConvRichCurveKey>());
 			}
 		}
@@ -689,7 +689,7 @@ namespace CascadeConv
 			return ConvertParameterDistribution(Distribution, ValueType, Options);
 
 		default:
-			UE_LOG(LogFXConverterV2, Error, TEXT("Unknown distribution type encountered in CreateScriptInputForDistribution."));
+			UE_LOGF(LogFXConverterV2, Error, "Unknown distribution type encountered in CreateScriptInputForDistribution.");
 			return CreateScriptInputFloat(0.0f);
 		}
 	}
@@ -848,7 +848,7 @@ namespace CascadeConv
 			case EDVLF_YZ: Opt2.TargetVectorComponent = EComp::Y; Opt1.TargetVectorComponent = EComp::X; ChannelsName = TEXT("YZ"); break;
 			case EDVLF_XZ: Opt2.TargetVectorComponent = EComp::X; Opt1.TargetVectorComponent = EComp::Y; ChannelsName = TEXT("XZ"); break;
 			default:
-				UE_LOG(LogFXConverterV2, Error, TEXT("ConvertLockedAxes: locked axes were not XY, YZ or XZ."));
+				UE_LOGF(LogFXConverterV2, Error, "ConvertLockedAxes: locked axes were not XY, YZ or XZ.");
 				break;
 			}
 
@@ -970,7 +970,7 @@ namespace CascadeConv
 				return ExpandValueWidth(RR, Width);
 			}
 
-			UE_LOG(LogFXConverterV2, Error, TEXT("ConvertCurve: unhandled curve distribution."));
+			UE_LOGF(LogFXConverterV2, Error, "ConvertCurve: unhandled curve distribution.");
 			return CreateScriptInputFloat(0.0f);
 		}
 	}

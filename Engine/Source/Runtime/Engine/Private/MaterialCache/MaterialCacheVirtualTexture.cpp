@@ -379,7 +379,7 @@ void UMaterialCacheVirtualTexture::InitializeStreamingTexture(uint32 InSizeX, ui
 {
 	if (!StreamingTexture)
 	{
-		UE_LOG(LogVirtualTexturing, Error, TEXT("MaterialCache::InitializeStreamingTexture - No streaming texture"));
+		UE_LOGF(LogVirtualTexturing, Error, "MaterialCache::InitializeStreamingTexture - No streaming texture");
 		return;
 	}
 
@@ -387,7 +387,7 @@ void UMaterialCacheVirtualTexture::InitializeStreamingTexture(uint32 InSizeX, ui
 	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
 	if (!Resource)
 	{
-		UE_LOG(LogVirtualTexturing, Warning, TEXT("MaterialCache::InitializeStreamingTexture - Invalid resource"));
+		UE_LOGF(LogVirtualTexturing, Warning, "MaterialCache::InitializeStreamingTexture - Invalid resource");
 		return;
 	}
 	
@@ -395,7 +395,7 @@ void UMaterialCacheVirtualTexture::InitializeStreamingTexture(uint32 InSizeX, ui
 	FMaterialCacheTagLayout Layout = GetRuntimeLayout();
 	if (Layout.Layers.IsEmpty())
 	{
-		UE_LOG(LogVirtualTexturing, Warning, TEXT("MaterialCache::InitializeStreamingTexture - Empty tag"));
+		UE_LOGF(LogVirtualTexturing, Warning, "MaterialCache::InitializeStreamingTexture - Empty tag");
 		return;
 	}
 	

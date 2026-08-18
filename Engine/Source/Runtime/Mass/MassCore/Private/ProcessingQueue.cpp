@@ -1044,14 +1044,14 @@ namespace UE::Mass
 			if (!bLoggedColorOverflow)
 			{
 				bLoggedColorOverflow = true;
-				UE_LOG(LogMass, Warning,
-					TEXT("Mass ProcessingQueue: direct-chunk contention needed %d color groups (> 64 bit budget); merged conservatively, so some non-conflicting queries will falsely serialize on shared chunks."),
+				UE_LOGF(LogMass, Warning,
+					"Mass ProcessingQueue: direct-chunk contention needed %d color groups (> 64 bit budget); merged conservatively, so some non-conflicting queries will falsely serialize on shared chunks.",
 					ColorsRequested);
 			}
 		}
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(ColorsRequested <= 64, LogMass, Verbose,
-			TEXT("Mass ProcessingQueue: %d queries resolved to %d direct-chunk contention color groups."),
+		UE_CLOGF(ColorsRequested <= 64, LogMass, Verbose,
+			"Mass ProcessingQueue: %d queries resolved to %d direct-chunk contention color groups.",
 			NumQueries, ColorsRequested);
 #endif
 	}

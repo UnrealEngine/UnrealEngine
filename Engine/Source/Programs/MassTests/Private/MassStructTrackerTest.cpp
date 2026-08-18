@@ -73,7 +73,7 @@ using FTestAvailabilityBitSet = TStructTypeBitSet<FMassFragment, FTestAvailabili
  * Fixture hosting a throwaway tracker plus the transient-struct factories the availability tests drive it with.
  *
  * Note on expected log output: the degraded-load test intentionally drives two
- * UE_LOG(LogStructUtils, Warning, ...) lines from the bitset serialization path. Those are plain warnings, not
+ * UE_LOGF(LogStructUtils, Warning, ...) lines from the bitset serialization path. Those are plain warnings, not
  * ensures, so nothing needs absorbing; and this program starts with `-LogCmds="global Fatal, ..."` (see
  * MassTests.cpp), which leaves LogStructUtils at Fatal, so they are suppressed. A scoped verbosity clamp is not
  * an option anyway - LogStructUtils is a DEFINE_LOG_CATEGORY_STATIC local to CoreUObject's StructTypeBitSet.cpp

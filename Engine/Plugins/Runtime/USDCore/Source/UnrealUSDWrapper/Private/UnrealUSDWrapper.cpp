@@ -1239,7 +1239,7 @@ public:
 		UsdPluginsPath /= FPaths::Combine(TEXT("Mac"), TEXT("plugins"));
 #endif	  // PLATFORM_WINDOWS
 
-		UE_LOG(LogUsd, Log, TEXT("UsdPluginsPath '%s'"), *UsdPluginsPath);
+		UE_LOGF(LogUsd, Log, "UsdPluginsPath '%ls'", *UsdPluginsPath);
 
 		// Path to the MaterialX standard data libraries.
 		FString MaterialXStdDataLibsPath = FPaths::Combine(
@@ -1290,7 +1290,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogUsd, Log, TEXT("Did not check plugInfo.json USD files at startup as USD.PatchPlugInfoFilesAtStartup is false"));
+			UE_LOGF(LogUsd, Log, "Did not check plugInfo.json USD files at startup as USD.PatchPlugInfoFilesAtStartup is false");
 		}
 
 		UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();

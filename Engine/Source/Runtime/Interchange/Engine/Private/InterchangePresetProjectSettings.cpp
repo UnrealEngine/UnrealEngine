@@ -207,7 +207,7 @@ bool UInterchangePresetProjectSettings::ResolvePipelinesFromTranslator(const UIn
 		}
 	}
 
-	UE_LOG(LogInterchangeEngine, Warning, TEXT("Couldn't resolve Pipelines for the Profile %s."), *UsedProfile.ProfileName);
+	UE_LOGF(LogInterchangeEngine, Warning, "Couldn't resolve Pipelines for the Profile %ls.", *UsedProfile.ProfileName);
 	return false;
 }
 
@@ -257,7 +257,7 @@ bool UInterchangePresetProjectSettings::ResolveBuildSettingsFromTranslatorIntern
 		}
 	}
 
-	UE_LOG(LogInterchangeEngine, Warning, TEXT("Couldn't resolve BuildSettings for the Profile %s."), *UsedProfile.ProfileName);
+	UE_LOGF(LogInterchangeEngine, Warning, "Couldn't resolve BuildSettings for the Profile %ls.", *UsedProfile.ProfileName);
 	return false;
 }
 

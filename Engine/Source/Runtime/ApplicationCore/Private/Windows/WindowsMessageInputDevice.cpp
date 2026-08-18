@@ -191,14 +191,14 @@ namespace UE::WindowsMessageInput::RawInputThread
 			}
 			else
 			{
-				UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not CreateWindowW for the raw input thread. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsMessageInput, Error, "Could not CreateWindowW for the raw input thread. Error code: %u", GetLastError());
 			}
 
 			UnregisterClassW(wc.lpszClassName, InstanceHandle);
 		}
 		else
 		{
-			UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not RegisterClassW for the raw input thread. Error code: %u"), GetLastError());
+			UE_LOGF(LogWindowsMessageInput, Error, "Could not RegisterClassW for the raw input thread. Error code: %u", GetLastError());
 		}
 
 		// Unblocks game thread on failure, redundant on success
@@ -246,7 +246,7 @@ namespace UE::WindowsMessageInput::RawInputThread
 			RawInputDevice.dwFlags = RIDEV_NOLEGACY;
 			RawInputDevice.hwndTarget = WindowHandle;
 			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) == TRUE;
-			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Registering worker thread for raw input: bRegistered=%d"), (int)bRegistered);
+			UE_LOGF(LogWindowsMessageInput, Verbose, "Registering worker thread for raw input: bRegistered=%d", (int)bRegistered);
 		}
 	}
 
@@ -260,7 +260,7 @@ namespace UE::WindowsMessageInput::RawInputThread
 			RawInputDevice.dwFlags = RIDEV_REMOVE;
 			RawInputDevice.hwndTarget = nullptr;
 			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) != TRUE;
-			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Unregistering worker thread for raw input: bRegistered=%d"), (int)bRegistered);
+			UE_LOGF(LogWindowsMessageInput, Verbose, "Unregistering worker thread for raw input: bRegistered=%d", (int)bRegistered);
 		}
 
 		SetEvent(UnregisterEvent);
@@ -328,7 +328,7 @@ namespace UE::WindowsMessageInput::RawInputThread
 			}
 			else
 			{
-				UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not create events for the raw input thread. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsMessageInput, Error, "Could not create events for the raw input thread. Error code: %u", GetLastError());
 
 				if (UnregisterEvent)
 				{
@@ -886,7 +886,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						TouchInfoArray[TouchIndex].bHasMoved = false;
 						TouchInfoArray[TouchIndex].PreviousLocation = Location;
 
-						UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+						UE_LOGF(LogWindowsMessageInput, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 						MessageHandler->OnTouchStarted(Window, Location, 1.0f, TouchIndex, 0);
 					}
 				}
@@ -895,7 +895,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					int32 TouchIndex = GetTouchIndexForID(Input.dwID);
 					if (TouchIndex >= 0)
 					{
-						UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+						UE_LOGF(LogWindowsMessageInput, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 
 						if (bEnableFirstTouchEvent)
 						{
@@ -920,7 +920,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (TouchIndex >= 0)
 					{
 						TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
-						UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+						UE_LOGF(LogWindowsMessageInput, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 						MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
 					}
 				}
@@ -984,7 +984,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TouchInfoArray[TouchIndex].bHasMoved = false;
 			TouchInfoArray[TouchIndex].PreviousLocation = Location;
 
-			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+			UE_LOGF(LogWindowsMessageInput, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 			MessageHandler->OnTouchStarted(Window, Location, 1.0f, TouchIndex, 0);
 		}
 		break;
@@ -994,7 +994,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		int32 TouchIndex = GetTouchIndexForID(PointerId);
 		if (TouchIndex >= 0)
 		{
-			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+			UE_LOGF(LogWindowsMessageInput, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 
 			if (bEnableFirstTouchEvent)
 			{
@@ -1020,7 +1020,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (TouchIndex >= 0)
 		{
 			TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
-			UE_LOG(LogWindowsMessageInput, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+			UE_LOGF(LogWindowsMessageInput, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 			MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
 		}
 		break;
@@ -1152,7 +1152,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl) &&
 						!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightControl))
 					{
-						UE_LOG(LogWindowsMessageInput, Log, TEXT("Alt-F4 pressed during raw keyboard input"));
+						UE_LOGF(LogWindowsMessageInput, Log, "Alt-F4 pressed during raw keyboard input");
 						::PostMessageW(hwnd, WM_CLOSE, 0, 0);
 					}
 				}
@@ -1364,7 +1364,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogWindowsMessageInput, Error, TEXT("Could not GetCursorPos for raw input. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsMessageInput, Error, "Could not GetCursorPos for raw input. Error code: %u", GetLastError());
 				ButtonCursorPoint.x = 0;
 				ButtonCursorPoint.y = 0;
 			}
@@ -1556,7 +1556,7 @@ void FWindowsMessageInputDevice::RegisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = 0;
 		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
 		const BOOL bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-		UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Registering game thread for raw input: %d"), bRegistered);
+		UE_LOGF(LogWindowsMessageInput, Verbose, "Registering game thread for raw input: %d", bRegistered);
 	}
 
 	if (bUseRawInputKeyboardDuringHighPrecisionMouse)
@@ -1601,7 +1601,7 @@ void FWindowsMessageInputDevice::UnregisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = RIDEV_REMOVE;
 		RawInputDevice.hwndTarget = nullptr;
 		const BOOL bUnregistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-		UE_LOG(LogWindowsMessageInput, Verbose, TEXT("Unregistering game thread for raw input: %d"), bUnregistered);
+		UE_LOGF(LogWindowsMessageInput, Verbose, "Unregistering game thread for raw input: %d", bUnregistered);
 
 		// Flush inputs on window thread (and other Windows messages)
 		MSG Message;

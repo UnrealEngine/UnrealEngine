@@ -73,7 +73,7 @@ namespace MetasoundNodeTestsPrivate
 					LoggedUnfuzzedTypes.Add(DataTypeName, &bAlreadyLogged);
 					if (!bAlreadyLogged)
 					{
-						UE_LOG(LogMetaSound, Log, TEXT("Node test fuzz: type '%s' has no random support, left at its default."), *DataTypeName.ToString());
+						UE_LOGF(LogMetaSound, Log, "Node test fuzz: type '%ls' has no random support, left at its default.", *DataTypeName.ToString());
 					}
 				}
 			}
@@ -188,7 +188,7 @@ namespace MetasoundNodeTestsPrivate
 					OutInputData.SetVertex(Vertex.VertexName, *Ref);
 					if (!OutInputData.IsVertexBound(Vertex.VertexName))
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Could not share input vertex '%s' of type '%s' with the node under test."),
+						UE_LOGF(LogMetaSound, Error, "Could not share input vertex '%ls' of type '%ls' with the node under test.",
 							*Vertex.VertexName.ToString(), *Vertex.DataTypeName.ToString());
 						bAllBound = false;
 					}
@@ -366,7 +366,7 @@ namespace MetasoundNodeTestsPrivate
 			{
 				// Verbose so a full test run tallies which data types still lack equality support in the registry.
 				++NumSkipped;
-				UE_LOG(LogMetaSound, Verbose, TEXT("Node test comparison: output '%s' of type '%s' is not comparable (%s), skipping it."),
+				UE_LOGF(LogMetaSound, Verbose, "Node test comparison: output '%ls' of type '%ls' is not comparable (%ls), skipping it.",
 					*Vertex.VertexName.ToString(), *Vertex.DataTypeName.ToString(),
 					TestInterface ? TEXT("test interface does not support equality") : TEXT("no registered test interface"));
 			}
@@ -374,7 +374,7 @@ namespace MetasoundNodeTestsPrivate
 
 		if (NumSkipped > 0)
 		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("Node test comparison: %d of %d outputs are not comparable."), NumSkipped, NumComparable + NumSkipped);
+			UE_LOGF(LogMetaSound, Verbose, "Node test comparison: %d of %d outputs are not comparable.", NumSkipped, NumComparable + NumSkipped);
 		}
 		
 		if (NumComparable == 0)

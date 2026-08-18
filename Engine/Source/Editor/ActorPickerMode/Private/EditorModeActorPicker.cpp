@@ -314,7 +314,7 @@ void FEdModeActorPicker::OnTrySelectActor(const HHitProxy* HitProxy)
 			ElementToSelect = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor);
 			if (!ElementToSelect.IsSet())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("ActorPicker: Failed to acquire element handle for actor '%s'"), *Actor->GetActorNameOrLabel());
+				UE_LOGF(LogTemp, Warning, "ActorPicker: Failed to acquire element handle for actor '%ls'", *Actor->GetActorNameOrLabel());
 			}
 		}
 

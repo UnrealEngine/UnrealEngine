@@ -1070,7 +1070,7 @@ void FMetalViewport::EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
 					++DrawablesPresented;
 				}
 			}
-			UE_LOG(LogMetal, Verbose, TEXT("Metal3: Presented %d drawable(s) in scheduled handler"), DrawablesPresented);
+			UE_LOGF(LogMetal, Verbose, "Metal3: Presented %d drawable(s) in scheduled handler", DrawablesPresented);
 		};
 
 		CommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(ScheduledHandler);

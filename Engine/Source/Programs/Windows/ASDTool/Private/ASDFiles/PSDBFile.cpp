@@ -192,8 +192,8 @@ static bool WritePSDBEntriesSql(
 		const int32 Rc = sqlite3_step(Stmt);
 		if (Rc != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Error,
-				TEXT("WritePSDBEntries(Sql): sqlite3_step failed (rc=%d): %hs"),
+			UE_LOGF(LogASDTool, Error,
+				"WritePSDBEntries(Sql): sqlite3_step failed (rc=%d): %hs",
 				Rc, sqlite3_errmsg(DB));
 			bOk = false;
 		}
@@ -666,7 +666,7 @@ bool ReadPSDBMetadata(const FString& Path, FPSDBMetadata& OutMeta)
 	sqlite3* DB = nullptr;
 	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("ReadPSDBMetadata: sqlite3_open_v2 (RO) failed: %ls"), *Path);
+		UE_LOGF(LogASDTool, Error, "ReadPSDBMetadata: sqlite3_open_v2 (RO) failed: %ls", *Path);
 		if (DB) { sqlite3_close(DB); }
 		return false;
 	}

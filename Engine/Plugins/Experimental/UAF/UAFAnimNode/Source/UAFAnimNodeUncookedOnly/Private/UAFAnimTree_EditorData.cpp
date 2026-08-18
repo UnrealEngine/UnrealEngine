@@ -67,8 +67,8 @@ void UUAFAnimTree_EditorData::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 	if (Log.NumErrors > 0)
 	{
-		UE_LOG(LogUAFAnimTreeGraph, Warning,
-			TEXT("Anim tree graph for '%s' has %d error(s); the saved tree is incomplete. Compile the asset to see them."),
+		UE_LOGF(LogUAFAnimTreeGraph, Warning,
+			"Anim tree graph for '%ls' has %d error(s); the saved tree is incomplete. Compile the asset to see them.",
 			*GetOutermost()->GetName(), Log.NumErrors);
 	}
 }

@@ -167,7 +167,7 @@ namespace UE::Mass
 			Wrapper->AddToRoot();
 			UE::Mass::Private::GetDynamicSystemWrappers().Add(SubsystemClass, Wrapper);
 
-			UE_LOG(LogMass, Verbose, TEXT("Created dynamic FMassSystem wrapper '%s' for subsystem %s")
+			UE_LOGF(LogMass, Verbose, "Created dynamic FMassSystem wrapper '%ls' for subsystem %ls"
 				, *WrapperName.ToString(), *SubsystemClass->GetName());
 		}
 
@@ -270,7 +270,7 @@ namespace UE::Mass
 			bool bIsSubsystem = TypeInfo.Traits.IsType<FSystemTypeTraits>();
 			ensureAlways(bWasSubsystem == bIsSubsystem);
 
-			UE_LOG(LogMass, Verbose, TEXT("Re-registering type: %s"), *InType->GetName());
+			UE_LOGF(LogMass, Verbose, "Re-registering type: %ls", *InType->GetName());
 
 			// The new traits may resolve to a different FMassSystem wrapper than the previous registration
 			// (e.g. a dynamic wrapper getting replaced by the static one). FixUpAndRegisterTraits above already

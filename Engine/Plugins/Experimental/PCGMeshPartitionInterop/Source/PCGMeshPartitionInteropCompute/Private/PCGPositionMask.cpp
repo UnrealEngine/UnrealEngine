@@ -51,13 +51,13 @@ namespace UE::MeshPartition::PCGPositionMask
 	{
 		if (!PositionTexture)
 		{
-			UE_LOG(LogPCGPositionMask, Error, TEXT("PCGPositionMask::AddPositionMaskPass: PositionTexture is null."));
+			UE_LOGF(LogPCGPositionMask, Error, "PCGPositionMask::AddPositionMaskPass: PositionTexture is null.");
 			return false;
 		}
 
 		if (!OutputMaskTexture)
 		{
-			UE_LOG(LogPCGPositionMask, Error, TEXT("PCGPositionMask::AddPositionMaskPass: OutputMaskTexture is null."));
+			UE_LOGF(LogPCGPositionMask, Error, "PCGPositionMask::AddPositionMaskPass: OutputMaskTexture is null.");
 			return false;
 		}
 

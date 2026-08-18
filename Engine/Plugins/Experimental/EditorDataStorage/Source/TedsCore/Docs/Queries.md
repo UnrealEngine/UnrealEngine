@@ -39,7 +39,7 @@ DataStorage.RegisterQuery(
         FObserver::OnAdd<FMyPluginItemTag>(),
         [](IQueryContext& Context, RowHandle Row, const FMyPluginLabelColumn& Label)
         {
-            UE_LOG(LogTemp, Log, TEXT("New item: %s"), *Label.Label);
+            UE_LOGF(LogTemp, Log, "New item: %ls", *Label.Label);
         })
     .Where(TColumn<FMyPluginItemTag>())
     .Compile());

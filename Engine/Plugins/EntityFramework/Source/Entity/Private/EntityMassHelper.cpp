@@ -831,7 +831,7 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 						if (!Manager.AddConstSharedFragmentToEntity(EntityHandle
 							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory())))
 						{
-							UE_LOG(LogSceneGraphMass, Warning, TEXT("Deferred add of const shared fragment '%s' failed at flush [%s]")
+							UE_LOGF(LogSceneGraphMass, Warning, "Deferred add of const shared fragment '%ls' failed at flush [%ls]"
 								, *GetNameSafe(Fragment.GetScriptStruct()), *LexToString(EntityHandle));
 						}
 					});
@@ -909,7 +909,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 						// False is a normal outcome (the fragment simply was not present); log it since the caller already reported true.
 						if (!Manager.RemoveConstSharedFragmentFromEntity(EntityHandle, RemovedType))
 						{
-							UE_LOG(LogSceneGraphMass, Verbose, TEXT("Deferred removal of const shared fragment '%s' removed nothing at flush [%s]")
+							UE_LOGF(LogSceneGraphMass, Verbose, "Deferred removal of const shared fragment '%ls' removed nothing at flush [%ls]"
 								, *GetNameSafe(RemovedType), *LexToString(EntityHandle));
 						}
 					});

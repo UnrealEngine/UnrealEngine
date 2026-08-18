@@ -1030,7 +1030,7 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 		if (!bLoggedMissingCollections)
 		{
 			bLoggedMissingCollections = true;
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Partial program collections unavailable; using classic PSO path."));
+			UE_LOGF(LogD3D12RHI, Warning, "Partial program collections unavailable; using classic PSO path.");
 		}
 		return false;
 	}
@@ -1222,9 +1222,9 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(NewStateObject.GetInitReference()));
 		if (FAILED(HR))
 		{
-			UE_LOG(LogD3D12RHI, Warning,
-				   TEXT("CreateGenericPipelineStateWrapper: CreateStateObject failed for collections (hr=0x%08X)"),
-				   (uint32)HR);
+			UE_LOGF(LogD3D12RHI, Warning,
+					"CreateGenericPipelineStateWrapper: CreateStateObject failed for collections (hr=0x%08X)",
+					(uint32)HR);
 			return false;
 		}
 	}
@@ -1232,7 +1232,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	TRefCountPtr<ID3D12StateObjectProperties1> SOProps;
 	if (FAILED(NewStateObject->QueryInterface(IID_PPV_ARGS(SOProps.GetInitReference()))))
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("CreateGenericPipelineStateWrapper: QueryInterface for ID3D12StateObjectProperties1 failed"));
+		UE_LOGF(LogD3D12RHI, Warning, "CreateGenericPipelineStateWrapper: QueryInterface for ID3D12StateObjectProperties1 failed");
 		return false;
 	}
 
@@ -1245,8 +1245,8 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	if ((ProgramIdentifier.OpaqueData[0] | ProgramIdentifier.OpaqueData[1] |
 		 ProgramIdentifier.OpaqueData[2] | ProgramIdentifier.OpaqueData[3]) == 0)
 	{
-		UE_LOG(LogD3D12RHI, Warning,
-			TEXT("CreateGenericPipelineStateWrapper: zero ProgramIdentifier returned for '%s' -- falling back to classic path"),
+		UE_LOGF(LogD3D12RHI, Warning,
+			"CreateGenericPipelineStateWrapper: zero ProgramIdentifier returned for '%ls' -- falling back to classic path",
 			ProgramName);
 		StateObject.SafeRelease();
 		ProgramIdentifier = {};

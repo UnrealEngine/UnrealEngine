@@ -164,8 +164,8 @@ namespace UE::SolarisReferenceViewerExtension::Private
 				Out.Category = UE::AssetRegistry::EDependencyCategory::Package;
 				Out.Properties = HardGameProperties;
 
-				UE_LOG(LogSolarisReferenceViewerExtension, Verbose,
-					TEXT("  + component class dep: %s (class=%s)"),
+				UE_LOGF(LogSolarisReferenceViewerExtension, Verbose,
+					"  + component class dep: %ls (class=%ls)",
 					*ClassId.ToString(), *CompClass->GetPathName());
 			});
 	}
@@ -369,9 +369,9 @@ namespace UE::SolarisReferenceViewerExtension::Private
 			Out.Properties = HardGameProperties;
 		}
 
-		UE_LOG(LogSolarisReferenceViewerExtension, Log,
-			TEXT("Reverse component-class scan: class=%s scope=%s scanned=%d prefab(s), emitted=%d referencer(s). "
-				 "Prefabs outside %s are not searched."),
+		UE_LOGF(LogSolarisReferenceViewerExtension, Log,
+			"Reverse component-class scan: class=%ls scope=%ls scanned=%d prefab(s), emitted=%d referencer(s). "
+			"Prefabs outside %ls are not searched.",
 			*ComponentClass->GetPathName(), *MountRoot, NumScanned, SeenPrefabs.Num(), *MountRoot);
 	}
 

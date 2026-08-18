@@ -313,7 +313,7 @@ void FMessageBusInputDebugSession::HandleSubscribeAck(const FPlayerInputDebugger
 	if (!Message.bAccepted)
 	{
 		LastError = Message.Error;
-		UE_LOG(LogPlayerInputDebuggerUI, Warning, TEXT("Subscription rejected by %s: %s"), *InstanceInfo.InstanceName, *Message.Error);
+		UE_LOGF(LogPlayerInputDebuggerUI, Warning, "Subscription rejected by %ls: %ls", *InstanceInfo.InstanceName, *Message.Error);
 		Disconnect();
 		return;
 	}
@@ -330,7 +330,7 @@ void FMessageBusInputDebugSession::HandleEventBatch(const FPlayerInputDebuggerEv
 
 	if (Message.DroppedEventCount > 0)
 	{
-		UE_LOG(LogPlayerInputDebuggerUI, Verbose, TEXT("Capture dropped %u events before batch %llu."), Message.DroppedEventCount, Message.BatchSerial);
+		UE_LOGF(LogPlayerInputDebuggerUI, Verbose, "Capture dropped %u events before batch %llu.", Message.DroppedEventCount, Message.BatchSerial);
 	}
 	LastEventBatchSerial = Message.BatchSerial;
 
@@ -372,7 +372,7 @@ void FMessageBusInputDebugSession::HandleCommandAck(const FPlayerInputDebuggerCo
 	// Successful commands are reflected by follow-up snapshots; failures only get logged.
 	if (!Message.bSuccess)
 	{
-		UE_LOG(LogPlayerInputDebuggerUI, Warning, TEXT("Command %s failed on %s: %s"),
+		UE_LOGF(LogPlayerInputDebuggerUI, Warning, "Command %ls failed on %ls: %ls",
 			*Message.CommandId.ToString(), *InstanceInfo.InstanceName, *Message.Error);
 	}
 }
@@ -591,7 +591,7 @@ void FMessageBusInputDebugSession::HandleReplayCommandAck(const FPlayerInputDebu
 
 	if (!Message.bSuccess)
 	{
-		UE_LOG(LogPlayerInputDebuggerUI, Warning, TEXT("Replay command %s failed on %s: %s"),
+		UE_LOGF(LogPlayerInputDebuggerUI, Warning, "Replay command %ls failed on %ls: %ls",
 			*Message.CommandId.ToString(), *InstanceInfo.InstanceName, *Message.Message);
 	}
 }

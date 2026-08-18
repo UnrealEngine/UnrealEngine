@@ -21,7 +21,7 @@ namespace
 		if (NowSeconds - LastLogSeconds > 5.0)
 		{
 			LastLogSeconds = NowSeconds;
-			UE_LOG(LogNet, Warning, TEXT("FPlayerMuteList::%s ignored a unique id with no usable V1 net id"), CallerName);
+			UE_LOGF(LogNet, Warning, "FPlayerMuteList::%ls ignored a unique id with no usable V1 net id", CallerName);
 		}
 	}
 }

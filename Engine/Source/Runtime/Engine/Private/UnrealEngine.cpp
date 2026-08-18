@@ -2829,7 +2829,7 @@ void UEngine::TickDeferredCommands()
 
 void UEngine::ScheduleDelayedCommand(float DelaySeconds, const FString& Command)
 {
-	UE_LOG(LogInit, Log, TEXT("Scheduled delayed command (%.2fs): %s"),
+	UE_LOGF(LogInit, Log, "Scheduled delayed command (%.2fs): %ls",
 		DelaySeconds, *Command);
 
 	const FString CommandCopy = Command;
@@ -2839,7 +2839,7 @@ void UEngine::ScheduleDelayedCommand(float DelaySeconds, const FString& Command)
 		Delay,
 		[CommandCopy, Delay](float /*DeltaTime*/)
 		{
-			UE_LOG(LogInit, Log, TEXT("Firing delayed exec command (%.2fs): %s"),
+			UE_LOGF(LogInit, Log, "Firing delayed exec command (%.2fs): %ls",
 				Delay, *CommandCopy);
 			if (GEngine)
 			{
@@ -2856,16 +2856,16 @@ static void HandleDelayConsoleCommand(const TArray<FString>& Args)
 	// Usable with -execcmds: fort instance -execcmds="delay 30 exit".
 	if (Args.Num() < 2)
 	{
-		UE_LOG(LogConsoleResponse, Warning,
-			TEXT("delay: expected '<seconds> <command...>', got %d arg(s)"),
+		UE_LOGF(LogConsoleResponse, Warning,
+			"delay: expected '<seconds> <command...>', got %d arg(s)",
 			Args.Num());
 		return;
 	}
 
 	if (!Args[0].IsNumeric())
 	{
-		UE_LOG(LogConsoleResponse, Warning,
-			TEXT("delay: first arg '%s' is not numeric"), *Args[0]);
+		UE_LOGF(LogConsoleResponse, Warning,
+			"delay: first arg '%ls' is not numeric", *Args[0]);
 		return;
 	}
 
@@ -2873,7 +2873,7 @@ static void HandleDelayConsoleCommand(const TArray<FString>& Args)
 	const FString Command = FString::Join(MakeArrayView(Args).RightChop(1), TEXT(" "));
 	if (Command.IsEmpty())
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("delay: empty command"));
+		UE_LOGF(LogConsoleResponse, Warning, "delay: empty command");
 		return;
 	}
 

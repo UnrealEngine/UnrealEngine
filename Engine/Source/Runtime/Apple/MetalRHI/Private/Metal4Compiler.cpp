@@ -19,7 +19,7 @@ FMetal4Compiler::FMetal4Compiler(FMetalDevice& InDevice)
 
 	Descriptor->release();
 
-	UE_LOG(LogMetal, Display, TEXT("FMetal4Compiler initialized with MTL4::Compiler"));
+	UE_LOGF(LogMetal, Display, "FMetal4Compiler initialized with MTL4::Compiler");
 }
 
 FMetal4Compiler::~FMetal4Compiler()
@@ -302,7 +302,7 @@ FMetalPipelineResult FMetal4Compiler::CreateRenderPipeline(const FMetalRenderPip
 	// Vertex shader is required for standard render pipelines
 	if (!Config.VertexShader.IsValid())
 	{
-		UE_LOG(LogMetal, Error, TEXT("CreateRenderPipeline (Metal4): Invalid vertex shader reference - Library=%p, FunctionName='%s'"),
+		UE_LOGF(LogMetal, Error, "CreateRenderPipeline (Metal4): Invalid vertex shader reference - Library=%p, FunctionName='%ls'",
 			Config.VertexShader.Library.get(),
 			*Config.VertexShader.FunctionName);
 		return Result;
@@ -315,7 +315,7 @@ FMetalPipelineResult FMetal4Compiler::CreateRenderPipeline(const FMetalRenderPip
 	MTL4::FunctionDescriptor* VertexFuncDesc = CreateFunctionDescriptor(Config.VertexShader);
 	if (!VertexFuncDesc)
 	{
-		UE_LOG(LogMetal, Error, TEXT("CreateRenderPipeline (Metal4): Failed to create vertex function descriptor for '%s'"),
+		UE_LOGF(LogMetal, Error, "CreateRenderPipeline (Metal4): Failed to create vertex function descriptor for '%ls'",
 			*Config.VertexShader.FunctionName);
 		Desc->release();
 		return Result;
@@ -328,7 +328,7 @@ FMetalPipelineResult FMetal4Compiler::CreateRenderPipeline(const FMetalRenderPip
 		FragmentFuncDesc = CreateFunctionDescriptor(Config.FragmentShader);
 		if (!FragmentFuncDesc)
 		{
-			UE_LOG(LogMetal, Error, TEXT("CreateRenderPipeline (Metal4): Failed to create fragment function descriptor for '%s'"),
+			UE_LOGF(LogMetal, Error, "CreateRenderPipeline (Metal4): Failed to create fragment function descriptor for '%ls'",
 				*Config.FragmentShader.FunctionName);
 			VertexFuncDesc->release();
 			Desc->release();

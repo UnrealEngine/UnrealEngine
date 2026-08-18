@@ -51,7 +51,7 @@ void IEnhancedPlayerInputAsyncMirror::MirrorFromAuthoritative(const UEnhancedPla
 		}
 	}
 
-	UE_LOG(LogEnhancedInput, Log, TEXT("Mirrored %d input context(s) from %s -> %d enhanced key mappings on %s."),
+	UE_LOGF(LogEnhancedInput, Log, "Mirrored %d input context(s) from %ls -> %d enhanced key mappings on %ls.",
 		MirroredContexts.Num(), *GetNameSafe(SourcePlayerInput), MirrorPlayerInput.GetEnhancedActionMappings().Num(), *MirrorPlayerInput.GetClass()->GetName());
 }
 

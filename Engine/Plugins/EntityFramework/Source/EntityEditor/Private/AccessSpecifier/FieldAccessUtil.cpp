@@ -233,8 +233,8 @@ namespace UE::EntityEditor::AccessSpecifier
 			// this is the enforcement.
 			if (!IsFieldDeclaredHere(Storage, Target.FieldRow))
 			{
-				UE_LOG(LogFieldAccessUtil, Warning,
-					TEXT("ApplyAccess: Field row %" UINT64_FMT " (%s) does not declare its Verse field; refusing to author an access specifier on it."),
+				UE_LOGF(LogFieldAccessUtil, Warning,
+					"ApplyAccess: Field row %" UINT64_FMT " (%ls) does not declare its Verse field; refusing to author an access specifier on it.",
 					Target.FieldRow, *GetPathNameSafe(Object));
 				continue;
 			}

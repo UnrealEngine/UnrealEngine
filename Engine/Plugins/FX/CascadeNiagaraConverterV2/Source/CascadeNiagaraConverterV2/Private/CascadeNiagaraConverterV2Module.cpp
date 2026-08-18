@@ -113,7 +113,7 @@ void FCascadeNiagaraConverterV2Module::ExecuteConvert(TArray<UParticleSystem*> C
 		FCascadeConvConversionReport* Report = Options.bShowWarningsWindow ? &Reports[Index] : nullptr;
 		FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), Report, Options);
 	}
-	UE_LOG(LogFXConverterV2, Log, TEXT("V2 conversion of %d system(s) took %.2fs."), CascadeSystems.Num(), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogFXConverterV2, Log, "V2 conversion of %d system(s) took %.2fs.", CascadeSystems.Num(), FPlatformTime::Seconds() - StartTime);
 
 	if (Options.bShowWarningsWindow)
 	{

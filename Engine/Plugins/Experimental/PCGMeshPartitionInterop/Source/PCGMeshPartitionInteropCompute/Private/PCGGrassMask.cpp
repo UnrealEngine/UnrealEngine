@@ -42,7 +42,7 @@ namespace UE::MeshPartition::PCGGrassMask
 	{
 		if (!GrassMapsTexture || !PositionMaskTexture || !OutputMaskTexture || !TileCoordsBuffer || !NumTilesBuffer)
 		{
-			UE_LOG(LogPCGGrassMask, Error, TEXT("PCGGrassMask::AddGrassMaskSparsePass: null input or output resource."));
+			UE_LOGF(LogPCGGrassMask, Error, "PCGGrassMask::AddGrassMaskSparsePass: null input or output resource.");
 			return false;
 		}
 

@@ -1476,7 +1476,7 @@ namespace UE::Tasks
 				return;
 			}
 
-			UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Disconnected DAG on frame %llu: root %p not reachable from sink %p. Walking Prerequisites to find chain terminators."),
+			UE_LOGF(LogTemp, Warning, "[FramePacing] Disconnected DAG on frame %llu: root %p not reachable from sink %p. Walking Prerequisites to find chain terminators.",
 				(unsigned long long)FrameNumber, RootNode, SinkNode);
 
 			TSet<FNode const*> Seen;
@@ -1506,7 +1506,7 @@ namespace UE::Tasks
 				}
 			}
 
-			UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Visited %d node(s); %d frontier node(s) terminate the chain."),
+			UE_LOGF(LogTemp, Warning, "[FramePacing] Visited %d node(s); %d frontier node(s) terminate the chain.",
 				Seen.Num(), Frontier.Num());
 
 			constexpr int32 MaxFrontierToDump = 16;
@@ -1517,12 +1517,12 @@ namespace UE::Tasks
 			{
 				if (Dumped >= MaxFrontierToDump)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   (%d more frontier nodes suppressed)"), Frontier.Num() - Dumped);
+					UE_LOGF(LogTemp, Warning, "[FramePacing]   (%d more frontier nodes suppressed)", Frontier.Num() - Dumped);
 					break;
 				}
 
 				const bool bSameFrame = (Node->Allocator == RootNode->Allocator);
-				UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Frontier[%d] node=%p allocator=%p (%s) skipped=%d start=%llu end=%llu"),
+				UE_LOGF(LogTemp, Warning, "[FramePacing] Frontier[%d] node=%p allocator=%p (%ls) skipped=%d start=%llu end=%llu",
 					Dumped,
 					Node,
 					Node->Allocator,
@@ -1541,7 +1541,7 @@ namespace UE::Tasks
 
 					FMemory::Memzero(SymbolInfo);
 					FPlatformStackWalk::ProgramCounterToSymbolInfo(PC, SymbolInfo);
-					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   [%2d] 0x%016llx %hs (%hs:%d)"),
+					UE_LOGF(LogTemp, Warning, "[FramePacing]   [%2d] 0x%016llx %hs (%hs:%d)",
 						i,
 						(unsigned long long)PC,
 						SymbolInfo.FunctionName,
@@ -1556,7 +1556,7 @@ namespace UE::Tasks
 					FNode const* Skipped = Node->SkippedPrerequisites[SkipIdx];
 					const uint64 SkippedFrameNumber = Skipped->Allocator ? Skipped->Allocator->GetFrameNumber() : 0;
 
-					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   skipped[%d] node=%p allocator=%p frame=%llu prereqs=%d skipped=%d start=%llu end=%llu"),
+					UE_LOGF(LogTemp, Warning, "[FramePacing]   skipped[%d] node=%p allocator=%p frame=%llu prereqs=%d skipped=%d start=%llu end=%llu",
 						SkipIdx,
 						Skipped,
 						Skipped->Allocator,
@@ -1577,7 +1577,7 @@ namespace UE::Tasks
 
 						FMemory::Memzero(SymbolInfo);
 						FPlatformStackWalk::ProgramCounterToSymbolInfo(PC, SymbolInfo);
-						UE_LOG(LogTemp, Warning, TEXT("[FramePacing]     [%2d] 0x%016llx %hs (%hs:%d)"),
+						UE_LOGF(LogTemp, Warning, "[FramePacing]     [%2d] 0x%016llx %hs (%hs:%d)",
 							i,
 							(unsigned long long)PC,
 							SymbolInfo.FunctionName,
@@ -1694,11 +1694,11 @@ namespace UE::Tasks
 
 				if (bWithSkipped)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Sink reachable from root via SkippedPrerequisites only — disconnect is cross-frame routing (category #3)."));
+					UE_LOGF(LogTemp, Warning, "[FramePacing] Sink reachable from root via SkippedPrerequisites only — disconnect is cross-frame routing (category #3).");
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Sink not reachable from root even via SkippedPrerequisites — genuine missing edge (category #1 or #2)."));
+					UE_LOGF(LogTemp, Warning, "[FramePacing] Sink not reachable from root even via SkippedPrerequisites — genuine missing edge (category #1 or #2).");
 				}
 
 				return {};

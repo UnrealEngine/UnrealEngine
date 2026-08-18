@@ -238,7 +238,7 @@ MTL4ArgumentTablePtr FMetal4ArgumentTablePool::AllocateArgumentTable()
 	NS::Error* Error = nullptr;
 	MTL4ArgumentTablePtr ArgTable = NS::TransferPtr(Device.GetDevice()->newArgumentTable(ArgumentTableDesc.get(), &Error));
 	
-	UE_CLOG(Error != nullptr, LogMetal, Verbose, TEXT("Failure to create Argument Table %s"), *NSStringToFString(Error->localizedDescription()));
+	UE_CLOGF(Error != nullptr, LogMetal, Verbose, "Failure to create Argument Table %ls", *NSStringToFString(Error->localizedDescription()));
 	
 	return ArgTable;
 }
@@ -536,7 +536,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 		if (Device->supportsFamily(MTL::GPUFamilyApple7))
 		{
 			bIsMetal4Device = true;
-			UE_LOG(LogMetal, Display, TEXT("Metal 4 compatible detected: %s"), *DeviceName);
+			UE_LOGF(LogMetal, Display, "Metal 4 compatible detected: %ls", *DeviceName);
 		}
 	}
 
@@ -547,7 +547,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 	
 	if (bIsMetal4Device && !bCreateMetal4Device)
 	{
-		UE_LOG(LogMetal, Display, TEXT("Metal 4 disabled, using Metal 3"));
+		UE_LOGF(LogMetal, Display, "Metal 4 disabled, using Metal 3");
 		bIsMetal4Device = false;
 	}
 	

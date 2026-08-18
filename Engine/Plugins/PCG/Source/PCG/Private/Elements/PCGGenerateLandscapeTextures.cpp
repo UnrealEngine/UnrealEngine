@@ -1038,7 +1038,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			// Warn after 1000 frames to make slow shader compilation visible
 			if (++Context->ShaderCompilationRetryCount == 1000)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Still waiting for landscape material shaders to compile after 1000 frames"));
+				UE_LOGF(LogPCG, Warning, "Still waiting for landscape material shaders to compile after 1000 frames");
 			}
 
 #if UE_ENABLE_DEBUG_DRAWING

@@ -208,11 +208,11 @@ private:
 				++MismatchCount;
 			}
 		}
-		UE_CLOG(MismatchCount == 0, LogLowLevelTests, Log,
-			TEXT("Per-test coverage: reconstruction check PASSED (%" SIZE_T_FMT " counters, %d functions)."),
+		UE_CLOGF(MismatchCount == 0, LogLowLevelTests, Log,
+			"Per-test coverage: reconstruction check PASSED (%" SIZE_T_FMT " counters, %d functions).",
 			NumCounters, CoverageLayout.NameRefs.Num());
-		UE_CLOG(MismatchCount != 0, LogLowLevelTests, Warning,
-			TEXT("Per-test coverage: reconstruction check FAILED (%" SIZE_T_FMT "/%" SIZE_T_FMT " counters mismatched) - per-test attribution may be incomplete for this build."),
+		UE_CLOGF(MismatchCount != 0, LogLowLevelTests, Warning,
+			"Per-test coverage: reconstruction check FAILED (%" SIZE_T_FMT "/%" SIZE_T_FMT " counters mismatched) - per-test attribution may be incomplete for this build.",
 			MismatchCount, NumCounters);
 
 		WriteCoverageSidecar();
@@ -286,11 +286,11 @@ private:
 
 		if (FFileHelper::SaveStringToFile(Json.ToView(), *SidecarPath))
 		{
-			UE_LOG(LogLowLevelTests, Log, TEXT("Per-test coverage: wrote sidecar for %d test(s) to %s."), TestCoverageEntries.Num(), *SidecarPath);
+			UE_LOGF(LogLowLevelTests, Log, "Per-test coverage: wrote sidecar for %d test(s) to %ls.", TestCoverageEntries.Num(), *SidecarPath);
 		}
 		else
 		{
-			UE_LOG(LogLowLevelTests, Warning, TEXT("Per-test coverage: could not write sidecar to %s."), *SidecarPath);
+			UE_LOGF(LogLowLevelTests, Warning, "Per-test coverage: could not write sidecar to %ls.", *SidecarPath);
 		}
 
 		FPlatformFileManager::Get().SetPlatformFile(PreviousPlatformFile);

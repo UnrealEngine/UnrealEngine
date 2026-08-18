@@ -37,12 +37,12 @@ void FInputReplayMessageEndpoint::Initialize()
 		Endpoint->Subscribe<FPlayerInputDebuggerReplayStatusRequest>();
 		Endpoint->Subscribe<FPlayerInputDebuggerReplayUpload>();
 
-		UE_LOG(LogInputReplay, Log, TEXT("Input replay message endpoint listening (instance %s)."),
+		UE_LOGF(LogInputReplay, Log, "Input replay message endpoint listening (instance %ls).",
 			*FApp::GetInstanceId().ToString());
 	}
 	else
 	{
-		UE_LOG(LogInputReplay, Warning, TEXT("Input replay failed to create a message endpoint."));
+		UE_LOGF(LogInputReplay, Warning, "Input replay failed to create a message endpoint.");
 	}
 }
 

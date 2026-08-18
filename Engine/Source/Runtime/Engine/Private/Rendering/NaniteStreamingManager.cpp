@@ -677,8 +677,8 @@ void FStreamingManager::UpdatePageConfiguration()
 
 	if (StreamingPoolSizeInMB != RequestedPoolSizeInMB && GNaniteStreamingPoolSize != PrevStreamingPoolSize)
 	{
-		UE_LOG(LogNaniteStreaming, Warning, TEXT("r.Nanite.Streaming.StreamingPoolSize clamped from %dMB to %dMB. "
-			"Graphics hardware max buffer size: %dMB. The remainder is reserved for root pages."),
+		UE_LOGF(LogNaniteStreaming, Warning, "r.Nanite.Streaming.StreamingPoolSize clamped from %dMB to %dMB. "
+			"Graphics hardware max buffer size: %dMB. The remainder is reserved for root pages.",
 			GNaniteStreamingPoolSize, StreamingPoolSizeInMB, MaxPoolSizeInMB);
 	}
 	PrevStreamingPoolSize = GNaniteStreamingPoolSize;

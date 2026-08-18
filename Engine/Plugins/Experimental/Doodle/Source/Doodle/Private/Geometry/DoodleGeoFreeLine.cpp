@@ -97,7 +97,7 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& In
 	TArray<Geometry::FGeneralPolygon2d> StrokePolygons;
 	if (!OffsetPath(Points, BrushSize, bClosedPath, StrokePolygons))
 	{
-		UE_LOG(LogDoodle, Verbose, TEXT("The free line at index %d was left undrawn as its path could not be offset by the brush size"), InFreeLineIndex);
+		UE_LOGF(LogDoodle, Verbose, "The free line at index %d was left undrawn as its path could not be offset by the brush size", InFreeLineIndex);
 		return;
 	}
 

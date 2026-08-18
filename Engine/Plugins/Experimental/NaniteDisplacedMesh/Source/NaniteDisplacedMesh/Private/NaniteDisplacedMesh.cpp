@@ -498,7 +498,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	// match across runs but the post-displace CRC differs, the displacement step itself is
 	// the source. If pre-displace already differs, BuildVertexBuffer / MeshDescriptionHelper
 	// is non-deterministic.
-	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.PreDisplace.Position CRC %u (count=%d)"),
+	UE_LOGF(LogNaniteDisplacedMesh, Log, "DispMesh.BaseMesh.PreDisplace.Position CRC %u (count=%d)",
 		FCrc::MemCrc32(InputMeshData.Vertices.Position.GetData(),
 			InputMeshData.Vertices.Position.Num() * InputMeshData.Vertices.Position.GetTypeSize()),
 		InputMeshData.Vertices.Position.Num());
@@ -528,7 +528,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	// Determinism diagnostic: indices should be identical across runs of the same mesh.
 	// If this CRC differs while pre-displace positions also differ, the mesh-description
 	// → vertex-buffer conversion is non-deterministic (e.g., section-iteration order).
-	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.Indices CRC %u (count=%d)"),
+	UE_LOGF(LogNaniteDisplacedMesh, Log, "DispMesh.BaseMesh.Indices CRC %u (count=%d)",
 		FCrc::MemCrc32(InputMeshData.TriangleIndices.GetData(),
 			InputMeshData.TriangleIndices.Num() * InputMeshData.TriangleIndices.GetTypeSize()),
 		InputMeshData.TriangleIndices.Num());
@@ -583,11 +583,11 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	// CRC matched but this differs, DisplaceNaniteMesh (the AdaptiveTessellator + crack-free
 	// + displacement-apply pipeline) is the non-determinism source. Index count may rise
 	// here because tessellation can subdivide triangles.
-	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.PostDisplace.Position CRC %u (count=%d)"),
+	UE_LOGF(LogNaniteDisplacedMesh, Log, "DispMesh.BaseMesh.PostDisplace.Position CRC %u (count=%d)",
 		FCrc::MemCrc32(InputMeshData.Vertices.Position.GetData(),
 			InputMeshData.Vertices.Position.Num() * InputMeshData.Vertices.Position.GetTypeSize()),
 		InputMeshData.Vertices.Position.Num());
-	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.PostDisplace.Indices CRC %u (count=%d)"),
+	UE_LOGF(LogNaniteDisplacedMesh, Log, "DispMesh.BaseMesh.PostDisplace.Indices CRC %u (count=%d)",
 		FCrc::MemCrc32(InputMeshData.TriangleIndices.GetData(),
 			InputMeshData.TriangleIndices.Num() * InputMeshData.TriangleIndices.GetTypeSize()),
 		InputMeshData.TriangleIndices.Num());

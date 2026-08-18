@@ -942,7 +942,7 @@ ULevelStreaming* UCharacterLightingEnvironmentTool::LoadLevel(const FSoftObjectP
 	// Report a failed load (missing/renamed asset) so the caller can skip it instead of crashing.
 	if (!bLoaded || !IsValid(StreamingLevel))
 	{
-		UE_LOG(LogCharacterEditTools, Error, TEXT("Failed to stream lighting scenario %s."), *LevelPath.ToString());
+		UE_LOGF(LogCharacterEditTools, Error, "Failed to stream lighting scenario %ls.", *LevelPath.ToString());
 		return nullptr;
 	}
 
@@ -954,7 +954,7 @@ ULevelStreaming* UCharacterLightingEnvironmentTool::LoadLevel(const FSoftObjectP
 
 	if (!NewLevel)
 	{
-		UE_LOG(LogCharacterEditTools, Error, TEXT("Failed to add lighting scenario %s."), *LevelPath.ToString());
+		UE_LOGF(LogCharacterEditTools, Error, "Failed to add lighting scenario %ls.", *LevelPath.ToString());
 		return nullptr;
 	}
 

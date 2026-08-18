@@ -44,12 +44,12 @@ namespace
 		UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Script->GetLatestSource());
 		if (Source == nullptr || Source->NodeGraph == nullptr)
 		{
-			UE_LOG(LogFXConverterV2, Error, TEXT("[Inspect] Script has no source graph: %s"), *AssetPath);
+			UE_LOGF(LogFXConverterV2, Error, "[Inspect] Script has no source graph: %ls", *AssetPath);
 			return true;
 		}
 		UNiagaraGraph* Graph = Source->NodeGraph;
 
-		UE_LOG(LogFXConverterV2, Display, TEXT("================ SCRIPT %s ================"), *AssetPath);
+		UE_LOGF(LogFXConverterV2, Display, "================ SCRIPT %ls ================", *AssetPath);
 
 		// Available versions (for choosing the right script version specifier).
 		const TArray<FNiagaraAssetVersion> Versions = Script->GetAllAvailableVersions();
@@ -61,12 +61,12 @@ namespace
 			{
 				VersionStrs.Add(FString::Printf(TEXT("%d.%d%s"), V.MajorVersion, V.MinorVersion, V.VersionGuid == ExposedGuid ? TEXT("*(exposed)") : TEXT("")));
 			}
-			UE_LOG(LogFXConverterV2, Display, TEXT("  Versions: %s"), *FString::Join(VersionStrs, TEXT(", ")));
+			UE_LOGF(LogFXConverterV2, Display, "  Versions: %ls", *FString::Join(VersionStrs, TEXT(", ")));
 		}
 
 		// Module-namespace inputs (variables read by the graph).
 		const TMap<FNiagaraVariable, FInputPinsAndOutputPins> VarToPinsMap = Graph->CollectVarsToInOutPinsMap();
-		UE_LOG(LogFXConverterV2, Display, TEXT("  -- Inputs (Module.*) --"));
+		UE_LOGF(LogFXConverterV2, Display, "  -- Inputs (Module.*) --");
 		for (auto It = VarToPinsMap.CreateConstIterator(); It; ++It)
 		{
 			if (It->Value.OutputPins.Num() == 0)
@@ -78,7 +78,7 @@ namespace
 			TArray<FName> Namespaces = FNiagaraEditorUtilities::DecomposeVariableNamespace(Var.GetName(), NamespacelessName);
 			if (Namespaces.Contains(FName("Module")))
 			{
-				UE_LOG(LogFXConverterV2, Display, TEXT("    \"%s\" : %s"), *NamespacelessName.ToString(), *DescribeType(Var.GetType()));
+				UE_LOGF(LogFXConverterV2, Display, "    \"%ls\" : %ls", *NamespacelessName.ToString(), *DescribeType(Var.GetType()));
 			}
 		}
 
@@ -86,11 +86,11 @@ namespace
 		const TArray<FNiagaraVariable> StaticSwitchVars = Graph->FindStaticSwitchInputs();
 		if (StaticSwitchVars.Num() > 0)
 		{
-			UE_LOG(LogFXConverterV2, Display, TEXT("  -- Static switches --"));
+			UE_LOGF(LogFXConverterV2, Display, "  -- Static switches --");
 			for (const FNiagaraVariable& Var : StaticSwitchVars)
 			{
 				const FString Name = FNiagaraEditorUtilities::GetNamespacelessVariableNameString(Var.GetName());
-				UE_LOG(LogFXConverterV2, Display, TEXT("    [switch] \"%s\" : %s"), *Name, *DescribeType(Var.GetType()));
+				UE_LOGF(LogFXConverterV2, Display, "    [switch] \"%ls\" : %ls", *Name, *DescribeType(Var.GetType()));
 			}
 		}
 		return true;
@@ -113,8 +113,8 @@ namespace
 		{
 			Values.Add(Enum->GetDisplayNameTextByIndex(i).ToString());
 		}
-		UE_LOG(LogFXConverterV2, Display, TEXT("================ ENUM %s ================"), *AssetPath);
-		UE_LOG(LogFXConverterV2, Display, TEXT("    { %s }"), *FString::Join(Values, TEXT(" | ")));
+		UE_LOGF(LogFXConverterV2, Display, "================ ENUM %ls ================", *AssetPath);
+		UE_LOGF(LogFXConverterV2, Display, "    { %ls }", *FString::Join(Values, TEXT(" | ")));
 		return true;
 	}
 
@@ -128,7 +128,7 @@ namespace
 		{
 			return;
 		}
-		UE_LOG(LogFXConverterV2, Error, TEXT("[Inspect] Could not load as Niagara script or enum: %s"), *AssetPath);
+		UE_LOGF(LogFXConverterV2, Error, "[Inspect] Could not load as Niagara script or enum: %ls", *AssetPath);
 	}
 
 	// Default set: every module/dynamic-input/enum the converters reference, so a no-arg run audits the whole surface.
@@ -211,7 +211,7 @@ int32 UCascadeConvInspectModuleCommandlet::Main(const FString& Params)
 		AssetPaths = GetDefaultAssetSet();
 	}
 
-	UE_LOG(LogFXConverterV2, Display, TEXT("[Inspect] Inspecting %d Niagara asset(s)."), AssetPaths.Num());
+	UE_LOGF(LogFXConverterV2, Display, "[Inspect] Inspecting %d Niagara asset(s).", AssetPaths.Num());
 	for (const FString& AssetPath : AssetPaths)
 	{
 		InspectAsset(AssetPath.TrimStartAndEnd());

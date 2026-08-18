@@ -116,7 +116,7 @@ void FSkeletalMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(F
 		}
 		else
 		{
-			UE_LOG(LogRHI, Error, TEXT("Offline ray tracing BVH for '%s' failed integrity validation (corrupt or stale streamed data); building the BLAS at runtime."), *Initializer.DebugName.ToString());
+			UE_LOGF(LogRHI, Error, "Offline ray tracing BVH for '%ls' failed integrity validation (corrupt or stale streamed data); building the BLAS at runtime.", *Initializer.DebugName.ToString());
 		}
 	}
 

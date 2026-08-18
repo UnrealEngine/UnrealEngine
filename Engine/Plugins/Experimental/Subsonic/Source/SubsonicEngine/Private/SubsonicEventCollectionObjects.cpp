@@ -289,7 +289,7 @@ namespace UE::Subsonic
 		for (uint32 CyclicCollectionId : CyclicCollectionIds)
 		{
 			CollectionDefinition.RemoveReferencedCollectionById(CyclicCollectionId);
-			UE_LOG(LogSubsonic, Warning, TEXT("Subsonic: rejected a collection reference on '%s' that would create an inheritance cycle."), *GetName());
+			UE_LOGF(LogSubsonic, Warning, "Subsonic: rejected a collection reference on '%ls' that would create an inheritance cycle.", *GetName());
 		}
 
 		return !CyclicCollectionIds.IsEmpty();

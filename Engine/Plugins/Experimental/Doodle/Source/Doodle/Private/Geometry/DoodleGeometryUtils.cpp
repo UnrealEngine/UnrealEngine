@@ -125,7 +125,7 @@ void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geom
 	Delaunay.Triangulate();
 	if (Delaunay.Triangles.IsEmpty())
 	{
-		UE_LOG(LogDoodle, Verbose, TEXT("The %s of the primitive at index %d was left undrawn as its polygons could not be triangulated"), InDebugName, InPrimitiveIndex);
+		UE_LOGF(LogDoodle, Verbose, "The %ls of the primitive at index %d was left undrawn as its polygons could not be triangulated", InDebugName, InPrimitiveIndex);
 		return;
 	}
 
