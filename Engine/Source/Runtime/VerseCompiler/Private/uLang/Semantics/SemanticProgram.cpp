@@ -89,38 +89,6 @@ void CModule::MarkEntitlementCompatConstraint() const
     }
 }
 
-SAccessLevel CModule::GetDefaultDefinitionAccessLevel() const
-{
-    SAccessLevel Access(SAccessLevel::EKind::Scoped);
-    for (const CModulePart* Part : _Parts)
-    {
-        if (const CAstPackage* Package = Part->GetPackage())
-        {
-            if (Package->_bTreatModulesAsImplicit && Package->_bEnableAssetRedirectorReflection)
-            {
-                switch (Package->_DefaultAssetAccessSpecifier)
-                {
-                case EAssetAccessSpecifier::Private:
-                    Access._Scopes.AddUnique(Package->_RootModule->GetModule());
-                    break;
-                case EAssetAccessSpecifier::EpicInternal:
-                    Access._Kind = SAccessLevel::EKind::EpicInternal;
-                    break;
-                }
-            }
-            else
-            {
-                return CLogicalScope::GetDefaultDefinitionAccessLevel();
-            }
-        }
-    }
-    if (Access._Kind != SAccessLevel::EKind::Scoped)
-    {
-        Access._Scopes.Empty();
-    }
-    return Access;
-}
-
 SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
@@ -195,6 +163,9 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
     _FuncNameBitNot = Symbols.AddChecked("BitNot");
     _FuncNameCeil = Symbols.AddChecked("Ceil");
     _FuncNameFloor = Symbols.AddChecked("Floor");
+    _FuncNameToInt = Symbols.AddChecked("ToInt");
+    _FuncNameToChar = Symbols.AddChecked("ToChar");
+    _FuncNameToChar32 = Symbols.AddChecked("ToChar32");
     _FuncNameWeakMap = Symbols.AddChecked("weak_map");
     _FuncNameFitsInPlayerMap = Symbols.AddChecked("FitsInPlayerMap");
     _FieldNameLength = Symbols.AddChecked("Length");
@@ -369,6 +340,23 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
     ParamNegativeFlowType->EmptyFlowEdges();
     const CTypeType& ReturnTypeType = InstTaskType->GetReturnType().GetNormalType().AsChecked<CTypeType>();
     return ReturnTypeType.PositiveType();
+}
+
+const CFunction* CSemanticProgram::GetAwaitableFunction() const
+{
+    return _awaitableFunction.Get();
+}
+
+const CClass* CSemanticProgram::GetAwaitableInterface() const
+{
+    const CFunction* AwaitableFunction = GetAwaitableFunction();
+    if (!AwaitableFunction)
+    {
+        return nullptr;
+    }
+    const CTypeBase& ReturnType = AwaitableFunction->_Signature.GetFunctionType()->GetReturnType();
+    const CTypeType& ReturnTypeType = ReturnType.GetNormalType().AsChecked<CTypeType>();
+    return &ReturnTypeType.PositiveType()->GetNormalType().AsChecked<CClass>();
 }
 
 const CClass* CSemanticProgram::GetLeaderboardClassDefinition() const
@@ -705,7 +693,6 @@ void CSemanticProgram::AddStandardAccessLevelAttributes(CAttributable* NewAccess
     NewAccessLevel->AddAttributeClass(_attributeScopeData);
     NewAccessLevel->AddAttributeClass(_attributeScopeEnum);
     NewAccessLevel->AddAttributeClass(_attributeScopeEnumerator);
-    NewAccessLevel->AddAttributeClass(_attributeScopeUnion);
     NewAccessLevel->AddAttributeClass(_attributeScopeAttributeClass);
     NewAccessLevel->AddAttributeClass(_attributeScopeInterface);
     NewAccessLevel->AddAttributeClass(_attributeScopeName);
@@ -769,8 +756,6 @@ void CSemanticProgram::PopulateCoreAPI()
         false, // bAllowNative
         false, // bTreatDefinitionsAsImplicit
         true,  // bAllowExperimental
-        false, // bEnableAssetRedirectorReflection
-        EAssetAccessSpecifier::Private,
         false  // bEnableVNI
         );
 
@@ -780,9 +765,7 @@ void CSemanticProgram::PopulateCoreAPI()
     auto MakeBuiltInModule = [&](const char* Name, CModulePart* ParentScope) -> CModulePart&
     {
         CScope* ModuleParentScope = ParentScope ? static_cast<CScope*>(ParentScope->GetModule()) : this;
-        TSRef<CModule> NewModule = ModuleParentScope->RegisterModule(GetSymbols()->AddChecked(Name));
-        ModuleParentScope->GetLogicalScope().AddRegisteredDefinition(NewModule);
-        CModule& Module = *NewModule;
+        CModule& Module = ModuleParentScope->CreateModule(GetSymbols()->AddChecked(Name));
         Module.SetAccessLevel({ SAccessLevel::EKind::Public });
 
         CModulePart& ModulePart = Module.CreatePart(ParentScope, true);
@@ -920,7 +903,6 @@ void CSemanticProgram::PopulateCoreAPI()
         _finalClass->AddAttributeClass(_attributeScopeClassMacro);
         _finalClass->AddAttributeClass(_attributeScopeName);
         _finalClass->AddAttributeClass(_attributeScopeSpecifier);
-        _finalClass->AddAttributeClass(_attributeScopeUnion);
     }
     _concreteClass = CreateAttributeClass(VerseModuleBuiltInPart, "concrete", _attributeClass);
     {
@@ -1002,7 +984,6 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         _openClass->AddAttributeClass(_attributeScopeEnum);
         _openClass->AddAttributeClass(_attributeScopeEnumMacro);
-        _openClass->AddAttributeClass(_attributeScopeUnion);
     }
     _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
     {
@@ -1011,7 +992,6 @@ void CSemanticProgram::PopulateCoreAPI()
         _closedClass->AddAttributeClass(_attributeScopeEnumMacro);
         _closedClass->AddAttributeClass(_attributeScopeEffect);
         _closedClass->AddAttributeClass(_attributeScopeSpecifier);
-        _closedClass->AddAttributeClass(_attributeScopeUnion);
     }
 
     auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClass*
@@ -1171,7 +1151,6 @@ void CSemanticProgram::PopulateCoreAPI()
         _persistableClass->AddAttributeClass(_attributeScopeEnum);
         _persistableClass->AddAttributeClass(_attributeScopeEnumMacro);
         _persistableClass->AddAttributeClass(_attributeScopeSpecifier);
-        _persistableClass->AddAttributeClass(_attributeScopeUnion);
     }
 
     _uhtComparableClass = CreateAttributeClass(VerseModuleBuiltInPart, "uht_comparable", _attributeClass, SAccessLevel::EKind::EpicInternal);
@@ -1394,6 +1373,42 @@ void CSemanticProgram::PopulateCoreAPI()
     AddAvailableAttribute(*this, _IntBitOr,  _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
     AddAvailableAttribute(*this, _IntBitXor, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
     AddAvailableAttribute(*this, _IntBitNot, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
+
+    // Char/Char32 conversion intrinsics
+    _ToIntFromChar = CreateIntrinsicFunction(
+        _IntrinsicSymbols._FuncNameToInt,
+        /*Params =*/{STypedName{ValName, &_char8Type}},
+        /*ReturnType =*/*_intType,
+        ConvergesEffectSet);
+    _ToIntFromChar->SetAccessLevel({SAccessLevel::EKind::Public});
+
+    _ToIntFromChar32 = CreateIntrinsicFunction(
+        _IntrinsicSymbols._FuncNameToInt,
+        /*Params =*/{STypedName{ValName, &_char32Type}},
+        /*ReturnType =*/*_intType,
+        ConvergesEffectSet);
+    _ToIntFromChar32->SetAccessLevel({SAccessLevel::EKind::Public});
+
+    _ToCharFromInt = CreateIntrinsicFunction(
+        _IntrinsicSymbols._FuncNameToChar,
+        /*Params =*/{STypedName{ValName, _intType}},
+        /*ReturnType =*/_char8Type,
+        ConvergesDecidesEffectSet);
+    _ToCharFromInt->SetAccessLevel({SAccessLevel::EKind::Public});
+
+    _ToChar32FromInt = CreateIntrinsicFunction(
+        _IntrinsicSymbols._FuncNameToChar32,
+        /*Params =*/{STypedName{ValName, _intType}},
+        /*ReturnType =*/_char32Type,
+        ConvergesDecidesEffectSet);
+    _ToChar32FromInt->SetAccessLevel({SAccessLevel::EKind::Public});
+
+    _ToChar32FromChar = CreateIntrinsicFunction(
+        _IntrinsicSymbols._FuncNameToChar32,
+        /*Params =*/{STypedName{ValName, &_char8Type}},
+        /*ReturnType =*/_char32Type,
+        ConvergesDecidesEffectSet);
+    _ToChar32FromChar->SetAccessLevel({SAccessLevel::EKind::Public});
 
     _IntGreaterOp          = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameGreater, true);
     _IntGreaterEqualOp     = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameGreaterEqual, true);
@@ -2237,11 +2252,10 @@ CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView
                                 // Yes, then that's the definition we want
                                 Result = Definition;
                             }
-                            else if (const CLogicalScope* DefinitionScope = Definition->DefinitionAsLogicalScopeNullable())
+                            else if (CModule* Module = Definition->AsNullable<CModule>())
                             {
-                                // Otherwise it better be a definition that has definitions of its
-                                // own, e.g. a module or class.
-                                Scope = DefinitionScope;
+                                // Otherwise it better be a module
+                                Scope = Module;
                             }
                             else
                             {
@@ -2294,42 +2308,5 @@ const CTupleType* CSemanticProgram::GetProfileDataType()
     return _ProfileDataType;
 }
 #endif // WITH_VERSE_BPVM
-
-bool CSemanticProgram::IsExemptFromFixSubtypingIgnoringInheritedFields(const CDefinition& Definition) const
-{
-    if (!_FixSubtypingIgnoringInheritedFieldsExemptDefinitions.IsSet())
-    {
-        // Misses are cached too, so the resolutions must be definitive.
-        ULANG_ASSERTF(
-            _bAllNonLocalDefinitionsCreated,
-            "Must not be called until all non-local definitions are created.");
-        static const CUTF8StringView ExemptDefinitionPaths[] =
-        {
-            "/Fortnite.com/Devices/changing_booth_device/PlayerEnterEvent",
-            "/Fortnite.com/Devices/changing_booth_device/PlayerExitEvent",
-            "/Fortnite.com/Devices/creature_spawner_device/SpawnedAtEvent",
-            "/Fortnite.com/Devices/disguise_device/ApplyAnyDisguiseEvent",
-            "/Fortnite.com/Devices/disguise_device/ApplyDisguiseEvent",
-            "/Fortnite.com/Devices/disguise_device/RemoveAnyDisguiseEvent",
-            "/Fortnite.com/Devices/disguise_device/RemoveDisguiseEvent",
-            "/Fortnite.com/Devices/hero_device/ApplyTransformationEvent",
-            "/Fortnite.com/Devices/hero_device/RemoveTransformationEvent",
-            "/Fortnite.com/Devices/hiding_prop_device/BeginPlayerHideEvent",
-            "/Fortnite.com/Devices/hiding_prop_device/EndPlayerHideEvent",
-            "/Fortnite.com/Devices/hiding_prop_device/PlayerHiddenTravelEvent",
-            "/Fortnite.com/Devices/Patchwork/note_trigger_device/NoteOffReceivedEvent",
-            "/Fortnite.com/Devices/Patchwork/note_trigger_device/NoteOnReceivedEvent",
-        };
-        _FixSubtypingIgnoringInheritedFieldsExemptDefinitions = TSet<const CDefinition*>();
-        for (const CUTF8StringView& ExemptDefinitionPath : ExemptDefinitionPaths)
-        {
-            if (const CDataDefinition* ExemptDefinition = FindDefinitionByVersePath<CDataDefinition>(ExemptDefinitionPath))
-            {
-                (*_FixSubtypingIgnoringInheritedFieldsExemptDefinitions).Insert(ExemptDefinition);
-            }
-        }
-    }
-    return (*_FixSubtypingIgnoringInheritedFieldsExemptDefinitions).Contains(&Definition);
-}
 
 } // namespace uLang

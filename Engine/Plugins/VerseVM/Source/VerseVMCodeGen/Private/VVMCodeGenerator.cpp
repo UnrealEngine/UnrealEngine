@@ -11,7 +11,6 @@
 #include "Templates/Tuple.h"
 #include "ULangUEUtils.h"
 #include "UObject/Class.h"
-#include "UObject/CoreRedirects.h"
 #include "VVMLocationUtil.h"
 #include "VVMULangNames.h"
 #include "VVMULangUtils.h"
@@ -40,7 +39,6 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
-#include "VerseVM/VVMUnionVariantTag.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerse.h"
 #include "uLang/Common/Text/FilePathUtils.h"
@@ -201,7 +199,7 @@ AUTORTFM_DISABLE static CCodeResult GetLiteral(const FVmCodeGeneratorConfig& Con
 	}
 	else
 	{
-		V_DIE("Unhandled literal %s", IrNode.GetErrorDesc().AsCString());
+		V_DIE("Unhandled literal %hs", IrNode.GetErrorDesc().AsCString());
 	}
 }
 
@@ -336,6 +334,52 @@ AUTORTFM_DISABLE static CCodeResult EmitAbs(
 	const VIntrinsics& Intrinsics)
 {
 	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::Abs, /*bCalleeYields*/ false);
+}
+
+// Char/Char32 conversion intrinsics
+AUTORTFM_DISABLE static CCodeResult EmitToIntFromChar(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToIntFromChar, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToIntFromChar32(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToIntFromChar32, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToCharFromInt(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToCharFromInt, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToChar32FromInt(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToChar32FromInt, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToChar32FromChar(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToChar32FromChar, /*bCalleeYields*/ false);
 }
 
 AUTORTFM_DISABLE static CCodeResult EmitCeil(
@@ -572,7 +616,6 @@ public:
 		const FVmCodeGeneratorConfig& Config,
 		VUniqueString& FilePath,
 		VUniqueString& ProcedureName,
-		VPackage* Package,
 		bool bCanAccessEpicInternal,
 		uint32 NumPositionalParams,
 		uint32 NumNamedParams,
@@ -582,7 +625,7 @@ public:
 		const bool bIsCurrentlyCompilingConstructorBody = false)
 		: Config(Config)
 		// TODO: Handle optional parameters
-		, Emitter(Config.Context, FilePath, ProcedureName, Package, bCanAccessEpicInternal, NumPositionalParams, NumNamedParams)
+		, Emitter(Config.Context, FilePath, ProcedureName, bCanAccessEpicInternal, NumPositionalParams, NumNamedParams)
 		, SymbolToResult(Config, Outer)
 		, AllProcedures(AllProcedures)
 		, GlobalInitializers(GlobalInitializers)
@@ -596,7 +639,6 @@ public:
 			Config,
 			Emitter.GetFilePath(),
 			ProcedureName,
-			/*Package*/ nullptr,
 			Emitter.CanAccessEpicInternal(),
 			NumPositionalParams,
 			NumNamedParams,
@@ -1194,7 +1236,7 @@ public:
 			case uLang::EAstNodeType::Context_Package:
 			case uLang::EAstNodeType::Context_Snippet:
 			default:
-				V_DIE("Unexpected %s", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
+				V_DIE("Unexpected %hs", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
 				break;
 		}
 		return CCodeResult(); // Get rid of compiler warning
@@ -1524,7 +1566,7 @@ public:
 			case uLang::EAstNodeType::Context_Package:
 			case uLang::EAstNodeType::Context_Snippet:
 			default:
-				V_DIE("Unexpected %s", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
+				V_DIE("Unexpected %hs", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
 				return false;
 		}
 	}
@@ -1781,6 +1823,7 @@ public:
 				}
 				return CCodeResult(*TupleType);
 			}
+
 			case uLang::ETypeKind::Function:
 				return CCodeResult(*VFunctionType::Singleton);
 
@@ -1907,6 +1950,11 @@ public:
 				{            Config.InProgram._IntBitOr,             &EmitBitOr},
 				{           Config.InProgram._IntBitXor,            &EmitBitXor},
 				{           Config.InProgram._IntBitNot,            &EmitBitNot},
+				{      Config.InProgram._ToIntFromChar,     &EmitToIntFromChar},
+				{    Config.InProgram._ToIntFromChar32,   &EmitToIntFromChar32},
+				{      Config.InProgram._ToCharFromInt,     &EmitToCharFromInt},
+				{    Config.InProgram._ToChar32FromInt,   &EmitToChar32FromInt},
+				{    Config.InProgram._ToChar32FromChar,  &EmitToChar32FromChar},
 				{        Config.InProgram._RationalCeil,              &EmitCeil},
 				{       Config.InProgram._RationalFloor,             &EmitFloor},
 				{       Config.InProgram._FloatNegateOp,   &EmitUnaryOp<FOpNeg>},
@@ -2087,7 +2135,7 @@ public:
 			return CompileAssignmentImpl<FOpDiv>(*Arguments[0], *Arguments[1]);
 		}
 
-		V_DIE("Unimplemented intrinsic %s", IntrinsicFunc->AsNameCString());
+		V_DIE("Unimplemented intrinsic %hs", IntrinsicFunc->AsNameCString());
 	}
 
 	void CompileInvocationArguments(const uLang::CExprInvocation& Invocation, TArray<FValueOperand>& OutUnnamedArguments, TArray<TWriteBarrier<VUniqueString>>& OutNamedArguments, TArray<FValueOperand>& OutNamedArgumentsValues)
@@ -2173,7 +2221,8 @@ public:
 				if (CalleeFunction.HasAttributeClass(Config.InProgram._constructorClass, Config.InProgram) ||
 					&CalleeFunction == Config.InProgram._MakeMessageInternalFunction.Get() ||
 					&CalleeFunction == Config.InProgram._MakeAssetFunction.Get() ||
-					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get())
+					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get() ||
+					&CalleeFunction == Config.InProgram._InitializeComponentFieldFunction.Get())
 				// clang-format on
 				{
 					const uLang::CTypeBase* ReturnType = Invocation.GetResultType(Config.InProgram);
@@ -3109,7 +3158,6 @@ public:
 			Config,
 			GetPath(Config.Context, Function),
 			ToUniqueString(Config.Context, Function.GetDecoratedName()),
-			/*Package*/ nullptr,
 			CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 			FVmCodeGeneratorImpl::NumPositionalParams(Function),
 			FVmCodeGeneratorImpl::NumNamedParams(Function),
@@ -3211,7 +3259,7 @@ public:
 			}
 			else
 			{
-				V_DIE("Unexpected NodeType %s, expected function literal", SubExpr.GetErrorDesc().AsCString());
+				V_DIE("Unexpected NodeType %hs, expected function literal", SubExpr.GetErrorDesc().AsCString());
 			}
 		}
 		return {KeyElements, ValueElements};
@@ -3940,7 +3988,7 @@ public:
 			{
 				// Currently, you can't just have a standalone function call in a constructor without it being inside of a `block`.
 				// Constructors can't define new fields for the class - they can only initialize existing fields so they would fall under the `Definition` case above.
-				V_DIE("Unexpected constructor archetype kind: %s", Argument->GetErrorDesc().AsCString());
+				V_DIE("Unexpected constructor archetype kind: %hs", Argument->GetErrorDesc().AsCString());
 			}
 		}
 
@@ -4127,7 +4175,6 @@ public:
 					Config,
 					GetPath(Config.Context, ArchetypeInstantiation),
 					VUniqueString::New(Config.Context, "InitSuper"),
-					/*Package*/ nullptr,
 					Emitter.CanAccessEpicInternal(),
 					NumInitSuperParams,
 					0,
@@ -4560,7 +4607,7 @@ public:
 		};
 		// TODO(SOL-8559): IrNode._Iteration includes the loop body; this should only consider the generators and filters.
 		CompileExprInFailureContext(Location, *IrNode._Iteration, Compile, LoopExitLabel, LoopDoneLabel);
-		V_DIE_UNLESS(ForFailLabels.Num() >= 1);
+		V_DIE_UNLESS(ForFailLabels.Num() > 1);
 		V_DIE_UNLESS(!IrNode._bAll || IteratedBody);
 
 		// Compile the loop body
@@ -4979,7 +5026,6 @@ public:
 				Config,
 				GetPath(Config.Context, Definition),
 				VUniqueString::New(Config.Context, ConstructorProcedure),
-				&Package,
 				CanAccessEpicInternal(Definition.DefinitionAsLogicalScopeNullable()),
 				NumClassParams,
 				0,
@@ -4997,7 +5043,6 @@ public:
 						Config,
 						GetPath(Config.Context, Definition),
 						VUniqueString::New(Config.Context, BlocksProcedure),
-						&Package,
 						CanAccessEpicInternal(Definition.DefinitionAsLogicalScopeNullable()),
 						0,
 						0,
@@ -5240,9 +5285,9 @@ public:
 				const uLang::CExprDataDefinition& DataDefinition = static_cast<const uLang::CExprDataDefinition&>(*Member);
 				if (DataDefinition._DataMember->HasAttributeClass(Config.InProgram._localizes, Config.InProgram) && DataDefinition.Value())
 				{
-					VRestValue Message(0);
-					Environment.Prepare(DataDefinition._DataMember.Get(), Message.Get(Config.Context));
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*DataDefinition._DataMember)), Message.Get(Config.Context));
+					VValue MessagePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+					Environment.Prepare(DataDefinition._DataMember.Get(), MessagePlaceholder);
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*DataDefinition._DataMember)), MessagePlaceholder);
 				}
 			}
 		}
@@ -5335,7 +5380,7 @@ public:
 			{
 				// Don't run blocks on CDO subobjects.
 				AfterBlocksLabel = BlocksCodeGenerator->Emitter.AllocateLabel();
-				BlocksCodeGenerator->Emitter.JumpIfDefaultSubObject(DefinitionLocation, BlocksCodeGenerator->Emitter.Self(), *AfterBlocksLabel);
+				BlocksCodeGenerator->Emitter.JumpIfDefaultSubObject(DefinitionLocation, BlocksCodeGenerator->Emitter.Self(), AfterConstructorLabel);
 			}
 			if (SuperClass)
 			{
@@ -5432,7 +5477,7 @@ public:
 			}
 			else
 			{
-				V_DIE("Unexpected class member kind %s", Member->GetErrorDesc().AsCString());
+				V_DIE("Unexpected class member kind %hs", Member->GetErrorDesc().AsCString());
 			}
 		}
 
@@ -5726,7 +5771,6 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				ToUniqueString(Config.Context, Function.GetDecoratedName()),
-				&Package,
 				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				FVmCodeGeneratorImpl::NumPositionalParams(Function),
 				FVmCodeGeneratorImpl::NumNamedParams(Function),
@@ -5751,8 +5795,7 @@ public:
 				Config.Context,
 				Function._Signature.GetParams().Num(),
 				nullptr,
-				FunctionName,
-				&Package);
+				FunctionName);
 			Package.AddDefinition(Config.Context, FunctionPath, NativeProcedure);
 
 			uint32 NumPosParams = FVmCodeGeneratorImpl::NumPositionalParams(Function);
@@ -5761,7 +5804,6 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				FunctionName,
-				&Package,
 				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				NumPosParams,
 				NumNamedParams,
@@ -5772,7 +5814,7 @@ public:
 			CodeGenerator.CompileParameters(Function);
 			if (NumPosParams != NativeProcedure.NumPositionalParameters || NumNamedParams != 0 || !CodeGenerator.Emitter.IsEmpty())
 			{
-				// code was emitted/there are named parameters which requires a VProcedure wrapper to handle
+				// code was emitted/there are named parameters which requires a VFunction wrapper to handle
 				CodeGenerator.CompileNativeProcedureWrapper(Function, NativeProcedure);
 				VProcedure& Code = CodeGenerator.Emitter.MakeProcedure(Config.Context);
 				Package.AddDefinition(Config.Context, ProcedurePath, Code);
@@ -5869,7 +5911,6 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				ToUniqueString(Config.Context, Function.GetDecoratedName()),
-				&Package,
 				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				FVmCodeGeneratorImpl::NumPositionalParams(Function),
 				FVmCodeGeneratorImpl::NumNamedParams(Function),
@@ -5894,8 +5935,7 @@ public:
 				Config.Context,
 				Function._Signature.GetParams().Num(),
 				nullptr,
-				FunctionName,
-				&Package);
+				FunctionName);
 			Package.AddDefinition(Config.Context, FunctionPath, NativeProcedure);
 
 			uint32 NumPosParams = FVmCodeGeneratorImpl::NumPositionalParams(Function);
@@ -5904,7 +5944,6 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				FunctionName,
-				&Package,
 				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				NumPosParams,
 				NumNamedParams,
@@ -6014,10 +6053,10 @@ public:
 		 */
 		TGuardValue<bool> GuardIsCurrentlyCompilingConstructorBody(bIsCurrentlyCompilingConstructorBody, true);
 
-		V_DIE_UNLESS_MSG(Function.IsConstructor(), "Expected function %s to be a constructor!", Function.GetName().AsCString());
+		V_DIE_UNLESS_MSG(Function.IsConstructor(), "Expected function %hs to be a constructor!", Function.GetName().AsCString());
 
 		uLang::CExpressionBase* BodyIrNode = Function.GetBodyIr();
-		V_DIE_UNLESS_MSG(Function.GetBodyIr(), "Expected function %s to have a body!", Function.GetName().AsCString());
+		V_DIE_UNLESS_MSG(Function.GetBodyIr(), "Expected function %hs to have a body!", Function.GetName().AsCString());
 
 		V_DIE_UNLESS(BodyIrNode->GetNodeType() == uLang::EAstNodeType::Invoke_ArchetypeInstantiation);
 		const uLang::CExprArchetypeInstantiation& ArchetypeInstantiation = static_cast<const uLang::CExprArchetypeInstantiation&>(*BodyIrNode);
@@ -6036,7 +6075,6 @@ public:
 				Config,
 				GetPath(Config.Context, Function),
 				VUniqueString::New(Config.Context, ConstructorProcedureName),
-				&Package,
 				CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 				NumConstructorParams + FVmCodeGeneratorImpl::NumPositionalParams(Function),
 				FVmCodeGeneratorImpl::NumNamedParams(Function),
@@ -6075,7 +6113,6 @@ public:
 			Config,
 			GetPath(Config.Context, Function),
 			VUniqueString::New(Config.Context, ConstructorBodyWrapperProcedureName),
-			&Package,
 			CanAccessEpicInternal(Function.DefinitionAsLogicalScopeNullable()),
 			FVmCodeGeneratorImpl::NumPositionalParams(Function),
 			FVmCodeGeneratorImpl::NumNamedParams(Function),
@@ -6126,29 +6163,20 @@ public:
 			});
 		}
 
-		constexpr const char* ErrorName = "MAX";
-		VEnumerator* ErrorEnumerator = nullptr;
-
 		TArray<VEnumerator*> Enumerators;
 		Enumerators.Reserve(Enumeration.GetDefinitions().Num() + 1);
 		for (const uLang::CEnumerator* Enumerator : Enumeration.GetDefinitionsOfKind<uLang::CEnumerator>())
 		{
-			VEnumerator& EnumeratorCell = Outer->Lookup(Enumerator).AsValue().StaticCast<VEnumerator>();
-			Enumerators.Add(&EnumeratorCell);
-
-			if (EnumeratorCell.GetName()->AsStringView().Equals(ErrorName, ESearchCase::CaseSensitive))
-			{
-				ErrorEnumerator = &EnumeratorCell;
-			}
+			Enumerators.Add(&Outer->Lookup(Enumerator).AsValue().StaticCast<VEnumerator>());
 		}
-
 		// Serialization converts unrecognized enumerators to this error enumerator.
-		if (ErrorEnumerator == nullptr)
+		VEnumerator* ErrorEnumerator = nullptr;
 		{
-			VUniqueString& ErrorEnumeratorName = VUniqueString::New(Config.Context, ErrorName);
+			const char* Name = "MAX";
+			VUniqueString& ErrorEnumeratorName = VUniqueString::New(Config.Context, Name);
 			ErrorEnumerator = &VEnumerator::New(Config.Context, &ErrorEnumeratorName, Enumeration.GetDefinitions().Num());
 
-			CUTF8String DecoratedName("(%s:)%s", Enumeration.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(), ErrorName);
+			CUTF8String DecoratedName("(%s:)%s", Enumeration.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(), Name);
 			Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName), *ErrorEnumerator);
 
 			Enumerators.Add(ErrorEnumerator);
@@ -6174,67 +6202,25 @@ public:
 		uLang::CUTF8String RelativePath = Union._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
 		VUniqueString& UnionName = ToUniqueString(Config.Context, Union.GetName());
 
-		TArray<VUnionVariantTag*> VariantCells;
-		VariantCells.Reserve(Union.GetVariants().Num());
+		TArray<VEnumerator*> VariantCells;
+		VariantCells.Reserve(Union.GetVariants().Num() + 1);
 		for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union.GetVariants())
 		{
-			VariantCells.Add(&Outer->Lookup(Variant.Get()).AsValue().StaticCast<VUnionVariantTag>());
+			VariantCells.Add(&Outer->Lookup(Variant.Get()).AsValue().StaticCast<VEnumerator>());
 		}
 
 		VEnumeration& UnionCell = VEnumeration::New(
 			Config.Context, &Package, &ToUniqueString(Config.Context, RelativePath), &UnionName,
-			/*AttributeIndicesArray=*/nullptr, /*AttributesArray=*/nullptr, /*ImportAsType=*/nullptr, /*bNative=*/false, TArray<VEnumerator*>{});
-		for (VUnionVariantTag* Variant : VariantCells)
+			/*AttributeIndicesArray=*/nullptr, /*AttributesArray=*/nullptr, /*ImportAsType=*/nullptr, /*bNative=*/false, VariantCells);
+		for (int32 Index = 0; Index < UnionCell.NumEnumerators; ++Index)
 		{
-			Variant->SetUnion(Config.Context, &UnionCell);
+			VEnumerator& Variant = UnionCell.GetEnumeratorChecked(Index);
+			Variant.SetEnumeration(Config.Context, &UnionCell);
 		}
 
 		VPlaceholder& Placeholder = Outer->Lookup(&Definition).AsValue().AsPlaceholder();
 		VSuspension* Suspension = Placeholder.SetValue(Config.Context, UnionCell);
 		V_DIE_IF(Suspension);
-	}
-
-	static void CompileTypeAlias(const uLang::CTypeAlias& TypeAlias, VPackage& Package)
-	{
-		if (!TypeAlias._EnclosingScope.GetPackage()->_bEnableAssetRedirectorReflection)
-		{
-			return;
-		}
-
-		const uLang::CClass* Class = TypeAlias.GetType()->GetNormalType().AsNullable<uLang::CClass>();
-		if (!Class)
-		{
-			return;
-		}
-
-		FUtf8StringView OldVersePackageName = Package.GetName().AsStringView();
-		EVersePackageType OldPackageType;
-		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldPackageName = Verse::Names::GetUPackagePath(OldVersePackageName, &OldPackageType);
-		if (OldPackageType != EVersePackageType::VNI)
-		{
-			FUtf8StringView NewVersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Class->GetPackage()->_Name);
-			EVersePackageType NewPackageType;
-			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewPackageName = Verse::Names::GetUPackagePath(NewVersePackageName, &NewPackageType);
-
-			uLang::CUTF8String OldMangledNameString = TypeAlias.GetPath('-', uLang::EPathMode::PackageRelative);
-			FUtf8StringView OldMangledName = FULangConversionUtils::ULangStrToFUtf8StringView(OldMangledNameString);
-
-			uLang::CUTF8String NewMangledNameString = Class->GetParametricTypeScope().GetScopePath('-', uLang::EPathMode::PackageRelative);
-			FUtf8StringView NewMangledName = FULangConversionUtils::ULangStrToFUtf8StringView(NewMangledNameString);
-
-			// Redirect the type "OldPackage.Module-type" to "NewPackage.Module-type".
-			TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldTypeName(InPlace, OldPackageName, '.', OldMangledName);
-			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewTypeName(InPlace, NewPackageName, '.', NewMangledName);
-			Package.AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Class, FString(OldTypeName), FString(NewTypeName)));
-
-			// Redirect the object "OldPackage.Default__Module-type" to "NewPackage.Default__Module-type".
-			TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldCDOName(InPlace, OldPackageName, '.', DEFAULT_OBJECT_PREFIX, OldMangledName);
-			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewCDOName(InPlace, NewPackageName, '.', DEFAULT_OBJECT_PREFIX, NewMangledName);
-			Package.AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Object, FString(OldCDOName), FString(NewCDOName)));
-
-			// TODO: To support new VM in editor, reinstance the old class if it exists.
-			// This will likely need to happen later in the compile, when the new UClass is guaranteed to exist.
-		}
 	}
 
 	static VFunction& CompilePackage(
@@ -6266,46 +6252,41 @@ public:
 		TSet<const uLang::CModulePart*> ModuleParts;
 		for (const uLang::CDefinition* Definition : Definitions)
 		{
+			const uLang::CUTF8String DefinitionName = DecoratedName(*Definition);
+			VValue Placeholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+			Environment.Prepare(Definition, Placeholder);
+			Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DefinitionName), Placeholder);
 			switch (Definition->GetKind())
 			{
 				case uLang::CDefinition::EKind::Class:
 				{
-					const uLang::CClass& Class = static_cast<const uLang::CClass&>(*Definition);
+					const uLang::CClass& ClassDefinition = static_cast<const uLang::CClass&>(*Definition);
 
-					VRestValue ClassValue(0);
-					Environment.Prepare(&Class, ClassValue.Get(Config.Context));
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Class)), ClassValue.Get(Config.Context));
+					VValue ConstructorPlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+					Environment.Prepare({&ClassDefinition, ESymbolEntryType::Constructor}, ConstructorPlaceholder);
+					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(ClassDefinition)), ConstructorPlaceholder);
 
-					VRestValue Constructor(0);
-					Environment.Prepare({&Class, ESymbolEntryType::Constructor}, Constructor.Get(Config.Context));
-					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Class)), Constructor.Get(Config.Context));
-
-					VRestValue Archetype(0);
-					Environment.Prepare({&Class, ESymbolEntryType::Archetype}, Archetype.Get(Config.Context));
-					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Class)), Archetype.Get(Config.Context));
+					VValue ArchetypePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+					Environment.Prepare({&ClassDefinition, ESymbolEntryType::Archetype}, ArchetypePlaceholder);
+					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(ClassDefinition)), ArchetypePlaceholder);
 
 					if (!CVarUObjectLeniency.GetValueOnAnyThread())
 					{
-						if (Class.GetClassKind() == uLang::EClassKind::Class)
+						if (ClassDefinition.GetClassKind() == uLang::EClassKind::Class)
 						{
-							VRestValue Blocks(0);
-							Environment.Prepare({&Class, ESymbolEntryType::Blocks}, Blocks.Get(Config.Context));
-							Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, BlocksDecoratedName(Class)), Blocks.Get(Config.Context));
+							VValue BlocksPlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+							Environment.Prepare({&ClassDefinition, ESymbolEntryType::Blocks}, BlocksPlaceholder);
+							Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, BlocksDecoratedName(ClassDefinition)), BlocksPlaceholder);
 						}
 					}
 
-					PrepareClassOrInterfaceLocalizesMembers(Config, Class, Environment, Package);
+					PrepareClassOrInterfaceLocalizesMembers(Config, ClassDefinition, Environment, Package);
 					break;
 				}
 				case uLang::CDefinition::EKind::Enumeration:
 				{
-					const uLang::CEnumeration& Enumeration = static_cast<const uLang::CEnumeration&>(*Definition);
-
-					VRestValue EnumerationValue(0);
-					Environment.Prepare(&Enumeration, EnumerationValue.Get(Config.Context));
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Enumeration)), EnumerationValue.Get(Config.Context));
-
-					for (const uLang::CEnumerator* Enumerator : Enumeration.GetDefinitionsOfKind<uLang::CEnumerator>())
+					const uLang::CEnumeration* Enumeration = static_cast<const uLang::CEnumeration*>(Definition);
+					for (const uLang::CEnumerator* Enumerator : Enumeration->GetDefinitionsOfKind<uLang::CEnumerator>())
 					{
 						VUniqueString& UniqueEnumeratorName = ToUniqueString(Config.Context, Enumerator->GetName());
 						VEnumerator& EnumeratorCell = VEnumerator::New(Config.Context, &UniqueEnumeratorName, Enumerator->_IntValue);
@@ -6316,16 +6297,11 @@ public:
 				}
 				case uLang::CDefinition::EKind::Union:
 				{
-					const uLang::CUnion& Union = static_cast<const uLang::CUnion&>(*Definition);
-
-					VRestValue UnionValue(0);
-					Environment.Prepare(&Union, UnionValue.Get(Config.Context));
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Union)), UnionValue.Get(Config.Context));
-
-					for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union.GetVariants())
+					const uLang::CUnion* Union = static_cast<const uLang::CUnion*>(Definition);
+					for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union->GetVariants())
 					{
 						VUniqueString& UniqueVariantName = ToUniqueString(Config.Context, Variant->GetName());
-						VUnionVariantTag& VariantCell = VUnionVariantTag::New(Config.Context, &UniqueVariantName);
+						VEnumerator& VariantCell = VEnumerator::New(Config.Context, &UniqueVariantName, Variant->_TagOrdinal);
 						Environment.Prepare(Variant.Get(), VariantCell);
 						Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*Variant)), VariantCell);
 					}
@@ -6334,43 +6310,26 @@ public:
 				case uLang::CDefinition::EKind::Function:
 				{
 					ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
-
 					const uLang::CFunction& Function = static_cast<const uLang::CFunction&>(*Definition);
-
-					VRestValue FunctionValue(0);
-					Environment.Prepare(&Function, FunctionValue.Get(Config.Context));
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Function)), FunctionValue.Get(Config.Context));
-
 					if (Function.IsConstructor())
 					{
-						VRestValue Constructor(0);
-						Environment.Prepare({&Function, ESymbolEntryType::Constructor}, Constructor.Get(Config.Context));
-						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Function)), Constructor.Get(Config.Context));
+						VValue ConstructorProcedurePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+						Environment.Prepare({&Function, ESymbolEntryType::Constructor}, ConstructorProcedurePlaceholder);
+						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Function)), ConstructorProcedurePlaceholder);
 
-						VRestValue Archetype(0);
-						Environment.Prepare({&Function, ESymbolEntryType::Archetype}, Archetype.Get(Config.Context));
-						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Function)), Archetype.Get(Config.Context));
+						VValue ArchetypePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
+						Environment.Prepare({&Function, ESymbolEntryType::Archetype}, ArchetypePlaceholder);
+						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Function)), ArchetypePlaceholder);
 					}
 					break;
 				}
 				case uLang::CDefinition::EKind::Data:
-				{
 					ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
-
-					const uLang::CDataDefinition& Data = static_cast<const uLang::CDataDefinition&>(*Definition);
-
-					VRestValue DataValue(0);
-					Environment.Prepare(&Data, DataValue.Get(Config.Context));
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Data)), DataValue.Get(Config.Context));
-
-					break;
-				}
-				case uLang::CDefinition::EKind::TypeAlias:
-					// Type aliases do not need to be added to the environment or package.
 					break;
 				case uLang::CDefinition::EKind::Enumerator:
 				case uLang::CDefinition::EKind::Module:
 				case uLang::CDefinition::EKind::ModuleAlias:
+				case uLang::CDefinition::EKind::TypeAlias:
 				case uLang::CDefinition::EKind::TypeVariable:
 				default:
 					break;
@@ -6400,7 +6359,7 @@ public:
 		constexpr uint32 NumParams = 0;
 		constexpr uint32 NumNamedParams = 0;
 		FVmCodeGeneratorImpl PackageCodeGenerator(
-			Config, FilePath, ProcedureName, &Package, CanAccessEpicInternal(AstPackage->_RootModule), NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
+			Config, FilePath, ProcedureName, CanAccessEpicInternal(AstPackage->_RootModule), NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
 
 		// Compile a separate procedure for each module, wrapped in BeginModule/EndModule.
 		// They will be invoked in topological order with CDO constructors.
@@ -6417,7 +6376,7 @@ public:
 
 			FVmCodeGeneratorImpl& ModuleCodeGenerator = ModuleCodeGenerators.Emplace(
 				ModulePart->GetModule(),
-				FVmCodeGeneratorImpl(Config, FilePath, ProcedureName, &Package, CanAccessEpicInternal(ModulePart), NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers));
+				FVmCodeGeneratorImpl(Config, FilePath, ProcedureName, CanAccessEpicInternal(ModulePart), NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers));
 
 			FConstantIndex ModuleConstant = ModuleCodeGenerator.Emitter.AllocateConstant(ModulePlaceholder);
 			ModuleConstants.Add(ModuleConstant);
@@ -6498,13 +6457,6 @@ public:
 					}
 					break;
 				}
-
-				case uLang::CDefinition::EKind::TypeAlias:
-				{
-					const uLang::CTypeAlias& TypeAlias = static_cast<const uLang::CTypeAlias&>(*Definition);
-					CompileTypeAlias(TypeAlias, Package);
-					break;
-				}
 			}
 		}
 
@@ -6562,9 +6514,7 @@ public:
 		// Add prefab imports to the dependency graph.
 		FString PackageName;
 		FString PackageFilename;
-		TArray<FObjectExport> ExportMap;
 		TArray<FObjectImport> ImportMap;
-		TSet<int32> ExportClassIndices;
 		for (const FTopLevelAssetPath& ImportPath : Imports)
 		{
 			const uLang::CScope* Scope = Exports[ImportPath];
@@ -6572,83 +6522,40 @@ public:
 			ImportPath.GetPackageName().ToString(PackageName);
 			if (!::FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename, ::FPackageName::GetAssetPackageExtension()))
 			{
-				V_DIE("Failed to convert @import_as package %ls to filename", *PackageName);
+				V_DIE("Failed to convert @import_as package %s to filename", *PackageName);
 			}
 
 			FPackageReader::EOpenPackageResult OpenPackageResult;
 			FPackageReader PackageReader;
 			if (!PackageReader.OpenPackageFile(PackageFilename, &OpenPackageResult))
 			{
-				V_DIE("Failed to open @import_as file %ls: %ls", *PackageFilename, LexToString(OpenPackageResult));
-			}
-			if (!PackageReader.GetExports(ExportMap))
-			{
-				V_DIE("Failed to read exports for @import_as package %ls", *PackageName);
+				V_DIE("Failed to open @import_as file %s: %s", *PackageFilename, LexToString(OpenPackageResult));
 			}
 			if (!PackageReader.GetImports(ImportMap))
 			{
-				V_DIE("Failed to read imports for @import_as package %ls", *PackageName);
+				V_DIE("Failed to read imports for @import_as package %s", *PackageName);
 			}
 
-			ExportClassIndices.Empty();
-			for (FObjectExport& Export : ExportMap)
+			// Any import at the top level of a package may correspond to a Verse class or prefab.
+			// These may or may not be instantiated, but should still be added to the dependency graph,
+			// as they may still use the CDO or lead to further imports in some way. (For example,
+			// Verse tags just import the tag class CDO directly, and prefabs may contain dead imports
+			// of other prefabs.)
+			for (FObjectImport& Import : ImportMap)
 			{
-				if (Export.ClassIndex.IsImport())
-				{
-					ExportClassIndices.Add(Export.ClassIndex.ToImport());
-				}
-				// TODO: This may become redundant when SOL-9782 is fixed.
-				if (Export.SuperIndex.IsImport())
-				{
-					ExportClassIndices.Add(Export.SuperIndex.ToImport());
-				}
-			}
-
-			for (int32 ImportIndex = 0; ImportIndex < ImportMap.Num(); ++ImportIndex)
-			{
-				FObjectImport& ClassImport = ImportMap[ImportIndex];
-				if (!ClassImport.OuterIndex.IsImport())
+				if (!Import.OuterIndex.IsImport())
 				{
 					continue;
 				}
-				FObjectImport& PackageImport = ImportMap[ClassImport.OuterIndex.ToImport()];
+				FObjectImport& PackageImport = ImportMap[Import.OuterIndex.ToImport()];
 				if (!PackageImport.OuterIndex.IsNull())
 				{
 					continue;
 				}
-				const uLang::CScope* const* ImportScope = Exports.Find(FTopLevelAssetPath(PackageImport.ObjectName, ClassImport.ObjectName));
-				if (!ImportScope)
-				{
-					continue;
-				}
 
-				// Exporting an instance or subclass of an imported class creates a dependency on its CDO.
-				if (ExportClassIndices.Contains(ImportIndex))
+				if (const uLang::CScope* const* ImportScope = Exports.Find(FTopLevelAssetPath(PackageImport.ObjectName, Import.ObjectName)))
 				{
 					GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
-					continue;
-				}
-
-				// Importing a prefab also imports its CDO, even without exporting an instance.
-				if (GlobalInitializers[*ImportScope].ImportPath.IsValid())
-				{
-					GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
-					continue;
-				}
-
-				// Tags use a custom serializer, such that importing a tag requires its CDO.
-				// (See FVerseTagTypeInfoContainer and FVerseTagInstanceContainer.)
-				if (const uLang::CClass* TagClass = Config.InProgram._tag_class.Get())
-				{
-					if ((*ImportScope)->GetKind() == uLang::CScope::EKind::Class)
-					{
-						const uLang::CClass* ImportClass = static_cast<const uLang::CClass*>(*ImportScope);
-						if (ImportClass->IsSubtypeOf(*TagClass))
-						{
-							GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
-							continue;
-						}
-					}
 				}
 			}
 		}
@@ -6671,10 +6578,10 @@ public:
 		constexpr uint32 NumParams = 0;
 		constexpr uint32 NumNamedParams = 0;
 		FVmCodeGeneratorImpl CodeGenerator(
-			Config, FilePath, ProcedureName, /*Package*/ nullptr, false, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
+			Config, FilePath, ProcedureName, false, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
 		for (TPair<const uLang::CScope*, FGlobalInitializer>& Pair : GlobalInitializers)
 		{
-			CodeGenerator.ScheduleGlobalInitializer(Pair.Key, Pair.Value, nullptr, Modules);
+			CodeGenerator.ScheduleGlobalInitializer(Pair.Key, Pair.Value, Modules);
 		}
 		CodeGenerator.Emitter.Return(EmptyLocation(), CodeGenerator.Emitter.AllocateConstant(VInt(42)));
 
@@ -6683,16 +6590,9 @@ public:
 		return Function;
 	}
 
-	struct FInitializerList
-	{
-		const uLang::CScope* Scope;
-		const FInitializerList* PrevInitializer;
-	};
-
 	void ScheduleGlobalInitializer(
 		const uLang::CScope* Scope,
 		FGlobalInitializer& GlobalInitializer,
-		const FInitializerList* PrevInitializer,
 		const TMap<const uLang::CAstPackage*, TMap<const uLang::CModule*, const uLang::CModulePart*>>& Modules)
 	{
 		if (GlobalInitializer.State == FGlobalInitializer::Done)
@@ -6701,28 +6601,12 @@ public:
 		}
 		else if (GlobalInitializer.State == FGlobalInitializer::Active)
 		{
-			uLang::CUTF8StringBuilder ErrorMessage;
-			ErrorMessage.Append("Linker task graph contains a cycle:\n");
-			while (PrevInitializer != nullptr)
-			{
-				ErrorMessage.Append("    ");
-				ErrorMessage.Append(PrevInitializer->Scope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator));
-				ErrorMessage.Append("\n");
-
-				if (PrevInitializer->Scope == Scope)
-				{
-					break;
-				}
-				PrevInitializer = PrevInitializer->PrevInitializer;
-			}
-
 			Config.Diagnostics->AppendGlitch(
-				{uLang::EDiagnostic::ErrAssembler_Internal, ErrorMessage.MoveToString()});
+				{uLang::EDiagnostic::ErrAssembler_Internal, uLang::CUTF8String("Linker task graph contains a cycle")});
 			return;
 		}
 
 		GlobalInitializer.State = FGlobalInitializer::Active;
-		const FInitializerList Initializer{Scope, PrevInitializer};
 		for (const uLang::CScope* Dependency : GlobalInitializer.Dependencies)
 		{
 			// Dependencies refer to individual module parts; map them to their representative part.
@@ -6741,7 +6625,7 @@ public:
 
 			if (FGlobalInitializer* DependencyGlobalInitializer = GlobalInitializers.Find(Dependency))
 			{
-				ScheduleGlobalInitializer(Dependency, *DependencyGlobalInitializer, &Initializer, Modules);
+				ScheduleGlobalInitializer(Dependency, *DependencyGlobalInitializer, Modules);
 			}
 		}
 		GlobalInitializer.State = FGlobalInitializer::Done;
@@ -6778,7 +6662,7 @@ public:
 	static VFunction& CompileUpdatePersistentWeakMapPlayer(const FVmCodeGeneratorConfig& Config)
 	{
 		VUniqueString& FunctionName = VUniqueString::New(Config.Context, "__UpdatePersistentWeakMapPlayer__");
-		FOpEmitter Emitter(Config.Context, FunctionName, FunctionName, /*Package*/ nullptr, true, 2, 0);
+		FOpEmitter Emitter(Config.Context, FunctionName, FunctionName, true, 2, 0);
 
 		FLocation Location = EmptyLocation();
 		FOpEmitter::FLabel BeginLabel = Emitter.AllocateLabel();
@@ -6951,7 +6835,7 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 	{
 		case CDefinition::EKind::Class:
 		{
-			const CClass& Class = Definition.AsChecked<CClass>();
+			const CClass& Class = Definition.AsChecked<uLang::CClass>();
 			return Definition.GetIrNode(true) != nullptr && !Class.IsSubtypeOf(*Program._scopedClass);
 		}
 		case CDefinition::EKind::Data:
@@ -6961,11 +6845,10 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 		case CDefinition::EKind::Function:
 			return Definition.GetIrNode(true) != nullptr
 				&& static_cast<const CFunction&>(Definition).HasImplementation();
-		case CDefinition::EKind::TypeAlias:
-			return true;
 		case CDefinition::EKind::Enumerator:
 		case CDefinition::EKind::Module:
 		case CDefinition::EKind::ModuleAlias:
+		case CDefinition::EKind::TypeAlias:
 		case CDefinition::EKind::TypeVariable:
 		case CDefinition::EKind::UnionVariant:
 		default:
