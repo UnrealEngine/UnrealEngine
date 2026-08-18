@@ -53,6 +53,7 @@ namespace uba
 {
 	// The /EXTRACTEXPORTS<Version> token (on the compile command line, interpreted+stripped by UBA) both triggers symbol extraction and selects the .exi format version to write.
 	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
+	static constexpr const tchar g_radObjStr[] = TC("/radobj");
 
 	void Process::AddRef()
 	{
@@ -279,6 +280,7 @@ namespace uba
 				sv.Parse(exiVersion);
 			m_extractExportsVersion = u8(exiVersion);
 		}
+		m_radObj = Contains(m_startInfo.arguments, g_radObjStr, true);
 
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
@@ -759,8 +761,19 @@ namespace uba
 				{
 					if (!cancelled && (m_startInfo.writeOutputFilesOnFail || rules.IsExitCodeSuccess(exitCode)))
 					{
-						if (!m_parentProcess && m_extractExportsVersion)
-							m_session.ExtractSymbolsForProcessTree(*this);
+						if (!m_parentProcess)
+						{
+							if (m_extractExportsVersion && !m_session.ExtractSymbolsForProcessTree(*this))
+							{
+								writeSuccess = false;
+								return;
+							}
+							if (m_radObj && !m_session.ConvertRadObjFilesForProcessTree(*this))
+							{
+								writeSuccess = false;
+								return;
+							}
+						}
 						writeSuccess = WriteFilesToDisk();
 					}
 				});
@@ -2331,7 +2344,12 @@ namespace uba
 					commandLine.erase(pos - commandLine.c_str(), len);
 				}
 			}
-
+			if (m_radObj)
+			{
+				const tchar* pos = nullptr;
+				if (Contains(commandLine.c_str(), g_radObjStr, true, &pos))
+					commandLine.erase(pos - commandLine.c_str(), sizeof_array(g_radObjStr) - 1);
+			}
 			LPCSTR dlls[2];
 			u32 dllCount = 0;
 			dlls[dllCount++] = detoursLib;
@@ -2580,6 +2598,7 @@ namespace uba
 			#endif
 
 			m_extractExportsVersion = m_parentProcess->m_extractExportsVersion;
+			m_radObj = m_parentProcess->m_radObj;
 		}
 
 		auto closeThreadHandle = MakeGuard([&]() { CloseHandle(m_nativeThreadHandle); m_nativeThreadHandle = 0; });
@@ -2691,7 +2710,7 @@ namespace uba
 			Vector<TString> arguments;
 			if (!ParseArguments(m_startInfo.arguments, [&](const tchar* arg, u32 argLen)
 				{
-					if (StartsWith(arg, g_extractExportsStr, true)) // strip the /extractexports<N> token
+					if (StartsWith(arg, g_extractExportsStr, true) || StartsWith(arg, g_radObjStr, true)) // strip UBA-only compiler tokens
 						return;
 					arguments.push_back(TString(arg, argLen));
 				}))

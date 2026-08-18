@@ -8,6 +8,7 @@
 #include "UbaFileAccessor.h"
 #include "UbaObjectFile.h"
 #include "UbaProcess.h"
+#include "UbaRadObj.h"
 #include "UbaStaticPatcher.h"
 #include "UbaStorage.h"
 #include "UbaDirectoryIterator.h"
@@ -238,7 +239,6 @@ namespace uba
 		table.GetValueAsInt(linkCrawlerMaxParallel, TC("LinkCrawlerMaxParallel"));
 		table.GetValueAsBool(storeIntermediateFilesCompressed, TC("StoreIntermediateFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
-		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
 		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
 		table.GetValueAsBool(allowLinkDependencyCrawler, TC("AllowLinkDependencyCrawler"));
 		table.GetValueAsBool(dirTableSnapshotEnabled, TC("DirTableSnapshotEnabled"));
@@ -301,7 +301,7 @@ namespace uba
 		{
 			RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
-			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name);
+			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name) && !(process.m_radObj && rules.ShouldExtractSymbols(file.name));
 			bool shouldDevirtualize = false;
 			bool escapeSpaces = false;
 			if (!storeCompressed)
@@ -1380,7 +1380,6 @@ namespace uba
 		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && IsWindows; // Non-windows not implemented (yet)
 		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
-		m_extractObjFilesSymbols = info.extractObjFilesSymbols;
 		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler && m_allowMemoryMaps;
 		m_allowDiscardVirtualMemory = info.allowDiscardVirtualMemory;
 		m_dirTableSnapshotEnabled = info.dirTableSnapshotEnabled;
@@ -4112,6 +4111,12 @@ namespace uba
 			#endif
 		}
 
+		// Action-cache hits and replayed outputs can already contain the result of the
+		// extract-then-convert pipeline. Their exports were captured before conversion,
+		// and RLOBJ001 is intentionally not a COFF file, so do not parse it again.
+		if (IsRadObj(mem, fileSize))
+			return true;
+
 		ObjectFile* objectFile = ObjectFile::Parse(m_logger, ObjectFileParseMode_All, mem, fileSize, fileName);
 		if (!objectFile)
 			return false;
@@ -4199,6 +4204,103 @@ namespace uba
 		writtenFile.name = exportsFile.data;
 		writtenFile.backedName = exportsBackedFile.data;
 
+		return true;
+	}
+
+	bool Session::ConvertRadObjFile(ProcessImpl& process, WrittenFile& file)
+	{
+		SharedMemoryHandle memoryHandle = file.memoryHandle;
+		bool createdMemoryHandle = false;
+
+		if (!memoryHandle.IsValid())
+		{
+			const tchar* backedName = file.backedName.empty() ? file.name.c_str() : file.backedName.c_str();
+			FileAccessor inputFile(m_logger, backedName);
+			if (!inputFile.OpenMemoryRead())
+				return false;
+			if (IsRadObj(inputFile.GetData(), inputFile.GetSize()))
+				return true;
+
+			memoryHandle = m_sharedMemory.CreateHandle(m_logger, file.name.c_str());
+			createdMemoryHandle = true;
+			auto memoryGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str()); });
+			m_sharedMemory.ExtendMemory(memoryHandle, inputFile.GetSize(), file.name.c_str(), false);
+			u8* destination = m_sharedMemory.MapView(memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadWrite);
+			if (!destination)
+				return false;
+			memcpy(destination, inputFile.GetData(), inputFile.GetSize());
+			m_sharedMemory.UnmapView(memoryHandle, destination);
+			file.memoryWritten = inputFile.GetSize();
+			if (!inputFile.Close())
+				return false;
+			memoryGuard.Cancel();
+		}
+
+		RadObjWriter writer(m_logger);
+		u8* memory = m_sharedMemory.MapView(memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadOnly);
+		if (!memory)
+		{
+			if (createdMemoryHandle)
+				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+			return false;
+		}
+		bool prepared = writer.Prepare(memory, file.memoryWritten, file.name.c_str());
+		m_sharedMemory.UnmapView(memoryHandle, memory);
+		if (!prepared)
+		{
+			if (createdMemoryHandle)
+				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+			return false;
+		}
+
+		u64 committed = m_sharedMemory.GetCommitted(memoryHandle);
+		if (u64 requiredCapacity = writer.GetRequiredCapacity(); requiredCapacity > committed)
+		{
+			m_sharedMemory.ExtendMemory(memoryHandle, requiredCapacity - committed, file.name.c_str(), false);
+			committed = m_sharedMemory.GetCommitted(memoryHandle);
+		}
+
+		memory = m_sharedMemory.MapView(memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadWrite);
+		if (!memory)
+		{
+			if (createdMemoryHandle)
+				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+			return false;
+		}
+		u64 outputSize = 0;
+		bool converted = writer.WriteInPlace(memory, committed, outputSize, file.name.c_str(), &m_workManager);
+		m_sharedMemory.UnmapView(memoryHandle, memory);
+		if (!converted)
+		{
+			if (createdMemoryHandle)
+				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+			return false;
+		}
+
+		m_sharedMemory.TrimMemory(memoryHandle, outputSize);
+		file.memoryHandle = memoryHandle;
+		if (createdMemoryHandle)
+			file.originalMemoryHandle = memoryHandle;
+		file.memoryWritten = outputSize;
+		file.lastWriteTime = GetSystemTimeAsFileTime();
+
+		OverlayEditScope scope(process.m_shared.overlay);
+		return RegisterOverlayCreateOrWrite(scope, file.key, file.name, outputSize, file.lastWriteTime, file.attributes);
+	}
+
+	bool Session::ConvertRadObjFilesForProcessTree(ProcessImpl& rootProcess)
+	{
+		u64 start = GetTime();
+		auto& rules = *rootProcess.m_startInfo.rules;
+		SCOPED_FUTEX(rootProcess.m_shared.writtenFilesLock, lock);
+		for (auto& keyValue : rootProcess.m_shared.writtenFiles)
+		{
+			WrittenFile& file = keyValue.second;
+			if (!file.name.empty() && rules.ShouldExtractSymbols(StringView(file.name)))
+				if (!ConvertRadObjFile(rootProcess, file))
+					return false;
+		}
+		rootProcess.m_processStats.writeFiles.time += GetTime() - start;
 		return true;
 	}
 

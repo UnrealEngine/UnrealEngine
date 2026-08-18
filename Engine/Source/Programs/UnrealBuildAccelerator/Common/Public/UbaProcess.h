@@ -211,6 +211,7 @@ namespace uba
 		Thread* m_messageThread = nullptr;
 
 		u8 m_extractExportsVersion = 0; // .exi format version requested by the /extractexports<N> token (2 or 3); 0 = no extraction
+		bool m_radObj = false; // /radobj was requested for the compiler process tree
 
 		ProcessImpl(const ProcessImpl&) = delete;
 		void operator=(const ProcessImpl&) = delete;

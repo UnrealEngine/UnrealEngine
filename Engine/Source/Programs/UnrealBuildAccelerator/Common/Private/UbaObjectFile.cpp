@@ -9,6 +9,7 @@
 #include "UbaObjectFileImportLib.h"
 #include "UbaObjectFileLLVMIR.h"
 #include "UbaObjectFileMachO.h"
+#include "UbaRadObj.h"
 #include <oodle2.h>
 #include <algorithm>
 
@@ -77,6 +78,23 @@ namespace uba
 			ownsData = true;
 		}
 
+		if (IsRadObj(data, dataSize))
+		{
+			u8* decodedData = nullptr;
+			u64 decodedSize = 0;
+			if (!DecodeRadObj(logger, data, dataSize, decodedData, decodedSize, hint))
+			{
+				if (ownsData)
+					free(data);
+				return nullptr;
+			}
+			if (ownsData)
+				free(data);
+			data = decodedData;
+			dataSize = decodedSize;
+			ownsData = true;
+		}
+
 		if (IsElfFile(data, dataSize))
 			objectFile = new ObjectFileElf();
 		else if (IsMachOFile(data, dataSize))
@@ -102,8 +120,6 @@ namespace uba
 		if (objectFile->Parse(logger, parseMode, hint))
 			return objectFile;
 
-		if (ownsData)
-			free(data);
 		delete objectFile;
 		return nullptr;
 	}

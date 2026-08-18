@@ -1720,7 +1720,7 @@ namespace uba
 			}
 			else if (m_storeIntermediateFilesCompressed)
 			{
-				writeCompressed = g_globalRules.FileCanBeCompressed(destination);
+				writeCompressed = IsCompressed(casKey) && g_globalRules.FileCanBeCompressed(destination);
 			}
 
 			if (shouldWritePlaceholder)

@@ -232,6 +232,8 @@ namespace uba
 
 		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const tchar* fileName, const tchar* backedName, u64 fileSize, SharedMemoryHandle memoryHandle, u32 attributes);
 		bool ExtractSymbolsForProcessTree(ProcessImpl& rootProcess);
+		bool ConvertRadObjFile(ProcessImpl& process, WrittenFile& file);
+		bool ConvertRadObjFilesForProcessTree(ProcessImpl& rootProcess);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 
 		#if PLATFORM_LINUX
@@ -273,7 +275,6 @@ namespace uba
 		bool m_storeIntermediateFilesCompressed;
 		bool m_readIntermediateFilesCompressed;
 		bool m_allowLocalDetour;
-		bool m_extractObjFilesSymbols;
 		bool m_allowLinkDependencyCrawler;
 		bool m_allowDiscardVirtualMemory;
 		bool m_dirTableSnapshotEnabled;

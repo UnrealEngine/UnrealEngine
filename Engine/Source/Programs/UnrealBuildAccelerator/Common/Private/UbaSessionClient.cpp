@@ -999,7 +999,7 @@ namespace uba
 				#endif
 
 				bool keepMappingInMemory = IsWindows && IsMaybeReadAfterWritten(process, file.name) && file.memoryWritten < m_keepOutputFileMemoryMapsThreshold;
-				bool compressed = rules.SendFileCompressedFromClient(file.name);
+				bool compressed = rules.SendFileCompressedFromClient(file.name) && !(process.m_radObj && rules.ShouldExtractSymbols(file.name));
 				if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
 					success = false;
 			}, TCV("SendFile"));
@@ -2510,12 +2510,18 @@ namespace uba
 
 						if (exitCode == 0 || startInfo.writeOutputFilesOnFail)
 						{
-							if (!process.m_parentProcess && process.m_extractExportsVersion)
-								session.ExtractSymbolsForProcessTree(process);
+							bool success = true;
+							if (!process.m_parentProcess)
+							{
+								if (process.m_extractExportsVersion)
+									success = session.ExtractSymbolsForProcessTree(process);
+								if (success && process.m_radObj)
+									success = session.ConvertRadObjFilesForProcessTree(process);
+							}
 
 							// Should we decrease weight before or after sending files?
 							//decreaseWeight.Execute();
-							bool success = session.SendFileSystemOperations(process);
+							success = success && session.SendFileSystemOperations(process);
 							success = success && session.SendFiles(process);
 							if (!success)
 							{

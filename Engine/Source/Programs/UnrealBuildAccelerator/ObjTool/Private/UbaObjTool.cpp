@@ -139,6 +139,10 @@ namespace uba
 					else if (name.Equals(TCV("/WX")))
 					{
 					}
+					else if (name.Equals(TCV("/EXPERIMENTAL")))
+					{
+						// lib.exe reproducibility option, such as /experimental:deterministic.
+					}
 					else if (name.Equals(TCV("/errorReport")))
 					{
 					}
