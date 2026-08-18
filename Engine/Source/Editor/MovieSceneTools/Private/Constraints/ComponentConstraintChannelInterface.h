@@ -40,7 +40,7 @@ protected:
 	virtual void UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld) override;
 	
 private:
-		static UMovieScene3DTransformSection* GetComponentSection(const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint);
+		static UMovieScene3DTransformSection* FindOrAddComponentSection(const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint);
 	
 		void RecomposeTransforms(
 			const TSharedPtr<ISequencer>& InSequencer,
