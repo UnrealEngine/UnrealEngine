@@ -240,7 +240,7 @@ namespace UE
 	namespace Sequencer
 	{
 
-	static bool bEvaluateOnUndo = true;
+	static bool bEvaluateOnUndo = false; //changing this so we DO NOT evaluate on undo
 	static FAutoConsoleVariableRef CVarEvaluateOnUndo(
 		TEXT("Sequencer.EvaluateOnUndo"),
 		bEvaluateOnUndo,
