@@ -23,7 +23,6 @@ class FGenericPlatformIoDispatcher final
 
 		TUniquePtr<IFileHandle> Handle;
 		int64					FileSize = -1;
-		uint32					CompressionBlockSize = 0;
 		uint32					FileId = 0;
 	};
 
@@ -69,7 +68,6 @@ TIoStatusOr<FIoFileHandle> FGenericPlatformIoDispatcher::OpenFile(const TCHAR* F
 
 	TUniquePtr<FFileHandle> FileHandle	= MakeUnique<FFileHandle>();
 	FileHandle->FileSize				= Ipf.FileSize(Filename);
-	FileHandle->CompressionBlockSize	= FileProperties.CompressionBlockSize;
 	FileHandle->FileId					= GetNextFileId();
 	check(FileHandle->FileId > 0);
 
@@ -250,8 +248,7 @@ FIoPlatformFileInfo FGenericPlatformIoDispatcher::GetPlatformFileInfo(FIoFileHan
 		return FIoPlatformFileInfo
 		{
 			.FileSize				= InternalHandle->FileSize,
-			.FileId					= InternalHandle->FileId,
-			.CompressionBlockSize	= InternalHandle->CompressionBlockSize
+			.FileId					= InternalHandle->FileId
 		};
 	}
 	

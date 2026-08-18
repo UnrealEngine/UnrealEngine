@@ -65,7 +65,6 @@ ENUM_CLASS_FLAGS(EIoFilePropertyFlags);
 struct FIoFileProperties
 {
 	TConstArrayView<FName>	CompressionMethods;
-	uint32					CompressionBlockSize = 0; 
 	EIoFilePropertyFlags	Flags = EIoFilePropertyFlags::None;
 };
 

@@ -252,7 +252,6 @@ struct FIoPlatformFileInfo
 {
 	int64	FileSize = -1;
 	uint32	FileId = 0;
-	uint32	CompressionBlockSize = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

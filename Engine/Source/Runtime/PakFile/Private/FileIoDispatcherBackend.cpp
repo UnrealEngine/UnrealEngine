@@ -310,7 +310,6 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 		FIoFileProperties FileProperties
 		{
 			.CompressionMethods		= Container->CompressionMethods,
-			.CompressionBlockSize	= IntCastChecked<uint32>(Container->CompressionBlockSize),
 			.Flags					= FileFlags
 		};
 		
@@ -736,7 +735,6 @@ void FFileIoStore::ReopenAllFileHandles()
 			FIoFileProperties FileProperties
 			{
 				.CompressionMethods		= Container->CompressionMethods,
-				.CompressionBlockSize	= IntCastChecked<uint32>(Container->CompressionBlockSize),
 				.Flags					= FileFlags
 			};
 
