@@ -748,6 +748,11 @@ private:
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
 	TSharedPtr<SSplitter> OutlinerAndTrackAreaContent;
 
+	/** Empty SOverlay slot in the section area, populated post-Construct by the widgets returned
+	 * from ISequencerModule's RegisterSequencerOverlayWidget delegates. Sits at z-order 18, above
+	 * the track area (z 10/15) but below the scrub-position overlay (z 20). */
+	TSharedPtr<SOverlay> SectionAreaToolOverlayContainer;
+
 	/** Contains the outliner tree and track area. Used by GetPinnedAreaMaxHeight().
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
 	TSharedPtr<SVerticalBox> MainSequencerArea;

@@ -17,6 +17,12 @@
 namespace UE::Sequencer
 {
 	
+FSequencerEditorViewModel::FOnRegisterDynamicExtensions& FSequencerEditorViewModel::OnRegisterDynamicExtensions()
+{
+	static FOnRegisterDynamicExtensions Event;
+	return Event;
+}
+
 FSequencerEditorViewModel::FSequencerEditorViewModel(TSharedRef<ISequencer> InSequencer, const FSequencerHostCapabilities& InHostCapabilities)
 	: WeakSequencer(InSequencer)
 	, bSupportsCurveEditor(InHostCapabilities.bSupportsCurveEditor)
@@ -31,6 +37,9 @@ void FSequencerEditorViewModel::PreInitializeEditorImpl()
 	}
 
 	AddDynamicExtension(FPinEditorExtension::ID);
+
+	// Allow external modules to register their own dynamic extensions on this view model.
+	OnRegisterDynamicExtensions().Broadcast(SharedThis(this));
 }
 
 TSharedPtr<FViewModel> FSequencerEditorViewModel::CreateRootModelImpl()

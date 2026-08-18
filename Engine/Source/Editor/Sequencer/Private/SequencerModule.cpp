@@ -354,6 +354,22 @@ public:
 		DecorationEditorDelegates.RemoveAll([=](const FOnCreateDecorationEditor& Delegate) { return Delegate.GetHandle() == InHandle; });
 	}
 
+	virtual FDelegateHandle RegisterSequencerOverlayWidget(FOnCreateSequencerOverlayWidget InOnCreateSequencerOverlayWidget) override
+	{
+		SequencerOverlayWidgetDelegates.Add(InOnCreateSequencerOverlayWidget);
+		return SequencerOverlayWidgetDelegates.Last().GetHandle();
+	}
+
+	virtual void UnRegisterSequencerOverlayWidget(FDelegateHandle InHandle) override
+	{
+		SequencerOverlayWidgetDelegates.RemoveAll([=](const FOnCreateSequencerOverlayWidget& Delegate) { return Delegate.GetHandle() == InHandle; });
+	}
+
+	virtual TArrayView<const FOnCreateSequencerOverlayWidget> GetSequencerOverlayWidgetDelegates() const override
+	{
+		return SequencerOverlayWidgetDelegates;
+	}
+
 	virtual FDelegateHandle RegisterTrackModel(FOnCreateTrackModel InCreator) override
 	{
 		TrackModelDelegates.Add(InCreator);
@@ -752,6 +768,9 @@ private:
 
 	/** List of decoration editor factory delegates sequencers will execute when they are created */
 	TArray< FOnCreateDecorationEditor > DecorationEditorDelegates;
+
+	/** List of section-area overlay-widget factory delegates SSequencer will execute when it constructs */
+	TArray<FOnCreateSequencerOverlayWidget> SequencerOverlayWidgetDelegates;
 
 	/** List of object binding handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateEditorObjectBinding > EditorObjectBindingDelegates;

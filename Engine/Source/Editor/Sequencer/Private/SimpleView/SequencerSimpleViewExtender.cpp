@@ -68,4 +68,34 @@ TMap<FDelegateHandle, FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate>
 	return RegisteredAdditionalSelectedModels;
 }
 
+namespace Private
+{
+	static TArray<FOnCreateSimpleViewOverlayWidget>& GetRegisteredOverlayWidgetDelegates()
+	{
+		static TArray<FOnCreateSimpleViewOverlayWidget> RegisteredOverlayWidgets;
+		return RegisteredOverlayWidgets;
+	}
+}
+
+FDelegateHandle FSequencerSimpleViewExtender::RegisterOverlayWidget(FOnCreateSimpleViewOverlayWidget InDelegate)
+{
+	TArray<FOnCreateSimpleViewOverlayWidget>& Registered = Private::GetRegisteredOverlayWidgetDelegates();
+	Registered.Add(MoveTemp(InDelegate));
+	return Registered.Last().GetHandle();
+}
+
+void FSequencerSimpleViewExtender::UnregisterOverlayWidget(const FDelegateHandle& InDelegateHandle)
+{
+	Private::GetRegisteredOverlayWidgetDelegates().RemoveAll(
+		[&InDelegateHandle](const FOnCreateSimpleViewOverlayWidget& InDelegate)
+		{
+			return InDelegate.GetHandle() == InDelegateHandle;
+		});
+}
+
+TArrayView<const FOnCreateSimpleViewOverlayWidget> FSequencerSimpleViewExtender::GetRegisteredOverlayWidgets()
+{
+	return Private::GetRegisteredOverlayWidgetDelegates();
+}
+
 } // UE::Sequencer::SimpleView
