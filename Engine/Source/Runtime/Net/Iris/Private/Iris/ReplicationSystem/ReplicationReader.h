@@ -92,6 +92,13 @@ public:
 		return PendingBatchHolder.Num();
 	}
 
+	// Get the number of queued data chunks in the pending batch owned by BatchOwnerHandle, or 0 if there is no pending batch for it
+	int32 GetQueuedDataChunkCount(FNetRefHandle BatchOwnerHandle) const
+	{
+		const FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(BatchOwnerHandle);
+		return PendingBatchData ? PendingBatchData->QueuedDataChunks.Num() : 0;
+	}
+
 	/**
 	 * Consumes the internal blockage analytics and merges it into the OutAnalytics param.
 	 * @param OutAnalytics		Analytics are merged into this and the internal accumulator is reset.

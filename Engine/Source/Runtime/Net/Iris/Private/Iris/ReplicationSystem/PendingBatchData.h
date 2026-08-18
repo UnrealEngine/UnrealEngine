@@ -87,6 +87,9 @@ struct FPendingBatchData
 	// Head of the still-missing CreationDependentParents. Once the batch resolves this is the
 	// longest-blocking parent; while still unresolved it is the current head.
 	FNetRefHandle LastBlockingParentReference;
+
+	// Returns true if an end-replication chunk is queued at or after FirstChunkIndexToSearch.
+	bool HasQueuedEndReplicationChunk(int32 FirstChunkIndexToSearch) const;
 };
 
 typedef TUniquePtr<FPendingBatchData> FPendingBatchDataPtr;

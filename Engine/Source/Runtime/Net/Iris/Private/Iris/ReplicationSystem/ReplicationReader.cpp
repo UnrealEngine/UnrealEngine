@@ -2889,15 +2889,16 @@ void FReplicationReader::ProcessQueuedBatches()
 		UE_ADD_READ_JOURNAL_ENTRY(Context, TEXT("ProcessQueuedBatches"));
 
 		// Process batched data & dispatch data
-		for (const FQueuedDataChunk& CurrentChunk : PendingBatchData->QueuedDataChunks)
+		for (int32 ChunkIndex = 0; ChunkIndex < PendingBatchData->QueuedDataChunks.Num(); ++ChunkIndex)
 		{
+			const FQueuedDataChunk& CurrentChunk = PendingBatchData->QueuedDataChunks[ChunkIndex];
+
 			Reader.InitBits(PendingBatchData->DataChunkStorage.GetData() + CurrentChunk.StorageOffset, CurrentChunk.NumBits);
 
 			// Chunks marked as bIsEndReplicationChunk are dispatched immediately as we do not know if the next chunk tries to re-create the instance
 			if (CurrentChunk.bIsEndReplicationChunk)
 			{
-				// Read data stored for objects ending replication, 
-				// this can be the batch root or a subobject owned by the batched root.
+				// Read data stored for root objects ending replication
 
 				/* Template of the extra data we serialized in the chunk.
 				struct FEndReplicationData
@@ -2962,16 +2963,33 @@ void FReplicationReader::ProcessQueuedBatches()
 
 			if (Context.HasErrorOrOverflow())
 			{
+				// The object is marked broken even when the failure is ignored below so the remaining chunks are skipped.
+				// When the end-replication chunk is read, the broken state is cleared.
 				BrokenObjects.AddUnique(OwnerHandle);
 
-				// Log error  if get more incoming data for an object in the broken state we will skip it.
-				UE_LOGF(LogIris, Error, "FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %ls skipping batch data. bIsEndReplication: %d", ToCStr(OwnerHandle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
-
-				if (Context.GetError() == GNetError_BrokenNetHandle)
+				// If end-replication for the owner is queued behind the failing chunk, the failure can be ignored.
+				// This can occur with objects blocked by async loading while they become filtered from this connection.
+				// $IRIS: $TODO: Suppress errors caused by subobjects that failed to instantiate and that have a queued 
+				//               end-replication chunk (subobject end-replication chunks aren't marked as end-replication chunks)
+				const bool bIsBrokenNetHandle = Context.GetError() == GNetError_BrokenNetHandle;
+				const bool bShouldSuppressBrokenNetHandleError = bIsBrokenNetHandle && PendingBatchData->HasQueuedEndReplicationChunk(ChunkIndex + 1);
+				if (bShouldSuppressBrokenNetHandleError)
 				{
-					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, OwnerHandle, Parameters.ConnectionId, {}, Context.GetErrorContext());
+					UE_LOGF(LogIris, Verbose, "FReplicationReader::ProcessQueuedBatches skipping stale queued chunk for %ls: end-replication is queued behind the failing chunk.", *OwnerHandle.ToString());
 
 					Context.ResetErrorContext();
+				}
+				else
+				{
+					// Log error  if get more incoming data for an object in the broken state we will skip it.
+					UE_LOGF(LogIris, Error, "FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %ls skipping batch data.", ToCStr(OwnerHandle.ToString()));
+
+					if (bIsBrokenNetHandle)
+					{
+						ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, OwnerHandle, Parameters.ConnectionId, {}, Context.GetErrorContext());
+
+						Context.ResetErrorContext();
+					}
 				}
 			}
 			
@@ -3074,17 +3092,8 @@ void FReplicationReader::ProcessQueuedBatches()
 			// the server has already decided to destroy. Drop the batch instead of warning forever.
 			if (PendingBatchData->bHasEndReplicationChunk && !bAllParentsExist && bAllReferencesResolved)
 			{
-				bool bHasEndReplicationChunk = false;
-				for (const FQueuedDataChunk& Chunk : PendingBatchData->QueuedDataChunks)
-				{
-					if (Chunk.bIsEndReplicationChunk)
-					{
-						bHasEndReplicationChunk = true;
-						break;
-					}
-				}
-
-				if (bHasEndReplicationChunk)
+				constexpr int32 FirstIndexToSearch = 0;
+				if (PendingBatchData->HasQueuedEndReplicationChunk(FirstIndexToSearch))
 				{
 					UE_LOGF(LogIris, Verbose, "FReplicationReader::ProcessQueuedBatches discarding %d queued chunk(s) for %ls: end-replication queued, %d/%d creation parents unresolved.", PendingBatchData->QueuedDataChunks.Num(), *OwnerHandle.ToString(), NumUnknownParents, PendingBatchData->CreationDependentParents.Num());
 					ObjectsToDiscard.Add(OwnerHandle);
@@ -3534,6 +3543,24 @@ FString FReplicationReader::PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FN
 	}
 
 	return InfoBuilder.ToString();
+}
+
+//------------------------------------------------------------------------
+// FPendingBatchData
+//------------------------------------------------------------------------
+
+bool FPendingBatchData::HasQueuedEndReplicationChunk(int32 FirstChunkIndexToSearch) const
+{
+	for (int32 ChunkIndex = FirstChunkIndexToSearch; ChunkIndex < QueuedDataChunks.Num(); ++ChunkIndex)
+	{
+		const FQueuedDataChunk& Chunk = QueuedDataChunks[ChunkIndex];
+		if (Chunk.bIsEndReplicationChunk)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 //------------------------------------------------------------------------
