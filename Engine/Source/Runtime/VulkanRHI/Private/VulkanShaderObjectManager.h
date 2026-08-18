@@ -18,10 +18,11 @@ public:
 	~FVulkanShaderObjectManager();
 
 	void CreateShaderObject(FVulkanShader& VulkanShader);
-	bool CreateLinkedShaderObjects(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+	void CreateLinkedShaderObjects(FVulkanGraphicsPipelineState& PSO, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+
+	bool ShouldLinkShaderObjects(FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
 private:
-	VkShaderStageFlags GetPossibleNextStages(VkShaderStageFlagBits Stage);
 	void InternalCreateShaderObject(FVulkanShader& VulkanShader);
 	void CreateSpecializedShaderObjects(VkShaderCreateInfoEXT& InCreateInfo, FVulkanShader& Shader);
 
@@ -29,4 +30,7 @@ private:
 
 	FCriticalSection AsyncTaskLock;
 	TSet<TRefCountPtr<FVulkanShader>> AsyncTasks;
+
+	FCriticalSection LinkingTaskCS;
+	FGraphEventRef LastLinkedShaderTask;
 };

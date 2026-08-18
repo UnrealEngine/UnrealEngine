@@ -50,6 +50,9 @@ namespace ShaderStage
 		Invalid = -1,
 	};
 
+	// Maximum number of active graphic stages: Task+Mesh+Pixel or Vertex+Geo+Pixel
+	static constexpr uint32 MaxActiveGraphicStages = 3u;
+
 	static_assert(MaxNumStages >= FMath::Max(NumComputeStages, FMath::Max(NumGraphicsStages, NumRayTracingStages)), "MaxNumStages too small!");
 
 	inline EStage GetStageForFrequency(EShaderFrequency Stage)

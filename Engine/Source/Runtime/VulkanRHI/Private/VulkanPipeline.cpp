@@ -264,6 +264,18 @@ FVulkanComputePipeline::~FVulkanComputePipeline()
 
 FVulkanGraphicsPipelineState::~FVulkanGraphicsPipelineState()
 {
+	check(LinkedShaderObjectState != ELinkedShaderObjectState::Queued);
+	if (LinkedShaderObjectState == ELinkedShaderObjectState::Available)
+	{
+		for (VkShaderEXT ShaderObject : ShaderObjects)
+		{
+			Device->GetDeferredDeletionQueue().EnqueueFunc([Handle = ShaderObject](FVulkanDevice& Device)
+			{
+				VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
+			});
+		}
+	}
+
 #if !UE_BUILD_SHIPPING
 	SGraphicsRHICount--;
 #endif	
@@ -1518,7 +1530,8 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	// When shader objects are used, create linked shader objects instead of pipelines
 	if (Device->SupportsShaderObjects())
 	{
-		return Device->GetShaderObjectManager()->CreateLinkedShaderObjects(PSO, Shaders, PSOCompileType);
+		Device->GetShaderObjectManager()->CreateLinkedShaderObjects(*PSO, PSOCompileType);
+		return true;
 	}
 
 	// See if it can be created from a pipeline library first
@@ -2543,22 +2556,22 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 	{
 		FGraphEventRef InitializingEvent;
 
-	{
-		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
-		FScopeLock Lock(&GraphicsPSOLockedCS);
+		{
+			SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
+			FScopeLock Lock(&GraphicsPSOLockedCS);
 
 			FVulkanGraphicsPipelineState** PSO = GraphicsPSOLockedMap.Find(Key);
-			if(PSO)
+			if (PSO)
 			{
 				check(*PSO);
 				if (!(*PSO)->InitializingEvent.IsValid() || (*PSO)->InitializingEvent->IsComplete())
 				{
-				if(!bIsPrecache)
-				{
-					LRUTouch(*PSO);
+					if(!bIsPrecache)
+					{
+						LRUTouch(*PSO);
+					}
+					return *PSO;
 				}
-				return *PSO;
-			}
 
 				InitializingEvent = (*PSO)->InitializingEvent;
 			}
@@ -2570,8 +2583,8 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 
 				// A new entry needs to be created, exit the loop (skip the wait)
 				break;
+			}
 		}
-	}
 
 		// Entry is still being initialized by another thread; wait and re-examine.
 		InitializingEvent->Wait();
@@ -3238,22 +3251,71 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
 	if (Device->SupportsShaderObjects())
 	{
-		uint32 SpecializationHashes[ShaderStage::NumGraphicsStages];
-		for (int32 ShaderStage=0; ShaderStage < ShaderStage::NumGraphicsStages; ++ShaderStage)
+		// Use the link shaders if they're ready
+		const ELinkedShaderObjectState CurrentLinkState = LinkedShaderObjectState.load(std::memory_order_acquire);
+		if (CurrentLinkState == ELinkedShaderObjectState::Available)
 		{
-			const uint32 NumSpecConsts = SpecializationConstants[ShaderStage].Num();
-			checkf(NumSpecConsts < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
-			if (NumSpecConsts == 0)
+			CommandBuffer.BindGraphicsShaderObjects(ShaderObjects, ShaderObjectStages);
+		}
+		else
+		{
+			uint32 SpecializationHashes[ShaderStage::NumGraphicsStages];
+			for (int32 ShaderStage = 0; ShaderStage < ShaderStage::NumGraphicsStages; ++ShaderStage)
 			{
-				SpecializationHashes[ShaderStage] = FVulkanShader::GUnspecializedHash;
+				const uint32 NumSpecConsts = SpecializationConstants[ShaderStage].Num();
+				checkf(NumSpecConsts < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
+				if (NumSpecConsts == 0)
+				{
+					SpecializationHashes[ShaderStage] = FVulkanShader::GUnspecializedHash;
+				}
+				else
+				{
+					SpecializationHashes[ShaderStage] = GetArrayHash(SpecializationConstants[ShaderStage].GetData(), SpecializationConstants[ShaderStage].Num());
+					checkfSlow(SpecializationHashes[ShaderStage] != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
+				}
 			}
-			else
+
+			TArray<VkShaderStageFlagBits, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> ShaderStages;
+			TArray<VkShaderEXT, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> ShaderObjectHandles;
+
+			auto AddStage = [this, &ShaderStages, &ShaderObjectHandles, &SpecializationHashes](ShaderStage::EStage Stage, VkShaderStageFlagBits StageFlag)
 			{
-				SpecializationHashes[ShaderStage] = GetArrayHash(SpecializationConstants[ShaderStage].GetData(), SpecializationConstants[ShaderStage].Num());
-				checkfSlow(SpecializationHashes[ShaderStage] != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
+				FVulkanShader* VulkanShader = VulkanShaders[Stage];
+				if (VulkanShader)
+				{
+					VulkanShader->WaitForAsyncCompile();
+					ShaderObjectHandles.Add(VulkanShader->GetShaderObject(SpecializationHashes[Stage]));
+					ShaderStages.Add(StageFlag);
+				}
+			};
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+			if (Device->GetOptionalExtensions().HasEXTMeshShader)
+			{
+				AddStage(ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
+				AddStage(ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
+			}
+#endif
+
+			AddStage(ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+			if (Device->GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+			{
+				AddStage(ShaderStage::Geometry, VK_SHADER_STAGE_GEOMETRY_BIT);
+			}
+#endif
+
+			AddStage(ShaderStage::Pixel, VK_SHADER_STAGE_FRAGMENT_BIT);
+
+			CommandBuffer.BindGraphicsShaderObjects(ShaderObjectHandles, ShaderStages);
+
+			// Potentially create a linked shader object now that we know this pipeline gets bound
+			if (CurrentLinkState == ELinkedShaderObjectState::NotAvailable)
+			{
+				Device->GetShaderObjectManager()->CreateLinkedShaderObjects(*this, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet);
 			}
 		}
-		CommandBuffer.BindGraphicsShaderObjects(VulkanShaders, SpecializationHashes);
 	}
 	else
 	{

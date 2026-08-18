@@ -169,7 +169,7 @@ public:
 	void SetUnusedGraphicsDynamicStates();
 
 	void BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle, bool bBindless);
-	void BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders, TArrayView<uint32> SpecializationHashes);
+	void BindGraphicsShaderObjects(TArrayView<VkShaderEXT> ShaderObjects, TArrayView<VkShaderStageFlagBits> ShaderStages);
 	void BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash);
 
 	void SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers);
@@ -185,7 +185,8 @@ private:
 
 	VkPipeline CurrentPipelineHandle = VK_NULL_HANDLE;
 	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
-	VkShaderEXT CurrentGraphicsShaderObjects[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
+	TArray<VkShaderEXT, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> CurrentGraphicsShaderObjects;
+	VkShaderStageFlags CurrentGraphicsShaderObjectStages = 0;
 	TArray<uint32> CurrentPushConstants;
 
 	void ResetCurrentState();

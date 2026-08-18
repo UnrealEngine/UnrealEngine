@@ -8,14 +8,39 @@
 #include "VulkanBindlessDescriptorManager.h"
 
 
-static int32 GAllowAsyncShaderObjectCompilation = 1;
-FAutoConsoleVariableRef CVarVulkanAllowAsyncShaderObjectCompilation(
-	TEXT("r.Vulkan.AsyncShaderObjectCompilation"),
-	GAllowAsyncShaderObjectCompilation,
+static int32 GShaderObjectAllowAsyncCompilation = 1;
+FAutoConsoleVariableRef CVarVulkanShaderObjectAllowAsyncCompilation(
+	TEXT("r.Vulkan.ShaderObject.AsyncCompilation"),
+	GShaderObjectAllowAsyncCompilation,
 	TEXT("If enabled, ShaderObjects will be compiled in async tasks. (default: 1)"),
 	ECVF_ReadOnly
 );
 
+static int32 GShaderObjectAllowLinkedShaders = 2;
+FAutoConsoleVariableRef CVarVulkanShaderObjectAllowLinkedShaders(
+	TEXT("r.Vulkan.ShaderObject.LinkedShaders"),
+	GShaderObjectAllowLinkedShaders,
+	TEXT("Selects which graphic pipeline state objects will get linked shader objects:\n")
+	TEXT("0: Disabled, never link shader objects\n")
+	TEXT("1: All, always link shader objects\n")
+	TEXT("2: Skip Precached, do not link shader objects for precached pipelines (default)\n"),
+	ECVF_ReadOnly
+);
+bool FVulkanShaderObjectManager::ShouldLinkShaderObjects(FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
+{
+	if (GShaderObjectAllowLinkedShaders == 0)
+	{
+		return false;
+	}
+	else if (GShaderObjectAllowLinkedShaders == 1)
+	{
+		return true;
+	}
+	else
+	{
+		return PSOCompileType == FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
+	}
+}
 
 
 FVulkanShaderObjectManager::FVulkanShaderObjectManager(FVulkanDevice& InDevice)
@@ -39,9 +64,15 @@ FVulkanShaderObjectManager::~FVulkanShaderObjectManager()
 			ShaderRef->AsyncCompileTask->Wait();
 		}
 	}
+
+	// Wait for low priority linking tasks
+	if (LastLinkedShaderTask.IsValid() && !LastLinkedShaderTask->IsComplete())
+	{
+		LastLinkedShaderTask->Wait();
+	}
 }
 
-VkShaderStageFlags FVulkanShaderObjectManager::GetPossibleNextStages(VkShaderStageFlagBits Stage)
+static VkShaderStageFlags GetPossibleNextStages(FVulkanDevice& Device, VkShaderStageFlagBits Stage)
 {
 	switch (Stage)
 	{
@@ -67,7 +98,7 @@ VkShaderStageFlags FVulkanShaderObjectManager::GetPossibleNextStages(VkShaderSta
 
 void FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& VulkanShader)
 {
-	if (GAllowAsyncShaderObjectCompilation)
+	if (GShaderObjectAllowAsyncCompilation)
 	{
 		FScopeLock ScopeLock(&AsyncTaskLock);
 		VulkanShader.AsyncCompileTask = FFunctionGraphTask::CreateAndDispatchWhenReady([ShaderObjectManager = this, &VulkanShader]()
@@ -129,53 +160,52 @@ void FVulkanShaderObjectManager::CreateSpecializedShaderObjects(VkShaderCreateIn
 	ShaderCreateInfo.pSpecializationInfo = nullptr;
 }
 
-void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& VulkanShader)
+
+static void FillShaderCreateInfo(FVulkanDevice& Device, FVulkanShader& VulkanShader, FVulkanShader::FSpirvCode& SpirvCode,
+	VkShaderCreateInfoEXT& OutShaderCreateInfo,
+	ANSICHAR* OutEntryPoint,
+	VkShaderDescriptorSetAndBindingMappingInfoEXT& OutBindingMappingInfo, 
+	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo& OutRequiredSubgroupSizeCreateInfo,
+	const VkSpecializationInfo* SpecializationInfo)
 {
-	checkf(VulkanShader.UsesBindless(), TEXT("Shader Objects currently only supported in bindless."));
+	VulkanShader.GetEntryPoint(OutEntryPoint, 24);
 
 	const VkShaderStageFlagBits Stage = UEFrequencyToVKStageBit(VulkanShader.Frequency);
-	FVulkanShader::FSpirvCode SpirvCode = VulkanShader.GetSpirvCode();
-
-	ANSICHAR EntryPoint[24];
-	VulkanShader.GetEntryPoint(EntryPoint, 24);
-
 	TConstArrayView<VkDescriptorSetLayout> DescriptorSetLayout = Device.GetBindlessDescriptorManager()->GetDescriptorSetLayouts();
 	TConstArrayView<VkPushConstantRange> PushConstantRanges = Device.GetBindlessDescriptorManager()->GetPushConstantRanges();
 
-	VkShaderCreateInfoEXT ShaderCreateInfo = {
+	OutShaderCreateInfo = {
 		.sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT,
 		.pNext = nullptr,
 		.flags = 0,
 		.stage = Stage,
-		.nextStage = GetPossibleNextStages(Stage),
+		.nextStage = GetPossibleNextStages(Device, Stage),
 		.codeType = VK_SHADER_CODE_TYPE_SPIRV_EXT,
 		.codeSize = (size_t)SpirvCode.GetCodeSizeInBytes(),
 		.pCode = SpirvCode.GetCodeView().GetData(),
-		.pName = EntryPoint,
+		.pName = OutEntryPoint,
 		.setLayoutCount = (uint32)DescriptorSetLayout.Num(),
 		.pSetLayouts = DescriptorSetLayout.GetData(),
 		.pushConstantRangeCount = (uint32)PushConstantRanges.Num(),
 		.pPushConstantRanges = PushConstantRanges.GetData(),
-		.pSpecializationInfo = nullptr
+		.pSpecializationInfo = SpecializationInfo
 	};
 
-	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
-		ShaderCreateInfo.flags |= VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
+		OutShaderCreateInfo.flags |= VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
 
 		TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device.GetBindlessDescriptorManager()->GetBindingMappings(VulkanShader.Frequency, (VulkanShader.GetCodeHeader().PackedGlobalsSize > 0));
-		BindingMappingInfo = {
+		OutBindingMappingInfo = {
 			.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
 			.pNext = nullptr,
 			.mappingCount = (uint32)BindingMappings.Num(),
 			.pMappings = BindingMappings.GetData()
 		};
-		AddToPNext(ShaderCreateInfo, BindingMappingInfo);
+		AddToPNext(OutShaderCreateInfo, OutBindingMappingInfo);
 	}
 
 	const uint32 WaveSize = VulkanShader.GetCodeHeader().WaveSize;
-	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo RequiredSubgroupSizeCreateInfo;
 	if ((WaveSize > 0) && Device.GetOptionalExtensions().HasEXTSubgroupSizeControl)
 	{
 		const VkPhysicalDeviceSubgroupSizeControlPropertiesEXT& SubgroupSizeControlProperties = Device.GetOptionalExtensionProperties().SubgroupSizeControlProperties;
@@ -183,20 +213,14 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 		const bool bSupportedSize = ((WaveSize >= SubgroupSizeControlProperties.minSubgroupSize) && (WaveSize <= SubgroupSizeControlProperties.maxSubgroupSize));
 		if (bSupportedStage && bSupportedSize)
 		{
-			RequiredSubgroupSizeCreateInfo = {
+			OutRequiredSubgroupSizeCreateInfo = {
 				.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO,
 				.pNext = nullptr,
 				.requiredSubgroupSize = WaveSize
 			};
 
-			AddToPNext(ShaderCreateInfo, RequiredSubgroupSizeCreateInfo);
+			AddToPNext(OutShaderCreateInfo, OutRequiredSubgroupSizeCreateInfo);
 		}
-	}
-
-	// :todo-jn: Task shaders never used at the moment
-	if (Stage == VK_SHADER_STAGE_MESH_BIT_EXT)
-	{
-		ShaderCreateInfo.flags |= VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT;
 	}
 
 	// :todo-jn: Could have a penalty, should narrow when it's applied
@@ -206,13 +230,32 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 		{
 			if (GRHIVariableRateShadingImageDataType == VRSImage_Palette)
 			{
-				ShaderCreateInfo.flags |= VK_SHADER_CREATE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_EXT;
+				OutShaderCreateInfo.flags |= VK_SHADER_CREATE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_EXT;
 			}
 			if (GRHIVariableRateShadingImageDataType == VRSImage_Fractional)
 			{
-				ShaderCreateInfo.flags |= VK_SHADER_CREATE_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT;
+				OutShaderCreateInfo.flags |= VK_SHADER_CREATE_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT;
 			}
 		}
+	}
+}
+
+void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& VulkanShader)
+{
+	checkf(VulkanShader.UsesBindless(), TEXT("Shader Objects currently only supported in bindless."));
+
+	VkShaderCreateInfoEXT ShaderCreateInfo;
+	ANSICHAR EntryPoint[24];
+	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
+	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo RequiredSubgroupSizeCreateInfo;
+
+	FVulkanShader::FSpirvCode SpirvCode = VulkanShader.GetSpirvCode();
+	FillShaderCreateInfo(Device, VulkanShader, SpirvCode, ShaderCreateInfo, EntryPoint, BindingMappingInfo, RequiredSubgroupSizeCreateInfo, nullptr);
+
+	// :todo-jn: Task shaders never used at the moment
+	if (VulkanShader.Frequency == SF_Mesh)
+	{
+		ShaderCreateInfo.flags |= VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT;
 	}
 
 	check((VulkanShader.ShaderObject == VK_NULL_HANDLE) && VulkanShader.SpecializedShaderObjects.IsEmpty());
@@ -235,11 +278,137 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 	}
 }
 
-bool FVulkanShaderObjectManager::CreateLinkedShaderObjects(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
+void FVulkanShaderObjectManager::CreateLinkedShaderObjects(FVulkanGraphicsPipelineState& GraphicsPipelineState, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
-	// :todo-jn: Create new linked binaries from SPIRV with VK_SHADER_CREATE_LINK_STAGE_BIT_EXT
-	// :todo-jn: Calls to bind will intercept and replace with linked binaries when present.
-	// :todo-jn: These are the binaries will be cached.
-	return true;
+	if (!ShouldLinkShaderObjects(PSOCompileType))
+	{
+		return;
+	}
+
+	// Make sure we only queue once
+	FVulkanGraphicsPipelineState::ELinkedShaderObjectState ExpectedState = FVulkanGraphicsPipelineState::ELinkedShaderObjectState::NotAvailable;
+	if (!GraphicsPipelineState.LinkedShaderObjectState.compare_exchange_strong(ExpectedState, FVulkanGraphicsPipelineState::ELinkedShaderObjectState::Queued))
+	{
+		return;
+	}
+
+	// Keep resources alive for the duration of the async task
+	TRefCountPtr<FVulkanGraphicsPipelineState> PipelineStateRef = &GraphicsPipelineState;
+
+	// Optimized pipeline compiles run on background priority threads one at a time
+	FScopeLock Lock(&LinkingTaskCS);
+	FGraphEventArray Prerequisites;
+	if (LastLinkedShaderTask.IsValid())
+	{
+		Prerequisites.Add(LastLinkedShaderTask);
+	}
+	FGraphEventRef NewTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
+		[PipelineStateRef = MoveTemp(PipelineStateRef), this]()
+		{
+			TStaticArray<FVulkanShader*, ShaderStage::NumGraphicsStages> ShaderArray = PipelineStateRef->GetShaderArray();
+
+			constexpr uint32 MaxStages = ShaderStage::MaxActiveGraphicStages;
+			TStaticArray<VkShaderCreateInfoEXT, MaxStages> ShaderCreateInfos;
+			ANSICHAR EntryPoint[MaxStages * 24];
+			TStaticArray<VkShaderDescriptorSetAndBindingMappingInfoEXT, MaxStages> BindingMappingInfos;
+			TStaticArray<VkPipelineShaderStageRequiredSubgroupSizeCreateInfo, MaxStages> RequiredSubgroupSizeCreateInfos;
+			TStaticArray<VkSpecializationInfo, MaxStages> SpecializationInfos;
+			TArray<FVulkanShader::FSpirvCode, TInlineAllocator<MaxStages>> ShaderCode;
+			uint32 StagesUsed = 0;
+
+			auto SetStage = [&](ShaderStage::EStage Stage)
+			{
+				if (FVulkanShader* Shader = ShaderArray[Stage])
+				{
+					check(StagesUsed < MaxStages);
+
+					const VkSpecializationInfo* SpecializationInfo = nullptr;
+					if (PipelineStateRef->SpecializationConstants[Stage].Num())
+					{
+						checkf(PipelineStateRef->SpecializationConstants[Stage].Num() < GMaxNumSpecializationConstants,
+							TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
+						SpecializationInfos[StagesUsed] = {
+							.mapEntryCount = (uint32)PipelineStateRef->SpecializationConstants[Stage].Num(),
+							.pMapEntries = GSpecializationMapEntries.GetData(),
+							.dataSize = PipelineStateRef->SpecializationConstants[Stage].NumBytes(),
+							.pData = PipelineStateRef->SpecializationConstants[Stage].GetData()
+						};
+
+						SpecializationInfo = &SpecializationInfos[StagesUsed];
+					}
+
+					ShaderCode.Add(Shader->GetSpirvCode());
+
+					FillShaderCreateInfo(
+						Device,
+						*Shader,
+						ShaderCode.Last(),
+						ShaderCreateInfos[StagesUsed],
+						&EntryPoint[StagesUsed * 24],
+						BindingMappingInfos[StagesUsed],
+						RequiredSubgroupSizeCreateInfos[StagesUsed],
+						SpecializationInfo
+					);
+
+					ShaderCreateInfos[StagesUsed].flags |= VK_SHADER_CREATE_LINK_STAGE_BIT_EXT;
+
+					if ((Stage == ShaderStage::Mesh) && !ShaderArray[ShaderStage::Task])
+					{
+						ShaderCreateInfos[StagesUsed].flags |= VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT;
+					}
+
+					const bool bHasPixelShader = (ShaderArray[ShaderStage::Pixel] != nullptr);
+					if (Stage == ShaderStage::Vertex)
+					{
+						if (ShaderArray[ShaderStage::Geometry])
+						{
+							ShaderCreateInfos[StagesUsed].nextStage = VK_SHADER_STAGE_GEOMETRY_BIT;
+						}
+						else if (!bHasPixelShader)
+						{
+							ShaderCreateInfos[StagesUsed].nextStage = 0;
+						}
+						else
+						{
+							ShaderCreateInfos[StagesUsed].nextStage = VK_SHADER_STAGE_FRAGMENT_BIT;
+						}
+					}
+					else if (!bHasPixelShader && ((Stage == ShaderStage::Mesh) || (Stage == ShaderStage::Geometry)))
+					{
+						ShaderCreateInfos[StagesUsed].nextStage = 0;
+					}
+
+					StagesUsed++;
+				}
+			};
+
+			SetStage(ShaderStage::Task);
+			checkf(!ShaderArray[ShaderStage::Task] || ShaderArray[ShaderStage::Mesh], TEXT("Task shader without mesh shader in pipeline state!"));
+			SetStage(ShaderStage::Mesh);
+
+			SetStage(ShaderStage::Vertex);
+			SetStage(ShaderStage::Geometry);
+			SetStage(ShaderStage::Pixel);
+
+			check(PipelineStateRef->ShaderObjects.IsEmpty());
+			PipelineStateRef->ShaderObjects.SetNum(StagesUsed);
+			VERIFYVULKANRESULT(VulkanRHI::vkCreateShadersEXT(Device.GetHandle(), StagesUsed, ShaderCreateInfos.GetData(), VULKAN_CPU_ALLOCATOR, PipelineStateRef->ShaderObjects.GetData()));
+
+			// Create an array of stage flags to accelerate binding
+			PipelineStateRef->ShaderObjectStages.SetNum(StagesUsed);
+			for (uint32 StagesIndex = 0; StagesIndex < StagesUsed; ++StagesIndex)
+			{
+				PipelineStateRef->ShaderObjectStages[StagesIndex] = ShaderCreateInfos[StagesIndex].stage;
+			}
+
+			// Indicate that this pipeline can start using linked shader objects
+			PipelineStateRef->LinkedShaderObjectState = FVulkanGraphicsPipelineState::ELinkedShaderObjectState::Available;
+
+			// :todo-jn: send to cache
+
+		}, TStatId(), &Prerequisites, ENamedThreads::AnyBackgroundThreadNormalTask);
+
+
+	LastLinkedShaderTask = NewTask;
 }
 

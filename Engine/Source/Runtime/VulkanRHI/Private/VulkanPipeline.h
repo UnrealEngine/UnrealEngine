@@ -843,6 +843,18 @@ public:
 
 	VulkanResourceFrameCounter FrameCounter;
 
+	// Handles to linked shader objects if they exist
+	TArray<VkShaderStageFlagBits, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> ShaderObjectStages;
+	TArray<VkShaderEXT, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> ShaderObjects;
+
+	enum class ELinkedShaderObjectState
+	{
+		NotAvailable,
+		Queued,
+		Available
+	};
+	std::atomic<ELinkedShaderObjectState> LinkedShaderObjectState = ELinkedShaderObjectState::NotAvailable;
+
 #if VULKAN_PSO_CACHE_DEBUG
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 	FGraphicsPipelineStateInitializer PSOInitializer;

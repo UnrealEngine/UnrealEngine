@@ -358,7 +358,8 @@ void FVulkanCommandBuffer::ResetBoundShaderObject()
 		// Clear all graphics stages, including the unused tess stages
 		if (CommandBufferPool.GetQueue().GetQueueType() == EVulkanQueueType::Graphics)
 		{
-			FMemory::Memzero(CurrentGraphicsShaderObjects);
+			CurrentGraphicsShaderObjects.Reset();
+			CurrentGraphicsShaderObjectStages = 0;
 
 			uint32 StageCount = 0;
 			TStaticArray<VkShaderStageFlagBits, ShaderStage::NumGraphicsStages + 2> ShaderStages;
@@ -469,57 +470,44 @@ void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipelin
 	}
 }
 
-void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders, TArrayView<uint32> SpecializationHashes)
+void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<VkShaderEXT> ShaderObjects, TArrayView<VkShaderStageFlagBits> ShaderStages)
 {
-	check(VulkanShaders.Num() == ShaderStage::NumGraphicsStages);
-	VkShaderStageFlagBits ShaderStages[ShaderStage::NumGraphicsStages];
-	VkShaderEXT ShaderObjectHandles[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
+	check(ShaderObjects.Num() == ShaderStages.Num());
 
-	uint32 ChangeCount = 0;
-	auto AddStage = [this, &ChangeCount, &ShaderStages, &ShaderObjectHandles, &VulkanShaders, &SpecializationHashes](ShaderStage::EStage Stage, VkShaderStageFlagBits StageFlag)
+	int32 FirstIndex = ShaderStage::MaxActiveGraphicStages;
+	int32 LastIndex = -1;
+
+	VkShaderStageFlags BoundShaderStages = 0;
+	for (int32 ShaderIndex = 0; ShaderIndex < ShaderObjects.Num(); ++ShaderIndex)
 	{
-
-		FVulkanShader* VulkanShader = VulkanShaders[Stage];
-		if (VulkanShader)
+		BoundShaderStages |= ShaderStages[ShaderIndex];
+		if ((ShaderIndex >= CurrentGraphicsShaderObjects.Num()) || (CurrentGraphicsShaderObjects[ShaderIndex] != ShaderObjects[ShaderIndex]))
 		{
-			VulkanShader->WaitForAsyncCompile();
-			ShaderObjectHandles[ChangeCount] = VulkanShader->GetShaderObject(SpecializationHashes[Stage]);
+			FirstIndex = FMath::Min(FirstIndex, ShaderIndex);
+			LastIndex = FMath::Max(LastIndex, ShaderIndex);
 		}
-		else
+	}
+
+	// unbind unused stages that were previously bound
+	if (CurrentGraphicsShaderObjectStages != BoundShaderStages)
+	{
+		VkShaderStageFlags UnboundShaderStages = CurrentGraphicsShaderObjectStages & ~BoundShaderStages;
+		for (uint32 StageIndex = FMath::CountTrailingZeros(UnboundShaderStages); UnboundShaderStages; StageIndex = FMath::CountTrailingZeros(UnboundShaderStages))
 		{
-			ShaderObjectHandles[ChangeCount] = VK_NULL_HANDLE;
+			const VkShaderStageFlagBits UnboundShaderStage = (VkShaderStageFlagBits)(1 << StageIndex);
+			VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, 1, &UnboundShaderStage, nullptr);
+			UnboundShaderStages &= ~(1u << StageIndex);
 		}
-
-		if (CurrentGraphicsShaderObjects[Stage] != ShaderObjectHandles[ChangeCount])
-		{
-			ShaderStages[ChangeCount] = StageFlag;
-			CurrentGraphicsShaderObjects[Stage] = ShaderObjectHandles[ChangeCount];
-			ChangeCount++;
-		}
-	};
-
-	AddStage(ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
-	AddStage(ShaderStage::Pixel, VK_SHADER_STAGE_FRAGMENT_BIT);
-
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-	if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
-	{
-		AddStage(ShaderStage::Geometry, VK_SHADER_STAGE_GEOMETRY_BIT);
+		CurrentGraphicsShaderObjectStages = BoundShaderStages;
 	}
-#endif
 
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-	if (Device.GetOptionalExtensions().HasEXTMeshShader)
+	if (FirstIndex <= LastIndex)
 	{
-		AddStage(ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
-		AddStage(ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
+		const int32 ChangeCount = LastIndex - FirstIndex + 1;
+		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, ChangeCount, &ShaderStages[FirstIndex], &ShaderObjects[FirstIndex]);
 	}
-#endif
 
-	if (ChangeCount > 0)
-	{
-		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, ChangeCount, ShaderStages, ShaderObjectHandles);
-	}
+	CurrentGraphicsShaderObjects = ShaderObjects;
 }
 
 void FVulkanCommandBuffer::BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash)
