@@ -11,6 +11,7 @@
 #include "InterchangePythonPipelineBase.h"
 #include "InterchangeTranslatorBase.h"
 
+#include "Algo/Reverse.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "JsonObjectConverter.h"
@@ -257,132 +258,6 @@ namespace UE::Interchange
 		return Internal::ComparePipelineBaseObjects(OldPipelineBase, NewPipelineBase);
 	}
 
-	// #import_ui : Evaluate use of a setting for translators to list their predefined presets
-	// #import_ui : Use default profile from new project settings class when available
-	// #import_ui : Add support for Interchange groups/profiles
-	FString FPresetAssetUtilities::GetPresetAssetsFromTranslator(const UInterchangeTranslatorBase& Translator, bool bIsSceneImport, TArray<FAssetData>& DefaultPresets, TArray<FAssetData>& EditablePresets)
-	{
-		using namespace UE::Interchange::PresetAsset;
-		
-		// Use the same technique than UInterchangeImportPresetAsset::GetAssetRegistryTags
-		// to compute TCID tag
-		auto GetTCID = [](UClass* TranslatorClass)
-			{
-				const FSoftClassPath TranslatorClassPath = FSoftClassPath::GetOrCreateIDForClass(TranslatorClass);
-				return FString::Printf(TEXT("%08x"), GetTypeHash(TranslatorClassPath.GetAssetPath()));
-			};
-
-		static FString BaseTCID = UInterchangeTranslatorBase::StaticClass()->GetName();
-
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked< FAssetRegistryModule >(FName("AssetRegistry"));
-		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-		const FString TranslatorTCID = Translator.GetClass()->GetName();
-		const EImportPresetType DesiredImportType = bIsSceneImport ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
-		const EInterchangeTranslatorAssetType SupportedAssetTypes = Translator.GetSupportedAssetTypes();
-
-		auto IsValidAsset = [&TranslatorTCID, &DesiredImportType](const FAssetData& AssetData)
-			{
-				if (AssetData.IsValid())
-				{
-					FString AssetTCID;
-					if (ensure(AssetData.GetTagValue<FString>(FRegistryTags::TCIDTag, AssetTCID)))
-					{
-						const FString& DebugTCID = BaseTCID;
-						if (AssetTCID == TranslatorTCID || AssetTCID == DebugTCID)
-						{
-							int32 ImportTypeAsInt;
-							if (ensure(AssetData.GetTagValue<int32>(FRegistryTags::ImportTypeTag, ImportTypeAsInt)))
-							{
-								const EImportPresetType AssetImportType = static_cast<EImportPresetType>(ImportTypeAsInt);
-								return EnumHasAnyFlags(AssetImportType, DesiredImportType);
-							}
-						}
-					}
-				}
-
-				return false;
-			};
-
-		FString DefaultPresetDisplayName;
-		TSet<FSoftObjectPath> DefaultPresetSet;
-		{
-			FARFilter Filter;
-			Filter.ClassPaths.Add(UInterchangeImportPresetAsset::StaticClass()->GetClassPathName());
-			Filter.PackagePaths.Add(TEXT("/Interchange/Presets"));
-			Filter.bRecursiveClasses = true;
-			Filter.bRecursivePaths = true;
-
-			TArray<FAssetData> AssetList;
-			AssetRegistry.GetAssets(Filter, AssetList);
-
-			DefaultPresets.Reset();
-			// Set DefaultPresetDisplayName as one of the first global preset asset
-			for (const FAssetData& AssetData : AssetList)
-			{
-				if (IsValidAsset(AssetData))
-				{
-					FString AssetTCID;
-					if (AssetData.GetTagValue<FString>(FRegistryTags::TCIDTag, AssetTCID) && AssetTCID == BaseTCID)
-					{
-						DefaultPresets.Add(AssetData);
-						DefaultPresetSet.Add(AssetData.GetSoftObjectPath());
-						AssetData.GetTagValue(FRegistryTags::DisplayNameTag, DefaultPresetDisplayName);
-						break;
-					}
-					
-				}
-			}
-			ensure(!DefaultPresetDisplayName.IsEmpty());
-
-			for (const FAssetData& AssetData : AssetList)
-			{
-				if (IsValidAsset(AssetData) && !DefaultPresetSet.Contains(AssetData.GetSoftObjectPath()))
-				{
-					DefaultPresets.Add(AssetData);
-					DefaultPresetSet.Add(AssetData.GetSoftObjectPath());
-					if (DefaultPresetDisplayName.IsEmpty())
-					{
-						ensure(AssetData.GetTagValue(FRegistryTags::DisplayNameTag, DefaultPresetDisplayName));
-					}
-
-					// Find the best match based on asset types supported by the translator
-					int32 AssetSupportedAssetTypesAsInt;
-					if (ensure(AssetData.GetTagValue<int32>(FRegistryTags::AssetTypeTag, AssetSupportedAssetTypesAsInt)))
-					{
-						const EInterchangeTranslatorAssetType AssetSupportedAssetType = static_cast<EInterchangeTranslatorAssetType>(AssetSupportedAssetTypesAsInt);
-						if (AssetSupportedAssetType != EInterchangeTranslatorAssetType::None && (SupportedAssetTypes ^ AssetSupportedAssetType) < AssetSupportedAssetType)
-						{
-							ensure(AssetData.GetTagValue(FRegistryTags::DisplayNameTag, DefaultPresetDisplayName));
-						}
-					}
-				}
-			}
-		}
-
-		{
-			FARFilter Filter;
-			Filter.ClassPaths.Add(UInterchangeImportPresetAsset::StaticClass()->GetClassPathName());
-			Filter.bRecursiveClasses = true;
-			Filter.bRecursivePaths = true;
-
-			TArray<FAssetData> AssetList;
-			AssetRegistry.GetAssets(Filter, AssetList);
-
-			EditablePresets.Reset();
-			for (const FAssetData& AssetData : AssetList)
-			{
-				if (IsValidAsset(AssetData) && !DefaultPresetSet.Contains(AssetData.GetSoftObjectPath()))
-				{
-					EditablePresets.Add(AssetData);
-				}
-			}
-		}
-
-		return DefaultPresetDisplayName;
-	}
-
-		
 	bool FPresetAssetUtilities::IsImportPresetEnable()
 	{
 		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.ImportPreset.Enable"));
@@ -432,4 +307,150 @@ namespace UE::Interchange
 			GetDefault<UInterchangePresetProjectSettings>()->bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing:
 			GetDefault<UInterchangeProjectSettings>()->bStaticMeshUseSmoothEdgesIfSmoothingInformationIsMissing;
 	}
+	
+	FString FPresetAssetUtilities::GetPresetAssetsForTranslator(const UInterchangeTranslatorBase& Translator, bool bIsSceneImport, TArray<FAssetData>& DefaultPresets, TArray<FAssetData>& EditablePresets)
+	{
+		using namespace UE::Interchange::PresetAsset;
+
+		UClass* TranslatorClass = Translator.GetClass();
+
+		const UClass* TranslatorBaseClass = UInterchangeTranslatorBase::StaticClass();
+		const EImportPresetType DesiredImportType = bIsSceneImport ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
+		const EInterchangeTranslatorAssetType SupportedAssetTypes = TranslatorClass->GetDefaultObject<UInterchangeTranslatorBase>()->GetSupportedAssetTypes();
+
+		// Check whether preset asset's translator class is either UInterchangeTranslatorBase or a child of the input translator class
+		auto MatchesTranslatorClassCriteria = [TranslatorBaseClass, TranslatorClass](const FAssetData& AssetData, bool& bIsChildClass) -> bool
+			{
+				FString TranslatorClassPath = AssetData.GetTagValueRef<FString>(FRegistryTags::TranslatorClassTag);
+
+				const UClass* Class = FSoftClassPath(TranslatorClassPath).TryLoadClass<UInterchangeTranslatorBase>();
+				if (Class && (Class == TranslatorBaseClass || Class->IsChildOf(TranslatorClass)))
+				{
+					bIsChildClass = Class->IsChildOf(TranslatorClass);
+					return true;
+				}
+
+				return false;
+			};
+
+		// Check whether the preset asset's import type matches the desired one
+		auto MatchesImportTypeCriteria = [&DesiredImportType](const FAssetData& AssetData) -> bool
+			{
+				int32 ImportTypeAsInt = AssetData.GetTagValueRef<int32>(FRegistryTags::ImportTypeTag);
+
+				const EImportPresetType AssetImportType = static_cast<EImportPresetType>(ImportTypeAsInt);
+				return EnumHasAnyFlags(AssetImportType, DesiredImportType);
+			};
+
+		TSet<FSoftObjectPath> ProjectPresetSet;
+		FAssetData SelectedPresetAsset;
+
+		auto IterateFunc = [&](const FAssetData& AssetData, bool bIsUserGroupProfile) -> void
+			{
+				if (!AssetData.IsValid())
+				{
+					return;
+				}
+
+				// Record all Preset assets which are part of the project settings.
+				// Those assets should not be modified from the import dialog but from the project settings panel.
+				ProjectPresetSet.Add(AssetData.GetSoftObjectPath());
+
+				// No need to pursue further if this is not the user's group profile or does not match translator class' criteria
+				// Or the preset asset's class cannot be loaded or not the translator base class nor a child of the input translator class
+				bool bIsChildClass = false;
+				if (!bIsUserGroupProfile || !MatchesTranslatorClassCriteria(AssetData, bIsChildClass))
+				{
+					return;
+				}
+
+				if (MatchesImportTypeCriteria(AssetData))
+				{
+					// No selected preset asset yet, just set this one as the selected one
+					if (!SelectedPresetAsset.IsValid())
+					{
+						SelectedPresetAsset = AssetData;
+					}
+					// The preset asset's translator class is a child of the input translator's class, replace the last selected one
+					else if (bIsChildClass)
+					{
+						DefaultPresets.Add(SelectedPresetAsset);
+						SelectedPresetAsset = AssetData;
+					}
+					else
+					{
+						// Find the best match based on asset types supported by the translator
+						int32 AssetSupportedAssetTypesAsInt = AssetData.GetTagValueRef<int32>(FRegistryTags::AssetTypeTag);
+						const EInterchangeTranslatorAssetType AssetSupportedAssetType = static_cast<EInterchangeTranslatorAssetType>(AssetSupportedAssetTypesAsInt);
+
+						if (AssetSupportedAssetType != EInterchangeTranslatorAssetType::None && (SupportedAssetTypes ^ AssetSupportedAssetType) < AssetSupportedAssetType)
+						{
+							DefaultPresets.Add(SelectedPresetAsset);
+							SelectedPresetAsset = AssetData;
+						}
+						else
+						{
+							DefaultPresets.Add(AssetData);
+						}
+					}
+				}
+			};
+
+		const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+		PresetProjectSettings->IteratePresetAssets(DesiredImportType, IterateFunc);
+		
+		FString DefaultPresetDisplayName;
+		if (SelectedPresetAsset.IsValid())
+		{
+			DefaultPresets.Add(SelectedPresetAsset);
+			DefaultPresetDisplayName = SelectedPresetAsset.GetTagValueRef<FString>(FRegistryTags::DisplayNameTag);
+			ensure(!DefaultPresetDisplayName.IsEmpty());
+		}
+		else
+		{
+			UE_LOGF(LogInterchangeEngine, Warning, "FPresetAssetUtilities::GetPresetAssetsForTranslator : No selected default preset. Check user's profile");
+		}
+
+		if (DefaultPresets.IsEmpty())
+		{
+			UE_LOGF(LogInterchangeEngine, Warning, "FPresetAssetUtilities::GetPresetAssetsForTranslator : No default preset found. Check user's profile");
+		}
+		else
+		{
+			// Make sure the best-matching preset is first
+			Algo::Reverse(DefaultPresets);
+		}
+
+		// Collect the Preset assets editable from the import dialog.
+		{
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked< FAssetRegistryModule >(FName("AssetRegistry"));
+			IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+			FARFilter Filter;
+			Filter.ClassPaths.Add(UInterchangeImportPresetAsset::StaticClass()->GetClassPathName());
+			Filter.bRecursiveClasses = true;
+			Filter.bRecursivePaths = true;
+
+			TArray<FAssetData> AssetList;
+			AssetRegistry.GetAssets(Filter, AssetList);
+
+			EditablePresets.Reset();
+			for (const FAssetData& AssetData : AssetList)
+			{
+				if (!AssetData.IsValid() || ProjectPresetSet.Contains(AssetData.GetSoftObjectPath()))
+				{
+					continue;
+				}
+
+				bool bIsChildClass = false;
+				if (MatchesTranslatorClassCriteria(AssetData, bIsChildClass) && MatchesImportTypeCriteria(AssetData))
+				{
+					EditablePresets.Add(AssetData);
+				}
+			}
+		}
+
+		return DefaultPresetDisplayName;
+	}
 }
+

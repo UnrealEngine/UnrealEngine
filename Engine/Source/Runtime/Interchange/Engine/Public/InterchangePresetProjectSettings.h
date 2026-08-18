@@ -4,6 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "InterchangeFilePickerBase.h"
+#include "InterchangeImportPresetAsset.h"
 #include "InterchangePipelineConfigurationBase.h"
 
 #include "InterchangePresetProjectSettings.generated.h"
@@ -12,6 +13,7 @@
 
 class UInterchangePipelineBase;
 class UInterchangeTranslatorBase;
+struct FAssetData;
 struct FInstancedStruct;
 
 /** Show the options dialog when Interchange imports or reimports. */
@@ -139,7 +141,16 @@ public:
 	UE_API bool ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings) const;
 
 	// Temporary method to validate the new project settings against the legacy import dialog
-	bool IteratePipelineStackFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TFunction<void(FName, const TArray<UObject*>&)> IterationFunc) const;
+	UE_API bool IteratePipelineStackFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TFunction<void(FName, const TArray<UObject*>&)> IterationFunc) const;
+	
+	/**
+	 * Iterate through the Preset assets listed in all the project settings' profiles
+	 * The TFunction is called only on the Preset assets matching the desired import type
+	 * @param DesiredImportType : Desired import type
+	 * @param IterationFunc : Callback with Preset asset as FAssetData and a boolean indicating whether the preset asset
+	 *                        is part of the user's group name or not
+	 */
+	UE_API void IteratePresetAssets(EImportPresetType DesiredImportType, TFunction<void(const FAssetData&, bool)> IterationFunc) const;
 
 	/**
 	 * Removes all duplicates and keep the most recent timestamp and add preset asset settings

@@ -76,7 +76,7 @@ namespace UE::Interchange::PresetAsset
 		return ClassPath.TryLoadClass<T>();
 	}
 
-	FName FRegistryTags::TCIDTag = "TCID";
+	FName FRegistryTags::TranslatorClassTag = "TranslatorClass";
 	FName FRegistryTags::DisplayNameTag = "DisplayName";
 	FName FRegistryTags::ImportTypeTag = "ImportType";
 	FName FRegistryTags::AssetTypeTag = "AssetType";
@@ -88,7 +88,7 @@ void UInterchangeImportPresetAsset::GetAssetRegistryTags(FAssetRegistryTagsConte
 
 	if (TranslatorClassPath.IsValid())
 	{
-		Context.AddTag(FAssetRegistryTag(FRegistryTags::TCIDTag, TranslatorClassPath.GetAssetName(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(FRegistryTags::TranslatorClassTag, TranslatorClassPath.ToString(), FAssetRegistryTag::TT_Hidden));
 		Context.AddTag(FAssetRegistryTag(FRegistryTags::DisplayNameTag, DisplayName.ToString(), FAssetRegistryTag::TT_Alphabetical));
 		Context.AddTag(FAssetRegistryTag(FRegistryTags::ImportTypeTag, FString::FromInt(static_cast<int32>(ImportType)), FAssetRegistryTag::TT_Hidden));
 		Context.AddTag(FAssetRegistryTag(FRegistryTags::AssetTypeTag, FString::FromInt(static_cast<int32>(TranslatorAssetType)), FAssetRegistryTag::TT_Hidden));
@@ -120,15 +120,57 @@ bool UInterchangeImportPresetAsset::DeepCopy(const UInterchangeImportPresetAsset
 		return false;
 	}
 
-	SetTranslatorClass(SourcePreset->TranslatorClass);
-	SetTranslatorSettings(SourcePreset->TranslatorSettings);
+	if (TranslatorClass || TranslatorSettings || !ImportPipelineClassPaths.IsEmpty() || !BuildSettings.IsEmpty())
+	{
+		UE_LOGF(LogInterchangeEngine, Warning, "UInterchangeImportPresetAsset : Failed because this is not a newly created asset");
+		return false;
+	}
 
-	return CopyPipelineObjects(SourcePreset);
+	if (!SetTranslatorClass(SourcePreset->TranslatorClass))
+	{
+		UE_LOGF(LogInterchangeEngine, Warning, "UInterchangeImportPresetAsset : DeepCopy failed to set source's translator class");
+		return false;
+	}
+
+	if (SourcePreset->TranslatorSettings && !SetTranslatorSettings(SourcePreset->TranslatorSettings))
+	{
+		UE_LOGF(LogInterchangeEngine, Warning, "UInterchangeImportPresetAsset : DeepCopy failed to set source's translator settings");
+		return false;
+	}
+
+	DisplayName = SourcePreset->DisplayName;
+	ImportType = SourcePreset->ImportType;
+	TranslatorAssetType = SourcePreset->TranslatorAssetType;
+
+	for (const TObjectPtr<UObject>& PipelineObject : SourcePreset->ImportPipelines)
+	{
+		if (AddPipelineObject(PipelineObject.Get()) == INDEX_NONE)
+		{
+			UE_LOGF(LogInterchangeEngine, Error, "UInterchangeImportPresetAsset : DeepCopy failed during the copy of pipeline objects");
+			RemoveAllPipelineObjects();
+			BuildSettings.Empty();
+			return false;
+		}
+	}
+
+	for (const TPair<FSoftClassPath, FInstancedStruct>& Entry : SourcePreset->BuildSettings)
+	{
+		BuildSettings.FindOrAdd(Entry.Key, Entry.Value);
+	}
+
+	return true;
+}
+
+bool UInterchangeImportPresetAsset::HasTranslatorClassSet() const
+{
+	static const FSoftClassPath TranslatorBaseClassPath = FSoftClassPath::GetOrCreateIDForClass(UInterchangeTranslatorBase::StaticClass());
+
+	return TranslatorClassPath.IsValid() && TranslatorClassPath != TranslatorBaseClassPath;
 }
 
 bool UInterchangeImportPresetAsset::SetTranslatorClass(TSubclassOf<UInterchangeTranslatorBase> InTranslatorClass)
 {
-	if (HasTranslatorClassSet() || bWasLoaded)
+	if (HasTranslatorClassSet())
 	{
 		UE_LOGF(LogInterchangeEngine, Warning, "Translator class is already set and cannot be changed.");
 		return false;
@@ -284,23 +326,6 @@ bool UInterchangeImportPresetAsset::AddPipelineObjects(const TArray<UObject*>& I
 	}
 
 	return bAtLeastOnePipelineAdded;
-}
-
-bool UInterchangeImportPresetAsset::CopyPipelineObjects(const UInterchangeImportPresetAsset* SourcePreset)
-{
-	if (!SourcePreset || !SourcePreset->IsEditable())
-	{
-		UE_LOGF(LogInterchangeEngine, Warning, "UInterchangeImportPresetAsset : Failed because the source preset is null or not editable");
-		return false;
-	}
-
-	RemoveAllPipelineObjects();
-	for (const TObjectPtr<UObject>& PipelineObject : SourcePreset->ImportPipelines)
-	{
-		ensure(AddPipelineObject(PipelineObject.Get()) != INDEX_NONE);
-	}
-
-	return true;
 }
 
 bool UInterchangeImportPresetAsset::InsertPipelineObjectAt(int32 PipelineIndex, const UObject* InPipelineObject)
@@ -732,3 +757,48 @@ void UInterchangeImportPresetAsset::LoadPipelinesFromCache()
 		LoadedStatus |= ELoadedStatus::PipelineObjectCachesValid;
 	}
 }
+
+bool UInterchangeImportPresetAsset::GetBuildSettings(UClass* ObjectClass, FInstancedStruct& OutBuildSettings) const
+{
+	if (ObjectClass)
+	{
+		if (const FInstancedStruct* BuildSettingsStruct = BuildSettings.Find(FSoftClassPath::GetOrCreateIDForClass(ObjectClass)))
+		{
+			OutBuildSettings = *BuildSettingsStruct;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UInterchangeImportPresetAsset::SetBuildSettings(UClass* ObjectClass, const FInstancedStruct& InBuildSettings)
+{
+	IS_EDITABLE("SetBuildSettings")
+
+	if (ObjectClass)
+	{
+		FInstancedStruct& BuildSettingsStruct = BuildSettings.FindOrAdd(FSoftClassPath::GetOrCreateIDForClass(ObjectClass));
+		BuildSettingsStruct = InBuildSettings;
+
+		return true;
+	}
+
+	return false;
+}
+
+void UInterchangeImportPresetAsset::GetClassesWithBuildSettings(TArray<UClass*>& Classes) const
+{
+	TSet<FSoftClassPath> ClassSoftPaths;
+	BuildSettings.GetKeys(ClassSoftPaths);
+
+	Classes.Empty(ClassSoftPaths.Num());
+	for (const FSoftClassPath& SoftPath : ClassSoftPaths)
+	{
+		if (UClass* Class = SoftPath.TryLoadClass<UObject>())
+		{
+			Classes.Add(Class);
+		}
+	}
+}
+

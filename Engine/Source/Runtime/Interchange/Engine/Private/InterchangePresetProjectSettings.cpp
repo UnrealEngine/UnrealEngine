@@ -2,12 +2,15 @@
 
 #include "InterchangePresetProjectSettings.h"
 #include "InterchangeProjectSettings.h"
-#include "InterchangeImportPresetAsset.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangePipelineUtilities.h"
 #include "InterchangeTranslatorBase.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetDataTagMap.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
@@ -250,9 +253,8 @@ bool UInterchangePresetProjectSettings::ResolveBuildSettingsFromTranslatorIntern
 			continue;
 		}
 
-		if (FInstancedStruct* BuildSettingsStruct = PresetAsset->BuildSettings.Find(Class))
+		if (PresetAsset->GetBuildSettings(Class, OutBuildSettings))
 		{
-			OutBuildSettings = *BuildSettingsStruct;
 			return true;
 		}
 	}
@@ -403,5 +405,47 @@ void UInterchangePresetProjectSettings::PostLoadConfig()
 	for (FInterchangeImportPresetProfile& Profile : Profiles)
 	{
 		RemoveDuplicates(Profile);
+	}
+}
+
+void UInterchangePresetProjectSettings::IteratePresetAssets(EImportPresetType DesiredImportType, TFunction<void(const FAssetData&, bool)> IterationFunc) const
+{
+	using namespace UE::Interchange;
+	using namespace UE::Interchange::PresetAsset;
+
+	const UInterchangeEditorSettings* EditorSettings = GetDefault<UInterchangeEditorSettings>();
+	FString GroupName = EditorSettings->GetUsedPresetGroupName().ToString();
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked< FAssetRegistryModule >(FName("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	auto IterateProfile = [&DesiredImportType, &AssetRegistry, &GroupName, &IterationFunc](const FInterchangeImportPresetProfile& Profile) -> void
+		{
+			const bool bIsSelectedProfile = Profile.ProfileName == GroupName;
+
+			for (const FInterchangeImportPresetAssetSettings& PresetAssetSettings : Profile.PresetAssets)
+			{
+				FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(PresetAssetSettings.GetPresetAsset(), /*bIncludeOnlyOnDiskAssets = */ false);
+				if (!AssetData.IsValid())
+				{
+					continue;
+				}
+
+				int32 ImportTypeAsInt = AssetData.GetTagValueRef<int32>(FRegistryTags::ImportTypeTag);
+				{
+					const EImportPresetType AssetImportType = static_cast<EImportPresetType>(ImportTypeAsInt);
+					if (EnumHasAnyFlags(AssetImportType, DesiredImportType))
+					{
+						IterationFunc(AssetData, bIsSelectedProfile);
+					}
+				}
+			}
+		};
+
+	IterateProfile(DefaultProfile);
+
+	for (const FInterchangeImportPresetProfile& Profile : Profiles)
+	{
+		IterateProfile(Profile);
 	}
 }

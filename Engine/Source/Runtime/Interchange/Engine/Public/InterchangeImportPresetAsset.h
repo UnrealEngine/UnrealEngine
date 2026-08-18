@@ -42,7 +42,7 @@ namespace UE::Interchange::PresetAsset
 	class FRegistryTags
 	{
 	public:
-		UE_API static FName TCIDTag;
+		UE_API static FName TranslatorClassTag;
 		UE_API static FName DisplayNameTag;
 		UE_API static FName ImportTypeTag;
 		UE_API static FName AssetTypeTag;
@@ -70,8 +70,12 @@ public:
 
 	// Begin UObject interface
 	/**
-	 * Adds a "TCID" asset registry tag with a hash of the translator class path, enabling
-	 * registry-level filtering of presets by translator without loading the asset.
+	 * Adds 4 asset registry tags:
+	 *  "TranslatorClass"  with the preset's translator class path
+	 *  "DisplayName"  with the value of the preset's DiaplayName property
+	 *  "ImportType"  with the value of the preset's ImportType enum as an int32
+	 *  "AssetType"  with the value of the preset's TranslatorAssetType enum as an int32
+	 * to enable registry-level filtering of presets on those criteria without loading the asset.
 	 */
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	
@@ -94,17 +98,19 @@ public:
 	// End UObject interface
 
 	/**
-	 * Duplicate all members of the source into the current one
-	 * @return false if the source preset asset is null or not editable.
+	 * Copy all members of the source into the current one
+	 * @note Use only on a newly created preset asset.
+	 * @return false if the source preset asset is null or not editable, the asset has not been newly created
+	 * the source's translator class cannot be set or the copy of pipeline objects failed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
 	UE_API bool DeepCopy(const UInterchangeImportPresetAsset* SourcePreset);
 
 	/**
 	 * Sets the translator class for this preset.
-	 * One-shot operation — once set, the translator class cannot be changed.
+	 * One-shot operation — once set, the translator class cannot be changed if different from UInterchangeTranslatorBase.
 	 * Set the class of the UInterchangeTranslatorSettings associated with the translator class if any.
-	 * Returns false if InTranslatorClass is null or a translator is already set.
+	 * Returns false if InTranslatorClass is null or HasTranslatorClassSet returns true.
 	 * @note: A transient translator settings object is automatically created if applicable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
@@ -113,8 +119,8 @@ public:
 	/**
 	 * Replaces current translator settings with a duplicate of the provided settings.
 	 * Returns false if
-	 *    - No translator class is set
-	 *    - Or class of InTranslatorSettings does not match the class associated with the translator class
+	 *    - No TranslatorClass is set or TranslatorClass is an abstract class, i.e. UInterchangeTranslatorBase 
+	 *    - Input class of InTranslatorSettings does not match the class associated with the translator class
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
 	UE_API bool SetTranslatorSettings(const UInterchangeTranslatorSettings* InTranslatorSettings);
@@ -158,13 +164,6 @@ public:
 	}
 
 	/**
-	 * Replace the existing array of pipeline objects with the one from the source preset asset
-	 * @return false if the source preset asset is null or not editable.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
-	UE_API bool CopyPipelineObjects(const UInterchangeImportPresetAsset* SourcePreset);
-
-	/**
 	 * Inserts a pipeline at a specific index, shifting existing entries down.
 	 * Same duplication, validation, and caching behavior as AddPipelineObject().
 	 * @param PipelineIndex : Index to insert at.
@@ -198,10 +197,11 @@ public:
 		return TranslatorClassPath;
 	}
 
-	bool HasTranslatorClassSet() const
-	{
-		return TranslatorClassPath.IsValid();
-	}
+	/**
+	 * Returns true if TranslatorClass is a valid class path and it is different from UInterchangeTranslatorBase.
+	 * @note: A TranslatorClass set to UInterchangeTranslatorBase is valid and considered overridable.
+	 */
+	UE_API bool HasTranslatorClassSet() const;
 
 	EInterchangeTranslatorAssetType GetTranslatorAssetType()
 	{
@@ -265,6 +265,20 @@ public:
 	{
 		return  IsEditable() && ImportPipelines.IsValidIndex(Index) ? ImportPipelines[Index] : nullptr;
 	}
+
+	bool HasBuildSettings(UClass* ObjectClass) const
+	{
+		if (!IsEditable() || !ObjectClass)
+		{ 
+			return false;
+		}
+
+		return BuildSettings.Contains(FSoftClassPath::GetOrCreateIDForClass(ObjectClass));
+	}
+
+	UE_API void GetClassesWithBuildSettings(TArray<UClass*>& Classes) const;
+	UE_API bool GetBuildSettings(UClass* ObjectClass, FInstancedStruct& OutBuildSettings) const;
+	UE_API bool SetBuildSettings(UClass* ObjectClass, const FInstancedStruct& InBuildSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ImportPresetAsset", meta = (DisplayBefore = "TranslatorClassPath"))
 	FName DisplayName = NAME_None;

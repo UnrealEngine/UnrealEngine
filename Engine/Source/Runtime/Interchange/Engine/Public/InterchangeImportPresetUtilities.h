@@ -49,17 +49,24 @@ namespace UE::Interchange
 		 * @return true is the two objects differ, false otherwise.
 		 */
 		UE_API static bool ComparePipelineObjects(const UObject* OldPipeline, const UObject* NewPipeline);
-
+		
 		/**
-		 * Returns the set of soft path to the preset assets associated with a given translator.
-		 * @param Translator : Translator to use
-		 * @param DefaultPresets : Set of preset assets matching the given translator in the project settings
-		 * @param EditablePresets : Set of preset assets matching the given translator not in the project settings
-		 * @return the DisplayName of the default preset asset to use by default for the given translator.
+		 * Fill up the default and editable arrays of soft path to preset assets associated with a given translator class
+		 * and returns the DisplayName of the default preset to use.
+		 * @param Translator : Translator to fill up arrays for
+		 * @param DefaultPresets : Array of preset assets matching the given translator in the project settings
+		 * @param EditablePresets : Array of preset assets matching the given translator not in any profile of the project settings
+		 * @return the DisplayName of the preset asset to use by default for the given translator class.
+		 * @note : DefaultPresets and EditablePresets only contain asset which:
+		 *             - Import type matches the specified type of import, EImportPresetType
+		 *             - Translator's class is either UInterchangeTranslatorBase or a child of TranslatorClass
+		 * @note : Using the AssetRegistry to fill up EditablePresets
 		 */
-		UE_API static FString GetPresetAssetsFromTranslator(const UInterchangeTranslatorBase& Translator, bool bIsSceneImport, TArray<FAssetData>& DefaultPresets, TArray<FAssetData>& EditablePresets);
+		UE_API static FString GetPresetAssetsForTranslator(const UInterchangeTranslatorBase& Translator, bool bIsSceneImport, TArray<FAssetData>& DefaultPresets, TArray<FAssetData>& EditablePresets);
 
-		/** The following functions are here to allow the transition from UInterchangeProjectSettings to UInterchangePresetProjectSettings and should be removed once the latter takes precedence */
+		/** The following functions are helpers to allow the transition from UInterchangeProjectSettings
+		 * to UInterchangePresetProjectSettings and should be removed once the latter takes precedence
+		 */
 		UE_API static bool IsImportPresetEnable();
 		UE_API static TSoftClassPtr<UInterchangePipelineConfigurationBase> GetImportDialogClass(bool bImportScene);
 		UE_API static TSoftClassPtr<UInterchangeFilePickerBase> GetFilePickerClass();
@@ -69,6 +76,7 @@ namespace UE::Interchange
 		/***/
 
 	private:
+		/** Used when Preset assets can be saved but not displayed to users */
 		static FString PresetCacheRootDir;
 	};
 }
