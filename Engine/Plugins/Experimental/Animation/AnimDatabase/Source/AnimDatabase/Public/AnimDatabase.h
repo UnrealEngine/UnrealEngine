@@ -843,7 +843,7 @@ public:
 //--------------------------------------------------
 
 /** Class that can be implemented to perform an operation on an animation database */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFunction : public UObject
 {
 	GENERATED_BODY()
@@ -2755,7 +2755,7 @@ public:
 struct FDebugDrawer;
 
 /** Class that can be implemented to perform custom debug draw functionality */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseDebugDraw : public UObject
 {
 	GENERATED_BODY()

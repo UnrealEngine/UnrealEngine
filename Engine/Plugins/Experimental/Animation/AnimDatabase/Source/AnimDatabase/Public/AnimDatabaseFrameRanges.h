@@ -247,7 +247,7 @@ public:
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrames object from a UAnimDatabase. */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFramesFunction : public UObject
 {
 	GENERATED_BODY()
@@ -897,7 +897,7 @@ public:
 };
 
 /** A simple class that has a single implementable function which constructs a FAnimDatabaseFrameRanges object from a UAnimDatabase. */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFrameRangesFunction : public UObject
 {
 	GENERATED_BODY()
