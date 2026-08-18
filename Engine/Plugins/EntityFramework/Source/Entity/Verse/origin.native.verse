@@ -32,6 +32,7 @@ entity_origin<native><public> := class<final>(origin):
 actor_data<native><epic_internal> := struct<concrete> {}    # Internal structure is opaque
     
 @doc("class to provide alternative origin to the 'transform_component' as an actor. This class should never be public and is intended for internal use only.")
+@hide_in_editor
 actor_origin<native><epic_internal> := class(origin):
     @editable
     @replicated("RepNotify")
@@ -43,6 +44,7 @@ actor_origin<native><epic_internal> := class(origin):
 
 @doc("Used to attach entities to a socket on an actor.")
 @experimental
+@hide_in_editor
 socket_origin<native><epic_internal> := class(actor_origin) :
     @editable
     @replicated("")
