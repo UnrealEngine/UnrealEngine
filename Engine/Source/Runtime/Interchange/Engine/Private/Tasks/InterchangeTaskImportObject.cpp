@@ -100,7 +100,7 @@ namespace UE::Interchange::Private
 							FString PackageSubPath;
 							FactoryNode->GetCustomSubPath(PackageSubPath);
 							FString OriginalPackageSubPath;
-							OriginalFactoryNode->GetCustomSubPath(PackageSubPath);
+							OriginalFactoryNode->GetCustomSubPath(OriginalPackageSubPath);
 							//Make sure both sub path are equal
 							if (PackageSubPath.Equals(OriginalPackageSubPath))
 							{
@@ -417,7 +417,12 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		}
 		else
 		{
-			//Skip this asset, reimport object original factory node does not match this factory node
+			//Skip this asset, reimport object original factory node does not match this factory node.
+			UE_LOGF(LogInterchangeEngine, Warning, "Reimport is skipping '%ls': it would produce a '%ls', but the existing asset '%ls' is a '%ls'. The existing asset is left untouched, and anything that depends on this node may end up unassigned.",
+				*FactoryNode->GetDisplayLabel(),
+				*FactoryNode->GetObjectClass()->GetName(),
+				*ObjectToReimport->GetPathName(),
+				*ObjectToReimport->GetClass()->GetName());
 			return;
 		}
 		ExistingAsset = ObjectToReimport;
