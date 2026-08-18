@@ -39,6 +39,7 @@ bool FNavMeshWorldCreation_RebuildAfterCleanup::RunTest(const FString& Parameter
 		return false;
 	}
 
+	Environment.NavSys->UnregisterNavData(Environment.NavMesh);
 	Environment.NavMesh->CleanUp();
 	FRecastNavMeshGenerator Generator(*Environment.NavMesh);
 	TestFalse(TEXT("A cleaned navmesh rebuild should fail safely"), Generator.RebuildAll());
