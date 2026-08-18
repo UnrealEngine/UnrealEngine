@@ -64,8 +64,8 @@ namespace Chaos
 		using FClusterParticle = Chaos::FPBDRigidClusteredParticleHandle;
 		using FRigidParticle = Chaos::FPBDRigidParticleHandle;
 
-		UGeometryCollectionComponent*    Comp  = CastChecked<UGeometryCollectionComponent>(InComp);
-		FGeometryCollectionPhysicsProxy* Proxy = Comp->GetPhysicsProxy();
+		UGeometryCollectionComponent*    Comp  = Cast<UGeometryCollectionComponent>(InComp);
+		FGeometryCollectionPhysicsProxy* Proxy = Comp? Comp->GetPhysicsProxy(): nullptr;
 		
 		if(!Proxy)
 		{
@@ -253,8 +253,8 @@ namespace Chaos
 		using FClusterParticle = Chaos::FPBDRigidClusteredParticleHandle;
 		using FRigidParticle = Chaos::FPBDRigidParticleHandle;
 
-		UGeometryCollectionComponent*    Comp  = CastChecked<UGeometryCollectionComponent>(InComponent);
-		FGeometryCollectionPhysicsProxy* Proxy = Comp->GetPhysicsProxy();
+		UGeometryCollectionComponent*    Comp  = Cast<UGeometryCollectionComponent>(InComponent);
+		FGeometryCollectionPhysicsProxy* Proxy = Comp? Comp->GetPhysicsProxy(): nullptr;
 		
 		if(!Proxy)
 		{
@@ -646,7 +646,7 @@ namespace Chaos
 			return;
 		}
 
-		if (UGeometryCollectionComponent* Comp = CastChecked<UGeometryCollectionComponent>(InComponent))
+		if (UGeometryCollectionComponent* Comp = Cast<UGeometryCollectionComponent>(InComponent))
 		{
 			const FTransform ActorToWorld = InRootTransform;
 			FTransform WorldToComponent = Comp->GetComponentTransform().Inverse();
@@ -733,7 +733,7 @@ namespace Chaos
 			return;
 		}
 
-		if (UGeometryCollectionComponent* Comp = CastChecked<UGeometryCollectionComponent>(InComponent))
+		if (UGeometryCollectionComponent* Comp = Cast<UGeometryCollectionComponent>(InComponent))
 		{
 			FCacheEvaluationContext Context(TickRecord);
 			Context.bEvaluateTransform = false;
@@ -950,7 +950,7 @@ namespace Chaos
 	{
 		EnsureIsInGameThreadContext();
 		
-		UGeometryCollectionComponent*    Comp     = CastChecked<UGeometryCollectionComponent>(InComponent);
+		UGeometryCollectionComponent*    Comp     = Cast<UGeometryCollectionComponent>(InComponent);
 		FGeometryCollectionPhysicsProxy* Proxy = Comp ? Comp->GetPhysicsProxy() : nullptr;
 
 		if (!Proxy)
@@ -1004,7 +1004,7 @@ namespace Chaos
 	{
 		EnsureIsInGameThreadContext();
 
-		if (UGeometryCollectionComponent* Comp = CastChecked<UGeometryCollectionComponent>(InComponent))
+		if (UGeometryCollectionComponent* Comp = Cast<UGeometryCollectionComponent>(InComponent))
 		{
 			if (const UGeometryCollection* RestCollection = Comp->GetRestCollection())
 			{
@@ -1065,7 +1065,7 @@ namespace Chaos
 		EnsureIsInGameThreadContext();
 
 		// make sure we remove the proxy from the list to avoid accumulating them record after record
-		if (UGeometryCollectionComponent* Comp = CastChecked<UGeometryCollectionComponent>(InComponent))
+		if (UGeometryCollectionComponent* Comp = Cast<UGeometryCollectionComponent>(InComponent))
 		{
 			if (FGeometryCollectionPhysicsProxy* Proxy = Comp->GetPhysicsProxy())
 			{
