@@ -478,13 +478,6 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 			FMetalCompilationResult CompileResult = Device.GetCompiler()->CompileLibrary(NewShaderString, CompileOpts);
 			Library = CompileResult.Library;
 
-#if !PLATFORM_MAC || DEBUG_METAL_SHADERS
-			if (PreprocessorMacros)
-			{
-				PreprocessorMacros->release();
-			}
-#endif
-
 			if (!CompileResult.bSuccess)
 			{
 				UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(NewShaderString));
