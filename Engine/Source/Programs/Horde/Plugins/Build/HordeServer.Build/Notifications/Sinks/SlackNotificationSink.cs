@@ -1653,10 +1653,10 @@ namespace HordeServer.Notifications.Sinks
 				{
 					return null;
 				}
-
+				
 				string query_string = $"?depot={depot_stream_split[0]}&stream={depot_stream_split[1]}" +
-					$"&query_range[CL][start_cl]={span.LastSuccess.CommitId.GetPerforceChange() + 1}&query_range[CL][end_cl]={span.FirstFailure.CommitId}" +
-					"&auto_load=true";
+					"&query_range_type=Custom+CL+Range" +
+					$"&query_range_start_cl={span.LastSuccess.CommitId.GetPerforceChange() + 1}&query_range_end_cl={span.FirstFailure.CommitId}";
 
 				return new Uri(_settings.CommitsViewerUrl, query_string);
 			}
