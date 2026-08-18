@@ -407,6 +407,11 @@ void UDynamicWindSkeletalData::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+bool UDynamicWindSkeletalData::IsDirectionalTorsionEnabled()
+{
+	return CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0;
+}
+
 #if WITH_EDITOR
 
 void UDynamicWindSkeletalData::PostEditChangeProperty(FPropertyChangedEvent& Event)
@@ -558,11 +563,6 @@ bool UDynamicWindSkeletalData::ResolveIncludeAssemblyGeometry() const
 {
 	const int32 Override = CVarBakeIncludeAssemblyGeometry.GetValueOnAnyThread();
 	return (Override < 0) ? bIncludeAssemblyGeometry : (Override != 0);
-}
-
-bool UDynamicWindSkeletalData::IsDirectionalTorsionEnabled()
-{
-	return CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0;
 }
 
 FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
